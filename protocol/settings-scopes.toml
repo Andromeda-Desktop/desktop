@@ -38,6 +38,7 @@ message = [
   "caffeine-enable",
   "caffeine-toggle",
   "captions-toggle",
+  "copy-text",
   "default-app-open",
   "desktop-layout-set",
   "desktop-widgets-edit",

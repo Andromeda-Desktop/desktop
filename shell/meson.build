@@ -941,6 +941,7 @@ _noctalia_source_paths = [
   'src/capture/capture_overlay.cpp',
   'src/capture/capture_overlay_countdown.cpp',
   'src/capture/capture_bar.cpp',
+  'src/capture/screen_text.cpp',
   'src/capture/annotation_document.cpp',
   'src/capture/annotation_raster.cpp',
   'src/capture/annotation_overlay.cpp',
@@ -1687,6 +1688,7 @@ if build_tests
     'speech_models',
     'speech_settings',
     'copy_text',
+    'screen_text',
     'picture_text_settings',
     'voice_typing',
   ]

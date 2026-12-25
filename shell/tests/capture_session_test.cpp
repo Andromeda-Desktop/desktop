@@ -523,7 +523,7 @@ namespace {
     }
 
     PrintKind randomKind() {
-      return chance(60) ? PrintKind{static_cast<PickMode>(pick(3))} : PrintKind{randomTarget()};
+      return chance(60) ? PrintKind{static_cast<PickMode>(pick(4))} : PrintKind{randomTarget()};
     }
 
     Outputs randomOutputs() { return {.clipboard = chance(75), .file = chance(75), .editor = chance(12)}; }

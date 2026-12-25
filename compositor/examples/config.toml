@@ -179,6 +179,8 @@ numlock_toggle = true
 "Mod+Alt+R" = { action = "shell:read-aloud", repeat = false }
 "Mod+Alt+L" = { action = "shell:captions-toggle", repeat = false }
 "Mod+Alt+V" = { action = "shell:dictate-toggle", repeat = false }
+# Copy the text of a part of the screen.
+"Mod+Shift+C" = { action = "shell:copy-text", repeat = false }
 # Zoom, also on the lock screen.
 "Mod+Alt+8" = { action = "zoom-toggle", repeat = false, allow_when_locked = true }
 "Mod+Alt+Equal" = { action = "zoom-in", allow_when_locked = true }

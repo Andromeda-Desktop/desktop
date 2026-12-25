@@ -64,6 +64,13 @@ namespace capture {
     constexpr float kLoupeZoom = 12.0F;
     constexpr float kEdgeMargin = 8.0F;
 
+    constexpr float kTextFrameLine = 2.0F;
+    constexpr float kTextFrameShade = 1.0F;
+    // The accent over text that is in the frame; the letters stay readable through it.
+    constexpr float kMarkOpacity = 0.28F;
+    constexpr float kHintHeight = 40.0F;
+    constexpr float kHintBottom = 24.0F;
+
     constexpr std::uint32_t kDoubleClickMs = 400;
     constexpr int kDoubleClickReach = 4;
 
@@ -230,12 +237,18 @@ namespace capture {
     ImageNode* ground = nullptr;
     ImageNode* covered = nullptr;
     RectNode* dim = nullptr;
+    // One for each line of text in the frame; those left over are hidden.
+    Node* marks = nullptr;
     RectNode* ring = nullptr;
+    // Around the ring of a frame over text.
+    RectNode* ringShade = nullptr;
     std::array<RectNode*, 8> handles{};
     // The hole that the dim was drawn with, and its corner radius.
     std::optional<Box> drawnHole;
     float drawnRadius = 0.0F;
 
+    Flex* hint = nullptr;
+    Label* hintLabel = nullptr;
     Flex* size = nullptr;
     Label* sizeLabel = nullptr;
     Node* loupe = nullptr;
@@ -251,17 +264,19 @@ namespace capture {
   )
       : m_wayland(wayland), m_renderContext(renderContext), m_view(std::move(view)), m_callbacks(std::move(callbacks)),
         m_hasBar(setup.bar), m_takeOnDraw(setup.takeOnDraw), m_uiScale(setup.uiScale),
-        m_settings(std::move(setup.settings)), m_state{.mode = setup.mode, .selection = {}}, m_lastArea(setup.lastArea) {
+        m_settings(std::move(setup.settings)), m_text(setup.text), m_state{.mode = setup.mode, .selection = {}},
+        m_lastArea(setup.lastArea) {
     std::ranges::stable_sort(m_view.windows, {}, &HeldView::Window::stacking);
     rebuildDesktop();
 
-    if (m_hasBar) {
-      wl_output* pointed = m_wayland.lastPointerOutput();
-      for (const auto& output : m_wayland.outputs()) {
-        if (output.output == pointed || m_barOutput.empty()) {
-          m_barOutput = output.connectorName;
-        }
+    wl_output* pointed = m_wayland.lastPointerOutput();
+    for (const auto& output : m_wayland.outputs()) {
+      if (output.output == pointed || m_pointerOutput.empty()) {
+        m_pointerOutput = output.connectorName;
       }
+    }
+    if (m_hasBar) {
+      m_barOutput = m_pointerOutput;
       m_bar = std::make_unique<CaptureBar>(CaptureBar::Actions{
           .choose = [this](Mode mode) { choose(mode); },
           .capture = [this] { take(ConfirmAction::None); },
@@ -270,7 +285,7 @@ namespace capture {
                 if (m_done) {
                   return;
                 }
-                const bool preselect = next.sameArea && !m_settings.sameArea && m_lastArea
+                const bool preselect = next.sameArea && !m_settings.sameArea && m_lastArea && m_state.mode == Mode::Area
                     && !capture_selection::areaOf(m_state.selection);
                 m_settings = next;
                 if (preselect) {
@@ -295,10 +310,13 @@ namespace capture {
           .relayout = [this] { refresh(); },
       });
     }
-    if (m_settings.sameArea && m_lastArea) {
+    if (m_settings.sameArea && m_lastArea && m_state.mode == Mode::Area) {
       (void)feed(capture_selection::Place{*m_lastArea});
     }
     createSurfaces();
+    if (m_state.mode == Mode::Text) {
+      announceText();
+    }
   }
 
   CaptureOverlay::~CaptureOverlay() { destroySurfaces(); }
@@ -449,6 +467,9 @@ namespace capture {
     rebuildDesktop();
     m_state.selection = capture_selection::Nothing{};
     m_pressed = false;
+    if (m_state.mode == Mode::Text && !m_done) {
+      announceText();
+    }
     if (area) {
       (void)feed(capture_selection::Place{*area});
     }
@@ -483,12 +504,34 @@ namespace capture {
 
   capture_selection::Action CaptureOverlay::feed(const capture_selection::Event& event) {
     auto next = capture_selection::transition(m_state, event, m_desktop);
+    const bool text = next.state.mode == Mode::Text;
+    const bool textChanged = text != (m_state.mode == Mode::Text);
     m_state = std::move(next.state);
-    if (const auto* placed = std::get_if<capture_selection::Placed>(&m_state.selection)) {
+    if (const auto* placed = std::get_if<capture_selection::Placed>(&m_state.selection); placed != nullptr && !text) {
       m_lastArea = placed->area;
+    }
+    if (textChanged) {
+      announceText();
+    }
+    if (text && m_text != nullptr) {
+      m_text->follow(capture_selection::areaOf(m_state.selection));
     }
     refresh();
     return next.action;
+  }
+
+  void CaptureOverlay::announceText() {
+    if (m_callbacks.textMode) {
+      m_callbacks.textMode(
+          m_state.mode == Mode::Text ? m_desktop.screens : std::vector<capture_selection::Screen>{}
+      );
+    }
+  }
+
+  void CaptureOverlay::textChanged() {
+    if (m_state.mode == Mode::Text) {
+      refresh();
+    }
   }
 
   void CaptureOverlay::refresh() {
@@ -506,6 +549,13 @@ namespace capture {
 
   void CaptureOverlay::take(ConfirmAction action) {
     if (m_done || capture_selection::dragging(m_state.selection)) {
+      return;
+    }
+    if (m_state.mode == Mode::Text) {
+      // Text goes to the clipboard: there is nothing to save.
+      if (const auto area = capture_selection::areaOf(m_state.selection); area && action != ConfirmAction::ForceSave) {
+        copyText(*area);
+      }
       return;
     }
     std::optional<capture_session::Target> target;
@@ -533,6 +583,11 @@ namespace capture {
     });
   }
 
+  void CaptureOverlay::copyText(const TextTarget& target) {
+    m_done = true;
+    DeferredCall::callLaterIfAlive(m_alive, [answer = m_callbacks.copyText, target] { answer(target); });
+  }
+
   void CaptureOverlay::cancel(std::optional<LogicalRect> abandoned) {
     if (m_done) {
       return;
@@ -542,7 +597,7 @@ namespace capture {
   }
 
   void CaptureOverlay::choose(Mode mode) {
-    if (m_done) {
+    if (m_done || (mode == Mode::Text && m_text == nullptr)) {
       return;
     }
     (void)feed(capture_selection::SetMode{mode});
@@ -560,7 +615,7 @@ namespace capture {
 
   void CaptureOverlay::applyCursor(std::uint32_t serial) {
     CursorShape shape = CursorShape::Default;
-    if (m_state.mode == Mode::Area) {
+    if (capture_selection::drawsArea(m_state.mode)) {
       shape = CursorShape::Crosshair;
       if (const auto* resizing = std::get_if<capture_selection::Resizing>(&m_state.selection)) {
         shape = resizeShape(resizing->handle);
@@ -587,7 +642,7 @@ namespace capture {
       }
     }
     const auto area = capture_selection::areaOf(m_state.selection);
-    const bool doubleClick = m_state.mode == Mode::Area && area && capture_selection::contains(*area, m_pointer)
+    const bool doubleClick = capture_selection::drawsArea(m_state.mode) && area && capture_selection::contains(*area, m_pointer)
         && m_lastPressTime != 0 && event.time - m_lastPressTime <= kDoubleClickMs
         && std::abs(m_pointer.x - m_lastPressAt.x) <= kDoubleClickReach
         && std::abs(m_pointer.y - m_lastPressAt.y) <= kDoubleClickReach;
@@ -614,6 +669,10 @@ namespace capture {
       take(ConfirmAction::None);
       return;
     }
+    if (action == capture_selection::Action::TakePoint && m_text != nullptr && m_text->hasText(m_pointer)) {
+      copyText(m_pointer);
+      return;
+    }
     if (m_takeOnDraw && drawn && capture_selection::areaOf(m_state.selection)) {
       take(ConfirmAction::None);
       return;
@@ -633,6 +692,10 @@ namespace capture {
     if (event.type == PointerEvent::Type::Enter && !std::exchange(m_barSettled, true) && screen->name != m_barOutput
         && m_bar != nullptr) {
       moveBar(*screen);
+    }
+    if (event.type == PointerEvent::Type::Enter && std::exchange(m_pointerOutput, screen->name) != screen->name
+        && m_state.mode == Mode::Text) {
+      refresh();
     }
     const auto sx = static_cast<float>(event.sx);
     const auto sy = static_cast<float>(event.sy);
@@ -744,7 +807,7 @@ namespace capture {
   // Tab goes along the bar; in window and screen mode it goes through those first.
   void CaptureOverlay::tab(bool reverse) {
     Screen* screen = m_bar != nullptr ? barScreen() : nullptr;
-    const bool picks = m_state.mode != Mode::Area;
+    const bool picks = !capture_selection::drawsArea(m_state.mode);
     if (screen != nullptr) {
       auto* first = screen->input.firstTabFocusUnder(m_bar->focusRoot());
       auto* last = screen->input.lastTabFocusUnder(m_bar->focusRoot());
@@ -805,7 +868,8 @@ namespace capture {
     const bool focused = barOn != nullptr && barOn->input.focusedArea() != nullptr;
 
     if (matches(KeybindAction::Cancel)) {
-      const auto abandoned = capture_selection::areaOf(m_state.selection);
+      const auto abandoned =
+          m_state.mode == Mode::Text ? std::nullopt : capture_selection::areaOf(m_state.selection);
       m_pressed = false;
       if (feed(capture_selection::Escape{}) == capture_selection::Action::Close) {
         cancel(abandoned);
@@ -829,7 +893,7 @@ namespace capture {
       }
       const int dx = KeySymbol::isLeft(event.sym) ? -1 : (KeySymbol::isRight(event.sym) ? 1 : 0);
       const int dy = KeySymbol::isUp(event.sym) ? -1 : (KeySymbol::isDown(event.sym) ? 1 : 0);
-      if (m_state.mode == Mode::Area) {
+      if (capture_selection::drawsArea(m_state.mode)) {
         const int step = (event.modifiers & KeyMod::Shift) != 0 ? 10 : 1;
         (void)feed(capture_selection::Nudge{
             .dx = dx * step, .dy = dy * step, .resize = (event.modifiers & KeyMod::Ctrl) != 0
@@ -844,6 +908,8 @@ namespace capture {
         choose(Mode::Window);
       } else if (event.utf32 == U's' || event.utf32 == U'S') {
         choose(Mode::Screen);
+      } else if (event.utf32 == U't' || event.utf32 == U'T') {
+        choose(Mode::Text);
       }
     }
     return true;
@@ -883,7 +949,9 @@ namespace capture {
     }
     screen.covered = addImage(*screen.pictureRoot);
     screen.dim = addRect(*screen.pictureRoot);
+    screen.marks = screen.pictureRoot->addChild(ui::node({.width = width, .height = height}));
     screen.ring = addRect(*screen.pictureRoot);
+    screen.ringShade = addRect(*screen.pictureRoot);
     for (RectNode*& handle : screen.handles) {
       handle = addRect(*screen.pictureRoot);
     }
@@ -905,6 +973,7 @@ namespace capture {
     std::optional<Box> handles;
     float radius = 0.0F;
     bool ringed = false;
+    const bool text = m_state.mode == Mode::Text;
     const HeldView::Window* covered = nullptr;
     Box coveredBox;
     std::string name = i18n::tr("capture.name");
@@ -915,10 +984,13 @@ namespace capture {
           hole = localTo(*area, screen.logical);
         }
         // An area that is taken as soon as it is drawn has nothing to adjust.
-        if (!m_takeOnDraw || !std::holds_alternative<capture_selection::Drawing>(m_state.selection)) {
+        if (!(m_takeOnDraw || text) || !std::holds_alternative<capture_selection::Drawing>(m_state.selection)) {
           handles = localTo(*area, screen.logical);
         }
-        name = i18n::tr("capture.selection.area", "size", sizeText(*area));
+        if (text) {
+          radius = Style::scaledRadius(Tokens::radiusR4, s);
+        }
+        name = text ? hintText() : i18n::tr("capture.selection.area", "size", sizeText(*area));
       }
     } else if (const auto* lit = std::get_if<capture_selection::LitWindow>(&m_state.selection)) {
       const HeldView::Window* window = heldWindow(lit->identifier);
@@ -974,15 +1046,18 @@ namespace capture {
           .bottom = std::max(0.0F, node.y + node.height - hole->y - hole->height),
       };
       style.radius = radius;
+      // The line around text lies outside the frame, in `ring`: it must not cover a letter at the edge.
       style.border = kLine;
-      style.borderWidth = 1.0F;
-      style.borderRoundHole = true;
+      style.borderWidth = text ? 0.0F : 1.0F;
+      style.borderRoundHole = !text;
     }
     const bool samePlace = screen.dim->visible() && screen.dim->x() == node.x && screen.dim->y() == node.y
         && screen.dim->width() == node.width && screen.dim->height() == node.height;
     screen.dim->setVisible(true);
     place(*screen.dim, node);
-    if (samePlace && radius == 0.0F && screen.drawnRadius == 0.0F) {
+    // The corners of a frame over text are smaller than the room that changedBetween() leaves around its edges.
+    const bool smallCorners = radius == 0.0F || (text && node.x == 0.0F && node.y == 0.0F);
+    if (samePlace && smallCorners && radius == screen.drawnRadius) {
       // Negative insets are clamped, so the hole is compared as the screen shows it.
       const auto changed = changedBetween(screen.drawnHole, hole, (kHandle + 4.0F) * s);
       screen.dim->setStyle(style, changed);
@@ -992,11 +1067,21 @@ namespace capture {
     screen.drawnHole = hole;
     screen.drawnRadius = radius;
 
-    screen.ring->setVisible(ringed);
-    if (ringed) {
+    const bool framed = text && hole.has_value();
+    screen.ring->setVisible(ringed || framed);
+    screen.ringShade->setVisible(framed);
+    if (framed) {
+      const auto around = [&](RectNode& ring, float reach, float line, const Color& color) {
+        place(ring, {hole->x - reach, hole->y - reach, hole->width + 2.0F * reach, hole->height + 2.0F * reach});
+        ring.setStyle(circle(clearColor(), radius + reach, color, line));
+      };
+      around(*screen.ring, kTextFrameLine * s, kTextFrameLine * s, kLine);
+      around(*screen.ringShade, (kTextFrameLine + kTextFrameShade) * s, kTextFrameShade * s, kLineShade);
+    } else if (ringed) {
       place(*screen.ring, {0.0F, 0.0F, width, height});
       screen.ring->setStyle(circle(clearColor(), 0.0F, kLine, kScreenRing * s));
     }
+    updateMarks(screen);
 
     for (std::size_t i = 0; i < screen.handles.size(); ++i) {
       RectNode& handle = *screen.handles[i];
@@ -1019,6 +1104,30 @@ namespace capture {
     }
   }
 
+  void CaptureOverlay::updateMarks(Screen& screen) {
+    std::vector<picture_text::Quad> quads;
+    const auto area = capture_selection::areaOf(m_state.selection);
+    if (m_state.mode == Mode::Text && m_text != nullptr && area) {
+      quads = m_text->marks(screen.name, *area);
+    }
+    while (screen.marks->children().size() < quads.size()) {
+      (void)addRect(*screen.marks);
+    }
+    const RoundedRectStyle style =
+        circle(colorForRole(ColorRole::Accent, kMarkOpacity), Style::scaledRadius(Tokens::radiusR4, m_uiScale));
+    for (std::size_t i = 0; i < screen.marks->children().size(); ++i) {
+      auto& mark = static_cast<RectNode&>(*screen.marks->children()[i]);
+      mark.setVisible(i < quads.size());
+      if (i >= quads.size()) {
+        continue;
+      }
+      const picture_text::Turned box = picture_text::turned(quads[i], 1.0F);
+      place(mark, {box.x, box.y, box.width, box.height});
+      mark.setRotation(box.radians);
+      mark.setStyle(style);
+    }
+  }
+
   void CaptureOverlay::prepareHud(Screen& screen) {
     const auto width = static_cast<float>(screen.hud->width());
     const auto height = static_cast<float>(screen.hud->height());
@@ -1036,6 +1145,7 @@ namespace capture {
     // Each keeps clear of the ones before it: glass hides nothing that is drawn on this surface.
     updateLoupe(screen, renderer);
     updateBar(screen, renderer);
+    updateHint(screen, renderer);
     updateSizePill(screen, renderer);
     updateGlass(screen);
     if (build) {
@@ -1056,6 +1166,37 @@ namespace capture {
     });
 
     screen.size = static_cast<Flex*>(screen.hudRoot->addChild(pill(&screen.sizeLabel, s)));
+
+    const auto words = [s](std::string text, Label** out) {
+      return ui::label({
+          .out = out,
+          .text = std::move(text),
+          .fontSize = Tokens::typeHeadline.size * s,
+          .fontWeight = FontWeight::Medium,
+          .fontFeatures = "tnum",
+          .color = colorSpecFromRole(ColorRole::Label1),
+          .maxLines = 1,
+      });
+    };
+    auto hint = ui::row({
+        .align = FlexAlign::Center,
+        .gap = Tokens::spaceP8 * s,
+        .paddingH = Tokens::spaceP16 * s,
+        .radius = Style::scaledRadius(kHintHeight * 0.5F * s),
+        .height = kHintHeight * s,
+        .visible = false,
+    });
+    hint->addChild(ui::glyph({
+        .glyph = "text-recognition",
+        .glyphSize = Tokens::sizeSymbol * s,
+        .color = colorSpecFromRole(ColorRole::Label1),
+    }));
+    hint->addChild(words({}, &screen.hintLabel));
+    // Two gaps apart: what is there, then how to leave.
+    hint->addChild(ui::node({.width = 0.0F, .height = 1.0F}));
+    hint->addChild(ui::keycap({.text = "Esc", .scale = s}));
+    hint->addChild(words(i18n::tr("common.actions.cancel"), nullptr));
+    screen.hint = static_cast<Flex*>(screen.hudRoot->addChild(std::move(hint)));
 
     // The white ring lies around the circle, so the node is that much larger than it.
     const float side = kLoupe * s;
@@ -1140,9 +1281,50 @@ namespace capture {
     return leftToRight(std::to_string(width) + " × " + std::to_string(height));
   }
 
+  std::string CaptureOverlay::hintText() const {
+    const auto area = capture_selection::areaOf(m_state.selection);
+    if (m_text == nullptr || !area) {
+      return i18n::tr("capture.text-frame.draw");
+    }
+    const ScreenText::Summary found = m_text->summary(*area);
+    if (found.lines > 0) {
+      return i18n::trp("capture.text-frame.lines", static_cast<long>(found.lines));
+    }
+    return i18n::tr(found.looking ? "capture.text-frame.looking" : "capture.text-frame.none");
+  }
+
+  void CaptureOverlay::updateHint(Screen& screen, Renderer& renderer) {
+    const bool shown = m_state.mode == Mode::Text && screen.name == m_pointerOutput;
+    screen.hint->setVisible(shown);
+    if (!shown) {
+      return;
+    }
+    const float s = m_uiScale;
+    screen.hintLabel->setText(hintText());
+    screen.hint->layout(renderer);
+    float bottom = screen.hudRoot->height() - kHintBottom * s;
+    if (m_bar != nullptr && screen.name == m_barOutput) {
+      bottom = m_bar->barRect().y - kPillGap * s;
+    }
+    const Box box{
+        std::round((screen.hudRoot->width() - screen.hint->width()) * 0.5F),
+        std::round(bottom - screen.hint->height()), screen.hint->width(), screen.hint->height()
+    };
+    screen.hint->setPosition(box.x, box.y);
+    // It steps aside for a frame that reaches it, and for the open menu.
+    bool covered = m_bar != nullptr && screen.name == m_barOutput && covers(*m_bar, box);
+    if (const auto area = capture_selection::areaOf(m_state.selection)) {
+      const Box frame = localTo(*area, screen.logical);
+      covered = covered
+          || (box.x < frame.x + frame.width && frame.x < box.x + box.width && box.y < frame.y + frame.height
+              && frame.y < box.y + box.height);
+    }
+    screen.hint->setVisible(!covered);
+  }
+
   void CaptureOverlay::updateSizePill(Screen& screen, Renderer& renderer) {
     const auto area = capture_selection::areaOf(m_state.selection);
-    const bool shown = area && area->width > 0 && area->height > 0 && sizePillScreen(*area) == &screen;
+    const bool shown = m_state.mode != Mode::Text && area && area->width > 0 && area->height > 0 && sizePillScreen(*area) == &screen;
     screen.size->setVisible(shown);
     if (!shown) {
       return;
@@ -1177,7 +1359,8 @@ namespace capture {
   }
 
   void CaptureOverlay::updateLoupe(Screen& screen, Renderer& renderer) {
-    const auto at = capture_selection::draggedPoint(m_state.selection);
+    // A frame over text needs no exact pixel.
+    const auto at = m_state.mode == Mode::Text ? std::nullopt : capture_selection::draggedPoint(m_state.selection);
     const auto holds = [&](const LogicalRect& r) {
       return at->x >= r.x && at->y >= r.y && at->x <= r.x + r.width && at->y <= r.y + r.height;
     };
@@ -1264,7 +1447,7 @@ namespace capture {
     if (m_bar == nullptr || screen.name != m_barOutput) {
       return;
     }
-    const bool canCapture = m_state.mode == Mode::Area
+    const bool canCapture = capture_selection::drawsArea(m_state.mode)
         ? capture_selection::areaOf(m_state.selection).has_value()
         : !std::holds_alternative<capture_selection::Nothing>(m_state.selection);
     const auto* lit = std::get_if<capture_selection::LitScreen>(&m_state.selection);
@@ -1274,6 +1457,7 @@ namespace capture {
         .allScreensChosen = lit != nullptr && !lit->output,
         .severalScreens = m_screens.size() > 1,
         .windows = !m_view.windows.empty(),
+        .text = m_text != nullptr,
         .settings = m_settings,
     });
     // A menu that is made anew keeps the focused row.
@@ -1310,13 +1494,13 @@ namespace capture {
 
   void CaptureOverlay::updateGlass(Screen& screen) {
     std::vector<GlassCard> cards;
-    const auto add = [&](Flex* node) {
+    const auto add = [&](Flex* node, float radius) {
       if (node == nullptr || !node->visible()) {
         return;
       }
       cards.push_back(GlassCard{
           .rect = {node->x(), node->y(), node->width(), node->height()},
-          .radius = std::min(Style::scaledRadius(kPillRadius * m_uiScale), node->height() * 0.5F),
+          .radius = std::min(Style::scaledRadius(radius * m_uiScale), node->height() * 0.5F),
           .material = Style::islandGlass(),
           .node = node,
           .role = glass::Role::Tip,
@@ -1324,8 +1508,9 @@ namespace capture {
           .inkRoot = node,
       });
     };
-    add(screen.size);
-    add(screen.position);
+    add(screen.hint, kHintHeight * 0.5F);
+    add(screen.size, kPillRadius);
+    add(screen.position, kPillRadius);
     if (m_bar != nullptr && screen.name == m_barOutput) {
       m_bar->glass(cards);
     }

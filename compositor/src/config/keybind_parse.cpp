@@ -1080,6 +1080,10 @@ namespace andromeda {
       speech.payload = SpawnArg{.command = command};
       speech.repeat = false;
     }
+    // Copies the text of a part of the screen.
+    auto& copyText = add(KeybindAction::Shell, XKB_KEY_c, WLR_MODIFIER_SHIFT);
+    copyText.payload = SpawnArg{.command = "copy-text"};
+    copyText.repeat = false;
     // Keyboard focus into the bar and dock, and back.
     auto& focusShell = add(KeybindAction::Shell, XKB_KEY_F2);
     focusShell.payload = SpawnArg{.command = "focus-shell"};

@@ -400,9 +400,11 @@ void Application::initPictureText() {
           .openSettings = [this] { m_panelManager.openSettingsWindow("text-in-pictures", true); },
           .activityChanged = [this] { syncLiveActivity(); },
           .modelsChanged = [this] { m_settingsWindow.onModelsChanged(); },
-          .locked = [this] { return m_lockScreen.isActive(); },
       }
   );
+  m_screenshotService.setTextReader(m_pictureText->client(), [this](PictureTextRead read) {
+    m_pictureText->copyTextResult(std::move(read));
+  });
 }
 
 void Application::initLockScreenAndSession() {
