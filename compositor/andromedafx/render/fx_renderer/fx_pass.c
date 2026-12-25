@@ -2680,8 +2680,8 @@ static const struct fx_color_curve*
 color_curve(struct fx_renderer* renderer, float lum_multiplier, float min_luminance, float max_luminance) {
   const int64_t now = get_current_time_msec();
   struct fx_color_curve* curve = NULL;
-  // The slot a new key would take: an empty one, else the one asked for longest ago.
-  struct fx_color_curve* spare = &renderer->color_curves[0];
+  // The slot a new key would take: an empty one, else the one asked for longest ago. Slot 0 stays the default's.
+  struct fx_color_curve* spare = &renderer->color_curves[1];
   for (size_t i = 0; i < sizeof(renderer->color_curves) / sizeof(renderer->color_curves[0]); i++) {
     struct fx_color_curve* slot = &renderer->color_curves[i];
     if (slot->used
@@ -2691,7 +2691,7 @@ color_curve(struct fx_renderer* renderer, float lum_multiplier, float min_lumina
       curve = slot;
       break;
     }
-    if (spare->used && (!slot->used || slot->asked_ms < spare->asked_ms)) {
+    if (i > 0 && spare->used && (!slot->used || slot->asked_ms < spare->asked_ms)) {
       spare = slot;
     }
   }
@@ -2710,13 +2710,11 @@ color_curve(struct fx_renderer* renderer, float lum_multiplier, float min_lumina
     };
   }
   curve->asked_ms = now;
-  // With a render thread there is a loop to fit on; this draw and the ones before the fit convert in full.
-  if (curve->pending && renderer->render_thread == NULL) {
+  // With an event loop the fit waits for an idle; this draw and the ones before the fit convert in full.
+  if (curve->pending && renderer->loop == NULL) {
     fit_color_curve_slot(curve);
   } else if (curve->pending && renderer->color_curve_idle == NULL) {
-    renderer->color_curve_idle = wl_event_loop_add_idle(
-        fx_render_thread_loop(renderer->render_thread), fit_pending_color_curve, renderer
-    );
+    renderer->color_curve_idle = wl_event_loop_add_idle(renderer->loop, fit_pending_color_curve, renderer);
   }
   return curve->valid ? curve : NULL;
 }

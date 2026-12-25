@@ -1852,6 +1852,7 @@ static bool test_client_import_thread(struct fixture* fixture) {
     wlr_buffer_drop(source);
   }
   if (loop != NULL) {
+    fx_renderer_set_event_loop(fixture->renderer, NULL);
     wl_event_loop_destroy(loop);
   }
   return ok;

@@ -319,6 +319,8 @@ struct fx_renderer {
 
   // Null until fx_renderer_start_render_thread; submits then flush on the calling thread.
   struct fx_render_thread* render_thread;
+  // Null until fx_renderer_set_event_loop or a render thread: the drawing thread's loop.
+  struct wl_event_loop* loop;
   // Null until fx_renderer_warm_programs.
   struct program_warmup* warmup;
   // Sum of the shadow_bytes of buffers and textures, at most FX_SHADOW_BUDGET_BYTES.

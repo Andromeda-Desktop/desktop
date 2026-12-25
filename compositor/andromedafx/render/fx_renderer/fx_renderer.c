@@ -513,8 +513,18 @@ struct wlr_renderer* fx_renderer_create_with_drm_fd_gbm(int drm_fd) {
 
 struct wlr_renderer* fx_renderer_create(struct wlr_backend* backend) { return renderer_autocreate(backend, -1, false); }
 
+void fx_renderer_set_event_loop(struct wlr_renderer* wlr_renderer, struct wl_event_loop* loop) {
+  struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
+  if (renderer->color_curve_idle != NULL && loop != renderer->loop) {
+    wl_event_source_remove(renderer->color_curve_idle);
+    renderer->color_curve_idle = NULL;
+  }
+  renderer->loop = loop;
+}
+
 bool fx_renderer_start_render_thread(struct wlr_renderer* wlr_renderer, struct wl_event_loop* loop) {
   struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
+  fx_renderer_set_event_loop(wlr_renderer, loop);
   if (renderer->render_thread == NULL) {
     renderer->render_thread = fx_render_thread_create(renderer, loop);
   }
