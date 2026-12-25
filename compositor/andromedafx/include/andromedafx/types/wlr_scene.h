@@ -318,7 +318,7 @@ struct wlr_scene_blur {
   float shape_thickness;
   struct fx_glass glass; // role glass; on, it replaces liquid, rim, lens and tint_mix
   float liquid; // liquid glass strength, 0 to 1
-  float rim; // specular rim only, 0 to 1: no refraction and no lighter blur (frosted sheets)
+  float rim; // specular rim, 0 to 1
   float lens; // sharp backdrop through the rim band, 0 to 1
   float tint_mix[4]; // backdrop pre-mix toward rgb by a (glass density)
   struct wlr_box liquid_box; // node-local; empty = the node box and corners
@@ -536,12 +536,6 @@ struct wlr_scene_output {
 
   struct {
     pixman_region32_t pending_commit_damage;
-    // The part of it that changes what a live blur shows, with what the blurs below spread; see backdrop_damage_ring.
-    pixman_region32_t pending_backdrop_damage;
-    // The damage, in output pixels, of the built frame that shows this client buffer: the frame's own damage is in the
-    // buffer's pixels. NULL when both are the same.
-    pixman_region32_t scanout_damage;
-    const struct wlr_buffer* scanout_damage_buffer;
 
     uint8_t index;
 
@@ -580,6 +574,12 @@ struct wlr_scene_output {
     // helpers Andromeda reuses from wlroots (wlr_scene_attach_output_layout,
     // wlr_scene_output_layout_add_output) read this struct at wlroots
     // offsets.
+    // The part of pending_commit_damage that changes what a live blur shows, with what the blurs below spread; see backdrop_damage_ring.
+    pixman_region32_t pending_backdrop_damage;
+    // The damage, in output pixels, of the built frame that shows this client buffer: the frame's own damage is in the
+    // buffer's pixels. NULL when both are the same.
+    pixman_region32_t scanout_damage;
+    const struct wlr_buffer* scanout_damage_buffer;
     float sdr_white_level;
     bool color_transform_dirty;
     bool direct_scanout_enabled;
@@ -1190,12 +1190,12 @@ void wlr_scene_blur_set_alpha(struct wlr_scene_blur* blur, float alpha);
 void wlr_scene_blur_set_glass(struct wlr_scene_blur* blur, const struct fx_glass* glass);
 
 /**
- * Sets the liquid glass strength, 0 to 1: refraction at the rim and a soft specular rim.
+ * Sets the liquid glass strength, 0 to 1: refraction at the rim.
  */
 void wlr_scene_blur_set_liquid(struct wlr_scene_blur* blur, float liquid);
 
 /**
- * Sets the specular rim alone, 0 to 1, for shapes that stay frosted. The drawn rim is the larger of rim and liquid.
+ * Sets the specular rim, 0 to 1: the light on the edge, with or without refraction.
  */
 void wlr_scene_blur_set_rim(struct wlr_scene_blur* blur, float rim);
 

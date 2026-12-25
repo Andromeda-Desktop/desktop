@@ -25,7 +25,7 @@ make_image andromeda-build "$VERSION" <<EOF
 FROM $BASE
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends \
-  build-essential ccache g++ glslang-tools rust-clippy libvulkan-dev liblcms2-dev meson ninja-build pkgconf cmake git ca-certificates curl python3 just cargo rustc \
+  build-essential ccache g++ glslang-tools rust-clippy libvulkan-dev liblcms2-dev meson ninja-build pkgconf cmake git ca-certificates curl python3 just cargo rustc cargo-1.97 rustc-1.97 \
   libwayland-dev wayland-protocols libxkbcommon-dev libinput-dev libeis-dev libei-dev libpixman-1-dev libdrm-dev \
   libdisplay-info-dev libgbm-dev libegl-dev libgles-dev libepoxy-dev libudev-dev libsystemd-dev libseat-dev \
   hwdata libliftoff-dev xwayland libxcb1-dev libxcb-ewmh-dev libxcb-icccm4-dev libxcb-render0-dev libxcb-shape0-dev \
@@ -82,7 +82,8 @@ done
 for proj in andromeda-preview indexer; do
   run "$proj" "meson setup --prefix=/usr /tmp/b $proj && ninja -C /tmp/b"
 done
-run system "cd system && cargo build --release --offline 2>/dev/null || cargo build --release"
+# rten needs a newer Rust than the 1.93 of Ubuntu 26.04 (debian/rules).
+run system "export PATH=/usr/lib/rust-1.97/bin:\$PATH; cd system && cargo build --release --offline 2>/dev/null || cargo build --release"
 echo "ccache:"
 ccache_run --show-stats --verbose || true
 echo "kept for the next build: $(du -sh "$OUT/ccache" "$OUT/target" "$OUT/cargo" 2> /dev/null | tr '\n\t' '  ')"

@@ -964,7 +964,7 @@ bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_pro
   if (renderer->warmup != NULL) {
     return true;
   }
-  struct program_job jobs[32];
+  struct program_job jobs[40];
   size_t count = 0;
   struct tex_shader* tex[] = {
       &renderer->shaders.tex_rgba,

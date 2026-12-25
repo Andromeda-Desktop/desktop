@@ -209,6 +209,7 @@ namespace andromeda {
       look.glassBlur = after.glassBlur;
       look.glassLens = after.glassLens;
       look.edgeReflection = after.edgeReflection;
+      look.edgeReflectionStrength = after.edgeReflectionStrength;
       look.windowGlassTint = after.windowGlassTint;
       look.windowGlassBlur = after.windowGlassBlur;
       look.reduceTransparency = after.reduceTransparency;
@@ -280,7 +281,7 @@ namespace andromeda {
         before.appearance.blur != after.appearance.blur || before.optimizedBlurNeeded() != after.optimizedBlurNeeded();
     // What role glass looks like (configRoleSettings) and the ink of the roles that follow the scheme.
     const auto roleGlass = [](const Config::Appearance& a) {
-      return std::tie(a.scheme, a.glassTint, a.glassBlur, a.glassLens, a.edgeReflection, a.reduceTransparency,
+      return std::tie(a.scheme, a.glassTint, a.glassBlur, a.glassLens, a.edgeReflection, a.edgeReflectionStrength, a.reduceTransparency,
                       a.increaseContrast);
     };
     const bool focusDim = before.animation.enabled != after.animation.enabled

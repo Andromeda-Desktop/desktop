@@ -120,7 +120,7 @@ namespace andromeda {
         .tint = static_cast<float>(a.glassTint),
         .blur = static_cast<float>(a.glassBlur),
         .lens = static_cast<float>(a.glassLens),
-        .edgeLight = a.edgeReflection,
+        .edgeLight = a.edgeReflection ? static_cast<float>(a.edgeReflectionStrength) : 0.0F,
         .reduceTransparency = a.reduceTransparency || !a.blur.enabled,
         .increaseContrast = a.increaseContrast,
     };
@@ -133,6 +133,7 @@ namespace andromeda {
         .blur = static_cast<float>(a.glassBlur),
         .lens = static_cast<float>(a.glassLens),
         .edgeReflection = a.edgeReflection,
+        .edgeReflectionStrength = static_cast<float>(a.edgeReflectionStrength),
         .windowTint = static_cast<float>(a.windowGlassTint),
         .windowBlur = static_cast<float>(a.windowGlassBlur),
         .reduceTransparency = a.reduceTransparency,

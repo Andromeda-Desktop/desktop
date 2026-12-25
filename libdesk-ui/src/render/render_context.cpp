@@ -971,8 +971,7 @@ void RenderContext::renderNode(
     } else if (reaches(clip)) {
       const RenderScissor clipScissor = scissorForClip(sw, sh, bw, bh, clipLeft, clipTop, clipRight, clipBottom);
       if (m_passCount == 0) {
-        const DamageRect area = intersectRects(*paint, clip);
-        drawClipped(clipScissor, area, splitRows, sw, sh, bh, [&] { draw(area); });
+        drawClipped(clipScissor, intersectRects(*paint, clip), splitRows, sw, sh, bh, [&] { draw(clip); });
         drawn = true;
       }
       for (std::size_t i = 0; i < m_passCount; ++i) {
@@ -987,8 +986,8 @@ void RenderContext::renderNode(
         if (!reaches(pass.logical) || scissor.width <= 0 || scissor.height <= 0) {
           continue;
         }
-        const DamageRect area = intersectRects(intersectRects(*paint, clip), pass.logical);
-        drawClipped(scissor, area, splitRows, sw, sh, bh, [&] { draw(area); });
+        const DamageRect area = intersectRects(clip, pass.logical);
+        drawClipped(scissor, intersectRects(*paint, area), splitRows, sw, sh, bh, [&] { draw(area); });
         drawn = true;
       }
     }

@@ -575,7 +575,7 @@ void Application::syncLiveActivity() {
       first = *item;
     }
   }
-  std::erase_if(items, &LiveActivity::card);
+  std::erase_if(items, [](const LiveActivity& item) { return item.card; });
   m_liveActivities.set(std::move(items));
   m_panelManager.refreshPanel("live");
   m_liveActivity.setActivity(std::move(first));

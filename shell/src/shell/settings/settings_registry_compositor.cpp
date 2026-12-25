@@ -306,6 +306,10 @@ namespace settings {
         slider(Appearance, "glass", "appearance.glass_lens", 0.0, 1.0, 0.05, false,
                "glass lens refraction bend subtle strong");
         toggle(Appearance, "glass", "appearance.edge_reflection", "glass edge reflection glow highlight rim shine pointer");
+        if (isOn("appearance.edge_reflection")) {
+          slider(Appearance, "glass", "appearance.edge_reflection_strength", 0.0, 1.0, 0.05, false,
+                 "glass edge reflection intensity brightness strength highlight rim shine");
+        }
         slider(Appearance, "window-glass", "appearance.window_glass_tint", 0.0, 1.0, 0.05, false,
                "window glass tint clear solid opacity transparency");
         slider(Appearance, "window-glass", "appearance.window_glass_blur", 0.0, 1.0, 0.025, false,

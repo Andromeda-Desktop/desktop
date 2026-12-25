@@ -60,6 +60,10 @@ int main(int argc, char** argv) {
     std::free(root);
   }
 
+  // Asked for before the window exists, so that everything about it reaches the X server at once: a program with its
+  // atoms at hand does the same, and the window manager hears of the window only when it is already to be mapped.
+  const xcb_atom_t state = atom(connection, "_NET_WM_STATE");
+  const xcb_atom_t fullscreen = atom(connection, "_NET_WM_STATE_FULLSCREEN");
   const std::array<int, 4> box{std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), std::atoi(argv[5])};
   const xcb_window_t window = createWindow(connection, screen, box, 0x306090, false);
   const std::string name = argv[1];
@@ -73,10 +77,7 @@ int main(int argc, char** argv) {
       static_cast<uint32_t>(wmClass.size()), wmClass.data()
   );
   if (argc == 7) {
-    const xcb_atom_t fullscreen = atom(connection, "_NET_WM_STATE_FULLSCREEN");
-    xcb_change_property(
-        connection, XCB_PROP_MODE_REPLACE, window, atom(connection, "_NET_WM_STATE"), XCB_ATOM_ATOM, 32, 1, &fullscreen
-    );
+    xcb_change_property(connection, XCB_PROP_MODE_REPLACE, window, state, XCB_ATOM_ATOM, 32, 1, &fullscreen);
   }
   xcb_map_window(connection, window);
 

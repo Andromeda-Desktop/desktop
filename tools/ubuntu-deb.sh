@@ -80,6 +80,8 @@ RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-
 COPY control /tmp/control
 RUN apt-get -o Acquire::Retries=5 update && mk-build-deps -i -r -t "apt-get -y -qq --no-install-recommends" /tmp/control
 RUN apt-get install -y -qq --no-install-recommends ccache
+# The Rust of debian/rules, for the cargo fetch before the build.
+ENV PATH=/usr/lib/rust-1.97/bin:\$PATH
 DOCKER
 
 # Packages from our apt repo that the distro lacks (tools/deb-xwayland-satellite.sh).
