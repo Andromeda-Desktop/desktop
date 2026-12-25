@@ -2,6 +2,7 @@
 // Every case runs in a process of its own, all at once. Without a software encoder and decoder or ffmpeg it is skipped.
 #include "capture/gstreamer_api.h"
 #include "capture/recording_export.h"
+#include "capture/recording_strip.h"
 
 #include <array>
 #include <cmath>
@@ -10,10 +11,12 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <memory>
 #include <poll.h>
 #include <print>
 #include <string>
 #include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -203,6 +206,34 @@ namespace {
     }
   }
 
+  // The film strip it is shortened with.
+  void strip() {
+    {
+      RecordingStrip reader((g_folder / "source.mp4").string(), 10s, 8, 96);
+      std::size_t pictures = 0;
+      for (int i = 0; i < 500 && pictures < 8; ++i) {
+        pollfd fd{.fd = reader.pollFd(), .events = POLLIN, .revents = 0};
+        poll(&fd, 1, 20);
+        pictures += reader.dispatch().size();
+      }
+      check(pictures == 8, std::format("{} pictures of 8", pictures));
+    }
+    // Closed at any moment, also over a file that ends too early: whoever closes it is the main thread, and never waits
+    // for the pictures that are left.
+    output("cd '" + g_folder.string() + "' && ffmpeg -v error -y -i source.mp4 -c copy -movflags faststart cut.mp4");
+    fs::resize_file(g_folder / "cut.mp4", fs::file_size(g_folder / "cut.mp4") / 3);
+    for (const char* file : {"source.mp4", "cut.mp4", "nothing.mp4"}) {
+      for (const auto after : {0ms, 20ms, 100ms, 300ms}) {
+        auto reader = std::make_unique<RecordingStrip>((g_folder / file).string(), 10s, 8, 96);
+        std::this_thread::sleep_for(after);
+        const auto start = std::chrono::steady_clock::now();
+        reader.reset();
+        const std::chrono::duration<double> took = std::chrono::steady_clock::now() - start;
+        check(took < 500ms, std::format("closing the strip of {} took {:.1f} s", file, took.count()));
+      }
+    }
+  }
+
 } // namespace
 
 int main() {
@@ -242,7 +273,7 @@ int main() {
 
   const std::array cases{
       std::pair{"middle", &middle}, std::pair{"whole", &whole},   std::pair{"animation", &animation},
-      std::pair{"still", &still},   std::pair{"broken", &broken},
+      std::pair{"still", &still},   std::pair{"broken", &broken}, std::pair{"strip", &strip},
   };
   std::vector<pid_t> children;
   for (const auto& [name, body] : cases) {

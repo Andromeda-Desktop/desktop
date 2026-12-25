@@ -273,7 +273,7 @@ void RecordingTrim::build() {
           .gap = padding,
           .padding = padding,
           .fill = colorSpecFromRole(materialRole(), Style::islandGlass().tint),
-          .radius = Tokens::radiusR20 * s,
+          .radius = Style::scaledRadius(Tokens::radiusR20, s),
       })
   );
   m_card->addChild(
@@ -324,7 +324,7 @@ void RecordingTrim::build() {
   );
   auto strip = ui::node({.width = stripWidth(), .height = Tokens::componentRecordingTrimStrip * s});
   m_strip = strip.get();
-  const float radius = Tokens::radiusR8 * s;
+  const float radius = Style::scaledRadius(Tokens::radiusR8, s);
   strip->addChild(ui::image({.out = &m_film, .fit = ImageFit::Stretch, .radius = radius}));
   const auto dim = [&](Box** out) {
     return ui::box({.out = out, .fill = colorSpecFromRole(ColorRole::Scrim), .radius = radius});
@@ -412,7 +412,7 @@ void RecordingTrim::prepareFrame() {
   const bool compositorTint = m_surface->setGlassCard(
       GlassCard{
           .rect = GlassRect::from({0, 0, static_cast<int>(width), static_cast<int>(height)}),
-          .radius = Tokens::radiusR20 * uiScale(),
+          .radius = Style::scaledRadius(Tokens::radiusR20, uiScale()),
           .material = material,
           .node = m_card,
           .role = glass::Role::Notice,

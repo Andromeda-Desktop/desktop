@@ -6,12 +6,14 @@
 #include "core/log.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdint>
+#include <fcntl.h>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <unistd.h>
 #include <utility>
 
 using recording::ElementMaker;
@@ -28,6 +30,11 @@ namespace {
 
 struct RecordingExport::Impl {
   explicit Impl(Setup s) : setup(std::move(s)) {}
+  ~Impl() {
+    if (gif >= 0) {
+      ::close(gif);
+    }
+  }
 
   std::string start() {
     std::error_code ec;
@@ -108,11 +115,16 @@ struct RecordingExport::Impl {
     gstreamer().gst_caps_unref(caps);
     GstAppSinkCallbacks callbacks{};
     callbacks.new_sample = [](GstAppSink* from, gpointer self) { return static_cast<Impl*>(self)->picture(from); };
+    // The end of the file is written here too: a slow disk must not hold up the shell.
+    callbacks.eos = [](GstAppSink* /*sink*/, gpointer self) {
+      auto* impl = static_cast<Impl*>(self);
+      impl->gifWhole = impl->finishGif() && ::close(std::exchange(impl->gif, -1)) == 0;
+    };
     gstApp().gst_app_sink_set_callbacks(reinterpret_cast<GstAppSink*>(sink), &callbacks, this, nullptr);
-    gif.open(setup.to, std::ios::binary | std::ios::trunc);
+    gif = ::open(setup.to.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     std::vector<GstElement*> video = recording::addVideoDecoder(*make, setup.software, &videoIn);
     video.insert(video.end(), {make->add("videoconvertscale"), sink});
-    return gif.is_open() && ElementMaker::link(video);
+    return gif >= 0 && ElementMaker::link(video);
   }
 
   // ---- the thread that reads ---------------------------------------------------------------------------------------
@@ -184,6 +196,16 @@ struct RecordingExport::Impl {
     shownAt = at;
     return writer->add(pixels, at);
   }
+  bool writeAll(std::span<const std::uint8_t> bytes) const {
+    while (!bytes.empty()) {
+      const ssize_t written = ::write(gif, bytes.data(), bytes.size());
+      if (written < 0 && errno != EINTR) {
+        return false;
+      }
+      bytes = bytes.subspan(static_cast<std::size_t>(std::max<ssize_t>(written, 0)));
+    }
+    return true;
+  }
   bool finishGif() {
     const Time end = setup.range.to - setup.range.from;
     if (writer.has_value() && !waiting.empty()) {
@@ -217,10 +239,7 @@ struct RecordingExport::Impl {
       }
       gstVideo().gst_video_frame_unmap(&frame);
       if (!writer.has_value()) {
-        writer.emplace(width, height, [this](std::span<const std::uint8_t> bytes) {
-          gif.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-          return gif.good();
-        });
+        writer.emplace(width, height, [this](std::span<const std::uint8_t> bytes) { return writeAll(bytes); });
       }
       ok = add(std::chrono::nanoseconds(GST_BUFFER_PTS(buffer)) - setup.range.from);
     }
@@ -259,9 +278,7 @@ struct RecordingExport::Impl {
   void done() {
     if (setup.format == recording::ExportFormat::Gif) {
       // The reading thread is through.
-      const bool whole = finishGif();
-      gif.close();
-      if (!whole || gif.fail()) {
+      if (!gifWhole) {
         failed("the file cannot be written");
         return;
       }
@@ -310,7 +327,8 @@ struct RecordingExport::Impl {
   std::vector<std::pair<GstPad*, gulong>> held;
 
   // The thread that delivers pictures, up to the end of them; the main thread after it.
-  std::ofstream gif;
+  int gif = -1;
+  bool gifWhole = false;
   std::optional<GifWriter> writer;
   std::vector<std::uint8_t> pixels;
   std::vector<std::uint8_t> waiting; // too early to be shown

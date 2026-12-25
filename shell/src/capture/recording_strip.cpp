@@ -3,6 +3,7 @@
 #include "capture/gstreamer_api.h"
 #include "capture/recording_elements.h"
 #include "core/log.h"
+#include "core/sys/sys.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -10,9 +11,7 @@
 #include <optional>
 #include <stop_token>
 #include <string_view>
-#include <sys/eventfd.h>
 #include <thread>
-#include <unistd.h>
 #include <utility>
 
 using recording::ElementMaker;
@@ -23,7 +22,9 @@ namespace {
   constexpr Logger kLog("recording");
 
   // A picture that takes longer is left out.
-  constexpr GstClockTime kPatience = 3 * GST_SECOND;
+  constexpr auto kPatience = 3s;
+  // How often it looks whether the strip is still wanted: whoever closes it waits no longer than this.
+  constexpr auto kStep = 20ms;
   // Recordings have a picture that stands alone this often. Where the pictures of the strip are further apart, the
   // nearest of those is close enough and much faster to read.
   constexpr std::chrono::nanoseconds kKeyEvery = 2s;
@@ -68,14 +69,7 @@ namespace {
 } // namespace
 
 struct RecordingStrip::Impl {
-  Impl(std::string f, std::chrono::nanoseconds l, int c, int h)
-      : file(std::move(f)), length(l), count(c), height(h), ready(eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) {}
-  ~Impl() {
-    thread = {};
-    if (ready >= 0) {
-      ::close(ready);
-    }
-  }
+  Impl(std::string f, std::chrono::nanoseconds l, int c, int h) : file(std::move(f)), length(l), count(c), height(h) {}
 
   void read(const std::stop_token& stop) {
     GstElement* pipeline = gstreamer().gst_pipeline_new("recording-strip");
@@ -99,11 +93,16 @@ struct RecordingStrip::Impl {
     if (ElementMaker::link({source, demux}) && ElementMaker::link(chain)) {
       g_signal_connect(demux, "pad-added", G_CALLBACK(linkPictures), first);
       gstreamer().gst_element_set_state(pipeline, GST_STATE_PAUSED);
-      if (gstreamer().gst_element_get_state(pipeline, nullptr, nullptr, kPatience) == GST_STATE_CHANGE_SUCCESS) {
+      GstStateChangeReturn state = GST_STATE_CHANGE_ASYNC;
+      untilDone(stop, [&](GstClockTime step) {
+        state = gstreamer().gst_element_get_state(pipeline, nullptr, nullptr, step);
+        return state != GST_STATE_CHANGE_ASYNC;
+      });
+      if (state == GST_STATE_CHANGE_SUCCESS) {
         for (int i = 0; i < count && !stop.stop_requested(); ++i) {
-          readOne(pipeline, reinterpret_cast<GstAppSink*>(sink), i);
+          readOne(stop, pipeline, reinterpret_cast<GstAppSink*>(sink), i);
         }
-      } else {
+      } else if (!stop.stop_requested()) {
         kLog.warn("no film strip: {} cannot be read", file);
       }
     } else {
@@ -113,7 +112,17 @@ struct RecordingStrip::Impl {
     gstreamer().gst_object_unref(pipeline);
   }
 
-  void readOne(GstElement* pipeline, GstAppSink* sink, int index) {
+  // Runs `done` with a short time to wait until it returns true, the patience ends or nobody wants the strip any more.
+  template <class Done> static void untilDone(const std::stop_token& stop, Done done) {
+    const auto end = std::chrono::steady_clock::now() + kPatience;
+    while (!stop.stop_requested() && std::chrono::steady_clock::now() < end) {
+      if (done(static_cast<GstClockTime>(std::chrono::nanoseconds(kStep).count()))) {
+        return;
+      }
+    }
+  }
+
+  void readOne(const std::stop_token& stop, GstElement* pipeline, GstAppSink* sink, int index) {
     const std::chrono::nanoseconds share = length / count;
     const int near = share > kKeyEvery ? GST_SEEK_FLAG_KEY_UNIT | GST_SEEK_FLAG_SNAP_NEAREST : GST_SEEK_FLAG_ACCURATE;
     if (!gstreamer().gst_element_seek_simple(
@@ -122,7 +131,13 @@ struct RecordingStrip::Impl {
         )) {
       return;
     }
-    GstSample* sample = gstApp().gst_app_sink_try_pull_preroll(sink, kPatience);
+    GstSample* sample = nullptr;
+    untilDone(stop, [&](GstClockTime step) {
+      const auto asked = std::chrono::steady_clock::now();
+      sample = gstApp().gst_app_sink_try_pull_preroll(sink, step);
+      // It answers at once when nothing more can come.
+      return sample != nullptr || std::chrono::steady_clock::now() - asked < kStep / 2;
+    });
     if (sample == nullptr) {
       return;
     }
@@ -136,15 +151,14 @@ struct RecordingStrip::Impl {
       const std::scoped_lock lock(mutex);
       pictures.push_back(std::move(*picture));
     }
-    const std::uint64_t one = 1;
-    [[maybe_unused]] const ssize_t written = ::write(ready, &one, sizeof(one));
+    ready.signal();
   }
 
   const std::string file;
   const std::chrono::nanoseconds length;
   const int count;
   const int height;
-  const int ready;
+  sys::WakeFd ready;
   std::mutex mutex;
   std::vector<Picture> pictures;
   std::jthread thread; // last: ends before what it uses
@@ -160,11 +174,10 @@ RecordingStrip::RecordingStrip(std::string file, std::chrono::nanoseconds length
 
 RecordingStrip::~RecordingStrip() = default;
 
-int RecordingStrip::pollFd() const { return m_impl->ready; }
+int RecordingStrip::pollFd() const { return m_impl->ready.pollFd(); }
 
 std::vector<RecordingStrip::Picture> RecordingStrip::dispatch() {
-  std::uint64_t count = 0;
-  [[maybe_unused]] const ssize_t got = ::read(m_impl->ready, &count, sizeof(count));
+  m_impl->ready.drain();
   const std::scoped_lock lock(m_impl->mutex);
   return std::exchange(m_impl->pictures, {});
 }

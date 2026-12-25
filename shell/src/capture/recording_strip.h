@@ -19,7 +19,7 @@ public:
 
   // `count` pictures of `height` pixels, each from the middle of its share of the recording.
   RecordingStrip(std::string file, std::chrono::nanoseconds length, int count, int height);
-  // Waits for the picture that is being read.
+  // Ends the reading; waits for no picture that is still to come.
   ~RecordingStrip();
   RecordingStrip(const RecordingStrip&) = delete;
   RecordingStrip& operator=(const RecordingStrip&) = delete;
