@@ -651,7 +651,9 @@ namespace editor {
       clearMarks();
       return;
     }
-    m_markDelay.start(kTypingPause,[this,select] {
+    const auto shown=m_session ? m_session->active() : Tab{};
+    const auto caret=select && shown ? std::optional(shown->activeView()) : std::nullopt;
+    m_markDelay.start(kTypingPause,[this,caret] {
       const auto page=m_session ? m_session->active() : Tab{};
       const auto spec=pattern();
       if (!page || !spec || !finding()) return;
@@ -659,7 +661,7 @@ namespace editor {
       const auto token=std::make_shared<int>(0);
       m_marking=token;
       BlockingPool::instance().run<Outcome>(token,
-          [text=page->buffer->text(),spec=*spec,select,origin=m_findOrigin,alive=std::weak_ptr<int>(token)] {
+          [text=page->buffer->text(),spec=*spec,select=caret.has_value(),origin=m_findOrigin,alive=std::weak_ptr<int>(token)] {
             const Stop stop=[&alive] { return alive.expired(); };
             Outcome out{.all=findAll(text,spec,kMaxMarks,stop),.first=std::nullopt,.marks={}};
             const auto& ranges=out.all.ranges;
@@ -671,7 +673,7 @@ namespace editor {
             else if (const auto hit=findNext(text,spec,{origin,origin},false,true,stop); hit.state==Found::Hit) out.first=hit.range;
             return out;
           },
-          [this,page,revision=page->buffer->revision(),alive=std::weak_ptr<int>(token)](Outcome out) {
+          [this,page,caret,revision=page->buffer->revision(),alive=std::weak_ptr<int>(token)](Outcome out) {
             if (!m_marking || alive.lock()!=m_marking) return;
             m_marking.reset();
             if (!m_window || !m_primary || m_session->active()!=page || out.all.state==Found::Stopped) return;
@@ -679,7 +681,8 @@ namespace editor {
             const bool more=out.all.ranges.size()>kMaxMarks;
             if (more) out.all.ranges.resize(kMaxMarks);
             m_marks=Marks{page->buffer,revision,std::move(out.all.ranges),std::move(out.marks),more,out.all.state};
-            if (out.first && page->activeView()!=*out.first) {
+            // A caret that was put somewhere else meanwhile stays there.
+            if (out.first && page->activeView()==caret && page->activeView()!=*out.first) {
               page->activeView()=*out.first;
               page->activeViewport().reset();
               showView(m_second && page->secondary);
