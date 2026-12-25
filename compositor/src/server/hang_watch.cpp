@@ -62,6 +62,20 @@ namespace andromeda {
         && static_cast<std::uint64_t>(afterUs - beforeUs) * 1000 * kMemoryShare >= tookNs;
   }
 
+  bool SubmitWatch::look(std::uint64_t sinceNs, std::uint64_t nowNs, std::int64_t memoryWaitUs) {
+    const bool same = sinceNs != 0 && sinceNs == m_sinceNs;
+    if (!same) {
+      // Nobody counted the memory waits before the first look.
+      m_busyNs = 0;
+    } else if (const std::uint64_t took = nowNs - m_lookedNs; !outOfMemory(m_memoryWaitUs, memoryWaitUs, took)) {
+      m_busyNs += took;
+    }
+    m_sinceNs = sinceNs;
+    m_lookedNs = nowNs;
+    m_memoryWaitUs = memoryWaitUs;
+    return same && (m_busyNs >= kStuckNs || nowNs - sinceNs >= kLongestNs);
+  }
+
   LoopVerdict judgeLoop(const LoopSample& before, const LoopSample& after) {
     const std::uint64_t took = after.atNs - before.atNs;
     if (outOfMemory(before.memoryWaitUs, after.memoryWaitUs, took)) {
