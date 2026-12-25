@@ -702,6 +702,7 @@ namespace andromeda {
     static void onRequestResize(wl_listener* listener, void* data);
     static void onRequestMaximize(wl_listener* listener, void* data);
     static void onRequestMinimize(wl_listener* listener, void* data);
+    static void onRequestWindowMenu(wl_listener* listener, void* data);
     static void onAcceptClientMaximizeRequests(void* data);
     static void onEffectSelectionIdle(void* data);
     static void onRequestFullscreen(wl_listener* listener, void* data);
@@ -736,6 +737,7 @@ namespace andromeda {
     void handleRequestResize(void* data);
     void handleRequestMaximize();
     void handleRequestMinimize(void* data);
+    void handleRequestWindowMenu(void* data);
     void setMaximized(bool maximized, bool animate = true);
     void handleRequestFullscreen();
     void recordOpeningParentRequest(bool parentRequested);
@@ -1366,6 +1368,7 @@ namespace andromeda {
     wl_listener m_requestResize{};
     wl_listener m_requestMaximize{};
     wl_listener m_requestMinimize{};
+    wl_listener m_requestWindowMenu{};
     wl_listener m_requestFullscreen{};
     wl_listener m_setParent{};
     wl_listener m_setTitle{};

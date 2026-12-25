@@ -338,11 +338,15 @@ namespace andromeda {
 
     // The rule's effects are recorded once its place in the array is known.
     bool acceptWindowRule(
-        Section& keys, const toml::node&, WindowRule&, Config& loaded, registry::ReadContext& context,
+        Section& keys, const toml::node& entry, WindowRule& rule, Config& loaded, registry::ReadContext& context,
         bool fieldsAccepted
     ) {
       if (!fieldsAccepted) {
         return false;
+      }
+      if (const toml::source_region& source = entry.source(); source.path != nullptr) {
+        rule.file = *source.path;
+        rule.line = static_cast<int>(source.begin.line);
       }
       const size_t index = loaded.windowRules.size();
       recordRuleEffect(context, keys, "border_effect", EffectKind::Border, [&loaded, index] {

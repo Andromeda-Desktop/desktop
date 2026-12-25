@@ -865,7 +865,11 @@ namespace andromeda {
         scaleStaged = true;
       }
       if (rule != nullptr && rule->transform) {
-        wlr_output_state_set_transform(&state, static_cast<wl_output_transform>(*rule->transform));
+        const auto chosen = static_cast<wl_output_transform>(*rule->transform);
+        if (m_turn) {
+          m_chosenTransform = chosen;
+        }
+        wlr_output_state_set_transform(&state, m_turn.value_or(chosen));
       }
     }
 
@@ -1556,7 +1560,9 @@ namespace andromeda {
     if (rule == nullptr || !rule->position) {
       return wlr_output_layout_add_auto(layout, m_output);
     }
-    wlr_box box{.x = (*rule->position)[0], .y = (*rule->position)[1], .width = 0, .height = 0};
+    wlr_box box{
+        .x = (*rule->position)[0] + m_turnShift[0], .y = (*rule->position)[1] + m_turnShift[1], .width = 0, .height = 0
+    };
     wlr_output_effective_resolution(m_output, &box.width, &box.height);
     // Joining on top of another output (a saved position shared with a former mirror source) would stack the two.
     const bool joining = wlr_output_layout_get(layout, m_output) == nullptr;
@@ -1664,6 +1670,11 @@ namespace andromeda {
       // output management must therefore bring the connector up.
       m_dpmsOff = false;
     }
+  }
+
+  void Output::setTurn(std::optional<wl_output_transform> turn, wl_output_transform chosen) {
+    m_turn = turn;
+    m_chosenTransform = chosen;
   }
 
   void Output::applyOutputManagerLayout(int x, int y) {

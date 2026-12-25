@@ -171,6 +171,45 @@ scroll_factor = { horizontal = 2.0, vertical = 1.5 }
 
 This factor changes continuous two-finger application scrolling. Overview navigation uses the factors documented in [Workspaces Overview](workspaces-overview.md#settings-and-behavior).
 
+#### Gestures
+
+Swipes of three and four fingers and a four-finger pinch each have a use, which `[gestures]` can change:
+
+| Section                       | Fingers               | Built-in use                                                                                                                                        |
+| ----------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[gestures.three_vertical]`   | Three, up or down     | Along the output's [workspace axis](workspaces.md#workspace-axis) it switches workspaces. Across it, it moves through the windows of the workspace. |
+| `[gestures.three_horizontal]` | Three, left or right  | The same rule, so with the default vertical axis it moves through windows.                                                                          |
+| `[gestures.four_vertical]`    | Four, up or down      | Opens and closes the overview.                                                                                                                      |
+| `[gestures.four_horizontal]`  | Four, left or right   | Nothing.                                                                                                                                            |
+| `[gestures.four_pinch]`       | Four, closing or open | Opens and closes the overview.                                                                                                                      |
+
+`use` picks one of these:
+
+| Value          | Description                                                                                                           |
+| -------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `"auto"`       | The built-in use above.                                                                                               |
+| `"workspaces"` | Switch workspaces, following the fingers. Not for the pinch.                                                          |
+| `"windows"`    | Scroll the strip of windows, or step through the window switcher where the layout has no strip. Not for the pinch.    |
+| `"overview"`   | Open and close the overview, following the fingers. Not for sideways swipes, which can run `overview-toggle` instead. |
+| `"actions"`    | Run an action for each way.                                                                                           |
+| `"none"`       | Nothing.                                                                                                              |
+
+With `"actions"`, `left` and `right`, `up` and `down`, or `in` and `out` name the action for each way. Any action accepted by a keybind works. It runs once per gesture, as soon as the fingers have clearly moved. With `repeat = true` it runs again for each further step the fingers go, either way, which suits volume and brightness:
+
+```toml
+[gestures.four_horizontal]
+use = "actions"
+left = "shell:volume-down"
+right = "shell:volume-up"
+repeat = true
+
+[gestures.four_pinch]
+use = "actions"
+in = "workspace-toggle-show-desktop"
+```
+
+Applications get a swipe when neither way of moving that many fingers has a use, and they always get pinches of two or three fingers and swipes of five.
+
 ### Mouse
 
 ```toml

@@ -1078,6 +1078,7 @@
       "caffeine": "Caffeine",
       "vpn": "VPN",
       "lid-keep-awake": "Lid keep awake",
+      "rotation-lock": "Rotation lock",
       "clipboard": "Clipboard",
       "dark-mode": {
         "auto": "Auto Mode",
@@ -2434,6 +2435,10 @@
     "caffeine": {
       "off": "Caffeine Off",
       "on": "Caffeine On"
+    },
+    "rotation-lock": {
+      "off": "Rotation Lock Off",
+      "on": "Rotation Lock On"
     },
     "dnd": {
       "off": "DND Off",
@@ -8020,6 +8025,26 @@
       "fetch-failed": "Weather fetch failed",
       "parse-weather": "Could not parse weather response"
     }
+  },
+  "window-menu": {
+    "minimize": "Minimize",
+    "maximize": "Maximize",
+    "restore": "Restore size",
+    "full-screen": "Full screen",
+    "leave-full-screen": "Leave full screen",
+    "keep-on-top": "Keep on top",
+    "move-to": "Move to workspace",
+    "workspace": "Workspace {index}",
+    "workspace-on": "{workspace} on {display}",
+    "always-for": "Always for {app}",
+    "always": {
+      "workspace": "Open on {workspace}",
+      "size": "Open at this size",
+      "place": "Open in this place",
+      "float": "Float",
+      "on-top": "Stay on top"
+    },
+    "close": "Close"
   },
   "window-switcher": {
     "count": "{count} window",

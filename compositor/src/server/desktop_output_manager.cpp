@@ -46,6 +46,11 @@ namespace andromeda {
     constexpr std::array<std::string_view, 4> kHdr = {"off", "on", "auto", "fullscreen"};
     constexpr std::array<std::string_view, 2> kAxis = {"vertical", "horizontal"};
     constexpr std::array<std::string_view, 2> kLidClose = {"disable", "keep"};
+    constexpr std::array<std::string_view, 3> kAutoRotate = {"tablet", "always", "never"};
+    // In wl_output_transform order.
+    constexpr std::array<std::string_view, 8> kTransforms = {
+        "normal", "90", "180", "270", "flipped", "flipped-90", "flipped-180", "flipped-270",
+    };
 
     // Enumerators and choice arrays share their order.
     std::string property(const OutputRule& rule, std::string_view key) {
@@ -76,6 +81,12 @@ namespace andromeda {
       if (key == "lid_close") {
         return std::string(kLidClose[static_cast<size_t>(rule.lidClose)]);
       }
+      if (key == "auto_rotate") {
+        return std::string(kAutoRotate[static_cast<size_t>(rule.autoRotate)]);
+      }
+      if (key == "rotation_lock") {
+        return rule.rotationLock ? std::string(kTransforms.at(static_cast<size_t>(*rule.rotationLock))) : "";
+      }
       return std::string(kAxis[static_cast<size_t>(rule.workspaceAxis)]);
     }
 
@@ -98,6 +109,8 @@ namespace andromeda {
         PropertySpec{"cyclic_workspaces", PropertyKind::Bool},
         PropertySpec{"workspace_axis", PropertyKind::Choice, 0, 0, kAxis},
         PropertySpec{"lid_close", PropertyKind::Choice, 0, 0, kLidClose},
+        PropertySpec{"auto_rotate", PropertyKind::Choice, 0, 0, kAutoRotate},
+        PropertySpec{"rotation_lock", PropertyKind::Choice, 0, 0, kTransforms},
     };
 
     std::optional<SavedProperty> parseProperty(const PropertySpec& spec, std::string_view text) {
@@ -227,53 +240,50 @@ namespace andromeda {
   void DesktopOutputManager::setProperty(
       wl_resource* resource, std::string_view target, std::string_view key, std::string_view value
   ) {
-    const std::string targetName(target);
-    const auto reject = [&](const std::string& reason) {
-      dsk_output_manager_v1_send_failed(resource, targetName.c_str(), reason.c_str());
-    };
+    if (const std::optional<std::string> failure = saveProperty(target, key, value)) {
+      dsk_output_manager_v1_send_failed(resource, std::string(target).c_str(), failure->c_str());
+    }
+  }
+
+  std::optional<std::string>
+  DesktopOutputManager::saveProperty(std::string_view target, std::string_view key, std::string_view value) {
     Output* output = outputNamed(m_server, target);
     if (output == nullptr) {
-      reject("unknown output");
-      return;
+      return "unknown output";
+    }
+    if (key == "rotation_lock" && value == "current") {
+      value = kTransforms.at(static_cast<size_t>(output->wlr()->transform));
     }
     const auto spec = std::ranges::find(kProperties, key, &PropertySpec::key);
     if (spec == kProperties.end()) {
-      reject(std::format("'{}' is not a display property", key));
-      return;
+      return std::format("'{}' is not a display property", key);
     }
     const std::optional<SavedProperty> parsed = parseProperty(*spec, value);
     if (!parsed) {
-      reject(std::format("'{}' is not a valid {}", value, key));
-      return;
+      return std::format("'{}' is not a valid {}", value, key);
     }
     const std::string name = savedOutputName(output->identity());
     const ConfigOwnedOutput owned = configOwnedOutput(config(), configRootOutputTables(), output->identity());
     if (owned.sets(key)) {
-      reject(
-          std::format("[output.{}] {} is set in {}", owned.tables.front(), key, configRootPath().filename().string())
-      );
-      return;
+      return std::format("[output.{}] {} is set in {}", owned.tables.front(), key, configRootPath().filename().string());
     }
     // config.toml's min_workspaces needs dynamic workspaces; a saved count or name list would break the merged table.
     if (key == "workspaces" && std::holds_alternative<int64_t>(*parsed) && owned.sets("min_workspaces")) {
-      reject(std::format(
+      return std::format(
           "[output.{}] min_workspaces is set in {}, which needs dynamic workspaces", owned.tables.front(),
           configRootPath().filename().string()
-      ));
-      return;
+      );
     }
     const std::optional<std::filesystem::path> displays = includedDisplaysFile();
     if (!displays.has_value()) {
-      reject(configRootPath().filename().string() + " does not include displays.toml");
-      return;
+      return configRootPath().filename().string() + " does not include displays.toml";
     }
     const std::filesystem::path& file = *displays;
     // The reader refuses min_workspaces next to a fixed count, so a count drops it and the minimum needs dynamic.
     const OutputRule* rule = findOutputRule(config(), output->identity());
     const bool fixedCount = rule != nullptr && rule->workspaces.has_value();
     if (key == "min_workspaces" && fixedCount && !std::holds_alternative<std::monostate>(*parsed)) {
-      reject("min_workspaces applies to dynamic workspaces");
-      return;
+      return "min_workspaces applies to dynamic workspaces";
     }
     const auto logFailure = [file](bool ok) {
       if (!ok) {
@@ -290,6 +300,7 @@ namespace andromeda {
         m_server.handleConfigReload(reloadConfig());
       }
     });
+    return std::nullopt;
   }
 
   void DesktopOutputManager::propertiesChanged() {
@@ -326,6 +337,9 @@ namespace andromeda {
         : std::string();
     dsk_output_manager_v1_send_property(resource, output.wlr()->name, "refresh_cap", cap.c_str());
     dsk_output_manager_v1_send_property(resource, output.wlr()->name, "lid_hold", m_server.lidHoldShown(output) ? "1" : "");
+    dsk_output_manager_v1_send_property(
+        resource, output.wlr()->name, "rotation", std::string(m_server.rotationStatus(output)).c_str()
+    );
     dsk_output_manager_v1_send_property(resource, output.wlr()->name, "fullscreen", output.fullscreenShown() ? "1" : "");
     dsk_output_manager_v1_send_property(
         resource, output.wlr()->name, "fullscreen_app", output.fullscreenApp().value_or("").c_str()

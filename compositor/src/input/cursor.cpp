@@ -13,6 +13,7 @@
 #include "overview/overview.h"
 #include "scene/quit_confirm.h"
 #include "scene/ssd_frame.h"
+#include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "view/snap_assist.h"
 #include "view/snap_flyout.h"
@@ -1447,6 +1448,11 @@ namespace andromeda {
           m_server->focusView(target, FocusReason::PointerPress);
           m_ssdButtonPress = {target, hit->part};
           target->ssdFrame()->setPressed(hit->part);
+        } else if (button == BTN_RIGHT && hit->part != SsdFramePart::Resize) {
+          m_server->focusView(target, FocusReason::PointerPress);
+          if (DesktopShell* shell = m_server->desktopShell()) {
+            shell->showWindowMenu(*target, m_cursor->x, m_cursor->y);
+          }
         }
         m_swallowedButtons.push_back(button);
         return;
@@ -1474,6 +1480,11 @@ namespace andromeda {
           button == BTN_MIDDLE && keyboardFree && home != nullptr && home->layoutConfig().tabs.middleClickCloses
       ) {
         hit->tab->requestClose();
+      } else if (button == BTN_RIGHT && keyboardFree) {
+        m_server->focusView(hit->tab, FocusReason::PointerPress);
+        if (DesktopShell* shell = m_server->desktopShell()) {
+          shell->showWindowMenu(*hit->tab, m_cursor->x, m_cursor->y);
+        }
       }
       m_swallowedButtons.push_back(button);
       return;
