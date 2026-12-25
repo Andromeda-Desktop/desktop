@@ -18,15 +18,29 @@
 - **Live places:** at rest they say, in this order, what the user left (as beside the clock), the weather with its next
   change, the next event, and a Focus one press away; with fewer places the Focus stays out first, then a distant event,
   then the weather, while an event at hand or a running Focus goes before all (`live_rest_plan.h`). Each is a soft plate
-  (fill_1, r 12), so a button belongs to its words. A running thing (call, recording, paused job, file job, transfer,
+  (fill_1, r 12), so a button belongs to its words. A running thing (call, recording, timer, paused job, file job, transfer,
   planned shutdown) takes an empty place, then the last one that rests, and keeps it until it ends; the next one waits as
-  "+1". A call or a recording never waits: the least important job that shows makes room. Faces cross in place on fade / fade_out,
+  "+1". A call, a recording or a timer never waits: the least important job that shows makes room. Faces cross in place on fade / fade_out,
   the ring is accent, and the place under the pointer never changes. A bar with places shows no activity card, except
   for a ringing call.
   While the screen is shared or recorded a place names nothing: "Phone call", "Paused job", "Event", and no tooltip
   (user, 2026-12-24).
-- **Beside the clock (islands bar):** two pills as wide as the clock (160), 8 from it. Before it, what the user left: a
-  login code (2 min), a finished download (5 min), the song, the last file, the weather. After it, what is ahead: what
+- **Stats (every layout):** the computer's numbers, always in the bar: up to three plain values without names, in the
+  user's order, by default processor load, memory in use and processor temperature ("12%", "24G", "54°"). Before each stands
+  its symbol, 14 high on whole pixels: a chip, a memory bar, a graphics card or a thermometer that fills up to the real
+  level, and at least 2, so a low level still shows; the network's arrows do not fill, for its speed has no top. The sign
+  behind the digits is small, in label_2. A temperature turns to the warning colour from 95° and back under 90°; nothing
+  else changes colour. Their names are in the tooltip. The first symbol stands 9 from the start and the last value 9 from
+  the end, whatever they say, 8 apart at their usual width; that width comes from the widest usual value of each, so the pill never moves while they change. A value
+  this computer cannot read is left out; one that stops for a while (a graphics card asleep) says "–". A press opens the
+  card with the processor, the graphics and the memory over the last three minutes, the busiest app and the way to
+  Activity; a right-click picks the values, three at most, and a fourth waits until one is off (user, 2026-12-25). They
+  are read every 4 s, every 10 s on battery, and not at all under a fullscreen window. They stand before the clock in
+  the islands bar, in the first place left of Start on the taskbar from two places up, and before the live capsules of
+  the macOS bar, which have one capsule less beside them below 1920.
+- **Beside the clock (islands bar):** the stats before it, a live pill as wide as the clock (160) after it, 8 from it; the
+  clock stays in the middle of the screen. A user can put a second live pill there for what they left: a
+  login code (2 min), a finished download (5 min), the song, the last file, the weather. After the clock, what is ahead: what
   the user started (a copy, a transfer, a paused job), an event from 60 min before to 10 min in, rain within two hours,
   a running Focus, how long a meeting lasts, then how long it stays free or dry, with a Focus of 25 min one press away
   (user, 2026-12-23). The offer never replaces a Focus or Do Not Disturb that is on: the pill names that one. A pill
@@ -36,6 +50,13 @@
   that was (user, 2026-12-24). The clock keeps a call and a recording,
   and its cards open under it (§9.2).
   A bar whose user rearranged any lane gets neither the pills nor the tools: it stays as it is (user, 2026-12-24).
+- **Timers (every layout):** all timers share one pill, place or capsule, which says the next to end and, from two on,
+  how many in its ring: "Tea 6:12", "1h 04" from an hour on, without a name the time alone; in a place "Tea" over
+  "6:12 left". Its button pauses; paused, the ring and the name are label_2,
+  and it stays 4 s before the next to end takes over, so a second press goes on with the same one. Ended, it says "Done" beside a bell on an
+  accent round, and its button (a check) stops it. In Andromeda it keeps the pill after the clock until the last timer is
+  stopped, before an event and before other running things, which wait as "+1" (user, 2026-12-23). It never shows in the
+  clock's island while it counts; when it ends, its notice opens there. A press opens the timer card at it (§9.2).
 - **Live capsules (macOS layout):** the same things in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
   one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first says what
   the user left, the second what is ahead; one alone says what is about to happen, else what the user left.

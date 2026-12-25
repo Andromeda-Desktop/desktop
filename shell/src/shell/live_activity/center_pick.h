@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <optional>
 #include <span>
 #include <utility>
@@ -79,6 +80,19 @@ namespace center_pick {
       }
     }
     return pick;
+  }
+
+  // The midnight that ends the local day of `now`.
+  [[nodiscard]] inline Clock::time_point dayEnd(Clock::time_point now) {
+    const std::time_t at = Clock::to_time_t(now);
+    std::tm local{};
+    localtime_r(&at, &local);
+    local.tm_hour = 0;
+    local.tm_min = 0;
+    local.tm_sec = 0;
+    ++local.tm_mday;
+    local.tm_isdst = -1;
+    return Clock::from_time_t(std::mktime(&local));
   }
 
   // The next timed event that starts later on the local day `dayEnd` closes.

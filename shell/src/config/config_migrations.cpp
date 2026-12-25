@@ -35,6 +35,7 @@ namespace noctalia::config {
     constexpr int kToolsGroupMigrationVersion = 30;
     constexpr int kLiveCapsulesMigrationVersion = 31;
     constexpr int kDockPlaceMigrationVersion = 32;
+    constexpr int kStatsMigrationVersion = 33;
 
     // lockscreen.style (ryoku | classic) became lockscreen.theme (ryoku | andromeda). keepRyokuWhenUnset writes ryoku
     // when neither key is set, for installs from before the theme key.
@@ -342,6 +343,42 @@ namespace noctalia::config {
             && savedLane(*bar, "end") == kSaved) {
           auto* end = (*bar)["end"].as_array();
           end->insert(end->begin(), "live_capsules");
+        }
+      }
+    }
+
+    // The Windows and macOS layouts gained the computer's numbers before their live things.
+    void migrateStats(toml::table& root, const toml::table&, schema::Diagnostics&) {
+      auto* bars = root["bar"].as_table();
+      if (bars == nullptr) {
+        return;
+      }
+      const Lane windowsEnd{
+          "tray", "group:tools", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock",
+          "notifications", "show_desktop",
+      };
+      const Lane macosEnd{
+          "live_capsules", "tray", "group:tools", "group:status", "launcher_button", "control_center_button", "macos_clock",
+          "notifications",
+      };
+      for (auto&& [name, node] : *bars) {
+        auto* bar = node.as_table();
+        if (bar == nullptr) {
+          continue;
+        }
+        const Lane start = savedLane(*bar, "start");
+        const Lane center = savedLane(*bar, "center");
+        const Lane end = savedLane(*bar, "end");
+        std::string_view lane;
+        if (start == Lane{"live_places"} && std::ranges::contains(kWindowsCenters, center)
+            && (end == windowsEnd || std::ranges::contains(kWindowsEnds, end))) {
+          lane = "start";
+        } else if (start == kMacosStart && center.empty() && end == macosEnd) {
+          lane = "end";
+        }
+        if (!lane.empty()) {
+          auto* widgets = (*bar)[lane].as_array();
+          widgets->insert(widgets->begin(), "stats");
         }
       }
     }
@@ -997,6 +1034,11 @@ namespace noctalia::config {
             .toVersion = kDockPlaceMigrationVersion,
             .summary = "dock: a dock beside a panel at the bottom keeps its place",
             .apply = migrateDockPlace,
+        },
+        {
+            .toVersion = kStatsMigrationVersion,
+            .summary = "bar: the Windows and macOS layouts show the computer's numbers",
+            .apply = migrateStats,
         },
     };
     return migrations;

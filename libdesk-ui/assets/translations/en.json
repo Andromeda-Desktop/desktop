@@ -2022,7 +2022,9 @@
     "event-tomorrow": "Tomorrow",
     "event-all-day": "{day}, all day",
     "event-at": "{day}, {time}",
-    "event-now": "Now"
+    "event-now": "Now",
+    "timer-done": "Done",
+    "timer-left": "{time} left"
   },
   "location": {
     "errors": {
@@ -6888,6 +6890,10 @@
         "length": {
           "label": "Length"
         },
+        "values": {
+          "description": "Up to three, in this order: cpu, memory, cpu_temperature, gpu, gpu_temperature, network",
+          "label": "Values"
+        },
         "only-active-workspace": {
           "label": "Only Active Workspace"
         },
@@ -7024,6 +7030,7 @@
         "session": "Session",
         "settings": "Settings",
         "spacer": "Spacer",
+        "stats": "Stats",
         "taskbar": "Taskbar",
         "tray": "Tray",
         "volume": "Volume",
@@ -7803,6 +7810,28 @@
     "layout-title": "How do you like to work?",
     "layout-body": "Pick a desktop layout. You can change each part later in Settings."
   },
+  "stats": {
+    "busiest": "Busiest app",
+    "graphics": "Graphics",
+    "in-use": "{percent}% in use",
+    "memory": "Memory",
+    "menu": {
+      "full": "Three show. Switch one off first",
+      "pick": "Show in the bar"
+    },
+    "names": {
+      "cpu": "Processor",
+      "cpu-temperature": "Processor Temperature",
+      "gpu": "Graphics",
+      "gpu-temperature": "Graphics Temperature",
+      "memory": "Memory",
+      "network": "Network"
+    },
+    "of": "of {total}",
+    "open-activity": "Open Activity",
+    "processor": "Processor",
+    "title": "Computer Stats"
+  },
   "system": {
     "hardware": {
       "unknown": "Unknown",
@@ -7854,6 +7883,7 @@
     "after-ends": "{first}, ends at {time}",
     "after-more": "{first}, {count} more",
     "after-paused": "{first}, paused",
+    "close": "Close",
     "done": "Time’s up",
     "done-named": "{name} is done",
     "ended": "{length}, ended at {time}",
@@ -7863,6 +7893,7 @@
     "is-paused": "Paused",
     "minutes": "{count} min",
     "new": "New timer",
+    "next-event": "Next: {event}",
     "one-more": "+1 min",
     "other": "Other",
     "pause": "Pause",
