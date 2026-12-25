@@ -143,10 +143,11 @@ private:
       bool ignoreNodeOpacity, bool parentPaintContained, float sw, float sh, float bw, float bh,
       const DamageRect& childClip
   );
-  // gridPhases: the TerminalGridPhase bits of a TerminalGrid node; other nodes ignore it.
+  // area: the surface px the scissor lets through. gridPhases: the TerminalGridPhase bits of a TerminalGrid node; other
+  // nodes ignore it.
   void drawNodeSelf(
       float renderScale, const Node* node, const Mat3& worldTransform, float effectiveOpacity, float sw, float sh,
-      float bw, float bh, std::uint8_t gridPhases = kTerminalGridAll
+      float bw, float bh, const DamageRect& area, std::uint8_t gridPhases = kTerminalGridAll
   );
   // Runs `draw` inside `scissor` with the open rounded clips. `area` holds what it paints, in surface coordinates:
   // only pixel rows where that reaches a rounded corner pay for the clip. splitRows false: one draw, for costly ones.

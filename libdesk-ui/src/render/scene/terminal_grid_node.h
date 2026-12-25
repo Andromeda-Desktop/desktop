@@ -1,11 +1,13 @@
 #pragma once
 
 #include "render/core/mat3.h"
+#include "render/core/terminal_grid_draw.h"
 #include "render/core/texture_handle.h"
 #include "render/scene/node.h"
 #include "render/text/terminal_glyph_atlas.h"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -61,8 +63,8 @@ struct TerminalCursor {
   bool operator==(const TerminalCursor&) const = default;
 };
 
-// A monospace cell grid drawn in two batched passes (backgrounds, then glyphs from one atlas). The owner feeds
-// changed rows; only those rows rebuild their vertices. Positions are logical px; glyphs stay on device pixels.
+// A monospace cell grid drawn from one glyph atlas. The owner feeds changed rows; only those rows rebuild their quads,
+// and a frame sends only the rows its repaint area shows. Quads are in device px, so glyphs stay on device pixels.
 class TerminalGridNode : public Node {
 public:
   // Children with zIndex <= kBelowBackgroundZ draw between the background fill and the cell backgrounds; those up to
@@ -70,7 +72,6 @@ public:
   static constexpr int kBelowBackgroundZ = -2;
   static constexpr int kBelowTextZ = -1;
   TerminalGridNode();
-  ~TerminalGridNode() override;
   TerminalGridNode(const TerminalGridNode&) = delete;
   TerminalGridNode& operator=(const TerminalGridNode&) = delete;
 
@@ -95,10 +96,9 @@ public:
 
   // Uploads new glyphs to the atlas texture. Call with the render context current, before the frame renders.
   void commit(TextureManager& textures);
-  // True when commit has GPU work: new glyphs, a rebuilt atlas, or no texture yet.
+  // True when commit has work: new glyphs, a full atlas, or no texture yet.
   [[nodiscard]] bool commitPending() const noexcept {
-    return m_atlas.generation() != m_builtGeneration || !m_texture.valid() || m_texture.height != m_atlas.height()
-           || m_atlas.dirtyTop() < m_atlas.dirtyBottom();
+    return m_atlas != nullptr && (m_atlas->full() || m_atlas->commitPending());
   }
 
   [[nodiscard]] std::uint32_t background() const noexcept { return m_background; }
@@ -110,15 +110,12 @@ public:
   void setTextBacking(float alpha);
   [[nodiscard]] float textBacking() const noexcept { return m_textBacking; }
   static constexpr int kBackingGap = 4;
-  [[nodiscard]] TextureId atlasTexture() const noexcept { return m_texture.id; }
-  [[nodiscard]] int atlasWidth() const noexcept { return m_atlas.width(); }
-  [[nodiscard]] int atlasHeight() const noexcept { return m_texture.height; }
-  // The grid origin snapped to device px; cell vertices exclude it, so a scroll step rebuilds no rows.
-  [[nodiscard]] Vec2 cellOffset() const noexcept;
-  [[nodiscard]] std::span<const std::vector<float>> rectLists() const noexcept { return m_rects; }
-  [[nodiscard]] std::span<const std::vector<float>> glyphLists() const noexcept { return m_glyphs; }
-  [[nodiscard]] std::span<const std::vector<float>> cursorRectLists() const noexcept { return {&m_cursorRects, 1}; }
-  [[nodiscard]] std::span<const std::vector<float>> cursorGlyphLists() const noexcept { return {&m_cursorGlyphs, 1}; }
+  [[nodiscard]] TextureHandle atlasTexture() const noexcept { return m_atlas ? m_atlas->texture() : TextureHandle{}; }
+  // From the quads' device px to node px, at the grid origin snapped to device px. The quads exclude the origin, so a
+  // scroll step rebuilds no rows.
+  [[nodiscard]] Mat3 cellTransform() const noexcept;
+  [[nodiscard]] std::span<const TerminalGridRow> quadRows() const noexcept { return m_quads; }
+  [[nodiscard]] const TerminalGridRow& cursorQuads() const noexcept { return m_cursorQuads; }
 
 private:
   void doInvalidateGpuResources(Renderer& renderer) override;
@@ -130,18 +127,18 @@ private:
   void underline(const TerminalCell& cell, int x, int right, int top, std::uint32_t rgb, Rect& rect) const;
   void markRowDirty(int row);
   void markRowDirty(int row, float left, float right, int below = 0); // node-local logical x range; below: extra rows
-  void appendSizedRun(std::vector<float>& out, std::span<const TerminalCell> run, int x, int y);
+  void appendSizedRun(TerminalGridQuads& out, std::span<const TerminalCell> run, int x, int y);
   void buildCursor();
   void rebuildAll();
   // Sets m_shaped for one row: shaped glyphs for runs of ligature symbols of one face and colour.
   void shapeRow(std::span<const TerminalCell> cells);
-  void appendGlyph(std::vector<float>& out, const TerminalGlyphAtlas::Glyph* glyph, int x, int y, std::uint32_t rgb,
+  void appendGlyph(TerminalGridQuads& out, const TerminalGlyphAtlas::Glyph* glyph, int x, int y, std::uint32_t rgb,
                    float scale);
-  void appendGlyph(std::vector<float>& out, char32_t codepoint, std::uint16_t flags, int x, int y, std::uint32_t rgb,
+  void appendGlyph(TerminalGridQuads& out, char32_t codepoint, std::uint16_t flags, int x, int y, std::uint32_t rgb,
                    float scale = 1.0F);
   [[nodiscard]] float logical(int devicePx) const noexcept;
 
-  TerminalGlyphAtlas m_atlas;
+  std::shared_ptr<TerminalGlyphAtlas> m_atlas; // null before setFont
   std::vector<std::uint32_t> m_shaped; // buildRow scratch: TerminalGlyphAtlas::shape output per cell
   std::vector<char32_t> m_run;          // buildRow scratch: one run of ligature symbols
   float m_scale = 1.0F;
@@ -154,14 +151,7 @@ private:
   std::vector<std::vector<TerminalCell>> m_cells;
   std::vector<std::optional<TerminalBidiRow>> m_bidi; // per row; empty = draws as stored
   std::optional<TerminalCursor> m_cursor;
-  std::uint64_t m_builtGeneration = 0;
 
-  // One list per row.
-  std::vector<std::vector<float>> m_rects;
-  std::vector<std::vector<float>> m_glyphs;
-  std::vector<float> m_cursorRects;
-  std::vector<float> m_cursorGlyphs;
-
-  TextureManager* m_textureManager = nullptr;
-  TextureHandle m_texture;
+  std::vector<TerminalGridRow> m_quads;
+  TerminalGridRow m_cursorQuads;
 };
