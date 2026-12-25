@@ -1200,8 +1200,14 @@ bool GlesRenderBackend::isPlainCopy(const RenderImageDraw& draw, const DamageRec
   const auto& m = draw.transform.m;
   const auto& uv = draw.uvRect;
   const auto& fade = draw.fade.stops;
+  // The image shader's edge AA uses the average local pixel width in both
+  // axes. Aligned bounds alone are insufficient for an anisotropic transform.
+  // Also retain the shader's transparent-outside-UV behaviour on flipped UVs.
+  const auto aligned = [](float px) { return std::isfinite(px) && px == std::round(px); };
+  const auto unit = [](float v) { return v >= 0.0F && v <= 1.0F; };
   const bool fills = draw.fitMode == RenderImageFitMode::Stretch
-      || std::abs(draw.textureWidth * draw.height - draw.textureHeight * draw.width) < 0.01F;
+      || draw.textureWidth <= 0.0F || draw.textureHeight <= 0.0F
+      || draw.textureWidth / draw.textureHeight == draw.width / draw.height;
   return fills
       && !draw.monochromeTint
       && draw.radius <= 0.0F
@@ -1209,15 +1215,15 @@ bool GlesRenderBackend::isPlainCopy(const RenderImageDraw& draw, const DamageRec
       && !draw.scrim.enabled
       && fade[1] <= fade[0]
       && fade[3] <= fade[2]
-      && uv[0] >= 0.0F
-      && uv[1] >= 0.0F
-      && uv[0] + uv[2] <= 1.0F
-      && uv[1] + uv[3] <= 1.0F
+      && unit(uv[0]) && unit(uv[1])
+      && unit(uv[0] + uv[2]) && unit(uv[1] + uv[3])
       && m[1] == 0.0F
       && m[3] == 0.0F
       && m[0] > 0.0F
       && m[4] > 0.0F
-      && wholePixels(area, sx, sy);
+      && m[0] * sx == m[4] * sy
+      && aligned(area.x0 * sx) && aligned(area.y0 * sy)
+      && aligned(area.x1 * sx) && aligned(area.y1 * sy);
 }
 
 void GlesRenderBackend::drawImage(const RenderImageDraw& draw) {
