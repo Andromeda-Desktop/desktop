@@ -33,6 +33,7 @@ namespace {
   constexpr std::uint64_t kSoundLatency = 100'000'000;
 
   constexpr const char* kStarted = "andromeda-recording-started";
+  constexpr const char* kSourceEnded = "andromeda-recording-source-ended";
 
   Time timeOf(GstClockTime time) { return Time(static_cast<std::int64_t>(time)); }
 
@@ -145,6 +146,7 @@ struct RecordingPipeline::Impl {
     gstreamer().gst_pipeline_use_clock(GST_PIPELINE_CAST(pipeline), clock);
 
     std::vector<GstElement*> video = setup.source([this](const char* factory) { return add(factory); });
+    pictureSources = video;
     GstElement* waiting = add("queue");
     if (waiting != nullptr) {
       g_object_set(
@@ -180,7 +182,7 @@ struct RecordingPipeline::Impl {
       gstreamer().gst_util_set_object_arg(G_OBJECT(encoder), "speed-preset", "ultrafast");
       gstreamer().gst_util_set_object_arg(G_OBJECT(encoder), "pass", "qual");
     }
-    const char* convert = va ? "vapostproc" : "videoconvert";
+    const char* convert = va ? "vapostproc" : "videoconvertscale";
     GstElement* crop = nullptr;
     if (setup.crop.has_value()) {
       // A region is cut out of a system-memory copy: vapostproc ignores crop metadata on VA surfaces.
@@ -197,11 +199,13 @@ struct RecordingPipeline::Impl {
     // Straight to the file: a video of a still screen is so small that seconds of it would wait in a buffer.
     gstreamer().gst_util_set_object_arg(G_OBJECT(sink), "buffer-mode", "unbuffered");
     g_object_set(sink, "location", setup.file.c_str(), "sync", FALSE, "async", FALSE, nullptr);
-    video.insert(
-        video.end(),
-        {add(convert), addCaps(nv12(va ? "memory:VAMemory" : nullptr)), encoder, add("h264parse"), add("queue"), mux,
-         sink}
-    );
+    GstElement* fit = add(convert);
+    size = addCaps(nv12(va ? "memory:VAMemory" : nullptr));
+    if (fit != nullptr) {
+      g_object_set(fit, "add-borders", TRUE, nullptr);
+      probe(fit, "sink", GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, onSize);
+    }
+    video.insert(video.end(), {fit, size, encoder, add("h264parse"), add("queue"), mux, sink});
     if (!link(video)) {
       return fail("the recording pipeline cannot link");
     }
@@ -401,7 +405,7 @@ struct RecordingPipeline::Impl {
       return GST_PAD_PROBE_OK;
     }
     GstBuffer* buffer = atEnd ? nullptr : GST_PAD_PROBE_INFO_BUFFER(info);
-    const Time captured = atEnd ? Time::zero() : timeOf(GST_BUFFER_PTS(buffer));
+    const Time captured = atEnd ? running(now()) : timeOf(GST_BUFFER_PTS(buffer));
 
     std::optional<Time> at;
     std::optional<Time> resumed;
@@ -415,13 +419,15 @@ struct RecordingPipeline::Impl {
         timeline.emplace(captured);
         const GstClockTime base = gstreamer().gst_element_get_base_time(pipeline);
         begun = captured + timeOf(base);
-        gstreamer().gst_element_post_message(
-            pipeline, gstreamer().gst_message_new_application(nullptr, gstreamer().gst_structure_new_empty(kStarted))
-        );
+        post(kStarted);
       }
       at = atEnd ? std::nullopt : timeline->place(captured);
       if (leftOut && !timeline->paused() && lastResume.has_value()) {
         resumed = timeline->place(*lastResume);
+      }
+      if (atEnd && !ended.has_value()) {
+        // Nobody asked for the end: the screen is gone.
+        post(kSourceEnded);
       }
       length = timeline->length(ended.value_or(captured));
     }
@@ -452,6 +458,12 @@ struct RecordingPipeline::Impl {
       GST_PAD_PROBE_INFO_FLOW_RETURN(info) = flow;
     }
     return GST_PAD_PROBE_DROP;
+  }
+
+  void post(const char* what) const {
+    gstreamer().gst_element_post_message(
+        pipeline, gstreamer().gst_message_new_application(nullptr, gstreamer().gst_structure_new_empty(what))
+    );
   }
 
   void show(GstPad* pad, Time at, std::optional<Time> duration = std::nullopt) {
@@ -502,6 +514,34 @@ struct RecordingPipeline::Impl {
     return GST_PAD_PROBE_DROP;
   }
 
+  // A video has one size: the one it began with. When the screen's changes, the picture is fitted into it with borders.
+  static GstPadProbeReturn onSize(GstPad* /*pad*/, GstPadProbeInfo* info, gpointer self) {
+    GstEvent* event = GST_PAD_PROBE_INFO_EVENT(info);
+    auto* impl = static_cast<Impl*>(self);
+    if (GST_EVENT_TYPE(event) != GST_EVENT_CAPS || std::exchange(impl->sized, true)) {
+      return GST_PAD_PROBE_OK;
+    }
+    GstCaps* from = nullptr;
+    gstreamer().gst_event_parse_caps(event, &from);
+    const GstStructure* structure = gstreamer().gst_caps_get_structure(from, 0);
+    int width = 0;
+    int height = 0;
+    if (gstreamer().gst_structure_get_int(structure, "width", &width)
+        && gstreamer().gst_structure_get_int(structure, "height", &height)) {
+      GstCaps* caps = nullptr;
+      g_object_get(impl->size, "caps", &caps, nullptr);
+      GstCaps* fixed = gstreamer().gst_caps_copy(caps);
+      gstreamer().gst_caps_set_simple(
+          fixed, "width", G_TYPE_INT, width, "height", G_TYPE_INT, height, "pixel-aspect-ratio",
+          gstreamer().gst_fraction_get_type(), 1, 1, nullptr
+      );
+      g_object_set(impl->size, "caps", fixed, nullptr);
+      gstreamer().gst_caps_unref(fixed);
+      gstreamer().gst_caps_unref(caps);
+    }
+    return GST_PAD_PROBE_OK;
+  }
+
   // Sets the crop in buffer pixels once the stream's size is known.
   static GstPadProbeReturn onCropCaps(GstPad* pad, GstPadProbeInfo* info, gpointer self) {
     GstEvent* event = GST_PAD_PROBE_INFO_EVENT(info);
@@ -547,6 +587,16 @@ struct RecordingPipeline::Impl {
         && gstreamer().gst_object_has_as_ancestor(GST_MESSAGE_SRC(message), GST_OBJECT_CAST(source.bin));
   }
 
+  bool isPictureSource(GstMessage* message) const {
+    return std::ranges::any_of(pictureSources, [message](GstElement* source) {
+      return GST_MESSAGE_SRC(message) == GST_OBJECT_CAST(source);
+    });
+  }
+  bool hasBegun() {
+    const std::scoped_lock lock(mutex);
+    return timeline.has_value();
+  }
+
   void error(GstMessage* message) {
     GError* error = nullptr;
     gstreamer().gst_message_parse_error(message, &error, nullptr);
@@ -556,6 +606,9 @@ struct RecordingPipeline::Impl {
       lost(microphone, true, reason);
     } else if (has(computer, message)) {
       lost(computer, false, reason);
+    } else if (isPictureSource(message) && hasBegun()) {
+      // The end of the pictures follows.
+      kLog.warn("the screen's pictures ended: {}", reason);
     } else if (gstreamer().gst_object_has_as_ancestor(GST_MESSAGE_SRC(message), GST_OBJECT_CAST(pipeline)) && !over) {
       over = true;
       const std::scoped_lock lock(mutex);
@@ -576,7 +629,13 @@ struct RecordingPipeline::Impl {
       }
       switch (GST_MESSAGE_TYPE(message)) {
       case GST_MESSAGE_APPLICATION:
-        pending.push_back(recording::Started{.id = setup.id, .at = begun});
+        if (gstreamer().gst_structure_has_name(gstreamer().gst_message_get_structure(message), kStarted)) {
+          pending.push_back(recording::Started{.id = setup.id, .at = begun});
+        } else {
+          pending.push_back(
+              recording::SourceGone{.id = setup.id, .ending = recording::Ending::ScreenRemoved, .at = now()}
+          );
+        }
         break;
       case GST_MESSAGE_EOS:
         if (!over) {
@@ -603,6 +662,8 @@ struct RecordingPipeline::Impl {
   GstClock* clock = nullptr;
   GstBus* bus = nullptr;
   int busFd = -1;
+  std::vector<GstElement*> pictureSources;
+  GstElement* size = nullptr; // lets only pictures of the video's size pass
   GstElement* mixer = nullptr;
   SoundSource microphone;
   SoundSource computer;
@@ -621,6 +682,7 @@ struct RecordingPipeline::Impl {
   GstFlowReturn flow = GST_FLOW_OK;
   std::optional<Time> lastKey;
   Time lastAt = -1ms;
+  bool sized = false;
   BufferRef last;
   BufferRef leftOut;
   // The thread that writes the file.

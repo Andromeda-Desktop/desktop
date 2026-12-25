@@ -46,7 +46,7 @@ public:
   void resume(recording::Time at);
   // Opens the microphone or the computer's sound, or closes it: one that is off is not listened to.
   void setSound(const recording::Sound& sound);
-  // FileEnded or PipelineBroke follows.
+  // FileEnded or PipelineBroke follows. SourceGone asks for it when the pictures end by themselves.
   void endFile(recording::Time at);
 
   [[nodiscard]] int pollFd() const;

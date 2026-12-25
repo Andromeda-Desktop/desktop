@@ -204,6 +204,8 @@ void ScreenRecorder::run(const recording::StartPipeline& effect) {
             g_object_set(
                 src, "fd", stream->fd, "path", path.c_str(), "do-timestamp", TRUE, "keepalive-time", 1000, nullptr
             );
+            // Otherwise a recording of an unplugged screen would go on with its last picture.
+            gstreamer().gst_util_set_object_arg(G_OBJECT(src), "on-disconnect", "eos");
           }
           return std::vector<GstElement*>{src};
         };

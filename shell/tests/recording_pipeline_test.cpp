@@ -321,6 +321,59 @@ namespace {
     check(errors(file).empty(), "it plays after many switches: " + errors(file));
   }
 
+  // The screen is unplugged: with the end of its pictures, or with an error.
+  void gone(const std::string& file) {
+    for (const bool withError : {false, true}) {
+      RecordingPipeline::Setup s = setup(file, "30/1");
+      s.source = [withError, usual = s.source](const RecordingPipeline::Make& make) {
+        auto elements = usual(make);
+        if (withError) {
+          elements.push_back(make("identity"));
+          g_object_set(elements.back(), "error-after", 45, nullptr);
+        } else {
+          g_object_set(elements.front(), "num-buffers", 45, nullptr);
+        }
+        return elements;
+      };
+      RecordingPipeline pipeline(std::move(s));
+      const Time start = begin(pipeline);
+      const auto ended = waitFor<SourceGone>(pipeline, 5s);
+      check(ended.has_value(), "it says that the pictures ended");
+      close(std::chrono::duration<double>(now() - start).count(), 1.5, 0.2, "at once");
+      end(pipeline, ended.has_value() ? ended->at : now());
+      close(lengthOf(file, "v"), 1.5, 0.15, "the length");
+      check(errors(file).empty(), "it plays: " + errors(file));
+    }
+  }
+
+  // The screen changes its size, and its shape.
+  void resized(const std::string& file) {
+    GstElement* filter = nullptr;
+    RecordingPipeline::Setup s = setup(file, "30/1");
+    s.source = [&filter, usual = s.source](const RecordingPipeline::Make& make) {
+      auto elements = usual(make);
+      filter = elements.back();
+      return elements;
+    };
+    RecordingPipeline pipeline(std::move(s));
+    const Time start = begin(pipeline);
+    run(pipeline, start + 1s);
+    gstreamer().gst_util_set_object_arg(G_OBJECT(filter), "caps", "video/x-raw,width=180,height=320,framerate=30/1");
+    run(pipeline, start + 2s);
+    end(pipeline, start + 2s);
+    const std::string size =
+        output("ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 '" + file + "'");
+    check(size == "320,180\n", "the size stays: " + size);
+    close(lengthOf(file, "v"), 2.0, 0.05, "the length");
+    check(errors(file).empty(), "it plays: " + errors(file));
+    const std::string sizes =
+        output("ffmpeg -v error -ss 1.7 -i '" + file + "' -frames:v 1 -vf 'crop=60:180:0:0,format=gray' -f rawvideo -");
+    check(
+        !sizes.empty() && std::ranges::all_of(sizes, [](char c) { return static_cast<unsigned char>(c) < 24; }),
+        "borders beside a tall picture"
+    );
+  }
+
   void crop(const std::string& file) {
     RecordingPipeline::Setup s = setup(file, "30/1");
     s.crop = CropGeometry{
@@ -359,7 +412,7 @@ int main() {
   const std::array cases{
       std::pair{"sounds", &sounds}, std::pair{"pauses", &pauses},      std::pair{"still", &still},
       std::pair{"crash", &crash},   std::pair{"full disk", &fullDisk}, std::pair{"early", &early},
-      std::pair{"crop", &crop},
+      std::pair{"crop", &crop},     std::pair{"gone", &gone},          std::pair{"resized", &resized},
   };
   std::vector<pid_t> children;
   for (const auto& [name, body] : cases) {
