@@ -33,10 +33,12 @@ namespace capture_selection {
     std::vector<Window> windows;
   };
 
-  // Text: the text in an area, which is taken as soon as it is drawn.
-  enum class Mode : std::uint8_t { Area, Window, Screen, Text };
+  // Text: the text in an area, which is taken as soon as it is drawn. Page: an area whose page is then scrolled.
+  enum class Mode : std::uint8_t { Area, Window, Screen, Text, Page };
   // An area is selected, not a thing that is lit.
-  [[nodiscard]] constexpr bool drawsArea(Mode mode) { return mode == Mode::Area || mode == Mode::Text; }
+  [[nodiscard]] constexpr bool drawsArea(Mode mode) {
+    return mode == Mode::Area || mode == Mode::Text || mode == Mode::Page;
+  }
 
   // The eight handles of an area, clockwise from the top left corner.
   enum class Handle : std::uint8_t { TopLeft, Top, TopRight, Right, BottomRight, Bottom, BottomLeft, Left };
@@ -138,5 +140,13 @@ namespace capture_selection {
   [[nodiscard]] std::optional<Handle> handleAt(const LogicalRect& area, Point at);
   [[nodiscard]] bool contains(const LogicalRect& rect, Point at);
   [[nodiscard]] const Window* windowOf(const Desktop& desktop, const std::string& identifier);
+
+  struct ScreenArea {
+    std::string output;
+    LogicalRect rect;
+  };
+  // The part of `area` on the screen that holds most of it: a page is scrolled and read on one screen. Nothing when
+  // that part has less than kMinSide on a side.
+  [[nodiscard]] std::optional<ScreenArea> onOneScreen(const Desktop& desktop, const LogicalRect& area);
 
 } // namespace capture_selection

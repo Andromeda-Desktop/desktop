@@ -229,6 +229,9 @@ namespace capture {
               return std::vector{wholeScreen(scene, *screen)};
             },
             [&](const capture_session::AllScreensTarget&) -> Plans { return allScreens(scene); },
+            [](const capture_session::PageTarget&) -> Plans {
+              return std::unexpected("a whole page is taken by scrolling, not from a still");
+            },
             [&](const capture_session::EachScreenTarget&) -> Plans {
               std::vector<PlannedPicture> pictures;
               for (const Scene::Screen& screen : scene.screens) {

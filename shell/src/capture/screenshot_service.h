@@ -5,6 +5,7 @@
 #include "capture/capture_preview_ui.h"
 #include "capture/capture_session_owner.h"
 #include "capture/markup_client.h"
+#include "capture/page_capture.h"
 #include "capture/screen_text.h"
 #include "capture/still_port.h"
 #include "config/config_types.h"
@@ -42,6 +43,7 @@ namespace noctalia::cli {
 // The screenshot entry points and what the capture session needs from the shell. The session itself is
 // capture::CaptureSession's.
 class ScreenshotService : private capture::OverlayPort,
+                          private capture::PagePort,
                           private capture::ClipboardPort,
                           private capture::EncodePort,
                           private capture::FilePort,
@@ -128,6 +130,9 @@ private:
   void focus(capture_session::SessionId session) override;
   void countDown(capture_session::SessionId session, std::uint8_t seconds) override;
   void stopCountdown(capture_session::SessionId session) override;
+  // capture::PagePort
+  [[nodiscard]] std::unique_ptr<capture::GrowingPage>
+  grow(const capture_session::PageTarget& target, std::function<void(capture::PageResult)> done) override;
   // capture::ClipboardPort
   [[nodiscard]] std::expected<void, std::string> offer(capture_session::SessionId session) override;
   void fill(capture_session::SessionId session, std::shared_ptr<const std::vector<std::uint8_t>> png) override;
@@ -246,6 +251,8 @@ private:
   capture::BottomTaken m_bottomTaken;
   capture::CapturePreviewUi m_preview;
   capture::ScreenStillPort m_stillPort;
+  // The page that grows; it clears this when it goes.
+  capture::PageCapture* m_page = nullptr;
   // After everything that its ports use: it ends its session first.
   capture::CaptureSession m_capture;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);

@@ -436,6 +436,7 @@
     "name": "Screenshot",
     "options": "Options",
     "other-folder": "Other in Settings…",
+    "page": "Page",
     "photo": "Photo",
     "pointer": "Pointer",
     "preview": {
@@ -475,6 +476,14 @@
       "none": "No text found"
     },
     "timer": "Timer",
+    "whole-page": {
+      "close": "Close",
+      "done": "Done",
+      "full": "The page is as long as it can be",
+      "lost": "Scroll back a little",
+      "scroll": "Scroll the page",
+      "title": "Whole page"
+    },
     "window": "Window"
   },
   "calendar": {

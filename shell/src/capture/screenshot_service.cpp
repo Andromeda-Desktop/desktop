@@ -458,6 +458,7 @@ ScreenshotService::ScreenshotService(
       m_stillPort(wayland, [] { return PanelManager::instance().renderContext(); }), m_capture(
                                                                                          capture::CapturePorts{
                                                                                              .still = m_stillPort,
+                                                                                             .page = *this,
                                                                                              .overlay = *this,
                                                                                              .clipboard = *this,
                                                                                              .encoder = *this,
@@ -549,6 +550,9 @@ void ScreenshotService::onOutputChange() {
   if (m_countdown != nullptr) {
     m_countdown->onOutputChange();
   }
+  if (m_page != nullptr) {
+    m_page->outputsChanged();
+  }
 }
 
 void ScreenshotService::onSessionLocked() {
@@ -619,12 +623,16 @@ bool ScreenshotService::onPointerEvent(const PointerEvent& event) {
   if (m_overlay != nullptr && m_overlay->onPointerEvent(event)) {
     return true;
   }
+  if (m_page != nullptr && m_page->view() != nullptr && m_page->view()->onPointerEvent(event)) {
+    return true;
+  }
   return m_preview.onPointerEvent(event);
 }
 
 bool ScreenshotService::ownsSurface(const wl_surface* surface) const noexcept {
   return (m_overlay != nullptr && m_overlay->ownsSurface(surface))
       || (m_countdown != nullptr && m_countdown->ownsSurface(surface))
+      || (m_page != nullptr && m_page->view() != nullptr && m_page->view()->ownsSurface(surface))
       || m_preview.ownsSurface(surface);
 }
 
@@ -637,6 +645,9 @@ bool ScreenshotService::onKeyboardEvent(const KeyboardEvent& event) {
   }
   if (m_countdown != nullptr) {
     return m_countdown->onKeyboardEvent(event);
+  }
+  if (m_page != nullptr && m_page->view() != nullptr && m_page->view()->onKeyboardEvent(event)) {
+    return true;
   }
   if (m_preview.onKeyboardEvent(event)) {
     return true;
@@ -1230,6 +1241,19 @@ void ScreenshotService::countDown(capture_session::SessionId session, std::uint8
 
 void ScreenshotService::stopCountdown(capture_session::SessionId /*session*/) { m_countdown.reset(); }
 
+std::unique_ptr<capture::GrowingPage>
+ScreenshotService::grow(const capture_session::PageTarget& target, std::function<void(capture::PageResult)> done) {
+  return std::make_unique<capture::PageCapture>(
+      m_wayland, target,
+      capture::PageCapture::Surfaces{
+          .renderContext = m_renderContext,
+          .uiScale = m_configService.config().accessibility.uiScale,
+          .bottomTaken = m_bottomTaken,
+      },
+      m_page, std::move(done)
+  );
+}
+
 void ScreenshotService::picked(
     capture_session::SessionId session, const capture_session::Target& target, capture::ConfirmAction action,
     std::uint8_t delay
@@ -1391,6 +1415,8 @@ ScreenshotService::filePath(const capture::CaptureJob& job, const capture_sessio
   std::string label = "screenshot";
   if (std::holds_alternative<capture_session::AreaTarget>(target)) {
     label = "region";
+  } else if (std::holds_alternative<capture_session::PageTarget>(target)) {
+    label = "page";
   } else if (std::holds_alternative<capture_session::WindowTarget>(target)) {
     label = "window";
   } else if (std::holds_alternative<capture_session::AllScreensTarget>(target)) {
