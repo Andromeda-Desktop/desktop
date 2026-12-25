@@ -1,0 +1,16 @@
+# A graphics chip that no driver runs shows nothing, yet stays fully on: 3 W on a laptop whose second GPU has no driver.
+ACTION!="add|unbind", GOTO="andromeda_unused_gpu_end"
+SUBSYSTEM!="pci", GOTO="andromeda_unused_gpu_end"
+ATTR{class}!="0x03*", GOTO="andromeda_unused_gpu_end"
+DRIVER=="?*", GOTO="andromeda_unused_gpu_end"
+TEST!="power/control", GOTO="andromeda_unused_gpu_end"
+
+# Below this Intel port an NVIDIA chip can fail to wake; only nouveau has the workaround (quirk_broken_nv_runpm).
+ATTR{vendor}=="0x10de", ATTRS{vendor}=="0x8086", ATTRS{device}=="0x1901", ATTR{power/control}="on", \
+  GOTO="andromeda_unused_gpu_end"
+
+# The kernel cuts the chip's power only when the PCIe port above it may sleep too, which that port does once all below it
+# does. A driver bound later wakes both and sets its own rule for the chip.
+ATTR{power/control}="auto", RUN+="/bin/sh -c 'test ! -e /sys%p/../class || echo auto > /sys%p/../power/control'"
+
+LABEL="andromeda_unused_gpu_end"
