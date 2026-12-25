@@ -250,6 +250,16 @@ struct output_shader {
 
 bool link_output_program(struct output_shader* shader);
 
+// A shadow's baked mask (baked_shadow in shadow_integral.frag).
+struct shadow_mask_uniforms {
+  GLint texture;
+  GLint scale;
+  GLint slice_half;
+  GLint reach;
+  GLint extent;
+  GLint buffer;
+};
+
 struct box_shadow_shader {
   GLuint program;
   GLint proj;
@@ -264,9 +274,11 @@ struct box_shadow_shader {
   GLint clip_position;
   GLint clip_size;
   struct shader_corner_radii clip_radius;
+  struct shadow_mask_uniforms mask;
 };
 
-bool link_box_shadow_program(struct box_shadow_shader* shader);
+// `baked`: the variant that reads the shadow from its mask instead of integrating it.
+bool link_box_shadow_program(struct box_shadow_shader* shader, bool baked);
 
 // Shadow evaluated in card-local pixels on the perspective quad.
 struct box_shadow_persp_shader {
@@ -278,12 +290,7 @@ struct box_shadow_persp_shader {
   GLint shadow_offset;
   GLint blur_sigma;
   GLint corner_radius;
-  GLint shadow_mask;
-  GLint mask_scale;
-  GLint slice_half;
-  GLint mask_reach;
-  GLint mask_extent;
-  GLint mask_buffer;
+  struct shadow_mask_uniforms mask;
 };
 
 bool link_box_shadow_persp_program(struct box_shadow_persp_shader* shader);

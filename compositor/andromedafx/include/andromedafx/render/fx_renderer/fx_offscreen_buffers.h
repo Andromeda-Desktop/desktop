@@ -80,18 +80,11 @@ struct fx_offscreen_buffers {
     pixman_region32_t valid; // buffer coordinates
   } strength_blurs[4];
   uint64_t strength_blur_clock;
-  // Box shadow shapes drawn once and then copied: the analytic shader takes 4 erf samples per pixel, and a panel of
-  // tiles draws ~0.5 MP of shadow per frame. An entry is filled when its key repeats within two passes, so a shadow that
-  // changes size every frame never fills one. Alpha is not in the key: the copy multiplies it.
+  // Shadow masks, one per shape (baked_shadow in fx_pass.c): the integral takes 4 erf samples per pixel, a mask one
+  // read. Windows of every size share one.
   struct fx_shadow_cache {
     struct fx_shadow_key {
-      int width, height, radius;
-      float sigma;
-      float inset; // the caster is the box shrunk by this on every side
-      float rgb[3];
-      struct wlr_box cut; // clipped region relative to the shadow box
-      float cut_radii[4];
-      bool linear;
+      float radius, width, height; // of the caster, in texels
     } key;
     struct fx_framebuffer* buffer;
     bool filled;
