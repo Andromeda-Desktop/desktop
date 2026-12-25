@@ -61,6 +61,10 @@ namespace capture {
   CaptureSession::~CaptureSession() { shutdown(); }
 
   void CaptureSession::shutdown() {
+    if (const auto* stilling = std::get_if<capture_session::Stilling>(&m_state.phase);
+        stilling != nullptr && std::holds_alternative<capture_session::PickMode>(stilling->kind)) {
+      m_ports.overlay.close(stilling->session);
+    }
     if (const auto* selecting = std::get_if<capture_session::Selecting>(&m_state.phase)) {
       m_ports.overlay.close(selecting->session);
     }
@@ -197,8 +201,11 @@ namespace capture {
               );
             },
             [this](const capture_session::ReleaseStill& release) { m_stills.erase(release.session); },
+            [this](const capture_session::PrepareOverlay& prepare) {
+              m_ports.overlay.prepare(prepare.session, prepare.mode);
+            },
             [this](const capture_session::ShowOverlay& show) {
-              m_ports.overlay.show(show.session, show.mode, *m_stills.at(show.session));
+              m_ports.overlay.show(show.session, *m_stills.at(show.session));
             },
             [this](const capture_session::CloseOverlay& close) { m_ports.overlay.close(close.session); },
             [this](const capture_session::FocusOverlay& focus) { m_ports.overlay.focus(focus.session); },

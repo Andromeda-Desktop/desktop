@@ -98,6 +98,7 @@ namespace {
         Overload{
             [](const AskStill&) { return "AskStill"; },
             [](const ReleaseStill&) { return "ReleaseStill"; },
+            [](const PrepareOverlay&) { return "PrepareOverlay"; },
             [](const ShowOverlay&) { return "ShowOverlay"; },
             [](const CloseOverlay&) { return "CloseOverlay"; },
             [](const FocusOverlay&) { return "FocusOverlay"; },
@@ -216,19 +217,24 @@ namespace {
 
   // Columns: Idle, Stilling, Selecting, Counting, Reading, Delivering.
   constexpr auto kTable = std::to_array<Row>({
-      {"Print", {"Stilling|AskStill", "-", "Selecting|FocusOverlay", "-", "-", "Stilling|AskStill"}},
-      {"ScreenRemoved", {"-", "Idle|ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-", "-"}},
+      {"Print",
+       {"Stilling|PrepareOverlay,AskStill", "-", "Selecting|FocusOverlay", "-", "-",
+        "Stilling|PrepareOverlay,AskStill"}},
+      {"ScreenRemoved",
+       {"-", "Idle|CloseOverlay,ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-", "-"}},
       {"ScreenLocked",
-       {"-", "Idle|ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "Idle|StopCountdown", "-", "-"}},
+       {"-", "Idle|CloseOverlay,ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "Idle|StopCountdown", "-", "-"}},
       {"Deliver",
        {"Delivering|OfferClipboard,StartEncode", "Stilling|OfferClipboard,StartEncode",
         "Selecting|OfferClipboard,StartEncode", "Counting|OfferClipboard,StartEncode",
         "Reading|OfferClipboard,StartEncode", "Delivering|OfferClipboard,StartEncode"}},
       {"StillReady",
        {"Idle|ReleaseStill", "Selecting|ShowOverlay", "-", "Counting|ReleaseStill", "-", "Delivering|ReleaseStill"}},
-      {"StillFailed", {"-", "Idle|ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-", "-"}},
+      {"StillFailed",
+       {"-", "Idle|CloseOverlay,ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-", "-"}},
       {"SelectionMade", {"-", "-", "Reading|CloseOverlay,ReadBack", "-", "-", "-"}},
-      {"Cancelled", {"-", "Idle|ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "Idle|StopCountdown", "-", "-"}},
+      {"Cancelled",
+       {"-", "Idle|CloseOverlay,ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "Idle|StopCountdown", "-", "-"}},
       {"CountdownDone", {"-", "-", "-", "Stilling|AskStill", "-", "-"}},
       {"ReadBackDone", {"-", "-", "-", "-", "Delivering|ReleaseStill,OfferClipboard,StartEncode", "-"}},
       {"ReadBackFailed", {"-", "-", "-", "-", "Idle|ReleaseStill,TellUser", "-"}},
@@ -870,9 +876,13 @@ namespace {
                 std::erase(m_pending, std::pair{Request::Countdown, e.session});
               },
               [&](const ReleaseStill& e) { m_stills.erase(e.session); },
+              [&](const PrepareOverlay& e) {
+                once("PrepareOverlay", e.session, what);
+                m_overlays.insert(e.session);
+              },
               [&](const ShowOverlay& e) {
                 once("ShowOverlay", e.session, what);
-                m_overlays.insert(e.session);
+                check(m_overlays.contains(e.session), "showed an overlay that is not ready: " + what);
                 m_pending.emplace_back(Request::Overlay, e.session);
               },
               [&](const CloseOverlay& e) {
@@ -941,6 +951,10 @@ namespace {
       std::set<SessionId> overlay;
       if (const auto* selecting = std::get_if<Selecting>(&m_state.phase)) {
         overlay.insert(selecting->session);
+      }
+      if (const auto* stilling = std::get_if<Stilling>(&m_state.phase);
+          stilling != nullptr && std::holds_alternative<PickMode>(stilling->kind)) {
+        overlay.insert(stilling->session);
       }
       check(m_overlays == overlay, "the overlay does not follow the selection: " + what);
 
@@ -1348,9 +1362,14 @@ namespace {
     }
 
     // capture::OverlayPort
-    void show(SessionId session, PickMode /*mode*/, capture::HeldStill& /*still*/) override {
-      alive("show");
+    void prepare(SessionId session, PickMode /*mode*/) override {
+      alive("prepare");
       m_overlays.insert(session);
+    }
+
+    void show(SessionId session, capture::HeldStill& /*still*/) override {
+      alive("show");
+      check(m_overlays.contains(session), "showed an overlay that is not ready");
       m_pending.push_back({Request::Overlay, 0, [this, session] {
                              const bool picked = m_dice.chance(80);
                              const Target target = m_dice.randomTarget();
@@ -1496,6 +1515,10 @@ namespace {
       std::set<SessionId> overlay;
       if (const auto* selecting = std::get_if<Selecting>(&state.phase)) {
         overlay.insert(selecting->session);
+      }
+      if (const auto* stilling = std::get_if<Stilling>(&state.phase);
+          stilling != nullptr && std::holds_alternative<PickMode>(stilling->kind)) {
+        overlay.insert(stilling->session);
       }
       check(m_overlays == overlay, "the overlay does not follow the selection");
       std::set<SessionId> countdown;

@@ -115,7 +115,8 @@ public:
 
 private:
   // capture::OverlayPort
-  void show(capture_session::SessionId session, capture_session::PickMode mode, capture::HeldStill& still) override;
+  void prepare(capture_session::SessionId session, capture_session::PickMode mode) override;
+  void show(capture_session::SessionId session, capture::HeldStill& still) override;
   void close(capture_session::SessionId session) override;
   void focus(capture_session::SessionId session) override;
   void countDown(capture_session::SessionId session, std::uint8_t seconds) override;
@@ -148,9 +149,7 @@ private:
   );
   // The session that waits for its still or for its selection.
   [[nodiscard]] std::optional<capture_session::SessionId> unpickedSession() const noexcept;
-  void openOverlay(
-      capture::HeldView view, capture::CaptureOverlay::Setup setup, capture::CaptureOverlay::Callbacks callbacks
-  );
+  void openOverlay(capture::CaptureOverlay::Setup setup, capture::CaptureOverlay::Callbacks callbacks);
   // What the overlay says for the session that it was shown for.
   void picked(
       capture_session::SessionId session, const capture_session::Target& target, capture::ConfirmAction action,
@@ -212,7 +211,7 @@ private:
   std::unique_ptr<capture::CaptureOverlay> m_overlay;
   // Set while the overlay is pickRegion()'s.
   std::function<void(std::optional<LogicalRect>)> m_regionPick;
-  // Set while the overlay is a session's: from show() to close().
+  // Set while the overlay is a session's: from prepare() to close(), and its still from show().
   std::optional<capture_session::SessionId> m_overlaySession;
   capture::HeldStill* m_overlayStill = nullptr;
   std::unique_ptr<capture::CaptureCountdown> m_countdown;

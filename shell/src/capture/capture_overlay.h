@@ -26,7 +26,7 @@ namespace capture {
   enum class ConfirmAction : std::uint8_t { None, ForceClipboard, ForceSave };
 
   // The selection screen over every output: what will be taken stays bright, and the capture bar offers the choice of
-  // it. Each output has a surface for the picture and, over it, one for the glass, the loupe and the sizes.
+  // it. Each output has a surface for the picture and, over it, one for the loupe and the sizes and one for the bar.
   class CaptureOverlay {
   public:
     struct Setup {
@@ -55,14 +55,15 @@ namespace capture {
       std::function<void(std::vector<capture_selection::Screen> screens)> textMode = {};
     };
 
-    // `view` is what the still shows; empty over the live screens. Its textures outlive the overlay.
-    CaptureOverlay(
-        WaylandConnection& wayland, RenderContext& renderContext, HeldView view, Setup setup, Callbacks callbacks
-    );
+    // Gets its surfaces ready and shows nothing until show().
+    CaptureOverlay(WaylandConnection& wayland, RenderContext& renderContext, Setup setup, Callbacks callbacks);
     ~CaptureOverlay();
     CaptureOverlay(const CaptureOverlay&) = delete;
     CaptureOverlay& operator=(const CaptureOverlay&) = delete;
 
+    // `view` is what the still shows; empty over the live screens. Its textures outlive the overlay.
+    void show(HeldView view);
+    [[nodiscard]] bool shown() const noexcept { return m_shown; }
     // Bottom first: what a still must draw above its screens.
     [[nodiscard]] std::vector<wl_surface*> surfaces() const;
     [[nodiscard]] bool ownsSurface(const wl_surface* surface) const noexcept;
@@ -82,8 +83,15 @@ namespace capture {
     [[nodiscard]] float takenOf(const Screen& screen);
     void createSurfaces();
     void destroySurfaces();
+    // What the still holds of this screen, or the output's mode when it holds nothing.
+    [[nodiscard]] HeldView::Screen heldOf(wl_output* output) const;
     void preparePicture(Screen& screen);
+    void showGround(Screen& screen);
+    void failToDraw();
+    void takeMemory();
+    void giveHud(Screen& screen);
     void prepareHud(Screen& screen);
+    void prepareBar(Screen& screen);
     void buildHud(Screen& screen);
     void updatePicture(Screen& screen);
     void updateMarks(Screen& screen);
@@ -91,7 +99,8 @@ namespace capture {
     void updateSizePill(Screen& screen, Renderer& renderer);
     void updateLoupe(Screen& screen, Renderer& renderer);
     void updateBar(Screen& screen, Renderer& renderer);
-    void updateGlass(Screen& screen);
+    void hudGlass(Screen& screen);
+    void barGlass(Screen& screen);
 
     capture_selection::Action feed(const capture_selection::Event& event);
     void refresh();
@@ -151,6 +160,7 @@ namespace capture {
     bool m_pressed = false;
     std::uint32_t m_lastPressTime = 0;
     capture_selection::Point m_lastPressAt;
+    bool m_shown = false;
     // The overlay has answered: nothing more is read.
     bool m_done = false;
     bool m_failed = false;

@@ -22,6 +22,10 @@ namespace capture_session {
     void startStill(State& state, const Print& event, Effects& effects) {
       const SessionId session = ++state.lastSession;
       state.phase = Stilling{.session = session, .kind = event.kind, .outputs = event.outputs};
+      // First: the compositor answers what a new surface asks while it is not at work on the still.
+      if (const auto* mode = std::get_if<PickMode>(&event.kind)) {
+        effects.emplace_back(PrepareOverlay{.session = session, .mode = *mode});
+      }
       effects.emplace_back(AskStill{session});
     }
 
@@ -59,6 +63,9 @@ namespace capture_session {
               [&](const Stilling& stilling) -> std::optional<SessionId> {
                 if (!named(stilling.session)) {
                   return std::nullopt;
+                }
+                if (std::holds_alternative<PickMode>(stilling.kind)) {
+                  effects.emplace_back(CloseOverlay{stilling.session});
                 }
                 effects.emplace_back(ReleaseStill{stilling.session});
                 state.phase = Idle{};
@@ -197,9 +204,9 @@ namespace capture_session {
                 }
                 std::visit(
                     Overload{
-                        [&](PickMode mode) {
+                        [&](PickMode) {
                           state.phase = Selecting{.session = stilling.session, .outputs = stilling.outputs};
-                          effects.emplace_back(ShowOverlay{.session = stilling.session, .mode = mode});
+                          effects.emplace_back(ShowOverlay{stilling.session});
                         },
                         [&](const Target& target) {
                           state.phase = Reading{.session = stilling.session, .outputs = stilling.outputs};

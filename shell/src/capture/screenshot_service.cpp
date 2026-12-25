@@ -49,7 +49,6 @@
 #include <sstream>
 #include <unistd.h>
 #include <utility>
-
 namespace capture {
 
   struct CaptureSettings {
@@ -618,7 +617,7 @@ bool ScreenshotService::onKeyboardEvent(const KeyboardEvent& event) {
   if (!event.pressed) {
     return false;
   }
-  if (m_overlay != nullptr) {
+  if (m_overlay != nullptr && m_overlay->shown()) {
     return m_overlay->onKeyboardEvent(event);
   }
   if (m_countdown != nullptr) {
@@ -1038,7 +1037,7 @@ void ScreenshotService::pickRegion(
     }
   };
   openOverlay(
-      {}, {.takeOnDraw = true, .settings = {}},
+      {.takeOnDraw = true, .settings = {}},
       {
           .take =
               [answer](capture_session::Target target, capture::ConfirmAction, std::uint8_t) {
@@ -1055,15 +1054,16 @@ void ScreenshotService::pickRegion(
           .otherFolder = [] {},
       }
   );
+  m_overlay->show({});
 }
 
 void ScreenshotService::openOverlay(
-    capture::HeldView view, capture::CaptureOverlay::Setup setup, capture::CaptureOverlay::Callbacks callbacks
+    capture::CaptureOverlay::Setup setup, capture::CaptureOverlay::Callbacks callbacks
 ) {
   setup.uiScale = m_configService.config().accessibility.uiScale;
   setup.bottomTaken = m_bottomTaken;
   m_overlay = std::make_unique<capture::CaptureOverlay>(
-      m_wayland, *m_renderContext, std::move(view), std::move(setup), std::move(callbacks)
+      m_wayland, *m_renderContext, std::move(setup), std::move(callbacks)
   );
 }
 
@@ -1080,13 +1080,9 @@ capture::BarSettings ScreenshotService::barSettings(const OutputOptions& options
   };
 }
 
-void ScreenshotService::show(
-    capture_session::SessionId session, capture_session::PickMode mode, capture::HeldStill& still
-) {
+void ScreenshotService::prepare(capture_session::SessionId session, capture_session::PickMode mode) {
   const capture::CaptureJob* job = m_capture.job(session);
   if (job == nullptr || m_renderContext == nullptr) {
-    kLog.warn("no overlay can pick what was asked for");
-    m_capture.cancelled(session);
     return;
   }
   const OutputOptions& options = job->settings->options;
@@ -1105,9 +1101,8 @@ void ScreenshotService::show(
   }();
   m_regionPick = {};
   m_overlaySession = session;
-  m_overlayStill = &still;
+  m_overlayStill = nullptr;
   openOverlay(
-      still.view(),
       {
           .mode = selects,
           .bar = bar,
@@ -1158,9 +1153,19 @@ void ScreenshotService::show(
               },
       }
   );
+}
+
+void ScreenshotService::show(capture_session::SessionId session, capture::HeldStill& still) {
+  if (m_overlaySession != session || m_overlay == nullptr) {
+    kLog.warn("no overlay can pick what was asked for");
+    m_capture.cancelled(session);
+    return;
+  }
+  m_overlayStill = &still;
   for (wl_surface* surface : m_overlay->surfaces()) {
     still.addOverlay(surface);
   }
+  m_overlay->show(still.view());
 }
 
 void ScreenshotService::close(capture_session::SessionId session) {
