@@ -1,5 +1,6 @@
 #include "andromedafx/render/fx_renderer/fx_offscreen_buffers.h"
 #include "render/egl.h"
+#include "render/pixel_format.h"
 #include "render/fx_renderer/fx_render_thread.h"
 #include "render/fx_renderer/fx_renderer.h"
 #include "util/time.h"
@@ -465,6 +466,14 @@ void fx_renderer_share_backdrops(struct fx_renderer* renderer) {
       wlr_buffer_unlock(released);
     }
   }
+}
+
+// The textures that show the buffer; each holds one lock on it.
+static size_t texture_count(const struct fx_framebuffer* buffer) {
+  size_t count = 0;
+  struct fx_texture* texture;
+  wl_list_for_each(texture, &buffer->renderer->textures, link) { count += texture->buffer == buffer; }
+  return count;
 }
 
 bool fx_renderer_trim_client_imports(struct fx_renderer* renderer, int64_t now_ms, int64_t idle_ms) {

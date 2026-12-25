@@ -6469,17 +6469,15 @@ bool wlr_scene_buffer_joins_glass(const struct wlr_scene_buffer* window, const s
   if (output->combined_color_transform != NULL || !plain_srgb_buffer(window)) {
     return false;
   }
-  if (window->texture != NULL && fx_get_texture(window->texture)->target != GL_TEXTURE_2D) {
+  const struct wlr_client_buffer* client = window->buffer != NULL ? wlr_client_buffer_get(window->buffer) : NULL;
+  struct wlr_texture* texture = window->texture != NULL ? window->texture : client != NULL ? client->texture : NULL;
+  if (texture != NULL && fx_get_texture(texture)->target != GL_TEXTURE_2D) {
     return false;
   }
   // A crop can sample with a clamp, which the draw of both lacks.
   const struct wlr_fbox* src = &window->src_box;
-  const double width = window->texture != NULL ? window->texture->width
-      : window->buffer != NULL                 ? window->buffer->width
-                                               : 0;
-  const double height = window->texture != NULL ? window->texture->height
-      : window->buffer != NULL                  ? window->buffer->height
-                                                : 0;
+  const double width = texture != NULL ? texture->width : window->buffer != NULL ? window->buffer->width : 0;
+  const double height = texture != NULL ? texture->height : window->buffer != NULL ? window->buffer->height : 0;
   return wlr_fbox_empty(src) || (src->x <= 0.0 && src->y <= 0.0 && src->width >= width && src->height >= height);
 }
 
@@ -7917,7 +7915,7 @@ static bool overlay_scanout_allowed(struct wlr_output* output, int animation_ren
 // The buffer a plane shows for a scene buffer: the client's dmabuf, or the linear staging copy a large shm buffer is
 // drawn from (fx_texture.c). NULL when only the renderer still has the picture: the client got its dmabuf back and
 // draws the next one in it (fx_renderer_trim_client_imports).
-static struct wlr_buffer* scene_buffer_scanout_buffer(struct wlr_scene_buffer* scene_buffer) {
+static struct wlr_buffer* scene_buffer_scanout_buffer(const struct wlr_scene_buffer* scene_buffer) {
   struct wlr_buffer* buffer = scene_buffer->buffer;
   struct wlr_client_buffer* client_buffer = wlr_client_buffer_get(buffer);
   if (client_buffer == NULL) {
@@ -7956,12 +7954,12 @@ static enum wlr_scene_direct_scanout_status plane_buffer_status(
   if (buffer->opacity != 1 || buffer->tint[3] != 0.0f) {
     return WLR_SCENE_DIRECT_SCANOUT_EFFECTS;
   }
-  const bool plain_representation =
-      (buffer->color_encoding == WLR_COLOR_ENCODING_NONE && buffer->color_range == WLR_COLOR_RANGE_NONE)
-      || (buffer->color_encoding == WLR_COLOR_ENCODING_IDENTITY && buffer->color_range == WLR_COLOR_RANGE_FULL);
-  if (!plain_representation
+  if (!plane_converts_yuv_alike(buffer)
       || !color_management_is_scanout_allowed(output_pending_image_description(data->output->output, state), buffer)) {
     return WLR_SCENE_DIRECT_SCANOUT_COLOR;
+  }
+  if (scene_buffer_scanout_buffer(buffer) == NULL) {
+    return WLR_SCENE_DIRECT_SCANOUT_NO_CANDIDATE;
   }
   return WLR_SCENE_DIRECT_SCANOUT_ACTIVE;
 }

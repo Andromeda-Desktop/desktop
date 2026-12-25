@@ -4201,6 +4201,9 @@ static bool test_glass_with_content(struct fixture* fixture) {
   return ok;
 }
 
+// What wl_surface makes of a client's buffer; wlroots declares it in a private header.
+struct wlr_client_buffer* wlr_client_buffer_create(struct wlr_buffer* buffer, struct wlr_renderer* renderer);
+
 // Where wlr_scene_buffer_joins_glass says yes, a window and its glass at 40 % lie 40 % of the way from hidden to shown.
 static bool test_glass_joins_window(struct fixture* fixture) {
   static const char* const kinds[] = {"plain", "named sRGB", "sRGB curve", "own primaries", "brighter", "crop", "tint"};
@@ -4261,6 +4264,27 @@ static bool test_glass_joins_window(struct fixture* fixture) {
     }
     wlr_buffer_drop(buffer);
     wlr_scene_node_destroy(&scene->tree.node);
+  }
+  // A video buffer of a client can only be sampled as an external texture, which the draw of both cannot take.
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  struct wlr_buffer* buffer = painted_buffer(fixture, colour);
+  struct wlr_client_buffer* client = buffer != NULL ? wlr_client_buffer_create(buffer, fixture->renderer) : NULL;
+  ok = ok && check(client != NULL, "the client's window paints");
+  if (ok) {
+    struct wlr_scene_buffer* window = wlr_scene_buffer_create(&scene->tree, &client->base);
+    ok &= check(wlr_scene_buffer_joins_glass(window, output), "a client's window joins its glass");
+    struct fx_texture* texture = fx_get_texture(client->texture);
+    texture->target = GL_TEXTURE_EXTERNAL_OES;
+    ok &= check(!wlr_scene_buffer_joins_glass(window, output), "a client's external texture stays apart");
+    texture->target = GL_TEXTURE_2D;
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
+  if (client != NULL) {
+    wlr_buffer_drop(&client->base);
+  }
+  if (buffer != NULL) {
+    wlr_buffer_drop(buffer);
   }
   return ok;
 }
