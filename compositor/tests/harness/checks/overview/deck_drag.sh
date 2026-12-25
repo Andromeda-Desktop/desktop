@@ -79,7 +79,11 @@ idle_frames() {
   "$ANDROMEDA" clock-resume > /dev/null
 }
 readonly LEFT_CARD_EDGE=370
-pointer_hold 1280 720 move 640 360 press 272 move 650 366 move 900 366 move 1065 365 -- release 272
+# A frame repaints what its buffer missed since it was last on screen: the small moves draw frames until every buffer
+# has the drag's way there.
+small_moves=()
+for _ in $(seq 6); do small_moves+=(move 1066 365 pause 40 move 1065 365 pause 40); done
+pointer_hold 1280 720 move 640 360 press 272 move 650 366 move 900 366 move 1065 365 "${small_moves[@]}" -- release 272
 "$ANDROMEDA" settle > /dev/null
 idle_frames
 t0=$(python3 -I -c 'import time; print(time.monotonic_ns())')

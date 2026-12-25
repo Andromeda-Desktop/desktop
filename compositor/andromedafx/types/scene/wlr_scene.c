@@ -6929,9 +6929,15 @@ static void scene_output_handle_commit(struct wl_listener* listener, void* data)
   // anymore
   if (state->committed & WLR_OUTPUT_STATE_BUFFER) {
     scene_output_acknowledge_damage(scene_output, state);
+    wlr_buffer_unlock(scene_output->shown_picture);
+    scene_output->shown_picture =
+        state->buffer != NULL && state->buffer == scene_output->built_picture ? wlr_buffer_lock(state->buffer) : NULL;
+    scene_output->shown_picture_point = scene_output->built_picture_point;
   }
 
   if ((state->committed & WLR_OUTPUT_STATE_ENABLED) && !state->enabled) {
+    wlr_buffer_unlock(scene_output->shown_picture);
+    scene_output->shown_picture = NULL;
     // The CRTC and its planes are gone.
     wlr_buffer_unlock(scene_output->overlay_shown_buffer);
     scene_output->overlay_shown_buffer = NULL;
@@ -7156,6 +7162,7 @@ void wlr_scene_output_destroy(struct wlr_scene_output* scene_output) {
 
   wlr_buffer_unlock(scene_output->overlay_layer_states[1].buffer);
   wlr_buffer_unlock(scene_output->overlay_shown_buffer);
+  wlr_buffer_unlock(scene_output->shown_picture);
   wlr_swapchain_destroy(scene_output->overlay_swapchain);
   wlr_output_layer_destroy(scene_output->overlay_video_layer);
   wlr_output_layer_destroy(scene_output->overlay_layer);
@@ -8776,6 +8783,42 @@ static void scene_output_choose_blur_sources(
   }
 }
 
+// Whether the picture on screen is this frame too: only the pointer's plane moved, or a client asked for a frame and
+// drew nothing.
+static bool scene_output_picture_stays(
+    struct wlr_scene_output* scene_output, const struct wlr_output_state* state,
+    const struct wlr_scene_output_state_options* options, const struct scene_effects* effects
+) {
+  const struct wlr_buffer* shown = scene_output->shown_picture;
+  const struct wlr_output* output = scene_output->output;
+  if (shown == NULL
+      || state->committed != 0
+      || shown->width != output->width
+      || shown->height != output->height
+      || pixman_region32_not_empty(&scene_output->pending_commit_damage)
+      || pixman_region32_not_empty(&scene_output->damage_ring.current)) {
+    return false;
+  }
+  if (options->buffer != NULL
+      || options->swapchain != NULL
+      || options->workspace_from != NULL
+      || options->require_animation_success
+      || options->capture_sdr
+      || options->effect_capture_pending
+      || options->color_transform != scene_output->prev_supplied_color_transform) {
+    return false;
+  }
+  const struct scene_output_effects* output_effects = scene_output_effects_get(scene_output, false);
+  const bool effects_run =
+      effects != NULL && (effects->transient > 0 || effects->persistent > 0 || effects->bounded > 0);
+  return !effects_run
+      && !scene_output->output_effects_configured
+      && (output_effects == NULL || !output_effects->capture_was_pending)
+      && !scene_output->gamma_lut_changed
+      && !scene_output->color_transform_dirty
+      && scene_output->scene->debug_damage_option == WLR_SCENE_DEBUG_DAMAGE_NONE;
+}
+
 static bool scene_output_build_state(
     struct wlr_scene_output* scene_output, struct wlr_output_state* state,
     const struct wlr_scene_output_state_options* options
@@ -8844,6 +8887,25 @@ static bool scene_output_build_state(
   if (gamma_lut != scene_output->prev_gamma_lut_color_transform) {
     scene_output_damage_whole(scene_output);
   }
+
+  if (scene_output_picture_stays(scene_output, state, options, effects)) {
+    wlr_output_state_set_damage(state, &scene_output->pending_commit_damage);
+    wlr_output_state_set_buffer(state, scene_output->shown_picture);
+    if (scene_output->in_timeline != NULL) {
+      wlr_output_state_set_wait_timeline(state, scene_output->in_timeline, scene_output->shown_picture_point);
+      scene_output->out_point++;
+      wlr_output_state_set_signal_timeline(state, scene_output->out_timeline, scene_output->out_point);
+    }
+    if (timer) {
+      struct timespec end_time, duration;
+      clock_gettime(CLOCK_MONOTONIC, &end_time);
+      timespec_sub(&duration, &end_time, &start_time);
+      timer->pre_render_duration = timespec_to_nsec(&duration);
+    }
+    TRACY_MARK_FRAME;
+    return true;
+  }
+  scene_output->built_picture = NULL;
 
   struct render_data render_data = {
       .transform = output->transform,
@@ -9567,6 +9629,10 @@ static bool scene_output_build_state(
 
   wlr_output_state_set_buffer(state, buffer);
   wlr_buffer_unlock(buffer);
+  if (options->buffer == NULL && options->swapchain == NULL) {
+    scene_output->built_picture = buffer;
+    scene_output->built_picture_point = scene_output->in_point;
+  }
 
   if (scene_output->in_timeline != NULL) {
     wlr_output_state_set_wait_timeline(state, scene_output->in_timeline, scene_output->in_point);
