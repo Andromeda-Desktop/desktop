@@ -5,9 +5,11 @@
 #include "ui/controls/focus_ring.h"
 #include "ui/files/photo_edit.h"
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,12 +37,14 @@ public:
     std::string id;
     std::string name;
     float photo_edit::Grade::* sweep = nullptr; // the strip's value; none = the ruler, on one line with its name
-    float reach = 1.0F;                         // -reach to reach, or
-    bool whole = false;                         // 0 to reach, at rest at reach
+    float least = -1.0F;
+    float reach = 1.0F;
+    float rest = 0.0F; // what a double click brings back
     float step = 0.02F;
     int digits = 0;
     float shown = 100.0F; // the value's text is value * shown
     std::string unit;
+    bool wedge = false; // a thickness or a letter's height in place of the photo
   };
 
   std::function<void()> onBegin;
@@ -57,6 +61,8 @@ public:
   // The photo in the strip, and the rest of its light as it is now.
   void setPicture(TextureHandle picture);
   void setGrade(const photo_edit::Grade& grade);
+  // A wedge between lines and letters: another name and another range.
+  void setWedge(const std::string& name, float least, float reach, float rest, bool letters);
   bool key(std::uint32_t sym);
   void appendGeometry(std::string& out) const;
 
@@ -65,8 +71,8 @@ protected:
   void doArrange(Renderer& renderer, const LayoutRect& rect) override;
 
 private:
-  [[nodiscard]] float least() const { return m_look.whole ? 0.0F : -m_look.reach; }
-  [[nodiscard]] float rest() const { return m_look.whole ? m_look.reach : 0.0F; }
+  [[nodiscard]] bool ruler() const { return m_strip == nullptr; }
+  [[nodiscard]] bool centred() const { return m_look.least < 0.0F; }
   [[nodiscard]] float clamped(float v) const;
   [[nodiscard]] float markX() const; // the middle of what a pointer takes hold of
   [[nodiscard]] float perUnit() const;
@@ -89,6 +95,8 @@ private:
   Label* m_name = nullptr;
   Label* m_text = nullptr;
   Node* m_ticks = nullptr;
+  Box* m_plate = nullptr; // under a wedge
+  std::array<Label*, 2> m_letters{};
   std::vector<Box*> m_tickBoxes;
   TextureShaderNode* m_strip = nullptr;
   Box* m_mark = nullptr;
@@ -112,6 +120,8 @@ public:
     float frameH = 0.0F;
     bool dashed = false;
     bool choice = false; // it can be on
+    std::optional<std::uint32_t> ink; // a round of this colour
+    std::string spoken; // for assistive technology, where the name on screen is not enough
   };
 
   PhotoTile(float scale, Look look, std::function<void()> onPress);

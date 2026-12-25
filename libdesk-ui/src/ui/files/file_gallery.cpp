@@ -728,7 +728,8 @@ void FileGallery::buildEditor() {
                                                                               m_host.photoEdit(m_edit, ask);
                                                                             }
                                                                           },
-                                                                          .menu = m_host.menu}, m_edit);
+                                                                          .menu = m_host.menu,
+                                                                          .focus = m_host.focus}, m_edit);
   editor->setParticipatesInLayout(false);
   editor->setZIndex(3);
   m_editor = static_cast<PhotoEditor*>(addChild(std::move(editor)));

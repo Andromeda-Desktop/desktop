@@ -152,6 +152,33 @@ int main() {
   CHECK(second && photo_save::undo(lake, second->undo, kCodec).has_value());
   CHECK(pixels(lake) == *std::optional(decode(lake, once)->rgba));
 
+  // What is drawn comes back too, also when it is too long for the photo's own attribute.
+  using photo_edit::Mark;
+  Recipe drawn = crop;
+  drawn.marks = {{.kind = Mark::Kind::Text, .ink = 0xE5372C, .size = 0.05F, .degrees = 3.0F, .points = {{.x = 0.1F, .y = -0.2F}}, .text = "नमस्ते \"boat\""},
+                 {.kind = Mark::Kind::Solid, .points = {{.x = 0.0F, .y = 0.1F}, {.x = 0.2F, .y = 0.05F}}, .text = {}}};
+  for (const int length : {2, 2000}) {
+    Mark line{.kind = Mark::Kind::Pen, .points = {}, .text = {}};
+    for (int i = 0; i < length; ++i) {
+      line.points.push_back({.x = static_cast<float>(i % 100) / 200.0F, .y = static_cast<float>(i % 70) / -300.0F});
+    }
+    drawn.marks.resize(2);
+    drawn.marks.push_back(line);
+    const std::string before = read(lake);
+    const auto third = opened ? photo_save::save(*opened, drawn, false, pictures, kCodec) : std::unexpected(photo_save::Problem::Failed);
+    CHECK(third.has_value());
+    const auto again = photo_save::open(lake, kCodec);
+    CHECK(again && again->kept && again->recipe.marks.size() == 3);
+    if (again && again->recipe.marks.size() == 3) {
+      const auto& marks = again->recipe.marks;
+      CHECK(marks[0].kind == Mark::Kind::Text && marks[0].text == drawn.marks[0].text && marks[0].ink == 0xE5372C && std::abs(marks[0].degrees - 3.0F) < 1e-3F);
+      CHECK(marks[1].kind == Mark::Kind::Solid && marks[1].points.size() == 2 && std::abs(marks[1].points[1].x - 0.2F) < 1e-4F);
+      CHECK(marks[2].points.size() == static_cast<std::size_t>(length) && std::abs(marks[2].points.back().x - line.points.back().x) < 1e-4F);
+    }
+    CHECK(third && photo_save::undo(lake, third->undo, kCodec).has_value());
+    CHECK(read(lake) == before);
+  }
+
   // It knows its original after a rename and a move, and without its attribute.
   const fs::path moved = home / "Boat.jpg";
   fs::rename(lake, moved);

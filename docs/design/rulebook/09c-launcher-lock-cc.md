@@ -207,14 +207,17 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
 | Part | Anatomy |
 |---|---|
 | photo | contained in the stage: 80 from the top, 48 from the sides, 16 above the ruler; what the crop leaves out shows at 32 %. The stage's wash drops from 56 % to 16 %, so the crop stands out |
-| crop | in every group: a 1 px white line, corner arms 24 x 4 and side bars 24 x 4 outside it, each with a dark edge; a side is caught within 16. Thirds and a size chip (24 high, r 12) only while a drag runs |
-| straighten | in every group: a capsule 320 x 32, 12 above the bar, with its name, a ruler and the angle. The ruler slides under a fixed 3 px accent mark: a tick a degree, 9 px apart, taller at 5; stops at 0 |
+| crop | in every group but Draw, where the photo stands alone, cropped: a 1 px white line, corner arms 24 x 4 and side bars 24 x 4 outside it, each with a dark edge; a side is caught within 16. Thirds and a size chip (24 high, r 12) only while a drag runs |
+| straighten | in the same groups: a capsule 320 x 32, 12 above the bar, with its name, a ruler and the angle. The ruler slides under a fixed 3 px accent mark: a tick a degree, 9 px apart, taller at 5; stops at 0 |
 | top left | capsule 40: X, the file name (body, semibold), where a save goes (caption): "The original is kept", "Saves as a new photo", "Saves to Pictures" |
-| top middle | capsule 40, the groups: Crop, Light, Color, Looks, each a symbol and its name; the open one has the lens, a 6 px accent dot marks one that changed the photo. Light is open first |
+| top middle | capsule 40, the groups: Crop, Light, Color, Looks, Draw, each a symbol and its name; the open one has the lens, a 6 px accent dot marks one that changed the photo. Light is open first |
 | top right | capsule 40: undo, redo, hold to see it before; then an accent capsule 40: Save, a 1 x 16 line, a menu with Save a Copy and the way back to the original; "Save a Copy" alone where the photo cannot be written |
 | bar | capsule r 20, inset 16, padding 12 / 16 / 16; each control 16 name row + 8 + 48 |
 | strip | the photo itself, r 8, in every setting of the value from left to right, with the rest of its light as it is now; a 36 x 52 white ring on the one in use, a 4 px dot over the middle ("as taken"). 24 apart, at least 88 wide |
-| tile | r 8, 64 wide (Auto and No color 72, a look 80), 8 apart: a small photo, a shape's outline or a symbol. The chosen one has a 2 px accent ring, 2 outside it |
+| tile | r 8, 64 wide (Auto and No color 72, a look 80, a drawing tool 56), 8 apart: a small photo, a shape's outline or a symbol. The chosen one has a 2 px accent ring, 2 outside it |
+| ink | a 32 round in the middle of its tile, a hairline around it; the chosen one has a 2 px accent ring, 2 outside it. "Ink" stands over the first |
+| size | a strip whose track is the line itself, thin to thick; for a text the track runs from a small A to a large one |
+| chosen mark | a 1 px white frame with a dark edge, 10 round handles on its corners (an arrow: on its two ends), and a 24 round X outside its upper right |
 
 | Group | Controls |
 |---|---|
@@ -222,6 +225,7 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
 | Light | Auto, Brightness, Contrast, Highlights, Shadows |
 | Color | No color, Color, Warmth, Tint |
 | Looks | None, Clear, Gold, Dusk, Film, Soft, Mono, Ink, then a line and Strength |
+| Draw | Pen, Marker, Arrow, Text, Box, a line, seven inks (white, black, red, orange, green, blue, purple), a line, Thickness (1 to 20; for a text Size, 15 to 150) in thousandths of the photo's longer side |
 
 Rules:
 
@@ -230,15 +234,22 @@ Rules:
 - Auto and No color pressed again bring the photo back as it was taken.
 - A look lies under the values of Light and Color, so they keep working on top of it. It starts at full strength. A saved
   edit holds the look's name: a look that has shipped keeps its mix, and a better one gets a new name.
+- Drawing starts with the first drag, with no button before it. Pen and Marker keep drawing; an arrow and a box
+  are chosen as soon as they are drawn, a text once it is typed (a press on the photo starts one). A press on a mark
+  chooses it, a drag moves it, a handle changes its size, and the inks and the strip then change that mark. Each drag is
+  one step of Undo.
+- Marks belong to the photo: they turn, tilt and crop with it, and the next edit can still move them. A text stays
+  upright when the photo turns, and a mirror never turns its letters around.
 - A save never loses anything. The untouched file is kept apart before the photo changes, the next edit starts from it,
   and the Info card shows it with the way back. A save, a way back and leaving with changes each offer Undo; nothing asks
   "are you sure".
 - Date, place, camera and captions stay in the file, and the photo keeps its place among the others.
 - Keys: Escape leaves, Enter or Ctrl+S saves, Ctrl+Shift+S saves a copy, Ctrl+Z / Ctrl+Shift+Z step,
-  Ctrl+Backspace goes back to the original, 1 to 4 open the groups, R and Shift+R turn, M mirrors, A is Auto. Tab
+  Ctrl+Backspace goes back to the original, 1 to 5 open the groups, R and Shift+R turn, M mirrors, A is Auto. Tab
   reaches each control: arrows move it one step, Page Up / Down ten, Delete brings it back to rest. On the crop, arrows
-  move it and Shift + arrows change its size.
+  move it and Shift + arrows change its size. On a chosen mark, arrows move it, Delete removes it and Escape lets go of it.
 - A message stands 12 above the filmstrip or the ruler, never on them. The menu hangs from its button and slides when
   there is no room.
 - Under 760 the groups take a row of their own below the title. A bar without the room first leaves out Turn left, then
-  makes its tiles 44 wide, then stands in two rows.
+  makes its tiles 44 wide, then stands in two rows, broken where another kind of control begins. A group with fewer rows
+  stands in the middle of the bar. The title keeps only its X when its words don't fit.

@@ -1588,9 +1588,9 @@ build = "shell"
 
 [[feature]]
 name = "apps: Photos, photo edits"
-keywords = ["edit photo", "crop", "straighten", "brightness", "contrast", "highlights", "shadows", "black and white", "warmth", "original photo", "back to original"]
+keywords = ["edit photo", "crop", "straighten", "brightness", "contrast", "highlights", "shadows", "black and white", "warmth", "original photo", "back to original", "draw on photo", "arrow", "text on photo", "marker"]
 module = "shell"
-entry = ["libdesk-ui/src/ui/files/photo_editor.cpp", "libdesk-ui/src/ui/files/photo_dial.cpp", "libdesk-ui/src/ui/files/photo_edit.cpp", "libdesk-ui/src/ui/files/photo_shader.cpp", "apps/files/src/files_window_photo.cpp", "apps/files/src/photo_save.cpp", "apps/files/src/photo_meta.cpp"]
+entry = ["libdesk-ui/src/ui/files/photo_editor.cpp", "libdesk-ui/src/ui/files/photo_dial.cpp", "libdesk-ui/src/ui/files/photo_edit.cpp", "libdesk-ui/src/ui/files/photo_shader.cpp", "libdesk-ui/src/ui/files/photo_ink.cpp", "libdesk-ui/src/ui/files/photo_marks.cpp", "apps/files/src/files_window_photo.cpp", "apps/files/src/photo_save.cpp", "apps/files/src/photo_meta.cpp"]
 test = "tests/e2e/files_photo_edit.sh"
 build = "shell"
 

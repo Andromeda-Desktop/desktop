@@ -2240,7 +2240,8 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
                                                                  .motionVideo = m_host.galleryMotionVideo,
                                                                  .editable = m_host.galleryEditable,
                                                                  .photoEdit = m_host.galleryEdit,
-                                                                 .menu = m_host.buttonMenu},
+                                                                 .menu = m_host.buttonMenu,
+                                                                 .focus = m_host.focus},
                                                m_galleryState);
   gallery->setVisible(m_options.view == View::Gallery);
   gallery->setZIndex(2);

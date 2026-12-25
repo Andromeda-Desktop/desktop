@@ -8488,11 +8488,22 @@
       "group": {
         "color": "Color",
         "crop": "Crop",
+        "draw": "Draw",
         "light": "Light",
         "looks": "Looks"
       },
       "groups": "What to change",
       "highlights": "Highlights",
+      "ink": {
+        "black": "Black",
+        "blue": "Blue",
+        "green": "Green",
+        "orange": "Orange",
+        "purple": "Purple",
+        "red": "Red",
+        "title": "Ink",
+        "white": "White"
+      },
       "look": {
         "clear": "Clear",
         "dusk": "Dusk",
@@ -8512,6 +8523,7 @@
       "note-pictures": "Saves to Pictures",
       "original-kept": "Original kept",
       "redo": "Redo (Ctrl+Shift+Z)",
+      "remove": "Remove (Delete)",
       "save": "Save",
       "save-copy": "Save a Copy",
       "save-copy-note": "A new photo beside this one",
@@ -8527,8 +8539,18 @@
       },
       "straighten": "Straighten",
       "strength": "Strength",
+      "text": "Text on the photo",
+      "text-size": "Size",
+      "thickness": "Thickness",
       "tint": "Tint",
       "to-original": "Back to the Original",
+      "tool": {
+        "arrow": "Arrow",
+        "box": "Box",
+        "marker": "Marker",
+        "pen": "Pen",
+        "text": "Text"
+      },
       "turn": "Turn right",
       "turn-left": "Turn left",
       "turn-left-tip": "Turn left (Shift+R)",

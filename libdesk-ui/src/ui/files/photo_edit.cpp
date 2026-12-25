@@ -143,6 +143,20 @@ namespace photo_edit {
     }
     r.grade.look = r.grade.look > 0 && r.grade.look < static_cast<int>(kLooks.size()) ? r.grade.look : 0;
     r.grade.strength = r.grade.look == 0 ? 1.0F : within(r.grade.strength, 0.0F, 1.0F, 1.0F);
+    constexpr std::size_t kMostMarks = 500;
+    constexpr std::size_t kMostPoints = 20000;
+    constexpr std::size_t kLongestText = 2000;
+    std::erase_if(r.marks, [](const Mark& mark) {
+      const std::size_t least = mark.kind == Mark::Kind::Arrow || mark.framed() ? 2 : 1;
+      return mark.points.size() < least || mark.points.size() > kMostPoints || mark.text.size() > kLongestText ||
+          std::ranges::any_of(mark.points, [](const Point& p) { return !(std::abs(p.x) <= 2.0F && std::abs(p.y) <= 2.0F); });
+    });
+    r.marks.resize(std::min(r.marks.size(), kMostMarks));
+    for (Mark& mark : r.marks) {
+      mark.ink &= 0xFFFFFF;
+      mark.size = within(mark.size, 5e-4F, 0.5F, 0.005F);
+      mark.degrees = within(mark.degrees, -360.0F, 360.0F, 0.0F);
+    }
     r.cw = within(r.cw, 1e-3F, 1.0F, 1.0F);
     r.ch = within(r.ch, 1e-3F, 1.0F, 1.0F);
     r.cx = within(r.cx, -0.5F, 0.5F, 0.0F);
@@ -184,6 +198,12 @@ namespace photo_edit {
     r.cx = r.cy == 0.0F ? 0.0F : -r.cy;
     r.cy = cx;
     std::swap(r.cw, r.ch);
+    for (Mark& mark : r.marks) {
+      for (std::size_t i = 0; i < mark.points.size(); ++i) {
+        Point& p = mark.points[i];
+        p = mark.framed() && i == 1 ? Point{.x = p.y, .y = p.x} : Point{.x = -p.y, .y = p.x};
+      }
+    }
     return r;
   }
 
@@ -191,6 +211,12 @@ namespace photo_edit {
     r.mirror = !r.mirror;
     r.degrees = r.degrees == 0.0F ? 0.0F : -r.degrees;
     r.cx = r.cx == 0.0F ? 0.0F : -r.cx;
+    for (Mark& mark : r.marks) {
+      mark.degrees = -mark.degrees;
+      for (std::size_t i = 0; i < mark.points.size(); ++i) {
+        mark.points[i].x *= mark.framed() && i == 1 ? 1.0F : -1.0F;
+      }
+    }
     return r;
   }
 
@@ -323,6 +349,11 @@ namespace photo_edit {
       out[2] = byte(grey + ((b - grey) * light.color));
       out[3] = in[3];
     }
+  }
+
+  std::size_t pixelAt(Size photo, const Recipe& recipe, int x, int y) {
+    const Stride s = strideOf(photo, recipe);
+    return static_cast<std::size_t>(s.base + (x * s.dx) + (y * s.dy));
   }
 
   Recipe automatic(Recipe recipe, const std::uint8_t* rgba, Size size) {

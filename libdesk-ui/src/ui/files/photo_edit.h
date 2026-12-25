@@ -1,7 +1,9 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 // The photo edits of the Gallery (rulebook 9.17): what an edit is, where its crop may lie, and the pixels it gives.
@@ -50,6 +52,30 @@ namespace photo_edit {
       {.name = "ink", .grade = {.brightness = -0.06F, .contrast = 0.62F, .color = -1.0F}},
   }};
 
+  // A place on the turned photo: from its middle, in lengths of its longer side.
+  struct Point {
+    float x = 0.0F;
+    float y = 0.0F;
+    bool operator==(const Point&) const = default;
+  };
+  // Something drawn on the photo, or a part of it that is hidden. It turns and tilts with the photo; a text and a box
+  // stay upright through a quarter turn. photo_marks.h draws it.
+  struct Mark {
+    enum class Kind : std::uint8_t { Pen, Marker, Arrow, Box, Text, Blur, Solid };
+    Kind kind = Kind::Pen;
+    std::uint32_t ink = 0xFFFFFF;
+    float size = 0.005F;    // the line's width or the text's height, in lengths of the photo's longer side
+    float degrees = 0.0F;   // Box, Text, Blur, Solid: clockwise against the photo
+    // Pen, Marker: the line. Arrow: tail and head. Text: its middle. Box, Blur, Solid: the middle, then half the size.
+    std::vector<Point> points;
+    std::string text;
+
+    bool operator==(const Mark&) const = default;
+    [[nodiscard]] bool hides() const { return kind == Kind::Blur || kind == Kind::Solid; }
+    [[nodiscard]] bool framed() const { return kind == Kind::Box || hides(); } // it has half a size
+  };
+  inline constexpr std::array<const char*, 7> kMarkNames{"pen", "marker", "arrow", "box", "text", "blur", "solid"};
+
   // What people changed, always counted from the untouched photo. Applied in this order: quarter turns, mirror,
   // straighten, crop, light.
   struct Recipe {
@@ -62,6 +88,7 @@ namespace photo_edit {
     float cw = 1.0F;
     float ch = 1.0F;
     Grade grade;
+    std::vector<Mark> marks; // the later ones on top, and all of them over the light
 
     bool operator==(const Recipe&) const = default;
     [[nodiscard]] bool untouched() const { return *this == Recipe{}; }
@@ -124,7 +151,10 @@ namespace photo_edit {
     int width = 0;
     int height = 0;
   };
-  // The finished picture. Without straightening every pixel is a pixel of the photo; with it they are resampled
+  // Where the pixel x, y of the turned photo stands in the untouched one, counted in pixels.
+  [[nodiscard]] std::size_t pixelAt(Size photo, const Recipe& recipe, int x, int y);
+
+  // The finished picture without its marks. Without straightening every pixel is a pixel of the photo; with it they are resampled
   // (Catmull-Rom). Uses up to `threads` threads; 0 = by core count.
   [[nodiscard]] Picture render(const std::uint8_t* rgba, Size photo, const Recipe& recipe, unsigned threads = 0);
 
