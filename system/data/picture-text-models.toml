@@ -54,7 +54,7 @@ url = "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/ed15
 [[model]]
 name = "devanagari"
 scripts = "devanagari"
-title = "Devanagari"
+title = "Hindi and Marathi"
 licence = "Apache-2.0"
 author = "PaddlePaddle"
 
