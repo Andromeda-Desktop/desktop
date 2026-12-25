@@ -258,7 +258,12 @@ namespace settings {
     }
     fs::path target = folder / file.filename();
     for (int copy = 2; fs::exists(target, code); ++copy) {
-      if (whole(target) == whole(file)) {
+      // The size first: what stands there may be anything, and only a file as small as the profile is read.
+      std::error_code unread;
+      if (fs::is_regular_file(target, unread)
+          && fs::file_size(target, unread) == fs::file_size(file, unread)
+          && !unread
+          && whole(target) == whole(file)) {
         return target;
       }
       target = folder / std::format("{} {}{}", file.stem().string(), copy, file.extension().string());
