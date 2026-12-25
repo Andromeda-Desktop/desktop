@@ -925,6 +925,7 @@ struct wlr_renderer* fx_renderer_create_egl(struct wlr_egl* egl) {
   pop_fx_debug(renderer);
 
   wlr_log(WLR_INFO, "FX RENDERER: Shaders Initialized Successfully");
+  fx_renderer_fit_default_color_curve(renderer);
 
   wlr_egl_unset_current(renderer->egl);
 
