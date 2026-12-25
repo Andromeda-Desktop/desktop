@@ -2,8 +2,8 @@
 # logind's seat0 and greetd's control socket on a test system bus, for people_bus.sh. argv: the state file, the log and
 # the socket. The state file holds one JSON object that the test rewrites, read at each call:
 #   {"front": "c1", "sessions": {"c1": {"uid": 1000, "user": "asha", "type": "wayland", "locked": false, "locks": true}}}
-# The caller (this uid) owns the session named by "mine". A session with "locks" sets its LockedHint 0.2 s after
-# LockSession; without, never. test.Seat.Front(s) brings a session to the front, as Ctrl+Alt+F-key does.
+# The caller (this uid) owns the session named by "mine". A session with "locks" sets its LockedHint 0.2 s (or
+# "lock_ms") after LockSession; without, never. test.Seat.Front(s) brings a session to the front, as Ctrl+Alt+F-key does.
 # greetd's `person <uid>` and `greeter` do the same, except while the state has "greetd": "<error>".
 import json
 import os
@@ -62,7 +62,7 @@ class Seat(dbus.service.FallbackObject):
     def LockSession(self, sid):
         record(f"LockSession {sid}")
         if load()["sessions"][str(sid)].get("locks", True):
-            GLib.timeout_add(200, self.locked, str(sid))
+            GLib.timeout_add(load()["sessions"][str(sid)].get("lock_ms", 200), self.locked, str(sid))
 
     def locked(self, sid):
         state = load()

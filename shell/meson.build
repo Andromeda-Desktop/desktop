@@ -459,6 +459,7 @@ _noctalia_source_paths = [
   'src/hooks/hook_manager.cpp',
   'src/idle/idle_inhibitor.cpp',
   'src/idle/idle_grace_overlay.cpp',
+  'src/idle/away_watch.cpp',
   'src/idle/idle_manager.cpp',
   'src/idle/presence_watch.cpp',
   'src/idle/plugin_idle_watches.cpp',

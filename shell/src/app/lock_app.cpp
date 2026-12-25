@@ -38,6 +38,7 @@
 #include "dbus/upower/upower_service.h"
 #include "i18n/i18n.h"
 #include "i18n/i18n_service.h"
+#include "idle/away_watch.h"
 #include "ipc/pixel_stream_service.h"
 #include "net/http_client.h"
 #include "render/core/shared_texture_cache.h"
@@ -212,6 +213,10 @@ namespace {
                 (void)lock("switch");
               }
             });
+        // At once: before a login has come to the screen nothing is locked here.
+        m_awayWatch = std::make_unique<AwayWatch>(
+            *m_systemBus, [this](bool away) { m_lock.setAway(away); }, std::chrono::milliseconds::zero()
+        );
         m_upower = std::make_unique<UPowerService>(*m_systemBus);
         m_upower->setChangeCallback([this](const auto& /*change*/) { refreshStatus(); });
       } catch (const std::exception& e) {
@@ -580,6 +585,7 @@ namespace {
     std::unique_ptr<LogindService> m_logind;
     std::unique_ptr<sdbus::IProxy> m_system1Login;
     std::unique_ptr<sdbus::IProxy> m_system1People;
+    std::unique_ptr<AwayWatch> m_awayWatch;
     std::unique_ptr<UPowerService> m_upower;
     std::unique_ptr<PowerProfilesService> m_powerProfiles;
     std::unique_ptr<SessionBus> m_sessionBus;
