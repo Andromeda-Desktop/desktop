@@ -725,6 +725,10 @@ void Application::initIpc() {
     return m_compositorPlatform.toggleOverview() ? "ok\n" : "error: the compositor has no overview\n";
   });
 
+  m_ipcService.bind(noctalia::cli::msg::onScreenKeyboardToggle, [this](const std::string&) -> std::string {
+    return m_onScreenKeyboard.toggle() ? "ok\n" : "error: the on-screen keyboard is off or not available\n";
+  });
+
   m_ipcService.bind(noctalia::cli::msg::showDesktop, [this](const std::string&) -> std::string {
     return m_compositorPlatform.toggleShowDesktop() ? "ok\n" : "error: the compositor has no show desktop\n";
   });

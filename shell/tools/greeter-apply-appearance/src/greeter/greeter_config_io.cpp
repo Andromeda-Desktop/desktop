@@ -695,6 +695,9 @@ namespace {
       }
       lockscreen.insert_or_assign("blur_intensity", ls.blurIntensity);
       lockscreen.insert_or_assign("tint_intensity", ls.tintIntensity);
+      lockscreen.insert_or_assign("keyboard", ls.keyboard);
+      lockscreen.insert_or_assign("keyboard_design", ls.keyboardDesign);
+      lockscreen.insert_or_assign("keyboard_look", ls.keyboardLook);
       lockscreen.insert_or_assign("language", ls.language);
       root.insert("lockscreen", std::move(lockscreen));
     }

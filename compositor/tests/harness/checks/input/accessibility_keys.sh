@@ -75,7 +75,7 @@ LOG_MODIFIERS=1 LOG_POINTER_INPUT=1 "$OBSERVER" a11y-window > "$LOG" 2>&1 &
 await_active a11y-window
 mkfifo "$SHELL_FIFO"
 exec {shell_fd}<> "$SHELL_FIFO"
-DESKTOP_CLIENT_SHELL_VERSION=14 "$DESKTOP" shell-events <&"$shell_fd" > "$SHELL_LOG" 2>&1 &
+DESKTOP_CLIENT_SHELL_VERSION=16 "$DESKTOP" shell-events <&"$shell_fd" > "$SHELL_LOG" 2>&1 &
 await_events "$SHELL_LOG" ready 1 "the shell stand-in"
 
 # Standard keymap masks: Shift 1, Control 4, Super 64.

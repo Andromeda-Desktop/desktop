@@ -474,6 +474,9 @@ void fx_texture_destroy(struct fx_texture* texture) {
     wlr_buffer_unlock(texture->pending_upload);
   }
   if (texture->buffer != NULL) {
+    if (texture->locked_buffer->n_locks == 1) {
+      fx_framebuffer_drop_shadow(texture->buffer);
+    }
     wlr_buffer_unlock(texture->locked_buffer);
   } else if (texture->slots[0] != NULL) {
     fx_renderer_delete_gl(texture->fx_renderer, FX_GL_FRAMEBUFFER, texture->fbo);
@@ -485,6 +488,7 @@ void fx_texture_destroy(struct fx_texture* texture) {
   } else {
     fx_renderer_delete_gl(texture->fx_renderer, FX_GL_TEXTURE, texture->tex);
     fx_renderer_delete_gl(texture->fx_renderer, FX_GL_FRAMEBUFFER, texture->fbo);
+    texture->fx_renderer->shadow_bytes -= texture->shadow_bytes;
   }
 
   free(texture);
@@ -739,9 +743,11 @@ static uint32_t fx_texture_preferred_read_format(struct wlr_texture* wlr_texture
   // A capture asks at request time, so this never waits for the render thread or re-imports a trimmed buffer; wlroots
   // keeps an output capture source's first answer until the next mode change, so it is never INVALID either: while the
   // context is away it answers what the GL query gives for 8-bit targets on Mesa.
-  const bool trimmed = texture->buffer != NULL && !texture->buffer->owned && texture->tex == 0;
+  const bool shadow = texture->shadow_bytes > 0;
+  const bool trimmed = shadow || (texture->buffer != NULL && !texture->buffer->owned && texture->tex == 0);
   if (trimmed || !fx_renderer_context_home(&texture->fx_renderer->wlr_renderer)) {
-    const bool alpha = texture->buffer != NULL && pixel_format_has_alpha(texture->buffer->drm_format);
+    // A shadow is RGBA whatever its buffer was: it answers what the buffer did.
+    const bool alpha = (shadow || texture->buffer != NULL) && texture->has_alpha;
     return alpha ? (bgra ? DRM_FORMAT_ARGB8888 : DRM_FORMAT_ABGR8888)
                  : (bgra ? DRM_FORMAT_XRGB8888 : DRM_FORMAT_XBGR8888);
   }

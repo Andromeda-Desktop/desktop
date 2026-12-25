@@ -228,6 +228,7 @@ void WaylandSeat::forgetSurface(wl_surface* surface) noexcept {
     m_activeTouchId = -1;
   }
   std::erase_if(m_pendingTouchEvents, [surface](const PointerEvent& event) { return event.nativeSurface == surface; });
+  std::erase_if(m_takenTouches, [surface](const TakenTouch& touch) { return touch.surface == surface; });
 }
 
 void WaylandSeat::cleanup() {
@@ -250,6 +251,7 @@ void WaylandSeat::cleanup() {
   m_activeTouchId = -1;
   m_touchSurface = nullptr;
   m_pendingTouchEvents.clear();
+  m_takenTouches.clear();
 
   if (m_composeState != nullptr) {
     xkb_compose_state_unref(m_composeState);
@@ -590,11 +592,67 @@ void WaylandSeat::handlePointerFrame(void* data, wl_pointer* /*pointer*/) {
   }
 }
 
+void WaylandSeat::setTouchEventCallback(TouchEventCallback callback) { m_touchEventCallback = std::move(callback); }
+
+bool WaylandSeat::forwardTouch(std::int32_t id, TouchEvent::Phase phase, std::uint32_t time) {
+  const auto taken = std::ranges::find(m_takenTouches, id, &TakenTouch::id);
+  if (taken == m_takenTouches.end()) {
+    return false;
+  }
+  const TouchEvent event{
+      .phase = phase,
+      .surface = WaylandSurface::fromWl(taken->surface),
+      .nativeSurface = taken->surface,
+      .id = id,
+      .sx = taken->x,
+      .sy = taken->y,
+      .time = time,
+  };
+  if (phase == TouchEvent::Phase::Up || phase == TouchEvent::Phase::Cancel) {
+    m_takenTouches.erase(taken);
+  }
+  bumpUserActivity();
+  InputClock::now = time;
+  if (m_touchEventCallback) {
+    (void)m_touchEventCallback(event);
+  }
+  return true;
+}
+
+void WaylandSeat::cancelTakenTouches() {
+  while (!m_takenTouches.empty()) {
+    (void)forwardTouch(m_takenTouches.back().id, TouchEvent::Phase::Cancel, 0);
+  }
+}
+
 void WaylandSeat::handleTouchDown(
     void* data, wl_touch* /*touch*/, std::uint32_t serial, std::uint32_t time, wl_surface* surface, std::int32_t id,
     std::int32_t x, std::int32_t y
 ) {
   auto* self = static_cast<WaylandSeat*>(data);
+  if (self->m_touchEventCallback) {
+    const TouchEvent event{
+        .phase = TouchEvent::Phase::Down,
+        .surface = WaylandSurface::fromWl(surface),
+        .nativeSurface = surface,
+        .id = id,
+        .sx = wl_fixed_to_double(x),
+        .sy = wl_fixed_to_double(y),
+        .time = time,
+    };
+    InputClock::now = time;
+    // Recorded first: the receiver may destroy the surface, and forgetSurface() then drops the finger.
+    self->m_takenTouches.push_back({.id = id, .surface = surface, .x = event.sx, .y = event.sy});
+    if (self->m_touchEventCallback(event)) {
+      self->m_lastSerial = serial;
+      self->m_lastPressSerial = serial;
+      self->m_activationSerial = serial;
+      self->m_lastInputSource = InputSource::Touch;
+      self->bumpUserActivity();
+      return;
+    }
+    std::erase_if(self->m_takenTouches, [id](const TakenTouch& touch) { return touch.id == id; });
+  }
   if (self->m_activeTouchId != -1) {
     return;
   }
@@ -640,6 +698,10 @@ void WaylandSeat::handleTouchUp(
     void* data, wl_touch* /*touch*/, std::uint32_t serial, std::uint32_t time, std::int32_t id
 ) {
   auto* self = static_cast<WaylandSeat*>(data);
+  if (self->forwardTouch(id, TouchEvent::Phase::Up, time)) {
+    self->m_lastSerial = serial;
+    return;
+  }
   if (id != self->m_activeTouchId) {
     return;
   }
@@ -677,6 +739,13 @@ void WaylandSeat::handleTouchMotion(
     void* data, wl_touch* /*touch*/, std::uint32_t time, std::int32_t id, std::int32_t x, std::int32_t y
 ) {
   auto* self = static_cast<WaylandSeat*>(data);
+  if (const auto taken = std::ranges::find(self->m_takenTouches, id, &TakenTouch::id);
+      taken != self->m_takenTouches.end()) {
+    taken->x = wl_fixed_to_double(x);
+    taken->y = wl_fixed_to_double(y);
+    (void)self->forwardTouch(id, TouchEvent::Phase::Motion, time);
+    return;
+  }
   if (id != self->m_activeTouchId) {
     return;
   }
@@ -722,6 +791,7 @@ void WaylandSeat::handleTouchFrame(void* data, wl_touch* /*touch*/) {
 
 void WaylandSeat::handleTouchCancel(void* data, wl_touch* /*touch*/) {
   auto* self = static_cast<WaylandSeat*>(data);
+  self->cancelTakenTouches();
   if (self->m_activeTouchId == -1) {
     return;
   }

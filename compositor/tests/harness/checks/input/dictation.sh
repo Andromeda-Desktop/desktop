@@ -49,7 +49,7 @@ removed_before_leave() {
 
 mkfifo "$SHELL_FIFO" "$IM_FIFO" "$LOCK_FIFO"
 exec {shell_fd}<> "$SHELL_FIFO"
-DESKTOP_CLIENT_SHELL_VERSION=14 "$DESKTOP" shell-events <&"$shell_fd" > "$SHELL_LOG" 2>&1 &
+DESKTOP_CLIENT_SHELL_VERSION=17 "$DESKTOP" shell-events <&"$shell_fd" > "$SHELL_LOG" 2>&1 &
 shell_pid=$!
 await_events "$SHELL_LOG" ready 1 "the shell stand-in"
 

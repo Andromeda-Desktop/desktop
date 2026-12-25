@@ -1,0 +1,49 @@
+---
+title: On-screen keyboard
+description: Type with a finger or the mouse, in apps and on the lock and login screens.
+sidebar:
+  order: 6
+---
+
+# On-Screen Keyboard
+
+Two keyboards to pick from in **Settings > Keyboard**, each in two looks:
+
+- **Deck** is a full keyboard along the bottom of the screen. Windows make room for it.
+- **Pocket** is small and floats. Drag it by its handle.
+- **Backlit** has light shining through the gaps between the keys. **Clear** has see-through keys.
+
+The keys show your own keyboard layouts, and the globe key goes to the next one. The lock and login screens start in English.
+
+## Opening it
+
+- **Lock and login screens:** the keyboard button at the bottom right, or a tap on the password field with a finger.
+- **Apps:** a tap on a text field with a finger, or the [`on_screen_keyboard`](/noctalia/bar/widgets/on-screen-keyboard/) button in the bar, which shows on a computer with a touch screen.
+- **A shortcut or a script:**
+
+```bash
+andromeda-shell msg on-screen-keyboard-toggle
+```
+
+A keyboard that a tap opened closes again when no text field has the caret. Your real keyboard works all the time.
+
+While a field holds a password, the keys do not light up, so nobody beside you can read it from them.
+
+## Settings
+
+```toml
+[on_screen_keyboard]
+enabled       = true
+design        = "deck"     # deck | pocket
+look          = "backlit"  # backlit | clear
+open_on_touch = true
+```
+
+| Setting         | Type   | Default     | Description                                                                |
+| --------------- | ------ | ----------- | -------------------------------------------------------------------------- |
+| `enabled`       | bool   | `true`      | Show its button on the lock and login screens and in the bar               |
+| `design`        | string | `"deck"`    | `"deck"` or `"pocket"`                                                     |
+| `look`          | string | `"backlit"` | `"backlit"` or `"clear"`                                                   |
+| `open_on_touch` | bool   | `true`      | Open when a finger taps a text field in an app. Needs the Andromeda compositor |
+
+The login screen follows these settings after the next [greeter sync](/noctalia/configuration/shell/#greeter-sync).

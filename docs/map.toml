@@ -407,6 +407,14 @@ test = "tests/e2e/taskbar_show_desktop.sh"
 build = "shell"
 
 [[feature]]
+name = "on-screen keyboard"
+keywords = ["osk", "on-screen keyboard", "touch keyboard", "virtual keyboard", "deck", "pocket"]
+module = "shell"
+entry = ["shell/src/shell/osk/osk_model.cpp", "shell/src/shell/osk/osk_view.cpp", "shell/src/shell/osk/osk_panel.cpp", "shell/src/shell/osk/osk_overlay.cpp", "compositor/src/input/text_field_tap.h"]
+test = "shell/tests/osk_model_test.cpp"
+build = "shell"
+
+[[feature]]
 name = "launcher (app launcher)"
 keywords = ["launcher", "app launcher", "search", "apps menu", "start menu", "run"]
 module = "shell"

@@ -45,7 +45,7 @@ namespace {
 void AuthChrome::build(Node& root) {
   m_group = root.addChild(std::make_unique<Node>());
   m_group->setZIndex(7);
-  for (Chip* chip : {&m_users, &m_session, &m_power}) {
+  for (Chip* chip : {&m_users, &m_session, &m_power, &m_keyboard}) {
     chip->bg = addRect(*m_group);
     chip->glyph = addGlyph(*m_group);
     chip->label = addLabel(*m_group, FontWeight::Medium);
@@ -54,6 +54,7 @@ void AuthChrome::build(Node& root) {
   m_users.label->setText(i18n::tr("auth.greeter.other-users"));
   m_session.glyph->setGlyph("chevron-up");
   m_power.glyph->setGlyph("power");
+  m_keyboard.glyph->setGlyph("keyboard");
   m_menuBg = addRect(*m_group);
 }
 
@@ -98,12 +99,27 @@ void AuthChrome::layoutChip(Renderer& renderer, Chip& chip, float x, float y, bo
 
 void AuthChrome::setVisible(bool visible) { m_group->setVisible(visible); }
 
-void AuthChrome::layout(Renderer& renderer, float sw, float sh, float scale) {
+void AuthChrome::layout(Renderer& renderer, float sw, float sh, float scale, float keyboardTop, float keyboardW) {
   const float s = std::max(0.1F, scale);
-  const float y = std::round(sh - (kEdge + kControl) * s);
+  float y = std::round(sh - (kEdge + kControl) * s);
+  // The two buttons and their gaps are the room a corner needs beside the keyboard.
+  if (keyboardTop > 0.0F && (sw - keyboardW) * 0.5F < (kEdge + 2.0F * kControl + 2.0F * kGap) * s) {
+    y = std::round(keyboardTop - (kGap + kControl) * s);
+  }
   const float right = std::round(sw - kEdge * s);
 
   layoutChip(renderer, m_power, right, y, true, s);
+  for (auto* node : {static_cast<Node*>(m_keyboard.bg), static_cast<Node*>(m_keyboard.glyph)}) {
+    node->setVisible(m_state.keyboard);
+  }
+  m_keyboard.rect = {};
+  if (m_state.keyboard) {
+    layoutChip(renderer, m_keyboard, m_power.rect.x - kGap * s, y, true, s);
+    if (m_state.keyboardOpen) {
+      m_keyboard.bg->setStyle(RoundedRectStyle{.fill = lock_ink::accent(), .radius = kControl * s * 0.5F});
+      m_keyboard.glyph->setColor(lock_ink::onAccent());
+    }
+  }
   m_session.label->setText(m_state.sessionLabel);
   const bool session = !m_state.sessionLabel.empty();
   for (auto* node : {static_cast<Node*>(m_session.bg), static_cast<Node*>(m_session.glyph),
@@ -111,7 +127,7 @@ void AuthChrome::layout(Renderer& renderer, float sw, float sh, float scale) {
     node->setVisible(session);
   }
   if (session) {
-    layoutChip(renderer, m_session, m_power.rect.x - kGap * s, y, true, s);
+    layoutChip(renderer, m_session, (m_state.keyboard ? m_keyboard : m_power).rect.x - kGap * s, y, true, s);
   } else {
     m_session.rect = {};
   }
@@ -232,6 +248,9 @@ AuthChrome::Hit AuthChrome::hitTest(float x, float y) const {
   }
   if (m_power.rect.contains(x, y)) {
     return {Target::Power, -1};
+  }
+  if (m_state.keyboard && m_keyboard.rect.contains(x, y)) {
+    return {Target::Keyboard, -1};
   }
   if (!m_state.sessionLabel.empty() && m_session.rect.contains(x, y)) {
     return {Target::Session, -1};

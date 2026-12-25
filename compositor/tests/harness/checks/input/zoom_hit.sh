@@ -26,7 +26,7 @@ await_active zoom-left
 await_active zoom-right
 mkfifo "$SHELL_FIFO"
 exec {shell_fd}<> "$SHELL_FIFO"
-DESKTOP_CLIENT_SHELL_VERSION=14 "$DESKTOP" shell-events <&"$shell_fd" > "$SHELL_LOG" 2>&1 &
+DESKTOP_CLIENT_SHELL_VERSION=16 "$DESKTOP" shell-events <&"$shell_fd" > "$SHELL_LOG" 2>&1 &
 await_events "$SHELL_LOG" ready 1 "the shell stand-in"
 
 field() { "$ANDROMEDA" windows --json | jq -r --arg t "$1" ".[] | select(.title == \$t) | .$2"; }

@@ -113,7 +113,7 @@ namespace settings {
       std::string_view prefix;
       std::string_view page;
     };
-    constexpr std::array<PageRule, 17> kPageRules{{
+    constexpr std::array<PageRule, 18> kPageRules{{
         {"location.custom_schedule", "displays"},
         {"location.sunrise", "displays"},
         {"location.sunset", "displays"},
@@ -131,6 +131,7 @@ namespace settings {
         {"shell.time_format", "date-time"},
         {"shell.date_format", "date-time"},
         {"shell.keyboard_layout.", "keyboard"},
+        {"on_screen_keyboard.", "keyboard"},
     }};
 
     // Every row's card and place: rows show in this order on their page, and rows of one group share a card. A group
@@ -361,6 +362,11 @@ namespace settings {
         {"shell.screenshot.show_cursor", "screenshot-capture"},
         {"shell.screenshot.freeze_screen", "screenshot-capture", true},
         {"shell.screenshot.remember_last_region", "screenshot-capture"},
+        // Keyboard
+        {"on_screen_keyboard.enabled", "on-screen-keyboard", true},
+        {"on_screen_keyboard.design", "on-screen-keyboard", true},
+        {"on_screen_keyboard.look", "on-screen-keyboard", true},
+        {"on_screen_keyboard.open_on_touch", "on-screen-keyboard", true},
         // Privacy
         {"shell.password_style", "authentication"},
         {"location.auto_locate", "location", true},

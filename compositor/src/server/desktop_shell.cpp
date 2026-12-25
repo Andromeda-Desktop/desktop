@@ -30,7 +30,7 @@ namespace andromeda {
   namespace {
 
     constexpr Logger kLog("desktop-shell");
-    constexpr uint32_t kVersion = 14;
+    constexpr uint32_t kVersion = 17;
     constexpr size_t kMaxAppActivity = 256;
     constexpr size_t kMaxDictationBytes = 4000;
 
@@ -137,6 +137,9 @@ namespace andromeda {
         if (HoverClicker* hover = self->m_server.hoverClicker(); hover != nullptr) {
           hover->shellGone();
         }
+      }
+      if (self->m_textInputFollower == resource) {
+        handleFollowTextInput(nullptr, resource, 0);
       }
       if (std::erase_if(self->m_appActivity, [resource](const auto& entry) { return entry.second.owner == resource; })
           != 0) {
@@ -398,6 +401,14 @@ namespace andromeda {
     );
   }
 
+  void DesktopShell::sendTextInputTapped() {
+    for (wl_resource* resource : m_resources) {
+      if (wl_resource_get_version(resource) >= DSK_SHELL_V1_TEXT_INPUT_TAPPED_SINCE_VERSION) {
+        dsk_shell_v1_send_text_input_tapped(resource);
+      }
+    }
+  }
+
   void DesktopShell::sendRelock() {
     if (std::exchange(m_relocked, true)) {
       return;
@@ -651,6 +662,7 @@ namespace andromeda {
       .present_wallpaper = DesktopShell::handlePresentWallpaper,
       .peek = DesktopShell::handlePeek,
       .end_peek = DesktopShell::handleEndPeek,
+      .follow_text_input = DesktopShell::handleFollowTextInput,
       .pick_hover_click = DesktopShell::handlePickHoverClick,
       .set_hover_click_panel = DesktopShell::handleSetHoverClickPanel,
       .zoom_rect = DesktopShell::handleZoomRect,
@@ -692,6 +704,17 @@ namespace andromeda {
   void DesktopShell::handleEndPeek(wl_client* /*client*/, wl_resource* resource) {
     if (DesktopShell* self = shellFrom(resource); self != nullptr && self->m_peekOwner == resource) {
       self->endPeek();
+    }
+  }
+
+  void DesktopShell::handleFollowTextInput(wl_client* /*client*/, wl_resource* resource, uint32_t follow) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr || (follow == 0 && self->m_textInputFollower != resource)) {
+      return;
+    }
+    self->m_textInputFollower = follow != 0 ? resource : nullptr;
+    if (InputMethodRelay* relay = self->m_server.inputMethodRelay()) {
+      relay->followTextInputs(self->m_textInputFollower != nullptr);
     }
   }
 

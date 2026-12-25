@@ -1211,9 +1211,12 @@ static bool test_client_import_trim(struct fixture* fixture) {
     ok = check(framebuffer->import_mode == FX_IMPORT_COPYING && framebuffer->image != EGL_NO_IMAGE_KHR,
              "an idle import is kept while its shadow copy is in flight");
     fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
-    ok = ok && check(framebuffer->import_mode == FX_IMPORT_SHADOW && framebuffer->image == EGL_NO_IMAGE_KHR
-                         && framebuffer->shadow_tex != 0,
-                     "the next trim drops the import and keeps the shadow");
+    ok = ok
+        && check(
+             framebuffer->image == EGL_NO_IMAGE_KHR && renderer->shadow_bytes > 0,
+             "the next trim drops the import and keeps the shadow"
+        )
+        && check(client->base.n_locks == 0, "the client gets its buffer back once the shadow shows it");
   }
   uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4] = {0};
   ok = ok && draw_texture(fixture, texture, output, pixels);
@@ -1232,11 +1235,59 @@ static bool test_client_import_trim(struct fixture* fixture) {
   ok = ok && check(codes_close(&pixels[center], green, 1), "a recommitted buffer shows its new content")
       && check(framebuffer->import_mode == FX_IMPORT_LIVE && framebuffer->shadow_tex == 0,
                "a recommit drops the shadow");
+  if (ok) {
+    const int64_t idle = get_current_time_msec() + 2 * FX_CLIENT_IMPORT_IDLE_MS;
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    ok = check(renderer->shadow_bytes > 0, "a buffer on screen gets a shadow again");
+  }
+  // Two textures show one buffer: they share its shadow and the client does not get it back.
+  struct wlr_texture* pair[2] = {NULL, NULL};
+  for (int i = 0; ok && i < 2; ++i) {
+    pair[i] = wlr_texture_from_buffer(fixture->renderer, &client->base);
+    ok = check(pair[i] != NULL, "import the shared buffer");
+  }
+  if (ok) {
+    const int64_t idle = get_current_time_msec() + 2 * FX_CLIENT_IMPORT_IDLE_MS;
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    ok = check(
+             framebuffer->import_mode == FX_IMPORT_SHADOW && framebuffer->shadow_tex != 0,
+             "a shared buffer keeps its shadow"
+         )
+        && draw_texture(fixture, pair[1], output, pixels)
+        && check(codes_close(&pixels[center], green, 1), "a shared shadow shows the client content");
+  }
+  for (int i = 0; i < 2; ++i) {
+    if (pair[i] != NULL) {
+      wlr_texture_destroy(pair[i]);
+    }
+  }
   if (recommit != NULL) {
     wlr_texture_destroy(recommit);
   }
   if (texture != NULL) {
     wlr_texture_destroy(texture);
+  }
+  ok = ok && check(renderer->shadow_bytes == 0, "the shadow goes with the last texture of its buffer");
+  // The client got this buffer back: it has nothing to show.
+  struct wlr_texture* released = ok ? wlr_texture_from_buffer(fixture->renderer, &client->base) : NULL;
+  if (released != NULL) {
+    wlr_texture_destroy(released);
+    const int64_t idle = get_current_time_msec() + 2 * FX_CLIENT_IMPORT_IDLE_MS;
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    ok = check(
+        renderer->shadow_bytes == 0 && framebuffer->image == EGL_NO_IMAGE_KHR,
+        "a released buffer loses its import without a shadow"
+    );
+    struct wlr_texture* again = wlr_texture_from_buffer(fixture->renderer, &client->base);
+    ok = ok
+        && check(again != NULL, "import the released buffer again")
+        && draw_texture(fixture, again, output, pixels)
+        && check(codes_close(&pixels[center], green, 1), "a released buffer draws after its next commit");
+    if (again != NULL) {
+      wlr_texture_destroy(again);
+    }
   }
   if (client != NULL && client->source != NULL) {
     wlr_buffer_drop(&client->base);

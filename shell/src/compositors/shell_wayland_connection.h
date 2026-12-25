@@ -78,6 +78,10 @@ public:
     int height = 0;
   };
   void setTextInputStateCallback(std::function<void(const TextInputState& state)> callback);
+  // Asks for the TextInputState of every focused field while the on-screen keyboard is open.
+  void followTextInput(bool follow);
+  // A finger tapped a text field; its TextInputState came before. Never without a touch screen.
+  void setTextInputTappedCallback(ChangeCallback callback);
   void setRelockCallback(std::function<void()> callback);
   void setRecoveredCallback(std::function<void()> callback);
   void setRestartedCallback(std::function<void()> callback);
@@ -92,7 +96,7 @@ public:
   bool peekWindow(const std::string& identifier);
   void endPeek();
   void setFrameFrozenCallback(std::function<void(std::uint32_t serial)> callback);
-  // dsk_shell_v1 version 14: keyboard help. The modifier masks are dsk_shell_v1.accessibility_modifier.
+  // dsk_shell_v1 version 16: keyboard help. The modifier masks are dsk_shell_v1.accessibility_modifier.
   struct StickyModifiers {
     std::uint32_t latched = 0;
     std::uint32_t locked = 0;
@@ -108,7 +112,7 @@ public:
     m_accessibilityToggled = std::move(callback);
   }
   void onAccessibilityToggled(std::uint32_t feature, bool enabled);
-  // dsk_shell_v1 version 14: hover to click. `action` is a dsk_shell_v1.hover_click_choice.
+  // dsk_shell_v1 version 16: hover to click. `action` is a dsk_shell_v1.hover_click_choice.
   struct HoverClickState {
     bool enabled = false;
     std::uint32_t action = 0;
@@ -121,7 +125,7 @@ public:
   void onHoverClickState(const HoverClickState& state);
   void pickHoverClick(std::uint32_t choice);
   void setHoverClickPanel(wl_surface* surface);
-  // dsk_shell_v1 version 14: large text under the pointer.
+  // dsk_shell_v1 version 17: large text under the pointer.
   struct LargeTextRequest {
     std::uint32_t serial = 0;
     std::uint32_t pid = 0;
@@ -139,12 +143,12 @@ public:
   void onLargeText(const LargeTextRequest& request) { if (m_largeText) m_largeText(request); }
   void onLargeTextEnd() { if (m_largeTextEnd) m_largeTextEnd(); }
   void answerLargeText(std::uint32_t serial, bool shown);
-  // dsk_shell_v1 version 14: what the screen magnifier wants reported, as dsk_shell_v1.zoom_source bits. The
+  // dsk_shell_v1 version 16: what the screen magnifier wants reported, as dsk_shell_v1.zoom_source bits. The
   // callback runs at once when it already wants something.
   void setZoomFollowCallback(std::function<void(std::uint32_t sources)> callback);
   void onZoomFollow(std::uint32_t sources);
   void sendZoomRect(std::uint32_t source, std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height);
-  // dsk_shell_v1 version 14: words for the focused text field, at most 4000 bytes a request. The callback gets each
+  // dsk_shell_v1 version 17: words for the focused text field, at most 4000 bytes a request. The callback gets each
   // dictation_state (a dsk_shell_v1.dictation value). dictateStart returns false on an older compositor.
   void setDictationCallback(std::function<void(std::uint32_t state)> callback) { m_dictation = std::move(callback); }
   void onDictationState(std::uint32_t state) {
@@ -171,6 +175,7 @@ public:
   bool insertText(const std::string& text);
   bool sendKey(std::uint32_t keysym, bool pressed);
   void onShellTextInputState(const TextInputState& state);
+  void onShellTextInputTapped();
   void onShellRelock();
   void onShellRecovered();
   void onShellRestarted();
@@ -274,6 +279,7 @@ private:
   std::function<wl_surface*()> m_wallpaperShortcut;
   std::function<void(const std::string&)> m_shellBellCallback;
   std::function<void(const TextInputState&)> m_textInputStateCallback;
+  ChangeCallback m_textInputTappedCallback;
   std::function<void()> m_relockCallback;
   std::function<void()> m_recoveredCallback;
   std::function<void(std::uint32_t serial)> m_frameFrozenCallback;

@@ -1583,6 +1583,17 @@ struct HotCornersConfig {
   bool operator==(const HotCornersConfig&) const = default;
 };
 
+// The on-screen keyboard (shell/osk): on the lock and login screens and over apps.
+struct OnScreenKeyboardConfig {
+  bool enabled = true;
+  std::string design = "deck";  // deck | pocket
+  std::string look = "backlit"; // backlit | clear
+  // Opens by itself when a finger taps a text field.
+  bool openOnTouch = true;
+
+  bool operator==(const OnScreenKeyboardConfig&) const = default;
+};
+
 struct Config {
   std::vector<BarConfig> bars;
   std::unordered_map<std::string, WidgetConfig> widgets;
@@ -1593,6 +1604,7 @@ struct Config {
   DesktopWidgetsConfig desktopWidgets;
   DesktopIconsConfig desktopIcons;
   HotCornersConfig hotCorners;
+  OnScreenKeyboardConfig onScreenKeyboard;
   StorageConfig storage;
   ShellConfig shell;
   OsdConfig osd;
@@ -1642,6 +1654,7 @@ struct ConfigChangeSet {
   bool controlCenter = true;
   bool plugins = true;
   bool hotCorners = true;
+  bool onScreenKeyboard = true;
   bool storage = true;
   bool accessibility = true;
 
@@ -1671,6 +1684,7 @@ struct ConfigChangeSet {
         || controlCenter
         || plugins
         || hotCorners
+        || onScreenKeyboard
         || storage
         || accessibility;
   }

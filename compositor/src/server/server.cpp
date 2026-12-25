@@ -3254,6 +3254,9 @@ namespace andromeda {
       return;
     }
     m_seat->updateCapabilities(!m_touchDevices.empty());
+    if (m_inputMethodRelay != nullptr) {
+      m_inputMethodRelay->touchScreensChanged();
+    }
     inputDevicesChanged();
   }
 

@@ -72,7 +72,7 @@ point_at() {
 
 mkfifo "$SHELL_FIFO"
 exec {shell_fd}<> "$SHELL_FIFO"
-DESKTOP_CLIENT_SHELL_VERSION=14 "$DESKTOP" shell-events <&"$shell_fd" > "$SHELL_LOG" 2>&1 &
+DESKTOP_CLIENT_SHELL_VERSION=17 "$DESKTOP" shell-events <&"$shell_fd" > "$SHELL_LOG" 2>&1 &
 await_events "$SHELL_LOG" ready 1 "the shell stand-in"
 setting large_text true
 ENABLE_TEXT_INPUT=1 "$OBSERVER" large-text-window > "$ANDROMEDA_RUNTIME_DIR/large-text-window.log" 2>&1 &

@@ -11,6 +11,7 @@
 #include "wlr.h"
 
 #include <algorithm>
+#include <chrono>
 #include <string>
 #include <wayland-protocols/text-input-unstable-v3-enum.h>
 
@@ -26,6 +27,13 @@ namespace andromeda {
       wl_list_remove(&listener.link);
       listener.link.next = nullptr;
       listener.link.prev = nullptr;
+    }
+
+    std::uint64_t nowMs() {
+      return static_cast<std::uint64_t>(
+          std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+              .count()
+      );
     }
   } // namespace
 
@@ -129,6 +137,7 @@ namespace andromeda {
       textInput->relay->sendStateToInputMethod();
       textInput->relay->updatePopupPositions();
       textInput->relay->reportTextInputState();
+      textInput->relay->textInputChanged();
     }
     textInput->relay->reportCaret(*textInput->input);
     textInput->relay->refreshDictation();
@@ -340,6 +349,7 @@ namespace andromeda {
     auto* event = static_cast<wlr_seat_keyboard_focus_change_event*>(data);
     m_focusedSurface = event->new_surface;
     m_server->magnifier().textFocusChanged();
+    m_tap.focusMoved();
     refreshTextInputFocus();
   }
 
@@ -361,7 +371,7 @@ namespace andromeda {
   void InputMethodRelay::updateTextInputFocus() {
     // Without an input method a text input still tells the magnifier where its caret is, takes dictated words, and tells
     // the large text never to magnify while a password field is focused.
-    const bool wanted = m_inputMethod != nullptr
+    const bool wanted = followsTextInputs()
         || m_server->magnifier().followsCaret()
         || m_dictation.running()
         || m_server->largeText() != nullptr;
@@ -488,7 +498,7 @@ namespace andromeda {
   }
 
   void InputMethodRelay::updateActiveTextInput() {
-    wlr_text_input_v3* candidate = m_inputMethod != nullptr ? focusedField() : nullptr;
+    wlr_text_input_v3* candidate = followsTextInputs() ? focusedField() : nullptr;
     if (candidate == m_activeTextInput) {
       return;
     }
@@ -508,6 +518,55 @@ namespace andromeda {
       updatePopupPositions();
     }
     reportTextInputState();
+    textInputChanged();
+  }
+
+  bool InputMethodRelay::followsTextInputs() const {
+    return m_inputMethod != nullptr
+        || m_shellFollows
+        || (m_server->seat()->wlr()->capabilities & WL_SEAT_CAPABILITY_TOUCH) != 0;
+  }
+
+  void InputMethodRelay::touchScreensChanged() {
+    updateTextInputFocus();
+    updateActiveTextInput();
+  }
+
+  void InputMethodRelay::followTextInputs(bool follow) {
+    m_shellFollows = follow;
+    updateTextInputFocus();
+    updateActiveTextInput();
+  }
+
+  void InputMethodRelay::touchDown(wlr_surface* surface, int32_t id, double x, double y) {
+    m_tap.down(wl_resource_get_client(surface->resource), id, x, y, nowMs());
+  }
+
+  void InputMethodRelay::touchUp(int32_t id) {
+    if (m_tap.up(id, nowMs(), activeField()) && m_server->desktopShell() != nullptr) {
+      m_server->desktopShell()->sendTextInputTapped();
+    }
+  }
+
+  void InputMethodRelay::textInputChanged() {
+    const std::optional<TextFieldTap::Field> field = activeField();
+    if (field.has_value() && m_tap.changed(nowMs(), *field) && m_server->desktopShell() != nullptr) {
+      m_server->desktopShell()->sendTextInputTapped();
+    }
+  }
+
+  std::optional<TextFieldTap::Field> InputMethodRelay::activeField() const {
+    if (m_activeTextInput == nullptr) {
+      return std::nullopt;
+    }
+    TextFieldTap::Field field{.client = wl_resource_get_client(m_activeTextInput->resource)};
+    if ((m_activeTextInput->current.features & WLR_TEXT_INPUT_V3_FEATURE_CURSOR_RECTANGLE) != 0) {
+      if (const std::optional<wlr_box> rect = cursorRectInLayout()) {
+        field.top = rect->y;
+        field.height = rect->height;
+      }
+    }
+    return field;
   }
 
   bool InputMethodRelay::commitText(std::string_view text) {

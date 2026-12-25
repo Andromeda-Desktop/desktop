@@ -695,6 +695,26 @@ void LockScreen::onPointerEvent(const PointerEvent& event) {
   }
 }
 
+bool LockScreen::onTouchEvent(const TouchEvent& event) {
+  if (!isActive() || !m_lifecycle.locked() || unlocking() || isInGracePeriod()) {
+    return false;
+  }
+  for (auto& instance : m_instances) {
+    if (instance.surface->wlSurface() == static_cast<wl_surface*>(event.nativeSurface)) {
+      if (event.phase == TouchEvent::Phase::Down && !instance.surface->transitionInputReady()) {
+        return false;
+      }
+      if (!instance.surface->onTouchEvent(event)) {
+        return false;
+      }
+      // Keys go to the surface that was touched last, as with the pointer.
+      m_pointerSurface = instance.surface->wlSurface();
+      return true;
+    }
+  }
+  return false;
+}
+
 void LockScreen::onKeyboardEvent(const KeyboardEvent& event) {
   if (!isActive() || unlocking()) {
     return;
@@ -1238,6 +1258,15 @@ void LockScreen::replayPendingKeys() {
     onKeyboardEvent(key);
   }
   util::secureWipe(keys.data(), keys.size() * sizeof(KeyboardEvent));
+}
+
+void LockScreen::typeOnScreen(const KeyboardEvent& event) {
+  if (!event.pressed || m_pendingKeys.size() >= kMaxPendingKeys) {
+    return;
+  }
+  m_pendingKeys.reserve(kMaxPendingKeys);
+  m_pendingKeys.push_back(event);
+  DeferredCall::callLaterIfAlive(m_aliveGuard, [this] { replayPendingKeys(); });
 }
 
 void LockScreen::dropPendingKeys() {
@@ -1824,6 +1853,7 @@ void LockScreen::createInstance(const WaylandOutput& output) {
   surface->setOnLogin([this] { tryAuthenticate(); });
   surface->setOnFaceRequest([this] { requestFace(); });
   surface->setOnDeclineCall([this](const std::string& deviceId) { m_pendingDecline = deviceId; });
+  surface->setOnScreenKey([this](const KeyboardEvent& event) { typeOnScreen(event); });
   surface->setOnCycleLayout([this] { cycleKeyboardLayout(); });
   surface->setOnPasswordChanged([this](const std::string& value) { handlePasswordEdited(value); });
   surface->setLoginBoxServices(m_sessionActions, m_mpris, m_weather, m_httpClient);

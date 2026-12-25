@@ -66,6 +66,7 @@
 #include "shell/osd/media_osd.h"
 #include "shell/osd/osd_overlay.h"
 #include "shell/osd/toast_overlay.h"
+#include "shell/osk/osk_panel.h"
 #include "shell/live_activity/live_activity_island.h"
 #include "shell/osd/privacy_osd.h"
 #include "shell/osd/screen_flash.h"
@@ -614,6 +615,7 @@ private:
   // Read aloud, live captions and voice typing; null without a session bus.
   std::unique_ptr<SpeechFeatures> m_speech;
   HotCorners m_hotCorners{this};
+  OskPanel m_onScreenKeyboard;
   TrayMenu m_trayMenu;
   Wallpaper m_wallpaper;
   // Null without the helper and its model.
