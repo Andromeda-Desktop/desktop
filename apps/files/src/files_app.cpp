@@ -5,6 +5,7 @@
 #include "core/blocking_pool.h"
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
+#include "dbus/picture_text/dbus_picture_text_client.h"
 #include "dbus/session_bus.h"
 #include "design_tokens.h"
 #include "files_window.h"
@@ -211,6 +212,18 @@ FilesApp::~FilesApp() {
     g_signal_handlers_disconnect_by_data(m_mounts, this);
     g_object_unref(m_mounts);
   }
+}
+
+picture_text::Client* FilesApp::pictureText() {
+  if (!m_textClient && bus() != nullptr) {
+    m_textClient = std::make_unique<picture_text::DbusClient>(bus()->connection());
+    m_textSettings = std::make_unique<picture_text::SettingsFollower>(bus()->connection(), [] {});
+  }
+  return m_textClient.get();
+}
+
+picture_text::Settings FilesApp::pictureTextSettings() const {
+  return m_textSettings ? m_textSettings->values() : picture_text::Settings{};
 }
 
 void FilesApp::startup() {
@@ -1184,6 +1197,8 @@ void FilesApp::addCommands() {
        [](const FilesWindow& w) { return !w.isPicker() && w.inFolder(); }, [](FilesWindow& w) { w.newEmptyFile(); }},
       {"file.duplicate", i18n::tr("files.commands.file-duplicate"), "File", chord(XKB_KEY_D, KeyMod::Ctrl | KeyMod::Shift), canSend,
        [](FilesWindow& w) { w.duplicateSelection(); }},
+      {"file.copy-text", i18n::tr("files.commands.file-copy-text"), "File", std::nullopt,
+       [](const FilesWindow& w) { return w.canCopyText(); }, [](FilesWindow& w) { w.copyText(); }},
       {"file.copy-to", i18n::tr("files.commands.file-copy-to"), "File", std::nullopt, canSend, [](FilesWindow& w) { w.sendToFolder(false); }},
       {"file.move-to", i18n::tr("files.commands.file-move-to"), "File", std::nullopt, canSend, [](FilesWindow& w) { w.sendToFolder(true); }},
       {"edit.find", i18n::tr("files.commands.edit-find"), "Edit", chord(XKB_KEY_f, KeyMod::Ctrl), [](const FilesWindow&) { return true; },

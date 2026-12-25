@@ -5,6 +5,7 @@ unit_tests = [
   ['action-grants', ['unit/action_grants.cpp'], []],
   ['action-trail', ['unit/action_trail.cpp'], []],
   ['text-field-tap', ['unit/text_field_tap.cpp'], []],
+  ['keyboard-lift', ['unit/keyboard_lift.cpp'], []],
   ['settings-shortcut', ['unit/settings_shortcut.cpp'], []],
   ['qos-cpu-topology', ['unit/qos_cpu_topology.cpp'], []],
   ['qos-holds', ['unit/qos_holds.cpp'], []],
@@ -66,6 +67,10 @@ unit_tests = [
   ['modifier-tap', ['unit/modifier_tap.cpp'], []],
   ['key-assist', ['unit/key_assist.cpp'], []],
   ['hover-click', ['unit/hover_click.cpp'], []],
+  ['large-text', ['unit/large_text.cpp'], []],
+  ['dictation', ['unit/dictation.cpp'], []],
+  ['text-typing', ['unit/text_typing.cpp'], []],
+  ['screen-reader-rules', ['unit/screen_reader_rules.cpp'], []],
   ['zoom-view', ['unit/zoom_view.cpp'], []],
   ['key-pipeline', ['unit/key_pipeline.cpp'], []],
   ['keyboard-layout', ['unit/keyboard_layout.cpp'], []],
@@ -659,7 +664,7 @@ seat_log_client = executable(
     text_input_client_h,
     text_input_client_c,
   ],
-  dependencies: [wayland_client_dep],
+  dependencies: [wayland_client_dep, xkbcommon_dep],
 )
 
 # Harness helper that maps an X11 window, logs its keyboard events, and

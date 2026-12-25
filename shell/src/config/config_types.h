@@ -1120,6 +1120,14 @@ struct ShellConfig {
     bool operator==(const WindowSwitcherConfig&) const = default;
   };
 
+  // Text copied from pictures (docs/copy-text.md); the apps read both through the Settings portal.
+  struct PictureTextConfig {
+    bool keepLineBreaks = true;
+    bool selectInViewer = true;
+
+    bool operator==(const PictureTextConfig&) const = default;
+  };
+
   float cornerRadiusScale = 1.0F;
   bool borders = true;
   std::string lang; // empty = auto-detect from $LC_ALL/$LC_MESSAGES/$LANG
@@ -1156,6 +1164,7 @@ struct ShellConfig {
   WindowSwitcherConfig windowSwitcher;
   MprisConfig mpris;
   ScreenshotConfig screenshot;
+  PictureTextConfig pictureText;
   ShellSessionConfig session;
   ShellGreeterSyncConfig greeterSync;
 
@@ -1556,11 +1565,35 @@ struct PluginsConfig {
 // Keep them flat so they can never escape the plugin source cache.
 [[nodiscard]] bool isValidPluginSourceName(std::string_view name);
 
+enum class CaptionsSource : std::uint8_t { Computer, Microphone };
+enum class CaptionsSize : std::uint8_t { Small, Medium, Large };
+
+constexpr EnumOption<CaptionsSource> kCaptionsSources[] = {
+    {CaptionsSource::Computer, "computer", "captions.source.computer"},
+    {CaptionsSource::Microphone, "microphone", "captions.source.microphone"},
+};
+
+constexpr EnumOption<CaptionsSize> kCaptionsSizes[] = {
+    {CaptionsSize::Small, "small", "captions.size.small"},
+    {CaptionsSize::Medium, "medium", "captions.size.medium"},
+    {CaptionsSize::Large, "large", "captions.size.large"},
+};
+
 struct AccessibilityConfig {
   float uiScale = 1.0F;
   float textScale = 1.05F; // text only; ui_scale scales the whole interface
   bool highContrast = false;
   bool flashScreenOnAlerts = false;
+  bool liveCaptions = false;
+  CaptionsSource captionsSource = CaptionsSource::Computer;
+  CaptionsSize captionsSize = CaptionsSize::Medium;
+  // Off keeps the captions panel out of screenshots and shared screens.
+  bool captionsInScreenshots = false;
+  // Empty languages and voice: the user's language.
+  std::string captionsLanguage;
+  std::string dictationLanguage;
+  std::string readVoice;
+  float readRate = 1.0F;
   bool operator==(const AccessibilityConfig&) const = default;
 };
 
@@ -1583,13 +1616,34 @@ struct HotCornersConfig {
   bool operator==(const HotCornersConfig&) const = default;
 };
 
+// What opens the on-screen keyboard by itself: nothing, a finger (or pen) on a text field, or also a click.
+enum class OnScreenKeyboardOpen : std::uint8_t { Never, Touch, Click };
+
+constexpr EnumOption<OnScreenKeyboardOpen> kOnScreenKeyboardOpens[] = {
+    {OnScreenKeyboardOpen::Never, "never", "settings.schema.on-screen-keyboard.open.never"},
+    {OnScreenKeyboardOpen::Touch, "touch", "settings.schema.on-screen-keyboard.open.touch"},
+    {OnScreenKeyboardOpen::Click, "click", "settings.schema.on-screen-keyboard.open.click"},
+};
+
+// Whether a press on a password field of the lock or login screen opens it: a finger's, with Click a mouse's too.
+[[nodiscard]] constexpr bool opensOnPress(OnScreenKeyboardOpen open, bool touch) noexcept {
+  switch (open) {
+  case OnScreenKeyboardOpen::Never:
+    return false;
+  case OnScreenKeyboardOpen::Touch:
+    return touch;
+  case OnScreenKeyboardOpen::Click:
+    break;
+  }
+  return true;
+}
+
 // The on-screen keyboard (shell/osk): on the lock and login screens and over apps.
 struct OnScreenKeyboardConfig {
   bool enabled = true;
   std::string design = "deck";  // deck | pocket
   std::string look = "backlit"; // backlit | clear
-  // Opens by itself when a finger taps a text field.
-  bool openOnTouch = true;
+  OnScreenKeyboardOpen open = OnScreenKeyboardOpen::Touch;
 
   bool operator==(const OnScreenKeyboardConfig&) const = default;
 };

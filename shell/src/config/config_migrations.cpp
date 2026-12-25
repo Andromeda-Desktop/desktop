@@ -32,12 +32,39 @@ namespace noctalia::config {
     constexpr int kDesktopLayoutBarsMigrationVersion = 26;
     constexpr int kPluginSourcesMigrationVersion = 27;
     constexpr int kLockedScreenOffMigrationVersion = 28;
-    // 29 is main's on_screen_keyboard step. 30 to 33 stay unused: `next` had these steps there (kNextNumbers).
+    constexpr int kKeyboardOpenMigrationVersion = 29;
+
+    // on_screen_keyboard.open_on_touch (true | false) became open (touch | never).
+    constexpr std::string_view kKeyboardOpenMessage = "open_on_touch is now open = \"never\", \"touch\" or \"click\"";
+
+    template <typename OnChanged>
+    void migrateKeyboardOpen(toml::table& root, OnChanged&& onChanged) {
+      auto* keyboard = root["on_screen_keyboard"].as_table();
+      const auto onTouch = keyboard != nullptr ? (*keyboard)["open_on_touch"].value<bool>() : std::nullopt;
+      if (!onTouch.has_value()) {
+        return;
+      }
+      if (!keyboard->contains("open")) {
+        keyboard->insert("open", *onTouch ? "touch" : "never");
+      }
+      keyboard->erase("open_on_touch");
+      onChanged();
+    }
+
+    void migrateKeyboardOpenSidecar(toml::table& root, const toml::table&, schema::Diagnostics& diag) {
+      migrateKeyboardOpen(root, [&diag] {
+        diag.warn("on_screen_keyboard.open_on_touch", std::string(kKeyboardOpenMessage));
+      });
+    }
+
+    // 30 to 33 stay unused: `next` had these steps there (kNextNumbers).
     constexpr int kLivePlacesMigrationVersion = 34;
     constexpr int kToolsGroupMigrationVersion = 35;
     constexpr int kLiveCapsulesMigrationVersion = 36;
     constexpr int kDockPlaceMigrationVersion = 37;
     constexpr int kStatsMigrationVersion = 38;
+    // Step 29 again: files written on `next` have a higher number and never ran it.
+    constexpr int kKeyboardOpenAgainMigrationVersion = 39;
 
     // Files written on `next` before these steps moved carry the old numbers: every step up to that one has run.
     constexpr std::array<std::pair<int, int>, 3> kNextNumbers{{
@@ -1025,6 +1052,11 @@ namespace noctalia::config {
             .summary = "idle: the saved built-in screen-off rules turn the screen off after 30 s on a locked session",
             .apply = migrateLockedScreenOff,
         },
+        ConfigMigration{
+            .toVersion = kKeyboardOpenMigrationVersion,
+            .summary = "on_screen_keyboard: open_on_touch (true | false) is now open (never | touch | click)",
+            .apply = migrateKeyboardOpenSidecar,
+        },
         {
             .toVersion = kLivePlacesMigrationVersion,
             .summary = "bar: the Windows layout shows live places where its weather was",
@@ -1049,6 +1081,11 @@ namespace noctalia::config {
             .toVersion = kStatsMigrationVersion,
             .summary = "bar: the Windows and macOS layouts show the computer's numbers",
             .apply = migrateStats,
+        },
+        {
+            .toVersion = kKeyboardOpenAgainMigrationVersion,
+            .summary = "on_screen_keyboard: open_on_touch is now open, for files that skipped step 29",
+            .apply = migrateKeyboardOpenSidecar,
         },
     };
     return migrations;
@@ -1149,6 +1186,13 @@ namespace noctalia::config {
           .migrationVersion = kAccentSourceMigrationVersion,
           .path = "theme.accent_source",
           .message = std::string(kAccentSourceMessage),
+      });
+    });
+    migrateKeyboardOpen(root, [&issues] {
+      issues.push_back({
+          .migrationVersion = kKeyboardOpenMigrationVersion,
+          .path = "on_screen_keyboard.open_on_touch",
+          .message = std::string(kKeyboardOpenMessage),
       });
     });
     if (eraseLegacyShellAnimation(root)) {

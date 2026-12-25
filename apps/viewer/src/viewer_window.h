@@ -2,12 +2,14 @@
 
 #include "core/latest_request.h"
 #include "annotations.h"
+#include "core/timer_manager.h"
 #include "document_model.h"
 #include "marks.h"
 #include "tab_set.h"
 #include "file_kind.h"
 #include "helper_client.h"
 #include "image_loader.h"
+#include "page_text.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/texture_handle.h"
 #include "render/scene/input_area.h"
@@ -59,7 +61,7 @@ namespace viewer {
       std::function<void(ViewerWindow* from)> released;
     };
 
-    ViewerWindow(AppLoop& loop, AppWindow& window, StateStore& state, RenderBudget& budget);
+    ViewerWindow(AppLoop& loop, AppWindow& window, StateStore& state, RenderBudget& budget, TextShared& text);
     ~ViewerWindow();
     ViewerWindow(const ViewerWindow&) = delete;
     ViewerWindow& operator=(const ViewerWindow&) = delete;
@@ -107,6 +109,10 @@ namespace viewer {
     // Opens the system print dialog with the pages as they show, unsaved annotations included.
     void print(desk::PrintDialog& dialog);
     void setTool(Tool tool);
+    // TextShared::settings changed.
+    void textSettingsChanged();
+    // The cache dropped these results.
+    void textDropped(const std::vector<TextKey>& keys);
 
     // ViewerTabs drives these for the tab it shows. The window builds the caption, then the content, then the sidebar.
     [[nodiscard]] std::unique_ptr<Node> build(Renderer& renderer, float width, float height);
@@ -132,6 +138,9 @@ namespace viewer {
     enum Part : std::uint8_t { kPages = 1, kCaption = 2, kSidebar = 4, kAllParts = 7 };
     // Builds these parts again in place, after the event that asked; unset: the whole window rebuilds.
     void setRebuild(std::function<void(unsigned parts)> rebuild) { m_rebuild = std::move(rebuild); }
+    // The window's short message, with an optional button.
+    using Toast = std::function<void(std::string text, std::string actionLabel, std::function<void()> action)>;
+    void setToast(Toast toast) { m_toast = std::move(toast); }
     // The caption shows a find button while the sidebar is hidden.
     void syncFindButton();
     // The pages lay out for the built width; an image only fits the node it shows in.
@@ -202,6 +211,10 @@ namespace viewer {
       std::uint32_t unit = preview::kSelectGlyph; // a double click selects words, a triple click lines
       std::vector<RectF> rects;
       std::string text;
+      // For text read from pixels (a photo, a scanned page): its words and their outlines. Its places, these and
+      // x0..y1, are photo pixels, or points of the page.
+      std::optional<picture_text::Range> words;
+      std::vector<picture_text::Quad> quads;
     };
 
     [[nodiscard]] std::unique_ptr<Node> buildPages(Renderer& renderer);
@@ -239,6 +252,41 @@ namespace viewer {
     void setHighlighter(const HighlightColor& color);
     [[nodiscard]] std::unique_ptr<Node> buildHighlighters();
     void syncHighlighters();
+
+    // Text read from pixels (viewer_window_text.cpp). A scanned page is one the helper finds no text on.
+    enum class PageText : std::uint8_t { Unasked, Asked, Text, Scanned };
+    void initText();
+    [[nodiscard]] bool readsText(std::size_t page) const; // the page's text comes from the reader
+    [[nodiscard]] TextKey textKey(std::size_t page) const;
+    [[nodiscard]] const PageResult* pageText(std::size_t page) const;
+    // Pixels or page points to the pixels of the picture that was read.
+    [[nodiscard]] float textScaleOf(std::size_t page, const PageResult& result) const;
+    void updateTextShown(); // tells the reader what is on screen
+    void textMoved();
+    void askPageText(std::size_t page);
+    void textPixels(const TextKey& key, std::function<void(std::optional<PageReader::Raster>)> done);
+    void textChanged(const TextKey& key);
+    void pressSelect(std::size_t page, float x, float y, std::uint32_t time);
+    void selectRead();
+    void showReadSelection(const PageResult& result, const picture_text::Range& range);
+    void refreshSelection(std::size_t page);
+    void clearSelection();
+    bool selectionMenu(std::size_t page, float x, float y); // false: nothing was read on the page
+    // The shell searches the web for `text`, or reads it aloud.
+    void sendToShell(bool readAloud, const std::string& text);
+    void offerScript(const std::string& model, bool foundText); // the notice with Download
+    [[nodiscard]] std::vector<std::size_t> pagesOnScreen() const;
+    void addPhotoText(ZoomArea& canvas);
+    void placePhotoText();
+    void markPhotoText();
+    void markReadPage(Node& layer, std::size_t page);
+    static void markQuad(Node& layer, const picture_text::Quad& quad, float scale, float opacity, float radius);
+    void photoPress(const InputArea::PointerData& data);
+    [[nodiscard]] std::optional<annot::Point> photoPixel(float sceneX, float sceneY) const;
+    void addTextButton(Renderer& renderer, Node& content);
+    void placeTextButton();
+    void updateTextButton();
+    void toggleShowText();
     void fail(std::string reason);
     void dropHelper();
     void unloadTextures();
@@ -594,6 +642,22 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> buildPhoto(Renderer& renderer);
     std::vector<std::filesystem::path> m_folder;
     std::size_t m_folderIndex = 0;
+
+    TextShared& m_text;
+    Toast m_toast;
+    Timer m_textRest;
+    preview::Pixels m_textPixels; // of the shown photo until it was read
+    std::unique_ptr<preview::ImageDecoder> m_textDecoder; // decodes a photo again when those are gone or too large
+    std::vector<PageText> m_pageText;
+    bool m_onScreen = false;
+    bool m_showText = false; // Show Text marks everything found
+    Node* m_photoMarks = nullptr;
+    Node* m_photoHits = nullptr;
+    std::vector<InputArea*> m_photoLines; // over the photo, by line of its result
+    bool m_photoPanned = false;           // since the last click: a drag that pans does not deselect
+    Button* m_textButton = nullptr;
+    float m_textButtonWidth = 0.0F;
+    std::unique_ptr<PageReader> m_reader; // null without a session bus; after what its hooks use
   };
 
 } // namespace viewer

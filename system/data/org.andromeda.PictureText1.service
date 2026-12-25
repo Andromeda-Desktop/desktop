@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.andromeda.PictureText1
+Exec=/usr/lib/andromeda/andromeda-picture-text
+SystemdService=andromeda-picture-text.service

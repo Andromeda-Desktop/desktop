@@ -814,9 +814,11 @@ namespace noctalia::config::schema {
                  {"clear", "settings.schema.on-screen-keyboard.look.clear"}}
             )
         ),
-        field(
-            &OnScreenKeyboardConfig::openOnTouch, "open_on_touch",
-            row("on-screen-keyboard.open-on-touch", "on-screen keyboard open automatically touch tap text field")
+        enumField(
+            &OnScreenKeyboardConfig::open, "open", kOnScreenKeyboardOpens,
+            select(
+                "on-screen-keyboard.open", "on-screen keyboard open automatically touch tap click mouse text field", {}
+            )
         ),
     };
     return s;
@@ -1920,6 +1922,14 @@ namespace noctalia::config::schema {
       return s;
     }
 
+    const Schema<ShellConfig::PictureTextConfig>& shellPictureTextSchema() {
+      static const Schema<ShellConfig::PictureTextConfig> s = {
+          field(&ShellConfig::PictureTextConfig::keepLineBreaks, "keep_line_breaks"),
+          field(&ShellConfig::PictureTextConfig::selectInViewer, "select_in_viewer"),
+      };
+      return s;
+    }
+
     // NOTE: the serializer previously never emitted [shell.screenshot] (read-only gap);
     // including it here fixes the export, mirroring the calendar gap-fix.
     const Schema<ShellConfig::ScreenshotConfig>& shellScreenshotSchema() {
@@ -2359,6 +2369,7 @@ namespace noctalia::config::schema {
         subTable(&ShellConfig::windowSwitcher, "window_switcher", shellWindowSwitcherSchema()),
         subTable(&ShellConfig::mpris, "mpris", shellMprisSchema()),
         subTable(&ShellConfig::screenshot, "screenshot", shellScreenshotSchema()),
+        subTable(&ShellConfig::pictureText, "picture_text", shellPictureTextSchema()),
         subTable(&ShellConfig::session, "session", shellSessionSchema()),
         subTable(&ShellConfig::greeterSync, "greeter_sync", shellGreeterSyncSchema()),
     };
@@ -3329,6 +3340,14 @@ namespace noctalia::config::schema {
                 .tags = "accessibility hearing deaf visual bell flash notification sound",
             }
         ),
+        field(&AccessibilityConfig::liveCaptions, "live_captions"),
+        enumField(&AccessibilityConfig::captionsSource, "captions_source", kCaptionsSources),
+        enumField(&AccessibilityConfig::captionsSize, "captions_size", kCaptionsSizes),
+        field(&AccessibilityConfig::captionsInScreenshots, "captions_in_screenshots"),
+        field(&AccessibilityConfig::captionsLanguage, "captions_language"),
+        field(&AccessibilityConfig::dictationLanguage, "dictation_language"),
+        field(&AccessibilityConfig::readVoice, "read_voice"),
+        field(&AccessibilityConfig::readRate, "read_rate", Range<float>{0.5F, 3.0F}),
     };
     return s;
   }

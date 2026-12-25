@@ -613,6 +613,27 @@ namespace {
     expect(place(std::format("config_version = 31\n{}[dock]\nplace = \"panel\"\n", bottom)) == "panel", "a chosen place changed");
   }
 
+  void checkKeyboardOpenMigration() {
+    const auto migrated = [](std::string_view keys, int version = 28) {
+      toml::table root = toml::parse(std::format("config_version = {}\n[on_screen_keyboard]\n{}", version, keys));
+      noctalia::config::schema::Diagnostics diag;
+      (void)noctalia::config::applyPendingConfigMigrations(root, kNoBase, version, diag);
+      expect(!root["on_screen_keyboard"]["open_on_touch"], "open_on_touch survived the migration");
+      return root["on_screen_keyboard"]["open"].value<std::string>();
+    };
+    expect(migrated("open_on_touch = true\n") == "touch", "a switch that was on did not become touch");
+    expect(migrated("open_on_touch = false\n") == "never", "a switch that was off did not become never");
+    expect(migrated("open_on_touch = false\nopen = \"click\"\n") == "click", "a chosen value was overwritten");
+    expect(!migrated("design = \"pocket\"\n").has_value(), "a file without the switch gained a value");
+    expect(migrated("open_on_touch = false\n", 38) == "never", "a file `next` wrote kept the old switch");
+
+    toml::table handWritten = toml::parse("[on_screen_keyboard]\nopen_on_touch = false\n");
+    noctalia::config::LegacyConfigIssues issues;
+    noctalia::config::normalizeLegacyConfig(handWritten, issues);
+    expect(handWritten["on_screen_keyboard"]["open"].value<std::string>() == "never", "config.toml was not migrated");
+    expect(hasIssuePath(issues, "on_screen_keyboard.open_on_touch"), "config.toml open_on_touch gave no reminder");
+  }
+
   void checkPluginSourcesMigration() {
     const auto migrate = [](std::string_view text, const toml::table& base) {
       toml::table root = toml::parse(text);
@@ -923,6 +944,7 @@ int main() {
   checkDockPlaceMigration();
   checkStatsMigration();
   checkLockedScreenOffMigration();
+  checkKeyboardOpenMigration();
   checkHiddenCenterWidgetsMigration();
   checkRetiredLookKeysMigration();
   checkDefaultIslandEndLane();

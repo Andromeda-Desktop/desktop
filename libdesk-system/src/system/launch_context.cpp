@@ -125,6 +125,13 @@ namespace app_launch {
     return app;
   }
 
+  std::string appIdForUri(const std::string& uri) {
+    GAppInfo* app = handlerFor(uri);
+    std::string id = appIdOf(app);
+    g_clear_object(&app);
+    return id;
+  }
+
   static bool fallback(const std::string& uri, const Minter& mint, GError** error) {
     const Context launch = context(mint(std::string()));
     return g_app_info_launch_default_for_uri(uri.c_str(), launch.get(), error) == TRUE;

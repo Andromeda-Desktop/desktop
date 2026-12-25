@@ -242,6 +242,44 @@ void TerminalGridNode::syncAccessibleText(int rows, const std::optional<Terminal
   auto& accessible = accessibleState();
   accessible.text = std::move(text);
   accessible.caretOffset = caret;
+  accessible.offsetAtPoint = [this](float x, float y) { return accessibleOffsetAt(x, y); };
+}
+
+std::int32_t TerminalGridNode::accessibleOffsetAt(float x, float y) const {
+  float localX = 0.0F;
+  float localY = 0.0F;
+  (void)Node::mapFromScene(this, x, y, localX, localY);
+  const Accessible* record = accessible();
+  if (record == nullptr || !record->text || m_cells.empty() || cellWidth() <= 0.0F || cellHeight() <= 0.0F) {
+    return -1;
+  }
+  const std::string_view text = *record->text;
+  const int row = std::clamp(
+      static_cast<int>(std::floor((localY - m_originY) / cellHeight())), 0, static_cast<int>(m_cells.size()) - 1
+  );
+  std::size_t start = 0;
+  for (int line = 0; line < row; ++line) {
+    const std::size_t end = text.find('\n', start);
+    if (end == std::string_view::npos) {
+      return -1;
+    }
+    start = end + 1;
+  }
+  const std::size_t end = text.find('\n', start);
+  const std::string_view line = text.substr(start, end == std::string_view::npos ? end : end - start);
+  if (line.empty()) {
+    return -1;
+  }
+  const auto& cells = m_cells[static_cast<std::size_t>(row)];
+  const int visual = std::max(0, static_cast<int>(std::floor((localX - m_originX) / cellWidth())));
+  const int column = logicalColumn(row, std::min(visual, static_cast<int>(cells.size()) - 1));
+  std::int32_t within = 0;
+  for (int col = 1; col <= column && col < static_cast<int>(cells.size()); ++col) {
+    if ((cells[static_cast<std::size_t>(col - 1)].flags & TerminalCell::Wide) == 0) {
+      ++within;
+    }
+  }
+  return accessibleCharCount(text.substr(0, start)) + std::min(within, accessibleCharCount(line) - 1);
 }
 
 const std::vector<TerminalCell>& TerminalGridNode::drawnCells(int row) const {

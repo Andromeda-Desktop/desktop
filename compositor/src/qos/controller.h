@@ -48,7 +48,7 @@ namespace andromeda::qos {
     std::vector<Window> windows; // mapped toplevels
     bool game = false;           // a game fills a screen of the unlocked session
     std::vector<pid_t> idleInhibitorPids;
-    std::vector<pid_t> shellPids; // dsk_shell_v1 clients: their units are never tracked, wherever they run
+    std::vector<pid_t> shellPids; // dsk_shell_v1 clients and the screen reader: their units are never tracked
     std::vector<Activity> activity; // dsk_shell_v1 app_activity
     // App ids that live input-backed activation tokens name: the user is opening a file, link or launch in that app.
     std::vector<std::string> openTargets;

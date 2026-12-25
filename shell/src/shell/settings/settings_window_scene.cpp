@@ -52,6 +52,8 @@
 #include "shell/settings/settings_window.h"
 #include "shell/settings/vpn_page.h"
 #include "shell/tooltip/tooltip_manager.h"
+#include "picture_text/picture_text_models.h"
+#include "speech/speech_models.h"
 #include "system/battery_warning_monitor.h"
 #include "system/dependency_service.h"
 #include "system/distro_info.h"
@@ -720,6 +722,8 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
       }
     };
   }
+  env.speech = m_speechModels ? m_speechModels() : nullptr;
+  env.pictureText = m_pictureTextModels ? m_pictureTextModels() : nullptr;
   if (const PowerProfilesService* profiles = m_powerProfilesProvider ? m_powerProfilesProvider() : nullptr) {
     env.powerProfiles = profiles->profiles();
   }
@@ -1323,6 +1327,12 @@ void SettingsWindow::rebuildSettingsContent() {
   uiAssertNotRendering("SettingsWindow::rebuildSettingsContent");
   if (m_contentContainer == nullptr) {
     return;
+  }
+  if (SpeechModels* models = m_speechModels ? m_speechModels() : nullptr) {
+    models->setWatched(m_selectedSection == "accessibility");
+  }
+  if (PictureTextModels* models = m_pictureTextModels ? m_pictureTextModels() : nullptr) {
+    models->setWatched(m_selectedSection == "apps-tools"); // under its screenshots
   }
   SettingsProfileWatch totalProfileWatch;
   SettingsProfileWatch phaseProfileWatch;

@@ -64,9 +64,9 @@ namespace {
     return pixels;
   }
 
-  void press(OskModel& model, std::uint32_t code, OskAction action) {
+  void press(OskModel& model, std::uint32_t code, OskAction action, char32_t character = 0) {
     for (const OskKey& key : model.board().keys) {
-      if (key.code == code && key.action == action) {
+      if (key.code == code && key.action == action && key.character == character) {
         TEST_CHECK(model.press(1, key.x + 4.0F, key.y + 4.0F, {}));
         return;
       }
@@ -123,6 +123,34 @@ int main() {
       (void)draw(context, model, {}, base + "-app-ring");
       model.release(1);
       TEST_CHECK(!model.ring().has_value());
+
+      // The accents around a held English letter, one of them picked.
+      press(model, 0, OskAction::Language);
+      model.release(1);
+      TEST_CHECK(model.layout() == 0);
+      const Pixels letters = draw(context, model, {}, base + "-app-english");
+      press(model, KEY_E, OskAction::None);
+      model.tick(now + std::chrono::seconds(2));
+      TEST_CHECK(model.ring().has_value() && model.ring()->kind == OskModel::Ring::Kind::Accents);
+      model.motion(1, model.ring()->x + 60.0F, model.ring()->y - 60.0F);
+      TEST_CHECK(model.ring()->picked >= 0);
+      TEST_CHECK(draw(context, model, {}, base + "-app-accents") != letters);
+      model.cancel(1);
+
+      // The pads, and a PIN typed where nobody reads it off the screen.
+      model.setField(OskPage::Number);
+      const Pixels number = draw(context, model, {}, base + "-app-number");
+      (void)draw(context, model, {.light = true}, base + "-app-number-light");
+      TEST_CHECK(number != letters);
+      model.setField(OskPage::Phone);
+      TEST_CHECK(draw(context, model, {}, base + "-app-phone") != number);
+      model.setField(OskPage::Pin);
+      const Pixels pin = draw(context, model, {.quiet = true}, base + "-app-pin");
+      press(model, 0, OskAction::None, U'5');
+      TEST_CHECK(draw(context, model, {.quiet = true}, base + "-app-pin-held") == pin);
+      model.release(1);
+      model.setField(std::nullopt);
+      model.showFieldPage();
       if (design == OskDesign::Deck) {
         press(model, 0, OskAction::Ctrl);
         model.release(1);

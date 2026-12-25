@@ -20,10 +20,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <vector>
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <ranges>
 #include <utility>
 
 namespace settings {
@@ -348,6 +350,7 @@ namespace settings {
     case SettingsSection::TextScale:
     case SettingsSection::Motion:
     case SettingsSection::Screenshot:
+    case SettingsSection::TextInPictures:
     case SettingsSection::Shell:
     case SettingsSection::Shortcuts:
     case SettingsSection::System:
@@ -370,6 +373,9 @@ namespace settings {
     case SettingsSection::KeyboardHelp:
     case SettingsSection::HoverClick:
     case SettingsSection::Zoom:
+    case SettingsSection::ReadAloud:
+    case SettingsSection::LiveCaptions:
+    case SettingsSection::VoiceTyping:
       return false;
     }
     return false;
@@ -395,6 +401,7 @@ namespace settings {
     case SettingsSection::TextScale:
     case SettingsSection::Motion:
     case SettingsSection::Screenshot:
+    case SettingsSection::TextInPictures:
     case SettingsSection::Shell:
     case SettingsSection::Shortcuts:
     case SettingsSection::System:
@@ -417,6 +424,9 @@ namespace settings {
     case SettingsSection::KeyboardHelp:
     case SettingsSection::HoverClick:
     case SettingsSection::Zoom:
+    case SettingsSection::ReadAloud:
+    case SettingsSection::LiveCaptions:
+    case SettingsSection::VoiceTyping:
       return {};
     }
     return {};
@@ -522,6 +532,30 @@ namespace settings {
   }
 
   std::optional<double> parseDoubleInput(std::string_view text) { return StringUtils::parseDotDecimal<double>(text); }
+
+  std::string shortcutFor(const SettingsControl& compositor, std::string_view action) {
+    const auto bind = std::ranges::find(compositor.keybinds(), action, &CompositorKeybind::action);
+    if (bind == compositor.keybinds().end()) {
+      return {};
+    }
+    std::string mod = compositor.value("general.mod_key");
+    std::string shown;
+    for (const auto part : std::views::split(std::string_view(bind->chord), '+')) {
+      std::string key(part.begin(), part.end());
+      const std::string name = StringUtils::toLower(key);
+      if (name == "mod") {
+        key = mod.empty() ? "Super" : mod;
+      } else if (name == "equal") {
+        key = "=";
+      } else if (name == "minus") {
+        key = "−";
+      } else if (key.size() == 1) {
+        key[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(key[0])));
+      }
+      shown += shown.empty() ? key : "+" + key;
+    }
+    return shown;
+  }
 
   std::vector<SelectOption> sessionActionKindOptions() {
     return {

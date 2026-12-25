@@ -306,6 +306,8 @@ namespace settings {
     void add_osd_settings(RegistryContext& ctx);
     void add_bar_settings(RegistryContext& ctx);
     void add_baroverrides_settings(RegistryContext& ctx);
+    void add_speech_settings(RegistryContext& ctx);
+    void add_picture_text_settings(RegistryContext& ctx);
 
   } // namespace registry_detail
 } // namespace settings

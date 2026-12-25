@@ -13,7 +13,7 @@ Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-composit
  andromeda-shell (>= ${binary:Version}), xdg-desktop-portal-andromeda (>= ${binary:Version}),
  andromeda-greeter (>= ${binary:Version}), andromeda-system (>= ${binary:Version}), andromeda-link, andromeda-link-window,
  andromeda-preview (>= ${binary:Version}), andromeda-files, andromeda-player, andromeda-viewer, andromeda-calculator, andromeda-editor, andromeda-time, andromeda-store, andromeda-terminal,
- gnome-keyring, libpam-gnome-keyring, scrcpy, adb, pipewire-pulse, pulseaudio-utils
+ andromeda-picture-text-models, gnome-keyring, libpam-gnome-keyring, scrcpy, adb, pipewire-pulse, pulseaudio-utils
 Suggests: andromeda-power
 Description: Andromeda desktop
  The Andromeda compositor, shell, portal, greeter, system services and apps.
@@ -21,6 +21,7 @@ Description: Andromeda desktop
 Package: andromeda-compositor
 Architecture: amd64
 Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, libcap2-bin, xwayland-satellite, systemd-oomd
+Suggests: orca
 Description: Andromeda Wayland compositor
 
 Package: andromeda-shell
@@ -41,11 +42,11 @@ Description: xdg-desktop-portal backend for Andromeda
 
 Package: andromeda-system
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, dbus, polkitd, pkexec, upower, power-profiles-daemon, flatpak
+Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, dbus, polkitd, pkexec, upower, power-profiles-daemon, flatpak, libespeak-ng1, pipewire-bin
 Suggests: network-manager, network-manager-openvpn, fwupd, snapper
 Description: Andromeda system services
- org.andromeda.System1, Software Update (apt, snaps, Flatpak, firmware), app installs from Flathub and file
- operations.
+ org.andromeda.System1, Software Update (apt, snaps, Flatpak, firmware), app installs from Flathub, file
+ operations and speech.
 
 Package: andromeda-power
 Architecture: all

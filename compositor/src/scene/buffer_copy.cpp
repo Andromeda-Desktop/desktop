@@ -39,6 +39,7 @@ namespace andromeda {
           wlr_scene_node_set_clip_region(&buffer->node, wlr_scene_node_get_clip_region(&src->node));
           wlr_scene_buffer_copy_color(buffer, src);
           buffer->point_accepts_input = [](wlr_scene_buffer*, double*, double*) { return false; };
+          wlr_scene_node_set_capture_excluded(&buffer->node, wlr_scene_node_capture_excluded(&src->node));
           if (c->dsk != nullptr) {
             const wlr_scene_surface* surface = wlr_scene_surface_try_from_buffer(src);
             if (surface != nullptr ? c->dsk->secureTree(surface->surface) : c->dsk->secureCopy(src)) {

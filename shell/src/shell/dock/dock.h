@@ -5,6 +5,7 @@
 #include "core/timer_manager.h"
 #include "shell/chrome_leaving.h"
 #include "shell/dock/dock_launch.h"
+#include "shell/focus/shell_focus.h"
 #include "shell/bar/widgets/taskbar_preview.h"
 #include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
@@ -43,10 +44,16 @@ namespace shell::dock {
   struct DockPopup;
 } // namespace shell::dock
 
-class Dock {
+class Dock : public ShellFocusSurfaces {
 public:
   Dock();
-  ~Dock();
+  ~Dock() override;
+
+  // Keyboard reach: a dock is one row. While it holds the keyboard it stays shown, above fullscreen windows.
+  [[nodiscard]] std::vector<Row> focusRows(wl_output* output) override;
+  void holdKeyboard(wl_surface* surface, LayerShellKeyboard mode) override;
+  // A dock laid out again or went.
+  void setRowsChangedCallback(std::function<void()> callback) { m_rowsChangedCallback = std::move(callback); }
 
   bool initialize(
       CompositorPlatform& platform, ConfigService* config, RenderContext* renderContext,
@@ -173,6 +180,7 @@ private:
   std::vector<std::string> m_lastInPanel;
   std::optional<std::vector<std::string>> m_focusBars;
   shell::dock::TrashAccess m_trashAccess;
+  std::function<void()> m_rowsChangedCallback;
   DesktopFileOps* m_fileOps = nullptr;
   const LiveActivities* m_activities = nullptr;
   bool m_trashFull = false;

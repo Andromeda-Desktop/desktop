@@ -35,6 +35,8 @@
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/vpn_page.h"
 #include "shell/tooltip/tooltip_manager.h"
+#include "picture_text/picture_text_models.h"
+#include "speech/speech_models.h"
 #include "system/app_permissions.h"
 #include "system/dependency_service.h"
 #include "ui/controls/box.h"
@@ -766,6 +768,12 @@ void SettingsWindow::openBrowserUrl(std::string url) {
   (void)net::openInBrowser(url, token);
 }
 
+void SettingsWindow::onModelsChanged() {
+  if (isOpen()) {
+    requestContentRebuild(true);
+  }
+}
+
 void SettingsWindow::destroyWindow() {
   const bool hadWindow = m_surface != nullptr;
   leavePrivacy();
@@ -775,6 +783,12 @@ void SettingsWindow::destroyWindow() {
   }
   m_wifiJoin.close();
   closeSignIn();
+  if (SpeechModels* models = m_speechModels ? m_speechModels() : nullptr) {
+    models->setWatched(false);
+  }
+  if (PictureTextModels* models = m_pictureTextModels ? m_pictureTextModels() : nullptr) {
+    models->setWatched(false);
+  }
   // The next open reads the update service again.
   m_softwareUpdateRead = false;
   if (const auto next = settings::speakerTransition(m_speakerPhase, settings::SpeakerEvent::Close)) {

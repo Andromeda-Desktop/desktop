@@ -87,4 +87,7 @@ namespace settings {
   sessionActionRowSummary(const std::vector<SelectOption>& kindOptions, const SessionPanelActionConfig& row);
   [[nodiscard]] std::string sessionActionDisplayTitle(const SessionPanelActionConfig& row);
 
+  // The first shortcut bound to `action`, as its keys are printed; empty when none is.
+  [[nodiscard]] std::string shortcutFor(const SettingsControl& compositor, std::string_view action);
+
 } // namespace settings

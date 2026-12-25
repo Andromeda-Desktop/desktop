@@ -22,6 +22,7 @@ namespace {
   constexpr auto kAppearance = "org.freedesktop.appearance";
   constexpr auto kAndromeda = "org.andromeda.appearance";
   constexpr auto kWmPreferences = "org.gnome.desktop.wm.preferences";
+  constexpr auto kPictureText = "org.andromeda.picture-text";
   constexpr auto kTheme = "theme";
   constexpr std::uint32_t kVersion = 2;
 
@@ -60,6 +61,8 @@ namespace {
       {kAndromeda, "liquid-blur", [](const Values& v) -> Value { return v.liquidBlur; }},
       {kAndromeda, "language", [](const Values& v) -> Value { return v.language; }},
       {kWmPreferences, "button-layout", [](const Values& v) -> Value { return v.buttonLayout; }},
+      {kPictureText, "keep-line-breaks", [](const Values& v) -> Value { return v.keepLineBreaks; }},
+      {kPictureText, "select-in-viewer", [](const Values& v) -> Value { return v.selectInViewer; }},
   };
 
   static_assert(std::size(kSettings) <= 32, "SettingsPortal keeps one bit per key in a std::uint32_t");
@@ -226,6 +229,13 @@ void SettingsPortal::setGlass(const glass::Settings& settings, bool compositorBl
         "liquid-blur"}) {
     stage(key);
   }
+}
+
+void SettingsPortal::setPictureText(bool keepLineBreaks, bool selectInViewer) {
+  m_staged.keepLineBreaks = keepLineBreaks ? 1 : 0;
+  m_staged.selectInViewer = selectInViewer ? 1 : 0;
+  stage("keep-line-breaks");
+  stage("select-in-viewer");
 }
 
 void SettingsPortal::publish() {

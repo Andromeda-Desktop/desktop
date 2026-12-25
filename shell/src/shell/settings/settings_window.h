@@ -67,6 +67,11 @@ class PrintersModel;
 class MprisService;
 class BrightnessService;
 class PipeWireService;
+namespace picture_text {
+  class Client;
+}
+template <typename Client> class ModelList;
+class SpeechModels;
 class Slider;
 class INetworkService;
 class AsyncTextureCache;
@@ -231,6 +236,12 @@ public:
     m_brightnessProvider = std::move(brightness);
   }
   void setAudioProvider(std::function<PipeWireService*()> audio) { m_audioProvider = std::move(audio); }
+  void setSpeechModels(std::function<SpeechModels*()> models) { m_speechModels = std::move(models); }
+  void setPictureTextModels(std::function<ModelList<picture_text::Client>*()> models) {
+    m_pictureTextModels = std::move(models);
+  }
+  // Rebuilds an open page that lists downloadable models.
+  void onModelsChanged();
   void setMprisProvider(std::function<MprisService*()> mpris) { m_mprisProvider = std::move(mpris); }
   void setLinkProvider(std::function<const LinkService*()> link) { m_linkProvider = std::move(link); }
   // Rebuilds an open Phone and printers page.
@@ -774,6 +785,8 @@ private:
   std::function<BrightnessService*()> m_brightnessProvider;
   std::function<MprisService*()> m_mprisProvider;
   std::function<const LinkService*()> m_linkProvider;
+  std::function<SpeechModels*()> m_speechModels;
+  std::function<ModelList<picture_text::Client>*()> m_pictureTextModels;
   std::function<PowerProfilesService*()> m_powerProfilesProvider;
   std::function<PowerConfigService*()> m_powerConfigProvider;
   IdleInhibitor* m_idleInhibitor = nullptr;

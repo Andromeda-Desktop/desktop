@@ -372,6 +372,11 @@ namespace andromeda {
     void processMotion(uint32_t timeMsec, double oldX, double oldY, bool allowFocusChange = true);
     void processButton(uint32_t timeMsec, uint32_t button, wl_pointer_button_state state);
     void dispatchButton(uint32_t timeMsec, uint32_t button, wl_pointer_button_state state);
+    // The press of the left button or the pen tip that a client got, followed for the tap in a text field.
+    void beginTapPress(wlr_surface* surface, bool pen);
+    void followTapPress();
+    // `lifted`: the client got the release.
+    void endTapPress(bool lifted);
     void updatePointerOutput(bool allowFocusChange = true);
     View* hoverFocus(
         View* view, wlr_surface** surface, double* sx, double* sy, LayerSurface** layer, double oldX, double oldY
@@ -660,6 +665,10 @@ namespace andromeda {
     bool m_cursorHidden = false;
     // Set while processButton handles a button from a touchpad.
     bool m_buttonFromTouchpad = false;
+    // Set while processButton handles the left button a pen tip stands in for.
+    bool m_buttonFromPen = false;
+    // The TextFieldTap id of the press under way; empty when the shell asked for no such tap.
+    std::optional<int32_t> m_tapPress;
     bool m_launchBusy = false;
     std::string m_compositorCursorName;
     // What the focused client last asked the cursor to be, replayed when a

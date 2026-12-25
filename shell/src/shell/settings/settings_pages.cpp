@@ -623,6 +623,8 @@ namespace settings {
         || (entry.path.empty() && settingsPartForEntry(entry).id == "launcher")
         // All of the Accessibility page's.
         || settingsPartForEntry(entry).id == "accessibility"
+        // Text in pictures stands under the screenshots.
+        || entry.section == SettingsSection::TextInPictures
         // All of the Notifications page's, the rows of each focus with them.
         || entry.section == SettingsSection::Notifications
         // The button of the widgets' editor.

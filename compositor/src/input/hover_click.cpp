@@ -123,6 +123,7 @@ namespace andromeda {
     case HoverHold::Touch:
     case HoverHold::PointerLock:
     case HoverHold::Capture:
+    case HoverHold::LargeText:
       disarm(out);
       break;
     case HoverHold::MouseKey:

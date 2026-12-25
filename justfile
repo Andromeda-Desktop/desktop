@@ -208,6 +208,7 @@ package *flags:
       env "$sel" ANDROMEDA_SOURCE="file://$(dirname "$(pwd -P)")#branch=$(git branch --show-current)" flock /tmp/andromeda-package.lock \
         sh -c 'cp PKGBUILD .PKGBUILD.run && ../tools/build.sh makepkg -f -p .PKGBUILD.run "$@"; s=$?; rm -f .PKGBUILD.run; exit $s' sh {{flags}} || exit; \
     done
+    tools/model-packages.sh arch pkg
 
 # The design reference: tokens.css from protocol/design-tokens.toml, then docs/design/reference.png (1600 px wide).
 # Rebuild docs/design/rulebook.html from rulebook.md, deviations.md and rulebook-specimen.html.

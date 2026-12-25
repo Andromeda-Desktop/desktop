@@ -40,6 +40,10 @@ jobs:
         run: ANDROMEDA_CORE=1 DEB_VERSION=${TAG#v} tools/ubuntu-deb.sh --clean testing
       - name: Symbols
         run: tools/symbols-pack.sh "$TAG" "$HOME/.cache/andromeda-ubuntu/deb-testing" symbols debian
+      - name: Model packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/model-packages.sh apt "$HOME/.cache/andromeda-ubuntu/deb-testing" debian
       - name: Link
         env:
           GH_TOKEN: ${{ github.token }}
