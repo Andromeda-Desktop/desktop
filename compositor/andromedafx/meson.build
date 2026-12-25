@@ -245,6 +245,7 @@ if build_tests
     'wlroots-renderer-import',
     'shm-slot-busy',
     'shm-slot-trim',
+    'shm-slot-pixels',
     'shm-slot-pool',
     'scanout-released-buffer',
     'implicit-srgb-target',
