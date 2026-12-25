@@ -1493,6 +1493,14 @@ build = "shell"
 notes = "Others logged in: Sleep first, and an administrator's password before any window closes."
 
 [[feature]]
+name = "switch user: coming back (Away 42 min)"
+keywords = ["switch user", "came back", "away", "welcome back", "resume playing"]
+module = "shell"
+entry = ["shell/src/shell/live_activity/came_back.h", "shell/src/app/application_services.cpp"]
+test = "tests/e2e/switch_user_return.sh"
+build = "shell"
+
+[[feature]]
 name = "switch user: while somebody else is at the screen"
 keywords = ["switch user", "away", "background session", "at the screen", "away profiles"]
 module = "shell"

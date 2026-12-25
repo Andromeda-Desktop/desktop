@@ -1548,6 +1548,7 @@ if build_tests
     'app_menu_rows',
     'live_motion',
     'live_places',
+    'came_back',
     'center_pick',
     'finished_downloads',
     'live_rest_faces',
