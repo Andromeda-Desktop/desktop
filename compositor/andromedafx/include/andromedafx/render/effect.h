@@ -246,6 +246,9 @@ void wlr_scene_output_set_glass_light(
 // Exist for tests/effects.c: damage the whole output, and acknowledge a built
 // state's damage the way a commit of its buffer does.
 void wlr_scene_output_damage_whole_for_test(struct wlr_scene_output* scene_output);
+// Exists for tests/effects.c: lets windows have planes on a backend that never shows them, so a test reads their
+// buffers and boxes from the built state.
+void wlr_scene_output_set_planes_for_test(struct wlr_scene_output* scene_output, bool allowed);
 void wlr_scene_output_acknowledge_damage_for_test(
     struct wlr_scene_output* scene_output, const struct wlr_output_state* state
 );
