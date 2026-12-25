@@ -47,6 +47,8 @@ namespace {
   // Timer: the wallpaper transition runs for its configured duration, independent of the motion settings.
   constexpr Easing kWallpaperTransitionEasing = Easing::EaseInOutCubic;
   constexpr std::string_view kGlobalShuffleScope = "global";
+  constexpr std::string_view kStateOwner = "wallpaper"; // state.toml
+  constexpr std::string_view kStateDay = "day_part";
 
   // Same 15 s window as the compositor's HeldFrame::loginHandoff: it then crosses from the greeter's frame itself.
   [[nodiscard]] bool loginHandoff() {
@@ -441,6 +443,7 @@ bool Wallpaper::initialize(
   resetAutomationState();
   m_wallpaperEnabled = true;
   m_lastWallpaperConfig = m_config->config().wallpaper;
+  restoreShownPart();
   applyStartupAutomation(
       std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()
   );
@@ -919,17 +922,35 @@ wallpaper::DayTime Wallpaper::dayTime() const {
   return wallpaper::dayTime(local.tm_hour * 60 + local.tm_min, sun.value_or(kNoPlace));
 }
 
-void Wallpaper::followDay() {
-  const wallpaper::DayPart part = dayTime().part;
-  if (part == m_shownPart) {
-    return;
-  }
-  m_shownPart = part;
-  const auto& pictures = m_config->config().wallpaper.automation;
-  const std::string picture = wallpaper::dayPicture(pictures, part, [](const std::string& path) {
+std::string Wallpaper::dayPicture(wallpaper::DayPart part) const {
+  return wallpaper::dayPicture(m_config->config().wallpaper.automation, part, [](const std::string& path) {
     std::error_code ec;
     return std::filesystem::is_regular_file(path, ec);
   });
+}
+
+void Wallpaper::restoreShownPart() {
+  const auto& automation = m_config->config().wallpaper.automation;
+  if (!automation.enabled || automation.order != WallpaperAutomationConfig::Order::TimeOfDay) {
+    return;
+  }
+  const wallpaper::DayPart part = dayTime().part;
+  if (wallpaper::wasShown(
+          m_config->stateString(kStateOwner, kStateDay).value_or(""), part, std::time(nullptr), dayPicture(part)
+      )) {
+    m_shownPart = part;
+  }
+}
+
+void Wallpaper::followDay() {
+  const wallpaper::DayTime now = dayTime();
+  if (now.part == m_shownPart) {
+    return;
+  }
+  m_shownPart = now.part;
+  const std::string picture = dayPicture(now.part);
+  const std::int64_t until = std::time(nullptr) + std::int64_t{now.minutesLeft} * 60;
+  (void)m_config->setStateString(kStateOwner, kStateDay, wallpaper::keepShown(now.part, until, picture));
   // Where it is shown already nothing is applied: a favorite would set its theme again at every login.
   const auto elsewhere = [&](const auto& inst) { return m_config->getWallpaperPath(inst->connectorName) != picture; };
   if (!picture.empty()
