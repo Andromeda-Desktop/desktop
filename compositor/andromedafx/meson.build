@@ -259,6 +259,7 @@ if build_tests
     'scene-scrgb-absolute-luminance',
     'scene-hdr-sdr-fallback',
     'hdr-white-point-math',
+    'yuv-opaque',
     'hdr-white-point',
     'sdr-white-point-alpha',
     'sdr-curve-consistency',

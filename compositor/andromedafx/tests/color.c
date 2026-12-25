@@ -345,6 +345,57 @@ static bool check_matrix_near(const float actual[static 9], const float expected
   return true;
 }
 
+struct format_buffer {
+  struct wlr_buffer base;
+  uint32_t format;
+};
+
+static void format_buffer_destroy(struct wlr_buffer* base) {
+  struct format_buffer* buffer = wl_container_of(base, buffer, base);
+  free(buffer);
+}
+
+static bool format_buffer_get_dmabuf(struct wlr_buffer* base, struct wlr_dmabuf_attributes* attribs) {
+  struct format_buffer* buffer = wl_container_of(base, buffer, base);
+  *attribs = (struct wlr_dmabuf_attributes){
+      .width = base->width, .height = base->height, .format = buffer->format, .n_planes = 1, .fd = {-1, -1, -1, -1},
+  };
+  return true;
+}
+
+static const struct wlr_buffer_impl format_buffer_impl = {
+    .destroy = format_buffer_destroy,
+    .get_dmabuf = format_buffer_get_dmabuf,
+};
+
+// A video frame in any YCbCr layout hides what lies under it, unless the layout carries alpha.
+static bool test_yuv_opaque(void) {
+  static const struct {
+    const char* name;
+    uint32_t format;
+    bool opaque;
+  } cases[] = {
+      {"YUYV", DRM_FORMAT_YUYV, true}, {"UYVY", DRM_FORMAT_UYVY, true},  {"NV12", DRM_FORMAT_NV12, true},
+      {"NV16", DRM_FORMAT_NV16, true}, {"P012", DRM_FORMAT_P012, true},  {"AYUV", DRM_FORMAT_AYUV, false},
+      {"Y410", DRM_FORMAT_Y410, false}, {"ARGB8888", DRM_FORMAT_ARGB8888, false},
+  };
+  bool ok = true;
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    struct format_buffer* buffer = calloc(1, sizeof(*buffer));
+    if (buffer == NULL) {
+      return false;
+    }
+    wlr_buffer_init(&buffer->base, &format_buffer_impl, 16, 16);
+    buffer->format = cases[i].format;
+    if (wlr_buffer_is_opaque(&buffer->base) != cases[i].opaque) {
+      fprintf(stderr, "FAIL: %s is %s\n", cases[i].name, cases[i].opaque ? "not opaque" : "opaque");
+      ok = false;
+    }
+    wlr_buffer_drop(&buffer->base);
+  }
+  return ok;
+}
+
 // These calculations need no renderer. In particular, a uniform dimming ramp
 // must retain its brightness instead of normalizing the adapted white to Y=1.
 static bool test_hdr_white_point_math(void) {
@@ -4398,6 +4449,9 @@ int main(int argc, char* argv[]) {
   }
   if (strcmp(argv[1], "display-primaries-math") == 0) {
     return test_display_primaries_math() ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+  if (strcmp(argv[1], "yuv-opaque") == 0) {
+    return test_yuv_opaque() ? EXIT_SUCCESS : EXIT_FAILURE;
   }
 
   struct fixture fixture;
