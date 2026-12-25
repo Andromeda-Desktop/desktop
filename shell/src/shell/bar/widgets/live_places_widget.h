@@ -35,6 +35,8 @@ public:
   // The bar sets the number of places from its width, before the layout. `dot`: they have no room for words, so each is
   // a symbol that opens the card of everything live.
   void setPlaces(int places, bool dot = false);
+  // The stats stand in the same lane.
+  void setBesideStats(bool beside) noexcept { m_besideStats = beside; }
   [[nodiscard]] int places() const noexcept { return static_cast<int>(m_views.size()); }
   // One line per place, "title|subtitle|button", or "-" for an empty one; then "+N" while things wait.
   [[nodiscard]] std::string describe() const;
@@ -72,4 +74,5 @@ private:
   bool m_timed = false;
   Timer m_second; // a timer of the user counts down in a place
   bool m_dot = false;
+  bool m_besideStats = false;
 };

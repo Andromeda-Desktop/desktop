@@ -200,6 +200,7 @@ struct NetworkState;
 struct PowerProfilesState;
 
 class LivePanel;
+class StatsPanel;
 namespace shelf { class ShelfPanel; }
 
 class Application {
@@ -591,6 +592,7 @@ private:
   Dock m_dock;
   shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager
   LivePanel* m_livePanel = nullptr; // the panel manager owns it
+  StatsPanel* m_statsPanel = nullptr; // the panel manager owns it
   DesktopWidgetsController m_desktopWidgetsController;
   DesktopIcons m_desktopIcons;
   LockScreen m_lockScreen;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The two pills beside the center clock (docs/design/rulebook/08-layout.md): the one before it holds what the user left,
-# the one after it what is ahead. Fails when a pill says the wrong thing, does not make room for what matters more, or
+# The two live pills beside the center clock (docs/design/rulebook/08-layout.md): the one before it, once the user puts it
+# there in place of the stats, holds what the user left, the one after it what is ahead. Fails when a pill says the wrong thing, does not make room for what matters more, or
 # moves the clock or its neighbour. Resident notices stand in for running things. Shots for the eye go to $OUT.
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/live-pills}
@@ -34,7 +34,7 @@ event() { # FILE START END SUMMARY
 }
 export -f event
 event past "2 days ago" "47 hours ago" Past
-printf '\n[weather]\nenabled = false\n\n[calendar]\nenabled = true\n\n[calendar.account.local]\ntype = "vdir"\npath = "%s"\n' \
+printf '\n[bar.default]\ncenter = ["live_left", "clock_room", "live_ahead"]\n\n[weather]\nenabled = false\n\n[calendar]\nenabled = true\n\n[calendar.account.local]\ntype = "vdir"\npath = "%s"\n' \
   "$RUNTIME/calendars" >> "$H/.config/andromeda/shell/config.toml"
 
 with_noctalia '
