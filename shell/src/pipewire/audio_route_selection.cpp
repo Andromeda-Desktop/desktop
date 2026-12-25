@@ -116,14 +116,17 @@ const spa_pod* buildOutputRoute(spa_pod_builder& builder, AudioPortId port) {
 
 std::optional<PipeWireService::DeviceProfileData> parseAudioProfile(const spa_pod* param) {
   PipeWireService::DeviceProfileData profile;
+  const char* name = nullptr;
   if (!param || spa_pod_parse_object(
           param, SPA_TYPE_OBJECT_ParamProfile, nullptr,
           SPA_PARAM_PROFILE_index, SPA_POD_Int(&profile.index),
+          SPA_PARAM_PROFILE_name, SPA_POD_OPT_String(&name),
           SPA_PARAM_PROFILE_priority, SPA_POD_OPT_Int(&profile.priority),
           SPA_PARAM_PROFILE_available, SPA_POD_OPT_Id(&profile.available)
       ) < 0 || profile.index < 0) {
     return std::nullopt;
   }
+  profile.off = name != nullptr && std::string_view(name) == "off";
   return profile;
 }
 

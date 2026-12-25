@@ -24,6 +24,8 @@
 #include "core/timer_manager.h"
 #include "hooks/battery_hook_state.h"
 #include "hooks/hook_manager.h"
+#include "idle/away_cameras.h"
+#include "idle/away_watch.h"
 #include "idle/idle_grace_overlay.h"
 #include "idle/idle_inhibitor.h"
 #include "idle/idle_manager.h"
@@ -414,6 +416,8 @@ private:
   std::unique_ptr<SystemBus> m_systemBus;
   // Declared after m_systemBus, so it is destroyed before its bus.
   std::unique_ptr<sdbus::IProxy> m_system1Login;
+  std::unique_ptr<AwayWatch> m_awayWatch;
+  std::unique_ptr<AwayCameras> m_awayCameras;
   std::unique_ptr<LogindService> m_logindService;
   std::unique_ptr<AlarmWake> m_alarmWake;
   std::unique_ptr<PowerConfigService> m_powerConfigService;
@@ -475,6 +479,8 @@ private:
   void syncAppIdleInhibit();
   // lockscreen.dnd: Do Not Disturb while locked, as a Focus started by "lockscreen" that unlock ends.
   void syncLockScreenDoNotDisturb();
+  // Switch user: somebody else came to the screen, or this user is back.
+  void onAway(bool away);
   // Reads the trigger inputs, starts or ends the trigger Focus, and arms the timer for the next schedule edge.
   void applyFocusTriggers();
   // Applies the [notification.focus.<id>] filters of the Focus on now, or drops them; the user's settings stay.

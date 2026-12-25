@@ -2,6 +2,7 @@
 
 #include "pipewire/audio_glyphs.h"
 #include "pipewire/audio_profile_intents.h"
+#include "pipewire/away_profiles.h"
 #include "pipewire/speaker_auto_mute.h"
 #include "core/latest_request.h"
 
@@ -123,6 +124,8 @@ public:
   void setChangeCallback(ChangeCallback callback) { m_changeCallback = std::move(callback); }
   void setVolumePreviewCallback(VolumePreviewCallback callback) { m_volumePreviewCallback = std::move(callback); }
   // Runs when headphones leave a card's jack (headphonesUnplugged in audio_route_selection.h).
+  // Somebody else is at the screen (switch user): the sound cards close until they are back (AwayProfiles).
+  void setAway(bool away);
   void setHeadphonesUnpluggedCallback(ChangeCallback callback) { m_headphonesUnplugged = std::move(callback); }
 
   // WirePlumber mixer used for device volume/mute (keeps pavucontrol/pulse in sync). Writes made
@@ -195,6 +198,7 @@ public:
     std::int32_t index = -1;
     std::int32_t priority = 0;
     std::uint32_t available = SPA_PARAM_AVAILABILITY_unknown;
+    bool off = false; // the profile named "off": the card stays closed
   };
   struct NodeData {
     PipeWireService* service = nullptr;
@@ -264,6 +268,8 @@ public:
     std::uint32_t id = 0;
     struct pw_device* proxy = nullptr;
     spa_hook* listener = nullptr;
+    std::string name; // device.name
+    std::int32_t activeProfile = -1;
     std::vector<DeviceRouteData> routes;
     std::vector<DeviceRouteData> ports;
     std::vector<DeviceProfileData> profiles;
@@ -275,6 +281,7 @@ public:
       int activeSeq = -1;
       int portsSeq = -1;
       int profilesSeq = -1;
+      int activeProfileSeq = -1;
       std::uint32_t enumFlags = 0;
       std::uint32_t profileFlags = 0;
       std::vector<DeviceRouteData> routes;
@@ -298,6 +305,7 @@ public:
   void onDeviceParam(
       std::uint32_t id, int seq, std::uint32_t paramId, const struct spa_pod* param
   );
+  void syncAwayProfile(DeviceData& device);
   void commitDeviceRoutes(std::uint32_t id, DeviceData& device, std::vector<DeviceRouteData> routes);
   void onNodeInfo(std::uint32_t id, const struct pw_node_info* info);
   void onNodeParam(
@@ -408,6 +416,7 @@ private:
   ChangeCallback m_changeCallback;
   VolumePreviewCallback m_volumePreviewCallback;
   ChangeCallback m_headphonesUnplugged;
+  AwayProfiles m_awayProfiles;
   WirePlumberMixer* m_wpMixer = nullptr;
   RequestEpoch m_graphGeneration;
   RequestEpoch m_outputSelectionRevision;

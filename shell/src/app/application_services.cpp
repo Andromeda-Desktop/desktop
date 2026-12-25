@@ -1692,6 +1692,12 @@ void Application::initSystemBusServices() {
     }
 
     try {
+      m_awayWatch = std::make_unique<AwayWatch>(*m_systemBus, [this](bool away) { onAway(away); });
+    } catch (const std::exception& e) {
+      kLog.warn("switch user is not followed: {}", e.what());
+    }
+
+    try {
       m_accountsService = std::make_unique<AccountsService>(*m_systemBus);
       m_accountsService->setChangeCallback([this] {
         m_panelManager.refresh();
@@ -2287,6 +2293,46 @@ void Application::endAutomaticFocus() {
     (void)m_notificationManager.startFocus("dnd", std::nullopt, "lockscreen");
   } else {
     m_notificationManager.endFocus();
+  }
+}
+
+void Application::onAway(bool away) {
+  m_idleManager.setAway(away);
+  if (PipeWireService* pipewire = this->pipewire(); pipewire != nullptr) {
+    pipewire->setAway(away);
+  }
+  if (m_awayCameras == nullptr && m_bus != nullptr) {
+    m_awayCameras = std::make_unique<AwayCameras>(m_bus->connection());
+  }
+  if (m_awayCameras != nullptr) {
+    std::vector<std::uint32_t> clients;
+    if (PipeWireService* pipewire = this->pipewire(); away && pipewire != nullptr) {
+      for (const PrivacyCapture& capture : pipewire->privacyState().captures) {
+        if (capture.kind == PrivacyCaptureKind::Camera) {
+          clients.push_back(capture.processId);
+        }
+      }
+    }
+    m_awayCameras->setAway(away, std::move(clients));
+  }
+  if (!away) {
+    return;
+  }
+  // Music and videos wait where they are; they do not start again by themselves.
+  if (MprisService* mpris = this->mpris(); mpris != nullptr) {
+    for (const MprisPlayerInfo& player : mpris->listPlayers()) {
+      if (player.playbackStatus == PlaybackStatus::Playing) {
+        (void)mpris->pause(player.busName);
+      }
+    }
+  }
+  if (m_screenRecorder != nullptr && m_screenRecorder->active()) {
+    (void)m_screenRecorder->toggle();
+  }
+  if (m_linkService != nullptr) {
+    for (const auto& [id, name] : m_linkService->remoteControlDevices()) {
+      m_linkService->stopRemoteControl(id);
+    }
   }
 }
 
