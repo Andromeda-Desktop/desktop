@@ -125,6 +125,8 @@ namespace andromeda {
     // dsk_output_manager_v1 clients; nullopt: no fullscreen window.
     [[nodiscard]] const std::optional<std::string>& fullscreenApp() const { return m_fullscreenApp; }
     [[nodiscard]] bool fullscreenShown() const { return m_fullscreenApp.has_value(); }
+    // The game that fills this output's active workspace, or null.
+    [[nodiscard]] View* fullscreenGame() const;
 
     void arrangeLayers();
     // Runs a layer arrange a mode change recorded for the next frame now, so the usable area matches the mode.

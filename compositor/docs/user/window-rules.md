@@ -190,6 +190,7 @@ Add `default_column_display = "tabbed"` to keep such a column as [tabs](layout.m
 | `focus_on_activate`       | Override activation focus for this window.                                                                                                                                                                                                                             |
 | `vrr`                     | Override the focused output's VRR policy.                                                                                                                                                                                                                              |
 | `tearing`                 | Request or veto asynchronous presentation.                                                                                                                                                                                                                             |
+| `game`                    | Say whether this window is a game. Left out, Andromeda decides. See [Games](#games).                                                                                                                                                                                   |
 | `hdr`                     | Override the focused output's HDR policy.                                                                                                                                                                                                                              |
 | `border_color_focused`    | Override `colors.border.focused`.                                                                                                                                                                                                                                      |
 | `border_color_unfocused`  | Override `colors.border.unfocused`.                                                                                                                                                                                                                                    |
@@ -204,6 +205,23 @@ Add `default_column_display = "tabbed"` to keep such a column as [tabs](layout.m
 | `window_effect`           | Replace `effects.window` with a window preset or pool, or `"off"` to disable it.                                                                                                                                                                                       |
 
 These values refresh when matching identity or state changes. Fullscreen bypasses rule opacity unless [`appearance.opaque_fullscreen`](appearance.md#window-appearance) is `false`.
+
+### Games
+
+While a game fills a screen, apps you can't see make room for it on any power profile: after 5 seconds hidden they get
+less processor time and, on processors that have them, only the efficiency cores. Apps that play sound, are in a call,
+copy files or hold the screen awake are left alone, and nothing is stopped. It ends when you leave the game. To leave an
+app out, give it a rule with `qos = "never_throttle"`.
+
+A window counts as a game when it says so itself (the `game` content type), when Steam, Lutris, Heroic or umu started
+it, when its window class is `steam_app_…` or `gamescope`, or when its app is in the Game category. Stores and
+launchers do not count. A rule has the last word:
+
+```toml
+[[window_rule]]
+match.app_id = "^my-game$"
+game = true
+```
 
 ### Border colors
 

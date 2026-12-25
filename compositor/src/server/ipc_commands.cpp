@@ -876,6 +876,7 @@ namespace andromeda {
       entry["title"] = view.title() != nullptr ? view.title() : "";
       entry["xdg_tag"] = view.xdgTag().value_or("");
       entry["content_type"] = contentTypeName(view.contentType());
+      entry["game"] = view.game();
       entry["icon_name"] = view.iconName();
       const wlr_xdg_dialog_v1* dialog =
           view.toplevel() != nullptr ? wlr_xdg_dialog_v1_try_from_wlr_xdg_toplevel(view.toplevel()) : nullptr;

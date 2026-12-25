@@ -12,6 +12,7 @@
 #include "scene/surface_blur.h"
 #include "server/ipc.h"
 #include "server/server.h"
+#include "view/game_identity.h"
 #include "view/size_hints.h"
 #include "view/view.h"
 #include "view/view_internal.h"
@@ -336,6 +337,22 @@ namespace andromeda {
   bool View::allowsShortcutsInhibit() { return resolvedRules().allowShortcutsInhibit.value_or(true); }
 
   std::optional<bool> View::tearingRuleOverride() { return resolvedRules().allowTearing; }
+
+  bool View::game() {
+    const std::string id = appId() != nullptr ? appId() : "";
+    if (m_gameAppId != id) {
+      m_gameAppId = id;
+      m_launchedAsGame = processLaunchedAsGame(pid());
+      m_desktopEntryGame = desktopEntryIsGame(id);
+    }
+    return isGame({
+        .rule = resolvedRules().game,
+        .contentTypeGame = m_contentType == ContentType::Game,
+        .appId = id,
+        .launchedAsGame = m_launchedAsGame,
+        .desktopEntryGame = m_desktopEntryGame,
+    });
+  }
 
   void View::applyWindowRules() {
     if (!mapped()) {

@@ -30,6 +30,8 @@ namespace andromeda {
     AppsBus& operator=(const AppsBus&) = delete;
     // The `Presenting` property: an app other than the shell captures a screen or window, or a display mirrors one.
     void setPresenting(bool presenting);
+    // The `Game` property: the app id of the game that fills a screen, empty for none. Whether it changed.
+    bool setGame(std::string_view appId);
     // The `Idle` property: ScreenActivityRecorder::idle().
     void setIdle(bool idle);
     // The `Activity` property: activityName() of Server::activity().
@@ -67,6 +69,8 @@ namespace andromeda {
     static int onOwnerChanged(sd_bus_message* message, void* data, sd_bus_error* error);
     static int getPresenting(sd_bus* bus, const char* path, const char* interface, const char* property,
                              sd_bus_message* reply, void* data, sd_bus_error* error);
+    static int getGame(sd_bus* bus, const char* path, const char* interface, const char* property,
+                       sd_bus_message* reply, void* data, sd_bus_error* error);
     static int getIdle(sd_bus* bus, const char* path, const char* interface, const char* property,
                        sd_bus_message* reply, void* data, sd_bus_error* error);
     static int getActivity(sd_bus* bus, const char* path, const char* interface, const char* property,
@@ -84,6 +88,7 @@ namespace andromeda {
     std::function<void()> m_reloadConfig;
     std::function<void()> m_refreshCapChanged;
     bool m_presenting = false;
+    std::string m_game;
     bool m_idle = false;
     bool m_driversAwake = true;
     std::string_view m_activity = "active"; // a literal from activityName()

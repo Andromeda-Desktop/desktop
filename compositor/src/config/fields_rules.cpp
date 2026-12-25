@@ -233,6 +233,7 @@ namespace andromeda {
           boolean("allow_shortcuts_inhibit", &W::allowShortcutsInhibit),
           boolean("background_render", &W::backgroundRender),
           boolean("tearing", &W::allowTearing),
+          boolean("game", &W::game),
           boolean("blur", &W::blur),
           boolean("blur_popups", &W::blurPopups),
           boolean("blur_optimized", &W::blurOptimized),

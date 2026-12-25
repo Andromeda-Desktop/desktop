@@ -169,7 +169,7 @@ namespace andromeda {
     }
 
     // The workspace's first mapped window in layout or client fullscreen, other than `ignored`.
-    const View* fullscreenViewOf(const Workspace* workspace, const View* ignored = nullptr) {
+    View* fullscreenViewOf(const Workspace* workspace, const View* ignored = nullptr) {
       if (workspace == nullptr) {
         return nullptr;
       }
@@ -1459,6 +1459,14 @@ namespace andromeda {
     return candidate != m_server->views().end() ? candidate->get() : nullptr;
   }
 
+  View* Output::fullscreenGame() const {
+    if (!m_output->enabled || m_workspaceGroup == nullptr) {
+      return nullptr;
+    }
+    View* view = fullscreenViewOf(m_workspaceGroup->active());
+    return view != nullptr && view->game() ? view : nullptr;
+  }
+
   void Output::updateHdr() {
     std::optional<std::string> app;
     if (const View* view = fullscreenViewOf(m_workspaceGroup != nullptr ? m_workspaceGroup->active() : nullptr)) {
@@ -1489,6 +1497,7 @@ namespace andromeda {
       scheduleFullFrame();
     }
     m_server->updateColorPreferences();
+    m_server->updateGame();
   }
 
   void Output::onViewRemoved(const View* view) {
