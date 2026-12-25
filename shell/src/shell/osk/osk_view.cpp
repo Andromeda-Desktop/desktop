@@ -26,6 +26,7 @@ namespace {
 
   constexpr const float& kLetterSize = Tokens::componentOskLetter;
   constexpr const float& kStackedSize = Tokens::componentOskLetterStacked;
+  constexpr const float& kPadSize = Tokens::componentOskPadDigit;
   constexpr float kLegendPad = 14.0F;
   constexpr const float& kGlyphSize = Tokens::componentOskSymbol;
   constexpr const float& kRingHubRadius = Tokens::componentOskRingHub;
@@ -354,9 +355,9 @@ void OskView::drawKey(Renderer& renderer, const OskModel& model, std::size_t ind
     text = i18n::tr(key.label);
     size = 14.0F;
   } else if (key.kind == OskKeyKind::Letter) {
-    text = OskKeymap::legend(model.symbol(key));
+    text = key.text.empty() ? OskKeymap::legend(model.symbol(key)) : std::string(key.text);
     weight = FontWeight::Medium;
-    size = kLetterSize;
+    size = oskPad(model.page()) ? kPadSize : kLetterSize;
     if (key.character == 0) {
       const OskKeymap::Symbol other = model.other(key);
       // A letter needs no capital above it; a key with two different characters shows both.
@@ -575,9 +576,15 @@ void OskView::drawRing(Renderer& renderer, const OskModel& model, const Mode& mo
     if (picked) {
       circle(*m_ringPick, x, y, Tokens::spaceP20 * s, rgbaHex(Tokens::componentOskOnBottom), false);
     }
-    write(
-        *m_ringSigns[i], letter + OskKeymap::legend(ring->signs[i].symbol), kLetterSize,
-        picked ? rgbaHex(Tokens::schemeDark.onAccent) : ink.main, x, y
-    );
+    // A vowel sign stands on its letter; an accent is a letter of its own.
+    std::string sign = OskKeymap::legend(ring->signs[i].symbol);
+    switch (ring->kind) {
+    case Ring::Kind::VowelSigns:
+      sign.insert(0, letter);
+      break;
+    case Ring::Kind::Accents:
+      break;
+    }
+    write(*m_ringSigns[i], sign, kLetterSize, picked ? rgbaHex(Tokens::schemeDark.onAccent) : ink.main, x, y);
   }
 }

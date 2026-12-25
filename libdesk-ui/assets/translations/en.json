@@ -4853,9 +4853,12 @@
           "description": "Backlit has light shining through the gaps; Clear has see-through keys",
           "label": "Look"
         },
-        "open-on-touch": {
-          "description": "Opens when you tap a text field with your finger",
-          "label": "Open by Touch"
+        "open": {
+          "click": "Touch and Click",
+          "description": "When a finger taps a text field, or also on a click",
+          "label": "Open by Itself",
+          "never": "Never",
+          "touch": "Touch"
         }
       },
       "panels": {

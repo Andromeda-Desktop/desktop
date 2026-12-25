@@ -1181,7 +1181,7 @@ message = [
   "on_screen_keyboard.design",
   "on_screen_keyboard.enabled",
   "on_screen_keyboard.look",
-  "on_screen_keyboard.open_on_touch",
+  "on_screen_keyboard.open",
 ]
 "system" = [
   "audio.auto_switch_hdmi",

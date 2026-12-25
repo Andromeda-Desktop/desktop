@@ -347,6 +347,37 @@ void ShellWaylandConnection::setTextInputTappedCallback(ChangeCallback callback)
   m_textInputTappedCallback = std::move(callback);
 }
 
+void ShellWaylandConnection::setTextInputTaps(std::uint32_t kinds) {
+  if (m_textInputTaps == kinds) {
+    return;
+  }
+  m_textInputTaps = kinds;
+  sendTextInputTaps();
+}
+
+void ShellWaylandConnection::sendTextInputTaps() {
+  if (m_textInputTaps.has_value()
+      && m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_SET_TEXT_INPUT_TAPS_SINCE_VERSION) {
+    dsk_shell_v1_set_text_input_taps(m_desktopShell, *m_textInputTaps);
+  }
+}
+
+void ShellWaylandConnection::setOnScreenKeyboard(wl_surface* surface, int x, int y, int width, int height) {
+  m_onScreenKeyboard = {.surface = surface, .x = x, .y = y, .width = width, .height = height};
+  sendOnScreenKeyboard();
+}
+
+void ShellWaylandConnection::sendOnScreenKeyboard() {
+  if (m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_SET_ON_SCREEN_KEYBOARD_SINCE_VERSION) {
+    const OnScreenKeyboard& keyboard = m_onScreenKeyboard;
+    dsk_shell_v1_set_on_screen_keyboard(
+        m_desktopShell, keyboard.surface, keyboard.x, keyboard.y, keyboard.width, keyboard.height
+    );
+  }
+}
+
 void ShellWaylandConnection::setRelockCallback(std::function<void()> callback) {
   m_relockCallback = std::move(callback);
   if (m_relockCallback && std::exchange(m_relockPending, false)) {
@@ -827,6 +858,11 @@ bool ShellWaylandConnection::bindExtensionGlobal(
     m_desktopShell =
         bindAs<dsk_shell_v1>(registry, name, dsk_shell_v1_interface, std::min(version, kDesktopShellVersion));
     dsk_shell_v1_add_listener(m_desktopShell, &kShellListener, this);
+    sendTextInputTaps();
+    // A new shell object knows of no keyboard.
+    if (m_onScreenKeyboard.surface != nullptr) {
+      sendOnScreenKeyboard();
+    }
     return true;
   }
 

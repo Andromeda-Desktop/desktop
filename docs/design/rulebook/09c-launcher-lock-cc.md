@@ -214,6 +214,13 @@ A key that is on (Shift, Caps Lock, Ctrl, the symbols page) fills with the accen
 what they do (Copy, Paste). A held Nepali letter opens a ring of its vowel signs, radius 108. The case scales with
 `ui_scale`, to the output's width less 8 on each side and to half its height at most.
 
+In apps a held Latin letter opens the same ring with its accents, at most eight, each alone in the ring; the letter is
+typed when the finger lifts, and in the hub or off every accent it stays plain.
+
+A number, phone or PIN field gets a pad of four by four in place of the letters, its digits 26: Deck's case is 516 x 320
+and takes the place of Deck, Pocket's is 356 x 260 in Backlit and 364 x 242 in Clear and keeps its centre. A window that
+floats or fills the screen moves up while the case would cover the line being typed in, and back when the keyboard goes.
+
 Motion: the case opens on `open` and closes on `close`, both from the bottom edge. A key answers a finger in the same
 frame and does not animate: typing is faster than any spring.
 

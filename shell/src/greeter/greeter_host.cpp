@@ -1,5 +1,6 @@
 #include "greeter/greeter_host.h"
 
+#include "config/config_types.h"
 #include "core/deferred_call.h"
 #include "core/files/resource_paths.h"
 #include "core/freedesktop_key_file.h"
@@ -126,6 +127,7 @@ namespace {
     bool keyboard = true;
     OskDesign keyboardDesign = OskDesign::Deck;
     OskLook keyboardLook = OskLook::Backlit;
+    OnScreenKeyboardOpen keyboardOpen = OnScreenKeyboardOpen::Touch;
     std::string language; // empty = the system language
     // The lock clock's gradient ink, packed 0xRRGGBBAA; 0 = not synced.
     std::uint32_t clockInkFrom = 0;
@@ -174,6 +176,11 @@ namespace {
       config.keyboard = lock->keyboard;
       config.keyboardDesign = oskDesignFromName(lock->keyboardDesign);
       config.keyboardLook = oskLookFromName(lock->keyboardLook);
+      for (const auto& option : kOnScreenKeyboardOpens) {
+        if (option.key == lock->keyboardOpen) {
+          config.keyboardOpen = option.value;
+        }
+      }
       config.language = lock->language;
       const auto ink = [](std::string_view hex) -> std::uint32_t {
         std::uint32_t rgb = 0;
@@ -1097,8 +1104,9 @@ namespace {
           || keyboardPress(*m_pointerView, OskModel::kMouse, m_pointerX, m_pointerY)) {
         return;
       }
-      // A finger on the password field needs something to type with; a mouse has a keyboard next to it.
-      if (event.touch
+      // A finger on the password field needs something to type with; a mouse has a keyboard next to it unless the user
+      // asked for a click to open it too.
+      if (opensOnPress(m_config.keyboardOpen, event.touch)
           && m_config.keyboard
           && m_pointerView->ryoku == nullptr
           && m_pointerView->auth.capsule().contains(m_pointerX, m_pointerY)) {
