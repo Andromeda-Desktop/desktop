@@ -373,6 +373,7 @@ if build_tests
     'glass-flare-across',
     'glass-turned-output-probe',
     'perspective-quad',
+    'box-shadow',
     'perspective-shadow',
     'glass-role-tone',
     'glass-role-edge',
