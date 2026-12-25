@@ -42,11 +42,12 @@ with_noctalia '
   shot wifi warmup  # the first page opened has no back history, so its back button paints differently
   for page in '"${pages[*]}"'; do shot "$page" "$page"; done
   shot bar:default bar
-  # The sidebar scrolls to the open page where it is cut, so a page and its alias are both opened from Wi-Fi.
+  # The sidebar scrolls to the open page where it is cut, so a page and its alias are both opened from Wi-Fi, one
+  # right after the other: what the sidebar shows also depends on where it stood before.
   from_wifi() { "$NOCTALIA" msg settings-open wifi > /dev/null; sleep 0.5; shot "$@"; }
   for pair in '"$aliases"'; do
     target=${pair##*:}
-    from_wifi "${target/#bar/bar:default}" "target-$target"
+    from_wifi "${target/#bar/bar:default}" "target-${pair%%:*}"
     from_wifi "${pair%%:*}" "alias-${pair%%:*}"
   done
   shot search:screenshot search-hit
@@ -65,7 +66,7 @@ cmp -s "$OUT/search-hit.png" "$OUT/bar.png" && { echo "FAIL: search did not leav
 # screen's edge), not the page.
 sidebar() { magick "$OUT/$1.png" -crop 232x600+68+0 +repage ppm:- | md5sum; }
 for pair in $aliases; do
-  [[ $(sidebar "alias-${pair%%:*}") == $(sidebar "target-${pair##*:}") ]] \
+  [[ $(sidebar "alias-${pair%%:*}") == $(sidebar "target-${pair%%:*}") ]] \
     || { echo "FAIL: settings-open ${pair%%:*} did not open ${pair##*:}" >&2; exit 1; }
 done
 echo "PASS: $(wc -l < "$OUT/paths.txt") settings on ${#pages[@]} sidebar pages, none lost or duplicated; artifacts: $OUT"
