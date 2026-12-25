@@ -40,6 +40,7 @@ public:
   bool setControl(const LauncherResult& result, double value) override;
   void endControl(const LauncherResult& result, bool keep) override;
   void setResultsChangedCallback(std::function<void()> callback) override { m_changed = std::move(callback); }
+  void onLauncherOpened() override;
   void reset() override;
 
   // The compositor sent its settings again; `failure` is why it refused the last change, if it did.
@@ -68,6 +69,7 @@ private:
   Hooks m_hooks;
   std::function<void()> m_changed;
   mutable std::vector<settings::SettingEntry> m_registry;
+  Timer m_warmUp;
   // Values changed here since the launcher opened. Rows show them until the config or the compositor has caught up.
   std::unordered_map<std::string, Value> m_shown;
   std::optional<Level> m_level;
