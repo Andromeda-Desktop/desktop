@@ -19,9 +19,13 @@ with_noctalia '
   fail() { echo "FAIL: $*" >&2; exit 1; }
   # record NAME: a 3 s recording copied to $OUT/NAME.mp4.
   record() {
-    local saved
+    local saved running
+    running=$(grep -c "microphone .*computer.s sound" "$OUT/noctalia.log" || true)
     [[ $("$NOCTALIA" msg screen-record-toggle) == ok ]] || fail "recording did not start"
     [[ $("$NOCTALIA" msg screen-record-status) == on ]] || fail "status not on"
+    # The first one also indexes the plugins of GStreamer.
+    began() { [[ $(grep -c "microphone .*computer.s sound" "$OUT/noctalia.log") -gt $running ]]; }
+    poll_for 20 began || fail "no first picture"
     sleep 3 # real time: the recorded length
     saved=$(grep -c "recording saved to" "$OUT/noctalia.log" || true)
     [[ $("$NOCTALIA" msg screen-record-toggle) == ok ]] || fail "recording did not stop"

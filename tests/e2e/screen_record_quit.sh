@@ -14,6 +14,7 @@ for signal in TERM KILL; do
     fail() { echo "FAIL: $*" >&2; exit 1; }
     shell=$(jobs -p | head -n 1)
     [[ $("$NOCTALIA" msg screen-record-toggle) == ok ]] || fail "recording did not start"
+    poll_for 20 grep -q "microphone .*computer.s sound" "$OUT/noctalia.log" || fail "no first picture"
     sleep 4 # real time: the recorded length
     kill -s "$SIGNAL" "$shell"
     wait "$shell" 2> /dev/null || true

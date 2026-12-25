@@ -263,16 +263,17 @@ void ScreenRecorder::run(const recording::StartPipeline& effect) {
     wanted->output = outputFor(effect.source);
   }
   work.deadline = now() + kStartTimeout;
-  auto proceed = [this, id, file, source = effect.source, options = effect.options]() mutable {
+  const bool testSource =
+      std::getenv("ANDROMEDA_RECORD_TEST_SOURCE") != nullptr || std::getenv("NOCTALIA_RECORD_TEST_SOURCE") != nullptr;
+  if (testSource && !cropFor(effect.source, kTestScreen).has_value()) {
+    startPipeline(id, effect.source, {}, kTestScreen);
+    return;
+  }
+  auto proceed = [this, id, file, testSource, source = effect.source, options = effect.options]() mutable {
     if (!m_work.contains(id)) {
       return;
     }
-    if (std::getenv("ANDROMEDA_RECORD_TEST_SOURCE") != nullptr
-        || std::getenv("NOCTALIA_RECORD_TEST_SOURCE") != nullptr) {
-      if (!cropFor(source, kTestScreen).has_value()) {
-        startPipeline(id, source, {}, kTestScreen);
-        return;
-      }
+    if (testSource) {
       whenPrepared(id, [this, id, file, source] {
         startPipeline(id, source, {.id = id, .file = file, .source = testPicture, .crop = {}}, kTestScreen);
       });
