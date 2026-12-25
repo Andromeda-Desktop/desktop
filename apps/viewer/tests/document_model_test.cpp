@@ -120,6 +120,41 @@ int main() {
     expect(!model.nextHit(0), "no hit to move to");
   }
 
+  // Two pages side by side: the first alone, then pairs; a fit holds the pair, and a page of another size is centred.
+  {
+    DocumentModel model;
+    model.reset(6, 500.0F, 1000.0F);
+    model.setViewportWidth(1002.0F);
+    model.setSpreads(true);
+    using Row = std::pair<std::size_t, std::size_t>;
+    expect(model.rowCount() == 4 && model.rowPages(0) == Row{0, 0} && model.rowPages(1) == Row{1, 2} && model.rowPages(3) == Row{5, 5},
+           "the first page stands alone, the last one too when no partner is left");
+    expect(model.zoom() == 1.0F && model.contentWidth() == 1002.0F, "fit width fits the pair and its gap");
+    const auto left = model.pageBox(1);
+    const auto right = model.pageBox(2);
+    expect(left.x0 == 0.0F && right.x0 == 500.0F + DocumentModel::kSpreadGap && right.x1 == 1002.0F, "the pair stands side by side");
+    expect(left.y0 == right.y0 && left.y0 == 1000.0F + DocumentModel::kPageGap, "in one row");
+    expect(model.pageBox(0).x0 == 251.0F && model.pageBox(0).x1 == 751.0F, "a page alone stands in the middle");
+    expect(model.pageAt(right.y0 + 5.0F) == 1 && model.visiblePages(left.y0, left.y0 + 10.0F) == Row{1, 2}, "a row shows both its pages");
+    expect(model.stepRow(2, 1) == 3 && model.stepRow(2, -1) == 0 && model.stepRow(0, -1) == 0 && model.stepRow(5, 1) == 5,
+           "a step goes one row on and stops at the ends");
+    expect(model.contentHeight() == 4.0F * 1000.0F + 3.0F * DocumentModel::kPageGap, "four rows high");
+    model.setPageSize(2, 400.0F, 600.0F);
+    const auto small = model.pageBox(2);
+    expect(small.y0 == left.y0 + 200.0F && small.y1 == left.y1 - 200.0F && small.x0 == model.pageBox(1).x1 + DocumentModel::kSpreadGap,
+           "a smaller page stands beside the middle of the other");
+    expect(model.contentHeight() == 4.0F * 1000.0F + 3.0F * DocumentModel::kPageGap, "the higher page sets the row");
+    model.setSpreads(false);
+    expect(model.rowCount() == 6 && model.pageBox(2).y0 == 2.0F * (1000.0F * model.zoom() + DocumentModel::kPageGap), "back to one page a row");
+    model.reset(2, 500.0F, 1000.0F);
+    model.setSpreads(true);
+    expect(model.rowCount() == 1 && model.rowPages(0) == Row{0, 1}, "two pages share the only row");
+    model.reset(1, 500.0F, 1000.0F);
+    expect(model.rowCount() == 1 && model.zoom() == 1002.0F / 500.0F && model.widestRow() == 1002.0F, "one page has no partner to make room for");
+    model.reset(0, 500.0F, 1000.0F);
+    expect(model.rowCount() == 0 && model.contentHeight() == 0.0F && model.pageAt(10.0F) == 0, "no pages");
+  }
+
   // Fit-width zoom follows the viewport; pages stack with the gap; pageAt finds the page under a y.
   {
     DocumentModel model;

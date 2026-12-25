@@ -4,8 +4,10 @@ use crate::proto::{
     ERR_BAD_REQUEST, ERR_BINARY, ERR_DECODE, ERR_RANGE, ERR_TOO_LARGE, KIND_PDF, LINK_PAGE, LINK_URI, Msg, OP_FIND_REPLY, OP_INFO_REPLY, OP_LINKS_REPLY, OP_OUTLINE_REPLY,
     OP_PAGE, OP_SELECT_REPLY, OP_TEXT_REPLY, SELECT_GLYPH, SELECT_LINE, SELECT_WORD,
 };
+use crate::paper::Paper;
 use rustix::fd::OwnedFd;
 use rustix::fs::{MemfdFlags, SealFlags};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, Write};
 
@@ -20,11 +22,16 @@ pub const MAX_TILE: u32 = 2048;
 /// The widest page a tile may come from (8 x zoom of a wide page on a 2x display).
 pub const MAX_TILE_SCALE_WIDTH: u32 = 65536;
 
-/// Draws the `w` x `h` part at (`x`, `y`) of `page` at `scale` pixels per point into a sealed memfd.
-fn draw(page: &poppler::Page, index: u32, scale: f64, x: u32, y: u32, w: u32, h: u32) -> Result<(Msg, OwnedFd), u32> {
+/// A picture that fills more of its page than this is a scan: it is the page.
+const SCAN: f64 = 0.85;
+/// Pixels per point of the drawing that tells photos from charts.
+const PROBE_SCALE: f64 = 0.5;
+
+/// Draws the `w` x `h` part at (`x`, `y`) of `page` at `scale` pixels per point, on white.
+fn paint(page: &poppler::Page, scale: f64, x: u32, y: u32, w: u32, h: u32) -> Result<cairo::ImageSurface, u32> {
     let wi = i32::try_from(w).map_err(|_| ERR_TOO_LARGE)?;
     let hi = i32::try_from(h).map_err(|_| ERR_TOO_LARGE)?;
-    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, wi, hi).map_err(|_| ERR_DECODE)?;
+    let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, wi, hi).map_err(|_| ERR_DECODE)?;
     {
         let cr = cairo::Context::new(&surface).map_err(|_| ERR_DECODE)?;
         cr.set_source_rgb(1.0, 1.0, 1.0);
@@ -34,10 +41,48 @@ fn draw(page: &poppler::Page, index: u32, scale: f64, x: u32, y: u32, w: u32, h:
         page.render(&cr);
     }
     surface.flush();
-    let stride = u32::try_from(surface.stride()).map_err(|_| ERR_DECODE)?;
-    let data = surface.data().map_err(|_| ERR_DECODE)?;
-    let fd = sealed("preview-page", &data)?;
-    Ok((Msg::new(OP_PAGE, index, w, h, stride), fd))
+    Ok(surface)
+}
+
+/// `area` (points) in the pixels of a `w` x `h` drawing at `scale` that starts at (`x`, `y`).
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn pixels(area: [f64; 4], scale: f64, x: u32, y: u32, w: u32, h: u32) -> crate::paper::Area {
+    let at = |v: f64, from: u32, len: u32| (v * scale - f64::from(from)).round().clamp(0.0, f64::from(len)) as usize;
+    [at(area[0], x, w), at(area[1], y, h), at(area[2], x, w), at(area[3], y, h)]
+}
+
+/// The places of the photos on `page` in points, origin top left. Charts, small drawings and scanned pages are none.
+#[allow(unsafe_code)]
+fn photos(page: &poppler::Page) -> Vec<[f64; 4]> {
+    use glib::translate::ToGlibPtr;
+    let (pw, ph) = page.size();
+    let mappings = page.image_mapping();
+    if mappings.is_empty() || pw <= 0.0 || ph <= 0.0 {
+        return Vec::new();
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let side = |points: f64| (points * PROBE_SCALE).ceil().clamp(1.0, f64::from(MAX_TILE)) as u32;
+    let (w, h) = (side(pw), side(ph));
+    let Ok(mut probe) = paint(page, PROBE_SCALE, 0, 0, w, h) else { return Vec::new() };
+    let Ok(stride) = usize::try_from(probe.stride()) else { return Vec::new() };
+    let Ok(data) = probe.data() else { return Vec::new() };
+    let mut found = Vec::new();
+    for mapping in mappings.iter().take(MAX_RECTS) {
+        let raw: *const poppler::ffi::PopplerImageMapping = mapping.to_glib_none().0;
+        // SAFETY: `mapping` owns a valid PopplerImageMapping.
+        let area = unsafe { (*raw).area };
+        let area = [
+            area.x1.min(area.x2).max(0.0),
+            area.y1.min(area.y2).max(0.0),
+            area.x1.max(area.x2).min(pw),
+            area.y1.max(area.y2).min(ph),
+        ];
+        let covers = (area[2] - area[0]).max(0.0) * (area[3] - area[1]).max(0.0) / (pw * ph);
+        if covers < SCAN && crate::paper::is_photo(&data, stride, pixels(area, PROBE_SCALE, 0, 0, w, h)) {
+            found.push(area);
+        }
+    }
+    found
 }
 /// Hits per page and selection rects per reply; a page with more is cut there.
 pub const MAX_RECTS: usize = 4096;
@@ -113,6 +158,9 @@ pub struct Pdf {
     doc: poppler::Document,
     /// Annotations added in this session, by id - 1; None once removed.
     annots: Vec<Option<(u32, poppler::Annot)>>,
+    paper: Paper,
+    /// The photos of the pages drawn on another paper than white, by page.
+    photos: HashMap<u32, Vec<[f64; 4]>>,
 }
 
 fn centi_points(v: f64) -> u32 {
@@ -236,6 +284,25 @@ impl Pdf {
             .filter(|&i| i < self.doc.n_pages())
             .and_then(|i| self.doc.page(i))
             .ok_or(ERR_RANGE)
+    }
+
+    pub(crate) fn set_paper(&mut self, paper: Paper) {
+        self.paper = paper;
+    }
+
+    /// The `w` x `h` part at (`x`, `y`) of `page` at `scale` pixels per point, on the paper, in a sealed memfd.
+    #[allow(clippy::too_many_arguments)]
+    fn draw(&mut self, page: &poppler::Page, index: u32, scale: f64, x: u32, y: u32, w: u32, h: u32) -> Result<(Msg, OwnedFd), u32> {
+        let mut surface = paint(page, scale, x, y, w, h)?;
+        let stride = u32::try_from(surface.stride()).map_err(|_| ERR_DECODE)?;
+        let mut data = surface.data().map_err(|_| ERR_DECODE)?;
+        if self.paper != Paper::White {
+            let photos = self.photos.entry(index).or_insert_with(|| photos(page));
+            let keep: Vec<_> = photos.iter().map(|&area| pixels(area, scale, x, y, w, h)).collect();
+            self.paper.apply(&mut data, stride as usize, w as usize, &keep);
+        }
+        let fd = sealed("preview-page", &data)?;
+        Ok((Msg::new(OP_PAGE, index, w, h, stride), fd))
     }
 
     /// The links of page `index` that go to a page of this document or to a URI; no fd when there is none.
@@ -412,7 +479,7 @@ impl Pdf {
             };
             (code, safe)
         })?;
-        Ok(Self { doc, annots: Vec::new() })
+        Ok(Self { doc, annots: Vec::new(), paper: Paper::White, photos: HashMap::new() })
     }
 
     #[must_use]
@@ -422,11 +489,11 @@ impl Pdf {
         Msg::new(OP_INFO_REPLY, KIND_PDF, pages, centi_points(w), centi_points(h))
     }
 
-    /// Renders one page `width` pixels wide on white, at most `max_height` pixels high.
+    /// Renders one page `width` pixels wide on its paper, at most `max_height` pixels high.
     ///
     /// # Errors
     /// `ERR_RANGE` for a page index past the end, `ERR_TOO_LARGE` for a size over the caps.
-    pub fn render(&self, index: u32, width: u32, max_height: u32) -> Result<(Msg, OwnedFd), u32> {
+    pub fn render(&mut self, index: u32, width: u32, max_height: u32) -> Result<(Msg, OwnedFd), u32> {
         let page = self.page(index)?;
         let (pw, ph) = page.size();
         if width == 0 || width > MAX_WIDTH || pw <= 0.0 || ph <= 0.0 {
@@ -438,14 +505,14 @@ impl Pdf {
         if height > MAX_HEIGHT.min(max_height.max(1)) {
             return Err(ERR_TOO_LARGE);
         }
-        draw(&page, index, scale, 0, 0, width, height)
+        self.draw(&page, index, scale, 0, 0, width, height)
     }
 
-    /// Renders the `w` x `h` pixel part at (`x`, `y`) of the page drawn `page_width` pixels wide, on white.
+    /// Renders the `w` x `h` pixel part at (`x`, `y`) of the page drawn `page_width` pixels wide, on its paper.
     ///
     /// # Errors
     /// `ERR_RANGE` for a page index past the end, `ERR_TOO_LARGE` for a tile or scale over the caps.
-    pub fn render_tile(&self, index: u32, page_width: u32, x: u32, y: u32, w: u32, h: u32) -> Result<(Msg, OwnedFd), u32> {
+    pub fn render_tile(&mut self, index: u32, page_width: u32, x: u32, y: u32, w: u32, h: u32) -> Result<(Msg, OwnedFd), u32> {
         let page = self.page(index)?;
         let (pw, ph) = page.size();
         if page_width == 0 || page_width > MAX_TILE_SCALE_WIDTH || pw <= 0.0 || ph <= 0.0 {
@@ -458,7 +525,7 @@ impl Pdf {
         if f64::from(x) >= f64::from(page_width) || f64::from(y) >= ph * scale {
             return Err(ERR_RANGE);
         }
-        draw(&page, index, scale, x, y, w, h)
+        self.draw(&page, index, scale, x, y, w, h)
     }
 
     /// The first page fitted in a `size` x `size` box on white, as PNG (the freedesktop thumbnailer contract).

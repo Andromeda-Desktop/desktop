@@ -45,6 +45,11 @@ pub const OP_PEAKS: u32 = 14;
 pub const OP_LINKS: u32 = 16;
 /// Reply `OP_OUTLINE_REPLY`.
 pub const OP_OUTLINE: u32 = 17;
+/// a = `PAPER_*`: pages and tiles drawn from here on show on that paper. No reply.
+pub const OP_PAPER: u32 = 19;
+pub const PAPER_WHITE: u32 = 0;
+pub const PAPER_CREAM: u32 = 1;
+pub const PAPER_DARK: u32 = 2;
 pub const LINK_PAGE: u32 = 0;
 pub const LINK_URI: u32 = 1;
 pub const MAX_PEAKS: u32 = 1024;

@@ -6,6 +6,7 @@ mod card;
 pub mod decode;
 pub mod font;
 pub mod media;
+pub mod paper;
 pub mod proto;
 pub use andromeda_sandbox as sandbox;
 
@@ -45,6 +46,11 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
                     return Ok(());
                 }
             }
+        }
+        // No reply: the window asks for its pages again after it.
+        if let (Source::Pdf(pdf), proto::OP_PAPER) = (&mut source, req.op) {
+            pdf.set_paper(paper::Paper::from_wire(req.a));
+            continue;
         }
         if let Source::Media(m) = &mut source {
             match req.op {

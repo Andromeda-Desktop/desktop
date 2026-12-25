@@ -85,6 +85,15 @@ namespace viewer {
     void undo();
     void redo();
     void save() { saveThen({}); }
+    // The colour the pages show on. One choice for every document; the file and its print stay as they are.
+    enum class Paper : std::uint8_t { White, Cream, Dark };
+    void setPaper(Paper paper);
+    void toggleDarkPaper() { setPaper(m_paper == Paper::Dark ? Paper::White : Paper::Dark); }
+    // Two pages side by side, or one; kept for the document.
+    void setSpreads(bool spreads);
+    void toggleSpreads() { setSpreads(!m_model.spreads()); }
+    // One page or two, and the paper, as pictures under the toolbar button.
+    void openPageView();
     [[nodiscard]] bool canPrint() const noexcept { return m_mode == Mode::Pdf; }
     // Opens the system print dialog with the pages as they show, unsaved annotations included.
     void print(desk::PrintDialog& dialog);
@@ -280,15 +289,21 @@ namespace viewer {
       std::size_t page = 0;
       DocumentModel::Fit fit = DocumentModel::Fit::Width;
       float zoom = 1.0F;
+      bool spreads = false;
       bool operator==(const ViewState&) const = default;
     };
     void restoreViewState();
     void saveViewState();
+    [[nodiscard]] std::unique_ptr<Node> buildPageView(float scale);
+    // Every page renders again on the paper the state holds, when it is not the one they are on.
+    void followPaper();
+    Paper m_paper = Paper::White; // what the helper draws on
 
     AppLoop& m_loop;
     AppWindow& m_window;
     Button* m_shareButton = nullptr;
-    Button* m_printButton = nullptr; // a PDF's; hides with the share button
+    Button* m_printButton = nullptr; // a PDF's; these two hide with the share button
+    Button* m_viewButton = nullptr;
     StateStore& m_state;
     std::optional<std::size_t> m_restorePage; // applied at the first layout that keeps the scene
     std::optional<ViewState> m_savedView;
