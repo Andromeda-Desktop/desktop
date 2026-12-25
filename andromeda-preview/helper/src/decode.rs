@@ -266,6 +266,43 @@ pub(crate) fn push_rect(out: &mut Vec<u8>, x0: f64, y0: f64, x1: f64, y1: f64) {
     }
 }
 
+/// The box of each selected line, in points from the top left. Poppler's newer call joins lines of one length to a
+/// single box, and a highlight over such a box is one tall mark with bulging ends.
+#[allow(unsafe_code)]
+fn selected_lines(page: &poppler::Page, style: poppler::SelectionStyle, selection: &mut poppler::Rectangle) -> Vec<[f64; 4]> {
+    use glib::translate::{IntoGlib, ToGlibPtr, ToGlibPtrMut};
+    use poppler::ffi;
+    // The boxes come in whole device pixels at this scale; 10 keeps a tenth of a point.
+    const SCALE: f64 = 10.0;
+    let mut lines: Vec<[f64; 4]> = Vec::new();
+    // SAFETY: page and selection are alive; every element of the list is a PopplerRectangle, and the list is freed once.
+    unsafe {
+        let list = ffi::poppler_page_get_selection_region(
+            page.to_glib_none().0, SCALE, style.into_glib(), selection.to_glib_none_mut().0,
+        );
+        let mut at = list;
+        while let Some(link) = at.as_ref() {
+            let r = &*link.data.cast::<ffi::PopplerRectangle>();
+            let line = [r.x1.min(r.x2), r.y1.min(r.y2), r.x1.max(r.x2), r.y1.max(r.y2)].map(|v| v / SCALE);
+            if line[2] > line[0] && line[3] > line[1] {
+                lines.push(line);
+            }
+            at = link.next;
+        }
+        ffi::poppler_page_selection_region_free(list);
+    }
+    // The boxes of close lines overlap, and marked twice the strip between them is darker: they meet halfway.
+    for i in 1..lines.len() {
+        let ([ax0, ay0, ax1, ay1], [bx0, by0, bx1, by1]) = (lines[i - 1], lines[i]);
+        if ax0 < bx1 && bx0 < ax1 && ay0 < by0 && by0 < ay1 && ay1 < by1 {
+            let meet = f64::midpoint(ay1, by0);
+            lines[i - 1][3] = meet;
+            lines[i][1] = meet;
+        }
+    }
+    lines
+}
+
 impl Pdf {
     pub(crate) fn doc(&self) -> &poppler::Document {
         &self.doc
@@ -435,15 +472,12 @@ impl Pdf {
         rect.set_x2(v[2]);
         rect.set_y2(v[3]);
         let text = page.selected_text(style, &mut rect).map(|t| t.to_string()).unwrap_or_default();
-        // The region comes in device pixels at this scale; 10 keeps a tenth of a point.
-        const SCALE: f64 = 10.0;
-        let region = page.selected_region(SCALE, style, &mut rect);
+        let mut lines = selected_lines(&page, style, &mut rect);
+        lines.truncate(MAX_RECTS);
+        let count = lines.len();
         let mut out = Vec::new();
-        let count = region.as_ref().map_or(0, |r| usize::try_from(r.num_rectangles()).unwrap_or(0)).min(MAX_RECTS);
-        for i in 0..count {
-            let Some(r) = region.as_ref().map(|r| r.rectangle(i32::try_from(i).unwrap_or(0))) else { break };
-            let (x, y) = (f64::from(r.x()) / SCALE, f64::from(r.y()) / SCALE);
-            push_rect(&mut out, x, y, x + f64::from(r.width()) / SCALE, y + f64::from(r.height()) / SCALE);
+        for [x0, y0, x1, y1] in lines {
+            push_rect(&mut out, x0, y0, x1, y1);
         }
         out.extend_from_slice(text.as_bytes());
         let len = u32::try_from(text.len()).map_err(|_| ERR_TOO_LARGE)?;

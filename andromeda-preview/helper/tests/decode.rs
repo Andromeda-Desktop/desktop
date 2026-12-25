@@ -331,6 +331,26 @@ fn select_over_the_line_returns_its_text_and_rects() {
     assert!(rects(&bytes, count).iter().all(|[x0, y0, x1, y1]| x1 > x0 && y1 > y0 && *y0 < 50.0));
 }
 
+#[test]
+fn lines_of_one_length_stay_apart_in_a_selection() {
+    let file = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
+    let surface = cairo::PdfSurface::new(300.0, 200.0, file.path()).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    cr.set_font_size(20.0);
+    for line in 0..4 {
+        cr.move_to(20.0, 50.0 + 21.0 * f64::from(line));
+        cr.show_text("Hello Quick Look").unwrap();
+    }
+    drop(cr);
+    surface.finish();
+    let helper = Helper::start("pdf", file.path());
+    let area: Vec<u8> = [0.0f32, 0.0, 300.0, 200.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    let (reply, fd) = helper.ask_with(Msg::new(OP_SELECT, 0, SELECT_WORD, 0, 0), &area);
+    let lines = rects(&read_fd(fd.unwrap()), reply.b as usize);
+    assert_eq!(lines.len(), 4, "{lines:?}");
+    assert!(lines.is_sorted_by(|a, b| a[3] <= b[1] + 0.01), "no strip is marked twice: {lines:?}");
+}
+
 
 /// Two 200 x 100 pt pages; page 1 links to page 2 at (10, 10, 60, 30), to a URI at (100, 50, 180, 70) and to the
 /// named dest on page 2 at (10, 50, 60, 70).

@@ -3463,12 +3463,9 @@ namespace viewer {
           onScroll();
         }
       }});
-      auto frame = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1),
-                            .border = colorSpecFromRole(shown ? ColorRole::Accent : ColorRole::Separator),
-                            .borderWidth = shown ? 2.0F * s : 1.0F, .width = w, .height = h});
-      frame->setParticipatesInLayout(false);
-      m_thumbFrames[i] = frame.get();
-      thumb->addChild(std::move(frame));
+      auto paper = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1), .width = w, .height = h});
+      paper->setParticipatesInLayout(false);
+      thumb->addChild(std::move(paper));
       auto image = ui::image({.fit = ImageFit::Contain, .width = w, .height = h});
       if (const TextureHandle texture = pageTexture(renderer, m_thumbs[i]); texture.valid()) {
         image->setExternalTexture(renderer, texture);
@@ -3476,6 +3473,12 @@ namespace viewer {
       image->setParticipatesInLayout(false);
       m_thumbImages[i] = image.get();
       thumb->addChild(std::move(image));
+      // Over the picture, which reaches to the edge and would hide it.
+      auto frame = ui::box({.border = colorSpecFromRole(shown ? ColorRole::Accent : ColorRole::Separator),
+                            .borderWidth = shown ? 2.0F * s : 1.0F, .width = w, .height = h});
+      frame->setParticipatesInLayout(false);
+      m_thumbFrames[i] = frame.get();
+      thumb->addChild(std::move(frame));
       scroll->content()->addChild(std::move(thumb));
     }
     scroll->setOnScrollChanged([this](float) { requestThumbs(); });
