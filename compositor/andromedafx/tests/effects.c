@@ -5344,6 +5344,9 @@ static bool test_plane_picture_kept(struct fixture* fixture) {
   ok = ok
       && plane_picture_case(fixture, false, true, -1, &kept, &layout)
       && check(layout == WLR_SCENE_PLANE_UNDER && kept, "a window with a panel on it lies under a picture that is kept");
+  ok = ok
+      && plane_picture_case(fixture, false, false, 42, &kept, &layout)
+      && check(layout != WLR_SCENE_PLANE_NONE && kept, "a window that changes an eighth of itself takes a plane");
   return ok;
 }
 
