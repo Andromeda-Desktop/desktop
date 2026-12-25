@@ -4,6 +4,7 @@
 #   - `frame-rates` does not say how fast the game draws,
 #   - a limit from the action or from a window rule is not kept to within 2 frames a second,
 #   - a limit makes slow frames: the 1% low falls more than a fifth under it,
+#   - a limited game goes on drawing on a workspace nobody sees, or does not go on when it is shown again,
 #   - the game does not go back to its own rate once the limit is off.
 # Writes result.txt to $OUT (default ./artifacts/frame-limit).
 set -euo pipefail
@@ -56,6 +57,11 @@ free=$(game | jq '.frame_rate')
 limit 30
 rate 30 2 "V-Sync, limited to 30"
 steady 30
+run "$ANDROMEDA" msg workspace-switch:2 > /dev/null
+# A window that cannot be told it is hidden still gets ten callbacks a second (kBackgroundFrameIntervalMs).
+rate 5 6 "limited to 30 on a hidden workspace"
+run "$ANDROMEDA" msg workspace-switch:1 > /dev/null
+rate 30 2 "shown again"
 printf '\n[[window_rule]]\nmatch.app_id = "^game-client$"\nframe_limit = 20\n' >> "$RUNTIME/andromeda.toml"
 run "$ANDROMEDA" msg config-reload > /dev/null
 rate 30 2 "one set for the window goes before the rule"

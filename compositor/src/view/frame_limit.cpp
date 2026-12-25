@@ -2,8 +2,7 @@
 
 #include <algorithm>
 #include <ctime>
-#include <sys/timerfd.h>
-#include <unistd.h>
+#include <utility>
 #include <vector>
 // clang-format off
 #include "wlr.h"
@@ -29,25 +28,14 @@ namespace andromeda {
 
   } // namespace
 
-  FrameLimit::FrameLimit(wl_event_loop* loop, wlr_surface* surface, double framesPerSecond)
-      : m_surface(surface), m_framesPerSecond(framesPerSecond), m_pace(framesPerSecond) {
+  FrameLimit::FrameLimit(wl_event_loop* loop, wlr_surface* surface, double framesPerSecond, std::function<bool()> shown)
+      : m_surface(surface), m_framesPerSecond(framesPerSecond), m_pace(framesPerSecond), m_shown(std::move(shown)), m_loop(loop) {
     wl_list_init(&m_callbacks);
-    // The event loop's own timers count whole milliseconds, which is 6 frames a second at 120.
-    m_fd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
-    if (m_fd >= 0) {
-      m_source = wl_event_loop_add_fd(loop, m_fd, WL_EVENT_READABLE, onTimer, this);
-    }
     limits().push_back(this);
   }
 
   FrameLimit::~FrameLimit() {
     std::erase(limits(), this);
-    if (m_source != nullptr) {
-      wl_event_source_remove(m_source);
-    }
-    if (m_fd >= 0) {
-      close(m_fd);
-    }
     const bool waited = !m_held.empty();
     for (const Held& held : m_held) {
       release(held);
@@ -70,7 +58,7 @@ namespace andromeda {
 
   void FrameLimit::frame(uint64_t nowNs, const FramePace::Display& display) {
     const uint64_t untilNs = m_pace.frame(nowNs, display);
-    if (untilNs <= nowNs || m_source == nullptr || m_surface == nullptr) {
+    if (untilNs <= nowNs || m_surface == nullptr) {
       return;
     }
     Held held{.untilNs = untilNs};
@@ -90,32 +78,28 @@ namespace andromeda {
   }
 
   void FrameLimit::arm() {
-    itimerspec spec{};
-    if (!m_held.empty()) {
-      spec.it_value.tv_sec = static_cast<time_t>(m_held.front().untilNs / 1'000'000'000);
-      spec.it_value.tv_nsec = static_cast<long>(m_held.front().untilNs % 1'000'000'000);
+    if (!m_timer.set(m_loop, m_held.empty() ? 0 : m_held.front().untilNs)) {
+      // Without a timer nothing would give these back.
+      for (const Held& held : m_held) {
+        release(held);
+      }
+      m_held.clear();
     }
-    timerfd_settime(m_fd, TFD_TIMER_ABSTIME, &spec, nullptr);
   }
 
-  int FrameLimit::onTimer(int fd, uint32_t /*mask*/, void* data) {
+  void FrameLimit::onTimer(void* data) {
     auto* self = static_cast<FrameLimit*>(data);
-    uint64_t expirations = 0;
-    if (read(fd, &expirations, sizeof(expirations)) != sizeof(expirations)) {
-      return 0;
-    }
     const uint64_t nowNs = monotonicNs();
     while (!self->m_held.empty() && self->m_held.front().untilNs <= nowNs) {
       const Held held = self->m_held.front();
       self->m_held.pop_front();
       release(held);
     }
-    if (self->m_held.empty() && self->m_surface != nullptr) {
+    if (self->m_held.empty() && self->m_surface != nullptr && self->m_shown()) {
       const timespec now{.tv_sec = static_cast<time_t>(nowNs / 1'000'000'000), .tv_nsec = static_cast<long>(nowNs % 1'000'000'000)};
       wlr_surface_send_frame_done(self->m_surface, &now);
     }
     self->arm();
-    return 0;
   }
 
   FrameLimit::SkipHeld::SkipHeld() {
