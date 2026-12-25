@@ -1688,6 +1688,26 @@ if build_tests
   )
   test('capture_session', capture_session_test_exe)
 
+  # ZXing (Apache-2.0) reads QR codes and bar codes. Nothing in the shell calls the readers yet, so only their test links
+  # it, and a developer's build without it leaves that test out; tools/ubuntu-build.sh has it.
+  zxing_dep = dependency('zxing', version: '>=2.3', required: false)
+  if zxing_dep.found()
+    code_reader_test_exe = executable('code_reader_test',
+      sources: files('tests/code_reader_test.cpp', 'src/capture/code_reader.cpp'),
+      include_directories: include_directories('src'),
+      dependencies: zxing_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('code_reader', code_reader_test_exe, timeout: 120)
+  endif
+
+  color_reader_test_exe = executable('color_reader_test',
+    sources: files('tests/color_reader_test.cpp', 'src/capture/color_reader.cpp'),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false'],
+  )
+  test('color_reader', color_reader_test_exe)
+
   png_encoder_test_exe = executable('png_encoder_test',
     sources: files('tests/png_encoder_test.cpp'),
     dependencies: desk_ui_dep,
