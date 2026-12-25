@@ -156,11 +156,11 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
   }
   if (page == "wifi") {
     const INetworkService* network = m_networkProvider ? m_networkProvider() : nullptr;
-    if (network == nullptr) {
+    if (network == nullptr || !network->available()) {
       return {};
     }
     const NetworkState& state = network->state();
-    return !state.wirelessEnabled                ? homeText("off")
+    return !state.wirelessEnabled               ? homeText("off")
         : state.connected && !state.ssid.empty() ? state.ssid
                                                  : i18n::tr("settings.wifi.not-connected");
   }
@@ -236,7 +236,8 @@ void SettingsWindow::addHomeContent(float scale) {
     }
     settings::HomePlace place{.page = page, .value = homeValue(page->id), .on = {}, .setOn = {}};
     if (page->id == "wifi") {
-      if (INetworkService* network = m_networkProvider ? m_networkProvider() : nullptr; network != nullptr) {
+      if (INetworkService* network = m_networkProvider ? m_networkProvider() : nullptr;
+          network != nullptr && network->available()) {
         place.on = network->state().wirelessEnabled;
         place.setOn = [network](bool on) { network->setWirelessEnabled(on); };
       }
