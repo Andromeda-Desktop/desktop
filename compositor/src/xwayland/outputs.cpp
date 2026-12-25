@@ -48,6 +48,10 @@ namespace andromeda {
     return height == x.height ? layout.height : scaled(height, 1.0 / scale);
   }
 
+  XwaylandRegion XwaylandRegion::atLayoutSize() const {
+    return {.layout = layout, .x = {.x = x.x, .y = x.y, .width = layout.width, .height = layout.height}};
+  }
+
   bool XwaylandRegion::operator==(const XwaylandRegion& other) const {
     return wlr_box_equal(&layout, &other.layout) && wlr_box_equal(&x, &other.x) && scale == other.scale;
   }
