@@ -3049,6 +3049,43 @@ static bool test_blur_source_model(struct fixture* fixture) {
   return ok;
 }
 
+// Glass keeps the stored backdrop while a window lies beside its shape, also in the pixel of room its node has around
+// the shape. A window under the shape itself shows through.
+static bool test_glass_beside_window(struct fixture* fixture) {
+  static const float green[4] = {0, 1, 0, 1}, red[4] = {1, 0, 0, 1};
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  wlr_scene_set_blur_data(scene, 2, 2, 0, 1, 1, 1);
+  struct wlr_scene_tree* source = wlr_scene_tree_create(&scene->tree);
+  wlr_scene_rect_create(source, TEST_WIDTH, TEST_HEIGHT, green);
+  struct wlr_scene_optimized_blur* cache = wlr_scene_optimized_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+  wlr_scene_optimized_blur_add_source(cache, &source->node);
+  struct wlr_scene_rect* window = wlr_scene_rect_create(&scene->tree, TEST_WIDTH, 8, red);
+  struct wlr_scene_blur* glass = wlr_scene_blur_create(&scene->tree, 10, 8);
+  wlr_scene_node_set_position(&glass->node, 3, 0);
+  wlr_scene_blur_set_adaptive(glass, true);
+  wlr_scene_blur_set_liquid_shape_exact(glass, &(struct wlr_fbox){.x = 1, .y = 1, .width = 8, .height = 6}, 0, 0);
+  // The shape covers rows 1 to 6 and its node rows 0 to 7: no window on screen, one from row 7, one from row 6.
+  static const int tops[3] = {TEST_HEIGHT, 7, 6};
+  static uint8_t shown[3][TEST_WIDTH * TEST_HEIGHT * 4];
+  bool ok = true;
+  for (int i = 0; ok && i < 3; i++) {
+    wlr_scene_node_set_position(&window->node, 0, tops[i]);
+    ok = blur_model_render(fixture, output, shown[i]);
+  }
+  if (ok) {
+    // The red of a glass pixel two rows above the nearer window.
+    const int red_at = (4 * TEST_WIDTH + 8) * 4 + 2;
+    const int alone = shown[0][red_at], beside = shown[1][red_at], under = shown[2][red_at];
+    if (abs(beside - alone) > 1 || under - alone < 16) {
+      fprintf(stderr, "  red in the glass: no window %d, window beside %d, window under %d\n", alone, beside, under);
+      ok = false;
+    }
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
 // Model: glass at strengths below 1 over the cached backdrop while random changes rebuild parts of it and the nodes
 // move. Every frame draws what a cache re-rendered whole draws, so a strength slot never shows a stale backdrop.
 static bool blur_strength_model_seed(struct fixture* fixture, uint32_t seed) {
@@ -5158,6 +5195,8 @@ int main(int argc, char* argv[]) {
     ok = test_blur_tint_fold(&fixture);
   } else if (strcmp(argv[1], "blur-source-model") == 0) {
     ok = test_blur_source_model(&fixture);
+  } else if (strcmp(argv[1], "glass-beside-window") == 0) {
+    ok = test_glass_beside_window(&fixture);
   } else if (strcmp(argv[1], "blur-strength-model") == 0) {
     ok = test_blur_strength_model(&fixture);
   } else if (strcmp(argv[1], "blur-pending-flush") == 0) {
