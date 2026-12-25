@@ -2519,6 +2519,7 @@ static bool texture_draw_copies_target(
       && !fx_options->map_hdr_to_sdr
       && fx_options->tint_mix[3] == 0.0f
       && fx_options->source_texture == NULL
+      && fx_options->content == NULL
       && options->transform == WL_OUTPUT_TRANSFORM_NORMAL
       && (int)options->texture->width == target->width
       && (int)options->texture->height == target->height
@@ -2533,10 +2534,50 @@ static bool texture_draw_copies_target(
       && pixman_region32_contains_rectangle(clip, &whole) == PIXMAN_REGION_IN;
 }
 
+// Binds the window over the glass (tex.frag CONTENT) for a draw into dst_box.
+static void bind_content(
+    const struct tex_shader* shader, const struct fx_render_texture_options* content, const struct wlr_box* dst_box
+) {
+  const struct wlr_render_texture_options* options = &content->base;
+  struct wlr_box box;
+  struct wlr_fbox src;
+  wlr_render_texture_options_get_dst_box(options, &box);
+  wlr_render_texture_options_get_src_box(options, &src);
+  src.x /= options->texture->width;
+  src.y /= options->texture->height;
+  src.width /= options->texture->width;
+  src.height /= options->texture->height;
+  float m[9];
+  make_tex_matrix(m, options->transform, &src);
+  // The unit square is the glass's box; the window's texture matrix takes the window's.
+  const float scale_x = (float)dst_box->width / (float)box.width;
+  const float scale_y = (float)dst_box->height / (float)box.height;
+  const float left = (float)(dst_box->x - box.x) / (float)box.width;
+  const float top = (float)(dst_box->y - box.y) / (float)box.height;
+  const float proj[9] = {
+      m[0] * scale_x, m[1] * scale_y, m[0] * left + m[1] * top + m[2],
+      m[3] * scale_x, m[4] * scale_y, m[3] * left + m[4] * top + m[5],
+      0.0f,           0.0f,           1.0f,
+  };
+  glUniformMatrix3fv(shader->content.proj, 1, GL_FALSE, proj);
+  // Unit 4: units 0 to 3 hold the texture, the colour LUT, the lens and the blur's source.
+  glUniform1i(shader->content.tex, 4);
+  glUniform1f(shader->content.alpha, wlr_render_texture_options_get_alpha(options));
+  glUniform1i(shader->content.corners, !fx_corner_fradii_is_empty(&content->corners));
+  glUniform1f(shader->content.solid, fx_get_texture(options->texture)->has_alpha ? 0.0f : 1.0f);
+  const GLint filter = options->filter_mode == WLR_SCALE_FILTER_NEAREST ? GL_NEAREST : GL_LINEAR;
+  glActiveTexture(GL_TEXTURE4);
+  glBindTexture(GL_TEXTURE_2D, fx_get_texture(options->texture)->tex);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+  glActiveTexture(GL_TEXTURE0);
+}
+
 void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct fx_render_texture_options* fx_options) {
   if (render_texture_corner_split(pass, fx_options) || render_texture_glass_split(pass, fx_options)) {
     return;
   }
+  const struct fx_render_texture_options* content = fx_options->content;
   const struct wlr_render_texture_options* options = &fx_options->base;
   struct fx_renderer* renderer = pass->buffer->renderer;
   struct fx_texture* texture = fx_get_texture(options->texture);
@@ -2562,6 +2603,9 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
     } else if (shader == &renderer->shaders.tex_effects_rgbx) {
       shader = &renderer->shaders.tex_effects_flares_rgbx;
     }
+  }
+  if (content != NULL) {
+    shader = use_effects ? &renderer->shaders.tex_content_effects_rgbx : &renderer->shaders.tex_content_rgbx;
   }
   if (!ensure_tex_program(shader)) {
     return;
@@ -2645,6 +2689,9 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
       .map_hdr_to_sdr = fx_options->map_hdr_to_sdr,
   };
   const bool source = bind_tex_common(pass, shader, texture, options, alpha, &common);
+  if (content != NULL) {
+    bind_content(shader, content, &dst_box);
+  }
 
   if (use_effects) {
     struct fx_corner_fradii corners = fx_options->corners;
@@ -2729,6 +2776,11 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   }
   if (source) {
     glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+  }
+  if (content != NULL) {
+    glActiveTexture(GL_TEXTURE4);
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE0);
   }
@@ -5125,6 +5177,91 @@ static void blur_options_flat(
   );
 }
 
+// Whether the CONTENT programs draw this window over this glass as two draws would: its texels need no conversion, and
+// its corners are the glass's or none.
+static bool glass_takes_content(
+    const struct fx_gles_render_pass* pass, const struct fx_render_texture_options* glass,
+    const struct fx_render_texture_options* content
+) {
+  const struct wlr_render_texture_options* options = &content->base;
+  const struct fx_texture* blur = fx_get_texture(glass->base.texture);
+  const struct fx_texture* window = fx_get_texture(options->texture);
+  const float glass_alpha = wlr_render_texture_options_get_alpha(&glass->base);
+  struct wlr_color_primaries srgb;
+  wlr_color_primaries_from_named(&srgb, WLR_COLOR_NAMED_PRIMARIES_SRGB);
+  if (blur->has_alpha
+      || blur->target != GL_TEXTURE_2D
+      || window->target != GL_TEXTURE_2D
+      || corners_flared(&glass->corners)
+      || glass_alpha <= 0.0f
+      || wlr_render_texture_options_get_alpha(options) > glass_alpha
+      || pass->has_color_transform
+      || (options->transfer_function != 0 && options->transfer_function != pass->sdr_tf)
+      || (options->primaries != NULL && !color_primaries_equal(options->primaries, &srgb))
+      || (options->luminance_multiplier != NULL && *options->luminance_multiplier != 1.0f)
+      || content->map_hdr_to_sdr
+      || content->tint_mix[3] > 0.0f
+      || !wlr_fbox_empty(&content->sample_box)) {
+    return false;
+  }
+  if (!fx_corner_fradii_is_empty(&content->corners)) {
+    const struct fx_corner_fradii *a = &content->corners, *b = &glass->corners;
+    if (a->top_left != b->top_left
+        || a->top_right != b->top_right
+        || a->bottom_left != b->bottom_left
+        || a->bottom_right != b->bottom_right
+        || !wlr_box_equal(content->clip_box, glass->clip_box)
+        || liquid_outline_clips(
+            glass->liquid_exact_clip, &glass->liquid_box, glass->clip_box, glass->liquid_frac, glass->liquid_rotation
+        )) {
+      return false;
+    }
+  }
+  struct fx_renderer* renderer = pass->buffer->renderer;
+  return ensure_tex_program(&renderer->shaders.tex_content_rgbx)
+      && ensure_tex_program(&renderer->shaders.tex_content_effects_rgbx);
+}
+
+// Draws finished glass, and the window over it in the same draw where both show (fx_render_blur_pass_options.content).
+static void render_glass_with_content(
+    struct fx_gles_render_pass* pass, const struct fx_render_blur_pass_options* fx_options,
+    const struct fx_render_texture_options* glass
+) {
+  const struct fx_render_texture_options* window = fx_options->content;
+  pixman_region32_t both;
+  pixman_region32_init(&both);
+  if (window != NULL && glass_takes_content(pass, glass, window)) {
+    pixman_region32_intersect(&both, glass->base.clip, window->base.clip);
+  }
+  if (!pixman_region32_not_empty(&both)
+      || (window->base.wait_timeline != NULL
+          && !fx_render_pass_wait_timeline(pass, window->base.wait_timeline, window->base.wait_point))) {
+    pixman_region32_fini(&both);
+    fx_render_pass_add_texture(pass, glass);
+    return;
+  }
+  const float within =
+      wlr_render_texture_options_get_alpha(&window->base) / wlr_render_texture_options_get_alpha(&glass->base);
+  struct fx_render_texture_options content = *window;
+  content.base.alpha = &within;
+  struct fx_render_texture_options part = *glass;
+  part.base.clip = &both;
+  part.content = &content;
+  fx_render_pass_add_texture(pass, &part);
+  pixman_region32_union(fx_options->content_drawn, fx_options->content_drawn, &both);
+
+  pixman_region32_t rest;
+  pixman_region32_init(&rest);
+  pixman_region32_subtract(&rest, glass->base.clip, &both);
+  if (pixman_region32_not_empty(&rest)) {
+    part = *glass;
+    part.base.clip = &rest;
+    fx_render_pass_add_texture(pass, &part);
+  }
+  pixman_region32_fini(&rest);
+  pixman_region32_fini(&both);
+}
+
 void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_blur_pass_options* fx_options) {
   if (pass->fx_offscreen_buffers == NULL) {
     wlr_log(WLR_ERROR, "FX Pass offscreen buffers not initialized. Skipping blur...");
@@ -5499,7 +5636,11 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
         tex_options->base.alpha = &opaque;
       }
     }
-    fx_render_pass_add_texture(pass, tex_options);
+    if (source == NULL && !masked) {
+      render_glass_with_content(pass, fx_options, tex_options);
+    } else {
+      fx_render_pass_add_texture(pass, tex_options);
+    }
     if (source != NULL) {
       wlr_texture_destroy(source);
       tex_options->source_texture = NULL;

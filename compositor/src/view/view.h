@@ -803,6 +803,8 @@ namespace andromeda {
     [[nodiscard]] FadeFacts fadeFacts() const;
     [[nodiscard]] bool fadeComposited() const;
     [[nodiscard]] bool fadeInPlace() const;
+    // Whether every output that shows the window can draw `surface` and the glass behind it at once.
+    [[nodiscard]] bool joinsGlass(wlr_surface* surface) const;
     [[nodiscard]] float opacityWithoutFade() const;
     [[nodiscard]] bool shapeCoversSurface() const;
     [[nodiscard]] bool contentOpaque() const;

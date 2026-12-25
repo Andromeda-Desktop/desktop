@@ -1449,6 +1449,12 @@ void wlr_scene_buffer_set_primaries(struct wlr_scene_buffer* scene_buffer, enum 
 
 void wlr_scene_buffer_set_luminance_multiplier(struct wlr_scene_buffer* scene_buffer, float multiplier);
 
+/**
+ * Whether one draw on this output can make the window with the glass right behind it: neither the window's texels nor
+ * the output's need a colour conversion, and the window is not a crop.
+ */
+bool wlr_scene_buffer_joins_glass(const struct wlr_scene_buffer* window, const struct wlr_scene_output* output);
+
 /** NULL removes custom coordinates and restores the buffer's named primaries. */
 void wlr_scene_buffer_set_custom_primaries(
     struct wlr_scene_buffer* scene_buffer, const struct wlr_color_primaries* primaries

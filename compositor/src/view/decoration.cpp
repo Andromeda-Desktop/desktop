@@ -217,10 +217,11 @@ namespace andromeda {
     return options;
   }
 
-  bool ViewDecoration::glassBehindContent(
-      wlr_surface* surface, const wlr_box& geometry, const pixman_region32_t* clientRegion
+  bool ViewDecoration::glassApartFromContent(
+      wlr_surface* surface, const wlr_box& geometry, const pixman_region32_t* clientRegion, bool joins
   ) const {
-    return m_blur.wanted(contentBlurOptions(clientRegion), 1.0F, surface, geometry);
+    const SurfaceBlurOptions options = contentBlurOptions(clientRegion);
+    return m_blur.wanted(options, 1.0F, surface, geometry) && (!joins || !m_blur.joinsContent(options));
   }
 
   void ViewDecoration::updateBlur(
