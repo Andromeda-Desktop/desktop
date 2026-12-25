@@ -171,7 +171,7 @@ namespace desk::motion {
       vel = env * (v0 * coshVal + (x0 * wd - beta * c2) * sinhVal);
     }
 
-    if (std::abs(posOffset) < 1e-4 && std::abs(vel) < 1e-4) {
+    if (std::hypot(posOffset, vel / w0) < kSpringSettleEpsilon) {
       if (outVelocity != nullptr) {
         *outVelocity = 0.0;
       }

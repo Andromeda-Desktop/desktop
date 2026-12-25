@@ -3582,10 +3582,8 @@ bool PanelManager::startPiecesClose() {
   }
   m_closeMotion = CloseMotion::Pieces;
   pourPieces(false);
-  // The surface goes when the close spring settles; it runs beside the pieces so a rebuilt piece cannot hold it open.
-  m_closeEnd = m_animations->animateSpring(
-      1.0F, 0.0F, Style::spring(Tokens::springClose), [](float) {}, closeEnd(), m_sceneRoot.get()
-  );
+  // The surface goes once its pieces have faded; the spring runs beside them so a rebuilt piece cannot hold it open.
+  m_closeEnd = m_animations->animateSpring(1.0F, 0.0F, fadeSpring(false), [](float) {}, closeEnd(), m_sceneRoot.get());
   return true;
 }
 
@@ -3862,18 +3860,19 @@ bool PanelManager::startScaleOpen(ScaleFrom from, ScaleOpenFade fade) {
 bool PanelManager::startDetachedScaleClose() {
   using Property = DskSurfaceClient::Property;
   using Curve = DskSurfaceClient::Curve;
+  using EndReason = DskSurfaceClient::EndReason;
   if (m_dsk == nullptr) {
     return false;
   }
   m_closeMotion = CloseMotion::Scale;
   // A sheet whose pieces are gone (a detail page) has no shape to return to: it shrinks in place (rulebook 7.5).
   const ScaleFrom to = m_scaleFrom.value_or(ScaleFrom{kScaleOpenFrom, detachedScaleShift(kScaleOpenFrom)});
-  m_dsk->animate(Property::Opacity, Curve::SpringEffectsFast, {0.0, 0.0, 0.0, 0.0});
   m_dsk->animate(Property::Translate, Curve::SpringClose, to.shift);
   m_dsk->animate(Property::Scale, Curve::SpringClose, {to.scale, 0.0, 0.0, 0.0});
-  m_closeEnd = m_animations->animateSpring(
-      1.0F, 0.0F, Style::spring(Tokens::springClose), [](float) {}, closeEnd(), m_sceneRoot.get()
-  );
+  // The surface goes once it has faded: the rest of the way back shows nothing.
+  m_dsk->animate(Property::Opacity, Curve::SpringEffectsFast, {0.0, 0.0, 0.0, 0.0}, [end = closeEnd()](EndReason) {
+    end();
+  });
   return true;
 }
 

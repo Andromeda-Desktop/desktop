@@ -1097,7 +1097,7 @@ namespace andromeda {
       }
     }
     if (Output* out = m_inks.animating() ? output() : nullptr) {
-      out->requestFrame();
+      out->requestTick();
     }
   }
 
@@ -1219,7 +1219,6 @@ namespace andromeda {
       return role && (glass::followsBackdrop(role->from) || glass::followsBackdrop(role->to));
     };
     bool frontInkFollows = inkFollows(m_role);
-    applyDskGlass(m_blur, m_glass, look);
     if (state != nullptr) {
       const auto& c = state->motion.value(SurfaceMotion::Property::Clip);
       const double scale = shownScale(state->motion, m_layerSurface->surface);
@@ -1459,7 +1458,6 @@ namespace andromeda {
       m_glass = first.glass;
       frontInkFollows = inkFollows(first.role);
       look = first.look;
-      applyDskGlass(m_blur, m_glass, look);
     } else if (m_rule.blur.value_or(true) && dskClip
                && (clipGlass || (region != nullptr && dskClipRounded && pixman_region32_not_empty(region)))) {
       // The clip and its corner radius are the exact shape; a client region is a pixel staircase that shows past the
@@ -1548,6 +1546,8 @@ namespace andromeda {
       }
     }
     m_blurOpacity = firstShapeBlur == 1 && !m_shapeMaterials.empty() ? m_shapeMaterials.front().opacity : 1.0F;
+    // Once per update: the scene redraws the glass for each value it gets, also when the last one is the old one again.
+    applyDskGlass(m_blur, m_glass, look);
     m_blur.setAlpha(m_glassAlpha * m_blurOpacity);
     m_blur.setMerge(merges.empty() ? std::vector<SurfaceBlur::MergedShape>{} : merges.front(), mergeReach);
     m_blur.setContentScale(static_cast<float>(motionScale));
@@ -1812,7 +1812,7 @@ namespace andromeda {
       applySurfaceMotion();
       applyFadeAlpha();
       if (Output* out = hasActiveAnimations() ? output() : nullptr) {
-        out->requestFrame();
+        out->requestTick();
       }
     }
     if (m_layerSurface->initial_commit) {

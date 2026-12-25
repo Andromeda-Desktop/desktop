@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # A static screen commits nothing, so panel self-refresh can stay on: with a panel, two tiled windows after a focus
-# change, and a game redrawing on a hidden workspace, the output makes no commit over three seconds once settled.
+# change, a window that draws nothing and only asks for its next frame callback, and a game redrawing on a hidden
+# workspace, the output makes no commit over three seconds once settled, and the callbacks still come once per refresh.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
 
@@ -21,6 +22,8 @@ for title in static-a static-b; do
   "$WINDOW_CLIENT" "$title" > "$ANDROMEDA_RUNTIME_DIR/$title.log" 2>&1 &
   await_events "$ANDROMEDA_RUNTIME_DIR/$title.log" mapped 1 "$title"
 done
+CALLBACK_ONLY=1 "$BACKGROUND_CLIENT" waiting > "$ANDROMEDA_RUNTIME_DIR/waiting.log" 2>&1 &
+await_events "$ANDROMEDA_RUNTIME_DIR/waiting.log" mapped 1 "the waiting window"
 "$ANDROMEDA" msg window-focus-left > /dev/null
 "$ANDROMEDA" settle
 game_workspace=$("$ANDROMEDA" windows --json | jq -r '.[] | select(.title == "hidden-game") | .workspace')
@@ -30,12 +33,14 @@ if [[ $game_workspace == $("$ANDROMEDA" windows --json | jq -r '.[] | select(.ti
 fi
 
 commits() { "$ANDROMEDA" output-commits --json | jq -r '."HEADLESS-1" // .ok."HEADLESS-1"'; }
-game_frames() { events "$ANDROMEDA_RUNTIME_DIR/game.log" frame; }
+frames() { events "$ANDROMEDA_RUNTIME_DIR/$1.log" frame; }
 before=$(commits)
-game_before=$(game_frames)
+game_before=$(frames game)
+waiting_before=$(frames waiting)
 sleep "$WINDOW_SECONDS" # real time: nothing may commit within the window
 idle=$(($(commits) - before))
-game=$(($(game_frames) - game_before))
+game=$(($(frames game) - game_before))
+waiting=$(($(frames waiting) - waiting_before))
 if ((idle != 0)); then
   echo "a static screen committed $idle times in $WINDOW_SECONDS s"
   exit 1
@@ -44,5 +49,9 @@ if ((game < WINDOW_SECONDS * 5)); then
   echo "the hidden game stopped redrawing ($game frames), so the window proves nothing about it"
   exit 1
 fi
+if ((waiting < WINDOW_SECONDS * 30 || waiting > WINDOW_SECONDS * 65)); then
+  echo "the waiting window got $waiting frame callbacks in $WINDOW_SECONDS s, not one per refresh"
+  exit 1
+fi
 
-echo "static screen: 0 commits in $WINDOW_SECONDS s while a hidden game drew $game frames"
+echo "static screen: 0 commits in $WINDOW_SECONDS s while a hidden game drew $game frames and a window got $waiting callbacks"
