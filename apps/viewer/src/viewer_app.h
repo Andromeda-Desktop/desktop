@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/desk_app.h"
+#include "page_text.h"
 
 #include <filesystem>
 #include <map>
@@ -41,6 +42,10 @@ namespace viewer {
 
     std::unique_ptr<desk::FileChooser> m_chooser;
     std::unique_ptr<LinkShare> m_linkShare; // null without a session bus
+    // Text in pictures, shared by every document; before the windows, whose readers use it.
+    std::unique_ptr<picture_text::Client> m_textClient;
+    std::unique_ptr<picture_text::SettingsFollower> m_textSettings;
+    TextShared m_text;
 
     std::map<AppWindow*, std::unique_ptr<ViewerTabs>> m_windows;
   };

@@ -73,6 +73,10 @@
     "draw": "Draw",
     "sign": "Sign"
   },
+  "text": {
+    "show": "Show Text",
+    "copy-all": "Copy All Text"
+  },
   "note": {
     "hint": "Return adds · Esc cancels"
   },

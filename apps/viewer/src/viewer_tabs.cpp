@@ -48,8 +48,8 @@ namespace viewer {
 
   } // namespace
 
-  ViewerTabs::ViewerTabs(AppLoop& loop, AppWindow& window, StateStore& state)
-      : m_loop(loop), m_window(window), m_state(state), m_split(window, splitCallbacks()) {
+  ViewerTabs::ViewerTabs(AppLoop& loop, AppWindow& window, StateStore& state, TextShared& text)
+      : m_loop(loop), m_window(window), m_state(state), m_text(text), m_split(window, splitCallbacks()) {
     // A job that ends gives its room to the other shown documents' queues.
     m_budget.released = [this](ViewerWindow* from) {
       DeferredCall::callLater([this, from, alive = std::weak_ptr<bool>(m_alive)] {
@@ -191,7 +191,7 @@ namespace viewer {
   }
 
   std::uint64_t ViewerTabs::add(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group) {
-    auto tab = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget);
+    auto tab = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget, m_text);
     const std::uint64_t id = m_nextId++;
     tab->setTitleChanged([this] { updateTitle(); });
     tab->setRebuild([this, id](unsigned parts) { schedulePane(id, parts); });
@@ -206,6 +206,12 @@ namespace viewer {
     m_set.apply(tab_event::Open{id});
     changed();
     return id;
+  }
+
+  void ViewerTabs::textSettingsChanged() {
+    for (auto& [id, doc] : m_docs) {
+      doc->textSettingsChanged();
+    }
   }
 
   ViewerWindow* ViewerTabs::active() const {
@@ -624,7 +630,7 @@ namespace viewer {
       m_slot = nullptr;
       m_split.reset();
       if (!m_blank) {
-        m_blank = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget);
+        m_blank = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget, m_text);
       }
       return m_blank->build(renderer, width, height);
     }
