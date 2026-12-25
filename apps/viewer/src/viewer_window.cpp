@@ -2938,9 +2938,15 @@ namespace viewer {
       x = area.x0 * zoom - gap - w;
     }
     card->layout(renderer); // its text sets its height, and the page clips it
-    float y = beside ? area.y0 * zoom : area.y1 * zoom + gap;
-    if (!beside && y + card->height() > pageHeight) {
-      y = area.y0 * zoom - gap - card->height();
+    // Inside the part of the page in view: a mark at the lower edge gets its comment above it.
+    const float top = m_scroll != nullptr ? std::max(0.0F, m_scroll->scrollOffset() - m_model.pageBox(m_comment->page).y0) : 0.0F;
+    const float bottom = m_scroll != nullptr
+        ? std::min(pageHeight, m_scroll->scrollOffset() + m_scroll->height() - m_model.pageBox(m_comment->page).y0 - gap)
+        : pageHeight;
+    float y = beside ? std::min(area.y0 * zoom, bottom - card->height()) : area.y1 * zoom + gap;
+    if (const float above = area.y0 * zoom - gap - card->height();
+        !beside && y + card->height() > bottom && (above >= top || y + card->height() > pageHeight)) {
+      y = above;
     }
     card->setPosition(std::clamp(x, 0.0F, std::max(0.0F, pageWidth - w)),
                       std::clamp(y, 0.0F, std::max(0.0F, pageHeight - card->height())));
