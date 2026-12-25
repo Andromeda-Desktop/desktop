@@ -1410,7 +1410,8 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
     applyIdleDim(IdleDimSource::Idle, false);
     return true;
   case IdleActionKind::Suspend:
-    m_sessionActionRunner.requestSuspend();
+    // Only a rule with lock_before_suspend = false stays a plain suspend (normalizeIdleBehaviorAction).
+    m_sessionActionRunner.requestSuspendWithoutLock();
     return true;
   case IdleActionKind::LockAndSuspend:
     if (!m_configService.isLockScreenEnabled()) {
