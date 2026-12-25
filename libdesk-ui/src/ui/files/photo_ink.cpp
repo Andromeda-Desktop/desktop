@@ -157,6 +157,7 @@ void PhotoInk::setMode(Mode mode) {
     pick(-1);
   }
   m_mode = mode;
+  setHitTestVisible(mode != Mode::Off); // it lies over the crop's corners
   m_area->setEnabled(mode != Mode::Off);
   m_area->setVisible(mode != Mode::Off);
   m_area->setCursorShape(CursorShape::Crosshair);
