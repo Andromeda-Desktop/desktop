@@ -139,8 +139,8 @@ poll_for 10 behind || fail "\"+N\" does not hold the rest of thirteen apps, the 
 more=$("$NOCTALIA" msg dock-apps | grep "^+")
 hidden=$(cut -d"|" -f1 <<< "$more" | tr -d +)
 read -r mx my <<< "$(at "+$hidden")"
-# The place is 32 wide, the pill ends 5 after it, and the stats before the clock start at 432 with two values.
-(( mx + 16 + 5 <= 432 - 8 )) || fail "the pill reaches the pills beside the clock ($mx)"
+# The place is 32 wide, the pill ends 5 after it, and the pill before the clock starts at 392 at the latest.
+(( mx + 16 + 5 <= 392 - 8 )) || fail "the pill reaches the pills beside the clock ($mx)"
 [[ $(at win-a) == "$first" ]] || fail "win-a moved when the pill filled up"
 shot many
 
@@ -214,7 +214,7 @@ for EDGE in bottom top; do
   export EDGE
   place=auto; [[ $EDGE == top ]] && place=panel
   cp "$RUNTIME/base.toml" "$CONFIG"
-  printf '\n[bar.default]\nposition = "%s"\n\n[weather]\nenabled = false\n\n[desktop_icons]\nenabled = true\n\n[dock]\nenabled = true\nplace = "%s"\npinned = ["dropcatch"]\n\n[widget.stats]\nvalues = ["cpu", "memory"]\n' \
+  printf '\n[bar.default]\nposition = "%s"\n\n[weather]\nenabled = false\n\n[desktop_icons]\nenabled = true\n\n[dock]\nenabled = true\nplace = "%s"\npinned = ["dropcatch"]\n' \
     "$EDGE" "$place" >> "$CONFIG"
   with_noctalia 'source "$CHECKS"'
   echo "PASS a panel at the $EDGE"
