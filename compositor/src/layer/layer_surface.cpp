@@ -886,6 +886,7 @@ namespace andromeda {
     wlr_seat_keyboard_end_grab(seat);
 
     // Give the layer seat keyboard focus so clients (e.g. Noctalia) receive Escape.
+    m_server->layerTakesSeat();
     m_server->notifyKeyboardEnter(surface);
     m_server->refreshOutputPolicies();
   }
@@ -899,6 +900,7 @@ namespace andromeda {
     }
 
     // focus() would end the popup's keyboard grab, and wlroots answers that by dismissing the popup. Enter past it.
+    m_server->layerTakesSeat();
     m_server->notifyKeyboardEnter(m_layerSurface->surface, Server::KeyboardGrab::Bypass);
     m_server->refreshOutputPolicies();
   }
