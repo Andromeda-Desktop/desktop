@@ -1,0 +1,19 @@
+--- a/xwayland/xwm.c
++++ b/xwayland/xwm.c
+@@ -1410,6 +1410,16 @@
+ 		return;
+ 	}
+ 
++	// A program sets the state it wants to open in before it maps the window. When that came before our event mask on
++	// the window, no property event told us, and the state we write on map would replace it: a game that opens
++	// fullscreen would open as a window.
++	xcb_get_property_reply_t *reply = xcb_get_property_reply(xwm->xcb_conn,
++		get_property(xwm, ev->window, xwm->atoms[NET_WM_STATE]), NULL);
++	if (reply != NULL) {
++		read_surface_property(xwm, xsurface, xwm->atoms[NET_WM_STATE], reply);
++		free(reply);
++	}
++
+ 	wl_signal_emit_mutable(&xsurface->events.map_request, NULL);
+ 	xcb_map_window(xwm->xcb_conn, ev->window);
+ }
