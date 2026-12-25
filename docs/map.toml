@@ -346,7 +346,7 @@ build = "shell"
 name = "dock in the panel"
 keywords = ["dock pill", "dock in the panel", "apps in the bar", "+N", "trash in the bar"]
 module = "shell"
-entry = ["shell/src/config/dock_panel.h", "shell/src/shell/bar/widgets/taskbar_widget.cpp", "shell/src/shell/bar/widgets/dock_more_popup.cpp", "shell/src/shell/bar/widgets/dock_trash_widget.cpp"]
+entry = ["shell/src/config/dock_panel.h", "shell/src/shell/bar/widgets/taskbar_widget.cpp", "shell/src/shell/bar/widgets/dock_more_popup.cpp", "shell/src/shell/bar/widgets/dock_trash_widget.cpp", "shell/src/shell/bar/widgets/app_menu_rows.h"]
 test = "tests/e2e/dock_in_panel.sh"
 build = "shell"
 
@@ -753,6 +753,33 @@ entry = ["shell/src/shell/polkit/polkit_panel.cpp", "shell/src/shell/polkit/polk
 test = "tests/e2e/face_polkit.sh"
 build = "shell"
 notes = "The polkit backend is in system/crates/andromeda-system/src/polkit.rs."
+
+[[feature]]
+name = "vpn sign-in"
+keywords = ["vpn", "vpn password", "vpn code", "secret agent", "openvpn", "wireguard"]
+module = "shell"
+entry = ["shell/src/shell/network/vpn_prompt_panel.cpp", "libdesk-system/src/dbus/network/network_secret_agent.cpp", "libdesk-system/src/dbus/network/nm_vpn_activation.cpp"]
+test = "tests/e2e/vpn_sign_in.sh"
+build = "shell"
+notes = "NetworkManager asks the secret agent; nm_vpn_secrets.cpp says which fields. NmVpnActivation follows a connect to its end and names the reason of a failure."
+
+[[feature]]
+name = "vpn files"
+keywords = ["vpn import", "wireguard config", "conf", "ovpn", "openvpn import", "check vpn"]
+module = "libdesk"
+entry = ["libdesk-system/src/dbus/network/vpn_read.h", "libdesk-system/src/dbus/network/vpn_setup.h"]
+test = "shell/tests/vpn_files_test.cpp"
+build = "shell"
+notes = "vpn_read makes a VpnDraft from a file, text or a code: wireguard_config reads WireGuard, openvpn_config cleans an OpenVPN file for NetworkManager's importer, which runs in a process of its own (`andromeda-shell vpn-import`). NmVpnSetup connects a draft before it is saved."
+
+[[feature]]
+name = "vpn drops"
+keywords = ["vpn dropped", "vpn disconnected", "turn on by itself", "always-on vpn", "open wi-fi"]
+module = "libdesk"
+entry = ["libdesk-system/src/dbus/network/vpn_keeper.h", "libdesk-system/src/dbus/network/vpn_notes.h"]
+test = "shell/tests/vpn_keeper_test.cpp"
+build = "shell"
+notes = "VpnKeeper turns VPNs on by their rule and brings back one that ended without the user. The rule is in vpn_notes, a file beside the VPN's certificates, because netplan drops what is put into NetworkManager's own profile."
 
 [[feature]]
 name = "clipboard"

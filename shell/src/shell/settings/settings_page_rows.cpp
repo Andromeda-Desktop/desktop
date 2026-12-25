@@ -160,7 +160,9 @@ namespace settings::page_rows {
     card.addChild(std::move(r));
   }
 
-  Flex* addTwoLineRow(Flex& card, std::string_view glyph, std::string title, std::string subtitle, float scale) {
+  Flex* addTwoLineRow(
+      Flex& card, std::string_view glyph, std::string title, std::string subtitle, float scale, int subtitleLines
+  ) {
     auto r = row(scale);
     r->setGap(Style::spaceMd * scale);
     r->setMinHeight(Tokens::sizeRowTwo * scale);
@@ -172,7 +174,7 @@ namespace settings::page_rows {
                               .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
     if (!subtitle.empty()) {
       text->addChild(ui::label({.text = std::move(subtitle), .fontSize = Tokens::typeFootnote.size * scale,
-                                .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1}));
+                                .color = colorSpecFromRole(ColorRole::Label2), .maxLines = subtitleLines}));
     }
     r->addChild(std::move(text));
     return static_cast<Flex*>(card.addChild(std::move(r)));
