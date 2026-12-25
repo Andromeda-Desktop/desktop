@@ -2899,6 +2899,18 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <td>thick glass, r 20, p 4, w 256, E3; 8 above the session button, right-aligned with it; items h 36, r 16 (R7), p 0 / 12, symbol 16, g 12, body label_1; current item = fill_2. Sleep, Restart, Shut down; no Log out</td>
 </tr>
 <tr>
+<td>switch user</td>
+<td>only with another account: a pill for one person, h 48, regular glass, left 24, bottom 24, p 8; avatar 32, g 10, name headline over footnote label_2 "Logged in"; with more people a button h 32 on fill_2 at its end, "N more" and a chevron. A press on the person switches</td>
+</tr>
+<tr>
+<td>people list</td>
+<td>opens over the pill: thick glass, r 20, p 4, w 280, 8 above it, left-aligned with it; rows h 44, r 16, avatar 28, g 12, name headline, "Logged in" footnote label_2 at the end; logged-in people first, then the most recent; five rows, then it scrolls. The power menu shows the same person and list in its own materials</td>
+</tr>
+<tr>
+<td>avatar without a picture</td>
+<td>one flat colour per account, by its number (<code>component.person.color_*</code>), white initial, no gradient; a success dot with a 2 px rim marks who is logged in</td>
+</tr>
+<tr>
 <td>inhibitor alert</td>
 <td>§9.10 alert, title-3 "Shut down anyway?" / "Restart anyway?", body "An app is preventing shutdown. Unsaved work in open apps is lost."; names no app while locked; Cancel (regular, default) + destructive capsule</td>
 </tr>
@@ -3078,8 +3090,8 @@ the name shows on hover. A detail page Grows from its tile at the tile radius; n
 </tr>
 <tr>
 <td>VPN</td>
-<td>the running VPN's name, "+1" with more, "Connecting..." / "Off"</td>
-<td>a switch per VPN; the control shows once a VPN is set up and turns the last used one on</td>
+<td>the running VPN's name, "+1" with more, "Connecting..." / "Off", "Disconnected" once one drops</td>
+<td>a switch per VPN, with "Connected", "Disconnected" or "Did not connect" under its name; the control shows once a VPN is set up and turns the last used one on</td>
 </tr>
 <tr>
 <td>Caffeine</td>
