@@ -504,6 +504,15 @@ test = "tests/e2e/launcher_launch.sh"
 build = "shell"
 
 [[feature]]
+name = "live cards with controls (reading aloud, voice typing, copied text)"
+keywords = ["speech card", "reading aloud", "transport", "copied text", "live activity", "clock"]
+module = "shell"
+entry = ["shell/src/app/application_services.cpp", "shell/src/shell/live_activity/live_activity.h", "shell/src/shell/live_activity/live_activity_island.cpp"]
+test = "tests/e2e/speech_card.sh"
+build = "shell"
+notes = "LiveActivity::card: such a thing stays under the clock beside live places, and no place repeats it. tests/e2e/mock_speech.py stands in for org.andromeda.Speech1."
+
+[[feature]]
 name = "progress under app icons"
 keywords = ["progress", "app icon", "dock", "taskbar", "launcher entry", "download progress"]
 module = "shell"

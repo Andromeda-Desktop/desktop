@@ -36,7 +36,7 @@ namespace settings {
       std::string_view needs = {};  // the switch without which it has nothing to change
       bool plain = false;           // the label alone says what it does
       std::string_view amount = {}; // on, this row stands in the same piece: how long, how fast, how large
-      std::string_view low = {};    // what the ends of that amount mean
+      std::string_view low = {};    // what the ends of that amount, or of its own slider, mean
       std::string_view high = {};
       double most = 0.0; // shortens its range
     };
@@ -53,15 +53,15 @@ namespace settings {
         {.key = ".zoom_pointer", .label = "zoom-pointer", .needs = ".zoom", .plain = true},
         {.key = ".zoom_follow_caret", .label = "zoom-caret", .needs = ".zoom", .plain = true},
         {.key = ".zoom_follow_focus", .label = "zoom-focus", .needs = ".zoom", .plain = true},
-        {.key = ".large_text"},
-        {.key = ".screen_reader"},
+        {.key = ".large_text", .label = "large-text"},
+        {.key = ".screen_reader", .label = "screen-reader"},
         {.key = "accessibility.read_voice", .label = "voice"},
-        {.key = "accessibility.read_rate", .label = "voice-speed"},
+        {.key = "accessibility.read_rate", .label = "voice-speed", .low = "slow", .high = "fast"},
     });
     constexpr auto kHear = std::to_array<Place>({
         {.key = "accessibility.mono_audio", .label = "mono"},
         {.key = "accessibility.flash_screen_on_alerts", .label = "flash"},
-        {.key = kCaptions},
+        {.key = kCaptions, .label = "captions"},
         {.key = "accessibility.captions_source", .label = "captions-source", .needs = kCaptions},
         {.key = "accessibility.captions_size", .label = "captions-size", .needs = kCaptions},
         {.key = "accessibility.captions_in_screenshots", .label = "captions-shots", .needs = kCaptions},
@@ -111,7 +111,14 @@ namespace settings {
         return both;
       };
       if (std::holds_alternative<SliderSetting>(row.control)) {
-        page.amount(group, &row, std::move(title));
+        if (place.low.empty()) {
+          page.amount(group, &row, std::move(title));
+        } else {
+          page.amount(
+              group, &row, std::move(title), pieces::amountWord(text(place.low), scale),
+              pieces::amountWord(text(place.high), scale)
+          );
+        }
         return;
       }
       auto control = page.factory().makeEntryControl(row);

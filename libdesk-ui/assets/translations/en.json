@@ -3769,6 +3769,7 @@
     },
     "accessibility-page": {
       "bounce": "Bounce keys",
+      "captions": "Live captions",
       "captions-shots": "Captions in screenshots",
       "captions-size": "Captions text size",
       "captions-source": "Captions listen to",
@@ -3780,6 +3781,7 @@
       "hover": "Hover to click",
       "language-of": "Language: {name}",
       "large": "Large",
+      "large-text": "Large text under the pointer",
       "mono": "Mono sound",
       "more": "More",
       "mouse-keys": "Mouse keys",
@@ -3789,6 +3791,7 @@
       "screen-keys-look": "Its look",
       "screen-keys-size": "Its size",
       "screen-keys-open": "Open it by itself",
+      "screen-reader": "Screen reader",
       "see": "Seeing",
       "shift": "Shift shortcuts",
       "slow": "Slow",
