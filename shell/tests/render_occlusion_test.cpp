@@ -14,6 +14,7 @@
 #include <memory>
 #include <print>
 #include <random>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -255,6 +256,77 @@ namespace {
     target.resize(kSize, kSize);
   }
 
+  // A binary parent clip is applied to a composed child, not multiplied into
+  // every child's alpha. Additional contained ancestors must not drop the outer
+  // mask. Exercise the actual RenderContext entrypoint, including offscreen FBOs.
+  void regressionClips(RenderContext& context, RenderTarget& target) {
+    auto scene = [](bool overlap, int depth) {
+      auto root = std::make_unique<Node>();
+      root->setSize(kSize, kSize);
+      Node* parent = root.get();
+      for (int i = 0; i < depth; ++i) {
+        auto group = std::make_unique<Node>();
+        group->setPosition(i == 0 ? 40.0F : 0.0F, i == 0 ? 40.0F : 0.0F);
+        group->setSize(192.0F, 128.0F);
+        group->setClipChildren(true);
+        group->setClipRadii(Radii(i == 0 ? 32.0F : 1.0F));
+        Node* next = group.get();
+        parent->addChild(std::move(group));
+        parent = next;
+      }
+      auto add = [&](Color color) {
+        auto rect = std::make_unique<RectNode>();
+        rect->setPosition(-4.0F, -4.0F);
+        rect->setSize(200.0F, 136.0F);
+        rect->setStyle(RoundedRectStyle{.fill = color, .softness = 0.0F});
+        parent->addChild(std::move(rect));
+      };
+      if (overlap) add(rgba(1, 0, 0, 1));
+      add(rgba(0, 0, 1, 1));
+      return root;
+    };
+    auto pixels = [&](bool overlap, int depth) {
+      auto root = scene(overlap, depth);
+      target.forgetPixels();
+      return render(context, target, *root);
+    };
+    const auto outer = pixels(false, 1);
+    TEST_CHECK(outer == pixels(true, 1));
+    TEST_CHECK(outer == pixels(false, 4));
+    TEST_CHECK(outer == pixels(true, 4));
+    TEST_CHECK(outer == pixels(true, 8));
+  }
+
+  // An inward-rounded interior can invert when a positive scale is tiny.
+  // Its source rect plus padding misses at least one axis of every pixel center.
+  // Test full repaint and a normal -> collapsed -> normal damage repaint.
+  void regressionCollapsedInterior(RenderContext& context, RenderTarget& partial, RenderTarget& full) {
+    Node empty;
+    empty.setSize(kSize, kSize);
+    full.forgetPixels();
+    const auto transparent = render(context, full, empty);
+    for (const auto& [sx, sy] : {std::pair{0.004F, 0.004F}, std::pair{0.004F, 1.0F}, std::pair{1.0F, 0.004F}}) {
+      Node root;
+      root.setSize(kSize, kSize);
+      auto rect = std::make_unique<RectNode>();
+      rect->setPosition(0.05F, 0.05F);
+      rect->setSize(64.0F, 64.0F);
+      rect->setTransformOrigin(0.0F, 0.0F);
+      rect->setStyle(RoundedRectStyle{.fill = rgba(1, 0, 0, 1), .radius = Radii(4.0F), .softness = 0.0F});
+      RectNode* item = rect.get();
+      root.addChild(std::move(rect));
+      partial.forgetPixels();
+      const auto before = render(context, partial, root);
+      TEST_CHECK(before != transparent);
+      item->setScale(sx, sy);
+      TEST_CHECK(render(context, partial, root) == transparent);
+      full.forgetPixels();
+      TEST_CHECK(render(context, full, root) == transparent);
+      item->setScale(1.0F);
+      TEST_CHECK(render(context, partial, root) == before);
+    }
+  }
+
 } // namespace
 
 // The same seed and edit count always give the same scene.
@@ -278,6 +350,9 @@ int main() {
   prepare(context, partial);
   RenderTarget full;
   prepare(context, full);
+
+  regressionClips(context, full);
+  regressionCollapsedInterior(context, partial, full);
 
   std::unique_ptr<Scene> reference;
   std::unique_ptr<Scene> current;
