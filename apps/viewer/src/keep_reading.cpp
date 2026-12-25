@@ -33,15 +33,16 @@ namespace viewer {
     constexpr Logger kLog("viewer");
     constexpr float kCoverWidth = 114.0F;
     constexpr float kCoverHeight = 155.0F;
-    constexpr float kLabelGap = Tokens::spaceP12;
-    constexpr float kRowHeight = kCoverHeight + kLabelGap + Tokens::typeBody.line + Tokens::typeFootnote.line;
-    constexpr float kInset = Tokens::spaceP24;
-    constexpr float kColumnGap = Tokens::spaceP48;
-    constexpr float kRowGap = Tokens::spaceP40;
+    constexpr const float& kLabelGap = Tokens::spaceP12;
+    constexpr const float& kInset = Tokens::spaceP24;
+    constexpr const float& kColumnGap = Tokens::spaceP48;
+    constexpr const float& kRowGap = Tokens::spaceP40;
     constexpr float kLine = 3.0F;
     constexpr float kRing = 2.0F;
     constexpr float kPaperAspect = 210.0F / 297.0F; // A4, until the page is known
     constexpr int kPicturePx = 384;                 // the long edge, for a cover at twice its size
+
+    float rowHeight() { return kCoverHeight + kLabelGap + Tokens::typeBody.line + Tokens::typeFootnote.line; }
 
     std::string whenRead(std::int64_t time) {
       const auto then = static_cast<std::time_t>(time);
@@ -102,7 +103,7 @@ namespace viewer {
     const float header = Tokens::sizeControlM * s;
     const float top = inset + header + Tokens::spaceP24 * s;
     const float room = width - 2.0F * inset;
-    const CoverGrid grid = CoverGrid::fit(room, height - top - inset, kCoverWidth * s, kRowHeight * s, kColumnGap * s, kRowGap * s);
+    const CoverGrid grid = CoverGrid::fit(room, height - top - inset, kCoverWidth * s, rowHeight() * s, kColumnGap * s, kRowGap * s);
 
     auto root = ui::node({.width = width, .height = height});
     auto bar = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s, .width = room, .height = header});
@@ -122,7 +123,7 @@ namespace viewer {
       const auto column = static_cast<float>(i % grid.columns);
       const auto row = static_cast<float>(i / grid.columns);
       const float x = inset + column * grid.step;
-      cover->setPosition(Style::rtl() ? width - x - cover->width() : x, top + row * (kRowHeight + kRowGap) * s);
+      cover->setPosition(Style::rtl() ? width - x - cover->width() : x, top + row * (rowHeight() + kRowGap) * s);
       root->addChild(std::move(cover));
     }
     kLog.info("keep reading: {} of {} documents", m_covers.size(), entries.size());
@@ -137,7 +138,7 @@ namespace viewer {
     Cover& cover = m_covers[index];
     const float radius = Style::scaledRadius(Tokens::radiusR4, s);
     auto area = ui::inputArea({.acceptedButtons = InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}), .focusable = true, .tabStop = true,
-                               .width = w, .height = kRowHeight * s});
+                               .width = w, .height = rowHeight() * s});
     Accessible& accessible = area->accessibleState();
     accessible.role = AccessibleRole::Button;
     accessible.name = cover.entry.path.stem().string();

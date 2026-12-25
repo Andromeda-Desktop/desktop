@@ -1,4 +1,5 @@
 #include "i18n/i18n.h"
+#include "shell/settings/quick_setting.h"
 #include "shell/settings/settings_content_input.h"
 #include "shell/settings/settings_content_shortcuts.h"
 #include "shell/settings/settings_pages.h"
@@ -37,22 +38,15 @@ void SettingsWindow::ensureCompositorSettings() {
 }
 
 void SettingsWindow::setCompositorSetting(const std::string& key, const std::string& value) {
-  if (m_compositorSettings != nullptr) {
-    m_shownCompositorFailure.clear();
-    m_compositorSettings->set(key, value);
-  }
+  setCompositorSettings({{key, value}});
 }
 
 void SettingsWindow::setCompositorSettings(const std::vector<std::pair<std::string, std::string>>& writes) {
-  if (m_compositorSettings == nullptr || writes.empty()) {
+  if (m_compositorSettings == nullptr || m_config == nullptr || writes.empty()) {
     return;
   }
   m_shownCompositorFailure.clear();
-  m_compositorSettings->commitBatch([&] {
-    for (const auto& [key, value] : writes) {
-      m_compositorSettings->set(key, value);
-    }
-  });
+  settings::commitCompositorWrites(*m_compositorSettings, *m_config, writes);
 }
 
 void SettingsWindow::addInputContent(

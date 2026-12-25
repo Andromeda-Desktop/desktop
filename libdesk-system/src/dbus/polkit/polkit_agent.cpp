@@ -849,7 +849,7 @@ struct PolkitAgent::Impl {
       return;
     }
     if (gainedAuthorization) {
-      kLog.info("polkit action \"{}\" authorized as {}", pending->actionId, activeUser);
+      kLog.info("polkit action \"{}\" authorized as {}", pending->actionId, Private{activeUser});
       clearPending(nullptr, {});
       return;
     }

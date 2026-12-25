@@ -86,8 +86,8 @@ with_noctalia '
   WX=$(jq .x <<< "$w"); WY=$(jq .y <<< "$w"); WW=$(jq .w <<< "$w"); WH=$(jq .h <<< "$w")
   SRC_X=$((WX + WW / 4)); SRC_Y=$((WY + WH / 2)); DROP_X=$((WX + 3 * WW / 4))
 
-  # 1. GTK app -> empty desktop (left of the window).
-  drag "$SRC_X" "$SRC_Y" $((DX + 120)) $((DY + 120))
+  # 1. GTK app -> empty desktop (left of the window), in the second row: a cell is 112 high, 16 from the edge.
+  drag "$SRC_X" "$SRC_Y" $((DX + 120)) $((DY + 16 + 112 + 36))
   wait_for "the GTK drag did not copy outside.txt to the desktop" test -f "$DESK/outside.txt"
   echo "PASS GTK app to the desktop"
 
@@ -121,6 +121,8 @@ with_noctalia '
   env DESK_FILES_GEOMETRY=1 ANDROMEDA_LOG_LEVEL=debug "$FILES" "$H/Docs" > "$OUT/files.log" 2>&1 &
   FILES_PID=$!
   wait_for "Files did not list report.txt" logged "$OUT/files.log" "geometry item report.txt "
+  # Files lists the folder before its window is on the screen.
+  wait_for "the Files window did not map" bash -c "\"$ANDROMEDA\" windows --json | jq -e \"any(.. | objects; .app_id? == \\\"dev.andromeda.Files\\\")\" > /dev/null"
   settle_shell
   f=$(win Docs)
   [[ -n $f ]] || f=$("$ANDROMEDA" windows --json | jq -c "[.. | objects | select(.app_id? == \"dev.andromeda.Files\")][0]")
@@ -136,7 +138,9 @@ with_noctalia '
   logged "$OUT/noctalia.log" "dock shown for a drag" || fail "the file drag did not show the hidden dock"
   wait_for "the dock app did not open report.txt" logged "$OUT/caught.txt" "^$H/Docs/report.txt$"
   grep -q "dock drop on dropcatch" "$OUT/noctalia.log" || fail "the dock did not log the drop"
-  wait_for "the dock did not hide after the drag" logged "$OUT/noctalia.log" "dock hides after a drag"
+  # The dock stays while the pointer rests on it after the drop, and hides once the pointer goes.
+  "$POINTER" 1280 720 move $((DX + 120)) 300 pause 100 > /dev/null
+  wait_for "the dock did not hide after the drag" logged "$OUT/noctalia.log" "dock hides after (a drag|the pointer)"
   echo "PASS Files to a dock app"
   grim "$OUT/after-dock.png"
   # Files covers the right column of icons: it closes before the stacks step.

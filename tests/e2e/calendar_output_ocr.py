@@ -6,11 +6,14 @@ import sys
 
 from PIL import Image, ImageChops, ImageFilter
 
+# The timer card under the agenda, without a timer, and the gap above it.
+TIMER_CARD = 92
+
 
 def extract_agenda(source, prefix):
     with Image.open(source) as image:
         gray = image.convert("L")
-    width, height = gray.size
+    width, height = gray.width, gray.height - TIMER_CARD
     # The taller crop includes all three rows. The shorter title column excludes
     # the top seam, which can obscure the only row of a short agenda.
     crops = {
@@ -34,7 +37,7 @@ def crop_text(ink, role):
     # The isolated runner uses a fixed width, scale and theme on both outputs.
     # Day and first event start below the fixed-height month card; the final
     # event has a fixed inset from the bottom of the fully scrolled agenda.
-    h = ink.height
+    h = ink.height - TIMER_CARD
     box = {
         "month": (17, 15, 169, 41),
         "day": (10, 334, 172, 358),
