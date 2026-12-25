@@ -64,7 +64,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
       ninja -C shell/build-debug meson-test-prereq && # what only a test needs, such as the fake NVIDIA library
       meson compile -C indexer/build &&
       for dir in apps/files apps/terminal apps/viewer apps/player libdesk-app; do meson compile -C $dir/build --ninja-args=-k0 || exit 10; done &&
-      meson compile -C andromeda-preview/build-debug && (cd system && cargo build)
+      meson compile -C andromeda-preview/build-debug && (cd system && PATH=/usr/lib/rust-1.97/bin:$PATH cargo build)
   } > /src/build.log 2>&1 || exit 10
   { meson test -C compositor/build-debug --no-rebuild --print-errorlogs
     meson test -C shell/build-debug --no-rebuild --print-errorlogs
