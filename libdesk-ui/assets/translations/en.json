@@ -1325,8 +1325,8 @@
       "others": {
         "title": "{name} is still logged in",
         "title-many": "{count} people are still logged in",
-        "body-reboot": "Sleep keeps everything open for everyone. Restarting loses what they haven't saved, and needs an administrator's password.",
-        "body-shutdown": "Sleep keeps everything open for everyone. Shutting down loses what they haven't saved, and needs an administrator's password."
+        "body-reboot": "Sleep keeps everything open for everyone. Restarting loses what they haven't saved.",
+        "body-shutdown": "Sleep keeps everything open for everyone. Shutting down loses what they haven't saved."
       },
       "an-app": "An app",
       "busy": "Asked to finish its work first",
