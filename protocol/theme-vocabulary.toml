@@ -10,7 +10,7 @@ version = 1
 roles = [
   "label_1", "label_2", "label_3", "fill_1", "fill_2", "fill_3", "separator", "stroke", "edge",
   "tint_thin", "tint_regular", "tint_thick", "solid_thin", "solid_regular", "solid_thick",
-  "accent", "accent_text", "on_accent", "danger", "danger_text", "warning", "success",
+  "accent", "accent_text", "on_accent", "danger", "danger_text", "warning", "warning_text", "success",
   "scrim", "shadow", "window", "view", "card", "header", "popover", "sidebar",
 ]
 

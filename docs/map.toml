@@ -663,6 +663,14 @@ test = "tests/e2e/launcher_clipboard_image.sh"
 build = "shell"
 
 [[feature]]
+name = "notes: quick capture"
+keywords = ["quick capture", "capture panel", "jot", "note", "super+j", "time phrase", "day note"]
+module = "shell"
+entry = ["shell/src/shell/quick_capture/quick_capture_panel.cpp", "libdesk-system/src/notes/capture.cpp", "libdesk-system/src/notes/phrase.cpp"]
+test = "shell/tests/notes_capture_test.cpp"
+build = "shell"
+
+[[feature]]
 name = "wallpaper"
 keywords = ["wallpaper", "background image", "desktop background", "shuffle"]
 module = "shell"
@@ -1389,6 +1397,15 @@ entry = ["apps/calculator/src", "apps/calculator/meson.build"]
 test = "apps/calculator/tests"
 build = "calculator"
 notes = "Entry is a directory. Own meson tree (apps/calculator/meson.build). The engine is libdesk-system/src/calculator; the shell serves it over org.andromeda.Shell1 (shell/src/calculator, shell/src/launcher/math_provider.cpp)."
+
+[[feature]]
+name = "apps: Notes"
+keywords = ["notes", "note", "notebook", "markdown notes", "key points", "checklist"]
+module = "shell"
+entry = ["apps/notes/src", "apps/notes/meson.build"]
+test = "apps/notes/tests"
+build = "notes"
+notes = "Entry is a directory. Own meson tree (apps/notes/meson.build). Files, merge and index are libdesk-system/src/notes; library.cpp owns them in the app, open_note.cpp the unsaved text, page.cpp the writing column."
 
 [[feature]]
 name = "apps: Text Editor"

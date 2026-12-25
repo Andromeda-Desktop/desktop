@@ -16,12 +16,22 @@ namespace desk::text {
   public:
     DocumentInput(std::shared_ptr<Document> document, Selection view, bool readOnly = false);
     void reveal(Selection view, std::optional<Viewport> restore = {});
+    // The caret to `byte`, its row `at` of the view's height below the top, as far as the document's ends allow.
+    void revealAt(std::size_t byte, float at) {
+      reveal({byte, byte});
+      revealCursorAfterLayout(at);
+    }
     [[nodiscard]] Viewport viewport() const { return {m_start,verticalScroll()}; }
     [[nodiscard]] std::string selectedText() const override;
     [[nodiscard]] Selection selection() const;
     [[nodiscard]] std::size_t firstByte() const { return m_start; }
     // False once the document changed outside this field: its text and offsets are old until the next reveal().
     [[nodiscard]] bool current() const;
+    // From now on a change made elsewhere reaches this field at once: what it shows stays where it is on screen, and
+    // its selection and a running composition move with their text.
+    void follow();
+    // The caret a drag over the field shows, at a document byte; nullopt, or a byte outside the loaded page, for none.
+    void setDropCaret(std::optional<std::size_t> byte);
     void setReadOnly(bool readOnly) { m_readOnly = readOnly; }
     void onEdit(std::function<void()> callback) { m_changed = std::move(callback); }
     void onCommand(std::function<bool(std::uint32_t, std::uint32_t)> callback) { m_command = std::move(callback); }
@@ -42,6 +52,10 @@ namespace desk::text {
     // the key's effect; nullopt (or a range outside the loaded page) leaves the key to the field.
     using EditFilter = std::function<std::optional<Replacement>(const EditKey&, const Snapshot&, Selection)>;
     void setEditFilter(EditFilter filter) { m_filter = std::move(filter); }
+    // Asked with every change the field's own text takes (typed, pasted, cut, committed) before the document does:
+    // an answer takes its place, in the same undo step.
+    using Rewrite = std::function<std::optional<Replacement>(const Snapshot&, Selection range, std::string_view inserted)>;
+    void setRewrite(Rewrite rewrite) { m_rewrite = std::move(rewrite); }
     bool history(bool redo);
     bool selectNext();
     void clearMatches() { m_matches.clear(); refreshDecorations(); }
@@ -53,7 +67,7 @@ namespace desk::text {
     using SpanSource = std::function<std::shared_ptr<const TextSpans>(std::string_view page, std::size_t first)>;
     void setSpans(SpanSource source) { m_spans = std::move(source); refreshDecorations(); }
     // Replaces a range of the loaded page as one undo step of the user's; the view does not move.
-    bool apply(const Replacement& edit);
+    bool apply(const Replacement& edit, Document::Merge merge = Document::Merge::None);
     // A user's edit that would take the document past `bytes` is refused whole, and `refused` is called.
     void setByteLimit(std::size_t bytes, std::function<void()> refused) {
       m_limit = bytes;
@@ -96,6 +110,16 @@ namespace desk::text {
     void pointerSelectionStarted() override { m_anchor.reset(); m_away.reset(); m_matches.clear(); m_before={}; }
     bool extendPastPage(bool forward) override;
     void returnToSelection();
+    void followChange();
+    // A transaction of this field's own: it places its text and selection itself.
+    template <typename Change> auto write(Change change) {
+      const bool outer = std::exchange(m_writing, true);
+      auto result = change();
+      m_writing = outer;
+      return result;
+    }
+    Signal<>::ScopedConnection m_follows;
+    bool m_writing = false;
     std::optional<std::size_t> m_anchor;
     std::optional<Selection> m_away;
     Markup m_markup;
@@ -107,6 +131,7 @@ namespace desk::text {
     std::size_t m_limit = std::numeric_limits<std::size_t>::max();
     std::function<void()> m_refused;
     EditFilter m_filter;
+    Rewrite m_rewrite;
     std::shared_ptr<Document> m_document;
     std::uint64_t m_loaded = 0;
     std::size_t m_start = 0;

@@ -22,6 +22,7 @@ namespace {
   constexpr auto kAppearance = "org.freedesktop.appearance";
   constexpr auto kAndromeda = "org.andromeda.appearance";
   constexpr auto kWmPreferences = "org.gnome.desktop.wm.preferences";
+  constexpr auto kInterfaceSettings = "org.gnome.desktop.interface";
   constexpr auto kTheme = "theme";
   constexpr std::uint32_t kVersion = 2;
 
@@ -59,7 +60,9 @@ namespace {
       {kAndromeda, "liquid-tint", [](const Values& v) -> Value { return v.liquidTint; }},
       {kAndromeda, "liquid-blur", [](const Values& v) -> Value { return v.liquidBlur; }},
       {kAndromeda, "language", [](const Values& v) -> Value { return v.language; }},
+      {kAndromeda, "note-reminders", [](const Values& v) -> Value { return v.noteReminders; }},
       {kWmPreferences, "button-layout", [](const Values& v) -> Value { return v.buttonLayout; }},
+      {kInterfaceSettings, "clock-format", [](const Values& v) -> Value { return v.clockFormat; }},
   };
 
   static_assert(std::size(kSettings) <= 32, "SettingsPortal keeps one bit per key in a std::uint32_t");
@@ -89,6 +92,8 @@ namespace {
     }
     return false;
   }
+
+  bool inThemeTable(std::string_view ns) { return ns == kAppearance || ns == kAndromeda; }
 
 } // namespace
 
@@ -186,6 +191,11 @@ void SettingsPortal::setAnimationSpeed(double speed) {
   stage("animation-speed");
 }
 
+void SettingsPortal::setNoteReminders(bool on) {
+  m_staged.noteReminders = on ? 1 : 0;
+  stage("note-reminders");
+}
+
 void SettingsPortal::setLanguage(const std::string& language) {
   m_staged.language = language;
   stage("language");
@@ -194,6 +204,11 @@ void SettingsPortal::setLanguage(const std::string& language) {
 void SettingsPortal::setButtonsLeft(bool left) {
   m_staged.buttonLayout = left ? "close,minimize,maximize:" : ":minimize,maximize,close";
   stage("button-layout");
+}
+
+void SettingsPortal::setClock(bool hour24) {
+  m_staged.clockFormat = hour24 ? "24h" : "12h";
+  stage("clock-format");
 }
 
 void SettingsPortal::setScales(double uiScale, double textScale, double cornerRadiusScale) {
@@ -233,10 +248,13 @@ void SettingsPortal::publish() {
     return;
   }
   const Values previous = std::exchange(m_published, m_staged);
-  m_publishedKeys = m_stagedKeys;
+  const std::uint32_t newKeys = m_stagedKeys & ~std::exchange(m_publishedKeys, m_stagedKeys);
   ++m_generation;
-  for (const Setting& s : kSettings) {
-    if (s.get(previous) != s.get(m_published)) {
+  for (std::size_t i = 0; i < std::size(kSettings); ++i) {
+    const Setting& s = kSettings[i];
+    // A key outside the table has no other way to tell a running app that a restarted shell set the default.
+    const bool first = !inThemeTable(s.ns) && (newKeys & (1U << i)) != 0;
+    if (first || s.get(previous) != s.get(m_published)) {
       emitChanged(s.ns, s.key, toVariant(s.get(m_published)));
     }
   }
@@ -247,7 +265,7 @@ sdbus::Variant SettingsPortal::themeVariant() const {
   std::map<std::string, std::map<std::string, sdbus::Variant>> byNamespace;
   for (std::size_t i = 0; i < std::size(kSettings); ++i) {
     const Setting& s = kSettings[i];
-    if ((m_publishedKeys & (1U << i)) != 0 && std::string_view(s.ns) != kWmPreferences) {
+    if ((m_publishedKeys & (1U << i)) != 0 && inThemeTable(s.ns)) {
       byNamespace[s.ns][s.key] = toVariant(s.get(m_published));
     }
   }

@@ -222,6 +222,7 @@ namespace {
         && a.notification == b.notification
         && a.weather == b.weather
         && a.calendar == b.calendar
+        && a.notes == b.notes
         && a.system == b.system
         && a.audio == b.audio
         && a.brightness == b.brightness
@@ -705,6 +706,7 @@ ConfigChangeSet computeConfigChangeSet(const Config& prev, const Config& next) {
       .notification = !(prev.notification == next.notification),
       .weather = !(prev.weather == next.weather),
       .calendar = !(prev.calendar == next.calendar),
+      .notes = !(prev.notes == next.notes),
       .system = !(prev.system == next.system),
       .audio = !(prev.audio == next.audio),
       .brightness = !(prev.brightness == next.brightness),

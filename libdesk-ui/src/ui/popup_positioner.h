@@ -34,4 +34,5 @@ namespace PopupConstraint {
   inline constexpr std::uint32_t SlideY = 2;
   inline constexpr std::uint32_t FlipX = 4;
   inline constexpr std::uint32_t FlipY = 8;
+  inline constexpr std::uint32_t ResizeY = 32;
 } // namespace PopupConstraint

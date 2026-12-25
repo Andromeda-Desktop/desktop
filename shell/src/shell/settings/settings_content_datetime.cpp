@@ -194,6 +194,10 @@ namespace settings {
                      scale, [set = ctx.setOverride](bool on) { set({"control_center", "calendar", "show_events_card"}, on); });
         addSwitchRow(*card, "", i18n::tr("settings.datetime.reminders"), cfg.calendar.reminders.enabled, scale,
                      [set = ctx.setOverride](bool on) { set({"calendar", "reminders", "enabled"}, on); });
+      }
+      addSwitchRow(*card, "", i18n::tr("settings.datetime.note-reminders"), cfg.notes.reminders, scale,
+                   [set = ctx.setOverride](bool on) { set({"notes", "reminders"}, on); });
+      if (cfg.calendar.enabled) {
         for (const auto& account : ctx.accounts) {
           Flex* r = addTwoLineRow(*card, "calendar", account.name, account.status, scale);
           r->addChild(chevronButton(account.name, scale, account.open));
