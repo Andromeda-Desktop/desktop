@@ -45,6 +45,8 @@ namespace settings::pieces {
   [[nodiscard]] std::unique_ptr<Grid> thirds(float scale);
   [[nodiscard]] std::unique_ptr<Grid> quarters(float scale);
 
+  // What `heading` makes: a search that finds one brings it to the top of the page.
+  class Heading final : public Flex {};
   // The quiet line over a group of pieces; `trailing` at its end, for a switch that speaks for them all.
   [[nodiscard]] std::unique_ptr<Flex> heading(std::string text, float scale, std::unique_ptr<Node> trailing = nullptr);
   // The quiet line under them.

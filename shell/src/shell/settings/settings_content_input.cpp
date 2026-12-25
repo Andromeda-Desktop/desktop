@@ -431,7 +431,6 @@ namespace settings {
       group->addChild(taps.piece(text("touchpad.tap"), keys.toggle(kTap)));
 
       keys.toggleLine(*group, "touchpad.natural-scroll", "input.touchpad.natural_scroll");
-      keys.toggleLine(*group, "touchpad.natural-swipe", "input.touchpad.natural_swipe");
       keys.toggleLine(*group, "touchpad.disable-while-typing", "input.touchpad.disable_while_typing");
       keys.toggleLine(*group, "touchpad.disable-on-external-mouse", "input.touchpad.disable_on_external_mouse");
       keys.acceleration(*group, "input.touchpad.accel_profile");

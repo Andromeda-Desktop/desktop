@@ -5,9 +5,10 @@
 #include <cstdint>
 #include <string>
 
-// "Always for <app>" in a window's menu: each row makes what the window is now the way the app's next windows open.
+// The choices a window's menu and Settings > Windows offer for the way an app's next windows open.
 namespace shell::window_menu {
 
+  // "Always for <app>" in the menu: each row makes what the window is now the app's way to open.
   enum class Always : std::uint8_t { Workspace, Size, Place, Float, OnTop };
 
   // The window as it is.
@@ -26,5 +27,12 @@ namespace shell::window_menu {
   [[nodiscard]] bool chosen(const WindowRuleSettings& settings, Always row, const WindowNow& now);
   // `settings` after a click on the row: it takes the window as it is, or lets go of what it had taken.
   [[nodiscard]] WindowRuleSettings toggled(WindowRuleSettings settings, Always row, const WindowNow& now);
+
+  // How large the windows open, one of these at a time.
+  enum class Size : std::uint8_t { AppDecides, FillsSpace, FullScreen, Own };
+  [[nodiscard]] Size sizeOf(const WindowRuleSettings& settings);
+  // `width` by `height` is for Own.
+  [[nodiscard]] WindowRuleSettings
+  withSize(WindowRuleSettings settings, Size size, std::int32_t width = 0, std::int32_t height = 0);
 
 } // namespace shell::window_menu
