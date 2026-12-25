@@ -629,16 +629,16 @@ namespace viewer {
 
     // The page view popover: choices as small pictures with their names under them. Sizes before the ui scale.
     namespace PageView {
-      constexpr float kPad = Tokens::spaceP16;
-      constexpr float kGap = Tokens::spaceP8;      // under a group's name and between a picture and its own
-      constexpr float kBetween = Tokens::spaceP12; // between two pictures
-      constexpr float kLine = Tokens::typeFootnote.line;
+      constexpr const float& kPad = Tokens::spaceP16;
+      constexpr const float& kGap = Tokens::spaceP8;      // under a group's name and between a picture and its own
+      constexpr const float& kBetween = Tokens::spaceP12; // between two pictures
+      constexpr const float& kLine = Tokens::typeFootnote.line;
       constexpr float kPictureWidth = 72.0F;
       constexpr float kPictureHeight = 48.0F;
-      constexpr float kWidth = 2.0F * kPad + 3.0F * kPictureWidth + 2.0F * kBetween;
-      constexpr float kGroupHeight = kLine + kGap + kPictureHeight + kGap + kLine;
 
-      constexpr float height(bool pages) { return 2.0F * kPad + kGroupHeight + (pages ? kPad + kGroupHeight : 0.0F); }
+      float width() { return 2.0F * kPad + 3.0F * kPictureWidth + 2.0F * kBetween; }
+      float groupHeight() { return kLine + kGap + kPictureHeight + kGap + kLine; }
+      float height(bool pages) { return 2.0F * kPad + groupHeight() + (pages ? kPad + groupHeight() : 0.0F); }
 
       std::unique_ptr<Node> choice(float s, const std::string& name, const ColorSpec& paper, const ColorSpec& ink, bool two,
                                    bool selected, std::function<void()> picked) {
@@ -798,7 +798,7 @@ namespace viewer {
       return;
     }
     m_window.openPopover(
-        anchor, PageView::kWidth, PageView::height(m_model.pageCount() > 1), [this](float scale) { return buildPageView(scale); },
+        anchor, PageView::width(), PageView::height(m_model.pageCount() > 1), [this](float scale) { return buildPageView(scale); },
         AppPopover::Side::Below, [this, alive = std::weak_ptr<bool>(m_alive)](bool open) {
           if (!alive.expired() && m_viewButton != nullptr) {
             m_viewButton->setHoveredVisual(open);
@@ -926,7 +926,7 @@ namespace viewer {
     // The URI comes from the file: open only web and mail links, never a local file or a program.
     const std::string& uri = std::get<std::string>(link.target);
     if (!uri.starts_with("https://") && !uri.starts_with("http://") && !uri.starts_with("mailto:")) {
-      kLog.info("link not opened: {}", uri);
+      kLog.info("link not opened: {}", Private{uri});
       return;
     }
     const auto mint = [this](const std::string& appId) {
@@ -1468,7 +1468,7 @@ namespace viewer {
             showCurrentHit();
           }
           if (m_model.searchDone()) {
-            kLog.info("search \"{}\" {}", m_searchText, countText());
+            kLog.info("search \"{}\" {}", Private{m_searchText}, countText());
           }
           scanNext();
           refreshMarks();

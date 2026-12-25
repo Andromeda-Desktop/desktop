@@ -32,10 +32,35 @@ struct AccessPointInfo {
   bool operator==(const AccessPointInfo&) const = default;
 };
 
+enum class VpnKind : std::uint8_t { WireGuard, OpenVpn, Other };
+
+// Why a VPN did not connect.
+enum class VpnFailureKind : std::uint8_t {
+  Rejected,       // The server refused the user name, password or code.
+  NoSecret,       // The password was not typed.
+  NoAnswer,       // The server did not answer in time.
+  ServerNotFound, // The server's name does not exist.
+  BadAddress,     // The server's or the profile's IP settings cannot be used.
+  ProgramMissing, // The NetworkManager plugin for this kind of VPN is not installed.
+  ProgramStopped, // The VPN's program did not start, or gave up.
+  NoNetwork,      // This computer is not connected to a network.
+  NotAllowed,     // NetworkManager does not let this user connect it.
+  Other,
+};
+
+// When a VPN connects without being asked.
+enum class VpnTurnOn : std::uint8_t { Never, OpenWifi, Always };
+
 struct VpnConnectionInfo {
   std::string path; // Backend settings connection object path.
   std::string name;
-  bool active = false;
+  VpnKind kind = VpnKind::Other;
+  std::string interfaceName; // WireGuard's; empty when the profile sets none.
+  bool active = false; // Connected, or connecting
+  bool connected = false;
+  VpnTurnOn turnOn = VpnTurnOn::Never;
+  bool dropped = false; // It went away by itself.
+  std::optional<VpnFailureKind> failure; // Why its last connect failed; unset once it is tried again.
 
   bool operator==(const VpnConnectionInfo&) const = default;
 };
@@ -49,7 +74,34 @@ enum class NetworkConnectivity {
 };
 
 // Activating: NetworkManager has a VPN connection that is not up yet (no routes, or waiting for a secret).
-enum class VpnState : std::uint8_t { Off, Activating, Up };
+// Dropped: one went away by itself and is not back; no other is up.
+enum class VpnState : std::uint8_t { Off, Activating, Up, Dropped };
+
+// nm-dbus-interface.h NMActiveConnectionStateReason; nullopt when the user or a removed profile ended it.
+[[nodiscard]] constexpr std::optional<VpnFailureKind> vpnFailureKind(std::uint32_t activeReason) noexcept {
+  switch (activeReason) {
+  case 2:  // USER_DISCONNECTED
+  case 11: // CONNECTION_REMOVED
+    return std::nullopt;
+  case 3:  // DEVICE_DISCONNECTED
+  case 12: // DEPENDENCY_FAILED
+    return VpnFailureKind::NoNetwork;
+  case 4: // SERVICE_STOPPED
+  case 7: // SERVICE_START_TIMEOUT
+  case 8: // SERVICE_START_FAILED
+    return VpnFailureKind::ProgramStopped;
+  case 5: // IP_CONFIG_INVALID
+    return VpnFailureKind::BadAddress;
+  case 6: // CONNECT_TIMEOUT
+    return VpnFailureKind::NoAnswer;
+  case 9: // NO_SECRETS
+    return VpnFailureKind::NoSecret;
+  case 10: // LOGIN_FAILED
+    return VpnFailureKind::Rejected;
+  default:
+    return VpnFailureKind::Other;
+  }
+}
 
 // What the primary connection reaches: NetworkManager's Connectivity property (NMConnectivityState 0..4).
 enum class InternetReach : std::uint8_t { Unknown, None, Portal, Limited, Full };
@@ -60,10 +112,10 @@ enum class InternetReach : std::uint8_t { Unknown, None, Portal, Limited, Full }
 
 // Why the last Wi-Fi join failed, from the NMDeviceStateReason the device reported.
 enum class JoinFailureKind : std::uint8_t {
-  Rejected,       // The network or its RADIUS server refused the sign-in.
-  BadCertificate, // A certificate or private key could not be used.
+  Rejected,        // The network or its RADIUS server refused the sign-in.
+  BadCertificate,  // A certificate or private key could not be used.
   UntrustedServer, // The RADIUS server's certificate failed verification.
-  NoAnswer,       // The network did not answer in time.
+  NoAnswer,        // The network did not answer in time.
   NotFound,
   NoAddress, // Joined, but no IP configuration arrived.
   Other,
@@ -94,9 +146,8 @@ enum class JoinFailureKind : std::uint8_t {
 
 // Kind for a join NetworkManager refused before any device activation began, from the D-Bus error name.
 // `certificateJoin`: the attempt carried a client certificate and key, so a rejected setting means one of them.
-[[nodiscard]] constexpr JoinFailureKind joinFailureKindForRequestError(
-    std::string_view dbusErrorName, bool certificateJoin
-) noexcept {
+[[nodiscard]] constexpr JoinFailureKind
+joinFailureKindForRequestError(std::string_view dbusErrorName, bool certificateJoin) noexcept {
   if (dbusErrorName == "org.freedesktop.DBus.Error.NoReply" || dbusErrorName == "org.freedesktop.DBus.Error.Timeout") {
     return JoinFailureKind::NoAnswer;
   }
