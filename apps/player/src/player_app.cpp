@@ -1585,6 +1585,8 @@ void PlayerWindow::toggleUpNext() {
         }
         panel->setPlaying(st.queuePos);
         panel->setModes(st.shuffled, st.repeat);
+        // The strip is made once its popover has a size: only then is there anything to load for.
+        DeferredCall::callLaterIfAlive(m_alive, [this] { loadClips(); });
         return panel;
       },
       AppPopover::Side::Above, [this](bool open) {
@@ -1592,7 +1594,6 @@ void PlayerWindow::toggleUpNext() {
           m_upNextButton->setHoveredVisual(open);
         }
       });
-  loadClips();
 }
 
 void PlayerWindow::syncUpNext() {
@@ -1606,7 +1607,6 @@ void PlayerWindow::syncUpNext() {
   }
   if (st.queue != m_upNextQueue) {
     m_window->refreshPopover();
-    loadClips();
     return;
   }
   m_upNext->setPlaying(st.queuePos);
@@ -1646,6 +1646,7 @@ void PlayerWindow::loadClips() {
       },
       [this, path](UpNextPanel::Clip clip) {
         m_clipBusy = false;
+        kLog.debug("strip: {} bytes of picture, {:.0f} s long, {}", clip.pixels.size(), clip.seconds, Private{path});
         const UpNextPanel::Clip& known = m_clips.insert_or_assign(path, std::move(clip)).first->second;
         if (m_upNext != nullptr && m_window != nullptr) {
           for (std::size_t i = 0; i < m_upNextQueue.size(); ++i) {
