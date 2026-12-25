@@ -1143,6 +1143,10 @@ namespace andromeda {
       int height = 0;
     } m_xConfigured;
     double m_xScale = 1.0;
+    // The window has the size of its output in X pixels without being fullscreen.
+    bool m_xCoversOutput = false;
+    // A game that covers its output while only games are drawn at physical resolution (Xwayland::gamesOnly).
+    bool m_xNativeGame = false;
     // The size the compositor wants an X11 window at (0 = the client's own), the counterpart of xdg's scheduled size.
     ClientSize m_xScheduled;
     // The size of the emulated RandR mode a fullscreen X11 window switched to, in X pixels, while it fills the output
