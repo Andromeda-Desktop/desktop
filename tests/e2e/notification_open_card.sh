@@ -25,7 +25,8 @@ run_layout() (
         tesseract "$OUT/ocr.png" - --psm 6 2> /dev/null | grep -qi "$1"
     }
     msg panel-open calendar > /dev/null
-    wait_for "$LAYOUT: the calendar did not open" says "timer"
+    wait_for "$LAYOUT: the calendar did not open" eval "[[ \$(msg panel-state) == calendar* ]]"
+    settle_shell
     notify-send -t 4000 -a Messages "Alpha arrived" "while the calendar is open"
     sleep 1.5 # real time: a banner needs 0.4 s to show
     says alpha && fail "the notification lies on the open calendar"

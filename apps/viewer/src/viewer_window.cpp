@@ -819,7 +819,8 @@ namespace viewer {
     if (m_mode != Mode::Pdf || m_scroll == nullptr || m_restorePage) {
       return;
     }
-    const ViewState view{.page = currentPage(), .fit = m_model.fit(), .zoom = m_model.zoom(), .spreads = m_model.spreads(),
+    // Where a scroll under way ends: the window may close before it gets there.
+    const ViewState view{.page = targetPage(), .fit = m_model.fit(), .zoom = m_model.zoom(), .spreads = m_model.spreads(),
                          .turns = m_model.turns()};
     if (m_savedView == view) {
       return;
