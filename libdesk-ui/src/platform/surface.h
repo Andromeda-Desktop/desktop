@@ -272,7 +272,11 @@ public:
   [[nodiscard]] RenderContext* renderContext() const noexcept { return m_renderContext; }
   [[nodiscard]] RenderTarget& renderTarget() noexcept { return m_renderTarget; }
   // Gave up its render target and has drawn nothing since; the next frame that draws makes a new one.
-  [[nodiscard]] bool parked() const noexcept { return m_parked; }
+  [[nodiscard]] bool parked() const noexcept { return m_buffers == Buffers::Parked; }
+  // Runs when the surface parks, to drop what it draws from.
+  void setParkedCallback(std::function<void()> onParked) { m_parkedCallback = std::move(onParked); }
+  // Nothing on the surface is visible now; parked, it then shows one empty pixel instead of its last frame.
+  void setBlank(bool blank) noexcept { m_blank = blank; }
   // Draws now what waited for the end of a workspace slide; input calls it.
   void land();
   [[nodiscard]] Node* sceneRoot() const noexcept { return m_sceneRoot; }
@@ -296,8 +300,9 @@ protected:
   void applyGlassDensity(bool instant);
   // The platform layer reports the compositor's value; runs the callback only on a change.
   void setPresence(SurfacePresence presence);
-  // Nothing shows the surface, live or as a preview: its graphics buffers go after a while.
+  // Nothing shows the surface, live or as a preview.
   void setSuspended(bool suspended);
+  void setFocused(bool focused);
   void setMoving(bool moving);
   // Platform hooks.
   [[nodiscard]] virtual bool hasNativeSurface() const noexcept = 0;
@@ -309,6 +314,8 @@ protected:
   // Commits pending state without a new buffer.
   virtual void commitNative() = 0;
   virtual void prepareNativeOverlay() {}
+  // Replaces the shown buffer with one transparent pixel, where the platform can stretch it over the surface.
+  virtual void showEmptyPixel() {}
   // True once per batch of protocol state that applies only on a commit and has not been committed yet.
   [[nodiscard]] virtual bool takeUncommittedState() noexcept { return false; }
   // Commits uncommitted state after this loop pass's renders, without waiting for a frame callback: the compositor
@@ -368,7 +375,10 @@ private:
   void cancelQueuedStateCommit();
   void commitQueuedState();
   bool ensureRenderTargetReady();
-  void releaseSuspendedBuffers();
+  void rest();
+  void keepSpare();
+  void drawSpare();
+  void park();
   void resizeRenderTarget();
 
   RenderContext* m_renderContext = nullptr;
@@ -405,11 +415,22 @@ private:
   static constexpr std::chrono::milliseconds kFirstRetryDelay{100};
   std::chrono::milliseconds m_retryDelay = kFirstRetryDelay; // doubles with each failed frame on end
   Timer m_retryTimer;
+  // The graphics buffers kept for the next frame, next to the one on screen.
+  enum class Buffers : std::uint8_t {
+    Live,   // all that recent frames used
+    Spare,  // drew nothing for 10 s, has focus: one that holds the frame on screen, so a key draws only its change
+    Waking, // drew again after Spare; the buffer of the frame after this one holds nothing yet
+    Parked, // drew nothing for 10 s, no focus: none; the next frame repaints everything
+  };
+  Buffers m_buffers = Buffers::Live;
+  Timer m_restTimer;
   bool m_suspended = false;
-  bool m_parked = false;
+  bool m_focused = false;
+  bool m_blank = false;
+  std::function<void()> m_parkedCallback;
   // A parked surface that moves in with its workspace: a full repaint of new buffers would cost the slide its frames.
   bool m_awaitsLanding = false;
-  Timer m_suspendedBuffersTimer;
+  Timer m_landedHiddenTimer;
   std::optional<std::chrono::steady_clock::time_point> m_lastFrameAt;
   std::optional<std::chrono::steady_clock::time_point> m_lastPresentAt;
   bool m_updateRequested = false;

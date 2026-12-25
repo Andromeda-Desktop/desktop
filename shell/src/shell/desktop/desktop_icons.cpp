@@ -1635,6 +1635,7 @@ void DesktopIcons::syncContentRegion() {
     wl_region_destroy(region);
   }
   m_contentRects = std::move(rects);
+  m_surface->setBlank(m_contentRects.has_value() && m_contentRects->empty());
 }
 
 void DesktopIcons::syncBand() {

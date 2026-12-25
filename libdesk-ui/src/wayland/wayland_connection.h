@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+struct wl_buffer;
 struct wl_compositor;
 struct wl_display;
 struct wl_output;
@@ -52,6 +53,7 @@ struct zwp_text_input_manager_v3;
 struct hyprland_focus_grab_manager_v1;
 struct wp_fractional_scale_manager_v1;
 struct wp_viewporter;
+struct wp_single_pixel_buffer_manager_v1;
 struct wp_presentation;
 struct wl_data_device_manager;
 struct zwlr_output_manager_v1;
@@ -217,6 +219,8 @@ public:
   [[nodiscard]] FocusGrabService* focusGrabService() const noexcept;
   [[nodiscard]] TextInputService* textInputService() const noexcept override;
   [[nodiscard]] wp_viewporter* viewporter() const noexcept;
+  // One transparent pixel for any number of surfaces; null when the compositor has no single-pixel buffers.
+  [[nodiscard]] wl_buffer* emptyPixel();
   [[nodiscard]] wp_presentation* presentation() const noexcept { return m_presentation; }
   [[nodiscard]] wl_data_device_manager* dataDeviceManager() const noexcept { return m_dataDeviceManager; }
   // Created on first use; nullptr without a data device manager or seat.
@@ -423,6 +427,8 @@ private:
   std::unique_ptr<PrimarySelection> m_primarySelection;
   zwp_primary_selection_device_manager_v1* m_primarySelectionManager = nullptr;
   wp_viewporter* m_viewporter = nullptr;
+  wp_single_pixel_buffer_manager_v1* m_singlePixelBuffers = nullptr;
+  wl_buffer* m_emptyPixel = nullptr;
   wp_presentation* m_presentation = nullptr;
   wl_data_device_manager* m_dataDeviceManager = nullptr;
   bool m_backgroundEffectBlurSupported = false;

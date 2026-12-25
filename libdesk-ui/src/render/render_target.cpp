@@ -134,6 +134,9 @@ void RenderTarget::resize(std::uint32_t bufferWidth, std::uint32_t bufferHeight)
     return;
   }
 
+  if (m_bufferWidth != bufferWidth || m_bufferHeight != bufferHeight) {
+    m_spare = false; // EGL drops the buffer with the old size
+  }
   m_bufferWidth = bufferWidth;
   m_bufferHeight = bufferHeight;
 
@@ -144,11 +147,17 @@ void RenderTarget::resize(std::uint32_t bufferWidth, std::uint32_t bufferHeight)
 
 bool RenderTarget::isReady() const noexcept { return m_surfaceTarget != nullptr && m_surfaceTarget->isReady(); }
 
-void RenderTarget::destroy() {
+void RenderTarget::releaseBuffers() {
   if (m_surfaceTarget != nullptr) {
     m_surfaceTarget->destroy();
     m_surfaceTarget.reset();
   }
+  m_spare = false;
+  m_newBuffers = 0;
+}
+
+void RenderTarget::destroy() {
+  releaseBuffers();
   m_bufferWidth = 0;
   m_bufferHeight = 0;
   m_logicalWidth = 0;

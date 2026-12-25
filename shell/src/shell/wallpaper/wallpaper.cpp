@@ -1280,6 +1280,10 @@ void Wallpaper::createInstance(const WaylandOutput& output) {
   instance->surface->setConfigureCallback([this, inst, wallpaperPath](std::uint32_t width, std::uint32_t height) {
     const auto sw = static_cast<float>(width);
     const auto sh = static_cast<float>(height);
+    // Every panel that maps sends a configure; one with the same size leaves the image parked.
+    if (inst->shownImage == ShownImage::Parked && inst->sceneRoot->width() == sw && inst->sceneRoot->height() == sh) {
+      return;
+    }
     inst->sceneRoot->setSize(sw, sh);
     inst->fillNode->setPosition(0.0F, 0.0F);
     inst->fillNode->setSize(sw, sh);
@@ -1297,6 +1301,8 @@ void Wallpaper::createInstance(const WaylandOutput& output) {
   instance->surface->setAnimationManager(&instance->animations);
 
   instance->surface->setUpdateCallback([this, inst] { updateRendererState(*inst); });
+  instance->surface->setScaleChangedCallback([this, inst](float) { restoreImage(*inst); });
+  instance->surface->setParkedCallback([this, inst] { parkImage(*inst); });
 
   // Until the first image is decoded the surface would show an empty, black frame; at login that frame ends the
   // compositor's held greeter frame. The compositor drops its held frame after 3 s anyway.
@@ -1313,7 +1319,46 @@ void Wallpaper::createInstance(const WaylandOutput& output) {
   m_instances.push_back(std::move(instance));
 }
 
+void Wallpaper::parkImage(WallpaperInstance& instance) {
+  if (instance.shownImage != ShownImage::Loaded || instance.transitioning || !instance.loadingPath.empty()
+      || !instance.currentImage.texture().valid()) {
+    return;
+  }
+  instance.surface->holdRender(true);
+  instance.shownImage = ShownImage::Parked;
+  instance.currentImage.reset();
+}
+
+void Wallpaper::restoreImage(WallpaperInstance& instance) {
+  if (instance.shownImage != ShownImage::Parked) {
+    return;
+  }
+  instance.shownImage = ShownImage::Loading;
+  instance.currentImage = m_textureCache->acquire(
+      SharedTextureRequest{.path = instance.currentPath, .coverage = textureCoverage(instance)},
+      &m_renderContext->backend(), [this, inst = &instance] { onImageChanged(*inst); }
+  );
+  settleShownImage(instance);
+}
+
+void Wallpaper::settleShownImage(WallpaperInstance& instance) {
+  if (instance.shownImage != ShownImage::Loading) {
+    return;
+  }
+  if (instance.currentImage.empty() || instance.currentImage.failed()) {
+    kLog.warn("{} is gone; its last frame stays", instance.currentPath);
+    instance.currentImage.reset();
+    instance.shownImage = ShownImage::Lost;
+  } else if (instance.currentImage.texture().valid()) {
+    instance.shownImage = ShownImage::Loaded;
+    instance.surface->holdRender(false);
+  }
+}
+
 void Wallpaper::releaseInstanceTextures(WallpaperInstance& inst) {
+  if (std::exchange(inst.shownImage, ShownImage::Loaded) != ShownImage::Loaded) {
+    inst.surface->holdRender(false);
+  }
   inst.currentImage.reset();
   inst.nextImage.reset();
   cancelLoading(inst);
@@ -1322,7 +1367,9 @@ void Wallpaper::releaseInstanceTextures(WallpaperInstance& inst) {
 
 void Wallpaper::releaseFirstFrame(WallpaperInstance& instance) {
   instance.firstFrameTimeout.stop();
-  instance.surface->holdRender(false);
+  if (instance.shownImage == ShownImage::Loaded) {
+    instance.surface->holdRender(false);
+  }
 }
 
 void Wallpaper::cancelLoading(WallpaperInstance& instance) {
@@ -1355,9 +1402,16 @@ void Wallpaper::loadWallpaper(WallpaperInstance& instance, const std::string& pa
     return;
   }
 
+  // A change starts from the shown image, so that one decodes next to the new one.
+  restoreImage(instance);
+
   Color color = rgba(0.0F, 0.0F, 0.0F, 1.0F);
   if (parseColorWallpaperPath(path, color)) {
     cancelLoading(instance);
+    if (instance.shownImage == ShownImage::Loading) {
+      instance.loadingPath = path;
+      return;
+    }
     beginWallpaperChange(instance, path, WallpaperSourceKind::Color, {}, color);
     return;
   }
@@ -1375,7 +1429,7 @@ void Wallpaper::loadWallpaper(WallpaperInstance& instance, const std::string& pa
     releaseFirstFrame(instance);
     return;
   }
-  if (!image.texture().valid()) {
+  if (!image.texture().valid() || instance.shownImage == ShownImage::Loading) {
     // Decoding off the main thread; what is on screen goes on until onImageChanged() starts the change.
     instance.loadingImage = std::move(image);
     instance.loadingPath = path;
@@ -1387,6 +1441,15 @@ void Wallpaper::loadWallpaper(WallpaperInstance& instance, const std::string& pa
 }
 
 void Wallpaper::onImageChanged(WallpaperInstance& instance) {
+  settleShownImage(instance);
+  if (instance.shownImage == ShownImage::Loading) {
+    return;
+  }
+  if (instance.loadingImage.empty() && !instance.loadingPath.empty()) {
+    // A colour picked while the shown image decoded.
+    loadWallpaper(instance, std::exchange(instance.loadingPath, std::string{}));
+    return;
+  }
   if (!instance.loadingImage.empty()) {
     if (instance.loadingImage.failed()) {
       kLog.warn("failed to load {}", instance.loadingPath);
@@ -1409,12 +1472,13 @@ void Wallpaper::beginWallpaperChange(
     WallpaperInstance& instance, const std::string& path, WallpaperSourceKind kind, SharedTextureCache::Lease image,
     const Color& color
 ) {
+  const bool sourceLost = std::exchange(instance.shownImage, ShownImage::Loaded) == ShownImage::Lost;
   releaseFirstFrame(instance);
   if (instance.transitioning) {
     freezeTransition(instance);
-  } else if (instance.currentPath.empty()) {
+  } else if (sourceLost || instance.currentPath.empty()) {
     const auto& wpConfig = m_config->config().wallpaper;
-    if (wpConfig.transitionOnStartup && !wpConfig.transitions.empty() && !loginHandoff()) {
+    if (!sourceLost && wpConfig.transitionOnStartup && !wpConfig.transitions.empty() && !loginHandoff()) {
       instance.currentSourceKind = WallpaperSourceKind::Color;
       instance.currentImage.reset();
       instance.currentColor = rgba(0.0F, 0.0F, 0.0F, 0.0F);
@@ -1585,7 +1649,8 @@ void Wallpaper::discardPendingWallpaper(WallpaperInstance& instance) {
 
 void Wallpaper::updateRendererState(WallpaperInstance& instance) {
   auto* wallpaperNode = instance.wallpaperNode;
-  if (wallpaperNode == nullptr) {
+  restoreImage(instance);
+  if (wallpaperNode == nullptr || instance.shownImage != ShownImage::Loaded) {
     return;
   }
 
