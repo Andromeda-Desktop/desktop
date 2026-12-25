@@ -155,16 +155,20 @@ void UpNextPanel::show(std::size_t index, const Clip& clip) {
   mark(index);
 }
 
-void UpNextPanel::setPlaying(std::int64_t index) {
+bool UpNextPanel::setPlaying(std::int64_t index) {
+  if (index == m_playing) {
+    return false;
+  }
   const std::int64_t last = std::exchange(m_playing, index);
   for (const std::int64_t at : {last, index}) {
     if (at >= 0 && std::cmp_less(at, m_tiles.size())) {
       mark(static_cast<std::size_t>(at));
     }
   }
-  if (last != index && index >= 0 && std::cmp_less(index, m_tiles.size())) {
+  if (index >= 0 && std::cmp_less(index, m_tiles.size())) {
     reveal(static_cast<std::size_t>(index));
   }
+  return true;
 }
 
 // The tile in the middle of the strip, so the ones before and after it show.
@@ -175,10 +179,15 @@ void UpNextPanel::reveal(std::size_t index) {
   m_scroll->requestScrollToOffset(std::max(0.0F, static_cast<float>(index) * step - (view - tile) / 2.0F));
 }
 
-void UpNextPanel::setModes(bool shuffled, MpvPlayer::Repeat repeat) {
+bool UpNextPanel::setModes(bool shuffled, MpvPlayer::Repeat repeat) {
+  if (m_modes == std::pair(shuffled, repeat)) {
+    return false;
+  }
+  m_modes.emplace(shuffled, repeat);
   m_shuffle->setSelected(shuffled);
   m_repeat->setSelected(repeat != MpvPlayer::Repeat::Off);
   m_repeat->setGlyph(repeat == MpvPlayer::Repeat::One ? "repeat-once" : "repeat");
+  return true;
 }
 
 void UpNextPanel::doLayout(Renderer& renderer) {
