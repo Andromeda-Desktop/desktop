@@ -474,12 +474,16 @@ namespace settings {
     if (std::exchange(m_haveDraft, false)) {
       wipe(m_draft);
     }
-    if (VpnSetup* vpn = setup(); vpn != nullptr && m_replacing.has_value()) {
+    const bool replaced = m_replacing.has_value();
+    if (VpnSetup* vpn = setup(); vpn != nullptr && replaced) {
       vpn->remove(m_replacing->path, {});
     }
     m_stage = Stage::Choose;
     leaveAdd();
     m_host.back();
+    if (replaced) {
+      m_host.back(); // Past the page of the VPN that is gone.
+    }
     m_host.changed();
   }
 
