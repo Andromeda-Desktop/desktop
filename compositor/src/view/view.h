@@ -199,8 +199,8 @@ namespace andromeda {
     [[nodiscard]] Output* currentOutput() const;
     // Buffers the client committed on `surface` of this window since it was mapped: the client's own frame rate.
     [[nodiscard]] uint64_t clientFrames(const wlr_surface* surface) const;
-    // The frame rate of a game: the one of its surface that draws the most. None for other windows.
-    [[nodiscard]] std::optional<FrameTimes::Rates> frameRates() const;
+    // The last frames of a game, of its surface that draws the most. None for other windows.
+    [[nodiscard]] const FrameTimes* frameTimes() const;
     // Frames a second this window may draw at most; 0: no limit. One set for this window goes before the rule's.
     [[nodiscard]] double frameLimit();
     // nullopt: the rule's again.

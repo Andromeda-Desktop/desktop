@@ -51,7 +51,11 @@ namespace {
 
 } // namespace
 
-StatsPanel::StatsPanel(SystemMonitorService* monitor, Hooks hooks) : m_monitor(monitor), m_hooks(std::move(hooks)) {}
+StatsPanel::StatsPanel(SystemMonitorService* monitor, Hooks hooks, GamePart::Hooks game)
+    : m_monitor(monitor), m_hooks(std::move(hooks)), m_game([&game] {
+        game.relayout = [] { PanelManager::instance().requestLayout(); };
+        return std::move(game);
+      }()) {}
 
 StatsPanel::~StatsPanel() { retain(false); }
 
@@ -101,6 +105,8 @@ StatsPanel::Row StatsPanel::addRow(Flex& column, stats_pick::Metric metric, std:
 void StatsPanel::create() {
   const float scale = contentScale();
   auto column = ui::column({.out = &m_column, .align = FlexAlign::Stretch, .gap = kGap * scale});
+  column->addChild(m_game.create(scale, preferredWidth() - (kPadding + kPadding) * scale));
+  m_gameEnd = column->addChild(ui::separator({}));
   m_processor = addRow(*column, stats_pick::Metric::Cpu, i18n::tr("stats.processor"));
   m_graphics = addRow(*column, stats_pick::Metric::Gpu, i18n::tr("stats.graphics"));
   m_memory = addRow(*column, stats_pick::Metric::Memory, i18n::tr("stats.memory"));
@@ -153,6 +159,7 @@ void StatsPanel::retain(bool on) {
   if (m_hooks.watchApps) {
     m_hooks.watchApps(on);
   }
+  m_game.watch(on);
   if (m_monitor == nullptr) {
     return;
   }
@@ -177,6 +184,8 @@ void StatsPanel::onOpen(std::string_view /*context*/) {
 void StatsPanel::onClose() {
   m_tick.stop();
   retain(false);
+  m_game.reset();
+  m_gameEnd = nullptr;
   m_column = nullptr;
   m_busyRow = nullptr;
   m_processor = {};
@@ -200,6 +209,11 @@ void StatsPanel::show(Row& row, const std::string& value, const std::string& cap
     PanelManager::instance().requestLayout();
   }
   row.symbol->set(line.empty() ? 0.0F : line.back(), false);
+  if (const bool history = !m_game.shown(); row.graph->visible() != history) {
+    row.graph->setVisible(history);
+    row.graph->setParticipatesInLayout(history);
+    PanelManager::instance().requestLayout();
+  }
   row.graph->setValues(std::move(line));
 }
 
@@ -208,6 +222,12 @@ void StatsPanel::sync() {
     return;
   }
   const SystemStats now = m_monitor->latest();
+  m_game.sync(now);
+  if (m_gameEnd->visible() != m_game.shown()) {
+    m_gameEnd->setVisible(m_game.shown());
+    m_gameEnd->setParticipatesInLayout(m_game.shown());
+    PanelManager::instance().requestLayout();
+  }
   const std::vector<SystemStats> history = m_monitor->history();
   const auto busy = [](double percent) { return i18n::tr("stats.in-use", "percent", std::to_string(std::lround(percent))); };
   // With a sensor the temperature is the value and the load stands beside it; without one the load is the value.
@@ -235,7 +255,7 @@ void StatsPanel::sync() {
       })
   );
 
-  const std::optional<Busiest> app = m_hooks.busiest ? m_hooks.busiest() : std::nullopt;
+  const std::optional<Busiest> app = m_hooks.busiest && !m_game.shown() ? m_hooks.busiest() : std::nullopt;
   if (m_busyRow->visible() != app.has_value()) {
     m_busyRow->setVisible(app.has_value());
     m_busyRow->setParticipatesInLayout(app.has_value());
@@ -256,10 +276,10 @@ std::string StatsPanel::describe() const {
   if (m_column == nullptr) {
     return "none";
   }
-  std::string out;
+  std::string out = m_game.describe();
   for (const Row* row : {&m_processor, &m_graphics, &m_memory}) {
     if (row->root->visible()) {
-      out += std::format("{}{}|{}|{}", out.empty() ? "" : "\n", row->name, row->value->text(), row->caption->text());
+      out += std::format("{}{}|{}|{}", out.empty() || out.ends_with('\n') ? "" : "\n", row->name, row->value->text(), row->caption->text());
     }
   }
   if (m_busyRow->visible()) {
@@ -288,6 +308,7 @@ void StatsPanel::doLayout(Renderer& renderer, float width, float height) {
 
 void StatsPanel::doUpdate(Renderer& renderer) {
   sync();
+  m_game.syncGraph(renderer);
   for (Row* row : {&m_processor, &m_graphics, &m_memory}) {
     if (row->graph != nullptr) {
       row->graph->sync(renderer);

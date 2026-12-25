@@ -11,6 +11,7 @@
 #include "app/main_loop.h"
 #include "capture/screen_recorder.h"
 #include "compositors/andromeda/andromeda_audio_provider.h"
+#include "compositors/andromeda/andromeda_games.h"
 #include "compositors/compositor_detect.h"
 #include "config/config_types.h"
 #include "core/build_info.h"

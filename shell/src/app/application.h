@@ -167,6 +167,7 @@ class PipeWireService;
 class WirePlumberMixer;
 namespace compositors::andromeda {
   class AndromedaAudioProvider;
+  class AndromedaGames;
 }
 class PipeWireSpectrum;
 class PolkitAgent;
@@ -612,6 +613,10 @@ private:
   Dock m_dock;
   shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager
   LivePanel* m_livePanel = nullptr; // the panel manager owns it
+  // Closes the card of the computer's numbers and does `what` once it is off the screen.
+  void afterStatsCard(std::function<void()> what);
+  std::unique_ptr<compositors::andromeda::AndromedaGames> m_games;
+  Timer m_afterStatsCard; // what the card asked for, once it is gone
   StatsPanel* m_statsPanel = nullptr; // the panel manager owns it
   DesktopWidgetsController m_desktopWidgetsController;
   DesktopIcons m_desktopIcons;

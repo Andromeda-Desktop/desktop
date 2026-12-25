@@ -62,6 +62,8 @@ struct AudioNode {
   bool portConnected = false; // that route reports availability yes (a jack or HDMI sink is plugged in)
   std::string enhances;       // node.name of the sink this virtual sink processes (prop andromeda.enhances), else empty
 
+  std::uint32_t processId = 0; // of a program stream; 0 when unknown or in another pid namespace
+
   std::vector<AudioPort> ports;
   std::uint64_t serial = 0;
   bool operator==(const AudioNode&) const = default;

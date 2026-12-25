@@ -131,6 +131,27 @@ namespace andromeda {
       return out;
     }
 
+    // The slowest frame in each tenth of the last ten seconds, in milliseconds, oldest first: the line in which a
+    // stutter stands out however short it was. 0 where no frame ended.
+    static constexpr std::size_t kSlices = 100;
+    [[nodiscard]] std::array<float, kSlices> slowest(uint64_t nowNs) const {
+      std::array<float, kSlices> out{};
+      const std::size_t kept = std::min(m_count, m_at.size());
+      for (std::size_t back = 0; back + 1 < kept; ++back) {
+        const uint64_t at = m_at[(m_count - 1 - back) % m_at.size()];
+        if (at + kLowSpan <= nowNs) {
+          break;
+        }
+        const uint64_t before = m_at[(m_count - 2 - back) % m_at.size()];
+        if (at > nowNs || at - before >= kPause) {
+          continue;
+        }
+        float& slice = out[kSlices - 1 - static_cast<std::size_t>((nowNs - at) / (kLowSpan / kSlices))];
+        slice = std::max(slice, static_cast<float>(at - before) / 1e6F);
+      }
+      return out;
+    }
+
   private:
     std::array<uint64_t, 4096> m_at{}; // ten seconds at 400 frames a second
     std::size_t m_count = 0;

@@ -1981,6 +1981,7 @@ void PipeWireService::rebuildState() {
     node.applicationName = nd->applicationName;
     node.applicationId = nd->applicationId;
     node.applicationBinary = nd->applicationBinary;
+    node.processId = nd->processId;
     node.streamTitle = nd->streamTitle;
     node.iconName = nd->iconName;
     node.mediaClass = nd->mediaClass;

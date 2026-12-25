@@ -6,6 +6,7 @@
 #include "protocols/xdg_dirs.h"
 #include "shell/lockscreen/lock_client.h"
 #include "application_internal.h"
+#include "compositors/andromeda/andromeda_games.h"
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "compositors/compositor_detect.h"
 #include "compositors/settings_control.h"
@@ -106,6 +107,7 @@
 #include "shell/notification_center/notification_center_panel.h"
 #include "shell/calendar_panel/calendar_panel.h"
 #include "shell/calendar_panel/timer_panel.h"
+#include "shell/stats/game_tools.h"
 #include "shell/stats/stats_panel.h"
 #include "system/battery_impact.h"
 #include "shell/panel/plugin_panel.h"
@@ -734,6 +736,24 @@ void Application::initInputDispatch() {
   });
 }
 
+void Application::afterStatsCard(std::function<void()> what) {
+  m_panelManager.closePanelById("stats");
+  // The compositor may still fade the card out when the panel is done with it.
+  constexpr std::chrono::milliseconds kLook{30};
+  constexpr int kStill = 4;
+  constexpr int kMostLooks = 40;
+  m_afterStatsCard.startRepeating(kLook, [this, what = std::move(what), still = 0, looks = 0]() mutable {
+    still = m_panelManager.isOpen() || m_panelManager.isPanelTransitionActive() ? 0 : still + 1;
+    // A panel that was opened meanwhile stays: what was asked for comes now or it comes as a surprise.
+    if (still < kStill && ++looks < kMostLooks) {
+      return;
+    }
+    const auto run = std::move(what);
+    m_afterStatsCard.stop();
+    run();
+  });
+}
+
 void Application::openActivityWindow(const std::string& rowKey, bool userInput, std::string activationToken) {
   if (!activationToken.empty()) {
     m_activityWindow.open(rowKey, activationToken);
@@ -1229,6 +1249,28 @@ void Application::initPanelManagerAndPanels() {
   m_panelManager.registerPanel(
       "timer", std::make_unique<TimerPanel>(m_configService, m_countdownService, &m_calendarService)
   );
+  if (compositors::isAndromeda()) {
+    m_games = std::make_unique<compositors::andromeda::AndromedaGames>(
+        m_compositorPlatform.andromedaRuntime(),
+        compositors::andromeda::AndromedaGames::Limits{
+            .load = [this](const std::string& appId) -> std::optional<std::string> {
+              return game_tools::keptLimit(m_configService.stateStringArray("games", "frame_limits").value_or({}), appId);
+            },
+            .save =
+                [this](const std::string& appId, const std::string& limit) {
+                  (void)m_configService.setStateStringArray(
+                      "games", "frame_limits",
+                      game_tools::keepLimit(m_configService.stateStringArray("games", "frame_limits").value_or({}), appId, limit)
+                  );
+                },
+        }
+    );
+    m_games->setChangeCallback([this] {
+      if (m_panelManager.isOpenPanel("stats")) {
+        m_panelManager.requestUpdateOnly();
+      }
+    });
+  }
   auto statsPanel = std::make_unique<StatsPanel>(
       m_systemMonitor.get(),
       StatsPanel::Hooks{
@@ -1256,6 +1298,30 @@ void Application::initPanelManagerAndPanels() {
             return StatsPanel::Busiest{.name = identityFor(*most).name, .cpuPercent = most->cpuPercent};
           },
           .openActivity = [this] { openActivityWindow({}, true); },
+      },
+      GamePart::Hooks{
+          .games = m_games.get(),
+          .audio = pipewire(),
+          .screenshot =
+              [this] {
+                afterStatsCard([this] {
+                  m_screenshotService.captureFullscreen(ScreenshotService::outputOptionsFromConfig(m_configService.config()));
+                });
+              },
+          .record =
+              [this] {
+                afterStatsCard([this] {
+                  if (m_screenRecorder != nullptr) {
+                    (void)m_screenRecorder->toggle(); // it says itself what went wrong
+                  }
+                });
+              },
+          .recording = [this] { return m_screenRecorder != nullptr && m_screenRecorder->active(); },
+          .closeWindow =
+              [this](const std::string& id) {
+                m_panelManager.closePanelById("stats");
+                (void)m_compositorPlatform.commandWindow(id, CompositorPlatform::WindowCommand::Close);
+              },
       }
   );
   m_statsPanel = statsPanel.get();

@@ -3,6 +3,7 @@
 #include "core/timer_manager.h"
 #include "shell/live_activity/stats_symbol.h"
 #include "shell/panel/panel.h"
+#include "shell/stats/game_part.h"
 
 #include <functional>
 #include <memory>
@@ -18,7 +19,8 @@ class SystemMonitorService;
 struct SystemStats;
 
 // The numbers behind the stats pill, under it: the processor, the graphics card and the memory, each with its last
-// minutes as a line, the app that is busiest now, and the way to Activity. It reads fast only while it is open.
+// minutes as a line, the app that is busiest now, and the way to Activity. It reads fast only while it is open. With a
+// game open the game's part stands above them, and each of them is one line without its history.
 class StatsPanel final : public Panel {
 public:
   struct Busiest {
@@ -31,7 +33,7 @@ public:
     std::function<void()> openActivity;
   };
 
-  StatsPanel(SystemMonitorService* monitor, Hooks hooks);
+  StatsPanel(SystemMonitorService* monitor, Hooks hooks, GamePart::Hooks game);
   ~StatsPanel() override;
 
   void create() override;
@@ -67,6 +69,8 @@ private:
 
   SystemMonitorService* m_monitor = nullptr;
   Hooks m_hooks;
+  GamePart m_game;
+  Node* m_gameEnd = nullptr; // the line under the game's part
   Flex* m_column = nullptr;
   Row m_processor;
   Row m_graphics;
