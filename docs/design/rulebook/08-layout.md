@@ -111,6 +111,10 @@
   a window's commands (Files), the palette covers the content and lists all of them; one that cannot run now is dimmed and says so.
 - **The More menu ("…") is short:** up to six commands people open it for, then one submenu per group with something
   to run now. A menu past ten rows is a list to search: the palette, and the shortcut sheet on F1, hold the rest.
+- **Settings, Games:** three pictures say how games feel on every display: Smooth (whole pictures), Fast (each frame at
+  once, which can tear) and Cool (60 frames a second at most). Under them the key of the game tools, the games that were
+  played with a frame limit each, and what the stats pill shows while a game is open, in the rows of the Bar page. The
+  page says only what is so: a game shows once it was played, because its limit goes by the id its window has.
 - **Settings More options:** rare rows sit in named clusters with an in-page index (Changed filter, changed dot,
   scroll tracking). Opening More shows only that view. At window width >= 1400: main sidebar + More; below it the
   main sidebar hides and the More index takes its place, with a back link on top.

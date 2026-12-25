@@ -9,8 +9,7 @@ source "$(dirname "$0")/lib.sh"
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 boot_headless 1
 H=$RUNTIME/home
-# The stats before the clock change on their own, so the pill of what the user left stands there.
-printf '\n[bar.default]\ncenter = ["live_left", "clock_room", "live_ahead"]\n\n[weather]\nenabled = false\n' >> "$H/.config/andromeda/shell/config.toml"
+printf '\n[weather]\nenabled = false\n\n[widget.stats]\nvalues = ["cpu", "memory"]\n' >> "$H/.config/andromeda/shell/config.toml"
 export POINTER ROOT RUNTIME
 
 with_noctalia '
@@ -27,23 +26,26 @@ with_noctalia '
   beside() { grim -t ppm -g "$before" "$OUT/$1-before.ppm"; grim -t ppm -g "$after" "$OUT/$1-after.ppm"; }
   # Nothing moved: a word or an edge that did is dozens of steps off. The glass is sampled anew when something opens near
   # it and can round one step off, and the shadow of the card falls a little on what is right above it (columns $4 to $5).
-  still() { # NAME NAME SIDE FROM TO
+  # The numbers of the stats (from column $6 to $7) change by themselves; the edges of their pill count.
+  still() { # NAME NAME SIDE FROM TO [FROM TO]
     python3 -I -c "
 import sys
 def read(path):
     d = open(path, \"rb\").read().split(maxsplit=4)
     return int(d[1]), d[4]
 (w, a), (_, b) = read(sys.argv[1]), read(sys.argv[2])
-left, right = int(sys.argv[3]), int(sys.argv[4])
+left, right, own, end = map(int, (sys.argv[3:] + [\"0\", \"0\"])[:4])
 near = far = 0
 for i in range(len(a)):
     step = abs(a[i] - b[i])
+    if own <= i // 3 % w < end:
+        continue
     if step and left <= i // 3 % w < right:
         near = max(near, step)
     elif step:
         far = max(far, step)
 print(sys.argv[2].split(\"/\")[-1], \"largest step above the card\", near, \"elsewhere\", far)
-sys.exit(near > 24 or far > 2)" "$OUT/$1-$3.ppm" "$OUT/$2-$3.ppm" "$4" "$5"
+sys.exit(near > 24 or far > 2)" "$OUT/$1-$3.ppm" "$OUT/$2-$3.ppm" "${@:4}"
   }
   shoot() { # NAME
     settle_shell
@@ -55,7 +57,7 @@ sys.exit(near > 24 or far > 2)" "$OUT/$1-$3.ppm" "$OUT/$2-$3.ppm" "$4" "$5"
     grim -g "240,0 800x160" "$OUT/$1.png"
   }
   same() { cmp -s "$OUT/$1-$3.png" "$OUT/$2-$3.png"; }
-  row_kept() { still idle "$1" before 440 556 && still idle "$1" after 0 120 || fail "$1: something beside the clock changed"; }
+  row_kept() { still idle "$1" before 440 556 440 544 && still idle "$1" after 0 120 || fail "$1: something beside the clock changed"; }
   shown() { python3 -I -c "
 import sys
 a, b = (open(p, \"rb\").read() for p in sys.argv[1:])

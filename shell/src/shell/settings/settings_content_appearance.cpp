@@ -162,7 +162,7 @@ namespace settings {
         bool drawn = filled;
         if (wallpaper && ctx.renderer != nullptr && !ctx.wallpaper.empty()) {
           auto image = ui::image({.fit = ImageFit::Cover, .radius = circle * 0.5F, .width = circle, .height = circle});
-          if (image->load(*ctx.renderer, ctx.wallpaper, {.targetSize = 128, .mipmap = true}) != ImageLoad::Failed) {
+          if (image->load(*ctx.renderer, ctx.wallpaper, picture::wallpaperRequest(128)) != ImageLoad::Failed) {
             dot->addChild(std::move(image));
             drawn = true;
           }

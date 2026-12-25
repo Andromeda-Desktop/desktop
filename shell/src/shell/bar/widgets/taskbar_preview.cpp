@@ -152,7 +152,13 @@ void TaskbarPreview::open(Request request) {
       }
     });
     m_surface->setDismissedCallback([this] { defer([this] { closeNow(); }); });
-    if (!m_surface->initialize(m_request.parent, m_request.output, config)) {
+    // It waits for the compositor, and what comes in meanwhile can take the bar away and this preview with it.
+    const auto alive = m_alive;
+    const bool shown = m_surface->initialize(m_request.parent, m_request.output, config);
+    if (!*alive) {
+      return;
+    }
+    if (!shown) {
       m_surface.reset();
       return;
     }

@@ -1000,7 +1000,7 @@ void SettingsWindow::releaseHiddenParts() {
   if (!pageHasPart("default-apps") && m_mimeAppsWatchId >= 0) {
     m_fileWatcher->unwatch(std::exchange(m_mimeAppsWatchId, -1));
   }
-  if (!pageHasPart("displays") && m_displayConfirmSecondsLeft == 0) {
+  if (!pageHasPart("displays") && !pageHasPart("games") && m_displayConfirmSecondsLeft == 0) {
     m_outputManagement.reset();
     m_mirrorControl.reset();
     m_displayEdits.clear();
@@ -1313,7 +1313,7 @@ void SettingsWindow::rebuildSettingsContent() {
 
   m_pendingContentScrollTarget = nullptr;
   // Every pointer into the content goes before the content does, whatever is built next: a search builds no page.
-  m_homeColumns.clear();
+  forgetHome();
   m_displayConfirmLabel = nullptr;
   m_displayBrightness = nullptr;
   m_soundOutputSlider = nullptr;
@@ -1449,6 +1449,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addLockContent(content);
       addDockContent(scale, content);
       addLauncherContent(content);
+      addGamesContent(scale, content);
       addWindowsContent(content);
       addScreenshotContent(content);
       addAccessibilityContent(content);
@@ -1894,6 +1895,13 @@ bool SettingsWindow::sidebarShown() const {
       && !m_sidebarHidden
       && m_surface != nullptr
       && static_cast<float>(m_surface->width()) / uiScale() >= settings::metrics::kSidebarBreak;
+}
+
+void SettingsWindow::fitSidebar(float windowHeight) {
+  if (m_sidebarScroll != nullptr) {
+    const float scale = uiScale();
+    settings::fitSettingsSidebar(*m_sidebarScroll, windowHeight - 2.0F * Tokens::componentWindowCardGap * scale, scale);
+  }
 }
 
 std::unique_ptr<Flex> SettingsWindow::buildBody(float scale) {
@@ -2609,7 +2617,7 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
   m_actionsMenuButton = nullptr;
   m_groupJumpRow = nullptr;
   m_contentScrollView = nullptr;
-  m_homeColumns.clear();
+  forgetHome();
   m_sidebarScroll = nullptr;
   m_sidebarSelected = nullptr;
   m_settingsSearchInput = nullptr;
@@ -2704,6 +2712,7 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
   phaseProfileWatch.reset();
 
   main->setSize(w, h);
+  fitSidebar(h);
   main->layout(renderer);
   syncBlur();
   logSettingsProfile("buildScene layout", phaseProfileWatch);

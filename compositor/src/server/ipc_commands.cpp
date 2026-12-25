@@ -901,6 +901,7 @@ namespace andromeda {
       entry["content_type"] = contentTypeName(view.contentType());
       entry["game"] = view.game();
       entry["frame_limit"] = view.frameLimit();
+      entry["frame_limit_ruled"] = view.frameLimitRuled();
       entry["icon_name"] = view.iconName();
       const wlr_xdg_dialog_v1* dialog =
           view.toplevel() != nullptr ? wlr_xdg_dialog_v1_try_from_wlr_xdg_toplevel(view.toplevel()) : nullptr;

@@ -63,5 +63,20 @@ int main() {
   const Ids listening{100, 200};
   TEST_CHECK(voiceStreams(streams, game, listening) == Ids{2}); // the game's own voice chat is the game's volume
   TEST_CHECK(voiceStreams(streams, game, Ids{}).empty());
+
+  using Kept = std::vector<std::string>;
+  const Kept limits = keepLimit(keepLimit({}, "hl2", "off"), "steam_app_7", "60");
+  TEST_CHECK(dropLimit(limits, "hl2") == Kept{"60 steam_app_7"});
+  TEST_CHECK(dropLimit(limits, "steam_app") == limits); // the whole id, not its start
+  Kept played = keepPlayed(keepPlayed({}, "steam_app_7", "Hollow Vale"), "hl2", "");
+  TEST_CHECK(played == (Kept{"hl2 hl2", "steam_app_7 Hollow Vale"})); // the last one first; without a title its id
+  played = keepPlayed(played, "steam_app_7", "Hollow Vale 2");
+  TEST_CHECK(playedGames(played).front().title == "Hollow Vale 2" && playedGames(played).size() == 2);
+  TEST_CHECK(keepPlayed(played, "two words", "No") == played);
+  TEST_CHECK(dropPlayed(played, "steam_app_7") == Kept{"hl2 hl2"});
+  for (int i = 0; i < 40; ++i) {
+    played = keepPlayed(played, "game" + std::to_string(i), "Game");
+  }
+  TEST_CHECK(played.size() == 24 && played.front() == "game39 Game");
   return 0;
 }

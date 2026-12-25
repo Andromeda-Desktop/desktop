@@ -203,6 +203,8 @@ namespace andromeda {
     [[nodiscard]] const FrameTimes* frameTimes() const;
     // Frames a second this window may draw at most; 0: no limit. One set for this window goes before the rule's.
     [[nodiscard]] double frameLimit();
+    // A window rule sets one, whichever goes first.
+    [[nodiscard]] bool frameLimitRuled();
     // nullopt: the rule's again.
     void setFrameLimit(std::optional<double> framesPerSecond) { m_frameLimit = framesPerSecond; }
     // Shows a fullscreen window smaller, in `box` on its output, without telling it; nullopt: over the whole output.
