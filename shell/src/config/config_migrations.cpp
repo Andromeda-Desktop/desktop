@@ -11,6 +11,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace noctalia::config {
   namespace {
@@ -31,10 +32,18 @@ namespace noctalia::config {
     constexpr int kDesktopLayoutBarsMigrationVersion = 26;
     constexpr int kPluginSourcesMigrationVersion = 27;
     constexpr int kLockedScreenOffMigrationVersion = 28;
-    constexpr int kLivePlacesMigrationVersion = 29;
-    constexpr int kToolsGroupMigrationVersion = 30;
-    constexpr int kLiveCapsulesMigrationVersion = 31;
-    constexpr int kDockPlaceMigrationVersion = 32;
+    // 29 is main's on_screen_keyboard step. 30 to 33 stay unused: `next` had these steps there (kNextNumbers).
+    constexpr int kLivePlacesMigrationVersion = 34;
+    constexpr int kToolsGroupMigrationVersion = 35;
+    constexpr int kLiveCapsulesMigrationVersion = 36;
+    constexpr int kDockPlaceMigrationVersion = 37;
+
+    // Files written on `next` before these steps moved carry the old numbers: every step up to that one has run.
+    constexpr std::array<std::pair<int, int>, 3> kNextNumbers{{
+        {30, kToolsGroupMigrationVersion},
+        {31, kLiveCapsulesMigrationVersion},
+        {32, kDockPlaceMigrationVersion},
+    }};
 
     // lockscreen.style (ryoku | classic) became lockscreen.theme (ryoku | andromeda). keepRyokuWhenUnset writes ryoku
     // when neither key is set, for installs from before the theme key.
@@ -1024,6 +1033,9 @@ namespace noctalia::config {
     }
 
     const int version = static_cast<int>(*value);
+    if (const auto moved = std::ranges::find(kNextNumbers, version, &std::pair<int, int>::first); moved != kNextNumbers.end()) {
+      return moved->second;
+    }
     if (version > currentConfigVersion()) {
       diag.fatal(
           std::string(kConfigVersionKey),

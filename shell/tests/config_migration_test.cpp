@@ -153,6 +153,39 @@ namespace {
     }
   }
 
+  // Steps `next` first numbered 29 to 32 stand at 34 to 37, because main has a step 29 of its own.
+  void checkStepsThatMoved() {
+    const std::string_view macos = R"(
+      [bar.macos]
+      start = ["brand", "macos_app"]
+      center = []
+      end = ["tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"]
+      [[bar.macos.capsule_group]]
+      id = "status"
+      members = ["status_network", "status_volume", "status_battery"]
+    )";
+    const auto endLane = [&macos](int version) {
+      toml::table root = toml::parse(std::format("config_version = {}\n{}", version, macos));
+      noctalia::config::schema::Diagnostics diag;
+      const auto stored = noctalia::config::storedConfigVersion(root, diag);
+      expect(stored.has_value() && !diag.hasErrors(), "a version `next` or main wrote was refused");
+      const int applied = noctalia::config::applyPendingConfigMigrations(root, kNoBase, stored.value_or(0), diag);
+      expect(applied == noctalia::config::currentConfigVersion(), "a moved step did not reach the current version");
+      return root["bar"]["macos"]["end"].as_array()->size();
+    };
+    expect(endLane(28) == 8, "an update from a release missed the bar's new places");
+    expect(endLane(29) == 8, "a file with main's step 29 missed the bar's new places");
+    // On `next` this lane is one the user took the new symbols out of again.
+    expect(endLane(30) == 6, "the tools came back on a computer that follows `next`");
+    expect(endLane(31) == 6 && endLane(32) == 6, "the bar changed again on a computer that follows `next`");
+
+    int last = 0;
+    for (const auto& migration : noctalia::config::configMigrations()) {
+      expect(migration.toVersion > last, "two steps share a number, or stand out of order");
+      last = migration.toVersion;
+    }
+  }
+
   void checkDesktopLayoutBarsMigration() {
     toml::table saved = toml::parse(R"(
       config_version = 23
@@ -542,7 +575,9 @@ namespace {
            "a dock beside one display's bottom panel moved into it");
     expect(!place("config_version = 31\n[bar.default]\nposition = \"top\"\n").has_value(), "a top panel wrote a place");
     expect(!place(bottom).has_value(), "a new setup was migrated");
-    expect(!place(std::format("config_version = 32\n{}", bottom)).has_value(), "ran again on version 32");
+    expect(!place(std::format("config_version = 32\n{}", bottom)).has_value(), "ran again on a file `next` wrote");
+    expect(!place(std::format("config_version = 37\n{}", bottom)).has_value(), "ran again on version 37");
+    expect(place(std::format("config_version = 29\n{}", bottom)) == "edge", "a file main wrote skipped the dock's place");
     expect(place(std::format("config_version = 31\n{}[dock]\nplace = \"panel\"\n", bottom)) == "panel", "a chosen place changed");
   }
 
@@ -863,6 +898,7 @@ int main() {
   checkDesktopLayoutBarsMigration();
   checkLivePlacesMigration();
   checkToolsGroupMigration();
+  checkStepsThatMoved();
   checkVersionGating();
   checkReminderFingerprint();
   checkRegistryOrdering();
