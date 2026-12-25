@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
@@ -32,9 +33,11 @@ namespace thumbnail_pipeline {
   // generateWith Thumbnailer1 (andromeda-thumbnailer, sandboxed), unless it failed on this version of the file.
   [[nodiscard]] std::optional<Pixels> generate(const std::string& path, int targetPx);
 
-  // A small copy of an image file in the in-process cache, near the original in quality (TextureDecodeOptions::smallCopy).
-  [[nodiscard]] std::optional<Pixels> readCopy(const std::string& path, int targetPx);
-  void writeCopy(const std::string& path, int targetPx, const std::vector<std::uint8_t>& rgba, int width, int height);
+  // Where the in-process cache keeps a small copy of this version of an image file, near the original in quality
+  // (TextureDecodeOptions::smallCopy). Take it before the file is read: a file rewritten meanwhile has another one.
+  [[nodiscard]] std::optional<std::filesystem::path> copyPath(const std::string& path, int targetPx);
+  [[nodiscard]] std::optional<Pixels> readCopy(const std::filesystem::path& copy);
+  void writeCopy(const std::filesystem::path& copy, const std::vector<std::uint8_t>& rgba, int width, int height);
 
   // Keeps the in-process cache bounded: drops entries unused for 90 days, then the least recently used past 1 GiB
   // (down to 768 MiB). Blocking: run it off the UI thread.

@@ -239,20 +239,20 @@ namespace thumbnail_pipeline {
     return out;
   }
 
-  std::optional<Pixels> readCopy(const std::string& path, int targetPx) {
-    const auto cachePath = cachePathForSource(path, targetPx, kCopyCacheVersion);
-    return cachePath ? fromCache(*cachePath) : std::nullopt;
+  std::optional<std::filesystem::path> copyPath(const std::string& path, int targetPx) {
+    return cachePathForSource(path, targetPx, kCopyCacheVersion);
   }
 
-  void writeCopy(const std::string& path, int targetPx, const std::vector<std::uint8_t>& rgba, int width, int height) {
-    const auto cachePath = cachePathForSource(path, targetPx, kCopyCacheVersion);
-    if (!cachePath || width <= 0 || height <= 0) {
+  std::optional<Pixels> readCopy(const std::filesystem::path& copy) { return fromCache(copy); }
+
+  void writeCopy(const std::filesystem::path& copy, const std::vector<std::uint8_t>& rgba, int width, int height) {
+    if (width <= 0 || height <= 0) {
       return;
     }
     std::uint8_t* encoded = nullptr;
     const std::size_t size = webp().WebPEncodeRGBA(rgba.data(), width, height, width * 4, kCopyWebPQuality, &encoded);
     if (encoded != nullptr && size > 0) {
-      (void)writeFile(*cachePath, encoded, size);
+      (void)writeFile(copy, encoded, size);
     }
     if (encoded != nullptr) {
       webp().WebPFree(encoded);
