@@ -1,6 +1,7 @@
 #include "render/core/image_encoder.h"
 #include "render/core/thumbnail_pipeline.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -119,6 +120,26 @@ int main() {
   thumbnailerRuns = 0;
   auto decoded = thumbnail_pipeline::generateWith(png.string(), 128, fakeThumbnailer);
   expect(thumbnailerRuns == 0 && decoded && decoded->width == 64, "a PNG decodes in process");
+
+  // The small copy of a large picture: kept until the file changes, close to the original, alpha included.
+  std::vector<std::uint8_t> small(512U * 288U * 4U);
+  for (std::size_t i = 0; i < small.size(); i += 4) {
+    small[i] = static_cast<std::uint8_t>((i / 4 % 512) / 2);
+    small[i + 1] = 120;
+    small[i + 2] = 40;
+    small[i + 3] = i < small.size() / 2 ? 255 : 128;
+  }
+  expect(!thumbnail_pipeline::readCopy(png.string(), 512), "no copy before one is written");
+  thumbnail_pipeline::writeCopy(png.string(), 512, small, 512, 288);
+  const auto copy = thumbnail_pipeline::readCopy(png.string(), 512);
+  expect(copy && copy->width == 512 && copy->height == 288, "the copy keeps its size");
+  expect(
+      copy && std::ranges::equal(copy->rgba, small, [](int a, int b) { return std::abs(a - b) <= 12; }),
+      "the copy looks like the picture"
+  );
+  expect(!thumbnail_pipeline::readCopy(png.string(), 1024), "another size is another copy");
+  utime(png.c_str(), &times);
+  expect(!thumbnail_pipeline::readCopy(png.string(), 512), "a changed file has no copy yet");
 
   g_free(md5);
   g_free(uri);

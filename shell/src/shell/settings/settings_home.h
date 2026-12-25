@@ -6,9 +6,11 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 class Flex;
+class Label;
 class Node;
 class RovingListNavHost;
 
@@ -45,6 +47,8 @@ namespace settings {
     std::function<void(const Node*)> scrollIntoView;
     // One keyboard list per column, left to right.
     std::vector<RovingListNavHost*>* outColumns = nullptr;
+    // The value label of every place that has a value, by page.
+    std::unordered_map<const SettingsPage*, Label*>* outValues = nullptr;
   };
 
   // The first screen: every page at once, in five columns under their pictures, or as one list in a narrow window.

@@ -32,6 +32,10 @@ namespace thumbnail_pipeline {
   // generateWith Thumbnailer1 (andromeda-thumbnailer, sandboxed), unless it failed on this version of the file.
   [[nodiscard]] std::optional<Pixels> generate(const std::string& path, int targetPx);
 
+  // A small copy of an image file in the in-process cache, near the original in quality (TextureDecodeOptions::smallCopy).
+  [[nodiscard]] std::optional<Pixels> readCopy(const std::string& path, int targetPx);
+  void writeCopy(const std::string& path, int targetPx, const std::vector<std::uint8_t>& rgba, int width, int height);
+
   // Keeps the in-process cache bounded: drops entries unused for 90 days, then the least recently used past 1 GiB
   // (down to 768 MiB). Blocking: run it off the UI thread.
   void pruneCache();

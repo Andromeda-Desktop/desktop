@@ -60,9 +60,11 @@ namespace settings {
           ColorRole::Label1
       ));
       if (!place.value.empty()) {
-        text->addChild(
-            line(std::move(place.value), Style::fontSizeCaption * scale, FontWeight::Normal, ColorRole::Label2)
-        );
+        auto value = line(std::move(place.value), Style::fontSizeCaption * scale, FontWeight::Normal, ColorRole::Label2);
+        if (ctx.outValues != nullptr) {
+          (*ctx.outValues)[place.page] = value.get();
+        }
+        text->addChild(std::move(value));
       }
 
       auto button = ui::button({
