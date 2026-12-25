@@ -204,6 +204,43 @@ int main() {
     const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
     std::fprintf(stderr, "a full screen took %d ms\n", static_cast<int>(took.count()));
   }
+  // One line of 12000 cells that the terminal wrapped: words, a file on every row, and addresses with something before them.
+  {
+    std::vector<std::u32string> texts;
+    std::vector<term::LinkRow> rows;
+    for (int i = 0; i < 60; ++i) {
+      std::u32string text = U"src/main.cpp:12 --url=https://a.example/1 ";
+      while (text.size() < 200) {
+        text += U"a b=1 ";
+      }
+      texts.push_back(text.substr(0, 200));
+    }
+    for (const std::u32string& text : texts) {
+      rows.push_back({.cells = text, .wraps = true});
+    }
+    const auto start = std::chrono::steady_clock::now();
+    const auto links = term::findLinks(rows, cwd);
+    const auto took = std::chrono::steady_clock::now() - start;
+    CHECK(links.size() == 120);
+    CHECK(links.size() == 120 && links[119].uri == "https://a.example/1" && links[119].spans == (Spans{{59, 22, 41}}));
+    std::fprintf(stderr, "one long line took %lld ms\n",
+                 static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(took).count()));
+    CHECK(took < std::chrono::milliseconds(150)); // some ms; half a second when each word read the whole line
+  }
+
+  // A marked link says where it leads when its text does not.
+  CHECK(term::linkHint("https://a.example/x", "", U"https://a.example/x").empty());
+  CHECK(term::linkHint("https://a.example/x", "", U" A.example ").empty());
+  CHECK(term::linkHint("https://Other.example/x", "", U"https://bank.example/login") == "other.example");
+  CHECK(term::linkHint("https://bank.example@other.example/", "", U"bank.example") == "other.example");
+  CHECK(term::linkHint("https://other.example/bank.example", "", U"bank.example") == "other.example");
+  CHECK(term::linkHint("https://bank.example.other.example", "", U"bank.example") == "bank.example.other.example");
+  CHECK(term::linkHint("https://a.example/issues/12", "", U"#12") == "a.example");
+  CHECK(term::linkHint("mailto:me@a.example?subject=x", "", U"write to me") == "me@a.example");
+  CHECK(term::linkHint("mailto:me@a.example", "", U"you@a.example") == "me@a.example");
+  CHECK(term::linkHint("file:///home/u/My%20notes.txt", "/home/u/My notes.txt", U"'My notes.txt'").empty());
+  CHECK(term::linkHint("file:///home/u/src/", "/home/u/src/", U"src").empty());
+  CHECK(term::linkHint("file:///home/u/run.sh", "/home/u/run.sh", U"notes.txt") == "run.sh");
   {
     const auto few = term::linkLetters(3);
     CHECK(few == (std::vector<std::string>{"A", "S", "D"}));
