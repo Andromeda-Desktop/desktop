@@ -140,6 +140,7 @@ ScreenRecorder::ScreenRecorder(SessionBus& bus, NotificationManager& notificatio
 
 ScreenRecorder::~ScreenRecorder() {
   m_changed = nullptr;
+  m_trim = nullptr;
   if (m_preparing.joinable()) {
     m_preparing.join();
   }
@@ -199,6 +200,34 @@ std::optional<std::chrono::steady_clock::time_point> ScreenRecorder::recordingSi
   return std::chrono::steady_clock::time_point(running->since - running->recorded);
 }
 
+std::optional<recording::Source> ScreenRecorder::source() const {
+  const auto id = std::visit(
+      [](const auto& phase) -> std::optional<Id> {
+        if constexpr (requires { phase.id; }) {
+          return phase.id;
+        } else {
+          return std::nullopt;
+        }
+      },
+      m_state.phase
+  );
+  const auto work = id.has_value() ? m_work.find(*id) : m_work.end();
+  return work != m_work.end() ? std::optional(work->second.source) : std::nullopt;
+}
+
+std::optional<recording::Sound> ScreenRecorder::sound() const {
+  return std::visit(
+      [](const auto& phase) -> std::optional<recording::Sound> {
+        if constexpr (requires { phase.options; }) {
+          return phase.options.sound;
+        } else {
+          return std::nullopt;
+        }
+      },
+      m_state.phase
+  );
+}
+
 // ---- what follows from it
 // --------------------------------------------------------------------------------------------
 
@@ -229,6 +258,10 @@ void ScreenRecorder::run(const recording::StartPipeline& effect) {
   }
 
   Work& work = m_work[id];
+  work.source = effect.source;
+  if (auto* wanted = std::get_if<capture_session::ScreenTarget>(&work.source)) {
+    wanted->output = outputFor(effect.source);
+  }
   if (std::getenv("ANDROMEDA_RECORD_TEST_SOURCE") != nullptr || std::getenv("NOCTALIA_RECORD_TEST_SOURCE") != nullptr) {
     if (!cropFor(effect.source, kTestScreen).has_value()) {
       startPipeline(id, effect.source, {}, kTestScreen);
@@ -368,9 +401,7 @@ void ScreenRecorder::run(const recording::ApplySound& effect) {
   if (work.pipeline == nullptr) {
     return;
   }
-  if (std::exchange(work.deadline, std::nullopt).has_value()) {
-    m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.started"), {});
-  }
+  work.deadline.reset();
   work.pipeline->setSound(effect.sound);
   kLog.info("microphone {}, computer's sound {}", effect.sound.microphone, effect.sound.computer);
 }
@@ -392,8 +423,17 @@ void ScreenRecorder::run(const recording::DropPipeline& effect) {
   removeFile(file);
 }
 
-// The recording controls show it.
-void ScreenRecorder::run(const recording::OfferTrim& /*effect*/) {}
+void ScreenRecorder::run(const recording::OfferTrim& effect) {
+  if (!m_trim || !m_trim(effect.file, effect.length)) {
+    tellSaved();
+  }
+}
+
+void ScreenRecorder::tellSaved() {
+  if (const auto text = std::exchange(m_untold, std::nullopt); text.has_value()) {
+    m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.saved"), *text);
+  }
+}
 
 void ScreenRecorder::run(const recording::StartExport& effect) {
   std::filesystem::path to = effect.file;
@@ -443,10 +483,11 @@ void ScreenRecorder::run(const recording::TellUser& effect) {
       kLog.warn("the recording ended early: {}", saved->reason);
     }
     kLog.info("recording saved to {}", saved->file);
-    m_notifications.addInternal(
-        kShellNotificationAppName, i18n::tr("recording.saved"),
-        opus ? i18n::tr("recording.saved-opus", "file", saved->file) : saved->file
-    );
+    m_untold = opus ? i18n::tr("recording.saved-opus", "file", saved->file) : saved->file;
+    // After Stop the offer to shorten it follows.
+    if (saved->ending != recording::Ending::Stopped) {
+      tellSaved();
+    }
     return;
   }
   const auto& failed = std::get<recording::Failed>(effect.outcome);

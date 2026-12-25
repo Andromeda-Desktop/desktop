@@ -1873,7 +1873,13 @@
     }
   },
   "recording": {
-    "started": "Recording started",
+    "stop": "Stop",
+    "trim": {
+      "title": "Trim",
+      "video": "Video",
+      "gif": "GIF",
+      "save": "Save"
+    },
     "saved": "Recording saved",
     "saved-opus": "{file}\nIts sound is Opus. Some players can't play that in an MP4.",
     "failed": "Recording failed",

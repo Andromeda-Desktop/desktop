@@ -893,12 +893,18 @@ _noctalia_source_paths = [
   'src/capture/screenshot_image.cpp',
   'src/capture/portal_cast.cpp',
   'src/capture/gif_writer.cpp',
+  'src/capture/recording_controls.cpp',
+  'src/capture/recording_controls_layout.cpp',
+  'src/capture/recording_drawing.cpp',
   'src/capture/recording_elements.cpp',
   'src/capture/recording_export.cpp',
+  'src/capture/recording_interface.cpp',
   'src/capture/recording_parts.cpp',
   'src/capture/recording_pipeline.cpp',
   'src/capture/recording_state.cpp',
+  'src/capture/recording_strip.cpp',
   'src/capture/recording_timeline.cpp',
+  'src/capture/recording_trim.cpp',
   'src/capture/screen_recorder.cpp',
   'src/capture/screenshot_backdrop.cpp',
   'src/capture/screenshot_service.cpp',
@@ -1707,6 +1713,13 @@ if build_tests
     override_options: ['b_ndebug=false'],
   )
   test('recording_state', recording_state_test_exe)
+
+  recording_controls_layout_test_exe = executable('recording_controls_layout_test',
+    sources: files('tests/recording_controls_layout_test.cpp', 'src/capture/recording_controls_layout.cpp'),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false'],
+  )
+  test('recording_controls_layout', recording_controls_layout_test_exe)
 
   recording_timeline_test_exe = executable('recording_timeline_test',
     sources: files('tests/recording_timeline_test.cpp', 'src/capture/recording_timeline.cpp'),

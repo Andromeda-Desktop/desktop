@@ -78,42 +78,6 @@ struct RecordingExport::Impl {
     busFd = -1;
   }
 
-  // From compressed to raw pictures.
-  std::vector<GstElement*> decoder() {
-    GstElement* element = setup.software ? make->first({"openh264dec", "avdec_h264"})
-                                         : make->first({"vah264dec", "nvh264dec", "openh264dec", "avdec_h264"});
-    if (element != nullptr) {
-      GstPad* pad = gstreamer().gst_element_get_static_pad(element, "src");
-      gstreamer().gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, onDecoded, nullptr, nullptr);
-      gstreamer().gst_object_unref(pad);
-    }
-    videoIn = make->add("queue");
-    return {videoIn, make->add("h264parse"), element};
-  }
-
-  // openh264dec does not say that black is 16 and white 235, as in any video, and everything would look washed out.
-  static GstPadProbeReturn onDecoded(GstPad* /*pad*/, GstPadProbeInfo* info, gpointer /*self*/) {
-    GstEvent* event = GST_PAD_PROBE_INFO_EVENT(info);
-    if (GST_EVENT_TYPE(event) != GST_EVENT_CAPS) {
-      return GST_PAD_PROBE_OK;
-    }
-    GstCaps* caps = nullptr;
-    gstreamer().gst_event_parse_caps(event, &caps);
-    // range:matrix:transfer:primaries, or the name of a usual set of them.
-    const char* colors =
-        gstreamer().gst_structure_get_string(gstreamer().gst_caps_get_structure(caps, 0), "colorimetry");
-    if (colors == nullptr || !std::string_view(colors).starts_with("0:")) {
-      return GST_PAD_PROBE_OK;
-    }
-    const std::string known = std::string("2") + (colors + 1);
-    GstCaps* told = gstreamer().gst_caps_copy(caps);
-    gstreamer().gst_caps_set_simple(told, "colorimetry", G_TYPE_STRING, known.c_str(), nullptr);
-    GST_PAD_PROBE_INFO_DATA(info) = gstreamer().gst_event_new_caps(told);
-    gstreamer().gst_caps_unref(told);
-    gstreamer().gst_mini_object_unref(reinterpret_cast<GstMiniObject*>(event));
-    return GST_PAD_PROBE_OK;
-  }
-
   bool buildVideo() {
     recording::VideoEncoder encoder = addVideoEncoder(*make, setup.software);
     GstElement* mux = make->add("mp4mux");
@@ -122,7 +86,7 @@ struct RecordingExport::Impl {
       return false;
     }
     g_object_set(sink, "location", setup.to.c_str(), "sync", FALSE, "async", FALSE, nullptr);
-    std::vector<GstElement*> video = decoder();
+    std::vector<GstElement*> video = recording::addVideoDecoder(*make, setup.software, &videoIn);
     video.append_range(encoder.chain);
     video.insert(video.end(), {make->add("queue"), mux, sink});
     // Sound is taken over as it is: every packet of it stands alone and lasts about 20 ms.
@@ -146,7 +110,7 @@ struct RecordingExport::Impl {
     callbacks.new_sample = [](GstAppSink* from, gpointer self) { return static_cast<Impl*>(self)->picture(from); };
     gstApp().gst_app_sink_set_callbacks(reinterpret_cast<GstAppSink*>(sink), &callbacks, this, nullptr);
     gif.open(setup.to, std::ios::binary | std::ios::trunc);
-    std::vector<GstElement*> video = decoder();
+    std::vector<GstElement*> video = recording::addVideoDecoder(*make, setup.software, &videoIn);
     video.insert(video.end(), {make->add("videoconvertscale"), sink});
     return gif.is_open() && ElementMaker::link(video);
   }

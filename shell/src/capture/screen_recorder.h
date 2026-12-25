@@ -44,6 +44,18 @@ public:
   void screenLocked();
 
   [[nodiscard]] const recording::State& state() const { return m_state; }
+  // What is recorded, with the screen by its name. Nothing while nothing is.
+  [[nodiscard]] std::optional<recording::Source> source() const;
+  // What it listens to now. Nothing while nothing is recorded.
+  [[nodiscard]] std::optional<recording::Sound> sound() const;
+  // The screen that shows the source: the one it names, the one in use, or the one with the largest part of the area.
+  [[nodiscard]] std::string outputFor(const recording::Source& source) const;
+  // Runs when the user has stopped a recording: its file is saved and can be shortened.
+  // True when it offers that; then the message about the saved file waits for tellSaved().
+  void setTrimCallback(std::function<bool(const std::string& file, std::chrono::nanoseconds length)> callback) {
+    m_trim = std::move(callback);
+  }
+  void tellSaved();
   // Runs after every change of state().
   void setActiveCallback(std::function<void()> callback) { m_changed = std::move(callback); }
 
@@ -65,6 +77,7 @@ private:
   struct Work {
     std::unique_ptr<PortalCast> cast;
     std::unique_ptr<RecordingPipeline> pipeline;
+    recording::Source source;
     // Starting or ending is over by then.
     std::optional<recording::Time> deadline;
   };
@@ -88,8 +101,6 @@ private:
   void whenPrepared(recording::Id id, std::function<void()> then);
   void
   startPipeline(recording::Id id, const recording::Source& source, RecordingPipeline::Setup setup, LogicalRect screen);
-  // The screen that shows the source: the one it names, the one in use, or the one with the largest part of the area.
-  [[nodiscard]] std::string outputFor(const recording::Source& source) const;
   void checkDisk(recording::Time now);
   [[nodiscard]] RecordingPipeline* pipeline(recording::Id id) const;
 
@@ -98,6 +109,9 @@ private:
   const CompositorPlatform& m_platform;
   recording::State m_state;
   std::function<void()> m_changed;
+  std::function<bool(const std::string&, std::chrono::nanoseconds)> m_trim;
+  // The message about a saved recording that waits, while the user may still shorten it.
+  std::optional<std::string> m_untold;
   std::map<recording::Id, Work> m_work;
   std::map<recording::Id, std::unique_ptr<RecordingExport>> m_exports;
   recording::Time m_nextDiskCheck{};

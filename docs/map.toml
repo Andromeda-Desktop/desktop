@@ -738,7 +738,7 @@ build = "shell"
 name = "screen recording (shell)"
 keywords = ["screen record", "recording", "record screen", "screencast", "video capture"]
 module = "shell"
-entry = ["shell/src/capture/screen_recorder.cpp", "shell/src/capture/screencopy_capture.cpp"]
+entry = ["shell/src/capture/screen_recorder.cpp", "shell/src/capture/recording_interface.cpp", "shell/src/capture/recording_pipeline.cpp"]
 test = "tests/e2e/screen_record.sh"
 build = "shell"
 

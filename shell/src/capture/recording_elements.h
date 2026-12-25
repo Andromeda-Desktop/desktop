@@ -44,5 +44,7 @@ namespace recording {
   };
   // H.264 on the graphics card, or on the processor where no card can, or when `software` asks for it.
   [[nodiscard]] VideoEncoder addVideoEncoder(ElementMaker& make, bool software);
+  // From compressed to raw pictures; `first` is the element that the compressed ones go to.
+  [[nodiscard]] std::vector<GstElement*> addVideoDecoder(ElementMaker& make, bool software, GstElement** first);
 
 } // namespace recording

@@ -520,6 +520,9 @@ void Application::initInputDispatch() {
     if (m_windowSwitcher.onPointerEvent(event)) {
       return;
     }
+    if (m_recordingInterface.onPointerEvent(event)) {
+      return;
+    }
     if (m_toastOverlay.onPointerEvent(event) || (m_shelf && m_shelf->pointer(event))) return;
     if (m_dock.onPopupPointerEvent(event)) {
       return;
@@ -1265,6 +1268,10 @@ void Application::initNotificationAndOsd() {
   );
   m_osdOverlay.initialize(&m_configService);
   m_toastOverlay.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
+  m_recordingInterface.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
+  if (m_screenRecorder != nullptr) {
+    m_recordingInterface.attach(*m_screenRecorder);
+  }
   if (m_shelf) m_shelf->start(m_dirWatcher);
   m_liveActivity.initialize(m_wayland, &m_configService, &m_renderContext);
   m_liveActivity.setClipboard(&m_clipboardService);

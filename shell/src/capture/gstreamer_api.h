@@ -21,7 +21,7 @@
   X(gst_caps_features_new_single_static_str) X(gst_caps_get_features) X(gst_caps_get_size) X(gst_caps_get_structure) \
   X(gst_caps_new_simple) X(gst_caps_set_features) X(gst_caps_set_simple) X(gst_caps_unref) X(gst_clock_get_time) \
   X(gst_element_add_pad) X(gst_element_factory_make) X(gst_element_get_base_time) X(gst_element_get_bus) \
-  X(gst_element_get_static_pad) X(gst_element_link) X(gst_element_link_many) X(gst_element_post_message) \
+  X(gst_element_get_state) X(gst_element_get_static_pad) X(gst_element_link) X(gst_element_link_many) X(gst_element_post_message) \
   X(gst_element_release_request_pad) X(gst_element_request_pad_simple) X(gst_element_seek_simple) \
   X(gst_element_send_event) X(gst_element_set_state) X(gst_element_sync_state_with_parent) X(gst_event_new_caps) \
   X(gst_event_new_eos) X(gst_event_new_seek) X(gst_event_parse_caps) X(gst_fraction_get_type) X(gst_ghost_pad_new) \
@@ -40,7 +40,7 @@ LAZY_LIBRARY(GstreamerApi, gstreamer, LAZY_SONAME_GSTREAMER, GSTREAMER_FUNCTIONS
 
 // clang-format off
 #define GSTAPP_FUNCTIONS(X) \
-  X(gst_app_sink_set_callbacks) X(gst_app_sink_try_pull_sample)
+  X(gst_app_sink_set_callbacks) X(gst_app_sink_try_pull_preroll) X(gst_app_sink_try_pull_sample)
 // clang-format on
 LAZY_LIBRARY(GstAppApi, gstApp, LAZY_SONAME_GSTAPP, GSTAPP_FUNCTIONS)
 

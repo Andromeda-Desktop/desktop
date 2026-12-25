@@ -9,6 +9,29 @@ namespace recording {
 
     constexpr Logger kLog("recording");
 
+    // openh264dec does not say that black is 16 and white 235, as in any video, and everything would look washed out.
+    GstPadProbeReturn onDecoded(GstPad* /*pad*/, GstPadProbeInfo* info, gpointer /*self*/) {
+      GstEvent* event = GST_PAD_PROBE_INFO_EVENT(info);
+      if (GST_EVENT_TYPE(event) != GST_EVENT_CAPS) {
+        return GST_PAD_PROBE_OK;
+      }
+      GstCaps* caps = nullptr;
+      gstreamer().gst_event_parse_caps(event, &caps);
+      // range:matrix:transfer:primaries, or the name of a usual set of them.
+      const char* colors =
+          gstreamer().gst_structure_get_string(gstreamer().gst_caps_get_structure(caps, 0), "colorimetry");
+      if (colors == nullptr || !std::string_view(colors).starts_with("0:")) {
+        return GST_PAD_PROBE_OK;
+      }
+      const std::string known = std::string("2") + (colors + 1);
+      GstCaps* told = gstreamer().gst_caps_copy(caps);
+      gstreamer().gst_caps_set_simple(told, "colorimetry", G_TYPE_STRING, known.c_str(), nullptr);
+      GST_PAD_PROBE_INFO_DATA(info) = gstreamer().gst_event_new_caps(told);
+      gstreamer().gst_caps_unref(told);
+      gstreamer().gst_mini_object_unref(reinterpret_cast<GstMiniObject*>(event));
+      return GST_PAD_PROBE_OK;
+    }
+
   } // namespace
 
   GstElement* ElementMaker::add(const char* factory, GstElement* bin) {
@@ -85,6 +108,18 @@ namespace recording {
     GstElement* fit = make.add(convert);
     GstElement* size = make.only(ElementMaker::nv12(va ? "memory:VAMemory" : nullptr));
     return {.chain = {fit, size, encoder, make.add("h264parse")}, .fit = fit, .size = size, .convert = convert};
+  }
+
+  std::vector<GstElement*> addVideoDecoder(ElementMaker& make, bool software, GstElement** first) {
+    GstElement* element = software ? make.first({"openh264dec", "avdec_h264"})
+                                   : make.first({"vah264dec", "nvh264dec", "openh264dec", "avdec_h264"});
+    if (element != nullptr) {
+      GstPad* pad = gstreamer().gst_element_get_static_pad(element, "src");
+      gstreamer().gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, onDecoded, nullptr, nullptr);
+      gstreamer().gst_object_unref(pad);
+    }
+    *first = make.add("queue");
+    return {*first, make.add("h264parse"), element};
   }
 
 } // namespace recording

@@ -310,7 +310,8 @@ void Application::syncLiveActivity() {
       return;
     }
   }
-  if (m_screenRecorder != nullptr && m_screenRecorder->active()) {
+  // The recording's own controls say the same.
+  if (m_screenRecorder != nullptr && m_screenRecorder->active() && !m_recordingInterface.controlsShown()) {
     m_liveActivity.setActivity(LiveActivity{
         .glyph = "video",
         .title = i18n::tr("live-activity.recording"),
@@ -1237,6 +1238,7 @@ void Application::reconcileOutputSurfaces() {
   m_idleGraceOverlay.onOutputChange();
   m_idleInhibitor.onOutputChange();
   m_screenshotService.onOutputChange();
+  m_recordingInterface.onOutputChange();
   m_liveActivity.onOutputChange();
   m_windowSwitcher.onOutputChange();
   m_powerOverlay.onOutputChange();
@@ -1282,6 +1284,7 @@ void Application::initWaylandCallbacks() {
     m_dock.onWorkspaceChanged();
     m_bar.refresh();
     m_windowSwitcher.onToplevelChange();
+    m_recordingInterface.onWindowsChanged();
     m_powerOverlay.onToplevelChange();
   });
   m_compositorPlatform.setKeyboardLayoutChangeCallback([this] {
@@ -1304,6 +1307,7 @@ void Application::initWaylandCallbacks() {
     m_bar.refresh();
     m_dock.refresh();
     m_windowSwitcher.onToplevelChange();
+    m_recordingInterface.onWindowsChanged();
     m_powerOverlay.onToplevelChange();
     syncFullscreenOutputs();
     applyFocusTriggers();
@@ -2516,7 +2520,10 @@ void Application::initSessionBusServices() {
       );
       m_globalShortcutsPortal = std::make_unique<GlobalShortcutsPortal>(*m_bus, m_wayland);
       m_screenRecorder = std::make_unique<ScreenRecorder>(*m_bus, m_notificationManager, m_compositorPlatform);
-      m_screenRecorder->setActiveCallback([this]() { syncLiveActivity(); });
+      m_screenRecorder->setActiveCallback([this]() {
+        m_recordingInterface.sync();
+        syncLiveActivity();
+      });
       if (m_systemBus != nullptr) {
         m_hotspot = std::make_unique<NmHotspot>(*m_systemBus);
         m_hotspot->setChangeCallback([this, shouldRefreshControlCenter] {
