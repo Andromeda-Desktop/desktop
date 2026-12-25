@@ -383,6 +383,14 @@ test = "tests/e2e/stats_pill.sh"
 build = "shell"
 
 [[feature]]
+name = "stats in Settings (which numbers, in which order)"
+keywords = ["stats", "settings", "bar", "cpu", "memory", "temperature", "order"]
+module = "shell"
+entry = ["shell/src/shell/settings/bar_widget_editor.cpp", "shell/src/shell/live_activity/stats_pick.h"]
+test = "tests/e2e/stats_settings.sh"
+build = "shell"
+
+[[feature]]
 name = "live places (taskbar and menu bar)"
 keywords = ["live places", "live capsules", "taskbar", "menu bar", "live activity", "weather", "next event", "last file", "song"]
 module = "shell"

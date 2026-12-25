@@ -156,6 +156,7 @@ void LauncherPanel::toggleModeDrop(std::size_t index) {
     m_view.set(launcher_view::Default{});
   } else if (index == 0) {
     m_view.set(launcher_view::Apps{});
+    m_applyDefaultViewPending = true;
   } else if (index > 1) {
     m_view.set(launcher_view::Media{.providerId = std::string(kDropModes[index - 2])});
   }

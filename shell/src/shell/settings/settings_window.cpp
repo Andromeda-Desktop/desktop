@@ -21,6 +21,7 @@
 #include "render/core/async_texture_cache.h"
 #include "render/render_context.h"
 #include "scripting/plugin_registry.h"
+#include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/font_family_catalog.h"
 #include "shell/settings/keybind_recorder.h"
 #include "shell/settings/printers_model.h"
@@ -97,22 +98,13 @@ namespace {
   // currently lives in (the inspector keys off the bar name at index 1 and the lane at the tail).
   std::vector<std::string>
   barWidgetLanePath(const Config& cfg, const std::string& barName, const std::string& widgetName) {
-    std::string_view lane = "center";
-    for (const auto& bar : cfg.bars) {
-      if (bar.name != barName) {
-        continue;
+    for (const std::string lane : {"start", "end"}) {
+      const std::vector<std::string> path{"bar", barName, lane};
+      if (std::ranges::contains(settings::shownLane(cfg, path), widgetName)) {
+        return path;
       }
-      const auto inLane = [&](const std::vector<std::string>& widgets) {
-        return std::ranges::contains(widgets, widgetName);
-      };
-      if (inLane(bar.startWidgets)) {
-        lane = "start";
-      } else if (inLane(bar.endWidgets)) {
-        lane = "end";
-      }
-      break;
     }
-    return {"bar", barName, std::string(lane)};
+    return {"bar", barName, "center"};
   }
 
   [[nodiscard]] bool isSettingsSearchTypingKey(const KeyboardEvent& event) {

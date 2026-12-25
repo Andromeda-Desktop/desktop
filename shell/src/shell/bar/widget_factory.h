@@ -1,5 +1,6 @@
 #pragma once
 
+#include "config/island_lanes.h"
 #include "shell/bar/bar_services.h"
 #include "shell/bar/widget.h"
 
@@ -50,14 +51,6 @@ namespace noctalia::theme {
 }
 namespace scripting {
   class ScriptApiContext;
-}
-
-// The classic widget an island_* component stands for; its [widget.*] config, gestures and IPC type come from there.
-[[nodiscard]] inline std::string islandBaseWidgetName(const std::string& name) {
-  if (!name.starts_with("island_")) {
-    return name;
-  }
-  return name == "island_app" ? "active_window" : name.substr(7);
 }
 
 class WidgetFactory {

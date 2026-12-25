@@ -3114,7 +3114,7 @@
       "look": "Look",
       "most-used": "Most used first",
       "narrow": "Narrow",
-      "opens-with": "Opens with",
+      "opens-with": "App list starts with",
       "remember": "Remember what I open",
       "results": "Results as",
       "skin-tone": "Emoji skin tone",
@@ -5127,7 +5127,7 @@
           "label": "Category Icons Only"
         },
         "launcher-default-view": {
-          "description": "Choose the view shown when the launcher opens without a search",
+          "description": "What the launcher's list of apps shows first",
           "label": "Default View"
         },
         "launcher-global-calculator": {
@@ -5236,7 +5236,7 @@
           "label": "Remember What I Open"
         },
         "launcher-width": {
-          "description": "Set the launcher panel width",
+          "description": "How wide the launcher is",
           "label": "Launcher Width"
         },
         "list-item-background": {
@@ -7154,6 +7154,7 @@
       },
       "types": {
         "active-window": "Active Window",
+        "app-name": "App Name",
         "battery": "Battery",
         "bluetooth": "Bluetooth",
         "brightness": "Brightness",
@@ -7161,8 +7162,10 @@
         "clipboard": "Clipboard",
         "clock": "Clock",
         "control-center": "Control Center",
+        "gap": "Gap",
         "keyboard-layout": "Keyboard Layout",
         "launcher": "Launcher",
+        "line": "Line",
         "live-ahead": "What's Ahead",
         "live-capsules": "Live Capsules",
         "live-left": "What You Left",
