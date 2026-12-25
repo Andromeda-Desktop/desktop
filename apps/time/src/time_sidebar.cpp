@@ -126,6 +126,14 @@ void TimeSidebar::addMonth(float scale, float width) {
   addChild(std::move(month));
 }
 
+void TimeSidebar::setCount(const std::string& page, const std::string& count) {
+  const auto it = std::ranges::find(m_props.pages, page, &Entry::id);
+  if (it != m_props.pages.end() && it->count != count) {
+    it->count = count;
+    m_rows[static_cast<std::size_t>(it - m_props.pages.begin())]->setTime(count);
+  }
+}
+
 StatusRow* TimeSidebar::selectedRow() const {
   const auto it = std::ranges::find(m_props.pages, m_props.selected, &Entry::id);
   return it != m_props.pages.end() ? m_rows[static_cast<std::size_t>(it - m_props.pages.begin())] : nullptr;
