@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The questions of switch user. C1: while an app uses the microphone a switch asks first: Escape stays, Enter goes.
 # C2: without it the switch goes at once. S1: Shut Down with somebody else logged in counts nothing down; Enter is Sleep.
-# Shots (call, shutdown), calls.txt and the logs go to $OUT (default ./artifacts/switch-user-ask).
+# R1: a restart from search, a script or into the firmware asks the same, and R2: it restarts once that is answered.
+# Shots (call, shutdown, restart), calls.txt and the logs go to $OUT (default ./artifacts/switch-user-ask).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/switch-user-ask}
 source "$(dirname "$0")/lib.sh"
@@ -21,6 +22,7 @@ run env -u DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME="$RUNTIME/pw-config" pipewir
 poll_for 5 test -S "$RUNTIME/pipewire-0" || true
 run env -u DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME="$RUNTIME/pw-config" wireplumber > "$OUT/wireplumber.log" 2>&1 &
 export E2E=$ROOT/tests/e2e
+export POINTER=${POINTER:-$ROOT/compositor/build-debug/tests/pointer-client}
 BEFORE_NOCTALIA='
   export MOCK_PEOPLE="asha:Asha+"
   python3 "$E2E/mock_people.py" "$OUT/calls.txt" >> "$OUT/mock.log" 2>&1 &
@@ -69,5 +71,33 @@ with_noctalia '
   wait_for "S1: Enter is not Sleep" called "Power suspend"
   grep -q "power-off" "$OUT/calls.txt" && fail "S1: Sleep shut down"
   echo "S1 pass: Sleep comes first"
+
+  asks() { # NAME CMD...: the question instead of a restart, answered with Sleep
+    local name=$1; shift
+    : > "$OUT/calls.txt"
+    "$@" > /dev/null
+    sleep 1.5; grim "$OUT/$name.png"
+    grep -q reboot "$OUT/calls.txt" && fail "R1: $name restarted without a question"
+    wtype -k Return
+    wait_for "R1: $name shows no question" called "Power suspend"
+  }
+  restart_from_search() {
+    "$NOCTALIA" msg panel-open launcher "restart"
+    settle_shell; sleep 1
+    wtype -k Return; sleep 0.3; wtype -k Return # the second one confirms the row
+  }
+  asks script "$NOCTALIA" msg session reboot
+  asks search restart_from_search
+  asks firmware "$NOCTALIA" msg session reboot-uefi
+  echo "R1 pass: every restart asks"
+
+  : > "$OUT/calls.txt"
+  "$NOCTALIA" msg session reboot > /dev/null
+  sleep 1.5
+  "$POINTER" 1280 720 move 716 468 click 272 > /dev/null # Restart...
+  wait_for "R2: the answered question restarts nothing" called "Power reboot"
+  sleep 1
+  [[ $(grep -c "Power reboot" "$OUT/calls.txt") == 1 ]] || fail "R2: more than one restart"
+  echo "R2 pass: answered once, it restarts"
   echo PASS
 '
