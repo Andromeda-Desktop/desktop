@@ -215,16 +215,18 @@ fn pids_of(dir: &Path) -> Vec<u32> {
         .unwrap_or_default()
 }
 
-/// Every unit in `app.slice`, with the processes of a paused job counted in their own cgroup, and the paused
-/// cgroups seen.
-pub fn scan(app_slice: &Path, windows: Option<&Windows>) -> (Vec<Job>, Vec<String>) {
+/// The units of `app.slice`, or of its one cgroup `within`, with the processes of a paused job counted in their own
+/// cgroup, and the paused cgroups seen.
+pub fn scan(app_slice: &Path, within: Option<&str>, windows: Option<&Windows>) -> (Vec<Job>, Vec<String>) {
     let mut jobs = Vec::new();
     let mut paused = Vec::new();
-    let mut dirs = vec![app_slice.to_path_buf()];
+    let mut dirs = vec![app_slice.join(within.unwrap_or_default())];
     while let Some(dir) = dirs.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else { continue };
-        let children = entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path());
-        dirs.extend(children.filter(|d| !d.ends_with(PAUSED)));
+        if within.is_none() {
+            let Ok(entries) = fs::read_dir(&dir) else { continue };
+            let children = entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path());
+            dirs.extend(children.filter(|d| !d.ends_with(PAUSED)));
+        }
         let cgroup = dir.strip_prefix(app_slice).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let mut pids = pids_of(&dir);
         if dir.join(PAUSED).is_dir() {
@@ -474,7 +476,7 @@ mod tests {
             .expect("systemd-run");
         let job = || {
             for _ in 0..100 {
-                let (jobs, _) = scan(&slice, Some(&Windows::default()));
+                let (jobs, _) = scan(&slice, None, Some(&Windows::default()));
                 let found = jobs.into_iter().find(|j| j.unit.key.cgroup == unit && j.unit.kind == Kind::Subtree);
                 if let Some(job) = found.filter(|j| j.pids.len() == 3) {
                     return job;
@@ -497,7 +499,11 @@ mod tests {
         }
         assert!(events().contains("frozen 1"), "not frozen: {}", events());
         assert_eq!(pids_of(&slice.join(&unit).join(PAUSED)).len(), 3);
-        assert_eq!(scan(&slice, Some(&Windows::default())).1, vec![unit.clone()], "the paused cgroup is reported");
+        let windows = Windows::default();
+        let (all, frozen) = scan(&slice, None, Some(&windows));
+        assert_eq!(frozen, vec![unit.clone()], "the paused cgroup is reported");
+        let of_unit: Vec<Job> = all.into_iter().filter(|j| j.unit.key.cgroup == unit).collect();
+        assert_eq!(scan(&slice, Some(&unit), Some(&windows)), (of_unit, frozen), "a scan of one cgroup sees the same");
         let again = job();
         assert_eq!(again.unit.key, paused.unit.key, "the frozen job keeps its key in its own cgroup");
 
@@ -525,7 +531,7 @@ mod tests {
     #[ignore = "reads the running session"]
     fn live_units() {
         let Some(slice) = app_slice() else { return };
-        let (mut jobs, _) = scan(&slice, None);
+        let (mut jobs, _) = scan(&slice, None, None);
         jobs.sort_by_key(|j| std::cmp::Reverse(j.unit.bytes));
         for j in jobs.iter().take(15) {
             println!("{:>6} MB {:?} {} [{}]", j.unit.bytes / MB, j.unit.kind, j.label, j.unit.key.cgroup);

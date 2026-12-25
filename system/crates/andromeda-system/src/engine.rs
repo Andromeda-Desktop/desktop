@@ -2,7 +2,7 @@
 //! knobs, and writes one explain entry per episode event. Pure: the caller passes the time and applies the knob
 //! values it gets back.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::time::Instant;
 
 use crate::explain::Entry;
@@ -393,8 +393,8 @@ impl Engine {
                 let trigger = read.names().into_iter().map(|n| (n.to_owned(), value_text(state.value_of(n)))).collect();
                 changes.entries.push(instance_entry(&slot.rule, *id, event, app, trigger, "", time_ms));
             }
-            let gone: Vec<String> =
-                slot.instances.keys().filter(|k| !apps.iter().any(|(a, _)| a == *k)).cloned().collect();
+            let here: HashSet<&str> = apps.iter().map(|(app, _)| app.as_str()).collect();
+            let gone: Vec<String> = slot.instances.keys().filter(|k| !here.contains(k.as_str())).cloned().collect();
             for app in gone {
                 if let Some((episode, id)) = slot.instances.remove(&app)
                     && episode.active()
