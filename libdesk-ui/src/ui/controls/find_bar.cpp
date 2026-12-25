@@ -110,6 +110,7 @@ namespace ui {
     Label* sample = nullptr;
     m_countSample = countLabel(&sample, findCountText(m_keys, {.total = kCountSample, .current = kCountSample}));
     m_placeholderSample = label({.text = placeholder, .fontSize = Tokens::typeBody.size * s, .maxLines = 1});
+    setCount(std::nullopt);
   }
 
   FindBar::~FindBar() {
