@@ -1,6 +1,7 @@
 #include "photo_save.h"
 
 #include "core/log.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 #include "state_file.h"
 
@@ -143,6 +144,7 @@ namespace photo_save {
     };
 
     std::expected<void, Problem> writeFile(const fs::path& target, const Write& w) {
+      andromeda::noteBlockingWrite(target); // callers run it on the blocking pool; elsewhere the log says so
       struct stat st{};
       const bool known = w.like != nullptr && ::stat(w.like->c_str(), &st) == 0;
       if (w.replace && known && st.st_nlink > 1) {
@@ -358,7 +360,10 @@ namespace photo_save {
         out.kept->base.clear();
       }
     }
-    auto photo = codec.decode(out.path, out.bytes);
+    // The decoder may read the file itself when it cannot use the bytes, so the path has to be of the same picture: with
+    // the edited photo's, the edit would be made on top of itself.
+    const bool again = out.kept && !out.kept->base.empty();
+    auto photo = codec.decode(again ? storedAs(out.kept->base, out.kept->extension) : out.path, out.bytes);
     if (!photo || photo->width <= 0 || photo->height <= 0 ||
         photo->rgba.size() != static_cast<std::size_t>(photo->width) * static_cast<std::size_t>(photo->height) * 4) {
       return std::unexpected(Problem::Unreadable);

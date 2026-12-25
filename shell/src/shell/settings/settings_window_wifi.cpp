@@ -302,7 +302,7 @@ void SettingsWindow::onSpeakerCommandDone(bool status, bool import, bool ok,
 
 void SettingsWindow::onAudioChanged() {
   onHomeValuesChanged();
-  if (!isOpen() || m_selectedSection != "sound") {
+  if (!isOpen() || m_selectedSection != "sound" || !m_searchQuery.empty()) {
     return;
   }
   PipeWireService* audio = m_audioProvider ? m_audioProvider() : nullptr;

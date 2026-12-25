@@ -148,7 +148,7 @@ void FilesWindow::savePhoto(FileBrowser& browser, const Session& session, bool c
       showPhotoProblem(saved.error(), session->path);
       return;
     }
-    kLog.debug("photo edit saved {} original {}", saved->path.filename().string(), saved->original ? 1 : 0); // tests/e2e/files_photo_edit.sh
+    kLog.debug("photo edit saved {} original {}", Private{saved->path.filename().string()}, saved->original ? 1 : 0); // tests/e2e/files_photo_edit.sh
     if (m_browser->photoEdit() == session) {
       m_browser->endPhotoEdit();
     }
