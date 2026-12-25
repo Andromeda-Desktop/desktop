@@ -526,6 +526,7 @@ namespace {
 
         if (const std::string time = formatLocalTime(secondsClock() ? "%T" : "%H:%M"); time != shownTime) {
           shownTime = time;
+          sleepWhenLeft();
           for (auto& view : m_views) {
             if (view->ryoku == nullptr) {
               view->surface->requestLayout();
@@ -581,6 +582,18 @@ namespace {
         m_powerSaver = powerSaver;
         relayout();
       }
+    }
+
+    // Everyone who left is behind this screen, and their own sessions no longer put the computer to sleep.
+    void sleepWhenLeft() {
+      constexpr auto kLeftFor = std::chrono::minutes(15);
+      if (m_upower == nullptr || !m_upower->state().onBattery
+          || std::chrono::steady_clock::now() - m_lastInput < kLeftFor) {
+        return;
+      }
+      kLog.info("nobody was here for 15 minutes and the computer runs on its battery: it sleeps");
+      m_lastInput = std::chrono::steady_clock::now();
+      logindCall("Suspend");
     }
 
     // logind with interactive = false: its polkit rules decide; the greeter never runs a command for this.
@@ -876,6 +889,7 @@ namespace {
     }
 
     void onKey(const KeyboardEvent& event) {
+      m_lastInput = std::chrono::steady_clock::now();
       if (!event.pressed || event.preedit || m_phase == Phase::Posting || m_phase == Phase::Starting) {
         return;
       }
@@ -946,6 +960,7 @@ namespace {
 
     // This login screen came to the front, for `login` or for nobody in particular.
     void onShownFor(const std::string& login) {
+      m_lastInput = std::chrono::steady_clock::now();
       if (m_phase != Phase::Posting && m_phase != Phase::Starting) {
         m_picked = !login.empty();
         if (!login.empty() && login != m_user) {
@@ -1017,6 +1032,7 @@ namespace {
     }
 
     void onPointer(const PointerEvent& event) {
+      m_lastInput = std::chrono::steady_clock::now();
       if (event.type == PointerEvent::Type::Enter) {
         // A client sets its cursor on every enter; without it the compositor draws none over the greeter (G0).
         m_wayland.setCursorShape(event.serial, std::to_underlying(CursorShape::Default));
@@ -1096,7 +1112,7 @@ namespace {
       const auto i = static_cast<std::size_t>(index);
       if (menu == AuthChrome::Menu::Power) {
         static constexpr std::array<const char*, 3> kMethods{"Suspend", "Reboot", "PowerOff"};
-        // logind asks for an administrator while somebody is logged in, and nobody can answer it here.
+        // Anybody can press this without a password, and it would lose what the person who is logged in has open.
         const auto in = std::ranges::find(m_others, true, &AuthPerson::loggedIn);
         if (i > 0 && in != m_others.end()) {
           setHint(std::format("{} is still logged in. Log in to {}.", in->name, i == 1 ? "restart" : "shut down"), true);
@@ -1261,6 +1277,7 @@ namespace {
     float m_pointerY = 0.0F;
     // Minimal shows the island and chrome only after the pointer moves.
     bool m_pointerMoved = false;
+    std::chrono::steady_clock::time_point m_lastInput = std::chrono::steady_clock::now();
     // The power-saver profile is active: the clock motion stops, as on the lock screen.
     bool m_powerSaver = false;
     int m_hover = -1;

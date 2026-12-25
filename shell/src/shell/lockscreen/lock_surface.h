@@ -156,6 +156,8 @@ public:
   void setPhoneServices(const LinkPhoneState* link);
   // Switch user in the bottom left corner; again when the service's list changes.
   void setPeople(PeopleService* people);
+  // Restart and Shut Down wait for an unlock while somebody else is logged in: true shows why nothing happens.
+  bool refuseForOthers(std::string_view action);
   void setNoticeProvider(LockNoticeProvider notices);
   void setTimers(LockTimers timers);
   void setOpenPlayer(LockOpenPlayer openPlayer) { m_openPlayer = std::move(openPlayer); }
@@ -264,6 +266,7 @@ private:
   bool handleChromePress(float x, float y);
   // Runs power menu item `index`, or first asks with the inhibitor alert when another app blocks it.
   void requestPower(int index);
+  void invokeSessionAction(const SessionPanelActionConfig& cfg);
   void runPower(int index, bool skipInhibitors);
   void startAndromedaClock();
   void startRyokuSweep();

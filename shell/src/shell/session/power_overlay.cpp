@@ -803,10 +803,25 @@ std::vector<std::string> PowerOverlay::othersIn() const {
   return names;
 }
 
-// logind wants an administrator's password for this: asked before any window closes, so a "no" changes nothing.
+bool PowerOverlay::holdForOthers(std::string_view action) {
+  if (std::exchange(m_agreed, {}) == action || othersIn().empty()) {
+    return false;
+  }
+  if (m_mode == Mode::Choices || m_mode == Mode::Others) {
+    beginEnd(std::string(action));
+  }
+  return true;
+}
+
+// A computer whose rules want a password for this asks before any window closes, so a "no" changes nothing.
 void PowerOverlay::endForOthers() {
   const std::string action = m_endAction;
   hide();
+  if (action == "reboot_uefi" && m_runner != nullptr) {
+    m_agreed = action;
+    m_runner->requestFirmwareReboot(true, [this] { m_agreed.clear(); });
+    return;
+  }
   if (m_runner != nullptr) {
     m_runner->authorizeEnd(action, [this, alive = std::weak_ptr<int>(m_aliveToken), action] {
       if (!alive.expired() && m_mode == Mode::Choices) {
@@ -983,6 +998,7 @@ void PowerOverlay::runEnd(const std::string& action, std::uint64_t generation) {
     failed();
     return;
   }
+  m_agreed = m_authorized ? *canonical : std::string_view{};
   m_runner->invoke({.action = std::string(*canonical)}, failed);
 }
 
@@ -1087,8 +1103,8 @@ void PowerOverlay::buildOthers(Node& root, float s) {
       Tokens::typeTitle3, s, ColorRole::Label1
   ));
   card->addChild(alertText(
-      i18n::tr(m_endAction == "reboot" ? "control-center.power-menu.others.body-reboot"
-                                       : "control-center.power-menu.others.body-shutdown"),
+      i18n::tr(m_endAction == "shutdown" ? "control-center.power-menu.others.body-shutdown"
+                                         : "control-center.power-menu.others.body-reboot"),
       Tokens::typeParagraph, s, ColorRole::Label2
   ));
   if (names.size() > 1) {
@@ -1110,8 +1126,9 @@ void PowerOverlay::buildOthers(Node& root, float s) {
   buttons->addChild(alertButton(i18n::tr("control-center.power-menu.cancel"), ButtonVariant::Default, s,
                                 later([](PowerOverlay* self) { self->hide(); })));
   buttons->addChild(alertButton(
-      i18n::tr(m_endAction == "reboot" ? "control-center.power-menu.restart-menu"
-                                       : "control-center.power-menu.shut-down-menu"),
+      i18n::tr(m_endAction == "shutdown"        ? "control-center.power-menu.shut-down-menu"
+                   : m_endAction == "reboot_uefi" ? "control-center.power-menu.restart-firmware"
+                                                  : "control-center.power-menu.restart-menu"),
       ButtonVariant::Default, s, later([](PowerOverlay* self) { self->endForOthers(); })
   ));
   card->addChild(std::move(buttons));
