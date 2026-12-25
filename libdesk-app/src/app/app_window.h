@@ -130,9 +130,12 @@ public:
   }
   // floor: the accessory never folds below it; past it the title ellipsizes instead. keep: the accessory keeps this
   // while the title ellipsizes down to its minimum; above it the accessory only gets room the full title leaves.
+  // line: the accessory's parts need this much in one piece; where the header or a pane's caption has less, the
+  // accessory takes its own line under it, at full width.
   struct HeaderAccessoryWidths {
     float floor = 0.0F;
     float keep = 0.0F;
+    float line = 0.0F;
   };
   void setHeaderAccessoryWidths(std::function<HeaderAccessoryWidths(Renderer&)> widths) {
     m_headerAccessoryWidths = std::move(widths);
@@ -283,6 +286,9 @@ public:
   // Runs when the compositor activates or deactivates the window (xdg_toplevel activated state).
   void setActiveCallback(std::function<void(bool active)> callback) { m_onActive = std::move(callback); }
   void setTitle(std::string title);
+  // Where the title starts, unscaled px from the window's left edge, while nothing stands before it in the header.
+  // Set before the first build.
+  void setTitleInset(float inset) { m_titleInset = inset; }
   // contentCard: the caption's status symbol and state footnote beside the title; empty parts hide.
   struct Caption {
     std::string symbol;
@@ -303,6 +309,13 @@ public:
   // The sidebar button (config sidebarToggle); nullptr when the window has none.
   [[nodiscard]] std::unique_ptr<Node> buildSidebarToggle();
   [[nodiscard]] std::unique_ptr<Node> buildHeaderAccessory() { return m_headerAccessory ? m_headerAccessory() : nullptr; }
+  [[nodiscard]] HeaderAccessoryWidths headerAccessoryWidths(Renderer& renderer) const {
+    return m_headerAccessoryWidths ? m_headerAccessoryWidths(renderer) : HeaderAccessoryWidths{};
+  }
+  // The "more" button of a header or a caption: three small points in a round button. `open` gets the scene point
+  // below it.
+  [[nodiscard]] std::unique_ptr<Button> buildMoreButton(std::string tooltip,
+                                                        std::function<void(float sceneX, float sceneY)> open);
   // A verified update waits: the header (and the top-right split caption) shows Restart to Update; onRestart runs on
   // click. Rebuilds the window.
   void setUpdateReady(std::string version, std::function<void()> onRestart);
@@ -411,6 +424,9 @@ private:
   void swapPart(const std::function<std::unique_ptr<Node>()>& swap);
   bool m_hoverStale = false;
   void updateHeaderInset(float sidebarWidth);
+  // The header accessory takes its own line under the header where the header, `width` px wide, cannot hold
+  // HeaderAccessoryWidths::line. Returns how much the line's height changed.
+  float fitHeaderLine(Renderer& renderer, float width);
   void saveGeometry();
   // xdg_toplevel resize edges under the pointer, 0 outside the band or while maximized.
   [[nodiscard]] std::uint32_t resizeEdgesAt(float x, float y) const;
@@ -418,6 +434,8 @@ private:
   [[nodiscard]] std::string key(const char* field) const;
   void openMoreMenu();
   void applyHeaderSearchMode();
+  // Searching with the accessory in the header: the title and the other controls make room for it.
+  [[nodiscard]] bool searchTakesHeader() const noexcept { return m_headerSearch && m_headerLineHeight <= 0.0F; }
   void wireTitleArea(InputArea& area); // the title click, and a drag that moves the window
 
   AppLoop& m_loop;
@@ -531,7 +549,10 @@ private:
   float m_sceneTextTint = 1.0F;
   bool m_sceneContentBacked = false;
   Flex* m_headerNode = nullptr;
+  Flex* m_headerLine = nullptr; // under the header, for an accessory the header cannot hold
+  float m_headerLineHeight = 0.0F;
   float m_nativeControlsInset = 0.0F;
+  float m_titleInset = 0.0F;
   Flex* m_cardFrame = nullptr; // the plane under a content card, null without one
   void measureScene();
   void applySceneFills();
