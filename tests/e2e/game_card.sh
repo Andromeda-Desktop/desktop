@@ -4,6 +4,7 @@
 #   - it does not say how fast the game draws,
 #   - a press on a frame limit does not limit the game, or the game has lost its limit the next time it starts,
 #   - the pill does not show the frame rate while the game is open, or keeps it when the game is gone,
+#   - opening the card makes the limit of a window rule the user's own,
 #   - one press on Close Game closes the game, or two presses do not.
 # Pictures go to $OUT (default ./artifacts/game-card).
 set -euo pipefail
@@ -32,6 +33,20 @@ with_noctalia '
   shut
   says() { msg stats | grep -qE "$1"; }
   says "^[0-9]+%" || fail "the pill without a game: $(msg stats)"
+
+  # The card shows the limit of a rule and saves nothing: only a press is the user's choice.
+  sed -i "s/^game = true$/&\nframe_limit = 45/" "$RUNTIME/andromeda.toml"
+  "$ANDROMEDA" msg config-reload > /dev/null
+  play
+  open_card
+  poll_for 5 card "^limit\|45\|" || fail "the card does not show the limit of the rule"
+  sleep 1
+  grep -rqs frame_limits "$RUNTIME/home/.local/state" && fail "opening the card saves a limit nobody chose"
+  shut
+  kill "$player"; wait "$player" 2> /dev/null || true
+  sed -i "/^frame_limit = 45$/d" "$RUNTIME/andromeda.toml"
+  "$ANDROMEDA" msg config-reload > /dev/null
+
   play
   poll_for 5 says "^[0-9]+fps" || fail "the pill does not show the frame rate: $(msg stats)"
   picture pill

@@ -89,6 +89,7 @@ private:
   bool m_shown = false;
   Flex* m_root = nullptr; // of the card
   Flex* m_sound = nullptr;
+  bool m_syncing = false; // the controls take what they show and tell nobody
   Label* m_title = nullptr;
   Label* m_rate = nullptr;
   Label* m_low = nullptr;

@@ -4,6 +4,8 @@
 #   - the game stops drawing in it, or is told another size, or leaves fullscreen,
 #   - Escape, a press on the game or Back to Game does not go back,
 #   - the game does not cover its display again, also when the shell is gone while the view is open,
+#   - it opens or stays over a workspace without the game,
+#   - Enter on Screenshot takes no picture, or takes the shell down,
 #   - in a window, Super+G does not open the stats card.
 # Pictures go to $OUT (default ./artifacts/game-view).
 set -euo pipefail
@@ -49,6 +51,26 @@ with_noctalia '
   at 1200 650
   msg game-tools > /dev/null
   poll_for 5 closed || fail "Super+G does not close the view"
+
+  # Over another workspace there is no game to stand around: the card opens.
+  tools
+  "$ANDROMEDA" msg workspace-switch:2 > /dev/null
+  poll_for 5 closed || fail "the view stays on a workspace without the game"
+  msg game-tools > /dev/null; sleep 1
+  opened && fail "the view opens over a workspace without the game"
+  msg panel-close stats > /dev/null 2>&1 || true
+  "$ANDROMEDA" msg workspace-switch:1 > /dev/null
+  poll_for 5 whole || fail "the game does not come back with its workspace"
+
+  # Enter on Screenshot closes the view it stands in, and the shell goes on.
+  saved() { find "$HOME" -name "*.png" -newer "$RUNTIME/before" 2> /dev/null | grep -q .; }
+  touch "$RUNTIME/before"
+  tools
+  sleep 1
+  "$KEYS" $TO_SCREENSHOT
+  poll_for 10 saved || fail "Enter on Screenshot saves nothing"
+  closed || fail "the view is still open after the screenshot"
+  msg stats > /dev/null || fail "the shell is gone after Enter on Screenshot"
 
   tools
   sleep 1

@@ -52,18 +52,20 @@ void GameView::later(void (GameView::*what)()) {
 
 bool GameView::show() {
   const auto* games = m_part != nullptr ? m_part->games() : nullptr;
-  if (games == nullptr || !games->current() || !games->current()->fullscreen) {
+  // A game that nobody sees has nothing to stand around: its tools would cover another window.
+  if (games == nullptr || !games->current() || !games->current()->fullscreen || !games->current()->visible) {
     return false;
   }
   if (isActive()) {
     return true;
   }
-  wl_output* output = m_services.platform->preferredInteractiveOutput();
+  // The display the game is on, which need not be the one in use.
   const auto& outputs = m_services.wayland->outputs();
-  const auto info = std::ranges::find(outputs, output, &WaylandOutput::output);
+  const auto info = std::ranges::find(outputs, games->current()->output, &WaylandOutput::connectorName);
   if (info == outputs.end() || !info->hasUsableGeometry()) {
     return false;
   }
+  wl_output* output = info->output;
   m_output = output;
   m_gameId = games->current()->id;
   const auto width = static_cast<float>(info->effectiveLogicalWidth());
@@ -160,7 +162,7 @@ void GameView::onGamesChanged() {
     return;
   }
   const auto& game = m_part->games()->current();
-  if (!game || game->id != m_gameId || !game->fullscreen) {
+  if (!game || game->id != m_gameId || !game->fullscreen || !game->visible) {
     later(&GameView::hide);
     return;
   }
@@ -367,7 +369,9 @@ bool GameView::onKeyboardEvent(const KeyboardEvent& event) {
   } else {
     m_input.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
   }
-  m_surface->requestRedraw();
+  if (m_surface != nullptr) { // a button may have closed the view
+    m_surface->requestRedraw();
+  }
   return true;
 }
 

@@ -69,6 +69,8 @@ namespace compositors::andromeda {
           .title = text(row, "title"),
           .pid = static_cast<std::int32_t>(number(row, "pid")),
           .fullscreen = flag(row, "fullscreen"),
+          .visible = flag(row, "visible"),
+          .output = text(row, "output"),
       };
       if (game.id.empty()) {
         continue;

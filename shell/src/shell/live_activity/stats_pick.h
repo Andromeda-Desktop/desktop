@@ -26,18 +26,23 @@ namespace stats_pick {
     Metric metric;
     std::string_view key;
   };
-  inline constexpr std::array<Name, 7> kNames{{
+  // The values a desktop pill can show, and the same with the frame rate for the set of a game.
+  inline constexpr std::array<Name, 6> kNames{{
       {Metric::Cpu, "cpu"},
       {Metric::Memory, "memory"},
       {Metric::CpuTemperature, "cpu_temperature"},
       {Metric::Gpu, "gpu"},
       {Metric::GpuTemperature, "gpu_temperature"},
       {Metric::Network, "network"},
-      {Metric::FrameRate, "frame_rate"},
   }};
-  // Without a game nothing has a frame rate, so it is only offered for the set that shows while one is open.
+  inline constexpr std::array<Name, 7> kGameNames = [] {
+    std::array<Name, 7> names{};
+    std::ranges::copy(kNames, names.begin());
+    names.back() = {Metric::FrameRate, "frame_rate"};
+    return names;
+  }();
   [[nodiscard]] constexpr std::span<const Name> names(bool game) {
-    return std::span<const Name>(kNames).first(game ? kNames.size() : kNames.size() - 1);
+    return game ? std::span<const Name>(kGameNames) : std::span<const Name>(kNames);
   }
 
   // What this computer reads now; none: it has no such sensor, or the graphics card sleeps.
@@ -53,8 +58,8 @@ namespace stats_pick {
   };
 
   [[nodiscard]] inline std::string_view keyOf(Metric metric) {
-    const auto it = std::ranges::find(kNames, metric, &Name::metric);
-    return it != kNames.end() ? it->key : std::string_view();
+    const auto it = std::ranges::find(kGameNames, metric, &Name::metric);
+    return it != kGameNames.end() ? it->key : std::string_view();
   }
 
   // The translation key of its full name.
@@ -68,8 +73,8 @@ namespace stats_pick {
   [[nodiscard]] inline std::vector<Metric> parse(std::span<const std::string> keys) {
     std::vector<Metric> out;
     for (const std::string& key : keys) {
-      const auto it = std::ranges::find(kNames, key, &Name::key);
-      if (it != kNames.end() && !std::ranges::contains(out, it->metric) && out.size() < kMost) {
+      const auto it = std::ranges::find(kGameNames, key, &Name::key);
+      if (it != kGameNames.end() && !std::ranges::contains(out, it->metric) && out.size() < kMost) {
         out.push_back(it->metric);
       }
     }
