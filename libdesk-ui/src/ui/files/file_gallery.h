@@ -3,6 +3,7 @@
 #include "core/latest_request.h"
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
+#include "render/core/thumbnail_service.h"
 #include "render/scene/node.h"
 #include "ui/controls/zoom_pan.h"
 #include "ui/files/photo_editor.h"
@@ -135,6 +136,8 @@ public:
   void dropEdit(); // the photo leaves the screen: its edit ends unsaved, and the host hears Cancel
   [[nodiscard]] const std::shared_ptr<PhotoEditor::Session>& editing() const noexcept { return m_edit; }
   bool editKey(const KeyboardEvent& event);
+  // px from the bottom edge up to the top of the filmstrip, or of the editor's controls: a message stands above it.
+  [[nodiscard]] float bottomControl() const;
   // Draws the view `room` px wider and `below` px taller than its layout (negative: smaller): what is at a side stays
   // there, the photo keeps the middle and the size that fits.
   void showRoom(float room, float below);
@@ -174,6 +177,7 @@ private:
   std::vector<std::filesystem::path> m_items;
   std::vector<ItemInfo> m_itemInfo;
   std::size_t m_current = 0;
+  ThumbnailService::Subscription m_thumbWake; // a decoded picture draws at once, not with the next move
   std::vector<Held> m_held; // acquired from m_thumbs, released on the next layout or at the end
 
   Box* m_bg = nullptr;

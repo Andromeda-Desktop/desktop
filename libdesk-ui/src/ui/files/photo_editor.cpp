@@ -16,6 +16,7 @@
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/focus_ring.h"
+#include "ui/controls/glyph.h"
 #include "ui/controls/image.h"
 #include "ui/controls/label.h"
 #include "ui/palette.h"
@@ -578,8 +579,13 @@ void PhotoEditor::buildTools() {
   tools->addChild(tool(&m_turn, "rotate-clockwise", {}, i18n::tr("desk.photo.turn"), s, [this] { turn(); }));
   tools->addChild(tool(&m_mirror, "flip-vertical", {}, i18n::tr("desk.photo.mirror"), s, [this] { mirror(); }));
   tools->addChild(tool(&m_shape, "aspect-ratio", i18n::tr("desk.photo.shape.free"), i18n::tr("desk.photo.shape.tip"), s, [this] { shapeMenu(); }));
+  auto more = std::make_unique<Glyph>();
+  more->setGlyph("chevron-down");
+  more->setGlyphSize(Tokens::spaceP12 * s);
+  more->setColor(role(ColorRole::Label2));
+  m_shape->addChild(std::move(more));
   tools->addChild(divider(s));
-  tools->addChild(tool(&m_beforeButton, "contrast", {}, i18n::tr("desk.photo.before"), s, {}));
+  tools->addChild(tool(&m_beforeButton, "theme-mode", {}, i18n::tr("desk.photo.before"), s, {}));
   m_beforeButton->setOnPress([this](float, float, bool pressed) { before(pressed); });
   m_beforeButton->setOnLeave([this] { before(false); });
   tools->addChild(tool(&m_reset, "history", {}, i18n::tr("desk.photo.to-original"), s, [this] { reset(); }));
@@ -844,8 +850,8 @@ void PhotoEditor::saveMenu() {
     return;
   }
   std::vector<ContextMenuControlEntry> entries{
-      {.id = 1, .label = i18n::tr("desk.photo.save"), .shortcut = "Ctrl+S", .enabled = m_session->changed(), .glyph = "check", .subtitle = i18n::tr("desk.photo.save-note")},
-      {.id = 2, .label = i18n::tr("desk.photo.save-copy"), .shortcut = "Ctrl+Shift+S", .glyph = "copy", .subtitle = i18n::tr("desk.photo.save-copy-note")},
+      {.id = 1, .label = i18n::tr("desk.photo.save"), .shortcut = "Ctrl+S", .enabled = m_session->changed(), .subtitle = i18n::tr("desk.photo.save-note")},
+      {.id = 2, .label = i18n::tr("desk.photo.save-copy"), .shortcut = "Ctrl+Shift+S", .subtitle = i18n::tr("desk.photo.save-copy-note")},
   };
   float x = 0.0F;
   float y = 0.0F;
@@ -1254,6 +1260,8 @@ void PhotoEditor::layoutBars(Renderer& renderer) {
   m_tools->arrange(renderer, {.x = toolsX, .y = edge, .width = toolsW, .height = barH});
   m_saveBar->arrange(renderer, {.x = saveX, .y = edge, .width = saveW, .height = barH});
 }
+
+float PhotoEditor::barTop() const { return m_bar != nullptr ? height() - m_bar->y() : 0.0F; }
 
 void PhotoEditor::doArrange(Renderer& renderer, const LayoutRect& rect) {
   setPosition(rect.x, rect.y);

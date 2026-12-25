@@ -257,7 +257,7 @@ public:
   // Photo edits in the Gallery (files_window_photo.cpp).
   // `left`: an edit people left unsaved, to go on with.
   void editPhoto(const std::filesystem::path& photo, std::shared_ptr<const PhotoEditor::Session> left = nullptr);
-  void photoEditAsks(FileBrowser& browser, const std::shared_ptr<PhotoEditor::Session>& session, PhotoEditor::Ask ask);
+  void photoEditAsks(FileBrowser& browser, std::shared_ptr<PhotoEditor::Session> session, PhotoEditor::Ask ask);
   void savePhoto(FileBrowser& browser, const std::shared_ptr<PhotoEditor::Session>& session, bool copy);
   void photoToOriginal(const std::filesystem::path& photo);
   void undoPhotoSave(const std::filesystem::path& photo, const photo_save::Undo& undo);

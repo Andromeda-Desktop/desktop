@@ -153,6 +153,10 @@ public:
     std::function<void(std::vector<ContextMenuControlEntry> entries, float sceneX, float sceneY,
                        std::function<void(std::int32_t)> activated)>
         contextMenu;
+    // The same for a pop-up button (photo edits): short of room the menu slides instead of flipping over.
+    std::function<void(std::vector<ContextMenuControlEntry> entries, float sceneX, float sceneY,
+                       std::function<void(std::int32_t)> activated)>
+        buttonMenu;
   };
 
   struct Options {
@@ -321,6 +325,7 @@ public:
   void syncPhotoEdit(); // the session changed: its pixels came, or a save began or failed
   void endPhotoEdit();
   bool photoEditKey(const KeyboardEvent& event);
+  [[nodiscard]] float galleryBottom() const; // FileGallery::bottomControl(), 0 in the other views
   // From the host's Gallery video player.
   void galleryVideoProgress(bool playing, float progress, const std::string& time);
   void galleryVideoEnded();

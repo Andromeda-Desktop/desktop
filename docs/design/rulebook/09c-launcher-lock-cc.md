@@ -202,7 +202,7 @@ stand where the Gallery's own capsules stood. No modes, no panel over the photo,
 
 | Part | Anatomy |
 |---|---|
-| photo | contained in the stage: 80 from the top, 48 from the sides, 32 above the controls; what the crop leaves out shows at 32 % |
+| photo | contained in the stage: 80 from the top, 48 from the sides, 32 above the controls; what the crop leaves out shows at 32 %. The stage's wash drops from 56 % to 16 %, so the crop stands out |
 | crop | always there: a 1 px white line, corner arms 24 x 4 and side bars 24 x 4 outside it, each with a dark edge; a side is caught within 16. Thirds and a size chip (24 high, r 12) only while a drag runs |
 | top left | capsule 40: X, the file name (body, semibold), where a save goes (caption): "The original is kept", "Saves as a new photo", "Saves to Pictures" |
 | top middle | capsule 40: Auto, turn, mirror, shape (menu), hold to see it before, back to the original |
@@ -220,4 +220,6 @@ Rules:
 - Keys: Escape leaves, Enter or Ctrl+S saves, Ctrl+Shift+S saves a copy, Ctrl+Z / Ctrl+Shift+Z step, R turns, M mirrors,
   A is Auto. Tab reaches each control: arrows move it one step, Page Up / Down ten, Delete brings it back to rest. On the
   crop, arrows move it and Shift + arrows change its size.
+- A message stands 12 above the filmstrip or the controls, never on them. The two menus hang from their buttons and
+  slide when there is no room.
 - A narrow window takes the words out of the top capsule first, then moves it beside Save.

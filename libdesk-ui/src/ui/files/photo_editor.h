@@ -90,6 +90,7 @@ public:
   [[nodiscard]] static LayoutRect stage(float width, float height, float scale);
   // E2E geometry: "photo-edit <id> x y", centres in surface coordinates.
   void appendGeometry(std::string& out) const;
+  [[nodiscard]] float barTop() const; // px from the bottom edge up to the top of the four controls
 
   class Dial;
 

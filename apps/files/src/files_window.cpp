@@ -1792,6 +1792,10 @@ void FilesWindow::makePane(std::size_t index) {
                             std::function<void(std::int32_t)> activated) {
     m_window.openContextMenu(std::move(entries), x, y, std::move(activated));
   };
+  host.buttonMenu = [this](std::vector<ContextMenuControlEntry> entries, float x, float y,
+                           std::function<void(std::int32_t)> activated) {
+    m_window.openContextMenu(std::move(entries), x, y, std::move(activated), AppWindow::ContextMenuOrigin::PopupButton);
+  };
   host.searchMode = [this, self](bool on) {
     if (*self == m_browser) {
       m_window.setHeaderSearchMode(on);
@@ -6035,6 +6039,7 @@ void FilesWindow::showToast(std::string text, bool undo, std::function<void()> r
 }
 
 void FilesWindow::showActionToast(std::string text, std::string label, std::function<void()> action) {
+  m_toast.setBottom(m_browser->galleryBottom());
   m_toast.show(std::move(text), std::move(label), std::move(action));
   m_toastTimer.start(kToastTime, [this] { m_toast.hide(); });
   syncToast();

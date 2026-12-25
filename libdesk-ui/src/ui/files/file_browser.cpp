@@ -2240,7 +2240,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
                                                                  .motionVideo = m_host.galleryMotionVideo,
                                                                  .editable = m_host.galleryEditable,
                                                                  .photoEdit = m_host.galleryEdit,
-                                                                 .menu = m_host.contextMenu},
+                                                                 .menu = m_host.buttonMenu},
                                                m_galleryState);
   gallery->setVisible(m_options.view == View::Gallery);
   gallery->setZIndex(2);
@@ -4516,6 +4516,10 @@ void FileBrowser::endPhotoEdit() {
 
 bool FileBrowser::photoEditKey(const KeyboardEvent& event) {
   return m_ui != nullptr && m_ui->gallery != nullptr && m_ui->gallery->editKey(event);
+}
+
+float FileBrowser::galleryBottom() const {
+  return m_options.view == View::Gallery && m_ui != nullptr && m_ui->gallery != nullptr ? m_ui->gallery->bottomControl() : 0.0F;
 }
 
 void FileBrowser::refreshGallery(bool info) {

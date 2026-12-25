@@ -35,6 +35,7 @@ namespace {
   constexpr float kCardAlpha = 0.64F;
   ColorSpec role(ColorRole r) { return colorSpecFromRole(r); }
   constexpr float kAmbientOpacity = 0.56F;
+  constexpr float kEditAmbientOpacity = 0.16F; // behind an edit the wash steps back: the crop is judged against it
   constexpr int kAmbientPx = 64; // DESIGN.md: the cached 64 px thumbnail, scaled up
   constexpr int kFilmPx = 96;
   constexpr int kPhotoMaxPx = 2048;
@@ -167,6 +168,13 @@ FileGallery::FileGallery(float scale, ThumbnailService* thumbnails, AnimationMan
           m_host.invalidate();
         }
       }), m_state(std::move(state)), m_animations(animations) {
+  if (m_thumbs != nullptr) {
+    m_thumbWake = m_thumbs->subscribePendingUpload([this] {
+      if (visible()) {
+        refresh();
+      }
+    });
+  }
   const float s = scale;
   m_bg = static_cast<Box*>(addChild(ui::box({.fill = role(ColorRole::SolidRegular)})));
   m_ambientOld = static_cast<Image*>(addChild(std::make_unique<Image>()));
@@ -778,6 +786,10 @@ void FileGallery::dropEdit() {
   endEdit();
 }
 
+float FileGallery::bottomControl() const {
+  return m_items.empty() ? 0.0F : m_editor != nullptr ? m_editor->barTop() : (kFilmH + kEdge) * m_scale;
+}
+
 bool FileGallery::editKey(const KeyboardEvent& event) { return m_editor != nullptr && m_editor->onKey(event); }
 
 void FileGallery::enter(std::shared_ptr<State> state) {
@@ -1167,10 +1179,11 @@ void FileGallery::doLayout(Renderer& renderer) {
       }, this);
     }
   }
+  const float ambient = editing ? kEditAmbientOpacity : kAmbientOpacity;
   m_ambient->setVisible(wash.id != 0);
   if (wash.id != 0) {
     m_ambient->setExternalTexture(renderer, wash);
-    m_ambient->setOpacity(kAmbientOpacity * m_washFade);
+    m_ambient->setOpacity(ambient * m_washFade);
     m_ambient->setPosition(-inset, -inset);
     m_ambient->setSize(w + inset + inset, h + inset + inset);
     m_ambient->layout(renderer);
@@ -1181,8 +1194,8 @@ void FileGallery::doLayout(Renderer& renderer) {
     m_ambientOld->setExternalTexture(renderer, oldWash);
     // Under the new wash (alpha a·f) the old one keeps the total coverage at a, so the stage shows no dip mid-fade:
     // 1 - (1 - a·f)(1 - o) = a  =>  o = a(1 - f) / (1 - a·f).
-    const float newAlpha = kAmbientOpacity * m_washFade;
-    m_ambientOld->setOpacity(kAmbientOpacity * (1.0F - m_washFade) / std::max(1e-3F, 1.0F - newAlpha));
+    const float newAlpha = ambient * m_washFade;
+    m_ambientOld->setOpacity(ambient * (1.0F - m_washFade) / std::max(1e-3F, 1.0F - newAlpha));
     m_ambientOld->setPosition(-inset, -inset);
     m_ambientOld->setSize(w + inset + inset, h + inset + inset);
     m_ambientOld->layout(renderer);

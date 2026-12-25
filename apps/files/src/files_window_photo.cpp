@@ -102,7 +102,8 @@ void FilesWindow::editPhoto(const fs::path& photo, std::shared_ptr<const PhotoEd
   });
 }
 
-void FilesWindow::photoEditAsks(FileBrowser& browser, const Session& session, PhotoEditor::Ask ask) {
+// `session` is its own hold: the Gallery drops the one it passes when the edit ends.
+void FilesWindow::photoEditAsks(FileBrowser& browser, Session session, PhotoEditor::Ask ask) {
   if (session == nullptr || session->busy) {
     return;
   }
@@ -128,6 +129,7 @@ void FilesWindow::photoEditAsks(FileBrowser& browser, const Session& session, Ph
   left->undo = session->undo;
   left->redo = session->redo;
   showActionToast(i18n::tr("files.photo.not-saved", "name", left->path.filename().string()), i18n::tr("files.window.undo"), [this, left] {
+    m_toast.hide();
     m_browser->showInGallery(left->path.filename().string());
     DeferredCall::callLaterIfAlive(m_alive, [this, left] { editPhoto(left->path, left); });
   });
@@ -154,6 +156,7 @@ void FilesWindow::savePhoto(FileBrowser& browser, const Session& session, bool c
     if (saved->place != photo_save::Place::Here) {
       showActionToast(i18n::tr(saved->place == photo_save::Place::Pictures ? "files.photo.saved-pictures" : "files.photo.saved-copy", "name", name),
                       i18n::tr("files.photo.show"), [this, path = saved->path] {
+                        m_toast.hide();
                         if (m_browser->location() != path.parent_path()) {
                           go(path.parent_path());
                         }
@@ -168,6 +171,7 @@ void FilesWindow::savePhoto(FileBrowser& browser, const Session& session, bool c
 }
 
 void FilesWindow::undoPhotoSave(const fs::path& photo, const photo_save::Undo& undo) {
+  m_toast.hide(); // its Undo was pressed
   offThread(m_alive, [photo, undo] { return photo_save::undo(photo, undo, photoCodec()); },
             [this, photo](const std::expected<void, photo_save::Problem>& done) {
     if (!done) {
