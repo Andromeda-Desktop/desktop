@@ -99,8 +99,12 @@ public:
   void onGpuResourcesInvalidated();
   void prepareForGraphicsReset() noexcept;
   void onWallpaperChanged();
+  // A depth mask may have been made for a wallpaper on screen.
+  void onDepthMasksChanged();
   void onConfigChanged();
   void onLockKeysChanged();
+  // A key gesture turned an accessibility feature on or off; the lock screen says so under the password field.
+  void onAccessibilityToggled(std::uint32_t feature, bool enabled);
   void onKeyboardLayoutChanged();
   void requestLayout();
   void requestUpdate();
@@ -284,6 +288,8 @@ private:
   // Who wrote m_status, and whether it is an error: a biometric hint must not replace a password failure.
   enum class StatusKind : std::uint8_t { Info, PasswordError, BiometricError };
   StatusKind m_statusKind = StatusKind::Info;
+  // The last key gesture of this lock, empty for none.
+  std::string m_keyNotice;
   // What face and fingerprint are doing now, for the unlock glyphs; a miss count goes up on every miss so the glyph
   // flashes once per miss.
   BiometricActivity m_faceActivity = BiometricActivity::Idle;

@@ -295,6 +295,7 @@ Dragging windows between previews and creating workspaces by dropping into a gap
 | `zoom-in` | Magnify the screen around the pointer |
 | `zoom-out` | Magnify the screen less, down to off |
 | `zoom-reset` | Turn the screen magnifier off |
+| `zoom-toggle` | Turn the screen magnifier on or off |
 
 ## Layout differences
 

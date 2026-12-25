@@ -66,6 +66,10 @@ public:
   void clearLayer(const std::string& layer);
   // The requests `requests` sends apply as one change: one compositor reload, one batch for subscribers (version 3).
   void commitBatch(const std::function<void()>& requests);
+  // No change sent here is still on its way: the values are the compositor's own. Always so before version 3.
+  [[nodiscard]] bool settled() const noexcept { return m_answered == m_generation; }
+  // Runs when settled() becomes true.
+  void setOnSettled(ChangeCallback callback) { m_onSettled = std::move(callback); }
 
   [[nodiscard]] const std::vector<CompositorKeybind>& keybinds() const noexcept { return m_keybinds; }
   [[nodiscard]] const std::vector<CompositorAction>& actions() const noexcept { return m_actions; }
@@ -93,7 +97,9 @@ private:
   bool m_keybindBatch = false;
   Batch m_batch = Batch::None;
   std::uint32_t m_generation = 0;
+  std::uint32_t m_answered = 0; // the last commit the compositor answered
   std::uint32_t m_version = 0;
   bool m_ready = false;
   ChangeCallback m_onChange;
+  ChangeCallback m_onSettled;
 };

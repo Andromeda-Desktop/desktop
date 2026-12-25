@@ -176,6 +176,10 @@ namespace {
 LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) : WaylandSurface(connection), m_config(config) {
   // The lock must cover the screen at once, even before its wallpaper or avatar decodes.
   skipFirstFrameHold();
+  m_clockDepth.setOnReady([this] {
+    m_clockGlass.depthChanged();
+    requestLayout();
+  });
   {
     auto backgroundLayer = ui::node({});
     backgroundLayer->setZIndex(0);
@@ -835,6 +839,14 @@ void LockSurface::setKeyboardIndicators(
   requestUpdate();
 }
 
+void LockSurface::setKeyNotice(std::string notice) {
+  if (m_keyNotice == notice) {
+    return;
+  }
+  m_keyNotice = std::move(notice);
+  requestUpdate();
+}
+
 void LockSurface::setOwnWallpaper(bool own) {
   if (m_ownWallpaper == own) {
     return;
@@ -1036,6 +1048,31 @@ void LockSurface::setBackgroundStyle(float blurIntensity, float tintIntensity) {
   m_tintIntensity = tintIntensity;
   m_wallpaperDirty = true;
   requestLayout();
+}
+
+void LockSurface::setLiveWallpaper(bool live) {
+  if (m_liveWallpaper == live) {
+    return;
+  }
+  m_liveWallpaper = live;
+  requestLayout();
+}
+
+void LockSurface::depthMasksChanged() {
+  m_clockDepth.forget();
+  m_clockGlass.depthChanged();
+  requestLayout();
+}
+
+ClockBackdrop LockSurface::clockBackdrop(float screenWidth, float screenHeight) const {
+  // Blurred, the compositor's copy of the wallpaper shows instead of this one, or this one is blurred at load.
+  if (m_blurIntensity > 0.0F || m_liveWallpaper || m_shownWallpaperPath.empty() || Style::reduceTransparency()) {
+    return {};
+  }
+  return {
+      .wallpaper = m_shownWallpaperPath,
+      .view = {.screenWidth = screenWidth, .screenHeight = screenHeight, .fillMode = m_wallpaperFillMode},
+  };
 }
 
 void LockSurface::setBlackout(bool blackout) {
@@ -2012,7 +2049,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   const AuthPlacement place = placeAuth(input);
   andromeda.column.setState(std::move(state));
   andromeda.column.layout(renderer, place, sw, scale);
-  m_clockGlass.sync(m_connection, *this, andromeda.column.clockGlassMask(renderer));
+  m_clockGlass.sync(m_connection, *this, renderer, andromeda.column, clockBackdrop(sw, sh));
   m_cards.layout(renderer, place, scale);
   m_callCard.setState(std::move(call));
   m_callCard.layout(renderer, place.columnCx, place.cardBottom, scale);
@@ -2781,6 +2818,7 @@ lock_prompt::Input LockSurface::promptInput() const {
       .fingerprintPaused = m_authExtras.fingerprintPaused,
       .accountNotice = m_authExtras.accountNotice,
       .passwordReason = promptPasswordReason(m_authExtras.passwordReason),
+      .keyNotice = m_keyNotice,
   };
 }
 
@@ -2789,7 +2827,9 @@ std::string LockSurface::resolveStatusText(const lockscreen_login_box::LoginBoxS
   // The Andromeda column shows the prompt in the field; here the line carries it.
   if (!m_authExtras.prompt.empty() && !m_authenticating) {
     isError = m_error;
-    return m_status.empty() ? m_authExtras.prompt : std::format("{} {}", m_status, m_authExtras.prompt);
+    const std::string prompt =
+        m_status.empty() ? m_authExtras.prompt : std::format("{} {}", m_status, m_authExtras.prompt);
+    return m_error ? prompt : lock_prompt::withKeyNotice(prompt, m_keyNotice);
   }
   // Errors always show. Caps Lock has its own toggle. Everything else (idle hint,
   // authenticating, PAM prompts) is gated by showUnlockHint.
@@ -2799,19 +2839,24 @@ std::string LockSurface::resolveStatusText(const lockscreen_login_box::LoginBoxS
   }
   if (m_capsLock && style.showCapsLock) {
     isError = true;
-    return i18n::tr("lockscreen.caps-lock-on");
+    return lock_prompt::withKeyNotice(i18n::tr("lockscreen.caps-lock-on"), m_keyNotice);
   }
   // The system's notice on the last refused password stays, typing or not.
   if (!m_authenticating && !m_error && !m_authExtras.accountNotice.empty()) {
     isError = true;
-    return m_authExtras.accountNotice;
+    return lock_prompt::withKeyNotice(m_authExtras.accountNotice, m_keyNotice);
   }
   // A way in that is off until the next lock reads as an error: it shows with the hint hidden too.
   if (!m_authenticating && !m_error && m_password.empty()) {
     if (const lock_prompt::Hint off = lock_prompt::offHint(promptInput(), translateKey); !off.text.empty()) {
       isError = true;
-      return off.text;
+      return lock_prompt::withKeyNotice(off.text, m_keyNotice);
     }
+  }
+  // A key gesture is told with the hint hidden too.
+  if (!m_authenticating && !m_keyNotice.empty()) {
+    const bool ready = m_status.empty() || m_status == i18n::tr("lockscreen.ready");
+    return lock_prompt::withKeyNotice(ready || !style.showUnlockHint ? std::string{} : m_status, m_keyNotice);
   }
   if (!style.showUnlockHint) {
     return {};

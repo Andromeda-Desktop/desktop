@@ -10,6 +10,7 @@
 // clang-format on
 
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace andromeda::cursor_detail {
@@ -55,43 +56,41 @@ namespace andromeda::cursor_detail {
     return workspace != nullptr ? workspace->tabs().tabAt(lx, ly) : std::nullopt;
   }
 
-  // `scale` is the surface-local units per layout unit in `target`.
-  inline bool surfaceLocalCoordinates(
-      wlr_scene* scene, wlr_surface* target, double scale, double lx, double ly, double* sx, double* sy
-  ) {
-    if (target == nullptr) {
-      return false;
-    }
-
+  // Where `target`'s top left corner shows in the layout; nothing while the scene does not show it.
+  inline std::optional<std::pair<int, int>> surfaceLayoutPosition(wlr_scene* scene, wlr_surface* target) {
     struct SurfacePosition {
       wlr_surface* target;
-      int x = 0;
-      int y = 0;
-      bool found = false;
-    } position{target};
+      std::optional<std::pair<int, int>> at;
+    } position{target, std::nullopt};
 
     wlr_scene_node_for_each_buffer(
         &scene->tree.node,
         [](wlr_scene_buffer* buffer, int x, int y, void* data) {
           auto* position = static_cast<SurfacePosition*>(data);
-          if (position->found) {
+          if (position->at) {
             return;
           }
           wlr_scene_surface* sceneSurface = wlr_scene_surface_try_from_buffer(buffer);
           if (sceneSurface != nullptr && sceneSurface->surface == position->target) {
-            position->x = x;
-            position->y = y;
-            position->found = true;
+            position->at = {x, y};
           }
         },
         &position
     );
+    return position.at;
+  }
 
-    if (!position.found) {
+  // `scale` is the surface-local units per layout unit in `target`.
+  inline bool surfaceLocalCoordinates(
+      wlr_scene* scene, wlr_surface* target, double scale, double lx, double ly, double* sx, double* sy
+  ) {
+    const std::optional<std::pair<int, int>> at =
+        target != nullptr ? surfaceLayoutPosition(scene, target) : std::nullopt;
+    if (!at) {
       return false;
     }
-    *sx = (lx - position.x) * scale;
-    *sy = (ly - position.y) * scale;
+    *sx = (lx - at->first) * scale;
+    *sy = (ly - at->second) * scale;
     return true;
   }
 

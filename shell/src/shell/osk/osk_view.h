@@ -15,7 +15,7 @@ class Node;
 class RectNode;
 class Renderer;
 
-// Draws the on-screen keyboard (rulebook 9.17): its case, the light under the keys, and each key with its legend.
+// Draws the on-screen keyboard (rulebook 9.18): its case, the light under the keys, and each key with its legend.
 class OskView {
 public:
   struct Mode {

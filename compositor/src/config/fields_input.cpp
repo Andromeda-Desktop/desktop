@@ -227,6 +227,19 @@ namespace andromeda {
       return true;
     }
 
+    // A magnifier key of input.accessibility.
+    registry::Field<KeyAssistSettings> zoomKey(const registry::Field<ZoomSettings>& field) {
+      return {
+          .key = field.key,
+          .read = [read = field.read](
+                      Section& s, KeyAssistSettings& target, registry::ReadContext& context
+                  ) { return read(s, target.zoom, context); },
+          .describe = [describe = field.describe](
+                          const KeyAssistSettings& defaults, const std::string& path, registry::Descriptions& out
+                      ) { describe(defaults.zoom, path, out); },
+      };
+    }
+
     const registry::Fields<Config::Input>& inputFields() {
       using registry::boolean;
       using registry::Case;
@@ -240,6 +253,15 @@ namespace andromeda {
       using registry::text;
       using In = Config::Input;
 
+      static const std::vector<Choice<ZoomStyle>> zoomStyles{
+          {.name = "full", .value = ZoomStyle::Full},
+          {.name = "lens", .value = ZoomStyle::Lens},
+      };
+      static const std::vector<Choice<ZoomPointer>> zoomPointers{
+          {.name = "centred", .value = ZoomPointer::Centred},
+          {.name = "edge", .value = ZoomPointer::Edge},
+          {.name = "proportional", .value = ZoomPointer::Proportional},
+      };
       static const std::vector<Choice<ScrollMethod>> scrollMethods{
           {.name = "two_finger", .value = ScrollMethod::TwoFinger},
           {.name = "edge", .value = ScrollMethod::Edge},
@@ -335,6 +357,25 @@ namespace andromeda {
       static const Fields<In::Touch> touch{
           boolean("enabled", &In::Touch::enabled),
           text("map_to_output", &In::Touch::mapToOutput),
+      };
+      static const Fields<KeyAssistSettings> accessibility{
+          boolean("sticky_keys", &KeyAssistSettings::stickyKeys),
+          boolean("sticky_keys_off_on_chord", &KeyAssistSettings::stickyKeysOffOnChord),
+          boolean("slow_keys", &KeyAssistSettings::slowKeys),
+          integer("slow_keys_delay", 100, 2000, &KeyAssistSettings::slowKeysDelayMs),
+          boolean("bounce_keys", &KeyAssistSettings::bounceKeys),
+          integer("bounce_keys_delay", 50, 1000, &KeyAssistSettings::bounceKeysDelayMs),
+          boolean("mouse_keys", &KeyAssistSettings::mouseKeys),
+          real("mouse_keys_speed", 0.1, 1.0, &KeyAssistSettings::mouseKeysSpeed),
+          boolean("accessibility_shortcuts", &KeyAssistSettings::accessibilityShortcuts),
+          boolean("hover_click", &KeyAssistSettings::hoverClick),
+          integer("hover_click_delay", 400, 3000, &KeyAssistSettings::hoverClickDelayMs),
+          zoomKey(boolean("zoom", &ZoomSettings::enabled)),
+          zoomKey(real("zoom_level", ZoomSettings::kMinLevel, ZoomSettings::kMaxLevel, &ZoomSettings::level)),
+          zoomKey(choice("zoom_style", &ZoomSettings::style, zoomStyles)),
+          zoomKey(choice("zoom_pointer", &ZoomSettings::pointer, zoomPointers)),
+          zoomKey(boolean("zoom_follow_caret", &ZoomSettings::followCaret)),
+          zoomKey(boolean("zoom_follow_focus", &ZoomSettings::followFocus)),
       };
       static const Fields<In::Cursor> cursor{
           text("theme", &In::Cursor::theme),
@@ -445,6 +486,7 @@ namespace andromeda {
           table("mouse", &In::mouse, mouse),
           table("tablet", &In::tablet, tablet),
           table("touch", &In::touch, touch),
+          table("accessibility", &In::accessibility, accessibility),
           table("cursor", &In::cursor, cursor),
           table("drag_edge_scroll", &In::dragEdgeScroll, dragEdgeScroll),
           table("focus", &In::focus, focus),

@@ -26,6 +26,7 @@
 #include "shell/keyboard_layout_label.h"
 #include "shell/lockscreen/lock_surface.h"
 #include "shell/lockscreen/lockscreen_session_actions.h"
+#include "shell/osd/accessibility_osd.h"
 #include "shell/session/session_action_runner.h"
 #include "shell/wallpaper/wallpaper_geometry.h"
 #include "ui/palette.h"
@@ -375,6 +376,7 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
   m_password.clear();
   m_status = i18n::tr("lockscreen.waiting");
   m_statusKind = StatusKind::Info;
+  m_keyNotice.clear();
   syncInstances();
   if (m_instances.empty()) {
     // The compositor still answers this request; endLock() fires the abort hook then.
@@ -473,6 +475,7 @@ void LockScreen::endLock(LockLifecycle::Event event) {
   m_status.clear();
   m_accountNotice.clear();
   m_statusKind = StatusKind::Info;
+  m_keyNotice.clear();
   m_wayland->stopKeyRepeat();
   invalidateDesktopCaptures();
   m_activeTransition.reset();
@@ -576,6 +579,14 @@ void LockScreen::onThemeChanged() {
         instance.surface->setWallpaperFillColor(resolveWallpaperFillColor(m_configService->config().wallpaper));
       }
       instance.surface->onThemeChanged();
+    }
+  }
+}
+
+void LockScreen::onDepthMasksChanged() {
+  for (auto& instance : m_instances) {
+    if (instance.surface != nullptr) {
+      instance.surface->depthMasksChanged();
     }
   }
 }
@@ -1780,6 +1791,7 @@ std::string LockScreen::liveWallpaperType(const std::string& path) {
 
 void LockScreen::applyWallpaperPath(LockSurface& surface, const std::string& connectorName) const {
   const std::string path = wallpaperPathForOutput(connectorName);
+  surface.setLiveWallpaper(!liveWallpaperType(path).empty());
   if (liveWallpaperType(path).empty()) {
     surface.setWallpaperPath(path);
     surface.setOwnWallpaper(hasOwnWallpaper(connectorName));
@@ -1942,6 +1954,7 @@ void LockScreen::applyIndicatorsToSurface(LockSurface& surface) const {
     layoutLabel = formatKeyboardLayoutLabel(layoutName, KeyboardLayoutDisplayMode::Short);
   }
   surface.setKeyboardIndicators(capsLock, hasMultipleLayouts, switchable, std::move(layoutLabel));
+  surface.setKeyNotice(m_keyNotice);
 }
 
 void LockScreen::updateIndicatorsOnSurfaces() {
@@ -1963,6 +1976,14 @@ void LockScreen::onLockKeysChanged() {
   if (!isActive()) {
     return;
   }
+  updateIndicatorsOnSurfaces();
+}
+
+void LockScreen::onAccessibilityToggled(std::uint32_t feature, bool enabled) {
+  if (remote() || !isActive()) {
+    return;
+  }
+  m_keyNotice = accessibilityNotice(feature, enabled);
   updateIndicatorsOnSurfaces();
 }
 

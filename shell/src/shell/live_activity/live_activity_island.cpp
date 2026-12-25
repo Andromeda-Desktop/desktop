@@ -19,6 +19,7 @@
 #include "dbus/mpris/mpris_art.h"
 #include "shell/notification_center/notification_icon.h"
 #include "shell/notification_center/notification_reply_field.h"
+#include "shell/osd/toast_overlay.h"
 #include "platform/input_events.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/glyph.h"
@@ -39,6 +40,7 @@
 #include "pipewire/pipewire_service.h"
 #include "render/animation/motion_service.h"
 #include "render/render_context.h"
+#include "render/scene/hover_tracker.h"
 #include "render/scene/node.h"
 #include "ui/builders.h"
 #include "render/scene/input_area.h"
@@ -258,6 +260,16 @@ namespace {
     return s >= 3600 ? std::format("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) : std::format("{}:{:02}", s / 60, s % 60);
   }
 
+  // The island's scene root: the island is hovered while the pointer is on the card or on any of its buttons.
+  class HoverRoot final : public Node, public HoverTracker {
+  public:
+    explicit HoverRoot(std::function<void(InputArea*)> onHover) : m_onHover(std::move(onHover)) {}
+    void hoverMoved(InputArea* area) override { m_onHover(area); }
+
+  private:
+    std::function<void(InputArea*)> m_onHover;
+  };
+
 } // namespace
 
 LiveActivityIsland::LiveActivityIsland() : m_transition(transitionHooks()) {}
@@ -362,11 +374,13 @@ void LiveActivityIsland::onTimeTick() {
 
 bool LiveActivityIsland::osdVisible() const { return m_osd.has_value(); }
 
-void LiveActivityIsland::showOsd(const OsdContent& content) {
+bool LiveActivityIsland::showOsd(const OsdContent& content) {
   // An OSD briefly takes the island over a live activity; the activity face returns when the OSD ends.
-  if (!m_instances.empty() && !everyIslandFullscreen()) {
-    apply(m_queue.showOsd(content));
+  if (m_instances.empty() || (everyIslandFullscreen() && content.kind != OsdKind::Accessibility)) {
+    return false;
   }
+  apply(m_queue.showOsd(content));
+  return true;
 }
 
 bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent event) {
@@ -434,13 +448,32 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
   return true;
 }
 
+void LiveActivityIsland::startOsdTimer() {
+  const auto time = m_osd.has_value() && m_osd->undo
+      ? std::chrono::milliseconds{Tokens::componentToastUndoTimeoutMs}
+      : kOsdTime;
+  m_osdTimer.start(time, [this, alive = std::weak_ptr<bool>(m_alive)] {
+    if (!alive.expired()) {
+      apply(m_queue.endOsd());
+    }
+  });
+}
+
+// An OSD with Undo waits while the pointer is over it, so a pointer that needs time can still press it.
+void LiveActivityIsland::syncOsdPause() {
+  if (!m_osd.has_value() || !m_osd->undo) {
+    return;
+  }
+  if (std::ranges::any_of(m_instances, [](const auto& i) { return i->pointerOver && i->morph.shown() == Face::Osd; })) {
+    m_osdTimer.stop();
+  } else if (!m_osdTimer.active()) {
+    startOsdTimer();
+  }
+}
+
 void LiveActivityIsland::apply(Queue::Step step) {
   if (step.osd == Queue::TimerCmd::Start) {
-    m_osdTimer.start(kOsdTime, [this, alive = std::weak_ptr<bool>(m_alive)] {
-      if (!alive.expired()) {
-        apply(m_queue.endOsd());
-      }
-    });
+    startOsdTimer();
   } else if (step.osd == Queue::TimerCmd::Stop) {
     m_osdTimer.stop();
   }
@@ -471,6 +504,9 @@ void LiveActivityIsland::apply(Queue::Step step) {
       syncBannerClose(*inst);
       inst->surface->requestLayout();
     }
+  }
+  if (step.osd == Queue::TimerCmd::Start) {
+    syncOsdPause();
   }
   // Last: a close re-enters showBanner, which finds these ids gone.
   if (m_notifications != nullptr) {
@@ -1067,6 +1103,10 @@ void LiveActivityIsland::applyLayer(Instance& inst) {
 
 LiveActivityIsland::Face LiveActivityIsland::desiredFace(const Instance& inst) const {
   if (fullscreenOn(inst)) {
+    // A key gesture changes how every key works, so it is told over fullscreen too.
+    if (m_osd.has_value() && m_osd->kind == OsdKind::Accessibility) {
+      return Face::Osd;
+    }
     if (m_activity.has_value() && m_activity->overFullscreen) {
       return Face::Live;
     }
@@ -1158,6 +1198,11 @@ void LiveActivityIsland::hoverEnter(Instance& inst) {
   // its glyph tappable: hovering shows the music card, if any, with the status glyph in it.
   const bool status = restingStatus(inst);
   if (m_activity.has_value() && !status ? !compactCall : !playing) {
+    return;
+  }
+  // The pointer is on the banner or the privacy card, not on the call: the call's card would take their place, and a
+  // smaller one would slip out from under the pointer and loop.
+  if (const Face face = desiredFace(inst); compactCall && !status && (face == Face::Banner || face == Face::Privacy)) {
     return;
   }
   inst.hoverMedia = !m_activity.has_value() || status;
@@ -1678,7 +1723,14 @@ void LiveActivityIsland::prepareFrame(Instance& inst, bool needsUpdate, bool nee
 }
 
 void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
-  inst.sceneRoot = ui::node({});
+  inst.sceneRoot = std::make_unique<HoverRoot>([this, target = &inst](InputArea* area) {
+    if (area == nullptr) {
+      hoverLeave(*target);
+    } else if (area != target->restArea) {
+      hoverEnter(*target); // restArea's own enter and motion decide, as they know if the pointer is on the privacy dots
+    }
+    setBannerHover(*target, area != nullptr);
+  });
   inst.bannerIconKey.clear();
   inst.bannerSwap.forget();
   inst.bannerCloseOn = false; // the new close button starts hidden; prepareFrame syncs it
@@ -1967,8 +2019,6 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
         .onClick = std::move(onClick),
     });
     (*out)->setCustomPalette(filled ? onPalette() : livePalette());
-    (*out)->setOnEnter([this, instPtr] { hoverEnter(*instPtr); });
-    (*out)->setOnLeave([this, instPtr] { hoverLeave(*instPtr); });
     return button;
   };
   const float hoverArtRadius = Style::innerRadius(cardRadius(kBannerHeight), kBannerPad);
@@ -2091,7 +2141,13 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
           .textAlign = TextAlign::End,
       })
   );
-  osd->setPadding(0.0F, Tokens::spaceP16, 0.0F, Tokens::spaceP12);
+  osd->addChild(makeUndoButton(&inst.osdUndo, 1.0F, [this] {
+    if (m_osd.has_value() && m_osd->undo) {
+      m_osd->undo();
+    }
+  }));
+  inst.osdUndo->setVisible(false);
+  inst.osdUndo->setParticipatesInLayout(false);
   inst.osdValue->setLineHeight(Tokens::typeBody.line);
   inst.faceNode[static_cast<std::size_t>(Face::Osd)] = osd.get();
   tint->addChild(std::move(osd));
@@ -2194,15 +2250,6 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   }));
   inst.bannerClose->setCustomPalette(livePalette());
   inst.bannerClose->setOpacity(0.0F);
-  // The pointer leaves restArea when it enters the button, so the button keeps the island hovered too.
-  inst.bannerClose->setOnEnter([this, instPtr] {
-    hoverEnter(*instPtr);
-    setBannerHover(*instPtr, true);
-  });
-  inst.bannerClose->setOnLeave([this, instPtr] {
-    hoverLeave(*instPtr);
-    setBannerHover(*instPtr, false);
-  });
   inst.faceNode[static_cast<std::size_t>(Face::Banner)] = banner.get();
   tint->addChild(std::move(banner));
 
@@ -2217,14 +2264,8 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
             if (!instPtr->onPrivacyDots) {
               hoverEnter(*instPtr);
             }
-            setBannerHover(*instPtr, true);
           },
-      .onLeave =
-          [this, instPtr] {
-            instPtr->onPrivacyDots = false;
-            hoverLeave(*instPtr);
-            setBannerHover(*instPtr, false);
-          },
+      .onLeave = [instPtr] { instPtr->onPrivacyDots = false; },
       .onMotion =
           [this, instPtr](const InputArea::PointerData& d) {
             if (instPtr->onPrivacyDots && !hitsPrivacyDots(*instPtr, d.sceneX, d.sceneY)) {
@@ -2672,7 +2713,15 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     // A level OSD keeps its fixed width; a text OSD hugs glyph and text and ellipsizes at the expanded width.
     float osdW = static_cast<float>(kOsdWidth);
     const bool textOnly = m_osd.has_value() && !m_osd->showProgress;
-    const float osdFixed = Tokens::spaceP12 + Tokens::spaceP16 + Tokens::componentIslandIcon + Tokens::spaceP12;
+    const bool undo = m_osd.has_value() && static_cast<bool>(m_osd->undo);
+    inst.osdUndo->setVisible(undo);
+    inst.osdUndo->setParticipatesInLayout(undo);
+    // Undo sits as far from the capsule's end as from its top and bottom.
+    const float endPad = undo ? (kOsdHeight - Tokens::componentButtonHeightS) * 0.5F : Tokens::spaceP16;
+    static_cast<Flex*>(inst.faceNode[static_cast<std::size_t>(Face::Osd)])->setPadding(0.0F, endPad, 0.0F, Tokens::spaceP12);
+    const float undoWidth =
+        undo ? Tokens::spaceP12 + static_cast<Node*>(inst.osdUndo)->measure(renderer, {}).width : 0.0F;
+    const float osdFixed = Tokens::spaceP12 + endPad + Tokens::componentIslandIcon + Tokens::spaceP12 + undoWidth;
     inst.osdValue->setMaxWidth(textOnly ? std::max(0.0F, inst.liveWidth - osdFixed) : 0.0F);
     if (textOnly) {
       inst.osdValue->layout(renderer);
@@ -3750,6 +3799,7 @@ void LiveActivityIsland::syncBannerHover(Instance& inst) {
   inst.bannerHover = inst.pointerOver && inst.morph.shown() == Face::Banner;
   syncBannerClose(inst);
   syncBannerPause();
+  syncOsdPause();
 }
 
 // The banner timer resumes with at least component.notification.resume_ms once neither the pointer nor a held reply keeps it.

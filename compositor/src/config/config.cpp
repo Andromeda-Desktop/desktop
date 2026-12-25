@@ -12,12 +12,14 @@
 #include "config/section.h"
 #include "config/store.h"
 #include "protocols/pure_black.h"
+#include "protocols/setup_layer.h"
 
 #include <algorithm>
 #include <array>
 #include <exception>
 #include <format>
 #include <fstream>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -75,28 +77,32 @@ namespace andromeda {
       return fields;
     }
 
+    // The [keybinds] keys of `document` that are the same chord as `chord` in another spelling.
+    std::vector<std::string> respellings(const toml::table& document, std::string_view chord) {
+      std::vector<std::string> found;
+      const auto* binds = document["keybinds"].as_table();
+      Keybind wanted;
+      if (binds == nullptr || !parseChord(chord, wanted)) {
+        return found;
+      }
+      for (const auto& [key, value] : *binds) {
+        Keybind bind;
+        if (key.str() != chord && parseChord(key.str(), bind) && sameChord(bind, wanted)) {
+          found.emplace_back(key.str());
+        }
+      }
+      return found;
+    }
+
     // A settings chord replaces the config.toml chord it parses equal to, whatever its spelling ("Mod+t" over "Mod+T").
     void dropKeybindsRespelledBy(toml::table& merged, const toml::table& settings) {
-      auto* base = merged["keybinds"].as_table();
       const auto* overrides = settings["keybinds"].as_table();
-      if (base == nullptr || overrides == nullptr) {
+      if (overrides == nullptr) {
         return;
       }
-      for (const auto& [overrideKey, overrideValue] : *overrides) {
-        Keybind overrideChord;
-        if (!parseChord(overrideKey.str(), overrideChord)) {
-          continue;
-        }
-        std::vector<std::string> respelled;
-        for (const auto& [baseKey, baseValue] : *base) {
-          Keybind baseChord;
-          if (baseKey.str() != overrideKey.str() && parseChord(baseKey.str(), baseChord) &&
-              sameChord(baseChord, overrideChord)) {
-            respelled.emplace_back(baseKey.str());
-          }
-        }
-        for (const auto& key : respelled) {
-          base->erase(key);
+      for (const auto& [chord, value] : *overrides) {
+        for (const std::string& key : respellings(merged, chord.str())) {
+          merged["keybinds"].as_table()->erase(key);
         }
       }
     }
@@ -160,9 +166,84 @@ namespace andromeda {
       declare("pool", result.pools, result.presets, "preset");
     }
 
+    // Display changes are saved in the included displays.toml, which the setup covers: for the displays the setup names,
+    // what was saved after the import goes back on top.
+    void overlaySavedDisplays(configmerge::MergeResult& result, const std::set<std::string>& named) try {
+      const auto included = std::ranges::find_if(result.loadedFiles, [](const std::filesystem::path& path) {
+        return path.filename() == "displays.toml";
+      });
+      if (named.empty() || included == result.loadedFiles.end()) {
+        return;
+      }
+      const std::filesystem::path trial = setup_layer::trialFile("config/displays.toml");
+      const std::string text = readGeneratedFile(trial.empty() ? *included : trial);
+      toml::table saved = toml::parse(text);
+      if (toml::table* outputs = saved["output"].as_table()) {
+        toml::table kept;
+        for (auto& [name, output] : *outputs) {
+          if (named.contains(std::string(name.str()))) {
+            kept.insert(name, std::move(output));
+          }
+        }
+        configmerge::deepMerge(result.merged, toml::table{{"output", std::move(kept)}});
+      }
+    } catch (const toml::parse_error& parseError) {
+      emitDiag(
+          ConfigDiagnostic::Severity::Error, nullptr,
+          std::format("cannot read the saved displays, displays.toml: {}", parseError.description())
+      );
+      result.hadError = true;
+    }
+
+    // Lays the setup in use over config.toml and its includes. Without its file the settings would silently be the
+    // hand-written ones, so a broken file fails the load.
+    void overlaySetup(configmerge::MergeResult& result, const std::filesystem::path& file) {
+      try {
+        toml::table layer = toml::parse_file(file.string());
+        std::set<std::string> displays;
+        for (const setup_layer::Path& path : setup_layer::droppedPaths(layer)) {
+          if (path.size() == 2 && path[0] == "keybinds") {
+            for (std::string& key : respellings(result.merged, path[1])) {
+              setup_layer::drop(result.merged, {path[0], std::move(key)});
+            }
+          }
+          setup_layer::drop(result.merged, path);
+          if (path.size() > 1 && path[0] == "output") {
+            displays.insert(path[1]);
+          }
+        }
+        if (const toml::table* outputs = layer["settings"]["output"].as_table()) {
+          for (const auto& [name, output] : *outputs) {
+            displays.emplace(name.str());
+          }
+        }
+        const auto undeclared = [&result](std::string_view kind) {
+          return [&result, kind](const configmerge::EffectDeclaration& declaration) {
+            return !result.merged["effects"][kind][declaration.name];
+          };
+        };
+        std::erase_if(result.presets, undeclared("preset"));
+        std::erase_if(result.pools, undeclared("pool"));
+        if (toml::table* settings = layer["settings"].as_table()) {
+          dropKeybindsRespelledBy(result.merged, *settings);
+          declareOverrideEffects(result, *settings);
+          configmerge::deepMerge(result.merged, std::move(*settings));
+        }
+        overlaySavedDisplays(result, displays);
+      } catch (const toml::parse_error& parseError) {
+        emitDiag(
+            ConfigDiagnostic::Severity::Error, nullptr,
+            std::format("cannot read the setup in use, {}: {}", file.string(), parseError.description())
+        );
+        result.hadError = true;
+      }
+    }
+
   } // namespace
 
-  ConfigParseOutcome parseConfig(Config& out, toml::table& effective, const std::filesystem::path* rootPath) {
+  ConfigParseOutcome parseConfig(
+      Config& out, toml::table& effective, const std::filesystem::path* rootPath, const std::filesystem::path& setupLayer
+  ) {
     ConfigStore& store = configStore();
     try {
       // With only a settings file, the settings app's values load over the defaults.
@@ -171,6 +252,9 @@ namespace andromeda {
         std::error_code rootError;
         if (std::filesystem::exists(*rootPath, rootError)) {
           result = configmerge::mergeWithIncludes(*rootPath);
+        }
+        if (setup_layer::exists(setupLayer)) {
+          overlaySetup(result, setupLayer);
         }
         if (!overlayManagedSettings(result.merged, managedSettingsFile(*rootPath))) {
           result.hadError = true;

@@ -12,7 +12,7 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 34;
+    constexpr int kVersion = 35;
     constexpr uint32_t kPropertyCount = SurfaceMotion::kPropertyCount;
     constexpr uint32_t kCurveCount = 17;
     constexpr uint32_t kElevationCount = 3;
@@ -83,6 +83,8 @@ namespace andromeda {
       .observe_document_open = handleObserveDocumentOpen,
       .request_attention = handleRequestAttention,
       .announce_glass = handleAnnounceGlass,
+      .set_glass_mask_shape = handleSetGlassMaskShape,
+      .set_glass_mask_front = handleSetGlassMaskFront,
   };
 
   const struct dsk_shape_v1_interface DskSurfaceManager::kShapeImplementation = {
@@ -269,6 +271,21 @@ namespace andromeda {
     dsk_surface_v1_send_ink(
         state->resource, shape,
         ink == glass::Ink::Black ? DSK_SURFACE_V1_GLASS_INK_BLACK : DSK_SURFACE_V1_GLASS_INK_WHITE, animate ? 1 : 0
+    );
+  }
+
+  void DskSurfaceManager::sendGlassMaskInk(wlr_surface* surface, glass::Ink ink, bool animate) const {
+    wlr_addon* addon = wlr_addon_find(&surface->addons, this, &kAddonInterface);
+    if (addon == nullptr) {
+      return;
+    }
+    Surface* state = wl_container_of(addon, state, addon);
+    if (wl_resource_get_version(state->resource) < DSK_SURFACE_V1_GLASS_MASK_INK_SINCE_VERSION) {
+      return;
+    }
+    dsk_surface_v1_send_glass_mask_ink(
+        state->resource, ink == glass::Ink::Black ? DSK_SURFACE_V1_GLASS_INK_BLACK : DSK_SURFACE_V1_GLASS_INK_WHITE,
+        animate ? 1 : 0
     );
   }
 
@@ -702,6 +719,42 @@ namespace andromeda {
     state->pendingGlassMaskBox = {x, y, std::max(0, width), std::max(0, height)};
   }
 
+  void DskSurfaceManager::handleSetGlassMaskShape(
+      wl_client* /*client*/, wl_resource* resource, wl_fixed_t spread, wl_fixed_t thickness
+  ) {
+    Surface* state = fromResource(resource);
+    if (state == nullptr) {
+      return;
+    }
+    if (spread <= 0 || thickness <= 0) {
+      wl_resource_post_error(
+          resource, DSK_SURFACE_V1_ERROR_INVALID_VALUE, "set_glass_mask_shape needs a positive spread and thickness"
+      );
+      return;
+    }
+    state->pendingGlassMaskShape = {
+        .spread = static_cast<float>(wl_fixed_to_double(spread)),
+        .thickness = static_cast<float>(wl_fixed_to_double(thickness)),
+    };
+  }
+
+  void DskSurfaceManager::handleSetGlassMaskFront(wl_client* /*client*/, wl_resource* resource, wl_resource* buffer) {
+    Surface* state = fromResource(resource);
+    if (state == nullptr) {
+      return;
+    }
+    wlr_buffer* locked = buffer != nullptr ? wlr_buffer_try_from_resource(buffer) : nullptr;
+    if (buffer != nullptr && locked == nullptr) {
+      wl_resource_post_error(resource, WL_DISPLAY_ERROR_INVALID_OBJECT, "set_glass_mask_front needs a wl_shm buffer");
+      return;
+    }
+    if (state->pendingGlassMaskFront != nullptr) {
+      wlr_buffer_unlock(state->pendingGlassMaskFront);
+    }
+    state->pendingGlassMaskFrontSet = true;
+    state->pendingGlassMaskFront = locked;
+  }
+
   void DskSurfaceManager::handleSetSecure(wl_client* /*client*/, wl_resource* resource, uint32_t secure) {
     Surface* state = fromResource(resource);
     if (state == nullptr) {
@@ -909,11 +962,15 @@ namespace andromeda {
       shape->parent = nullptr;
     }
     for (const Committed& batch : state->committed) {
-      if (batch.glassMask != nullptr) {
-        wlr_buffer_unlock(batch.glassMask);
+      for (wlr_buffer* buffer : {batch.glassMask, batch.glassMaskFront}) {
+        if (buffer != nullptr) {
+          wlr_buffer_unlock(buffer);
+        }
       }
     }
-    for (wlr_buffer* buffer : {state->pendingGlassMask, state->current.glassMask}) {
+    for (wlr_buffer* buffer :
+         {state->pendingGlassMask, state->current.glassMask, state->pendingGlassMaskFront,
+          state->current.glassMaskFront}) {
       if (buffer != nullptr) {
         wlr_buffer_unlock(buffer);
       }
@@ -943,7 +1000,10 @@ namespace andromeda {
          .announced = std::exchange(state->pendingAnnounced, std::nullopt),
          .glassMaskSet = std::exchange(state->pendingGlassMaskSet, false),
          .glassMask = std::exchange(state->pendingGlassMask, nullptr),
-         .glassMaskBox = state->pendingGlassMaskBox}
+         .glassMaskBox = state->pendingGlassMaskBox,
+         .glassMaskShape = std::exchange(state->pendingGlassMaskShape, {}),
+         .glassMaskFrontSet = std::exchange(state->pendingGlassMaskFrontSet, false),
+         .glassMaskFront = std::exchange(state->pendingGlassMaskFront, nullptr)}
     );
     for (Shape* shape : state->shapes) {
       if (!shape->pending.empty()) {
@@ -1002,7 +1062,21 @@ namespace andromeda {
       }
       state->current.glassMask = std::exchange(batch.glassMask, nullptr);
       state->current.glassMaskBox = batch.glassMaskBox;
+      state->current.glassMaskShape = batch.glassMaskShape;
       ++state->current.glassMaskSerial;
+    }
+    // A front lives no longer than the mask it stands before.
+    const bool masked = state->current.glassMask != nullptr;
+    if (batch.glassMaskFrontSet || (!masked && state->current.glassMaskFront != nullptr)) {
+      wlr_buffer* front = std::exchange(batch.glassMaskFront, nullptr);
+      if (!masked && front != nullptr) {
+        wlr_buffer_unlock(std::exchange(front, nullptr));
+      }
+      if (state->current.glassMaskFront != nullptr) {
+        wlr_buffer_unlock(state->current.glassMaskFront);
+      }
+      state->current.glassMaskFront = front;
+      ++state->current.glassMaskFrontSerial;
     }
   }
 

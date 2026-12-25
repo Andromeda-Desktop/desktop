@@ -84,6 +84,8 @@ public:
   [[nodiscard]] bool wantsSecondTicks() const;
   void refresh();
   void requestLayout();
+  // Mounts the sticky modifier item on every bar while a modifier sticks, updates it, and removes it after.
+  void syncStickyModifiers();
   // Hides the center section of the islands bar on `output` while the center island takes its place.
   void setCenterIslandHidden(wl_output* output, bool hidden);
   // Nullopt unless this output has a top or bottom islands bar that has been laid out.
@@ -160,6 +162,7 @@ private:
   void createInstance(const WaylandOutput& output, std::size_t barIndex, const BarConfig& barConfig);
   [[nodiscard]] TaskbarWidget* findTaskbarWidget(const IpcInvocationContext& context) const;
   void populateWidgets(BarInstance& instance);
+  [[nodiscard]] std::unique_ptr<Widget> makeStickyKeysWidget(const BarInstance& instance) const;
   void attachWidgetsToSections(BarInstance& instance);
   void updateWidgetHoverHighlight(BarInstance& instance, InputArea* hoveredArea);
   void animateWidgetHoverHighlight(BarInstance& instance, Widget& widget, bool hovered);

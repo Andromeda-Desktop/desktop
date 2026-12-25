@@ -3,9 +3,11 @@
 #include "input/cursor_internal.h"
 
 #include "core/log.h"
+#include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/seat.h"
 #include "input/text_input.h"
+#include "output/magnifier.h"
 #include "overview/overview.h"
 #include "server/dsk_surface.h"
 #include "view/view.h"
@@ -48,13 +50,21 @@ namespace andromeda {
     }
     auto* event = static_cast<wlr_touch_down_event*>(data);
     m_server->notifyInputActivity();
-    m_server->cancelModifierTap();
+    m_server->otherInputUsed();
     m_server->remapTouches();
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->touch(event->touch_id, true);
+    }
 
     double lx = 0;
     double ly = 0;
-    wlr_cursor_absolute_to_layout_coords(m_cursor, &event->touch->base, event->x, event->y, &lx, &ly);
+    touchPoint(event->touch->base, event->x, event->y, &lx, &ly);
     touchDown(event->time_msec, event->touch_id, lx, ly);
+  }
+
+  void Cursor::touchPoint(wlr_input_device& device, double x, double y, double* lx, double* ly) const {
+    wlr_cursor_absolute_to_layout_coords(m_cursor, &device, x, y, lx, ly);
+    m_server->magnifier().contentAt(*lx, *ly);
   }
 
   void Cursor::touchDown(uint32_t timeMsec, int32_t touchId, double lx, double ly) {
@@ -129,6 +139,9 @@ namespace andromeda {
   void Cursor::handleTouchUp(void* data) {
     auto* event = static_cast<wlr_touch_up_event*>(data);
     m_server->notifyIdleActivity();
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->touch(event->touch_id, false);
+    }
     touchUp(event->time_msec, event->touch_id);
   }
 
@@ -169,9 +182,7 @@ namespace andromeda {
 
     wlr_seat* seat = m_server->seat()->wlr();
     if (m_overviewTouch && m_overviewTouch->touchId == event->touch_id) {
-      wlr_cursor_absolute_to_layout_coords(
-          m_cursor, &event->touch->base, event->x, event->y, &m_overviewTouch->lastX, &m_overviewTouch->lastY
-      );
+      touchPoint(event->touch->base, event->x, event->y, &m_overviewTouch->lastX, &m_overviewTouch->lastY);
       if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
         overview->handleMotion(
             m_overviewTouch->lastX, m_overviewTouch->lastY, event->time_msec, ov::HoldSource::touch(event->touch_id)
@@ -181,16 +192,14 @@ namespace andromeda {
     }
     if (m_closeHeldTouch && m_closeHeldTouch->touchId == event->touch_id) {
       if (!m_closeHeldTouch->up) {
-        wlr_cursor_absolute_to_layout_coords(
-            m_cursor, &event->touch->base, event->x, event->y, &m_closeHeldTouch->lastX, &m_closeHeldTouch->lastY
-        );
+        touchPoint(event->touch->base, event->x, event->y, &m_closeHeldTouch->lastX, &m_closeHeldTouch->lastY);
       }
       return;
     }
     if (m_trackerTouch && m_trackerTouch->touchId == event->touch_id) {
       double tx = 0;
       double ty = 0;
-      wlr_cursor_absolute_to_layout_coords(m_cursor, &event->touch->base, event->x, event->y, &tx, &ty);
+      touchPoint(event->touch->base, event->x, event->y, &tx, &ty);
       if (handleTrackerTouchMotion(event->time_msec, tx, ty)) {
         return;
       }
@@ -207,7 +216,7 @@ namespace andromeda {
 
     double lx = 0;
     double ly = 0;
-    wlr_cursor_absolute_to_layout_coords(m_cursor, &event->touch->base, event->x, event->y, &lx, &ly);
+    touchPoint(event->touch->base, event->x, event->y, &lx, &ly);
 
     if (InputMethodRelay* relay = m_server->inputMethodRelay()) {
       relay->touchMotion(event->touch_id, lx, ly);
@@ -228,6 +237,9 @@ namespace andromeda {
   void Cursor::handleTouchCancel(void* data) {
     auto* event = static_cast<wlr_touch_cancel_event*>(data);
     m_server->notifyIdleActivity();
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->touch(event->touch_id, false);
+    }
     if (m_overviewTouch && m_overviewTouch->touchId == event->touch_id) {
       m_overviewTouch.reset();
       if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {

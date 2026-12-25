@@ -292,7 +292,7 @@ void Segmented::addMark(std::size_t index, std::unique_ptr<Node> mark) {
 
 void Segmented::applyButtonMetrics(Button& button) const {
   if (m_segmentWidth > 0.0F) {
-    button.setMinHeight((Tokens::componentSegmentedHeight - 2.0F * Tokens::componentSegmentedInset) * m_scale);
+    button.setMinHeight((Tokens::componentSegmentedHeight - Tokens::componentSegmentedInset - Tokens::componentSegmentedInset) * m_scale);
     button.setPadding(0.0F, 0.0F);
     button.setMinWidth(m_segmentWidth * m_scale);
     button.setMaxWidth(m_segmentWidth * m_scale);

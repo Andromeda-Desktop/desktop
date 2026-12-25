@@ -27,6 +27,7 @@
 #include "shell/lockscreen/lockscreen_transition.h"
 #include "shell/lockscreen/password_requirement.h"
 #include "shell/osk/osk_overlay.h"
+#include "shell/wallpaper/wallpaper_depth.h"
 #include "wayland/surface.h"
 
 #include <array>
@@ -93,6 +94,8 @@ public:
   void setLockedState(bool locked);
   void setPromptState(std::string user, std::string_view password, std::string status, bool error, bool authenticating);
   void setKeyboardIndicators(bool capsLock, bool hasMultipleLayouts, bool layoutSwitchable, std::string layoutLabel);
+  // Told where the password hint is; empty for none.
+  void setKeyNotice(std::string notice);
   // Auth facts the Andromeda column shows beyond the status line.
   struct AuthExtras {
     PasswordRequirement::Reason passwordReason = PasswordRequirement::Reason::None;
@@ -140,6 +143,10 @@ public:
   [[nodiscard]] bool exitTransitionComplete() const noexcept;
   void setTransitionCallback(std::function<void()> callback) { m_transitionCallback = std::move(callback); }
   void setBackgroundStyle(float blurIntensity, float tintIntensity);
+  // A video or shader plays over the wallpaper: nothing of the still picture stands in front of the clock.
+  void setLiveWallpaper(bool live);
+  // A depth mask may have been made for the wallpaper shown.
+  void depthMasksChanged();
   void setBlackout(bool blackout);
   [[nodiscard]] bool isBlackout() const noexcept { return m_blackout; }
   void setOnLogin(std::function<void()> onLogin);
@@ -233,6 +240,8 @@ private:
   };
 
   void prepareFrame(bool needsUpdate, bool needsLayout);
+  // The wallpaper as the glass clock's depth takes it: empty unless a still picture is drawn sharp.
+  [[nodiscard]] ClockBackdrop clockBackdrop(float screenWidth, float screenHeight) const;
   [[nodiscard]] bool ensureTransitionCaptureTexture();
   void layoutCoverOnly(std::uint32_t width, std::uint32_t height);
   void layoutTransitionCover();
@@ -353,7 +362,9 @@ private:
   Button* m_loginButton = nullptr;
   // lockscreen.theme at construction picks the scene; it stays for the surface's life.
   std::variant<AndromedaScene, RyokuScene> m_scene;
-  ClockGlassSync m_clockGlass;
+  ClockDepth m_clockDepth{WallpaperDepth::defaultCacheDir()};
+  ClockGlassSync m_clockGlass{&m_clockDepth};
+  bool m_liveWallpaper = false;
   // Minimal layout: the island shows after the first pointer move of this lock.
   bool m_pointerMoved = false;
   // Times the greeting and the logo were asked to play; the auth column plays on each new value.
@@ -414,6 +425,7 @@ private:
   bool m_error = false;
   bool m_authenticating = false;
   bool m_capsLock = false;
+  std::string m_keyNotice;
   bool m_hasMultipleLayouts = false;
   bool m_layoutSwitchable = false;
   std::string m_layoutLabel;

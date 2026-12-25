@@ -81,6 +81,15 @@ namespace settings {
       return it != compositor.actions().end() ? &*it : nullptr;
     }
 
+    // The title of an action the compositor does itself.
+    std::string builtinTitle(const CompositorAction* action, std::string_view name, std::string_view argument) {
+      std::string title = action != nullptr && !action->summary.empty() ? action->summary : humanize(name);
+      if (!argument.empty()) {
+        title += " " + std::string(argument);
+      }
+      return title;
+    }
+
     // One row of the page: an action and every chord bound to it.
     struct Row {
       std::string category;
@@ -131,12 +140,8 @@ namespace settings {
         }
         return row;
       }
-      const CompositorAction* action = findAction(*ctx.compositor, name);
       row.category = std::string(actionCategory(name));
-      row.title = action != nullptr && !action->summary.empty() ? action->summary : humanize(name);
-      if (!argument.empty()) {
-        row.title += " " + std::string(argument);
-      }
+      row.title = builtinTitle(findAction(*ctx.compositor, name), name, argument);
       return row;
     }
 
@@ -462,6 +467,19 @@ namespace settings {
     }
 
   } // namespace
+
+  std::optional<std::string>
+  shortcutActionTitle(std::string_view action, std::span<const CompositorAction> actions) {
+    if (const auto command = shellCommand(action); command.has_value()) {
+      return shellTitle(*command);
+    }
+    const std::string_view name = actionName(action);
+    const auto it = std::ranges::find(actions, name, &CompositorAction::name);
+    if (name == "spawn" || it == actions.end()) {
+      return std::nullopt;
+    }
+    return builtinTitle(&*it, name, actionArgument(action));
+  }
 
   void addSettingsShortcuts(Flex& content, const SettingsShortcutsContext& ctx) {
     if (ctx.compositor == nullptr || !ctx.compositor->ready()) {

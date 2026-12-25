@@ -14,6 +14,7 @@ display optical size carries its own tight spacing, so tracking is 0 (adding bot
 | body | 13 / 16 | 400 | -0.3 % | every one-line UI label; paragraphs use 13 / 20 |
 | headline | 13 / 16 | 600 | -0.3 % | tile titles, row emphasis, window titles, the clock in the bar |
 | title-3 | 15 / 20 | 600 | -0.9 % | dialog and alert titles, empty-state titles |
+| reading | 15 / 24 | 400 | -0.9 % | text the user reads or writes in an app page (§9.17) |
 | title-2 | 17 / 24 | 600 | -1.3 % | page titles in app headers |
 | title-1 | 22 / 28 | 600 | 0 | large page titles, launcher section titles |
 | large | 28 / 36 | 600 | 0 | onboarding, big numbers in widgets |

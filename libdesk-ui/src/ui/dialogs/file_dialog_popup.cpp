@@ -4,6 +4,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "platform/input_events.h"
+#include "ui/controls/box.h"
 
 #include <utility>
 
@@ -46,6 +47,8 @@ void FileDialogPopup::populateContent(Node* contentParent, std::uint32_t /*width
   if (m_dialog == nullptr) {
     return;
   }
+  // No padding here: the sheet's own fills reach the card's corners.
+  m_dialog->setCardRadius(m_bgNode->style().radius.tl);
   m_dialog->setAnimationManager(&animations());
   m_dialog->create();
   m_dialog->onOpen({});

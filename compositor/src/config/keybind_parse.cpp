@@ -591,6 +591,7 @@ namespace andromeda {
         {"zoom-in", "", "Magnify the screen around the pointer", KeybindAction::ZoomIn},
         {"zoom-out", "", "Magnify the screen less, down to off", KeybindAction::ZoomOut},
         {"zoom-reset", "", "Turn the screen magnifier off", KeybindAction::ZoomReset},
+        {"zoom-toggle", "", "Turn the screen magnifier on or off", KeybindAction::ZoomToggle},
     };
 
   } // namespace
@@ -1080,8 +1081,12 @@ namespace andromeda {
     add(KeybindAction::ColumnToggleTabbed, XKB_KEY_w);
     // Holding the overview key would thrash open/close.
     add(KeybindAction::OverviewToggle, XKB_KEY_o).repeat = false;
-    add(KeybindAction::ZoomIn, XKB_KEY_equal, WLR_MODIFIER_ALT);
-    add(KeybindAction::ZoomOut, XKB_KEY_minus, WLR_MODIFIER_ALT);
+    // The lock screen can be magnified too.
+    add(KeybindAction::ZoomIn, XKB_KEY_equal, WLR_MODIFIER_ALT).allowWhenLocked = true;
+    add(KeybindAction::ZoomOut, XKB_KEY_minus, WLR_MODIFIER_ALT).allowWhenLocked = true;
+    Keybind& zoomToggle = add(KeybindAction::ZoomToggle, XKB_KEY_8, WLR_MODIFIER_ALT);
+    zoomToggle.repeat = false;
+    zoomToggle.allowWhenLocked = true;
 
     for (int index = 0; index < 9; ++index) {
       const uint32_t digit = XKB_KEY_1 + static_cast<uint32_t>(index);
@@ -1152,6 +1157,12 @@ namespace andromeda {
         && left.keysym == right.keysym
         && left.wheel == right.wheel
         && left.mouseButton == right.mouseButton;
+  }
+
+  std::string canonicalChord(std::string_view chord) {
+    Keybind bind;
+    std::string form = parseChord(chord, bind) ? formatChord(bind) : std::string();
+    return form.empty() ? std::string(chord) : form;
   }
 
   std::string formatChord(const Keybind& bind) {

@@ -141,7 +141,8 @@ public:
   void setExtraSources(HttpClient* http, std::function<PipeWireSpectrum*()> spectrum, CalendarService* calendar);
   // Date text at rest changes at midnight; the hover clock changes every minute.
   void onTimeTick();
-  void showOsd(const OsdContent& content);
+  // Returns whether the island takes the OSD.
+  [[nodiscard]] bool showOsd(const OsdContent& content);
   [[nodiscard]] bool osdVisible() const;
   // Returns whether the island takes the banner.
   [[nodiscard]] bool showBanner(const Notification& notification, NotificationEvent event);
@@ -153,7 +154,8 @@ public:
   void clearBanners();
   void setActivity(std::optional<LiveActivity> activity);
   // Outputs that show a fullscreen window. There the island rests under the window and shows only a ringing call
-  // (LiveActivity::overFullscreen) or a critical banner; banners and OSDs that no output can show are dropped.
+  // (LiveActivity::overFullscreen), a critical banner or an accessibility OSD; banners and OSDs that no output can show
+  // are dropped.
   void setFullscreenOutputs(std::vector<wl_output*> outputs);
   // The lock screen editor is open: every face goes under it, so a banner never covers the editor's top bar.
   void setUnderEditor(bool underEditor);
@@ -295,6 +297,7 @@ private:
     ProgressBar* hoverProgress = nullptr;
     Timer hoverTick; // moves it a pixel at a time
     Label* osdValue = nullptr;
+    Button* osdUndo = nullptr;
     Glyph* bannerGlyph = nullptr;
     Flex* bannerCircle = nullptr;
     Image* bannerImage = nullptr;
@@ -321,7 +324,7 @@ private:
     };
     std::array<BannerPeek, 2> bannerPeeks{};
     bool bannerHover = false;
-    // The pointer is over the island (rest area or close button), whatever face it shows.
+    // The pointer is over the island (its card or any button on it), whatever face it shows.
     bool pointerOver = false;
     bool bannerCloseOn = false; // the close button is shown or fading in
     IslandBannerSwap bannerSwap;
@@ -450,6 +453,8 @@ private:
   void syncReply();
   // The banner timeout pauses while the pointer is over the banner or the queue holds it.
   void syncBannerPause();
+  void startOsdTimer();
+  void syncOsdPause();
   // True when the card must be filled with m_banner now; false while the text of the banner before it still leaves.
   bool syncBannerSwap(Instance& inst);
   // The card draws m_banner, so its buttons act on what the user reads.

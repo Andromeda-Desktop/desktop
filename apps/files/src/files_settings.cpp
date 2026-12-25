@@ -1,18 +1,31 @@
 #include "files_settings.h"
 
-#define TOML_HEADER_ONLY 1
-#define TOML_EXCEPTIONS 0
-#include "protocols/toml.h"
+#include "app/settings_toml.h"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <sstream>
+#include <fstream>
 #include <stdexcept>
 #include <utility>
-#include <vector>
 
 namespace {
+  constexpr const char* kOldDetails = "/files/show_details";
+  constexpr const char* kOldPickerDetails = "/files/picker_show_details";
+
+  nlohmann::json readState(const std::filesystem::path& path) {
+    std::ifstream in(path);
+    return in ? nlohmann::json::parse(in, nullptr, false) : nlohmann::json{};
+  }
+
+  std::optional<bool> oldChoice(const nlohmann::json& state, const char* key) {
+    const nlohmann::json::json_pointer pointer(key);
+    if (state.is_object() && state.contains(pointer) && state.at(pointer).is_boolean()) {
+      return state.at(pointer).get<bool>();
+    }
+    return std::nullopt;
+  }
+
   template <typename E, std::size_t N> using Names = std::array<std::pair<E, std::string_view>, N>;
 
   constexpr Names<bool, 2> kClicks{{{false, "double"}, {true, "single"}}};
@@ -36,11 +49,11 @@ namespace {
   // Reads known keys; the first wrong one is the error.
   struct Reader {
     const toml::table& root;
-    std::optional<FilesSettingsError> error;
+    std::optional<SettingsFileError> error;
 
     void fail(const toml::node& node, std::string message) {
       if (!error) {
-        error = FilesSettingsError{std::move(message), static_cast<int>(node.source().begin.line)};
+        error = SettingsFileError{std::move(message), static_cast<int>(node.source().begin.line)};
       }
     }
 
@@ -141,26 +154,16 @@ namespace {
       }
     }
   };
-
-  toml::table& tableIn(toml::table& parent, std::string_view name) {
-    toml::node* node = parent.get(name);
-    if (node == nullptr || !node->is_table()) {
-      parent.insert_or_assign(name, toml::table{});
-      node = parent.get(name);
-    }
-    return *node->as_table();
-  }
 } // namespace
 
 namespace files_settings {
-  std::variant<FilesSettings, FilesSettingsError> parse(std::string_view text) {
-    const toml::parse_result parsed = toml::parse(text);
-    if (!parsed) {
-      const toml::parse_error& e = parsed.error();
-      return FilesSettingsError{std::string(e.description()), static_cast<int>(e.source().begin.line)};
+  std::variant<FilesSettings, SettingsFileError> parse(std::string_view text) {
+    auto parsed = settings_toml::parse(text);
+    if (auto* error = std::get_if<SettingsFileError>(&parsed)) {
+      return std::move(*error);
     }
     FilesSettings s;
-    Reader r{parsed.table(), std::nullopt};
+    Reader r{std::get<toml::table>(parsed), std::nullopt};
     r.choice("open", "click", kClicks, s.singleClick);
     r.choice("open", "start", kStarts, s.start);
     r.startFolder(s.startFolder);
@@ -172,6 +175,8 @@ namespace files_settings {
     r.boolean("view", "folder_sizes", s.folderSizes);
     r.boolean("view", "git_marks", s.gitMarks);
     r.choice("view", "typing", kTypings, s.typing);
+    r.boolean("view", "details", s.details);
+    r.boolean("view", "picker_details", s.pickerDetails);
     r.boolean("ask", "trash", s.askTrash);
     r.boolean("ask", "delete", s.askDelete);
     r.hidden(s.hidden);
@@ -183,10 +188,8 @@ namespace files_settings {
   }
 
   std::string write(const FilesSettings& s, std::string_view previous) {
-    toml::table root;
-    if (toml::parse_result parsed = toml::parse(previous)) {
-      root = std::move(parsed).table();
-    }
+    using settings_toml::tableIn;
+    toml::table root = settings_toml::tablesOf(previous);
     auto& open = tableIn(root, "open");
     open.insert_or_assign("click", nameOf(kClicks, s.singleClick));
     open.insert_or_assign("start", nameOf(kStarts, s.start));
@@ -201,6 +204,8 @@ namespace files_settings {
     view.insert_or_assign("folder_sizes", s.folderSizes);
     view.insert_or_assign("git_marks", s.gitMarks);
     view.insert_or_assign("typing", nameOf(kTypings, s.typing));
+    view.insert_or_assign("details", s.details);
+    view.insert_or_assign("picker_details", s.pickerDetails);
     auto& ask = tableIn(root, "ask");
     ask.insert_or_assign("trash", s.askTrash);
     ask.insert_or_assign("delete", s.askDelete);
@@ -219,8 +224,23 @@ namespace files_settings {
     } else {
       root.insert_or_assign("keys", std::move(keys));
     }
-    std::ostringstream out;
-    out << "# Andromeda Files settings. Settings (Ctrl+,) edits this file; hand edits apply at once.\n" << root << '\n';
-    return out.str();
+    return settings_toml::document("Andromeda Files settings. Settings (Ctrl+,) edits this file; hand edits apply at once.", root);
+  }
+
+  void adoptState(FilesSettingsFile& file, StateStore& state, const std::filesystem::path& otherState, bool picker) {
+    const nlohmann::json other = readState(otherState);
+    const nlohmann::json& browserState = picker ? other : state.data();
+    const nlohmann::json& pickerState = picker ? state.data() : other;
+    const auto details = oldChoice(browserState, kOldDetails);
+    // Files' own pick dialogs keep a picker choice too; the picker service's is the one users see.
+    auto pickerDetails = oldChoice(pickerState, kOldPickerDetails);
+    if (!pickerDetails) {
+      pickerDetails = oldChoice(browserState, kOldPickerDetails);
+    }
+    std::optional<FilesSettings> old;
+    if (details || pickerDetails) {
+      old = FilesSettings{.details = details.value_or(true), .pickerDetails = pickerDetails.value_or(true)};
+    }
+    file.adopt(state, {kOldDetails, kOldPickerDetails}, old);
   }
 } // namespace files_settings

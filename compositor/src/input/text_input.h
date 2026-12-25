@@ -48,6 +48,8 @@ namespace andromeda {
     void touchMotion(int32_t id, double x, double y) { m_tap.motion(id, x, y); }
     void touchUp(int32_t id);
     void touchCancel() { m_tap.cancel(); }
+    // Enters or leaves the focused client's text inputs as the input method and the magnifier need them.
+    void refreshTextInputFocus();
 
   private:
     struct TextInput {
@@ -98,6 +100,8 @@ namespace andromeda {
     void handleKeyboardFocusChange(void* data);
     void updateTextInputFocus();
     void updateActiveTextInput();
+    // Tells the magnifier where `input`'s caret is.
+    void reportCaret(const wlr_text_input_v3& input);
     void sendStateToInputMethod();
     void updatePopupPosition(Popup& popup);
     void updatePopupPositions();

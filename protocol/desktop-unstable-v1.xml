@@ -288,18 +288,20 @@
     </event>
   </interface>
 
-  <interface name="dsk_shell_v1" version="14">
+  <interface name="dsk_shell_v1" version="16">
     <description summary="compositor-to-shell events">
       Bound by the desktop shell. Keybinds that drive the shell arrive as
       action events on the connection the shell already holds, so no process
       is started per keypress. The compositor also reports the keyboard
-      lock-key state it owns, so the shell never polls LEDs.
+      lock-key state and the keyboard accessibility state it owns, so the
+      shell never polls them.
     </description>
 
     <request name="destroy" type="destructor"/>
 
     <enum name="error">
       <entry name="invalid_key_state" value="0" summary="key state is not a wl_keyboard key_state value"/>
+      <entry name="invalid_hover_click_choice" value="1" summary="not a hover_click_choice value" since="16"/>
     </enum>
 
     <enum name="app_activity_flag" bitfield="true" since="3">
@@ -626,6 +628,112 @@
         keyboard. A pointer or a pen does not send it.
       </description>
     </event>
+
+    <enum name="accessibility_feature" bitfield="true" since="16">
+      <entry name="sticky_keys" value="1" summary="a modifier pressed alone stays down"/>
+      <entry name="slow_keys" value="2" summary="a key counts after it was held"/>
+      <entry name="bounce_keys" value="4" summary="a quick second press is dropped"/>
+      <entry name="mouse_keys" value="8" summary="the keypad moves the pointer"/>
+    </enum>
+
+    <enum name="accessibility_modifier" bitfield="true" since="16">
+      <entry name="shift" value="1" summary="Shift"/>
+      <entry name="control" value="2" summary="Ctrl"/>
+      <entry name="alt" value="4" summary="Alt"/>
+      <entry name="alt_gr" value="8" summary="AltGr"/>
+      <entry name="super" value="16" summary="Super"/>
+    </enum>
+
+    <event name="accessibility_state" since="16">
+      <description summary="which keyboard help is on and which modifiers stick">
+        Sent on bind and on every change. latched modifiers last for the next
+        key or pointer button; locked ones until their key is pressed again.
+      </description>
+      <arg name="features" type="uint" enum="accessibility_feature"/>
+      <arg name="latched" type="uint" enum="accessibility_modifier"/>
+      <arg name="locked" type="uint" enum="accessibility_modifier"/>
+    </event>
+
+    <event name="accessibility_toggled" since="16">
+      <description summary="a key gesture turned a feature on or off">
+        Sent once when the user turned a feature on or off from the keyboard,
+        so the shell can say so and offer to undo it. The compositor saves the
+        setting itself.
+      </description>
+      <arg name="feature" type="uint" enum="accessibility_feature"/>
+      <arg name="enabled" type="uint" summary="1 on, 0 off"/>
+    </event>
+
+    <enum name="hover_click_choice" since="16">
+      <entry name="left" value="0" summary="a left click"/>
+      <entry name="right" value="1" summary="a right click"/>
+      <entry name="double" value="2" summary="two left clicks"/>
+      <entry name="drag" value="3" summary="one rest presses, the next lets go"/>
+      <entry name="pause" value="4" summary="no clicks but on the panel"/>
+    </enum>
+
+    <event name="hover_click_state" since="16">
+      <description summary="what the next rest of the pointer does">
+        Sent on bind and on every change. While enabled is 1 the shell shows
+        the panel. action is the click the next rest makes (never pause). It
+        goes back to left after one click unless sticky is 1. paused stops
+        every click outside the panel.
+      </description>
+      <arg name="enabled" type="uint" summary="1 while hover to click is on"/>
+      <arg name="action" type="uint" enum="hover_click_choice"/>
+      <arg name="sticky" type="uint" summary="1 when the action was chosen twice"/>
+      <arg name="paused" type="uint" summary="1 while paused"/>
+    </event>
+
+    <request name="pick_hover_click" since="16">
+      <description summary="choose on the hover to click panel">
+        left, right, double or drag choose the click and end a pause. The same
+        action other than left chosen again makes it stay. pause starts or ends
+        the pause. A running drag is let go. Ignored while hover to click is
+        off.
+      </description>
+      <arg name="choice" type="uint" enum="hover_click_choice"/>
+    </request>
+
+    <request name="set_hover_click_panel" since="16">
+      <description summary="name the hover to click panel">
+        A rest on this surface is a left click whatever is chosen, also while
+        paused, and uses up no choice. A count that runs ends when the surface
+        unmaps or is destroyed, or with a null surface; pause, choice and a
+        drag stay for the next panel. When the client that named the panel goes,
+        the action is left again, not sticky and not paused, and a drag is let
+        go.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface" allow-null="true"/>
+    </request>
+
+    <enum name="zoom_source" bitfield="true" since="16">
+      <entry name="caret" value="1" summary="the text caret"/>
+      <entry name="focus" value="2" summary="the control with keyboard focus"/>
+    </enum>
+
+    <event name="zoom_follow" since="16">
+      <description summary="what the screen magnifier wants to hear of">
+        Sent on bind and on every change. While a bit is set, the shell reports
+        that rectangle of the focused window, as accessibility gives it. Both
+        are clear while zoom is off. They stay set while the session is locked,
+        and a rectangle sent then is ignored.
+      </description>
+      <arg name="sources" type="uint" enum="zoom_source"/>
+    </event>
+
+    <request name="zoom_rect" since="16">
+      <description summary="where the caret or the focused control is">
+        The rectangle in the coordinates of the focused window's surface. No
+        text of it is sent. The magnifier brings it into view; it is ignored
+        while that source is not wanted, or when it lies outside the window.
+      </description>
+      <arg name="source" type="uint" enum="zoom_source"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
   </interface>
 
   <interface name="dsk_global_shortcuts_session_v1" version="1">

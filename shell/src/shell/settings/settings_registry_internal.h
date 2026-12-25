@@ -288,7 +288,8 @@ namespace settings {
 
     void addCompositorEntries(
         std::vector<SettingEntry>& entries, const SettingsControl& compositor,
-        const std::function<void(std::string)>& openDetail
+        const std::function<void(std::string)>& openDetail,
+        const std::function<void(std::string, std::string)>& openPage
     );
     void add_appearance_settings(RegistryContext& ctx);
     void add_wallpaper_settings(RegistryContext& ctx);

@@ -56,6 +56,11 @@ configure_file(output: 'lazy-sonames.txt', command: ['printf', '%s\\n'] + _lazy_
 
 _sources = files(
   'src/calculator/calculation_worker.cpp',
+  'src/notes/folder.cpp',
+  'src/notes/index.cpp',
+  'src/notes/merge.cpp',
+  'src/notes/note.cpp',
+  'src/notes/store.cpp',
   'src/dbus/andromeda/session_activity_watch.cpp',
   'src/dbus/andromeda/system_health_service.cpp',
   'src/dbus/andromeda/session_outdated.cpp',

@@ -38,6 +38,8 @@ public:
     }
   }
   void set(std::string_view pointer, nlohmann::json value);
+  // Removes the key at a JSON pointer, saved like set(); nothing when it is absent.
+  void erase(std::string_view pointer);
 
   // Hands the change to the writer without waiting for the disk.
   void save();

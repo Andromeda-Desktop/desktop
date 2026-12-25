@@ -11,8 +11,10 @@
 #include <cstdint>
 #include <filesystem>
 #include <list>
+#include <map>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -220,6 +222,19 @@ private:
     int pixelYOffset = 0; // from top of full layout, in raster pixels
   };
 
+  struct QuadRun {
+    bool color = false;      // from the colour atlas
+    std::uint32_t ink = 0;   // 0xRRGGBBAA; 0 = the draw colour
+    std::vector<float> positions;
+    std::vector<float> texcoords;
+  };
+
+  // The height of a type above and below its baseline, in Pango units.
+  struct TypeExtent {
+    int ascent = 0;
+    int descent = 0;
+  };
+
   struct CacheEntry {
     std::vector<Tile> tiles;
     // Whitespace marks (TextFont::showWhitespace) as alpha coverage in the surface's frame: bands of the surface, each
@@ -234,10 +249,13 @@ private:
     std::size_t bytes = 0;
     // Rgba: premul RGBA tiles. Coverage: alpha tiles, tint in shader. Atlas / ColorAtlas: no tiles, quads into
     // m_atlas / m_colorAtlas.
-    enum class Ink : std::uint8_t { Rgba, Coverage, Atlas, ColorAtlas } ink = Ink::Rgba;
+    // Runs: a spanned text's quads in both atlases.
+    enum class Ink : std::uint8_t { Rgba, Coverage, Atlas, ColorAtlas, Runs } ink = Ink::Rgba;
     std::vector<float> quadPositions; // Atlas: x, y per vertex, raster px from the surface top-left
     std::vector<float> quadTexcoords;
+    std::vector<QuadRun> runs;
     std::uint64_t atlasGeneration = 0; // atlasOf(entry).generation() the quads were built against
+    std::uint64_t colorGeneration = 0; // Runs: the colour atlas's
   };
 
   using Shaped = ShapedText;
@@ -251,11 +269,36 @@ private:
   PangoFontDescription* newFontDescription(const TextFont& font, float rasterSize, float opsz) const;
   // The advance of a space of `font` in Pango units, measured once per font and size.
   int spaceAdvance(float contentScale, float fontSize, const TextFont& font) const;
+  // A run of paragraphs of a spanned text with its spans moved to its own bytes, shaped once: an edit in a long text
+  // shapes only the run it changed.
+  struct ParagraphKey {
+    std::string text;
+    TextSpans spans;
+    TextFont font; // without spans
+    std::uint32_t sizeBits = 0;
+    std::uint32_t maxWidthBits = 0;
+    std::uint32_t scaleBits = 0;
+    int hang = 0;
+
+    bool operator==(const ParagraphKey&) const = default;
+  };
+  struct ParagraphKeyHash {
+    std::size_t operator()(const ParagraphKey& k) const noexcept;
+  };
+  using ParagraphMap = std::unordered_map<ParagraphKey, ShapedText, ParagraphKeyHash>;
+
+  // shape() for a wrapping spanned text, a layout per paragraph.
+  Shaped shapeParagraphs(float contentScale, std::string_view text, float fontSize, const TextFont& font, float maxWidthPxScaled) const;
+  // The cached layout of `key`, shaped on a miss. The caller owns a reference.
+  PangoLayout* paragraphLayout(ParagraphKey key, float contentScale, float fontSize, float maxWidthPxScaled) const;
   // Build a PangoLayout at the given scaled size. Caller owns the layout (g_object_unref).
   PangoLayout* buildLayout(
       float contentScale, std::string_view text, float fontSize, const TextFont& font, float maxWidthPxScaled,
       int maxLines, TextAlign align, TextEllipsize ellipsize = TextEllipsize::End, bool useMarkup = false
   ) const;
+  // Gives `layout`, its text already set, the types, inks and concealed ranges of font.spans.
+  void applySpans(PangoLayout* layout, float contentScale, float fontSize, const TextFont& font) const;
+  [[nodiscard]] TypeExtent typeExtent(const TextFont& font, FontWeight weight, float rasterSize, float opsz) const;
   // buildLayout for measure, draw and wrapped carets; with font.hangWraps, a wrapping paragraph's continuation rows
   // hang under its leading whitespace.
   Shaped shape(
@@ -269,7 +312,7 @@ private:
   // content). `blurPx` > 0 pads the surface by the blur reach and blurs the coverage (tinted only).
   void rasterizeLayout(
       float contentScale, const Shaped& shaped, const Color& color, bool tinted, float strokePx, const TextFont& font,
-      CacheEntry& entry, bool atlas = false, int blurPx = 0
+      CacheEntry& entry, bool atlas = false, int blurPx = 0, bool perGlyph = false
   );
   // Rasterizes the marks of `shaped` (font.showWhitespace) into entry.markTiles. `originX`/`originY` place the
   // layout's top-left in the entry's pxWidth x pxHeight surface.
@@ -278,8 +321,11 @@ private:
   );
   // The backend's texture size limit, queried once.
   int textureLimit();
-  // Fills entry with quads into `atlas`; false when a glyph cannot come from it (no Cairo font, unknown glyph).
-  bool buildAtlasQuads(TextGlyphAtlas& atlas, const Shaped& shaped, int originXPx, int extraTopPx, CacheEntry& entry);
+  // Fills entry with quads into `atlas`, or with `perGlyph` into both atlases by glyph kind and span ink; false when
+  // a glyph cannot come from an atlas (no Cairo font, unknown glyph).
+  bool buildAtlasQuads(
+      TextGlyphAtlas& atlas, const Shaped& shaped, int originXPx, int extraTopPx, CacheEntry& entry, bool perGlyph
+  );
   [[nodiscard]] const TextGlyphAtlas& atlasOf(const CacheEntry& entry) const noexcept {
     return entry.ink == CacheEntry::Ink::ColorAtlas ? m_colorAtlas : m_atlas;
   }
@@ -318,6 +364,7 @@ private:
   MetricsMap m_metricsCache;
   mutable FontMetricsMap m_fontMetricsCache;
   mutable SpaceAdvanceMap m_spaceAdvanceCache;
+  mutable std::map<std::tuple<std::string, int, std::uint32_t>, TypeExtent> m_typeExtents;
   float m_textScale = 1.0F;
   bool m_caching = true;
   std::list<CacheEntry> m_transient;
@@ -330,10 +377,13 @@ private:
   ShapedMap m_shaped;
   ShapedMap m_shapedOld;
   std::size_t m_shapedLayouts = 0; // layouts held by m_shaped: kMaxShapedLayouts, or one larger text alone
+  mutable ParagraphMap m_paragraphs;
+  mutable ParagraphMap m_paragraphsOld; // the generation before m_paragraphs filled up
   std::uint64_t m_textEpoch = 0; // the s_textEpoch this renderer's caches were last cleared for
   inline static std::atomic<std::uint64_t> s_textEpoch{0};
 
   static constexpr std::size_t kMaxMetricsEntries = 1024;
   static constexpr std::size_t kMaxShapedLayouts = 256;
+  static constexpr std::size_t kMaxParagraphs = 512;
   static constexpr std::size_t kMaxFontMetricsEntries = 64;
 };

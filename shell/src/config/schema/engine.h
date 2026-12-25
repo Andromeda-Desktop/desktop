@@ -69,6 +69,21 @@ namespace noctalia::config::schema {
     }
   }
 
+  // Append the path of every setting in `schema`: `<name>` stands for a chosen table name, `[]` for a list entry.
+  template <typename Struct>
+  void listSettingPaths(const Schema<Struct>& schema, std::string_view parentPath, std::vector<std::string>& paths) {
+    for (const auto& f : schema) {
+      if (f.key.empty() || f.retired) {
+        continue;
+      }
+      if (f.listChildren) {
+        f.listChildren(parentPath, paths);
+      } else {
+        paths.push_back(joinPath(parentPath, f.key));
+      }
+    }
+  }
+
   // Dynamic `[parent.<name>]` sub-tables read into a vector<Elem>. The map key
   // seeds each element's identity (setName); writing keys the sub-table by that
   // identity (getName) and skips empty-identity elements. The parent key is
@@ -127,6 +142,10 @@ namespace noctalia::config::schema {
             }
           }
         },
+        std::nullopt,
+        [key, &subSchema](std::string_view parentPath, std::vector<std::string>& paths) {
+          listSettingPaths(subSchema, joinPath(joinPath(parentPath, key), "<name>"), paths);
+        },
     };
   }
 
@@ -183,6 +202,10 @@ namespace noctalia::config::schema {
             }
           }
         },
+        std::nullopt,
+        [key, &subSchema](std::string_view parentPath, std::vector<std::string>& paths) {
+          listSettingPaths(subSchema, joinPath(parentPath, key) + "[]", paths);
+        },
     };
   }
 
@@ -206,6 +229,10 @@ namespace noctalia::config::schema {
           if (const auto* sub = tbl[key].as_table()) {
             collectUnknownKeys(*sub, subSchema, joinPath(parentPath, key), unknown);
           }
+        },
+        std::nullopt,
+        [key, &subSchema](std::string_view parentPath, std::vector<std::string>& paths) {
+          listSettingPaths(subSchema, joinPath(parentPath, key), paths);
         },
     };
   }

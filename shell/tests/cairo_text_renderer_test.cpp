@@ -107,11 +107,19 @@ namespace {
     const float w2 = renderer.measure(1.0F, text, 13.0F, tight).width;
     // 14 glyphs, 13 gaps: spacing after the last glyph would widen the run by a 14th unit.
     const float unit = 0.05F * 13.0F;
-    if (std::abs((w1 - w0) - 13.0F * unit) < 0.25F && std::abs((w0 - w2) - 13.0F * unit) < 0.25F) {
-      return 0;
+    if (std::abs((w1 - w0) - 13.0F * unit) >= 0.25F || std::abs((w0 - w2) - 13.0F * unit) >= 0.25F) {
+      std::println(stderr, "cairo_text_renderer_test: FAIL: tracking widths {} {} {}", w2, w0, w1);
+      return 1;
     }
-    std::println(stderr, "cairo_text_renderer_test: FAIL: tracking widths {} {} {}", w2, w0, w1);
-    return 1;
+    // A box as wide as the text was measured to be holds all of it, as a label in a button does.
+    for (float size = 9.0F; size < 16.0F; size += 0.25F) {
+      const float natural = renderer.measure(1.0F, text, size, wide).width;
+      if (renderer.measure(1.0F, text, size, wide, std::ceil(natural), 1).ellipsized) {
+        std::println(stderr, "cairo_text_renderer_test: FAIL: tracked text of width {} is cut at size {}", natural, size);
+        return 1;
+      }
+    }
+    return 0;
   }
   // A revealed password is measured with caching off: no cache may keep it.
   int sensitiveCase(CairoTextRenderer& renderer) {

@@ -68,6 +68,7 @@
 #include "shell/osk/osk_panel.h"
 #include "shell/live_activity/live_activity_island.h"
 #include "shell/osd/privacy_osd.h"
+#include "shell/osd/screen_flash.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/plugin_layer/plugin_layer_host.h"
 #include "shell/session/session_action_runner.h"
@@ -78,6 +79,7 @@
 #include "shell/tray/tray_menu.h"
 #include "shell/wallpaper/panel/wallpaper_scanner.h"
 #include "shell/wallpaper/wallpaper.h"
+#include "shell/wallpaper/wallpaper_depth.h"
 #include "shell/activity/activity_window.h"
 #include "shell/wallpaper/wallpaper_window.h"
 #include "system/container_service.h"
@@ -131,12 +133,18 @@ class BluetoothService;
 class BrightnessService;
 class KeyboardBacklightService;
 class DebugService;
+class AccessibilityFollow;
 class SessionActivityWatch;
 class AndromedaShellService;
 class SystemHealthService;
 class SoftwareUpdateService;
 class SetupWizardPanel;
 class PolkitPanel;
+namespace setup {
+  class Folder;
+  class KeepPrompt;
+  class Steps;
+}
 class AmbientLightService;
 class EasyEffectsService;
 class INetworkService;
@@ -168,6 +176,7 @@ class TrayService;
 class UPowerService;
 class UDisksService;
 class GlobalShortcutsPortal;
+class HoverClickPanel;
 class BackgroundPortal;
 class InhibitPortal;
 class ScreenRecorder;
@@ -224,6 +233,8 @@ private:
   void initAuxServicesAndHooks();
   void initSystemBusServices();
   void startAudioServices();
+  // A bell or an alert sound: the screen flashes while Flash the Screen on Alerts is on.
+  void flashOnAlert();
   void initBrightnessAndPipewire();
   void initEarlySessionBusAndTray();
   void initSessionBusServices();
@@ -288,6 +299,9 @@ private:
   void syncScreenOffLock();
   // Lock helper slots stop under the power-saver profile and on outputs that are off.
   void syncLockStreamPause();
+  // The lock clock's depth masks: the service when the helper and its model are installed, and what it makes them for.
+  void initWallpaperDepth();
+  void syncWallpaperDepth();
   void onIconThemeChanged();
   // Restyles color-scheme icons (FollowsColorScheme themes) with the current palette; reloads them when it changed.
   void updateIconColorScheme();
@@ -377,6 +391,7 @@ private:
   CalendarService m_calendarService;
   CalendarReminderMonitor m_calendarReminderMonitor{m_configService, m_notificationManager};
   std::unique_ptr<SessionBus> m_bus;
+  std::unique_ptr<AccessibilityFollow> m_accessibilityFollow;
   std::unique_ptr<SessionActivityWatch> m_sessionActivity;
   // Set when the early session bus connection fails. Reported once i18n has been
   // initialized in initStyleThemeAndWayland().
@@ -467,6 +482,7 @@ private:
   PluginIdleWatches m_pluginIdleWatches;
   IdleGraceOverlay m_idleGraceOverlay;
   LatestRequest m_idleGraceOverlayShow;
+  ScreenFlash m_screenFlash;
   HookManager m_hookManager;
   DependencyService m_dependencyService;
   GammaService m_gammaService;
@@ -549,6 +565,11 @@ private:
   // Before m_panelManager: the polkit panel holds a pointer to it.
   AskpassBroker m_askpassBroker;
   AuthDialogState m_authDialog;
+  // Before m_panelManager: its "Keep this setup?" panel holds a reference to it.
+  std::unique_ptr<setup::KeepPrompt> m_setupKeep;
+  std::unique_ptr<setup::Folder> m_setupFolder;
+  // Before m_panelManager: the first start shows its state.
+  std::unique_ptr<setup::Steps> m_setupSteps;
   PanelManager m_panelManager;
   // Owned by m_panelManager; kept raw so plugin launcher providers can be re-applied.
   LauncherPanel* m_launcherPanel = nullptr;
@@ -579,12 +600,18 @@ private:
   PrivacyOsd m_privacyOsd;
   OsdOverlay m_osdOverlay;
   ToastOverlay m_toastOverlay;
+  std::unique_ptr<HoverClickPanel> m_hoverClickPanel;
   LiveActivityIsland m_liveActivity;
   int m_islandUnreadToken = -1;
   HotCorners m_hotCorners{this};
   OskPanel m_onScreenKeyboard;
   TrayMenu m_trayMenu;
   Wallpaper m_wallpaper;
+  // Null without the helper and its model.
+  std::unique_ptr<WallpaperDepth> m_wallpaperDepth;
+  Signal<>::ScopedConnection m_wallpaperDepthChanged;
+  // The wallpaper the lock editor's preview wants a mask for; empty = none.
+  std::string m_editorDepthWallpaper;
   SettingsWindow m_settingsWindow;
   LayerPopupHostRegistry m_layerPopupHosts;
   ColorPickerDialogPopup m_colorPickerDialogPopup;

@@ -379,6 +379,7 @@ namespace {
         std::fflush(stdout);
       },
       .moving = [](void*, dsk_surface_v1*, uint32_t) {},
+      .glass_mask_ink = [](void*, dsk_surface_v1*, uint32_t, uint32_t) {},
   };
 
   constexpr wl_registry_listener kRegistryListener = {

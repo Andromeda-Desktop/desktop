@@ -7,6 +7,7 @@
 [accessibility]
 ui_scale              = 1.0
 high_contrast         = false
+flash_screen_on_alerts = false       # a bell or an alert sound flashes the screen once
 
 [shell]
 corner_radius_scale   = 1.0          # 0 = square, 1 = default, 2 = extra rounded

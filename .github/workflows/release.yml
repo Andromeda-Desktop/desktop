@@ -14,7 +14,7 @@ on:
     inputs:
       publish: { description: "Push the tags and publish after the gate", type: boolean, default: true }
   workflow_run:
-    workflows: [check-arch, check-ubuntu, check-macos, check-macos-player, check-windows, check-link]
+    workflows: [check-arch, check-ubuntu, check-macos, check-macos-player, check-windows, check-link, check-rust]
     types: [completed]
     branches: [main]
 

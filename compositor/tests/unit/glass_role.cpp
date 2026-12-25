@@ -2,19 +2,21 @@
 
 #include "check.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
 namespace {
   using namespace glass;
 
-  constexpr Role kRoles[] = {Role::Bar, Role::Dock, Role::Module, Role::Menu, Role::Panel, Role::Notice, Role::Tip};
+  constexpr Role kRoles[] = {Role::Bar,   Role::Dock,   Role::Module, Role::Menu,
+                             Role::Panel, Role::Notice, Role::Tip,    Role::Clock};
   constexpr Ink kInks[] = {Ink::White, Ink::Black};
 
   // Least contrast of primary text, by role, over the worst backdrop: white ink, black ink, white ink on smoky glass.
   constexpr float kFloor[kRoleCount][3] = {{3.9F, 3.4F, 3.9F}, {2.8F, 2.7F, 2.8F}, {3.2F, 3.4F, 3.2F},
                                            {3.9F, 4.5F, 6.4F}, {4.0F, 4.9F, 6.6F}, {5.2F, 6.4F, 7.2F},
-                                           {12.0F, 14.0F, 12.0F}};
+                                           {12.0F, 14.0F, 12.0F}, {8.0F, 6.4F, 8.0F}};
 
   std::vector<RoleSettings> everySetting() {
     std::vector<RoleSettings> all;
@@ -133,6 +135,20 @@ ANDROMEDA_TEST(inkHoldsInsideTheBandAndMidTonesKeepWhite) {
   CHECK(nextInk(Ink::Black, 0.70F) == Ink::Black);
   CHECK(nextInk(Ink::White, 0.90F) == Ink::Black);
   CHECK(nextInk(Ink::Black, 0.50F) == Ink::White);
+}
+
+// The clock's glass is read against its backdrop, not through an ink on it.
+ANDROMEDA_TEST(clockGlassStandsOutFromAnyBackdrop) {
+  const auto light = [](float v) { return v <= 0.04045F ? v / 12.92F : std::pow((v + 0.055F) / 1.055F, 2.4F); };
+  for (int i = 0; i <= 100; ++i) {
+    const float backdrop = static_cast<float>(i) / 100.0F;
+    for (const Ink before : kInks) {
+      const Ink glass = nextClockGlass(before, backdrop);
+      const float a = light(tone(recipe(Role::Clock, {}).range(glass), glass, backdrop)) + 0.05F;
+      const float b = light(backdrop) + 0.05F;
+      CHECK(std::max(a, b) / std::min(a, b) >= 2.8F);
+    }
+  }
 }
 
 int main() { return RUN_TESTS(); }

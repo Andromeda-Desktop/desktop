@@ -2,6 +2,7 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "core/deferred_call.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_service.h"
 #include "util/string_utils.h"
@@ -49,6 +50,12 @@ void OsdOverlay::registerIpc(IpcService& ipc) {
     }
     m_runtimeEnabledOverride = !isEnabled();
     return isEnabled() ? "on\n" : "off\n";
+  });
+  ipc.bind(noctalia::cli::msg::osdUndo, [this](const std::string& args) -> std::string {
+    if (!noctalia::ipc::splitWords(args).empty()) {
+      return "error: osd-undo takes no arguments\n";
+    }
+    return pressUndo() ? "ok\n" : "error: no OSD with Undo is on screen\n";
   });
   ipc.bind(noctalia::cli::msg::osdShow, [this](const std::string& args) -> std::string {
     const std::string input = StringUtils::trim(args);
@@ -134,12 +141,30 @@ void OsdOverlay::onConfigReload() {
 }
 
 void OsdOverlay::show(const OsdContent& content) {
-  if (isEnabled() && m_islandShow) {
-    m_islandShow(content);
+  // A key gesture may have fired by accident and changes how every key works, so it is always told.
+  if (!m_islandShow || (!isEnabled() && content.kind != OsdKind::Accessibility)) {
+    return;
+  }
+  OsdContent shown = content;
+  if (shown.undo) {
+    // A press can replace or free the button that was pressed.
+    shown.undo = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { (void)pressUndo(); }); };
+  }
+  // One the island does not take leaves the OSD on screen, and its Undo.
+  if (m_islandShow(shown)) {
+    m_undo = content.undo;
   }
 }
 
-void OsdOverlay::setIsland(std::function<void(const OsdContent&)> show, std::function<bool()> visible) {
+bool OsdOverlay::pressUndo() {
+  if (!m_undo || !isVisible()) {
+    return false;
+  }
+  std::exchange(m_undo, {})();
+  return true;
+}
+
+void OsdOverlay::setIsland(std::function<bool(const OsdContent&)> show, std::function<bool()> visible) {
   m_islandShow = std::move(show);
   m_islandVisible = std::move(visible);
 }

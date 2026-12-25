@@ -26,9 +26,12 @@
 #include "core/main_loop_worker.h"
 #include "core/process.h"
 #include "core/tracy.h"
+#include "input/assist_keyboard.h"
+#include "input/assist_pointer.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
+#include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
@@ -37,6 +40,7 @@
 #include "input/text_input.h"
 #include "layer/layer_surface.h"
 #include "lock/session_lock.h"
+#include "output/magnifier.h"
 #include "output/output.h"
 #include "overview/app_icons.h"
 #include "overview/overview.h"
@@ -869,6 +873,9 @@ namespace andromeda {
     const uint32_t capabilities = active ? m_inputCapture->capabilities() : m_inputCaptureCapabilities;
     m_inputCaptureCapabilities = active ? capabilities : 0;
     cancelModifierTap();
+    if (m_hoverClicker != nullptr) {
+      m_hoverClicker->hold(HoverHold::Capture, active && (capabilities & 2U) != 0);
+    }
     if (active && m_globalShortcutService != nullptr) {
       m_globalShortcutService->suspend();
     }
@@ -890,6 +897,13 @@ namespace andromeda {
     }
     if ((capabilities & 2U) != 0 && m_cursor != nullptr) {
       m_cursor->setInputCaptured(active);
+    }
+  }
+
+  void Server::otherInputUsed() {
+    cancelModifierTap();
+    if (m_assistKeyboard != nullptr) {
+      m_assistKeyboard->interrupt();
     }
   }
 
@@ -930,6 +944,13 @@ namespace andromeda {
       }
     }
     if (!self->m_session->active) {
+      // Before the forget below, so the releases it sends are still matched to their consumed presses.
+      if (self->m_assistKeyboard != nullptr) {
+        self->m_assistKeyboard->reset();
+      }
+      if (self->m_hoverClicker != nullptr) {
+        self->m_hoverClicker->reset();
+      }
       self->forgetConsumedKeycodes();
       if (self->m_inputCapture != nullptr) {
         self->m_inputCapture->suspend();
@@ -1426,6 +1447,7 @@ namespace andromeda {
     m_requestActivate.notify = onRequestActivate;
     wl_signal_add(&m_xdgActivation->events.request_activate, &m_requestActivate);
 
+    m_magnifier = std::make_unique<Magnifier>(*this);
     m_cursor = std::make_unique<Cursor>(*this);
     // Registered after the cursor attaches to the layout: wlr_cursor's own listener clamps the pointer first.
     m_outputLayoutChange.notify = onOutputLayoutChange;
@@ -1646,9 +1668,14 @@ namespace andromeda {
   void Server::clearOutputs() { m_outputs.clear(); }
 
   void Server::clearKeyboards() {
+    m_hoverClicker.reset();
     m_keyboards.clear();
+    // After the listeners above, so its keyboard finishes unheard.
+    m_assistKeyboard.reset();
+    m_assistPointer.reset();
 #ifdef ANDROMEDA_TEST_IPC
     m_seatKeyboardForTest.reset();
+    m_touchForTest.reset();
 #endif
   }
 
@@ -2539,6 +2566,8 @@ namespace andromeda {
       break;
     }
 
+    applyAssistConfig();
+    m_magnifier->configure();
     m_globalShortcutService = std::make_unique<GlobalShortcutService>(*this);
     m_inputCapture = std::make_unique<InputCapture>(*this);
     m_inputCapture->setAuthorize([this](

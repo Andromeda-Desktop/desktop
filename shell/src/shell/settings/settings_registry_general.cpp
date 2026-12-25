@@ -137,6 +137,36 @@ namespace settings {
     if (env.compositorSettings == nullptr) {
       appendRow(entries, accessibilityRows, "high_contrast");
     }
+    if (env.setMonoAudio) {
+      entries.push_back(makeEntry(
+          SettingsSection::Accessibility, "accessibility", tr("settings.accessibility.mono-audio"),
+          tr("settings.accessibility.mono-audio-description"), {},
+          ToggleSetting{
+              .checked = env.monoAudio.value_or(false),
+              .enabled = env.monoAudio.has_value(),
+              .id = "accessibility.mono_audio",
+              .onChange =
+                  [set = env.setMonoAudio](bool on, std::function<void()> done) {
+                    set(on);
+                    done();
+                  },
+          },
+          "accessibility hearing deaf mono one ear stereo channels sound"
+      ));
+    }
+    appendRow(entries, accessibilityRows, "flash_screen_on_alerts");
+    if (env.openPage) {
+      entries.push_back(makeEntry(
+          SettingsSection::Accessibility, {}, tr("settings.accessibility.text-size"), {}, {},
+          PageLinkSetting{
+              .id = "accessibility.text_size",
+              .value = tr("settings.accessibility.percent", "value",
+                          std::to_string(std::lround(cfg.accessibility.textScale * 100.0F))),
+              .open = [openPage = env.openPage] { openPage("appearance", "accessibility.text_scale"); },
+          },
+          "accessibility assistive font text size larger"
+      ));
+    }
     appendRow(entries, shellRows, "borders");
     entries.back().section = SettingsSection::WindowStyle;
     auto shadowRows =
@@ -152,7 +182,7 @@ namespace settings {
 
     // Wallpaper
     if (env.compositorSettings != nullptr) {
-      addCompositorEntries(entries, *env.compositorSettings, env.openDetail);
+      addCompositorEntries(entries, *env.compositorSettings, env.openDetail, env.openPage);
       // Accent Color: the theme's accent, presets that hold 4.5:1 under white text, the wallpaper's accent, or a
       // custom colour. A preset or custom colour is theme-overrides.toml [values.dark|light] accent.
       constexpr std::array<std::pair<std::string_view, std::uint32_t>, 8> kAccentPresets{{

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/animation.h"
 #include "lock/presentation_deadline.h"
 #include "scene/node.h"
 #include "scene/glass_mask.h"
@@ -23,7 +24,7 @@ namespace andromeda {
   class Output;
   class Server;
 
-  class LockSurface : public SceneNode {
+  class LockSurface : public SceneNode, public Animatable {
   public:
     LockSurface(Server& server, wlr_session_lock_surface_v1* lockSurface, wlr_scene_tree* parent);
     ~LockSurface();
@@ -40,6 +41,13 @@ namespace andromeda {
     void setHiddenForTest(bool hidden);
     void focus();
     void configure();
+
+    // The clock's glass follows what lies behind it (GlassMask).
+    int pollBackdrop();
+    [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Overlays; }
+    bool tickAnimations(double nowMsec) override { return m_glassMask.tick(nowMsec); }
+    [[nodiscard]] bool hasActiveAnimations() const override { return m_glassMask.animating(); }
+    [[nodiscard]] bool animatesOn(const Output* output) const override;
 
   private:
     static void onMap(wl_listener* listener, void* data);

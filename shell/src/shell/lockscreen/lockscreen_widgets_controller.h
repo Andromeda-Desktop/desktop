@@ -65,6 +65,9 @@ public:
   void toggleEdit();
   // The lock screen editor (v2) opened or closed.
   void setLockEditorOpenChangedCallback(std::function<void(bool)> callback);
+  // See LockEditor::setDepthWallpaperCallback and LockEditor::onDepthMasksChanged.
+  void setLockEditorDepthCallback(std::function<void(const std::string&)> callback);
+  void onDepthMasksChanged();
   void setOnEnterEditCallback(std::function<void()> callback);
   void setOnExitEditCallback(std::function<void()> callback);
 
@@ -80,6 +83,8 @@ private:
   void applyVisibility();
   void handleConfigReload();
   static void normalizeSnapshot(LockscreenWidgetsSnapshot& snapshot, const WaylandConnection& wayland);
+  // Fits the widgets to the screens there are now; true when one the user has was moved or rebased.
+  static bool placeSnapshot(LockscreenWidgetsSnapshot& snapshot, const WaylandConnection& wayland);
 
   WaylandConnection* m_wayland = nullptr;
   ConfigService* m_config = nullptr;

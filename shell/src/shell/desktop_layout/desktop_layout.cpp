@@ -4,17 +4,21 @@
 #include "config/config_service.h"
 #include "i18n/i18n.h"
 #include "protocols/glass_material.h"
+#include "render/core/renderer.h"
 #include "render/scene/rect_node.h"
-#include "ui/builders.h"
+#include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/settings_selection_style.h"
-#include "ui/style.h"
+#include "ui/builders.h"
+#include "ui/controls/image.h"
 #include "ui/palette.h"
+#include "ui/style.h"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <charconv>
+#include <cmath>
 #include <format>
 #include <iterator>
 #include <optional>
@@ -305,6 +309,110 @@ namespace desktop_layout {
     return label;
   }
 
+  namespace {
+    Color miniatureGlass(bool light) {
+      return light ? Color{1.0F, 1.0F, 1.0F, 0.62F} : Color{60 / 255.0F, 60 / 255.0F, 68 / 255.0F, 0.78F};
+    }
+    Color miniatureWindow(bool light) {
+      return light ? Color{1.0F, 1.0F, 1.0F, 0.92F} : Color{48 / 255.0F, 48 / 255.0F, 54 / 255.0F, 0.95F};
+    }
+  } // namespace
+
+  Miniature miniatureOf(const Config& cfg, bool light, std::string wallpaper) {
+    Miniature desktop{.light = light, .wallpaper = std::move(wallpaper)};
+    desktop.bar = !cfg.bars.empty() && cfg.bars.front().enabled;
+    if (!cfg.bars.empty()) {
+      desktop.islands = cfg.bars.front().islands;
+      desktop.barPosition = cfg.bars.front().position;
+    }
+    desktop.dock = cfg.dock.enabled ? std::optional(cfg.dock.position) : std::nullopt;
+    return desktop;
+  }
+
+  std::unique_ptr<Node> miniature(
+      const Miniature& desktop, float width, float height, float scale, Renderer& renderer, std::function<void()> ready
+  ) {
+    // Mockup setup-file.html: shapes in percent of the picture, radius 8 on a 160 px high one.
+    struct Shape {
+      float x, y, w, h;
+      bool round;
+      bool window = false;
+    };
+    const float radius = Style::scaledRadius(Tokens::radiusR8, scale);
+    auto card = ui::column({.radius = radius, .clipChildren = true, .width = width, .height = height});
+    settings::applyWallpaperIllustration(*card);
+    if (!desktop.wallpaper.empty()) {
+      auto image = std::make_unique<Image>();
+      image->setParticipatesInLayout(false);
+      image->setFit(ImageFit::Cover);
+      image->setRadius(radius);
+      image->setFrameSize(width, height);
+      image->load(renderer, desktop.wallpaper, {.targetSize = static_cast<int>(std::ceil(width))});
+      // Set after the load: a cached picture would call it at once, and a caller that rebuilds would never stop.
+      image->setAsyncReadyCallback(std::move(ready));
+      card->addChild(std::move(image));
+    }
+
+    std::vector<Shape> shapes;
+    const bool bottom = desktop.barPosition == "bottom";
+    const bool vertical = desktop.barPosition == "left" || desktop.barPosition == "right";
+    if (desktop.bar) {
+      std::vector<Shape> bar = desktop.islands
+          ? std::vector<Shape>{{2, 4, 16, 7, true}, {41, 4, 18, 7, true}, {82, 4, 16, 7, true}}
+          : std::vector<Shape>{{0, 0, 100, 7, false}};
+      for (Shape& shape : bar) {
+        if (vertical) {
+          // The same pieces along a side, as thick in px as the horizontal bar.
+          const float thickness = shape.h * height / width;
+          const float inset = desktop.islands ? 2.0F * height / width : 0.0F;
+          shape = {desktop.barPosition == "left" ? inset : 100.0F - inset - thickness, shape.x, thickness, shape.w,
+                   shape.round};
+        } else if (bottom) {
+          shape.y = 100.0F - shape.y - shape.h;
+        }
+        shapes.push_back(shape);
+      }
+    }
+    shapes.push_back({14, 22, 40, 48, true, true});
+    shapes.push_back({46, 32, 40, 46, true, true});
+    if (desktop.dock.has_value()) {
+      switch (*desktop.dock) {
+      case DockEdge::Top:
+        shapes.push_back({33, desktop.bar && !bottom ? 14.0F : 4.0F, 34, 10, true});
+        break;
+      case DockEdge::Bottom:
+        shapes.push_back({33, desktop.bar && bottom ? 76.0F : 86.0F, 34, 10, true});
+        break;
+      case DockEdge::Left:
+        shapes.push_back({2, 30, 5, 40, true});
+        break;
+      case DockEdge::Right:
+        shapes.push_back({93, 30, 5, 40, true});
+        break;
+      }
+    }
+
+    const float inner = Style::scaledRadius(Tokens::radiusR8, height / 160.0F);
+    for (const Shape& shape : shapes) {
+      auto part = std::make_unique<RectNode>();
+      part->setParticipatesInLayout(false);
+      part->setPosition(shape.x * width / 100.0F, shape.y * height / 100.0F);
+      part->setFrameSize(shape.w * width / 100.0F, shape.h * height / 100.0F);
+      // Opaque windows: where they overlap, the front one hides the other.
+      Color fill = shape.window ? miniatureWindow(desktop.light) : miniatureGlass(desktop.light);
+      fill.a = shape.window ? 1.0F : fill.a;
+      part->setStyle(RoundedRectStyle{
+          .fill = fill,
+          .border = clearColor(),
+          .radius = shape.round ? inner : 0.0F,
+          .softness = 1.0F,
+          .borderWidth = 0.0F,
+      });
+      card->addChild(std::move(part));
+    }
+    return card;
+  }
+
   std::unique_ptr<Node> preview(std::string_view preset, float width, float height, float scale) {
     // Board desktop-layouts.html section 6 pics, in its 200 x 124 px: glass shapes over the wallpaper, app windows.
     enum class Kind : std::uint8_t { Glass, Window };
@@ -366,8 +474,8 @@ namespace desktop_layout {
     card->addChild(std::move(wallpaper));
     const float sx = width / 200.0F;
     const float sy = height / 124.0F;
-    const Color glass = light ? Color{1.0F, 1.0F, 1.0F, 0.62F} : Color{60 / 255.0F, 60 / 255.0F, 68 / 255.0F, 0.78F};
-    const Color window = light ? Color{1.0F, 1.0F, 1.0F, 0.92F} : Color{48 / 255.0F, 48 / 255.0F, 54 / 255.0F, 0.95F};
+    const Color glass = miniatureGlass(light);
+    const Color window = miniatureWindow(light);
     for (const Shape& shape : shapes) {
       const float x = shape.x * sx;
       const float y = shape.y * sy;

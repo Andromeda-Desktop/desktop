@@ -14,7 +14,8 @@
   1240 high. The page never leaves its sidebar: side margins stop at 72, and the sidebar and the page centre as one
   block in a wider window. The window title stands over the middle of the page. A card does not change column when a
   row in it appears or folds.
-- **Document apps** (Viewer, Terminal, Files) share one chrome: glass window, sidebar (w 240) on the glass, content
+- **App windows** follow §9.17: flush columns for places, items and page.
+- **Document apps** (Viewer, Terminal, Files), until their redesign to §9.17, share one chrome: glass window, sidebar (w 240) on the glass, content
   in a card r 16 inset 8 under one 40 caption. The chrome above the content is one band; no title bar repeats the
   document name (user, 2026-11-16). Files keeps a second fixed band below it: the tab strip,
   which shows with one tab too, so opening a second never moves the files.

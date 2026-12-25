@@ -2,14 +2,17 @@
 #include "server/focus_grab.h"
 #include "input/cursor.h"
 
+#include "input/assist_keyboard.h"
 #include "input/event_time.h"
 #include "input/cursor_internal.h"
 #include "input/gestures.h"
+#include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/seat.h"
 #include "input/toplevel_drag.h"
 #include "input/xcursor_matcher.h"
 #include "lock/session_lock.h"
+#include "output/magnifier.h"
 #include "overview/overview.h"
 #include "scene/quit_confirm.h"
 #include "scene/ssd_frame.h"
@@ -290,6 +293,7 @@ namespace andromeda {
   }
 
   void Cursor::handleOutputLayoutChange() {
+    hoverWarped();
     m_server->effects().forgetPointerOutput();
     forwardEffectPointer();
   }
@@ -869,6 +873,7 @@ namespace andromeda {
     const double oldX = m_cursor->x;
     const double oldY = m_cursor->y;
     wlr_cursor_warp(m_cursor, nullptr, lx, ly);
+    hoverWarped();
     m_server->notifyIdleActivity();
     processMotion(monotonicMsec(), oldX, oldY, allowFocusChange);
     if (!allowFocusChange) {
@@ -925,7 +930,31 @@ namespace andromeda {
   }
 
   void Cursor::onButton(Cursor* self, void* data) {
+    const auto* event = static_cast<const wlr_pointer_button_event*>(data);
+    const uint32_t button = event->button;
+    const bool pressed = event->state == WL_POINTER_BUTTON_STATE_PRESSED;
+    // Before the button is delivered, so a drag of hover to click has let go when a real button arrives.
+    if (HoverClicker* hover = self->m_server->hoverClicker(); hover != nullptr) {
+      hover->button(event->pointer, button, pressed);
+    }
     self->handleButton(data);
+    if (AssistKeyboard* assist = self->m_server->assistKeyboard(); assist != nullptr) {
+      assist->pointerButton(button, pressed);
+    }
+  }
+
+  void Cursor::hoverMoved(bool absolute) {
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->pointerMoved();
+    }
+    m_server->magnifier().pointerMoved(absolute);
+  }
+
+  void Cursor::hoverWarped() {
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->pointerWarped();
+    }
+    m_server->magnifier().pointerWarped();
   }
 
   void Cursor::onAxis(Cursor* self, void* data) {
@@ -978,6 +1007,7 @@ namespace andromeda {
     const double oldX = m_cursor->x;
     const double oldY = m_cursor->y;
     wlr_cursor_move(m_cursor, &event->pointer->base, dx, dy);
+    hoverMoved();
     processMotion(event->time_msec, oldX, oldY);
   }
 
@@ -1020,6 +1050,8 @@ namespace andromeda {
     confineRuleDelta(&dx, &dy);
     promotePendingModRightResize(m_cursor->x + dx, m_cursor->y + dy);
     wlr_cursor_move(m_cursor, &event->pointer->base, dx, dy);
+    // A remote pointer's coordinates refer to the unmagnified picture it sees, so only a local one points at the screen.
+    hoverMoved(m_server->physicalInputDevice(&event->pointer->base));
     processMotion(event->time_msec, oldX, oldY);
   }
 
@@ -1616,10 +1648,12 @@ namespace andromeda {
     noteActivity();
     if (event->delta == 0 && event->delta_discrete == 0) {
       m_server->notifyIdleActivity();
+      // The end of a scroll is no new input.
+      m_server->cancelModifierTap();
     } else {
       m_server->notifyInputActivity();
+      m_server->otherInputUsed();
     }
-    m_server->cancelModifierTap();
     cancelHotCorner();
 
     const uint32_t modifiers = m_server->keyboardModifiers();
@@ -2189,6 +2223,9 @@ namespace andromeda {
 
   void Cursor::onToolDestroy(TabletToolState* watch, void* /*data*/) {
     Cursor* cursor = watch->cursor;
+    if (HoverClicker* hover = cursor->m_server->hoverClicker(); hover != nullptr) {
+      hover->reset();
+    }
     std::erase_if(cursor->m_tools, [watch](const std::unique_ptr<TabletToolState>& entry) {
       return entry.get() == watch;
     });
