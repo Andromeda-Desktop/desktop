@@ -1105,6 +1105,9 @@ void GlesRenderBackend::queueRect(
     flat = DamageRect{
         std::ceil(p.x0 * sx) / sx, std::ceil(p.y0 * sy) / sy, std::floor(p.x1 * sx) / sx, std::floor(p.y1 * sy) / sy
     };
+    if (flat->empty()) {
+      flat.reset(); // under a pixel, as while a card grows from nothing: its sides would change places
+    }
   }
   if (flat && style.fill.a > 0.0F) {
     static constexpr std::array<float, 12> kNoTexcoords{};
