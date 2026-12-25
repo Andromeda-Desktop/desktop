@@ -138,9 +138,9 @@ namespace photo_edit {
     };
     r.turns &= 3;
     r.degrees = within(r.degrees, -kMaxDegrees, kMaxDegrees, 0.0F);
-    r.brightness = within(r.brightness, -1.0F, 1.0F, 0.0F);
-    r.contrast = within(r.contrast, -1.0F, 1.0F, 0.0F);
-    r.warmth = within(r.warmth, -1.0F, 1.0F, 0.0F);
+    for (const GradeValue& v : kGradeValues) {
+      r.grade.*v.at = within(r.grade.*v.at, -1.0F, 1.0F, 0.0F);
+    }
     r.cw = within(r.cw, 1e-3F, 1.0F, 1.0F);
     r.ch = within(r.ch, 1e-3F, 1.0F, 1.0F);
     r.cx = within(r.cx, -0.5F, 0.5F, 0.0F);
@@ -255,39 +255,60 @@ namespace photo_edit {
     return fitted(out, photo);
   }
 
-  Tone tone(float brightness, float contrast, float warmth) {
-    // Brightness bends the middle of the range, contrast bends its two halves apart or flattens them, warmth moves red
-    // and blue against each other. The two ends stay where they are in all of them but a lowered contrast.
-    const float middle = std::exp2(-1.1F * brightness);
-    return {.power = {middle * (1.0F - (0.25F * warmth)), middle * (1.0F - (0.03F * warmth)), middle * (1.0F + (0.3F * warmth))},
-            .bend = contrast > 0.0F ? 4.0F * contrast : 0.5F * contrast};
-  }
-
-  // A change here belongs in photo_shader.h too.
-  Light light(float brightness, float contrast, float warmth) {
-    const Tone t = tone(brightness, contrast, warmth);
-    const auto contrasted = [&](float v) {
-      if (t.bend > 0.0F) {
-        return (std::tanh(t.bend * (v - 0.5F)) / std::tanh(t.bend / 2.0F) + 1.0F) / 2.0F;
-      }
-      return 0.5F + ((v - 0.5F) * (1.0F + t.bend));
+  Light light(const Grade& g) {
+    // Brightness bends the middle of the range; warmth moves red and blue against each other, tint green against both.
+    const float middle = std::exp2(-1.1F * g.brightness);
+    const std::array<float, 3> power{middle * (1.0F - (0.25F * g.warmth) - (0.06F * g.tint)), middle * (1.0F - (0.03F * g.warmth) + (0.16F * g.tint)),
+                                     middle * (1.0F + (0.3F * g.warmth) - (0.06F * g.tint))};
+    // Shadows and highlights each pull their own end of the range. Towards the middle they go further than away from it:
+    // that way darker stays darker.
+    const auto pulled = [](float v, float by) {
+      const float rest = 1.0F - v;
+      return v + ((by > 0.0F ? 2.2F : 1.0F) * by * v * rest * rest * rest);
     };
-    Light out{};
-    for (std::size_t c = 0; c < out.size(); ++c) {
+    // Contrast bends the two halves apart or flattens them.
+    const auto contrasted = [&](float v) {
+      if (g.contrast > 0.0F) {
+        const float bend = 4.0F * g.contrast;
+        return (std::tanh(bend * (v - 0.5F)) / std::tanh(bend / 2.0F) + 1.0F) / 2.0F;
+      }
+      return 0.5F + ((v - 0.5F) * (1.0F + (0.5F * g.contrast)));
+    };
+    Light out;
+    out.color = 1.0F + g.color;
+    for (std::size_t c = 0; c < out.table.size(); ++c) {
       for (std::size_t i = 0; i < 256; ++i) {
-        const float v = static_cast<float>(i) / 255.0F;
-        const float lit = t.power[c] == 1.0F ? v : std::pow(v, t.power[c]);
-        out[c][i] = toByte(t.bend == 0.0F ? lit : contrasted(lit));
+        float v = static_cast<float>(i) / 255.0F;
+        v = power[c] == 1.0F ? v : std::pow(v, power[c]);
+        v = pulled(v, g.shadows);
+        v = 1.0F - pulled(1.0F - v, -g.highlights);
+        v = g.contrast == 0.0F ? v : contrasted(v);
+        out.exact[c][i] = v * 255.0F;
+        out.table[c][i] = toByte(v);
       }
     }
     return out;
   }
 
   void applyLight(const std::uint8_t* in, std::uint8_t* out, std::size_t pixels, const Light& light) {
+    if (light.color == 1.0F) {
+      for (std::size_t i = 0; i < pixels; ++i, in += 4, out += 4) {
+        out[0] = light.table[0][in[0]];
+        out[1] = light.table[1][in[1]];
+        out[2] = light.table[2][in[2]];
+        out[3] = in[3];
+      }
+      return;
+    }
+    const auto byte = [](float v) { return static_cast<std::uint8_t>(std::clamp(v + 0.5F, 0.0F, 255.0F)); };
     for (std::size_t i = 0; i < pixels; ++i, in += 4, out += 4) {
-      out[0] = light[0][in[0]];
-      out[1] = light[1][in[1]];
-      out[2] = light[2][in[2]];
+      const float r = light.exact[0][in[0]];
+      const float g = light.exact[1][in[1]];
+      const float b = light.exact[2][in[2]];
+      const float grey = (0.299F * r) + (0.587F * g) + (0.114F * b);
+      out[0] = byte(grey + ((r - grey) * light.color));
+      out[1] = byte(grey + ((g - grey) * light.color));
+      out[2] = byte(grey + ((b - grey) * light.color));
       out[3] = in[3];
     }
   }
@@ -325,8 +346,8 @@ namespace photo_edit {
     // Most of the way to a middle grey, not all of it: a night photo stays a night photo.
     const float bend = std::log(0.46F) / std::log(median);
     const auto rounded = [](float v) { return std::round(v * 100.0F) / 100.0F + 0.0F; };
-    recipe.brightness = rounded(std::clamp(-std::log2(bend) / 1.1F * 0.6F, -0.35F, 0.5F));
-    recipe.contrast = rounded(std::clamp((0.88F - (high - low)) * 0.9F, 0.0F, 0.45F));
+    recipe.grade.brightness = rounded(std::clamp(-std::log2(bend) / 1.1F * 0.6F, -0.35F, 0.5F));
+    recipe.grade.contrast = rounded(std::clamp((0.88F - (high - low)) * 0.9F, 0.0F, 0.45F));
     return recipe;
   }
 
@@ -341,8 +362,8 @@ namespace photo_edit {
     out.height = size.height;
     out.rgba.resize(static_cast<std::size_t>(size.width) * static_cast<std::size_t>(size.height) * 4);
     const Stride at = strideOf(photo, recipe);
-    const Light tables = light(recipe.brightness, recipe.contrast, recipe.warmth);
-    const bool lit = !recipe.lightUntouched();
+    const Light tables = light(recipe.grade);
+    const bool lit = recipe.grade != Grade{};
     const auto pixel = [&](std::ptrdiff_t x, std::ptrdiff_t y) { return rgba + ((at.base + (x * at.dx) + (y * at.dy)) * 4); };
     const std::size_t rowBytes = static_cast<std::size_t>(size.width) * 4;
 

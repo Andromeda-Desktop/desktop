@@ -3,6 +3,7 @@
 #include "render/core/texture_handle.h"
 #include "render/scene/node.h"
 #include "ui/controls/context_menu.h"
+#include "ui/files/photo_dial.h"
 #include "ui/files/photo_edit.h"
 
 #include <array>
@@ -26,8 +27,8 @@ class Renderer;
 class TextureShaderNode;
 struct KeyboardEvent;
 
-// The Gallery's photo edits (rulebook 9.17): the photo keeps its place, the crop's handles lie on it, and straighten,
-// brightness, contrast and warmth stand side by side in the filmstrip's place. The host reads and writes the files.
+// The Gallery's photo edits (rulebook 9.17): the photo keeps its place, the crop's handles and the straighten ruler stay
+// with it, and the bar at the bottom holds the controls of one group. The host reads and writes the files.
 class PhotoEditor final : public Node {
 public:
   enum class Ask : std::uint8_t { Save, SaveCopy, Cancel };
@@ -39,7 +40,11 @@ public:
     Pictures, // a new photo in Pictures: the folder takes no files
   };
 
-  enum class Shape : std::uint8_t { Free, Original, Square, R4x3, R3x2, R16x9 };
+  enum class Shape : std::uint8_t { Free, Original, Square, R4x3, R3x2, R16x9, R5x4 };
+
+  // What the bottom bar shows.
+  enum class Group : std::uint8_t { Crop, Light, Color };
+  static constexpr std::size_t kGroups = 3;
 
   struct Step {
     photo_edit::Recipe recipe;
@@ -60,6 +65,7 @@ public:
     photo_edit::Picture preview; // the same, untouched, at most kPreviewPx on its longer side
     photo_edit::Recipe opened;   // what the file on disk holds
     Step now;
+    Group group = Group::Light;
     std::vector<Step> undo;
     std::vector<Step> redo;
     std::shared_ptr<const void> source; // the host's own
@@ -91,9 +97,7 @@ public:
   [[nodiscard]] static LayoutRect stage(float width, float height, float scale);
   // E2E geometry: "photo-edit <id> x y", centres in surface coordinates.
   void appendGeometry(std::string& out) const;
-  [[nodiscard]] float barTop() const; // px from the bottom edge up to the top of the four controls
-
-  class Dial;
+  [[nodiscard]] float barTop() const; // px from the bottom edge up to the top of the controls
 
 protected:
   void doLayout(Renderer& renderer) override;
@@ -106,7 +110,10 @@ private:
   void buildTitle();
   void buildTools();
   void buildSave();
-  void buildDials();
+  void buildPicker();
+  void buildControls();
+  PhotoDial* addDial(PhotoDial::Look look, std::function<Step(Step, float)> with);
+  PhotoTile* addTile(PhotoTile::Look look, std::function<void()> onPress);
 
   // A change made of many small ones (a drag) is one step to undo.
   void begin();
@@ -115,26 +122,31 @@ private:
   void once(const std::function<Step(Step)>& edit);
   void undo();
   void redo();
-  void turn();
+  void turn(int quarters);
   void mirror();
   void automatic();
+  void noColor();
   void reset();
   void setShape(Shape shape, bool upright);
-  void shapeMenu();
+  void pressShape(Shape shape, bool upright);
+  void show(Group group);
   void saveMenu();
   void before(bool held);
   void nudgeCrop(float dx, float dy, bool size);
   void refresh();
   void syncControls();
+  void showValues();
 
   [[nodiscard]] bool live() const;
+  [[nodiscard]] static bool changedIn(Group group, const photo_edit::Recipe& recipe);
+  [[nodiscard]] photo_edit::Grade autoGrade();
   [[nodiscard]] float ratio(const Step& step) const;
   [[nodiscard]] photo_edit::Recipe framedAt(const Step& step, float degrees) const;
   [[nodiscard]] photo_edit::Grip gripAt(float x, float y, bool& on) const;
   void paint(Renderer& renderer);
-  void paintStrips(Renderer& renderer);
   void layoutStage(Renderer& renderer);
   void layoutBars(Renderer& renderer);
+  void layoutCells(Renderer& renderer, std::size_t group, float top);
 
   float m_scale;
   Host m_host;
@@ -145,9 +157,10 @@ private:
   // a step of a control sends no pixels.
   photo_edit::Picture m_turned; // the preview after its turns and mirror
   std::optional<std::pair<int, bool>> m_turnedFor;
-  std::pair<int, int> m_slice; // the size of one light of the strips, buffer px
+  TextureHandle m_small{}; // the same photo for the strips and tiles
   TextureHandle m_texture{};
   bool m_painted = false; // the texture holds m_turned
+  std::optional<photo_edit::Grade> m_autoLight; // what Auto gives this photo
   bool m_before = false; // held: the photo without its light and its tilt
 
   Node* m_photoClip = nullptr; // the stage; a tilted photo is wider than it
@@ -170,23 +183,37 @@ private:
   Label* m_name = nullptr;
   Label* m_note = nullptr;
   Button* m_cancel = nullptr;
+  Flex* m_picker = nullptr; // the groups
+  std::array<Button*, kGroups> m_groups{};
+  std::array<Box*, kGroups> m_dots{}; // over a group that changed the photo
   Flex* m_tools = nullptr;
-  Button* m_auto = nullptr;
-  Button* m_turn = nullptr;
-  Button* m_mirror = nullptr;
-  Button* m_shape = nullptr;
+  Button* m_undo = nullptr;
+  Button* m_redo = nullptr;
   Button* m_beforeButton = nullptr;
-  Button* m_reset = nullptr;
   Flex* m_saveBar = nullptr;
   Button* m_save = nullptr;
   Button* m_saveMore = nullptr;
   Node* m_saveLine = nullptr;
   Flex* m_bar = nullptr;
-  std::array<Dial*, 4> m_dials{};
+  Box* m_line = nullptr;   // between two kinds of controls
+  Flex* m_level = nullptr; // under the straighten ruler
+  PhotoDial* m_straighten = nullptr;
+  std::vector<PhotoDial*> m_dials; // the strips
+  std::vector<PhotoTile*> m_tiles;
+  PhotoTile* m_autoTile = nullptr;
+  PhotoTile* m_noColor = nullptr;
+  struct ShapeTile {
+    PhotoTile* tile;
+    Shape shape;
+    bool upright;
+  };
+  std::vector<ShapeTile> m_shapes;
+  std::array<std::vector<Node*>, kGroups> m_cells; // the bar's controls, in the order of kCells
 
   Step m_from; // where the running change began
   bool m_changing = false;
   bool m_dragging = false;
+  std::string m_geometry; // as last logged, for the E2E tests
   photo_edit::Grip m_grip;
   float m_pressX = 0.0F;
   float m_pressY = 0.0F;

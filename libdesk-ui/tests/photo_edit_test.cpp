@@ -152,21 +152,28 @@ namespace {
     wild.degrees = std::nanf("");
     wild.cx = 90.0F;
     wild.cw = INFINITY;
-    wild.brightness = 40.0F;
+    wild.grade.brightness = 40.0F;
+    wild.grade.tint = -7.0F;
     const Recipe r = cleaned(wild, {.width = 40, .height = 30});
-    check(r.turns == 1 && r.degrees == 0.0F && r.brightness == 1.0F && cropFits(r, {.width = 40, .height = 30}), "a wild recipe is brought into range");
+    check(r.turns == 1 && r.degrees == 0.0F && r.grade.brightness == 1.0F && r.grade.tint == -1.0F && cropFits(r, {.width = 40, .height = 30}), "a wild recipe is brought into range");
     const Size one = resultSize({.width = 1, .height = 1}, r);
     check(one.width == 1 && one.height == 1, "a result has at least one pixel");
   }
 
   void lightKeepsTheEnds() {
-    const Light none = light(0.0F, 0.0F, 0.0F);
+    const Light none = light({});
     for (std::size_t i = 0; i < 256; ++i) {
-      check(none[0][i] == i && none[1][i] == i && none[2][i] == i, "no light setting changes nothing");
+      check(none.table[0][i] == i && none.table[1][i] == i && none.table[2][i] == i, "no light setting changes nothing");
     }
     for (const float v : {-1.0F, -0.4F, 0.3F, 1.0F}) {
-      for (const Light& l : {light(v, 0.0F, 0.0F), light(0.0F, std::abs(v), 0.0F), light(0.0F, 0.0F, v), light(v, 0.5F, v)}) {
-        for (const auto& channel : l) {
+      std::vector<Grade> grades{{.brightness = v, .contrast = 0.5F, .highlights = v, .shadows = v, .warmth = v, .tint = v},
+                                {.highlights = -v, .shadows = v}};
+      for (const GradeValue& value : kGradeValues) {
+        Grade& g = grades.emplace_back();
+        g.*value.at = value.at == &Grade::contrast ? std::abs(v) : v; // a lowered contrast flattens the ends on purpose
+      }
+      for (const Grade& g : grades) {
+        for (const auto& channel : light(g).table) {
           check(channel[0] == 0 && channel[255] == 255, "black and white stay");
           for (std::size_t i = 1; i < 256; ++i) {
             check(channel[i] >= channel[i - 1], "darker stays darker");
@@ -174,9 +181,22 @@ namespace {
         }
       }
     }
-    check(light(0.5F, 0.0F, 0.0F)[1][100] > 100 && light(-0.5F, 0.0F, 0.0F)[1][100] < 100, "brighter and darker");
-    const Light warm = light(0.0F, 0.0F, 0.6F);
-    check(warm[0][128] > 128 && warm[2][128] < 128, "warmer is more red and less blue");
+    const auto at = [](const Grade& g, std::size_t channel, std::size_t v) { return static_cast<int>(light(g).table[channel][v]); };
+    check(at({.brightness = 0.5F}, 1, 100) > 100 && at({.brightness = -0.5F}, 1, 100) < 100, "brighter and darker");
+    check(at({.warmth = 0.6F}, 0, 128) > 128 && at({.warmth = 0.6F}, 2, 128) < 128, "warmer is more red and less blue");
+    check(at({.tint = 0.6F}, 0, 128) > 128 && at({.tint = 0.6F}, 1, 128) < 128, "tint takes green for magenta");
+    check(at({.shadows = 0.5F}, 1, 50) > 65 && std::abs(at({.shadows = 0.5F}, 1, 220) - 220) <= 2, "shadows lift the dark end alone");
+    check(at({.highlights = -0.5F}, 1, 205) < 190 && std::abs(at({.highlights = -0.5F}, 1, 35) - 35) <= 2, "highlights pull the bright end alone");
+  }
+
+  void colorGoesToGrey() {
+    const std::vector<std::uint8_t> two{200, 100, 40, 255, 90, 90, 90, 128};
+    std::vector<std::uint8_t> out(two.size());
+    applyLight(two.data(), out.data(), 2, light({.color = -1.0F}));
+    check(out[0] == out[1] && out[1] == out[2] && out[0] == 123 && out[3] == 255, "no colour leaves the light of the colour");
+    check(out[4] == 90 && out[7] == 128, "a grey stays as it is, and so does its alpha");
+    applyLight(two.data(), out.data(), 2, light({.color = 0.5F}));
+    check(out[0] > 200 && out[2] < 40 && out[4] == 90, "more colour moves away from grey");
   }
 
   void autoHelpsDarkPhotos() {
@@ -190,9 +210,9 @@ namespace {
       good.insert(good.end(), {g, g, g, 255});
     }
     const Recipe helped = automatic({}, dark.data(), size);
-    check(helped.brightness > 0.2F && helped.contrast > 0.1F, "a dark, flat photo gets brighter and stronger");
+    check(helped.grade.brightness > 0.2F && helped.grade.contrast > 0.1F, "a dark, flat photo gets brighter and stronger");
     const Recipe left = automatic({}, good.data(), size);
-    check(std::abs(left.brightness) < 0.1F && left.contrast == 0.0F, "a good photo is left almost alone");
+    check(std::abs(left.grade.brightness) < 0.1F && left.grade.contrast == 0.0F, "a good photo is left almost alone");
     const std::vector<std::uint8_t> clear(64UL * 64UL * 4UL, 0);
     check(automatic({}, clear.data(), size).untouched(), "a clear picture has no light to read");
   }
@@ -223,6 +243,7 @@ int main() {
   straightenStaysInside();
   recipesFromFiles();
   lightKeepsTheEnds();
+  colorGoesToGrey();
   autoHelpsDarkPhotos();
   smallerPictures();
   if (failures == 0) {
