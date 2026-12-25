@@ -73,13 +73,83 @@ namespace capture {
         PageView::Callbacks{
             .done = [this] { finish(); },
             .cancel = [this] { end(std::unexpected(PageFailure{.cancelled = true})); },
+            .scroll = [this] { toggleScrolling(); },
         }
+    );
+    showScrolling();
+  }
+
+  void PageCapture::toggleScrolling() {
+    if (m_scroller.running()) {
+      perform(m_scroller.handle(page_scroller::Stop{}));
+      return;
+    }
+    if (m_ending
+        || std::holds_alternative<Full>(m_step)
+        || std::holds_alternative<Joining>(m_step)
+        || std::holds_alternative<Over>(m_step)) {
+      return;
+    }
+    const page_scroller::Point point = m_view->scrollPoint();
+    m_wheel = m_wayland.areaScroller(m_output, point.x, point.y, [this] {
+      DeferredCall::callLaterIfAlive(m_alive, [this] {
+        // Not the word about an earlier run.
+        if (m_wheel != nullptr && m_wheel->isGone()) {
+          perform(m_scroller.handle(page_scroller::Gone{}));
+        }
+      });
+    });
+    if (m_wheel == nullptr) {
+      return;
+    }
+    m_pageEnd = false;
+    perform(m_scroller.handle(page_scroller::Started{}));
+  }
+
+  void PageCapture::perform(const std::vector<page_scroller::Action>& actions) {
+    for (const page_scroller::Action& action : actions) {
+      if (const auto* step = std::get_if<page_scroller::Step>(&action)) {
+        m_wheel->step(step->notches);
+      } else if (const auto* wait = std::get_if<page_scroller::WaitQuiet>(&action)) {
+        m_quietDue = false;
+        m_quiet.start(wait->time, [this] { settled(); });
+      } else {
+        m_quiet.stop();
+        m_quietDue = false;
+        m_wheel.reset();
+        m_pageEnd = std::get<page_scroller::End>(action).reason == page_scroller::Reason::PageEnd;
+      }
+    }
+    showScrolling();
+  }
+
+  void PageCapture::settled() {
+    // The picture the worker has comes first: it may show that the page still moves.
+    if (std::holds_alternative<Stitching>(m_step)) {
+      m_quietDue = true;
+      return;
+    }
+    perform(m_scroller.handle(page_scroller::Quiet{}));
+  }
+
+  void PageCapture::showScrolling() {
+    if (m_view == nullptr) {
+      return;
+    }
+    m_view->setScrolling(
+        !m_wayland.canScrollAreas() ? PageView::Scrolling::Unavailable
+            : m_scroller.running()  ? PageView::Scrolling::Running
+            : m_pageEnd             ? PageView::Scrolling::PageEnd
+                                    : PageView::Scrolling::Idle
     );
   }
 
   void PageCapture::finish() {
     if (std::exchange(m_ending, true)) {
       return;
+    }
+    if (m_scroller.running()) {
+      perform(m_scroller.handle(page_scroller::Stop{}));
     }
     if (auto* asking = std::get_if<Asking>(&m_step)) {
       if (asking->when == ScreencopyCapture::When::Now) {
@@ -149,6 +219,12 @@ namespace capture {
       return;
     }
     const page_stitcher::Outcome& outcome = added.outcome;
+    const std::vector<page_scroller::Action> actions =
+        m_scroller.handle(page_scroller::Picture{.outcome = outcome, .pageRows = added.height});
+    // A page that went on after its end has not ended.
+    if (std::holds_alternative<page_stitcher::Grew>(outcome)) {
+      m_pageEnd = false;
+    }
     if (m_view != nullptr) {
       if (added.preview.height > 0) {
         m_view->show(std::move(added.preview), added.width, added.height);
@@ -168,6 +244,10 @@ namespace capture {
       }
     } else {
       ask(m_ending ? ScreencopyCapture::When::Now : ScreencopyCapture::When::AfterChange);
+    }
+    perform(actions);
+    if (std::exchange(m_quietDue, false)) {
+      settled();
     }
   }
 
@@ -204,6 +284,8 @@ namespace capture {
 
   void PageCapture::end(PageResult result) {
     m_step = Over{};
+    m_quiet.stop();
+    m_wheel.reset();
     m_capture.cancelInFlight();
     if (m_fence != nullptr) {
       wl_callback_destroy(m_fence);

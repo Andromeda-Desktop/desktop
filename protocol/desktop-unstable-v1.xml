@@ -288,7 +288,7 @@
     </event>
   </interface>
 
-  <interface name="dsk_shell_v1" version="18">
+  <interface name="dsk_shell_v1" version="19">
     <description summary="compositor-to-shell events">
       Bound by the desktop shell. Keybinds that drive the shell arrive as
       action events on the connection the shell already holds, so no process
@@ -881,6 +881,21 @@
       <arg name="id" type="new_id" interface="dsk_still_v1"/>
       <arg name="options" type="uint" enum="still_option"/>
     </request>
+
+    <request name="get_area_scroller" since="19">
+      <description summary="scroll the window under a point">
+        For a capture of a whole page. The scroller sends wheel steps to the
+        window under the point and to nothing else: no binding, overview, tab
+        bar or scroll factor sees them, and the user's pointer does not move.
+        x and y are in the logical coordinates of the output. Only the session
+        shell gets a scroller; for another client the object does nothing.
+        A new scroller ends the one before it with gone.
+      </description>
+      <arg name="id" type="new_id" interface="dsk_area_scroller_v1"/>
+      <arg name="output" type="object" interface="wl_output"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+    </request>
   </interface>
 
   <interface name="dsk_still_v1" version="1">
@@ -999,6 +1014,40 @@
     <event name="failed">
       <description summary="the still ended or could not start"/>
       <arg name="reason" type="uint" enum="failure"/>
+    </event>
+  </interface>
+
+  <interface name="dsk_area_scroller_v1" version="1">
+    <description summary="wheel steps to one window">
+      The scrolling lasts as long as the object: destroying it, or the client
+      going away, ends it.
+
+      While the seat's pointer focus is not on the window's client, that client
+      gets wl_pointer.enter at the point, the steps, and leave when the
+      scrolling ends. While the focus is the surface under the point, it gets
+      the steps alone, at the user's pointer position. While the focus is
+      another surface of the same client, the seat leaves it, and works out its
+      focus anew when the scrolling ends. A client never has two surfaces
+      entered.
+    </description>
+
+    <request name="destroy" type="destructor"/>
+
+    <request name="step">
+      <description summary="turn the wheel">
+        notches is the number of wheel notches, down when positive; one notch
+        is one click of a mouse wheel. The compositor takes at most 100 in one
+        step. Ignored after gone.
+      </description>
+      <arg name="notches" type="int"/>
+    </request>
+
+    <event name="gone">
+      <description summary="nothing to scroll">
+        No window is at the point, it closed or is hidden, the screen is
+        locked, something is dragged, a client grabbed, locked or confined the
+        pointer, or the overview is open. The object takes no more steps.
+      </description>
     </event>
   </interface>
 

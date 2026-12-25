@@ -18,6 +18,8 @@
 #include "overview/overview.h"
 #include "scene/quit_confirm.h"
 #include "scene/ssd_frame.h"
+#include "server/area_scroller.h"
+#include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "view/snap_assist.h"
 #include "view/snap_flyout.h"
@@ -133,7 +135,12 @@ namespace andromeda {
   }
   void Cursor::resetWheelAccumulation() { m_wheelAccum[0] = m_wheelAccum[1] = 0; }
 
-  void Cursor::handleDataDragStarted() { updateDataDragEdgeScroll(); }
+  void Cursor::handleDataDragStarted() {
+    if (DesktopShell* shell = m_server->desktopShell()) {
+      shell->areaScroller().end();
+    }
+    updateDataDragEdgeScroll();
+  }
   void Cursor::handleDataDragEnded() { cancelDataDragEdgeScroll(); }
 
   void Cursor::applyConfig() {
@@ -2873,6 +2880,9 @@ namespace andromeda {
     if (surface == seat->pointer_state.focused_surface) {
       wlr_seat_pointer_notify_motion(seat, timeMsec, sx, sy);
     } else {
+      if (DesktopShell* shell = m_server->desktopShell()) {
+        shell->areaScroller().beforePointerEnter(surface);
+      }
       wlr_seat_pointer_notify_enter(seat, surface, sx, sy);
     }
   }
@@ -2935,6 +2945,9 @@ namespace andromeda {
         || m_cursorHidden
         || std::ranges::any_of(m_tools, [](const auto& tool) { return tool->inProximity; })
         || m_server->outputAt(m_cursor->x, m_cursor->y) != output) {
+      return true;
+    }
+    if (DesktopShell* shell = m_server->desktopShell(); shell != nullptr && shell->areaScroller().holdsFocus()) {
       return true;
     }
     if (seat->drag != nullptr) {

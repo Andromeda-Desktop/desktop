@@ -176,6 +176,10 @@ namespace andromeda {
     void handleOutputLayoutChange();
     // A client holds the pointer still and reads raw motion.
     [[nodiscard]] bool pointerLocked() const;
+    // A client holds the pointer still or keeps it in a region.
+    [[nodiscard]] bool pointerConstrained() const { return m_activeConstraint != nullptr; }
+    // Re-resolve pointer focus against the surface under the cursor.
+    void refreshPointerFocus();
     [[nodiscard]] wlr_xcursor_manager* xcursorManager() const { return m_xcursorManager; }
     [[nodiscard]] bool isPassthrough() const;
     [[nodiscard]] bool canCaptureInput() const;
@@ -448,8 +452,6 @@ namespace andromeda {
     [[nodiscard]] bool pointerFocusPinned() const;
     // The pointer would land on a different surface or position than the focused client last saw.
     [[nodiscard]] bool pointerContentsStale(const wlr_surface* surface, double sx, double sy) const;
-    // Re-resolve pointer focus against the surface under the cursor.
-    void refreshPointerFocus();
     // Points the title bar hover (and the maximize dwell) at the frame part under the cursor.
     std::optional<SsdFrameHit> syncSsdHover(bool fade = true);
     void applyClientCursor();

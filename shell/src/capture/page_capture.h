@@ -1,16 +1,20 @@
 #pragma once
 
+#include "capture/area_scroller.h"
 #include "capture/capture_bar.h"
 #include "capture/capture_session_owner.h"
 #include "capture/page_preview.h"
+#include "capture/page_scroller.h"
 #include "capture/page_stitcher.h"
 #include "capture/page_view.h"
 #include "capture/screencopy_capture.h"
+#include "core/timer_manager.h"
 
 #include <functional>
 #include <memory>
 #include <string>
 #include <variant>
+#include <vector>
 
 class RenderContext;
 struct wl_callback;
@@ -75,6 +79,12 @@ namespace capture {
     void ask(ScreencopyCapture::When when);
     void arrived(std::optional<ScreencopyImage> image, const std::string& error);
     void stitched(Added added);
+    // The hint's button: the page starts to scroll by itself, or stops.
+    void toggleScrolling();
+    // What the planner asked for.
+    void perform(const std::vector<page_scroller::Action>& actions);
+    void settled();
+    void showScrolling();
     void join();
     void failed(std::string reason);
     void end(PageResult result);
@@ -99,6 +109,13 @@ namespace capture {
     // As m_stitcher; null without surfaces.
     std::shared_ptr<PagePreview> m_preview;
     std::unique_ptr<PageView> m_view;
+    page_scroller::PageScroller m_scroller;
+    // Lives while the page scrolls by itself.
+    std::unique_ptr<AreaScroller> m_wheel;
+    Timer m_quiet;
+    // The timer ran out while the worker had a picture.
+    bool m_quietDue = false;
+    bool m_pageEnd = false;
     wl_callback* m_fence = nullptr;
     std::string m_failure;
     std::shared_ptr<int> m_alive = std::make_shared<int>(0);

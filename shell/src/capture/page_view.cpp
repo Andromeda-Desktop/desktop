@@ -125,6 +125,7 @@ namespace capture {
     m_dim->setPrepareFrameCallback([this](bool, bool) { prepareDim(); });
     m_hint->setPrepareFrameCallback([this](bool, bool) { prepareHint(); });
     m_panel->setPrepareFrameCallback([this](bool, bool) { preparePanel(); });
+    m_hint->setAnimationManager(&m_hintAnimations);
     m_panel->setAnimationManager(&m_animations);
     for (LayerSurface* surface : {m_dim.get(), m_hint.get(), m_panel.get()}) {
       if (!surface->initialize(output)) {
@@ -133,7 +134,7 @@ namespace capture {
       }
       surface->setShownInCaptures(false);
     }
-    // The pointer and the wheel go to the page.
+    // The pointer and the wheel go to the page; of the hint only its button takes them.
     m_dim->setInputRegion({});
     m_hint->setInputRegion({});
     m_focusConn = m_wayland.keyboardFocusChanged().connect([this](wl_surface* surface, bool entered) {
@@ -145,7 +146,9 @@ namespace capture {
 
   PageView::~PageView() {
     m_input.setSceneRoot(nullptr);
+    m_hintInput.setSceneRoot(nullptr);
     m_animations.cancelAll();
+    m_hintAnimations.cancelAll();
   }
 
   std::unique_ptr<LayerSurface> PageView::open(const LogicalRect& rect, std::uint32_t anchor) {
@@ -358,20 +361,64 @@ namespace capture {
               .out = &m_text,
               .fontSize = Tokens::typeFootnote.size * s,
               .color = colorSpecFromRole(ColorRole::Label1),
-              .maxWidth = width - (2.0F * Tokens::spaceP16 + Tokens::spaceP8 + Tokens::sizeSymbolInline) * s,
               .maxLines = 1,
           })
       );
+      const float button = Tokens::componentCapturePageButton * s;
+      auto scroll = ui::button({
+          .out = &m_button,
+          .fontSize = Tokens::typeFootnote.size * s,
+          .controlHeight = button,
+          .variant = ButtonVariant::Secondary,
+          .minHeight = button,
+          .paddingH = Tokens::componentCapturePageButtonPadding * s,
+          .radius = Style::scaledRadius(button * 0.5F),
+          .height = button,
+          .onClick = [this] { act(m_callbacks.scroll); },
+      });
+      scroll->label()->setFontWeight(FontWeight::SemiBold);
+      row->addChild(std::move(scroll));
       m_hintRoot->addChild(std::move(row));
+      m_hintRoot->setAnimationManager(&m_hintAnimations);
+      m_hintInput.setSceneRoot(m_hintRoot.get());
+      m_hintInput.setCursorShapeCallback([this](std::uint32_t serial, CursorShape shape) {
+        m_wayland.setCursorShape(serial, std::to_underlying(shape));
+      });
       m_hint->setSceneRoot(m_hintRoot.get());
     }
-    const char* key = m_notice == Notice::Lost ? "capture.whole-page.lost"
-        : m_notice == Notice::Full             ? "capture.whole-page.full"
-                                               : "capture.whole-page.scroll";
+    const bool running = m_scrolling == Scrolling::Running;
+    const bool hasButton = m_scrolling != Scrolling::Unavailable && m_notice != Notice::Full;
+    const char* key = running               ? "capture.whole-page.scrolling"
+        : m_scrolling == Scrolling::PageEnd ? "capture.whole-page.page-end"
+        : m_notice == Notice::Lost          ? "capture.whole-page.lost"
+        : m_notice == Notice::Full          ? "capture.whole-page.full"
+                                            : "capture.whole-page.scroll";
     const std::string text = i18n::tr(key);
+    float taken = (2.0F * Tokens::spaceP16 + Tokens::spaceP8 + Tokens::sizeSymbolInline) * s;
+    m_button->setVisible(hasButton);
+    if (hasButton) {
+      const std::string label = i18n::tr(running ? "capture.whole-page.stop" : "capture.whole-page.scroll-itself");
+      m_button->setText(label);
+      m_button->setAccessible({.role = AccessibleRole::Button, .name = label, .actionName = "press"});
+      m_button->layout(renderer);
+      taken += m_button->width() + Tokens::spaceP8 * s;
+    }
+    m_text->setMaxWidth(std::max(1.0F, width - taken));
     m_text->setText(text);
     m_hintRoot->setAccessible({.role = AccessibleRole::Panel, .name = text});
     m_hintRoot->layout(renderer);
+    m_buttonRect = {};
+    if (hasButton) {
+      float x = 0.0F;
+      float y = 0.0F;
+      Node::absolutePosition(m_button, x, y);
+      m_buttonRect = {.x = px(x), .y = px(y), .width = px(m_button->width()), .height = px(m_button->height())};
+      m_hint->setInputRegion({{m_buttonRect.x, m_buttonRect.y, m_buttonRect.width, m_buttonRect.height}});
+      m_buttonRect.x += m_layout.hint.x;
+      m_buttonRect.y += m_layout.hint.y;
+    } else {
+      m_hint->setInputRegion({});
+    }
     showGlass(*m_hint, *m_hintRoot, *m_hintFill, Style::scaledRadius(height * 0.5F), glass::Role::Notice);
   }
 
@@ -389,6 +436,16 @@ namespace capture {
     }
   }
 
+  void PageView::setScrolling(Scrolling scrolling) {
+    if (std::exchange(m_scrolling, scrolling) != scrolling) {
+      m_hint->requestLayout();
+    }
+  }
+
+  page_scroller::Point PageView::scrollPoint() const {
+    return page_scroller::scrollPoint(m_area, m_layout.panel, m_buttonRect);
+  }
+
   void PageView::act(std::function<void()> action) { DeferredCall::callLaterIfAlive(m_alive, std::move(action)); }
 
   bool PageView::ownsSurface(const wl_surface* surface) const noexcept {
@@ -397,31 +454,36 @@ namespace capture {
   }
 
   bool PageView::onPointerEvent(const PointerEvent& event) {
-    if (event.surface != m_panel.get()) {
+    const bool onPanel = event.surface == m_panel.get();
+    if (!onPanel && event.surface != m_hint.get()) {
       return false;
     }
+    InputDispatcher& input = onPanel ? m_input : m_hintInput;
     const auto sx = static_cast<float>(event.sx);
     const auto sy = static_cast<float>(event.sy);
     switch (event.type) {
     case PointerEvent::Type::Enter:
       // From here a click gives the panel the keyboard.
-      m_panel->setKeyboardInteractivity(LayerShellKeyboard::OnDemand);
-      m_input.pointerEnter(sx, sy, event.serial);
+      if (onPanel) {
+        m_panel->setKeyboardInteractivity(LayerShellKeyboard::OnDemand);
+      }
+      input.pointerEnter(sx, sy, event.serial);
       break;
     case PointerEvent::Type::Leave:
-      m_input.pointerLeave();
+      input.pointerLeave();
       break;
     case PointerEvent::Type::Motion:
-      m_input.pointerMotion(sx, sy, event.serial);
+      input.pointerMotion(sx, sy, event.serial);
       break;
     case PointerEvent::Type::Button:
-      (void)m_input.pointerButton(sx, sy, event.button, event.pressed, event.serial, event.time, event.touch);
+      (void)input.pointerButton(sx, sy, event.button, event.pressed, event.serial, event.time, event.touch);
       break;
     case PointerEvent::Type::Axis:
       break;
     }
-    if (m_panelRoot != nullptr && (m_panelRoot->paintDirty() || m_panelRoot->layoutDirty())) {
-      m_panel->requestRedraw();
+    const Node* root = onPanel ? m_panelRoot.get() : m_hintRoot.get();
+    if (root != nullptr && (root->paintDirty() || root->layoutDirty())) {
+      (onPanel ? m_panel : m_hint)->requestRedraw();
     }
     return true;
   }

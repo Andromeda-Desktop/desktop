@@ -956,7 +956,9 @@ _noctalia_source_paths = [
   'src/capture/capture_preview.cpp',
   'src/capture/capture_preview_ui.cpp',
   'src/capture/page_stitcher.cpp',
+  'src/capture/area_scroller.cpp',
   'src/capture/page_capture.cpp',
+  'src/capture/page_scroller.cpp',
   'src/capture/page_preview.cpp',
   'src/capture/page_view.cpp',
   'src/capture/capture_overlay.cpp',
@@ -1826,6 +1828,13 @@ if build_tests
     override_options: ['b_ndebug=false'],
   )
   test('page_stitcher', page_stitcher_test_exe)
+
+  page_scroller_test_exe = executable('page_scroller_test',
+    sources: files('tests/page_scroller_test.cpp', 'src/capture/page_scroller.cpp'),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false'],
+  )
+  test('page_scroller', page_scroller_test_exe)
 
   recording_state_test_exe = executable('recording_state_test',
     sources: files('tests/recording_state_test.cpp', 'src/capture/recording_state.cpp'),

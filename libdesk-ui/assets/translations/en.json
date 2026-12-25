@@ -481,7 +481,11 @@
       "done": "Done",
       "full": "The page is as long as it can be",
       "lost": "Scroll back a little",
+      "page-end": "End of the page",
       "scroll": "Scroll the page",
+      "scroll-itself": "Scroll by itself",
+      "scrolling": "Scrolling…",
+      "stop": "Stop",
       "title": "Whole page"
     },
     "window": "Window"
