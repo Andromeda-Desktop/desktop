@@ -19,6 +19,8 @@ public:
   [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
 
   bool activate(const LauncherResult& result) override;
+  // Searches for `query` in the browser. `activationToken` brings it to the front; empty: the shell asks for one.
+  bool search(const std::string& query, const std::string& activationToken);
   [[nodiscard]] std::vector<LauncherAction> actions(const LauncherResult& result) const override;
   LauncherActionOutcome runAction(const LauncherResult& result, std::string_view actionId) override;
 

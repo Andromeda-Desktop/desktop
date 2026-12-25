@@ -73,27 +73,27 @@ namespace andromeda {
     };
   }
 
-  wlr_texture* drawMirrorFrame(
-      wlr_render_pass* pass, wlr_renderer* renderer, wlr_buffer* frame, wl_output_transform sourceTransform,
-      int targetWidth, int targetHeight, wl_output_transform targetTransform
+  void drawMirrorFrame(
+      wlr_render_pass* pass, wlr_texture* frame, wl_output_transform sourceTransform, int targetWidth,
+      int targetHeight, wl_output_transform targetTransform
   ) {
     wlr_render_rect_options background{};
     background.box = {.x = 0, .y = 0, .width = targetWidth, .height = targetHeight};
     background.color = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
     wlr_render_pass_add_rect(pass, &background);
-    wlr_texture* texture = wlr_texture_from_buffer(renderer, frame);
-    if (texture == nullptr) {
-      return nullptr;
+    if (frame == nullptr) {
+      return;
     }
-    const MirrorPlacement placement =
-        mirrorPlacement(frame->width, frame->height, sourceTransform, targetWidth, targetHeight, targetTransform);
+    const MirrorPlacement placement = mirrorPlacement(
+        static_cast<int>(frame->width), static_cast<int>(frame->height), sourceTransform, targetWidth, targetHeight,
+        targetTransform
+    );
     wlr_render_texture_options image{};
-    image.texture = texture;
+    image.texture = frame;
     image.dst_box = placement.dst;
     image.transform = placement.transform;
     image.filter_mode = WLR_SCALE_FILTER_BILINEAR;
     wlr_render_pass_add_texture(pass, &image);
-    return texture;
   }
 
   bool renderMirrorFrame(
@@ -104,8 +104,9 @@ namespace andromeda {
     if (pass == nullptr) {
       return false;
     }
-    wlr_texture* texture =
-        drawMirrorFrame(pass, renderer, frame, sourceTransform, target->width, target->height, target->transform);
+    // The mirror shows the screen, not what captures of the screen read.
+    wlr_texture* texture = fx_texture_from_buffer_as_shown(renderer, frame);
+    drawMirrorFrame(pass, texture, sourceTransform, target->width, target->height, target->transform);
     const bool ok = wlr_render_pass_submit(pass);
     if (texture != nullptr) {
       wlr_texture_destroy(texture);

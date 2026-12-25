@@ -823,6 +823,7 @@ namespace andromeda {
     m_tiledSizeRequest.reset();
     m_layoutPresentationHeld = false;
     cancelPositionAnimation();
+    dropLift();
     m_ssdFrame.reset();
     m_decoration.setBordersEnabled(false);
     m_decoration.hideEffects();
@@ -1127,7 +1128,8 @@ namespace andromeda {
       const bool tiledEdges = wantTiled || config().appearance.preferNoCsd;
       setTiledState(tiledEdges ? WLR_EDGE_TOP | WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT : 0);
 
-      const wlr_box usable = openingUsableArea(targetOutput);
+      const wlr_box usable =
+          openingUsableArea(targetOutput, !wantTiled && !wantFullscreen && !wantMaximized && !wantMaximizeToEdges);
       constexpr int kConfigureBoundsSince = 4; // xdg-shell configure_bounds; wlroots asserts the version
       if (!wantFullscreen && m_toplevel != nullptr && wl_resource_get_version(m_toplevel->resource) >= kConfigureBoundsSince) {
         wlr_xdg_toplevel_set_bounds(m_toplevel, usable.width, usable.height);

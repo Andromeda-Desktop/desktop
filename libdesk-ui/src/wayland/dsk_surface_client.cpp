@@ -44,6 +44,7 @@ const dsk_surface_v1_listener DskSurfaceClient::kListener = {
     .document_observer = handleDocumentObserver,
     .document_placement = handleDocumentPlacement,
     .ink = handleInk,
+    .moving = handleMoving,
     .glass_mask_ink = handleGlassMaskInk,
 };
 
@@ -162,6 +163,15 @@ bool DskSurfaceClient::setSecure(bool secure) {
     return false;
   }
   dsk_surface_v1_set_secure(m_surface, secure ? 1U : 0U);
+  noteUncommitted(m_wlSurface);
+  return true;
+}
+
+bool DskSurfaceClient::setCaptureExcluded(bool excluded) {
+  if (dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_SET_CAPTURE_EXCLUDED_SINCE_VERSION) {
+    return false;
+  }
+  dsk_surface_v1_set_capture_excluded(m_surface, excluded ? 1U : 0U);
   noteUncommitted(m_wlSurface);
   return true;
 }
@@ -506,6 +516,13 @@ void DskSurfaceClient::handlePresence(void* data, dsk_surface_v1* /*surface*/, u
   auto* self = static_cast<DskSurfaceClient*>(data);
   if (self->m_onPresence) {
     self->m_onPresence(presence);
+  }
+}
+
+void DskSurfaceClient::handleMoving(void* data, dsk_surface_v1* /*surface*/, uint32_t moving) {
+  auto* self = static_cast<DskSurfaceClient*>(data);
+  if (self->m_onMoving) {
+    self->m_onMoving(moving != 0);
   }
 }
 

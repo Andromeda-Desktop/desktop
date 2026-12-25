@@ -28,7 +28,6 @@
   },
   "bar": {
     "screenshot": {
-      "choose-display": "Kies display",
       "fullscreen": "Volledig scherm",
       "region": "Kies regio"
     },
@@ -2234,10 +2233,6 @@
         "screenshot-filename-pattern": {
           "description": "strftime-patroon zonder extensie (.png wordt toegevoegd); gebruik %s voor unix epoch",
           "label": "Bestandsnaampatroon"
-        },
-        "screenshot-freeze-screen": {
-          "description": "Leg het bureaublad vast vóór de regioselectie zodat bewegende inhoud stilstaat",
-          "label": "Scherm bevriezen"
         },
         "screenshot-pipe-command": {
           "label": "Pipe-opdracht",

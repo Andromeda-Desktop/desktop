@@ -1,5 +1,6 @@
 #pragma once
 
+#include "files/tag_colors.h"
 #include "tags.h"
 
 #include <cstdint>
@@ -45,7 +46,9 @@ public:
   void done();
 
   // Finder's colours, then grey.
-  static constexpr std::uint32_t kColors[] = {0xd93025, 0xe46b2c, 0xe6c229, 0x1a7f37, 0x5147e5, 0x8a4fd8, 0x8e8e93};
+  static constexpr std::uint32_t kColors[] = {desk::kTagColors[0], desk::kTagColors[1], desk::kTagColors[2],
+                                              desk::kTagColors[3], desk::kTagColors[4], desk::kTagColors[5],
+                                              0x8e8e93};
 
 private:
   [[nodiscard]] std::unique_ptr<Node> buildRow(std::size_t index, float s);

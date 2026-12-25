@@ -17,6 +17,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "wayland/glass_surface.h"
+#include "wayland/hyprland/popup_grab_host.h"
 
 #include <algorithm>
 #include <cmath>
@@ -39,11 +40,12 @@ PersistentPanelHost::~PersistentPanelHost() {
 }
 
 void PersistentPanelHost::initialize(
-    CompositorPlatform& platform, ConfigService* config, RenderContext* renderContext
+    CompositorPlatform& platform, ConfigService* config, RenderContext* renderContext, PopupGrabHost& grab
 ) {
   m_platform = &platform;
   m_config = config;
   m_renderContext = renderContext;
+  m_grab = &grab;
 }
 
 void PersistentPanelHost::registerPanel(const std::string& id, std::unique_ptr<Panel> content) {
@@ -262,6 +264,7 @@ void PersistentPanelHost::open(const std::string& id, wl_output* output, std::st
       {InputRect{instance->insetX, instance->insetY, static_cast<int>(panelWidth), static_cast<int>(panelHeight)}}
   );
   instance->surface->requestRedraw();
+  m_grab->registerPopupSurface(instance->surface->wlSurface());
 
   m_instances.push_back(std::move(instance));
   kLog.debug("opened \"{}\"", id);
@@ -297,6 +300,7 @@ void PersistentPanelHost::destroyInstance(std::vector<std::unique_ptr<Instance>>
   instance->bgNode = nullptr;
   instance->shadowNode = nullptr;
   instance->sceneRoot.reset();
+  m_grab->unregisterPopupSurface(instance->surface->wlSurface());
   instance->surface.reset();
   if (m_platform != nullptr) {
     m_platform->stopKeyRepeat();

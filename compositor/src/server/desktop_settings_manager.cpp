@@ -205,6 +205,17 @@ namespace andromeda {
     accept(resource, SettingsCommits::LayerRequest{.layer = std::string(layer), .key = keyText, .value = *parsed.value});
   }
 
+  void DesktopSettingsManager::write(std::string_view key, std::string_view value) {
+    const ManagedSettingParse parsed = parseManagedSetting(key, value);
+    if (!parsed.value) {
+      wlr_log(WLR_ERROR, "settings: %s", parsed.error.c_str());
+      return;
+    }
+    // No owner: nobody waits for a `failed`, and no disconnect drops it.
+    m_commits.apply(nullptr, SettingsCommits::SetRequest{.key = std::string(key), .value = *parsed.value});
+    scheduleApply();
+  }
+
   void DesktopSettingsManager::accept(wl_resource* resource, SettingsCommits::Request request) {
     if (wl_resource_get_version(resource) >= kCommitVersion) {
       m_commits.queue(resource, std::move(request));
@@ -300,7 +311,7 @@ namespace andromeda {
     const std::filesystem::path file = managedSettingsFile(configRootPath());
     for (const auto& [savedChord, savedAction] : documentKeybinds(readGeneratedFile(file))) {
       Keybind saved;
-      if (savedChord != chord && parseChord(savedChord, saved) && sameChord(saved, parsed)) {
+      if (savedChord != chord && parseChord(savedChord, saved) && sameChord(saved, parsed, m_server.modKey())) {
         saveManagedKeybind(file, savedChord, {});
       }
     }
@@ -335,8 +346,8 @@ namespace andromeda {
         (action == kUnboundAction ? unbound : saved).push_back(std::move(bind));
       }
     }
-    const auto in = [](const std::vector<Keybind>& binds, const Keybind& bind) {
-      return std::ranges::any_of(binds, [&](const Keybind& other) { return sameChord(other, bind); });
+    const auto in = [mod = m_server.modKey()](const std::vector<Keybind>& binds, const Keybind& bind) {
+      return std::ranges::any_of(binds, [&](const Keybind& other) { return sameChord(other, bind, mod); });
     };
     for (const Keybind& bind : config().keybinds) {
       const std::string chord = formatChord(bind);

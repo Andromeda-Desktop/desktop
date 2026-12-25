@@ -34,7 +34,9 @@ The packaged starting configuration ([`examples/config.toml`](https://github.com
 | Mod+Q                  | Close the focused window                    |
 | Mod+Escape             | Quit (asks for confirmation)                |
 | Mod+F1                 | Cycle window focus                          |
-| Mod+H/J/K/L or arrows  | Focus adjacent window                       |
+| Mod+arrows, Mod+H/K    | Focus adjacent window (H left, K up)        |
+| Mod+J                  | Quick capture: a note line from anywhere    |
+| Mod+L                  | Lock the screen                             |
 | Mod+Shift+arrows       | Move column left/right or window up/down    |
 | Mod+Comma              | Consume left                                |
 | Mod+Shift+Period       | Consume right                               |
@@ -45,6 +47,8 @@ The packaged starting configuration ([`examples/config.toml`](https://github.com
 | Mod+P                  | Toggle pin for the focused window           |
 | Mod+W                  | Toggle tabs for the focused column          |
 | Mod+O                  | Toggle the overview                         |
+| Mod+Alt+8              | Turn Zoom on or off                         |
+| Mod+Alt+= / Mod+Alt+-  | Zoom in or out                              |
 | Mod+1..9               | Switch workspace on focused monitor         |
 | Mod+Shift+1..9         | Move focused window to workspace and follow |
 
@@ -61,6 +65,8 @@ Change the launcher and terminal commands under `[keybinds]` if you use another 
 | `Super`, `Logo`, or `Win` |                                                                       |
 
 Bare keys such as `XF86AudioMute` are also valid.
+
+Two spellings of the same keys are one chord across layers: where `Mod` is Super, your `"Super+J"` replaces a shipped, included or earlier `"Mod+J"`, and `"none"` removes it.
 
 A modifier can be bound by itself:
 

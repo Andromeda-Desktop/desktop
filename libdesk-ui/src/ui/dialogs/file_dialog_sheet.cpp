@@ -5,6 +5,7 @@
 #include "core/input/key_modifiers.h"
 #include "core/input/keybind_matcher.h"
 #include "i18n/i18n.h"
+#include "render/core/render_styles.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
 #include "ui/builders.h"
@@ -43,6 +44,41 @@ namespace {
     std::ranges::transform(s, s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return s;
   }
+
+  // The title keeps its width while the header's tools fold for it, down to the view switch and the search circle.
+  class HeaderRow final : public Flex {
+  public:
+    Label* title = nullptr;
+    Node* accessory = nullptr;
+    float accessoryMin = 0.0F;
+
+  protected:
+    void doLayout(Renderer& renderer) override {
+      fit(renderer, width());
+      Flex::doLayout(renderer);
+    }
+    void doArrange(Renderer& renderer, const LayoutRect& rect) override {
+      fit(renderer, rect.width);
+      Flex::doArrange(renderer, rect);
+    }
+
+  private:
+    void fit(Renderer& renderer, float width) {
+      if (title == nullptr || accessory == nullptr || width <= 0.0F) {
+        return;
+      }
+      float room = width
+          - paddingLeft()
+          - paddingRight()
+          - gap() * static_cast<float>(std::max<std::size_t>(1, children().size()) - 1);
+      for (const auto& child : children()) {
+        if (child.get() != title && child.get() != accessory) {
+          room -= child->measure(renderer, {}).width;
+        }
+      }
+      title->setMaxWidth(std::max(1.0F, room - accessoryMin));
+    }
+  };
 } // namespace
 
 DirectoryWatcher& FileDialogSheet::watcher() {
@@ -100,12 +136,18 @@ void FileDialogSheet::create() {
   auto root = ui::row({.align = FlexAlign::Stretch});
   auto sidebar = ui::column({.align = FlexAlign::Stretch, .fill = colorSpecFromRole(ColorRole::SolidThin),
                              .clipChildren = true, .width = kSidebar * s});
+  sidebar->setRadii(Radii(m_cardRadius, 0.0F, 0.0F, m_cardRadius));
   sidebar->addChild(m_browser->buildSidebar(kSidebar * s));
   root->addChild(std::move(sidebar));
   root->addChild(ui::separator({.orientation = SeparatorOrientation::VerticalRule}));
 
   auto main = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
-  auto header = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s, .paddingH = Tokens::spaceP8 * s, .height = kHeader * s});
+  auto header = std::make_unique<HeaderRow>();
+  header->setDirection(FlexDirection::Horizontal);
+  header->setAlign(FlexAlign::Center);
+  header->setGap(Tokens::spaceP12 * s);
+  header->setPadding(0.0F, Tokens::spaceP8 * s);
+  header->setSize(0.0F, kHeader * s);
   std::size_t slot = 0;
   for (const auto& [glyph, back] : {std::pair{"chevron-left", true}, std::pair{"chevron-right", false}}) {
     header->addChild(ui::button({
@@ -126,9 +168,15 @@ void FileDialogSheet::create() {
       .color = colorSpecFromRole(ColorRole::Label1),
       .maxLines = 1,
       .ellipsize = TextEllipsize::Middle,
-      .flexGrow = 1.0F,
   }));
-  header->addChild(m_browser->buildHeaderAccessory());
+  auto accessory = m_browser->buildHeaderAccessory();
+  accessory->setFlexGrow(1.0F);
+  header->title = m_title;
+  header->accessory = accessory.get();
+  if (const auto* tools = dynamic_cast<const Flex*>(accessory.get()); tools != nullptr) {
+    header->accessoryMin = tools->minWidth();
+  }
+  header->addChild(std::move(accessory));
   main->addChild(std::move(header));
   main->addChild(m_browser->buildContent());
 
@@ -148,9 +196,26 @@ void FileDialogSheet::create() {
         .onSubmit = [this](const std::string&) { submit(); },
     }));
   }
+  if (m_options.mode == FileDialogMode::Open && !m_options.chooseFolderLabel.empty()) {
+    footer->addChild(ui::button({
+        .text = m_options.chooseFolderLabel,
+        .fontSize = Style::fontSizeBody * s,
+        .controlHeight = Style::controlHeight * s,
+        .variant = ButtonVariant::Secondary,
+        .onClick = [this] {
+          DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
+            if (!alive.expired()) {
+              chooseFolder();
+            }
+          });
+        },
+    }));
+  }
   footer->addChild(ui::spacer());
   footer->addChild(ui::button({
       .text = i18n::tr("common.actions.cancel"),
+      .fontSize = Style::fontSizeBody * s,
+      .controlHeight = Style::controlHeight * s,
       .variant = ButtonVariant::Secondary,
       .minWidth = 92.0F * s,
       .onClick =
@@ -168,6 +233,8 @@ void FileDialogSheet::create() {
   footer->addChild(ui::button({
       .out = &m_ok,
       .text = okText,
+      .fontSize = Style::fontSizeBody * s,
+      .controlHeight = Style::controlHeight * s,
       .variant = ButtonVariant::Primary,
       .minWidth = 92.0F * s,
       .onClick =
@@ -180,6 +247,22 @@ void FileDialogSheet::create() {
           },
   }));
   main->addChild(ui::separator({}));
+  // Its own line: the footer has no room for it beside the name field.
+  if (m_options.confirmReplace) {
+    auto notice = ui::row({.out = &m_notice, .align = FlexAlign::Center, .paddingH = Style::spaceMd * s,
+                           .visible = false});
+    notice->addChild(ui::label({
+        .out = &m_noticeText,
+        .fontSize = Style::fontSizeBody * s,
+        .color = colorSpecFromRole(ColorRole::Label1),
+        .maxLines = 2,
+        .textAlign = TextAlign::End,
+        .ellipsize = TextEllipsize::Middle,
+        .flexGrow = 1.0F,
+    }));
+    notice->setMinHeight(Style::controlHeight * s);
+    main->addChild(std::move(notice));
+  }
   main->addChild(std::move(footer));
   root->addChild(std::move(main));
 
@@ -201,6 +284,9 @@ void FileDialogSheet::onClose() {
   m_title = nullptr;
   m_name = nullptr;
   m_ok = nullptr;
+  m_notice = nullptr;
+  m_noticeText = nullptr;
+  m_askedToReplace.clear();
   m_nav = {};
   m_rootPtr = nullptr;
 }
@@ -282,8 +368,14 @@ void FileDialogSheet::submit() {
     if (name.empty() || name.find('/') != std::string::npos || name == "." || name == "..") {
       return;
     }
+    const fs::path target = saveTarget();
+    if (m_options.confirmReplace && target != m_askedToReplace && fs::exists(target, ec)) {
+      m_askedToReplace = target;
+      updateControls();
+      return;
+    }
     FileDialog::setLastBrowsedDirectory(m_browser->location());
-    m_host->accept(m_browser->location() / name);
+    m_host->accept(target);
     return;
   }
   case FileDialogMode::SelectFolder:
@@ -292,6 +384,29 @@ void FileDialogSheet::submit() {
                                                                                     : m_browser->location());
     return;
   }
+}
+
+fs::path FileDialogSheet::saveTarget() const {
+  fs::path target = m_browser->location() / (m_name != nullptr ? m_name->value() : std::string());
+  if (m_options.confirmReplace && !m_options.extensions.empty()) {
+    const std::string& wanted = m_options.extensions.front();
+    if (lower(target.extension().string()) != lower(wanted)) {
+      target += wanted;
+    }
+  }
+  return target;
+}
+
+void FileDialogSheet::chooseFolder() {
+  if (m_host == nullptr || m_browser == nullptr) {
+    return;
+  }
+  std::error_code ec;
+  const auto selected = m_browser->selectedPaths();
+  FileDialog::setLastBrowsedDirectory(m_browser->location());
+  m_host->accept(
+      selected.size() == 1 && fs::is_directory(selected.front(), ec) ? selected.front() : m_browser->location()
+  );
 }
 
 void FileDialogSheet::updateControls() {
@@ -321,6 +436,14 @@ void FileDialogSheet::updateControls() {
     if (rows.size() == 1 && !rows.front()->isDir) {
       m_name->setValue(rows.front()->displayName());
     }
+  }
+  if (m_notice != nullptr && m_ok != nullptr && m_name != nullptr) {
+    const bool asking = !m_askedToReplace.empty() && m_askedToReplace == saveTarget();
+    m_notice->setVisible(asking);
+    m_noticeText->setText(
+        asking ? i18n::tr("ui.dialogs.file.exists", "name", m_askedToReplace.filename().string()) : std::string{}
+    );
+    m_ok->setText(asking ? i18n::tr("ui.dialogs.file.actions.replace") : std::string("Save"));
   }
   if (m_host != nullptr) {
     m_host->requestLayout();

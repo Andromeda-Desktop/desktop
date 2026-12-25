@@ -324,13 +324,13 @@ namespace andromeda {
     return nullptr;
   }
 
-  wlr_box Server::usableAreaAt(double lx, double ly) const {
+  wlr_box Server::usableAreaAt(double lx, double ly, bool floats) const {
     wlr_output* output = wlr_output_layout_output_at(m_outputLayout, lx, ly);
     if (output == nullptr) {
       output = preferredOutput();
     }
     if (Output* out = outputFromWlr(output)) {
-      wlr_box usable = out->usableArea();
+      wlr_box usable = floats ? out->floatingArea() : out->usableArea();
       if (usable.width > 0 && usable.height > 0) {
         return usable;
       }

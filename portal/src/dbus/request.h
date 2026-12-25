@@ -34,7 +34,8 @@ namespace xdpu {
   public:
     using CloseHandler = std::function<void()>;
 
-    Request(sdbus::IConnection& connection, std::string path, CloseHandler closeHandler);
+    // `owner` is the unique bus name that may close the request besides the frontend; empty for the frontend alone.
+    Request(sdbus::IConnection& connection, std::string path, CloseHandler closeHandler, std::string owner = {});
     ~Request();
 
     Request(const Request&) = delete;

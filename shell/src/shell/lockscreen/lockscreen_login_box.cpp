@@ -393,6 +393,40 @@ namespace lockscreen_login_box {
     clampRadiusSetting(settings, kInputRadiusKey);
   }
 
+  namespace {
+
+    DesktopWidgetState madeWidget(const std::string& outputKey, float screenWidth, float screenHeight) {
+      DesktopWidgetState widget;
+      widget.id = widgetIdForOutput(outputKey);
+      widget.type = std::string(kWidgetType);
+      widget.outputName = outputKey;
+      widget.placementWidth = screenWidth;
+      widget.placementHeight = screenHeight;
+      applyAllDefaultSettings(widget.settings);
+      const LoginBoxStyle style = resolveStyle(widget.settings);
+      const bool showInfo = styleShowsInfoExtras(style);
+      defaultPanelCenter(
+          screenWidth, screenHeight, widget.cx, widget.cy, style.layout, style.showSessionButtons, showInfo
+      );
+      defaultPanelSize(
+          screenWidth, widget.boxWidth, widget.boxHeight, style.layout, style.showSessionButtons, showInfo
+      );
+      return widget;
+    }
+
+  } // namespace
+
+  bool isAsMade(const DesktopWidgetState& widget) {
+    if (!isLoginBoxWidget(widget) || widget.placementWidth <= 0.0F || widget.placementHeight <= 0.0F) {
+      return false;
+    }
+    DesktopWidgetState made = madeWidget(widget.outputName, widget.placementWidth, widget.placementHeight);
+    // The panel's height follows the release, never the user, so only its bottom edge counts.
+    made.cy += (made.boxHeight - widget.boxHeight) * 0.5F;
+    made.boxHeight = widget.boxHeight;
+    return widget == made;
+  }
+
   void ensureWidgets(std::vector<DesktopWidgetState>& widgets, std::span<const WaylandOutput> outputs) {
     std::unordered_set<std::string> loginBoxSelectors;
     std::erase_if(widgets, [&](const DesktopWidgetState& widget) {
@@ -449,29 +483,14 @@ namespace lockscreen_login_box {
         continue;
       }
 
-      DesktopWidgetState widget;
-      const std::string baseId = widgetIdForOutput(outputKey);
-      widget.id = baseId;
+      DesktopWidgetState widget = madeWidget(
+          outputKey, desktop_widgets::outputLogicalWidth(output), desktop_widgets::outputLogicalHeight(output)
+      );
+      const std::string baseId = widget.id;
       for (std::size_t suffix = 2; std::ranges::find(widgets, widget.id, &DesktopWidgetState::id) != widgets.end();
            ++suffix) {
         widget.id = std::format("{}-{}", baseId, suffix);
       }
-      widget.type = std::string(kWidgetType);
-      widget.outputName = outputKey;
-      widget.rotationRad = 0.0F;
-      widget.enabled = true;
-      const float screenWidth = desktop_widgets::outputLogicalWidth(output);
-      applyDefaultSettings(widget.settings, desktop_settings::DesktopWidgetSettingsScope::Widget);
-      applyDefaultSettings(widget.settings, desktop_settings::DesktopWidgetSettingsScope::Background);
-      const LoginBoxStyle style = resolveStyle(widget.settings);
-      const bool showInfo = styleShowsInfoExtras(style);
-      defaultPanelCenter(
-          screenWidth, desktop_widgets::outputLogicalHeight(output), widget.cx, widget.cy, style.layout,
-          style.showSessionButtons, showInfo
-      );
-      defaultPanelSize(
-          screenWidth, widget.boxWidth, widget.boxHeight, style.layout, style.showSessionButtons, showInfo
-      );
       widgets.push_back(std::move(widget));
     }
 

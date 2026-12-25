@@ -31,6 +31,30 @@ namespace noctalia::config {
     constexpr int kDesktopLayoutBarsMigrationVersion = 26;
     constexpr int kPluginSourcesMigrationVersion = 27;
     constexpr int kLockedScreenOffMigrationVersion = 28;
+    constexpr int kKeyboardOpenMigrationVersion = 29;
+
+    // on_screen_keyboard.open_on_touch (true | false) became open (touch | never).
+    constexpr std::string_view kKeyboardOpenMessage = "open_on_touch is now open = \"never\", \"touch\" or \"click\"";
+
+    template <typename OnChanged>
+    void migrateKeyboardOpen(toml::table& root, OnChanged&& onChanged) {
+      auto* keyboard = root["on_screen_keyboard"].as_table();
+      const auto onTouch = keyboard != nullptr ? (*keyboard)["open_on_touch"].value<bool>() : std::nullopt;
+      if (!onTouch.has_value()) {
+        return;
+      }
+      if (!keyboard->contains("open")) {
+        keyboard->insert("open", *onTouch ? "touch" : "never");
+      }
+      keyboard->erase("open_on_touch");
+      onChanged();
+    }
+
+    void migrateKeyboardOpenSidecar(toml::table& root, const toml::table&, schema::Diagnostics& diag) {
+      migrateKeyboardOpen(root, [&diag] {
+        diag.warn("on_screen_keyboard.open_on_touch", std::string(kKeyboardOpenMessage));
+      });
+    }
 
     // lockscreen.style (ryoku | classic) became lockscreen.theme (ryoku | andromeda). keepRyokuWhenUnset writes ryoku
     // when neither key is set, for installs from before the theme key.
@@ -837,6 +861,11 @@ namespace noctalia::config {
             .summary = "idle: the saved built-in screen-off rules turn the screen off after 30 s on a locked session",
             .apply = migrateLockedScreenOff,
         },
+        ConfigMigration{
+            .toVersion = kKeyboardOpenMigrationVersion,
+            .summary = "on_screen_keyboard: open_on_touch (true | false) is now open (never | touch | click)",
+            .apply = migrateKeyboardOpenSidecar,
+        },
     };
     return migrations;
   }
@@ -933,6 +962,13 @@ namespace noctalia::config {
           .migrationVersion = kAccentSourceMigrationVersion,
           .path = "theme.accent_source",
           .message = std::string(kAccentSourceMessage),
+      });
+    });
+    migrateKeyboardOpen(root, [&issues] {
+      issues.push_back({
+          .migrationVersion = kKeyboardOpenMigrationVersion,
+          .path = "on_screen_keyboard.open_on_touch",
+          .message = std::string(kKeyboardOpenMessage),
       });
     });
     if (eraseLegacyShellAnimation(root)) {

@@ -124,6 +124,8 @@ struct BarInstance {
   bool peeking = false;
   // Hidden by the bar-hide command or by a full-screen overlay until shown again.
   bool forcedHidden = false;
+  // The keyboard is in this bar.
+  bool keyboardHeld = false;
   // Look transition (shell/chrome_transition.h): this instance's record, the offset toward its own edge that it
   // arrives from and leaves to, and the wait before it arrives.
   shell::ChromeTransition::Id transitionId = 0;

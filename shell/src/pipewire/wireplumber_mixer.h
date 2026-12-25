@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <poll.h>
 #include <string_view>
 #include <vector>
@@ -40,6 +41,13 @@ public:
   using DefaultRequest = AudioDefaultRequests::Request;
   void setDefaultNode(DefaultRequest request);
   void cancelDefaultNode(std::string_view mediaClass);
+
+  // WirePlumber's own mono switch for the sound cards' outputs (setting node.features.audio.mono), which it saves
+  // and applies to outputs that appear later. Empty while WirePlumber is not there; a write is dropped then. The
+  // callback fires when the value changes, whoever changed it.
+  [[nodiscard]] std::optional<bool> monoAudio() const;
+  void setMonoAudio(bool mono);
+  void setMonoChangeCallback(std::function<void()> callback);
 
   [[nodiscard]] int pollTimeoutMs() const override;
   void dispatch(const std::vector<pollfd>& fds, std::size_t startIdx) override;

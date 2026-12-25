@@ -157,10 +157,10 @@ void fx_renderer_upload_pending_textures(struct fx_renderer* renderer);
 bool fx_renderer_trim_shm_slots(struct fx_renderer* renderer, int64_t now_ms, int64_t idle_ms);
 void fx_renderer_drain_shm_pool(struct fx_renderer* renderer);
 // On xe each GPU submit locks every imported dma-buf of the context, so a client that holds its buffer lock stalls
-// our frames. Each client buffer unused for `idle_ms` (hidden windows, idle swapchain buffers) is copied into a shadow
-// texture and then loses its import, so drawing it again never locks the client's buffer. Without budget room the
-// import is dropped with no shadow and made again on the next draw. Returns true while an import is in use or a copy
-// is in flight.
+// our frames. Each client buffer unused for `idle_ms` loses its import. One that a texture still shows (hidden windows)
+// is first copied into a shadow texture, so drawing it again never locks the client's buffer; that texture then owns
+// the shadow and releases the buffer. A released buffer (idle swapchain buffers) or one without budget room gets no
+// shadow and is imported again on its next draw. Returns true while an import is in use or a copy is in flight.
 bool fx_renderer_trim_client_imports(struct fx_renderer* renderer, int64_t now_ms, int64_t idle_ms);
 #define FX_CLIENT_IMPORT_IDLE_MS 2000
 // A full-screen 2880x1800 window is 20.7 MB; over the budget an idle import is dropped without a shadow.
@@ -209,6 +209,7 @@ struct fx_texture {
   uint32_t drm_format;           // for mutable textures only, used to interpret upload data
   struct fx_framebuffer* buffer; // for DMA-BUF imports only
   struct wlr_buffer* locked_buffer;
+  size_t shadow_bytes; // tex is a shadow copy this texture owns, its client buffer already released
 
   // Large shm buffers rotate through up to FX_SHM_SLOTS linear staging buffers
   // the GPU samples in place (fx_texture.c struct shm_staging). A slot the
@@ -294,7 +295,7 @@ struct fx_renderer {
   struct fx_render_thread* render_thread;
   // Null until fx_renderer_warm_programs.
   struct program_warmup* warmup;
-  // Sum of fx_framebuffer.shadow_bytes, at most FX_SHADOW_BUDGET_BYTES.
+  // Sum of the shadow_bytes of buffers and textures, at most FX_SHADOW_BUDGET_BYTES.
   size_t shadow_bytes;
   // Set around an output frame's build: its submits wait for fx_renderer_kick. Other passes submit before returning.
   bool defer_submits;

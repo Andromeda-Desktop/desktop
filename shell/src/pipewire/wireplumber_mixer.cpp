@@ -20,6 +20,9 @@ namespace {
   // wp_mixer_api_volume_scale_enum: SCALE_LINEAR = 0, SCALE_CUBIC = 1. Cubic makes the
   // "volume" value match what pavucontrol displays, so we pass our perceptual value directly.
   constexpr int kScaleCubic = 1;
+
+  constexpr const char* kSettingsMetadata = "sm-settings";
+  constexpr const char* kMonoSetting = "node.features.audio.mono";
 } // namespace
 
 struct WirePlumberMixer::Impl {
@@ -29,7 +32,12 @@ struct WirePlumberMixer::Impl {
   WpObjectManager* nodesOm = nullptr; // mirrors the daemon's nodes, for id -> media.class/node.name
   WpPlugin* mixer = nullptr;          // mixer-api: volume/mute
   WpPlugin* defaultNodes = nullptr;   // default-nodes-api: default sink/source selection
-  bool ready = false;                 // mixer-api active (gates volume/mute)
+  WpObjectManager* settingsOm = nullptr; // finds WirePlumber's settings, again after it restarts
+  WpSettings* settings = nullptr;
+  guintptr monoSubscription = 0;
+  bool settingsReady = false;
+  std::function<void()> monoCb;
+  bool ready = false;                // mixer-api active (gates volume/mute)
   bool defaultNodesReady = false;     // default-nodes-api active (gates default-device changes)
   bool disconnectPending = false;
   GSource* reconnectSource = nullptr;
@@ -127,6 +135,15 @@ struct WirePlumberMixer::Impl {
     g_signal_connect(nodesOm, "objects-changed", G_CALLBACK(&Impl::onNodesChanged), this);
     wp_core_install_object_manager(core, nodesOm);
 
+    settingsOm = wp_object_manager_new();
+    wp_object_manager_add_interest(
+        settingsOm, WP_TYPE_METADATA, WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "metadata.name", "=s", kSettingsMetadata,
+        nullptr
+    );
+    g_signal_connect(settingsOm, "object-added", G_CALLBACK(&Impl::onSettingsAdded), this);
+    g_signal_connect(settingsOm, "object-removed", G_CALLBACK(&Impl::onSettingsRemoved), this);
+    wp_core_install_object_manager(core, settingsOm);
+
     kLog.info("connected; loading mixer-api / default-nodes-api modules");
     wp_core_load_component(
         core, "libwireplumber-module-mixer-api", "module", nullptr, nullptr, cancellable, &Impl::onMixerLoaded, this
@@ -169,6 +186,11 @@ struct WirePlumberMixer::Impl {
     if (nodesOm != nullptr) {
       g_object_unref(nodesOm);
       nodesOm = nullptr;
+    }
+    dropSettings();
+    if (settingsOm != nullptr) {
+      g_object_unref(settingsOm);
+      settingsOm = nullptr;
     }
     if (core != nullptr) {
       if (coreDisconnectedHandler != 0) {
@@ -226,7 +248,87 @@ struct WirePlumberMixer::Impl {
   void handleDisconnect() {
     kLog.warn("PipeWire connection lost; device volume control will reconnect");
     resetSession(true);
+    notifyMono();
     scheduleReconnect();
+  }
+
+  void notifyMono() {
+    if (monoCb) {
+      monoCb();
+    }
+  }
+
+  void dropSettings() {
+    settingsReady = false;
+    if (settings == nullptr) {
+      return;
+    }
+    if (monoSubscription != 0) {
+      wp_settings_unsubscribe(settings, monoSubscription);
+      monoSubscription = 0;
+    }
+    g_object_unref(settings);
+    settings = nullptr;
+  }
+
+  static void onSettingsAdded(WpObjectManager*, gpointer /*metadata*/, gpointer data) noexcept {
+    auto* self = static_cast<Impl*>(data);
+    self->dropSettings();
+    self->settings = wp_settings_new(self->core, kSettingsMetadata);
+    wp_object_activate(
+        WP_OBJECT(self->settings), WP_OBJECT_FEATURES_ALL, self->cancellable, &Impl::onSettingsActivated, self
+    );
+  }
+
+  static void onSettingsRemoved(WpObjectManager*, gpointer /*metadata*/, gpointer data) noexcept {
+    auto* self = static_cast<Impl*>(data);
+    self->dropSettings();
+    self->notifyMono();
+  }
+
+  static void onSettingsActivated(GObject* source, GAsyncResult* res, gpointer data) noexcept {
+    auto* self = static_cast<Impl*>(data);
+    GError* err = nullptr;
+    const gboolean activated = wp_object_activate_finish(WP_OBJECT(source), res, &err);
+    if (source != G_OBJECT(self->settings)) {
+      g_clear_error(&err);
+      return;
+    }
+    if (activated == FALSE) {
+      kLog.warn("WirePlumber settings unavailable: {}", err != nullptr ? err->message : "unknown");
+      g_clear_error(&err);
+      return;
+    }
+    self->settingsReady = true;
+    self->monoSubscription = wp_settings_subscribe(self->settings, kMonoSetting, &Impl::onMonoChanged, self);
+    self->notifyMono();
+  }
+
+  static void onMonoChanged(WpSettings*, const gchar*, WpSpaJson*, gpointer data) noexcept {
+    static_cast<Impl*>(data)->notifyMono();
+  }
+
+  [[nodiscard]] std::optional<bool> monoAudio() const {
+    if (!settingsReady) {
+      return std::nullopt;
+    }
+    g_autoptr(WpSpaJson) value = wp_settings_get(settings, kMonoSetting);
+    gboolean mono = FALSE;
+    if (value == nullptr || !wp_spa_json_parse_boolean(value, &mono)) {
+      return std::nullopt;
+    }
+    return mono != FALSE;
+  }
+
+  void requestMono(bool mono) {
+    if (!settingsReady) {
+      return;
+    }
+    g_autoptr(WpSpaJson) value = wp_spa_json_new_boolean(mono ? TRUE : FALSE);
+    if (!wp_settings_set(settings, kMonoSetting, value) || !wp_settings_save(settings, kMonoSetting)) {
+      kLog.warn("WirePlumber did not take the mono setting");
+    }
+    g_main_context_wakeup(context);
   }
 
   static void onNodesChanged(WpObjectManager*, gpointer data) noexcept {
@@ -600,6 +702,12 @@ void WirePlumberMixer::setDefaultNode(DefaultRequest request) { m_impl->requestD
 void WirePlumberMixer::cancelDefaultNode(std::string_view mediaClass) { m_impl->cancelDefault(mediaClass); }
 
 void WirePlumberMixer::setChangeCallback(ChangeCallback callback) { m_impl->changeCb = std::move(callback); }
+
+std::optional<bool> WirePlumberMixer::monoAudio() const { return m_impl->monoAudio(); }
+
+void WirePlumberMixer::setMonoAudio(bool mono) { m_impl->requestMono(mono); }
+
+void WirePlumberMixer::setMonoChangeCallback(std::function<void()> callback) { m_impl->monoCb = std::move(callback); }
 
 int WirePlumberMixer::pollTimeoutMs() const {
   // WpCore's async connect/load/activate makes GLib vote 0 ("dispatch now") in a burst, which

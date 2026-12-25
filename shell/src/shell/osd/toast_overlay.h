@@ -23,6 +23,9 @@ class Node;
 class RenderContext;
 class WaylandConnection;
 
+// The Undo capsule of a notice: a toast and an OSD show the same one.
+[[nodiscard]] std::unique_ptr<Button> makeUndoButton(Button** out, float scale, std::function<void()> onClick);
+
 // A short notice in a glass capsule centred above the output bottom (concept C s-toast): it opens with scale .92 -> 1
 // and a fade, stays component.toast.timeout_ms, then fades out. A new toast while one shows replaces its text and
 // restarts the timeout; a toast during the fade-out fades back in.

@@ -37,6 +37,7 @@ enum class ColorRole : std::uint8_t {
   Lens,
   LensEdge,
   Warning,
+  WarningText,
   Success,
   SliderFill,
   OnSliderFill,
@@ -68,7 +69,7 @@ struct ColorRoleToken {
   std::string_view token;
 };
 
-inline constexpr std::array<ColorRoleToken, 43> kColorRoleTokens = {{
+inline constexpr std::array<ColorRoleToken, 44> kColorRoleTokens = {{
     {ColorRole::Label1, "label_1"},
     {ColorRole::Label2, "label_2"},
     {ColorRole::Fill1, "fill_1"},
@@ -90,6 +91,7 @@ inline constexpr std::array<ColorRoleToken, 43> kColorRoleTokens = {{
     {ColorRole::Lens, "lens"},
     {ColorRole::LensEdge, "lens_edge"},
     {ColorRole::Warning, "warning"},
+    {ColorRole::WarningText, "warning_text"},
     {ColorRole::Success, "success"},
     {ColorRole::SliderFill, "slider_fill"},
     {ColorRole::OnSliderFill, "on_slider_fill"},
@@ -164,6 +166,7 @@ struct Palette {
   Color lens;
   Color lensEdge;
   Color warning;
+  Color warningText;
   Color success;
   Color sliderFill;
   Color onSliderFill;

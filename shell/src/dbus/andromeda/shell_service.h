@@ -8,6 +8,7 @@
 #include "shell/lockscreen/lock_notice_groups.h"
 
 #include <sdbus-c++/sdbus-c++.h>
+#include <string>
 #include <vector>
 
 class SessionBus;
@@ -18,11 +19,19 @@ class NotificationManager;
 // PropertiesChanged; ScreenOff and ScreenOn(), with the read-only ScreenOff (every output off) and PropertiesChanged;
 // LockFromPhone(). For the `noctalia lock` process: LockNotices (read-only, the
 // unseen notification groups the lock screen shows, no content; lock_notice_wire.h), with PropertiesChanged.
+// For the Viewer: SearchWeb(s text, s activation_token) and ReadText(s) on text selected in a picture or a document.
 class AndromedaShellService {
 public:
+  // What SearchWeb and ReadText hand their text to; each returns false when that cannot be done now.
+  struct TextActions {
+    // An empty token: the caller has none.
+    std::function<bool(const std::string& text, const std::string& activationToken)> searchWeb;
+    std::function<bool(const std::string& text)> readText;
+  };
+
   AndromedaShellService(
       SessionBus& bus, NotificationManager& notifications, CalculatorService& calculator, std::function<bool(bool on)> setScreenPower,
-      std::function<bool()> screenIsOff, std::function<bool()> lockFromPhone
+      std::function<bool()> screenIsOff, std::function<bool()> lockFromPhone, TextActions textActions
   );
   ~AndromedaShellService();
   AndromedaShellService(const AndromedaShellService&) = delete;
@@ -41,6 +50,8 @@ private:
     std::shared_ptr<sdbus::Result<desk_calc::wire::Output>> reply;
   };
 
+  // Throws unless the Viewer sent the call and the text is neither blank nor longer than the method takes.
+  void useText(const std::string& text, bool tooLong, const std::function<bool(const std::string&)>& use);
   [[nodiscard]] bool isCalculatorClient() const;
   void calculatorOwnerChanged(const std::string& owner);
   void evaluateCalculation(sdbus::Result<desk_calc::wire::Output>&& reply, const desk_calc::wire::Input& input);
@@ -48,6 +59,8 @@ private:
       const desk_calc::wire::Input& input);
   void cancelCalculation(std::uint64_t sequence);
 
+  SessionBus& m_bus;
+  TextActions m_textActions;
   NotificationManager& m_notifications;
   CalculatorService& m_calculator;
   NameOwnerWatch m_calculatorWatch;

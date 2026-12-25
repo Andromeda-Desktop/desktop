@@ -95,14 +95,14 @@ void ConfigFile::load() {
   m_changed.emit();
 }
 
-void ConfigFile::write(std::string text) {
+void ConfigFile::write(std::string text, std::function<void(bool ok)> done) {
   if (m_path.empty()) {
     m_text = std::move(text);
     m_exists = true;
     return;
   }
   ++m_pendingWrites;
-  andromeda::writeFileAsync(m_path, text, {}, [this, alive = std::weak_ptr<void>(m_alive)](bool ok) {
+  andromeda::writeFileAsync(m_path, text, {}, [this, alive = std::weak_ptr<void>(m_alive), done = std::move(done)](bool ok) {
     if (alive.expired()) {
       return;
     }
@@ -112,6 +112,9 @@ void ConfigFile::write(std::string text) {
     // The file is final only after the last pending write: reconcile with what reached the disk.
     if (--m_pendingWrites == 0) {
       load();
+    }
+    if (done) {
+      done(ok);
     }
   });
   m_text = std::move(text);

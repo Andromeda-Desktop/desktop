@@ -232,6 +232,15 @@ void main() {
         }
         eglDestroySurface(m_display, m_surface);
         m_surface = EGL_NO_SURFACE;
+        // Mesa's context frees a destroyed surface's buffers only when it is made current again.
+        if (const EGLContext context = eglGetCurrentContext(); context != EGL_NO_CONTEXT) {
+          const EGLSurface draw = eglGetCurrentSurface(EGL_DRAW);
+          const EGLSurface read = eglGetCurrentSurface(EGL_READ);
+          if (eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE
+              || eglMakeCurrent(m_display, draw, read, context) != EGL_TRUE) {
+            kLog.warn("eglMakeCurrent after surface destroy failed ({})", eglErrorDetail(eglGetError()));
+          }
+        }
       }
 
       m_window.reset();
@@ -836,6 +845,18 @@ void GlesRenderBackend::endLayer() {
   }
 }
 
+void GlesRenderBackend::forgetLastTarget() {
+  GlesFramebuffer pixel;
+  if (!makeCurrentNoSurface() || !pixel.create(m_textureManager, 1, 1)) {
+    return;
+  }
+  pixel.bind();
+  glDisable(GL_SCISSOR_TEST);
+  glClear(GL_COLOR_BUFFER_BIT);
+  glFlush();
+  GlesFramebuffer::bindDefault();
+}
+
 void GlesRenderBackend::releaseLayer() {
   if (!m_layerReturn) {
     m_layer.reset();
@@ -883,6 +904,33 @@ void GlesRenderBackend::setBlendMode(RenderBlendMode mode) {
     break;
   }
   m_blendMode = mode;
+}
+
+std::unique_ptr<RenderPictureRead> GlesRenderBackend::readPicture(
+    const picture::Layout& layout, std::span<const picture::Source> sources, std::span<const TextureId> textures
+) {
+  if (!canReadPictures() || layout.width <= 0 || layout.height <= 0 || layout.width > maxTextureSize()
+      || layout.height > maxTextureSize()) {
+    return nullptr;
+  }
+  auto read = m_pictureReader.read(layout, sources, textures);
+  // The reader sets the viewport, the blending and the scissor test on its own.
+  m_viewportValid = false;
+  m_blendMode.reset();
+  m_scissorEnabled = false;
+  m_scissorValid = false;
+  return read;
+}
+
+bool GlesRenderBackend::canReadPictures() {
+  // Pixel buffers and buffer mapping come with GLES 3.
+  return makeCurrentNoSurface() && glesMajorVersion() >= 3;
+}
+
+void GlesRenderBackend::preparePictureRead() {
+  if (canReadPictures()) {
+    (void)m_pictureReader.prepare();
+  }
 }
 
 int GlesRenderBackend::maxTextureSize() {
@@ -1300,6 +1348,7 @@ void GlesRenderBackend::destroyGpuObjects() {
   m_blurProgram.destroy();
   m_fullscreenTextureProgram.destroy();
   m_fullscreenTintProgram.destroy();
+  m_pictureReader.destroy();
   m_textureManager.cleanup();
 }
 
@@ -1331,6 +1380,7 @@ void GlesRenderBackend::abandonGpuObjects() noexcept {
   m_blurProgram.abandon();
   m_fullscreenTextureProgram.abandon();
   m_fullscreenTintProgram.abandon();
+  m_pictureReader.abandon();
 }
 
 void GlesRenderBackend::cleanup() {

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <filesystem>
 #include <chrono>
 #include <map>
@@ -83,14 +84,26 @@ SoftwareUpdateService::SoftwareUpdateService(SessionBus& session, SystemBus* sys
           }
           // The helper exited (crash, kill) while our upgrade ran: no Finished will come.
           if (m_run.state() == RunState::Running) {
-            m_run.stopped(false);
+            const bool install = m_run.runningScope() == UpdateScope::Install;
+            auto next = m_run.stopped(false);
             m_resultMessage = "the update service stopped";
             m_resultFailure = {.name = {}, .message = m_resultMessage};
             notify();
+            if (install) {
+              installEvent(SoftwareInstallEvent::Kind::Failed, m_resultFailure);
+            }
+            startHelper(std::move(next));
           }
           releaseWaiters();
         }
     );
+    m_helper->uponSignal("NotFound")
+        .onInterface(kHelperName)
+        .call([this](const std::vector<std::string>& names) {
+          if (m_install && m_run.runningScope() == UpdateScope::Install) {
+            m_install->notFound = names;
+          }
+        });
     m_helper->uponSignal("Progress")
         .onInterface(kHelperName)
         .call([this](const std::string& stage, int percent, const std::string& package) {
@@ -111,14 +124,26 @@ SoftwareUpdateService::SoftwareUpdateService(SessionBus& session, SystemBus* sys
           m_tonight = false;
           m_resultMessage = message;
           m_resultFailure = {.name = {}, .message = message};
-          m_choice = Choice{.questions = questions, .andromeda = andromeda};
           m_lastAndromeda = andromeda;
           m_run.runSeen();
+          const bool install = m_run.runningScope() == UpdateScope::Install && m_install.has_value();
+          m_choice = Choice{.questions = questions, .andromeda = andromeda, .install = install};
+          if (install) {
+            m_install->questions = questions;
+          }
           auto next = m_run.finished(ok, !questions.empty());
           // Debian packages write /run/reboot-required from their maintainer scripts; Arch has no such file.
           if (ok &&
               (std::ranges::any_of(targets, needsRestart) || std::filesystem::exists("/run/reboot-required"))) {
             m_restartNeeded = true;
+          }
+          if (install) {
+            installEvent(
+                !questions.empty() ? SoftwareInstallEvent::Kind::Asks
+                    : ok           ? SoftwareInstallEvent::Kind::Done
+                                   : SoftwareInstallEvent::Kind::Failed,
+                m_resultFailure
+            );
           }
           if (next) {
             startHelper(std::move(next));
@@ -431,10 +456,165 @@ void SoftwareUpdateService::upgradeAndromeda() {
 }
 
 void SoftwareUpdateService::acceptAndUpgrade() {
-  if (m_helper != nullptr && m_run.state() == RunState::NeedsChoice) {
-    startHelper(m_run.request(
-        {.scope = m_choice.andromeda ? UpdateScope::Andromeda : UpdateScope::All, .accepted = m_choice.questions}
-    ));
+  if (m_helper == nullptr || m_run.state() != RunState::NeedsChoice) {
+    return;
+  }
+  if (m_choice.install && m_install) {
+    acceptInstall();
+    return;
+  }
+  startHelper(m_run.request(
+      {.scope = m_choice.andromeda ? UpdateScope::Andromeda : UpdateScope::All, .accepted = m_choice.questions}
+  ));
+}
+
+void SoftwareUpdateService::install(
+    std::vector<std::string> packages, std::function<void(const SoftwareInstallEvent&)> listener
+) {
+  m_install = Install{.packages = packages, .listener = std::move(listener), .notFound = {}, .questions = {}};
+  if (m_helper == nullptr) {
+    installEvent(SoftwareInstallEvent::Kind::Failed, {.name = "org.freedesktop.DBus.Error.ServiceUnknown"});
+    return;
+  }
+  startHelper(m_run.request({.scope = UpdateScope::Install, .accepted = {}, .packages = std::move(packages)}));
+  notify();
+}
+
+void SoftwareUpdateService::acceptInstall() {
+  if (m_helper == nullptr || !m_install || m_install->questions.empty()) {
+    return;
+  }
+  UpdateRequest request{
+      .scope = UpdateScope::Install,
+      .accepted = std::exchange(m_install->questions, {}),
+      .packages = m_install->packages,
+  };
+  installEvent(SoftwareInstallEvent::Kind::Resumed);
+  startHelper(m_run.request(std::move(request)));
+  notify();
+}
+
+void SoftwareUpdateService::dropInstall() {
+  m_install.reset();
+  m_run.unqueueInstall();
+  if (m_choice.install && m_run.state() == RunState::NeedsChoice) {
+    m_run.dismiss();
+    m_resultMessage.clear();
+    m_choice = {};
+  }
+  notify();
+}
+
+void SoftwareUpdateService::installEvent(SoftwareInstallEvent::Kind kind, SoftwareUpdateError error) {
+  if (!m_install) {
+    return;
+  }
+  SoftwareInstallEvent event{.kind = kind, .error = std::move(error), .notFound = m_install->notFound};
+  auto listener = m_install->listener;
+  if (kind == SoftwareInstallEvent::Kind::Done || kind == SoftwareInstallEvent::Kind::Failed) {
+    m_install.reset();
+  }
+  // Deferred: a listener may start the next install.
+  DeferredCall::callLater([listener = std::move(listener), event = std::move(event)] { listener(event); });
+}
+
+struct SoftwareUpdateService::Flatpaks {
+  std::vector<std::string> ids;
+  // The next app; empty before the remote is there.
+  std::optional<std::size_t> next;
+  std::function<void(std::size_t, std::size_t)> progress;
+  std::function<void(FlatpakResult)> done;
+  FlatpakResult result;
+  std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>>(false);
+};
+
+void SoftwareUpdateService::installFlatpaks(
+    std::vector<std::string> ids, std::function<void(std::size_t index, std::size_t total)> progress,
+    std::function<void(FlatpakResult)> done
+) {
+  cancelFlatpaks();
+  m_flatpaks = std::make_shared<Flatpaks>();
+  m_flatpaks->ids = std::move(ids);
+  m_flatpaks->progress = std::move(progress);
+  m_flatpaks->done = std::move(done);
+  runFlatpak(m_flatpaks);
+}
+
+void SoftwareUpdateService::cancelFlatpaks() {
+  if (auto run = std::exchange(m_flatpaks, nullptr)) {
+    run->cancel->store(true);
+  }
+}
+
+void SoftwareUpdateService::runFlatpak(std::shared_ptr<Flatpaks> run) {
+  const std::weak_ptr<int> alive = m_lifetimeToken;
+  const auto finish = [this](const std::shared_ptr<Flatpaks>& finished) {
+    m_flatpaks.reset();
+    finished->done(std::move(finished->result));
+    check();
+  };
+  if (run->next == run->ids.size()) {
+    DeferredCall::callLater([this, alive, run, finish] {
+      if (!alive.expired() && !run->cancel->load()) {
+        finish(run);
+      }
+    });
+    return;
+  }
+  std::vector<std::string> args{"flatpak"};
+  if (!run->next.has_value()) {
+    args.insert(
+        args.end(),
+        {"remote-add", "--user", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"}
+    );
+  } else {
+    // After "--" an app's name is never read as an option.
+    args.insert(args.end(), {"install", "--user", "--noninteractive", "-y", "--", "flathub", run->ids[*run->next]});
+    if (run->progress) {
+      run->progress(*run->next, run->ids.size());
+    }
+  }
+  const bool started = process::runAsync(
+      args,
+      process::RunCallbacks{
+          .onExit =
+              [this, alive, run, finish](process::RunResult result) {
+                DeferredCall::callLater([this, alive, run, finish, result = std::move(result)] {
+                  if (alive.expired() || run->cancel->load()) {
+                    return;
+                  }
+                  std::string_view text = result.err.empty() ? result.out : result.err;
+                  if (!result && run->next.has_value() && text.contains("Nothing matches")) {
+                    run->result.notFound.push_back(run->ids[*run->next]);
+                  } else if (!result) {
+                    while (!text.empty() && text.back() == '\n') {
+                      text.remove_suffix(1);
+                    }
+                    run->result.error = result.timedOut || text.empty()
+                        ? std::string("flatpak failed")
+                        : std::string(text.substr(text.rfind('\n') + 1));
+                    finish(run);
+                    return;
+                  }
+                  run->next = run->next.has_value() ? *run->next + 1 : 0;
+                  runFlatpak(run);
+                });
+              },
+      },
+      process::RunOptions{
+          .timeout = std::chrono::minutes(30),
+          .maxOutputBytes = 16 * 1024,
+          .cancel = run->cancel,
+          .env = {{.name = "LC_ALL", .value = "C"}},
+      }
+  );
+  if (!started) {
+    run->result.error = "flatpak could not start";
+    DeferredCall::callLater([this, alive, run, finish] {
+      if (!alive.expired() && !run->cancel->load()) {
+        finish(run);
+      }
+    });
   }
 }
 
@@ -442,7 +622,11 @@ void SoftwareUpdateService::startHelper(std::optional<UpdateRequest> request) {
   if (!request) {
     return;
   }
+  const bool install = request->scope == UpdateScope::Install;
   m_lastAndromeda = request->scope == UpdateScope::Andromeda;
+  if (install && m_install) {
+    m_install->notFound.clear();
+  }
   m_stage.clear();
   m_stagePackage.clear();
   m_percent = 0;
@@ -450,21 +634,29 @@ void SoftwareUpdateService::startHelper(std::optional<UpdateRequest> request) {
   m_choice = {};
   notify();
   const std::weak_ptr<int> alive = m_lifetimeToken;
-  const auto stopped = [this](const sdbus::Error& error) {
+  const auto stopped = [this, install](const sdbus::Error& error) {
     const bool cancelled = service_notice::cancelled(error.getName());
-    m_run.stopped(cancelled);
+    auto next = m_run.stopped(cancelled);
     m_resultMessage = cancelled ? std::string() : service_notice::failureReason(error.getName(), error.getMessage());
     m_resultFailure = {.name = error.getName(), .message = error.getMessage()};
     notify();
+    if (install) {
+      installEvent(SoftwareInstallEvent::Kind::Failed, m_resultFailure);
+    }
+    startHelper(std::move(next));
   };
   try {
     // The reply comes after the polkit prompt; progress and the result follow as signals.
     const bool andromeda = request->scope == UpdateScope::Andromeda;
-    const char* method =
-        !request->accepted.empty() ? "UpgradeAccepting" : (andromeda ? "UpgradeAndromeda" : "Upgrade");
+    const char* method = install           ? "Install"
+        : !request->accepted.empty() ? "UpgradeAccepting"
+        : andromeda                  ? "UpgradeAndromeda"
+                                     : "Upgrade";
     auto call = m_helper->callMethodAsync(method);
     call.onInterface(kHelperName);
-    if (!request->accepted.empty()) {
+    if (install) {
+      call.withArguments(request->packages, request->accepted);
+    } else if (!request->accepted.empty()) {
       call.withArguments(andromeda, request->accepted);
     } else if (!andromeda) {
       call.withArguments(false);

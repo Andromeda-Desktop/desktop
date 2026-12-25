@@ -7,11 +7,11 @@
 
 namespace andromeda {
 
-  // What a client connection may bind among the privileged globals (capture, input injection, window lists, output
-  // control, the shell and lock protocols), decided once per connection from its binary. The clipboard managers are
-  // not among them: see dataControlAllowed.
-  // Hygiene, not a boundary: a same-uid process can defeat any identity; sandboxed clients never get a grant.
-  enum class Grant : uint8_t { None, Shell, Greeter, Portal, Link, User, Test };
+  // What a client connection may bind among the privileged globals (capture, the input method, input injection, window
+  // lists, output control, the shell and lock protocols), decided once per connection from its binary. The clipboard
+  // managers are not among them: see dataControlAllowed. Hygiene, not a boundary: a same-uid process can defeat any
+  // identity; sandboxed clients never get a grant.
+  enum class Grant : uint8_t { None, Shell, Greeter, Portal, Link, InputMethod, User, Test };
 
   [[nodiscard]] bool privilegedGlobal(std::string_view interface);
 

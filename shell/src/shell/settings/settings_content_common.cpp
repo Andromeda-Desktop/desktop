@@ -19,10 +19,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <vector>
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <ranges>
 #include <utility>
 
 namespace settings {
@@ -441,10 +443,12 @@ namespace settings {
     case SettingsSection::TextScale:
     case SettingsSection::Motion:
     case SettingsSection::Screenshot:
+    case SettingsSection::TextInPictures:
     case SettingsSection::Shell:
     case SettingsSection::Shortcuts:
     case SettingsSection::System:
     case SettingsSection::Power:
+    case SettingsSection::Setup:
     case SettingsSection::Hooks:
     case SettingsSection::Windows:
     case SettingsSection::WindowStyle:
@@ -458,6 +462,13 @@ namespace settings {
     case SettingsSection::Language:
     case SettingsSection::DefaultApps:
     case SettingsSection::Devices:
+    case SettingsSection::Accessibility:
+    case SettingsSection::KeyboardHelp:
+    case SettingsSection::HoverClick:
+    case SettingsSection::Zoom:
+    case SettingsSection::ReadAloud:
+    case SettingsSection::LiveCaptions:
+    case SettingsSection::VoiceTyping:
       return false;
     }
     return false;
@@ -483,10 +494,12 @@ namespace settings {
     case SettingsSection::TextScale:
     case SettingsSection::Motion:
     case SettingsSection::Screenshot:
+    case SettingsSection::TextInPictures:
     case SettingsSection::Shell:
     case SettingsSection::Shortcuts:
     case SettingsSection::System:
     case SettingsSection::Power:
+    case SettingsSection::Setup:
     case SettingsSection::Hooks:
     case SettingsSection::Windows:
     case SettingsSection::WindowStyle:
@@ -500,6 +513,13 @@ namespace settings {
     case SettingsSection::Language:
     case SettingsSection::DefaultApps:
     case SettingsSection::Devices:
+    case SettingsSection::Accessibility:
+    case SettingsSection::KeyboardHelp:
+    case SettingsSection::HoverClick:
+    case SettingsSection::Zoom:
+    case SettingsSection::ReadAloud:
+    case SettingsSection::LiveCaptions:
+    case SettingsSection::VoiceTyping:
       return {};
     }
     return {};
@@ -593,7 +613,42 @@ namespace settings {
     return StringUtils::formatFixedDotDecimal(value, 2);
   }
 
+  std::string formatSliderText(double value, bool integerValue, const std::string& suffix) {
+    if (suffix == kTimesSuffix) {
+      return i18n::tr("settings.accessibility.times", "value", std::format("{}", std::round(value * 100.0) / 100.0));
+    }
+    // A fraction or factor without a unit reads as a percentage; the stored number is unchanged.
+    if (!integerValue && suffix.empty()) {
+      return std::format("{} %", std::llround(value * 100.0));
+    }
+    return formatSliderValue(value, integerValue) + (suffix.empty() ? std::string{} : " " + suffix);
+  }
+
   std::optional<double> parseDoubleInput(std::string_view text) { return StringUtils::parseDotDecimal<double>(text); }
+
+  std::string shortcutFor(const SettingsControl& compositor, std::string_view action) {
+    const auto bind = std::ranges::find(compositor.keybinds(), action, &CompositorKeybind::action);
+    if (bind == compositor.keybinds().end()) {
+      return {};
+    }
+    std::string mod = compositor.value("general.mod_key");
+    std::string shown;
+    for (const auto part : std::views::split(std::string_view(bind->chord), '+')) {
+      std::string key(part.begin(), part.end());
+      const std::string name = StringUtils::toLower(key);
+      if (name == "mod") {
+        key = mod.empty() ? "Super" : mod;
+      } else if (name == "equal") {
+        key = "=";
+      } else if (name == "minus") {
+        key = "−";
+      } else if (key.size() == 1) {
+        key[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(key[0])));
+      }
+      shown += shown.empty() ? key : "+" + key;
+    }
+    return shown;
+  }
 
   std::vector<SelectOption> sessionActionKindOptions() {
     return {

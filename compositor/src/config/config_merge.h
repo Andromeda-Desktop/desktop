@@ -28,5 +28,8 @@ namespace andromeda::configmerge {
 
   [[nodiscard]] MergeResult mergeWithIncludes(const std::filesystem::path& rootFile);
   void deepMerge(toml::table& base, toml::table&& overlay);
+  // Removes from `base` the [keybinds] chords `overlay` spells another way ("Super+t" over "Mod+T"), before a merge.
+  // `general.mod_key` of `including`, the file that pulls both in, decides over theirs.
+  void dropRespelledKeybinds(toml::table& base, const toml::table& overlay, const toml::table& including = {});
 
 } // namespace andromeda::configmerge

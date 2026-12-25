@@ -62,6 +62,8 @@ public:
   // The one dsk_surface_v1 of this surface (a second is a protocol error), made on first use; it feeds presence().
   // Null without our compositor or before createWlSurface.
   DskSurfaceClient* dsk();
+  // Whether screenshots, recordings and shared screens show this surface; they do until told otherwise.
+  void setShownInCaptures(bool shown);
   // A dsk request (surface, shape or tracker) waits for this surface's next commit; the next render commits it even
   // with no new pixels.
   void noteUncommittedState() noexcept { m_uncommittedState = true; }

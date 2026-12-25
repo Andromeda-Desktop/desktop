@@ -19,6 +19,7 @@ class CompositorPlatform;
 class ConfigService;
 class Node;
 class Panel;
+class PopupGrabHost;
 class RenderContext;
 struct KeyboardEvent;
 struct PointerEvent;
@@ -42,7 +43,9 @@ public:
   PersistentPanelHost(const PersistentPanelHost&) = delete;
   PersistentPanelHost& operator=(const PersistentPanelHost&) = delete;
 
-  void initialize(CompositorPlatform& platform, ConfigService* config, RenderContext* renderContext);
+  // `grab` learns the surfaces: a click on one of them does not dismiss the panel that holds the focus grab.
+  void
+  initialize(CompositorPlatform& platform, ConfigService* config, RenderContext* renderContext, PopupGrabHost& grab);
 
   void registerPanel(const std::string& id, std::unique_ptr<Panel> content);
   void unregisterPanel(const std::string& id);
@@ -103,6 +106,7 @@ private:
   CompositorPlatform* m_platform = nullptr;
   ConfigService* m_config = nullptr;
   RenderContext* m_renderContext = nullptr;
+  PopupGrabHost* m_grab = nullptr;
   std::unordered_map<std::string, std::unique_ptr<Panel>> m_panels;
   std::vector<std::unique_ptr<Instance>> m_instances;
   std::function<void()> m_panelClosedCallback;

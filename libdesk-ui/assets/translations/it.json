@@ -27,53 +27,7 @@
     }
   },
   "bar": {
-    "annotate": {
-      "capture-new-region": "Cattura nuova regione (scarta l'edit corrente)",
-      "close": "Chiudi senza finalizzare (Esc)",
-      "color-black": "Nero",
-      "color-blue": "Blu",
-      "color-green": "Verde",
-      "color-orange": "Arancione",
-      "color-purple": "Viola",
-      "color-red": "Rosso",
-      "color-white": "Bianco",
-      "color-yellow": "Giallo",
-      "copy": "Copia l'immagine annotata (Ctrl+C)",
-      "cursor": "Mostra il puntatore catturato con lo schermo (p)",
-      "cursor-capture-failed": "Attiva/disattiva puntatore non disponibile: il compositor non è riuscito a fornire un puntatore separato",
-      "cursor-live": "Prima di cambiare il puntatore catturato (Z), blocca lo schermo",
-      "cursor-not-captured": "Attiva/disattiva puntatore non disponibile: il compositor non supporta la cattura separata del puntatore",
-      "done": "Applica le impostazioni dello screenshot (Invio)",
-      "fill-off": "Riempimento forma: off (f)",
-      "fill-opaque": "Riempimento forma: opaco (f)",
-      "fill-semi": "Riempimento della forma: semitrasparente (f)",
-      "freeze": "Congela lo schermo sotto l'inchiostro (z)",
-      "move-toolbar": "Trascina per spostare la barra degli strumenti",
-      "redo": "Ripeti (Ctrl+Maiusc+Z)",
-      "save": "Salva l'immagine annotata (Ctrl+S)",
-      "size-decrease": "Più sottile ([)",
-      "size-increase": "Più spesso (])",
-      "size-large": "Grande",
-      "size-medium": "Medio",
-      "size-small": "Piccolo",
-      "tool-arrow": "Freccia (a) · tieni premuto Maiusc per agganciare l'angolo",
-      "tool-blur": "Sfoca una regione (u)",
-      "tool-brush": "Pennello (b)",
-      "tool-circle": "Ellisse (o) · tieni premuto Maiusc per disegnare un cerchio",
-      "tool-crop": "Ritaglia l'esportazione (c)",
-      "tool-eraser": "Gomma (e)",
-      "tool-highlighter": "Evidenziatore (h)",
-      "tool-line": "Linea (l) · tieni premuto Maiusc per allineare l'angolo",
-      "tool-move": "Sposta un'annotazione (m)",
-      "tool-numbering": "Indicatore numerato (n)",
-      "tool-rectangle": "Rettangolo(i) · tieni premuto Maiusc per un quadrato",
-      "tool-text": "Testo (t)",
-      "undo": "Annulla (Ctrl+Z)"
-    },
     "screenshot": {
-      "annotate-export-failed": "Impossibile creare l'immagine annotata",
-      "choose-display": "Scegli monitor",
-      "confirm-region": "{copy} per copiare · {save} per salvare · Invio o Spazio per le impostazioni predefinite · {cancel} per annullare · Trascina per riselezionare",
       "fullscreen": "Schermo intero",
       "overlay-alloc-failed": "Impossibile visualizzare l'overlay dello screenshot (memoria GPU esaurita?)",
       "region": "Seleziona area"
@@ -1582,15 +1536,6 @@
         "top-center": "Alto centro",
         "top-left": "Alto sinistra",
         "top-right": "Alto destra"
-      },
-      "screenshot": {
-        "region-modifier": {
-          "alt": "Alt",
-          "ctrl": "Ctrl",
-          "none": "Nessuno",
-          "shift": "Shift",
-          "super": "Super"
-        }
       },
       "shell": {
         "launcher-default-view": {
@@ -3412,10 +3357,6 @@
           "description": "Chiudi dopo un salvataggio riuscito dall'editor, anche quando aperto direttamente",
           "label": "Chiudi l'editor dopo aver salvato."
         },
-        "screenshot-confirm-region": {
-          "description": "Dopo aver selezionato un'area, mantieni aperta l'overlay finché non confermi con Invio o Spazio",
-          "label": "Conferma area selezionata"
-        },
         "screenshot-copy-to-clipboard": {
           "description": "Copia il PNG catturato negli appunti",
           "label": "Copia negli appunti"
@@ -3429,10 +3370,6 @@
           "description": "Pattern strftime senza estensione (viene aggiunto .png); usa %s per l'epoch unix",
           "label": "Pattern nome file"
         },
-        "screenshot-freeze-screen": {
-          "description": "Prima della cattura congela lo schermo per bloccare il contenuto",
-          "label": "Congela schermo"
-        },
         "screenshot-output": {
           "description": "Azioni applicate dopo la cattura, o quando scegli \"Fine\" nell'editor annotazioni."
         },
@@ -3443,18 +3380,6 @@
         "screenshot-pipe-to-command": {
           "description": "Invia il PNG catturato a un comando su stdin",
           "label": "Invia a comando"
-        },
-        "screenshot-region-border-width": {
-          "description": "Ampiezza del bordo attorno all'area selezionata",
-          "label": "Larghezza del confine dell'area"
-        },
-        "screenshot-region-dim-opacity": {
-          "description": "Larghezza del confine dell'area",
-          "label": "Dim opacità area"
-        },
-        "screenshot-region-modifier": {
-          "description": "Modificatore per muovere o ridimensionare la regione selezionata: trascina-sinistro per muovere, trascina-destro per ridimensionare dai terzi esterni (gli angoli ridimensionano entrambi gli assi). Nessuno (default) mantiene il comportamento trascina-per-aggiustare semplice",
-          "label": "Modificatore Muovi/Ridimensiona"
         },
         "screenshot-remember-last-region": {
           "description": "Preseleziona l'ultima area (anche dopo l'annullamento) nella successiva azione di cattura schermo",
@@ -3467,14 +3392,6 @@
         "screenshot-show-cursor": {
           "description": "Includi il puntatore del mouse negli screenshot",
           "label": "Mostra cursore"
-        },
-        "screenshot-show-region-dimensions": {
-          "description": "Mostra l'indicatore di dimensione durante il ridimensionamento o lo spostamento di un'area",
-          "label": "Mostra le dimensioni dell'area"
-        },
-        "screenshot-show-region-hint": {
-          "description": "Mostra il suggerimento di conferma con le scorciatoie da tastiera (Copia, Salva, Annulla) durante la conferma di un'area",
-          "label": "Mostra suggerimento area"
         },
         "screenshot-skip-annotate-on-copy-save": {
           "description": "Copia e salva nella zona di sovrapposizione, il salvataggio avviene immediatamente; Invio e Spazio aprono comunque l'editor.",

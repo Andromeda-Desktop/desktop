@@ -159,10 +159,7 @@ void LockscreenWidgetsController::onOutputChange() {
   if (!m_initialized || m_lockScreen == nullptr) {
     return;
   }
-  bool placementChanged = m_placementMapper.remapForOutputChange(m_wayland->outputs(), m_snapshot.widgets);
-  normalizeSnapshot(m_snapshot, *m_wayland);
-  placementChanged |= m_placementMapper.remapForOutputChange(m_wayland->outputs(), m_snapshot.widgets);
-  if (placementChanged) {
+  if (placeSnapshot(m_snapshot, *m_wayland)) {
     saveSnapshotToConfig();
   }
   if (isEditing()) {
@@ -353,13 +350,9 @@ void LockscreenWidgetsController::loadSnapshotFromConfig() {
     return;
   }
   m_snapshot = m_config->config().lockscreenWidgets;
-  // The login box clamps its position while normalizing. Rebase persisted coordinates first so
-  // that clamp operates in the current output's logical coordinate space.
-  bool placementChanged = m_placementMapper.remapForOutputChange(m_wayland->outputs(), m_snapshot.widgets);
-  const std::size_t widgetCountBefore = m_snapshot.widgets.size();
-  normalizeSnapshot(m_snapshot, *m_wayland);
-  placementChanged |= m_placementMapper.remapForOutputChange(m_wayland->outputs(), m_snapshot.widgets);
-  if (placementChanged || m_snapshot.widgets.size() > widgetCountBefore) {
+  // Saving drops a box of the shell's own that is still stored.
+  const bool storedOwn = std::ranges::any_of(m_snapshot.widgets, lockscreen_login_box::isAsMade);
+  if (placeSnapshot(m_snapshot, *m_wayland) || storedOwn) {
     saveSnapshotToConfig();
   }
 }
@@ -368,7 +361,9 @@ void LockscreenWidgetsController::saveSnapshotToConfig() {
   if (m_config == nullptr) {
     return;
   }
-  m_config->setLockscreenWidgetsState(m_snapshot);
+  LockscreenWidgetsConfig stored = m_snapshot;
+  std::erase_if(stored.widgets, lockscreen_login_box::isAsMade);
+  m_config->setLockscreenWidgetsState(stored);
 }
 
 void LockscreenWidgetsController::applyVisibility() {
@@ -434,11 +429,20 @@ LockscreenWidgetsController::lockSnapshot(const LockscreenWidgetsConfig& config,
     return {};
   }
   LockscreenWidgetsSnapshot snapshot = config;
-  const desktop_widgets::PlacementMapper mapper;
-  (void)mapper.remapForOutputChange(wayland.outputs(), snapshot.widgets);
-  normalizeSnapshot(snapshot, wayland);
-  (void)mapper.remapForOutputChange(wayland.outputs(), snapshot.widgets);
+  (void)placeSnapshot(snapshot, wayland);
   return snapshot;
+}
+
+bool LockscreenWidgetsController::placeSnapshot(
+    LockscreenWidgetsSnapshot& snapshot, const WaylandConnection& wayland
+) {
+  // The shell's own boxes are made again for the screen as it is, never moved.
+  std::erase_if(snapshot.widgets, lockscreen_login_box::isAsMade);
+  // The login box clamps its position while normalizing, so persisted coordinates are rebased first.
+  const desktop_widgets::PlacementMapper mapper;
+  const bool moved = mapper.remapForOutputChange(wayland.outputs(), snapshot.widgets);
+  normalizeSnapshot(snapshot, wayland);
+  return mapper.remapForOutputChange(wayland.outputs(), snapshot.widgets) || moved;
 }
 
 void LockscreenWidgetsController::normalizeSnapshot(

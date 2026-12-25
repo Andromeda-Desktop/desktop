@@ -20,3 +20,5 @@ RestartSec=1
 RestartSteps=5
 RestartMaxDelaySec=30
 ExecStopPost=/bin/sh -c '[ "$SERVICE_RESULT" = success ] || touch "$XDG_RUNTIME_DIR/andromeda-shell-crashed"'
+# The second failure soon after a setup import brings the settings before it back.
+ExecStopPost=-/usr/lib/andromeda/andromeda-setup session-end shell

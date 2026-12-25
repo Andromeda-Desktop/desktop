@@ -467,8 +467,7 @@ namespace settings {
         tile->setCheckBadge(selected, scale, metrics::kPickerRadius * scale);
         const char* captionKey = value == 2.0 ? "settings.displays.scale-larger" : value == 1.5
             ? "settings.displays.scale-default" : value == 1.0 ? "settings.displays.scale-space" : nullptr;
-        const std::string caption =
-            captionKey != nullptr ? i18n::tr(captionKey) : std::format("{} %", static_cast<int>(std::lround(value * 100.0)));
+        const std::string caption = captionKey != nullptr ? i18n::tr(captionKey) : formatSliderText(value, false, {});
         strip->addChild(ui::column(
             {.align = FlexAlign::Stretch, .gap = Style::spaceSm * scale, .minWidth = metrics::kPickerTileWidth * scale,
              .flexGrow = 1.0F},

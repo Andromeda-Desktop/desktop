@@ -1,13 +1,43 @@
 #pragma once
 
 #include "core/input/key_chord.h"
+#include "core/input/key_modifiers.h"
 
+#include <array>
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+#include <xkbcommon/xkbcommon-keysyms.h>
+
+// A command's chords as the app ships them.
+struct BuiltinShortcut {
+  std::string_view id;
+  std::optional<KeyChord> shortcut;
+  std::optional<KeyChord> alternate{};
+};
+
+// The chords of the commands every app gets.
+inline constexpr std::array<BuiltinShortcut, 5> kStandardShortcuts{{
+    {"window.close", KeyChord{XKB_KEY_w, KeyMod::Ctrl}},
+    {"window.maximize", std::nullopt},
+    {"window.fullscreen", KeyChord{XKB_KEY_F11, 0}},
+    {"window.minimize", KeyChord{XKB_KEY_m, KeyMod::Ctrl}},
+    {"app.quit", KeyChord{XKB_KEY_q, KeyMod::Ctrl}},
+}};
+
+// The entry of `id` in `table`, or one without chords.
+[[nodiscard]] constexpr BuiltinShortcut builtinShortcut(std::span<const BuiltinShortcut> table, std::string_view id) {
+  for (const BuiltinShortcut& entry : table) {
+    if (entry.id == id) {
+      return entry;
+    }
+  }
+  return {id, std::nullopt};
+}
 
 // One table of app commands. The window keys, the menu, the launcher's action panel and the a11y tree all read
 // this table, so a command has one label, one shortcut and one enabled rule everywhere.

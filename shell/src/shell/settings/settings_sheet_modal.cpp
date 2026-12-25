@@ -29,11 +29,9 @@ namespace settings {
       close();
     }
     m_sheet.configure(std::move(request));
-    const float scale = m_sheet.scale();
-    const float padding = Tokens::spaceP24 * scale; // rulebook 9.10
+    m_sheet.setScale(m_host->scale());
     const std::weak_ptr<void> aliveGuard = m_aliveGuard;
-    m_modalId = m_host->push(
-        SettingsModalRequest{
+    SettingsModalRequest modal{
             .build =
                 [this, aliveGuard] {
                   return m_sheet.build(
@@ -50,15 +48,18 @@ namespace settings {
                   );
                 },
             .measure =
-                [this, padding](Renderer& renderer, const SettingsModalLayoutSpace& space) {
+                [this](Renderer& renderer, const SettingsModalLayoutSpace& space) {
+                  const float padding = contentPadding();
                   const float minPanelWidth = m_sheet.minWidth() * m_sheet.scale();
+                  const float widest = m_sheet.dialog() ? Tokens::componentDialogWidth : m_sheet.maxWidth();
                   const float maxPanelWidth =
-                      std::min(m_sheet.maxWidth() * m_sheet.scale(), space.maxContentWidth + 2.0F * padding);
+                      std::min(widest * m_sheet.scale(), space.maxContentWidth + 2.0F * padding);
                   const float preferredPanelWidth = m_sheet.parentFraction() * space.windowWidth;
-                  const float panelWidth =
-                      std::clamp(preferredPanelWidth, std::min(minPanelWidth, maxPanelWidth), maxPanelWidth);
+                  const float panelWidth = m_sheet.dialog()
+                      ? std::min(Tokens::componentDialogWidth * m_sheet.scale(), maxPanelWidth)
+                      : std::clamp(preferredPanelWidth, std::min(minPanelWidth, maxPanelWidth), maxPanelWidth);
                   const float contentWidth = std::max(1.0F, panelWidth - 2.0F * padding);
-                  float contentHeight = m_sheet.naturalHeight(renderer, contentWidth);
+                  float contentHeight = m_sheet.naturalHeight(renderer, contentWidth, space.maxContentHeight);
                   if (m_sheet.fillParentHeight()) {
                     contentHeight = std::max(contentHeight, space.maxContentHeight);
                   }
@@ -69,7 +70,7 @@ namespace settings {
                 },
             .arrange =
                 [this](Renderer& renderer, float width, float height) { m_sheet.arrange(renderer, width, height); },
-            .initialFocusArea = [] -> InputArea* { return nullptr; },
+            .initialFocusArea = [this] { return m_sheet.initialFocusArea(); },
             .preDispatchKeyboard = [this](const KeyboardEvent& event) { return m_sheet.preDispatchKeyboard(event); },
             .requestClose =
                 [this, aliveGuard] {
@@ -86,15 +87,33 @@ namespace settings {
                     m_sheet.clear();
                   }
                 },
-            .contentPadding = padding,
-            .windowMargin = 24.0F * scale,
-            .scale = scale,
-        }
-    );
+            .refresh =
+                [this, aliveGuard](SettingsModalRequest& shown) {
+                  if (aliveGuard.expired() || m_host->scale() == m_sheet.scale()) {
+                    return false;
+                  }
+                  m_sheet.setScale(m_host->scale());
+                  applyScale(shown);
+                  return true;
+                },
+    };
+    applyScale(modal);
+    m_modalId = m_host->push(std::move(modal));
     m_open = m_modalId.has_value();
     if (!m_open) {
       m_sheet.clear();
     }
+  }
+
+  // Rulebook 9.10.
+  float SettingsSheetModal::contentPadding() const {
+    return (m_sheet.dialog() ? Tokens::componentDialogPadding : Tokens::spaceP24) * m_sheet.scale();
+  }
+
+  void SettingsSheetModal::applyScale(SettingsModalRequest& modal) const {
+    modal.contentPadding = contentPadding();
+    modal.windowMargin = 24.0F * m_sheet.scale();
+    modal.scale = m_sheet.scale();
   }
 
   void SettingsSheetModal::close() {
@@ -136,6 +155,8 @@ namespace settings {
       }
     });
   }
+
+  void SettingsSheetModal::resetScroll() { m_sheet.resetScroll(); }
 
   void SettingsSheetModal::requestLayout() {
     if (m_open && m_host != nullptr) {

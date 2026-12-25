@@ -363,6 +363,8 @@ wl_output* CompositorPlatform::outputForSurface(wl_surface* surface) const noexc
 
 FocusGrabService* CompositorPlatform::focusGrabService() const noexcept { return m_wayland.focusGrabService(); }
 
+bool CompositorPlatform::hasTouchScreen() const noexcept { return m_wayland.hasTouchScreen(); }
+
 bool CompositorPlatform::hasPointerPosition() const noexcept { return m_wayland.hasPointerPosition(); }
 
 wl_surface* CompositorPlatform::lastPointerSurface() const noexcept { return m_wayland.lastPointerSurface(); }

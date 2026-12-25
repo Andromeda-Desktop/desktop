@@ -4,6 +4,7 @@
 
 #include "core/deferred_call.h"
 #include "core/log.h"
+#include "core/parallel_parts.h"
 #include "core/process/process_phase.h"
 
 #include <algorithm>
@@ -150,15 +151,6 @@ namespace {
     std::vector<std::shared_ptr<const FileInfo>> entries;
     int statFd = -1; // open when some entries still need their stat
   };
-
-  // Runs fn(begin, end) over threads contiguous parts of [0, n); the calling thread takes the last part.
-  template <typename F> void parallelParts(std::size_t threads, std::size_t n, const F& fn) {
-    std::vector<std::jthread> helpers;
-    for (std::size_t part = 0; part + 1 < threads; ++part) {
-      helpers.emplace_back([&fn, part, threads, n] { fn(part * n / threads, (part + 1) * n / threads); });
-    }
-    fn((threads - 1) * n / threads, n);
-  }
 
   // Phase 1, on a worker thread (a slow or hung mount must not stall the UI): names and d_type from getdents64,
   // sorted by collate key.

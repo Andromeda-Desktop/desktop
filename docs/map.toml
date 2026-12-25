@@ -31,6 +31,38 @@ test = "compositor/tests/harness"
 build = "compositor"
 
 [[feature]]
+name = "accessibility: screen magnifier (zoom)"
+keywords = ["zoom", "magnifier", "magnify", "lens", "low vision"]
+module = "compositor"
+entry = ["compositor/src/output/magnifier.cpp", "compositor/src/output/zoom_view.cpp", "compositor/src/output/zoom.cpp", "shell/src/system/accessibility_follow.cpp"]
+test = "compositor/tests/unit/zoom_view.cpp"
+build = "compositor"
+
+[[feature]]
+name = "accessibility: read aloud, live captions, voice typing"
+keywords = ["read aloud", "speech", "captions", "subtitles", "dictation", "voice typing", "tts"]
+module = "shell"
+entry = ["shell/src/app/speech_features.cpp", "shell/src/speech/read_aloud.cpp", "shell/src/speech/live_captions.cpp", "shell/src/speech/voice_typing.cpp", "shell/src/shell/captions/captions_panel.cpp"]
+test = "shell/tests/read_aloud_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "accessibility: large text under the pointer"
+keywords = ["large text", "large_text", "text under the pointer", "at-spi client", "accessibility bus"]
+module = "shell"
+entry = ["shell/src/shell/large_text/large_text.cpp", "shell/src/system/accessibility_text.cpp", "shell/src/system/accessibility_bus.cpp"]
+test = "shell/tests/accessibility_text_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "accessibility: keyboard reach and announcements"
+keywords = ["focus-shell", "keyboard reach", "super+f2", "bar keyboard", "dock keyboard", "announce", "announcer", "screen reader"]
+module = "shell"
+entry = ["shell/src/shell/focus/shell_focus.cpp", "shell/src/shell/focus/shell_focus_model.cpp", "shell/src/shell/announcer.cpp"]
+test = "shell/tests/shell_focus_test.cpp"
+build = "shell"
+
+[[feature]]
 name = "input: gestures"
 keywords = ["gesture", "swipe", "pinch", "touchpad", "gestures"]
 module = "compositor"
@@ -251,6 +283,47 @@ test = ""
 build = "compositor"
 
 [[feature]]
+name = "setup file: export and import a whole desktop"
+keywords = ["setup", "export", "import", "setup file", "scopes", "reproducible", "backup settings"]
+module = "system"
+entry = ["system/crates/andromeda-setup", "protocol/settings-scopes.toml", "docs/setup-file.md"]
+test = "system/crates/andromeda-setup"
+build = "system"
+notes = "Every new setting and settings file needs a part in protocol/settings-scopes.toml."
+
+[[feature]]
+name = "setup file: helper that applies, keeps and undoes"
+keywords = ["andromeda-setup", "setup helper", "setup apply", "setup undo", "restore setup", "previous setups", "setup layer"]
+module = "system"
+entry = ["system/crates/andromeda-setup/src/main.rs", "system/crates/andromeda-setup/src/switch.rs", "protocol/setup_layer.h"]
+test = "system/crates/andromeda-setup"
+build = "system"
+
+[[feature]]
+name = "setup file: Settings page Your Setup, export and import sheets"
+keywords = ["your setup", "setup page", "import sheet", "export sheet", "kept folder", "keep this setup"]
+module = "shell"
+entry = ["shell/src/shell/settings/settings_window_setup.cpp", "shell/src/shell/settings/settings_content_setup.cpp", "shell/src/shell/setup/setup_client.cpp", "shell/src/shell/setup/setup_import_model.cpp", "shell/src/shell/setup/setup_folder.cpp"]
+test = "shell/tests/setup_import_model_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "setup file: steps after keeping (apps, language, time zone)"
+keywords = ["setup steps", "setup runner", "setup install", "apps not installed", "setup language", "setup time zone"]
+module = "shell"
+entry = ["shell/src/shell/setup/setup_steps.cpp", "shell/src/shell/setup/setup_steps_model.cpp"]
+test = "shell/tests/setup_steps_model_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "setup file: first start, bring your setup"
+keywords = ["setup import", "bring your setup", "first start import", "setup wizard import"]
+module = "shell"
+entry = ["shell/src/shell/setup_wizard/setup_wizard_import.cpp", "shell/src/shell/setup_wizard/setup_wizard_panel.cpp"]
+test = "tests/e2e/setup_wizard_flow.sh"
+build = "shell"
+
+[[feature]]
 name = "keybinds (compositor)"
 keywords = ["keybind", "keybinding", "shortcut", "hotkey", "binds"]
 module = "compositor"
@@ -331,6 +404,14 @@ keywords = ["dock", "taskbar", "task bar", "app dock", "pinned apps"]
 module = "shell"
 entry = ["shell/src/shell/dock/dock.cpp", "shell/src/shell/dock/dock_model.cpp", "shell/src/shell/dock/pinned_apps.cpp"]
 test = "tests/e2e/taskbar_show_desktop.sh"
+build = "shell"
+
+[[feature]]
+name = "on-screen keyboard"
+keywords = ["osk", "on-screen keyboard", "touch keyboard", "virtual keyboard", "deck", "pocket"]
+module = "shell"
+entry = ["shell/src/shell/osk/osk_model.cpp", "shell/src/shell/osk/osk_view.cpp", "shell/src/shell/osk/osk_panel.cpp", "shell/src/shell/osk/osk_overlay.cpp", "compositor/src/input/text_field_tap.h"]
+test = "shell/tests/osk_model_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -663,6 +744,14 @@ test = "tests/e2e/launcher_clipboard_image.sh"
 build = "shell"
 
 [[feature]]
+name = "notes: quick capture"
+keywords = ["quick capture", "capture panel", "jot", "note", "super+j", "time phrase", "day note"]
+module = "shell"
+entry = ["shell/src/shell/quick_capture/quick_capture_panel.cpp", "libdesk-system/src/notes/capture.cpp", "libdesk-system/src/notes/phrase.cpp"]
+test = "shell/tests/notes_capture_test.cpp"
+build = "shell"
+
+[[feature]]
 name = "wallpaper"
 keywords = ["wallpaper", "background image", "desktop background", "shuffle"]
 module = "shell"
@@ -722,7 +811,7 @@ build = "shell"
 name = "screenshot"
 keywords = ["screenshot", "screen shot", "print screen", "capture region", "snip"]
 module = "shell"
-entry = ["shell/src/capture/screenshot_service.cpp", "shell/src/capture/screenshot_capture.cpp", "shell/src/capture/screenshot_region_overlay.cpp"]
+entry = ["shell/src/capture/screenshot_service.cpp", "shell/src/capture/screenshot_capture.cpp", "shell/src/capture/capture_overlay.cpp"]
 test = "tests/e2e/kwin_screenshot.py"
 build = "shell"
 
@@ -730,7 +819,7 @@ build = "shell"
 name = "screen recording (shell)"
 keywords = ["screen record", "recording", "record screen", "screencast", "video capture"]
 module = "shell"
-entry = ["shell/src/capture/screen_recorder.cpp", "shell/src/capture/screencopy_capture.cpp"]
+entry = ["shell/src/capture/screen_recorder.cpp", "shell/src/capture/recording_interface.cpp", "shell/src/capture/recording_pipeline.cpp"]
 test = "tests/e2e/screen_record.sh"
 build = "shell"
 
@@ -1098,6 +1187,22 @@ test = "tests/e2e/files_archive.sh"
 build = "system"
 
 [[feature]]
+name = "Speech1 service (read aloud, captions, voice typing, speech models)"
+keywords = ["speech", "speech1", "read aloud", "tts", "captions", "dictation", "voice typing", "espeak", "voice model", "model download"]
+module = "system"
+entry = ["system/crates/andromeda-speech/src/service/mod.rs", "system/crates/andromeda-models/src/lib.rs", "system/crates/andromeda-speech/src/child/mod.rs", "system/data/org.andromeda.Speech1.xml", "system/data/speech-models.toml"]
+test = "system/crates/andromeda-speech/tests"
+build = "system"
+
+[[feature]]
+name = "PictureText1 service (the text in pictures, OCR models)"
+keywords = ["picture text", "picturetext1", "ocr", "copy text", "text recognition", "screen text", "paddleocr"]
+module = "system"
+entry = ["system/crates/andromeda-picture-text/src/service/mod.rs", "system/crates/andromeda-picture-text/src/child/engine.rs", "system/crates/andromeda-service/src/store.rs", "system/data/org.andromeda.PictureText1.xml", "system/data/picture-text-models.toml"]
+test = "system/crates/andromeda-picture-text/tests"
+build = "system"
+
+[[feature]]
 name = "Update1 daemon (software update)"
 keywords = ["update", "updates", "update1", "upgrade", "software update", "updater"]
 module = "system"
@@ -1391,6 +1496,24 @@ build = "calculator"
 notes = "Entry is a directory. Own meson tree (apps/calculator/meson.build). The engine is libdesk-system/src/calculator; the shell serves it over org.andromeda.Shell1 (shell/src/calculator, shell/src/launcher/math_provider.cpp)."
 
 [[feature]]
+name = "apps: Notes"
+keywords = ["notes", "note", "notebook", "markdown notes", "key points", "checklist"]
+module = "shell"
+entry = ["apps/notes/src", "apps/notes/meson.build"]
+test = "apps/notes/tests"
+build = "notes"
+notes = "Entry is a directory. Own meson tree (apps/notes/meson.build). Files, merge and index are libdesk-system/src/notes; library.cpp owns them in the app, open_note.cpp the unsaved text, page.cpp the writing column."
+
+[[feature]]
+name = "apps: Mark-up"
+keywords = ["markup", "mark-up", "annotate", "annotation", "screenshot editor", "blur", "arrow"]
+module = "shell"
+entry = ["apps/markup/src", "libdesk-markup/src/markup", "libdesk-system/src/markup/markup_wire.h", "shell/src/capture/markup_client.cpp"]
+test = "apps/markup/tests"
+build = "markup"
+notes = "libdesk-markup is the drawing (document, raster, frame, blur) without a window. The shell hands a picture over D-Bus (markup_wire) and delivers what comes back; the app writes no file and no clipboard."
+
+[[feature]]
 name = "apps: Text Editor"
 keywords = ["editor", "draft", "hot exit", "piece table", "code editor"]
 module = "editor"
@@ -1424,7 +1547,7 @@ name = "portal: ScreenCast and Screenshot"
 keywords = ["portal", "xdg portal", "screencast portal", "screenshot portal", "screen share"]
 module = "shell"
 entry = ["portal/src/dbus/screencast.cpp", "portal/src/dbus/screenshot.cpp"]
-test = "tests/e2e/background_portal.sh"
+test = "portal/tests/shell_cast.sh"
 build = "shell"
 notes = "Not a just build module: build with cd portal && just build (justfile:10)."
 

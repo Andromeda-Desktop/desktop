@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Walks the first-login setup wizard with real pointer clicks: Welcome -> Appearance -> Keyboard -> [Time Zone] -> [Phone,
+# Walks the first-login setup wizard with real pointer clicks: Welcome -> Bring your setup -> Appearance -> Layout ->
+# Keyboard -> [Time Zone] -> [Phone,
 # Set Up Later] -> [Default Apps] -> Search -> Back to Keyboard -> Search -> Software update (the check fails) -> Done.
 # Checks the page after each click from the shell log and that Done writes the completion marker.
 # Needs NOCTALIA (absolute). UI_SCALE=1.25 runs it at that scale.
@@ -39,11 +40,13 @@ with_noctalia '
   poll_for 10 grep -q "panel \"setup-wizard\" open to first frame" "$OUT/noctalia.log" || true
   sleep 1
   grim "$OUT/welcome.png"
-  # The 640 x 560 sheet sits centred in the panel layer (the rest is its shadow); footer buttons are 24 in, 32 high.
-  read -r left right footer < <("$ANDROMEDA" layers --json | jq -r --argjson s "$UI_SCALE" \
-    ".[] | select(.namespace == \"andromeda-panel\") | (.x + (.w - 640 * \$s) / 2) as \$l | (.y + (.h + 560 * \$s) / 2) as \$b |
-     \"\(\$l + 24 * \$s | floor) \(\$l + 640 * \$s - 24 * \$s | floor) \(\$b - 40 * \$s | floor)\"")
-  [[ -n $footer ]] || fail "no andromeda-panel layer"
+  # The sheet is 640 x 560, less high on a short screen; the rest of its layer is the shadow. Footer buttons are 24 in,
+  # 32 high; "Set up as new" is 100 below the middle of the sheet.
+  read -r left right footer fresh < <("$ANDROMEDA" layers --json | jq -r --argjson s "$UI_SCALE" \
+    ".[] | select(.namespace == \"andromeda-panel\") | ((.w - 640 * \$s) / 2) as \$m | (.x + \$m) as \$l |
+     ([560 * \$s, .h - 2 * \$m] | min) as \$h | (.y + \$m + \$h) as \$b |
+     \"\(\$l + 24 * \$s | floor) \(\$l + 640 * \$s - 24 * \$s | floor) \(\$b - 40 * \$s | floor) \(\$b - \$h / 2 + 100 * \$s | floor)\"")
+  [[ -n $fresh ]] || fail "no andromeda-panel layer"
   # last_page: the newest page line. reach CLICK TARGET: after the click, step over the pages that show only with
   # their backend (Time Zone: timedated; Phone: the Link unit; Default Apps: two apps per role) until TARGET, 5 s each.
   last_page() { grep -o "page [a-z]*" "$OUT/noctalia.log" | tail -n 1 | cut -d" " -f2; }
@@ -64,7 +67,9 @@ with_noctalia '
     done
     fail "expected page $target, log has: page $page"
   }
-  primary; wait_page appearance
+  primary; wait_page bring
+  "$POINTER" 1280 720 move $((left + 280 * pct / 100)) "$fresh" click 272 > /dev/null; sleep 0.4
+  wait_page appearance
   reach primary layout
   reach primary keyboard
   reach primary search

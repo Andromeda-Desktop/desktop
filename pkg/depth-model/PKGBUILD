@@ -4,6 +4,7 @@ pkgname=andromeda-depth-model
 pkgver=1
 pkgrel=1
 pkgdesc='Depth Anything V2 Small, repacked: finds what stands in front in a wallpaper for the Andromeda desktop'
+_summary='Wallpaper depth model for the Andromeda desktop'
 arch=(any)
 url=https://huggingface.co/depth-anything/Depth-Anything-V2-Small
 license=(Apache-2.0)

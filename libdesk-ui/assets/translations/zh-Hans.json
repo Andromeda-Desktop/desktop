@@ -27,53 +27,7 @@
     }
   },
   "bar": {
-    "annotate": {
-      "capture-new-region": "重新框选（放弃当前编辑）",
-      "close": "关闭（Esc）",
-      "color-black": "黑色",
-      "color-blue": "蓝色",
-      "color-green": "绿色",
-      "color-orange": "橙色",
-      "color-purple": "紫色",
-      "color-red": "红色",
-      "color-white": "白色",
-      "color-yellow": "黄色",
-      "copy": "复制（Ctrl+C）",
-      "cursor": "显示鼠标指针（P）",
-      "cursor-capture-failed": "无法切换鼠标指针：合成器未能提供独立的鼠标指针图像",
-      "cursor-live": "请先冻结画面，再切换鼠标指针（Z）",
-      "cursor-not-captured": "无法切换鼠标指针：合成器不支持单独捕获鼠标指针",
-      "done": "完成（Enter）",
-      "fill-off": "填充：关闭（F）",
-      "fill-opaque": "形状填充：不透明（F）",
-      "fill-semi": "形状填充：半透明（F）",
-      "freeze": "冻结画面（Z）",
-      "move-toolbar": "拖动工具栏",
-      "redo": "重做（Ctrl+Shift+Z）",
-      "save": "保存（Ctrl+S）",
-      "size-decrease": "调细（[）",
-      "size-increase": "调粗（]）",
-      "size-large": "大",
-      "size-medium": "中",
-      "size-small": "小",
-      "tool-arrow": "箭头（A）· 按住 Shift 吸附角度",
-      "tool-blur": "模糊（U）",
-      "tool-brush": "画笔（B）",
-      "tool-circle": "椭圆（O）· 按住 Shift 绘制正圆",
-      "tool-crop": "裁剪（C）",
-      "tool-eraser": "橡皮擦（E）",
-      "tool-highlighter": "荧光笔（H）",
-      "tool-line": "直线（L）· 按住 Shift 吸附角度",
-      "tool-move": "移动标注（M）",
-      "tool-numbering": "序号（N）",
-      "tool-rectangle": "矩形（S）· 按住 Shift 绘制正方形",
-      "tool-text": "文本（T）",
-      "undo": "撤销（Ctrl+Z）"
-    },
     "screenshot": {
-      "annotate-export-failed": "无法生成标注后的图像",
-      "choose-display": "选择屏幕",
-      "confirm-region": "{copy} 复制 · {save} 保存 · Enter/Space 执行默认操作 · {cancel} 取消 · 拖动重新框选",
       "fullscreen": "全屏",
       "overlay-alloc-failed": "无法显示截图界面（GPU 显存不足？）",
       "region": "选择区域"
@@ -1603,13 +1557,6 @@
           "jxl": "JPEG XL",
           "png": "PNG",
           "webp": "WebP"
-        },
-        "region-modifier": {
-          "alt": "Alt",
-          "ctrl": "Ctrl",
-          "none": "无",
-          "shift": "Shift",
-          "super": "Super"
         }
       },
       "shell": {
@@ -3452,10 +3399,6 @@
           "description": "从编辑器保存成功后自动关闭；直接打开编辑器时同样适用",
           "label": "保存后关闭编辑器"
         },
-        "screenshot-confirm-region": {
-          "description": "框选区域后保持截图界面打开，直到按下 Enter 或 Space 键确认",
-          "label": "确认选区"
-        },
         "screenshot-copy-to-clipboard": {
           "description": "将截取的 PNG 图片复制到剪贴板",
           "label": "复制到剪贴板"
@@ -3473,10 +3416,6 @@
           "description": "保存截图所使用的文件格式；剪贴板复制和管道命令始终接收 PNG 格式",
           "label": "文件格式"
         },
-        "screenshot-freeze-screen": {
-          "description": "框选区域前冻结画面，使动态内容保持静止",
-          "label": "冻结画面"
-        },
         "screenshot-output": {
           "description": "在截图后或在标注编辑器中点击“完成”时执行的操作"
         },
@@ -3492,18 +3431,6 @@
           "description": "JPEG、WebP 和 JPEG XL 文件的压缩质量；设为 100 时以无损方式保存 WebP 和 JPEG XL",
           "label": "图像质量"
         },
-        "screenshot-region-border-width": {
-          "description": "所选区域周围边框的宽度",
-          "label": "选区边框宽度"
-        },
-        "screenshot-region-dim-opacity": {
-          "description": "所选区域周围暗化区域的不透明度",
-          "label": "选区外暗化不透明度"
-        },
-        "screenshot-region-modifier": {
-          "description": "用于移动或调整选区大小的修饰键：按住该键并用鼠标左键拖动可移动选区，右键拖动选区边缘可调整大小（拖动四角可同时调整宽高）；选择“无”（默认）时保持直接拖动调整选区的方式",
-          "label": "移动/调整大小修饰键"
-        },
         "screenshot-remember-last-region": {
           "description": "下次区域截图时自动选中上次的选区（即使上次已取消）",
           "label": "记住上次选区"
@@ -3515,14 +3442,6 @@
         "screenshot-show-cursor": {
           "description": "在截图中包含鼠标指针",
           "label": "显示鼠标指针"
-        },
-        "screenshot-show-region-dimensions": {
-          "description": "在调整或移动选区大小时显示尺寸标签",
-          "label": "显示选区尺寸"
-        },
-        "screenshot-show-region-hint": {
-          "description": "在确认选区时显示带有快捷键（复制、保存、取消）的操作提示",
-          "label": "显示选区提示"
         },
         "screenshot-skip-annotate-on-copy-save": {
           "description": "在区域选择界面中直接复制或保存；按下 Enter 或 Space 键仍会打开编辑器",

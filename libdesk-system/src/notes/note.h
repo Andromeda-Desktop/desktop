@@ -42,6 +42,10 @@ namespace desk::notes {
   // The words of a line without its list, heading, key, time and highlight marks.
   [[nodiscard]] std::string plainText(const Line& line);
 
+  // The check line that says `words`: one already stays, ticked or not; a bullet's mark becomes the check mark; any other
+  // words get it in front. Empty when there is nothing but a mark.
+  [[nodiscard]] std::string checkLine(std::string_view words);
+
   // A front matter entry: its key line and the lines that continue it, endings included. Lines before the first key
   // form an entry with an empty key.
   struct FieldLines {

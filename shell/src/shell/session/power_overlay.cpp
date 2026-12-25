@@ -71,6 +71,8 @@ namespace {
   constexpr std::size_t kShutDown = 4;
   constexpr int kCountdownSeconds = 60;
   constexpr auto kCloseWait = std::chrono::seconds(5);
+  // The Inhibit portal gives a monitor a second to answer Query End.
+  constexpr auto kQueryEndWait = std::chrono::seconds(1);
   constexpr float kIcon = 40.0F;
   constexpr float kAppIcon = 32.0F;
   // A half row at the lower edge shows that the list goes on.
@@ -330,6 +332,7 @@ void PowerOverlay::onGuardChanged() {
 void PowerOverlay::hide() {
   watchGuard(false);
   m_appBlockers.clear();
+  m_queryTimer.stop();
   m_closeTimer.stop();
   m_tickTimer.stop();
   m_mode = Mode::Choices;
@@ -854,6 +857,30 @@ void PowerOverlay::beginEnd(const std::string& action) {
   // Apps that watch the session (Inhibit portal monitors) save now; ones that must not end yet hold a logout inhibitor.
   m_mode = Mode::Closing;
   syncPortal();
+  // A monitor must know a window closes for the end of the session before the window does.
+  if (m_portal != nullptr && m_portal->awaitingAnswers()) {
+    m_queryTimer.start(kQueryEndWait, [this] { closeWindows(); });
+    return;
+  }
+  closeWindows();
+}
+
+void PowerOverlay::setInhibitPortal(InhibitPortal* portal) {
+  m_portal = portal;
+  if (portal != nullptr) {
+    portal->setAnsweredCallback([this] {
+      if (m_queryTimer.active()) {
+        closeWindows();
+      }
+    });
+  }
+}
+
+void PowerOverlay::closeWindows() {
+  m_queryTimer.stop();
+  if (m_mode != Mode::Closing) {
+    return;
+  }
   const std::vector<ToplevelInfo> windows = openWindows();
   m_appBlockers = appBlockers();
   if (windows.empty() && m_appBlockers.empty()) {
@@ -904,7 +931,8 @@ void PowerOverlay::onToplevelChange() {
 }
 
 void PowerOverlay::checkWindows() {
-  if (m_mode != Mode::Closing && m_mode != Mode::Blockers) {
+  // Nothing is asked to close while monitors still answer.
+  if ((m_mode != Mode::Closing && m_mode != Mode::Blockers) || m_queryTimer.active()) {
     return;
   }
   std::vector<ToplevelInfo> windows = openWindows();
@@ -1210,7 +1238,7 @@ void PowerOverlay::syncBlockerList(Renderer& renderer) {
                    .fontWeight = static_cast<FontWeight>(Style::glassWeight(Tokens::typeHeadline.weight)),
                    .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}),
         ui::label({.text = entry.detail, .fontSize = Tokens::typeFootnote.size * s,
-                   .color = colorSpecFromRole(entry.stuck ? ColorRole::Warning : ColorRole::Label2), .maxLines = 1})
+                   .color = colorSpecFromRole(entry.stuck ? ColorRole::WarningText : ColorRole::Label2), .maxLines = 1})
     ));
     if (entry.hasWindow) {
       auto act = alertButton(

@@ -241,6 +241,7 @@ public:
     m_stateCallback = std::move(callback);
   }
   void setMinSize(std::uint32_t minWidth, std::uint32_t minHeight) override;
+  void setMaxSize(std::uint32_t maxWidth, std::uint32_t maxHeight) override;
   void setTitle(const std::string& title) override;
   void beginMove(std::uint32_t serial) override;
   // AppKit resizes from the window edges itself.

@@ -8,7 +8,7 @@
 namespace andromeda {
 
   void GrowMotion::open(bool animate) {
-    const bool reduced = m_fadeOnly || config().appearance.reduceMotion;
+    const bool reduced = m_fadeOnly || !mayMove();
     if (!animate || !config().animation.enabled) {
       m_scale.snap(1.0);
       m_opacity.snap(1.0);
@@ -37,7 +37,7 @@ namespace andromeda {
     if (m_opacity.target() == 0.0) {
       return;
     }
-    if (m_fadeOnly || config().appearance.reduceMotion) {
+    if (m_fadeOnly || !mayMove()) {
       m_scale.snap(m_scale.current());
     } else {
       m_scale.steerSpring(Tokens::motionReturnScale, motionSpring(Tokens::springClose));

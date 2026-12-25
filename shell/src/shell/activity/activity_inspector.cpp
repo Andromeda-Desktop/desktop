@@ -438,7 +438,7 @@ void ActivityWindow::addActions(Flex& inspector, const ActivityRow& row, float s
     inspector.addChild(ui::label({
         .text = m_actionError,
         .fontSize = Style::fontSizeCaption * scale,
-        .color = colorSpecFromRole(ColorRole::Warning),
+        .color = colorSpecFromRole(ColorRole::WarningText),
         .maxLines = 3,
     }));
   }
@@ -566,7 +566,7 @@ void ActivityWindow::addContainerCards(Flex& list, float scale) {
                 .out = &summaryLabel,
                 .text = summaryText(),
                 .fontSize = Style::fontSizeCaption * scale,
-                .color = colorSpecFromRole(engine.error.empty() ? ColorRole::Label2 : ColorRole::Warning),
+                .color = colorSpecFromRole(engine.error.empty() ? ColorRole::Label2 : ColorRole::WarningText),
                 .maxLines = 2,
                 .ellipsize = TextEllipsize::End,
             })
@@ -625,7 +625,7 @@ void ActivityWindow::addContainerCards(Flex& list, float scale) {
       engineCard->addChild(ui::label({
           .text = m_actionError,
           .fontSize = Style::fontSizeCaption * scale,
-          .color = colorSpecFromRole(ColorRole::Warning),
+          .color = colorSpecFromRole(ColorRole::WarningText),
           .maxLines = 3,
       }));
     }
@@ -749,7 +749,7 @@ void ActivityWindow::addContainerInspector(Flex& inspector, const ContainerInfo&
     inspector.addChild(ui::label({
         .text = m_actionError,
         .fontSize = Style::fontSizeCaption * scale,
-        .color = colorSpecFromRole(ColorRole::Warning),
+        .color = colorSpecFromRole(ColorRole::WarningText),
         .maxLines = 3,
     }));
   }

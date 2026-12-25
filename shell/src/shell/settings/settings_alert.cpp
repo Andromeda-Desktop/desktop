@@ -35,6 +35,7 @@ namespace settings {
           .defaultIndex = request.defaultIndex,
           .defaultButton = &state->defaultButton,
           .scale = request.scale,
+          .footerButtons = request.footerButtons,
       };
       for (std::size_t index = 0; index < request.buttons.size(); ++index) {
         alert.buttons.push_back({

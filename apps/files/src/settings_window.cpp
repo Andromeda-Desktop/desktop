@@ -93,7 +93,7 @@ SettingsWindow::SettingsWindow(AppWindow& window, Host host)
                            .notices =
                                [this] {
                                  std::vector<PrefsInspector::Notice> out;
-                                 if (const auto& error = m_host.error()) {
+                                 if (const SettingsFileError* error = m_host.error()) {
                                    const std::string where =
                                        error->line > 0 ? i18n::tr("files.settings.line", "line", std::to_string(error->line)) + " " : std::string();
                                    out.push_back({.title = i18n::tr("files.settings.error", "file", m_host.file.filename().string()),

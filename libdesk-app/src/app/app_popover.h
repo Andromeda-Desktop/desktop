@@ -19,6 +19,8 @@ public:
   struct KeyHandler {
     virtual ~KeyHandler() = default;
     virtual bool handlePopoverKey(const KeyboardEvent& event) = 0;
+    // What takes the keys as the popover opens.
+    [[nodiscard]] virtual InputArea* popoverFocus() { return nullptr; }
   };
 
   struct Request {
@@ -60,7 +62,7 @@ protected:
   void populateContent(Node* contentParent, std::uint32_t width, std::uint32_t height) override;
   void layoutSheet(float contentWidth, float contentHeight) override;
   void cancelToFacade() override {}
-  [[nodiscard]] InputArea* initialFocusArea() override { return nullptr; }
+  [[nodiscard]] InputArea* initialFocusArea() override;
   [[nodiscard]] float computePadding(float /*scale*/) const override { return 0.0F; }
   void onSheetClose() override;
   void onClosed() override;

@@ -26,10 +26,15 @@ namespace settings {
     void setStatusMessage(std::string message, bool error);
     void clearStatusMessage();
     void rebuildBody();
+    // The next rebuild starts at the top of the body.
+    void resetScroll();
     void requestLayout();
     void requestRedraw();
 
   private:
+    [[nodiscard]] float contentPadding() const;
+    void applyScale(SettingsModalRequest& modal) const;
+
     std::shared_ptr<void> m_aliveGuard = std::make_shared<int>(0);
     SettingsModalHost* m_host = nullptr;
     std::optional<SettingsModalHost::ModalId> m_modalId;

@@ -1,0 +1,20 @@
+---
+title: on_screen_keyboard
+description: Opens the on-screen keyboard from the bar.
+sidebar:
+  order: 14
+---
+
+Shows a keyboard glyph and opens or closes the [on-screen keyboard](/noctalia/desktop/on-screen-keyboard/) on click. The default bar has it, and it shows only on a computer with a touch screen.
+
+| Setting                 | Type   | Default      | Description                                                                         |
+| ----------------------- | ------ | ------------ | ----------------------------------------------------------------------------------- |
+| `show`                  | string | `"touch"`    | `"touch"` (only with a touch screen) or `"always"`                                  |
+| `glyph`                 | string | `"keyboard"` | Bar glyph name: Andromeda alias, Tabler icon name, or `U+` / `0x` codepoint          |
+| `custom_image`          | string | `""`         | Path to a custom image displayed instead of the glyph. Leave empty to use the glyph |
+| `custom_image_colorize` | bool   | `false`      | When `true`, tint the custom image with the widget icon color                       |
+
+```toml
+[widget.on_screen_keyboard]
+show = "always"
+```

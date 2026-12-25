@@ -331,6 +331,11 @@ void setGrayscaleFontOptions(PangoContext* context) {
     return logical.height;
   }
 
+  // The gap above the empty last line of a text `size` bytes long, in logical px: TextSpan::above.
+  float endGap(const TextSpans& spans, std::size_t size) {
+    return !spans.empty() && spans.back().first == size && spans.back().last == size ? spans.back().above : 0.0F;
+  }
+
   // Pango spaces rows by the font's metrics height, which is not the row's own height on every Pango version (16 against
   // 17 px in 1.57), so the factor is rescaled to make each row `factor` times its natural height.
   void applyLineSpacing(PangoLayout* layout, float factor) {
@@ -1005,6 +1010,7 @@ PangoLayout* CairoTextRenderer::buildLayout(
   // blow up memory / GL textures. Higher than any real UI needs, so unlimited
   // wrap never reaches it in practice.
   constexpr int kHardMaxLines = 500;
+  const int spacing = static_cast<int>(std::lround(font.tracking * fontSize * contentScale * PANGO_SCALE));
   if (!font.features.empty() || maxWidthPxScaled > 0.0F || font.tracking != 0.0F) {
     PangoAttrList* existingAttrs = pango_layout_get_attributes(layout);
     PangoAttrList* attrs = existingAttrs != nullptr ? pango_attr_list_copy(existingAttrs) : pango_attr_list_new();
@@ -1015,7 +1021,6 @@ PangoLayout* CairoTextRenderer::buildLayout(
       pango_attr_list_insert(attrs, featureAttr);
     }
     if (font.tracking != 0.0F) {
-      const int spacing = static_cast<int>(std::lround(font.tracking * fontSize * contentScale * PANGO_SCALE));
       PangoAttribute* letterSpacing = pango_attr_letter_spacing_new(spacing);
       letterSpacing->start_index = 0;
       letterSpacing->end_index = PANGO_ATTR_INDEX_TO_TEXT_END;
@@ -1038,7 +1043,8 @@ PangoLayout* CairoTextRenderer::buildLayout(
 
   if (maxWidthPxScaled > 0.0F) {
     const int lineBudget = maxLines > 0 ? std::min(maxLines, kHardMaxLines) : kHardMaxLines;
-    pango_layout_set_width(layout, static_cast<int>(maxWidthPxScaled * PANGO_SCALE));
+    // Pango fits a line with the spacing after its last glyph, which the measured width does not have.
+    pango_layout_set_width(layout, static_cast<int>(maxWidthPxScaled * PANGO_SCALE) + std::max(0, spacing));
     pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
     pango_layout_set_height(layout, -lineBudget);
     pango_layout_set_ellipsize(layout, pangoEllipsize);
@@ -1194,6 +1200,8 @@ void CairoTextRenderer::applySpans(PangoLayout* layout, float contentScale, floa
     if (second < end) {
       blank(second, end, 0.0F);
     }
+    // The type's tracking would still widen or narrow each hidden character.
+    put(pango_attr_letter_spacing_new(0), span);
   }
   pango_layout_set_attributes(layout, attrs);
   pango_attr_list_unref(attrs);
@@ -1291,6 +1299,9 @@ CairoTextRenderer::Shaped CairoTextRenderer::shapeParagraphs(
     // The first written paragraph starts the text: no gap above it.
     if (!blank && !std::exchange(written, true)) {
       run.above = 0;
+    }
+    if (written && start == text.size()) {
+      run.above = static_cast<int>(std::lround(endGap(spans, text.size()) * m_textScale * contentScale * static_cast<float>(PANGO_SCALE)));
     }
     for (const char* p = text.data() + start; p < text.data() + end; p = g_utf8_next_char(p)) {
       if (!hidden[static_cast<std::size_t>(p - (text.data() + start))]) {
@@ -1497,6 +1508,14 @@ CairoTextRenderer::Shaped CairoTextRenderer::shape(
     }
     cut = static_cast<int>(end);
     if (next >= rest) {
+      // Text that ends with a separator has one more, empty, line: no paragraph of this walk.
+      if (font.spans && delimiter < next && !runs.empty()) {
+        if (const float gap = endGap(*font.spans, plain.size()); gap > 0.0F) {
+          runs.push_back(
+              Run{static_cast<int>(plain.size()), cut, runs.back().hang, static_cast<int>(std::lround(gap * layoutPx))}
+          );
+        }
+      }
       break;
     }
     start += next;
@@ -1534,7 +1553,8 @@ CairoTextRenderer::Shaped CairoTextRenderer::shape(
     for (i = i == 0 ? 0 : i - 1; i < runs.size() && begins[i] < spanTo; ++i) {
       const int from = std::max(spanFrom, begins[i]);
       const int to = std::min(spanTo, ends[i]);
-      if (from >= to) {
+      const bool emptyEnd = i + 1 == runs.size() && from == ends[i] && span->end_index == PANGO_ATTR_INDEX_TO_TEXT_END;
+      if (from >= to && !emptyEnd) {
         continue;
       }
       PangoAttribute* copy = pango_attribute_copy(span);

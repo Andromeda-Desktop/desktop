@@ -1,0 +1,46 @@
+[package]
+name = "andromeda-picture-text"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+andromeda-models = { path = "../andromeda-models" }
+andromeda-rt = { path = "../andromeda-rt" }
+andromeda-sandbox = { path = "../andromeda-sandbox" }
+andromeda-service = { path = "../andromeda-service" }
+anyhow.workspace = true
+futures-util.workspace = true
+log.workspace = true
+rten.workspace = true
+rten-tensor.workspace = true
+rustix = { workspace = true, features = ["process"] }
+serde.workspace = true
+tokio.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+# The engine test reads the pictures of a test set and writes what eval.py scores.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+serde_json.workspace = true
+sha2 = "0.10"
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+# As [workspace.lints]; pictures are turned into floats and back.
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+unwrap_used = "warn"
+expect_used = "warn"
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"

@@ -4,7 +4,9 @@
 #include "dbus/system_bus.h"
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <sdbus-c++/sdbus-c++.h>
@@ -75,15 +77,29 @@ void LocaleService::refreshProperties() {
   m_x11Options = getPropertyOr<std::string>(*m_proxy, "X11Options", {});
 }
 
-void LocaleService::setLocale(const std::vector<std::string>& assignments) {
+std::vector<std::string>
+LocaleService::withLanguage(const std::vector<std::string>& all, const std::string& lang) {
+  std::vector<std::string> next{"LANG=" + lang};
+  std::ranges::copy_if(all, std::back_inserter(next), [](const std::string& a) { return !a.starts_with("LANG="); });
+  return next;
+}
+
+void LocaleService::setLocale(
+    const std::vector<std::string>& assignments, std::function<void(const std::string&)> done
+) {
   if (m_proxy == nullptr) {
+    if (done) {
+      done("org.freedesktop.DBus.Error.ServiceUnknown: no locale1");
+    }
     return;
   }
   m_lastError.clear();
   m_proxy->callMethodAsync("SetLocale")
       .onInterface(kInterface)
       .withArguments(assignments, true)
-      .uponReplyInvoke([this](std::optional<sdbus::Error> error) {
+      // The reply comes after the polkit prompt.
+      .withTimeout(std::chrono::minutes(5))
+      .uponReplyInvoke([this, done = std::move(done)](std::optional<sdbus::Error> error) {
         if (error.has_value()) {
           m_lastError = std::string(error->what());
           kLog.warn("SetLocale failed: {}", error->what());
@@ -92,6 +108,9 @@ void LocaleService::setLocale(const std::vector<std::string>& assignments) {
         }
         if (m_onChange) {
           m_onChange();
+        }
+        if (done) {
+          done(error.has_value() ? std::string(error->getName()) + ": " + error->getMessage() : std::string());
         }
       });
 }

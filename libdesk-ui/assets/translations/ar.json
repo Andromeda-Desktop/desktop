@@ -27,20 +27,7 @@
     }
   },
   "bar": {
-    "annotate": {
-      "close": "إغلاق دون إرسال (Esc)",
-      "color-black": "أسود",
-      "color-blue": "أزرق",
-      "color-green": "أخضر",
-      "color-orange": "برتقالي",
-      "color-purple": "أرجواني",
-      "color-red": "أحمر",
-      "color-white": "أبيض",
-      "color-yellow": "أصفر"
-    },
     "screenshot": {
-      "choose-display": "اختر الشاشة",
-      "confirm-region": "{نسخ} للنسخ · {حفظ} للحفظ · أدخل أو مسافة للإعدادات الافتراضية · {إلغاء} للإلغاء · اسحب لإعادة التحديد",
       "fullscreen": "الشاشة كاملة",
       "overlay-alloc-failed": "تعذر عرض غطاء لقطة الشاشة (هل نفدت VRAM من وحدة معالجة الرسوميات؟)",
       "region": "تحديد منطقة"
@@ -2978,10 +2965,6 @@
           "description": "مسح سجل استخدام التطبيقات المخزن",
           "label": "إعادة ضبط بيانات وقت الشاشة"
         },
-        "screenshot-confirm-region": {
-          "description": "بعد رسم المنطقة، إبقاء الغطاء المباشر مفتوحاً حتى التأكيد بـ Enter أو Space",
-          "label": "تأكيد المنطقة"
-        },
         "screenshot-copy-to-clipboard": {
           "description": "نسخ الصورة الملتقطة إلى الحافظة",
           "label": "نسخ إلى الحافظة"
@@ -2994,10 +2977,6 @@
         "screenshot-filename-pattern": {
           "description": "نمط strftime لاسم الملف بدون الامتداد",
           "label": "نمط اسم الملف"
-        },
-        "screenshot-freeze-screen": {
-          "description": "تجميد الشاشة قبل تحديد المنطقة ليبقى المحتوى المتحرك ثابتاً",
-          "label": "تجميد الشاشة"
         },
         "screenshot-pipe-command": {
           "label": "أمر التمرير (Pipe)",

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -24,6 +25,7 @@ enum class OsdKind : std::uint8_t {
   MediaVolume,
   Privacy,
   KeyboardBacklight,
+  Accessibility,
   Custom
 };
 
@@ -35,6 +37,8 @@ struct OsdContent {
   bool showProgress = true;
   bool overLimit = false;
   bool inactive = false;
+  // With an undo the OSD has an Undo button and stays component.toast.undo_timeout_ms, longer while the pointer is on it.
+  std::function<void()> undo = {};
 };
 
 // Custom OSD as requested by plugins and the osd-show IPC command. No progress hides the bar;
@@ -49,8 +53,11 @@ public:
   void registerIpc(IpcService& ipc);
   void onConfigReload();
 
-  void setIsland(std::function<void(const OsdContent&)> show, std::function<bool()> visible);
+  // `show` returns whether the island takes the OSD.
+  void setIsland(std::function<bool(const OsdContent&)> show, std::function<bool()> visible);
   void show(const OsdContent& content);
+  // Runs the undo of the OSD on screen, once. False when none shows.
+  bool pressUndo();
   [[nodiscard]] bool isEnabled() const noexcept;
 
   // Callers use this to correct already-visible content in place without popping up a fresh OSD.
@@ -58,8 +65,10 @@ public:
 
 private:
   ConfigService* m_config = nullptr;
-  std::function<void(const OsdContent&)> m_islandShow;
+  std::function<bool(const OsdContent&)> m_islandShow;
   std::function<bool()> m_islandVisible;
+  std::function<void()> m_undo;
   std::optional<bool> m_runtimeEnabledOverride;
   bool m_lastConfiguredEnabled = true;
+  std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

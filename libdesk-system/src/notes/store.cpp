@@ -2,6 +2,7 @@
 
 #include "core/log.h"
 #include "notes/folder.h"
+#include "notes/links.h"
 #include "notes/merge.h"
 #include "notes/note.h"
 #include "protocols/posix_publish_sync.h"
@@ -16,6 +17,7 @@
 #include <format>
 #include <glib.h>
 #include <memory>
+#include <span>
 #include <sys/stat.h>
 #include <sys/xattr.h>
 #include <unistd.h>
@@ -94,27 +96,6 @@ namespace desk::notes {
     }
 
     void discard(const Folder& folder, const std::string& name) { (void)::unlinkat(folder.fd(), name.c_str(), 0); }
-
-    bool withoutFlag(int error) { return error == EINVAL || error == ENOSYS || error == EOPNOTSUPP; }
-
-    // Renames without replacing: 0, or the errno.
-    int renameNew(const Folder& from, const std::string& name, const Folder& to, const std::string& target) {
-      if (::renameat2(from.fd(), name.c_str(), to.fd(), target.c_str(), RENAME_NOREPLACE) == 0) {
-        return 0;
-      }
-      if (!withoutFlag(errno)) {
-        return errno;
-      }
-      // A filesystem without the flag: the folder lock still keeps our own writers apart.
-      struct stat info {};
-      if (::fstatat(to.fd(), target.c_str(), &info, AT_SYMLINK_NOFOLLOW) == 0) {
-        return EEXIST;
-      }
-      if (errno != ENOENT) {
-        return errno;
-      }
-      return ::renameat(from.fd(), name.c_str(), to.fd(), target.c_str()) == 0 ? 0 : errno;
-    }
 
     // Moves a file to `<stem>.md`, or `<stem> 2.md` and so on when the name is taken; the new name.
     std::expected<std::string, Failure>
@@ -480,11 +461,53 @@ namespace desk::notes {
       return note.addLine(before, edit.content) ? std::expected<void, Failure>() : std::unexpected(Failure::Refused);
     }
 
+    // Where the check list the note ends with takes one more line; its end when it ends with something else.
+    std::size_t checkListEnd(const Note& note) {
+      const std::vector<Line>& lines = note.lines();
+      const auto blank = [](const Line& line) { return line.content.find_first_not_of(" \t") == std::string::npos; };
+      std::size_t end = lines.size();
+      while (end > 0 && blank(lines[end - 1])) {
+        --end;
+      }
+      std::size_t at = end;
+      // The indented lines under an item belong to it.
+      while (at > 0 && lines[at - 1].kind == LineKind::Text && !blank(lines[at - 1])
+             && (lines[at - 1].content.front() == ' ' || lines[at - 1].content.front() == '\t')) {
+        --at;
+      }
+      return at > 0 && lines[at - 1].kind == LineKind::Check ? end : lines.size();
+    }
+
+    std::expected<void, Failure> applyEdit(Note& note, const AppendLines& edit) {
+      for (const std::string& line : edit.lines) {
+        const Note one = Note::parse(line);
+        const bool check = !one.lines().empty() && one.lines().front().kind == LineKind::Check;
+        if (!note.addLine(check ? checkListEnd(note) : note.lines().size(), line)) {
+          return std::unexpected(Failure::Refused);
+        }
+      }
+      return {};
+    }
+
+    std::expected<void, Failure> applyEdit(Note& note, const RetimeLine& edit) {
+      const auto at = findLine(note, edit.line);
+      if (!at) {
+        return std::unexpected(Failure::LineNotFound);
+      }
+      return note.setWhen(*at, edit.when) ? std::expected<void, Failure>() : std::unexpected(Failure::Refused);
+    }
+
     std::string nowStamp() {
       return std::format("{:%FT%TZ}", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
     }
 
     std::string stemOf(const std::string& name) { return name.substr(0, name.size() - 3); }
+
+    // A note about to change its folder, with relative targets that still name the same files; one that cannot be
+    // rewritten keeps its bytes.
+    std::string retargeted(std::string text, const std::filesystem::path& from, const std::filesystem::path& to) {
+      return editable(text) ? rebaseTargets(text, from, to) : text;
+    }
 
     // `stem` is `wanted`, or `wanted` with the number a taken name gets.
     bool namedAfter(std::string_view stem, std::string_view wanted) {
@@ -499,6 +522,24 @@ namespace desk::notes {
     }
 
   } // namespace
+
+  bool isNotePath(const std::filesystem::path& note) {
+    const auto target = resolve(note);
+    return target && !target->deleted;
+  }
+
+  std::expected<std::string, Failure> editText(std::string text, std::span<const LineEdit> edits) {
+    Note note = Note::parse(std::move(text));
+    if (!note.editable()) {
+      return std::unexpected(Failure::Refused);
+    }
+    for (const LineEdit& edit : edits) {
+      if (const auto applied = std::visit([&](const auto& one) { return applyEdit(note, one); }, edit); !applied) {
+        return std::unexpected(applied.error());
+      }
+    }
+    return note.text();
+  }
 
   std::string safeFileName(std::string_view title) {
     std::string name;
@@ -679,6 +720,16 @@ namespace desk::notes {
     if (!held) {
       return std::unexpected(held.error());
     }
+    const auto current = held->first.folder.read(target->name);
+    if (!current) {
+      return std::unexpected(current.error());
+    }
+    const std::string rewritten = retargeted(current->text, target->folder, destination);
+    if (rewritten != current->text) {
+      if (const auto written = publish(context, held->first.folder, target->name, current->text, rewritten); !written) {
+        return std::unexpected(written.error());
+      }
+    }
     context.step(Step::Moving, note);
     const auto name = moveNew(held->first.folder, target->name, held->second.folder, stemOf(target->name));
     if (!name) {
@@ -711,9 +762,10 @@ namespace desk::notes {
       return std::unexpected(current.error());
     }
     Note marked = Note::parse(current->text);
-    if (markable && marked.setField("deleted", mark)) {
-      if (const auto written = publish(context, held->first.folder, target->name, current->text, marked.text());
-          !written) {
+    const bool set = markable && marked.setField("deleted", mark);
+    const std::string rewritten = retargeted(set ? marked.text() : current->text, target->folder, destination);
+    if (rewritten != current->text) {
+      if (const auto written = publish(context, held->first.folder, target->name, current->text, rewritten); !written) {
         return std::unexpected(written.error());
       }
     }
@@ -756,8 +808,10 @@ namespace desk::notes {
       return std::unexpected(current.error());
     }
     Note unmarked = Note::parse(current->text);
-    if (unmarked.field("deleted") && unmarked.setField("deleted", std::nullopt)) {
-      if (const auto written = publish(context, folder, *name, current->text, unmarked.text()); !written) {
+    const bool cleared = unmarked.field("deleted") && unmarked.setField("deleted", std::nullopt);
+    const std::string rewritten = retargeted(cleared ? unmarked.text() : current->text, target->folder, destination);
+    if (rewritten != current->text) {
+      if (const auto written = publish(context, folder, *name, current->text, rewritten); !written) {
         return std::unexpected(written.error());
       }
     }
@@ -779,6 +833,31 @@ namespace desk::notes {
     }
     held->folder.sync();
     return {};
+  }
+
+  std::expected<bool, Failure> Store::discardEmpty(const std::filesystem::path& note, std::string_view made) {
+    const Context context{m_folder, m_isCopy, m_hook};
+    const auto target = resolve(note);
+    if (!target || target->deleted) {
+      return std::unexpected(Failure::Outside);
+    }
+    const auto held = hold(context, target->folder, false);
+    if (!held) {
+      return std::unexpected(held.error());
+    }
+    const auto current = held->folder.read(target->name);
+    if (!current) {
+      return std::unexpected(current.error());
+    }
+    const std::string_view body = splitSections(current->text).body;
+    if (current->text != made || body.find_first_not_of(" \t\r\n") != std::string_view::npos) {
+      return false;
+    }
+    if (::unlinkat(held->folder.fd(), target->name.c_str(), 0) != 0) {
+      return std::unexpected(errno == ENOENT ? Failure::Missing : Failure::Io);
+    }
+    held->folder.sync();
+    return true;
   }
 
   std::expected<void, Failure> Store::recover() {

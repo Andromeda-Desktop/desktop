@@ -1,6 +1,6 @@
 //! `org.andromeda.UpdateHelper1` on the system bus: a closed set of root actions for the Software Update page, each
-//! behind its own polkit action (`auth_admin` every time for upgrades). Arguments are bounded; no package names or
-//! commands from the caller.
+//! behind its own polkit action (`auth_admin` every time for upgrades). Arguments are bounded; no commands from the
+//! caller, and package names only in `Install`, where each must be a package of a sync database.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -73,6 +73,30 @@ const TONIGHT_MAX_AGE: i64 = 24 * 3600;
 
 const MAX_QUESTIONS: usize = 256;
 const MAX_QUESTION: usize = 4096;
+
+const MAX_PACKAGES: usize = 500;
+const MAX_PACKAGE_NAME: usize = 128;
+
+/// A pacman package name, so never an option, a path, a URL or a `repository/name`.
+fn package_name(name: &str) -> bool {
+    (1..=MAX_PACKAGE_NAME).contains(&name.len())
+        && !name.starts_with(['-', '.'])
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"@._+-".contains(&b))
+}
+
+fn check_packages(packages: &[String]) -> zbus::fdo::Result<()> {
+    if !transaction::INSTALLS {
+        return Err(zbus::fdo::Error::NotSupported("installing apps is not supported on this system".into()));
+    }
+    if packages.is_empty() || packages.len() > MAX_PACKAGES || !packages.iter().all(|p| package_name(p)) {
+        return Err(zbus::fdo::Error::InvalidArgs("packages: 1 to 500 package names".into()));
+    }
+    Ok(())
+}
+
+fn questions_bounded(questions: &[String]) -> bool {
+    questions.len() <= MAX_QUESTIONS && questions.iter().all(|q| q.len() <= MAX_QUESTION)
+}
 
 /// The user's "yes" to `question`: it is one of the `accepted` questions they saw.
 pub fn accepts(accepted: &[String], question: &str) -> bool {
@@ -191,6 +215,7 @@ impl Helper {
     async fn start(
         &self,
         scope: Scope,
+        add: Vec<String>,
         dry_run: bool,
         accepted: Vec<String>,
         conn: &Connection,
@@ -223,7 +248,7 @@ impl Helper {
             if !dry_run {
                 guard::recover(&state_dir)?;
             }
-            let outcome = transaction::upgrade(scope, dry_run, &accepted, &tx, &mut |targets| {
+            let outcome = transaction::upgrade(scope, &add, dry_run, &accepted, &tx, &mut |targets| {
                 guard::boot_mounted()?;
                 pre = runtime
                     .block_on(snapshot::pre(&snapper_conn))
@@ -247,8 +272,16 @@ impl Helper {
         let this = self.clone();
         let emitter = emitter.to_owned();
         tokio::spawn(async move {
-            while let Some(Event::Progress(stage, percent, package)) = rx.recv().await {
-                Self::progress(&emitter, &stage, percent, &package).await.logged("emit Progress");
+            while let Some(event) = rx.recv().await {
+                match event {
+                    Event::Progress(stage, percent, package) => {
+                        Self::progress(&emitter, &stage, percent, &package).await.logged("emit Progress");
+                    }
+                    #[cfg(feature = "arch")]
+                    Event::NotFound(names) => {
+                        Self::not_found(&emitter, names).await.logged("emit NotFound");
+                    }
+                }
             }
             let (ok, message, targets, questions) = match work.await {
                 Ok(Ok((outcome, Err(e)))) => (false, format!("updated, but {e:#}"), outcome.targets, Vec::new()),
@@ -368,7 +401,42 @@ impl Helper {
         self.refuse_if_running()?;
         authorize(conn, &header, if dry_run { "org.andromeda.update.preview" } else { "org.andromeda.update.upgrade" })
             .await?;
-        Ok(self.start(Scope::All, dry_run, Vec::new(), conn, emitter).await?)
+        Ok(self.start(Scope::All, Vec::new(), dry_run, Vec::new(), conn, emitter).await?)
+    }
+
+    /// The full system upgrade with `packages` installed by the same transaction; signals and news gate as `Upgrade`.
+    /// `questions` is empty on a first run, else the user's "yes" as in `UpgradeAccepting`.
+    async fn install(
+        &self,
+        packages: Vec<String>,
+        questions: Vec<String>,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> Result<(), CallError> {
+        self.touch();
+        check_packages(&packages)?;
+        if !questions_bounded(&questions) {
+            return Err(zbus::fdo::Error::InvalidArgs("questions: at most 256, each at most 4096 bytes".into()).into());
+        }
+        self.refuse_if_running()?;
+        authorize(conn, &header, "org.andromeda.update.install").await?;
+        Ok(self.start(Scope::All, packages, false, questions, conn, emitter).await?)
+    }
+
+    /// Lists what `Install` would do, from the current databases; changes nothing.
+    async fn preview_install(
+        &self,
+        packages: Vec<String>,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> Result<(), CallError> {
+        self.touch();
+        check_packages(&packages)?;
+        self.refuse_if_running()?;
+        authorize(conn, &header, "org.andromeda.update.preview").await?;
+        Ok(self.start(Scope::All, packages, true, Vec::new(), conn, emitter).await?)
     }
 
     /// Starts an update of the Andromeda repository packages only. Not gated by the Arch news. Fails with a message
@@ -382,7 +450,7 @@ impl Helper {
         self.touch();
         self.refuse_if_running()?;
         authorize(conn, &header, "org.andromeda.update.upgrade").await?;
-        Ok(self.start(Scope::Andromeda, false, Vec::new(), conn, emitter).await?)
+        Ok(self.start(Scope::Andromeda, Vec::new(), false, Vec::new(), conn, emitter).await?)
     }
 
     /// The user's "yes" to the `questions` a `Finished` listed: runs that update again (`andromeda`: the
@@ -398,13 +466,13 @@ impl Helper {
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), CallError> {
         self.touch();
-        if questions.is_empty() || questions.len() > MAX_QUESTIONS || questions.iter().any(|q| q.len() > MAX_QUESTION) {
+        if questions.is_empty() || !questions_bounded(&questions) {
             return Err(zbus::fdo::Error::InvalidArgs("questions: 1 to 256, each at most 4096 bytes".into()).into());
         }
         self.refuse_if_running()?;
         authorize(conn, &header, "org.andromeda.update.upgrade").await?;
         let scope = if andromeda { Scope::Andromeda } else { Scope::All };
-        Ok(self.start(scope, false, questions, conn, emitter).await?)
+        Ok(self.start(scope, Vec::new(), false, questions, conn, emitter).await?)
     }
 
     /// The user authenticates now for tonight's 02:00 run (`andromeda-update-tonight.timer`); `false` cancels.
@@ -464,7 +532,8 @@ impl Helper {
         }
         // The token is gone now: every refusal is reported, or the page would only see "Tonight" switch off.
         let refused = if all_sessions_locked(conn).await {
-            self.start(Scope::All, false, Vec::new(), conn, emitter.clone()).await.err().map(|e| e.to_string())
+            let started = self.start(Scope::All, Vec::new(), false, Vec::new(), conn, emitter.clone()).await;
+            started.err().map(|e| e.to_string())
         } else {
             Some("a session was unlocked at 02:00".to_owned())
         };
@@ -497,9 +566,13 @@ impl Helper {
     #[zbus(signal)]
     async fn progress(emitter: &SignalEmitter<'_>, stage: &str, percent: i32, package: &str) -> zbus::Result<()>;
 
+    /// Names given to `Install` or `PreviewInstall` that no sync database holds; before that run's `Finished`.
+    #[zbus(signal)]
+    async fn not_found(emitter: &SignalEmitter<'_>, names: Vec<String>) -> zbus::Result<()>;
+
     /// `targets`: "name version" to install, "-name" to remove. `questions`: non-empty when the run asked something
     /// the user has not accepted (nothing was committed). `andromeda`: the run was the Andromeda-only update, the
-    /// scope an `UpgradeAccepting` for these questions takes.
+    /// scope an `UpgradeAccepting` for these questions takes. The questions of an `Install` run go back to `Install`.
     #[zbus(signal)]
     async fn finished(
         emitter: &SignalEmitter<'_>,
@@ -525,7 +598,31 @@ mod tests {
 
     use zbus::{DBusError, Message};
 
-    use super::{accepts, consented, verdict};
+    use super::{accepts, consented, package_name, verdict};
+
+    #[test]
+    fn only_plain_package_names_are_taken() {
+        for name in ["firefox", "gtk4", "libc++", "python-zbus.git", "a@1", &"a".repeat(128)] {
+            assert!(package_name(name), "{name}");
+        }
+        let long = "a".repeat(129);
+        for name in [
+            "",
+            "-S",
+            "--root=/",
+            ".hidden",
+            "core/bash",
+            "/tmp/x.pkg.tar",
+            "https://x",
+            "a b",
+            "a\n",
+            "a>=1",
+            "Firefox",
+            &long,
+        ] {
+            assert!(!package_name(name), "{name}");
+        }
+    }
 
     #[test]
     fn a_dismissed_prompt_is_a_cancellation_and_a_refusal_is_not() {

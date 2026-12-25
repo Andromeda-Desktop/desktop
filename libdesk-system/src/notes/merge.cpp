@@ -408,7 +408,112 @@ namespace desk::notes {
       return out;
     }
 
+    // Each line with its ending, as one.
+    std::vector<Text> wholeLines(std::string_view text) {
+      std::vector<Text> lines = split(text);
+      for (Text& line : lines) {
+        line = {{line.content.data(), line.content.size() + line.ending.size()}, {}};
+      }
+      return lines;
+    }
+
+    bool continuation(std::string_view text, std::size_t at) {
+      return at < text.size() && (static_cast<unsigned char>(text[at]) & 0xC0U) == 0x80U;
+    }
+
+    // The bytes two texts share at their start and, behind that, at their end, both in whole characters.
+    std::pair<std::size_t, std::size_t> sharedEnds(std::string_view one, std::string_view other) {
+      const std::size_t common = std::min(one.size(), other.size());
+      std::size_t head = 0;
+      while (head < common && one[head] == other[head]) {
+        ++head;
+      }
+      while (head > 0 && (continuation(one, head) || continuation(other, head))) {
+        --head;
+      }
+      std::size_t tail = 0;
+      while (tail < common - head && one[one.size() - 1 - tail] == other[other.size() - 1 - tail]) {
+        ++tail;
+      }
+      while (tail > 0 && continuation(one, one.size() - tail)) {
+        --tail;
+      }
+      return {head, tail};
+    }
+
+    // Adds what differs between `old`, which starts at `at` of the old text, and `now`.
+    void differ(std::size_t at, std::string_view old, std::string_view now, std::vector<Difference>& out) {
+      const auto [head, tail] = sharedEnds(old, now);
+      const std::string_view gone = old.substr(head, old.size() - head - tail);
+      const std::string_view come = now.substr(head, now.size() - head - tail);
+      if (gone.empty() && come.empty()) {
+        return;
+      }
+      const std::size_t start = at + head;
+      // Two places that touch in both texts are one.
+      if (!out.empty() && out.back().end == start && out.back().text.data() + out.back().text.size() == come.data()) {
+        out.back().end += gone.size();
+        out.back().text = {out.back().text.data(), out.back().text.size() + come.size()};
+        return;
+      }
+      out.push_back({start, start + gone.size(), come});
+    }
+
   } // namespace
+
+  std::vector<Difference> differences(std::string_view before, std::string_view after) {
+    Interner interner;
+    const std::vector<Text> old = wholeLines(before);
+    const std::vector<Text> now = wholeLines(after);
+    const std::vector<int> oldIds = interner.ids(old);
+    const std::vector<int> nowIds = interner.ids(now);
+    Pairs pairs;
+    matchPairs(oldIds, nowIds, 0, 0, pairs);
+    pairs.emplace_back(old.size(), now.size());
+
+    const auto offset = [](std::string_view text, const std::vector<Text>& lines, std::size_t line) {
+      return line < lines.size() ? static_cast<std::size_t>(lines[line].content.data() - text.data()) : text.size();
+    };
+    std::vector<Difference> out;
+    // The old lines [from, to) became the new lines [first, last).
+    const auto place = [&](std::size_t from, std::size_t to, std::size_t first, std::size_t last) {
+      const std::size_t at = offset(before, old, from);
+      const std::size_t begin = offset(after, now, first);
+      differ(
+          at, before.substr(at, offset(before, old, to) - at), after.substr(begin, offset(after, now, last) - begin), out
+      );
+    };
+    std::size_t line = 0;
+    std::size_t other = 0;
+    for (const auto& [oldMatch, nowMatch] : pairs) {
+      // Lines that changed pair off one by one, so that each is its own place. With more on one side, they pair from
+      // the end of the run that keeps more bytes, and the rest came or went as whole lines.
+      const std::size_t count = std::min(oldMatch - line, nowMatch - other);
+      const auto kept = [&](std::size_t from, std::size_t first) {
+        std::size_t bytes = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+          const auto [head, tail] = sharedEnds(old[from + i].content, now[first + i].content);
+          bytes += head + tail;
+        }
+        return bytes;
+      };
+      const bool front = kept(line, other) >= kept(oldMatch - count, nowMatch - count);
+      if (!front) {
+        place(line, oldMatch - count, other, nowMatch - count);
+      }
+      for (std::size_t i = 0; i < count; ++i) {
+        const std::size_t from = front ? line + i : oldMatch - count + i;
+        const std::size_t first = front ? other + i : nowMatch - count + i;
+        place(from, from + 1, first, first + 1);
+      }
+      if (front) {
+        place(line + count, oldMatch, other + count, nowMatch);
+      }
+      line = oldMatch + 1;
+      other = nowMatch + 1;
+    }
+    return out;
+  }
 
   std::string merge(std::string_view base, std::string_view ours, std::string_view theirs) {
     if (ours == base || ours == theirs) {

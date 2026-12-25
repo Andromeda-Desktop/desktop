@@ -31,16 +31,22 @@ public:
   // org.andromeda.appearance ui-scale and text-scale from the shell; 1 until it publishes them.
   [[nodiscard]] float uiScale() const noexcept { return static_cast<float>(m_uiScale); }
   [[nodiscard]] float textScale() const noexcept { return static_cast<float>(m_textScale); }
+  // org.gnome.desktop.interface clock-format; 24 hours until the desktop publishes it.
+  [[nodiscard]] bool hour24() const noexcept { return m_hour24; }
+  // org.andromeda.appearance note-reminders: the shell reminds of note lines; off until it says so.
+  [[nodiscard]] bool noteReminders() const noexcept { return m_noteReminders; }
   // Light or Dark wins over the desktop's color-scheme until System.
   void setScheme(ColorScheme scheme);
+  // False while the first read is out: the scales are still the defaults.
+  [[nodiscard]] bool ready() const noexcept { return !std::holds_alternative<Waiting>(m_source) && m_pendingKeys == 0; }
   Appearance(const Appearance&) = delete;
   Appearance& operator=(const Appearance&) = delete;
 
 private:
   void read(bool backend);
   void readKeys(bool backend);
-  // org.gnome.desktop.wm.preferences button-layout, which sits outside the theme table: read and followed on its own.
-  void readButtonLayout(bool backend);
+  // A key outside the theme table (button-layout, clock-format): read and followed on its own.
+  void readOwn(bool backend, const char* ns, const char* key);
   void onSettingChanged(bool backend, const std::string& ns, const std::string& key, const sdbus::Variant& value);
   // Takes a `theme` table and applies it, unless another proxy delivered it or it is not newer than the applied one.
   void takeTable(bool backend, const sdbus::Variant& value);
@@ -57,6 +63,7 @@ private:
     std::uint64_t generation = 0;
   };
   std::variant<Waiting, Keys, Table> m_source;
+  int m_pendingKeys = 0; // single-key reads without a reply
 
   SessionBus& m_bus;
   std::function<void()> m_changed;
@@ -77,6 +84,8 @@ private:
   double m_cornerRadiusScale = 1.0;
   std::string m_language; // empty: the locale environment
   bool m_buttonsLeft = false; // window buttons lead the header (button-layout puts close left of the ':')
+  bool m_hour24 = true;
+  bool m_noteReminders = false;
   // Style::setGlass inputs; the defaults match Style's.
   glass::Settings m_glass;
   // The glass sliders the shell published; one it has not takes the converted old keys.
@@ -106,6 +115,8 @@ private:
     bool compositorBlur = false;
     std::string language;
     bool buttonsLeft = false;
+    bool hour24 = true;
+    bool noteReminders = false;
     bool operator==(const Applied&) const = default;
   };
   Applied m_applied; // what windows last built with; the defaults match the startup palette

@@ -4,6 +4,7 @@
 #include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
+#include "ui/controls/label.h"
 #include "ui/style.h"
 
 namespace settings::page_rows {
@@ -145,7 +146,12 @@ namespace settings::page_rows {
                   std::function<void()> onOpen) {
     auto r = labelRow(glyph, label, scale);
     if (!value.empty()) {
-      r->addChild(valueText(std::move(value), scale));
+      // A long value shortens, never the row's name.
+      r->children().back()->setFlexGrow(0.0F);
+      auto text = valueText(std::move(value), scale);
+      text->setFlexGrow(1.0F);
+      static_cast<Label*>(text.get())->setTextAlign(TextAlign::End);
+      r->addChild(std::move(text));
     }
     if (onOpen) {
       r->addChild(chevronButton(std::move(label), scale, std::move(onOpen)));

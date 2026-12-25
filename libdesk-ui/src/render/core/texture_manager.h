@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 
 enum class PixmapFormat {
@@ -56,7 +57,12 @@ public:
   virtual bool updateSubImage(
       TextureHandle& handle, const std::uint8_t* data, int x, int y, int width, int height, TextureDataFormat format
   ) = 0;
-  // A single-plane dmabuf from another process (the lock helper). The fd stays the caller's.
+  struct DmabufPlane {
+    int fd = -1;
+    std::uint32_t stride = 0;
+    std::uint32_t offset = 0;
+  };
+  // A dmabuf from another process (the lock helper, a held screen). The fds stay the caller's.
   struct DmabufImage {
     int fd = -1;
     int width = 0;
@@ -65,9 +71,13 @@ public:
     std::uint64_t modifier = 0;
     std::uint32_t stride = 0;
     std::uint32_t offset = 0;
+    // The planes after the first one, up to three.
+    std::span<const DmabufPlane> morePlanes = {};
   };
   // Wraps the dmabuf without a copy; an invalid handle when the driver cannot import it.
   [[nodiscard]] virtual TextureHandle importDmabuf(const DmabufImage& image) = 0;
+  // How every later draw of the texture samples it: Nearest shows its pixels as squares when it is enlarged.
+  virtual void setFilter(TextureId id, TextureFilter filter) = 0;
   // A sync_file fd that signals once all GPU work submitted so far is done. -1 when the driver
   // has no EGL_ANDROID_native_fence_sync: that work is then already done. The caller owns the fd.
   [[nodiscard]] virtual int submittedWorkFence() = 0;

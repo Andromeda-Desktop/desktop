@@ -7,6 +7,7 @@
 #include "notification/notification.h"
 #include "shell/bar/center_island_space.h"
 #include "shell/chrome_leaving.h"
+#include "shell/focus/shell_focus.h"
 #include "shell/live_activity/island_banner_swap.h"
 #include "shell/live_activity/island_banner_swipe.h"
 #include "shell/live_activity/island_morph_driver.h"
@@ -84,11 +85,36 @@ struct LiveActivity {
   Compact compact = Compact::Call;
   // Shows over a fullscreen window: a ringing call.
   bool overFullscreen = false;
+  // Read aloud: a second row with the speed and the sentence controls.
+  struct Transport {
+    std::string speed;
+    std::vector<std::string> speeds;
+    std::size_t chosen = 0;
+    std::function<void(std::size_t)> pick;
+    bool paused = false;
+    std::function<void()> back;
+    std::function<void()> toggle;
+    std::function<void()> forward;
+  };
+  std::optional<Transport> transport;
+  // Voice typing: the last loudness values from 0 to 1, oldest first.
+  std::optional<std::array<float, 6>> levels;
+  // A button with words at the card's end, such as Read Aloud; a primary one takes the accent fill.
+  struct TextAction {
+    std::string label;
+    std::function<void()> run;
+    bool primary = false;
+  };
+  std::optional<TextAction> textAction;
+  // The symbol rests without the accent: nothing came of what the card answers.
+  bool quiet = false;
+  // Runs with true while the pointer or the keyboard is on the card, with false when it leaves.
+  std::function<void(bool)> held;
 };
 
 // The center island of the top or bottom islands bar. At rest it is a pill in the bar row with the clock and the privacy
 // dots. A live activity grows it away from the bar edge, over windows, with a shadow and tint.
-class LiveActivityIsland {
+class LiveActivityIsland : public ShellFocusSurfaces {
 public:
   using VisibilityCallback = std::function<void(wl_output*, bool)>;
   using SpaceProvider = std::function<std::optional<CenterIslandSpace>(wl_output*)>;
@@ -141,7 +167,8 @@ public:
   void setExtraSources(HttpClient* http, std::function<PipeWireSpectrum*()> spectrum, CalendarService* calendar);
   // Date text at rest changes at midnight; the hover clock changes every minute.
   void onTimeTick();
-  void showOsd(const OsdContent& content);
+  // Returns whether the island takes the OSD.
+  [[nodiscard]] bool showOsd(const OsdContent& content);
   [[nodiscard]] bool osdVisible() const;
   // Returns whether the island takes the banner.
   [[nodiscard]] bool showBanner(const Notification& notification, NotificationEvent event);
@@ -152,8 +179,11 @@ public:
   // Drops the banner and the queued banners; they stay in the notification history.
   void clearBanners();
   void setActivity(std::optional<LiveActivity> activity);
+  // New loudness for the activity that shows a level: moves its bars without another layout.
+  void setLevels(const std::array<float, 6>& levels);
   // Outputs that show a fullscreen window. There the island rests under the window and shows only a ringing call
-  // (LiveActivity::overFullscreen) or a critical banner; banners and OSDs that no output can show are dropped.
+  // (LiveActivity::overFullscreen), a critical banner or an accessibility OSD; banners and OSDs that no output can show
+  // are dropped.
   void setFullscreenOutputs(std::vector<wl_output*> outputs);
   // The lock screen editor is open: every face goes under it, so a banner never covers the editor's top bar.
   void setUnderEditor(bool underEditor);
@@ -175,6 +205,10 @@ public:
   // The banner's reply field takes the keys while the island surface has the keyboard focus.
   [[nodiscard]] bool ownsKeyboardSurface(wl_surface* surface) const;
   void onKeyboardEvent(const KeyboardEvent& event);
+  // Keyboard reach: the shown banner's buttons are one row, the shown activity's another.
+  [[nodiscard]] std::vector<Row> focusRows(wl_output* output) override;
+  void holdKeyboard(wl_surface* surface, LayerShellKeyboard mode) override;
+  void setRowsChangedCallback(std::function<void()> callback) { m_rowsChanged = std::move(callback); }
 
 private:
   struct Rect {
@@ -274,11 +308,21 @@ private:
     Box* recordDot = nullptr; // lane pill: the red dot of a compact recording
     Box* divider = nullptr;
     Glyph* icon = nullptr;
+    Flex* iconTile = nullptr; // the circle under `icon`
     Label* title = nullptr;
     Label* subtitle = nullptr;
     ProgressBar* progress = nullptr;
+    Button* textAction = nullptr;
     Button* action = nullptr;
     Button* secondary = nullptr;
+    Flex* transport = nullptr;
+    Button* speed = nullptr;
+    Button* back = nullptr;
+    Button* pause = nullptr;
+    Button* forward = nullptr;
+    Flex* speedBalance = nullptr; // as wide as the speed, so the controls sit in the middle
+    Flex* meter = nullptr;
+    std::array<Box*, 6> meterBar{};
     Image* hoverArt = nullptr;
     Node* hoverArtPlaceholder = nullptr;
     Label* hoverTitle = nullptr;
@@ -295,6 +339,7 @@ private:
     ProgressBar* hoverProgress = nullptr;
     Timer hoverTick; // moves it a pixel at a time
     Label* osdValue = nullptr;
+    Button* osdUndo = nullptr;
     Glyph* bannerGlyph = nullptr;
     Flex* bannerCircle = nullptr;
     Image* bannerImage = nullptr;
@@ -323,6 +368,7 @@ private:
     bool bannerHover = false;
     // The pointer is over the island (its card or any button on it), whatever face it shows.
     bool pointerOver = false;
+    LayerShellKeyboard shellKeyboard = LayerShellKeyboard::None; // what keyboard reach asks of this surface
     bool bannerCloseOn = false; // the close button is shown or fading in
     IslandBannerSwap bannerSwap;
     AnimationManager::Id bannerSwapId = 0;
@@ -441,7 +487,13 @@ private:
     Instance* inst = nullptr;
     // The island surface has the keyboard; the field holds the banner only then.
     bool focused = false;
+    LayerShellKeyboard keyboard = LayerShellKeyboard::None; // what the field asks of its surface
   };
+  // Whose keyboard mode an island surface has; syncKeyboard alone writes it.
+  enum class KeyboardOwner : std::uint8_t { None, ReplyField, ShellFocus };
+  [[nodiscard]] KeyboardOwner keyboardOwner(const Instance& inst) const;
+  void syncKeyboard(Instance& inst);
+  void rowsChanged();
   void startReply(Instance& inst);
   void onKeyboardFocus(wl_surface* surface, bool entered);
   void sendReply(const std::string& text);
@@ -450,6 +502,10 @@ private:
   void syncReply();
   // The banner timeout pauses while the pointer is over the banner or the queue holds it.
   void syncBannerPause();
+  void startOsdTimer();
+  void syncOsdPause();
+  // Tells the activity whether a pointer or the keyboard is on its card.
+  void syncActivityHold();
   // True when the card must be filled with m_banner now; false while the text of the banner before it still leaves.
   bool syncBannerSwap(Instance& inst);
   // The card draws m_banner, so its buttons act on what the user reads.
@@ -624,6 +680,7 @@ private:
   std::optional<BannerPause> m_bannerPausedFor;
   Reply m_reply;
   Timer m_replyTimer;
+  std::function<void()> m_rowsChanged;
   Signal<wl_surface*, bool>::ScopedConnection m_keyboardFocusConn;
   Queue m_queue;
   // Read-only views: only m_queue changes the OSD and the banners.
@@ -633,6 +690,8 @@ private:
   Timer m_callTimer;
   IconResolver m_iconResolver;
   std::unique_ptr<ContextMenuPopup> m_quietMenu;
+  void openSpeedMenu(Instance& inst);
+  static void placeLevels(Instance& inst, const std::array<float, 6>& levels);
   std::function<bool(const std::string&)> m_openApp;
   int m_notificationToken = -1;
   // Ids the island showed as a banner: their later updates never raise a toast.

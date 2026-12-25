@@ -27,31 +27,7 @@
     }
   },
   "bar": {
-    "annotate": {
-      "capture-new-region": "Fang nytt område (forkastar nåverande endringar)",
-      "close": "Lukk uten å sende (Esc)",
-      "color-black": "Svart",
-      "color-blue": "Blå",
-      "color-green": "Grønn",
-      "color-orange": "Oransje",
-      "color-purple": "Lilla",
-      "color-red": "Raud",
-      "color-white": "Kvit",
-      "color-yellow": "Gul",
-      "copy": "Kopier biletet med merknad (Ctrl+C)",
-      "cursor": "Vis peikaren fanga med skjermen",
-      "fill-off": "Formfyll: av",
-      "size-decrease": "Tynnare ([)",
-      "size-increase": "Tjukkare (])",
-      "size-large": "Stor",
-      "size-medium": "MIddels",
-      "size-small": "Liten",
-      "tool-arrow": "Pil (a) · hold Shift for å klikke til vinkel",
-      "tool-brush": "Børste (b)"
-    },
     "screenshot": {
-      "choose-display": "Vel skjerm",
-      "confirm-region": "{copy} for å avrita · {save} for å lagra · Retur eller Mellomrom for standardval · {cancel} for å bryta av · Drag for å velja å nyo",
       "fullscreen": "Fullskjerm",
       "overlay-alloc-failed": "Kunne ikkje syna skjermbileteoverlaget (Skjermkort tomt for videominne?)",
       "region": "Vel område"
@@ -2930,10 +2906,6 @@
           "description": "Nullstill historikken på lagra appbruk i framgrunnen",
           "label": "Nullstill skjermtidsdata"
         },
-        "screenshot-confirm-region": {
-          "description": "Etter at du har teikna eit område, haldt overlaget ope fram til du stadfester med Retur eller Mellomrom",
-          "label": "Stadfest område"
-        },
         "screenshot-copy-to-clipboard": {
           "description": "Set den opptekne PNG-fila på utklippstavlevalet",
           "label": "Rita av til utklippstavla"
@@ -2946,10 +2918,6 @@
         "screenshot-filename-pattern": {
           "description": "strftime-mønster utan filtype (.png er lagt til); bruk %s for unix-epok",
           "label": "Mønster for filnamn"
-        },
-        "screenshot-freeze-screen": {
-          "description": "Tak opp skrivebordet før områdeval slik at innhald som rører på seg sit stille",
-          "label": "Frys skjermen"
         },
         "screenshot-pipe-command": {
           "label": "Røyra kommando",
