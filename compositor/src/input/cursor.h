@@ -247,6 +247,9 @@ namespace andromeda {
     // floating resize keep running.
     void cancelLayoutInteraction();
     void handleNewConstraint(wlr_pointer_constraint_v1* constraint);
+    // A fullscreen game that has the focus and asked for the mouse gets it, also when the pointer rests on another
+    // display: focus that came from the keyboard brings the pointer along. Any other window leaves the pointer alone.
+    void bringPointerToGame(View& view);
     void clearConstraint();
     // Recompute compositor cursor (mod-held resize/move affordance, or active grab).
     void refreshInteractiveCursor();

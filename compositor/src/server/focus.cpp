@@ -160,6 +160,7 @@ namespace andromeda {
       } else {
         m_server.cursor()->invalidateHoverFocus();
       }
+      m_server.cursor()->bringPointerToGame(*seatTarget);
     }
 
     // Derive reveal policy from the focus reason.
