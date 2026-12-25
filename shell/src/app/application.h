@@ -171,6 +171,7 @@ class ScreenSaverService;
 class ClipboardProvider;
 class SettingsProvider;
 class FilesProvider;
+class StoreProvider;
 class SessionBus;
 class SoundPlayer;
 class SystemBus;
@@ -597,6 +598,7 @@ private:
   LauncherPanel* m_launcherPanel = nullptr;
   // Owned by the launcher panel; polled for index daemon answers.
   FilesProvider* m_filesProvider = nullptr;
+  StoreProvider* m_storeProvider = nullptr; // of the launcher panel, like the one above
   // Owned by the launcher panel; warms its thumbnails when the clipboard history changes.
   ClipboardProvider* m_clipboardProvider = nullptr;
   SettingsProvider* m_settingsProvider = nullptr;

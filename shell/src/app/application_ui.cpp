@@ -1019,7 +1019,7 @@ void Application::initPanelManagerAndPanels() {
         return StoreProvider::entryOf(windowDesktopEntries(), id);
       };
       const std::vector<std::string> answer{"shell", "launcher", "providers", "store", "global"};
-      launcherPanel->addProvider(std::make_unique<StoreProvider>(
+      auto store = std::make_unique<StoreProvider>(
           std::make_unique<StoreBusService>(*m_bus),
           StoreProvider::Hooks{
               .allowed = [this]() -> std::optional<bool> {
@@ -1066,8 +1066,11 @@ void Application::initPanelManagerAndPanels() {
                       );
                     }
                   },
+              .progress = [this] { syncLiveActivity(); },
           }
-      ));
+      );
+      m_storeProvider = store.get();
+      launcherPanel->addProvider(std::move(store));
     }
     auto files = std::make_unique<FilesProvider>(&m_clipboardService, m_bus.get());
     m_filesProvider = files.get();
