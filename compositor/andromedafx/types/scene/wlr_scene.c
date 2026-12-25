@@ -5377,12 +5377,21 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
             pixman_region32_fini(&reach);
           }
           blur_options.current_buffer = fx_render_pass_begin_optimized_source(fx_pass);
+          // A part of a backdrop whose rest did not move to its new buffer is no backdrop.
+          const bool lost = !whole && fx_render_pass_optimized_blur_stale(fx_pass);
           if (blur_options.current_buffer != NULL) {
-            render_optimized_source(entry, data, &source_region);
+            if (!lost) {
+              render_optimized_source(entry, data, &source_region);
+            }
             fx_render_pass_end_optimized_source(fx_pass);
           }
           pixman_region32_fini(&source_region);
-          result = fx_render_pass_add_optimized_blur(fx_pass, &blur_options);
+          if (lost) {
+            scene_blur->dirty = true;
+            scene_output_damage_whole(data->output);
+          } else {
+            result = fx_render_pass_add_optimized_blur(fx_pass, &blur_options);
+          }
         }
         if (blur_cache_debug()) {
           wlr_log(WLR_INFO, "blur cache render %s, animation depth %u, isolation %u, group %u: %s",
@@ -8353,6 +8362,9 @@ static bool should_blur_node_extend_damage(
     // A bezel pixel reads the backdrop up to the lens reach away (inward, or outward for the lens layer), so damage
     // grows by it: a partial redraw (the pointer) must not bend in last frame's composite of the glass's own content.
     reads->lens = scene_blur_lens_reach(blur_node, data->scale);
+    if (blur_node->glass.on) {
+      *blur_data = blur_data_role_glass_live(blur_data);
+    }
     if (!is_scene_blur_enabled(blur_data) && blur_node_is_glass(blur_node)) {
       fx_pass->has_blur = true;
       return reads->lens > 0;

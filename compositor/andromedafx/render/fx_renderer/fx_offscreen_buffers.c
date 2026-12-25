@@ -177,7 +177,7 @@ static bool restore_screen_buffer(struct fx_offscreen_buffers* fbos) {
   return empty->buffer != NULL && fx_framebuffer_get_or_create(fbos->renderer, empty->buffer) != NULL;
 }
 
-bool fx_renderer_restore_frame_buffer(struct fx_renderer* renderer) {
+static bool restore_frame_buffer(struct fx_renderer* renderer) {
   struct fx_offscreen_buffers* fbos;
   wl_list_for_each(fbos, &renderer->offscreen_buffers, link) {
     while (fbos->trimmed_len > 0) {
@@ -196,6 +196,16 @@ bool fx_renderer_restore_frame_buffer(struct fx_renderer* renderer) {
     }
   }
   return false;
+}
+
+bool fx_renderer_restore_frame_buffer(struct fx_renderer* renderer) {
+  struct wlr_egl_context previous;
+  if (!wlr_egl_make_current(renderer->egl, &previous)) {
+    return false;
+  }
+  const bool restored = restore_frame_buffer(renderer);
+  wlr_egl_restore_context(&previous);
+  return restored;
 }
 
 bool fx_renderer_trim_frame_buffers(struct fx_renderer* renderer, int64_t now_ms, int64_t idle_ms) {

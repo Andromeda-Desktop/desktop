@@ -1,13 +1,14 @@
 // Effect program kinds, generic uniforms, and the composition slots, rendered
 // on a headless output. Each case name is a meson test; the executable
 // returns 77 without an FP16-capable render node.
+#include "andromedafx/render/effect.h"
+#include "andromedafx/render/frame_stats.h"
+#include "andromedafx/render/pass.h"
 #include "render/fx_renderer/backdrop_probe.h"
 #include "render/fx_renderer/effect.h"
 #include "render/pass.h"
 #include "render_fixture.h"
-#include "andromedafx/render/effect.h"
-#include "andromedafx/render/frame_stats.h"
-#include "andromedafx/render/pass.h"
+#include "util/time.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -2938,7 +2939,7 @@ static bool blur_model_render(struct fixture* fixture, struct wlr_scene_output* 
   struct wlr_output_state state;
   struct wlr_buffer* rendered = fixture_render_scene(fixture, output, &state);
   bool ok = check(rendered != NULL, "scene renders")
-      && check(read_buffer(fixture, rendered, DRM_FORMAT_ARGB8888, TEST_WIDTH * 4, pixels), "pixel readback");
+      && check(read_buffer(fixture, rendered, DRM_FORMAT_ARGB8888, rendered->width * 4, pixels), "pixel readback");
   if (rendered != NULL) {
     wlr_buffer_unlock(rendered);
   }
@@ -3049,37 +3050,64 @@ static bool test_blur_source_model(struct fixture* fixture) {
   return ok;
 }
 
+// A headless output of its own size. NULL when it cannot render.
+static struct wlr_output* model_output(struct fixture* fixture, int width, int height) {
+  struct wlr_output* output = wlr_headless_add_output(fixture->backend, width, height);
+  if (!check(output != NULL && wlr_output_init_render(output, fixture->allocator, fixture->renderer), "model output")) {
+    return NULL;
+  }
+  struct wlr_output_state enable;
+  wlr_output_state_init(&enable);
+  wlr_output_state_set_enabled(&enable, true);
+  wlr_output_state_set_custom_mode(&enable, width, height, 60000);
+  const bool on = check(wlr_output_commit_state(output, &enable), "model output turns on");
+  wlr_output_state_finish(&enable);
+  if (!on) {
+    wlr_output_destroy(output);
+    return NULL;
+  }
+  return output;
+}
+
 // Model: glass at strengths below 1 over the cached backdrop while random changes rebuild parts of it and the nodes
 // move. Every frame draws what a cache re-rendered whole draws, so a strength slot never shows a stale backdrop.
-// A `wide` blur changes to and from one with noise, which is stored at full size.
+// A `wide` blur changes to and from one with noise, which is stored at full size; it runs on an output of odd size that
+// holds several times its reach, so parts of the stored blur outlive each change.
 static bool blur_strength_model_seed(struct fixture* fixture, uint32_t seed, bool wide) {
   enum { NODES = 3, STEPS = 40 };
   const uint32_t OPS = wide ? 6 : 5;
   const uint32_t start = seed;
   static const float strengths[2] = {0.5f, 0.25f};
+  const int width = wide ? 259 : TEST_WIDTH, height = wide ? 261 : TEST_HEIGHT, unit = wide ? 16 : 1;
+  struct wlr_output* screen = wide ? model_output(fixture, width, height) : fixture->output;
+  if (screen == NULL) {
+    return false;
+  }
   struct wlr_scene* scene = wlr_scene_create();
-  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, screen);
   wlr_scene_set_blur_data(scene, wide ? 3 : 2, wide ? 5 : 2, 0, 1, 1, 1);
   struct wlr_scene_tree* source = wlr_scene_tree_create(&scene->tree);
   const float base[4] = {0.2f, 0.6f, 0.3f, 1};
-  wlr_scene_rect_create(source, TEST_WIDTH, TEST_HEIGHT, base);
-  struct wlr_scene_rect* spot = wlr_scene_rect_create(source, wide ? 8 : 2, wide ? 8 : 2, base);
-  struct wlr_scene_optimized_blur* cache = wlr_scene_optimized_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+  wlr_scene_rect_create(source, width, height, base);
+  struct wlr_scene_rect* spot = wlr_scene_rect_create(source, wide ? 24 : 2, wide ? 24 : 2, base);
+  struct wlr_scene_optimized_blur* cache = wlr_scene_optimized_blur_create(&scene->tree, width, height);
   wlr_scene_optimized_blur_add_source(cache, &source->node);
   struct wlr_scene_blur* nodes[NODES];
   for (int i = 0; i < NODES; i++) {
-    nodes[i] = wlr_scene_blur_create(&scene->tree, 4, 4);
+    nodes[i] = wlr_scene_blur_create(&scene->tree, 4 * unit, 4 * unit);
     wlr_scene_blur_set_should_only_blur_bottom_layer(nodes[i], true);
     // One node of the wide blur samples the optimized blur itself.
     wlr_scene_blur_set_strength(nodes[i], wide && i == 2 ? 1.0f : strengths[i % 2]);
-    wlr_scene_node_set_position(&nodes[i]->node, i * 5, i * 5);
+    wlr_scene_node_set_position(&nodes[i]->node, i * 5 * unit, i * 5 * unit);
   }
-  uint8_t kept[TEST_WIDTH * TEST_HEIGHT * 4], whole[TEST_WIDTH * TEST_HEIGHT * 4];
-  bool ok = blur_model_render(fixture, output, kept);
+  uint8_t *kept = malloc((size_t)width * height * 4), *whole = malloc((size_t)width * height * 4);
+  bool ok = check(kept != NULL && whole != NULL, "pixel memory") && blur_model_render(fixture, output, kept);
+  float noise = 0;
   for (int step = 0; ok && step < STEPS; step++) {
     const uint32_t op = blur_model_next(&seed) % OPS;
     struct wlr_scene_blur* node = nodes[blur_model_next(&seed) % NODES];
-    const int x = (int)(blur_model_next(&seed) % 15), y = (int)(blur_model_next(&seed) % 15);
+    const int x = (int)(blur_model_next(&seed) % (uint32_t)(width - 1));
+    const int y = (int)(blur_model_next(&seed) % (uint32_t)(height - 1));
     if (op == 0) {
       const float colour[4] = {(blur_model_next(&seed) % 5) / 4.0f, (blur_model_next(&seed) % 5) / 4.0f, 0.5f, 1};
       wlr_scene_rect_set_color(spot, colour);
@@ -3088,11 +3116,12 @@ static bool blur_strength_model_seed(struct fixture* fixture, uint32_t seed, boo
     } else if (op == 2) {
       wlr_scene_node_set_position(&node->node, x, y);
     } else if (op == 3) {
-      wlr_scene_blur_set_size(node, 1 + x % 8, 1 + y % 8);
+      wlr_scene_blur_set_size(node, 1 + x % (8 * unit), 1 + y % (8 * unit));
     } else if (op == 4) {
       wlr_scene_blur_set_strength(node, strengths[x % 2]);
     } else {
-      wlr_scene_set_blur_data(scene, 3, y % 2 == 0 ? 5 : 1, x % 2 == 0 ? 0 : 0.02f, 1, 1, 1);
+      noise = x % 2 == 0 ? 0 : 0.02f;
+      wlr_scene_set_blur_data(scene, 3, y % 2 == 0 ? 5 : 1, noise, 1, 1, 1);
     }
     // Frames after a change pass the rebuilt and the still backdrop rules of the strength slots.
     const int frames = 1 + (int)(blur_model_next(&seed) % 4);
@@ -3103,18 +3132,26 @@ static bool blur_strength_model_seed(struct fixture* fixture, uint32_t seed, boo
       continue;
     }
     // The reference starts from no effect buffers: a stale strength slot would draw the same stale pixels in both.
-    fx_renderer_clear_output_effect_buffers(fixture->output);
+    fx_renderer_clear_output_effect_buffers(screen);
     wlr_scene_optimized_blur_mark_dirty(cache);
     ok = blur_model_render(fixture, output, whole);
-    for (int i = 0; ok && i < TEST_WIDTH * TEST_HEIGHT * 4; i++) {
-      if (abs(kept[i] - whole[i]) > 1) {
-        fprintf(stderr, "  seed %u step %d op %u: pixel (%d, %d) channel %d kept %u, whole %u\n", start, step, op,
-                i / 4 % TEST_WIDTH, i / 4 / TEST_WIDTH, i % 4, kept[i], whole[i]);
+    for (int i = 0; ok && i < width * height * 4; i++) {
+      // A pixel's noise is a hash of its place in the quad, whose last bits depend on the quad's size.
+      if (abs(kept[i] - whole[i]) > 1 + (int)ceilf(noise * 255.0f)) {
+        fprintf(
+            stderr, "  seed %u step %d op %u: pixel (%d, %d) channel %d kept %u, whole %u\n", start, step, op,
+            i / 4 % width, i / 4 / width, i % 4, kept[i], whole[i]
+        );
         ok = false;
       }
     }
   }
+  free(kept);
+  free(whole);
   wlr_scene_node_destroy(&scene->tree.node);
+  if (wide) {
+    wlr_output_destroy(screen);
+  }
   return ok;
 }
 
@@ -3157,6 +3194,144 @@ static bool blur_strength_fade_pressure(struct fixture* fixture) {
   }
   ok &= check(full != NULL && half != NULL && full != half, "a fade keeps both levels under cache pressure");
   wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
+// A wallpaper that samples the cached backdrop keeps that buffer when the backdrop changes, and the rest of the
+// backdrop is copied to a new one. When that copy fails, the next frame renders the whole backdrop again.
+static bool test_blur_source_copy_failure(struct fixture* fixture) {
+  static const float paint[4] = {0.9f, 0.2f, 0.1f, 1}, added[4] = {0.1f, 0.3f, 0.8f, 1};
+  struct fx_renderer* renderer = fx_get_renderer(fixture->renderer);
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
+  struct wlr_scene_tree* source = wlr_scene_tree_create(&scene->tree);
+  struct wlr_scene_optimized_blur* cache = wlr_scene_optimized_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+  struct wlr_scene_blur* blur = wlr_scene_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+  wlr_scene_blur_set_should_only_blur_bottom_layer(blur, true);
+  struct wlr_buffer* wallpaper = painted_buffer(fixture, paint);
+  bool ok = check(wallpaper != NULL, "wallpaper paints");
+  if (ok) {
+    pixman_region32_t opaque;
+    pixman_region32_init_rect(&opaque, 0, 0, TEST_WIDTH, TEST_HEIGHT);
+    struct wlr_scene_buffer* image = wlr_scene_buffer_create(source, wallpaper);
+    wlr_scene_buffer_set_opaque_region(image, &opaque);
+    pixman_region32_fini(&opaque);
+  }
+  wlr_scene_optimized_blur_add_source(cache, &source->node);
+  uint8_t kept[TEST_WIDTH * TEST_HEIGHT * 4], whole[TEST_WIDTH * TEST_HEIGHT * 4];
+  ok = ok && blur_model_render(fixture, output, kept);
+  fx_renderer_share_backdrops(renderer);
+  const struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(fixture->output);
+  ok = ok
+      && check(
+           fbos != NULL
+               && fbos->optimized_source_copy != NULL
+               && fbos->optimized_source_copy->buffer == fbos->optimized_no_blur_buffer,
+           "the wallpaper samples the backdrop"
+      );
+  if (ok) {
+    wlr_scene_rect_create(source, 2, 2, added);
+    fx_renderer_fail_target_copies_for_test(fixture->renderer, true);
+    ok = blur_model_render(fixture, output, kept);
+    fx_renderer_fail_target_copies_for_test(fixture->renderer, false);
+    ok = ok && blur_model_render(fixture, output, kept);
+    fx_renderer_clear_output_effect_buffers(fixture->output);
+    wlr_scene_optimized_blur_mark_dirty(cache);
+    ok = ok && blur_model_render(fixture, output, whole);
+  }
+  for (int i = 0; ok && i < TEST_WIDTH * TEST_HEIGHT * 4; i++) {
+    if (abs(kept[i] - whole[i]) > 1) {
+      fprintf(
+          stderr, "  pixel (%d, %d) channel %d: %u after the failure, %u whole\n", i / 4 % TEST_WIDTH,
+          i / 4 / TEST_WIDTH, i % 4, kept[i], whole[i]
+      );
+      ok = false;
+    }
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
+  if (wallpaper != NULL) {
+    wlr_buffer_drop(wallpaper);
+  }
+  return ok;
+}
+
+// The buffers an idle output gave up come back between two frames, when no GL context is current.
+static bool test_frame_buffers_restore(struct fixture* fixture) {
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  wlr_scene_set_blur_data(scene, 2, 2, 0, 1, 1, 1);
+  const float base[4] = {0.2f, 0.6f, 0.3f, 1};
+  wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, base);
+  wlr_scene_blur_create(&scene->tree, 8, 8);
+  uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4];
+  bool ok = blur_model_render(fixture, output, pixels);
+  struct fx_renderer* renderer = fx_get_renderer(fixture->renderer);
+  struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(fixture->output);
+  ok = ok && check(fbos != NULL && fbos->output.effects_buffer != NULL, "a live blur has its buffer");
+  if (ok) {
+    fx_renderer_trim_frame_buffers(
+        renderer, get_current_time_msec() + 2 * FX_FRAME_BUFFER_IDLE_MS, FX_FRAME_BUFFER_IDLE_MS
+    );
+    ok = check(fbos->output.effects_buffer == NULL, "an idle output gives it up");
+    wlr_egl_unset_current(renderer->egl);
+    int steps = 0;
+    while (fx_renderer_restore_frame_buffer(renderer) && steps < 100) {
+      steps++;
+    }
+    ok = ok
+        && check(steps < 100, "the restore ends")
+        && check(fbos->output.effects_buffer != NULL, "the restore makes it again")
+        && check(eglGetCurrentContext() == EGL_NO_CONTEXT, "the restore leaves no context current");
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
+// A probe-only node reads its backdrop without the scene's grade; glass at the same strength draws graded, whichever of
+// the two asks for the stored blur first.
+static bool test_blur_probe_grade(struct fixture* fixture) {
+  bool ok = true;
+  for (int c = 0; ok && c < 4; c++) {
+    const bool probe_first = c & 1;
+    struct wlr_scene* scene = wlr_scene_create();
+    struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+    wlr_scene_set_blur_data(scene, 2, 2, 0, 0.5f, 1, 1);
+    struct wlr_scene_tree* source = wlr_scene_tree_create(&scene->tree);
+    const float base[4] = {0.2f, 0.6f, 0.3f, 1};
+    wlr_scene_rect_create(source, TEST_WIDTH, TEST_HEIGHT, base);
+    struct wlr_scene_optimized_blur* cache = wlr_scene_optimized_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+    wlr_scene_optimized_blur_add_source(cache, &source->node);
+    struct wlr_scene_blur* nodes[2];
+    for (int i = 0; i < 2; i++) {
+      nodes[i] = wlr_scene_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+      wlr_scene_blur_set_should_only_blur_bottom_layer(nodes[i], true);
+      wlr_scene_blur_set_strength(nodes[i], c & 2 ? 0.75f : 1.0f);
+    }
+    struct wlr_scene_blur* probe = nodes[probe_first ? 0 : 1];
+    wlr_scene_blur_set_backdrop_sampling(probe, true);
+    wlr_scene_blur_set_probe_only(probe, true);
+    wlr_scene_node_set_enabled(&probe->node, false);
+    uint8_t alone[TEST_WIDTH * TEST_HEIGHT * 4], beside[TEST_WIDTH * TEST_HEIGHT * 4];
+    ok = blur_model_render(fixture, output, alone);
+    fx_renderer_clear_output_effect_buffers(fixture->output);
+    wlr_scene_optimized_blur_mark_dirty(cache);
+    wlr_scene_node_set_enabled(&probe->node, true);
+    ok = ok && blur_model_render(fixture, output, beside);
+    int worst = 0;
+    for (size_t i = 0; ok && i < sizeof(alone); i++) {
+      const int difference = abs((int)alone[i] - (int)beside[i]);
+      worst = difference > worst ? difference : worst;
+    }
+    if (worst > 1) {
+      fprintf(
+          stderr, "  strength %.2f, %s first: off by %d\n", c & 2 ? 0.75 : 1.0, probe_first ? "probe" : "glass", worst
+      );
+    }
+    ok = ok && check(worst <= 1, "a probe changes no glass beside it");
+    wlr_scene_node_destroy(&scene->tree.node);
+    fx_renderer_clear_output_effect_buffers(fixture->output);
+  }
   return ok;
 }
 
@@ -4096,8 +4271,9 @@ static bool frame_pixels(
   return ok;
 }
 
-// `beside` is the blur of a second glass on the rest of the canvas, 0 for none: at another strength it draws from the
-// same scratch levels, at the same one both draw from one shared blur.
+// `passes` 0 is glass at the start of its fade, before its blur. `beside` is the blur of a second glass on the rest of
+// the canvas, 0 for none: at another strength it draws from the same scratch levels, at the same one both draw from one
+// shared blur.
 static bool glass_role_partial_case(
     struct fixture* fixture, struct wlr_box box, float bezel, float bend, int passes, float beside
 ) {
@@ -4105,7 +4281,8 @@ static bool glass_role_partial_case(
   struct wlr_swapchain* swapchain = create_swapchain(fixture);
   struct wlr_scene* scene = wlr_scene_create();
   struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
-  wlr_scene_set_blur_data(scene, passes, 1, 0, 1, 1, 1);
+  // Role glass ignores the scene's noise and grade.
+  wlr_scene_set_blur_data(scene, passes > 0 ? passes : 2, 1, 0.02f, 0.8f, 1, 1.4f);
   wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, black);
   struct wlr_scene_rect* spot = wlr_scene_rect_create(&scene->tree, 2, 2, white);
   struct wlr_scene_blur* blur = wlr_scene_blur_create(&scene->tree, box.width, box.height);
@@ -4113,7 +4290,7 @@ static bool glass_role_partial_case(
   const struct wlr_fbox shape = {.width = box.width, .height = box.height};
   wlr_scene_blur_set_liquid_shape_exact(blur, &shape, 3.0f, 0.0f);
   struct fx_glass glass = kRoleGlass;
-  glass.blur = passes == 1 ? 1.3f : 2.5f;
+  glass.blur = passes == 0 ? 0.0f : passes == 1 ? 1.3f : 2.5f;
   glass.bezel = bezel;
   glass.bend = bend;
   wlr_scene_blur_set_glass(blur, &glass);
@@ -4171,6 +4348,7 @@ static bool test_glass_role_partial(struct fixture* fixture) {
   for (size_t b = 0; b < sizeof(kGlassPartialBoxes) / sizeof(kGlassPartialBoxes[0]); b++) {
     ok &= glass_role_partial_case(fixture, kGlassPartialBoxes[b], 13.0f, 20.0f, 1, 0.0f);
     ok &= glass_role_partial_case(fixture, kGlassPartialBoxes[b], 13.0f, 100.0f, 2, 0.0f);
+    ok &= glass_role_partial_case(fixture, kGlassPartialBoxes[b], 13.0f, 0.0f, 0, 0.0f);
     if (b > 0) {
       ok &= glass_role_partial_case(fixture, kGlassPartialBoxes[b], 13.0f, 100.0f, 1, 0.8f);
       ok &= glass_role_partial_case(fixture, kGlassPartialBoxes[b], 13.0f, 100.0f, 1, 1.3f);
@@ -5199,6 +5377,12 @@ int main(int argc, char* argv[]) {
     ok = test_blur_settle(&fixture);
   } else if (strcmp(argv[1], "blur-source-content") == 0) {
     ok = test_blur_source_content(&fixture);
+  } else if (strcmp(argv[1], "blur-source-copy-failure") == 0) {
+    ok = test_blur_source_copy_failure(&fixture);
+  } else if (strcmp(argv[1], "frame-buffers-restore") == 0) {
+    ok = test_frame_buffers_restore(&fixture);
+  } else if (strcmp(argv[1], "blur-probe-grade") == 0) {
+    ok = test_blur_probe_grade(&fixture);
   } else if (strcmp(argv[1], "blur-strength-partial") == 0) {
     ok = test_blur_strength_partial(&fixture);
   } else if (strcmp(argv[1], "blur-backdrop-damage") == 0) {
