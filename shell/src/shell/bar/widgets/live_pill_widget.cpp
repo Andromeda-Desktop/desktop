@@ -90,7 +90,7 @@ void LivePillWidget::sync() {
   if (!m_covered) {
     shown = m_side == Side::Left ? m_faces.left() : running();
     if (!shown.has_value() && m_side == Side::Ahead) {
-      shown = m_faces.ahead();
+      shown = m_alone ? m_faces.both() : m_faces.ahead();
     }
   }
   m_open = shown.has_value() ? std::move(shown->open) : nullptr;
@@ -148,6 +148,9 @@ std::optional<LiveFaces::Shown> LivePillWidget::running() {
     return std::nullopt;
   }
   m_running = running->key;
+  if (m_alone && m_faces.fresh()) {
+    ++waiting; // the card has it
+  }
   LiveFaces::Shown shown{.face = runningPillFace(*running), .open = {}, .act = running->action};
   shown.face.more = waiting;
   if (waiting > 0) {

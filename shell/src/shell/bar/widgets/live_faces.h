@@ -63,6 +63,10 @@ public:
   [[nodiscard]] std::optional<Shown> left();
   // What is ahead. There is always something: with nothing planned, a Focus one press away.
   [[nodiscard]] std::optional<Shown> ahead();
+  // The more urgent of the two, for a bar with one pill (center_pick::leftFirst).
+  [[nodiscard]] std::optional<Shown> both();
+  // A login code or a finished download waits: worth a "+1" beside a running thing.
+  [[nodiscard]] bool fresh();
   // The Focus that is on, or the offer of one.
   [[nodiscard]] Shown focus();
 
@@ -90,6 +94,9 @@ private:
   // What a press on the face being made and on its button do.
   std::function<void()> m_open;
   std::function<void()> m_act;
+  center_pick::LeftFace m_leftKind = center_pick::LeftFace::None; // of the last left()
+  center_pick::AheadFace m_aheadKind = center_pick::AheadFace::None;
+  bool m_focusRuns = false; // the last ahead() is a Focus with an end
   bool m_pressing = false;
   bool m_copied = false; // the code was just copied: the check stays a moment
   Timer m_copiedEnd;
