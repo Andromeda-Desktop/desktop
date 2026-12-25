@@ -369,6 +369,7 @@ if build_tests
     'blur-tint-fold',
     'blur-fade-source',
     'blur-source-model',
+    'glass-beside-window',
     'blur-strength-model',
     'blur-strength-partial',
     'blur-probe-grade',
