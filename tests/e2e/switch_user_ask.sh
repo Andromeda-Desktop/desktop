@@ -99,7 +99,7 @@ with_noctalia '
   "$POINTER" 1280 720 move 710 460 click 272 > /dev/null # Restart...
   wait_for "R2: the answered question restarts nothing" called "Power reboot"
   sleep 1
-  [[ $(grep -c "Power reboot" "$OUT/calls.txt") == 1 ]] || fail "R2: more than one restart"
+  [[ $(grep -cx "Power reboot" "$OUT/calls.txt") == 1 ]] || fail "R2: more than one restart"
   echo "R2 pass: answered once, it restarts"
   echo PASS
 '
