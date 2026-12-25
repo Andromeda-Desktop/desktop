@@ -25,7 +25,11 @@ bool LauncherPanel::usesBrowserLayout() const {
 }
 
 float LauncherPanel::preferredWidth() const {
-  return scaled(usesStartLayout() ? Tokens::componentLauncherStartWidth : Tokens::componentLauncherWidth);
+  if (usesStartLayout()) {
+    return scaled(Tokens::componentLauncherStartWidth);
+  }
+  const bool chosen = m_config != nullptr && usesBrowserLayout();
+  return scaled(chosen ? static_cast<float>(m_config->config().shell.launcher.width) : Tokens::componentLauncherWidth);
 }
 
 float LauncherPanel::preferredHeight() const {

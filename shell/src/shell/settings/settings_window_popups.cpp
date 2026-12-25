@@ -1,6 +1,7 @@
 #include "calendar/calendar_discovery_state.h"
 #include "calendar/calendar_service.h"
 #include "calendar/vdir_reader.h"
+#include "compositors/shell_wayland_connection.h"
 #include "config/atomic_file.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
@@ -13,18 +14,19 @@
 #include "render/scene/input_area.h"
 #include "scripting/plugin_catalog.h"
 #include "scripting/plugin_registry.h"
+#include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/bar_widget_editor.h"
 #include "shell/settings/color_spec_picker.h"
 #include "shell/settings/notification_apps.h"
 #include "shell/settings/plugin_store_content.h"
+#include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_common.h"
-#include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_content_plugins.h"
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/settings_window.h"
-#include "shell/settings/settings_alert.h"
 #include "shell/settings/widget_settings_registry.h"
 #include "system/desktop_entry.h"
 #include "ui/builders.h"
@@ -39,7 +41,6 @@
 #include "util/file_utils.h"
 #include "util/string_utils.h"
 #include "wayland/toplevel_surface.h"
-#include "compositors/shell_wayland_connection.h"
 #include "wayland/wayland_seat.h"
 
 #include <algorithm>
@@ -207,52 +208,6 @@ namespace {
     return settings::sessionActionDisplayTitle(row);
   }
 
-  bool isBarWidgetListPath(const std::vector<std::string>& path) {
-    if (path.size() < 3 || path.front() != "bar") {
-      return false;
-    }
-    const auto& key = path.back();
-    return key == "start" || key == "center" || key == "end";
-  }
-
-  std::vector<std::string> barWidgetItemsForPath(const Config& cfg, const std::vector<std::string>& path) {
-    if (!isBarWidgetListPath(path) || path.size() < 3) {
-      return {};
-    }
-
-    const auto* bar = settings::findBar(cfg, path[1]);
-    if (bar == nullptr) {
-      return {};
-    }
-
-    const auto& lane = path.back();
-    if (path.size() >= 5 && path[2] == "monitor") {
-      const auto* ovr = settings::findMonitorOverride(*bar, path[3]);
-      if (ovr != nullptr) {
-        if (lane == "start") {
-          return ovr->startWidgets.value_or(bar->startWidgets);
-        }
-        if (lane == "center") {
-          return ovr->centerWidgets.value_or(bar->centerWidgets);
-        }
-        if (lane == "end") {
-          return ovr->endWidgets.value_or(bar->endWidgets);
-        }
-      }
-    }
-
-    if (lane == "start") {
-      return bar->startWidgets;
-    }
-    if (lane == "center") {
-      return bar->centerWidgets;
-    }
-    if (lane == "end") {
-      return bar->endWidgets;
-    }
-    return {};
-  }
-
 } // namespace
 
 void SettingsWindow::openActionsMenu() {
@@ -411,7 +366,7 @@ void SettingsWindow::openBarWidgetAddPopup(const std::vector<std::string>& laneP
       }
 
       const Config& activeConfig = m_config->config();
-      auto laneItems = barWidgetItemsForPath(activeConfig, selectedLanePath);
+      auto laneItems = settings::shownLane(activeConfig, selectedLanePath);
 
       m_pendingDeleteWidgetSettingPath.clear();
       m_renamingWidgetName.clear();

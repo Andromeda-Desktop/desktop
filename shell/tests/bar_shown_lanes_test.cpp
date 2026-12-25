@@ -1,0 +1,112 @@
+// The Bar page lists what the bar draws, and the first edit of an untouched bar keeps the rest of it.
+
+#include "config/island_lanes.h"
+#include "shell/settings/bar_shown_lanes.h"
+#include "shell/settings/widget_settings_registry.h"
+#include "tests/test_check.h"
+
+#include <algorithm>
+
+int main() {
+  using namespace settings;
+  using island_lanes::kCenter;
+  using island_lanes::kEnd;
+  using island_lanes::kStart;
+  using Lane = std::vector<std::string>;
+  using Writes = std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>;
+  const std::vector<std::string> start{"bar", "default", "start"};
+  const std::vector<std::string> center{"bar", "default", "center"};
+  const std::vector<std::string> end{"bar", "default", "end"};
+  const auto written = [](const Writes& writes, const std::vector<std::string>& path) -> const ConfigOverrideValue* {
+    const auto it = std::ranges::find(writes, path, &Writes::value_type::first);
+    return it != writes.end() ? &it->second : nullptr;
+  };
+
+  // Untouched: the lanes on the screen, not the ones the config holds.
+  Config fresh;
+  fresh.bars = {BarConfig{}};
+  TEST_CHECK(shownLane(fresh, start) == kStart && shownLane(fresh, center) == kCenter && shownLane(fresh, end) == kEnd);
+  TEST_CHECK(laneAsShipped(fresh, start) && laneAsShipped(fresh, center) && laneAsShipped(fresh, end));
+  TEST_CHECK(!laneToRestore(fresh, end).has_value());
+
+  // The first edit writes the whole bar down, with the gap it is drawn with: nothing else on it moves.
+  Lane fewer = kEnd;
+  std::erase(fewer, "tray");
+  Writes writes{{end, fewer}};
+  keepOtherLanes(fresh, writes);
+  TEST_CHECK(writes.size() == 4);
+  TEST_CHECK(written(writes, end) != nullptr && std::get<Lane>(*written(writes, end)) == fewer);
+  TEST_CHECK(written(writes, start) != nullptr && std::get<Lane>(*written(writes, start)) == kStart);
+  TEST_CHECK(written(writes, center) != nullptr && std::get<Lane>(*written(writes, center)) == kCenter);
+  TEST_CHECK(written(writes, {"bar", "default", "widget_spacing"}) != nullptr);
+  BarConfig drawnBefore;
+  island_lanes::resolve(drawnBefore);
+  Config edited = fresh;
+  edited.bars[0].startWidgets = kStart;
+  edited.bars[0].centerWidgets = kCenter;
+  edited.bars[0].endWidgets = fewer;
+  edited.bars[0].widgetSpacing =
+      static_cast<std::int32_t>(std::get<std::int64_t>(*written(writes, {"bar", "default", "widget_spacing"})));
+  BarConfig drawnAfter = edited.bars[0];
+  island_lanes::resolve(drawnAfter);
+  TEST_CHECK(
+      drawnAfter.startWidgets == drawnBefore.startWidgets && drawnAfter.centerWidgets == drawnBefore.centerWidgets
+  );
+  TEST_CHECK(drawnAfter.endWidgets == fewer && drawnAfter.widgetSpacing == drawnBefore.widgetSpacing);
+
+  // The next edit writes its own lane only.
+  Writes second{{start, Lane{"launcher_button"}}};
+  keepOtherLanes(edited, second);
+  TEST_CHECK(second.size() == 1);
+
+  // Reset of the only changed lane, once its own value is gone: the bar counts as untouched again.
+  TEST_CHECK(!laneAsShipped(edited, end) && laneAsShipped(edited, start));
+  Config dropped = edited;
+  dropped.bars[0].endWidgets = BarConfig{}.endWidgets;
+  TEST_CHECK(shownLane(dropped, end) == kEnd && !laneToRestore(dropped, end).has_value());
+  // With another lane still the user's own, the shipped widgets are written back.
+  dropped.bars[0].startWidgets = {"launcher_button"};
+  TEST_CHECK(laneToRestore(dropped, end) == std::optional(kEnd));
+  dropped.bars[0].centerWidgets.clear();
+  TEST_CHECK(laneToRestore(dropped, center) == std::optional(kCenter));
+
+  // A bar someone arranged is listed and kept as it is, old lanes included.
+  Config own;
+  own.bars = {BarConfig{}};
+  own.bars[0].endWidgets = {"clock", "media"};
+  TEST_CHECK(shownLane(own, start) == BarConfig{}.startWidgets && shownLane(own, end) == (Lane{"clock", "media"}));
+  Writes ownWrites{{end, Lane{"clock"}}};
+  keepOtherLanes(own, ownWrites);
+  TEST_CHECK(ownWrites.size() == 1);
+
+  // So is a bar in one piece.
+  Config piece;
+  piece.bars = {BarConfig{}};
+  piece.bars[0].islands = false;
+  TEST_CHECK(shownLane(piece, start) == BarConfig{}.startWidgets && !laneAsShipped(piece, start));
+  Writes pieceWrites{{start, Lane{"clock"}}};
+  keepOtherLanes(piece, pieceWrites);
+  TEST_CHECK(pieceWrites.size() == 1 && !laneToRestore(piece, start).has_value());
+
+  // One screen of its own: the other lanes are kept there too, and the bar of the other screens is not touched.
+  Config screen = fresh;
+  screen.bars[0].monitorOverrides.push_back(BarMonitorOverride{.match = "eDP-1"});
+  Writes screenWrites{{{"bar", "default", "monitor", "eDP-1", "end"}, fewer}};
+  keepOtherLanes(screen, screenWrites);
+  TEST_CHECK(screenWrites.size() == 4);
+  TEST_CHECK(std::ranges::all_of(screenWrites, [](const auto& write) { return write.first.size() == 5; }));
+
+  // Breaks are no widgets.
+  TEST_CHECK(shownWidgetCount(BarConfig{}) == kStart.size() + kCenter.size() + kEnd.size() - 2);
+
+  // Every widget a fresh bar draws has a name of its own.
+  for (const auto* lane : {&kStart, &kCenter, &kEnd}) {
+    for (const auto& name : *lane) {
+      const auto info = widgetReferenceInfo(fresh, name);
+      TEST_CHECK(info.kind == WidgetReferenceKind::BuiltIn && info.title != name);
+    }
+  }
+  TEST_CHECK(widgetTypeForReference(fresh, "island_app") == "active_window");
+  TEST_CHECK(widgetTypeForReference(fresh, "island_break").empty());
+  return 0;
+}
