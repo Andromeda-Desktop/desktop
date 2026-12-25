@@ -119,6 +119,7 @@ S1 | shell/src/shell/settings/settings_content_dock.cpp | kStripHeight = | Dock 
 S1 | shell/src/shell/settings/settings_pieces.h | kChoiceWidth = | Settings choice picture 80 x 50: four stand side by side in half a page
 S1 | shell/src/shell/settings/settings_pieces.h | kChoiceHeight = | Settings choice picture 80 x 50, the shape of a screen
 S1 | shell/src/shell/settings/settings_content_wallpaper.cpp | kFolderWidth = | Wallpaper page folder path: a third of the page less its button
+S1 | shell/src/shell/settings/settings_content_wallpaper.cpp | kDayPictureWidth = | Wallpaper page parts of the day: four stand together in a narrow window too
 S1 | shell/src/shell/settings/settings_bar_management.cpp | kNewNameWidth = | Bar page name field: half a page less its title and two buttons
 S1 | shell/src/shell/settings/settings_power_use.cpp | kLevelHeight = | Battery page level chart: tall enough to read a slope over a day
 S1 | shell/src/shell/settings/settings_power_use.cpp | kBarsHeight = | Battery page screen bars: as tall as four apps beside them
