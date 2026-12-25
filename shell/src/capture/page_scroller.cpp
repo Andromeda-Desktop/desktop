@@ -73,9 +73,12 @@ namespace page_scroller {
     }
     // Whether the picture shows something else than the one before: only then the page may still be moving.
     bool moved = false;
-    if (std::holds_alternative<page_stitcher::Same>(picture.outcome)) {
+    if (const auto* same = std::get_if<page_stitcher::Same>(&picture.outcome)) {
       // The view is where the last placed picture was: a lost page is found again.
       moved = std::exchange(m_lost, false);
+      if (m_run && same->changed) {
+        m_run->flight.unplaced = true;
+      }
     } else if (std::holds_alternative<page_stitcher::Started>(picture.outcome)) {
       m_areaRows = picture.pageRows;
       m_top = 0;
@@ -133,7 +136,8 @@ namespace page_scroller {
       return forward();
     }
     if (flight.again) {
-      return end(Reason::PageEnd);
+      // The page must never be short without a word: pictures that changed and joined nothing may hold more of it.
+      return end(flight.unplaced ? Reason::Lost : Reason::PageEnd);
     }
     flight.again = true;
     flight.pictures = 0;

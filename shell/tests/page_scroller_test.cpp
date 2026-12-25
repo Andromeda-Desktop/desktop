@@ -100,6 +100,30 @@ namespace {
     PageScroller late = started();
     expect(late, Quiet{}, again(1), "nothing moved yet");
     grow(late, 80, 580, 2);
+
+    g_where = "pictures changed and joined nothing";
+    PageScroller short_ = started();
+    grow(short_, 50, 550, 4);
+    expect(short_, Picture{Same{.changed = true}, 550}, kNothing, "changed where it is");
+    expect(short_, Quiet{}, again(4), "nothing moved");
+    expect(short_, Picture{Same{.changed = true}, 550}, kNothing, "changed again");
+    expect(short_, Quiet{}, end(Reason::Lost), "not said to be the end");
+
+    g_where = "changed, then told again as it is";
+    PageScroller told = started();
+    grow(told, 50, 550, 4);
+    expect(told, Picture{Same{.changed = true}, 550}, kNothing, "changed where it is");
+    expect(told, Quiet{}, again(4), "nothing moved");
+    expect(told, Picture{Same{}, 550}, kNothing, "the same picture again");
+    expect(told, Quiet{}, end(Reason::Lost), "still not said to be the end");
+
+    g_where = "changed, then the page went on";
+    PageScroller on = started();
+    grow(on, 50, 550, 4);
+    expect(on, Picture{Same{.changed = true}, 550}, kNothing, "changed where it is");
+    grow(on, 100, 650, 4);
+    expect(on, Quiet{}, again(4), "nothing moved");
+    expect(on, Quiet{}, end(Reason::PageEnd), "the end");
   }
 
   void aLostPage() {

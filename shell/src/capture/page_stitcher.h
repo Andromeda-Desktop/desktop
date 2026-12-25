@@ -34,7 +34,10 @@ namespace page_stitcher {
   struct Started {
     bool operator==(const Started&) const = default;
   };
+  // The view has not moved.
   struct Same {
+    // It shows something new all the same, more than a cursor or a scrollbar thumb, that joined nothing.
+    bool changed = false;
     bool operator==(const Same&) const = default;
   };
   enum class Edge : std::uint8_t { End, Start };
@@ -110,8 +113,13 @@ namespace page_stitcher {
     [[nodiscard]] bool fitsLimits(int rows) const noexcept;
     [[nodiscard]] Block newBlock() const;
     [[nodiscard]] Outcome stitch(const Picture& picture);
+    // Finds the picture's place between the bars as they are known.
+    [[nodiscard]] Outcome match(const Picture& picture);
     [[nodiscard]] Outcome place(const Picture& picture, const Placement& placement);
     void findBars(const Picture& picture);
+    // Whether view rows [from, from + count) show what the page holds `shift` rows on from the view's last place: every
+    // one that the page has there, and enough of them to tell.
+    [[nodiscard]] bool movedWithPage(const Picture& picture, int from, int count, int shift) noexcept;
 
     void growFront(int rows);
     void growBack(int rows);

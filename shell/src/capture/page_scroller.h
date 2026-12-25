@@ -72,6 +72,8 @@ namespace page_scroller {
       int pictures = 0;
       // Sent once more because it moved nothing.
       bool again = false;
+      // A picture showed something new where the view was, and joined nothing.
+      bool unplaced = false;
     };
     struct Run {
       Flight flight;

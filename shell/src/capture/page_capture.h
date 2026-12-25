@@ -121,6 +121,8 @@ namespace capture {
     // The timer ran out while the worker had a picture.
     bool m_quietDue = false;
     bool m_pageEnd = false;
+    // Scrolling by itself gave up on the place: the hint says so until the page goes on.
+    bool m_gaveUp = false;
     wl_callback* m_fence = nullptr;
     std::string m_failure;
     std::shared_ptr<int> m_alive = std::make_shared<int>(0);

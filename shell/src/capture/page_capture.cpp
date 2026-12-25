@@ -105,6 +105,7 @@ namespace capture {
       return;
     }
     m_pageEnd = false;
+    m_gaveUp = false;
     reportScrolling(true);
     perform(m_scroller.handle(page_scroller::Started{}));
   }
@@ -127,7 +128,12 @@ namespace capture {
         m_quietDue = false;
         m_wheel.reset();
         reportScrolling(false);
-        m_pageEnd = std::get<page_scroller::End>(action).reason == page_scroller::Reason::PageEnd;
+        const page_scroller::Reason reason = std::get<page_scroller::End>(action).reason;
+        m_pageEnd = reason == page_scroller::Reason::PageEnd;
+        m_gaveUp = reason == page_scroller::Reason::Lost;
+        if (m_gaveUp && m_view != nullptr) {
+          m_view->setNotice(PageView::Notice::Lost);
+        }
       }
     }
     showScrolling();
@@ -235,14 +241,17 @@ namespace capture {
     if (std::holds_alternative<page_stitcher::Grew>(outcome)) {
       m_pageEnd = false;
     }
+    if (std::holds_alternative<page_stitcher::Grew>(outcome) || std::holds_alternative<page_stitcher::Seen>(outcome)) {
+      m_gaveUp = false;
+    }
     if (m_view != nullptr) {
       if (added.preview.height > 0) {
         m_view->show(std::move(added.preview), added.width, added.height);
       }
       m_view->setNotice(
-          std::holds_alternative<page_stitcher::Lost>(outcome)       ? PageView::Notice::Lost
-              : std::holds_alternative<page_stitcher::Full>(outcome) ? PageView::Notice::Full
-                                                                     : PageView::Notice::Scroll
+          std::holds_alternative<page_stitcher::Full>(outcome)                   ? PageView::Notice::Full
+              : m_gaveUp || std::holds_alternative<page_stitcher::Lost>(outcome) ? PageView::Notice::Lost
+                                                                                 : PageView::Notice::Scroll
       );
     }
     if (stitching->closes) {
