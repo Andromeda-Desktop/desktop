@@ -175,8 +175,10 @@ static struct fx_framebuffer* ensure_offscreen_buffer_size(
     return NULL;
   }
   const uint32_t format = offscreen_buffer_format(pass, alpha);
-  bool failed = false;
-  fx_framebuffer_get_or_create_custom(pass->buffer->renderer, fbos->allocator, width, height, format, slot, &failed);
+  bool failed = *slot == NULL && pass->buffer->renderer->fail_new_buffers_for_test;
+  if (!failed) {
+    fx_framebuffer_get_or_create_custom(pass->buffer->renderer, fbos->allocator, width, height, format, slot, &failed);
+  }
   fx_framebuffer_bind(pass->buffer);
   if (failed) {
     pass->animation_failed = true;
@@ -5048,14 +5050,10 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
   }
   const bool glass_fuse = glass_fuse_enabled();
   struct blur_data applied = blur_data_apply_strength(fx_options->blur_data, fx_options->blur_strength);
-  // Role glass begins its fade without a blur pass. Over live content the lightest pass stands in, a 2 x 2 average: a
-  // full-size copy of the backdrop would be allocated in the middle of that fade.
   const bool lightest = fx_options->glass.on && !use_optimized && !is_scene_blur_enabled(&applied);
   if (lightest) {
-    role_data.num_passes = 1;
-    role_data.radius = 0.01f;
+    applied = role_data = blur_data_role_glass_live(&applied);
     role_options.blur_strength = 1.0f;
-    applied = role_data;
   }
   // Glass whose strength leaves no blur pass (clear Liquid) tints and bends the sharp backdrop.
   const bool sharp_glass = glass && !is_scene_blur_enabled(&applied);
@@ -5081,7 +5079,11 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
   struct fx_framebuffer* fade_source = NULL;
   float fade_mix = 0.0f;
   const bool fading = has_strength && fx_options->blur_full_strength > fx_options->blur_strength;
-  if (use_optimized && fading && !sharp_glass) {
+  // The stored blurs carry the grade that a probe-only node leaves out.
+  const struct blur_data ungraded = blur_data_ungraded(fx_options->blur_data);
+  const bool stored =
+      use_optimized && !sharp_glass && !(fx_options->probe_only && !blur_data_equal(fx_options->blur_data, &ungraded));
+  if (stored && fading) {
     struct fx_render_blur_pass_options level = *fx_options;
     level.blur_strength = fx_options->blur_full_strength;
     // A backdrop that changes each frame (video) would blur both levels each frame: keep the single blur then.
@@ -5108,7 +5110,7 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
     }
   }
   // A step of a fade takes no slot from the two levels the next steps mix.
-  if (!fading && use_optimized && !sharp_glass) {
+  if (stored && !fading) {
     buffer_cached = strength_blur(pass, fx_options, true, NULL);
   }
   // Fading in from the sharp source: one opaque draw, so nothing under the node needs drawing.
@@ -5464,6 +5466,13 @@ bool fx_render_pass_optimized_blur_reusable(const struct fx_gles_render_pass* pa
       && !fx_render_pass_optimized_blur_stale(pass);
 }
 
+bool fx_render_pass_optimized_blur_lost(const struct fx_gles_render_pass* pass) {
+  const struct fx_offscreen_buffers* fbos = pass->fx_offscreen_buffers;
+  return pass->group_depth == 0
+      && fbos != NULL
+      && (fbos->optimized_no_blur_buffer == NULL || fx_render_pass_optimized_blur_stale(pass));
+}
+
 // The sharp buffer to render the backdrop into. One that a live texture still samples stays with that texture; its
 // pixels move to a new buffer, since a partial render keeps the rest.
 static struct fx_framebuffer* optimized_source_target(struct fx_gles_render_pass* pass) {
@@ -5731,6 +5740,10 @@ bool fx_render_pass_save_effect_capture(struct fx_gles_render_pass* pass) {
 
 void fx_renderer_fail_target_copies_for_test(struct wlr_renderer* renderer, bool fail) {
   fx_get_renderer(renderer)->fail_target_copies_for_test = fail;
+}
+
+void fx_renderer_fail_new_buffers_for_test(struct wlr_renderer* renderer, bool fail) {
+  fx_get_renderer(renderer)->fail_new_buffers_for_test = fail;
 }
 
 void fx_renderer_fail_animation_capture_for_test(struct wlr_renderer* renderer, bool fail) {

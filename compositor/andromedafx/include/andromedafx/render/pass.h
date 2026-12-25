@@ -484,6 +484,9 @@ void fx_render_pass_end_optimized_source(struct fx_gles_render_pass* pass);
 /** True when the optimized blur cache holds a valid backdrop for this pass, so a partial re-render can update it. */
 bool fx_render_pass_optimized_blur_reusable(const struct fx_gles_render_pass* pass);
 
+/** True when the backdrop a partial re-render keeps is gone: its new buffer was not made, or lacks the old pixels. */
+bool fx_render_pass_optimized_blur_lost(const struct fx_gles_render_pass* pass);
+
 /**
  * Stores the saved backdrop blurred at full strength over the whole output, so that the first draw of a full-screen
  * blur (the overview) only copies it.
