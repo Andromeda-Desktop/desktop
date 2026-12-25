@@ -39,11 +39,14 @@ namespace andromeda {
         || phase == FreezePhase::StillHeldThemeNext;
   }
 
-  // Ms until TimedOut; 0: no timer. A capture waits 200 ms for a commit (an output that stops presenting must not block
-  // the client), a theme frame is held 1 s at most.
+  // Ms until TimedOut; 0: no timer. An output that stops presenting must not block the client: a theme switch goes on
+  // without its fade after 200 ms, a still waits for a slow frame up to 2 s. A theme frame is held 1 s at most.
   [[nodiscard]] constexpr int freezeTimerMs(FreezePhase phase) {
-    if (themeCapturingPhase(phase) || stillCapturingPhase(phase)) {
+    if (themeCapturingPhase(phase)) {
       return 200;
+    }
+    if (stillCapturingPhase(phase)) {
+      return 2000;
     }
     return phase == FreezePhase::ThemeHeld ? 1000 : 0;
   }

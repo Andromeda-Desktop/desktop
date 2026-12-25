@@ -29,6 +29,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "全屏",
+      "markup-failed": "标记窗口未能打开",
+      "markup-failed-body": "截图已按拍摄原样发出。",
+      "markup-reopen": "重新打开",
+      "markup-stopped": "标记窗口已停止",
+      "markup-stopped-body": "您的标记已丢失，因此未复制或保存任何内容。",
       "overlay-alloc-failed": "无法显示截图界面（GPU 显存不足？）",
       "region": "选择区域"
     },
@@ -135,6 +140,31 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "所有屏幕",
+    "area": "区域",
+    "capture": "截取",
+    "copy": "立即复制",
+    "hidden": "隐藏",
+    "name": "截图",
+    "options": "选项",
+    "other-folder": "在设置中选择其他…",
+    "photo": "照片",
+    "pointer": "指针",
+    "same-area": "上次的区域",
+    "save-in": "保存至",
+    "screen": "屏幕",
+    "seconds": "{seconds} 秒",
+    "selection": {
+      "area": "已选区域，{size} 像素",
+      "screen": "已选屏幕 {screen}",
+      "window": "已选窗口，{size} 像素"
+    },
+    "shown": "显示",
+    "stop-timer": "停止计时，剩余 {seconds} 秒",
+    "timer": "计时器",
+    "window": "窗口"
   },
   "clipboard": {
     "actions": {
@@ -990,6 +1020,23 @@
       "power-saver": "省电"
     }
   },
+  "recording": {
+    "disk-full": "磁盘空间即将耗尽。",
+    "export-failed": "无法保存剪辑部分",
+    "failed": "录屏失败",
+    "leave-out-unavailable": "暂不支持排除窗口。",
+    "outside-screen": "区域不在屏幕内。",
+    "saved": "录屏已保存",
+    "saved-opus": "{file}\n音频为 Opus 格式，部分播放器无法在 MP4 中播放。",
+    "source-gone": "窗口或屏幕已消失。",
+    "stop": "停止",
+    "trim": {
+      "gif": "GIF",
+      "save": "保存",
+      "title": "剪辑",
+      "video": "视频"
+    }
+  },
   "session": {
     "actions": {
       "custom": "自定义",
@@ -1552,6 +1599,12 @@
         "top-right": "右上角"
       },
       "screenshot": {
+        "timer": {
+          "10": "10 秒",
+          "3": "3 秒",
+          "5": "5 秒",
+          "off": "关闭"
+        },
         "format": {
           "jpeg": "JPEG",
           "jxl": "JPEG XL",
@@ -3447,6 +3500,10 @@
           "description": "在区域选择界面中直接复制或保存；按下 Enter 或 Space 键仍会打开编辑器",
           "label": "复制或保存时跳过编辑器"
         },
+        "screenshot-timer": {
+          "description": "在截图栏拍摄前保持画面活动并等待此时长",
+          "label": "计时器"
+        },
         "settings-expand-all-groups": {
           "description": "展开所有设置组，而不是每页仅展开第一个",
           "label": "展开所有设置组"
@@ -3993,6 +4050,10 @@
           "power-set": {
             "description": "设置 UPower 电源配置（如 performance、balanced、power-saver）",
             "label": "设置电源配置"
+          },
+          "screenshot": {
+            "description": "在截图栏中选择区域、窗口或屏幕",
+            "label": "截图栏"
           },
           "screenshot-annotate": {
             "description": "冻结画面并标注，然后复制或保存",

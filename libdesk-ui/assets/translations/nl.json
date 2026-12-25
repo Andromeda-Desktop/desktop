@@ -29,6 +29,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "Volledig scherm",
+      "markup-failed": "Het markeervenster werd niet geopend",
+      "markup-failed-body": "De schermafbeelding is geleverd zoals deze is gemaakt.",
+      "markup-reopen": "Opnieuw openen",
+      "markup-stopped": "Het markeervenster is gestopt",
+      "markup-stopped-body": "Je markeringen zijn verloren gegaan, dus er is niets gekopieerd of opgeslagen.",
       "region": "Kies regio"
     },
     "widgets": {
@@ -125,6 +130,31 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Alle schermen",
+    "area": "Gebied",
+    "capture": "Vastleggen",
+    "copy": "Direct kopiëren",
+    "hidden": "Verborgen",
+    "name": "Schermafbeelding",
+    "options": "Opties",
+    "other-folder": "Andere in Instellingen…",
+    "photo": "Foto",
+    "pointer": "Aanwijzer",
+    "same-area": "Zelfde gebied als de vorige keer",
+    "save-in": "Opslaan in",
+    "screen": "Scherm",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Geselecteerd gebied, {size} pixels",
+      "screen": "Geselecteerd scherm {screen}",
+      "window": "Geselecteerd venster, {size} pixels"
+    },
+    "shown": "Zichtbaar",
+    "stop-timer": "Stop de timer, nog {seconds} s",
+    "timer": "Timer",
+    "window": "Venster"
   },
   "clipboard": {
     "actions": {
@@ -761,6 +791,23 @@
       "power-saver": "Energiebesparing"
     }
   },
+  "recording": {
+    "disk-full": "De schijf is bijna vol.",
+    "export-failed": "Kon het bijgesneden deel niet opslaan",
+    "failed": "Opname mislukt",
+    "leave-out-unavailable": "Een venster kan nog niet worden uitgesloten.",
+    "outside-screen": "Het gebied valt buiten een scherm.",
+    "saved": "Opname opgeslagen",
+    "saved-opus": "{file}\nHet geluid is Opus. Sommige spelers kunnen dat niet afspelen in een MP4.",
+    "source-gone": "Het venster of scherm is verdwenen.",
+    "stop": "Stoppen",
+    "trim": {
+      "gif": "GIF",
+      "save": "Opslaan",
+      "title": "Bijsnijden",
+      "video": "Video"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Aangepast",
@@ -1161,6 +1208,14 @@
         "top-center": "Midden boven",
         "top-left": "Links boven",
         "top-right": "Rechts boven"
+      },
+      "screenshot": {
+        "timer": {
+          "10": "10 seconden",
+          "3": "3 seconden",
+          "5": "5 seconden",
+          "off": "Uit"
+        }
       },
       "shell": {
         "panel-placement": {
@@ -2246,6 +2301,10 @@
           "description": "Schrijf schermafbeeldingen als PNG-bestanden naar de uitvoermap",
           "label": "Opslaan naar bestand"
         },
+        "screenshot-timer": {
+          "description": "Wacht zo lang, met bewegende schermen, voordat de schermafbeeldingsbalk de opname maakt",
+          "label": "Timer"
+        },
         "show-location": {
           "description": "Toon locatienaam in weerwidgets",
           "label": "Locatie tonen"
@@ -2397,6 +2456,14 @@
       "variant-label": "Knopstijl"
     },
     "widgets": {
+      "actions": {
+        "commands": {
+          "screenshot": {
+            "description": "Kies een gebied, een venster of een scherm in de schermafbeeldingsbalk",
+            "label": "Schermafbeeldingsbalk"
+          }
+        }
+      },
       "instances": {
         "cpu": "CPU",
         "date": "Datum",
