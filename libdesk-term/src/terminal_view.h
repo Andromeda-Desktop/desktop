@@ -296,6 +296,7 @@ namespace term {
     struct HoverLink {
       std::vector<RowSpan> spans; // viewport rows, in text order
       std::string uri;
+      std::string hint = {}; // see linkHint; links on screen only
       bool operator==(const HoverLink&) const = default;
     };
     // Keeps Sized on m_rowBuffer cells whose link is an OSC 66 run (viewport row y) and fills their size.

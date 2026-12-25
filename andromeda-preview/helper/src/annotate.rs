@@ -318,6 +318,9 @@ impl Pdf {
             // SAFETY: the annot is alive; poppler copies the colour.
             unsafe { ffi::poppler_annot_set_color(annot.to_glib_none().0, &raw mut c) };
         }
+        // Without this flag a mark shows on the screen and is left off the paper.
+        // SAFETY: the annot is alive.
+        unsafe { ffi::poppler_annot_set_flags(annot.to_glib_none().0, flags_of(&annot) | ffi::POPPLER_ANNOT_FLAG_PRINT) };
         page.add_annot(&annot);
         let id = self.keep_annot(index, annot);
         Ok(Msg::new(OP_ANNOT_REPLY, index, id, 0, 0))

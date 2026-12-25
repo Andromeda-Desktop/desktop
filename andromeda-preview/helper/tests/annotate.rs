@@ -89,8 +89,8 @@ fn one_page_pdf() -> tempfile::NamedTempFile {
     file
 }
 
-/// The annotation types on page 1 of the saved file, read back through poppler.
-fn saved_types(path: &std::path::Path) -> Vec<poppler::AnnotType> {
+/// The annotations on page 1 of the saved file, read back through poppler: the type, and whether paper shows it.
+fn saved_marks(path: &std::path::Path) -> Vec<(poppler::AnnotType, bool)> {
     let doc = poppler::Document::from_file(&glib::filename_to_uri(path, None).unwrap(), None).unwrap();
     doc.page(0)
         .unwrap()
@@ -102,7 +102,11 @@ fn saved_types(path: &std::path::Path) -> Vec<poppler::AnnotType> {
             #[allow(unsafe_code)]
             unsafe {
                 let raw: *const poppler::ffi::PopplerAnnotMapping = m.to_glib_none().0;
-                poppler::AnnotType::from_glib(poppler::ffi::poppler_annot_get_annot_type((*raw).annot))
+                let flags = poppler::ffi::poppler_annot_get_flags((*raw).annot);
+                (
+                    poppler::AnnotType::from_glib(poppler::ffi::poppler_annot_get_annot_type((*raw).annot)),
+                    flags & poppler::ffi::POPPLER_ANNOT_FLAG_PRINT != 0,
+                )
             }
         })
         .collect()
@@ -149,11 +153,11 @@ fn annotations_survive_a_save_and_a_removed_one_does_not() {
     let target = std::fs::OpenOptions::new().write(true).open(out.path()).unwrap();
     assert_eq!(helper.ask(Msg::new(OP_SAVE, 0, 0, 0, 0), Some(OwnedFd::from(target))).op, OP_SAVED);
 
-    let saved = saved_types(out.path());
+    let saved = saved_marks(out.path());
     for kind in [poppler::AnnotType::Highlight, poppler::AnnotType::Ink, poppler::AnnotType::Stamp] {
-        assert!(saved.contains(&kind), "{kind:?} missing in: {saved:?}");
+        assert!(saved.contains(&(kind, true)), "{kind:?} missing, or off the paper, in: {saved:?}");
     }
-    assert!(!saved.contains(&poppler::AnnotType::Text), "the removed note was saved: {saved:?}");
+    assert!(!saved.iter().any(|(kind, _)| *kind == poppler::AnnotType::Text), "the removed note was saved: {saved:?}");
 }
 
 #[test]
@@ -205,8 +209,8 @@ fn a_mark_already_in_the_file_changes_colour_goes_and_comes_back() {
 
     // A copy for the printer keeps the hidden mark in the document; a save drops it.
     assert_eq!(helper.ask(Msg::new(OP_ANNOT_SHOW, 0, id, 0, 0), None).op, OP_ANNOT_REPLY);
-    assert_eq!(saved_types(helper.save(0).path()).len(), 2);
-    assert_eq!(saved_types(helper.save(1).path()), [poppler::AnnotType::Highlight]);
+    assert_eq!(saved_marks(helper.save(0).path()).len(), 2);
+    assert_eq!(saved_marks(helper.save(1).path()), [(poppler::AnnotType::Highlight, true)]);
     assert_eq!(helper.ask(Msg::new(OP_ANNOT_SHOW, 0, id, 1, 0), None).op, proto::OP_ERROR);
     assert_eq!(helper.marks().len(), 1);
 }

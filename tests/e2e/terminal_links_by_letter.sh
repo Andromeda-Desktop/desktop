@@ -3,6 +3,7 @@
 # copies the link, and Escape or a key that is no letter of a link only takes the letters away.
 # Fails when:
 #   - the letters do not stand on the six links the shell printed,
+#   - the link behind the words "the testing guide" does not say where it leads, or another one does,
 #   - "S" does not open the second link, or Shift+D does not copy the path of the third,
 #   - a letter reaches the shell while the letters show, or none does after them.
 # Writes terminal.log, 1-letters.png, 2-after.png and, on a screen without links, 3-none.png to $OUT
@@ -67,6 +68,7 @@ letters() { run wtype -M ctrl -M shift -k j -m shift -m ctrl; }
 shown() { [[ $(grep -c "link letters on $1 links" "$OUT/terminal.log") -ge $2 ]]; }
 letters
 wait_for "the letters did not stand on six links: $(grep "link letters" "$OUT/terminal.log" || true)" shown 6 1
+grep -q "link letters on 6 links, 1 with their address" "$OUT/terminal.log" || fail "the marked link does not say where it leads"
 sleep 0.5
 run grim "$OUT/1-letters.png"
 run wtype s

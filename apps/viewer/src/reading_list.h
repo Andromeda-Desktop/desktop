@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <ctime>
 #include <filesystem>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -20,8 +21,11 @@ namespace viewer {
     [[nodiscard]] float progress() const;
   };
 
-  // The documents still there, the last one read first.
-  [[nodiscard]] std::vector<ReadingEntry> readingList(std::vector<ReadingEntry> remembered);
+  // The documents without the ones known to be gone, the last one read first.
+  [[nodiscard]] std::vector<ReadingEntry> readingList(std::vector<ReadingEntry> remembered,
+                                                      const std::set<std::filesystem::path>& gone);
+  // Which of these files are no longer there. It asks the disk: a network drive that stopped answering blocks it.
+  [[nodiscard]] std::set<std::filesystem::path> goneFiles(const std::vector<std::filesystem::path>& paths);
 
   enum class ReadOn : std::uint8_t { Today, Yesterday, ThisWeek, Earlier };
   [[nodiscard]] ReadOn readOn(std::time_t then, std::time_t now);
