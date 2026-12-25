@@ -326,6 +326,10 @@ struct wlr_scene_blur {
   bool backdrop_sampling;
   bool probe_only; // see wlr_scene_blur_set_probe_only
   struct fx_backdrop_probe* backdrop_probe; // created on the first render with sampling on
+
+  // Layout part of the node that no opaque node above covers; node.visible also has what the node itself keeps drawn.
+  pixman_region32_t uncovered;
+  bool keeps_backdrop; // the nodes under it stay visible for it to sample
 };
 
 /** A scene-graph node telling SceneFX to render the optimized blur */
