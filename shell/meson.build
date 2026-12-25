@@ -423,6 +423,7 @@ _noctalia_source_paths = [
   'src/calendar/sync_failure.cpp',
   'src/calendar/vdir_reader.cpp',
   'src/config/atomic_file.cpp',
+  'src/config/change_journal.cpp',
   'src/config/config_export.cpp',
   'src/config/config_merge.cpp',
   'src/config/config_migrations.cpp',
@@ -450,6 +451,7 @@ _noctalia_source_paths = [
   'src/dbus/link/quickshare_service.cpp',
   'src/dbus/andromeda/lock_notice_client.cpp',
   'src/dbus/andromeda/lock_service.cpp',
+  'src/dbus/andromeda/alarm_bus_service.cpp',
   'src/dbus/andromeda/calendar_bus_service.cpp',
   'src/dbus/andromeda/shell_service.cpp',
   'src/debug/debug_service.cpp',
@@ -704,6 +706,7 @@ _noctalia_source_paths = [
   'src/shell/settings/color_spec_picker.cpp',
   'src/shell/settings/config_export_dialog_modal.cpp',
   'src/shell/settings/settings_content.cpp',
+  'src/shell/settings/settings_content_changes.cpp',
   'src/shell/settings/settings_content_common.cpp',
   'src/shell/settings/settings_page_columns.cpp',
   'src/shell/settings/settings_content_plugins.cpp',
@@ -715,6 +718,7 @@ _noctalia_source_paths = [
   'src/shell/settings/shortcut_actions.cpp',
   'src/shell/settings/settings_window_input.cpp',
   'src/shell/settings/settings_content_datetime.cpp',
+  'src/shell/settings/settings_window_changes.cpp',
   'src/shell/settings/settings_window_datetime.cpp',
   'src/shell/settings/settings_content_language.cpp',
   'src/shell/settings/settings_window_language.cpp',
@@ -770,6 +774,7 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_registry_system.cpp',
   'src/shell/settings/settings_sidebar.cpp',
   'src/shell/settings/settings_pages.cpp',
+  'src/shell/settings/settings_places.cpp',
   'src/shell/settings/settings_search.cpp',
   'src/shell/settings/quick_setting.cpp',
   'src/shell/settings/settings_window_navigation.cpp',
@@ -950,6 +955,8 @@ _noctalia_source_paths = [
   'src/scripting/ui_tree_reconciler_pointer.cpp',
   'src/scripting/ui_tree_reconciler_props.cpp',
   'src/config/app_icon_settings.cpp',
+  'src/alarm/alarm.cpp',
+  'src/alarm/alarm_service.cpp',
   'src/countdown/countdown.cpp',
   'src/countdown/countdown_service.cpp',
   'src/util/checksum.cpp',
@@ -1364,6 +1371,7 @@ if build_tests
     'clipboard_persistence_model',
     'clipboard_service',
     'clipboard_storage_permissions',
+    'change_journal',
     'config_animation_move',
     'config_scale_seed',
     'config_migration',
@@ -1380,6 +1388,8 @@ if build_tests
     'control_center_quick',
     'control_center_tiles',
     'dialog_request',
+    'alarm',
+    'alarm_service',
     'countdown',
     'countdown_service',
     'timer_card',
@@ -1582,9 +1592,11 @@ if build_tests
     'settings_displays',
     'settings_page_columns',
     'settings_pages',
+    'settings_search',
     'settings_choices',
     'settings_duration_choices',
     'settings_update_problem',
+    'settings_reachable_rows',
     'settings_rows_generated',
     'settings_rows_roundtrip',
     'shared_worker',
@@ -1647,7 +1659,7 @@ if build_tests
       override_options: ['b_ndebug=false'],
     )
     test_args = []
-    if test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings'
+    if test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings' or test_name == 'settings_reachable_rows' or test_name == 'settings_search'
       test_args = [_assets_dir]
     elif test_name == 'theme_package'
       test_args = [meson.project_source_root() / 'protocols' / 'theme-vocabulary.toml']

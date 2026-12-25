@@ -1046,6 +1046,7 @@ void Application::initIpc() {
   }
   m_locationService.registerIpc(m_ipcService);
   m_countdownService.registerIpc(m_ipcService);
+  m_alarmService.registerIpc(m_ipcService);
   if (bluetooth() != nullptr) {
     registerBluetoothIpc(m_ipcService, *bluetooth(), [this](bool enabled) {
       m_osdOverlay.show(bluetoothOsdContent(enabled));
@@ -1393,8 +1394,22 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
 }
 
 bool Application::timerHoldsSleep() const {
-  return m_countdownService.keepsAwake()
+  return (m_countdownService.keepsAwake() || m_alarmService.keepsAwake())
       && (upower() == nullptr || !runsOnLowBattery(m_configService.config().battery, upower()->state()));
+}
+
+void Application::lightScreenForAlarms() {
+  if (!m_alarmService.ringing().empty()) {
+    if (!m_screenOnForAlarm && !m_screenOffLock.screenOn()) {
+      kLog.info("an alarm turns the screen on");
+      m_screenOnForAlarm = setOutputPower(true);
+    }
+    return;
+  }
+  // The idle timers fire again only after someone was here; that cleared this already (the live idle callback).
+  if (std::exchange(m_screenOnForAlarm, false) && m_idleManager.liveIdleSeconds() > 0) {
+    (void)setOutputPower(false);
+  }
 }
 
 void Application::sleepAfterTimers() {

@@ -336,10 +336,16 @@ namespace time_event {
       when->addChild(ui::spacer());
       when->addChild(second(tr("all-day"), s));
       when->addChild(
-          ui::toggle({.checkedImmediate = draft->form.allDay, .scale = s, .onChange = [draft, actions](bool all) {
-                        setAllDay(*draft, all);
-                        actions.redraw();
-                      }})
+          ui::toggle(
+              {.checkedImmediate = draft->form.allDay,
+               .scale = s,
+               .onChange =
+                   [draft, actions](bool all) {
+                     setAllDay(*draft, all);
+                     actions.redraw();
+                   },
+               .configure = [](Toggle& toggle) { toggle.setColors(time_parts::inkToggle()); }}
+          )
       );
       add(std::move(when));
       if (draft->picking) {

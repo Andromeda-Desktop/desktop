@@ -25,7 +25,6 @@
 #include "ui/controls/segmented.h"
 #include "ui/controls/select.h"
 #include "ui/controls/toggle.h"
-#include "ui/dialogs/glyph_picker_dialog.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
@@ -46,14 +45,6 @@
 #include <vector>
 
 namespace settings {
-  namespace {
-
-    bool isDockLauncherIconPath(const std::vector<std::string>& path) {
-      return path.size() == 2 && path[0] == "dock" && path[1] == "launcher_icon";
-    }
-
-  } // namespace
-
   BarWidgetEditorContext makeBarWidgetEditorContext(SettingsControlFactory& factory) {
     const SettingsContentContext& ctx = factory.context();
     return BarWidgetEditorContext{
@@ -138,85 +129,6 @@ namespace settings {
 
     const auto makeRow = [&](Flex& section, const SettingEntry& entry, std::unique_ptr<Node> control) {
       factory.makeRow(section, entry, std::move(control));
-    };
-
-    const auto makeToggle = [&](bool checked, bool enabled, const std::vector<std::string>& path,
-                                std::optional<bool> clearWhenValue = std::nullopt) {
-      return factory.makeToggle(checked, enabled, path, clearWhenValue);
-    };
-
-    const auto makeSelect = [&](const SelectSetting& setting,
-                                const std::vector<std::string>& path) -> std::unique_ptr<Node> {
-      return factory.makeSelect(setting, path);
-    };
-
-    const auto makeSlider =
-        [&](double value, double minValue, double maxValue, double step, const std::vector<std::string>& path,
-            bool integerValue = false, std::string valueSuffix = {},
-            const std::function<std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>(double)>&
-                linkedCommit = {},
-            SliderSetting::InvertSlot invertSlot = SliderSetting::InvertSlot::None,
-            bool invertEnabled = true) -> std::unique_ptr<Node> {
-      return factory.makeSlider(
-          value, minValue, maxValue, step, path, integerValue, linkedCommit, std::move(valueSuffix), invertSlot,
-          invertEnabled
-      );
-    };
-
-    const auto makeText = [&](const std::string& value, const std::string& placeholder,
-                              const std::vector<std::string>& path, float width = 0.0F,
-                              const std::string& emptyValue = {}) {
-      return factory.makeText(value, placeholder, path, width, emptyValue);
-    };
-
-    const auto makeTextWithPathBrowse = [&](const TextSetting& setting, const std::vector<std::string>& path) {
-      return factory.makePathBrowse(setting, path);
-    };
-
-    const auto makeGlyphText = [&](const TextSetting& setting,
-                                   const std::vector<std::string>& path) -> std::unique_ptr<Node> {
-      auto wrap = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale});
-      wrap->addChild(makeText(setting.value, setting.placeholder, path, setting.width));
-
-      auto pickerButton = ui::button({
-          .glyph = "apps",
-          .glyphSize = Style::fontSizeBody * scale,
-          .variant = ButtonVariant::Default,
-          .minWidth = Style::controlHeight * scale,
-          .minHeight = Style::controlHeight * scale,
-          .paddingV = Style::spaceXs * scale,
-          .paddingH = Style::spaceSm * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick = [setOverride = ctx.setOverride, path, currentValue = setting.value] {
-            GlyphPickerDialogOptions options;
-            if (!currentValue.empty()) {
-              options.initialGlyph = currentValue;
-            }
-            (void)GlyphPickerDialog::open(
-                std::move(options), [setOverride, path](std::optional<GlyphPickerResult> result) {
-                  if (!result.has_value()) {
-                    return;
-                  }
-                  setOverride(path, result->name);
-                }
-            );
-          },
-      });
-      wrap->addChild(std::move(pickerButton));
-      return wrap;
-    };
-
-    const auto makeStepper = [&](const StepperSetting& setting, const std::vector<std::string>& path) {
-      return factory.makeStepper(setting, path);
-    };
-
-    const auto makeOptionalStepper = [&](const OptionalStepperSetting& setting, const std::vector<std::string>& path) {
-      return factory.makeOptionalStepper(setting, path);
-    };
-
-    const auto makeColorSpecPicker = [&](const ColorSpecPickerSetting& setting,
-                                         const std::vector<std::string>& path) -> std::unique_ptr<Node> {
-      return factory.makeColorSpecPicker(setting, path);
     };
 
     const auto makeSearchPickerButton = [&](const SettingEntry& entry,
@@ -535,101 +447,6 @@ namespace settings {
       }
     };
 
-    const auto makeControl = [&](const SettingEntry& entry) -> std::unique_ptr<Node> {
-      return std::visit(
-          [&](const auto& control) -> std::unique_ptr<Node> {
-            using T = std::decay_t<decltype(control)>;
-            if constexpr (std::is_same_v<T, ToggleSetting>) {
-              if (control.onChange) {
-                return ui::toggle({
-                    .checked = control.checked,
-                    .enabled = control.enabled,
-                    .scale = scale,
-                    .onChange = [onChange = control.onChange, rebuild = ctx.requestRebuild](bool value) {
-                      onChange(value, rebuild);
-                    },
-                });
-              }
-              if (control.groupedCommit) {
-                return ui::toggle({
-                    .checked = control.checked,
-                    .enabled = control.enabled,
-                    .scale = scale,
-                    .onChange = [commit = control.groupedCommit, setOverrides = ctx.setOverrides](bool value) {
-                      setOverrides(commit(value));
-                    },
-                });
-              }
-              if (!control.valuePath.empty()) {
-                return factory.makeValueToggle(control.checked, control.valuePath, control.onValue, control.offValue);
-              }
-              return makeToggle(control.checked, control.enabled, entry.path);
-            } else if constexpr (std::is_same_v<T, SelectSetting>) {
-              return makeSelect(control, entry.path);
-            } else if constexpr (std::is_same_v<T, SliderSetting>) {
-              return makeSlider(
-                  control.value, control.minValue, control.maxValue, control.step, entry.path, control.integerValue,
-                  control.valueSuffix, control.linkedCommit, control.invertSlot, control.invertEnabled
-              );
-            } else if constexpr (std::is_same_v<T, TextSetting>) {
-              if (isDockLauncherIconPath(entry.path)) {
-                return makeGlyphText(control, entry.path);
-              }
-              if (control.browseMode != TextSettingBrowseMode::None) {
-                return makeTextWithPathBrowse(control, entry.path);
-              }
-              return makeText(control.value, control.placeholder, entry.path, control.width, control.emptyValue);
-            } else if constexpr (std::is_same_v<T, OptionalStepperSetting>) {
-              return makeOptionalStepper(control, entry.path);
-            } else if constexpr (std::is_same_v<T, StepperSetting>) {
-              return makeStepper(control, entry.path);
-            } else if constexpr (std::is_same_v<T, SearchPickerSetting>) {
-              return nullptr;
-            } else if constexpr (std::is_same_v<T, MultiSelectSetting>) {
-              return nullptr;
-            } else if constexpr (std::is_same_v<T, ListSetting>) {
-              return nullptr;
-            } else if constexpr (std::is_same_v<T, StringMapSetting>) {
-              return nullptr;
-            } else if constexpr (std::is_same_v<T, SessionPanelActionsSetting>) {
-              return nullptr;
-            } else if constexpr (std::is_same_v<T, NotificationFiltersSetting>) {
-              return nullptr;
-            } else if constexpr (std::is_same_v<T, ButtonSetting>) {
-              if (control.glyph.empty()) {
-                return ui::button({
-                    .text = control.label,
-                    .fontSize = Style::fontSizeBody * scale,
-                    .variant = control.variant,
-                    .minHeight = Style::controlHeight * scale,
-                    .paddingV = Style::spaceSm * scale,
-                    .paddingH = Style::spaceMd * scale,
-                    .radius = Style::scaledRadiusMd(scale),
-                    .onClick = control.action,
-                });
-              }
-              return ui::button({
-                  .text = control.label,
-                  .glyph = control.glyph,
-                  .fontSize = Style::fontSizeBody * scale,
-                  .glyphSize = Style::fontSizeBody * scale,
-                  .variant = control.variant,
-                  .minHeight = Style::controlHeight * scale,
-                  .paddingV = Style::spaceSm * scale,
-                  .paddingH = Style::spaceMd * scale,
-                  .radius = Style::scaledRadiusMd(scale),
-                  .onClick = control.action,
-              });
-            } else if constexpr (std::is_same_v<T, ColorSpecPickerSetting>) {
-              return makeColorSpecPicker(control, entry.path);
-            } else if constexpr (std::is_same_v<T, GestureActionSetting>) {
-              return factory.makeGestureActionRow(control, entry.title, entry.path);
-            }
-          },
-          entry.control
-      );
-    };
-
     std::vector<SettingsSection> shownSections;
     std::string activeGroupKey;
     Flex* activeGroupBody = nullptr;
@@ -759,7 +576,7 @@ namespace settings {
       } else if (const auto* multi = std::get_if<MultiSelectSetting>(&entry.control)) {
         makeMultiSelectBlock(*activeGroupBody, entry, *multi);
       } else {
-        makeRow(*activeGroupBody, entry, makeControl(entry));
+        makeRow(*activeGroupBody, entry, factory.makeEntryControl(entry));
       }
       if (!ctx.highlightKey.empty() && ctx.highlightKey == settingEntryKey(entry)) {
         const auto& body = activeGroupBody->children();

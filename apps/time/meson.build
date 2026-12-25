@@ -28,7 +28,8 @@ _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic'
 
 _app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
 _time_app = shared_library('andromeda-time',
-  sources: files('src/app_main.cpp', 'src/quick_event.cpp', 'src/time_data.cpp', 'src/time_event.cpp',
+  sources: files('src/alarm_data.cpp', 'src/alarm_form.cpp', 'src/app_main.cpp', 'src/quick_event.cpp',
+    'src/time_alarms.cpp', 'src/time_data.cpp', 'src/time_event.cpp',
     'src/time_month.cpp', 'src/time_parts.cpp', 'src/time_ruler.cpp',
     'src/time_rules.cpp', 'src/time_sidebar.cpp', 'src/time_today.cpp', 'src/time_week.cpp', 'src/time_window.cpp', 'src/time_words.cpp',
     'src/time_world.cpp'),
@@ -61,6 +62,7 @@ if get_option('buildtype') != 'release'
     'quick_event': ['src/quick_event.cpp'],
     'time_event': ['src/time_event.cpp', 'src/time_parts.cpp', 'src/time_words.cpp', 'src/time_rules.cpp',
       'src/time_data.cpp', 'src/quick_event.cpp'],
+    'alarm_data': ['src/alarm_data.cpp', 'src/time_rules.cpp'],
     'time_words': ['src/time_words.cpp', 'src/time_rules.cpp', 'src/time_data.cpp'],
   }
     test(name, executable(name + '_test',

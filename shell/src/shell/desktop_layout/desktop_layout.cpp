@@ -3,6 +3,7 @@
 #include "compositors/settings_control.h"
 #include "config/config_service.h"
 #include "i18n/i18n.h"
+#include "shell/settings/quick_setting.h"
 #include "protocols/glass_material.h"
 #include "render/scene/rect_node.h"
 #include "ui/builders.h"
@@ -660,11 +661,7 @@ namespace desktop_layout {
       return false;
     }
     if (compositor != nullptr) {
-      compositor->commitBatch([&] {
-        for (const auto& [key, value] : compositorWrites) {
-          compositor->set(key, value);
-        }
-      });
+      settings::commitCompositorWrites(*compositor, config, compositorWrites);
     }
     return true;
   }

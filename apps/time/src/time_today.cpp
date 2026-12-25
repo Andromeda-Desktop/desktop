@@ -71,24 +71,31 @@ TimePages::title(const std::string& title, const std::string& note, std::unique_
   return row;
 }
 
-std::unique_ptr<Flex> TimePages::steps(const Steps& steps, const Field* shown) const {
+void TimePages::said(Flex& row, const Field& shown) const {
   const float s = m_scale;
-  const float side = Tokens::sizeControlM * s;
-  auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
-  if (shown != nullptr && !shown->says.empty()) {
-    row->addChild(time_parts::text(shown->says, {.color = colorSpecFromRole(ColorRole::Label2)}, s));
+  if (!shown.says.empty()) {
+    row.addChild(time_parts::text(shown.says, {.color = colorSpecFromRole(ColorRole::Label2)}, s));
   }
-  if (shown != nullptr && shown->undo) {
-    row->addChild(
+  if (shown.undo) {
+    row.addChild(
         ui::button(
             {.text = tr("undo"),
-             .controlHeight = side,
+             .controlHeight = Tokens::sizeControlM * s,
              .paddingH = Tokens::spaceP16 * s,
-             .radius = side / 2.0F,
+             .radius = Tokens::sizeControlM * s / 2.0F,
              .onClick = m_actions.undo,
              .configure = [](Button& button) { button.setTabStop(true); }}
         )
     );
+  }
+}
+
+std::unique_ptr<Flex> TimePages::steps(const Steps& steps, const Field* shown) const {
+  const float s = m_scale;
+  const float side = Tokens::sizeControlM * s;
+  auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
+  if (shown != nullptr) {
+    said(*row, *shown);
   }
   const auto arrow = [&](const char* symbol, const char* name, const std::function<void()>& onClick) {
     row->addChild(
