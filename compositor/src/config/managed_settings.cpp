@@ -358,6 +358,14 @@ namespace andromeda {
             [](const Config& c) { return text(c.input.cursor.hideTimeoutMs); }
         },
         Spec{
+            "input.cursor.shake_to_find",
+            Kind::Bool,
+            0,
+            0,
+            {},
+            [](const Config& c) { return text(c.input.cursor.shakeToFind); }
+        },
+        Spec{
             "input.cursor.follows_focus",
             Kind::Bool,
             0,

@@ -324,6 +324,7 @@ hardware_cursor = true
 follows_focus = false
 hide_when_typing = false
 hide_timeout_ms = 0
+shake_to_find = true
 ```
 
 | Key                | Range or values | Description                                        |
@@ -335,8 +336,11 @@ hide_timeout_ms = 0
 | `follows_focus_floating` | bool      | Whether `follows_focus` also acts on workspaces in the `floating` layout (default `false`). |
 | `hide_when_typing` | bool            | Hide after a non-modifier key press.               |
 | `hide_timeout_ms`  | 0 to 3600000    | Hide after inactivity; `0` disables the timeout.   |
+| `shake_to_find`    | bool            | Shaking the mouse shows the pointer large until it rests (default `true`). |
 
 Set `hardware_cursor = false` to work around hardware cursor flicker or disappearance. Set `hide_timeout_ms` to a value from 1 to 3600000 to hide an inactive cursor; `0` disables the timeout.
+
+With `shake_to_find = true`, moving the mouse or a finger on the touchpad quickly back and forth shows the arrow about four times as large, so a pointer lost on a big or busy screen is easy to spot. It returns to its size when the motion ends, and at once when a button is pressed. Nothing happens while a button is held, in a game that locks the pointer, or in an app that hides it.
 
 `follows_focus = true` moves the cursor to a newly focused window after keyboard-driven focus and transfer actions. Moving the focused window with a keybind, such as a move, swap, consume, or `window-move-by`, moves the cursor to the window's center. New windows, activation requests, and the replacement focus after a close do not move the cursor, so it stays on a dock, bar, or tray icon. Pointer-driven focus and gestures do not move it either. `window-focus-warp:<id>` always moves the cursor regardless of this setting. Active-workspace output swaps keep the cursor and seat focus on the invoking output when this setting is false; when it is true, both follow the previously focused window to its new output.
 

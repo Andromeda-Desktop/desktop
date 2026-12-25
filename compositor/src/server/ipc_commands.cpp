@@ -2093,6 +2093,7 @@ namespace andromeda {
             {"xwayland", cursor->clientCursorFromXwaylandForTest()},
             {"xcursor", cursor->xcursorNameForTest()},
             {"image", std::move(image)},
+            {"magnification", cursor->magnificationForTest()},
         },
     }};
   }
