@@ -31,11 +31,11 @@ namespace viewer {
 
   namespace {
     constexpr Logger kLog("viewer");
-    constexpr float kCoverWidth = 114.0F;
-    constexpr float kCoverHeight = 155.0F;
+    constexpr float kCoverWidth = 132.0F;
+    constexpr float kCoverHeight = 180.0F;
     constexpr const float& kLabelGap = Tokens::spaceP12;
     constexpr const float& kInset = Tokens::spaceP24;
-    constexpr const float& kColumnGap = Tokens::spaceP48;
+    constexpr const float& kColumnGap = Tokens::spaceP40;
     constexpr const float& kRowGap = Tokens::spaceP40;
     constexpr float kLine = 3.0F;
     constexpr float kRing = 2.0F;
@@ -115,8 +115,8 @@ namespace viewer {
     root->addChild(std::move(bar));
 
     m_covers.resize(std::min(entries.size(), grid.columns * grid.rows));
-    // A label may reach into half of the room to the next cover, less a gap.
-    const float labelWidth = grid.columns > 1 ? std::min(grid.step - Tokens::spaceP12 * s, (kCoverWidth + 2.0F * kInset) * s) : room;
+    // A label may reach into the room before the next cover, less a gap.
+    const float labelWidth = grid.columns > 1 ? std::min(grid.step, (kCoverWidth + kColumnGap) * s) - Tokens::spaceP12 * s : room;
     for (std::size_t i = 0; i < m_covers.size(); ++i) {
       m_covers[i].entry = std::move(entries[i]);
       auto cover = buildCover(i, labelWidth);
@@ -178,8 +178,7 @@ namespace viewer {
     });
 
     auto card = ui::node({.out = &cover.card, .width = w, .height = kCoverHeight * s});
-    card->addChild(ui::box({.out = &cover.paper, .fill = fixedColorSpec(rgbHex(0xFFFFFF)), .radius = radius,
-                            .configure = [s](Box& box) { box.setShadow(Tokens::spaceP12 * s, Tokens::spaceP4 * s); }}));
+    card->addChild(ui::box({.out = &cover.paper, .fill = fixedColorSpec(rgbHex(0xFFFFFF)), .radius = radius}));
     card->addChild(ui::image({.out = &cover.picture, .fit = ImageFit::Cover, .radius = radius, .visible = false}));
     if (const float progress = cover.entry.progress(); progress > 0.0F) {
       auto line = ui::node({.out = &cover.line});
@@ -197,9 +196,8 @@ namespace viewer {
     float y = (kCoverHeight + kLabelGap) * s;
     const auto label = [&](std::string text, float size, float line, ColorRole color) {
       auto node = ui::label({.text = std::move(text), .fontSize = size * s, .color = colorSpecFromRole(color),
-                             .width = labelWidth, .maxLines = 1, .textAlign = TextAlign::Center,
-                             .ellipsize = TextEllipsize::Middle});
-      node->setPosition((w - labelWidth) / 2.0F, y);
+                             .width = labelWidth, .maxLines = 1, .ellipsize = TextEllipsize::Middle});
+      node->setPosition(Style::rtl() ? w - labelWidth : 0.0F, y);
       y += line * s;
       area->addChild(std::move(node));
     };
@@ -214,7 +212,8 @@ namespace viewer {
     const float s = m_window.uiScale();
     const float w = std::min(kCoverWidth, kCoverHeight * aspect) * s;
     const float h = std::min(kCoverHeight, kCoverWidth / aspect) * s;
-    cover.card->setPosition((kCoverWidth * s - w) / 2.0F, kCoverHeight * s - h);
+    // Every cover stands on its name, at the same edge.
+    cover.card->setPosition(Style::rtl() ? kCoverWidth * s - w : 0.0F, kCoverHeight * s - h);
     cover.card->setSize(w, h);
     cover.paper->setSize(w, h);
     cover.picture->setSize(w, h);
