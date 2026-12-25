@@ -145,6 +145,42 @@ namespace {
         || outside(radii.br, a.x1, a.y1, box.x1, box.y1) || outside(radii.bl, a.x0, a.y1, box.x0, box.y1);
   }
 
+  // A descendant may skip the backing paint only when an entire repaint pass
+  // lies inside this rounded mask. An intersection with the mask is not enough.
+  // Use a conservative corner bounding box and a full framebuffer-pixel margin;
+  // never infer coverage from a distance at a stretched or mirrored corner.
+  bool roundedClipCovers(
+      const Node& node, const Mat3& world, const DamageRect& bounds, const Radii& radii,
+      const DamageRect& area, const RenderScissor& scissor
+  ) {
+    if (world.m[1] != 0.0F || world.m[3] != 0.0F || world.m[0] <= 0.0F || world.m[4] <= 0.0F
+        || scissor.width <= 0 || scissor.height <= 0 || area.empty()) {
+      return false;
+    }
+    const float px = std::max(1.0F, (area.x1 - area.x0) / static_cast<float>(scissor.width));
+    const float py = std::max(1.0F, (area.y1 - area.y0) / static_cast<float>(scissor.height));
+    const DamageRect inside{bounds.x0 + px, bounds.y0 + py, bounds.x1 - px, bounds.y1 - py};
+    if (!inside.contains(area)) {
+      return false;
+    }
+    const float maxR = std::min(node.width(), node.height()) * 0.5F;
+    const float factor = 1.0F + 0.88F * static_cast<float>(Tokens::radiusSmoothing);
+    const auto extent = [&](float r) {
+      return std::min(maxR, std::max(0.0F, r) * factor);
+    };
+    const auto cuts = [&](float r, bool right, bool bottom) {
+      if (r <= 0.0F) {
+        return false;
+      }
+      const float ex = extent(r) * world.m[0] + px;
+      const float ey = extent(r) * world.m[4] + py;
+      return (right ? area.x1 > bounds.x1 - ex : area.x0 < bounds.x0 + ex)
+          && (bottom ? area.y1 > bounds.y1 - ey : area.y0 < bounds.y0 + ey);
+    };
+    return !cuts(radii.tl, false, false) && !cuts(radii.tr, true, false)
+        && !cuts(radii.br, true, true) && !cuts(radii.bl, false, true);
+  }
+
   // True when the node fills all of `area` with fully opaque pixels. Only solid, axis-aligned rects at full opacity
   // count; the cover stays inside the corners, the border and the anti-aliased edge.
   bool coversOpaque(const Node* node, const Mat3& world, float opacity, const DamageRect& bounds, const DamageRect& area) {
@@ -835,12 +871,11 @@ void RenderContext::findOccluders(const Node* node, const Mat3& parentTransform,
       return;
     }
   }
-  if (const std::optional<Radii>& round = node->childClip(); round) {
-    // A mirrored clip has its corners elsewhere.
-    const bool upright = world.m[1] == 0.0F && world.m[3] == 0.0F && world.m[0] > 0.0F && world.m[4] > 0.0F;
-    const float scale = std::max(world.m[0], world.m[4]);
+  if (const std::optional<Radii>& round = node->childClip();
+      round && (round->tl > 0.0F || round->tr > 0.0F || round->br > 0.0F || round->bl > 0.0F)) {
     for (std::size_t i = 0; i < m_passCount; ++i) {
-      if (!upright || reachesOutsideCorners(bounds, *round, scale, 0.0F, m_passes[i].logical)) {
+      const auto& pass = m_passes[i];
+      if (!roundedClipCovers(*node, world, bounds, *round, pass.logical, pass.scissor)) {
         blockedPasses |= 1U << i;
       }
     }
