@@ -53,6 +53,7 @@ with_noctalia "$READS"'
   reads andromeda "320,0 640x240"
   current() { msg settings-open "$1" > /dev/null; sleep 1.5; settle_shell; grim "$OUT/settings-$1.png"; }
   current wifi # the first page opened paints its sidebar in another state
+  "$POINTER" 1280 720 move 760 500 pause 100 > /dev/null # off the sidebar, whose rows light up under it
   current accessibility
   poll_for 5 grep -qx Models "$CALLS" || fail "the page does not ask for the voices"
   # The voices and languages stand at its end.
