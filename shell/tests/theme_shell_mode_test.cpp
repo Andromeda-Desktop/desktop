@@ -2,6 +2,7 @@
 // the GTK color scheme, and theme_mode_changed hooks. [theme].shell_mode pins the palette
 // Noctalia itself renders with, without moving the app-facing mode.
 
+#include "async_file_wait.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/files/directory_watcher.h"
@@ -28,6 +29,8 @@ namespace {
   };
 
   Resolution resolve(const std::filesystem::path& overridesPath, std::string_view themeToml) {
+    // The last ConfigService's own save must not land on top of this file.
+    TEST_CHECK(waitWritesLanded());
     {
       std::ofstream out(overridesPath, std::ios::trunc);
       out << themeToml;
@@ -107,6 +110,6 @@ int main() {
     TEST_CHECK(r.appliedMode == "dark");
   }
 
-  std::filesystem::remove_all(root);
+  removeTestDir(root);
   return 0;
 }

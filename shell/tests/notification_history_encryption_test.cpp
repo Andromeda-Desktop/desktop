@@ -223,9 +223,18 @@ namespace {
     const std::deque<NotificationHistoryEntry> saved{
         {.notification = {
              .id = 1, .origin = NotificationOrigin::External, .body = "saved secret", .urgency = Urgency::Normal
+         }},
+        // A timer that rang in the last run: its buttons lead nowhere now, so it is not loaded.
+        {.notification = {
+             .id = 2,
+             .origin = NotificationOrigin::Internal,
+             .persistInHistory = true,
+             .body = "10 minutes",
+             .urgency = Urgency::Normal,
+             .category = std::string(kAlarmCategory),
          }}
     };
-    TEST_CHECK(saveNotificationHistoryToFile(path, saved, 2, 1, *key));
+    TEST_CHECK(saveNotificationHistoryToFile(path, saved, 3, 1, *key));
     TEST_CHECK(!security::readEncryptedFile(path, *clipboardKey, kHistoryContext, 4096).succeeded());
     TEST_CHECK(!security::readEncryptedFile(path, *calendarKey, kHistoryContext, 4096).succeeded());
     const auto before = contents(path);

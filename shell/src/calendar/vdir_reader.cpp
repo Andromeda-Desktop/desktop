@@ -87,7 +87,8 @@ namespace calendar {
     }
 
     struct DirScanResult {
-      bool hasIcs = false;
+      // Holds .ics files, or the name of a calendar that has no event yet.
+      bool isCalendar = false;
       std::filesystem::path firstIcsFile;
     };
 
@@ -101,12 +102,13 @@ namespace calendar {
                dirPath, std::filesystem::directory_options::skip_permission_denied, ec
            )) {
         if (entry.is_regular_file(ec) && isIcsFile(entry.path())) {
-          res.hasIcs = true;
+          res.isCalendar = true;
           if (res.firstIcsFile.empty()) {
             res.firstIcsFile = entry.path();
           }
         }
       }
+      res.isCalendar = res.isCalendar || std::filesystem::is_regular_file(dirPath / "displayname", ec);
       return res;
     }
 
@@ -197,7 +199,7 @@ namespace calendar {
 
     // Direct collection check
     const auto rootScan = scanIcsDirectory(normRoot);
-    if (rootScan.hasIcs) {
+    if (rootScan.isCalendar) {
       collections.push_back(buildCollection(normRoot, normRoot, rootScan.firstIcsFile));
       return collections;
     }
@@ -219,7 +221,7 @@ namespace calendar {
         }
 
         const auto scan = scanIcsDirectory(entry.path());
-        if (scan.hasIcs) {
+        if (scan.isCalendar) {
           collections.push_back(buildCollection(normRoot, entry.path(), scan.firstIcsFile));
           it.disable_recursion_pending();
         }
@@ -288,6 +290,7 @@ namespace calendar {
       remainingEvents -= result.events.size();
 
       for (auto& ev : result.events) {
+        ev.path = entry.path().string();
         if (ev.calendarName.empty()) {
           ev.calendarName = collection.name;
         }

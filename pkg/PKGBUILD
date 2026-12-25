@@ -1,16 +1,16 @@
 pkgbase=desktop-git
 pkgname=(andromeda andromeda-compositor-git andromeda-shell-git xdg-desktop-portal-andromeda-git
   andromeda-power-git andromeda-greeter-git andromeda-system-git andromeda-greetd andromeda-preview-git
-  andromeda-files-git andromeda-player-git andromeda-viewer-git andromeda-calculator-git andromeda-editor-git andromeda-terminal-git andromeda-libdesk-git)
-# ANDROMEDA_APP=libdesk|files|terminal|player|viewer|calculator|editor (app release CI) builds only that release unit. libdesk is libdesk
+  andromeda-files-git andromeda-player-git andromeda-viewer-git andromeda-calculator-git andromeda-editor-git andromeda-time-git andromeda-store-git andromeda-terminal-git andromeda-libdesk-git)
+# ANDROMEDA_APP=libdesk|files|terminal|player|viewer|calculator|editor|time|store (app release CI) builds only that release unit. libdesk is libdesk
 # with every app that links it; one app alone depends on the libdesk ABI already published. The preview releases with
 # the core.
 _app_units=()
 if [[ -n ${ANDROMEDA_APP:-} ]]; then
   case $ANDROMEDA_APP in
-    libdesk) _app_units=(files terminal player viewer calculator editor)
+    libdesk) _app_units=(files terminal player viewer calculator editor time store)
       pkgname=(andromeda-libdesk-git andromeda-files-git andromeda-terminal-git andromeda-player-git andromeda-viewer-git
-        andromeda-calculator-git andromeda-editor-git) ;;
+        andromeda-calculator-git andromeda-editor-git andromeda-time-git andromeda-store-git) ;;
     *) _app_units=("$ANDROMEDA_APP") pkgname=(andromeda-$ANDROMEDA_APP-git) ;;
   esac
 fi
@@ -18,7 +18,7 @@ fi
 _needs_libghostty() { [[ -z ${ANDROMEDA_APP:-} || " ${_app_units[*]} " == *" files "* || " ${_app_units[*]} " == *" terminal "* ]]; }
 # ANDROMEDA_CORE=1 (core release CI): no app packages; the apps release on their own tags (release-apps).
 if [[ -n ${ANDROMEDA_CORE:-} ]]; then
-  for _app in files player viewer calculator editor terminal libdesk; do pkgname=(${pkgname[@]/andromeda-$_app-git}); done
+  for _app in files player viewer calculator editor time store terminal libdesk; do pkgname=(${pkgname[@]/andromeda-$_app-git}); done
 fi
 # ANDROMEDA_ONLY="compositor shell" (a unit release, or a test install of changed parts): builds and packages only
 # those units.
@@ -29,7 +29,7 @@ if [[ -n ${ANDROMEDA_ONLY:-} ]]; then
   pkgname=()
   for _part in $ANDROMEDA_ONLY; do pkgname+=("${_unit_pkg[$_part]:?unknown unit $_part}"); done
 fi
-_apps=(files viewer player calculator editor terminal)
+_apps=(files viewer player calculator editor time store terminal)
 [[ -z ${ANDROMEDA_CORE:-} ]] || _apps=()
 # Epoch keeps the monorepo revision newer than the per-fork versions it replaces.
 epoch=1
@@ -44,7 +44,7 @@ makedepends=(git python meson ninja wayland-protocols xorg-xwayland poppler-glib
   wlroots0.20 wayland libinput libei libxkbcommon libdrm pixman mesa cairo pango lcms2 jemalloc tomlplusplus
   curl fontconfig freetype2 glib2 harfbuzz libglvnd libical libjxl libpipewire libqalculate librsvg
   libsndfile libsodium libwebp libwireplumber libxml2 md4c pam polkit qrencode sdbus-cpp xdg-desktop-portal gtk4 cargo protobuf
-  gstreamer gst-plugins-base-libs sqlite mpv ffmpeg zig tree-sitter)
+  gstreamer gst-plugins-base-libs sqlite mpv ffmpeg zig tree-sitter flatpak)
 url=https://github.com/Andromeda-Desktop/desktop
 # `just package` and the release workflow build a local checkout; anyone else builds the published repository.
 # greetd base for andromeda-greetd; our patches are in desktop/session/greetd/patches.
@@ -177,9 +177,9 @@ package_andromeda-greetd() {
 package_andromeda-system-git() {
   pkgdesc='Andromeda system daemon: one API (org.andromeda.System1) for power, battery, thermal, memory, storage and network'
   # NetworkManager connection sharing (the hotspot) starts dnsmasq for DHCP and DNS.
-  depends=(dbus polkit upower power-profiles-daemon pacman-contrib fakeroot dnsmasq)
+  depends=(dbus polkit upower power-profiles-daemon pacman-contrib fakeroot dnsmasq flatpak)
   backup=(etc/UPower/UPower.conf.d/50-andromeda.conf)
-  optdepends=('networkmanager: network state' 'flatpak: Flatpak updates' 'fwupd: firmware updates')
+  optdepends=('networkmanager: network state' 'fwupd: firmware updates')
   install=andromeda-system.install
   install -Dm755 desktop/system/target/release/andromeda-system "$pkgdir/usr/lib/andromeda/andromeda-system"
   # Started on demand by D-Bus activation from the shell or the greeter.
@@ -204,6 +204,16 @@ package_andromeda-system-git() {
     "$pkgdir/usr/lib/systemd/user/andromeda-fileops.service"
   install -Dm644 desktop/system/data/org.andromeda.FileOps1.xml \
     "$pkgdir/usr/share/dbus-1/interfaces/org.andromeda.FileOps1.xml"
+  install -Dm755 desktop/system/target/release/andromeda-store "$pkgdir/usr/lib/andromeda/andromeda-store"
+  install -Dm644 desktop/system/data/org.andromeda.Store1.service \
+    "$pkgdir/usr/share/dbus-1/services/org.andromeda.Store1.service"
+  install -Dm644 desktop/system/data/andromeda-store.service "$pkgdir/usr/lib/systemd/user/andromeda-store.service"
+  install -Dm644 desktop/system/data/andromeda-store-trials.timer \
+    "$pkgdir/usr/lib/systemd/user/andromeda-store-trials.timer"
+  install -d "$pkgdir/usr/lib/systemd/user/timers.target.wants"
+  ln -s ../andromeda-store-trials.timer "$pkgdir/usr/lib/systemd/user/timers.target.wants/andromeda-store-trials.timer"
+  install -Dm644 desktop/system/data/org.andromeda.Store1.xml \
+    "$pkgdir/usr/share/dbus-1/interfaces/org.andromeda.Store1.xml"
   install -Dm755 desktop/system/target/release/andromeda-sound "$pkgdir/usr/bin/andromeda-sound"
   install -Dm755 desktop/system/target/release/libandromeda_dsp.so "$pkgdir/usr/lib/ladspa/andromeda-dsp.so"
   install -Dm755 desktop/system/target/release/andromeda-update "$pkgdir/usr/lib/andromeda/andromeda-update"
@@ -242,6 +252,8 @@ package_andromeda-system-git() {
     "$pkgdir/usr/share/dbus-1/system-services/org.andromeda.UpdateHelper1.service"
   install -Dm644 desktop/system/data/org.andromeda.update.policy \
     "$pkgdir/usr/share/polkit-1/actions/org.andromeda.update.policy"
+  install -Dm644 desktop/system/data/org.andromeda.store.policy \
+    "$pkgdir/usr/share/polkit-1/actions/org.andromeda.store.policy"
   install -Dm644 desktop/system/data/andromeda-system-session.service \
     "$pkgdir/usr/lib/systemd/user/andromeda-system-session.service"
   install -d "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants"
@@ -257,7 +269,7 @@ package_andromeda() {
   # Everything the desktop offers works out of the box; the power policy changes kernel defaults, so it stays opt-in.
   depends=(andromeda-compositor-git andromeda-shell-git xdg-desktop-portal-andromeda-git
     andromeda-greeter-git andromeda-preview-git andromeda-files-git andromeda-player-git andromeda-viewer-git
-    andromeda-calculator-git andromeda-editor-git andromeda-terminal-git andromeda-link andromeda-link-window gnome-keyring scrcpy android-tools gst-plugin-va gst-libav libpulse pipewire-pulse sqlite
+    andromeda-calculator-git andromeda-editor-git andromeda-time-git andromeda-store-git andromeda-terminal-git andromeda-link andromeda-link-window gnome-keyring scrcpy android-tools gst-plugin-va gst-libav libpulse pipewire-pulse sqlite
     poppler-glib glycin sdbus-cpp mpv ffmpeg)
   optdepends=('andromeda-power-git: laptop power saving (PCIe ASPM, runtime PM, USB autosuspend); can upset some devices')
   backup=(etc/mpv/mpv.conf)
@@ -361,6 +373,23 @@ package_andromeda-calculator-git() {
   _pin_depends
 }
 
+package_andromeda-time-git() {
+  _check_libdesk_abi || return 1
+  pkgdesc='Andromeda Time: your day, and the time where your people are'
+  depends=("${_app_libs[@]}" "andromeda-libdesk-abi=$_libdesk_abi" tzdata)
+  meson install --no-rebuild -C build-time --destdir "$pkgdir" --skip-subprojects
+  _pin_depends
+}
+
+package_andromeda-store-git() {
+  _check_libdesk_abi || return 1
+  pkgdesc='Andromeda App Store: find, compare and install apps'
+  # The appstream data tells which of Arch's packages holds which app.
+  depends=("${_app_libs[@]}" "andromeda-libdesk-abi=$_libdesk_abi" andromeda-system-git archlinux-appstream-data)
+  meson install --no-rebuild -C build-store --destdir "$pkgdir" --skip-subprojects
+  _pin_depends
+}
+
 package_andromeda-editor-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Text Editor: text and code editor with drafts that survive a crash'
@@ -431,7 +460,7 @@ package_andromeda-shell-git() {
   pkgdesc='Andromeda desktop shell'
   depends=(bash cairo curl fontconfig freetype2 git glib2 glibc harfbuzz hicolor-icon-theme jemalloc libgcc libglvnd
     libical libjxl libpipewire libqalculate librsvg libsndfile libsodium openssl libstdc++ libwebp libwireplumber
-    libxkbcommon libxml2 md4c pam polkit pango qrencode sdbus-cpp tomlplusplus wayland
+    libxkbcommon libxml2 md4c pam polkit pango qrencode sdbus-cpp sound-theme-freedesktop tomlplusplus wayland
     gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugin-pipewire gst-plugin-va andromeda-system-git)
   optdepends=('ddcutil: monitor brightness control' 'fprintd: fingerprint unlock and fingerprint for admin prompts'
     'intel-media-driver: GPU decoding of video lock wallpapers on Intel graphics from 2014 on'

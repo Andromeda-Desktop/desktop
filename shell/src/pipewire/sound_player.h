@@ -23,6 +23,7 @@ public:
   static constexpr std::string_view kEventPowerPlug = "power-plug";
   static constexpr std::string_view kEventPowerUnplug = "power-unplug";
   static constexpr std::string_view kEventScreenCapture = "screen-capture";
+  static constexpr std::string_view kEventAlarm = "alarm-clock-elapsed";
 
   SoundPlayer();
   ~SoundPlayer();
@@ -33,9 +34,9 @@ public:
   SoundPlayer& operator=(const SoundPlayer&) = delete;
 
   void play(std::string_view name);
-  // Plays at full volume whatever the UI-sound setting, for alerts that must be heard (a phone looking for this
-  // desktop).
-  void playAlert(const std::string& name);
+  // Plays at full volume whatever the UI-sound setting, for alerts that must be heard (a timer that ended, a phone
+  // looking for this desktop). False when no theme has the sound.
+  bool playAlert(const std::string& name);
   void setTheme(std::string theme);
   void setShellSoundsEnabled(bool enabled);
   void setEventEnabled(std::string_view event, bool enabled);
@@ -73,6 +74,7 @@ private:
   };
 
   [[nodiscard]] static std::optional<std::string> decode(const std::filesystem::path& path, SoundBuffer& out);
+  // Decodes on first use; the UI-sound setting is the caller's to check.
   [[nodiscard]] std::shared_ptr<const SoundBuffer> themeSound(std::string_view event);
   void playBuffer(const std::string& name, const std::shared_ptr<const SoundBuffer>& buffer, float gain);
   [[nodiscard]] float uiGain() const;
