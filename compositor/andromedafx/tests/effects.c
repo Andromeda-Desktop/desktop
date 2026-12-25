@@ -4250,7 +4250,7 @@ static bool test_glass_joins_window(struct fixture* fixture) {
   }
   wlr_scene_node_destroy(&scene->tree.node);
   if (client != NULL) {
-    wlr_buffer_drop(&client->base);
+    wlr_buffer_unlock(&client->base);
   }
   if (buffer != NULL) {
     wlr_buffer_drop(buffer);
