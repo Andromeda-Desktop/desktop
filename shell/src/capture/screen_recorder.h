@@ -11,8 +11,10 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
+class CompositorPlatform;
 class NotificationManager;
 class SessionBus;
 
@@ -21,7 +23,7 @@ class SessionBus;
 // ANDROMEDA_RECORD_TEST_SOURCE swaps the portal for a test picture, so tests exercise encode and save without one.
 class ScreenRecorder final : public PollSource {
 public:
-  ScreenRecorder(SessionBus& bus, NotificationManager& notifications);
+  ScreenRecorder(SessionBus& bus, NotificationManager& notifications, const CompositorPlatform& platform);
   // A running recording is ended and saved.
   ~ScreenRecorder() override;
 
@@ -45,7 +47,7 @@ public:
   [[nodiscard]] bool active() const { return !std::holds_alternative<recording::Idle>(m_state.phase); }
   // When a recording without its pauses would have begun; nullopt while nothing is recorded.
   [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> recordingSince() const;
-  // Starts a recording of the whole display, or of region (global logical coordinates) on it, with the computer's
+  // Starts a recording of the display in use, or of region (global logical coordinates), with the computer's
   // sound, or stops and saves the current one. Returns an error message, empty on success.
   std::string toggle(std::optional<LogicalRect> region = std::nullopt);
 
@@ -78,16 +80,24 @@ private:
   void run(const recording::TellSoundLost& effect);
   void run(const recording::TellExport& effect);
 
+  // Runs `then` once GStreamer is loaded, on a thread of its own the first time: it looks through its plugins then,
+  // which can take seconds. Nothing runs when the recording has ended meanwhile.
+  void whenPrepared(recording::Id id, std::function<void()> then);
   void
   startPipeline(recording::Id id, const recording::Source& source, RecordingPipeline::Setup setup, LogicalRect screen);
+  // The screen that shows the source: the one it names, the one in use, or the one with the largest part of the area.
+  [[nodiscard]] std::string outputFor(const recording::Source& source) const;
   void checkDisk(recording::Time now);
   [[nodiscard]] RecordingPipeline* pipeline(recording::Id id) const;
 
   SessionBus& m_bus;
   NotificationManager& m_notifications;
-  std::string m_restoreToken;
+  const CompositorPlatform& m_platform;
   recording::State m_state;
   std::function<void()> m_changed;
   std::map<recording::Id, Work> m_work;
   recording::Time m_nextDiskCheck{};
+  std::thread m_preparing;
+  std::vector<std::function<void()>> m_whenPrepared;
+  std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

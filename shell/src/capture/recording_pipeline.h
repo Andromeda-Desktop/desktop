@@ -30,9 +30,16 @@ public:
     // Makes the elements that deliver the pictures, linked in this order. Called once, inside start().
     std::function<std::vector<GstElement*>(const Make& make)> source;
     std::optional<CropGeometry> crop;
+    // What it means when the pictures end by themselves.
+    recording::Ending sourceGone = recording::Ending::ScreenRemoved;
     // Tones in place of PipeWire, and always the software encoder, for tests.
     bool testParts = false;
   };
+
+  // Loads GStreamer and what a recording always needs of it. Safe on any thread, one at a time. The first recording
+  // after an update looks through every plugin, so this does not belong on the main thread.
+  static void prepare();
+  [[nodiscard]] static bool prepared();
 
   explicit RecordingPipeline(Setup setup);
   // Tears the pipeline down; the file stays as it is.
@@ -55,6 +62,8 @@ public:
   [[nodiscard]] const std::string& file() const;
   // Pictures that were left out because the encoder was late.
   [[nodiscard]] std::uint64_t droppedPictures() const;
+  // Its sound is Opus, where no AAC encoder is installed. Some players cannot play that in an MP4.
+  [[nodiscard]] bool opusSound() const;
 
 private:
   struct Impl;
