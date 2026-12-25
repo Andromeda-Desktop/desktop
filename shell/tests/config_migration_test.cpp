@@ -174,8 +174,8 @@ namespace {
       expect(applied == noctalia::config::currentConfigVersion(), "a moved step did not reach the current version");
       return root["bar"]["macos"]["end"].as_array()->size();
     };
-    expect(endLane(28) == 8, "an update from a release missed the bar's new places");
-    expect(endLane(29) == 8, "a file with main's step 29 missed the bar's new places");
+    expect(endLane(28) == 9, "an update from a release missed the bar's new places");
+    expect(endLane(29) == 9, "a file with main's step 29 missed the bar's new places");
     // On `next` this lane is one the user took the new symbols out of again.
     expect(endLane(30) == 6, "the tools came back on a computer that follows `next`");
     expect(endLane(31) == 6 && endLane(32) == 6, "the bar changed again on a computer that follows `next`");
