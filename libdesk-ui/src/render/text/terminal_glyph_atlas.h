@@ -78,6 +78,7 @@ private:
   TerminalGlyphAtlas();
   bool load(const std::string& family, float pixelSize, float lineHeight);
   struct FontFace;
+  struct Fallbacks;
   struct FreeDeleter {
     void operator()(std::uint8_t* p) const noexcept { std::free(p); }
   };
@@ -98,8 +99,11 @@ private:
   static constexpr int kWidth = 1024; // RGBA, 4 bytes per pixel
   static constexpr int kMaxHeight = 4096;
 
-  FontFace* faceFor(Face face, char32_t needs, bool color = false);
-  FontFace* openFace(const std::string& file, int index, bool embolden, bool oblique);
+  FontFace* faceFor(Face face);
+  // The first of fontconfig's fonts for this style that has the codepoint.
+  FontFace* fallbackFor(Face face, char32_t codepoint, bool color);
+  // boldMissing: the family has no bold file for a bold style.
+  FontFace* openFace(const std::string& file, int index, bool boldMissing, Face face);
   bool place(int width, int height, int& x, int& y);
   // Loads glyph `index` of `font` and places it; caches a miss.
   const Glyph* rasterize(const Key& key, FontFace* font, unsigned index);
@@ -113,6 +117,7 @@ private:
   std::unique_ptr<Library> m_library;
   std::unordered_map<std::string, std::unique_ptr<FontFace>> m_faces; // by "file#index"
   FontFace* m_primary[5] = {};
+  std::unique_ptr<Fallbacks> m_fallbacks[5][2]; // by Face, then colour fonts first; made on first use
   std::unordered_map<Key, Glyph, KeyHash> m_glyphs;
   std::unordered_set<Key, KeyHash> m_missing;
 

@@ -54,41 +54,43 @@ namespace {
     bool embolden = false; // fontconfig asks for synthetic bold: the family has no bold file
   };
 
-  // needs != 0 asks for a face that covers that codepoint (fallback).
-  // color asks for a colour font (emoji); otherwise colour fonts are excluded.
-  std::optional<FontMatch> matchFont(const std::string& family, int weight, bool italic, char32_t needs, bool color) {
-    FcPattern* pattern = FcNameParse(reinterpret_cast<const FcChar8*>(family.c_str()));
-    if (pattern == nullptr) {
-      return std::nullopt;
+  struct PatternDeleter {
+    void operator()(FcPattern* pattern) const noexcept { FcPatternDestroy(pattern); }
+  };
+  using Pattern = std::unique_ptr<FcPattern, PatternDeleter>;
+
+  // color asks for a colour font (emoji); otherwise colour fonts come last.
+  Pattern fontPattern(const std::string& family, int weight, bool italic, bool color) {
+    Pattern pattern(FcNameParse(reinterpret_cast<const FcChar8*>(family.c_str())));
+    if (pattern != nullptr) {
+      FcPatternAddInteger(pattern.get(), FC_WEIGHT, weight);
+      FcPatternAddInteger(pattern.get(), FC_SLANT, italic ? FC_SLANT_ITALIC : FC_SLANT_ROMAN);
+      FcPatternAddBool(pattern.get(), FC_COLOR, color ? FcTrue : FcFalse);
+      FcConfigSubstitute(nullptr, pattern.get(), FcMatchPattern);
+      FcDefaultSubstitute(pattern.get());
     }
-    FcPatternAddInteger(pattern, FC_WEIGHT, weight);
-    FcPatternAddInteger(pattern, FC_SLANT, italic ? FC_SLANT_ITALIC : FC_SLANT_ROMAN);
-    FcPatternAddBool(pattern, FC_COLOR, color ? FcTrue : FcFalse);
-    if (needs != 0) {
-      FcCharSet* charset = FcCharSetCreate();
-      FcCharSetAddChar(charset, needs);
-      FcPatternAddCharSet(pattern, FC_CHARSET, charset);
-      FcCharSetDestroy(charset);
-    }
-    FcConfigSubstitute(nullptr, pattern, FcMatchPattern);
-    FcDefaultSubstitute(pattern);
-    FcResult result = FcResultNoMatch;
-    FcPattern* match = FcFontMatch(nullptr, pattern, &result);
-    FcPatternDestroy(pattern);
-    if (match == nullptr) {
-      return std::nullopt;
-    }
-    std::optional<FontMatch> out;
+    return pattern;
+  }
+
+  std::optional<FontMatch> fontMatch(FcPattern* font) {
     FcChar8* file = nullptr;
-    if (FcPatternGetString(match, FC_FILE, 0, &file) == FcResultMatch) {
-      out = FontMatch{.file = reinterpret_cast<const char*>(file)};
-      FcPatternGetInteger(match, FC_INDEX, 0, &out->index);
-      FcBool embolden = FcFalse;
-      FcPatternGetBool(match, FC_EMBOLDEN, 0, &embolden);
-      out->embolden = embolden == FcTrue;
+    if (font == nullptr || FcPatternGetString(font, FC_FILE, 0, &file) != FcResultMatch) {
+      return std::nullopt;
     }
-    FcPatternDestroy(match);
+    FontMatch out{.file = reinterpret_cast<const char*>(file)};
+    FcPatternGetInteger(font, FC_INDEX, 0, &out.index);
+    FcBool embolden = FcFalse;
+    FcPatternGetBool(font, FC_EMBOLDEN, 0, &embolden);
+    out.embolden = embolden == FcTrue;
     return out;
+  }
+
+  bool isBold(TerminalGlyphAtlas::Face face) {
+    return face == TerminalGlyphAtlas::Face::Bold || face == TerminalGlyphAtlas::Face::BoldItalic;
+  }
+
+  bool isItalic(TerminalGlyphAtlas::Face face) {
+    return face == TerminalGlyphAtlas::Face::Italic || face == TerminalGlyphAtlas::Face::BoldItalic;
   }
 
   int fromFixed(FT_Pos value) { return static_cast<int>((value + 32) >> 6); }
@@ -139,7 +141,7 @@ bool TerminalGlyphAtlas::load(const std::string& family, float pixelSize, float 
     std::memset(m_pixels.get() + static_cast<std::size_t>(row) * kWidth * kBytesPerPixel, 0xFF, kWhiteSize * kBytesPerPixel);
   }
 
-  FontFace* regular = faceFor(Face::Regular, 0);
+  FontFace* regular = faceFor(Face::Regular);
   if (regular == nullptr) {
     return false;
   }
@@ -161,7 +163,10 @@ bool TerminalGlyphAtlas::load(const std::string& family, float pixelSize, float 
   return true;
 }
 
-TerminalGlyphAtlas::FontFace* TerminalGlyphAtlas::openFace(const std::string& file, int index, bool embolden, bool oblique) {
+TerminalGlyphAtlas::FontFace* TerminalGlyphAtlas::openFace(const std::string& file, int index, bool boldMissing, Face face) {
+  // A family without the style gets FreeType's synthetic bold or slant.
+  const bool embolden = isBold(face) && boldMissing;
+  const bool oblique = isItalic(face);
   const std::string key = std::format("{}#{}#{}{}", file, index, embolden ? 'b' : '-', oblique ? 'i' : '-');
   if (auto it = m_faces.find(key); it != m_faces.end()) {
     return it->second.get();
@@ -196,25 +201,63 @@ TerminalGlyphAtlas::FontFace* TerminalGlyphAtlas::openFace(const std::string& fi
   return raw;
 }
 
-TerminalGlyphAtlas::FontFace* TerminalGlyphAtlas::faceFor(Face face, char32_t needs, bool color) {
-  const bool bold = face == Face::Bold || face == Face::BoldItalic;
-  const bool italic = face == Face::Italic || face == Face::BoldItalic;
-  if (needs == 0 && m_primary[static_cast<int>(face)] != nullptr) {
-    return m_primary[static_cast<int>(face)];
+namespace {
+
+  Pattern facePattern(const std::string& family, TerminalGlyphAtlas::Face face, bool color) {
+    // Medium and bold sit 100 and 200 above the type.mono weight (CSS scale), so a theme moves all three together.
+    const int css = Tokens::typeMono.weight + (isBold(face) ? 200 : face == TerminalGlyphAtlas::Face::Medium ? 100 : 0);
+    return fontPattern(family, FcWeightFromOpenType(css), isItalic(face), color);
   }
-  // Medium and bold sit 100 and 200 above the type.mono weight (CSS scale), so a theme moves all three together.
-  const int css = Tokens::typeMono.weight + (bold ? 200 : face == Face::Medium ? 100 : 0);
-  const int weight = FcWeightFromOpenType(css);
-  const auto match = matchFont(m_family, weight, italic, needs, color);
-  if (!match) {
+
+} // namespace
+
+TerminalGlyphAtlas::FontFace* TerminalGlyphAtlas::faceFor(Face face) {
+  FontFace*& primary = m_primary[static_cast<int>(face)];
+  if (primary == nullptr) {
+    const Pattern pattern = facePattern(m_family, face, false);
+    FcResult result = FcResultNoMatch;
+    const Pattern font(pattern != nullptr ? FcFontMatch(nullptr, pattern.get(), &result) : nullptr);
+    if (const auto match = fontMatch(font.get())) {
+      primary = openFace(match->file, match->index, match->embolden, face);
+    }
+  }
+  return primary;
+}
+
+// Fonts in fontconfig's order of preference, without those that add no character to the ones before them.
+struct TerminalGlyphAtlas::Fallbacks {
+  Pattern pattern;
+  FcFontSet* fonts = nullptr;
+  ~Fallbacks() {
+    if (fonts != nullptr) {
+      FcFontSetDestroy(fonts);
+    }
+  }
+};
+
+TerminalGlyphAtlas::FontFace* TerminalGlyphAtlas::fallbackFor(Face face, char32_t codepoint, bool color) {
+  auto& fallbacks = m_fallbacks[static_cast<int>(face)][color ? 1 : 0];
+  if (fallbacks == nullptr) {
+    fallbacks = std::make_unique<Fallbacks>();
+    fallbacks->pattern = facePattern(m_family, face, color);
+    FcResult result = FcResultNoMatch;
+    if (fallbacks->pattern != nullptr) {
+      fallbacks->fonts = FcFontSort(nullptr, fallbacks->pattern.get(), FcTrue, nullptr, &result);
+    }
+  }
+  if (fallbacks->fonts == nullptr) {
     return nullptr;
   }
-  // A family without the style gets FreeType's synthetic bold or slant.
-  FontFace* font = openFace(match->file, match->index, bold && match->embolden, italic);
-  if (needs == 0) {
-    m_primary[static_cast<int>(face)] = font;
+  for (FcPattern* font : std::span(fallbacks->fonts->fonts, static_cast<std::size_t>(fallbacks->fonts->nfont))) {
+    FcCharSet* characters = nullptr;
+    if (FcPatternGetCharSet(font, FC_CHARSET, 0, &characters) == FcResultMatch
+        && FcCharSetHasChar(characters, codepoint) == FcTrue) {
+      const Pattern prepared(FcFontRenderPrepare(nullptr, fallbacks->pattern.get(), font));
+      const auto match = fontMatch(prepared.get());
+      return match ? openFace(match->file, match->index, match->embolden, face) : nullptr;
+    }
   }
-  return font;
+  return nullptr;
 }
 
 const TerminalGlyphAtlas::Glyph* TerminalGlyphAtlas::glyph(char32_t codepoint, Face face, float scale) {
@@ -236,7 +279,7 @@ const TerminalGlyphAtlas::Glyph* TerminalGlyphAtlas::glyph(char32_t codepoint, F
     return sprite(key, alpha, cellWidth, cellHeight, baseline);
   }
 
-  FontFace* font = faceFor(face, 0);
+  FontFace* font = faceFor(face);
   FT_UInt index = font != nullptr ? FT_Get_Char_Index(font->face, codepoint) : 0;
   // Pictographs from U+1F000 default to emoji presentation: a colour font first. Other symbols prefer a text face.
   const bool emoji = codepoint >= 0x1F000;
@@ -244,7 +287,7 @@ const TerminalGlyphAtlas::Glyph* TerminalGlyphAtlas::glyph(char32_t codepoint, F
     if (index != 0) {
       break;
     }
-    font = faceFor(face, codepoint, color);
+    font = fallbackFor(face, codepoint, color);
     index = font != nullptr ? FT_Get_Char_Index(font->face, codepoint) : 0;
   }
   return rasterize(key, font, index);
@@ -259,12 +302,12 @@ const TerminalGlyphAtlas::Glyph* TerminalGlyphAtlas::shapedGlyph(std::uint32_t g
   if (m_missing.contains(key)) {
     return nullptr;
   }
-  return rasterize(key, faceFor(face, 0), glyphIndex);
+  return rasterize(key, faceFor(face), glyphIndex);
 }
 
 void TerminalGlyphAtlas::shape(std::span<const char32_t> run, Face face, std::span<std::uint32_t> out) {
   std::ranges::fill(out, kCodepoint);
-  FontFace* font = faceFor(face, 0);
+  FontFace* font = faceFor(face);
   if (font == nullptr || font->color || run.size() < 2) {
     return;
   }
