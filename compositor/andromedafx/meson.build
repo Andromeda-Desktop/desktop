@@ -244,6 +244,7 @@ if build_tests
     'client-import-trim',
     'yuv-matrices',
     'wlroots-renderer-import',
+    'client-import-thread',
     'shm-slot-busy',
     'shm-slot-trim',
     'shm-slot-pixels',

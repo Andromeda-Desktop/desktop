@@ -304,16 +304,12 @@ static bool shadow_copyable(const struct fx_framebuffer* buffer) {
   }
 }
 
-// Records the copy of the import into a new shadow texture. Runs at Home with the context current; the render thread
-// submits it.
-static bool shadow_record_copy(struct fx_framebuffer* buffer) {
-  const int width = buffer->buffer->width;
-  const int height = buffer->buffer->height;
+GLuint fx_framebuffer_copy_import(GLuint import, int width, int height, bool alpha) {
   GLuint fbo = 0;
   GLuint shadow = 0;
   glGenFramebuffers(1, &fbo);
   glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, buffer->tex, 0);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, import, 0);
   const bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
   if (complete) {
     glGenTextures(1, &shadow);
@@ -321,7 +317,7 @@ static bool shadow_record_copy(struct fx_framebuffer* buffer) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     // GLES refuses a copy that would have to make up an alpha channel.
-    const GLenum format = pixel_format_has_alpha(buffer->drm_format) ? GL_RGBA : GL_RGB;
+    const GLenum format = alpha ? GL_RGBA : GL_RGB;
     glCopyTexImage2D(GL_TEXTURE_2D, 0, format, 0, 0, width, height, 0);
     glBindTexture(GL_TEXTURE_2D, 0);
   }
@@ -329,12 +325,34 @@ static bool shadow_record_copy(struct fx_framebuffer* buffer) {
   glDeleteFramebuffers(1, &fbo);
   if (!complete || glGetError() != GL_NO_ERROR) {
     glDeleteTextures(1, &shadow);
-    return false;
+    return 0;
+  }
+  return shadow;
+}
+
+static size_t shadow_size(const struct fx_framebuffer* buffer) {
+  return (size_t)buffer->buffer->width * (size_t)buffer->buffer->height * 4;
+}
+
+static void shadow_free(struct fx_framebuffer* buffer) {
+  fx_renderer_delete_gl(buffer->renderer, FX_GL_TEXTURE, buffer->shadow_tex);
+  buffer->renderer->shadow_bytes -= buffer->shadow_bytes;
+  buffer->shadow_tex = 0;
+  buffer->shadow_bytes = 0;
+}
+
+void fx_framebuffer_shadow_copied(struct fx_renderer* renderer, struct wlr_buffer* wlr_buffer, GLuint shadow) {
+  struct wlr_addon* addon = wlr_addon_find(&wlr_buffer->addons, renderer, &buffer_addon_impl);
+  struct fx_framebuffer* buffer = addon != NULL ? wl_container_of(addon, buffer, addon) : NULL;
+  if (buffer == NULL || buffer->import_mode != FX_IMPORT_COPYING || buffer->shadow_tex != 0) {
+    // The client drew over the buffer during the copy.
+    fx_renderer_delete_gl(renderer, FX_GL_TEXTURE, shadow);
+    return;
   }
   buffer->shadow_tex = shadow;
-  buffer->shadow_bytes = (size_t)width * (size_t)height * 4;
-  buffer->renderer->shadow_bytes += buffer->shadow_bytes;
-  return true;
+  if (shadow == 0) {
+    shadow_free(buffer);
+  }
 }
 
 static void shadow_copy_done(void* data, bool ok) {
@@ -390,10 +408,7 @@ void fx_framebuffer_drop_shadow(struct fx_framebuffer* buffer) {
       texture->tex = buffer->tex;
     }
   }
-  fx_renderer_delete_gl(renderer, FX_GL_TEXTURE, buffer->shadow_tex);
-  renderer->shadow_bytes -= buffer->shadow_bytes;
-  buffer->shadow_tex = 0;
-  buffer->shadow_bytes = 0;
+  shadow_free(buffer);
   buffer->import_mode = FX_IMPORT_LIVE;
 }
 
@@ -476,12 +491,40 @@ static size_t texture_count(const struct fx_framebuffer* buffer) {
   return count;
 }
 
+// The copy allocates a texture, which waits for as long as the kernel needs to free memory: never on the main thread.
+static bool shadow_start_copy(struct fx_framebuffer* buffer) {
+  struct fx_renderer* renderer = buffer->renderer;
+  const bool alpha = pixel_format_has_alpha(buffer->drm_format);
+  buffer->import_mode = FX_IMPORT_COPYING;
+  buffer->shadow_bytes = shadow_size(buffer);
+  renderer->shadow_bytes += buffer->shadow_bytes;
+  if (renderer->render_thread != NULL) {
+    fx_render_thread_queue(
+        renderer->render_thread,
+        &(struct fx_submit_op){
+            .kind = FX_SUBMIT_SHADOW_COPY, .buffer = buffer->buffer, .texture = buffer->tex, .alpha = alpha
+        }
+    );
+    return true;
+  }
+  struct wlr_egl_context prev_ctx;
+  GLuint shadow = 0;
+  if (wlr_egl_make_current(renderer->egl, &prev_ctx)) {
+    shadow = fx_framebuffer_copy_import(buffer->tex, buffer->buffer->width, buffer->buffer->height, alpha);
+    glFlush();
+    wlr_egl_restore_context(&prev_ctx);
+  }
+  fx_framebuffer_shadow_copied(renderer, buffer->buffer, shadow);
+  if (shadow == 0) {
+    buffer->import_mode = FX_IMPORT_LIVE;
+  }
+  return shadow != 0;
+}
+
 bool fx_renderer_trim_client_imports(struct fx_renderer* renderer, int64_t now_ms, int64_t idle_ms) {
   bool busy = false;
-  bool copied = false;
+  bool copying = false;
   int dropped = 0;
-  struct wlr_egl_context prev_ctx;
-  bool current = false;
   struct fx_framebuffer* buffer;
   struct fx_framebuffer* next;
   wl_list_for_each_safe(buffer, next, &renderer->buffers, link) {
@@ -489,11 +532,16 @@ bool fx_renderer_trim_client_imports(struct fx_renderer* renderer, int64_t now_m
       continue;
     }
     if (buffer->import_mode == FX_IMPORT_COPYING) {
-      // Trim runs only at Home, and the copy's job started when it was recorded, so that job has finished.
+      // Trim runs only at Home, and the copy's job started when it was queued, so that job has finished.
       drop_import(renderer, buffer);
-      buffer->import_mode = FX_IMPORT_SHADOW;
       dropped++;
-      shadow_hand_over(buffer);
+      if (buffer->shadow_tex != 0) {
+        buffer->import_mode = FX_IMPORT_SHADOW;
+        shadow_hand_over(buffer);
+      } else {
+        shadow_free(buffer);
+        buffer->import_mode = FX_IMPORT_LIVE;
+      }
       continue;
     }
     if (now_ms - buffer->used_ms < idle_ms) {
@@ -504,33 +552,18 @@ bool fx_renderer_trim_client_imports(struct fx_renderer* renderer, int64_t now_m
     // than its textures, a display plane shows it, and a copy would not give it back to the client.
     if (buffer->buffer->n_locks > 0
         && buffer->buffer->n_locks == texture_count(buffer)
-        && renderer->shadow_bytes + (size_t)buffer->buffer->width * (size_t)buffer->buffer->height * 4
-            <= FX_SHADOW_BUDGET_BYTES
-        && shadow_copyable(buffer)) {
-      if (!current) {
-        current = wlr_egl_make_current(renderer->egl, &prev_ctx);
-      }
-      if (current && shadow_record_copy(buffer)) {
-        buffer->import_mode = FX_IMPORT_COPYING;
-        busy = true;
-        copied = true;
-        continue;
-      }
+        && renderer->shadow_bytes + shadow_size(buffer) <= FX_SHADOW_BUDGET_BYTES
+        && shadow_copyable(buffer)
+        && shadow_start_copy(buffer)) {
+      busy = true;
+      copying = true;
+      continue;
     }
     drop_import(renderer, buffer);
     dropped++;
   }
-  if (current) {
-    wlr_egl_restore_context(&prev_ctx);
-  }
-  if (copied) {
-    if (renderer->render_thread != NULL) {
-      fx_render_thread_queue(renderer->render_thread, &(struct fx_submit_op){.kind = FX_SUBMIT_FLUSH});
-      fx_render_thread_kick(renderer->render_thread, shadow_copy_done, NULL);
-    } else if (wlr_egl_make_current(renderer->egl, &prev_ctx)) {
-      glFlush();
-      wlr_egl_restore_context(&prev_ctx);
-    }
+  if (copying && renderer->render_thread != NULL) {
+    fx_render_thread_kick(renderer->render_thread, shadow_copy_done, NULL);
   }
   if (dropped > 0) {
     wlr_log(WLR_DEBUG, "Dropped %d idle client buffer imports", dropped);
