@@ -30,9 +30,11 @@
 namespace viewer {
 
   namespace {
-    // docs/copy-text.md and its drawing: the accent over found and over selected text.
+    // The accent over found and over selected text. It lies on the letters: past 0.45 they lose 4.5:1 on their ground.
     constexpr float kFoundOpacity = 0.28F;
-    constexpr float kSelectedOpacity = 0.62F;
+    constexpr float kSelectedOpacity = 0.45F;
+    // Over a line that Show Text marks already, the two together make kSelectedOpacity.
+    constexpr float kSelectedOverFoundOpacity = 1.0F - (1.0F - kSelectedOpacity) / (1.0F - kFoundOpacity);
     constexpr float kDragSlop = 2.0F; // points of a page, logical px on a photo: a press that stays is no drag
 
     // The box and the turn of an outline given clockwise from its top left corner.
@@ -443,7 +445,7 @@ namespace viewer {
     }
     if (m_selection && m_selection->words) {
       for (const picture_text::Quad& quad : m_selection->quads) {
-        markQuad(*m_photoMarks, quad, scale, kSelectedOpacity, radius);
+        markQuad(*m_photoMarks, quad, scale, m_showText ? kSelectedOverFoundOpacity : kSelectedOpacity, radius);
       }
     }
   }
@@ -461,7 +463,7 @@ namespace viewer {
     }
     if (m_selection && m_selection->words && m_selection->page == page) {
       for (const picture_text::Quad& quad : m_selection->quads) {
-        markQuad(layer, quad, zoom, kSelectedOpacity, radius);
+        markQuad(layer, quad, zoom, m_showText ? kSelectedOverFoundOpacity : kSelectedOpacity, radius);
       }
     }
   }
