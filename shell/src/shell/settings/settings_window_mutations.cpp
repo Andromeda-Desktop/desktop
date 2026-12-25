@@ -1,12 +1,14 @@
+#include "compositors/settings_control.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
 #include "shell/profile/avatar_path.h"
+#include "shell/settings/bar_shown_lanes.h"
+#include "shell/settings/bar_widget_editor.h"
 #include "shell/settings/quick_setting.h"
 #include "shell/settings/settings_window.h"
 #include "system/day_night_schedule.h"
-#include "compositors/settings_control.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -147,6 +149,10 @@ void SettingsWindow::setSettingOverride(std::vector<std::string> path, ConfigOve
   if (commitCompositorSetting(path, settings::compositorSettingText(value))) {
     return;
   }
+  if (settings::isBarWidgetListPath(path)) {
+    setSettingOverrides({{std::move(path), std::move(value)}});
+    return;
+  }
   const bool isAvatarPath = path.size() == 2 && path[0] == "shell" && path[1] == "avatar_path";
   DeferredCall::callLaterIfAlive(m_aliveGuard, [this, path = std::move(path), value = std::move(value), isAvatarPath] mutable {
     if (m_config == nullptr) {
@@ -202,6 +208,7 @@ void SettingsWindow::setSettingOverrides(
   bool resetPathsChanged = false;
   bool registryPatched = false;
   if (!overrides.empty()) {
+    settings::keepOtherLanes(m_config->config(), overrides);
     needsSceneRebuild = std::ranges::any_of(overrides, [](const auto& overrideEntry) {
       return settingPathNeedsSceneRebuild(overrideEntry.first);
     });
@@ -319,6 +326,14 @@ void SettingsWindow::resetBarLane(std::vector<std::string> lanePath) {
     if (!m_config->resetBarLaneOverride(lanePath, &changed)) {
       markSettingsWriteError(i18n::tr("settings.errors.write"));
       return;
+    }
+    // The bar's other lanes are the user's own, so an empty place would not bring this one's widgets back.
+    if (auto lane = settings::laneToRestore(m_config->config(), lanePath); lane.has_value()) {
+      if (!m_config->setOverride(lanePath, std::move(*lane))) {
+        markSettingsWriteError(i18n::tr("settings.errors.write"));
+        return;
+      }
+      changed = true;
     }
 
     const std::vector<std::vector<std::string>> paths{lanePath};

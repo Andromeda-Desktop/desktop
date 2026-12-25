@@ -1,10 +1,12 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "design_tokens.h"
 
 #include <algorithm>
 #include <array>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // The widgets of the islands bar. A bar whose lanes are all ones it has shipped so far gets the newest; a bar the user
@@ -52,4 +54,24 @@ namespace island_lanes {
     }
   }
 
+  // What the lanes and the gap of `bar` come to on the screen. The bar is drawn from this and Settings lists it.
+  inline void resolve(BarConfig& bar) {
+    if (!bar.islands) {
+      return;
+    }
+    const bool own = !shipped(bar);
+    apply(bar);
+    if (!own && bar.widgetSpacing == BarConfig{}.widgetSpacing) {
+      bar.widgetSpacing = static_cast<std::int32_t>(Tokens::componentIslandSymbolGap);
+    }
+  }
+
 } // namespace island_lanes
+
+// The classic widget an island_* component stands for; its [widget.*] config, gestures and IPC type come from there.
+[[nodiscard]] inline std::string islandBaseWidgetName(std::string_view name) {
+  if (!name.starts_with("island_")) {
+    return std::string(name);
+  }
+  return name == "island_app" ? "active_window" : std::string(name.substr(7));
+}
