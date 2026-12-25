@@ -73,6 +73,7 @@
 #include "launcher/quicklink_provider.h"
 #include "launcher/store_provider.h"
 #include "launcher/script_provider.h"
+#include "launcher/snippet_provider.h"
 #include "launcher/web_search_provider.h"
 #include "launcher/focus_provider.h"
 #include "launcher/wallpaper_provider.h"
@@ -128,6 +129,7 @@
 #include "system/system_monitor_service.h"
 #include "ui/app_icon_colorization.h"
 #include "ui/controls/context_menu_popup.h"
+#include "time/time_format.h"
 #include "ui/controls/input.h"
 #include "ui/dialogs/color_picker_dialog.h"
 #include "ui/dialogs/file_dialog.h"
@@ -968,6 +970,11 @@ void Application::initPanelManagerAndPanels() {
     launcherPanel->addProvider(
         std::make_unique<QuicklinkProvider>(&m_configService, &m_compositorPlatform, &m_clipboardService)
     );
+    const auto openPath = [this](const std::filesystem::path& path) {
+      m_panelManager.requestActivationToken("launcher", [path = path.string()](const std::string& token) {
+        (void)net::openFile(path, token);
+      });
+    };
     launcherPanel->addProvider(std::make_unique<ScriptProvider>(
         std::filesystem::path(FileUtils::configDir()) / "scripts",
         ScriptProvider::Hooks{
@@ -995,11 +1002,45 @@ void Application::initPanelManagerAndPanels() {
                   }
                 },
             .copy = [this](const std::string& text) { (void)m_clipboardService.copyText(text); },
-            .open =
-                [this](const std::filesystem::path& path) {
-                  m_panelManager.requestActivationToken("launcher", [path = path.string()](const std::string& token) {
-                    (void)net::openFile(path, token);
-                  });
+            .open = openPath,
+        }
+    ));
+    const auto trashPath = [this](const std::filesystem::path& path) {
+      const std::string name = path.filename().string();
+      DesktopFileOps* ops = m_desktopIcons.fileOps();
+      const bool started = ops != nullptr && ops->trash({path}, [this, name](bool done) {
+        if (!done) {
+          return; // the job's own error is shown by setOnError
+        }
+        m_toastOverlay.show(i18n::tr("launcher.actions.trashed", "name", name), [this] {
+          if (DesktopFileOps* undo = m_desktopIcons.fileOps(); undo != nullptr) {
+            (void)undo->undo();
+          }
+        });
+      });
+      if (!started) {
+        m_toastOverlay.show(i18n::tr("launcher.actions.trash-failed", "name", name));
+      }
+    };
+    launcherPanel->addProvider(std::make_unique<SnippetProvider>(
+        std::filesystem::path(FileUtils::configDir()) / "snippets",
+        SnippetProvider::Hooks{
+            .copy = [this](const std::string& text) { return m_clipboardService.copyText(text); },
+            .clipboard = [this] { return m_clipboardService.clipboardText(); },
+            .clock =
+                [this] {
+                  return launcher::SnippetValues{
+                      .date = formatLocaleDate(),
+                      .time = formatLocalTime(m_configService.config().shell.timeFormat.c_str()),
+                      .clipboard = std::nullopt,
+                  };
+                },
+            .open = openPath,
+            .trash = trashPath,
+            .saved =
+                [this](const std::string& name, bool ok) {
+                  const char* said = ok ? "launcher.snippets.saved" : "launcher.snippets.not-saved";
+                  m_toastOverlay.show(i18n::tr(said, "name", name));
                 },
         }
     ));
@@ -1075,24 +1116,7 @@ void Application::initPanelManagerAndPanels() {
     auto files = std::make_unique<FilesProvider>(&m_clipboardService, m_bus.get());
     m_filesProvider = files.get();
     files->setHooks({
-        .trash =
-            [this](const std::filesystem::path& path) {
-              const std::string name = path.filename().string();
-              DesktopFileOps* ops = m_desktopIcons.fileOps();
-              const bool started = ops != nullptr && ops->trash({path}, [this, name](bool done) {
-                if (!done) {
-                  return; // the job's own error is shown by setOnError
-                }
-                m_toastOverlay.show(i18n::tr("launcher.actions.trashed", "name", name), [this] {
-                  if (DesktopFileOps* undo = m_desktopIcons.fileOps(); undo != nullptr) {
-                    (void)undo->undo();
-                  }
-                });
-              });
-              if (!started) {
-                m_toastOverlay.show(i18n::tr("launcher.actions.trash-failed", "name", name));
-              }
-            },
+        .trash = trashPath,
         .phones =
             [this] {
               std::vector<std::pair<std::string, std::string>> phones;
