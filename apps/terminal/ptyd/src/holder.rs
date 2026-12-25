@@ -84,6 +84,8 @@ const REST_TAIL: usize = 256 << 10;
 const COALESCE_TARGET: usize = 1 << 10;
 /// A shorter rest saves less than the poll round it costs.
 const COALESCE_MIN: Duration = Duration::from_micros(20);
+/// A resting snapshot is packed this much at a time: about 2 ms on a slow laptop.
+const PACK_BLOCK: usize = 1 << 20;
 /// A read this long after the previous one starts no rest: a lone write (a prompt, a spinner frame) then costs no
 /// timer wake, and a burst that follows rests from its second read.
 const COALESCE_QUIET: Duration = Duration::from_millis(5);
@@ -260,29 +262,45 @@ enum ReadPace {
 
 /// The screen state a client sent. A resting session's is packed: cells of plain text shrink 5 to 20 times.
 enum Snapshot {
-    Plain(Vec<u8>),
-    Packed(Vec<u8>),
+    /// `packed`: the blocks of `blob` packed so far.
+    Plain { blob: Vec<u8>, packed: Vec<Vec<u8>> },
+    Packed(Vec<Vec<u8>>),
 }
 
 impl Default for Snapshot {
     fn default() -> Self {
-        Snapshot::Plain(Vec::new())
+        Snapshot::new(Vec::new())
     }
 }
 
 impl Snapshot {
+    fn new(blob: Vec<u8>) -> Self {
+        Snapshot::Plain { blob, packed: Vec::new() }
+    }
+
     fn bytes(&self) -> Vec<u8> {
         match self {
-            Snapshot::Plain(blob) => blob.clone(),
-            Snapshot::Packed(packed) => {
-                lz4_flex::block::decompress_size_prepended(packed).expect("pack() made it")
+            Snapshot::Plain { blob, .. } => blob.clone(),
+            Snapshot::Packed(blocks) => {
+                let mut blob = Vec::with_capacity(blocks.len() * PACK_BLOCK);
+                for block in blocks {
+                    blob.extend(lz4_flex::block::decompress_size_prepended(block).expect("pack_block() made it"));
+                }
+                blob
             }
         }
     }
 
-    fn pack(&mut self) {
-        if let Snapshot::Plain(blob) = self {
-            *self = Snapshot::Packed(lz4_flex::block::compress_prepend_size(blob));
+    fn pack_block(&mut self) {
+        let Snapshot::Plain { blob, packed } = self else {
+            return;
+        };
+        let mut rest = blob.chunks(PACK_BLOCK).skip(packed.len());
+        if let Some(block) = rest.next() {
+            packed.push(lz4_flex::block::compress_prepend_size(block));
+        }
+        if rest.next().is_none() {
+            *self = Snapshot::Packed(std::mem::take(packed));
         }
     }
 }
@@ -340,14 +358,14 @@ impl Session {
         self.tail.drain(..(offset - self.snapshot_offset) as usize);
         // The output up to a snapshot is MiBs; an idle session would keep that much for good.
         self.tail.shrink_to(READ_CHUNK);
-        self.snapshot = Snapshot::Plain(blob);
+        self.snapshot = Snapshot::new(blob);
         self.snapshot_offset = offset;
         self.trim_sizes();
     }
 
     /// When the session has rested long enough to give memory back; None while it has nothing to give.
     fn rest_at(&self, config: &Config) -> Option<Instant> {
-        let plain = matches!(&self.snapshot, Snapshot::Plain(blob) if !blob.is_empty());
+        let plain = matches!(&self.snapshot, Snapshot::Plain { blob, .. } if !blob.is_empty());
         (plain || self.wants_rest_snapshot()).then(|| self.last_read + config.rest)
     }
 
@@ -1871,9 +1889,11 @@ impl Holder {
         self.sessions.remove(&id);
     }
 
-    /// Sessions that rest: a snapshot that comes for one is packed on the next pass.
+    /// Sessions that rest: a snapshot that comes for one is packed on the next passes, one block of one session each, so
+    /// input and output never wait for more.
     fn rest_sessions(&mut self, now: Instant) {
         let mut wanted = Vec::new();
+        let mut packed = false;
         for (&id, s) in &mut self.sessions {
             if s.rest_at(&self.config).is_none_or(|at| at > now) {
                 continue;
@@ -1883,8 +1903,8 @@ impl Holder {
             {
                 s.want_sent_at = s.read_offset();
                 wanted.push((client, id));
-            } else {
-                s.snapshot.pack();
+            } else if !std::mem::replace(&mut packed, true) {
+                s.snapshot.pack_block();
             }
         }
         for (client, id) in wanted {

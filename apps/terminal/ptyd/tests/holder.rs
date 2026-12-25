@@ -439,7 +439,7 @@ fn a_resting_session_trades_its_output_for_a_snapshot() {
     });
     let mut first = TestClient::connect(&path);
     let (id, _fd) = first.spawn(&["sh", "-c", "head -c 300000 /dev/zero | tr '\\0' a; exec cat"]);
-    let state: Vec<u8> = (0..200_000u32).flat_map(|i| (i / 7).to_le_bytes()).collect();
+    let state: Vec<u8> = (0..700_000u32).flat_map(|i| (i / 7).to_le_bytes()).collect();
     let mut end = 0;
     let mut answered = 0;
     while answered < 300_000 {
