@@ -386,7 +386,7 @@ namespace andromeda {
     return m_node != nullptr && wlr_scene_blur_poll_backdrop(m_node, luminance);
   }
 
-  bool SurfaceBlur::backdropPending() const { return m_node != nullptr && wlr_scene_blur_backdrop_pending(m_node); }
+  int SurfaceBlur::backdropPollMs() const { return m_node != nullptr ? wlr_scene_blur_backdrop_poll_ms(m_node) : 0; }
 
   void SurfaceBlur::setAlpha(float alpha) {
     if (m_alpha == alpha) {

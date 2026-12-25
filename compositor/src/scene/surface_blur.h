@@ -146,7 +146,8 @@ namespace andromeda {
     void setProbe(bool probe);
     // Never blocks: true with the sample's luminance when a sample finished since the last call.
     bool pollBackdrop(fx_backdrop_luminance* luminance);
-    [[nodiscard]] bool backdropPending() const;
+    // Milliseconds after which to call it again; 0 when no sample is due.
+    [[nodiscard]] int backdropPollMs() const;
     // Puts the blur above its siblings (it is created at the bottom, under the surface).
     void raiseToTop();
     // Null until the first update that shows the blur.

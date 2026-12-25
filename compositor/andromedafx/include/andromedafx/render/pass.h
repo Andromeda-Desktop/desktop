@@ -295,6 +295,7 @@ struct fx_render_blur_pass_options {
     FX_BACKDROP_CHANGED_PARTLY,
     FX_BACKDROP_CHANGED,
   } probe_change;
+  const pixman_region32_t* probe_changed; // FX_BACKDROP_CHANGED_PARTLY: which part (buffer coords)
   // An optimized blur under alpha 1 draws opaque: its sharp source mixed with the blur by alpha.
   bool fade_from_source;
 };

@@ -3863,7 +3863,7 @@ static bool test_glass_rotated_probe(struct fixture* fixture) {
   do {
     sampled = wlr_scene_blur_poll_backdrop(blur, &luminance);
     clock_gettime(CLOCK_MONOTONIC, &now);
-  } while (ok && !sampled && wlr_scene_blur_backdrop_pending(blur) && now.tv_sec - start.tv_sec < 5);
+  } while (ok && !sampled && wlr_scene_blur_backdrop_poll_ms(blur) > 0 && now.tv_sec - start.tv_sec < 5);
   ok &= check(sampled, "the rotated glass takes a backdrop sample");
   if (ok && luminance.mean < 0.9f) {
     fprintf(stderr, "  rotated probe luminance mean %.3f darkest %.3f\n", luminance.mean, luminance.samples[0]);
@@ -3906,7 +3906,7 @@ static bool test_glass_turned_output_probe(struct fixture* fixture) {
     do {
       sampled = wlr_scene_blur_poll_backdrop(blur, &luminance);
       clock_gettime(CLOCK_MONOTONIC, &now);
-    } while (ok && !sampled && wlr_scene_blur_backdrop_pending(blur) && now.tv_sec - start.tv_sec < 5);
+    } while (ok && !sampled && wlr_scene_blur_backdrop_poll_ms(blur) > 0 && now.tv_sec - start.tv_sec < 5);
     ok &= check(sampled, "the glass takes a backdrop sample");
     if (ok && luminance.mean < 0.9f) {
       fprintf(stderr, "  transform %d: probe luminance mean %.3f\n", transforms[t], luminance.mean);

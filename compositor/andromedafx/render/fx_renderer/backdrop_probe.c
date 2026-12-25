@@ -16,6 +16,14 @@
 enum { kProbeWidth = 4, kProbeHeight = 2, kBatchSlots = 32 };
 // Density follows the backdrop within this; each capture costs a tiny draw and a readback.
 static const int64_t kProbeIntervalNs = 100 * 1000 * 1000;
+// A backdrop of which a part changed is measured again once that part rests this long, or, while it keeps changing,
+// this long after its first change: the measurement needs a full redraw of the glass, which nothing else asks for.
+static const int64_t kPartRestNs = 300 * 1000 * 1000;
+static const int64_t kPartWaitNs = (int64_t)1000 * 1000 * 1000;
+// Around a sample point: the texels its filter reads, also of a half-resolution blur.
+enum { kSampleReach = 4 };
+// The GPU finishes a drawn sample within a frame or two.
+enum { kFencePollMs = 16 };
 
 // One fence per render pass for every probe captured in it, created at submit: no mid-frame flush.
 struct probe_fence {
@@ -39,8 +47,9 @@ enum probe_state {
 
 enum probe_age {
   PROBE_FRESH,
-  PROBE_OUTDATED,
-  PROBE_STALE,
+  PROBE_OUTDATED, // the next full redraw captures
+  PROBE_PARTLY,   // as outdated, and a poll asks for that redraw once the changes rest
+  PROBE_STALE,    // as outdated, and a poll asks for that redraw as soon as a capture is due
 };
 
 struct fx_backdrop_probe {
@@ -55,6 +64,8 @@ struct fx_backdrop_probe {
   bool captured;          // the first capture runs at once: a new sheet stays hidden until its first sample
   int64_t last_capture_ns; // CLOCK_MONOTONIC
   enum probe_age age;      // of the last capture
+  int64_t first_change_ns;                        // PROBE_PARTLY
+  int64_t last_change_ns;                         // PROBE_PARTLY
   struct fx_backdrop_probe_source queued_source;  // PROBE_QUEUED
   struct fx_backdrop_probe_source sampled_source; // of the last capture drawn
 };
@@ -240,6 +251,35 @@ void fx_backdrop_probe_mark_outdated(struct fx_backdrop_probe* probe) {
   }
 }
 
+// The samples are single points of the blur, so a change that reaches none of them leaves the measurement as it is.
+static bool reaches_sample(const pixman_region32_t* part, const struct wlr_box* box) {
+  for (int i = 0; i < kProbeWidth * kProbeHeight; i++) {
+    const int x = box->x + (2 * (i % kProbeWidth) + 1) * box->width / (2 * kProbeWidth);
+    const int y = box->y + (2 * (i / kProbeWidth) + 1) * box->height / (2 * kProbeHeight);
+    if (pixman_region32_contains_rectangle(
+            part, &(pixman_box32_t){x - kSampleReach, y - kSampleReach, x + kSampleReach, y + kSampleReach}
+        )
+        != PIXMAN_REGION_OUT) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void fx_backdrop_probe_mark_part(
+    struct fx_backdrop_probe* probe, const pixman_region32_t* part, const struct wlr_box* box
+) {
+  if (probe == NULL || probe->age == PROBE_STALE || !reaches_sample(part, box)) {
+    return;
+  }
+  const int64_t now = monotonic_ns();
+  if (probe->age != PROBE_PARTLY) {
+    probe->age = PROBE_PARTLY;
+    probe->first_change_ns = now;
+  }
+  probe->last_change_ns = now;
+}
+
 bool fx_backdrop_probe_outdated(const struct fx_backdrop_probe* probe) {
   return probe != NULL && probe->age != PROBE_FRESH;
 }
@@ -250,12 +290,40 @@ void fx_backdrop_probe_mark_stale(struct fx_backdrop_probe* probe) {
   }
 }
 
-bool fx_backdrop_probe_stale(const struct fx_backdrop_probe* probe) {
-  return probe != NULL && probe->renderer != NULL && probe->age == PROBE_STALE;
+// Until the next poll asks for a redraw; negative when none will.
+static int64_t redraw_wait_ns(const struct fx_backdrop_probe* probe) {
+  const int64_t now = monotonic_ns();
+  const int64_t capture = probe->captured ? (probe->last_capture_ns / kProbeIntervalNs + 1) * kProbeIntervalNs : now;
+  int64_t at = 0;
+  switch (probe->age) {
+  case PROBE_FRESH:
+  case PROBE_OUTDATED:
+    return -1;
+  case PROBE_PARTLY:
+    at = probe->last_change_ns + kPartRestNs;
+    at = at < probe->first_change_ns + kPartWaitNs ? at : probe->first_change_ns + kPartWaitNs;
+    at = at > capture ? at : capture;
+    break;
+  case PROBE_STALE:
+    at = capture;
+    break;
+  }
+  return at > now ? at - now : 0;
 }
 
-bool fx_backdrop_probe_take_stale(struct fx_backdrop_probe* probe) {
-  if (!fx_backdrop_probe_stale(probe) || !fx_backdrop_probe_due(probe)) {
+int fx_backdrop_probe_poll_ms(const struct fx_backdrop_probe* probe) {
+  if (probe == NULL || probe->renderer == NULL) {
+    return 0;
+  }
+  if (fx_backdrop_probe_pending(probe)) {
+    return kFencePollMs;
+  }
+  const int64_t wait = redraw_wait_ns(probe);
+  return wait < 0 ? 0 : (int)(wait / 1000000) + 1;
+}
+
+bool fx_backdrop_probe_take_redraw(struct fx_backdrop_probe* probe) {
+  if (probe == NULL || probe->renderer == NULL || probe->state != PROBE_IDLE || redraw_wait_ns(probe) != 0) {
     return false;
   }
   probe->age = PROBE_OUTDATED;

@@ -2,9 +2,11 @@
 #define RENDER_FX_RENDERER_BACKDROP_PROBE_H
 
 #include "andromedafx/render/backdrop_probe.h"
+
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
+#include <pixman.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <wlr/util/box.h>
@@ -15,6 +17,11 @@ struct fx_renderer;
 bool fx_backdrop_probe_due(const struct fx_backdrop_probe* probe);
 // The backdrop changed after the last capture: the next pass that redraws the whole probe box captures it.
 void fx_backdrop_probe_mark_outdated(struct fx_backdrop_probe* probe);
+// The same for a change of only `part` of box, both source texture px; when it reaches a sample point, a poll asks for
+// that pass once the changes rest.
+void fx_backdrop_probe_mark_part(
+    struct fx_backdrop_probe* probe, const pixman_region32_t* part, const struct wlr_box* box
+);
 bool fx_backdrop_probe_outdated(const struct fx_backdrop_probe* probe);
 // As outdated, and the next poll asks for that pass.
 void fx_backdrop_probe_mark_stale(struct fx_backdrop_probe* probe);

@@ -348,7 +348,6 @@ namespace andromeda {
   }
 
   int ViewDecoration::pollDensity(wlr_surface* surface, const DskSurfaceManager& dsk) {
-    constexpr int kBackdropRecheckMs = 16;
     fx_backdrop_luminance sample{};
     if (m_shapeShown && m_shapeRole) {
       if (!m_shapeInks.followsBackdrop()) {
@@ -366,7 +365,7 @@ namespace andromeda {
       m_shapeInks.measure(m_shapeMoving, std::chrono::steady_clock::now(), dueMs);
       applyShapeInk();
       sendShapeInks(surface, dsk);
-      const int pendingMs = m_shapeGlass.backdropPending() ? kBackdropRecheckMs : 0;
+      const int pendingMs = m_shapeGlass.backdropPollMs();
       return dueMs > 0 && pendingMs > 0 ? std::min(dueMs, pendingMs) : std::max(dueMs, pendingMs);
     }
     if (m_shapeShown) {
@@ -377,7 +376,7 @@ namespace andromeda {
       if (m_shapeDensity.measured()) {
         dsk.sendDensity(surface, m_shapeDensity.target());
       }
-      return m_shapeGlass.backdropPending() ? kBackdropRecheckMs : 0;
+      return m_shapeGlass.backdropPollMs();
     }
     if (!m_densityProbe) {
       return 0;
@@ -391,7 +390,7 @@ namespace andromeda {
     if (m_density.measured()) {
       dsk.sendDensity(surface, m_density.target());
     }
-    return m_blur.backdropPending() ? kBackdropRecheckMs : 0;
+    return m_blur.backdropPollMs();
   }
 
   // Shadow

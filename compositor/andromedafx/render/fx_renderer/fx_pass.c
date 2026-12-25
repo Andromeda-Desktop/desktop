@@ -4929,8 +4929,17 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
   // A redraw of an unchanged backdrop asks for no capture: a stale probe's redraw is drawn again by the next frames,
   // into their older buffers, and would ask for the next one for as long as anything on the output moves.
   const bool probing = fx_options->backdrop_probe != NULL && pass->group_depth == 0 && !wlr_box_empty(&probe_box);
-  if (probing && !use_optimized && fx_options->probe_change != FX_BACKDROP_SAME) {
-    fx_backdrop_probe_mark_outdated(fx_options->backdrop_probe);
+  if (probing && !use_optimized) {
+    switch (fx_options->probe_change) {
+    case FX_BACKDROP_SAME:
+      break;
+    case FX_BACKDROP_CHANGED_PARTLY:
+      fx_backdrop_probe_mark_part(fx_options->backdrop_probe, fx_options->probe_changed, &probe_box);
+      break;
+    case FX_BACKDROP_CHANGED:
+      fx_backdrop_probe_mark_outdated(fx_options->backdrop_probe);
+      break;
+    }
   }
   // The glass moved, its blur changed or the cache re-rendered.
   const bool probe_elsewhere = probing && !fx_backdrop_probe_sampled(fx_options->backdrop_probe, &probe_source);

@@ -3370,8 +3370,7 @@ void wlr_scene_blur_set_backdrop_sampling(struct wlr_scene_blur* blur, bool enab
 }
 
 bool wlr_scene_blur_poll_backdrop(struct wlr_scene_blur* blur, struct fx_backdrop_luminance* luminance) {
-  if (fx_backdrop_probe_take_stale(blur->backdrop_probe)) {
-    // The backdrop changed inside the probe interval: redraw once so the probe samples it.
+  if (fx_backdrop_probe_take_redraw(blur->backdrop_probe)) {
     scene_node_update(&blur->node, NULL);
   }
   return blur->backdrop_probe != NULL && fx_backdrop_probe_poll(blur->backdrop_probe, luminance);
@@ -3385,8 +3384,8 @@ void wlr_scene_blur_set_probe_only(struct wlr_scene_blur* blur, bool probe_only)
   scene_node_update(&blur->node, NULL);
 }
 
-bool wlr_scene_blur_backdrop_pending(const struct wlr_scene_blur* blur) {
-  return fx_backdrop_probe_pending(blur->backdrop_probe) || fx_backdrop_probe_stale(blur->backdrop_probe);
+int wlr_scene_blur_backdrop_poll_ms(const struct wlr_scene_blur* blur) {
+  return fx_backdrop_probe_poll_ms(blur->backdrop_probe);
 }
 
 void wlr_scene_blur_set_ignore_alpha(struct wlr_scene_blur* blur, float ignore_alpha) {
@@ -5512,6 +5511,8 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
       blur_options.light[2] = data->output->glass_light.reach * data->scale;
       blur_options.light[3] = data->output->glass_light.strength;
     }
+    pixman_region32_t probe_changed;
+    pixman_region32_init(&probe_changed);
     if (blur->backdrop_sampling) {
       struct wlr_renderer* renderer = data->output->output->renderer;
       if (blur->backdrop_probe != NULL && fx_backdrop_probe_renderer(blur->backdrop_probe) != renderer) {
@@ -5547,11 +5548,14 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
           : pixman_region32_equal(&same, &shown)                                             ? FX_BACKDROP_SAME
                                                  : FX_BACKDROP_CHANGED_PARTLY;
       pixman_region32_fini(&same);
+      pixman_region32_intersect(&probe_changed, &shown, &data->output->pending_backdrop_damage);
+      blur_options.probe_changed = &probe_changed;
       pixman_region32_subtract(&shown, &shown, &data->damage);
       blur_options.probe_redrawn = !pixman_region32_not_empty(&shown);
       pixman_region32_fini(&shown);
     }
     fx_render_pass_add_blur(fx_pass, &blur_options);
+    pixman_region32_fini(&probe_changed);
     break;
   }
 

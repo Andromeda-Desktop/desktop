@@ -1169,8 +1169,8 @@ void wlr_scene_blur_set_backdrop_sampling(struct wlr_scene_blur* blur, bool enab
 /** Never blocks. True with luminance when a sample of the blurred backdrop finished since the last poll. */
 bool wlr_scene_blur_poll_backdrop(struct wlr_scene_blur* blur, struct fx_backdrop_luminance* luminance);
 
-/** True while a sample waits for the GPU. */
-bool wlr_scene_blur_backdrop_pending(const struct wlr_scene_blur* blur);
+/** Milliseconds after which to poll again, see fx_backdrop_probe_poll_ms(); 0 when no sample is due. */
+int wlr_scene_blur_backdrop_poll_ms(const struct wlr_scene_blur* blur);
 
 /**
  * A probe-only node draws nothing and widens no damage: it blurs its region only on the frames its backdrop sampling
