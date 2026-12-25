@@ -13,7 +13,7 @@
 
 class AlarmData;
 class Button;
-class CountdownRing;
+class CountdownRingNode;
 class Flex;
 class Input;
 class Label;
@@ -141,9 +141,9 @@ private:
   struct TimerShown {
     std::uint32_t id = 0;
     Label* time = nullptr;
-    CountdownRing* ring = nullptr;
+    CountdownRingNode* ring = nullptr;
   };
-  [[nodiscard]] std::unique_ptr<Flex> ring(const TimeTimer& timer, float size, float thickness, TimerShown& shown) const;
+  [[nodiscard]] std::unique_ptr<Flex> ring(float size, float thickness, TimerShown& shown) const;
   // `words`: the button says what it does, else its tooltip does.
   [[nodiscard]] std::unique_ptr<Button>
   timerButton(const char* symbol, const std::string& says, bool words, std::function<void()> onClick) const;
