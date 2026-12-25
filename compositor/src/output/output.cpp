@@ -3301,7 +3301,7 @@ namespace andromeda {
     if (sceneChanged) {
       // Scene motion under a stationary cursor must reach the client before its next press. A frame that only
       // carries new buffer content (video) moves nothing, so it skips the hit test.
-      const uint64_t serial = wlr_scene_update_serial(m_server->scene());
+      const uint64_t serial = wlr_scene_hit_serial(m_server->scene());
       if (Cursor* cursor = m_server->cursor(); cursor != nullptr && serial != m_pointerSceneSerial
           && cursor->refreshPointerContents(this)) {
         m_pointerSceneSerial = serial;

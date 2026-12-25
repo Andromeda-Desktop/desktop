@@ -358,6 +358,7 @@ if build_tests
     'blur-tint-fold',
     'blur-fade-source',
     'blur-source-model',
+    'scene-hit-serial',
     'blur-strength-model',
     'blur-strength-partial',
     'blur-backdrop-damage',
