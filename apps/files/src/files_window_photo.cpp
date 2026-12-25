@@ -53,9 +53,13 @@ void FilesWindow::showPhotoProblem(photo_save::Problem problem, const fs::path& 
   showToast(i18n::tr(key, "name", photo.filename().string()), false);
 }
 
+bool FilesWindow::canEditPhoto(const fs::path& photo) const {
+  return !m_picker && adminHere() == nullptr && !inTrash() && photo_save::editable(photo);
+}
+
 // The editor opens at once on the picture the Gallery already shows; its controls wake up when the photo is read.
 void FilesWindow::editPhoto(const fs::path& photo, std::shared_ptr<const PhotoEditor::Session> left) {
-  if (!photo_save::editable(photo) || m_browser->photoEdit() != nullptr) {
+  if (!canEditPhoto(photo) || m_browser->photoEdit() != nullptr) { // E asks here too, without the button
     return;
   }
   const Session session = std::make_shared<PhotoEditor::Session>();
@@ -148,7 +152,7 @@ void FilesWindow::savePhoto(FileBrowser& browser, const Session& session, bool c
       showPhotoProblem(saved.error(), session->path);
       return;
     }
-    kLog.debug("photo edit saved {} original {}", saved->path.filename().string(), saved->original ? 1 : 0); // tests/e2e/files_photo_edit.sh
+    kLog.debug("photo edit saved {} original {}", Private{saved->path.filename().string()}, saved->original ? 1 : 0); // tests/e2e/files_photo_edit.sh
     if (m_browser->photoEdit() == session) {
       m_browser->endPhotoEdit();
     }

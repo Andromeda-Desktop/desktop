@@ -21,8 +21,9 @@ namespace photo_meta {
 
   // `encoded` is a new file of the same format as `original`, holding the edited pixels. Returns it with the
   // original's data: EXIF, XMP, captions and an RGB colour profile. Data that describes the old pixels goes: the
-  // Orientation becomes 1, the EXIF size the new one, and embedded previews are wiped, so nothing cropped away stays
-  // in the file. `encoded` alone when the original cannot be read.
+  // Orientation becomes 1 and the EXIF size the new one. Of the rest only what is known to be words or numbers comes
+  // along: previews, the camera's own note and a program's own data may hold the whole picture, so nothing cropped
+  // away or hidden stays in the file. `encoded` alone when the original cannot be read.
   [[nodiscard]] std::string carriedOver(std::string_view original, std::string_view encoded, photo_edit::Size size);
 
   // The EXIF block (from its TIFF header) of any photo Photos opens: JPEG, PNG, WebP, HEIF, AVIF and JPEG XL. Empty
