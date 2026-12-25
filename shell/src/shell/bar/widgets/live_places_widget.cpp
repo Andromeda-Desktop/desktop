@@ -24,8 +24,11 @@
 namespace {
 
   // How many capsules a menu bar this wide has: its width alone sets it, so nothing comes or goes with the app's menus.
-  // Without room for one it has a single symbol.
-  int menuBarPlaces(float width) { return width >= 1600.0F ? 2 : width >= 1280.0F ? 1 : 0; }
+  // Without room for one it has a single symbol. The stats beside them take the room of one, on all but a wide bar.
+  int menuBarPlaces(float width, bool besideStats) {
+    const int places = width >= 1600.0F ? 2 : width >= 1280.0F ? 1 : 0;
+    return besideStats && width < 1920.0F ? places - 1 : places;
+  }
 
   // Whole local days from today to `when`.
   int daysFromToday(std::chrono::system_clock::time_point when) {
@@ -118,7 +121,7 @@ void LivePlacesWidget::doLayout(Renderer& renderer, float containerWidth, float 
     return;
   }
   if (m_look == Look::Capsules) {
-    const int places = menuBarPlaces(containerWidth / std::max(0.1F, m_contentScale));
+    const int places = std::max(0, menuBarPlaces(containerWidth / std::max(0.1F, m_contentScale), m_besideStats));
     setPlaces(std::max(1, places), places == 0);
   }
   const auto count = static_cast<float>(m_views.size());

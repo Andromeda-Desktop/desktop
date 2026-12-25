@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -45,6 +46,8 @@ namespace viewer {
       bool focused = false;
     };
     [[nodiscard]] std::vector<ReadingEntry> remembered() const;
+    // Asks the disk which documents are gone, away from the window, and builds again when that changed.
+    void lookForGone();
     [[nodiscard]] std::unique_ptr<Node> buildCover(std::size_t index, float labelWidth);
     // The card takes the page's own shape and stands on the shelf line.
     void place(Cover& cover, float aspect);
@@ -60,6 +63,9 @@ namespace viewer {
     // By path; one without pixels has no picture.
     std::map<std::string, std::optional<thumbnail_pipeline::Pixels>> m_pictures;
     bool m_loading = false;
+    std::set<std::filesystem::path> m_gone; // as far as the disk has answered
+    bool m_looking = false;
+    bool m_looked = false;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   };
 

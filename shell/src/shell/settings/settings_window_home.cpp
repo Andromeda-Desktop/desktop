@@ -12,6 +12,7 @@
 #include "render/core/renderer.h"
 #include "render/render_context.h"
 #include "shell/profile/avatar_path.h"
+#include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/printers_model.h"
 #include "shell/settings/settings_content_changes.h"
 #include "shell/settings/settings_home.h"
@@ -109,7 +110,7 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
   if (page == "bar") {
     std::size_t widgets = 0;
     for (const auto& bar : cfg.bars) {
-      widgets += bar.startWidgets.size() + bar.centerWidgets.size() + bar.endWidgets.size();
+      widgets += settings::shownWidgetCount(bar);
     }
     return i18n::trp("settings.home.widgets", static_cast<std::int64_t>(widgets));
   }

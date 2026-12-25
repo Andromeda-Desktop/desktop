@@ -122,9 +122,37 @@ namespace {
     }
   }
 
+  // A 1600 x 900 output at the measures of the three layouts: the calendar that opens lies on the banner's place, a
+  // panel at the other end does not.
+  void testBannerPlaceUnderAnOpenCard() {
+    const auto place = [](const island_lane::Box& face, float scale, island_lane::Placement at) {
+      at.outputW = 1600.0F;
+      at.outputH = 900.0F;
+      return island_lane::onOutput(face, scale, at);
+    };
+    const island_lane::Box face{40.0F, 8.0F, 360.0F, 64.0F};
+    const auto center = place(face, 1.0F, {.surfaceW = 440.0F, .surfaceH = 280.0F, .top = 0.0F});
+    TEST_CHECK(center.x == 620.0F && center.y == 8.0F && center.w == 360.0F && center.h == 64.0F);
+    TEST_CHECK(island_lane::overlap(center, {640.0F, 48.0F, 320.0F, 540.0F}));   // the calendar under the clock
+    TEST_CHECK(!island_lane::overlap(center, {1232.0F, 48.0F, 356.0F, 340.0F})); // Control Center at the right end
+    const auto topEnd = place(face, 1.0F, {.surfaceW = 440.0F, .surfaceH = 280.0F, .top = 32.0F, .right = 4.0F});
+    TEST_CHECK(topEnd.x == 1196.0F && topEnd.y == 40.0F);
+    TEST_CHECK(island_lane::overlap(topEnd, {1270.0F, 40.0F, 320.0F, 540.0F}));
+    TEST_CHECK(!island_lane::overlap(topEnd, {480.0F, 40.0F, 640.0F, 400.0F})); // the launcher in the middle
+    const island_lane::Box low{40.0F, 208.0F, 360.0F, 64.0F};
+    const auto bottomEnd = place(low, 1.0F, {.surfaceW = 440.0F, .surfaceH = 280.0F, .right = 4.0F, .bottom = 48.0F});
+    TEST_CHECK(bottomEnd.y == 780.0F);
+    TEST_CHECK(island_lane::overlap(bottomEnd, {1270.0F, 300.0F, 320.0F, 540.0F}));
+    // A side bar's surface is centred on the height, and its content scale stretches the box.
+    const auto side = place({10.0F, 20.0F, 100.0F, 50.0F}, 2.0F, {.surfaceW = 300.0F, .surfaceH = 400.0F, .left = 6.0F});
+    TEST_CHECK(side.x == 26.0F && side.y == 290.0F && side.w == 200.0F && side.h == 100.0F);
+    TEST_CHECK(!island_lane::overlap({0.0F, 0.0F, 10.0F, 10.0F}, {10.0F, 0.0F, 10.0F, 10.0F})); // edges that touch
+  }
+
 } // namespace
 
 int main() {
+  testBannerPlaceUnderAnOpenCard();
   testPillIsBarWideAtAnyScale();
   testPillHugsItsContent();
   testPillIsCentredInTheLane();

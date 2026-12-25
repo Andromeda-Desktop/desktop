@@ -36,6 +36,7 @@ class GammaService;
 class IdleInhibitor;
 class INetworkService;
 class LinkService;
+struct LinkCallStatus;
 struct LinkDevice;
 class EasyEffectsService;
 class Input;
@@ -455,6 +456,7 @@ namespace control_center {
     void releaseControls() override {
       m_reply = nullptr;
       m_toggle = nullptr;
+      m_callState = nullptr;
     }
     void sync() override;
     [[nodiscard]] std::string statusText(const LinkDevice& phone) const;
@@ -462,11 +464,19 @@ namespace control_center {
     [[nodiscard]] const LinkDevice* device() const;
     [[nodiscard]] std::vector<PhoneNotification> phoneNotifications(const std::string& deviceId) const;
     void addReplyForm(Flex& card, std::uint32_t id);
+    // The call on this phone, with its buttons: what the call's card in the bar has.
+    void addCall(const LinkCallStatus& call);
+    [[nodiscard]] std::optional<LinkCallStatus> callOf(const LinkDevice& phone) const;
+    [[nodiscard]] bool sharesScreen() const;
+    // Counts the call's time while the page shows.
+    void syncCallTime();
 
     LinkService* m_link = nullptr;
     NotificationManager* m_notifications = nullptr;
     Input* m_reply = nullptr;
     Toggle* m_toggle = nullptr;
+    Label* m_callState = nullptr;
+    Timer m_callTick;
     std::uint32_t m_replyId = 0;
     bool m_focusReply = false;
     bool m_active = false;

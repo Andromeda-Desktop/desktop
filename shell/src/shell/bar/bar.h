@@ -88,6 +88,12 @@ public:
   void syncStickyModifiers();
   // Hides the center section of the islands bar on `output` while the center island takes its place.
   void setCenterCovered(wl_output* output, bool covered);
+  // The outputs a fullscreen window fills: the stats there read nothing.
+  void setFullscreenOutputs(const std::vector<wl_output*>& outputs);
+  // Nobody looks at the desktop: it is locked, or every display is off. The stats read nothing.
+  void setUnseen(bool unseen);
+  // The numbers of the first bar that has them, "12%|24G|54°"; "none" without any.
+  [[nodiscard]] std::string describeStats() const;
   void setCenterIslandHidden(wl_output* output, bool hidden);
   // Nullopt unless this output has a top or bottom islands bar that has been laid out.
   [[nodiscard]] std::optional<CenterIslandSpace> centerIslandSpace(wl_output* output) const;
@@ -178,6 +184,7 @@ private:
   void buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t height);
   void prepareFrame(BarInstance& instance, bool needsUpdate, bool needsLayout);
   void updateWidgets(BarInstance& instance);
+  void pauseStats(BarInstance& instance) const;
   void applyBarCompositorBlur(BarInstance& instance) const;
   void syncBarSlideLayerTransform(BarInstance& instance) const;
   // Slides the bar to shown or hidden on a compositor spring; false when the compositor cannot (the shell slides).
@@ -244,6 +251,8 @@ private:
   EasyEffectsService* m_easyEffects = nullptr;
   UPowerService* m_upower = nullptr;
   SystemMonitorService* m_sysmon = nullptr;
+  std::vector<wl_output*> m_fullscreenOutputs;
+  bool m_unseen = false;
   PowerProfilesService* m_powerProfiles = nullptr;
   INetworkService* m_network = nullptr;
   ModemManagerService* m_modem = nullptr;

@@ -453,6 +453,12 @@ namespace andromeda {
       if (rule.allowTearing) {
         resolved.allowTearing = rule.allowTearing;
       }
+      if (rule.game) {
+        resolved.game = rule.game;
+      }
+      if (rule.frameLimit) {
+        resolved.frameLimit = rule.frameLimit;
+      }
       if (rule.hdr) {
         resolved.hdr = rule.hdr;
       }

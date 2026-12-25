@@ -176,9 +176,11 @@ Sizing rules per layout live in [Sizing behavior](layout.md#sizing-behavior).
 | `column-toggle-tabbed`                 | Tab the rows around the focused window, or stack its tabs  |
 | `window-close:[<window-id>]`           | Close the focused window, or the given window              |
 | `window-close-or-power-overlay`        | Close the focused window; with none, open the power menu   |
+| `window-frame-limit:<fps\|off\|rule>[/<window-id>]` | Limit the frames a second of the focused or given window   |
 | `window-kill:[<window-id>]`            | Forcefully close the focused or given window's client      |
 | `window-minimize:[<window-id>]`        | Minimize the focused window, or the given window           |
 | `window-restore-minimized`             | Restore the latest minimized window on this workspace      |
+| `window-set-aside:<x>/<y>/<width>/<height>\|off[/<window-id>]` | Show a fullscreen window smaller without resizing it |
 | `window-toggle-floating:[<window-id>]` | Float or tile the focused window, or the given window      |
 | `window-toggle-fullscreen`             | Toggle fullscreen or exit a window covering the focus      |
 | `window-toggle-maximize`               | Full-width column; maximize in dwindle/master              |
@@ -186,6 +188,10 @@ Sizing rules per layout live in [Sizing behavior](layout.md#sizing-behavior).
 | `window-toggle-pinned`                 | Pin the focused window above other windows                 |
 
 Which windows minimize and how they come back is described in [Minimize](layout.md#minimize).
+
+`window-set-aside` is what the tools around a game use: the game keeps its size and its fullscreen state and draws on, and only its picture shrinks. It ends with `off`, when the window leaves fullscreen, and when the shell's layer `andromeda-game-view` goes away.
+
+`window-frame-limit` keeps a game at a steady rate until its window closes; see [Frame limit](window-rules.md#frame-limit).
 
 `window-close` asks the application to close a window. `window-kill` forcefully closes its client, even if it ignores close requests, and can lose unsaved work. For native Wayland clients, it sends `SIGKILL` to the owning process and closes all windows owned by that process; an unavailable client PID returns an error. For Xwayland clients, it disconnects the owning X11 connection and destroys its windows and other X11 resources, including windows retained after the process exits. Other windows sharing that X11 connection also close; the process may continue running if it handles losing the connection.
 

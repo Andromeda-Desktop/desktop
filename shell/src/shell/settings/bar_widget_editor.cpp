@@ -2,6 +2,7 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "config/island_lanes.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/engine.h"
 #include "config/schema/ranges.h"
@@ -12,11 +13,14 @@
 #include "render/scene/node.h"
 #include "shell/bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
+#include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/color_spec_picker.h"
 #include "shell/settings/path_browse.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
+#include "shell/live_activity/stats_pick.h"
+#include "ui/controls/reorder_controller.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/widget_settings_registry.h"
@@ -214,44 +218,6 @@ namespace settings {
         path.back() = std::move(segment);
       }
       return path;
-    }
-
-    std::vector<std::string> barWidgetItemsForPath(const Config& cfg, const std::vector<std::string>& path) {
-      if (!isBarWidgetListPath(path) || path.size() < 3) {
-        return {};
-      }
-
-      const auto* bar = findBar(cfg, path[1]);
-      if (bar == nullptr) {
-        return {};
-      }
-
-      const auto& lane = path.back();
-      if (path.size() >= 5 && path[2] == "monitor") {
-        const auto* ovr = findMonitorOverride(*bar, path[3]);
-        if (ovr != nullptr) {
-          if (lane == "start") {
-            return ovr->startWidgets.value_or(bar->startWidgets);
-          }
-          if (lane == "center") {
-            return ovr->centerWidgets.value_or(bar->centerWidgets);
-          }
-          if (lane == "end") {
-            return ovr->endWidgets.value_or(bar->endWidgets);
-          }
-        }
-      }
-
-      if (lane == "start") {
-        return bar->startWidgets;
-      }
-      if (lane == "center") {
-        return bar->centerWidgets;
-      }
-      if (lane == "end") {
-        return bar->endWidgets;
-      }
-      return {};
     }
 
     bool isMonitorWidgetListPath(const std::vector<std::string>& path) {
@@ -1149,6 +1115,87 @@ namespace settings {
       return entry;
     }
 
+    // What the stats show, like the widgets of a lane: one row per value with its switch, and a handle on those that
+    // show, whose order is the order in the bar. Every change is in the bar at once. With three on, the switches of the
+    // others wait, and the last one on stays on.
+    void addStatsValueRows(
+        Flex& card, const std::vector<std::string>& path, const std::vector<std::string>& keys,
+        const BarWidgetEditorContext& ctx
+    ) {
+      const float scale = ctx.scale;
+      auto shown = std::make_shared<std::vector<std::string>>();
+      for (const stats_pick::Metric metric : stats_pick::parse(keys)) {
+        shown->emplace_back(stats_pick::keyOf(metric));
+      }
+      const auto commit = [setOverride = ctx.setOverride, requestRebuild = ctx.requestRebuild, path, shown] {
+        setOverride(path, *shown);
+        requestRebuild();
+      };
+      const bool full = shown->size() >= stats_pick::kMost;
+      const auto addRow = [&](Flex& list, stats_pick::Metric metric, std::unique_ptr<Node> handle) {
+        const std::string key(stats_pick::keyOf(metric));
+        const bool on = std::ranges::contains(*shown, key);
+        auto row = page_rows::row(scale);
+        row->setGap(Style::spaceMd * scale);
+        if (handle != nullptr) {
+          row->addChild(std::move(handle));
+        }
+        const std::string name = i18n::tr(stats_pick::nameKey(metric));
+        row->addChild(page_rows::title(name, scale));
+        row->addChild(ui::toggle({
+            .checked = on,
+            .enabled = on ? shown->size() > 1 : !full,
+            .scale = scale,
+            .onChange =
+                [shown, commit, key](bool checked) {
+                  std::erase(*shown, key);
+                  if (checked) {
+                    shown->push_back(key);
+                  }
+                  commit();
+                },
+            .configure =
+                [&](Toggle& toggle) {
+                  toggle.setTabFocusKey("settings.bar.stats." + key); // the rows are rebuilt with every change
+                  toggle.accessibleState().name = name;
+                },
+        }));
+        return list.addChild(std::move(row));
+      };
+
+      auto list = std::make_unique<ReorderList>(scale, [shown, commit](ReorderDrag::Move move) {
+        if (applyReorder(*shown, move)) {
+          commit();
+        }
+      });
+      list->setAlign(FlexAlign::Stretch);
+      std::vector<Node*> rows;
+      for (std::size_t i = 0; i < shown->size(); ++i) {
+        rows.push_back(addRow(
+            *list, stats_pick::parse(std::span(*shown).subspan(i, 1)).front(),
+            list->reorder().makeHandle(i, i18n::tr("settings.controls.list.drag"))
+        ));
+      }
+      addSettingsRowSeparators(*list, scale);
+      std::vector<Node*> separators;
+      for (const auto& child : list->children()) {
+        if (std::ranges::find(rows, child.get()) == rows.end()) {
+          separators.push_back(child.get());
+        }
+      }
+      list->reorder().attach(*list, std::move(rows), std::move(separators));
+      card.addChild(std::move(list));
+
+      for (const stats_pick::Name& name : stats_pick::kNames) {
+        if (!std::ranges::contains(*shown, std::string(name.key))) {
+          addRow(card, name.metric, nullptr);
+        }
+      }
+      if (full) {
+        page_rows::addFootnote(card, i18n::tr("stats.menu.full"), scale);
+      }
+    }
+
     void addWidgetOptionRow(
         Flex& card, const WidgetSettingSpec& spec, bool caption, const std::string& widgetName,
         const WidgetConfig* widgetConfig, const BarWidgetEditorContext& ctx
@@ -1289,7 +1336,11 @@ namespace settings {
         ctx.makeRow(card, entry, makeGlyphTextControl(settingValueAsString(value)));
         break;
       case WidgetControlKind::StringList:
-        ctx.makeListBlock(card, entry, ListSetting{.items = settingValueAsStringList(value)});
+        if (spec.schema.key == "values" && widgetTypeForReference(ctx.config, widgetName) == "stats") {
+          addStatsValueRows(card, path, settingValueAsStringList(value), ctx);
+        } else {
+          ctx.makeListBlock(card, entry, ListSetting{.items = settingValueAsStringList(value)});
+        }
         break;
       case WidgetControlKind::StringMap: {
         WidgetSettingStringMap entries;
@@ -1434,7 +1485,7 @@ namespace settings {
         return;
       }
       const bool emptied = group->members.empty();
-      std::vector<std::string> lane = barWidgetItemsForPath(cfg, lanePath);
+      std::vector<std::string> lane = shownLane(cfg, lanePath);
       auto place = std::ranges::find(lane, makeCapsuleGroupToken(std::string(groupId)));
       if (place != lane.end()) {
         place = emptied ? lane.erase(place) : std::next(place);
@@ -1550,7 +1601,7 @@ namespace settings {
           currentIndex = lanePaths.size();
         }
         lanePaths.push_back(pathWithLastSegment(laneListPath, std::string(laneKey)));
-        laneItems.push_back(barWidgetItemsForPath(ctx.config, lanePaths.back()));
+        laneItems.push_back(shownLane(ctx.config, lanePaths.back()));
         options.push_back(ui::SegmentedOption{.label = barLaneLabel(ctx.config, lanePaths.back())});
       }
 
@@ -1593,7 +1644,7 @@ namespace settings {
         bool currentLaneInherited = false;
         for (const auto laneKey : kLaneKeys) {
           const auto lanePath = pathWithLastSegment(laneListPath, std::string(laneKey));
-          if (std::ranges::contains(barWidgetItemsForPath(ctx.config, lanePath), widgetName)) {
+          if (std::ranges::contains(shownLane(ctx.config, lanePath), widgetName)) {
             currentLaneKey = std::string(laneKey);
             currentLaneInherited =
                 isMonitorWidgetListPath(lanePath) && !monitorWidgetListHasExplicitValue(ctx.config, lanePath);
@@ -1640,8 +1691,10 @@ namespace settings {
           }
         }
 
+        // An island_* widget has the settings of the one it stands for.
+        const std::string settingsName = islandBaseWidgetName(widgetName);
         const auto widgetType = widgetTypeForReference(ctx.config, widgetName);
-        const auto widgetIt = ctx.config.widgets.find(widgetName);
+        const auto widgetIt = ctx.config.widgets.find(settingsName);
         const WidgetConfig* widgetConfig = widgetIt != ctx.config.widgets.end() ? &widgetIt->second : nullptr;
         std::vector<WidgetSettingSpec> specs;
         if (!widgetType.empty()) {
@@ -1652,8 +1705,9 @@ namespace settings {
           Flex* look = nullptr;
           for (const auto& row : widgetSheetRows(widgetType, specs)) {
             if ((row.spec->horizontalBarOnly && !barHorizontal)
+                || !widgetTakesSetting(widgetName, row.spec->schema.key)
                 || !widgetSettingIsVisible(
-                    ctx.config, widgetName, *row.spec, specs,
+                    ctx.config, settingsName, *row.spec, specs,
                     WidgetSettingCapabilities{.taskbarWorkspaceGrouping = ctx.supportsTaskbarWorkspaceGrouping}
                 )) {
               continue;
@@ -1663,27 +1717,27 @@ namespace settings {
               if (options == nullptr) {
                 options = addCard();
               }
-              addWidgetOptionRow(*options, *row.spec, row.caption, widgetName, widgetConfig, ctx);
+              addWidgetOptionRow(*options, *row.spec, row.caption, settingsName, widgetConfig, ctx);
               break;
             case WidgetSheetCard::Look:
               if (look == nullptr) {
                 look = page_rows::addSection(body, i18n::tr("settings.entities.widget.sheet.look"), nullptr, ctx.scale);
                 cards.push_back(look);
               }
-              addWidgetOptionRow(*look, *row.spec, row.caption, widgetName, widgetConfig, ctx);
+              addWidgetOptionRow(*look, *row.spec, row.caption, settingsName, widgetConfig, ctx);
               break;
             case WidgetSheetCard::Actions:
-              addGestureCard(*addCard(), *row.spec, widgetName, widgetType, widgetConfig, ctx);
+              addGestureCard(*addCard(), *row.spec, settingsName, widgetType, widgetConfig, ctx);
               break;
             }
           }
-          if (Flex* raw = addRawWidgetSettings(body, widgetName, specs, ctx); raw != nullptr) {
+          if (Flex* raw = addRawWidgetSettings(body, settingsName, specs, ctx); raw != nullptr) {
             cards.push_back(raw);
           }
         }
 
         std::vector<std::vector<std::string>> resetPaths =
-            overriddenWidgetPaths(widgetName, widgetType, widgetConfig, specs, ctx);
+            overriddenWidgetPaths(settingsName, widgetType, widgetConfig, specs, ctx);
         const bool editable = guiManaged && movable;
         // One that has a name of its own is deleted instead.
         std::string removeLabel;
@@ -1691,7 +1745,7 @@ namespace settings {
         if (!capsuleGroup.empty()) {
           for (const auto laneKey : kLaneKeys) {
             const auto lanePath = pathWithLastSegment(laneListPath, std::string(laneKey));
-            if (std::ranges::contains(barWidgetItemsForPath(ctx.config, lanePath), makeCapsuleGroupToken(capsuleGroup))
+            if (std::ranges::contains(shownLane(ctx.config, lanePath), makeCapsuleGroupToken(capsuleGroup))
                 && (!isMonitorWidgetListPath(lanePath) || monitorWidgetListHasExplicitValue(ctx.config, lanePath))) {
               removeLabel = i18n::tr("settings.entities.widget.group.remove-from-group");
               remove = [config = &ctx.config, lanePath, capsuleGroup, widgetName, setOverrides = ctx.setOverrides] {
@@ -1703,8 +1757,8 @@ namespace settings {
         } else if (movable && !editable) {
           const auto lanePath = pathWithLastSegment(laneListPath, currentLaneKey);
           removeLabel = i18n::tr("settings.entities.widget.group.remove-widget");
-          remove = [items = barWidgetItemsForPath(ctx.config, lanePath), lanePath, widgetName,
-                    setOverride = ctx.setOverride, closeHostedEditor = ctx.closeHostedEditor] mutable {
+          remove = [items = shownLane(ctx.config, lanePath), lanePath, widgetName, setOverride = ctx.setOverride,
+                    closeHostedEditor = ctx.closeHostedEditor] mutable {
             if (const auto it = std::ranges::find(items, widgetName); it != items.end()) {
               items.erase(it);
             }
@@ -2147,7 +2201,7 @@ namespace settings {
                 const std::string token = makeCapsuleGroupToken(groupId);
                 for (const auto* laneKey : {"start", "center", "end"}) {
                   std::vector<std::string> lanePath = pathWithLastSegment(laneListPath, laneKey);
-                  std::vector<std::string> lane = barWidgetItemsForPath(*config, lanePath);
+                  std::vector<std::string> lane = shownLane(*config, lanePath);
                   const auto it = std::ranges::find(lane, token);
                   if (it == lane.end()) {
                     continue;
@@ -2463,8 +2517,14 @@ namespace settings {
       auto title = makeLabel(info.title, Style::fontSizeBody * ctx.scale, colorSpecFromRole(ColorRole::Label1));
       title->setMaxLines(1);
       if (widgetTypeForReference(ctx.config, name).empty()) {
+        // In line with the names that open something.
+        auto plain = ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP4 * ctx.scale, .flexGrow = 1.0F});
+        if (isLanePiece(name)) {
+          title->setColor(colorSpecFromRole(ColorRole::Label2));
+        }
         title->setFlexGrow(1.0F);
-        row->addChild(std::move(title));
+        plain->addChild(std::move(title));
+        row->addChild(std::move(plain));
       } else {
         row->addChild(
             makeOpener(std::move(title), info.title, [open = ctx.openWidgetInspector, path = entry.path, name] {
@@ -2485,12 +2545,13 @@ namespace settings {
             ctx.scale
         );
       }
-      {
+      if (!isLanePiece(name)) {
+        const std::string settingsName = islandBaseWidgetName(name);
         bool widgetEnabled = true;
-        if (auto it = ctx.config.widgets.find(name); it != ctx.config.widgets.end()) {
+        if (auto it = ctx.config.widgets.find(settingsName); it != ctx.config.widgets.end()) {
           widgetEnabled = it->second.getBool("enabled", true);
         }
-        row->addChild(ctx.makeToggle(widgetEnabled, {"widget", name, "enabled"}, std::nullopt));
+        row->addChild(ctx.makeToggle(widgetEnabled, {"widget", settingsName, "enabled"}, std::nullopt));
       }
       card->addChild(std::move(row));
       return card;
@@ -2498,7 +2559,7 @@ namespace settings {
 
     for (const auto laneKey : kLaneKeys) {
       auto lanePath = pathWithLastSegment(entry.path, std::string(laneKey));
-      const auto laneItems = barWidgetItemsForPath(ctx.config, lanePath);
+      const auto laneItems = shownLane(ctx.config, lanePath);
       // Lane content includes the styles of the capsule groups it holds, so an edit that only lands
       // in the scope's capsule_group array still marks its lane as overridden.
       const bool overridden = ctx.configService != nullptr && ctx.configService->hasEffectiveBarLaneOverride(lanePath);
@@ -2544,7 +2605,9 @@ namespace settings {
         );
       }
       // Reset reverts the whole lane: its widget list and the capsule groups it holds.
-      if (overridden || (monitorLaneExplicit && hasGuiOverride)) {
+      // A lane written down as it ships, beside one the user changed, has nothing to go back to.
+      const bool asShipped = !isMonitorWidgetListPath(lanePath) && laneAsShipped(ctx.config, lanePath);
+      if (!asShipped && (overridden || (monitorLaneExplicit && hasGuiOverride))) {
         trailing->addChild(ctx.makeResetActionButton(lanePath, [resetBarLane = ctx.resetBarLane, lanePath] {
           resetBarLane(lanePath);
         }));
@@ -2717,7 +2780,7 @@ namespace settings {
                         return;
                       }
                       const std::vector<std::string> members = g->members;
-                      std::vector<std::string> laneEntries = barWidgetItemsForPath(*config, lanePath);
+                      std::vector<std::string> laneEntries = shownLane(*config, lanePath);
                       const std::string token = makeCapsuleGroupToken(gid);
                       const auto it = std::ranges::find(laneEntries, token);
                       if (it != laneEntries.end()) {

@@ -314,6 +314,17 @@ namespace andromeda {
       return "unknown";
     }
 
+    void printFrameRates(const nlohmann::json& ok) {
+      for (const auto& game : ok) {
+        const double limit = game.value("frame_limit", 0.0);
+        std::println(
+            "{}: {} fps, 1% low {}{}", game.value("title", ""), game.value("frame_rate", 0.0),
+            game.at("frame_rate_low").is_null() ? "-" : std::format("{}", game.at("frame_rate_low").get<double>()),
+            limit > 0.0 ? std::format(", limit {}", limit) : ""
+        );
+      }
+    }
+
     // One human row per window entry; `focused-window` prints the same row for its reply.
     void printWindowRow(const nlohmann::json& entry) {
       const std::string appId = entry.value("app_id", "");
@@ -888,6 +899,8 @@ namespace andromeda {
       entry["title"] = view.title() != nullptr ? view.title() : "";
       entry["xdg_tag"] = view.xdgTag().value_or("");
       entry["content_type"] = contentTypeName(view.contentType());
+      entry["game"] = view.game();
+      entry["frame_limit"] = view.frameLimit();
       entry["icon_name"] = view.iconName();
       const wlr_xdg_dialog_v1* dialog =
           view.toplevel() != nullptr ? wlr_xdg_dialog_v1_try_from_wlr_xdg_toplevel(view.toplevel()) : nullptr;
@@ -1034,6 +1047,38 @@ namespace andromeda {
 
   // The view the window actions target. The qualified call keeps the shared
   // focus policy distinct from this command's own name.
+  // Apart from `windows`, whose snapshot goes to every subscriber when something in it changes.
+  nlohmann::json IpcCommands::frameRates(Server& server, std::string_view /*arg*/) {
+    const auto rounded = [](double rate) { return std::round(rate * 10.0) / 10.0; };
+    const auto now = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()
+    );
+    nlohmann::json games = nlohmann::json::array();
+    for (const auto& view : server.views()) {
+      const FrameTimes* times = view->mapped() ? view->frameTimes() : nullptr;
+      if (times == nullptr) {
+        continue;
+      }
+      const FrameTimes::Rates rates = times->rates(now);
+      nlohmann::json slowest = nlohmann::json::array();
+      for (const float milliseconds : times->slowest(now)) {
+        slowest.push_back(rounded(milliseconds));
+      }
+      const Output* shownOn = view->currentOutput();
+      games.push_back({
+          {"id", view->extForeignIdentifier() != nullptr ? view->extForeignIdentifier() : ""},
+          {"app_id", view->appId() != nullptr ? view->appId() : ""},
+          {"title", view->title() != nullptr ? view->title() : ""},
+          {"frame_rate", rounded(rates.now)},
+          {"frame_rate_low", rates.onePercent ? nlohmann::json(rounded(*rates.onePercent)) : nlohmann::json()},
+          {"frame_limit", view->frameLimit()},
+          {"refresh_rate", shownOn != nullptr ? rounded(shownOn->wlr()->refresh / 1000.0) : 0.0},
+          {"frame_times", std::move(slowest)},
+      });
+    }
+    return nlohmann::json{{"ok", std::move(games)}};
+  }
+
   nlohmann::json IpcCommands::focusedWindow(Server& server, std::string_view /*arg*/) {
     View* view = andromeda::focusedWindow(server);
     if (view == nullptr) {
@@ -1320,6 +1365,11 @@ namespace andromeda {
             {"scanout_commits", tracker.scanoutCommits()},
             {"grouped_events", tracker.groupedEvents()},
             {"commit_seq", tracker.commitSeq()},
+            {"late_latch",
+             {{"active", output->lateLatch().engaged()},
+              {"margin_us", output->lateLatch().margin() / 1000},
+              {"frames", output->lateLatchFrames()},
+              {"missed", output->lateLatch().missed()}}},
         };
       }
       // Null without a cap; `limits` is whether it holds this output below its fastest mode right now.
@@ -1907,16 +1957,37 @@ namespace andromeda {
 
   nlohmann::json IpcCommands::touchForTest(Server& server, std::string_view arg) {
     std::istringstream input{std::string(arg)};
-    std::string action;
-    double x = 0;
-    double y = 0;
-    input >> action >> x >> y;
-    std::string extra;
-    if (input.fail() || (input >> extra) || (action != "down" && action != "up") || x < 0 || x > 1 || y < 0 || y > 1) {
-      return nlohmann::json{{"err", "expected down|up <x 0..1> <y 0..1>"}};
+    std::string what;
+    input >> what;
+    if (what == "tap") {
+      double x = 0;
+      double y = 0;
+      input >> x >> y;
+      if (!input.fail()) {
+        return server.tapForTest(x, y) ? nlohmann::json{{"ok", nullptr}}
+                                       : nlohmann::json{{"err", "no pretend touchscreen is connected"}};
+      }
+    } else if (what == "down" || what == "up") {
+      double x = 0;
+      double y = 0;
+      input >> x >> y;
+      std::string extra;
+      if (!input.fail() && !(input >> extra) && x >= 0 && x <= 1 && y >= 0 && y <= 1) {
+        server.injectTouchForTest(what == "down", x, y);
+        return nlohmann::json{{"ok", nullptr}};
+      }
+    } else if (what == "screen" || what == "mouse" || what == "touchpad") {
+      std::string state;
+      input >> state;
+      if (state == "on" || state == "off") {
+        const bool connected = state == "on";
+        what == "screen"      ? server.connectTouchForTest(connected)
+            : what == "mouse" ? server.connectMouseForTest(connected)
+                              : server.connectTouchpadForTest(connected);
+        return nlohmann::json{{"ok", nullptr}};
+      }
     }
-    server.injectTouchForTest(action == "down", x, y);
-    return nlohmann::json{{"ok", nullptr}};
+    return nlohmann::json{{"err", "expected screen on|off, mouse on|off, touchpad on|off, down|up <x> <y> or tap <x> <y>"}};
   }
 
   nlohmann::json IpcCommands::lidForTest(Server& server, std::string_view arg) {
@@ -2090,6 +2161,7 @@ namespace andromeda {
             {"xwayland", cursor->clientCursorFromXwaylandForTest()},
             {"xcursor", cursor->xcursorNameForTest()},
             {"image", std::move(image)},
+            {"magnification", cursor->magnificationForTest()},
         },
     }};
   }
@@ -2181,6 +2253,8 @@ namespace andromeda {
        &printWindows},
       {"focused-window", "", "print the focused window (app id and title)", IpcCommandGroup::Inspect, false,
        &IpcCommands::focusedWindow, &printWindowRow},
+      {"frame-rates", "", "show how fast games draw, and their frame limits", IpcCommandGroup::Inspect, false,
+       &IpcCommands::frameRates, &printFrameRates},
       {"workspaces", "", "list workspaces and their layouts", IpcCommandGroup::Inspect, false, &IpcCommands::workspaces,
        &printWorkspaces},
       {"submap", "", "show the active keybind submap", IpcCommandGroup::Inspect, false, &IpcCommands::submap,
@@ -2226,8 +2300,8 @@ namespace andromeda {
       {"seat-key-test", "<press|release|tap> <evdev key code>",
        "press or release a key on a seat keyboard, as a physical keyboard would and unlike a virtual one (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::seatKeyForTest, nullptr},
-      {"touch-test", "<down|up> <x 0..1> <y 0..1>",
-       "put a finger on a touchscreen or lift it, at a share of the whole layout (harness only)",
+      {"touch-test", "<screen on|off, mouse on|off, touchpad on|off, down|up x y, tap x y>",
+       "connect or remove a pretend touchscreen, mouse or touchpad, or put a finger on the screen, lift it or tap at x y, 0 to 1 (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::touchForTest, nullptr},
       {"lid-test", "<open|closed|gone|suspend|resume>",
        "set the lid as a lid switch would, remove it, or remove it in a session suspend and resume (harness only)", IpcCommandGroup::Harness, true,

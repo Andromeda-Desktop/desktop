@@ -6,6 +6,7 @@
 #include "core/files/resource_paths.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
+#include "dbus/andromeda/people_service.h"
 #include "dbus/link/link_phone_state.h"
 #include "shell/session/power_inhibitors.h"
 
@@ -1156,6 +1157,13 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
       if (hover != menu->hover) {
         setPower(PowerMenu{hover});
       }
+    } else if (m_peopleOpen) {
+      const AuthChrome::Hit hit = m_chrome.hitTest(static_cast<float>(event.sx), static_cast<float>(event.sy));
+      const int hover = hit.target == AuthChrome::Target::Person ? hit.index : -1;
+      if (hover != m_peopleHover) {
+        m_peopleHover = hover;
+        requestLayout();
+      }
     }
     wakeGlance();
     break;
@@ -1261,6 +1269,11 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
     break;
   }
   case PointerEvent::Type::Axis:
+    if (event.axis == WL_POINTER_AXIS_VERTICAL_SCROLL
+        && m_chrome.scroll(static_cast<float>(event.sx), static_cast<float>(event.sy), static_cast<float>(event.axisValue))) {
+      requestLayout();
+      break;
+    }
     m_inputDispatcher.pointerAxis(
         static_cast<float>(event.sx), static_cast<float>(event.sy), event.axis, event.axisSource, event.axisValue,
         event.axisDiscrete, event.axisValue120, event.axisLines
@@ -1296,6 +1309,10 @@ void LockSurface::onKeyboardEvent(const KeyboardEvent& event) {
   }
   if (m_locked && event.pressed && event.sym == XKB_KEY_Escape && std::holds_alternative<PowerMenu>(m_power)) {
     setPower(PowerIdle{});
+    return;
+  }
+  if (m_locked && event.pressed && event.sym == XKB_KEY_Escape && m_peopleOpen) {
+    closePeople();
     return;
   }
   if (m_locked && event.pressed && !m_powerError.empty()) {
@@ -1921,7 +1938,7 @@ void LockSurface::layoutRyoku(
     for (const auto& cfg : resolveSessionActions()) {
       const std::string label =
           cfg.label.has_value() && !cfg.label->empty() ? *cfg.label : i18n::tr(session_action::labelKey(cfg.action));
-      actions.push_back({label, [this, cfg]() { m_sessionActions->invoke(cfg); }});
+      actions.push_back({label, [this, cfg]() { invokeSessionAction(cfg); }});
     }
   }
   ryoku.scene.setActions(std::move(actions));
@@ -1950,6 +1967,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     const auto& lock = m_config != nullptr ? m_config->config().lockscreen : LockscreenConfig{};
     const bool typing = !m_password.empty();
     state.user = m_user;
+    state.login = m_user;
     state.avatarPath = accountPicturePath(m_user, std::getenv("HOME") != nullptr ? std::getenv("HOME") : "");
     state.passwordLength = m_password.size();
     state.ownerMessage = lock.ownerMessage;
@@ -2112,17 +2130,26 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   if (const auto* menu = std::get_if<PowerMenu>(&m_power)) {
     chrome.menu = AuthChrome::Menu::Power;
     chrome.items = {
-        {"moon", i18n::tr("lockscreen.power.sleep"), {}},
-        {"refresh", i18n::tr("lockscreen.power.restart"), {}},
-        {"power", i18n::tr("lockscreen.power.shutdown"), {}},
+        {"moon", i18n::tr("lockscreen.power.sleep")},
+        {"refresh", i18n::tr("lockscreen.power.restart")},
+        {"power", i18n::tr("lockscreen.power.shutdown")},
     };
     chrome.hover = menu->hover;
+  } else if (m_peopleOpen) {
+    chrome.menu = AuthChrome::Menu::People;
+    chrome.hover = m_peopleHover;
+  }
+  if (!m_others.empty()) {
+    chrome.people = m_others;
+    chrome.loggedIn = i18n::tr("lockscreen.people.logged-in");
+    chrome.more = i18n::tr("lockscreen.people.more", "count", m_others.size() - 1);
   }
   const bool chromeShown = visible && place.chrome && m_sessionActions != nullptr;
   if (!chromeShown) {
     if (std::holds_alternative<PowerMenu>(m_power)) {
       m_power = PowerIdle{}; // inside layout: no second layout request
     }
+    m_peopleOpen = false;
     chrome = {};
   }
   m_chrome.setVisible(chromeShown);
@@ -2150,7 +2177,29 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   }
 }
 
+// Anybody can press these on a lock screen, and they would lose what the other people who are logged in have open.
+bool LockSurface::refuseForOthers(std::string_view action) {
+  const bool restart = action == "reboot" || action == "reboot_uefi";
+  const auto in = std::ranges::find(m_others, true, &AuthPerson::loggedIn);
+  if ((!restart && action != "shutdown") || in == m_others.end()) {
+    return false;
+  }
+  m_powerError = i18n::tr(restart ? "lockscreen.people.restart" : "lockscreen.people.shutdown", "name", in->name);
+  requestLayout();
+  return true;
+}
+
+void LockSurface::invokeSessionAction(const SessionPanelActionConfig& cfg) {
+  if (m_sessionActions != nullptr && !refuseForOthers(cfg.action)) {
+    m_sessionActions->invoke(cfg);
+  }
+}
+
 void LockSurface::requestPower(int index) {
+  if (index > 0 && refuseForOthers(index == 1 ? "reboot" : "shutdown")) {
+    setPower(PowerIdle{});
+    return;
+  }
   if (index < 0 || index > 2 || !setPower(PowerChecking{index})) {
     return;
   }
@@ -2273,10 +2322,53 @@ bool LockSurface::onTouchEvent(const TouchEvent& event) {
   return true;
 }
 
+void LockSurface::setPeople(PeopleService* people) {
+  m_people = people;
+  m_others = authPeople(people);
+  if (m_others.size() < 2) {
+    m_peopleOpen = false;
+  }
+  requestLayout();
+}
+
+void LockSurface::closePeople() {
+  m_peopleOpen = false;
+  m_peopleHover = -1;
+  requestLayout();
+}
+
+void LockSurface::switchTo(int person) {
+  closePeople();
+  if (m_people == nullptr || person < 0 || static_cast<std::size_t>(person) >= m_others.size()) {
+    return;
+  }
+  m_powerError.clear();
+  const AuthPerson& to = m_others[static_cast<std::size_t>(person)];
+  m_people->switchTo(to.login, [this, alive = std::weak_ptr<void>(m_aliveGuard), name = to.name](const std::string&) {
+    if (alive.expired()) {
+      return;
+    }
+    m_powerError = i18n::tr("lockscreen.people.failed", "name", name);
+    requestLayout();
+  });
+}
+
 bool LockSurface::handleChromePress(float x, float y) {
   const AuthChrome::Hit hit = m_chrome.hitTest(x, y);
   switch (hit.target) {
+  case AuthChrome::Target::Person:
+    setPower(PowerIdle{});
+    switchTo(hit.index);
+    return true;
+  case AuthChrome::Target::People: {
+    const bool open = !m_peopleOpen;
+    setPower(PowerIdle{});
+    closePeople();
+    m_peopleOpen = open;
+    return true;
+  }
   case AuthChrome::Target::Power:
+    closePeople();
     setPower(std::holds_alternative<PowerMenu>(m_power) ? PowerState{PowerIdle{}} : PowerState{PowerMenu{}});
     return true;
   case AuthChrome::Target::Item: {
@@ -2295,12 +2387,15 @@ bool LockSurface::handleChromePress(float x, float y) {
     focusPasswordField();
     return true;
   case AuthChrome::Target::Session:
-  case AuthChrome::Target::Users:
   case AuthChrome::Target::None:
     break;
   }
   if (std::holds_alternative<PowerMenu>(m_power)) {
     setPower(PowerIdle{});
+    return true;
+  }
+  if (m_peopleOpen) {
+    closePeople();
     return true;
   }
   return false;
@@ -2642,11 +2737,7 @@ void LockSurface::rebuildSessionButtons() {
         .radius = Style::scaledRadiusMd(),
         .flexGrow = 1.0F,
         .onClick =
-            [this, cfg] {
-              if (m_sessionActions != nullptr) {
-                m_sessionActions->invoke(cfg);
-              }
-            },
+            [this, cfg] { invokeSessionAction(cfg); },
         .configure =
             [hint = badges[i]](Button& control) {
               control.setDirection(FlexDirection::Horizontal);
@@ -2882,6 +2973,10 @@ std::string LockSurface::resolveStatusText(const lockscreen_login_box::LoginBoxS
     const std::string prompt =
         m_status.empty() ? m_authExtras.prompt : std::format("{} {}", m_status, m_authExtras.prompt);
     return m_error ? prompt : lock_prompt::withKeyNotice(prompt, m_keyNotice);
+  }
+  if (!m_powerError.empty()) {
+    isError = true;
+    return m_powerError;
   }
   // Errors always show. Caps Lock has its own toggle. Everything else (idle hint,
   // authenticating, PAM prompts) is gated by showUnlockHint.

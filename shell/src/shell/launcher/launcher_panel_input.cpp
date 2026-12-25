@@ -71,7 +71,8 @@ bool LauncherPanel::handleGlobalKey(std::uint32_t sym, std::uint32_t modifiers, 
 
 bool LauncherPanel::openMenu(
     std::vector<ContextMenuControlEntry> entries, float anchorX, float anchorY,
-    std::function<void(const ContextMenuControlEntry&)> onActivate
+    std::function<void(const ContextMenuControlEntry&)> onActivate, bool fromKeyboard,
+    std::function<std::optional<std::size_t>(std::uint32_t sym, std::uint32_t modifiers)> rowForKey
 ) {
   WaylandConnection* wl = PanelManager::instance().wayland();
   RenderContext* rc = PanelManager::instance().renderContext();
@@ -98,6 +99,7 @@ bool LauncherPanel::openMenu(
     PanelManager::instance().endAttachedPopup(parentSurface);
   });
   m_actionsMenu->setOnActivate(std::move(onActivate));
+  m_actionsMenu->setRowForKey(std::move(rowForKey));
 
   const float inset = std::round(std::max(4.0F, Style::spaceXs * scale));
   const auto ax = static_cast<std::int32_t>(std::round(anchorX - inset));
@@ -112,6 +114,7 @@ bool LauncherPanel::openMenu(
           .maxMenuWidth = Style::menuAutoMaxWidth * scale,
           .contentScale = scale,
           .maxVisible = 12,
+          .initialHighlight = fromKeyboard ? 0 : static_cast<std::size_t>(-1),
           .anchor =
               PopupAnchorRect{
                   .x = ax,
@@ -242,7 +245,7 @@ bool LauncherPanel::openSelectedActions() {
     anchorX += m_ui.grid->width() * 0.5F;
     anchorY += m_ui.grid->height() * 0.5F;
   }
-  return openActionsMenu(m_selectedIndex, anchorX, anchorY);
+  return openActionsMenu(m_selectedIndex, anchorX, anchorY, true);
 }
 
 bool LauncherPanel::handleKeyEvent(std::uint32_t sym, std::uint32_t modifiers) {

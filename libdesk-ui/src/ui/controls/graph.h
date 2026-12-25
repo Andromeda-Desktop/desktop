@@ -42,6 +42,10 @@ public:
   // per frame (e.g. from onFrameTick) for smooth scrolling between samples.
   void setScroll(float progress);
 
+  // Where the shader draws sample `index` of the first series at scroll 0, in this node's coordinates; the first two
+  // samples are left of it.
+  [[nodiscard]] std::array<float, 2> samplePoint(std::size_t index) const;
+
   // Uploads pending series data. Layout flushes automatically; call this when
   // feeding data outside a layout pass (update/frame-tick contexts).
   void sync(Renderer& renderer);

@@ -17,7 +17,12 @@ namespace andromeda {
   public:
     // scannedOut: true while the surface's buffer is on a plane (direct scanout). Its commits are not held: the client's
     // next GPU work can wait for that buffer's release, which comes only once the next commit is shown.
-    SyncobjAcquireBarrier(wlr_compositor* compositor, std::function<bool(wlr_surface*)> scannedOut);
+    // lateLatched: the output takes this surface's newest frame just before the vblank (late_latch.h). A commit of a
+    // scanned-out surface is then held as well, for at most one hold: an unready buffer would miss that vblank.
+    SyncobjAcquireBarrier(
+        wlr_compositor* compositor, std::function<bool(wlr_surface*)> scannedOut,
+        std::function<bool(wlr_surface*)> lateLatched
+    );
     ~SyncobjAcquireBarrier();
 
     SyncobjAcquireBarrier(const SyncobjAcquireBarrier&) = delete;

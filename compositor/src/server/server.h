@@ -282,6 +282,10 @@ namespace andromeda {
     [[nodiscard]] bool hasCopyCaptureFor(const wlr_output* output) const;
     // Sends AppsBus `Presenting` when it changes: a non-shell capture session or a mirrored output exists.
     void updatePresenting();
+    // The game that fills a screen, or null; null while the session is locked.
+    [[nodiscard]] View* fullscreenGame() const;
+    // Sends AppsBus `Game` and has the QoS tiers follow when fullscreenGame() changes.
+    void updateGame();
     [[nodiscard]] wlr_tearing_control_manager_v1* tearingControlManager() const { return m_tearingControlManager; }
     [[nodiscard]] ColorManager* colorManager() const { return m_colorManager.get(); }
     [[nodiscard]] const wlr_image_description_v1_data* surfaceImageDescription(wlr_surface* surface) const;
@@ -397,8 +401,14 @@ namespace andromeda {
     // Presses or releases an evdev key on a seat keyboard, which takes the path of a physical device rather than a
     // virtual keyboard's. The first call attaches that keyboard.
     void injectSeatKeyForTest(uint32_t keycode, bool pressed);
-    // Puts a finger on a harness touchscreen at a share of the whole layout, or lifts it; the first call attaches it.
+    // A pretend touchscreen, mouse and touchpad, reported and used as physical ones.
+    void connectTouchForTest(bool connected);
+    void connectMouseForTest(bool connected);
+    void connectTouchpadForTest(bool connected);
+    // Puts a finger on the pretend touchscreen, 0 to 1 on both axes, or lifts it; without one it is connected first.
     void injectTouchForTest(bool down, double x, double y);
+    // A tap at a point of the pretend touchscreen, 0 to 1 on both axes; false without one.
+    bool tapForTest(double x, double y);
 #endif
     [[nodiscard]] Ipc* ipc() const { return m_ipc.get(); }
     [[nodiscard]] const ScreenCastCommand& screenCastCommand() const { return m_screenCastCommand; }
@@ -641,6 +651,9 @@ namespace andromeda {
     // Physical keyboards, mice, touchpads, touchscreens, and tablets; virtual devices are left out.
     [[nodiscard]] std::vector<InputDeviceInfo> inputDevices() const;
     void inputDevicesChanged();
+    // input.touch.enabled, and also while a 2-in-1 is folded or no mouse or touchpad is switched on: touch may be the
+    // only way to turn it on again.
+    [[nodiscard]] bool touchOn() const;
     [[nodiscard]] wlr_output* preferredOutput() const;
     [[nodiscard]] Output* outputFromWlr(wlr_output* output) const;
     // The output whose layout box holds the layout point, or nullptr in a gap between outputs.
@@ -1099,6 +1112,10 @@ namespace andromeda {
       wl_listener destroy{};
     };
     void applyTouchConfig(TouchDevice& touch);
+    void applyTouchConfigs();
+    // Many touchscreens also show up as a mouse of their own, which nobody holds.
+    [[nodiscard]] bool touchscreensOwn(wlr_input_device* pointer) const;
+    [[nodiscard]] bool pointerSwitchedOn(wlr_input_device* pointer) const;
     struct VirtualPointerDevice {
       Server* server = nullptr;
       wlr_virtual_pointer_v1* vpointer = nullptr;
@@ -1371,7 +1388,12 @@ namespace andromeda {
     struct TouchForTestDeleter {
       void operator()(wlr_touch* touch) const;
     };
+    struct MouseForTestDeleter {
+      void operator()(wlr_pointer* pointer) const;
+    };
     std::unique_ptr<wlr_touch, TouchForTestDeleter> m_touchForTest;
+    std::unique_ptr<wlr_pointer, MouseForTestDeleter> m_mouseForTest;
+    std::unique_ptr<wlr_pointer, MouseForTestDeleter> m_touchpadForTest;
 #endif
     wlr_scene_tree* m_bannerTree = nullptr;
     std::unique_ptr<FpsOverlay> m_fpsOverlay;
@@ -1751,6 +1773,10 @@ namespace andromeda {
     std::unique_ptr<Ipc> m_ipc;
     std::unique_ptr<Provider> m_provider;
     std::unique_ptr<ConfigWatcher> m_configWatcher;
+    // The config files, and the color profiles they name.
+    void watchFiles();
+    // Reads a color profile again when another file took its name.
+    void refreshColorProfiles();
     // Destroyed first: ~Overview runs teardown(), which notifies m_ipc.
     std::unique_ptr<Overview> m_overview;
   };

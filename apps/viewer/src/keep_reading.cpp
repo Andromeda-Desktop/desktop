@@ -21,8 +21,10 @@
 #include "ui/style.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <ctime>
+#include <future>
 #include <glib.h>
 #include <linux/input-event-codes.h>
 #include <utility>
@@ -38,6 +40,7 @@ namespace viewer {
     constexpr const float& kColumnGap = Tokens::spaceP40;
     constexpr const float& kRowGap = Tokens::spaceP40;
     constexpr float kLine = 3.0F;
+    constexpr std::chrono::milliseconds kFirstLook{50};
     constexpr float kRing = 2.0F;
     constexpr float kPaperAspect = 210.0F / 297.0F; // A4, until the page is known
     constexpr int kPicturePx = 384;                 // the long edge, for a cover at twice its size
@@ -87,14 +90,49 @@ namespace viewer {
         continue; // another version's entry
       }
     }
-    return readingList(std::move(entries));
+    return entries;
+  }
+
+  void KeepReading::lookForGone() {
+    if (m_looking) {
+      return;
+    }
+    std::vector<std::filesystem::path> paths;
+    for (ReadingEntry& entry : remembered()) {
+      paths.push_back(std::move(entry.path));
+    }
+    if (paths.empty()) {
+      return;
+    }
+    m_looking = true;
+    const auto answer = std::make_shared<std::promise<std::set<std::filesystem::path>>>();
+    BlockingPool::instance().run<std::set<std::filesystem::path>>(
+        m_alive,
+        [paths = std::move(paths), answer] {
+          auto gone = goneFiles(paths);
+          answer->set_value(gone);
+          return gone;
+        },
+        [this](std::set<std::filesystem::path> gone) {
+          m_looking = false;
+          if (gone != m_gone) {
+            m_gone = std::move(gone);
+            m_window.requestRebuild();
+          }
+        });
+    // A disk that is well answers at once, and the first picture is right already.
+    if (auto first = answer->get_future(); !m_looked && first.wait_for(kFirstLook) == std::future_status::ready) {
+      m_gone = first.get();
+    }
+    m_looked = true;
   }
 
   void KeepReading::detach() { m_covers.clear(); }
 
   std::unique_ptr<Node> KeepReading::build(float width, float height) {
     m_covers.clear();
-    auto entries = remembered();
+    lookForGone();
+    auto entries = readingList(remembered(), m_gone);
     if (entries.empty()) {
       return nullptr;
     }

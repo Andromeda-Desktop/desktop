@@ -391,7 +391,28 @@ namespace andromeda {
           ),
           boolean("xwayland", &G::xwayland),
           boolean("developer_diagnostics", &G::developerDiagnostics),
-          boolean("xwayland_native_resolution", &G::xwaylandNativeResolution),
+          custom<G>(
+              "xwayland_native_resolution", registry::KeyDescription("enum").withValues({"off", "on", "games"}),
+              [](const toml::node& node, const std::string& path, G& target, registry::ReadContext&) {
+                if (const auto flag = node.value_exact<bool>()) {
+                  target.xwaylandNativeResolution = *flag ? XwaylandResolution::On : XwaylandResolution::Off;
+                } else if (const auto word = node.value<std::string_view>(); word == "games") {
+                  target.xwaylandNativeResolution = XwaylandResolution::Games;
+                } else if (word == "on" || word == "off") {
+                  target.xwaylandNativeResolution = word == "on" ? XwaylandResolution::On : XwaylandResolution::Off;
+                } else {
+                  warnAt(node.source(), "ignoring {} (expected \"games\", \"on\" or \"off\")", path);
+                }
+              },
+              [](const G& general) -> nlohmann::ordered_json {
+                switch (general.xwaylandNativeResolution) {
+                case XwaylandResolution::Off: return "off";
+                case XwaylandResolution::On: return "on";
+                case XwaylandResolution::Games: break;
+                }
+                return "games";
+              }
+          ),
           boolean("xwayland_xsettings", &G::xwaylandXsettings),
           boolean("focus_on_activate", &G::focusOnActivate),
           boolean("attach_modal_dialogs", &G::attachModalDialogs),

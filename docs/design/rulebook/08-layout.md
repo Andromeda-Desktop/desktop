@@ -25,9 +25,40 @@
   for a ringing call.
   While the screen is shared or recorded a place names nothing: "Phone call", "Paused job", "Event", and no tooltip
   (user, 2026-12-24).
-- **Beside the clock (islands bar):** two pills as wide as the clock (160), 8 from it. Before it, what the user left: a
-  login code (2 min), a finished download (5 min), the song, the last file, the weather. After it, what is ahead: what
-  the user started (a copy, a transfer, a paused job), an event from 60 min before to 10 min in, rain within two hours,
+- **Stats (every layout):** the computer's numbers, always in the bar: up to three plain values without names, in the
+  user's order, by default processor load, memory in use and processor temperature ("12%", "24G", "54°"). Before each stands
+  its symbol, 14 high on whole pixels: a chip, a memory bar, a graphics card or a thermometer that fills up to the real
+  level, and at least 2, so a low level still shows; the network's arrows do not fill, for its speed has no top. The sign
+  behind the digits is small, in label_2. A temperature turns to the warning colour from 95° and back under 90°; nothing
+  else changes colour. Their names are in the tooltip. The first symbol stands 9 from the start and the last value 9 from
+  the end, whatever they say, 8 apart at their usual width; that width comes from the widest usual value of each, so the pill never moves while they change. A value
+  this computer cannot read is left out; one that stops for a while (a graphics card asleep) says "–". A press opens the
+  card with the processor, the graphics and the memory over the last three minutes, the busiest app and the way to
+  Activity; a right-click picks the values, three at most, and a fourth waits until one is off (user, 2026-12-25). While a
+  game is open the pill shows a set of its own, by default the frame rate after a gamepad and the graphics temperature
+  (the processor's where the graphics have no sensor); the values fade out and the others in, and back when it closes. They
+  are read every 4 s, every 10 s on battery, and not at all under a fullscreen window. They stand before the clock in
+  the islands bar, in the first place left of Start on the taskbar from two places up, and before the live capsules of
+  the macOS bar, which have one capsule less beside them below 1920.
+- **A game in the stats card:** while a game is open its card starts with the game: how fast it draws, its 1% low and the
+  slowest frame of each tenth of a second as a line, where an orange dot is a stutter. Then a frame limit (whole parts
+  of the display's rate, kept for each game), the volume of the game and of the voice chat when they play something,
+  a screenshot, a recording, the microphone, and Close Game, which asks for a second press. Nothing in it moves when a
+  value changes. It reads the frame rate once a second, and only while it is open.
+- **Around the game:** Super+G over a fullscreen game makes its picture 65.5% of the display in both directions, 13.2% from
+  the top, and puts the same tools around it: its name, Back to Game and Close Game above, what it does and the
+  computer's readings on the left, the volumes on the right, the frame limit, the screenshot, the recording and the
+  microphone below. Everywhere else the desktop is blurred under `card` at 60%. The game keeps its size, is told nothing
+  and draws on; Escape, Super+G or a press on it goes back, and a crashed shell gives it the display back too. With a
+  game in a window, or none, Super+G opens the stats card (user, 2026-12-25).
+- **Beside the clock (islands bar):** the stats before it, a live pill as wide as the clock (160) after it, 8 from it; the
+  clock stays in the middle of the screen. The live pill says the most urgent of everything (user, 2026-12-25): what the
+  user started (a timer, a copy, a transfer, an install, a paused job), a login code (2 min), an event from 60 min before
+  to 10 min in or a Focus with an end, a finished download (5 min), the song, rain within two hours, a meeting that goes
+  on, the last file. Only without a file it says how long it stays free or dry, or offers a Focus. While something runs, a
+  code or a download waits as "+1" and is in the card. A user can put a second live pill (`live_left`) before the clock:
+  then that one holds what they left, and the one after the clock what is ahead: what
+  the user started, an event from 60 min before to 10 min in, rain within two hours,
   a running Focus, how long a meeting lasts, then how long it stays free or dry, with a Focus of 25 min one press away
   (user, 2026-12-23). The offer never replaces a Focus or Do Not Disturb that is on: the pill names that one. A pill
   is never empty for show: with nothing true to say it is not drawn, and its room stays, so the clock never moves. The

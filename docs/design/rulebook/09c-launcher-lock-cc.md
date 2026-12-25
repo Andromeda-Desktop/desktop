@@ -6,7 +6,7 @@ list.
 
 | Part | Spec |
 |---|---|
-| sheet | w 780, sheet radius (r 28), centred, top at 1/5 of the output height; panel glass (§5.2), E3; one glass piece, nothing floats beside it |
+| sheet | w 780 (Settings: 560 to 1100), sheet radius (r 28), centred, top at 1/5 of the output height; panel glass (§5.2), E3; one glass piece, nothing floats beside it |
 | search line | h 64: symbol 20 label_2 at inset 24, g 12, field 21, placeholder label_3. Right end: Apps, Files, Clipboard, Emoji and Power as plain 32 buttons while the field is empty (the mode in use on fill_2, accent_text), then "Actions Ctrl K", and "Back Esc" while the actions are open |
 | grow | typing Grows the sheet down, top edge fixed (P19); an empty field shrinks it back until Down asks for suggestions |
 | list | inset 12, rows h 50 r 16: icon 30, g 12, title body label_1, kind footnote label_2 at the row's end; current row = accent fill, on_accent text. Best match first, no section headers in a search ("Show All Files" and the web row close it); the clipboard and emoji modes keep their headers. 8 rows visible, then it scrolls; height follows content (R2) |
@@ -101,6 +101,9 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | status island | §9.1 island at top 8, right 8: h 32, r 16, p 0 12 0 8, g 8; symbols 16; text headline; battery, network, keyboard layout; charging adds the bolt; at the battery warning level without a charger the battery reads "Battery low · 8%" in danger_text, and Minimal shows the island at once |
 | session button | icon button 40 (circle), regular glass, symbol 16; right 24, bottom 24; opens the power menu |
 | power menu | thick glass, r 20, p 4, w 256, E3; 8 above the session button, right-aligned with it; items h 36, r 16 (R7), p 0 / 12, symbol 16, g 12, body label_1; current item = fill_2. Sleep, Restart, Shut down; no Log out |
+| switch user | only with another account: a pill for one person, h 48, regular glass, left 24, bottom 24, p 8; avatar 32, g 10, name headline over footnote label_2 "Logged in"; with more people a button h 32 on fill_2 at its end, "N more" and a chevron. A press on the person switches |
+| people list | opens over the pill: thick glass, r 20, p 4, w 280, 8 above it, left-aligned with it; rows h 44, r 16, avatar 28, g 12, name headline, "Logged in" footnote label_2 at the end; logged-in people first, then the most recent; five rows, then it scrolls. The power menu shows the same person and list in its own materials |
+| avatar without a picture | one flat colour per account, by its number (`component.person.color_*`), white initial, no gradient; a success dot with a 2 px rim marks who is logged in |
 | inhibitor alert | §9.10 alert, title-3 "Shut down anyway?" / "Restart anyway?", body "An app is preventing shutdown. Unsaved work in open apps is lost."; names no app while locked; Cancel (regular, default) + destructive capsule |
 
 **Cards and widgets** (regular glass, r 16, p 12, g 12 unless stated)
@@ -226,28 +229,61 @@ the user picked and not a state (4.1); the login column moves up to stay above t
 ### 9.19 Photo edits
 
 E or the pencil in Photos (the Files Gallery). The photo is what matters: it keeps the place it has, and the controls
-stand where the Gallery's own capsules stood. No modes, no panel over the photo, nothing to apply step by step.
+stand where the Gallery's own capsules stood. The groups on top never move, the bar below shows only the open one, and
+the bar is as high for each of them, so nothing jumps. No panel over the photo, nothing to apply step by step.
 
 | Part | Anatomy |
 |---|---|
-| photo | contained in the stage: 80 from the top, 48 from the sides, 32 above the controls; what the crop leaves out shows at 32 %. The stage's wash drops from 56 % to 16 %, so the crop stands out |
-| crop | always there: a 1 px white line, corner arms 24 x 4 and side bars 24 x 4 outside it, each with a dark edge; a side is caught within 16. Thirds and a size chip (24 high, r 12) only while a drag runs |
+| photo | contained in the stage: 80 from the top, 48 from the sides, 16 above the ruler; what the crop leaves out shows at 32 %. The stage's wash drops from 56 % to 16 %, so the crop stands out |
+| crop | in every group but Draw and Hide, where the photo stands alone, cropped: a 1 px white line, corner arms 24 x 4 and side bars 24 x 4 outside it, each with a dark edge; a side is caught within 16. Thirds and a size chip (24 high, r 12) only while a drag runs |
+| straighten | in the same groups: a capsule 320 x 32, 12 above the bar, with its name, a ruler and the angle. The ruler slides under a fixed 3 px accent mark: a tick a degree, 9 px apart, taller at 5; stops at 0 |
 | top left | capsule 40: X, the file name (body, semibold), where a save goes (caption): "The original is kept", "Saves as a new photo", "Saves to Pictures" |
-| top middle | capsule 40: Auto, turn, mirror, shape (menu), hold to see it before, back to the original |
-| top right | accent capsule 40: Save, a 1 x 16 line, more ways to save; "Save a Copy" alone where the photo cannot be written |
-| bottom | capsule r 16, inset 16, padding 12 / 16: Straighten, Brightness, Contrast, Warmth, each 16 name row + 8 + 32 control, 24 apart; two by two under 124 each |
-| straighten | a ruler that slides under a fixed 3 px accent mark: a tick each half degree, 12 px a degree, taller at 1 and 5; stops at 0 |
-| light | the photo's own middle in nine lights, r 8; a 32 x 36 white ring on the one in use, a 4 px dot over the middle ("as taken") |
+| top middle | capsule 40, the groups: Crop, Light, Color, Looks, Draw, Hide, each a symbol and its name; the open one has the lens, a 6 px accent dot marks one that changed the photo. Light is open first |
+| top right | capsule 40: undo, redo, hold to see it before; then an accent capsule 40: Save, a 1 x 16 line, a menu with Save a Copy and the way back to the original; "Save a Copy" alone where the photo cannot be written |
+| bar | capsule r 20, inset 16, padding 12 / 16 / 16; each control 16 name row + 8 + 48 |
+| strip | the photo itself, r 8, in every setting of the value from left to right, with the rest of its light as it is now; a 36 x 52 white ring on the one in use, a 4 px dot over the middle ("as taken"). 24 apart, at least 88 wide |
+| tile | r 8, 64 wide (Auto and No color 72, a look 80, a drawing tool 56, a cover 96), 8 apart: a small photo, a shape's outline or a symbol. The chosen one has a 2 px accent ring, 2 outside it |
+| ink | a 32 round in the middle of its tile, a hairline around it; the chosen one has a 2 px accent ring, 2 outside it. "Ink" stands over the first |
+| size | a strip whose track is the line itself, thin to thick; for a text the track runs from a small A to a large one |
+| chosen mark | a 1 px white frame with a dark edge, 10 round handles on its corners (an arrow: on its two ends), and a 24 round X outside its upper right |
+
+| Group | Controls |
+|---|---|
+| Crop | Free, Original, Square, 4:3, 3:2, 16:9, 4:5, 9:16 (4:3, 3:2 and 4:5 turn over when pressed again), Turn left, Turn right, Mirror |
+| Light | Auto, Brightness, Contrast, Highlights, Shadows |
+| Color | No color, Color, Warmth, Tint |
+| Looks | None, Clear, Gold, Dusk, Film, Soft, Mono, Ink, then a line and Strength |
+| Draw | Pen, Marker, Arrow, Text, Box, a line, seven inks (white, black, red, orange, green, blue, purple), a line, Thickness (1 to 20; for a text Size, 15 to 150) in thousandths of the photo's longer side |
+| Hide | Blur (its tile shows the photo blurred), Solid, and beside them what it does: "Drag over what others shouldn't see", "It's gone for good in the saved photo. Your original keeps it." |
 
 Rules:
 
+- The light and the colours are worked out as the photo is drawn: a step of a control sends no pixels (`photo_shader.cpp`),
+  and the saved file uses the same formula (`photo_edit::light`).
+- Auto and No color pressed again bring the photo back as it was taken.
+- A look lies under the values of Light and Color, so they keep working on top of it. It starts at full strength. A saved
+  edit holds the look's name: a look that has shipped keeps its mix, and a better one gets a new name.
+- Drawing starts with the first drag, with no button before it. Pen and Marker keep drawing; an arrow, a box and a cover
+  are chosen as soon as they are drawn, a text once it is typed (a press on the photo starts one). A press on a mark
+  chooses it, a drag moves it, a handle changes its size, and the inks and the strip then change that mark. Each drag is
+  one step of Undo.
+- Marks belong to the photo: they turn, tilt and crop with it, and the next edit can still move them. A text stays
+  upright when the photo turns, and a mirror never turns its letters around.
+- A blur is made from the photo just around the part, never from the part itself, another hidden part or what the crop
+  leaves out: averages of a short code are enough to find it again by trying them all. Two photos that differ only in what
+  is hidden give the same file. Previews, the camera's own note and unknown text inside the file go too
+  (`photo_marks::blurred`, `photo_meta.cpp`), and a photo is not saved when one of its marks cannot be. A blur lies under every other mark, and Draw and Hide each choose only their own. Blur and Solid are for the next part: one that is
+  covered stays covered the way it is.
 - A save never loses anything. The untouched file is kept apart before the photo changes, the next edit starts from it,
   and the Info card shows it with the way back. A save, a way back and leaving with changes each offer Undo; nothing asks
   "are you sure".
 - Date, place, camera and captions stay in the file, and the photo keeps its place among the others.
-- Keys: Escape leaves, Enter or Ctrl+S saves, Ctrl+Shift+S saves a copy, Ctrl+Z / Ctrl+Shift+Z step, R turns, M mirrors,
-  A is Auto. Tab reaches each control: arrows move it one step, Page Up / Down ten, Delete brings it back to rest. On the
-  crop, arrows move it and Shift + arrows change its size.
-- A message stands 12 above the filmstrip or the controls, never on them. The two menus hang from their buttons and
-  slide when there is no room.
-- A narrow window takes the words out of the top capsule first, then moves it beside Save.
+- Keys: Escape leaves, Enter or Ctrl+S saves, Ctrl+Shift+S saves a copy, Ctrl+Z / Ctrl+Shift+Z step,
+  Ctrl+Backspace goes back to the original, 1 to 6 open the groups, R and Shift+R turn, M mirrors, A is Auto. Tab
+  reaches each control: arrows move it one step, Page Up / Down ten, Delete brings it back to rest. On the crop, arrows
+  move it and Shift + arrows change its size. On a chosen mark, arrows move it, Delete removes it and Escape lets go of it.
+- A message stands 12 above the filmstrip or the ruler, never on them. The menu hangs from its button and slides when
+  there is no room.
+- Under 760 the groups take a row of their own below the title. A bar without the room first leaves out Turn left, then
+  makes its tiles 44 wide, then stands in two rows, broken where another kind of control begins. A group with fewer rows
+  stands in the middle of the bar. The title keeps only its X when its words don't fit.

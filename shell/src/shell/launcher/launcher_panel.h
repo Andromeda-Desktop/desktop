@@ -39,6 +39,7 @@ class LauncherAppGridAdapter;
 class LauncherStartCardAdapter;
 struct LauncherStartCard;
 class FilesProvider;
+class SnippetProvider;
 class LauncherSectionsAdapter;
 class Renderer;
 class Segmented;
@@ -199,7 +200,7 @@ private:
   // The actions of the selected result: in the sheet, or as a menu over its row.
   bool openSelectedActions();
   // The actions of a result: beside the list in the search sheet, a context menu at the point in the other layouts.
-  [[nodiscard]] bool openActionsMenu(std::size_t index, float anchorX, float anchorY);
+  [[nodiscard]] bool openActionsMenu(std::size_t index, float anchorX, float anchorY, bool fromKeyboard = false);
   // The search sheet's actions: they take the preview's place and the search field filters them.
   void openActionsPane(std::size_t index);
   [[nodiscard]] bool askingOverGrid() const noexcept;
@@ -244,10 +245,11 @@ private:
   bool handleActionsKey(std::uint32_t sym, std::uint32_t modifiers);
   void syncActionsPane();
   void syncSearchHint();
-  // Opens the launcher's one context menu at a point in panel coordinates.
+  // Opens the launcher's one context menu at a point in panel coordinates. From the keyboard its first row is selected.
   bool openMenu(
       std::vector<ContextMenuControlEntry> entries, float anchorX, float anchorY,
-      std::function<void(const ContextMenuControlEntry&)> onActivate
+      std::function<void(const ContextMenuControlEntry&)> onActivate, bool fromKeyboard = false,
+      std::function<std::optional<std::size_t>(std::uint32_t sym, std::uint32_t modifiers)> rowForKey = {}
   );
   void updateCategoryFilterModel(const std::vector<LauncherCategory>& categories);
   void rebuildCategoryFilter();
@@ -298,6 +300,7 @@ private:
   void syncEmojiStrip();
   [[nodiscard]] bool pillExpanded() const;
   [[nodiscard]] FilesProvider* filesProvider() const;
+  [[nodiscard]] SnippetProvider* snippetProvider() const;
   void showProviderOverview();
   void showSessionActions();
   [[nodiscard]] bool usesBrowserLayout() const;
@@ -472,8 +475,9 @@ private:
     std::size_t current = 0;
     std::size_t first = 0; // first drawn row
     std::string query;     // the search text to put back
-    // The field asks for a nickname or the name of a quicklink, or the next keys pressed (`chord`) become the result's.
-    enum class Asking : std::uint8_t { Nothing, Nickname, Key, Quicklink };
+    // The field asks for a nickname or the name of a quicklink or a snippet, or the next keys pressed (`chord`) become
+    // the result's.
+    enum class Asking : std::uint8_t { Nothing, Nickname, Key, Quicklink, Snippet };
     Asking asking = Asking::Nothing;
     std::string chord;
   };

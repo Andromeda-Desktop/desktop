@@ -107,6 +107,29 @@ namespace island_lane {
     return {x, y, pixel(box.x + box.w) - x, pixel(box.y + box.h) - y};
   }
 
+  // Where a layer surface sits on its output, in logical px: at an anchored edge with its margin, centred without one.
+  struct Placement {
+    float outputW = 0.0F;
+    float outputH = 0.0F;
+    float surfaceW = 0.0F;
+    float surfaceH = 0.0F;
+    std::optional<float> top;
+    std::optional<float> right;
+    std::optional<float> bottom;
+    std::optional<float> left;
+  };
+
+  // `box` of the surface, in layout px of `scale`, as the output sees it.
+  [[nodiscard]] constexpr Box onOutput(const Box& box, float scale, const Placement& at) noexcept {
+    const float x = at.left ? *at.left : at.right ? at.outputW - *at.right - at.surfaceW : (at.outputW - at.surfaceW) * 0.5F;
+    const float y = at.top ? *at.top : at.bottom ? at.outputH - *at.bottom - at.surfaceH : (at.outputH - at.surfaceH) * 0.5F;
+    return {.x = x + box.x * scale, .y = y + box.y * scale, .w = box.w * scale, .h = box.h * scale};
+  }
+
+  [[nodiscard]] constexpr bool overlap(const Box& a, const Box& b) noexcept {
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  }
+
   // The island's input boxes for one frame. `cur` is the drawn frame and `target` its morph target. Both take input, so a
   // pointer that heads for a growing card or sits on a pill a spring overshoots past stays inside. An island with
   // a card of its own (`pill` set) keeps its pill and the gap to the card while a card is shown or still shrinking (`cardOut`).

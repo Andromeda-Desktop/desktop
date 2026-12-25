@@ -23,6 +23,7 @@
 #include "render/render_context.h"
 #include "scripting/plugin_registry.h"
 #include "shell/chrome_edges.h"
+#include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/font_family_catalog.h"
 #include "shell/settings/keybind_recorder.h"
 #include "shell/settings/printers_model.h"
@@ -104,22 +105,13 @@ namespace {
   // currently lives in (the inspector keys off the bar name at index 1 and the lane at the tail).
   std::vector<std::string>
   barWidgetLanePath(const Config& cfg, const std::string& barName, const std::string& widgetName) {
-    std::string_view lane = "center";
-    for (const auto& bar : cfg.bars) {
-      if (bar.name != barName) {
-        continue;
+    for (const std::string lane : {"start", "end"}) {
+      const std::vector<std::string> path{"bar", barName, lane};
+      if (std::ranges::contains(settings::shownLane(cfg, path), widgetName)) {
+        return path;
       }
-      const auto inLane = [&](const std::vector<std::string>& widgets) {
-        return std::ranges::contains(widgets, widgetName);
-      };
-      if (inLane(bar.startWidgets)) {
-        lane = "start";
-      } else if (inLane(bar.endWidgets)) {
-        lane = "end";
-      }
-      break;
     }
-    return {"bar", barName, std::string(lane)};
+    return {"bar", barName, "center"};
   }
 
   [[nodiscard]] bool isSettingsSearchTypingKey(const KeyboardEvent& event) {
@@ -504,11 +496,12 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
   }
   TooltipManager::instance().forceDestroy();
 
-  // Context forms: "bar:<name>", "search:<query>", "place:<page>/<label key>", "<page or legacy section id>".
+  // Context forms: "bar:<name>", "window-rule:<app id>", "search:<query>", "place:<page>/<label key>", "<page or legacy section id>".
   std::string page;
   std::string bar;
   std::string search;
   std::string detail;
+  std::string windowRule;
   bool openedEntry = false;
   if (context.starts_with("entry:") && m_config != nullptr) {
     const auto key = std::string_view(context).substr(6);
@@ -528,6 +521,10 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
     // "printer:<queue>" from a print notification opens that queue's details.
     page = "printers";
     detail = context + "\t" + context.substr(8);
+  } else if (context.starts_with("window-rule:")) {
+    // "window-rule:<app id>" from a window's menu opens that app's sheet over the page.
+    page = "windows";
+    windowRule = context.substr(std::string_view("window-rule:").size());
   } else if (context.starts_with("bar:")) {
     page = "bar";
     bar = context.substr(4);
@@ -547,6 +544,8 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
   if (!detail.empty()) {
     openDetail(std::move(detail));
   }
+  // After navigateTo, which drops what an earlier request left pending.
+  m_pendingOpenWindowRule = std::move(windowRule);
   if (!search.empty()) {
     m_searchQuery = std::move(search);
     m_focusSearchOnRebuild = false;
@@ -882,6 +881,7 @@ void SettingsWindow::destroyWindow() {
   m_highlightKey.clear();
   m_pendingOpenWidgetInspectorName.clear();
   m_pendingOpenPluginSettingsId.clear();
+  m_pendingOpenWindowRule.clear();
   m_editingWidgetName.clear();
   m_editingCapsuleGroupId.clear();
   m_pendingDeleteWidgetSettingPath.clear();
@@ -1056,8 +1056,14 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
 }
 
 void SettingsWindow::maybeOpenPendingEditor() {
-  const bool pending = !m_pendingOpenWidgetInspectorName.empty() || !m_pendingOpenPluginSettingsId.empty();
+  const bool pending = !m_pendingOpenWidgetInspectorName.empty()
+      || !m_pendingOpenPluginSettingsId.empty()
+      || !m_pendingOpenWindowRule.empty();
   if (!pending || m_surface == nullptr || m_wayland == nullptr || m_config == nullptr) {
+    return;
+  }
+  if (!m_pendingOpenWindowRule.empty()) {
+    openWindowRuleSheet(std::exchange(m_pendingOpenWindowRule, {}));
     return;
   }
   if (!m_pendingOpenPluginSettingsId.empty()) {
@@ -1185,6 +1191,7 @@ void SettingsWindow::clearTransientSettingsState() {
   m_pluginStoreRequest.cancel();
   m_pendingOpenWidgetInspectorName.clear();
   m_pendingOpenPluginSettingsId.clear();
+  m_pendingOpenWindowRule.clear();
   m_editingWidgetName.clear();
   m_editingCapsuleGroupId.clear();
   m_renamingWidgetName.clear();

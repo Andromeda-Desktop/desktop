@@ -16,6 +16,7 @@ mod guard;
 mod holds;
 mod jobs;
 mod kbd_backlight;
+mod kernel_crash;
 mod knobs;
 mod login;
 mod manager;

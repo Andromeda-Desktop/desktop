@@ -830,7 +830,7 @@ namespace settings {
         addColorProfile(*group, screen);
       }
       if (screen.head.adaptiveSyncReported) {
-        addChoice(*group, screen, "vrr", "vrr", {"disabled", "always", "fullscreen"});
+        addChoice(*group, screen, "vrr", "vrr", {"disabled", "games", "fullscreen", "always"});
       }
       addChoice(*group, screen, "hdr", "hdr", {"off", "on", "auto", "fullscreen"});
       if (screen.property("hdr") != "off") {
@@ -1029,14 +1029,6 @@ namespace settings {
     return edit;
   }
 
-  OutputHeadConfig
-  revertedDisplay(OutputHeadConfig before, const OutputHeadConfig& applied, const OutputHeadConfig& now) {
-    if (now.transform != applied.transform) {
-      before.transform = now.transform;
-    }
-    return before;
-  }
-
   std::pair<int, int> displayLogicalSize(const OutputHead& head, const OutputHeadConfig& config) {
     const OutputMode* mode = findMode(head, config.mode);
     if (mode == nullptr || config.scale <= 0.0) {
@@ -1115,6 +1107,36 @@ namespace settings {
     }
 
   } // namespace
+
+  std::vector<OutputHeadConfig> revertedDisplays(
+      std::vector<OutputHeadConfig> previous, const std::vector<OutputHeadConfig>& tried,
+      const std::vector<OutputHeadConfig>& current, const std::vector<std::string>& held
+  ) {
+    const auto turned = [&](const OutputHeadConfig& now) {
+      const auto before = std::ranges::find(tried, now.name, &OutputHeadConfig::name);
+      return before != tried.end() && before->enabled && now.enabled && before->transform != now.transform;
+    };
+    const bool anyTurned = std::ranges::any_of(current, turned);
+    for (OutputHeadConfig& head : previous) {
+      const auto now = std::ranges::find(current, head.name, &OutputHeadConfig::name);
+      if (now == current.end()) {
+        continue;
+      }
+      if (std::ranges::contains(held, head.name)) {
+        head = *now;
+        continue;
+      }
+      if (turned(*now)) {
+        head.transform = now->transform;
+      }
+      const auto before = std::ranges::find(tried, head.name, &OutputHeadConfig::name);
+      if (anyTurned && before != tried.end() && before->enabled && now->enabled) {
+        head.x += now->x - before->x;
+        head.y += now->y - before->y;
+      }
+    }
+    return previous;
+  }
 
   std::string shortDisplayName(std::string_view make, std::string_view model, std::string_view fallback) {
     make = trimAscii(make);

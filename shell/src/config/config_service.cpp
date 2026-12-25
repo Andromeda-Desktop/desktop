@@ -989,6 +989,7 @@ Config ConfigService::makeDefaultConfig() {
   config.bars.push_back(BarConfig{});
   config.shell.session.actions = defaultSessionPanelActions();
   config.plugins.sources = defaultPluginSources();
+  noctalia::config::seedTaskbarPins(config);
   return config;
 }
 
@@ -1144,13 +1145,7 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
     break; // first match wins
   }
 
-  if (resolved.islands) {
-    const bool shipped = island_lanes::shipped(resolved);
-    island_lanes::apply(resolved);
-    if (shipped && resolved.widgetSpacing == BarConfig{}.widgetSpacing) {
-      resolved.widgetSpacing = static_cast<std::int32_t>(Tokens::componentIslandSymbolGap);
-    }
-  }
+  island_lanes::resolve(resolved);
   // ui_scale grows the bar: its thickness and its content scale.
   const float scale = std::max(0.1F, uiScale);
   resolved.thickness = static_cast<std::int32_t>(std::lround(static_cast<float>(resolved.thickness) * scale));
@@ -1857,6 +1852,7 @@ void ConfigService::parseConfigTable(
   if (config.idle.behaviors.empty()) {
     config.idle.behaviors = defaultIdleBehaviors();
   }
+  noctalia::config::seedTaskbarPins(config);
 
   // Launcher providers are resolved after the registry pass, once config.shell is
   // populated. Providers that name nothing real (or a disabled plugin, or the fixed

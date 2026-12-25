@@ -42,6 +42,20 @@ public:
     std::function<void(const std::string& id)> show;
     // An install that search started ended while the launcher was closed; an empty reason says it worked.
     std::function<void(const StoreApp& app, const std::string& reason)> ended;
+    // installing() may say something else now.
+    std::function<void()> progress;
+  };
+
+  // The installs in line and running, whoever asked for them: a search here, or the store's window.
+  struct Installing {
+    // The one that runs, else the first in line.
+    std::string id;
+    std::string name; // empty when no search here found the app
+    int count = 0;
+    // 0..1 over all of them; nothing while none has started.
+    std::optional<float> progress;
+    // cancel() can stop it: a package of the distribution goes on to its end once it runs.
+    bool stops = true;
   };
 
   StoreProvider(std::unique_ptr<StoreService> store, Hooks hooks);
@@ -70,10 +84,19 @@ public:
   [[nodiscard]] std::vector<LauncherAction> actions(const LauncherResult& result) const override;
   LauncherActionOutcome runAction(const LauncherResult& result, std::string_view actionId) override;
 
+  [[nodiscard]] std::optional<Installing> installing() const;
+  void cancel(const std::string& id);
+  // The app's page in the store's window, when this computer has one.
+  [[nodiscard]] bool hasWindow() const { return m_hooks.hasWindow && m_hooks.hasWindow(); }
+  void show(const std::string& id) const { m_hooks.show(id); }
+
   // `text` starts the name or one of its words; both folded for search.
   [[nodiscard]] static bool startsWord(std::string_view name, std::string_view text);
   // The app `id` of the store among the menu's entries.
   [[nodiscard]] static const DesktopEntry* entryOf(const std::vector<DesktopEntry>& entries, std::string_view id);
+
+  // The app's own icon: the store's picture, else the name under which the installed app brings one.
+  [[nodiscard]] static std::string iconOf(const StoreApp& app) { return app.icon.empty() ? app.id : app.icon; }
 
   // What the store's reason for a failure means for the user.
   [[nodiscard]] static std::string failureText(std::string_view reason);

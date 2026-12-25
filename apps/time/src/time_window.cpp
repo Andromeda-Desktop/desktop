@@ -22,6 +22,7 @@
 #include <fstream>
 #include <gio/gio.h>
 #include <iterator>
+#include <nlohmann/json.hpp>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -111,6 +112,12 @@ void TimeWindow::startup() {
   time_parts::takeBlue();
   m_data = std::make_unique<TimeData>(*bus(), m_watcher, state(), [this] { rebuild(); });
   m_alarms = std::make_unique<AlarmData>(*bus(), [this] { rebuild(); });
+  m_timers = std::make_unique<TimerData>(*bus(), [this] {
+    followTimers();
+    rebuild();
+  });
+  m_stopwatch = Stopwatch::read(state().get<nlohmann::json>("/stopwatch", {}));
+  m_stopwatchPage = state().get<bool>("/timers/stopwatch", false);
   m_pages = std::make_unique<TimePages>(
       *m_data,
       TimePages::Actions{
@@ -188,6 +195,16 @@ void TimeWindow::startup() {
                 }
               },
           .stopAlarm = [this](std::uint32_t id) { m_alarms->stop(id, alarmEnded({}, {})); },
+          .startTimer = [this](int minutes) { m_timers->start(std::chrono::minutes{minutes}); },
+          .holdTimer =
+              [this](std::uint32_t id, bool pause) { pause ? m_timers->pause(id) : m_timers->resume(id); },
+          .addMinute = [this](std::uint32_t id) { m_timers->addMinute(id); },
+          .stopTimer = [this](std::uint32_t id) { m_timers->stop(id); },
+          .stopwatch =
+              {.show = [this](bool shown) { showStopwatch(shown); },
+               .toggle = [this] { toggleStopwatch(); },
+               .lap = [this] { changeStopwatch([this](const Stopwatch::Moment& now) { m_stopwatch.endLap(now); }); },
+               .reset = [this] { changeStopwatch([this](const Stopwatch::Moment&) { m_stopwatch.reset(); }); }},
       }
   );
 
@@ -258,10 +275,21 @@ void TimeWindow::startup() {
        .run = [this] { go(Page::Alarms); }}
   );
   commands().add(
+      {.id = "go.timers",
+       .label = tr("timer.title"),
+       .group = "Go",
+       .shortcut = KeyChord{.sym = XKB_KEY_5, .modifiers = KeyMod::Ctrl},
+       .run = [this] { go(Page::Timers); }}
+  );
+  commands().add({.id = "go.stopwatch", .label = tr("stopwatch.title"), .group = "Go", .run = [this] {
+                    go(Page::Timers);
+                    showStopwatch(true);
+                  }});
+  commands().add(
       {.id = "go.world",
        .label = tr("world.title"),
        .group = "Go",
-       .shortcut = KeyChord{.sym = XKB_KEY_5, .modifiers = KeyMod::Ctrl},
+       .shortcut = KeyChord{.sym = XKB_KEY_6, .modifiers = KeyMod::Ctrl},
        .run = [this] { go(Page::World); }}
   );
   commands().add(
@@ -309,6 +337,12 @@ AppWindow& TimeWindow::createWindow() {
     if (m_page == Page::Alarms) {
       return m_pages->alarms(*m_alarms, m_says, firstWeekday(), width, height, scale);
     }
+    if (stopwatchShows()) {
+      return m_pages->stopwatch(m_stopwatch, width, height, scale);
+    }
+    if (m_page == Page::Timers) {
+      return m_pages->timers(*m_timers, width, height, scale);
+    }
     if (m_page == Page::Week) {
       return m_pages->week(m_day, m_says, firstWeekday(), width, height, scale);
     }
@@ -324,7 +358,10 @@ AppWindow& TimeWindow::createWindow() {
     return page;
   });
   window.setKeyHandler([this](const KeyboardEvent& event) {
-    return m_sidebar != nullptr && m_window->input().focusedArea() == m_sidebar->focusArea() && m_sidebar->onKey(event);
+    return (m_sidebar != nullptr
+            && m_window->input().focusedArea() == m_sidebar->focusArea()
+            && m_sidebar->onKey(event))
+        || stopwatchKey(event);
   });
   window.setLayoutCallback([this] {
     if (const std::string place = m_pages->weekPlace(); !place.empty()) {
@@ -333,18 +370,24 @@ AppWindow& TimeWindow::createWindow() {
     if (const std::string place = m_pages->alarmPlace(); !place.empty()) {
       kLog.debug("alarm switch {}", place);
     }
+    if (const std::string places = m_pages->timerPlaces(); !places.empty()) {
+      kLog.debug("timer buttons at{}", places);
+    }
     if (m_field != nullptr && std::exchange(m_wantsFieldFocus, false)) {
       m_window->input().setFocus(m_field->inputArea());
     }
   });
   m_clock = std::make_unique<ShownTimer>();
   followClock();
+  m_second = std::make_unique<ShownTimer>();
+  followTimers();
   return window;
 }
 
 void TimeWindow::windowClosed(AppWindow& window) {
   if (&window == m_window) {
     m_clock.reset();
+    m_second.reset();
     m_window = nullptr;
     m_field = nullptr;
     m_sidebar = nullptr;
@@ -356,6 +399,12 @@ void TimeWindow::action(
 ) {
   if (name == "alarms") {
     showDay(m_day, Page::Alarms);
+    activate(activationToken);
+    return;
+  }
+  if (name == "timers") {
+    showStopwatch(false); // the bar and the calendar mean a timer
+    showDay(m_day, Page::Timers);
     activate(activationToken);
     return;
   }
@@ -392,6 +441,84 @@ void TimeWindow::followClock() {
   });
 }
 
+void TimeWindow::followTimers() {
+  if (m_window == nullptr || m_second == nullptr || m_timers == nullptr) {
+    return;
+  }
+  if (!m_timers->running() && !m_stopwatch.running()) {
+    m_second->stop();
+    return;
+  }
+  const std::chrono::milliseconds ticks{stopwatchShows() && m_stopwatch.running() ? 100 : 1000};
+  if (m_second->active() && m_ticks == ticks) {
+    return;
+  }
+  m_ticks = ticks;
+  m_second->startRepeating(m_window->shownTimers(), ticks, [this] {
+    m_pages->countTimers(*m_timers);
+    m_pages->countStopwatch(m_stopwatch);
+    if (m_sidebar != nullptr) {
+      m_sidebar->setCount("timers", timerCount());
+    }
+    m_window->invalidate();
+  });
+}
+
+void TimeWindow::showStopwatch(bool shown) {
+  if (m_stopwatchPage != shown) {
+    m_stopwatchPage = shown;
+    state().set("/timers/stopwatch", shown);
+    followTimers();
+    rebuild();
+  }
+}
+
+void TimeWindow::changeStopwatch(const std::function<void(const Stopwatch::Moment& now)>& change) {
+  change(Stopwatch::now());
+  state().set("/stopwatch", m_stopwatch.save());
+  state().save();
+  kLog.debug(
+      "stopwatch {} at {}, {} laps", m_stopwatch.running() ? "runs" : "stands",
+      Stopwatch::text(m_stopwatch.at(Stopwatch::now())), m_stopwatch.laps().size()
+  );
+  followTimers();
+  rebuild();
+}
+
+void TimeWindow::toggleStopwatch() {
+  changeStopwatch([this](const Stopwatch::Moment& now) {
+    m_stopwatch.running() ? m_stopwatch.pause(now) : m_stopwatch.start(now);
+  });
+}
+
+bool TimeWindow::stopwatchKey(const KeyboardEvent& event) {
+  // On a button that has the focus Space presses that one.
+  if (!stopwatchShows() || !event.pressed || event.modifiers != 0 || m_window->input().focusedArea() != nullptr) {
+    return false;
+  }
+  const bool lap = event.sym == XKB_KEY_l || event.sym == XKB_KEY_L;
+  if (event.sym != XKB_KEY_space && !lap) {
+    return false;
+  }
+  if (event.repeat) {
+    return true; // a key that is held is one press
+  }
+  if (!lap) {
+    toggleStopwatch();
+  } else if (m_stopwatch.running()) {
+    changeStopwatch([this](const Stopwatch::Moment& now) { m_stopwatch.endLap(now); });
+  }
+  return true;
+}
+
+std::string TimeWindow::timerCount() const {
+  if (m_timers->timers().empty()) {
+    return m_stopwatch.fresh() ? std::string() : Stopwatch::seconds(m_stopwatch.at(Stopwatch::now()));
+  }
+  const TimeTimer& first = m_timers->timers().front();
+  return first.state == TimeTimer::State::Done ? tr("timer.done") : TimeTimer::text(first.leftAt(TimerData::boot()));
+}
+
 void TimeWindow::rebuild() {
   if (m_window != nullptr) {
     // A sheet that is being filled in and a drag go on; closing and ending them comes back here.
@@ -425,6 +552,7 @@ void TimeWindow::showDay(local_days day, Page page) {
   m_page = page;
   m_day = day;
   m_month = monthOf(day);
+  followTimers();
   // What the page shows: six weeks have every month in them, in both calendars.
   const auto [before, after] = page == Page::Month ? std::pair{days{40}, days{75}}
       : page == Page::Week                         ? std::pair{days{7}, days{8}}
@@ -471,6 +599,7 @@ std::unique_ptr<Node> TimeWindow::buildSidebar(float width, float height) {
                                                                    : now
                                         )
                                       : std::string()},
+           {.id = "timers", .symbol = "hourglass", .name = tr("timer.title"), .count = timerCount()},
            {.id = "world",
             .symbol = "world",
             .name = tr("world.title"),
@@ -479,6 +608,7 @@ std::unique_ptr<Node> TimeWindow::buildSidebar(float width, float height) {
           : m_page == Page::Week        ? "week"
           : m_page == Page::Month       ? "month"
           : m_page == Page::Alarms      ? "alarms"
+          : m_page == Page::Timers      ? "timers"
                                         : "world",
       .month = m_month,
       .today = today(),
@@ -489,14 +619,18 @@ std::unique_ptr<Node> TimeWindow::buildSidebar(float width, float height) {
             if (id == "today") {
               showDay(today());
             } else {
-              go(id == "week" ? Page::Week : id == "month" ? Page::Month : id == "alarms" ? Page::Alarms : Page::World);
+              go(id == "week"         ? Page::Week
+                     : id == "month"  ? Page::Month
+                     : id == "alarms" ? Page::Alarms
+                     : id == "timers" ? Page::Timers
+                                      : Page::World);
             }
           },
       .onCalendar = [this](const std::string& name) { m_data->setHidden(name, !m_data->hidden(name)); },
       .onCalendarMenu = [this](const std::string& name, float x, float y) { openCalendarMenu(name, x, y); },
       .onDay = [this](
                    local_days day
-               ) { showDay(day, m_page == Page::World || m_page == Page::Alarms ? Page::Today : m_page); },
+               ) { showDay(day, m_page == Page::World || m_page == Page::Alarms || m_page == Page::Timers ? Page::Today : m_page); },
       .onMonth =
           [this](std::chrono::year_month month) {
             m_month = month;

@@ -19,6 +19,7 @@ Replies use `{"ok": ...}` or `{"err": "..."}`.
 | `{"cmd":"effects"}`                           | `andromeda effects --json`                   |
 | `{"cmd":"windows"}`                           | `andromeda windows --json`                   |
 | `{"cmd":"focused-window"}`                    | `andromeda focused-window --json`            |
+| `{"cmd":"frame-rates"}`                       | `andromeda frame-rates --json`               |
 | `{"cmd":"workspaces"}`                        | `andromeda workspaces --json`                |
 | `{"cmd":"submap"}`                            | `andromeda submap --json`                    |
 | `{"cmd":"layers"}`                            | `andromeda layers --json`                    |
@@ -49,9 +50,13 @@ Window state follows what Andromeda has decided, ahead of the client's redraw, t
 | `pinned`             | Pinned above other windows on every workspace of its output                                                                                                                                                                                                                  |
 | `minimizable`        | Supports minimize in its current placement: a mapped, unattached floating window on a workspace, outside a scratchpad and not pinned. Matches the minimize capability offered to the application; fullscreen or an active move or resize can still reject a minimize request |
 | `minimized`          | Hidden by `window-minimize`, the application, or a taskbar; see [Minimize](layout.md#minimize)                                                                                                                                                                               |
+| `game`               | A game, as [window rules](window-rules.md#games) tell them apart                                                                                                                                                                                                             |
+| `frame_limit`        | Frames a second it may draw at most, `0` without a limit; see [Frame limit](window-rules.md#frame-limit)                                                                                                                                                                     |
 | `visible`            | On its output's active workspace (or pinned), not a hidden tab, not minimized, and not in a hidden scratchpad; it may still be scrolled out of view                                                                                                                          |
 | `parent`             | ID of the window the client named as its parent, or `""`                                                                                                                                                                                                                     |
 | `column`, `row`      | Place in a scrolling strip, from 0; `-1` for floating windows and other layouts                                                                                                                                                                                              |
+
+`{"cmd":"frame-rates"}` lists the [games](window-rules.md#games) and the windows with a frame limit that draw: `id`, `app_id`, `title`, `frame_rate` (frames a second over the last second), `frame_rate_low` (the rate of the slowest hundredth of the frames of the last ten seconds, `null` until there are 100), `frame_limit` (`0` for none), `refresh_rate` of its display and `frame_times` (the slowest frame in each tenth of the last ten seconds in milliseconds, oldest first, `0` where no frame ended). Other windows are not counted, so asking costs nothing while no game runs.
 
 Workspace entries include a stable ID, display name, index, output, layout, occupancy, and active and focused states. The `layout` field is `"scrolling"`, `"dwindle"`, `"master"`, or `"floating"`. Use the `named` boolean instead of guessing from the display name; an explicitly named workspace may still be called `"2"`. `window_count` counts its mapped windows, `focused_window` is the ID of the window it last focused (`""` when none), `urgent` is set while any of its windows is urgent, and `layout_override` is set while a runtime `workspace-set-layout` replaces the configured layout.
 
@@ -68,6 +73,8 @@ Three diagnostic fields retain successful scene-buffer commit history for each o
 | `commits`         | Number of accepted scene-buffer commits, composed or scanned out.                                                                                   |
 | `scanout_commits` | Number of those commits that used direct scanout, including brief episodes.                                                                         |
 | `commit_seq`      | The backend's 32-bit commit sequence for the latest accepted scene buffer. It can wrap and can skip numbers used by commits without a scene buffer. |
+
+`late_latch` describes [the newest frame of a game without a frame limit](outputs.md#games-without-a-frame-limit): `active`, `margin_us` (how long before the display refreshes the frame is taken), and the running counts `frames` and `missed` (frames taken that late, and those of them that reached the display a refresh late).
 
 The counters survive configuration reloads and power cycles. They reset when Andromeda restarts or the output is destroyed and recreated. Compare snapshots from the same output lifetime to measure activity during a game session. A zero increase in `scanout_commits` means no direct scanout commits occurred during that interval.
 

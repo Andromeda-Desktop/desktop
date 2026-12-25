@@ -60,6 +60,16 @@ namespace launcher_actions {
     return {};
   }
 
+  std::optional<std::size_t>
+  rowForKey(const std::vector<LauncherAction>& actions, std::uint32_t sym, std::uint32_t modifiers) {
+    if (modifiers == KeyMod::Ctrl && (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter)) {
+      return actions.size() > 1 && actions[1].children.empty() ? std::optional<std::size_t>(1) : std::nullopt;
+    }
+    const LauncherActionKey key = keyFor(sym, modifiers, {});
+    const LauncherAction* action = key != LauncherActionKey::None ? findKey(actions, key) : nullptr;
+    return action != nullptr ? std::optional(static_cast<std::size_t>(action - actions.data())) : std::nullopt;
+  }
+
   LauncherActionKey keyFor(std::uint32_t sym, std::uint32_t modifiers, TextState text) {
     if (sym == XKB_KEY_y || sym == XKB_KEY_Y) {
       return (modifiers & ~KeyMod::Shift) == KeyMod::Ctrl ? LauncherActionKey::QuickLook : LauncherActionKey::None;

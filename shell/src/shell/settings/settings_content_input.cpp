@@ -115,7 +115,7 @@ namespace settings {
       [[nodiscard]] std::string value(std::string_view key) const { return m_ctx.input->value(key); }
       [[nodiscard]] bool on(std::string_view key) const { return value(key) == "true"; }
       [[nodiscard]] bool has(InputDeviceKind kind) const {
-        return std::ranges::contains(m_ctx.input->devices(), kind, &InputDevice::kind);
+        return m_ctx.input->has(kind);
       }
 
       [[nodiscard]] std::unique_ptr<Node> toggle(std::string_view key) const {
@@ -356,6 +356,7 @@ namespace settings {
       }
       keys.line(*group, text("pointer.theme"), keys.choice(kTheme, std::move(themes)));
       keys.toggleLine(*group, "pointer.middle-click-paste", "input.middle_click_paste");
+      keys.toggleLine(*group, "pointer.shake", "input.cursor.shake_to_find");
       addGroup(content, text("pointer"), std::move(group), scale);
     }
 
@@ -431,7 +432,6 @@ namespace settings {
       group->addChild(taps.piece(text("touchpad.tap"), keys.toggle(kTap)));
 
       keys.toggleLine(*group, "touchpad.natural-scroll", "input.touchpad.natural_scroll");
-      keys.toggleLine(*group, "touchpad.natural-swipe", "input.touchpad.natural_swipe");
       keys.toggleLine(*group, "touchpad.disable-while-typing", "input.touchpad.disable_while_typing");
       keys.toggleLine(*group, "touchpad.disable-on-external-mouse", "input.touchpad.disable_on_external_mouse");
       keys.acceleration(*group, "input.touchpad.accel_profile");
@@ -440,20 +440,24 @@ namespace settings {
       content.addChild(pieces::note(text("touchpad.left-handed-subtitle"), scale));
     }
 
-    void addTabletAndTouch(Flex& content, const SettingsInputContext& ctx, const Keys& keys) {
-      const bool tablet = keys.has(InputDeviceKind::Tablet);
-      const bool touch = keys.has(InputDeviceKind::Touch);
-      if (tablet) {
-        auto group = pieces::pairs(ctx.scale);
-        keys.toggleLine(*group, "tablet.enabled", "input.tablet.enabled");
-        keys.toggleLine(*group, "touchpad.left-handed", "input.tablet.left_handed");
-        addGroup(content, text("tablet"), std::move(group), ctx.scale);
+    void addTouchscreen(Flex& content, const SettingsInputContext& ctx, const Keys& keys) {
+      if (!ctx.input->canTurnTouchOff()) {
+        // Touch is the only way in: nothing to switch, and the note says what it takes.
+        content.addChild(pieces::heading(text("touchscreen"), ctx.scale));
+        content.addChild(pieces::note(text("touchscreen-stays-on"), ctx.scale));
+        return;
       }
-      if (touch) {
-        auto group = pieces::pairs(ctx.scale);
-        keys.toggleLine(*group, "touchscreen.enabled", "input.touch.enabled");
-        addGroup(content, text("touchscreen"), std::move(group), ctx.scale);
-      }
+      content.addChild(pieces::heading(text("touchscreen"), ctx.scale, keys.toggle("input.touch.enabled")));
+      content.addChild(
+          pieces::note(i18n::tr("settings.schema.andromeda.input-touch-enabled.description"), ctx.scale)
+      );
+    }
+
+    void addTablet(Flex& content, const SettingsInputContext& ctx, const Keys& keys) {
+      auto group = pieces::pairs(ctx.scale);
+      keys.toggleLine(*group, "tablet.enabled", "input.tablet.enabled");
+      keys.toggleLine(*group, "touchpad.left-handed", "input.tablet.left_handed");
+      addGroup(content, text("tablet"), std::move(group), ctx.scale);
     }
 
     std::unique_ptr<Flex> layoutsPiece(const SettingsInputContext& ctx, const std::vector<std::string>& sources) {
@@ -621,6 +625,10 @@ namespace settings {
       addKeyboard(content, ctx, keys);
       return;
     }
+    // One line, and the touchpad's settings below it fill the page.
+    if (keys.has(InputDeviceKind::Touch)) {
+      addTouchscreen(content, ctx, keys);
+    }
     if (keys.has(InputDeviceKind::Mouse)) {
       addMouse(content, ctx, keys);
     }
@@ -628,7 +636,9 @@ namespace settings {
       addTouchpad(content, ctx, keys);
     }
     addPointer(content, ctx, keys);
-    addTabletAndTouch(content, ctx, keys);
+    if (keys.has(InputDeviceKind::Tablet)) {
+      addTablet(content, ctx, keys);
+    }
   }
 
 } // namespace settings

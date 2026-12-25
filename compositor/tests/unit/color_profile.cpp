@@ -47,6 +47,18 @@ ANDROMEDA_TEST(aProfileNameIsAlwaysText) {
 #endif
 }
 
+ANDROMEDA_TEST(aProfileFileIsKnownByWhatIsInItsPlace) {
+  const Profiles profiles;
+  CHECK_EQ(profiles.shownName("panel", "First"), "First");
+  const std::string path = (profiles.dir / "panel.icc").string();
+  const andromeda::ColorProfile first = andromeda::loadColorProfile(path, nullptr);
+  CHECK(first.file.has_value() && andromeda::profileFile(path) == first.file);
+  CHECK_EQ(profiles.shownName("panel", "Second one"), "Second one");
+  CHECK(andromeda::profileFile(path) != first.file);
+  CHECK(!andromeda::profileFile(andromeda::kNativeColorProfile));
+  CHECK(!andromeda::profileFile((profiles.dir / "gone.icc").string()));
+}
+
 ANDROMEDA_TEST(aFileNameThatIsNotTextIsRefused) {
   const andromeda::ColorProfile profile = andromeda::loadColorProfile("/tmp/\xC9"
                                                                        "cran.icc",

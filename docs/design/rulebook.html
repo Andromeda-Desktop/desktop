@@ -1861,9 +1861,40 @@ row says so.</p>
   for a ringing call.
   While the screen is shared or recorded a place names nothing: "Phone call", "Paused job", "Event", and no tooltip
   (user, 2026-12-24).</li>
-<li><strong>Beside the clock (islands bar):</strong> two pills as wide as the clock (160), 8 from it. Before it, what the user left: a
-  login code (2 min), a finished download (5 min), the song, the last file, the weather. After it, what is ahead: what
-  the user started (a copy, a transfer, a paused job), an event from 60 min before to 10 min in, rain within two hours,
+<li><strong>Stats (every layout):</strong> the computer's numbers, always in the bar: up to three plain values without names, in the
+  user's order, by default processor load, memory in use and processor temperature ("12%", "24G", "54°"). Before each stands
+  its symbol, 14 high on whole pixels: a chip, a memory bar, a graphics card or a thermometer that fills up to the real
+  level, and at least 2, so a low level still shows; the network's arrows do not fill, for its speed has no top. The sign
+  behind the digits is small, in label_2. A temperature turns to the warning colour from 95° and back under 90°; nothing
+  else changes colour. Their names are in the tooltip. The first symbol stands 9 from the start and the last value 9 from
+  the end, whatever they say, 8 apart at their usual width; that width comes from the widest usual value of each, so the pill never moves while they change. A value
+  this computer cannot read is left out; one that stops for a while (a graphics card asleep) says "–". A press opens the
+  card with the processor, the graphics and the memory over the last three minutes, the busiest app and the way to
+  Activity; a right-click picks the values, three at most, and a fourth waits until one is off (user, 2026-12-25). While a
+  game is open the pill shows a set of its own, by default the frame rate after a gamepad and the graphics temperature
+  (the processor's where the graphics have no sensor); the values fade out and the others in, and back when it closes. They
+  are read every 4 s, every 10 s on battery, and not at all under a fullscreen window. They stand before the clock in
+  the islands bar, in the first place left of Start on the taskbar from two places up, and before the live capsules of
+  the macOS bar, which have one capsule less beside them below 1920.</li>
+<li><strong>A game in the stats card:</strong> while a game is open its card starts with the game: how fast it draws, its 1% low and the
+  slowest frame of each tenth of a second as a line, where an orange dot is a stutter. Then a frame limit (whole parts
+  of the display's rate, kept for each game), the volume of the game and of the voice chat when they play something,
+  a screenshot, a recording, the microphone, and Close Game, which asks for a second press. Nothing in it moves when a
+  value changes. It reads the frame rate once a second, and only while it is open.</li>
+<li><strong>Around the game:</strong> Super+G over a fullscreen game makes its picture 65.5% of the display in both directions, 13.2% from
+  the top, and puts the same tools around it: its name, Back to Game and Close Game above, what it does and the
+  computer's readings on the left, the volumes on the right, the frame limit, the screenshot, the recording and the
+  microphone below. Everywhere else the desktop is blurred under <code>card</code> at 60%. The game keeps its size, is told nothing
+  and draws on; Escape, Super+G or a press on it goes back, and a crashed shell gives it the display back too. With a
+  game in a window, or none, Super+G opens the stats card (user, 2026-12-25).</li>
+<li><strong>Beside the clock (islands bar):</strong> the stats before it, a live pill as wide as the clock (160) after it, 8 from it; the
+  clock stays in the middle of the screen. The live pill says the most urgent of everything (user, 2026-12-25): what the
+  user started (a timer, a copy, a transfer, an install, a paused job), a login code (2 min), an event from 60 min before
+  to 10 min in or a Focus with an end, a finished download (5 min), the song, rain within two hours, a meeting that goes
+  on, the last file. Only without a file it says how long it stays free or dry, or offers a Focus. While something runs, a
+  code or a download waits as "+1" and is in the card. A user can put a second live pill (<code>live_left</code>) before the clock:
+  then that one holds what they left, and the one after the clock what is ahead: what
+  the user started, an event from 60 min before to 10 min in, rain within two hours,
   a running Focus, how long a meeting lasts, then how long it stays free or dry, with a Focus of 25 min one press away
   (user, 2026-12-23). The offer never replaces a Focus or Do Not Disturb that is on: the pill names that one. A pill
   is never empty for show: with nothing true to say it is not drawn, and its room stays, so the clock never moves. The
@@ -2622,7 +2653,7 @@ list.</p>
 <tbody>
 <tr>
 <td>sheet</td>
-<td>w 780, sheet radius (r 28), centred, top at 1/5 of the output height; panel glass (§5.2), E3; one glass piece, nothing floats beside it</td>
+<td>w 780 (Settings: 560 to 1100), sheet radius (r 28), centred, top at 1/5 of the output height; panel glass (§5.2), E3; one glass piece, nothing floats beside it</td>
 </tr>
 <tr>
 <td>search line</td>
@@ -2946,6 +2977,18 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <td>thick glass, r 20, p 4, w 256, E3; 8 above the session button, right-aligned with it; items h 36, r 16 (R7), p 0 / 12, symbol 16, g 12, body label_1; current item = fill_2. Sleep, Restart, Shut down; no Log out</td>
 </tr>
 <tr>
+<td>switch user</td>
+<td>only with another account: a pill for one person, h 48, regular glass, left 24, bottom 24, p 8; avatar 32, g 10, name headline over footnote label_2 "Logged in"; with more people a button h 32 on fill_2 at its end, "N more" and a chevron. A press on the person switches</td>
+</tr>
+<tr>
+<td>people list</td>
+<td>opens over the pill: thick glass, r 20, p 4, w 280, 8 above it, left-aligned with it; rows h 44, r 16, avatar 28, g 12, name headline, "Logged in" footnote label_2 at the end; logged-in people first, then the most recent; five rows, then it scrolls. The power menu shows the same person and list in its own materials</td>
+</tr>
+<tr>
+<td>avatar without a picture</td>
+<td>one flat colour per account, by its number (<code>component.person.color_*</code>), white initial, no gradient; a success dot with a 2 px rim marks who is logged in</td>
+</tr>
+<tr>
 <td>inhibitor alert</td>
 <td>§9.10 alert, title-3 "Shut down anyway?" / "Restart anyway?", body "An app is preventing shutdown. Unsaved work in open apps is lost."; names no app while locked; Cancel (regular, default) + destructive capsule</td>
 </tr>
@@ -3233,7 +3276,8 @@ the other keys that type nothing still show their state.</p>
 the user picked and not a state (4.1); the login column moves up to stay above the keyboard (9.15 keeps it in place).</p>
 <h3 id="ch-9-9-19-photo-edits">9.19 Photo edits</h3>
 <p>E or the pencil in Photos (the Files Gallery). The photo is what matters: it keeps the place it has, and the controls
-stand where the Gallery's own capsules stood. No modes, no panel over the photo, nothing to apply step by step.</p>
+stand where the Gallery's own capsules stood. The groups on top never move, the bar below shows only the open one, and
+the bar is as high for each of them, so nothing jumps. No panel over the photo, nothing to apply step by step.</p>
 <table>
 <thead>
 <tr>
@@ -3244,11 +3288,15 @@ stand where the Gallery's own capsules stood. No modes, no panel over the photo,
 <tbody>
 <tr>
 <td>photo</td>
-<td>contained in the stage: 80 from the top, 48 from the sides, 32 above the controls; what the crop leaves out shows at 32 %. The stage's wash drops from 56 % to 16 %, so the crop stands out</td>
+<td>contained in the stage: 80 from the top, 48 from the sides, 16 above the ruler; what the crop leaves out shows at 32 %. The stage's wash drops from 56 % to 16 %, so the crop stands out</td>
 </tr>
 <tr>
 <td>crop</td>
-<td>always there: a 1 px white line, corner arms 24 x 4 and side bars 24 x 4 outside it, each with a dark edge; a side is caught within 16. Thirds and a size chip (24 high, r 12) only while a drag runs</td>
+<td>in every group but Draw and Hide, where the photo stands alone, cropped: a 1 px white line, corner arms 24 x 4 and side bars 24 x 4 outside it, each with a dark edge; a side is caught within 16. Thirds and a size chip (24 high, r 12) only while a drag runs</td>
+</tr>
+<tr>
+<td>straighten</td>
+<td>in the same groups: a capsule 320 x 32, 12 above the bar, with its name, a ruler and the angle. The ruler slides under a fixed 3 px accent mark: a tick a degree, 9 px apart, taller at 5; stops at 0</td>
 </tr>
 <tr>
 <td>top left</td>
@@ -3256,38 +3304,103 @@ stand where the Gallery's own capsules stood. No modes, no panel over the photo,
 </tr>
 <tr>
 <td>top middle</td>
-<td>capsule 40: Auto, turn, mirror, shape (menu), hold to see it before, back to the original</td>
+<td>capsule 40, the groups: Crop, Light, Color, Looks, Draw, Hide, each a symbol and its name; the open one has the lens, a 6 px accent dot marks one that changed the photo. Light is open first</td>
 </tr>
 <tr>
 <td>top right</td>
-<td>accent capsule 40: Save, a 1 x 16 line, more ways to save; "Save a Copy" alone where the photo cannot be written</td>
+<td>capsule 40: undo, redo, hold to see it before; then an accent capsule 40: Save, a 1 x 16 line, a menu with Save a Copy and the way back to the original; "Save a Copy" alone where the photo cannot be written</td>
 </tr>
 <tr>
-<td>bottom</td>
-<td>capsule r 16, inset 16, padding 12 / 16: Straighten, Brightness, Contrast, Warmth, each 16 name row + 8 + 32 control, 24 apart; two by two under 124 each</td>
+<td>bar</td>
+<td>capsule r 20, inset 16, padding 12 / 16 / 16; each control 16 name row + 8 + 48</td>
 </tr>
 <tr>
-<td>straighten</td>
-<td>a ruler that slides under a fixed 3 px accent mark: a tick each half degree, 12 px a degree, taller at 1 and 5; stops at 0</td>
+<td>strip</td>
+<td>the photo itself, r 8, in every setting of the value from left to right, with the rest of its light as it is now; a 36 x 52 white ring on the one in use, a 4 px dot over the middle ("as taken"). 24 apart, at least 88 wide</td>
 </tr>
 <tr>
-<td>light</td>
-<td>the photo's own middle in nine lights, r 8; a 32 x 36 white ring on the one in use, a 4 px dot over the middle ("as taken")</td>
+<td>tile</td>
+<td>r 8, 64 wide (Auto and No color 72, a look 80, a drawing tool 56, a cover 96), 8 apart: a small photo, a shape's outline or a symbol. The chosen one has a 2 px accent ring, 2 outside it</td>
+</tr>
+<tr>
+<td>ink</td>
+<td>a 32 round in the middle of its tile, a hairline around it; the chosen one has a 2 px accent ring, 2 outside it. "Ink" stands over the first</td>
+</tr>
+<tr>
+<td>size</td>
+<td>a strip whose track is the line itself, thin to thick; for a text the track runs from a small A to a large one</td>
+</tr>
+<tr>
+<td>chosen mark</td>
+<td>a 1 px white frame with a dark edge, 10 round handles on its corners (an arrow: on its two ends), and a 24 round X outside its upper right</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Controls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Crop</td>
+<td>Free, Original, Square, 4:3, 3:2, 16:9, 4:5, 9:16 (4:3, 3:2 and 4:5 turn over when pressed again), Turn left, Turn right, Mirror</td>
+</tr>
+<tr>
+<td>Light</td>
+<td>Auto, Brightness, Contrast, Highlights, Shadows</td>
+</tr>
+<tr>
+<td>Color</td>
+<td>No color, Color, Warmth, Tint</td>
+</tr>
+<tr>
+<td>Looks</td>
+<td>None, Clear, Gold, Dusk, Film, Soft, Mono, Ink, then a line and Strength</td>
+</tr>
+<tr>
+<td>Draw</td>
+<td>Pen, Marker, Arrow, Text, Box, a line, seven inks (white, black, red, orange, green, blue, purple), a line, Thickness (1 to 20; for a text Size, 15 to 150) in thousandths of the photo's longer side</td>
+</tr>
+<tr>
+<td>Hide</td>
+<td>Blur (its tile shows the photo blurred), Solid, and beside them what it does: "Drag over what others shouldn't see", "It's gone for good in the saved photo. Your original keeps it."</td>
 </tr>
 </tbody>
 </table>
 <p>Rules:</p>
 <ul>
+<li>The light and the colours are worked out as the photo is drawn: a step of a control sends no pixels (<code>photo_shader.cpp</code>),
+  and the saved file uses the same formula (<code>photo_edit::light</code>).</li>
+<li>Auto and No color pressed again bring the photo back as it was taken.</li>
+<li>A look lies under the values of Light and Color, so they keep working on top of it. It starts at full strength. A saved
+  edit holds the look's name: a look that has shipped keeps its mix, and a better one gets a new name.</li>
+<li>Drawing starts with the first drag, with no button before it. Pen and Marker keep drawing; an arrow, a box and a cover
+  are chosen as soon as they are drawn, a text once it is typed (a press on the photo starts one). A press on a mark
+  chooses it, a drag moves it, a handle changes its size, and the inks and the strip then change that mark. Each drag is
+  one step of Undo.</li>
+<li>Marks belong to the photo: they turn, tilt and crop with it, and the next edit can still move them. A text stays
+  upright when the photo turns, and a mirror never turns its letters around.</li>
+<li>A blur is made from the photo just around the part, never from the part itself, another hidden part or what the crop
+  leaves out: averages of a short code are enough to find it again by trying them all. Two photos that differ only in what
+  is hidden give the same file. Previews, the camera's own note and unknown text inside the file go too
+  (<code>photo_marks::blurred</code>, <code>photo_meta.cpp</code>), and a photo is not saved when one of its marks cannot be. A blur lies under every other mark, and Draw and Hide each choose only their own. Blur and Solid are for the next part: one that is
+  covered stays covered the way it is.</li>
 <li>A save never loses anything. The untouched file is kept apart before the photo changes, the next edit starts from it,
   and the Info card shows it with the way back. A save, a way back and leaving with changes each offer Undo; nothing asks
   "are you sure".</li>
 <li>Date, place, camera and captions stay in the file, and the photo keeps its place among the others.</li>
-<li>Keys: Escape leaves, Enter or Ctrl+S saves, Ctrl+Shift+S saves a copy, Ctrl+Z / Ctrl+Shift+Z step, R turns, M mirrors,
-  A is Auto. Tab reaches each control: arrows move it one step, Page Up / Down ten, Delete brings it back to rest. On the
-  crop, arrows move it and Shift + arrows change its size.</li>
-<li>A message stands 12 above the filmstrip or the controls, never on them. The two menus hang from their buttons and
-  slide when there is no room.</li>
-<li>A narrow window takes the words out of the top capsule first, then moves it beside Save.</li>
+<li>Keys: Escape leaves, Enter or Ctrl+S saves, Ctrl+Shift+S saves a copy, Ctrl+Z / Ctrl+Shift+Z step,
+  Ctrl+Backspace goes back to the original, 1 to 6 open the groups, R and Shift+R turn, M mirrors, A is Auto. Tab
+  reaches each control: arrows move it one step, Page Up / Down ten, Delete brings it back to rest. On the crop, arrows
+  move it and Shift + arrows change its size. On a chosen mark, arrows move it, Delete removes it and Escape lets go of it.</li>
+<li>A message stands 12 above the filmstrip or the ruler, never on them. The menu hangs from its button and slides when
+  there is no room.</li>
+<li>Under 760 the groups take a row of their own below the title. A bar without the room first leaves out Turn left, then
+  makes its tiles 44 wide, then stands in two rows, broken where another kind of control begins. A group with fewer rows
+  stands in the middle of the bar. The title keeps only its X when its words don't fit.</li>
 </ul>
 <h3 id="ch-9-9-17-app-windows-the-calm-page">9.17 App windows: the calm page</h3>
 <p>The design language for every Andromeda app (user, 2026-12-23). Reference: the Notes app in

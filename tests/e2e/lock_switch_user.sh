@@ -2,6 +2,8 @@
 # Switch user, the lock process's side (`andromeda-shell lock`): System1's Leaving(uid) locks the session of that user.
 # P1: with the lock screen off it still locks, while a lock request is refused and another uid's signal does nothing.
 # P2: a lock in its passwordless moment (grace_period_seconds) gives it up: a key no longer unlocks.
+# P3: the finger and face readers rest while somebody else is at the screen, and a match that comes in then opens
+# nothing; they listen again for the person who is back.
 # Writes lock-*.log, andromeda.log, mock.log and calls.txt to $OUT (default ./artifacts/lock-switch-user).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/lock-switch-user}
@@ -22,6 +24,7 @@ with_noctalia '
   verifying() { [[ $(grep -c "^VerifyStartFor" "$OUT/calls.txt" 2> /dev/null || true) -ge $1 ]]; }
   served() { busctl --user status org.andromeda.Lock1 > /dev/null 2>&1; }
   lock() { busctl --user call org.andromeda.Lock1 /org/andromeda/Lock1 org.andromeda.Lock1 Lock s user; }
+  come() { sys call org.andromeda.System1 /org/andromeda/System1/People test.People Come u "$1" > /dev/null; }
   leave() { sys call org.andromeda.System1 /org/andromeda/System1/People test.People Leave u "$1" > /dev/null; }
   start_lock() { "$NOCTALIA" lock > "$OUT/lock-$1.log" 2>&1 & lockpid=$!; wait_for "org.andromeda.Lock1 is not served" served; }
 
@@ -41,6 +44,10 @@ with_noctalia '
   reached "session lock requested" 1 && fail "P1: locked for another user"
   leave "$(id -u)"
   wait_for "P1: Leaving did not lock with the lock screen off" reached "session is locked" 1
+  sleep 0.5
+  verifying 1 && fail "P1: the face reader listens for somebody who is leaving"
+  come 4242
+  come "$(id -u)"
   wait_for "P1: face verify did not start" verifying 1
   gaze Finish sssb verify-match usable usable true
   wait_for "P1: a face match did not unlock" reached "session unlocked" 1
@@ -63,5 +70,23 @@ with_noctalia '
   sleep 1
   reached "session unlocked" 3 && fail "P2: a key unlocked a session that another user took the screen from"
   echo "P2 pass: a switch ends the passwordless moment"
+
+  : > "$OUT/calls.txt"
+  come 4242
+  come "$(id -u)"
+  wait_for "P3: the face reader does not listen for somebody who came back" verifying 1
+  : > "$OUT/calls.txt"
+  come 4242
+  released() { grep -q "^Release" "$OUT/calls.txt"; }
+  wait_for "P3: the face reader goes on for somebody who left" released
+  gaze Finish sssb verify-match usable usable true || true
+  sleep 1
+  reached "session unlocked" 3 && fail "P3: a face opened the session of somebody who is not at the screen"
+  : > "$OUT/calls.txt"
+  come "$(id -u)"
+  wait_for "P3: the face reader does not listen for somebody who is back" verifying 1
+  gaze Finish sssb verify-match usable usable true
+  wait_for "P3: a face match did not unlock" reached "session unlocked" 3
+  echo "P3 pass: the readers follow who is at the screen"
   echo PASS
 '

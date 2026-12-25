@@ -1,6 +1,5 @@
 #include "editor.h"
 #include "languages.h"
-#include "lines.h"
 #include "prefs_window.h"
 #include "shortcuts.h"
 #include "syntax.h"
@@ -502,9 +501,15 @@ namespace editor {
     add("edit.next-occurrence","next-occurrence","Edit",[this]{
       if (auto* input=focusedField()) input->selectNext();
     });
-    add("edit.comment","comment","Edit",[this]{ changeLine(0); });
-    add("edit.up","move-up","Edit",[this]{ changeLine(-1); });
-    add("edit.down","move-down","Edit",[this]{ changeLine(1); });
+    add("edit.comment","comment","Edit",[this]{ changeLines(LineEdit::Comment); });
+    add("edit.up","move-up","Edit",[this]{ changeLines(LineEdit::MoveUp); });
+    add("edit.down","move-down","Edit",[this]{ changeLines(LineEdit::MoveDown); });
+    add("edit.duplicate","duplicate-lines","Edit",[this]{ changeLines(LineEdit::Duplicate); });
+    add("edit.delete-lines","delete-lines","Edit",[this]{ changeLines(LineEdit::Delete); });
+    add("edit.join","join-lines","Edit",[this]{ changeLines(LineEdit::Join); });
+    add("edit.indent","indent-lines","Edit",[this]{ changeLines(LineEdit::Indent); });
+    add("edit.outdent","outdent-lines","Edit",[this]{ changeLines(LineEdit::Outdent); });
+    add("edit.sort","sort-lines","Edit",[this]{ changeLines(LineEdit::Sort); });
     add("go.line","go-line","Go",[this]{ show(Panel::Quick,":"); });
     add("go.quick","quick-open","Go",[this]{ show(Panel::Quick); },false);
     add("go.commands","palette","Go",[this]{ show(Panel::Commands); },false);
@@ -520,12 +525,13 @@ namespace editor {
     },false);
   }
 
-  void Editor::changeLine(int direction) {
+  void Editor::changeLines(LineEdit edit) {
     remember();
     auto t = m_session->active();
     if (!t || t->readOnly) return;
     const auto& language=languageNamed(t->language);
-    if (editLine(*t->buffer,t->activeView(),direction,language.commentOpen,language.commentClose)) {
+    const auto level=indentText(t->indent);
+    if (editLines(*t->buffer,t->activeView(),edit,{.open=language.commentOpen,.close=language.commentClose,.indent=level})) {
       t->activeViewport().reset();
       t->rebasePeer();
       m_session->edit(t);
@@ -657,7 +663,9 @@ namespace editor {
       clearMarks();
       return;
     }
-    m_markDelay.start(kTypingPause,[this,select] {
+    const auto shown=m_session ? m_session->active() : Tab{};
+    const auto caret=select && shown ? std::optional(shown->activeView()) : std::nullopt;
+    m_markDelay.start(kTypingPause,[this,caret] {
       const auto page=m_session ? m_session->active() : Tab{};
       const auto spec=pattern();
       if (!page || !spec || !finding()) return;
@@ -665,7 +673,7 @@ namespace editor {
       const auto token=std::make_shared<int>(0);
       m_marking=token;
       BlockingPool::instance().run<Outcome>(token,
-          [text=page->buffer->text(),spec=*spec,select,origin=m_findOrigin,alive=std::weak_ptr<int>(token)] {
+          [text=page->buffer->text(),spec=*spec,select=caret.has_value(),origin=m_findOrigin,alive=std::weak_ptr<int>(token)] {
             const Stop stop=[&alive] { return alive.expired(); };
             Outcome out{.all=findAll(text,spec,kMaxMarks,stop),.first=std::nullopt,.marks={}};
             const auto& ranges=out.all.ranges;
@@ -677,7 +685,7 @@ namespace editor {
             else if (const auto hit=findNext(text,spec,{origin,origin},false,true,stop); hit.state==Found::Hit) out.first=hit.range;
             return out;
           },
-          [this,page,revision=page->buffer->revision(),alive=std::weak_ptr<int>(token)](Outcome out) {
+          [this,page,caret,revision=page->buffer->revision(),alive=std::weak_ptr<int>(token)](Outcome out) {
             if (!m_marking || alive.lock()!=m_marking) return;
             m_marking.reset();
             if (!m_window || !m_primary || m_session->active()!=page || out.all.state==Found::Stopped) return;
@@ -685,7 +693,8 @@ namespace editor {
             const bool more=out.all.ranges.size()>kMaxMarks;
             if (more) out.all.ranges.resize(kMaxMarks);
             m_marks=Marks{page->buffer,revision,std::move(out.all.ranges),std::move(out.marks),more,out.all.state};
-            if (out.first && page->activeView()!=*out.first) {
+            // A caret that was put somewhere else meanwhile stays there.
+            if (out.first && page->activeView()==caret && page->activeView()!=*out.first) {
               page->activeView()=*out.first;
               page->activeViewport().reset();
               showView(m_second && page->secondary);

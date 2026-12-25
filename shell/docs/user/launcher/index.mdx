@@ -19,14 +19,14 @@ Configure the layout under **Settings → Desktop → Launcher**, or in your con
 ```toml
 [shell.launcher]
 layout = "full"
-width = 760
-default_view = "recent"
+width = 780
+default_view = "all"
 categories = true
 app_grid = false
 track_usage = true
 ```
 
-`width`, `default_view`, and the shortcut toggle apply to the Full layout; `categories` applies to the Simple layout. `width` sets the panel width from 560 to 1100 pixels. At narrower widths, the view tabs use icons with full-name tooltips so the navigation stays on one row. `default_view` accepts `recent`, `pinned`, `all`, or `categories`; when a conditional view is unavailable, the launcher opens All. **All** stays flat, while **Categories** adds a second row for switching between desktop-entry categories. Hover a view or category tab to see its full name. `app_grid` switches grid-capable results between rows and an icon grid. Applications, Emoji, Wallpaper, Session, and the provider overview support both layouts. Calculator, Windows, and Panels use rows to keep their text visible. The grid toggle is hidden for list-only providers and when icons are disabled. Global search uses rows if any visible result comes from a list-only provider.
+`width`, `default_view`, and the shortcut toggle apply to the Full layout; `categories` applies to the Simple layout. `width` sets the panel width from 560 to 1100 pixels. `default_view` is what the list of apps shows first: `all`, `recent`, `pinned`, or `categories` for the first category from A to Z. When there is nothing in it yet, the list opens with All. `app_grid` switches grid-capable results between rows and an icon grid. Applications, Emoji, Wallpaper, Session, and the provider overview support both layouts. Calculator, Windows, and Panels use rows to keep their text visible. The grid toggle is hidden for list-only providers and when icons are disabled. Global search uses rows if any visible result comes from a list-only provider.
 
 In the Full layout, the view tabs sit on the left, with buttons on the right to toggle usage-based ordering and grid view. The grid/list button shows the layout it will switch to: a list icon while grid view is active, and a grid icon while list view is active. The ordering button also shows the ordering it will switch to: an alphabetical icon while frequency sorting is active, and a frequency icon while default ordering is active. Turning usage ordering off keeps recording frequency and recent launches. The selected result stays visible when you change ordering. The ordering button appears for All, Categories, and search results while `track_usage` is enabled. It is hidden for Recent, Pinned, Providers, and session actions, where changing the order does not apply. The ordering and grid buttons change the same persistent options shown under **Settings → Desktop → Launcher**.
 
@@ -199,6 +199,23 @@ echo "$1" >> ~/notes.txt
 ```
 
 A script that fails shows what it wrote to standard error. A file that everybody may write, or that belongs to another user, is left out. **Ctrl+K** edits a script, and gives it a nickname or a key.
+
+### Snippets
+
+Text you paste often, such as an address, a signature or a standard reply, under a short name. Type the name and press **Enter**: the text goes into the app you were in.
+
+- **Save one**: copy the text, type `/snip ` and a new name, and press **Enter**. The row below it opens an empty one in the text editor. Text you copied earlier is saved from the clipboard history with **Ctrl+K → Save as Snippet…**.
+- **See them**: `/snip ` lists them all, and also finds words inside them. The preview shows the whole text, with today's date and the time in place, and `[copied text]` where the text you copied last goes, which may be a password. On **New Snippet** it lists what you can write.
+- **Change one**: **Ctrl+K** edits or copies it, moves it to the trash, and gives it a nickname or a key of its own. The key pastes it without opening search.
+- **Prefix**: `/snip ` (also available globally, by name).
+
+| In the text | What it becomes |
+| ----------- | --------------- |
+| `{date}` | Today's date, as your region writes it |
+| `{time}` | The time, as your clock shows it |
+| `{clipboard}` | The text you copied last. A snippet you pasted since does not count, so the same one works again and again |
+
+Each snippet is a text file in `~/.config/andromeda/shell/snippets`, named after the snippet, and only you can read it. A snippet with `{clipboard}` stays out of the clipboard history once it is filled in, because what you copied may be a password.
 
 ### Web addresses and quicklinks
 

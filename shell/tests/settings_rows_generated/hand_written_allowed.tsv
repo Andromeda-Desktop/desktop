@@ -80,7 +80,11 @@ power	shell.session.actions	session action list control
 security	lockscreen.transition	transition picker control
 security	lockscreen.wallpaper	image browse with a fallback folder from the wallpaper config
 shell	shell.avatar_path	value comes from the environment, not the config
+wallpaper	wallpaper.automation.day	picture for a part of the day, browsed as a file
+wallpaper	wallpaper.automation.evening	picture for a part of the day, browsed as a file
 wallpaper	wallpaper.automation.interval_seconds	named durations as choices
+wallpaper	wallpaper.automation.morning	picture for a part of the day, browsed as a file
+wallpaper	wallpaper.automation.night	picture for a part of the day, browsed as a file
 wallpaper	wallpaper.directory	placeholder is the runtime pictures folder
 wallpaper	wallpaper.monitor.DP-1.directory	per-monitor row titled with the connector name
 wallpaper	wallpaper.monitor.DP-1.directory_dark	per-monitor row titled with the connector name

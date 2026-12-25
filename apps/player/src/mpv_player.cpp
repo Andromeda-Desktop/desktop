@@ -393,6 +393,10 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       clearSeekState();
       changed = true;
       break;
+    case MPV_EVENT_HOOK:
+      startWhereLeft();
+      m_lib->hookContinue(m_mpv, static_cast<const mpv_event_hook*>(event->data)->id); // mpv waits for it
+      break;
     case MPV_EVENT_START_FILE:
       clearSeekState();
       m_state.media.advance();
@@ -793,6 +797,7 @@ bool MpvPlayer::load(const std::string& path, double startSeconds, LoadMode mode
     return false;
   }
   clearSeekState();
+  m_startOf = nullptr;
   m_state.eof = false;
   m_lib->setPropertyString(m_mpv, kPlaylistStart, "auto"); // the file may be a playlist
   m_state.shuffled = false;
@@ -835,18 +840,42 @@ bool MpvPlayer::append(const std::string& path, double startSeconds) {
 }
 
 void MpvPlayer::surround(const std::vector<std::string>& before, const std::vector<std::string>& after,
-                         const std::function<double(const std::string&)>& start) {
+                         std::function<double(const std::string&)> start) {
+  if (m_mpv == nullptr) {
+    return;
+  }
+  m_startOf = std::move(start);
+  if (!m_startHook) {
+    const int err = m_lib->hookAdd(m_mpv, 0, "on_load", 0);
+    m_startHook = err >= 0;
+    if (!m_startHook) {
+      kLog.warn("mpv_hook_add: {}", m_lib->errorString(err));
+    }
+  }
   std::size_t count = 1; // the one playing
   for (const std::string& path : after) {
-    count += append(path, start(path)) ? 1 : 0;
+    count += append(path) ? 1 : 0;
   }
   std::size_t place = 0;
   for (const std::string& path : before) {
-    if (append(path, start(path))) {
+    if (append(path)) {
       const std::string from = std::to_string(count++);
       const std::string to = std::to_string(place++);
       command({"playlist-move", from.c_str(), to.c_str()});
     }
+  }
+}
+
+void MpvPlayer::startWhereLeft() {
+  char* path = nullptr;
+  if (!m_startOf || m_lib->getProperty(m_mpv, "path", MPV_FORMAT_STRING, &path) < 0 || path == nullptr) {
+    return;
+  }
+  const double start = m_startOf(path);
+  m_lib->free(path);
+  const std::string value = start > 0.0 ? std::format("{:.3f}", start) : "none";
+  if (const int err = m_lib->setPropertyString(m_mpv, "file-local-options/start", value.c_str()); err < 0) {
+    kLog.warn("mpv start: {}", m_lib->errorString(err));
   }
 }
 

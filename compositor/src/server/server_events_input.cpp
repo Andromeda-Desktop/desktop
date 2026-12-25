@@ -599,8 +599,15 @@ namespace andromeda {
 
   std::vector<InputDeviceInfo> Server::inputDevices() const {
     std::vector<InputDeviceInfo> devices;
-    const auto add = [&devices](wlr_input_device* device, uint32_t kind) {
-      if (device != nullptr && wlr_input_device_is_libinput(device) && device->name != nullptr) {
+    const auto add = [&](wlr_input_device* device, uint32_t kind) {
+      bool physical = device != nullptr && wlr_input_device_is_libinput(device);
+#ifdef ANDROMEDA_TEST_IPC
+      physical = physical
+          || (m_touchForTest != nullptr && device == &m_touchForTest->base)
+          || (m_mouseForTest != nullptr && device == &m_mouseForTest->base)
+          || (m_touchpadForTest != nullptr && device == &m_touchpadForTest->base);
+#endif
+      if (physical && device->name != nullptr) {
         devices.push_back({.name = device->name, .kind = kind});
       }
     };
@@ -608,9 +615,15 @@ namespace andromeda {
       add(&keyboard->wlr()->base, DSK_SETTINGS_MANAGER_V1_KIND_KEYBOARD);
     }
     for (const auto& pointer : m_pointers) {
+      if (touchscreensOwn(pointer->device)) {
+        continue;
+      }
       libinput_device* handle =
           wlr_input_device_is_libinput(pointer->device) ? wlr_libinput_get_device_handle(pointer->device) : nullptr;
-      const bool touchpad = handle != nullptr && libinput_device_config_tap_get_finger_count(handle) > 0;
+      bool touchpad = handle != nullptr && libinput_device_config_tap_get_finger_count(handle) > 0;
+#ifdef ANDROMEDA_TEST_IPC
+      touchpad = touchpad || (m_touchpadForTest != nullptr && pointer->device == &m_touchpadForTest->base);
+#endif
       add(pointer->device, touchpad ? DSK_SETTINGS_MANAGER_V1_KIND_TOUCHPAD : DSK_SETTINGS_MANAGER_V1_KIND_MOUSE);
     }
     for (const auto& touch : m_touchDevices) {
@@ -623,6 +636,7 @@ namespace andromeda {
   }
 
   void Server::inputDevicesChanged() {
+    applyTouchConfigs(); // the last mouse or touchpad may have come or gone
     if (m_desktopSettingsManager != nullptr) {
       m_desktopSettingsManager->devicesChanged();
     }
@@ -778,6 +792,8 @@ namespace andromeda {
 
   namespace {
     constexpr wlr_touch_impl kTouchForTestImpl{.name = "harness touchscreen"};
+    constexpr wlr_pointer_impl kMouseForTestImpl{.name = "harness mouse"};
+    constexpr wlr_pointer_impl kTouchpadForTestImpl{.name = "harness touchpad"};
   } // namespace
 
   void Server::TouchForTestDeleter::operator()(wlr_touch* touch) const {
@@ -785,12 +801,58 @@ namespace andromeda {
     delete touch;
   }
 
-  void Server::injectTouchForTest(bool down, double x, double y) {
-    if (m_touchForTest == nullptr) {
+  void Server::MouseForTestDeleter::operator()(wlr_pointer* pointer) const {
+    wlr_pointer_finish(pointer);
+    delete pointer;
+  }
+
+  void Server::connectTouchForTest(bool connected) {
+    if (connected == (m_touchForTest != nullptr)) {
+      return;
+    }
+    m_touchForTest.reset();
+    if (connected) {
       m_touchForTest.reset(new wlr_touch{});
       wlr_touch_init(m_touchForTest.get(), &kTouchForTestImpl, "harness touchscreen");
       wl_signal_emit_mutable(&m_backend->events.new_input, &m_touchForTest->base);
     }
+  }
+
+  void Server::connectMouseForTest(bool connected) {
+    if (connected == (m_mouseForTest != nullptr)) {
+      return;
+    }
+    m_mouseForTest.reset();
+    if (connected) {
+      m_mouseForTest.reset(new wlr_pointer{});
+      wlr_pointer_init(m_mouseForTest.get(), &kMouseForTestImpl, "harness mouse");
+      wl_signal_emit_mutable(&m_backend->events.new_input, &m_mouseForTest->base);
+    }
+  }
+
+  void Server::connectTouchpadForTest(bool connected) {
+    if (connected == (m_touchpadForTest != nullptr)) {
+      return;
+    }
+    m_touchpadForTest.reset();
+    if (connected) {
+      m_touchpadForTest.reset(new wlr_pointer{});
+      wlr_pointer_init(m_touchpadForTest.get(), &kTouchpadForTestImpl, "harness touchpad");
+      wl_signal_emit_mutable(&m_backend->events.new_input, &m_touchpadForTest->base);
+    }
+  }
+
+  bool Server::tapForTest(double x, double y) {
+    if (m_touchForTest == nullptr) {
+      return false;
+    }
+    injectTouchForTest(true, x, y);
+    injectTouchForTest(false, x, y);
+    return true;
+  }
+
+  void Server::injectTouchForTest(bool down, double x, double y) {
+    connectTouchForTest(true);
     wlr_touch* touch = m_touchForTest.get();
     const auto now = static_cast<uint32_t>(
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
@@ -1170,6 +1232,40 @@ namespace andromeda {
     remapTablets();
   }
 
+  bool Server::touchscreensOwn(wlr_input_device* pointer) const {
+    libinput_device* handle = wlr_input_device_is_libinput(pointer) ? wlr_libinput_get_device_handle(pointer) : nullptr;
+    return handle != nullptr && std::ranges::any_of(m_touchDevices, [handle](const auto& touch) {
+      libinput_device* screen =
+          wlr_input_device_is_libinput(touch->device) ? wlr_libinput_get_device_handle(touch->device) : nullptr;
+      return screen != nullptr && libinput_device_get_device_group(screen) == libinput_device_get_device_group(handle);
+    });
+  }
+
+  bool Server::pointerSwitchedOn(wlr_input_device* pointer) const {
+#ifdef ANDROMEDA_TEST_IPC
+    if (m_touchpadForTest != nullptr && pointer == &m_touchpadForTest->base) {
+      return config().input.touchpad.enabled;
+    }
+#endif
+    // The device's own state rather than the settings: one that cannot be switched off still works.
+    libinput_device* handle = wlr_input_device_is_libinput(pointer) ? wlr_libinput_get_device_handle(pointer) : nullptr;
+    return handle == nullptr
+        || (libinput_device_config_send_events_get_mode(handle) & LIBINPUT_CONFIG_SEND_EVENTS_DISABLED) == 0;
+  }
+
+  bool Server::touchOn() const {
+    // A folded 2-in-1 has its keyboard and touchpad behind the screen, where libinput silences them.
+    return config().input.touch.enabled || m_tabletUse || std::ranges::none_of(m_pointers, [this](const auto& pointer) {
+      return pointerSwitchedOn(pointer->device) && !touchscreensOwn(pointer->device);
+    });
+  }
+
+  void Server::applyTouchConfigs() {
+    for (const auto& touch : m_touchDevices) {
+      applyTouchConfig(*touch);
+    }
+  }
+
   void Server::applyTouchConfig(TouchDevice& touch) {
     if (wlr_input_device_is_libinput(touch.device) == 0) {
       kLog.debug("input: touch device '{}' is not a libinput device; touch settings skipped", deviceName(touch.device));
@@ -1179,13 +1275,11 @@ namespace andromeda {
     if (libinputDevice == nullptr) {
       return;
     }
-    const Config::Input::Touch& cfg = config().input.touch;
+    // A touchscreen libinput cannot switch off stays silent all the same: the cursor drops its touches.
     if ((libinput_device_config_send_events_get_modes(libinputDevice) & LIBINPUT_CONFIG_SEND_EVENTS_DISABLED) != 0) {
       libinput_device_config_send_events_set_mode(
-          libinputDevice, cfg.enabled ? LIBINPUT_CONFIG_SEND_EVENTS_ENABLED : LIBINPUT_CONFIG_SEND_EVENTS_DISABLED
+          libinputDevice, touchOn() ? LIBINPUT_CONFIG_SEND_EVENTS_ENABLED : LIBINPUT_CONFIG_SEND_EVENTS_DISABLED
       );
-    } else if (!cfg.enabled) {
-      kLog.warn("input: '{}' cannot be disabled", deviceName(touch.device));
     }
   }
 

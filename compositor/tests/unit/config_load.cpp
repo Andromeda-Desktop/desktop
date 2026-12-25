@@ -1718,7 +1718,7 @@ scale = 2.0
   CHECK(containsDiagnostic(store, "duplicate output section"));
 }
 
-ANDROMEDA_TEST(outputVrrPolicyLoadsAndDefaultsDisabled) {
+ANDROMEDA_TEST(outputVrrPolicyLoadsAndDefaultsToGames) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
   store.setRootPath(file.path(), true);
@@ -1736,18 +1736,26 @@ ANDROMEDA_TEST(outputVrrPolicyLoadsAndDefaultsDisabled) {
   CHECK(store.reload().success);
   CHECK(store.config().outputs[0].vrr == VrrMode::FullscreenAny);
 
+  file.write("[output.DP-1]\nvrr = \"games\"\n");
+  CHECK(store.reload().success);
+  CHECK(store.config().outputs[0].vrr == VrrMode::Games);
+
+  file.write("[output.DP-1]\nenabled = true\n");
+  CHECK(store.reload().success);
+  CHECK(store.config().outputs[0].vrr == VrrMode::Games);
+
   file.write("[output.DP-1]\nvrr = \"disabled\"\n");
   CHECK(store.reload().success);
   CHECK(store.config().outputs[0].vrr == VrrMode::Disabled);
 
   file.write("[output.DP-1]\nvrr = \"sometimes\"\n");
   CHECK(store.reload().success);
-  CHECK(store.config().outputs[0].vrr == VrrMode::Disabled);
+  CHECK(store.config().outputs[0].vrr == VrrMode::Games);
   CHECK(containsDiagnostic(store, "ignoring output.DP-1.vrr"));
 
   file.write("[output.DP-1]\n");
   CHECK(store.reload().success);
-  CHECK(store.config().outputs[0].vrr == VrrMode::Disabled);
+  CHECK(store.config().outputs[0].vrr == VrrMode::Games);
 }
 
 ANDROMEDA_TEST(outputTearingPermissionLoadsAndDefaultsDisabled) {
@@ -3162,6 +3170,7 @@ ANDROMEDA_TEST(hardwareCursorCanBeDisabled) {
 hardware_cursor = false
 follows_focus = true
 hide_when_typing = true
+shake_to_find = false
 )");
 
   ConfigStore& store = andromeda::configStore();
@@ -3172,6 +3181,8 @@ hide_when_typing = true
   CHECK(!store.config().input.cursor.hardwareCursor);
   CHECK(store.config().input.cursor.followsFocus);
   CHECK(store.config().input.cursor.hideWhenTyping);
+  CHECK(!store.config().input.cursor.shakeToFind);
+  CHECK(!containsDiagnostic(store, "unknown key input.cursor.shake_to_find"));
   CHECK(!containsDiagnostic(store, "unknown key input.cursor.hardware_cursor"));
   CHECK(!containsDiagnostic(store, "unknown key input.cursor.follows_focus"));
   CHECK(!containsDiagnostic(store, "unknown key input.cursor.hide_when_typing"));

@@ -50,6 +50,8 @@ public:
   /// Apply locked timeouts without resuming completed actions or resetting unchanged timers.
   void setSessionLocked(bool locked);
   [[nodiscard]] bool sessionLocked() const noexcept { return m_sessionLocked; }
+  /// Somebody else is at the screen (switch user): nothing here may dim, lock or suspend their computer.
+  void setAway(bool away);
   /// Behaviors with `power = battery` or `ac` run only on that source.
   void setOnBattery(bool onBattery);
   /// Seconds the compositor has reported session-idle (1s heartbeat notification); 0 when active or an app inhibits.
@@ -148,4 +150,5 @@ private:
   bool m_caffeine = false;
   bool m_sessionLocked = false;
   bool m_onBattery = false;
+  bool m_away = false;
 };

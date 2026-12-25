@@ -802,6 +802,12 @@ ANDROMEDA_TEST(payloadAlternativeMatchesTheDeclaredArgKind) {
     case ActionArgKind::WindowMoveBy:
       input += ":1/1";
       break;
+    case ActionArgKind::WindowAside:
+      input += ":10/20/300/200/abc";
+      break;
+    case ActionArgKind::FrameLimit:
+      input += ":60/abc";
+      break;
     }
     CHECK(parseAction(input, bind));
 
@@ -869,6 +875,12 @@ ANDROMEDA_TEST(payloadAlternativeMatchesTheDeclaredArgKind) {
       break;
     case ActionArgKind::WindowMoveBy:
       CHECK(andromeda::payloadIf<andromeda::WindowMoveByArg>(bind) != nullptr);
+      break;
+    case ActionArgKind::WindowAside:
+      CHECK(andromeda::payloadIf<andromeda::WindowAsideArg>(bind) != nullptr);
+      break;
+    case ActionArgKind::FrameLimit:
+      CHECK(andromeda::payloadIf<andromeda::FrameLimitArg>(bind) != nullptr);
       break;
     }
   }
@@ -949,6 +961,12 @@ ANDROMEDA_TEST(everyActionSpecRoundTripsThroughParseAction) {
     case ActionArgKind::WindowMoveBy:
       input += ":1/1";
       break;
+    case ActionArgKind::WindowAside:
+      input += ":10/20/300/200/abc";
+      break;
+    case ActionArgKind::FrameLimit:
+      input += ":60/abc";
+      break;
     }
     if (!parseAction(input, bind)) {
       CHECK(parseAction(input, bind));
@@ -1027,6 +1045,18 @@ ANDROMEDA_TEST(shelfPeriodDefaults) {
       const auto* arg = std::get_if<andromeda::SpawnArg>(&it->payload);
       CHECK(arg && arg->command == (mods ? "panel-toggle launcher /emo" : "panel-toggle shelf"));
     }
+  }
+}
+
+ANDROMEDA_TEST(reportSaveDefault) {
+  const auto binds = andromeda::defaultKeybinds();
+  const auto it = std::ranges::find_if(binds, [](const Keybind& b) {
+    return b.useMod && b.keysym == XKB_KEY_b && b.modifiers == WLR_MODIFIER_ALT;
+  });
+  CHECK(it != binds.end());
+  if (it != binds.end()) {
+    const auto* arg = std::get_if<andromeda::SpawnArg>(&it->payload);
+    CHECK(it->action == KeybindAction::Shell && !it->repeat && arg != nullptr && arg->command == "report-save");
   }
 }
 
@@ -1128,6 +1158,10 @@ ANDROMEDA_TEST(everyAdvertisedActionParsesWithItsDeclaredArgument) {
       return ":center/1/1";
     case ActionArgKind::WindowMoveBy:
       return ":1/1";
+    case ActionArgKind::WindowAside:
+      return ":10/20/300/200";
+    case ActionArgKind::FrameLimit:
+      return ":60";
     }
     return {};
   };
@@ -1184,6 +1218,10 @@ ANDROMEDA_TEST(everyAdvertisedActionParsesWithItsDeclaredArgument) {
       return "<anchor>/<x>/<y>[/<window-id>]";
     case ActionArgKind::WindowMoveBy:
       return "<delta-x>/<delta-y>[/<window-id>]";
+    case ActionArgKind::WindowAside:
+      return "<x>/<y>/<width>/<height>|off[/<window-id>]";
+    case ActionArgKind::FrameLimit:
+      return "<fps|off|rule>[/<window-id>]";
     }
     return "";
   };
@@ -1403,6 +1441,41 @@ ANDROMEDA_TEST(parsesFloatingSnapActions) {
   CHECK(!parseAction("window-snap:top-left", bind));
   CHECK(!parseAction("window-snap", bind));
   CHECK(!parseAction("window-unsnap:left", bind));
+}
+
+ANDROMEDA_TEST(windowSetAsideTakesABoxOrOff) {
+  Keybind bind;
+  const auto aside = [&] { return andromeda::payloadIf<andromeda::WindowAsideArg>(bind); };
+  CHECK(parseAction("window-set-aside:221/95/838/471/abc", bind));
+  CHECK(aside() != nullptr && aside()->x == 221 && aside()->y == 95 && aside()->width == 838 && aside()->height == 471);
+  CHECK(aside()->id == "abc");
+  CHECK_EQ(andromeda::formatAction(bind), std::string("window-set-aside:221/95/838/471/abc"));
+  CHECK(parseAction("window-set-aside:off", bind));
+  CHECK(aside() != nullptr && aside()->width == 0 && aside()->id.empty());
+  CHECK(parseAction("window-set-aside:off/abc", bind));
+  CHECK_EQ(andromeda::formatAction(bind), std::string("window-set-aside:off/abc"));
+  for (const char* wrong : {"window-set-aside", "window-set-aside:", "window-set-aside:off/", "window-set-aside:1/2/3",
+                            "window-set-aside:1/2/0/4", "window-set-aside:1/2/3/-4", "window-set-aside:a/b/c/d"}) {
+    CHECK(!parseAction(wrong, bind));
+  }
+}
+
+ANDROMEDA_TEST(windowFrameLimitTakesARateOffOrTheRule) {
+  Keybind bind;
+  const auto limit = [&] { return andromeda::payloadIf<andromeda::FrameLimitArg>(bind); };
+  CHECK(parseAction("window-frame-limit:59.94", bind));
+  CHECK(limit() != nullptr && limit()->framesPerSecond == 59.94 && limit()->id.empty());
+  CHECK_EQ(andromeda::formatAction(bind), std::string("window-frame-limit:59.94"));
+  CHECK(parseAction("window-frame-limit:off/abc", bind));
+  CHECK(limit() != nullptr && limit()->framesPerSecond == 0.0 && limit()->id == "abc");
+  CHECK_EQ(andromeda::formatAction(bind), std::string("window-frame-limit:off/abc"));
+  CHECK(parseAction("window-frame-limit:rule", bind));
+  CHECK(limit() != nullptr && !limit()->framesPerSecond);
+  for (const char* wrong : {"window-frame-limit", "window-frame-limit:", "window-frame-limit:0", "window-frame-limit:5",
+                            "window-frame-limit:-60", "window-frame-limit:nan", "window-frame-limit:60fps",
+                            "window-frame-limit:60/"}) {
+    CHECK(!parseAction(wrong, bind));
+  }
 }
 
 int main() { return RUN_TESTS(); }

@@ -1422,6 +1422,7 @@ void LibraryPane::drag(float sceneY) {
   Node::mapToScene(this, 0.0F, 0.0F, x, top);
   const float y = sceneY - top;
   ScrollView& scroll = m_list->scrollView();
+  const float pad = scroll.viewportPaddingV(); // the rows start below it
   const float row = rowHeight();
   // Near an end of the page it goes on, half a row for each motion.
   if (y < row && scroll.scrollOffset() > 0.0F) {
@@ -1429,7 +1430,7 @@ void LibraryPane::drag(float sceneY) {
   } else if (y > height() - row) {
     scroll.setScrollOffset(scroll.scrollOffset() + row / 2.0F);
   }
-  const float place = std::round((y + scroll.scrollOffset() - itemTop(0)) / row);
+  const float place = std::round((y - pad + scroll.scrollOffset() - itemTop(0)) / row);
   m_drag->to = static_cast<std::size_t>(std::clamp(place, 0.0F, static_cast<float>(m_rows.size())));
   if (m_dropLine == nullptr) {
     m_dropLine = static_cast<Box*>(addChild(ui::box({.fill = colorSpecFromRole(ColorRole::Accent), .radius = m_scale})));
@@ -1438,7 +1439,7 @@ void LibraryPane::drag(float sceneY) {
   const float inset = textLine(m_scale);
   const float thick = 2.0F * m_scale;
   m_dropLine->setSize(std::max(0.0F, width() - 2.0F * inset), thick);
-  m_dropLine->setPosition(inset, std::round(itemTop(*m_drag->to) - scroll.scrollOffset() - thick / 2.0F));
+  m_dropLine->setPosition(inset, std::round(pad + itemTop(*m_drag->to) - scroll.scrollOffset() - thick / 2.0F));
   m_dropLine->setVisible(true);
   markPaintDirty();
 }

@@ -132,9 +132,7 @@ namespace andromeda {
       for (const auto& tablet : m_tabletDevices) {
         applyTabletConfig(*tablet);
       }
-      for (const auto& touch : m_touchDevices) {
-        applyTouchConfig(*touch);
-      }
+      applyTouchConfigs();
       for (const auto& pad : m_tabletPads) {
         applyTabletPadConfig(*pad);
       }
@@ -425,6 +423,7 @@ namespace andromeda {
         m_overview->forceClose();
       }
       applyConfig(result.effects);
+      updateGame();
       if (result.effects.overview == ConfigEffects::Overview::Look) {
         m_overview->refreshLook();
       }
@@ -448,8 +447,29 @@ namespace andromeda {
       );
     }
     showConfigDiagnostics();
-    if (m_configWatcher != nullptr) {
-      m_configWatcher->watch(configWatchPaths());
+    watchFiles();
+  }
+
+  void Server::watchFiles() {
+    if (m_configWatcher == nullptr) {
+      return;
+    }
+    std::vector<std::filesystem::path> files = configWatchPaths();
+    for (const OutputRule& rule : config().outputs) {
+      if (rule.colorProfile.starts_with('/')) {
+        files.emplace_back(rule.colorProfile);
+      }
+    }
+    m_configWatcher->watch(files);
+  }
+
+  void Server::refreshColorProfiles() {
+    bool changed = false;
+    for (const auto& output : m_outputs) {
+      changed = output->applyColorProfileConfig() || changed;
+    }
+    if (changed && m_desktopOutputManager != nullptr) {
+      m_desktopOutputManager->propertiesChanged();
     }
   }
 

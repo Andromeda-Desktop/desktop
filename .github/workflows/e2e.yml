@@ -28,6 +28,13 @@ jobs:
           # The runner's Azure kernel ships udmabuf only in its extra modules.
           sudo modprobe udmabuf 2> /dev/null || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null && sudo modprobe udmabuf; }
           sudo chmod 666 /dev/udmabuf
+      # A display that exists only in the kernel, with a real 60 Hz vblank. Without it late_latch.sh skips.
+      - name: vkms
+        continue-on-error: true
+        run: |
+          sudo modprobe vkms 2> /dev/null || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null && sudo modprobe vkms; }
+          sudo chmod 666 /dev/dri/card*
+          ls -l /dev/dri /sys/class/drm
       - name: E2E
         env:
           NAMES: ${{ inputs.names }}

@@ -1,4 +1,5 @@
 #include "config/config.h"
+#include "config/frame_limits.h"
 #include "config/resolve.h"
 #include "config/store.h"
 #include "core/log.h"
@@ -12,6 +13,7 @@
 #include "scene/surface_blur.h"
 #include "server/ipc.h"
 #include "server/server.h"
+#include "view/game_identity.h"
 #include "view/size_hints.h"
 #include "view/view.h"
 #include "view/view_internal.h"
@@ -329,6 +331,11 @@ namespace andromeda {
     m_aloneOpeningSeed = AloneSeed::None;
   }
 
+  double View::frameLimit() {
+    const double limit = m_frameLimit.value_or(resolvedRules().frameLimit.value_or(0.0));
+    return limit > 0.0 ? std::max(limit, kLeastFrameLimit) : 0.0;
+  }
+
   bool View::confinePointer() { return resolvedRules().confinePointer.value_or(false); }
 
   double View::touchpadScrollFactor() { return resolvedRules().touchpadScrollFactor.value_or(1.0); }
@@ -336,6 +343,22 @@ namespace andromeda {
   bool View::allowsShortcutsInhibit() { return resolvedRules().allowShortcutsInhibit.value_or(true); }
 
   std::optional<bool> View::tearingRuleOverride() { return resolvedRules().allowTearing; }
+
+  bool View::game() {
+    const std::string id = appId() != nullptr ? appId() : "";
+    if (m_gameAppId != id) {
+      m_gameAppId = id;
+      m_launchedAsGame = processLaunchedAsGame(pid());
+      m_desktopEntryGame = desktopEntryIsGame(id);
+    }
+    return isGame({
+        .rule = resolvedRules().game,
+        .contentTypeGame = m_contentType == ContentType::Game,
+        .appId = id,
+        .launchedAsGame = m_launchedAsGame,
+        .desktopEntryGame = m_desktopEntryGame,
+    });
+  }
 
   void View::applyWindowRules() {
     if (!mapped()) {

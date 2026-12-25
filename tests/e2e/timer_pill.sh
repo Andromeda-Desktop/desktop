@@ -42,38 +42,38 @@ HELPERS='
 with_noctalia "$HELPERS"'
   expect "Review\|" "an event at hand"
   msg timer-start 10 Tea > /dev/null
-  expect ",Tea\|(10:00|9:5[0-9])\|player-pause$" "a timer, over the event at hand"
+  expect "Tea\|(10:00|9:5[0-9])\|player-pause$" "a timer, over the event at hand"
   settle_shell; grim -g "320,0 640x48" "$OUT/running.png"
 
   # Another running thing waits behind it, and one that ends sooner takes the words.
   notify-send -p -t 0 -a Backup -h boolean:x-andromeda-resident:true -A resume=Resume Photos "81 left" > "$OUT/job.txt" &
   sleep 1
-  expect ",Tea\|[0-9:]+\|player-pause$" "a paused job beside the timer"
+  expect "Tea\|[0-9:]+\|player-pause$" "a paused job beside the timer"
   gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \
     --method org.freedesktop.Notifications.CloseNotification "$(head -n 1 "$OUT/job.txt")" > /dev/null
   msg timer-start 5 Eggs > /dev/null
-  expect ",Eggs\|(5:00|4:5[0-9])\|player-pause$" "two timers"
+  expect "Eggs\|(5:00|4:5[0-9])\|player-pause$" "two timers"
   away; sleep 2; settle_shell; grim -g "320,0 640x48" "$OUT/two.png"
 
   # Its button pauses the one it names, which stays a moment; then the other is the next to end.
   press 872 24
-  expect ",Eggs\|[0-9:]+\|player-play$" "a pause of the first, still there"
-  expect ",Tea\|[0-9:]+\|player-pause$" "a pause of the first"
+  expect "Eggs\|[0-9:]+\|player-play$" "a pause of the first, still there"
+  expect "Tea\|[0-9:]+\|player-pause$" "a pause of the first"
   msg timer-stop "$(id Eggs)" > /dev/null
   press 872 24
-  expect ",Tea\|[0-9:]+\|player-play$" "a pause"
+  expect "Tea\|[0-9:]+\|player-play$" "a pause"
   away; settle_shell; grim -g "320,0 640x48" "$OUT/paused.png"
   press 872 24
-  expect ",Tea\|[0-9:]+\|player-pause$" "it goes on"
+  expect "Tea\|[0-9:]+\|player-pause$" "it goes on"
 
   # The rest of the pill opens the card, and the keys work there.
   press 790 24
   poll_for 5 panel_is timer || fail "the pill does not open the timer card: $(msg panel-state)"
   away; settle_shell; sleep 1; grim "$OUT/card.png"
   key 57
-  expect ",Tea\|[0-9:]+\|player-play$" "Space in the card"
+  expect "Tea\|[0-9:]+\|player-play$" "Space in the card"
   key 57
-  expect ",Tea\|[0-9:]+\|player-pause$" "Space again"
+  expect "Tea\|[0-9:]+\|player-pause$" "Space again"
   key 111
   poll_for 5 no_timers || fail "Delete did not stop it"
   card_gone() { ! panel_is timer; }
@@ -82,7 +82,7 @@ with_noctalia "$HELPERS"'
 
   # Ended: it waits for an answer, and the button gives it.
   msg timer-start 1s Oven > /dev/null
-  expect ",Oven\|Done\|check$" "an ended timer"
+  expect "Oven\|Done\|check$" "an ended timer"
   msg timer-stop "$(id Oven)" > /dev/null
   poll_for 5 no_timers || fail "it was not stopped"
 '

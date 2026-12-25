@@ -2,6 +2,7 @@
 
 #include "core/blocking_pool.h"
 #include "dbus/network/inetwork_service.h"
+#include "dbus/network/openvpn_import.h"
 #include "i18n/i18n.h"
 #include "ui/dialogs/file_dialog.h"
 #include "util/secure_wipe.h"
@@ -193,24 +194,24 @@ namespace settings {
     m_byHand = {};
     m_problem.reset();
     m_sourceName.clear();
-    m_replacing.clear();
-    m_replacingName.clear();
+    m_replacing.reset();
     m_stage = Stage::Choose;
   }
 
   void VpnPage::dropDraft() {
     if (std::exchange(m_haveDraft, false)) {
-      vpn_read::discard(m_draft);
+      // A VPN that is being saved needs its certificates; addAnyway removes them when that fails.
+      if (!std::exchange(m_saving, false)) {
+        vpn_read::discard(m_draft);
+      }
       wipe(m_draft);
     }
   }
 
   void VpnPage::toStart() {
-    const std::string replacing = m_replacing;
-    const std::string name = m_replacingName;
+    auto replacing = m_replacing;
     leaveAdd();
-    m_replacing = replacing;
-    m_replacingName = name;
+    m_replacing = std::move(replacing);
     findFiles();
     m_host.changed();
   }
@@ -248,10 +249,15 @@ namespace settings {
       setStage(Stage::Choose);
       return;
     }
-    m_draft = std::move(*read);
+    review(std::move(*read));
+  }
+
+  void VpnPage::review(VpnDraft draft) {
+    m_draft = std::move(draft);
     m_haveDraft = true;
-    if (!m_replacingName.empty()) {
-      m_draft.name = m_replacingName;
+    if (m_replacing.has_value()) {
+      m_draft.name = m_replacing->name;
+      m_draft.turnOn = m_replacing->turnOn;
     }
     m_saveFailed = false;
     setStage(Stage::Review);
@@ -372,10 +378,7 @@ namespace settings {
     m_sourceName.clear();
     dropDraft();
     m_problem.reset();
-    m_draft = vpn_read::fromWireguard(std::move(*config), {});
-    m_haveDraft = true;
-    m_saveFailed = false;
-    setStage(Stage::Review);
+    review(vpn_read::fromWireguard(std::move(*config), {}));
   }
 
   std::string VpnPage::publicKey() const {
@@ -387,15 +390,14 @@ namespace settings {
     if (m_draft.name.find_first_not_of(' ') == std::string::npos) {
       return false;
     }
+    // Without a password it is asked at each connect.
     const auto* openvpn = std::get_if<OpenVpnDraft>(&m_draft.config);
-    return openvpn == nullptr
-        || !openvpn->asksSignIn
-        || (!openvpn->userName.empty() && (!openvpn->password.empty() || !openvpn->savePassword));
+    return openvpn == nullptr || !openvpn->asksSignIn || !openvpn->userName.empty();
   }
 
   void VpnPage::check() {
     VpnSetup* vpn = setup();
-    if (vpn == nullptr || !readyToCheck()) {
+    if (vpn == nullptr || m_saving || !readyToCheck()) {
       return;
     }
     m_saveFailed = false;
@@ -429,6 +431,9 @@ namespace settings {
   }
 
   void VpnPage::backToReview() {
+    if (m_saving) {
+      return;
+    }
     if (m_stage == Stage::Checking) {
       if (VpnSetup* vpn = setup(); vpn != nullptr) {
         vpn->cancelCheck();
@@ -438,19 +443,30 @@ namespace settings {
   }
 
   void VpnPage::addAnyway() {
-    if (VpnSetup* vpn = setup(); vpn != nullptr) {
-      vpn->addUnchecked(m_draft, [this, alive = std::weak_ptr<int>(m_alive)](bool success) {
-        if (alive.expired() || m_stage != Stage::Failed) {
-          return;
-        }
-        if (success) {
-          finish();
-        } else {
-          m_saveFailed = true;
-          m_host.changed();
-        }
-      });
+    VpnSetup* vpn = setup();
+    if (vpn == nullptr || m_saving) {
+      return;
     }
+    m_saving = true;
+    const std::string replaced = m_replacing.has_value() ? m_replacing->path : std::string{};
+    vpn->addUnchecked(
+        m_draft, [this, vpn, replaced, uuid = m_draft.uuid, alive = std::weak_ptr<int>(m_alive)](bool success) {
+          const bool here = !alive.expired() && m_haveDraft && m_draft.uuid == uuid;
+          if (here) {
+            m_saving = false;
+          }
+          if (here && success) {
+            finish();
+          } else if (here) {
+            m_saveFailed = true;
+            m_host.changed();
+          } else if (!success) {
+            openvpn_import::removeStored(uuid);
+          } else if (!replaced.empty()) {
+            vpn->remove(replaced, {});
+          }
+        }
+    );
   }
 
   void VpnPage::finish() {
@@ -458,12 +474,16 @@ namespace settings {
     if (std::exchange(m_haveDraft, false)) {
       wipe(m_draft);
     }
-    if (VpnSetup* vpn = setup(); vpn != nullptr && !m_replacing.empty()) {
-      vpn->remove(m_replacing, {});
+    const bool replaced = m_replacing.has_value();
+    if (VpnSetup* vpn = setup(); vpn != nullptr && replaced) {
+      vpn->remove(m_replacing->path, {});
     }
     m_stage = Stage::Choose;
     leaveAdd();
     m_host.back();
+    if (replaced) {
+      m_host.back(); // Past the page of the VPN that is gone.
+    }
     m_host.changed();
   }
 
@@ -508,12 +528,13 @@ namespace settings {
   }
 
   void VpnPage::replaceFile(const std::function<void(std::string)>& openDetail) {
-    const std::string path = m_path;
-    const std::string name = m_details.has_value() ? m_details->name : std::string{};
+    if (!m_details.has_value()) {
+      return;
+    }
+    const Replacing replacing{.path = m_path, .name = m_details->name, .turnOn = m_details->turnOn};
     openDetail(std::string(kAddDetail));
     show(std::string(kAddDetail));
-    m_replacing = path;
-    m_replacingName = name;
+    m_replacing = replacing;
   }
 
   void VpnPage::editSignIn(bool on) {

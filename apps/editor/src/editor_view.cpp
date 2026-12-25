@@ -960,6 +960,9 @@ namespace editor {
     auto* surface=m_window->surface();
     ScaledRenderer measure(loop().renderContext(),surface ? surface->renderTarget().contentScale() : 1.0F);
     m_advance=characterAdvance(*m_style,measure);
+    auto numbers=*m_style; // the numbers keep the code font beside prose
+    numbers.family=monoFamily(m_settings);
+    m_numberAdvance=characterAdvance(numbers,measure);
     for (auto* field : {m_primary,m_second,m_disk}) {
       if (!field) continue;
       styleField(*field,*m_style,m_settings,t,[this]{
@@ -975,10 +978,15 @@ namespace editor {
     }
   }
 
+  std::size_t Editor::lineDigits() const {
+    return m_built ? std::to_string(m_built->buffer->text().lines()).size() : 0;
+  }
+
   void Editor::fitPanes() {
     if (!m_primary || !m_style) return;
     const auto width=paneWidth();
-    const auto gutterWidth=m_settings.lineNumbers ? std::min(width/5,Tokens::sizeControlM*m_window->uiScale()) : 0.0F;
+    m_digits=lineDigits();
+    const auto gutterWidth=m_settings.lineNumbers ? std::min(width/5,std::max(Tokens::sizeControlM*m_window->uiScale(),static_cast<float>(m_digits)*m_numberAdvance)) : 0.0F;
     const auto layout=fieldLayout(*m_style,m_settings,m_advance,width,gutterWidth);
     for (auto& pane : m_panes) {
       if (!pane.field) continue;
@@ -1033,10 +1041,10 @@ namespace editor {
     });
     m_panes[secondary ? 1 : 0].spacer=group->addChild(ui::node({}));
     field->onCommand([this,t,input](auto k,auto mods){
-      if (k==XKB_KEY_Tab && !mods && !t->readOnly && !input->composing()) {
-        const auto indent=t->indent.style==IndentStyle::Tabs ? std::string("\t")
-                                                             : std::string(static_cast<std::size_t>(t->indent.width),' ');
-        input->textInputApplyEdit({.commitText=indent,.hasCommitText=true});
+      if (KeySymbol::isTab(k) && (!mods || mods==KeyMod::Shift) && !t->readOnly && !input->composing()) {
+        if (mods) changeLines(LineEdit::Outdent);
+        else if (severalLines(t->buffer->text(),input->selection())) changeLines(LineEdit::Indent);
+        else input->textInputApplyEdit({.commitText=indentText(t->indent),.hasCommitText=true});
         return true;
       }
       return commands().handleKey(k,mods);
@@ -1060,6 +1068,7 @@ namespace editor {
         showView(!secondary);
       }
       m_session->edit(t);
+      if (lineDigits()!=m_digits) fitPanes();
       moveMarks();
       if (m_chip) m_chip->setVisible(false);
       m_chipDelay.start(std::chrono::milliseconds(750),[this,t]{
@@ -1300,7 +1309,7 @@ namespace editor {
       m_look=look;
       stylePanes();
       fitPanes();
-    }
+    } else if (lineDigits()!=m_digits) fitPanes();
     for (const bool second : {false,true}) {
       const auto& pane=m_panes[second ? 1 : 0];
       if (!pane.field) continue;

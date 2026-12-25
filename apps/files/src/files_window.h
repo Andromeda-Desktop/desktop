@@ -258,6 +258,7 @@ public:
   void galleryAction(std::string_view action, float sceneX, float sceneY); // the Gallery actions capsule
   // Photo edits in the Gallery (files_window_photo.cpp).
   // `left`: an edit people left unsaved, to go on with.
+  [[nodiscard]] bool canEditPhoto(const std::filesystem::path& photo) const;
   void editPhoto(const std::filesystem::path& photo, std::shared_ptr<const PhotoEditor::Session> left = nullptr);
   void photoEditAsks(FileBrowser& browser, std::shared_ptr<PhotoEditor::Session> session, PhotoEditor::Ask ask);
   void savePhoto(FileBrowser& browser, const std::shared_ptr<PhotoEditor::Session>& session, bool copy);

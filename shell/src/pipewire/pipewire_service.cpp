@@ -11,7 +11,9 @@
 #include "pipewire/privacy_capture_classification.h"
 #include "pipewire/sound_player.h"
 #include "pipewire/wireplumber_mixer.h"
+#include "protocols/async_file_writer.h"
 #include "util/string_utils.h"
+#include "protocols/xdg_dirs.h"
 
 #include <unistd.h>
 #include <algorithm>
@@ -24,6 +26,9 @@
 #include <cmath>
 #include <concepts>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <pipewire/device.h>
@@ -768,10 +773,35 @@ namespace {
     return true;
   }
 
+
+  // Kept for a shell that restarts while somebody else is at the screen: it must still open the cards again.
+  std::filesystem::path awayProfilesPath() {
+    const std::string runtime = xdg::runtimeDir();
+    return runtime.empty() ? std::filesystem::path{} : std::filesystem::path(runtime) / "andromeda/away-sound";
+  }
+
+  void storeAwayProfiles(const AwayProfiles& profiles) {
+    const std::filesystem::path path = awayProfilesPath();
+    std::error_code ec;
+    if (path.empty()) {
+      return;
+    }
+    if (profiles.empty()) {
+      std::filesystem::remove(path, ec);
+    } else if (!andromeda::writeFileReplacing(path, profiles.text())) {
+      kLog.warn("cannot save the profiles of the closed sound cards");
+    }
+  }
 } // namespace
 
 PipeWireService::PipeWireService() {
   pw_init(nullptr, nullptr);
+
+  if (std::ifstream file(awayProfilesPath()); file) {
+    m_awayProfiles.read(std::string(std::istreambuf_iterator<char>(file), {}));
+    // Until setAway says who is at the screen.
+    m_awayProfiles.leave();
+  }
 
   m_loop = pw_loop_new(nullptr);
   if (m_loop == nullptr) {
@@ -996,10 +1026,43 @@ void PipeWireService::onCoreDone(std::uint32_t id, int sequence) {
         device.profileFlags = device.refresh->profileFlags;
       }
       device.refresh.reset();
+      syncAwayProfile(device);
       commitDeviceRoutes(deviceId, device, std::move(routes));
       return;
     }
   }
+}
+
+void PipeWireService::setAway(bool away) {
+  if (away == m_awayProfiles.away()) {
+    return;
+  }
+  kLog.info("{}", away ? "somebody else is at the screen: closing the sound cards" : "back: opening the sound cards");
+  away ? m_awayProfiles.leave() : m_awayProfiles.back();
+  for (auto& [id, device] : m_devices) {
+    syncAwayProfile(device);
+  }
+}
+
+void PipeWireService::syncAwayProfile(DeviceData& device) {
+  const auto off = std::ranges::find(device.profiles, true, &DeviceProfileData::off);
+  if (off == device.profiles.end() || device.proxy == nullptr) {
+    return;
+  }
+  const auto profile =
+      m_awayProfiles.wanted({.name = device.name, .active = device.activeProfile, .off = off->index});
+  if (!profile) {
+    return;
+  }
+  // Not saved: WirePlumber keeps the profile the user chose.
+  alignas(8) std::uint8_t buffer[128];
+  spa_pod_builder builder;
+  spa_pod_builder_init(&builder, buffer, sizeof(buffer));
+  const auto* pod = buildProfileRequest(builder, *profile);
+  if (pod == nullptr || pw_device_set_param(device.proxy, SPA_PARAM_Profile, 0, pod) < 0) {
+    kLog.warn("sound card {}: profile {} not set", device.name, *profile);
+  }
+  storeAwayProfiles(m_awayProfiles);
 }
 
 void PipeWireService::announceConnection() {
@@ -1186,6 +1249,9 @@ void PipeWireService::onRegistryGlobal(std::uint32_t id, const char* type, std::
     DeviceData device;
     device.service = this;
     device.id = id;
+    if (const char* name = props != nullptr ? spa_dict_lookup(props, PW_KEY_DEVICE_NAME) : nullptr; name != nullptr) {
+      device.name = name;
+    }
     auto [it, inserted] = m_devices.insert_or_assign(id, std::move(device));
 
     auto& stored = it->second;
@@ -1692,9 +1758,12 @@ void PipeWireService::onDeviceInfo(std::uint32_t id, const pw_device_info* info)
       if (p.flags != device.profileFlags || (device.refresh && device.refresh->profilesSeq >= 0)) {
         refresh.profilesSeq = pw_device_enum_params(device.proxy, 0, p.id, 0, UINT32_MAX, nullptr);
       }
+    } else if (p.id == SPA_PARAM_Profile) {
+      refresh.activeProfileSeq = pw_device_enum_params(device.proxy, 0, p.id, 0, 1, nullptr);
     }
   }
-  if (refresh.activeSeq < 0 && refresh.portsSeq < 0 && refresh.profilesSeq < 0 && device.ports.empty()
+  if (refresh.activeSeq < 0 && refresh.portsSeq < 0 && refresh.profilesSeq < 0 && refresh.activeProfileSeq < 0
+      && device.ports.empty()
       && device.routes.empty() && !device.refresh) {
     return;
   }
@@ -1727,6 +1796,14 @@ void PipeWireService::onDeviceParam(
     return;
   }
   auto& refresh = *it->second.refresh;
+  if (paramId == SPA_PARAM_Profile) {
+    if (seq == refresh.activeProfileSeq) {
+      if (const auto profile = parseAudioProfile(param)) {
+        it->second.activeProfile = profile->index;
+      }
+    }
+    return;
+  }
   if (paramId == SPA_PARAM_EnumProfile) {
     if (seq == refresh.profilesSeq) {
       if (auto profile = parseAudioProfile(param)) {
@@ -1904,6 +1981,7 @@ void PipeWireService::rebuildState() {
     node.applicationName = nd->applicationName;
     node.applicationId = nd->applicationId;
     node.applicationBinary = nd->applicationBinary;
+    node.processId = nd->processId;
     node.streamTitle = nd->streamTitle;
     node.iconName = nd->iconName;
     node.mediaClass = nd->mediaClass;

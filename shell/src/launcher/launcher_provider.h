@@ -51,6 +51,9 @@ struct LauncherResult {
   // A short string drawn in the leading icon slot in place of an icon (e.g. an
   // emoji or a single symbol). When set, it replaces glyphName/iconName/iconPath.
   std::string badge;
+  // A person: iconPath as a round picture, or without one this initial, in white on the colour (packed 0xRRGGBBAA).
+  std::string avatarInitial;
+  std::uint32_t avatarColor = 0;
   // Variants of the badge the user can pick in the preview (emoji skin tones: light .. dark).
   std::vector<std::string> variants;
   // AppProvider source desktop file path; empty for other providers.
@@ -127,6 +130,8 @@ public:
   // Return true when activate() copies text and should honor shell.launcher.auto_paste
   // after the launcher closes (calculator, emoji, copy-mode dmenu, …).
   [[nodiscard]] virtual bool supportsAutoPaste() const { return false; }
+  // Whether this result is one of those: a provider of texts may also list a command.
+  [[nodiscard]] virtual bool pastes(std::string_view /*resultId*/) const { return supportsAutoPaste(); }
 
   // Prefixed providers (non-empty prefix()) normally only respond when their prefix is typed.
   // Return true to also contribute results to the general (non-prefixed) search.

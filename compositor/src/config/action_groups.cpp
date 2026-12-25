@@ -130,6 +130,8 @@ namespace andromeda {
     case A::WindowClose:
     case A::WindowCloseOrPowerOverlay:
     case A::WindowKill:
+    case A::WindowFrameLimit:
+    case A::WindowSetAside:
     case A::WindowMinimize:
     case A::WindowRestoreMinimized:
     case A::ToggleFloating:

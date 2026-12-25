@@ -1,6 +1,8 @@
 #pragma once
 #include "config/keybind_parse.h"
 #include "core/animation.h"
+#include "input/large_pointer.h"
+#include "input/pointer_shake.h"
 #include "layout/drop_target.h"
 #include "scene/ssd_frame_geometry.h"
 #include "util/listener.h"
@@ -249,6 +251,9 @@ namespace andromeda {
     // floating resize keep running.
     void cancelLayoutInteraction();
     void handleNewConstraint(wlr_pointer_constraint_v1* constraint);
+    // A fullscreen game that has the focus and asked for the mouse gets it, also when the pointer rests on another
+    // display: focus that came from the keyboard brings the pointer along. Any other window leaves the pointer alone.
+    void bringPointerToGame(View& view);
     void clearConstraint();
     // Recompute compositor cursor (mod-held resize/move affordance, or active grab).
     void refreshInteractiveCursor();
@@ -298,6 +303,7 @@ namespace andromeda {
       return m_activeXcursorName.empty() ? std::string{} : std::string(effectiveXcursor(m_activeXcursorName.c_str()));
     }
     [[nodiscard]] std::optional<RenderedCursorStateForTest> renderedCursorStateForTest() const;
+    [[nodiscard]] double magnificationForTest() const { return m_largePointer.magnification(); }
 #endif
 
     // The only ways compositor code may change pointer focus. While a client holds an implicit grab (any button down,
@@ -458,6 +464,14 @@ namespace andromeda {
     static void onClientCursorClientCommit(Cursor* self, void* data);
     static void onClientCursorCommit(Cursor* self, void* data);
     void updateHideTimer();
+    // Whether the cursor image stays off the outputs for now: it is hidden, or the large arrow stands in for it.
+    [[nodiscard]] bool imageWithheld() const { return m_cursorHidden || m_largePointer.shown(); }
+    // Puts back the image the compositor or the client last chose.
+    void showImage();
+    // Shows the pointer large while the mouse is shaken (input.cursor.shake_to_find). Called for every real motion.
+    void followShake(uint32_t timeMsec);
+    // Ends a shake at once, for input that needs the pointer as it is.
+    void endShake();
     // Sends the pointer and its visibility to the cursor effect, only while one is active.
     void forwardEffectPointer();
     static int onHideTimer(void* data);
@@ -704,6 +718,8 @@ namespace andromeda {
     Listener m_clientCursorClientCommit;
     Listener m_clientCursorCommit;
     GlassGlint m_glassGlint{*this};
+    PointerShake m_shake;
+    LargePointer m_largePointer;
     EdgeScroll m_edgeScroll{*this};
   };
 

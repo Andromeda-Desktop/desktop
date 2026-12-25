@@ -48,6 +48,8 @@ public:
   TimeSidebar(float scale, float width, float height, Props props);
 
   bool onKey(const KeyboardEvent& event);
+  // The count at the end of a page's row, in place.
+  void setCount(const std::string& page, const std::string& count);
   [[nodiscard]] InputArea* focusArea() const noexcept { return m_focus; }
 
 protected:

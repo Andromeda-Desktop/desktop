@@ -1051,10 +1051,6 @@ dim = 0.2
 password_width = 240.0
 password_height = 40.0
 avatar = 64.0
-# Greeter user row (concept C .o-ub): avatar, selected fill alpha, unselected opacity.
-row_avatar = 56.0
-row_selected = 0.12
-row_dim = 0.6
 idle_warning_dim = 0.6  # idle warning: the black overlay alpha the screen dims to before the idle action
 # White ink and dark glass over the wallpaper, in both schemes; what is not here comes from scheme.dark (lock_ink.h).
 ink_1 = "#fffffff5"
@@ -1071,8 +1067,20 @@ picked_ink = "#141418ff"
 slot_edge = "#ffffff8c"     # a free editor slot's dashed edge
 zone_edge = "#ffffff4d"
 text_shadow = "#0000004d"
-avatar_from = "#8c85ffff"
-avatar_to = "#ff5fa2ff"
+
+[component.person]  # one of the computer's users: switch user, the lock and login screens
+row = 44.0
+rows = 5       # a longer list scrolls
+avatar = 28.0  # in a row
+# Avatars without a picture: one flat colour per account, by its number; white text reads at least 4.5:1 on each.
+color_1 = "#5147e5ff"
+color_2 = "#0f766eff"
+color_3 = "#a34a10ff"
+color_4 = "#9d2f6bff"
+color_5 = "#1565c0ff"
+color_6 = "#2e7d32ff"
+color_7 = "#7a5c00ff"
+color_8 = "#b3261eff"
 
 [component.osk]  # 9.17 on-screen keyboard; light_* where the desktop is light, the lock and login screens stay dark
 # Deck and Pocket at scale 1 (a unit is one letter key with its gap).

@@ -140,6 +140,7 @@ namespace settings {
         {"andromeda.appearance.reduce_transparency", "accessibility"},
         {"andromeda.appearance.reduce_motion", "accessibility"},
         {"accessibility.high_contrast", "accessibility"},
+        {"andromeda.input.touch.", "mouse"},
         {"location.custom_schedule", "displays"},
         {"location.sunrise", "displays"},
         {"location.sunset", "displays"},
@@ -219,6 +220,10 @@ namespace settings {
         {"wallpaper.automation.enabled", "slideshow"},
         {"wallpaper.automation.interval_seconds", "slideshow"},
         {"wallpaper.automation.order", "slideshow"},
+        {"wallpaper.automation.morning", "slideshow"},
+        {"wallpaper.automation.day", "slideshow"},
+        {"wallpaper.automation.evening", "slideshow"},
+        {"wallpaper.automation.night", "slideshow"},
         {"desktop_icons.enabled", "desktop-icons"},
         {"desktop_icons.icon_size", "desktop-icons"},
         {"desktop_icons.start_corner", "desktop-icons"},
@@ -461,8 +466,10 @@ namespace settings {
          "wallpaper.enabled", "wallpaper.fill_mode", "wallpaper.fill_color", "wallpaper.transition",
          "wallpaper.directory", "wallpaper.directory_light", "wallpaper.directory_dark",
          "wallpaper.per_monitor_directories", "wallpaper.automation.enabled", "wallpaper.automation.interval_seconds",
-         "wallpaper.automation.order", "desktop_icons.enabled", "desktop_icons.icon_size", "desktop_icons.start_corner",
-         "desktop_icons.stacks", "desktop_icons.snap_to_grid", "desktop_widgets.enabled",
+         "wallpaper.automation.order", "wallpaper.automation.morning", "wallpaper.automation.day",
+         "wallpaper.automation.evening", "wallpaper.automation.night", "desktop_icons.enabled",
+         "desktop_icons.icon_size", "desktop_icons.start_corner", "desktop_icons.stacks", "desktop_icons.snap_to_grid",
+         "desktop_widgets.enabled",
          // The Bar page's.
          "bar.enabled", "bar.position", "bar.hide", "bar.islands", "bar.thickness", "bar.show_tooltip", "bar.start",
          "bar.center", "bar.end",
@@ -486,6 +493,8 @@ namespace settings {
          "brightness.scheduled_night", "brightness.minimum_brightness", "brightness.enable_ddcutil",
          "andromeda.general.mod_key", "idle.wake_on_approach", "andromeda.general.optimize_background_apps",
          "shell.session.actions",
+         // The Keyboard and mouse page's.
+         "andromeda.input.touch.enabled",
          // The Bluetooth page's.
          "bluetooth.connect_when_enabled", "bluetooth.connection_notifications",
          // The Launcher page's; its lists follow as rows.

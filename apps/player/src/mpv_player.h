@@ -134,9 +134,10 @@ public:
   [[nodiscard]] bool parkedForHandoff() const;
   bool load(const std::string& path, double startSeconds, LoadMode mode = LoadMode::ReplaceAndPlay);
   bool append(const std::string& path, double startSeconds = 0.0);
-  // Puts files around the one playing, which goes on undisturbed. Each starts at its own `start(path)`.
+  // Puts files around the one playing, which goes on undisturbed. Until the next load every file of the queue starts at
+  // its `start(path)`, asked each time it opens: the place it was left at may have moved since.
   void surround(const std::vector<std::string>& before, const std::vector<std::string>& after,
-                const std::function<double(const std::string&)>& start);
+                std::function<double(const std::string&)> start);
   void playAt(std::size_t index);
   // Puts files behind the playing one, before the rest of the queue.
   void playNext(const std::vector<std::string>& paths);
@@ -218,4 +219,7 @@ private:
   SeekPhase m_seekPhase = SeekPhase::Idle;
   State m_state;
   std::function<void(bool)> m_onChanged;
+  std::function<double(const std::string&)> m_startOf;
+  bool m_startHook = false;
+  void startWhereLeft();
 };

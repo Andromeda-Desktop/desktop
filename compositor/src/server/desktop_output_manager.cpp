@@ -42,7 +42,7 @@ namespace andromeda {
 
     enum class PropertyKind : uint8_t { Bool, Int, Real, Choice, Workspaces, ColorProfile };
 
-    constexpr std::array<std::string_view, 3> kVrr = {"disabled", "always", "fullscreen"};
+    constexpr std::array<std::string_view, 5> kVrr = {"disabled", "always", "fullscreen", "fullscreen_any", "games"};
     constexpr std::array<std::string_view, 4> kHdr = {"off", "on", "auto", "fullscreen"};
     constexpr std::array<std::string_view, 2> kAxis = {"vertical", "horizontal"};
     constexpr std::array<std::string_view, 2> kLidClose = {"disable", "keep"};

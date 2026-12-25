@@ -2056,6 +2056,7 @@ namespace term {
     std::vector<std::u32string> texts;
     std::vector<bool> wrapped;
     std::vector<HoverLink> links;
+    std::vector<std::u32string> marked; // the text of each marked link
     m_session.withTerminal([&](GhosttyTerminal t) {
       if (t == nullptr) {
         return;
@@ -2074,15 +2075,20 @@ namespace term {
         for (int x = 0; x < columns; ++x) {
           std::string uri = hyperlinkUri(t, x, static_cast<std::uint32_t>(row));
           if (!uri.empty() && !textSizeOfUri(uri)) {
-            text[static_cast<std::size_t>(x)] = U' '; // the text of a marked link is no second link
+            // The text of a marked link is no second link.
+            const char32_t cell = std::exchange(text[static_cast<std::size_t>(x)], U' ');
             if (!opens(uri)) {
               uri.clear();
             } else if (uri != previous) {
               links.push_back({.spans = {{.row = row, .start = x, .end = x + 1}}, .uri = uri});
+              marked.emplace_back();
             } else if (RowSpan& last = links.back().spans.back(); last.row == row) {
               last.end = x + 1;
             } else {
               links.back().spans.push_back({.row = row, .start = x, .end = x + 1});
+            }
+            if (!uri.empty()) {
+              marked.back() += cell;
             }
           } else {
             uri.clear();
@@ -2091,6 +2097,10 @@ namespace term {
         }
       }
     });
+    for (std::size_t i = 0; i < links.size(); ++i) {
+      const std::string& uri = links[i].uri;
+      links[i].hint = linkHint(uri, uri.starts_with("file://") ? pathFromFileUri(uri) : std::string(), marked[i]);
+    }
     std::vector<LinkRow> read;
     for (std::size_t i = 0; i < texts.size(); ++i) {
       read.push_back({.cells = texts[i], .wraps = wrapped[i]});
@@ -2130,10 +2140,18 @@ namespace term {
                            .minWidth = ch, .height = ch});
       chip->addChild(ui::label({.text = letters[i], .fontSize = Tokens::typeFootnote.size * s, .fontWeight = FontWeight::Bold,
                                 .color = colorSpecFromRole(ColorRole::OnAccent), .maxLines = 1}));
+      if (!links[i].hint.empty()) {
+        // The end of a host says whose it is: a long one loses its start.
+        chip->setGap(Tokens::spaceP8 * s);
+        chip->addChild(ui::label({.text = links[i].hint, .fontSize = Tokens::typeFootnote.size * s,
+                                  .color = colorSpecFromRole(ColorRole::OnAccent), .maxWidth = 240.0F * s, .maxLines = 1,
+                                  .ellipsize = TextEllipsize::Start}));
+      }
       chip->layout(*m_renderer);
       const float x = static_cast<float>(m_grid->visualColumn(first.row, first.start)) * cw;
       // A link further right on the same row keeps its letter clear of the edge.
-      chip->setPosition(std::round(std::min(x - pad, static_cast<float>(m_grid->columns()) * cw - chip->width())),
+      const float right = static_cast<float>(m_grid->columns()) * cw - chip->width();
+      chip->setPosition(std::round(std::max(-pad, std::min(x - pad, right))),
                         std::round(static_cast<float>(first.row) * ch));
       open.links.push_back({.link = std::move(links[i]), .letters = letters[i], .chip = layer->addChild(std::move(chip))});
     }
@@ -2157,7 +2175,8 @@ namespace term {
                         std::round(m_height - legend->height() - inset - m_grid->y()));
     layer->addChild(std::move(legend));
     open.layer = m_grid->addChild(std::move(layer));
-    kLog.debug("link letters on {} links", open.links.size());
+    kLog.debug("link letters on {} links, {} with their address", open.links.size(),
+               std::ranges::count_if(open.links, [](const LinkLetter& link) { return !link.link.hint.empty(); }));
     if (open.links.empty()) {
       m_linkLettersTimer.start(std::chrono::milliseconds(1600), [this] { closeLinkLetters(); });
     }

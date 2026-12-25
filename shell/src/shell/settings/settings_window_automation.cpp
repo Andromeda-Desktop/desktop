@@ -69,11 +69,6 @@ namespace {
     return env;
   }
 
-  std::string lowered(std::string text) {
-    std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return text;
-  }
-
 } // namespace
 
 void SettingsWindow::addAutomationContent(float scale) {
@@ -348,7 +343,7 @@ void SettingsWindow::addServicesContent(
     auto next = m_config->config().shell.mpris.blacklist;
     std::erase_if(next, [&](const std::string& token) { return mprisPlayerBlacklisted({token}, player); });
     if (!shown) {
-      next.push_back(lowered(player.identity));
+      next.push_back(mprisPlayerBlacklistToken(player));
     }
     setSettingOverride({"shell", "mpris", "blacklist"}, std::move(next));
     requestContentRebuild();
@@ -368,8 +363,12 @@ void SettingsWindow::addServicesContent(
     });
     if (!matchesRunning) {
       const MprisPlayerInfo tokenOnly{.busName = token, .identity = token};
-      players.push_back({.label = token, .shown = false,
-                         .setShown = [setHidden, tokenOnly](bool shown) { setHidden(tokenOnly, shown); }});
+      const DesktopEntry* entry = findEntry(token);
+      players.push_back(
+          {.label = entry != nullptr ? entry->name : token,
+           .shown = false,
+           .setShown = [setHidden, tokenOnly](bool shown) { setHidden(tokenOnly, shown); }}
+      );
     }
   }
 

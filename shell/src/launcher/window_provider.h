@@ -23,7 +23,10 @@ namespace launcher {
   };
   // Every word of `text` must be in the title, or in the app's name or id. A title match ranks above files and below an
   // app's own name; a window that only its app matches ranks under that. An empty text lists every window by title.
-  [[nodiscard]] std::vector<LauncherResult> windowResults(const std::vector<WindowRow>& rows, std::string_view text);
+  // `mainSearch`: apps are listed beside the windows. The shell's own window (Settings) is left out there, because its
+  // app's row has the same name and brings the open window up.
+  [[nodiscard]] std::vector<LauncherResult>
+  windowResults(const std::vector<WindowRow>& rows, std::string_view text, bool mainSearch = false);
   // "Workspace 2" or its own name; with the output when the window could also leave its output.
   [[nodiscard]] std::string workspaceTitle(const WindowWorkspace& workspace, bool withOutput);
 } // namespace launcher
@@ -41,7 +44,10 @@ public:
 
   [[nodiscard]] bool defaultIncludeInGlobalSearch() const override { return true; }
 
-  [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
+  [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override { return search(text, true); }
+  [[nodiscard]] std::vector<LauncherResult> queryPrefixed(std::string_view text) const override {
+    return search(text, false);
+  }
   void reset() override { m_apps.clear(); }
 
   void setResultsChangedCallback(std::function<void()> callback) override { m_onResultsChanged = std::move(callback); }
@@ -55,6 +61,7 @@ private:
     std::string icon;
     std::string iconPath;
   };
+  [[nodiscard]] std::vector<LauncherResult> search(std::string_view text, bool mainSearch) const;
   // The desktop entry scan is too slow for every window on every key: kept while the launcher is open.
   const App& appFor(const std::string& appId) const;
 

@@ -22,6 +22,10 @@ int main() {
     TEST_CHECK(own.startWidgets == kStart && own.centerWidgets == kCenter && own.endWidgets == kEnd);
   }
 
+  // What the user left, put back beside the clock, stays.
+  const Lane left{"live_left", "clock_room", "live_ahead"};
+  TEST_CHECK(bar(kStart, left, kEnd).centerWidgets == left);
+
   // The pills taken out of the newest bar do not come back.
   TEST_CHECK(bar(kStart, {}, kEnd).centerWidgets.empty());
   const auto toolsOnly = bar(kStart, {}, kEndTools);

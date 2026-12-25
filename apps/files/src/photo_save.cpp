@@ -4,10 +4,12 @@
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 #include "state_file.h"
+#include "ui/files/photo_marks.h"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
@@ -30,6 +32,7 @@ namespace photo_save {
   namespace {
     constexpr Logger kLog("photo-save");
     constexpr const char* kAttribute = "user.andromeda.edit";
+    constexpr std::size_t kAttributeMost = 3072; // ext4 keeps about 4 KB for all attributes of a file
     constexpr std::uintmax_t kMaxBytes = 512ULL << 20;
     constexpr std::int64_t kSecondNs = 1'000'000'000;
 
@@ -140,8 +143,22 @@ namespace photo_save {
       std::int64_t mtimeNs = 0;
       std::string edit; // the attribute; empty: none
       const fs::path* like = nullptr; // its rights and attributes
+      const fs::path* from = nullptr; // for a copy: nobody else may read it who cannot read this one
       bool replace = false; // else the target must not exist
     };
+
+    // Ours to read and write; the others read it if they can read the photo it was made from.
+    mode_t rightsOfCopy(int copy, const fs::path* from) {
+      struct stat photo{};
+      struct stat mine{};
+      if (from == nullptr || ::stat(from->c_str(), &photo) != 0) {
+        return 0600;
+      }
+      // The group's right is for the photo's group: without that group nobody gets it.
+      const bool group = (photo.st_mode & 0040) != 0 && ::fstat(copy, &mine) == 0 &&
+          (mine.st_gid == photo.st_gid || ::fchown(copy, static_cast<uid_t>(-1), photo.st_gid) == 0);
+      return 0600 | (group ? 0040U : 0U) | (photo.st_mode & 0004);
+    }
 
     std::expected<void, Problem> writeFile(const fs::path& target, const Write& w) {
       andromeda::noteBlockingWrite(target); // callers run it on the blocking pool; elsewhere the log says so
@@ -169,7 +186,7 @@ namespace photo_save {
       }
       const fs::path part = partFor(target);
       (void)::unlink(part.c_str()); // left by a crash of a process with our number
-      Fd fd(::open(part.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0644));
+      Fd fd(::open(part.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600));
       if (fd.get() < 0) {
         return std::unexpected(problemFrom(errno));
       }
@@ -184,6 +201,8 @@ namespace photo_save {
         (void)!::fchown(fd.get(), st.st_uid, st.st_gid); // another owner's file in a shared folder: as far as we may
         (void)::fchmod(fd.get(), st.st_mode & 07777);
         copyAttributes(*w.like, fd.get());
+      } else {
+        (void)::fchmod(fd.get(), rightsOfCopy(fd.get(), w.from));
       }
       if (!w.edit.empty()) {
         (void)::fsetxattr(fd.get(), kAttribute, w.edit.data(), w.edit.size(), 0);
@@ -209,11 +228,36 @@ namespace photo_save {
 
     std::string toJson(const Kept& k, const std::string& check) {
       const photo_edit::Recipe& r = k.recipe;
-      return nlohmann::json{{"version", 1}, {"photo", check}, {"original", k.original}, {"base", k.base}, {"extension", k.extension},
-                            {"mtime", k.mtimeNs}, {"turns", r.turns}, {"mirror", r.mirror}, {"degrees", r.degrees},
-                            {"crop", {r.cx, r.cy, r.cw, r.ch}}, {"brightness", r.brightness}, {"contrast", r.contrast},
-                            {"warmth", r.warmth}}
-          .dump();
+      nlohmann::json j{{"version", 1}, {"photo", check}, {"original", k.original}, {"base", k.base}, {"extension", k.extension},
+                       {"mtime", k.mtimeNs}, {"turns", r.turns}, {"mirror", r.mirror}, {"degrees", r.degrees},
+                       {"crop", {r.cx, r.cy, r.cw, r.ch}}};
+      for (const auto& v : photo_edit::kGradeValues) {
+        j[v.name] = r.grade.*v.at;
+      }
+      if (r.grade.look != 0) {
+        j["look"] = photo_edit::kLooks[static_cast<std::size_t>(r.grade.look)].name;
+        j["strength"] = r.grade.strength;
+      }
+      for (const photo_edit::Mark& mark : r.marks) {
+        nlohmann::json points = nlohmann::json::array();
+        for (const photo_edit::Point& p : mark.points) {
+          points.push_back(std::round(static_cast<double>(p.x) * 1e5) / 1e5); // short, and far finer than a pixel
+          points.push_back(std::round(static_cast<double>(p.y) * 1e5) / 1e5);
+        }
+        j["marks"].push_back({{"kind", photo_edit::kMarkNames[static_cast<std::size_t>(mark.kind)]}, {"ink", mark.ink}, {"size", mark.size},
+                              {"degrees", mark.degrees}, {"points", std::move(points)}, {"text", mark.text}});
+      }
+      return j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    }
+    // What fits in the photo's own attribute. Drawings can be long: then it names the original alone, for no photo in
+    // particular, and the recipe comes from the note.
+    std::string attributeOf(Kept k, const std::string& check) {
+      std::string all = toJson(k, check);
+      if (all.size() <= kAttributeMost) {
+        return all;
+      }
+      k.recipe.marks.clear();
+      return toJson(k, {});
     }
 
     bool isSum(const std::string& s) {
@@ -246,9 +290,33 @@ namespace photo_save {
       r.turns = static_cast<int>(std::clamp(number("turns"), 0.0F, 3.0F));
       r.mirror = j.contains("mirror") && j["mirror"].is_boolean() && j["mirror"].get<bool>();
       r.degrees = number("degrees");
-      r.brightness = number("brightness");
-      r.contrast = number("contrast");
-      r.warmth = number("warmth");
+      for (const auto& v : photo_edit::kGradeValues) {
+        r.grade.*v.at = number(v.name);
+      }
+      if (const auto look = std::ranges::find(photo_edit::kLooks, word("look"), &photo_edit::Look::name); look != photo_edit::kLooks.end()) {
+        r.grade.look = static_cast<int>(look - photo_edit::kLooks.begin());
+        r.grade.strength = number("strength");
+      }
+      if (j.contains("marks") && j["marks"].is_array()) {
+        for (const auto& m : j["marks"]) {
+          const auto value = [&m](const char* key) { return m.contains(key) && m[key].is_number() ? m[key].template get<float>() : 0.0F; };
+          const auto kind = m.is_object() && m.contains("kind") && m["kind"].is_string()
+              ? std::ranges::find(photo_edit::kMarkNames, m["kind"].template get<std::string>())
+              : photo_edit::kMarkNames.end();
+          if (kind == photo_edit::kMarkNames.end() || !m.contains("points") || !m["points"].is_array()) {
+            continue;
+          }
+          photo_edit::Mark mark{.kind = static_cast<photo_edit::Mark::Kind>(kind - photo_edit::kMarkNames.begin()),
+                                .ink = m.contains("ink") && m["ink"].is_number_unsigned() ? m["ink"].template get<std::uint32_t>() : 0,
+                                .size = value("size"), .degrees = value("degrees"), .points = {},
+                                .text = m.contains("text") && m["text"].is_string() ? m["text"].template get<std::string>() : std::string()};
+          const auto& points = m["points"];
+          for (std::size_t i = 0; i + 1 < points.size() && points[i].is_number() && points[i + 1].is_number(); i += 2) {
+            mark.points.push_back({.x = points[i].template get<float>(), .y = points[i + 1].template get<float>()});
+          }
+          r.marks.push_back(std::move(mark));
+        }
+      }
       if (j.contains("crop") && j["crop"].is_array() && j["crop"].size() == 4 && std::ranges::all_of(j["crop"], [](const auto& v) { return v.is_number(); })) {
         r.cx = j["crop"][0].template get<float>();
         r.cy = j["crop"][1].template get<float>();
@@ -262,7 +330,7 @@ namespace photo_save {
     fs::path noteFor(const std::string& check) { return originalsFolder() / "edits" / (check + ".json"); }
 
     std::optional<Kept> noteOf(const fs::path& file, const std::string& check) {
-      std::array<char, 4096> value{};
+      std::array<char, kAttributeMost> value{};
       std::optional<Note> own;
       if (const ssize_t n = ::getxattr(file.c_str(), kAttribute, value.data(), value.size()); n > 0) {
         own = fromJson({value.data(), static_cast<std::size_t>(n)});
@@ -382,6 +450,9 @@ namespace photo_save {
 
   std::expected<Saved, Problem> save(const Opened& photo, const photo_edit::Recipe& wanted, bool copy, const fs::path& pictures, const Codec& codec) {
     const photo_edit::Recipe recipe = photo_edit::cleaned(wanted, photo.size());
+    if (recipe.marks.size() != wanted.marks.size()) {
+      return std::unexpected(Problem::Failed); // never a file without something that hides a part of it
+    }
     Undo undo{.check = {}, .kept = photo.kept, .turn = photo_meta::orientationOf(photo.bytes), .mtimeNs = 0};
     if (undo.kept && undo.kept->base.empty()) {
       undo.kept->base = sha256(photo.bytes); // what another app made of the edit; it is kept below
@@ -407,15 +478,23 @@ namespace photo_save {
     photo_meta::Format format = photo_meta::formatOf(photo.bytes);
     const bool foreign = format == photo_meta::Format::Other;
     std::string file;
+    // Turned by its tag, the pixels stay as they are, and turning back gives the same file: nothing has to be kept beside
+    // it. With something kept, the turn belongs to the recipe alone: in the tag too, the next edit would count it twice.
+    // A file with several names is written in place, where a power cut could leave half of it: that one is kept first.
+    const bool original = photo.kept.has_value();
+    const bool byTag = place != Place::Here || (st.st_nlink == 1 && (!original || photo.kept->base == photo.kept->original));
     bool stored = false; // the pixels are still the ones of the base file
-    if (format == photo_meta::Format::Jpeg && recipe.onlyTurned()) {
+    if (format == photo_meta::Format::Jpeg && recipe.onlyTurned() && byTag) {
       if (auto turned = photo_meta::turnedJpeg(photo.bytes, recipe.turns, recipe.mirror)) {
         file = std::move(*turned);
         stored = true;
       }
     }
     if (file.empty()) {
-      const photo_edit::Picture picture = photo_edit::render(photo.photo.rgba.data(), photo.size(), recipe);
+      const photo_edit::Picture picture = photo_marks::finished(photo.photo.rgba.data(), photo.size(), recipe);
+      if (picture.rgba.empty()) {
+        return std::unexpected(Problem::Failed);
+      }
       const photo_edit::Size size{.width = picture.width, .height = picture.height};
       if (foreign) {
         format = photo_meta::Format::Jpeg;
@@ -445,7 +524,7 @@ namespace photo_save {
         }
         std::error_code ec;
         fs::create_directories(folder, ec);
-        const auto written = writeFile(target, {.bytes = file, .mtimeNs = time});
+        const auto written = writeFile(target, {.bytes = file, .mtimeNs = time, .from = &photo.path});
         if (written) {
           kLog.info("photo copy saved, {} bytes", file.size());
           return Saved{.path = target, .place = place};
@@ -457,9 +536,7 @@ namespace photo_save {
       return std::unexpected(Problem::Failed);
     }
 
-    const bool original = photo.kept.has_value();
-    if (stored && !(original && photo.kept->base != photo.kept->original)) {
-      // Turned by its tag: turning back gives the same file, so there is nothing to keep.
+    if (stored) {
       if (auto written = writeFile(photo.path, {.bytes = file, .mtimeNs = time, .like = &photo.path, .replace = true}); !written) {
         return std::unexpected(written.error());
       }
@@ -490,7 +567,7 @@ namespace photo_save {
     if (!writeStateFile(noteFor(check), note)) {
       return std::unexpected(Problem::Failed);
     }
-    if (auto written = writeFile(photo.path, {.bytes = file, .mtimeNs = time, .edit = note, .like = &photo.path, .replace = true}); !written) {
+    if (auto written = writeFile(photo.path, {.bytes = file, .mtimeNs = time, .edit = attributeOf(kept, check), .like = &photo.path, .replace = true}); !written) {
       return std::unexpected(written.error());
     }
     kLog.info("photo saved, {} bytes, original kept", file.size());

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "config/island_lanes.h"
 #include "shell/bar/bar_services.h"
 #include "shell/bar/widget.h"
 
@@ -7,6 +8,9 @@
 #include <string>
 
 struct Config;
+namespace compositors::andromeda {
+  class AndromedaGames;
+}
 class ConfigService;
 class FileWatcher;
 class CompositorPlatform;
@@ -49,14 +53,6 @@ namespace scripting {
   class ScriptApiContext;
 }
 
-// The classic widget an island_* component stands for; its [widget.*] config, gestures and IPC type come from there.
-[[nodiscard]] inline std::string islandBaseWidgetName(const std::string& name) {
-  if (!name.starts_with("island_")) {
-    return name;
-  }
-  return name == "island_app" ? "active_window" : name.substr(7);
-}
-
 class WidgetFactory {
 public:
   explicit WidgetFactory(const BarServices& services);
@@ -80,6 +76,7 @@ private:
   EasyEffectsService* m_easyEffects;
   UPowerService* m_upower;
   SystemMonitorService* m_sysmon;
+  compositors::andromeda::AndromedaGames* m_games;
   PowerProfilesService* m_powerProfiles;
   INetworkService* m_network;
   ModemManagerService* m_modem;

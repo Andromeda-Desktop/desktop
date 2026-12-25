@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <map>
 #include <poll.h>
 #include <print>
 #include <string>
@@ -58,7 +59,8 @@ int main(int argc, char** argv) {
     return 1;
   }
   const double before = state.position;
-  player.surround({order[0], order[1]}, {order[3], order[4]}, [&](const std::string& path) { return path == order[3] ? 2.0 : 0.0; });
+  std::map<std::string, double> left{{order[3], 2.0}};
+  player.surround({order[0], order[1]}, {order[3], order[4]}, [&](const std::string& path) { return left[path]; });
   if (!wait("the folder stands around the part that goes on playing", [&] {
         return state.queue == order && state.queuePos == 2 && state.queueCount == 5 && playing(3) && state.position > before;
       })) {
@@ -68,6 +70,13 @@ int main(int argc, char** argv) {
   if (!wait("the next part starts where it was left", [&] { return playing(4) && state.queuePos == 3 && state.position >= 2.0; })) {
     return 1;
   }
+  left[order[2]] = 3.0;
+  player.playAt(2);
+  if (!wait("a part gone back to starts where it was left, not where it was opened",
+            [&] { return playing(3) && state.queuePos == 2 && state.position >= 3.0; })) {
+    return 1;
+  }
+  left.clear();
   player.playAt(0);
   if (!wait("a picked part plays", [&] { return playing(1) && state.queuePos == 0 && state.canSeek(); })) {
     return 1;

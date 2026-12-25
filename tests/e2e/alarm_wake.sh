@@ -48,15 +48,19 @@ with_noctalia '
   near=$(date -d "+2 minutes" +%H:%M)
   alarms Set s "{\"time\": \"$near\", \"name\": \"Near\", \"snooze\": 5}" > /dev/null
   wait_for "System1 does not know the near alarm" eval "wakes_in \$((\$(until_minute $near) - 15))"
+  (($(until_minute "$near") <= 60)) || [[ ! -e $OUT/login1.log.lid ]] || fail "the lid was held long before the alarm"
   step "System1 wakes for the next alarm"
 
-  # Asleep, and awake again just before it: from here a closed lid does not count, until the alarm is over.
+  # The sleep of this logind stops nothing, so the shell sees the last minute as a computer that is awake does: a closed
+  # lid does not count, and once the early wake has passed System1 has the time itself, or a sleep in the last seconds
+  # had no wake. Awake again just before it, the lid stays held until the alarm is over.
   # Locked, as a computer that sleeps is: an app that keeps the screen on (the mock has one) does not count there.
   [[ $(msg session lock) == ok ]] || fail "lock refused"
   wait_for "did not lock" eval "msg status | grep -q \"\\\"locked\\\": true\""
   sleeps true
   while (($(until_minute "$near") > 12)); do sleep 0.5; done
-  [[ ! -e $OUT/login1.log.lid ]] || fail "the lid was held before the wake"
+  wait_for "the lid is not held in the last minute" lid held
+  wait_for "System1 has no wake in the last seconds" eval "wakes_in \$((\$(until_minute $near)))"
   sleeps false
   wait_for "the lid is not held after the wake" lid held
   is "Near:waiting,Far:waiting" || is "Far:waiting,Near:waiting" || fail "the lid was held only when it rang"

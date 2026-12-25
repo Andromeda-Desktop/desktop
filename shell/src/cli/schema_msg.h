@@ -823,6 +823,12 @@ namespace noctalia::cli {
     inline constexpr Command liveCardStatus{
         "live-card", "Print the rows of the open card of live things: title, subtitle, second button and button, or none", {}, {}, {}, {}, {}, false
     };
+    inline constexpr Command statsStatus{
+        "stats", "Print the numbers in the bar in their order, or none", {}, {}, {}, {}, {}, false
+    };
+    inline constexpr Command statsCardStatus{
+        "stats-card", "Print the rows of the open card of the computer's numbers: name, value and caption, or none", {}, {}, {}, {}, {}, false
+    };
     inline constexpr Command liveActivityAction{
         "live-activity-action",
         "Press a button of the center island live activity, from its end: primary, secondary or third",
@@ -965,6 +971,15 @@ namespace noctalia::cli {
     inline constexpr Command configDiagnostics{
         "config-diagnostics", "Show the compositor's configuration problems (the compositor sends it)", {}, {}, {}, {},
         {}, true
+    };
+    inline constexpr Command reportSave{
+        "report-save", "Save what just happened (logs, crashes, versions) in one text file and open it", {}, {}, {}, {},
+        {}, false
+    };
+    inline constexpr Command gameTools{
+        "game-tools",
+        "Show or hide the tools of the game: around it while it is fullscreen, else in the card of the computer's numbers",
+        {}, {}, {}, {}, {}, false
     };
     inline constexpr Command powerOverlay{
         "power-overlay", "Show or hide the full-screen power choices (Ctrl+Alt+Delete, power key)", {}, {}, {}, {}, {},
@@ -1354,6 +1369,8 @@ namespace noctalia::cli {
       msg::livePlacesStatus,
       msg::dockAppsStatus,
       msg::liveCardStatus,
+      msg::statsStatus,
+      msg::statsCardStatus,
       msg::quickShareVisible,
       msg::locationStatus,
       msg::quickShareNearby,
@@ -1424,8 +1441,10 @@ namespace noctalia::cli {
       msg::screenshotWindow,
       msg::session,
       msg::settingsClose,
+      msg::gameTools,
       msg::powerOverlay,
       msg::configDiagnostics,
+      msg::reportSave,
       msg::settingsOpen,
       msg::settingsOpenPlugin,
       msg::settingsOpenWidget,

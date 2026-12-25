@@ -16,6 +16,7 @@
 #include "capture/screen_recorder.h"
 #include "cli/schema_msg.h"
 #include "shell/live_activity/live_panel.h"
+#include "shell/stats/stats_panel.h"
 #include "shell/notification_center/notification_icon.h"
 #include "system/default_app_candidates.h"
 #include "system/desktop_entry.h"
@@ -101,6 +102,7 @@
 #include "shell/wallpaper/panel/wallpaper_panel.h"
 #include "shell/wallpaper/wallpaper_paths.h"
 #include "system/brightness_service.h"
+#include "system/crash_report.h"
 #include "system/distro_info.h"
 #include "system/easyeffects_service.h"
 #include "system/keyboard_backlight_service.h"
@@ -118,6 +120,7 @@
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <chrono>
 #include <array>
 #include <cmath>
 #include <csignal>
@@ -170,6 +173,11 @@ void Application::initIpc() {
     }
     return desktop_layout::apply(preset, m_configService, compositor) ? "ok\n"
                                                                      : "error: unknown preset or refused write: " + preset + "\n";
+  });
+
+  m_ipcService.bind(noctalia::cli::msg::reportSave, [](const std::string&) -> std::string {
+    crash_report::save(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
+    return "ok\n";
   });
 
   // One notice for the compositor's current configuration problems: each batch replaces it, an empty one clears it.
@@ -519,6 +527,19 @@ void Application::initIpc() {
   });
   m_ipcService.bind(noctalia::cli::msg::liveCardStatus, [this](const std::string&) -> std::string {
     return (m_panelManager.isOpenPanel("live") && m_livePanel != nullptr ? m_livePanel->describe() : "none") + "\n";
+  });
+  m_ipcService.bind(noctalia::cli::msg::statsStatus, [this](const std::string&) -> std::string {
+    return m_bar.describeStats() + "\n";
+  });
+  m_ipcService.bind(noctalia::cli::msg::gameTools, [this](const std::string&) -> std::string {
+    toggleGameTools();
+    return "ok\n";
+  });
+  m_ipcService.bind(noctalia::cli::msg::statsCardStatus, [this](const std::string&) -> std::string {
+    if (m_gameView.isActive()) {
+      return m_gameView.describe();
+    }
+    return (m_panelManager.isOpenPanel("stats") && m_statsPanel != nullptr ? m_statsPanel->describe() : "none") + "\n";
   });
   m_ipcService.bind(noctalia::cli::msg::liveActivityAction, [this](const std::string& args) -> std::string {
     const std::string button = StringUtils::trim(args);
@@ -1398,7 +1419,7 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
 }
 
 bool Application::timerHoldsSleep() const {
-  if (m_alarmService.needsAwake()) {
+  if (m_alarmService.needsAwake() || m_othersRingEnd.active()) {
     return true;
   }
   return (m_countdownService.keepsAwake() || m_alarmService.keepsAwake())

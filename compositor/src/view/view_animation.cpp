@@ -386,7 +386,7 @@ namespace andromeda {
   }
 
   bool View::presentationSettled() const {
-    return !sizeAnimating() && (workspace() == nullptr || !workspace()->switchTransitionActive());
+    return !sizeAnimating() && !m_aside && (workspace() == nullptr || !workspace()->switchTransitionActive());
   }
 
   void View::syncOverBlack() {
@@ -406,7 +406,10 @@ namespace andromeda {
           anchor.right ? content.width - geometry.width : 0, anchor.bottom ? content.height - geometry.height : 0, true
       );
     } else {
-      m_presentation.applyCrop(m_contentTree, rootSurface(), geometry, content, surfaceClip);
+      m_presentation.applyCrop(
+          m_contentTree, rootSurface(), geometry, content, surfaceClip, m_aside ? surfaceClip.x - geometry.x : 0,
+          m_aside ? surfaceClip.y - geometry.y : 0
+      );
     }
     syncXwaylandShape();
   }
@@ -1153,6 +1156,7 @@ namespace andromeda {
       active = m_posX.animating() || m_posY.animating();
     }
 
+    active = tickAside(nowMsec) || active;
     if (m_presentation.tick(nowMsec)) {
       applyPresentedSize();
       if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
@@ -1290,6 +1294,7 @@ namespace andromeda {
         || m_posY.animating()
         || sizeAnimating()
         || m_fade.animating()
+        || m_asideProgress.animating()
         || m_borderColorAnim.animating()
         || m_focusDim.animating()
         || m_focusLevel.animating()
@@ -1580,6 +1585,7 @@ namespace andromeda {
 
   bool View::programsPresentedBuffers() const {
     return layoutPresentationOwned()
+        || m_aside
         || sizeGrabActive()
         || m_floating.pendingSize()
         || (openingAnimationActive() && m_openingFloatingSize);
@@ -1602,9 +1608,10 @@ namespace andromeda {
   wlr_box View::presentedSurfaceClip(const wlr_box& content) const {
     // The fullscreen offsets center a buffer that does not match the tile.
     const wlr_box& geometry = geometryBox();
+    const wlr_box aside = m_aside ? asideBox(m_presentedTile.width, m_presentedTile.height) : wlr_box{};
     return {
-        .x = geometry.x - m_presentation.offsetX(),
-        .y = geometry.y - m_presentation.offsetY(),
+        .x = geometry.x - m_presentation.offsetX() + aside.x,
+        .y = geometry.y - m_presentation.offsetY() + aside.y,
         .width = content.width,
         .height = content.height,
     };
@@ -1617,19 +1624,26 @@ namespace andromeda {
   }
 
   void View::applyPresentation(const wlr_box& target) {
-    updateFullscreenPresentation(target.width, target.height);
+    m_presentedTile = target;
+    if (m_aside) {
+      // Scaled as a whole: a buffer smaller than the output is not centered in the box.
+      updateFullscreenPresentation(geometryBox().width, geometryBox().height);
+    } else {
+      updateFullscreenPresentation(target.width, target.height);
+    }
     // Stay inside the tile while geometry lags configure (Electron often stays wide).
+    const wlr_box aside = asideBox(target.width, target.height);
     const wlr_box content{
-        .x = target.x,
-        .y = target.y,
-        .width = presentedWidth(target),
-        .height = presentedHeight(target),
+        .x = target.x + aside.x,
+        .y = target.y + aside.y,
+        .width = m_aside ? aside.width : presentedWidth(target),
+        .height = m_aside ? aside.height : presentedHeight(target),
     };
     if (currentFullscreen()) {
       // The backdrop is the window's own letterbox, so it follows the presented box rather than the tile: a window
       // scaling into or out of fullscreen carries its surround instead of sitting in an output-wide one. The output's
       // clipped root scissors whatever hangs over a shared edge.
-      m_presentation.setBackdropBox(0, 0, content.width, content.height);
+      m_presentation.setBackdropBox(aside.x, aside.y, content.width, content.height);
     }
     m_presentedBox = content;
     trackPresentedSize(content.width, content.height);
