@@ -33,6 +33,8 @@ public:
   [[nodiscard]] std::vector<ToplevelInfo> windowsWithoutAppId() const;
   // Ready handle whose committed identifier matches; exact-identity backends (Niri, Andromeda) use their IPC window id.
   [[nodiscard]] ext_foreign_toplevel_handle_v1* extHandleForIdentifier(std::string_view identifier) const;
+  // The committed identifier of a ready handle; empty for any other.
+  [[nodiscard]] std::string identifierForExtHandle(ext_foreign_toplevel_handle_v1* handle) const;
 
   template <typename Fn> void visitExtHandles(Fn&& fn) const {
     for (const auto& [handle, state] : m_handles) {

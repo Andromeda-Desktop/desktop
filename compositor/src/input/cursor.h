@@ -176,6 +176,8 @@ namespace andromeda {
     // Re-sends the pointer to the cursor effect after outputs were added, moved or removed. wlr_cursor must have
     // clamped the pointer onto the new layout first.
     void handleOutputLayoutChange();
+    // A client holds the pointer still and reads raw motion.
+    [[nodiscard]] bool pointerLocked() const;
     [[nodiscard]] wlr_xcursor_manager* xcursorManager() const { return m_xcursorManager; }
     [[nodiscard]] bool isPassthrough() const;
     [[nodiscard]] bool canCaptureInput() const;
@@ -189,8 +191,9 @@ namespace andromeda {
     [[nodiscard]] bool isDraggingView(const View* view) const;
     // Presents the dragged window after its size on screen changed, with the pointer's grip on it unchanged.
     void followGrabbedSize();
-    // Moves or resizes the grabbed window to the pointer's newest position: call it before a frame or any use of the grab.
-    void flushGrabMotion();
+    // Lets the pointer's newest position take effect, on what it holds or on what lies under it: call it before a frame
+    // and before any other input.
+    void flushMotion();
     // True while an interactive move will drop its window back into the tiled
     // layout, so layout-directed input (wheel scrolling, insert hints) applies
     // to the drag.
@@ -204,6 +207,8 @@ namespace andromeda {
     void resumeTiledResize(const Workspace* workspace);
 
     void attachInputDevice(wlr_input_device* device);
+    // wlr_cursor detaches a destroyed device itself; no release comes for the buttons it held.
+    void inputDeviceGone(const wlr_input_device* device);
     // Absolute motion from the device then spans only the output.
     void mapInputToOutput(wlr_input_device* device, wlr_output* output);
     void applyConfig();
@@ -350,6 +355,12 @@ namespace andromeda {
     bool scrollTabBar(const wlr_pointer_axis_event* event, int orientation);
     void handleFrame();
     void handleConstraintDestroy();
+    // Hover to click counts a rest after the user's own moves only. `absolute`: the device points at the screen.
+    void hoverMoved(bool absolute = false);
+    void hoverWarped();
+    // The content under a touch: the magnifier shows it elsewhere than it lies.
+    void touchPoint(wlr_input_device& device, double x, double y, double* lx, double* ly) const;
+    void hoverPointerLock();
     void handleTouchDown(void* data);
     void handleTouchUp(void* data);
     void handleTouchMotion(void* data);
@@ -364,6 +375,11 @@ namespace andromeda {
     void processMotion(uint32_t timeMsec, double oldX, double oldY, bool allowFocusChange = true);
     void processButton(uint32_t timeMsec, uint32_t button, wl_pointer_button_state state);
     void dispatchButton(uint32_t timeMsec, uint32_t button, wl_pointer_button_state state);
+    // The press of the left button or the pen tip that a client got, followed for the tap in a text field.
+    void beginTapPress(wlr_surface* surface, bool pen);
+    void followTapPress();
+    // `lifted`: the client got the release.
+    void endTapPress(bool lifted);
     void updatePointerOutput(bool allowFocusChange = true);
     View* hoverFocus(
         View* view, wlr_surface** surface, double* sx, double* sy, LayerSurface** layer, double oldX, double oldY
@@ -376,7 +392,14 @@ namespace andromeda {
     void setSceneRefocus(SceneRefocus next);
     static void onSceneRefocusIdle(void* data);
     void applySceneRefocus();
+    // The pointer moved. Focus, hover and the client under it follow at once, then once per frame: a mouse reports up
+    // to 8000 moves a second, and a frame shows only the newest one.
+    void queueMotion(uint32_t timeMsec, double oldX, double oldY);
+    // False where a client gets every move: a held button (strokes), a constraint, a relative pointer, a game or a
+    // window that fills the screen.
+    [[nodiscard]] bool motionWaits() const;
     void deferGrabMotion();
+    void flushGrabMotion();
     void processMove();
     void presentGrabbedViewSpanning();
     // The pointer's offset in the window at the size on screen.
@@ -553,6 +576,13 @@ namespace andromeda {
     bool m_toplevelDrag = false;
     GrabState m_grab;
     bool m_grabMotionPending = false;
+    struct WaitingMotion {
+      uint32_t timeMsec;
+      double oldX;
+      double oldY;
+    };
+    std::optional<WaitingMotion> m_waitingMotion;
+    uint64_t m_motionShownNs = 0;
     // Physical button that owns the current interactive pointer operation.
     uint32_t m_grabButton = 0;
     // Origin of the client-delivered press, tied to the implicit grab's serial so delayed move requests share its slop.
@@ -619,6 +649,13 @@ namespace andromeda {
     // Presses consumed by config binds or ignored during an interactive move;
     // their release is swallowed too, even if the grab ended first.
     std::vector<uint32_t> m_swallowedButtons;
+    // Whoever took the press: a client, a grab or the overview. Two mice can hold the same button.
+    struct HeldButton {
+      const wlr_input_device* device;
+      uint32_t button;
+      bool operator==(const HeldButton&) const = default;
+    };
+    std::vector<HeldButton> m_heldButtons;
     // Release actions of mouse binds whose button is still down, by button code.
     std::unordered_map<uint32_t, Keybind> m_releaseBinds;
     void endReleaseBinds();
@@ -652,6 +689,10 @@ namespace andromeda {
     bool m_cursorHidden = false;
     // Set while processButton handles a button from a touchpad.
     bool m_buttonFromTouchpad = false;
+    // Set while processButton handles the left button a pen tip stands in for.
+    bool m_buttonFromPen = false;
+    // The TextFieldTap id of the press under way; empty when the shell asked for no such tap.
+    std::optional<int32_t> m_tapPress;
     bool m_launchBusy = false;
     std::string m_compositorCursorName;
     // What the focused client last asked the cursor to be, replayed when a

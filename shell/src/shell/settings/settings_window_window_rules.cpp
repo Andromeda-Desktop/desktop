@@ -83,7 +83,6 @@ void SettingsWindow::openWindowRuleSheet(std::string appId) {
   } else if (m_editorSheetModal->isOpen()) {
     m_editorSheetModal->close();
   }
-  const float scale = uiScale();
   const auto entry = app_identity::findDesktopEntry(appId, windowDesktopEntries());
   auto draft = std::make_shared<WindowRuleSettings>(m_windowRules->own(appId));
   // Answers that come after this sheet closed have nowhere to show; only onClosed owns the token.
@@ -103,10 +102,10 @@ void SettingsWindow::openWindowRuleSheet(std::string appId) {
   };
   m_editorSheetModal->open(settings::SettingsSheetRequest{
       .sheetTitle = entry && !entry->name.empty() ? entry->name : appId,
-      .createLeadingAction = [this, entry,
-                              scale] { return entry ? appIcon(*entry, Tokens::sizeControlM * scale) : nullptr; },
+      .createLeadingAction =
+          [this, entry](float scale) { return entry ? appIcon(*entry, Tokens::sizeControlM * scale) : nullptr; },
       .populateSheetBody =
-          [this, appId, draft, change, scale](Flex& body) {
+          [this, appId, draft, change](Flex& body, float scale) {
             const auto screens = availableOutputs();
             settings::WindowRuleSheetContext ctx{
                 .scale = scale,
@@ -146,9 +145,8 @@ void SettingsWindow::openWindowRuleSheet(std::string appId) {
             }
             settings::addWindowRuleSheet(body, ctx);
           },
-      .scale = scale,
-      .minWidth = 480.0F * scale,
-      .maxWidth = 560.0F * scale,
+      .minWidth = 480.0F,
+      .maxWidth = 560.0F,
       .onClosed = [token]() mutable { token.reset(); },
   });
 }

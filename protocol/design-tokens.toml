@@ -74,6 +74,11 @@ size = 13.0
 line = 20.0
 weight = 400
 tracking = -0.0032
+[type.reading]
+size = 15.0
+line = 24.0
+weight = 400
+tracking = -0.0088
 [type.headline]
 size = 13.0
 line = 16.0
@@ -124,8 +129,9 @@ text_scale_xl = 1.3
 
 # Colour roles (rulebook 4.1). Labels and fills are black (light) or white (dark) at an opacity. tint_* is a
 # material's fill over the compositor blur; solid_* replaces it when reduce transparency is on. accent / danger are
-# fills with white content on them; accent_text / danger_text are for symbols and text on planes. window..separator
-# are the opaque backgrounds for GTK and Qt apps. shadow is the elevation colour; the level gives the opacity.
+# fills with white content on them; accent_text / danger_text / warning_text are for symbols and text on planes, warning
+# also for fills and marks. window..separator are the opaque backgrounds for GTK and Qt apps. shadow is the elevation
+# colour; the level gives the opacity.
 [scheme.light]
 label_1 = "#141418eb"
 label_2 = "#141418b8"
@@ -150,6 +156,7 @@ on_accent = "#ffffffff"
 danger = "#d93025ff"
 danger_text = "#c5221fff"
 warning = "#b45309ff"
+warning_text = "#92400eff"
 success = "#1a7f37ff"
 slider_fill = "#1414181a"
 on_slider_fill = "#141418eb"
@@ -202,6 +209,7 @@ on_accent = "#ffffffff"
 danger = "#d93025ff"
 danger_text = "#ff6b5eff"
 warning = "#f5a524ff"
+warning_text = "#f6ab33ff"
 success = "#3fb950ff"
 slider_fill = "#ffffff3d"
 on_slider_fill = "#ffffffeb"
@@ -447,7 +455,19 @@ size_small = 96.0    # Hotspot: the code beside the network name
 padding_small = 12.0
 gap_small = 16.0     # code to text
 
-[component.scan]  # Join with QR (Control Center detail page): the camera view and the card over it; fixed colours, like a viewfinder
+[component.quick_capture]  # §9.17 capture: a note line typed from anywhere (Super+J)
+width = 640.0
+top = 96.0           # from the top of the output
+inset = 24.0         # text, info row and footer from the sides
+text_top = 28.0
+text_lines = 8       # then the text scrolls
+info_gap = 20.0      # text to info row, info row to rule
+footer = 64.0        # rule to the bottom edge
+chip_height = 32.0
+chip_max = 200.0
+mark_inset = 4.0     # the tint past the time phrase
+
+[component.scan] # Join with QR (Control Center detail page): the camera view and the card over it; fixed colours, like a viewfinder
 camera_height = 256.0
 camera_top = "#3a4350ff"    # the view before the first frame, top
 camera_bottom = "#1d232bff" # ... and bottom
@@ -603,6 +623,51 @@ press_widen = 6.0
 size = 16.0
 radius = 4.0
 radio_dot = 6.0
+
+[component.note]  # the writing page of a note, §9.17
+margin = 56.0  # the text column from the page's edge
+mark_margin = 28.0  # the key mark from the text column
+mark_hit = 36.0  # the margin's hover area, ending at the text column
+mark_width = 4.0
+mark_height = 24.0
+mark_hover = 0.28
+top = 16.0
+row = 36.0  # a check or list line
+indent = 28.0  # a check or bullet mark, and each nesting step
+bullet = 4.0
+check_stroke = 1.25
+highlight = 0.22
+highlight_outset = 2.0
+highlight_height = 20.0
+chip_height = 20.0
+chip_padding = 8.0
+chip_gap = 12.0
+due_tint_light = 0.14
+due_tint_dark = 0.18
+list_selected_light = 0.14
+list_selected_dark = 0.30
+list_plane_light = 0.42  # solid_thin over view: the list's plane, one step from the page (#f7f7f9)
+list_plane_dark = 1.0
+picture_height = 136.0        # several in a row
+picture_alone_height = 400.0  # the most for one alone, shown whole
+picture_gap = 8.0
+tools_height = 40.0
+tools_bottom = 20.0
+tools_symbol = 16.0
+tools_target = 32.0
+tools_gap = 4.0
+filter_width = 264.0  # Open, Due and Done over Key Points
+time_field = 88.0
+time_field_12 = 104.0  # with AM and PM
+time_dot = 4.0       # under today in the calendar
+time_chosen_light = 0.14  # the accent's tint on the chosen day
+time_chosen_dark = 0.30
+small_width = 304.0       # the small window kept on top
+small_height = 392.0
+small_margin = 20.0       # the page in the small window
+small_top = 4.0
+small_mark_margin = 12.0  # centres the key mark in the narrow margin
+small_bullet_indent = 16.0  # the dot at the margin, the words 16 in
 
 [component.range]  # slider in windows
 track = 4.0
@@ -831,6 +896,59 @@ auth_width = 360.0  # polkit dialog (concept C .o-dialog)
 auth_padding = 20.0
 header = 40.0
 
+[component.hover_ring]  # hover to click: the ring around the pointer fills while it rests
+size = 48.0
+radius = 20.0
+stroke = 5.0
+track = "#14141847"
+
+[component.zoom]  # the magnifier: full screen or a lens at the pointer, over elevation e3
+lens = 0.3333  # of the screen, each side
+margin = 0.125  # of the view, kept around the followed caret or control
+radius = 8.0
+ring = 2.0
+ring_color = "#ffffffff"
+
+[component.screen_flash]  # flash on alerts: one soft grey pulse over the screen, seen on light and dark content alike
+color = "#808080ff"
+opacity = 0.45
+duration_ms = 260
+rise = 0.3  # of the duration goes into the fade in, the rest out
+
+[component.captions]  # live captions: the panel at the bottom centre
+width = 680.0
+radius = 20.0
+padding_x = 20.0
+padding_y = 16.0
+header = 24.0 # shows under the pointer, above the text
+edge = 48.0 # from the screen edge
+dock_gap = 8.0 # above a dock that keeps room
+weight = 500.0
+small = "= type.title2.size"
+small_line = "= type.title2.line"
+medium = "= type.title1.size"
+medium_line = 32.0
+large = "= type.large.size"
+large_line = "= type.large.line"
+
+[component.large_text]  # the text under the pointer, shown large; its radius is the popover's
+width = 480.0       # at most
+lines = 5
+padding_x = 16.0
+padding_y = 12.0
+offset_x = 24.0     # from the pointer's hotspot
+offset_y = 32.0
+pointer = 24.0      # the pointer size those are drawn for; a larger one adds the difference
+
+[component.hover_panel]  # hover to click: the choice of the next click, at the right screen edge
+width = 88.0
+padding = 8.0
+radius = 20.0
+item_height = 64.0
+item_radius = 12.0
+gap = 4.0
+edge = 8.0 # from the screen edge
+
 [component.tooltip]  # 9.11
 height = 24.0
 radius = 8.0
@@ -895,6 +1013,34 @@ height = 40.0
 bottom = 96.0       # gap from the output bottom
 timeout_ms = 2000
 undo_timeout_ms = 5000  # a toast with Undo stays long enough to reach the button
+
+[component.recording]  # 9.18
+height = 56.0
+padding = 8.0           # R5: (56 - 40) / 2
+lead = 20.0             # the red dot from the round end
+dot = 10.0
+button = 40.0
+divider_height = 24.0
+gap = 12.0              # from what is recorded, and from the screen's end
+edge_width = 2.0        # the line around what is recorded
+edge_offset = 1.0       # between the line and the recorded area, so no scale paints it into the video
+trim_width = 656.0
+trim_padding = 12.0
+trim_strip = 60.0       # the film strip
+trim_frame = 3.0        # the frame around the part that is kept
+trim_handle = 12.0      # an end of the frame, where it is dragged
+trim_margin = 24.0      # from the screen's corner
+pen_width = 6.0         # as the pen of the mark-up window
+
+[component.markup]  # 9.19, the mark-up window
+header = 64.0
+inset = 24.0            # the canvas from the window's edges
+sidebar = 296.0
+swatch = 40.0
+tools_height = 56.0
+tools_padding = 8.0     # R5: (56 - 40) / 2
+tools_bottom = 16.0     # from the canvas's end
+earlier_height = 80.0   # a picture of an earlier screenshot
 
 [component.notification]
 timeout_ms = 5000
@@ -1020,6 +1166,74 @@ color_5 = "#1565c0ff"
 color_6 = "#2e7d32ff"
 color_7 = "#7a5c00ff"
 color_8 = "#b3261eff"
+
+[component.osk]  # 9.17 on-screen keyboard; light_* where the desktop is light, the lock and login screens stay dark
+# Deck and Pocket at scale 1 (a unit is one letter key with its gap).
+key_radius = 8.0
+key_radius_soft = 12.0
+deck_radius = 24.0
+pocket_radius = 22.0
+pocket_clear_radius = 38.0
+letter = 20.0
+letter_stacked = 17.0
+# A digit or sign of the number, phone and PIN pads.
+pad_digit = 26.0
+symbol = 16.0
+# The ring of vowel signs or accents around a held letter.
+ring_radius = 108.0
+ring_sign_radius = 84.0
+ring_hub = 36.0
+# Backlit: the light that shines through the gaps, from left to right, over its base.
+glow_1 = "#2b8fe6ff"
+glow_2 = "#27a3c4ff"
+glow_3 = "#5b55f2ff"
+glow_4 = "#3b74f0ff"
+glow_5 = "#7b5cf5ff"
+glow_base = "#2c3aa8ff"
+glow_strength = 0.74
+light_glow_strength = 0.42
+# A key is a gradient, top to bottom; edge is the lit line along its top.
+backlit_case = "#090a1a80"
+backlit_key_top = "#1a1c34db"
+backlit_key_bottom = "#0f1024e6"
+backlit_modifier_top = "#111226e6"
+backlit_modifier_bottom = "#0a0b1bed"
+backlit_key_edge = "#ffffff42"
+backlit_halo = "#7882ff47"
+backlit_pressed_top = "#8f88ffff"
+backlit_pressed_bottom = "#6159f5ff"
+backlit_pressed_halo = "#8278ffbf"
+clear_case = "#181c3057"
+clear_key_top = "#ffffff40"
+clear_key_bottom = "#ffffff1f"
+clear_modifier_top = "#ffffff21"
+clear_modifier_bottom = "#ffffff0d"
+clear_key_edge = "#ffffff80"
+clear_shadow = "#00000040"
+clear_pressed = "#ffffffeb"
+clear_pressed_ink = "#141418ff"
+light_case = "#e8ebf69e"
+light_key_top = "#fffffff5"
+light_key_bottom = "#ffffffcc"
+light_modifier_top = "#f6f7ffbd"
+light_modifier_bottom = "#f0f1fc94"
+light_key_edge = "#ffffffe6"
+light_shadow = "#3c328c40"
+ring = "#222330f0"
+ring_edge = "#ffffff33"
+ring_shadow = "#00000073"
+light_ring = "#fafafff5"
+on_top = "#766ffaff"
+on_bottom = "#5a51f0ff"
+# Legends: what a key types, the symbol above it, a modifier's name, and quiet ones (function keys, the space bar).
+ink = "#fffffff2"
+ink_second = "#ffffffad"
+ink_modifier = "#ffffffd4"
+ink_quiet = "#ffffff99"
+light_ink = "#141418eb"
+light_ink_second = "#14141899"
+light_ink_modifier = "#141418cc"
+light_ink_quiet = "#14141899"
 
 [component.player]  # D9, labeled Tracks
 capsule_width = 720.0

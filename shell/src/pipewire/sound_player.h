@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <pipewire/pipewire.h>
@@ -24,6 +25,7 @@ public:
   static constexpr std::string_view kEventPowerUnplug = "power-unplug";
   static constexpr std::string_view kEventScreenCapture = "screen-capture";
   static constexpr std::string_view kEventAlarm = "alarm-clock-elapsed";
+  static constexpr std::string_view kEventBell = "bell";
 
   SoundPlayer();
   ~SoundPlayer();
@@ -34,9 +36,14 @@ public:
   SoundPlayer& operator=(const SoundPlayer&) = delete;
 
   void play(std::string_view name);
+  // Decodes the event's sound on a worker, so that its first play() has nothing to load.
+  void preload(std::string_view event);
   // Plays at full volume whatever the UI-sound setting, for alerts that must be heard (a timer that ended, a phone
   // looking for this desktop), or at `gain` of it (an alarm that gets louder). False when no theme has the sound.
   bool playAlert(const std::string& name, float gain = 1.0F);
+  // Runs for every bell or alert that is asked for, also one the sound settings keep silent: what shows it
+  // on screen does not depend on hearing it.
+  void setAlertCallback(std::function<void()> callback) { m_alert = std::move(callback); }
   void setTheme(std::string theme);
   void setShellSoundsEnabled(bool enabled);
   void setEventEnabled(std::string_view event, bool enabled);
@@ -74,6 +81,8 @@ private:
   };
 
   [[nodiscard]] static std::optional<std::string> decode(const std::filesystem::path& path, SoundBuffer& out);
+  [[nodiscard]] static std::shared_ptr<const SoundBuffer>
+  loadThemeSound(const std::string& event, const std::string& theme);
   // Decodes on first use; the UI-sound setting is the caller's to check.
   [[nodiscard]] std::shared_ptr<const SoundBuffer> themeSound(std::string_view event);
   void playBuffer(const std::string& name, const std::shared_ptr<const SoundBuffer>& buffer, float gain);
@@ -89,6 +98,7 @@ private:
   pw_loop* m_loop = nullptr;
   spa_source* m_streamCloseTimer = nullptr;
   spa_source* m_startTimeoutTimer = nullptr;
+  std::function<void()> m_alert;
   float m_volume = 1.0F;
   std::string m_theme;
   bool m_shellSoundsEnabled = true;
@@ -98,4 +108,5 @@ private:
   std::unordered_map<std::uint64_t, std::unordered_map<std::string, std::shared_ptr<const SoundBuffer>>>
       m_pluginBuffers;
   std::vector<std::unique_ptr<ActiveStream>> m_active;
+  std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

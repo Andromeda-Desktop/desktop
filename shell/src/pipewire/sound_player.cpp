@@ -1,5 +1,6 @@
 #include "pipewire/sound_player.h"
 
+#include "core/blocking_pool.h"
 #include "core/lazy_library.h"
 #include "core/log.h"
 #include "pipewire/pipewire_context.h"
@@ -232,18 +233,38 @@ std::shared_ptr<const SoundPlayer::SoundBuffer> SoundPlayer::themeSound(std::str
   if (m_theme.empty()) {
     return nullptr;
   }
-  auto [it, inserted] = m_buffers.try_emplace(std::string(event));
-  if (!inserted) {
-    return it->second;
+  const std::string name(event);
+  auto it = m_buffers.find(name);
+  if (it == m_buffers.end()) {
+    it = m_buffers.emplace(name, loadThemeSound(name, m_theme)).first;
   }
+  return it->second;
+}
 
-  const auto result = findThemeSound(event, m_theme);
+void SoundPlayer::preload(std::string_view event) {
+  const std::string name(event);
+  if (!m_shellSoundsEnabled || m_disabledEvents.contains(event) || m_theme.empty() || m_buffers.contains(name)) {
+    return;
+  }
+  BlockingPool::instance().run<std::shared_ptr<const SoundBuffer>>(
+      m_alive, [name, theme = m_theme] { return loadThemeSound(name, theme); },
+      [this, name, theme = m_theme](std::shared_ptr<const SoundBuffer> buffer) {
+        if (theme == m_theme) {
+          m_buffers.try_emplace(name, std::move(buffer));
+        }
+      }
+  );
+}
+
+std::shared_ptr<const SoundPlayer::SoundBuffer>
+SoundPlayer::loadThemeSound(const std::string& event, const std::string& theme) {
+  const auto result = findThemeSound(event, theme);
   if (result.state == ThemeSoundLookupState::Disabled) {
-    kLog.info("sound theme '{}': event '{}' is disabled", m_theme, event);
+    kLog.info("sound theme '{}': event '{}' is disabled", theme, event);
     return nullptr;
   }
   if (result.state == ThemeSoundLookupState::NotFound) {
-    kLog.error("sound theme '{}' is missing sound '{}'", m_theme, event);
+    kLog.error("sound theme '{}' is missing sound '{}'", theme, event);
     return nullptr;
   }
 
@@ -252,9 +273,8 @@ std::shared_ptr<const SoundPlayer::SoundBuffer> SoundPlayer::themeSound(std::str
     kLog.warn("failed to load sound \"{}\" from {}: {}", event, result.path.string(), *error);
     return nullptr;
   }
-  it->second = std::make_shared<const SoundBuffer>(std::move(buffer));
-  kLog.info("sound theme '{}': loaded {} for event '{}'", m_theme, result.path.c_str(), event);
-  return it->second;
+  kLog.info("sound theme '{}': loaded {} for event '{}'", theme, result.path.c_str(), event);
+  return std::make_shared<const SoundBuffer>(std::move(buffer));
 }
 
 SoundPlayer::~SoundPlayer() {
@@ -324,6 +344,9 @@ SoundPlayer::loadPluginSound(std::uint64_t ownerId, const std::string& name, con
 void SoundPlayer::unloadPluginSounds(std::uint64_t ownerId) { m_pluginBuffers.erase(ownerId); }
 
 void SoundPlayer::play(std::string_view name) {
+  if (m_alert && (name == kEventBell || name == kEventNotification)) {
+    m_alert();
+  }
   if (!m_shellSoundsEnabled || m_disabledEvents.contains(name)) {
     return;
   }
@@ -333,6 +356,9 @@ void SoundPlayer::play(std::string_view name) {
 }
 
 bool SoundPlayer::playAlert(const std::string& name, float gain) {
+  if (m_alert) {
+    m_alert();
+  }
   const auto buffer = themeSound(name);
   if (buffer == nullptr) {
     kLog.warn("alert sound \"{}\" is not in the theme", name);

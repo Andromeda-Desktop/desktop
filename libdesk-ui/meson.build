@@ -174,6 +174,7 @@ foreach _p : [
   ['xdg-shell', wayland_protos_dir / 'stable/xdg-shell/xdg-shell.xml'],
   ['xdg-activation-v1', wayland_protos_dir / 'staging/xdg-activation/xdg-activation-v1.xml'],
   ['xdg-system-bell-v1', wayland_protos_dir / 'staging/xdg-system-bell/xdg-system-bell-v1.xml'],
+  ['xdg-toplevel-tag-v1', wayland_protos_dir / 'staging/xdg-toplevel-tag/xdg-toplevel-tag-v1.xml'],
   ['xdg-decoration-unstable-v1', wayland_protos_dir / 'unstable/xdg-decoration/xdg-decoration-unstable-v1.xml'],
   ['ext-idle-notify-v1', wayland_protos_dir / 'staging/ext-idle-notify/ext-idle-notify-v1.xml'],
   ['ext-background-effect-v1', wayland_protos_dir / 'staging/ext-background-effect/ext-background-effect-v1.xml'],
@@ -271,13 +272,16 @@ _desk_ui_sources = _loop_sources + files(
   'src/platform/surface.cpp',
   'src/render/animation/animation_manager.cpp',
   'src/render/animation/motion_service.cpp',
+  'src/render/backend/draw_batches.cpp',
   'src/render/backend/gles_framebuffer.cpp',
+  'src/render/backend/gles_picture_reader.cpp',
   'src/render/backend/gles_render_backend.cpp',
   'src/render/backend/gles_texture_manager.cpp',
   'src/render/backend/render_backend.cpp',
   'src/render/core/async_texture_cache.cpp',
   'src/render/core/color.cpp',
   'src/render/core/damage_region.cpp',
+  'src/render/core/glass_shape.cpp',
   'src/render/core/heif_library.cpp',
   'src/render/core/image_decoder.cpp',
   'src/render/core/image_encoder.cpp',
@@ -285,6 +289,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/render/core/box_blur.cpp',
   'src/render/core/image_file_loader.cpp',
   'src/render/core/image_orientation.cpp',
+  'src/render/core/picture_compose.cpp',
   'src/render/core/shader_program.cpp',
   'src/render/core/startup_metrics.cpp',
   'src/render/core/shared_texture_cache.cpp',
@@ -298,10 +303,10 @@ _desk_ui_sources = _loop_sources + files(
   'src/render/programs/effect_program.cpp',
   'src/render/programs/fancy_audio_visualizer_program.cpp',
   'src/render/programs/fingerprint_program.cpp',
-  'src/render/programs/glyph_program.cpp',
   'src/render/programs/graph_program.cpp',
   'src/render/programs/image_program.cpp',
   'src/render/programs/linear_gradient_program.cpp',
+  'src/render/programs/quad_program.cpp',
   'src/render/programs/rect_program.cpp',
   'src/render/programs/screen_corner_program.cpp',
   'src/render/programs/spinner_program.cpp',
@@ -345,6 +350,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/controls/color_swatch_preview.cpp',
   'src/ui/controls/context_menu.cpp',
   'src/ui/controls/context_menu_popup.cpp',
+  'src/ui/controls/control_motion.cpp',
   'src/ui/controls/countdown_ring.cpp',
   'src/ui/controls/drag_source.cpp',
   'src/ui/controls/drop_zone.cpp',
@@ -411,6 +417,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/files/photo_ink.cpp',
   'src/ui/files/photo_marks.cpp',
   'src/ui/files/photo_shader.cpp',
+  'src/ui/files/tab_strip.cpp',
   'src/ui/files/this_pc.cpp',
   'src/ui/files/file_icon.cpp',
   'src/ui/files/type_ahead.cpp',
@@ -514,6 +521,7 @@ endif
 if is_wayland and not meson.is_subproject()
   test('freedesktop_thumbnails', executable('freedesktop_thumbnails_test', 'tests/freedesktop_thumbnails_test.cpp',
     dependencies: desk_ui_dep))
+  test('draw_batches', executable('draw_batches_test', 'tests/draw_batches_test.cpp', dependencies: desk_ui_dep))
   test('text_document', executable('text_document_test', 'tests/text_document_test.cpp', dependencies: desk_ui_dep))
   test('file_name_wrap', executable('file_name_wrap_test', 'tests/file_name_wrap_test.cpp', dependencies: desk_ui_dep))
   test('photo_edit', executable('photo_edit_test', 'tests/photo_edit_test.cpp', dependencies: desk_ui_dep))

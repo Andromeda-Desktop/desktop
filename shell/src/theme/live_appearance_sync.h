@@ -1,6 +1,7 @@
 #pragma once
 
 #include "protocols/glass_material.h"
+#include "theme/scheme_follow.h"
 
 #include <cstdint>
 #include <functional>
@@ -70,8 +71,10 @@ public:
   void setUiScale(float scale);
   // The shell's loaded language in the "style" layer: compositor chrome (overview menus) speaks it too.
   void setLanguage(std::string_view language);
-  // Runs when another client changes the saved appearance.scheme; the shell adopts it.
+  // Runs when another client changes the saved appearance.scheme; the caller decides whether the shell takes it over
+  // and answers with schemeDecided(), before it changes its theme mode. publish() leaves the scheme alone until then.
   void setOnExternalScheme(std::function<void(std::string_view)> callback) { m_onExternalScheme = std::move(callback); }
+  void schemeDecided() { m_follow.decided(); }
   // Runs on every batch of settings and on every refused set, once the first batch has arrived.
   void setOnBatch(std::function<void(const SettingsControl&)> callback) { m_onBatch = std::move(callback); }
   // Sets one compositor setting; call it from the setOnBatch() callback or later.
@@ -85,13 +88,12 @@ private:
   void onSettingsChanged();
   void flush();
   void sendLayers();
-  void push(const std::string& key, const std::string& value, bool differs);
   void setStyleLayer(const std::string& key, const std::string& value);
   void dropShellSave(const std::string& key, const std::string& derived);
 
   std::unique_ptr<SettingsControl> m_control;
   LiveAppearance m_state;
-  std::string m_scheme;
+  SchemeFollow m_follow;
   SchemeOrigin m_schemeOrigin = SchemeOrigin::Chosen;
   std::string m_layerDerivedScheme; // the derived scheme in the compositor's "style" layer now
   std::string m_focusScheme;
@@ -109,7 +111,6 @@ private:
   std::string m_wallpaperAccent;
   std::unordered_map<std::string, std::string> m_styleLayer; // accent, blur saturation and window corner in the "style" layer now
   bool m_droppedShellSaves = false;
-  std::unordered_map<std::string, std::string> m_sent; // last value set per key, until the compositor has it
   ChangeCallback m_onChange;
   std::function<void(std::string_view)> m_onExternalScheme;
   std::function<void(const SettingsControl&)> m_onBatch;

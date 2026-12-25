@@ -57,10 +57,22 @@ namespace andromeda {
     m_commit.notify = onCommit;
     wl_signal_add(&m_lockSurface->surface->events.commit, &m_commit);
 
+    m_server->registerAnimatable(this);
     configure();
   }
 
+  int LockSurface::pollBackdrop() {
+    const int recheckMs = m_glassMask.pollBackdrop(m_server->dskSurfaces(), surface());
+    if (m_glassMask.animating() && output() != nullptr) {
+      Output::requestFrameOn(output());
+    }
+    return recheckMs;
+  }
+
+  bool LockSurface::animatesOn(const Output* out) const { return out != nullptr && output() == out->wlr(); }
+
   LockSurface::~LockSurface() {
+    m_server->unregisterAnimatable(this);
     if (m_map.link.next != nullptr) {
       wl_list_remove(&m_map.link);
       wl_list_remove(&m_unmap.link);
@@ -213,6 +225,10 @@ namespace andromeda {
     wlr_surface* surface = this->surface();
     const DskSurfaceManager* dsk = m_server->dskSurfaces();
     m_glassMask.update(m_sceneTree, surface, dsk != nullptr && surface != nullptr ? dsk->state(surface) : nullptr);
+    // A removed front starts to fade without damage of its own.
+    if (m_glassMask.animating() && output() != nullptr) {
+      Output::requestFrameOn(output());
+    }
     const BackgroundEffectManager* effects = m_server->backgroundEffects();
     const pixman_region32_t* region =
         surface != nullptr && effects != nullptr ? effects->blurRegion(surface) : nullptr;

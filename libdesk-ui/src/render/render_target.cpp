@@ -79,6 +79,10 @@ TextureManager& ScaledRenderer::textureManager() {
   return m_context->textureManager();
 }
 
+std::optional<LoadedImageFile> ScaledRenderer::renderToImage(Node& scene, int width, int height) {
+  return m_context != nullptr ? m_context->renderToImage(scene, width, height, currentScale()) : std::nullopt;
+}
+
 float ScaledRenderer::renderScale() const noexcept { return currentScale(); }
 
 float ScaledRenderer::textScale() const noexcept { return m_context != nullptr ? m_context->textScale() : 1.0F; }

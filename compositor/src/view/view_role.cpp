@@ -11,6 +11,7 @@
 #include "view/size_hints.h"
 #include "view/view.h"
 #include "wlr.h"
+#include "workspace/workspace.h"
 #include "xwayland/xwayland.h"
 
 #include <algorithm>
@@ -119,18 +120,8 @@ namespace andromeda {
 
   bool View::culledOnScene() const {
     // An output that powers on joins the scene only with its commit; until then its windows are not placed, not culled.
-    if (!everyOutputUnder([](const Output& output) { return output.wlr()->enabled; })) {
-      return false;
-    }
-    bool drawn = false;
-    wlr_scene_node_for_each_buffer(
-        &m_contentTree->node,
-        [](wlr_scene_buffer* buffer, int /*sx*/, int /*sy*/, void* data) {
-          *static_cast<bool*>(data) |= buffer->primary_output != nullptr;
-        },
-        &drawn
-    );
-    return !drawn;
+    return everyOutputUnder([](const Output& output) { return output.wlr()->enabled; })
+        && !drawsOnOutput(&m_contentTree->node);
   }
 
   bool View::outputsOff() const {
@@ -190,7 +181,15 @@ namespace andromeda {
       m_server->scheduleQos();
     }
     if (wlr_surface* root = rootSurface(); root != nullptr && m_server->dskSurfaces() != nullptr) {
+      const bool moving =
+          facts.presence == Presence::Shown && m_workspace != nullptr && m_workspace->switchTransitionActive();
+      if (moving) {
+        m_server->dskSurfaces()->sendMoving(root, true);
+      }
       m_server->dskSurfaces()->sendPresenceTree(root, facts.presence);
+      if (!moving) {
+        m_server->dskSurfaces()->sendMoving(root, false);
+      }
     }
     setSuspendedState(!facts.drawsFrames);
   }
@@ -668,7 +667,13 @@ namespace andromeda {
         && height > 0
         && (width != m_xConfigured.width || height != m_xConfigured.height)) {
       // A floating window's size is the client's to choose; its position stays compositor-owned.
-      requestFloatingSize(xToLayoutLength(width), xToLayoutLength(height));
+      const ClientSize before = scheduledSize();
+      const ClientSize asked{.width = xToLayoutLength(width), .height = xToLayoutLength(height)};
+      requestFloatingSize(asked.width, asked.height);
+      // A request that names a position leaves the window where it is.
+      if ((event->mask & (XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y)) == 0) {
+        keepGrownFloatInside(before, asked, true);
+      }
     }
     // ICCCM expects a ConfigureNotify in reply even when the request is denied.
     if (m_floatingSizeConfigure && m_floatingSizeConfigure->throttled) {

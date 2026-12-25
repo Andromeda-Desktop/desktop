@@ -74,7 +74,7 @@ std::unique_ptr<Node> BatchRenameSheet::build(float scale) {
                             .color = colorSpecFromRole(ColorRole::Label1)}));
   body->addChild(std::move(keep));
 
-  auto scroll = ui::scrollView({.contentScale = s, .scrollbarAutoHide = true,
+  auto scroll = ui::scrollView({.contentScale = s,
                                 .fill = colorSpecFromRole(ColorRole::Fill1), .radius = Style::scaledRadius(Tokens::radiusR8, s),
                                 .height = Tokens::spaceP48 * 5.0F * s});
   scroll->content()->setGap(0.0F);
@@ -232,7 +232,7 @@ void BatchRenameSheet::updatePreview() {
     m_summary->setText(clashes > 0 && clashes == problems
                            ? i18n::tr("files.batch.clash", "count", clashes)
                            : summary);
-    m_summary->setColor(colorSpecFromRole(problems > 0 ? ColorRole::Warning : ColorRole::Label2));
+    m_summary->setColor(colorSpecFromRole(problems > 0 ? ColorRole::WarningText : ColorRole::Label2));
   }
   if (m_ok != nullptr) {
     m_ok->setText(changed > 0 ? i18n::tr("files.batch.rename-n", "count", changed) : std::string(i18n::tr("files.batch.rename")));

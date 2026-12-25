@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.andromeda.Speech1
+Exec=/usr/lib/andromeda/andromeda-speech
+SystemdService=andromeda-speech.service

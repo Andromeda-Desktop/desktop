@@ -1,0 +1,189 @@
+#include "shell/auth/clock_depth.h"
+
+#include "core/blocking_pool.h"
+#include "core/log.h"
+#include "render/core/image_file_loader.h"
+#include "shell/wallpaper/wallpaper_depth.h"
+
+#include <array>
+#include <cstring>
+#include <fstream>
+#include <system_error>
+#include <utility>
+
+namespace {
+  constexpr Logger kLog("clock-depth");
+
+  // The mask file is the wallpaper's own size: its header says that size without decoding it.
+  std::optional<std::pair<int, int>> pngSize(const std::filesystem::path& file) {
+    std::array<unsigned char, 24> head{};
+    std::ifstream in(file, std::ios::binary);
+    if (!in.read(reinterpret_cast<char*>(head.data()), head.size()) || std::memcmp(head.data() + 12, "IHDR", 4) != 0) {
+      return std::nullopt;
+    }
+    const auto number = [&head](std::size_t at) {
+      return static_cast<int>(
+          (std::uint32_t{head[at]} << 24U)
+          | (std::uint32_t{head[at + 1]} << 16U)
+          | (std::uint32_t{head[at + 2]} << 8U)
+          | std::uint32_t{head[at + 3]}
+      );
+    };
+    return std::pair{number(16), number(20)};
+  }
+
+  std::optional<DepthMask> readMask(const std::filesystem::path& file) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(file, ec)) {
+      return std::nullopt;
+    }
+    const auto source = pngSize(file);
+    auto picture = loadImageFile(WallpaperDepth::pictureFileFor(file).string());
+    if (!source || !picture) {
+      kLog.warn("cannot read the mask {}: {}", file.string(), source ? picture.error() : "not a PNG");
+      return std::nullopt;
+    }
+    return DepthMask{
+        .pixels = std::move(picture->rgba),
+        .width = picture->width,
+        .height = picture->height,
+        .sourceWidth = source->first,
+        .sourceHeight = source->second,
+    };
+  }
+} // namespace
+
+struct ClockDepth::Loaded {
+  // Where the mask is, or will be; empty for a wallpaper with none to come.
+  std::filesystem::path maskFile;
+  bool there = false;
+  bool found = false;
+  std::vector<std::uint8_t> cut;
+  // Set when this load judged the cut.
+  std::optional<bool> readable;
+};
+
+ClockDepth::ClockDepth(std::filesystem::path cacheDir) : m_cacheDir(std::move(cacheDir)) {}
+
+ClockDepth::~ClockDepth() { stopAwaiting(); }
+
+void ClockDepth::setFileWatcher(FileWatcher* files) {
+  stopAwaiting();
+  m_files = files;
+}
+
+std::optional<std::vector<std::uint8_t>>
+ClockDepth::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, const ClockFaces& faces) {
+  if (backdrop.wallpaper.empty()) {
+    if (m_key.has_value()) {
+      ++m_generation;
+      stopAwaiting();
+      m_key.reset();
+      m_cut.reset();
+    }
+    return std::vector<std::uint8_t>{};
+  }
+  // No glass for now (the password card): the cut stays for when it returns, so it comes back with the digits.
+  if (coverage.alpha.empty()) {
+    return std::vector<std::uint8_t>{};
+  }
+  const Key key{.backdrop = backdrop, .box = depthBox(coverage), .place = faces.place};
+  if (m_key != key) {
+    stopAwaiting();
+    m_key = key;
+    m_cut.reset();
+    load(faces);
+  } else if (m_stale) {
+    load(faces);
+  }
+  if (!m_cut.has_value()) {
+    return std::nullopt;
+  }
+  if (m_cut->empty() || !judged() || !m_verdict->readable) {
+    return std::vector<std::uint8_t>{};
+  }
+  return *m_cut;
+}
+
+bool ClockDepth::judged() const {
+  return m_verdict && m_verdict->backdrop == m_key->backdrop && m_verdict->place == m_key->place;
+}
+
+void ClockDepth::load(const ClockFaces& faces) {
+  // A mask that may have changed is judged again.
+  const bool judge = m_stale || !judged();
+  m_stale = false;
+  BlockingPool::instance().run<Loaded>(
+      m_alive,
+      [dir = m_cacheDir, key = *m_key, judge, every = judge ? faces.draw() : std::vector<GlassCoverage>{}] {
+        Loaded loaded;
+        const auto file = WallpaperDepth::maskFileFor(dir, key.backdrop.wallpaper);
+        if (!file) {
+          return loaded;
+        }
+        loaded.maskFile = *file;
+        std::error_code ec;
+        loaded.there = std::filesystem::is_regular_file(*file, ec);
+        // The picture is read for this cut alone and dropped with it.
+        if (const auto mask = readMask(*file)) {
+          loaded.found = true;
+          loaded.cut = cropDepthFront(*mask, key.backdrop.view, key.box);
+          if (judge && !loaded.cut.empty()) {
+            loaded.readable = depthFrontReadable(every, loaded.cut);
+          }
+        }
+        return loaded;
+      },
+      [this, generation = ++m_generation](Loaded loaded) { onLoaded(generation, std::move(loaded)); }
+  );
+}
+
+void ClockDepth::onLoaded(std::uint64_t generation, Loaded loaded) {
+  // A later load, or none wanted any more.
+  if (generation != m_generation) {
+    return;
+  }
+  stopAwaiting();
+  if (!loaded.found && !loaded.maskFile.empty()) {
+    awaitMask(loaded.maskFile);
+    // Written between the read and the watch: look again now.
+    std::error_code ec;
+    if (m_watch && !loaded.there && std::filesystem::is_regular_file(loaded.maskFile, ec)) {
+      m_stale = true;
+    }
+  }
+  if (loaded.readable) {
+    m_verdict = Verdict{.backdrop = m_key->backdrop, .place = m_key->place, .readable = *loaded.readable};
+  } else if (m_cut == loaded.cut && !m_stale) {
+    return;
+  }
+  m_cut = std::move(loaded.cut);
+  if (m_ready) {
+    m_ready();
+  }
+}
+
+void ClockDepth::awaitMask(const std::filesystem::path& maskFile) {
+  if (m_files == nullptr) {
+    return;
+  }
+  const auto id = m_files->watch(
+      maskFile,
+      [this] {
+        m_stale = true;
+        if (m_ready) {
+          m_ready();
+        }
+      },
+      FileWatcher::WatchTrigger::WriteCompleted
+  );
+  if (id >= 0) {
+    m_watch = id;
+  }
+}
+
+void ClockDepth::stopAwaiting() {
+  if (m_watch) {
+    m_files->unwatch(*std::exchange(m_watch, std::nullopt));
+  }
+}

@@ -8,6 +8,7 @@
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "xdg-foreign-unstable-v2-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
+#include "xdg-toplevel-tag-v1-client-protocol.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -125,15 +126,16 @@ bool ToplevelSurface::initialize(wl_output* output, const ToplevelSurfaceConfig&
   xdg_toplevel_set_title(m_toplevel, config.title.empty() ? "Andromeda" : validUtf8(config.title).c_str());
   setAccessibleTitle(config.title);
   xdg_toplevel_set_app_id(m_toplevel, config.appId != nullptr ? config.appId : "dev.andromeda.Settings");
+  if (auto* manager = m_connection.toplevelTagManager(); manager != nullptr && !config.tag.empty()) {
+    xdg_toplevel_tag_manager_v1_set_toplevel_tag(manager, m_toplevel, config.tag.c_str());
+  }
   m_minWidth = config.minWidth;
   m_minHeight = config.minHeight;
   if (config.minWidth > 0 || config.minHeight > 0) {
     sendMinSize();
   }
   if (config.maxWidth > 0 || config.maxHeight > 0) {
-    xdg_toplevel_set_max_size(
-        m_toplevel, static_cast<std::int32_t>(config.maxWidth), static_cast<std::int32_t>(config.maxHeight)
-    );
+    setMaxSize(config.maxWidth, config.maxHeight);
   }
 
   if (config.maximized) {
@@ -167,6 +169,14 @@ void ToplevelSurface::setMinSize(std::uint32_t minWidth, std::uint32_t minHeight
   m_minWidth = minWidth;
   m_minHeight = minHeight;
   sendMinSize();
+}
+
+void ToplevelSurface::setMaxSize(std::uint32_t maxWidth, std::uint32_t maxHeight) {
+  m_maxWidth = maxWidth;
+  m_maxHeight = maxHeight;
+  if (m_toplevel != nullptr) {
+    xdg_toplevel_set_max_size(m_toplevel, static_cast<std::int32_t>(maxWidth), static_cast<std::int32_t>(maxHeight));
+  }
 }
 
 void ToplevelSurface::sendMinSize() {
@@ -233,8 +243,9 @@ void ToplevelSurface::showWindowMenu(std::uint32_t serial, std::int32_t x, std::
 }
 
 bool ToplevelSurface::requestWindowSize(std::uint32_t width, std::uint32_t height) {
+  const bool suggested = m_lastToplevelWidth > 0 || m_lastToplevelHeight > 0;
   if (m_xdgSurface == nullptr || m_windowWidth == 0 || m_state.maximized || m_state.fullscreen ||
-      m_lastToplevelWidth > 0 || m_lastToplevelHeight > 0) {
+      (suggested && !oneSize())) {
     return false;
   }
   width = std::max<std::uint32_t>(1, width);
@@ -282,6 +293,10 @@ void ToplevelSurface::handleXdgSurfaceConfigure(void* data, xdg_surface* surface
   if (self->m_lastToplevelHeight > 0) {
     height = static_cast<std::uint32_t>(self->m_lastToplevelHeight);
   }
+  if (floating && self->oneSize()) {
+    width = self->m_minWidth;
+    height = self->m_minHeight;
+  }
   width = std::max<std::uint32_t>(1, width);
   height = std::max<std::uint32_t>(1, height);
   if (floating) {
@@ -289,6 +304,9 @@ void ToplevelSurface::handleXdgSurfaceConfigure(void* data, xdg_surface* surface
     self->m_floatingHeight = height;
   }
   const bool stateChanged = next != self->m_state;
+  if (next.suspended != self->m_state.suspended) {
+    self->setSuspended(next.suspended);
+  }
   self->m_state = next;
   self->m_margin = floating ? self->m_resizeMargin : 0;
   self->m_windowWidth = width;

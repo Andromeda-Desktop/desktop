@@ -30,7 +30,7 @@ _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic'
 
 # Headers only: libmpv is opened at run time.
 _mpv_headers = dependency('mpv').partial_dependency(compile_args: true, includes: true)
-_common_sources = files('src/app_main.cpp', 'src/cover_art.cpp', 'src/folder_queue.cpp', 'src/library_pane.cpp', 'src/library_search.cpp', 'src/library_sidebar.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp', 'src/player_session.cpp', 'src/playlist_file.cpp', 'src/track_names.cpp', 'src/track_panel.cpp', 'src/up_next_panel.cpp')
+_common_sources = files('src/app_main.cpp', 'src/cover_art.cpp', 'src/folder_queue.cpp', 'src/library_pane.cpp', 'src/library_search.cpp', 'src/library_sidebar.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp', 'src/player_session.cpp', 'src/player_settings.cpp', 'src/playlist_file.cpp', 'src/track_names.cpp', 'src/track_panel.cpp', 'src/up_next_panel.cpp')
 # Language names come from the system's locale data: ICU here, CoreFoundation on macOS.
 _language_names = is_macos ? dependency('appleframeworks', modules: ['CoreFoundation']) : dependency('icu-uc')
 _app_args = _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"']
@@ -51,10 +51,20 @@ test('playlist_file', executable('playlist_file_test', 'tests/playlist_file_test
 test('folder_queue', executable('folder_queue_test', 'tests/folder_queue_test.cpp', 'src/folder_queue.cpp',
   include_directories: include_directories('src'), cpp_args: _warnings, dependencies: dependency('glib-2.0')))
 
+test('player_settings', executable('player_settings_test', 'tests/player_settings_test.cpp', 'src/player_settings.cpp',
+  include_directories: include_directories('src'), cpp_args: _warnings,
+  dependencies: _desk_app_sp.get_variable('desk_app_dep')),
+  args: files('../../protocol/settings-scopes.toml', 'data/settings-defaults.toml'))
+install_data('data/settings-defaults.toml', rename: 'player.toml',
+  install_dir: get_option('datadir') / 'andromeda' / 'settings-defaults')
+
 test('guarded_map_order', executable('guarded_map_order_test', 'tests/guarded_map_order_test.cpp',
   include_directories: include_directories('src')))
 
 test('transport_progress', executable('transport_progress_test', 'tests/transport_progress_test.cpp',
+  include_directories: include_directories('src'), cpp_args: _warnings))
+
+test('video_scaling', executable('video_scaling_test', 'tests/video_scaling_test.cpp',
   include_directories: include_directories('src'), cpp_args: _warnings))
 
 if is_macos
@@ -68,7 +78,7 @@ if is_macos
     link_args: ['-Wl,-rpath,@executable_path/../Frameworks'],
     install: true,
   )
-  install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'player')
+  install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'player', strip_directory: true)
 else
   _scanner = find_program('wayland-scanner')
   _inhibit_xml = dependency('wayland-protocols').get_variable('pkgdatadir') / 'unstable/idle-inhibit/idle-inhibit-unstable-v1.xml'
@@ -97,7 +107,7 @@ else
   )
 
   install_data('data/dev.andromeda.Player.desktop', install_dir: get_option('datadir') / 'applications')
-  install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'player')
+  install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'player', strip_directory: true)
   # DBusActivatable=true in the .desktop file: the bus starts the app by its id, then calls Activate or Open.
   configure_file(
     input: 'data/dev.andromeda.Player.service.in',
@@ -107,6 +117,9 @@ else
   )
   install_data('data/icons/dev.andromeda.Player.svg', install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')
 
+  test('music_library', executable('music_library_test', 'tests/music_library_test.cpp',
+    include_directories: include_directories('src'), link_with: _player_app,
+    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings))
   if find_program('ffmpeg', required: false).found()
     _track_test = executable('track_selection_test', 'tests/track_selection_test.cpp',
       include_directories: include_directories('src'), link_with: _player_app,

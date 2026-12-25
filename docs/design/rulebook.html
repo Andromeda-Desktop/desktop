@@ -384,7 +384,9 @@ canvas.plot { width: 100%; height: 120px; display: block; }
 <a class="sub" href="#ch-9-9-14-launcher" data-ch="9">9.14 Launcher</a>
 <a class="sub" href="#ch-9-9-15-lock-screen" data-ch="9">9.15 Lock screen</a>
 <a class="sub" href="#ch-9-9-16-control-center" data-ch="9">9.16 Control center</a>
-<a class="sub" href="#ch-9-9-17-photo-edits" data-ch="9">9.17 Photo edits</a>
+<a class="sub" href="#ch-9-9-18-on-screen-keyboard" data-ch="9">9.18 On-screen keyboard</a>
+<a class="sub" href="#ch-9-9-19-photo-edits" data-ch="9">9.19 Photo edits</a>
+<a class="sub" href="#ch-9-9-17-app-windows-the-calm-page" data-ch="9">9.17 App windows: the calm page</a>
 <a class="sub" href="#demo-10" data-ch="9">Live: Controls</a>
 <a class="sub" href="#demo-11" data-ch="9">Live: Lists, windows, dialogs, states</a>
 <a href="#ch-10" data-ch="10"><i>10</i>Icons and cursors</a>
@@ -690,6 +692,13 @@ display optical size carries its own tight spacing, so tracking is 0 (adding bot
 <td>dialog and alert titles, empty-state titles</td>
 </tr>
 <tr>
+<td>reading</td>
+<td>15 / 24</td>
+<td>400</td>
+<td>-0.9 %</td>
+<td>text the user reads or writes in an app page (§9.17)</td>
+</tr>
+<tr>
 <td>title-2</td>
 <td>17 / 24</td>
 <td>600</td>
@@ -735,7 +744,7 @@ display optical size carries its own tight spacing, so tracking is 0 (adding bot
 </table>
 <ul>
 <li>Three weights only: 400, 500, 600. 300 only at 48 px and up (hero): Apple HIG avoids Light weights at small sizes.
-  No 700.</li>
+  700 only for the names on control center tiles, with 600 for their status text: the clearest glass (user, 2026-12-23).</li>
 <li><strong>No text below 11 px</strong> at text size M (HIG minimums: macOS 10 pt, iOS 11 pt). Size S may reach 10 px.</li>
 <li><strong>On glass, +100 weight</strong> for body and footnote (400 -&gt; 500): text over blur needs the extra stem. The solid
   fallback keeps the same weight, so text never reflows when glass turns solid.</li>
@@ -988,24 +997,24 @@ readable on its first frame and on both halves of a split backdrop. The values l
 <tr>
 <td>menu</td>
 <td>menus, popovers, tray</td>
-<td>the scheme</td>
-<td>.07 to .50</td>
+<td>chosen as it opens</td>
+<td>.07 to .50; .37 on white</td>
 <td>.50 to .98</td>
 <td>3.6</td>
 </tr>
 <tr>
 <td>panel</td>
-<td>launcher, clipboard, switcher, sheets, plugin panels</td>
-<td>the scheme</td>
-<td>.07 to .49</td>
+<td>launcher, clipboard, Shelf, switcher, sheets, plugin panels</td>
+<td>chosen as it opens</td>
+<td>.07 to .49; .36 on white</td>
 <td>.52 to .98</td>
 <td>4.4</td>
 </tr>
 <tr>
 <td>notice</td>
 <td>notifications, banners, toasts</td>
-<td>the scheme</td>
-<td>.09 to .42</td>
+<td>chosen as it opens</td>
+<td>.09 to .42; .34 on white</td>
 <td>.60 to .98</td>
 <td>5.7</td>
 </tr>
@@ -1017,14 +1026,32 @@ readable on its first frame and on both halves of a split backdrop. The values l
 <td>.93 to .97</td>
 <td>16</td>
 </tr>
+<tr>
+<td>clock</td>
+<td>the digits of a glass clock (desktop, lock, greeter)</td>
+<td>none: the glass itself is read</td>
+<td>dark glass .02 to .31</td>
+<td>light glass .60 to .98</td>
+<td>4</td>
+</tr>
 </tbody>
 </table>
-<p>The ink of bar and dock turns black when four fifths of the surface is over something brighter than .74, and white again below .62.
-Edge light sits on the top and bottom edge (user, 2026-12-22). The compositor draws glass, edge light, blur and shadow; the client
-draws content only. Cards inside a panel are <code>fill_1</code>, never glass on glass.</p>
+<p>A glass clock is made of the wallpaper it stands on (user, 2026-12-23): the digits are cut out of the role's glass, with its bent
+edge and edge light, and keep the hue behind them. No ink, shadow or tint of their own lies under them. The glass is light over a
+backdrop darker than .45 and dark over one brighter than .51, so it stands out by at least 2.8:1 from any even backdrop.
+The date beside it takes the glass's tone: white by light glass, the light scheme's label_1 without a shadow by dark glass.</p>
+<p>The ink of bar and dock turns black when four fifths of the surface is over something brighter than .74, and white again below .62.</p>
+<p>Menus, panels and notices choose once, as they open, and keep it until they close (user, 2026-12-23). They are dark glass with
+white ink. In the light scheme they are light glass with dark ink only when four fifths of what lies behind is brighter than .74.
+A submenu follows its menu. Frosted glass and Reduce transparency follow the scheme. Where nearly everything behind is bright,
+their dark glass ends at the lower "on white" value of the table. A module keeps its one range.</p>
+<p>Edge light sits on the top and bottom edge (user, 2026-12-22). On dark glass it shines nearly white over any backdrop, and the
+glass gets clearer toward its edge. Nothing blurs or dims the desktop behind the control center (user, 2026-12-23).
+The compositor draws glass, edge light, blur and shadow; the client draws content only. Cards inside a panel are <code>fill_1</code>, never glass on glass.</p>
 <p>Windows, Settings and glass inside app windows keep the window recipe (solid, or thick glass for a sidebar).</p>
 <h3 id="ch-5-5-3-readable-glass">5.3 Readable glass</h3>
-<p>The range of a role is its legibility: no probe, no density step and no delay. Secondary text on glass is white at 88 % or ink at
+<p>The range of a role is its legibility, whatever moves behind it. The look at opening never delays a surface: an answer later
+than 50 ms is dropped. Secondary text on glass is white at 88 % or ink at
 84 %. Measured worst case for label_1 over nine backdrops in both schemes: tip 12.8:1, notice 5.3:1, panel 4.1:1, menu 4.0:1,
 bar 3.6:1, module 3.2:1, dock 2.9:1 (dots and badges only).</p>
 <p>Settings: Tint moves every range toward a frosted end, so it never makes text harder to read; Blur, Lens and Edge light follow
@@ -1906,7 +1933,8 @@ row says so.</p>
   amount a slider, an on or off thing one small piece, two to four side by side, 16 apart; lists are for devices and
   other things people add. The common settings come first, the rare ones further down the same page under More. Pages
   still made of rows keep their cards: one column up to 720, two once the window gives each at least 480.</li>
-<li><strong>Document apps</strong> (Viewer, Terminal, Files) share one chrome: glass window, sidebar (w 240) on the glass, content
+<li><strong>App windows</strong> follow §9.17: flush columns for places, items and page.</li>
+<li><strong>Document apps</strong> (Viewer, Terminal, Files), until their redesign to §9.17, share one chrome: glass window, sidebar (w 240) on the glass, content
   in a card r 16 inset 8 under one 40 caption. The chrome above the content is one band; no title bar repeats the
   document name (user, 2026-11-16). Files keeps a second fixed band below it: the tab strip,
   which shows with one tab too, so opening a second never moves the files.</li>
@@ -1920,6 +1948,10 @@ row says so.</p>
   a window's commands (Files), the palette covers the content and lists all of them; one that cannot run now is dimmed and says so.</li>
 <li><strong>The More menu ("…") is short:</strong> up to six commands people open it for, then one submenu per group with something
   to run now. A menu past ten rows is a list to search: the palette, and the shortcut sheet on F1, hold the rest.</li>
+<li><strong>Settings, Games:</strong> three pictures say how games feel on every display: Smooth (whole pictures), Fast (each frame at
+  once, which can tear) and Cool (60 frames a second at most). Under them the key of the game tools, the games that were
+  played with a frame limit each, and what the stats pill shows while a game is open, in the rows of the Bar page. The
+  page says only what is so: a game shows once it was played, because its limit goes by the id its window has.</li>
 <li><strong>Settings More options:</strong> rare rows sit in named clusters with an in-page index (Changed filter, changed dot,
   scroll tracking). Opening More shows only that view. At window width &gt;= 1400: main sidebar + More; below it the
   main sidebar hides and the More index takes its place, with a back link on top.</li>
@@ -2048,7 +2080,7 @@ itself grows, as elsewhere, and the live pills step back.</p>
 </tr>
 <tr>
 <td>page dots</td>
-<td>a 16 high row, g 8 after the last card; dot 6 circle label_3, current 16 x 6 capsule label_1, g 6</td>
+<td>a 16 high row, g 8 after the last card; dot 6 circle label_3, current 16 x 6 capsule label_1, g 6; dots on the bare desktop have a 1 px dark ring (shadow 50 %)</td>
 </tr>
 <tr>
 <td>layout</td>
@@ -2701,7 +2733,7 @@ list.</p>
 </tr>
 <tr>
 <td>apps</td>
-<td>the query "apps" or the dock launcher button shows the grid under the line: 6 columns x 3 rows, g 4 (§9.7); pages Slide (P12) with page dots below (§9.3)</td>
+<td>the query "apps" or the dock launcher button shows the grid under the line: 6 columns x 3 rows, g 4 (§9.7); pages Slide (P12) with page dots below (§9.3). In the app grid the actions open as a menu at the icon (§9.9); a nickname or key is asked in the grid's place</td>
 </tr>
 </tbody>
 </table>
@@ -2722,7 +2754,7 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <tbody>
 <tr>
 <td>backdrop</td>
-<td>the lock wallpaper, blurred (same recipe; Blur 0-100, 0 = sharp) and dimmed (Dim 0-60 %, default 20 % black)</td>
+<td>at rest the lock wallpaper is sharp, in every layout; while the user unlocks it is blurred (same recipe; Blur 0-100, 0 = stays sharp). Glance: the blur fades with the auth column. Layouts that always show the column: it fades in with the first character typed or a click on the field, and out when the field is empty and 10 s passed without input, or on Escape. Reduced motion: at once. Always dimmed (Dim 0-60 %, default 20 % black)</td>
 </tr>
 <tr>
 <td>legibility clamp</td>
@@ -2837,6 +2869,11 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 <td>too many face misses, camera unusable</td>
 <td>placeholder; face glyph gone until the next lock</td>
 <td>danger_text "Face unlock off (too many attempts). Use your password" or "Face unlock is unavailable", as for fingerprint; both off: "Too many face and fingerprint attempts. Enter your password to unlock."</td>
+</tr>
+<tr>
+<td>face and fingerprint off until a password (3 wrong tries of any kind, 72 hours without a password, lock down)</td>
+<td>placeholder; both glyphs gone</td>
+<td>one line under the field, no card: danger_text "Locked down. Enter your password to unlock." first; then a reader's own line above; else danger_text "Too many attempts. Enter your password to unlock." or label_2 "Your password is needed every 3 days. Enter it to unlock."; typing hides it. Only a lock from the phone has the reason card</td>
 </tr>
 <tr>
 <td>reader in use by another app</td>
@@ -3219,7 +3256,34 @@ Escape: detail -&gt; sheet -&gt; closed (focus returns to the island). <code>/</
 mode: tiles get badges on <code>fade</code>, a dragged tile lifts to E3 at scale 1.04 on <code>snap</code> and others reflow on <code>move</code>.</p>
 <p>Vertical bar (left or right bar): the sheet Grows from the status island sideways, 8 from the bar, top edge aligned
 with the island's top, clamped to the output; same content.</p>
-<h3 id="ch-9-9-17-photo-edits">9.17 Photo edits</h3>
+<h3 id="ch-9-9-18-on-screen-keyboard">9.18 On-screen keyboard</h3>
+<p>Two designs, picked in Settings; each in two looks. A new user starts on Deck in Backlit.</p>
+<ul>
+<li><strong>Deck</strong>: a full keyboard along the bottom, 984 x 320 over apps (with the function row) and 984 x 280 on the lock and
+  login screens. Over apps it is 8 from the bottom edge, keeps its place free of windows and hides the dock.</li>
+<li><strong>Pocket</strong>: small and floating, 556 x 260 in Backlit and 548 x 242 in Clear. It covers what is under it and is dragged
+  by its handle.</li>
+<li><strong>Backlit</strong>: dark keys on a case with light under it, which shows through the gaps between the keys. <strong>Clear</strong>: clear
+  keys on glass, no light.</li>
+</ul>
+<p>Keys: radius 8 on the small rows and 12 on the letters, fully round in Clear Pocket; gap 4; the main legend centred, the
+shifted one above it or in the corner. Legends come from the user's own keyboard layout, never from a table of our own.
+A key that is on (Shift, Caps Lock, Ctrl, the symbols page) fills with the accent. While Ctrl is on, the letters show
+what they do (Copy, Paste). A held Nepali letter opens a ring of its vowel signs, radius 108. The case scales with
+<code>ui_scale</code>, to the output's width less 8 on each side and to half its height at most.</p>
+<p>In apps a held Latin letter opens the same ring with its accents, at most eight, each alone in the ring; the letter is
+typed when the finger lifts, and in the hub or off every accent it stays plain.</p>
+<p>A number, phone or PIN field gets a pad of four by four in place of the letters, its digits 26: Deck's case is 516 x 320
+and takes the place of Deck, Pocket's is 356 x 260 in Backlit and 364 x 242 in Clear and keeps its centre. A window that
+floats or fills the screen moves up while the case would cover the line being typed in, and back when the keyboard goes.</p>
+<p>Motion: the case opens on <code>open</code> and closes on <code>close</code>, both from the bottom edge. A key answers a finger in the same
+frame and does not animate: typing is faster than any spring.</p>
+<p><strong>Passwords.</strong> A typing key never lights up, grows or shows its letter anywhere else while the field holds a password, on
+the lock and login screens and in apps alike: somebody beside the user would read the password from the keys. Shift and
+the other keys that type nothing still show their state.</p>
+<p>Exceptions to other chapters: the Backlit light uses its own colours (<code>component.osk.glow_*</code>), because it is the look
+the user picked and not a state (4.1); the login column moves up to stay above the keyboard (9.15 keeps it in place).</p>
+<h3 id="ch-9-9-19-photo-edits">9.19 Photo edits</h3>
 <p>E or the pencil in Photos (the Files Gallery). The photo is what matters: it keeps the place it has, and the controls
 stand where the Gallery's own capsules stood. The groups on top never move, the bar below shows only the open one, and
 the bar is as high for each of them, so nothing jumps. No panel over the photo, nothing to apply step by step.</p>
@@ -3347,6 +3411,158 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
   makes its tiles 44 wide, then stands in two rows, broken where another kind of control begins. A group with fewer rows
   stands in the middle of the bar. The title keeps only its X when its words don't fit.</li>
 </ul>
+<h3 id="ch-9-9-17-app-windows-the-calm-page">9.17 App windows: the calm page</h3>
+<p>The design language for every Andromeda app (user, 2026-12-23). Reference: the Notes app in
+<code>.agent/mockups/desktop-notes.html</code>, light in section 3 and dark in section 4. Shared parts keep their own sections
+(§9.5 to §9.13); this section says how an app puts them together. Where it differs from an older app rule, this wins
+for a new app and for an existing app from its own approved redesign on.</p>
+<p><strong>What makes it this look</strong></p>
+<ol>
+<li><strong>The content is the design.</strong> One page of large, quiet type; the controls around it are nearly colourless.</li>
+<li><strong>Columns, not boxes.</strong> Places, items, page: flush columns with a 1 px separator. No card around a column, no
+   toolbar band, no status bar.</li>
+<li><strong>One line of controls.</strong> Title, actions and window buttons share the top line of their own column.</li>
+<li><strong>One accent job per column.</strong> The current item, the one primary action, the marks the user made. Nothing else is
+   accent.</li>
+<li><strong>Colour belongs to the user.</strong> Photos, notebook dots and marks carry colour. Amber (<code>warning</code>) means due or needs
+   you, nothing else.</li>
+<li><strong>Show the result beside the source.</strong> When an app makes something that lives elsewhere (a desktop card, a print, a
+   shared page), a small live preview sits next to the page.</li>
+<li><strong>Every object looks the same everywhere.</strong> A note is one object in the app, on the desktop, in capture and in a
+   small window: same words, order, marks and time chip.</li>
+</ol>
+<p><strong>Columns</strong></p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Spec</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>window</td>
+<td>r 12, solid page plane, sidebar on thick glass (§9.7 sidebar); default 1280 x 804, least 480 x 400</td>
+</tr>
+<tr>
+<td>sidebar (places)</td>
+<td>w 240; search capsule h 32 at inset 12; places with counts, group header, the user's groups with a 12 dot; rare places (Recently Deleted) alone at the bottom</td>
+</tr>
+<tr>
+<td>sidebar selection</td>
+<td>accent tint of §9.7; name label_1 600, symbol accent_text; never accent text on the tint (3.2:1 in light)</td>
+</tr>
+<tr>
+<td>list (items)</td>
+<td>w 280; plane one step from the page (<code>sidebar</code> solid, light #f7f7f9); title-2 at 20 / 16; the one "New" button is a 32 accent circle at the top end</td>
+</tr>
+<tr>
+<td>list row</td>
+<td>h 68, r 12, inset 8, g 4, p 12; title headline, one line of the content footnote label_2, time footnote label_2 tabular at the end; a picture shows as a 44 thumb r 8 at the end; selected = accent at 14 % (30 % dark)</td>
+</tr>
+<tr>
+<td>page</td>
+<td>the rest; top line 56 high: place and state footnote label_2 at the start, actions, then window buttons at the end</td>
+</tr>
+<tr>
+<td>page column</td>
+<td>text starts 56 from the page's edge (28 for marks in the margin), at most 640 wide, left-aligned</td>
+</tr>
+<tr>
+<td>inspector</td>
+<td>w 216 at the page's end, 32 from the edge, no separator: a live preview r 16, then its few options; hides below a page width of 720</td>
+</tr>
+<tr>
+<td>floating tools</td>
+<td>capsule h 40, page plane, E3, on the page column's line, 20 from the bottom; symbols 16, g 20, at most 6; for making content only</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Page type</strong></p>
+<table>
+<thead>
+<tr>
+<th>Element</th>
+<th>Spec</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>page title</td>
+<td>large (28 / 36, 600)</td>
+</tr>
+<tr>
+<td>section</td>
+<td>title-2 (17 / 24, 600), 20 above, 8 below</td>
+</tr>
+<tr>
+<td>reading text</td>
+<td>reading (15 / 24, 400), §3</td>
+</tr>
+<tr>
+<td>list or check line</td>
+<td>reading, rhythm 36; check circle 16 with its line starting 28 later; done = accent check, label_2, struck through</td>
+</tr>
+<tr>
+<td>user's mark</td>
+<td>bar 4 x 24 r 2 accent in the margin; hover shows it at 28 % with a tip that names the action</td>
+</tr>
+<tr>
+<td>highlight</td>
+<td>accent 22 % behind the words, r 4</td>
+</tr>
+<tr>
+<td>time chip</td>
+<td>h 20, r 10, p 0 / 8, footnote 600 tabular; due today <code>warning</code> on its 14 % (18 % dark) tint, later fill_2</td>
+</tr>
+<tr>
+<td>pictures</td>
+<td>r 12, g 8, page column width</td>
+</tr>
+<tr>
+<td>empty line</td>
+<td>"Write, or drop a file here" in label_3</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Overview page</strong> (Key Points): cards in two columns, page padding 24, g 16; card r 16, p 20, fill_1, 1 px separator
+outline; title-3 with the group's dot, count at the end, lines on a rhythm of 36; a segmented filter (§9.6) above.</p>
+<p><strong>Small window</strong> (kept on top): 304 x 392, one page without sidebar or list; the pin and "On top" in accent_text at the
+top start, close at the end, title-1, then reading text.</p>
+<p><strong>Behaviour</strong></p>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>narrow</td>
+<td>below 960 the inspector goes, below 800 the sidebar floats (F9 or the sidebar button that then leads the list's header; no icon rail) and search moves over the list, below 560 list and page become one column with Back</td>
+</tr>
+<tr>
+<td>rest</td>
+<td>no visible save button and no saved message: content saves itself; the page line says "Edited 10:02"</td>
+</tr>
+<tr>
+<td>keyboard</td>
+<td>Up and Down in the list, Enter to the page, Escape back to the list, Ctrl+N new, Ctrl+F search</td>
+</tr>
+<tr>
+<td>empty app</td>
+<td>§9.13: one sentence and one button on the page; the list shows nothing</td>
+</tr>
+<tr>
+<td>motion</td>
+<td>selecting an item swaps the page at once; only the lens, sheets and the inspector move (§7.6)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Existing apps</strong> move to this look one at a time, each with its own mockup and approval. What each keeps: Files its
+views and split panes, Photos and Viewer the picture edge to edge, Player the artwork, Terminal its grid and Editor
+its code page (mono, no reading type), Settings its cards.</p>
 </section>
 <section class="demo" id="demo-10">
   <div class="eyebrow">9 · Components</div>
@@ -3569,6 +3785,7 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <li>The surface opens from and returns to its source.</li>
 <li>Reduced motion, reduce transparency, increase contrast, light and dark were captured.</li>
 <li>A capture next to <code>rulebook.html</code> matches within 1 px at scale 1 and 1.5.</li>
+<li>An app window follows §9.17: flush columns, one line of controls, one accent job per column, reading type.</li>
 <li>The spec states worst-case data and the §16 budgets, and the change has before and after numbers for them.</li>
 </ol>
 </section>
@@ -3695,6 +3912,9 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <li>Link desktop Pair v2 (2026-11-28): no "Pair over Bluetooth" button (see Pair 2026-11-21), no "Get Link for Android" button on Pair or the unpaired Home (no download page yet), no steps footnote (Link1 pairing has no digit-check step: the typed or scanned code finishes it). The card holds a Cancel pill when the window can go back (a paired phone, or Home). Type snaps: the title and code digits use title_1 (mockup 24 for digits), the text paragraph 13/20 (mockup 14/21), card padding and gap p24 (mockup 28).</li>
 <li>Link desktop window v2 Home (2026-11-28): no "Link" send tile; the Clipboard tile sends a copied link as a link, which opens on the phone. No Speaker or Touchpad live rows: Link1 reports no running speaker stream or touchpad session to the window (link-session owns both). The via line has no latency: Link1 reports none.</li>
 <li>2026-12-09 floating app sidebar (Terminal opt-in, PR #19): the rulebook has no floating sidebar. It overlays the content as an opaque solid_regular card (component.window.card_radius, stroke hairline) below the caption, shows after the pointer rests floating_sidebar_show_ms inside the left floating_sidebar_edge, hides floating_sidebar_hide_ms after it leaves, and fades in with a floating_sidebar_slide slide (tokens in component.window). The sidebar toggle flips what is shown; showing by toggle pins it, and the pin is saved (user 2026-12-09).</li>
+<li>2026-12-25 read aloud island card (accessibility-2.html screen 6, 400 wide): the card keeps the island's one activity width (360), so it does not change width against every other activity.</li>
+<li>2026-12-25 live captions source (screen 9): the header button switches between Computer and Microphone instead of opening a menu. A menu grabs the keyboard, which the panel never does.</li>
+<li>2026-12-25 Settings speech rows (screens 5 and 11): the Read Aloud row shows the voice's name only after a speech page asked for the list, so opening Accessibility starts no speech service. The Languages footnote says nothing about which computers a language needs: the service's list carries no such fact.</li>
 </ul>
 </section>
 </main>

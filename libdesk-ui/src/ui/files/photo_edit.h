@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-// The photo edits of the Gallery (rulebook 9.17): what an edit is, where its crop may lie, and the pixels it gives.
+// The photo edits of the Gallery (rulebook 9.19): what an edit is, where its crop may lie, and the pixels it gives.
 // Pure functions on plain buffers, so the preview and the saved file come from the same code.
 namespace photo_edit {
 

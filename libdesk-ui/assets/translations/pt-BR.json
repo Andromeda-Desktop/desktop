@@ -27,51 +27,7 @@
     }
   },
   "bar": {
-    "annotate": {
-      "capture-new-region": "Capturar nova região (descarta a edição atual)",
-      "close": "Fechar editor",
-      "color-black": "Preto",
-      "color-blue": "Azul",
-      "color-green": "Verde",
-      "color-orange": "Laranja",
-      "color-purple": "Roxo",
-      "color-red": "Vermelho",
-      "color-white": "Branco",
-      "color-yellow": "Amarelo",
-      "copy": "Copiar a imagem anotada (Ctrl+C)",
-      "cursor": "Mostrar o ponteiro capturado com a tela (p)",
-      "cursor-capture-failed": "Alternação de ponteiro não disponível: o compositor não pôde prover uma imagem de cursor separada.",
-      "cursor-live": "Congelar a tela primeiro para mudar o ponteiro capturado (Z)",
-      "cursor-not-captured": "Alternação de ponteiro não disponível: este compositor não suporta captura separada de cursor.",
-      "done": "Aplicar as configurações da captura de tela (Enter)",
-      "fill-off": "Preenchimento da forma: desligado (f)",
-      "fill-opaque": "Preenchimento de forma: opaco (f)",
-      "fill-semi": "Preenchimento de forma: semi-transparente (f)",
-      "freeze": "Congelar a tela sob a tinta (z)",
-      "move-toolbar": "Arraste para mover a barra de ferramentas",
-      "redo": "Refazer (Ctrl+Shift+Z)",
-      "save": "Salvar a imagem anotada (Ctrl+S)",
-      "size-decrease": "Mais fino ([)",
-      "size-increase": "Mais grosso (])",
-      "size-large": "Grande",
-      "size-medium": "Médio",
-      "size-small": "Pequeno",
-      "tool-arrow": "Seta (a) · segure Shift para ajustar o ângulo",
-      "tool-blur": "Borrar uma região (u)",
-      "tool-brush": "Pincel (b)",
-      "tool-circle": "Elipse (o) · segure Shift para um círculo",
-      "tool-crop": "Cortar a exportação (c)",
-      "tool-eraser": "Borracha (e)",
-      "tool-highlighter": "Marca-texto (h)",
-      "tool-line": "\"Linha (l) · segure Shift para ajustar o ângulo",
-      "tool-move": "Mover uma anotação (m)",
-      "tool-numbering": "Marcador numerado (n)",
-      "tool-rectangle": "Retângulo (s) · segure Shift para um quadrado",
-      "tool-text": "Texto (t)",
-      "undo": "Desfazer (Ctrl+Z)"
-    },
     "screenshot": {
-      "annotate-export-failed": "Falha ao construir a imagem anotada",
       "choose-display": "Escolha o monitor",
       "confirm-region": "{copy} para copiar · {save} para salvar · Enter ou Espaço para padrões · {cancel} para cancelar · Arraste para reselecionar",
       "fullscreen": "Tela cheia",
@@ -3492,10 +3448,6 @@
         "screenshot-format": {
           "description": "Formato de arquivo para salvar capturas de tela; cópias de área de transferência e comandos pipe sempre recebem PNG",
           "label": "Formato de Arquivo"
-        },
-        "screenshot-freeze-screen": {
-          "description": "Captura a área de trabalho antes de selecionar a região para que o conteúdo em movimento permaneça estático",
-          "label": "Congelar Tela"
         },
         "screenshot-output": {
           "description": "Ações aplicadas após a captura ou quando você escolher Feito no editor de anotações."

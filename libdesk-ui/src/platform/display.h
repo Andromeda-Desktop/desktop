@@ -112,6 +112,8 @@ public:
       const std::vector<std::string>& accepted, std::function<void(const std::string& mime, std::string bytes)> done,
       std::size_t maxBytes
   ) = 0;
+  // The types the clipboard of another client offers; none where the window system cannot tell before reading.
+  [[nodiscard]] virtual std::vector<std::string> clipboardTypes() { return {}; }
   // serial: the input event that asked for the copy. False when the window system has no clipboard.
   virtual bool setClipboard(
       std::uint32_t serial, std::vector<std::string> mimeTypes, std::function<std::string(const std::string& mime)> data

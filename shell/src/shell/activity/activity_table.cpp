@@ -64,7 +64,7 @@ namespace {
         .fontSize = Tokens::typeCaption.size * scale,
         .fontWeight = FontWeight::Medium,
         .fontFeatures = std::string("tnum"),
-        .color = colorSpecFromRole(warn ? ColorRole::Warning : ColorRole::Label1),
+        .color = colorSpecFromRole(warn ? ColorRole::WarningText : ColorRole::Label1),
     }));
     return pill;
   }

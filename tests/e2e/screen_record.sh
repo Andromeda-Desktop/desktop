@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Screen recording encodes on the GPU and saves an MP4 with the desktop's audio. ANDROMEDA_RECORD_TEST_SOURCE stands in
-# for the ScreenCast portal stream. With no PipeWire in the sandbox, `andromeda-shell msg screen-record-toggle` still records
-# H.264 video only. Then a private PipeWire and WirePlumber start with a null sink as the default output playing a
-# 440 Hz tone, and the second recording must carry H.264 video plus AAC audio of about the recorded length whose loudness
-# shows the tone was captured from the sink's monitor. Writes probe-video-only.txt, probe.txt, volume.txt and both
-# recordings to $OUT (default ./artifacts/screen-record).
+# Screen recording saves an H.264 MP4 with the computer's sound. ANDROMEDA_RECORD_TEST_SOURCE stands in for the
+# ScreenCast portal stream. With no PipeWire in the sandbox, `andromeda-shell msg screen-record-toggle` still records,
+# with a silent sound track. Then a private PipeWire and WirePlumber start with a null sink as the default output playing
+# a 440 Hz tone, and the second recording must carry H.264 video plus sound (AAC, or Opus without fdkaacenc) of about the
+# recorded length whose loudness shows the tone was captured from the sink's monitor. Writes probe-silent.txt, probe.txt,
+# volume.txt and both recordings to $OUT (default ./artifacts/screen-record).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/screen-record}
 source "$(dirname "$0")/lib.sh"
@@ -19,9 +19,13 @@ with_noctalia '
   fail() { echo "FAIL: $*" >&2; exit 1; }
   # record NAME: a 3 s recording copied to $OUT/NAME.mp4.
   record() {
-    local saved
+    local saved running
+    running=$(grep -c "microphone .*computer.s sound" "$OUT/noctalia.log" || true)
     [[ $("$NOCTALIA" msg screen-record-toggle) == ok ]] || fail "recording did not start"
     [[ $("$NOCTALIA" msg screen-record-status) == on ]] || fail "status not on"
+    # The first one also indexes the plugins of GStreamer.
+    began() { [[ $(grep -c "microphone .*computer.s sound" "$OUT/noctalia.log") -gt $running ]]; }
+    poll_for 20 began || fail "no first picture"
     sleep 3 # real time: the recorded length
     saved=$(grep -c "recording saved to" "$OUT/noctalia.log" || true)
     [[ $("$NOCTALIA" msg screen-record-toggle) == ok ]] || fail "recording did not stop"
@@ -30,8 +34,8 @@ with_noctalia '
     cp "$(sed -n "s/.*recording saved to //p" "$OUT/noctalia.log" | tail -1)" "$OUT/$1.mp4"
   }
 
-  record video-only
-  grep -q "recording without audio" "$OUT/noctalia.log" || fail "no fallback to video only without PipeWire"
+  record silent
+  grep -q "recording without the computer.s sound" "$OUT/noctalia.log" || fail "nothing says that PipeWire is missing"
 
   # The real BlueZ is on the system bus: a bluez monitor here takes headphones from the real WirePlumber.
   mkdir -p "$RUNTIME/pw-config/wireplumber/wireplumber.conf.d"
@@ -53,14 +57,13 @@ CONF
   sleep 0.5 # real time: the tone reaches the sink
 
   record recording
-  grep -q "with desktop audio" "$OUT/noctalia.log" || fail "second recording has no audio branch"
 '
-ffprobe -v error -show_entries stream=codec_name -of default=nw=1 "$OUT/video-only.mp4" | tee "$OUT/probe-video-only.txt"
-[[ $(cat "$OUT/probe-video-only.txt") == codec_name=h264 ]] || { echo "FAIL: video-only recording is not H.264 alone"; exit 1; }
+ffprobe -v error -show_entries stream=codec_name -of default=nw=1 "$OUT/silent.mp4" | tee "$OUT/probe-silent.txt"
+grep -qx "codec_name=h264" "$OUT/probe-silent.txt" || { echo "FAIL: no H.264 without PipeWire"; exit 1; }
 ffprobe -v error -show_entries stream=codec_name,width,height:format=duration -of default=nw=1 \
   "$OUT/recording.mp4" | tee "$OUT/probe.txt"
 grep -qx "codec_name=h264" "$OUT/probe.txt" || { echo "FAIL: not H.264"; exit 1; }
-grep -qx "codec_name=aac" "$OUT/probe.txt" || { echo "FAIL: no AAC audio"; exit 1; }
+grep -qxE "codec_name=(aac|opus)" "$OUT/probe.txt" || { echo "FAIL: no sound"; exit 1; }
 duration=$(sed -n "s/^duration=//p" "$OUT/probe.txt")
 awk -v d="$duration" 'BEGIN {exit !(d >= 2.0 && d <= 5.0)}' || { echo "FAIL: duration $duration s"; exit 1; }
 ffmpeg -hide_banner -i "$OUT/recording.mp4" -map 0:a -af volumedetect -f null - 2>&1 | grep -E "mean_volume|max_volume" \

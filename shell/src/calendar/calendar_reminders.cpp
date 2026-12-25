@@ -29,8 +29,7 @@ namespace calendar {
 
     std::optional<system_clock::time_point> toSystemLenient(local_seconds lt) {
       try {
-        // choose::earliest keeps a spring-forward gap time (and a fall-back overlap) from throwing.
-        return time_point_cast<system_clock::duration>(current_zone()->to_sys(lt, choose::earliest));
+        return time_point_cast<system_clock::duration>(localInstant(lt, *current_zone()));
       } catch (const std::exception&) {
         return std::nullopt;
       }
@@ -53,6 +52,19 @@ namespace calendar {
     }
 
   } // namespace
+
+  sys_seconds localInstant(local_seconds time, const time_zone& zone) {
+    // choose::earliest keeps a spring-forward gap time (and a fall-back overlap) from throwing.
+    return zone.to_sys(time, choose::earliest);
+  }
+
+  int reminderPollTimeoutMs(std::optional<system_clock::time_point> next) {
+    if (!next.has_value()) {
+      return -1;
+    }
+    const auto left = std::chrono::ceil<milliseconds>(*next - system_clock::now());
+    return static_cast<int>(std::clamp(left, milliseconds{0}, kMaxReminderSleep).count());
+  }
 
   void normalizeReminderLeads(std::vector<std::int32_t>& leads) {
     std::erase_if(leads, [](std::int32_t lead) { return lead < 0 || lead > kMaxLeadSeconds; });

@@ -46,6 +46,8 @@ public:
   // A wheel step: a repeat adds to the one on its way. It goes farther the faster the wheel turns; `notches` is its
   // signed turn, 0 = a plain step.
   void step(float delta, float notches);
+  // A key or a link brings `offset` into view. From more than two views away only the last view's length is travelled.
+  void glideTo(float offset);
   void turnPage(long pages);
   void goToPage(std::size_t page);
   void jump(float offset);

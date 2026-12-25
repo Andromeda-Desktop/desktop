@@ -10,9 +10,11 @@
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
+#include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/large_text_reader.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
@@ -21,6 +23,7 @@
 #include "lock/session_lock.h"
 #include "output/display_store.h"
 #include "output/identity.h"
+#include "output/magnifier.h"
 #include "output/mirror.h"
 #include "output/output.h"
 #include "overview/overview.h"
@@ -37,6 +40,7 @@
 #include "server/ipc.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
+#include "server/still_capture.h"
 #include "server/server_events_internal.h"
 #include "view/popup.h"
 #include "view/view.h"
@@ -244,12 +248,31 @@ namespace andromeda {
       return true;
     }
     invalidateUtilityShortcut();
+    // Before the lock surfaces show: a held still is above them.
+    if (m_stillCapture != nullptr) {
+      if (sleeping(next)) {
+        m_stillCapture->sessionSleeping();
+      } else if (locked(next)) {
+        m_stillCapture->sessionLocked();
+      }
+    }
     m_sessionActivityEpoch.advance();
     if (m_restartLockEscape != nullptr) {
       wl_event_source_remove(m_restartLockEscape);
       m_restartLockEscape = nullptr;
     }
+    // Before the lock takes focus, so a drag's release reaches the client that got the press.
+    if (m_hoverClicker != nullptr && locked(from) != locked(next)) {
+      m_hoverClicker->setLocked(locked(next));
+    }
     if (!locked(from) && locked(next)) {
+      // While the field still has the focus, so its preedit goes with the dictation.
+      if (m_inputMethodRelay != nullptr) {
+        m_inputMethodRelay->endDictation();
+      }
+      if (m_largeText != nullptr) {
+        m_largeText->reset();
+      }
       // Focus authority granted before lock may never become current on unlock.
       m_activationLockEpoch.advance();
       m_lockFocusOutput.clear();
@@ -447,6 +470,9 @@ namespace andromeda {
   void Server::raiseScreenCorners() {
     if (m_screenCornersTree != nullptr) {
       wlr_scene_node_raise_to_top(&m_screenCornersTree->node);
+    }
+    if (m_stillTree != nullptr) {
+      wlr_scene_node_raise_to_top(&m_stillTree->node);
     }
   }
 

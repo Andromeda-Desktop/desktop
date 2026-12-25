@@ -134,12 +134,23 @@ namespace {
     Node* update = nullptr;
     Node* updateFolded = nullptr;
 
+    // Lays the row out at this width at the next frame: its pane has another width on screen than in the layout.
+    void showWidth(float width) {
+      m_shownWidth = width;
+      markLocalLayoutDirty();
+    }
+
   protected:
     void doLayout(Renderer& renderer) override {
+      if (m_shownWidth) {
+        arrange(renderer, LayoutRect{.x = x(), .y = y(), .width = *m_shownWidth, .height = height()});
+        return;
+      }
       fit(renderer, width());
       Flex::doLayout(renderer);
     }
     void doArrange(Renderer& renderer, const LayoutRect& rect) override {
+      m_shownWidth.reset();
       fit(renderer, rect.width);
       Flex::doArrange(renderer, rect);
       if (titleArea != nullptr) {
@@ -149,6 +160,8 @@ namespace {
     }
 
   private:
+    std::optional<float> m_shownWidth;
+
     // E2E (DESK_FILES_GEOMETRY=1, tests/e2e/files_layout.sh): each visible header part's scene x and width on one line,
     // the accessory split into its own parts, so a script can check that no two overlap.
     void logParts() const {
@@ -740,7 +753,7 @@ void AppWindow::openShortcuts(std::vector<ShortcutRow> extra) {
                                                 : static_cast<float>(m_surface->height()) - 2.0F * m_surface->margin() -
                                                       (Tokens::componentDialogHeader + 2.0F * Tokens::componentDialogPadding +
                                                        2.0F * Tokens::spaceP40) * s;
-        auto scroll = ui::scrollView({.state = scrolled.get(), .contentScale = s, .scrollbarAutoHide = true,
+        auto scroll = ui::scrollView({.state = scrolled.get(), .contentScale = s,
                                       .height = std::clamp(room, Tokens::sizeControlM * s, kListHeight * s)});
         scroll->content()->setGap(0.0F);
         scroll->content()->setAlign(FlexAlign::Stretch);
@@ -779,7 +792,8 @@ bool AppWindow::openTextMenu(Input& input, float sceneX, float sceneY) {
   }
   m_input.setFocus(input.inputArea());
   const bool selection = input.hasSelection();
-  const bool paste = Input::textClipboard() != nullptr && Input::textClipboard()->clipboardText().has_value();
+  const bool paste = (Input::textClipboard() != nullptr && Input::textClipboard()->clipboardText().has_value()) ||
+                     (m_pasteElse && m_pasteElse(input));
   std::vector<ContextMenuControlEntry> entries{
       {.id = XKB_KEY_x, .label = i18n::tr("desk.edit.cut"), .shortcut = "Ctrl+X", .enabled = selection},
       {.id = XKB_KEY_c, .label = i18n::tr("desk.edit.copy"), .shortcut = "Ctrl+C", .enabled = selection},
@@ -958,7 +972,6 @@ bool AppWindow::open() {
     output = display.firstOutputId();
   }
 
-  const auto scaled = [this](std::uint32_t v) { return static_cast<std::uint32_t>(std::lround(static_cast<float>(v) * m_uiScale)); };
   const bool fixed = m_config.fixedSize;
   const std::uint32_t minW = scaled(fixed ? m_config.width : m_config.minWidth);
   const std::uint32_t minH = scaled(fixed ? m_config.height : m_config.minHeight);
@@ -966,7 +979,7 @@ bool AppWindow::open() {
   const auto savedH = fixed ? 0 : m_state.get<std::uint32_t>(key("height"), 0);
   const auto firstW = savedW == 0 && !fixed ? m_config.firstWidth : FirstSizeAxis{};
   const auto firstH = savedH == 0 && !fixed ? m_config.firstHeight : FirstSizeAxis{};
-  const auto fromBounds = [scaled](FirstSizeAxis axis, std::uint32_t limit) {
+  const auto fromBounds = [this](FirstSizeAxis axis, std::uint32_t limit) {
     if (axis.fraction <= 0.0F || limit == 0) {
       return std::uint32_t{0};
     }
@@ -1007,12 +1020,16 @@ bool AppWindow::open() {
       m_surface->requestLayout();
     }
   });
+  // Not the active window until the compositor says so.
+  m_activated = false;
+  m_input.setWindowActive(false);
   m_surface->setStateCallback([this, wasMaximized = maximized, wasFullscreen = false,
                                wasActive = false](const ToplevelState& st) mutable {
     saveGeometry();
     if (st.activated != wasActive) {
       wasActive = st.activated;
       m_activated = st.activated;
+      m_input.setWindowActive(m_activated);
       if (m_activated) {
         static std::uint64_t focusCount = 0;
         m_focusOrder = ++focusCount;
@@ -1056,6 +1073,7 @@ bool AppWindow::open() {
       .maxHeight = fixed ? minH : 0,
       .title = m_config.title,
       .appId = m_config.appId.c_str(),
+      .tag = m_config.tag,
       .maximized = maximized,
       .resizeMargin = static_cast<std::uint32_t>(std::lround(kResizeBand * m_uiScale)),
       .parentWindow = m_config.parentWindow,
@@ -1793,11 +1811,11 @@ void AppWindow::updateInPlace(const std::function<void(Renderer&)>& change) {
     return;
   }
   // Before the first frame the EGL surface may not exist yet: the scene rebuilds from state on that frame instead.
-  if (!m_surface->renderTarget().isReady()) {
+  if (!m_surface->renderTarget().isReady() && !m_surface->parked()) {
     requestRebuild();
     return;
   }
-  m_loop.renderContext().makeCurrent(m_surface->renderTarget());
+  m_loop.renderContext().makeCurrentIfGlReady();
   change(m_surface->renderTarget().renderer());
   invalidate();
 }
@@ -1835,12 +1853,13 @@ void AppWindow::prepareFrame(bool needsLayout) {
   if (width <= 0.0F || height <= 0.0F) {
     return;
   }
-  m_loop.renderContext().makeCurrent(m_surface->renderTarget());
+  m_loop.renderContext().makeCurrentIfGlReady();
   Renderer& renderer = m_surface->renderTarget().renderer();
   // A rebuild drops the pressed area: hold it until the button is released, so no click or drag is lost.
   // Crossing the compact width swaps the sidebar between its full list and the icon rail, in place: a full rebuild
   // would tear down the whole file grid (thousands of nodes, 50-80 ms).
-  const bool compact = width - 2.0F * static_cast<float>(m_surface->margin()) < kCompactWidth * m_uiScale;
+  const bool compact =
+      m_config.sidebarRail && width - 2.0F * static_cast<float>(m_surface->margin()) < kCompactWidth * m_uiScale;
   // During an interactive resize the scene only relayouts; the size it ends at rebuilds once.
   if (m_config.contentFollowsSize && !m_surface->state().resizing && m_builtSize != std::pair{width, height}) {
     m_rebuild = true;
@@ -2150,9 +2169,14 @@ void AppWindow::showSidebar() {
   }
   const PaneContent content =
       m_contentSlide ? m_contentSlide(shown.width, pane(width, 1.0F - docked).width) : PaneContent::Leading;
-  const float headerLead = m_nativeControlsInset > 0.0F ? headerLeading(dock) - headerLeading(full * docked) : 0.0F;
-  showPaneWidth({.pane = m_mainNode, .header = m_headerNode, .trail = m_headerTrail, .holder = m_holderNode}, laid.width,
-                shown.width, headerLead, content);
+  showPaneWidth({.pane = m_mainNode, .holder = m_holderNode}, laid.width, shown.width, content);
+  if (m_headerNode != nullptr) {
+    static_cast<HeaderRow*>(m_headerNode)->showWidth(shown.width);
+    if (m_nativeControlsInset > 0.0F) {
+      const float lead = headerLeading(dock) - headerLeading(full * docked);
+      slideRow(*m_headerNode, rtl ? -lead : lead, 0.0F, m_headerTrail);
+    }
+  }
   if (m_paneTail != nullptr) {
     const float room = shown.width - laid.width;
     m_paneTail->setTranslation(0.0F, 0.0F);
@@ -2910,6 +2934,9 @@ void AppWindow::onPointerEvent(const PointerEvent& event) {
 }
 
 void AppWindow::dispatchPointerEvent(const PointerEvent& event) {
+  if (event.type == PointerEvent::Type::Button || event.type == PointerEvent::Type::Axis) {
+    m_surface->land();
+  }
   if (event.type == PointerEvent::Type::Button) {
     // Counted before any popup takes the event, as a release often lands on a popover opened by the press. Counted,
     // not the last event: left held + right pressed and released is still a held button.
@@ -3055,7 +3082,6 @@ bool AppWindow::requestSize(std::uint32_t width, std::uint32_t height) {
   if (m_surface == nullptr) {
     return false;
   }
-  const auto scaled = [this](std::uint32_t v) { return static_cast<std::uint32_t>(std::lround(static_cast<float>(v) * m_uiScale)); };
   if (m_surface->requestWindowSize(scaled(width), scaled(height))) {
     return true;
   }
@@ -3063,6 +3089,26 @@ bool AppWindow::requestSize(std::uint32_t width, std::uint32_t height) {
   m_surface->setMinSize(scaled(width), scaled(height));
   m_surface->requestRedraw();
   return false;
+}
+
+std::uint32_t AppWindow::scaled(std::uint32_t logical) const noexcept {
+  return static_cast<std::uint32_t>(std::lround(static_cast<float>(logical) * m_uiScale));
+}
+
+void AppWindow::setUiScale(float scale) {
+  if (scale == m_uiScale) {
+    return;
+  }
+  m_uiScale = scale;
+  if (!m_config.fixedSize || m_surface == nullptr) {
+    return;
+  }
+  const std::uint32_t width = scaled(m_config.width);
+  const std::uint32_t height = scaled(m_config.height);
+  // Both limits go before the new size: they take effect together with the next commit.
+  m_surface->setMinSize(width, height);
+  m_surface->setMaxSize(width, height);
+  (void)m_surface->requestWindowSize(width, height);
 }
 
 void AppWindow::setStateKey(std::string stateKey) {
@@ -3103,7 +3149,7 @@ bool AppWindow::focusInFloatingSidebar() const noexcept { return focusInside(m_f
 float AppWindow::floatingSidebarTop() const noexcept {
   // Leave the title bar (and its sidebar toggle) accessible, including the first split's caption.
   const bool caption = m_contentCards || (m_config.header && (m_config.headerWhenFullscreen || !fullscreen()));
-  return m_cardGap + (caption ? headerHeight() : 0.0F);
+  return m_cardGap + (caption ? headerHeight() : m_config.floatingSidebarInset * m_uiScale);
 }
 
 float AppWindow::floatingSidebarHeight(float bodyHeight) const noexcept {
@@ -3484,6 +3530,7 @@ void AppWindow::onKeyboardEvent(const KeyboardEvent& event) {
   if (!isOpen()) {
     return;
   }
+  m_surface->land();
   noteSceneActivity();
   if (m_select != nullptr && m_select->isSelectDropdownOpen()) {
     m_select->onKeyboardEvent(event);

@@ -100,9 +100,14 @@ namespace andromeda::index {
 
     // Content index (FTS5, unicode61 without diacritics): words in file text, prefix match on the last word.
     // Files whose text is missing or older than the file, extractable by name and at most kMaxContentFile bytes;
-    // newest first, at most limit, only files changed at or after minMtime (nanoseconds).
-    [[nodiscard]] std::vector<ContentTask> contentTasks(std::int64_t minMtime = 0, std::int64_t limit = -1) const;
-    // True while the file still has this mtime and its text for this mtime is not stored.
+    // newest first, at most limit, only files changed at or after minMtime (nanoseconds), from the one behind `after`.
+    [[nodiscard]] std::vector<ContentTask> contentTasks(std::int64_t limit, std::int64_t minMtime = 0,
+                                                        const ContentTask* after = nullptr) const;
+    // Lists files contentTasks() does not know: those of an index from before the list, and those a new version can
+    // read. Compares the next `ids` ids in one short transaction; true while more are left.
+    static constexpr int kListedAtOnce = 4000;
+    bool completeContentTasks(int ids = kListedAtOnce);
+    // True while the file is one of contentTasks() with this mtime.
     [[nodiscard]] bool needsContent(std::int64_t id, std::int64_t mtime) const;
     // Keeps the text of a file out of the index: it is found by name only.
     void keepNameOnly(std::int64_t id);
@@ -140,6 +145,8 @@ namespace andromeda::index {
       std::uint64_t starts;  // letterMask of the bytes that start a word in it
     };
 
+    bool run(const std::string& sql); // reports an error and rolls back
+    [[nodiscard]] std::int64_t number(const char* sql) const; // the first column of the first row, else 0
     [[nodiscard]] std::string pathOf(std::int64_t id) const;
     [[nodiscard]] NameEntry* entryOf(std::int64_t id) const;
     void appendName(std::int64_t id, std::int64_t parent, std::string_view name, std::int64_t mtime, EntryType type) const;

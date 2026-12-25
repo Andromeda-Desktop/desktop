@@ -2,6 +2,7 @@
 
 #include "ui/controls/flex.h"
 #include "ui/controls/focus_ring.h"
+#include "ui/controls/lens_motion.h"
 #include "ui/controls/roving_list_nav.h"
 #include "ui/palette.h"
 #include "ui/signal.h"
@@ -28,6 +29,8 @@ public:
   std::size_t addOption(std::string_view label, std::string_view glyph);
 
   void setSelectedIndex(std::size_t index);
+  // No segment is selected; selectedIndex() then equals the number of options. Calls no onChange.
+  void clearSelection();
   [[nodiscard]] std::size_t selectedIndex() const noexcept { return m_selected; }
   [[nodiscard]] const Button* segment(std::size_t index) const { return m_buttons.at(index); }
 
@@ -58,8 +61,23 @@ public:
   // When true, the segments fill the available width in equal parts. Where a label does not fit its part, each segment
   // gets its own width and an equal part of what is left.
   void setEqualSegmentWidths(bool equalWidths);
+  // The room beside a segment's label, in logical px (default 12): a narrow group of equal widths gives it up.
+  void setSegmentPadding(float padding);
+  // Every segment `width` wide before scale, its symbol centred in it; for a row of symbols.
+  void setSegmentWidth(float width);
+  // Draws `mark` over a segment, at its position from the segment's corner; presses go through it.
+  void addMark(std::size_t index, std::unique_ptr<Node> mark);
 
   [[nodiscard]] InputArea* focusArea() const noexcept { return m_focusArea; }
+
+  // The lens as shown, for a control that takes this one's place (ControlMotion): it travels on from there once it is
+  // laid out.
+  struct Motion {
+    std::size_t selected = 0;
+    LensMotion lens;
+  };
+  [[nodiscard]] Motion motion() const;
+  void continueFrom(const Motion& motion);
 
   void setAnimationManager(AnimationManager* animations) override;
   void doLayout(Renderer& renderer) override;
@@ -96,9 +114,11 @@ private:
   std::function<void(std::size_t)> m_onChange;
   float m_fontSize = 0.0F;
   float m_scale = 1.0F;
+  float m_segmentWidth = 0.0F; // 0 = as wide as the content
   bool m_equalSegmentWidths = false;
   bool m_compact = false;
   float m_outerPadding = 2.0F;
+  std::optional<float> m_segmentPadding;
   float m_surfaceOpacity = 1.0F;
   ColorRole m_surfaceRole = ColorRole::Fill1;
   std::optional<ColorRole> m_surfaceStroke;
@@ -106,6 +126,7 @@ private:
   ColorRole m_thumbLabel = ColorRole::Label1;
   bool m_enabled = true;
   std::unique_ptr<LensTrack> m_lens;
+  std::optional<Motion> m_continued; // from continueFrom(), until the first layout
   FocusRing m_focusRing;
   std::uint32_t m_weightAnimId = 0;
   Signal<>::ScopedConnection m_paletteConn;

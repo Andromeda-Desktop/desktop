@@ -6,6 +6,7 @@
 #include "config/window_position.h"
 #include "core/animation.h"
 #include "design_tokens.h"
+#include "input/key_assist.h"
 #include "layout/layout.h"
 #include "output/auto_rotate.h"
 #include "qos/policy.h"
@@ -41,13 +42,6 @@ namespace andromeda {
 
   // Auto: on for a Free (floating) desktop, off elsewhere. Window rules never use it.
   enum class TitleBarMode : uint8_t { On, Negotiated, Forced, Off, Auto };
-
-  enum class ModifierKey {
-    Super,
-    Alt,
-    Control,
-    Shift,
-  };
 
   // Which kinds of joining window are allowed to push a fullscreen window out of
   // fullscreen (new_exits_fullscreen). A bitmask so any combination is expressible.
@@ -904,6 +898,8 @@ namespace andromeda {
       double glassLens = 0.5;
       // The specular edge of all glass.
       bool edgeReflection = true;
+      // 0 no edge light to 1 the brightest.
+      double edgeReflectionStrength = 0.5;
       // App window glass, 0 to 1.
       double windowGlassTint = 0.5;
       double windowGlassBlur = 0.4;
@@ -1421,6 +1417,9 @@ namespace andromeda {
         bool operator==(const Touch&) const = default;
       } touch;
 
+      // Sticky, slow, bounce and mouse keys; input/key_assist.h owns the type.
+      KeyAssistSettings accessibility;
+
       struct Device {
         std::string name;
         std::optional<std::string> layout;
@@ -1522,8 +1521,14 @@ namespace andromeda {
   // Applies the live appearance keys to the settings they govern: appearance.accent replaces colors.accent_primary;
   // reduce_transparency turns blur off; increase_contrast draws borders at least 2 px wide;
   // reduce_motion turns window open and close into fades, the workspace switch and the overview into crossfades, and
-  // drops the window move and resize and scratchpad animations; fades, such as layer fades, stay.
+  // drops the window move and resize and scratchpad animations, the drag physics and the event effect shaders; fades,
+  // such as layer fades, stay.
   void applyLiveAppearance(Config& config);
+  // Whether anything may slide, scale, bounce or travel now; a no still allows a fade or a jump. What follows the
+  // finger or the pointer one to one does not ask.
+  [[nodiscard]] inline bool mayMove() {
+    return config().animation.enabled && !config().appearance.reduceMotion;
+  }
   // Divides every event duration by animation.speed and speeds up every spring curve by the same factor.
   void applyAnimationSpeed(Config::Animation& animation);
   [[nodiscard]] inline int windowCornerRadius(const Config::Appearance& appearance, bool card, double zoom = 1.0) {

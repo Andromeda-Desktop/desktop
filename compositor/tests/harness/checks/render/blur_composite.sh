@@ -15,6 +15,8 @@ readonly SPLIT="$ANDROMEDA_RUNTIME_DIR/blur-split.png"
 cat >> "$ANDROMEDA_CONFIG" <<'EOF'
 
 [appearance]
+# The light on the edge at full strength: a weaker one adds a rounding of its own.
+edge_reflection_strength = 1.0
 border_width = 0
 outer_border_width = 0
 corner_radius = 24

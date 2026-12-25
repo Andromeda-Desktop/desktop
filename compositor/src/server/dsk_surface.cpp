@@ -12,7 +12,7 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 33;
+    constexpr int kVersion = 36;
     constexpr uint32_t kPropertyCount = SurfaceMotion::kPropertyCount;
     constexpr uint32_t kCurveCount = 17;
     constexpr uint32_t kElevationCount = 3;
@@ -83,6 +83,10 @@ namespace andromeda {
       .observe_document_open = handleObserveDocumentOpen,
       .request_attention = handleRequestAttention,
       .announce_glass = handleAnnounceGlass,
+      .set_glass_mask_shape = handleSetGlassMaskShape,
+      .set_glass_mask_front = handleSetGlassMaskFront,
+      .set_capture_excluded = handleSetCaptureExcluded,
+      .set_glass_mask_opacity = handleSetGlassMaskOpacity,
   };
 
   const struct dsk_shape_v1_interface DskSurfaceManager::kShapeImplementation = {
@@ -102,7 +106,7 @@ namespace andromeda {
   }
 
   DskSurfaceManager::~DskSurfaceManager() {
-    for (const auto& tail : m_secureTails) {
+    for (const auto& tail : m_tails) {
       wl_list_remove(&tail->commit.link);
       wl_list_remove(&tail->destroy.link);
     }
@@ -272,6 +276,21 @@ namespace andromeda {
     );
   }
 
+  void DskSurfaceManager::sendGlassMaskInk(wlr_surface* surface, glass::Ink ink, bool animate) const {
+    wlr_addon* addon = wlr_addon_find(&surface->addons, this, &kAddonInterface);
+    if (addon == nullptr) {
+      return;
+    }
+    Surface* state = wl_container_of(addon, state, addon);
+    if (wl_resource_get_version(state->resource) < DSK_SURFACE_V1_GLASS_MASK_INK_SINCE_VERSION) {
+      return;
+    }
+    dsk_surface_v1_send_glass_mask_ink(
+        state->resource, ink == glass::Ink::Black ? DSK_SURFACE_V1_GLASS_INK_BLACK : DSK_SURFACE_V1_GLASS_INK_WHITE,
+        animate ? 1 : 0
+    );
+  }
+
   void DskSurfaceManager::sendPresence(wlr_surface* surface, Presence presence) const {
     wlr_addon* addon = wlr_addon_find(&surface->addons, this, &kAddonInterface);
     if (addon == nullptr) {
@@ -284,6 +303,20 @@ namespace andromeda {
     }
     state->current.presence = presence;
     dsk_surface_v1_send_presence(state->resource, static_cast<uint32_t>(presence));
+  }
+
+  void DskSurfaceManager::sendMoving(wlr_surface* surface, bool moving) const {
+    wlr_addon* addon = wlr_addon_find(&surface->addons, this, &kAddonInterface);
+    if (addon == nullptr) {
+      return;
+    }
+    Surface* state = wl_container_of(addon, state, addon);
+    if (state->current.moving == moving
+        || wl_resource_get_version(state->resource) < DSK_SURFACE_V1_MOVING_SINCE_VERSION) {
+      return;
+    }
+    state->current.moving = moving;
+    dsk_surface_v1_send_moving(state->resource, moving ? 1 : 0);
   }
 
   void DskSurfaceManager::sendPresenceTree(wlr_surface* root, Presence presence) const {
@@ -313,40 +346,67 @@ namespace andromeda {
     return &state->current;
   }
 
-  void DskSurfaceManager::addSecureTail(wlr_surface* surface) {
-    auto tail = std::make_unique<SecureTail>(
-        SecureTail{.manager = this, .surface = surface, .seq = surface->pending.seq, .commit = {}, .destroy = {}}
-    );
+  void DskSurfaceManager::addTail(wlr_surface* surface, bool secure, bool captureExcluded) {
+    auto tail = std::make_unique<Tail>(Tail{
+        .manager = this,
+        .surface = surface,
+        .seq = surface->pending.seq,
+        .secure = secure,
+        .captureExcluded = captureExcluded,
+        .commit = {},
+        .destroy = {},
+    });
     tail->commit.notify = [](wl_listener* listener, void* /*data*/) {
-      SecureTail* self = wl_container_of(listener, self, commit);
+      Tail* self = wl_container_of(listener, self, commit);
       if (static_cast<int32_t>(self->surface->current.seq - self->seq) >= 0) {
-        self->manager->endSecureTail(self, true);
+        self->manager->endTail(self, true);
       }
     };
     wl_signal_add(&surface->events.commit, &tail->commit);
     tail->destroy.notify = [](wl_listener* listener, void* /*data*/) {
-      SecureTail* self = wl_container_of(listener, self, destroy);
-      self->manager->endSecureTail(self, false);
+      Tail* self = wl_container_of(listener, self, destroy);
+      self->manager->endTail(self, false);
     };
     wl_signal_add(&surface->events.destroy, &tail->destroy);
-    m_secureTails.push_back(std::move(tail));
+    m_tails.push_back(std::move(tail));
   }
 
-  void DskSurfaceManager::endSecureTail(SecureTail* tail, bool surfaceAlive) {
+  void DskSurfaceManager::endTail(Tail* tail, bool surfaceAlive) {
     wlr_surface* surface = tail->surface;
+    const bool secure = tail->secure;
+    const bool excluded = tail->captureExcluded;
     wl_list_remove(&tail->commit.link);
     wl_list_remove(&tail->destroy.link);
-    std::erase_if(m_secureTails, [tail](const auto& entry) { return entry.get() == tail; });
-    --m_secureCount;
-    if (surfaceAlive && m_secureHandler) {
-      m_secureHandler(surface, false);
+    std::erase_if(m_tails, [tail](const auto& entry) { return entry.get() == tail; });
+    if (secure) {
+      --m_secureCount;
+      if (surfaceAlive && m_secureHandler) {
+        m_secureHandler(surface, false);
+      }
+    }
+    if (excluded) {
+      releaseCaptureExclusion(surface);
+      if (surfaceAlive) {
+        syncMirrorExclusion();
+        if (m_captureExclusionHandler) {
+          m_captureExclusionHandler(surface);
+        }
+      }
+    }
+  }
+
+  void DskSurfaceManager::releaseCaptureExclusion(wlr_surface* surface) {
+    if (const auto entry = m_captureExcluded.find(surface); entry != m_captureExcluded.end()) {
+      m_captureExcluded.erase(entry);
     }
   }
 
   bool DskSurfaceManager::secure(wlr_surface* surface) const {
     const State* current = state(surface);
     return (current != nullptr && current->secure)
-        || std::ranges::any_of(m_secureTails, [surface](const auto& tail) { return tail->surface == surface; });
+        || std::ranges::any_of(m_tails, [surface](const auto& tail) {
+             return tail->surface == surface && tail->secure;
+           });
   }
 
   bool DskSurfaceManager::secureTree(wlr_surface* surface) const {
@@ -409,10 +469,33 @@ namespace andromeda {
         manager->m_secureCopies.erase(self->buffer);
       };
       wl_signal_add(&source->events.destroy, &entry->sourceDestroy);
+      wlr_scene_node_set_capture_excluded(&copy->node, captureExcludedTree(source));
     } else {
       ++m_fixedCopies;
     }
     m_secureCopies.emplace(copy, std::move(entry));
+  }
+
+  bool DskSurfaceManager::captureExcludedTree(wlr_surface* surface) const {
+    while (surface != nullptr && !m_captureExcluded.empty()) {
+      wlr_surface* root = wlr_surface_get_root_surface(surface);
+      if (std::ranges::any_of(m_captureExcluded, [root](wlr_surface* other) {
+            return wlr_surface_get_root_surface(other) == root;
+          })) {
+        return true;
+      }
+      const wlr_xdg_popup* popup = wlr_xdg_popup_try_from_wlr_surface(root);
+      surface = popup != nullptr ? popup->parent : nullptr;
+    }
+    return false;
+  }
+
+  void DskSurfaceManager::syncMirrorExclusion() const {
+    for (const auto& [buffer, copy] : m_secureCopies) {
+      if (copy->kind == SecureCopy::Kind::Mirror) {
+        wlr_scene_node_set_capture_excluded(&copy->buffer->node, captureExcludedTree(copy->source));
+      }
+    }
   }
 
   bool DskSurfaceManager::secureCopy(const wlr_scene_buffer* buffer) const {
@@ -688,12 +771,65 @@ namespace andromeda {
     state->pendingGlassMaskBox = {x, y, std::max(0, width), std::max(0, height)};
   }
 
+  void DskSurfaceManager::handleSetGlassMaskShape(
+      wl_client* /*client*/, wl_resource* resource, wl_fixed_t spread, wl_fixed_t thickness
+  ) {
+    Surface* state = fromResource(resource);
+    if (state == nullptr) {
+      return;
+    }
+    if (spread <= 0 || thickness <= 0) {
+      wl_resource_post_error(
+          resource, DSK_SURFACE_V1_ERROR_INVALID_VALUE, "set_glass_mask_shape needs a positive spread and thickness"
+      );
+      return;
+    }
+    state->pendingGlassMaskShape = {
+        .spread = static_cast<float>(wl_fixed_to_double(spread)),
+        .thickness = static_cast<float>(wl_fixed_to_double(thickness)),
+    };
+  }
+
+  void DskSurfaceManager::handleSetGlassMaskFront(wl_client* /*client*/, wl_resource* resource, wl_resource* buffer) {
+    Surface* state = fromResource(resource);
+    if (state == nullptr) {
+      return;
+    }
+    wlr_buffer* locked = buffer != nullptr ? wlr_buffer_try_from_resource(buffer) : nullptr;
+    if (buffer != nullptr && locked == nullptr) {
+      wl_resource_post_error(resource, WL_DISPLAY_ERROR_INVALID_OBJECT, "set_glass_mask_front needs a wl_shm buffer");
+      return;
+    }
+    if (state->pendingGlassMaskFront != nullptr) {
+      wlr_buffer_unlock(state->pendingGlassMaskFront);
+    }
+    state->pendingGlassMaskFrontSet = true;
+    state->pendingGlassMaskFront = locked;
+  }
+
+  void DskSurfaceManager::handleSetGlassMaskOpacity(wl_client* /*client*/, wl_resource* resource, wl_fixed_t opacity) {
+    if (Surface* state = fromResource(resource)) {
+      state->pendingGlassMaskOpacity = std::clamp(static_cast<float>(wl_fixed_to_double(opacity)), 0.0F, 1.0F);
+    }
+  }
+
   void DskSurfaceManager::handleSetSecure(wl_client* /*client*/, wl_resource* resource, uint32_t secure) {
     Surface* state = fromResource(resource);
     if (state == nullptr) {
       return;
     }
     state->pendingSecure = secure != 0;
+  }
+
+  void DskSurfaceManager::handleSetCaptureExcluded(wl_client* client, wl_resource* resource, uint32_t excluded) {
+    Surface* state = fromResource(resource);
+    if (state == nullptr) {
+      return;
+    }
+    const auto& mayExclude = state->manager->m_captureExclusionPolicy;
+    if (mayExclude && mayExclude(client)) {
+      state->pendingCaptureExcluded = excluded != 0;
+    }
   }
 
   void DskSurfaceManager::handleSetBackdropProbe(wl_client* /*client*/, wl_resource* resource, uint32_t enabled) {
@@ -880,11 +1016,16 @@ namespace andromeda {
     if (!state->documentRegistration.empty()) {
       state->manager->m_documentRegistrations.erase(state->documentRegistration);
     }
-    if (state->current.secure && surfaceAlive) {
-      // The secret buffer stays on screen until the client commits another one.
-      state->manager->addSecureTail(state->surface);
-    } else if (state->current.secure) {
-      --state->manager->m_secureCount;
+    if (surfaceAlive && (state->current.secure || state->current.captureExcluded)) {
+      // The buffer the marks are about stays on screen until the client commits another one.
+      state->manager->addTail(state->surface, state->current.secure, state->current.captureExcluded);
+    } else {
+      if (state->current.secure) {
+        --state->manager->m_secureCount;
+      }
+      if (state->current.captureExcluded) {
+        state->manager->releaseCaptureExclusion(state->surface);
+      }
     }
     for (Tracker* tracker : state->manager->m_trackers) {
       for (TrackerConfig* config : {&tracker->pending, &tracker->current}) {
@@ -895,11 +1036,15 @@ namespace andromeda {
       shape->parent = nullptr;
     }
     for (const Committed& batch : state->committed) {
-      if (batch.glassMask != nullptr) {
-        wlr_buffer_unlock(batch.glassMask);
+      for (wlr_buffer* buffer : {batch.glassMask, batch.glassMaskFront}) {
+        if (buffer != nullptr) {
+          wlr_buffer_unlock(buffer);
+        }
       }
     }
-    for (wlr_buffer* buffer : {state->pendingGlassMask, state->current.glassMask}) {
+    for (wlr_buffer* buffer :
+         {state->pendingGlassMask, state->current.glassMask, state->pendingGlassMaskFront,
+          state->current.glassMaskFront}) {
       if (buffer != nullptr) {
         wlr_buffer_unlock(buffer);
       }
@@ -929,7 +1074,11 @@ namespace andromeda {
          .announced = std::exchange(state->pendingAnnounced, std::nullopt),
          .glassMaskSet = std::exchange(state->pendingGlassMaskSet, false),
          .glassMask = std::exchange(state->pendingGlassMask, nullptr),
-         .glassMaskBox = state->pendingGlassMaskBox}
+         .glassMaskBox = state->pendingGlassMaskBox,
+         .glassMaskShape = std::exchange(state->pendingGlassMaskShape, {}),
+         .glassMaskFrontSet = std::exchange(state->pendingGlassMaskFrontSet, false),
+         .glassMaskFront = std::exchange(state->pendingGlassMaskFront, nullptr),
+         .glassMaskOpacity = std::exchange(state->pendingGlassMaskOpacity, std::nullopt)}
     );
     for (Shape* shape : state->shapes) {
       if (!shape->pending.empty()) {
@@ -944,6 +1093,9 @@ namespace andromeda {
       state->secureClearSeq = seq;
     }
     state->pendingSecure.reset();
+    if (state->pendingCaptureExcluded.has_value()) {
+      setCaptureExcluded(state, *std::exchange(state->pendingCaptureExcluded, std::nullopt));
+    }
     if (state->pendingProbe.has_value()) {
       state->current.probe = *std::exchange(state->pendingProbe, std::nullopt);
     }
@@ -988,7 +1140,24 @@ namespace andromeda {
       }
       state->current.glassMask = std::exchange(batch.glassMask, nullptr);
       state->current.glassMaskBox = batch.glassMaskBox;
+      state->current.glassMaskShape = batch.glassMaskShape;
       ++state->current.glassMaskSerial;
+    }
+    if (batch.glassMaskOpacity) {
+      state->current.glassMaskOpacity = *batch.glassMaskOpacity;
+    }
+    // A front lives no longer than the mask it stands before.
+    const bool masked = state->current.glassMask != nullptr;
+    if (batch.glassMaskFrontSet || (!masked && state->current.glassMaskFront != nullptr)) {
+      wlr_buffer* front = std::exchange(batch.glassMaskFront, nullptr);
+      if (!masked && front != nullptr) {
+        wlr_buffer_unlock(std::exchange(front, nullptr));
+      }
+      if (state->current.glassMaskFront != nullptr) {
+        wlr_buffer_unlock(state->current.glassMaskFront);
+      }
+      state->current.glassMaskFront = front;
+      ++state->current.glassMaskFrontSerial;
     }
   }
 
@@ -1031,6 +1200,22 @@ namespace andromeda {
     }
     if (state->manager->m_secureHandler) {
       state->manager->m_secureHandler(state->surface, secure);
+    }
+  }
+
+  void DskSurfaceManager::setCaptureExcluded(Surface* state, bool excluded) {
+    if (state->current.captureExcluded == excluded) {
+      return;
+    }
+    state->current.captureExcluded = excluded;
+    if (excluded) {
+      state->manager->m_captureExcluded.insert(state->surface);
+    } else {
+      state->manager->releaseCaptureExclusion(state->surface);
+    }
+    state->manager->syncMirrorExclusion();
+    if (state->manager->m_captureExclusionHandler) {
+      state->manager->m_captureExclusionHandler(state->surface);
     }
   }
 

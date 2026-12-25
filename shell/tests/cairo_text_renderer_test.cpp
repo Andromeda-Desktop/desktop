@@ -107,11 +107,19 @@ namespace {
     const float w2 = renderer.measure(1.0F, text, 13.0F, tight).width;
     // 14 glyphs, 13 gaps: spacing after the last glyph would widen the run by a 14th unit.
     const float unit = 0.05F * 13.0F;
-    if (std::abs((w1 - w0) - 13.0F * unit) < 0.25F && std::abs((w0 - w2) - 13.0F * unit) < 0.25F) {
-      return 0;
+    if (std::abs((w1 - w0) - 13.0F * unit) >= 0.25F || std::abs((w0 - w2) - 13.0F * unit) >= 0.25F) {
+      std::println(stderr, "cairo_text_renderer_test: FAIL: tracking widths {} {} {}", w2, w0, w1);
+      return 1;
     }
-    std::println(stderr, "cairo_text_renderer_test: FAIL: tracking widths {} {} {}", w2, w0, w1);
-    return 1;
+    // A box as wide as the text was measured to be holds all of it, as a label in a button does.
+    for (float size = 9.0F; size < 16.0F; size += 0.25F) {
+      const float natural = renderer.measure(1.0F, text, size, wide).width;
+      if (renderer.measure(1.0F, text, size, wide, std::ceil(natural), 1).ellipsized) {
+        std::println(stderr, "cairo_text_renderer_test: FAIL: tracked text of width {} is cut at size {}", natural, size);
+        return 1;
+      }
+    }
+    return 0;
   }
   // A revealed password is measured with caching off: no cache may keep it.
   int sensitiveCase(CairoTextRenderer& renderer) {
@@ -374,6 +382,32 @@ namespace {
     return 0;
   }
 
+  // The empty last line holds no byte: a span of nothing at the text's end sets the gap above it.
+  int endGapCase(CairoTextRenderer& renderer) {
+    constexpr std::string_view text = "Title\n\n\tnext\n";
+    for (const bool hang : {false, true}) {
+      TextFont plain{FontWeight::Normal};
+      plain.hangWraps = hang;
+      plain.spans = std::make_shared<const TextSpans>(TextSpans{{.first = 0, .last = UINT32_MAX}});
+      TextFont gap = plain;
+      gap.spans = std::make_shared<const TextSpans>(
+          TextSpans{{.first = 0, .last = UINT32_MAX}, {.first = 13, .last = 13, .above = 16.0F}}
+      );
+      const auto before = stopsOf(renderer, text, 220.0F, plain);
+      const auto after = stopsOf(renderer, text, 220.0F, gap);
+      const float moved = after[13].y - before[13].y;
+      if (std::abs(moved - 16.0F) > 1.0F || std::abs(after[8].y - before[8].y) > 0.5F
+          || std::abs(after[13].height - before[13].height) > 0.5F) {
+        std::println(
+            stderr, "cairo_text_renderer_test: FAIL: hang {}: the empty last line moved {} of 16, its height {} -> {}", hang,
+            moved, before[13].height, after[13].height
+        );
+        return 1;
+      }
+    }
+    return 0;
+  }
+
   // The summed coverage of `raster` in the columns [from, to) of the text's frame (x from the text origin).
   long markInk(const TextAlphaRaster& raster, float from, float to) {
     long sum = 0;
@@ -492,6 +526,9 @@ int main() {
     return rc;
   }
   if (const int rc = showWhitespaceCase(renderer); rc != 0) {
+    return rc;
+  }
+  if (const int rc = endGapCase(renderer); rc != 0) {
     return rc;
   }
   return wrappingBoundaryCase(renderer);

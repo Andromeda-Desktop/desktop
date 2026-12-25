@@ -12,9 +12,9 @@
 // destroys its subsurface role while the surface lives on, and `s` maps it again, as a subsurface of the parent once
 // more after `d`. `p` maps an empty green popup of the window, and after `d`, `m` makes the child a subsurface of that
 // popup instead; `n` maps a new secure blue surface as a subsurface of the popup; `x` destroys the child's wl_surface;
-// `c` commits the child's current buffer again, without a parent commit; `w` turns the child white in one commit. Each
-// prints child-hidden, child-detached, child-shown, popup-mapped, child-moved, popup-child-mapped, child-destroyed,
-// child-committed or child-white once applied.
+// `c` commits the child's current buffer again, without a parent commit; `w` turns the child white in one commit; `g`
+// grows the window by 200x150 with no configure asking for it. Each prints child-hidden, child-detached, child-shown,
+// popup-mapped, child-moved, popup-child-mapped, child-destroyed, child-committed, child-white or grew once applied.
 // SECURE=child|parent makes that surface secure (dsk_surface_v1.set_secure) from its first commit.
 // DSK_DENSITY gives the parent a dsk_surface_v1 (version 16) and prints each density event as "dsk-density <value>".
 // DSK_FRAME=1 watches the inset card frame, DSK_FRAME=0 the plain window.
@@ -343,7 +343,8 @@ namespace {
           static_cast<xdg_wm_base*>(wl_registry_bind(registry, name, &xdg_wm_base_interface, std::min(version, 1U)));
       xdg_wm_base_add_listener(state.wmBase, &kWmBaseListener, &state);
     } else if (std::strcmp(interface, dsk_surface_manager_v1_interface.name) == 0 && version >= 14) {
-      const uint32_t bound = std::getenv("DSK_ROLE") != nullptr ? std::min(version, 32U)
+      const uint32_t bound = std::getenv("EXCLUDE") != nullptr ? std::min(version, 36U)
+          : std::getenv("DSK_ROLE") != nullptr ? std::min(version, 32U)
           : std::getenv("DSK_FRAME") != nullptr ? std::min(version, 29U)
           : std::getenv("DSK_DENSITY") != nullptr ? std::min(version, 16U) : 14U;
       state.dskManager = static_cast<dsk_surface_manager_v1*>(
@@ -378,6 +379,8 @@ namespace {
         std::println("dsk-ink {}", ink == DSK_SURFACE_V1_GLASS_INK_BLACK ? "black" : "white");
         std::fflush(stdout);
       },
+      .moving = [](void*, dsk_surface_v1*, uint32_t) {},
+      .glass_mask_ink = [](void*, dsk_surface_v1*, uint32_t, uint32_t) {},
   };
 
   constexpr wl_registry_listener kRegistryListener = {
@@ -451,6 +454,14 @@ int main(int argc, char** argv) {
     }
     wl_surface* target = std::strcmp(secure, "child") == 0 ? state.child : state.surface;
     dsk_surface_v1_set_secure(dsk_surface_manager_v1_get_surface(state.dskManager, target), 1);
+  }
+  // EXCLUDE=1 leaves the window out of captures (dsk_surface_v1.set_capture_excluded, the session shell's to ask).
+  if (std::getenv("EXCLUDE") != nullptr) {
+    if (state.dskManager == nullptr || dsk_surface_manager_v1_get_version(state.dskManager) < 35) {
+      std::println(stderr, "subsurface-client: EXCLUDE needs dsk_surface_manager_v1 version 36");
+      return EXIT_FAILURE;
+    }
+    dsk_surface_v1_set_capture_excluded(dsk_surface_manager_v1_get_surface(state.dskManager, state.surface), 1);
   }
   dsk_surface_v1* parentDsk = nullptr;
   const char* frame = std::getenv("DSK_FRAME");
@@ -568,6 +579,13 @@ int main(int argc, char** argv) {
         wl_surface_commit(state.surface);
       }
       reply = "child-shown";
+    } else if (command == 'g') {
+      state.width += 200;
+      state.height += 150;
+      if (!presentSize(state)) {
+        break;
+      }
+      reply = "grew";
     } else if (command == 'c' && state.child != nullptr && !state.childHidden) {
       wl_surface_damage_buffer(state.child, 0, 0, state.width, state.height);
       wl_surface_commit(state.child);

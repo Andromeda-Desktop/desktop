@@ -17,6 +17,7 @@
 #include "theme/accent_pick.h"
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
+#include "core/process/async_process_manager.h"
 #include "core/process/process.h"
 #include "dbus/andromeda/calendar_bus_service.h"
 #include "dbus/andromeda/session_activity_watch.h"
@@ -56,6 +57,11 @@
 #include "dbus/appmenu/app_menu_registrar.h"
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/session_bus.h"
+#include "app/picture_text_features.h"
+#include "app/speech_features.h"
+#include "shell/announcer.h"
+#include "shell/hover_click/hover_click_panel.h"
+#include "shell/osd/accessibility_osd.h"
 #include "shell/lockscreen/lock_client.h"
 #include "dbus/session_bus_poll_source.h"
 #include "dbus/system_bus.h"
@@ -80,6 +86,7 @@
 #include "launcher/plugin_launcher_provider.h"
 #include "launcher/session_provider.h"
 #include "launcher/wallpaper_provider.h"
+#include "launcher/web_search_provider.h"
 #include "launcher/window_provider.h"
 #include "net/url_open.h"
 #include "notification/notifications.h"
@@ -106,13 +113,17 @@
 #include "shell/panel/plugin_panel.h"
 #include "shell/network/vpn_prompt_panel.h"
 #include "shell/polkit/polkit_panel.h"
+#include "shell/session/session_action_meta.h"
 #include "shell/session/session_ipc.h"
+#include "shell/setup/setup_keep_prompt.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
 #include "shell/test/test_panel.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "shell/tray/tray_drawer_panel.h"
 #include "shell/wallpaper/panel/wallpaper_panel.h"
 #include "shell/wallpaper/wallpaper_paths.h"
+#include "shell/auth/clock_style.h"
+#include "system/accessibility_follow.h"
 #include "system/brightness_schedule.h"
 #include "system/brightness_service.h"
 #include "system/distro_info.h"
@@ -231,6 +242,11 @@ namespace {
       }
     });
   }
+
+  // Installed by the andromeda-depth package and its model.
+  constexpr const char* kDepthHelper = "/usr/lib/andromeda/andromeda-depth";
+  constexpr const char* kDepthModel = "/usr/share/andromeda/depth/depth-anything-v2-small-q7.onnx";
+  constexpr std::uint64_t kDepthMinAvailableKb = 1024ULL * 1024;
 } // namespace
 
 void Application::syncScheduledShutdown() {
@@ -281,8 +297,8 @@ void Application::syncScheduledShutdown() {
   }
 }
 
-// Everything running, by priority: call, screen recording, timers, paused jobs, shutdown, file jobs of every app, file
-// transfer. The center island shows the first but the timers; the live places of a bar show each.
+// Everything running, by priority: call, copied text, speech, screen recording, a session end that waits, timers, paused jobs, shutdown, file
+// jobs of every app, file transfer. The center island shows the first but the timers; the live places of a bar show each.
 void Application::syncLiveActivity() {
   std::vector<LiveActivity> items;
   const bool watched = m_notificationManager.screenShared() || (m_screenRecorder != nullptr && m_screenRecorder->active());
@@ -329,7 +345,28 @@ void Application::syncLiveActivity() {
       items.push_back(std::move(activity));
     }
   }
-  if (m_screenRecorder != nullptr && m_screenRecorder->active()) {
+  // What became of copied text answers the user's last act; a script download rests behind speech.
+  const auto add = [&items, watched](std::string key, std::optional<LiveActivity> activity, bool card) {
+    if (activity.has_value()) {
+      activity->key = std::move(key);
+      activity->card = card;
+      if (watched && activity->ownText) {
+        activity->subtitle.clear();
+      }
+      items.push_back(std::move(*activity));
+    }
+  };
+  if (m_pictureText) {
+    add("picture-text", m_pictureText->notice(), true);
+  }
+  if (m_speech) {
+    add("speech", m_speech->activity(), true);
+  }
+  if (m_pictureText) {
+    add("picture-text-download", m_pictureText->download(), false);
+  }
+  // The recording's own controls say the same.
+  if (m_screenRecorder != nullptr && m_screenRecorder->active() && !m_recordingInterface.controlsShown()) {
     items.push_back(LiveActivity{
         .key = "recording",
         .glyph = "video",
@@ -339,6 +376,18 @@ void Application::syncLiveActivity() {
         .action = [this] { (void)m_screenRecorder->toggle(); },
         .since = m_screenRecorder->recordingSince(),
         .compact = LiveActivity::Compact::Recording,
+    });
+  }
+  // A session end that waits while the user saves in an open app (DESIGN.md D3): a click brings its sheet back.
+  if (const auto& waiting = m_powerOverlay.waiting(); waiting.has_value()) {
+    items.push_back(LiveActivity{
+        .key = "session-end",
+        .glyph = session_action::defaultGlyph(waiting->action),
+        .title = i18n::trp("control-center.power-menu.end." + waiting->action + ".waiting",
+                           static_cast<long>(waiting->apps)),
+        .actionGlyph = "close",
+        .action = [this] { m_powerOverlay.hide(); },
+        .open = [this](wl_output* /*output*/) { m_powerOverlay.resumeEnd(); },
     });
   }
   // All timers of the user share one place, which says the next to end; the timer card has the others.
@@ -526,6 +575,7 @@ void Application::syncLiveActivity() {
       first = *item;
     }
   }
+  std::erase_if(items, [](const LiveActivity& item) { return item.card; });
   m_liveActivities.set(std::move(items));
   m_panelManager.refreshPanel("live");
   m_liveActivity.setActivity(std::move(first));
@@ -659,7 +709,7 @@ void Application::handleAuthDialog(AuthDialogEvent event) {
 }
 
 void Application::syncAuthPanel() {
-  const bool open = m_panelManager.isOpenPanel("polkit");
+  const bool open = m_panelManager.isOpenPanel("polkit") && !m_panelManager.isClosing();
   if (m_authDialog.mode() == AuthDialogMode::Closed) {
     if (open) {
       m_panelManager.close();
@@ -1159,6 +1209,9 @@ void Application::initStyleThemeAndWayland() {
       const auto& config = m_configService.config();
       m_settingsPortal->setScales(config.accessibility.uiScale, config.accessibility.textScale, config.shell.cornerRadiusScale);
       m_settingsPortal->setLanguage(config.shell.lang);
+      m_settingsPortal->setClock(formatIs24Hour(config.shell.timeFormat));
+      m_settingsPortal->setNoteReminders(config.notes.reminders);
+      m_settingsPortal->setPictureText(config.shell.pictureText.keepLineBreaks, config.shell.pictureText.selectInViewer);
       m_settingsPortal->publish();
     };
     publishAppSettings();
@@ -1265,6 +1318,70 @@ void Application::initStyleThemeAndWayland() {
   });
 }
 
+void Application::initWallpaperDepth() {
+  const std::filesystem::path cacheDir = WallpaperDepth::defaultCacheDir();
+  std::error_code ec;
+  if (cacheDir.empty()
+      || !std::filesystem::is_regular_file(kDepthHelper, ec)
+      || !std::filesystem::is_regular_file(kDepthModel, ec)) {
+    kLog.info("no wallpaper depth: needs {}, {} and a cache directory", kDepthHelper, kDepthModel);
+    return;
+  }
+  m_wallpaperDepth = std::make_unique<WallpaperDepth>(
+      kDepthHelper, kDepthModel, cacheDir,
+      [](const std::vector<std::string>& args, process::RunCallbacks callbacks, process::RunOptions options) {
+        return process::AsyncProcessManager::instance().start(args, std::move(callbacks), std::move(options));
+      },
+      [this] {
+        if (const PowerProfilesService* profiles = powerProfiles();
+            profiles != nullptr && profiles->powerSaverActive()) {
+          return false;
+        }
+        const auto available = SystemMonitorService::availableMemoryKb();
+        return available.has_value() && *available >= kDepthMinAvailableKb;
+      }
+  );
+  m_wallpaperDepthChanged = m_wallpaperDepth->changed().connect([this] {
+    m_lockScreen.onDepthMasksChanged();
+    m_lockscreenWidgetsController.onDepthMasksChanged();
+  });
+  m_lockscreenWidgetsController.setLockEditorDepthCallback([this](const std::string& path) {
+    m_editorDepthWallpaper = path;
+    syncWallpaperDepth();
+  });
+  m_configService.addReloadCallback([this] { syncWallpaperDepth(); });
+  syncWallpaperDepth();
+}
+
+// The lock wallpapers of every output while the lock shows a glass clock over them sharp, and the editor's preview.
+void Application::syncWallpaperDepth() {
+  if (m_wallpaperDepth == nullptr) {
+    return;
+  }
+  std::vector<std::string> paths;
+  const LockscreenConfig& lock = m_configService.config().lockscreen;
+  const ClockLayout clock = clockStyleById(lock.clockStyle).layout;
+  if (m_configService.isLockScreenEnabled()
+      && lock.theme != "ryoku"
+      && lock.clockMaterial == "glass"
+      && clock != ClockLayout::Analog
+      && clock != ClockLayout::Orbit
+      && !Style::reduceTransparency()) {
+    for (const auto& output : m_wayland.outputs()) {
+      std::string path = m_lockScreen.wallpaperPathForOutput(output.connectorName);
+      if (!path.empty() && LockScreen::liveWallpaperType(path).empty()) {
+        paths.push_back(std::move(path));
+      }
+    }
+  }
+  if (!m_editorDepthWallpaper.empty()) {
+    paths.push_back(m_editorDepthWallpaper);
+  }
+  const bool wanted = !paths.empty();
+  m_wallpaperDepth->setWallpapers(std::move(paths));
+  m_wallpaperDepth->setWanted(wanted);
+}
+
 void Application::reconcileOutputSurfaces() {
   // Canonical bottom-to-top (re)creation order for per-output layer surfaces.
   // This is the ONLY place this order is defined: it runs once after initUi()
@@ -1279,16 +1396,23 @@ void Application::reconcileOutputSurfaces() {
   m_desktopIcons.sync();
   m_lockscreenWidgetsController.onOutputChange();
   m_hotCorners.onOutputChange();
+  m_onScreenKeyboard.onOutputChange();
   m_lockScreen.onOutputChange();
+  syncWallpaperDepth();
   m_idleGraceOverlay.onOutputChange();
+  m_screenFlash.onOutputChange();
   m_idleInhibitor.onOutputChange();
   m_screenshotService.onOutputChange();
-  m_osdOverlay.onOutputChange();
+  m_recordingInterface.onOutputChange();
   m_liveActivity.onOutputChange();
   m_windowSwitcher.onOutputChange();
   m_powerOverlay.onOutputChange();
   m_gameView.onOutputChange();
   m_pluginLayerHost.onOutputChange();
+  if (m_hoverClickPanel)
+    m_hoverClickPanel->sync();
+  if (m_speech)
+    m_speech->onOutputsChanged();
 }
 
 void Application::initWaylandCallbacks() {
@@ -1331,6 +1455,7 @@ void Application::initWaylandCallbacks() {
     m_dock.onWorkspaceChanged();
     m_bar.refresh();
     m_windowSwitcher.onToplevelChange();
+    m_recordingInterface.onWindowsChanged();
     m_powerOverlay.onToplevelChange();
   });
   m_compositorPlatform.setKeyboardLayoutChangeCallback([this] {
@@ -1369,6 +1494,7 @@ void Application::initWaylandCallbacks() {
     m_bar.refresh();
     m_dock.refresh();
     m_windowSwitcher.onToplevelChange();
+    m_recordingInterface.onWindowsChanged();
     m_powerOverlay.onToplevelChange();
     syncFullscreenOutputs();
     applyFocusTriggers();
@@ -1395,8 +1521,34 @@ void Application::initWaylandCallbacks() {
   m_wayland.setShellBellCallback([this](const std::string& appId) {
     kLog.debug("system bell from '{}'", appId);
     if (m_soundPlayer != nullptr) {
-      m_soundPlayer->play("bell");
+      m_soundPlayer->play(SoundPlayer::kEventBell);
+    } else {
+      flashOnAlert();
     }
+  });
+  m_wayland.setAccessibilityToggledCallback([this](std::uint32_t feature, bool enabled) {
+    // Nothing draws over the lock screen's password: it tells of the gesture itself.
+    if (m_lockScreen.isActive()) {
+      m_lockScreen.onAccessibilityToggled(feature, enabled);
+    } else {
+      showAccessibilityOsd(m_osdOverlay, feature, enabled, [this](const std::string& key, const std::string& value) {
+        m_liveAppearance.set(key, value);
+      });
+    }
+  });
+  m_wayland.setZoomFollowCallback([this](std::uint32_t sources) {
+    if (m_bus == nullptr) {
+      return;
+    }
+    if (m_accessibilityFollow == nullptr) {
+      m_accessibilityFollow = std::make_unique<AccessibilityFollow>(
+          m_accessibilityBus,
+          [this](std::uint32_t source, std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height) {
+            m_wayland.sendZoomRect(source, x, y, width, height);
+          }
+      );
+    }
+    m_accessibilityFollow->setSources(m_bus->connection(), sources);
   });
   if constexpr (kLockKeysEnabled) {
     m_wayland.setCompositorLockKeysCallback([this]() {
@@ -1504,6 +1656,7 @@ void Application::initAuxServicesAndHooks() {
       m_syncScriptApiOutputs();
     }
     m_lockScreen.onWallpaperChanged();
+    syncWallpaperDepth();
     if (m_panelManager.isOpenPanel("control-center")) {
       m_panelManager.refresh();
     }
@@ -1526,6 +1679,7 @@ void Application::initAuxServicesAndHooks() {
     requestAllSurfacesRedraw();
     m_bar.refresh();
     m_lockScreen.onThemeChanged();
+    m_onScreenKeyboard.onThemeChanged();
     ContextMenuPopup::relayoutOpen();
     m_settingsWindow.onThemeChanged();
     m_activityWindow.onThemeChanged();
@@ -1814,6 +1968,9 @@ void Application::initSystemBusServices() {
                     onPowerProfileChangedForEvents(state, origin);
                   }
                   syncLockStreamPause();
+                  if (m_wallpaperDepth != nullptr) {
+                    m_wallpaperDepth->allowedChanged();
+                  }
                 },
         }
     );
@@ -1999,11 +2156,18 @@ void Application::startAudioServices() {
     m_wirePlumberMixer->setChangeCallback([svc = pipewire()](std::uint32_t id, float volume, bool muted) {
       svc->onMixerVolumeChanged(id, volume, muted);
     });
+    m_wirePlumberMixer->setMonoChangeCallback([this] { m_settingsWindow.onExternalOptionsChanged(); });
   } catch (const std::exception& e) {
     kLog.warn("pipewire disabled: {}", e.what());
     // The service keeps a raw pointer to the mixer, so it goes first.
     m_pipewireModule->stop();
     m_wirePlumberMixer.reset();
+  }
+}
+
+void Application::flashOnAlert() {
+  if (m_configService.config().accessibility.flashScreenOnAlerts) {
+    m_screenFlash.flash();
   }
 }
 
@@ -2080,6 +2244,7 @@ void Application::initBrightnessAndPipewire() {
         "andromeda-audio"
     );
     m_soundPlayer = std::make_shared<SoundPlayer>();
+    m_soundPlayer->setAlertCallback([this] { flashOnAlert(); });
 
     auto applySoundConfig = [this] {
       if (m_soundPlayer == nullptr) {
@@ -2095,6 +2260,9 @@ void Application::initBrightnessAndPipewire() {
       m_soundPlayer->setEventEnabled(SoundPlayer::kEventPowerPlug, true);
       m_soundPlayer->setEventEnabled(SoundPlayer::kEventPowerUnplug, true);
       m_soundPlayer->setEventEnabled(SoundPlayer::kEventScreenCapture, audio.enableScreenshotSounds);
+      // The first screenshot plays the shutter and its notification's sound; decoding them then would hold it back.
+      m_soundPlayer->preload(SoundPlayer::kEventScreenCapture);
+      m_soundPlayer->preload(SoundPlayer::kEventNotification);
     };
     applySoundConfig();
     m_configService.addReloadCallback(
@@ -2149,6 +2317,7 @@ void Application::initEarlySessionBusAndTray() {
     m_lockClient = std::make_unique<LockClient>(*m_bus);
     m_lockScreen.setRemote(m_lockClient.get());
     AtspiBridge::instance().start(m_bus->connection(), "andromeda-shell");
+    Announcer::instance().setHidden([this] { return m_lockScreen.isActive(); });
   } catch (const std::exception& e) {
     // i18n is initialized later, in initStyleThemeAndWayland(), so hold the reason
     // and report it once translations are available.
@@ -2720,7 +2889,24 @@ void Application::initSessionBusServices() {
       m_andromedaShellService = std::make_unique<AndromedaShellService>(
           *m_bus, m_notificationManager, m_calculator, m_countdownService, m_alarmService, [this](bool on) { return setOutputPower(on); },
           [this] { return m_compositorPlatform.allOutputsOff(); },
-          [this] { return m_lockScreen.lockFromPhone(); }
+          [this] { return m_lockScreen.lockFromPhone(); },
+          AndromedaShellService::TextActions{
+              .searchWeb =
+                  [this](const std::string& text, const std::string& activationToken) {
+                    if (m_lockScreen.isActive()) {
+                      return false;
+                    }
+                    return WebSearchProvider(&m_compositorPlatform).search(text, activationToken);
+                  },
+              .readText =
+                  [this](const std::string& text) {
+                    if (m_lockScreen.isActive() || !m_speech) {
+                      return false;
+                    }
+                    m_speech->readAloud(text);
+                    return true;
+                  },
+          }
       );
     } catch (const std::exception& e) {
       kLog.warn("org.andromeda.Shell1 disabled: {}", e.what());
@@ -2785,8 +2971,12 @@ void Application::initSessionBusServices() {
           }
       );
       m_globalShortcutsPortal = std::make_unique<GlobalShortcutsPortal>(*m_bus, m_wayland);
-      m_screenRecorder = std::make_unique<ScreenRecorder>(*m_bus, m_notificationManager);
-      m_screenRecorder->setActiveCallback([this]() { syncLiveActivity(); });
+      m_screenRecorder = std::make_unique<ScreenRecorder>(*m_bus, m_notificationManager, m_compositorPlatform);
+      m_recordingInterface.setControlsVisibilityCallback([this] { syncLiveActivity(); });
+      m_screenRecorder->setActiveCallback([this]() {
+        m_recordingInterface.sync();
+        syncLiveActivity();
+      });
       if (m_systemBus != nullptr) {
         m_hotspot = std::make_unique<NmHotspot>(*m_systemBus);
         m_hotspot->setChangeCallback([this, shouldRefreshControlCenter] {
@@ -2978,6 +3168,16 @@ void Application::initSessionBusServices() {
     sleepAfterTimers();
   });
   wakeForAlarms();
+
+  m_noteReminders.initialize();
+  m_configService.addReloadCallback(
+      [this] {
+        if (m_configService.lastChange().notes) {
+          m_noteReminders.onConfigReload();
+        }
+      },
+      "note-reminders"
+  );
 
   // LocationService is the single source of "where am I": push its resolved coordinates to the
   // weather service, night light, and theme auto mode. Fixed

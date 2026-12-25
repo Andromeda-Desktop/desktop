@@ -22,6 +22,8 @@ namespace {
   constexpr auto kAppearance = "org.freedesktop.appearance";
   constexpr auto kAndromeda = "org.andromeda.appearance";
   constexpr auto kWmPreferences = "org.gnome.desktop.wm.preferences";
+  constexpr auto kInterfaceSettings = "org.gnome.desktop.interface";
+  constexpr auto kPictureText = "org.andromeda.picture-text";
   constexpr auto kTheme = "theme";
   constexpr std::uint32_t kVersion = 2;
 
@@ -56,10 +58,15 @@ namespace {
       {kAndromeda, "compositor-blur", [](const Values& v) -> Value { return v.compositorBlur; }},
       {kAndromeda, "glass-style", [](const Values& v) -> Value { return v.glassStyle; }},
       {kAndromeda, "edge-reflection", [](const Values& v) -> Value { return v.edgeReflection; }},
+      {kAndromeda, "edge-reflection-strength", [](const Values& v) -> Value { return v.edgeReflectionStrength; }},
       {kAndromeda, "liquid-tint", [](const Values& v) -> Value { return v.liquidTint; }},
       {kAndromeda, "liquid-blur", [](const Values& v) -> Value { return v.liquidBlur; }},
       {kAndromeda, "language", [](const Values& v) -> Value { return v.language; }},
+      {kAndromeda, "note-reminders", [](const Values& v) -> Value { return v.noteReminders; }},
       {kWmPreferences, "button-layout", [](const Values& v) -> Value { return v.buttonLayout; }},
+      {kInterfaceSettings, "clock-format", [](const Values& v) -> Value { return v.clockFormat; }},
+      {kPictureText, "keep-line-breaks", [](const Values& v) -> Value { return v.keepLineBreaks; }},
+      {kPictureText, "select-in-viewer", [](const Values& v) -> Value { return v.selectInViewer; }},
   };
 
   static_assert(std::size(kSettings) <= 32, "SettingsPortal keeps one bit per key in a std::uint32_t");
@@ -89,6 +96,8 @@ namespace {
     }
     return false;
   }
+
+  bool inThemeTable(std::string_view ns) { return ns == kAppearance || ns == kAndromeda; }
 
 } // namespace
 
@@ -186,6 +195,11 @@ void SettingsPortal::setAnimationSpeed(double speed) {
   stage("animation-speed");
 }
 
+void SettingsPortal::setNoteReminders(bool on) {
+  m_staged.noteReminders = on ? 1 : 0;
+  stage("note-reminders");
+}
+
 void SettingsPortal::setLanguage(const std::string& language) {
   m_staged.language = language;
   stage("language");
@@ -194,6 +208,11 @@ void SettingsPortal::setLanguage(const std::string& language) {
 void SettingsPortal::setButtonsLeft(bool left) {
   m_staged.buttonLayout = left ? "close,minimize,maximize:" : ":minimize,maximize,close";
   stage("button-layout");
+}
+
+void SettingsPortal::setClock(bool hour24) {
+  m_staged.clockFormat = hour24 ? "24h" : "12h";
+  stage("clock-format");
 }
 
 void SettingsPortal::setScales(double uiScale, double textScale, double cornerRadiusScale) {
@@ -212,6 +231,7 @@ void SettingsPortal::setGlass(const glass::Settings& settings, bool compositorBl
   m_staged.windowGlassTint = settings.windowTint;
   m_staged.windowGlassBlur = settings.windowBlur;
   m_staged.edgeReflection = settings.edgeReflection ? 1 : 0;
+  m_staged.edgeReflectionStrength = settings.edgeReflectionStrength;
   m_staged.reduceTransparency = settings.reduceTransparency ? 1 : 0;
   m_staged.compositorBlur = compositorBlur ? 1 : 0;
   m_staged.glass = settings.windowTint;
@@ -222,10 +242,17 @@ void SettingsPortal::setGlass(const glass::Settings& settings, bool compositorBl
   m_staged.liquidBlur = glass::oldLiquidBlur(settings.windowBlur);
   for (const char* key :
        {"glass-tint", "glass-blur", "glass-lens", "window-glass-tint", "window-glass-blur", "edge-reflection",
-        "reduce-transparency", "compositor-blur", "glass", "frost", "liquid", "glass-style", "liquid-tint",
-        "liquid-blur"}) {
+        "edge-reflection-strength", "reduce-transparency", "compositor-blur", "glass", "frost", "liquid", "glass-style",
+        "liquid-tint", "liquid-blur"}) {
     stage(key);
   }
+}
+
+void SettingsPortal::setPictureText(bool keepLineBreaks, bool selectInViewer) {
+  m_staged.keepLineBreaks = keepLineBreaks ? 1 : 0;
+  m_staged.selectInViewer = selectInViewer ? 1 : 0;
+  stage("keep-line-breaks");
+  stage("select-in-viewer");
 }
 
 void SettingsPortal::publish() {
@@ -233,10 +260,13 @@ void SettingsPortal::publish() {
     return;
   }
   const Values previous = std::exchange(m_published, m_staged);
-  m_publishedKeys = m_stagedKeys;
+  const std::uint32_t newKeys = m_stagedKeys & ~std::exchange(m_publishedKeys, m_stagedKeys);
   ++m_generation;
-  for (const Setting& s : kSettings) {
-    if (s.get(previous) != s.get(m_published)) {
+  for (std::size_t i = 0; i < std::size(kSettings); ++i) {
+    const Setting& s = kSettings[i];
+    // A key outside the table has no other way to tell a running app that a restarted shell set the default.
+    const bool first = !inThemeTable(s.ns) && (newKeys & (1U << i)) != 0;
+    if (first || s.get(previous) != s.get(m_published)) {
       emitChanged(s.ns, s.key, toVariant(s.get(m_published)));
     }
   }
@@ -247,7 +277,7 @@ sdbus::Variant SettingsPortal::themeVariant() const {
   std::map<std::string, std::map<std::string, sdbus::Variant>> byNamespace;
   for (std::size_t i = 0; i < std::size(kSettings); ++i) {
     const Setting& s = kSettings[i];
-    if ((m_publishedKeys & (1U << i)) != 0 && std::string_view(s.ns) != kWmPreferences) {
+    if ((m_publishedKeys & (1U << i)) != 0 && inThemeTable(s.ns)) {
       byNamespace[s.ns][s.key] = toVariant(s.get(m_published));
     }
   }

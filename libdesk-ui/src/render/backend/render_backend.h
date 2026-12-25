@@ -6,6 +6,7 @@
 
 #include "render/core/color.h"
 #include "render/core/mat3.h"
+#include "render/core/picture_compose.h"
 #include "render/core/render_styles.h"
 #include "render/core/texture_handle.h"
 #include "render/core/terminal_grid_draw.h"
@@ -123,6 +124,15 @@ struct RenderScissor {
   std::int32_t y = 0;
   std::int32_t width = 0;
   std::int32_t height = 0;
+  bool operator==(const RenderScissor&) const = default;
+};
+
+// A rounded rectangle that cuts draws: `transform` places it on the surface.
+struct RenderRoundedClip {
+  float width = 0.0F;
+  float height = 0.0F;
+  Radii radii;
+  Mat3 transform = Mat3::identity();
 };
 
 class RenderSurfaceTarget {
@@ -135,9 +145,31 @@ public:
   [[nodiscard]] virtual bool isReady() const noexcept = 0;
 };
 
+// A picture on its way back from the GPU. Destroy it on the render thread, before the backend.
+class RenderPictureRead {
+public:
+  virtual ~RenderPictureRead() = default;
+
+  // A sync_file fd that signals once map() does not block, -1 when it does not now. The caller owns it.
+  [[nodiscard]] virtual int takeFence() = 0;
+  // The pixels as picture::composeCpu() writes them; empty when they cannot be mapped. Any thread may read them while
+  // this object lives.
+  [[nodiscard]] virtual std::span<const std::uint8_t> map() = 0;
+};
+
 class RenderBackend {
 public:
   virtual ~RenderBackend() = default;
+
+  // Draws `layout` from `textures`, which go with `sources` by index, and reads it back without blocking. Null when the
+  // driver cannot: before GLES 3, a picture over the texture size limit, or no memory.
+  [[nodiscard]] virtual std::unique_ptr<RenderPictureRead> readPicture(
+      const picture::Layout& layout, std::span<const picture::Source> sources, std::span<const TextureId> textures
+  ) = 0;
+  // Whether readPicture() can work at all.
+  [[nodiscard]] virtual bool canReadPictures() = 0;
+  // Builds what the first readPicture() would otherwise build, for an idle moment.
+  virtual void preparePictureRead() = 0;
 
   virtual void initialize(GlSharedContext& shared) = 0;
   virtual void cleanup() = 0;
@@ -154,19 +186,23 @@ public:
   // Frames since the current back buffer was last presented; 0 when unknown (repaint everything).
   [[nodiscard]] virtual int bufferAge(RenderTarget& target) = 0;
   // `damage`: changed rects in buffer pixels, top-left origin; empty presents the whole buffer.
-  virtual void endFrame(RenderTarget& target, std::span<const DamageRect> damage = {}) = 0;
+  // Returns false if the frame was not presented; the surface keeps the one before.
+  [[nodiscard]] virtual bool endFrame(RenderTarget& target, std::span<const DamageRect> damage = {}) = 0;
   [[nodiscard]] virtual RenderGraphicsResetStatus graphicsResetStatus() = 0;
-  // ANDROMEDA_PROFILE: rects drawn through merged draws and the merged draw calls since the last call.
+  // ANDROMEDA_PROFILE: rects, glyph runs and images drawn through merged draws, and those draw calls, since the last
+  // call.
   struct BatchStats {
-    std::uint32_t rects = 0;
+    std::uint32_t items = 0;
     std::uint32_t draws = 0;
+    float painted = 0.0F; // surface pixels, each as often as a queued draw covered it
   };
   [[nodiscard]] virtual BatchStats takeBatchStats() { return {}; }
   virtual void invalidateGpuResources() = 0;
   // Tear down a lost context without attempting to preserve its invalid GL objects.
   virtual void abandonAfterGraphicsReset() noexcept = 0;
 
-  [[nodiscard]] virtual std::unique_ptr<RenderSurfaceTarget> createSurfaceTarget(std::unique_ptr<NativeEglWindow> window) = 0;
+  [[nodiscard]] virtual std::unique_ptr<RenderSurfaceTarget>
+  createSurfaceTarget(std::unique_ptr<NativeEglWindow> window) = 0;
   // Renders into GPU memory instead of a window, for processes without a compositor connection.
   [[nodiscard]] virtual std::unique_ptr<RenderSurfaceTarget> createOffscreenTarget() = 0;
   // Copies an offscreen target's last frame as top-down RGBA8 rows, premultiplied alpha;
@@ -179,29 +215,25 @@ public:
   createFramebuffer(std::uint32_t width, std::uint32_t height) = 0;
   virtual void bindFramebuffer(const RenderFramebuffer& framebuffer) = 0;
   virtual void bindDefaultFramebuffer() = 0;
-  // Redirects draws to a cleared, transparent layer of at least width x height pixels with its own stencil, no scissor
-  // and no stencil test, until endLayer() restores the framebuffer, viewport, scissor and stencil state of the frame.
+  // Redirects draws to a cleared, transparent layer of at least width x height pixels, with no scissor and no rounded
+  // clip, until endLayer() restores the framebuffer, viewport and scissor of the frame, again with no rounded clip.
   // Layers do not nest. Empty when the layer cannot be made; then nothing changes.
   [[nodiscard]] virtual std::optional<RenderLayer> beginLayer(std::uint32_t width, std::uint32_t height) = 0;
   virtual void endLayer() = 0;
   // Frees the layer's memory; the next beginLayer() makes it again.
   virtual void releaseLayer() = 0;
+  // Draws into a pixel of its own: until something draws elsewhere, the driver keeps the buffers of the last target.
+  virtual void forgetLastTarget() = 0;
   virtual void setViewport(std::uint32_t width, std::uint32_t height) = 0;
   virtual void clear(Color color) = 0;
+  // Makes the scissored part of the target transparent.
+  virtual void erase(float surfaceWidth, float surfaceHeight) = 0;
   virtual void setBlendMode(RenderBlendMode mode) = 0;
   [[nodiscard]] virtual int maxTextureSize() = 0;
   virtual void setScissor(RenderScissor scissor) = 0;
   virtual void disableScissor() = 0;
-  // Rounded child clip, nested: depth 1 is the outermost. Between push and pop, draws land only inside every open clip.
-  // The disjoint areas bound all draws inside this clip, including those of nested clips.
-  virtual void pushRoundedClip(
-      float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
-      std::span<const RenderScissor> areas, int depth
-  ) = 0;
-  virtual void popRoundedClip(
-      float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
-      std::span<const RenderScissor> areas, int depth
-  ) = 0;
+  // From now on draws land only inside every one of `clips` (outermost first), until the next call, layer or frame.
+  virtual void setRoundedClips(float surfaceWidth, float surfaceHeight, std::span<const RenderRoundedClip> clips) = 0;
   virtual void drawRect(
       float surfaceWidth, float surfaceHeight, float width, float height, const RoundedRectStyle& style,
       const Mat3& transform

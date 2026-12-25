@@ -294,6 +294,7 @@ Dragging windows between previews and creating workspaces by dropping into a gap
 | `output-sdr-white:<nits>[/<output>]`         | Set an output's live SDR reference white in cd/m2      |
 | `output-toggle:<output>`                     | Add or remove an output from the desktop               |
 | `rotation-lock-toggle`                       | Lock or unlock the rotation of the built-in display |
+| `screen-reader-toggle`                       | Turn the screen reader on or off                       |
 | `session-quit:[skip-confirmation]`           | Quit the session, confirming first unless told to skip |
 | `shortcuts-inhibit-toggle`                   | Toggle shortcuts inhibition for the focused surface    |
 | `submap:<name>`                              | Enter a submap layer, or leave one with 'reset'        |
@@ -302,6 +303,7 @@ Dragging windows between previews and creating workspaces by dropping into a gap
 | `zoom-in` | Magnify the screen around the pointer |
 | `zoom-out` | Magnify the screen less, down to off |
 | `zoom-reset` | Turn the screen magnifier off |
+| `zoom-toggle` | Turn the screen magnifier on or off |
 
 ## Layout differences
 

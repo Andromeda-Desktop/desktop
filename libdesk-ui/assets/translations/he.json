@@ -2963,10 +2963,6 @@
           "description": "תבנית strftime ללא סיומת (png. מתווספת); השתמש ב-%s עבור unix epoch",
           "label": "תבנית שם קובץ"
         },
-        "screenshot-freeze-screen": {
-          "description": "צלם את שולחן העבודה לפני בחירת האזור כדי שתוכן נע יישאר במקומו",
-          "label": "הקפאת מסך"
-        },
         "screenshot-pipe-command": {
           "label": "פקודת צינור",
           "placeholder": "swappy -f -"

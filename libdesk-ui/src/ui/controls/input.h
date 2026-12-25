@@ -101,6 +101,8 @@ public:
   void setUnderlays(std::vector<Underlay> rects);
   // Horizontal padding that centres a text column `textWidth` wide in a field `fieldWidth` wide.
   [[nodiscard]] static float paddingForTextWidth(float fieldWidth, float textWidth) noexcept;
+  // Wrapped text keeps to this width and the field may be wider; 0 = no limit.
+  void setTextWidthLimit(float width);
   void setMinLayoutWidth(float width);
   void setTextAlign(TextAlign align);
   void setOnChange(std::function<void(const std::string&)> callback);
@@ -162,9 +164,19 @@ public:
   void textInputDeactivated(TextInputService& service) override;
 
 protected:
-  // Document views decorate the existing shaped label only. Selection, IME and AT-SPI always use plain bytes.
-  virtual std::string displayMarkup(std::string_view) { return {}; }
+  // Document views decorate the existing shaped label only: markup for inks and underlines, spans for types and
+  // concealed ranges. Selection, IME and AT-SPI always use plain bytes.
+  struct Decoration {
+    std::string markup;
+    std::shared_ptr<const TextSpans> spans; // the same pointer for the same look keeps the shaped text
+  };
+  virtual Decoration decorate(std::string_view) { return {}; }
+  // The nearest byte where a caret may stop, for a position that comes from outside (a restored view).
+  [[nodiscard]] std::size_t caretStopAt(std::size_t byte) const;
+  // The boxes of a range's rows on screen or not, in this field's coordinates, as visibleStop reports them.
+  [[nodiscard]] std::vector<Underlay> rangeRects(std::size_t first, std::size_t last) const;
   virtual void viewportChanged() {}
+  void onPaletteToneChanged() override { applyVisualState(); }
   // After the user scrolled, and after a layout for which missingText() is true.
   virtual void scrolled() {}
   // The viewport reaches an end of the loaded text, and the document goes on there.
@@ -173,7 +185,7 @@ protected:
   virtual bool extendPastPage(bool) { return false; }
   virtual std::string selectedText() const { return m_value.substr(selectionStart(),selectionEnd()-selectionStart()); }
   [[nodiscard]] float verticalScroll() const { return m_restoreScroll.value_or(m_scrollOffsetY); }
-  void restoreVerticalScroll(float y) { m_restoreScroll=y; markLayoutDirty(); }
+  void restoreVerticalScroll(float y) { m_restoreScroll=y; m_revealAt.reset(); markLayoutDirty(); }
   // The rows on screen as byte offsets of the value, and the first one's y in the scroll space: the coordinates of
   // the scroll motion, which stay the same when a view loads another part of its document. nullopt until laid out.
   struct VisibleRows {
@@ -184,6 +196,12 @@ protected:
   [[nodiscard]] std::optional<VisibleRows> visibleRows() const;
   // The next layout puts the row with `byte` at `y` of the scroll space.
   void keepRow(std::size_t byte, float y);
+  // The byte and y that wait for that layout.
+  [[nodiscard]] std::optional<std::pair<std::size_t, float>> keptRow() const { return m_keptRow; }
+  // The running composition as the edit that starts it again in a value set anew.
+  [[nodiscard]] TextInputEdit composition() const;
+  // The caret stands at `byte`, lit and whether focused or not, while something is dragged over the field.
+  void showDropCaret(std::optional<std::size_t> byte);
   // The user takes the view elsewhere: ends a running scroll. Returns the y of the viewport's top in the scroll space.
   float stopScroll();
   // How much laid out text lies above and below the viewport; negative below when it does not fill it.
@@ -205,21 +223,49 @@ protected:
   virtual void scrollTo(float offset);
   void refreshDecorations();
   [[nodiscard]] std::optional<TextCursorStop> visibleStop(std::size_t byte) const;
-  void revealCursorAfterLayout() {
+  // `at`: the caret's row goes this part of the view's height below its top; without it, just into view.
+  void revealCursorAfterLayout(std::optional<float> at = {}) {
     // A same-page find changes the selection but not the value; setValue then skips relayout.
     // Reveal immediately if the current stops are usable, and after shaping on a new page.
     if (multilineStopsValid()) requestCaretUpdate();
     m_restoreScroll.reset();
+    m_revealAt = at;
     m_followCaret=true;
     markLayoutDirty();
   }
 
 private:
+  struct Blank {
+    std::size_t first = 0;
+    std::size_t last = 0;
+    bool caretAfter = false;
+  };
+  struct RowSpan {
+    float x0 = 0.0F;
+    float x1 = 0.0F;
+    float y = 0.0F;
+    float height = 0.0F;
+  };
+  // Concealed ranges of the shown spans, in order.
+  std::vector<Blank> m_blanks;
+  // Inside a concealed range, or at its end that takes no caret.
+  [[nodiscard]] bool hiddenStop(std::size_t byte) const;
+  // One caret step, over concealed ranges; `byte` when there is no further stop.
+  [[nodiscard]] std::size_t stepBack(std::size_t byte) const;
+  [[nodiscard]] std::size_t stepForward(std::size_t byte) const;
+  // A word boundary moved off a concealed range.
+  [[nodiscard]] std::size_t wordStop(std::size_t byte, bool forward) const;
+  // Where the text before (after) `byte` that is not concealed ends (begins).
+  [[nodiscard]] std::size_t shownBefore(std::size_t byte) const;
+  [[nodiscard]] std::size_t shownAfter(std::size_t byte) const;
+  [[nodiscard]] std::vector<RowSpan> rowSpans(std::size_t first, std::size_t last, float lineBreakStub) const;
   float m_coveredRight=0.0F, m_coveredBottom=0.0F;
   // Multiline: a layout brings the caret into view. Set by a caret move or an edit, cleared when the user scrolls.
   bool m_followCaret=false;
   std::optional<float> m_restoreScroll;
   std::optional<std::pair<std::size_t, float>> m_keptRow; // byte, y in the scroll space
+  std::optional<float> m_revealAt;
+  std::optional<std::size_t> m_dropCaret;
   void publishPrimary();
   void pastePrimaryAt(std::size_t offset);
   enum class EditCoalesceKind : std::uint8_t {
@@ -246,7 +292,6 @@ private:
   void applyVisualState();
   // The accent tint is drawn translucent; a scheme's selection colour is already mixed with its view colour.
   [[nodiscard]] float selectionOpacity() const noexcept { return m_selectionColor ? 1.0F : 0.3F; }
-  void onPaletteToneChanged() override { applyVisualState(); }
   void updateDisplayText();
   void requestCaretUpdate();
   void syncAccessibleText();
@@ -309,6 +354,9 @@ private:
   [[nodiscard]] bool multilineStopsValid() const noexcept;
   [[nodiscard]] std::size_t stopIndexForByte(std::size_t bytePos) const;
   [[nodiscard]] std::size_t pointToByteOffset(float localX, float localY) const;
+  // The offset in the value at a point of the input area.
+  [[nodiscard]] std::size_t byteOffsetAt(float areaX, float areaY) const;
+  [[nodiscard]] bool softWrapped(std::size_t lastStop) const;
   [[nodiscard]] std::size_t lineEndForByte(std::size_t bytePos) const;
   [[nodiscard]] std::size_t byteForVerticalMove(std::size_t from, int lineDelta);
   [[nodiscard]] float contentTextHeight() const noexcept;
@@ -391,6 +439,7 @@ private:
   float m_goalCaretX = -1.0F;
   bool m_cursorBlinkVisible = true;
   bool m_caretShown = true;
+  bool m_windowActive = true;
   Timer m_cursorBlinkTimer;
 
   std::function<void(const std::string&)> m_onChange;
@@ -420,6 +469,7 @@ private:
   bool m_enabled = true;
   TextInputService* m_textInputService = nullptr;
   float m_minLayoutWidth = 0.0F;
+  float m_textWidthLimit = 0.0F;
   float m_contentLeadSlack = 0.0F;
   TextAlign m_textAlign = TextAlign::Start;
   MultiClick m_clicks;

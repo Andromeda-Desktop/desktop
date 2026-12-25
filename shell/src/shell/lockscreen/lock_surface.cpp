@@ -17,6 +17,7 @@
 #include "dbus/mpris/mpris_service.h"
 #include "ext-session-lock-v1-client-protocol.h"
 #include "i18n/i18n.h"
+#include "i18n/i18n_service.h"
 #include "render/backend/render_backend.h"
 #include "render/core/render_styles.h"
 #include "render/core/shared_texture_cache.h"
@@ -51,6 +52,7 @@
 #include <cmath>
 #include <ctime>
 #include <format>
+#include <linux/input-event-codes.h>
 #include <memory>
 #include <string_view>
 #include <tuple>
@@ -68,8 +70,8 @@ namespace {
 
   constexpr float kMediaArtSize = lockscreen_login_box::kRegularMediaArtSize;
   constexpr float kWeatherGlyphSize = 28.0F;
-  // Own-image blur at blur_intensity 1, as a fraction of the image's longer side (about the compositor blur).
-  constexpr float kOwnImageBlur = 0.03F;
+  // The Gaussian sigma in logical px at blur_intensity 1: at the default 0.5 it matches the compositor's backdrop blur.
+  constexpr float kBackdropSigma = 37.0F;
   constexpr float kForecastGlyphSize = lockscreen_login_box::kRegularForecastGlyphSize;
   constexpr float kLayoutChipMaxWidth = 96.0F;
   constexpr int kForecastDayCountPaired = 3;
@@ -176,6 +178,10 @@ namespace {
 LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) : WaylandSurface(connection), m_config(config) {
   // The lock must cover the screen at once, even before its wallpaper or avatar decodes.
   skipFirstFrameHold();
+  m_clockDepth.setOnReady([this] {
+    m_clockGlass.depthChanged();
+    requestLayout();
+  });
   {
     auto backgroundLayer = ui::node({});
     backgroundLayer->setZIndex(0);
@@ -616,11 +622,16 @@ LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) :
   } else {
     auto& column = std::get<AndromedaScene>(m_scene).column;
     column.build(m_root, m_animations);
+    column.setOnUnlockShown([this] {
+      applyBackdrop();
+      m_clockGlass.fade(*this, std::get<AndromedaScene>(m_scene).column);
+    });
     m_cards.build(column.glanceLayer());
     m_callCard.build(m_root);
     m_timerCard.build(m_root);
     m_chrome.build(m_root);
     m_alert.build(m_root);
+    attachKeyboard();
     startAndromedaClock();
   }
   requestUpdate();
@@ -777,7 +788,8 @@ void LockSurface::setLockedState(bool locked) {
   if (m_locked) {
     m_pointerMoved = false;
     if (auto* andromeda = std::get_if<AndromedaScene>(&m_scene)) {
-      andromeda->column.setSheetOpen(false, true);
+      m_unlockIdle.stop();
+      andromeda->column.setUnlocking(false, true);
     }
     // Never carry a revealed password across lock cycles.
     if (m_passwordField != nullptr) {
@@ -816,11 +828,21 @@ void LockSurface::setPromptState(
       && m_authenticating == authenticating) {
     return;
   }
+  const bool input = m_password.text() != password || m_authenticating != authenticating;
   m_user = std::move(user);
   m_password = security::SecureBuffer(password);
   m_status = std::move(status);
   m_error = error;
   m_authenticating = authenticating;
+  // The first typed character, on any display, starts the unlock where the column always shows.
+  if (input) {
+    const auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
+    if (andromeda != nullptr && !glanceLayout() && !m_password.empty()) {
+      startUnlocking();
+    } else if (andromeda != nullptr && andromeda->column.unlocking()) {
+      restartUnlockIdle();
+    }
+  }
   requestUpdate();
 }
 
@@ -840,13 +862,12 @@ void LockSurface::setKeyboardIndicators(
   requestUpdate();
 }
 
-void LockSurface::setOwnWallpaper(bool own) {
-  if (m_ownWallpaper == own) {
+void LockSurface::setKeyNotice(std::string notice) {
+  if (m_keyNotice == notice) {
     return;
   }
-  m_ownWallpaper = own;
-  m_wallpaperDirty = true;
-  requestLayout();
+  m_keyNotice = std::move(notice);
+  requestUpdate();
 }
 
 void LockSurface::setWallpaperPath(std::string wallpaperPath) {
@@ -868,7 +889,19 @@ void LockSurface::setWallpaperFillMode(WallpaperFillMode fillMode) {
   if (m_wallpaper != nullptr) {
     m_wallpaper->setFillMode(m_wallpaperFillMode);
   }
-  requestRedraw();
+  // The blurred copy is composed for the fill mode.
+  requestLayout();
+}
+
+void LockSurface::setWallpaperSpan(const WallpaperSpanParams& span) {
+  if (m_wallpaperSpan == span) {
+    return;
+  }
+  m_wallpaperSpan = span;
+  if (m_wallpaper != nullptr) {
+    m_wallpaper->setSpan(m_wallpaperSpan);
+  }
+  requestLayout();
 }
 
 void LockSurface::setWallpaperCoverage(TextureCoverage coverage) {
@@ -897,7 +930,7 @@ void LockSurface::setWallpaperFillColor(Color fillColor) {
         }
     );
   }
-  requestRedraw();
+  requestLayout();
 }
 
 void LockSurface::setDesktopCapture(std::optional<ScreencopyImage> capture) {
@@ -1043,6 +1076,34 @@ void LockSurface::setBackgroundStyle(float blurIntensity, float tintIntensity) {
   requestLayout();
 }
 
+void LockSurface::setLiveWallpaper(bool live) {
+  if (m_liveWallpaper == live) {
+    return;
+  }
+  m_liveWallpaper = live;
+  requestLayout();
+}
+
+void LockSurface::depthMasksChanged() {
+  m_clockDepth.forget();
+  m_clockGlass.depthChanged();
+  requestLayout();
+}
+
+ClockBackdrop LockSurface::clockBackdrop(float screenWidth, float screenHeight) const {
+  if (m_liveWallpaper || m_shownWallpaperPath.empty() || Style::reduceTransparency()) {
+    return {};
+  }
+  return {
+      .wallpaper = m_shownWallpaperPath,
+      .view =
+          {.screenWidth = screenWidth,
+           .screenHeight = screenHeight,
+           .fillMode = m_wallpaperFillMode,
+           .span = m_wallpaperSpan},
+  };
+}
+
 void LockSurface::setBlackout(bool blackout) {
   if (m_blackout == blackout) {
     return;
@@ -1050,6 +1111,7 @@ void LockSurface::setBlackout(bool blackout) {
   invalidateSleepFrame();
   m_blackout = blackout;
   if (m_blackout) {
+    m_keyboard.setOpen(false);
     setPower(PowerIdle{});
     m_inputDispatcher.setFocus(nullptr);
     cancelTransitionAnimation();
@@ -1100,9 +1162,11 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
     m_inputDispatcher.pointerEnter(static_cast<float>(event.sx), static_cast<float>(event.sy), event.serial);
     break;
   case PointerEvent::Type::Leave:
+    m_keyboard.release(OskModel::kMouse);
     m_inputDispatcher.pointerLeave();
     break;
   case PointerEvent::Type::Motion:
+    m_keyboard.move(OskModel::kMouse, static_cast<float>(event.sx), static_cast<float>(event.sy));
     m_inputDispatcher.pointerMotion(static_cast<float>(event.sx), static_cast<float>(event.sy), event.serial);
     if (!m_pointerMoved) {
       m_pointerMoved = true;
@@ -1122,7 +1186,7 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
         requestLayout();
       }
     }
-    wakeGlance();
+    noteInput();
     break;
   case PointerEvent::Type::Button: {
     const bool pressed = event.pressed;
@@ -1145,6 +1209,23 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
       break;
     }
     auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
+    if (!pressed) {
+      m_keyboard.release(OskModel::kMouse);
+    } else if (event.button == BTN_LEFT && keyboardPress(OskModel::kMouse, x, y)) {
+      break;
+    }
+    // A finger on the password field needs something to type with; a mouse has a keyboard next to it unless the user
+    // asked for a click to open it too.
+    if (m_locked
+        && pressed
+        && andromeda != nullptr
+        && m_config != nullptr
+        && m_config->config().onScreenKeyboard.enabled
+        && opensOnPress(m_config->config().onScreenKeyboard.open, event.touch)
+        && andromeda->column.capsule().contains(x, y)
+        && !andromeda->column.faceHit(x, y)) {
+      m_keyboard.setOpen(true);
+    }
     if (m_locked && pressed && andromeda != nullptr && handleChromePress(x, y)) {
       requestLayout();
       break;
@@ -1174,7 +1255,11 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
       }
     }
     if (m_locked && pressed) {
-      wakeGlance();
+      if (andromeda != nullptr && andromeda->column.capsuleHit(x, y)) {
+        startUnlocking();
+      } else {
+        noteInput();
+      }
       if (andromeda != nullptr && m_mpris != nullptr && m_cards.data().media.has_value()) {
         const LockCards::Media& media = *m_cards.data().media;
         const std::string& bus = media.busName;
@@ -1260,7 +1345,7 @@ void LockSurface::onKeyboardEvent(const KeyboardEvent& event) {
     requestLayout();
   }
   if (m_locked && event.pressed) {
-    wakeGlance();
+    noteInput();
     // A modifier still held from the lock shortcut, or a key's repeat, does not end the greeting; a typed key does.
     if (!event.repeat && !KeySymbol::isModifier(event.sym)) {
       finishIntro();
@@ -1497,14 +1582,21 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
     return;
   }
 
+  Color colour;
+  const bool restsSharp = m_blurIntensity > 0.0F
+      && !m_liveWallpaper
+      && !m_wallpaperPath.empty()
+      && !parseColorWallpaperPath(m_wallpaperPath, colour)
+      && std::holds_alternative<AndromedaScene>(m_scene);
+  if (restsSharp != m_restsSharp) {
+    m_restsSharp = restsSharp;
+    m_wallpaperDirty = true;
+  }
+  // The copy first: the picture waits for it, so it is there before the first key.
+  syncBlurredCopy();
   applyWallpaperTexture();
-  // Ryoku paints an opaque scene over the background, so a blur behind it is never seen.
-  const bool compositorBlur =
-      !std::holds_alternative<RyokuScene>(m_scene) && !m_ownWallpaper && m_blurIntensity > 0.0F && m_connection.hasBackgroundEffectBlur();
-  syncBlurRegion(compositorBlur, width, height);
 
   m_backgroundLayer->setVisible(true);
-  m_wallpaper->setVisible(!compositorBlur);
   m_widgetLayer->setVisible(true);
   const bool loginVisible = isLoginBoxEnabled();
   const lockscreen_login_box::LoginBoxStyle loginStyle = resolveLoginStyle();
@@ -1562,13 +1654,13 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
 
   m_backdrop->setPosition(0.0F, 0.0F);
   m_backdrop->setSize(sw, sh);
-  m_backdrop->setVisible(!compositorBlur && m_wallpaperFillColor.a > 0.0F);
   m_backdrop->setStyle(
       RoundedRectStyle{
           .fill = m_wallpaperFillColor,
           .fillMode = FillMode::Solid,
       }
   );
+  applyBackdrop();
 
   if (m_tintOverlay != nullptr) {
     m_tintOverlay->setPosition(0.0F, 0.0F);
@@ -1892,12 +1984,6 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   m_passwordField->setCaretShown(false);
   // Lock widgets show only in the Free layout ("custom"); the editor keeps them off the auth area.
   m_widgetLayer->setVisible(m_config != nullptr && m_config->config().lockscreen.layout == "custom");
-  // Dim = black at tint_intensity (rulebook 9.15), raised until white text on the image's bright areas reaches 4.5:1.
-  if (m_tintOverlay != nullptr) {
-    const float dim = authBackdropDim(std::min(m_tintIntensity, 0.6F), m_wallpaperLease.texture().brightLuminance);
-    m_tintOverlay->setVisible(dim > 0.0F);
-    m_tintOverlay->setStyle(RoundedRectStyle{.fill = rgba(0.0F, 0.0F, 0.0F, dim), .fillMode = FillMode::Solid});
-  }
   if (m_authPanel != nullptr) {
     m_authPanel->setVisible(false);
   }
@@ -1952,25 +2038,11 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     if (typing) {
       andromeda.column.finishIntro();
     }
-    switch (m_authExtras.passwordReason) {
-    case PasswordRequirement::Reason::None:
-      break;
-    case PasswordRequirement::Reason::Phone:
+    // Only a lock from the phone gets the card above the account. Every other reason the readers are off is said
+    // once, on the line under the password field (lock_prompt::offHint).
+    if (m_authExtras.passwordReason == PasswordRequirement::Reason::Phone) {
       state.reasonTitle = i18n::tr("lockscreen.phone-lock.title");
       state.reasonBody = i18n::tr("lockscreen.phone-lock.body");
-      break;
-    case PasswordRequirement::Reason::LockDown:
-      state.reasonTitle = i18n::tr("lockscreen.password-reason.lock-down");
-      state.reasonBody = i18n::tr("lockscreen.password-reason.body");
-      break;
-    case PasswordRequirement::Reason::Attempts:
-      state.reasonTitle = i18n::tr("lockscreen.password-reason.attempts");
-      state.reasonBody = i18n::tr("lockscreen.password-reason.body");
-      break;
-    case PasswordRequirement::Reason::Age:
-      state.reasonTitle = i18n::tr("lockscreen.password-reason.age");
-      state.reasonBody = i18n::tr("lockscreen.password-reason.body");
-      break;
     }
   }
   const bool shake = visible && m_error && m_authExtras.rejected && !andromeda.shownError;
@@ -2054,6 +2126,9 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
       .reasonCard = !state.reasonTitle.empty(),
       .callBlock = call.deviceId.empty() ? m_timerCard.blockHeight() : LockCallCard::kBlockHeight,
   };
+  configureKeyboard();
+  const float keyboardTop = visible ? m_keyboard.top(sw, sh, scale) : 0.0F;
+  input.keyboardTop = keyboardTop;
   if (m_config != nullptr) {
     input.clockSize = clockSizeFor(m_config->config().lockscreen.clockSize);
     input.clockFill = clockFillsSpace(m_config->config().lockscreen.clockSize);
@@ -2063,7 +2138,12 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   const AuthPlacement place = placeAuth(input);
   andromeda.column.setState(std::move(state));
   andromeda.column.layout(renderer, place, sw, scale);
-  m_clockGlass.sync(m_connection, *this, andromeda.column.clockGlassMask(renderer));
+  m_clockGlass.sync(m_connection, *this, renderer, andromeda.column, clockBackdrop(sw, sh));
+  AuthDimSlots dimSlots = andromeda.column.dimSlots(scale);
+  dimSlots.restHint = dimSlots.restHint || m_authExtras.face || m_authExtras.fingerprint;
+  dimSlots.callCard = call.deviceId.empty() ? 0.0F : LockCallCard::kBlockHeight - Tokens::spaceP32;
+  dimSlots.anywhere = m_widgetLayer->visible() && !m_widgetLayer->children().empty();
+  updateBackdropDim(place, dimSlots, sw, sh);
   m_cards.layout(renderer, place, scale);
   m_callCard.setState(std::move(call));
   m_callCard.layout(renderer, place.columnCx, place.cardBottom, scale);
@@ -2076,6 +2156,8 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   }
 
   AuthChrome::State chrome;
+  chrome.keyboard = m_config == nullptr || m_config->config().onScreenKeyboard.enabled;
+  chrome.keyboardOpen = m_keyboard.open();
   if (const auto* menu = std::get_if<PowerMenu>(&m_power)) {
     chrome.menu = AuthChrome::Menu::Power;
     chrome.items = {
@@ -2119,7 +2201,8 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   m_alert.setState(std::move(alert));
   m_alert.layout(renderer, sw, sh, scale);
   m_chrome.setState(std::move(chrome));
-  m_chrome.layout(renderer, sw, sh, scale);
+  m_chrome.layout(renderer, sw, sh, scale, keyboardTop, m_keyboard.width(sw, sh, scale));
+  m_keyboard.layout(renderer, sw, sh, scale);
   if (shake) {
     andromeda.column.playRejected();
   }
@@ -2198,6 +2281,78 @@ void LockSurface::runPower(int index, bool skipInhibitors) {
   }
 }
 
+void LockSurface::attachKeyboard() {
+  m_keyboard.attach(
+      m_root, m_animations,
+      {
+          .key =
+              [this](const KeyboardEvent& event) {
+                if (m_onScreenKey) {
+                  m_onScreenKey(event);
+                }
+              },
+          .changed = [this] { requestLayout(); },
+          .seatKeymap = [this] { return m_connection.keymapText(); },
+          .layouts = [] { return oskLayoutsFor(i18n::Service::instance().language()); },
+      }
+  );
+}
+
+void LockSurface::configureKeyboard() {
+  const OnScreenKeyboardConfig& config =
+      m_config != nullptr ? m_config->config().onScreenKeyboard : OnScreenKeyboardConfig{};
+  m_keyboard.configure(oskDesignFromName(config.design), oskLookFromName(config.look), OskPlace::Lock);
+  if (!config.enabled || !m_locked) {
+    m_keyboard.setOpen(false);
+  }
+}
+
+bool LockSurface::keyboardPress(OskModel::Contact contact, float x, float y) {
+  if (!m_locked
+      || m_blackout
+      || m_alert.shown()
+      || m_chrome.hitTest(x, y).target != AuthChrome::Target::None
+      || !m_keyboard.press(contact, x, y)) {
+    return false;
+  }
+  finishIntro();
+  startUnlocking();
+  setPower(PowerIdle{});
+  scheduleKeyboardRepeat();
+  return true;
+}
+
+void LockSurface::scheduleKeyboardRepeat() {
+  const auto next = m_keyboard.repeatAt();
+  if (!next.has_value()) {
+    m_keyboardRepeat.stop();
+    return;
+  }
+  const auto wait = std::chrono::ceil<std::chrono::milliseconds>(*next - OskOverlay::Clock::now());
+  m_keyboardRepeat.start(std::max(wait, std::chrono::milliseconds(1)), [this] {
+    m_keyboard.tick();
+    scheduleKeyboardRepeat();
+  });
+}
+
+bool LockSurface::onTouchEvent(const TouchEvent& event) {
+  const auto x = static_cast<float>(event.sx);
+  const auto y = static_cast<float>(event.sy);
+  switch (event.phase) {
+  case TouchEvent::Phase::Down:
+    return keyboardPress(event.id, x, y);
+  case TouchEvent::Phase::Motion:
+    m_keyboard.move(event.id, x, y);
+    break;
+  case TouchEvent::Phase::Up:
+  case TouchEvent::Phase::Cancel:
+    m_keyboard.release(event.id);
+    scheduleKeyboardRepeat();
+    break;
+  }
+  return true;
+}
+
 void LockSurface::setPeople(PeopleService* people) {
   m_people = people;
   m_others = authPeople(people);
@@ -2257,6 +2412,11 @@ bool LockSurface::handleChromePress(float x, float y) {
   }
   case AuthChrome::Target::Menu:
     return true;
+  case AuthChrome::Target::Keyboard:
+    setPower(PowerIdle{});
+    m_keyboard.toggle();
+    focusPasswordField();
+    return true;
   case AuthChrome::Target::Session:
   case AuthChrome::Target::None:
     break;
@@ -2289,24 +2449,53 @@ bool LockSurface::setPower(PowerState next) {
   return true;
 }
 
-// Glance: any key, click or pointer move Grows the auth sheet; it Returns after 10 s idle with an empty field. A
-// layout, not a redraw: the clock glass mask drops while the sheet is open.
-void LockSurface::wakeGlance() {
-  auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
-  if (andromeda == nullptr || !m_locked || m_config == nullptr
-      || authLayoutFromName(m_config->config().lockscreen.layout) != AuthLayout::Glance) {
+// Rulebook 9.15: Glance unlocks on any key, click or pointer move, the other layouts on the first typed character or a
+// click on the field; out after 10 s idle with an empty field.
+bool LockSurface::glanceLayout() const {
+  return m_config != nullptr && authLayoutFromName(m_config->config().lockscreen.layout) == AuthLayout::Glance;
+}
+
+void LockSurface::noteInput() {
+  const auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
+  if (andromeda == nullptr) {
     return;
   }
-  if (!andromeda->column.sheetOpen()) {
-    andromeda->column.setSheetOpen(true);
+  if (glanceLayout()) {
+    startUnlocking();
+  } else if (andromeda->column.unlocking()) {
+    restartUnlockIdle();
+  }
+}
+
+void LockSurface::startUnlocking() {
+  auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
+  if (andromeda == nullptr || !m_locked) {
+    return;
+  }
+  if (!andromeda->column.unlocking()) {
+    andromeda->column.setUnlocking(true);
     requestLayout();
   }
-  m_glanceIdle.start(std::chrono::seconds(10), [this, &column = andromeda->column] {
+  restartUnlockIdle();
+}
+
+void LockSurface::restartUnlockIdle() {
+  m_unlockIdle.start(std::chrono::seconds(10), [this] {
     if (m_password.empty() && !m_authenticating) {
-      column.setSheetOpen(false);
+      std::get<AndromedaScene>(m_scene).column.setUnlocking(false);
       requestLayout();
     }
   });
+}
+
+void LockSurface::endUnlocking() {
+  auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
+  if (andromeda == nullptr || glanceLayout() || !andromeda->column.unlocking()) {
+    return;
+  }
+  m_unlockIdle.stop();
+  andromeda->column.setUnlocking(false);
+  requestLayout();
 }
 
 void fillLockWidgetData(
@@ -2328,6 +2517,21 @@ namespace {
 } // namespace
 
 void setLockClockPowerSaver(bool powerSaver) { g_clockPowerSaver = powerSaver; }
+
+SharedTextureScreen lockBlurredScreen(
+    int width, int height, WallpaperFillMode fillMode, Color fillColor, const WallpaperSpanParams& span,
+    float intensity
+) {
+  return {
+      .width = width,
+      .height = height,
+      .fillMode = fillMode,
+      .fillColor = fillColor,
+      .span = span,
+      .sigma = intensity * kBackdropSigma,
+      .saturation = Tokens::blurSaturation,
+  };
+}
 
 AuthClockOptions lockClockOptions(const LockscreenConfig& lock, bool h24) {
   return {
@@ -2796,6 +3000,23 @@ bool LockSurface::isLoginBoxEnabled() const {
   return true;
 }
 
+namespace {
+  lock_prompt::PasswordReason promptPasswordReason(PasswordRequirement::Reason reason) {
+    switch (reason) {
+    case PasswordRequirement::Reason::Attempts:
+      return lock_prompt::PasswordReason::Attempts;
+    case PasswordRequirement::Reason::Age:
+      return lock_prompt::PasswordReason::Age;
+    case PasswordRequirement::Reason::LockDown:
+      return lock_prompt::PasswordReason::LockDown;
+    case PasswordRequirement::Reason::None:
+    case PasswordRequirement::Reason::Phone:
+      break;
+    }
+    return lock_prompt::PasswordReason::None;
+  }
+} // namespace
+
 lock_prompt::Input LockSurface::promptInput() const {
   return {
       .status = m_status,
@@ -2814,6 +3035,8 @@ lock_prompt::Input LockSurface::promptInput() const {
       .fingerprintBusy = m_authExtras.fingerprintBusy,
       .fingerprintPaused = m_authExtras.fingerprintPaused,
       .accountNotice = m_authExtras.accountNotice,
+      .passwordReason = promptPasswordReason(m_authExtras.passwordReason),
+      .keyNotice = m_keyNotice,
   };
 }
 
@@ -2822,7 +3045,9 @@ std::string LockSurface::resolveStatusText(const lockscreen_login_box::LoginBoxS
   // The Andromeda column shows the prompt in the field; here the line carries it.
   if (!m_authExtras.prompt.empty() && !m_authenticating) {
     isError = m_error;
-    return m_status.empty() ? m_authExtras.prompt : std::format("{} {}", m_status, m_authExtras.prompt);
+    const std::string prompt =
+        m_status.empty() ? m_authExtras.prompt : std::format("{} {}", m_status, m_authExtras.prompt);
+    return m_error ? prompt : lock_prompt::withKeyNotice(prompt, m_keyNotice);
   }
   if (!m_powerError.empty()) {
     isError = true;
@@ -2836,19 +3061,24 @@ std::string LockSurface::resolveStatusText(const lockscreen_login_box::LoginBoxS
   }
   if (m_capsLock && style.showCapsLock) {
     isError = true;
-    return i18n::tr("lockscreen.caps-lock-on");
+    return lock_prompt::withKeyNotice(i18n::tr("lockscreen.caps-lock-on"), m_keyNotice);
   }
   // The system's notice on the last refused password stays, typing or not.
   if (!m_authenticating && !m_error && !m_authExtras.accountNotice.empty()) {
     isError = true;
-    return m_authExtras.accountNotice;
+    return lock_prompt::withKeyNotice(m_authExtras.accountNotice, m_keyNotice);
   }
   // A way in that is off until the next lock reads as an error: it shows with the hint hidden too.
   if (!m_authenticating && !m_error && m_password.empty()) {
     if (const lock_prompt::Hint off = lock_prompt::offHint(promptInput(), translateKey); !off.text.empty()) {
       isError = true;
-      return off.text;
+      return lock_prompt::withKeyNotice(off.text, m_keyNotice);
     }
+  }
+  // A key gesture is told with the hint hidden too.
+  if (!m_authenticating && !m_keyNotice.empty()) {
+    const bool ready = m_status.empty() || m_status == i18n::tr("lockscreen.ready");
+    return lock_prompt::withKeyNotice(ready || !style.showUnlockHint ? std::string{} : m_status, m_keyNotice);
   }
   if (!style.showUnlockHint) {
     return {};
@@ -2881,15 +3111,12 @@ void LockSurface::applyWallpaperTexture() {
   } else if (m_textureCache != nullptr && !m_wallpaperPath.empty()) {
     m_wallpaperLease.setCoverage(m_wallpaperCoverage);
     m_pendingWallpaperLease.setCoverage(m_wallpaperCoverage);
-    // The compositor blurs only what lies behind the lock surface, so an own image is blurred here.
-    const float blur = m_ownWallpaper ? m_blurIntensity * kOwnImageBlur : 0.0F;
-    if (m_shownWallpaperPath == m_wallpaperPath && m_shownWallpaperBlur == blur) {
+    if (m_shownWallpaperPath == m_wallpaperPath) {
       m_pendingWallpaperLease.reset();
       m_pendingWallpaperPath.clear();
-    } else if ((m_pendingWallpaperPath != m_wallpaperPath || m_pendingWallpaperBlur != blur)
-               && renderContext() != nullptr) {
+    } else if (m_pendingWallpaperPath != m_wallpaperPath && renderContext() != nullptr) {
       m_pendingWallpaperLease = m_textureCache->acquire(
-          SharedTextureRequest{.path = m_wallpaperPath, .coverage = m_wallpaperCoverage, .blur = blur},
+          SharedTextureRequest{.path = m_wallpaperPath, .coverage = m_wallpaperCoverage},
           &renderContext()->backend(),
           [this] {
             m_wallpaperDirty = true;
@@ -2897,17 +3124,19 @@ void LockSurface::applyWallpaperTexture() {
           }
       );
       m_pendingWallpaperPath = m_pendingWallpaperLease.empty() ? std::string{} : m_wallpaperPath;
-      m_pendingWallpaperBlur = blur;
     }
 
     if (!m_pendingWallpaperLease.empty()) {
       if (m_pendingWallpaperLease.failed()) {
         kLog.warn("failed to load lockscreen wallpaper {}", m_pendingWallpaperPath);
         m_pendingWallpaperLease.reset();
-      } else if (m_pendingWallpaperLease.texture().id != 0) {
+      } else if (m_pendingWallpaperLease.texture().id != 0
+                 // A picture that rests sharp changes together with its blurred copy.
+                 && (m_pendingBlurredLease.empty()
+                     || m_pendingBlurredLease.failed()
+                     || m_pendingBlurredLease.texture().id != 0)) {
         m_wallpaperLease = std::move(m_pendingWallpaperLease);
         m_shownWallpaperPath = std::move(m_pendingWallpaperPath);
-        m_shownWallpaperBlur = m_pendingWallpaperBlur;
         m_pendingWallpaperPath.clear();
       }
     }
@@ -2936,6 +3165,132 @@ void LockSurface::applyWallpaperTexture() {
   }
 
   m_wallpaperDirty = !loaded;
+}
+
+void LockSurface::syncBlurredCopy() {
+  if (!m_restsSharp || m_textureCache == nullptr || renderContext() == nullptr || width() == 0 || height() == 0) {
+    m_blurredLease.reset();
+    m_pendingBlurredLease.reset();
+    m_blurredRequest = {};
+    m_blurredPath.clear();
+    return;
+  }
+  SharedTextureRequest request{
+      .path = m_wallpaperPath,
+      .coverage = m_wallpaperCoverage,
+      .screen = lockBlurredScreen(
+          static_cast<int>(width()), static_cast<int>(height()), m_wallpaperFillMode, m_wallpaperFillColor,
+          m_wallpaperSpan, m_blurIntensity
+      ),
+  };
+  if (request != m_blurredRequest) {
+    m_blurredRequest = request;
+    m_pendingBlurredLease = m_textureCache->acquire(std::move(request), &renderContext()->backend(), [this] {
+      m_wallpaperDirty = true;
+      requestLayout();
+    });
+  }
+}
+
+void LockSurface::applyBackdrop() {
+  if (m_blackout || width() == 0 || height() == 0) {
+    return;
+  }
+  const auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
+  // A still picture has a blurred copy. The compositor blurs what has none: a live wallpaper, or a background another
+  // program draws. Ryoku paints an opaque scene over the background, so a blur behind it is never seen.
+  const bool compositorBlurs = andromeda != nullptr
+      && (m_liveWallpaper || m_wallpaperPath.empty())
+      && m_blurIntensity > 0.0F
+      && m_connection.hasBackgroundEffectBlur();
+
+  // How much of the blurred copy shows.
+  float blurred = 0.0F;
+  bool whole = false;
+  if (m_restsSharp && andromeda != nullptr) {
+    if (m_pendingBlurredLease.texture().id != 0 && m_blurredRequest.path == m_shownWallpaperPath) {
+      m_blurredLease = std::move(m_pendingBlurredLease);
+      m_blurredPath = m_blurredRequest.path;
+    }
+    // The sharp picture stays until a copy of the same image is ready.
+    const bool ready = m_blurredLease.texture().id != 0 && m_blurredPath == m_shownWallpaperPath;
+    blurred = ready ? andromeda->column.unlockShown() : 0.0F;
+    // Nothing that stands in front can be seen over the blur.
+    whole = ready && andromeda->column.unlocking();
+  }
+  m_clockGlass.setWhole(m_connection, *this, whole);
+
+  syncBlurRegion(compositorBlurs, width(), height());
+  // The sharp picture cross-fades into the blurred copy: one draw.
+  if (const TextureHandle sharp = m_wallpaperLease.texture(); m_restsSharp && sharp.id != 0) {
+    m_wallpaper->setSources(
+        WallpaperSourceKind::Image, sharp.id, rgba(0.0F, 0.0F, 0.0F, 1.0F), WallpaperSourceKind::Frame,
+        m_blurredLease.texture().id, rgba(0.0F, 0.0F, 0.0F, 1.0F), static_cast<float>(sharp.width),
+        static_cast<float>(sharp.height), 0.0F, 0.0F
+    );
+    m_wallpaper->setTransition(WallpaperTransition::Fade, blurred, TransitionParams{});
+  }
+  m_wallpaper->setVisible(!compositorBlurs);
+  m_backdrop->setVisible(!compositorBlurs && m_wallpaperFillColor.a > 0.0F);
+  applyBackdropDim();
+}
+
+LumaGrid LockSurface::wallpaperLuma(float sw, float sh) const {
+  Color colour;
+  if (parseColorWallpaperPath(m_wallpaperPath, colour)) {
+    return colorLumaGrid(colour);
+  }
+  const TextureHandle texture = m_wallpaperLease.texture();
+  return lumaGridOnScreen(
+      m_wallpaperLease.luma(), texture.width, texture.height,
+      {.width = static_cast<int>(sw),
+       .height = static_cast<int>(sh),
+       .fillMode = m_wallpaperFillMode,
+       .fillColor = m_wallpaperFillColor,
+       .span = m_wallpaperSpan}
+  );
+}
+
+void LockSurface::updateBackdropDim(const AuthPlacement& place, AuthDimSlots slots, float sw, float sh) {
+  const float dim = std::min(m_tintIntensity, 0.6F);
+  const LumaGrid sharp = wallpaperLuma(sw, sh);
+  setBackdropDim(m_restDim, authBackdropDim(dim, place, slots, sharp, sw, sh));
+  // Unlocked, the copy shows once it is ready (applyBackdrop).
+  const bool copy = m_restsSharp && m_blurredPath == m_shownWallpaperPath && !m_blurredLease.luma().empty();
+  slots.unlocked = true;
+  setBackdropDim(m_unlockDim, authBackdropDim(dim, place, slots, copy ? m_blurredLease.luma() : sharp, sw, sh));
+  m_dimShown = m_dimShown || (m_locked && !sharp.empty());
+  applyBackdropDim();
+}
+
+void LockSurface::setBackdropDim(BackdropDim& dim, float wanted) {
+  if (wanted == dim.wanted) {
+    return;
+  }
+  dim.wanted = wanted;
+  if (!m_dimShown) {
+    dim.drawn = wanted;
+    return;
+  }
+  dim.glide = m_animations.drive(
+      dim.glide, dim.drawn, wanted, Style::spring(Tokens::springFade),
+      [this, &dim](float value) {
+        dim.drawn = value;
+        applyBackdropDim();
+      },
+      {}, this
+  );
+  requestRedraw();
+}
+
+void LockSurface::applyBackdropDim() {
+  const auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
+  if (m_tintOverlay == nullptr || andromeda == nullptr) {
+    return;
+  }
+  const float dim = std::lerp(m_restDim.drawn, m_unlockDim.drawn, andromeda->column.unlockShown());
+  m_tintOverlay->setVisible(dim > 0.0F);
+  m_tintOverlay->setStyle(RoundedRectStyle{.fill = rgba(0.0F, 0.0F, 0.0F, dim), .fillMode = FillMode::Solid});
 }
 
 void LockSurface::releaseCaptureTextures() {

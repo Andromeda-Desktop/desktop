@@ -20,6 +20,7 @@ extern "C" {
 #include <cctype>
 #include <charconv>
 #include <cstddef>
+#include <cstdlib>
 #include <format>
 #include <iterator>
 #include <ranges>
@@ -415,6 +416,7 @@ namespace andromeda {
          KeybindAction::ScratchpadWindowShowNext, ActionArgKind::OptionalScratchpad},
         {"scratchpad-window-show-previous", "[<scratchpad>]", "Show only the previous scratchpad window",
          KeybindAction::ScratchpadWindowShowPrevious, ActionArgKind::OptionalScratchpad},
+        {"screen-reader-toggle", "", "Turn the screen reader on or off", KeybindAction::ScreenReaderToggle},
         {"screencast-clear", "", "Pause the screencast and stop following", KeybindAction::ScreenCastClear},
         {"screencast-follow-output", "", "Follow the focused output", KeybindAction::ScreenCastFollowOutput},
         {"screencast-follow-stop", "", "Stop following and keep the current target",
@@ -620,6 +622,7 @@ namespace andromeda {
         {"zoom-in", "", "Magnify the screen around the pointer", KeybindAction::ZoomIn},
         {"zoom-out", "", "Magnify the screen less, down to off", KeybindAction::ZoomOut},
         {"zoom-reset", "", "Turn the screen magnifier off", KeybindAction::ZoomReset},
+        {"zoom-toggle", "", "Turn the screen magnifier on or off", KeybindAction::ZoomToggle},
     };
 
   } // namespace
@@ -1137,9 +1140,22 @@ namespace andromeda {
     emoji.payload = SpawnArg{.command = "panel-toggle launcher /emo"};
     emoji.repeat = false;
     // Keeps the trail of a wrong behaviour that crashed nothing, while it is still in the logs.
-    auto& report = add(KeybindAction::Shell, XKB_KEY_r, WLR_MODIFIER_ALT);
+    auto& report = add(KeybindAction::Shell, XKB_KEY_b, WLR_MODIFIER_ALT);
     report.payload = SpawnArg{.command = "report-save"};
     report.repeat = false;
+    for (const auto& [key, command] : {
+             std::pair{XKB_KEY_r, "read-aloud"},
+             std::pair{XKB_KEY_l, "captions-toggle"},
+             std::pair{XKB_KEY_v, "dictate-toggle"},
+         }) {
+      auto& speech = add(KeybindAction::Shell, key, WLR_MODIFIER_ALT);
+      speech.payload = SpawnArg{.command = command};
+      speech.repeat = false;
+    }
+    // Keyboard focus into the bar and dock, and back.
+    auto& focusShell = add(KeybindAction::Shell, XKB_KEY_F2);
+    focusShell.payload = SpawnArg{.command = "focus-shell"};
+    focusShell.repeat = false;
     add(KeybindAction::WindowConsumeFromLeft, XKB_KEY_comma, WLR_MODIFIER_CTRL);
     add(KeybindAction::WindowConsumeFromRight, XKB_KEY_period, WLR_MODIFIER_CTRL);
     add(KeybindAction::WindowCyclePrimaryExtent, XKB_KEY_r);
@@ -1152,8 +1168,15 @@ namespace andromeda {
     add(KeybindAction::ColumnToggleTabbed, XKB_KEY_w);
     // Holding the overview key would thrash open/close.
     add(KeybindAction::OverviewToggle, XKB_KEY_o).repeat = false;
-    add(KeybindAction::ZoomIn, XKB_KEY_equal, WLR_MODIFIER_ALT);
-    add(KeybindAction::ZoomOut, XKB_KEY_minus, WLR_MODIFIER_ALT);
+    // The lock screen can be magnified too.
+    add(KeybindAction::ZoomIn, XKB_KEY_equal, WLR_MODIFIER_ALT).allowWhenLocked = true;
+    add(KeybindAction::ZoomOut, XKB_KEY_minus, WLR_MODIFIER_ALT).allowWhenLocked = true;
+    Keybind& zoomToggle = add(KeybindAction::ZoomToggle, XKB_KEY_8, WLR_MODIFIER_ALT);
+    zoomToggle.repeat = false;
+    zoomToggle.allowWhenLocked = true;
+    Keybind& screenReader = add(KeybindAction::ScreenReaderToggle, XKB_KEY_s, WLR_MODIFIER_ALT);
+    screenReader.repeat = false;
+    screenReader.allowWhenLocked = true;
 
     for (int index = 0; index < 9; ++index) {
       const uint32_t digit = XKB_KEY_1 + static_cast<uint32_t>(index);
@@ -1216,14 +1239,47 @@ namespace andromeda {
     return keybinds;
   }
 
-  bool sameChord(const Keybind& left, const Keybind& right) {
+  bool nestedSession() {
+    static const bool nested = std::getenv("WAYLAND_DISPLAY") != nullptr
+        || std::getenv("WAYLAND_SOCKET") != nullptr
+        || std::getenv("DISPLAY") != nullptr;
+    return nested;
+  }
+
+  uint32_t modMask(std::optional<ModifierKey> configured) {
+    if (!configured) {
+      return nestedSession() ? WLR_MODIFIER_ALT : WLR_MODIFIER_LOGO;
+    }
+    switch (*configured) {
+    case ModifierKey::Super:
+      return WLR_MODIFIER_LOGO;
+    case ModifierKey::Alt:
+      return WLR_MODIFIER_ALT;
+    case ModifierKey::Control:
+      return WLR_MODIFIER_CTRL;
+    case ModifierKey::Shift:
+      return WLR_MODIFIER_SHIFT;
+    }
+    return WLR_MODIFIER_LOGO;
+  }
+
+  bool sameChord(const Keybind& left, const Keybind& right, uint32_t mod) {
     return left.submap == right.submap
-        && left.modifiers == right.modifiers
-        && left.useMod == right.useMod
+        && (left.modifiers | (left.useMod ? mod : 0U)) == (right.modifiers | (right.useMod ? mod : 0U))
         && left.modifierOnly == right.modifierOnly
         && left.keysym == right.keysym
         && left.wheel == right.wheel
         && left.mouseButton == right.mouseButton;
+  }
+
+  std::string canonicalChord(std::string_view chord) {
+    Keybind bind;
+    std::string form = parseChord(chord, bind) ? formatChord(bind) : std::string();
+    return form.empty() ? std::string(chord) : form;
+  }
+
+  bool sameSpelling(const Keybind& left, const Keybind& right) {
+    return left.useMod == right.useMod && left.modifiers == right.modifiers && sameChord(left, right, 0);
   }
 
   std::string formatChord(const Keybind& bind) {

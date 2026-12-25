@@ -4,6 +4,9 @@
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
+#include "ui/controls/range_slider.h"
+#include "ui/controls/select.h"
+#include "ui/controls/slider.h"
 
 #include <cmath>
 #include <cstdio>
@@ -559,6 +562,42 @@ int main() {
       (void)dispatcher.pointerAxis(10.0F, 10.0F, axis, 1, value, 0, 0, 0.0F);
     }
     ok = expect(down == 10.0 && across == 10.0, "the next gesture locks horizontally and keeps its held motion") && ok;
+  }
+
+  {
+    InputDispatcher dispatcher;
+    auto root = std::make_unique<Node>();
+    root->setSize(100.0F, 100.0F);
+    addArea(*root)->setFocusable(true);
+    dispatcher.setSceneRoot(root.get());
+    dispatcher.pointerEnter(10.0F, 10.0F, 1);
+    ok = expect(dispatcher.cycleTabFocus(false) && InputDispatcher::focusVisible(), "Tab shows the focus ring") && ok;
+
+    dispatcher.surfaceMoved();
+    dispatcher.pointerMotion(10.0F, 34.0F, 2);
+    ok = expect(InputDispatcher::focusVisible(), "a surface that grows under a resting pointer keeps the focus ring") && ok;
+    dispatcher.pointerMotion(11.0F, 34.0F, 3);
+    ok = expect(!InputDispatcher::focusVisible(), "the pointer moving after that hides the focus ring") && ok;
+    dispatcher.setSceneRoot(nullptr);
+  }
+
+  // Tab passes over a control that is off.
+  {
+    InputDispatcher dispatcher;
+    Node root;
+    auto* slider = static_cast<Slider*>(root.addChild(std::make_unique<Slider>()));
+    auto* range = static_cast<RangeSlider*>(root.addChild(std::make_unique<RangeSlider>()));
+    auto* select = static_cast<Select*>(root.addChild(std::make_unique<Select>()));
+    dispatcher.setSceneRoot(&root);
+    ok = expect(dispatcher.firstTabFocusUnder(slider) != nullptr && dispatcher.firstTabFocusUnder(range) != nullptr
+                    && dispatcher.firstTabFocusUnder(select) != nullptr,
+                "sliders and selects are Tab stops")
+        && ok;
+    slider->setEnabled(false);
+    range->setEnabled(false);
+    select->setEnabled(false);
+    ok = expect(dispatcher.firstTabFocusUnder(&root) == nullptr, "disabled sliders and selects are not") && ok;
+    dispatcher.setSceneRoot(nullptr);
   }
 
   ok = logsOnlyOwnLabels() && ok;

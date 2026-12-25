@@ -9,6 +9,8 @@
 
 #include <string_view>
 #include <utility>
+#include <variant>
+#include <vector>
 
 namespace settings {
   namespace {
@@ -24,6 +26,7 @@ namespace settings {
   } // namespace
 
   void addSettingsScreenshot(Flex& content, std::vector<const SettingEntry*> rows, SettingsControlFactory& factory) {
+    const std::vector<const SettingEntry*> shown = rows;
     const RowPieces page(factory, std::move(rows));
     const float scale = page.scale();
     const auto row = [&](std::string_view key) { return page.row("shell.screenshot." + std::string(key)); };
@@ -39,11 +42,34 @@ namespace settings {
 
     auto how = pieces::pairs(scale);
     page.line(*how, row("show_cursor"), text("pointer"));
-    page.line(*how, row("freeze_screen"), text("freeze"));
     page.line(*how, row("remember_last_region"), text("region"));
     page.line(*how, row("pipe_to_command"), text("command-on"));
     addGroup(content, std::move(how));
     page.line(content, row("pipe_command"), text("command"));
+
+    auto reading = pieces::pairs(scale);
+    page.line(*reading, page.row("shell.picture_text.keep_line_breaks"), text("line-breaks"));
+    page.line(*reading, page.row("shell.picture_text.select_in_viewer"), text("in-viewer"));
+    auto scripts = pieces::pairs(scale);
+    for (const SettingEntry* entry : shown) {
+      if (entry->section != SettingsSection::TextInPictures || !std::holds_alternative<ButtonSetting>(entry->control)) {
+        continue;
+      }
+      auto control = page.factory().makeEntryControl(*entry);
+      auto piece = entry->subtitle.empty()
+          ? pieces::line({}, entry->title, std::move(control), scale)
+          : pieces::titled(
+                entry->title, pieces::note(entry->subtitle, scale), scale, pieces::Room::Tight, std::move(control)
+            );
+      page.add(*scripts, std::move(piece), {entry});
+    }
+    if (reading->children().empty() && scripts->children().empty()) {
+      return;
+    }
+    content.addChild(pieces::heading(text("text"), scale));
+    addGroup(content, std::move(reading));
+    addGroup(content, std::move(scripts));
+    content.addChild(pieces::note(i18n::tr("settings.picture-text.footnote"), scale));
   }
 
 } // namespace settings

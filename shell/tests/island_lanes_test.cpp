@@ -18,7 +18,7 @@ int main() {
 
   // Never saved, and saved as it was before the tools came.
   for (const auto& own : {bar(unset.startWidgets, {}, unset.endWidgets), bar(kStartBefore, {}, kEndBefore),
-                          bar(kStart, {}, kEndFirst)}) {
+                          bar(kStart, {}, kEndFirst), bar(kStart, kCenter, kEndTools), bar(kStart, {}, kEndKeyboard)}) {
     TEST_CHECK(own.startWidgets == kStart && own.centerWidgets == kCenter && own.endWidgets == kEnd);
   }
 
@@ -28,6 +28,8 @@ int main() {
 
   // The pills taken out of the newest bar do not come back.
   TEST_CHECK(bar(kStart, {}, kEnd).centerWidgets.empty());
+  const auto toolsOnly = bar(kStart, {}, kEndTools);
+  TEST_CHECK(toolsOnly.centerWidgets.empty() && toolsOnly.endWidgets == kEnd);
 
   // One lane rearranged: neither that one nor the others change.
   const Lane mine{"launcher_button", "media", "island_app"};

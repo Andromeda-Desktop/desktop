@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # X11 and Proton games get every pixel of a scaled display, and every other X11 window stays as large as it was
 # (compositor/src/xwayland/xwayland.cpp, noteGameWindow). The display is 1280x720 at scale 2. Fails when:
-#   - a fullscreen or borderless game gets fewer pixels than the display has,
+#   - a fullscreen or borderless game gets fewer pixels than the display has, or one that creates and maps its window in
+#     one go does not open fullscreen,
 #   - an ordinary X11 window sees another size before a game runs, or changes its size when one does,
 #   - a menu of an ordinary window ends up outside the display.
 # Needs a renderer (GPU or /dev/udmabuf) and Xwayland. Logs and a picture go to $OUT (default ./artifacts/game-resolution).

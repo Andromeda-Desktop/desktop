@@ -61,6 +61,7 @@ endforeach
 
 conf_data = configuration_data()
 conf_data.set('libexecdir', get_option('prefix') / get_option('libexecdir'))
+conf_data.set('bindir', get_option('prefix') / get_option('bindir'))
 
 defaults_h = configure_file(
   input: 'src/config/defaults.h.in',
@@ -190,8 +191,8 @@ executable(
   install: true,
   install_dir: get_option('libexecdir'),
 )
-install_data('translations/share-picker/en.json',
-  install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'share-picker')
+install_subdir('translations/share-picker',
+  install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'share-picker', strip_directory: true)
 
 # --- data files --------------------------------------------------------------
 

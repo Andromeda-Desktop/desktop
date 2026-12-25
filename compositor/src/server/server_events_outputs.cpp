@@ -23,6 +23,7 @@
 #include "output/display_store.h"
 #include "output/identity.h"
 #include "output/lid_hold.h"
+#include "output/magnifier.h"
 #include "output/mirror.h"
 #include "output/output.h"
 #include "overview/overview.h"
@@ -38,6 +39,7 @@
 #include "server/ipc.h"
 #include "server/output_manager_apply.h"
 #include "server/server.h"
+#include "server/still_capture.h"
 #include "server/server_events_internal.h"
 #include "view/popup.h"
 #include "view/view.h"
@@ -214,6 +216,7 @@ namespace andromeda {
     applyConfiguredMirrors();
     scheduleDisplacedViewRestore();
     markDirty(Dirty::Backdrop | Dirty::Banner | Dirty::QuitConfirm);
+    m_magnifier->outputsChanged();
     if (sessionLocked()) {
       updateLockBlank();
       raiseLockTree();
@@ -235,6 +238,10 @@ namespace andromeda {
   void Server::removeOutput(Output* output) {
     abortOutputManagerApply();
     dismissSnapChrome();
+    // Before this output's layer surfaces close: a still's overlay is one of them.
+    if (m_stillCapture != nullptr) {
+      m_stillCapture->outputRemoved(*output);
+    }
     for (const auto& entry : m_outputs) {
       if (entry->mirrorSource() == output) {
         entry->setMirrorSource(nullptr);
@@ -283,6 +290,13 @@ namespace andromeda {
       m_sessionLock->forgetOutput(output->wlr());
     }
     std::erase_if(m_outputs, [output](const std::unique_ptr<Output>& entry) { return entry.get() == output; });
+    if (!m_stopping) {
+      m_magnifier->outputsChanged();
+      // A still may have waited for the removed screen's theme fade alone.
+      if (m_stillCapture != nullptr) {
+        m_stillCapture->screenIdle();
+      }
+    }
     if (m_ipc != nullptr) {
       m_ipc->notifyConfiguredWork();
     }
@@ -1227,6 +1241,9 @@ namespace andromeda {
     // refreshed from arrangeLayers.
     for (const auto& output : self->m_outputs) {
       output->markDirty(Dirty::LayerArrange);
+    }
+    if (self->m_stillCapture != nullptr) {
+      self->m_stillCapture->outputsChanged();
     }
     if (!self->m_deferOutputManagerConfig) {
       self->updateOutputManagerConfig();

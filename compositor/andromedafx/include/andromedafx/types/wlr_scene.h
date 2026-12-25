@@ -98,13 +98,39 @@ enum wlr_scene_debug_damage_option {
   WLR_SCENE_DEBUG_DAMAGE_HIGHLIGHT
 };
 
-/** Whether a video of the rejected format and modifier may take an output's video layer. */
-enum wlr_scene_overlay_video_block {
-  WLR_SCENE_OVERLAY_VIDEO_ALLOWED,
-  /** A test rejected it: blocked for a number of overlay attempts. */
-  WLR_SCENE_OVERLAY_VIDEO_BLOCKED_ATTEMPTS,
-  /** A real commit left it to composition: blocked until the output turns off or changes mode. */
-  WLR_SCENE_OVERLAY_VIDEO_BLOCKED_OUTPUT,
+/** What a built frame holds for captures of nodes excluded from them. */
+enum wlr_scene_capture_exclusion {
+  // No excluded node in the frame, or the build did not ask to hide any.
+  WLR_SCENE_CAPTURE_EXCLUSION_NONE,
+  // Imports of the frame's buffer read a copy without the excluded nodes.
+  WLR_SCENE_CAPTURE_EXCLUSION_HIDDEN,
+  // The frame shows excluded nodes and has no copy without them: captures must not read it.
+  WLR_SCENE_CAPTURE_EXCLUSION_FAILED,
+};
+
+/** Where a window that keeps changing goes while the rest of the desktop stays one picture in the output's buffer. */
+enum wlr_scene_plane_layout {
+  /** No window has a plane: the output's buffer holds everything. */
+  WLR_SCENE_PLANE_NONE,
+  /** An opaque window on the primary plane, under the picture, which is clear where the window shows. */
+  WLR_SCENE_PLANE_UNDER,
+  /** The topmost window, which may be translucent, over the picture without it on the primary plane. */
+  WLR_SCENE_PLANE_OVER,
+};
+
+/** What decides whether the display takes a plane layout; a window's place on the output does not. */
+struct wlr_scene_plane_test {
+  enum wlr_scene_plane_layout layout;
+  // Identity only: the window, and the client buffer on the video layer.
+  const void* window;
+  const void* video;
+  struct wlr_box dst;
+  struct wlr_fbox src;
+  uint32_t format, video_format, picture_format;
+  uint64_t modifier, video_modifier, picture_modifier;
+  // The cursor's size on its plane, 0 without one, and the pixels per second of every screen: they share the bandwidth.
+  int cursor_width, cursor_height;
+  uint64_t scanned;
 };
 
 /** Whether a frame scanned a client buffer out directly, and if not, the first reason it could not. */
@@ -211,6 +237,9 @@ struct wlr_scene_surface {
   struct {
     struct wlr_box clip; // in scene units
     double scale;        // surface-local units per scene unit
+    // What the last commit asked for. A commit that asks for the same leaves the buffer as the compositor cropped it.
+    struct wlr_fbox committed_src;
+    int committed_width, committed_height;
 
     struct wlr_addon addon;
 
@@ -285,9 +314,11 @@ struct wlr_scene_blur {
   float full_strength; // the strength a fade scales toward, 0 = not fading; see wlr_scene_blur_set_full_strength
   float alpha;
   float ignore_alpha;
+  float shape_spread; // node px, 0 = no shape; see wlr_scene_blur_set_shape
+  float shape_thickness;
   struct fx_glass glass; // role glass; on, it replaces liquid, rim, lens and tint_mix
   float liquid; // liquid glass strength, 0 to 1
-  float rim; // specular rim only, 0 to 1: no refraction and no lighter blur (frosted sheets)
+  float rim; // specular rim, 0 to 1
   float lens; // sharp backdrop through the rim band, 0 to 1
   float tint_mix[4]; // backdrop pre-mix toward rgb by a (glass density)
   struct wlr_box liquid_box; // node-local; empty = the node box and corners
@@ -308,6 +339,9 @@ struct wlr_scene_blur {
 
   struct linked_node transparency_mask_source;
 
+  struct linked_node front_source; // see wlr_scene_blur_set_front
+  float front_strength;
+
   bool backdrop_sampling;
   bool probe_only; // see wlr_scene_blur_set_probe_only
   struct fx_backdrop_probe* backdrop_probe; // created on the first render with sampling on
@@ -322,8 +356,8 @@ struct wlr_scene_optimized_blur {
   bool dirty;
   // Layout coordinates. Stale parts of the cache that no blur node samples yet.
   pixman_region32_t pending;
-  // Frames the cache rendered while pending stayed the same; 0 when pending grew or emptied.
-  unsigned pending_age;
+  // The cache changed since its full-strength blur was stored, and a still output asked for the frame that stores it.
+  bool full_blur_due, settling;
   // Visible parts of the blur nodes that sample the cache, as of scene update_serial.
   pixman_region32_t consumers;
   uint64_t consumers_serial;
@@ -439,8 +473,10 @@ struct wlr_scene_buffer {
     // If is_single_pixel_buffer is set, contains the color of the buffer
     // as {R, G, B, A} where the max value of each component is UINT32_MAX
     uint32_t single_pixel_buffer_color[4];
-    // Counts buffer commits with damage; tells new content apart from a reused buffer or staging slot.
-    uint32_t content_seq;
+    // The client was asked for buffers a plane takes after a rejected test, and keeps them while its window composites.
+    bool plane_feedback;
+    // Monotonic ms of the last two commits that changed at least a quarter of the buffer, newest first; 0 = none.
+    int64_t motion_ms[2];
   } WLR_PRIVATE;
 
   // Node-local area outside of which the buffer is fully transparent (dsk content region); only valid while
@@ -538,6 +574,12 @@ struct wlr_scene_output {
     // helpers Andromeda reuses from wlroots (wlr_scene_attach_output_layout,
     // wlr_scene_output_layout_add_output) read this struct at wlroots
     // offsets.
+    // The part of pending_commit_damage that changes what a live blur shows, with what the blurs below spread; see backdrop_damage_ring.
+    pixman_region32_t pending_backdrop_damage;
+    // The damage, in output pixels, of the built frame that shows this client buffer: the frame's own damage is in the
+    // buffer's pixels. NULL when both are the same.
+    pixman_region32_t scanout_damage;
+    const struct wlr_buffer* scanout_damage_buffer;
     float sdr_white_level;
     bool color_transform_dirty;
     bool direct_scanout_enabled;
@@ -558,58 +600,70 @@ struct wlr_scene_output {
     bool hdr_white_point_cursor_locked;
     struct wl_listener output_destroy;
     bool overlay_planes_enabled;
+    // Frames of any backend may use planes (wlr_scene_output_set_planes_for_test).
+    bool planes_for_test;
     struct wlr_output_layer* overlay_layer;
     // Holds a covering client buffer with alpha (a maximized video) between the primary and the overlay plane.
     struct wlr_output_layer* overlay_video_layer;
-    struct wlr_swapchain* overlay_swapchain;
-    // Points into the committed state, bottom to top: [0] the video layer, [1] the overlay layer. The overlay buffer
-    // stays locked until the next frame is built.
+    // Points into the committed state, bottom to top: [0] the video layer, [1] the overlay layer. Both buffers stay
+    // locked until the next frame is built.
     struct wlr_output_layer_state overlay_layer_states[2];
-    // The overlay buffer the last committed layer state shows: locked, so the swapchain never renders into it on screen.
-    struct wlr_buffer* overlay_shown_buffer;
+    // How the output's buffers hold the desktop since the last frame drawn into one, and what differs from a composite:
+    // plane_box (buffer px) is the window's box on its plane, plane_clip where a picture above it draws the nodes below
+    // it, plane_draw where that picture draws the window itself. Nodes by identity only: the window, and the buffer on
+    // the primary plane.
+    enum wlr_scene_plane_layout plane_layout;
+    const void* plane_nodes[2];
+    struct wlr_box plane_box;
+    pixman_region32_t plane_clip;
+    pixman_region32_t plane_draw;
+    // Content damage of plane_nodes, which the output's buffers show only inside plane_draw; whether a live blur reads
+    // it.
+    pixman_region32_t plane_content;
+    bool plane_content_backdrop;
+    // The output buffer drawn last while a window is on a plane: locked, since the next frames may show it again.
+    struct wlr_buffer* plane_picture;
+    // This frame shows plane_picture again: nothing it draws changed, so nothing renders.
+    bool plane_picture_reused;
+    // A box (buffer px) someone reads from the output's buffer until then (wlr_scene_output_picture_holds).
+    struct wlr_box plane_read;
+    int64_t plane_read_until_ms;
+    // Identity only: a window whose test above the desktop failed; it goes below it until then.
+    const void* plane_over_refused;
+    int64_t plane_over_refused_until_ms;
     // The one overlay attempt that may modeset (to settle the display clock) is spent.
     bool overlay_modeset_tried;
-    // A commit left the layer to composition before that modeset: the next attempt may modeset.
-    bool overlay_modeset_next;
     // The plane layout of the last overlay test that passed and of a commit that kept the layer on its plane since;
     // identity only. A matching frame skips the atomic test (1-2 ms on i915), re-testing every 120 frames.
-    const void* overlay_tested_candidate;
-    const void* overlay_tested_video;
-    uint32_t overlay_tested_video_format;
-    uint64_t overlay_tested_video_modifier;
-    // The video buffer format and modifier of the last rejected video layer layout, whether such a video may take the
-    // video layer, and the overlay attempts left of a timed block.
+    struct wlr_scene_plane_test plane_tested;
+    uint8_t plane_untested_frames;
+    // The video buffer format and modifier of the last rejected video layer layout, and the overlay attempts left in
+    // which such a video takes no layer.
     uint32_t overlay_video_rejected_format;
     uint64_t overlay_video_rejected_modifier;
-    enum wlr_scene_overlay_video_block overlay_video_block_mode;
     uint16_t overlay_video_block;
-    uint32_t overlay_tested_format;
-    uint64_t overlay_tested_modifier;
-    uint8_t overlay_untested_frames;
     // Frames left before the next overlay attempt after a rejected one.
-    uint8_t overlay_backoff;
+    uint16_t overlay_backoff;
+    // The frames with layers in a row that passed their test and were then refused.
+    uint8_t plane_refusals;
     // Why the latest composited frame did not use overlay planes; NULL when no frame composited a candidate.
     const char* overlay_refusal;
-    // Identity only, never dereferenced: the last bottom candidate, its content_seq, and frames built without new content.
-    const void* overlay_candidate;
-    uint32_t overlay_candidate_seq;
-    uint8_t overlay_candidate_still;
     // The damage that can change what a live blur reads: only this grows by the blur's reach. Damage counts as such
     // unless its node is known to lie above every live blur near it.
     struct wlr_damage_ring backdrop_damage_ring;
-    // Damage history of the overlay swapchain. The overlay draws the entries under it only inside its clip, so the
-    // buffer content damage of those entries goes to under_damage_ring and counts only inside the clip.
-    struct wlr_damage_ring overlay_damage_ring;
-    struct wlr_damage_ring overlay_under_damage_ring;
-    // Identity only: the overlay entry and primary entry nodes of the last overlay frame, and that frame's clip.
-    const void* overlay_under_nodes[2];
-    pixman_region32_t overlay_last_clip;
-    bool overlay_last_opaque;
-    // This frame shows overlay_shown_buffer again: nothing the overlay draws changed, so it renders nothing.
-    bool overlay_reused;
-    // Identity only: the buffer the overlay last rendered into. Only that one holds every change the ring consumed.
-    const void* overlay_rendered;
+    enum wlr_scene_capture_exclusion capture_exclusion;
+    // The one buffer that shows all of the last committed frame, locked, and the in_timeline point that ends its
+    // drawing. NULL when that frame used other planes too, or did not come from the scene.
+    struct wlr_buffer* shown_picture;
+    uint64_t shown_picture_point;
+    // Identity only: the same for the latest built state.
+    const void* built_picture;
+    uint64_t built_picture_point;
   } WLR_PRIVATE;
+
+  /** Asks the compositor for a frame event when a surface wants a frame callback but shows nothing new. NULL: such a
+   * surface makes the output commit a frame. After every wlroots field, like the fields above. */
+  void (*request_tick)(struct wlr_output* output);
 };
 
 struct wlr_scene_timer {
@@ -639,6 +693,15 @@ void wlr_scene_node_destroy(struct wlr_scene_node* node);
  * implicitly disabled as well.
  */
 void wlr_scene_node_set_enabled(struct wlr_scene_node* node, bool enabled);
+/**
+ * Leave this node and its children out of captures. The display draws them as
+ * usual; they never occlude what lies under them, so a capture can show it.
+ */
+void wlr_scene_node_set_capture_excluded(struct wlr_scene_node* node, bool excluded);
+/**
+ * Whether the node or one of its ancestors is left out of captures.
+ */
+bool wlr_scene_node_capture_excluded(struct wlr_scene_node* node);
 /**
  * Set the position of the node relative to its parent.
  */
@@ -1104,6 +1167,12 @@ void wlr_scene_blur_set_transparency_mask_source(struct wlr_scene_blur* blur, st
 struct wlr_scene_buffer* wlr_scene_blur_get_transparency_mask_source(struct wlr_scene_blur* blur);
 
 /**
+ * What stands in front of shaped glass (wlr_scene_blur_set_shape): the alpha of `source`, a buffer node over the same
+ * box as the mask source, times `strength` hides the glass. NULL = nothing. A node is the front or the mask of one blur.
+ */
+void wlr_scene_blur_set_front(struct wlr_scene_blur* blur, struct wlr_scene_buffer* source, float strength);
+
+/**
  * Sets the blur alpha from 1.0f -> 0.0f. This adjusts the actual alpha of the blur.
  * Default is 1.0f.
  *
@@ -1121,12 +1190,12 @@ void wlr_scene_blur_set_alpha(struct wlr_scene_blur* blur, float alpha);
 void wlr_scene_blur_set_glass(struct wlr_scene_blur* blur, const struct fx_glass* glass);
 
 /**
- * Sets the liquid glass strength, 0 to 1: refraction at the rim and a soft specular rim.
+ * Sets the liquid glass strength, 0 to 1: refraction at the rim.
  */
 void wlr_scene_blur_set_liquid(struct wlr_scene_blur* blur, float liquid);
 
 /**
- * Sets the specular rim alone, 0 to 1, for shapes that stay frosted. The drawn rim is the larger of rim and liquid.
+ * Sets the specular rim, 0 to 1: the light on the edge, with or without refraction.
  */
 void wlr_scene_blur_set_rim(struct wlr_scene_blur* blur, float rim);
 
@@ -1156,8 +1225,8 @@ void wlr_scene_blur_set_backdrop_sampling(struct wlr_scene_blur* blur, bool enab
 /** Never blocks. True with luminance when a sample of the blurred backdrop finished since the last poll. */
 bool wlr_scene_blur_poll_backdrop(struct wlr_scene_blur* blur, struct fx_backdrop_luminance* luminance);
 
-/** True while a sample waits for the GPU. */
-bool wlr_scene_blur_backdrop_pending(const struct wlr_scene_blur* blur);
+/** Milliseconds after which to poll again, see fx_backdrop_probe_poll_ms(); 0 when no sample is due. */
+int wlr_scene_blur_backdrop_poll_ms(const struct wlr_scene_blur* blur);
 
 /**
  * A probe-only node draws nothing and widens no damage: it blurs its region only on the frames its backdrop sampling
@@ -1208,6 +1277,13 @@ void wlr_scene_blur_set_full_strength(struct wlr_scene_blur* blur, float full_st
 void wlr_scene_blur_set_ignore_alpha(struct wlr_scene_blur* blur, float ignore_alpha);
 
 /**
+ * Role glass in the shape of its transparency mask source, a distance map stretched over the node
+ * (dsk_surface_v1.set_glass_mask_shape). Node px: the distance the map holds each way, 0 for no shape, and the width of
+ * the shape's thickest part.
+ */
+void wlr_scene_blur_set_shape(struct wlr_scene_blur* blur, float spread, float thickness);
+
+/**
  * Sets the region where to clip the blur.
  *
  * For there to be corner rounding of the clipped region, the corner radius and
@@ -1246,12 +1322,16 @@ void wlr_scene_optimized_blur_set_size(struct wlr_scene_optimized_blur* blur_nod
  */
 void wlr_scene_optimized_blur_mark_dirty(struct wlr_scene_optimized_blur* blur_node);
 
+/** Whether wlr_scene_optimized_blur_settle has work. */
+bool wlr_scene_optimized_blur_unsettled(struct wlr_scene_optimized_blur* blur_node);
+
 /**
- * Tells the renderer that only the layout-coordinate box changed. The cache
- * re-renders the box grown by the blur reach, and only where a blur node
- * samples it.
+ * Asks for one frame that renders what still waits in pending and stores the cache's full-strength blur, which the
+ * overview shows from its first frame on. Call it when the output is still: the work then happens outside any
+ * animation, and a finished cache lets the renderer drop its copy of the wallpaper. Returns false when nothing waits
+ * or no blur node samples the cache.
  */
-void wlr_scene_optimized_blur_mark_dirty_box(struct wlr_scene_optimized_blur* blur_node, const struct wlr_box* box);
+bool wlr_scene_optimized_blur_settle(struct wlr_scene_optimized_blur* blur_node);
 
 /**
  * The cache draws source and the nodes under it: from now on the scene marks the cache itself where such a node is
@@ -1424,6 +1504,12 @@ void wlr_scene_buffer_set_primaries(struct wlr_scene_buffer* scene_buffer, enum 
 
 void wlr_scene_buffer_set_luminance_multiplier(struct wlr_scene_buffer* scene_buffer, float multiplier);
 
+/**
+ * Whether one draw on this output can make the window with the glass right behind it: neither the window's texels nor
+ * the output's need a colour conversion, and the window is not a crop.
+ */
+bool wlr_scene_buffer_joins_glass(const struct wlr_scene_buffer* window, const struct wlr_scene_output* output);
+
 /** NULL removes custom coordinates and restores the buffer's named primaries. */
 void wlr_scene_buffer_set_custom_primaries(
     struct wlr_scene_buffer* scene_buffer, const struct wlr_color_primaries* primaries
@@ -1469,10 +1555,31 @@ void wlr_scene_output_set_position(struct wlr_scene_output* scene_output, int lx
 void wlr_scene_output_set_direct_scanout_enabled(struct wlr_scene_output* scene_output, bool enabled);
 
 /**
- * Allow a covering client buffer on the primary plane with the nodes above it in one overlay plane. Needs direct
- * scanout enabled and a backend with output layers (DRM with WLR_DRM_FORCE_LIBLIFTOFF=1).
+ * Allow a window that keeps changing on a plane of its own (enum wlr_scene_plane_layout). Needs direct scanout enabled
+ * and a backend with output layers (DRM with WLR_DRM_FORCE_LIBLIFTOFF=1).
  */
 void wlr_scene_output_set_overlay_planes_enabled(struct wlr_scene_output* scene_output, bool enabled);
+
+/** Whether a window has a plane of its own, which wlr_scene_output_settle_planes ends. */
+bool wlr_scene_output_planes_active(const struct wlr_scene_output* scene_output);
+
+/** The frame last built is not shown: the next one draws everything and tests its planes again. */
+void wlr_scene_output_discard_frame(struct wlr_scene_output* scene_output);
+
+/** While a window has a plane of its own: the output buffer with the rest of the desktop. Else NULL. */
+struct wlr_buffer* wlr_scene_output_picture(const struct wlr_scene_output* scene_output);
+
+/**
+ * Whether the output buffer last drawn holds everything shown inside `box` (buffer px). It lacks a window where that is
+ * on a plane of its own; the frame this then schedules draws the window there too.
+ */
+bool wlr_scene_output_picture_holds(struct wlr_scene_output* scene_output, const struct wlr_box* box);
+
+/**
+ * Asks for one frame that composites everything again. Call it when the output is still: one plane with one buffer
+ * costs the display less than two. A window that changes again gets its plane back.
+ */
+void wlr_scene_output_settle_planes(struct wlr_scene_output* scene_output);
 
 /**
  * The outcome of the latest frame's direct scanout attempt. Frames that change nothing keep the previous outcome.
@@ -1485,6 +1592,11 @@ wlr_scene_output_direct_scanout_status(const struct wlr_scene_output* scene_outp
  * phrase; NULL for any other status.
  */
 const char* wlr_scene_output_overlay_refusal(const struct wlr_scene_output* scene_output);
+
+/**
+ * What the latest built frame holds for captures of excluded nodes (options.hide_capture_excluded).
+ */
+enum wlr_scene_capture_exclusion wlr_scene_output_capture_exclusion(const struct wlr_scene_output* scene_output);
 
 /**
  * The buffer the latest frame scanned out, or NULL. Valid only until the scene changes, so read it right after
@@ -1516,6 +1628,10 @@ void wlr_scene_output_set_sdr_white_level(struct wlr_scene_output* scene_output,
 bool wlr_scene_output_set_sdr_transfer_function(
     struct wlr_scene_output* scene_output, enum wlr_color_transfer_function transfer_function
 );
+
+/** The curve the PQ frames of this output are rendered with. */
+enum wlr_color_transfer_function
+wlr_scene_output_get_sdr_transfer_function(const struct wlr_scene_output* scene_output);
 
 /**
  * Set the HDR display white point from normalized sRGB-encoded RGB values.
@@ -1561,6 +1677,12 @@ struct wlr_scene_output_state_options {
    */
   bool effect_capture_pending;
 
+  /**
+   * A capture will read this frame and some node is excluded from captures. With one of those visible, the scene
+   * composes a copy without it for captures; the display is unchanged.
+   */
+  bool hide_capture_excluded;
+
   // Failed animation capture/composition must reject the whole output state.
   bool require_animation_success;
   // Participating roots supply the workspace isolation identities and transition slot.
@@ -1569,6 +1691,13 @@ struct wlr_scene_output_state_options {
   // Render locks taken only to keep animated outputs off direct scanout. An overlay frame still renders every node
   // above the plane buffer, so these locks do not block it.
   int animation_render_locks;
+
+  /**
+   * Receives a copy of the composed frame as the display encodes it, without output effects and software cursors.
+   * Redraws the whole frame and keeps it off planes. Its size is that of the frame. `still_written` must be set.
+   */
+  struct wlr_buffer* still;
+  bool* still_written;
 };
 
 /**
@@ -1685,6 +1814,12 @@ struct wlr_scene_tree* wlr_scene_subsurface_tree_get_glass_tree(struct wlr_scene
  * divided by its scale (see wlr_scene_subsurface_tree_set_scale()).
  */
 void wlr_scene_surface_get_size(const struct wlr_scene_surface* surface, int* width, int* height);
+
+/**
+ * The next commit or clip change of the surface sets its buffer's source, size and fill again, also when they are what
+ * the last commit asked for. Call it when the compositor stops cropping the buffer itself.
+ */
+void wlr_scene_surface_end_crop(struct wlr_scene_surface* surface);
 
 /**
  * Add a node displaying an xdg_surface and all of its sub-surfaces to the

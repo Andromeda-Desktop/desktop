@@ -105,6 +105,27 @@ namespace andromeda {
     return box;
   }
 
+  std::unique_ptr<ViewChromeAttachment> View::makeStillTitleBar(wlr_scene_tree* parent, float scale) const {
+    const int height = titleBarHeight();
+    if (m_ssdFrame == nullptr || height <= 0 || currentFullscreen()) {
+      return nullptr;
+    }
+    std::unique_ptr<ViewChromeAttachment> bar = m_ssdFrame->makePreview(parent);
+    auto* frame = static_cast<SsdFrame*>(bar.get());
+    frame->setSolid();
+    frame->setFocusLevel(static_cast<float>(m_focusLevel.target()));
+    const wlr_box content = committedContentBox();
+    frame->layout({
+        .contentWidth = content.width,
+        .contentHeight = content.height,
+        .borderInset = borderInset(),
+        .cornerRadius = maximizedToEdges() ? 0 : decorationCornerRadius(),
+        .titleBarHeight = height,
+        .scale = scale,
+    });
+    return bar;
+  }
+
   SsdFramePoint View::ssdFramePointAt(double lx, double ly) const {
     if (m_ssdFrame == nullptr)
       return {};

@@ -1,17 +1,18 @@
-#include "qos/controller.h"
-#include "qos/holds.h"
 #include "config/change.h"
 #include "config/config.h"
 #include "config/config_watcher.h"
 #include "config/store.h"
 #include "core/log.h"
 #include "desktop-unstable-v1-protocol.h"
+#include "input/assist_keyboard.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
+#include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/large_text_reader.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
@@ -25,6 +26,8 @@
 #include "output/mirror.h"
 #include "output/output.h"
 #include "overview/overview.h"
+#include "qos/controller.h"
+#include "qos/holds.h"
 #include "scene/effect_registry.h"
 #include "scene/hint_rect.h"
 #include "scene/quit_confirm.h"
@@ -33,8 +36,8 @@
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
-#include "server/ipc.h"
 #include "server/global_shortcut_service.h"
+#include "server/ipc.h"
 #include "server/server.h"
 #include "server/server_events_internal.h"
 #include "view/popup.h"
@@ -752,6 +755,15 @@ namespace andromeda {
     device = wl_container_of(listener, device, destroy);
     // wlr_cursor detaches the device itself when the pointer is destroyed.
     wl_list_remove(&device->destroy.link);
+    if (device->server->m_hoverClicker != nullptr) {
+      device->server->m_hoverClicker->reset();
+    }
+    if (device->server->m_largeText != nullptr) {
+      device->server->m_largeText->pointerRemoved();
+    }
+    if (device->server->m_cursor != nullptr) {
+      device->server->m_cursor->inputDeviceGone(&device->vpointer->pointer.base);
+    }
     std::erase_if(device->server->m_virtualPointers, [device](const std::unique_ptr<VirtualPointerDevice>& ptr) {
       return ptr.get() == device;
     });
@@ -841,17 +853,26 @@ namespace andromeda {
     if (m_touchForTest == nullptr) {
       return false;
     }
+    injectTouchForTest(true, x, y);
+    injectTouchForTest(false, x, y);
+    return true;
+  }
+
+  void Server::injectTouchForTest(bool down, double x, double y) {
+    connectTouchForTest(true);
+    wlr_touch* touch = m_touchForTest.get();
     const auto now = static_cast<uint32_t>(
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
             .count()
     );
-    wlr_touch_down_event down{.touch = m_touchForTest.get(), .time_msec = now, .touch_id = 0, .x = x, .y = y};
-    wl_signal_emit_mutable(&m_touchForTest->events.down, &down);
-    wl_signal_emit_mutable(&m_touchForTest->events.frame, nullptr);
-    wlr_touch_up_event up{.touch = m_touchForTest.get(), .time_msec = now + 1, .touch_id = 0};
-    wl_signal_emit_mutable(&m_touchForTest->events.up, &up);
-    wl_signal_emit_mutable(&m_touchForTest->events.frame, nullptr);
-    return true;
+    if (down) {
+      wlr_touch_down_event event{.touch = touch, .time_msec = now, .touch_id = 0, .x = x, .y = y};
+      wl_signal_emit_mutable(&touch->events.down, &event);
+    } else {
+      wlr_touch_up_event event{.touch = touch, .time_msec = now, .touch_id = 0};
+      wl_signal_emit_mutable(&touch->events.up, &event);
+    }
+    wl_signal_emit_mutable(&touch->events.frame, nullptr);
   }
 #endif
 
@@ -978,6 +999,9 @@ namespace andromeda {
     TouchDevice* watch;
     watch = wl_container_of(listener, watch, destroy);
     Server* server = watch->server;
+    if (server->m_hoverClicker != nullptr) {
+      server->m_hoverClicker->reset();
+    }
     wl_list_remove(&watch->destroy.link);
     std::erase_if(server->m_touchDevices, [watch](const std::unique_ptr<TouchDevice>& entry) {
       return entry.get() == watch;
@@ -1343,7 +1367,9 @@ namespace andromeda {
         if (View* view = View::fromSurface(m_seat->wlr()->keyboard_state.focused_surface)) {
           const wlr_box geo = view->committedContentBox();
           if (geo.width > 0 && geo.height > 0) {
-            region = {view->layoutTargetX(), view->layoutTargetY(), geo.width, geo.height};
+            // Where the window is shown, which the keyboard's lift moves.
+            const int shownY = view->layoutTargetY() - view->placementRoot()->lift();
+            region = {view->layoutTargetX(), shownY, geo.width, geo.height};
           }
         }
       }
@@ -1410,6 +1436,12 @@ namespace andromeda {
     watch = wl_container_of(listener, watch, destroy);
     Server* server = watch->server;
     wl_list_remove(&watch->destroy.link);
+    if (server->m_hoverClicker != nullptr) {
+      server->m_hoverClicker->reset();
+    }
+    if (server->m_largeText != nullptr) {
+      server->m_largeText->pointerRemoved();
+    }
     for (const auto& pad : server->m_tabletPads) {
       if (pad->tablet != watch) {
         continue;
@@ -1678,7 +1710,13 @@ namespace andromeda {
     if (m_globalShortcutService != nullptr) {
       m_globalShortcutService->removeKeyboard(reinterpret_cast<uintptr_t>(keyboard));
     }
+    // A keyboard that leaves may take held keys with it.
+    if (m_largeText != nullptr) {
+      m_largeText->reset();
+    }
     wlr_seat* seat = m_seat->wlr();
+    const bool physical = !keyboard->virtualDevice() && !AssistKeyboard::owns(keyboard->wlr());
+    const auto source = reinterpret_cast<uintptr_t>(keyboard);
     const bool seatKeyboardRemoved = wlr_seat_get_keyboard(seat) == keyboard->wlr();
     const bool sourceRemoved = m_keyboardLayoutSource == keyboard;
     if (m_keyboardInputSource == keyboard) {
@@ -1715,6 +1753,10 @@ namespace andromeda {
       notifyKeyboardLayoutIpc();
     }
     updateSeatCapabilities();
+    // Last: it can take the accessibility keyboard away, which comes back through here.
+    if (physical && m_assistKeyboard != nullptr) {
+      m_assistKeyboard->sourceRemoved(source);
+    }
   }
 
 } // namespace andromeda

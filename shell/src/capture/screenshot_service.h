@@ -1,22 +1,19 @@
 #pragma once
 
-#include "capture/annotation_overlay.h"
-#include "capture/freeze_sequence.h"
-#include "capture/screenshot_backdrop.h"
-#include "capture/screenshot_capture.h"
+#include "capture/capture_session_owner.h"
+#include "capture/markup_client.h"
 #include "capture/screenshot_region_overlay.h"
-#include "capture/toplevel_thumbnail_capture.h"
+#include "capture/still_port.h"
 #include "config/config_types.h"
-#include "core/latest_request.h"
 
 #include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
-#include <unordered_set>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -39,21 +36,23 @@ namespace noctalia::cli {
   struct Command;
 } // namespace noctalia::cli
 
-class ScreenshotService {
+// The screenshot entry points and what the capture session needs from the shell. The session itself is
+// capture::CaptureSession's.
+class ScreenshotService : private capture::OverlayPort,
+                          private capture::ClipboardPort,
+                          private capture::EncodePort,
+                          private capture::FilePort,
+                          private capture::CaptureShell {
 public:
   struct OutputOptions {
     bool saveToFile = true;
     bool copyToClipboard = false;
     bool pipeToCommand = false;
-    bool freezeScreen = false;
     bool confirmRegion = false;
     bool rememberLastRegion = false;
     bool showCursor = false;
     bool annotate = false;
     bool skipAnnotateOnCopySave = false;
-    bool closeOnCopy = true;
-    bool closeOnSave = true;
-    bool copyOnClose = false;
     // Adds the capture mode (region, window, ...) to the filename.
     bool appendModeSuffix = true;
     std::string pipeCommand;
@@ -61,8 +60,6 @@ public:
     std::string filenamePattern;
     ScreenshotFormat format = ScreenshotFormat::Png;
     std::int32_t quality = 90;
-    // Set from the annotation editor's backdrop panel; applied to the final image just before encoding.
-    std::optional<capture::ScreenshotBackdrop> backdrop;
 
     bool operator==(const OutputOptions&) const = default;
   };
@@ -81,16 +78,15 @@ public:
   // The region overlay over the live desktop, for other features: onPicked gets the selection, or nothing if cancelled.
   void pickRegion(RenderContext& renderContext, std::function<void(std::optional<LogicalRect>)> onPicked);
   void beginFullscreenCapture(RenderContext& renderContext, const OutputOptions& options);
-  // freezeFirst selects the frozen annotator (screenshot-annotate); otherwise the overlay
-  // starts transparent over the running desktop (annotate).
-  void beginAnnotation(RenderContext& renderContext, const OutputOptions& options, bool freezeFirst);
-  // Opens the annotator on an image decoded from disk, with no screencopy involved.
-  // Returns the reason when the file cannot be decoded or no output can host the editor.
-  [[nodiscard]] std::expected<void, std::string>
-  beginImageFileAnnotation(RenderContext& renderContext, const std::string& path, const OutputOptions& options);
   [[nodiscard]] bool overlayBusy() const noexcept;
 
   void onOutputChange();
+  // For an idle moment after the start, so that the first screenshot builds nothing.
+  void prepare() { m_stillPort.prepare(); }
+  // A screenshot that waits for its picture or its selection ends without a word.
+  void onSessionLocked();
+  // Releases every held screen; the render context must still live.
+  void shutdown() { m_capture.shutdown(); }
 
   [[nodiscard]] bool onPointerEvent(const PointerEvent& event);
   [[nodiscard]] bool onKeyboardEvent(const KeyboardEvent& event);
@@ -105,123 +101,80 @@ public:
   void setSoundPlayer(SoundPlayer* soundPlayer);
   // The saved-screenshot notification shows the file in its folder through FileManager1 on this bus.
   void setSessionBus(SessionBus* bus);
+  // Whether the session is locked: no screenshot starts then.
+  void setLockedProbe(std::function<bool()> locked) { m_locked = std::move(locked); }
+  [[nodiscard]] PollSource& pollSource() noexcept { return m_stillPort.fences(); }
 
 private:
-  struct PendingCapture {
-    wl_output* output = nullptr;
-    std::optional<LogicalRect> region;
-    OutputOptions outputOptions{};
-    std::optional<std::filesystem::path> destPath;
-  };
+  // capture::OverlayPort
+  void show(capture_session::SessionId session, capture_session::PickMode mode, capture::HeldStill& still) override;
+  void close(capture_session::SessionId session) override;
+  void focus(capture_session::SessionId session) override;
+  // capture::ClipboardPort
+  [[nodiscard]] std::expected<void, std::string> offer(capture_session::SessionId session) override;
+  void fill(capture_session::SessionId session, std::shared_ptr<const std::vector<std::uint8_t>> png) override;
+  void end(capture_session::SessionId session) override;
+  // capture::EncodePort
+  void encode(
+      ScreencopyImage image, const capture::CaptureJob& job, std::function<void(capture::EncodedPicture)> done
+  ) override;
+  // capture::FilePort
+  void write(const std::filesystem::path& path, std::string bytes, std::function<void(bool ok)> done) override;
+  // capture::CaptureShell
+  [[nodiscard]] std::optional<std::filesystem::path>
+  filePath(const capture::CaptureJob& job, const capture_session::Target& target) override;
+  void shutter(const capture_session::Target& target) override;
+  void pipe(const capture::CaptureJob& job, std::shared_ptr<const std::vector<std::uint8_t>> png) override;
+  void saved(const std::filesystem::path& path) override;
+  void failed(capture_session::SessionId session, capture_session::Failure failure, const std::string& reason) override;
+  void edit(std::vector<capture::Picture> pictures, capture::CaptureJob job) override;
 
-  struct AllOutputCaptureTarget {
-    wl_output* output = nullptr;
-    std::string label;
-  };
-
-  struct AllOutputsBatch {
-    OutputOptions options{};
-    std::vector<AllOutputCaptureTarget> targets;
-    std::vector<capture::FrozenScreenshot> frames;
-    std::size_t next = 0;
-  };
-
-  struct GlobalRegionCaptureTarget {
-    wl_output* output = nullptr;
-    LogicalRect localRegion{};
-  };
-
-  struct GlobalRegionBatch {
-    OutputOptions options{};
-    LogicalRect globalRegion{};
-    std::vector<GlobalRegionCaptureTarget> targets;
-    struct Piece {
-      wl_output* output = nullptr;
-      LogicalRect localRegion{};
-      capture::ScreenshotImage image;
-    };
-    std::vector<Piece> pieces;
-    std::size_t next = 0;
-  };
-
-  enum class FreezeTarget : std::uint8_t { Region, Annotation };
-
-  struct FreezeRequest {
-    wl_output* output = nullptr;
-  };
-
-  // Delivery policy captured before the annotator opened, applied when the user hits Done.
-  struct PendingDelivery {
-    OutputOptions options{};
-    std::optional<std::filesystem::path> destPath;
-  };
-
-  void captureOutput(
-      wl_output* output, std::optional<LogicalRect> region, const std::string& labelBase, const OutputOptions& options,
-      int pathSuffix = 0
-  );
-  void captureWindow(ext_foreign_toplevel_handle_v1* handle, const OutputOptions& options);
-  void ensureRegionOverlay();
-  void startRegionOverlay(RenderContext& renderContext);
-  void startFullscreenOverlay(RenderContext& renderContext);
-  void beginFreezeCapture();
-  void startNextFreezeCapture(std::uint64_t generation);
-  void onFreezeFrameCaptured(
-      std::uint64_t generation, FreezeRequest request, std::optional<capture::ScreenshotImage> image,
-      const std::string& error
-  );
-  void finishFreezeCapture();
-  void abortFreezeCapture(const std::string& message);
-  void cancelRegionCapture();
-  void ensureAnnotationOverlay();
-  void beginImageAnnotation(
-      capture::ScreenshotImage image, const OutputOptions& options, std::optional<std::filesystem::path> destPath
-  );
-  [[nodiscard]] capture::AnnotationToolState loadAnnotationToolState() const;
-  void persistAnnotationToolState(std::string_view key, std::string_view value);
-  void deliverFrozenRegion(LogicalRect region, wl_output* output, const OutputOptions& options);
-  void deliverFrozenGlobalRegion(LogicalRect globalRegion, const OutputOptions& options);
-  void captureGlobalRegion(LogicalRect globalRegion, const OutputOptions& options);
-  void completeFullscreenSelection(wl_output* output, const OutputOptions& options);
-  void startNextGlobalRegionCapture();
-  void onGlobalRegionFrameCaptured(
-      wl_output* output, LogicalRect localRegion, std::optional<capture::ScreenshotImage> image,
-      const std::string& error
-  );
-  void finishGlobalRegionBatch();
-  void cancelGlobalRegionBatch();
-  void startNextQueuedCapture();
-  void captureAllOutputs(const OutputOptions& options);
-  void startNextAllOutputsCapture();
-  void onAllOutputsFrameCaptured(
-      wl_output* output, const std::string& label, std::optional<capture::ScreenshotImage> image,
-      const std::string& error
-  );
-  void finishAllOutputsBatch();
-  void cancelAllOutputsBatch();
-  void deliverCaptureResult(
-      capture::ScreenshotImage image, const OutputOptions& options, std::optional<std::filesystem::path> destPath
-  );
-  // Encodes and saves on BlockingPool, then copies, pipes and notifies here; `done` gets whether any output worked.
-  void finishDelivery(
+  void
+  print(capture_session::PrintKind kind, const OutputOptions& options, std::function<void(bool delivered)> done = {});
+  // A picture that the mark-up window hands back.
+  void deliver(
       ScreencopyImage image, const OutputOptions& options, std::optional<std::filesystem::path> destPath,
       std::function<void(bool delivered)> done = {}
   );
-  void applyEditorBackdrop(OutputOptions& options) const;
-  void persistScreenshotBackdrop(const capture::ScreenshotBackdropSettings& backdrop);
-  [[nodiscard]] capture::ScreenshotBackdropSettings loadScreenshotBackdrop() const;
-  void onCaptureComplete(
-      std::optional<capture::ScreenshotImage> image, const std::string& error, const OutputOptions& options,
+  // The session that waits for its still or for its selection.
+  [[nodiscard]] std::optional<capture_session::SessionId> unpickedSession() const noexcept;
+  [[nodiscard]] bool regionOverlayActive() const noexcept;
+  void ensureRegionOverlay();
+  // What the region overlay says for the session that it was shown for.
+  void picked(
+      capture_session::SessionId session, capture_session::PickMode mode, std::optional<LogicalRect> region,
+      wl_output* output, capture::ConfirmAction action
+  );
+  void cancelRegionCapture();
+  void captureAllOutputs(const OutputOptions& options);
+  void captureWindow(std::string identifier, const OutputOptions& options);
+  // Opens the picture in the mark-up window; what it gives back goes where `options` says. `options.annotate` is false
+  // for a picture that is on disk already.
+  void markUp(
+      ScreencopyImage image, std::string title, const OutputOptions& options,
+      std::optional<std::filesystem::path> destPath, std::function<void(bool delivered)> done = {}
+  );
+  // The window could not open.
+  void unmarked(
+      ScreencopyImage image, const OutputOptions& options, std::optional<std::filesystem::path> destPath,
+      std::function<void(bool delivered)> done
+  );
+  // The window had opened, and its picture never came back.
+  void marksLost(
+      ScreencopyImage image, std::string title, const OutputOptions& options,
       std::optional<std::filesystem::path> destPath
   );
+  [[nodiscard]] std::expected<void, std::string> markUpScreen(OutputOptions options);
+  // A picture from disk; Done saves a new one beside the screenshots.
+  [[nodiscard]] std::expected<void, std::string> markUpFile(const std::string& path, OutputOptions options);
   [[nodiscard]] wl_output* preferredCaptureOutput() const;
-  // Focused window: compositor window id (Hyprland mapping or exact identity backend), else the
-  // wlr activated toplevel matched by title and app id. Exact-identity backends fail explicitly
-  // while the id join is pending instead of falling back to the title join.
-  [[nodiscard]] std::expected<ext_foreign_toplevel_handle_v1*, std::string> resolveFocusedCaptureTarget() const;
+  // The ext_foreign_toplevel_handle_v1 identifier of the focused window: compositor window id (Hyprland mapping or
+  // exact identity backend), else the wlr activated toplevel matched by title and app id. Exact-identity backends fail
+  // explicitly while the id join is pending instead of falling back to the title join.
+  [[nodiscard]] std::expected<std::string, std::string> resolveFocusedCaptureTarget() const;
   [[nodiscard]] std::filesystem::path outputDirectory(const OutputOptions& options) const;
   [[nodiscard]] std::filesystem::path
-  makeScreenshotPath(const OutputOptions& options, const std::string& labelBase, int suffix = 0) const;
+  makeScreenshotPath(const OutputOptions& options, const std::string& labelBase) const;
   void notifySaved(const std::filesystem::path& path);
   void notifyError(const std::string& message);
   void rememberRegion(const LogicalRect& region);
@@ -236,26 +189,23 @@ private:
   std::unique_ptr<FileManager1> m_fileManager;
   // Saved files by the id of their live "Screenshot saved" notification.
   std::unordered_map<uint32_t, std::filesystem::path> m_savedNotifications;
-  ScreenshotCapture m_capture;
-  ToplevelThumbnailCapture m_toplevelCapture;
+  // Opens the mark-up window again, by the id of the notification that offers it.
+  std::unordered_map<uint32_t, std::function<void()>> m_unfinished;
   std::unique_ptr<capture::ScreenshotRegionOverlay> m_regionOverlay;
-  std::vector<PendingCapture> m_captureQueue;
-  std::unique_ptr<AllOutputsBatch> m_allOutputsBatch;
-  std::unique_ptr<GlobalRegionBatch> m_globalRegionBatch;
-  RequestEpoch m_batchEpoch;
-  OutputOptions m_regionOutputOptions{};
+  // Set while the region overlay is pickRegion()'s.
   std::function<void(std::optional<LogicalRect>)> m_regionPick;
-  RenderContext* m_regionRenderContext = nullptr;
-  bool m_regionFullscreenPick = false;
-  std::vector<capture::FrozenScreenshot> m_frozenScreenshots;
-  std::unique_ptr<capture::AnnotationOverlay> m_annotationOverlay;
-  freeze_capture::Sequence<FreezeRequest> m_freeze;
-  std::optional<PendingDelivery> m_pendingDelivery;
-  FreezeTarget m_freezeTarget = FreezeTarget::Region;
+  // Set while the region overlay is a session's: from show() to close().
+  std::optional<capture_session::SessionId> m_overlaySession;
+  capture::HeldStill* m_overlayStill = nullptr;
+  RenderContext* m_renderContext = nullptr;
+  std::unique_ptr<capture::MarkupClient> m_markup;
+  // The clipboard offers that wait for their picture.
+  std::map<capture_session::SessionId, std::uint64_t> m_imageOffers;
   SoundPlayer* m_soundPlayer = nullptr;
-  // Screenshot paths whose save job runs now.
-  std::unordered_set<std::string> m_savingPaths;
-  std::uint64_t m_annotationSession = 0;
+  std::function<bool()> m_locked;
+  capture::ScreenStillPort m_stillPort;
+  // After everything that its ports use: it ends its session first.
+  capture::CaptureSession m_capture;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };
 

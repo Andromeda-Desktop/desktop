@@ -13,6 +13,7 @@
 #include "shell/auth/clock_glass_sync.h"
 #include "shell/lockscreen/lock_editor_slots.h"
 #include "shell/auth/auth_column.h"
+#include "shell/wallpaper/wallpaper_depth.h"
 #include "wayland/layer_surface.h"
 
 #include <functional>
@@ -59,6 +60,12 @@ public:
   [[nodiscard]] bool isOpen() const noexcept { return m_surface != nullptr; }
   // Called with true once the editor surface exists and with false when it closes.
   void setOpenChangedCallback(std::function<void(bool)> callback) { m_openChanged = std::move(callback); }
+  // Called with the wallpaper whose depth the preview wants, or with an empty path when it wants none.
+  void setDepthWallpaperCallback(std::function<void(const std::string&)> callback) {
+    m_depthWallpaperChanged = std::move(callback);
+  }
+  // A depth mask may have been made for the previewed wallpaper.
+  void onDepthMasksChanged();
 
   bool onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
@@ -111,7 +118,12 @@ private:
   LockScreen* m_lockScreen = nullptr;
 
   std::unique_ptr<LayerSurface> m_surface;
-  ClockGlassSync m_clockGlass;
+  ClockDepth m_clockDepth{WallpaperDepth::defaultCacheDir()};
+  ClockGlassSync m_clockGlass{&m_clockDepth};
+  // The last path told to m_depthWallpaperChanged.
+  std::string m_depthWallpaper;
+  void reportDepthWallpaper(std::string path);
+  std::function<void(const std::string&)> m_depthWallpaperChanged;
   AnimationManager m_animations;
   std::unique_ptr<Node> m_root;
   WallpaperNode* m_wallpaper = nullptr;
@@ -144,7 +156,6 @@ private:
   bool m_dimEdited = false;
   // Wheel and touchpad travel not yet turned into a row (in 1/120 notches).
   int m_wallScroll = 0;
-  float m_wallpaperBlur = -1.0F;
   LockCards m_cards;
   LockEditorSlots m_slots;
   LockEditorSlots::State m_slotState;
@@ -175,8 +186,14 @@ private:
   std::string m_connector;
   std::uint32_t m_outputName = 0;
   std::string m_wallpaperPath;
-  bool m_ownWallpaper = false;
+  // The blurred picture, as the lock composes it.
+  SharedTextureRequest m_blurredRequest;
   SharedTextureCache::Lease m_wallpaperLease;
+  // The image unblurred: what the lock shows at rest.
+  SharedTextureCache::Lease m_sharpLease;
+  // The lock rests sharp, and the preview shows it so (not while the Blur setting is being changed).
+  bool m_restsSharp = false;
+  bool m_showSharp = false;
   // The same image blurred much more: frosted glass under the panels (the preview has no compositor blur).
   SharedTextureCache::Lease m_glassLease;
   // One glass image per panel background, inserted just under it in the panel's own group.

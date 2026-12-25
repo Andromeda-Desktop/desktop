@@ -1,0 +1,8 @@
+# `just rust-advisories`: known faults in the crates of every Cargo.lock here. Link has its own link/deny.toml.
+[advisories]
+yanked = "deny"
+unused-ignored-advisory = "allow"
+ignore = [
+  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, not vulnerable; the indexer needs it until nom-exif moves" },
+  { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained, not vulnerable; build time only, through the indexer's lofty" },
+]

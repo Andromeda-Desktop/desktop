@@ -71,8 +71,35 @@ namespace andromeda {
 
   bool View::fadeComposited() const { return effectDraw(fadeFacts()) == EffectDraw::Composited; }
 
-  // The built-in fade of one fully opaque surface with no subsurface, popup, title bar or chrome: no node covers
-  // another and the blur stays hidden, so each node drawn at the fade alpha gives the composited pixels without the
+  bool View::joinsGlass(wlr_surface* surface) const {
+    struct Found {
+      wlr_surface* surface;
+      wlr_scene_buffer* buffer = nullptr;
+    } found{surface};
+    wlr_scene_node_for_each_buffer(
+        &m_contentTree->node,
+        [](wlr_scene_buffer* buffer, int /*sx*/, int /*sy*/, void* data) {
+          auto* found = static_cast<Found*>(data);
+          const wlr_scene_surface* sceneSurface = wlr_scene_surface_try_from_buffer(buffer);
+          if (sceneSurface != nullptr && sceneSurface->surface == found->surface) {
+            found->buffer = buffer;
+          }
+        },
+        &found
+    );
+    const ClientSize size = currentSize();
+    const wlr_box box{.x = layoutX(), .y = layoutY(), .width = size.width, .height = size.height};
+    return found.buffer != nullptr && std::ranges::all_of(m_server->outputs(), [&](const auto& output) {
+             const wlr_box screen = output->layoutBox();
+             wlr_box shared{};
+             return output->sceneOutput() == nullptr
+                 || !wlr_box_intersection(&shared, &box, &screen)
+                 || wlr_scene_buffer_joins_glass(found.buffer, output->sceneOutput());
+           });
+  }
+
+  // The built-in fade of one surface with no subsurface, popup, title bar or chrome, and no glass or glass that is
+  // drawn with it: no node covers another, so each node drawn at the fade alpha gives the composited pixels without the
   // offscreen pass.
   bool View::fadeInPlace() const {
     wlr_surface* surface = rootSurface();
@@ -93,9 +120,13 @@ namespace andromeda {
         return false;
       }
     }
-    return titleBarHeight() == 0 && m_chromeAttachment == nullptr
-        && (m_toplevel == nullptr || wl_list_empty(&m_toplevel->base->popups)) && opacityWithoutFade() >= 1.0F
-        && shapeCoversSurface() && contentOpaque();
+    return titleBarHeight() == 0
+        && m_chromeAttachment == nullptr
+        && (m_toplevel == nullptr || wl_list_empty(&m_toplevel->base->popups))
+        && opacityWithoutFade() >= 1.0F
+        && shapeCoversSurface()
+        && shapeGlassState() == nullptr
+        && !m_decoration.glassApartFromContent(surface, geometryBox(), clientBlurRegion(surface), joinsGlass(surface));
   }
 
   float View::opacityWithoutFade() const {
@@ -379,8 +410,15 @@ namespace andromeda {
   // remain centered and cropped without distortion.
 
   void View::updateFullscreenPresentation(int width, int height) {
+    // A programmed buffer is scaled to the presented box, so nothing is left to centre: the offset of a buffer that
+    // does not match the box would move the crop off it, and the window would draw only its letterbox.
+    wlr_box geometry = geometryBox();
+    if (programsPresentedBuffers()) {
+      geometry.width = width;
+      geometry.height = height;
+    }
     m_presentation.updateFullscreen(
-        currentFullscreen(), width, height, toplevelSurfaceTreeNode(m_contentTree, rootSurface()), geometryBox(),
+        currentFullscreen(), width, height, toplevelSurfaceTreeNode(m_contentTree, rootSurface()), geometry,
         presentationSettled()
     );
   }
@@ -466,7 +504,7 @@ namespace andromeda {
         !tiled() && !sizeAnimating() ? floatingSize() : std::array{m_presentation.width(), m_presentation.height()};
     applyPresentation({
         .x = layoutX(),
-        .y = layoutY(),
+        .y = layoutY() - lift(),
         .width = size[0],
         .height = size[1],
     });
@@ -730,6 +768,72 @@ namespace andromeda {
   }
 
   void View::snapPosition(int x, int y) { setPosition(x, y); }
+
+  bool View::liftable() const {
+    const Cursor* cursor = m_server->cursor();
+    return mapped()
+        && shown()
+        && !attached()
+        && (layoutFullscreen() || (floating() && !maximizedToEdges() && !floatingMaximized()))
+        && (cursor == nullptr || !cursor->isDraggingView(this));
+  }
+
+  void View::setLift(int pixels) {
+    if (attached() || std::lround(m_lift.target()) == pixels) {
+      return;
+    }
+    if (config().animation.enabled && !config().appearance.reduceMotion && shown()) {
+      m_lift.steerSpring(pixels, motionSpring(Tokens::springMove));
+      scheduleFrame();
+    } else {
+      m_lift.snap(pixels);
+      applyLift();
+    }
+  }
+
+  void View::moveLift() {
+    const int shift = static_cast<int>(std::lround(m_lift.current()));
+    if (shift == m_liftShift || m_sceneTree == nullptr) {
+      return;
+    }
+    const int x = m_sceneTree->node.x;
+    const int y = m_sceneTree->node.y + m_liftShift - shift;
+    m_liftShift = shift;
+    // The case is not as wide as the screen: beside it, a lifted fullscreen window's surround goes on.
+    m_presentation.setBackdropBelow(shift);
+    wlr_scene_node_set_position(&m_sceneTree->node, x, y);
+    m_decoration.setShadowPosition(x, y);
+  }
+
+  void View::applyLift() {
+    const int before = m_liftShift;
+    moveLift();
+    if (m_liftShift == before) {
+      return;
+    }
+    syncOwnedPresentation();
+    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
+      overview->onViewPresentationChanged(this);
+    }
+  }
+
+  void View::dropLift() {
+    m_lift.snap(0);
+    moveLift();
+  }
+
+  int View::adoptLift() {
+    const int shift = m_liftShift;
+    m_lift.snap(0);
+    if (shift != 0) {
+      const int x = layoutX();
+      const int y = layoutY() - shift;
+      m_liftShift = 0;
+      m_presentation.setBackdropBelow(0);
+      setPosition(x, y);
+    }
+    return shift;
+  }
 
   void View::setLayoutTarget(int x, int y) {
     const bool changed = layoutTargetX() != x || layoutTargetY() != y;
@@ -1157,6 +1261,12 @@ namespace andromeda {
     }
 
     active = tickAside(nowMsec) || active;
+    if (m_lift.tick(nowMsec)) {
+      static_cast<void>(m_lift.finishSpringTail(1.0));
+      applyLift();
+      active = m_lift.animating() || active;
+    }
+
     if (m_presentation.tick(nowMsec)) {
       applyPresentedSize();
       if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
@@ -1292,6 +1402,7 @@ namespace andromeda {
   bool View::hasActiveAnimations() const {
     return m_posX.animating()
         || m_posY.animating()
+        || m_lift.animating()
         || sizeAnimating()
         || m_fade.animating()
         || m_asideProgress.animating()
@@ -1397,6 +1508,8 @@ namespace andromeda {
       return kInvalidCloseSnapshot;
     }
     wlr_scene_node_set_position(&snap->node, m_presentedBox.x, m_presentedBox.y);
+    const bool excluded = wlr_scene_node_capture_excluded(&m_contentTree->node);
+    wlr_scene_node_set_capture_excluded(&snap->node, excluded);
     wlr_scene_tree* content = wlr_scene_tree_create(snap);
     if (content == nullptr) {
       wlr_scene_node_destroy(&snap->node);
@@ -1507,6 +1620,9 @@ namespace andromeda {
     // freeze windows_move into the snapshot.
     wlr_scene_node_set_animation(&snap->node, static_cast<unsigned>(AnimationEvent::WindowsMove), nullptr, nullptr);
     const auto shadow = m_decoration.snapshotShadow(output->viewRoot(), &snap->node, m_decoration.shadowPooled());
+    if (shadow.tree != nullptr) {
+      wlr_scene_node_set_capture_excluded(&shadow.tree->node, excluded);
+    }
     const CloseSnapshotId id = m_server->animateCloseSnapshot(
         output, snap, content, std::move(snapBorders), m_presentedBox,
         held ? std::optional{Server::CloseSnapshotOverrides{.held = true}} : std::nullopt, shadow, titleBarHeight()
@@ -1625,12 +1741,6 @@ namespace andromeda {
 
   void View::applyPresentation(const wlr_box& target) {
     m_presentedTile = target;
-    if (m_aside) {
-      // Scaled as a whole: a buffer smaller than the output is not centered in the box.
-      updateFullscreenPresentation(geometryBox().width, geometryBox().height);
-    } else {
-      updateFullscreenPresentation(target.width, target.height);
-    }
     // Stay inside the tile while geometry lags configure (Electron often stays wide).
     const wlr_box aside = asideBox(target.width, target.height);
     const wlr_box content{
@@ -1639,10 +1749,11 @@ namespace andromeda {
         .width = m_aside ? aside.width : presentedWidth(target),
         .height = m_aside ? aside.height : presentedHeight(target),
     };
-    if (currentFullscreen()) {
-      // The backdrop is the window's own letterbox, so it follows the presented box rather than the tile: a window
-      // scaling into or out of fullscreen carries its surround instead of sitting in an output-wide one. The output's
-      // clipped root scissors whatever hangs over a shared edge.
+    // A fullscreen window's centring and its black letterbox follow the presented box, not the tile: a window scaling
+    // into or out of fullscreen carries its surround, and its content stays inside the box. The output's clipped root
+    // scissors whatever hangs over a shared edge.
+    updateFullscreenPresentation(content.width, content.height);
+    if (m_aside && currentFullscreen()) {
       m_presentation.setBackdropBox(aside.x, aside.y, content.width, content.height);
     }
     m_presentedBox = content;

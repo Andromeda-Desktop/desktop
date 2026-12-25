@@ -50,10 +50,12 @@ if is_wayland
     'src/app/app_services_linux.cpp',
     'src/app/app_updater_none.cpp',
     'src/app/appearance.cpp',
+    'src/app/session_monitor.cpp',
     'src/app/file_chooser.cpp',
     'src/app/print_dialog.cpp',
     'src/app/single_instance.cpp',
     'src/app/document_open_bus.cpp',
+    'src/app/script_notice.cpp',
     'src/app/wayland_accessors.cpp',
     'src/files/file_ops_client.cpp',
     'src/share/link_share.cpp',
@@ -63,7 +65,7 @@ else
   add_languages('objcpp', native: false)
   _platform_sources = files('src/app/app_notifier_macos.mm', 'src/app/app_notifier_macos_app.cpp', 'src/app/app_services_none.cpp', 'src/app/app_updater_macos.cpp', 'src/app/file_chooser_macos.mm', 'src/app/print_dialog_none.cpp',
     'src/app/open_with_macos.mm', 'src/app/show_in_finder_macos.mm')
-  _deps += dependency('appleframeworks', modules: ['AppKit', 'UserNotifications'])
+  _deps += dependency('appleframeworks', modules: ['AppKit', 'UniformTypeIdentifiers', 'UserNotifications'])
 endif
 
 _inc = include_directories('src')
@@ -203,7 +205,7 @@ if is_wayland
   )
 endif
 
-foreach _t : ['app_lifecycle', 'app_update', 'shown_timer', 'file_watcher', 'notice_keys', 'command_table', 'state_store', 'file_model', 'type_ahead', 'thumbnail_pipeline', 'batch_rename', 'file_model_bench', 'thumbnail_service', 'glib_source', 'floating_sidebar', 'window_header', 'config_file', 'palette_model', 'command_palette']
+foreach _t : ['app_lifecycle', 'app_update', 'shown_timer', 'file_watcher', 'notice_keys', 'command_table', 'state_store', 'file_model', 'type_ahead', 'thumbnail_pipeline', 'batch_rename', 'file_model_bench', 'thumbnail_service', 'glib_source', 'floating_sidebar', 'window_header', 'config_file', 'settings_file', 'palette_model', 'command_palette']
   test(_t, executable(_t + '_test', 'tests/' + _t + '_test.cpp', dependencies: desk_app_dep, cpp_args: _warnings))
 endforeach
 # The zygote's g_thread_new interposer restarts Pango's worker in each child; the executable must export it.

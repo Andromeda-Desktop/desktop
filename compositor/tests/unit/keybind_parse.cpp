@@ -1051,7 +1051,7 @@ ANDROMEDA_TEST(shelfPeriodDefaults) {
 ANDROMEDA_TEST(reportSaveDefault) {
   const auto binds = andromeda::defaultKeybinds();
   const auto it = std::ranges::find_if(binds, [](const Keybind& b) {
-    return b.useMod && b.keysym == XKB_KEY_r && b.modifiers == WLR_MODIFIER_ALT;
+    return b.useMod && b.keysym == XKB_KEY_b && b.modifiers == WLR_MODIFIER_ALT;
   });
   CHECK(it != binds.end());
   if (it != binds.end()) {

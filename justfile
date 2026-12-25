@@ -1,6 +1,6 @@
 default: check
 
-[doc('Quiet build of one module (compositor shell portal files player viewer editor calculator time store system link): one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
+[doc('Quiet build of one module (compositor shell portal files player viewer editor calculator time store notes markup system link): one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
 build module="" force="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -26,10 +26,23 @@ system:
     cd system && ../tools/build.sh cargo test
     cd system && ../tools/build.sh cargo build
     dbus-run-session -- system/tests/store_bus.py || [ $? = 77 ]
+    system/tests/gpu_power_rules.py
     system/tests/mock_bus.sh
     system/tests/sleep_report_bus.sh
     system/tests/boot_report_bus.sh
     system/tests/people_bus.sh
+
+# Known faults (RustSec) and withdrawn versions in the crates of every Cargo.lock here (deny.toml).
+rust-advisories:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    failed=()
+    while read -r lock; do
+      dir=$(dirname "$lock")
+      echo "== $dir"
+      cargo deny --manifest-path "$dir/Cargo.toml" --config "$PWD/deny.toml" check advisories --hide-inclusion-graph || failed+=("$dir")
+    done < <(git ls-files '*Cargo.lock')
+    ((${#failed[@]} == 0)) || { echo "rust-advisories: ${failed[*]}" >&2; exit 1; }
 
 [doc('Quiet unit tests of one module, built first: failing tests with their first file:line error, then "N passed, M failed". Log in /tmp/andromeda-test. Reuses the last result when nothing changed; --force reruns. A test listed in tests/known-failing.tsv prints as known and does not fail the run. A failed run prints a baseline line: what differs from the last green commit of the module. No module: build all, then compositor and shell suites.')]
 test module="" filter="" force="":
@@ -134,6 +147,10 @@ modules:
 core-check *flags:
     @tools/core-check.py {{flags}}
 
+# How much of Andromeda each language has; `just translations ne` also lists every text Nepali still needs.
+translations *codes:
+    @shell/tools/i18n-check.py --languages {{codes}}
+
 # Cross-builds and links the portable libdesk-app and libdesk-ui for arm64 macOS: fails when Linux-only code leaves the platform layer.
 macos-check:
     #!/usr/bin/env bash
@@ -192,6 +209,7 @@ package *flags:
       env "$sel" ANDROMEDA_SOURCE="file://$(dirname "$(pwd -P)")#branch=$(git branch --show-current)" flock /tmp/andromeda-package.lock \
         sh -c 'cp PKGBUILD .PKGBUILD.run && ../tools/build.sh makepkg -f -p .PKGBUILD.run "$@"; s=$?; rm -f .PKGBUILD.run; exit $s' sh {{flags}} || exit; \
     done
+    tools/model-packages.sh arch pkg
 
 # The design reference: tokens.css from protocol/design-tokens.toml, then docs/design/reference.png (1600 px wide).
 # Rebuild docs/design/rulebook.html from rulebook.md, deviations.md and rulebook-specimen.html.
@@ -219,13 +237,16 @@ dev-live:
     # The compositor grants the shell globals only to installed binaries: trust the repo from the next login (dev-comp does it too).
     mkdir -p ~/.config/systemd/user/andromeda.service.d
     [ -f ~/.config/systemd/user/andromeda.service.d/dev-live.conf ] || printf '[Service]\nExecStart=\nExecStart=/usr/bin/andromeda --trust-binary %s/\n' "$PWD" > ~/.config/systemd/user/andromeda.service.d/dev-live.conf
-    systemctl --user daemon-reload && systemctl --user restart andromeda-shell.service
+    # The portal lets only the installed shell record without a question.
+    mkdir -p ~/.config/systemd/user/xdg-desktop-portal-andromeda.service.d
+    printf '[Service]\nExecStart=\nExecStart=%s --trust-shell %s/\n' "$(sed -n 's/^ExecStart=//p' /usr/lib/systemd/user/xdg-desktop-portal-andromeda.service)" "$PWD" > ~/.config/systemd/user/xdg-desktop-portal-andromeda.service.d/dev-live.conf
+    systemctl --user daemon-reload && systemctl --user try-restart xdg-desktop-portal-andromeda.service && systemctl --user restart andromeda-shell.service
     # Restart only on a new binary: a source watch restarts the live shell on every half-done agent edit.
     watchexec -p -w shell/build-f7/andromeda-shell --debounce 500ms -- 'systemctl --user restart andromeda-shell.service && sleep 1 && grim /tmp/andromeda-live/last.png'
 
 # Back to the packaged shell.
 dev-live-off:
-    rm -f ~/.config/systemd/user/andromeda-shell.service.d/dev-live.conf
+    rm -f ~/.config/systemd/user/andromeda-shell.service.d/dev-live.conf ~/.config/systemd/user/xdg-desktop-portal-andromeda.service.d/dev-live.conf
     ! grep -qs 'ExecStart=/usr/bin/andromeda ' ~/.config/systemd/user/andromeda.service.d/dev-live.conf || rm ~/.config/systemd/user/andromeda.service.d/dev-live.conf
     systemctl --user daemon-reload && systemctl --user restart andromeda-shell.service
 

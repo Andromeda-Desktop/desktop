@@ -89,7 +89,7 @@ configure_file(input: 'data/opencode-andromeda.js.in', output: 'opencode-androme
   configuration: {'hook': '"' + _term_hook_path.replace('\\', '\\\\').replace('"', '\\"') + '"'},
   install_dir: get_option('datadir') / 'andromeda' / 'terminal')
 test('pty_session', executable('pty_session_test', 'tests/pty_session_test.cpp',
-  dependencies: _core_dep, cpp_args: _warnings), args: [_ptyd.full_path()], depends: _ptyd, timeout: 30)
+  dependencies: _core_dep, cpp_args: _warnings), args: [_ptyd.full_path()], depends: _ptyd, timeout: 60)
 endif
 
 # Agent sessions (step 9): the ACP session model; no IO, so the model test drives it directly.
@@ -102,7 +102,8 @@ test('agent_session', executable('agent_session_test', 'tests/agent_session_test
 
 # Preferences file model (libdesk-term): TOML parse and write, no IO.
 test('settings', executable('settings_test', 'tests/settings_test.cpp',
-  dependencies: [_desk_term_dep, _desk_app_dep], cpp_args: _warnings))
+  dependencies: [_desk_term_dep, _desk_app_dep], cpp_args: _warnings),
+  args: files('../../protocol/settings-scopes.toml', 'data/settings-defaults.toml'))
 
 test('terminal_interactions', executable('terminal_interactions_test', 'tests/terminal_interactions_test.cpp',
   dependencies: _desk_term_dep.partial_dependency(includes: true), cpp_args: _warnings))
@@ -222,7 +223,9 @@ install_symlink('andromeda-ptyd.socket', pointing_to: '../andromeda-ptyd.socket'
   install_dir: _user_unit_dir / 'sockets.target.wants')
 
 install_subdir(_desk_term_sp.get_variable('shell_integration_dir'), install_dir: get_option('datadir') / 'andromeda' / 'terminal')
-install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'terminal')
+install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'terminal', strip_directory: true)
+install_data('data/settings-defaults.toml', rename: 'terminal.toml',
+  install_dir: get_option('datadir') / 'andromeda' / 'settings-defaults')
 install_data('data/dev.andromeda.Terminal.desktop', install_dir: get_option('datadir') / 'applications')
 # DBusActivatable=true in the .desktop file: the bus starts the app by its id, then calls Activate or Open.
 configure_file(

@@ -29,6 +29,7 @@ struct ScreencopyImage;
 
 struct KeyboardEvent;
 struct PointerEvent;
+struct TouchEvent;
 struct WaylandOutput;
 struct ext_session_lock_v1;
 struct wl_surface;
@@ -37,6 +38,7 @@ class ConfigService;
 
 class CompositorPlatform;
 class FaceAuthenticator;
+class FileWatcher;
 class FingerprintAuthenticator;
 class HttpClient;
 class LockSurface;
@@ -80,6 +82,8 @@ public:
   void setNoticeProvider(LockNoticeProvider notices);
   // Call requestUpdate() when the list changes.
   void setTimers(LockTimers timers);
+  // For the lock process: surfaces made after this wait on `files` for a depth mask that is not there yet.
+  void setFileWatcher(FileWatcher* files) { m_files = files; }
   void setOpenPlayer(LockOpenPlayer openPlayer);
   // Wall-clock ms of each rejected password since the last unlock; clears it.
   [[nodiscard]] std::vector<std::int64_t> takeRejectedWhileLocked() { return std::exchange(m_rejectedAt, {}); }
@@ -109,8 +113,12 @@ public:
   void onGpuResourcesInvalidated();
   void prepareForGraphicsReset() noexcept;
   void onWallpaperChanged();
+  // A depth mask may have been made for a wallpaper on screen.
+  void onDepthMasksChanged();
   void onConfigChanged();
   void onLockKeysChanged();
+  // A key gesture turned an accessibility feature on or off; the lock screen says so under the password field.
+  void onAccessibilityToggled(std::uint32_t feature, bool enabled);
   void onKeyboardLayoutChanged();
   void requestLayout();
   void requestUpdate();
@@ -123,6 +131,8 @@ public:
   // The session goes to sleep (true) or resumes (false): the face and finger readers pause.
   void onSessionSleep(bool sleeping);
   void onPointerEvent(const PointerEvent& event);
+  // True on Down: the on-screen keyboard keeps this finger.
+  bool onTouchEvent(const TouchEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
   [[nodiscard]] bool isActive() const noexcept;
   // The session is locked or a lock is on its way (also a relock queued behind an unlock). When false, lock()
@@ -134,9 +144,9 @@ public:
   [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> clockGradient() const noexcept {
     return {m_clockGradientFrom, m_clockGradientTo};
   }
-  // A lock image of its own (lockscreen.wallpaper or wallpaper_outputs), not the desktop wallpaper.
-  [[nodiscard]] bool hasOwnWallpaper(const std::string& connectorName) const;
   [[nodiscard]] std::string wallpaperPathForOutput(const std::string& connectorName) const;
+  // An enrolled face or finger can unlock: the lock then shows their hint line.
+  [[nodiscard]] bool hasUnlockMethod() const;
   // "video" or "shader" for a wallpaper the lock helper plays (by file extension), else empty.
   [[nodiscard]] static std::string liveWallpaperType(const std::string& path);
   // wallpaper_outputs value that shows the desktop wallpaper on that display, whatever lockscreen.wallpaper says.
@@ -208,6 +218,8 @@ private:
   void handleTransitionStateChanged();
   void tryFinishAnimatedUnlock();
   void replayPendingKeys();
+  // A key of the on-screen keyboard: it takes the path of a real key from the next loop turn on.
+  void typeOnScreen(const KeyboardEvent& event);
   void dropPendingKeys();
   void finishUnlock();
   void notifyLockAborted();
@@ -295,6 +307,8 @@ private:
   // Who wrote m_status, and whether it is an error: a biometric hint must not replace a password failure.
   enum class StatusKind : std::uint8_t { Info, PasswordError, BiometricError };
   StatusKind m_statusKind = StatusKind::Info;
+  // The last key gesture of this lock, empty for none.
+  std::string m_keyNotice;
   // What face and fingerprint are doing now, for the unlock glyphs; a miss count goes up on every miss so the glyph
   // flashes once per miss.
   BiometricActivity m_faceActivity = BiometricActivity::Idle;
@@ -337,6 +351,7 @@ private:
   std::string m_pendingDecline;
   LockNoticeProvider m_notices;
   LockTimers m_timers;
+  FileWatcher* m_files = nullptr;
   LockOpenPlayer m_openPlayer;
   PeopleService* m_people = nullptr;
   Timer m_suspendTimeoutTimer;

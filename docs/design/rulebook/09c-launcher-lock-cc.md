@@ -6,7 +6,7 @@ list.
 
 | Part | Spec |
 |---|---|
-| sheet | w 780 (Settings: 560 to 1100), sheet radius (r 28), centred, top at 1/5 of the output height; panel glass (§5.2), E3; one glass piece, nothing floats beside it |
+| sheet | w 780 (Settings: 560 to 1100), a pill (r 32) while it is the search line alone, sheet radius (r 28) once the first row is open under it, centred, top at 1/5 of the output height; panel glass (§5.2), E3; one glass piece, nothing floats beside it |
 | search line | h 64: symbol 20 label_2 at inset 24, g 12, field 21, placeholder label_3. Right end: Apps, Files, Clipboard, Emoji and Power as plain 32 buttons while the field is empty (the mode in use on fill_2, accent_text), then "Actions Ctrl K", and "Back Esc" while the actions are open |
 | grow | typing Grows the sheet down, top edge fixed (P19); an empty field shrinks it back until Down asks for suggestions |
 | list | inset 12, rows h 50 r 16: icon 30, g 12, title body label_1, kind footnote label_2 at the row's end; current row = accent fill, on_accent text. Best match first, no section headers in a search ("Show All Files" and the web row close it); the clipboard and emoji modes keep their headers. 8 rows visible, then it scrolls; height follows content (R2) |
@@ -25,7 +25,7 @@ list.
 | suggestions | Down on the empty field Grows the sheet into up to 8 rows: what the user pinned (Ctrl+.), then what they used last, then the last search (symbol history, "Last Search"). Up on the first row goes back to the bare field; Up there puts the last search in the field, selected, and again the one before it. Without usage tracking only the pins are left. Ctrl+K takes a row off |
 | windows | an open window is a result of its title, with its app and workspace at the row's end; it ranks under an app of that name. Ctrl+K closes, minimizes, floats or moves it to another workspace, and the sheet stays open |
 | ask twice | an action that cannot be undone (Restart, Shut Down, Log Out, Force Quit) asks in its own row, "Restart? Press Enter again": the second press counts only after the key went up and 400 ms passed, and moving away takes the question back. Trash does not ask: its toast has Undo |
-| apps | the query "apps" or the dock launcher button shows the grid under the line: 6 columns x 3 rows, g 4 (§9.7); pages Slide (P12) with page dots below (§9.3) |
+| apps | the query "apps" or the dock launcher button shows the grid under the line: 6 columns x 3 rows, g 4 (§9.7); pages Slide (P12) with page dots below (§9.3). In the app grid the actions open as a menu at the icon (§9.9); a nickname or key is asked in the grid's place |
 
 The other layouts (Start sheet, dmenu lists) show the same actions as a context menu (§9.9), where an ask-twice action
 opens a submenu with the one confirming row.
@@ -40,7 +40,7 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 
 | Part | Spec |
 |---|---|
-| backdrop | the lock wallpaper, blurred (same recipe; Blur 0-100, 0 = sharp) and dimmed (Dim 0-60 %, default 20 % black) |
+| backdrop | at rest the lock wallpaper is sharp, in every layout; while the user unlocks it is blurred (same recipe; Blur 0-100, 0 = stays sharp). Glance: the blur fades with the auth column. Layouts that always show the column: it fades in with the first character typed or a click on the field, and out when the field is empty and 10 s passed without input, or on Escape. Reduced motion: at once. Always dimmed (Dim 0-60 %, default 20 % black) |
 | legibility clamp | sample the backdrop under the clock, date and name; raise the dim until white text is 4.5:1, whatever the user's Blur, Dim or colour choice |
 | text | the lock screen is always the dark scheme (also in light mode): white with a 0 / 1 / 2 black 30 % shadow (the shell's label shadow has no blur yet: 0 / 1 / 0); label_1 / label_2 / label_3 = white 96 / 70 / 46 % |
 | fonts | the one exception to §3: the clock uses its clock style's font; "Text font" (bundled OFL, Inter default) sets the date, name, cards and widgets at the §3 sizes, weights <= 600; the password field always stays Inter |
@@ -72,6 +72,7 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | fingerprint miss | as fingerprint ready | danger_text "Fingerprint did not match", kept until the next touch |
 | too many fingerprint misses | placeholder; fingerprint off until the next lock | danger_text "Too many fingerprint attempts. Enter your password to unlock.", whenever no other error shows, until the next lock; typing hides it |
 | too many face misses, camera unusable | placeholder; face glyph gone until the next lock | danger_text "Face unlock off (too many attempts). Use your password" or "Face unlock is unavailable", as for fingerprint; both off: "Too many face and fingerprint attempts. Enter your password to unlock." |
+| face and fingerprint off until a password (3 wrong tries of any kind, 72 hours without a password, lock down) | placeholder; both glyphs gone | one line under the field, no card: danger_text "Locked down. Enter your password to unlock." first; then a reader's own line above; else danger_text "Too many attempts. Enter your password to unlock." or label_2 "Your password is needed every 3 days. Enter it to unlock."; typing hides it. Only a lock from the phone has the reason card |
 | reader in use by another app | placeholder; no fingerprint glyph | danger_text "Another app is using the fingerprint reader. Enter your password." |
 | reader stopped (disconnected, overheated) | placeholder, fingerprint symbol | once: as fingerprint ready, tried again quietly; twice or more in a row: "Fingerprint reader paused. Type your password or try again in a minute." |
 | account locked (PAM notice on a refused password) | as wrong password | danger_text with PAM's notice, kept while typing until the next attempt |
@@ -198,7 +199,41 @@ mode: tiles get badges on `fade`, a dragged tile lifts to E3 at scale 1.04 on `s
 Vertical bar (left or right bar): the sheet Grows from the status island sideways, 8 from the bar, top edge aligned
 with the island's top, clamped to the output; same content.
 
-### 9.17 Photo edits
+
+### 9.18 On-screen keyboard
+
+Two designs, picked in Settings; each in two looks. A new user starts on Deck in Backlit.
+
+- **Deck**: a full keyboard along the bottom, 984 x 320 over apps (with the function row) and 984 x 280 on the lock and
+  login screens. Over apps it is 8 from the bottom edge, keeps its place free of windows and hides the dock.
+- **Pocket**: small and floating, 556 x 260 in Backlit and 548 x 242 in Clear. It covers what is under it and is dragged
+  by its handle.
+- **Backlit**: dark keys on a case with light under it, which shows through the gaps between the keys. **Clear**: clear
+  keys on glass, no light.
+
+Keys: radius 8 on the small rows and 12 on the letters, fully round in Clear Pocket; gap 4; the main legend centred, the
+shifted one above it or in the corner. Legends come from the user's own keyboard layout, never from a table of our own.
+A key that is on (Shift, Caps Lock, Ctrl, the symbols page) fills with the accent. While Ctrl is on, the letters show
+what they do (Copy, Paste). A held Nepali letter opens a ring of its vowel signs, radius 108. The case scales with
+`ui_scale`, to the output's width less 8 on each side and to half its height at most.
+
+In apps a held Latin letter opens the same ring with its accents, at most eight, each alone in the ring; the letter is
+typed when the finger lifts, and in the hub or off every accent it stays plain.
+
+A number, phone or PIN field gets a pad of four by four in place of the letters, its digits 26: Deck's case is 516 x 320
+and takes the place of Deck, Pocket's is 356 x 260 in Backlit and 364 x 242 in Clear and keeps its centre. A window that
+floats or fills the screen moves up while the case would cover the line being typed in, and back when the keyboard goes.
+
+Motion: the case opens on `open` and closes on `close`, both from the bottom edge. A key answers a finger in the same
+frame and does not animate: typing is faster than any spring.
+
+**Passwords.** A typing key never lights up, grows or shows its letter anywhere else while the field holds a password, on
+the lock and login screens and in apps alike: somebody beside the user would read the password from the keys. Shift and
+the other keys that type nothing still show their state.
+
+Exceptions to other chapters: the Backlit light uses its own colours (`component.osk.glow_*`), because it is the look
+the user picked and not a state (4.1); the login column moves up to stay above the keyboard (9.15 keeps it in place).
+### 9.19 Photo edits
 
 E or the pencil in Photos (the Files Gallery). The photo is what matters: it keeps the place it has, and the controls
 stand where the Gallery's own capsules stood. The groups on top never move, the bar below shows only the open one, and

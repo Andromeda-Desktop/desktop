@@ -13,14 +13,14 @@ class RectNode;
 class Renderer;
 
 // The controls around the auth column on the lock screen and the greeter (rulebook 9.15): the session button (bottom
-// right) and its power menu, the session chip left of it, switch user (bottom left), and one open menu. Switch user shows
-// one person; "N more" beside them opens the list of the others, which scrolls past five rows.
-// Draws and hit-tests only; the host owns the actions.
+// right) and its power menu, the on-screen keyboard button and the session chip left of it, switch user (bottom left),
+// and one open menu. Switch user shows one person; "N more" beside them opens the list of the others, which scrolls past
+// five rows. Draws and hit-tests only; the host owns the actions.
 class AuthChrome {
 public:
   enum class Menu { None, People, Session, Power };
   // Person: Hit::index in State::people, from the corner or the open list.
-  enum class Target { None, Person, People, Session, Power, Item, Menu };
+  enum class Target { None, Person, People, Session, Power, Keyboard, Item, Menu };
 
   struct Item {
     std::string glyph;
@@ -35,6 +35,9 @@ public:
     std::string more;     // "3 more"
     // Empty = no session chip (one session installed).
     std::string sessionLabel;
+    // The button that opens the on-screen keyboard, and whether it is open.
+    bool keyboard = false;
+    bool keyboardOpen = false;
     Menu menu = Menu::None;
     std::vector<Item> items;
     int current = -1;
@@ -56,7 +59,8 @@ public:
   void setState(State state);
   [[nodiscard]] const State& state() const noexcept { return m_state; }
   // scale = accessibility.ui_scale.
-  void layout(Renderer& renderer, float sw, float sh, float scale);
+  // keyboardTop, keyboardW: the open on-screen keyboard; where it reaches a corner, the controls sit above it.
+  void layout(Renderer& renderer, float sw, float sh, float scale, float keyboardTop = 0.0F, float keyboardW = 0.0F);
   [[nodiscard]] Hit hitTest(float x, float y) const;
   // Scrolls the open people list under the pointer; false when it did not take the wheel.
   bool scroll(float x, float y, float delta);
@@ -87,7 +91,7 @@ private:
 
   void layoutChip(Renderer& renderer, Chip& chip, float x, float y, bool alignRight, float s);
   void layoutMenu(Renderer& renderer, float s);
-  void layoutPeople(Renderer& renderer, float sh, float s);
+  void layoutPeople(Renderer& renderer, float bottom, float s);
   void layoutPeopleList(Renderer& renderer, float s);
   void layoutPersonRow(Renderer& renderer, PersonRow& row, const AuthPerson& person, const Rect& rect, float s);
 
@@ -95,6 +99,7 @@ private:
   Node* m_group = nullptr;
   Chip m_session;
   Chip m_power;
+  Chip m_keyboard;
   RectNode* m_menuBg = nullptr;
   std::vector<Row> m_rows;
   Rect m_menuRect;

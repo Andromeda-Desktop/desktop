@@ -1,6 +1,9 @@
+#include "andromedafx/render/fx_renderer/fx_offscreen_buffers.h"
 #include "render/egl.h"
-#include "render/fx_renderer/fx_renderer.h"
+#include "render/pixel_format.h"
 #include "render/fx_renderer/fx_render_thread.h"
+#include "render/fx_renderer/fx_renderer.h"
+#include "util/time.h"
 
 #include <drm_fourcc.h>
 #include <stdlib.h>
@@ -8,7 +11,6 @@
 #include <wlr/render/allocator.h>
 #include <wlr/render/interface.h>
 #include <wlr/util/log.h>
-#include "util/time.h"
 
 static void handle_buffer_destroy(struct wlr_addon* addon) {
   struct fx_framebuffer* buffer = wl_container_of(addon, buffer, addon);
@@ -34,7 +36,9 @@ static bool framebuffer_import(struct fx_framebuffer* buffer) {
   if (!wlr_buffer_get_dmabuf(buffer->buffer, &dmabuf)) {
     return false;
   }
-  buffer->image = wlr_egl_create_image_from_dmabuf(buffer->renderer->egl, &dmabuf, &buffer->external_only);
+  buffer->image = fx_egl_import_dmabuf(
+      buffer->renderer->egl, &dmabuf, buffer->yuv_encoding, buffer->yuv_range, &buffer->external_only
+  );
   return buffer->image != EGL_NO_IMAGE_KHR;
 }
 
@@ -262,9 +266,11 @@ struct fx_framebuffer* fx_framebuffer_get_or_create(struct fx_renderer* renderer
   }
   buffer->drm_format = dmabuf.format;
   buffer->used_ms = get_current_time_msec();
+  // What a display plane assumes of a YUV buffer.
+  buffer->yuv_encoding = WLR_COLOR_ENCODING_BT709;
+  buffer->yuv_range = WLR_COLOR_RANGE_LIMITED;
 
-  buffer->image = wlr_egl_create_image_from_dmabuf(renderer->egl, &dmabuf, &buffer->external_only);
-  if (buffer->image == EGL_NO_IMAGE_KHR) {
+  if (!framebuffer_import(buffer)) {
     goto error_buffer;
   }
 
@@ -286,7 +292,7 @@ static bool shadow_copyable(const struct fx_framebuffer* buffer) {
   if (buffer->external_only || buffer->tex == 0 || !wlr_buffer_get_dmabuf(buffer->buffer, &dmabuf)) {
     return false;
   }
-  // 8-bit RGB only: glCopyTexImage2D into GL_RGBA keeps these exact; deeper formats would lose bits.
+  // 8-bit RGB only: glCopyTexImage2D into GL_RGBA or GL_RGB keeps these exact; deeper formats would lose bits.
   switch (dmabuf.format) {
   case DRM_FORMAT_ARGB8888:
   case DRM_FORMAT_XRGB8888:
@@ -298,35 +304,55 @@ static bool shadow_copyable(const struct fx_framebuffer* buffer) {
   }
 }
 
-// Records the copy of the import into a new shadow texture. Runs at Home with the context current; the render thread
-// submits it.
-static bool shadow_record_copy(struct fx_framebuffer* buffer) {
-  const int width = buffer->buffer->width;
-  const int height = buffer->buffer->height;
+GLuint fx_framebuffer_copy_import(GLuint import, int width, int height, bool alpha) {
   GLuint fbo = 0;
   GLuint shadow = 0;
   glGenFramebuffers(1, &fbo);
   glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, buffer->tex, 0);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, import, 0);
   const bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
   if (complete) {
     glGenTextures(1, &shadow);
     glBindTexture(GL_TEXTURE_2D, shadow);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, width, height, 0);
+    // GLES refuses a copy that would have to make up an alpha channel.
+    const GLenum format = alpha ? GL_RGBA : GL_RGB;
+    glCopyTexImage2D(GL_TEXTURE_2D, 0, format, 0, 0, width, height, 0);
     glBindTexture(GL_TEXTURE_2D, 0);
   }
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
   glDeleteFramebuffers(1, &fbo);
   if (!complete || glGetError() != GL_NO_ERROR) {
     glDeleteTextures(1, &shadow);
-    return false;
+    return 0;
+  }
+  return shadow;
+}
+
+static size_t shadow_size(const struct fx_framebuffer* buffer) {
+  return (size_t)buffer->buffer->width * (size_t)buffer->buffer->height * 4;
+}
+
+static void shadow_free(struct fx_framebuffer* buffer) {
+  fx_renderer_delete_gl(buffer->renderer, FX_GL_TEXTURE, buffer->shadow_tex);
+  buffer->renderer->shadow_bytes -= buffer->shadow_bytes;
+  buffer->shadow_tex = 0;
+  buffer->shadow_bytes = 0;
+}
+
+void fx_framebuffer_shadow_copied(struct fx_renderer* renderer, struct wlr_buffer* wlr_buffer, GLuint shadow) {
+  struct wlr_addon* addon = wlr_addon_find(&wlr_buffer->addons, renderer, &buffer_addon_impl);
+  struct fx_framebuffer* buffer = addon != NULL ? wl_container_of(addon, buffer, addon) : NULL;
+  if (buffer == NULL || buffer->import_mode != FX_IMPORT_COPYING || buffer->shadow_tex != 0) {
+    // The client drew over the buffer during the copy.
+    fx_renderer_delete_gl(renderer, FX_GL_TEXTURE, shadow);
+    return;
   }
   buffer->shadow_tex = shadow;
-  buffer->shadow_bytes = (size_t)width * (size_t)height * 4;
-  buffer->renderer->shadow_bytes += buffer->shadow_bytes;
-  return true;
+  if (shadow == 0) {
+    shadow_free(buffer);
+  }
 }
 
 static void shadow_copy_done(void* data, bool ok) {
@@ -341,6 +367,36 @@ static void drop_import(struct fx_renderer* renderer, struct fx_framebuffer* buf
   buffer->image = EGL_NO_IMAGE_KHR;
 }
 
+void fx_framebuffer_set_yuv(
+    struct fx_framebuffer* buffer, enum wlr_color_encoding encoding, enum wlr_color_range range
+) {
+  if (!pixel_format_is_ycbcr(buffer->drm_format)) {
+    return;
+  }
+  if (encoding != WLR_COLOR_ENCODING_BT601 && encoding != WLR_COLOR_ENCODING_BT2020) {
+    encoding = WLR_COLOR_ENCODING_BT709;
+  }
+  if (range != WLR_COLOR_RANGE_FULL) {
+    range = WLR_COLOR_RANGE_LIMITED;
+  }
+  if (buffer->yuv_encoding == encoding && buffer->yuv_range == range) {
+    return;
+  }
+  buffer->yuv_encoding = encoding;
+  buffer->yuv_range = range;
+  if (buffer->image == EGL_NO_IMAGE_KHR) {
+    return;
+  }
+  // A new texture name: Mesa 26.2 keeps the full range of an earlier image on a name.
+  drop_import(buffer->renderer, buffer);
+  struct fx_texture* texture;
+  wl_list_for_each(texture, &buffer->renderer->textures, link) {
+    if (texture->buffer == buffer) {
+      texture->tex = 0;
+    }
+  }
+}
+
 void fx_framebuffer_drop_shadow(struct fx_framebuffer* buffer) {
   if (buffer->import_mode == FX_IMPORT_LIVE) {
     return;
@@ -352,62 +408,162 @@ void fx_framebuffer_drop_shadow(struct fx_framebuffer* buffer) {
       texture->tex = buffer->tex;
     }
   }
-  fx_renderer_delete_gl(renderer, FX_GL_TEXTURE, buffer->shadow_tex);
-  renderer->shadow_bytes -= buffer->shadow_bytes;
+  shadow_free(buffer);
+  buffer->import_mode = FX_IMPORT_LIVE;
+}
+
+// The one texture that shows the buffer takes over the finished shadow and lets the buffer go, so the client can free
+// or reuse it. With more textures the shadow stays with the buffer. Can destroy the buffer.
+static void shadow_hand_over(struct fx_framebuffer* buffer) {
+  struct fx_texture* owner = NULL;
+  struct fx_texture* texture;
+  wl_list_for_each(texture, &buffer->renderer->textures, link) {
+    if (texture->buffer != buffer) {
+      continue;
+    }
+    if (owner != NULL) {
+      return;
+    }
+    owner = texture;
+  }
+  if (owner == NULL) {
+    fx_framebuffer_drop_shadow(buffer);
+    return;
+  }
+  owner->tex = buffer->shadow_tex;
+  owner->shadow_bytes = buffer->shadow_bytes;
+  owner->buffer = NULL;
   buffer->shadow_tex = 0;
   buffer->shadow_bytes = 0;
   buffer->import_mode = FX_IMPORT_LIVE;
+  struct wlr_buffer* locked = owner->locked_buffer;
+  owner->locked_buffer = NULL;
+  wlr_buffer_unlock(locked);
+}
+
+void fx_renderer_share_backdrops(struct fx_renderer* renderer) {
+  struct fx_offscreen_buffers* fbos;
+  wl_list_for_each(fbos, &renderer->offscreen_buffers, link) {
+    struct fx_texture* texture = fbos->optimized_source_copy;
+    struct fx_framebuffer* backdrop = fbos->optimized_no_blur_buffer;
+    if (texture == NULL || backdrop == NULL || !fbos->optimized_blur_valid || texture->pending_upload != NULL) {
+      continue;
+    }
+    const bool client = texture->buffer != NULL && !texture->buffer->owned;
+    if (!client && texture->shadow_bytes == 0) {
+      continue;
+    }
+    struct wlr_egl_context prev_ctx;
+    if (!wlr_egl_make_current(renderer->egl, &prev_ctx)) {
+      return;
+    }
+    const GLuint tex = fx_framebuffer_get_texture(backdrop);
+    wlr_egl_restore_context(&prev_ctx);
+    if (tex == 0) {
+      continue;
+    }
+    struct wlr_buffer* released = texture->locked_buffer;
+    if (client && released->n_locks == 1) {
+      fx_framebuffer_drop_shadow(texture->buffer);
+    } else if (!client) {
+      fx_renderer_delete_gl(renderer, FX_GL_TEXTURE, texture->tex);
+      fx_renderer_delete_gl(renderer, FX_GL_FRAMEBUFFER, texture->fbo);
+      renderer->shadow_bytes -= texture->shadow_bytes;
+      texture->shadow_bytes = 0;
+      texture->fbo = 0;
+    }
+    texture->tex = tex;
+    texture->target = GL_TEXTURE_2D;
+    texture->has_alpha = false;
+    texture->buffer = backdrop;
+    texture->locked_buffer = wlr_buffer_lock(backdrop->buffer);
+    if (released != NULL) {
+      wlr_buffer_unlock(released);
+    }
+  }
+}
+
+// The textures that show the buffer; each holds one lock on it.
+static size_t texture_count(const struct fx_framebuffer* buffer) {
+  size_t count = 0;
+  struct fx_texture* texture;
+  wl_list_for_each(texture, &buffer->renderer->textures, link) { count += texture->buffer == buffer; }
+  return count;
+}
+
+// The copy allocates a texture, which waits for as long as the kernel needs to free memory: never on the main thread.
+static bool shadow_start_copy(struct fx_framebuffer* buffer) {
+  struct fx_renderer* renderer = buffer->renderer;
+  const bool alpha = pixel_format_has_alpha(buffer->drm_format);
+  buffer->import_mode = FX_IMPORT_COPYING;
+  buffer->shadow_bytes = shadow_size(buffer);
+  renderer->shadow_bytes += buffer->shadow_bytes;
+  if (renderer->render_thread != NULL) {
+    fx_render_thread_queue(
+        renderer->render_thread,
+        &(struct fx_submit_op){
+            .kind = FX_SUBMIT_SHADOW_COPY, .buffer = buffer->buffer, .texture = buffer->tex, .alpha = alpha
+        }
+    );
+    return true;
+  }
+  struct wlr_egl_context prev_ctx;
+  GLuint shadow = 0;
+  if (wlr_egl_make_current(renderer->egl, &prev_ctx)) {
+    shadow = fx_framebuffer_copy_import(buffer->tex, buffer->buffer->width, buffer->buffer->height, alpha);
+    glFlush();
+    wlr_egl_restore_context(&prev_ctx);
+  }
+  fx_framebuffer_shadow_copied(renderer, buffer->buffer, shadow);
+  if (shadow == 0) {
+    buffer->import_mode = FX_IMPORT_LIVE;
+  }
+  return shadow != 0;
 }
 
 bool fx_renderer_trim_client_imports(struct fx_renderer* renderer, int64_t now_ms, int64_t idle_ms) {
   bool busy = false;
-  bool copied = false;
+  bool copying = false;
   int dropped = 0;
-  struct wlr_egl_context prev_ctx;
-  bool current = false;
   struct fx_framebuffer* buffer;
-  wl_list_for_each(buffer, &renderer->buffers, link) {
+  struct fx_framebuffer* next;
+  wl_list_for_each_safe(buffer, next, &renderer->buffers, link) {
     if (buffer->owned || buffer->staging || buffer->fbo != 0 || buffer->image == EGL_NO_IMAGE_KHR) {
       continue;
     }
     if (buffer->import_mode == FX_IMPORT_COPYING) {
-      // Trim runs only at Home, and the copy's job started when it was recorded, so that job has finished.
+      // Trim runs only at Home, and the copy's job started when it was queued, so that job has finished.
       drop_import(renderer, buffer);
-      buffer->import_mode = FX_IMPORT_SHADOW;
       dropped++;
+      if (buffer->shadow_tex != 0) {
+        buffer->import_mode = FX_IMPORT_SHADOW;
+        shadow_hand_over(buffer);
+      } else {
+        shadow_free(buffer);
+        buffer->import_mode = FX_IMPORT_LIVE;
+      }
       continue;
     }
     if (now_ms - buffer->used_ms < idle_ms) {
       busy = true;
       continue;
     }
-    if (renderer->shadow_bytes + (size_t)buffer->buffer->width * (size_t)buffer->buffer->height * 4
-            <= FX_SHADOW_BUDGET_BYTES
-        && shadow_copyable(buffer)) {
-      if (!current) {
-        current = wlr_egl_make_current(renderer->egl, &prev_ctx);
-      }
-      if (current && shadow_record_copy(buffer)) {
-        buffer->import_mode = FX_IMPORT_COPYING;
-        busy = true;
-        copied = true;
-        continue;
-      }
+    // Without a lock no texture shows the buffer: the client draws over it before it commits it again. Held by more
+    // than its textures, a display plane shows it, and a copy would not give it back to the client.
+    if (buffer->buffer->n_locks > 0
+        && buffer->buffer->n_locks == texture_count(buffer)
+        && renderer->shadow_bytes + shadow_size(buffer) <= FX_SHADOW_BUDGET_BYTES
+        && shadow_copyable(buffer)
+        && shadow_start_copy(buffer)) {
+      busy = true;
+      copying = true;
+      continue;
     }
     drop_import(renderer, buffer);
     dropped++;
   }
-  if (current) {
-    wlr_egl_restore_context(&prev_ctx);
-  }
-  if (copied) {
-    if (renderer->render_thread != NULL) {
-      fx_render_thread_queue(renderer->render_thread, &(struct fx_submit_op){.kind = FX_SUBMIT_FLUSH});
-      fx_render_thread_kick(renderer->render_thread, shadow_copy_done, NULL);
-    } else if (wlr_egl_make_current(renderer->egl, &prev_ctx)) {
-      glFlush();
-      wlr_egl_restore_context(&prev_ctx);
-    }
+  if (copying && renderer->render_thread != NULL) {
+    fx_render_thread_kick(renderer->render_thread, shadow_copy_done, NULL);
   }
   if (dropped > 0) {
     wlr_log(WLR_DEBUG, "Dropped %d idle client buffer imports", dropped);
@@ -435,6 +591,15 @@ void fx_framebuffer_release_effect_capture(struct fx_framebuffer* fx_buffer) {
   fx_buffer->effect_capture_buffer = NULL;
   capture->effect_capture_parent = NULL;
   wlr_buffer_drop(capture->buffer);
+}
+
+bool fx_buffer_has_capture_copy(struct wlr_renderer* wlr_renderer, struct wlr_buffer* wlr_buffer) {
+  struct wlr_addon* addon = wlr_addon_find(&wlr_buffer->addons, fx_get_renderer(wlr_renderer), &buffer_addon_impl);
+  if (addon == NULL) {
+    return false;
+  }
+  const struct fx_framebuffer* buffer = wl_container_of(addon, buffer, addon);
+  return buffer->effect_capture_valid && buffer->effect_capture_buffer != NULL;
 }
 
 void fx_framebuffer_destroy(struct fx_framebuffer* fx_buffer) {

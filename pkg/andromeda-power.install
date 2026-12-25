@@ -1,0 +1,10 @@
+# The policy holds from now on, not from the next boot. Only the audio options wait until that driver loads again.
+post_install() {
+  systemd-tmpfiles --create andromeda-power.conf 2> /dev/null || true
+  udevadm control --reload 2> /dev/null || true
+  udevadm trigger --action=add --subsystem-match=pci --subsystem-match=usb 2> /dev/null || true
+}
+
+post_upgrade() {
+  post_install
+}

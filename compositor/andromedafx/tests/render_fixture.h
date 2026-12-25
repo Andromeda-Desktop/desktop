@@ -158,7 +158,7 @@ static const struct wlr_drm_format* get_render_format(struct fixture* fixture, u
   return wlr_drm_format_set_get(formats, format);
 }
 
-static struct wlr_buffer* create_output_buffer(struct fixture* fixture, uint32_t format, int width, int height) {
+static inline struct wlr_buffer* create_output_buffer(struct fixture* fixture, uint32_t format, int width, int height) {
   const struct wlr_drm_format* drm_format = get_render_format(fixture, format);
   if (drm_format == NULL) {
     return NULL;
@@ -193,7 +193,8 @@ fixture_render_scene(struct fixture* fixture, struct wlr_scene_output* scene_out
   if (format == NULL) {
     return NULL;
   }
-  struct wlr_swapchain* swapchain = wlr_swapchain_create(fixture->allocator, TEST_WIDTH, TEST_HEIGHT, format);
+  const struct wlr_output* output = scene_output->output;
+  struct wlr_swapchain* swapchain = wlr_swapchain_create(fixture->allocator, output->width, output->height, format);
   if (swapchain == NULL) {
     return NULL;
   }

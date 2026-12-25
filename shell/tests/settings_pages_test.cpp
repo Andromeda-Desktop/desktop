@@ -29,7 +29,8 @@ int main() {
     for (const auto& part : settingsParts()) {
       parts += settingsPartShows(part.id, descriptor.id) ? 1 : 0;
     }
-    check(parts == 1, std::string(descriptor.id) + " is on " + std::to_string(parts) + " parts");
+    // A section that a hand-built page draws has no part of its own: its name leads to that page.
+    check(parts <= 1, std::string(descriptor.id) + " is on " + std::to_string(parts) + " parts");
     const auto* part = settingsPartFromId(descriptor.id);
     check(part != nullptr, std::string(descriptor.id) + " does not open a page");
     check(
@@ -141,6 +142,10 @@ int main() {
   face.path = {"lockscreen", "face"};
   check(settingEntryOnPage(face, "lock-screen", "", ""), "lock screen rows are not on the Lock Screen page");
   check(!settingEntryOnPage(face, "privacy", "", ""), "lock screen rows are still on the Privacy page");
+  SettingEntry motion;
+  motion.section = SettingsSection::Appearance;
+  motion.path = {"andromeda", "appearance", "reduce_motion"};
+  check(settingEntryOnPage(motion, "accessibility", "", ""), "Reduce Motion is not on the Accessibility page");
   check(settingsPageFromId("unknown-page") == nullptr, "an unknown id opened a page");
   return 0;
 }

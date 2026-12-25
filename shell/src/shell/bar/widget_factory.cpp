@@ -41,6 +41,8 @@
 #include "shell/bar/widgets/nightlight_widget.h"
 #include "shell/bar/widgets/notification_widget.h"
 #include "shell/bar/widgets/notification_widget_definition.h"
+#include "shell/bar/widgets/on_screen_keyboard_widget.h"
+#include "shell/bar/widgets/on_screen_keyboard_widget_definition.h"
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/power_profile_widget.h"
 #include "shell/bar/widgets/privacy_widget.h"
@@ -535,6 +537,17 @@ std::unique_ptr<Widget> WidgetFactory::create(
             return createWidget<SessionWidget>(
                 context.contentScale, context.output,
                 sessionWidgetDefinition().resolve(context.config, context.settingContext)
+            );
+          }},
+      {"on_screen_keyboard", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            const auto state = [&config = f.m_config, &platform = f.m_platform] {
+              return OnScreenKeyboardWidget::State{
+                  .enabled = config.onScreenKeyboard.enabled, .touchScreen = platform.hasTouchScreen()
+              };
+            };
+            return createWidget<OnScreenKeyboardWidget>(
+                context.contentScale, state,
+                onScreenKeyboardWidgetDefinition().resolve(context.config, context.settingContext)
             );
           }},
       {"settings", [](const WidgetFactory&, const BuiltinWidgetContext& context) {

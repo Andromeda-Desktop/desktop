@@ -36,6 +36,7 @@
 #include "xdg-foreign-unstable-v2-client-protocol.h"
 #include "xdg-output-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
+#include "xdg-toplevel-tag-v1-client-protocol.h"
 
 #include <algorithm>
 #include <array>
@@ -812,6 +813,10 @@ void WaylandConnection::notifyIdleCapabilitiesReady() {
     return;
   }
   m_idleCapabilitiesReadyCallback();
+}
+
+void WaylandConnection::setTouchEventCallback(WaylandSeat::TouchEventCallback callback) {
+  m_seatHandler.setTouchEventCallback(std::move(callback));
 }
 
 void WaylandConnection::setPinchEventCallback(WaylandSeat::PinchEventCallback callback) {
@@ -1702,6 +1707,13 @@ void WaylandConnection::bindGlobal(
     return;
   }
 
+  if (interfaceName == xdg_toplevel_tag_manager_v1_interface.name) {
+    m_toplevelTagManager = static_cast<xdg_toplevel_tag_manager_v1*>(
+        wl_registry_bind(registry, name, &xdg_toplevel_tag_manager_v1_interface, 1)
+    );
+    return;
+  }
+
   if (interfaceName == xdg_activation_v1_interface.name) {
     const auto bindVersion = std::min(version, kXdgActivationVersion);
     m_xdgActivation =
@@ -1752,7 +1764,7 @@ void WaylandConnection::bindGlobal(
   }
   if (interfaceName == dsk_surface_manager_v1_interface.name) {
     m_dskSurfaceManager = static_cast<dsk_surface_manager_v1*>(
-        wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 33U))
+        wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 36U))
     );
     return;
   }
@@ -1912,6 +1924,10 @@ void WaylandConnection::cleanup() {
   if (m_systemBell != nullptr) {
     xdg_system_bell_v1_destroy(m_systemBell);
     m_systemBell = nullptr;
+  }
+  if (m_toplevelTagManager != nullptr) {
+    xdg_toplevel_tag_manager_v1_destroy(m_toplevelTagManager);
+    m_toplevelTagManager = nullptr;
   }
 
   if (m_idleNotifier != nullptr) {
@@ -2104,6 +2120,11 @@ void WaylandConnection::setClipboardChangedCallback(std::function<void()> change
     dnd->setSelectionChanged(std::move(changed));
   }
   (void)primarySelection(); // its device must exist to hear selections before the first middle click
+}
+
+std::vector<std::string> WaylandConnection::clipboardTypes() {
+  DragAndDrop* dnd = dragAndDrop();
+  return dnd != nullptr ? dnd->selectionTypes() : std::vector<std::string>{};
 }
 
 void WaylandConnection::readClipboard(

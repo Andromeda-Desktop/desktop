@@ -1,7 +1,9 @@
 #pragma once
 
 #include "auth/biometric_activity.h"
+#include "protocols/glass_role.h"
 #include "render/animation/animation_manager.h"
+#include "render/core/glass_shape.h"
 #include "shell/auth/analog_clock.h"
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/flip_clock.h"
@@ -121,9 +123,10 @@ public:
     // Word grid: the lit rows (clockWordGridLit); empty = no grid. Orbit: the dial draws the orbit style.
     std::vector<std::string> wordGridLit;
     bool orbit = false;
-    // Glass material: the compositor draws the digits as glass (clockGlassMask); the ink stays at 30 % under it,
-    // so the clock still shows where the compositor draws no glass.
+    // Glass material: the compositor draws the digits as glass (clockGlassMask); where it does not, they show as ink.
     bool clockGlass = false;
+    // Live and breathing styles: the weight or width follows the seconds.
+    bool clockBreathes = false;
     std::string date;
     // Greeting under the clock (greeting_style.h); empty text = none. A new greetingPlay plays it once from the start;
     // greetingMotion off shows it at rest instead.
@@ -156,26 +159,22 @@ public:
 
   using Rect = AuthRect;
 
-  // The visible clock lines as one alpha mask in surface coordinates (dsk_surface_v1.set_glass_mask).
-  struct GlassMask {
-    std::vector<std::uint8_t> alpha;
-    int pixelWidth = 0;
-    int pixelHeight = 0;
-    int x = 0;
-    int y = 0;
-    int width = 0;
-    int height = 0;
-    bool operator==(const GlassMask&) const = default;
-  };
-
   void build(Node& root, AnimationManager& animations);
   void setState(State state);
   // Centered layout; scale = accessibility.ui_scale.
   void layout(Renderer& renderer, float sw, float sh, float scale);
   // place = placeAuth() for the same sw, sh and scale.
   void layout(Renderer& renderer, const AuthPlacement& place, float sw, float scale);
-  // Empty unless the state asks for glass and a clock line shows (after layout()).
-  [[nodiscard]] GlassMask clockGlassMask(Renderer& renderer) const;
+  // The visible clock lines. Empty unless the state asks for glass and a clock line shows (after layout()).
+  [[nodiscard]] GlassCoverage clockGlassMask(Renderer& renderer) const;
+  // clockGlassMask with each digit place showing 0, then 1 … 9, in the same box; empty for a time written in words.
+  [[nodiscard]] std::vector<GlassCoverage> clockGlassFaces(Renderer& renderer) const;
+  // Names the clock's look and place, whatever time it shows.
+  [[nodiscard]] std::string clockPlace() const;
+  // The compositor draws the clock lines as glass, so their ink hides: the glass would blur it into its own colours.
+  void setClockGlassDrawn(bool drawn);
+  // The ink the compositor names for text beside the glass (DskSurfaceClient::setOnGlassMaskInk): the date takes it.
+  void setClockGlassInk(glass::Ink ink, bool animate);
   // A key press or touch: a playing greeting jumps to its end, and a playing logo eases into the finished one.
   void finishIntro();
   // Wrong password: the capsule shakes 3 x 8 px on the snap spring.
@@ -183,11 +182,22 @@ public:
   // Login accepted: the column (and `alongside`, the chrome) Return on the close spring (scale 0.92, fade); reduced
   // motion fades only. `done` runs once it settled.
   void playAccepted(Node* alongside, std::function<void()> done);
-  // Glance layout: the auth sheet Grows from the centre (open spring) or Returns (close spring); instant = no motion.
-  void setSheetOpen(bool open, bool instant = false);
-  [[nodiscard]] bool sheetOpen() const noexcept { return m_sheetOpen; }
+  // The user is unlocking. Glance: the auth sheet Grows from the centre (open spring) or Returns (close spring); the
+  // layouts that always show the column only move unlockShown(). instant = no motion.
+  void setUnlocking(bool unlocking, bool instant = false);
+  [[nodiscard]] bool unlocking() const noexcept { return m_unlocking; }
+  // How far the unlock state shows, 0 to 1, along the sheet's motion; reduced motion: 0 or 1.
+  [[nodiscard]] float unlockShown() const noexcept;
+  // Runs when unlockShown() may have changed.
+  void setOnUnlockShown(std::function<void()> callback) { m_onUnlockShown = std::move(callback); }
+  // The opacity of the clock's glass: it recedes with the glance layer.
+  [[nodiscard]] float clockGlassOpacity() const noexcept;
+  // What the state shows, for the wallpaper's dim (authBackdropDim); ask after the clock glass is synced.
+  [[nodiscard]] AuthDimSlots dimSlots(float scale) const;
 
   [[nodiscard]] Rect capsule() const noexcept { return m_capsuleRect; }
+  // The password field as drawn.
+  [[nodiscard]] bool capsuleHit(float sceneX, float sceneY) const;
   // The face glyph at the capsule's end is a button: a tap starts face unlock (it never starts on its own).
   [[nodiscard]] bool faceHit(float sceneX, float sceneY) const;
   // The layer that recedes to 40 % while the Glance sheet is open; host cards attach here.
@@ -196,12 +206,16 @@ public:
   [[nodiscard]] Node& columnLayer() noexcept { return *m_columnGroup; }
 
 private:
+  // The mask with the lines' own text, or with every digit of them drawn as `digit` (not 0); in `box` when given.
+  [[nodiscard]] GlassCoverage drawClockMask(Renderer& renderer, char digit, const GlassCoverage* box) const;
   void applySheet();
+  void notifyUnlockShown() const;
 
+  std::function<void()> m_onUnlockShown;
   AnimationManager* m_animations = nullptr;
   State m_state;
   AuthPlacement m_place;
-  bool m_sheetOpen = false;
+  bool m_unlocking = false;
   bool m_accepted = false;
   // 0 = sheet closed, 1 = open.
   float m_sheetT = 0.0F;
@@ -269,6 +283,13 @@ private:
   Glyph* m_networkGlyph = nullptr;
   Label* m_layoutText = nullptr;
   Label* m_date = nullptr;
+  void moveDateTone(bool animate);
+  void applyDateInk();
+  bool m_clockGlassDrawn = false;
+  glass::Ink m_clockGlassInk = glass::Ink::White;
+  // 0 white to 1 dark ink.
+  float m_dateTone = 0.0F;
+  AnimationManager::Id m_dateAnim = 0;
   // Clock lines (stacked and word styles use up to three); the accent label holds the two-tone minutes.
   std::array<Label*, 3> m_clockLines{};
   // Neon: a wide faint outline under each line.

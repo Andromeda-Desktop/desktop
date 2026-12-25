@@ -319,7 +319,7 @@ public:
   void setEmptyDropHintVisible(bool visible);
   // The current Gallery photo changed outside (starred, rotated): draw its state again.
   void refreshGallery(bool info = false); // info: what the Info card says changed too
-  // Photo edits (rulebook 9.17) on the current Gallery photo. False when that photo is not on screen.
+  // Photo edits (rulebook 9.19) on the current Gallery photo. False when that photo is not on screen.
   bool editPhoto(std::shared_ptr<PhotoEditor::Session> session);
   [[nodiscard]] std::shared_ptr<PhotoEditor::Session> photoEdit() const; // the running one
   void syncPhotoEdit(); // the session changed: its pixels came, or a save began or failed
@@ -475,7 +475,7 @@ private:
   void foldedMenu(const Node* anchor); // the parts behind "…"
   void subfolderMenu(const std::filesystem::path& dir, const std::filesystem::path& child, const Node* anchor);
   void syncListHeader(); // the list header columns follow the stage width, as FileListRow does
-  void refreshViewButtons();
+  void refreshViewSwitch();
   void refreshTabs();
   [[nodiscard]] std::string tabTitle(std::size_t index) const;
   void setSearchFocused(bool focused);
@@ -596,7 +596,9 @@ private:
     std::vector<HistoryEntry> back;
     std::vector<HistoryEntry> forward;
     std::vector<std::string> selected;
+    std::uint64_t id = nextTabId(); // the same tab in the strip across changes
   };
+  [[nodiscard]] static std::uint64_t nextTabId();
   struct ClosedTab {
     Tab tab;
     std::size_t index = 0; // its place in the strip
@@ -694,6 +696,7 @@ private:
   std::string m_geometry; // last DESK_FILES_GEOMETRY dump
   int m_peekListener = 0;
   std::shared_ptr<void> m_thumbWake; // ThumbnailService::Subscription
+  std::uint64_t m_thumbRevision = 0; // ThumbnailService::uploadRevision() the pages last drew
   std::vector<std::shared_ptr<const FileInfo>> m_statWanted;
   bool m_statPosted = false;
   FileGroupBy m_group = FileGroupBy::None;

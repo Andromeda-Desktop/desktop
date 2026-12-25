@@ -7,8 +7,9 @@
 
 namespace glass {
 
-  enum class Role : std::uint8_t { Bar, Dock, Module, Menu, Panel, Notice, Tip };
-  inline constexpr int kRoleCount = 7;
+  // Clock is glass that is read itself, cut to the shape of digits: its black range is the light glass.
+  enum class Role : std::uint8_t { Bar, Dock, Module, Menu, Panel, Notice, Tip, Clock };
+  inline constexpr int kRoleCount = 8;
 
   // The longest short side of a bar island or pill at rest; bar glass past it has opened into a card.
   inline constexpr float kBarSide = 64.0F;
@@ -65,7 +66,8 @@ namespace glass {
     // 0.5 is each role's own value; 0 halves it, 1 doubles it.
     float blur = 0.5F;
     float lens = 0.5F;
-    bool edgeLight = true;
+    // 0 no light on the edge, 1 the brightest.
+    float edgeLight = 0.5F;
     bool reduceTransparency = false;
     bool increaseContrast = false;
 
@@ -87,6 +89,9 @@ namespace glass {
 
   // `bright` is the brightness that four fifths of the surface's backdrop exceed.
   [[nodiscard]] Ink nextInk(Ink current, float bright) noexcept;
+
+  // Clock only: the glass that stands out from a backdrop of mean brightness `backdrop`; light glass is Ink::Black.
+  [[nodiscard]] Ink nextClockGlass(Ink current, float backdrop) noexcept;
 
   // How much smoke dark glass takes over such a backdrop: none over pictures and mixed places, which keep their light
   // in the glass, all of it where nearly everything is bright and the glass would turn a flat grey.

@@ -79,6 +79,7 @@ namespace noctalia::bar {
     };
     constexpr std::array<GestureBinding, 1> kShelf{{{Gesture::Left, "panel-toggle shelf"}}};
     constexpr std::array<GestureBinding, 1> kShowDesktop{{{Gesture::Left, "show-desktop"}}};
+    constexpr std::array<GestureBinding, 1> kOnScreenKeyboard{{{Gesture::Left, "on-screen-keyboard-toggle"}}};
     constexpr std::array<GestureBinding, 1> kSettings{{{Gesture::Left, "settings-open"}}};
     constexpr std::array<GestureBinding, 1> kSysmon{{{Gesture::Left, "panel-toggle control-center detail-system"}}};
     constexpr std::array<GestureBinding, 1> kWallpaper{{{Gesture::Left, "panel-toggle wallpaper"}}};
@@ -99,7 +100,7 @@ namespace noctalia::bar {
     };
     constexpr std::array<GestureBinding, 1> kWeather{{{Gesture::Left, "panel-toggle control-center weather"}}};
 
-    constexpr std::array<TypeDefaults, 26> kTypeDefaults{{
+    constexpr std::array<TypeDefaults, 27> kTypeDefaults{{
         {"battery", kBattery},
         {"bluetooth", kBluetooth},
         {"brightness", kBrightness},
@@ -114,6 +115,7 @@ namespace noctalia::bar {
         {"network", kNetwork},
         {"nightlight", kNightlight},
         {"notifications", kNotification},
+        {"on_screen_keyboard", kOnScreenKeyboard},
         {"power_profile", kPowerProfile},
         {"screenshot", kScreenshot},
         {"session", kSession},

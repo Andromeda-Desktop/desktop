@@ -21,6 +21,13 @@ namespace andromeda {
 
   inline constexpr size_t kMaxWorkspaces = 64;
 
+  enum class ModifierKey {
+    Super,
+    Alt,
+    Control,
+    Shift,
+  };
+
   enum class WheelDirection {
     None,
     Up,
@@ -218,6 +225,8 @@ namespace andromeda {
     ZoomIn,
     ZoomOut,
     ZoomReset,
+    ZoomToggle,
+    ScreenReaderToggle,
     FocusOrSpawn,
     RotationLockToggle,
     Count,
@@ -443,13 +452,26 @@ namespace andromeda {
   // The action text that unbinds a chord: [keybinds] "Mod+q" = "none" drops the built-in or an included bind.
   inline constexpr std::string_view kUnboundAction = "none";
 
-  // True when two binds fire on the same trigger in the same submap.
-  [[nodiscard]] bool sameChord(const Keybind& left, const Keybind& right);
+  // Whether the session runs inside another one, as the environment at the first call says: the compositor sets these
+  // variables itself once its socket is up.
+  [[nodiscard]] bool nestedSession();
+
+  // The WLR_MODIFIER_* bit `Mod` stands for with `general.mod_key` set to `configured`.
+  [[nodiscard]] uint32_t modMask(std::optional<ModifierKey> configured);
+
+  // True when two binds fire on the same trigger in the same submap, with `mod` the bit `Mod` stands for.
+  [[nodiscard]] bool sameChord(const Keybind& left, const Keybind& right, uint32_t mod);
+
+  // sameChord that keeps `Mod+x` and `Super+x` apart.
+  [[nodiscard]] bool sameSpelling(const Keybind& left, const Keybind& right);
 
   // The chord and action as parseChord and parseAction accept them, so a bind written back reads the same. Empty when
   // the bind has no textual form (a keysym without a name, an action outside the spec table).
   [[nodiscard]] std::string formatChord(const Keybind& bind);
   [[nodiscard]] std::string formatAction(const Keybind& bind);
+
+  // `chord` as formatChord spells it. A text that is no chord or has no such form stays as it is.
+  [[nodiscard]] std::string canonicalChord(std::string_view chord);
 
   // Parse an action such as "window-close", "spawn:foot", "window-set-primary-extent:0.5", or
   // "workspace-switch:2/DP-1", writing the action and its payload into `output` without touching the trigger fields.

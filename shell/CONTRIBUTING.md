@@ -177,6 +177,8 @@ After adding or renaming translation keys, run:
 python3 tools/i18n-check.py
 ```
 
+`python3 tools/i18n-check.py --languages` (or `just translations`) shows how much of the shell and every app each language has. Name a language, as in `--languages ne`, to list every text it still needs and every translation whose `{placeholders}` differ from the English.
+
 ## Project Layout
 
 ```text

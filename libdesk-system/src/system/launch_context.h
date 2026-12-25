@@ -27,6 +27,8 @@ namespace app_launch {
   // The app id an activation token names for `app` (GTK 4's rule): a Flatpak's own id, else the desktop id without
   // .desktop. The compositor wakes a frozen app that a live token names.
   [[nodiscard]] std::string appIdOf(GAppInfo* app);
+  // appIdOf the program that openUri picks for `uri`; empty without one.
+  [[nodiscard]] std::string appIdForUri(const std::string& uri);
 
   // A narrow caller policy may handle one already-selected native handler.
   // nullopt uses ordinary GIO; true/false is terminal. No resolver is called for a portal fallback.

@@ -44,9 +44,6 @@ wait_log 0 "geometry item beta" || fail "no geometry for beta"
 run "$ANDROMEDA" settle > /dev/null
 
 P() { run "$POINTER" 1280 720 "$@" > /dev/null; }
-# A pane that slides moves the tabs after the compositor has drawn everything it got: Files' log has to be still too.
-log_still() { local n; n=$(mark); sleep 0.2; [[ $(mark) -eq $n ]]; }
-settle() { run "$ANDROMEDA" settle > /dev/null; poll_for 5 log_still || fail "Files does not come to rest"; }
 
 # One tab: the strip shows, without a close button.
 wait_log 0 "geometry tab 0 " || fail "one tab shows no tab strip"

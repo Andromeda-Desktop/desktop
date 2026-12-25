@@ -91,6 +91,13 @@ namespace andromeda {
         float surfaceOpacity = 1.0F, wlr_scene_buffer* maskSource = nullptr,
         const pixman_region32_t* clipRegion = nullptr, const pixman_region32_t* occlusion = nullptr
     );
+    // Whether update() with these arguments draws glass.
+    [[nodiscard]] bool wanted(
+        const SurfaceBlurOptions& options, float surfaceOpacity, wlr_surface* surface, const wlr_box& surfaceBox
+    ) const;
+    // Whether the glass of update() with these options is the stored wallpaper blur, which the renderer draws together
+    // with the window right over it (wlr_scene.c glass_joins_window): one alpha on both fades them as one picture.
+    [[nodiscard]] bool joinsContent(const SurfaceBlurOptions& options) const;
     // Opacity of the blur effect itself. Keep this independent from surface
     // opacity so compositor opacity matches equivalent client alpha. For role glass, how much of it exists: lens, blur,
     // brightness curve and light grow with it from the bare backdrop, and setFade has no effect.
@@ -111,6 +118,10 @@ namespace andromeda {
     // The shape at sub-pixel precision (layout coords) when its clip box is that shape rounded outward; nullopt =
     // the clip box and corners. `rotation`: radians clockwise about the box centre; the clip box bounds the rotated shape.
     void setExactShape(const std::optional<wlr_fbox>& box, float radius, float rotation = 0.0F);
+    // Role glass in the shape of update()'s maskSource, a distance map (wlr_scene_blur_set_shape); 0 = no map.
+    void setMaskShape(float spread, float thickness);
+    // What stands in front of the shaped glass (wlr_scene_blur_set_front). Applies to the node update() made.
+    void setFront(wlr_scene_buffer* source, float strength);
     // The negative corner pair of one edge flares across that edge (wlr_scene_blur_set_flare_across).
     void setFlareAcross(bool across) { m_flareAcross = across; }
     // The whole pixels that hold `box` turned by `rotation` radians about its centre.
@@ -142,7 +153,8 @@ namespace andromeda {
     void setProbe(bool probe);
     // Never blocks: true with the sample's luminance when a sample finished since the last call.
     bool pollBackdrop(fx_backdrop_luminance* luminance);
-    [[nodiscard]] bool backdropPending() const;
+    // Milliseconds after which to call it again; 0 when no sample is due.
+    [[nodiscard]] int backdropPollMs() const;
     // Puts the blur above its siblings (it is created at the bottom, under the surface).
     void raiseToTop();
     // Null until the first update that shows the blur.
@@ -182,6 +194,8 @@ namespace andromeda {
     std::optional<wlr_fbox> m_exact;
     float m_exactRadius = 0.0F;
     float m_exactRotation = 0.0F;
+    float m_maskSpread = 0.0F;
+    float m_maskThickness = 0.0F;
     bool m_flareAcross = false;
     float m_contentScale = 1.0F;
   };

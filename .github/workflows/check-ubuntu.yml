@@ -22,9 +22,17 @@ concurrency:
 # apt. The tools/ scripts run their own containers, so the jobs run on the host. The build and the debs share no
 # output (each has its own image, ccache and cargo dirs), so they run side by side on two runners: the run takes as
 # long as the slower of the two, not their sum.
-# A cache is saved only when the step that fills it ran: a run cancelled before that step would save an empty
-# directory as the newest key, and every later restore (here and in release-apps/release-ubuntu) would start cold.
-# Only main saves: the repo's caches share 10 GiB, and a dispatch on another branch would evict main's.
+# The build caches are kept in the repo's registry (tools/ci-cache.sh), which every branch reads and writes; releases
+# keep their own in GitHub's cache. A run that compiled more than 300 files itself leaves its cache for the next one,
+# and only when the step that fills it ran.
+permissions:
+  contents: read
+  packages: write
+
+env:
+  CI_REGISTRY: ghcr.io/andromeda-desktop/desktop-ci
+  GH_TOKEN: ${{ github.token }}
+
 jobs:
   desktop-ubuntu:
     runs-on: ubuntu-latest
@@ -35,14 +43,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cache/andromeda-ubuntu/build-26.04/ccache
-            ~/.cache/andromeda-ubuntu/build-26.04/cargo
-            ~/.cache/andromeda-ubuntu/build-26.04/target
-          key: ubuntu-26.04-build-${{ github.run_id }}
-          restore-keys: ubuntu-26.04-build-
+      # Without a login the run builds everything itself.
+      - name: Log in to ghcr.io
+        continue-on-error: true
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build cache
+        continue-on-error: true
+        run: tools/ci-cache.sh pull check-26.04 "$HOME/.cache/andromeda-ubuntu/build-26.04/cache"
       # mold links the debug builds in seconds, and without debug info the cache holds the whole build in a third of the
       # space. The debs keep the linker and flags of the release build.
       - name: Build
@@ -51,14 +58,12 @@ jobs:
           UBUNTU_BUILD_LINKER: mold
           UBUNTU_BUILD_DEBUG_INFO: "0"
         run: tools/ubuntu-build.sh 26.04
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: always() && github.ref == 'refs/heads/main' && contains(fromJSON('["success", "failure", "cancelled"]'), steps.build.outcome)
-        with:
-          path: |
-            ~/.cache/andromeda-ubuntu/build-26.04/ccache
-            ~/.cache/andromeda-ubuntu/build-26.04/cargo
-            ~/.cache/andromeda-ubuntu/build-26.04/target
-          key: ubuntu-26.04-build-${{ github.run_id }}
+      - name: Keep the build cache
+        if: always() && contains(fromJSON('["success", "failure", "cancelled"]'), steps.build.outcome)
+        continue-on-error: true
+        run: |
+          out=$HOME/.cache/andromeda-ubuntu/build-26.04
+          [[ $(cat "$out/ccache-misses" || echo 0) -le 300 ]] || tools/ci-cache.sh push check-26.04 "$out/cache"
       - name: Apt update backend
         run: |
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/system:/src" -w /src \
@@ -80,19 +85,21 @@ jobs:
     env:
       UBUNTU_BUILD_CPUS: 4
       # No debug info and no fat LTO objects: the check's compiles differ from a release's, so they keep their own
-      # cache, small enough to stay whole beside the others in the repo's 10 GiB.
+      # cache.
       UBUNTU_DEB_CHECK: "1"
-      # Its whole cache: a cold build fills 1.6 GiB (run 48796856018).
-      UBUNTU_DEB_CCACHE_SIZE: 2G
+      # A cold build fills 1.6 GiB (run 48796856018); the rest is room for other branches.
+      UBUNTU_DEB_CCACHE_SIZE: 3G
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/andromeda-ubuntu/ccache-deb-26.04
-          key: ccache-deb-check-26.04-${{ github.run_id }}
-          restore-keys: ccache-deb-check-26.04-
+      # Without a login the run builds everything itself.
+      - name: Log in to ghcr.io
+        continue-on-error: true
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build cache
+        continue-on-error: true
+        run: tools/ci-cache.sh pull debs-26.04 "$HOME/.cache/andromeda-ubuntu/ccache-deb-26.04"
       - name: Packages
         id: packages
         run: |
@@ -102,11 +109,13 @@ jobs:
       - name: Trim ccache
         if: always() && contains(fromJSON('["success", "failure", "cancelled"]'), steps.packages.outcome)
         run: tools/ubuntu-deb.sh --trim-cache 26.04
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: always() && github.ref == 'refs/heads/main' && contains(fromJSON('["success", "failure", "cancelled"]'), steps.packages.outcome)
-        with:
-          path: ~/.cache/andromeda-ubuntu/ccache-deb-26.04
-          key: ccache-deb-check-26.04-${{ github.run_id }}
+      - name: Keep the build cache
+        if: always() && contains(fromJSON('["success", "failure", "cancelled"]'), steps.packages.outcome)
+        continue-on-error: true
+        run: |
+          source tools/ubuntu-image.sh
+          cache=$HOME/.cache/andromeda-ubuntu/ccache-deb-26.04
+          [[ $(ccache_misses andromeda-deb:ubuntu-26.04 "$cache") -le 300 ]] || tools/ci-cache.sh push debs-26.04 "$cache"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

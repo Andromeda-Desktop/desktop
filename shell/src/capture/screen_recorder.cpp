@@ -1,78 +1,47 @@
 #include "capture/screen_recorder.h"
 
-#include "protocols/async_file_writer.h"
 #include "capture/gstreamer_api.h"
+#include "compositors/compositor_platform.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
-#include "dbus/session_bus.h"
+#include "i18n/i18n.h"
 #include "notification/notification_manager.h"
-#include "protocols/bus_names.h"
+#include "protocols/async_file_writer.h"
 
 #include <algorithm>
-#include <chrono>
-#include <cmath>
 #include <cstdlib>
 #include <ctime>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <glib.h>
-#include <unistd.h>
+#include <poll.h>
+#include <sys/statvfs.h>
 #include <utility>
-#include <vector>
+
+using namespace std::chrono_literals;
+using recording::Id;
+using recording::Time;
 
 namespace {
 
   constexpr Logger kLog("screen-recorder");
 
-  const sdbus::ServiceName kPortalBusName{busname::kPortalFrontend};
-  const sdbus::ObjectPath kPortalPath{"/org/freedesktop/portal/desktop"};
-  constexpr auto kScreenCast = "org.freedesktop.portal.ScreenCast";
-  constexpr auto kRequest = "org.freedesktop.portal.Request";
-  constexpr auto kSession = "org.freedesktop.portal.Session";
-  constexpr std::uint32_t kSourceMonitor = 1;
-  constexpr std::uint32_t kCursorEmbedded = 2;
-  constexpr std::uint32_t kPersistWhileRunning = 1;
-  constexpr std::uint32_t kResponseCancelled = 1;
-  // EOS drains the encoder; a pipeline that has not finished by then is torn down and its file may be unplayable.
-  constexpr auto kStopTimeout = std::chrono::seconds(5);
-  // The picker waits for the user, so this only ends a portal that hangs without leaving the bus.
-  constexpr auto kStartTimeout = std::chrono::minutes(2);
+  // The end drains the encoder; a pipeline that has not finished by then is torn down, and the file plays up to there.
+  constexpr Time kEndTimeout = 5s;
+  // The same while the shell quits, which cannot wait long.
+  constexpr Time kQuitTimeout = 1s;
+  // The portal answers in moments, also when the bus has to start it. This ends one that hangs.
+  constexpr Time kStartTimeout = 15s;
 
-  constexpr int kTestSourceWidth = 1280;
-  constexpr int kTestSourceHeight = 720;
+  constexpr Time kDiskEvery = 2s;
+  // Room to end the file, and for everything else that writes there. At 50 Mbit/s two seconds are 13 MB.
+  constexpr std::uint64_t kDiskRoom = 200ULL * 1024 * 1024;
 
-  // Sets the crop in buffer pixels once the stream's size is known; data is the recorder's CropGeometry.
-  GstPadProbeReturn onCropCaps(GstPad* pad, GstPadProbeInfo* info, gpointer data) {
-    GstEvent* event = GST_PAD_PROBE_INFO_EVENT(info);
-    if (GST_EVENT_TYPE(event) != GST_EVENT_CAPS) {
-      return GST_PAD_PROBE_OK;
-    }
-    const auto& geometry = *static_cast<const CropGeometry*>(data);
-    GstCaps* caps = nullptr;
-    gstreamer().gst_event_parse_caps(event, &caps);
-    int width = 0;
-    int height = 0;
-    const GstStructure* structure = gstreamer().gst_caps_get_structure(caps, 0);
-    if (!gstreamer().gst_structure_get_int(structure, "width", &width)
-        || !gstreamer().gst_structure_get_int(structure, "height", &height)
-        || geometry.stream.width <= 0
-        || geometry.stream.height <= 0) {
-      return GST_PAD_PROBE_OK;
-    }
-    // Logical to buffer pixels, rounded to even: NV12 chroma is subsampled 2x2.
-    const double sx = static_cast<double>(width) / geometry.stream.width;
-    const double sy = static_cast<double>(height) / geometry.stream.height;
-    const auto even = [](double value) { return static_cast<int>(std::lround(value / 2.0)) * 2; };
-    const LogicalRect& r = geometry.region;
-    const int left = std::clamp(even(r.x * sx), 0, width - 2);
-    const int top = std::clamp(even(r.y * sy), 0, height - 2);
-    const int right = std::clamp(width - even((r.x + r.width) * sx), 0, width - left - 2);
-    const int bottom = std::clamp(height - even((r.y + r.height) * sy), 0, height - top - 2);
-    GstElement* crop = gstreamer().gst_pad_get_parent_element(pad);
-    g_object_set(crop, "left", left, "top", top, "right", right, "bottom", bottom, nullptr);
-    gstreamer().gst_object_unref(crop);
-    return GST_PAD_PROBE_OK;
-  }
+  constexpr LogicalRect kTestScreen{.x = 0, .y = 0, .width = 1280, .height = 720};
+
+  // steady_clock is CLOCK_MONOTONIC here, as GStreamer's system clock.
+  Time now() { return std::chrono::steady_clock::now().time_since_epoch(); }
 
   std::filesystem::path videosDir() {
     const char* dir = g_get_user_special_dir(G_USER_DIRECTORY_VIDEOS);
@@ -83,498 +52,563 @@ namespace {
     return std::filesystem::path(home != nullptr ? home : "/tmp") / "Videos";
   }
 
+  // Like `path`, with a number when there is one already.
+  std::string unused(const std::filesystem::path& path) {
+    std::filesystem::path free = path;
+    std::error_code ec;
+    for (int i = 2; std::filesystem::exists(free, ec); ++i) {
+      free = path.parent_path() / std::format("{}_{}{}", path.stem().string(), i, path.extension().string());
+    }
+    return free.string();
+  }
+
+  void removeFile(std::string file) {
+    andromeda::runFileOpAsync([file = std::move(file)] {
+      std::error_code ec;
+      std::filesystem::remove(file, ec);
+      return !ec;
+    });
+  }
+
   std::string recordingPath() {
-    const std::time_t now = std::time(nullptr);
+    const std::time_t time = std::time(nullptr);
     char name[64];
-    std::strftime(name, sizeof(name), "Recording_%Y-%m-%d_%H.%M.%S.mp4", std::localtime(&now));
-    std::filesystem::create_directories(videosDir());
-    return (videosDir() / name).string();
+    std::strftime(name, sizeof(name), "Recording_%Y-%m-%d_%H.%M.%S", std::localtime(&time));
+    std::error_code ec;
+    std::filesystem::create_directories(videosDir(), ec);
+    return unused(videosDir() / std::format("{}.mp4", name));
+  }
+
+  // Nothing when it cannot be told.
+  std::optional<std::uint64_t> freeBytes(const std::filesystem::path& folder) {
+    struct statvfs info{};
+    if (statvfs(folder.c_str(), &info) != 0) {
+      return std::nullopt;
+    }
+    return static_cast<std::uint64_t>(info.f_bavail) * info.f_frsize;
+  }
+
+  std::string names(const recording::Sound& sound) {
+    if (sound.microphone && sound.computer) {
+      return "the microphone and the computer's sound";
+    }
+    return sound.microphone ? "the microphone" : "the computer's sound";
+  }
+
+  // The part of the screen that an area covers, or no crop for a source that is recorded whole. Fails for an area that
+  // is not on the screen.
+  std::expected<std::optional<CropGeometry>, std::monostate>
+  cropFor(const recording::Source& source, const LogicalRect& screen) {
+    const auto* area = std::get_if<capture_session::AreaTarget>(&source);
+    if (area == nullptr) {
+      return std::nullopt;
+    }
+    const LogicalRect& r = area->rect;
+    const int left = std::max(r.x, screen.x);
+    const int top = std::max(r.y, screen.y);
+    const int right = std::min(r.x + r.width, screen.x + screen.width);
+    const int bottom = std::min(r.y + r.height, screen.y + screen.height);
+    if (right - left < 2 || bottom - top < 2) {
+      return std::unexpected(std::monostate{});
+    }
+    return CropGeometry{
+        .stream = screen,
+        .region = {.x = left - screen.x, .y = top - screen.y, .width = right - left, .height = bottom - top},
+    };
+  }
+
+  std::vector<GstElement*> testPicture(const RecordingPipeline::Make& make) {
+    GstElement* src = make("videotestsrc");
+    GstElement* filter = make("capsfilter");
+    if (src != nullptr && filter != nullptr) {
+      gstreamer().gst_util_set_object_arg(G_OBJECT(src), "pattern", "smpte");
+      g_object_set(src, "is-live", TRUE, nullptr);
+      GstCaps* raw = gstreamer().gst_caps_new_simple(
+          "video/x-raw", "width", G_TYPE_INT, kTestScreen.width, "height", G_TYPE_INT, kTestScreen.height, "framerate",
+          gstreamer().gst_fraction_get_type(), 30, 1, nullptr
+      );
+      g_object_set(filter, "caps", raw, nullptr);
+      gstreamer().gst_caps_unref(raw);
+    }
+    return {src, filter};
   }
 
 } // namespace
 
-ScreenRecorder::ScreenRecorder(SessionBus& bus, NotificationManager& notifications)
-    : m_bus(bus), m_notifications(notifications) {}
+ScreenRecorder::ScreenRecorder(SessionBus& bus, NotificationManager& notifications, const CompositorPlatform& platform)
+    : m_bus(bus), m_notifications(notifications), m_platform(platform) {}
 
 ScreenRecorder::~ScreenRecorder() {
-  if (m_pipeline != nullptr) {
-    gstreamer().gst_element_set_state(m_pipeline, GST_STATE_NULL);
-    gstreamer().gst_object_unref(m_gstBus);
-    gstreamer().gst_object_unref(m_pipeline);
+  m_changed = nullptr;
+  m_trim = nullptr;
+  if (m_preparing.joinable()) {
+    m_preparing.join();
   }
-  closePortalSession();
+  handle(recording::ShellQuits{now()});
+  const Time end = now() + kQuitTimeout;
+  while (!m_state.finishing.empty() && now() < end) {
+    std::vector<pollfd> fds;
+    doAddPollFds(fds);
+    poll(fds.data(), fds.size(), 20);
+    dispatch(fds, 0);
+  }
 }
+
+// ---- what the user does
+// ----------------------------------------------------------------------------------------------
+
+std::string ScreenRecorder::start(recording::Source source, recording::Options options) {
+  if (active()) {
+    return "a recording is running";
+  }
+  handle(recording::Start{.source = std::move(source), .options = std::move(options)});
+  if (active()) {
+    return {};
+  }
+  const auto* failed = m_state.last.has_value() ? std::get_if<recording::Failed>(&*m_state.last) : nullptr;
+  return failed != nullptr && !failed->reason.empty() ? failed->reason : "the recording did not start";
+}
+
+void ScreenRecorder::pause() { handle(recording::Pause{now()}); }
+void ScreenRecorder::resume() { handle(recording::Resume{now()}); }
+void ScreenRecorder::stop() { handle(recording::Stop{now()}); }
+void ScreenRecorder::setSound(recording::Sound sound) { handle(recording::SetSound{sound}); }
+void ScreenRecorder::save(std::string recording, recording::Range range, recording::ExportFormat format) {
+  handle(recording::Export{.file = std::move(recording), .range = range, .format = format});
+}
+void ScreenRecorder::screenLocked() { handle(recording::ScreenLocked{now()}); }
 
 std::string ScreenRecorder::toggle(std::optional<LogicalRect> region) {
-  switch (m_state) {
-  case State::Starting:
+  if (std::holds_alternative<recording::Starting>(m_state.phase)) {
     return "a recording is starting";
-  case State::Stopping:
-    return "a recording is being saved";
-  case State::Recording:
-    setState(State::Stopping);
-    m_deadline = std::chrono::steady_clock::now() + kStopTimeout;
-    gstreamer().gst_element_send_event(m_pipeline, gstreamer().gst_event_new_eos());
+  }
+  if (active()) {
+    stop();
     return {};
-  case State::Idle:
-    break;
   }
-
-  if (!gstreamer().gst_is_initialized()) {
-    gstreamer().gst_init(nullptr, nullptr);
-  }
-  setState(State::Starting);
-  m_region = region;
-  if ((std::getenv("ANDROMEDA_RECORD_TEST_SOURCE") ? std::getenv("ANDROMEDA_RECORD_TEST_SOURCE") : std::getenv("NOCTALIA_RECORD_TEST_SOURCE")) != nullptr) {
-    m_crop.stream = {.x = 0, .y = 0, .width = kTestSourceWidth, .height = kTestSourceHeight};
-    startPipeline([](const Make& make) {
-      GstElement* src = make("videotestsrc");
-      GstElement* caps = make("capsfilter");
-      if (src != nullptr && caps != nullptr) {
-        gstreamer().gst_util_set_object_arg(G_OBJECT(src), "pattern", "smpte");
-        g_object_set(src, "is-live", TRUE, nullptr);
-        GstCaps* raw = gstreamer().gst_caps_new_simple(
-            "video/x-raw", "width", G_TYPE_INT, kTestSourceWidth, "height", G_TYPE_INT, kTestSourceHeight, "framerate",
-            gstreamer().gst_fraction_get_type(), 30, 1, nullptr
-        );
-        g_object_set(caps, "caps", raw, nullptr);
-        gstreamer().gst_caps_unref(raw);
-      }
-      return std::vector<GstElement*>{src, caps};
-    });
-    return m_state == State::Recording ? std::string{} : std::string("the recording pipeline did not start");
-  }
-
-  m_deadline = std::chrono::steady_clock::now() + kStartTimeout;
-  try {
-    watchPortalOwner();
-    m_portal = sdbus::createProxy(m_bus.connection(), kPortalBusName, kPortalPath);
-    portalRequest(
-        "CreateSession",
-        [this](std::uint32_t response, const Results& results) {
-          const auto handle = results.find("session_handle");
-          if (response != 0 || handle == results.end()) {
-            finish(response == kResponseCancelled ? "" : "the portal refused a session");
-            return;
-          }
-          m_sessionHandle = handle->second.get<std::string>();
-          selectSources();
-        },
-        [this](sdbus::IProxy& portal, Results options) {
-          options["session_handle_token"] = sdbus::Variant{std::format("andromeda_rec{}", m_session.ticket().id)};
-          portal.callMethodAsync("CreateSession")
-              .onInterface(kScreenCast)
-              .withArguments(options)
-              .uponReplyInvoke([this, seq = m_session.ticket()](std::optional<sdbus::Error> error, sdbus::ObjectPath /*request*/) {
-                if (error.has_value() && m_state == State::Starting && m_session.current(seq)) {
-                  finish(error->what());
-                }
-              });
-        }
-    );
-  } catch (const sdbus::Error& e) {
-    finish(e.what());
-    return e.what();
-  }
-  return {};
+  recording::Options options;
+  options.sound.computer = true;
+  return region.has_value() ? start(capture_session::AreaTarget{*region}, options)
+                            : start(capture_session::ScreenTarget{}, options);
 }
 
-void ScreenRecorder::portalRequest(
-    const std::string& method, std::function<void(std::uint32_t, const Results&)> onResponse,
-    std::function<void(sdbus::IProxy&, Results)> call
-) {
-  m_session.advance();
-  const LatestRequest::Ticket seq = m_session.ticket();
-  const std::string token = std::format("andromeda_rec{}", seq.id);
-  std::string sender = m_bus.connection().getUniqueName().substr(1);
-  std::ranges::replace(sender, '.', '_');
-  // Subscribed before the call, so a fast Response is never missed.
-  m_request = sdbus::createProxy(
-      m_bus.connection(), kPortalBusName,
-      sdbus::ObjectPath{std::format("/org/freedesktop/portal/desktop/request/{}/{}", sender, token)}
-  );
-  m_request->uponSignal("Response")
-      .onInterface(kRequest)
-      .call([this, onResponse, method, seq](std::uint32_t response, const Results& results) {
-        kLog.debug("{} answered {}", method, response);
-        // The request proxy is running this handler; replace it only once the handler has returned.
-        DeferredCall::callLaterIfAlive(m_alive, [this, onResponse, response, results, seq]() {
-          // A start that ended, or a newer request, makes this answer stale.
-          if (m_state == State::Starting && m_session.current(seq)) {
-            onResponse(response, results);
-          }
-        });
-      });
-  call(*m_portal, Results{{"handle_token", sdbus::Variant{token}}});
+std::optional<std::chrono::steady_clock::time_point> ScreenRecorder::recordingSince() const {
+  const auto* running = std::get_if<recording::Running>(&m_state.phase);
+  if (running == nullptr) {
+    return std::nullopt;
+  }
+  return std::chrono::steady_clock::time_point(running->since - running->recorded);
 }
 
-void ScreenRecorder::selectSources() {
-  portalRequest(
-      "SelectSources",
-      [this](std::uint32_t response, const Results& /*results*/) {
-        if (response != 0) {
-          finish(response == kResponseCancelled ? "" : "the portal refused the source selection");
-          return;
-        }
-        startCast();
-      },
-      [this](sdbus::IProxy& portal, Results options) {
-        options["types"] = sdbus::Variant{kSourceMonitor};
-        options["cursor_mode"] = sdbus::Variant{kCursorEmbedded};
-        options["persist_mode"] = sdbus::Variant{kPersistWhileRunning};
-        if (!m_restoreToken.empty()) {
-          options["restore_token"] = sdbus::Variant{m_restoreToken};
-        }
-        portal.callMethodAsync("SelectSources")
-            .onInterface(kScreenCast)
-            .withArguments(sdbus::ObjectPath{m_sessionHandle}, options)
-            .uponReplyInvoke([this, seq = m_session.ticket()](std::optional<sdbus::Error> error, sdbus::ObjectPath /*request*/) {
-              if (error.has_value() && m_state == State::Starting && m_session.current(seq)) {
-                finish(error->what());
-              }
-            });
-      }
-  );
-}
-
-void ScreenRecorder::startCast() {
-  portalRequest(
-      "Start",
-      [this](std::uint32_t response, const Results& results) {
-        if (response != 0) {
-          finish(response == kResponseCancelled ? "" : "the portal did not start the cast");
-          return;
-        }
-        if (const auto token = results.find("restore_token"); token != results.end()) {
-          m_restoreToken = token->second.get<std::string>();
-        }
-        const auto streams = results.find("streams");
-        if (streams == results.end()) {
-          finish("the portal returned no stream");
-          return;
-        }
-        const auto list = streams->second.get<std::vector<sdbus::Struct<std::uint32_t, Results>>>();
-        if (list.empty()) {
-          finish("the portal returned no stream");
-          return;
-        }
-        const Results& properties = std::get<1>(list.front());
-        m_crop.stream = {};
-        if (const auto size = properties.find("size"); size != properties.end()) {
-          const auto [width, height] = size->second.get<sdbus::Struct<std::int32_t, std::int32_t>>();
-          m_crop.stream.width = width;
-          m_crop.stream.height = height;
-        }
-        if (const auto position = properties.find("position"); position != properties.end()) {
-          const auto [x, y] = position->second.get<sdbus::Struct<std::int32_t, std::int32_t>>();
-          m_crop.stream.x = x;
-          m_crop.stream.y = y;
-        }
-        try {
-          m_portal->callMethodAsync("OpenPipeWireRemote")
-              .onInterface(kScreenCast)
-              .withArguments(sdbus::ObjectPath{m_sessionHandle}, Results{})
-              .uponReplyInvoke([this, seq = m_session.ticket(), node = std::get<0>(list.front())](
-                                   std::optional<sdbus::Error> error, sdbus::UnixFd fd
-                               ) {
-                if (m_state != State::Starting || !m_session.current(seq)) {
-                  return;
-                }
-                if (error.has_value()) {
-                  finish(error->what());
-                  return;
-                }
-                // pipewiresrc dups the fd when it opens (NULL->READY, inside startPipeline) and never closes ours.
-                startPipeline([&fd, node](const Make& make) {
-                  GstElement* src = make("pipewiresrc");
-                  if (src != nullptr) {
-                    const std::string path = std::to_string(node);
-                    g_object_set(
-                        src, "fd", fd.get(), "path", path.c_str(), "do-timestamp", TRUE, "keepalive-time", 1000,
-                        nullptr
-                    );
-                  }
-                  return std::vector<GstElement*>{src};
-                });
-              });
-        } catch (const sdbus::Error& e) {
-          finish(e.what());
+std::optional<recording::Source> ScreenRecorder::source() const {
+  const auto id = std::visit(
+      [](const auto& phase) -> std::optional<Id> {
+        if constexpr (requires { phase.id; }) {
+          return phase.id;
+        } else {
+          return std::nullopt;
         }
       },
-      [this](sdbus::IProxy& portal, Results options) {
-        portal.callMethodAsync("Start")
-            .onInterface(kScreenCast)
-            .withArguments(sdbus::ObjectPath{m_sessionHandle}, std::string{}, options)
-            .uponReplyInvoke([this, seq = m_session.ticket()](std::optional<sdbus::Error> error, sdbus::ObjectPath /*request*/) {
-              if (error.has_value() && m_state == State::Starting && m_session.current(seq)) {
-                finish(error->what());
-              }
-            });
-      }
+      m_state.phase
+  );
+  const auto work = id.has_value() ? m_work.find(*id) : m_work.end();
+  return work != m_work.end() ? std::optional(work->second.source) : std::nullopt;
+}
+
+std::optional<recording::Sound> ScreenRecorder::sound() const {
+  return std::visit(
+      [](const auto& phase) -> std::optional<recording::Sound> {
+        if constexpr (requires { phase.options; }) {
+          return phase.options.sound;
+        } else {
+          return std::nullopt;
+        }
+      },
+      m_state.phase
   );
 }
 
-void ScreenRecorder::startPipeline(const Source& source) {
-  if (m_region.has_value()) {
-    const int left = std::max(m_region->x, m_crop.stream.x);
-    const int top = std::max(m_region->y, m_crop.stream.y);
-    const int right = std::min(m_region->x + m_region->width, m_crop.stream.x + m_crop.stream.width);
-    const int bottom = std::min(m_region->y + m_region->height, m_crop.stream.y + m_crop.stream.height);
-    if (right - left < 2 || bottom - top < 2) {
-      finish("the region is not on the recorded display");
+// ---- what follows from it
+// --------------------------------------------------------------------------------------------
+
+void ScreenRecorder::handle(const recording::Event& event) {
+  recording::Transition next = recording::transition(m_state, event);
+  const bool changed = next.state != m_state;
+  m_state = std::move(next.state);
+  for (const recording::Effect& effect : next.effects) {
+    std::visit([this](const auto& e) { run(e); }, effect);
+  }
+  if (changed && m_changed) {
+    m_changed();
+  }
+}
+
+void ScreenRecorder::run(const recording::StartPipeline& effect) {
+  const Id id = effect.id;
+  if (!effect.options.leftOut.empty()) {
+    // The one place that asks for it. The compositor cannot do it yet, and a video that shows such a window is worse
+    // than none.
+    handle(recording::StartFailed{.id = id, .reason = i18n::tr("recording.leave-out-unavailable")});
+    return;
+  }
+  const std::string file = recordingPath();
+  if (const auto room = freeBytes(videosDir()); room.has_value() && *room < kDiskRoom) {
+    handle(recording::StartFailed{.id = id, .reason = i18n::tr("recording.disk-full")});
+    return;
+  }
+
+  Work& work = m_work[id];
+  work.source = effect.source;
+  if (auto* wanted = std::get_if<capture_session::ScreenTarget>(&work.source)) {
+    wanted->output = outputFor(effect.source);
+  }
+  work.deadline = now() + kStartTimeout;
+  const bool testSource =
+      std::getenv("ANDROMEDA_RECORD_TEST_SOURCE") != nullptr || std::getenv("NOCTALIA_RECORD_TEST_SOURCE") != nullptr;
+  if (testSource && !cropFor(effect.source, kTestScreen).has_value()) {
+    startPipeline(id, effect.source, {}, kTestScreen);
+    return;
+  }
+  auto proceed = [this, id, file, testSource, source = effect.source, options = effect.options]() mutable {
+    if (!m_work.contains(id)) {
       return;
     }
-    m_crop.region = {
-        .x = left - m_crop.stream.x, .y = top - m_crop.stream.y, .width = right - left, .height = bottom - top
-    };
-  }
-  m_path = recordingPath();
-  std::string error = launch(source, true);
-  const bool withAudio = error.empty();
-  if (!withAudio) {
-    kLog.warn("recording without audio: {}", error);
-    error = launch(source, false);
-  }
-  if (!error.empty()) {
-    finish(error);
-    return;
-  }
-  m_deadline.reset();
-  setState(State::Recording);
-  kLog.info("recording to {}{}", m_path, withAudio ? " with desktop audio" : "");
-  m_notifications.addInternal(
-      kShellNotificationAppName, withAudio ? "Recording started" : "Recording started without audio",
-      "Run screen-record-toggle again to stop and save"
-  );
-}
-
-std::string ScreenRecorder::launch(const Source& source, bool withAudio) {
-  GstElement* pipeline = gstreamer().gst_pipeline_new("recorder");
-  std::string missing;
-  const Make make = [&](const char* factory) -> GstElement* {
-    GstElement* element = gstreamer().gst_element_factory_make(factory, nullptr);
-    if (element == nullptr) {
-      if (missing.empty()) {
-        missing = factory;
-      }
-      return nullptr;
+    if (testSource) {
+      whenPrepared(id, [this, id, file, source] {
+        startPipeline(id, source, {.id = id, .file = file, .source = testPicture, .crop = {}}, kTestScreen);
+      });
+      return;
     }
-    gstreamer().gst_bin_add(GST_BIN_CAST(pipeline), element);
-    return element;
-  };
-  const auto capsFilter = [&](GstCaps* caps) {
-    GstElement* filter = make("capsfilter");
-    if (filter != nullptr) {
-      g_object_set(filter, "caps", caps, nullptr);
-    }
-    gstreamer().gst_caps_unref(caps);
-    return filter;
-  };
-  const auto nv12 = [](const char* feature) {
-    GstCaps* caps = gstreamer().gst_caps_new_simple("video/x-raw", "format", G_TYPE_STRING, "NV12", nullptr);
-    if (feature != nullptr) {
-      gstreamer().gst_caps_set_features(caps, 0, gstreamer().gst_caps_features_new_single_static_str(feature));
-    }
-    return caps;
-  };
-  const auto link = [](const std::vector<GstElement*>& chain) {
-    for (std::size_t i = 1; i < chain.size(); ++i) {
-      if (chain[i - 1] == nullptr || chain[i] == nullptr || !gstreamer().gst_element_link(chain[i - 1], chain[i])) {
-        return false;
-      }
-    }
-    return true;
-  };
-
-  std::vector<GstElement*> video = source(make);
-  if (m_region.has_value()) {
-    // A region is cut out of a system-memory copy: vapostproc ignores crop metadata on VA surfaces.
-    // Named at creation: a bin refuses to rename a child, and the caps probe finds the crop by this name.
-    GstElement* crop = gstreamer().gst_element_factory_make("videocrop", "crop");
-    if (crop != nullptr) {
-      gstreamer().gst_bin_add(GST_BIN_CAST(pipeline), crop);
-    } else if (missing.empty()) {
-      missing = "videocrop";
-    }
-    video.insert(video.end(), {make("queue"), make("vapostproc"), capsFilter(nv12(nullptr)), crop});
-  }
-  GstElement* mux = make("mp4mux");
-  GstElement* sink = make("filesink");
-  if (sink != nullptr) {
-    g_object_set(sink, "location", m_path.c_str(), nullptr);
-  }
-  video.insert(
-      video.end(),
-      {make("queue"), make("vapostproc"), capsFilter(nv12("memory:VAMemory")), make("vah264enc"), make("h264parse"),
-       make("queue"), mux, sink}
-  );
-  bool linked = link(video);
-  if (withAudio && linked) {
-    // The default output's monitor: what the user hears.
-    GstElement* src = make("pipewiresrc");
-    if (src != nullptr) {
-      GstStructure* props = gstreamer().gst_structure_new(
-          "props", "stream.capture.sink", G_TYPE_STRING, "true", "node.name", G_TYPE_STRING, "andromeda-recorder",
-          nullptr
-      );
-      g_object_set(src, "stream-properties", props, "do-timestamp", TRUE, nullptr);
-      gstreamer().gst_structure_free(props);
-    }
-    GstCaps* audioCaps =
-        gstreamer().gst_caps_new_simple("audio/x-raw", "rate", G_TYPE_INT, 48000, "channels", G_TYPE_INT, 2, nullptr);
-    linked = link(
-        {src, make("queue"), make("audioconvert"), make("audioresample"), capsFilter(audioCaps), make("fdkaacenc"),
-         make("queue"), mux}
-    );
-  }
-  if (!linked) {
-    gstreamer().gst_object_unref(pipeline);
-    return missing.empty() ? std::string("the recording pipeline cannot link") : "missing GStreamer element " + missing;
-  }
-  if (gstreamer().gst_element_set_state(pipeline, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE) {
-    gstreamer().gst_element_set_state(pipeline, GST_STATE_NULL);
-    gstreamer().gst_object_unref(pipeline);
-    return "the encoder did not start";
-  }
-  m_pipeline = pipeline;
-  if (GstElement* crop = gstreamer().gst_bin_get_by_name(GST_BIN_CAST(m_pipeline), "crop"); crop != nullptr) {
-    GstPad* pad = gstreamer().gst_element_get_static_pad(crop, "sink");
-    gstreamer().gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, onCropCaps, &m_crop, nullptr);
-    gstreamer().gst_object_unref(pad);
-    gstreamer().gst_object_unref(crop);
-  }
-  m_gstBus = gstreamer().gst_element_get_bus(m_pipeline);
-  GPollFD pollFd{};
-  gstreamer().gst_bus_get_pollfd(m_gstBus, &pollFd);
-  m_busFd = pollFd.fd;
-  return {};
-}
-
-void ScreenRecorder::finish(const std::string& error) {
-  const bool hadPipeline = m_pipeline != nullptr;
-  if (m_pipeline != nullptr) {
-    gstreamer().gst_element_set_state(m_pipeline, GST_STATE_NULL);
-    gstreamer().gst_object_unref(m_gstBus);
-    gstreamer().gst_object_unref(m_pipeline);
-    m_pipeline = nullptr;
-    m_gstBus = nullptr;
-    m_busFd = -1;
-  }
-  closePortalSession();
-  m_request.reset();
-  m_deadline.reset();
-  // Only end of stream finishes a recording without an error: asked for (Stopping) or because the source ended
-  // (Recording). Either way the muxer has written its index and the file is complete.
-  const bool saved = (m_state == State::Stopping || m_state == State::Recording) && error.empty();
-  setState(State::Idle);
-  if (saved) {
-    kLog.info("recording saved to {}", m_path);
-    m_notifications.addInternal(kShellNotificationAppName, "Recording saved", m_path);
-    return;
-  }
-  if (hadPipeline) {
-    // mp4mux writes its index only at end of stream: a stopped pipeline leaves an unplayable file.
-    andromeda::runFileOpAsync([path = m_path] {
-      std::error_code ec;
-      std::filesystem::remove(path, ec);
-      return !ec;
-    });
-  }
-  if (!error.empty()) {
-    kLog.warn("recording failed: {}", error);
-    m_notifications.addInternal(kShellNotificationAppName, "Recording failed", error);
-  }
-}
-
-void ScreenRecorder::watchPortalOwner() {
-  m_portalOwnerWatch = NameOwnerWatch::changes(
-      m_bus.connection(), kPortalBusName,
-      [this](const std::string& /*name*/, const std::string& /*oldOwner*/, const std::string& newOwner) {
-        // A gained owner is D-Bus activation; a lost owner forgets the session, so no Response comes.
-        if (!newOwner.empty()) {
-          return;
-        }
-        // finish() drops this match, so it runs after the handler returns.
-        DeferredCall::callLaterIfAlive(m_alive, [this]() {
-          if (m_state == State::Starting) {
-            finish("the portal stopped");
+    Work& active = m_work[id];
+    active.deadline = now() + kStartTimeout;
+    active.cast = std::make_unique<PortalCast>(m_bus);
+    const auto* window = std::get_if<capture_session::WindowTarget>(&source);
+    PortalCast::Done done =
+        [this, id, file, source,
+         gone = window != nullptr
+             ? recording::Ending::WindowClosed
+             : recording::Ending::ScreenRemoved](const std::expected<PortalCast::Stream, std::string>& stream) {
+          if (!stream.has_value()) {
+            handle(recording::StartFailed{.id = id, .reason = stream.error()});
+            return;
           }
-        });
+          const auto pictures = [&stream](const RecordingPipeline::Make& make) {
+            GstElement* src = make("pipewiresrc");
+            if (src != nullptr) {
+              const std::string path = std::to_string(stream->node);
+              g_object_set(src, "path", path.c_str(), "do-timestamp", TRUE, "keepalive-time", 1000, nullptr);
+              // Otherwise a recording of a closed window or an unplugged screen would go on with its last picture.
+              gstreamer().gst_util_set_object_arg(G_OBJECT(src), "on-disconnect", "eos");
+            }
+            return std::vector<GstElement*>{src};
+          };
+          startPipeline(
+              id, source, {.id = id, .file = file, .source = pictures, .crop = {}, .sourceGone = gone}, stream->screen
+          );
+        };
+    whenPrepared(id, [this, id, source, pointer = options.pointer, done = std::move(done)]() mutable {
+      PortalCast& cast = *m_work[id].cast;
+      if (const auto* target = std::get_if<capture_session::WindowTarget>(&source)) {
+        cast.open(*target, pointer, std::move(done));
+      } else {
+        cast.open(capture_session::ScreenTarget{.output = outputFor(source)}, pointer, std::move(done));
       }
-  );
-}
-
-void ScreenRecorder::closePortalSession() {
-  if (!m_sessionHandle.empty()) {
-    try {
-      sdbus::createProxy(m_bus.connection(), kPortalBusName, sdbus::ObjectPath{m_sessionHandle})
-          ->callMethod("Close")
-          .onInterface(kSession);
-    } catch (const sdbus::Error& e) {
-      kLog.debug("closing the portal session failed: {}", e.what());
-    }
-    m_sessionHandle.clear();
+    });
+  };
+  if (m_beforeStart) {
+    m_beforeStart(std::move(proceed));
+  } else {
+    proceed();
   }
 }
+
+std::string ScreenRecorder::outputFor(const recording::Source& source) const {
+  const WaylandOutput* chosen = nullptr;
+  if (const auto* area = std::get_if<capture_session::AreaTarget>(&source)) {
+    const LogicalRect& r = area->rect;
+    std::int64_t largest = 0;
+    for (const WaylandOutput& output : m_platform.outputs()) {
+      const std::int64_t width =
+          std::min(r.x + r.width, output.logicalX + output.logicalWidth) - std::max(r.x, output.logicalX);
+      const std::int64_t height =
+          std::min(r.y + r.height, output.logicalY + output.logicalHeight) - std::max(r.y, output.logicalY);
+      if (width > 0 && height > 0 && width * height > largest) {
+        largest = width * height;
+        chosen = &output;
+      }
+    }
+  } else if (
+      const auto* screen = std::get_if<capture_session::ScreenTarget>(&source);
+      screen != nullptr && !screen->output.empty()
+  ) {
+    return screen->output;
+  }
+  if (chosen == nullptr) {
+    chosen = m_platform.findOutputByWl(m_platform.preferredInteractiveOutput());
+  }
+  return chosen != nullptr ? chosen->connectorName : std::string{};
+}
+
+void ScreenRecorder::whenPrepared(Id id, std::function<void()> then) {
+  if (RecordingPipeline::prepared()) {
+    then();
+    return;
+  }
+  m_whenPrepared.emplace_back([this, id, then = std::move(then)] {
+    if (m_work.contains(id)) {
+      then();
+    }
+  });
+  if (m_preparing.joinable()) {
+    return;
+  }
+  m_preparing = std::thread([this, alive = std::weak_ptr<const void>(m_alive)] {
+    RecordingPipeline::prepare();
+    DeferredCall::callLaterIfAlive(alive, [this] {
+      m_preparing.join();
+      for (const auto& next : std::exchange(m_whenPrepared, {})) {
+        next();
+      }
+    });
+  });
+}
+
+void ScreenRecorder::startPipeline(
+    Id id, const recording::Source& source, RecordingPipeline::Setup setup, LogicalRect screen
+) {
+  const auto crop = cropFor(source, screen);
+  if (!crop.has_value()) {
+    kLog.warn("the region is not on the recorded display");
+    handle(recording::StartFailed{.id = id, .reason = i18n::tr("recording.outside-screen")});
+    return;
+  }
+  setup.crop = *crop;
+  const std::string file = setup.file;
+  Work& work = m_work[id];
+  work.pipeline = std::make_unique<RecordingPipeline>(std::move(setup));
+  // The first picture ends it.
+  work.deadline = now() + kEndTimeout;
+  if (const std::string error = work.pipeline->start(); !error.empty()) {
+    handle(recording::StartFailed{.id = id, .reason = error});
+    return;
+  }
+  kLog.info("recording to {}", file);
+}
+
+void ScreenRecorder::run(const recording::PausePipeline& effect) {
+  if (RecordingPipeline* running = pipeline(effect.id)) {
+    running->pause(effect.at);
+  }
+}
+
+void ScreenRecorder::run(const recording::ResumePipeline& effect) {
+  if (RecordingPipeline* running = pipeline(effect.id)) {
+    running->resume(effect.at);
+  }
+}
+
+// Comes once with the first picture, and with every switch after it.
+void ScreenRecorder::run(const recording::ApplySound& effect) {
+  Work& work = m_work[effect.id];
+  if (work.pipeline == nullptr) {
+    return;
+  }
+  work.deadline.reset();
+  work.pipeline->setSound(effect.sound);
+  kLog.info("microphone {}, computer's sound {}", effect.sound.microphone, effect.sound.computer);
+}
+
+void ScreenRecorder::run(const recording::EndFile& effect) {
+  if (RecordingPipeline* running = pipeline(effect.id)) {
+    m_work[effect.id].deadline = now() + kEndTimeout;
+    running->endFile(now());
+  }
+}
+
+void ScreenRecorder::run(const recording::DropPipeline& effect) {
+  auto work = m_work.extract(effect.id);
+  if (work.empty() || work.mapped().pipeline == nullptr || effect.keepFile) {
+    return;
+  }
+  const std::string file = work.mapped().pipeline->file();
+  work.mapped().pipeline.reset();
+  removeFile(file);
+}
+
+void ScreenRecorder::run(const recording::OfferTrim& effect) {
+  if (!m_trim || !m_trim(effect.file, effect.length)) {
+    tellSaved();
+  }
+}
+
+void ScreenRecorder::tellSaved() {
+  if (const auto untold = std::exchange(m_untold, std::nullopt); untold.has_value()) {
+    m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.saved"), untold->text);
+  }
+}
+
+void ScreenRecorder::run(const recording::StartExport& effect) {
+  if (m_untold.has_value() && m_untold->file == effect.file) {
+    m_exportUntold[effect.id] = std::move(m_untold->text);
+    m_untold.reset();
+  }
+  std::filesystem::path to = effect.file;
+  if (effect.format == recording::ExportFormat::Gif) {
+    to.replace_extension(".gif");
+  }
+  auto& saving = m_exports[effect.id];
+  saving = std::make_unique<RecordingExport>(RecordingExport::Setup{
+      .id = effect.id, .from = effect.file, .to = unused(to), .range = effect.range, .format = effect.format
+  });
+  if (const std::string error = saving->start(); !error.empty()) {
+    handle(recording::ExportFailed{.id = effect.id, .reason = error});
+  }
+}
+
+void ScreenRecorder::run(const recording::StopExport& effect) {
+  m_exportUntold.erase(effect.id);
+  if (auto saving = m_exports.extract(effect.id); !saving.empty()) {
+    const std::string file = saving.mapped()->file();
+    saving.mapped().reset();
+    removeFile(file);
+  }
+}
+
+void ScreenRecorder::run(const recording::TellExport& effect) {
+  if (!effect.file.empty()) {
+    m_exportUntold.erase(effect.id);
+    m_exports.erase(effect.id);
+    kLog.info("part of a recording saved to {}", effect.file);
+    m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.saved"), effect.file);
+    return;
+  }
+  const auto fullSaved = m_exportUntold.extract(effect.id);
+  run(recording::StopExport{effect.id});
+  kLog.warn("saving a part of a recording failed: {}", effect.reason);
+  m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.export-failed"), effect.reason);
+  if (!fullSaved.empty()) {
+    m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.saved"), fullSaved.mapped());
+  }
+}
+
+void ScreenRecorder::run(const recording::TellUser& effect) {
+  if (const auto* saved = std::get_if<recording::Saved>(&effect.outcome)) {
+    bool opus = false;
+    if (const RecordingPipeline* done = pipeline(saved->id); done != nullptr) {
+      opus = done->opusSound();
+      if (done->droppedPictures() > 0) {
+        kLog.warn("{} pictures were left out: the encoder was late", done->droppedPictures());
+      }
+    }
+    m_work.erase(saved->id);
+    if (!saved->reason.empty()) {
+      kLog.warn("the recording ended early: {}", saved->reason);
+    }
+    kLog.info("recording saved to {}", saved->file);
+    m_untold = Untold{
+        .file = saved->file,
+        .text = opus ? i18n::tr("recording.saved-opus", "file", saved->file) : saved->file,
+    };
+    // After Stop the offer to shorten it follows.
+    if (saved->ending != recording::Ending::Stopped) {
+      tellSaved();
+    }
+    return;
+  }
+  const auto& failed = std::get<recording::Failed>(effect.outcome);
+  m_work.erase(failed.id);
+  // Without a reason it was cancelled.
+  if (!failed.reason.empty()) {
+    kLog.warn("recording failed: {}", failed.reason);
+    const bool sourceGone =
+        failed.ending == recording::Ending::WindowClosed || failed.ending == recording::Ending::ScreenRemoved;
+    const std::string text = sourceGone                ? i18n::tr("recording.source-gone")
+        : failed.ending == recording::Ending::DiskFull ? i18n::tr("recording.disk-full")
+                                                       : failed.reason;
+    m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.failed"), text);
+  }
+}
+
+void ScreenRecorder::run(const recording::TellSoundLost& effect) {
+  kLog.warn("recording without {}: {}", names(effect.sound), effect.reason);
+}
+
+RecordingPipeline* ScreenRecorder::pipeline(Id id) const {
+  const auto work = m_work.find(id);
+  return work != m_work.end() ? work->second.pipeline.get() : nullptr;
+}
+
+// ---- event loop
+// ------------------------------------------------------------------------------------------------------
 
 int ScreenRecorder::pollTimeoutMs() const {
-  if (!m_deadline.has_value()) {
+  std::optional<Time> next;
+  const auto by = [&](Time at) { next = std::min(next.value_or(at), at); };
+  for (const auto& [id, work] : m_work) {
+    if (work.deadline.has_value()) {
+      by(*work.deadline);
+    }
+  }
+  if (std::holds_alternative<recording::Running>(m_state.phase)) {
+    by(m_nextDiskCheck);
+  }
+  if (!next.has_value()) {
     return -1;
   }
-  const auto remaining =
-      std::chrono::ceil<std::chrono::milliseconds>(*m_deadline - std::chrono::steady_clock::now()).count();
-  return static_cast<int>(std::max<std::int64_t>(0, remaining));
+  const auto left = std::chrono::ceil<std::chrono::milliseconds>(*next - now()).count();
+  return static_cast<int>(std::max<std::int64_t>(0, left));
 }
 
 void ScreenRecorder::doAddPollFds(std::vector<pollfd>& fds) {
-  if (m_busFd >= 0) {
-    fds.push_back({.fd = m_busFd, .events = POLLIN, .revents = 0});
+  for (const auto& [id, work] : m_work) {
+    if (work.pipeline != nullptr && work.pipeline->pollFd() >= 0) {
+      fds.push_back({.fd = work.pipeline->pollFd(), .events = POLLIN, .revents = 0});
+    }
+  }
+  for (const auto& [id, saving] : m_exports) {
+    if (saving->pollFd() >= 0) {
+      fds.push_back({.fd = saving->pollFd(), .events = POLLIN, .revents = 0});
+    }
   }
 }
 
 void ScreenRecorder::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*startIdx*/) {
-  if (m_deadline.has_value() && std::chrono::steady_clock::now() >= *m_deadline) {
-    finish(
-        m_state == State::Starting ? "the portal did not answer"
-                                   : "the encoder did not finish in time; the file may be incomplete"
-    );
-    return;
+  // An event may end a recording and take its pipeline away, so they are collected first.
+  std::vector<recording::Event> events;
+  for (auto& [id, work] : m_work) {
+    if (work.pipeline != nullptr) {
+      std::ranges::move(work.pipeline->dispatch(), std::back_inserter(events));
+    }
   }
-  while (m_gstBus != nullptr) {
-    GstMessage* message = gstreamer().gst_bus_pop(m_gstBus);
-    if (message == nullptr) {
-      return;
-    }
-    if (GST_MESSAGE_TYPE(message) == GST_MESSAGE_EOS) {
-      gstreamer().gst_message_unref(message);
-      finish({});
-      return;
-    }
-    if (GST_MESSAGE_TYPE(message) == GST_MESSAGE_ERROR) {
-      GError* error = nullptr;
-      gstreamer().gst_message_parse_error(message, &error, nullptr);
-      const std::string text = error != nullptr ? error->message : "pipeline error";
-      g_clear_error(&error);
-      gstreamer().gst_message_unref(message);
-      finish(text);
-      return;
-    }
-    gstreamer().gst_message_unref(message);
+  for (auto& [id, saving] : m_exports) {
+    std::ranges::move(saving->dispatch(), std::back_inserter(events));
   }
+  const Time time = now();
+  for (auto& [id, work] : m_work) {
+    if (!work.deadline.has_value() || time < *work.deadline) {
+      continue;
+    }
+    work.deadline.reset();
+    if (std::ranges::contains(m_state.finishing, id, &recording::Finishing::id)) {
+      events.emplace_back(recording::EndTooLate{.id = id, .file = work.pipeline->file()});
+    } else {
+      const char* reason = work.pipeline != nullptr ? "no picture came" : "the portal did not answer";
+      events.emplace_back(recording::StartFailed{.id = id, .reason = reason});
+    }
+  }
+  for (const recording::Event& event : events) {
+    handle(event);
+  }
+  checkDisk(time);
 }
 
-void ScreenRecorder::setState(State state) {
-  const bool wasActive = active();
-  m_state = state;
-  if (state != State::Starting) {
-    m_portalOwnerWatch = {};
+void ScreenRecorder::checkDisk(Time time) {
+  if (!std::holds_alternative<recording::Running>(m_state.phase) || time < m_nextDiskCheck) {
+    return;
   }
-  if (state == State::Recording) {
-    m_since = std::chrono::steady_clock::now();
-  } else if (state == State::Idle) {
-    m_since.reset();
-  }
-  if ((wasActive != active() || state == State::Recording) && m_activeCallback) {
-    m_activeCallback();
+  m_nextDiskCheck = time + kDiskEvery;
+  if (const auto room = freeBytes(videosDir()); room.has_value() && *room < kDiskRoom) {
+    kLog.warn("the disk is almost full: the recording ends");
+    handle(recording::DiskLow{now()});
   }
 }

@@ -420,7 +420,9 @@ namespace xdpu {
       object
           ->addVTable(
               sdbus::registerMethod("Close").implementedAs([this]() {
-                requirePortalFrontend(object->getConnection());
+                if (object->getCurrentlyProcessedMessage().getSender() != this->owner) {
+                  requirePortalFrontend(object->getConnection());
+                }
                 close(false);
               }),
               sdbus::registerSignal("Closed").withParameters(),

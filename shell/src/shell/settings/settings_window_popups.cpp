@@ -291,6 +291,7 @@ void SettingsWindow::openActionsMenu() {
           .entries = std::move(entries),
           .minMenuWidth = 220.0F * scale,
           .maxMenuWidth = Style::menuAutoMaxWidth * scale,
+          .contentScale = scale,
           .maxVisible = 8,
           .anchor =
               PopupAnchorRect{
@@ -505,7 +506,6 @@ void SettingsWindow::openMonitorOverrideCreateDialog(std::optional<std::string> 
     m_editorSheetModal->initialize(m_modalHost, [this] { dismissOpenSelectDropdown(); });
   }
 
-  const float scale = uiScale();
   const std::vector<settings::SelectOption> outputs = availableOutputs();
 
   std::vector<std::string> existingMatches;
@@ -530,7 +530,7 @@ void SettingsWindow::openMonitorOverrideCreateDialog(std::optional<std::string> 
     *matchState = outputs.front().value;
   }
 
-  auto populate = [this, scale, outputs, existingMatches, barName, matchState](Flex& body) {
+  auto populate = [this, outputs, existingMatches, barName, matchState](Flex& body, float scale) {
     // Derive the selected segment and whether the free-text input is shown from the current value.
     // A detected connector match selects its segment and hides the input; anything else (an empty or
     // free-text value) selects the trailing "Custom" segment and shows the input.
@@ -686,7 +686,6 @@ void SettingsWindow::openMonitorOverrideCreateDialog(std::optional<std::string> 
       settings::SettingsSheetRequest{
           .sheetTitle = i18n::tr("settings.entities.monitor-override.new-title"),
           .populateSheetBody = std::move(populate),
-          .scale = scale,
       }
   );
 }
@@ -716,7 +715,6 @@ void SettingsWindow::openSessionActionEntryEditor(std::size_t index) {
     m_editorSheetModal = std::make_unique<settings::SettingsSheetModal>();
     m_editorSheetModal->initialize(m_modalHost, [this] { dismissOpenSelectDropdown(); });
   }
-  const float scale = uiScale();
   const BarConfig* selectedBar = settings::findBar(cfg, m_selectedBarName);
   const BarMonitorOverride* selectedMonitorOverride = nullptr;
   if (selectedBar != nullptr && !m_selectedMonitorOverride.empty()) {
@@ -776,10 +774,10 @@ void SettingsWindow::openSessionActionEntryEditor(std::size_t index) {
           .sheetTitle = sheetTitle,
           .removeAction = removeRow,
           .populateSheetBody =
-              [ctx, rowState, persist](Flex& body) mutable {
+              [ctx, rowState, persist](Flex& body, float scale) mutable {
+                ctx.scale = scale;
                 settings::buildSessionActionEntryDetailContent(body, ctx, *rowState, persist);
               },
-          .scale = scale,
       }
   );
 }
@@ -813,7 +811,6 @@ void SettingsWindow::openNotificationFilterEntryEditor(std::size_t index) {
     m_editorSheetModal = std::make_unique<settings::SettingsSheetModal>();
     m_editorSheetModal->initialize(m_modalHost, [this] { dismissOpenSelectDropdown(); });
   }
-  const float scale = uiScale();
   const BarConfig* selectedBar = settings::findBar(cfg, m_selectedBarName);
   const BarMonitorOverride* selectedMonitorOverride = nullptr;
   if (selectedBar != nullptr && !m_selectedMonitorOverride.empty()) {
@@ -877,10 +874,10 @@ void SettingsWindow::openNotificationFilterEntryEditor(std::size_t index) {
           .sheetTitle = settings::notification_apps::title(*desktopEntriesSnapshot(), *rowState),
           .removeAction = removeRow,
           .populateSheetBody =
-              [ctx, rowState, persist](Flex& body) mutable {
+              [ctx, rowState, persist](Flex& body, float scale) mutable {
+                ctx.scale = scale;
                 settings::buildNotificationFilterEntryDetailContent(body, ctx, *rowState, persist);
               },
-          .scale = scale,
       }
   );
 }
@@ -950,7 +947,6 @@ void SettingsWindow::openCalendarAccountEditor(std::optional<std::string> accoun
     m_editorSheetModal->initialize(m_modalHost, [this] { dismissOpenSelectDropdown(); });
   }
 
-  const float scale = uiScale();
   const std::string title = draft->creating ? i18n::tr("settings.calendar-accounts.add-title")
                                             : i18n::tr("settings.calendar-accounts.edit-title");
 
@@ -985,7 +981,7 @@ void SettingsWindow::openCalendarAccountEditor(std::optional<std::string> accoun
     };
   }
 
-  auto populateSheetBody = [this, draft, scale](Flex& body) mutable {
+  auto populateSheetBody = [this, draft](Flex& body, float scale) mutable {
     if (m_config != nullptr && m_config->config().shell.offlineMode) {
       body.addChild(
           settings::makeOfflineModeNotice(scale, i18n::tr("settings.window.offline-mode-notice.calendar-account"))
@@ -1616,7 +1612,6 @@ void SettingsWindow::openCalendarAccountEditor(std::optional<std::string> accoun
           .sheetTitle = title,
           .removeAction = removeAccount,
           .populateSheetBody = std::move(populateSheetBody),
-          .scale = scale,
       }
   );
 }
@@ -1648,7 +1643,6 @@ void SettingsWindow::openBarWidgetEditorSheet(
   }
 
   const Config& cfg = m_config->config();
-  const float scale = uiScale();
   const BarConfig* selectedBar = settings::findBar(cfg, m_selectedBarName);
   const BarMonitorOverride* selectedMonitorOverride = nullptr;
   if (selectedBar != nullptr && !m_selectedMonitorOverride.empty()) {
@@ -1683,14 +1677,16 @@ void SettingsWindow::openBarWidgetEditorSheet(
         }
       };
 
-  m_editorSheetFactory = std::make_unique<settings::SettingsControlFactory>(sctx);
-
   m_editorSheetModal->open(
       settings::SettingsSheetRequest{
           .sheetTitle = std::move(title),
           .removeAction = std::move(removeAction),
-          .populateSheetBody = std::move(populate),
-          .scale = scale,
+          // The factory the bodies build with holds the scale of its context.
+          .populateSheetBody = [this, sctx, populate = std::move(populate)](Flex& body, float scale) mutable {
+            sctx.scale = scale;
+            m_editorSheetFactory = std::make_unique<settings::SettingsControlFactory>(sctx);
+            populate(body);
+          },
       }
   );
 }
@@ -2221,7 +2217,7 @@ void SettingsWindow::openPluginStore() {
           settings::SettingsSheetRequest{
               .sheetTitle = i18n::tr("settings.plugins.store.title"),
               .removeAction = nullptr,
-              .createLeadingAction = [storeContent, scale] -> std::unique_ptr<Node> {
+              .createLeadingAction = [storeContent](float scale) -> std::unique_ptr<Node> {
                 if (!storeContent->isDetailView()) {
                   return nullptr;
                 }
@@ -2237,7 +2233,7 @@ void SettingsWindow::openPluginStore() {
                     .onClick = [storeContent] { storeContent->closeDetail(); },
                 });
               },
-              .createHeaderAction = [this, storeContent, scale] -> std::unique_ptr<Node> {
+              .createHeaderAction = [this, storeContent](float scale) -> std::unique_ptr<Node> {
                 const auto pageUrl = storeContent->detailPageUrl();
                 const auto sourceUrl = storeContent->detailSourceUrl();
                 if (!pageUrl.has_value() && !sourceUrl.has_value()) {
@@ -2277,10 +2273,11 @@ void SettingsWindow::openPluginStore() {
                 return actions;
               },
               .populateSheetBody =
-                  [storeContent, this, scale](Flex& body) {
+                  [storeContent, this](Flex& body, float scale) {
                     if (m_renderContext == nullptr) {
                       return;
                     }
+                    storeContent->setScale(scale);
                     if (m_config != nullptr && m_config->config().shell.offlineMode) {
                       body.addChild(
                           settings::makeOfflineModeNotice(
@@ -2290,7 +2287,6 @@ void SettingsWindow::openPluginStore() {
                     }
                     storeContent->populateBody(body, m_surface->renderTarget().renderer());
                   },
-              .scale = scale,
               .minWidth = 800.0F,
               .maxWidth = 1100.0F,
               .parentFraction = 0.85F,

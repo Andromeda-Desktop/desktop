@@ -1,4 +1,6 @@
 #include "check.h"
+#include "config/fields.h"
+#include "config/keybind_parse.h"
 #include "config/managed_settings.h"
 #include "config/overrides.h"
 #include "config/resolve.h"
@@ -3965,6 +3967,126 @@ lid_open = "notify-send awake"
   CHECK(store.diagnostics().empty());
 }
 
+// `Mod+J` and `Super+J` are one chord where Mod is Super, in whichever layer either is written.
+ANDROMEDA_TEST(aUsersChordWinsUnderEitherSpellingOfTheModKey) {
+  using andromeda::ModifierKey;
+  const auto commandsOnJ = [](std::string_view shipped, std::string_view user, ModifierKey mod) {
+    andromeda::Config config;
+    config.general.modKey = mod;
+    andromeda::readShippedKeybinds(toml::parse(shipped), config);
+    andromeda::readShippedKeybinds(toml::parse(user), config);
+    std::string commands;
+    for (const auto& bind : config.keybinds) {
+      const auto* spawn = andromeda::payloadIf<andromeda::SpawnArg>(bind);
+      if (bind.keysym == XKB_KEY_j && spawn != nullptr) {
+        commands += spawn->command + ";";
+      }
+    }
+    return commands;
+  };
+  constexpr std::string_view kMod = "[keybinds]\n'Mod+J' = 'spawn:shipped'\n";
+  constexpr std::string_view kSuper = "[keybinds]\n'Super+J' = 'spawn:shipped'\n";
+
+  CHECK_EQ(commandsOnJ(kMod, "[keybinds]\n'Super+J' = 'spawn:user'\n", ModifierKey::Super), "user;");
+  CHECK_EQ(commandsOnJ(kSuper, "[keybinds]\n'Mod+J' = 'spawn:user'\n", ModifierKey::Super), "user;");
+  CHECK_EQ(commandsOnJ(kMod, "[keybinds]\n'Super+J' = 'none'\n", ModifierKey::Super), "");
+  CHECK_EQ(commandsOnJ(kMod, "[keybinds]\n'Alt+J' = 'spawn:user'\n", ModifierKey::Super), "shipped;user;");
+  CHECK_EQ(commandsOnJ(kMod, "[keybinds]\n'Alt+J' = 'spawn:user'\n", ModifierKey::Alt), "user;");
+  CHECK_EQ(commandsOnJ(kMod, "[keybinds]\n'Super+J' = 'spawn:user'\n", ModifierKey::Alt), "shipped;user;");
+}
+
+// The include merge and the settings overlay read `general.mod_key` before the config is parsed.
+ANDROMEDA_TEST(aLaterFilesChordReplacesOneSpelledWithTheModKey) {
+  const TempConfig file;
+  const auto settingsPath = andromeda::managedSettingsFile(file.path());
+  ConfigStore& store = andromeda::configStore();
+  store.setRootPath(file.path(), true);
+  const auto spawns = [&](std::string_view command) {
+    return std::ranges::any_of(store.config().keybinds, [command](const auto& bind) {
+      const auto* spawn = andromeda::payloadIf<andromeda::SpawnArg>(bind);
+      return spawn != nullptr && spawn->command == command;
+    });
+  };
+
+  file.writeInclude("[keybinds]\n\"Mod+J\" = \"spawn:included\"\n");
+  file.write(
+      "[include]\nfiles = [\"" + file.includeName() + "\"]\n[general]\nmod_key = \"Alt\"\n"
+      "[keybinds]\n\"Alt+J\" = \"spawn:own\"\n\"Super+T\" = \"spawn:old-terminal\"\n"
+  );
+  CHECK(store.reload().success);
+  CHECK(spawns("own"));
+  CHECK(!spawns("included"));
+
+  std::ofstream(settingsPath) << "[keybinds]\n'Alt+j' = 'spawn:saved'\n'Super+t' = 'spawn:new-terminal'\n";
+  const bool saved = store.reload().success;
+  std::ofstream(settingsPath) << "[keybinds]\n'Mod+j' = 'spawn:saved-mod'\n";
+  const bool respelled = saved && spawns("saved") && spawns("new-terminal") && !spawns("old-terminal")
+      && store.reload().success;
+  std::filesystem::remove(settingsPath);
+  CHECK(respelled);
+  CHECK(spawns("saved-mod"));
+  CHECK(!spawns("own"));
+  CHECK(!containsDiagnostic(store, "duplicate keybind"));
+}
+
+// The starter file wrote its lines as `Mod+…`, so only that spelling is a copy of one.
+ANDROMEDA_TEST(aRetiredLineSpelledWithSuperIsTheUsersOwn) {
+  const TempConfig file;
+  ConfigStore& store = andromeda::configStore();
+  store.setRootPath(file.path(), true);
+  store.setLayeredKeybinds(true);
+  const auto actionsOnJ = [&](std::string_view line) {
+    andromeda::Config config;
+    config.general.modKey = andromeda::ModifierKey::Super;
+    andromeda::readShippedKeybinds(toml::parse("[keybinds]\n'Mod+J' = 'spawn:shipped'\n"), config);
+    file.write(std::format("[keybinds]\n{}\n", line));
+    andromeda::readShippedKeybinds(toml::parse_file(file.path().string()), config);
+    std::string actions;
+    for (const auto& bind : config.keybinds) {
+      actions += andromeda::formatAction(bind) + ";";
+    }
+    return actions;
+  };
+  const std::string copied = actionsOnJ("'Mod+J' = 'window-focus-down'");
+  const std::string own = actionsOnJ("'Super+J' = 'window-focus-down'");
+  store.setLayeredKeybinds(false);
+
+  CHECK_EQ(copied, "spawn:shipped;");
+  CHECK_EQ(own, "window-focus-down;");
+}
+
+// The packaged shortcut takes the built-in Mod+J, and a user's own binding of those keys takes it back.
+ANDROMEDA_TEST(aUsersModJWinsOverThePackagedQuickCapture) {
+  ConfigStore& store = andromeda::configStore();
+  const auto shellCommandOfModJ = [&store]() -> std::string {
+    for (const auto& bind : store.config().keybinds) {
+      if (bind.useMod && bind.modifiers == 0 && bind.keysym == XKB_KEY_j) {
+        const auto* command = andromeda::payloadIf<andromeda::SpawnArg>(bind);
+        return command != nullptr ? command->command : "a window action";
+      }
+    }
+    return {};
+  };
+  store.setRootPath(ANDROMEDA_EXAMPLE_CONFIG, true);
+  CHECK(store.reload().success);
+  CHECK_EQ(shellCommandOfModJ(), "panel-toggle quick-capture");
+
+  const TempConfig file;
+  store.setRootPath(file.path(), true);
+  file.write(std::format(
+      "[include]\nfiles = [\"{}\"]\n[keybinds]\n\"Mod+J\" = \"spawn:my-jot\"\n", ANDROMEDA_EXAMPLE_CONFIG
+  ));
+  CHECK(store.reload().success);
+  CHECK_EQ(shellCommandOfModJ(), "my-jot");
+  CHECK_EQ(
+      std::ranges::count_if(
+          store.config().keybinds,
+          [](const auto& bind) { return bind.useMod && bind.modifiers == 0 && bind.keysym == XKB_KEY_j; }
+      ),
+      1
+  );
+}
+
 ANDROMEDA_TEST(packagedAnimationDefaultsMatchCompiledDefaults) {
   ConfigStore& store = andromeda::configStore();
   store.setRootPath(ANDROMEDA_EXAMPLE_CONFIG, true);
@@ -5500,6 +5622,116 @@ ANDROMEDA_TEST(activeDocumentReportsDefaultsAndOverrides) {
   CHECK(store.applyOverrides({}, false, errors).success);
 }
 
+ANDROMEDA_TEST(setupInUseReplacesOnlyWhatItNames) {
+  const TempConfigTree tree;
+  const ScopedEnvironment configHome("XDG_CONFIG_HOME", tree.path("user").string());
+  const ScopedEnvironment stateHome("XDG_STATE_HOME", tree.path("state").string());
+  tree.write(
+      "user/andromeda/config.toml",
+      "[layout]\ngap = 7\n[appearance]\nborder_width = 3\n[[window_rule]]\nopacity = 0.5\n[effects.preset.mine]\n"
+      "kind = \"screen\"\nshader = \"a\"\n"
+  );
+  ConfigStore& store = andromeda::configStore();
+  store.load(nullptr);
+  CHECK_EQ(store.config().layout.gap, 7);
+  CHECK_EQ(store.config().windowRules.size(), size_t{1});
+  const size_t before = store.diagnostics().size();
+
+  tree.write(
+      "state/andromeda/setups/1/compositor.toml",
+      "drop = [[\"layout\", \"gap\"], [\"window_rule\"], [\"effects\", \"preset\", \"mine\"]]\n"
+      "[settings.layout]\ngap = 11\n[[settings.window_rule]]\nopacity = 0.8\n[[settings.window_rule]]\nopacity = 0.9\n"
+  );
+  std::filesystem::create_directory_symlink("1", tree.path("state/andromeda/setups/current"));
+  CHECK(store.reload().success);
+  CHECK_EQ(store.config().layout.gap, 11);
+  CHECK_EQ(store.config().appearance.borderWidth, 3);
+  CHECK_EQ(store.config().windowRules.size(), size_t{2});
+  CHECK(!store.effective()["effects"]);
+  CHECK(store.diagnostics().size() <= before);
+
+  // The settings file holds what the user changed after the import, so it wins.
+  tree.write("user/andromeda/settings.toml", "# Written by Andromeda\n[layout]\ngap = 13\n");
+  CHECK(store.reload().success);
+  CHECK_EQ(store.config().layout.gap, 13);
+
+  // A damaged setup keeps the configuration in use.
+  tree.write("state/andromeda/setups/1/compositor.toml", "drop = [");
+  CHECK(!store.reload().success);
+  CHECK_EQ(store.config().layout.gap, 13);
+
+  // A config named on the command line is complete as it is.
+  const std::string explicitPath = tree.path("user/andromeda/config.toml").string();
+  std::filesystem::remove(tree.path("user/andromeda/settings.toml"));
+  store.load(explicitPath.c_str());
+  CHECK_EQ(store.config().layout.gap, 7);
+}
+
+ANDROMEDA_TEST(displayChangesAfterAnImportWinOverTheSetup) {
+  const TempConfigTree tree;
+  const ScopedEnvironment configHome("XDG_CONFIG_HOME", tree.path("user").string());
+  const ScopedEnvironment stateHome("XDG_STATE_HOME", tree.path("state").string());
+  tree.write("user/andromeda/config.toml", "include.files = [\"displays.toml\"]\n[output.DP-2]\nscale = 2.0\n");
+  tree.write("user/andromeda/displays.toml", "[output.DP-1]\nscale = 1.25\n[output.DP-2]\nscale = 1.5\n");
+  tree.write("state/andromeda/setups/current/compositor.toml", "drop = []\n[settings.output.DP-1]\nscale = 1.75\n");
+  ConfigStore& store = andromeda::configStore();
+  const auto scale = [&store](std::string_view name) {
+    return store.effective()["output"][name]["scale"].value_or(0.0);
+  };
+  store.load(nullptr);
+  CHECK_EQ(scale("DP-1"), 1.25);
+  CHECK_EQ(scale("DP-2"), 2.0);
+
+  // On trial the setup brings the text our own files will have.
+  tree.write("trial/compositor.toml", "drop = [[\"layout\", \"gap\"]]\n[settings.output.DP-1]\nscale = 1.75\n");
+  tree.write("trial/new/config/settings.toml", "[layout]\ngap = 21\n");
+  tree.write("user/andromeda/settings.toml", "[layout]\ngap = 13\n");
+  const ScopedEnvironment trial("ANDROMEDA_SETUP_DIR", tree.path("trial").string());
+  store.load(nullptr);
+  CHECK_EQ(scale("DP-1"), 1.75);
+  CHECK_EQ(store.config().layout.gap, 21);
+}
+
+ANDROMEDA_TEST(aSetupDropsAShortcutInEverySpelling) {
+  const TempConfigTree tree;
+  const ScopedEnvironment configHome("XDG_CONFIG_HOME", tree.path("user").string());
+  const ScopedEnvironment stateHome("XDG_STATE_HOME", tree.path("state").string());
+  tree.write(
+      "user/andromeda/config.toml",
+      "[keybinds]\n\"mod+shift+y\" = \"window-close\"\n\"Mod+u\" = \"window-close\"\n"
+  );
+  tree.write("state/andromeda/setups/current/compositor.toml", "drop = [[\"keybinds\", \"Mod+Shift+Y\"]]\n");
+  ConfigStore& store = andromeda::configStore();
+  store.load(nullptr);
+  const toml::table* binds = store.effective()["keybinds"].as_table();
+  CHECK(binds != nullptr && binds->size() == 1 && binds->contains("Mod+u"));
+}
+
+// `config export full` written to a file loads as the configuration it came from.
+ANDROMEDA_TEST(exportedDocumentLoadsAsTheSameConfig) {
+  namespace overrides = andromeda::configoverrides;
+  const TempConfig file;
+  file.write("[output.DP-1]\nscale = 1.5\n[layout]\ngap = 7\n[[window_rule]]\nopacity = 0.5\n[window_rule.match]\n"
+             "app_id = \"a.b\"\n[keybinds]\n\"Super+Q\" = \"window-close\"\n");
+  const std::string path = file.path().string();
+  ConfigStore& store = andromeda::configStore();
+  store.load(path.c_str());
+  const andromeda::Config before = store.config();
+  const nlohmann::json document = overrides::activeDocument(store.effective(), store.config());
+
+  std::ostringstream text;
+  text << overrides::toToml(document);
+  file.write(text.str());
+  store.load(path.c_str());
+  for (const auto& diagnostic : store.diagnostics()) {
+    andromeda::test::reportFailure(__FILE__, __LINE__, diagnostic.message);
+  }
+  // The file spells a color in 8-bit hex, so the colors compare through the document.
+  andromeda::Config after = store.config();
+  after.colors = before.colors;
+  CHECK(after == before);
+  CHECK(overrides::activeDocument(store.effective(), store.config()) == document);
+}
 
 ANDROMEDA_TEST(globalShortcutsTableReadsChordsAndReportsReload) {
   const TempConfig file;

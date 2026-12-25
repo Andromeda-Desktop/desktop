@@ -4,6 +4,8 @@ unit_tests = [
   ['qos-policy', ['unit/qos_policy.cpp'], []],
   ['action-grants', ['unit/action_grants.cpp'], []],
   ['action-trail', ['unit/action_trail.cpp'], []],
+  ['text-field-tap', ['unit/text_field_tap.cpp'], []],
+  ['keyboard-lift', ['unit/keyboard_lift.cpp'], []],
   ['settings-shortcut', ['unit/settings_shortcut.cpp'], []],
   ['qos-cpu-topology', ['unit/qos_cpu_topology.cpp'], []],
   ['qos-holds', ['unit/qos_holds.cpp'], []],
@@ -17,6 +19,7 @@ unit_tests = [
   ['snap-assist-mode', ['unit/snap_assist_mode.cpp'], []],
   ['slide-mode', ['unit/slide_mode.cpp'], []],
   ['view-visibility', ['unit/view_visibility.cpp'], []],
+  ['screen-freeze-phase', ['unit/screen_freeze_phase.cpp'], []],
   ['deferred-activation', ['unit/deferred_activation.cpp'], []],
   ['presence', ['unit/presence.cpp'], []],
   ['game-identity', ['unit/game_identity.cpp'], []],
@@ -61,8 +64,16 @@ unit_tests = [
   ['value-parse', ['unit/value_parse.cpp'], []],
   ['keybind-parse', ['unit/keybind_parse.cpp'], []],
   ['lid-state', ['unit/lid_state.cpp'], []],
+  ['hang-watch', ['unit/hang_watch.cpp'], [andromeda_core_dep]],
   ['output-enable-overrides', ['unit/output_enable_overrides.cpp'], []],
   ['modifier-tap', ['unit/modifier_tap.cpp'], []],
+  ['key-assist', ['unit/key_assist.cpp'], []],
+  ['hover-click', ['unit/hover_click.cpp'], []],
+  ['large-text', ['unit/large_text.cpp'], []],
+  ['dictation', ['unit/dictation.cpp'], []],
+  ['text-typing', ['unit/text_typing.cpp'], []],
+  ['screen-reader-rules', ['unit/screen_reader_rules.cpp'], []],
+  ['zoom-view', ['unit/zoom_view.cpp'], []],
   ['key-pipeline', ['unit/key_pipeline.cpp'], []],
   ['keyboard-layout', ['unit/keyboard_layout.cpp'], []],
   [
@@ -137,7 +148,12 @@ unit_tests = [
   ['config-section', ['unit/config_section.cpp'], []],
   ['config-change', ['unit/config_change.cpp'], []],
   ['settings-commits', ['unit/settings_commits.cpp'], []],
-  ['config-schema', ['unit/config_schema.cpp'], [andromeda_core_dep]],
+  [
+    'config-schema',
+    ['unit/config_schema.cpp'],
+    [andromeda_core_dep],
+    ['-DANDROMEDA_SETTINGS_SCOPES="' + meson.project_source_root() / 'protocols/settings-scopes.toml' + '"'],
+  ],
   [
     'config-load',
     ['unit/config_load.cpp'],
@@ -650,7 +666,7 @@ seat_log_client = executable(
     text_input_client_h,
     text_input_client_c,
   ],
-  dependencies: [wayland_client_dep],
+  dependencies: [wayland_client_dep, xkbcommon_dep],
 )
 
 # Harness helper that maps an X11 window, logs its keyboard events, and
@@ -762,7 +778,15 @@ output_power_client = executable(
 # Harness helper that drives dsk_output_manager_v1: prints mirror state and requests or clears mirrors.
 desktop_client = executable(
   'desktop-client',
-  ['harness/clients/desktop_client.cpp', desktop_client_h, desktop_server_c],
+  [
+    'harness/clients/desktop_client.cpp',
+    desktop_client_h,
+    desktop_server_c,
+    layer_shell_client_h,
+    layer_shell_client_c,
+    xdg_shell_client_h,
+    xdg_shell_client_c,
+  ],
   dependencies: [wayland_client_dep],
 )
 
@@ -797,6 +821,20 @@ capture_client = executable(
   dependencies: [wayland_client_dep, libdrm_dep, dependency('gbm'), cairo_dep],
 )
 
+# Harness helper that takes dsk_still_v1 captures and writes their buffers as PNGs.
+still_client = executable(
+  'still-client',
+  [
+    'harness/clients/still_client.cpp',
+    desktop_client_h, desktop_server_c,
+    layer_shell_client_h, layer_shell_client_c,
+    xdg_shell_client_c,
+    linux_dmabuf_client_h, linux_dmabuf_client_c,
+    background_effect_client_h, background_effect_client_c,
+  ],
+  dependencies: [wayland_client_dep, libdrm_dep, dependency('gbm'), cairo_dep],
+)
+
 # Uses real backend devices in an isolated compositor to verify physical consent.
 input_capture_compositor = executable(
   'input-capture-compositor',
@@ -821,6 +859,7 @@ harness_client_targets = [
   color_feedback_client,
   pixel_probe,
   capture_client,
+  still_client,
   pointer_client,
   pointer_modifiers_client,
   keyboard_keymap_client,

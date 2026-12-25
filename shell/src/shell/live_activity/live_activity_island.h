@@ -7,6 +7,7 @@
 #include "notification/notification.h"
 #include "shell/bar/center_island_space.h"
 #include "shell/chrome_leaving.h"
+#include "shell/focus/shell_focus.h"
 #include "shell/live_activity/island_banner_swap.h"
 #include "shell/live_activity/island_banner_swipe.h"
 #include "shell/live_activity/island_morph_driver.h"
@@ -63,7 +64,7 @@ struct wl_surface;
 
 // The center island of the top or bottom islands bar. At rest it is a pill in the bar row with the clock and the privacy
 // dots. A live activity grows it away from the bar edge, over windows, with a shadow and tint.
-class LiveActivityIsland {
+class LiveActivityIsland : public ShellFocusSurfaces {
 public:
   using VisibilityCallback = std::function<void(wl_output*, bool)>;
   using SpaceProvider = std::function<std::optional<CenterIslandSpace>(wl_output*)>;
@@ -118,9 +119,10 @@ public:
   void setExtraSources(HttpClient* http, std::function<PipeWireSpectrum*()> spectrum, CalendarService* calendar);
   // Date text at rest changes at midnight; the hover clock changes every minute.
   void onTimeTick();
-  // The island takes the OSD or the banner and returns true; false when the caller must show its own surface.
+  // Returns whether the island takes the OSD.
   [[nodiscard]] bool showOsd(const OsdContent& content);
   [[nodiscard]] bool osdVisible() const;
+  // Returns whether the island takes the banner.
   [[nodiscard]] bool showBanner(const Notification& notification, NotificationEvent event);
   // Where a banner's Copy code action puts a one-time code it found in the notification; none: no Copy action.
   void setClipboard(ClipboardService* clipboard) { m_clipboard = clipboard; }
@@ -133,8 +135,11 @@ public:
   // A banner shows, or waits under a card.
   [[nodiscard]] bool showsBanner() const noexcept { return m_banner.has_value(); }
   void setActivity(std::optional<LiveActivity> activity);
+  // New loudness for the activity that shows a level: moves its bars without another layout.
+  void setLevels(const std::array<float, 6>& levels);
   // Outputs that show a fullscreen window. There the island rests under the window and shows only a ringing call
-  // (LiveActivity::overFullscreen) or a critical banner; banners and OSDs that no output can show are dropped.
+  // (LiveActivity::overFullscreen), a critical banner or an accessibility OSD; banners and OSDs that no output can show
+  // are dropped.
   void setFullscreenOutputs(std::vector<wl_output*> outputs);
   // The lock screen editor is open: every face goes under it, so a banner never covers the editor's top bar.
   void setUnderEditor(bool underEditor);
@@ -156,6 +161,10 @@ public:
   // The banner's reply field takes the keys while the island surface has the keyboard focus.
   [[nodiscard]] bool ownsKeyboardSurface(wl_surface* surface) const;
   void onKeyboardEvent(const KeyboardEvent& event);
+  // Keyboard reach: the shown banner's buttons are one row, the shown activity's another.
+  [[nodiscard]] std::vector<Row> focusRows(wl_output* output) override;
+  void holdKeyboard(wl_surface* surface, LayerShellKeyboard mode) override;
+  void setRowsChangedCallback(std::function<void()> callback) { m_rowsChanged = std::move(callback); }
 
 private:
   struct Rect {
@@ -213,6 +222,13 @@ private:
     std::optional<DskSurfaceClient::Value> pillClip; // last clip sent to pillShape; nullopt = none yet
     bool cardWanted = false; // the shown face has a card beside the pill
     bool cardOpen = false;                           // cardShape has a clip, so it draws glass
+    // The cards of the waiting banners, nearest first; created before cardShape, so they draw under it.
+    struct PeekGlass {
+      std::unique_ptr<DskShapeClient> shape;
+      std::optional<DskSurfaceClient::Value> clip; // last target sent; nullopt = it draws no glass
+      bool out = false;
+    };
+    std::array<PeekGlass, 2> peekGlass;
     // Rest-face waveform drawn by the compositor as flat looping shapes; after `dsk`, so destroyed first.
     std::array<std::unique_ptr<DskShapeClient>, 3> barShape;
     std::optional<std::array<float, 6>> barShapeKey; // x, y, r, g, b, a of the looping bars; empty = client bars
@@ -255,9 +271,18 @@ private:
     Label* title = nullptr;
     Label* subtitle = nullptr;
     ProgressBar* progress = nullptr;
+    Button* textAction = nullptr;
     Button* action = nullptr;
     Button* third = nullptr;
     Button* secondary = nullptr;
+    Flex* transport = nullptr;
+    Button* speed = nullptr;
+    Button* back = nullptr;
+    Button* pause = nullptr;
+    Button* forward = nullptr;
+    Flex* speedBalance = nullptr; // as wide as the speed, so the controls sit in the middle
+    Flex* meter = nullptr;
+    std::array<Box*, 6> meterBar{};
     Image* hoverArt = nullptr;
     Node* hoverArtPlaceholder = nullptr;
     Label* hoverTitle = nullptr;
@@ -274,6 +299,7 @@ private:
     ProgressBar* hoverProgress = nullptr;
     Timer hoverTick; // moves it a pixel at a time
     Label* osdValue = nullptr;
+    Button* osdUndo = nullptr;
     Glyph* bannerGlyph = nullptr;
     Flex* bannerCircle = nullptr;
     Image* bannerImage = nullptr;
@@ -300,8 +326,9 @@ private:
     };
     std::array<BannerPeek, 2> bannerPeeks{};
     bool bannerHover = false;
-    // The pointer is over the island (rest area or close button), whatever face it shows.
+    // The pointer is over the island (its card or any button on it), whatever face it shows.
     bool pointerOver = false;
+    LayerShellKeyboard shellKeyboard = LayerShellKeyboard::None; // what keyboard reach asks of this surface
     bool bannerCloseOn = false; // the close button is shown or fading in
     IslandBannerSwap bannerSwap;
     AnimationManager::Id bannerSwapId = 0;
@@ -422,7 +449,13 @@ private:
     Instance* inst = nullptr;
     // The island surface has the keyboard; the field holds the banner only then.
     bool focused = false;
+    LayerShellKeyboard keyboard = LayerShellKeyboard::None; // what the field asks of its surface
   };
+  // Whose keyboard mode an island surface has; syncKeyboard alone writes it.
+  enum class KeyboardOwner : std::uint8_t { None, ReplyField, ShellFocus };
+  [[nodiscard]] KeyboardOwner keyboardOwner(const Instance& inst) const;
+  void syncKeyboard(Instance& inst);
+  void rowsChanged();
   void startReply(Instance& inst);
   void onKeyboardFocus(wl_surface* surface, bool entered);
   void sendReply(const std::string& text);
@@ -431,6 +464,10 @@ private:
   void syncReply();
   // The banner timeout pauses while the pointer is over the banner or the queue holds it.
   void syncBannerPause();
+  void startOsdTimer();
+  void syncOsdPause();
+  // Tells the activity whether a pointer or the keyboard is on its card.
+  void syncActivityHold();
   // True when the card must be filled with m_banner now; false while the text of the banner before it still leaves.
   bool syncBannerSwap(Instance& inst);
   // The card draws m_banner, so its buttons act on what the user reads.
@@ -466,6 +503,7 @@ private:
   // How many edges show behind the banner of this island, and their places under (over, on a bottom bar) its card.
   [[nodiscard]] std::size_t bannerPeekCount(const Instance& inst) const;
   void placeBannerPeeks(Instance& inst);
+  void syncPeekGlass(Instance& inst, std::size_t count);
   // `speed`: px/ms along the drag's axis.
   void startBannerSpring(Instance& inst, bool dismiss, float speed);
   void stepBannerSpring(Instance& inst, float deltaMs);
@@ -581,7 +619,6 @@ private:
   // (Dismissed) or hands it back with popupEnded. Call only while a banner shows; returns its id.
   std::uint32_t takeBanner();
   void syncVisibility();
-  [[nodiscard]] bool coversAllOutputs() const;
 
   WaylandConnection* m_wayland = nullptr;
   ConfigService* m_config = nullptr;
@@ -618,6 +655,7 @@ private:
   std::optional<BannerPause> m_bannerPausedFor;
   Reply m_reply;
   Timer m_replyTimer;
+  std::function<void()> m_rowsChanged;
   Signal<wl_surface*, bool>::ScopedConnection m_keyboardFocusConn;
   Queue m_queue;
   // Read-only views: only m_queue changes the OSD and the banners.
@@ -627,6 +665,8 @@ private:
   Timer m_callTimer;
   IconResolver m_iconResolver;
   std::unique_ptr<ContextMenuPopup> m_quietMenu;
+  void openSpeedMenu(Instance& inst);
+  static void placeLevels(Instance& inst, const std::array<float, 6>& levels);
   std::function<bool(const std::string&)> m_openApp;
   int m_notificationToken = -1;
   // Ids the island showed as a banner: their later updates never raise a toast.

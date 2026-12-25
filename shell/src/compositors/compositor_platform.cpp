@@ -341,6 +341,8 @@ wl_output* CompositorPlatform::outputForSurface(wl_surface* surface) const noexc
 
 FocusGrabService* CompositorPlatform::focusGrabService() const noexcept { return m_wayland.focusGrabService(); }
 
+bool CompositorPlatform::hasTouchScreen() const noexcept { return m_wayland.hasTouchScreen(); }
+
 bool CompositorPlatform::hasPointerPosition() const noexcept { return m_wayland.hasPointerPosition(); }
 
 wl_surface* CompositorPlatform::lastPointerSurface() const noexcept { return m_wayland.lastPointerSurface(); }
@@ -432,7 +434,9 @@ std::vector<std::string> CompositorPlatform::runningAppIds(wl_output* outputFilt
   if (compositors::isAndromeda() && hasExactWindowIdentity()) {
     std::vector<std::string> ids;
     for (const auto& window : m_workspaceMetadataBackend->workspaceWindows(connectorNameForOutput(outputFilter))) {
-      if (!window.appId.empty() && m_wayland.extHandleForIdentifier(window.windowId) != nullptr) {
+      if (!window.appId.empty()
+          && !std::ranges::contains(ids, window.appId)
+          && m_wayland.extHandleForIdentifier(window.windowId) != nullptr) {
         ids.push_back(window.appId);
       }
     }
@@ -1422,7 +1426,8 @@ std::vector<WindowProcess> CompositorPlatform::windowPids() const {
   }
   for (const auto& window : m_workspaceMetadataBackend->workspaceWindows()) {
     if (window.pid > 0) {
-      result.push_back({.pid = window.pid, .appId = window.appId, .notResponding = window.notResponding});
+      result.push_back({.pid = window.pid, .appId = window.appId, .notResponding = window.notResponding,
+                        .windowId = window.windowId});
     }
   }
   return result;

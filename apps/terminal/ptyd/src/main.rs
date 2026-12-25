@@ -35,7 +35,20 @@ fn lock_socket(path: &str) -> std::io::Result<Option<std::fs::File>> {
     }
 }
 
+/// Freed blocks of 1 MiB and more (output, snapshots) go back to the system at once. glibc otherwise raises that limit
+/// to the largest block freed so far, and its heap keeps them.
+#[cfg(target_env = "gnu")]
+fn unmap_large_blocks() {
+    // SAFETY: no other thread runs yet.
+    #[allow(unsafe_code)]
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 1 << 20);
+    }
+}
+
 fn main() {
+    #[cfg(target_env = "gnu")]
+    unmap_large_blocks();
     let mut args = std::env::args().skip(1);
     let mut socket = None;
     let mut config = Config::default();

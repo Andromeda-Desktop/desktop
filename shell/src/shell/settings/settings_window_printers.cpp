@@ -47,7 +47,6 @@ void SettingsWindow::openPrinterAddressSheet() {
   } else if (m_editorSheetModal->isOpen()) {
     m_editorSheetModal->close();
   }
-  const float sheetScale = uiScale();
   auto draft = std::make_shared<std::string>();
   // The probe may answer after this sheet closed; only onClosed owns the token, so it expires then.
   auto token = std::make_shared<char>();
@@ -80,7 +79,7 @@ void SettingsWindow::openPrinterAddressSheet() {
   m_editorSheetModal->open(settings::SettingsSheetRequest{
       .sheetTitle = i18n::tr("settings.printers.address-title"),
       .populateSheetBody =
-          [this, draft, submit, sheetScale](Flex& body) {
+          [this, draft, submit](Flex& body, float sheetScale) {
             body.addChild(ui::label({
                 .text = i18n::tr("settings.printers.address-hint"),
                 .fontSize = Tokens::typeFootnote.size * sheetScale,
@@ -107,9 +106,8 @@ void SettingsWindow::openPrinterAddressSheet() {
             ));
             body.addChild(std::move(actions));
           },
-      .scale = sheetScale,
-      .minWidth = 360.0F * sheetScale,
-      .maxWidth = 420.0F * sheetScale,
+      .minWidth = 360.0F,
+      .maxWidth = 420.0F,
       .onClosed = [token]() mutable { token.reset(); },
   });
 }

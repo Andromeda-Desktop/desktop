@@ -30,6 +30,7 @@ andromedafx_sources = files(
   'render/pixel_format.c',
   'render/fx_renderer/backdrop_probe.c',
   'render/fx_renderer/fx_framebuffer.c',
+  'render/fx_renderer/fx_magnified_window.c',
   'render/fx_renderer/fx_offscreen_buffers.c',
   'render/fx_renderer/fx_pass.c',
   'render/fx_renderer/fx_renderer.c',
@@ -43,6 +44,7 @@ andromedafx_sources = files(
   'render/fx_renderer/util.c',
   'types/fx/blur_data.c',
   'types/fx/clipped_region.c',
+  'types/format_view.c',
   'types/linux_drm_syncobj.c',
   'types/output/output.c',
   'types/scene/capture.c',
@@ -229,6 +231,20 @@ if build_tests
   )
   test('hdr-sdr-capture', andromedafx_hdr_capture_test, suite: 'andromedafx')
 
+  # What this renderer composites onto a PQ output, turned back into sRGB by the composer the shell uses.
+  andromedafx_sdr_pq_picture_test = executable(
+    'andromedafx-sdr-pq-picture-test',
+    'tests/sdr_pq_picture.c',
+    'tests/picture_compose_shim.cpp',
+    files('../../libdesk-ui/src/render/core/picture_compose.cpp'),
+    c_args: andromedafx_c_args,
+    dependencies: andromedafx_deps,
+    include_directories: [andromedafx_inc, andromedafx_internal_inc, include_directories('../../libdesk-ui/src')],
+    link_with: andromedafx_lib,
+    build_by_default: false,
+  )
+  test('sdr-pq-picture', andromedafx_sdr_pq_picture_test, suite: 'andromedafx')
+
   andromedafx_color_test = executable(
     'andromedafx-color-test',
     'tests/color.c',
@@ -240,10 +256,16 @@ if build_tests
   )
   foreach case_name : [
     'client-import-trim',
+    'yuv-matrices',
+    'wlroots-renderer-import',
+    'client-import-thread',
     'shm-slot-busy',
     'shm-slot-trim',
+    'shm-slot-pixels',
     'shm-slot-pool',
+    'scanout-released-buffer',
     'implicit-srgb-target',
+    'scene-picture-stays',
     'scene-unset-primaries',
     'scene-custom-color',
     'scene-custom-white',
@@ -259,6 +281,7 @@ if build_tests
     'optimized-blur-encoded-cache',
     'optimized-blur-size-change',
     'optimized-blur-copy-failure',
+    'optimized-blur-shared-source',
     'gamma22-to-srgb',
     'pq-roundtrip',
     'bt2020-to-srgb',
@@ -340,6 +363,7 @@ if build_tests
     'visible-in-box',
     'in-place',
     'damage-expansion',
+    'capture-exclusion',
     'capture-policy',
     'capture-policy-encoding',
     'capture-feedback',
@@ -361,11 +385,19 @@ if build_tests
     'blur-source-model',
     'blur-strength-model',
     'blur-strength-partial',
+    'blur-probe-grade',
+    'frame-buffers-restore',
+    'blur-source-copy-failure',
     'blur-backdrop-damage',
-    'blur-pending-flush',
+    'blur-settle',
+    'blur-settle-covered',
+    'blur-source-content',
+    'planes-model',
     'corner-split',
     'glass-split',
     'glass-split-full-corners',
+    'glass-with-content',
+    'glass-joins-window',
     'popup-blur-exact-corners',
     'glass-exact-whole-pixels',
     'glass-exact-fills-half-pixel-node',
@@ -375,12 +407,14 @@ if build_tests
     'glass-flare-across',
     'glass-turned-output-probe',
     'perspective-quad',
+    'box-shadow',
     'perspective-shadow',
     'glass-role-tone',
     'glass-role-edge',
     'glass-role-appear',
     'glass-role-partial',
     'glass-role-partial-flat',
+    'glass-outline-map',
     'blur-output-scale',
   ]
     test('effects-' + case_name, andromedafx_effects_test, args: case_name, suite: 'andromedafx')

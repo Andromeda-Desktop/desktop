@@ -117,6 +117,8 @@ public:
   void setOnPinch(PinchCallback callback) { m_onPinch = std::move(callback); }
   [[nodiscard]] bool handlesPinch() const noexcept { return static_cast<bool>(m_onPinch); }
 
+  [[nodiscard]] bool scrolls() const noexcept { return m_onAxis && m_acceptedScrollDirections != 0; }
+
   // Keyboard / focus
   void setFocusable(bool focusable);
   [[nodiscard]] bool focusable() const noexcept { return m_focusable; }
@@ -142,6 +144,13 @@ public:
     }
   }
   void setOnFocusLoss(VoidCallback callback);
+  // The focused area hears whether its window is the active one, at focus gain and at every change.
+  void setOnWindowActive(std::function<void(bool)> callback) { m_onWindowActive = std::move(callback); }
+  void dispatchWindowActive(bool active) {
+    if (m_onWindowActive) {
+      m_onWindowActive(active);
+    }
+  }
   void setTextInputClient(TextInputClient* client);
   [[nodiscard]] TextInputClient* textInputClient() const noexcept { return m_textInputClient; }
   // Keyboard-capturing controls (e.g. keybind recorder) keep focus after a pointer release.
@@ -276,6 +285,7 @@ private:
   VoidCallback m_onFocusVisibleChange;
   VoidCallback m_onFocusGain;
   VoidCallback m_onFocusLoss;
+  std::function<void(bool)> m_onWindowActive;
 
   std::optional<CursorShape> m_cursorShape;
   std::uint32_t m_acceptedButtons = buttonMask(BTN_LEFT);

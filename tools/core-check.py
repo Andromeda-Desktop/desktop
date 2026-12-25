@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALLOW = os.path.join(ROOT, "tools/core-check-allow.txt")
@@ -15,7 +16,8 @@ ALLOW = os.path.join(ROOT, "tools/core-check-allow.txt")
 STAGED = "--staged" in sys.argv
 CPP = (".c", ".cc", ".cpp", ".h", ".hpp")
 CPP_DIRS = ("compositor/src/", "shell/src/", "libdesk-ui/src/", "libdesk-app/src/", "libdesk-system/src/",
-            "libdesk-term/src/", "apps/", "portal/src/", "indexer/src/", "andromeda-preview/", "session/", "system/")
+            "libdesk-markup/src/", "libdesk-term/src/", "apps/", "portal/src/", "indexer/src/",
+            "andromeda-preview/", "session/", "system/")
 LINE_COMMENT = re.compile(r"^\s*//.*$", re.M)
 E2E = "tests/e2e/"
 HARNESS = "compositor/tests/harness/"
@@ -46,10 +48,10 @@ RULES = {
                 "through MainLoopWorker (core/main_loop_worker.h); a binary without either through protocol/event_fd.h "
                 "(AR3)", CPP_DIRS, CPP, r"\beventfd\s*\(", ()),
     "event-loop": ("a process without its own loop runs on libdesk-ui PollLoop: GLib work through GlibSource, an fd "
-                   "through FdWatch, a timer through Timer; no GMainLoop, epoll or timerfd loop of its own (AR3)",
-                   CPP_DIRS, CPP,
+                   "through FdWatch, a timer through Timer; no GMainLoop, epoll or timerfd loop of its own (AR3); "
+                   "hang_watch is the thread that looks at a loop that stands still", CPP_DIRS, CPP,
                    r"\bg_main_loop_(?:new|run)\s*\(|\bg_main_context_iteration\s*\(|\bepoll_create1?\s*\(|"
-                   r"\btimerfd_create\s*\(", ()),
+                   r"\btimerfd_create\s*\(", ("compositor/src/server/hang_watch.cpp",)),
     "clipboard-wait": ("clipboard file I/O runs as SharedWorker jobs; only the destructor drain waits (AR3 C9)",
                        ("shell/src/clipboard/",), CPP, r"\.wait(_for|_until)?\(", ()),
     "schedule-frame": ("redraws go through the Output frame owner (C8)", ("compositor/src/",), CPP,
@@ -86,10 +88,12 @@ RULES = {
                      ("libdesk-ui/src/core/sys/sys_posix.cpp", "compositor/src/core/process.cpp",
                       "portal/src/dbus/request.cpp")),
     "raw-spawn": ("child processes via libdesk-system process; owners in binaries without it: compositor core/process "
-                  "(forkChild, spawnProgram), portable libdesk-ui code core/sys, portal AsyncProcess, indexer Extractor "
-                  "(C12)", CPP_DIRS, CPP, r"\b(v?fork|posix_spawnp?)\s*\(",
+                  "(forkChild, spawnProgram), portable libdesk-ui code core/sys, portal AsyncProcess, indexer Extractor; "
+                  "stall_probe's test vfork is a wait in the kernel, not a program (C12)", CPP_DIRS, CPP,
+                  r"\b(v?fork|posix_spawnp?)\s*\(",
                   ("libdesk-system/src/core/process/", "compositor/src/core/process.cpp", "libdesk-ui/src/core/sys/",
-                   "portal/src/dbus/request.cpp", "indexer/src/extractor.cpp")),
+                   "portal/src/dbus/request.cpp", "indexer/src/extractor.cpp",
+                   "compositor/src/output/stall_probe.cpp")),
     "exit-poll": ("child exit by pidfd in libdesk-system process; the compositor reaps in core/process (C12)", CPP_DIRS,
                   CPP, r"\bWNOHANG\b", ("libdesk-system/src/core/process/", "compositor/src/core/process.cpp")),
     "toml-include": ("toml++ through protocol/toml.h (its warning pragmas)", ("compositor/src/", "shell/src/", "libdesk-",
@@ -142,7 +146,7 @@ RULES = {
                         r"GetConnection(UnixProcessID|UnixUser|Credentials)\b|"
                         r"get_connection_(unix_process_id|unix_user|credentials)\b",
                         ("libdesk-system/src/dbus/caller.", "system/crates/andromeda-rt/src/bus.rs",
-                         "libdesk-system/src/dbus/tray/tray_service.cpp")),
+                         "libdesk-system/src/dbus/tray/tray_service.cpp", "compositor/src/core/bus_caller.cpp")),
     "bus-name": ("the System1, bus-daemon and portal frontend names come from busname:: (protocol/bus_names.h); "
                  "impl portals check the frontend with requirePortalFrontend (dbus/caller.h) (C13, AR8)", CPP_DIRS, CPP,
                  r"\"(org\.andromeda\.System1|org\.freedesktop\.DBus|/org/freedesktop/DBus|"
@@ -224,7 +228,13 @@ RULES = {
     "log-names": ("every log line reaches the log file, and a report holds that file: a user's own words go in as "
                   "Private{...} (protocol/log.h); paths and addresses are hidden without it", CPP_DIRS + ("protocol/",), CPP,
                   r"\b(?:k?[Ll]og(?:ger)?\s*\.\s*(?:debug|info|warn|error)|log(?:Debug|Info|Warn|Error))\s*\(", ()),
+    "settings-file": ("a settings or data file that [file] in protocol/settings-scopes.toml does not list: say there which "
+                      "part of an exported setup carries it, or that it is never exported (docs/setup-file.md)",
+                      CPP_DIRS + ("protocol/",), CPP + (".rs",),
+                      r"\"(?:[^\"\n]*/)?([\w.-]+\.(?:toml|jsonl?|enc|conf))\"", ()),
 }
+SCOPES = "protocol/settings-scopes.toml"
+UNCLAIMED = set()
 
 
 def unstaged():
@@ -314,9 +324,16 @@ def log_names(text, rx):
     return hits
 
 
+def claimed_files():
+    """The file names that [file] in the scopes data lists."""
+    listed = tomllib.loads(read(SCOPES)).get("file", {})
+    return {os.path.basename(path) for paths in listed.values() for path in paths}
+
+
 def scan():
     found = {}
     files = tracked()
+    claimed = claimed_files()
     xml_names = [os.path.basename(p) for p in files if re.match(r"(protocol|[\w-]+/protocols)/[^/]+\.xml$", p)]
     for rule, (_, dirs, suffixes, pattern, owners) in RULES.items():
         rx = re.compile(pattern, re.M)
@@ -344,6 +361,9 @@ def scan():
                 hits = outside_function(text, rx, "ClipboardService::drainPendingWrites")
             elif rule == "shell-timer":
                 hits = [m for m in rx.finditer(text) if not whole_seconds(text, m.group(1))]
+            elif rule == "settings-file":
+                hits = [name for name in rx.findall(text) if name not in claimed]
+                UNCLAIMED.update(hits)
             else:
                 hits = rx.findall(text) if rule != "app-executable" else [
                     m.group(1) for m in rx.finditer(text) if f"shared_library('{m.group(1)}'" not in text]
@@ -380,6 +400,8 @@ def main():
     for (rule, path), count in sorted(rose.items()):
         print(f"core-check: {path}: {rule} x{count} (allowed {allow.get((rule, path), 0)}): {RULES[rule][0]}")
     if rose:
+        if UNCLAIMED:
+            print(f"core-check: not listed in {SCOPES}: {', '.join(sorted(UNCLAIMED))}")
         return 1
     if fell and "--update" in sys.argv:
         write(found)

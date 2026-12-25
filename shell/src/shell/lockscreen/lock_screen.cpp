@@ -26,6 +26,7 @@
 #include "shell/keyboard_layout_label.h"
 #include "shell/lockscreen/lock_surface.h"
 #include "shell/lockscreen/lockscreen_session_actions.h"
+#include "shell/osd/accessibility_osd.h"
 #include "shell/session/session_action_runner.h"
 #include "shell/wallpaper/wallpaper_geometry.h"
 #include "ui/palette.h"
@@ -394,6 +395,7 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
   m_password.clear();
   m_status = i18n::tr("lockscreen.waiting");
   m_statusKind = StatusKind::Info;
+  m_keyNotice.clear();
   syncInstances();
   if (m_instances.empty()) {
     // The compositor still answers this request; endLock() fires the abort hook then.
@@ -492,6 +494,7 @@ void LockScreen::endLock(LockLifecycle::Event event) {
   m_status.clear();
   m_accountNotice.clear();
   m_statusKind = StatusKind::Info;
+  m_keyNotice.clear();
   m_wayland->stopKeyRepeat();
   invalidateDesktopCaptures();
   m_activeTransition.reset();
@@ -596,6 +599,14 @@ void LockScreen::onThemeChanged() {
         instance.surface->setWallpaperFillColor(resolveWallpaperFillColor(m_configService->config().wallpaper));
       }
       instance.surface->onThemeChanged();
+    }
+  }
+}
+
+void LockScreen::onDepthMasksChanged() {
+  for (auto& instance : m_instances) {
+    if (instance.surface != nullptr) {
+      instance.surface->depthMasksChanged();
     }
   }
 }
@@ -709,6 +720,26 @@ void LockScreen::onPointerEvent(const PointerEvent& event) {
   }
 }
 
+bool LockScreen::onTouchEvent(const TouchEvent& event) {
+  if (!isActive() || !m_lifecycle.locked() || unlocking() || isInGracePeriod()) {
+    return false;
+  }
+  for (auto& instance : m_instances) {
+    if (instance.surface->wlSurface() == static_cast<wl_surface*>(event.nativeSurface)) {
+      if (event.phase == TouchEvent::Phase::Down && !instance.surface->transitionInputReady()) {
+        return false;
+      }
+      if (!instance.surface->onTouchEvent(event)) {
+        return false;
+      }
+      // Keys go to the surface that was touched last, as with the pointer.
+      m_pointerSurface = instance.surface->wlSurface();
+      return true;
+    }
+  }
+  return false;
+}
+
 void LockScreen::onKeyboardEvent(const KeyboardEvent& event) {
   if (!isActive() || unlocking()) {
     return;
@@ -788,6 +819,11 @@ void LockScreen::onKeyboardEvent(const KeyboardEvent& event) {
     m_status = i18n::tr("lockscreen.password-cleared");
     m_statusKind = StatusKind::Info;
     updatePromptOnSurfaces();
+    for (auto& instance : m_instances) {
+      if (instance.surface != nullptr) {
+        instance.surface->endUnlocking();
+      }
+    }
     return;
   }
 
@@ -1296,6 +1332,15 @@ void LockScreen::replayPendingKeys() {
   util::secureWipe(keys.data(), keys.size() * sizeof(KeyboardEvent));
 }
 
+void LockScreen::typeOnScreen(const KeyboardEvent& event) {
+  if (!event.pressed || m_pendingKeys.size() >= kMaxPendingKeys) {
+    return;
+  }
+  m_pendingKeys.reserve(kMaxPendingKeys);
+  m_pendingKeys.push_back(event);
+  DeferredCall::callLaterIfAlive(m_aliveGuard, [this] { replayPendingKeys(); });
+}
+
 void LockScreen::dropPendingKeys() {
   util::secureWipe(m_pendingKeys.data(), m_pendingKeys.size() * sizeof(KeyboardEvent));
   m_pendingKeys.clear();
@@ -1771,18 +1816,6 @@ LockCards::Data LockScreen::previewCards(const LockscreenConfig& lock) const {
   return data;
 }
 
-bool LockScreen::hasOwnWallpaper(const std::string& connectorName) const {
-  if (m_configService == nullptr) {
-    return false;
-  }
-  const auto& lock = m_configService->config().lockscreen;
-  const auto it = lock.wallpaperOutputs.find(connectorName);
-  if (it != lock.wallpaperOutputs.end() && it->second == kDesktopWallpaper) {
-    return false;
-  }
-  return !lock.wallpaper.empty() || (it != lock.wallpaperOutputs.end() && !it->second.empty());
-}
-
 std::string LockScreen::wallpaperPathForOutput(const std::string& connectorName) const {
   if (m_configService == nullptr) {
     return {};
@@ -1818,15 +1851,14 @@ std::string LockScreen::liveWallpaperType(const std::string& path) {
 
 void LockScreen::applyWallpaperPath(LockSurface& surface, const std::string& connectorName) const {
   const std::string path = wallpaperPathForOutput(connectorName);
+  surface.setLiveWallpaper(!liveWallpaperType(path).empty());
   if (liveWallpaperType(path).empty()) {
     surface.setWallpaperPath(path);
-    surface.setOwnWallpaper(hasOwnWallpaper(connectorName));
     return;
   }
   // The helper draws a live wallpaper above this one; until its first frame the desktop look shows.
   const auto& config = m_configService->config();
   surface.setWallpaperPath(config.wallpaper.enabled ? m_configService->getWallpaperPath(connectorName) : std::string{});
-  surface.setOwnWallpaper(false);
 }
 
 void LockScreen::applyWallpaperStyleToSurfaces() {
@@ -1844,6 +1876,10 @@ void LockScreen::applyWallpaperStyleToSurfaces() {
     instance.surface->setWallpaperFillMode(fillMode);
     instance.surface->setWallpaperCoverage(
         wallpaperTextureCoverage(m_wayland->outputs(), instance.outputName, fillMode)
+    );
+    instance.surface->setWallpaperSpan(
+        fillMode == WallpaperFillMode::Span ? computeWallpaperSpanParams(m_wayland->outputs(), instance.outputName)
+                                            : WallpaperSpanParams{}
     );
     instance.surface->setWallpaperFillColor(fillColor);
   }
@@ -1865,6 +1901,10 @@ void LockScreen::createInstance(const WaylandOutput& output) {
     const WallpaperFillMode fillMode = m_configService->config().wallpaper.fillMode;
     surface->setWallpaperFillMode(fillMode);
     surface->setWallpaperCoverage(wallpaperTextureCoverage(m_wayland->outputs(), output.name, fillMode));
+    surface->setWallpaperSpan(
+        fillMode == WallpaperFillMode::Span ? computeWallpaperSpanParams(m_wayland->outputs(), output.name)
+                                            : WallpaperSpanParams{}
+    );
     surface->setWallpaperFillColor(resolveWallpaperFillColor(m_configService->config().wallpaper));
   }
   if (auto captureIt = m_desktopCaptures.find(output.output); captureIt != m_desktopCaptures.end()) {
@@ -1879,6 +1919,7 @@ void LockScreen::createInstance(const WaylandOutput& output) {
   surface->setOnLogin([this] { tryAuthenticate(); });
   surface->setOnFaceRequest([this] { requestFace(); });
   surface->setOnDeclineCall([this](const std::string& deviceId) { m_pendingDecline = deviceId; });
+  surface->setOnScreenKey([this](const KeyboardEvent& event) { typeOnScreen(event); });
   surface->setOnCycleLayout([this] { cycleKeyboardLayout(); });
   surface->setOnPasswordChanged([this](const std::string& value) { handlePasswordEdited(value); });
   surface->setLoginBoxServices(m_sessionActions, m_mpris, m_weather, m_httpClient);
@@ -1886,6 +1927,7 @@ void LockScreen::createInstance(const WaylandOutput& output) {
   surface->setPeople(m_people);
   surface->setNoticeProvider(m_notices);
   surface->setTimers(m_timers);
+  surface->setFileWatcher(m_files);
   surface->setOpenPlayer(m_openPlayer);
   surface->setPromptState(m_user, m_password.text(), m_status, m_statusKind != StatusKind::Info, m_authenticating);
   applyIndicatorsToSurface(*surface);
@@ -1925,6 +1967,11 @@ void LockScreen::abortLockStart() {
 }
 
 void LockScreen::clearInstances() { m_instances.clear(); }
+
+bool LockScreen::hasUnlockMethod() const {
+  return (m_face != nullptr && faceEnabled() && m_face->available())
+      || (m_fingerprint != nullptr && fingerprintEnabled() && m_fingerprint->available());
+}
 
 void LockScreen::updatePromptOnSurfaces() {
   m_biometricsSeen = m_biometricsSeen
@@ -1981,6 +2028,7 @@ void LockScreen::applyIndicatorsToSurface(LockSurface& surface) const {
     layoutLabel = formatKeyboardLayoutLabel(layoutName, KeyboardLayoutDisplayMode::Short);
   }
   surface.setKeyboardIndicators(capsLock, hasMultipleLayouts, switchable, std::move(layoutLabel));
+  surface.setKeyNotice(m_keyNotice);
 }
 
 void LockScreen::updateIndicatorsOnSurfaces() {
@@ -2002,6 +2050,14 @@ void LockScreen::onLockKeysChanged() {
   if (!isActive()) {
     return;
   }
+  updateIndicatorsOnSurfaces();
+}
+
+void LockScreen::onAccessibilityToggled(std::uint32_t feature, bool enabled) {
+  if (remote() || !isActive()) {
+    return;
+  }
+  m_keyNotice = accessibilityNotice(feature, enabled);
   updateIndicatorsOnSurfaces();
 }
 

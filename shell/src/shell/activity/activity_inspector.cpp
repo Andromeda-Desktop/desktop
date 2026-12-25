@@ -155,7 +155,7 @@ std::unique_ptr<Flex> ActivityWindow::buildInspector(Renderer& renderer, float s
   ));
 
   ScrollView* scroll = nullptr;
-  inspector->addChild(ui::scrollView({.out = &scroll, .state = &m_inspectorScroll, .scrollbarAutoHide = true, .flexGrow = 1.0F}));
+  inspector->addChild(ui::scrollView({.out = &scroll, .state = &m_inspectorScroll, .flexGrow = 1.0F}));
   Flex* details = scroll->content();
   details->setAlign(FlexAlign::Stretch);
   details->setGap(Style::spaceMd * scale);
@@ -438,7 +438,7 @@ void ActivityWindow::addActions(Flex& inspector, const ActivityRow& row, float s
     inspector.addChild(ui::label({
         .text = m_actionError,
         .fontSize = Style::fontSizeCaption * scale,
-        .color = colorSpecFromRole(ColorRole::Warning),
+        .color = colorSpecFromRole(ColorRole::WarningText),
         .maxLines = 3,
     }));
   }
@@ -489,7 +489,6 @@ std::unique_ptr<Flex> ActivityWindow::buildContainers(float scale) {
   column->addChild(ui::scrollView({
       .out = &scroll,
       .state = &m_listScroll,
-      .scrollbarAutoHide = true,
       .viewportPaddingH = Style::spaceLg * scale,
       .viewportPaddingV = Style::spaceSm * scale,
       .flexGrow = 1.0F,
@@ -567,7 +566,7 @@ void ActivityWindow::addContainerCards(Flex& list, float scale) {
                 .out = &summaryLabel,
                 .text = summaryText(),
                 .fontSize = Style::fontSizeCaption * scale,
-                .color = colorSpecFromRole(engine.error.empty() ? ColorRole::Label2 : ColorRole::Warning),
+                .color = colorSpecFromRole(engine.error.empty() ? ColorRole::Label2 : ColorRole::WarningText),
                 .maxLines = 2,
                 .ellipsize = TextEllipsize::End,
             })
@@ -626,7 +625,7 @@ void ActivityWindow::addContainerCards(Flex& list, float scale) {
       engineCard->addChild(ui::label({
           .text = m_actionError,
           .fontSize = Style::fontSizeCaption * scale,
-          .color = colorSpecFromRole(ColorRole::Warning),
+          .color = colorSpecFromRole(ColorRole::WarningText),
           .maxLines = 3,
       }));
     }
@@ -750,7 +749,7 @@ void ActivityWindow::addContainerInspector(Flex& inspector, const ContainerInfo&
     inspector.addChild(ui::label({
         .text = m_actionError,
         .fontSize = Style::fontSizeCaption * scale,
-        .color = colorSpecFromRole(ColorRole::Warning),
+        .color = colorSpecFromRole(ColorRole::WarningText),
         .maxLines = 3,
     }));
   }

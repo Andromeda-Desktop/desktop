@@ -27,51 +27,7 @@
     }
   },
   "bar": {
-    "annotate": {
-      "capture-new-region": "Cattura nuova regione (scarta l'edit corrente)",
-      "close": "Chiudi senza finalizzare (Esc)",
-      "color-black": "Nero",
-      "color-blue": "Blu",
-      "color-green": "Verde",
-      "color-orange": "Arancione",
-      "color-purple": "Viola",
-      "color-red": "Rosso",
-      "color-white": "Bianco",
-      "color-yellow": "Giallo",
-      "copy": "Copia l'immagine annotata (Ctrl+C)",
-      "cursor": "Mostra il puntatore catturato con lo schermo (p)",
-      "cursor-capture-failed": "Attiva/disattiva puntatore non disponibile: il compositor non è riuscito a fornire un puntatore separato",
-      "cursor-live": "Prima di cambiare il puntatore catturato (Z), blocca lo schermo",
-      "cursor-not-captured": "Attiva/disattiva puntatore non disponibile: il compositor non supporta la cattura separata del puntatore",
-      "done": "Applica le impostazioni dello screenshot (Invio)",
-      "fill-off": "Riempimento forma: off (f)",
-      "fill-opaque": "Riempimento forma: opaco (f)",
-      "fill-semi": "Riempimento della forma: semitrasparente (f)",
-      "freeze": "Congela lo schermo sotto l'inchiostro (z)",
-      "move-toolbar": "Trascina per spostare la barra degli strumenti",
-      "redo": "Ripeti (Ctrl+Maiusc+Z)",
-      "save": "Salva l'immagine annotata (Ctrl+S)",
-      "size-decrease": "Più sottile ([)",
-      "size-increase": "Più spesso (])",
-      "size-large": "Grande",
-      "size-medium": "Medio",
-      "size-small": "Piccolo",
-      "tool-arrow": "Freccia (a) · tieni premuto Maiusc per agganciare l'angolo",
-      "tool-blur": "Sfoca una regione (u)",
-      "tool-brush": "Pennello (b)",
-      "tool-circle": "Ellisse (o) · tieni premuto Maiusc per disegnare un cerchio",
-      "tool-crop": "Ritaglia l'esportazione (c)",
-      "tool-eraser": "Gomma (e)",
-      "tool-highlighter": "Evidenziatore (h)",
-      "tool-line": "Linea (l) · tieni premuto Maiusc per allineare l'angolo",
-      "tool-move": "Sposta un'annotazione (m)",
-      "tool-numbering": "Indicatore numerato (n)",
-      "tool-rectangle": "Rettangolo(i) · tieni premuto Maiusc per un quadrato",
-      "tool-text": "Testo (t)",
-      "undo": "Annulla (Ctrl+Z)"
-    },
     "screenshot": {
-      "annotate-export-failed": "Impossibile creare l'immagine annotata",
       "choose-display": "Scegli monitor",
       "confirm-region": "{copy} per copiare · {save} per salvare · Invio o Spazio per le impostazioni predefinite · {cancel} per annullare · Trascina per riselezionare",
       "fullscreen": "Schermo intero",
@@ -3428,10 +3384,6 @@
         "screenshot-filename-pattern": {
           "description": "Pattern strftime senza estensione (viene aggiunto .png); usa %s per l'epoch unix",
           "label": "Pattern nome file"
-        },
-        "screenshot-freeze-screen": {
-          "description": "Prima della cattura congela lo schermo per bloccare il contenuto",
-          "label": "Congela schermo"
         },
         "screenshot-output": {
           "description": "Azioni applicate dopo la cattura, o quando scegli \"Fine\" nell'editor annotazioni."

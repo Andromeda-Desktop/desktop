@@ -183,5 +183,18 @@ int main() {
   kept.release("photo");
   turn(0);
   expect(kept.peek("photo").id.value() == 0, "a release with no acquire in its turn drops the texture");
+
+  // Two windows share the service and one lays out before the wakeup arrives: both still learn of the upload.
+  int wakes = 0;
+  auto wake = kept.subscribePendingUpload([&wakes] { ++wakes; });
+  const std::uint64_t before = kept.uploadRevision();
+  (void)kept.acquire("early");
+  const auto earlyUntil = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+  while (!kept.uploadPending(keptTextures) && std::chrono::steady_clock::now() < earlyUntil) {
+    std::this_thread::yield();
+  }
+  expect(kept.uploadRevision() == before + 1, "an upload raises the revision once");
+  turn(100);
+  expect(wakes == 1, "an upload ahead of its wakeup still wakes the listeners: " + std::to_string(wakes));
   return g_failures == 0 ? 0 : 1;
 }

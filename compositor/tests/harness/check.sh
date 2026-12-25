@@ -177,6 +177,7 @@ export ANDROMEDA_LOCK_CLIENT="$CLIENT_DIR/lock-client"
 export ANDROMEDA_SUBSURFACE_CLIENT="$CLIENT_DIR/subsurface-client"
 export ANDROMEDA_SYNC_SUBSURFACE_CLIENT="$CLIENT_DIR/sync-subsurface-client"
 export ANDROMEDA_FRACTIONAL_CLIENT="$CLIENT_DIR/fractional-client"
+export ANDROMEDA_STILL_CLIENT="$CLIENT_DIR/still-client"
 export ANDROMEDA_SYNCOBJ_CLIENT="$CLIENT_DIR/syncobj-client"
 export ANDROMEDA_SECURITY_CONTEXT_CLIENT="$CLIENT_DIR/security-context-client"
 export ANDROMEDA_SEAT_LOG_CLIENT="$CLIENT_DIR/seat-log-client"
@@ -426,7 +427,8 @@ sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
 sock.bind(sys.argv[1])
 with open(sys.argv[2], "a", buffering=1) as log:
     while True:
-        log.write(f"{time.time_ns() // 1000000} {sock.recv(4096).decode(errors='replace')}\n")
+        message = sock.recv(4096).decode(errors="replace")
+        log.write(f"{time.time_ns() // 1000000} {message}\n")
 PY2
   NOTIFY_LISTENER_PID=$!
   local waited_ms=0
