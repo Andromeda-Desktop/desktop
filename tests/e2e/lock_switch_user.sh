@@ -71,8 +71,10 @@ with_noctalia '
   reached "session unlocked" 3 && fail "P2: a key unlocked a session that another user took the screen from"
   echo "P2 pass: a switch ends the passwordless moment"
 
+  : > "$OUT/calls.txt"
   come 4242
   come "$(id -u)"
+  wait_for "P3: the face reader does not listen for somebody who came back" verifying 1
   : > "$OUT/calls.txt"
   come 4242
   released() { grep -q "^Release" "$OUT/calls.txt"; }
