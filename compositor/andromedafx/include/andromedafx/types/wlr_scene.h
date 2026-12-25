@@ -526,10 +526,6 @@ struct wlr_scene_output {
 
   struct {
     pixman_region32_t pending_commit_damage;
-    // The damage, in output pixels, of the built frame that shows this client buffer: the frame's own damage is in the
-    // buffer's pixels. NULL when both are the same.
-    pixman_region32_t scanout_damage;
-    const struct wlr_buffer* scanout_damage_buffer;
 
     uint8_t index;
 
@@ -641,6 +637,10 @@ struct wlr_scene_output {
     struct wlr_damage_ring backdrop_damage_ring;
     // The part of pending_commit_damage that changes what a live blur shows, with what the blurs below spread.
     pixman_region32_t pending_backdrop_damage;
+    // The damage, in output pixels, of the built frame that shows this client buffer: the frame's own damage is in the
+    // buffer's pixels. NULL when both are the same.
+    pixman_region32_t scanout_damage;
+    const struct wlr_buffer* scanout_damage_buffer;
     // The one buffer that shows all of the last committed frame, locked, and the in_timeline point that ends its
     // drawing. NULL when that frame used other planes too, or did not come from the scene.
     struct wlr_buffer* shown_picture;
