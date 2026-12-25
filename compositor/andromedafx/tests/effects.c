@@ -3049,6 +3049,31 @@ static bool test_blur_source_model(struct fixture* fixture) {
   return ok;
 }
 
+// What lies at a point stays the same through new content of the same size, and changes with a move.
+static bool test_scene_hit_serial(struct fixture* fixture) {
+  static const float red[4] = {1, 0, 0, 1}, green[4] = {0, 1, 0, 1};
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_buffer* first = painted_buffer(fixture, red);
+  struct wlr_buffer* second = painted_buffer(fixture, green);
+  bool ok = check(first != NULL && second != NULL, "buffers paint");
+  if (ok) {
+    struct wlr_scene_buffer* window = wlr_scene_buffer_create(&scene->tree, first);
+    const uint64_t shown = wlr_scene_hit_serial(scene);
+    wlr_scene_buffer_set_buffer_with_damage(window, second, NULL);
+    ok = check(wlr_scene_hit_serial(scene) == shown, "new content of the same size leaves the hit serial");
+    wlr_scene_node_set_position(&window->node, 3, 0);
+    ok = check(wlr_scene_hit_serial(scene) != shown, "a moved node changes the hit serial") && ok;
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
+  if (first != NULL) {
+    wlr_buffer_drop(first);
+  }
+  if (second != NULL) {
+    wlr_buffer_drop(second);
+  }
+  return ok;
+}
+
 // Model: glass at strengths below 1 over the cached backdrop while random changes rebuild parts of it and the nodes
 // move. Every frame draws what a cache re-rendered whole draws, so a strength slot never shows a stale backdrop.
 static bool blur_strength_model_seed(struct fixture* fixture, uint32_t seed) {
@@ -5158,6 +5183,8 @@ int main(int argc, char* argv[]) {
     ok = test_blur_tint_fold(&fixture);
   } else if (strcmp(argv[1], "blur-source-model") == 0) {
     ok = test_blur_source_model(&fixture);
+  } else if (strcmp(argv[1], "scene-hit-serial") == 0) {
+    ok = test_scene_hit_serial(&fixture);
   } else if (strcmp(argv[1], "blur-strength-model") == 0) {
     ok = test_blur_strength_model(&fixture);
   } else if (strcmp(argv[1], "blur-pending-flush") == 0) {

@@ -792,6 +792,7 @@ namespace andromeda {
     void inputCaptureStateChanged(bool active);
     static void onSessionActive(wl_listener* listener, void* data);
     static void onSceneBufferVisibility(wl_listener* listener, void* data);
+    static void onSceneInputRegion(wl_listener* listener, void* data);
     // Logout phases, forward only. Handoff: greetd's greeter takes the VT before the shutdown target runs. Requested:
     // systemctl answers on the result pipe. Started: the shutdown target stops the compositor. Each has a deadline,
     // after which the compositor goes on (Handoff) or stops itself.
@@ -1111,6 +1112,7 @@ namespace andromeda {
     wlr_session* m_session = nullptr;
     wl_listener m_sessionActive{};
     wl_listener m_sceneBufferVisibility{};
+    wl_listener m_sceneInputRegion{};
     wlr_renderer* m_renderer = nullptr;
     wlr_allocator* m_allocator = nullptr;
     wlr_compositor* m_compositor = nullptr;

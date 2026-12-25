@@ -178,8 +178,10 @@ struct wlr_scene {
     bool highlight_transparent_region;
 
     struct blur_data blur_data;
-    // Bumped on every node update; keys the optimized blur's consumer cache.
+    // Bumped on every node update, also one that only brings new content; keys the optimized blur's consumer cache.
     uint64_t update_serial;
+    // Bumped when what lies at a point may have changed; new content alone leaves it (wlr_scene_hit_serial).
+    uint64_t hit_serial;
     struct wl_list blur_sources; // optimized_blur_source.link
     // Layout area where an optimized blur finished re-rendering. Visibility there was computed with nothing culled
     // below the blur (it had to capture those nodes); the next frame recomputes it so they are culled again.
@@ -200,6 +202,9 @@ struct wlr_scene {
     // A buffer node gained its first output or lost its last one: opaque nodes above now cover all of it, it left
     // every output, or it shows again. Data: the wlr_scene_buffer.
     struct wl_signal buffer_visibility;
+    // A surface took a new input region: what lies at a point changed, and no frame follows from that alone.
+    // Data: the wlr_surface.
+    struct wl_signal input_region;
   } events;
 };
 
@@ -739,9 +744,10 @@ const char* andromedafx_scene_check_helpers(void);
  */
 struct wlr_scene* wlr_scene_create(void);
 /**
- * Changes when a node moves, resizes, restacks, shows or hides; a same-size buffer commit leaves it.
+ * Changes when a node moves, resizes, restacks, shows or hides, or a surface takes a new input region; a same-size
+ * buffer commit leaves it.
  */
-uint64_t wlr_scene_update_serial(const struct wlr_scene* scene);
+uint64_t wlr_scene_hit_serial(const struct wlr_scene* scene);
 
 // Sets the color painted where no node covers an output. Defaults to opaque
 // black. Fully damages every output.
