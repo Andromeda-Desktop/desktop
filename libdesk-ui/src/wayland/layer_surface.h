@@ -83,6 +83,7 @@ public:
   void setPopupKeyboardFocus(bool lend) override;
   [[nodiscard]] bool isShellLayer() const noexcept override { return true; }
   [[nodiscard]] std::uint32_t anchor() const noexcept { return m_config.anchor; }
+  [[nodiscard]] std::int32_t exclusiveZone() const noexcept { return m_config.exclusiveZone; }
   [[nodiscard]] std::int32_t marginTop() const noexcept { return m_config.marginTop; }
   [[nodiscard]] std::int32_t marginRight() const noexcept { return m_config.marginRight; }
   [[nodiscard]] std::int32_t marginBottom() const noexcept { return m_config.marginBottom; }

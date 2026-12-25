@@ -22,6 +22,7 @@ std::vector<PollSource*> Application::currentPollSources() {
   if (m_poll.bus != nullptr) {
     sources.push_back(m_poll.bus.get());
   }
+  sources.push_back(&m_accessibilityBus);
   if (screenSaver() != nullptr
       && screenSaver()->hasScreenSaverBus()
       && m_poll.screenSaver != nullptr) {

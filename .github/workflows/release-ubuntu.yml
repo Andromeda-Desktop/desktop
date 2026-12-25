@@ -54,6 +54,11 @@ jobs:
       - name: Packages
         if: ${{ !inputs.prebuilt }}
         run: ANDROMEDA_CORE=1 DEB_VERSION=${TAG#v} tools/ubuntu-deb.sh --clean ${{ matrix.base }}
+      - name: Model packages
+        if: ${{ !inputs.prebuilt }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/model-packages.sh apt "$HOME/.cache/andromeda-ubuntu/deb-${{ matrix.base }}" repo
       # Saved here too, not only by check-ubuntu: pushes to main cancel check-ubuntu runs before they save.
       - name: Trim ccache
         if: always() && !inputs.prebuilt && github.ref == 'refs/heads/main'

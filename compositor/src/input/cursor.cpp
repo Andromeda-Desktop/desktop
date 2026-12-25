@@ -2,14 +2,19 @@
 #include "server/focus_grab.h"
 #include "input/cursor.h"
 
+#include "input/assist_keyboard.h"
 #include "input/event_time.h"
 #include "input/cursor_internal.h"
 #include "input/gestures.h"
+#include "input/hover_clicker.h"
 #include "input/input_capture.h"
+#include "input/large_text_reader.h"
 #include "input/seat.h"
+#include "input/text_input.h"
 #include "input/toplevel_drag.h"
 #include "input/xcursor_matcher.h"
 #include "lock/session_lock.h"
+#include "output/magnifier.h"
 #include "overview/overview.h"
 #include "scene/quit_confirm.h"
 #include "scene/ssd_frame.h"
@@ -290,6 +295,7 @@ namespace andromeda {
   }
 
   void Cursor::handleOutputLayoutChange() {
+    hoverWarped();
     m_server->effects().forgetPointerOutput();
     forwardEffectPointer();
   }
@@ -696,6 +702,8 @@ namespace andromeda {
     }
     m_toplevelDrag = true;
     auto& grab = std::get<MoveGrab>(m_grab);
+    // Before the client's offset is set, so the drag does not add the lift to it.
+    view->adoptLift();
     grab.offsetX = x;
     grab.offsetY = y;
     if (tileOnDrop && !view->pinned()) {
@@ -828,7 +836,7 @@ namespace andromeda {
       target = workspace->layout().targetBox(&view);
     } else {
       target.x = view.layoutTargetX();
-      target.y = view.layoutTargetY();
+      target.y = view.layoutTargetY() - view.lift();
     }
     if (target.width <= 0 || target.height <= 0) {
       target = outputBox;
@@ -869,6 +877,7 @@ namespace andromeda {
     const double oldX = m_cursor->x;
     const double oldY = m_cursor->y;
     wlr_cursor_warp(m_cursor, nullptr, lx, ly);
+    hoverWarped();
     m_server->notifyIdleActivity();
     processMotion(monotonicMsec(), oldX, oldY, allowFocusChange);
     if (!allowFocusChange) {
@@ -925,7 +934,40 @@ namespace andromeda {
   }
 
   void Cursor::onButton(Cursor* self, void* data) {
+    const auto* event = static_cast<const wlr_pointer_button_event*>(data);
+    const uint32_t button = event->button;
+    const bool pressed = event->state == WL_POINTER_BUTTON_STATE_PRESSED;
+    // Before the button is delivered, so a drag of hover to click has let go when a real button arrives.
+    if (HoverClicker* hover = self->m_server->hoverClicker(); hover != nullptr) {
+      hover->button(event->pointer, button, pressed);
+    }
+    if (LargeTextReader* largeText = self->m_server->largeText(); largeText != nullptr) {
+      largeText->button(event->pointer, button, pressed);
+    }
     self->handleButton(data);
+    if (AssistKeyboard* assist = self->m_server->assistKeyboard(); assist != nullptr) {
+      assist->pointerButton(button, pressed);
+    }
+  }
+
+  void Cursor::hoverMoved(bool absolute) {
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->pointerMoved();
+    }
+    if (LargeTextReader* largeText = m_server->largeText(); largeText != nullptr) {
+      largeText->pointerMoved();
+    }
+    m_server->magnifier().pointerMoved(absolute);
+  }
+
+  void Cursor::hoverWarped() {
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->pointerWarped();
+    }
+    if (LargeTextReader* largeText = m_server->largeText(); largeText != nullptr) {
+      largeText->pointerMoved();
+    }
+    m_server->magnifier().pointerWarped();
   }
 
   void Cursor::onAxis(Cursor* self, void* data) {
@@ -978,6 +1020,7 @@ namespace andromeda {
     const double oldX = m_cursor->x;
     const double oldY = m_cursor->y;
     wlr_cursor_move(m_cursor, &event->pointer->base, dx, dy);
+    hoverMoved();
     processMotion(event->time_msec, oldX, oldY);
   }
 
@@ -1020,6 +1063,8 @@ namespace andromeda {
     confineRuleDelta(&dx, &dy);
     promotePendingModRightResize(m_cursor->x + dx, m_cursor->y + dy);
     wlr_cursor_move(m_cursor, &event->pointer->base, dx, dy);
+    // A remote pointer's coordinates refer to the unmagnified picture it sees, so only a local one points at the screen.
+    hoverMoved(m_server->physicalInputDevice(&event->pointer->base));
     processMotion(event->time_msec, oldX, oldY);
   }
 
@@ -1119,9 +1164,49 @@ namespace andromeda {
       }
     }
     dispatchButton(timeMsec, button, state);
+    // A release that no client got, taken by a grab or a drag, ends no tap.
+    if (button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_RELEASED) {
+      endTapPress(false);
+    }
     // A mouse bind's release action runs after the release has ended any grab it held.
     if (release) {
       m_server->runReleasePhase(*release);
+    }
+  }
+
+  void Cursor::beginTapPress(wlr_surface* surface, bool pen) {
+    endTapPress(false);
+    InputMethodRelay* relay = m_server->inputMethodRelay();
+    if (relay == nullptr || surface == nullptr) {
+      return;
+    }
+    const auto contact = pen ? TextFieldTap::Contact::Pen : TextFieldTap::Contact::Pointer;
+    const int32_t id = pen ? TextFieldTap::kPenId : TextFieldTap::kPointerId;
+    if (relay->tapDown(contact, surface, id, m_cursor->x, m_cursor->y)) {
+      m_tapPress = id;
+    }
+  }
+
+  void Cursor::followTapPress() {
+    if (!m_tapPress) {
+      return;
+    }
+    if (InputMethodRelay* relay = m_server->inputMethodRelay()) {
+      relay->tapMotion(*m_tapPress, m_cursor->x, m_cursor->y);
+    }
+  }
+
+  void Cursor::endTapPress(bool lifted) {
+    if (!m_tapPress) {
+      return;
+    }
+    const int32_t id = *std::exchange(m_tapPress, std::nullopt);
+    if (InputMethodRelay* relay = m_server->inputMethodRelay()) {
+      if (lifted) {
+        relay->tapUp(id);
+      } else {
+        relay->tapDrop(id);
+      }
     }
   }
 
@@ -1320,6 +1405,9 @@ namespace andromeda {
         }
         m_server->seat()->notifyPointerModifiers();
         wlr_seat_pointer_notify_button(seat, timeMsec, button, state);
+        if (pressed && button == BTN_LEFT) {
+          beginTapPress(surface, m_buttonFromPen);
+        }
         // The popup's xdg-shell grab already owns focus. Refocusing its parent layer would end the keyboard grab, whose
         // wlroots cancel handler also ends the pointer grab before the menu receives the matching release.
         if (pressed && !isXdgPopupSurface(surface)) {
@@ -1377,6 +1465,9 @@ namespace andromeda {
       }
       m_server->seat()->notifyPointerModifiers();
       wlr_seat_pointer_notify_button(m_server->seat()->wlr(), timeMsec, button, state);
+      if (button == BTN_LEFT) {
+        endTapPress(true);
+      }
 
       // After the final release, realign pointer focus (pinned by the implicit grab) with the surface under the cursor,
       // retaining panel focus in overview so release-driven menus keep their pointer anchor.
@@ -1407,6 +1498,9 @@ namespace andromeda {
     if (m_server->sessionLocked()) {
       m_server->seat()->notifyPointerModifiers();
       wlr_seat_pointer_notify_button(m_server->seat()->wlr(), timeMsec, button, state);
+      if (button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_PRESSED) {
+        beginTapPress(surface, m_buttonFromPen);
+      }
       if (surface != nullptr) {
         if (wlr_session_lock_surface_v1* lockSurface = wlr_session_lock_surface_v1_try_from_wlr_surface(surface)) {
           if (auto* node = static_cast<LockSurface*>(lockSurface->data)) {
@@ -1539,6 +1633,10 @@ namespace andromeda {
 
     m_server->seat()->notifyPointerModifiers();
     const uint32_t serial = wlr_seat_pointer_notify_button(seat, timeMsec, button, state);
+    // Before the focus moves, which the tap has to see.
+    if (state == WL_POINTER_BUTTON_STATE_PRESSED && serial != 0 && button == BTN_LEFT) {
+      beginTapPress(surface, m_buttonFromPen);
+    }
     if (state == WL_POINTER_BUTTON_STATE_PRESSED && serial != 0 && seat->pointer_state.button_count == 1) {
       m_clientPointerPress =
           ClientPointerPress{.button = button, .serial = serial, .timeMsec = timeMsec, .x = m_cursor->x, .y = m_cursor->y};
@@ -1616,10 +1714,12 @@ namespace andromeda {
     noteActivity();
     if (event->delta == 0 && event->delta_discrete == 0) {
       m_server->notifyIdleActivity();
+      // The end of a scroll is no new input.
+      m_server->cancelModifierTap();
     } else {
       m_server->notifyInputActivity();
+      m_server->otherInputUsed();
     }
-    m_server->cancelModifierTap();
     cancelHotCorner();
 
     const uint32_t modifiers = m_server->keyboardModifiers();
@@ -1819,6 +1919,7 @@ namespace andromeda {
   }
 
   void Cursor::processMotion(uint32_t timeMsec, double oldX, double oldY, bool allowFocusChange) {
+    followTapPress();
     if (processTrackerDragMotion(timeMsec, oldX, oldY)) {
       return;
     }
@@ -2189,6 +2290,9 @@ namespace andromeda {
 
   void Cursor::onToolDestroy(TabletToolState* watch, void* /*data*/) {
     Cursor* cursor = watch->cursor;
+    if (HoverClicker* hover = cursor->m_server->hoverClicker(); hover != nullptr) {
+      hover->reset();
+    }
     std::erase_if(cursor->m_tools, [watch](const std::unique_ptr<TabletToolState>& entry) {
       return entry.get() == watch;
     });
@@ -2252,6 +2356,7 @@ namespace andromeda {
       surfaceLocalCoordinates(m_server->scene(), focused, surfaceScale(focused), m_cursor->x, m_cursor->y, &sx, &sy);
       wlr_tablet_v2_tablet_tool_notify_motion(state->v2, sx, sy);
       forwardEffectPointer();
+      followTapPress();
       return;
     }
 
@@ -2367,6 +2472,8 @@ namespace andromeda {
   }
 
   void Cursor::beginDrag(MoveGrab& grab) {
+    // The keyboard's lift stays where the drag takes the window from.
+    grab.offsetY += grab.view->adoptLift();
     // A fullscreen window keeps its size, and the maximized state under it, through a drag.
     const bool fullscreen = grab.view->scheduledFullscreen() || grab.view->currentFullscreen();
     if (grab.target == DragTarget::Floating
@@ -2689,7 +2796,7 @@ namespace andromeda {
     }
     const wlr_box& geo = view->committedContentBox();
     const int x = view->layoutX() + geo.x;
-    const int y = view->layoutY() + geo.y;
+    const int y = view->layoutY() - view->lift() + geo.y;
     const wlr_box box{.x = x, .y = y, .width = geo.width, .height = geo.height};
     return resizeEdgesForPoint(box, m_cursor->x, m_cursor->y);
   }

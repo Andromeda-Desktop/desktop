@@ -474,6 +474,9 @@ void fx_texture_destroy(struct fx_texture* texture) {
     wlr_buffer_unlock(texture->pending_upload);
   }
   if (texture->buffer != NULL) {
+    if (texture->locked_buffer->n_locks == 1) {
+      fx_framebuffer_drop_shadow(texture->buffer);
+    }
     wlr_buffer_unlock(texture->locked_buffer);
   } else if (texture->slots[0] != NULL) {
     fx_renderer_delete_gl(texture->fx_renderer, FX_GL_FRAMEBUFFER, texture->fbo);
@@ -485,6 +488,7 @@ void fx_texture_destroy(struct fx_texture* texture) {
   } else {
     fx_renderer_delete_gl(texture->fx_renderer, FX_GL_TEXTURE, texture->tex);
     fx_renderer_delete_gl(texture->fx_renderer, FX_GL_FRAMEBUFFER, texture->fbo);
+    texture->fx_renderer->shadow_bytes -= texture->shadow_bytes;
   }
 
   free(texture);
@@ -739,9 +743,11 @@ static uint32_t fx_texture_preferred_read_format(struct wlr_texture* wlr_texture
   // A capture asks at request time, so this never waits for the render thread or re-imports a trimmed buffer; wlroots
   // keeps an output capture source's first answer until the next mode change, so it is never INVALID either: while the
   // context is away it answers what the GL query gives for 8-bit targets on Mesa.
-  const bool trimmed = texture->buffer != NULL && !texture->buffer->owned && texture->tex == 0;
+  const bool shadow = texture->shadow_bytes > 0;
+  const bool trimmed = shadow || (texture->buffer != NULL && !texture->buffer->owned && texture->tex == 0);
   if (trimmed || !fx_renderer_context_home(&texture->fx_renderer->wlr_renderer)) {
-    const bool alpha = texture->buffer != NULL && pixel_format_has_alpha(texture->buffer->drm_format);
+    // A shadow is RGBA whatever its buffer was: it answers what the buffer did.
+    const bool alpha = (shadow || texture->buffer != NULL) && texture->has_alpha;
     return alpha ? (bgra ? DRM_FORMAT_ARGB8888 : DRM_FORMAT_ABGR8888)
                  : (bgra ? DRM_FORMAT_XRGB8888 : DRM_FORMAT_XBGR8888);
   }
@@ -1007,7 +1013,10 @@ static bool update_sdr_capture_buffer(struct fx_framebuffer* output_buffer) {
   return valid;
 }
 
-static struct wlr_texture* fx_texture_from_dmabuf(struct wlr_renderer* wlr_renderer, struct wlr_buffer* wlr_buffer) {
+// `captured`: a buffer that holds a capture copy gives that, else its own pixels.
+static struct wlr_texture* fx_texture_from_dmabuf(
+    struct wlr_renderer* wlr_renderer, struct wlr_buffer* wlr_buffer, bool captured
+) {
   struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
   struct fx_framebuffer* buffer = fx_framebuffer_get_or_create(renderer, wlr_buffer);
   if (buffer == NULL) {
@@ -1016,7 +1025,7 @@ static struct wlr_texture* fx_texture_from_dmabuf(struct wlr_renderer* wlr_rende
   fx_framebuffer_drop_shadow(buffer);
 
   struct fx_framebuffer* texture_buffer = buffer;
-  if (buffer->effect_capture_valid && buffer->effect_capture_buffer != NULL) {
+  if (captured && buffer->effect_capture_valid && buffer->effect_capture_buffer != NULL) {
     texture_buffer = buffer->effect_capture_buffer;
   } else if (buffer->capture_sdr) {
     if (!update_sdr_capture_buffer(buffer)) {
@@ -1103,7 +1112,7 @@ struct wlr_texture* fx_texture_from_buffer(struct wlr_renderer* wlr_renderer, st
   struct wlr_dmabuf_attributes dmabuf;
   struct wlr_texture* imported;
   if (wlr_buffer_get_dmabuf(buffer, &dmabuf)) {
-    return fx_texture_from_dmabuf(&renderer->wlr_renderer, buffer);
+    return fx_texture_from_dmabuf(&renderer->wlr_renderer, buffer, true);
   } else if ((imported = fx_texture_from_shm_slots(renderer, buffer)) != NULL) {
     return imported;
   } else if (wlr_buffer_begin_data_ptr_access(buffer, WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &format, &stride)) {
@@ -1113,6 +1122,14 @@ struct wlr_texture* fx_texture_from_buffer(struct wlr_renderer* wlr_renderer, st
   } else {
     return NULL;
   }
+}
+
+struct wlr_texture* fx_texture_from_buffer_as_shown(struct wlr_renderer* wlr_renderer, struct wlr_buffer* buffer) {
+  struct wlr_dmabuf_attributes dmabuf;
+  if (fx_renderer_context_home(wlr_renderer) && wlr_buffer_get_dmabuf(buffer, &dmabuf)) {
+    return fx_texture_from_dmabuf(wlr_renderer, buffer, false);
+  }
+  return fx_texture_from_buffer(wlr_renderer, buffer);
 }
 
 void fx_texture_get_attribs(struct wlr_texture* wlr_texture, struct fx_texture_attribs* attribs) {

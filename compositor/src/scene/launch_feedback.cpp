@@ -27,7 +27,7 @@ namespace andromeda {
   )
       : m_server(&server), m_output(output), m_icons(&icons), m_appId(std::move(appId)), m_from(from),
         m_targetX(area.x + area.width / 2.0), m_targetY(area.y + area.height / 2.0),
-        m_moves(config().animation.enabled && !config().appearance.reduceMotion) {
+        m_moves(mayMove()) {
     m_iconPx = rasterPixels(
         m_from.width * kTravelScale * (1.0 + kBreathAmount), rasterScale(m_output != nullptr ? m_output->wlr() : nullptr)
     );

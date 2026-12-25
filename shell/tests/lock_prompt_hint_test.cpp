@@ -213,6 +213,30 @@ namespace {
     TEST_CHECK(shows(lock_prompt::offHint(down, key), "lockscreen.hint-lock-down", true));
   }
 
+  // A key gesture changes how the password is typed, so it is told beside the other lines; only an error status and
+  // the check itself hide it.
+  void keyGestureIsToldBesideTheRest() {
+    Input in;
+    in.readyText = "Type your password and press Enter.";
+    in.keyNotice = "Slow Keys On";
+    TEST_CHECK(shows(column(in), "Slow Keys On", false));
+    in.capsLock = true;
+    TEST_CHECK(shows(column(in), "lockscreen.caps-lock-on · Slow Keys On", false));
+    in.typing = true;
+    TEST_CHECK(shows(column(in), "lockscreen.caps-lock-on · Slow Keys On", false));
+    in.capsLock = false;
+    TEST_CHECK(shows(column(in), "Slow Keys On", false));
+
+    Input off = fingerprintLockedOut();
+    off.keyNotice = in.keyNotice;
+    TEST_CHECK(shows(column(off), "auth.fingerprint.too-many-attempts · Slow Keys On", true));
+    off.status = "Wrong password";
+    off.statusError = true;
+    TEST_CHECK(shows(column(off), "Wrong password", true));
+    off.authenticating = true;
+    TEST_CHECK(column(off).text.empty());
+  }
+
 } // namespace
 
 int main() {
@@ -228,5 +252,6 @@ int main() {
   promptOfTheStack();
   accountNoticeSurvivesTyping();
   passwordRequiredSaysWhy();
+  keyGestureIsToldBesideTheRest();
   return 0;
 }

@@ -156,5 +156,7 @@ namespace lockscreen_login_box {
   void normalizeSettings(std::unordered_map<std::string, WidgetSettingValue>& settings);
 
   void ensureWidgets(std::vector<DesktopWidgetState>& widgets, std::span<const WaylandOutput> outputs);
+  // Still the box `ensureWidgets` makes: the shell's own, which is not stored.
+  [[nodiscard]] bool isAsMade(const DesktopWidgetState& widget);
 
 } // namespace lockscreen_login_box

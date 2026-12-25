@@ -75,6 +75,7 @@ namespace andromeda {
         return;
       }
       wlr_scene_buffer_set_mirror(copy, true);
+      wlr_scene_node_set_capture_excluded(&copy->node, wlr_scene_node_capture_excluded(&source->node));
       if (walk->dsk != nullptr && walk->dsk->secureTree(surface)) {
         walk->dsk->markSecureCopy(copy);
       }

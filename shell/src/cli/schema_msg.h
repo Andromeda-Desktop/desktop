@@ -686,6 +686,9 @@ namespace noctalia::cli {
         {},
         false
     };
+    inline constexpr Command focusShell{
+        "focus-shell", "Move the keyboard focus into the bar and dock, or back to the window", {}, {}, {}, {}, {}, false
+    };
     inline constexpr Command focusStart{
         "focus-start", "Start a Focus", {}, {}, {}, kMsgFocusStartPositionals, {}, false
     };
@@ -758,6 +761,14 @@ namespace noctalia::cli {
     inline constexpr Command osdShow{"osd-show", "Show a custom OSD popup", {}, {},
                                      {},         kMsgOsdShowPositionals,    {}, false};
     inline constexpr Command osdToggle{"osd-toggle", "Toggle OSD popups", {}, {}, {}, {}, {}, false};
+    inline constexpr Command osdUndo{"osd-undo", "Press Undo on the OSD that shows", {}, {}, {}, {}, {}, false};
+    inline constexpr Command readAloud{"read-aloud", "Read the selected text aloud, or stop", {}, {}, {}, {}, {}, false};
+    inline constexpr Command captionsToggle{
+        "captions-toggle", "Turn live captions on or off", {}, {}, {}, {}, {}, false
+    };
+    inline constexpr Command dictateToggle{
+        "dictate-toggle", "Start or stop voice typing into the focused text field", {}, {}, {}, {}, {}, false
+    };
     inline constexpr Command toastShow{"toast-show", "Show a short notice above the bottom edge", {}, {},
                                        {},           kMsgToastShowPositionals,                    {}, false};
     inline constexpr Command panelClose{
@@ -907,6 +918,9 @@ namespace noctalia::cli {
         kMsgSettingsTogglePositionals,
         {},
         false
+    };
+    inline constexpr Command onScreenKeyboardToggle{
+        "on-screen-keyboard-toggle", "Open or close the on-screen keyboard", {}, {}, {}, {}, {}, false
     };
     inline constexpr Command overviewToggle{
         "overview-toggle", "Open or close the overview on the focused output", {}, {}, {}, {}, {}, false
@@ -1262,6 +1276,7 @@ namespace noctalia::cli {
       msg::notificationDndSet,
       msg::notificationDndStatus,
       msg::notificationDndToggle,
+      msg::focusShell,
       msg::focusStart,
       msg::focusEnd,
       msg::focusStatus,
@@ -1274,6 +1289,10 @@ namespace noctalia::cli {
       msg::osdEnable,
       msg::osdShow,
       msg::osdToggle,
+      msg::osdUndo,
+      msg::readAloud,
+      msg::captionsToggle,
+      msg::dictateToggle,
       msg::toastShow,
       msg::panelClose,
       msg::panelOpen,
@@ -1300,6 +1319,7 @@ namespace noctalia::cli {
       msg::settingsOpenPlugin,
       msg::settingsOpenWidget,
       msg::settingsToggle,
+      msg::onScreenKeyboardToggle,
       msg::overviewToggle,
       msg::showDesktop,
       msg::status,

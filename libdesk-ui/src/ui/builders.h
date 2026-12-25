@@ -359,6 +359,7 @@ namespace ui {
     std::optional<double> minValue = std::nullopt;
     std::optional<double> maxValue = std::nullopt;
     std::optional<double> step = std::nullopt;
+    std::optional<double> stepRatio = std::nullopt;
     std::optional<double> value = std::nullopt;
     std::optional<bool> enabled = std::nullopt;
     std::optional<float> trackHeight = std::nullopt;

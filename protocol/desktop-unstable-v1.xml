@@ -288,18 +288,21 @@
     </event>
   </interface>
 
-  <interface name="dsk_shell_v1" version="15">
+  <interface name="dsk_shell_v1" version="18">
     <description summary="compositor-to-shell events">
       Bound by the desktop shell. Keybinds that drive the shell arrive as
       action events on the connection the shell already holds, so no process
       is started per keypress. The compositor also reports the keyboard
-      lock-key state it owns, so the shell never polls LEDs.
+      lock-key state and the keyboard accessibility state it owns, so the
+      shell never polls them.
     </description>
 
     <request name="destroy" type="destructor"/>
 
     <enum name="error">
       <entry name="invalid_key_state" value="0" summary="key state is not a wl_keyboard key_state value"/>
+      <entry name="invalid_hover_click_choice" value="1" summary="not a hover_click_choice value" since="16"/>
+      <entry name="invalid_text_input_tap" value="2" summary="a bit that is not a text_input_tap" since="17"/>
     </enum>
 
     <enum name="app_activity_flag" bitfield="true" since="3">
@@ -307,11 +310,6 @@
       <entry name="call" value="2" summary="is in a call"/>
       <entry name="user_work" value="4" summary="holds a sleep inhibitor (a copy, an export, a download)"/>
       <entry name="tray_item" value="8" summary="owns a tray item"/>
-    </enum>
-
-    <enum name="still_option" bitfield="true" since="15">
-      <entry name="pointer" value="1" summary="also send the pointer image"/>
-      <entry name="shared_memory" value="2" summary="send every buffer as shared memory"/>
     </enum>
 
     <request name="app_activity" since="3">
@@ -332,13 +330,15 @@
       <description summary="type text into the focused client">
         Inserts text where the user types. When the focused client has text
         input enabled, the compositor sends it as a text-input-v3
-        commit_string. Otherwise it sends key events for each character the
-        active keymap has at its base level and drops the others. The text
-        does not run keybinds. While the session is locked the compositor
+        commit_string. Otherwise it types the text as key events, without the
+        modifiers the user holds or has locked, on a temporary keymap when
+        the active layout lacks a character. An X11 window cannot take such a
+        keymap: there the lacking characters are dropped. The text does not
+        run keybinds. While the session is locked the compositor
         drops the request, so the shell cannot type into the lock screen.
         Limit: a text-input-v3 client is focused only while an input method
-        is bound, so without an input method the text always goes out as key
-        events.
+        is bound, or the compositor needs its text inputs (caret following,
+        dictation, large text). Otherwise the text goes out as key events.
       </description>
       <arg name="text" type="string"/>
     </request>
@@ -447,7 +447,8 @@
         content_hint values. rect is the cursor rectangle in output
         coordinates: x, y, width, height. All values are 0 when disabled.
         Limit: a text-input-v3 client is focused only while an input method
-        is bound, so without an input method the state stays disabled.
+        is bound or, from version 14, the seat has a touch screen or the
+        shell follows text inputs; otherwise the state stays disabled.
       </description>
       <arg name="enabled" type="uint"/>
       <arg name="purpose" type="uint"/>
@@ -613,7 +614,257 @@
       </description>
     </request>
 
-    <request name="capture_still" since="15">
+    <request name="follow_text_input" since="14">
+      <description summary="follow the focused text input without an input method">
+        follow is 1 while the shell shows its on-screen keyboard and 0 after:
+        text_input_state then tells it when the focused field is a password.
+        Ends when the shell object is destroyed.
+      </description>
+      <arg name="follow" type="uint"/>
+    </request>
+
+    <event name="text_input_tapped" since="14">
+      <description summary="a finger tapped a text field">
+        A finger tapped, and the focused text-input-v3 client answered by
+        enabling its text input or moving its caret. Follows the
+        text_input_state of that field. The shell opens its on-screen
+        keyboard. A pointer or a pen sends it only after set_text_input_taps
+        asked for that.
+      </description>
+    </event>
+
+    <enum name="accessibility_feature" bitfield="true" since="16">
+      <entry name="sticky_keys" value="1" summary="a modifier pressed alone stays down"/>
+      <entry name="slow_keys" value="2" summary="a key counts after it was held"/>
+      <entry name="bounce_keys" value="4" summary="a quick second press is dropped"/>
+      <entry name="mouse_keys" value="8" summary="the keypad moves the pointer"/>
+    </enum>
+
+    <enum name="accessibility_modifier" bitfield="true" since="16">
+      <entry name="shift" value="1" summary="Shift"/>
+      <entry name="control" value="2" summary="Ctrl"/>
+      <entry name="alt" value="4" summary="Alt"/>
+      <entry name="alt_gr" value="8" summary="AltGr"/>
+      <entry name="super" value="16" summary="Super"/>
+    </enum>
+
+    <event name="accessibility_state" since="16">
+      <description summary="which keyboard help is on and which modifiers stick">
+        Sent on bind and on every change. latched modifiers last for the next
+        key or pointer button; locked ones until their key is pressed again.
+      </description>
+      <arg name="features" type="uint" enum="accessibility_feature"/>
+      <arg name="latched" type="uint" enum="accessibility_modifier"/>
+      <arg name="locked" type="uint" enum="accessibility_modifier"/>
+    </event>
+
+    <event name="accessibility_toggled" since="16">
+      <description summary="a key gesture turned a feature on or off">
+        Sent once when the user turned a feature on or off from the keyboard,
+        so the shell can say so and offer to undo it. The compositor saves the
+        setting itself.
+      </description>
+      <arg name="feature" type="uint" enum="accessibility_feature"/>
+      <arg name="enabled" type="uint" summary="1 on, 0 off"/>
+    </event>
+
+    <enum name="hover_click_choice" since="16">
+      <entry name="left" value="0" summary="a left click"/>
+      <entry name="right" value="1" summary="a right click"/>
+      <entry name="double" value="2" summary="two left clicks"/>
+      <entry name="drag" value="3" summary="one rest presses, the next lets go"/>
+      <entry name="pause" value="4" summary="no clicks but on the panel"/>
+    </enum>
+
+    <event name="hover_click_state" since="16">
+      <description summary="what the next rest of the pointer does">
+        Sent on bind and on every change. While enabled is 1 the shell shows
+        the panel. action is the click the next rest makes (never pause). It
+        goes back to left after one click unless sticky is 1. paused stops
+        every click outside the panel.
+      </description>
+      <arg name="enabled" type="uint" summary="1 while hover to click is on"/>
+      <arg name="action" type="uint" enum="hover_click_choice"/>
+      <arg name="sticky" type="uint" summary="1 when the action was chosen twice"/>
+      <arg name="paused" type="uint" summary="1 while paused"/>
+    </event>
+
+    <request name="pick_hover_click" since="16">
+      <description summary="choose on the hover to click panel">
+        left, right, double or drag choose the click and end a pause. The same
+        action other than left chosen again makes it stay. pause starts or ends
+        the pause. A running drag is let go. Ignored while hover to click is
+        off.
+      </description>
+      <arg name="choice" type="uint" enum="hover_click_choice"/>
+    </request>
+
+    <request name="set_hover_click_panel" since="16">
+      <description summary="name the hover to click panel">
+        A rest on this surface is a left click whatever is chosen, also while
+        paused, and uses up no choice. A count that runs ends when the surface
+        unmaps or is destroyed, or with a null surface; pause, choice and a
+        drag stay for the next panel. When the client that named the panel goes,
+        the action is left again, not sticky and not paused, and a drag is let
+        go.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface" allow-null="true"/>
+    </request>
+
+    <enum name="zoom_source" bitfield="true" since="16">
+      <entry name="caret" value="1" summary="the text caret"/>
+      <entry name="focus" value="2" summary="the control with keyboard focus"/>
+    </enum>
+
+    <event name="zoom_follow" since="16">
+      <description summary="what the screen magnifier wants to hear of">
+        Sent on bind and on every change. While a bit is set, the shell reports
+        that rectangle of the focused window, as accessibility gives it. Both
+        are clear while zoom is off. They stay set while the session is locked,
+        and a rectangle sent then is ignored.
+      </description>
+      <arg name="sources" type="uint" enum="zoom_source"/>
+    </event>
+
+    <request name="zoom_rect" since="16">
+      <description summary="where the caret or the focused control is">
+        The rectangle in the coordinates of the focused window's surface. No
+        text of it is sent. The magnifier brings it into view; it is ignored
+        while that source is not wanted, or when it lies outside the window.
+      </description>
+      <arg name="source" type="uint" enum="zoom_source"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+
+    <enum name="dictation" since="17">
+      <entry name="off" value="0" summary="no dictation runs"/>
+      <entry name="ready" value="1" summary="the focused text field takes the words"/>
+      <entry name="no_field" value="2" summary="no text field has focus"/>
+      <entry name="protected" value="3" summary="the focused field is a password or PIN field"/>
+      <entry name="composing" value="4" summary="the input method shows a preedit, so dictation waits"/>
+      <entry name="keys_only" value="5" summary="the app has no text input: only final words arrive, as key presses"/>
+    </enum>
+
+    <event name="dictation_state" since="17">
+      <description summary="where dictated words go">
+        Sent after dictate_start and on every change until off. Also sent with
+        an unchanged state when the words get another target (another field, or
+        another window without text input): the old field's preedit is removed
+        by then and nothing has reached the new one, so half-said words of the
+        old one can be dropped. off ends the dictation: after dictate_end, when
+        the user pressed Escape (the key is consumed), and when the session
+        locks or loses its seat. Words sent in any state but ready and
+        keys_only are dropped.
+      </description>
+      <arg name="state" type="uint" enum="dictation"/>
+    </event>
+
+    <request name="dictate_start" since="17">
+      <description summary="send spoken words to the focused text field">
+        Works beside an input method, which keeps its seat. Answered with a
+        dictation_state event. When the focus moves, committed text stays, the
+        preedit is removed and the dictation goes on in the new field.
+      </description>
+    </request>
+
+    <request name="dictate_preedit" since="17">
+      <description summary="the words that may still change">
+        Replaces the preedit of the dictation; an empty text removes it. At
+        most 4000 bytes of UTF-8.
+      </description>
+      <arg name="text" type="string"/>
+    </request>
+
+    <request name="dictate_commit" since="17">
+      <description summary="words that are final">
+        Removes the preedit and inserts the text. At most 4000 bytes of UTF-8.
+      </description>
+      <arg name="text" type="string"/>
+    </request>
+
+    <request name="dictate_end" since="17">
+      <description summary="stop the dictation">
+        Removes the preedit. Answered with dictation_state off.
+      </description>
+    </request>
+
+    <event name="large_text" since="17">
+      <description summary="the user wants the text under the pointer shown large">
+        Sent while the large text keys are held and the pointer rests, once for
+        each place it rests. Never sent while the session is locked, over a
+        password field or over a secure surface. The shell answers each event
+        with large_text_answer.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="pid" type="uint" summary="process of the client under the pointer"/>
+      <arg name="title" type="string" summary="title of its window, empty for a layer surface"/>
+      <arg name="x" type="int" summary="pointer in the window geometry's coordinates"/>
+      <arg name="y" type="int" summary="pointer in the window geometry's coordinates"/>
+      <arg name="output" type="string" summary="name of the output"/>
+      <arg name="output_x" type="int" summary="pointer in the output's logical coordinates"/>
+      <arg name="output_y" type="int" summary="pointer in the output's logical coordinates"/>
+    </event>
+
+    <event name="large_text_end" since="17">
+      <description summary="the large text goes away">
+        A key was released or another key or button was pressed.
+      </description>
+    </event>
+
+    <request name="large_text_answer" since="17">
+      <description summary="whether the shell shows the text">
+        With shown 0, and when no answer came within 100 ms, the compositor
+        magnifies the picture around the pointer instead. An answer to an older
+        serial is ignored.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="shown" type="uint" summary="1 when the shell shows the text"/>
+    </request>
+
+    <enum name="text_input_tap" bitfield="true" since="17">
+      <entry name="touch" value="1" summary="a finger"/>
+      <entry name="pen" value="2" summary="the tip of a pen"/>
+      <entry name="pointer" value="4" summary="the left button of a mouse or touchpad"/>
+    </enum>
+
+    <request name="set_text_input_taps" since="17">
+      <description summary="choose what sends text_input_tapped">
+        Replaces the set; a shell that never sends it gets touch. While pointer
+        is in the set, and while pen is and a pen has been used, text inputs
+        are followed as with follow_text_input. Ends when the shell object is
+        destroyed. An unknown bit is a protocol error.
+      </description>
+      <arg name="kinds" type="uint" enum="text_input_tap"/>
+    </request>
+
+    <request name="set_on_screen_keyboard" since="17">
+      <description summary="name the on-screen keyboard and what it covers">
+        surface is the layer surface of the shell's keyboard; the rectangle is
+        the case it draws, in surface coordinates. While it is mapped, the
+        focused floating or fullscreen window is shown higher, by just as much
+        as its text cursor needs to stay above the rectangle and at most by the
+        rectangle's height. Its position, its size and what is saved of it do
+        not change. The exclusive zone of this surface moves and resizes tiled
+        and maximized windows only. A request on each move is not needed: the
+        shell sends it again when a drag ends. A null surface, unmapping it and
+        destroying it or the shell object end this.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface" allow-null="true"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+
+    <enum name="still_option" bitfield="true" since="18">
+      <entry name="pointer" value="1" summary="also send the pointer image"/>
+      <entry name="shared_memory" value="2" summary="send every buffer as shared memory"/>
+    </enum>
+
+    <request name="capture_still" since="18">
       <description summary="hold every screen still">
         Each enabled, lit output holds the next frame it presents, and the
         screens keep showing those frames until the new object is destroyed.

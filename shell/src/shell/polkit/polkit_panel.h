@@ -35,7 +35,10 @@ public:
 
   void create() override;
   void onOpen(std::string_view context) override;
+  void onCloseStarted() override;
   void onClose() override;
+  // A panel that animates out shows nothing: opening it again is an open.
+  [[nodiscard]] bool isContextActive(std::string_view context) const override;
   void clearInput();
 
   [[nodiscard]] float preferredWidth() const override { return scaled(Tokens::componentDialogAuthWidth); }
@@ -51,6 +54,7 @@ public:
   [[nodiscard]] bool handleGlobalKey(std::uint32_t sym, std::uint32_t modifiers, bool pressed, bool preedit) override;
 
 private:
+  void tellClosed();
   void onPanelCardOpacityChanged(float opacity) override;
   void doLayout(Renderer& renderer, float width, float height) override;
   void doUpdate(Renderer& renderer) override;
@@ -94,6 +98,7 @@ private:
   std::string m_lastIconName;
   bool m_iconResolved = false;
   bool m_lastResponseRequired = false;
+  bool m_closeTold = false; // this opening's close has reached the dialog state
   AskpassBroker* m_askpass = nullptr;
   std::function<AuthDialogMode()> m_authMode;
   std::function<void(AuthDialogEvent)> m_authEvent;

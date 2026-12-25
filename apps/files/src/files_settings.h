@@ -1,8 +1,10 @@
 #pragma once
 
+#include "app/settings_file.h"
 #include "core/input/key_chord.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <set>
@@ -11,6 +13,7 @@
 #include <variant>
 
 // What the user chose in Settings, from $XDG_CONFIG_HOME/andromeda/files.toml. The defaults are the built-in behaviour.
+// Files and its picker service share the file.
 struct FilesSettings {
   enum class Start : std::uint8_t { Last, Home, Folder };
   enum class TabBar : std::uint8_t { Always, Two }; // Two: only from the second tab on
@@ -30,7 +33,9 @@ struct FilesSettings {
   bool foldersFirst = true;
   bool folderSizes = true; // the list's Size column counts folders in the background
   Typing typing = Typing::Jump;
-  bool gitMarks = false; // rows in a git repository show what changed
+  bool gitMarks = false;     // rows in a git repository show what changed
+  bool details = true;       // the details pane of a browser window
+  bool pickerDetails = true; // the same in a file picker
   // [ask]
   bool askTrash = false;
   bool askDelete = true;
@@ -42,11 +47,7 @@ struct FilesSettings {
   bool operator==(const FilesSettings&) const = default;
 };
 
-struct FilesSettingsError {
-  std::string message;
-  int line = 0; // 1-based; 0 when the error has no position
-  bool operator==(const FilesSettingsError&) const = default;
-};
+using FilesSettingsFile = SettingsFile<FilesSettings>;
 
 namespace files_settings {
   // The sidebar rows Settings can hide: FileBrowser::Place ids, the user folders by art name, and the Tags group.
@@ -54,7 +55,10 @@ namespace files_settings {
                                                       "music",   "videos",   "this-pc", "network", "tags",      "trash"};
 
   // A wrong type, an unknown word or a bad chord is an error with its line; unknown keys are left alone.
-  [[nodiscard]] std::variant<FilesSettings, FilesSettingsError> parse(std::string_view text);
+  [[nodiscard]] std::variant<FilesSettings, SettingsFileError> parse(std::string_view text);
   // The TOML for `settings`. Keys and tables of `previous` that this version does not know stay.
   [[nodiscard]] std::string write(const FilesSettings& settings, std::string_view previous);
+  // Moves the choices that state.json held into the file. Files and the picker service each have their own state.json,
+  // so whichever writes the file reads the other's too; each removes only its own keys.
+  void adoptState(FilesSettingsFile& file, StateStore& state, const std::filesystem::path& otherState, bool picker);
 } // namespace files_settings

@@ -324,6 +324,9 @@ SoundPlayer::loadPluginSound(std::uint64_t ownerId, const std::string& name, con
 void SoundPlayer::unloadPluginSounds(std::uint64_t ownerId) { m_pluginBuffers.erase(ownerId); }
 
 void SoundPlayer::play(std::string_view name) {
+  if (m_alert && (name == kEventBell || name == kEventNotification)) {
+    m_alert();
+  }
   if (!m_shellSoundsEnabled || m_disabledEvents.contains(name)) {
     return;
   }
@@ -333,6 +336,9 @@ void SoundPlayer::play(std::string_view name) {
 }
 
 void SoundPlayer::playAlert(const std::string& name) {
+  if (m_alert) {
+    m_alert();
+  }
   const auto buffer = themeSound(name);
   if (buffer == nullptr) {
     kLog.warn("alert sound \"{}\" is not in the theme", name);

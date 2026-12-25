@@ -7,7 +7,7 @@
 # arch: the Arch "basic" image (user and password `arch`). ubuntu: the Ubuntu 26.04 cloud image, given user and
 # password `ubuntu` by a cloud-init seed disk. debian: the Debian sid daily cloud image, user and password `debian`;
 # `install` installs the published release through install.sh, as a user does. ACPI S3 is on: `suspend` sleeps the guest
-# through logind and `wake` resumes it from the QEMU monitor.
+# through logind and `wake` resumes it from the QEMU monitor. ANDROMEDA_VM_MEMORY sets the guest memory (4G).
 set -euo pipefail
 DISTRO=arch
 if [[ ${1:-} == --distro ]]; then
@@ -101,7 +101,7 @@ case ${1:-} in
     extra=()
     [[ $DISTRO != arch ]] && extra=(-drive file="$DIR/seed.img",if=virtio,format=raw,readonly=on)
     # S3 on (q35 turns it off by default): logind then offers suspend, as on real hardware.
-    exec qemu-system-x86_64 -enable-kvm -cpu host -smp 4 -m 4G -machine q35 -global ICH9-LPC.disable_s3=0 \
+    exec qemu-system-x86_64 -enable-kvm -cpu host -smp 4 -m "${ANDROMEDA_VM_MEMORY:-4G}" -machine q35 -global ICH9-LPC.disable_s3=0 \
       -drive file="$DIR/run.qcow2",if=virtio "${extra[@]}" \
       -nic user,model=virtio-net-pci,hostfwd=tcp::"$PORT"-:22 \
       -device virtio-tablet-pci -monitor unix:"$DIR/monitor.sock",server,nowait "${display[@]}"

@@ -77,6 +77,8 @@ public:
   void setElevation(Elevation level);
   // Protocol version 14: captures show the surface and its subsurfaces as black. False on an older compositor.
   bool setSecure(bool secure);
+  // Protocol version 36: captures show what lies under the surface. Session shell only. False on an older compositor.
+  bool setCaptureExcluded(bool excluded);
   // Protocol version 21: the compositor measures the backdrop under a surface with no glass (setOnLuminance). Layer-shell
   // surfaces only (another role is a protocol error). False on an older compositor.
   bool setBackdropProbe(bool enabled);
@@ -145,9 +147,9 @@ public:
   // Version 34: what stands in front of the mask, `alpha` of width x height stretched over its rect; empty = nothing.
   // Kept until replaced or the mask is removed. Applies on the next commit, like the mask.
   bool setGlassMaskFront(wl_shm* shm, std::span<const std::uint8_t> alpha, int width, int height);
-  // Version 34: how much of the mask's glass shows, 0 to 1. Kept until replaced. Applies on the next commit.
+  // Version 37: how much of the mask's glass shows, 0 to 1. Kept until replaced. Applies on the next commit.
   bool setGlassMaskOpacity(float opacity);
-  // dsk_surface_v1.glass_mask_ink (v34): the ink of text beside the mask, white until the first call.
+  // dsk_surface_v1.glass_mask_ink (v35): the ink of text beside the mask, white until the first call.
   void setOnGlassMaskInk(std::function<void(glass::Ink ink, bool animate)> callback) {
     m_onGlassMaskInk = std::move(callback);
   }
@@ -163,6 +165,8 @@ public:
   void setOnDensity(std::function<void(float density)> callback) { m_onDensity = std::move(callback); }
   // dsk_surface_v1.presence (v20) of a toplevel's root surface: the protocol value, which matches SurfacePresence.
   void setOnPresence(std::function<void(uint32_t presence)> callback) { m_onPresence = std::move(callback); }
+  // dsk_surface_v1.moving (v34): the toplevel moves with its workspace.
+  void setOnMoving(std::function<void(bool moving)> callback) { m_onMoving = std::move(callback); }
   // dsk_surface_v1.backdrop_luminance (v21): the backdrop's mean luminance, 0 to 1, while the probe is on.
   void setOnLuminance(std::function<void(float luminance)> callback) { m_onLuminance = std::move(callback); }
   // dsk_surface_v1.ink (v32) of the surface's own role glass; `animate` false on the first one: show it at once. An ink
@@ -194,6 +198,7 @@ private:
   static void handleBackdrop(void* data, dsk_surface_v1* surface, uint32_t tone);
   static void handleDensity(void* data, dsk_surface_v1* surface, int32_t density);
   static void handlePresence(void* data, dsk_surface_v1* surface, uint32_t presence);
+  static void handleMoving(void* data, dsk_surface_v1* surface, uint32_t moving);
   static void handleBackdropLuminance(void* data, dsk_surface_v1* surface, int32_t luminance);
   static void handleShapeLuminance(
       void* data, dsk_surface_v1* surface, dsk_shape_v1* shape, int32_t mean, int32_t darkest, int32_t brightest
@@ -216,6 +221,7 @@ private:
   std::function<void(int)> m_frameChanged;
   std::function<void(float)> m_onDensity;
   std::function<void(uint32_t)> m_onPresence;
+  std::function<void(bool)> m_onMoving;
   std::function<void(float)> m_onLuminance;
   std::function<void(glass::Ink, bool)> m_onInk;
   std::optional<glass::Ink> m_ink;

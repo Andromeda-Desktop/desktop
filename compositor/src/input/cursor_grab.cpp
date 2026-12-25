@@ -82,8 +82,11 @@ namespace andromeda {
     m_grab = grab;
     m_grabButton = button;
     if (!grab.pending) {
+      // The keyboard's lift stays where the drag takes the window from.
+      MoveGrab& live = std::get<MoveGrab>(m_grab);
+      live.offsetY += view->adoptLift();
       view->enterDragPresentation();
-      std::get<MoveGrab>(m_grab).physics = view->beginDragPhysics(grab.offsetX, grab.offsetY);
+      live.physics = view->beginDragPhysics(live.offsetX, live.offsetY);
     }
     updateInteractiveCursor(view);
     return true;
@@ -327,7 +330,7 @@ namespace andromeda {
     }
     const Workspace* workspace = output->workspaceGroup()->active();
     const auto* layout = workspace != nullptr ? &workspace->layoutConfig() : nullptr;
-    std::optional<wlr_box> content = grab->view->floatingSnappedBox(*hit, output->usableArea(), layout);
+    std::optional<wlr_box> content = grab->view->floatingSnappedBox(*hit, output->floatingArea(), layout);
     if (!content || content->width <= 0 || content->height <= 0) {
       grab->snap.reset();
       grab->snapOutput = nullptr;
@@ -476,7 +479,7 @@ namespace andromeda {
       }
       const wlr_box& geo = view->committedContentBox();
       const double left = view->layoutX() + geo.x;
-      const double top = view->layoutY() + geo.y;
+      const double top = view->layoutY() - view->lift() + geo.y;
       const double right = left + geo.width;
       const double bottom = top + geo.height;
       const double distLeft = std::abs(m_cursor->x - left);
