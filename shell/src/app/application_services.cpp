@@ -2403,7 +2403,10 @@ void Application::onOthersRing(std::uint32_t uid, const std::string& name, bool 
       && std::chrono::steady_clock::now() - *m_resumedAt < kWokeForIt) {
     m_sleepAfterTimers = IdleActionRequest{.kind = IdleActionKind::Suspend, .command = {}};
   }
-  m_othersRingEnd.start(kRingsEnd, [this] { sleepAfterTimers(); });
+  m_othersRingEnd.start(kRingsEnd, [this] {
+    m_othersRingEnd.stop(); // a timer still counts as active in its own callback
+    sleepAfterTimers();
+  });
   OthersRing& ring = m_othersRings[uid];
   const auto now = std::chrono::steady_clock::now();
   const bool again = ring.notification != 0 && now - ring.last < kSameRing;
