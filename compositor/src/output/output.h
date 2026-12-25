@@ -296,9 +296,6 @@ namespace andromeda {
     // Loads the configured color profile when the setting or the file changed, and says whether it did.
     bool applyColorProfileConfig();
     [[nodiscard]] const ColorProfile& colorProfile() const { return m_colorProfile; }
-    // The transform from desktop content to this display's colors, or null. An HDR display takes standard colors and
-    // corrects them itself.
-    [[nodiscard]] wlr_color_transform* displayTransform(bool hdr) const;
     // A pixel (R G B) of the last frame as the display gets it, in buffer coordinates; nullopt without one.
     [[nodiscard]] std::optional<std::array<uint8_t, 3>> displayPixelForTest(int x, int y) const;
     // Whether the display describes its own colors, for color_profile = "display".
