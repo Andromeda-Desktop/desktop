@@ -331,7 +331,12 @@ bool GlesTextureManager::updateSubImage(
   const GLenum glFormat = toGlesFormat(format);
   glBindTexture(GL_TEXTURE_2D, toGlesTexture(handle.id));
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  clearGlErrors();
   glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, glFormat, GL_UNSIGNED_BYTE, data);
+  if (const GLenum err = glGetError(); err != GL_NO_ERROR) {
+    kLog.warn("glTexSubImage2D failed for {}x{} at {},{} (format=0x{:x}): 0x{:x}", width, height, x, y, glFormat, err);
+    return false;
+  }
   return true;
 }
 
