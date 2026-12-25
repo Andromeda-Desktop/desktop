@@ -95,6 +95,7 @@ unit_tests = [
   ['output-mode-selection', ['unit/output_mode_selection.cpp'], []],
   ['cursor-plane-pace', ['unit/cursor_plane_pace.cpp'], []],
   ['late-latch', ['unit/late_latch.cpp'], []],
+  ['precise-timer', ['unit/precise_timer.cpp'], [wayland_server_dep]],
   ['output-frame-schedule', ['unit/output_frame_schedule.cpp'], []],
   ['output-direct-scanout', ['unit/output_direct_scanout.cpp'], []],
   ['output-hdr-transition', ['unit/output_hdr_transition.cpp'], []],

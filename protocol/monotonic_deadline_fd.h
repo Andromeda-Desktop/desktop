@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <sys/timerfd.h>
 #include <unistd.h>
 
@@ -14,5 +15,13 @@ namespace andromeda {
     if (timerfd_settime(fd, 0, &spec, nullptr) == 0) return fd;
     close(fd);
     return -1;
+  }
+
+  // Sets one of these to a CLOCK_MONOTONIC time in nanoseconds; 0 stops it. Either way what it had to say is gone.
+  inline bool setMonotonicDeadline(int fd, std::uint64_t atNs) {
+    itimerspec spec{};
+    spec.it_value.tv_sec = static_cast<time_t>(atNs / 1'000'000'000);
+    spec.it_value.tv_nsec = static_cast<long>(atNs % 1'000'000'000);
+    return timerfd_settime(fd, TFD_TIMER_ABSTIME, &spec, nullptr) == 0;
   }
 }

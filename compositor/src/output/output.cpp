@@ -62,7 +62,6 @@ extern "C" {
 #include <ctime>
 #include <drm_fourcc.h>
 #include <format>
-#include <sys/timerfd.h>
 #include <unistd.h>
 
 #ifdef TRACY_ENABLE
@@ -2077,12 +2076,7 @@ namespace andromeda {
       m_mirrorSource->detachMirrorTarget();
     }
     forgetFrame();
-    if (m_lateLatchSource != nullptr) {
-      wl_event_source_remove(std::exchange(m_lateLatchSource, nullptr));
-    }
-    if (m_lateLatchFd >= 0) {
-      close(std::exchange(m_lateLatchFd, -1));
-    }
+    m_lateLatchTimer.reset();
     if (m_frameRetryTimer != nullptr) {
       wl_event_source_remove(m_frameRetryTimer);
       m_frameRetryTimer = nullptr;
@@ -2373,41 +2367,17 @@ namespace andromeda {
         || m_server->animationsActiveFor(this) || externalRenderLocks() > 0 || tearingRequested()
         || !outputFrameAllowed(m_server->stopping(), m_server->session());
     armLateLatch(m_lateLatch.holdUntil(nowNs, busy ? 0 : m_lastPresentNs));
-    return m_lateLatchUntil != 0;
+    return m_lateLatchTimer.at() != 0;
   }
 
   void Output::armLateLatch(uint64_t untilNs) {
-    if (untilNs == m_lateLatchUntil) {
-      return;
-    }
-    m_lateLatchUntil = 0;
-    if (m_lateLatchFd < 0) {
-      m_lateLatchFd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
-      m_lateLatchSource = m_lateLatchFd >= 0
-          ? wl_event_loop_add_fd(
-                wl_display_get_event_loop(m_server->display()), m_lateLatchFd, WL_EVENT_READABLE, onLateLatch, this
-            )
-          : nullptr;
-    }
-    itimerspec spec{};
-    spec.it_value.tv_sec = static_cast<time_t>(untilNs / 1'000'000'000);
-    spec.it_value.tv_nsec = static_cast<long>(untilNs % 1'000'000'000);
-    if (m_lateLatchSource != nullptr && timerfd_settime(m_lateLatchFd, TFD_TIMER_ABSTIME, &spec, nullptr) == 0) {
-      m_lateLatchUntil = untilNs;
-    }
+    (void)m_lateLatchTimer.set(wl_display_get_event_loop(m_server->display()), untilNs);
   }
 
-  int Output::onLateLatch(int fd, uint32_t /*mask*/, void* data) {
+  void Output::onLateLatch(void* data) {
     auto* self = static_cast<Output*>(data);
-    uint64_t expirations = 0;
-    // A disarm between the expiry and this call leaves nothing to read.
-    if (read(fd, &expirations, sizeof(expirations)) != sizeof(expirations) || self->m_lateLatchUntil == 0) {
-      return 0;
-    }
-    self->m_lateLatchUntil = 0;
     ++self->m_lateLatchFrames;
     self->runFrame();
-    return 0;
   }
 
   void Output::backgroundMapped() {
