@@ -134,14 +134,30 @@ static bool gpu_snoops_cpu_cache(struct fx_renderer* renderer) {
 }
 
 #if defined(__x86_64__)
+// Copies whole cache lines and returns their length. dst starts one.
+__attribute__((target("avx2"))) static size_t stream_lines_avx2(uint8_t* dst, const uint8_t* src, size_t len) {
+  size_t done = 0;
+  for (; len - done >= 64; done += 64) {
+    const __m256i a = _mm256_loadu_si256((const __m256i*)(src + done));
+    const __m256i b = _mm256_loadu_si256((const __m256i*)(src + done + 32));
+    _mm256_stream_si256((__m256i*)(dst + done), a);
+    _mm256_stream_si256((__m256i*)(dst + done + 32), b);
+  }
+  return done;
+}
+
 // Non-temporal stores leave no dirty line in the CPU cache (as Linux memcpy_flushcache), so no flush pass follows.
 // Pixels are 4 bytes, so dst and len are multiples of 4.
 static void copy_uncached(uint8_t* dst, const uint8_t* src, size_t len) {
-  while (len >= 4 && ((uintptr_t)dst & 15) != 0) {
+  while (len >= 4 && ((uintptr_t)dst & 63) != 0) {
     int v;
     memcpy(&v, src, 4);
     _mm_stream_si32((int*)dst, v);
     dst += 4, src += 4, len -= 4;
+  }
+  if (__builtin_cpu_supports("avx2")) {
+    const size_t done = stream_lines_avx2(dst, src, len);
+    dst += done, src += done, len -= done;
   }
   for (; len >= 64; dst += 64, src += 64, len -= 64) {
     const __m128i a = _mm_loadu_si128((const __m128i*)src);
@@ -270,6 +286,29 @@ static bool shm_slot_busy(struct wlr_buffer* slot) {
   return poll(&pfd, 1, 0) != 1 || !(pfd.revents & POLLOUT);
 }
 
+#if defined(__x86_64__)
+// Whether a copy of this many bytes should bypass the CPU cache: one that does not fit it with its source would first
+// read the old pixels from memory. 16-byte stores are too slow to gain from that.
+static bool shm_copy_streams(size_t bytes) {
+  static size_t min_bytes = 0;
+  if (min_bytes == 0) {
+    const long cache = sysconf(_SC_LEVEL3_CACHE_SIZE);
+    min_bytes = cache > 0 ? (size_t)cache / 2 : 4 << 20;
+  }
+  return bytes >= min_bytes && __builtin_cpu_supports("avx2");
+}
+
+static size_t region_bytes(const pixman_region32_t* region) {
+  int rects_len = 0;
+  const pixman_box32_t* rects = pixman_region32_rectangles(region, &rects_len);
+  size_t pixels = 0;
+  for (int i = 0; i < rects_len; i++) {
+    pixels += (size_t)(rects[i].x2 - rects[i].x1) * (size_t)(rects[i].y2 - rects[i].y1);
+  }
+  return pixels * 4;
+}
+#endif
+
 // Copies `region` of the client pixels into a staging slot the GPU no longer uses.
 static void shm_slot_write(struct wlr_buffer* slot, const pixman_region32_t* region, const uint8_t* data,
                            size_t src_stride) {
@@ -280,6 +319,9 @@ static void shm_slot_write(struct wlr_buffer* slot, const pixman_region32_t* reg
   do {
     ret = ioctl(staging->dmabuf.fd[0], DMA_BUF_IOCTL_SYNC, &sync);
   } while (ret != 0 && (errno == EINTR || errno == EAGAIN));
+#if defined(__x86_64__)
+  const bool stream = staging->flush || shm_copy_streams(region_bytes(region));
+#endif
   int rects_len = 0;
   const pixman_box32_t* rects = pixman_region32_rectangles(region, &rects_len);
   for (int i = 0; i < rects_len; i++) {
@@ -287,7 +329,7 @@ static void shm_slot_write(struct wlr_buffer* slot, const pixman_region32_t* reg
     const size_t len = (size_t)(rects[i].x2 - rects[i].x1) * 4;
     for (int y = rects[i].y1; y < rects[i].y2; y++) {
 #if defined(__x86_64__)
-      if (staging->flush) {
+      if (stream) {
         copy_uncached(staging->map + y * dst_stride + x, data + y * src_stride + x, len);
         continue;
       }
@@ -296,7 +338,7 @@ static void shm_slot_write(struct wlr_buffer* slot, const pixman_region32_t* reg
     }
   }
 #if defined(__x86_64__)
-  if (staging->flush) {
+  if (stream) {
     _mm_sfence();
   }
 #endif
