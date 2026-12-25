@@ -14,7 +14,9 @@ PictureTextFeatures::PictureTextFeatures(std::unique_ptr<PictureTextClient> clie
         m_copy.modelsChanged();
         m_services.modelsChanged();
       }),
-      m_copy(m_models, copyHooks()) {}
+      m_copy(m_models, copyHooks()) {
+  m_models.follow([this](const std::string& name, ModelFailure failure) { m_copy.downloadFailed(name, failure); });
+}
 
 CopyText::Hooks PictureTextFeatures::copyHooks() {
   return {

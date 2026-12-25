@@ -126,6 +126,45 @@ namespace {
     TEST_CHECK(h.settingsOpened == 1 && !h.subject.notice().has_value());
   }
 
+  // A download another program started, such as the Viewer's.
+  void aDownloadThatFailsLaterIsNamed() {
+    Harness h;
+    h.models.follow([&h](const std::string& name, ModelFailure failure) { h.subject.downloadFailed(name, failure); });
+    TEST_CHECK(h.client.calls.empty()); // following asks the service nothing
+    h.report("absent", 0, "no-space");
+    const auto card = h.subject.notice();
+    TEST_CHECK(card.has_value() && card->subtitle == "!!settings.accessibility.failed-space!!");
+    TEST_CHECK(!card->textAction.has_value() && !card->overFullscreen && h.timing);
+    h.subject.tick();
+    TEST_CHECK(!h.subject.notice().has_value());
+
+    // A newer read goes first; the failure is not lost.
+    h.report("absent", 0, "offline");
+    h.done("menu");
+    TEST_CHECK(h.subject.notice()->title == "!!live-activity.text-copied!!");
+    h.subject.tick();
+    TEST_CHECK(h.subject.notice()->subtitle == "!!settings.accessibility.failed-offline!!");
+    h.subject.tick();
+
+    h.models.setWatched(true); // the Settings page is open
+    h.report("absent", 0, "offline");
+    TEST_CHECK(!h.subject.notice().has_value());
+    h.models.setWatched(false);
+    h.report("absent", 0, "offline");
+    TEST_CHECK(h.subject.notice().has_value());
+  }
+
+  void theOfferedScriptSaysItsFailureOnce() {
+    Harness h;
+    h.models.follow([&h](const std::string& name, ModelFailure failure) { h.subject.downloadFailed(name, failure); });
+    h.done("", {"cyrillic"});
+    h.report("loading", 4'000'000);
+    h.report("absent", 0, "offline");
+    TEST_CHECK(h.subject.notice().has_value());
+    h.subject.tick();
+    TEST_CHECK(!h.subject.notice().has_value());
+  }
+
   void theScreenShortcutSaysThatItIsNotThere() {
     Harness h;
     h.subject.reportUnavailable();
@@ -141,5 +180,7 @@ int main() {
   withoutTextTheClipboardStays();
   aMissingScriptIsOfferedAndDownloads();
   theScriptNoticeFollowsTheCopiedOne();
+  aDownloadThatFailsLaterIsNamed();
+  theOfferedScriptSaysItsFailureOnce();
   theScreenShortcutSaysThatItIsNotThere();
 }

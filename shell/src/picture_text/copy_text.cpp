@@ -74,6 +74,16 @@ void CopyText::copyTextResult(PictureTextRead read) {
 void CopyText::reportUnavailable() { show({Unavailable{}}); }
 
 void CopyText::show(std::deque<Notice> notices) {
+  // A failed download waits its turn behind the answer to a newer read; that read's own card of the script says it.
+  for (const Notice& earlier : m_notices) {
+    const auto* failed = std::get_if<DownloadFailed>(&earlier);
+    if (failed != nullptr && std::ranges::none_of(notices, [failed](const Notice& n) {
+          const auto* script = std::get_if<Script>(&n);
+          return script != nullptr && script->model == failed->model;
+        })) {
+      notices.push_back(*failed);
+    }
+  }
   m_notices = std::move(notices);
   ++m_shown;
   m_held = false;
@@ -94,12 +104,40 @@ void CopyText::next() {
   m_hooks.changed();
 }
 
+bool CopyText::needsModels(const Notice& notice) {
+  return std::holds_alternative<Script>(notice) || std::holds_alternative<DownloadFailed>(notice);
+}
+
+void CopyText::downloadFailed(const std::string& model, ModelFailure failure) {
+  // The Settings page says it on the script's own row.
+  if (m_models.watchedBy(PictureTextModels::Watcher::Page)) {
+    return;
+  }
+  for (Notice& notice : m_notices) {
+    // The card that offered the script says why it did not come.
+    if (const auto* script = std::get_if<Script>(&notice); script != nullptr && script->model == model) {
+      return;
+    }
+    if (auto* failed = std::get_if<DownloadFailed>(&notice); failed != nullptr && failed->model == model) {
+      failed->failure = failure;
+      m_hooks.changed();
+      return;
+    }
+  }
+  // A download that runs holds the front until it ends: the failure of another does not wait for that.
+  if (downloading()) {
+    m_notices.push_front(DownloadFailed{model, failure});
+    ++m_shown;
+  } else {
+    m_notices.push_back(DownloadFailed{model, failure});
+  }
+  settle();
+  m_hooks.changed();
+}
+
 void CopyText::settle() {
   const auto follow = [this] {
-    m_models.setWatched(
-        std::ranges::any_of(m_notices, [](const Notice& n) { return std::holds_alternative<Script>(n); }),
-        PictureTextModels::Watcher::Notice
-    );
+    m_models.setWatched(std::ranges::any_of(m_notices, needsModels), PictureTextModels::Watcher::Notice);
   };
   // Before the checks below: a client that answers at once runs modelsChanged() from in here.
   follow();
@@ -116,8 +154,7 @@ void CopyText::settle() {
     m_held = false;
   }
   // A script waits for the list before it shows, and a download stays until it ends.
-  const bool timed = !m_notices.empty() && !downloading()
-      && (!std::holds_alternative<Script>(m_notices.front()) || m_models.current());
+  const bool timed = !m_notices.empty() && !downloading() && (!needsModels(m_notices.front()) || m_models.current());
   if (std::exchange(m_timed, timed) != timed && !m_held) {
     m_hooks.wake(
         timed ? std::optional(std::chrono::milliseconds{Tokens::componentToastUndoTimeoutMs}) : std::nullopt
@@ -126,7 +163,7 @@ void CopyText::settle() {
 }
 
 void CopyText::modelsChanged() {
-  if (std::ranges::none_of(m_notices, [](const Notice& n) { return std::holds_alternative<Script>(n); })) {
+  if (std::ranges::none_of(m_notices, needsModels)) {
     return;
   }
   settle();
@@ -195,11 +232,12 @@ std::optional<LiveActivity> CopyText::card() {
       return plain("live-activity.copy-text-unavailable", {});
     }
     std::optional<LiveActivity> operator()(const Script& script) const { return self.scriptCard(script); }
+    std::optional<LiveActivity> operator()(const DownloadFailed& failed) const { return self.failureCard(failed); }
   };
   std::optional<LiveActivity> activity = std::visit(Visitor{*this}, m_notices.front());
   if (activity.has_value()) {
-    // It answers what the user just did, over a fullscreen video too; a download does not.
-    activity->overFullscreen = !downloading();
+    // It answers what the user just did, over a fullscreen video too; what a download does or did does not.
+    activity->overFullscreen = !downloading() && !std::holds_alternative<DownloadFailed>(m_notices.front());
     activity->held = [this](bool held) {
       if (std::exchange(m_held, held) != held && m_timed) {
         m_hooks.wake(
@@ -211,26 +249,40 @@ std::optional<LiveActivity> CopyText::card() {
   return activity;
 }
 
-std::optional<LiveActivity> CopyText::scriptCard(const Script& script) {
-  if (!m_models.current()) {
-    return std::nullopt;
-  }
-  const auto openSettings = [this, shown = m_shown](wl_output* /*output*/) {
+std::function<void(wl_output*)> CopyText::opensSettings() {
+  return [this, shown = m_shown](wl_output* /*output*/) {
     if (shown == m_shown) {
       m_hooks.openSettings();
       next();
     }
   };
+}
+
+std::optional<LiveActivity> CopyText::failureCard(const DownloadFailed& failed) {
+  const PictureTextClient::Model* model = m_models.current() ? m_models.find(failed.model) : nullptr;
+  if (model == nullptr) {
+    return std::nullopt;
+  }
+  LiveActivity activity = plain("live-activity.script-text", modelFailureText(failed.failure, modelSizeText(model->size)));
+  activity.title = i18n::tr("live-activity.script-text", "script", model->title);
+  activity.open = opensSettings();
+  return activity;
+}
+
+std::optional<LiveActivity> CopyText::scriptCard(const Script& script) {
+  if (!m_models.current()) {
+    return std::nullopt;
+  }
   const PictureTextClient::Model* model = m_models.find(script.model);
   if (model == nullptr) {
     // The service left between the read and the list: Settings asks for it again.
     LiveActivity activity = plain("live-activity.script-unknown", i18n::tr("live-activity.download-in-settings"));
-    activity.open = openSettings;
+    activity.open = opensSettings();
     return activity;
   }
   LiveActivity activity = plain("live-activity.script-text", {});
   activity.title = i18n::tr("live-activity.script-text", "script", model->title);
-  activity.open = openSettings;
+  activity.open = opensSettings();
   const std::string size = modelSizeText(model->size);
   const auto get = [this, name = model->name](const char* labelKey) {
     return LiveActivity::TextAction{

@@ -47,6 +47,8 @@ public:
   void reportUnavailable();
   // The list of script models changed.
   void modelsChanged();
+  // A download ended without its script, whoever started it. Silent while Settings shows the list.
+  void downloadFailed(const std::string& model, ModelFailure failure);
   // The time of the shown notice is over.
   void tick();
 
@@ -66,16 +68,25 @@ private:
   struct Script {
     std::string model;
   };
-  using Notice = std::variant<Copied, NoText, Unreadable, NotCopied, Unavailable, Script>;
+  struct DownloadFailed {
+    std::string model;
+    ModelFailure failure;
+  };
+  using Notice = std::variant<Copied, NoText, Unreadable, NotCopied, Unavailable, Script, DownloadFailed>;
 
   void show(std::deque<Notice> notices);
   void next();
   // Drops a script that needs no notice, runs the timer of the shown one and follows the models while one needs them.
   void settle();
+  // A notice about a script waits for the list: its title is the service's.
+  [[nodiscard]] static bool needsModels(const Notice& notice);
   [[nodiscard]] const PictureTextClient::Model* shownModel() const;
   [[nodiscard]] bool downloading() const;
   [[nodiscard]] std::optional<LiveActivity> card();
   [[nodiscard]] std::optional<LiveActivity> scriptCard(const Script& script);
+  [[nodiscard]] std::optional<LiveActivity> failureCard(const DownloadFailed& failed);
+  // A click on a card about a script: Settings at Text in Pictures.
+  [[nodiscard]] std::function<void(wl_output*)> opensSettings();
 
   PictureTextModels& m_models;
   Hooks m_hooks;

@@ -42,7 +42,7 @@ template <typename Model> [[nodiscard]] int modelPercent(const Model& model) noe
   return model.size == 0 ? 0 : static_cast<int>(std::min<std::uint64_t>(100, model.loaded * 100 / model.size));
 }
 
-// The models a service knows. It asks only while something shows them.
+// The models a service knows. It asks only while something shows them, and follows the signals then or always.
 //
 // Client has a Model (name, state, size, loaded), an Error, and models(), download(), remove() and setModelListener()
 // with the signals of the service; an empty name in the listener means the service went away.
@@ -56,12 +56,25 @@ public:
   // `changed`: what is shown changed. A download's progress counts in whole percent.
   ModelList(Client& client, std::function<void()> changed) : m_client(client), m_changed(std::move(changed)) {}
   ~ModelList() {
-    if (m_watchers != 0) {
+    if (m_watchers != 0 || m_failed) {
       m_client.setModelListener({});
     }
   }
   ModelList(const ModelList&) = delete;
   ModelList& operator=(const ModelList&) = delete;
+
+  // From now on the signals are followed also while nothing shows the list, and `failed` runs when a download ends
+  // without its model, whoever started it. Asks the service nothing.
+  void follow(std::function<void(const std::string& name, ModelFailure failure)> failed) {
+    m_failed = std::move(failed);
+    if (m_watchers == 0) {
+      listen();
+    }
+  }
+
+  [[nodiscard]] bool watchedBy(Watcher who) const noexcept {
+    return (m_watchers & static_cast<std::uint8_t>(who)) != 0;
+  }
 
   void setWatched(bool watched, Watcher who = Watcher::Page) {
     const auto bit = static_cast<std::uint8_t>(who);
@@ -69,13 +82,11 @@ public:
     m_watchers = static_cast<std::uint8_t>(watched ? before | bit : before & ~bit);
     if (before == 0 && m_watchers != 0) {
       m_current = false;
-      m_client.setModelListener(
-          [this](const std::string& name, const std::string& state, std::uint64_t loaded, const std::string& reason) {
-            modelChanged(name, state, loaded, reason);
-          }
-      );
+      if (!m_failed) {
+        listen();
+      }
       refresh();
-    } else if (before != 0 && m_watchers == 0) {
+    } else if (before != 0 && m_watchers == 0 && !m_failed) {
       m_client.setModelListener({});
     }
   }
@@ -131,6 +142,14 @@ public:
   }
 
 private:
+  void listen() {
+    m_client.setModelListener(
+        [this](const std::string& name, const std::string& state, std::uint64_t loaded, const std::string& reason) {
+          modelChanged(name, state, loaded, reason);
+        }
+    );
+  }
+
   void modelChanged(const std::string& name, const std::string& wire, std::uint64_t loaded, const std::string& reason) {
     if (name.empty()) {
       // The service left, maybe only for being idle: asking again would start it again. A download ended with it.
@@ -148,25 +167,31 @@ private:
       }
       return;
     }
-    const auto found = std::ranges::find(m_models, name, &Model::name);
-    if (found == m_models.end()) {
-      return;
-    }
     const ModelState state = modelStateFromWire(wire);
-    const bool moved = found->state != state;
-    const int before = modelPercent(*found);
-    found->state = state;
-    found->loaded = loaded;
+    // Kept also for a list not asked for yet: a page opened after the failure says why.
     if (!reason.empty()) {
       m_failures[name] = modelFailureFromWire(reason);
+    } else if (state == ModelState::Loading) {
+      m_failures.erase(name);
     }
-    if (moved || !reason.empty() || modelPercent(*found) != before) {
-      m_changed();
+    if (const auto found = std::ranges::find(m_models, name, &Model::name); found != m_models.end()) {
+      const bool moved = found->state != state;
+      const int before = modelPercent(*found);
+      found->state = state;
+      found->loaded = loaded;
+      if (moved || !reason.empty() || modelPercent(*found) != before) {
+        m_changed();
+      }
+    }
+    if (!reason.empty() && m_failed) {
+      m_failed(name, modelFailureFromWire(reason));
     }
   }
 
   Client& m_client;
   std::function<void()> m_changed;
+  // Set by follow(); then the listener stays.
+  std::function<void(const std::string& name, ModelFailure failure)> m_failed;
   State m_state = State::Unknown;
   std::vector<Model> m_models;
   std::map<std::string, ModelFailure> m_failures;
