@@ -5,6 +5,10 @@ ATTR{class}!="0x03*", GOTO="andromeda_unused_gpu_end"
 DRIVER=="?*", GOTO="andromeda_unused_gpu_end"
 TEST!="power/control", GOTO="andromeda_unused_gpu_end"
 
+# The chip the firmware started may still show its picture without a driver: a missing module after a kernel update, or
+# nomodeset. Nothing tells the kernel that the picture needs the chip, so it stays on.
+ATTR{boot_vga}=="1", ATTR{power/control}="on", GOTO="andromeda_unused_gpu_end"
+
 # Below this Intel port an NVIDIA chip can fail to wake; only nouveau has the workaround (quirk_broken_nv_runpm).
 ATTR{vendor}=="0x10de", ATTRS{vendor}=="0x8086", ATTRS{device}=="0x1901", ATTR{power/control}="on", \
   GOTO="andromeda_unused_gpu_end"
