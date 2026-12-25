@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <span>
 #include <vector>
 
 namespace {
@@ -148,24 +149,33 @@ void TerminalGridProgram::drawCells(const TerminalGridDraw& grid) const {
   if (!grid.atlas.valid()) {
     return;
   }
-  const auto add = [&](const TerminalGridRow& row, const TerminalGridQuads& quads) {
-    if (static_cast<float>(row.bottom) > grid.areaTop && static_cast<float>(row.top) < grid.areaBottom) {
-      m_quads.insert(m_quads.end(), quads.begin(), quads.end());
+  const auto add = [&](const TerminalGridRow& row, const TerminalGridQuads& quads, int index) {
+    const int y = index * grid.rowHeight;
+    if (static_cast<float>(y + row.bottom) <= grid.areaTop || static_cast<float>(y + row.top) >= grid.areaBottom) {
+      return;
+    }
+    const std::size_t first = m_quads.size();
+    m_quads.insert(m_quads.end(), quads.begin(), quads.end());
+    for (TerminalGridVertex& vertex : std::span(m_quads).subspan(first)) {
+      vertex.y = static_cast<std::int16_t>(vertex.y + y);
     }
   };
+  const int rows = static_cast<int>(grid.rows.size());
   m_quads.clear();
   if ((grid.phases & kTerminalGridBackgrounds) != 0) {
-    for (const TerminalGridRow& row : grid.rows) {
-      add(row, row.backgrounds);
+    for (int row = 0; row < rows; ++row) {
+      const TerminalGridRow& quads = grid.rows[static_cast<std::size_t>(row)];
+      add(quads, quads.backgrounds, row);
     }
   }
   if ((grid.phases & kTerminalGridText) != 0) {
-    for (const TerminalGridRow& row : grid.rows) {
-      add(row, row.text);
+    for (int row = 0; row < rows; ++row) {
+      const TerminalGridRow& quads = grid.rows[static_cast<std::size_t>(row)];
+      add(quads, quads.text, row);
     }
     if (grid.cursor != nullptr) {
-      add(*grid.cursor, grid.cursor->backgrounds);
-      add(*grid.cursor, grid.cursor->text);
+      add(*grid.cursor, grid.cursor->backgrounds, grid.cursorRow);
+      add(*grid.cursor, grid.cursor->text, grid.cursorRow);
     }
   }
   if (m_quads.empty()) {

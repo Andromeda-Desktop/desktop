@@ -87,6 +87,9 @@ public:
   void setGridOrigin(float x, float y);
   void setBackground(std::uint32_t rgb);
   void setRow(int row, std::span<const TerminalCell> cells);
+  // Row y takes the cells of row from[y], with what was built for them; no two rows take the same one. Where from[y] is
+  // negative, row y holds the cells of another row until the caller sets it.
+  void moveRows(std::span<const int> from);
   void setCursor(std::optional<TerminalCursor> cursor);
   // Rows hold logical cells; a row with right-to-left text draws reordered. These map a column between the two.
   [[nodiscard]] int visualColumn(int row, int column) const noexcept;
@@ -115,7 +118,9 @@ public:
   // scroll step rebuilds no rows.
   [[nodiscard]] Mat3 cellTransform() const noexcept;
   [[nodiscard]] std::span<const TerminalGridRow> quadRows() const noexcept { return m_quads; }
-  [[nodiscard]] const TerminalGridRow& cursorQuads() const noexcept { return m_cursorQuads; }
+  [[nodiscard]] int rowHeight() const noexcept { return m_atlas ? m_atlas->cellHeight() : 0; } // device px
+  [[nodiscard]] const TerminalGridRow* cursorQuads() const noexcept { return m_cursor ? &m_cursorQuads : nullptr; }
+  [[nodiscard]] int cursorRow() const noexcept { return m_cursor ? m_cursor->row : 0; }
 
 private:
   void doInvalidateGpuResources(Renderer& renderer) override;
@@ -123,6 +128,12 @@ private:
   [[nodiscard]] const std::vector<TerminalCell>& drawnCells(int row) const;
   template <typename Rect>
   void underline(const TerminalCell& cell, int x, int right, int top, std::uint32_t rgb, Rect& rect) const;
+  struct Extent {
+    int end = 0;   // the cells from here on equal the row's last one
+    int below = 0; // the rows a sized run in the row reaches under it
+  };
+  // Damages the columns of `row` that differ between the two; whole: a change can move any cell of the row.
+  void markChanged(int row, std::span<const TerminalCell> before, Extent was, std::span<const TerminalCell> after, Extent is, bool whole);
   void markRowDirty(int row);
   void markRowDirty(int row, float left, float right, int below = 0); // node-local logical x range; below: extra rows
   void appendSizedRun(TerminalGridQuads& out, std::span<const TerminalCell> run, int x, int y);
@@ -139,6 +150,8 @@ private:
   std::shared_ptr<TerminalGlyphAtlas> m_atlas; // null before setFont
   std::vector<std::uint32_t> m_shaped; // buildRow scratch: TerminalGlyphAtlas::shape output per cell
   std::vector<char32_t> m_run;          // buildRow scratch: one run of ligature symbols
+  std::vector<int> m_order;             // moveRows scratch: the old row at each place
+  std::vector<TerminalCell> m_before;   // setRow scratch: the row's cells before the change
   float m_scale = 1.0F;
   int m_columns = 0;
   float m_originX = 0.0F;
@@ -150,6 +163,7 @@ private:
   std::vector<std::optional<TerminalBidiRow>> m_bidi; // per row; empty = draws as stored
   std::optional<TerminalCursor> m_cursor;
 
+  std::vector<Extent> m_extents;
   std::vector<TerminalGridRow> m_quads;
   TerminalGridRow m_cursorQuads;
 };
