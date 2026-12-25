@@ -385,6 +385,10 @@ struct fx_renderer {
     struct tex_shader tex_rgba;
     struct tex_shader tex_rgbx;
     struct tex_shader tex_ext;
+    // CURVE variants: the plain draw of a BT.1886 buffer shown as sRGB.
+    struct tex_shader tex_rgba_curve;
+    struct tex_shader tex_rgbx_curve;
+    struct tex_shader tex_ext_curve;
     struct tex_shader tex_effects_rgba;
     struct tex_shader tex_effects_rgbx;
     struct tex_shader tex_effects_ext;
@@ -462,6 +466,12 @@ struct fx_renderer {
   struct wl_list backdrop_probes;   // fx_backdrop_probe.link
   struct wl_list offscreen_buffers; // fx_offscreen_buffers.link
   struct wl_list output_luts;       // fx_output_lut.link
+  struct fx_color_curve {
+    bool valid; // false: draws with these inputs run the whole conversion
+    float lum_multiplier, min_luminance, max_luminance;
+    float line[4], toe[4], knee; // tex.frag's curve_line, curve_toe and curve_knee
+  } color_curves[4];
+  unsigned next_color_curve; // the slot filled longest ago
 
   TRACY_FN(struct tracy_data* tracy_data;)
 };

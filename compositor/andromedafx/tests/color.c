@@ -2344,6 +2344,51 @@ static bool test_scene_custom_bt1886(struct fixture* fixture) {
     ok = check(memcmp(defaults, shown, sizeof(defaults)) == 0, "clearing custom BT.1886 restores the default curve")
         && ok;
   }
+  // On an SDR output, encoded as sRGB: the default black and peak, then others whose reference is the peak.
+  const int codes[] = {0, 1, 2, 8, 16, 23, 24, 32, 48, 64, 96, 128, 160, 192, 224, 235, 254, 255};
+  const float alphas[] = {1.0f, 0.5f};
+  const struct wlr_color_luminances raised = {.min = 0.05f, .max = 120.0f, .reference = 120.0f};
+  const struct wlr_color_luminances* settings[] = {NULL, &raised};
+  for (size_t setting = 0; setting < sizeof(settings) / sizeof(settings[0]); setting++) {
+    wlr_scene_buffer_set_luminances(content, settings[setting], false);
+    const float min = settings[setting] != NULL ? settings[setting]->min : 0.01f;
+    const float max = settings[setting] != NULL ? settings[setting]->max : 100.0f;
+    const float black = powf(min, 1.0f / 2.4f), white = powf(max, 1.0f / 2.4f);
+    for (size_t round = 0; round < sizeof(alphas) / sizeof(alphas[0]); round++) {
+      for (size_t first = 0; first < sizeof(codes) / sizeof(codes[0]); first += 2) {
+        float pixels[2][4];
+        for (size_t sample = 0; sample < 2; sample++) {
+          for (size_t channel = 0; channel < 3; channel++) {
+            pixels[sample][channel] = (float)codes[first + sample] / 255.0f * alphas[round];
+          }
+          pixels[sample][3] = alphas[round];
+        }
+        struct wlr_buffer* source = create_linear_buffer(pixels);
+        if (!check(source != NULL, "allocate BT.1886 ramp pixels")) {
+          ok = false;
+          goto out;
+        }
+        wlr_scene_buffer_set_buffer(content, source);
+        wlr_buffer_drop(source);
+        ok = render_metadata_scene(fixture, output, false, shown) && ok;
+        for (size_t sample = 0; sample < 2; sample++) {
+          const float encoded_value = (float)codes[first + sample] / 255.0f;
+          const float nits = powf(white - black, 2.4f) * powf(encoded_value + black / (white - black), 2.4f);
+          const float linear = fmaxf((nits - min) / (max - min), 0.0f);
+          const int expected = to_u8(linear_to_srgb(linear) * alphas[round]);
+          for (size_t channel = 0; channel < 3; channel++) {
+            if (abs((int)shown[sample][channel] - expected) > 1) {
+              fprintf(
+                  stderr, "FAIL: BT.1886 %.2f to %.0f nits code %d alpha %.1f channel %zu: sRGB code %u, expected %d\n",
+                  min, max, codes[first + sample], alphas[round], channel, shown[sample][channel], expected
+              );
+              ok = false;
+            }
+          }
+        }
+      }
+    }
+  }
 out:
   if (scene != NULL) {
     wlr_scene_node_destroy(&scene->tree.node);
