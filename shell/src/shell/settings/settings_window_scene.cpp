@@ -999,7 +999,7 @@ void SettingsWindow::releaseHiddenParts() {
   if (!pageHasPart("default-apps") && m_mimeAppsWatchId >= 0) {
     m_fileWatcher->unwatch(std::exchange(m_mimeAppsWatchId, -1));
   }
-  if (!pageHasPart("displays") && m_displayConfirmSecondsLeft == 0) {
+  if (!pageHasPart("displays") && !pageHasPart("games") && m_displayConfirmSecondsLeft == 0) {
     m_outputManagement.reset();
     m_mirrorControl.reset();
     m_displayEdits.clear();
@@ -1427,6 +1427,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addLockContent(content);
       addDockContent(scale, content);
       addLauncherContent(content);
+      addGamesContent(scale, content);
       addWindowsContent(content);
       addScreenshotContent(content);
       addDateTimeContent(scale, content);

@@ -58,7 +58,7 @@ namespace compositors::andromeda {
     }
     std::vector<Game> games;
     std::optional<Game> focused;
-    std::unordered_set<std::string> open;
+    std::unordered_map<std::string, Known> open;
     for (const nlohmann::json& row : data) {
       if (!row.is_object() || !flag(row, "game")) {
         continue;
@@ -75,12 +75,15 @@ namespace compositors::andromeda {
       if (game.id.empty()) {
         continue;
       }
-      open.insert(game.id);
-      if (!m_known.contains(game.id) && !game.appId.empty() && m_limits.load) {
-        if (const std::optional<std::string> limit = m_limits.load(game.appId)) {
+      const auto known = m_known.find(game.id);
+      const bool fresh = known == m_known.end() || known->second.appId != game.appId; // some take their id late
+      Known now{.appId = game.appId, .ruled = known != m_known.end() ? known->second.ruled : number(row, "frame_limit") > 0.0};
+      if (fresh && !game.appId.empty()) {
+        if (const std::optional<std::string> limit = limitOf(now)) {
           (void)m_runtime.requestAction(std::format("window-frame-limit:{}/{}", *limit, game.id));
         }
       }
+      open.emplace(game.id, std::move(now));
       if (flag(row, "active")) {
         focused = game;
       }
@@ -101,7 +104,23 @@ namespace compositors::andromeda {
     if (other) {
       m_frames.reset();
     }
+    if (m_current && !m_current->appId.empty() && m_limits.played) {
+      m_limits.played(*m_current);
+    }
     changed();
+  }
+
+  std::optional<std::string> AndromedaGames::limitOf(const Known& game) const {
+    if (std::optional<std::string> own = m_limits.load ? m_limits.load(game.appId) : std::nullopt) {
+      return own;
+    }
+    return !game.ruled && m_limits.usual ? m_limits.usual() : std::nullopt;
+  }
+
+  void AndromedaGames::applyLimits() {
+    for (const auto& [id, game] : m_known) {
+      (void)m_runtime.requestAction(std::format("window-frame-limit:{}/{}", limitOf(game).value_or("rule"), id));
+    }
   }
 
   void AndromedaGames::handleStreamReset() {

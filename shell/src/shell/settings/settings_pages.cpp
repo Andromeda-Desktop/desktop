@@ -41,7 +41,7 @@ namespace settings {
     constexpr PageGroup kSys = PageGroup::Computer;
 
     // In the order of the first screen and the sidebar. A page of one part shares its id.
-    constexpr std::array<SettingsPage, 22> kPages{{
+    constexpr std::array<SettingsPage, 23> kPages{{
         {"appearance", kDesk, "palette"},
         {"wallpaper", kDesk, "photo"},
         {"desktop-dock", kDesk, "layout-bottombar"},
@@ -58,6 +58,7 @@ namespace settings {
         {"windows", kApps, "app-window"},
         {"launcher", kApps, "rocket"},
         {"apps-tools", kApps, "apps"},
+        {"games", kApps, "device-gamepad-2"},
         {"notifications", kApps, "bell"},
         {"users-password", kSys, "users"},
         {"privacy", kSys, "shield-lock"},
@@ -66,7 +67,7 @@ namespace settings {
         {"changes", kSys, "history", false},
     }};
 
-    constexpr std::array<SettingsPart, 33> kParts{{
+    constexpr std::array<SettingsPart, 34> kParts{{
         {"appearance", "appearance", kAppearance},
         {"wallpaper", "wallpaper", kWallpaper},
         {"desktop-dock", "desktop-dock", kDock},
@@ -90,6 +91,7 @@ namespace settings {
         {"screenshot", "apps-tools", kScreenshot},
         {"automation", "apps-tools", kAutomation},
         {"plugins", "apps-tools", kPlugins},
+        {"games", "games"},
         {"notifications", "notifications", kNotifications},
         {"users", "users-password"},
         {"sign-in", "users-password"},
@@ -594,11 +596,11 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 25> kOwn{
+    constexpr std::array<std::string_view, 26> kOwn{
         "screenshot", "notifications", "launcher",  "lock-screen",     "bar",      "appearance", "wallpaper",
         "about",      "wifi",          "bluetooth", "network",         "printers", "sound",      "mouse",
         "users",      "sign-in",       "privacy",   "software-update", "problems", "changes",    "power",
-        "windows",    "keyboard",      "shortcuts", "displays"
+        "windows",    "keyboard",      "shortcuts", "displays",    "games"
     };
     return std::ranges::contains(kOwn, partId);
   }

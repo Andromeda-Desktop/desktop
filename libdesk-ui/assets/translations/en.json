@@ -3091,6 +3091,24 @@
       "region": "Start with the last region",
       "save": "Save it"
     },
+    "games-page": {
+      "at-most": "At most {rate} frames a second",
+      "cool": "Cool",
+      "cool-why": "Games draw at most 60 frames a second, for less heat and noise.",
+      "fast": "Fast",
+      "fast-why": "Each frame shows at once, so lines can cross the picture. Turn V-Sync off in the game as well.",
+      "feel": "How games feel",
+      "forget": "Remove {game}",
+      "in-bar": "In the bar while a game is open",
+      "like-all": "Like all games",
+      "no-limit": "No limit",
+      "none-yet": "Games show here once you have played them.",
+      "smooth": "Smooth",
+      "smooth-why": "Only whole pictures, and always the newest one.",
+      "tools": "Open the game tools while you play",
+      "what": "When a game fills the screen, other apps step back and pop-ups wait.",
+      "yours": "Your games"
+    },
     "launcher-page": {
       "all-apps": "All apps as",
       "categories": "Categories under the search field",
@@ -3485,6 +3503,7 @@
       "windows": "Windows",
       "launcher": "Launcher and search",
       "apps-tools": "Apps and tools",
+      "games": "Games",
       "notifications": "Notifications",
       "users-password": "Users and password",
       "privacy": "Privacy",

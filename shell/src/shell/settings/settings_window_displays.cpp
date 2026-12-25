@@ -4,15 +4,23 @@
 #include "dbus/logind/power_config_service.h"
 #include "i18n/i18n.h"
 #include "idle/idle_inhibitor.h"
+#include "shell/bar/widgets/stats_widget.h"
+#include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/settings_content_displays.h"
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_content_games.h"
 #include "shell/settings/settings_window.h"
+#include "shell/settings/shortcut_actions.h"
+#include "shell/stats/game_tools.h"
+#include "system/app_identity.h"
+#include "system/desktop_entry.h"
 #include "system/brightness_service.h"
 #include "ui/controls/label.h"
 #include "ui/controls/slider.h"
 #include "ui/dialogs/file_dialog.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <filesystem>
 #include <optional>
@@ -53,12 +61,7 @@ bool SettingsWindow::hasPendingDisplayEdits() const {
       && m_displayEdits != currentDisplayConfigs(*m_outputManagement);
 }
 
-void SettingsWindow::addDisplaysContent(
-    float scale, const std::function<settings::SettingsContentContext()>& contentContext
-) {
-  if (m_buildPart != "displays") {
-    return;
-  }
+void SettingsWindow::bindDisplays() {
   if (m_outputManagement == nullptr && m_wayland != nullptr) {
     m_colorProfiles = settings::installedColorProfiles();
     const auto [name, version] = m_wayland->outputManagerGlobal();
@@ -71,6 +74,15 @@ void SettingsWindow::addDisplaysContent(
       });
     }
   }
+}
+
+void SettingsWindow::addDisplaysContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
+  if (m_buildPart != "displays") {
+    return;
+  }
+  bindDisplays();
 
   const bool dirty = hasPendingDisplayEdits();
   const PowerConfigService* powerConfig = m_powerConfigProvider ? m_powerConfigProvider() : nullptr;
@@ -329,4 +341,118 @@ void SettingsWindow::releaseDisplaysAfterClose() {
     m_displayEdits.clear();
     m_displayBaseline.clear();
   });
+}
+
+void SettingsWindow::addGamesContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
+  if (m_buildPart != "games" || m_config == nullptr) {
+    return;
+  }
+  bindDisplays();
+  using settings::GameFeel;
+  const auto stored = [this](std::string_view key) { return m_config->stateStringArray("games", key).value_or({}); };
+  std::vector<std::string> outputs;
+  if (m_mirrorControl != nullptr && m_mirrorControl->ready()) {
+    for (const auto& head : m_outputManagement->heads()) {
+      if (m_mirrorControl->reports(head.name, "tearing")) {
+        outputs.push_back(head.name);
+      }
+    }
+  }
+  settings::SettingsGamesContext page{
+      .scale = scale,
+      .renderer = &m_surface->renderTarget().renderer(),
+      .openShortcuts = [this] { navigateTo("shortcuts"); },
+  };
+  if (!outputs.empty()) {
+    const bool atOnce = std::ranges::all_of(outputs, [this](const std::string& name) {
+      return m_mirrorControl->property(name, "tearing") == "true";
+    });
+    page.feel = !m_config->stateString("games", "usual_limit").value_or("").empty() ? GameFeel::Cool
+        : atOnce                                                                   ? GameFeel::Fast
+                                                                                   : GameFeel::Smooth;
+  }
+  page.setFeel = [this, outputs](GameFeel feel) {
+    (void)m_config->setStateString("games", "usual_limit", feel == GameFeel::Cool ? "60" : "");
+    for (const std::string& name : outputs) {
+      m_mirrorControl->setProperty(name, "tearing", feel == GameFeel::Fast ? "true" : "");
+    }
+    if (m_gameLimitsChanged) {
+      m_gameLimitsChanged();
+    }
+    requestContentRebuild();
+  };
+
+  const Config& cfg = m_config->config();
+  const auto showsStats = [&cfg](const std::string& name) {
+    const auto widget = cfg.widgets.find(name);
+    return name == "stats" || (widget != cfg.widgets.end() && widget->second.type == "stats");
+  };
+  for (const BarConfig& bar : cfg.bars) {
+    for (const char* lane : {"start", "center", "end"}) {
+      const auto shown = settings::shownLane(cfg, {"bar", bar.name, lane});
+      const auto stats = std::ranges::find_if(shown, showsStats);
+      if (page.values || stats == shown.end()) {
+        continue;
+      }
+      const auto widget = cfg.widgets.find(*stats);
+      const std::vector<std::string> usual = StatsWidget::Options{}.showInGame;
+      const settings::SettingsContentContext calls = contentContext();
+      page.values = settings::StatsValueRows{
+          .keys = widget != cfg.widgets.end() ? widget->second.getStringList("game_values", usual) : usual,
+          .game = true,
+          .path = {"widget", *stats, "game_values"},
+          .scale = scale,
+          .setOverride = calls.setOverride,
+          .changed = [this] { requestContentRebuild(); },
+      };
+    }
+  }
+
+  if (m_compositorSettings != nullptr) {
+    const auto& binds = m_compositorSettings->keybinds();
+    const auto tools = std::ranges::find_if(binds, [](const CompositorKeybind& bind) {
+      return settings::shellCommand(bind.action) == "game-tools";
+    });
+    page.toolsChord = tools != binds.end() ? tools->chord : std::string();
+    // As it stands on the keys.
+    if (page.toolsChord.starts_with("Mod+")) {
+      page.toolsChord.replace(0, 3, "Super");
+    }
+    if (const std::size_t last = page.toolsChord.rfind('+') + 1; last + 1 == page.toolsChord.size()) {
+      page.toolsChord[last] = static_cast<char>(std::toupper(static_cast<unsigned char>(page.toolsChord[last])));
+    }
+  }
+
+  const auto limits = stored("frame_limits");
+  for (const auto& game : game_tools::playedGames(stored("played"))) {
+    page.games.push_back({.appId = game.appId, .title = game.title,
+                          .limit = game_tools::keptLimit(limits, game.appId).value_or("")});
+  }
+  const auto saveLimits = [this](const std::vector<std::string>& kept) {
+    (void)m_config->setStateStringArray("games", "frame_limits", kept);
+    if (m_gameLimitsChanged) {
+      m_gameLimitsChanged();
+    }
+    requestContentRebuild();
+  };
+  page.setLimit = [stored, saveLimits](const std::string& appId, const std::string& limit) {
+    auto kept = stored("frame_limits");
+    saveLimits(limit.empty() ? game_tools::dropLimit(std::move(kept), appId) : game_tools::keepLimit(std::move(kept), appId, limit));
+  };
+  page.forget = [this, stored, saveLimits](const std::string& appId) {
+    (void)m_config->setStateStringArray("games", "played", game_tools::dropPlayed(stored("played"), appId));
+    saveLimits(game_tools::dropLimit(stored("frame_limits"), appId));
+  };
+  const auto entries = desktopEntriesSnapshot();
+  page.icon = [this, entries](const std::string& appId, float size) -> std::unique_ptr<Node> {
+    if (const auto entry = app_identity::findDesktopEntry(appId, *entries)) {
+      return appIcon(*entry, size);
+    }
+    // Steam names the icon of a game after its number.
+    constexpr std::string_view kSteam = "steam_app_";
+    return appId.starts_with(kSteam) ? appIcon(DesktopEntry{.icon = "steam_icon_" + appId.substr(kSteam.size())}, size) : nullptr;
+  };
+  settings::addSettingsGames(*m_contentContainer, page);
 }

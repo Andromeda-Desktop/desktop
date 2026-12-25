@@ -189,6 +189,8 @@ public:
     std::string custom;
   };
   void setAccentChoices(std::function<AccentChoices(bool light)> provider) { m_accentChoices = std::move(provider); }
+  // A frame limit changed on the Games page.
+  void setGameLimitsChanged(std::function<void()> callback) { m_gameLimitsChanged = std::move(callback); }
   void setResetLauncherUsage(std::function<void()> callback) { m_resetLauncherUsage = std::move(callback); }
   void setResetScreenTime(std::function<void()> callback) { m_resetScreenTime = std::move(callback); }
   void setResetEncryptedStorage(std::function<void()> callback) { m_resetEncryptedStorage = std::move(callback); }
@@ -403,6 +405,9 @@ private:
   void addNotificationsContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addScreenshotContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addWindowsContent(const std::function<settings::SettingsContentContext()>& contentContext);
+  // Asks the compositor which outputs there are and what each can do, once.
+  void bindDisplays();
+  void addGamesContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addLauncherContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addWallpaperContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addProblemsContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
@@ -819,6 +824,7 @@ private:
   std::function<void()> m_syncGreeterAppearance;
   std::function<std::string()> m_wallpaperAccent;
   std::function<AccentChoices(bool light)> m_accentChoices;
+  std::function<void()> m_gameLimitsChanged;
   std::function<void()> m_resetLauncherUsage;
   std::function<void()> m_resetScreenTime;
   std::function<std::optional<std::size_t>()> m_activityFlaggedCount;
