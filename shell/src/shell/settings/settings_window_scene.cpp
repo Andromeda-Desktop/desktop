@@ -1464,6 +1464,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addLanguageContent(scale, content);
       addDefaultAppsContent(scale);
       addDevicesContent(scale);
+      addWindowRulesContent(scale);
     }
 
     if (pageRows && m_buildPart == "plugins" && m_pluginManager != nullptr) {

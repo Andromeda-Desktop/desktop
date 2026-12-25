@@ -48,6 +48,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <sdbus-c++/IProxy.h>
 #include <string>
 #include <string_view>
@@ -96,6 +97,7 @@ class RenderContext;
 class SystemBus;
 class ThumbnailService;
 class UPowerService;
+class WindowRulesService;
 class ShellWaylandConnection;
 struct zwp_keyboard_shortcuts_inhibitor_v1;
 struct KeyboardEvent;
@@ -218,6 +220,8 @@ public:
   }
   void setPowerConfigProvider(std::function<PowerConfigService*()> config) { m_powerConfigProvider = std::move(config); }
   void setIdleInhibitor(IdleInhibitor* inhibitor) { m_idleInhibitor = inhibitor; }
+  // For the apps' own rules on the Windows page; null where the compositor has none to change.
+  void setWindowRules(WindowRulesService* rules);
   // Battery page Apps card: the Activity monitor (created on demand), its details, screen time, and opening Activity.
   void setBatteryAppsSources(std::function<ActivityMonitor*()> activity, const ActivityDetails* details,
                              ScreenTimeService* screenTime, std::function<void(const std::string&)> openActivity) {
@@ -425,6 +429,10 @@ private:
   void setVpnDropping(bool dropping);
   void addPrintersContent(float scale);
   void openPrinterAddressSheet();
+  void addGesturesContent(settings::SettingsControlFactory& factory);
+  void addWindowRulesContent(float scale);
+  // How the windows of the app with this id open.
+  void openWindowRuleSheet(std::string appId);
   void addSoundContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void runSpeaker(std::vector<std::string> args, settings::SpeakerEvent start);
   void startSpeakerCommand(std::vector<std::string> args);
@@ -682,6 +690,7 @@ private:
   // the Settings scene is available so the requested editor can be mounted into it.
   std::string m_pendingOpenWidgetInspectorName;
   std::string m_pendingOpenPluginSettingsId;
+  std::string m_pendingOpenWindowRule;
   std::string m_editingWidgetName;
   std::string m_editingCapsuleGroupId;
   std::string m_pendingDeleteWidgetSettingPath;
@@ -722,6 +731,9 @@ private:
   std::function<PowerProfilesService*()> m_powerProfilesProvider;
   std::function<PowerConfigService*()> m_powerConfigProvider;
   IdleInhibitor* m_idleInhibitor = nullptr;
+  WindowRulesService* m_windowRules = nullptr;
+  // Gestures shown with a menu for each way while the window is open.
+  std::set<std::string, std::less<>> m_splitGestures;
   std::function<SystemHealthService*()> m_systemHealthProvider;
   std::function<SoftwareUpdateService*()> m_softwareUpdateProvider;
   std::function<std::vector<std::pair<std::string, std::string>>()> m_hookFailuresProvider;

@@ -194,12 +194,16 @@ void SettingsWindow::highlightPlace(const settings::SettingsContentContext& ctx)
   for (Node* node = label->parent(); node != nullptr && node != m_contentContainer; node = node->parent()) {
     if (auto* flex = dynamic_cast<Flex*>(node); flex != nullptr
         && (dynamic_cast<settings::pieces::Piece*>(node) != nullptr
+            || dynamic_cast<settings::pieces::Heading*>(node) != nullptr
             || (flex->direction() == FlexDirection::Horizontal && flex->hasCover()))) {
       row = flex;
       break;
     }
   }
   ctx.setScrollTarget(row != nullptr ? static_cast<Node*>(row) : label);
+  if (dynamic_cast<settings::pieces::Heading*>(row) != nullptr) {
+    m_scrollSection = m_highlightKey; // to the top, or what it heads stays below the edge
+  }
   if (row != nullptr) {
     const ColorSpec rest = row->fill();
     row->setFill(settings::selectionStyle().highlightFill);
