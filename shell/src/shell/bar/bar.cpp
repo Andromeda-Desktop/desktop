@@ -18,6 +18,7 @@
 #include "shell/bar/bar_reserved_zone.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
+#include "shell/bar/widgets/stats_widget.h"
 #include "shell/bar/widgets/launcher_widget.h"
 #include "shell/bar/widgets/clock_widget.h"
 #include "shell/bar/widgets/live_pill_widget.h"
@@ -523,6 +524,8 @@ void Bar::setCenterCovered(wl_output* output, bool covered) {
     for (const auto& widget : inst->centerWidgets) {
       if (auto* pill = dynamic_cast<LivePillWidget*>(widget.get()); pill != nullptr) {
         pill->setCovered(covered);
+      } else if (auto* stats = dynamic_cast<StatsWidget*>(widget.get()); stats != nullptr) {
+        stats->setCovered(covered);
       }
     }
   }
@@ -540,6 +543,38 @@ void Bar::setCenterIslandHidden(wl_output* output, bool hidden) {
     }
   }
   requestLayout();
+}
+
+void Bar::setFullscreenOutputs(const std::vector<wl_output*>& outputs) {
+  m_fullscreenOutputs = outputs;
+  for (auto& inst : m_instances) {
+    pauseStats(*inst);
+  }
+}
+
+// Nobody sees the numbers of a bar under a fullscreen window, and a game needs the time they take.
+void Bar::pauseStats(BarInstance& instance) const {
+  const bool hidden = std::ranges::contains(m_fullscreenOutputs, instance.output);
+  for (const auto* lane : {&instance.startWidgets, &instance.centerWidgets, &instance.endWidgets}) {
+    for (const auto& widget : *lane) {
+      if (auto* stats = dynamic_cast<StatsWidget*>(widget.get()); stats != nullptr) {
+        stats->setPaused(hidden);
+      }
+    }
+  }
+}
+
+std::string Bar::describeStats() const {
+  for (const auto& instance : m_instances) {
+    for (const auto* lane : {&instance->startWidgets, &instance->centerWidgets, &instance->endWidgets}) {
+      for (const auto& widget : *lane) {
+        if (const auto* stats = dynamic_cast<const StatsWidget*>(widget.get()); stats != nullptr) {
+          return stats->describe();
+        }
+      }
+    }
+  }
+  return "none";
 }
 
 bool Bar::isTransitioning(wl_output* output) const {
@@ -1159,6 +1194,9 @@ void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) 
     fillLauncherSource(request);
     return;
   }
+  if (fillPartSource(request, panelId)) {
+    return;
+  }
   if (panelId == "live") {
     fillLiveSource(request);
     return;
@@ -1226,6 +1264,24 @@ void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) 
     request.sourceRect = r;
     return;
   }
+}
+
+// The pill or place that stands for this panel while something runs (the timers).
+bool Bar::fillPartSource(PanelOpenRequest& request, std::string_view panelId) const {
+  for (const auto& instance : m_instances) {
+    if (instance->output != request.output || instance->surface == nullptr) {
+      continue;
+    }
+    for (const auto* lane : {&instance->startWidgets, &instance->centerWidgets, &instance->endWidgets}) {
+      for (const auto& owned : *lane) {
+        if (const Node* part = owned->panelSource(panelId); part != nullptr && part->visible()) {
+          fillWidgetSource(request, *instance, m_platform, Widget::unpressedRect(*part), inCenterLane(*instance, *owned));
+          return true;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 // A key opens the card where the live things are: at the clock between its two pills, or at the places of a full bar.

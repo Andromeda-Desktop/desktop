@@ -195,6 +195,7 @@ struct NetworkState;
 struct PowerProfilesState;
 
 class LivePanel;
+class StatsPanel;
 namespace shelf { class ShelfPanel; }
 
 class Application {
@@ -395,6 +396,9 @@ private:
   CalendarService m_calendarService;
   CalendarReminderMonitor m_calendarReminderMonitor{m_configService, m_notificationManager};
   CountdownService m_countdownService{m_configService, m_notificationManager};
+  // The timer just paused from the bar: it stays there a moment, so a second press goes on with it and not with the next.
+  std::uint32_t m_pausedInBar = 0;
+  Timer m_pausedInBarEnd;
   AlarmService m_alarmService{m_configService, m_notificationManager};
   std::optional<IdleActionRequest> m_sleepAfterTimers;
   bool m_screenOnForAlarm = false;
@@ -575,6 +579,7 @@ private:
   Dock m_dock;
   shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager
   LivePanel* m_livePanel = nullptr; // the panel manager owns it
+  StatsPanel* m_statsPanel = nullptr; // the panel manager owns it
   DesktopWidgetsController m_desktopWidgetsController;
   DesktopIcons m_desktopIcons;
   LockScreen m_lockScreen;

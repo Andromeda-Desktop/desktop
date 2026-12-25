@@ -367,6 +367,14 @@ test = "tests/e2e/live_pills.sh"
 build = "shell"
 
 [[feature]]
+name = "stats (the computer's numbers in the bar)"
+keywords = ["stats", "cpu", "processor", "memory", "temperature", "gpu", "graphics", "network", "live pills", "center"]
+module = "shell"
+entry = ["shell/src/shell/bar/widgets/stats_widget.cpp", "shell/src/shell/live_activity/stats_pick.h", "shell/src/shell/stats/stats_panel.cpp", "shell/src/system/system_monitor_service.cpp"]
+test = "tests/e2e/stats_pill.sh"
+build = "shell"
+
+[[feature]]
 name = "live places (taskbar and menu bar)"
 keywords = ["live places", "live capsules", "taskbar", "menu bar", "live activity", "weather", "next event", "last file", "song"]
 module = "shell"
@@ -444,10 +452,10 @@ notes = "quick_setting decides which rows change outside the window and what the
 name = "timers"
 keywords = ["timer", "countdown", "alarm", "10 min", "egg timer"]
 module = "shell"
-entry = ["shell/src/countdown/countdown.h", "shell/src/countdown/countdown_service.cpp", "shell/src/launcher/timer_provider.cpp", "shell/src/shell/calendar_panel/timer_card.cpp"]
+entry = ["shell/src/countdown/countdown.h", "shell/src/countdown/countdown_service.cpp", "shell/src/launcher/timer_provider.cpp", "shell/src/shell/calendar_panel/timer_card.cpp", "shell/src/shell/calendar_panel/timer_panel.cpp", "shell/src/shell/bar/widgets/live_running_face.h"]
 test = "tests/e2e/timer.sh"
 build = "shell"
-notes = "countdown.h has the rules without drawing or sound (countdown_test); the service saves, rings and notifies. core/timer_manager.h is the shell's own Timer, not this."
+notes = "countdown.h has the rules without drawing or sound (countdown_test); the service saves, rings and notifies. core/timer_manager.h is the shell's own Timer, not this. In the bar all timers are one LiveActivity (Application::syncLiveActivity); tests/e2e/timer_pill.sh."
 
 [[feature]]
 name = "alarms"

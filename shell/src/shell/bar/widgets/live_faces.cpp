@@ -41,18 +41,6 @@ namespace {
     return kind != kKinds.end() ? kind->second : "file";
   }
 
-  Time::time_point endOfToday() {
-    const std::time_t now = Time::to_time_t(Time::now());
-    std::tm local{};
-    localtime_r(&now, &local);
-    local.tm_hour = 0;
-    local.tm_min = 0;
-    local.tm_sec = 0;
-    ++local.tm_mday;
-    local.tm_isdst = -1;
-    return Time::from_time_t(std::mktime(&local));
-  }
-
 } // namespace
 
 LiveFaces::LiveFaces(Services services, ConfigService& config, Options options, Hooks hooks)
@@ -310,7 +298,7 @@ std::optional<LivePlaceFace> LiveFaces::aheadFace() {
                               : std::span<const WeatherForecastHour>();
   const std::int32_t weatherNow = forecast ? weather->snapshot().current.weatherCode : 0;
   const auto pick = center_pick::pickAhead(
-      false, events ? calendar->snapshot().events : kNone, weatherNow, hours, Time::now(), endOfToday()
+      false, events ? calendar->snapshot().events : kNone, weatherNow, hours, Time::now(), center_pick::dayEnd(Time::now())
   );
   switch (pick.face) {
   case AheadFace::Event: {

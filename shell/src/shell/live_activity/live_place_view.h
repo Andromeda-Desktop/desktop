@@ -22,7 +22,8 @@ class Renderer;
 // What one live place shows: a symbol, or a ring with the symbol in it while something counts up to done; two lines; and
 // at most one button.
 struct LivePlaceFace {
-  enum class Tone : std::uint8_t { Quiet, Good }; // of the symbol and the second line
+  // Of the symbol and the second line. Alert: the symbol stands on a filled round, for something that waits for an answer.
+  enum class Tone : std::uint8_t { Quiet, Good, Alert };
 
   std::string key; // what it is about: a new key crosses the two faces, the same key updates in place
   std::string glyph;
@@ -32,6 +33,8 @@ struct LivePlaceFace {
   std::string hoverTitle;  // a pill under the pointer: what a press does
   Tone tone = Tone::Quiet;
   std::optional<float> progress; // 0..1
+  std::string ringText;          // in the ring in place of the symbol: how many it stands for
+  bool paused = false;           // the ring and the title step back
   std::string actionGlyph;       // empty: no button
   bool actionDestructive = false;
   bool actionGood = false; // answer a call
@@ -84,11 +87,13 @@ private:
     Box* disc = nullptr; // a pill's round lead, the button's mirror image
     CountdownRing* ring = nullptr;
     Glyph* glyph = nullptr;
+    Label* ringText = nullptr;
     Label* title = nullptr;
     Label* subtitle = nullptr;
     Label* more = nullptr;
     Button* action = nullptr;
     Button* second = nullptr;
+    bool alert = false;
     float opacity = 0.0F;
   };
 
@@ -98,6 +103,7 @@ private:
   void fill(Side& side, const LivePlaceFace& face);
   void fade(Side& side, float to);
   void setHovered(bool hovered);
+  void layoutLead(Renderer& renderer, Side& side, float middle, float size);
   void layoutSide(Renderer& renderer, Side& side, float width);
   void layoutPill(Renderer& renderer, Side& side, float width);
   void layoutDot(Renderer& renderer, Side& side, float width);

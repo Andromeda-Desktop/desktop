@@ -19,9 +19,10 @@ namespace island_lanes {
   inline const Lane kEnd{"tray", "shelf", "clipboard", "screenshot", "island_break", "island_network", "island_bluetooth",
                          "island_volume", "island_battery", "notifications", "control_center_button"};
 
-  // Beside the clock: what the user left, the clock (the center island, not the bar's own), what is ahead. For a bar along
-  // the top or the bottom.
-  inline const Lane kCenter{"live_left", "clock_room", "live_ahead"};
+  // Beside the clock: the computer's numbers, the clock (the center island, not the bar's own), what is ahead (user,
+  // 2026-12-25: "left can be stats always"). For a bar along the top or the bottom. A center lane written down with what
+  // the user left (`live_left`) in it stays: it is what someone picked in Settings.
+  inline const Lane kCenter{"stats", "clock_room", "live_ahead"};
 
   // Until 2026-12-23: the app before the workspaces, and a hairline before the control center.
   inline const Lane kStartBefore{"launcher_button", "island_app", "island_divider", "island_workspaces"};

@@ -97,7 +97,8 @@ namespace {
     const auto first = [&saved](std::string_view bar) {
       return (*saved["bar"][bar]["start"].as_array())[0].value<std::string>().value_or("");
     };
-    expect(first("windows") == "live_places", "a saved Windows layout kept its plain weather");
+    const auto& windows = *saved["bar"]["windows"]["start"].as_array();
+    expect(windows[windows.size() - 1].value<std::string>() == "live_places", "a saved Windows layout kept its plain weather");
     expect(first("edited") == "weather", "a lane the user changed was rewritten");
     expect(first("edited_center") == "weather" && first("edited_end") == "weather", "a bar the user rearranged was rewritten");
     expect(first("other") == "weather", "another bar's weather was rewritten");
@@ -138,8 +139,8 @@ namespace {
     noctalia::config::schema::Diagnostics diag;
     (void)noctalia::config::applyPendingConfigMigrations(saved, kNoBase, 29, diag);
     const auto& end = *saved["bar"]["macos"]["end"].as_array();
-    expect(end.size() == 8 && end[2].value<std::string>() == "group:tools", "a saved macOS bar got no tools group");
-    expect(end[0].value<std::string>() == "live_capsules", "a saved macOS bar got no live capsules");
+    expect(end.size() == 9 && end[3].value<std::string>() == "group:tools", "a saved macOS bar got no tools group");
+    expect(end[1].value<std::string>() == "live_capsules", "a saved macOS bar got no live capsules");
     const auto& groups = *saved["bar"]["macos"]["capsule_group"].as_array();
     expect(
         groups.size() == 2 && (*groups[1].as_table())["id"].value<std::string>() == "tools"
@@ -527,6 +528,37 @@ namespace {
     expect(!locked(rule(v27, "timeout = 180.0\n"), "screen-off", base).has_value(), "overrode config.toml's locked timeout");
   }
 
+  void checkStatsMigration() {
+    toml::table saved = toml::parse(R"(
+      config_version = 32
+      [bar.windows]
+      start = ["live_places"]
+      center = ["start", "search_pill", "task_view", "windows_taskbar"]
+      end = ["tray", "group:tools", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications", "show_desktop"]
+      [bar.macos]
+      start = ["brand", "macos_app"]
+      center = []
+      end = ["live_capsules", "tray", "group:tools", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"]
+      [bar.edited]
+      start = ["live_places", "media"]
+      center = ["start", "search_pill", "task_view", "windows_taskbar"]
+      end = ["tray", "windows_clock"]
+      [bar.edited_macos]
+      start = ["brand", "macos_app"]
+      center = []
+      end = ["tray", "live_capsules", "macos_clock"]
+    )");
+    noctalia::config::schema::Diagnostics diag;
+    (void)noctalia::config::applyPendingConfigMigrations(saved, kNoBase, 32, diag);
+    const auto lane = [&saved](std::string_view bar, std::string_view key) { return saved["bar"][bar][key].as_array(); };
+    expect((*lane("windows", "start"))[0].value<std::string>() == "stats" && lane("windows", "start")->size() == 2,
+           "a saved Windows layout got no numbers");
+    expect((*lane("macos", "end"))[0].value<std::string>() == "stats" && lane("macos", "end")->size() == 9,
+           "a saved macOS layout got no numbers");
+    expect((*lane("edited", "start"))[0].value<std::string>() == "live_places", "a lane the user changed got the numbers");
+    expect(lane("edited_macos", "end")->size() == 3, "a macOS bar the user rearranged got the numbers");
+  }
+
   void checkDockPlaceMigration() {
     const auto place = [](std::string_view text) {
       toml::table root = toml::parse(text);
@@ -850,6 +882,7 @@ int main() {
   checkChromeHideMigration();
   checkPluginSourcesMigration();
   checkDockPlaceMigration();
+  checkStatsMigration();
   checkLockedScreenOffMigration();
   checkHiddenCenterWidgetsMigration();
   checkRetiredLookKeysMigration();

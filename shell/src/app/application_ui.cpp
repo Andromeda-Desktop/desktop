@@ -103,6 +103,9 @@
 #include "shell/launcher/launcher_panel.h"
 #include "shell/notification_center/notification_center_panel.h"
 #include "shell/calendar_panel/calendar_panel.h"
+#include "shell/calendar_panel/timer_panel.h"
+#include "shell/stats/stats_panel.h"
+#include "system/battery_impact.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/live_activity/live_panel.h"
 #include "shell/phone/phone_panel.h"
@@ -1165,6 +1168,40 @@ void Application::initPanelManagerAndPanels() {
   m_panelManager.registerPanel(
       "calendar", std::make_unique<CalendarPanel>(&m_configService, &m_calendarService, &m_compositorPlatform, &m_countdownService)
   );
+  m_panelManager.registerPanel(
+      "timer", std::make_unique<TimerPanel>(m_configService, m_countdownService, &m_calendarService)
+  );
+  auto statsPanel = std::make_unique<StatsPanel>(
+      m_systemMonitor.get(),
+      StatsPanel::Hooks{
+          .watchApps =
+              [this](bool on) {
+                if (ActivityMonitor* monitor = ensureActivityMonitor(); monitor != nullptr) {
+                  on ? monitor->retain() : monitor->release();
+                }
+              },
+          .busiest = [this]() -> std::optional<StatsPanel::Busiest> {
+            // An app of the user, not a service, and only while it is really busy.
+            constexpr double kBusy = 3.0;
+            const ActivityRow* most = nullptr;
+            if (m_activityMonitor != nullptr) {
+              for (const ActivityRow& row : m_activityMonitor->activity().rows()) {
+                if ((row.hasWindow || !row.appId.empty()) && row.cpuPercent >= kBusy
+                    && (most == nullptr || row.cpuPercent > most->cpuPercent)) {
+                  most = &row;
+                }
+              }
+            }
+            if (most == nullptr) {
+              return std::nullopt;
+            }
+            return StatsPanel::Busiest{.name = identityFor(*most).name, .cpuPercent = most->cpuPercent};
+          },
+          .openActivity = [this] { openActivityWindow({}, true); },
+      }
+  );
+  m_statsPanel = statsPanel.get();
+  m_panelManager.registerPanel("stats", std::move(statsPanel));
   m_configService.addReloadCallback(
       [this] {
         if (m_launcherPanel != nullptr) {

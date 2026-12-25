@@ -280,8 +280,8 @@ void Application::syncScheduledShutdown() {
   }
 }
 
-// Everything running, by priority: call, screen recording, paused jobs, shutdown, file jobs of every app, file transfer. The
-// center island shows the first; the live places of a bar show each.
+// Everything running, by priority: call, screen recording, timers, paused jobs, shutdown, file jobs of every app, file
+// transfer. The center island shows the first but the timers; the live places of a bar show each.
 void Application::syncLiveActivity() {
   std::vector<LiveActivity> items;
   const bool watched = m_notificationManager.screenShared() || (m_screenRecorder != nullptr && m_screenRecorder->active());
@@ -339,6 +339,51 @@ void Application::syncLiveActivity() {
         .since = m_screenRecorder->recordingSince(),
         .compact = LiveActivity::Compact::Recording,
     });
+  }
+  // All timers of the user share one place, which says the next to end; the timer card has the others.
+  if (std::vector<countdown::Item> timers = m_countdownService.timers().sorted(); !timers.empty()) {
+    if (const auto held = std::ranges::find(timers, m_pausedInBar, &countdown::Item::id);
+        held != timers.end() && held->state == countdown::State::Paused && timers.front().state != countdown::State::Done) {
+      std::swap(timers.front(), *held);
+    }
+    const countdown::Item& first = timers.front();
+    const bool done = first.state == countdown::State::Done;
+    const bool paused = first.state == countdown::State::Paused;
+    const std::string time = m_countdownService.endText(first);
+    const std::string when = paused ? i18n::tr("timer.is-paused") : i18n::tr(done ? "timer.ended-at" : "timer.ends-at", "time", time);
+    LiveActivity activity{
+        .key = "timer",
+        .glyph = done ? "bell-ringing" : "hourglass",
+        .title = watched ? i18n::tr("timer.title") : CountdownService::title(first),
+        .subtitle = timers.size() == 1
+            ? when
+            : i18n::tr("timer.after-more", "first", when, "count", std::to_string(timers.size() - 1)),
+        .actionGlyph = done ? "check" : paused ? "player-play" : "player-pause",
+        .action = [this, id = first.id, done, paused] {
+          if (done) {
+            (void)m_countdownService.stop(id);
+          } else if (paused) {
+            (void)m_countdownService.resume(id);
+          } else {
+            m_pausedInBar = id;
+            m_pausedInBarEnd.start(std::chrono::seconds(4), [this] {
+              m_pausedInBar = 0;
+              syncLiveActivity();
+            });
+            (void)m_countdownService.pause(id);
+          }
+        },
+        .timers = LiveActivity::Timers{.first = first, .count = timers.size()},
+        .panel = "timer",
+    };
+    if (watched) {
+      activity.timers->first.name.clear();
+    }
+    if (!done) {
+      activity.secondaryGlyph = "close";
+      activity.secondaryAction = [this, id = first.id] { (void)m_countdownService.stop(id); };
+    }
+    items.push_back(std::move(activity));
   }
   // Each resident notice (x-andromeda-resident, a paused job) rests here until its sender closes it, newest first.
   for (const Notification& notice : m_notificationManager.all() | std::views::reverse) {
@@ -456,8 +501,12 @@ void Application::syncLiveActivity() {
   std::optional<LiveActivity> first;
   // The open card of everything live already shows a ringing call, with both its buttons.
   const bool inCard = m_panelManager.isOpenPanel("live") && !items.empty() && items.front().overFullscreen;
-  if (!items.empty() && !inCard) {
-    first = items.front();
+  if (!inCard) {
+    // A timer has its place beside the clock, and opens the island itself when it ends (CountdownService::show).
+    if (const auto item = std::ranges::find_if(items, [](const LiveActivity& a) { return !a.timers.has_value(); });
+        item != items.end()) {
+      first = *item;
+    }
   }
   m_liveActivities.set(std::move(items));
   m_panelManager.refreshPanel("live");
@@ -702,6 +751,9 @@ void Application::applyPowerSourceProfile() {
   const UPowerState& power = upower()->state();
   const bool onBattery = power.onBattery;
   m_idleManager.setOnBattery(onBattery);
+  if (m_systemMonitor != nullptr) {
+    m_systemMonitor->setOnBattery(onBattery);
+  }
   if (m_profileAppliedOnBattery == onBattery) {
     return;
   }
@@ -2683,7 +2735,10 @@ void Application::initSessionBusServices() {
           },
       .canPopUp = [this] { return !m_liveActivity.surfaces().empty(); },
   });
-  m_countdownService.addChangeCallback([this] { sleepAfterTimers(); });
+  m_countdownService.addChangeCallback([this] {
+    sleepAfterTimers();
+    syncLiveActivity();
+  });
   m_alarmService.initialize({
       .ring =
           [this](const std::string& event, float gain) {
@@ -2799,5 +2854,6 @@ void Application::syncFullscreenOutputs() {
       fullscreen.push_back(output.output);
     }
   }
+  m_bar.setFullscreenOutputs(fullscreen);
   m_liveActivity.setFullscreenOutputs(std::move(fullscreen));
 }

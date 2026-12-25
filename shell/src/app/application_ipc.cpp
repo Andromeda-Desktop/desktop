@@ -16,6 +16,7 @@
 #include "capture/screen_recorder.h"
 #include "cli/schema_msg.h"
 #include "shell/live_activity/live_panel.h"
+#include "shell/stats/stats_panel.h"
 #include "shell/notification_center/notification_icon.h"
 #include "system/default_app_candidates.h"
 #include "system/desktop_entry.h"
@@ -518,6 +519,12 @@ void Application::initIpc() {
   });
   m_ipcService.bind(noctalia::cli::msg::liveCardStatus, [this](const std::string&) -> std::string {
     return (m_panelManager.isOpenPanel("live") && m_livePanel != nullptr ? m_livePanel->describe() : "none") + "\n";
+  });
+  m_ipcService.bind(noctalia::cli::msg::statsStatus, [this](const std::string&) -> std::string {
+    return m_bar.describeStats() + "\n";
+  });
+  m_ipcService.bind(noctalia::cli::msg::statsCardStatus, [this](const std::string&) -> std::string {
+    return (m_panelManager.isOpenPanel("stats") && m_statsPanel != nullptr ? m_statsPanel->describe() : "none") + "\n";
   });
   m_ipcService.bind(noctalia::cli::msg::liveActivityAction, [this](const std::string& args) -> std::string {
     const std::string button = StringUtils::trim(args);
