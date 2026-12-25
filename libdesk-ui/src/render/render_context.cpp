@@ -568,20 +568,20 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
   const auto drawStart = std::chrono::steady_clock::now();
   m_statDrawn = 0;
   m_statCulled = 0;
-  std::vector<DamageRect> bufferDamage;
+  const float sx = sw > 0.0F ? bw / sw : 1.0F;
+  const float sy = sh > 0.0F ? bh / sh : 1.0F;
+  // What this frame changes on screen: repainting an older buffer covers more, but the compositor has those pixels.
+  const DamageRegion changed = full ? DamageRegion{} : damage.toBufferPixels(sx, sy);
   {
     UiPhaseScope renderPhase(UiPhase::Render);
     if (!repaint) {
       drawWhole(target, sceneRoot, wallpaperMask);
     } else {
-      const float sx = sw > 0.0F ? bw / sw : 1.0F;
-      const float sy = sh > 0.0F ? bh / sh : 1.0F;
       const DamageRegion pixels = repaint->toBufferPixels(sx, sy);
       DamageRect bounds;
       m_passCount = 0;
       m_backend->setBlendMode(RenderBlendMode::PremultipliedAlpha);
       for (const DamageRect& buffer : pixels.rects()) {
-        bufferDamage.push_back(buffer);
         const RenderScissor scissor{
             .x = static_cast<std::int32_t>(buffer.x0),
             .y = static_cast<std::int32_t>(bh - buffer.y1),
@@ -670,7 +670,7 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
         [this] { expireIdleCaches(); }
     );
   }
-  m_backend->endFrame(target, bufferDamage);
+  m_backend->endFrame(target, changed.rects());
   const RenderGraphicsResetStatus resetStatus = m_backend->graphicsResetStatus();
   ms = elapsedSince(totalStart);
   logSlowRenderOperation(ms, "renderScene took {:.1F}ms total", ms);
