@@ -532,6 +532,7 @@ private:
   const noctalia::theme::ThemeService* m_themeService = nullptr;
   WallpaperScanner m_wallpaperScanner;
   std::string m_wallpaperDisplay;
+  std::string m_wallpaperDayPart = "morning";
   std::vector<wallpaper::ReplacedSelection> m_replacedWallpapers;
   ConfigService* m_config = nullptr;
   scripting::PluginManager* m_pluginManager = nullptr;

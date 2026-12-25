@@ -93,7 +93,11 @@ path = ""                            # optional initial/default wallpaper path
 [wallpaper.automation]
 enabled                    = false
 interval_seconds           = 1800    # seconds between changes
-order                      = "random" # random | alphabetical
+order                      = "random" # random | alphabetical | time-of-day
+morning                    = ""      # time-of-day: a picture for each part of the day, by the sun
+day                        = ""      # an empty one shows the nearest that is set
+evening                    = ""
+night                      = ""
 
 # ── Theme ─────────────────────────────────────────────────────────────────────
 
