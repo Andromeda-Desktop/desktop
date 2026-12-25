@@ -41,7 +41,7 @@ namespace settings {
     constexpr PageGroup kSys = PageGroup::Computer;
 
     // In the order of the first screen and the sidebar. A page of one part shares its id.
-    constexpr std::array<SettingsPage, 22> kPages{{
+    constexpr std::array<SettingsPage, 23> kPages{{
         {"appearance", kDesk, "palette"},
         {"wallpaper", kDesk, "photo"},
         {"desktop-dock", kDesk, "layout-bottombar"},
@@ -61,12 +61,13 @@ namespace settings {
         {"notifications", kApps, "bell"},
         {"users-password", kSys, "users"},
         {"privacy", kSys, "shield-lock"},
+        {"accessibility", kSys, "accessible"},
         {"date-language", kSys, "clock"},
         {"updates-about", kSys, "download"},
         {"changes", kSys, "history", false},
     }};
 
-    constexpr std::array<SettingsPart, 33> kParts{{
+    constexpr std::array<SettingsPart, 34> kParts{{
         {"appearance", "appearance", kAppearance},
         {"wallpaper", "wallpaper", kWallpaper},
         {"desktop-dock", "desktop-dock", kDock},
@@ -94,6 +95,7 @@ namespace settings {
         {"users", "users-password"},
         {"sign-in", "users-password"},
         {"privacy", "privacy", kPrivacy},
+        {"accessibility", "accessibility"},
         {"date-time", "date-language", kDateTime},
         {"language", "date-language", kLanguage},
         {"software-update", "updates-about"},
@@ -102,12 +104,12 @@ namespace settings {
         {"changes", "changes"},
     }};
 
-    // Legacy section ids that no longer name a part of their own.
+    // Section ids that name no part of their own: old ones, and sections that share a page.
     struct Alias {
       std::string_view id;
       std::string_view part;
     };
-    constexpr std::array<Alias, 7> kAliases{{
+    constexpr std::array<Alias, 17> kAliases{{
         {"dock", "desktop-dock"},
         {"panels", "bar"},
         {"control-center", "bar"},
@@ -115,6 +117,16 @@ namespace settings {
         {"input", "keyboard"},
         {"security", "privacy"},
         {"location", "privacy"},
+        {"accessibility-keyboard", "accessibility"},
+        {"keyboard-help", "accessibility"},
+        {"hover-click", "accessibility"},
+        {"accessibility-zoom", "accessibility"},
+        {"zoom", "accessibility"},
+        {"read-aloud", "accessibility"},
+        {"live-captions", "accessibility"},
+        {"voice-typing", "accessibility"},
+        {"text-in-pictures", "screenshot"},
+        {"setup", "about"},
     }};
 
     // A path prefix that moves its rows to another part; the first match wins.
@@ -122,7 +134,11 @@ namespace settings {
       std::string_view prefix;
       std::string_view part;
     };
-    constexpr std::array<PartRule, 24> kPartRules{{
+    constexpr std::array<PartRule, 28> kPartRules{{
+        {"andromeda.appearance.increase_contrast", "accessibility"},
+        {"andromeda.appearance.reduce_transparency", "accessibility"},
+        {"andromeda.appearance.reduce_motion", "accessibility"},
+        {"accessibility.high_contrast", "accessibility"},
         {"andromeda.input.touch.", "mouse"},
         {"location.custom_schedule", "displays"},
         {"location.sunrise", "displays"},
@@ -413,13 +429,11 @@ namespace settings {
          "theme-overrides.font.ui", "theme-overrides.corner.window", "shell.desktop_layout",
          "shell.corner_radius_scale", "shell.app_icon_colorize", "shell.app_icon_color", "shell.borders",
          "shell.shadow.alpha", "shell.settings_window_translucent", "accessibility.text_scale",
-         "accessibility.ui_scale", "accessibility.high_contrast", "andromeda.appearance.glass_tint",
-         "andromeda.appearance.glass_blur", "andromeda.appearance.glass_lens", "andromeda.appearance.edge_reflection",
+         "accessibility.ui_scale", "andromeda.appearance.glass_tint", "andromeda.appearance.glass_blur",
+         "andromeda.appearance.glass_lens", "andromeda.appearance.edge_reflection",
          "andromeda.appearance.window_glass_tint", "andromeda.appearance.window_glass_blur",
-         "andromeda.appearance.border_width", "andromeda.appearance.shadow.enabled",
-         "andromeda.appearance.increase_contrast", "andromeda.appearance.reduce_transparency",
-         "andromeda.appearance.reduce_motion", "andromeda.animation.enabled", "andromeda.animation.speed",
-         "andromeda.screen_corners.enabled",
+         "andromeda.appearance.border_width", "andromeda.appearance.shadow.enabled", "andromeda.animation.enabled",
+         "andromeda.animation.speed", "andromeda.screen_corners.enabled",
          // The Sound page's.
          "audio.auto_switch_hdmi", "audio.enable_overdrive", "audio.enable_sounds", "audio.enable_volume_sounds",
          "audio.enable_notification_sounds", "audio.enable_screenshot_sounds", "audio.sound_volume",
@@ -581,6 +595,8 @@ namespace settings {
             && settingsPartForEntry(entry).id == "lock-screen")
         // The Launcher page's: a cleared history, and clipboard storage that needs a hand.
         || (entry.path.empty() && settingsPartForEntry(entry).id == "launcher")
+        // All of the Accessibility page's.
+        || settingsPartForEntry(entry).id == "accessibility"
         // All of the Notifications page's, the rows of each focus with them.
         || entry.section == SettingsSection::Notifications
         // The button of the widgets' editor.
@@ -609,11 +625,11 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 25> kOwn{
-        "screenshot", "notifications", "launcher",  "lock-screen",     "bar",      "appearance", "wallpaper",
-        "about",      "wifi",          "bluetooth", "network",         "printers", "sound",      "mouse",
-        "users",      "sign-in",       "privacy",   "software-update", "problems", "changes",    "power",
-        "windows",    "keyboard",      "shortcuts", "displays"
+    constexpr std::array<std::string_view, 26> kOwn{
+        "accessibility", "screenshot", "notifications", "launcher",  "lock-screen",     "bar",      "appearance",
+        "wallpaper",     "about",      "wifi",          "bluetooth", "network",         "printers", "sound",
+        "mouse",         "users",      "sign-in",       "privacy",   "software-update", "problems", "changes",
+        "power",         "windows",    "keyboard",      "shortcuts", "displays"
     };
     return std::ranges::contains(kOwn, partId);
   }
@@ -646,7 +662,12 @@ namespace settings {
         return part;
       }
     }
-    std::abort(); // a section without a part is a table bug
+    if (const auto* alias = std::ranges::find(kAliases, settingsSectionId(section), &Alias::id);
+        alias != kAliases.end()) {
+      return *settingsPartFromId(alias->part);
+    }
+    // A new section that has no place yet still shows, with the services of Apps and tools.
+    return *settingsPartFromId("services");
   }
 
   bool settingsPageHasPart(std::string_view pageId, std::string_view partId) {
