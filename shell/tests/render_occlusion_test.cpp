@@ -1,14 +1,17 @@
 // Model test: a damage repaint (repaint passes, occlusion cull, rounded clips skipped away from corners) must give the
 // same pixels as a full repaint of the same scene, for random scenes and random edits.
 #include "render/core/color.h"
+#include "render/core/texture_manager.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
 #include "render/render_target.h"
 #include "render/scene/node.h"
+#include "render/scene/image_node.h"
 #include "render/scene/rect_node.h"
 #include "tests/test_check.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
@@ -298,7 +301,7 @@ namespace {
   }
 
   // A rounded mask may be much smaller than its opaque child, even if
-  // the rectangular clip is absent or has a positive outset. Never skip
+  // the rectangular clip has a positive outset. Never skip
   // earlier backing paint in a repaint pass the stencil will reject.
   void regressionRoundedOccluder(RenderContext& context, RenderTarget& partial, RenderTarget& full) {
     for (const bool outset : {false, true}) {
@@ -342,6 +345,58 @@ namespace {
         TEST_CHECK(got == want);
       }
     }
+  }
+
+  // The image shader's AA and out-of-range sampling must survive the plain
+  // quad fast path. White straight-alpha and all premultiplied images ignore
+  // a monochrome toggle (alpha-mask mode); that toggle forces the reference
+  // image shader without changing the picture.
+  void regressionPlainImage(RenderContext& context, RenderTarget& target) {
+    TEST_CHECK(context.makeCurrent(target));
+    auto& textures = target.textureManager();
+    const std::array<std::uint8_t, 4> white{255, 255, 255, 255};
+    auto texture = textures.loadFromRgba(white.data(), 1, 1);
+    TEST_CHECK(texture.valid());
+    struct Case {
+      float x, y, sx, sy;
+      std::array<float, 4> uv;
+    };
+    const std::array<Case, 7> cases{{
+        {20.0F, 20.0F, 1.0F, 1.0F, {0.0F, 0.0F, 1.0F, 1.0F}},
+        {20.0F, 20.0F, 0.5F, 2.0F, {0.0F, 0.0F, 1.0F, 1.0F}},
+        {20.0F, 20.0F, 1.0F, 0.5F, {0.0F, 0.0F, 1.0F, 1.0F}},
+        {20.009F, 20.009F, 1.0F, 1.0F, {0.0F, 0.0F, 1.0F, 1.0F}},
+        {20.0F, 20.0F, 1.0F, 1.0F, {0.0F, 1.0F, 1.0F, -1.0F}},
+        {20.0F, 20.0F, 1.0F, 1.0F, {0.0F, 1.25F, 1.0F, -1.0F}},
+        {20.0F, 20.0F, 1.0F, 1.0F, {0.0F, 0.75F, 1.0F, -1.0F}},
+    }};
+    for (bool premultiplied : {false, true}) {
+      for (const auto& test : cases) {
+        Node root;
+        root.setSize(kSize, kSize);
+        auto image = std::make_unique<ImageNode>();
+        image->setTextureId(texture.id);
+        image->setTextureSize(1, 1);
+        image->setSize(80.0F, 40.0F);
+        image->setPosition(test.x, test.y);
+        image->setTransformOrigin(0.0F, 0.0F);
+        image->setScale(test.sx, test.sy);
+        image->setUvRect(test.uv);
+        image->setPremultiplied(premultiplied);
+        image->setAlphaMaskTint(true);
+        auto* item = image.get();
+        root.addChild(std::move(image));
+        target.forgetPixels();
+        const auto fast = render(context, target, root);
+        item->setMonochromeTint(true);
+        const auto partial = render(context, target, root);
+        target.forgetPixels();
+        const auto direct = render(context, target, root);
+        TEST_CHECK(fast == direct);
+        TEST_CHECK(partial == direct);
+      }
+    }
+    textures.unload(texture);
   }
 
   // An inward-rounded interior can invert when a positive scale is tiny.
@@ -399,6 +454,7 @@ int main() {
   prepare(context, full);
 
   regressionClips(context, full);
+  regressionPlainImage(context, full);
   regressionRoundedOccluder(context, partial, full);
   regressionCollapsedInterior(context, partial, full);
 
