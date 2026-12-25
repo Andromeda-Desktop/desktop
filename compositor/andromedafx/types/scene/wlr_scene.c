@@ -9781,6 +9781,7 @@ static bool scene_output_picture_stays(
       || options->require_animation_success
       || options->capture_sdr
       || options->effect_capture_pending
+      || options->hide_capture_excluded
       || options->color_transform != scene_output->prev_supplied_color_transform) {
     return false;
   }

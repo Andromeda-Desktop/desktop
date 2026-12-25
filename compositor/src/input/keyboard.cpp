@@ -522,6 +522,7 @@ namespace andromeda {
   }
 
   void Keyboard::typeText(std::string_view text) {
+    m_server->cursor()->flushMotion();
     wlr_seat* seat = m_server->seat()->wlr();
     wlr_surface* focused = seat->keyboard_state.focused_surface;
     if (m_keyboard->keymap == nullptr || focused == nullptr || inputCaptureOwnsKeyboard()) {

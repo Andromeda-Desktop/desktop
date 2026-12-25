@@ -1932,6 +1932,22 @@ static bool test_scene_picture_stays(struct fixture* fixture) {
   wlr_buffer_unlock(changed);
   wlr_buffer_unlock(captured);
   wlr_buffer_unlock(back);
+
+  // The picture on screen shows a node that captures leave out: a capture gets a frame of its own.
+  wlr_scene_node_set_capture_excluded(&rect->node, true);
+  struct wlr_buffer* with_node = show_scene_frame(fixture, scene_output, NULL);
+  struct wlr_buffer* without_node =
+      show_scene_frame(fixture, scene_output, &(struct wlr_scene_output_state_options){.hide_capture_excluded = true});
+  ok = check(
+           with_node != NULL
+               && without_node != NULL
+               && without_node != with_node
+               && wlr_scene_output_capture_exclusion(scene_output) == WLR_SCENE_CAPTURE_EXCLUSION_HIDDEN,
+           "a capture that leaves a node out does not read the picture that shows it"
+       )
+      && ok;
+  wlr_buffer_unlock(with_node);
+  wlr_buffer_unlock(without_node);
   wlr_scene_node_destroy(&scene->tree.node);
   return ok;
 }
