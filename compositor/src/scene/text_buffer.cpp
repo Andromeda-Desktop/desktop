@@ -241,7 +241,9 @@ namespace andromeda {
       }
 
       TextBufferResult render(const TextBufferParams& params) {
-        if (std::this_thread::get_id() == m_thread.get_id()) {
+        // At exit the thread stops before the last windows go, and a window on its way out can still redraw its title
+        // bar. A job posted then would never run, so the compositor would wait for it forever.
+        if (std::this_thread::get_id() == m_thread.get_id() || !m_thread.joinable()) {
           return renderTextBufferHere(params);
         }
         std::packaged_task<TextBufferResult()> task([&params] { return renderTextBufferHere(params); });

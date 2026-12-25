@@ -183,6 +183,9 @@ async fn lock(conn: &Connection, session: &Seated) -> Result<()> {
     Ok(())
 }
 
+/// `at_screen` before a person or a login screen was seen there. No account has this uid.
+const NOT_KNOWN: u32 = u32::MAX;
+
 /// Nothing here takes `&mut self`: a method that waits holds the interface, so a writer would wait behind it, and every
 /// later call behind the writer.
 pub struct People {
@@ -205,7 +208,7 @@ impl People {
             last: Mutex::new(last),
             switching: Mutex::new(()),
             wanted: Mutex::new(None),
-            at_screen: AtomicU32::new(0),
+            at_screen: AtomicU32::new(NOT_KNOWN),
         }
     }
 
@@ -338,10 +341,14 @@ impl People {
     }
 
     /// The uid of the person at the screen, 0 while that is a login screen. A text console in front changes nothing: the
-    /// person who went there is still here.
+    /// person who went there is still here. An error until somebody was seen: logind may not answer, or Andromeda was
+    /// started from a text console, and "0" would tell the only person here that somebody else is at the screen.
     #[zbus(property)]
-    fn at_screen(&self) -> u32 {
-        self.at_screen.load(Ordering::Relaxed)
+    fn at_screen(&self) -> Result<u32> {
+        match self.at_screen.load(Ordering::Relaxed) {
+            NOT_KNOWN => Err(Error::Failed("nobody was seen at the screen yet".into())),
+            uid => Ok(uid),
+        }
     }
 
     /// Someone else comes to the screen, or is about to: the session of `uid` must lock now, also when its
@@ -356,7 +363,7 @@ impl People {
 
 /// Whoever is at the screen finds everyone else's session locked. A session is left alone while only a text console is
 /// in front: that is its own user's Ctrl+Alt+F3.
-async fn guard(conn: &Connection, before: &mut Option<u32>) -> Result<()> {
+async fn guard(conn: &Connection, before: &mut Option<Option<u32>>) -> Result<()> {
     let Some((_, path)) = front(conn).await? else { return Ok(()) };
     let sessions = seated(conn).await?;
     let Some(at) = sessions.iter().find(|s| s.path == path) else { return Ok(()) };
@@ -366,15 +373,15 @@ async fn guard(conn: &Connection, before: &mut Option<u32>) -> Result<()> {
         }
     }
     let here = (!at.greeter).then_some(at.uid);
-    if *before != here {
-        let seen: Vec<u32> = [*before, here].into_iter().flatten().collect();
+    if *before != Some(here) {
+        let seen: Vec<u32> = [before.flatten(), here].into_iter().flatten().collect();
         let iface = conn.object_server().interface::<_, People>(PATH).await?;
         let people = iface.get().await;
         people.at_screen.store(here.unwrap_or(0), Ordering::Relaxed);
         people.at_screen_changed(iface.signal_emitter()).await?;
         people.seen(&seen).await;
     }
-    *before = here;
+    *before = Some(here);
     Ok(())
 }
 

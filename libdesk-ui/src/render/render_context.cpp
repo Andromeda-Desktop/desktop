@@ -515,7 +515,8 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
   DamageRegion damage;
   if (sceneRoot != nullptr) {
     damage = sceneRoot->takePendingDamage();
-    if (!collectDamage(sceneRoot, Mat3::identity(), false, std::nullopt, damage) && !full) {
+    // A frame that starts from no pixels paints the clean nodes too (a held first frame), so all of them are recorded.
+    if (!collectDamage(sceneRoot, Mat3::identity(), damageReset, std::nullopt, damage) && !full) {
       full = true;
       fullReason = "render-proxy";
     }

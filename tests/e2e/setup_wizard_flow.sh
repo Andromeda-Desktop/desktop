@@ -80,13 +80,14 @@ with_noctalia '
   grim "$OUT/update.png"
   primary; wait_page done
   # The tip names what opens Control Center: its icon, not the clock, which opens the calendar.
-  # Only the sheet is read: the whole screen takes the reader seconds a time.
+  # Only the sheet is read, as the whole screen takes the reader seconds a time, and only its near-white text stays: on
+  # glass over the wallpaper the reader misses most words.
   tip() {
     grim -g "$left,$((footer - 500 * pct / 100)) $((right - left))x$((460 * pct / 100))" "$OUT/done.png" &&
-      magick "$OUT/done.png" -colorspace Gray -resize 300% "$OUT/done-ocr.png" &&
-      OMP_THREAD_LIMIT=1 tesseract "$OUT/done-ocr.png" - --psm 11 2> /dev/null | grep -qi "icon in the bar"
+      magick "$OUT/done.png" -colorspace Gray -resize 300% -negate -threshold 35% "$OUT/done-ocr.png" &&
+      tesseract "$OUT/done-ocr.png" - --psm 11 2> /dev/null | grep -qi "icon in the bar"
   }
-  poll_for 2 tip || fail "the last page does not say how to open Control Center"
+  poll_for 10 tip || fail "the last page does not say how to open Control Center"
   ! find "$HOME" -name .setup-complete | grep -q . || fail "marker written before Done"
   primary
   WAIT_S=5 wait_for "Done did not finish the wizard" grep -q "setup complete" "$OUT/noctalia.log"

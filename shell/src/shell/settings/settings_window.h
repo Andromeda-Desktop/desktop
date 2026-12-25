@@ -331,6 +331,10 @@ private:
   // The first screen: every page with what it is set to now.
   void addHomeContent(float scale);
   [[nodiscard]] std::string homeValue(std::string_view page) const;
+  // The state of a place with one obvious switch.
+  [[nodiscard]] std::optional<bool> homeSwitch(std::string_view page) const;
+  void setHomeSwitch(std::string_view page, bool on);
+  void forgetHome();
   // The value the row at `path` shows, as text.
   [[nodiscard]] std::string shownSetting(const std::vector<std::string>& path) const;
   // The page stands in its box: neither the first screen nor a search started there.
@@ -608,6 +612,14 @@ private:
   std::vector<const settings::SettingsPage*> m_pages;
   settings::metrics::HomeLayout m_homeLayout = settings::metrics::HomeLayout::Columns;
   std::vector<RovingListNavHost*> m_homeColumns;
+  // What the first screen says now, so a service that reports nothing new costs no rebuild.
+  struct HomeShown {
+    const settings::SettingsPage* page = nullptr;
+    std::string value;
+    std::optional<bool> on;
+  };
+  std::vector<HomeShown> m_homeShown;
+  std::unordered_map<const settings::SettingsPage*, Label*> m_homeValues;
   // The part of the page that is being drawn; empty between builds.
   std::string_view m_buildPart;
   // The sidebar's own button hides it for as long as the window is open.

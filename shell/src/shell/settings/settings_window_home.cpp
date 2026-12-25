@@ -26,6 +26,7 @@
 #include "time/time_format.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
+#include "ui/controls/label.h"
 #include "ui/controls/roving_list_nav.h"
 #include "ui/scroll_into_view.h"
 #include "ui/style.h"
@@ -231,24 +232,17 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
 void SettingsWindow::addHomeContent(float scale) {
   const Config fallbackCfg{};
   const Config& cfg = m_config != nullptr ? m_config->config() : fallbackCfg;
+  forgetHome();
   std::vector<settings::HomeGroup> groups;
   for (const auto* page : m_pages) {
     if (groups.empty() || groups.back().group != page->group) {
       groups.push_back({.group = page->group, .places = {}});
     }
-    settings::HomePlace place{.page = page, .value = homeValue(page->id), .on = {}, .setOn = {}};
-    if (page->id == "wifi") {
-      if (INetworkService* network = m_networkProvider ? m_networkProvider() : nullptr; network != nullptr) {
-        place.on = network->state().wirelessEnabled;
-        place.setOn = [network](bool on) { network->setWirelessEnabled(on); };
-      }
-    } else if (page->id == "bluetooth") {
-      if (BluetoothService* bluetooth = m_bluetoothProvider ? m_bluetoothProvider() : nullptr;
-          bluetooth != nullptr && bluetooth->state().adapterPresent) {
-        place.on = bluetooth->state().powered;
-        place.setOn = [bluetooth](bool on) { bluetooth->setPowered(on); };
-      }
+    settings::HomePlace place{.page = page, .value = homeValue(page->id), .on = homeSwitch(page->id), .setOn = {}};
+    if (place.on.has_value()) {
+      place.setOn = [this, id = page->id](bool on) { setHomeSwitch(id, on); };
     }
+    m_homeShown.push_back({.page = page, .value = place.value, .on = place.on});
     groups.back().places.push_back(std::move(place));
   }
 
@@ -256,7 +250,6 @@ void SettingsWindow::addHomeContent(float scale) {
   if (wallpaper.starts_with("color:")) {
     wallpaper.clear();
   }
-  m_homeColumns.clear();
   settings::addSettingsHome(
       *m_contentContainer,
       settings::SettingsHomeContext{
@@ -283,6 +276,7 @@ void SettingsWindow::addHomeContent(float scale) {
                 }
               },
           .outColumns = &m_homeColumns,
+          .outValues = &m_homeValues,
       }
   );
 }
@@ -302,10 +296,69 @@ void SettingsWindow::scrollSidebarTo(const Node* node) {
   }
 }
 
+// Services report far more than this screen shows (each Wi-Fi strength, each sound that starts), so only a value that
+// reads differently changes its label, and only a switch or a value that comes or goes builds the screen again.
 void SettingsWindow::onHomeValuesChanged() {
-  if (isOpen() && m_selectedSection == settings::kSettingsHome && m_searchQuery.empty()) {
-    requestContentRebuild();
+  if (!isOpen() || m_selectedSection != settings::kSettingsHome || !m_searchQuery.empty()) {
+    return;
   }
+  bool written = false;
+  for (HomeShown& shown : m_homeShown) {
+    // The apps come from files, and no service reports them.
+    if (shown.page->id == "apps-tools") {
+      continue;
+    }
+    std::string value = homeValue(shown.page->id);
+    if (homeSwitch(shown.page->id) != shown.on || value.empty() != shown.value.empty()) {
+      requestContentRebuild();
+      return;
+    }
+    if (value == shown.value) {
+      continue;
+    }
+    if (const auto label = m_homeValues.find(shown.page); label != m_homeValues.end()) {
+      label->second->setText(value);
+      written = true;
+    }
+    shown.value = std::move(value);
+  }
+  if (written) {
+    m_surface->requestLayout();
+  }
+}
+
+std::optional<bool> SettingsWindow::homeSwitch(std::string_view page) const {
+  if (page == "wifi") {
+    const INetworkService* network = m_networkProvider ? m_networkProvider() : nullptr;
+    return network != nullptr ? std::optional(network->state().wirelessEnabled) : std::nullopt;
+  }
+  if (page == "bluetooth") {
+    const BluetoothService* bluetooth = m_bluetoothProvider ? m_bluetoothProvider() : nullptr;
+    return bluetooth != nullptr && bluetooth->state().adapterPresent ? std::optional(bluetooth->state().powered)
+                                                                     : std::nullopt;
+  }
+  return std::nullopt;
+}
+
+void SettingsWindow::setHomeSwitch(std::string_view page, bool on) {
+  // The switch already stands where it was put: a service that refuses then reads differently, and it goes back.
+  if (const auto shown = std::ranges::find(m_homeShown, page, [](const HomeShown& it) { return it.page->id; });
+      shown != m_homeShown.end()) {
+    shown->on = on;
+  }
+  if (page == "wifi") {
+    if (INetworkService* network = m_networkProvider ? m_networkProvider() : nullptr; network != nullptr) {
+      network->setWirelessEnabled(on);
+    }
+  } else if (BluetoothService* bluetooth = m_bluetoothProvider ? m_bluetoothProvider() : nullptr; bluetooth != nullptr) {
+    bluetooth->setPowered(on);
+  }
+}
+
+void SettingsWindow::forgetHome() {
+  m_homeColumns.clear();
+  m_homeShown.clear();
+  m_homeValues.clear();
 }
 
 std::string SettingsWindow::pageTitle() const {

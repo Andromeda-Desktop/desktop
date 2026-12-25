@@ -1358,7 +1358,10 @@ void SystemMonitorService::samplingLoop() {
         }
       }
 
-      nextCpu = now + (firstCpu ? std::chrono::seconds(1) : every(kCpuInterval)); // the first one only starts the count
+      // The first one only starts the count, and the second comes between the others: at rest it then joins their round.
+      nextCpu = firstCpu ? now + std::chrono::seconds(1)
+          : resting && nextMemory > now + std::chrono::seconds(1) ? nextMemory
+                                                                  : now + every(kCpuInterval);
       firstCpu = false;
       const auto freq = noctalia::system::cpu_freq::readFreqs();
       {
