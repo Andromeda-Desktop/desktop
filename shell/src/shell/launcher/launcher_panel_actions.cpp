@@ -71,7 +71,7 @@ std::vector<LauncherAction> LauncherPanel::actionsFor(std::size_t index) const {
     }
     if (alwaysFast.has_value()) {
       out.push_back({.id = std::string(kAlwaysFastGraphics), .title = i18n::tr("app-graphics.always-fast"),
-                     .glyph = "bolt", .checked = *alwaysFast});
+                     .glyph = "repeat", .checked = *alwaysFast});
     }
     if (m_quitApp && running) {
       out.push_back({.id = "quit", .title = i18n::tr("launcher.actions.quit"), .glyph = "x"});
