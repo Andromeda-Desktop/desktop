@@ -28,6 +28,7 @@ class NetworkSecretAgent;
 class NmHotspot;
 class ScreenRecorder;
 class NotificationManager;
+class PeopleService;
 class PipeWireService;
 class PipeWireSpectrum;
 class PowerProfilesService;
@@ -86,6 +87,7 @@ struct ControlCenterServices {
   AccountsService* accounts = nullptr;
   ThumbnailService* thumbnails = nullptr;
   SessionGuard* sessionGuard = nullptr;
+  PeopleService* people = nullptr;
   // Explicit power-menu click only; never passed to shortcut or IPC handlers.
   std::function<void()> requestFirmwareReboot;
   // Created on first call (D-Bus activates Update1), so the power menu asks only when it opens.

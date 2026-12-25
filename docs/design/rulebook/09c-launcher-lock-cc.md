@@ -100,6 +100,9 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | status island | §9.1 island at top 8, right 8: h 32, r 16, p 0 12 0 8, g 8; symbols 16; text headline; battery, network, keyboard layout; charging adds the bolt; at the battery warning level without a charger the battery reads "Battery low · 8%" in danger_text, and Minimal shows the island at once |
 | session button | icon button 40 (circle), regular glass, symbol 16; right 24, bottom 24; opens the power menu |
 | power menu | thick glass, r 20, p 4, w 256, E3; 8 above the session button, right-aligned with it; items h 36, r 16 (R7), p 0 / 12, symbol 16, g 12, body label_1; current item = fill_2. Sleep, Restart, Shut down; no Log out |
+| switch user | only with another account: a pill for one person, h 48, regular glass, left 24, bottom 24, p 8; avatar 32, g 10, name headline over footnote label_2 "Logged in"; with more people a button h 32 on fill_2 at its end, "N more" and a chevron. A press on the person switches |
+| people list | opens over the pill: thick glass, r 20, p 4, w 280, 8 above it, left-aligned with it; rows h 44, r 16, avatar 28, g 12, name headline, "Logged in" footnote label_2 at the end; logged-in people first, then the most recent; five rows, then it scrolls. The power menu shows the same person and list in its own materials |
+| avatar without a picture | one flat colour per account, by its number (`component.person.color_*`), white initial, no gradient; a success dot with a 2 px rim marks who is logged in |
 | inhibitor alert | §9.10 alert, title-3 "Shut down anyway?" / "Restart anyway?", body "An app is preventing shutdown. Unsaved work in open apps is lost."; names no app while locked; Cancel (regular, default) + destructive capsule |
 
 **Cards and widgets** (regular glass, r 16, p 12, g 12 unless stated)

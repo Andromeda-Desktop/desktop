@@ -282,6 +282,15 @@ void LockScreen::setPhoneServices(LinkPhoneState* link) {
   }
 }
 
+void LockScreen::setPeople(PeopleService* people) {
+  m_people = people;
+  for (auto& instance : m_instances) {
+    if (instance.surface != nullptr) {
+      instance.surface->setPeople(m_people);
+    }
+  }
+}
+
 bool LockScreen::startLock(LockLifecycle::Relock reason, bool relock) {
   return startLock(LockLifecycle::Request{.reason = reason, .relock = relock});
 }
@@ -1868,6 +1877,7 @@ void LockScreen::createInstance(const WaylandOutput& output) {
   surface->setOnPasswordChanged([this](const std::string& value) { handlePasswordEdited(value); });
   surface->setLoginBoxServices(m_sessionActions, m_mpris, m_weather, m_httpClient);
   surface->setPhoneServices(m_link);
+  surface->setPeople(m_people);
   surface->setNoticeProvider(m_notices);
   surface->setTimers(m_timers);
   surface->setOpenPlayer(m_openPlayer);

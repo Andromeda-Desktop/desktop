@@ -86,6 +86,7 @@
   --type-hero-weight: 300;
   --type-hero-tracking: 0.0em;
   --type-rules-glass-weight-add: 100;
+  --type-rules-tile-weight: 600;
   --type-rules-text-scale-s: 0.92;
   --type-rules-text-scale-l: 1.15;
   --type-rules-text-scale-xl: 1.3;
@@ -203,7 +204,7 @@
   --motion-spinner-period-ms: 800ms;
   --motion-spinner-arc: 270.0;
   --component-island-height: 32.0px;
-  --component-island-end-inset: 14.0px;
+  --component-island-end-inset: 16.0px;
   --component-island-symbol-gap: 12.0px;
   --component-island-inset-symbol: 8.0px;
   --component-island-inset-text: 12.0px;
@@ -683,9 +684,6 @@
   --component-lock-password-width: 240.0px;
   --component-lock-password-height: 40.0px;
   --component-lock-avatar: 64.0px;
-  --component-lock-row-avatar: 56.0px;
-  --component-lock-row-selected: 0.12px;
-  --component-lock-row-dim: 0.6px;
   --component-lock-idle-warning-dim: 0.6px;
   --component-lock-ink-1: rgba(255, 255, 255, 0.961);
   --component-lock-ink-2: rgba(255, 255, 255, 0.702);
@@ -701,8 +699,17 @@
   --component-lock-slot-edge: rgba(255, 255, 255, 0.549);
   --component-lock-zone-edge: rgba(255, 255, 255, 0.302);
   --component-lock-text-shadow: rgba(0, 0, 0, 0.302);
-  --component-lock-avatar-from: rgba(140, 133, 255, 1.0);
-  --component-lock-avatar-to: rgba(255, 95, 162, 1.0);
+  --component-person-row: 44.0px;
+  --component-person-rows: 5;
+  --component-person-avatar: 28.0px;
+  --component-person-color-1: rgba(81, 71, 229, 1.0);
+  --component-person-color-2: rgba(15, 118, 110, 1.0);
+  --component-person-color-3: rgba(163, 74, 16, 1.0);
+  --component-person-color-4: rgba(157, 47, 107, 1.0);
+  --component-person-color-5: rgba(21, 101, 192, 1.0);
+  --component-person-color-6: rgba(46, 125, 50, 1.0);
+  --component-person-color-7: rgba(122, 92, 0, 1.0);
+  --component-person-color-8: rgba(179, 38, 30, 1.0);
   --component-player-capsule-width: 720.0px;
   --component-player-volume-width: 64.0px;
   --component-player-controls-hide-ms: 2000ms;

@@ -26,6 +26,7 @@
 #include "dbus/andromeda/lock_notice_client.h"
 #include "dbus/andromeda/session_activity_watch.h"
 #include "dbus/andromeda/lock_service.h"
+#include "dbus/andromeda/people_service.h"
 #include "dbus/link/link_lock_client.h"
 #include "dbus/logind/logind_service.h"
 #include "dbus/mpris/mpris_service.h"
@@ -146,6 +147,7 @@ namespace {
       m_lock.initialize(m_wayland, &m_renderContext, &m_config, &m_textures, m_systemBus.get(), &m_platform);
       m_lock.setLoginBoxServices(&m_sessionActions, m_mpris.get(), &m_weather, &m_http);
       m_lock.setPhoneServices(m_link.get());
+      m_lock.setPeople(m_people.get());
       if (m_notices != nullptr) {
         m_lock.setNoticeProvider([this] { return m_notices->groups(); });
         m_lock.setTimers(m_notices->timers());
@@ -213,6 +215,8 @@ namespace {
                 (void)lock("switch");
               }
             });
+        m_people = std::make_unique<PeopleService>(*m_systemBus);
+        m_people->setChangeCallback([this] { m_lock.setPeople(m_people.get()); });
         // At once: before a login has come to the screen nothing is locked here.
         m_awayWatch = std::make_unique<AwayWatch>(
             *m_systemBus, [this](bool away) { m_lock.setAway(away); }, std::chrono::milliseconds::zero()
@@ -345,6 +349,9 @@ namespace {
               m_logind->setSessionLockedHint(true);
             }
             m_sessionLocked = true;
+            if (m_people != nullptr) {
+              m_people->refresh();
+            }
             syncWidgets();
             emitState("locked");
           },
@@ -585,6 +592,7 @@ namespace {
     std::unique_ptr<LogindService> m_logind;
     std::unique_ptr<sdbus::IProxy> m_system1Login;
     std::unique_ptr<sdbus::IProxy> m_system1People;
+    std::unique_ptr<PeopleService> m_people;
     std::unique_ptr<AwayWatch> m_awayWatch;
     std::unique_ptr<UPowerService> m_upower;
     std::unique_ptr<PowerProfilesService> m_powerProfiles;

@@ -66,6 +66,7 @@
 #include "launcher/panel_provider.h"
 #include "launcher/settings_provider.h"
 #include "launcher/plugin_launcher_provider.h"
+#include "launcher/people_provider.h"
 #include "launcher/session_provider.h"
 #include "launcher/files_provider.h"
 #include "launcher/sticker_provider.h"
@@ -885,6 +886,7 @@ void Application::initPanelManagerAndPanels() {
       .accounts = m_accountsService.get(),
       .thumbnails = &m_thumbnailService,
       .sessionGuard = &m_sessionGuard,
+      .people = m_peopleService.get(),
       .requestFirmwareReboot = [this] { m_sessionActionRunner.requestFirmwareReboot(true); },
       .softwareUpdates = [this] { return softwareUpdateService(); },
       .showToast = [this](std::string text) { m_toastOverlay.show(std::move(text)); },
@@ -977,6 +979,11 @@ void Application::initPanelManagerAndPanels() {
     m_settingsProvider = settingsProvider.get();
     launcherPanel->addProvider(std::move(settingsProvider));
     launcherPanel->addProvider(std::make_unique<SessionProvider>(&m_configService, &m_sessionActionRunner));
+    if (m_peopleService != nullptr) {
+      launcherPanel->addProvider(
+          std::make_unique<PeopleProvider>(*m_peopleService, [this](std::string text) { m_toastOverlay.show(std::move(text)); })
+      );
+    }
     launcherPanel->addProvider(std::make_unique<WebSearchProvider>(&m_compositorPlatform, &m_clipboardService));
     launcherPanel->addProvider(
         std::make_unique<QuicklinkProvider>(&m_configService, &m_compositorPlatform, &m_clipboardService)

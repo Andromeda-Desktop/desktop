@@ -9,6 +9,7 @@
 #include "protocols/greeter_state.h"
 #include "protocols/heap.h"
 #include "core/ui_phase.h"
+#include "dbus/andromeda/people_service.h"
 #include "dbus/network/network_lock_client.h"
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/reply_log.h"
@@ -67,6 +68,7 @@
 #include "protocols/toml.h"
 #include <vector>
 #include <wayland-client-core.h>
+#include <wayland-client-protocol.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 namespace {
@@ -380,6 +382,7 @@ namespace {
       const auto known = [this](const std::string& login) {
         return std::ranges::any_of(m_users, [&](const UserEntry& u) { return u.login == login; });
       };
+      m_picked = !m_user.empty();
       if (m_user.empty()) {
         const std::string last = readState("last-user");
         m_user = known(last) ? last : m_users.empty() ? std::string{} : m_users.front().login;
@@ -390,6 +393,7 @@ namespace {
           m_sessionIndex = i;
         }
       }
+      syncOthers();
     }
     ~GreeterHost() { wipe(m_password); }
 
@@ -562,6 +566,9 @@ namespace {
         m_network->setChangeCallback([this] { refreshStatus(); });
         // The greeter is always shown, so the Wi-Fi strength is always wanted.
         m_network->setSignalGate([] { return true; });
+        m_people = std::make_unique<PeopleService>(*m_systemBus);
+        m_people->setChangeCallback([this] { onPeopleChanged(); });
+        m_people->setWantedCallback([this](const std::string& login) { onShownFor(login); });
       } catch (const std::exception& e) {
         kLog.warn("system bus: {}", e.what());
       }
@@ -749,13 +756,8 @@ namespace {
       }
       AuthColumn::State state;
       state.user = displayName(m_user);
+      state.login = m_user;
       state.avatarPath = accountPicturePath(m_user);
-      for (std::size_t i = 0; i < m_users.size(); ++i) {
-        state.accounts.push_back({m_users[i].display, accountPicturePath(m_users[i].login)});
-        if (m_users[i].login == m_user) {
-          state.selectedAccount = i;
-        }
-      }
       state.placeholder = "Password";
       state.passwordLength = codepointCount(m_password);
       state.trailing = m_phase == Phase::Posting || m_phase == Phase::Starting ? AuthColumn::Trailing::Checking
@@ -928,23 +930,79 @@ namespace {
       return login;
     }
 
-    [[nodiscard]] static std::string initialOf(const std::string& name) {
-      if (name.empty()) {
-        return {};
+    // Everyone in the corner: whoever is not in the middle. Without switch user nobody is logged in here.
+    void syncOthers() {
+      m_others = authPeople(m_people.get());
+      if (m_others.empty()) {
+        for (const UserEntry& user : m_users) {
+          m_others.push_back({user.login, user.display, accountPicturePath(user.login), false});
+        }
       }
-      const auto lead = static_cast<unsigned char>(name[0]);
-      std::string out = name.substr(0, lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4);
-      if (out.size() == 1 && out[0] >= 'a' && out[0] <= 'z') {
-        out[0] = static_cast<char>(out[0] - 'a' + 'A');
+      std::erase_if(m_others, [this](const AuthPerson& person) { return person.login == m_user; });
+      if (m_others.size() < 2 && m_menu == AuthChrome::Menu::People) {
+        m_menu = AuthChrome::Menu::None;
+        m_menuView = nullptr;
       }
-      return out;
+    }
+
+    // The middle is for somebody who logs in here. The last one to log in may still be, so whoever left last takes their
+    // place, until somebody is picked or a password is begun.
+    void onPeopleChanged() {
+      const std::vector<AuthPerson> people = authPeople(m_people.get());
+      const auto in = std::ranges::find(people, m_user, &AuthPerson::login);
+      const auto out = std::ranges::find(people, false, &AuthPerson::loggedIn);
+      if (!m_picked && m_password.empty() && in != people.end() && in->loggedIn && out != people.end()) {
+        switchUser(out->login);
+      }
+      syncOthers();
+      relayout();
+    }
+
+    // This login screen came to the front, for `login` or for nobody in particular.
+    void onShownFor(const std::string& login) {
+      m_lastInput = std::chrono::steady_clock::now();
+      if (m_phase != Phase::Posting && m_phase != Phase::Starting) {
+        m_picked = !login.empty();
+        if (!login.empty() && login != m_user) {
+          switchUser(login);
+        }
+      }
+      onPeopleChanged();
+    }
+
+    // Somebody who is logged in goes to their own lock screen; the others log in here.
+    void pickPerson(int index) {
+      m_menu = AuthChrome::Menu::None;
+      m_menuView = nullptr;
+      m_hover = -1;
+      if (index < 0 || static_cast<std::size_t>(index) >= m_others.size()) {
+        return;
+      }
+      const AuthPerson person = m_others[static_cast<std::size_t>(index)];
+      const auto logIn = [this, login = person.login] {
+        m_picked = true;
+        switchUser(login);
+        relayout();
+      };
+      if (!person.loggedIn || m_people == nullptr) {
+        logIn();
+        return;
+      }
+      m_people->switchTo(
+          person.login,
+          [this, name = person.name](const std::string&) {
+            setHint(std::format("Couldn't switch to {}. Try again.", name), true);
+          },
+          logIn
+      );
     }
 
     // Menu entries; the host acts on the index in pickItem().
     [[nodiscard]] AuthChrome::State chromeState(const OutputView& view) const {
       AuthChrome::State state;
-      // The auth column's user row replaces the chip (concept C greeter).
-      state.usersChip = m_users.size() > 1 && !view.auth.accountRowShown();
+      state.people = m_others;
+      state.loggedIn = "Logged in";
+      state.more = std::format("{} more", m_others.empty() ? 0 : m_others.size() - 1);
       if (m_sessions.size() > 1 && m_sessionIndex < m_sessions.size()) {
         state.sessionLabel = m_sessions[m_sessionIndex].name;
       }
@@ -954,19 +1012,12 @@ namespace {
       state.menu = m_menu;
       state.hover = m_hover;
       if (m_menu == AuthChrome::Menu::Power) {
-        state.items = {{"moon", "Sleep", {}}, {"refresh", "Restart", {}}, {"power", "Shut down", {}}};
+        state.items = {{"moon", "Sleep"}, {"refresh", "Restart"}, {"power", "Shut down"}};
       } else if (m_menu == AuthChrome::Menu::Session) {
         for (const auto& session : m_sessions) {
-          state.items.push_back({{}, session.name, {}});
+          state.items.push_back({{}, session.name});
         }
         state.current = static_cast<int>(m_sessionIndex);
-      } else if (m_menu == AuthChrome::Menu::Users) {
-        for (std::size_t i = 0; i < m_users.size(); ++i) {
-          state.items.push_back({{}, m_users[i].display, initialOf(m_users[i].display)});
-          if (m_users[i].login == m_user) {
-            state.current = static_cast<int>(i);
-          }
-        }
       }
       return state;
     }
@@ -998,7 +1049,8 @@ namespace {
         }
         if (m_pointerView != nullptr && m_pointerView == m_menuView) {
           const auto hit = m_pointerView->chrome.hitTest(m_pointerX, m_pointerY);
-          const int hover = hit.target == AuthChrome::Target::Item ? hit.index : -1;
+          const bool row = hit.target == AuthChrome::Target::Item || hit.target == AuthChrome::Target::Person;
+          const int hover = row ? hit.index : -1;
           if (hover != m_hover) {
             m_hover = hover;
             relayout();
@@ -1006,16 +1058,14 @@ namespace {
         }
         return;
       }
-      if (event.type != PointerEvent::Type::Button || !event.pressed || event.button != BTN_LEFT
-          || m_pointerView == nullptr) {
+      if (event.type == PointerEvent::Type::Axis && m_pointerView != nullptr
+          && event.axis == WL_POINTER_AXIS_VERTICAL_SCROLL
+          && m_pointerView->chrome.scroll(m_pointerX, m_pointerY, static_cast<float>(event.axisValue))) {
+        m_pointerView->surface->requestLayout();
         return;
       }
-      if (const int account = m_pointerView->auth.accountAt(m_pointerX, m_pointerY);
-          account >= 0 && m_menu == AuthChrome::Menu::None) {
-        if (m_users[static_cast<std::size_t>(account)].login != m_user) {
-          switchUser(m_users[static_cast<std::size_t>(account)].login);
-          relayout();
-        }
+      if (event.type != PointerEvent::Type::Button || !event.pressed || event.button != BTN_LEFT
+          || m_pointerView == nullptr) {
         return;
       }
       const auto hit = m_pointerView->chrome.hitTest(m_pointerX, m_pointerY);
@@ -1032,8 +1082,11 @@ namespace {
       case AuthChrome::Target::Session:
         toggle(AuthChrome::Menu::Session);
         break;
-      case AuthChrome::Target::Users:
-        toggle(AuthChrome::Menu::Users);
+      case AuthChrome::Target::People:
+        toggle(AuthChrome::Menu::People);
+        break;
+      case AuthChrome::Target::Person:
+        pickPerson(hit.index);
         break;
       case AuthChrome::Target::Item:
         pickItem(hit.index);
@@ -1064,8 +1117,6 @@ namespace {
         }
       } else if (menu == AuthChrome::Menu::Session && i < m_sessions.size()) {
         m_sessionIndex = i;
-      } else if (menu == AuthChrome::Menu::Users && i < m_users.size() && m_users[i].login != m_user) {
-        switchUser(m_users[i].login);
       }
     }
 
@@ -1075,6 +1126,7 @@ namespace {
         return;
       }
       m_user = login;
+      syncOthers();
       wipe(m_password);
       m_submitQueued = false;
       m_hint.clear();
@@ -1209,6 +1261,11 @@ namespace {
     std::unique_ptr<PowerProfilesService> m_powerProfiles;
     std::unique_ptr<NetworkLockClient> m_network;
     std::unique_ptr<sdbus::IProxy> m_logind;
+    std::unique_ptr<PeopleService> m_people;
+    // Everyone but m_user, as the corner shows them.
+    std::vector<AuthPerson> m_others;
+    // m_user was chosen (--user, a switch, a click), not taken from the last login.
+    bool m_picked = false;
     AuthChrome::Menu m_menu = AuthChrome::Menu::None;
     OutputView* m_menuView = nullptr;
     OutputView* m_pointerView = nullptr;

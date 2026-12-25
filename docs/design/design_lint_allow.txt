@@ -71,6 +71,7 @@ S1 | shell/src/shell/settings/settings_control_factory.cpp | kModeThumbHeight = 
 S1 | shell/src/shell/settings/settings_control_factory.cpp | kModeThumbGap = | gap between the Appearance mode illustrations (mockup A)
 S1 | shell/src/shell/auth/auth_chrome.cpp | kMenuWidth = | lock/greeter power menu width 256 (.agent/mockups/lockscreen.html)
 S1 | shell/src/shell/auth/auth_chrome.cpp | kRowHeight = | lock/greeter power menu row 36 (.agent/mockups/lockscreen.html)
+S1 | shell/src/shell/auth/auth_chrome.cpp | kListWidth = | switch user list 280 over its pill on the lock and login screens (switch user drawing, 2026-12-25)
 S1 | shell/src/shell/auth/auth_column.cpp | kInitialFontSize = | avatar initial letter 26 in the 64 avatar (.agent/mockups/lockscreen.html)
 S1 | shell/src/shell/auth/auth_layout.cpp | kClockWidthPerSize = | a ratio (clock width per font px), not a length
 S1 | shell/src/shell/auth/flip_clock.cpp | kDigitFontSize = | flip clock digit 40 on its card (clock styles, Lock screen v2)
