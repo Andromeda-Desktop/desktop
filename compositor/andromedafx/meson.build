@@ -243,6 +243,7 @@ if build_tests
     'client-import-trim',
     'shm-slot-busy',
     'shm-slot-trim',
+    'shm-slot-pixels',
     'shm-slot-pool',
     'implicit-srgb-target',
     'scene-unset-primaries',
