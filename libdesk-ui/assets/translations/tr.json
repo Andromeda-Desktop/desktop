@@ -27,22 +27,6 @@
     }
   },
   "bar": {
-    "annotate": {
-      "color-black": "Siyah",
-      "color-blue": "Mavi",
-      "color-green": "Yeşil",
-      "color-orange": "Turuncu",
-      "color-purple": "Mor",
-      "color-red": "Kırmızı",
-      "color-white": "Beyaz",
-      "color-yellow": "Sarı",
-      "redo": "İleri al (Ctrl+Shift+Z)",
-      "size-large": "Büyük",
-      "size-medium": "Orta",
-      "size-small": "Küçük",
-      "tool-text": "Metin (t)",
-      "undo": "Geri al (Ctrl+Z)"
-    },
     "screenshot": {
       "choose-display": "Ekran seçin",
       "confirm-region": "Kopyalamak için {copy} · Kaydetmek için {save} · Varsayılanlar için Enter veya Space · İptal etmek için {cancel} · Tekrar seçmek için sürükle",

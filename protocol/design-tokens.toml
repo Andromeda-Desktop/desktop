@@ -978,6 +978,16 @@ trim_frame = 3.0        # the frame around the part that is kept
 trim_handle = 12.0      # an end of the frame, where it is dragged
 trim_margin = 24.0      # from the screen's corner
 
+[component.markup]  # 9.19, the mark-up window
+header = 64.0
+inset = 24.0            # the canvas from the window's edges
+sidebar = 296.0
+swatch = 40.0
+tools_height = 56.0
+tools_padding = 8.0     # R5: (56 - 40) / 2
+tools_bottom = 16.0     # from the canvas's end
+earlier_height = 80.0   # a picture of an earlier screenshot
+
 [component.notification]
 timeout_ms = 5000
 resume_ms = 2000  # a banner left by the pointer stays this long (proto overlays.js)

@@ -15,23 +15,6 @@
     }
   },
   "bar": {
-    "annotate": {
-      "color-black": "Reş",
-      "color-blue": "Şîn",
-      "color-green": "Kesk",
-      "color-orange": "Pirteqalî",
-      "color-purple": "Mov",
-      "color-red": "Sor",
-      "color-white": "Spî",
-      "color-yellow": "Zer",
-      "size-decrease": "Teniktir ([)",
-      "size-increase": "Qalindtir (])",
-      "size-large": "Mezin",
-      "size-medium": "Navîn",
-      "size-small": "Biçûk",
-      "tool-text": "Nivîs (t)",
-      "undo": "Vegerîne (Ctrl+Z)"
-    },
     "screenshot": {
       "choose-display": "Dîmenderê hilbijêre",
       "fullscreen": "Dîmendera tijî",

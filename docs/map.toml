@@ -1408,6 +1408,15 @@ build = "notes"
 notes = "Entry is a directory. Own meson tree (apps/notes/meson.build). Files, merge and index are libdesk-system/src/notes; library.cpp owns them in the app, open_note.cpp the unsaved text, page.cpp the writing column."
 
 [[feature]]
+name = "apps: Mark-up"
+keywords = ["markup", "mark-up", "annotate", "annotation", "screenshot editor", "blur", "arrow"]
+module = "shell"
+entry = ["apps/markup/src", "libdesk-markup/src/markup", "libdesk-system/src/markup/markup_wire.h", "shell/src/capture/markup_client.cpp"]
+test = "apps/markup/tests"
+build = "markup"
+notes = "libdesk-markup is the drawing (document, raster, frame, blur) without a window. The shell hands a picture over D-Bus (markup_wire) and delivers what comes back; the app writes no file and no clipboard."
+
+[[feature]]
 name = "apps: Text Editor"
 keywords = ["editor", "draft", "hot exit", "piece table", "code editor"]
 module = "editor"
