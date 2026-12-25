@@ -5,6 +5,7 @@
 #include "app/app_loop.h"
 #include "app/app_window.h"
 #include "app/command_table.h"
+#include "app/print_dialog.h"
 #include "app/state_store.h"
 #include "share/link_share.h"
 #include "share/share_menu.h"
@@ -396,7 +397,7 @@ namespace viewer {
     m_loop.addSource(m_helper.get());
     std::vector<std::uint8_t> bytes(password.begin(), password.end());
     m_helper->request({.op = preview::op::Info}, bytes,
-                      [this, generation = m_generation, retry = !password.empty()](const preview::HelperReply& reply) {
+                      [this, generation = m_generation, withPassword = !password.empty()](const preview::HelperReply& reply) {
       if (generation != m_generation) {
         return;
       }
@@ -409,7 +410,7 @@ namespace viewer {
         if (reply.msg.op == preview::op::Error && reply.msg.a == preview::kPasswordRequired) {
           m_mode = Mode::Locked;
           m_focusPassword = true;
-          m_error = retry ? i18n::tr("viewer.locked.wrong") : "";
+          m_error = withPassword ? i18n::tr("viewer.locked.wrong") : "";
           rebuild();
         } else {
           fail(pdfFailure(reply));
@@ -417,6 +418,7 @@ namespace viewer {
         return;
       }
       m_error.clear();
+      m_encrypted = withPassword;
       m_model.reset(std::min<std::uint32_t>(reply.msg.b, 100000), static_cast<float>(reply.msg.c) / 100.0F,
                     static_cast<float>(reply.msg.d) / 100.0F);
       m_pages.assign(m_model.pageCount(), {});
@@ -1379,7 +1381,7 @@ namespace viewer {
   }
 
   void ViewerWindow::pageMenu(float x, float y) {
-    enum : std::int32_t { kSelectAll = 1, kCopy, kHighlight, kFind };
+    enum : std::int32_t { kSelectAll = 1, kCopy, kHighlight, kFind, kPrint };
     std::vector<ContextMenuControlEntry> entries;
     const auto add = [&](std::int32_t id, const char* command, std::string label = {}) {
       if (const auto* c = m_window.commands().find(command)) {
@@ -1400,6 +1402,9 @@ namespace viewer {
       add(kFind, "edit.find", i18n::tr("viewer.commands.search-for", "text", label));
     } else {
       add(kSelectAll, "edit.select-all");
+      if (desk::PrintDialog::supported()) {
+        add(kPrint, "file.print");
+      }
     }
     m_window.openContextMenu(std::move(entries), x, y, [this, alive = std::weak_ptr<bool>(m_alive), query](std::int32_t id) {
       if (alive.expired()) {
@@ -1408,6 +1413,7 @@ namespace viewer {
       switch (id) {
       case kSelectAll: m_window.commands().run("edit.select-all"); break;
       case kCopy: m_window.commands().run("edit.copy"); break;
+      case kPrint: m_window.commands().run("file.print"); break;
       case kHighlight: highlightSelection(); break;
       case kFind:
         m_window.commands().run("edit.find");
@@ -1821,6 +1827,7 @@ namespace viewer {
     m_zoomLabel = nullptr;
     m_zoomOut = m_zoomIn = nullptr;
     m_shareButton = nullptr;
+    m_printButton = nullptr;
     m_findButton = nullptr;
     m_toolSwitch = nullptr;
     m_toolButton = nullptr;
@@ -2044,13 +2051,16 @@ namespace viewer {
     const float s = m_window.uiScale();
     const float reserve = 12.0F * Style::fontSizeCaption * 0.6F * s;
     const float buttons = 2.0F * Tokens::sizeControlS * s;
-    const float share = (Tokens::sizeControlM + Tokens::spaceP8) * s;
+    const float extras = (m_printButton != nullptr ? 2.0F : 1.0F) * (Tokens::sizeControlM + Tokens::spaceP8) * s;
     const float full = caption.measure(renderer, {}).width + (m_zoomOut->visible() ? 0.0F : buttons)
-        + (m_shareButton->visible() ? 0.0F : share);
+        + (m_shareButton->visible() ? 0.0F : extras);
     const float budget = available - reserve;
     m_zoomOut->setVisible(full <= budget);
     m_zoomIn->setVisible(full <= budget);
     m_shareButton->setVisible(full - buttons <= budget);
+    if (m_printButton != nullptr) {
+      m_printButton->setVisible(m_shareButton->visible());
+    }
   }
 
   void ViewerWindow::zoomMenu() {
@@ -2069,6 +2079,9 @@ namespace viewer {
     add(2, "view.zoom-fit");
     add(3, "view.zoom-in");
     if (m_shareButton && !m_shareButton->visible()) {
+      if (m_printButton != nullptr) {
+        add(5, "file.print");
+      }
       add(4, "file.share");
     }
     float x = 0.0F;
@@ -2080,6 +2093,7 @@ namespace viewer {
       case 2: window->commands().run("view.zoom-fit"); break;
       case 3: window->commands().run("view.zoom-in"); break;
       case 4: window->commands().run("file.share"); break;
+      case 5: window->commands().run("file.print"); break;
       }
     }, AppWindow::ContextMenuOrigin::Button);
   }
@@ -2181,6 +2195,13 @@ namespace viewer {
                                    .selectedIndex = static_cast<std::size_t>(m_tool),
                                    .compact = true,
                                    .onChange = [this](std::size_t i) { setTool(static_cast<Tool>(i)); }}));
+    }
+    if (desk::PrintDialog::supported()) {
+      bar->addChild(ui::button({.out = &m_printButton, .glyph = std::string("printer"), .glyphSize = Tokens::sizeSymbol * s,
+                                .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.commands.print"),
+                                .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = Tokens::sizeControlM * s,
+                                .height = Tokens::sizeControlM * s,
+                                .onClick = [this] { m_window.commands().run("file.print"); }}));
     }
     addShare();
     bar->addChild(ui::button({.out = &m_findButton, .glyph = std::string("search"), .glyphSize = Tokens::sizeSymbol * s,
@@ -3150,6 +3171,78 @@ namespace viewer {
         }
     );
     close(fd);
+  }
+
+  void ViewerWindow::openCopy(std::function<void(std::shared_ptr<preview::SharedFd>)> ready) {
+    if (!unsaved()) {
+      const int fd = ::open(m_path.c_str(), O_RDONLY | O_CLOEXEC);
+      if (fd < 0) {
+        kLog.warn("cannot read {}: {}", m_path.string(), std::strerror(errno));
+      }
+      ready(fd < 0 ? nullptr : std::make_shared<preview::SharedFd>(fd));
+      return;
+    }
+    // The file on disk stays as it is: the helper writes the pages into a file without a name.
+    std::error_code ec;
+    std::string tmp = (std::filesystem::temp_directory_path(ec) / "andromeda-viewer.XXXXXX").string();
+    const int fd = ec ? -1 : mkostemp(tmp.data(), O_CLOEXEC);
+    if (fd < 0) {
+      kLog.warn("cannot copy {}: {}", m_path.string(), ec ? ec.message() : std::strerror(errno));
+      ready(nullptr);
+      return;
+    }
+    unlink(tmp.c_str());
+    // poppler closes the fd it gets.
+    auto copy = std::make_shared<preview::SharedFd>(fcntl(fd, F_DUPFD_CLOEXEC, 0));
+    m_helper->request({.op = preview::op::Save}, fd,
+                      [this, copy, ready = std::move(ready), generation = m_generation](const preview::HelperReply& reply) {
+                        if (generation != m_generation) {
+                          return;
+                        }
+                        const bool written = reply.msg.op == preview::op::Saved && copy->get() >= 0
+                            && lseek(copy->get(), 0, SEEK_SET) == 0;
+                        if (!written) {
+                          kLog.warn("cannot copy {} with its annotations", m_path.string());
+                        }
+                        ready(written ? copy : nullptr);
+                      });
+    close(fd);
+  }
+
+  void ViewerWindow::print(desk::PrintDialog& dialog) {
+    if (!canPrint() || !m_helper) {
+      return;
+    }
+    if (m_encrypted) {
+      tellPrintFailed("viewer.print.locked"); // the dialog cannot open it: it would need the password
+      return;
+    }
+    openCopy([this, &dialog](std::shared_ptr<preview::SharedFd> copy) {
+      if (!copy) {
+        tellPrintFailed("viewer.print.unreadable");
+        return;
+      }
+      m_window.exportHandle([this, &dialog, copy, alive = std::weak_ptr<bool>(m_alive)](const std::string& parent) {
+        if (alive.expired()) {
+          return;
+        }
+        dialog.print(parent, title(), copy->get(), [this, alive] {
+          if (!alive.expired()) {
+            tellPrintFailed("viewer.print.unavailable");
+          }
+        });
+        kLog.info("print {}", m_path.string());
+      });
+    });
+  }
+
+  void ViewerWindow::tellPrintFailed(const char* reason) {
+    m_window.presentAlert({.title = i18n::tr("viewer.print.failed", "name", title()),
+                           .titleEllipsize = TextEllipsize::Middle,
+                           .body = i18n::tr(reason),
+                           .buttons = {{.text = i18n::tr("common.actions.close"), .variant = ButtonVariant::Primary,
+                                        .onClick = [this] { m_window.dismissSheet(); }}}},
+                          [this] { m_window.dismissSheet(); });
   }
 
   void ViewerWindow::updateTitle() {

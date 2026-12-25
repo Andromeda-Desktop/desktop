@@ -38,6 +38,9 @@ class Segmented;
 class SelectionList;
 class StateStore;
 struct KeyboardEvent;
+namespace desk {
+  class PrintDialog;
+}
 
 namespace viewer {
 
@@ -82,6 +85,9 @@ namespace viewer {
     void undo();
     void redo();
     void save() { saveThen({}); }
+    [[nodiscard]] bool canPrint() const noexcept { return m_mode == Mode::Pdf; }
+    // Opens the system print dialog with the pages as they show, unsaved annotations included.
+    void print(desk::PrintDialog& dialog);
     void setTool(Tool tool);
 
     // ViewerTabs drives these for the tab it shows. The window builds the caption, then the content, then the sidebar.
@@ -264,6 +270,9 @@ namespace viewer {
     void forgetSidebar();
     // `then` runs once the file on disk holds every edit.
     void saveThen(std::function<void()> then);
+    // `ready` gets the document with every edit, open for reading, or null when that failed.
+    void openCopy(std::function<void(std::shared_ptr<preview::SharedFd> copy)> ready);
+    void tellPrintFailed(const char* reason);
     [[nodiscard]] std::unique_ptr<Node> buildSignaturePad(Renderer& renderer);
 
     // Per document (key: SHA-1 of the path): page, fit and zoom, for the 50 documents changed last.
@@ -279,6 +288,7 @@ namespace viewer {
     AppLoop& m_loop;
     AppWindow& m_window;
     Button* m_shareButton = nullptr;
+    Button* m_printButton = nullptr; // a PDF's; hides with the share button
     StateStore& m_state;
     std::optional<std::size_t> m_restorePage; // applied at the first layout that keeps the scene
     std::optional<ViewState> m_savedView;
@@ -290,6 +300,7 @@ namespace viewer {
     Node* m_unlockPane = nullptr;
     Input* m_password = nullptr;
     bool m_focusPassword = false;
+    bool m_encrypted = false; // it opened with a password
     std::uint64_t m_generation = 0;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // a tab closed in the same loop pass frees this before its deferred calls run
     RequestEpoch m_search;
