@@ -4069,7 +4069,7 @@ void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area, 
   std::unordered_map<std::int32_t, MinimizeMenuAction> minimizeActions;
 
   // IDs 0..N-1 => desktop actions, -1 => close single, -2 => close all, -4 => pin toggle, -6 => the dock's settings,
-  // from AppMenuRows::kFirstId => the app's own menus.
+  // -7 and -8 => the graphics card, from AppMenuRows::kFirstId => the app's own menus.
   std::vector<ContextMenuControlEntry> entries;
   entries.reserve(entryActions.size() + 8);
   if (pinAvailable) {
@@ -4083,6 +4083,13 @@ void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area, 
         }
     );
   }
+  // On a computer with two graphics cards.
+  const auto alwaysFast =
+      menuEntry.has_value() ? desktop_entry_launch::startsOnFastGraphics(*menuEntry) : std::optional<bool>();
+  if (alwaysFast.has_value()) {
+    entries.push_back({.id = -8, .label = i18n::tr("app-graphics.always-fast"), .checkmark = true,
+                       .toggleState = *alwaysFast ? 1 : 0});
+  }
   for (std::int32_t i = 0; i < static_cast<std::int32_t>(entryActions.size()); ++i) {
     entries.push_back(
         ContextMenuControlEntry{
@@ -4093,6 +4100,9 @@ void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area, 
             .hasSubmenu = false,
         }
     );
+  }
+  if (alwaysFast == false && !task.running) { // an app that is already open stays on its card
+    entries.push_back({.id = -7, .label = i18n::tr("app-graphics.open-fast")});
   }
   std::int32_t minimizeId = -100;
   for (const auto& window : minimizeTargets) {
@@ -4198,6 +4208,31 @@ void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area, 
     }
     if (entry.id == -6) {
       DeferredCall::callLater([] { PanelManager::instance().openSettingsWindow("dock", true); });
+      return;
+    }
+    if (entry.id == -8) {
+      desktop_entry_launch::setStartsOnFastGraphics(*menuEntry, entry.toggleState != 1);
+      return;
+    }
+    if (entry.id == -7) {
+      DeferredCall::callLater([app = *menuEntry, &platform = m_platform, &configService = m_configService,
+                               output = m_output] {
+        auto launch = [app, options = desktop_entry_launch::LaunchOptions{
+                                .runAsSystemdService = configService.config().shell.launchAppsAsSystemdServices,
+                                .dbusActivatable = app.dbusActivatable,
+                                .dbusAppId = app.id,
+                                .fastGraphics = true,
+                            }](std::string token) mutable {
+          options.activationToken = std::move(token);
+          (void)desktop_entry_launch::launchEntry(app, options);
+        };
+        platform.prepareAppLaunchOnOutput(output);
+        if (platform.hasXdgActivation()) {
+          platform.requestActivationTokenAsync(nullptr, app.id, std::move(launch));
+        } else {
+          launch({});
+        }
+      });
       return;
     }
     if (entry.id == -4) {

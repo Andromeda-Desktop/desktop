@@ -64,6 +64,9 @@ namespace settings {
     makeValueToggle(bool checked, const std::vector<std::string>& path, std::string onValue, std::string offValue);
 
     [[nodiscard]] std::unique_ptr<Node> makeSelect(const SelectSetting& setting, const std::vector<std::string>& path);
+    // What picking an option of a tile or picture choice writes.
+    [[nodiscard]] std::function<void(std::string value)>
+    selectCommit(const SelectSetting& setting, const std::vector<std::string>& path) const;
 
     // Filterable search-picker button (opens the search popup). `title` is the popup heading.
     [[nodiscard]] std::unique_ptr<Node>

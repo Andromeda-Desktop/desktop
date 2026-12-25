@@ -21,8 +21,8 @@ namespace desktop_layout {
   inline constexpr std::array<std::string_view, 4> kPresets = {"andromeda", "macos", "windows", "tiling"};
   inline constexpr std::string_view kCustom = "custom";
 
-  // A preset card on a 64 x 40 grid: the wallpaper with glass bar, dock or taskbar shapes and light windows (Settings
-  // › Appearance gallery and the setup wizard draw the same card), `width` x `height` logical px at `scale`.
+  // A preset card on a 64 x 40 grid: the wallpaper with glass bar, dock or taskbar shapes and light windows (the
+  // setup wizard's cards), `width` x `height` logical px at `scale`.
   [[nodiscard]] std::unique_ptr<Node> preview(std::string_view preset, float width, float height, float scale);
 
   // Settings paths: shell keys as in the config, compositor keys under the "andromeda" root.
@@ -35,13 +35,8 @@ namespace desktop_layout {
     std::vector<std::string> workspaceModes; // compositor "workspace.<N>.layout.mode" keys that hold a value
     std::vector<std::pair<std::string, std::string>> glass; // customized compositor glass keys
     bool glassStashed = false; // the Windows layout set the glass now in use; kGlassStash holds the user's own
-    bool dock = false;
   };
   inline constexpr std::string_view kGlassStash = "desktop_layout_glass";
-  // The parts the "custom" card draws (board section 6: after a later change it shows the current mix).
-  void setCustomMix(const Snapshot& now);
-  // The custom card's footnote: its parts joined by " + " ("Windows taskbar + dock").
-  [[nodiscard]] std::string customMixLabel();
   // `glassStashed`: ConfigService::hasStash(kGlassStash).
   [[nodiscard]] Snapshot snapshot(const Config& cfg, const SettingsControl* compositor, bool glassStashed);
 

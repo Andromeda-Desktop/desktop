@@ -12,12 +12,14 @@
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/orientation_watch.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
 #include "lock/session_lock.h"
+#include "output/auto_rotate.h"
 #include "output/display_store.h"
 #include "output/identity.h"
 #include "output/lid_hold.h"
@@ -60,6 +62,9 @@ namespace andromeda {
 
   namespace {
     constexpr Logger kLog("server");
+    // A keyboard that folds away or comes off reports its switch and its devices one after the other, and devices
+    // appear one by one at startup and after a session switch.
+    constexpr int kTabletUseSettleMs = 500;
 
     bool outputStateMatchesCurrentBackend(const wlr_output_state& state, const wlr_output& output) {
       if ((state.committed & WLR_OUTPUT_STATE_MODE) != 0) {
@@ -88,19 +93,21 @@ namespace andromeda {
           || state.adaptive_sync_enabled == adaptiveSyncEnabled;
     }
 
-    // `output` as output management reports it now, in the shape an apply saves.
+    // `output` as output management reports it now, in the shape an apply saves: without a panel's turn, which moves
+    // the displays beside it too.
     SavedOutput liveSavedOutput(const Output& output, bool mirror) {
       const wlr_output& wlr = *output.wlr();
       const wlr_box box = output.layoutBox();
+      const std::array<int, 2> shift = output.turnShift();
       return {
           .name = savedOutputName(output.identity()),
           .enabled = output.desktopEnabled() || mirror,
           .mode = wlr.current_mode != nullptr
               ? SavedMode{wlr.current_mode->width, wlr.current_mode->height, wlr.current_mode->refresh}
               : SavedMode{wlr.width, wlr.height, wlr.refresh},
-          .position = mirror ? std::nullopt : std::optional(std::array{box.x, box.y}),
+          .position = mirror ? std::nullopt : std::optional(std::array{box.x - shift[0], box.y - shift[1]}),
           .scale = wlr.scale,
-          .transform = static_cast<int>(wlr.transform),
+          .transform = static_cast<int>(output.chosenTransform()),
           .adaptiveSync = wlr.adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED,
       };
     }
@@ -146,7 +153,13 @@ namespace andromeda {
       }
     }
 
-    SavedOutput requestedSavedOutput(const wlr_output_head_v1_state& state, const std::string& name, bool mirror) {
+    // A client reads and requests what the display shows. While a panel is turned with the computer, a transform it
+    // leaves alone is the one its user chose, and a place includes the shift the turn caused.
+    SavedOutput requestedSavedOutput(const OutputManagerApply::RequestedHead& entry) {
+      const wlr_output_head_v1_state& state = entry.head->state;
+      const std::string& name = entry.live.name;
+      const bool mirror = entry.wasMirror;
+      const std::array<int, 2> shift = entry.output->turnShift();
       // wlroots zero-fills a disable_head request: it asks for nothing but the head off.
       if (!state.enabled) {
         return {
@@ -167,9 +180,11 @@ namespace andromeda {
                                               state.custom_mode.width, state.custom_mode.height,
                                               state.custom_mode.refresh
                                           },
-          .position = mirror ? std::nullopt : std::optional(std::array{state.x, state.y}),
+          .position = mirror ? std::nullopt
+                             : std::optional(std::array{state.x - shift[0], state.y - shift[1]}),
           .scale = state.scale,
-          .transform = static_cast<int>(state.transform),
+          .transform =
+              state.transform == entry.shownTransform ? entry.live.transform : std::optional<int>(state.transform),
           .adaptiveSync = state.adaptive_sync_enabled,
       };
     }
@@ -1172,6 +1187,8 @@ namespace andromeda {
     for (const auto& output : self->m_outputs) {
       if (output->wlr() == event->output) {
         (void)output->setPowered(event->mode == ZWLR_OUTPUT_POWER_V1_MODE_ON);
+        // The panel's orientation sensor stops and starts with it.
+        self->scheduleLidHoldReconcile();
         if (event->mode == ZWLR_OUTPUT_POWER_V1_MODE_ON) {
           self->scheduleDisplayLayoutRestore();
         }
@@ -1380,6 +1397,214 @@ namespace andromeda {
         m_desktopOutputManager->propertiesChanged();
       }
     }
+    reconcileAutoRotate();
+  }
+
+  Output* Server::turningPanel() const {
+    Output* panel = nullptr;
+    for (const auto& output : m_outputs) {
+      if (!builtInPanelName(output->wlr()->name) || !output->desktopEnabled()) {
+        continue;
+      }
+      if (panel != nullptr) {
+        return nullptr;
+      }
+      panel = output.get();
+    }
+    return panel;
+  }
+
+  bool Server::usedAsTablet() const {
+#ifdef ANDROMEDA_TEST_IPC
+    if (m_testTablet) {
+      return *m_testTablet;
+    }
+#endif
+    std::optional<bool> folded;
+    for (const auto& device : m_switchDevices) {
+      if (device->tabletMode) {
+        folded = folded.value_or(false) || *device->tabletMode;
+      }
+    }
+    return andromeda::usedAsTablet(folded, !m_touchDevices.empty(), !m_pointers.empty());
+  }
+
+  std::optional<AutoRotateState> Server::autoRotateState(const Output& panel) const {
+    bool available = m_orientationWatch != nullptr && m_orientationWatch->available();
+    PanelEdgeUp edge = m_orientationWatch != nullptr ? m_orientationWatch->edge() : PanelEdgeUp::Unknown;
+#ifdef ANDROMEDA_TEST_IPC
+    if (m_testPanelEdge) {
+      available = true;
+      edge = *m_testPanelEdge;
+    }
+#endif
+    if (!available || turningPanel() != &panel) {
+      return std::nullopt;
+    }
+    static const OutputRule defaults;
+    const OutputRule* rule = findOutputRule(config(), panel.identity());
+    const OutputRule& settings = rule != nullptr ? *rule : defaults;
+    return AutoRotateState{
+        .mode = settings.autoRotate,
+        .tablet = m_tabletUse,
+        .edge = edge,
+        .locked = settings.rotationLock,
+        .dismissed = m_turnDismissed,
+    };
+  }
+
+  std::string_view Server::rotationStatus(const Output& output) const {
+    const std::optional<AutoRotateState> state = autoRotateState(output);
+    if (!state) {
+      return "";
+    }
+    return state->mode == AutoRotate::Always || (state->mode == AutoRotate::Tablet && state->tablet) ? "on" : "ready";
+  }
+
+  bool Server::toggleRotationLock(std::string* error) {
+    const auto reject = [error](std::string reason) {
+      if (error != nullptr) {
+        *error = std::move(reason);
+      }
+      return false;
+    };
+    const Output* panel = turningPanel();
+    if (panel == nullptr || !autoRotateState(*panel)) {
+      return reject("no display turns by itself on this computer");
+    }
+    const OutputRule* rule = findOutputRule(config(), panel->identity());
+    const bool locked = rule != nullptr && rule->rotationLock;
+    if (auto failure =
+            m_desktopOutputManager->saveProperty(panel->wlr()->name, "rotation_lock", locked ? "" : "current")) {
+      return reject(std::move(*failure));
+    }
+    return true;
+  }
+
+  void Server::scheduleTabletUse() {
+    if (m_stopping) {
+      return;
+    }
+    if (m_tabletUseTimer == nullptr) {
+      m_tabletUseTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_display), onTabletUseTimer, this);
+      if (m_tabletUseTimer == nullptr) {
+        kLog.error("failed to register the tablet use timer");
+        return;
+      }
+    }
+    wl_event_source_timer_update(m_tabletUseTimer, kTabletUseSettleMs);
+  }
+
+  int Server::onTabletUseTimer(void* data) {
+    auto* server = static_cast<Server*>(data);
+    // While another session is in front the input devices are gone, which says nothing about the computer.
+    if (!server->sessionActive()) {
+      return 0;
+    }
+    const bool tablet = server->usedAsTablet();
+    if (tablet != server->m_tabletUse) {
+      server->m_tabletUse = tablet;
+      server->m_turnDismissed.reset();
+      kLog.info("the computer is used as a {}", tablet ? "tablet" : "laptop");
+      server->scheduleLidHoldReconcile();
+    }
+    return 0;
+  }
+
+  // Runs at the end of a lid hold pass, so no apply is pending and the panel's own state is settled.
+  void Server::reconcileAutoRotate() {
+    Output* panel = turningPanel();
+    const std::optional<AutoRotateState> state = panel != nullptr ? autoRotateState(*panel) : std::nullopt;
+    if (m_orientationWatch != nullptr) {
+      // System1 hands the sensor to the session in front, and a dark panel needs none.
+      m_orientationWatch->setClaimed(state && autoRotates(*state) && !panel->dpmsOff() && sessionActive());
+    }
+    std::vector<std::string> status;
+    for (const auto& output : m_outputs) {
+      status.emplace_back(rotationStatus(*output));
+    }
+    if (status != m_rotationReported) {
+      m_rotationReported = std::move(status);
+      if (m_desktopOutputManager != nullptr) {
+        m_desktopOutputManager->propertiesChanged();
+      }
+    }
+    if (state && m_turnDismissed && state->edge != PanelEdgeUp::Unknown && state->edge != *m_turnDismissed) {
+      m_turnDismissed.reset();
+      scheduleLidHoldReconcile();
+      return;
+    }
+    if (const std::optional<OutputTurn> turn = nextTurn()) {
+      kLog.info(
+          "output '{}': turning with the computer, transform {} to {}", turn->output->wlr()->name,
+          static_cast<int>(turn->output->wlr()->transform),
+          static_cast<int>(turn->transform.value_or(turn->output->chosenTransform()))
+      );
+      (void)applyOutputManagerConfig(*turn, false);
+    }
+  }
+
+  std::optional<OutputTurn> Server::nextTurn() const {
+    if (!sessionActive()) {
+      return std::nullopt;
+    }
+    const Output* panel = turningPanel();
+    const std::optional<AutoRotateState> state = panel != nullptr ? autoRotateState(*panel) : std::nullopt;
+    for (const auto& output : m_outputs) {
+      // A dark output takes no transform: its wake runs this pass again. A display that can no longer turn goes back.
+      if (output->dpmsOff() || !output->desktopEnabled()) {
+        continue;
+      }
+      const PanelTurn wanted =
+          state && output.get() == panel ? panelTurn(*state) : PanelTurn{.kind = PanelTurn::Kind::Chosen};
+      if (wanted.kind == PanelTurn::Kind::Kept) {
+        continue;
+      }
+      const bool turned = wanted.kind == PanelTurn::Kind::Turned;
+      const auto transform = static_cast<wl_output_transform>(turned ? wanted.transform : output->chosenTransform());
+      if (output->turned() == turned && output->wlr()->transform == transform) {
+        continue;
+      }
+      return OutputTurn{.output = output.get(), .transform = turned ? std::optional(transform) : std::nullopt};
+    }
+    return std::nullopt;
+  }
+
+  void Server::adoptOutputTurn(const OutputManagerApply& apply) {
+    if (apply.turn) {
+      for (const OutputManagerApply::RequestedHead& entry : apply.requested) {
+        const auto chosen = static_cast<wl_output_transform>(entry.live.transform.value_or(0));
+        if (entry.output == apply.turn->output) {
+          entry.output->setTurn(apply.turn->transform, chosen);
+        } else if (entry.live.position) {
+          entry.output->setTurnShift(
+              {entry.head->state.x - (*entry.live.position)[0], entry.head->state.y - (*entry.live.position)[1]}
+          );
+        }
+      }
+      return;
+    }
+    const bool saved = apply.origin == OutputApplyOrigin::Layout;
+    for (const OutputManagerApply::RequestedHead& entry : apply.requested) {
+      if (saved) {
+        entry.output->setTurnShift({});
+      }
+      if (!entry.output->turned() || !entry.head->state.enabled) {
+        continue;
+      }
+      if (saved) {
+        entry.output->setTurn(std::nullopt, entry.head->state.transform);
+      } else if (entry.head->state.transform != entry.shownTransform) {
+        // Picked by hand while turned: it holds until the computer turns again.
+        entry.output->setTurn(std::nullopt, entry.head->state.transform);
+        const std::optional<AutoRotateState> state = autoRotateState(*entry.output);
+        m_turnDismissed = state ? std::optional(state->edge) : std::nullopt;
+        // The displays beside it stay where they are now.
+        for (const auto& output : m_outputs) {
+          output->setTurnShift({});
+        }
+      }
+    }
   }
 
   void Server::rememberOutputEnableOverride(const Output& output, bool enabled) {
@@ -1427,8 +1652,10 @@ namespace andromeda {
         wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(built, output->wlr());
         head->state.enabled = output->desktopEnabled() || output->mirrorSource() != nullptr;
         const wlr_box box = output->layoutBox();
-        head->state.x = box.x;
-        head->state.y = box.y;
+        // A saved layout knows no turn: the panel goes back to it, and the next reconcile turns it again.
+        head->state.x = box.x - output->turnShift()[0];
+        head->state.y = box.y - output->turnShift()[1];
+        head->state.transform = output->chosenTransform();
         const std::string name = savedOutputName(output->identity());
         if (const auto saved = std::ranges::find(layout->outputs, name, &SavedOutput::name);
             saved != layout->outputs.end()) {
@@ -1436,6 +1663,9 @@ namespace andromeda {
         }
       }
       return built;
+    }
+    if (const auto* turn = std::get_if<OutputTurn>(&config)) {
+      return turnConfig(*turn);
     }
     const auto& [target, enabled, lid] = std::get<QueuedOutputEnable>(config);
     wlr_output_configuration_v1* built = wlr_output_configuration_v1_create();
@@ -1451,12 +1681,48 @@ namespace andromeda {
     return built;
   }
 
+  // Every head as it is now, the panel turned, and what its user placed right of or below it still next to it.
+  wlr_output_configuration_v1* Server::turnConfig(const OutputTurn& turn) const {
+    const wl_output_transform chosen = turn.output->chosenTransform();
+    const auto size = [&turn](wl_output_transform transform) {
+      wlr_box box = turn.output->layoutBox();
+      if (((transform ^ turn.output->wlr()->transform) & WL_OUTPUT_TRANSFORM_90) != 0) {
+        std::swap(box.width, box.height);
+      }
+      return PanelSize{box.width, box.height};
+    };
+    const PanelSize before = size(chosen);
+    const PanelSize after = size(turn.transform.value_or(chosen));
+    const auto place = [](const Output& output) {
+      const wlr_box box = output.layoutBox();
+      return std::array{box.x - output.turnShift()[0], box.y - output.turnShift()[1]};
+    };
+    wlr_output_configuration_v1* built = wlr_output_configuration_v1_create();
+    for (const auto& output : m_outputs) {
+      wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(built, output->wlr());
+      head->state.enabled = output->desktopEnabled() || output->mirrorSource() != nullptr;
+      std::array<int, 2> position = place(*output);
+      if (output.get() == turn.output) {
+        head->state.transform = turn.transform.value_or(chosen);
+      } else if (output->desktopEnabled()) {
+        const std::array<int, 2> shift = shiftBesideTurn(place(*turn.output), before, after, position);
+        position = {position[0] + shift[0], position[1] + shift[1]};
+      }
+      head->state.x = position[0];
+      head->state.y = position[1];
+    }
+    return built;
+  }
+
   OutputApplyOrigin Server::originOf(const QueuedOutputConfig& config) {
     if (const auto* enable = std::get_if<QueuedOutputEnable>(&config)) {
       return enable->lid ? OutputApplyOrigin::Lid : OutputApplyOrigin::Enable;
     }
     if (std::holds_alternative<QueuedOutputLayout>(config)) {
       return OutputApplyOrigin::Layout;
+    }
+    if (std::holds_alternative<OutputTurn>(config)) {
+      return OutputApplyOrigin::Turn;
     }
     return OutputApplyOrigin::Client;
   }
@@ -1466,6 +1732,11 @@ namespace andromeda {
       return layout->heldEnables;
     }
     return {};
+  }
+
+  std::optional<OutputTurn> Server::turnOf(const QueuedOutputConfig& config) {
+    const auto* turn = std::get_if<OutputTurn>(&config);
+    return turn != nullptr ? std::optional(*turn) : std::nullopt;
   }
 
   bool Server::setOutputEnabled(Output& output, bool enabled) {
@@ -1485,12 +1756,14 @@ namespace andromeda {
       fx_renderer_kick(m_renderer, onOutputManagerContextHome, this);
       return true;
     }
-    return runOutputManagerConfig(outputConfigFrom(config), testOnly, originOf(config), heldEnablesOf(config));
+    return runOutputManagerConfig(
+        outputConfigFrom(config), testOnly, originOf(config), heldEnablesOf(config), turnOf(config)
+    );
   }
 
   bool Server::runOutputManagerConfig(
       wlr_output_configuration_v1* config, bool testOnly, OutputApplyOrigin origin,
-      std::vector<HeldOutputEnable> heldEnables
+      std::vector<HeldOutputEnable> heldEnables, std::optional<OutputTurn> turn
   ) {
     size_t statesLen = 0;
     wlr_backend_output_state* states = wlr_output_configuration_v1_build_state(config, &statesLen);
@@ -1511,6 +1784,7 @@ namespace andromeda {
             .wasMirror = output->mirrorSource() != nullptr,
             // Off by the hold now, not only wanted off: a panel a failed or pending lid pass left on is the user's.
             .wasLidHeld = !output->desktopEnabled() && lidHoldsOff(*output),
+            .shownTransform = output->wlr()->transform,
             .live = liveSavedOutput(*output, output->mirrorSource() != nullptr),
         });
       }
@@ -1541,6 +1815,7 @@ namespace andromeda {
     apply->testOnly = testOnly;
     apply->origin = origin;
     apply->heldEnables = std::move(heldEnables);
+    apply->turn = turn;
     apply->states = states;
     apply->statesLen = statesLen;
     apply->requested = std::move(requested);
@@ -1800,7 +2075,8 @@ namespace andromeda {
   // Runs the queue head directly: applyOutputManagerConfig would queue it again behind the others.
   void Server::startQueuedOutputConfig() {
     // A layout queued for a set that has changed since: that change queued the layout of the new set.
-    // A lid hold queued while the GL context was away, when the state has moved since: the reconcile decides again.
+    // A lid hold or turn queued while the GL context was away, when the state has moved since: the reconcile decides
+    // again.
     const bool lidClosed = lidClosedForHold();
     const std::vector<LidHoldOutput> holds = lidHoldOutputs();
     bool staleLidHold = false;
@@ -1810,6 +2086,11 @@ namespace andromeda {
         const LidHoldAction wanted = enable->enabled ? LidHoldAction::Enable : LidHoldAction::Disable;
         const bool stale = target == m_outputs.end()
             || lidHoldAction(holds, static_cast<size_t>(target - m_outputs.begin()), lidClosed) != wanted;
+        staleLidHold = staleLidHold || stale;
+        return stale;
+      }
+      if (const auto* turn = std::get_if<OutputTurn>(&entry)) {
+        const bool stale = nextTurn() != *turn;
         staleLidHold = staleLidHold || stale;
         return stale;
       }
@@ -1834,7 +2115,7 @@ namespace andromeda {
       }
       const QueuedOutputConfig next = m_queuedOutputConfigs.front();
       m_queuedOutputConfigs.pop_front();
-      (void)runOutputManagerConfig(outputConfigFrom(next), false, originOf(next), heldEnablesOf(next));
+      (void)runOutputManagerConfig(outputConfigFrom(next), false, originOf(next), heldEnablesOf(next), turnOf(next));
     }
     if (Ipc* ipc = this->ipc()) {
       ipc->notifyConfiguredWork();
@@ -1882,7 +2163,8 @@ namespace andromeda {
       for (const RequestedHead& entry : requested) {
         // A panel the lid holds off keeps the choice it had: an off head for it is the hold, not the user.
         const bool heldOff = !entry.head->state.enabled && entry.wasLidHeld;
-        if (apply.origin != OutputApplyOrigin::Lid && !heldOff) {
+        const bool hardware = apply.origin == OutputApplyOrigin::Lid || apply.origin == OutputApplyOrigin::Turn;
+        if (!hardware && !heldOff) {
           rememberOutputEnableOverride(*entry.output, entry.head->state.enabled);
         }
         // Mirrors are reported enabled: enabled keeps the mirror with its new mode, disabled ends it and powers off.
@@ -1920,6 +2202,8 @@ namespace andromeda {
         }
       }
 
+      adoptOutputTurn(apply);
+
       // Layout mutations emit synchronously. Add every destination before
       // removing sources, then publish only the finished transaction.
       for (const RequestedHead& entry : requested) {
@@ -1955,15 +2239,13 @@ namespace andromeda {
       updateColorPreferences();
       refocus();
       refreshSurfaceScales();
-      // A restored layout and the lid hold save nothing: displays.toml keeps what the user last applied.
-      const bool userApply = apply.origin != OutputApplyOrigin::Layout && apply.origin != OutputApplyOrigin::Lid;
+      // A restored layout, the lid hold and a turn save nothing: displays.toml keeps what the user last applied.
+      const bool userApply = apply.origin == OutputApplyOrigin::Client || apply.origin == OutputApplyOrigin::Enable;
       if (userApply) {
         std::vector<SavedOutput> saved;
         saved.reserve(requested.size());
         for (const RequestedHead& entry : requested) {
-          SavedOutput changed = changedOutputKeys(
-              entry.live, requestedSavedOutput(entry.head->state, entry.live.name, entry.wasMirror)
-          );
+          SavedOutput changed = changedOutputKeys(entry.live, requestedSavedOutput(entry));
           std::vector<std::string> owned;
           for (const std::string& key :
                configOwnedOutput(andromeda::config(), configRootOutputTables(), entry.output->identity()).keys) {
@@ -2036,8 +2318,9 @@ namespace andromeda {
     if (commitAttempted) {
       updateOutputManagerConfig();
     }
-    // A pass skipped while this apply was pending runs now. A failed lid apply does not retry, or it would loop.
-    if (!testOnly && (ok || apply.origin != OutputApplyOrigin::Lid)) {
+    // A pass skipped while this apply was pending runs now. A failed lid or turn apply does not retry, or it would
+    // loop.
+    if (!testOnly && (ok || (apply.origin != OutputApplyOrigin::Lid && apply.origin != OutputApplyOrigin::Turn))) {
       scheduleLidHoldReconcile();
     }
   }

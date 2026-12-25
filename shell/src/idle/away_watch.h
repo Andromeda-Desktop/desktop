@@ -2,6 +2,7 @@
 
 #include "core/timer_manager.h"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -18,7 +19,11 @@ class AwayWatch {
 public:
   using Callback = std::function<void(bool away)>;
 
-  AwayWatch(SystemBus& bus, Callback callback);
+  // A login starts the session while the login screen is still in front, for about a second: a first "somebody else"
+  // counts after `firstWait`, for who acts on it at once.
+  static constexpr std::chrono::milliseconds kLoginWait{10'000};
+
+  AwayWatch(SystemBus& bus, Callback callback, std::chrono::milliseconds firstWait = kLoginWait);
   ~AwayWatch();
 
   AwayWatch(const AwayWatch&) = delete;
@@ -32,6 +37,7 @@ private:
 
   std::unique_ptr<sdbus::IProxy> m_people;
   Callback m_callback;
+  std::chrono::milliseconds m_firstWait;
   std::optional<bool> m_away;
   Timer m_firstAway;
 };

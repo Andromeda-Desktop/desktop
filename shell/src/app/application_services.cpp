@@ -280,8 +280,8 @@ void Application::syncScheduledShutdown() {
   }
 }
 
-// Everything running, by priority: call, screen recording, paused jobs, shutdown, file jobs of every app, file transfer. The
-// center island shows the first; the live places of a bar show each.
+// Everything running, by priority: call, screen recording, timers, paused jobs, shutdown, file jobs of every app, file
+// transfer. The center island shows the first but the timers; the live places of a bar show each.
 void Application::syncLiveActivity() {
   std::vector<LiveActivity> items;
   const bool watched = m_notificationManager.screenShared() || (m_screenRecorder != nullptr && m_screenRecorder->active());
@@ -339,6 +339,51 @@ void Application::syncLiveActivity() {
         .since = m_screenRecorder->recordingSince(),
         .compact = LiveActivity::Compact::Recording,
     });
+  }
+  // All timers of the user share one place, which says the next to end; the timer card has the others.
+  if (std::vector<countdown::Item> timers = m_countdownService.timers().sorted(); !timers.empty()) {
+    if (const auto held = std::ranges::find(timers, m_pausedInBar, &countdown::Item::id);
+        held != timers.end() && held->state == countdown::State::Paused && timers.front().state != countdown::State::Done) {
+      std::swap(timers.front(), *held);
+    }
+    const countdown::Item& first = timers.front();
+    const bool done = first.state == countdown::State::Done;
+    const bool paused = first.state == countdown::State::Paused;
+    const std::string time = m_countdownService.endText(first);
+    const std::string when = paused ? i18n::tr("timer.is-paused") : i18n::tr(done ? "timer.ended-at" : "timer.ends-at", "time", time);
+    LiveActivity activity{
+        .key = "timer",
+        .glyph = done ? "bell-ringing" : "hourglass",
+        .title = watched ? i18n::tr("timer.title") : CountdownService::title(first),
+        .subtitle = timers.size() == 1
+            ? when
+            : i18n::tr("timer.after-more", "first", when, "count", std::to_string(timers.size() - 1)),
+        .actionGlyph = done ? "check" : paused ? "player-play" : "player-pause",
+        .action = [this, id = first.id, done, paused] {
+          if (done) {
+            (void)m_countdownService.stop(id);
+          } else if (paused) {
+            (void)m_countdownService.resume(id);
+          } else {
+            m_pausedInBar = id;
+            m_pausedInBarEnd.start(std::chrono::seconds(4), [this] {
+              m_pausedInBar = 0;
+              syncLiveActivity();
+            });
+            (void)m_countdownService.pause(id);
+          }
+        },
+        .timers = LiveActivity::Timers{.first = first, .count = timers.size()},
+        .panel = "timer",
+    };
+    if (watched) {
+      activity.timers->first.name.clear();
+    }
+    if (!done) {
+      activity.secondaryGlyph = "close";
+      activity.secondaryAction = [this, id = first.id] { (void)m_countdownService.stop(id); };
+    }
+    items.push_back(std::move(activity));
   }
   // Each resident notice (x-andromeda-resident, a paused job) rests here until its sender closes it, newest first.
   for (const Notification& notice : m_notificationManager.all() | std::views::reverse) {
@@ -462,8 +507,12 @@ void Application::syncLiveActivity() {
   std::optional<LiveActivity> first;
   // The open card of everything live already shows a ringing call, with both its buttons.
   const bool inCard = m_panelManager.isOpenPanel("live") && !items.empty() && items.front().overFullscreen;
-  if (!items.empty() && !inCard) {
-    first = items.front();
+  if (!inCard) {
+    // A timer has its place beside the clock, and opens the island itself when it ends (CountdownService::show).
+    if (const auto item = std::ranges::find_if(items, [](const LiveActivity& a) { return !a.timers.has_value(); });
+        item != items.end()) {
+      first = *item;
+    }
   }
   m_liveActivities.set(std::move(items));
   m_panelManager.refreshPanel("live");
@@ -1276,10 +1325,25 @@ void Application::initWaylandCallbacks() {
     }
   });
   if (const auto [outputGlobal, outputVersion] = m_wayland.desktopOutputGlobal(); outputGlobal != 0) {
-    m_outputState = std::make_unique<MirrorControl>(m_wayland.registry(), outputGlobal, outputVersion, [this] {
-      syncFullscreenOutputs();
-      applyFocusTriggers();
+    m_outputState = std::make_unique<MirrorControl>(
+        m_wayland.registry(), outputGlobal, outputVersion, [this, shouldRefreshControlCenter] {
+          syncFullscreenOutputs();
+          applyFocusTriggers();
+          if (m_rotationLock.refresh() && shouldRefreshControlCenter()) {
+            m_panelManager.refresh();
+          }
+        }
+    );
+    m_rotationLock.setOutputs({
+        .connectorWith = [this](std::string_view key) { return m_outputState->connectorWith(key); },
+        .property = [this](const std::string& connector, std::string_view key) {
+          return m_outputState->property(connector, key);
+        },
+        .setProperty = [this](const std::string& connector, const std::string& key, const std::string& value) {
+          m_outputState->setProperty(connector, key, value);
+        },
     });
+    m_rotationLock.setChangeCallback([this](bool locked) { m_osdOverlay.show(rotationLockOsdContent(locked)); });
   }
   m_compositorPlatform.setToplevelChangeCallback([this] {
     m_screenTimeService.onFocusChange();
@@ -1541,6 +1605,12 @@ void Application::onSessionSleep(bool sleeping) {
   m_notificationManager.onSystemResumed();
   m_countdownService.onSystemResumed();
   m_alarmService.onSystemResumed();
+  wakeForAlarms();
+  m_resumedAt = std::chrono::steady_clock::now();
+  if (m_alarmService.needsAwake() && (m_awayWatch == nullptr || !m_awayWatch->away())) {
+    // Awake for an alarm: it goes back to sleep when that is over, unless someone came (the live idle callback).
+    m_sleepAfterTimers = IdleActionRequest{.kind = IdleActionKind::Suspend, .command = {}};
+  }
   // Auto theme mode schedules with steady_clock timers, which do not advance while
   // suspended. Re-resolve so a day/night boundary crossed during sleep is applied.
   m_themeService.onAutoSchemeChanged();
@@ -1605,6 +1675,9 @@ void Application::initSystemBusServices() {
         });
         kLog.info("logind service active");
         m_idleInhibitor.setLogindService(m_logindService.get());
+        m_alarmWake = std::make_unique<AlarmWake>(*m_systemBus, *m_logindService, [this](bool can) {
+          m_alarmService.setCanWake(can);
+        });
       } catch (const std::exception& e) {
         kLog.warn("logind service disabled: {}", e.what());
         m_logindService.reset();
@@ -1928,6 +2001,7 @@ void Application::initBrightnessAndPipewire() {
     m_brightnessService->setChangeCallback([this, shouldRefreshControlCenter] {
       applyBrightnessStep();
       m_brightnessOsd.onBrightnessChanged(*m_brightnessService);
+      m_settingsWindow.onBrightnessChanged();
       m_bar.refresh();
       if (shouldRefreshControlCenter()) {
         m_panelManager.refresh();
@@ -2241,6 +2315,7 @@ void Application::endAutomaticFocus() {
 }
 
 void Application::onAway(bool away) {
+  m_lockScreen.setAway(away); // the lock process follows it by itself; this is for a lock without one
   m_idleManager.setAway(away);
   if (PipeWireService* pipewire = this->pipewire(); pipewire != nullptr) {
     pipewire->setAway(away);
@@ -2320,6 +2395,15 @@ void Application::onOthersRing(std::uint32_t uid, const std::string& name, bool 
   if (m_awayWatch != nullptr && m_awayWatch->away()) {
     return;
   }
+  // The computer woke for it: once that session stops asking, it goes back to sleep, unless someone came. The session
+  // in the background may not do that itself.
+  constexpr auto kWokeForIt = std::chrono::seconds(60);
+  constexpr auto kRingsEnd = std::chrono::seconds(10); // it asks again every two seconds
+  if (!m_sleepAfterTimers.has_value() && !m_othersRingEnd.active() && m_resumedAt.has_value()
+      && std::chrono::steady_clock::now() - *m_resumedAt < kWokeForIt) {
+    m_sleepAfterTimers = IdleActionRequest{.kind = IdleActionKind::Suspend, .command = {}};
+  }
+  m_othersRingEnd.start(kRingsEnd, [this] { sleepAfterTimers(); });
   OthersRing& ring = m_othersRings[uid];
   const auto now = std::chrono::steady_clock::now();
   const bool again = ring.notification != 0 && now - ring.last < kSameRing;
@@ -2701,6 +2785,7 @@ void Application::initSessionBusServices() {
       m_linkService->setChangeCallback([this, shouldRefreshControlCenter]() {
         m_bar.refresh();
         m_liveActivity.refresh();
+        m_settingsWindow.onPhonesChanged();
         if (shouldRefreshControlCenter() || m_panelManager.isOpenPanel("phone")) {
           m_panelManager.refresh();
         }
@@ -2838,6 +2923,8 @@ void Application::initSessionBusServices() {
     m_peopleService->ring(alarm);
     return true;
   };
+  // Before the callback that lets the computer sleep: the screen goes first.
+  m_countdownService.addChangeCallback([this] { lightScreenForAlarms(); });
   m_countdownService.initialize({
       .ring =
           [this, rangForOthers] {
@@ -2847,7 +2934,10 @@ void Application::initSessionBusServices() {
           },
       .canPopUp = [this] { return !m_liveActivity.surfaces().empty(); },
   });
-  m_countdownService.addChangeCallback([this] { sleepAfterTimers(); });
+  m_countdownService.addChangeCallback([this] {
+    sleepAfterTimers();
+    syncLiveActivity();
+  });
   m_alarmService.initialize({
       .ring =
           [this, rangForOthers](const std::string& event, float gain) {
@@ -2865,8 +2955,10 @@ void Application::initSessionBusServices() {
   });
   m_alarmService.addChangeCallback([this] {
     lightScreenForAlarms();
+    wakeForAlarms();
     sleepAfterTimers();
   });
+  wakeForAlarms();
 
   // LocationService is the single source of "where am I": push its resolved coordinates to the
   // weather service, night light, and theme auto mode. Fixed

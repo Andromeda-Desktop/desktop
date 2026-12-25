@@ -1,15 +1,22 @@
 #include "config/config_types.h"
 #include "i18n/i18n.h"
+#include "render/scene/accessible.h"
 #include "shell/session/session_action_meta.h"
+#include "shell/settings/keybind_recorder.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/input.h"
-#include "shell/settings/keybind_recorder.h"
+#include "ui/controls/label.h"
+#include "ui/controls/reorder_controller.h"
 #include "ui/controls/select.h"
 #include "ui/controls/stepper.h"
+#include "ui/controls/toggle.h"
 #include "ui/dialogs/glyph_picker_dialog.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -24,6 +31,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace settings {
@@ -38,6 +46,113 @@ namespace settings {
     }
 
   } // namespace
+
+  void addSessionActionRows(Flex& card, SettingsControlFactory& factory, const SettingEntry& entry) {
+    const SettingsContentContext& ctx = factory.context();
+    const float scale = ctx.scale;
+    const std::vector<SelectOption> kinds = sessionActionKindOptions();
+    auto state = std::make_shared<std::vector<SessionPanelActionConfig>>(
+        std::get<SessionPanelActionsSetting>(entry.control).items
+    );
+    if (ctx.bindSessionActionsEditState) {
+      ctx.bindSessionActionsEditState(state);
+    }
+    const auto commit = [setOverride = ctx.setOverride, path = entry.path, state, rebuild = ctx.requestContentRebuild] {
+      setOverride(path, *state);
+      rebuild();
+    };
+
+    auto list = std::make_unique<ReorderList>(scale, [state, commit](ReorderDrag::Move move) {
+      if (applyReorder(*state, move)) {
+        commit();
+      }
+    });
+    list->setAlign(FlexAlign::Stretch);
+    std::vector<Node*> rows;
+    for (std::size_t index = 0; index < state->size(); ++index) {
+      auto row = page_rows::row(scale);
+      row->setGap(Tokens::spaceP4 * scale);
+      if (state->size() > 1) {
+        auto handle = list->reorder().makeHandle(index, i18n::tr("settings.controls.list.drag"));
+        handle->setGlyphColor(colorSpecFromRole(ColorRole::Label3));
+        row->addChild(std::move(handle));
+      }
+      const std::string name = sessionActionRowSummary(kinds, (*state)[index]);
+      Label* label = nullptr;
+      row->addChild(
+          ui::button({
+              .contentAlign = ButtonContentAlign::Start,
+              .variant = ButtonVariant::Ghost,
+              .customPalette = rovingRowPalette(),
+              .minHeight = Tokens::sizeControlS * scale,
+              .paddingV = 0.0F,
+              .paddingH = Tokens::spaceP4 * scale,
+              .radius = Style::scaledRadiusSm(scale),
+              .flexGrow = 1.0F,
+              .onClick =
+                  [open = ctx.openSessionActionEntryEditor, index] {
+                    if (open) {
+                      open(index);
+                    }
+                  },
+              .configure =
+                  [&](Button& button) {
+                    button.setAccessible({.role = AccessibleRole::Button, .name = name, .actionName = "press"});
+                    button.addChild(
+                        ui::label({
+                            .out = &label,
+                            .text = name,
+                            .fontSize = Style::fontSizeBody * scale,
+                            .color = colorSpecFromRole(ColorRole::Label1),
+                            .maxLines = 1,
+                            .ellipsize = TextEllipsize::End,
+                            .flexGrow = 1.0F,
+                        })
+                    );
+                  },
+          })
+      );
+      if (ctx.registerSessionActionSummaryLabel) {
+        ctx.registerSessionActionSummaryLabel(index, label);
+      }
+      row->addChild(
+          ui::toggle({
+              .checked = (*state)[index].enabled,
+              .scale = scale,
+              .onChange =
+                  [state, index, commit](bool on) {
+                    (*state)[index].enabled = on;
+                    commit();
+                  },
+              .configure =
+                  [index](Toggle& toggle) {
+                    toggle.setTabFocusKey("settings.session-actions." + std::to_string(index) + ".enabled");
+                  },
+          })
+      );
+      rows.push_back(list->addChild(std::move(row)));
+    }
+    if (!rows.empty()) {
+      list->reorder().attach(*list, std::move(rows), {});
+      card.addChild(std::move(list));
+    }
+
+    Flex* add = page_rows::addActionRow(
+        card, i18n::tr("settings.session-actions.add"), false, scale,
+        [state, commit, open = ctx.openSessionActionEntryEditor] {
+          state->push_back(SessionPanelActionConfig{.action = "command"});
+          commit();
+          if (open) {
+            open(state->size() - 1);
+          }
+        }
+    );
+    add->setPadding(0.0F, Tokens::spaceP4 * scale);
+    if (ctx.configService != nullptr
+        && settingEntryHasEffectiveOverride(entry, *ctx.configService, ctx.compositorSettings)) {
+      add->addChild(factory.makeResetButton(entry.path));
+    }
+  }
 
   void buildSessionActionEntryDetailContent(
       Flex& parent, SettingsContentContext& ctx, SessionPanelActionConfig& row, const std::function<void()>& persist

@@ -49,7 +49,9 @@ namespace vpn_read {
       if (error) {
         return std::nullopt;
       }
-      const auto file = std::filesystem::canonical(folder / name, error);
+      // A full path belongs to the computer the VPN file was written on; here the file lies beside it.
+      const std::filesystem::path named(name);
+      const auto file = std::filesystem::canonical(folder / (named.is_absolute() ? named.filename() : named), error);
       if (error) {
         return std::nullopt;
       }

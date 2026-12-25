@@ -55,6 +55,14 @@ test = "tests/e2e/output_apply.cpp"
 build = "compositor"
 
 [[feature]]
+name = "output: turn the screen with the computer"
+keywords = ["rotate", "rotation", "auto rotate", "rotation lock", "orientation", "accelerometer", "tablet mode", "2-in-1", "convertible"]
+module = "compositor"
+entry = ["compositor/src/output/auto_rotate.cpp", "compositor/src/input/orientation_watch.cpp", "compositor/src/server/server_events_outputs.cpp", "system/crates/andromeda-system/src/orientation.rs", "shell/src/compositors/rotation_lock.cpp"]
+test = "compositor/tests/harness/checks/output/auto_rotate.sh"
+build = "compositor"
+
+[[feature]]
 name = "output: DRM backend policy"
 keywords = ["drm policy", "backend", "kms", "scanout policy"]
 module = "compositor"
@@ -74,7 +82,7 @@ build = "compositor"
 name = "output: color management (ICC, LCMS)"
 keywords = ["color", "icc", "lcms", "color manager", "color management", "gamma"]
 module = "compositor"
-entry = ["compositor/src/server/color_manager.cpp", "compositor/andromedafx/render/color_lcms2.c", "compositor/src/output/gamma_transition.cpp"]
+entry = ["compositor/src/server/color_manager.cpp", "compositor/src/output/color_profile.cpp", "compositor/andromedafx/render/color_lcms2.c", "compositor/src/output/gamma_transition.cpp"]
 test = ""
 build = "compositor"
 
@@ -423,6 +431,15 @@ test = "shell/tests/launch_files_test.cpp"
 build = "shell"
 
 [[feature]]
+name = "launch: graphics card for an app"
+keywords = ["graphics card", "gpu", "discrete", "dgpu", "prime", "optimus", "DRI_PRIME", "fast card"]
+module = "shell"
+entry = ["libdesk-system/src/system/app_graphics.cpp", "libdesk-system/src/system/launch_context.cpp", "shell/src/system/desktop_entry_launch.cpp", "shell/src/shell/dock/dock_context_menu.cpp"]
+test = "tests/e2e/app_graphics.sh"
+build = "shell"
+notes = "desktop_entry_launch sets it for apps, launch_context for files opened with an app. ANDROMEDA_TEST_SYSFS points at a pretend computer's /sys; shell/tests/app_graphics_test.cpp builds several."
+
+[[feature]]
 name = "launcher: result actions"
 keywords = ["launcher actions", "ctrl k", "quick actions", "reveal", "force quit", "launcher preview"]
 module = "shell"
@@ -444,19 +461,19 @@ notes = "quick_setting decides which rows change outside the window and what the
 name = "timers"
 keywords = ["timer", "countdown", "alarm", "10 min", "egg timer"]
 module = "shell"
-entry = ["shell/src/countdown/countdown.h", "shell/src/countdown/countdown_service.cpp", "shell/src/launcher/timer_provider.cpp", "shell/src/shell/calendar_panel/timer_card.cpp"]
+entry = ["shell/src/countdown/countdown.h", "shell/src/countdown/countdown_service.cpp", "shell/src/launcher/timer_provider.cpp", "shell/src/shell/calendar_panel/timer_card.cpp", "shell/src/shell/calendar_panel/timer_panel.cpp", "shell/src/shell/bar/widgets/live_running_face.h"]
 test = "tests/e2e/timer.sh"
 build = "shell"
-notes = "countdown.h has the rules without drawing or sound (countdown_test); the service saves, rings and notifies. core/timer_manager.h is the shell's own Timer, not this."
+notes = "countdown.h has the rules without drawing or sound (countdown_test); the service saves, rings and notifies. core/timer_manager.h is the shell's own Timer, not this. In the bar all timers are one LiveActivity (Application::syncLiveActivity); tests/e2e/timer_pill.sh."
 
 [[feature]]
 name = "alarms"
 keywords = ["alarm", "alarm clock", "snooze", "wake up", "missed alarm"]
 module = "shell"
-entry = ["shell/src/alarm/alarm.h", "shell/src/alarm/alarm_service.cpp", "shell/src/dbus/andromeda/alarm_bus_service.cpp", "shell/src/shell/lockscreen/lock_timer_card.cpp"]
+entry = ["shell/src/alarm/alarm.h", "shell/src/alarm/alarm_service.cpp", "shell/src/alarm/alarm_wake.cpp", "shell/src/dbus/andromeda/alarm_bus_service.cpp", "shell/src/shell/lockscreen/lock_timer_card.cpp"]
 test = "tests/e2e/alarm.sh"
 build = "shell"
-notes = "alarm.h has the rules without drawing, sound or clocks (alarm_test); the service saves, rings, notifies and says why one was missed. It does not wake a computer that sleeps."
+notes = "alarm.h has the rules without drawing, sound or clocks (alarm_test); the service saves, rings, notifies and says why one was missed. alarm_wake.h wakes a computer that sleeps, through System1's Login.WakeAt (system/crates/andromeda-system/src/wake.rs; test: tests/e2e/alarm_wake.sh)."
 
 [[feature]]
 name = "launcher: commands"
@@ -608,6 +625,15 @@ module = "shell"
 entry = ["shell/src/shell/settings/settings_window.cpp", "shell/src/shell/settings/settings_registry.cpp", "shell/src/shell/settings/settings_sidebar.cpp"]
 test = "tests/e2e/settings_dialog.sh"
 build = "shell"
+
+[[feature]]
+name = "network and vpn page"
+keywords = ["network page", "add vpn", "vpn settings", "vpn page", "scan vpn code"]
+module = "shell"
+entry = ["shell/src/shell/settings/vpn_page.h", "shell/src/shell/settings/settings_content_vpn.cpp", "shell/src/shell/settings/settings_window_network.cpp"]
+test = "shell/tests/vpn_files_test.cpp"
+build = "shell"
+notes = "VpnPage holds what the page is doing (choosing, reading, scanning, reviewing, checking); the content files only draw it. The work is behind VpnSetup in libdesk-system."
 
 [[feature]]
 name = "settings search"
@@ -1168,7 +1194,7 @@ notes = "Design notes in docs/system-health.md."
 
 [[feature]]
 name = "release symbols: a crash report to a line"
-keywords = ["symbols", "debug symbols", "build id", "trace report", "addr2line", "dbgsym", "backtrace"]
+keywords = ["symbols", "debug symbols", "build id", "crash file", "exception", "assert", "trace report", "addr2line", "dbgsym", "backtrace"]
 module = "compositor"
 entry = ["tools/trace-report.py", "tools/symbols-pack.sh", "tools/symbols-check.py", "protocol/crash_capture.h"]
 test = "tools/tests/symbols_test.sh"
@@ -1180,7 +1206,7 @@ name = "crash watcher"
 keywords = ["crash", "crashes", "coredump", "crash watcher", "core dump", "segfault"]
 module = "system"
 entry = ["system/crates/andromeda-system/src/crashes.rs"]
-test = ""
+test = "tests/e2e/app_crash.sh"
 build = "system"
 
 [[feature]]
@@ -1429,7 +1455,7 @@ name = "switch user: shutdown and calls with other people logged in"
 keywords = ["switch user", "shutdown", "restart", "power overlay", "still logged in"]
 module = "shell"
 entry = ["shell/src/shell/session/power_overlay.cpp", "shell/src/shell/session/session_action_runner.cpp"]
-test = "tests/e2e/power_actions.sh"
+test = "tests/e2e/switch_user_ask.sh"
 build = "shell"
 notes = "Others logged in: Sleep first, and an administrator's password before any window closes."
 
@@ -1543,6 +1569,14 @@ test = "tests/e2e/files_search.sh"
 build = "shell"
 
 [[feature]]
+name = "apps: Photos, photo edits"
+keywords = ["edit photo", "crop", "straighten", "brightness", "contrast", "warmth", "original photo", "back to original"]
+module = "shell"
+entry = ["libdesk-ui/src/ui/files/photo_editor.cpp", "libdesk-ui/src/ui/files/photo_edit.cpp", "apps/files/src/files_window_photo.cpp", "apps/files/src/photo_save.cpp", "apps/files/src/photo_meta.cpp"]
+test = "tests/e2e/files_photo_edit.sh"
+build = "shell"
+
+[[feature]]
 name = "apps: Files tabs and Open In"
 keywords = ["tabs", "tab bar", "reopen tab", "open in", "new tab", "other pane"]
 module = "shell"
@@ -1584,18 +1618,18 @@ build = "shell"
 
 [[feature]]
 name = "apps: Player"
-keywords = ["player", "video", "music", "media player", "player library"]
+keywords = ["player", "video", "music", "media player", "player library", "up next", "video queue", "search music", "playlist"]
 module = "shell"
 entry = ["apps/player/src", "apps/player/meson.build"]
 test = "tests/e2e/player_library.sh"
 build = "shell"
-notes = "Entry is a directory. Own meson tree (apps/player/meson.build)."
+notes = "Entry is a directory. Own meson tree (apps/player/meson.build). Without a sound server: tests/e2e/player_no_sound_server.sh."
 
 [[feature]]
 name = "apps: Viewer"
-keywords = ["viewer", "image viewer", "pdf", "document viewer", "photo"]
+keywords = ["viewer", "image viewer", "pdf", "document viewer", "photo", "print a document", "recent documents", "keep reading", "highlight color", "remove highlight", "rotate a page", "turn a page", "read a note", "comment"]
 module = "shell"
-entry = ["apps/viewer/src", "apps/viewer/meson.build"]
+entry = ["apps/viewer/src", "apps/viewer/meson.build", "libdesk-app/src/app/print_dialog.cpp", "andromeda-preview/helper/src/annotate.rs"]
 test = "tests/e2e/viewer_pdf.sh"
 build = "shell"
 notes = "Entry is a directory. Own meson tree (apps/viewer/meson.build)."
@@ -1647,7 +1681,7 @@ notes = "Link1 D-Bus client on the static libdesk (binary andromeda-link-app), i
 
 [[feature]]
 name = "apps: Terminal"
-keywords = ["terminal", "shell", "pty", "libghostty", "cell grid", "console"]
+keywords = ["terminal", "shell", "pty", "libghostty", "cell grid", "console", "open a link by its letter", "full pane"]
 module = "terminal"
 entry = ["apps/terminal/src", "apps/terminal/meson.build", "libdesk-ui/src/render/scene/terminal_grid_node.cpp", "libdesk-ui/src/render/text/terminal_glyph_atlas.cpp", "libdesk-ui/src/render/programs/terminal_grid_program.cpp"]
 test = "apps/terminal/tests/pty_session_test.cpp"

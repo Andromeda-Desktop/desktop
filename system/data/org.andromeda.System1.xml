@@ -134,6 +134,9 @@
     </method>
     <method name="SleepReady">
       </method>
+    <method name="WakeAt">
+      <arg name="usec" type="t" direction="in" />
+    </method>
     <method name="Inhibit">
       <arg name="what" type="s" direction="in" />
       <arg name="who" type="s" direction="in" />
@@ -277,8 +280,14 @@
       </method>
     <method name="ReleasePresence">
       </method>
+    <method name="ClaimOrientation">
+      </method>
+    <method name="ReleaseOrientation">
+      </method>
     <property name="HasLight" type="b" access="read" />
+    <property name="HasOrientation" type="b" access="read" />
     <property name="HasPresence" type="b" access="read" />
+    <property name="Orientation" type="u" access="read" />
     <property name="Presence" type="u" access="read" />
   </interface>
   <interface name="org.andromeda.System1.Storage">

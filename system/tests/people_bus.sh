@@ -26,7 +26,7 @@ until_ok grep -q unix: "$OUT/addr"
 export DBUS_SYSTEM_BUS_ADDRESS
 DBUS_SYSTEM_BUS_ADDRESS=$(head -n1 "$OUT/addr")
 B=(busctl --address="$DBUS_SYSTEM_BUS_ADDRESS")
-people() { "${B[@]}" call org.andromeda.System1 /org/andromeda/System1/People org.andromeda.System1.People "$@" 2>&1; }
+people() { timeout 12 "${B[@]}" call org.andromeda.System1 /org/andromeda/System1/People org.andromeda.System1.People "$@" 2>&1; }
 ME=$(id -u)
 # The caller is asha (c1); bina (c2) is in, locked; a text console and a session elsewhere are nobody to switch to.
 state() { # front mine, then a python statement that changes `s`
@@ -90,6 +90,20 @@ state c1 c1 's["sessions"]["c2"].update(locked=False, locks=False)'
 wants "someone whose session does not lock is reached with a password" "$(people Switch s bina)" 's "login"'
 state c1 c1 's["greetd"] = "the last login is still finishing"'
 wants "greetd's own words" "$(people Switch s "")" "the last login is still finishing"
+
+# The screen changes hands while a lock is still being drawn: the switch stops there, and the next one still works.
+state c1 c1 's["sessions"]["c1"]["lock_ms"] = 1500' "$GREETER"
+"${B[@]}" call org.freedesktop.login1 /org/freedesktop/login1 test.Seat Front s c1
+until_ok at_screen "$ME"
+people Switch s bina >"$OUT/late" & late=$!
+until_ok said "LockSession c1"
+"${B[@]}" call org.freedesktop.login1 /org/freedesktop/login1 test.Seat Front s g1
+wait "$late" || true
+wants "a switch does not take the screen from who came meanwhile" "$(cat "$OUT/late")" "somebody else came to the screen"
+! grep -q greetd "$OUT/seat.log" || fail "greetd was asked although the screen had changed"
+until_ok at_screen 0
+state c1 c1
+wants "a switch after that" "$(people Switch s bina)" 's "session"'
 
 # Ctrl+Alt+F-key and logind need no service: the session that is left locks all the same.
 state c1 c1

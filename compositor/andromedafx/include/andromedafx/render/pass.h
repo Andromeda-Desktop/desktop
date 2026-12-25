@@ -26,7 +26,9 @@ struct fx_gles_render_pass {
   uint64_t signal_point;
   // A client reads the target right after submit (capture destinations).
   bool implicit_sync_target;
+  // Content blends in linear light. False for a transform that takes encoded color (COLOR_TRANSFORM_LUT_3D).
   bool has_color_transform;
+  // Applied from the blend buffer to the output buffer on submit, or NULL when the pass draws into the output buffer.
   struct wlr_color_transform* color_transform;
   struct fx_offscreen_buffers* output_buffers;
   float output_matrix[9];
@@ -38,6 +40,8 @@ struct fx_gles_render_pass {
   enum wlr_color_transfer_function sdr_tf;
   GLuint output_lut;
   float output_lut_dim;
+  GLuint output_lut_3d;
+  float output_lut_3d_dim;
   pixman_region32_t updated_region;
   // A new or resized shared blend buffer needs every output pixel initialized.
   bool needs_full_damage;

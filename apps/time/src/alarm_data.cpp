@@ -56,7 +56,20 @@ AlarmData::AlarmData(SessionBus& bus, std::function<void()> changed)
 
 AlarmData::~AlarmData() = default;
 
+void AlarmData::loadWakes() {
+  m_proxy->callMethodAsync("Wakes")
+      .onInterface(kInterface)
+      .uponReplyInvoke([this, alive = std::weak_ptr<int>(m_alive)](std::optional<sdbus::Error> error, bool wakes) {
+        // A shell from before this method: they do not.
+        const bool now = !error.has_value() && wakes;
+        if (!alive.expired() && std::exchange(m_wakes, now) != now) {
+          m_changed();
+        }
+      });
+}
+
 void AlarmData::load() {
+  loadWakes();
   m_proxy->callMethodAsync("List")
       .onInterface(kInterface)
       .uponReplyInvoke([this, load = ++m_loads,

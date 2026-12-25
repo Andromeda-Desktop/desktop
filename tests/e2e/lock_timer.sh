@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Rulebook 9.15 timer card on the lock screen: a timer counts there, and when it ends the card's "+1 min" and "Stop" answer
 # it while the session stays locked, with no password. The same with the lock delegated to `andromeda-shell lock`, which
-# reads the timers and answers them over org.andromeda.Shell1. steps.txt goes to $OUT (default ./artifacts/lock-timer).
+# reads the timers and answers them over org.andromeda.Shell1. One that ends with the screen off turns it on.
+# steps.txt goes to $OUT (default ./artifacts/lock-timer).
 # No shots: a capture is black while the session is locked. lock_timer_card_test and lock_reason_hint_test check the look.
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/lock-timer}
@@ -22,6 +23,8 @@ with_noctalia '
   locked() { msg status | grep -q "\"locked\": true"; }
   lock() { [[ $(msg session lock) == ok ]] || fail "lock refused"; wait_for "did not lock" locked; }
   gaze() { busctl --address="$DBUS_SYSTEM_BUS_ADDRESS" call com.gundulabs.Gaze "$@" > /dev/null; }
+  dark() { "$ANDROMEDA" outputs --json | jq -e "all(.[]; .powered | not)" > /dev/null; }
+  lit() { "$ANDROMEDA" outputs --json | jq -e "all(.[]; .powered)" > /dev/null; }
   unlocked() { msg status | grep -q "\"locked\": false"; }
   verifying() { [[ $(grep -c "^VerifyStartFor" "$OUT/calls.txt" 2> /dev/null || true) -ge 1 ]]; }
   face_unlock() {
@@ -53,6 +56,18 @@ with_noctalia '
     wait_for "$1: Stop did not end it" is ""
     locked || fail "$1: an answer unlocked the session"
     step "${1:-in-process-}: counted, ended, +1 min and Stop answered while locked"
+    # The same with the screen off, the way it is after some minutes alone.
+    msg dpms-off > /dev/null
+    wait_for "$1: the screen did not turn off" dark
+    msg timer-start 2s Rice > /dev/null
+    sleep 1; dark || fail "$1: a timer that counts turned the screen on"
+    wait_for "$1: the third did not end" is "Rice:done"
+    wait_for "$1: it rings with the screen off" lit
+    settle_shell; sleep 1
+    press_stop
+    wait_for "$1: Stop did not end the third" is ""
+    locked || fail "$1: the last answer unlocked the session"
+    step "${1:-in-process-}: turned the screen on when it ended"
   }
 
   # A keyboard must exist before the lock surface maps, or the surface never receives keyboard focus.
