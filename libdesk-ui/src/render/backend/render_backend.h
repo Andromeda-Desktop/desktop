@@ -154,7 +154,8 @@ public:
   // Frames since the current back buffer was last presented; 0 when unknown (repaint everything).
   [[nodiscard]] virtual int bufferAge(RenderTarget& target) = 0;
   // `damage`: changed rects in buffer pixels, top-left origin; empty presents the whole buffer.
-  virtual void endFrame(RenderTarget& target, std::span<const DamageRect> damage = {}) = 0;
+  // Returns false if the frame was not presented; the surface keeps the one before.
+  [[nodiscard]] virtual bool endFrame(RenderTarget& target, std::span<const DamageRect> damage = {}) = 0;
   [[nodiscard]] virtual RenderGraphicsResetStatus graphicsResetStatus() = 0;
   // ANDROMEDA_PROFILE: rects drawn through merged draws and the merged draw calls since the last call.
   struct BatchStats {

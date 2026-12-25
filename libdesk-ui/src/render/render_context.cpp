@@ -672,14 +672,17 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
         [this] { expireIdleCaches(); }
     );
   }
-  m_backend->endFrame(target, bufferDamage);
+  const bool presented = m_backend->endFrame(target, bufferDamage);
+  if (!presented) {
+    target.forgetPixels();
+  }
   const RenderGraphicsResetStatus resetStatus = m_backend->graphicsResetStatus();
   ms = elapsedSince(totalStart);
   logSlowRenderOperation(ms, "renderScene took {:.1F}ms total", ms);
   if (resetStatus != RenderGraphicsResetStatus::NoError) {
     handleGraphicsReset(resetStatus);
   }
-  return true;
+  return presented;
 }
 
 TextMetrics RenderContext::measureTextScaled(

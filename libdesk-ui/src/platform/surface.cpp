@@ -1240,11 +1240,18 @@ void Surface::render() {
     stats->endFrame();
   }
   if (presented) {
+    m_retryDelay = kFirstRetryDelay;
+    m_retryTimer.stop();
     m_lastPresentAt = now;
     m_parked = false;
     if (m_suspended) {
       setSuspended(true);
     }
+  } else if (m_renderTarget.pixelsForgotten()) {
+    // The driver refused the frame, as it does when memory is short; nothing else asks for this one again.
+    constexpr std::chrono::milliseconds kLongestRetryDelay{5000};
+    m_retryTimer.start(m_retryDelay, [this] { requestRedraw(); });
+    m_retryDelay = std::min(m_retryDelay * 2, kLongestRetryDelay);
   }
   if (presented && !m_presentedOnce) {
     m_presentedOnce = true;
