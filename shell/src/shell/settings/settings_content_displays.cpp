@@ -830,7 +830,7 @@ namespace settings {
         addColorProfile(*group, screen);
       }
       if (screen.head.adaptiveSyncReported) {
-        addChoice(*group, screen, "vrr", "vrr", {"disabled", "always", "fullscreen"});
+        addChoice(*group, screen, "vrr", "vrr", {"disabled", "games", "fullscreen", "always"});
       }
       addChoice(*group, screen, "hdr", "hdr", {"off", "on", "auto", "fullscreen"});
       if (screen.property("hdr") != "off") {

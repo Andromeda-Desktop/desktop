@@ -1431,9 +1431,10 @@ namespace andromeda {
 
   bool Output::configuredVrrEnabled() const {
     const OutputRule* rule = findOutputRule(config(), identity());
-    const VrrMode outputMode = rule != nullptr ? rule->vrr : VrrMode::Disabled;
-    const bool fullscreen =
-        outputMode == VrrMode::FullscreenAny ? hasFullscreenViewOnAnyWorkspace() : hasFullscreenView();
+    const VrrMode outputMode = rule != nullptr ? rule->vrr : OutputRule{}.vrr;
+    const bool fullscreen = outputMode == VrrMode::FullscreenAny ? hasFullscreenViewOnAnyWorkspace()
+        : outputMode == VrrMode::Games                           ? fullscreenGame() != nullptr
+                                                                 : hasFullscreenView();
 
     std::optional<VrrMode> focusedMode;
     bool focusedFullscreen = false;
@@ -1585,9 +1586,12 @@ namespace andromeda {
     if (wlr_output_test_state(m_output, &state)) {
       return enabled;
     }
-    // Some drivers (i915 on eDP) only accept a VRR_ENABLED change as part of a modeset.
+    // Some drivers (i915 on eDP) only accept a VRR_ENABLED change as part of a modeset, which blanks the display. Nobody
+    // asked for that at every start of a game.
     const bool hadMode = (state.committed & WLR_OUTPUT_STATE_MODE) != 0;
-    if (!hadMode && m_output->current_mode != nullptr) {
+    const OutputRule* rule = findOutputRule(config(), identity());
+    const bool mayBlank = (rule != nullptr ? rule->vrr : OutputRule{}.vrr) != VrrMode::Games;
+    if (!hadMode && mayBlank && m_output->current_mode != nullptr) {
       wlr_output_state_set_mode(&state, m_output->current_mode);
       if (wlr_output_test_state(m_output, &state)) {
         return enabled;

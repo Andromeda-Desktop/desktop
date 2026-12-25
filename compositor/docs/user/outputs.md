@@ -38,7 +38,7 @@ Andromeda first uses the first remaining enabled output in its internal output o
 | `scale`                                    | float                             | `1.0`        | Output scale from 0.25 to 4.0.                                                                  |
 | `mirror` | string | unset | Show another output instead of joining the desktop. Takes the other output's connector or descriptor. |
 | `transform`                                | string                            | `"normal"`   | Rotation or reflection.                                                                         |
-| `vrr`                                      | string                            | `"disabled"` | Variable refresh rate policy.                                                                   |
+| `vrr`                                      | string                            | `"games"`    | Variable refresh rate policy.                                                                   |
 | `tearing`                                  | bool                              | `false`      | Allow eligible fullscreen windows to use asynchronous page flips.                               |
 | `direct_scanout`                           | bool                              | `true`       | Allow eligible fullscreen buffers to bypass composition.                                        |
 | `hdr`                                      | string                            | `"off"`      | HDR activation policy.                                                                          |
@@ -218,6 +218,12 @@ Set `ANDROMEDA_LATE_LATCH=0` before starting Andromeda to turn this off.
 | `"disabled"`   | Never enable adaptive sync.                                   |
 | `"always"`     | Keep adaptive sync enabled when supported.                    |
 | `"fullscreen"` | Enable it while the active workspace has a fullscreen window. |
+| `"fullscreen_any"` | Enable it while any workspace of the output has a fullscreen window. |
+| `"games"`      | Enable it while a game is fullscreen on the active workspace. |
+
+With `"games"`, the default, the display shows each frame of a game when it is ready, so a game that draws fewer frames
+than the display can show looks smoother. Where a display has to go blank to switch, it stays at its fixed rate; choose
+`"fullscreen"` to accept that.
 
 ```toml
 [output.DP-1]

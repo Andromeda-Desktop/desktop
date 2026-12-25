@@ -7540,6 +7540,7 @@
       "vrr": "Variable refresh",
       "vrr-options": {
         "disabled": "Off",
+        "games": "In games",
         "always": "Always",
         "fullscreen": "Full screen only"
       },
