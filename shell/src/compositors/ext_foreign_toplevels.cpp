@@ -210,6 +210,11 @@ ext_foreign_toplevel_handle_v1* WaylandExtForeignToplevels::extHandleForIdentifi
   return nullptr;
 }
 
+std::string WaylandExtForeignToplevels::identifierForExtHandle(ext_foreign_toplevel_handle_v1* handle) const {
+  const auto it = m_handles.find(handle);
+  return it != m_handles.end() && it->second.ready ? it->second.committed.identifier : std::string{};
+}
+
 ExtToplevelTitleMatch
 uniqueExtHandleForTitle(const std::span<const ToplevelInfo> windows, const std::string_view title) {
   ExtToplevelTitleMatch match;

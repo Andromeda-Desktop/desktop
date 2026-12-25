@@ -7,6 +7,7 @@
 #include <EGL/eglext.h>
 #include <GLES2/gl2ext.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstring>
 #include <vector>
@@ -198,29 +199,49 @@ TextureHandle GlesTextureManager::importDmabuf(const DmabufImage& image) {
       reinterpret_cast<PFNGLEGLIMAGETARGETTEXTURE2DOESPROC>(eglGetProcAddress("glEGLImageTargetTexture2DOES"));
   const EGLDisplay display = eglGetCurrentDisplay();
   if (createImage == nullptr || destroyImage == nullptr || targetTexture == nullptr || display == EGL_NO_DISPLAY
-      || image.fd < 0 || image.width <= 0 || image.height <= 0) {
+      || image.fd < 0 || image.width <= 0 || image.height <= 0 || image.morePlanes.size() > 3) {
     return {};
   }
-  const EGLint attributes[] = {
+  struct PlaneNames {
+    EGLint fd;
+    EGLint offset;
+    EGLint pitch;
+    EGLint modifierLo;
+    EGLint modifierHi;
+  };
+  static constexpr std::array<PlaneNames, 4> kPlanes{{
+      {EGL_DMA_BUF_PLANE0_FD_EXT, EGL_DMA_BUF_PLANE0_OFFSET_EXT, EGL_DMA_BUF_PLANE0_PITCH_EXT,
+       EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT},
+      {EGL_DMA_BUF_PLANE1_FD_EXT, EGL_DMA_BUF_PLANE1_OFFSET_EXT, EGL_DMA_BUF_PLANE1_PITCH_EXT,
+       EGL_DMA_BUF_PLANE1_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT},
+      {EGL_DMA_BUF_PLANE2_FD_EXT, EGL_DMA_BUF_PLANE2_OFFSET_EXT, EGL_DMA_BUF_PLANE2_PITCH_EXT,
+       EGL_DMA_BUF_PLANE2_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE2_MODIFIER_HI_EXT},
+      {EGL_DMA_BUF_PLANE3_FD_EXT, EGL_DMA_BUF_PLANE3_OFFSET_EXT, EGL_DMA_BUF_PLANE3_PITCH_EXT,
+       EGL_DMA_BUF_PLANE3_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT},
+  }};
+  std::vector<EGLint> attributes{
       EGL_WIDTH,
       image.width,
       EGL_HEIGHT,
       image.height,
       EGL_LINUX_DRM_FOURCC_EXT,
       static_cast<EGLint>(image.fourcc),
-      EGL_DMA_BUF_PLANE0_FD_EXT,
-      image.fd,
-      EGL_DMA_BUF_PLANE0_OFFSET_EXT,
-      static_cast<EGLint>(image.offset),
-      EGL_DMA_BUF_PLANE0_PITCH_EXT,
-      static_cast<EGLint>(image.stride),
-      EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT,
-      static_cast<EGLint>(image.modifier & 0xFFFFFFFFU),
-      EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT,
-      static_cast<EGLint>(image.modifier >> 32),
-      EGL_NONE,
   };
-  const EGLImageKHR eglImage = createImage(display, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, nullptr, attributes);
+  const auto addPlane = [&](const PlaneNames& names, const DmabufPlane& plane) {
+    attributes.insert(
+        attributes.end(),
+        {names.fd, plane.fd, names.offset, static_cast<EGLint>(plane.offset), names.pitch,
+         static_cast<EGLint>(plane.stride), names.modifierLo, static_cast<EGLint>(image.modifier & 0xFFFFFFFFU),
+         names.modifierHi, static_cast<EGLint>(image.modifier >> 32)}
+    );
+  };
+  addPlane(kPlanes[0], {.fd = image.fd, .stride = image.stride, .offset = image.offset});
+  for (std::size_t i = 0; i < image.morePlanes.size(); ++i) {
+    addPlane(kPlanes[i + 1], image.morePlanes[i]);
+  }
+  attributes.push_back(EGL_NONE);
+  const EGLImageKHR eglImage =
+      createImage(display, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, nullptr, attributes.data());
   if (eglImage == EGL_NO_IMAGE_KHR) {
     kLog.warn("dmabuf import failed (EGL error 0x{:04x})", static_cast<unsigned>(eglGetError()));
     return {};

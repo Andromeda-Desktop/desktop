@@ -2964,10 +2964,6 @@
           "description": "Uzantısız strftime biçim dizgesi (.png otomatik eklenir); Unix zaman damgası için %s kullanın",
           "label": "Dosya Adı Biçimi"
         },
-        "screenshot-freeze-screen": {
-          "description": "Alan seçiminden önce masaüstünü yakalayarak hareketli içeriğin sabit kalmasını sağla",
-          "label": "Ekranı Dondur"
-        },
         "screenshot-pipe-command": {
           "label": "Aktarım Komutu",
           "placeholder": "swappy -f -"

@@ -1,0 +1,258 @@
+#include "capture/capture_session_owner.h"
+
+#include <algorithm>
+#include <concepts>
+#include <utility>
+
+namespace capture {
+
+  using capture_session::SessionId;
+
+  namespace {
+
+    template <class... F> struct Overload : F... {
+      using F::operator()...;
+    };
+
+    template <class T, class... Ts>
+    concept AnyOf = (std::same_as<T, Ts> || ...);
+
+    // A callback that does nothing once the owner is gone.
+    template <class F> auto whileAlive(const std::shared_ptr<int>& alive, F callback) {
+      return [alive = std::weak_ptr<int>(alive), callback = std::move(callback)](auto... args) mutable {
+        if (!alive.expired()) {
+          callback(std::move(args)...);
+        }
+      };
+    }
+
+    bool goesOn(const capture_session::State& state, SessionId session) {
+      const bool inPhase = std::visit(
+          Overload{
+              [&](const AnyOf<capture_session::Stilling, capture_session::Selecting, capture_session::Reading> auto&
+                      picture) { return picture.session == session; },
+              [&](const capture_session::Delivering& delivering) { return delivering.delivery.session == session; },
+              [](const capture_session::Idle&) { return false; },
+          },
+          state.phase
+      );
+      return inPhase
+          || std::ranges::find(state.earlier, session, &capture_session::Delivery::session) != state.earlier.end();
+    }
+
+  } // namespace
+
+  CaptureSession::CaptureSession(CapturePorts ports) : m_ports(ports) {}
+
+  CaptureSession::~CaptureSession() { shutdown(); }
+
+  void CaptureSession::shutdown() {
+    if (const auto* selecting = std::get_if<capture_session::Selecting>(&m_state.phase)) {
+      m_ports.overlay.close(selecting->session);
+    }
+    // A reply that is still on its way finds nobody.
+    m_alive = std::make_shared<int>(0);
+    m_stills.clear();
+    m_work.clear();
+    m_state = {};
+  }
+
+  void CaptureSession::print(capture_session::PrintKind kind, CaptureJob job) {
+    const capture_session::Outputs outputs = job.outputs;
+    feed(capture_session::Print{.kind = std::move(kind), .outputs = outputs}, Work{.job = std::move(job)});
+  }
+
+  void CaptureSession::deliver(ScreencopyImage image, CaptureJob job) {
+    const capture_session::Outputs outputs = job.outputs;
+    Work work{.job = std::move(job)};
+    work.pictures.push_back({.output = {}, .image = {.image = std::move(image), .alternative = {}}});
+    feed(capture_session::Deliver{.outputs = outputs}, std::move(work));
+  }
+
+  void CaptureSession::selected(
+      SessionId session, capture_session::Target target, std::optional<capture_session::Outputs> outputs
+  ) {
+    feed(capture_session::SelectionMade{.session = session, .target = std::move(target), .outputs = outputs});
+  }
+
+  void CaptureSession::cancelled(SessionId session) { feed(capture_session::Cancelled{session}); }
+
+  void CaptureSession::screenLocked() { feed(capture_session::ScreenLocked{}); }
+
+  const CaptureJob* CaptureSession::job(SessionId session) const {
+    const auto it = m_work.find(session);
+    return it != m_work.end() ? &it->second.job : nullptr;
+  }
+
+  bool CaptureSession::reserves(const std::filesystem::path& path) const {
+    return std::ranges::any_of(m_work, [&](const auto& entry) { return entry.second.job.path == path; });
+  }
+
+  void CaptureSession::feed(capture_session::Event event, std::optional<Work> work) {
+    m_queue.push_back(Queued{.event = std::move(event), .work = std::move(work)});
+    // The call that carries out the first event of the queue takes the others after it.
+    if (m_queue.size() > 1) {
+      return;
+    }
+    while (!m_queue.empty()) {
+      Queued next = std::move(m_queue.front());
+      const SessionId last = m_state.lastSession;
+      capture_session::Transition step = capture_session::transition(std::move(m_state), next.event);
+      m_state = std::move(step.state);
+      // A job that started no session is over too.
+      std::function<void(bool)> dropped;
+      if (next.work) {
+        if (m_state.lastSession != last) {
+          m_work.emplace(m_state.lastSession, std::move(*next.work));
+        } else {
+          dropped = std::move(next.work->job.done);
+        }
+      }
+      for (const capture_session::Effect& effect : step.effects) {
+        run(effect);
+      }
+      forgetFinished();
+      if (dropped) {
+        dropped(false);
+      }
+      m_queue.pop_front();
+    }
+  }
+
+  void CaptureSession::run(const capture_session::Effect& effect) {
+    std::visit(
+        Overload{
+            [this](const capture_session::AskStill& ask) {
+              const CaptureJob& job = m_work.at(ask.session).job;
+              m_stills[ask.session] = m_ports.still.take(
+                  job.pointer, job.outputs.editor,
+                  whileAlive(m_alive, [this, session = ask.session](std::optional<StillFailure> failure) {
+                    if (!failure) {
+                      feed(capture_session::StillReady{session});
+                    } else if (failure->locked) {
+                      feed(capture_session::ScreenLocked{});
+                    } else if (failure->screenRemoved) {
+                      feed(capture_session::ScreenRemoved{});
+                    } else {
+                      feed(capture_session::StillFailed{session, std::move(failure->reason)});
+                    }
+                  })
+              );
+            },
+            [this](const capture_session::ReleaseStill& release) { m_stills.erase(release.session); },
+            [this](const capture_session::ShowOverlay& show) {
+              m_ports.overlay.show(show.session, show.mode, *m_stills.at(show.session));
+            },
+            [this](const capture_session::CloseOverlay& close) { m_ports.overlay.close(close.session); },
+            [this](const capture_session::FocusOverlay& focus) { m_ports.overlay.focus(focus.session); },
+            [this](const capture_session::ReadBack& readBack) {
+              CaptureJob& job = m_work.at(readBack.session).job;
+              job.outputs = readBack.outputs;
+              job.path = m_ports.shell.filePath(job, readBack.target);
+              m_ports.shell.shutter(readBack.target);
+              m_stills.at(readBack.session)
+                  ->read(
+                      readBack.target, job.pointer, job.outputs.editor,
+                      whileAlive(m_alive, [this, session = readBack.session](HeldStill::Pictures pictures) {
+                        if (!pictures || pictures->empty()) {
+                          feed(
+                              capture_session::ReadBackFailed{
+                                  session, pictures ? "the screens gave no picture" : std::move(pictures.error())
+                              }
+                          );
+                          return;
+                        }
+                        if (const auto it = m_work.find(session); it != m_work.end()) {
+                          it->second.pictures = std::move(*pictures);
+                        }
+                        feed(capture_session::ReadBackDone{session});
+                      })
+                  );
+            },
+            [this](const capture_session::OfferClipboard& offer) {
+              if (auto offered = m_ports.clipboard.offer(offer.session); offered) {
+                feed(capture_session::ClipboardOffered{offer.session});
+              } else {
+                feed(capture_session::ClipboardFailed{offer.session, std::move(offered.error())});
+              }
+            },
+            [this](const capture_session::EndOffer& end) { m_ports.clipboard.end(end.session); },
+            [this](const capture_session::StartEncode& start) {
+              Work& work = m_work.at(start.session);
+              m_ports.encoder.encode(
+                  std::move(work.pictures.front().image.image), work.job,
+                  whileAlive(m_alive, [this, session = start.session](EncodedPicture encoded) {
+                    if (!encoded.error.empty()) {
+                      feed(capture_session::EncodeFailed{session, std::move(encoded.error)});
+                      return;
+                    }
+                    if (const auto it = m_work.find(session); it != m_work.end()) {
+                      it->second.encoded = std::move(encoded);
+                    }
+                    feed(capture_session::EncodeDone{session});
+                  })
+              );
+            },
+            [this](const capture_session::OpenEditor& open) {
+              Work& work = m_work.at(open.session);
+              // The editor has the job from here; its `done` runs when the editor delivers.
+              m_ports.shell.edit(std::move(work.pictures), std::exchange(work.job, {}));
+            },
+            [this](const capture_session::Publish& publish) {
+              Work& work = m_work.at(publish.session);
+              work.published = true;
+              if (work.encoded.png) {
+                m_ports.clipboard.fill(publish.session, work.encoded.png);
+                m_ports.shell.pipe(work.job, work.encoded.png);
+              }
+            },
+            [this](const capture_session::WriteFile& write) {
+              Work& work = m_work.at(write.session);
+              const std::filesystem::path path = work.job.path.value();
+              m_ports.files.write(
+                  path, std::move(work.encoded.file),
+                  whileAlive(m_alive, [this, session = write.session, path](bool ok) {
+                    if (ok) {
+                      feed(capture_session::FileWritten{session});
+                    } else {
+                      feed(capture_session::FileFailed{session, "Failed to save screenshot to " + path.string()});
+                    }
+                  })
+              );
+            },
+            [this](const capture_session::Saved& saved) {
+              m_ports.shell.saved(m_work.at(saved.session).job.path.value());
+            },
+            [this](const capture_session::TellUser& tell) {
+              if (const auto it = m_work.find(tell.session); it != m_work.end()) {
+                it->second.failure = tell.failure;
+              }
+              m_ports.shell.failed(tell.session, tell.failure, tell.reason);
+            },
+        },
+        effect
+    );
+  }
+
+  void CaptureSession::forgetFinished() {
+    std::vector<std::function<void()>> done;
+    std::erase_if(m_work, [&](auto& entry) {
+      auto& [session, work] = entry;
+      if (goesOn(m_state, session)) {
+        return false;
+      }
+      if (work.job.done) {
+        const bool delivered = work.published
+            && (!work.failure
+                || *work.failure == capture_session::Failure::NotSaved
+                || (*work.failure == capture_session::Failure::NotCopied && work.job.outputs.file));
+        done.emplace_back([callback = std::move(work.job.done), delivered] { callback(delivered); });
+      }
+      return true;
+    });
+    for (const auto& report : done) {
+      report();
+    }
+  }
+
+} // namespace capture
