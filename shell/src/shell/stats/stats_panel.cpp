@@ -13,6 +13,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <format>
@@ -41,7 +42,11 @@ namespace {
         samples.push_back({.at = stats.sampledAt, .share = static_cast<float>(*value / 100.0)});
       }
     }
-    return stats_pick::series(samples, std::chrono::steady_clock::now(), kSpan, kPoints);
+    // Soon after the start there is less than kSpan to show, and the line shows only that.
+    const auto now = std::chrono::steady_clock::now();
+    const std::chrono::duration<double> known =
+        samples.empty() ? std::chrono::duration<double>(kSpan) : std::chrono::duration<double>(now - samples.front().at);
+    return stats_pick::series(samples, now, std::clamp(known, std::chrono::duration<double>(1.0), std::chrono::duration<double>(kSpan)), kPoints);
   }
 
 } // namespace
@@ -58,16 +63,13 @@ float StatsPanel::preferredHeight() const { return 12.0F * preferredWidth(); } /
 
 float StatsPanel::contentPadding() const noexcept { return kPadding; }
 
-StatsPanel::Row StatsPanel::addRow(Flex& column, const char* glyph, std::string name) {
+StatsPanel::Row StatsPanel::addRow(Flex& column, stats_pick::Metric metric, std::string name) {
   const float scale = contentScale();
   Row row{.name = name};
   auto root = ui::column({.out = &row.root, .align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale});
   auto head = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
-  head->addChild(ui::glyph({
-      .glyph = glyph,
-      .glyphSize = Tokens::sizeSymbol * scale,
-      .color = colorSpecFromRole(ColorRole::Label2),
-  }));
+  row.symbol = std::make_unique<StatsSymbol>(metric, scale); // the one of the pill
+  head->addChild(row.symbol->takeRoot());
   const auto word = [scale](Label** out, std::string text, ColorRole color, FontWeight weight, float grow) {
     return ui::label({
         .out = out,
@@ -81,8 +83,8 @@ StatsPanel::Row StatsPanel::addRow(Flex& column, const char* glyph, std::string 
     });
   };
   head->addChild(word(nullptr, std::move(name), ColorRole::Label1, FontWeight::SemiBold, 1.0F));
-  head->addChild(word(&row.caption, {}, ColorRole::Label2, FontWeight::Normal, 0.0F));
   head->addChild(word(&row.value, {}, ColorRole::Label1, FontWeight::SemiBold, 0.0F));
+  head->addChild(word(&row.caption, {}, ColorRole::Label2, FontWeight::Normal, 0.0F));
   row.caption->setFontFeatures("tnum");
   row.value->setFontFeatures("tnum");
   root->addChild(std::move(head));
@@ -99,9 +101,9 @@ StatsPanel::Row StatsPanel::addRow(Flex& column, const char* glyph, std::string 
 void StatsPanel::create() {
   const float scale = contentScale();
   auto column = ui::column({.out = &m_column, .align = FlexAlign::Stretch, .gap = kGap * scale});
-  m_processor = addRow(*column, "cpu", i18n::tr("stats.processor"));
-  m_graphics = addRow(*column, "device-desktop", i18n::tr("stats.graphics"));
-  m_memory = addRow(*column, "stack-2", i18n::tr("stats.memory"));
+  m_processor = addRow(*column, stats_pick::Metric::Cpu, i18n::tr("stats.processor"));
+  m_graphics = addRow(*column, stats_pick::Metric::Gpu, i18n::tr("stats.graphics"));
+  m_memory = addRow(*column, stats_pick::Metric::Memory, i18n::tr("stats.memory"));
 
   auto busy = ui::column({.out = &m_busyRow, .align = FlexAlign::Stretch, .gap = kGap * scale});
   busy->addChild(ui::separator({}));
@@ -177,7 +179,9 @@ void StatsPanel::onClose() {
   retain(false);
   m_column = nullptr;
   m_busyRow = nullptr;
-  m_processor = m_graphics = m_memory = {};
+  m_processor = {};
+  m_graphics = {};
+  m_memory = {};
   clearReleasedRoot();
 }
 
@@ -191,8 +195,11 @@ void StatsPanel::show(Row& row, const std::string& value, const std::string& cap
   if (row.value->text() != value || row.caption->text() != caption) {
     row.value->setText(value);
     row.caption->setText(caption);
+    row.caption->setVisible(!caption.empty());
+    row.caption->setParticipatesInLayout(!caption.empty());
     PanelManager::instance().requestLayout();
   }
+  row.symbol->set(line.empty() ? 0.0F : line.back(), false);
   row.graph->setValues(std::move(line));
 }
 

@@ -52,9 +52,10 @@ from PIL import Image
 # The clock is 560 to 720: the bare bar shows in the gap before it, and the pill after it starts at 728.
 image = Image.open(sys.argv[1]).convert("RGB")
 scale = image.width / 640
-row = [image.getpixel((int((x - 320) * scale), int(24 * scale))) for x in (540, 556, 724)]
+row = [image.getpixel((int((x - 320) * scale), int(24 * scale))) for x in (548, 556, 724)]
 print("pill, gap, gap", row)
-sys.exit(0 if row[1] == row[2] else 1)
+apart = lambda a, b: max(abs(one - other) for one, other in zip(row[a], row[b]))
+sys.exit(0 if apart(1, 2) <= 8 and apart(0, 1) > 10 else 1)
 PY
   both andromeda "0,0 1280x60"
   # The end of the pill is 8 before the clock.

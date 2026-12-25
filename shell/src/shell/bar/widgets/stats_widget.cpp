@@ -283,7 +283,9 @@ void StatsWidget::place(Renderer& renderer) {
       widths.push_back(arrange(renderer, slot, m_texts[i]));
     }
   }
-  const std::vector<float> at = stats_pick::places(widths, kEnd * m_contentScale, width - kEnd * m_contentScale);
+  const float end = kEnd * m_contentScale;
+  const std::vector<float> at =
+      cell ? stats_pick::evenPlaces(widths, end, width) : stats_pick::places(widths, end, width - end);
   for (std::size_t i = 0; i < m_values; ++i) {
     m_slots[i].root->setPosition(at[i], 0.0F);
     m_slots[i].root->setSize(widths[i], height);
@@ -360,23 +362,25 @@ bool StatsWidget::onPointerEvent(const PointerEvent& event) {
   return consumed;
 }
 
-// A row for each value this computer can read. With three on, the others wait until one of them is off: the pill never
-// swaps out a value the user picked.
+// A row for each value. With three showing, the others wait until one of them is off: the pill never swaps out a value
+// that shows. A temperature without a sensor cannot be picked and does not count.
 void StatsWidget::openMenu() {
   Surface* surface = m_services.platform.wayland().pointerSurface();
   if (m_services.renderContext == nullptr
       || m_services.platform.layerSurfaceFor(WaylandSurface::wlOf(surface)) == nullptr) {
     return;
   }
-  const bool full = m_metrics.size() >= stats_pick::kMost;
+  const bool full = m_shown.size() >= stats_pick::kMost;
   std::vector<ContextMenuControlEntry> entries;
   entries.push_back({.id = 0, .label = i18n::tr(full ? "stats.menu.full" : "stats.menu.pick"), .enabled = false, .header = true});
   for (const stats_pick::Name& name : stats_pick::kNames) {
-    const bool on = std::ranges::contains(m_metrics, name.metric);
+    const bool missing = name.metric == Metric::CpuTemperature && !std::ranges::contains(m_shown, name.metric)
+        && std::ranges::contains(m_metrics, name.metric);
+    const bool on = !missing && std::ranges::contains(m_metrics, name.metric);
     entries.push_back({
         .id = static_cast<std::int32_t>(name.metric) + 1,
         .label = nameOf(name.metric),
-        .enabled = on ? m_metrics.size() > 1 : !full,
+        .enabled = !missing && (on ? m_shown.size() > 1 : !full),
         .checkmark = true,
         .toggleState = on ? 1 : 0,
     });
@@ -410,6 +414,14 @@ void StatsWidget::pick(Metric metric) {
     }
   }
   if (!std::ranges::contains(m_metrics, metric)) {
+    // One without a reading gives its room to the new one.
+    if (keys.size() >= stats_pick::kMost) {
+      const auto silent = std::ranges::find_if(m_metrics, [this](Metric each) { return !std::ranges::contains(m_shown, each); });
+      if (silent == m_metrics.end()) {
+        return;
+      }
+      std::erase(keys, stats_pick::keyOf(*silent));
+    }
     keys.emplace_back(stats_pick::keyOf(metric));
   }
   DeferredCall::callLater(
