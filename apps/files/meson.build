@@ -127,6 +127,8 @@ test('pdf_save', executable('pdf_save_test', 'tests/pdf_save_test.cpp', link_wit
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('photo_save', executable('photo_save_test', 'tests/photo_save_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('photo_meta', executable('photo_meta_test', 'tests/photo_meta_test.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('print_settings', executable('print_settings_test', 'tests/print_settings_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('safe_regex', executable('safe_regex_test', 'tests/safe_regex_test.cpp', dependencies: _desk_app_dep,

@@ -96,6 +96,10 @@ namespace {
     const ssize_t n = ::getxattr(file.c_str(), name, value, sizeof(value));
     return n > 0 ? std::string(value, static_cast<std::size_t>(n)) : std::string();
   }
+  unsigned rights(const fs::path& file) {
+    struct stat st{};
+    return ::stat(file.c_str(), &st) == 0 ? st.st_mode & 07777U : 0U;
+  }
   std::size_t filesIn(const fs::path& folder) {
     return static_cast<std::size_t>(std::distance(fs::directory_iterator(folder), fs::directory_iterator{}));
   }
@@ -245,6 +249,17 @@ int main() {
   CHECK(photo_save::save(*opened, same, false, pictures, kFromFile).has_value());
   CHECK(read(hurt) == firstEdit);
 
+  // A copy is no easier to read than its photo, and always ours to change.
+  const ::mode_t mask = ::umask(0);
+  for (const auto& [photo, copy] : {std::pair{0600U, 0600U}, {0640U, 0640U}, {0644U, 0644U}, {0444U, 0644U}, {0666U, 0644U}, {0755U, 0644U}}) {
+    ::chmod(tree.c_str(), photo);
+    opened = photo_save::open(tree, kCodec);
+    const auto made = opened ? photo_save::save(*opened, crop, true, pictures, kCodec) : std::unexpected(Problem::Failed);
+    CHECK(made && rights(made->path) == copy);
+  }
+  ::umask(mask);
+  ::chmod(tree.c_str(), 0644);
+
   // A format that cannot be written back becomes a new JPEG beside it.
   const fs::path phone = photos / "IMG_1.heic";
   write(phone, "HEIF and so on");
@@ -268,6 +283,25 @@ int main() {
   opened = photo_save::open(one, kCodec);
   CHECK(opened && photo_save::save(*opened, crop, false, pictures, kCodec).has_value());
   CHECK(fs::hard_link_count(one) == 2 && read(one) == read(two) && read(one) != untouched);
+
+  // One of several names, only turned: written in place, so its original is kept first, and the way back gives it again.
+  const fs::path three = photos / "Three.jpg";
+  const fs::path four = photos / "Four.jpg";
+  write(three, untouched);
+  fs::create_hard_link(three, four);
+  opened = photo_save::open(three, kCodec);
+  const auto turnedLink = opened ? photo_save::save(*opened, Recipe{.turns = 1}, false, pictures, kCodec) : std::unexpected(Problem::Failed);
+  CHECK(turnedLink && turnedLink->original && photo_save::originalOf(four).has_value());
+  CHECK(decode(four, read(four))->width == 32 && fs::hard_link_count(three) == 2);
+  const std::string turnedNow = read(four);
+  // Edited again, the turn counts once.
+  auto turnedAgain = photo_save::open(three, kCodec);
+  CHECK(turnedAgain && turnedAgain->recipe == Recipe{.turns = 1});
+  const auto twice = turnedAgain ? photo_save::save(*turnedAgain, Recipe{.turns = 1, .brightness = 0.2F}, false, pictures, kCodec) : std::unexpected(Problem::Failed);
+  CHECK(twice && decode(four, read(four))->width == 32 && decode(four, read(four))->height == 40);
+  CHECK(twice && photo_save::undo(three, twice->undo, kCodec).has_value() && decode(four, read(four))->width == 32);
+  CHECK(turnedLink && turnedAgain && read(four) == turnedNow && photo_save::undo(three, turnedLink->undo, kCodec).has_value());
+  CHECK(read(four) == untouched && fs::hard_link_count(three) == 2);
 
   // A folder that takes no files: the edit goes to Pictures, and the folder is as it was.
   if (::geteuid() != 0) {

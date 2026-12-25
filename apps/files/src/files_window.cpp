@@ -1780,9 +1780,7 @@ void FilesWindow::makePane(std::size_t index) {
       DeferredCall::callLater([done = std::move(done), info = std::move(info)]() mutable { done(std::move(info)); });
     });
   };
-  host.galleryEditable = [this](const fs::path& photo) {
-    return !m_picker && adminHere() == nullptr && m_browser->listingId() != "trash" && photo_save::editable(photo);
-  };
+  host.galleryEditable = [this](const fs::path& photo) { return canEditPhoto(photo); };
   host.galleryEdit = [this, self](const std::shared_ptr<PhotoEditor::Session>& session, PhotoEditor::Ask ask) {
     if (*self != nullptr) {
       photoEditAsks(**self, session, ask);

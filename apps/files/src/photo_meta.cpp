@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -42,9 +43,9 @@ namespace photo_meta {
       }
     }
 
-    // A TIFF block that can be changed in place; reads outside it are none, writes outside it do nothing.
+    // A TIFF block; reads outside it are none.
     struct Tiff {
-      std::string& data;
+      std::string_view data;
       bool little = true;
 
       [[nodiscard]] std::optional<std::uint32_t> read(std::size_t at, std::size_t bytes) const {
@@ -56,19 +57,6 @@ namespace photo_meta {
           v = (v << 8) | static_cast<std::uint8_t>(data[at + (little ? bytes - 1 - i : i)]);
         }
         return v;
-      }
-      void write(std::size_t at, std::size_t bytes, std::uint32_t v) {
-        if (at > data.size() || bytes > data.size() - at) {
-          return;
-        }
-        for (std::size_t i = 0; i < bytes; ++i) {
-          data[at + (little ? i : bytes - 1 - i)] = static_cast<char>((v >> (8 * i)) & 0xff);
-        }
-      }
-      void wipe(std::size_t at, std::size_t bytes) {
-        if (at < data.size()) {
-          std::fill_n(data.begin() + static_cast<std::ptrdiff_t>(at), std::min(bytes, data.size() - at), '\0');
-        }
       }
       struct Entry {
         std::size_t at = 0; // of the entry
@@ -95,54 +83,170 @@ namespace photo_meta {
         const auto e = find(ifd, tag);
         return e && e->count == 1 && (e->type == 3 || e->type == 4) ? read(e->at + 8, e->type == 3 ? 2 : 4) : std::nullopt;
       }
-      void setNumber(std::size_t ifd, std::uint32_t tag, std::uint32_t v) {
-        if (const auto e = find(ifd, tag); e && e->count == 1 && (e->type == 3 || e->type == 4)) {
-          write(e->at + 8, e->type == 3 ? 2 : 4, v);
-        }
-      }
     };
 
-    std::optional<Tiff> openTiff(std::string& block) {
+    std::optional<Tiff> openTiff(std::string_view block) {
       if (block.size() < 8 || !(block.starts_with("II*\0"sv) || block.starts_with("MM\0*"sv))) {
         return std::nullopt;
       }
       return Tiff{.data = block, .little = block[0] == 'I'};
     }
 
-    // Data about the old pixels goes: see carriedOver.
+    bool holdsJpeg(std::string_view value) { return value.contains("\xff\xd8\xff"sv); }
+
+    // One directory of an EXIF block: its tags in order, each with its value's bytes.
+    struct Value {
+      std::uint32_t type = 0;
+      std::uint32_t count = 0;
+      std::string bytes;
+    };
+    using Directory = std::map<std::uint32_t, Value>;
+    constexpr std::uint32_t kExifIfd = 0x8769;
+    constexpr std::uint32_t kGpsIfd = 0x8825;
+    constexpr std::uint32_t kInteropIfd = 0xa005;
+    constexpr std::size_t kLongestValue = 8192; // of a tag or a text: enough for a caption, too short for most pictures
+
+    // The tags the EXIF standard describes in words and numbers, and the ones people's captions and stars are kept in.
+    // Everything else may hold a picture: the camera's own note (0x927c), previews, whole blocks of other formats.
+    bool knownTag(std::uint32_t directory, std::uint32_t tag) {
+      if (directory == kGpsIfd) {
+        return tag <= 0x1f;
+      }
+      if (directory == kInteropIfd) {
+        return tag == 1 || tag == 2;
+      }
+      if (directory == kExifIfd) {
+        constexpr std::array kPhoto{0x829aU, 0x829dU, 0x8822U, 0x8824U, 0x8827U, 0x8828U, 0x9000U, 0x9003U, 0x9004U, 0x9101U, 0x9102U,
+                                    0x9214U, 0x9286U, 0xa20bU, 0xa20cU, 0xa214U, 0xa215U, 0xa217U, 0xa40aU, 0xa40cU, 0xa420U, 0xa500U};
+        constexpr std::array kRows{std::pair{0x8830U, 0x8835U}, std::pair{0x9010U, 0x9012U}, std::pair{0x9201U, 0x920aU}, std::pair{0x9290U, 0x9292U},
+                                   std::pair{0x9400U, 0x9405U}, std::pair{0xa000U, 0xa003U}, std::pair{0xa20eU, 0xa210U}, std::pair{0xa300U, 0xa302U},
+                                   std::pair{0xa401U, 0xa408U}, std::pair{0xa430U, 0xa43cU}, std::pair{0xa460U, 0xa462U}};
+        return std::ranges::contains(kPhoto, tag) || std::ranges::any_of(kRows, [&](const auto& row) { return tag >= row.first && tag <= row.second; });
+      }
+      constexpr std::array kImage{0x0100U, 0x0101U, 0x010eU, 0x010fU, 0x0110U, 0x011aU, 0x011bU, 0x0128U, 0x0131U, 0x0132U, 0x013bU, 0x013cU,
+                                  0x013eU, 0x013fU, 0x0211U, 0x0213U, 0x0214U, 0x4746U, 0x4749U, 0x8298U, 0x9c9bU, 0x9c9cU, 0x9c9dU, 0x9c9eU, 0x9c9fU};
+      return std::ranges::contains(kImage, tag);
+    }
+
+    Directory directoryOf(const Tiff& tiff, std::uint32_t directory, std::size_t at) {
+      constexpr std::array<std::size_t, 14> kBytes{0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8, 0};
+      Directory out;
+      const auto entries = tiff.read(at, 2);
+      if (!entries || *entries > kMaxEntries) {
+        return out;
+      }
+      for (std::size_t i = 0; i < *entries; ++i) {
+        const std::size_t entry = at + 2 + (i * 12);
+        const auto tag = tiff.read(entry, 2);
+        const auto type = tiff.read(entry + 2, 2);
+        const auto count = tiff.read(entry + 4, 4);
+        const auto value = tiff.read(entry + 8, 4);
+        if (!tag || !type || !count || !value || !knownTag(directory, *tag)) {
+          continue;
+        }
+        const std::size_t each = *type < kBytes.size() ? kBytes[*type] : *type == 129 ? 1 : 0; // 129: text in UTF-8
+        const std::size_t bytes = each * *count;
+        const std::size_t from = bytes <= 4 ? entry + 8 : *value;
+        if (bytes == 0 || bytes > kLongestValue || from > tiff.data.size() || bytes > tiff.data.size() - from) {
+          continue;
+        }
+        const std::string_view data = tiff.data.substr(from, bytes);
+        if (!holdsJpeg(data)) {
+          out.try_emplace(*tag, Value{.type = *type, .count = *count, .bytes = std::string(data)});
+        }
+      }
+      return out;
+    }
+
+    // The block written anew with what is known to be about the photo and not a picture of it: see carriedOver. Bytes that no
+    // kept tag points to are gone with the old block.
     void cleanExif(std::string& block, photo_edit::Size size) {
-      auto tiff = openTiff(block);
-      if (!tiff) {
+      const auto tiff = openTiff(block);
+      const auto ifd0 = tiff ? tiff->read(4, 4) : std::nullopt;
+      if (!ifd0) {
         block.clear();
         return;
       }
-      const auto ifd0 = tiff->read(4, 4);
-      if (!ifd0) {
-        return;
+      const auto number = [&](std::size_t bytes, std::uint32_t v) {
+        std::string out;
+        for (std::size_t i = 0; i < bytes; ++i) {
+          out += static_cast<char>((v >> (8 * (tiff->little ? i : bytes - 1 - i))) & 0xff);
+        }
+        return out;
+      };
+      const auto set = [&](Directory& in, std::uint32_t tag, int v) {
+        if (const auto it = in.find(tag); it != in.end()) {
+          it->second = {.type = 4, .count = 1, .bytes = number(4, static_cast<std::uint32_t>(v))};
+        }
+      };
+      Directory image = directoryOf(*tiff, 0, *ifd0);
+      set(image, 0x0100, size.width);
+      set(image, 0x0101, size.height);
+      image[0x0112] = {.type = 3, .count = 1, .bytes = number(2, 1)}; // Orientation
+      Directory exif;
+      Directory interop;
+      if (const auto at = tiff->number(*ifd0, kExifIfd)) {
+        exif = directoryOf(*tiff, kExifIfd, *at);
+        set(exif, 0xa002, size.width);
+        set(exif, 0xa003, size.height);
+        if (const auto inner = tiff->number(*at, kInteropIfd)) {
+          interop = directoryOf(*tiff, kInteropIfd, *inner);
+        }
       }
-      tiff->setNumber(*ifd0, 0x0112, 1); // Orientation
-      tiff->setNumber(*ifd0, 0x0100, static_cast<std::uint32_t>(size.width));
-      tiff->setNumber(*ifd0, 0x0101, static_cast<std::uint32_t>(size.height));
-      if (const auto exif = tiff->number(*ifd0, 0x8769)) {
-        tiff->setNumber(*exif, 0xa002, static_cast<std::uint32_t>(size.width));
-        tiff->setNumber(*exif, 0xa003, static_cast<std::uint32_t>(size.height));
+      Directory gps;
+      if (const auto at = tiff->number(*ifd0, kGpsIfd)) {
+        gps = directoryOf(*tiff, kGpsIfd, *at);
       }
-      // The small preview hangs off a second directory: its bytes and the way to it.
-      const auto entries = tiff->read(*ifd0, 2);
-      if (!entries || *entries > kMaxEntries) {
-        return;
-      }
-      const std::size_t next = *ifd0 + 2 + (std::size_t{*entries} * 12);
-      if (const auto ifd1 = tiff->read(next, 4); ifd1 && *ifd1 != 0) {
-        for (const auto& [offset, length] : {std::pair{0x0201U, 0x0202U}, std::pair{0x0111U, 0x0117U}}) {
-          const auto at = tiff->number(*ifd1, offset);
-          const auto bytes = tiff->number(*ifd1, length);
-          if (at && bytes) {
-            tiff->wipe(*at, *bytes);
+      // Each directory's size is known before the first is written, so the ones it points to can follow it.
+      const auto sizeOf = [](const Directory& d) {
+        std::size_t out = 2 + (d.size() * 12) + 4;
+        for (const auto& [tag, value] : d) {
+          out += value.bytes.size() > 4 ? value.bytes.size() + (value.bytes.size() & 1) : 0;
+        }
+        return out;
+      };
+      const auto pointer = [&](Directory& in, std::uint32_t tag, const Directory& to) {
+        if (!to.empty()) {
+          in[tag] = {.type = 4, .count = 1, .bytes = number(4, 0)};
+        }
+      };
+      pointer(exif, kInteropIfd, interop);
+      pointer(image, kExifIfd, exif);
+      pointer(image, kGpsIfd, gps);
+      std::size_t at = 8 + sizeOf(image);
+      const auto place = [&](Directory& in, std::uint32_t tag, const Directory& to) {
+        if (!to.empty()) {
+          in[tag].bytes = number(4, static_cast<std::uint32_t>(at));
+          at += sizeOf(to);
+        }
+      };
+      place(image, kExifIfd, exif);
+      place(exif, kInteropIfd, interop);
+      place(image, kGpsIfd, gps);
+      std::string out = (tiff->little ? "II" : "MM") + number(2, 42) + number(4, 8);
+      for (const Directory* d : {&image, &exif, &interop, &gps}) {
+        if (d->empty()) {
+          continue;
+        }
+        std::size_t values = out.size() + 2 + (d->size() * 12) + 4;
+        std::string tail;
+        out += number(2, static_cast<std::uint32_t>(d->size()));
+        for (const auto& [tag, value] : *d) {
+          out += number(2, tag) + number(2, value.type) + number(4, value.count);
+          if (value.bytes.size() <= 4) {
+            out += value.bytes + std::string(4 - value.bytes.size(), '\0');
+            continue;
+          }
+          out += number(4, static_cast<std::uint32_t>(values + tail.size()));
+          tail += value.bytes;
+          if ((tail.size() & 1) != 0) {
+            tail += '\0';
           }
         }
-        tiff->write(next, 4, 0);
+        out += number(4, 0); // no directory after it: that is where the small preview hangs
+        out += tail;
       }
+      block = std::move(out);
     }
 
     void replaceAll(std::string& text, std::string_view from, std::string_view to) {
@@ -153,6 +257,10 @@ namespace photo_meta {
 
     // XMP says some things twice: the turn, that a video follows the photo (an edit drops it), and a preview.
     void cleanXmp(std::string& xmp) {
+      if (constexpr std::size_t kLongest = 1U << 20U; xmp.size() > kLongest) {
+        xmp.clear();
+        return;
+      }
       for (const std::string_view key : {"MotionPhoto"sv, "MicroVideo"sv}) {
         replaceAll(xmp, std::string(key) + "=\"1\"", std::string(key) + "=\"0\"");
         replaceAll(xmp, std::string(key) + ">1<", std::string(key) + ">0<");
@@ -178,9 +286,41 @@ namespace photo_meta {
         }
         xmp.erase(at + kAttribute.size(), end - at - kAttribute.size());
       }
+      // Any other picture is a long run of Base64: no words, spaces or tags in it.
+      const auto coded = [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || std::string_view("+/=-_\r\n&#;").contains(c);
+      };
+      constexpr std::ptrdiff_t kLongestWord = 512;
+      std::string out;
+      for (auto from = xmp.cbegin(); from != xmp.cend();) {
+        const auto word = std::find_if(from, xmp.cend(), coded);
+        const auto to = std::find_if_not(word, xmp.cend(), coded);
+        out.append(from, to - word > kLongestWord ? word : to);
+        from = to;
+      }
+      xmp = std::move(out);
     }
 
-    // Photoshop's block holds the captions and, as resources 1033 and 1036, a preview.
+    // The captions (IIM records 1 and 2) without the preview they can hold; what follows a set that cannot be read goes.
+    std::string cleanCaptions(std::string_view iptc) {
+      std::string out;
+      for (std::size_t at = 0; at + 5 <= iptc.size() && u8(iptc, at) == 0x1c;) {
+        const std::uint8_t record = u8(iptc, at + 1);
+        const std::uint8_t set = u8(iptc, at + 2);
+        const std::size_t length = be16(iptc, at + 3);
+        if (length > 0x7fff || length > iptc.size() - at - 5) {
+          break;
+        }
+        const std::string_view whole = iptc.substr(at, 5 + length);
+        if (record == 1 || (record == 2 && set < 200 && set != 125 && !holdsJpeg(whole))) { // 125: the caption as a picture
+          out += whole;
+        }
+        at += whole.size();
+      }
+      return out;
+    }
+
+    // Photoshop's block holds the captions among much else, previews and a second copy of the EXIF data too.
     std::string cleanPhotoshop(std::string_view block) {
       std::string out(block.substr(0, kPhotoshopHead.size()));
       std::size_t at = kPhotoshopHead.size();
@@ -195,7 +335,16 @@ namespace photo_meta {
         if (end > block.size()) {
           break;
         }
-        if (id != 1033 && id != 1036) {
+        constexpr std::uint32_t kCaptions = 1028;
+        if (id == kCaptions) {
+          const std::string captions = cleanCaptions(block.substr(length + 4, be32(block, length)));
+          if (!captions.empty()) {
+            out += block.substr(at, length - at);
+            putBe32(out, captions.size());
+            out += captions;
+            out.append(captions.size() & 1, '\0');
+          }
+        } else if (id == 1005 || id == 1034 || id == 1035) { // resolution, copyright and its address
           out += block.substr(at, end - at);
         }
         at = end;
@@ -274,12 +423,14 @@ namespace photo_meta {
         } else if (s.marker == 0xe1 && s.body.starts_with(kXmpHead)) {
           std::string xmp(s.body.substr(kXmpHead.size()));
           cleanXmp(xmp);
-          putSegment(kept, s.marker, std::string(kXmpHead) + xmp);
+          if (!xmp.empty()) {
+            putSegment(kept, s.marker, std::string(kXmpHead) + xmp);
+          }
         } else if (s.marker == 0xe2 && s.body.starts_with(kIccHead) && profile) {
           putSegment(kept, s.marker, s.body);
         } else if (s.marker == 0xed && s.body.starts_with(kPhotoshopHead)) {
           putSegment(kept, s.marker, cleanPhotoshop(s.body));
-        } else if (s.marker == 0xfe) {
+        } else if (s.marker == 0xfe && s.body.size() <= kLongestValue && !holdsJpeg(s.body)) {
           putSegment(kept, s.marker, s.body); // a comment
         }
         // The rest describes the old pixels: extra pictures (MPF), extended XMP, content signatures, Adobe's colour
@@ -324,6 +475,15 @@ namespace photo_meta {
       return out;
     }
 
+    // A PNG's text: the names the standard gives, and ones that say a date. Others hold whatever a program likes, and some
+    // hold the picture: "Raw profile type exif", a painting program's own file.
+    bool keptText(const auto& chunk) {
+      const std::string_view name = chunk.body.substr(0, chunk.body.find('\0'));
+      constexpr std::array kNames{"Title"sv, "Author"sv, "Description"sv, "Copyright"sv, "Creation Time"sv, "Software"sv,
+                                  "Disclaimer"sv, "Warning"sv, "Source"sv, "Comment"sv, "date:create"sv, "date:modify"sv, "date:timestamp"sv};
+      return std::ranges::contains(kNames, name) && chunk.body.size() <= kLongestValue;
+    }
+
     std::string pngCarried(std::string_view original, std::string_view encoded, photo_edit::Size size) {
       const auto chunks = pngChunks(original);
       if (chunks.empty() || chunks.front().type != "IHDR" || chunks.front().body.size() != 13 || encoded.size() < 33) {
@@ -339,7 +499,7 @@ namespace photo_meta {
         kept += body;
         putBe32(kept, crc32(std::string_view(kept).substr(at)));
       };
-      constexpr std::array kSame{"sRGB"sv, "gAMA"sv, "cHRM"sv, "cICP"sv, "pHYs"sv, "tEXt"sv, "zTXt"sv, "tIME"sv};
+      constexpr std::array kSame{"sRGB"sv, "gAMA"sv, "cHRM"sv, "cICP"sv, "pHYs"sv, "tIME"sv};
       for (const Chunk& c : chunks) {
         if (std::ranges::contains(kSame, c.type) || (c.type == "iCCP" && !grey)) {
           put(c.type, c.body);
@@ -350,11 +510,19 @@ namespace photo_meta {
             put(c.type, block);
           }
         } else if (c.type == "iTXt") {
-          std::string text(c.body);
-          if (text.starts_with("XML:com.adobe.xmp")) {
-            cleanXmp(text);
+          // XMP: its name, "not compressed", no language and no translated name, then the text.
+          constexpr std::string_view kXmpText = "XML:com.adobe.xmp\0\0\0\0\0"sv;
+          if (c.body.starts_with(kXmpText)) {
+            std::string xmp(c.body.substr(kXmpText.size()));
+            cleanXmp(xmp);
+            if (!xmp.empty()) {
+              put(c.type, std::string(kXmpText) + xmp);
+            }
+          } else if (keptText(c)) {
+            put(c.type, c.body);
           }
-          put(c.type, text);
+        } else if ((c.type == "tEXt" || c.type == "zTXt") && keptText(c)) {
+          put(c.type, c.body);
         }
       }
       constexpr std::size_t kHeadEnd = 8 + 25; // the signature and IHDR

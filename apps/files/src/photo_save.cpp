@@ -140,8 +140,22 @@ namespace photo_save {
       std::int64_t mtimeNs = 0;
       std::string edit; // the attribute; empty: none
       const fs::path* like = nullptr; // its rights and attributes
+      const fs::path* from = nullptr; // for a copy: nobody else may read it who cannot read this one
       bool replace = false; // else the target must not exist
     };
+
+    // Ours to read and write; the others read it if they can read the photo it was made from.
+    mode_t rightsOfCopy(int copy, const fs::path* from) {
+      struct stat photo{};
+      struct stat mine{};
+      if (from == nullptr || ::stat(from->c_str(), &photo) != 0) {
+        return 0600;
+      }
+      // The group's right is for the photo's group: without that group nobody gets it.
+      const bool group = (photo.st_mode & 0040) != 0 && ::fstat(copy, &mine) == 0 &&
+          (mine.st_gid == photo.st_gid || ::fchown(copy, static_cast<uid_t>(-1), photo.st_gid) == 0);
+      return 0600 | (group ? 0040U : 0U) | (photo.st_mode & 0004);
+    }
 
     std::expected<void, Problem> writeFile(const fs::path& target, const Write& w) {
       andromeda::noteBlockingWrite(target); // callers run it on the blocking pool; elsewhere the log says so
@@ -169,7 +183,7 @@ namespace photo_save {
       }
       const fs::path part = partFor(target);
       (void)::unlink(part.c_str()); // left by a crash of a process with our number
-      Fd fd(::open(part.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0644));
+      Fd fd(::open(part.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600));
       if (fd.get() < 0) {
         return std::unexpected(problemFrom(errno));
       }
@@ -184,6 +198,8 @@ namespace photo_save {
         (void)!::fchown(fd.get(), st.st_uid, st.st_gid); // another owner's file in a shared folder: as far as we may
         (void)::fchmod(fd.get(), st.st_mode & 07777);
         copyAttributes(*w.like, fd.get());
+      } else {
+        (void)::fchmod(fd.get(), rightsOfCopy(fd.get(), w.from));
       }
       if (!w.edit.empty()) {
         (void)::fsetxattr(fd.get(), kAttribute, w.edit.data(), w.edit.size(), 0);
@@ -417,8 +433,13 @@ namespace photo_save {
     photo_meta::Format format = photo_meta::formatOf(photo.bytes);
     const bool foreign = format == photo_meta::Format::Other;
     std::string file;
+    // Turned by its tag, the pixels stay as they are, and turning back gives the same file: nothing has to be kept beside
+    // it. With something kept, the turn belongs to the recipe alone: in the tag too, the next edit would count it twice.
+    // A file with several names is written in place, where a power cut could leave half of it: that one is kept first.
+    const bool original = photo.kept.has_value();
+    const bool byTag = place != Place::Here || (st.st_nlink == 1 && (!original || photo.kept->base == photo.kept->original));
     bool stored = false; // the pixels are still the ones of the base file
-    if (format == photo_meta::Format::Jpeg && recipe.onlyTurned()) {
+    if (format == photo_meta::Format::Jpeg && recipe.onlyTurned() && byTag) {
       if (auto turned = photo_meta::turnedJpeg(photo.bytes, recipe.turns, recipe.mirror)) {
         file = std::move(*turned);
         stored = true;
@@ -455,7 +476,7 @@ namespace photo_save {
         }
         std::error_code ec;
         fs::create_directories(folder, ec);
-        const auto written = writeFile(target, {.bytes = file, .mtimeNs = time});
+        const auto written = writeFile(target, {.bytes = file, .mtimeNs = time, .from = &photo.path});
         if (written) {
           kLog.info("photo copy saved, {} bytes", file.size());
           return Saved{.path = target, .place = place};
@@ -467,9 +488,7 @@ namespace photo_save {
       return std::unexpected(Problem::Failed);
     }
 
-    const bool original = photo.kept.has_value();
-    if (stored && !(original && photo.kept->base != photo.kept->original)) {
-      // Turned by its tag: turning back gives the same file, so there is nothing to keep.
+    if (stored) {
       if (auto written = writeFile(photo.path, {.bytes = file, .mtimeNs = time, .like = &photo.path, .replace = true}); !written) {
         return std::unexpected(written.error());
       }
