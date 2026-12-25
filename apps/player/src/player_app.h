@@ -2,13 +2,16 @@
 
 #include "app/desk_app.h"
 #include "core/timer_manager.h"
+#include "folder_queue.h"
 #include "guarded_map_order.h"
 #include "library_pane.h"
 #include "player_session.h"
 #include "transport_progress.h"
+#include "up_next_panel.h"
 
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <vector>
 #include <memory>
 #include <optional>
@@ -182,6 +185,14 @@ private:
   void updateInhibit();
   bool placeVideo();
   void openTracks();
+  // The controls a popover stands on: the capsule, or the bar inside its padding.
+  [[nodiscard]] LayoutRect controlsRect() const;
+  // An opened video brings the other videos of its folder.
+  void findFolder(const std::string& path);
+  void joinFolder();
+  void toggleUpNext();
+  void syncUpNext();
+  void loadClips();
   void restoreSubtitleStyle();
   bool m_styleRestored = false;
   void showMenu(Button& anchor, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> pick);
@@ -265,6 +276,14 @@ private:
   Button* m_chaptersButton = nullptr;
   Button* m_moreButton = nullptr;
   Button* m_tracksButton = nullptr;
+  Button* m_upNextButton = nullptr;
+  UpNextPanel* m_upNext = nullptr; // while its popover is open
+  std::vector<std::string> m_upNextQueue; // what it shows
+  std::map<std::string, UpNextPanel::Clip> m_clips; // the frames read since the video was opened, by path
+  bool m_clipBusy = false;
+  LatestRequest m_folderRequest;
+  std::string m_folderOf;
+  FolderQueue m_folder; // waits until m_folderOf plays
   Button* m_nextButton = nullptr;
   Button* m_playButton = nullptr;
   Button* m_pipPlayButton = nullptr;
