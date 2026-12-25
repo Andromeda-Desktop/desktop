@@ -852,7 +852,6 @@ namespace capture {
     m_moveIndex.reset();
     m_toolbarDragInstance = nullptr;
     m_cropDragging = false;
-    clearBlurCache();
   }
 
   const ScreenshotImage* AnnotationOverlay::screenshot(const Instance& instance) const {
@@ -1023,7 +1022,6 @@ namespace capture {
         *surface = nullptr;
       }
     }
-    clearBlurCache();
 
     inst.canvas = nullptr;
     inst.surround = nullptr;
@@ -1301,7 +1299,6 @@ namespace capture {
           cairo_surface_destroy(inst.backgroundSurface);
         }
         inst.backgroundSurface = frozenToCairo(*bg);
-        clearBlurCache();
         inst.committedNeedsFullRedraw = true;
         inst.pendingActiveFullRedraw = true;
       }

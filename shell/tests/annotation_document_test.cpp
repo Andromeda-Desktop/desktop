@@ -207,5 +207,91 @@ int main() {
     ok = expect(!doc.canUndo(), "setCrop records no undo step") && ok;
   }
 
+  {
+    // A stroke keeps only the points where it bends; it can still be grabbed anywhere along it.
+    capture::AnnotationDocument doc;
+    capture::Annotation stroke = brush(0.0, 0.0);
+    stroke.points.push_back({.x = 400.0, .y = 0.0});
+    doc.push(stroke);
+    ok = expect(doc.hitTest({.x = 200.0, .y = 2.0}, 2.0) == 0U, "a long straight stroke is hit in its middle") && ok;
+    ok = expect(!doc.hitTest({.x = 200.0, .y = 20.0}, 2.0).has_value(), "and not beside it") && ok;
+  }
+
+  {
+    // Handles: a corner or an end follows the pointer and the opposite one stays.
+    capture::AnnotationDocument doc;
+    doc.push(shape(capture::AnnotationTool::Rectangle, 10.0, 20.0, 110.0, 70.0));
+    doc.push(shape(capture::AnnotationTool::Arrow, 0.0, 0.0, 50.0, 50.0));
+    doc.push(brush(5.0, 5.0));
+    const auto corners = capture::annotationHandles(doc.annotations()[0]);
+    ok = expect(corners.size() == 4 && corners[1].x == 110.0 && corners[1].y == 20.0, "a rectangle has four corners")
+        && ok;
+    ok = expect(capture::annotationHandles(doc.annotations()[1]).size() == 2, "an arrow has two ends") && ok;
+    ok = expect(capture::annotationHandles(doc.annotations()[2]).empty(), "a stroke only moves") && ok;
+    for (std::size_t handle = 0; handle < 4; ++handle) {
+      capture::AnnotationDocument one;
+      one.push(shape(capture::AnnotationTool::Blur, 10.0, 20.0, 110.0, 70.0));
+      const auto before = capture::annotationHandles(one.annotations()[0]);
+      one.moveHandle(0, handle, {.x = 200.0, .y = 300.0});
+      const auto after = capture::annotationHandles(one.annotations()[0]);
+      const std::size_t opposite = (handle + 2) % 4;
+      ok = expect(after[handle].x == 200.0 && after[handle].y == 300.0, "the corner follows the pointer") && ok;
+      ok = expect(
+               after[opposite].x == before[opposite].x && after[opposite].y == before[opposite].y,
+               "the opposite corner stays"
+           )
+          && ok;
+    }
+    doc.moveHandle(1, 1, {.x = 90.0, .y = 10.0});
+    ok = expect(
+             doc.annotations()[1].points.front().x == 0.0 && doc.annotations()[1].points.back().x == 90.0,
+             "the end of an arrow moves and its start stays"
+         )
+        && ok;
+    const auto generation = doc.generation();
+    doc.moveHandle(1, 2, {.x = 1.0, .y = 1.0});
+    doc.moveHandle(9, 0, {.x = 1.0, .y = 1.0});
+    ok = expect(doc.generation() == generation, "a handle that is not there changes nothing") && ok;
+  }
+
+  {
+    // The crop is undone only by an interaction that says so.
+    capture::AnnotationDocument doc;
+    doc.beginInteraction();
+    doc.push(brush(1.0, 1.0));
+    doc.endInteraction();
+    doc.setCrop(capture::AnnotationRect{.x = 0.0, .y = 0.0, .width = 9.0, .height = 9.0});
+    ok = expect(doc.undo() && doc.crop().has_value() && doc.annotations().empty(), "undoing a mark keeps the crop")
+        && ok;
+    ok = expect(doc.redo() && doc.annotations().size() == 1, "redo brings the mark back") && ok;
+    doc.beginInteraction(capture::AnnotationDocument::Undoes::MarksAndCrop);
+    doc.setCrop(capture::AnnotationRect{.x = 2.0, .y = 2.0, .width = 5.0, .height = 5.0});
+    doc.endInteraction();
+    ok = expect(doc.undo() && doc.crop()->width == 9.0, "undo brings the crop before back") && ok;
+    ok = expect(doc.annotations().size() == 1, "and leaves the marks alone") && ok;
+    ok = expect(doc.redo() && doc.crop()->width == 5.0, "redo crops again") && ok;
+    doc.beginInteraction(capture::AnnotationDocument::Undoes::MarksAndCrop);
+    doc.setCrop(std::nullopt);
+    doc.discardInteraction();
+    ok = expect(doc.crop().has_value() && doc.crop()->width == 5.0, "a dropped interaction changes no crop") && ok;
+  }
+
+  {
+    // A mark changes its color and size in place, as one undo step.
+    capture::AnnotationDocument doc;
+    doc.push(brush(1.0, 1.0));
+    doc.beginInteraction();
+    doc.at(0)->width = 12.0;
+    doc.touch();
+    doc.endInteraction();
+    ok = expect(
+             doc.annotations()[0].width == 12.0 && doc.undo() && doc.annotations()[0].width == 6.0, "a change is undone"
+         )
+        && ok;
+    ok = expect(doc.at(1) == nullptr, "no mark there") && ok;
+    doc.push(brush(2.0, 2.0));
+    ok = expect(doc.annotations()[0].seed != doc.annotations()[1].seed, "each mark has its own seed") && ok;
+  }
+
   return ok ? 0 : 1;
 }

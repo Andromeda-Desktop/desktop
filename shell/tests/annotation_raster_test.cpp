@@ -1,6 +1,7 @@
 #include "capture/annotation_raster.h"
 
 #include <cairo.h>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <print>
@@ -101,9 +102,58 @@ int main() {
     ok = expect(pixelAt(target, 24, 24) != insideBefore, "blur changes pixels inside its rect") && ok;
     ok = expect(pixelAt(target, 45, 24) == outsideBefore, "blur leaves a pixel 5 px outside its rect alone") && ok;
 
-    capture::clearBlurCache();
     cairo_surface_destroy(target);
     cairo_surface_destroy(source);
+  }
+
+  {
+    // Nothing of what is under a blur reaches the export, also when its edges lie between two pixels: lines one pixel
+    // wide, red on green, must leave neither color inside, and all of them outside.
+    ScreencopyImage lines = twoToneImage(120, 90);
+    for (std::size_t i = 0; i < lines.rgba.size(); i += 4) {
+      const std::size_t x = (i / 4U) % 120U;
+      lines.rgba[i + 0] = x % 2U == 0U ? 255 : 0;
+      lines.rgba[i + 1] = x % 2U == 0U ? 0 : 255;
+      lines.rgba[i + 2] = 0;
+      lines.rgba[i + 3] = 255;
+    }
+    for (const double scale : {1.0, 1.5}) {
+      capture::AnnotationDocument doc;
+      doc.push(
+          capture::Annotation{
+              .tool = capture::AnnotationTool::Blur,
+              .width = 32.0,
+              .stroke = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F},
+              .fill = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F},
+              .points = {{.x = 20.3, .y = 15.6}, {.x = 60.7, .y = 40.2}},
+              .text = {},
+          }
+      );
+      const ScreencopyImage exported = capture::composeExport(lines, 120.0 / scale, 90.0 / scale, doc);
+      const int left = static_cast<int>(std::floor(20.3 * scale));
+      const int right = static_cast<int>(std::ceil(60.7 * scale));
+      const int top = static_cast<int>(std::floor(15.6 * scale));
+      const int bottom = static_cast<int>(std::ceil(40.2 * scale));
+      bool hidden = true;
+      bool untouched = true;
+      for (int y = 0; y < 90; ++y) {
+        for (int x = 0; x < 120; ++x) {
+          const std::size_t at = ((static_cast<std::size_t>(y) * 120U) + static_cast<std::size_t>(x)) * 4U;
+          const bool inside = x >= left && x < right && y >= top && y < bottom;
+          if (inside) {
+            hidden = hidden
+                && exported.rgba[at] > 40
+                && exported.rgba[at] < 215
+                && exported.rgba[at + 1] > 40
+                && exported.rgba[at + 1] < 215;
+          } else {
+            untouched = untouched && exported.rgba[at] == lines.rgba[at] && exported.rgba[at + 1] == lines.rgba[at + 1];
+          }
+        }
+      }
+      ok = expect(hidden, "no pixel under a blur shows what was there, up to its edges") && ok;
+      ok = expect(untouched, "every pixel beside a blur is as it was") && ok;
+    }
   }
 
   {

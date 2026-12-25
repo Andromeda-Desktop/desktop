@@ -165,8 +165,8 @@ namespace capture {
     ++m_generation;
   }
 
-  void AnnotationDocument::beginInteraction() {
-    m_undo.push_back(m_annotations);
+  void AnnotationDocument::beginInteraction(Undoes undoes) {
+    m_undo.push_back(now(undoes));
     while (m_undo.size() > kHistoryLimit) {
       m_undo.pop_front();
     }
@@ -179,12 +179,19 @@ namespace capture {
     if (m_undo.empty()) {
       return;
     }
-    m_annotations = std::move(m_undo.back());
+    m_annotations = std::move(m_undo.back().annotations);
+    if (m_undo.back().undoes == Undoes::MarksAndCrop) {
+      m_crop = m_undo.back().crop;
+    }
     m_undo.pop_back();
     ++m_generation;
   }
 
   Annotation& AnnotationDocument::push(Annotation annotation) {
+    ++m_pushed;
+    if (annotation.seed == 0) {
+      annotation.seed = m_pushed;
+    }
     m_annotations.push_back(std::move(annotation));
     ++m_generation;
     return m_annotations.back();
@@ -195,6 +202,10 @@ namespace capture {
       return nullptr;
     }
     return &m_annotations.back();
+  }
+
+  Annotation* AnnotationDocument::at(std::size_t index) {
+    return index < m_annotations.size() ? &m_annotations[index] : nullptr;
   }
 
   void AnnotationDocument::erase(std::size_t index) {
@@ -240,35 +251,44 @@ namespace capture {
     ++m_generation;
   }
 
-  bool AnnotationDocument::undo() {
-    if (m_undo.empty()) {
+  void AnnotationDocument::moveHandle(std::size_t index, std::size_t handle, AnnotationPoint point) {
+    Annotation* mark = at(index);
+    if (mark == nullptr || handle >= annotationHandles(*mark).size()) {
+      return;
+    }
+    AnnotationPoint& start = mark->points.front();
+    AnnotationPoint& end = mark->points.back();
+    const bool line = mark->tool == AnnotationTool::Line || mark->tool == AnnotationTool::Arrow;
+    // Corners, clockwise: start, (end.x, start.y), end, (start.x, end.y).
+    const bool startX = handle == 0 || (!line && handle == 3);
+    const bool startY = handle == 0 || (!line && handle == 1);
+    (startX ? start : end).x = point.x;
+    (startY ? start : end).y = point.y;
+    ++m_generation;
+  }
+
+  bool AnnotationDocument::stepBack(std::deque<Step>& from, std::deque<Step>& to) {
+    if (from.empty()) {
       return false;
     }
-    m_redo.push_back(m_annotations);
-    while (m_redo.size() > kHistoryLimit) {
-      m_redo.pop_front();
+    Step step = std::move(from.back());
+    from.pop_back();
+    to.push_back(now(step.undoes));
+    while (to.size() > kHistoryLimit) {
+      to.pop_front();
     }
-    m_annotations = std::move(m_undo.back());
-    m_undo.pop_back();
+    m_annotations = std::move(step.annotations);
+    if (step.undoes == Undoes::MarksAndCrop) {
+      m_crop = step.crop;
+    }
     renumber();
     ++m_generation;
     return true;
   }
 
-  bool AnnotationDocument::redo() {
-    if (m_redo.empty()) {
-      return false;
-    }
-    m_undo.push_back(m_annotations);
-    while (m_undo.size() > kHistoryLimit) {
-      m_undo.pop_front();
-    }
-    m_annotations = std::move(m_redo.back());
-    m_redo.pop_back();
-    renumber();
-    ++m_generation;
-    return true;
-  }
+  bool AnnotationDocument::undo() { return stepBack(m_undo, m_redo); }
+
+  bool AnnotationDocument::redo() { return stepBack(m_redo, m_undo); }
 
   void AnnotationDocument::renumber() {
     int count = 0;
@@ -342,6 +362,18 @@ namespace capture {
     };
   }
 
+  std::vector<AnnotationPoint> annotationHandles(const Annotation& annotation) {
+    if (!annotationToolIsShape(annotation.tool) || annotation.points.size() < 2) {
+      return {};
+    }
+    const AnnotationPoint start = annotation.points.front();
+    const AnnotationPoint end = annotation.points.back();
+    if (annotation.tool == AnnotationTool::Line || annotation.tool == AnnotationTool::Arrow) {
+      return {start, end};
+    }
+    return {start, {.x = end.x, .y = start.y}, end, {.x = start.x, .y = end.y}};
+  }
+
   bool annotationIntersectsSegment(const Annotation& annotation, AnnotationPoint a, AnnotationPoint b, double radius) {
     if (annotation.points.empty()) {
       return false;
@@ -408,9 +440,20 @@ namespace capture {
       }
     }
 
-    return std::ranges::any_of(annotation.points, [&](const auto& point) {
-      return distanceToSegment(point.x, point.y, a.x, a.y, b.x, b.y) <= reach;
-    });
+    // Points on a straight stretch of a stroke are left out, so the stretches count, not only the points.
+    const auto near = [&](AnnotationPoint p, AnnotationPoint from, AnnotationPoint to) {
+      return distanceToSegment(p.x, p.y, from.x, from.y, to.x, to.y) <= reach;
+    };
+    const std::vector<AnnotationPoint>& points = annotation.points;
+    if (near(points.front(), a, b)) {
+      return true;
+    }
+    for (std::size_t i = 1; i < points.size(); ++i) {
+      if (near(points[i], a, b) || near(a, points[i - 1], points[i]) || near(b, points[i - 1], points[i])) {
+        return true;
+      }
+    }
+    return false;
   }
 
   AnnotationPoint snapAngle45(AnnotationPoint start, AnnotationPoint end) {
