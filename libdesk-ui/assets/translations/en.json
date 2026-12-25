@@ -399,6 +399,9 @@
         "display": "Display",
         "unavailable": "Brightness control unavailable"
       },
+      "keyboard-layout": {
+        "settings": "Keyboard Settings..."
+      },
       "lock-keys": {
         "caps": "Caps",
         "caps-short": "C",

@@ -538,10 +538,10 @@ namespace {
       "tray", "island_network", "island_bluetooth", "island_battery", "notifications", "island_divider",
       "control_center_button"
   };
-  const std::vector<std::string> kDefaultIslandEnd = {
-      "tray",           "island_break",  "island_network",     "island_bluetooth", "island_volume",
-      "island_battery", "notifications", "on_screen_keyboard", "island_divider",   "control_center_button"
-  };
+  const std::vector<std::string> kDefaultIslandEnd = {"tray",           "island_break",         "typing_language",
+                                                      "island_network", "island_bluetooth",     "island_volume",
+                                                      "island_battery", "notifications",        "on_screen_keyboard",
+                                                      "island_divider", "control_center_button"};
 
   BarConfig resolveBar(const BarConfig& base) {
     const WaylandOutput output;
