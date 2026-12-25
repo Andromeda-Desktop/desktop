@@ -10,6 +10,7 @@
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/label.h"
+#include "ui/controls/select.h"
 #include "ui/style.h"
 
 #include <algorithm>
@@ -99,6 +100,10 @@ namespace settings {
       const float scale = page.scale();
       const auto beside = [scale](std::unique_ptr<Node> first, std::unique_ptr<Node> last) {
         auto both = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale});
+        // The menu keeps to its words, so that the name finds room beside it.
+        if (auto* menu = dynamic_cast<Select*>(first.get()); menu != nullptr) {
+          menu->setPlain();
+        }
         both->addChild(std::move(first));
         both->addChild(std::move(last));
         return both;
@@ -110,6 +115,9 @@ namespace settings {
       auto control = page.factory().makeEntryControl(row);
       if (control == nullptr) {
         return; // a row that only opens another page: its settings are here
+      }
+      if (row.aside && isOn(&row)) {
+        control = beside(page.factory().makeSelect(row.aside->select, row.aside->path), std::move(control));
       }
       std::unique_ptr<Node> under;
       if (amount != nullptr && isOn(&row)) {
