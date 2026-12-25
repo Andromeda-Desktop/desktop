@@ -1057,7 +1057,7 @@ void Application::initPanelManagerAndPanels() {
                     if (reason.empty()) {
                       notify::info(
                           i18n::tr("launcher.providers.store.title"), i18n::tr("launcher.store.done-title", "name", app.name),
-                          i18n::tr("launcher.store.done-body")
+                          i18n::tr("launcher.store.done-body"), StoreProvider::iconOf(app)
                       );
                     } else {
                       notify::error(
