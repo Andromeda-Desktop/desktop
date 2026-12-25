@@ -148,7 +148,7 @@ namespace settings {
   }
 
   std::span<const std::string_view> shellActions() {
-    static constexpr std::array<std::string_view, 28> kShell{
+    static constexpr std::array<std::string_view, 29> kShell{
         "panel-toggle launcher",       "panel-toggle launcher /emo",  "panel-toggle clipboard",
         "panel-toggle control-center", "panel-toggle notification-center", "panel-toggle session",
         "panel-open wallpaper",        "settings-open",               "activity-open",

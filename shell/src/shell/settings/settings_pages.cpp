@@ -135,7 +135,7 @@ namespace settings {
       std::string_view prefix;
       std::string_view part;
     };
-    constexpr std::array<PartRule, 28> kPartRules{{
+    constexpr std::array<PartRule, 29> kPartRules{{
         {"andromeda.appearance.increase_contrast", "accessibility"},
         {"andromeda.appearance.reduce_transparency", "accessibility"},
         {"andromeda.appearance.reduce_motion", "accessibility"},
