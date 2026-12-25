@@ -61,6 +61,14 @@
     "wrong": "Wrong password",
     "invalid": "Enter a password of up to {limit} bytes without null characters."
   },
+  "keep-reading": {
+    "title": "Keep reading",
+    "page": "Page {page} of {count}",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "remove": "Remove from List",
+    "clear": "Clear List"
+  },
   "empty": {
     "title": "Open a document or image",
     "caption": "or drop a file here"

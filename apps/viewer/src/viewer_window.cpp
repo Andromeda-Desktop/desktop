@@ -722,8 +722,13 @@ namespace viewer {
     if (!docs.is_object()) {
       docs = nlohmann::json::object();
     }
-    docs[m_documentKey] = {{"page", view.page}, {"fit", fitName(view.fit)}, {"zoom", view.zoom}, {"spreads", view.spreads},
-                                 {"time", static_cast<std::int64_t>(std::time(nullptr))}};
+    nlohmann::json entry = {{"page", view.page}, {"fit", fitName(view.fit)}, {"zoom", view.zoom}, {"spreads", view.spreads},
+                            {"pages", m_model.pageCount()}, {"time", static_cast<std::int64_t>(std::time(nullptr))}};
+    // For Keep reading. The state file is JSON, which holds UTF-8 alone.
+    if (const std::string path = m_path.string(); g_utf8_validate(path.data(), static_cast<gssize>(path.size()), nullptr)) {
+      entry["path"] = path;
+    }
+    docs[m_documentKey] = std::move(entry);
     while (docs.size() > kRememberedDocuments) {
       const auto time = [](const nlohmann::json& entry) {
         return entry.is_object() ? entry.value("time", std::int64_t{0}) : std::int64_t{0};
