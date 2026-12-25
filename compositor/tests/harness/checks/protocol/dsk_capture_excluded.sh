@@ -52,7 +52,7 @@ exec {control_fd}<> "$FIFO"
 
 # start_bar <binary>: a 40 px bar on HEADLESS-1 that takes control commands.
 start_bar() {
-  LAYER_DSK_VERSION=35 LAYER_CONTROL=1 "$1" HEADLESS-1 40 <&"$control_fd" > "$LOG" 2>&1 &
+  LAYER_DSK_VERSION=36 LAYER_CONTROL=1 "$1" HEADLESS-1 40 <&"$control_fd" > "$LOG" 2>&1 &
   bar_pid=$!
   pids+=("$bar_pid")
   await_lines "$LOG" ready 1
