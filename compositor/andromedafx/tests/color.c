@@ -2289,7 +2289,7 @@ static bool test_display_profile(struct fixture* fixture) {
   // A calibration that lowers blue follows the table.
   const uint16_t ramp[2] = {0, UINT16_MAX}, low[2] = {0, UINT16_MAX * 4 / 5};
   struct wlr_color_transform* curves = wlr_color_transform_init_lut_3x1d(2, ramp, ramp, low);
-  struct wlr_color_transform* transform = NULL;
+  struct wlr_color_transform *transform = NULL, *unsupported = NULL;
   if (table == NULL) {
     fprintf(stderr, "SKIP: built without lcms2\n");
     goto out;
@@ -2342,7 +2342,26 @@ static bool test_display_profile(struct fixture* fixture) {
   ok = check(pass != NULL && fx_get_render_pass(pass)->needs_full_damage, "a profile set again draws everything") && ok;
   ok = check(pass != NULL && submit_translucent_frame(pass), "render with the profile again") && ok;
 
+  // A transform the renderer cannot do, here a second set of curves: the display gets the plain frame, not none.
+  struct wlr_color_transform* too_much[] = {transform, curves};
+  if (!check(color_transform_compose(&unsupported, too_much, 2), "compose two sets of curves")) {
+    ok = false;
+    goto out;
+  }
+  const struct wlr_buffer_pass_options unsupported_options = {.color_transform = unsupported};
+  pass = fx_renderer_begin_output_buffer_pass(fixture->output, shown, &unsupported_options);
+  ok = check(pass != NULL && submit_translucent_frame(pass), "render with a profile that cannot be drawn") && ok;
+  uint8_t before[4], display[4];
+  ok = ok
+      && fixture_read_display_pixel(fixture, plain, TEST_WIDTH / 4, 2, before)
+      && fixture_read_display_pixel(fixture, shown, TEST_WIDTH / 4, 2, display)
+      && check(codes_close(display, before, 0), "the display gets the uncorrected color");
+  pass = fx_renderer_begin_output_buffer_pass(fixture->output, shown, &options);
+  ok = check(pass != NULL && fx_get_render_pass(pass)->needs_full_damage, "a profile after it draws everything") && ok;
+  ok = check(pass != NULL && submit_translucent_frame(pass), "render with the profile after it") && ok;
+
 out:
+  wlr_color_transform_unref(unsupported);
   wlr_color_transform_unref(transform);
   wlr_color_transform_unref(curves);
   wlr_color_transform_unref(table);

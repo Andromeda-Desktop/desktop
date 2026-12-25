@@ -1747,6 +1747,10 @@ namespace andromeda {
     std::unique_ptr<Ipc> m_ipc;
     std::unique_ptr<Provider> m_provider;
     std::unique_ptr<ConfigWatcher> m_configWatcher;
+    // The config files, and the color profiles they name.
+    void watchFiles();
+    // Reads a color profile again when another file took its name.
+    void refreshColorProfiles();
     // Destroyed first: ~Overview runs teardown(), which notifies m_ipc.
     std::unique_ptr<Overview> m_overview;
   };

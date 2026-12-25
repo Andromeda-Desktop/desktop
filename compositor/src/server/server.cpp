@@ -2622,11 +2622,13 @@ namespace andromeda {
       if (const std::optional<ConfigReloadResult> result = reloadConfigIfChanged()) {
         handleConfigReload(*result);
       }
+      refreshColorProfiles();
+      watchFiles();
     });
     m_configBanner = std::make_unique<ConfigBanner>(*this, m_bannerTree);
     m_fpsOverlay = std::make_unique<FpsOverlay>(*this, m_bannerTree);
     m_screenCorners = std::make_unique<ScreenCorners>(*this, m_screenCornersTree);
-    m_configWatcher->watch(configWatchPaths());
+    watchFiles();
     showConfigDiagnostics();
     m_quitConfirm = std::make_unique<QuitConfirm>(*this, m_quitConfirmTree);
     m_snapFlyout = std::make_unique<SnapFlyout>(*this, m_snapFlyoutTree);

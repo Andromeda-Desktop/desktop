@@ -405,8 +405,29 @@ namespace andromeda {
       );
     }
     showConfigDiagnostics();
-    if (m_configWatcher != nullptr) {
-      m_configWatcher->watch(configWatchPaths());
+    watchFiles();
+  }
+
+  void Server::watchFiles() {
+    if (m_configWatcher == nullptr) {
+      return;
+    }
+    std::vector<std::filesystem::path> files = configWatchPaths();
+    for (const OutputRule& rule : config().outputs) {
+      if (rule.colorProfile.starts_with('/')) {
+        files.emplace_back(rule.colorProfile);
+      }
+    }
+    m_configWatcher->watch(files);
+  }
+
+  void Server::refreshColorProfiles() {
+    bool changed = false;
+    for (const auto& output : m_outputs) {
+      changed = output->applyColorProfileConfig() || changed;
+    }
+    if (changed && m_desktopOutputManager != nullptr) {
+      m_desktopOutputManager->propertiesChanged();
     }
   }
 
