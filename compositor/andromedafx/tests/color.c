@@ -1,11 +1,16 @@
+#define _GNU_SOURCE
 #include "render/fx_renderer/effect.h"
 #include "render_fixture.h"
 #include "util/time.h"
 
-#include <wlr/interfaces/wlr_buffer.h>
 #include <drm/vgem_drm.h>
 #include <fcntl.h>
+#include <linux/udmabuf.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/resource.h>
+#include <wlr/interfaces/wlr_buffer.h>
+#include <wlr/render/gles2.h>
 #include <xf86drm.h>
 
 static bool submit_solid_frame(struct wlr_render_pass* pass, int width, int height, float red) {
@@ -1187,6 +1192,189 @@ static int test_shm_slot_pool(struct fixture* fixture) {
   }
   wlr_buffer_drop(&first->base);
   wlr_buffer_drop(&second->base);
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+#define YUV_PATCHES 8
+#define YUV_PATCH 16
+#define YUV_STRIDE 256
+
+struct yuv_test_buffer {
+  struct wlr_buffer base;
+  struct wlr_dmabuf_attributes dmabuf;
+};
+
+static void yuv_test_buffer_destroy(struct wlr_buffer* base) {
+  struct yuv_test_buffer* buffer = wl_container_of(base, buffer, base);
+  close(buffer->dmabuf.fd[0]);
+  free(buffer);
+}
+
+static bool yuv_test_buffer_get_dmabuf(struct wlr_buffer* base, struct wlr_dmabuf_attributes* attribs) {
+  struct yuv_test_buffer* buffer = wl_container_of(base, buffer, base);
+  *attribs = buffer->dmabuf;
+  return true;
+}
+
+static const struct wlr_buffer_impl yuv_test_buffer_impl = {
+    .destroy = yuv_test_buffer_destroy,
+    .get_dmabuf = yuv_test_buffer_get_dmabuf,
+};
+
+// A row of flat NV12 patches in system memory; NULL without /dev/udmabuf.
+static struct wlr_buffer* create_nv12_patches(const uint8_t codes[static YUV_PATCHES][3]) {
+  const size_t size = 4 * 4096;
+  const int dev = open("/dev/udmabuf", O_RDWR | O_CLOEXEC);
+  const int memfd = memfd_create("nv12-patches", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+  int fd = -1;
+  if (dev >= 0 && memfd >= 0 && ftruncate(memfd, size) == 0 && fcntl(memfd, F_ADD_SEALS, F_SEAL_SHRINK) == 0) {
+    uint8_t* map = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, memfd, 0);
+    if (map != MAP_FAILED) {
+      for (int y = 0; y < YUV_PATCH; y++) {
+        for (int x = 0; x < YUV_PATCHES * YUV_PATCH; x++) {
+          map[y * YUV_STRIDE + x] = codes[x / YUV_PATCH][0];
+          map[(YUV_PATCH + y / 2) * YUV_STRIDE + x] = codes[x / YUV_PATCH][1 + x % 2];
+        }
+      }
+      munmap(map, size);
+      struct udmabuf_create create = {.memfd = memfd, .flags = UDMABUF_FLAGS_CLOEXEC, .size = size};
+      fd = ioctl(dev, UDMABUF_CREATE, &create);
+    }
+  }
+  if (memfd >= 0) {
+    close(memfd);
+  }
+  if (dev >= 0) {
+    close(dev);
+  }
+  struct yuv_test_buffer* buffer = fd >= 0 ? calloc(1, sizeof(*buffer)) : NULL;
+  if (buffer == NULL) {
+    return NULL;
+  }
+  wlr_buffer_init(&buffer->base, &yuv_test_buffer_impl, YUV_PATCHES * YUV_PATCH, YUV_PATCH);
+  buffer->dmabuf = (struct wlr_dmabuf_attributes){
+      .width = YUV_PATCHES * YUV_PATCH,
+      .height = YUV_PATCH,
+      .format = DRM_FORMAT_NV12,
+      .modifier = DRM_FORMAT_MOD_LINEAR,
+      .n_planes = 2,
+      .offset = {0, YUV_PATCH * YUV_STRIDE},
+      .stride = {YUV_STRIDE, YUV_STRIDE},
+      .fd = {fd, fd, -1, -1},
+  };
+  return &buffer->base;
+}
+
+// A video frame becomes RGB with the matrix and range its client names, BT.709 and limited without a word, also when
+// the same buffer comes back with another one.
+static int test_yuv_matrices(struct fixture* fixture) {
+  static const uint8_t codes[YUV_PATCHES][3] = {{70, 110, 190}, {150, 80, 70},  {60, 200, 120},  {180, 60, 140},
+                                                {160, 150, 60}, {95, 180, 190}, {126, 128, 128}, {160, 105, 160}};
+  static const struct {
+    const char* name;
+    enum wlr_color_encoding encoding;
+    enum wlr_color_range range;
+    float kr, kb;
+  } cases[] = {
+      {"no word", WLR_COLOR_ENCODING_NONE, WLR_COLOR_RANGE_NONE, 0.2126f, 0.0722f},
+      {"BT.601", WLR_COLOR_ENCODING_BT601, WLR_COLOR_RANGE_LIMITED, 0.299f, 0.114f},
+      {"BT.2020", WLR_COLOR_ENCODING_BT2020, WLR_COLOR_RANGE_LIMITED, 0.2627f, 0.0593f},
+      {"BT.709 full", WLR_COLOR_ENCODING_BT709, WLR_COLOR_RANGE_FULL, 0.2126f, 0.0722f},
+      {"BT.601 full", WLR_COLOR_ENCODING_BT601, WLR_COLOR_RANGE_FULL, 0.299f, 0.114f},
+      {"BT.2020 full", WLR_COLOR_ENCODING_BT2020, WLR_COLOR_RANGE_FULL, 0.2627f, 0.0593f},
+      {"BT.709", WLR_COLOR_ENCODING_BT709, WLR_COLOR_RANGE_LIMITED, 0.2126f, 0.0722f},
+  };
+  const struct wlr_drm_format_set* formats = wlr_renderer_get_texture_formats(fixture->renderer, WLR_BUFFER_CAP_DMABUF);
+  struct wlr_buffer* video = formats != NULL && wlr_drm_format_set_has(formats, DRM_FORMAT_NV12, DRM_FORMAT_MOD_LINEAR)
+      ? create_nv12_patches(codes)
+      : NULL;
+  struct wlr_texture* texture = video != NULL ? wlr_texture_from_buffer(fixture->renderer, video) : NULL;
+  if (texture == NULL) {
+    fprintf(stderr, "SKIP: no linear NV12 import\n");
+    if (video != NULL) {
+      wlr_buffer_drop(video);
+    }
+    return 77;
+  }
+  struct wlr_buffer* output = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, YUV_PATCHES * YUV_PATCH, YUV_PATCH);
+  bool ok = check(output != NULL, "allocate the output");
+  for (size_t i = 0; ok && i < sizeof(cases) / sizeof(cases[0]); i++) {
+    struct wlr_render_pass* pass = wlr_renderer_begin_buffer_pass(fixture->renderer, output, NULL);
+    ok = check(pass != NULL, "begin render pass");
+    if (!ok) {
+      break;
+    }
+    wlr_render_pass_add_texture(
+        pass,
+        &(struct wlr_render_texture_options){
+            .texture = texture,
+            .dst_box = {.width = YUV_PATCHES * YUV_PATCH, .height = YUV_PATCH},
+            .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+            .color_encoding = cases[i].encoding,
+            .color_range = cases[i].range,
+        }
+    );
+    static uint8_t pixels[YUV_PATCH][YUV_PATCHES * YUV_PATCH][4];
+    ok = check(wlr_render_pass_submit(pass), "draw the frame")
+        && check(read_buffer(fixture, output, DRM_FORMAT_ABGR8888, sizeof(pixels[0]), pixels), "read the frame");
+    const bool full = cases[i].range == WLR_COLOR_RANGE_FULL;
+    const float kr = cases[i].kr, kb = cases[i].kb, kg = 1.0f - kr - kb;
+    for (int p = 0; ok && p < YUV_PATCHES; p++) {
+      const float y = full ? codes[p][0] / 255.0f : (codes[p][0] - 16.0f) / 219.0f;
+      const float cb = (codes[p][1] - 128.0f) / (full ? 255.0f : 224.0f);
+      const float cr = (codes[p][2] - 128.0f) / (full ? 255.0f : 224.0f);
+      const float r = y + 2.0f * (1.0f - kr) * cr, b = y + 2.0f * (1.0f - kb) * cb;
+      const uint8_t expected[4] = {to_u8(r), to_u8((y - kr * r - kb * b) / kg), to_u8(b), 255};
+      if (!codes_close(pixels[YUV_PATCH / 2][p * YUV_PATCH + YUV_PATCH / 2], expected, 2)) {
+        fprintf(stderr, "  %s, patch %d\n", cases[i].name, p);
+        ok = false;
+      }
+    }
+  }
+  wlr_texture_destroy(texture);
+  wlr_buffer_drop(video);
+  if (output != NULL) {
+    wlr_buffer_drop(output);
+  }
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+// wlroots draws the frames of a screen on a second GPU with its own renderer, whose calls to the EGL functions land in
+// this library's.
+static int test_wlroots_renderer_import(struct fixture* fixture) {
+  struct wlr_renderer* second = wlr_gles2_renderer_create_with_drm_fd(fixture->drm_fd);
+  struct wlr_buffer* source = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, TEST_WIDTH, TEST_HEIGHT);
+  struct wlr_texture* texture = NULL;
+  bool ok = check(second != NULL, "start wlroots' renderer")
+      && check(source != NULL, "allocate the frame")
+      && check(fill_color(fixture, source, (struct wlr_render_color){.g = 1.0f, .a = 1.0f}), "fill the frame");
+  if (ok) {
+    texture = wlr_texture_from_buffer(second, source);
+    ok = check(texture != NULL, "wlroots' renderer imports the frame");
+  }
+  if (ok) {
+    static uint8_t pixels[TEST_HEIGHT][TEST_WIDTH * 4];
+    const uint8_t green[4] = {0, 255, 0, 255};
+    ok = check(
+             wlr_texture_read_pixels(
+                 texture,
+                 &(struct wlr_texture_read_pixels_options){
+                     .data = pixels, .format = DRM_FORMAT_ABGR8888, .stride = sizeof(pixels[0])
+                 }
+             ),
+             "read the frame"
+         )
+        && check(codes_close(&pixels[TEST_HEIGHT / 2][TEST_WIDTH / 2 * 4], green, 1), "the frame keeps its colour");
+  }
+  if (texture != NULL) {
+    wlr_texture_destroy(texture);
+  }
+  if (source != NULL) {
+    wlr_buffer_drop(source);
+  }
+  if (second != NULL) {
+    wlr_renderer_destroy(second);
+  }
   return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
@@ -3720,6 +3908,16 @@ int main(int argc, char* argv[]) {
 
   if (strcmp(argv[1], "shm-slot-busy") == 0) {
     const int result = test_shm_slot_busy(&fixture);
+    fixture_finish(&fixture);
+    return result;
+  }
+  if (strcmp(argv[1], "yuv-matrices") == 0) {
+    const int result = test_yuv_matrices(&fixture);
+    fixture_finish(&fixture);
+    return result;
+  }
+  if (strcmp(argv[1], "wlroots-renderer-import") == 0) {
+    const int result = test_wlroots_renderer_import(&fixture);
     fixture_finish(&fixture);
     return result;
   }
