@@ -33,10 +33,11 @@ namespace capture {
       BottomTaken bottomTaken;
     };
 
-    // `live` names this object while it lives. `done` comes from the event loop.
+    // `live` names this object while it lives. `done` comes from the event loop. `scrolling` gets true when the page
+    // starts to scroll by itself and false when that is over, at the latest as this is destroyed.
     PageCapture(
         ShellWaylandConnection& wayland, const capture_session::PageTarget& target, Surfaces surfaces,
-        PageCapture*& live, std::function<void(PageResult)> done
+        std::function<void(bool)> scrolling, PageCapture*& live, std::function<void(PageResult)> done
     );
     ~PageCapture() override;
     PageCapture(const PageCapture&) = delete;
@@ -85,6 +86,7 @@ namespace capture {
     void perform(const std::vector<page_scroller::Action>& actions);
     void settled();
     void showScrolling();
+    void reportScrolling(bool scrolling);
     void join();
     void failed(std::string reason);
     void end(PageResult result);
@@ -96,6 +98,9 @@ namespace capture {
     Surfaces m_surfaces;
     PageCapture*& m_live;
     std::function<void(PageResult)> m_done;
+    std::function<void(bool)> m_scrolling;
+    // What m_scrolling was told last.
+    bool m_reportedScrolling = false;
     ScreencopyCapture m_capture;
     wl_output* m_output = nullptr;
     // The area within its screen.

@@ -1250,6 +1250,12 @@ ScreenshotService::grow(const capture_session::PageTarget& target, std::function
           .uiScale = m_configService.config().accessibility.uiScale,
           .bottomTaken = m_bottomTaken,
       },
+      [this](bool scrolling) {
+        m_pageScrolling = scrolling;
+        if (m_pageScrollingChanged) {
+          m_pageScrollingChanged();
+        }
+      },
       m_page, std::move(done)
   );
 }

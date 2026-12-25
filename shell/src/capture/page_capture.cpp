@@ -13,10 +13,11 @@
 namespace capture {
 
   PageCapture::PageCapture(
-      ShellWaylandConnection& wayland, const capture_session::PageTarget& target, Surfaces surfaces, PageCapture*& live,
-      std::function<void(PageResult)> done
+      ShellWaylandConnection& wayland, const capture_session::PageTarget& target, Surfaces surfaces,
+      std::function<void(bool)> scrolling, PageCapture*& live, std::function<void(PageResult)> done
   )
-      : m_wayland(wayland), m_surfaces(std::move(surfaces)), m_live(live), m_done(std::move(done)), m_capture(wayland) {
+      : m_wayland(wayland), m_surfaces(std::move(surfaces)), m_live(live), m_done(std::move(done)),
+        m_scrolling(std::move(scrolling)), m_capture(wayland) {
     m_live = this;
     for (const WaylandOutput& output : m_wayland.outputs()) {
       if (output.output != nullptr && output.connectorName == target.output) {
@@ -34,6 +35,7 @@ namespace capture {
   }
 
   PageCapture::~PageCapture() {
+    reportScrolling(false);
     if (m_fence != nullptr) {
       wl_callback_destroy(m_fence);
     }
@@ -103,7 +105,14 @@ namespace capture {
       return;
     }
     m_pageEnd = false;
+    reportScrolling(true);
     perform(m_scroller.handle(page_scroller::Started{}));
+  }
+
+  void PageCapture::reportScrolling(bool scrolling) {
+    if (std::exchange(m_reportedScrolling, scrolling) != scrolling && m_scrolling) {
+      m_scrolling(scrolling);
+    }
   }
 
   void PageCapture::perform(const std::vector<page_scroller::Action>& actions) {
@@ -117,6 +126,7 @@ namespace capture {
         m_quiet.stop();
         m_quietDue = false;
         m_wheel.reset();
+        reportScrolling(false);
         m_pageEnd = std::get<page_scroller::End>(action).reason == page_scroller::Reason::PageEnd;
       }
     }
@@ -286,6 +296,7 @@ namespace capture {
     m_step = Over{};
     m_quiet.stop();
     m_wheel.reset();
+    reportScrolling(false);
     m_capture.cancelInFlight();
     if (m_fence != nullptr) {
       wl_callback_destroy(m_fence);

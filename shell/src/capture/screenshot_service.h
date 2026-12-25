@@ -113,6 +113,9 @@ public:
   void setTextReader(picture_text::Client& reader, std::function<void(PictureTextRead)> copied);
   // Whether the session is locked: no screenshot starts then.
   void setLockedProbe(std::function<bool()> locked) { m_locked = std::move(locked); }
+  // A whole page scrolls by itself: the screen must neither dim nor lock from idleness. `changed` runs when that does.
+  [[nodiscard]] bool pageScrolling() const noexcept { return m_pageScrolling; }
+  void setPageScrollingChanged(std::function<void()> changed) { m_pageScrollingChanged = std::move(changed); }
   // What the shell's dock and bars take of a screen's lower end: the capture bar and the countdown stand above it.
   void setBottomTakenProbe(capture::BottomTaken taken) { m_bottomTaken = std::move(taken); }
   void setCornerTakenProbe(capture::CornerTakenProbe taken) { m_preview.setCornerTakenProbe(std::move(taken)); }
@@ -253,6 +256,8 @@ private:
   capture::ScreenStillPort m_stillPort;
   // The page that grows; it clears this when it goes.
   capture::PageCapture* m_page = nullptr;
+  bool m_pageScrolling = false;
+  std::function<void()> m_pageScrollingChanged;
   // After everything that its ports use: it ends its session first.
   capture::CaptureSession m_capture;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
