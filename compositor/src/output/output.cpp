@@ -62,6 +62,8 @@ extern "C" {
 #include <ctime>
 #include <drm_fourcc.h>
 #include <format>
+#include <sys/timerfd.h>
+#include <unistd.h>
 
 #ifdef TRACY_ENABLE
 #include <set>
@@ -2137,6 +2139,12 @@ namespace andromeda {
       m_mirrorSource->detachMirrorTarget();
     }
     forgetFrame();
+    if (m_lateLatchSource != nullptr) {
+      wl_event_source_remove(std::exchange(m_lateLatchSource, nullptr));
+    }
+    if (m_lateLatchFd >= 0) {
+      close(std::exchange(m_lateLatchFd, -1));
+    }
     if (m_frameRetryTimer != nullptr) {
       wl_event_source_remove(m_frameRetryTimer);
       m_frameRetryTimer = nullptr;
@@ -2384,11 +2392,84 @@ namespace andromeda {
   }
 
   void Output::onFrame(Output* self, void* /*data*/) {
-    self->m_stallProbe.frameStart();
-    self->handleFrame();
-    if (const std::optional<std::string> stall = self->m_stallProbe.frameEnd(250.0)) {
-      kLog.warn("output '{}': {}", self->m_output->name, *stall);
+    if (!self->holdForLateLatch()) {
+      self->runFrame();
     }
+  }
+
+  void Output::runFrame() {
+    m_stallProbe.frameStart();
+    handleFrame();
+    if (const std::optional<std::string> stall = m_stallProbe.frameEnd(250.0)) {
+      kLog.warn("output '{}': {}", m_output->name, *stall);
+    }
+  }
+
+  wlr_surface* Output::scannedOutSurface() const {
+    wlr_scene_buffer* buffer = m_sceneOutput != nullptr ? wlr_scene_output_direct_scanout_buffer(m_sceneOutput) : nullptr;
+    wlr_scene_surface* sceneSurface = buffer != nullptr ? wlr_scene_surface_try_from_buffer(buffer) : nullptr;
+    return sceneSurface != nullptr ? sceneSurface->surface : nullptr;
+  }
+
+  bool Output::holdForLateLatch() {
+    // ANDROMEDA_LATE_LATCH=0: never hold, for the with/without measurement.
+    static const bool kOff = [] {
+      const char* value = std::getenv("ANDROMEDA_LATE_LATCH");
+      return value != nullptr && std::string_view(value) == "0";
+    }();
+    // Only a frame that is the game's buffer alone, unrendered: a composited frame needs its own time before the vblank.
+    // m_refreshNs is 0 under variable refresh, where a frame shows as soon as it is ready.
+    wlr_surface* surface = !kOff && m_refreshNs != 0 && m_builtScanout->active ? scannedOutSurface() : nullptr;
+    const View* view = surface != nullptr ? tearingCandidate() : nullptr;
+    if (view == nullptr || View::fromSurface(wlr_surface_get_root_surface(surface)) != view) {
+      m_lateLatch.reset();
+      armLateLatch(0);
+      return false;
+    }
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    const uint64_t nowNs = static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec);
+    m_lateLatch.observe(surface, view->clientFrames(surface), nowNs, m_refreshNs);
+    const bool busy = m_frameState != FrameState::Idle || m_server->sessionLocked() || m_vrrPending || m_gammaDirty
+        || m_mirrorSource != nullptr || m_hdrTransition.pending(m_output->enabled, hdrRequested())
+        || m_server->animationsActiveFor(this) || externalRenderLocks() > 0 || tearingRequested()
+        || !outputFrameAllowed(m_server->stopping(), m_server->session());
+    armLateLatch(m_lateLatch.holdUntil(nowNs, busy ? 0 : m_lastPresentNs));
+    return m_lateLatchUntil != 0;
+  }
+
+  void Output::armLateLatch(uint64_t untilNs) {
+    if (untilNs == m_lateLatchUntil) {
+      return;
+    }
+    m_lateLatchUntil = 0;
+    if (m_lateLatchFd < 0) {
+      m_lateLatchFd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
+      m_lateLatchSource = m_lateLatchFd >= 0
+          ? wl_event_loop_add_fd(
+                wl_display_get_event_loop(m_server->display()), m_lateLatchFd, WL_EVENT_READABLE, onLateLatch, this
+            )
+          : nullptr;
+    }
+    itimerspec spec{};
+    spec.it_value.tv_sec = static_cast<time_t>(untilNs / 1'000'000'000);
+    spec.it_value.tv_nsec = static_cast<long>(untilNs % 1'000'000'000);
+    if (m_lateLatchSource != nullptr && timerfd_settime(m_lateLatchFd, TFD_TIMER_ABSTIME, &spec, nullptr) == 0) {
+      m_lateLatchUntil = untilNs;
+    }
+  }
+
+  int Output::onLateLatch(int fd, uint32_t /*mask*/, void* data) {
+    auto* self = static_cast<Output*>(data);
+    uint64_t expirations = 0;
+    // A disarm between the expiry and this call leaves nothing to read.
+    if (read(fd, &expirations, sizeof(expirations)) != sizeof(expirations) || self->m_lateLatchUntil == 0) {
+      return 0;
+    }
+    self->m_lateLatchUntil = 0;
+    ++self->m_lateLatchFrames;
+    self->runFrame();
+    return 0;
   }
 
   void Output::backgroundMapped() {
@@ -3613,6 +3694,9 @@ namespace andromeda {
           SceneCommit observation(*this, state, false, zoom);
           errno = 0;
           commitOk = wlr_output_commit_state(m_output, &state);
+          if (commitOk) {
+            m_lateLatch.committed();
+          }
           m_stallProbe.mark(StallProbe::Mark::CommitEnd);
           if (!commitOk && hasBuffer && errno == EBUSY) {
             ++m_busyStats.busy;
@@ -3822,6 +3906,7 @@ namespace andromeda {
           : 0;
       m_refreshNs = fixedRefresh ? static_cast<uint64_t>(event->refresh) : 0;
       m_lastPresentSeq = event->seq;
+      m_lateLatch.presented(m_lastPresentNs);
       timespec handled{};
       clock_gettime(CLOCK_MONOTONIC, &handled);
       m_lastPresentHandledNs = static_cast<uint64_t>(handled.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(handled.tv_nsec);

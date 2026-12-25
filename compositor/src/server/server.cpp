@@ -1082,17 +1082,19 @@ namespace andromeda {
     m_compositor = wlr_compositor_create(m_display, 5, m_renderer);
     m_shmResidencyBarrier = std::make_unique<ShmResidencyBarrier>(m_display, m_compositor);
     if (explicitSync) {
-      m_syncobjAcquireBarrier = std::make_unique<SyncobjAcquireBarrier>(m_compositor, [this](wlr_surface* surface) {
-        for (const auto& output : m_outputs) {
-          wlr_scene_buffer* buffer =
-              output->sceneOutput() != nullptr ? wlr_scene_output_direct_scanout_buffer(output->sceneOutput()) : nullptr;
-          wlr_scene_surface* sceneSurface = buffer != nullptr ? wlr_scene_surface_try_from_buffer(buffer) : nullptr;
-          if (sceneSurface != nullptr && sceneSurface->surface == surface) {
-            return true;
+      const auto showing = [this](const wlr_surface* surface) -> const Output* {
+        const auto output = std::ranges::find_if(m_outputs, [surface](const auto& candidate) {
+          return surface == candidate->scannedOutSurface();
+        });
+        return output != m_outputs.end() ? output->get() : nullptr;
+      };
+      m_syncobjAcquireBarrier = std::make_unique<SyncobjAcquireBarrier>(
+          m_compositor, [showing](wlr_surface* surface) { return showing(surface) != nullptr; },
+          [showing](wlr_surface* surface) {
+            const Output* output = showing(surface);
+            return output != nullptr && output->lateLatch().engaged();
           }
-        }
-        return false;
-      });
+      );
       m_syncobjUnmapRelease = std::make_unique<SyncobjUnmapRelease>(m_compositor);
       m_syncobjSupersededRelease = std::make_unique<SyncobjSupersededRelease>(m_compositor);
     }

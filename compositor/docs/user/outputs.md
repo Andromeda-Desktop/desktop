@@ -199,6 +199,16 @@ When it is inactive, the reason is the first condition that ruled it out:
 | `rejected`         | The display driver refused the buffer, for instance its format or modifier.                                                    |
 | `debug_damage`     | Damage highlighting is on.                                                                                                     |
 
+### Games without a frame limit
+
+A fullscreen game that draws more frames than the display shows gets its newest frame shown: Andromeda waits until about
+1.5 ms before the display refreshes and takes the frame that is newest then, instead of the one that was newest a refresh
+earlier. This works while the game is [scanned out directly](#direct-scanout) at a fixed refresh rate. Games limited to
+the refresh rate by V-Sync are shown as before. If a display does not make it in time, Andromeda leaves it more time, and
+then stops for that game. `andromeda outputs --json` reports it under `direct_scanout.late_latch`.
+
+Set `ANDROMEDA_LATE_LATCH=0` before starting Andromeda to turn this off.
+
 ### Variable refresh rate
 
 `vrr` accepts:

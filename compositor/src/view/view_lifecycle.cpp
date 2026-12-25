@@ -148,6 +148,12 @@ namespace andromeda {
     m_viewSurfaceWatches.push_back(std::move(watch));
   }
 
+  uint64_t View::clientFrames(const wlr_surface* surface) const {
+    const auto watch =
+        std::ranges::find_if(m_viewSurfaceWatches, [surface](const auto& candidate) { return candidate->surface == surface; });
+    return watch != m_viewSurfaceWatches.end() ? (*watch)->frames : 0;
+  }
+
   void View::clearViewSurfaceWatches() {
     for (const auto& watch : m_viewSurfaceWatches) {
       wl_list_remove(&watch->commit.link);
@@ -199,6 +205,9 @@ namespace andromeda {
   void View::onViewSurfaceCommit(wl_listener* listener, void* /*data*/) {
     ViewSurfaceWatch* watch;
     watch = wl_container_of(listener, watch, commit);
+    if ((watch->surface->current.committed & WLR_SURFACE_STATE_BUFFER) != 0) {
+      ++watch->frames;
+    }
     watch->view->syncContentType(watch->surface);
     // Runs after the scene's own commit handler, which registered first when the scene tree took the subsurface.
     if (watch->subsurface != nullptr) {
