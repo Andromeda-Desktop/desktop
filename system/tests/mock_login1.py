@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # logind on a test system bus: session "c1" of the caller's uid (no session by PID, so GetUser's Display finds it),
-# session "c2" of uid 4242, both active on seat0 with "c1" at its screen, and the inhibitors that argv[2] holds at each call, one "what mode uid" per line. Power,
+# session "c2" of uid 4242, both active on seat0, and the inhibitors that argv[2] holds at each call, one "what mode uid" per line. Power,
 # firmware-setup, brightness and scheduled-shutdown calls only append a line to argv[1]; nothing reboots or suspends.
 # A suspend call emits PrepareForSleep(true); scheduling or cancelling emits the ScheduledShutdown change.
 # test.Login1.Sleep(b) emits PrepareForSleep(b). When andromeda-system closes its delay inhibitor fd, argv[1].sleep
@@ -199,17 +199,15 @@ class Login1(dbus.service.FallbackObject):
                     raise dbus.exceptions.DBusException("fixture cannot read flag", name="org.freedesktop.DBus.Error.Failed")
                 return dbus.Boolean(firmware_fixture("flag", "false") == "true")
             return self.GetAll(interface)[name]
-        if path.startswith("/seat/"):
-            return dbus.Struct(("c1", dbus.ObjectPath(f"{ROOT}/session/c1")))  # ActiveSession
         if path.startswith("/user/"):
             return dbus.Struct(("c1", dbus.ObjectPath(f"{ROOT}/session/c1")))
         sid = path.rsplit("/", 1)[-1]
         if name == "User":
             uid = SESSIONS[sid]
             return dbus.Struct((dbus.UInt32(uid), dbus.ObjectPath(f"{ROOT}/user/_{uid}")))
-        if name in ("Active", "LockedHint"):
+        if name == "Active":
             return True
-        return {"Type": "wayland", "State": "active"}.get(name, "user")
+        return "user"
 
 
 dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
