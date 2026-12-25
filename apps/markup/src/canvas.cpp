@@ -148,8 +148,7 @@ namespace markup_app {
   }
 
   void Canvas::setShot(Shot* shot) {
-    finishTyping();
-    m_gesture = std::monostate{};
+    settle();
     m_selected.reset();
     m_shot = shot;
     m_painted.reset();
@@ -358,8 +357,7 @@ namespace markup_app {
   // ---- tools -------------------------------------------------------------------------------------------------------
 
   void Canvas::setTool(AnnotationTool tool) {
-    finishTyping();
-    m_gesture = std::monostate{};
+    settle();
     m_selected.reset();
     m_tool = tool;
     setCursor(tool == AnnotationTool::Text ? CursorShape::Text : CursorShape::Crosshair);
@@ -389,6 +387,7 @@ namespace markup_app {
   }
 
   void Canvas::setColor(AnnotationColor color) {
+    endGesture();
     Annotation* mark = m_selected ? m_shot->document.at(*m_selected) : nullptr;
     const AnnotationTool tool = mark != nullptr ? mark->tool : m_tool;
     (tool == AnnotationTool::Highlighter ? m_marker : m_ink) = color;
@@ -414,6 +413,7 @@ namespace markup_app {
   }
 
   void Canvas::setSize(double size, bool done) {
+    endGesture();
     Annotation* mark = m_selected ? m_shot->document.at(*m_selected) : nullptr;
     if (mark != nullptr && mark->tool != AnnotationTool::Blur) {
       if (!std::exchange(m_sizing, true) && !m_typing) {
@@ -434,8 +434,7 @@ namespace markup_app {
   bool Canvas::canRedo() const { return m_shot != nullptr && m_shot->document.canRedo(); }
 
   void Canvas::undo() {
-    finishTyping();
-    m_gesture = std::monostate{};
+    settle();
     m_selected.reset();
     if (m_shot->document.undo()) {
       changed();
@@ -443,7 +442,7 @@ namespace markup_app {
   }
 
   void Canvas::redo() {
-    finishTyping();
+    settle();
     m_selected.reset();
     if (m_shot->document.redo()) {
       changed();
@@ -451,6 +450,7 @@ namespace markup_app {
   }
 
   void Canvas::removeSelection() {
+    endGesture();
     if (!m_selected.has_value() || m_typing) {
       return;
     }
@@ -480,6 +480,11 @@ namespace markup_app {
     }
     changed();
     m_window.input().setFocus(m_input->inputArea());
+  }
+
+  void Canvas::settle() {
+    endGesture();
+    finishTyping();
   }
 
   void Canvas::finishTyping() {
@@ -779,6 +784,12 @@ namespace markup_app {
     }
   }
 
+  void Canvas::endGesture() {
+    if (!std::holds_alternative<std::monostate>(m_gesture)) {
+      release();
+    }
+  }
+
   // The button was taken away from us: what was being done does not count.
   void Canvas::cancel() {
     if (m_shot == nullptr || std::holds_alternative<std::monostate>(m_gesture)) {
@@ -831,6 +842,7 @@ namespace markup_app {
     if (by.x == 0.0 && by.y == 0.0) {
       return false;
     }
+    endGesture();
     m_shot->document.beginInteraction();
     m_shot->document.offset(*m_selected, by.x, by.y);
     m_shot->document.endInteraction();

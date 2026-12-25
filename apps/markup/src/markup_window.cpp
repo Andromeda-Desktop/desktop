@@ -163,7 +163,7 @@ namespace markup_app {
     if (!m_answer || m_shot == nullptr) {
       return;
     }
-    m_canvas.finishTyping();
+    m_canvas.settle();
     const Lost lost = lostBeside(m_shots, m_shot, m_onDisk);
     if (lost == Lost::Nothing) {
       handOver(how);
@@ -902,7 +902,7 @@ namespace markup_app {
     if (m_shot == &shot) {
       return;
     }
-    m_canvas.finishTyping();
+    m_canvas.settle();
     m_shot = &shot;
     m_window.setTitle(shot.title);
     m_canvas.setShot(&shot);

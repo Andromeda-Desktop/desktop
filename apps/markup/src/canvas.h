@@ -58,6 +58,8 @@ namespace markup_app {
     [[nodiscard]] bool typing() const noexcept { return m_typing; }
     // Before the picture is handed over.
     void finishTyping();
+    // Ends what the pointer or the keyboard is in the middle of, and keeps it.
+    void settle();
     // The look changed.
     void refresh();
     // The size of the result in picture pixels.
@@ -99,6 +101,9 @@ namespace markup_app {
     void press(const InputArea::PointerData& data);
     void motion(const InputArea::PointerData& data);
     void release();
+    // Whatever else happens to the marks while the button is down ends the drag first: it knows its mark by its place
+    // in the list.
+    void endGesture();
     void cancel();
     void drawTo(markup::AnnotationPoint point);
     void hover(double x, double y);
