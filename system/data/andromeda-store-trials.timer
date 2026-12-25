@@ -1,0 +1,12 @@
+[Unit]
+Description=Andromeda app store: apps that somebody tries for a day
+# The store starts it with a trial; without one nothing runs.
+ConditionPathExists=%S/andromeda/store/trials
+
+[Timer]
+OnActiveSec=15min
+OnUnitInactiveSec=1h
+Unit=andromeda-store.service
+
+[Install]
+WantedBy=timers.target

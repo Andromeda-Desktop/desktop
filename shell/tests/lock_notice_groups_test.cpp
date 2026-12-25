@@ -42,6 +42,13 @@ int main() {
   TEST_CHECK(named.size() == 1 && named[0].app == notificationDisplayAppName(technical.notification));
   TEST_CHECK(named[0].app != "com.example.chat_client");
 
+  // An ended timer has its own card on the lock screen; an app cannot leave the list with the same category.
+  auto alarm = entry("Timer", std::nullopt, 1, false);
+  alarm.notification.category = std::string(kAlarmCategory);
+  TEST_CHECK(groupUnseenNotices({alarm}).size() == 1);
+  alarm.notification.origin = NotificationOrigin::Internal;
+  TEST_CHECK(groupUnseenNotices({alarm}).empty());
+
   TEST_CHECK(groupUnseenNotices({}).empty());
   return 0;
 }

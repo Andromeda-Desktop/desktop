@@ -7,6 +7,8 @@ pub mod bus;
 pub mod crash;
 pub mod ipc;
 pub mod logged;
+#[cfg(feature = "network")]
+pub mod network;
 #[cfg(feature = "notify")]
 pub mod notify;
 

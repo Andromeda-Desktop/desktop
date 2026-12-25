@@ -1,5 +1,6 @@
 #include "shell/settings/settings_registry_internal.h"
 #include "shell/desktop_layout/desktop_layout.h"
+#include "config/dock_panel.h"
 #include "config/app_icon_settings.h"
 #include "config/config_service.h"
 
@@ -388,6 +389,11 @@ namespace settings {
     }
   }
 
+  namespace {
+    // The Position row's extra choice, saved as `place`.
+    constexpr std::string_view kInPanel = "panel";
+  } // namespace
+
   void registry_detail::add_dock_settings(RegistryContext& ctx) {
     using i18n::tr;
     const auto& cfg = ctx.cfg;
@@ -411,10 +417,27 @@ namespace settings {
         return current.dock;
       };
 
+      // In the panel the dock has the panel's size, hiding and marks: what sets those on its own row steps aside.
+      const auto onOwnRow = [&entries, currentDock] {
+        SettingVisibility shownBefore = std::move(entries.back().visibleWhen);
+        entries.back().visibleWhen = [currentDock, shownBefore = std::move(shownBefore)](const Config& current) {
+          return dock_panel::barShowing(currentDock(current), current.bars) == nullptr
+              && (!shownBefore || shownBefore(current));
+        };
+      };
+
       auto dockRows = generateSchemaEntries(noctalia::config::schema::dockSchema(), dock, root);
+      for (auto& row : dockRows) {
+        if (row.path.back() == "show_stacks") {
+          row.visibleWhen = [currentDock](const Config& current) {
+            return dock_panel::barShowing(currentDock(current), current.bars) == nullptr;
+          };
+        }
+      }
       appendRow(entries, dockRows, "enabled");
       appendRow(entries, dockRows, "active_monitor_only");
       appendRow(entries, dockRows, "hide");
+      onOwnRow();
       appendGroup(entries, dockRows, "behavior");
       {
         SelectSetting indicator{
@@ -436,8 +459,10 @@ namespace settings {
             "running dots indicator bar open apps"
         ));
         entries.back().linkedPaths = {barPath};
+        onOwnRow();
       }
       appendRow(entries, dockRows, "launcher_position");
+      onOwnRow();
       const SettingVisibility dockLauncherEnabled = [currentDock](const Config& current) {
         const auto effective = currentDock(current);
         return effective.launcherPosition == DockLauncherPosition::Start
@@ -445,7 +470,33 @@ namespace settings {
       };
       appendRow(entries, dockRows, "launcher_icon");
       entries.back().visibleWhen = dockLauncherEnabled;
+      onOwnRow();
       appendRow(entries, dockRows, "position");
+      {
+        auto& row = entries.back();
+        auto& select = std::get<SelectSetting>(row.control);
+        const bool inPanel = dock_panel::barShowing(dock, cfg.bars) != nullptr;
+        if (inPanel || std::ranges::any_of(cfg.bars, dock_panel::canHold)) {
+          select.options.insert(
+              select.options.begin(), {.value = std::string(kInPanel), .label = tr("settings.options.dock-place.panel")}
+          );
+        }
+        if (inPanel) {
+          select.selectedValue = kInPanel;
+        }
+        const auto placePath = path("place");
+        select.groupedCommit = [placePath](std::string_view value, const std::vector<std::string>& edgePath) {
+          std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> writes;
+          if (value == kInPanel) {
+            writes.emplace_back(placePath, std::string(enumToKey(kDockPlaces, DockPlace::Panel)));
+          } else {
+            writes.emplace_back(edgePath, std::string(value));
+            writes.emplace_back(placePath, std::string(enumToKey(kDockPlaces, DockPlace::Edge)));
+          }
+          return writes;
+        };
+        row.linkedPaths = {placePath};
+      }
       // The global row writes the theme value; a monitor override keeps its own icon_size.
       namespace schema = noctalia::config::schema;
       const auto themeOrMonitor = [&](std::string_view themeKey, std::string monitorKey) {
@@ -460,8 +511,11 @@ namespace settings {
                        : themeSlider("dock.icon", Tokens::componentDockIcon),
           "apps"
       ));
+      onOwnRow();
       appendRow(entries, dockRows, "magnification");
+      onOwnRow();
       appendRow(entries, dockRows, "magnification_scale");
+      onOwnRow();
     };
 
     addDockSettings(cfg.dock, {"dock"}, std::nullopt);
