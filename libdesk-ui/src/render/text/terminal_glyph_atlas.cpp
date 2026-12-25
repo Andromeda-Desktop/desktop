@@ -97,6 +97,17 @@ namespace {
 
 } // namespace
 
+// Fonts in fontconfig's order of preference, without those that add no character to the ones before them.
+struct TerminalGlyphAtlas::Fallbacks {
+  Pattern pattern;
+  FcFontSet* fonts = nullptr;
+  ~Fallbacks() {
+    if (fonts != nullptr) {
+      FcFontSetDestroy(fonts);
+    }
+  }
+};
+
 TerminalGlyphAtlas::TerminalGlyphAtlas() : m_library(std::make_unique<Library>()) {
   FT_Init_FreeType(&m_library->ft);
 }
@@ -223,17 +234,6 @@ TerminalGlyphAtlas::FontFace* TerminalGlyphAtlas::faceFor(Face face) {
   }
   return primary;
 }
-
-// Fonts in fontconfig's order of preference, without those that add no character to the ones before them.
-struct TerminalGlyphAtlas::Fallbacks {
-  Pattern pattern;
-  FcFontSet* fonts = nullptr;
-  ~Fallbacks() {
-    if (fonts != nullptr) {
-      FcFontSetDestroy(fonts);
-    }
-  }
-};
 
 TerminalGlyphAtlas::FontFace* TerminalGlyphAtlas::fallbackFor(Face face, char32_t codepoint, bool color) {
   auto& fallbacks = m_fallbacks[static_cast<int>(face)][color ? 1 : 0];
