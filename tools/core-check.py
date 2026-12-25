@@ -47,10 +47,10 @@ RULES = {
                 "through MainLoopWorker (core/main_loop_worker.h); a binary without either through protocol/event_fd.h "
                 "(AR3)", CPP_DIRS, CPP, r"\beventfd\s*\(", ()),
     "event-loop": ("a process without its own loop runs on libdesk-ui PollLoop: GLib work through GlibSource, an fd "
-                   "through FdWatch, a timer through Timer; no GMainLoop, epoll or timerfd loop of its own (AR3)",
-                   CPP_DIRS, CPP,
+                   "through FdWatch, a timer through Timer; no GMainLoop, epoll or timerfd loop of its own (AR3); "
+                   "hang_watch is the thread that looks at a loop that stands still", CPP_DIRS, CPP,
                    r"\bg_main_loop_(?:new|run)\s*\(|\bg_main_context_iteration\s*\(|\bepoll_create1?\s*\(|"
-                   r"\btimerfd_create\s*\(", ()),
+                   r"\btimerfd_create\s*\(", ("compositor/src/server/hang_watch.cpp",)),
     "clipboard-wait": ("clipboard file I/O runs as SharedWorker jobs; only the destructor drain waits (AR3 C9)",
                        ("shell/src/clipboard/",), CPP, r"\.wait(_for|_until)?\(", ()),
     "schedule-frame": ("redraws go through the Output frame owner (C8)", ("compositor/src/",), CPP,
@@ -87,10 +87,12 @@ RULES = {
                      ("libdesk-ui/src/core/sys/sys_posix.cpp", "compositor/src/core/process.cpp",
                       "portal/src/dbus/request.cpp")),
     "raw-spawn": ("child processes via libdesk-system process; owners in binaries without it: compositor core/process "
-                  "(forkChild, spawnProgram), portable libdesk-ui code core/sys, portal AsyncProcess, indexer Extractor "
-                  "(C12)", CPP_DIRS, CPP, r"\b(v?fork|posix_spawnp?)\s*\(",
+                  "(forkChild, spawnProgram), portable libdesk-ui code core/sys, portal AsyncProcess, indexer Extractor; "
+                  "stall_probe's test vfork is a wait in the kernel, not a program (C12)", CPP_DIRS, CPP,
+                  r"\b(v?fork|posix_spawnp?)\s*\(",
                   ("libdesk-system/src/core/process/", "compositor/src/core/process.cpp", "libdesk-ui/src/core/sys/",
-                   "portal/src/dbus/request.cpp", "indexer/src/extractor.cpp")),
+                   "portal/src/dbus/request.cpp", "indexer/src/extractor.cpp",
+                   "compositor/src/output/stall_probe.cpp")),
     "exit-poll": ("child exit by pidfd in libdesk-system process; the compositor reaps in core/process (C12)", CPP_DIRS,
                   CPP, r"\bWNOHANG\b", ("libdesk-system/src/core/process/", "compositor/src/core/process.cpp")),
     "toml-include": ("toml++ through protocol/toml.h (its warning pragmas)", ("compositor/src/", "shell/src/", "libdesk-",
