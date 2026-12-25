@@ -2,6 +2,7 @@
 
 #include "config/config_service.h"
 #include "i18n/i18n.h"
+#include "shell/desktop/cards/card_samples.h"
 #include "shell/panel/panel_manager.h"
 #include "system/location_service.h"
 #include "system/weather_service.h"
@@ -72,6 +73,14 @@ namespace desktop_cards {
 
   WeatherInput WeatherCard::facts() const {
     const std::string format = m_config != nullptr ? m_config->config().shell.timeFormat : std::string{};
+    if (sampled()) {
+      return {
+          .placeConfigured = true,
+          .snapshot = &sample::weather(),
+          .hour24 = format.empty() || formatIs24Hour(format),
+          .now = sample::now(),
+      };
+    }
     return {
         .enabled = m_weather.enabled(),
         .placeConfigured = m_weather.locationConfigured(),
@@ -88,7 +97,7 @@ namespace desktop_cards {
 
   bool WeatherCard::sync() {
     // A new attempt clears the error before it has an answer; the last answer stands until then.
-    if (!m_weather.loading()) {
+    if (!sampled() && !m_weather.loading()) {
       m_fetchFailed = !m_weather.error().empty();
     }
     WeatherCardData card = weatherCard(facts(), size());

@@ -3,6 +3,7 @@
 #include "config/config_service.h"
 #include "i18n/i18n.h"
 #include "shell/desktop/cards/card_color.h"
+#include "shell/desktop/cards/card_samples.h"
 #include "shell/panel/panel_manager.h"
 #include "time/time_format.h"
 #include "ui/builders.h"
@@ -126,6 +127,14 @@ namespace desktop_cards {
     DayInput input;
     input.now = std::chrono::system_clock::now();
     input.firstDayOfWeek = localeFirstDayOfWeek();
+    if (sampled()) {
+      input.now = sample::now();
+      input.enabled = true;
+      input.accounts = {DayAccount{.failed = false, .lastSynced = input.now, .reason = {}}};
+      input.loaded = true;
+      input.events = sample::events();
+      return input;
+    }
     if (m_calendar == nullptr || m_config == nullptr) {
       return input;
     }

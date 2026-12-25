@@ -4,6 +4,7 @@
 #include "dbus/link/link_phone_state.h"
 #include "i18n/i18n.h"
 #include "shell/desktop/cards/card_color.h"
+#include "shell/desktop/cards/card_samples.h"
 #include "shell/panel/panel_manager.h"
 #include "system/battery_warning_monitor.h"
 #include "time/time_format.h"
@@ -102,6 +103,9 @@ namespace desktop_cards {
   }
 
   BatteryInput BatteryCard::facts() const {
+    if (sampled()) {
+      return sample::battery();
+    }
     BatteryInput input;
     input.now = std::chrono::system_clock::now();
     input.history = m_history;
@@ -168,7 +172,7 @@ namespace desktop_cards {
 
   // Asks again when the level or the charging state changes, and each hour as the curve moves on.
   void BatteryCard::fetchHistory() {
-    if (size() != WidgetSize::Large || m_services.upower == nullptr) {
+    if (sampled() || size() != WidgetSize::Large || m_services.upower == nullptr) {
       return;
     }
     const UPowerDeviceInfo* system = m_services.upower->defaultSystemBattery();

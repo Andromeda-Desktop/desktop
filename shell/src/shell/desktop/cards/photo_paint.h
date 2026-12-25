@@ -23,4 +23,15 @@ namespace desktop_cards {
   // Draws the empty Photo card's dashed rounded frame.
   [[nodiscard]] Raster paintPhotoDashedFrame(desktop_widgets::WidgetSize size, float pixelsPerUnit);
 
+  // A white dashed rounded rect, `inset` in from a width x height box.
+  struct DashedFrame {
+    float width = 0.0F;
+    float height = 0.0F;
+    float inset = 0.0F;
+    float radius = 0.0F;
+    float stroke = 0.0F;
+    float alpha = 1.0F;
+  };
+  [[nodiscard]] Raster paintDashedFrame(const DashedFrame& frame, float pixelsPerUnit);
+
 } // namespace desktop_cards

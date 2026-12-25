@@ -42,6 +42,9 @@ public:
   front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, const ClockFaces& faces) = 0;
 };
 
+// The mask kept in `maskFile` with its picture; nullopt while there is none. Reads the disk.
+[[nodiscard]] std::optional<DepthMask> readDepthMask(const std::filesystem::path& maskFile);
+
 // The wallpaper's cached mask cut to one surface's clock box off the UI thread. It never makes a mask (WallpaperDepth
 // does).
 class ClockDepth final : public ClockFront {

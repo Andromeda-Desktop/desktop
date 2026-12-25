@@ -4,6 +4,7 @@
 #include "core/blocking_pool.h"
 #include "core/input/keybind_matcher.h"
 #include "core/ui_phase.h"
+#include "shell/desktop/cards/card_samples.h"
 #include "render/core/renderer.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
@@ -266,7 +267,7 @@ bool DesktopGlassClock::hour24() const {
 }
 
 ClockState DesktopGlassClock::stateNow() const {
-  return stateAt(m_settings, std::chrono::system_clock::now(), hour24());
+  return stateAt(m_settings, m_sample ? desktop_cards::sample::now() : std::chrono::system_clock::now(), hour24());
 }
 
 void DesktopGlassClock::setPlace(float screenWidth, float screenHeight, const desktop_widgets::WidgetBox& box) {
@@ -414,7 +415,7 @@ void DesktopGlassClock::draw(Renderer& renderer, const Frame& frame) {
 
 void DesktopGlassClock::schedule() {
   m_timer.stop();
-  if (m_visible) {
+  if (m_visible && !m_sample) {
     // Just past the minute, so the time read then is the new one.
     m_timer.start(
         desktop_clock::untilNextMinute(std::chrono::system_clock::now()) + std::chrono::milliseconds(20),

@@ -32,6 +32,8 @@ public:
   void create() override;
   void layout(Renderer& renderer) override;
   void setShown(bool shown) override;
+  // A gallery preview: the clock shows the gallery's sample time and keeps no timer.
+  void showSample() noexcept { m_sample = true; }
 
   // The logical size of its output, and its box on it.
   void setPlace(float screenWidth, float screenHeight, const desktop_widgets::WidgetBox& box);
@@ -75,6 +77,7 @@ private:
   void updateHalo(bool animate = false);
   void open();
 
+  bool m_sample = false;
   const desktop_clock::Settings m_settings;
   const ConfigService* m_config = nullptr;
 

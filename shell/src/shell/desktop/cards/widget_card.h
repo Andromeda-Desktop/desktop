@@ -60,9 +60,12 @@ namespace desktop_cards {
     );
 
     [[nodiscard]] desktop_widgets::WidgetSize size() const noexcept { return m_size; }
+    // A gallery preview: the card shows card_samples, not what its services know. Before create().
+    void showSample() noexcept { m_sample = true; }
 
   protected:
     explicit WidgetCard(desktop_widgets::WidgetSize size);
+    [[nodiscard]] bool sampled() const noexcept { return m_sample; }
 
     // Creates the card's nodes under `content`, once.
     virtual void build(Node& content) = 0;
@@ -162,6 +165,7 @@ namespace desktop_cards {
     // Text grows with the text size setting up to L: the grid box does not grow with it.
     float m_textFit = 1.0F;
     bool m_shown = true;
+    bool m_sample = false;
     Timer m_timer;
     Renderer* m_renderer = nullptr;
 

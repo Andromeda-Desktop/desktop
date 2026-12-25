@@ -2,10 +2,9 @@
 
 #include "config/config_types.h"
 #include "shell/desktop/desktop_widget_services.h"
-#include "shell/desktop/editor/desktop_widgets_editor_types.h"
+#include "shell/desktop/edit/widget_edit_overlay.h"
 #include "shell/desktop/wallpaper_mask.h"
 #include "shell/desktop/widget_layout.h"
-#include "ui/dialogs/layer_popup_host.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -15,7 +14,6 @@
 #include <vector>
 
 class CompositorPlatform;
-class DesktopWidgetsEditor;
 class DesktopWidgetsHost;
 class LockscreenWidgetsController;
 class IpcService;
@@ -23,6 +21,7 @@ class RenderContext;
 class WaylandConnection;
 struct KeyboardEvent;
 struct PointerEvent;
+struct WaylandOutput;
 struct wl_output;
 
 struct DesktopWidgetsControllerServices {
@@ -78,8 +77,8 @@ public:
   [[nodiscard]] bool isEffectivelyVisible() const noexcept;
 
   [[nodiscard]] bool isEditing() const noexcept;
-  [[nodiscard]] std::optional<LayerPopupParentContext> popupParentContextForSurface(Surface* surface) const;
-  [[nodiscard]] std::optional<LayerPopupParentContext> fallbackPopupParentContext() const;
+  // Locking ends edit mode, and it cannot be entered until the session is unlocked.
+  void setSessionLocked(bool locked);
   bool onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
   bool dropFilesAt(wl_output* output, float x, float y, const std::vector<std::filesystem::path>& paths);
@@ -87,8 +86,8 @@ public:
 private:
   void loadFromConfig();
   // Saves the layout when it differs from what was last read or saved. Without `userEdit` only a layout the
-  // overrides already hold is written.
-  void saveLayout(bool userEdit, const DesktopWidgetsGridState& grid);
+  // overrides already hold is written. False when it could not be written.
+  bool saveLayout(bool userEdit, const DesktopWidgetsGridState& grid);
   // Lays the widgets out again on the current screens, once, on the next main loop turn.
   void scheduleRelayout();
   void relayout();
@@ -97,9 +96,9 @@ private:
   // bar and dock made theirs.
   void requestWorkAreas();
   void askWorkAreas(std::uint32_t outputName);
-  // Puts the editor's changes into the layout.
-  void applyEdits(std::vector<DesktopWidgetState>& widgets);
-  void finishEdit(DesktopWidgetsEditorSnapshot result);
+  // The part of the output no bar or dock takes; nullopt until the compositor has said.
+  [[nodiscard]] std::optional<desktop_widgets::WidgetBox> workAreaOf(const WaylandOutput& output) const;
+  [[nodiscard]] std::vector<WidgetEditOverlay::Screen> editScreens() const;
   void writeWidgetSetting(const std::string& id, const std::string& key, WidgetSettingValue value);
   void applyVisibility();
   void handleConfigReload();
@@ -122,10 +121,8 @@ private:
   // The desktop section as the config last held it, and as it was last read into the layout or handed to a save.
   DesktopWidgetsConfig m_configSeen;
   DesktopWidgetsConfig m_requested;
-  // What the open editor was last given, to tell its changes apart.
-  std::vector<DesktopWidgetState> m_editorBase;
-  bool m_userEdited = false;
   bool m_loaded = false;
+  bool m_sessionLocked = false;
   bool m_relayoutPending = false;
   float m_uiScale = 1.0F;
   // Outputs (registry names) whose work area was asked for, and those it is in for: only these are laid out.
@@ -141,5 +138,6 @@ private:
   std::function<void()> m_onEnterEdit;
   std::function<void()> m_onExitEdit;
   std::unique_ptr<DesktopWidgetsHost> m_host;
-  std::unique_ptr<DesktopWidgetsEditor> m_editor;
+  // Edit mode's surfaces; it uses the layout and the host above, and goes first.
+  std::unique_ptr<WidgetEditOverlay> m_overlay;
 };

@@ -446,6 +446,7 @@ void Application::initLockScreenAndSession() {
           m_screenRecorder->screenLocked();
         }
         m_lockscreenWidgetsController.onLockStateChanged();
+        m_desktopWidgetsController.setSessionLocked(true);
         m_idleManager.setSessionLocked(true);
         syncAppIdleInhibit();
         m_panelManager.endClosingPanels();
@@ -466,6 +467,7 @@ void Application::initLockScreenAndSession() {
       [this] {
         m_idleGraceOverlay.hide();
         m_lockscreenWidgetsController.onLockStateChanged();
+        m_desktopWidgetsController.setSessionLocked(false);
         m_idleManager.setSessionLocked(false);
         syncAppIdleInhibit();
         if (m_shelf) m_shelf->lock(false);
@@ -491,6 +493,7 @@ void Application::initLockScreenAndSession() {
       [this] {
         m_idleGraceOverlay.hide();
         m_lockscreenWidgetsController.onLockStateChanged();
+        m_desktopWidgetsController.setSessionLocked(m_lockScreen.isActive());
         syncLockStreamPause();
         m_lockBeforeSleep.onLockEnded();
         requestAllSurfacesRedraw();
@@ -1740,19 +1743,8 @@ void Application::initBarDockAndLayout() {
   });
 
   m_layerPopupHosts.registerHost(
-      [this](Surface* surface) {
-        if (auto context = m_lockscreenWidgetsController.popupParentContextForSurface(surface); context.has_value()) {
-          return context;
-        }
-        return m_desktopWidgetsController.popupParentContextForSurface(surface);
-      },
-      {}, {},
-      [this] {
-        if (auto context = m_lockscreenWidgetsController.fallbackPopupParentContext(); context.has_value()) {
-          return context;
-        }
-        return m_desktopWidgetsController.fallbackPopupParentContext();
-      }
+      [this](Surface* surface) { return m_lockscreenWidgetsController.popupParentContextForSurface(surface); }, {}, {},
+      [this] { return m_lockscreenWidgetsController.fallbackPopupParentContext(); }
   );
   m_layerPopupHosts.registerHost(
       [this](Surface* surface) { return m_panelManager.popupParentContextForSurface(surface); },
@@ -1861,6 +1853,7 @@ void Application::initWidgetControllersAndCallbacks() {
         return m_desktopWidgetsController.dropFilesAt(output, x, y, paths);
       }
   );
+  m_desktopIcons.setEditWidgetsHandler([this] { m_desktopWidgetsController.enterEdit(); });
   if (DesktopFileOps* ops = m_desktopIcons.fileOps(); ops != nullptr) {
     ops->setOnProgress([this] { syncLiveActivity(); });
     ops->setOnError([this](DesktopFileOps::Kind, const std::string& message) {

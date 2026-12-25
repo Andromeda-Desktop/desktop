@@ -90,6 +90,7 @@ namespace {
     Copy,
     Properties,
     DeletePermanently,
+    EditWidgets,
     OpenWithFirst = 100, // + index into the app list of the menu
     AlwaysFirst = 200,   // + the same index, in the "Always Open With" submenu
   };
@@ -1770,6 +1771,9 @@ void DesktopIcons::openDesktopMenu(float x, float y) {
       {.id = ChangeWallpaper, .label = i18n::tr("desktop-icons.change-wallpaper")},
       {.id = DesktopSettings, .label = i18n::tr("desktop-icons.settings")},
   };
+  if (m_editWidgets && m_config->config().desktopWidgets.enabled) {
+    entries.insert(entries.end() - 1, {.id = EditWidgets, .label = i18n::tr("desktop-icons.edit-widgets")});
+  }
   if (m_menu == nullptr) {
     m_menu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
   }
@@ -1807,6 +1811,9 @@ void DesktopIcons::openDesktopMenu(float x, float y) {
       break;
     case DesktopSettings:
       PanelManager::instance().openSettingsWindow("desktop", true);
+      break;
+    case EditWidgets:
+      m_editWidgets();
       break;
     case IconSmall:
     case IconMedium:

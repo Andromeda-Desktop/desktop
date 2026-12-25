@@ -11,9 +11,7 @@
 #include "shell/desktop/clock_model.h"
 #include "shell/desktop/desktop_widget_layout.h"
 #include "shell/desktop/desktop_widgets_host.h"
-#include "shell/desktop/editor/desktop_widgets_editor.h"
 #include "shell/desktop/glass_clock_widget.h"
-#include "shell/desktop/widget_editor_adapter.h"
 #include "shell/lockscreen/lockscreen_widgets_controller.h"
 #include "time/time_format.h"
 #include "wayland/wayland_connection.h"
@@ -96,10 +94,26 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
   m_host->setWidgetSettingWriter([this](const std::string& id, const std::string& key, WidgetSettingValue value) {
     writeWidgetSetting(id, key, std::move(value));
   });
-  m_editor = std::make_unique<DesktopWidgetsEditor>(DesktopWidgetsEditorProfile::desktop());
-  m_editor->initialize(services.widgets);
-  m_editor->setExitRequestedCallback([this] { exitEdit(); });
-  m_editor->setSettleCallback([this](std::vector<DesktopWidgetState>& widgets) { applyEdits(widgets); });
+  if (m_renderContext != nullptr) {
+    m_overlay = std::make_unique<WidgetEditOverlay>(
+        WidgetEditOverlay::Services{
+            .wayland = *m_wayland,
+            .renderContext = *m_renderContext,
+            .config = m_config,
+            .wallpaper = services.widgets.wallpaper,
+            .host = *m_host,
+            .layout = m_layout,
+        },
+        WidgetEditOverlay::Actions{
+            .save = [this] { return saveLayout(true, m_requested.grid); },
+            .ended = [this] {
+              if (m_onExitEdit) {
+                m_onExitEdit();
+              }
+            },
+        }
+    );
+  }
   m_uiScale = uiScale();
   m_layout.setFootprint([this](
                             GridWidgetState& widget, const desktop_widgets::LayoutScreen& screen,
@@ -191,7 +205,7 @@ bool DesktopWidgetsController::isEffectivelyVisible() const noexcept {
   if (!m_initialized) {
     return false;
   }
-  return runtimeWantsVisible() && !m_displaySuppressed && !isEditing();
+  return runtimeWantsVisible() && !m_displaySuppressed;
 }
 
 void DesktopWidgetsController::setWallpaperMask(
@@ -270,8 +284,14 @@ void DesktopWidgetsController::onOutputChange() {
   }
   pruneWallpaperMasks();
   if (isEditing()) {
-    m_editor->onOutputChange();
-  } else if (m_host != nullptr) {
+    // Told before the layout drops them: a drag goes back from where it started.
+    for (const auto& screen : std::vector(m_layout.screens().begin(), m_layout.screens().end())) {
+      if (desktop_widgets::findOutputByKey(*m_wayland, screen.key) == nullptr) {
+        m_overlay->screenRemoved(screen.key);
+      }
+    }
+  }
+  if (m_host != nullptr) {
     m_host->onOutputChange();
   }
   requestWorkAreas();
@@ -279,63 +299,45 @@ void DesktopWidgetsController::onOutputChange() {
 }
 
 void DesktopWidgetsController::onSecondTick() {
-  if (!m_initialized) {
+  if (!m_initialized || m_host == nullptr) {
     return;
   }
-  if (isEditing()) {
-    m_editor->onSecondTick();
-  } else if (m_host != nullptr) {
-    m_host->onSecondTick();
-  }
+  m_host->onSecondTick();
 }
 
 bool DesktopWidgetsController::wantsSecondTicks() const {
-  if (!m_initialized) {
-    return false;
-  }
-  // The editor owns the surfaces while it is open, and it mirrors the live
-  // widget values, so keep second precision for its duration.
-  if (isEditing()) {
-    return true;
-  }
-  return m_host != nullptr && m_host->wantsSecondTicks();
+  return m_initialized && m_host != nullptr && m_host->wantsSecondTicks();
 }
 
 void DesktopWidgetsController::requestUpdate() {
-  if (!m_initialized) {
+  if (!m_initialized || m_host == nullptr) {
     return;
   }
-  if (isEditing()) {
-    m_editor->requestUpdate();
-  } else if (m_host != nullptr) {
-    m_host->requestUpdate();
-  }
+  m_host->requestUpdate();
 }
 
 void DesktopWidgetsController::requestLayout() {
-  if (!m_initialized) {
+  if (!m_initialized || m_host == nullptr) {
     return;
   }
+  m_host->requestLayout();
   if (isEditing()) {
-    m_editor->requestLayout();
-  } else if (m_host != nullptr) {
-    m_host->requestLayout();
+    m_overlay->requestLayout();
   }
 }
 
 void DesktopWidgetsController::requestRedraw() {
-  if (!m_initialized) {
+  if (!m_initialized || m_host == nullptr) {
     return;
   }
+  m_host->requestRedraw();
   if (isEditing()) {
-    m_editor->requestRedraw();
-  } else if (m_host != nullptr) {
-    m_host->requestRedraw();
+    m_overlay->requestLayout();
   }
 }
 
 void DesktopWidgetsController::enterEdit() {
-  if (!m_initialized || m_editor == nullptr || m_host == nullptr || isEditing()) {
+  if (!m_initialized || m_overlay == nullptr || m_host == nullptr || m_sessionLocked || isEditing()) {
     return;
   }
   if (m_lockscreenWidgets != nullptr && m_lockscreenWidgets->isEditing()) {
@@ -344,62 +346,27 @@ void DesktopWidgetsController::enterEdit() {
   if (m_config != nullptr && !m_config->config().desktopWidgets.enabled) {
     return;
   }
-  if (m_layout.readOnly()) {
-    kLayoutLog.warn("the widget layout was made by a newer version and cannot be edited");
-    return;
+  // Editing needs them on screen.
+  if (m_runtimeVisibility == RuntimeVisibility::ForceHidden) {
+    setRuntimeVisibility(RuntimeVisibility::FollowConfig);
   }
+  m_overlay->enter(editScreens());
   if (m_onEnterEdit) {
     m_onEnterEdit();
   }
-  m_editorBase = desktop_widgets::editorWidgets(m_layout);
-  m_userEdited = false;
-  // Open the editor before tearing down host widgets so the PipeWire spectrum
-  // listener hand-off does not briefly drop to zero listeners (which resets the
-  // stream and leaves a new editor instance with empty spectrum values).
-  m_editor->open(
-      DesktopWidgetsEditorSnapshot{
-          .enabled = m_requested.enabled,
-          .schemaVersion = kDesktopWidgetsSchemaVersion,
-          .grid = m_requested.grid,
-          .widgets = m_editorBase,
-      }
-  );
-  m_host->hide();
 }
 
 void DesktopWidgetsController::exitEdit() {
-  if (!isEditing() || m_editor == nullptr) {
-    return;
-  }
-
-  // Shown before the editor goes, for the same spectrum listener hand-off.
-  m_host->show(m_layout.shown());
-  finishEdit(m_editor->close());
-  applyVisibility();
-  if (m_onExitEdit) {
-    m_onExitEdit();
+  if (isEditing()) {
+    m_overlay->done();
   }
 }
 
-void DesktopWidgetsController::applyEdits(std::vector<DesktopWidgetState>& widgets) {
-  for (auto& widget : widgets) {
-    normalizeDesktopWidgetSettings(widget);
+void DesktopWidgetsController::setSessionLocked(bool locked) {
+  m_sessionLocked = locked;
+  if (locked && isEditing()) {
+    m_overlay->locked();
   }
-  if (desktop_widgets::applyEditorWidgets(m_layout, m_editorBase, widgets)) {
-    m_userEdited = true;
-  }
-}
-
-void DesktopWidgetsController::finishEdit(DesktopWidgetsEditorSnapshot result) {
-  applyEdits(result.widgets);
-  saveLayout(m_userEdited || !(result.grid == m_requested.grid), result.grid);
-  m_userEdited = false;
-  m_editorBase.clear();
-  if (m_host != nullptr) {
-    m_host->rebuild(m_layout.shown());
-  }
-  // Screens may have changed while the editor held the layout.
-  scheduleRelayout();
 }
 
 void DesktopWidgetsController::toggleEdit() {
@@ -420,9 +387,8 @@ void DesktopWidgetsController::setOnExitEditCallback(std::function<void()> callb
 
 void DesktopWidgetsController::suppressDisplay() {
   m_displaySuppressed = true;
-  if (isEditing()) {
-    exitEdit();
-  } else if (m_host != nullptr) {
+  exitEdit();
+  if (m_host != nullptr) {
     m_host->hide();
   }
 }
@@ -432,22 +398,7 @@ void DesktopWidgetsController::unsuppressDisplay() {
   applyVisibility();
 }
 
-bool DesktopWidgetsController::isEditing() const noexcept { return m_editor != nullptr && m_editor->isOpen(); }
-
-std::optional<LayerPopupParentContext>
-DesktopWidgetsController::popupParentContextForSurface(Surface* surface) const {
-  if (!isEditing() || m_editor == nullptr) {
-    return std::nullopt;
-  }
-  return m_editor->popupParentContextForSurface(surface);
-}
-
-std::optional<LayerPopupParentContext> DesktopWidgetsController::fallbackPopupParentContext() const {
-  if (!isEditing() || m_editor == nullptr) {
-    return std::nullopt;
-  }
-  return m_editor->fallbackPopupParentContext();
-}
+bool DesktopWidgetsController::isEditing() const noexcept { return m_overlay != nullptr && m_overlay->isOpen(); }
 
 void DesktopWidgetsController::writeWidgetSetting(
     const std::string& id, const std::string& key, WidgetSettingValue value
@@ -464,8 +415,11 @@ void DesktopWidgetsController::writeWidgetSetting(
   settings.insert_or_assign(key, std::move(value));
   if (m_layout.update(id, it->type, it->enabled, std::move(settings))) {
     saveLayout(true, m_requested.grid);
-    if (m_host != nullptr && !isEditing()) {
+    if (m_host != nullptr) {
       m_host->rebuild(m_layout.shown());
+    }
+    if (isEditing()) {
+      m_overlay->requestLayout();
     }
   }
 }
@@ -480,8 +434,8 @@ bool DesktopWidgetsController::dropFilesAt(
 }
 
 bool DesktopWidgetsController::onPointerEvent(const PointerEvent& event) {
-  if (isEditing() && m_editor != nullptr) {
-    return m_editor->onPointerEvent(event);
+  if (isEditing() && m_overlay->onPointerEvent(event)) {
+    return true;
   }
   if (m_host != nullptr) {
     return m_host->onPointerEvent(event);
@@ -490,10 +444,9 @@ bool DesktopWidgetsController::onPointerEvent(const PointerEvent& event) {
 }
 
 void DesktopWidgetsController::onKeyboardEvent(const KeyboardEvent& event) {
-  if (!isEditing() || m_editor == nullptr) {
-    return;
+  if (isEditing()) {
+    m_overlay->onKeyboardEvent(event);
   }
-  m_editor->onKeyboardEvent(event);
 }
 
 void DesktopWidgetsController::loadFromConfig() {
@@ -514,30 +467,34 @@ void DesktopWidgetsController::loadFromConfig() {
   for (auto& widget : widgets) {
     normalizeDesktopWidgetSettings(widget);
   }
-  m_layout.load(std::move(widgets), config.schemaVersion);
+  if (isEditing()) {
+    m_overlay->configReloaded(std::move(widgets), config.schemaVersion);
+  } else {
+    m_layout.load(std::move(widgets), config.schemaVersion);
+  }
   m_loaded = true;
   scheduleRelayout();
 }
 
-void DesktopWidgetsController::saveLayout(bool userEdit, const DesktopWidgetsGridState& grid) {
+bool DesktopWidgetsController::saveLayout(bool userEdit, const DesktopWidgetsGridState& grid) {
   if (m_config == nullptr || m_layout.readOnly()) {
-    return;
+    return false;
   }
   // What the layout derives (a conversion, a smaller screen) is written only over a layout the shell itself wrote: a
   // save copies config.toml's widgets into the overrides, which then hide the user's later config.toml edits.
   if (!userEdit && !m_config->desktopWidgetsInOverrides()) {
-    return;
+    return true;
   }
   DesktopWidgetsConfig next = m_requested;
   next.schemaVersion = kDesktopWidgetsSchemaVersion;
   next.grid = grid;
   next.widgets = m_layout.widgets();
   if (next == m_requested) {
-    return;
+    return true;
   }
   m_requested = next;
   // A refused save is reported by the config service; the layout stays in memory.
-  (void)m_config->setDesktopWidgetsState(next);
+  return m_config->setDesktopWidgetsState(next);
 }
 
 std::vector<std::string> DesktopWidgetsController::depthWallpapers() const {
@@ -629,10 +586,49 @@ void DesktopWidgetsController::askWorkAreas(std::uint32_t outputName) {
   });
 }
 
-std::vector<desktop_widgets::LayoutScreen> DesktopWidgetsController::layoutScreens() const {
-  const bool tracked = m_platform != nullptr && m_platform->tracksOutputWorkAreas();
-  const auto workAreas = tracked ? m_platform->outputWorkAreas() : std::nullopt;
+std::optional<desktop_widgets::WidgetBox> DesktopWidgetsController::workAreaOf(const WaylandOutput& output) const {
+  if (m_platform == nullptr || !m_platform->tracksOutputWorkAreas()) {
+    return desktop_widgets::WidgetBox{
+        0.0F, 0.0F, desktop_widgets::outputLogicalWidth(output), desktop_widgets::outputLogicalHeight(output)
+    };
+  }
+  // Not known yet: nothing converts or shows here until the compositor has answered for this output.
+  const auto workAreas = m_platform->outputWorkAreas();
+  if (!workAreas || !m_answeredOutputs.contains(output.name)) {
+    return std::nullopt;
+  }
+  const auto found = workAreas->find(desktop_widgets::outputKey(output));
+  if (found == workAreas->end()) {
+    return std::nullopt;
+  }
+  return desktop_widgets::WidgetBox{
+      static_cast<float>(found->second.x), static_cast<float>(found->second.y),
+      static_cast<float>(found->second.width), static_cast<float>(found->second.height)
+  };
+}
 
+std::vector<WidgetEditOverlay::Screen> DesktopWidgetsController::editScreens() const {
+  std::vector<WidgetEditOverlay::Screen> screens;
+  for (const auto& screen : m_layout.screens()) {
+    const WaylandOutput* output = desktop_widgets::findOutputByKey(*m_wayland, screen.key);
+    if (output == nullptr) {
+      continue;
+    }
+    if (const auto area = workAreaOf(*output)) {
+      screens.push_back({
+          .key = screen.key,
+          .originX = static_cast<float>(output->logicalX),
+          .originY = static_cast<float>(output->logicalY),
+          .width = screen.width,
+          .height = screen.height,
+          .usable = *area,
+      });
+    }
+  }
+  return screens;
+}
+
+std::vector<desktop_widgets::LayoutScreen> DesktopWidgetsController::layoutScreens() const {
   std::vector<desktop_widgets::LayoutScreen> screens;
   for (const auto& output : m_wayland->outputs()) {
     if (!output.done || output.output == nullptr || !output.hasUsableGeometry()) {
@@ -641,35 +637,24 @@ std::vector<desktop_widgets::LayoutScreen> DesktopWidgetsController::layoutScree
     const std::string key = desktop_widgets::outputKey(output);
     const float width = desktop_widgets::outputLogicalWidth(output);
     const float height = desktop_widgets::outputLogicalHeight(output);
-    OutputWorkArea area{0, 0, static_cast<int>(width), static_cast<int>(height)};
-    if (tracked) {
-      // Not known yet: nothing converts or shows here until the compositor has answered for this output.
-      if (!workAreas || !m_answeredOutputs.contains(output.name)) {
-        continue;
-      }
-      const auto found = workAreas->find(key);
-      if (found == workAreas->end()) {
-        continue;
-      }
-      area = found->second;
+    const auto area = workAreaOf(output);
+    if (!area) {
+      continue;
     }
     screens.push_back({
         .key = key,
         .width = width,
         .height = height,
-        .usableX = static_cast<float>(area.x),
-        .usableY = static_cast<float>(area.y),
-        .grid = desktop_widgets::gridFor(
-            static_cast<float>(area.width), static_cast<float>(area.height), Tokens::spaceP24 * m_uiScale, m_uiScale
-        ),
+        .usableX = area->x,
+        .usableY = area->y,
+        .grid = desktop_widgets::gridFor(area->width, area->height, Tokens::spaceP24 * m_uiScale, m_uiScale),
     });
   }
   return screens;
 }
 
 void DesktopWidgetsController::relayout() {
-  // The editor's changes belong to the screens it opened on; finishEdit schedules the next layout.
-  if (!m_initialized || m_wayland == nullptr || isEditing()) {
+  if (!m_initialized || m_wayland == nullptr) {
     return;
   }
   std::vector<desktop_widgets::LayoutScreen> screens = layoutScreens();
@@ -693,6 +678,9 @@ void DesktopWidgetsController::relayout() {
   if (m_host != nullptr) {
     m_host->rebuild(m_layout.shown());
   }
+  if (isEditing()) {
+    m_overlay->setScreens(editScreens());
+  }
 }
 
 void DesktopWidgetsController::applyVisibility() {
@@ -702,15 +690,8 @@ void DesktopWidgetsController::applyVisibility() {
 
   // The runtime override resolves against the saved setting: ForceShown reveals widgets even when the
   // setting is disabled, ForceHidden suppresses them even when enabled, FollowConfig honors it.
-  if (!runtimeWantsVisible()) {
-    if (isEditing() && m_editor != nullptr) {
-      finishEdit(m_editor->close());
-    }
-    m_host->hide();
-    return;
-  }
-
-  if (m_displaySuppressed || isEditing()) {
+  if (!runtimeWantsVisible() || m_displaySuppressed) {
+    exitEdit();
     m_host->hide();
     return;
   }
@@ -740,20 +721,16 @@ void DesktopWidgetsController::handleConfigReload() {
     m_uiScale = scale;
     scheduleRelayout();
   }
-  if (!isEditing()) {
-    if (m_host != nullptr) {
-      m_host->rebuild(m_layout.shown());
-      if (calendarChanged) {
-        m_host->requestLayout();
-      }
-      // Plugin-level settings live in [plugin_settings], outside the widget snapshot, so
-      // the host's instance diff cannot see them change.
-      if (m_config != nullptr && m_config->lastChange().plugins) {
-        m_host->reloadPluginWidgets();
-      }
+  if (m_host != nullptr) {
+    m_host->rebuild(m_layout.shown());
+    if (calendarChanged) {
+      m_host->requestLayout();
     }
-  } else if (calendarChanged && m_editor != nullptr) {
-    m_editor->requestLayout();
+    // Plugin-level settings live in [plugin_settings], outside the widget snapshot, so
+    // the host's instance diff cannot see them change.
+    if (m_config != nullptr && m_config->lastChange().plugins) {
+      m_host->reloadPluginWidgets();
+    }
   }
   applyVisibility();
 }

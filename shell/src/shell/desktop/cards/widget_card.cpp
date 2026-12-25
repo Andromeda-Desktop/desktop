@@ -648,7 +648,7 @@ namespace desktop_cards {
 
   void WidgetCard::schedule() {
     m_timer.stop();
-    if (!m_shown) {
+    if (!m_shown || m_sample) {
       return;
     }
     if (const auto next = nextChange(); next.has_value()) {

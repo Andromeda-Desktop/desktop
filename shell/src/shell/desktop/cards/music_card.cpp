@@ -4,6 +4,7 @@
 #include "dbus/mpris/mpris_service.h"
 #include "i18n/i18n.h"
 #include "render/animation/animation_manager.h"
+#include "shell/desktop/cards/card_samples.h"
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "render/scene/node.h"
@@ -100,7 +101,15 @@ namespace desktop_cards {
   }
 
   bool MusicCard::sync() {
-    const std::optional<MprisPlayerInfo> player = m_services.mpris.activePlayer();
+    const std::optional<MprisPlayerInfo> player =
+        sampled() ? std::optional(sample::player()) : m_services.mpris.activePlayer();
+    if (sampled()) {
+      MusicCardData card = musicCard({.player = &*player, .lastTitle = {}, .artPath = {}, .next = {}}, size());
+      const bool changed = !m_synced || card != m_card;
+      m_synced = true;
+      m_card = std::move(card);
+      return changed;
+    }
     if (player.has_value()) {
       m_busName = player->busName;
       if (const std::string title = musicTrackTitle(*player); !title.empty()) {

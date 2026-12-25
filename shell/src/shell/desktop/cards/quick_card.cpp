@@ -59,6 +59,9 @@ namespace desktop_cards {
   bool QuickCard::sync() {
     const bool turnedOff = m_config != nullptr && !ShortcutRegistry::isAvailable(m_action, m_config->config());
     QuickFace face = m_shortcut != nullptr && !turnedOff ? quickFace(*m_shortcut) : missingFace(m_action);
+    if (sampled()) {
+      face = QuickFace{.toggle = true, .on = true, .available = true, .glyph = "wifi", .label = face.label};
+    }
     const bool changed = !m_synced || face != m_face;
     m_face = std::move(face);
     m_synced = true;

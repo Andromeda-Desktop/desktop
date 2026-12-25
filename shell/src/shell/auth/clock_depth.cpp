@@ -32,26 +32,27 @@ namespace {
     return std::pair{number(16), number(20)};
   }
 
-  std::optional<DepthMask> readMask(const std::filesystem::path& file) {
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(file, ec)) {
-      return std::nullopt;
-    }
-    const auto source = pngSize(file);
-    auto picture = loadImageFile(WallpaperDepth::pictureFileFor(file).string());
-    if (!source || !picture) {
-      kLog.warn("cannot read the mask {}: {}", file.string(), source ? picture.error() : "not a PNG");
-      return std::nullopt;
-    }
-    return DepthMask{
-        .pixels = std::move(picture->rgba),
-        .width = picture->width,
-        .height = picture->height,
-        .sourceWidth = source->first,
-        .sourceHeight = source->second,
-    };
-  }
 } // namespace
+
+std::optional<DepthMask> readDepthMask(const std::filesystem::path& file) {
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(file, ec)) {
+    return std::nullopt;
+  }
+  const auto source = pngSize(file);
+  auto picture = loadImageFile(WallpaperDepth::pictureFileFor(file).string());
+  if (!source || !picture) {
+    kLog.warn("cannot read the mask {}: {}", file.string(), source ? picture.error() : "not a PNG");
+    return std::nullopt;
+  }
+  return DepthMask{
+      .pixels = std::move(picture->rgba),
+      .width = picture->width,
+      .height = picture->height,
+      .sourceWidth = source->first,
+      .sourceHeight = source->second,
+  };
+}
 
 struct ClockDepth::Loaded {
   // Where the mask is, or will be; empty for a wallpaper with none to come.
@@ -128,7 +129,7 @@ void ClockDepth::load(const ClockFaces& faces) {
         std::error_code ec;
         loaded.there = std::filesystem::is_regular_file(*file, ec);
         // The picture is read for this cut alone and dropped with it.
-        if (const auto mask = readMask(*file)) {
+        if (const auto mask = readDepthMask(*file)) {
           loaded.found = true;
           loaded.cut = cropDepthFront(*mask, key.backdrop.view, key.box);
           if (judge && !loaded.cut.empty()) {

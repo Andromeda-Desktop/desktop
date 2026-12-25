@@ -404,10 +404,11 @@ void DesktopWidgetsHost::syncInstances() {
     });
   });
 
-  for (const auto& placed : m_widgets) {
-    if (!placed.widget.enabled) {
+  for (const auto& given : m_widgets) {
+    if (!given.widget.enabled) {
       continue;
     }
+    const desktop_widgets::PlacedWidget placed = lifted(given);
     const std::string& id = placed.widget.id;
 
     const WaylandOutput* output = desktop_widgets::findOutputByKey(*m_wayland, placed.screen);
@@ -453,6 +454,14 @@ void DesktopWidgetsHost::syncInstances() {
     }
 
     if (!sameBox(existing->placed.box, placed.box)) {
+      if (m_editing && (!m_lift || m_lift->id != id)) {
+        const auto& from = existing->placed.box;
+        existing->glideFrom = std::pair{
+            from.x + from.width * 0.5F - (placed.box.x + placed.box.width * 0.5F),
+            from.y + from.height * 0.5F - (placed.box.y + placed.box.height * 0.5F)
+        };
+        existing->glideCurve = DskSurfaceClient::Curve::SpringStandard;
+      }
       existing->placed = placed;
       if (existing->surface != nullptr) {
         existing->surface->requestLayout();
@@ -460,6 +469,95 @@ void DesktopWidgetsHost::syncInstances() {
     }
   }
   syncDepthWallpapers();
+}
+
+desktop_widgets::PlacedWidget DesktopWidgetsHost::lifted(const desktop_widgets::PlacedWidget& placed) const {
+  desktop_widgets::PlacedWidget shown = placed;
+  if (m_lift && m_lift->id == placed.widget.id) {
+    shown.screen = m_lift->screen;
+    shown.box.x = m_lift->x - shown.box.width * 0.5F;
+    shown.box.y = m_lift->y - shown.box.height * 0.5F;
+  }
+  return shown;
+}
+
+void DesktopWidgetsHost::setEditing(bool editing) {
+  if (m_editing == editing) {
+    return;
+  }
+  m_editing = editing;
+  if (!editing) {
+    m_lift.reset();
+  }
+  for (auto& instance : m_instances) {
+    instance->glideFrom.reset();
+    if (instance->card && instance->surface != nullptr) {
+      instance->surface->setKeyboardInteractivity(editing ? LayerShellKeyboard::None : LayerShellKeyboard::OnDemand);
+      instance->surface->noteUncommittedCommand();
+    }
+  }
+  if (!editing) {
+    syncInstances();
+  }
+}
+
+void DesktopWidgetsHost::lift(const std::string& id, const std::string& screen, float x, float y) {
+  m_lift = Lift{id, screen, x, y};
+  DesktopWidgetInstance* instance = findInstance(id);
+  if (instance == nullptr || instance->placed.screen != screen) {
+    // A layer surface stays on its output: on another screen the widget is made anew.
+    syncInstances();
+    return;
+  }
+  const WaylandOutput* output = desktop_widgets::findOutputByKey(*m_wayland, screen);
+  if (output == nullptr || instance->surface == nullptr) {
+    return;
+  }
+  instance->placed.box.x = x - instance->placed.box.width * 0.5F;
+  instance->placed.box.y = y - instance->placed.box.height * 0.5F;
+  const auto geometry =
+      fitInBox(instance->placed.box, instance->intrinsicWidth, instance->intrinsicHeight, *output).geometry;
+  // Only the margins move, unless the screen's edge cuts the surface.
+  if (instance->surface->width() != geometry.surfaceWidth || instance->surface->height() != geometry.surfaceHeight) {
+    instance->surface->requestLayout();
+    return;
+  }
+  instance->surface->setMargins(geometry.marginTop, 0, 0, geometry.marginLeft);
+  instance->surface->noteUncommittedCommand();
+}
+
+void DesktopWidgetsHost::endLift(DskSurfaceClient::Curve curve) {
+  if (!m_lift) {
+    return;
+  }
+  const Lift held = *m_lift;
+  m_lift.reset();
+  syncInstances();
+  DesktopWidgetInstance* instance = findInstance(held.id);
+  if (instance == nullptr || instance->surface == nullptr) {
+    return;
+  }
+  if (instance->placed.screen == held.screen) {
+    const auto& box = instance->placed.box;
+    instance->glideFrom = std::pair{held.x - (box.x + box.width * 0.5F), held.y - (box.y + box.height * 0.5F)};
+    instance->glideCurve = curve;
+  }
+  instance->surface->requestLayout();
+}
+
+std::optional<float> DesktopWidgetsHost::cornerRadiusOf(const std::string& id) const {
+  const auto it = std::ranges::find_if(m_instances, [&id](const auto& instance) {
+    return instance->placed.widget.id == id;
+  });
+  if (it == m_instances.end() || (*it)->widget == nullptr || !(*it)->widget->hasVisibleBackground()) {
+    return std::nullopt;
+  }
+  const auto& instance = **it;
+  const float scale = std::min(
+      {1.0F, instance.placed.box.width / instance.intrinsicWidth,
+       instance.placed.box.height / instance.intrinsicHeight}
+  );
+  return instance.widget->backgroundRadius() * scale;
 }
 
 void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& placed, const WaylandOutput& output) {
@@ -512,7 +610,7 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
       .marginTop = geometry.marginTop,
       .marginLeft = geometry.marginLeft,
       // A card's buttons take the keyboard.
-      .keyboard = card ? LayerShellKeyboard::OnDemand : LayerShellKeyboard::None,
+      .keyboard = card && !m_editing ? LayerShellKeyboard::OnDemand : LayerShellKeyboard::None,
       .defaultWidth = geometry.surfaceWidth,
       .defaultHeight = geometry.surfaceHeight,
   };
@@ -762,6 +860,12 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
   }
   instance.surface->setMargins(geometry.marginTop, 0, 0, geometry.marginLeft);
   updateWallpaperMask(instance);
+  if (const auto from = std::exchange(instance.glideFrom, std::nullopt)) {
+    if (DskSurfaceClient* dsk = instance.surface->dsk(); dsk != nullptr) {
+      dsk->set(DskSurfaceClient::Property::Translate, {from->first, from->second, 0.0, 0.0});
+      dsk->animate(DskSurfaceClient::Property::Translate, instance.glideCurve, {0.0, 0.0, 0.0, 0.0});
+    }
+  }
 
   if (instance.sceneRoot != nullptr) {
     instance.sceneRoot->setFrameSize(

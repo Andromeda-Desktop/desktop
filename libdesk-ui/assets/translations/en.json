@@ -1486,6 +1486,41 @@
         "unavailable-title": "Weather unavailable"
       }
     },
+    "edit": {
+      "add": "Add {name}",
+      "done": "Done",
+      "for-you": "For you",
+      "letter-large": "L",
+      "letter-medium": "M",
+      "letter-small": "S",
+      "no-results": "No widgets match",
+      "no-room": "There is no room for {name}",
+      "place": "{name}, column {column}, row {row}",
+      "plugins": "Plugins",
+      "read-only-body": "These widgets were arranged by a newer version. Update Andromeda to change them.",
+      "read-only-title": "Widgets cannot be changed",
+      "remove": "Remove {name}",
+      "removed": "{name} removed",
+      "sample": {
+        "artist": "Nova Drift",
+        "buds": "Buds",
+        "call": "Team call",
+        "lunch": "Lunch with Asha",
+        "mouse": "Mouse",
+        "phone": "Phone",
+        "review": "Design review",
+        "track": "First Bloom"
+      },
+      "save-failed-body": "The widgets on screen may differ after the next restart.",
+      "save-failed-title": "Widget changes were not saved",
+      "search": "Search widgets",
+      "size-large": "Large",
+      "size-medium": "Medium",
+      "size-small": "Small",
+      "tidied": "Widgets tidied",
+      "tidy-up": "Tidy Up",
+      "undo": "Undo"
+    },
     "editor": {
       "actions": {
         "add": "Add",
@@ -8286,6 +8321,7 @@
     "sort-kind": "Kind",
     "sort-date": "Date Modified",
     "change-wallpaper": "Change Wallpaper…",
+    "edit-widgets": "Edit Widgets",
     "settings": "Desktop Settings…",
     "open": "Open",
     "move-to-trash": "Move to Trash",

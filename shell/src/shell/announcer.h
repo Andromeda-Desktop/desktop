@@ -25,10 +25,11 @@ public:
   void status(std::string_view text);
   // An OSD the island took; a held key says only where it ends.
   void osd(const OsdContent& content);
+  // What just happened on a shell surface, such as a widget's new place.
+  void say(std::string_view text, bool assertive);
 
 private:
   [[nodiscard]] bool listening() const;
-  void say(std::string_view text, bool assertive);
 
   std::function<bool()> m_hidden;
   std::deque<std::string> m_banners; // the last said, each with its notification id

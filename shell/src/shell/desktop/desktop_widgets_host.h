@@ -16,8 +16,10 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 class ConfigService;
@@ -61,6 +63,14 @@ public:
   using SettingWriter = std::function<void(const std::string& id, const std::string& key, WidgetSettingValue value)>;
   void setWidgetSettingWriter(SettingWriter writer) { m_writeSetting = std::move(writer); }
   bool dropFilesAt(wl_output* output, float x, float y, const std::vector<std::filesystem::path>& paths);
+  // While on, widgets take no keyboard and a widget that changes place glides there.
+  void setEditing(bool editing);
+  // Holds a widget centred at (x, y) on a screen, wherever the layout puts it, until endLift().
+  void lift(const std::string& id, const std::string& screen, float x, float y);
+  void endLift(DskSurfaceClient::Curve curve);
+  // The corner radius of what a widget draws; nullopt when it draws no body.
+  [[nodiscard]] std::optional<float> cornerRadiusOf(const std::string& id) const;
+  [[nodiscard]] const DesktopWidgetFactory* factory() const noexcept { return m_factory.get(); }
 
 private:
   struct DropTargetRelease {
@@ -88,7 +98,20 @@ private:
     std::unique_ptr<ClockGlassSync> clockGlass;
     float intrinsicWidth = 0.0F;
     float intrinsicHeight = 0.0F;
+    // Where it still shows from, relative to its new place; the next frame starts it moving.
+    std::optional<std::pair<float, float>> glideFrom;
+    DskSurfaceClient::Curve glideCurve = DskSurfaceClient::Curve::SpringStandard;
   };
+
+  struct Lift {
+    std::string id;
+    std::string screen;
+    float x = 0.0F;
+    float y = 0.0F;
+  };
+
+  // The widget as it shows now: at its place, or where it is held.
+  [[nodiscard]] desktop_widgets::PlacedWidget lifted(const desktop_widgets::PlacedWidget& placed) const;
 
   struct LoadedWallpaperMask {
     OutputWallpaperMask descriptor;
@@ -133,6 +156,8 @@ private:
   DesktopWidgetKeys* m_keys = nullptr;
   std::vector<desktop_widgets::PlacedWidget> m_widgets;
   bool m_visible = false;
+  bool m_editing = false;
+  std::optional<Lift> m_lift;
   std::vector<std::unique_ptr<DesktopWidgetInstance>> m_instances;
   std::unordered_map<std::string, LoadedWallpaperMask> m_wallpaperMasks;
 };

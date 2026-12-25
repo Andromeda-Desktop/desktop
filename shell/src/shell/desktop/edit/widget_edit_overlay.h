@@ -1,0 +1,194 @@
+#pragma once
+
+#include "core/latest_request.h"
+#include "render/animation/animation_manager.h"
+#include "render/core/texture_handle.h"
+#include "render/scene/input_dispatcher.h"
+#include "shell/desktop/edit/widget_edit_session.h"
+#include "shell/desktop/edit/widget_edit_view.h"
+#include "shell/desktop/widget_layout.h"
+#include "ui/signal.h"
+#include "wayland/layer_surface.h"
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+class ConfigService;
+class DesktopWidget;
+class DesktopWidgetsHost;
+class Input;
+class Node;
+class RenderContext;
+class RenderTarget;
+class Wallpaper;
+class WaylandConnection;
+struct KeyboardEvent;
+struct PointerEvent;
+
+// Edit mode on screen, one surface per screen: input becomes the session's events, its effects are carried out here.
+class WidgetEditOverlay {
+public:
+  struct Screen {
+    std::string key;
+    // Where the output lies among all outputs, its logical size, and the part no bar or dock takes, in output px.
+    float originX = 0.0F;
+    float originY = 0.0F;
+    float width = 0.0F;
+    float height = 0.0F;
+    desktop_widgets::WidgetBox usable;
+
+    bool operator==(const Screen& other) const {
+      return key == other.key && originX == other.originX && originY == other.originY && width == other.width
+          && height == other.height && usable.x == other.usable.x && usable.y == other.usable.y
+          && usable.width == other.usable.width && usable.height == other.usable.height;
+    }
+  };
+
+  struct Services {
+    WaylandConnection& wayland;
+    RenderContext& renderContext;
+    ConfigService* config = nullptr;
+    Wallpaper* wallpaper = nullptr;
+    DesktopWidgetsHost& host;
+    desktop_widgets::WidgetLayout& layout;
+  };
+
+  struct Actions {
+    // Writes the layout; false when it could not be written.
+    std::function<bool()> save;
+    // Edit mode is over and its surfaces are gone.
+    std::function<void()> ended;
+  };
+
+  WidgetEditOverlay(Services services, Actions actions);
+  ~WidgetEditOverlay();
+
+  WidgetEditOverlay(const WidgetEditOverlay&) = delete;
+  WidgetEditOverlay& operator=(const WidgetEditOverlay&) = delete;
+
+  void enter(std::vector<Screen> screens);
+  void done();
+  void locked();
+  [[nodiscard]] bool isOpen() const noexcept;
+
+  // Before the layout drops these screens.
+  void screenRemoved(const std::string& key);
+  // After the layout took its screens again.
+  void setScreens(std::vector<Screen> screens);
+  void configReloaded(std::vector<GridWidgetState> widgets, std::int32_t schemaVersion);
+  void requestLayout();
+
+  bool onPointerEvent(const PointerEvent& event);
+  void onKeyboardEvent(const KeyboardEvent& event);
+
+private:
+  struct OverlaySurface;
+  struct Preview;
+
+  struct Press {
+    std::string screen;
+    std::optional<desktop_edit::ViewItem> item;
+    float x = 0.0F;
+    float y = 0.0F;
+    bool dragging = false;
+  };
+
+  struct Pointer {
+    std::string screen;
+    float x = 0.0F;
+    float y = 0.0F;
+  };
+
+  void dispatch(const desktop_edit::Event& event);
+  void apply(const desktop_edit::Effect& effect, std::vector<desktop_edit::Event>& follow);
+  void finish();
+  void refresh();
+
+  void syncSurfaces();
+  void createSurface(const Screen& screen);
+  void prepareFrame(OverlaySurface& surface);
+  void draw(OverlaySurface& surface);
+  void drawWidgets(OverlaySurface& surface, Node& parent);
+  void drawGallery(OverlaySurface& surface, Node& parent);
+  void drawBar(OverlaySurface& surface, Node& parent);
+  void drawPopover(OverlaySurface& surface, Node& parent);
+  void drawFocusRing(OverlaySurface& surface, Node& parent);
+  void updateGlass(OverlaySurface& surface);
+
+  void openGallery();
+  void updateOffers();
+  void schedulePreviews();
+  void renderPreviews();
+  void renderPreview(Preview& preview);
+  [[nodiscard]] std::vector<float> tileWidths() const;
+
+  [[nodiscard]] OverlaySurface* surfaceFor(const std::string& key) const;
+  [[nodiscard]] const Screen* screenAt(float x, float y) const;
+  [[nodiscard]] float uiScale() const;
+  [[nodiscard]] std::vector<std::string> widgetOrder(const std::string& screen) const;
+  [[nodiscard]] std::optional<std::string> selectedId() const;
+  [[nodiscard]] std::vector<desktop_widgets::WidgetSize> sizesOf(const std::string& id) const;
+  [[nodiscard]] std::string widgetName(const std::string& type) const;
+  [[nodiscard]] std::string placeText(const std::string& id) const;
+
+  void press(OverlaySurface& surface, const PointerEvent& event);
+  void motion(OverlaySurface& surface, const PointerEvent& event);
+  void release(OverlaySurface& surface, const PointerEvent& event);
+  void beginDrag(const Screen& screen);
+  void moveDrag();
+  void dropPress();
+  void click(const desktop_edit::ViewItem& item, const std::string& screen);
+
+  void activate(const desktop_edit::FocusStop& stop, const std::string& screen);
+  void moveFocus(bool backwards);
+  void setSearchFocus(OverlaySurface* surface);
+  void closePopover();
+  void openWidget(const std::string& id);
+  void resizeSelected(desktop_widgets::WidgetSize size);
+  void addOffer(int index, const std::string& screen);
+  void tidyUp(const std::string& screen);
+  void announce(const std::string& text) const;
+
+  Services m_services;
+  Actions m_actions;
+  desktop_edit::State m_state;
+  std::vector<Screen> m_screens;
+  // The ui scale the previews are drawn at.
+  float m_scale = 1.0F;
+  std::vector<std::unique_ptr<OverlaySurface>> m_surfaces;
+
+  std::optional<Press> m_press;
+  Pointer m_pointer;
+  // The pointer moved in a drag and the next frame has not placed it yet.
+  bool m_dragPending = false;
+  // The widget being dragged out of the gallery, under the pointer.
+  std::optional<Pointer> m_ghost;
+  std::string m_ghostType;
+  // The screen of the last pointer or key action: the one the keyboard walks.
+  std::string m_activeScreen;
+
+  std::optional<desktop_edit::FocusStop> m_focus;
+  bool m_keyboardFocus = false;
+  std::optional<desktop_edit::ViewItem> m_hover;
+
+  desktop_edit::GalleryFilter m_filter = desktop_edit::GalleryFilter::ForYou;
+  std::string m_query;
+  float m_scroll = 0.0F;
+  std::vector<desktop_edit::PluginKind> m_plugins;
+  std::vector<std::string> m_available;
+  std::vector<desktop_edit::GalleryFilter> m_filters;
+  std::vector<desktop_edit::Offer> m_offers;
+  std::unordered_map<std::string, std::unique_ptr<Preview>> m_previews;
+  bool m_previewsPending = false;
+
+  // Which way a lifted widget goes home.
+  bool m_refused = false;
+  LatestRequest m_tidyRequest;
+  // Expires when edit mode ends: deferred work of a session does not reach the next.
+  std::shared_ptr<int> m_session;
+};

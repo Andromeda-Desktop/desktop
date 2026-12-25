@@ -60,7 +60,8 @@ namespace desktop_cards {
   }
 
   bool FocusCard::sync() {
-    FocusCardData card = focusCard(m_timer.state(), m_length, m_timer.now());
+    // A preview shows the timer at rest.
+    FocusCardData card = focusCard(sampled() ? focus_timer::State{} : m_timer.state(), m_length, m_timer.now());
     const bool changed = !m_synced || card != m_card;
     m_card = std::move(card);
     m_synced = true;

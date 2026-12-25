@@ -369,23 +369,32 @@ namespace desktop_cards {
   }
 
   Raster paintPhotoDashedFrame(desktop_widgets::WidgetSize size, float pixelsPerUnit) {
+    constexpr float kInset = 12.75F;
+    constexpr float kRadius = 12.0F;
+    constexpr float kStroke = 1.5F;
+    const CardUnits units = cardUnits(size);
+    return paintDashedFrame(
+        {.width = units.width, .height = units.height, .inset = kInset, .radius = kRadius, .stroke = kStroke,
+         .alpha = 0.6F},
+        pixelsPerUnit
+    );
+  }
+
+  Raster paintDashedFrame(const DashedFrame& frame, float pixelsPerUnit) {
     if (!(pixelsPerUnit > 0.0F)) {
       return {};
     }
-    const CardUnits units = cardUnits(size);
-    const int w = std::max(1, static_cast<int>(std::lround(units.width * pixelsPerUnit)));
-    const int h = std::max(1, static_cast<int>(std::lround(units.height * pixelsPerUnit)));
+    const int w = std::max(1, static_cast<int>(std::lround(frame.width * pixelsPerUnit)));
+    const int h = std::max(1, static_cast<int>(std::lround(frame.height * pixelsPerUnit)));
     Surface surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h));
     Context cr(cairo_create(surface.get()));
     cairo_scale(cr.get(), pixelsPerUnit, pixelsPerUnit);
 
-    constexpr float kInset = 12.75F;
-    constexpr float kRadius = 12.0F;
-    const float rx = kInset;
-    const float ry = kInset;
-    const float rw = std::max(1.0F, units.width - 2.0F * kInset);
-    const float rh = std::max(1.0F, units.height - 2.0F * kInset);
-    const float r = std::min({kRadius, rw * 0.5F, rh * 0.5F});
+    const float rx = frame.inset;
+    const float ry = frame.inset;
+    const float rw = std::max(1.0F, frame.width - 2.0F * frame.inset);
+    const float rh = std::max(1.0F, frame.height - 2.0F * frame.inset);
+    const float r = std::min({frame.radius, rw * 0.5F, rh * 0.5F});
     constexpr double kHalfPi = 1.5707963267948966;
 
     cairo_new_sub_path(cr.get());
@@ -397,8 +406,8 @@ namespace desktop_cards {
 
     const std::array<double, 2> dash{3.0, 3.0};
     cairo_set_dash(cr.get(), dash.data(), static_cast<int>(dash.size()), 0.0);
-    cairo_set_line_width(cr.get(), 1.5);
-    cairo_set_source_rgba(cr.get(), 1.0, 1.0, 1.0, 0.6);
+    cairo_set_line_width(cr.get(), frame.stroke);
+    cairo_set_source_rgba(cr.get(), 1.0, 1.0, 1.0, frame.alpha);
     cairo_stroke(cr.get());
 
     return Raster{.rgba = toStraightRgba(surface.get(), w, h), .width = w, .height = h};
