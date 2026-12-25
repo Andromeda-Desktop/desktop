@@ -70,6 +70,8 @@ public:
   bool addToPlaylist(const std::filesystem::path& file, const std::vector<std::filesystem::path>& songs);
   // `song`: what stands at `index`; false when the file changed since and something else does.
   bool removeFromPlaylist(const std::filesystem::path& file, std::size_t index, const std::filesystem::path& song);
+  // The same check; the song at `from` goes before the one at `to`.
+  bool moveInPlaylist(const std::filesystem::path& file, std::size_t from, std::size_t to, const std::filesystem::path& song);
   // The file under its new name; nullopt when the name is empty or the file did not move.
   std::optional<std::filesystem::path> renamePlaylist(const std::filesystem::path& file, const std::string& name);
   bool trashPlaylist(const std::filesystem::path& file);

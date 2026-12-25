@@ -31,6 +31,14 @@ int main() {
                               "\xEF\xBB\xBF#EXTM3U\r\n#EXTINF:1,a\r\na.mp3\r\n\r\n");
   check("the same song twice: only the one asked for", withoutEntry("a\nb\na\n", 2) == "a\nb\n");
 
+  const std::string three = "#EXTM3U\n#EXTINF:1,a\na.mp3\nb.mp3\n#EXTINF:3,c\nc.mp3";
+  check("the last entry goes first", withEntryMoved(three, 2, 0) == "#EXTM3U\n#EXTINF:3,c\nc.mp3\n#EXTINF:1,a\na.mp3\nb.mp3\n");
+  check("the first entry goes last", withEntryMoved(three, 0, 3) == "#EXTM3U\nb.mp3\n#EXTINF:3,c\nc.mp3\n#EXTINF:1,a\na.mp3\n");
+  check("one place down", withEntryMoved(three, 0, 2) == "#EXTM3U\nb.mp3\n#EXTINF:1,a\na.mp3\n#EXTINF:3,c\nc.mp3");
+  check("a move to its own place", withEntryMoved(three, 1, 1) == three && withEntryMoved(three, 1, 2) == three);
+  check("no such place", !withEntryMoved(three, 3, 0).has_value() && !withEntryMoved(three, 0, 4).has_value());
+  check("a file with a byte order mark keeps it in front", withEntryMoved("\xEF\xBB\xBF" "a\nb\n", 1, 0) == "\xEF\xBB\xBF" "b\na\n");
+
   check("a name as it is", playlistFileName("Late evening") == "Late evening");
   check("a name that is no file name", playlistFileName("  AC/DC ") == "AC-DC" && playlistFileName(".hidden") == "-hidden");
   check("no name", playlistFileName("   ").empty() && playlistFileName("\xFF").empty());

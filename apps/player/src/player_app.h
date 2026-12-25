@@ -183,6 +183,7 @@ private:
   void newPlaylist(const Songs& songs);
   void renamePlaylist(std::size_t index);
   void removeFromPlaylist(std::size_t index);
+  void moveInPlaylist(std::size_t from, std::size_t to);
   bool libraryBack();
   void libraryForward();
   // Opens an album, a playlist or an artist from the page on screen.

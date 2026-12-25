@@ -36,6 +36,7 @@
     "new-name": "New playlist",
     "add-to": "Add to Playlist",
     "remove": "Remove from Playlist",
+    "move-hint": "Drag to move, or press Alt+Up and Alt+Down",
     "rename": "Rename",
     "trash": "Move to Trash",
     "play-next": "Play Next",
