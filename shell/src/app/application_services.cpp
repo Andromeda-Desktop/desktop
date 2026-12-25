@@ -510,6 +510,12 @@ void Application::syncLiveActivity() {
       });
     }
   }
+  if (m_cameBack.has_value()) {
+    items.push_back(*m_cameBack);
+    if (watched) {
+      items.back().subtitle.clear();
+    }
+  }
   std::optional<LiveActivity> first;
   // The open card of everything live already shows a ringing call, with both its buttons.
   const bool inCard = m_panelManager.isOpenPanel("live") && !items.empty() && items.front().overFullscreen;
@@ -2323,24 +2329,58 @@ void Application::onAway(bool away) {
     m_awayCameras->setAway(away, std::move(clients));
   }
   if (!away) {
+    if (!m_lockScreen.isActive()) {
+      showCameBack(); // otherwise after the unlock
+    }
     return;
   }
+  LeftScreen& left = m_leftScreen.emplace(LeftScreen{.at = std::chrono::system_clock::now()});
+  m_cameBack.reset();
   // Music and videos wait where they are; they do not start again by themselves.
   if (MprisService* mpris = this->mpris(); mpris != nullptr) {
     for (const MprisPlayerInfo& player : mpris->listPlayers()) {
       if (player.playbackStatus == PlaybackStatus::Playing) {
+        if (left.player.empty()) {
+          left.player = player.busName;
+          left.playerTitle = player.title.empty() ? player.identity : player.title;
+        }
         (void)mpris->pause(player.busName);
       }
     }
   }
   if (m_screenRecorder != nullptr && m_screenRecorder->active()) {
     (void)m_screenRecorder->toggle();
+    left.recording = true;
   }
   if (m_linkService != nullptr) {
+    left.remoteControl = !m_linkService->remoteControlDevices().empty();
     for (const auto& [id, name] : m_linkService->remoteControlDevices()) {
       m_linkService->stopRemoteControl(id);
     }
   }
+}
+
+void Application::showCameBack() {
+  constexpr auto kShown = std::chrono::seconds(12);
+  if (!m_leftScreen.has_value() || (m_awayWatch != nullptr && m_awayWatch->away())) {
+    return;
+  }
+  const LeftScreen left = *std::exchange(m_leftScreen, std::nullopt);
+  m_cameBack = cameBack(left, std::chrono::system_clock::now(), [this, player = left.player] {
+    if (MprisService* mpris = this->mpris(); mpris != nullptr) {
+      (void)mpris->play(player);
+    }
+    m_cameBack.reset();
+    syncLiveActivity();
+  });
+  if (!m_cameBack.has_value()) {
+    return;
+  }
+  syncLiveActivity();
+  m_cameBackTimer.start(kShown, [this] {
+    m_cameBack.reset();
+    syncLiveActivity();
+  });
 }
 
 void Application::switchUser(const std::string& login, const std::string& name) {

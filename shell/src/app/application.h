@@ -69,6 +69,7 @@
 #include "shell/osd/media_osd.h"
 #include "shell/osd/osd_overlay.h"
 #include "shell/osd/toast_overlay.h"
+#include "shell/live_activity/came_back.h"
 #include "shell/live_activity/left_behind.h"
 #include "shell/live_activity/live_activity_island.h"
 #include "shell/osd/privacy_osd.h"
@@ -419,6 +420,11 @@ private:
   std::unique_ptr<sdbus::IProxy> m_system1Login;
   std::unique_ptr<AwayWatch> m_awayWatch;
   std::unique_ptr<AwayCameras> m_awayCameras;
+  // What stopped when this user left the screen; shown once after the unlock that brings them back.
+  std::optional<LeftScreen> m_leftScreen;
+  std::optional<LiveActivity> m_cameBack;
+  Timer m_cameBackTimer;
+  void showCameBack();
   std::unique_ptr<PeopleService> m_peopleService;
   std::unique_ptr<LogindService> m_logindService;
   std::unique_ptr<AlarmWake> m_alarmWake;
