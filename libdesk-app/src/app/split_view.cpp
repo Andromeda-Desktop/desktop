@@ -292,8 +292,12 @@ void SplitView::buildCards(Renderer& renderer, const std::vector<std::uint64_t>&
     }
     card.captionArea->addChild(std::move(cap));
     box->addChild(std::move(area));
+    box->addChild(ui::row({.out = &card.line, .align = FlexAlign::Center, .paddingH = Tokens::spaceP8 * s}));
+    // A rebuilt card starts with the line it had: a content that took the full height first would resize twice.
+    setLine(card, card.id == m_linedPane ? m_linedHeight : 0.0F);
     auto holder = ui::column({.out = &card.holder, .align = FlexAlign::Stretch, .clipChildren = true, .flexGrow = 1.0F});
-    holder->addChild(m_callbacks.content(renderer, card.id, r.width, std::max(0.0F, r.height - caption)));
+    holder->addChild(
+        m_callbacks.content(renderer, card.id, r.width, std::max(0.0F, r.height - caption - card.lineHeight)));
     box->addChild(std::move(holder));
     cell->addChild(std::move(box));
     // Over the card: the contents fill their whole rect and would cover a border of the card itself. Clicks pass through.
@@ -636,6 +640,7 @@ PaneContent SplitView::showWidth(float shown, float far) {
     }
     cutShadow(*card.shadow, width, height);
     card.captionArea->setFrameSize(width, caption);
+    card.line->showFrameSize(width, card.lineHeight);
     showPaneWidth({.pane = card.plane, .header = card.caption, .trail = card.accessory, .holder = card.holder},
                   card.placed.width, width, moves);
   }
@@ -711,7 +716,8 @@ bool SplitView::rebuildContent(std::uint64_t id) {
       (void)card.holder->removeChild(card.holder->children().back().get());
     }
     card.holder->addChild(
-        m_callbacks.content(renderer, card.id, card.rect.width, std::max(0.0F, card.rect.height - caption)));
+        m_callbacks.content(renderer, card.id, card.rect.width,
+                            std::max(0.0F, card.rect.height - caption - card.lineHeight)));
     card.cell->layout(renderer);
   });
   return true;
@@ -746,8 +752,9 @@ std::vector<std::pair<std::uint64_t, SplitView::PaneRect>> SplitView::contentRec
   const float caption = Tokens::componentWindowCaption * m_window.uiScale();
   std::vector<std::pair<std::uint64_t, PaneRect>> out;
   for (const Card& card : m_cards) {
-    out.emplace_back(card.id, PaneRect{card.rect.x, card.rect.y + caption, card.rect.width,
-                                       std::max(0.0F, card.rect.height - caption)});
+    const float top = caption + card.lineHeight;
+    out.emplace_back(card.id, PaneRect{card.rect.x, card.rect.y + top, card.rect.width,
+                                       std::max(0.0F, card.rect.height - top)});
   }
   return out;
 }
@@ -755,9 +762,13 @@ std::vector<std::pair<std::uint64_t, SplitView::PaneRect>> SplitView::contentRec
 void SplitView::paintFocus(bool animate) {
   // The header accessory is the focused item's: it leaves the old card before the new one builds it.
   std::vector<std::unique_ptr<Node>> removed;
+  InputDispatcher::TabFocusSnapshot kept = m_window.input().captureTabFocus();
+  kept.index.reset(); // only a keyed control (a find field) comes back with the new accessory
   for (Card& card : m_cards) {
-    while (!card.accessory->children().empty()) {
-      removed.push_back(card.accessory->removeChild(card.accessory->children().back().get()));
+    for (Flex* host : {card.accessory, card.line}) {
+      while (!host->children().empty()) {
+        removed.push_back(host->removeChild(host->children().back().get()));
+      }
     }
   }
   if (!removed.empty()) {
@@ -786,6 +797,45 @@ void SplitView::paintFocus(bool animate) {
       }
     }
   }
+  if (!removed.empty()) {
+    m_window.input().restoreTabFocus(std::move(kept));
+  }
+}
+
+void SplitView::placeAccessory(Renderer& renderer, Card& card, bool lined) {
+  Flex* const from = lined ? card.accessory : card.line;
+  Flex* const to = lined ? card.line : card.accessory;
+  if (!from->children().empty()) {
+    to->addChild(from->removeChild(from->children().front().get()));
+  }
+  const float s = m_window.uiScale();
+  const float caption = Tokens::componentWindowCaption * s;
+  float height = 0.0F;
+  if (lined) {
+    LayoutConstraints constraints;
+    constraints.setExactWidth(card.rect.width - card.line->paddingLeft() - card.line->paddingRight());
+    const float content = card.line->children().front()->measure(renderer, constraints).height;
+    height = std::max(caption, content + Tokens::spaceP4 * s);
+  }
+  if (lined) {
+    m_linedPane = card.id;
+    m_linedHeight = height;
+  } else if (card.id == m_linedPane) {
+    m_linedPane = 0;
+  }
+  const bool resized = card.lineHeight != height;
+  setLine(card, height);
+  if (resized) {
+    m_callbacks.settle(card.id, card.rect.width, std::max(0.0F, card.rect.height - caption - height));
+  }
+}
+
+void SplitView::setLine(Card& card, float height) {
+  card.line->setVisible(height > 0.0F);
+  card.line->setParticipatesInLayout(height > 0.0F);
+  card.line->setMinHeight(height);
+  card.line->setMaxHeight(height);
+  card.lineHeight = height;
 }
 
 void SplitView::setFocused(std::uint64_t id, bool animate) {
@@ -865,6 +915,21 @@ void SplitView::fitCaptions(Renderer& renderer) {
         : 0.0F;
   };
   for (Card& card : m_cards) {
+    const bool holds = !card.accessory->children().empty() || !card.line->children().empty();
+    const float need = holds ? m_window.headerAccessoryWidths(renderer).line : 0.0F;
+    bool lined = false;
+    if (need > 0.0F) {
+      float free = card.rect.width - card.caption->paddingLeft() - card.caption->paddingRight() - gap;
+      for (const auto& child : card.caption->children()) {
+        if (child.get() != card.name && child.get() != card.state && child.get() != card.accessory) {
+          free -= width(child.get());
+        }
+      }
+      card.name->setMaxWidth(0.0F);
+      card.state->setMaxWidth(0.0F);
+      lined = free - width(card.name) - width(card.state) < need;
+    }
+    placeAccessory(renderer, card, lined);
     // The caption's padding (16 + 8, or 8 + 8 beside left window buttons), the gap before the accessory, then everything
     // beside the name and the state.
     float available = card.rect.width - card.caption->paddingLeft() - card.caption->paddingRight() - gap;

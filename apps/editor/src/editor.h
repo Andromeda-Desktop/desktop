@@ -5,6 +5,7 @@
 #include "app/desk_app.h"
 #include "app/file_chooser.h"
 #include "core/files/directory_watcher.h"
+#include "search.h"
 #include "session.h"
 #include "text_style.h"
 #include "ui/text/document_input.h"
@@ -13,6 +14,7 @@
 #include <array>
 #include <optional>
 #include <set>
+#include <span>
 #include <unordered_map>
 
 class MarkdownView;
@@ -21,6 +23,9 @@ class Flex;
 class ScrollView;
 class SelectionList;
 class StatusRow;
+namespace ui {
+  class FindBar;
+}
 
 namespace editor {
   class PrefsWindow;
@@ -90,6 +95,10 @@ namespace editor {
     void show(Panel panel, std::string query = {});
     std::optional<std::size_t> lineTarget(const Tab& t) const;
     void find(bool reverse, bool replace = false, bool all = false);
+    [[nodiscard]] Pattern findPattern() const;
+    // Scans the shown document when the query, its options or the text changed, and shows count and marks.
+    void syncFind();
+    void showFindCount();
     void changeLine(int direction);
     void layoutChip();
     // Places the chip at the focused pane's end; returns how much of that pane it covers from the right.
@@ -106,7 +115,8 @@ namespace editor {
     void fitPanes();
     // The pane shows the page's stored view, or the line a ":line" query names.
     void showView(bool second);
-    void number(bool second); // the pane's line numbers, from the rows it shows
+    // The pane's line numbers and matches, from the rows it shows; `renumber` false: the matches alone.
+    void number(bool second, bool renumber=true);
     void showPreview();
     std::unique_ptr<Node> chip(const std::vector<std::string>& labels);
     [[nodiscard]] float paneWidth() const;
@@ -114,6 +124,8 @@ namespace editor {
     std::unique_ptr<Node> search();
     std::unique_ptr<Node> empty();
     std::unique_ptr<Node> sideSearch();
+    // A row's second line: what needs the user, else the folder where another open file has the same name.
+    [[nodiscard]] std::string rowStatus(const Page& page) const;
     std::unique_ptr<Node> sideList();
     std::unique_ptr<Node> actionButton(std::string text, std::string glyph, std::string command);
 
@@ -163,7 +175,8 @@ namespace editor {
       Flex* group = nullptr;
       Node* spacer = nullptr;
       Node* gutter = nullptr;
-      std::function<void(desk::text::DocumentInput&, const desk::text::Document&, Renderer&)> number;
+      std::function<void(desk::text::DocumentInput&, const desk::text::Document&, Renderer&,
+                         std::span<const Selection>, bool renumber)> number;
       float gutterWidth = 0.0F, gutterHeight = 0.0F;
       bool spaced = false;
       // What the field was last told to show or last reported: a page whose stored view differs moves the field.
@@ -220,6 +233,24 @@ namespace editor {
     std::unique_ptr<desk::FileChooser> m_chooser;
     AppWindow* m_window = nullptr;
     Input* m_prompt = nullptr; // the find bar's field
+    ui::FindBar* m_findBar = nullptr;
+    // What a scan of the document's matches is for.
+    struct FindKey {
+      Tab page;
+      std::uint64_t revision = 0;
+      std::string query;
+      bool matchCase = false, word = false, regex = false;
+      bool operator==(const FindKey&) const = default;
+    };
+    // Every match in order, up to one past the count the bar shows.
+    struct FindMatches {
+      FindKey key;
+      std::vector<Selection> ranges;
+      bool invalid = false, tooComplex = false;
+    };
+    std::optional<FindKey> m_findKey;   // of the newest scan
+    std::optional<FindMatches> m_found; // of the newest finished one
+    std::shared_ptr<int> m_scan;        // lives while a scan runs
     std::optional<PaletteOpen> m_palette;
     std::shared_ptr<int> m_scene; // lives as long as the content's scene
     float m_room = 0.0F;          // how much wider than its layout a sliding sidebar shows the content

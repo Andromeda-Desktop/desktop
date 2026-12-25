@@ -24,6 +24,7 @@
 
 struct wlr_layer_surface_v1;
 struct wlr_scene_layer_surface_v1;
+struct wlr_scene_node;
 struct wlr_scene_tree;
 struct wlr_scene_rect;
 struct wlr_scene_border;
@@ -70,8 +71,10 @@ namespace andromeda {
     enum class Stacking : std::uint8_t { Normal, Status, Cover };
     [[nodiscard]] Stacking stacking() const;
     [[nodiscard]] bool statusSurface() const { return stacking() == Stacking::Status; }
-    // Raises this surface to the top of its layer.
-    void raise();
+    // The lowest node raised so far in each tree.
+    using RaisedStack = std::unordered_map<const wlr_scene_tree*, wlr_scene_node*>;
+    // Raises this surface to the top of its layer, under the ones raised before it. In place already, it draws nothing.
+    void raiseUnder(RaisedStack& raised);
     // A capture still draws its overlay over the held picture: the surface and its popups stay in `tree`, a tree at
     // the origin of `output`, until lower(), also while the output is being removed.
     void lift(Output& output, wlr_scene_tree* tree);

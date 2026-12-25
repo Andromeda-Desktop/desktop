@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -108,7 +109,9 @@ namespace desk::notes {
     // Reads nothing: load() and refresh() do.
     Index(std::filesystem::path folder, std::filesystem::path cacheFile, Holds holds = Holds::Text);
 
-    // Takes the cache; false and empty when it is missing, old, damaged or of another folder.
+    // Takes the cache; false and empty when it is missing, old, damaged or of another folder. It reads what the lists
+    // show: the text that search needs, most of the file, follows with the first refresh(), search() or save(). Notes
+    // whose text turns out damaged are read again by refresh().
     [[nodiscard]] bool load();
     [[nodiscard]] bool save() const;
     // Brings every note up to date by path, mtime and size, reading only what changed. `found` gets the rows read,
@@ -144,8 +147,16 @@ namespace desk::notes {
       std::string preview;
       std::string picture;
       std::string foldedTitle;
-      std::string foldedText;
+      std::optional<std::string> foldedText; // nullopt while it is only in the cache file
       std::vector<ListedLine> lines;
+    };
+
+    // The text part of the cache file that load() left unread.
+    struct CachedText {
+      std::ifstream file; // at its first byte
+      std::uint64_t size = 0;
+      std::uint64_t sum = 0;
+      std::vector<std::string> paths; // whose texts follow each other
     };
 
     struct Entry {
@@ -168,12 +179,15 @@ namespace desk::notes {
     );
     [[nodiscard]] std::optional<Entry> readEntry(const std::filesystem::path& path) const;
     [[nodiscard]] std::vector<const Item*> ordered(bool deleted) const;
+    // Gives every entry its text; needs the lock.
+    void readCachedText() const;
 
     std::filesystem::path m_folder;
     std::filesystem::path m_cacheFile;
     Holds m_holds;
     mutable std::mutex m_mutex;
-    std::unordered_map<std::string, Entry> m_entries;
+    mutable std::unordered_map<std::string, Entry> m_entries;
+    mutable std::optional<CachedText> m_cachedText;
   };
 
 } // namespace desk::notes

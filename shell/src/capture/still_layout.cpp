@@ -61,6 +61,7 @@ namespace capture {
               scene, screen.scale, -screen.logical.x * screen.scale, -screen.logical.y * screen.scale, whole.width,
               whole.height
           ),
+          .scale = screen.scale,
       };
     }
 
@@ -99,7 +100,9 @@ namespace capture {
         );
       }
       auto pointer = pointerLayer(scene, scale, -left * scale, -top * scale, layout.width, layout.height);
-      return std::vector{PlannedPicture{.output = {}, .layout = std::move(layout), .pointer = pointer}};
+      return std::vector{
+          PlannedPicture{.output = {}, .layout = std::move(layout), .pointer = pointer, .scale = scale}
+      };
     }
 
     // The buffer pixels of the screen under the logical rectangle, which lies on it.
@@ -154,6 +157,7 @@ namespace capture {
                     .layers = {{.source = screen.source, .part = part, .target = target}},
                 },
             .pointer = pointer,
+            .scale = screen.scale,
         }};
       }
 
@@ -172,7 +176,9 @@ namespace capture {
         );
       }
       auto pointer = pointerLayer(scene, scale, -region.x * scale, -region.y * scale, layout.width, layout.height);
-      return std::vector{PlannedPicture{.output = {}, .layout = std::move(layout), .pointer = pointer}};
+      return std::vector{
+          PlannedPicture{.output = {}, .layout = std::move(layout), .pointer = pointer, .scale = scale}
+      };
     }
 
   } // namespace
@@ -190,6 +196,19 @@ namespace capture {
                 return std::unexpected("the window is not on screen");
               }
               const picture::Box whole = wholeSource(scene.sources[window->source]);
+              // The compositor draws a window at the highest scale of the screens that it lies on.
+              std::vector<const Scene::Screen*> under;
+              for (const Scene::Screen& screen : scene.screens) {
+                const LogicalRect& on = screen.logical;
+                const LogicalRect& box = window->box;
+                if (box.x < on.x + on.width && on.x < box.x + box.width && box.y < on.y + on.height
+                    && on.y < box.y + box.height) {
+                  under.push_back(&screen);
+                }
+              }
+              if (under.empty()) {
+                return std::unexpected("the window is not on screen");
+              }
               return std::vector{PlannedPicture{
                   .output = {},
                   .layout =
@@ -199,6 +218,7 @@ namespace capture {
                           .layers = {{.source = window->source, .part = whole, .target = whole}},
                       },
                   .pointer = std::nullopt,
+                  .scale = highestScale(under),
               }};
             },
             [&](const capture_session::ScreenTarget& picked) -> Plans {

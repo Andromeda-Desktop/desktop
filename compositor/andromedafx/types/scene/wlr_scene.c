@@ -9477,7 +9477,12 @@ static bool scene_output_build_state(
     wlr_output_state_set_damage(state, &full_damage);
     pixman_region32_fini(&full_damage);
   }
+  bool drawn_for_capture_only = false;
   if (hide_excluded) {
+    drawn_for_capture_only = pixman_region32_empty(&render_data.damage)
+        && pixman_region32_empty(&state->damage)
+        && !render_data.persistent_visible
+        && !render_data.transient_effects;
     damage_capture_excluded(options, fx_pass, &render_data);
   }
   pixman_region32_subtract(&recorded, &render_data.damage, &recorded);
@@ -9562,13 +9567,17 @@ static bool scene_output_build_state(
       fx_pass->animation_failed = true;
       fx_pass->has_blur = false;
       should_compensate_blur = false;
+      drawn_for_capture_only = false;
       // This frame draws blur nodes without blur: the next one must redraw them.
       wlr_damage_ring_add_whole(&scene_output->damage_ring);
       wlr_damage_ring_add_whole(&scene_output->backdrop_damage_ring);
       wlr_damage_ring_add_whole(&scene_output->overlay_damage_ring);
     }
   }
-  if (!overlay && (state->committed & WLR_OUTPUT_STATE_DAMAGE)) {
+  if (drawn_for_capture_only) {
+    // The screen's pixels stay as they are: a capture that waits for a change goes on waiting.
+    pixman_region32_clear(&state->damage);
+  } else if (!overlay && (state->committed & WLR_OUTPUT_STATE_DAMAGE)) {
     // The clips cover every pixel this frame draws: a redraw kept for buffer age may differ from what is on screen
     // (blur dropped above, time-based effects), and PSR2 selective update shows only the clipped rows.
     pixman_region32_union(&state->damage, &state->damage, &render_data.damage);

@@ -149,6 +149,23 @@
     "other-folder": "Anna i Innstillingar…",
     "photo": "Foto",
     "pointer": "Peikar",
+    "preview": {
+      "close": "Lat att",
+      "copied": "Kopiert",
+      "copy": "Kopier",
+      "copying": "Kopierer…",
+      "lock": "Lås",
+      "mark-up": "Merk",
+      "not-copied": "Ikkje kopiert",
+      "not-saved": "Ikkje lagra: {reason}",
+      "not-saved-short": "Ikkje lagra",
+      "pin": "Fest til skjermen",
+      "pin-title": "Festa skjermbilete",
+      "saved-in": "Lagra i {folder}",
+      "saving": "Lagrar…",
+      "title": "Førehandsvising av skjermbilete",
+      "unlock": "Lås opp"
+    },
     "same-area": "Same område som sist",
     "save-in": "Lagra i",
     "screen": "Skjerm",
@@ -2993,6 +3010,10 @@
         "screenshot-show-cursor": {
           "description": "Ha med peikaren i skjermbilete",
           "label": "Vis peikaren"
+        },
+        "screenshot-show-preview": {
+          "description": "Vis eit førehandsvisingskort etter eit skjermbilete i staden for eit varsel om lagring",
+          "label": "Vis førehandsvising"
         },
         "screenshot-timer": {
           "description": "Vent så lenge, medan skjermane rører seg, før skjermbiletelinja tek biletet",

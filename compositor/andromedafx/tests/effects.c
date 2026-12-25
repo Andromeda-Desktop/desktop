@@ -1946,6 +1946,25 @@ static bool test_capture_exclusion(struct fixture* fixture) {
         "a frame that damaged something else still leaves the panel out"
     );
   }
+  // Each buffer of the swapchain first redraws what the frames above changed.
+  for (int frame = 0; ok && frame < 6; frame++) {
+    struct wlr_output_state state;
+    wlr_output_state_init(&state);
+    struct wlr_scene_output_state_options options = {.swapchain = swapchain, .hide_capture_excluded = true};
+    ok = check(wlr_scene_output_build_state(scene_output, &state, &options) && state.buffer != NULL, "renders at rest");
+    if (ok && frame >= 4) {
+      ok = check(pixman_region32_empty(&state.damage), "a frame drawn only for the capture copy reports no change");
+    }
+    if (state.buffer != NULL) {
+      wlr_scene_output_acknowledge_damage_for_test(scene_output, &state);
+    }
+    wlr_output_state_finish(&state);
+  }
+  ok = ok
+      && exclusion_frame(
+          fixture, scene_output, swapchain, WLR_SCENE_CAPTURE_EXCLUSION_HIDDEN, true,
+          "a frame drawn only for the capture copy leaves the panel out"
+      );
 
   fx_renderer_fail_effect_capture_for_test(fixture->renderer, true);
   wlr_scene_output_damage_whole_for_test(scene_output);

@@ -115,6 +115,7 @@ namespace editor {
                      },
                      .preview = [this](Renderer&, float s, float width, float height) { return preview(s, width, height); },
                      .previewKey = [this] { return m_host.settings().scheme; },
+                     .previewInset = Tokens::spaceP24, // the preview's footer text
                      .firstKey = [this](const KeyboardEvent& event) { return captureKey(event); },
                      .paneChanged = [this] { m_capture = Idle{}; }}) {}
 
@@ -196,23 +197,11 @@ namespace editor {
   }
 
   std::unique_ptr<Node> PrefsWindow::schemeTiles(float s, float width) {
-    const auto choices = desk::themes::themeChoices(*m_host.themes);
-    const std::size_t perRow = 3;
-    const float gap = Tokens::spaceP12 * s;
-    const float tileW = std::floor((width - gap * static_cast<float>(perRow - 1)) / static_cast<float>(perRow));
-    const float tileH = std::round(tileW * Tokens::componentTerminalThemeTileAspect);
-    const std::string& current = m_host.settings().scheme;
-    auto grid = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP12 * s, .width = width});
-    std::unique_ptr<Flex> row;
-    const auto code = [&](const ThemePalette& colors) {
-      auto swatch = ui::column({.align = FlexAlign::Start,
-                                .padding = Tokens::spaceP8 * s,
-                                .fill = fixedColorSpec(colors.view),
-                                .radius = Style::scaledRadiusSm(s),
-                                .width = tileW,
-                                .height = tileH});
-      // The widest sample line is 12 monospace columns of about 0.6 em.
-      const float codeSize = std::min(Tokens::typeCaption.size * s, (tileW - 2.0F * Tokens::spaceP8 * s) / 7.6F);
+    const auto draw = [s](Flex& swatch, const ThemePalette& colors, float width, float height) {
+      // The widest sample line is 11 monospace columns of about 0.6 em; three lines of about 1.35 em stand in the frame.
+      // The last line is short: the picked tile's badge covers that corner.
+      const float codeSize = std::min({Tokens::typeCaption.size * s, width / 7.6F, height / (3.0F * 1.35F)});
+      swatch.setGap(0.0F);
       const auto line = [&](std::vector<std::pair<std::string, Color>> runs) {
         auto text = ui::row({.gap = 0.0F});
         for (auto& [part, color] : runs) {
@@ -221,44 +210,23 @@ namespace editor {
                                     .fontFamily = std::string(Tokens::fontMono),
                                     .color = fixedColorSpec(color)}));
         }
-        swatch->addChild(std::move(text));
+        swatch.addChild(std::move(text));
       };
       line({{"fn", colors.ansi[4]}, {" go() {", colors.label1}});
-      line({{"  n = ", colors.label1}, {"4", colors.ansi[3]}, {";", colors.label1}});
-      line({{"  say(", colors.label1}, {"\"hi\"", colors.ansi[2]}, {");", colors.label1}});
-      return swatch;
+      line({{"  say(", colors.label1}, {"\"hi\"", colors.ansi[2]}, {")", colors.label1}});
+      line({{"  n = ", colors.label1}, {"4", colors.ansi[3]}});
     };
-    for (std::size_t i = 0; i < choices.size(); ++i) {
-      if (i % perRow == 0) {
-        if (row) grid->addChild(std::move(row));
-        row = ui::row({.gap = gap, .width = width});
-      }
-      const auto& choice = choices[i];
-      row->addChild(PrefsInspector::tile(code(desk::themes::themePalette(choice.spec)), choice.name, choice.id == current, s, tileW,
-                                         tileH, false, [this, id = choice.id](const InputArea::PointerData&) {
-                                           change([id](EditorSettings& x) { x.scheme = id; });
-                                         }));
-    }
-    if (choices.size() % perRow == 0) {
-      grid->addChild(std::move(row));
-      row = ui::row({.gap = gap, .width = width});
-    }
-    row->addChild(PrefsInspector::addTile(i18n::tr("editor.prefs.scheme.add"), s, tileW, tileH, [this](const InputArea::PointerData&) {
-      if (m_host.openThemes) m_host.openThemes();
-    }));
-    grid->addChild(std::move(row));
-    const auto at = std::ranges::find(choices, current, &desk::themes::ThemeChoice::id);
-    std::optional<std::size_t> selected;
-    if (at != choices.end()) selected = static_cast<std::size_t>(at - choices.begin());
-    return m_inspector.withSelectionRing(std::move(grid),
-                                         {.width = width,
-                                          .tileW = tileW,
-                                          .tileH = tileH,
-                                          .perRow = perRow,
-                                          .rows = (choices.size() + perRow) / perRow, // the Add scheme tile included
-                                          .gap = gap,
-                                          .rowGap = Tokens::spaceP12 * s},
-                                         selected, s);
+    return m_inspector.themeGrid({.choices = desk::themes::themeChoices(*m_host.themes),
+                                  .selected = m_host.settings().scheme,
+                                  .draw = draw,
+                                  .pick = [this](const std::string& id) {
+                                    change([id](EditorSettings& x) { x.scheme = id; });
+                                  },
+                                  .addName = i18n::tr("editor.prefs.scheme.add"),
+                                  .add = [this](const InputArea::PointerData&) {
+                                    if (m_host.openThemes) m_host.openThemes();
+                                  }},
+                                 s, width);
   }
 
   std::vector<PrefsWindow::Group> PrefsWindow::groups() const {
@@ -293,23 +261,23 @@ namespace editor {
 
     {
       const std::string defaultFont = std::string(Tokens::fontMono).substr(0, std::string(Tokens::fontMono).find(','));
-      const std::string current = now.font.empty() ? defaultFont : now.font;
-      std::vector<std::string> fonts = m_monoFonts;
-      auto at = std::ranges::find(fonts, current);
-      if (at == fonts.end()) {
-        fonts.push_back(i18n::tr("editor.prefs.text.font-missing", "font", current));
-        at = fonts.end() - 1;
+      std::vector<std::string> fonts{i18n::tr("editor.prefs.text.font-default", "name", defaultFont)};
+      fonts.insert(fonts.end(), m_monoFonts.begin(), m_monoFonts.end());
+      std::size_t selected = 0;
+      if (!now.font.empty()) {
+        const auto at = std::ranges::find(m_monoFonts, now.font);
+        selected = 1 + static_cast<std::size_t>(at - m_monoFonts.begin());
+        if (at == m_monoFonts.end()) fonts.push_back(i18n::tr("editor.prefs.text.font-missing", "font", now.font));
       }
-      const auto selected = static_cast<std::size_t>(at - fonts.begin());
       const auto spacings = texts({"editor.prefs.text.compact", "editor.prefs.text.normal", "editor.prefs.text.roomy"});
       out.push_back(
           {PrefsInspector::kMain,
            i18n::tr("editor.prefs.text.title"),
            {{.label = i18n::tr("editor.prefs.text.font"),
              .control = PrefsInspector::select(fonts, selected,
-                                               [self, fonts, defaultFont, installed = m_monoFonts.size()](std::size_t i) {
-                                                 if (i >= installed) return;
-                                                 self->change([&](EditorSettings& x) { x.font = fonts[i] == defaultFont ? std::string() : fonts[i]; });
+                                               [self, fonts, installed = m_monoFonts.size()](std::size_t i) {
+                                                 if (i > installed) return; // the entry of a font that is not installed
+                                                 self->change([&](EditorSettings& x) { x.font = i == 0 ? std::string() : fonts[i]; });
                                                })},
             {.label = i18n::tr("editor.prefs.text.size"),
              .detail = i18n::tr("editor.prefs.text.size-detail"),
@@ -620,7 +588,7 @@ namespace editor {
       if (alive.expired()) return;
       auto* target = self->m_window.surface();
       ScaledRenderer renderer(self->m_host.context(), target ? target->renderTarget().contentScale() : 1.0F);
-      update(*input, *document, renderer);
+      update(*input, *document, renderer, {}, true);
     });
     auto body = ui::row({.align = FlexAlign::Stretch, .clipChildren = true, .width = width, .height = bodyHeight});
     body->addChild(ui::node({.width = layout.spacer}));
@@ -642,7 +610,7 @@ namespace editor {
     const float meta = Tokens::typeFootnote.size * s;
     auto footer = ui::row({.align = FlexAlign::Center,
                            .gap = Tokens::spaceP8 * s,
-                           .paddingH = Tokens::spaceP16 * s,
+                           .paddingH = Tokens::spaceP24 * s,
                            .width = width,
                            .height = footerHeight});
     const float dot = Tokens::spaceP8 * s;

@@ -147,6 +147,23 @@
     "other-folder": "אחרת בהגדרות…",
     "photo": "תמונה",
     "pointer": "סמן",
+    "preview": {
+      "close": "סגור",
+      "copied": "הועתק",
+      "copy": "העתק",
+      "copying": "מעתיק…",
+      "lock": "נעל",
+      "mark-up": "סמן",
+      "not-copied": "לא הועתק",
+      "not-saved": "לא נשמר: {reason}",
+      "not-saved-short": "לא נשמר",
+      "pin": "הצמד למסך",
+      "pin-title": "צילום מסך מוצמד",
+      "saved-in": "נשמר בתוך {folder}",
+      "saving": "שומר…",
+      "title": "תצוגה מקדימה של צילום מסך",
+      "unlock": "בטל נעילה"
+    },
     "same-area": "אותו אזור כמו בפעם הקודמת",
     "save-in": "שמור ב",
     "screen": "מסך",
@@ -3031,6 +3048,10 @@
         "screenshot-show-cursor": {
           "description": "כלול את סמן העכבר בצילומי מסך",
           "label": "הצג סמן"
+        },
+        "screenshot-show-preview": {
+          "description": "הצג כרטיס תצוגה מקדימה אחרי צילום מסך במקום התראת שמירה",
+          "label": "הצג תצוגה מקדימה"
         },
         "screenshot-timer": {
           "description": "המתן פרק זמן זה, כשהמסכים נעים, לפני שסרגל צילום המסך מצלם",

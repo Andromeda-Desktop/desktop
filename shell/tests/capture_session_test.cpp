@@ -98,6 +98,7 @@ namespace {
         Overload{
             [](const AskStill&) { return "AskStill"; },
             [](const ReleaseStill&) { return "ReleaseStill"; },
+            [](const PrepareOverlay&) { return "PrepareOverlay"; },
             [](const ShowOverlay&) { return "ShowOverlay"; },
             [](const CloseOverlay&) { return "CloseOverlay"; },
             [](const FocusOverlay&) { return "FocusOverlay"; },
@@ -216,19 +217,24 @@ namespace {
 
   // Columns: Idle, Stilling, Selecting, Counting, Reading, Delivering.
   constexpr auto kTable = std::to_array<Row>({
-      {"Print", {"Stilling|AskStill", "-", "Selecting|FocusOverlay", "-", "-", "Stilling|AskStill"}},
-      {"ScreenRemoved", {"-", "Idle|ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-", "-"}},
+      {"Print",
+       {"Stilling|AskStill,PrepareOverlay", "-", "Selecting|FocusOverlay", "-", "-",
+        "Stilling|AskStill,PrepareOverlay"}},
+      {"ScreenRemoved",
+       {"-", "Idle|CloseOverlay,ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-", "-"}},
       {"ScreenLocked",
-       {"-", "Idle|ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "Idle|StopCountdown", "-", "-"}},
+       {"-", "Idle|CloseOverlay,ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "Idle|StopCountdown", "-", "-"}},
       {"Deliver",
        {"Delivering|OfferClipboard,StartEncode", "Stilling|OfferClipboard,StartEncode",
         "Selecting|OfferClipboard,StartEncode", "Counting|OfferClipboard,StartEncode",
         "Reading|OfferClipboard,StartEncode", "Delivering|OfferClipboard,StartEncode"}},
       {"StillReady",
        {"Idle|ReleaseStill", "Selecting|ShowOverlay", "-", "Counting|ReleaseStill", "-", "Delivering|ReleaseStill"}},
-      {"StillFailed", {"-", "Idle|ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-", "-"}},
+      {"StillFailed",
+       {"-", "Idle|CloseOverlay,ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-", "-"}},
       {"SelectionMade", {"-", "-", "Reading|CloseOverlay,ReadBack", "-", "-", "-"}},
-      {"Cancelled", {"-", "Idle|ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "Idle|StopCountdown", "-", "-"}},
+      {"Cancelled",
+       {"-", "Idle|CloseOverlay,ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "Idle|StopCountdown", "-", "-"}},
       {"CountdownDone", {"-", "-", "-", "Stilling|AskStill", "-", "-"}},
       {"ReadBackDone", {"-", "-", "-", "-", "Delivering|ReleaseStill,OfferClipboard,StartEncode", "-"}},
       {"ReadBackFailed", {"-", "-", "-", "-", "Idle|ReleaseStill,TellUser", "-"}},
@@ -870,9 +876,13 @@ namespace {
                 std::erase(m_pending, std::pair{Request::Countdown, e.session});
               },
               [&](const ReleaseStill& e) { m_stills.erase(e.session); },
+              [&](const PrepareOverlay& e) {
+                once("PrepareOverlay", e.session, what);
+                m_overlays.insert(e.session);
+              },
               [&](const ShowOverlay& e) {
                 once("ShowOverlay", e.session, what);
-                m_overlays.insert(e.session);
+                check(m_overlays.contains(e.session), "showed an overlay that is not ready: " + what);
                 m_pending.emplace_back(Request::Overlay, e.session);
               },
               [&](const CloseOverlay& e) {
@@ -941,6 +951,10 @@ namespace {
       std::set<SessionId> overlay;
       if (const auto* selecting = std::get_if<Selecting>(&m_state.phase)) {
         overlay.insert(selecting->session);
+      }
+      if (const auto* stilling = std::get_if<Stilling>(&m_state.phase);
+          stilling != nullptr && std::holds_alternative<PickMode>(stilling->kind)) {
+        overlay.insert(stilling->session);
       }
       check(m_overlays == overlay, "the overlay does not follow the selection: " + what);
 
@@ -1273,6 +1287,7 @@ namespace {
     // capture::StillPort
     std::unique_ptr<capture::HeldStill> take(bool /*pointer*/, bool /*toggle*/, StillDone done) override {
       alive("take");
+      check(m_clearedForStill, "a still is taken before the screens are cleared for it");
       const SessionId session = std::get<Stilling>(m_owner->state().phase).session;
       const int serial = m_owner->job(session)->settings->serial;
       m_jobs[serial].session = session;
@@ -1348,9 +1363,14 @@ namespace {
     }
 
     // capture::OverlayPort
-    void show(SessionId session, PickMode /*mode*/, capture::HeldStill& /*still*/) override {
-      alive("show");
+    void prepare(SessionId session, PickMode /*mode*/) override {
+      alive("prepare");
       m_overlays.insert(session);
+    }
+
+    void show(SessionId session, capture::HeldStill& /*still*/) override {
+      alive("show");
+      check(m_overlays.contains(session), "showed an overlay that is not ready");
       m_pending.push_back({Request::Overlay, 0, [this, session] {
                              const bool picked = m_dice.chance(80);
                              const Target target = m_dice.randomTarget();
@@ -1416,11 +1436,12 @@ namespace {
 
     // capture::EncodePort
     void encode(
-        ScreencopyImage image, const capture::CaptureJob& job, std::function<void(capture::EncodedPicture)> done
+        std::shared_ptr<const ScreencopyImage> image, const capture::CaptureJob& job,
+        std::function<void(capture::EncodedPicture)> done
     ) override {
       alive("encode");
       const int serial = job.settings->serial;
-      check(image.width == serial, "another job's picture is encoded");
+      check(image != nullptr && image->width == serial, "another job's picture is encoded");
       m_jobs[serial].session = m_jobs[serial].session != 0 ? m_jobs[serial].session : m_owner->state().lastSession;
       m_jobs[serial].outputs = job.outputs;
       const Outputs outputs = job.outputs;
@@ -1470,9 +1491,19 @@ namespace {
     void pipe(const capture::CaptureJob& /*job*/, std::shared_ptr<const std::vector<std::uint8_t>> /*png*/) override {
       alive("pipe");
     }
-    void saved(const std::filesystem::path& path) override {
+    void saved(SessionId /*session*/, const capture::CaptureJob& job, const std::filesystem::path& path) override {
       alive("saved");
+      check(job.path == path, "saved with another job's path");
       check(m_jobs[std::stoi(path.filename().string())].written, "saved without a file");
+    }
+    void stillAhead() override {
+      alive("stillAhead");
+      m_clearedForStill = true;
+    }
+    void stillOver() override {
+      alive("stillOver");
+      check(m_stills.empty(), "the screens are given back while a still is held");
+      m_clearedForStill = false;
     }
     void failed(SessionId session, Failure /*failure*/, const std::string& /*reason*/) override {
       alive("failed");
@@ -1497,6 +1528,10 @@ namespace {
       if (const auto* selecting = std::get_if<Selecting>(&state.phase)) {
         overlay.insert(selecting->session);
       }
+      if (const auto* stilling = std::get_if<Stilling>(&state.phase);
+          stilling != nullptr && std::holds_alternative<PickMode>(stilling->kind)) {
+        overlay.insert(stilling->session);
+      }
       check(m_overlays == overlay, "the overlay does not follow the selection");
       std::set<SessionId> countdown;
       if (const auto* counting = std::get_if<Counting>(&state.phase)) {
@@ -1504,6 +1539,7 @@ namespace {
       }
       check(m_countdowns == countdown, "the countdown does not follow the state");
       check(m_stills.size() == (stillHolder(state.phase) ? 1U : 0U), "live stills differ from the one that is needed");
+      check(m_clearedForStill == !m_stills.empty(), "the screens stay cleared without a still, or one has them uncleared");
       for (const auto& [serial, job] : m_jobs) {
         check(job.reports <= 1, "a job is reported twice");
       }
@@ -1549,6 +1585,7 @@ namespace {
     std::map<int, Job> m_jobs;
     std::map<int, StillDone> m_stills;
     int m_takes = 0;
+    bool m_clearedForStill = false;
     std::set<SessionId> m_overlays;
     std::set<SessionId> m_countdowns;
     std::set<std::filesystem::path> m_paths;

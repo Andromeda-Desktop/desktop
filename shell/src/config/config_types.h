@@ -1105,6 +1105,7 @@ struct ShellConfig {
     bool showCursor = false;
     ScreenshotTimer timer = ScreenshotTimer::Off;
     bool annotate = false;
+    bool showPreview = true;
     bool pipeToCommand = false;
     // Adds the capture mode (region, window, ...) to saved filenames.
     bool appendModeSuffix = true;

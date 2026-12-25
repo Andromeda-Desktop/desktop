@@ -808,10 +808,17 @@ namespace andromeda {
                                                                                                     : Stacking::Normal;
   }
 
-  void LayerSurface::raise() {
-    if (m_scene != nullptr) {
-      wlr_scene_node_raise_to_top(&m_scene->tree->node);
-      wlr_scene_node_raise_to_top(&m_popupTree->node);
+  void LayerSurface::raiseUnder(RaisedStack& raised) {
+    if (m_scene == nullptr) {
+      return;
+    }
+    for (wlr_scene_node* node : {&m_popupTree->node, &m_scene->tree->node}) {
+      const auto [lowest, top] = raised.try_emplace(node->parent, node);
+      if (top) {
+        wlr_scene_node_raise_to_top(node);
+      } else {
+        wlr_scene_node_place_below(node, std::exchange(lowest->second, node));
+      }
     }
   }
 
@@ -1846,8 +1853,8 @@ namespace andromeda {
     }
     if (m_layerSurface->initial_commit) {
       if (Output* out = output()) {
+        // Asks for no frame itself: the surface has nothing to show yet.
         out->arrangeLayers();
-        out->markDirty(Dirty::LayerArrange);
       }
       if (m_inks.choosing()) {
         lookBehind(m_opening);

@@ -1986,6 +1986,15 @@ namespace noctalia::config::schema {
               }
           ),
           field(
+              &ShellConfig::ScreenshotConfig::showPreview, "show_preview",
+              RowSpec{
+                  .section = "screenshot",
+                  .group = "screenshot-annotation",
+                  .label = "shell.screenshot-show-preview",
+                  .tags = "screenshot preview card thumbnail drag pin after",
+              }
+          ),
+          field(
               &ShellConfig::ScreenshotConfig::pipeToCommand, "pipe_to_command",
               RowSpec{
                   .section = "screenshot",

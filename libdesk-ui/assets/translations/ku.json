@@ -123,6 +123,23 @@
     "other-folder": "Yeka din di Sazkariyê de…",
     "photo": "Wêne",
     "pointer": "Nîşander",
+    "preview": {
+      "close": "Bigire",
+      "copied": "Hat kopîkirin",
+      "copy": "Kopî bike",
+      "copying": "Tê kopîkirin…",
+      "lock": "Kilît bike",
+      "mark-up": "Nîşan bike",
+      "not-copied": "Nehat kopîkirin",
+      "not-saved": "Nehat tomarkirin: {reason}",
+      "not-saved-short": "Nehat tomarkirin",
+      "pin": "Li dîmenderê bi dar bixe",
+      "pin-title": "Wêneya dîmenderê ya bidarxistî",
+      "saved-in": "Di {folder} de hat tomarkirin",
+      "saving": "Tê tomarkirin…",
+      "title": "Pêşdîtina wêneya dîmenderê",
+      "unlock": "Kilîtê veke"
+    },
     "same-area": "Heman herêma berê",
     "save-in": "Tomar bike li",
     "screen": "Dîmender",
@@ -1068,6 +1085,10 @@
         }
       },
       "shell": {
+        "screenshot-show-preview": {
+          "description": "Piştî girtina wêneya dîmenderê li şûna agahdariya tomarkirinê karteke pêşdîtinê nîşan bide",
+          "label": "Pêşdîtinê nîşan bide"
+        },
         "screenshot-timer": {
           "description": "Bi dîmenderên di livê de ewqas bisekine berî ku darikê wênegirtinê wêneyê bigire",
           "label": "Demjimêr"

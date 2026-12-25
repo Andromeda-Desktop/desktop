@@ -2,6 +2,7 @@
 
 #include "capture/capture_overlay.h"
 #include "capture/capture_overlay_countdown.h"
+#include "capture/capture_preview_ui.h"
 #include "capture/capture_session_owner.h"
 #include "capture/markup_client.h"
 #include "capture/screen_text.h"
@@ -54,6 +55,7 @@ public:
     bool rememberLastRegion = false;
     bool showCursor = false;
     bool annotate = false;
+    bool showPreview = true;
     bool skipAnnotateOnCopySave = false;
     // Adds the capture mode (region, window, ...) to the filename.
     bool appendModeSuffix = true;
@@ -111,11 +113,17 @@ public:
   void setLockedProbe(std::function<bool()> locked) { m_locked = std::move(locked); }
   // What the shell's dock and bars take of a screen's lower end: the capture bar and the countdown stand above it.
   void setBottomTakenProbe(capture::BottomTaken taken) { m_bottomTaken = std::move(taken); }
+  void setCornerTakenProbe(capture::CornerTakenProbe taken) { m_preview.setCornerTakenProbe(std::move(taken)); }
+  void setRenderContext(RenderContext* renderContext) {
+    m_renderContext = renderContext;
+    m_preview.setRenderContext(renderContext);
+  }
   [[nodiscard]] PollSource& pollSource() noexcept { return m_stillPort.fences(); }
 
 private:
   // capture::OverlayPort
-  void show(capture_session::SessionId session, capture_session::PickMode mode, capture::HeldStill& still) override;
+  void prepare(capture_session::SessionId session, capture_session::PickMode mode) override;
+  void show(capture_session::SessionId session, capture::HeldStill& still) override;
   void close(capture_session::SessionId session) override;
   void focus(capture_session::SessionId session) override;
   void countDown(capture_session::SessionId session, std::uint8_t seconds) override;
@@ -126,7 +134,8 @@ private:
   void end(capture_session::SessionId session) override;
   // capture::EncodePort
   void encode(
-      ScreencopyImage image, const capture::CaptureJob& job, std::function<void(capture::EncodedPicture)> done
+      std::shared_ptr<const ScreencopyImage> image, const capture::CaptureJob& job,
+      std::function<void(capture::EncodedPicture)> done
   ) override;
   // capture::FilePort
   void write(const std::filesystem::path& path, std::string bytes, std::function<void(bool ok)> done) override;
@@ -135,7 +144,19 @@ private:
   filePath(const capture::CaptureJob& job, const capture_session::Target& target) override;
   void shutter(const capture_session::Target& target) override;
   void pipe(const capture::CaptureJob& job, std::shared_ptr<const std::vector<std::uint8_t>> png) override;
-  void saved(const std::filesystem::path& path) override;
+  void saved(
+      capture_session::SessionId session, const capture::CaptureJob& job, const std::filesystem::path& path
+  ) override;
+  void stillAhead() override;
+  void stillOver() override;
+  void previewReady(
+      capture_session::SessionId session, const capture::CaptureJob& job,
+      std::shared_ptr<const ScreencopyImage> image, double scale, bool copyPending,
+      const std::optional<std::string>& copyError
+  ) override;
+  void previewEncoded(
+      capture_session::SessionId session, bool copied, std::shared_ptr<const std::vector<std::uint8_t>> png
+  ) override;
   void failed(capture_session::SessionId session, capture_session::Failure failure, const std::string& reason) override;
   void edit(std::vector<capture::Picture> pictures, capture::CaptureJob job) override;
 
@@ -148,9 +169,7 @@ private:
   );
   // The session that waits for its still or for its selection.
   [[nodiscard]] std::optional<capture_session::SessionId> unpickedSession() const noexcept;
-  void openOverlay(
-      capture::HeldView view, capture::CaptureOverlay::Setup setup, capture::CaptureOverlay::Callbacks callbacks
-  );
+  void openOverlay(capture::CaptureOverlay::Setup setup, capture::CaptureOverlay::Callbacks callbacks);
   // What the overlay says for the session that it was shown for.
   void picked(
       capture_session::SessionId session, const capture_session::Target& target, capture::ConfirmAction action,
@@ -193,6 +212,8 @@ private:
   makeScreenshotPath(const OutputOptions& options, const std::string& labelBase) const;
   void notifySaved(const std::filesystem::path& path);
   void notifyError(const std::string& message);
+  void copyFromPreview(capture::CapturePreviewUi::PictureSource source);
+  void editFromPreview(capture::CapturePreviewUi::PictureSource source);
   void rememberRegion(const LogicalRect& region);
   [[nodiscard]] std::optional<LogicalRect> loadRememberedRegion() const;
   void playCaptureSound();
@@ -212,7 +233,7 @@ private:
   std::unique_ptr<capture::CaptureOverlay> m_overlay;
   // Set while the overlay is pickRegion()'s.
   std::function<void(std::optional<LogicalRect>)> m_regionPick;
-  // Set while the overlay is a session's: from show() to close().
+  // Set while the overlay is a session's: from prepare() to close(), and its still from show().
   std::optional<capture_session::SessionId> m_overlaySession;
   capture::HeldStill* m_overlayStill = nullptr;
   std::unique_ptr<capture::CaptureCountdown> m_countdown;
@@ -223,6 +244,7 @@ private:
   SoundPlayer* m_soundPlayer = nullptr;
   std::function<bool()> m_locked;
   capture::BottomTaken m_bottomTaken;
+  capture::CapturePreviewUi m_preview;
   capture::ScreenStillPort m_stillPort;
   // After everything that its ports use: it ends its session first.
   capture::CaptureSession m_capture;

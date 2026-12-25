@@ -148,6 +148,23 @@
     "other-folder": "Másik a Beállításokban…",
     "photo": "Fénykép",
     "pointer": "Mutató",
+    "preview": {
+      "close": "Bezárás",
+      "copied": "Másolva",
+      "copy": "Másolás",
+      "copying": "Másolás…",
+      "lock": "Zárolás",
+      "mark-up": "Jelölés",
+      "not-copied": "Nincs másolva",
+      "not-saved": "Nincs mentve: {reason}",
+      "not-saved-short": "Nincs mentve",
+      "pin": "Rögzítés a képernyőre",
+      "pin-title": "Rögzített képernyőfotó",
+      "saved-in": "Mentve ide: {folder}",
+      "saving": "Mentés…",
+      "title": "Képernyőfotó előnézete",
+      "unlock": "Feloldás"
+    },
     "same-area": "Ugyanaz a terület",
     "save-in": "Mentés ide",
     "screen": "Képernyő",
@@ -2898,6 +2915,10 @@
         "screenshot-show-cursor": {
           "description": "Az egérmutatót is mutassa a képernyőfelvételeken",
           "label": "Egérmutató mutatása"
+        },
+        "screenshot-show-preview": {
+          "description": "Képernyőfotó készítése után előnézeti kártya megjelenítése a mentési értesítés helyett",
+          "label": "Előnézet mutatása"
         },
         "screenshot-timer": {
           "description": "Ennyi ideig várakozzon futó képernyők mellett, mielőtt a képernyőfotó sáv elkészíti a képet",

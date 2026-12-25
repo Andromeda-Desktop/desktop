@@ -147,6 +147,23 @@
     "other-folder": "Una altra a Configuració…",
     "photo": "Foto",
     "pointer": "Punter",
+    "preview": {
+      "close": "Tanca",
+      "copied": "S'ha copiat",
+      "copy": "Copia",
+      "copying": "S'està copiant…",
+      "lock": "Bloqueja",
+      "mark-up": "Marca",
+      "not-copied": "No s'ha copiat",
+      "not-saved": "No s'ha desat: {reason}",
+      "not-saved-short": "No s'ha desat",
+      "pin": "Fixa a la pantalla",
+      "pin-title": "Captura de pantalla fixada",
+      "saved-in": "S'ha desat a {folder}",
+      "saving": "S'està desant…",
+      "title": "Previsualització de la captura",
+      "unlock": "Desbloqueja"
+    },
     "same-area": "La mateixa àrea que l'últim cop",
     "save-in": "Desa a",
     "screen": "Pantalla",
@@ -3003,6 +3020,10 @@
         "screenshot-show-cursor": {
           "description": "Inclou el punter del ratolí a les captures de pantalla",
           "label": "Mostra el cursor"
+        },
+        "screenshot-show-preview": {
+          "description": "Mostra una targeta de previsualització després de fer una captura de pantalla en lloc d'una notificació de desada",
+          "label": "Mostra la previsualització"
         },
         "screenshot-timer": {
           "description": "Espera aquest temps, amb les pantalles en moviment, abans que la barra de captura faci la imatge",

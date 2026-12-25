@@ -45,6 +45,9 @@ namespace capture {
   // How far the lower edges of the bar and the countdown stand from the lower end of a screen.
   [[nodiscard]] float barBottom(float taken, float uiScale);
 
+  // From the lower end of a screen to above the tallest page of the bar's menu.
+  [[nodiscard]] float barReach(const BarSettings& settings, float bottom, float uiScale);
+
   struct BarRect {
     float x = 0.0F;
     float y = 0.0F;

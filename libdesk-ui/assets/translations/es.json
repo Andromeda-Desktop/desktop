@@ -152,6 +152,23 @@
     "other-folder": "Otra en Ajustes…",
     "photo": "Foto",
     "pointer": "Puntero",
+    "preview": {
+      "close": "Cerrar",
+      "copied": "Copiado",
+      "copy": "Copiar",
+      "copying": "Copiando…",
+      "lock": "Bloquear",
+      "mark-up": "Marcar",
+      "not-copied": "No copiado",
+      "not-saved": "No guardado: {reason}",
+      "not-saved-short": "No guardado",
+      "pin": "Fijar en pantalla",
+      "pin-title": "Captura de pantalla fijada",
+      "saved-in": "Guardado en {folder}",
+      "saving": "Guardando…",
+      "title": "Vista previa de la captura",
+      "unlock": "Desbloquear"
+    },
     "same-area": "Misma área que la última vez",
     "save-in": "Guardar en",
     "screen": "Pantalla",
@@ -3283,6 +3300,10 @@
         "screenshot-skip-annotate-on-copy-save": {
           "description": "Copiar y guardar en la región superpuesta entrega inmediatamente; Enter y Espacio aún abren el editor",
           "label": "Omitir editor al copiar o guardar"
+        },
+        "screenshot-show-preview": {
+          "description": "Mostrar una tarjeta de vista previa después de hacer una captura de pantalla en lugar de una notificación de guardado",
+          "label": "Mostrar Vista Previa"
         },
         "screenshot-timer": {
           "description": "Esperar este tiempo, con las pantallas en movimiento, antes de que la barra de captura tome la imagen",

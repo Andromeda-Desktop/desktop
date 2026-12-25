@@ -75,6 +75,12 @@ namespace desk::text {
     }
     // The boxes of a document range's rows, in this field's coordinates; the range is cut to the loaded page.
     [[nodiscard]] std::vector<Underlay> rects(std::size_t first, std::size_t last) const;
+    // The document bytes of the rows on screen; nullopt until laid out.
+    [[nodiscard]] std::optional<std::pair<std::size_t, std::size_t>> visibleBytes() const {
+      const auto rows = visibleRows();
+      return rows && value() == m_page ? std::optional(std::pair{m_start + rows->first, m_start + rows->last})
+                                       : std::nullopt;
+    }
     void onViewport(std::function<void()> callback) { m_viewport=std::move(callback); }
     [[nodiscard]] std::optional<TextCursorStop> visibleAt(std::size_t byte) const {
       return byte<m_start ? std::nullopt : visibleStop(byte-m_start);

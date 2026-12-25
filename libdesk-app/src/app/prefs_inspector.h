@@ -2,6 +2,7 @@
 
 #include "render/scene/input_area.h"
 #include "ui/controls/scroll_view.h"
+#include "ui/themes/theme_package.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -81,6 +82,9 @@ public:
     std::function<std::unique_ptr<Node>(Renderer& renderer, float scale, float width, float height)> preview;
     // A change of this key crossfades the old preview out over the new one.
     std::function<std::string()> previewKey;
+    // Unscaled px from the preview card's edge to its text: the window's title starts on that line. 0: the window's own
+    // title place.
+    float previewInset = 0.0F;
     // Runs before the search shortcuts; true: the key is consumed.
     std::function<bool(const KeyboardEvent&)> firstKey;
     // A page was asked for (a row, the back row): the client drops state that belongs to the old page.
@@ -122,10 +126,22 @@ public:
   [[nodiscard]] static std::unique_ptr<Node> tile(std::unique_ptr<Flex> swatch, std::string_view name, bool on, float scale,
                                                   float tileW, float tileH, bool ownRing,
                                                   std::function<void(const InputArea::PointerData&)> pick);
+  // The theme choices in tiles, the tile that adds one last, the selected one ringed. A swatch's frame is the theme's
+  // background; `draw` puts on it what this app shows of a theme, within `width` x `height` px.
+  struct ThemeGrid {
+    std::vector<desk::themes::ThemeChoice> choices;
+    std::string selected; // a choice's id
+    std::function<void(Flex& swatch, const ThemePalette& colors, float width, float height)> draw;
+    std::function<void(const std::string& id)> pick;
+    std::string addName;
+    std::function<void(const InputArea::PointerData&)> add;
+  };
+  [[nodiscard]] std::unique_ptr<Node> themeGrid(const ThemeGrid& themes, float scale, float width);
+
+private:
   // The tile that adds a choice: a plus on a plain swatch.
   [[nodiscard]] static std::unique_ptr<Node> addTile(std::string_view name, float scale, float tileW, float tileH,
                                                      std::function<void(const InputArea::PointerData&)> pick);
-
   // A grid of tiles laid out in rows of `perRow` (`rows` of them, the last may be short).
   struct TileGrid {
     float width = 0.0F;
@@ -141,7 +157,6 @@ public:
   [[nodiscard]] std::unique_ptr<Node> withSelectionRing(std::unique_ptr<Node> grid, const TileGrid& layout,
                                                         std::optional<std::size_t> selected, float scale);
 
-private:
   // How the column's new content replaces the old (rulebook P12 page slide, P13 content fade).
   enum class Transition : std::uint8_t { None, Fade, Forward, Back };
 

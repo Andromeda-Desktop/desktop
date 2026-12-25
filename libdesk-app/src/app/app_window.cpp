@@ -134,10 +134,44 @@ namespace {
     Node* update = nullptr;
     Node* updateFolded = nullptr;
 
+    Node* spacer = nullptr; // holds the accessory's place while it is on the line under the header
+
     // Lays the row out at this width at the next frame: its pane has another width on screen than in the layout.
     void showWidth(float width) {
       m_shownWidth = width;
       markLocalLayoutDirty();
+    }
+
+    // What a row `w` wide leaves the accessory beside every part but `aside`.
+    [[nodiscard]] float accessoryRoom(Renderer& renderer, float w, std::span<const Node* const> aside) const {
+      float room = w - paddingLeft() - paddingRight();
+      for (const auto& child : children()) {
+        if (!child->visible() || !child->participatesInLayout() || child.get() == accessory || child.get() == spacer ||
+            std::ranges::contains(aside, child.get())) {
+          continue;
+        }
+        room -= gap() + child->measure(renderer, {}).width;
+      }
+      return room;
+    }
+
+    // Moves the accessory to `line`, a spacer in its place, or back.
+    void moveAccessory(Flex& line, bool under) {
+      if (under) {
+        const auto at = std::ranges::find(children(), accessory, &std::unique_ptr<Node>::get);
+        const auto index = static_cast<std::size_t>(at - children().begin());
+        auto moved = removeChild(accessory);
+        if (auto* flex = dynamic_cast<Flex*>(moved.get())) {
+          flex->setMinWidth(accessoryMin);
+        }
+        line.addChild(std::move(moved));
+        spacer = insertChildAt(index, ui::row({.flexGrow = 1.0F}));
+        return;
+      }
+      const auto at = std::ranges::find(children(), spacer, &std::unique_ptr<Node>::get);
+      const auto index = static_cast<std::size_t>(at - children().begin());
+      (void)removeChild(std::exchange(spacer, nullptr));
+      insertChildAt(index, line.removeChild(accessory));
     }
 
   protected:
@@ -204,7 +238,7 @@ namespace {
       }
       float used = paddingLeft() + paddingRight();
       int shown = 0;
-      auto* flex = dynamic_cast<Flex*>(accessory);
+      auto* flex = spacer == nullptr ? dynamic_cast<Flex*>(accessory) : nullptr;
       for (const auto& child : children()) {
         if (!child->visible() || !child->participatesInLayout()) {
           continue;
@@ -1172,6 +1206,8 @@ void AppWindow::close() {
   m_bodyNode = nullptr;
   m_mainNode = nullptr;
   m_headerNode = nullptr;
+  m_headerLine = nullptr;
+  m_headerLineHeight = 0.0F;
   m_headerTrail = nullptr;
   m_holderNode = nullptr;
   m_paneTail = nullptr;
@@ -1727,9 +1763,11 @@ void AppWindow::applySceneFills() {
   } else {
     m_mainNode->setFill(fill(paneTint));
   }
-  if (m_headerNode != nullptr) {
-    // Over the light tint the header backs its own text up to the text tint.
-    m_headerNode->setFill(m_sceneContentBacked ? fixedColorSpec(withAlpha(m_scene->surface, sceneTextBacking())) : clearColorSpec());
+  // Over the light tint the header backs its own text up to the text tint.
+  for (Flex* band : {m_headerNode, m_headerLine}) {
+    if (band != nullptr) {
+      band->setFill(m_sceneContentBacked ? fixedColorSpec(withAlpha(m_scene->surface, sceneTextBacking())) : clearColorSpec());
+    }
   }
 }
 
@@ -1752,8 +1790,12 @@ void AppWindow::applyMainFill() {
   }
   if (!glassContent()) {
     m_mainNode->setFill(m_mainFill.value_or(colorSpecFromRole(ColorRole::SolidRegular)));
-  } else if (m_headerNode != nullptr) {
-    m_headerNode->setFill(m_mainFill.value_or(clearColorSpec()));
+  } else {
+    for (Flex* band : {m_headerNode, m_headerLine}) {
+      if (band != nullptr) {
+        band->setFill(m_mainFill.value_or(clearColorSpec()));
+      }
+    }
   }
   if (m_bodyNode != nullptr) {
     m_bodyNode->setPaletteTone(chromeTone());
@@ -1762,8 +1804,10 @@ void AppWindow::applyMainFill() {
     m_floatingSidebar->setPaletteTone(chromeTone());
   }
   // The band's ink follows the plane it sits on, not the system scheme.
-  if (m_headerNode != nullptr) {
-    m_headerNode->setPaletteTone(m_mainFill ? std::optional(toneOn(resolveColorSpec(*m_mainFill))) : std::nullopt);
+  for (Flex* band : {m_headerNode, m_headerLine}) {
+    if (band != nullptr) {
+      band->setPaletteTone(m_mainFill ? std::optional(toneOn(resolveColorSpec(*m_mainFill))) : std::nullopt);
+    }
   }
 }
 
@@ -1915,8 +1959,11 @@ void AppWindow::prepareFrame(bool needsLayout) {
       child->setPosition(margin, margin);
       child->setSize(width - 2.0F * margin, height - 2.0F * margin);
     }
-    const std::pair contentSize{pane(width - 2.0F * margin, m_sidebarVisible ? 1.0F : 0.0F).width,
-                                std::max(0.0F, height - margin - m_cardGap - m_contentRect.y)};
+    const float paneWidth = pane(width - 2.0F * margin, m_sidebarVisible ? 1.0F : 0.0F).width;
+    const float lineAdded = fitHeaderLine(renderer, paneWidth);
+    m_contentRect.y += lineAdded;
+    m_contentRect.height = std::max(0.0F, m_contentRect.height - lineAdded);
+    const std::pair contentSize{paneWidth, std::max(0.0F, height - margin - m_cardGap - m_contentRect.y)};
     if (std::exchange(m_contentSize, contentSize) != contentSize && m_onContentSize) {
       m_layoutAhead = true;
       m_onContentSize(contentSize.first, contentSize.second);
@@ -2027,6 +2074,11 @@ void AppWindow::rebuildHeaderAccessory() {
   }
   updateInPlace([this](Renderer& /*renderer*/) {
     auto* header = static_cast<HeaderRow*>(m_headerNode);
+    // The new accessory goes in the header; the next layout gives it the line again if it needs it.
+    if (header->spacer != nullptr) {
+      header->moveAccessory(*m_headerLine, false);
+      m_headerTrail = header->accessory;
+    }
     swapPart([&] {
       const auto at = std::ranges::find(header->children(), header->accessory, &std::unique_ptr<Node>::get);
       const auto index = static_cast<std::size_t>(at - header->children().begin());
@@ -2257,6 +2309,41 @@ std::unique_ptr<Node> AppWindow::buildUpdateButton(bool folded) {
   return button;
 }
 
+std::unique_ptr<Button> AppWindow::buildMoreButton(std::string tooltip,
+                                                   std::function<void(float sceneX, float sceneY)> open) {
+  const float s = m_uiScale;
+  const ColorSpec clear = clearColorSpec();
+  Button::ButtonPalette ib;
+  ib.normal = {.bg = clear, .border = clear, .label = colorSpecFromRole(ColorRole::Label1)};
+  ib.hover = {.bg = colorSpecFromRole(ColorRole::Fill1), .border = clear, .label = ib.normal.label};
+  ib.pressed = {.bg = colorSpecFromRole(ColorRole::Fill2), .border = clear, .label = ib.normal.label};
+  ib.disabled = ib.normal;
+  Button* out = nullptr;
+  auto button = ui::button({
+      .out = &out,
+      .variant = ButtonVariant::Ghost,
+      .customPalette = ib,
+      .tooltip = std::move(tooltip),
+      .radius = Tokens::sizeControlM * s / 2.0F,
+      .width = Tokens::sizeControlM * s,
+      .height = Tokens::sizeControlM * s,
+  });
+  button->setOnClick([out, open = std::move(open)] {
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::absolutePosition(out, x, y);
+    open(x, y + out->height());
+  });
+  // The tabler "dots" glyph draws heavy points; the mockup's are small label_2 points.
+  auto dots = ui::row({.align = FlexAlign::Center, .gap = kMoreDotGap * s});
+  for (int i = 0; i < 3; ++i) {
+    dots->addChild(ui::box({.fill = colorSpecFromRole(ColorRole::Label2), .radius = kMoreDot * s / 2.0F,
+                            .width = kMoreDot * s, .height = kMoreDot * s}));
+  }
+  button->addChild(std::move(dots));
+  return button;
+}
+
 std::unique_ptr<Node> AppWindow::buildWindowButtons() {
   const float s = m_uiScale;
   auto buttons = ui::row({.align = FlexAlign::Center, .gap = kWindowButtonGap * s, .paddingH = (kWindowButtonInset - kNavInset) * s});
@@ -2312,6 +2399,41 @@ void AppWindow::updateHeaderInset(float sidebarWidth) {
   }
   const float top = window_header::vertical(0.0F, m_config.headerTopInset, m_uiScale).top;
   m_headerNode->setPadding(top, kNavInset * m_uiScale, 0.0F, headerLeading(sidebarWidth));
+}
+
+float AppWindow::fitHeaderLine(Renderer& renderer, float width) {
+  if (m_headerNode == nullptr || m_headerLine == nullptr) {
+    return 0.0F;
+  }
+  auto& header = static_cast<HeaderRow&>(*m_headerNode);
+  const float need = headerAccessoryWidths(renderer).line;
+  // Searching in the header, these make room for the accessory (applyHeaderSearchMode).
+  const std::array<const Node*, 9> aside{m_navButtons[0], m_navButtons[1],  m_titleRow,
+                                         m_moreButton,    m_updateButtons[0], m_updateButtons[1],
+                                         m_captionSymbol, m_captionSpinner, m_captionState};
+  const bool under = need > 0.0F && header.accessoryRoom(renderer, width, aside) < need;
+  const bool moved = under != (header.spacer != nullptr);
+  if (moved) {
+    header.moveAccessory(*m_headerLine, under);
+    m_headerTrail = under ? header.spacer : header.accessory;
+  }
+  float height = 0.0F;
+  if (under) {
+    const float s = m_uiScale;
+    LayoutConstraints constraints;
+    constraints.setExactWidth(width - m_headerLine->paddingLeft() - m_headerLine->paddingRight());
+    const float content = header.accessory->measure(renderer, constraints).height;
+    height = std::max(Tokens::componentWindowCaption * s, content + Tokens::spaceP4 * s);
+  }
+  m_headerLine->setVisible(under);
+  m_headerLine->setParticipatesInLayout(under);
+  m_headerLine->setMinHeight(height);
+  m_headerLine->setMaxHeight(height);
+  const float added = height - std::exchange(m_headerLineHeight, height);
+  if (moved) {
+    applyHeaderSearchMode(); // the header keeps its title and buttons while the accessory is under it
+  }
+  return added;
 }
 
 // The accessory takes the free room (its search grows up to its maximum, then it right-aligns).
@@ -2442,7 +2564,8 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
   auto title = ui::row({.align = FlexAlign::Center, .clipChildren = true});
   header->titleRow = title.get();
   m_titleRow = title.get();
-  title->setPadding(0.0F, 0.0F, 0.0F, m_config.navigation ? kTitleExtra * s : 0.0F);
+  const float inset = header->children().empty() ? std::max(0.0F, m_titleInset - left) : 0.0F;
+  title->setPadding(0.0F, 0.0F, 0.0F, (m_config.navigation ? kTitleExtra : inset) * s);
   if (m_titleSlotBuilder) {
     header->slot = &m_titleSlot;
   } else {
@@ -2502,49 +2625,13 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
   }
   m_moreButton = nullptr;
   if (m_config.moreMenu) {
-    const ColorSpec clear = clearColorSpec();
-    Button::ButtonPalette ib;
-    ib.normal = {.bg = clear, .border = clear, .label = colorSpecFromRole(ColorRole::Label1)};
-    ib.hover = {.bg = colorSpecFromRole(ColorRole::Fill1), .border = clear, .label = ib.normal.label};
-    ib.pressed = {.bg = colorSpecFromRole(ColorRole::Fill2), .border = clear, .label = ib.normal.label};
-    ib.disabled = ib.normal;
-    header->addChild(ui::button({
-        .out = &m_moreButton,
-        .variant = ButtonVariant::Ghost,
-        .customPalette = ib,
-        .tooltip = i18n::tr("desk.window.more"),
-        .radius = Tokens::sizeControlM * s / 2.0F,
-        .width = Tokens::sizeControlM * s,
-        .height = Tokens::sizeControlM * s,
-        .onClick = [this] { openMoreMenu(); },
-    }));
-    // The tabler "dots" glyph draws heavy points; the mockup's are small label_2 points.
-    auto dots = ui::row({.align = FlexAlign::Center, .gap = kMoreDotGap * s});
-    for (int i = 0; i < 3; ++i) {
-      dots->addChild(ui::box({.fill = colorSpecFromRole(ColorRole::Label2), .radius = kMoreDot * s / 2.0F,
-                              .width = kMoreDot * s, .height = kMoreDot * s}));
-    }
-    m_moreButton->addChild(std::move(dots));
+    auto more = buildMoreButton(i18n::tr("desk.window.more"), [this](float, float) { openMoreMenu(); });
+    m_moreButton = more.get();
+    header->addChild(std::move(more));
   }
 
   if (m_config.contentCard && m_captionMenu) {
-    Button* menu = nullptr;
-    header->addChild(ui::button({
-        .out = &menu,
-        .glyph = std::string("dots"),
-        .glyphSize = kWindowButtonSymbol * s,
-        .customPalette = windowButtonPalette(false),
-        .tooltip = i18n::tr("desk.window.session-menu"),
-        .radius = kWindowButton * s / 2.0F,
-        .width = kWindowButton * s,
-        .height = kWindowButton * s,
-    }));
-    menu->setOnClick([this, menu] {
-      float x = 0.0F;
-      float y = 0.0F;
-      Node::absolutePosition(menu, x, y);
-      m_captionMenu(x, y + menu->height());
-    });
+    header->addChild(buildMoreButton(i18n::tr("desk.window.session-menu"), m_captionMenu));
   }
   if (m_nativeControlsInset <= 0.0F && !buttonsLeft) {
     header->addChild(buildWindowButtons());
@@ -2564,18 +2651,19 @@ void AppWindow::setHeaderSearchMode(bool on) {
 }
 
 void AppWindow::applyHeaderSearchMode() {
+  const bool aside = searchTakesHeader();
   for (Node* node : {static_cast<Node*>(m_navButtons[0]), static_cast<Node*>(m_navButtons[1]), static_cast<Node*>(m_titleRow),
                      static_cast<Node*>(m_moreButton)}) {
     if (node != nullptr) {
-      node->setVisible(!m_headerSearch);
-      node->setParticipatesInLayout(!m_headerSearch);
+      node->setVisible(!aside);
+      node->setParticipatesInLayout(!aside);
     }
   }
   // Out of the row while searching; fit() picks the labelled button or the fold again after it.
   for (Node* node : m_updateButtons) {
     if (node != nullptr) {
-      node->setParticipatesInLayout(!m_headerSearch);
-      if (m_headerSearch) {
+      node->setParticipatesInLayout(!aside);
+      if (aside) {
         node->setVisible(false);
       }
     }
@@ -2595,7 +2683,7 @@ void AppWindow::setCaption(Caption caption) {
 void AppWindow::applyCaption() {
   const ColorSpec ink = colorSpecFromRole(m_caption.danger ? ColorRole::DangerText : ColorRole::Label2);
   if (m_captionSymbol != nullptr) {
-    const bool shown = !m_headerSearch && !m_caption.spinning && GlyphRegistry::contains(m_caption.symbol);
+    const bool shown = !searchTakesHeader() && !m_caption.spinning && GlyphRegistry::contains(m_caption.symbol);
     if (shown) {
       m_captionSymbol->setGlyph(m_caption.symbol);
     }
@@ -2604,7 +2692,7 @@ void AppWindow::applyCaption() {
     m_captionSymbol->setParticipatesInLayout(shown);
   }
   if (m_captionSpinner != nullptr) {
-    const bool shown = !m_headerSearch && m_caption.spinning;
+    const bool shown = !searchTakesHeader() && m_caption.spinning;
     m_captionSpinner->setVisible(shown);
     m_captionSpinner->setParticipatesInLayout(shown);
     if (shown != m_captionSpinner->spinning()) {
@@ -2612,7 +2700,7 @@ void AppWindow::applyCaption() {
     }
   }
   if (m_captionState != nullptr) {
-    const bool shown = !m_headerSearch && !m_caption.state.empty();
+    const bool shown = !searchTakesHeader() && !m_caption.state.empty();
     m_captionState->setText(m_caption.state);
     m_captionState->setColor(ink);
     m_captionState->setVisible(shown);
@@ -2657,6 +2745,8 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   m_bodyNode = nullptr;
   m_mainNode = nullptr;
   m_headerNode = nullptr;
+  m_headerLine = nullptr;
+  m_headerLineHeight = 0.0F;
   m_headerTrail = nullptr;
   m_holderNode = nullptr;
   m_paneTail = nullptr;
@@ -2698,6 +2788,16 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
     }
     m_headerNode = static_cast<Flex*>(main->addChild(std::move(bar)));
     updateHeaderInset(dock);
+    if (m_headerAccessory) {
+      auto line = ui::row({.out = &m_headerLine, .align = FlexAlign::Center, .paddingH = kNavInset * m_uiScale,
+                           .visible = false, .participatesInLayout = false});
+      if (m_config.transparentContent) {
+        line->setFill(colorSpecFromRole(ColorRole::SolidRegular));
+      }
+      main->addChild(std::move(line));
+      // Before the content builds: it takes the height the line leaves.
+      (void)fitHeaderLine(renderer, mainWidth);
+    }
   }
   // Glass has no concave edge: a sidebar-tint strip under the translucent main pane would stack two tints.
   // A scene shows through both panes, so a strip under the main corners would show as a darker band.
@@ -2727,11 +2827,15 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
     const float r = cardRadius();
     main->setRadii(Radii{r, r, r, r});
     main->setClipRadii(Radii{r, r, r, r});
-    main->setBorder(colorSpecFromRole(ColorRole::Stroke), 0.5F * m_uiScale);
+    // Over the card: the content fills its whole rect and would cover a border of the card itself.
+    main->setCover(ui::box({.fill = clearColorSpec(), .border = colorSpecFromRole(ColorRole::Stroke),
+                            .borderWidth = 0.5F * m_uiScale, .radius = r,
+                            .configure = [](Box& edge) { edge.setHitTestVisible(false); }}));
   }
   const float headerHeight = header ? this->headerHeight() : 0.0F;
-  const float contentHeight = std::max(0.0F, height - headerHeight - 2.0F * m_cardGap);
-  m_contentRect = {.x = margin + place.x, .y = margin + m_cardGap + headerHeight, .width = mainWidth, .height = contentHeight};
+  const float above = headerHeight + m_headerLineHeight;
+  const float contentHeight = std::max(0.0F, height - above - 2.0F * m_cardGap);
+  m_contentRect = {.x = margin + place.x, .y = margin + m_cardGap + above, .width = mainWidth, .height = contentHeight};
   m_contentSize = {mainWidth, contentHeight};
   auto partStart = std::chrono::steady_clock::now();
   std::unique_ptr<Node> content = m_builder ? m_builder(renderer, mainWidth, contentHeight) : ui::node({});

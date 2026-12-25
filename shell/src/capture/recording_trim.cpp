@@ -80,6 +80,7 @@ void RecordingTrim::show(Recording recording) {
   if (output == nullptr) {
     return;
   }
+  m_output = output;
   m_recording = std::move(recording);
   m_from = 0.0;
   m_to = 1.0;
@@ -174,6 +175,7 @@ void RecordingTrim::hide() {
   }
   m_root.reset();
   m_surface.reset();
+  m_output = nullptr;
   m_card = nullptr;
   m_strip = nullptr;
   m_film = nullptr;
@@ -183,6 +185,13 @@ void RecordingTrim::hide() {
 
 // ---- the film strip
 // --------------------------------------------------------------------------------------------------
+
+float RecordingTrim::bottomTaken(wl_output* output) const noexcept {
+  if (m_surface == nullptr || m_output != output) {
+    return 0.0F;
+  }
+  return static_cast<float>(m_surface->height() + m_surface->marginBottom());
+}
 
 void RecordingTrim::doAddPollFds(std::vector<pollfd>& fds) {
   if (m_reader != nullptr) {

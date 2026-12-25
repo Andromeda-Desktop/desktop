@@ -192,6 +192,15 @@ namespace term {
     // older: toward history (Enter); else toward the prompt (Shift+Enter).
     void findStep(bool older);
     void closeFind();
+    // What findChanged reported last: a rebuilt find bar reads it here.
+    struct FindStatus {
+      std::size_t total = 0;
+      std::optional<std::size_t> current; // 1-based
+      FindError error = FindError::None;
+    };
+    [[nodiscard]] FindStatus findStatus();
+    // The program the session started (the shell, or an app's own), by file name; empty when unknown.
+    [[nodiscard]] const std::string& programName() const noexcept { return m_program; }
     // A drop on the grid: text/uri-list as shell-quoted paths, any other type as text, both through paste.
     void pasteDrop(const std::string& mime, const std::string& data, DropReceipt done);
     // Screen and scrollback as plain text, soft wraps joined.
@@ -374,6 +383,7 @@ namespace term {
     std::variant<CommandIdle, CommandRunning> m_command;
     bool m_marksSeen = false; // once the shell sends OSC 133, its marks alone say what runs
     std::string m_cwd;
+    std::string m_program;
     std::optional<Remote> m_remote; // none = this machine
     std::optional<HoverLink> m_link;
     bool m_overPill = false; // the pointer is on a context-row pill
@@ -395,7 +405,6 @@ namespace term {
     Settings m_settings = m_host.settings;
     themes::ThemeSpec m_theme = m_host.theme;
     void applyTerminalSettings();
-    [[nodiscard]] Color themed(ColorRole role) const;
     void setGridFont();
     // Moves the grid up by the part of a row the scroll offset sits in, as cellAt assumes.
     void placeGrid();

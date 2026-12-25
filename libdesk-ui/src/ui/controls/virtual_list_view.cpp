@@ -367,10 +367,20 @@ void VirtualListView::activateSlot(const Slot& slot) {
 void VirtualListView::recomputeMetrics(Renderer& renderer, float width) {
   m_itemCount = m_adapter != nullptr ? m_adapter->itemCount() : 0;
   m_virtualWidth = std::max(0.0F, width);
-  m_heightCache.resize(m_itemCount);
   m_itemHeights.resize(m_itemCount);
   m_itemOffsets.resize(m_itemCount + 1);
+  if (m_itemCount > 0 && m_adapter->itemsShareHeight()) {
+    const float height = saneHeight(m_adapter->measureItem(renderer, 0, width));
+    std::ranges::fill(m_itemHeights, height);
+    for (std::size_t index = 0; index < m_itemCount; ++index) {
+      m_itemOffsets[index] = static_cast<float>(index) * (height + m_itemGap);
+    }
+    m_virtualHeight = m_itemOffsets[m_itemCount - 1] + height;
+    m_itemOffsets[m_itemCount] = m_virtualHeight;
+    return;
+  }
 
+  m_heightCache.resize(m_itemCount);
   const int widthKey = widthCacheKey(width);
   float cursor = 0.0F;
   for (std::size_t index = 0; index < m_itemCount; ++index) {

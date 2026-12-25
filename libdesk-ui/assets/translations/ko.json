@@ -150,6 +150,23 @@
     "other-folder": "설정에서 다른 폴더…",
     "photo": "사진",
     "pointer": "포인터",
+    "preview": {
+      "close": "닫기",
+      "copied": "복사됨",
+      "copy": "복사",
+      "copying": "복사 중…",
+      "lock": "잠금",
+      "mark-up": "마크업",
+      "not-copied": "복사되지 않음",
+      "not-saved": "저장되지 않음: {reason}",
+      "not-saved-short": "저장되지 않음",
+      "pin": "화면에 고정",
+      "pin-title": "고정된 스크린샷",
+      "saved-in": "{folder}에 저장됨",
+      "saving": "저장 중…",
+      "title": "스크린샷 미리보기",
+      "unlock": "잠금 해제"
+    },
     "same-area": "지난번과 같은 영역",
     "save-in": "저장 위치",
     "screen": "화면",
@@ -3066,6 +3083,10 @@
         "screenshot-show-cursor": {
           "description": "스크린샷에 마우스 포인터 포함",
           "label": "커서 표시"
+        },
+        "screenshot-show-preview": {
+          "description": "스크린샷을 찍은 후 저장 알림 대신 미리보기 카드를 표시합니다",
+          "label": "미리보기 표시"
         },
         "screenshot-timer": {
           "description": "스크린샷 막대가 촬영하기 전에 화면이 움직이는 상태로 대기하는 시간",

@@ -1076,6 +1076,7 @@ message = [
   "shell.screenshot.remember_last_region",
   "shell.screenshot.save_to_file",
   "shell.screenshot.show_cursor",
+  "shell.screenshot.show_preview",
   "shell.screenshot.timer",
   "shell.session.actions[].action",
   "shell.session.actions[].enabled",

@@ -152,6 +152,23 @@
     "other-folder": "Outra nas Configurações…",
     "photo": "Foto",
     "pointer": "Ponteiro",
+    "preview": {
+      "close": "Fechar",
+      "copied": "Copiada",
+      "copy": "Copiar",
+      "copying": "Copiando…",
+      "lock": "Bloquear",
+      "mark-up": "Marcar",
+      "not-copied": "Não copiada",
+      "not-saved": "Não salva: {reason}",
+      "not-saved-short": "Não salva",
+      "pin": "Fixar na tela",
+      "pin-title": "Captura de tela fixada",
+      "saved-in": "Salva em {folder}",
+      "saving": "Salvando…",
+      "title": "Prévia da captura de tela",
+      "unlock": "Desbloquear"
+    },
     "same-area": "Mesma área da última vez",
     "save-in": "Salvar em",
     "screen": "Tela",
@@ -3519,6 +3536,10 @@
         "screenshot-skip-annotate-on-copy-save": {
           "description": "Copia e Salva na região do overlay é entregue imediatamente; Enter ou Espaço continuam abrindo o editor",
           "label": "Ignora o Editor ao Copiar ou Salvar"
+        },
+        "screenshot-show-preview": {
+          "description": "Mostrar um cartão de prévia após uma captura de tela em vez de uma notificação de salvamento",
+          "label": "Mostrar Prévia"
         },
         "screenshot-timer": {
           "description": "Aguardar esse tempo, com as telas em movimento, antes de a barra de captura tirar a imagem",

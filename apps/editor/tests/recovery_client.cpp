@@ -435,11 +435,11 @@ int main(int argc, char** argv) {
     t->view={6,2};
     input.onEdit([&]{ t->other=input.selection(); session->edit(t); });
     input.textInputApplyEdit({.commitText="\n你好",.hasCommitText=true});
-    check(t->modified && t->status(false)=="Saving draft…","edit not marked safe before acknowledgement");
+    check(t->modified && t->persisted!=t->sequence,"edit not marked safe before acknowledgement");
     until([&]{ return t->saving; });
     check(state.flush(),"stale metadata persisted before final edit");
     input.textInputApplyEdit({.commitText="!",.hasCommitText=true});
-    until([&]{ return !t->saving && t->status(false)=="Draft saved"; });
+    until([&]{ return !t->saving && t->modified && !t->failed && t->persisted==t->sequence; });
     std::puts("checkpoint");
     std::fflush(stdout);
     for (;;) std::this_thread::sleep_for(1s);
@@ -496,7 +496,7 @@ int main(int argc, char** argv) {
     until([&]{return session->tabs().size()==1;});
     session->focus(t);
     t->notice.clear();
-    const auto caption=[&]{ return t->status(session->settings().autosave); };
+    const auto caption=[&]{ return t->attention(session->settings().autosave); };
     check(caption()=="Autosave paused","the caption says autosave waits once the conflict band is dismissed");
     settings.autosave=false;
     session->setSettings(settings);
@@ -623,7 +623,7 @@ int main(int argc, char** argv) {
   session->restore();
   until([&]{return !!session->active();});
   const auto t=session->active();
-  check(t->path==file && t->modified && t->status(false)=="Draft saved" && t->view==Selection{6,2} &&
+  check(t->path==file && t->modified && !t->failed && t->persisted==t->sequence && t->view==Selection{6,2} &&
         t->secondary && t->split && t->other==Selection{16,16},
         "newer journal, not stale app metadata, owns both selections and split focus");
   check(t->buffer->text().read()=="original\n你好!","latest revision survived");

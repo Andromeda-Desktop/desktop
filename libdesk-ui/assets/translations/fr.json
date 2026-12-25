@@ -152,6 +152,23 @@
     "other-folder": "Autre dans Paramètres…",
     "photo": "Photo",
     "pointer": "Pointeur",
+    "preview": {
+      "close": "Fermer",
+      "copied": "Copiée",
+      "copy": "Copier",
+      "copying": "Copie…",
+      "lock": "Verrouiller",
+      "mark-up": "Annoter",
+      "not-copied": "Non copiée",
+      "not-saved": "Non enregistrée : {reason}",
+      "not-saved-short": "Non enregistrée",
+      "pin": "Épingler à l'écran",
+      "pin-title": "Capture d'écran épinglée",
+      "saved-in": "Enregistrée dans {folder}",
+      "saving": "Enregistrement…",
+      "title": "Aperçu de la capture d'écran",
+      "unlock": "Déverrouiller"
+    },
     "same-area": "Même zone que la dernière fois",
     "save-in": "Enregistrer dans",
     "screen": "Écran",
@@ -2947,6 +2964,10 @@
         "screenshot-show-cursor": {
           "description": "Inclue le curseur dans les captures d'écran",
           "label": "Afficher le curseur"
+        },
+        "screenshot-show-preview": {
+          "description": "Afficher une carte d'aperçu après une capture d'écran au lieu d'une notification d'enregistrement",
+          "label": "Afficher l'aperçu"
         },
         "screenshot-timer": {
           "description": "Attendre cette durée, écrans en mouvement, avant que la barre de capture prenne la photo",

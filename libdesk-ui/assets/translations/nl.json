@@ -142,6 +142,23 @@
     "other-folder": "Andere in Instellingen…",
     "photo": "Foto",
     "pointer": "Aanwijzer",
+    "preview": {
+      "close": "Sluiten",
+      "copied": "Gekopieerd",
+      "copy": "Kopiëren",
+      "copying": "Kopiëren…",
+      "lock": "Vergrendelen",
+      "mark-up": "Markeren",
+      "not-copied": "Niet gekopieerd",
+      "not-saved": "Niet opgeslagen: {reason}",
+      "not-saved-short": "Niet opgeslagen",
+      "pin": "Op scherm vastzetten",
+      "pin-title": "Vastgezette schermafbeelding",
+      "saved-in": "Opgeslagen in {folder}",
+      "saving": "Opslaan…",
+      "title": "Voorbeeld van schermafbeelding",
+      "unlock": "Ontgrendelen"
+    },
     "same-area": "Zelfde gebied als de vorige keer",
     "save-in": "Opslaan in",
     "screen": "Scherm",
@@ -2300,6 +2317,10 @@
         "screenshot-save-to-file": {
           "description": "Schrijf schermafbeeldingen als PNG-bestanden naar de uitvoermap",
           "label": "Opslaan naar bestand"
+        },
+        "screenshot-show-preview": {
+          "description": "Na een schermafbeelding een voorbeeldkaart tonen in plaats van een melding dat deze is opgeslagen",
+          "label": "Voorbeeld tonen"
         },
         "screenshot-timer": {
           "description": "Wacht zo lang, met bewegende schermen, voordat de schermafbeeldingsbalk de opname maakt",

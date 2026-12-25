@@ -152,6 +152,23 @@
     "other-folder": "設定で別のフォルダー…",
     "photo": "写真",
     "pointer": "ポインター",
+    "preview": {
+      "close": "閉じる",
+      "copied": "コピーしました",
+      "copy": "コピー",
+      "copying": "コピー中…",
+      "lock": "ロック",
+      "mark-up": "マークアップ",
+      "not-copied": "コピーされていません",
+      "not-saved": "保存されていません: {reason}",
+      "not-saved-short": "未保存",
+      "pin": "画面にピン留め",
+      "pin-title": "ピン留めしたスクリーンショット",
+      "saved-in": "{folder} に保存しました",
+      "saving": "保存中…",
+      "title": "スクリーンショットのプレビュー",
+      "unlock": "ロック解除"
+    },
     "same-area": "前回と同じ範囲",
     "save-in": "保存先",
     "screen": "画面",
@@ -2830,6 +2847,10 @@
         "screenshot-show-cursor": {
           "description": "スクリーンショットにマウスポインターを含める",
           "label": "マウスポインターを含める"
+        },
+        "screenshot-show-preview": {
+          "description": "スクリーンショットの撮影後、保存の通知の代わりにプレビューカードを表示します",
+          "label": "プレビューを表示"
         },
         "screenshot-timer": {
           "description": "画面を動かしたまま、スクリーンショットバーが撮影するまで待機する時間",

@@ -159,6 +159,10 @@ public:
   void textInputResetPreedit() override;
   void textInputActivated(TextInputService& service) override;
   void textInputDeactivated(TextInputService& service) override;
+  [[nodiscard]] std::optional<TextSelection> textSelection() const override {
+    return TextSelection{.anchor = m_selectionAnchor, .caret = m_cursorPos};
+  }
+  void selectText(const TextSelection& selection) override { selectRange(selection.anchor, selection.caret); }
 
 protected:
   // Document views decorate the existing shaped label only: markup for inks and underlines, spans for types and

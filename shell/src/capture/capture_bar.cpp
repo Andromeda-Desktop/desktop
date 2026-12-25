@@ -117,6 +117,16 @@ namespace capture {
                         : Tokens::componentCaptureBarBottom * uiScale;
   }
 
+  float barReach(const BarSettings& settings, float bottom, float uiScale) {
+    constexpr std::size_t kMainRows = 6;
+    // The way back and the other folder stand around the folders.
+    const std::size_t rows = std::max({kMainRows, std::size(kTimerSeconds) + 1, settings.folders.size() + 2});
+    const float bar = Tokens::componentCaptureButton + 2.0F * Tokens::componentCaptureBarPadding;
+    const float menu = static_cast<float>(rows) * Tokens::componentCaptureButton
+        + 2.0F * Tokens::componentCaptureMenuPadding;
+    return bottom + (bar + Tokens::componentCaptureMenuGap + menu) * uiScale + Tokens::componentCaptureEdge;
+  }
+
   CaptureBar::CaptureBar(Actions actions) : m_actions(std::move(actions)) {}
 
   CaptureBar::~CaptureBar() = default;
