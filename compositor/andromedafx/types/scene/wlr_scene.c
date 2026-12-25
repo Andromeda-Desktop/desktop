@@ -1,22 +1,23 @@
-#include "design_tokens.glsl"
 #include "andromedafx/types/wlr_scene.h"
-#include "andromedafx/render/backdrop_probe.h"
-#include "render/fx_renderer/backdrop_probe.h"
 
-#include "render/color.h"
-#include "render/fx_renderer/animation_history.h"
-#include "render/fx_renderer/effect.h"
-#include "render/fx_renderer/fx_renderer.h"
-#include "render/pass.h"
-#include "render/tracy.h"
-#include "types/fx/clipped_region.h"
-#include "types/wlr_output.h"
-#include "types/wlr_scene.h"
+#include "andromedafx/render/backdrop_probe.h"
 #include "andromedafx/render/fx_renderer/fx_offscreen_buffers.h"
 #include "andromedafx/render/fx_renderer/fx_renderer.h"
 #include "andromedafx/render/pass.h"
 #include "andromedafx/types/fx/blur_data.h"
 #include "andromedafx/types/fx/clipped_region.h"
+#include "design_tokens.glsl"
+#include "render/color.h"
+#include "render/fx_renderer/animation_history.h"
+#include "render/fx_renderer/backdrop_probe.h"
+#include "render/fx_renderer/effect.h"
+#include "render/fx_renderer/fx_renderer.h"
+#include "render/pass.h"
+#include "render/tracy.h"
+#include "types/format_view.h"
+#include "types/fx/clipped_region.h"
+#include "types/wlr_output.h"
+#include "types/wlr_scene.h"
 #include "util/array.h"
 #include "util/env.h"
 #include "util/matrix.h"
@@ -31,7 +32,6 @@
 #include <string.h>
 #include <wlr/backend.h>
 #include <wlr/backend/drm.h>
-#include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/config.h>
 #include <wlr/render/drm_syncobj.h>
 #include <wlr/render/swapchain.h>
@@ -40,6 +40,7 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_damage_ring.h>
 #include <wlr/types/wlr_gamma_control_v1.h>
+#include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_linux_dmabuf_v1.h>
 #include <wlr/types/wlr_presentation_time.h>
 #include <wlr/util/log.h>
@@ -197,10 +198,6 @@ static void scene_node_note_damage(struct wlr_scene_node* node, const pixman_reg
   blur_sources_note_damage(scene_node_get_root(node), node, damage);
 }
 
-// Rendered frames a cache's pending region waits without growing before it re-renders whole (~0.5 s at 60 Hz). A video
-// under a source grows it every few frames, so it stays deferred.
-#define OPTIMIZED_BLUR_PENDING_FRAMES 30
-
 // One tree an optimized blur samples.
 struct optimized_blur_source {
   struct wl_list link; // wlr_scene.blur_sources
@@ -210,11 +207,11 @@ struct optimized_blur_source {
   struct wl_listener blur_destroy;
 };
 
-// The layout box a leaf under a source tree was drawn in at its last update, so a move or hide re-renders it.
+// The layout area a leaf under a source tree could show pixels in at its last update, so a move or hide re-renders it.
 struct blur_source_leaf {
   struct wlr_addon addon;
   struct wlr_scene_node* node;
-  struct wlr_box box;
+  pixman_region32_t area;
 };
 
 static bool node_is_under(struct wlr_scene_node* node, struct wlr_scene_node* source) {
@@ -236,21 +233,43 @@ static bool blur_sources_contain(struct wlr_scene* scene, struct wlr_scene_node*
   return false;
 }
 
-static void blur_sources_mark(struct wlr_scene* scene, struct wlr_scene_node* leaf, const struct wlr_box* box) {
+static void optimized_blur_mark_dirty_area(struct wlr_scene_optimized_blur* blur_node, const pixman_region32_t* area);
+
+static void blur_sources_mark(struct wlr_scene* scene, struct wlr_scene_node* leaf, const pixman_region32_t* area) {
   struct optimized_blur_source* source;
   wl_list_for_each(source, &scene->blur_sources, link) {
     if (node_is_under(leaf, source->node)) {
-      wlr_scene_optimized_blur_mark_dirty_box(source->blur, box);
+      optimized_blur_mark_dirty_area(source->blur, area);
     }
   }
 }
 
+// Where a leaf at x, y with these effect bounds can show pixels: nothing outside the content its client declared.
+static void
+blur_source_area(struct wlr_scene_node* leaf, int x, int y, const struct wlr_box* bounds, pixman_region32_t* area) {
+  pixman_region32_union_rect(area, area, bounds->x, bounds->y, bounds->width, bounds->height);
+  if (leaf->type == WLR_SCENE_NODE_BUFFER && wlr_scene_buffer_from_node(leaf)->has_content_region) {
+    struct wlr_box size = {0};
+    scene_node_get_size(leaf, &size.width, &size.height);
+    // An effect can draw outside the surface.
+    if (wlr_box_equal(&size, bounds)) {
+      pixman_region32_intersect(area, area, &wlr_scene_buffer_from_node(leaf)->content_region);
+    }
+  }
+  pixman_region32_translate(area, x, y);
+}
+
+static void blur_source_leaf_free(struct blur_source_leaf* leaf) {
+  wlr_addon_finish(&leaf->addon);
+  pixman_region32_fini(&leaf->area);
+  free(leaf);
+}
+
 static void blur_source_leaf_destroy(struct wlr_addon* addon) {
   struct blur_source_leaf* leaf = wl_container_of(addon, leaf, addon);
-  // A destroyed leaf leaves its last box; a source tree that is itself going away has already unregistered.
-  blur_sources_mark(scene_node_get_root(leaf->node), leaf->node, &leaf->box);
-  wlr_addon_finish(&leaf->addon);
-  free(leaf);
+  // A destroyed leaf leaves its last area; a source tree that is itself going away has already unregistered.
+  blur_sources_mark(scene_node_get_root(leaf->node), leaf->node, &leaf->area);
+  blur_source_leaf_free(leaf);
 }
 
 static const struct wlr_addon_interface blur_source_leaf_impl = {
@@ -267,31 +286,34 @@ static void blur_sources_note_leaves(struct wlr_scene* scene, struct wlr_scene_n
   struct wlr_addon* addon = wlr_addon_find(&node->addons, scene, &blur_source_leaf_impl);
   struct blur_source_leaf* leaf = addon != NULL ? wl_container_of(addon, leaf, addon) : NULL;
   if (leaf != NULL) {
-    blur_sources_mark(scene, node, &leaf->box);
+    blur_sources_mark(scene, node, &leaf->area);
   }
   int x, y;
   struct wlr_box box;
   if (!wlr_scene_node_coords(node, &x, &y) || !wlr_scene_node_effect_bounds(node, &box)) {
     if (leaf != NULL) {
-      wlr_addon_finish(&leaf->addon);
-      free(leaf);
+      blur_source_leaf_free(leaf);
     }
     return;
   }
-  box.x += x;
-  box.y += y;
   if (leaf == NULL) {
     leaf = calloc(1, sizeof(*leaf));
     if (leaf == NULL) {
       wlr_log(WLR_ERROR, "failed to allocate a blur source leaf");
-      blur_sources_mark(scene, node, &box);
+      pixman_region32_t area;
+      pixman_region32_init(&area);
+      blur_source_area(node, x, y, &box, &area);
+      blur_sources_mark(scene, node, &area);
+      pixman_region32_fini(&area);
       return;
     }
     leaf->node = node;
+    pixman_region32_init(&leaf->area);
     wlr_addon_init(&leaf->addon, &node->addons, scene, &blur_source_leaf_impl);
   }
-  leaf->box = box;
-  blur_sources_mark(scene, node, &box);
+  pixman_region32_clear(&leaf->area);
+  blur_source_area(node, x, y, &box, &leaf->area);
+  blur_sources_mark(scene, node, &leaf->area);
 }
 
 static void blur_sources_note(struct wlr_scene* scene, struct wlr_scene_node* changed) {
@@ -305,18 +327,12 @@ static void blur_sources_note_damage(struct wlr_scene* scene, struct wlr_scene_n
   if (wl_list_empty(&scene->blur_sources) || !blur_sources_contain(scene, leaf)) {
     return;
   }
-  // A leaf not seen yet has no box on record: note it whole once.
+  // A leaf not seen yet has no area on record: note it whole once.
   if (wlr_addon_find(&leaf->addons, scene, &blur_source_leaf_impl) == NULL) {
     blur_sources_note_leaves(scene, leaf);
     return;
   }
-  int count = 0;
-  const pixman_box32_t* rects = pixman_region32_rectangles(damage, &count);
-  for (int i = 0; i < count; i++) {
-    const struct wlr_box box = {
-        .x = rects[i].x1, .y = rects[i].y1, .width = rects[i].x2 - rects[i].x1, .height = rects[i].y2 - rects[i].y1};
-    blur_sources_mark(scene, leaf, &box);
-  }
+  blur_sources_mark(scene, leaf, damage);
 }
 
 static void optimized_blur_source_destroy(struct optimized_blur_source* source) {
@@ -1207,6 +1223,23 @@ static void scale_region(pixman_region32_t* region, float scale, bool round_up) 
   }
 }
 
+// A frame that shows a window on a plane of its own, and the picture of the rest of the desktop in the output's buffer.
+// Regions and boxes are in buffer px.
+struct plane_frame {
+  enum wlr_scene_plane_layout layout;
+  struct wlr_buffer* picture; // the output buffer that holds the picture, locked
+  const struct render_list_entry* window;
+  // WLR_SCENE_PLANE_UNDER: the entry on the primary plane, `window` or the opaque buffer under a video layer.
+  const struct render_list_entry* primary;
+  struct wlr_box box;     // of the window, or of the part of it a plane above the picture shows
+  bool opaque;            // nothing below shows through what a plane shows of the window
+  pixman_region32_t clip; // where the picture draws the window and what lies below it; it is clear or black elsewhere
+  // Where the picture draws the window: outside `box`, and where a live blur reads it. Under the picture also where it
+  // is translucent.
+  pixman_region32_t draw;
+  pixman_region32_t punch; // WLR_SCENE_PLANE_UNDER: where the picture clears the window's shape (its rounded corners)
+};
+
 struct render_data {
   enum wl_output_transform transform;
   float scale;
@@ -1252,12 +1285,8 @@ struct render_data {
   bool transient_effects;
   // A persistent effect draws on this output this frame: veto scanout and keep effect buffers.
   bool persistent_visible;
-  // An overlay plane frame: overlay_entry and the entries below it are drawn only inside overlay_clip (buffer
-  // coordinates).
-  const struct render_list_entry* overlay_entry;
-  // The overlay frame's primary plane entry: overlay_entry, or the opaque buffer under a video layer.
-  const struct render_list_entry* overlay_primary;
-  const pixman_region32_t* overlay_clip;
+  // A window has its own plane this frame; NULL when this pass draws everything.
+  const struct plane_frame* planes;
   int animation_render_locks;
 };
 
@@ -1358,10 +1387,10 @@ static float rotation_to_render(float rotation, const struct render_data* data) 
   return (data->transform & WL_OUTPUT_TRANSFORM_FLIPPED) != 0 ? -rotation : rotation;
 }
 
-// `under`: buffer content damage of an entry the last overlay frame drew only inside its clip. `backdrop`: a live blur
-// can read the damaged pixels.
+// `on_plane`: buffer content damage of a node that is on a plane of its own. `backdrop`: a live blur can read the
+// damaged pixels.
 static void scene_output_damage_from(
-    struct wlr_scene_output* scene_output, const pixman_region32_t* damage, bool under, bool backdrop
+    struct wlr_scene_output* scene_output, const pixman_region32_t* damage, bool on_plane, bool backdrop
 ) {
   struct wlr_output* output = scene_output->output;
 
@@ -1371,10 +1400,15 @@ static void scene_output_damage_from(
 
   if (!pixman_region32_empty(&clipped)) {
     wlr_output_schedule_frame(scene_output->output);
-    wlr_damage_ring_add(&scene_output->damage_ring, &clipped);
-    wlr_damage_ring_add(under ? &scene_output->overlay_under_damage_ring : &scene_output->overlay_damage_ring, &clipped);
-    if (backdrop) {
-      wlr_damage_ring_add(&scene_output->backdrop_damage_ring, &clipped);
+    if (on_plane) {
+      // scene_output_note_planes gives the rings the part the next picture draws.
+      pixman_region32_union(&scene_output->plane_content, &scene_output->plane_content, &clipped);
+      scene_output->plane_content_backdrop |= backdrop;
+    } else {
+      wlr_damage_ring_add(&scene_output->damage_ring, &clipped);
+      if (backdrop) {
+        wlr_damage_ring_add(&scene_output->backdrop_damage_ring, &clipped);
+      }
     }
 
     pixman_region32_union(&scene_output->pending_commit_damage, &scene_output->pending_commit_damage, &clipped);
@@ -3561,21 +3595,52 @@ void wlr_scene_optimized_blur_mark_dirty(struct wlr_scene_optimized_blur* blur_n
   scene_node_update(&blur_node->node, NULL);
 }
 
-void wlr_scene_optimized_blur_mark_dirty_box(struct wlr_scene_optimized_blur* blur_node, const struct wlr_box* box) {
+bool wlr_scene_optimized_blur_unsettled(struct wlr_scene_optimized_blur* blur_node) {
+  return blur_node->full_blur_due || pixman_region32_not_empty(&blur_node->pending);
+}
+
+bool wlr_scene_optimized_blur_settle(struct wlr_scene_optimized_blur* blur_node) {
   int x, y;
-  if (!blur_node->node.enabled || blur_node->dirty || !wlr_scene_node_coords(&blur_node->node, &x, &y)) {
+  if (!blur_node->node.enabled
+      || blur_node->dirty
+      || !wlr_scene_optimized_blur_unsettled(blur_node)
+      || !pixman_region32_not_empty(optimized_blur_consumers(blur_node))
+      || !wlr_scene_node_coords(&blur_node->node, &x, &y)) {
+    return false;
+  }
+  blur_node->settling = true;
+  if (pixman_region32_not_empty(&blur_node->pending)) {
+    wlr_scene_optimized_blur_mark_dirty(blur_node);
+  } else {
+    // Storing the blur draws nothing on the output: one pixel of damage brings the frame.
+    pixman_region32_t pixel;
+    pixman_region32_init_rect(&pixel, x, y, 1, 1);
+    scene_damage_outputs(scene_node_get_root(&blur_node->node), &pixel);
+    pixman_region32_fini(&pixel);
+  }
+  return true;
+}
+
+// Only the layout-coordinate area changed: the cache re-renders it grown by the blur reach, and only where a blur node
+// samples it.
+static void optimized_blur_mark_dirty_area(struct wlr_scene_optimized_blur* blur_node, const pixman_region32_t* area) {
+  int x, y;
+  if (!blur_node->node.enabled
+      || blur_node->dirty
+      || !pixman_region32_not_empty(area)
+      || !wlr_scene_node_coords(&blur_node->node, &x, &y)) {
     return;
   }
   struct wlr_scene* scene = scene_node_get_root(&blur_node->node);
   const int reach = scene_blur_reach(scene);
 
   pixman_region32_t grown;
-  pixman_region32_init_rect(&grown, box->x - reach, box->y - reach, box->width + 2 * reach, box->height + 2 * reach);
+  pixman_region32_init(&grown);
+  wlr_region_expand(&grown, area, reach);
   pixman_region32_intersect_rect(&grown, &grown, x, y, blur_node->width, blur_node->height);
   pixman_region32_union(&blur_node->pending, &blur_node->pending, &grown);
-  blur_node->pending_age = 0;
   if (blur_cache_debug()) {
-    wlr_log(WLR_INFO, "blur cache mark box %dx%d at %d,%d", box->width, box->height, box->x, box->y);
+    blur_cache_log_region("mark", area);
   }
 
   // Only parts that a blur node samples need a frame; the rest waits in pending.
@@ -3617,6 +3682,10 @@ struct wlr_scene_buffer* wlr_scene_buffer_create(struct wlr_scene_tree* parent, 
   scene_node_update(&scene_buffer->node, NULL);
 
   return scene_buffer;
+}
+
+static bool damages_quarter(const struct wlr_buffer* buffer, const pixman_region32_t* damage) {
+  return damage == NULL || (uint64_t)region_area(damage) * 4 >= (uint64_t)buffer->width * buffer->height;
 }
 
 void wlr_scene_buffer_set_buffer_with_options(
@@ -3687,8 +3756,9 @@ void wlr_scene_buffer_set_buffer_with_options(
     }
   }
 
-  if (buffer != NULL && (options->damage == NULL || pixman_region32_not_empty(options->damage))) {
-    scene_buffer->content_seq++;
+  if (buffer != NULL && damages_quarter(buffer, options->damage)) {
+    scene_buffer->motion_ms[1] = scene_buffer->motion_ms[0];
+    scene_buffer->motion_ms[0] = get_current_time_msec();
   }
   scene_buffer_set_buffer(scene_buffer, buffer);
   scene_buffer_set_texture(scene_buffer, NULL);
@@ -3796,9 +3866,9 @@ void wlr_scene_buffer_set_buffer_with_options(
         (int)round((ly - scene_output->y) * output_scale)
     );
     output_to_buffer_coords(&output_damage, scene_output->output);
-    const bool under = &scene_buffer->node == scene_output->overlay_under_nodes[0]
-        || &scene_buffer->node == scene_output->overlay_under_nodes[1];
-    scene_output_damage_from(scene_output, &output_damage, under, backdrop);
+    const bool on_plane =
+        &scene_buffer->node == scene_output->plane_nodes[0] || &scene_buffer->node == scene_output->plane_nodes[1];
+    scene_output_damage_from(scene_output, &output_damage, on_plane, backdrop);
     pixman_region32_fini(&output_damage);
   }
 
@@ -3854,11 +3924,25 @@ void wlr_scene_buffer_set_exact_box(struct wlr_scene_buffer* scene_buffer, const
 }
 
 void wlr_scene_buffer_set_content_region(struct wlr_scene_buffer* scene_buffer, const pixman_region32_t* region) {
+  if (region != NULL ? scene_buffer->has_content_region && pixman_region32_equal(&scene_buffer->content_region, region)
+                     : !scene_buffer->has_content_region) {
+    return;
+  }
   scene_buffer->has_content_region = region != NULL;
   if (region != NULL) {
     pixman_region32_copy(&scene_buffer->content_region, region);
   } else {
     pixman_region32_clear(&scene_buffer->content_region);
+  }
+  // The commit's damage marks what appeared or went; a later move or hide marks the new area.
+  struct wlr_scene_node* node = &scene_buffer->node;
+  struct wlr_addon* addon = wlr_addon_find(&node->addons, scene_node_get_root(node), &blur_source_leaf_impl);
+  int x, y;
+  struct wlr_box bounds;
+  if (addon != NULL && wlr_scene_node_coords(node, &x, &y) && wlr_scene_node_effect_bounds(node, &bounds)) {
+    struct blur_source_leaf* leaf = wl_container_of(addon, leaf, addon);
+    pixman_region32_clear(&leaf->area);
+    blur_source_area(node, x, y, &bounds, &leaf->area);
   }
 }
 
@@ -4476,6 +4560,17 @@ static void render_background(
 
 static void scene_entry_render(struct render_list_entry* entry, const struct render_data* data);
 
+// A window handed to the glass under it, which draws what it can of the window in its own draw.
+struct joined_window {
+  const struct fx_render_texture_options* options;
+  pixman_region32_t drawn; // buffer coordinates
+};
+
+static void scene_entry_render_joined(
+    struct render_list_entry* entry, const struct render_data* data, struct render_list_entry* glass,
+    struct joined_window* window
+);
+
 // Draws what lies under the optimized blur node into the pass target (the cache's sharp buffer) within `region`
 // (buffer coordinates), ignoring what covers it on screen. The blur reads past its clip by the kernel reach; on the
 // frame those pixels can hold windows, cards or an older frame, and the cache would keep them.
@@ -4487,7 +4582,7 @@ static void render_optimized_source(
   struct render_data below = *data;
   pixman_region32_init(&below.damage);
   pixman_region32_copy(&below.damage, region);
-  below.overlay_entry = NULL;
+  below.planes = NULL;
   below.sampled_earlier = true;
   below.optimized_source = true;
   for (struct render_list_entry* e = data->entries + data->entry_count - 1; e > cache_entry; e--) {
@@ -4519,8 +4614,8 @@ static void entry_render_region(
   // Blur draws the raw backdrop: the 1 px safety expansion for fractional scales would show it outside its clip.
   logical_to_buffer_coords(render_region, data, node->type != WLR_SCENE_NODE_BLUR);
   pixman_region32_intersect(render_region, render_region, &data->damage);
-  if (data->overlay_entry != NULL && entry >= data->overlay_entry) {
-    pixman_region32_intersect(render_region, render_region, data->overlay_clip);
+  if (data->planes != NULL && entry >= data->planes->window) {
+    pixman_region32_intersect(render_region, render_region, &data->planes->clip);
   }
   if (data->faded_entry != NULL && !data->optimized_source && data->entries <= data->faded_entry
       && entry > data->faded_entry && entry < data->entries + data->entry_count
@@ -4708,6 +4803,15 @@ static void declared_opaque_region(
 }
 
 static void scene_entry_render(struct render_list_entry* entry, const struct render_data* data) {
+  scene_entry_render_joined(entry, data, NULL, NULL);
+}
+
+// `glass`: the glass right under this window (glass_joins_window), drawn here first. `window`: the window over this
+// glass.
+static void scene_entry_render_joined(
+    struct render_list_entry* entry, const struct render_data* data, struct render_list_entry* glass,
+    struct joined_window* window
+) {
   struct wlr_scene_node* node = entry->node;
   // Backdrop effects are not part of a window's shadow caster. Shadows are
   // also excluded, preventing a shadow from recursively casting another one.
@@ -4916,6 +5020,9 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
 
     struct wlr_texture* texture = scene_buffer_get_texture(scene_buffer, data->output->output->renderer);
     if (texture == NULL) {
+      if (glass != NULL) {
+        scene_entry_render(glass, data);
+      }
       fx_pass->animation_failed = true;
       scene_output_damage(data->output, &render_region);
       break;
@@ -5141,19 +5248,40 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
     }
     // A client may leave translucent texels in the area it declares opaque: Chrome's own tiles miss each other by part
     // of a pixel at a fractional scale. Its word counts, or what lies under the window shows there as a line.
+    pixman_region32_t declared;
+    pixman_region32_init(&declared);
     if (!scene_buffer->buffer_is_opaque && !scene_buffer->over_black) {
-      pixman_region32_t declared;
-      pixman_region32_init(&declared);
       declared_opaque_region(node, x, y, data, &declared);
       pixman_region32_intersect(&declared, &declared, &render_region);
-      if (pixman_region32_not_empty(&declared)) {
-        struct fx_render_texture_options solid = tex_options;
-        solid.base.clip = &declared;
-        solid.ignore_alpha = true;
-        fx_render_pass_add_texture(fx_pass, &solid);
-        pixman_region32_subtract(&render_region, &render_region, &declared);
+      pixman_region32_subtract(&render_region, &render_region, &declared);
+    }
+    if (glass != NULL) {
+      struct joined_window joined = {.options = &tex_options};
+      pixman_region32_init(&joined.drawn);
+      scene_entry_render_joined(glass, data, NULL, &joined);
+      pixman_region32_subtract(&render_region, &render_region, &joined.drawn);
+      pixman_region32_fini(&joined.drawn);
+    }
+    if (pixman_region32_not_empty(&declared)) {
+      struct fx_render_texture_options solid = tex_options;
+      solid.base.clip = &declared;
+      solid.ignore_alpha = true;
+      fx_render_pass_add_texture(fx_pass, &solid);
+    }
+    pixman_region32_fini(&declared);
+    if (data->planes != NULL && entry == data->planes->window) {
+      pixman_region32_t punch;
+      pixman_region32_init(&punch);
+      pixman_region32_intersect(&punch, &render_region, &data->planes->punch);
+      if (pixman_region32_not_empty(&punch)) {
+        struct fx_render_texture_options punch_options = tex_options;
+        punch_options.base.clip = &punch;
+        punch_options.ignore_alpha = true;
+        punch_options.erase = true;
+        fx_render_pass_add_texture(fx_pass, &punch_options);
       }
-      pixman_region32_fini(&declared);
+      pixman_region32_fini(&punch);
+      pixman_region32_intersect(&render_region, &render_region, &data->planes->draw);
     }
     if (pixman_region32_not_empty(&render_region)) {
       fx_render_pass_add_texture(fx_pass, &tex_options);
@@ -5168,8 +5296,7 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
     // A buffer on a plane already reported its scanout sample.
     if (!data->shadow_capture
         && !data->sampled_earlier
-        && entry != data->overlay_entry
-        && entry != data->overlay_primary
+        && (data->planes == NULL || (entry != data->planes->window && entry != data->planes->primary))
         && data->backdrop_group == NULL
         && !workspace_repeated(entry->node, data)) {
       wl_signal_emit_mutable(&scene_buffer->events.output_sample, &sample_event);
@@ -5226,16 +5353,16 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
       scene_blur->dirty = true;
     }
     // A valid cache whose content or blur parameters changed (wallpaper, backdrop, scheme) needs a new blur only
-    // where blur nodes sample it; a whole-output re-blur costs about 10 ms on a low-end GPU. The rest waits in pending.
-    // Pending that waited OPTIMIZED_BLUR_PENDING_FRAMES re-renders whole once: else each glass animation over it re-renders
-    // a sliver per frame, and every partial render makes the strength blurs miss.
-    if (scene_blur->dirty && scene_blur->pending_age < OPTIMIZED_BLUR_PENDING_FRAMES && fx_pass->has_blur
+    // where blur nodes sample it; a whole-output re-blur costs about 10 ms on a low-end GPU. The rest waits in pending
+    // until glass shows over it or the output is still (wlr_scene_optimized_blur_settle).
+    if (scene_blur->dirty
+        && !scene_blur->settling
+        && fx_pass->has_blur
         && fx_render_pass_optimized_blur_reusable(fx_pass)) {
       int blur_x, blur_y;
       if (wlr_scene_node_coords(node, &blur_x, &blur_y)) {
         pixman_region32_union_rect(&scene_blur->pending, &scene_blur->pending, blur_x, blur_y, scene_blur->width,
                                    scene_blur->height);
-        scene_blur->pending_age = 0;
         scene_blur->dirty = false;
         // The whole-node mark un-culled the nodes below; only the sampled part of pending needs them now.
         struct wlr_scene* stale_root = scene_node_get_root(node);
@@ -5245,9 +5372,6 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
           wlr_log(WLR_INFO, "blur cache whole mark kept as pending (cache reusable)");
         }
       }
-    }
-    if (!scene_blur->dirty && pixman_region32_not_empty(&scene_blur->pending)) {
-      scene_blur->pending_age++;
     }
     // Re-render the optimized blur buffer when needed. Retry rendering
     // until there's a visible blur_node. A stale cache waits for a dirty mark.
@@ -5322,12 +5446,21 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
             pixman_region32_fini(&reach);
           }
           blur_options.current_buffer = fx_render_pass_begin_optimized_source(fx_pass);
+          // A part of a backdrop whose rest did not move to its new buffer is no backdrop.
+          const bool lost = !whole && fx_render_pass_optimized_blur_lost(fx_pass);
           if (blur_options.current_buffer != NULL) {
-            render_optimized_source(entry, data, &source_region);
+            if (!lost) {
+              render_optimized_source(entry, data, &source_region);
+            }
             fx_render_pass_end_optimized_source(fx_pass);
           }
           pixman_region32_fini(&source_region);
-          result = fx_render_pass_add_optimized_blur(fx_pass, &blur_options);
+          if (lost) {
+            scene_blur->dirty = true;
+            scene_output_damage_whole(data->output);
+          } else {
+            result = fx_render_pass_add_optimized_blur(fx_pass, &blur_options);
+          }
         }
         if (blur_cache_debug()) {
           wlr_log(WLR_INFO, "blur cache render %s, animation depth %u, isolation %u, group %u: %s",
@@ -5339,18 +5472,15 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
           blur_cache_log_region("  cache node visible (layout)", &node->visible);
           blur_cache_log_region("  pending before (layout)", &scene_blur->pending);
         }
+        scene_blur->full_blur_due |= result;
         // Pixels that this frame did not draw stay pending.
         struct wlr_scene* scene_root = scene_node_get_root(node);
         if (result && whole) {
           scene_blur->dirty = false;
           pixman_region32_clear(&scene_blur->pending);
-          scene_blur->pending_age = 0;
           pixman_region32_union(&scene_root->blur_visibility_stale, &scene_root->blur_visibility_stale, &work);
         } else if (result) {
           pixman_region32_subtract(&scene_blur->pending, &scene_blur->pending, &rendered);
-          if (!pixman_region32_not_empty(&scene_blur->pending)) {
-            scene_blur->pending_age = 0;
-          }
           pixman_region32_union(&scene_root->blur_visibility_stale, &scene_root->blur_visibility_stale, &rendered);
         }
         pixman_region32_fini(&rendered);
@@ -5363,10 +5493,14 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
         struct wlr_scene* stale_root = scene_node_get_root(node);
         pixman_region32_union(&stale_root->blur_visibility_stale, &stale_root->blur_visibility_stale, &work);
         pixman_region32_clear(&scene_blur->pending);
-        scene_blur->pending_age = 0;
       }
     }
     pixman_region32_fini(&work);
+    if (scene_blur->settling && fx_pass->has_blur) {
+      scene_blur->settling = false;
+      scene_blur->full_blur_due = false;
+      fx_render_pass_store_full_blur(fx_pass, &data->blur_data);
+    }
     break;
   case WLR_SCENE_NODE_BLUR:;
     struct wlr_scene_blur* blur = wlr_scene_blur_from_node(node);
@@ -5430,6 +5564,8 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
         .liquid_rotation = blur->liquid_exact.width > 0.0 ? rotation_to_render(blur->liquid_rotation, data) : 0.0f,
         .flare_across = blur->flare_across,
         .liquid_scale = data->scale * blur->content_scale,
+        .content = window != NULL ? window->options : NULL,
+        .content_drawn = window != NULL ? &window->drawn : NULL,
     };
     if (blur->glass.on) {
       blur_options.liquid = blur_options.rim = blur_options.lens = blur_options.tint_mix[3] = 0.0f;
@@ -5912,11 +6048,48 @@ static int begin_shared_blur_run(
   return shared ? end : -1;
 }
 
+// Whether the entry drawn after the glass entries[i] is a window that one draw can make with it: the glass then draws
+// from the window's entry. Glass over live content is a chain of its own passes and stays apart.
+static bool glass_joins_window(
+    struct render_list_entry* entries, int i, int low, struct wlr_scene_node* stop, const struct render_data* data
+) {
+  if (i <= low
+      || entries[i].node->type != WLR_SCENE_NODE_BLUR
+      || entries[i - 1].node->type != WLR_SCENE_NODE_BUFFER
+      || data->shadow_capture
+      || data->fade_base != NULL
+      || data->faded_entry != NULL
+      || (data->planes != NULL
+          && (&entries[i - 1] == data->planes->window || &entries[i - 1] == data->planes->primary))) {
+    return false;
+  }
+  struct wlr_scene_blur* glass = wlr_scene_blur_from_node(entries[i].node);
+  struct wlr_scene_buffer* window = wlr_scene_buffer_from_node(entries[i - 1].node);
+  if (!blur_samples_cache(glass)
+      || glass->glass.on
+      || glass->probe_only
+      || glass->fade_from_source
+      || !wlr_scene_buffer_joins_glass(window, data->output)
+      || window->has_perspective
+      || excluded_from_backdrop(entries[i - 1].node, data->backdrop_group)
+      || excluded_from_backdrop(entries[i - 1].node, data->workspace_group)
+      || outer_animation(entries[i - 1].node, stop, fx_get_render_pass(data->render_pass)->buffer->renderer) != NULL) {
+    return false;
+  }
+  pixman_region32_t region;
+  pixman_region32_init(&region);
+  entry_render_region(&entries[i - 1], data, &region);
+  const bool draws = pixman_region32_not_empty(&region);
+  pixman_region32_fini(&region);
+  return draws;
+}
+
 static void render_animated_range(
     struct render_list_entry* entries, int high, int low, struct wlr_scene_node* stop, const struct render_data* data
 ) {
   struct fx_gles_render_pass* pass = fx_get_render_pass(data->render_pass);
   int shared_end = -1;
+  struct render_list_entry* glass = NULL;
   for (int i = high; i >= low;) {
     if (excluded_from_backdrop(entries[i].node, data->backdrop_group)
         || excluded_from_backdrop(entries[i].node, data->workspace_group)) {
@@ -5928,9 +6101,15 @@ static void render_animated_range(
       if (shared_end < 0) {
         shared_end = begin_shared_blur_run(entries, i, low, stop, data);
       }
-      if (entries[i].node->type != WLR_SCENE_NODE_SHADOW || !render_animation_shadow(&entries[i], data)) {
-        scene_entry_render(&entries[i], data);
+      if (shared_end < 0 && glass_joins_window(entries, i, low, stop, data)) {
+        glass = &entries[i];
+        i--;
+        continue;
       }
+      if (entries[i].node->type != WLR_SCENE_NODE_SHADOW || !render_animation_shadow(&entries[i], data)) {
+        scene_entry_render_joined(&entries[i], data, glass, NULL);
+      }
+      glass = NULL;
       if (i == shared_end) {
         fx_render_pass_end_shared_blur(pass);
         shared_end = -1;
@@ -6254,8 +6433,10 @@ static void scene_output_update_geometry(struct wlr_scene_output* scene_output, 
 static void
 scene_output_acknowledge_damage(struct wlr_scene_output* scene_output, const struct wlr_output_state* state) {
   if (state->committed & WLR_OUTPUT_STATE_DAMAGE) {
+    const bool scanout = state->buffer != NULL && state->buffer == scene_output->scanout_damage_buffer;
     pixman_region32_subtract(
-        &scene_output->pending_commit_damage, &scene_output->pending_commit_damage, &state->damage
+        &scene_output->pending_commit_damage, &scene_output->pending_commit_damage,
+        scanout ? &scene_output->scanout_damage : &state->damage
     );
   } else {
     pixman_region32_fini(&scene_output->pending_commit_damage);
@@ -6264,6 +6445,36 @@ scene_output_acknowledge_damage(struct wlr_scene_output* scene_output, const str
 }
 
 static bool overlay_entry_covers_output(const struct render_list_entry*, const struct render_data*, bool*);
+
+// Whether the buffer's texels are drawn as they are on an output that converts no colours.
+static bool plain_srgb_buffer(const struct wlr_scene_buffer* b) {
+  return !b->is_single_pixel_buffer
+      && b->tint[3] == 0.0f
+      && b->transfer_function == 0
+      && !b->has_custom_primaries
+      && (b->primaries == 0 || b->primaries == WLR_COLOR_NAMED_PRIMARIES_SRGB)
+      && b->luminances.reference == 0.0f
+      && b->luminance_multiplier == 1.0f
+      && !b->absolute_luminance;
+}
+
+bool wlr_scene_buffer_joins_glass(const struct wlr_scene_buffer* window, const struct wlr_scene_output* output) {
+  if (output->combined_color_transform != NULL || !plain_srgb_buffer(window)) {
+    return false;
+  }
+  if (window->texture != NULL && fx_get_texture(window->texture)->target != GL_TEXTURE_2D) {
+    return false;
+  }
+  // A crop can sample with a clamp, which the draw of both lacks.
+  const struct wlr_fbox* src = &window->src_box;
+  const double width = window->texture != NULL ? window->texture->width
+      : window->buffer != NULL                 ? window->buffer->width
+                                               : 0;
+  const double height = window->texture != NULL ? window->texture->height
+      : window->buffer != NULL                  ? window->buffer->height
+                                                : 0;
+  return wlr_fbox_empty(src) || (src->x <= 0.0 && src->y <= 0.0 && src->width >= width && src->height >= height);
+}
 
 static bool plain_output_buffer(struct render_list_entry* entry, const struct render_data* data) {
   bool opaque;
@@ -6275,20 +6486,26 @@ static bool plain_output_buffer(struct render_list_entry* entry, const struct re
   return (entry == data->entries ? b->buffer_is_opaque : opaque)
       && b->transform == WL_OUTPUT_TRANSFORM_NORMAL
       && (wlr_fbox_empty(&b->src_box) || wlr_fbox_equal(&b->src_box, &full))
-      && wlr_box_empty(&b->corner_box) && wlr_box_empty(&b->fill_box) && fx_corner_radii_is_empty(&b->corners)
-      && wlr_fbox_empty(&b->exact_box) && !b->is_single_pixel_buffer && b->tint[3] == 0.0f
-      && b->transfer_function == 0 && !b->has_custom_primaries
-      && (b->primaries == 0 || b->primaries == WLR_COLOR_NAMED_PRIMARIES_SRGB)
-      && b->luminances.reference == 0.0f && b->luminance_multiplier == 1.0f && !b->absolute_luminance;
+      && wlr_box_empty(&b->corner_box)
+      && wlr_box_empty(&b->fill_box)
+      && fx_corner_radii_is_empty(&b->corners)
+      && wlr_fbox_empty(&b->exact_box)
+      && plain_srgb_buffer(b);
 }
 
 // Outside intervening layers and their sampling reach, the held frame and the live image share one draw.
 static bool prepare_output_fade(struct render_data* data) {
   struct render_list_entry* top = data->entries;
-  if (data->entry_count < 2 || top->node->type != WLR_SCENE_NODE_BUFFER
-      || wlr_scene_buffer_from_node(top->node)->opacity >= 1.0f || data->overlay_entry != NULL
-      || data->transform != WL_OUTPUT_TRANSFORM_NORMAL || data->hdr || data->transient_effects
-      || data->persistent_visible || data->effect_capture || !plain_output_buffer(top, data)) {
+  if (data->entry_count < 2
+      || top->node->type != WLR_SCENE_NODE_BUFFER
+      || wlr_scene_buffer_from_node(top->node)->opacity >= 1.0f
+      || data->planes != NULL
+      || data->transform != WL_OUTPUT_TRANSFORM_NORMAL
+      || data->hdr
+      || data->transient_effects
+      || data->persistent_visible
+      || data->effect_capture
+      || !plain_output_buffer(top, data)) {
     return false;
   }
   struct fx_gles_render_pass* pass = fx_get_render_pass(data->render_pass);
@@ -6901,20 +7118,23 @@ static void scene_output_update_hdr_white_point_cursor(
 
 // The one place the video layer block changes. A timed block never replaces a block for the output's life: that one
 // ends only with ALLOWED, when the output turns off or changes mode.
-static bool scene_output_set_video_block(
-    struct wlr_scene_output* scene_output, enum wlr_scene_overlay_video_block mode, uint32_t format, uint64_t modifier
-) {
-  if (mode == WLR_SCENE_OVERLAY_VIDEO_BLOCKED_ATTEMPTS
-      && scene_output->overlay_video_block_mode == WLR_SCENE_OVERLAY_VIDEO_BLOCKED_OUTPUT) {
-    return false;
+// About 10 s of overlay attempts.
+#define VIDEO_BLOCK_ATTEMPTS 600
+
+// A video of this format takes no layer in the next overlay attempts.
+static void
+scene_output_block_video(struct wlr_scene_output* scene_output, uint16_t attempts, uint32_t format, uint64_t modifier) {
+  scene_output->overlay_video_block = attempts;
+  scene_output->overlay_video_rejected_format = format;
+  scene_output->overlay_video_rejected_modifier = modifier;
+}
+
+static void scene_output_set_picture(struct wlr_scene_output* scene_output, struct wlr_buffer* buffer) {
+  if (buffer != NULL) {
+    wlr_buffer_lock(buffer);
   }
-  scene_output->overlay_video_block_mode = mode;
-  scene_output->overlay_video_block = mode == WLR_SCENE_OVERLAY_VIDEO_BLOCKED_ATTEMPTS ? 600 : 0;
-  if (mode != WLR_SCENE_OVERLAY_VIDEO_ALLOWED) {
-    scene_output->overlay_video_rejected_format = format;
-    scene_output->overlay_video_rejected_modifier = modifier;
-  }
-  return true;
+  wlr_buffer_unlock(scene_output->plane_picture);
+  scene_output->plane_picture = buffer;
 }
 
 static void scene_output_handle_commit(struct wl_listener* listener, void* data) {
@@ -6934,53 +7154,13 @@ static void scene_output_handle_commit(struct wl_listener* listener, void* data)
   }
 
   if ((state->committed & WLR_OUTPUT_STATE_ENABLED) && !state->enabled) {
-    // The CRTC and its planes are gone.
-    wlr_buffer_unlock(scene_output->overlay_shown_buffer);
-    scene_output->overlay_shown_buffer = NULL;
+    scene_output_set_picture(scene_output, NULL);
   }
   if (state->committed & (WLR_OUTPUT_STATE_ENABLED | WLR_OUTPUT_STATE_MODE)) {
-    scene_output_set_video_block(scene_output, WLR_SCENE_OVERLAY_VIDEO_ALLOWED, 0, 0);
+    scene_output->overlay_video_block = 0;
   }
-  if ((state->committed & WLR_OUTPUT_STATE_LAYERS)
-      && state->layers_len > 0
-      && state->layers[state->layers_len - 1].layer == scene_output->overlay_layer) {
-    const struct wlr_output_layer_state* top = &state->layers[state->layers_len - 1];
-    struct wlr_buffer* shown = top->accepted ? top->buffer : NULL;
-    bool left = false;
-    for (size_t i = 0; i < state->layers_len; i++) {
-      left |= state->layers[i].buffer != NULL && !state->layers[i].accepted;
-    }
-    if (left) {
-      for (size_t i = 0; i < state->layers_len; i++) {
-        struct wlr_dmabuf_attributes dmabuf = {0};
-        if (state->layers[i].buffer != NULL && !state->layers[i].accepted) {
-          wlr_buffer_get_dmabuf(state->layers[i].buffer, &dmabuf);
-          if (state->layers[i].layer == scene_output->overlay_video_layer) {
-            // The test passed and the real commit still dropped the layer: a retry would lose one frame again.
-            scene_output_set_video_block(
-                scene_output, WLR_SCENE_OVERLAY_VIDEO_BLOCKED_OUTPUT, dmabuf.format, dmabuf.modifier
-            );
-          }
-          wlr_log(WLR_INFO, "overlay plane: the commit left layer %zu of %zu to composition (%dx%d format 0x%08x modifier 0x%016llx)",
-                  i, state->layers_len, state->layers[i].buffer->width, state->layers[i].buffer->height, dmabuf.format,
-                  (unsigned long long)dmabuf.modifier);
-        }
-      }
-      scene_output->overlay_tested_candidate = NULL;
-      // The real commit left the layer to composition: this frame lacks the UI. Composite for a while, or modeset
-      // once on the next attempt.
-      if (!scene_output->overlay_modeset_tried) {
-        scene_output->overlay_modeset_next = true;
-      } else {
-        scene_output->overlay_backoff = 60;
-      }
-      scene_output_damage_whole(scene_output);
-    }
-    if (shown != NULL) {
-      wlr_buffer_lock(shown);
-    }
-    wlr_buffer_unlock(scene_output->overlay_shown_buffer);
-    scene_output->overlay_shown_buffer = shown;
+  if (scene_output->plane_layout != WLR_SCENE_PLANE_NONE && (state->committed & WLR_OUTPUT_STATE_LAYERS)) {
+    scene_output->plane_refusals = 0;
   }
 
   bool force_update =
@@ -7073,10 +7253,11 @@ struct wlr_scene_output* wlr_scene_output_create(struct wlr_scene* scene, struct
 
   wlr_damage_ring_init(&scene_output->damage_ring);
   wlr_damage_ring_init(&scene_output->backdrop_damage_ring);
-  wlr_damage_ring_init(&scene_output->overlay_damage_ring);
-  wlr_damage_ring_init(&scene_output->overlay_under_damage_ring);
-  pixman_region32_init(&scene_output->overlay_last_clip);
+  pixman_region32_init(&scene_output->plane_clip);
+  pixman_region32_init(&scene_output->plane_draw);
+  pixman_region32_init(&scene_output->plane_content);
   pixman_region32_init(&scene_output->pending_commit_damage);
+  pixman_region32_init(&scene_output->scanout_damage);
   wl_list_init(&scene_output->damage_highlight_regions);
 
   int prev_output_index = -1;
@@ -7157,17 +7338,17 @@ void wlr_scene_output_destroy(struct wlr_scene_output* scene_output) {
   }
 
   wlr_buffer_unlock(scene_output->overlay_layer_states[1].buffer);
-  wlr_buffer_unlock(scene_output->overlay_shown_buffer);
-  wlr_swapchain_destroy(scene_output->overlay_swapchain);
+  wlr_buffer_unlock(scene_output->plane_picture);
   wlr_output_layer_destroy(scene_output->overlay_video_layer);
   wlr_output_layer_destroy(scene_output->overlay_layer);
   wlr_addon_finish(&scene_output->addon);
   wlr_damage_ring_finish(&scene_output->damage_ring);
   wlr_damage_ring_finish(&scene_output->backdrop_damage_ring);
-  wlr_damage_ring_finish(&scene_output->overlay_damage_ring);
-  wlr_damage_ring_finish(&scene_output->overlay_under_damage_ring);
-  pixman_region32_fini(&scene_output->overlay_last_clip);
+  pixman_region32_fini(&scene_output->plane_clip);
+  pixman_region32_fini(&scene_output->plane_draw);
+  pixman_region32_fini(&scene_output->plane_content);
   pixman_region32_fini(&scene_output->pending_commit_damage);
+  pixman_region32_fini(&scene_output->scanout_damage);
   wl_list_remove(&scene_output->link);
   wl_list_remove(&scene_output->output_commit.link);
   wl_list_remove(&scene_output->output_damage.link);
@@ -7225,6 +7406,72 @@ void wlr_scene_output_set_overlay_planes_enabled(struct wlr_scene_output* scene_
 
   scene_output->overlay_planes_enabled = enabled;
   scene_output_damage_whole(scene_output);
+}
+
+void wlr_scene_output_set_planes_for_test(struct wlr_scene_output* scene_output, bool allowed) {
+  scene_output->planes_for_test = allowed;
+}
+
+bool wlr_scene_output_planes_active(const struct wlr_scene_output* scene_output) {
+  return scene_output->plane_layout != WLR_SCENE_PLANE_NONE;
+}
+
+void wlr_scene_output_discard_frame(struct wlr_scene_output* scene_output) {
+  wlr_damage_ring_add_whole(&scene_output->damage_ring);
+  wlr_damage_ring_add_whole(&scene_output->backdrop_damage_ring);
+  scene_output_set_picture(scene_output, NULL);
+  if (scene_output->plane_layout != WLR_SCENE_PLANE_NONE) {
+    // The display refused a frame that had passed its test: composite for a while, longer each time in a row.
+    const struct wlr_scene_plane_test* refused = &scene_output->plane_tested;
+    if (refused->video != NULL) {
+      scene_output_block_video(
+          scene_output, VIDEO_BLOCK_ATTEMPTS << scene_output->plane_refusals, refused->video_format,
+          refused->video_modifier
+      );
+    }
+    scene_output->overlay_backoff = 60 << scene_output->plane_refusals;
+    scene_output->plane_refusals = scene_output->plane_refusals < 6 ? scene_output->plane_refusals + 1 : 6;
+  }
+  scene_output->plane_tested.window = NULL;
+}
+
+// How long the picture keeps drawing the window where someone asked to read it.
+#define PLANE_READ_MS 100
+
+struct wlr_buffer* wlr_scene_output_picture(const struct wlr_scene_output* scene_output) {
+  return scene_output->plane_layout != WLR_SCENE_PLANE_NONE ? scene_output->plane_picture : NULL;
+}
+
+bool wlr_scene_output_picture_holds(struct wlr_scene_output* scene_output, const struct wlr_box* box) {
+  if (scene_output->plane_layout == WLR_SCENE_PLANE_NONE) {
+    return true;
+  }
+  const struct wlr_box* window = &scene_output->plane_box;
+  pixman_region32_t missing;
+  pixman_region32_init_rect(&missing, window->x, window->y, window->width, window->height);
+  pixman_region32_subtract(&missing, &missing, &scene_output->plane_draw);
+  pixman_region32_intersect_rect(&missing, &missing, box->x, box->y, box->width, box->height);
+  const bool holds = pixman_region32_empty(&missing);
+  pixman_region32_fini(&missing);
+  if (!holds) {
+    scene_output->plane_read = *box;
+    scene_output->plane_read_until_ms = get_current_time_msec() + PLANE_READ_MS;
+    wlr_output_schedule_frame(scene_output->output);
+  }
+  return holds;
+}
+
+void wlr_scene_output_settle_planes(struct wlr_scene_output* scene_output) {
+  if (scene_output->plane_layout == WLR_SCENE_PLANE_NONE) {
+    return;
+  }
+  // The window has been still for as long as it holds its plane, so the next frame composites.
+  const struct wlr_box* box = &scene_output->plane_box;
+  pixman_region32_union_rect(
+      &scene_output->pending_commit_damage, &scene_output->pending_commit_damage, box->x, box->y, box->width,
+      box->height
+  );
+  wlr_output_schedule_frame(scene_output->output);
 }
 
 enum wlr_scene_direct_scanout_status
@@ -7667,13 +7914,167 @@ static struct wlr_buffer* scene_buffer_scanout_buffer(struct wlr_scene_buffer* s
   return slot != NULL ? slot : source != NULL ? source : buffer;
 }
 
+// The same, locked, and without an alpha channel when what the plane shows of it is opaque.
+static struct wlr_buffer* scene_buffer_lock_for_plane(struct wlr_scene_buffer* scene_buffer, bool opaque) {
+  struct wlr_buffer* buffer = scene_buffer_scanout_buffer(scene_buffer);
+  struct wlr_buffer* view = opaque ? format_view_lock(buffer, false) : NULL;
+  return view != NULL ? view : wlr_buffer_lock(buffer);
+}
+
 // The compositor's libliftoff interposer defines it; absent in other programs that link the scene.
 bool andromeda_liftoff_take_composited(void) __attribute__((weak));
 
-// With a layer, the entry goes on the primary plane under that layer; the caller checks that only nodes above hide it.
+// Why no plane can show the buffer as a composite draws it, or WLR_SCENE_DIRECT_SCANOUT_ACTIVE. Rounded corners are the
+// caller's to judge.
+static enum wlr_scene_direct_scanout_status plane_buffer_status(
+    const struct wlr_scene_buffer* buffer, const struct wlr_output_state* state, const struct render_data* data
+) {
+  if (buffer->buffer == NULL || buffer->has_perspective) {
+    return WLR_SCENE_DIRECT_SCANOUT_NO_CANDIDATE;
+  }
+  if (!wlr_fbox_empty(&buffer->exact_box)) {
+    return WLR_SCENE_DIRECT_SCANOUT_CROPPED;
+  }
+  if (buffer->transform != data->transform || !wlr_box_empty(&buffer->fill_box)) {
+    return WLR_SCENE_DIRECT_SCANOUT_TRANSFORM;
+  }
+  if (buffer->opacity != 1 || buffer->tint[3] != 0.0f) {
+    return WLR_SCENE_DIRECT_SCANOUT_EFFECTS;
+  }
+  const bool plain_representation =
+      (buffer->color_encoding == WLR_COLOR_ENCODING_NONE && buffer->color_range == WLR_COLOR_RANGE_NONE)
+      || (buffer->color_encoding == WLR_COLOR_ENCODING_IDENTITY && buffer->color_range == WLR_COLOR_RANGE_FULL);
+  if (!plain_representation
+      || !color_management_is_scanout_allowed(output_pending_image_description(data->output->output, state), buffer)) {
+    return WLR_SCENE_DIRECT_SCANOUT_COLOR;
+  }
+  return WLR_SCENE_DIRECT_SCANOUT_ACTIVE;
+}
+
+// The box in buffer px a composite draws the entry's buffer in, and the part of the buffer a plane shows there. False
+// when that scales the buffer. One up to a pixel larger (a client rounds a fractional size up) is cut, as the composite
+// cuts it.
+static bool plane_boxes(
+    const struct render_list_entry* entry, const struct render_data* data, struct wlr_box* dst, struct wlr_fbox* src
+) {
+  const struct wlr_scene_buffer* buffer = wlr_scene_buffer_from_node(entry->node);
+  *dst = (struct wlr_box){.x = entry->x - data->logical.x, .y = entry->y - data->logical.y};
+  scene_node_get_size(entry->node, &dst->width, &dst->height);
+  transform_output_box(dst, data);
+  *src = buffer->src_box;
+  if (wlr_fbox_empty(src)) {
+    *src = (struct wlr_fbox){.width = buffer->buffer->width, .height = buffer->buffer->height};
+  }
+  const struct wlr_fbox whole = {
+      .x = round(src->x),
+      .y = round(src->y),
+      .width = round(src->x + src->width) - round(src->x),
+      .height = round(src->y + src->height) - round(src->y),
+  };
+  const double extra_width = whole.width - dst->width;
+  const double extra_height = whole.height - dst->height;
+  const double cut = data->transform == WL_OUTPUT_TRANSFORM_NORMAL ? 1.0 : 0.0;
+  if (extra_width < 0.0 || extra_width > cut || extra_height < 0.0 || extra_height > cut) {
+    return false;
+  }
+  *src = (struct wlr_fbox){whole.x, whole.y, dst->width, dst->height};
+  return true;
+}
+
+static bool plane_tests_equal(const struct wlr_scene_plane_test* a, const struct wlr_scene_plane_test* b) {
+  return a->layout == b->layout
+      && a->window == b->window
+      && a->video == b->video
+      && wlr_box_equal(&a->dst, &b->dst)
+      && wlr_fbox_equal(&a->src, &b->src)
+      && a->format == b->format
+      && a->modifier == b->modifier
+      && a->video_format == b->video_format
+      && a->video_modifier == b->video_modifier
+      && a->picture_format == b->picture_format
+      && a->picture_modifier == b->picture_modifier
+      && a->cursor_width == b->cursor_width
+      && a->cursor_height == b->cursor_height
+      && a->scanned == b->scanned;
+}
+
+// Fills what decides, beside the window's own layers, whether the display takes a frame.
+static void plane_test_surroundings(
+    struct wlr_scene_plane_test* test, const struct wlr_scene_output* scene_output, struct wlr_buffer* picture
+) {
+  struct wlr_dmabuf_attributes dmabuf;
+  if (wlr_buffer_get_dmabuf(picture, &dmabuf)) {
+    test->picture_format = dmabuf.format;
+    test->picture_modifier = dmabuf.modifier;
+  }
+  const struct wlr_output_cursor* cursor = scene_output->output->hardware_cursor;
+  if (cursor != NULL && cursor->enabled && cursor->visible) {
+    test->cursor_width = (int)cursor->width;
+    test->cursor_height = (int)cursor->height;
+  }
+  const struct wlr_scene_output* other;
+  wl_list_for_each(other, &scene_output->scene->outputs, link) {
+    if (other->output->enabled) {
+      test->scanned += (uint64_t)other->output->width * other->output->height * (other->output->refresh / 1000);
+    }
+  }
+}
+
+// Whether the display takes `pending`, which has layers. wlroots 0.20 (DRM, libliftoff) sets layer->accepted only on a
+// real commit, so a passing test is the answer here; the commit handler checks accepted afterwards.
+static bool plane_test_passes(
+    struct wlr_scene_output* scene_output, const struct wlr_output_state* pending,
+    const struct wlr_scene_plane_test* test
+) {
+  if (plane_tests_equal(&scene_output->plane_tested, test) && scene_output->plane_untested_frames < 120) {
+    scene_output->plane_untested_frames++;
+    return true;
+  }
+  if (andromeda_liftoff_take_composited != NULL) {
+    andromeda_liftoff_take_composited();
+  }
+  // libliftoff passes a test that leaves a layer to composition; that frame would lose the layer.
+  if (!wlr_output_test_state(scene_output->output, pending)
+      || (andromeda_liftoff_take_composited != NULL && andromeda_liftoff_take_composited())) {
+    scene_output->plane_tested.window = NULL;
+    return false;
+  }
+  scene_output->plane_tested = *test;
+  scene_output->plane_untested_frames = 0;
+  return true;
+}
+
+static void scene_buffer_send_scanout_feedback(struct wlr_scene_output* scene_output, struct wlr_scene_buffer* buffer) {
+  if (buffer->primary_output != scene_output) {
+    return;
+  }
+  const struct wlr_linux_dmabuf_feedback_v1_init_options options = {
+      .main_renderer = scene_output->output->renderer,
+      .scanout_primary_output = scene_output->output,
+  };
+  scene_buffer_send_dmabuf_feedback(scene_output->scene, buffer, &options);
+}
+
+static bool entry_is_opaque(const struct render_list_entry* entry, const struct render_data* data) {
+  int width, height;
+  scene_node_get_size(entry->node, &width, &height);
+  pixman_region32_t region;
+  pixman_region32_init(&region);
+  scene_node_opaque_region(data->effects, entry->node, entry->x, entry->y, &region);
+  const bool opaque = pixman_region32_contains_rectangle(
+                          &region, &(pixman_box32_t){entry->x, entry->y, entry->x + width, entry->y + height}
+                      )
+      == PIXMAN_REGION_IN;
+  pixman_region32_fini(&region);
+  return opaque;
+}
+
+// With a layer, the entry goes on the primary plane under that layer, which shows what differs from its buffer: the
+// caller checks that only nodes above hide it. `test` then describes the layout.
 static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
-    struct render_list_entry* entry, struct wlr_output_state* state, const struct render_data* data,
-    struct wlr_output_layer_state* layer, size_t layers_len, enum wlr_scene_direct_scanout_status* status
+    const struct render_list_entry* entry, struct wlr_output_state* state, const struct render_data* data,
+    struct wlr_output_layer_state* layer, size_t layers_len, const struct wlr_scene_plane_test* test,
+    enum wlr_scene_direct_scanout_status* status
 ) {
   struct wlr_scene_output* scene_output = data->output;
   struct wlr_scene_node* node = entry->node;
@@ -7685,10 +8086,6 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 
   if (node->type != WLR_SCENE_NODE_BUFFER) {
     *status = WLR_SCENE_DIRECT_SCANOUT_NO_CANDIDATE;
-    return SCANOUT_INELIGIBLE;
-  }
-  if (!wlr_fbox_empty(&wlr_scene_buffer_from_node(node)->exact_box)) {
-    *status = WLR_SCENE_DIRECT_SCANOUT_CROPPED;
     return SCANOUT_INELIGIBLE;
   }
   // Direct scanout bypasses node->visible, so a node cropped by an ancestor
@@ -7721,8 +8118,12 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
   }
 
   struct wlr_scene_buffer* buffer = wlr_scene_buffer_from_node(node);
-  if (buffer->buffer == NULL || buffer->has_perspective) {
-    *status = WLR_SCENE_DIRECT_SCANOUT_NO_CANDIDATE;
+  *status = plane_buffer_status(buffer, state, data);
+  if (*status != WLR_SCENE_DIRECT_SCANOUT_ACTIVE) {
+    return SCANOUT_INELIGIBLE;
+  }
+  if (layer == NULL && !fx_corner_radii_is_empty(&buffer->corners)) {
+    *status = WLR_SCENE_DIRECT_SCANOUT_EFFECTS;
     return SCANOUT_INELIGIBLE;
   }
 
@@ -7735,44 +8136,11 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
       .height = default_height,
   };
 
-  if (buffer->transform != data->transform || !wlr_box_empty(&buffer->fill_box)) {
-    *status = WLR_SCENE_DIRECT_SCANOUT_TRANSFORM;
-    return SCANOUT_INELIGIBLE;
-  }
-
-  // The plane shows the buffer as it is.
-  if (buffer->opacity != 1 || !fx_corner_radii_is_empty(&buffer->corners)) {
-    *status = WLR_SCENE_DIRECT_SCANOUT_EFFECTS;
-    return SCANOUT_INELIGIBLE;
-  }
-
-  const struct wlr_output_image_description* img_desc = output_pending_image_description(scene_output->output, state);
-  if (!color_management_is_scanout_allowed(img_desc, buffer)) {
-    *status = WLR_SCENE_DIRECT_SCANOUT_COLOR;
-    return SCANOUT_INELIGIBLE;
-  }
-
-  bool is_color_repr_none =
-      buffer->color_encoding == WLR_COLOR_ENCODING_NONE && buffer->color_range == WLR_COLOR_RANGE_NONE;
-  bool is_color_repr_identity_full =
-      buffer->color_encoding == WLR_COLOR_ENCODING_IDENTITY && buffer->color_range == WLR_COLOR_RANGE_FULL;
-
-  if (!(is_color_repr_none || is_color_repr_identity_full)) {
-    *status = WLR_SCENE_DIRECT_SCANOUT_COLOR;
-    return SCANOUT_INELIGIBLE;
-  }
-
   // We want to ensure optimal buffer selection, but as direct-scanout can be enabled and disabled
   // on a frame-by-frame basis, we wait for a few frames to send the new format recommendations.
-  // Maybe we should only send feedback in this case if tests fail.
-  if (scene_output->dmabuf_feedback_debounce >= DMABUF_FEEDBACK_DEBOUNCE_FRAMES
-      && buffer->primary_output == scene_output) {
-    struct wlr_linux_dmabuf_feedback_v1_init_options options = {
-        .main_renderer = scene_output->output->renderer,
-        .scanout_primary_output = scene_output->output,
-    };
-
-    scene_buffer_send_dmabuf_feedback(scene_output->scene, buffer, &options);
+  // A window that takes and leaves a plane with every scroll gets them only after a rejected test.
+  if (layer == NULL && scene_output->dmabuf_feedback_debounce >= DMABUF_FEEDBACK_DEBOUNCE_FRAMES) {
+    scene_buffer_send_scanout_feedback(scene_output, buffer);
   }
 
   struct wlr_output_state pending;
@@ -7792,12 +8160,25 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 
   scene_node_get_size(node, &pending.buffer_dst_box.width, &pending.buffer_dst_box.height);
   transform_output_box(&pending.buffer_dst_box, data);
+  if (layer != NULL) {
+    struct wlr_box dst;
+    struct wlr_fbox src;
+    if (plane_boxes(entry, data, &dst, &src)) {
+      const struct wlr_fbox whole = {.width = buffer->buffer->width, .height = buffer->buffer->height};
+      pending.buffer_src_box = wlr_fbox_equal(&src, &whole) ? (struct wlr_fbox){0} : src;
+    }
+  }
 
-  struct wlr_buffer* wlr_buffer = scene_buffer_scanout_buffer(buffer);
+  // The picture above covers what is translucent.
+  struct wlr_buffer* wlr_buffer = scene_buffer_lock_for_plane(buffer, layer != NULL || entry_is_opaque(entry, data));
   // FB_DAMAGE_CLIPS are in framebuffer coordinates; the scene damage is in output coordinates and matches only an
   // uncropped buffer at the origin. Else the whole framebuffer is damaged, or PSR2 selective update shows stale rows.
-  if (!wlr_fbox_empty(&pending.buffer_src_box) || pending.buffer_dst_box.x != 0 || pending.buffer_dst_box.y != 0
-      || pending.buffer_dst_box.width != wlr_buffer->width || pending.buffer_dst_box.height != wlr_buffer->height) {
+  const bool own_damage = !wlr_fbox_empty(&pending.buffer_src_box)
+      || pending.buffer_dst_box.x != 0
+      || pending.buffer_dst_box.y != 0
+      || pending.buffer_dst_box.width != wlr_buffer->width
+      || pending.buffer_dst_box.height != wlr_buffer->height;
+  if (own_damage) {
     pixman_region32_t whole;
     pixman_region32_init_rect(&whole, 0, 0, wlr_buffer->width, wlr_buffer->height);
     wlr_output_state_set_damage(&pending, &whole);
@@ -7808,6 +8189,7 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
   }
 
   wlr_output_state_set_buffer(&pending, wlr_buffer);
+  wlr_buffer_unlock(wlr_buffer);
   if (buffer->wait_timeline != NULL) {
     wlr_output_state_set_wait_timeline(&pending, buffer->wait_timeline, buffer->wait_point);
   }
@@ -7819,49 +8201,17 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
   if (layer != NULL) {
     wlr_output_state_set_layers(&pending, layer, layers_len);
   }
-  // The video layer's buffer changes every frame; the tested layout is its node, format and modifier.
-  const void* video = layers_len > 1 && layer[0].buffer != NULL ? scene_output->overlay_candidate : NULL;
-  struct wlr_dmabuf_attributes video_dmabuf = {0};
-  if (video != NULL) {
-    wlr_buffer_get_dmabuf(layer[0].buffer, &video_dmabuf);
-  }
-
-  // wlroots 0.20 (DRM, libliftoff) sets layer->accepted only on a real commit, so a passing test is the answer here;
-  // the commit handler checks accepted afterwards.
-  struct wlr_dmabuf_attributes dmabuf = {0};
-  const bool known_layout = layer != NULL
-      && wlr_buffer_get_dmabuf(wlr_buffer, &dmabuf)
-      && scene_output->overlay_tested_candidate == node
-      && scene_output->overlay_tested_video == video
-      && scene_output->overlay_tested_video_format == video_dmabuf.format
-      && scene_output->overlay_tested_video_modifier == video_dmabuf.modifier
-      && scene_output->overlay_tested_format == dmabuf.format
-      && scene_output->overlay_tested_modifier == dmabuf.modifier
-      && scene_output->overlay_untested_frames < 120;
-  if (andromeda_liftoff_take_composited != NULL) {
-    andromeda_liftoff_take_composited();
-  }
-  if (known_layout) {
-    scene_output->overlay_untested_frames++;
-  } else if (!wlr_output_test_state(scene_output->output, &pending)
-             || (layer != NULL && andromeda_liftoff_take_composited != NULL && andromeda_liftoff_take_composited())) {
-    // libliftoff passes a test that leaves a layer to composition; that frame would lose the layer.
-    if (layer != NULL) {
-      scene_output->overlay_tested_candidate = NULL;
-    }
+  if (layer != NULL ? !plane_test_passes(scene_output, &pending, test)
+                    : !wlr_output_test_state(scene_output->output, &pending)) {
     wlr_output_state_finish(&pending);
     *status = WLR_SCENE_DIRECT_SCANOUT_REJECTED;
     return SCANOUT_CANDIDATE;
-  } else if (layer != NULL && dmabuf.n_planes > 0) {
-    scene_output->overlay_tested_candidate = node;
-    scene_output->overlay_tested_video = video;
-    scene_output->overlay_tested_video_format = video_dmabuf.format;
-    scene_output->overlay_tested_video_modifier = video_dmabuf.modifier;
-    scene_output->overlay_tested_format = dmabuf.format;
-    scene_output->overlay_tested_modifier = dmabuf.modifier;
-    scene_output->overlay_untested_frames = 0;
   }
 
+  if (own_damage && (state->committed & WLR_OUTPUT_STATE_DAMAGE)) {
+    pixman_region32_copy(&scene_output->scanout_damage, &state->damage);
+    scene_output->scanout_damage_buffer = pending.buffer;
+  }
   wlr_output_state_copy(state, &pending);
   wlr_output_state_finish(&pending);
 
@@ -7876,9 +8226,6 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
   return SCANOUT_SUCCESS;
 }
 
-// Video under glass: a covering buffer of list[0, len) goes on the primary plane (or on the video layer over the opaque
-// buffer on the primary plane) and the entries above it are composited into one overlay plane. The buffers below are
-// drawn there only where those entries or their blur read them: clip (buffer coordinates) receives that region.
 // A client buffer that covers the output exactly; *opaque tells whether it has no alpha anywhere.
 static bool overlay_entry_covers_output(const struct render_list_entry* entry, const struct render_data* data, bool* opaque) {
   if (entry->node->type != WLR_SCENE_NODE_BUFFER || entry->x != data->logical.x || entry->y != data->logical.y) {
@@ -7889,14 +8236,7 @@ static bool overlay_entry_covers_output(const struct render_list_entry* entry, c
   if (width != data->logical.width || height != data->logical.height) {
     return false;
   }
-  pixman_region32_t region;
-  pixman_region32_init(&region);
-  scene_node_opaque_region(data->effects, entry->node, entry->x, entry->y, &region);
-  *opaque = pixman_region32_contains_rectangle(
-                &region, &(pixman_box32_t){entry->x, entry->y, entry->x + width, entry->y + height}
-            )
-      == PIXMAN_REGION_IN;
-  pixman_region32_fini(&region);
+  *opaque = entry_is_opaque(entry, data);
   return true;
 }
 
@@ -7906,97 +8246,509 @@ static void scene_output_set_overlay_layers(struct wlr_scene_output* scene_outpu
   wlr_output_state_set_layers(state, &scene_output->overlay_layer_states[video ? 0 : 1], video ? 2 : 1);
 }
 
-// The video layer shows the entry's client buffer as it is: no crop, transform, opacity or rounded corners.
-static bool overlay_video_layer_state(
-    struct wlr_scene_output* scene_output, const struct wlr_output_state* state, const struct render_data* data,
-    const struct render_list_entry* entry, struct wlr_output_layer_state* layer
+static bool ensure_output_layer(struct wlr_scene_output* scene_output, struct wlr_output_layer** layer) {
+  if (*layer == NULL) {
+    *layer = wlr_output_layer_create(scene_output->output);
+  }
+  return *layer != NULL;
+}
+
+// The state of a layer that shows the entry's client buffer as it is; false when a composite would show it otherwise.
+static bool plane_layer_state(
+    const struct wlr_output_state* state, const struct render_data* data, const struct render_list_entry* entry,
+    struct wlr_output_layer* layer, struct wlr_output_layer_state* out
 ) {
   struct wlr_scene_buffer* scene_buffer = wlr_scene_buffer_from_node(entry->node);
-  struct wlr_buffer* buffer = scene_buffer->buffer;
-  if (buffer == NULL
-      || scene_buffer->has_perspective
-      || scene_buffer->transform != data->transform
-      || scene_buffer->opacity != 1
-      || !fx_corner_radii_is_empty(&scene_buffer->corners)
-      || !wlr_box_empty(&scene_buffer->fill_box)
-      || (!wlr_fbox_empty(&scene_buffer->src_box)
-          && !wlr_fbox_equal(&scene_buffer->src_box, &(struct wlr_fbox){.width = buffer->width, .height = buffer->height}))
-      || !color_management_is_scanout_allowed(output_pending_image_description(scene_output->output, state), scene_buffer)
-      || !((scene_buffer->color_encoding == WLR_COLOR_ENCODING_NONE && scene_buffer->color_range == WLR_COLOR_RANGE_NONE)
-           || (scene_buffer->color_encoding == WLR_COLOR_ENCODING_IDENTITY
-               && scene_buffer->color_range == WLR_COLOR_RANGE_FULL))) {
+  if (plane_buffer_status(scene_buffer, state, data) != WLR_SCENE_DIRECT_SCANOUT_ACTIVE
+      || !fx_corner_radii_is_empty(&scene_buffer->corners)) {
     return false;
   }
-  if (scene_output->overlay_video_layer == NULL) {
-    scene_output->overlay_video_layer = wlr_output_layer_create(scene_output->output);
-    if (scene_output->overlay_video_layer == NULL) {
-      return false;
-    }
+  *out = (struct wlr_output_layer_state){.layer = layer, .buffer = scene_buffer_scanout_buffer(scene_buffer)};
+  if (!plane_boxes(entry, data, &out->dst_box, &out->src_box)) {
+    out->src_box = scene_buffer->src_box;
   }
-  buffer = scene_buffer_scanout_buffer(scene_buffer);
-  *layer = (struct wlr_output_layer_state){
-      .layer = scene_output->overlay_video_layer,
-      .buffer = buffer,
-      .dst_box = {.x = entry->x - scene_output->x, .y = entry->y - scene_output->y},
-  };
-  scene_node_get_size(entry->node, &layer->dst_box.width, &layer->dst_box.height);
-  transform_output_box(&layer->dst_box, data);
   return true;
 }
 
-// ANDROMEDA_OVERLAY_DAMAGE=0 redraws the whole overlay buffer every frame, for A/B runs.
-static bool overlay_damage_enabled(void) {
-  static int enabled = -1;
-  if (enabled < 0) {
-    const char* env = getenv("ANDROMEDA_OVERLAY_DAMAGE");
-    enabled = env == NULL || strcmp(env, "0") != 0;
+// How long a window keeps its plane after its last large change, and how close two such changes start it.
+#define PLANE_HOLD_MS 2000
+#define PLANE_START_MS 250
+// How long a rejected test counts: what made it fail (bandwidth, another plane, the window's size) can pass.
+#define PLANE_REFUSAL_MS 10000
+// A plane saves the drawing of one of this many parts of the output at least, or it costs the display more than it
+// saves.
+#define PLANE_MIN_SHARE 8
+
+static bool scene_buffer_moves(const struct wlr_scene_buffer* buffer, int64_t now_ms, bool on_plane) {
+  const int64_t last = buffer->motion_ms[0];
+  if (last == 0) {
+    return false;
   }
-  return enabled;
+  return on_plane ? now_ms - last < PLANE_HOLD_MS
+                  : now_ms - last < PLANE_START_MS && last - buffer->motion_ms[1] < PLANE_START_MS;
 }
 
-// ANDROMEDA_OVERLAY_REUSE=0 renders a new overlay buffer every frame even when nothing it draws changed, for A/B runs.
-static bool overlay_reuse_enabled(void) {
-  static int enabled = -1;
-  if (enabled < 0) {
-    const char* env = getenv("ANDROMEDA_OVERLAY_REUSE");
-    enabled = env == NULL || strcmp(env, "0") != 0;
-  }
-  return enabled;
+static void plane_frame_init(struct plane_frame* planes) {
+  *planes = (struct plane_frame){0};
+  pixman_region32_init(&planes->clip);
+  pixman_region32_init(&planes->draw);
+  pixman_region32_init(&planes->punch);
 }
 
-static bool overlay_reuse_debug(void) {
-  static int debug = -1;
-  if (debug < 0) {
-    const char* env = getenv("ANDROMEDA_OVERLAY_DEBUG");
-    debug = env != NULL && strcmp(env, "1") == 0;
-  }
-  return debug;
+static void plane_frame_finish(struct plane_frame* planes) {
+  wlr_buffer_unlock(planes->picture);
+  pixman_region32_fini(&planes->clip);
+  pixman_region32_fini(&planes->draw);
+  pixman_region32_fini(&planes->punch);
 }
 
-static bool scene_output_try_overlay(
+// The part of `region` (layout px) on the output, in buffer px.
+static void
+layout_to_buffer_region(pixman_region32_t* out, const pixman_region32_t* region, const struct render_data* data) {
+  pixman_region32_copy(out, region);
+  pixman_region32_translate(out, -data->logical.x, -data->logical.y);
+  logical_to_buffer_coords(out, data, true);
+  pixman_region32_intersect_rect(out, out, 0, 0, data->output->output->width, data->output->output->height);
+}
+
+// Adds the pixels (buffer px) the live blurs of list[0, len) read.
+static void live_blur_reads(
+    const struct render_list_entry* list, int len, const struct render_data* data, pixman_region32_t* reads
+) {
+  for (int i = 0; i < len; i++) {
+    if (list[i].node->type != WLR_SCENE_NODE_BLUR || pixman_region32_empty(&list[i].node->visible)) {
+      continue;
+    }
+    struct wlr_scene_blur* blur = wlr_scene_blur_from_node(list[i].node);
+    if (blur_samples_cache(blur) || !blur_node_draws(blur, &data->blur_data)) {
+      continue;
+    }
+    pixman_region32_t region;
+    pixman_region32_init(&region);
+    layout_to_buffer_region(&region, &list[i].node->visible, data);
+    wlr_region_expand(&region, &region, blur_data_reach(&data->blur_data) + scene_blur_lens_reach(blur, data->scale));
+    pixman_region32_union(reads, reads, &region);
+    pixman_region32_fini(&region);
+  }
+}
+
+// Adds what a wlr_scene_output_picture_holds caller reads.
+static void picture_reads(const struct wlr_scene_output* scene_output, pixman_region32_t* reads) {
+  const struct wlr_box* box = &scene_output->plane_read;
+  if (get_current_time_msec() < scene_output->plane_read_until_ms) {
+    pixman_region32_union_rect(reads, reads, box->x, box->y, box->width, box->height);
+  }
+}
+
+// Whether something other than the entries above `index` hides a part of it: a plane would show that part.
+static bool entry_cropped(const struct render_list_entry* list, int index, const struct render_data* data) {
+  const struct render_list_entry* entry = &list[index];
+  int width, height;
+  scene_node_get_size(entry->node, &width, &height);
+  pixman_region32_t hidden;
+  pixman_region32_init_rect(&hidden, entry->x, entry->y, width, height);
+  pixman_region32_subtract(&hidden, &hidden, &entry->node->visible);
+  for (int i = 0; i < index && pixman_region32_not_empty(&hidden); i++) {
+    pixman_region32_t region;
+    pixman_region32_init(&region);
+    scene_node_opaque_region(data->effects, list[i].node, list[i].x, list[i].y, &region);
+    pixman_region32_subtract(&hidden, &hidden, &region);
+    pixman_region32_fini(&region);
+  }
+  const bool cropped = pixman_region32_not_empty(&hidden);
+  pixman_region32_fini(&hidden);
+  return cropped;
+}
+
+static void scene_entry_drawn_region(const struct render_list_entry* entry, pixman_region32_t* out);
+
+// Adds whole pixels surely inside a box with rounded corners. Along each corner's arc that is the square whose far
+// corner touches the arc.
+static void
+rounded_box_inside(const struct wlr_box* box, const struct fx_corner_radii corners, pixman_region32_t* out) {
+  pixman_region32_t inside;
+  pixman_region32_init_rect(&inside, box->x, box->y, box->width, box->height);
+  const int right = box->x + box->width, bottom = box->y + box->height;
+  const int radii[] = {corners.top_left, corners.top_right, corners.bottom_right, corners.bottom_left};
+  for (int i = 0; i < 4; i++) {
+    const int r = radii[i];
+    if (r <= 0) {
+      continue;
+    }
+    // 1 - 1/sqrt(2) of the radius, and the antialiased pixel.
+    const int cut = (int)ceil(r * 0.2929) + 1;
+    const bool at_right = i == 1 || i == 2, at_bottom = i >= 2;
+    pixman_region32_t square, kept;
+    pixman_region32_init_rect(&square, at_right ? right - r : box->x, at_bottom ? bottom - r : box->y, r, r);
+    pixman_region32_init_rect(
+        &kept, at_right ? right - r : box->x + cut, at_bottom ? bottom - r : box->y + cut, r > cut ? r - cut : 0,
+        r > cut ? r - cut : 0
+    );
+    pixman_region32_subtract(&square, &square, &kept);
+    pixman_region32_subtract(&inside, &inside, &square);
+    pixman_region32_fini(&square);
+    pixman_region32_fini(&kept);
+  }
+  pixman_region32_union(out, out, &inside);
+  pixman_region32_fini(&inside);
+}
+
+// A large box inside `box`, the window's, where the window alone is on screen: no entry above it draws or reads there,
+// and no clip or rounded corner cuts it. Every obstacle takes the side of the box that costs the least area.
+static struct wlr_box plane_free_box(
+    const struct render_list_entry* list, int index, const struct render_data* data, const struct wlr_box* box
+) {
+  const struct render_list_entry* window = &list[index];
+  const struct wlr_scene_buffer* buffer = wlr_scene_buffer_from_node(window->node);
+  struct wlr_box layout = {.x = window->x, .y = window->y};
+  scene_node_get_size(window->node, &layout.width, &layout.height);
+  pixman_region32_t taken, part;
+  pixman_region32_init_rect(&taken, layout.x, layout.y, layout.width, layout.height);
+  pixman_region32_init(&part);
+  pixman_region32_subtract(&taken, &taken, &window->node->visible);
+  if (!fx_corner_radii_is_empty(&buffer->corners)) {
+    struct wlr_box rounded = wlr_box_empty(&buffer->corner_box) ? layout : buffer->corner_box;
+    if (!wlr_box_empty(&buffer->corner_box)) {
+      rounded.x += layout.x;
+      rounded.y += layout.y;
+    }
+    pixman_region32_t inside;
+    pixman_region32_init(&inside);
+    rounded_box_inside(&rounded, buffer->corners, &inside);
+    pixman_region32_union_rect(&part, &part, layout.x, layout.y, layout.width, layout.height);
+    pixman_region32_subtract(&part, &part, &inside);
+    pixman_region32_union(&taken, &taken, &part);
+    pixman_region32_fini(&inside);
+  }
+  for (int i = 0; i < index; i++) {
+    if (list[i].node->type != WLR_SCENE_NODE_OPTIMIZED_BLUR) {
+      scene_entry_drawn_region(&list[i], &part);
+      pixman_region32_union(&taken, &taken, &part);
+    }
+  }
+  layout_to_buffer_region(&taken, &taken, data);
+  live_blur_reads(list, index, data, &taken);
+  picture_reads(data->output, &taken);
+  pixman_region32_fini(&part);
+
+  const struct wlr_box screen = {.width = data->output->output->width, .height = data->output->output->height};
+  struct wlr_box open;
+  if (!wlr_box_intersection(&open, box, &screen)) {
+    pixman_region32_fini(&taken);
+    return (struct wlr_box){0};
+  }
+  int len = 0;
+  const pixman_box32_t* obstacles = pixman_region32_rectangles(&taken, &len);
+  for (int i = 0; i < len && !wlr_box_empty(&open); i++) {
+    const pixman_box32_t* o = &obstacles[i];
+    const int right = open.x + open.width, bottom = open.y + open.height;
+    if (o->x1 >= right || o->x2 <= open.x || o->y1 >= bottom || o->y2 <= open.y) {
+      continue;
+    }
+    const struct wlr_box sides[] = {
+        {o->x2, open.y, right - o->x2, open.height},
+        {open.x, open.y, o->x1 - open.x, open.height},
+        {open.x, o->y2, open.width, bottom - o->y2},
+        {open.x, open.y, open.width, o->y1 - open.y},
+    };
+    struct wlr_box best = {0};
+    for (size_t side = 0; side < sizeof(sides) / sizeof(sides[0]); side++) {
+      if (!wlr_box_empty(&sides[side])
+          && (int64_t)sides[side].width * sides[side].height > (int64_t)best.width * best.height) {
+        best = sides[side];
+      }
+    }
+    open = best;
+  }
+  pixman_region32_fini(&taken);
+  return open;
+}
+
+// The part of a window's box its buffer covers opaquely, without what its rounded corners take from it.
+static void plane_opaque_region(
+    const struct render_list_entry* entry, const struct render_data* data, bool square, pixman_region32_t* out
+) {
+  struct wlr_scene_buffer* buffer = wlr_scene_buffer_from_node(entry->node);
+  const struct fx_corner_radii corners = buffer->corners;
+  if (square) {
+    buffer->corners = (struct fx_corner_radii){0};
+  }
+  declared_opaque_region(entry->node, entry->x - data->logical.x, entry->y - data->logical.y, data, out);
+  buffer->corners = corners;
+}
+
+static bool plane_area_pays(uint64_t area, const struct wlr_box* window, const struct wlr_output* output) {
+  return area * PLANE_MIN_SHARE >= (uint64_t)output->width * output->height
+      && area * 4 >= (uint64_t)window->width * window->height;
+}
+
+// Sets the regions of a frame that shows the part `open` of the window on a plane above the picture.
+static void plane_over_regions(
+    const struct render_list_entry* list, int len, int index, const struct render_data* data,
+    const struct wlr_box* open, struct plane_frame* planes
+) {
+  const struct wlr_box* box = &planes->box;
+  pixman_region32_t plane, hole, reads;
+  pixman_region32_init_rect(&plane, open->x, open->y, open->width, open->height);
+  pixman_region32_init(&hole);
+  pixman_region32_init(&reads);
+  plane_opaque_region(&list[index], data, false, &hole);
+  pixman_region32_intersect(&hole, &hole, &plane);
+  planes->opaque = pixman_region32_equal(&hole, &plane);
+  if (pixman_region32_not_empty(&hole)) {
+    // A live blur beside the window reads the pixels it covers.
+    live_blur_reads(&list[index + 1], len - index - 1, data, &reads);
+    pixman_region32_intersect(&reads, &reads, &hole);
+    pixman_region32_subtract(&hole, &hole, &reads);
+  }
+  pixman_region32_union_rect(&planes->draw, &planes->draw, box->x, box->y, box->width, box->height);
+  pixman_region32_subtract(&planes->draw, &planes->draw, &plane);
+  pixman_region32_union(&planes->draw, &planes->draw, &reads);
+  const struct wlr_output* output = data->output->output;
+  pixman_region32_intersect_rect(&planes->draw, &planes->draw, 0, 0, output->width, output->height);
+  pixman_region32_union_rect(&planes->clip, &planes->clip, 0, 0, output->width, output->height);
+  pixman_region32_subtract(&planes->clip, &planes->clip, &hole);
+  pixman_region32_fini(&plane);
+  pixman_region32_fini(&hole);
+  pixman_region32_fini(&reads);
+}
+
+// Sets the regions of a window under the picture. Returns how many of its pixels show there.
+static uint64_t plane_under_regions(
+    const struct render_list_entry* list, int len, const struct render_data* data, struct plane_frame* planes
+) {
+  const struct wlr_box* box = &planes->box;
+  live_blur_reads(list, len, data, &planes->draw);
+  picture_reads(data->output, &planes->draw);
+  pixman_region32_intersect_rect(&planes->draw, &planes->draw, box->x, box->y, box->width, box->height);
+  pixman_region32_t clear;
+  pixman_region32_init_rect(&clear, box->x, box->y, box->width, box->height);
+  if (planes->primary == planes->window) {
+    pixman_region32_t square, rounded, translucent;
+    pixman_region32_init(&square);
+    pixman_region32_init(&rounded);
+    pixman_region32_init(&translucent);
+    plane_opaque_region(planes->window, data, true, &square);
+    plane_opaque_region(planes->window, data, false, &rounded);
+    pixman_region32_subtract(&translucent, &clear, &square);
+    pixman_region32_union(&planes->draw, &planes->draw, &translucent);
+    pixman_region32_subtract(&planes->punch, &square, &rounded);
+    pixman_region32_subtract(&planes->punch, &planes->punch, &planes->draw);
+    pixman_region32_fini(&square);
+    pixman_region32_fini(&rounded);
+    pixman_region32_fini(&translucent);
+  }
+  pixman_region32_subtract(&clear, &clear, &planes->draw);
+  pixman_region32_subtract(&clear, &clear, &planes->punch);
+  const struct wlr_output* output = data->output->output;
+  const uint64_t area = region_area(&clear);
+  const pixman_region32_t whole = {.extents = {0, 0, output->width, output->height}, .data = NULL};
+  pixman_region32_subtract(&planes->clip, &whole, &clear);
+  pixman_region32_fini(&clear);
+  return area;
+}
+
+static bool picture_matches(const struct wlr_scene_output* scene_output, const struct plane_frame* planes) {
+  return scene_output->plane_layout == planes->layout
+      && scene_output->plane_nodes[0] == planes->window->node
+      && scene_output->plane_nodes[1] == planes->primary->node;
+}
+
+// Adds to `damage` where the regions a picture is drawn by, or the content it shows of the window, changed.
+static void picture_changes(
+    const struct wlr_scene_output* scene_output, const struct plane_frame* planes, pixman_region32_t* damage
+) {
+  const pixman_region32_t* pairs[][2] = {
+      {&scene_output->plane_clip, &planes->clip},
+      {&scene_output->plane_draw, &planes->draw},
+  };
+  for (size_t i = 0; i < 2; i++) {
+    if (pixman_region32_equal(pairs[i][0], pairs[i][1])) {
+      continue;
+    }
+    for (int side = 0; side < 2; side++) {
+      pixman_region32_t part;
+      pixman_region32_init(&part);
+      pixman_region32_subtract(&part, pairs[i][side], pairs[i][1 - side]);
+      pixman_region32_union(damage, damage, &part);
+      pixman_region32_fini(&part);
+    }
+  }
+  pixman_region32_t content;
+  pixman_region32_init(&content);
+  pixman_region32_intersect(&content, &scene_output->plane_content, &planes->draw);
+  pixman_region32_union(damage, damage, &content);
+  pixman_region32_fini(&content);
+}
+
+// Whether the last drawn picture still shows everything this frame's picture would.
+static bool picture_reusable(const struct wlr_scene_output* scene_output, const struct plane_frame* planes) {
+  const struct wlr_buffer* picture = scene_output->plane_picture;
+  if (picture == NULL
+      || picture->width != scene_output->output->width
+      || picture->height != scene_output->output->height
+      || !picture_matches(scene_output, planes)
+      || pixman_region32_not_empty(&scene_output->damage_ring.current)) {
+    return false;
+  }
+  pixman_region32_t changed;
+  pixman_region32_init(&changed);
+  picture_changes(scene_output, planes, &changed);
+  const bool same = pixman_region32_empty(&changed);
+  pixman_region32_fini(&changed);
+  return same;
+}
+
+// Records what the buffer this frame draws holds (NULL: everything), and damages where that differs from the last one.
+// Call it before the damage rings rotate.
+static void scene_output_note_planes(struct wlr_scene_output* scene_output, const struct plane_frame* planes) {
+  const struct wlr_box old_box = scene_output->plane_box;
+  if (planes == NULL && scene_output->plane_layout == WLR_SCENE_PLANE_NONE) {
+    return;
+  }
+  pixman_region32_t changed;
+  pixman_region32_init(&changed);
+  bool backdrop = true;
+  if (planes != NULL && picture_matches(scene_output, planes)) {
+    picture_changes(scene_output, planes, &changed);
+    backdrop = scene_output->plane_content_backdrop
+        || !pixman_region32_equal(&scene_output->plane_draw, &planes->draw)
+        || !pixman_region32_equal(&scene_output->plane_clip, &planes->clip);
+  } else {
+    pixman_region32_copy(&changed, &scene_output->plane_content);
+    if (scene_output->plane_layout != WLR_SCENE_PLANE_NONE) {
+      pixman_region32_union_rect(&changed, &changed, old_box.x, old_box.y, old_box.width, old_box.height);
+    }
+    if (planes != NULL) {
+      const struct wlr_box* box = &planes->box;
+      pixman_region32_union_rect(&changed, &changed, box->x, box->y, box->width, box->height);
+    }
+    pixman_region32_intersect_rect(&changed, &changed, 0, 0, scene_output->output->width, scene_output->output->height);
+  }
+  wlr_damage_ring_add(&scene_output->damage_ring, &changed);
+  if (backdrop) {
+    wlr_damage_ring_add(&scene_output->backdrop_damage_ring, &changed);
+  }
+  pixman_region32_fini(&changed);
+
+  scene_output->plane_layout = planes != NULL ? planes->layout : WLR_SCENE_PLANE_NONE;
+  scene_output->plane_nodes[0] = planes != NULL ? planes->window->node : NULL;
+  scene_output->plane_nodes[1] = planes != NULL ? planes->primary->node : NULL;
+  if (planes != NULL) {
+    scene_output->plane_box = planes->box;
+    pixman_region32_copy(&scene_output->plane_clip, &planes->clip);
+    pixman_region32_copy(&scene_output->plane_draw, &planes->draw);
+  }
+  pixman_region32_clear(&scene_output->plane_content);
+  scene_output->plane_content_backdrop = false;
+}
+
+// Puts the picture on the primary plane and the window above it.
+static enum wlr_scene_direct_scanout_status plane_over_try(
+    struct wlr_output_state* state, const struct render_data* data, struct wlr_buffer* picture,
+    const struct render_list_entry* window, const struct wlr_scene_plane_test* test
+) {
+  struct wlr_scene_output* scene_output = data->output;
+  struct wlr_scene_buffer* buffer = wlr_scene_buffer_from_node(window->node);
+  struct wlr_output_state pending;
+  wlr_output_state_init(&pending);
+  if (!wlr_output_state_copy(&pending, state)) {
+    return WLR_SCENE_DIRECT_SCANOUT_REJECTED;
+  }
+  wlr_output_state_set_buffer(&pending, picture);
+  if (buffer->wait_timeline != NULL) {
+    wlr_output_state_set_wait_timeline(&pending, buffer->wait_timeline, buffer->wait_point);
+  }
+  if (scene_output->out_timeline != NULL) {
+    scene_output->out_point++;
+    wlr_output_state_set_signal_timeline(&pending, scene_output->out_timeline, scene_output->out_point);
+  }
+  scene_output_set_overlay_layers(scene_output, &pending);
+  const bool passed = plane_test_passes(scene_output, &pending, test);
+  if (passed) {
+    wlr_output_state_copy(state, &pending);
+  }
+  wlr_output_state_finish(&pending);
+  return passed ? WLR_SCENE_DIRECT_SCANOUT_ACTIVE : WLR_SCENE_DIRECT_SCANOUT_REJECTED;
+}
+
+// The entry whose window gets a plane: the largest one that keeps changing, a plane it has kept against a somewhat
+// larger one. -1 = none, and *refusal tells why.
+static int plane_candidate(
+    const struct wlr_scene_output* scene_output, const struct wlr_output_state* state, const struct render_data* data,
+    const struct render_list_entry* list, int len, int64_t now_ms, const char** refusal
+) {
+  *refusal = "no window keeps changing";
+  int best = -1;
+  uint64_t best_area = (uint64_t)(data->logical.width * data->logical.height) / PLANE_MIN_SHARE;
+  for (int i = 0; i < len; i++) {
+    if (list[i].node->type != WLR_SCENE_NODE_BUFFER) {
+      continue;
+    }
+    const struct wlr_scene_buffer* buffer = wlr_scene_buffer_from_node(list[i].node);
+    const bool on_plane = list[i].node == scene_output->plane_nodes[0];
+    if (buffer->is_single_pixel_buffer
+        || !scene_buffer_moves(buffer, now_ms, on_plane)
+        || plane_buffer_status(buffer, state, data) != WLR_SCENE_DIRECT_SCANOUT_ACTIVE) {
+      continue;
+    }
+    const uint64_t visible = region_area(&list[i].node->visible);
+    const uint64_t area = on_plane ? visible * 3 / 2 : visible;
+    if (area <= best_area) {
+      continue;
+    }
+    // A plane may scale what covers the output; the edge between a scaled window and the picture would not match.
+    struct wlr_box box;
+    struct wlr_fbox src;
+    bool opaque;
+    if (!plane_boxes(&list[i], data, &box, &src) && !overlay_entry_covers_output(&list[i], data, &opaque)) {
+      *refusal = "scaled";
+      continue;
+    }
+    best = i;
+    best_area = area;
+  }
+  return best;
+}
+
+// Whether the client's GPU is done with the buffer.
+static bool scene_buffer_finished(const struct wlr_scene_buffer* buffer) {
+  bool signalled = false;
+  return buffer->wait_timeline == NULL
+      || (wlr_drm_syncobj_timeline_check(buffer->wait_timeline, buffer->wait_point, 0, &signalled) && signalled);
+}
+
+static bool scene_output_try_planes(
     struct wlr_scene_output* scene_output, struct wlr_output_state* state, const struct render_data* data,
-    struct render_list_entry* list, int len, pixman_region32_t* clip, int* index, int* primary, bool* opaque_whole
+    struct render_list_entry* list, int len, struct plane_frame* planes
 ) {
   struct wlr_output* output = scene_output->output;
   // Other backends may accept a layer and never show it (headless).
-  if (!wlr_output_is_drm(output)
+  if ((!wlr_output_is_drm(output) && !scene_output->planes_for_test)
       || output->swapchain == NULL
       || (output->swapchain->format.format != DRM_FORMAT_XRGB8888
           && output->swapchain->format.format != DRM_FORMAT_ARGB8888)) {
     scene_output->overlay_refusal = "backend or format";
     return false;
   }
-  // The plane buffer is the topmost opaque covering buffer: entries below it are hidden and only feed blur caches.
-  // Else the bottom entry, whose alpha then blends over the black CRTC background as the composite blends over black.
-  // A covering buffer with alpha above that opaque one (a maximized video) takes the video layer between the two
-  // planes, when nothing between them draws.
-  *primary = len - 1;
+  if (data->transient_effects || data->persistent_visible) {
+    scene_output->overlay_refusal = "effects";
+    return false;
+  }
+  if (!overlay_scanout_allowed(output, data->animation_render_locks)) {
+    scene_output->overlay_refusal = output->attach_render_locks > 0 ? "render locked" : "software cursor";
+    return false;
+  }
+  // A covering buffer with alpha above an opaque one (a maximized video) takes the video layer between the two planes,
+  // when nothing between them draws.
+  const int64_t now_ms = get_current_time_msec();
+  int primary = len;
   int video = -1;
   for (int i = 0; i < len; i++) {
     bool opaque = false;
     if (overlay_entry_covers_output(&list[i], data, &opaque)) {
       if (opaque) {
-        *primary = i;
+        primary = i;
         break;
       }
       if (video < 0) {
@@ -8004,12 +8756,14 @@ static bool scene_output_try_overlay(
       }
     }
   }
-  bool primary_opaque = false;
-  if (video >= 0 && (video >= *primary || !overlay_entry_covers_output(&list[*primary], data, &primary_opaque)
-                     || !primary_opaque)) {
+  if (primary == len
+      || (video >= 0
+          && !scene_buffer_moves(
+              wlr_scene_buffer_from_node(list[video].node), now_ms, list[video].node == scene_output->plane_nodes[0]
+          ))) {
     video = -1;
   }
-  for (int i = video + 1; video >= 0 && i < *primary; i++) {
+  for (int i = video + 1; video >= 0 && i < primary; i++) {
     if (list[i].node->type != WLR_SCENE_NODE_OPTIMIZED_BLUR && !pixman_region32_empty(&list[i].node->visible)) {
       video = -1;
     }
@@ -8018,212 +8772,182 @@ static bool scene_output_try_overlay(
   if (video >= 0) {
     struct wlr_scene_buffer* video_buffer = wlr_scene_buffer_from_node(list[video].node);
     struct wlr_buffer* source = video_buffer->buffer != NULL ? scene_buffer_scanout_buffer(video_buffer) : NULL;
-    if (scene_output->overlay_video_block_mode == WLR_SCENE_OVERLAY_VIDEO_BLOCKED_ATTEMPTS
-        && --scene_output->overlay_video_block == 0) {
-      scene_output_set_video_block(scene_output, WLR_SCENE_OVERLAY_VIDEO_ALLOWED, 0, 0);
+    if (scene_output->overlay_video_block > 0) {
+      scene_output->overlay_video_block--;
     }
     if (source == NULL
         || !wlr_buffer_get_dmabuf(source, &video_dmabuf)
-        || (scene_output->overlay_video_block_mode != WLR_SCENE_OVERLAY_VIDEO_ALLOWED
+        || (scene_output->overlay_video_block > 0
             && video_dmabuf.format == scene_output->overlay_video_rejected_format
             && video_dmabuf.modifier == scene_output->overlay_video_rejected_modifier)) {
       video = -1;
     }
   }
-  *index = video >= 0 ? video : *primary;
-  struct render_list_entry* entry = &list[*index];
-  if (!overlay_entry_covers_output(entry, data, opaque_whole)) {
-    scene_output->overlay_refusal = "no covering buffer";
+  const char* refusal;
+  const int index = video >= 0 ? video : plane_candidate(scene_output, state, data, list, len, now_ms, &refusal);
+  if (index < 0) {
+    scene_output->overlay_refusal = refusal;
     return false;
   }
+  const struct render_list_entry* window = &list[index];
+  struct wlr_scene_buffer* window_buffer = wlr_scene_buffer_from_node(window->node);
+  planes->window = window;
+  planes->primary = video >= 0 ? &list[primary] : window;
+  struct wlr_scene_plane_test test = {.window = window->node};
+  const bool scaled = !plane_boxes(window, data, &planes->box, &test.src);
+  const struct wlr_box window_box = planes->box;
+  const uint64_t window_area = (uint64_t)window_box.width * window_box.height;
+  const bool over_refused =
+      scene_output->plane_over_refused == window->node && now_ms < scene_output->plane_over_refused_until_ms;
+  struct wlr_box open = {0};
+  if (video < 0 && !over_refused) {
+    open = plane_free_box(list, index, data, &window_box);
+    if (scaled && !wlr_box_equal(&open, &window_box)) {
+      open = (struct wlr_box){0};
+    }
+  }
+  const uint64_t open_area = wlr_box_empty(&open) ? 0 : (uint64_t)open.width * open.height;
+  bool over = plane_area_pays(open_area, &window_box, output);
+  // A plane above the picture keeps the picture opaque; one under it also serves where something lies on the window's
+  // middle.
+  if ((!over || open_area * 4 < window_area * 3)
+      && window_box.x >= 0
+      && window_box.y >= 0
+      && window_box.x + window_box.width <= output->width
+      && window_box.y + window_box.height <= output->height
+      && !entry_cropped(list, index, data)
+      && (video < 0 || !entry_cropped(list, primary, data))) {
+    const uint64_t under_area = plane_under_regions(list, len, data, planes);
+    if (plane_area_pays(under_area, &window_box, output) && under_area > open_area) {
+      over = false;
+      planes->layout = WLR_SCENE_PLANE_UNDER;
+    } else {
+      pixman_region32_clear(&planes->clip);
+      pixman_region32_clear(&planes->draw);
+      pixman_region32_clear(&planes->punch);
+    }
+  }
+  if (over) {
+    planes->layout = WLR_SCENE_PLANE_OVER;
+    plane_over_regions(list, len, index, data, &open, planes);
+    planes->box = open;
+    if (!scaled) {
+      test.src.x += open.x - window_box.x;
+      test.src.y += open.y - window_box.y;
+      test.src.width = open.width;
+      test.src.height = open.height;
+    }
+  }
+  test.layout = planes->layout;
+  test.dst = planes->box;
+  if (planes->layout == WLR_SCENE_PLANE_NONE) {
+    scene_output->overlay_refusal = over_refused ? "test failed" : "translucent or covered";
+    if (over_refused) {
+      scene_output->plane_over_refused = NULL;
+      scene_output->overlay_backoff = 60;
+    }
+    return false;
+  }
+  struct wlr_buffer* shown =
+      scene_buffer_lock_for_plane(wlr_scene_buffer_from_node(planes->primary->node), !over || planes->opaque);
+  struct wlr_dmabuf_attributes dmabuf;
+  const bool has_dmabuf = wlr_buffer_get_dmabuf(shown, &dmabuf);
+  wlr_buffer_unlock(shown);
+  if (!has_dmabuf) {
+    scene_output->overlay_refusal = "no dmabuf";
+    return false;
+  }
+  test.format = dmabuf.format;
+  test.modifier = dmabuf.modifier;
   if (video >= 0) {
-    // The opaque primary buffer is under the video everywhere.
-    *opaque_whole = true;
-  }
-  int width, height;
-  scene_node_get_size(entry->node, &width, &height);
-  // Only a buffer that keeps updating (video) pays for a second plane; a still one (wallpaper) composites.
-  // Buffer identity cannot tell: clients reuse buffers, and while composited the staging slot stays the same.
-  const uint32_t seq = wlr_scene_buffer_from_node(entry->node)->content_seq;
-  if (entry->node != scene_output->overlay_candidate) {
-    scene_output->overlay_candidate = entry->node;
-    scene_output->overlay_candidate_still = UINT8_MAX;
-  } else if (seq != scene_output->overlay_candidate_seq) {
-    scene_output->overlay_candidate_still = 0;
-  } else if (scene_output->overlay_candidate_still < UINT8_MAX) {
-    scene_output->overlay_candidate_still++;
-  }
-  scene_output->overlay_candidate_seq = seq;
-  if (scene_output->overlay_candidate_still > 30) {
-    scene_output->overlay_refusal = "bottom buffer still";
-    return false;
+    test.video = window->node;
+    test.video_format = video_dmabuf.format;
+    test.video_modifier = video_dmabuf.modifier;
   }
 
-  // Only entries above may hide the bottom entry; an ancestor clip must not.
-  const int reach = (int)ceilf(blur_data_reach(&data->blur_data) / data->scale);
-  pixman_region32_t hidden;
-  pixman_region32_init_rect(&hidden, entry->x, entry->y, width, height);
-  pixman_region32_subtract(&hidden, &hidden, &entry->node->visible);
-  for (int i = 0; i < *index; i++) {
-    pixman_region32_t region;
-    pixman_region32_init(&region);
-    scene_node_opaque_region(data->effects, list[i].node, list[i].x, list[i].y, &region);
-    pixman_region32_subtract(&hidden, &hidden, &region);
-    wlr_region_expand(&region, &list[i].node->visible, reach);
-    pixman_region32_union(clip, clip, &region);
-    pixman_region32_fini(&region);
-  }
-  if (video >= 0) {
-    // The primary buffer bypasses its visible region too; the entries above it, the video included, may hide it.
-    struct render_list_entry* below = &list[*primary];
-    pixman_region32_t below_hidden;
-    pixman_region32_init_rect(&below_hidden, below->x, below->y, width, height);
-    pixman_region32_subtract(&below_hidden, &below_hidden, &below->node->visible);
-    for (int i = 0; i < *primary; i++) {
-      pixman_region32_t region;
-      pixman_region32_init(&region);
-      scene_node_opaque_region(data->effects, list[i].node, list[i].x, list[i].y, &region);
-      pixman_region32_subtract(&below_hidden, &below_hidden, &region);
-      pixman_region32_fini(&region);
-    }
-    pixman_region32_union(&hidden, &hidden, &below_hidden);
-    pixman_region32_fini(&below_hidden);
-  }
-  const bool cropped = !pixman_region32_empty(&hidden);
-  pixman_region32_fini(&hidden);
-  if (cropped) {
-    scene_output->overlay_refusal = "cropped by a clip";
+  if (!ensure_output_layer(scene_output, &scene_output->overlay_layer)
+      || (video >= 0 && !ensure_output_layer(scene_output, &scene_output->overlay_video_layer))) {
+    scene_output->overlay_refusal = "layer create";
     return false;
   }
-  pixman_region32_translate(clip, -data->logical.x, -data->logical.y);
-  logical_to_buffer_coords(clip, data, true);
-  pixman_region32_intersect_rect(clip, clip, 0, 0, output->width, output->height);
-  // Past 3/4 of the output, the full composite costs less than the overlay draw plus a second full-size plane.
-  if ((uint64_t)region_area(clip) * 4 > (uint64_t)output->width * output->height * 3) {
-    scene_output->overlay_refusal = "clip area over 3/4";
+  // The state of a frame that composites after all names every layer too.
+  struct wlr_output_layer_state* layers = scene_output->overlay_layer_states;
+  layers[0] = (struct wlr_output_layer_state){.layer = scene_output->overlay_video_layer};
+  layers[1] = (struct wlr_output_layer_state){.layer = scene_output->overlay_layer};
+  scene_output_set_overlay_layers(scene_output, state);
+  // A commit has one in-fence, the primary buffer's; only a picture drawn for it can wait for the video as well.
+  const bool reuse = picture_reusable(scene_output, planes) && (video < 0 || scene_buffer_finished(window_buffer));
+  if (!reuse && !wlr_output_configure_primary_swapchain(output, state, &output->swapchain)) {
+    scene_output->overlay_refusal = "swapchain configure";
     return false;
   }
-
-  if (scene_output->overlay_layer == NULL) {
-    scene_output->overlay_layer = wlr_output_layer_create(output);
-    if (scene_output->overlay_layer == NULL) {
-      scene_output->overlay_refusal = "layer create";
-      return false;
-    }
-  }
-  struct wlr_swapchain* swapchain = scene_output->overlay_swapchain;
-  if (swapchain != NULL && (swapchain->width != output->width || swapchain->height != output->height)) {
-    wlr_swapchain_destroy(swapchain);
-    swapchain = scene_output->overlay_swapchain = NULL;
-  }
-  if (swapchain == NULL) {
-    struct wlr_drm_format format = output->swapchain->format;
-    format.format = DRM_FORMAT_ARGB8888;
-    swapchain = scene_output->overlay_swapchain =
-        wlr_swapchain_create(output->allocator, output->width, output->height, &format);
-    if (swapchain == NULL) {
-      scene_output->overlay_refusal = "swapchain create";
-      return false;
-    }
-  }
-  // Only the entries under the overlay changed (a video frame) and only outside its clip: the buffer on screen still
-  // holds every pixel the overlay draws.
-  struct wlr_buffer* shown = scene_output->overlay_shown_buffer;
-  pixman_region32_t under_damage;
-  pixman_region32_init(&under_damage);
-  pixman_region32_intersect(&under_damage, &scene_output->overlay_under_damage_ring.current, clip);
-  const bool reuse = shown != NULL
-      && shown == scene_output->overlay_rendered
-      && overlay_reuse_enabled()
-      && overlay_damage_enabled()
-      && shown->width == output->width
-      && shown->height == output->height
-      && list[*index].node == scene_output->overlay_under_nodes[0]
-      && list[*primary].node == scene_output->overlay_under_nodes[1]
-      && *opaque_whole == scene_output->overlay_last_opaque
-      && pixman_region32_equal(clip, &scene_output->overlay_last_clip)
-      && pixman_region32_empty(&scene_output->overlay_damage_ring.current)
-      && pixman_region32_empty(&under_damage);
-  if (overlay_reuse_debug()) {
-    static unsigned counts[7];
-    counts[reuse ? 0
-           : shown == NULL || shown != scene_output->overlay_rendered            ? 1
-           : list[*index].node != scene_output->overlay_under_nodes[0]
-                   || list[*primary].node != scene_output->overlay_under_nodes[1] ? 2
-           : !pixman_region32_equal(clip, &scene_output->overlay_last_clip)        ? 3
-           : !pixman_region32_empty(&scene_output->overlay_damage_ring.current)    ? 4
-           : !pixman_region32_empty(&under_damage)                                 ? 5
-                                                                                   : 6]++;
-    if (counts[0] + counts[1] + counts[2] + counts[3] + counts[4] + counts[5] + counts[6] >= 300) {
-      const pixman_box32_t* d = pixman_region32_extents(&scene_output->overlay_damage_ring.current);
-      wlr_log(WLR_INFO, "overlay reuse: %u reused; rejected: buffer %u, nodes %u, clip %u, damage %u (%d,%d %dx%d), "
-              "under %u, other %u", counts[0], counts[1], counts[2], counts[3], counts[4], d->x1, d->y1,
-              d->x2 - d->x1, d->y2 - d->y1, counts[5], counts[6]);
-      memset(counts, 0, sizeof(counts));
-    }
-  }
-  pixman_region32_fini(&under_damage);
-  struct wlr_buffer* buffer = reuse ? wlr_buffer_lock(shown) : wlr_swapchain_acquire(swapchain);
-  if (buffer == NULL) {
+  planes->picture = reuse ? wlr_buffer_lock(scene_output->plane_picture) : wlr_swapchain_acquire(output->swapchain);
+  if (planes->picture == NULL) {
     scene_output->overlay_refusal = "swapchain acquire";
     return false;
   }
-  scene_output->overlay_reused = reuse;
-  scene_output->overlay_layer_states[1] = (struct wlr_output_layer_state){
-      .layer = scene_output->overlay_layer,
-      .buffer = buffer,
-      .dst_box = {.width = output->width, .height = output->height},
-  };
-  if (video >= 0 && !overlay_video_layer_state(scene_output, state, data, entry, &scene_output->overlay_layer_states[0])) {
-    wlr_buffer_unlock(buffer);
-    scene_output->overlay_layer_states[1].buffer = NULL;
+  plane_test_surroundings(&test, scene_output, planes->picture);
+  if (video >= 0 && !plane_layer_state(state, data, window, scene_output->overlay_video_layer, &layers[0])) {
     scene_output->overlay_refusal = "video layer";
     return false;
   }
-  struct wlr_output_layer_state* layers = &scene_output->overlay_layer_states[1];
-  size_t layers_len = 1;
-  if (scene_output->overlay_video_layer != NULL) {
-    scene_output->overlay_layer_states[0].layer = scene_output->overlay_video_layer;
-    layers = scene_output->overlay_layer_states;
-    layers_len = 2;
+  if (over) {
+    layers[1] = (struct wlr_output_layer_state){
+        .layer = scene_output->overlay_layer,
+        .buffer = scene_buffer_lock_for_plane(window_buffer, planes->opaque),
+        .src_box = test.src,
+        .dst_box = planes->box,
+    };
+  } else {
+    layers[1] = (struct wlr_output_layer_state){
+        .layer = scene_output->overlay_layer,
+        .buffer = format_view_lock(planes->picture, true),
+        .dst_box = {.width = output->width, .height = output->height},
+    };
+    if (layers[1].buffer == NULL) {
+      layers[0].buffer = NULL;
+      scene_output->overlay_refusal = "no alpha view";
+      return false;
+    }
   }
+  const size_t first_layer = scene_output->overlay_video_layer != NULL ? 0 : 1;
   enum wlr_scene_direct_scanout_status status;
-  // wlroots registers planes lit at startup with libliftoff only on a modeset; the session starts without one.
-  if (scene_output->overlay_modeset_next) {
-    scene_output->overlay_modeset_next = false;
-    scene_output->overlay_modeset_tried = true;
-    state->allow_reconfiguration = true;
-    wlr_log(WLR_INFO, "overlay plane: one modeset to register planes and settle the display clock");
-  }
-  enum scene_direct_scanout_result result =
-      scene_entry_try_direct_scanout(&list[*primary], state, data, layers, layers_len, &status);
-  if (result != SCANOUT_SUCCESS
-      && status == WLR_SCENE_DIRECT_SCANOUT_REJECTED
-      && !scene_output->overlay_modeset_tried
-      && video < 0) {
+  for (;;) {
+    if (over) {
+      status = plane_over_try(state, data, planes->picture, window, &test);
+    } else {
+      scene_entry_try_direct_scanout(
+          planes->primary, state, data, &layers[first_layer], 2 - first_layer, &test, &status
+      );
+    }
+    if (status != WLR_SCENE_DIRECT_SCANOUT_REJECTED || scene_output->overlay_modeset_tried || video >= 0) {
+      break;
+    }
     // i915 recomputes the display clock (CDCLK) when a plane first turns on; a firmware clock kept by fastboot then
     // differs, and only a modeset may change it. One blocking modeset per output settles it, usually lower.
     scene_output->overlay_modeset_tried = true;
     state->allow_reconfiguration = true;
-    result = scene_entry_try_direct_scanout(&list[*primary], state, data, layers, layers_len, &status);
-    if (result == SCANOUT_SUCCESS) {
-      wlr_log(WLR_INFO, "overlay plane: one modeset to settle the display clock");
-    }
+    wlr_log(WLR_INFO, "overlay plane: one try with a modeset, which may settle the display clock");
   }
-  if (result != SCANOUT_SUCCESS) {
+  if (status != WLR_SCENE_DIRECT_SCANOUT_ACTIVE) {
     state->allow_reconfiguration = false;
-    wlr_buffer_unlock(buffer);
-    scene_output->overlay_layer_states[1].buffer = NULL;
-    scene_output->overlay_layer_states[0].buffer = NULL;
-    if (status == WLR_SCENE_DIRECT_SCANOUT_REJECTED && video >= 0
-        && scene_output_set_video_block(
-            scene_output, WLR_SCENE_OVERLAY_VIDEO_BLOCKED_ATTEMPTS, video_dmabuf.format, video_dmabuf.modifier
-        )) {
+    wlr_buffer_unlock(layers[1].buffer);
+    layers[1].buffer = NULL;
+    layers[0].buffer = NULL;
+    if (status == WLR_SCENE_DIRECT_SCANOUT_REJECTED && video >= 0) {
       // Often the planes take no such buffer (Skylake sprites lack 10-bit formats with alpha); the cause may also
-      // pass, so the video retries the layer after about 10 s of overlay attempts.
+      // pass, so the video retries the layer after a while.
+      scene_output_block_video(scene_output, VIDEO_BLOCK_ATTEMPTS, video_dmabuf.format, video_dmabuf.modifier);
     } else if (status == WLR_SCENE_DIRECT_SCANOUT_REJECTED) {
-      // A rejected test costs an atomic test commit: retry about once a second.
-      scene_output->overlay_backoff = 60;
+      window_buffer->plane_feedback = true;
+      scene_buffer_send_scanout_feedback(scene_output, window_buffer);
+      if (over) {
+        scene_output->plane_over_refused = window->node;
+        scene_output->plane_over_refused_until_ms = now_ms + PLANE_REFUSAL_MS;
+      } else {
+        // A rejected test costs an atomic test commit: retry about once a second.
+        scene_output->overlay_backoff = 60;
+      }
     }
     static const char* const reasons[] = {
         [WLR_SCENE_DIRECT_SCANOUT_EFFECTS] = "effects",
@@ -8239,16 +8963,21 @@ static bool scene_output_try_overlay(
         : "primary plane ineligible";
     return false;
   }
-  if (video >= 0) {
+  if (window != planes->primary || over) {
     struct wlr_scene_output_sample_event sample_event = {
         .output = scene_output,
         .direct_scanout = true,
         .release_timeline = scene_output->out_timeline,
         .release_point = scene_output->out_point,
     };
-    wl_signal_emit_mutable(&wlr_scene_buffer_from_node(entry->node)->events.output_sample, &sample_event);
+    wl_signal_emit_mutable(&window_buffer->events.output_sample, &sample_event);
   }
-  scene_output->overlay_refusal = video >= 0 ? "active, video layer" : "active";
+  scene_output->plane_picture_reused = reuse;
+  if (reuse) {
+    pixman_region32_clear(&scene_output->plane_content);
+    scene_output->plane_content_backdrop = false;
+  }
+  scene_output->overlay_refusal = over ? "active, window above" : video >= 0 ? "active, video layer" : "active";
   return true;
 }
 
@@ -8297,6 +9026,9 @@ static bool should_blur_node_extend_damage(
     // A bezel pixel reads the backdrop up to the lens reach away (inward, or outward for the lens layer), so damage
     // grows by it: a partial redraw (the pointer) must not bend in last frame's composite of the glass's own content.
     reads->lens = scene_blur_lens_reach(blur_node, data->scale);
+    if (blur_node->glass.on) {
+      *blur_data = blur_data_role_glass_live(blur_data);
+    }
     if (!is_scene_blur_enabled(blur_data) && blur_node_is_glass(blur_node)) {
       fx_pass->has_blur = true;
       return reads->lens > 0;
@@ -8524,7 +9256,6 @@ static void scene_output_damage_box_quiet(struct wlr_scene_output* scene_output,
   pixman_region32_intersect_rect(&damage, &damage, 0, 0, scene_output->output->width, scene_output->output->height);
   wlr_damage_ring_add(&scene_output->damage_ring, &damage);
   wlr_damage_ring_add(&scene_output->backdrop_damage_ring, &damage);
-  wlr_damage_ring_add(&scene_output->overlay_damage_ring, &damage);
   pixman_region32_union(&scene_output->pending_commit_damage, &scene_output->pending_commit_damage, &damage);
   pixman_region32_fini(&damage);
 }
@@ -8662,7 +9393,7 @@ static void render_background(
 }
 
 // The layout region a render list entry draws into: its visible region grown by its effect margin, minus the hole a
-// shadow or border leaves inside its clipped box (the corner squares stay, as the hole corners are rounded).
+// shadow, border or ring leaves inside its clipped box.
 static void scene_entry_drawn_region(const struct render_list_entry* entry, pixman_region32_t* out) {
   struct wlr_scene_node* node = entry->node;
   wlr_region_expand(out, &node->visible, scene_node_effect_expand(node));
@@ -8682,25 +9413,18 @@ static void scene_entry_drawn_region(const struct render_list_entry* entry, pixm
     clip = &wlr_scene_shadow_from_node(node)->clipped_region;
   } else if (node->type == WLR_SCENE_NODE_BORDER) {
     clip = &wlr_scene_border_from_node(node)->clipped_region;
+  } else if (node->type == WLR_SCENE_NODE_RECT) {
+    clip = &wlr_scene_rect_from_node(node)->clipped_region;
   }
   if (clip == NULL || wlr_box_empty(&clip->area)) {
     return;
   }
-  const struct fx_corner_radii c = clip->corners;
-  int r = c.top_left > c.top_right ? c.top_left : c.top_right;
-  r = c.bottom_left > r ? c.bottom_left : r;
-  r = c.bottom_right > r ? c.bottom_right : r;
-  const struct wlr_box* a = &clip->area;
-  const int x = entry->x + a->x;
-  const int y = entry->y + a->y;
+  struct wlr_box area = clip->area;
+  area.x += entry->x;
+  area.y += entry->y;
   pixman_region32_t hole;
   pixman_region32_init(&hole);
-  if (a->width > 2 * r) {
-    pixman_region32_union_rect(&hole, &hole, x + r, y, a->width - 2 * r, a->height);
-  }
-  if (a->height > 2 * r) {
-    pixman_region32_union_rect(&hole, &hole, x, y + r, a->width, a->height - 2 * r);
-  }
+  rounded_box_inside(&area, clip->corners, &hole);
   pixman_region32_subtract(out, out, &hole);
   pixman_region32_fini(&hole);
 }
@@ -8812,13 +9536,6 @@ static bool scene_output_build_state(
     pixman_region32_clear(&stale_scene->blur_visibility_stale);
     scene_update_region(stale_scene, &stale);
     pixman_region32_fini(&stale);
-  }
-  struct optimized_blur_source* blur_source;
-  wl_list_for_each(blur_source, &stale_scene->blur_sources, link) {
-    struct wlr_scene_optimized_blur* cache = blur_source->blur;
-    if (!cache->dirty && cache->pending_age >= OPTIMIZED_BLUR_PENDING_FRAMES) {
-      wlr_scene_optimized_blur_mark_dirty(cache);
-    }
   }
 
   struct wlr_output* output = scene_output->output;
@@ -9032,6 +9749,7 @@ static bool scene_output_build_state(
       scene_output, effects, output_effects, &render_data, &scene_output->pending_commit_damage, true
   );
   wlr_output_state_set_damage(state, &scene_output->pending_commit_damage);
+  scene_output->scanout_damage_buffer = NULL;
 
   // We only want to try direct scanout if:
   // - There is only one entry in the render list
@@ -9039,10 +9757,8 @@ static bool scene_output_build_state(
   // - Damage highlight debugging is not enabled
   enum scene_direct_scanout_result scanout_result = SCANOUT_INELIGIBLE;
   enum wlr_scene_direct_scanout_status scanout_status;
-  pixman_region32_t overlay_clip;
-  pixman_region32_init(&overlay_clip);
-  bool overlay = false;
-  bool overlay_opaque = false;
+  struct plane_frame planes;
+  plane_frame_init(&planes);
   // A layer state fails while the output has no CRTC (wlroots DRM), as on the commit that enables it again.
   const bool layers_allowed = output->enabled && !(state->committed & (WLR_OUTPUT_STATE_ENABLED | WLR_OUTPUT_STATE_MODE));
   if (scene_output->overlay_layer != NULL && layers_allowed) {
@@ -9086,33 +9802,27 @@ static bool scene_output_build_state(
     } else {
       const int len = scanout_list_len(list_data, list_len);
       render_data.animation_render_locks = options->animation_render_locks;
-      int index = 0;
-      int primary = 0;
-      overlay = scene_output_try_overlay(
-          scene_output, state, &render_data, list_data, len, &overlay_clip, &index, &primary, &overlay_opaque
-      );
-      if (overlay) {
+      if (scene_output_try_planes(scene_output, state, &render_data, list_data, len, &planes)) {
         scanout_status = WLR_SCENE_DIRECT_SCANOUT_OVERLAY;
         scanout_result = SCANOUT_CANDIDATE;
-        render_data.overlay_entry = &list_data[index];
-        render_data.overlay_primary = &list_data[primary];
-        render_data.overlay_clip = &overlay_clip;
+        render_data.planes = &planes;
       }
     }
-    if (!overlay) {
-      pixman_region32_clear(&overlay_clip);
+    if (render_data.planes == NULL) {
+      plane_frame_finish(&planes);
+      plane_frame_init(&planes);
       log_composited_entries(scene_output->scene, list_data, list_len, scene_output->overlay_refusal);
     }
   } else if (debug_damage == WLR_SCENE_DEBUG_DAMAGE_HIGHLIGHT) {
     scanout_status = WLR_SCENE_DIRECT_SCANOUT_DEBUG_DAMAGE;
   } else {
-    scanout_result = scene_entry_try_direct_scanout(&list_data[0], state, &render_data, NULL, 0, &scanout_status);
+    scanout_result = scene_entry_try_direct_scanout(&list_data[0], state, &render_data, NULL, 0, NULL, &scanout_status);
   }
   scene_output->direct_scanout_status = scanout_status;
   scene_output->direct_scanout_buffer = scanout_result == SCANOUT_SUCCESS
       ? wlr_scene_buffer_from_node(list_data[0].node)
-      : overlay ? wlr_scene_buffer_from_node(render_data.overlay_primary->node)
-                : NULL;
+      : render_data.planes != NULL ? wlr_scene_buffer_from_node(planes.primary->node)
+                                   : NULL;
 
   if (scanout_result == SCANOUT_INELIGIBLE) {
     if (scene_output->dmabuf_feedback_debounce > 0) {
@@ -9131,10 +9841,14 @@ static bool scene_output_build_state(
     wlr_log(WLR_DEBUG, "Direct scan-out %s", scanout ? "enabled" : "disabled");
   }
 
-  if (scanout || (overlay && scene_output->overlay_reused)) {
+  if (scanout || (render_data.planes != NULL && scene_output->plane_picture_reused)) {
     if (wlr_renderer_is_fx(output->renderer)) {
       // The shared blend target did not receive the scanned-out frame.
       fx_offscreen_buffers_invalidate_blend(output);
+    }
+    if (scanout) {
+      scene_output_note_planes(scene_output, NULL);
+      scene_output_set_picture(scene_output, NULL);
     }
     scene_output_state_attempt_gamma(scene_output, state);
 
@@ -9145,21 +9859,24 @@ static bool scene_output_build_state(
       timer->pre_render_duration = timespec_to_nsec(&duration);
     }
 
-    pixman_region32_fini(&overlay_clip);
+    plane_frame_finish(&planes);
     TRACY_MARK_FRAME;
     return true;
   }
 
   struct wlr_buffer* buffer = NULL;
-  if (overlay) {
-    buffer = wlr_buffer_lock(scene_output->overlay_layer_states[1].buffer);
+  if (render_data.planes != NULL) {
+    // The plane above blends by the picture's alpha, which only the view of its buffer declares.
+    buffer = wlr_buffer_lock(
+        planes.layout == WLR_SCENE_PLANE_UNDER ? scene_output->overlay_layer_states[1].buffer : planes.picture
+    );
   } else if (options->buffer != NULL) {
     buffer = wlr_buffer_lock(options->buffer);
   } else {
     struct wlr_swapchain* swapchain = options->swapchain;
     if (!swapchain) {
       if (!wlr_output_configure_primary_swapchain(output, state, &output->swapchain)) {
-        pixman_region32_fini(&overlay_clip);
+        plane_frame_finish(&planes);
         TRACY_MARK_FRAME;
         return false;
       }
@@ -9170,7 +9887,7 @@ static bool scene_output_build_state(
     buffer = wlr_swapchain_acquire(swapchain);
   }
   if (buffer == NULL) {
-    pixman_region32_fini(&overlay_clip);
+    plane_frame_finish(&planes);
     TRACY_MARK_FRAME;
     return false;
   }
@@ -9196,7 +9913,7 @@ static bool scene_output_build_state(
     const struct wlr_output_image_description* output_description = output_pending_image_description(output, state);
     if (!scene_output_combine_color_transforms(scene_output, options->color_transform, output_description, gamma_lut)) {
       wlr_buffer_unlock(buffer);
-      pixman_region32_fini(&overlay_clip);
+      plane_frame_finish(&planes);
       return false;
     }
   }
@@ -9213,7 +9930,7 @@ static bool scene_output_build_state(
       : wlr_renderer_begin_buffer_pass(output->renderer, buffer, &pass_options);
   if (render_pass == NULL) {
     wlr_buffer_unlock(buffer);
-    pixman_region32_fini(&overlay_clip);
+    plane_frame_finish(&planes);
 
     TRACY_MARK_FRAME;
     return false;
@@ -9224,37 +9941,11 @@ static bool scene_output_build_state(
   pixman_region32_init(&render_data.damage);
   pixman_region32_t backdrop;
   pixman_region32_init(&backdrop);
-  if (overlay) {
-    const void* under[2] = {render_data.overlay_entry->node, render_data.overlay_primary->node};
-    if (!overlay_damage_enabled() || under[0] != scene_output->overlay_under_nodes[0]
-        || under[1] != scene_output->overlay_under_nodes[1] || overlay_opaque != scene_output->overlay_last_opaque) {
-      // Another layout draws other entries: no buffer of the swapchain holds it.
-      wlr_damage_ring_add_whole(&scene_output->overlay_damage_ring);
-    } else if (!pixman_region32_equal(&overlay_clip, &scene_output->overlay_last_clip)) {
-      // Inside the old clip the buffers show the entries under the overlay; outside the new one they must not.
-      pixman_region32_t changed;
-      pixman_region32_init(&changed);
-      pixman_region32_union(&changed, &overlay_clip, &scene_output->overlay_last_clip);
-      wlr_damage_ring_add(&scene_output->overlay_damage_ring, &changed);
-      pixman_region32_fini(&changed);
-    }
-    scene_output->overlay_under_nodes[0] = under[0];
-    scene_output->overlay_under_nodes[1] = under[1];
-    scene_output->overlay_last_opaque = overlay_opaque;
-    pixman_region32_copy(&scene_output->overlay_last_clip, &overlay_clip);
-    wlr_damage_ring_rotate_buffer(&scene_output->overlay_damage_ring, buffer, &render_data.damage);
-    scene_output->overlay_rendered = buffer;
-    pixman_region32_t under_damage;
-    pixman_region32_init(&under_damage);
-    wlr_damage_ring_rotate_buffer(&scene_output->overlay_under_damage_ring, buffer, &under_damage);
-    pixman_region32_intersect(&under_damage, &under_damage, &overlay_clip);
-    pixman_region32_union(&render_data.damage, &render_data.damage, &under_damage);
-    pixman_region32_fini(&under_damage);
-    pixman_region32_copy(&backdrop, &render_data.damage);
-  } else {
-    wlr_damage_ring_rotate_buffer(&scene_output->damage_ring, buffer, &render_data.damage);
-    wlr_damage_ring_rotate_buffer(&scene_output->backdrop_damage_ring, buffer, &backdrop);
-  }
+  scene_output_note_planes(scene_output, render_data.planes);
+  struct wlr_buffer* aged_buffer = render_data.planes != NULL ? planes.picture : buffer;
+  wlr_damage_ring_rotate_buffer(&scene_output->damage_ring, aged_buffer, &render_data.damage);
+  wlr_damage_ring_rotate_buffer(&scene_output->backdrop_damage_ring, aged_buffer, &backdrop);
+  scene_output_set_picture(scene_output, planes.picture);
   // What the effects and a full redraw add below counts as backdrop.
   pixman_region32_t recorded;
   pixman_region32_init(&recorded);
@@ -9360,10 +10051,11 @@ static bool scene_output_build_state(
       // This frame draws blur nodes without blur: the next one must redraw them.
       wlr_damage_ring_add_whole(&scene_output->damage_ring);
       wlr_damage_ring_add_whole(&scene_output->backdrop_damage_ring);
-      wlr_damage_ring_add_whole(&scene_output->overlay_damage_ring);
     }
   }
-  if (!overlay && (state->committed & WLR_OUTPUT_STATE_DAMAGE)) {
+  // Under the picture, the damage is that of the window's buffer.
+  const bool under_picture = render_data.planes != NULL && planes.layout == WLR_SCENE_PLANE_UNDER;
+  if (!under_picture && (state->committed & WLR_OUTPUT_STATE_DAMAGE)) {
     // The clips cover every pixel this frame draws: a redraw kept for buffer age may differ from what is on screen
     // (blur dropped above, time-based effects), and PSR2 selective update shows only the clipped rows.
     pixman_region32_union(&state->damage, &state->damage, &render_data.damage);
@@ -9385,26 +10077,7 @@ static bool scene_output_build_state(
   // Cull areas of the background that are occluded by opaque regions of
   // scene nodes above. Those scene nodes will just render atop having us
   // never see the background.
-  if (overlay) {
-    // The primary plane shows through wherever nothing above it is drawn. Outside the damage the buffer keeps it.
-    wlr_render_pass_add_rect(
-        render_pass, &(struct wlr_render_rect_options){
-                         .box = {.width = buffer->width, .height = buffer->height},
-                         .color = {0},
-                         .clip = &render_data.damage,
-                         .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
-                     }
-    );
-    if (!overlay_opaque) {
-      // Under the plane buffer's alpha the composite shows the background: the overlay must too inside its clip.
-      pixman_region32_t background_clip;
-      pixman_region32_init(&background_clip);
-      pixman_region32_intersect(&background_clip, &overlay_clip, &render_data.damage);
-      render_background(render_pass, scene_output->scene, buffer, &background_clip, WLR_RENDER_BLEND_MODE_NONE);
-      pixman_region32_fini(&background_clip);
-    }
-    pixman_region32_clear(&background);
-  } else if (scene_output->scene->calculate_visibility) {
+  if (scene_output->scene->calculate_visibility) {
     for (int i = list_len - 1; i >= 0; i--) {
       struct render_list_entry* entry = &list_data[i];
 
@@ -9430,6 +10103,27 @@ static bool scene_output_build_state(
       // outside of the damage region
       pixman_region32_intersect(&background, &background, &render_data.damage);
     }
+  }
+
+  if (render_data.planes != NULL) {
+    // The window shows through a clear part of the picture above it. It covers a black part of the one below it, since
+    // a client may leave translucent texels in what it declares opaque.
+    pixman_region32_t shown;
+    pixman_region32_init(&shown);
+    pixman_region32_subtract(&shown, &render_data.damage, &planes.clip);
+    pixman_region32_subtract(&background, &background, &shown);
+    if (pixman_region32_not_empty(&shown)) {
+      wlr_render_pass_add_rect(
+          render_pass,
+          &(struct wlr_render_rect_options){
+              .box = {.width = buffer->width, .height = buffer->height},
+              .color = {.a = under_picture ? 0.0f : 1.0f},
+              .clip = &shown,
+              .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+          }
+      );
+    }
+    pixman_region32_fini(&shown);
   }
 
   // Replace damaged pixels, including alpha, rather than blending with the
@@ -9484,12 +10178,17 @@ static bool scene_output_build_state(
 
     if (entry->node->type == WLR_SCENE_NODE_BUFFER) {
       struct wlr_scene_buffer* buffer = wlr_scene_buffer_from_node(entry->node);
+      if (buffer->plane_feedback && get_current_time_msec() - buffer->motion_ms[0] > PLANE_REFUSAL_MS) {
+        buffer->plane_feedback = false;
+      }
 
       // Direct scanout counts up to DMABUF_FEEDBACK_DEBOUNCE_FRAMES before sending new dmabuf
       // feedback, and on composition we wait until it hits zero again. If we knew that an
       // entry could never be a scanout candidate, we could send feedback to it
       // unconditionally without debounce, but for now it is all or nothing
-      if (scene_output->dmabuf_feedback_debounce == 0 && buffer->primary_output == scene_output) {
+      if (scene_output->dmabuf_feedback_debounce == 0
+          && buffer->primary_output == scene_output
+          && !buffer->plane_feedback) {
         struct wlr_linux_dmabuf_feedback_v1_init_options options = {
             .main_renderer = output->renderer,
             .scanout_primary_output = NULL,
@@ -9535,27 +10234,30 @@ static bool scene_output_build_state(
 
   pixman_region32_fini(&render_data.faded);
   pixman_region32_fini(&render_data.damage);
-  pixman_region32_fini(&overlay_clip);
+  plane_frame_finish(&planes);
 
-  // The overlay commit's one in-fence must cover the bottom buffer's wait point too. in_point materializes only when
+  // The one in-fence of a commit with planes must cover the window's wait point too. in_point materializes only when
   // the render thread runs this submit, after the frame is built, so the pass waits for that point on the GPU.
-  const bool overlay_waited = !overlay || state->wait_timeline == NULL
-      || fx_render_pass_wait_timeline(fx_pass, state->wait_timeline, state->wait_point);
-  if (!wlr_render_pass_submit(render_pass) || !overlay_waited) {
+  const struct wlr_scene_buffer* video =
+      planes.window != planes.primary ? wlr_scene_buffer_from_node(planes.window->node) : NULL;
+  const bool window_waited = render_data.planes == NULL
+      || ((state->wait_timeline == NULL
+           || fx_render_pass_wait_timeline(fx_pass, state->wait_timeline, state->wait_point))
+          && (video == NULL
+              || video->wait_timeline == NULL
+              || fx_render_pass_wait_timeline(fx_pass, video->wait_timeline, video->wait_point)));
+  if (!wlr_render_pass_submit(render_pass) || !window_waited) {
     wlr_buffer_unlock(buffer);
 
     // if we failed to render the buffer, it will have undefined contents
-    // Trash the damage ring
-    wlr_damage_ring_add_whole(&scene_output->damage_ring);
-    wlr_damage_ring_add_whole(&scene_output->backdrop_damage_ring);
-    wlr_damage_ring_add_whole(&scene_output->overlay_damage_ring);
+    wlr_scene_output_discard_frame(scene_output);
 
     TRACY_MARK_FRAME;
     return false;
   }
 
-  if (overlay) {
-    // The state already scans out the bottom buffer; the layer shows this one. The blend target lacks the video.
+  if (render_data.planes != NULL) {
+    // The state already shows the picture and the window. The blend target lacks the window.
     wlr_buffer_unlock(buffer);
     // Layers get no in-fence: the primary plane's fence holds the whole atomic commit, so it waits for both.
     if (scene_output->in_timeline != NULL) {

@@ -1,6 +1,8 @@
+#include "andromedafx/render/fx_renderer/fx_offscreen_buffers.h"
 #include "render/egl.h"
-#include "render/fx_renderer/fx_renderer.h"
 #include "render/fx_renderer/fx_render_thread.h"
+#include "render/fx_renderer/fx_renderer.h"
+#include "util/time.h"
 
 #include <drm_fourcc.h>
 #include <stdlib.h>
@@ -8,7 +10,6 @@
 #include <wlr/render/allocator.h>
 #include <wlr/render/interface.h>
 #include <wlr/util/log.h>
-#include "util/time.h"
 
 static void handle_buffer_destroy(struct wlr_addon* addon) {
   struct fx_framebuffer* buffer = wl_container_of(addon, buffer, addon);
@@ -386,6 +387,48 @@ static void shadow_hand_over(struct fx_framebuffer* buffer) {
   struct wlr_buffer* locked = owner->locked_buffer;
   owner->locked_buffer = NULL;
   wlr_buffer_unlock(locked);
+}
+
+void fx_renderer_share_backdrops(struct fx_renderer* renderer) {
+  struct fx_offscreen_buffers* fbos;
+  wl_list_for_each(fbos, &renderer->offscreen_buffers, link) {
+    struct fx_texture* texture = fbos->optimized_source_copy;
+    struct fx_framebuffer* backdrop = fbos->optimized_no_blur_buffer;
+    if (texture == NULL || backdrop == NULL || !fbos->optimized_blur_valid || texture->pending_upload != NULL) {
+      continue;
+    }
+    const bool client = texture->buffer != NULL && !texture->buffer->owned;
+    if (!client && texture->shadow_bytes == 0) {
+      continue;
+    }
+    struct wlr_egl_context prev_ctx;
+    if (!wlr_egl_make_current(renderer->egl, &prev_ctx)) {
+      return;
+    }
+    const GLuint tex = fx_framebuffer_get_texture(backdrop);
+    wlr_egl_restore_context(&prev_ctx);
+    if (tex == 0) {
+      continue;
+    }
+    struct wlr_buffer* released = texture->locked_buffer;
+    if (client && released->n_locks == 1) {
+      fx_framebuffer_drop_shadow(texture->buffer);
+    } else if (!client) {
+      fx_renderer_delete_gl(renderer, FX_GL_TEXTURE, texture->tex);
+      fx_renderer_delete_gl(renderer, FX_GL_FRAMEBUFFER, texture->fbo);
+      renderer->shadow_bytes -= texture->shadow_bytes;
+      texture->shadow_bytes = 0;
+      texture->fbo = 0;
+    }
+    texture->tex = tex;
+    texture->target = GL_TEXTURE_2D;
+    texture->has_alpha = false;
+    texture->buffer = backdrop;
+    texture->locked_buffer = wlr_buffer_lock(backdrop->buffer);
+    if (released != NULL) {
+      wlr_buffer_unlock(released);
+    }
+  }
 }
 
 bool fx_renderer_trim_client_imports(struct fx_renderer* renderer, int64_t now_ms, int64_t idle_ms) {

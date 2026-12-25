@@ -6,7 +6,7 @@ depth = 1
 # Skips layer feedback for planes another CRTC still holds at startup (no liftoff handle; upstream reads NULL).
 # Registers the planes a previous master left on a CRTC at its first commit, not only on a modeset (no modeset at login).
 # Resets IN_FENCE_FD to -1 on frames without a fence (the last fd is closed; every allocation failed with EINVAL, no plane).
-# Fails a test that leaves a layer or the primary buffer without a plane. libliftoff links into the private libwlroots,
+# Fails a test or a frame that leaves a layer or the primary buffer without a plane. libliftoff links into the private libwlroots,
 # so the compositor's liftoff_* interposer (src/server/liftoff_deadline.cpp) never runs in the package.
 # Logs no error when closing an input device the kernel removed: logind already released it ("Device not taken").
 # Keeps a previous master's MODE_ID blob unowned until a modeset replaces it (destroying it failed with EPERM).

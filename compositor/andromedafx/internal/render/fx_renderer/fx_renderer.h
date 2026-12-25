@@ -165,6 +165,17 @@ bool fx_renderer_trim_client_imports(struct fx_renderer* renderer, int64_t now_m
 #define FX_CLIENT_IMPORT_IDLE_MS 2000
 // A full-screen 2880x1800 window is 20.7 MB; over the budget an idle import is dropped without a shadow.
 #define FX_SHADOW_BUDGET_BYTES ((size_t)512 << 20)
+// Lets a still wallpaper sample the saved backdrop that holds the same pixels: its client buffer is released, and it
+// needs no shadow copy. Call before fx_renderer_trim_client_imports.
+void fx_renderer_share_backdrops(struct fx_renderer* renderer);
+// Frees the screen buffers and effect buffers no frame used for `idle_ms`: the scratch buffers of live blurs and
+// lenses, and each free swapchain buffer beyond the one the next frame draws into. Returns true while a recently used
+// one stays.
+bool fx_renderer_trim_frame_buffers(struct fx_renderer* renderer, int64_t now_ms, int64_t idle_ms);
+#define FX_FRAME_BUFFER_IDLE_MS 10000
+// Makes one of the buffers the trim dropped again (up to 5 ms on an HD 520: the kernel clears its memory); false when
+// none is left.
+bool fx_renderer_restore_frame_buffer(struct fx_renderer* renderer);
 
 // Drops the buffer's effect capture and clears its owner.
 void fx_framebuffer_release_effect_capture(struct fx_framebuffer* buffer);
@@ -387,6 +398,9 @@ struct fx_renderer {
     // CORNER_FLARES variants, for glass with negative corner radii (joined shapes).
     struct tex_shader tex_effects_flares_rgba;
     struct tex_shader tex_effects_flares_rgbx;
+    // CONTENT variants: a stored blur with the window over it.
+    struct tex_shader tex_content_rgbx;
+    struct tex_shader tex_content_effects_rgbx;
     struct blur2_composite_shader blur2_composite_flares;
     struct blur2_composite_shader blur2_with_effects_composite_flares;
     struct blur2_composite_shader blur2_glass_composite;
@@ -396,7 +410,8 @@ struct fx_renderer {
     struct blur2_composite_shader blur2_glass_composite_interior;
     struct blur2_composite_shader blur2_with_effects_glass_composite_interior;
     // Role glass (glass.frag), by enum glass_source and enum glass_part.
-    struct glass_shader glass[3][3];
+    struct glass_shader glass[3][4];
+    struct glass_shader glass_outline;
     struct probe_shader probe_point;
     struct probe_shader probe_cell;
   } shaders;
@@ -407,6 +422,7 @@ struct fx_renderer {
   bool effect_capture_failure_logged;
   // Set only through the matching fx_renderer_fail_*_for_test functions.
   bool fail_target_copies_for_test;
+  bool fail_new_buffers_for_test;
   bool fail_effect_capture_for_test;
   bool fail_animation_capture_for_test;
   // Set only through fx_renderer_split_blur_composite_for_test.
