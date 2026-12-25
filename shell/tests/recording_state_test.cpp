@@ -154,10 +154,26 @@ namespace {
       run(Started{.id = 1, .at = 2s});
       check(run.effects.empty() && std::holds_alternative<Idle>(run.state.phase), "a late start changes nothing");
     }
+    for (const Event& event : {
+             Event(SourceGone{.id = 1, .ending = Ending::WindowClosed, .at = 1s}),
+             Event(SourceGone{.id = 1, .ending = Ending::ScreenRemoved, .at = 1s}),
+             Event(DiskLow{1s}),
+             Event(FileEnded{.id = 1, .file = "a.mp4", .at = 1s}),
+             Event(PipelineBroke{.id = 1, .file = "a.mp4", .reason = {}, .plays = true, .at = 1s}),
+             Event(PipelineBroke{.id = 1, .file = "a.mp4", .reason = {}, .plays = false, .at = 1s}),
+         }) {
+      Run run = started();
+      run(event);
+      const auto* told = run.has<TellUser>();
+      const auto* failed = told != nullptr ? std::get_if<Failed>(&told->outcome) : nullptr;
+      check(failed != nullptr && !failed->reason.empty(), "every end without a user's cancel carries a reason");
+      const auto* gone = std::get_if<SourceGone>(&event);
+      const Ending ending = gone != nullptr        ? gone->ending
+          : std::holds_alternative<DiskLow>(event) ? Ending::DiskFull
+                                                   : Ending::Broke;
+      check(failed != nullptr && failed->ending == ending, "the message can name what ended it");
+    }
     Run run = started();
-    run(SourceGone{.id = 1, .ending = Ending::WindowClosed, .at = 1s});
-    check(run.has<TellUser>() != nullptr, "a window that closed is news");
-    run = started();
     run(StartFailed{.id = 1, .reason = "no encoder"});
     check(run.state.last == Outcome(Failed{.id = 1, .reason = "no encoder"}), "a failed start is told");
   }
@@ -273,7 +289,10 @@ namespace {
                               std::format("{} ns long, not {}", s.length.count(), expected[s.id].count())
                           );
                         },
-                        [&](const Failed& f) { ++told[f.id]; },
+                        [&](const Failed& f) {
+                          ++told[f.id];
+                          check(!f.reason.empty(), "a failure gives a reason");
+                        },
                     },
                     e.outcome
                 );

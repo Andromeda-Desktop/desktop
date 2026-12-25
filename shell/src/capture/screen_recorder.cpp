@@ -262,52 +262,63 @@ void ScreenRecorder::run(const recording::StartPipeline& effect) {
   if (auto* wanted = std::get_if<capture_session::ScreenTarget>(&work.source)) {
     wanted->output = outputFor(effect.source);
   }
-  if (std::getenv("ANDROMEDA_RECORD_TEST_SOURCE") != nullptr || std::getenv("NOCTALIA_RECORD_TEST_SOURCE") != nullptr) {
-    if (!cropFor(effect.source, kTestScreen).has_value()) {
-      startPipeline(id, effect.source, {}, kTestScreen);
+  work.deadline = now() + kStartTimeout;
+  auto proceed = [this, id, file, source = effect.source, options = effect.options]() mutable {
+    if (!m_work.contains(id)) {
       return;
     }
-    whenPrepared(id, [this, id, file, source = effect.source] {
-      startPipeline(id, source, {.id = id, .file = file, .source = testPicture, .crop = {}}, kTestScreen);
-    });
-    return;
-  }
-  work.deadline = now() + kStartTimeout;
-  work.cast = std::make_unique<PortalCast>(m_bus);
-  const auto* window = std::get_if<capture_session::WindowTarget>(&effect.source);
-  PortalCast::Done done =
-      [this, id, file, source = effect.source,
-       gone = window != nullptr
-           ? recording::Ending::WindowClosed
-           : recording::Ending::ScreenRemoved](const std::expected<PortalCast::Stream, std::string>& stream) {
-        if (!stream.has_value()) {
-          handle(recording::StartFailed{.id = id, .reason = stream.error()});
-          return;
-        }
-        const auto pictures = [&stream](const RecordingPipeline::Make& make) {
-          GstElement* src = make("pipewiresrc");
-          if (src != nullptr) {
-            const std::string path = std::to_string(stream->node);
-            g_object_set(src, "path", path.c_str(), "do-timestamp", TRUE, "keepalive-time", 1000, nullptr);
-            // Otherwise a recording of a closed window or an unplugged screen would go on with its last picture.
-            gstreamer().gst_util_set_object_arg(G_OBJECT(src), "on-disconnect", "eos");
-          }
-          return std::vector<GstElement*>{src};
-        };
-        startPipeline(
-            id, source, {.id = id, .file = file, .source = pictures, .crop = {}, .sourceGone = gone}, stream->screen
-        );
-      };
-  whenPrepared(
-      id, [this, id, source = effect.source, pointer = effect.options.pointer, done = std::move(done)]() mutable {
-        PortalCast& cast = *m_work[id].cast;
-        if (const auto* target = std::get_if<capture_session::WindowTarget>(&source)) {
-          cast.open(*target, pointer, std::move(done));
-        } else {
-          cast.open(capture_session::ScreenTarget{.output = outputFor(source)}, pointer, std::move(done));
-        }
+    if (std::getenv("ANDROMEDA_RECORD_TEST_SOURCE") != nullptr
+        || std::getenv("NOCTALIA_RECORD_TEST_SOURCE") != nullptr) {
+      if (!cropFor(source, kTestScreen).has_value()) {
+        startPipeline(id, source, {}, kTestScreen);
+        return;
       }
-  );
+      whenPrepared(id, [this, id, file, source] {
+        startPipeline(id, source, {.id = id, .file = file, .source = testPicture, .crop = {}}, kTestScreen);
+      });
+      return;
+    }
+    Work& active = m_work[id];
+    active.deadline = now() + kStartTimeout;
+    active.cast = std::make_unique<PortalCast>(m_bus);
+    const auto* window = std::get_if<capture_session::WindowTarget>(&source);
+    PortalCast::Done done =
+        [this, id, file, source,
+         gone = window != nullptr
+             ? recording::Ending::WindowClosed
+             : recording::Ending::ScreenRemoved](const std::expected<PortalCast::Stream, std::string>& stream) {
+          if (!stream.has_value()) {
+            handle(recording::StartFailed{.id = id, .reason = stream.error()});
+            return;
+          }
+          const auto pictures = [&stream](const RecordingPipeline::Make& make) {
+            GstElement* src = make("pipewiresrc");
+            if (src != nullptr) {
+              const std::string path = std::to_string(stream->node);
+              g_object_set(src, "path", path.c_str(), "do-timestamp", TRUE, "keepalive-time", 1000, nullptr);
+              // Otherwise a recording of a closed window or an unplugged screen would go on with its last picture.
+              gstreamer().gst_util_set_object_arg(G_OBJECT(src), "on-disconnect", "eos");
+            }
+            return std::vector<GstElement*>{src};
+          };
+          startPipeline(
+              id, source, {.id = id, .file = file, .source = pictures, .crop = {}, .sourceGone = gone}, stream->screen
+          );
+        };
+    whenPrepared(id, [this, id, source, pointer = options.pointer, done = std::move(done)]() mutable {
+      PortalCast& cast = *m_work[id].cast;
+      if (const auto* target = std::get_if<capture_session::WindowTarget>(&source)) {
+        cast.open(*target, pointer, std::move(done));
+      } else {
+        cast.open(capture_session::ScreenTarget{.output = outputFor(source)}, pointer, std::move(done));
+      }
+    });
+  };
+  if (m_beforeStart) {
+    m_beforeStart(std::move(proceed));
+  } else {
+    proceed();
+  }
 }
 
 std::string ScreenRecorder::outputFor(const recording::Source& source) const {
@@ -430,12 +441,16 @@ void ScreenRecorder::run(const recording::OfferTrim& effect) {
 }
 
 void ScreenRecorder::tellSaved() {
-  if (const auto text = std::exchange(m_untold, std::nullopt); text.has_value()) {
-    m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.saved"), *text);
+  if (const auto untold = std::exchange(m_untold, std::nullopt); untold.has_value()) {
+    m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.saved"), untold->text);
   }
 }
 
 void ScreenRecorder::run(const recording::StartExport& effect) {
+  if (m_untold.has_value() && m_untold->file == effect.file) {
+    m_exportUntold[effect.id] = std::move(m_untold->text);
+    m_untold.reset();
+  }
   std::filesystem::path to = effect.file;
   if (effect.format == recording::ExportFormat::Gif) {
     to.replace_extension(".gif");
@@ -450,6 +465,7 @@ void ScreenRecorder::run(const recording::StartExport& effect) {
 }
 
 void ScreenRecorder::run(const recording::StopExport& effect) {
+  m_exportUntold.erase(effect.id);
   if (auto saving = m_exports.extract(effect.id); !saving.empty()) {
     const std::string file = saving.mapped()->file();
     saving.mapped().reset();
@@ -459,14 +475,19 @@ void ScreenRecorder::run(const recording::StopExport& effect) {
 
 void ScreenRecorder::run(const recording::TellExport& effect) {
   if (!effect.file.empty()) {
+    m_exportUntold.erase(effect.id);
     m_exports.erase(effect.id);
     kLog.info("part of a recording saved to {}", effect.file);
     m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.saved"), effect.file);
     return;
   }
+  const auto fullSaved = m_exportUntold.extract(effect.id);
   run(recording::StopExport{effect.id});
   kLog.warn("saving a part of a recording failed: {}", effect.reason);
-  m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.failed"), effect.reason);
+  m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.export-failed"), effect.reason);
+  if (!fullSaved.empty()) {
+    m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.saved"), fullSaved.mapped());
+  }
 }
 
 void ScreenRecorder::run(const recording::TellUser& effect) {
@@ -483,7 +504,10 @@ void ScreenRecorder::run(const recording::TellUser& effect) {
       kLog.warn("the recording ended early: {}", saved->reason);
     }
     kLog.info("recording saved to {}", saved->file);
-    m_untold = opus ? i18n::tr("recording.saved-opus", "file", saved->file) : saved->file;
+    m_untold = Untold{
+        .file = saved->file,
+        .text = opus ? i18n::tr("recording.saved-opus", "file", saved->file) : saved->file,
+    };
     // After Stop the offer to shorten it follows.
     if (saved->ending != recording::Ending::Stopped) {
       tellSaved();
@@ -495,7 +519,12 @@ void ScreenRecorder::run(const recording::TellUser& effect) {
   // Without a reason it was cancelled.
   if (!failed.reason.empty()) {
     kLog.warn("recording failed: {}", failed.reason);
-    m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.failed"), failed.reason);
+    const bool sourceGone =
+        failed.ending == recording::Ending::WindowClosed || failed.ending == recording::Ending::ScreenRemoved;
+    const std::string text = sourceGone                ? i18n::tr("recording.source-gone")
+        : failed.ending == recording::Ending::DiskFull ? i18n::tr("recording.disk-full")
+                                                       : failed.reason;
+    m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.failed"), text);
   }
 }
 

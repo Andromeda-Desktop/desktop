@@ -37,6 +37,7 @@ public:
     std::function<void()> toggleComputer;
     std::function<void()> toggleDrawing;
     std::function<void()> stop;
+    std::function<void()> onVisibilityChanged;
   };
   struct View {
     // What is recorded; nothing takes the controls away.
@@ -88,6 +89,7 @@ private:
   void buildBar();
   void sync();
   void tick();
+  void notifyVisibility();
   [[nodiscard]] float uiScale() const;
   [[nodiscard]] float barWidth() const;
 
@@ -100,6 +102,7 @@ private:
   float m_edgeRadius = 0.0F;
   Piece m_edge;
   Piece m_bar;
+  bool m_barShown = false;
   InputDispatcher m_inputDispatcher;
   Signal<>::ScopedConnection m_glassConn;
   Timer m_clock;

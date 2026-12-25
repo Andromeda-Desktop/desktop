@@ -120,7 +120,7 @@ namespace recording {
           saved(*done, e.file);
         } else if (idOf(m_state.phase) == e.id) {
           // The source ended by itself, and nothing asked it to.
-          broke({.id = e.id, .file = e.file, .reason = {}, .plays = true, .at = e.at});
+          broke({.id = e.id, .file = e.file, .reason = "the source ended", .plays = true, .at = e.at});
         }
       }
 
@@ -130,7 +130,7 @@ namespace recording {
           if (e.plays) {
             saved(*done, e.file);
           } else {
-            tell(Failed{.id = e.id, .reason = e.reason});
+            tell(Failed{.id = e.id, .reason = e.reason.empty() ? "the recording could not be saved" : e.reason});
           }
         } else if (idOf(m_state.phase) == e.id) {
           broke(e);
@@ -202,8 +202,21 @@ namespace recording {
           m_state.phase = Idle{};
           effect(DropPipeline{.id = *id, .keepFile = false});
           // The user or the lock screen ended what had not begun. Anything else is news.
-          if (ending == Ending::ScreenRemoved || ending == Ending::WindowClosed || ending == Ending::DiskFull) {
-            tell(Failed{.id = *id, .reason = {}});
+          switch (ending) {
+          case Ending::Stopped:
+          case Ending::Locked:
+          case Ending::ShellQuit:
+            break;
+          case Ending::ScreenRemoved:
+          case Ending::WindowClosed:
+            tell(Failed{.id = *id, .reason = "the window or screen is gone", .ending = ending});
+            break;
+          case Ending::DiskFull:
+            tell(Failed{.id = *id, .reason = "the disk is almost full", .ending = ending});
+            break;
+          case Ending::Broke:
+            tell(Failed{.id = *id, .reason = "the recording ended before its first picture"});
+            break;
           }
           return;
         }
@@ -222,7 +235,14 @@ namespace recording {
         if (keep) {
           tell(Saved{.id = e.id, .file = e.file, .length = length, .ending = Ending::Broke, .reason = e.reason});
         } else {
-          tell(Failed{.id = e.id, .reason = e.reason});
+          tell(
+              Failed{
+                  .id = e.id,
+                  .reason = e.reason.empty()
+                      ? (starting ? "the recording ended before its first picture" : "the recording failed")
+                      : e.reason,
+              }
+          );
         }
       }
 

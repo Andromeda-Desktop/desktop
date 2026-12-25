@@ -2523,6 +2523,7 @@ void Application::initSessionBusServices() {
       );
       m_globalShortcutsPortal = std::make_unique<GlobalShortcutsPortal>(*m_bus, m_wayland);
       m_screenRecorder = std::make_unique<ScreenRecorder>(*m_bus, m_notificationManager, m_compositorPlatform);
+      m_recordingInterface.setControlsVisibilityCallback([this] { syncLiveActivity(); });
       m_screenRecorder->setActiveCallback([this]() {
         m_recordingInterface.sync();
         syncLiveActivity();

@@ -234,9 +234,34 @@ namespace {
     }
   }
 
+  // Pictures at 0, 33 ms and 66.666 ms at 15 per second must end on the last one.
+  void gifGate() {
+    g_case = "gif-gate";
+    for (const Time last : {Time(66'666'666), Time(66'666'000)}) {
+      GifFrameGate gate(15);
+      std::vector<std::uint8_t> shown;
+      const auto write = [&](std::span<const std::uint8_t> frame, Time) {
+        shown.assign(frame.begin(), frame.end());
+        return true;
+      };
+      const std::array<std::uint8_t, 4> first{1, 0, 0, 255};
+      const std::array<std::uint8_t, 4> second{2, 0, 0, 255};
+      const std::array<std::uint8_t, 4> third{3, 0, 0, 255};
+      check(gate.add(first, 0ms, write), "first frame");
+      check(gate.add(second, 33ms, write), "second frame");
+      check(gate.add(third, last, write), "third frame");
+      check(gate.finish(500ms, write), "finish");
+      check(shown.size() == 4 && shown[0] == 3, "GIF ended on an older picture");
+    }
+  }
+
 } // namespace
 
 int main() {
+  gifGate();
+  if (g_failures != 0) {
+    return 1;
+  }
   constexpr int kSkipped = 77;
   gstreamer().gst_init(nullptr, nullptr);
   bool decoder = false;

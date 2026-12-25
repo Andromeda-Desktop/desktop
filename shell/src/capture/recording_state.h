@@ -202,6 +202,7 @@ namespace recording {
   struct Failed {
     Id id;
     std::string reason;
+    Ending ending = Ending::Broke;
     bool operator==(const Failed&) const = default;
   };
   using Outcome = std::variant<Saved, Failed>;

@@ -13,6 +13,7 @@
 #include "render/core/renderer.h"
 #include "render/render_context.h"
 #include "render/scene/node.h"
+#include "shell/switcher/window_switcher_membership.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -32,7 +33,6 @@ using namespace std::chrono_literals;
 namespace {
 
   using Property = DskSurfaceClient::Property;
-  constexpr double kScaleFrom = 0.92;
 
   // Room for 00:00, so the pill keeps its size for an hour.
   float timeWidth() { return Tokens::sizeControlXl; }
@@ -127,15 +127,30 @@ std::optional<RecordingControls::Placement> RecordingControls::place() const {
     room.recorded = area->rect;
     placement.edge = recording::grow(area->rect, edge);
     // The line stays outside the corners of the area.
-    placement.edgeRadius = Tokens::radiusR4;
+    placement.edgeRadius = Style::scaledRadius(Tokens::radiusR4, s);
   } else if (const auto* window = std::get_if<capture_session::WindowTarget>(&*m_view.source)) {
     // A video of one window shows nothing that is over it.
     room.avoid = false;
-    if (const auto shown = m_platform->menuWindow(window->identifier); shown.has_value() && shown->width > 0) {
-      room.recorded = {.x = shown->x, .y = shown->y, .width = shown->width, .height = shown->height};
-      placement.output = screenOf(room.recorded);
-      placement.edge = recording::grow(room.recorded, edge);
-      placement.edgeRadius = Tokens::radiusR12 + static_cast<float>(edge);
+    if (const auto shown = m_platform->menuWindow(window->identifier);
+        shown.has_value() && shown->width > 0 && shown->height > 0) {
+      const bool minimized = shown->minimizeState.has_value() && shown->minimizeState->minimized;
+      const LogicalRect rect{.x = shown->x, .y = shown->y, .width = shown->width, .height = shown->height};
+      const WaylandOutput* output = screenOf(rect);
+      const switcher_membership::OutputMembership membership{
+          .workspaces = m_platform->workspaces(output->output),
+          .overlayKeys = m_platform->openOverlayWorkspaceKeys(output->output),
+          .focusedKey = {},
+          .assignments = {},
+      };
+      const bool onWorkspace = shown->workspaceKey.empty()
+          ? membership.workspaces.empty()
+          : switcher_membership::assignmentOnVisibleWorkspace(membership, shown->workspaceKey);
+      if (!minimized && onWorkspace) {
+        room.recorded = rect;
+        placement.output = output;
+        placement.edge = recording::grow(room.recorded, edge);
+        placement.edgeRadius = Style::scaledRadius(Tokens::radiusR12, s) + static_cast<float>(edge);
+      }
     }
   } else {
     const std::string& name = std::get<capture_session::ScreenTarget>(*m_view.source).output;
@@ -178,11 +193,12 @@ void RecordingControls::update(const View& view) {
   }
   if (!placed || !view.source.has_value()) {
     onPlacesChanged();
+  } else {
+    tick();
   }
   if (m_bar.surface != nullptr) {
     m_bar.surface->requestLayout();
   }
-  tick();
 }
 
 void RecordingControls::onPlacesChanged() {
@@ -193,7 +209,8 @@ void RecordingControls::onPlacesChanged() {
   if (!placement.has_value()) {
     hide(m_bar);
     hide(m_edge);
-    m_clock.stop();
+    tick();
+    notifyVisibility();
     return;
   }
   m_edgeRadius = placement->edgeRadius;
@@ -203,6 +220,18 @@ void RecordingControls::onPlacesChanged() {
     hide(m_edge);
   }
   show(m_bar, "andromeda-recording-controls", *placement->output, placement->bar, false);
+  tick();
+  notifyVisibility();
+}
+
+void RecordingControls::notifyVisibility() {
+  const bool shown = visible();
+  if (shown != m_barShown) {
+    m_barShown = shown;
+    if (m_actions.onVisibilityChanged) {
+      m_actions.onVisibilityChanged();
+    }
+  }
 }
 
 void RecordingControls::show(
@@ -246,7 +275,13 @@ void RecordingControls::show(
     clickThrough ? prepareEdge() : prepareBar();
   });
   // The compositor closes them with their screen; onPlacesChanged() finds another.
-  piece.surface->setClosedCallback([this, &piece] { hide(piece); });
+  piece.surface->setClosedCallback([this, &piece] {
+    hide(piece);
+    if (&piece == &m_bar) {
+      tick();
+      notifyVisibility();
+    }
+  });
   piece.surface->setAnimationManager(&piece.animations);
   if (!piece.surface->initialize(output.output)) {
     piece.surface.reset();
@@ -433,7 +468,7 @@ void RecordingControls::prepareBar() {
   m_row->setFill(compositorTint ? clearColorSpec() : colorSpecFromRole(materialRole(), material.tint));
   m_bar.glass.apply(*m_bar.surface, GlassSurface::Kind::Shape);
   if (first) {
-    m_bar.glass.set(Property::Scale, scalar(kScaleFrom));
+    m_bar.glass.set(Property::Scale, scalar(Tokens::motionFaceScale));
     m_bar.glass.set(Property::Opacity, scalar(0.0));
     m_bar.glass.animate(Property::Scale, DskSurfaceClient::Curve::SpringOpen, scalar(1.0));
     m_bar.glass.animate(Property::Opacity, DskSurfaceClient::Curve::SpringEffects, scalar(1.0));

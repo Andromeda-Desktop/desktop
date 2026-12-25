@@ -29,7 +29,7 @@ namespace {
 } // namespace
 
 struct RecordingExport::Impl {
-  explicit Impl(Setup s) : setup(std::move(s)) {}
+  explicit Impl(Setup s) : setup(std::move(s)), gate(setup.gifMaxRate) {}
   ~Impl() {
     if (gif >= 0) {
       ::close(gif);
@@ -181,20 +181,9 @@ struct RecordingExport::Impl {
   // At most gifMaxRate pictures a second. One that comes too early waits for its turn, and a newer one replaces it, so
   // the last change before the screen stands still is always shown.
   bool add(Time at) {
-    const Time next = shownAt.has_value() ? *shownAt + Time(1s) / setup.gifMaxRate : Time::zero();
-    bool ok = true;
-    if (!waiting.empty() && at > next) {
-      ok = writer->add(waiting, next);
-      waiting.clear();
-      shownAt = next;
-      return ok && add(at);
-    }
-    if (at < next) {
-      waiting = pixels;
-      return ok;
-    }
-    shownAt = at;
-    return writer->add(pixels, at);
+    return gate.add(pixels, at, [this](std::span<const std::uint8_t> frame, Time when) {
+      return writer->add(frame, when);
+    });
   }
   bool writeAll(std::span<const std::uint8_t> bytes) const {
     while (!bytes.empty()) {
@@ -208,13 +197,9 @@ struct RecordingExport::Impl {
   }
   bool finishGif() {
     const Time end = setup.range.to - setup.range.from;
-    if (writer.has_value() && !waiting.empty()) {
-      const Time next = *shownAt + Time(1s) / setup.gifMaxRate;
-      if (next < end && !writer->add(waiting, next)) {
-        return false;
-      }
-    }
-    return writer.has_value() && writer->finish(end);
+    return writer.has_value()
+        && gate.finish(end, [this](std::span<const std::uint8_t> frame, Time when) { return writer->add(frame, when); })
+        && writer->finish(end);
   }
 
   GstFlowReturn picture(GstAppSink* sink) {
@@ -331,8 +316,7 @@ struct RecordingExport::Impl {
   bool gifWhole = false;
   std::optional<GifWriter> writer;
   std::vector<std::uint8_t> pixels;
-  std::vector<std::uint8_t> waiting; // too early to be shown
-  std::optional<Time> shownAt;
+  recording::GifFrameGate gate;
 };
 
 RecordingExport::RecordingExport(Setup setup) : m_impl(std::make_unique<Impl>(std::move(setup))) {

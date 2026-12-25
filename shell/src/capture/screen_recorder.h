@@ -56,6 +56,7 @@ public:
     m_trim = std::move(callback);
   }
   void tellSaved();
+  void setBeforeStart(std::function<void(std::function<void()>)> callback) { m_beforeStart = std::move(callback); }
   // Runs after every change of state().
   void setActiveCallback(std::function<void()> callback) { m_changed = std::move(callback); }
 
@@ -109,9 +110,15 @@ private:
   const CompositorPlatform& m_platform;
   recording::State m_state;
   std::function<void()> m_changed;
+  std::function<void(std::function<void()>)> m_beforeStart;
   std::function<bool(const std::string&, std::chrono::nanoseconds)> m_trim;
   // The message about a saved recording that waits, while the user may still shorten it.
-  std::optional<std::string> m_untold;
+  struct Untold {
+    std::string file;
+    std::string text;
+  };
+  std::optional<Untold> m_untold;
+  std::map<recording::Id, std::string> m_exportUntold;
   std::map<recording::Id, Work> m_work;
   std::map<recording::Id, std::unique_ptr<RecordingExport>> m_exports;
   recording::Time m_nextDiskCheck{};

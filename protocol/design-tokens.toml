@@ -977,6 +977,7 @@ trim_strip = 60.0       # the film strip
 trim_frame = 3.0        # the frame around the part that is kept
 trim_handle = 12.0      # an end of the frame, where it is dragged
 trim_margin = 24.0      # from the screen's corner
+pen_width = 6.0         # as the pen of the mark-up window
 
 [component.markup]  # 9.19, the mark-up window
 header = 64.0

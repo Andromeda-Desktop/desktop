@@ -3,15 +3,26 @@
 #include "capture/screen_recorder.h"
 #include "compositors/compositor_platform.h"
 #include "platform/input_events.h"
+#include "wayland/wayland_connection.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <optional>
 #include <utility>
 #include <variant>
+#include <wayland-client-protocol.h>
+
+RecordingInterface::~RecordingInterface() {
+  if (m_trimSync != nullptr) {
+    wl_callback_destroy(m_trimSync);
+    m_trimSync = nullptr;
+  }
+}
 
 void RecordingInterface::initialize(
     WaylandConnection& wayland, const CompositorPlatform& platform, ConfigService* config, RenderContext* renderContext
 ) {
+  m_wayland = &wayland;
   m_platform = &platform;
   const auto switchSound = [this](bool recording::Sound::* which) {
     if (m_recorder == nullptr) {
@@ -40,6 +51,12 @@ void RecordingInterface::initialize(
              if (m_recorder != nullptr) {
                m_recorder->stop();
              }
+           },
+       .onVisibilityChanged =
+           [this] {
+             if (m_onControlsChanged) {
+               m_onControlsChanged();
+             }
            }}
   );
   m_drawing.initialize(wayland, config, renderContext);
@@ -63,6 +80,54 @@ void RecordingInterface::attach(ScreenRecorder& recorder) {
   recorder.setTrimCallback([this](const std::string& file, std::chrono::nanoseconds length) {
     return offerTrim(file, length);
   });
+  recorder.setBeforeStart([this](std::function<void()> ready) { hideTrimThen(std::move(ready)); });
+}
+
+void RecordingInterface::onTrimHidden(void* data, wl_callback* callback, std::uint32_t /*serial*/) {
+  auto* self = static_cast<RecordingInterface*>(data);
+  wl_callback_destroy(callback);
+  self->m_trimSync = nullptr;
+  auto waiting = std::exchange(self->m_afterTrimHide, {});
+  for (auto& ready : waiting) {
+    if (ready) {
+      ready();
+    }
+  }
+}
+
+void RecordingInterface::hideTrimThen(std::function<void()> ready) {
+  const bool hadTrim = m_trim.visible();
+  if (!hadTrim && m_trimSync == nullptr) {
+    ready();
+    return;
+  }
+  if (hadTrim) {
+    m_trim.hide();
+  }
+  wl_display* display = m_wayland != nullptr ? m_wayland->display() : nullptr;
+  if (display == nullptr) {
+    ready();
+    return;
+  }
+  if (m_trimSync == nullptr) {
+    static constexpr wl_callback_listener listener = {.done = &RecordingInterface::onTrimHidden};
+    m_trimSync = wl_display_sync(display);
+    if (m_trimSync == nullptr || wl_callback_add_listener(m_trimSync, &listener, this) != 0) {
+      if (m_trimSync != nullptr) {
+        wl_callback_destroy(m_trimSync);
+        m_trimSync = nullptr;
+      }
+      ready();
+      return;
+    }
+    if (wl_display_flush(display) < 0 && errno != EAGAIN) {
+      wl_callback_destroy(m_trimSync);
+      m_trimSync = nullptr;
+      ready();
+      return;
+    }
+  }
+  m_afterTrimHide.push_back(std::move(ready));
 }
 
 void RecordingInterface::sync() {
@@ -79,9 +144,11 @@ void RecordingInterface::sync() {
     view.source = m_recorder->source();
     view.since = m_recorder->recordingSince();
   }
+  if (!std::holds_alternative<recording::Idle>(phase)) {
+    m_trim.hide();
+  }
   if (view.source.has_value()) {
     view.sound = m_recorder->sound().value_or(recording::Sound{});
-    m_trim.hide();
   } else {
     m_drawing.hide();
   }
@@ -137,6 +204,7 @@ bool RecordingInterface::offerTrim(const std::string& file, std::chrono::nanosec
 void RecordingInterface::onOutputChange() {
   m_drawing.hide();
   m_controls.onPlacesChanged();
+  sync();
 }
 
 void RecordingInterface::onWindowsChanged() {

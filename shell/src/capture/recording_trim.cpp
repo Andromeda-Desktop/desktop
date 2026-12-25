@@ -34,7 +34,6 @@ using namespace std::chrono_literals;
 namespace {
 
   using Property = DskSurfaceClient::Property;
-  constexpr double kScaleFrom = 0.92;
   constexpr int kPictures = 8;
   // Texture pixels for each logical one, sharp on every usual screen.
   constexpr int kTextureScale = 2;
@@ -423,7 +422,7 @@ void RecordingTrim::prepareFrame() {
   m_card->setFill(compositorTint ? clearColorSpec() : colorSpecFromRole(materialRole(), material.tint));
   m_glass.apply(*m_surface, GlassSurface::Kind::Shape);
   if (first) {
-    m_glass.set(Property::Scale, scalar(kScaleFrom));
+    m_glass.set(Property::Scale, scalar(Tokens::motionFaceScale));
     m_glass.set(Property::Opacity, scalar(0.0));
     m_glass.animate(Property::Scale, DskSurfaceClient::Curve::SpringOpen, scalar(1.0));
     m_glass.animate(Property::Opacity, DskSurfaceClient::Curve::SpringEffects, scalar(1.0));

@@ -1823,6 +1823,7 @@
     "saved": "Recording saved",
     "saved-opus": "{file}\nIts sound is Opus. Some players can't play that in an MP4.",
     "failed": "Recording failed",
+    "export-failed": "Couldn't save the trimmed part",
     "disk-full": "The disk is almost full.",
     "source-gone": "The window or screen is gone.",
     "outside-screen": "The area is not on a screen.",
