@@ -60,6 +60,9 @@ namespace shell::dock {
       const DockConfig& cfg, std::vector<std::string>& lastPinnedConfig, std::vector<DesktopEntry>& pinnedEntries,
       std::uint64_t& modelSerial, std::uint64_t& entriesVersion
   );
+  // Notifications of an app that the user has neither seen nor closed.
+  [[nodiscard]] std::size_t
+  unreadCount(const NotificationManager& notifications, std::string_view idLower, std::string_view wmClassLower);
   [[nodiscard]] DockSnapshot buildDockSnapshot(DockModelDependencies deps);
   void appendShelf(DockSnapshot&, bool enabled, std::size_t heldCount);
   [[nodiscard]] bool sameDockItemSet(const DockSnapshot& a, const DockSnapshot& b);

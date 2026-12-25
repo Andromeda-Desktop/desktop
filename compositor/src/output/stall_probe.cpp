@@ -109,9 +109,13 @@ namespace andromeda {
       return instance;
     }
 
+    std::atomic<bool> gDeveloper{false};
+
     const fx_render_job_watch kRenderJobWatch = {
         .begin = [] {
-          renderWatch().setDeveloper(true);
+          const bool developer = gDeveloper.load(std::memory_order_relaxed);
+          renderWatch().setDeveloper(developer);
+          renderWatch().setTiming(developer ? stall::Timing::Sampled : stall::Timing::Lazy);
           renderWatch().arm(monotonicNs());
         },
         .end = [] { renderWatch().disarm(); },
@@ -152,7 +156,16 @@ namespace andromeda {
 
   void StallProbe::setDeveloper(bool on) {
     watchdog().setDeveloper(on);
-    fx_renderer_set_job_watch(on ? &kRenderJobWatch : nullptr);
+    gDeveloper.store(on);
+    fx_renderer_set_job_watch(&kRenderJobWatch);
+  }
+
+  void StallProbe::loopAlive(std::chrono::milliseconds limit) {
+    static stall::Watch instance(
+        "andromeda", stall::Timing::Pinged,
+        static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(limit).count())
+    );
+    instance.arm(monotonicNs());
   }
 
 #ifdef ANDROMEDA_TEST_IPC

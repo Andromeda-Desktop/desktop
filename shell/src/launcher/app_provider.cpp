@@ -480,7 +480,7 @@ void AppProvider::launchEntry(const DesktopEntry& entry, const DesktopAction* ch
     }
   };
   if (m_platform != nullptr && m_platform->hasXdgActivation()) {
-    m_platform->requestActivationTokenAsync(launchSurface, desktopEntryAppId(entry.id), std::move(launch));
+    m_platform->requestActivationTokenAsync(launchSurface, entry.id, std::move(launch));
   } else {
     launch({});
   }

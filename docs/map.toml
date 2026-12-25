@@ -251,6 +251,15 @@ test = ""
 build = "compositor"
 
 [[feature]]
+name = "action trail"
+keywords = ["action trail", "what the user did", "shortcut in the log", "command in the log", "press in the log"]
+module = "compositor"
+entry = ["protocol/action_trail.h", "compositor/src/server/server_keybinds.cpp", "shell/src/ipc/ipc_service.cpp", "libdesk-ui/src/render/scene/input_dispatcher.cpp"]
+test = "tests/e2e/action_trail.sh"
+build = "compositor"
+notes = "The compositor and the shell log one shortcut with the same id. A line names the action, never what it was given."
+
+[[feature]]
 name = "keybinds (compositor)"
 keywords = ["keybind", "keybinding", "shortcut", "hotkey", "binds"]
 module = "compositor"
@@ -334,11 +343,67 @@ test = "tests/e2e/taskbar_show_desktop.sh"
 build = "shell"
 
 [[feature]]
+name = "dock in the panel"
+keywords = ["dock pill", "dock in the panel", "apps in the bar", "+N", "trash in the bar"]
+module = "shell"
+entry = ["shell/src/config/dock_panel.h", "shell/src/shell/bar/widgets/taskbar_widget.cpp", "shell/src/shell/bar/widgets/dock_more_popup.cpp", "shell/src/shell/bar/widgets/dock_trash_widget.cpp", "shell/src/shell/bar/widgets/app_menu_rows.h"]
+test = "tests/e2e/dock_in_panel.sh"
+build = "shell"
+
+[[feature]]
+name = "live pills (beside the clock)"
+keywords = ["live pills", "center", "clock", "what you left", "what is ahead", "last file", "download", "login code", "next event", "focus"]
+module = "shell"
+entry = ["shell/src/shell/bar/widgets/live_pill_widget.cpp", "shell/src/shell/live_activity/center_pick.h", "shell/src/shell/live_activity/left_behind.cpp", "shell/src/shell/live_activity/finished_downloads.h"]
+test = "tests/e2e/live_pills.sh"
+build = "shell"
+
+[[feature]]
+name = "live places (taskbar and menu bar)"
+keywords = ["live places", "live capsules", "taskbar", "menu bar", "live activity", "weather", "next event", "last file", "song"]
+module = "shell"
+entry = ["shell/src/shell/bar/widgets/live_places_widget.cpp", "shell/src/shell/bar/widgets/live_faces.cpp", "shell/src/shell/live_activity/live_places.h", "shell/src/shell/live_activity/live_rest_plan.h", "shell/src/shell/live_activity/live_place_view.cpp", "shell/src/shell/bar/bar_fixed_start.h"]
+test = "tests/e2e/live_places.sh"
+build = "shell"
+
+[[feature]]
+name = "bar tools (Shelf, clipboard, capture)"
+keywords = ["bar", "tools", "shelf", "clipboard", "screenshot", "drop files"]
+module = "shell"
+entry = ["shell/src/shell/bar/widgets/shelf_widget.cpp", "shell/src/shell/bar/bar_drop_target.h", "shell/src/shell/bar/widgets/clipboard_widget.cpp", "shell/src/shell/bar/widgets/screenshot_widget.cpp"]
+test = "tests/e2e/bar_tools.sh"
+build = "shell"
+
+[[feature]]
+name = "live card (everything live)"
+keywords = ["live card", "live panel", "everything live", "+1", "Super+B", "live activity", "keyboard"]
+module = "shell"
+entry = ["shell/src/shell/live_activity/live_panel.cpp", "shell/src/shell/bar/widgets/live_faces.cpp", "shell/src/shell/live_activity/live_place_view.cpp"]
+test = "tests/e2e/live_card.sh"
+build = "shell"
+
+[[feature]]
 name = "launcher (app launcher)"
 keywords = ["launcher", "app launcher", "search", "apps menu", "start menu", "run"]
 module = "shell"
 entry = ["shell/src/shell/launcher/launcher_panel.cpp", "shell/src/shell/launcher/launcher_panel_modes.cpp", "shell/src/shell/launcher/launcher_panel_input.cpp"]
 test = "tests/e2e/launcher_launch.sh"
+build = "shell"
+
+[[feature]]
+name = "progress under app icons"
+keywords = ["progress", "app icon", "dock", "taskbar", "launcher entry", "download progress"]
+module = "shell"
+entry = ["shell/src/dbus/launcher_entry_watch.cpp", "shell/src/shell/live_activity/launcher_entries.h", "shell/src/shell/live_activity/live_activity.h"]
+test = "tests/e2e/icon_progress.sh"
+build = "shell"
+
+[[feature]]
+name = "file jobs in the bar"
+keywords = ["file job", "copy progress", "live activity", "fileops", "name clash"]
+module = "shell"
+entry = ["shell/src/shell/desktop/desktop_file_ops.cpp", "shell/src/shell/live_activity/file_job_face.h"]
+test = "tests/e2e/bar_file_jobs.sh"
 build = "shell"
 
 [[feature]]
@@ -386,6 +451,15 @@ build = "shell"
 notes = "countdown.h has the rules without drawing or sound (countdown_test); the service saves, rings and notifies. core/timer_manager.h is the shell's own Timer, not this."
 
 [[feature]]
+name = "alarms"
+keywords = ["alarm", "alarm clock", "snooze", "wake up", "missed alarm"]
+module = "shell"
+entry = ["shell/src/alarm/alarm.h", "shell/src/alarm/alarm_service.cpp", "shell/src/dbus/andromeda/alarm_bus_service.cpp", "shell/src/shell/lockscreen/lock_timer_card.cpp"]
+test = "tests/e2e/alarm.sh"
+build = "shell"
+notes = "alarm.h has the rules without drawing, sound or clocks (alarm_test); the service saves, rings, notifies and says why one was missed. It does not wake a computer that sleeps."
+
+[[feature]]
 name = "launcher: commands"
 keywords = ["launcher commands", "volume 40", "typed value", "quick toggle", "wifi off", "snap left"]
 module = "shell"
@@ -421,6 +495,15 @@ build = "shell"
 notes = "web_links decides what is an address and reads the default browser's search engine (Chromium Preferences, Firefox search.json.mozlz4). quicklink_provider_test and web_links_test."
 
 [[feature]]
+name = "launcher: install from the app store"
+keywords = ["install from search", "store results", "instead of photoshop", "install progress", "flathub search"]
+module = "shell"
+entry = ["shell/src/launcher/store_provider.cpp", "libdesk-system/src/dbus/andromeda/store_service.cpp", "system/crates/andromeda-store/src/stand_ins.rs"]
+test = "tests/e2e/launcher_store.sh"
+build = "shell"
+notes = "Until the user answers the question row (shell.launcher.providers.store.global is unset) or after a no, nothing here starts the store, which fetches Flathub's list. store_provider_test covers the rows and an install's states. tests/e2e/store_stub.py stands in for org.andromeda.Store1."
+
+[[feature]]
 name = "launcher: your own scripts, plugin actions"
 keywords = ["script command", "scripts folder", "plugin actions", "onAction", "plugin preview"]
 module = "shell"
@@ -453,6 +536,14 @@ keywords = ["launcher files", "file search", "search files", "index search"]
 module = "shell"
 entry = ["shell/src/shell/launcher/launcher_adapters.h", "shell/src/shell/launcher/launcher_panel_modes.cpp"]
 test = "tests/e2e/launcher_files.sh"
+build = "shell"
+
+[[feature]]
+name = "calendar: events and accounts"
+keywords = ["calendar", "event", "agenda", "caldav", "ics", "ical", "vdir", "repeat"]
+module = "shell"
+entry = ["shell/src/calendar/calendar_service.cpp", "shell/src/calendar/ical_parser.cpp", "shell/src/calendar/event_edit.cpp", "shell/src/calendar/local_events.cpp", "shell/src/calendar/calendar_ipc.cpp"]
+test = "tests/e2e/calendar_events.sh"
 build = "shell"
 
 [[feature]]
@@ -671,6 +762,33 @@ entry = ["shell/src/shell/polkit/polkit_panel.cpp", "shell/src/shell/polkit/polk
 test = "tests/e2e/face_polkit.sh"
 build = "shell"
 notes = "The polkit backend is in system/crates/andromeda-system/src/polkit.rs."
+
+[[feature]]
+name = "vpn sign-in"
+keywords = ["vpn", "vpn password", "vpn code", "secret agent", "openvpn", "wireguard"]
+module = "shell"
+entry = ["shell/src/shell/network/vpn_prompt_panel.cpp", "libdesk-system/src/dbus/network/network_secret_agent.cpp", "libdesk-system/src/dbus/network/nm_vpn_activation.cpp"]
+test = "tests/e2e/vpn_sign_in.sh"
+build = "shell"
+notes = "NetworkManager asks the secret agent; nm_vpn_secrets.cpp says which fields. NmVpnActivation follows a connect to its end and names the reason of a failure."
+
+[[feature]]
+name = "vpn files"
+keywords = ["vpn import", "wireguard config", "conf", "ovpn", "openvpn import", "check vpn"]
+module = "libdesk"
+entry = ["libdesk-system/src/dbus/network/vpn_read.h", "libdesk-system/src/dbus/network/vpn_setup.h"]
+test = "shell/tests/vpn_files_test.cpp"
+build = "shell"
+notes = "vpn_read makes a VpnDraft from a file, text or a code: wireguard_config reads WireGuard, openvpn_config cleans an OpenVPN file for NetworkManager's importer, which runs in a process of its own (`andromeda-shell vpn-import`). NmVpnSetup connects a draft before it is saved."
+
+[[feature]]
+name = "vpn drops"
+keywords = ["vpn dropped", "vpn disconnected", "turn on by itself", "always-on vpn", "open wi-fi"]
+module = "libdesk"
+entry = ["libdesk-system/src/dbus/network/vpn_keeper.h", "libdesk-system/src/dbus/network/vpn_notes.h"]
+test = "shell/tests/vpn_keeper_test.cpp"
+build = "shell"
+notes = "VpnKeeper turns VPNs on by their rule and brings back one that ended without the user. The rule is in vpn_notes, a file beside the VPN's certificates, because netplan drops what is put into NetworkManager's own profile."
 
 [[feature]]
 name = "clipboard"
@@ -1050,12 +1168,30 @@ build = "system"
 notes = "Design notes in docs/system-health.md."
 
 [[feature]]
+name = "release symbols: a crash report to a line"
+keywords = ["symbols", "debug symbols", "build id", "trace report", "addr2line", "dbgsym", "backtrace"]
+module = "compositor"
+entry = ["tools/trace-report.py", "tools/symbols-pack.sh", "tools/symbols-check.py", "protocol/crash_capture.h"]
+test = "tools/tests/symbols_test.sh"
+build = "compositor"
+notes = "Every release carries andromeda-symbols-TAG[-ubuntu|-debian]-x86_64.tar and fails without it. tools/trace-report.py REPORT names functions and lines."
+
+[[feature]]
 name = "crash watcher"
 keywords = ["crash", "crashes", "coredump", "crash watcher", "core dump", "segfault"]
 module = "system"
 entry = ["system/crates/andromeda-system/src/crashes.rs"]
 test = ""
 build = "system"
+
+[[feature]]
+name = "last moments: freeze, kill and power-cut reports"
+keywords = ["freeze", "hang", "frozen", "power cut", "power off", "reboot", "killed", "last run", "run record", "stall", "boot report"]
+module = "compositor"
+entry = ["protocol/stall_watch.h", "protocol/run_record.h", "protocol/log.cpp", "protocol/crash_capture.h", "system/crates/andromeda-system/src/boot_report.rs"]
+test = "tests/e2e/last_moments.sh"
+build = "compositor"
+notes = "Reports go to ~/.local/state/andromeda/crashes and /var/lib/andromeda-system/crashes, for andromeda debug crashes. Unit tests: run-record, stall-watch; system/tests/boot_report_bus.sh."
 
 [[feature]]
 name = "sleep and wake"
@@ -1120,6 +1256,23 @@ keywords = ["apt", "pacman", "flatpak", "snap", "package manager", "packages"]
 module = "system"
 entry = ["system/crates/andromeda-update/src/apt.rs", "system/crates/andromeda-update/src/pacman.rs", "system/crates/andromeda-update/src/flatpak.rs", "system/crates/andromeda-update/src/snap.rs"]
 test = "system/tests"
+build = "system"
+
+[[feature]]
+name = "Store1 daemon (app store: catalogue, install, remove)"
+keywords = ["store", "store1", "app store", "flathub", "install app", "remove app", "uninstall", "catalogue"]
+module = "system"
+entry = ["system/crates/andromeda-store/src/service.rs", "system/crates/andromeda-store/src/flatpak.rs", "system/crates/andromeda-store/src/catalogue.rs", "system/crates/andromeda-store/src/web.rs"]
+test = "system/tests/store_bus.py"
+build = "system"
+notes = "Apps from other places: packages.rs (apt and pacman, through UpdateHelper1.Apps) and snap.rs (snapd). Which package is which app is in the andromeda-packages crate, which the helper reads too, so it takes an app's id and never a package's name. Apps tried for a day: trials.rs, woken every hour by andromeda-store-trials.timer while there is one."
+
+[[feature]]
+name = "UpdateHelper1.Apps (installs and removes one app of the distribution)"
+keywords = ["store helper", "install package", "remove package", "apt install", "pacman install", "store policy", "polkit store"]
+module = "system"
+entry = ["system/crates/andromeda-update-helper/src/apps.rs", "system/crates/andromeda-packages/src/lib.rs", "system/data/org.andromeda.store.policy"]
+test = "system/tests/apps_bus.py"
 build = "system"
 
 [[feature]]
@@ -1398,6 +1551,24 @@ entry = ["apps/calculator/src", "apps/calculator/meson.build"]
 test = "apps/calculator/tests"
 build = "calculator"
 notes = "Entry is a directory. Own meson tree (apps/calculator/meson.build). The engine is libdesk-system/src/calculator; the shell serves it over org.andromeda.Shell1 (shell/src/calculator, shell/src/launcher/math_provider.cpp)."
+
+[[feature]]
+name = "apps: Time"
+keywords = ["time app", "world clocks", "time zone", "waking hours", "today", "agenda", "quick event", "meeting time", "week view", "month view", "event form", "alarms page"]
+module = "shell"
+entry = ["apps/time/src", "apps/time/meson.build", "shell/src/dbus/andromeda/calendar_bus_service.cpp"]
+test = "tests/e2e/time_window.sh"
+build = "shell"
+notes = "Entry is a directory. Own meson tree (apps/time/meson.build). A window over org.andromeda.Calendar1 and org.andromeda.Alarms1, which the shell serves; time_rules has the zones and waking hours, quick_event reads a typed line. Cities are in ~/.config/andromeda/time.toml."
+
+[[feature]]
+name = "apps: App Store"
+keywords = ["app store", "store window", "compare apps", "app page", "app permissions", "screenshots", "appstream", "app updates", "go back to a version", "your apps", "unused apps", "undo removal", "bring apps", "app source", "try for a day", "app sets"]
+module = "shell"
+entry = ["apps/store/src", "apps/store/meson.build", "system/crates/andromeda-store/src/shelves.rs"]
+test = "tests/e2e/store_window.sh"
+build = "shell"
+notes = "Entry is a directory. Own meson tree (apps/store/meson.build). A window over org.andromeda.Store1 (libdesk-system store_service); places, tasks and what is compared are in shelves.rs, permissions the user takes away in access.rs, updates and the way back in updates.rs (page: store_updates.cpp, test: tests/e2e/store_updates.sh). Your apps: store_yours.cpp (test: tests/e2e/store_your_apps.sh); where an app comes from: sourcePicker in store_pages.cpp (test: tests/e2e/store_places.sh); sets of apps and the button to try one for a day: store_sets.cpp and appHeader (test: tests/e2e/store_sets.sh); ratings, reviews and download counts: store_reviews.cpp over opinions.rs, asked only after a yes on an app's page and never for a list (test: tests/e2e/store_reviews.sh); when an app was last opened comes from the shell (shell/src/system/app_opened.cpp, format in protocol/app_opened_log.h)."
 
 [[feature]]
 name = "apps: Text Editor"

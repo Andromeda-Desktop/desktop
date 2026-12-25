@@ -39,12 +39,12 @@ HookManager::AsyncCommandRunner HookManager::shellCommandRunner(std::chrono::mil
     options.timeout = timeout;
     process::RunCallbacks callbacks{.onExit = [command, done](process::RunResult result) {
       if (!result) {
-        kLog.warn("command failed: {} exit_code={} stderr={}", command, result.exitCode, result.err);
+        kLog.warn("command failed: {} exit_code={} stderr={}", Private{command}, result.exitCode, Private{result.err});
       }
       done(static_cast<bool>(result));
     }};
     if (!process::runShell(command, std::move(callbacks), std::move(options))) {
-      kLog.warn("command failed to launch: {}", command);
+      kLog.warn("command failed to launch: {}", Private{command});
       done(false);
     }
   };
@@ -174,7 +174,7 @@ void HookManager::fireAsync(HookKind kind, std::function<void(bool ok)> done) co
     const std::string cmd = chain->cmds[chain->next++];
     chain->runner(cmd, [chain, cmd, next = weakStep.lock()](bool ok) {
       if (!ok) {
-        kLog.warn("hook '{}' command failed: {}", chain->name, cmd);
+        kLog.warn("hook '{}' command failed: {}", chain->name, Private{cmd});
         chain->ok = false;
       }
       (*next)();
@@ -197,7 +197,7 @@ bool HookManager::fireWithRunner(HookKind kind, const CommandRunner& runner) con
   bool ok = true;
   for (const auto& cmd : cmds) {
     if (!runner(cmd)) {
-      kLog.warn("hook '{}' command failed: {}", name, cmd);
+      kLog.warn("hook '{}' command failed: {}", name, Private{cmd});
       ok = false;
     }
   }

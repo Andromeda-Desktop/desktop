@@ -16,7 +16,7 @@ namespace net {
     GError* error = nullptr;
     const bool launched = app_launch::openUri(url, [&](const std::string&) { return activationToken; }, &error);
     if (!launched) {
-      kLog.warn("failed to open URL '{}': {}", url, error != nullptr ? error->message : "no default handler");
+      kLog.warn("failed to open URL '{}': {}", Private{url}, error != nullptr ? error->message : "no default handler");
     }
     if (error != nullptr) {
       g_error_free(error);

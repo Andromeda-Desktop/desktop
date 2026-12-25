@@ -39,6 +39,12 @@ int main(int argc, char** argv) {
   const auto displays = std::ranges::find(display, "displays", &LauncherResult::id);
   TEST_CHECK(displays != display.end() && displays->score > 0.0);
 
+  // A row a page draws by hand has no registry entry; the launcher lists it and opens it in the window.
+  const auto resolution = launcher::settingsResults(registry, config, "resolution");
+  const auto drawn = std::ranges::max_element(resolution, {}, &LauncherResult::score);
+  TEST_CHECK(drawn != resolution.end() && drawn->id == "place:displays/settings.displays.resolution");
+  TEST_CHECK(!drawn->control.has_value());
+
   // Each kind writes what the Settings window writes.
   const auto magnification = entryOf(registry, "dock.magnification");
   TEST_CHECK(quickSetting(magnification)->kind == QuickSetting::Kind::Switch);
@@ -56,11 +62,17 @@ int main(int argc, char** argv) {
 
   auto position = entryOf(registry, "dock.position");
   TEST_CHECK(quickSetting(position)->kind == QuickSetting::Kind::Choice);
-  TEST_CHECK(writes(quickSettingWrite(position, "left"), position, std::string("left")));
+  // An edge is the dock's own, so the choice also takes it out of the panel.
+  const auto left = quickSettingWrite(position, "left");
+  TEST_CHECK(left.clears.empty() && left.values.size() == 2);
+  TEST_CHECK(std::ranges::contains(left.values, std::pair(position.path, ConfigOverrideValue{std::string("left")})));
+  TEST_CHECK(std::ranges::contains(
+      left.values, std::pair(std::vector<std::string>{"dock", "place"}, ConfigOverrideValue{std::string("edge")})
+  ));
   TEST_CHECK(quickSettingWrite(position, "nowhere").values.empty());
   showQuickSetting(position, "left");
   TEST_CHECK(quickSetting(position)->text == "Left");
-  TEST_CHECK(quickSettingReset(position).clears == std::vector<std::vector<std::string>>{position.path});
+  TEST_CHECK((quickSettingReset(position).clears == std::vector<std::vector<std::string>>{position.path, {"dock", "place"}}));
 
   // Security never changes from search, whatever its control; neither does text.
   for (const SettingEntry& entry : registry) {

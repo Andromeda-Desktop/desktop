@@ -1,5 +1,6 @@
 #pragma once
 
+#include "shell/settings/settings_places.h"
 #include "shell/settings/settings_registry.h"
 
 #include <cstddef>
@@ -79,6 +80,8 @@ namespace settings {
 
     // Opens the page a search result belongs to, with the row highlighted.
     std::function<void(const SettingEntry&)> openSearchResult;
+    // Opens a page, or a row its page draws by hand, which it finds by its label.
+    std::function<void(const SettingsPlace&)> openPlace;
     std::function<void()> requestRebuild;
     std::function<void()> requestContentRebuild;
     std::function<void()> resetContentScroll;

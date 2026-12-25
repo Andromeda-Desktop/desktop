@@ -36,6 +36,10 @@ override_dh_installsystemd:
 	  dh_installsystemd -pandromeda-system --no-start --no-stop-on-upgrade andromeda-update-helper.service andromeda-update-recover.service andromeda-update-tonight.service; \
 	fi
 
+# dwz moves debug info that programs share into a file of its own, which a debug file found by its build ID lacks
+# (tools/trace-report.py).
+override_dh_dwz:
+
 # libandromeda-desk.so and the app modules sit in the private dir /usr/lib/andromeda.
 override_dh_shlibdeps:
 	dh_shlibdeps -l$(CURDIR)/debian/andromeda-libdesk/usr/lib/andromeda:$(CURDIR)/debian/andromeda-files/usr/lib/andromeda:$(CURDIR)/debian/andromeda-terminal/usr/lib/andromeda

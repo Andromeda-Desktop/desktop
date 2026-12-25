@@ -107,7 +107,7 @@ bool TagManagerSheet::rename(const std::string& old, const std::string& rawNow) 
     rebuildLater();
     return false;
   }
-  kLog.info("tag rename {} -> {}", old, now);
+  kLog.info("tag rename {} -> {}", Private{old}, Private{now});
   m_tags[index].name = now;
   m_retired.push_back(old);
   std::erase(m_retired, now);
@@ -132,7 +132,7 @@ bool TagManagerSheet::move(const std::string& name, int delta) {
   m_tags.insert(m_tags.begin() + target, moved);
   m_selected = static_cast<std::size_t>(target);
   m_draft = moved.name;
-  kLog.info("tag move {} to {}", moved.name, target);
+  kLog.info("tag move {} to {}", Private{moved.name}, target);
   save();
   rebuildLater();
   return true;
@@ -144,7 +144,7 @@ bool TagManagerSheet::setSidebar(const std::string& name, bool shown) {
     return false;
   }
   m_tags[index].sidebar = shown;
-  kLog.info("tag sidebar {} {}", name, shown ? "on" : "off");
+  kLog.info("tag sidebar {} {}", Private{name}, shown ? "on" : "off");
   save();
   rebuildLater();
   return true;
@@ -156,7 +156,7 @@ bool TagManagerSheet::setColor(const std::string& name, std::uint32_t rgb) {
     return false;
   }
   m_tags[index].rgb = rgb & 0xffffffU;
-  kLog.info("tag color {} #{:06x}", name, m_tags[index].rgb);
+  kLog.info("tag color {} #{:06x}", Private{name}, m_tags[index].rgb);
   save();
   rebuildLater();
   return true;
@@ -167,7 +167,7 @@ bool TagManagerSheet::remove(const std::string& name) {
   if (index == m_tags.size()) {
     return false;
   }
-  kLog.info("tag delete {}", name);
+  kLog.info("tag delete {}", Private{name});
   m_retired.push_back(name);
   m_tags.erase(m_tags.begin() + static_cast<std::ptrdiff_t>(index));
   m_selected = m_tags.empty() ? 0 : std::min(index, m_tags.size() - 1);
@@ -201,7 +201,7 @@ void TagManagerSheet::addTag() {
   m_error.clear();
   m_confirmDelete = false;
   m_focusName = true;
-  kLog.info("tag new {}", name);
+  kLog.info("tag new {}", Private{name});
   save();
   rebuildLater();
 }

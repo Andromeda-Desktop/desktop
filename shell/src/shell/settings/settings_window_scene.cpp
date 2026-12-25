@@ -914,6 +914,7 @@ settings::SettingsContentContext SettingsWindow::makeContentContext(
       .expandedGroupsByPage = m_expandedSettingGroups,
       .actionCatalog = gestureActionCatalog(),
       .openSearchResult = [this](const settings::SettingEntry& entry) { openSearchResult(entry); },
+      .openPlace = [this](const settings::SettingsPlace& place) { openPlace(place); },
       .requestRebuild = requestRebuild,
       .requestContentRebuild = requestContent,
       .resetContentScroll = [this] { m_contentScrollState.offset = 0.0F; },
@@ -1131,6 +1132,7 @@ void SettingsWindow::rebuildSettingsContent() {
           .deleteMonitorOverride = [this](
                                        std::string barName, std::string match
                                    ) { deleteMonitorOverride(std::move(barName), std::move(match)); },
+          .severalDisplays = availableOutputs().size() > 1,
           .selectMonitorOverride =
               [this](std::string match) {
                 m_selectedMonitorOverride = std::move(match);
@@ -1138,6 +1140,7 @@ void SettingsWindow::rebuildSettingsContent() {
                 requestSceneRebuild();
               },
           .createMonitorOverride = [this](std::string barName) { openMonitorOverrideCreateDialog(std::move(barName)); },
+          .createDockMonitorOverride = [this] { openMonitorOverrideCreateDialog(std::nullopt); },
           .renameDockMonitorOverride = [this](
                                            std::string oldTableName, std::string newMatch
                                        ) { renameDockMonitorOverride(std::move(oldTableName), std::move(newMatch)); },
@@ -1175,6 +1178,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addWorkspacesContent(scale);
     }
     addProblemsContent(scale);
+    addChangesContent(scale);
     addSoftwareUpdateContent(scale);
   }
   const bool detailRows = std::ranges::contains(m_settingsRegistry, m_detail, &settings::SettingEntry::detail);
@@ -1253,6 +1257,9 @@ void SettingsWindow::rebuildSettingsContent() {
     settings::SettingsControlFactory::bindRowClicks(*m_pageFooter);
   }
   settings::SettingsControlFactory::bindRowClicks(*m_contentContainer);
+  if (pageRows && m_highlightKey.starts_with("place:")) {
+    highlightPlace(makeContentContext(cfg, selectedBar, selectedMonitorOverride));
+  }
   logSettingsProfile("rebuildContent plugins", phaseProfileWatch);
   logSettingsProfile("rebuildContent total", totalProfileWatch);
   if (noctalia::profiling::enabled()) {
@@ -1294,6 +1301,7 @@ std::unique_ptr<Flex> SettingsWindow::buildSearchField(float scale) {
           m_searchDebounceTimer.start(kSearchDebounceInterval, [this] { requestContentRebuild(); });
         }
       },
+      .onSubmit = [this](const std::string&) { openFirstSearchResult(); },
   });
   m_settingsSearchInput = searchInputPtr;
   if (searchInputPtr != nullptr && searchInputPtr->inputArea() != nullptr) {
@@ -1499,6 +1507,21 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(
   if (m_sidebarMode == SidebarMode::Rail) {
     row->addChild(ui::row({.width = settings::metrics::kSearchFieldWidth * scale}, buildSearchField(scale)));
   }
+  row->addChild(
+      ui::button({
+          .glyph = "history",
+          .glyphSize = Style::fontSizeBody * scale,
+          .selected = m_selectedSection == "changes" && m_searchQuery.empty(),
+          .variant = ButtonVariant::Ghost,
+          .tooltip = i18n::tr("settings.changes.tooltip"),
+          .minWidth = Style::controlHeight * scale,
+          .minHeight = Style::controlHeight * scale,
+          .padding = Style::spaceXs * scale,
+          .radius = Style::scaledRadiusMd(scale),
+          .onClick = [this] { navigateTo("changes"); },
+          .configure = [](Button& button) { button.setTabStop(false); },
+      })
+  );
   row->addChild(
       ui::button({
           .out = &m_actionsMenuButton,
