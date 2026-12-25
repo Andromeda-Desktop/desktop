@@ -74,9 +74,10 @@ with_noctalia '
   sleep 1
   grim "$OUT/update.png"
   primary; wait_page done
-  # The tip names what opens Control Center: its icon, not the clock, which opens the calendar.
+  # The tip names what opens Control Center: its icon, not the clock, which opens the calendar. Only the near-white text
+  # stays for the reader: on glass over the wallpaper it misses most words.
   tip() {
-    grim "$OUT/done.png" && magick "$OUT/done.png" -colorspace Gray -resize 300% "$OUT/done-ocr.png" &&
+    grim "$OUT/done.png" && magick "$OUT/done.png" -colorspace Gray -resize 300% -negate -threshold 35% "$OUT/done-ocr.png" &&
       tesseract "$OUT/done-ocr.png" - --psm 11 2> /dev/null | grep -qi "icon in the bar"
   }
   poll_for 10 tip || fail "the last page does not say how to open Control Center"

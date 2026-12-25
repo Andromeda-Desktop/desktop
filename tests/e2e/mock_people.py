@@ -45,7 +45,8 @@ class People(dbus.service.Object):
     @dbus.service.method(PEOPLE, out_signature="a(ussbt)")
     def List(self):
         print("List", flush=True)
-        rows = [(1001 + i, login, name, on, 0) for i, (login, name, on) in enumerate(self.others)]
+        # Numbers no real account of a test computer has: the shell ignores its own user's, and GitHub's runner is 1001.
+        rows = [(4001 + i, login, name, on, 0) for i, (login, name, on) in enumerate(self.others)]
         return dbus.Array(rows, signature="(ussbt)")
 
     @dbus.service.method(PEOPLE, in_signature="s", out_signature="s")

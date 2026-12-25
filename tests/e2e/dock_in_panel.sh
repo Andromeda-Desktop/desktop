@@ -139,8 +139,8 @@ poll_for 10 behind || fail "\"+N\" does not hold the rest of thirteen apps, the 
 more=$("$NOCTALIA" msg dock-apps | grep "^+")
 hidden=$(cut -d"|" -f1 <<< "$more" | tr -d +)
 read -r mx my <<< "$(at "+$hidden")"
-# The place is 32 wide, the pill ends 5 after it, and the pill before the clock starts at 392.
-(( mx + 16 + 5 <= 392 - 8 )) || fail "the pill reaches the pills beside the clock ($mx)"
+# The place is 32 wide, the pill ends 5 after it, and the stats before the clock start at 422 with 100% and 64G.
+(( mx + 16 + 5 <= 422 - 8 )) || fail "the pill reaches the pills beside the clock ($mx)"
 [[ $(at win-a) == "$first" ]] || fail "win-a moved when the pill filled up"
 shot many
 

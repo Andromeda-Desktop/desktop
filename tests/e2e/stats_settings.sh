@@ -25,6 +25,8 @@ def walk(node):
             yield from walk(child)
 
 name, ask = sys.argv[1], len(sys.argv) > 2
+# A value is its switch: the bar has a button named Network too.
+roles = ("button", "push button") if name == "Stats" else ("toggle button",)
 deadline = time.monotonic() + 10
 while time.monotonic() < deadline:
     desktop = Atspi.get_desktop(0)
@@ -34,7 +36,7 @@ while time.monotonic() < deadline:
             continue
         for node in walk(app):
             states = node.get_state_set()
-            if node.get_name() != name or node.get_role_name() not in ("button", "push button", "toggle button"):
+            if node.get_name() != name or node.get_role_name() not in roles:
                 continue
             if ask:
                 print("on" if states.contains(Atspi.StateType.CHECKED) or states.contains(Atspi.StateType.PRESSED) else "off",

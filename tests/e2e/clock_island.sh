@@ -9,7 +9,8 @@ source "$(dirname "$0")/lib.sh"
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 boot_headless 1
 H=$RUNTIME/home
-printf '\n[weather]\nenabled = false\n' >> "$H/.config/andromeda/shell/config.toml"
+# The stats before the clock change on their own, so the pill of what the user left stands there.
+printf '\n[bar.default]\ncenter = ["live_left", "clock_room", "live_ahead"]\n\n[weather]\nenabled = false\n' >> "$H/.config/andromeda/shell/config.toml"
 export POINTER ROOT RUNTIME
 
 with_noctalia '

@@ -17,6 +17,9 @@ with_noctalia '
   mean() { magick "$1" -colorspace gray -format "%[fx:round(1000*mean)]" info:; }
   shot() { sleep 1.5; grim -g "0,40 1280x680" "$OUT/$1.png"; mean "$OUT/$1.png"; }  # real time: the glass eases in
   "$NOCTALIA" msg settings-open appearance > /dev/null
+  open() { "$ANDROMEDA" windows --json | jq -e "any(.[]; .title == \"Settings\" and .w > 0)" > /dev/null; }
+  WAIT_S=10 wait_for "the Settings window did not open" open
+  settle_shell
   clear=$(shot clear)
   "$SETTINGS_SET" appearance.window_glass_tint 1 > /dev/null
   frosted=$(shot frosted)
