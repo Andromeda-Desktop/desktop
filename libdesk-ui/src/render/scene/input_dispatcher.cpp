@@ -629,6 +629,9 @@ InputDispatcher::TabFocusSnapshot InputDispatcher::captureTabFocus() const {
 
   if (!m_focusedArea->tabFocusKey().empty()) {
     snapshot.key = std::string(m_focusedArea->tabFocusKey());
+    if (const TextInputClient* client = m_focusedArea->textInputClient(); client != nullptr) {
+      snapshot.selection = client->textSelection();
+    }
     return snapshot;
   }
 
@@ -675,6 +678,9 @@ void InputDispatcher::restoreTabFocus(TabFocusSnapshot snapshot) {
     });
     if (it != order.end()) {
       setFocus(*it);
+      if (TextInputClient* client = (*it)->textInputClient(); client != nullptr && snapshot.selection) {
+        client->selectText(*snapshot.selection);
+      }
     }
     return;
   }
