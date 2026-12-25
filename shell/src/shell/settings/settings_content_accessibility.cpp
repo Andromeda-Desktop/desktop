@@ -28,10 +28,16 @@ namespace settings {
 
     constexpr std::string_view kInput = "andromeda.input.accessibility.";
 
-    // A group's rows in their order. `needs` is the switch without which a row has nothing to change.
+    // A group's rows in their order.
     struct Place {
-      std::string_view key; // after kInput where it starts with a dot
-      std::string_view needs = {};
+      std::string_view key;         // after kInput where it starts with a dot
+      std::string_view label = {};  // the page's own word, else the row's title
+      std::string_view needs = {};  // the switch without which it has nothing to change
+      bool plain = false;           // the label alone says what it does
+      std::string_view amount = {}; // on, this row stands in the same piece: how long, how fast, how large
+      std::string_view low = {};    // what the ends of that amount mean
+      std::string_view high = {};
+      double most = 0.0; // shortens its range
     };
     struct Group {
       std::string_view id;
@@ -39,38 +45,41 @@ namespace settings {
       std::array<std::string_view, 2> sections; // whose other rows follow
     };
 
+    constexpr std::string_view kCaptions = "accessibility.live_captions";
     constexpr auto kSee = std::to_array<Place>({
-        {".zoom"},
-        {".zoom_level", ".zoom"},
-        {".zoom_style", ".zoom"},
-        {".zoom_pointer", ".zoom"},
-        {".zoom_follow_caret", ".zoom"},
-        {".zoom_follow_focus", ".zoom"},
-        {".large_text"},
-        {".screen_reader"},
-        {"accessibility.read_voice"},
-        {"accessibility.read_rate"},
+        {.key = ".zoom", .label = "zoom", .amount = ".zoom_level", .low = "small", .high = "large", .most = 8.0},
+        {.key = ".zoom_style", .label = "zoom-shows", .needs = ".zoom", .plain = true},
+        {.key = ".zoom_pointer", .label = "zoom-pointer", .needs = ".zoom", .plain = true},
+        {.key = ".zoom_follow_caret", .label = "zoom-caret", .needs = ".zoom", .plain = true},
+        {.key = ".zoom_follow_focus", .label = "zoom-focus", .needs = ".zoom", .plain = true},
+        {.key = ".large_text"},
+        {.key = ".screen_reader"},
+        {.key = "accessibility.read_voice", .label = "voice"},
+        {.key = "accessibility.read_rate", .label = "voice-speed"},
     });
     constexpr auto kHear = std::to_array<Place>({
-        {"accessibility.mono_audio"},
-        {"accessibility.flash_screen_on_alerts"},
-        {"accessibility.live_captions"},
-        {"accessibility.captions_source", "accessibility.live_captions"},
-        {"accessibility.captions_size", "accessibility.live_captions"},
-        {"accessibility.captions_in_screenshots", "accessibility.live_captions"},
+        {.key = "accessibility.mono_audio", .label = "mono"},
+        {.key = "accessibility.flash_screen_on_alerts", .label = "flash"},
+        {.key = kCaptions},
+        {.key = "accessibility.captions_source", .label = "captions-source", .needs = kCaptions},
+        {.key = "accessibility.captions_size", .label = "captions-size", .needs = kCaptions},
+        {.key = "accessibility.captions_in_screenshots", .label = "captions-shots", .needs = kCaptions},
     });
+    constexpr std::string_view kScreenKeys = "on_screen_keyboard.enabled";
     constexpr auto kType = std::to_array<Place>({
-        {".sticky_keys"},
-        {".slow_keys"},
-        {".bounce_keys"},
-        {".accessibility_shortcuts"},
-        {"accessibility.dictation_language"},
+        {.key = ".sticky_keys", .label = "sticky"},
+        {.key = ".slow_keys", .label = "slow-keys"},
+        {.key = ".bounce_keys", .label = "bounce"},
+        {.key = ".accessibility_shortcuts", .label = "shift"},
+        {.key = kScreenKeys, .label = "screen-keys"},
+        {.key = "on_screen_keyboard.design", .label = "screen-keys-size", .needs = kScreenKeys, .plain = true},
+        {.key = "on_screen_keyboard.look", .label = "screen-keys-look", .needs = kScreenKeys, .plain = true},
+        {.key = "on_screen_keyboard.open_on_touch", .label = "screen-keys-touch", .needs = kScreenKeys, .plain = true},
+        {.key = "accessibility.dictation_language", .label = "dictation"},
     });
     constexpr auto kPoint = std::to_array<Place>({
-        {".hover_click"},
-        {".hover_click_delay", ".hover_click"},
-        {".mouse_keys"},
-        {".mouse_keys_speed", ".mouse_keys"},
+        {.key = ".hover_click", .label = "hover", .amount = ".hover_click_delay"},
+        {.key = ".mouse_keys", .label = "mouse-keys", .amount = ".mouse_keys_speed", .low = "slow", .high = "fast"},
     });
 
     std::string fullKey(std::string_view key) {
@@ -82,26 +91,46 @@ namespace settings {
       return toggle != nullptr && toggle->checked;
     }
 
-    // The name with its control, and under it what the setting does: these names say little by themselves.
-    void addRow(Flex& group, const RowPieces& page, const SettingEntry& row) {
+    // The name with its control, and under it what the setting does, since these names say little by themselves. Once
+    // it is on, its `amount` takes the place of those words.
+    void addRow(Flex& group, const RowPieces& page, const SettingEntry& row, const Place& place = {}) {
+      std::string title = place.label.empty() ? row.title : text(place.label);
+      const SettingEntry* amount = place.amount.empty() ? nullptr : page.row(fullKey(place.amount));
       const float scale = page.scale();
+      const auto beside = [scale](std::unique_ptr<Node> first, std::unique_ptr<Node> last) {
+        auto both = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale});
+        both->addChild(std::move(first));
+        both->addChild(std::move(last));
+        return both;
+      };
       if (std::holds_alternative<SliderSetting>(row.control)) {
-        page.amount(group, &row, row.title);
+        page.amount(group, &row, std::move(title));
         return;
       }
       auto control = page.factory().makeEntryControl(row);
       if (control == nullptr) {
         return; // a row that only opens another page: its settings are here
       }
-      if (row.subtitle.empty()) {
-        page.add(group, pieces::line({}, row.title, std::move(control), scale), {&row});
-        return;
+      std::unique_ptr<Node> under;
+      if (amount != nullptr && isOn(&row)) {
+        if (std::holds_alternative<SliderSetting>(amount->control)) {
+          pieces::Amount slider = page.slider(*amount, title, place.most);
+          if (!place.low.empty()) {
+            slider.low = pieces::amountWord(text(place.low), scale);
+            slider.high = pieces::amountWord(text(place.high), scale);
+          }
+          under = pieces::amount(std::move(slider), scale);
+        } else {
+          control = beside(page.factory().makeEntryControl(*amount), std::move(control));
+        }
       }
-      page.add(
-          group,
-          pieces::titled(row.title, pieces::note(row.subtitle, scale), scale, pieces::Room::Tight, std::move(control)),
-          {&row}
-      );
+      if (under == nullptr && !place.plain && !row.subtitle.empty()) {
+        under = pieces::note(row.subtitle, scale);
+      }
+      auto piece = under == nullptr
+          ? pieces::line({}, std::move(title), std::move(control), scale)
+          : pieces::titled(std::move(title), std::move(under), scale, pieces::Room::Tight, std::move(control));
+      page.add(group, std::move(piece), {&row, amount});
     }
 
     void addPointerSize(Flex& group, const SettingsAccessibilityContext& ctx, float scale) {
@@ -184,6 +213,9 @@ namespace settings {
     for (const Group& group : groups) {
       for (const Place& place : group.places) {
         known(fullKey(place.key));
+        if (!place.amount.empty()) {
+          known(fullKey(place.amount));
+        }
       }
     }
     // The rows that no group names, so that none is lost.
@@ -200,7 +232,7 @@ namespace settings {
       for (const Place& place : group.places) {
         const SettingEntry* row = page.row(fullKey(place.key));
         if (row != nullptr && (place.needs.empty() || isOn(page.row(fullKey(place.needs))))) {
-          addRow(*grid, page, *row);
+          addRow(*grid, page, *row, place);
         }
       }
       addOthers(*grid, [&](std::string_view section) { return std::ranges::contains(group.sections, section); });
