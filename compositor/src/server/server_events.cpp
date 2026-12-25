@@ -381,6 +381,7 @@ namespace andromeda {
         m_overview->forceClose();
       }
       applyConfig(result.effects);
+      updateGame();
       if (result.effects.overview == ConfigEffects::Overview::Look) {
         m_overview->refreshLook();
       }

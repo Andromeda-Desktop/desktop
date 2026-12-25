@@ -17,6 +17,8 @@ namespace andromeda::qos {
   struct Power {
     Profile profile = Profile::Balanced;
     bool onBattery = false;
+    // A game fills a screen of the unlocked session: hidden apps make room for it on any profile.
+    bool game = false;
     bool operator==(const Power&) const = default;
   };
 
@@ -71,7 +73,8 @@ namespace andromeda::qos {
   public:
     explicit ScopePolicy(Delays delays = {}) : m_delays(delays) {}
     // Promotes at once; demotes only after the delays, counted from the moment every window was hidden. Performance
-    // and Balanced on mains throttle only a freeze_when_hidden app; Power Saver also takes T3 on mains (docs/qos.md §3).
+    // and Balanced on mains throttle only a freeze_when_hidden app, unless a game runs; Power Saver also takes T3 on
+    // mains (docs/qos.md §3).
     Decision update(const AppInputs& inputs, Power power, std::uint64_t nowMs);
 
   private:
