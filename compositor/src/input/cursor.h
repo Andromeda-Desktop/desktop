@@ -264,6 +264,9 @@ namespace andromeda {
     // sees the pointer where it is drawn.
     // False while content under the pointer still moves: the caller asks again on a later frame.
     bool refreshPointerContents(const Output* output);
+    // What lies at a point changed and no frame follows from it (a new input region): the output under the pointer
+    // re-resolves it once, at the next idle.
+    void refreshAfterHitChange();
     // Hide immediately after a non-modifier key press when configured.
     void noteTyping();
     // A logical focus change can leave the pointer over a different window without crossing a scene boundary. Let the
@@ -392,6 +395,7 @@ namespace andromeda {
     void setSceneRefocus(SceneRefocus next);
     static void onSceneRefocusIdle(void* data);
     void applySceneRefocus();
+    static void onHitRefreshIdle(void* data);
     // The pointer moved. Focus, hover and the client under it follow at once, then once per frame: a mouse reports up
     // to 8000 moves a second, and a frame shows only the newest one.
     void queueMotion(uint32_t timeMsec, double oldX, double oldY);
@@ -685,6 +689,7 @@ namespace andromeda {
     Ref<View> m_hoverView;
     SceneRefocus m_sceneRefocus = SceneRefocus::Idle;
     wl_event_source* m_sceneRefocusIdle = nullptr;
+    wl_event_source* m_hitRefreshIdle = nullptr;
     bool m_compositorOwnsCursor = false;
     bool m_cursorHidden = false;
     // Set while processButton handles a button from a touchpad.

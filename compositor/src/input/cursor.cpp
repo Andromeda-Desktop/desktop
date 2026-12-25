@@ -118,6 +118,9 @@ namespace andromeda {
       wl_event_source_remove(m_hideTimer);
     }
     setSceneRefocus(SceneRefocus::Idle);
+    if (m_hitRefreshIdle != nullptr) {
+      wl_event_source_remove(m_hitRefreshIdle);
+    }
     // These listen on m_cursor, which wlr_cursor_destroy frees before the members die.
     for (Listener* listener : {&m_motion, &m_motionAbsolute, &m_button, &m_axis, &m_frame, &m_touchDown, &m_touchUp,
                                &m_touchMotion, &m_touchCancel, &m_touchFrame, &m_tabletToolAxis, &m_tabletToolProximity,
@@ -2355,6 +2358,21 @@ namespace andromeda {
   void Cursor::refocusAfterWorkspaceSwitch() {
     if (config().input.focus.followsMouseEnabled()) {
       setSceneRefocus(SceneRefocus::Queued);
+    }
+  }
+
+  void Cursor::refreshAfterHitChange() {
+    if (m_hitRefreshIdle == nullptr) {
+      m_hitRefreshIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_server->display()), onHitRefreshIdle, this);
+    }
+  }
+
+  void Cursor::onHitRefreshIdle(void* data) {
+    auto* self = static_cast<Cursor*>(data);
+    // wayland frees an idle source after it fires.
+    self->m_hitRefreshIdle = nullptr;
+    if (Output* output = self->m_server->outputAt(self->m_cursor->x, self->m_cursor->y)) {
+      output->refreshPointerOnHitChange();
     }
   }
 
