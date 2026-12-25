@@ -28,6 +28,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace xdpu {
 
@@ -44,6 +45,17 @@ namespace xdpu {
 
     using StreamTuple = sdbus::Struct<uint32_t, PortalResults>;
     using RestoreTuple = sdbus::Struct<std::string, uint32_t, sdbus::Variant>;
+
+    std::vector<std::string>& trustedShells() {
+      static std::vector<std::string> paths{XDPU_SHELL};
+      return paths;
+    }
+
+    bool isShell(std::string_view program) {
+      return !program.empty() && std::ranges::any_of(trustedShells(), [program](const std::string& path) {
+        return path.ends_with('/') ? program.starts_with(path) : program == path;
+      });
+    }
 
     std::string firstLine(std::string_view text) {
       const size_t begin = text.find_first_not_of(" \t\r\n");
@@ -328,6 +340,8 @@ namespace xdpu {
 
   } // namespace
 
+  void trustShell(std::string path) { trustedShells().push_back(std::move(path)); }
+
   struct ScreenCastPortal::Impl {
     struct DynamicGrant {
       uint64_t serial = 0;
@@ -437,10 +451,18 @@ namespace xdpu {
     enum class Caller : uint8_t { Frontend, Shell };
 
     // The shell may cast a screen or window it names itself: the capture interface is where the user chose it. Every
-    // other caller must be the frontend.
+    // other caller must be the frontend. Any program can take the shell's name while it is free, so its program counts
+    // too.
     Caller requireCaller() {
       if (isNameOwner(connection, busname::kShell, sender())) {
-        return Caller::Shell;
+        const std::string program = callerProgram(connection, sender());
+        if (isShell(program)) {
+          return Caller::Shell;
+        }
+        std::fprintf(
+            stderr, "screencast: refused %s, which has the shell's bus name\n",
+            program.empty() ? "an unknown program" : program.c_str()
+        );
       }
       requirePortalFrontend(connection);
       return Caller::Frontend;

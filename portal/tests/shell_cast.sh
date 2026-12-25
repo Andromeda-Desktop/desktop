@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Who may ask this portal for a screen cast: the shell gets the screen or window it names, without the picker, and
-# nothing else from the portal; every other caller must be the frontend; a cast ends with its window and its shell.
+# nothing else from the portal; every other caller must be the frontend, also a program that took the shell's bus name;
+# a cast ends with its window and its shell.
 set -euo pipefail
 umask 077
 
@@ -76,10 +77,16 @@ PIDS+=("$!")
 pipewire > "$RUNTIME/pipewire.log" 2>&1 &
 PIDS+=("$!")
 for _ in $(seq 200); do [[ -S $RUNTIME/bus && -S $RUNTIME/pipewire-0 ]] && break; sleep 0.025; done
-"$PORTAL" > "$RUNTIME/portal.log" 2>&1 &
+# The client plays the shell, so its program counts as the shell; a copy of it does not.
+PYTHON=$(python3 -c "import os; print(os.path.realpath('/proc/self/exe'))")
+readonly PYTHON
+cp "$PYTHON" "$RUNTIME/impostor"
+"$PORTAL" --trust-shell "$PYTHON" > "$RUNTIME/portal.log" 2>&1 &
 PIDS+=("$!")
 "$WAIT" --dbus org.freedesktop.impl.portal.desktop.andromeda --timeout 10 > /dev/null ||
   { cat "$RUNTIME/portal.log"; exit 1; }
 
-python3 -I "$HERE/shell_cast_client.py" HEADLESS-1 "$RUNTIME/chooser.runs" "$WINDOW" "kill $WINDOW_PID"
+"$RUNTIME/impostor" -I "$HERE/shell_cast_client.py" impostor
+grep -q "refused $RUNTIME/impostor" "$RUNTIME/portal.log" || { echo "FAIL: the refusal is not in the log"; exit 1; }
+"$PYTHON" -I "$HERE/shell_cast_client.py" HEADLESS-1 "$RUNTIME/chooser.runs" "$WINDOW" "kill $WINDOW_PID"
 SUCCESS=1

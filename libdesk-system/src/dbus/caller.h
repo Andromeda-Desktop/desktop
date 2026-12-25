@@ -27,6 +27,12 @@ struct BusCaller {
 // process root cannot be read, or the process exits during the lookup. Blocks for one bus round trip.
 [[nodiscard]] std::optional<BusCaller> busCaller(sdbus::IConnection& bus, std::string_view sender);
 
+// The program file of unique name `sender`, a process of this user, as the kernel knows it (/proc/<pid>/exe), also after
+// an update replaced the file. Empty where busCaller gives nothing, and for a sandboxed app, whose paths are its own.
+// Hygiene, not a boundary: a process of the same user can still take over the program itself. Blocks for two bus round
+// trips.
+[[nodiscard]] std::string callerProgram(sdbus::IConnection& bus, std::string_view sender);
+
 // The identity of process `pid` (a Wayland client's, from the compositor); nullopt when its root cannot be read.
 [[nodiscard]] std::optional<BusCaller> processCaller(std::uint32_t pid);
 

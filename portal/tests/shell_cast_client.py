@@ -2,6 +2,7 @@
 """Checks who may ask this portal for a screen cast, on the private bus shell_cast.sh starts.
 
 Usage: shell_cast_client.py <output> <chooser run log> [<window identifier> <command that closes the window>]
+       shell_cast_client.py impostor
 """
 import subprocess
 import sys
@@ -15,7 +16,8 @@ IMPL = "org.freedesktop.impl.portal."
 FRONTEND = "org.freedesktop.portal.Desktop"
 SHELL = "org.andromeda.Shell1"
 
-output, chooser_log = sys.argv[1:3]
+impostor = sys.argv[1:] == ["impostor"]
+output, chooser_log = sys.argv[1:3] if not impostor else (None, None)
 window, close_window = sys.argv[3:5] if len(sys.argv) > 4 else (None, None)
 count = 0
 
@@ -122,6 +124,12 @@ def chooser_runs():
     except FileNotFoundError:
         return 0
 
+
+if impostor:
+    # Another program that took the shell's name while the shell was gone.
+    denied("a program with the shell's bus name created a cast session", Peer(SHELL).create, new_session())
+    print("PASS: the shell's bus name alone opens nothing")
+    sys.exit()
 
 screen = {"kind": "monitor", "output": output}
 stranger, frontend, shell = Peer(), Peer(FRONTEND), Peer(SHELL)
