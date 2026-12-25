@@ -426,7 +426,10 @@ void Application::initLockScreenAndSession() {
         m_lockBeforeSleep.onLockEnded();
         requestAllSurfacesRedraw();
         // The bar skipped ticks while locked; refresh it now rather than at the next minute.
-        DeferredCall::callLaterIfAlive(m_alive, [this] { m_timeService.forceTick(); });
+        DeferredCall::callLaterIfAlive(m_alive, [this] {
+          m_timeService.forceTick();
+          showCameBack();
+        });
         if (m_logindService != nullptr) {
           m_logindService->setSessionLockedHint(false);
         }
