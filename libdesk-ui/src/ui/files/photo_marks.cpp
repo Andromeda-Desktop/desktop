@@ -1,6 +1,7 @@
 #include "ui/files/photo_marks.h"
 
 #include <algorithm>
+#include <array>
 #include <cairo.h>
 #include <cmath>
 #include <limits>
@@ -220,8 +221,8 @@ namespace photo_marks {
 
   std::vector<std::uint8_t> drawn(const Mark& mark, View view, Area area) {
     std::vector<std::uint8_t> out(static_cast<std::size_t>(std::max(0, area.width)) * static_cast<std::size_t>(std::max(0, area.height)) * 4);
-    if (out.empty() || mark.kind == Kind::Blur || area.width > 32767 || area.height > 32767) {
-      return out;
+    if (out.empty() || mark.kind == Kind::Blur || area.width > kMostSide || area.height > kMostSide) {
+      return {};
     }
     const Surface surface(cairo_image_surface_create_for_data(out.data(), CAIRO_FORMAT_ARGB32, area.width, area.height, area.width * 4));
     const Context context(cairo_create(surface.get()));
@@ -281,72 +282,174 @@ namespace photo_marks {
     case Kind::Blur: break;
     }
     cairo_surface_flush(surface.get());
+    if (cairo_status(cr) != CAIRO_STATUS_SUCCESS || cairo_surface_status(surface.get()) != CAIRO_STATUS_SUCCESS) {
+      return {};
+    }
     return out;
   }
 
-  Picture blurred(const std::uint8_t* rgba, Size photo, const Recipe& recipe, const Mark& mark) {
-    constexpr float kLongest = 6.0F; // averages along the longer side
-    constexpr int kSamples = 16;     // of each average, across and down
-    constexpr int kStep = 8;         // pixels of the picture per average
-    const Size turnedPhoto = photo_edit::turnedSize(photo, recipe.turns);
-    const Point half = mark.points[1];
-    const float longer = std::max({half.x, half.y, 1e-6F});
-    const int columns = std::max(2, static_cast<int>(std::lround(kLongest * half.x / longer)));
-    const int rows = std::max(2, static_cast<int>(std::lround(kLongest * half.y / longer)));
-    const auto side = static_cast<float>(std::max(turnedPhoto.width, turnedPhoto.height));
-    std::vector<std::array<float, 4>> means(static_cast<std::size_t>(columns) * static_cast<std::size_t>(rows));
-    for (int row = 0; row < rows; ++row) {
-      for (int column = 0; column < columns; ++column) {
-        std::array<float, 4> sum{};
-        for (int i = 0; i < kSamples * kSamples; ++i) {
-          const float u = ((static_cast<float>(column) + ((static_cast<float>(i % kSamples) + 0.5F) / kSamples)) / static_cast<float>(columns) * 2.0F) - 1.0F;
-          const float v = ((static_cast<float>(row) + ((static_cast<float>(i / kSamples) + 0.5F) / kSamples)) / static_cast<float>(rows) * 2.0F) - 1.0F;
-          const Point at = turned({.x = u * half.x, .y = v * half.y}, mark.degrees);
-          const int x = std::clamp(static_cast<int>(((at.x + mark.points[0].x) * side) + (static_cast<float>(turnedPhoto.width) / 2.0F)), 0, turnedPhoto.width - 1);
-          const int y = std::clamp(static_cast<int>(((at.y + mark.points[0].y) * side) + (static_cast<float>(turnedPhoto.height) / 2.0F)), 0, turnedPhoto.height - 1);
-          const std::uint8_t* p = rgba + (photo_edit::pixelAt(photo, recipe, x, y) * 4);
-          for (std::size_t c = 0; c < 4; ++c) {
-            sum[c] += p[c];
-          }
-        }
-        auto& mean = means[(static_cast<std::size_t>(row) * static_cast<std::size_t>(columns)) + static_cast<std::size_t>(column)];
-        for (std::size_t c = 0; c < 4; ++c) {
-          mean[c] = sum[c] / static_cast<float>(kSamples * kSamples);
-        }
-      }
-    }
-    // A cubic B-spline over the averages: no edges between them.
-    const auto weights = [](float t) {
-      const float t2 = t * t;
-      const float t3 = t2 * t;
-      return std::array{(1.0F - (3.0F * t) + (3.0F * t2) - t3) / 6.0F, (4.0F - (6.0F * t2) + (3.0F * t3)) / 6.0F,
-                        (1.0F + (3.0F * t) + (3.0F * t2) - (3.0F * t3)) / 6.0F, t3 / 6.0F};
+  namespace {
+    constexpr float kLongest = 6.0F; // colours along a blur's longer side
+    constexpr int kStep = 8;         // pixels of the picture per colour
+
+    struct Grid {
+      int columns = 0;
+      int rows = 0;
+      std::vector<std::array<float, 4>> colours;
     };
-    Picture out{.rgba = {}, .width = columns * kStep, .height = rows * kStep};
-    out.rgba.reserve(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height) * 4);
-    for (int y = 0; y < out.height; ++y) {
-      const float at = ((static_cast<float>(y) + 0.5F) / kStep) - 0.5F;
-      const auto wy = weights(at - std::floor(at));
-      for (int x = 0; x < out.width; ++x) {
-        const float across = ((static_cast<float>(x) + 0.5F) / kStep) - 0.5F;
-        const auto wx = weights(across - std::floor(across));
-        std::array<float, 4> sum{};
-        for (int j = 0; j < 4; ++j) {
-          const int row = std::clamp(static_cast<int>(std::floor(at)) + j - 1, 0, rows - 1);
-          for (int i = 0; i < 4; ++i) {
-            const int column = std::clamp(static_cast<int>(std::floor(across)) + i - 1, 0, columns - 1);
-            const auto& mean = means[(static_cast<std::size_t>(row) * static_cast<std::size_t>(columns)) + static_cast<std::size_t>(column)];
-            for (std::size_t c = 0; c < 4; ++c) {
-              sum[c] += mean[c] * wx[static_cast<std::size_t>(i)] * wy[static_cast<std::size_t>(j)];
+    Grid gridFor(float width, float height) {
+      const float longer = std::max({width, height, 1e-6F});
+      Grid out{.columns = std::max(2, static_cast<int>(std::lround(kLongest * width / longer))),
+               .rows = std::max(2, static_cast<int>(std::lround(kLongest * height / longer))), .colours = {}};
+      out.colours.resize(static_cast<std::size_t>(out.columns) * static_cast<std::size_t>(out.rows));
+      return out;
+    }
+
+    // A cubic B-spline over the colours: no edges between them.
+    Picture smoothed(const Grid& grid) {
+      const auto weights = [](float t) {
+        const float t2 = t * t;
+        const float t3 = t2 * t;
+        return std::array{(1.0F - (3.0F * t) + (3.0F * t2) - t3) / 6.0F, (4.0F - (6.0F * t2) + (3.0F * t3)) / 6.0F,
+                          (1.0F + (3.0F * t) + (3.0F * t2) - (3.0F * t3)) / 6.0F, t3 / 6.0F};
+      };
+      Picture out{.rgba = {}, .width = grid.columns * kStep, .height = grid.rows * kStep};
+      out.rgba.reserve(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height) * 4);
+      for (int y = 0; y < out.height; ++y) {
+        const float at = ((static_cast<float>(y) + 0.5F) / kStep) - 0.5F;
+        const auto wy = weights(at - std::floor(at));
+        for (int x = 0; x < out.width; ++x) {
+          const float across = ((static_cast<float>(x) + 0.5F) / kStep) - 0.5F;
+          const auto wx = weights(across - std::floor(across));
+          std::array<float, 4> sum{};
+          for (int j = 0; j < 4; ++j) {
+            const int row = std::clamp(static_cast<int>(std::floor(at)) + j - 1, 0, grid.rows - 1);
+            for (int i = 0; i < 4; ++i) {
+              const int column = std::clamp(static_cast<int>(std::floor(across)) + i - 1, 0, grid.columns - 1);
+              const auto& colour = grid.colours[(static_cast<std::size_t>(row) * static_cast<std::size_t>(grid.columns)) + static_cast<std::size_t>(column)];
+              for (std::size_t c = 0; c < 4; ++c) {
+                sum[c] += colour[c] * wx[static_cast<std::size_t>(i)] * wy[static_cast<std::size_t>(j)];
+              }
             }
           }
-        }
-        for (const float v : sum) {
-          out.rgba.push_back(static_cast<std::uint8_t>(std::clamp(v + 0.5F, 0.0F, 255.0F)));
+          for (const float v : sum) {
+            out.rgba.push_back(static_cast<std::uint8_t>(std::clamp(v + 0.5F, 0.0F, 255.0F)));
+          }
         }
       }
+      return out;
     }
-    return out;
+
+    // True when the finished picture shows this place of the photo, `margin` away from anything hidden.
+    bool shows(const Recipe& recipe, Point photo, Point at, float margin) {
+      if (std::abs(at.x) > photo.x / 2.0F || std::abs(at.y) > photo.y / 2.0F) {
+        return false;
+      }
+      const Point tilted = turned(at, recipe.degrees);
+      if (std::abs(tilted.x - (recipe.cx * photo.x)) > recipe.cw * photo.x / 2.0F || std::abs(tilted.y - (recipe.cy * photo.y)) > recipe.ch * photo.y / 2.0F) {
+        return false;
+      }
+      return std::ranges::none_of(recipe.marks, [&](const Mark& mark) {
+        if (!mark.hides()) {
+          return false;
+        }
+        const Point in = turned({.x = at.x - mark.points[0].x, .y = at.y - mark.points[0].y}, -mark.degrees);
+        return std::abs(in.x) <= mark.points[1].x + margin && std::abs(in.y) <= mark.points[1].y + margin;
+      });
+    }
+  } // namespace
+
+  Picture softened(const Picture& photo) {
+    Grid grid = gridFor(static_cast<float>(photo.width), static_cast<float>(photo.height));
+    const Picture small = photo_edit::shrunk(photo.rgba.data(), {.width = photo.width, .height = photo.height}, grid.columns, grid.rows);
+    for (std::size_t i = 0; i < grid.colours.size(); ++i) {
+      std::ranges::copy_n(small.rgba.begin() + static_cast<std::ptrdiff_t>(i * 4), 4, grid.colours[i].begin());
+    }
+    return smoothed(grid);
+  }
+
+  Picture blurred(const std::uint8_t* rgba, Size photo, const Recipe& recipe, const Mark& mark) {
+    constexpr int kAround = 64; // places along its edge
+    constexpr int kDeep = 6;    // samples at each, going outward
+    const Size whole = photo_edit::turnedSize(photo, recipe.turns);
+    const auto side = static_cast<float>(std::max({whole.width, whole.height, 1}));
+    const Point size{.x = static_cast<float>(whole.width) / side, .y = static_cast<float>(whole.height) / side};
+    const Point half = mark.points[1];
+    const float gap = 2.0F / side; // the pixel on the edge, and the one a straightened photo mixes it with
+    const float band = std::max(4.0F / side, std::min(half.x, half.y) * 0.4F);
+
+    struct Place {
+      Point at; // in the mark's own turn, from its middle
+      std::array<float, 4> colour{};
+    };
+    std::vector<Place> places;
+    for (int i = 0; i < kAround; ++i) {
+      // Along the four sides, as many places on each as it is long.
+      float along = static_cast<float>(i) / kAround * 4.0F * (half.x + half.y);
+      Point edge;
+      Point out;
+      if (along < 2.0F * half.x) {
+        edge = {.x = along - half.x, .y = -half.y};
+        out = {.x = 0.0F, .y = -1.0F};
+      } else if ((along -= 2.0F * half.x) < 2.0F * half.y) {
+        edge = {.x = half.x, .y = along - half.y};
+        out = {.x = 1.0F, .y = 0.0F};
+      } else if ((along -= 2.0F * half.y) < 2.0F * half.x) {
+        edge = {.x = half.x - along, .y = half.y};
+        out = {.x = 0.0F, .y = 1.0F};
+      } else {
+        along -= 2.0F * half.x;
+        edge = {.x = -half.x, .y = half.y - along};
+        out = {.x = -1.0F, .y = 0.0F};
+      }
+      std::array<float, 4> sum{};
+      int seen = 0;
+      for (int deep = 0; deep < kDeep; ++deep) {
+        const float away = gap * 1.5F + (band * static_cast<float>(deep) / kDeep);
+        const Point in = turned({.x = edge.x + (out.x * away), .y = edge.y + (out.y * away)}, mark.degrees);
+        const Point at{.x = in.x + mark.points[0].x, .y = in.y + mark.points[0].y};
+        if (!shows(recipe, size, at, gap)) {
+          continue;
+        }
+        const int x = std::clamp(static_cast<int>((at.x + (size.x / 2.0F)) * side), 0, whole.width - 1);
+        const int y = std::clamp(static_cast<int>((at.y + (size.y / 2.0F)) * side), 0, whole.height - 1);
+        const std::uint8_t* p = rgba + (photo_edit::pixelAt(photo, recipe, x, y) * 4);
+        for (std::size_t c = 0; c < 3; ++c) {
+          sum[c] += static_cast<float>(p[c]) * static_cast<float>(p[3]);
+        }
+        sum[3] += static_cast<float>(p[3]);
+        ++seen;
+      }
+      if (sum[3] > 0.0F) {
+        places.push_back({.at = edge, .colour = {sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3], sum[3] / static_cast<float>(seen)}});
+      }
+    }
+
+    Grid grid = gridFor(half.x, half.y);
+    for (int row = 0; row < grid.rows; ++row) {
+      for (int column = 0; column < grid.columns; ++column) {
+        const Point at{.x = (((static_cast<float>(column) + 0.5F) / static_cast<float>(grid.columns) * 2.0F) - 1.0F) * half.x,
+                       .y = (((static_cast<float>(row) + 0.5F) / static_cast<float>(grid.rows) * 2.0F) - 1.0F) * half.y};
+        std::array<float, 4> colour{128.0F, 128.0F, 128.0F, 255.0F}; // nothing around it shows: plain grey
+        float weight = 0.0F;
+        for (const Place& place : places) {
+          const float dx = place.at.x - at.x;
+          const float dy = place.at.y - at.y;
+          const float near = 1.0F / ((dx * dx) + (dy * dy) + 1e-9F);
+          for (std::size_t c = 0; c < 4; ++c) {
+            colour[c] = weight == 0.0F ? place.colour[c] : colour[c] + ((place.colour[c] - colour[c]) * near / (weight + near));
+          }
+          weight += near;
+        }
+        // Soft light and dark spots, the same in every blur, so it looks like frosted glass and not like an empty wall.
+        const float spot = static_cast<float>(((column * 5) + (row * 3) + (column * row)) % 7) - 3.0F;
+        for (std::size_t c = 0; c < 3; ++c) {
+          colour[c] = std::clamp(colour[c] + (spot * 5.0F), 0.0F, 255.0F);
+        }
+        grid.colours[(static_cast<std::size_t>(row) * static_cast<std::size_t>(grid.columns)) + static_cast<std::size_t>(column)] = colour;
+      }
+    }
+    return smoothed(grid);
   }
 
   Picture finished(const std::uint8_t* rgba, Size photo, const Recipe& recipe) {
@@ -411,21 +514,30 @@ namespace photo_marks {
           }
           continue;
         }
-        const auto marks = drawn(mark, view, area);
-        const std::uint8_t* s = marks.data();
-        for (int y = 0; y < area.height; ++y) {
-          std::uint8_t* o = pixel(0, y);
-          for (int x = 0; x < area.width; ++x, s += 4, o += 4) {
-            const unsigned a = s[3];
-            if (a == 0) {
-              continue;
+        // A very wide photo in pieces: cairo has a widest picture.
+        for (int down = 0; down < area.height; down += kMostSide) {
+          for (int across = 0; across < area.width; across += kMostSide) {
+            const Area piece{.x = area.x + across, .y = area.y + down, .width = std::min(kMostSide, area.width - across), .height = std::min(kMostSide, area.height - down)};
+            const auto marks = drawn(mark, view, piece);
+            if (marks.empty()) {
+              return {};
             }
-            const unsigned under = o[3] * (255 - a) / 255; // what still shows of the pixel below
-            const unsigned all = a + under;
-            for (std::size_t c = 0; c < 3; ++c) {
-              o[c] = static_cast<std::uint8_t>(std::min(255U, ((s[2 - c] * 255U) + (o[c] * under) + (all / 2)) / all));
+            const std::uint8_t* s = marks.data();
+            for (int y = 0; y < piece.height; ++y) {
+              std::uint8_t* o = pixel(across, down + y);
+              for (int x = 0; x < piece.width; ++x, s += 4, o += 4) {
+                const unsigned a = s[3];
+                if (a == 0) {
+                  continue;
+                }
+                const unsigned under = o[3] * (255 - a) / 255; // what still shows of the pixel below
+                const unsigned all = a + under;
+                for (std::size_t c = 0; c < 3; ++c) {
+                  o[c] = static_cast<std::uint8_t>(std::min(255U, ((s[2 - c] * 255U) + (o[c] * under) + (all / 2)) / all));
+                }
+                o[3] = static_cast<std::uint8_t>(all);
+              }
             }
-            o[3] = static_cast<std::uint8_t>(all);
           }
         }
       }

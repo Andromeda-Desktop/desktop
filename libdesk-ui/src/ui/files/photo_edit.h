@@ -109,6 +109,10 @@ namespace photo_edit {
 
   // Every value in range and the crop inside the photo; for a recipe read from a file.
   [[nodiscard]] Recipe cleaned(Recipe recipe, Size photo);
+  // The marks as they can be kept. The editor and the file use this one rule, so no mark on screen is missing from the file.
+  inline constexpr std::size_t kMostMarks = 500;
+  inline constexpr std::size_t kMostPoints = 20000;
+  [[nodiscard]] std::vector<Mark> cleanedMarks(std::vector<Mark> marks);
 
   // True when the crop's four corners lie on the straightened photo.
   [[nodiscard]] bool cropFits(const Recipe& recipe, Size photo);

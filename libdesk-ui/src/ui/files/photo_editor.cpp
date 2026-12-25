@@ -295,7 +295,7 @@ void PhotoEditor::buildStage() {
       PhotoInk::Host{.begin = [this] { begin(); },
                      .change = [this](std::vector<photo_edit::Mark> marks) {
                        Step next = m_session->now;
-                       next.recipe.marks = std::move(marks);
+                       next.recipe.marks = photo_edit::cleanedMarks(std::move(marks));
                        change(std::move(next));
                      },
                      .end = [this] { end(); },
@@ -1049,7 +1049,7 @@ void PhotoEditor::showValues() {
   const Recipe& r = m_session->now.recipe;
   m_straighten->show(r.degrees);
   m_ink->setMarks(r.marks);
-  m_ink->setGrade(r.grade);
+  m_ink->setRecipe(r);
   m_size->show(std::round(m_ink->sizeNow() * 1000.0F)); // a text's corner changes it too
   for (PhotoDial* dial : m_dials) {
     dial->show(r.grade.*dial->look().sweep);

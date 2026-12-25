@@ -429,6 +429,9 @@ namespace photo_save {
 
   std::expected<Saved, Problem> save(const Opened& photo, const photo_edit::Recipe& wanted, bool copy, const fs::path& pictures, const Codec& codec) {
     const photo_edit::Recipe recipe = photo_edit::cleaned(wanted, photo.size());
+    if (recipe.marks.size() != wanted.marks.size()) {
+      return std::unexpected(Problem::Failed); // never a file without something that hides a part of it
+    }
     Undo undo{.check = {}, .kept = photo.kept, .turn = photo_meta::orientationOf(photo.bytes), .mtimeNs = 0};
     if (undo.kept && undo.kept->base.empty()) {
       undo.kept->base = sha256(photo.bytes); // what another app made of the edit; it is kept below
@@ -463,6 +466,9 @@ namespace photo_save {
     }
     if (file.empty()) {
       const photo_edit::Picture picture = photo_marks::finished(photo.photo.rgba.data(), photo.size(), recipe);
+      if (picture.rgba.empty()) {
+        return std::unexpected(Problem::Failed);
+      }
       const photo_edit::Size size{.width = picture.width, .height = picture.height};
       if (foreign) {
         format = photo_meta::Format::Jpeg;

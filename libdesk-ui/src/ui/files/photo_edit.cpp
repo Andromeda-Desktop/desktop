@@ -132,6 +132,35 @@ namespace photo_edit {
     return {.width = part(recipe.cw, t.width), .height = part(recipe.ch, t.height)};
   }
 
+  std::vector<Mark> cleanedMarks(std::vector<Mark> marks) {
+    constexpr std::size_t kLongestText = 2000;
+    constexpr float kFar = 2.0F; // no photo reaches further from its middle than 0.71
+    std::erase_if(marks, [](const Mark& mark) {
+      const std::size_t least = mark.kind == Mark::Kind::Arrow || mark.framed() ? 2 : 1;
+      return mark.points.size() < least || std::ranges::any_of(mark.points, [](const Point& p) { return !std::isfinite(p.x) || !std::isfinite(p.y); });
+    });
+    marks.resize(std::min(marks.size(), kMostMarks));
+    const auto within = [](float v, float low, float high, float fallback) { return std::isfinite(v) ? std::clamp(v, low, high) : fallback; };
+    for (Mark& mark : marks) {
+      mark.points.resize(std::min(mark.points.size(), kMostPoints));
+      for (std::size_t i = 0; i < mark.points.size(); ++i) {
+        const float low = mark.framed() && i == 1 ? 1e-5F : -kFar; // half a size
+        mark.points[i] = {.x = std::clamp(mark.points[i].x, low, kFar), .y = std::clamp(mark.points[i].y, low, kFar)};
+      }
+      if (mark.text.size() > kLongestText) {
+        std::size_t end = kLongestText;
+        while (end > 0 && (static_cast<unsigned char>(mark.text[end]) & 0xC0) == 0x80) {
+          --end; // not in the middle of a letter
+        }
+        mark.text.resize(end);
+      }
+      mark.ink &= 0xFFFFFF;
+      mark.size = within(mark.size, 5e-4F, 0.5F, 0.005F);
+      mark.degrees = within(mark.degrees, -360.0F, 360.0F, 0.0F);
+    }
+    return marks;
+  }
+
   Recipe cleaned(Recipe r, Size photo) {
     const auto within = [](float v, float low, float high, float fallback) {
       return std::isfinite(v) ? std::clamp(v, low, high) : fallback;
@@ -143,20 +172,7 @@ namespace photo_edit {
     }
     r.grade.look = r.grade.look > 0 && r.grade.look < static_cast<int>(kLooks.size()) ? r.grade.look : 0;
     r.grade.strength = r.grade.look == 0 ? 1.0F : within(r.grade.strength, 0.0F, 1.0F, 1.0F);
-    constexpr std::size_t kMostMarks = 500;
-    constexpr std::size_t kMostPoints = 20000;
-    constexpr std::size_t kLongestText = 2000;
-    std::erase_if(r.marks, [](const Mark& mark) {
-      const std::size_t least = mark.kind == Mark::Kind::Arrow || mark.framed() ? 2 : 1;
-      return mark.points.size() < least || mark.points.size() > kMostPoints || mark.text.size() > kLongestText ||
-          std::ranges::any_of(mark.points, [](const Point& p) { return !(std::abs(p.x) <= 2.0F && std::abs(p.y) <= 2.0F); });
-    });
-    r.marks.resize(std::min(r.marks.size(), kMostMarks));
-    for (Mark& mark : r.marks) {
-      mark.ink &= 0xFFFFFF;
-      mark.size = within(mark.size, 5e-4F, 0.5F, 0.005F);
-      mark.degrees = within(mark.degrees, -360.0F, 360.0F, 0.0F);
-    }
+    r.marks = cleanedMarks(std::move(r.marks));
     r.cw = within(r.cw, 1e-3F, 1.0F, 1.0F);
     r.ch = within(r.ch, 1e-3F, 1.0F, 1.0F);
     r.cx = within(r.cx, -0.5F, 0.5F, 0.0F);
