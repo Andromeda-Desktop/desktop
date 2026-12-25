@@ -41,7 +41,8 @@ void requireNameOwner(sdbus::IConnection& bus, std::string_view name);
 
 // requireNameOwner for the xdg-desktop-portal frontend. Every org.freedesktop.impl.portal.* method calls it first,
 // except: high-rate session methods (Notify*, Clipboard) check the session owner, which only the frontend can be;
-// Settings Read/ReadAll serve public values to apps that run without a frontend.
+// Settings Read/ReadAll serve public values to apps that run without a frontend; ScreenCast also serves our shell, and
+// Close serves whoever created the session or request.
 void requirePortalFrontend(sdbus::IConnection& bus);
 // Same check as requirePortalFrontend; returns the verified request sender generation.
 [[nodiscard]] std::string requirePortalFrontendOwner(sdbus::IConnection& bus);

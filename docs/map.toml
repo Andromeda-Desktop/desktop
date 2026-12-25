@@ -1441,7 +1441,7 @@ name = "portal: ScreenCast and Screenshot"
 keywords = ["portal", "xdg portal", "screencast portal", "screenshot portal", "screen share"]
 module = "shell"
 entry = ["portal/src/dbus/screencast.cpp", "portal/src/dbus/screenshot.cpp"]
-test = "tests/e2e/background_portal.sh"
+test = "portal/tests/shell_cast.sh"
 build = "shell"
 notes = "Not a just build module: build with cd portal && just build (justfile:10)."
 
