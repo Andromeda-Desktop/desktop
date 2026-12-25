@@ -8317,14 +8317,19 @@ static void live_blur_reads(
     struct blur_data own = data->blur_data;
     const struct blur_reads node_reads = blur_node_reads(blur, &own, data->scale);
     wlr_region_expand(&region, &region, node_reads.lens);
+    int kernel = node_reads.blur;
     if (blur->glass.on) {
       // Role glass bends its backdrop inside its own box only (apply_blur_region).
       struct wlr_box box = {.x = list[i].x - data->logical.x, .y = list[i].y - data->logical.y};
       scene_node_get_size(list[i].node, &box.width, &box.height);
       transform_output_box(&box, data);
       pixman_region32_intersect_rect(&region, &region, box.x, box.y, box.width, box.height);
+      // A probe's sample frame runs role glass's own kernel, also at a strength that leaves no blur.
+      const struct blur_data role = blur_data_role_glass_live(&own);
+      const int role_reach = blur_data_reach(&role);
+      kernel = role_reach > kernel ? role_reach : kernel;
     }
-    wlr_region_expand(&region, &region, node_reads.blur);
+    wlr_region_expand(&region, &region, kernel);
     pixman_region32_union(reads, reads, &region);
     pixman_region32_fini(&region);
   }
