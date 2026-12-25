@@ -366,9 +366,9 @@ namespace settings {
         {"shell.screenshot.remember_last_region", "screenshot-capture"},
         // Keyboard
         {"on_screen_keyboard.enabled", "on-screen-keyboard", true},
+        {"on_screen_keyboard.open", "on-screen-keyboard", true},
         {"on_screen_keyboard.design", "on-screen-keyboard", true},
         {"on_screen_keyboard.look", "on-screen-keyboard", true},
-        {"on_screen_keyboard.open", "on-screen-keyboard", true},
         // Privacy
         {"shell.password_style", "authentication"},
         {"location.auto_locate", "location", true},
