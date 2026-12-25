@@ -1,5 +1,4 @@
 #include "i18n/i18n.h"
-#include "render/scene/accessible.h"
 #include "time_pages.h"
 #include "time_parts.h"
 #include "time_words.h"
@@ -119,7 +118,6 @@ std::unique_ptr<Flex> TimePages::firstTimer(const TimeTimer& timer) {
       timerButton("x", tr("timer.stop"), true, [this, id = timer.id] { m_actions.stopTimer(id); })
   ));
   card->addChild(std::move(buttons));
-  card->setAccessible({.role = AccessibleRole::Group, .name = nameOf(timer) + ", " + whenOf(timer)});
   m_timersShown.push_back(shown);
   return card;
 }
