@@ -2177,7 +2177,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       .horizontalPadding = Tokens::spaceP4 * s,
       .onChange =
           [this](const std::string& value) {
-            kLog.debug("rename field {}", value);
+            kLog.debug("rename field {}", Private{value});
             if (m_rename.has_value()) {
               m_rename->text = value;
               m_rename->edited = true;
@@ -2788,7 +2788,7 @@ void FileBrowser::moveTabToWindow(std::size_t index) {
   if (tab.folder.empty()) {
     return; // Recents, the Trash: a window opens on a folder
   }
-  kLog.debug("tab to window {}", tab.folder.string());
+  kLog.debug("tab to window {}", Private{tab.folder.string()});
   closeTabAt(index);
   m_closedTabs.pop_back(); // it lives on in its window
   m_host.tabToWindow(tab);
@@ -3213,7 +3213,7 @@ void FileBrowser::navigate(HistoryEntry target, Motion motion, std::vector<std::
   m_typeAhead.reset();
   m_pendingMotion = motion;
   m_skeletonTimer.stop();
-  kLog.debug("location {}", m_listing.has_value() ? m_listingId : m_location.string());
+  kLog.debug("location {}", Private{m_listing.has_value() ? m_listingId : m_location.string()});
   attachModel();
   refreshSidebar();
   if (m_tabs.size() > 1 || m_tabsAlways) {
@@ -3658,7 +3658,7 @@ void FileBrowser::refreshRows() {
     m_selected = std::move(kept);
   }
   if (!m_filter.empty()) {
-    kLog.debug("filter \"{}\" shows {}", m_filter, m_rows.size());
+    kLog.debug("filter \"{}\" shows {}", Private{m_filter}, m_rows.size());
   }
   groupRows();
 
@@ -3824,7 +3824,7 @@ void FileBrowser::groupRows() {
       rows.push_back(m_rows[i]);
     }
     m_rows = std::move(rows);
-    kLog.debug("groups {}", log);
+    kLog.debug("groups {}", Private{log});
   }
   page.groups = std::move(groups);
 }
@@ -4957,7 +4957,7 @@ void FileBrowser::startMediaWorker() {
         m_media.clear();
       }
       for (auto& [path, text] : out) {
-        kLog.debug("media {} {}", fs::path(path).filename().string(), text.dimensions);
+        kLog.debug("media {} {}", Private{fs::path(path).filename().string()}, text.dimensions);
         m_mediaPending.erase(path);
         m_media.insert_or_assign(std::move(path), std::move(text));
       }
@@ -5127,7 +5127,7 @@ void FileBrowser::select(std::size_t index, std::uint32_t modifiers) {
     m_anchor = name;
   }
   setCursor(index, true);
-  kLog.debug("cursor {} selected {}", name, m_selected.size());
+  kLog.debug("cursor {} selected {}", Private{name}, m_selected.size());
   refreshChrome();
   notifyChanged();
 }
@@ -5186,7 +5186,8 @@ void FileBrowser::selectMatching(const std::vector<std::string>& names, bool exa
   if (first.has_value()) {
     setCursor(*first, true);
   }
-  kLog.debug("selected {} of {} in {}", m_selected.size(), names.size(), m_listing.has_value() ? m_listingId : m_location.string());
+  kLog.debug("selected {} of {} in {}", m_selected.size(), names.size(),
+             Private{m_listing.has_value() ? m_listingId : m_location.string()});
   refreshChrome();
   notifyChanged();
 }
@@ -5398,7 +5399,7 @@ void FileBrowser::setExpanded(std::size_t index, bool expanded) {
   if (expanded == m_expanded.contains(name)) {
     return;
   }
-  kLog.debug("{} {}", expanded ? "expand" : "collapse", name);
+  kLog.debug("{} {}", expanded ? "expand" : "collapse", Private{name});
   if (expanded) {
     Expansion e;
     e.model = FileModel::open(m_location / name, m_watcher);
@@ -6257,7 +6258,7 @@ found:
     m_lastDrop = target;
     kLog.debug("drop target {}", !target.has_value() ? std::string("none")
                                  : target->kind == DropTarget::Kind::Trash ? std::string("trash")
-                                 : target->kind == DropTarget::Kind::Place ? target->place
+                                 : target->kind == DropTarget::Kind::Place ? std::format("{}", Private{target->place})
                                  : target->kind == DropTarget::Kind::Pin
                                      ? std::format("pin {} {}", target->after ? "after" : "before", target->folder.string())
                                                          : target->folder.string());
@@ -6438,7 +6439,7 @@ void FileBrowser::startRename(std::size_t index, bool all) {
     m_host.focus(field.inputArea());
   }
   ui.stage->markLayoutDirty();
-  kLog.debug("rename {}", info.displayName());
+  kLog.debug("rename {}", Private{info.displayName()});
   if (m_host.invalidate) {
     m_host.invalidate();
   }

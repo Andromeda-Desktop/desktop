@@ -1,6 +1,6 @@
 default: check
 
-[doc('Quiet build of one module (compositor shell portal files player viewer editor calculator system link): one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
+[doc('Quiet build of one module (compositor shell portal files player viewer editor calculator time store system link): one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
 build module="" force="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -25,8 +25,10 @@ system:
     cd system && ../tools/build.sh cargo clippy --all-targets -- -D warnings
     cd system && ../tools/build.sh cargo test
     cd system && ../tools/build.sh cargo build
+    dbus-run-session -- system/tests/store_bus.py || [ $? = 77 ]
     system/tests/mock_bus.sh
     system/tests/sleep_report_bus.sh
+    system/tests/boot_report_bus.sh
 
 [doc('Quiet unit tests of one module, built first: failing tests with their first file:line error, then "N passed, M failed". Log in /tmp/andromeda-test. Reuses the last result when nothing changed; --force reruns. A test listed in tests/known-failing.tsv prints as known and does not fail the run. A failed run prints a baseline line: what differs from the last green commit of the module. No module: build all, then compositor and shell suites.')]
 test module="" filter="" force="":
