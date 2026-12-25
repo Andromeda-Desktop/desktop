@@ -366,6 +366,7 @@ if build_tests
     'blur-source-copy-failure',
     'blur-backdrop-damage',
     'blur-settle',
+    'blur-settle-covered',
     'blur-source-content',
     'planes-model',
     'corner-split',
