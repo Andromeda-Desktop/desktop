@@ -1531,7 +1531,7 @@ module = "shell"
 entry = ["apps/player/src", "apps/player/meson.build"]
 test = "tests/e2e/player_library.sh"
 build = "shell"
-notes = "Entry is a directory. Own meson tree (apps/player/meson.build)."
+notes = "Entry is a directory. Own meson tree (apps/player/meson.build). Without a sound server: tests/e2e/player_no_sound_server.sh."
 
 [[feature]]
 name = "apps: Viewer"

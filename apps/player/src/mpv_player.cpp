@@ -12,6 +12,9 @@
 #include <memory>
 #include <string_view>
 #include <vector>
+#if !defined(__APPLE__)
+#include "protocols/ipc_channel.h"
+#endif
 
 namespace {
   constexpr Logger kLog("mpv");
@@ -31,6 +34,28 @@ namespace {
 
   enum Observed : std::uint64_t { kPath = 1, kTitle, kDuration, kPosition, kPause, kIdle, kVideoTrack, kAlbumArt, kTracks, kQueuePos, kQueueCount, kWidth, kHeight, kVolume, kMute, kEof,
                                   kChapters, kOutputs, kOutput, kSpeed, kRepeat, kSeekable, kPartial, kCache };
+
+  // Whether mpv may start its PipeWire driver. Without a server the driver stops PipeWire's thread while that thread
+  // starts, and once in some hundred times the stop never returns (seen in PipeWire 1.6.2): the player freezes. The
+  // places are those of PipeWire's own client.
+  bool pipewireAnswers() {
+#if defined(__APPLE__)
+    return true; // mpv has no such driver here
+#else
+    const auto text = [](const char* name) {
+      const char* value = std::getenv(name);
+      return std::string(value != nullptr ? value : "");
+    };
+    const std::string remote = text("PIPEWIRE_REMOTE");
+    const std::string name = remote.empty() ? "pipewire-0" : remote;
+    const std::string own = text("PIPEWIRE_RUNTIME_DIR");
+    if (name.starts_with('/')) {
+      return ipc::unixPathListens(name);
+    }
+    const std::string dir = own.empty() ? text("XDG_RUNTIME_DIR") : own;
+    return (!dir.empty() && ipc::unixPathListens(dir + "/" + name)) || ipc::unixPathListens("/run/pipewire/" + name);
+#endif
+  }
 
   template <typename T, typename Read>
   std::vector<T> readList(const mpv_node* node, Read read) {
@@ -173,6 +198,10 @@ bool MpvPlayer::initialize() {
     if (const int err = m_lib->setOptionString(m_mpv, name, value); err < 0) {
       kLog.warn("mpv option {}={}: {}", name, value, m_lib->errorString(err));
     }
+  }
+  if (!pipewireAnswers()) {
+    kLog.info("no PipeWire server: sound goes to PulseAudio or ALSA");
+    m_lib->setOptionString(m_mpv, "ao", "pulse,alsa");
   }
   // Extra mpv options for power users and tests, "name=value,name=value" (e.g. ao=pcm,ao-pcm-file=/tmp/out.wav).
   if (const char* extra = std::getenv("ANDROMEDA_PLAYER_MPV_OPTIONS"); extra != nullptr) {
@@ -813,7 +842,12 @@ bool MpvPlayer::setPaused(bool paused) {
     // media playing. A pending handoff cannot offer an output picker. Start
     // monitoring once playback commits and keep it through subsequent loads.
     if (m_submittedMedia && !m_monitoringOutputs) {
-      m_monitoringOutputs = m_lib->observeProperty(m_mpv, kOutputs, "audio-device-list", MPV_FORMAT_NODE) >= 0;
+      // The probes try PipeWire whatever "ao" says.
+      if (pipewireAnswers()) {
+        m_monitoringOutputs = m_lib->observeProperty(m_mpv, kOutputs, "audio-device-list", MPV_FORMAT_NODE) >= 0;
+      } else {
+        m_state.outputs = {{.id = "auto", .description = "Autoselect device"}};
+      }
     }
   }
   return true;
