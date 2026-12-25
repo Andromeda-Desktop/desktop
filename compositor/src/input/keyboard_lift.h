@@ -27,6 +27,8 @@ namespace andromeda {
     void set(wlr_surface* surface, const wlr_box& area);
     // The focus or the cursor rectangle changed.
     void update();
+    // Its exclusive zone makes room for tiled and maximised windows only (Output::floatingArea()).
+    [[nodiscard]] const wlr_surface* surface() const { return m_surface; }
 
     [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Overlays; }
     // Each frame follows what no event reports here: a window moving, resizing, changing state, or the overview.
@@ -37,6 +39,8 @@ namespace andromeda {
   private:
     static int onTimer(void* data);
     void name(wlr_surface* surface);
+    // The named surface's zone counts differently, so its output arranges again.
+    static void rearrange(wlr_surface* surface);
     [[nodiscard]] std::optional<wlr_box> caseInLayout() const;
     [[nodiscard]] View* focusedWindow() const;
     void follow(View& target, const wlr_box& area);

@@ -666,7 +666,7 @@ namespace andromeda {
     Workspace* displacedWorkspaceDestination(
         const std::shared_ptr<const DisplacedWorkspace>& home, Output* preferred, Output* excluded = nullptr
     );
-    [[nodiscard]] wlr_box usableAreaAt(double lx, double ly) const;
+    [[nodiscard]] wlr_box usableAreaAt(double lx, double ly, bool floats) const;
     void updateOutputManagerConfig();
     // Change logical desktop membership through the same atomic transaction as
     // wlr-output-management. Unlike DPMS, this displaces and restores views.

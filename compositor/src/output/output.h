@@ -102,6 +102,8 @@ namespace andromeda {
     // Whether any of `box`, in layout coordinates, is on this output.
     [[nodiscard]] bool overlaps(const wlr_box& box) const;
     [[nodiscard]] wlr_box usableArea() const;
+    // The usable area as if the on-screen keyboard reserved nothing: floating windows keep their places in it.
+    [[nodiscard]] wlr_box floatingArea() const;
     [[nodiscard]] OutputZoom& zoom() { return m_zoom; }
     [[nodiscard]] const OutputZoom& zoom() const { return m_zoom; }
     [[nodiscard]] WorkspaceGroup* workspaceGroup() const { return m_workspaceGroup.get(); }
@@ -463,6 +465,8 @@ namespace andromeda {
     bool m_blurWasOn = false;
     std::unique_ptr<WorkspaceGroup> m_workspaceGroup;
     wlr_box m_localUsableArea{};
+    int m_keyboardZone = 0; // what the on-screen keyboard reserves at the bottom of the usable area
+    int m_arrangedKeyboardZone = 0;
     wlr_box m_arrangedUsableArea{};
     int m_arrangedLayoutX = 0;
     int m_arrangedLayoutY = 0;

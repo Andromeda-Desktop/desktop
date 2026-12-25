@@ -493,8 +493,9 @@ namespace andromeda {
     // The size a float episode lands on: the remembered floating size, else the
     // last size the client acked, was configured with, or was assigned.
     [[nodiscard]] std::array<int, 2> floatingRestoreSize() const;
-    // The home output's usable area.
+    // The home output's areas: where a float keeps its place, and what a maximized one fills.
     [[nodiscard]] wlr_box floatingUsableArea() const;
+    [[nodiscard]] wlr_box maximizedUsableArea() const;
     // `usable` less the margin a maximized tile keeps (struts, then gap and border), so the border stays on screen.
     // A client capped below that box by its maximum size keeps the capped size, centered in it. `titleBar` stands in
     // for titleBarHeight() before map, when the window's title bar mode and workspace are not set yet.
@@ -518,7 +519,8 @@ namespace andromeda {
     // The usable area an opening window is sized against: the target output's,
     // then its full layout box, then whatever sits under the cursor. A hotplug
     // race can leave an output with no usable area computed yet.
-    [[nodiscard]] wlr_box openingUsableArea(Output* targetOutput) const;
+    // `floats`: for a window that opens floating and not maximized.
+    [[nodiscard]] wlr_box openingUsableArea(Output* targetOutput, bool floats) const;
     // Record the floating position as a fraction of the current usable area,
     // so a cross-output move can land the window proportionally. No-op when tiled.
     void rememberFloatingPosition();
@@ -637,6 +639,7 @@ namespace andromeda {
 
     // Move the frame, and a lent shadow with it.
     void setScenePosition(int x, int y);
+    [[nodiscard]] wlr_box homeArea(bool floats) const;
     // Move the frame node by the part of the lift it does not carry yet; applyLift() presents the window there too.
     void moveLift();
     void applyLift();

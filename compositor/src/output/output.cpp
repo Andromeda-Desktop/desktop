@@ -10,6 +10,7 @@
 #include "core/scanout_keeper.h"
 #include "core/tracy.h"
 #include "input/cursor.h"
+#include "input/keyboard_lift.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "lock/session_lock.h"
@@ -443,6 +444,12 @@ namespace andromeda {
     const wlr_box box = layoutBox();
     area.x += box.x;
     area.y += box.y;
+    return area;
+  }
+
+  wlr_box Output::floatingArea() const {
+    wlr_box area = usableArea();
+    area.height += m_keyboardZone;
     return area;
   }
 
@@ -2133,7 +2140,13 @@ namespace andromeda {
         if (exclusive && layerSurface->statusSurface() != status) {
           continue;
         }
+        const wlr_box before = *usableArea;
         wlr_scene_layer_surface_v1_configure(layerSurface->scene(), fullArea, usableArea);
+        // A zone at the bottom edge leaves the area's top where it was.
+        const KeyboardLift* keyboard = m_server->keyboardLift();
+        if (keyboard != nullptr && surface->surface == keyboard->surface() && usableArea->y == before.y) {
+          m_keyboardZone += before.height - usableArea->height;
+        }
       }
     }
   }
@@ -2163,6 +2176,7 @@ namespace andromeda {
         ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM,
         ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND,
     };
+    m_keyboardZone = 0;
     for (uint32_t layer : kExclusiveOrder) {
       arrangeLayer(m_layerTrees[layer], &layerArea, &usableArea, true);
     }
@@ -2218,14 +2232,19 @@ namespace andromeda {
     if (layoutUsableArea.x != arranged.x
         || layoutUsableArea.y != arranged.y
         || layoutUsableArea.width != arranged.width
-        || layoutUsableArea.height != arranged.height) {
+        || layoutUsableArea.height != arranged.height
+        || m_keyboardZone != m_arrangedKeyboardZone) {
       m_arrangedUsableArea = layoutUsableArea;
+      m_arrangedKeyboardZone = m_keyboardZone;
       kLog.debug(
           "{} usable={}x{}+{}+{}", m_output->name, layoutUsableArea.width, layoutUsableArea.height, layoutUsableArea.x,
           layoutUsableArea.y
       );
       if (m_workspaceGroup != nullptr && m_workspaceGroup->active() != nullptr) {
         m_workspaceGroup->active()->markArrange(false);
+      }
+      if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+        scratchpad->refitMaximized();
       }
     }
   }

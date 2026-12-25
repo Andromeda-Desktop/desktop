@@ -261,7 +261,9 @@ namespace andromeda {
     // over the panels.
     wlr_box area{};
     if (const Output* output = currentOutput(); output != nullptr) {
-      area = scheduledFullscreen() ? fullscreenArea() : output->usableArea();
+      // Dialogs make room with a tiled or maximised window and keep their place with a floating one.
+      const bool makesRoom = tiled() || floatingMaximized();
+      area = scheduledFullscreen() ? fullscreenArea() : makesRoom ? output->usableArea() : output->floatingArea();
     }
     const int restX = layoutTargetX();
     const int restY = layoutTargetY();

@@ -330,7 +330,7 @@ namespace andromeda {
     }
     const Workspace* workspace = output->workspaceGroup()->active();
     const auto* layout = workspace != nullptr ? &workspace->layoutConfig() : nullptr;
-    std::optional<wlr_box> content = grab->view->floatingSnappedBox(*hit, output->usableArea(), layout);
+    std::optional<wlr_box> content = grab->view->floatingSnappedBox(*hit, output->floatingArea(), layout);
     if (!content || content->width <= 0 || content->height <= 0) {
       grab->snap.reset();
       grab->snapOutput = nullptr;

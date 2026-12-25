@@ -5,6 +5,7 @@
 #include "input/seat.h"
 #include "input/text_input.h"
 #include "layer/layer_surface.h"
+#include "output/output.h"
 #include "overview/overview.h"
 #include "server/server.h"
 #include "view/view.h"
@@ -25,7 +26,9 @@ namespace andromeda {
 
   void KeyboardLift::set(wlr_surface* surface, const wlr_box& area) {
     if (surface != m_surface) {
+      rearrange(m_surface);
       name(surface);
+      rearrange(m_surface);
     }
     m_case = area;
     update();
@@ -44,6 +47,13 @@ namespace andromeda {
     };
     m_unmap.connect(&surface->events.unmap, forget);
     m_destroy.connect(&surface->events.destroy, forget);
+  }
+
+  void KeyboardLift::rearrange(wlr_surface* surface) {
+    const LayerSurface* layer = surface != nullptr ? LayerSurface::fromSurface(surface) : nullptr;
+    if (Output* output = layer != nullptr ? layer->output() : nullptr) {
+      output->markDirty(Dirty::LayerArrange);
+    }
   }
 
   bool KeyboardLift::tickAnimations(double /*nowMsec*/) {
