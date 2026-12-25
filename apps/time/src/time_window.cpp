@@ -111,6 +111,10 @@ void TimeWindow::startup() {
   time_parts::takeBlue();
   m_data = std::make_unique<TimeData>(*bus(), m_watcher, state(), [this] { rebuild(); });
   m_alarms = std::make_unique<AlarmData>(*bus(), [this] { rebuild(); });
+  m_timers = std::make_unique<TimerData>(*bus(), [this] {
+    followTimers();
+    rebuild();
+  });
   m_pages = std::make_unique<TimePages>(
       *m_data,
       TimePages::Actions{
@@ -188,6 +192,11 @@ void TimeWindow::startup() {
                 }
               },
           .stopAlarm = [this](std::uint32_t id) { m_alarms->stop(id, alarmEnded({}, {})); },
+          .startTimer = [this](int minutes) { m_timers->start(std::chrono::minutes{minutes}); },
+          .holdTimer =
+              [this](std::uint32_t id, bool pause) { pause ? m_timers->pause(id) : m_timers->resume(id); },
+          .addMinute = [this](std::uint32_t id) { m_timers->addMinute(id); },
+          .stopTimer = [this](std::uint32_t id) { m_timers->stop(id); },
       }
   );
 
@@ -258,10 +267,17 @@ void TimeWindow::startup() {
        .run = [this] { go(Page::Alarms); }}
   );
   commands().add(
+      {.id = "go.timers",
+       .label = tr("timer.title"),
+       .group = "Go",
+       .shortcut = KeyChord{.sym = XKB_KEY_5, .modifiers = KeyMod::Ctrl},
+       .run = [this] { go(Page::Timers); }}
+  );
+  commands().add(
       {.id = "go.world",
        .label = tr("world.title"),
        .group = "Go",
-       .shortcut = KeyChord{.sym = XKB_KEY_5, .modifiers = KeyMod::Ctrl},
+       .shortcut = KeyChord{.sym = XKB_KEY_6, .modifiers = KeyMod::Ctrl},
        .run = [this] { go(Page::World); }}
   );
   commands().add(
@@ -309,6 +325,9 @@ AppWindow& TimeWindow::createWindow() {
     if (m_page == Page::Alarms) {
       return m_pages->alarms(*m_alarms, m_says, firstWeekday(), width, height, scale);
     }
+    if (m_page == Page::Timers) {
+      return m_pages->timers(*m_timers, width, height, scale);
+    }
     if (m_page == Page::Week) {
       return m_pages->week(m_day, m_says, firstWeekday(), width, height, scale);
     }
@@ -333,18 +352,24 @@ AppWindow& TimeWindow::createWindow() {
     if (const std::string place = m_pages->alarmPlace(); !place.empty()) {
       kLog.debug("alarm switch {}", place);
     }
+    if (const std::string places = m_pages->timerPlaces(); !places.empty()) {
+      kLog.debug("timer buttons at{}", places);
+    }
     if (m_field != nullptr && std::exchange(m_wantsFieldFocus, false)) {
       m_window->input().setFocus(m_field->inputArea());
     }
   });
   m_clock = std::make_unique<ShownTimer>();
   followClock();
+  m_second = std::make_unique<ShownTimer>();
+  followTimers();
   return window;
 }
 
 void TimeWindow::windowClosed(AppWindow& window) {
   if (&window == m_window) {
     m_clock.reset();
+    m_second.reset();
     m_window = nullptr;
     m_field = nullptr;
     m_sidebar = nullptr;
@@ -356,6 +381,11 @@ void TimeWindow::action(
 ) {
   if (name == "alarms") {
     showDay(m_day, Page::Alarms);
+    activate(activationToken);
+    return;
+  }
+  if (name == "timers") {
+    showDay(m_day, Page::Timers);
     activate(activationToken);
     return;
   }
@@ -390,6 +420,34 @@ void TimeWindow::followClock() {
       }
     });
   });
+}
+
+void TimeWindow::followTimers() {
+  if (m_window == nullptr || m_second == nullptr || m_timers == nullptr) {
+    return;
+  }
+  if (!m_timers->running()) {
+    m_second->stop();
+    return;
+  }
+  if (m_second->active()) {
+    return;
+  }
+  m_second->startRepeating(m_window->shownTimers(), std::chrono::seconds{1}, [this] {
+    m_pages->countTimers(*m_timers);
+    if (m_sidebar != nullptr) {
+      m_sidebar->setCount("timers", timerCount());
+    }
+    m_window->invalidate();
+  });
+}
+
+std::string TimeWindow::timerCount() const {
+  if (m_timers->timers().empty()) {
+    return {};
+  }
+  const TimeTimer& first = m_timers->timers().front();
+  return first.state == TimeTimer::State::Done ? tr("timer.done") : TimeTimer::text(first.leftAt(TimerData::boot()));
 }
 
 void TimeWindow::rebuild() {
@@ -471,6 +529,7 @@ std::unique_ptr<Node> TimeWindow::buildSidebar(float width, float height) {
                                                                    : now
                                         )
                                       : std::string()},
+           {.id = "timers", .symbol = "hourglass", .name = tr("timer.title"), .count = timerCount()},
            {.id = "world",
             .symbol = "world",
             .name = tr("world.title"),
@@ -479,6 +538,7 @@ std::unique_ptr<Node> TimeWindow::buildSidebar(float width, float height) {
           : m_page == Page::Week        ? "week"
           : m_page == Page::Month       ? "month"
           : m_page == Page::Alarms      ? "alarms"
+          : m_page == Page::Timers      ? "timers"
                                         : "world",
       .month = m_month,
       .today = today(),
@@ -489,14 +549,18 @@ std::unique_ptr<Node> TimeWindow::buildSidebar(float width, float height) {
             if (id == "today") {
               showDay(today());
             } else {
-              go(id == "week" ? Page::Week : id == "month" ? Page::Month : id == "alarms" ? Page::Alarms : Page::World);
+              go(id == "week"         ? Page::Week
+                     : id == "month"  ? Page::Month
+                     : id == "alarms" ? Page::Alarms
+                     : id == "timers" ? Page::Timers
+                                      : Page::World);
             }
           },
       .onCalendar = [this](const std::string& name) { m_data->setHidden(name, !m_data->hidden(name)); },
       .onCalendarMenu = [this](const std::string& name, float x, float y) { openCalendarMenu(name, x, y); },
       .onDay = [this](
                    local_days day
-               ) { showDay(day, m_page == Page::World || m_page == Page::Alarms ? Page::Today : m_page); },
+               ) { showDay(day, m_page == Page::World || m_page == Page::Alarms || m_page == Page::Timers ? Page::Today : m_page); },
       .onMonth =
           [this](std::chrono::year_month month) {
             m_month = month;

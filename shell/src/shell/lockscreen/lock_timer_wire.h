@@ -17,6 +17,9 @@ namespace lock_timer_wire {
   inline constexpr auto kProperty = "LockTimers";
   inline constexpr auto kStop = "StopTimer";
   inline constexpr auto kAddMinute = "AddTimerMinute";
+  inline constexpr auto kPause = "PauseTimer";
+  inline constexpr auto kResume = "ResumeTimer";
+  inline constexpr auto kStart = "StartTimer"; // ms and a name; answers its id, 0 when it set none
 
   [[nodiscard]] inline std::vector<Timer> encode(const std::vector<countdown::Item>& timers) {
     std::vector<Timer> out;
