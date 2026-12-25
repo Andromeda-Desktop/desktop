@@ -998,6 +998,94 @@ namespace {
     }
   }
 
+  // A strip of one colour shows nothing to recognise it by, and the page still has to be right.
+  void testPlainStrip() {
+    constexpr int W = 160;
+    constexpr int viewH = 200;
+    for (const PageKind kind : {PageKind::TextLight, PageKind::TextDark}) {
+      std::mt19937 rng(977);
+      const Canvas page = makePage(kind, W, 1400, rng);
+      const std::uint8_t* paper = page.rowPtr(0);
+      const std::array<std::array<std::uint8_t, 4>, 2> colours{
+          {{paper[0], paper[1], paper[2], 255}, {255, 255, 255, 255}}
+      };
+      for (int variant = 0; variant < 48; ++variant) {
+        const bool header = variant % 2 == 0;
+        const bool down = (variant / 2) % 2 == 0;
+        const auto colour = colours[static_cast<std::size_t>((variant / 4) % 2)];
+        const int barH = (variant / 8) % 2 == 0 ? 4 : 32;
+        const int step = std::array{7, 33, 97}[static_cast<std::size_t>(variant / 16)];
+        g_where = std::format(
+            "plain {} of {} rows, colour {}, scrolling {} by {}", header ? "header" : "footer", barH, colour[0],
+            down ? "down" : "up", step
+        );
+        const Canvas bar(W, barH, colour);
+        PageStitcher s;
+        const int start = down ? 0 : 1100;
+        int top = start;
+        (void)s.add(page.crop(top, viewH));
+        for (int i = 0; i < 10; ++i) {
+          top += down ? step : -step;
+          ScreencopyImage frame = page.crop(top, viewH);
+          const std::size_t at = header ? 0U : static_cast<std::size_t>(viewH - barH) * W * 4U;
+          std::memcpy(frame.rgba.data() + at, bar.rgba.data(), bar.rgba.size());
+          (void)s.add(frame);
+
+          // Where the strip is at the edge that new rows come in by, the page may end with it until later pictures
+          // show what it covered.
+          const bool farEdge = header != down;
+          if (farEdge && i < 9) {
+            continue;
+          }
+          const int from = down ? s.headRows() : start + viewH - s.footRows() - s.bodyRows();
+          const int first = farEdge && !down ? barH : 0;
+          const int end = s.bodyRows() - (farEdge && down ? barH : 0);
+          int wrong = 0;
+          for (int y = first; y < end; ++y) {
+            wrong += std::memcmp(s.row(s.headRows() + y).data(), page.rowPtr(from + y), W * 4UL) != 0 ? 1 : 0;
+          }
+          check(wrong == 0, std::format("{} body rows unlike the source after picture {}", wrong, i + 1));
+        }
+      }
+    }
+  }
+
+  // Errors of several joins add up over a long scroll, so what is bounded is what one half-pixel join adds.
+  void testHalfPixelDrift() {
+    g_where = "half-pixel drift";
+    constexpr int W = 128;
+    constexpr int viewH = 160;
+    int joins = 0;
+    for (unsigned seed = 1; seed <= 24; ++seed) {
+      std::mt19937 rng(seed * 2246822519U);
+      const Canvas page = makePage(PageKind::TextLight, W, viewH * 12, rng);
+      PageStitcher s;
+      (void)s.add(page.crop(0, viewH));
+      int halves = 0;   // the true scroll distance in half rows
+      double off = 0.0; // the page's height less the source rows it stands for
+      while (true) {
+        halves += std::uniform_int_distribution<int>(1, viewH)(rng);
+        const double top = halves / 2.0;
+        if (top + viewH + 1 >= page.height) {
+          break;
+        }
+        const Outcome o = s.add(halves % 2 != 0 ? cropHalfPixel(page, top, viewH) : page.crop(halves / 2, viewH));
+        if (std::holds_alternative<Grew>(o)) {
+          const double now = s.height() - (top + viewH);
+          check(
+              std::abs(now - off) <= 0.5,
+              std::format("seed {}: the join at {} moves the page end by {} rows", seed, top, now - off)
+          );
+          off = now;
+          ++joins;
+        } else if (!std::holds_alternative<Same>(o)) {
+          break;
+        }
+      }
+    }
+    check(joins >= 500, std::format("only {} joins", joins));
+  }
+
   // A stitcher that always answers Lost passes every safety check, so steady scrolling has to get through.
   void testJoinRate() {
     const std::array<std::pair<PageKind, std::string_view>, 5> kinds{{
@@ -1189,6 +1277,8 @@ int main(int argc, char** argv) {
   testEqualTableWithCursor();
   testNearCopyAndChangeInPlace();
   testLateBars();
+  testPlainStrip();
+  testHalfPixelDrift();
   testJoinRate();
   testEndMidStepWindowCloseAndOtherSizes();
   testFastScrollAndRecovery();

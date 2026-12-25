@@ -1273,6 +1273,7 @@ namespace page_stitcher {
         }
         ++run;
       }
+      (top ? m_stayTop : m_stayBottom) = run;
       if (run == viewRows / 2) {
         continue; // at rest: what is known stays
       }
@@ -1341,13 +1342,16 @@ namespace page_stitcher {
     m_footRows += footMoved;
 
     // A run of rows unlike the page's at an edge of the view may lie under something that just showed up there, so
-    // the page keeps the rows it has there. Plain rows and rows new to the page do not end the run.
+    // the page keeps the rows it has there. Plain rows, rows new to the page and rows in doubt do not end the run.
     const auto onPage = [&](int y) { return top + y >= 0 && top + y < bodyRows; };
+    m_doubtStart = std::min(m_stayTop, m_addedStart + m_doubtStart);
+    m_doubtEnd = std::min(m_stayBottom, m_addedEnd + m_doubtEnd);
+    const auto doubted = [&](int y) { return top + y < m_doubtStart || top + y >= bodyRows - m_doubtEnd; };
     const auto source = [&](int y) { return static_cast<std::size_t>(firstRow + y); };
     const auto held = [&](int edge, int step) {
       int count = 0;
       for (int i = 0, y = edge; i + 1 < rows; ++i, y += step) {
-        if (!onPage(y)) {
+        if (!onPage(y) || doubted(y)) {
           continue;
         }
         const std::uint64_t hash = picture.signatures[source(y)].hash;
@@ -1358,6 +1362,13 @@ namespace page_stitcher {
         } else if (hash != picture.signatures[source(y + step)].hash) {
           break;
         }
+      }
+      // A plain strip is kept off as a whole: a tolerant match explains its rows next to the page's blank ones.
+      while (count > 0
+             && count < rows
+             && picture.signatures[source(edge + count * step)].hash
+                 == picture.signatures[source(edge + (count - 1) * step)].hash) {
+        ++count;
       }
       return count;
     };
@@ -1493,6 +1504,8 @@ namespace page_stitcher {
           && !std::holds_alternative<Same>(outcome)) {
         m_addedStart = 0;
         m_addedEnd = 0;
+        m_doubtStart = 0;
+        m_doubtEnd = 0;
       }
     }
     m_previous = std::move(picture.signatures);

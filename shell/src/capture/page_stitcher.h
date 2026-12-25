@@ -137,6 +137,12 @@ namespace page_stitcher {
     // Body rows that the last placed picture added at the ends.
     int m_addedStart = 0;
     int m_addedEnd = 0;
+    // View rows at the ends that are as the picture before showed them.
+    int m_stayTop = 0;
+    int m_stayBottom = 0;
+    // Body rows at the ends that pictures added from rows that have stayed in place since.
+    int m_doubtStart = 0;
+    int m_doubtEnd = 0;
 
     std::vector<std::uint8_t> m_head;
     std::vector<std::uint8_t> m_foot;
