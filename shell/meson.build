@@ -1688,6 +1688,20 @@ if build_tests
   )
   test('capture_session', capture_session_test_exe)
 
+  recording_state_test_exe = executable('recording_state_test',
+    sources: files('tests/recording_state_test.cpp', 'src/capture/recording_state.cpp'),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false'],
+  )
+  test('recording_state', recording_state_test_exe)
+
+  recording_timeline_test_exe = executable('recording_timeline_test',
+    sources: files('tests/recording_timeline_test.cpp', 'src/capture/recording_timeline.cpp'),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false'],
+  )
+  test('recording_timeline', recording_timeline_test_exe)
+
   png_encoder_test_exe = executable('png_encoder_test',
     sources: files('tests/png_encoder_test.cpp'),
     dependencies: desk_ui_dep,
