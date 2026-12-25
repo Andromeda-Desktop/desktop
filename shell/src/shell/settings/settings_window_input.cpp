@@ -93,7 +93,7 @@ void SettingsWindow::addGesturesContent(settings::SettingsControlFactory& factor
           && std::ranges::contains(m_compositorSettings->devices(), InputDeviceKind::Touchpad, &InputDevice::kind));
   bool workspacesHorizontal = false;
   if (m_platform != nullptr && compositors::isAndromeda()) {
-    const auto outputs = m_platform->andromedaRuntime().requestCommand("outputs");
+    const auto outputs = m_platform->andromedaRuntime().commandResult("outputs");
     if (outputs && outputs->is_array()) {
       workspacesHorizontal = std::ranges::any_of(*outputs, [](const auto& output) {
         const auto axis = output.find("workspace_axis");
