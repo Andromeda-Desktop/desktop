@@ -45,6 +45,7 @@
 #include <linux/input-event-codes.h>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <unordered_set>
 #include <wayland-client-core.h>
 #include <wayland-client-protocol.h>
@@ -619,7 +620,7 @@ namespace {
     TaskbarWidget* dock = dockIn(*it);
     const float scale = instance.barConfig.scale;
     const float spacing = static_cast<float>(instance.barConfig.widgetSpacing);
-    const auto extent = [&](const std::vector<std::unique_ptr<Widget>>& widgets, const Widget* skip) {
+    const auto extent = [&](std::span<const std::unique_ptr<Widget>> widgets, const Widget* skip) {
       float total = 0.0F;
       const Widget* before = nullptr;
       for (const auto& widget : widgets) {
@@ -632,7 +633,14 @@ namespace {
       }
       return total;
     };
-    const float middle = std::max(Tokens::componentIslandCenterRestWidth * scale, extent(instance.centerWidgets, nullptr));
+    // The clock stands in the middle, and the pill before it can be wider than the one after it: its own half counts.
+    float center = extent(instance.centerWidgets, nullptr);
+    if (const Node* clock = clockRoomOf(instance); clock != nullptr) {
+      const auto last = std::ranges::find(instance.centerWidgets, clock, [](const auto& widget) -> const Node* { return widget->root(); });
+      const std::span before(instance.centerWidgets.begin(), std::next(last));
+      center = 2.0F * extent(before, nullptr) - clock->width();
+    }
+    const float middle = std::max(Tokens::componentIslandCenterRestWidth * scale, center);
     const float room = (barAreaW - middle) * 0.5F - Tokens::componentIslandGap * scale - padding
         - extent(instance.startWidgets, dock);
     dock->setStripRoom(std::max(1.0F, room - dock->endRoom()));
