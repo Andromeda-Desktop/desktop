@@ -1049,6 +1049,13 @@ ANDROMEDA_TEST(overviewInvalidationExcludesIrrelevantRuntimeEffects) {
   CHECK(hotCornerEffects.overview == ConfigEffects::Overview::None);
   CHECK(!hotCornerEffects.invalidatesOverview());
   CHECK(ConfigChange::between(before, hotCornerChanged).hotCorners);
+
+  Config gestureChanged;
+  gestureChanged.gestures.threeVertical.use = andromeda::GestureUse::Overview;
+  const ConfigEffects gestureEffects = ConfigEffects::between(before, gestureChanged);
+  CHECK(gestureEffects.input);
+  CHECK(!gestureEffects.invalidatesOverview());
+  CHECK(ConfigChange::between(before, gestureChanged).gestures);
 }
 
 ANDROMEDA_TEST(aFailedReloadResultCarriesNoChangesOrEffects) {
@@ -1114,6 +1121,14 @@ ANDROMEDA_TEST(effectActionRootsAreUniqueAcrossKeybindsAndCorners) {
   config.hotCorners.corners[0].enabled = true;
   config.hotCorners.corners[0].action = config.keybinds.front();
   CHECK(andromeda::configuredEffectActionRoots(config) == std::vector<std::string>({"alpha", "zebra"}));
+
+  // A gesture's action counts only while the gesture runs actions.
+  andromeda::Keybind swiped;
+  CHECK(andromeda::parseAction("effect-window-set:swiped", swiped));
+  config.gestures.fourPinch.actions[0] = swiped;
+  CHECK(andromeda::configuredEffectActionRoots(config) == std::vector<std::string>({"alpha", "zebra"}));
+  config.gestures.fourPinch.use = andromeda::GestureUse::Actions;
+  CHECK(andromeda::configuredEffectActionRoots(config) == std::vector<std::string>({"alpha", "swiped", "zebra"}));
 }
 
 ANDROMEDA_TEST(titleBarGeometryReloadRearrangesWorkspaces) {

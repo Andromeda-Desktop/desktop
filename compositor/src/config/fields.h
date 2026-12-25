@@ -136,6 +136,7 @@ namespace andromeda {
   [[nodiscard]] registry::Field<Config> appearanceTable();
   [[nodiscard]] registry::Field<Config> overviewTable();
   [[nodiscard]] registry::Field<Config> hotCornersTable();
+  [[nodiscard]] registry::Field<Config> gesturesTable();
   [[nodiscard]] registry::Field<Config> screenCornersTable();
   [[nodiscard]] registry::Field<Config> generalTable();
   [[nodiscard]] registry::Field<Config> environmentTable();

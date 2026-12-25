@@ -32,6 +32,10 @@ namespace andromeda {
     constexpr double kOverviewDistancePx = 300.0;
     // Pinch travel per unit of scale: pinching in to 0.6 opens the overview fully, as a 300 px swipe does.
     constexpr double kPinchDistancePx = kOverviewDistancePx / 0.4;
+    // The same for a pinch that runs actions: closing to 0.8 is the travel of their first run.
+    constexpr double kPinchActionPx = 300.0;
+    // Pinch travel that tells a pinch from a swipe whose fingers spread a little.
+    constexpr double kPinchDecidePx = 60.0;
     // Finger travel before a 4-finger gesture moves the overview at all; less is a resting hand, not a request.
     constexpr double kOverviewDeadZonePx = 12.0;
     // Finger travel before the window switcher opens, then per selection step; less is a resting hand.
@@ -237,7 +241,11 @@ namespace andromeda {
     case State::AppSwitch:
       finishAppSwitch(true);
       break;
+    case State::PinchOrSwipe:
     case State::Pending:
+      dropPending();
+      break;
+    case State::Actions:
     case State::Idle:
       m_state = State::Idle;
       break;
@@ -381,11 +389,101 @@ namespace andromeda {
     case State::AppSwitch:
       finishAppSwitch(true);
       break;
-    case State::Forward:
+    case State::PinchOrSwipe:
     case State::Pending:
+      dropPending();
+      break;
+    case State::Forward:
+    case State::Actions:
     case State::Idle:
       m_state = State::Idle;
       break;
+    }
+  }
+
+  // ===== Which use a gesture has =====
+
+  GestureUse Gestures::useOf(bool horizontal) const {
+    const Output* output = m_server->outputFromWlr(m_server->preferredOutput());
+    const WorkspaceGroup* group = output != nullptr ? output->workspaceGroup() : nullptr;
+    const GestureUse use = swipeUse(
+        config().gestures, m_fingers, horizontal,
+        group != nullptr && group->workspaceAxis() == WorkspaceAxis::Horizontal
+    );
+    return use == GestureUse::Overview && m_server->overview() == nullptr ? GestureUse::None : use;
+  }
+
+  bool Gestures::beginSwipe(const wlr_pointer_swipe_begin_event& event) {
+    Overview* overview = m_server->overview();
+    m_fingers = event.fingers;
+    m_overviewLanded = false;
+    m_overviewWasOpen = overview != nullptr && overview->active();
+    const GestureUse sideways = useOf(true);
+    const GestureUse upright = useOf(false);
+    if (sideways == GestureUse::None && upright == GestureUse::None) {
+      return false;
+    }
+    m_naturalScrollDirection = touchpadGestureDirection(event.pointer);
+    m_accumX = 0;
+    m_accumY = 0;
+    if (upright == GestureUse::Overview) {
+      overview->cancelNavigation();
+      catchOverview(event.time_msec);
+      if (sideways == GestureUse::None) {
+        m_state = State::Overview;
+        return true;
+      }
+      m_overviewLanded = true;
+    } else if (m_overviewWasOpen && sideways != GestureUse::Actions && upright != GestureUse::Actions) {
+      beginOverviewSelect(event.pointer);
+      return true;
+    }
+    // Axis lock chooses between the two uses.
+    m_state = State::Pending;
+    m_output = nullptr;
+    return true;
+  }
+
+  void Gestures::catchOverview(uint32_t timeMsec) {
+    m_overviewBase = m_server->overview()->gestureGrab(&m_overviewHeading, &m_overviewCaught);
+    m_overviewTracker.reset();
+    m_overviewArmed = false;
+    m_deadAlong = 0.0;
+    m_deadAcross = 0.0;
+    m_overviewBeginMsec = timeMsec;
+  }
+
+  void Gestures::beginOverviewSelect(wlr_pointer* pointer) {
+    const wlr_cursor* cursor = m_server->cursor()->wlr();
+    m_server->overview()->beginNavigation(pointer, NavigationSource::Swipe, cursor->x, cursor->y);
+    m_state = State::OverviewSelect;
+    m_output = nullptr;
+  }
+
+  // A swipe that ends or is cancelled before its axis was known, or that turned out not to move the overview, lets go
+  // of an overview its landing stopped.
+  void Gestures::dropPending() {
+    m_state = State::Idle;
+    if (std::exchange(m_overviewLanded, false)) {
+      resumeCaughtOverview(m_overviewCaught, m_overviewHeading);
+    }
+  }
+
+  void Gestures::beginActions(const Config::Gesture& gesture) {
+    m_actions = gesture.actions;
+    m_actionTravel.reset(gesture.repeat);
+    m_state = State::Actions;
+  }
+
+  void Gestures::updateActions(double travel) {
+    const int runs = m_actionTravel.push(travel);
+    const std::optional<Keybind>& action = m_actions[runs > 0 ? 1 : 0];
+    if (!action) {
+      return;
+    }
+    const Keybind bind = *action;
+    for (int run = 0; run < std::abs(runs); ++run) {
+      (void)m_server->executeKeybindAction(bind, KeybindSource::Input);
     }
   }
 
@@ -425,37 +523,7 @@ namespace andromeda {
       scheduleTrackerFrames();
       return;
     }
-    Overview* overview = m_server->overview();
-    if (event->fingers == 4 && overview != nullptr) {
-      overview->cancelNavigation();
-      m_state = State::Overview;
-      m_accumX = 0;
-      m_accumY = 0;
-      // Fingers that land catch a running open or close where it is drawn (niri, GNOME).
-      m_overviewBase = overview->gestureGrab(&m_overviewHeading, &m_overviewCaught);
-      m_overviewTracker.reset();
-      m_overviewArmed = false;
-      m_deadAlong = 0.0;
-      m_deadAcross = 0.0;
-      m_overviewBeginMsec = event->time_msec;
-      return;
-    }
-    if (event->fingers == 3) {
-      m_naturalScrollDirection = touchpadGestureDirection(event->pointer);
-      if (overview != nullptr && overview->active()) {
-        const wlr_cursor* cursor = m_server->cursor()->wlr();
-        overview->beginNavigation(event->pointer, NavigationSource::Swipe, cursor->x, cursor->y);
-        m_state = State::OverviewSelect;
-        m_accumX = 0;
-        m_accumY = 0;
-        m_output = nullptr;
-        return;
-      }
-      // Outside overview, axis lock chooses strip scrolling or workspace switching.
-      m_state = State::Pending;
-      m_accumX = 0;
-      m_accumY = 0;
-      m_output = nullptr;
+    if ((event->fingers == 3 || event->fingers == 4) && beginSwipe(*event)) {
       return;
     }
     m_state = State::Forward;
@@ -475,20 +543,25 @@ namespace andromeda {
       return;
     }
 
-    switch (m_state) {
-    case State::Tracker:
+    if (m_state == State::Tracker) {
       m_server->dskSurfaces()->updateSwipe(event->dx, event->dy, event->time_msec);
       scheduleTrackerFrames();
       return;
-    case State::Forward:
+    }
+    if (m_state == State::Forward) {
       wlr_pointer_gestures_v1_send_swipe_update(
           m_server->pointerGestures(), m_server->seat()->wlr(), event->time_msec, event->dx, event->dy
       );
       return;
+    }
+    followSwipe(event->pointer, event->dx, event->dy, event->time_msec);
+  }
 
+  void Gestures::followSwipe(wlr_pointer* pointer, double dx, double dy, uint32_t timeMsec) {
+    switch (m_state) {
     case State::Pending: {
-      m_accumX += event->dx;
-      m_accumY += event->dy;
+      m_accumX += dx;
+      m_accumY += dy;
       const double maxAccum = std::max(std::abs(m_accumX), std::abs(m_accumY));
       if (maxAccum < GesturePhysics::axisLock()) {
         return; // Not enough travel to decide axis.
@@ -497,49 +570,69 @@ namespace andromeda {
       wlr_output* wlrOut = m_server->preferredOutput();
       Output* out = m_server->outputFromWlr(wlrOut);
       if (out == nullptr || out->workspaceGroup() == nullptr) {
-        m_state = State::Idle;
+        dropPending();
         return;
       }
       m_output = out;
-      m_workspaceAxis = out->workspaceGroup()->workspaceAxis();
       // Ties resolve to the vertical component, as they always have.
       const bool horizontalTravel = std::abs(m_accumX) > std::abs(m_accumY);
-      const bool alongWorkspaceAxis = horizontalTravel == (m_workspaceAxis == WorkspaceAxis::Horizontal);
+      m_travelHorizontal = horizontalTravel;
+      const GestureUse use = useOf(horizontalTravel);
 
+      if (use == GestureUse::Overview) {
+        if (!std::exchange(m_overviewLanded, false)) {
+          // A reload changed the use under the fingers.
+          m_state = State::Idle;
+          return;
+        }
+        m_state = State::Overview;
+        overviewTravel(-m_accumY, m_accumX, timeMsec);
+        return;
+      }
+      dropPending();
+      if (use == GestureUse::Actions) {
+        const Config::Gestures& gestures = config().gestures;
+        beginActions(
+            m_fingers == 4 ? (horizontalTravel ? gestures.fourHorizontal : gestures.fourVertical)
+                           : (horizontalTravel ? gestures.threeHorizontal : gestures.threeVertical)
+        );
+        updateActions(horizontalTravel ? m_accumX : m_accumY);
+        return;
+      }
       if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-        // Overview opened after this swipe began. Do not start a desktop slide
-        // behind it; the next gesture will take ownership of its navigation.
-        m_state = State::Idle;
+        // No desktop slide behind the overview: the swipe moves its selection. One that opened under the fingers
+        // leaves that to the next swipe.
+        if (use != GestureUse::None && m_overviewWasOpen && overview->interactive()) {
+          beginOverviewSelect(pointer);
+          overview->updateNavigation(
+              -m_accumX * m_naturalScrollDirection, -m_accumY * m_naturalScrollDirection, timeMsec
+          );
+        }
+        return;
+      }
+      if (use == GestureUse::None) {
         return;
       }
 
-      if (!alongWorkspaceAxis) {
-        // Perpendicular to the workspace axis is the strip axis: scroll it.
+      if (use == GestureUse::Windows) {
         Workspace* ws = out->workspaceGroup()->active();
         ScrollingLayout* scrolling = ws != nullptr ? ws->scrollingLayout() : nullptr;
         if (ws != nullptr && scrolling == nullptr) {
           // No strip to scroll (floating, dwindle, master): the swipe switches apps, as on Windows.
           const bool vertical = !horizontalTravel;
-          if (!beginAppSwitch(vertical, vertical ? m_accumY : m_accumX)) {
-            m_state = State::Idle;
-          }
+          (void)beginAppSwitch(vertical, vertical ? m_accumY : m_accumX);
           return;
         }
         if (scrolling == nullptr || scrolling->columns().empty()) {
-          m_state = State::Idle;
           return;
         }
         const double scale =
             static_cast<double>(ws->scrollViewportExtent()) / kSwipeViewportPx * m_naturalScrollDirection;
-        if (!beginScroll(ws, scale, ScrollSource::Swipe)) {
-          m_state = State::Idle;
-        }
+        (void)beginScroll(ws, scale, ScrollSource::Swipe);
       } else {
-        // Travel along the workspace axis switches workspaces.
         WorkspaceGroup* group = out->workspaceGroup();
         const size_t idx = group->active()->index();
         if (!group->slideBegin(idx > 0, idx + 1 < group->workspaceCount())) {
-          m_state = State::Idle;
           return;
         }
         m_switchGroup = group;
@@ -557,7 +650,7 @@ namespace andromeda {
         m_state = State::Switch;
         // The travel that decided the axis is this gesture's first reading, so the slide moves with the fingers from
         // the frame the lock happens instead of after it.
-        updateSwitch(m_workspaceAxis == WorkspaceAxis::Horizontal ? event->dx : event->dy, event->time_msec);
+        updateSwitch(m_travelHorizontal ? dx : dy, timeMsec);
       }
       return;
     }
@@ -565,7 +658,7 @@ namespace andromeda {
     case State::Scroll: {
       // Natural: fingers move against the strip axis → content follows them. Past either
       // edge the strip is rubber-banded; the release resolves the overscroll.
-      updateScroll(m_scrollVertical ? event->dy : event->dx, event->time_msec);
+      updateScroll(m_travelHorizontal ? dx : dy, timeMsec);
       return;
     }
 
@@ -582,7 +675,7 @@ namespace andromeda {
         m_state = State::Idle;
         return;
       }
-      updateSwitch(m_workspaceAxis == WorkspaceAxis::Horizontal ? event->dx : event->dy, event->time_msec);
+      updateSwitch(m_travelHorizontal ? dx : dy, timeMsec);
       return;
     }
 
@@ -596,9 +689,7 @@ namespace andromeda {
         m_state = State::Idle;
         return;
       }
-      overview->updateNavigation(
-          -event->dx * m_naturalScrollDirection, -event->dy * m_naturalScrollDirection, event->time_msec
-      );
+      overview->updateNavigation(-dx * m_naturalScrollDirection, -dy * m_naturalScrollDirection, timeMsec);
       return;
     }
 
@@ -609,7 +700,7 @@ namespace andromeda {
         return;
       }
       // Swipe up opens, swipe down closes; base is where the gesture started.
-      overviewTravel(-event->dy, event->dx, event->time_msec);
+      overviewTravel(-dy, dx, timeMsec);
       return;
     }
 
@@ -618,9 +709,16 @@ namespace andromeda {
         finishAppSwitch(true);
         return;
       }
-      updateAppSwitch(m_appSwitchVertical ? event->dy : event->dx);
+      updateAppSwitch(m_appSwitchVertical ? dy : dx);
       return;
 
+    case State::Actions:
+      updateActions(m_travelHorizontal ? dx : dy);
+      return;
+
+    case State::PinchOrSwipe:
+    case State::Tracker:
+    case State::Forward:
     case State::Idle:
       return;
     }
@@ -686,45 +784,56 @@ namespace andromeda {
       return;
     }
 
-    switch (m_state) {
-    case State::Tracker:
+    if (m_state == State::Tracker) {
       m_server->dskSurfaces()->endSwipe(event->time_msec);
       m_state = State::Idle;
       scheduleTrackerFrames();
       return;
-    case State::Forward:
+    }
+    if (m_state == State::Forward) {
       wlr_pointer_gestures_v1_send_swipe_end(
           m_server->pointerGestures(), m_server->seat()->wlr(), event->time_msec, event->cancelled
       );
       m_state = State::Idle;
       return;
+    }
+    endSwipe(event->cancelled, event->time_msec);
+  }
 
+  void Gestures::endSwipe(bool cancelled, uint32_t timeMsec) {
+    switch (m_state) {
+    case State::PinchOrSwipe:
     case State::Pending:
+      dropPending();
+      return;
+    case State::Actions:
       m_state = State::Idle;
       return;
     case State::OverviewSelect:
       if (Overview* overview = m_server->overview()) {
-        overview->endNavigation(event->cancelled, event->time_msec, NavigationSource::Swipe);
+        overview->endNavigation(cancelled, timeMsec, NavigationSource::Swipe);
       }
       m_state = State::Idle;
       return;
 
     case State::Scroll:
-      finishScroll(event->cancelled, event->time_msec);
+      finishScroll(cancelled, timeMsec);
       return;
 
     case State::Switch:
-      finishSwitch(event->cancelled, event->time_msec);
+      finishSwitch(cancelled, timeMsec);
       return;
 
     case State::Overview:
-      finishOverview(event->cancelled, event->time_msec);
+      finishOverview(cancelled, timeMsec);
       return;
 
     case State::AppSwitch:
-      finishAppSwitch(event->cancelled);
+      finishAppSwitch(cancelled);
       return;
 
+    case State::Tracker:
+    case State::Forward:
     case State::Idle:
       return;
     }
@@ -950,7 +1059,7 @@ namespace andromeda {
     m_state = State::Idle;
   }
 
-  // ===== Pinch handlers (forward unconditionally) =====
+  // ===== Pinch handlers =====
 
   void Gestures::handlePinchBegin(void* data) {
     auto* event = static_cast<wlr_pointer_pinch_begin_event*>(data);
@@ -970,25 +1079,86 @@ namespace andromeda {
       scheduleTrackerFrames();
       return;
     }
-    // Four fingers pinching in open the overview (docs/gestures-minimize.md G3); two-finger pinches stay with apps.
-    if (Overview* overview = m_server->overview(); event->fingers == 4 && overview != nullptr && m_state == State::Idle) {
-      overview->cancelNavigation();
-      m_state = State::Overview;
-      m_overviewPinch = true;
-      m_pinchScale = 1.0;
-      // Fingers that land catch a running open or close where it is drawn (niri, GNOME).
-      m_overviewBase = overview->gestureGrab(&m_overviewHeading, &m_overviewCaught);
-      m_overviewTracker.reset();
-      m_overviewArmed = false;
-      m_deadAlong = 0.0;
-      m_deadAcross = 0.0;
-      m_overviewBeginMsec = event->time_msec;
+    if (event->fingers == 4 && m_state == State::Idle && beginPinch(*event)) {
       return;
     }
     m_clientPinch = true;
     wlr_pointer_gestures_v1_send_pinch_begin(
         m_server->pointerGestures(), m_server->seat()->wlr(), event->time_msec, event->fingers
     );
+  }
+
+  // Four fingers closing or opening; two- and three-finger pinches stay with apps. False when no four-finger gesture
+  // has a use.
+  bool Gestures::beginPinch(const wlr_pointer_pinch_begin_event& event) {
+    Overview* overview = m_server->overview();
+    m_fingers = event.fingers;
+    m_pinchSwipe = false;
+    m_actionPinch = false;
+    m_overviewLanded = false;
+    m_overviewWasOpen = overview != nullptr && overview->active();
+    const GestureUse sideways = useOf(true);
+    const GestureUse upright = useOf(false);
+    const GestureUse pinch = pinchOf();
+    if (sideways == GestureUse::None && upright == GestureUse::None && pinch == GestureUse::None) {
+      return false;
+    }
+    m_naturalScrollDirection = touchpadGestureDirection(event.pointer);
+    m_accumX = 0;
+    m_accumY = 0;
+    m_pinchScale = 1.0;
+    m_output = nullptr;
+    if (pinch == GestureUse::Overview || upright == GestureUse::Overview) {
+      overview->cancelNavigation();
+      catchOverview(event.time_msec);
+      if (pinch == upright && sideways == GestureUse::None) {
+        // Whether the hand closes or moves up, it means the overview.
+        m_state = State::Overview;
+        m_overviewPinch = true;
+        return true;
+      }
+      m_overviewLanded = true;
+    }
+    m_state = State::PinchOrSwipe;
+    return true;
+  }
+
+  GestureUse Gestures::pinchOf() const {
+    const GestureUse use = pinchUse(config().gestures);
+    return use == GestureUse::Overview && m_server->overview() == nullptr ? GestureUse::None : use;
+  }
+
+  // libinput reports a 4-finger swipe as a pinch when the fingers spread a little, so the larger of the two travels
+  // says which one the hand means.
+  void Gestures::decidePinch(const wlr_pointer_pinch_update_event& event) {
+    m_accumX += event.dx;
+    m_accumY += event.dy;
+    const double closing = (1.0 - event.scale) * kPinchDistancePx;
+    const double moving = std::max(std::abs(m_accumX), std::abs(m_accumY));
+    if (moving >= 2.0 * GesturePhysics::axisLock() && moving > std::abs(closing)) {
+      m_pinchSwipe = true;
+      m_state = State::Pending;
+      followSwipe(event.pointer, 0.0, 0.0, event.time_msec);
+      return;
+    }
+    if (std::abs(closing) < kPinchDecidePx || std::abs(closing) <= moving) {
+      return;
+    }
+    const GestureUse use = pinchOf();
+    if (use == GestureUse::Overview && std::exchange(m_overviewLanded, false)) {
+      m_state = State::Overview;
+      m_overviewPinch = true;
+      m_pinchScale = event.scale;
+      overviewTravel(closing, 0.0, event.time_msec);
+      return;
+    }
+    dropPending();
+    if (use == GestureUse::Actions) {
+      m_actionPinch = true;
+      beginActions(config().gestures.fourPinch);
+      m_pinchScale = event.scale;
+      updateActions((event.scale - 1.0) * kPinchActionPx);
+    }
   }
 
   void Gestures::handlePinchUpdate(void* data) {
@@ -1002,6 +1172,21 @@ namespace andromeda {
       scheduleTrackerFrames();
       return;
     }
+    if (m_pinchSwipe) {
+      followSwipe(event->pointer, event->dx, event->dy, event->time_msec);
+      return;
+    }
+    if (m_state == State::PinchOrSwipe) {
+      decidePinch(*event);
+      return;
+    }
+    if (m_actionPinch) {
+      if (m_state == State::Actions) {
+        updateActions((event->scale - m_pinchScale) * kPinchActionPx);
+        m_pinchScale = event->scale;
+      }
+      return;
+    }
     if (m_overviewPinch) {
       Overview* overview = m_server->overview();
       if (overview == nullptr || m_state != State::Overview) {
@@ -1011,7 +1196,8 @@ namespace andromeda {
       }
       // libinput reports a 4-finger swipe as a pinch when the fingers spread a little, so the hand's travel up counts
       // as well as the pinch in.
-      const double travel = (m_pinchScale - event->scale) * kPinchDistancePx - event->dy;
+      const double travel =
+          (m_pinchScale - event->scale) * kPinchDistancePx - (useOf(false) == GestureUse::Overview ? event->dy : 0.0);
       m_pinchScale = event->scale;
       // No sideways test: a pinch's centre drifts while the fingers close.
       overviewTravel(travel, 0.0, event->time_msec);
@@ -1034,6 +1220,11 @@ namespace andromeda {
       m_trackerPinch = false;
       m_server->dskSurfaces()->endSwipe(event->time_msec);
       scheduleTrackerFrames();
+      return;
+    }
+    const bool swiped = std::exchange(m_pinchSwipe, false);
+    if (std::exchange(m_actionPinch, false) || swiped || m_state == State::PinchOrSwipe) {
+      endSwipe(event->cancelled, event->time_msec);
       return;
     }
     if (m_overviewPinch) {
