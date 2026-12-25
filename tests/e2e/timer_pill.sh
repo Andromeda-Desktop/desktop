@@ -129,3 +129,5 @@ with_noctalia "$HELPERS"'
   away; settle_shell; sleep 1; grim "$OUT/taskbar.png"
 '
 echo "PASS; artifacts: $OUT"
+
+for p in running two paused card taskbar; do echo "SHOT $p $(base64 -w0 "$OUT/$p.png")"; done
