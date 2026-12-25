@@ -67,22 +67,34 @@ impl Paper {
                     .map(|k| k[0])
                     .fold(width, usize::min);
                 for px in line[x * 4..end * 4].as_chunks_mut::<4>().0 {
-                    // Inverted lightness, same hue: a red heading stays red, a yellow mark turns dark yellow.
+                    // Inverted lightness, same hue: a red heading stays red.
                     let shift = if invert {
                         let (least, most) = (px[0].min(px[1]).min(px[2]), px[0].max(px[1]).max(px[2]));
                         255 - i32::from(least) - i32::from(most)
                     } else {
                         0
                     };
+                    let most = if invert { 255 - luma([px[0], px[1], px[2]]) * 3 / 4 } else { 255 };
+                    for value in &mut px[..3] {
+                        *value = u8::try_from((i32::from(*value) + shift).clamp(0, 255)).unwrap_or(u8::MAX);
+                    }
+                    // A bright yellow is as light as its opposite: a highlight gets darker still, for the light words on it.
+                    let light = luma([px[0], px[1], px[2]]);
                     for channel in 0..3 {
-                        let value = usize::try_from(i32::from(px[channel]) + shift).unwrap_or(0).min(255);
-                        px[channel] = table[channel][value];
+                        let value = u32::from(px[channel]);
+                        let value = if light > most { value * most / light } else { value };
+                        px[channel] = table[channel][value as usize];
                     }
                 }
                 x = end;
             }
         }
     }
+}
+
+/// How light a colour looks, 0 to 255.
+fn luma([blue, green, red]: Tone) -> u32 {
+    (19 * u32::from(blue) + 183 * u32::from(green) + 54 * u32::from(red)) / 256
 }
 
 /// Whether the picture drawn in `area` is a photo, by how little of it is paper white.
@@ -140,6 +152,9 @@ mod tests {
         // A light yellow mark becomes a dark one that light text reads on.
         let mark = mapped(Paper::Dark, [140, 235, 255, 255]);
         assert!(mark[2] < 150 && mark[2] >= mark[1] && mark[1] > mark[0], "{mark:?}");
+        // So does the strong yellow of a highlighter.
+        let strong = mapped(Paper::Dark, [0, 212, 255, 255]);
+        assert!(strong[2] < 150 && strong[2] >= strong[1] && strong[1] > strong[0] + 40, "{strong:?}");
     }
 
     #[test]
