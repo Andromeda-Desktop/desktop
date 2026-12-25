@@ -1220,8 +1220,15 @@ void Application::initPanelManagerAndPanels() {
     if (m_panelManager.activePanelId() == "notification-center") {
       m_liveActivity.clearBanners();
     }
+    m_liveActivity.syncOpenCard(); // a banner the panel lies on waits until it closes
+  });
+  m_panelManager.setPanelResizedCallback([this] {
+    if (m_liveActivity.showsBanner()) {
+      m_liveActivity.syncOpenCard(); // the card may reach the banner now, or leave it
+    }
   });
   m_panelManager.setPanelClosedCallback([this] {
+    m_liveActivity.syncOpenCard();
     syncLiveActivity(); // the card and the island take turns with a ringing call
     m_bar.rearmTooltipForHoveredWidget();
     m_bar.updateHiding();

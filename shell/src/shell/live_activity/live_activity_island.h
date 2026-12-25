@@ -128,6 +128,10 @@ public:
   void hideDndSuppressed();
   // Drops the banner and the queued banners; they stay in the notification history.
   void clearBanners();
+  // A panel opened, closed or moved: a banner it would lie on waits, with its whole time, until the panel closes.
+  void syncOpenCard();
+  // A banner shows, or waits under a card.
+  [[nodiscard]] bool showsBanner() const noexcept { return m_banner.has_value(); }
   void setActivity(std::optional<LiveActivity> activity);
   // Outputs that show a fullscreen window. There the island rests under the window and shows only a ringing call
   // (LiveActivity::overFullscreen) or a critical banner; banners and OSDs that no output can show are dropped.
@@ -479,6 +483,8 @@ private:
   // False where the bar shows running things in its own live places; a ringing call still comes as a card.
   [[nodiscard]] bool showsActivity(const Instance& inst) const;
   [[nodiscard]] bool bannerCovered() const;
+  // An open panel lies where this island shows a normal banner.
+  [[nodiscard]] bool underOpenCard(const Instance& inst) const;
   // True when the clip moved (animated or jumped); `continueMirror`: a mirrored morph was running before this change.
   bool syncDsk(Instance& inst, bool animate, bool continueMirror);
   // The glass tint of `face`: the pill material at rest, the sheet tint expanded; alpha 0 when the shell paints it.
