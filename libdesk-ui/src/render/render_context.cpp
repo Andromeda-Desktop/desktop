@@ -68,6 +68,7 @@ namespace {
   constexpr float kPartialDamageSlack = 1.0F;
   constexpr auto kGpuCacheIdleExpiry = std::chrono::seconds(15);
   constexpr auto kCacheExpirySlack = std::chrono::seconds(1);
+  constexpr std::chrono::milliseconds kDriverCacheLifetime{2000};
 
 } // namespace
 
@@ -415,9 +416,13 @@ bool RenderContext::makeCurrentNoSurface() {
 }
 
 void RenderContext::forgetLastTarget() {
-  if (makeCurrentNoSurface()) {
-    m_backend->forgetLastTarget();
-  }
+  const auto forget = [this] {
+    if (makeCurrentNoSurface()) {
+      m_backend->forgetLastTarget();
+    }
+  };
+  forget();
+  m_driverCacheTimer.start(kDriverCacheLifetime, forget);
 }
 
 void RenderContext::makeCurrentIfGlReady() {
@@ -532,7 +537,10 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
   }
   const float renderScale = target.contentScale();
   std::optional<DamageRegion> repaint;
-  const int bufferAge = full ? -1 : m_backend->bufferAge(target);
+  const int bufferAge = target.takeSpare() ? 1 : m_backend->bufferAge(target);
+  if (bufferAge <= 0) {
+    target.countNewBuffer();
+  }
   if (!full) {
     repaint = target.damageHistory().regionFor(bufferAge, damage);
     if (!repaint) {
@@ -564,12 +572,7 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
   {
     UiPhaseScope renderPhase(UiPhase::Render);
     if (!repaint) {
-      m_backend->clear(rgba(0.0F, 0.0F, 0.0F, 0.0F));
-      if (sceneRoot != nullptr) {
-        renderNode(
-            renderScale, sceneRoot, Mat3::identity(), 1.0F, sw, sh, bw, bh, 0.0F, 0.0F, sw, sh, false, false, false
-        );
-      }
+      drawWhole(target, sceneRoot, wallpaperMask);
     } else {
       const float sx = sw > 0.0F ? bw / sw : 1.0F;
       const float sy = sh > 0.0F ? bh / sh : 1.0F;
@@ -636,11 +639,6 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
       }
       m_passCount = 0;
     }
-    if (!repaint && wallpaperMask != nullptr && wallpaperMask->texture != 0) {
-      m_backend->disableScissor();
-      m_backend->setBlendMode(RenderBlendMode::DestinationOut);
-      m_backend->drawWallpaperMask(*wallpaperMask);
-    }
   }
   float ms = elapsedSince(drawStart);
   logSlowRenderOperation(
@@ -680,6 +678,39 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
     handleGraphicsReset(resetStatus);
   }
   return true;
+}
+
+void RenderContext::drawWhole(RenderTarget& target, Node* sceneRoot, const WallpaperMaskDrawParams* wallpaperMask) {
+  const auto sw = static_cast<float>(target.logicalWidth());
+  const auto sh = static_cast<float>(target.logicalHeight());
+  m_backend->clear(rgba(0.0F, 0.0F, 0.0F, 0.0F));
+  if (sceneRoot != nullptr) {
+    renderNode(
+        target.contentScale(), sceneRoot, Mat3::identity(), 1.0F, sw, sh, static_cast<float>(target.bufferWidth()),
+        static_cast<float>(target.bufferHeight()), 0.0F, 0.0F, sw, sh, false, false, false
+    );
+  }
+  if (wallpaperMask != nullptr && wallpaperMask->texture != 0) {
+    m_backend->disableScissor();
+    m_backend->setBlendMode(RenderBlendMode::DestinationOut);
+    m_backend->drawWallpaperMask(*wallpaperMask);
+  }
+}
+
+void RenderContext::drawSpare(RenderTarget& target, Node& sceneRoot, const WallpaperMaskDrawParams* wallpaperMask) {
+  if (m_backend == nullptr || m_graphicsResetPending || m_glyphTexturesDirty || target.pixelsForgotten()
+      || target.hasSpare() || sceneRoot.paintDirty() || sceneRoot.layoutDirty() || !m_backend->beginFrame(target)) {
+    return;
+  }
+  if (m_backend->bufferAge(target) > 0) {
+    return;
+  }
+  {
+    UiPhaseScope renderPhase(UiPhase::Render);
+    drawWhole(target, &sceneRoot, wallpaperMask);
+  }
+  m_backend->submitDraws();
+  target.keepSpare();
 }
 
 TextMetrics RenderContext::measureTextScaled(

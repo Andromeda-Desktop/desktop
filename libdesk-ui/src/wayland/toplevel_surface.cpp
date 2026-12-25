@@ -292,6 +292,7 @@ void ToplevelSurface::handleXdgSurfaceConfigure(void* data, xdg_surface* surface
   if (next.suspended != self->m_state.suspended) {
     self->setSuspended(next.suspended);
   }
+  self->setFocused(next.activated);
   self->m_state = next;
   self->m_margin = floating ? self->m_resizeMargin : 0;
   self->m_windowWidth = width;

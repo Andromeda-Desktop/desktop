@@ -416,8 +416,10 @@ bool GlesRenderBackend::makeCurrent(RenderTarget& target) {
     m_windowHasStencil = true;
     return offscreen->isReady() && makeCurrentNoSurface() && offscreen->bind();
   }
-  // Before the first frame or after teardown the window has no EGL surface: nothing to bind, like a failed make-current.
+  // Before the first frame, while parked or after teardown the window has no EGL surface: nothing can be drawn to it,
+  // but textures can still be made.
   if (!target.isReady()) {
+    (void)makeCurrentNoSurface();
     return false;
   }
   auto& surface = glesSurfaceTarget(target);
@@ -612,6 +614,14 @@ int GlesRenderBackend::bufferAge(RenderTarget& target) {
     return 0;
   }
   return age;
+}
+
+void GlesRenderBackend::submitDraws() {
+  flushBatches();
+  if (m_gpuTimer) {
+    m_gpuTimer->end();
+  }
+  glFlush();
 }
 
 void GlesRenderBackend::endFrame(RenderTarget& target, std::span<const DamageRect> damage) {
@@ -846,8 +856,11 @@ void GlesRenderBackend::endLayer() {
 }
 
 void GlesRenderBackend::forgetLastTarget() {
+  // Mesa keeps freed buffers for reuse and lets go of those older than a second when the next one is freed; buffers of
+  // up to 1 MiB share others and never count.
+  GlesFramebuffer block;
   GlesFramebuffer pixel;
-  if (!makeCurrentNoSurface() || !pixel.create(m_textureManager, 1, 1)) {
+  if (!makeCurrentNoSurface() || !block.create(m_textureManager, 1024, 512) || !pixel.create(m_textureManager, 1, 1)) {
     return;
   }
   pixel.bind();

@@ -49,6 +49,7 @@ public:
   bool beginFrame(RenderTarget& target) override;
   [[nodiscard]] int bufferAge(RenderTarget& target) override;
   void endFrame(RenderTarget& target, std::span<const DamageRect> damage = {}) override;
+  void submitDraws() override;
   [[nodiscard]] RenderGraphicsResetStatus graphicsResetStatus() override;
   void invalidateGpuResources() override;
   void abandonAfterGraphicsReset() noexcept override;

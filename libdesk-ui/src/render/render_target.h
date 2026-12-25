@@ -92,6 +92,8 @@ public:
   // Applies to window targets created after it.
   void setRoundedClips(bool used) noexcept { m_roundedClips = used; }
   void resize(std::uint32_t bufferWidth, std::uint32_t bufferHeight);
+  // Frees the graphics buffers and keeps the size; create() makes new ones.
+  void releaseBuffers();
   void destroy();
 
   [[nodiscard]] std::uint32_t bufferWidth() const noexcept { return m_bufferWidth; }
@@ -117,7 +119,7 @@ public:
   [[nodiscard]] DamageHistory& damageHistory() noexcept { return m_damageHistory; }
   // True when the buffer size changed or the pixels were forgotten since the last call: the old pixels are not tracked.
   [[nodiscard]] bool takeDamageReset() noexcept {
-    const bool changed = m_damageWidth != m_bufferWidth || m_damageHeight != m_bufferHeight;
+    const bool changed = pixelsForgotten();
     m_damageWidth = m_bufferWidth;
     m_damageHeight = m_bufferHeight;
     return changed;
@@ -125,6 +127,20 @@ public:
   // The next frame repaints everything. Whoever replaces the scene root calls it: the old tree's pixels have no nodes
   // left to damage them, and a new root can sit at the freed one's address.
   void forgetPixels() noexcept { m_damageWidth = 0; }
+  [[nodiscard]] bool pixelsForgotten() const noexcept {
+    return m_damageWidth != m_bufferWidth || m_damageHeight != m_bufferHeight;
+  }
+
+  // The next buffer holds the last frame although no frame was shown from it (RenderContext::drawSpare).
+  void keepSpare() noexcept {
+    m_spare = true;
+    ++m_newBuffers;
+  }
+  [[nodiscard]] bool hasSpare() const noexcept { return m_spare; }
+  [[nodiscard]] bool takeSpare() noexcept { return std::exchange(m_spare, false); }
+  void countNewBuffer() noexcept { ++m_newBuffers; }
+  // Buffers that frames and spares were first drawn to since create(); the driver may have freed some of them.
+  [[nodiscard]] std::uint32_t newBuffers() const noexcept { return m_newBuffers; }
   // True when the wallpaper mask (set, cleared, moved or a new image: WallpaperMaskDrawParams::revision) differs from
   // the last frame's.
   [[nodiscard]] bool takeWallpaperMaskChange(const WallpaperMaskDrawParams* mask) {
@@ -158,6 +174,8 @@ private:
   std::uint32_t m_damageWidth = 0;
   std::uint32_t m_damageHeight = 0;
   bool m_staleSizeSwap = false;
+  bool m_spare = false;
+  std::uint32_t m_newBuffers = 0;
   std::optional<WallpaperMaskDrawParams> m_wallpaperMask;
   std::uint32_t m_bufferWidth = 0;
   std::uint32_t m_bufferHeight = 0;

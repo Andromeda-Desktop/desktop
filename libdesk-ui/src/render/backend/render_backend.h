@@ -155,6 +155,8 @@ public:
   [[nodiscard]] virtual int bufferAge(RenderTarget& target) = 0;
   // `damage`: changed rects in buffer pixels, top-left origin; empty presents the whole buffer.
   virtual void endFrame(RenderTarget& target, std::span<const DamageRect> damage = {}) = 0;
+  // Ends a frame that is not shown: its draws start now, and the next beginFrame() goes on with the same buffer.
+  virtual void submitDraws() = 0;
   [[nodiscard]] virtual RenderGraphicsResetStatus graphicsResetStatus() = 0;
   // ANDROMEDA_PROFILE: rects drawn through merged draws and the merged draw calls since the last call.
   struct BatchStats {
@@ -188,7 +190,8 @@ public:
   virtual void endLayer() = 0;
   // Frees the layer's memory; the next beginLayer() makes it again.
   virtual void releaseLayer() = 0;
-  // Draws into a pixel of its own: until something draws elsewhere, the driver keeps the buffers of the last target.
+  // Until something draws elsewhere, the driver keeps the buffers of the last target; a second call 2 s later also
+  // empties its cache of them.
   virtual void forgetLastTarget() = 0;
   virtual void setViewport(std::uint32_t width, std::uint32_t height) = 0;
   virtual void clear(Color color) = 0;
