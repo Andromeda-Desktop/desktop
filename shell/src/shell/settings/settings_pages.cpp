@@ -559,9 +559,10 @@ namespace settings {
     const bool calendarButton = entry.section == SettingsSection::Calendar && entry.path.empty();
     return entry.section == SettingsSection::Hooks
         || calendarButton
-        // The Lock screen page's two buttons.
+        // The Lock screen page's two buttons. The one that copies the look to the login screen stands with its switch.
         || (entry.section == SettingsSection::Security
             && entry.path.empty()
+            && entry.group != "greeter"
             && settingsPartForEntry(entry).id == "lock-screen")
         // The Launcher page's: a cleared history, and clipboard storage that needs a hand.
         || (entry.path.empty() && settingsPartForEntry(entry).id == "launcher")
