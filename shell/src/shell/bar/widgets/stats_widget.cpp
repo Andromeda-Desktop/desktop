@@ -138,7 +138,7 @@ void StatsWidget::retain(bool on) {
   monitor->retainResting();
   // The readings land on another thread; looking twice as often as they come keeps a value from being old.
   const bool onBattery = m_services.upower != nullptr && m_services.upower->state().onBattery;
-  m_tick.startRepeating(SystemMonitorService::restingInterval(onBattery) / 2, [this] { read(); });
+  m_tick.startRepeating(std::chrono::seconds(SystemMonitorService::restingInterval(onBattery) / 2), [this] { read(); });
 }
 
 void StatsWidget::setPaused(bool paused) {
