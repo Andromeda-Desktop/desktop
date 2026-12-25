@@ -329,7 +329,7 @@ LibraryHits MusicLibrary::search(std::string_view query) const {
     return {};
   }
   LibraryHits hits = m_search->find(query);
-  kLog.debug("search \"{}\": {} songs, {} albums, {} artists, {} playlists", query, hits.songs.size(), hits.albums.size(),
+  kLog.debug("search \"{}\": {} songs, {} albums, {} artists, {} playlists", Private{query}, hits.songs.size(), hits.albums.size(),
              hits.artists.size(), hits.playlists.size());
   return hits;
 }
