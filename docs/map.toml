@@ -1429,7 +1429,7 @@ name = "switch user: shutdown and calls with other people logged in"
 keywords = ["switch user", "shutdown", "restart", "power overlay", "still logged in"]
 module = "shell"
 entry = ["shell/src/shell/session/power_overlay.cpp", "shell/src/shell/session/session_action_runner.cpp"]
-test = "tests/e2e/power_actions.sh"
+test = "tests/e2e/switch_user_ask.sh"
 build = "shell"
 notes = "Others logged in: Sleep first, and an administrator's password before any window closes."
 
