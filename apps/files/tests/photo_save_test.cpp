@@ -115,7 +115,7 @@ int main() {
   const fs::path photos = home / "photos";
   const fs::path pictures = home / "Pictures";
   fs::create_directories(photos);
-  const Recipe crop{.cx = 0.1F, .cy = 0.0F, .cw = 0.5F, .ch = 0.5F, .brightness = 0.3F};
+  const Recipe crop{.cx = 0.1F, .cy = 0.0F, .cw = 0.5F, .ch = 0.5F, .grade = {.brightness = 0.3F, .shadows = 0.4F}};
   constexpr time_t kTaken = 1'600'000'000;
 
   // An edit takes the photo's place; its original, tags and place in the order stay.
@@ -145,9 +145,9 @@ int main() {
   // The next edit starts from the original, with the former one's settings.
   opened = photo_save::open(lake, kCodec);
   CHECK(opened && opened->kept && opened->photo.width == 40 && opened->photo.height == 32);
-  CHECK(opened && std::abs(opened->recipe.cw - 0.5F) < 1e-4F && std::abs(opened->recipe.brightness - 0.3F) < 1e-4F);
+  CHECK(opened && std::abs(opened->recipe.cw - 0.5F) < 1e-4F && std::abs(opened->recipe.grade.brightness - 0.3F) < 1e-4F && std::abs(opened->recipe.grade.shadows - 0.4F) < 1e-4F);
   Recipe more = crop;
-  more.contrast = 0.4F;
+  more.grade.contrast = 0.4F;
   const std::string once = read(lake);
   const auto second = photo_save::save(*opened, more, false, pictures, kCodec);
   CHECK(second && second->original);
