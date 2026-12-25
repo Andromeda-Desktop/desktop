@@ -207,6 +207,16 @@ package_andromeda-system-git() {
   install -Dm644 desktop/system/data/andromeda-speech.service "$pkgdir/usr/lib/systemd/user/andromeda-speech.service"
   install -Dm644 desktop/system/data/org.andromeda.Speech1.xml \
     "$pkgdir/usr/share/dbus-1/interfaces/org.andromeda.Speech1.xml"
+  # The Latin models come with andromeda-picture-text-models; other scripts are downloaded on the user's click.
+  install -Dm755 desktop/system/target/release/andromeda-picture-text "$pkgdir/usr/lib/andromeda/andromeda-picture-text"
+  install -Dm644 desktop/system/data/picture-text-models.toml "$pkgdir/usr/share/andromeda/picture-text/models.toml"
+  install -Dm644 -t "$pkgdir/usr/share/andromeda/picture-text/keys" desktop/system/data/picture-text/keys/*.txt
+  install -Dm644 desktop/system/data/org.andromeda.PictureText1.service \
+    "$pkgdir/usr/share/dbus-1/services/org.andromeda.PictureText1.service"
+  install -Dm644 desktop/system/data/andromeda-picture-text.service \
+    "$pkgdir/usr/lib/systemd/user/andromeda-picture-text.service"
+  install -Dm644 desktop/system/data/org.andromeda.PictureText1.xml \
+    "$pkgdir/usr/share/dbus-1/interfaces/org.andromeda.PictureText1.xml"
   install -Dm755 desktop/system/target/release/andromeda-setup "$pkgdir/usr/lib/andromeda/andromeda-setup"
   install -Dm644 desktop/system/data/org.andromeda.files.policy "$pkgdir/usr/share/polkit-1/actions/org.andromeda.files.policy"
   install -Dm644 desktop/system/data/org.andromeda.FileOps1.service \

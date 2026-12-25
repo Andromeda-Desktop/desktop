@@ -2,6 +2,10 @@
 !.gitignore
 !PKGBUILD
 !deb-build.sh
+!model-deb.sh
+!picture-text-models/
+picture-text-models/*
+!picture-text-models/PKGBUILD
 !andromeda-link.install
 !andromeda-compositor.install
 !wallpapers/

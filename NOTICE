@@ -25,5 +25,11 @@ English (US) voice: the Piper voice en_US-ljspeech-medium by Bryce Beattie (http
 on the LJ Speech recordings by Linda Johnson and Keith Ito (https://keithito.com/LJ-Speech-Dataset/), public domain.
 Changed by Andromeda: the input of its waveform decoder is also an output, so that it speaks a sentence in pieces.
 
+The models that andromeda-picture-text reads with, and their dictionaries (system/data/picture-text/keys), are PaddleOCR's
+by PaddlePaddle (https://github.com/PaddlePaddle/PaddleOCR), Apache-2.0, unchanged: PP-OCRv6 tiny detection and
+recognition, PP-OCRv5 Latin recognition and the PP-LCNet text line orientation classifier ship in
+andromeda-picture-text-models; PP-OCRv5 recognition of Chinese and Japanese, Devanagari and Cyrillic is downloaded on
+request (system/data/picture-text-models.toml).
+
 Contributions are accepted under GPL-3.0-or-later. Sign off each commit (git commit -s) to certify the Developer
 Certificate of Origin: https://developercertificate.org

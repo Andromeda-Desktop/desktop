@@ -1187,6 +1187,14 @@ test = "system/crates/andromeda-speech/tests"
 build = "system"
 
 [[feature]]
+name = "PictureText1 service (the text in pictures, OCR models)"
+keywords = ["picture text", "picturetext1", "ocr", "copy text", "text recognition", "screen text", "paddleocr"]
+module = "system"
+entry = ["system/crates/andromeda-picture-text/src/service/mod.rs", "system/crates/andromeda-picture-text/src/child/engine.rs", "system/crates/andromeda-service/src/store.rs", "system/data/org.andromeda.PictureText1.xml", "system/data/picture-text-models.toml"]
+test = "system/crates/andromeda-picture-text/tests"
+build = "system"
+
+[[feature]]
 name = "Update1 daemon (software update)"
 keywords = ["update", "updates", "update1", "upgrade", "software update", "updater"]
 module = "system"
