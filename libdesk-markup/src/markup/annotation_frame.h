@@ -25,6 +25,7 @@ namespace markup {
   // From one corner to the opposite one, top left to bottom right.
   struct BlendBackground {
     AnnotationColor from;
+    AnnotationColor middle;
     AnnotationColor to;
     bool operator==(const BlendBackground&) const = default;
   };
@@ -56,6 +57,9 @@ namespace markup {
     bool operator==(const FrameLayout&) const = default;
   };
   [[nodiscard]] FrameLayout layoutFrame(int pictureWidth, int pictureHeight, const AnnotationFrame& frame);
+
+  // The background alone, for a control that offers it.
+  [[nodiscard]] Picture paintBackground(int width, int height, const FrameBackground& background);
 
   // The picture (straight RGBA, top row first) in its frame. An empty picture
   // stays empty.

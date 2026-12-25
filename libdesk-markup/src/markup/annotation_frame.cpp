@@ -48,7 +48,78 @@ namespace markup {
       out[3] = byte(pixel.a * 255.0F);
     }
 
+    [[nodiscard]] Pixel pixelOf(const AnnotationColor& c) { return {.r = c.r, .g = c.g, .b = c.b, .a = c.a}; }
+
+    [[nodiscard]] Pixel mix(const Pixel& from, const Pixel& to, float t) {
+      return {
+          .r = std::lerp(from.r, to.r, t),
+          .g = std::lerp(from.g, to.g, t),
+          .b = std::lerp(from.b, to.b, t),
+          .a = std::lerp(from.a, to.a, t),
+      };
+    }
+
+    // The background of a width x height picture at each pixel.
+    class Backdrop {
+    public:
+      Backdrop(int width, int height, const FrameBackground& background)
+          : m_width(static_cast<float>(width)), m_height(static_cast<float>(height)) {
+        if (const auto* blend = std::get_if<BlendBackground>(&background)) {
+          m_blends = true;
+          m_from = pixelOf(blend->from);
+          m_middle = pixelOf(blend->middle);
+          m_to = pixelOf(blend->to);
+        } else if (const auto* plain = std::get_if<PlainBackground>(&background)) {
+          m_from = pixelOf(plain->color);
+        }
+      }
+
+      [[nodiscard]] Pixel operator()(int x, int y) const {
+        if (!m_blends) {
+          return m_from;
+        }
+        const float t =
+            (((static_cast<float>(x) + 0.5F) / m_width) + ((static_cast<float>(y) + 0.5F) / m_height)) / 2.0F;
+        return t < 0.5F ? mix(m_from, m_middle, t * 2.0F) : mix(m_middle, m_to, (t * 2.0F) - 1.0F);
+      }
+
+      // 4 x 4 ordered dither, less than one step: a wide blend shows no bands.
+      [[nodiscard]] float dither(int x, int y) const {
+        constexpr std::array<std::array<float, 4>, 4> kPattern{
+            {{-0.47F, 0.03F, -0.34F, 0.16F},
+             {0.28F, -0.22F, 0.41F, -0.09F},
+             {-0.28F, 0.22F, -0.41F, 0.09F},
+             {0.47F, -0.03F, 0.34F, -0.16F}}
+        };
+        return m_blends ? kPattern[static_cast<std::size_t>(y & 3)][static_cast<std::size_t>(x & 3)] : 0.0F;
+      }
+
+    private:
+      float m_width;
+      float m_height;
+      bool m_blends = false;
+      Pixel m_from;
+      Pixel m_middle;
+      Pixel m_to;
+    };
+
   } // namespace
+
+  Picture paintBackground(int width, int height, const FrameBackground& background) {
+    if (width <= 0 || height <= 0) {
+      return {};
+    }
+    Picture out{.width = width, .height = height, .rgba = {}};
+    out.rgba.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U);
+    const Backdrop backdrop(width, height, background);
+    std::uint8_t* at = out.rgba.data();
+    for (int y = 0; y < height; ++y) {
+      for (int x = 0; x < width; ++x, at += 4) {
+        store(at, backdrop(x, y), backdrop.dither(x, y));
+      }
+    }
+    return out;
+  }
 
   FrameLayout layoutFrame(int pictureWidth, int pictureHeight, const AnnotationFrame& frame) {
     const int space = std::max(0, static_cast<int>(std::lround(frame.space)));
@@ -95,26 +166,7 @@ namespace markup {
     const double middleX = layout.x + halfWidth;
     const double middleY = layout.y + halfHeight;
 
-    const auto pixelOf = [](const AnnotationColor& c) { return Pixel{.r = c.r, .g = c.g, .b = c.b, .a = c.a}; };
-    const auto* blend = std::get_if<BlendBackground>(&frame.background);
-    const auto* plain = std::get_if<PlainBackground>(&frame.background);
-    const Pixel plainPixel = plain != nullptr ? pixelOf(plain->color) : Pixel{};
-    const Pixel from = blend != nullptr ? pixelOf(blend->from) : Pixel{};
-    const Pixel to = blend != nullptr ? pixelOf(blend->to) : Pixel{};
-    const auto background = [&](int x, int y) {
-      if (blend == nullptr) {
-        return plainPixel;
-      }
-      const float t = (((static_cast<float>(x) + 0.5F) / static_cast<float>(layout.width))
-                       + ((static_cast<float>(y) + 0.5F) / static_cast<float>(layout.height)))
-          / 2.0F;
-      return Pixel{
-          .r = std::lerp(from.r, to.r, t),
-          .g = std::lerp(from.g, to.g, t),
-          .b = std::lerp(from.b, to.b, t),
-          .a = std::lerp(from.a, to.a, t),
-      };
-    };
+    const Backdrop background(layout.width, layout.height, frame.background);
 
     // A blurred edge is a normal curve across it; `blur` is two of its
     // deviations, as in CSS. The corners of the shadow are rounder by the blur,
@@ -125,15 +177,6 @@ namespace markup {
       const double d = distance(x - middleX, y - middleY - frame.shadow->down, halfWidth, halfHeight, shadowCorner);
       return static_cast<float>(0.5 * std::erfc(d / (sigma * std::numbers::sqrt2)));
     };
-
-    // 4 x 4 ordered dither, less than one step: a wide blend shows no bands.
-    constexpr std::array<std::array<float, 4>, 4> kPattern{
-        {{-0.47F, 0.03F, -0.34F, 0.16F},
-         {0.28F, -0.22F, 0.41F, -0.09F},
-         {-0.28F, 0.22F, -0.41F, 0.09F},
-         {0.47F, -0.03F, 0.34F, -0.16F}}
-    };
-    const bool dithered = blend != nullptr;
 
     for (int y = 0; y < layout.height; ++y) {
       std::uint8_t* row = out.rgba.data() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(layout.width) * 4U);
@@ -178,8 +221,7 @@ namespace markup {
           );
         }
         store(
-            row + (static_cast<std::size_t>(x) * 4U), result,
-            dithered ? kPattern[static_cast<std::size_t>(y & 3)][static_cast<std::size_t>(x & 3)] : 0.0F
+            row + (static_cast<std::size_t>(x) * 4U), result, background.dither(x, y)
         );
       }
     }

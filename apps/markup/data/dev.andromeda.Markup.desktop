@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Mark-up
+Comment=Draw on a screenshot
+Exec=andromeda-markup
+DBusActivatable=true
+Icon=dev.andromeda.Markup
+Terminal=false
+NoDisplay=true
+StartupWMClass=dev.andromeda.Markup

@@ -114,7 +114,7 @@ namespace {
     const Picture none = applyFrame(picture, {.shape = {}, .background = {}, .space = 30, .corner = 10, .shadow = {}});
     check(at(none, 0, 0)[3] == 0 && at(none, 30, 30)[3] == 0, "without a background the space is see-through");
     const Picture blend = applyFrame(
-        picture, {.shape = {}, .background = BlendBackground{kBlack, kWhite}, .space = 30, .corner = 0, .shadow = {}}
+        picture, {.shape = {}, .background = BlendBackground{kBlack, AnnotationColor{.r = 0.5F, .g = 0.5F, .b = 0.5F}, kWhite}, .space = 30, .corner = 0, .shadow = {}}
     );
     check(at(blend, 0, 0)[0] < 8 && at(blend, 159, 159)[0] > 247, "a blend goes from corner to corner");
     check(std::abs(at(blend, 159, 0)[0] - at(blend, 0, 159)[0]) <= 2, "the same in the two others");
@@ -148,7 +148,7 @@ namespace {
     const Picture out = applyFrame(
         picture,
         {.shape = FrameShape::FourThree,
-         .background = BlendBackground{kBlack, kWhite},
+         .background = BlendBackground{kBlack, AnnotationColor{.r = 0.5F, .g = 0.5F, .b = 0.5F}, kWhite},
          .space = 200,
          .corner = 40,
          .shadow = FrameShadow{.color = kBlack, .blur = 80, .down = 30}}

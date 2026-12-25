@@ -1,0 +1,104 @@
+#pragma once
+
+#include "canvas.h"
+#include "earlier.h"
+#include "markup/markup_wire.h"
+#include "painter.h"
+#include "shot.h"
+#include "ui/controls/scroll_view.h"
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+class AppWindow;
+class Box;
+class Button;
+class Flex;
+class Label;
+class Segmented;
+class Slider;
+struct KeyboardEvent;
+
+namespace markup_app {
+
+  // One finished picture in, one back. It writes no file and no clipboard: whoever asked does that with what it gets.
+  class MarkupWindow {
+  public:
+    struct Request {
+      markup::Picture picture;
+      std::string title;
+      std::filesystem::path folder; // the earlier pictures; empty: none
+    };
+    // Runs once. The picture is empty when the user cancelled.
+    using Answer = std::function<void(markup_wire::How how, markup::Picture picture)>;
+
+    MarkupWindow(AppWindow& window, Request request, std::function<bool()> hour24, Answer answer);
+    ~MarkupWindow();
+    MarkupWindow(const MarkupWindow&) = delete;
+    MarkupWindow& operator=(const MarkupWindow&) = delete;
+
+    [[nodiscard]] AppWindow& window() noexcept { return m_window; }
+    [[nodiscard]] Canvas& canvas() noexcept { return m_canvas; }
+    // Hands the picture back at its full size and closes.
+    void deliver(markup_wire::How how);
+    void pickTool(markup::AnnotationTool tool);
+    // The window is gone: without a picture handed back it was cancelled.
+    void closed();
+
+  private:
+    [[nodiscard]] std::unique_ptr<Node> build(Renderer& renderer, float width, float height);
+    [[nodiscard]] std::unique_ptr<Flex> buildHeader(float width);
+    [[nodiscard]] std::unique_ptr<Flex> buildTools();
+    [[nodiscard]] std::unique_ptr<Node> buildSidebar(Renderer& renderer, float width, float height);
+    [[nodiscard]] std::unique_ptr<Flex> buildBackgrounds(Renderer& renderer);
+    [[nodiscard]] std::unique_ptr<Flex> buildSlider(const char* key, double Look::* value);
+    [[nodiscard]] std::unique_ptr<Flex> buildEarlier(Renderer& renderer);
+    [[nodiscard]] std::unique_ptr<Node> buildColors(float scale);
+    void openColors();
+    void openShapes();
+    [[nodiscard]] std::unique_ptr<Node> buildShapes(float scale);
+    // Brings the controls in line with the shot.
+    void sync();
+    void setLook(const Look& look);
+    void readEarlier();
+    // An earlier picture by its place in the list, or the one that was handed over.
+    void openShot(const std::filesystem::path& path);
+    void showShot(Shot& shot);
+    bool askBeforeClose();
+    [[nodiscard]] std::string takenText(const EarlierPicture& picture) const;
+    [[nodiscard]] bool changed() const;
+
+    AppWindow& m_window;
+    std::filesystem::path m_folder;
+    std::function<bool()> m_hour24;
+    Answer m_answer;
+    Painter m_painter;
+    Canvas m_canvas;
+    // By path; the one that was handed over has none.
+    std::map<std::filesystem::path, std::unique_ptr<Shot>> m_shots;
+    Shot* m_shot = nullptr;
+    markup::AnnotationTool m_shape = markup::AnnotationTool::Rectangle;
+    std::vector<EarlierPicture> m_earlier;
+    std::filesystem::path m_opening;
+    ScrollViewState m_scroll;
+    bool m_leaves = false; // the close needs no question any more
+    bool m_syncing = false;
+
+    Label* m_title = nullptr;
+    Label* m_size = nullptr;
+    Button* m_undo = nullptr;
+    std::map<markup::AnnotationTool, Button*> m_tools;
+    Node* m_color = nullptr;
+    Box* m_ink = nullptr;
+    std::vector<Box*> m_rings;
+    Slider* m_space = nullptr;
+    Slider* m_corners = nullptr;
+    Slider* m_shadow = nullptr;
+    Segmented* m_shapes = nullptr;
+    std::shared_ptr<int> m_alive = std::make_shared<int>(0);
+  };
+
+} // namespace markup_app

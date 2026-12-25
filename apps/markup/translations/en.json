@@ -1,0 +1,49 @@
+{
+  "title": "Mark-up",
+  "untitled": "Screenshot",
+  "undo": "Undo",
+  "redo": "Redo",
+  "copy": "Copy",
+  "done": "Done",
+  "color": "Color and size",
+  "size": "Size",
+  "behind": "Behind the picture",
+  "background": {
+    "none": "Nothing",
+    "dusk": "Dusk",
+    "forest": "Forest",
+    "sand": "Sand",
+    "paper": "Paper"
+  },
+  "space": "Space",
+  "corners": "Corners",
+  "shadow": "Shadow",
+  "shape": {
+    "title": "Shape",
+    "as-is": "As is"
+  },
+  "earlier": "Earlier",
+  "when": {
+    "now": "Just now",
+    "yesterday": "Yesterday"
+  },
+  "tool": {
+    "arrow": "Arrow",
+    "shape": "Shape",
+    "rectangle": "Rectangle",
+    "circle": "Circle",
+    "line": "Line",
+    "text": "Text",
+    "number": "Number",
+    "highlighter": "Highlighter",
+    "pen": "Pen",
+    "blur": "Blur",
+    "crop": "Crop"
+  },
+  "discard": {
+    "title": "Discard your marks?",
+    "body": "The picture is not copied or saved.",
+    "keep": "Keep Editing",
+    "discard": "Discard"
+  }
+}

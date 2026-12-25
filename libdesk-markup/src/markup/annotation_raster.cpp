@@ -177,6 +177,46 @@ namespace markup {
       g_object_unref(layout);
     }
 
+    // Whether the picture is mostly light along a stroke; so is one that isn't known.
+    [[nodiscard]] bool lightBelow(cairo_t* cr, const Annotation& annotation, cairo_surface_t* background) {
+      if (background == nullptr || cairo_surface_get_type(background) != CAIRO_SURFACE_TYPE_IMAGE) {
+        return true;
+      }
+      cairo_surface_flush(background);
+      const auto* pixels = reinterpret_cast<const std::uint32_t*>(cairo_image_surface_get_data(background));
+      const int width = cairo_image_surface_get_width(background);
+      const int height = cairo_image_surface_get_height(background);
+      const int stride = cairo_image_surface_get_stride(background) / 4;
+      constexpr std::size_t kPoints = 64;
+      constexpr int kAcross = 5;
+      const std::vector<AnnotationPoint>& path = annotation.points;
+      int light = 0;
+      int seen = 0;
+      // Even steps through the points, and between them: a straight stroke has only two.
+      for (std::size_t i = 0; i < kPoints; ++i) {
+        const double at =
+            static_cast<double>(i) * static_cast<double>(path.size() - 1) / static_cast<double>(kPoints - 1);
+        const auto from = static_cast<std::size_t>(at);
+        const std::size_t to = std::min(from + 1, path.size() - 1);
+        for (int j = 0; j < kAcross; ++j) {
+          double x = std::lerp(path[from].x, path[to].x, at - static_cast<double>(from));
+          double y = std::lerp(path[from].y, path[to].y, at - static_cast<double>(from))
+              + (annotation.width * ((static_cast<double>(j) / (kAcross - 1)) - 0.5));
+          cairo_user_to_device(cr, &x, &y);
+          if (x < 0.0 || y < 0.0 || x >= width || y >= height) {
+            continue;
+          }
+          const std::uint32_t pixel =
+              pixels[(static_cast<std::ptrdiff_t>(y) * stride) + static_cast<std::ptrdiff_t>(x)];
+          const std::uint32_t luma =
+              (((pixel >> 16U) & 0xFFU) * 54U) + (((pixel >> 8U) & 0xFFU) * 183U) + ((pixel & 0xFFU) * 19U);
+          light += luma > 128U * 256U ? 1 : 0;
+          ++seen;
+        }
+      }
+      return light * 2 >= seen;
+    }
+
     void renderBlur(cairo_t* cr, const Annotation& annotation, cairo_surface_t* background, double scale) {
       if (background == nullptr || cairo_surface_get_type(background) != CAIRO_SURFACE_TYPE_IMAGE) {
         return;
@@ -312,17 +352,23 @@ namespace markup {
 
     case AnnotationTool::Highlighter: {
       const AnnotationPoint first = annotation.points.front();
+      // Like ink on paper: dark letters stay dark. On a dark picture that would show nothing.
+      cairo_save(cr);
+      if (lightBelow(cr, annotation, background)) {
+        cairo_set_operator(cr, CAIRO_OPERATOR_MULTIPLY);
+      }
       if (annotation.points.size() == 1) {
         cairo_rectangle(
             cr, first.x - (annotation.width / 4.0), first.y - (annotation.width / 2.0), annotation.width / 2.0,
             annotation.width
         );
         cairo_fill(cr);
-        return;
+      } else {
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_SQUARE);
+        drawPolyline(cr, annotation.points);
+        cairo_stroke(cr);
       }
-      cairo_set_line_cap(cr, CAIRO_LINE_CAP_SQUARE);
-      drawPolyline(cr, annotation.points);
-      cairo_stroke(cr);
+      cairo_restore(cr);
       return;
     }
 

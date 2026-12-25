@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <print>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -48,6 +49,43 @@ namespace {
 
 int main() {
   bool ok = true;
+
+  {
+    // A highlighter leaves dark letters dark on a light page, and shows on a dark one.
+    const auto over = [](std::uint8_t page, std::uint8_t letter) {
+      markup::Picture picture{.width = 64, .height = 32, .rgba = std::vector<std::uint8_t>(64UZ * 32 * 4, page)};
+      for (std::size_t i = 0; i < picture.rgba.size(); i += 4) {
+        const std::size_t x = (i / 4) % 64;
+        if (x >= 30 && x < 34) {
+          picture.rgba[i] = picture.rgba[i + 1] = picture.rgba[i + 2] = letter;
+        }
+        picture.rgba[i + 3] = 255;
+      }
+      cairo_surface_t* background = markup::toCairo(picture);
+      cairo_surface_t* surface = markup::toCairo(picture);
+      cairo_t* cr = cairo_create(surface);
+      const markup::Annotation stroke{
+          .tool = markup::AnnotationTool::Highlighter,
+          .width = 16.0,
+          .stroke = {.r = 1.0F, .g = 0.8F, .b = 0.2F, .a = 1.0F},
+          .fill = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F},
+          .points = {{.x = 12.0, .y = 16.0}, {.x = 52.0, .y = 16.0}},
+          .text = {},
+      };
+      markup::renderAnnotation(cr, stroke, background, 1.0);
+      cairo_destroy(cr);
+      const std::pair result{pixelAt(surface, 20, 16) & 0xFFFFFFU, pixelAt(surface, 32, 16) & 0xFFFFFFU};
+      cairo_surface_destroy(surface);
+      cairo_surface_destroy(background);
+      return result;
+    };
+    const auto [lightPage, darkLetter] = over(255, 20);
+    ok = expect((lightPage & 0xFFU) < 200U && ((lightPage >> 16U) & 0xFFU) > 240U, "the light page turns yellow") && ok;
+    ok = expect(((darkLetter >> 16U) & 0xFFU) <= 20U, "a dark letter on it stays dark") && ok;
+    const auto [darkPage, lightLetter] = over(20, 240);
+    ok = expect(((darkPage >> 16U) & 0xFFU) > 100U, "the highlight shows on a dark page") && ok;
+    ok = expect(((lightLetter >> 16U) & 0xFFU) > 200U, "a light letter on it stays light") && ok;
+  }
 
   {
     // A brush stroke paints along its path and nowhere else.

@@ -961,6 +961,16 @@ bottom = 96.0       # gap from the output bottom
 timeout_ms = 2000
 undo_timeout_ms = 5000  # a toast with Undo stays long enough to reach the button
 
+[component.markup]  # 9.19, the mark-up window
+header = 64.0
+inset = 24.0            # the canvas from the window's edges
+sidebar = 296.0
+swatch = 40.0
+tools_height = 56.0
+tools_padding = 8.0     # R5: (56 - 40) / 2
+tools_bottom = 16.0     # from the canvas's end
+earlier_height = 80.0   # a picture of an earlier screenshot
+
 [component.notification]
 timeout_ms = 5000
 resume_ms = 2000  # a banner left by the pointer stays this long (proto overlays.js)
