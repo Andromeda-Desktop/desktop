@@ -1016,7 +1016,7 @@ void SettingsWindow::releaseHiddenParts() {
   if (!pageHasPart("default-apps") && m_mimeAppsWatchId >= 0) {
     m_fileWatcher->unwatch(std::exchange(m_mimeAppsWatchId, -1));
   }
-  if (!pageHasPart("displays") && m_displayConfirmSecondsLeft == 0) {
+  if (!pageHasPart("displays") && !pageHasPart("games") && m_displayConfirmSecondsLeft == 0) {
     m_outputManagement.reset();
     m_mirrorControl.reset();
     m_displayEdits.clear();
@@ -1467,6 +1467,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addLockContent(content);
       addDockContent(scale, content);
       addLauncherContent(content);
+      addGamesContent(scale, content);
       addWindowsContent(content);
       addScreenshotContent(content);
       addAccessibilityContent(content);
@@ -1918,6 +1919,13 @@ bool SettingsWindow::sidebarShown() const {
       && !m_sidebarHidden
       && m_surface != nullptr
       && static_cast<float>(m_surface->width()) / uiScale() >= settings::metrics::kSidebarBreak;
+}
+
+void SettingsWindow::fitSidebar(float windowHeight) {
+  if (m_sidebarScroll != nullptr) {
+    const float scale = uiScale();
+    settings::fitSettingsSidebar(*m_sidebarScroll, windowHeight - 2.0F * Tokens::componentWindowCardGap * scale, scale);
+  }
 }
 
 std::unique_ptr<Flex> SettingsWindow::buildBody(float scale) {
@@ -2745,6 +2753,7 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
   phaseProfileWatch.reset();
 
   main->setSize(w, h);
+  fitSidebar(h);
   main->layout(renderer);
   syncBlur();
   logSettingsProfile("buildScene layout", phaseProfileWatch);

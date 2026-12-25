@@ -275,6 +275,7 @@ void Bar::syncInstances() {
       kLog.info("removing instance for output {}", inst->outputName);
     }
     if (!found || recreate) {
+      forgetTooltip();
       m_transition.forget(inst->transitionId);
       if (inst->surface != nullptr) {
         m_surfaceMap.erase(inst->surface.get());
@@ -438,6 +439,7 @@ ChromeTransition::Hooks Bar::transitionHooks() {
 bool Bar::retireInstance(std::unique_ptr<BarInstance> instance) {
   BarInstance& inst = *instance;
   const ChromeTransition::Id id = inst.transitionId;
+  forgetTooltip();
   if (inst.surface != nullptr) {
     m_surfaceMap.erase(inst.surface.get());
   }

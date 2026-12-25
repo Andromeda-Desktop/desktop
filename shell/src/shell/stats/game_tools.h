@@ -72,6 +72,45 @@ namespace game_tools {
     return kept;
   }
 
+  // Without a limit of its own: the game goes with all the others.
+  [[nodiscard]] inline std::vector<std::string> dropLimit(std::vector<std::string> kept, std::string_view appId) {
+    std::erase_if(kept, [&](const std::string& entry) {
+      const std::size_t space = entry.find(' ');
+      return space == std::string::npos || std::string_view(entry).substr(space + 1) == appId;
+    });
+    return kept;
+  }
+
+  // The games that were played, the last one first, as "app-id title". An app id has no space.
+  struct Played {
+    std::string appId;
+    std::string title;
+  };
+  [[nodiscard]] inline std::vector<Played> playedGames(const std::vector<std::string>& kept) {
+    std::vector<Played> out;
+    for (const std::string& entry : kept) {
+      if (const std::size_t space = entry.find(' '); space != std::string::npos && space > 0) {
+        out.push_back({.appId = entry.substr(0, space), .title = entry.substr(space + 1)});
+      }
+    }
+    return out;
+  }
+  [[nodiscard]] inline std::vector<std::string> dropPlayed(std::vector<std::string> kept, std::string_view appId) {
+    std::erase_if(kept, [&](const std::string& entry) { return std::string_view(entry).substr(0, entry.find(' ')) == appId; });
+    return kept;
+  }
+  [[nodiscard]] inline std::vector<std::string>
+  keepPlayed(std::vector<std::string> kept, std::string_view appId, std::string_view title) {
+    constexpr std::size_t kMostPlayed = 24;
+    if (appId.empty() || appId.contains(' ')) {
+      return kept;
+    }
+    kept = dropPlayed(std::move(kept), appId);
+    kept.insert(kept.begin(), std::string(appId) + " " + std::string(title.empty() ? appId : title));
+    kept.resize(std::min(kept.size(), kMostPlayed));
+    return kept;
+  }
+
   // The slowest frames as a line from 0 to 1, and which of them are stutters: slower than twice the usual frame and
   // more than 8 ms over it. A tenth of a second in which no frame ended keeps the value before it.
   struct Line {

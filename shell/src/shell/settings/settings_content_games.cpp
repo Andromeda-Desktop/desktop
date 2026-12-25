@@ -1,0 +1,179 @@
+#include "shell/settings/settings_content_games.h"
+
+#include "i18n/i18n.h"
+#include "render/core/color.h"
+#include "render/scene/accessible.h"
+#include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_picture.h"
+#include "shell/settings/settings_pieces.h"
+#include "ui/builders.h"
+#include "ui/controls/button.h"
+#include "ui/palette.h"
+#include "ui/style.h"
+
+#include <algorithm>
+#include <array>
+#include <format>
+#include <string_view>
+#include <utility>
+
+namespace settings {
+  namespace {
+
+    // Wide, in units of 80 by 30: three fill the page.
+    constexpr float kSceneWidth = pieces::kChoiceWidth * 3.1F;
+    constexpr float kSceneHeight = pieces::kChoiceWidth * 0.375F;
+
+    std::string text(std::string_view key) { return i18n::tr("settings.games-page." + std::string(key)); }
+
+    std::string_view keyOf(GameFeel feel) {
+      switch (feel) {
+      case GameFeel::Fast: return "fast";
+      case GameFeel::Cool: return "cool";
+      case GameFeel::Smooth: break;
+      }
+      return "smooth";
+    }
+
+    std::string shape(std::string_view points, const std::string& paint) {
+      return std::format("<polygon points=\"{}\" {}/>", points, paint);
+    }
+
+    // A game: a sky with its sun, two hills and a boat on the water. The same picture in the light and in the dark.
+    std::string scene() {
+      return picture::rect({-6, 0, 98, 30}, 0, picture::fill(rgba(0.38F, 0.62F, 0.66F, 1.0F)))
+          + picture::rect({60, 4, 6, 6}, 3.0F, picture::fill(rgba(0.97F, 0.87F, 0.62F, 1.0F)))
+          + shape("-8,21 14,8 36,21", picture::fill(rgba(0.20F, 0.42F, 0.46F, 1.0F)))
+          + shape("24,21 48,12 76,21", picture::fill(rgba(0.15F, 0.33F, 0.38F, 1.0F)))
+          + shape("60,21 80,14 94,21", picture::fill(rgba(0.20F, 0.42F, 0.46F, 1.0F)))
+          + picture::rect({-6, 21, 98, 9}, 0, picture::fill(rgba(0.08F, 0.22F, 0.28F, 1.0F)))
+          + shape("40,23 50,23 48,26 42,26", picture::fill(rgba(0.85F, 0.36F, 0.26F, 1.0F)))
+          + shape("45,12 45,22 51.5,22", picture::fill(rgba(0.96F, 0.94F, 0.88F, 1.0F)));
+    }
+
+    // With the line of its frame times in the corner: even, quick with a tear across the picture, or flat and slow.
+    std::string sceneBody(GameFeel feel) {
+      std::string out = "<defs><clipPath id=\"all\"><rect width=\"80\" height=\"30\" rx=\"2.6\"/></clipPath>"
+                        "<clipPath id=\"down\"><rect y=\"17\" width=\"80\" height=\"13\"/></clipPath></defs>"
+                        "<g clip-path=\"url(#all)\">";
+      out += scene();
+      if (feel == GameFeel::Fast) {
+        out += "<g clip-path=\"url(#down)\"><g transform=\"translate(-2.5 0)\">" + scene() + "</g></g>";
+      }
+      constexpr std::string_view kEven = "5,5.6 7,5.2 9,5.8 11,5.3 13,5.7 15,5.3 17,5.6";
+      constexpr std::string_view kQuick = "5,6.4 6.5,5 8,6.6 10,5.6 11.5,6.8 13.5,5.2 15,6.4 17,5.8";
+      constexpr std::string_view kFlat = "5,5.5 17,5.5";
+      out += picture::rect({2.5F, 2.5F, 17, 6}, 3.0F, picture::fill(rgba(0.05F, 0.10F, 0.13F, 1.0F), 0.72F));
+      out += std::format(
+          "<polyline points=\"{}\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"0.6\" stroke-linecap=\"round\" "
+          "stroke-linejoin=\"round\"/>",
+          feel == GameFeel::Fast ? kQuick : feel == GameFeel::Cool ? kFlat : kEven
+      );
+      return out + "</g>";
+    }
+
+    void addFeel(Flex& content, const SettingsGamesContext& ctx) {
+      constexpr std::array kFeels{GameFeel::Smooth, GameFeel::Fast, GameFeel::Cool};
+      std::vector<pieces::PictureChoice> choices;
+      for (const GameFeel feel : kFeels) {
+        choices.push_back({
+            .value = std::string(keyOf(feel)),
+            .label = text(keyOf(feel)),
+            .selected = ctx.feel == feel,
+            .draw =
+                [feel](float width) -> std::unique_ptr<Node> {
+                  Picture drawing(width, pieces::kChoiceWidth, kSceneHeight, Style::scaledRadius(Tokens::radiusR8, pieces::kChoiceWidth / kSceneWidth));
+                  drawing.art([feel] { return sceneBody(feel); });
+                  drawing.root().setHitTestVisible(false);
+                  return drawing.take();
+                },
+        });
+      }
+      auto body = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * ctx.scale, .fillWidth = true});
+      body->addChild(
+          pieces::pictures(
+              std::move(choices), ctx.scale,
+              [set = ctx.setFeel, kFeels](const std::string& value) {
+                set(*std::ranges::find(kFeels, std::string_view(value), keyOf));
+              },
+              kSceneWidth
+          )
+      );
+      if (ctx.feel) {
+        body->addChild(pieces::note(text(std::string(keyOf(*ctx.feel)) + "-why"), ctx.scale));
+      }
+      content.addChild(pieces::titled(text("feel"), std::move(body), ctx.scale));
+    }
+
+    std::unique_ptr<Node> limitSelect(const SettingsGamesContext& ctx, const SettingsGamesContext::Game& game) {
+      std::vector<std::string> limits{"", "off", "30", "40", "60", "90", "120", "144"};
+      if (!std::ranges::contains(limits, game.limit)) { // picked beside the game, from the rates of its display
+        limits.push_back(game.limit);
+      }
+      std::vector<std::string> labels;
+      for (const std::string& limit : limits) {
+        labels.push_back(
+            limit.empty()      ? text("like-all")
+                : limit == "off" ? text("no-limit")
+                                 : i18n::tr("settings.games-page.at-most", "rate", limit)
+        );
+      }
+      const auto selected = static_cast<std::size_t>(std::ranges::find(limits, game.limit) - limits.begin());
+      return ui::select({
+          .options = std::move(labels),
+          .selectedIndex = selected,
+          .fontSize = Style::fontSizeBody * ctx.scale,
+          .controlHeight = Style::controlHeight * ctx.scale,
+          .glyphSize = Style::fontSizeBody * ctx.scale,
+          .height = Style::controlHeight * ctx.scale,
+          .onSelectionChanged = [set = ctx.setLimit, id = game.appId, limits](std::size_t index, std::string_view) {
+            set(id, limits[index]);
+          },
+      });
+    }
+
+    void addGames(Flex& content, const SettingsGamesContext& ctx) {
+      content.addChild(pieces::heading(text("yours"), ctx.scale));
+      if (ctx.games.empty()) {
+        content.addChild(pieces::note(text("none-yet"), ctx.scale));
+        return;
+      }
+      auto grid = pieces::thirds(ctx.scale);
+      for (const auto& game : ctx.games) {
+        auto icon = ctx.icon ? ctx.icon(game.appId, Tokens::sizeSymbolL * ctx.scale) : nullptr;
+        if (icon == nullptr) {
+          icon = page_rows::symbol("device-gamepad-2", Tokens::sizeSymbol * ctx.scale, ColorRole::Label2);
+        }
+        auto forget = page_rows::iconButton(
+            "x", i18n::tr("settings.games-page.forget", "game", game.title), ctx.scale,
+            [forget = ctx.forget, id = game.appId] { forget(id); }
+        );
+        grid->addChild(pieces::app(std::move(icon), game.title, std::move(forget), limitSelect(ctx, game), ctx.scale));
+      }
+      // One or two keep the width they have among more.
+      for (std::size_t i = ctx.games.size(); i < 3; ++i) {
+        grid->addChild(ui::column({}));
+      }
+      content.addChild(std::move(grid));
+    }
+
+  } // namespace
+
+  void addSettingsGames(Flex& content, const SettingsGamesContext& ctx) {
+    const float scale = ctx.scale;
+    content.addChild(pieces::note(text("what"), scale));
+    addFeel(content, ctx);
+    auto keys = makeChordButton(ctx.toolsChord, false, ColorRole::Label2, scale, ctx.openShortcuts);
+    keys->setTabStop(true);
+    keys->accessibleState().name = text("tools");
+    content.addChild(pieces::line("keyboard", text("tools"), std::move(keys), scale));
+    addGames(content, ctx);
+    if (ctx.values) {
+      auto rows = ui::column({.align = FlexAlign::Stretch, .fillWidth = true});
+      addStatsValueRows(*rows, *ctx.values);
+      content.addChild(pieces::titled(text("in-bar"), std::move(rows), scale));
+    }
+  }
+
+} // namespace settings

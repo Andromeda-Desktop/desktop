@@ -429,7 +429,7 @@ void Bar::registerIpc(IpcService& ipc) {
         for (const auto& widget : *lane) {
           if (const auto* apps = dynamic_cast<TaskbarWidget*>(widget.get()); apps != nullptr && apps->isDock()) {
             out += apps->describeDock();
-          } else if (const auto* trash = dynamic_cast<DockTrashWidget*>(widget.get()); trash != nullptr) {
+          } else if (const auto* trash = dynamic_cast<DockTrashWidget*>(widget.get()); trash != nullptr && trash->root() != nullptr) {
             float x = 0.0F;
             float y = 0.0F;
             Node::absolutePosition(trash->root(), x, y);

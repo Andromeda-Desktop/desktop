@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Settings navigation: 22 pages made of parts. Fails when:
+# Settings navigation: 23 pages made of parts. Fails when:
 #   - a config path is shown on two pages,
 #   - an entry lands in a section the sidebar never shows,
 #   - `settings-open <page>` (or `bar:<name>`) does not switch pages while Settings is already open (two pages
