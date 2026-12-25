@@ -69,6 +69,8 @@ namespace preview {
     inline constexpr std::uint32_t AnnotColor = 22;
     // b = annotation id -> AnnotTextReply.
     inline constexpr std::uint32_t AnnotText = 23;
+    // a = page -> SizesReply: the sizes of that page and the ones after it.
+    inline constexpr std::uint32_t Sizes = 24;
     inline constexpr std::uint32_t InfoReply = 0x81;
     inline constexpr std::uint32_t Page = 0x82;
     inline constexpr std::uint32_t TextReply = 0x83;
@@ -97,6 +99,8 @@ namespace preview {
     inline constexpr std::uint32_t MarksReply = 0x90;
     // a = bytes of what the mark says, b = bytes of who made it; data (a or b > 0) = both.
     inline constexpr std::uint32_t AnnotTextReply = 0x91;
+    // a = page, b = pages (at most 4096, the next ask goes on from there); data = b records of 2 f32 in points.
+    inline constexpr std::uint32_t SizesReply = 0x92;
     inline constexpr std::uint32_t Error = 0xff;
   } // namespace op
 

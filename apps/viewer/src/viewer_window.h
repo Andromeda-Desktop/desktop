@@ -220,6 +220,9 @@ namespace viewer {
     // "3 of 17", "No results" or "" (nothing searched yet, or still scanning with no hits).
     [[nodiscard]] std::string countText() const;
     void requestOutline();
+    // Asks for the sizes of the pages from `first` on; the document shows once the first ones are known.
+    void requestSizes(std::size_t first);
+    void showPdf();
     // The outline entry the current page belongs to: the last one that starts at or before it.
     [[nodiscard]] std::optional<std::size_t> currentEntry() const;
     [[nodiscard]] std::unique_ptr<Node> buildMessage(const std::string& title, const std::string& caption);
