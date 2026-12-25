@@ -439,7 +439,8 @@ void LauncherPanel::bindPreview(Renderer& renderer) {
   };
   const bool clip = result.presentation.starts_with("clipboard");
   const bool file = result.providerId == "Files" && result.presentation.starts_with("file");
-  const bool body = result.presentation == "clipboard-text" || result.presentation == "clipboard-files";
+  const bool snippet = result.presentation == "snippet";
+  const bool body = snippet || result.presentation == "clipboard-text" || result.presentation == "clipboard-files";
   ClipboardProvider* clipboard = nullptr;
   if (clip) {
     const auto provider = std::ranges::find(m_providers, "Clipboard", [](const auto& p) { return p->id(); });
@@ -510,14 +511,18 @@ void LauncherPanel::bindPreview(Renderer& renderer) {
   show(m_ui.previewBodyBox, body);
   const float width = m_ui.previewPane->minWidth();
   if (body) {
-    m_ui.previewBody->setText(clipboard == nullptr ? result.title : clipboard->text(result));
+    std::string text = snippet ? providerOf(result)->previewText(result)
+        : clipboard == nullptr ? result.title
+                               : clipboard->text(result);
+    m_ui.previewBody->setText(std::move(text));
+    m_ui.previewBody->setFontFamily(snippet ? std::string() : std::string("monospace")); // a snippet is prose
     m_ui.previewBody->setMaxWidth(width - 2.0F * Tokens::spaceP12 * scale);
   }
   show(m_ui.previewTitle, !body);
   m_ui.previewTitle->setText(singleLinePreview(result.title));
   m_ui.previewTitle->setMaxWidth(width);
 
-  std::string kind = result.subtitle;
+  std::string kind = snippet ? std::string() : result.subtitle; // its first line, and the box shows them all
   std::string age;
   if (clip) {
     // "Text, 21 characters"; the source and time are in the row.
@@ -551,7 +556,8 @@ void LauncherPanel::bindPreview(Renderer& renderer) {
   m_ui.previewAge->setMaxWidth(width);
   show(m_ui.previewAge, !age.empty());
   const auto provider = std::ranges::find(m_providers, std::string_view(result.providerId), [](const auto& p) { return p->id(); });
-  const std::string line = provider == m_providers.end() ? std::string() : (*provider)->previewText(result);
+  // A snippet's text fills the box above.
+  const std::string line = provider == m_providers.end() || snippet ? std::string() : (*provider)->previewText(result);
   m_ui.previewText->setText(line);
   m_ui.previewText->setMaxWidth(width);
   show(m_ui.previewTextBox, !line.empty());

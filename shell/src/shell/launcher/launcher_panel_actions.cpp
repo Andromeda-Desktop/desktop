@@ -394,6 +394,8 @@ std::string LauncherPanel::emptyActionsText() const {
     return i18n::tr("launcher.actions.nickname-example");
   case ActionsView::Asking::Quicklink:
     return i18n::tr("launcher.quicklinks.name-example");
+  case ActionsView::Asking::Snippet:
+    return i18n::tr("launcher.snippets.name-example");
   case ActionsView::Asking::Key:
     return i18n::tr("launcher.actions.key-waiting");
   case ActionsView::Asking::Nothing:

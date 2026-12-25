@@ -1667,6 +1667,24 @@
       "title": "Scripts",
       "with-value": "{name}: “{value}”"
     },
+    "snippets": {
+      "copy": "Copy",
+      "edit": "Edit Snippet",
+      "folder": "Open Snippets Folder",
+      "keep": "Save Copied Text as “{name}”",
+      "keep-hint": "The text you copied last",
+      "make": "New Snippet “{name}”",
+      "make-hint": "Write it in the text editor",
+      "name-example": "A name, like “address”",
+      "name-hint": "Name for this snippet",
+      "new": "New Snippet",
+      "new-hint": "Type its name",
+      "not-saved": "Could not save the snippet “{name}”",
+      "replace": "Replace Snippet “{name}”",
+      "save": "Save as Snippet…",
+      "saved": "Type “{name}” in search to paste it",
+      "title": "Snippets"
+    },
     "suggestions": {
       "last-search": "Last Search"
     },

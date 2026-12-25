@@ -39,6 +39,7 @@ class LauncherAppGridAdapter;
 class LauncherStartCardAdapter;
 struct LauncherStartCard;
 class FilesProvider;
+class SnippetProvider;
 class LauncherSectionsAdapter;
 class Renderer;
 class Segmented;
@@ -295,6 +296,7 @@ private:
   void syncEmojiStrip();
   [[nodiscard]] bool pillExpanded() const;
   [[nodiscard]] FilesProvider* filesProvider() const;
+  [[nodiscard]] SnippetProvider* snippetProvider() const;
   void showProviderOverview();
   void showSessionActions();
   [[nodiscard]] bool usesBrowserLayout() const;
@@ -469,8 +471,9 @@ private:
     std::size_t current = 0;
     std::size_t first = 0; // first drawn row
     std::string query;     // the search text to put back
-    // The field asks for a nickname or the name of a quicklink, or the next keys pressed (`chord`) become the result's.
-    enum class Asking : std::uint8_t { Nothing, Nickname, Key, Quicklink };
+    // The field asks for a nickname or the name of a quicklink or a snippet, or the next keys pressed (`chord`) become
+    // the result's.
+    enum class Asking : std::uint8_t { Nothing, Nickname, Key, Quicklink, Snippet };
     Asking asking = Asking::Nothing;
     std::string chord;
   };
