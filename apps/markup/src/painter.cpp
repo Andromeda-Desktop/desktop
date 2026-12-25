@@ -189,19 +189,15 @@ namespace markup_app {
     m_wake.notify_one();
   }
 
-  void Painter::finish(
-      std::shared_ptr<const markup::Picture> picture, markup::AnnotationDocument document, double unit,
-      markup::AnnotationFrame frame, std::function<void(markup::Picture)> done
+  markup::Picture renderExport(
+      const markup::Picture& picture, const markup::AnnotationDocument& document, double unit,
+      const markup::AnnotationFrame& frame
   ) {
-    run([picture = std::move(picture), document = std::move(document), unit, frame, done = std::move(done)] {
-      auto finished = std::make_shared<markup::Picture>(
-          markup::composeExport(*picture, picture->width / unit, picture->height / unit, document)
-      );
-      if (!finished->rgba.empty() && frame != markup::AnnotationFrame{}) {
-        *finished = markup::applyFrame(*finished, frame);
-      }
-      return [finished, done] { done(std::move(*finished)); };
-    });
+    markup::Picture finished = markup::composeExport(picture, picture.width / unit, picture.height / unit, document);
+    if (!finished.rgba.empty() && frame != markup::AnnotationFrame{}) {
+      finished = markup::applyFrame(finished, frame);
+    }
+    return finished;
   }
 
   markup::Picture paintPart(const Painter::View& view) {

@@ -42,11 +42,6 @@ namespace markup_app {
 
     // Shows the newest view: one that waits behind it is dropped.
     void show(View view, std::function<void(Painted)> done);
-    // The finished picture at its full resolution.
-    void finish(
-        std::shared_ptr<const markup::Picture> picture, markup::AnnotationDocument document, double unit,
-        markup::AnnotationFrame frame, std::function<void(markup::Picture)> done
-    );
     // Any other work, in order. `work` runs on the thread and returns what then runs on the main loop.
     void run(std::function<std::function<void()>()> work);
 
@@ -66,5 +61,10 @@ namespace markup_app {
 
   // What Painter::show draws, for one that needs no thread.
   [[nodiscard]] markup::Picture paintPart(const Painter::View& view);
+  // The finished picture at its full resolution.
+  [[nodiscard]] markup::Picture renderExport(
+      const markup::Picture& picture, const markup::AnnotationDocument& document, double unit,
+      const markup::AnnotationFrame& frame
+  );
 
 } // namespace markup_app

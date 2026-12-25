@@ -95,9 +95,11 @@ namespace markup_app {
 
   } // namespace
 
-  MarkupWindow::MarkupWindow(AppWindow& window, Request request, std::function<bool()> hour24, Answer answer)
+  MarkupWindow::MarkupWindow(
+      AppWindow& window, Request request, std::function<bool()> hour24, Answer answer, HandOver handOver
+  )
       : m_window(window), m_folder(std::move(request.folder)), m_hour24(std::move(hour24)), m_answer(std::move(answer)),
-        m_canvas(window, m_painter, {.changed = [this] { sync(); }}) {
+        m_handOver(std::move(handOver)), m_canvas(window, m_painter, {.changed = [this] { sync(); }}) {
     auto shot = std::make_unique<Shot>();
     m_onDisk = request.onDisk;
     shot->unit = unitFor(request.picture.width, request.picture.height);
@@ -192,14 +194,16 @@ namespace markup_app {
       return;
     }
     m_leaves = true;
-    // The window leaves at once; the picture follows when it is drawn, and the app stays until then.
-    m_painter.finish(
-        m_shot->picture, m_shot->document, m_shot->unit, frameFor(m_shot->look, m_shot->unit),
-        [this, how, answer = std::exchange(m_answer, nullptr)](markup::Picture picture) {
-          answer(how, std::move(picture));
-          m_window.finishClose();
-        }
-    );
+    // The export job and its answer belong to the app, so the window can leave at once without losing the marks.
+    m_handOver({
+        .picture = m_shot->picture,
+        .document = m_shot->document,
+        .unit = m_shot->unit,
+        .frame = frameFor(m_shot->look, m_shot->unit),
+        .how = how,
+        .answer = std::exchange(m_answer, nullptr),
+    });
+    m_window.finishClose();
   }
 
   // ---- building ----------------------------------------------------------------------------------------------------
@@ -212,6 +216,7 @@ namespace markup_app {
     const float main = std::max(1.0F, width - side - s);
     m_tools.clear();
     m_rings.clear();
+    m_nowImage = nullptr;
     m_window.setMainFill(colorSpecFromRole(ColorRole::View));
 
     auto root = ui::node({});
@@ -599,23 +604,18 @@ namespace markup_app {
       );
       image->setBorder(colorSpecFromRole(ColorRole::Stroke), s);
       if (path.empty()) {
-        // A small copy is enough, and it is made once for each build.
-        const markup::Picture& full = *m_shots.at(path)->picture;
-        const double scale = std::min(
-            1.0,
-            renderer.renderScale()
-                * std::max(static_cast<double>(width) / full.width, static_cast<double>(height) / full.height)
-        );
-        const markup::Picture small = paintPart({
-            .picture = m_shots.at(path)->picture,
-            .part = m_shots.at(path)->whole(),
-            .unit = m_shots.at(path)->unit,
-            .scale = scale,
-        });
-        image->setSourceRaw(
-            renderer, small.rgba.data(), small.rgba.size(), small.width, small.height, small.width * 4,
-            PixmapFormat::RGBA
-        );
+        m_nowImage = image.get();
+        m_nowThumbWidth = width;
+        m_nowThumbHeight = height;
+        if (m_nowThumb != nullptr) {
+          image->setSourceRaw(
+              renderer, m_nowThumb->rgba.data(), m_nowThumb->rgba.size(), m_nowThumb->width, m_nowThumb->height,
+              m_nowThumb->width * 4, PixmapFormat::RGBA
+          );
+          image->setVisible(true);
+        } else {
+          image->setVisible(false);
+        }
       } else {
         image->load(
             renderer, path.string(),
@@ -848,7 +848,71 @@ namespace markup_app {
     m_shadow->setValue(m_shot->look.shadow);
     m_shapes->setSelectedIndex(static_cast<std::size_t>(m_shot->look.shape));
     m_syncing = false;
+    refreshNowThumb();
     m_window.invalidate();
+  }
+
+  void MarkupWindow::refreshNowThumb() {
+    if (m_nowImage == nullptr) {
+      return;
+    }
+    const auto it = m_shots.find({});
+    if (it == m_shots.end()) {
+      return;
+    }
+    const Shot& fresh = *it->second;
+    if (fresh.document.interactionOpen()) {
+      return;
+    }
+    const markup::AnnotationRect part = fresh.document.crop().value_or(fresh.whole());
+    const float density =
+        m_window.surface() != nullptr ? m_window.surface()->renderTarget().renderer().renderScale() : 1.0F;
+    const double partWidth = std::max(part.width * fresh.unit, 1.0);
+    const double partHeight = std::max(part.height * fresh.unit, 1.0);
+    const double scale = std::min(
+        1.0,
+        density
+            * std::max(
+                static_cast<double>(m_nowThumbWidth) / partWidth, static_cast<double>(m_nowThumbHeight) / partHeight
+            )
+    );
+    const ThumbKey key{
+        .generation = fresh.document.generation(),
+        .width = static_cast<int>(std::lround(m_nowThumbWidth * density)),
+        .height = static_cast<int>(std::lround(m_nowThumbHeight * density)),
+        .scale = scale,
+    };
+    if (m_nowThumbWant == key || m_nowThumbDone == key) {
+      return;
+    }
+    m_nowThumbWant = key;
+    Painter::View view{
+        .picture = fresh.picture,
+        .marks = fresh.document.annotations(),
+        .part = part,
+        .unit = fresh.unit,
+        .scale = scale,
+    };
+    m_painter.run([this, key, view = std::move(view), alive = std::weak_ptr<int>(m_alive)]() -> std::function<void()> {
+      auto small = std::make_shared<markup::Picture>(paintPart(view));
+      return [this, alive, key, small] {
+        if (alive.expired() || m_nowThumbWant != key || small->width == 0) {
+          return;
+        }
+        m_nowThumb = std::move(small);
+        m_nowThumbDone = key;
+        if (m_nowImage == nullptr) {
+          return;
+        }
+        m_window.updateInPlace([this](Renderer& renderer) {
+          m_nowImage->setSourceRaw(
+              renderer, m_nowThumb->rgba.data(), m_nowThumb->rgba.size(), m_nowThumb->width, m_nowThumb->height,
+              m_nowThumb->width * 4, PixmapFormat::RGBA
+          );
+          m_nowImage->setVisible(true);
+        });
+      };
+    });
   }
 
   // ---- earlier pictures
@@ -874,26 +938,36 @@ namespace markup_app {
       showShot(*known->second);
       return;
     }
-    m_painter.run([this, path]() -> std::function<void()> {
+    if (!m_loading.insert(path).second) {
+      return;
+    }
+    m_painter.run([this, path, alive = std::weak_ptr<int>(m_alive)]() -> std::function<void()> {
       auto loaded = loadImageFile(path.string());
-      return [this, path, picture = std::make_shared<std::expected<LoadedImageFile, std::string>>(std::move(loaded))] {
-        // Another may have been pressed since.
-        if (m_opening != path) {
+      return [this, alive, path,
+              picture = std::make_shared<std::expected<LoadedImageFile, std::string>>(std::move(loaded))] {
+        if (alive.expired()) {
           return;
         }
+        m_loading.erase(path);
         if (!picture->has_value()) {
           std::erase_if(m_earlier, [&path](const EarlierPicture& entry) { return entry.path == path; });
           m_window.requestRebuild();
           return;
         }
-        auto shot = std::make_unique<Shot>();
-        shot->picture = std::make_shared<const markup::Picture>(markup::Picture{
-            .width = (*picture)->width, .height = (*picture)->height, .rgba = std::move((*picture)->rgba)
-        });
-        shot->unit = unitFor(shot->picture->width, shot->picture->height);
-        shot->title = path.stem().string();
-        shot->path = path;
-        showShot(*m_shots.insert_or_assign(path, std::move(shot)).first->second);
+        auto known = m_shots.find(path);
+        if (known == m_shots.end()) {
+          auto shot = std::make_unique<Shot>();
+          shot->picture = std::make_shared<const markup::Picture>(markup::Picture{
+              .width = (*picture)->width, .height = (*picture)->height, .rgba = std::move((*picture)->rgba)
+          });
+          shot->unit = unitFor(shot->picture->width, shot->picture->height);
+          shot->title = path.stem().string();
+          shot->path = path;
+          known = m_shots.emplace(path, std::move(shot)).first;
+        }
+        if (m_opening == path) {
+          showShot(*known->second);
+        }
       };
     });
   }

@@ -48,9 +48,6 @@ namespace markup_app {
     }
 
     // One that covers what is under it while it is drawn, so it is not made where another mark lies.
-    bool sameRect(const AnnotationRect& a, const AnnotationRect& b) {
-      return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
-    }
     bool freehand(AnnotationTool tool) { return tool == AnnotationTool::Brush || tool == AnnotationTool::Highlighter; }
 
   } // namespace
@@ -118,11 +115,18 @@ namespace markup_app {
             .visible = false,
             .onChange =
                 [this](const std::string& text) {
-                  if (Annotation* mark = m_typing && m_selected ? m_shot->document.at(*m_selected) : nullptr) {
-                    mark->text = text;
-                    m_shot->document.touch();
-                    changed();
+                  Annotation* mark = m_typing.has_value() && m_selected ? m_shot->document.at(*m_selected) : nullptr;
+                  if (mark == nullptr || mark->text == text) {
+                    return;
                   }
+                  if (!m_typing->opened) {
+                    m_shot->document.beginInteraction();
+                    m_typing->opened = true;
+                    mark = m_shot->document.at(*m_selected);
+                  }
+                  mark->text = text;
+                  m_shot->document.touch();
+                  changed();
                 },
             .onSubmit = [this](const std::string&) { finishTyping(); },
             .onKeyEvent =
@@ -192,7 +196,7 @@ namespace markup_app {
         cropping() ? markup::AnnotationFrame{} : frameFor(m_shot->look, m_shot->unit), s
     );
     // As the drawing, the handles wait for its new place.
-    if (!m_painted.has_value() || sameRect(m_painted->second.view.picture, m_view.picture)) {
+    if (!m_painted.has_value() || m_painted->second.view.picture == m_view.picture) {
       placeHandles();
     }
   }
@@ -348,7 +352,7 @@ namespace markup_app {
       placeDrawing(place);
     });
     m_painted.emplace(std::move(result), place);
-    if (sameRect(place.view.picture, m_view.picture)) {
+    if (place.view.picture == m_view.picture) {
       placeHandles();
       m_window.invalidate();
     }
@@ -392,13 +396,16 @@ namespace markup_app {
     const AnnotationTool tool = mark != nullptr ? mark->tool : m_tool;
     (tool == AnnotationTool::Highlighter ? m_marker : m_ink) = color;
     if (mark != nullptr && mark->stroke != color) {
-      if (!m_typing) {
+      const bool joined = m_typing.has_value() && m_typing->opened;
+      if (!joined) {
         m_shot->document.beginInteraction();
         mark = m_shot->document.at(*m_selected);
+      } else {
+        m_typing->before.reset();
       }
       mark->stroke = color;
       m_shot->document.touch();
-      if (!m_typing) {
+      if (!joined) {
         m_shot->document.endInteraction();
       }
     }
@@ -416,15 +423,21 @@ namespace markup_app {
     endGesture();
     Annotation* mark = m_selected ? m_shot->document.at(*m_selected) : nullptr;
     if (mark != nullptr && mark->tool != AnnotationTool::Blur) {
-      if (!std::exchange(m_sizing, true) && !m_typing) {
-        m_shot->document.beginInteraction();
-        mark = m_shot->document.at(*m_selected);
+      const double next = width(mark->tool) / m_size * size;
+      if (mark->width != next) {
+        if (!m_sizing && !m_shot->document.interactionOpen()) {
+          m_shot->document.beginInteraction();
+          m_sizing = true;
+          mark = m_shot->document.at(*m_selected);
+        } else if (m_typing.has_value() && m_typing->opened) {
+          m_typing->before.reset();
+        }
+        mark->width = next;
+        m_shot->document.touch();
       }
-      mark->width = width(mark->tool) / m_size * size;
-      m_shot->document.touch();
     }
     m_size = size;
-    if (done && std::exchange(m_sizing, false) && !m_typing) {
+    if (done && std::exchange(m_sizing, false)) {
       m_shot->document.endInteraction();
     }
     changed();
@@ -469,13 +482,13 @@ namespace markup_app {
   // ---- text --------------------------------------------------------------------------------------------------------
 
   void Canvas::type(std::size_t mark, bool isNew) {
-    m_typing = true;
-    m_typingNew = isNew;
+    const std::string text = m_shot->document.at(mark)->text;
+    m_typing =
+        Typing{.isNew = isNew, .before = isNew ? std::nullopt : std::optional<std::string>{text}, .opened = isNew};
     m_selected = mark;
     m_input->setVisible(true);
-    m_input->setValue(m_shot->document.at(mark)->text);
+    m_input->setValue(text);
     if (!isNew) {
-      m_shot->document.beginInteraction();
       m_input->selectAll();
     }
     changed();
@@ -488,20 +501,25 @@ namespace markup_app {
   }
 
   void Canvas::finishTyping() {
-    if (!std::exchange(m_typing, false)) {
+    auto typing = std::exchange(m_typing, std::nullopt);
+    if (!typing.has_value()) {
       return;
     }
     const Annotation* mark = m_selected ? m_shot->document.at(*m_selected) : nullptr;
     const bool empty = mark == nullptr || mark->text.empty();
-    if (empty && m_typingNew) {
+    if (empty && typing->isNew) {
       m_shot->document.discardInteraction();
       m_selected.reset();
-    } else {
+    } else if (typing->opened) {
       if (empty && mark != nullptr) {
         m_shot->document.erase(*m_selected);
         m_selected.reset();
+        m_shot->document.endInteraction();
+      } else if (!typing->isNew && typing->before.has_value() && mark->text == *typing->before) {
+        m_shot->document.discardInteraction();
+      } else {
+        m_shot->document.endInteraction();
       }
-      m_shot->document.endInteraction();
     }
     if (m_input != nullptr) {
       m_input->setVisible(false);
@@ -573,6 +591,10 @@ namespace markup_app {
     if (m_shot == nullptr) {
       return;
     }
+    // The canvas has the keys whenever no control has them.
+    if (!m_typing.has_value()) {
+      m_window.input().setFocus(nullptr);
+    }
     const double x = data.localX;
     const double y = data.localY;
     const AnnotationPoint at = m_view.toMarks(x, y);
@@ -580,13 +602,11 @@ namespace markup_app {
     m_lastPress = data.time;
     const auto handle = handleAt(x, y);
     if (cropping()) {
+      const auto crop = m_shot->document.crop();
       if (handle.has_value()) {
-        m_shot->document.beginInteraction(markup::AnnotationDocument::Undoes::MarksAndCrop);
-        m_gesture = CropHandle{*handle};
+        m_gesture = CropHandle{.handle = *handle, .before = crop};
         return;
       }
-      const auto crop = m_shot->document.crop();
-      m_shot->document.beginInteraction(markup::AnnotationDocument::Undoes::MarksAndCrop);
       if (crop.has_value()
           && at.x > crop->x
           && at.x < crop->x + crop->width
@@ -724,17 +744,34 @@ namespace markup_app {
       }
       document.moveHandle(drag->mark, drag->handle, at);
       refresh();
-    } else if (const auto* fresh = std::get_if<CropNew>(&m_gesture)) {
-      if (const auto crop = cropBetween(fresh->from, at, m_shot->whole(), kLeastCrop); crop.has_value()) {
+    } else if (auto* fresh = std::get_if<CropNew>(&m_gesture)) {
+      if (const auto crop = cropBetween(fresh->from, at, m_shot->whole(), kLeastCrop);
+          crop.has_value() && *crop != cropNow()) {
+        if (!std::exchange(fresh->opened, true)) {
+          document.beginInteraction(markup::AnnotationDocument::Undoes::MarksAndCrop);
+        }
         document.setCrop(crop);
         changed();
       }
-    } else if (const auto* cropMove = std::get_if<CropMove>(&m_gesture)) {
-      document.setCrop(moveCrop(cropMove->start, at.x - cropMove->from.x, at.y - cropMove->from.y, m_shot->whole()));
-      changed();
-    } else if (const auto* cropHandle = std::get_if<CropHandle>(&m_gesture)) {
-      document.setCrop(moveCropHandle(cropNow(), cropHandle->handle, at, m_shot->whole(), kLeastCrop));
-      changed();
+    } else if (auto* cropMove = std::get_if<CropMove>(&m_gesture)) {
+      const AnnotationRect next =
+          moveCrop(cropMove->start, at.x - cropMove->from.x, at.y - cropMove->from.y, m_shot->whole());
+      if (next != cropNow()) {
+        if (!std::exchange(cropMove->opened, true)) {
+          document.beginInteraction(markup::AnnotationDocument::Undoes::MarksAndCrop);
+        }
+        document.setCrop(next);
+        changed();
+      }
+    } else if (auto* cropHandle = std::get_if<CropHandle>(&m_gesture)) {
+      const AnnotationRect next = moveCropHandle(cropNow(), cropHandle->handle, at, m_shot->whole(), kLeastCrop);
+      if (next != cropNow()) {
+        if (!std::exchange(cropHandle->opened, true)) {
+          document.beginInteraction(markup::AnnotationDocument::Undoes::MarksAndCrop);
+        }
+        document.setCrop(next);
+        changed();
+      }
     }
   }
 
@@ -767,17 +804,29 @@ namespace markup_app {
         changed();
       }
     } else if (cropping() && !std::holds_alternative<std::monostate>(gesture)) {
+      bool opened = false;
+      std::optional<AnnotationRect> before;
+      if (const auto* fresh = std::get_if<CropNew>(&gesture)) {
+        opened = fresh->opened;
+        before = fresh->before;
+      } else if (const auto* cropMove = std::get_if<CropMove>(&gesture)) {
+        opened = cropMove->opened;
+        before = cropMove->start;
+      } else if (const auto* cropHandle = std::get_if<CropHandle>(&gesture)) {
+        opened = cropHandle->opened;
+        before = cropHandle->before;
+      }
+      if (!opened) {
+        return;
+      }
       const auto crop = document.crop();
       const AnnotationRect whole = m_shot->whole();
-      if (const auto* fresh = std::get_if<CropNew>(&gesture); fresh != nullptr
-          && document.crop().has_value() == fresh->before.has_value()
-          && (!crop.has_value() || (crop->x == fresh->before->x && crop->width == fresh->before->width))) {
-        // A click changes nothing.
+      if (crop.has_value() && crop->width >= whole.width - 0.5 && crop->height >= whole.height - 0.5) {
+        document.setCrop(std::nullopt);
+      }
+      if (document.crop() == before) {
         document.discardInteraction();
       } else {
-        if (crop.has_value() && crop->width >= whole.width - 0.5 && crop->height >= whole.height - 0.5) {
-          document.setCrop(std::nullopt);
-        }
         document.endInteraction();
       }
       changed();
@@ -804,7 +853,7 @@ namespace markup_app {
   }
 
   bool Canvas::key(std::uint32_t sym, std::uint32_t modifiers) {
-    if (m_shot == nullptr || m_typing) {
+    if (m_shot == nullptr || m_typing.has_value() || m_window.input().focusedArea() != nullptr) {
       return false;
     }
     if (sym == XKB_KEY_Escape) {

@@ -1,6 +1,7 @@
 #include "markup_app.h"
 
 #include "app/app_window.h"
+#include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
 #include "dbus/caller.h"
@@ -35,10 +36,13 @@ namespace markup_app {
   }
 
   MarkupApp::~MarkupApp() {
+    drainExports();
     m_object.reset();
     destroyWindows();
     m_open.clear();
   }
+
+  void MarkupApp::shutdown() { drainExports(); }
 
   void MarkupApp::startup() {
     registerCommands();
@@ -192,13 +196,75 @@ namespace markup_app {
   MarkupApp::edit(MarkupWindow::Request request, MarkupWindow::Answer answer, const std::function<void()>& failed) {
     AppWindow& window = createWindow();
     m_open.push_back(
-        std::make_unique<MarkupWindow>(window, std::move(request), [this] { return hour24(); }, std::move(answer))
+        std::make_unique<MarkupWindow>(
+            window, std::move(request), [this] { return hour24(); }, std::move(answer),
+            [this](MarkupWindow::Export job) { handOver(std::move(job)); }
+        )
     );
     if (!window.open()) {
       m_open.back()->abandon();
       failed();
       closeWindow(window);
     }
+  }
+
+  void MarkupApp::handOver(MarkupWindow::Export job) {
+    DeskApp::Lease hold = lease();
+    {
+      const std::scoped_lock lock(m_exportMutex);
+      m_pendingExports.push_back({.request = std::move(job), .lease = std::move(hold)});
+    }
+    if (!m_exportThread.joinable()) {
+      m_exportThread = std::thread([this] { exportLoop(); });
+    }
+    m_exportWake.notify_one();
+  }
+
+  void MarkupApp::exportLoop() {
+    for (;;) {
+      ExportJob job;
+      {
+        std::unique_lock lock(m_exportMutex);
+        m_exportWake.wait(lock, [this] { return m_exportStop || !m_pendingExports.empty(); });
+        if (m_pendingExports.empty()) {
+          return;
+        }
+        job = std::move(m_pendingExports.front());
+        m_pendingExports.pop_front();
+      }
+      markup::Picture picture =
+          renderExport(*job.request.picture, job.request.document, job.request.unit, job.request.frame);
+      {
+        const std::scoped_lock lock(m_exportMutex);
+        m_readyExports.push_back({.job = std::move(job), .picture = std::move(picture)});
+      }
+      DeferredCall::callLaterIfAlive(m_alive, [this] { flushExports(); });
+    }
+  }
+
+  void MarkupApp::flushExports() {
+    std::deque<ReadyExport> ready;
+    {
+      const std::scoped_lock lock(m_exportMutex);
+      ready.swap(m_readyExports);
+    }
+    for (ReadyExport& done : ready) {
+      if (done.job.request.answer) {
+        done.job.request.answer(done.job.request.how, std::move(done.picture));
+      }
+    }
+  }
+
+  void MarkupApp::drainExports() {
+    if (m_exportThread.joinable()) {
+      {
+        const std::scoped_lock lock(m_exportMutex);
+        m_exportStop = true;
+      }
+      m_exportWake.notify_one();
+      m_exportThread.join();
+    }
+    flushExports();
   }
 
   void MarkupApp::windowClosed(AppWindow& window) {

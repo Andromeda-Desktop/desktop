@@ -7,9 +7,12 @@
 #include "shot.h"
 #include "ui/controls/scroll_view.h"
 
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -35,8 +38,17 @@ namespace markup_app {
     };
     // Runs once. The picture is empty when the user cancelled.
     using Answer = std::function<void(markup_wire::How how, markup::Picture picture)>;
+    struct Export {
+      std::shared_ptr<const markup::Picture> picture;
+      markup::AnnotationDocument document;
+      double unit = 1.0;
+      markup::AnnotationFrame frame;
+      markup_wire::How how = markup_wire::How::Done;
+      Answer answer;
+    };
+    using HandOver = std::function<void(Export job)>;
 
-    MarkupWindow(AppWindow& window, Request request, std::function<bool()> hour24, Answer answer);
+    MarkupWindow(AppWindow& window, Request request, std::function<bool()> hour24, Answer answer, HandOver handOver);
     ~MarkupWindow();
     MarkupWindow(const MarkupWindow&) = delete;
     MarkupWindow& operator=(const MarkupWindow&) = delete;
@@ -65,6 +77,7 @@ namespace markup_app {
     [[nodiscard]] std::unique_ptr<Node> buildShapes(float scale);
     // Brings the controls in line with the shot.
     void sync();
+    void refreshNowThumb();
     void setLook(const Look& look);
     void readEarlier();
     // An earlier picture by its place in the list, or the one that was handed over.
@@ -75,10 +88,19 @@ namespace markup_app {
     [[nodiscard]] std::string takenText(const EarlierPicture& picture) const;
     [[nodiscard]] bool changed() const;
 
+    struct ThumbKey {
+      std::uint64_t generation = 0;
+      int width = 0;
+      int height = 0;
+      double scale = 1.0;
+      bool operator==(const ThumbKey&) const = default;
+    };
+
     AppWindow& m_window;
     std::filesystem::path m_folder;
     std::function<bool()> m_hour24;
     Answer m_answer;
+    HandOver m_handOver;
     Painter m_painter;
     Canvas m_canvas;
     Shots m_shots;
@@ -87,9 +109,17 @@ namespace markup_app {
     markup::AnnotationTool m_shape = markup::AnnotationTool::Rectangle;
     std::vector<EarlierPicture> m_earlier;
     std::filesystem::path m_opening;
+    std::set<std::filesystem::path> m_loading;
     ScrollViewState m_scroll;
     bool m_leaves = false; // the close needs no question any more
     bool m_syncing = false;
+
+    Image* m_nowImage = nullptr;
+    std::shared_ptr<const markup::Picture> m_nowThumb;
+    std::optional<ThumbKey> m_nowThumbDone;
+    std::optional<ThumbKey> m_nowThumbWant;
+    float m_nowThumbWidth = 0.0F;
+    float m_nowThumbHeight = 0.0F;
 
     Label* m_title = nullptr;
     Label* m_size = nullptr;

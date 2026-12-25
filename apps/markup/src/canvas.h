@@ -55,7 +55,7 @@ namespace markup_app {
     void redo();
     [[nodiscard]] bool hasSelection() const noexcept { return m_selected.has_value(); }
     void removeSelection();
-    [[nodiscard]] bool typing() const noexcept { return m_typing; }
+    [[nodiscard]] bool typing() const noexcept { return m_typing.has_value(); }
     // Before the picture is handed over.
     void finishTyping();
     // Ends what the pointer or the keyboard is in the middle of, and keeps it.
@@ -88,13 +88,22 @@ namespace markup_app {
     struct CropNew {
       markup::AnnotationPoint from;
       std::optional<markup::AnnotationRect> before;
+      bool opened = false;
     };
     struct CropMove {
       markup::AnnotationPoint from;
       markup::AnnotationRect start;
+      bool opened = false;
     };
     struct CropHandle {
       std::size_t handle = 0;
+      std::optional<markup::AnnotationRect> before;
+      bool opened = false;
+    };
+    struct Typing {
+      bool isNew = false;
+      std::optional<std::string> before;
+      bool opened = false;
     };
     using Gesture = std::variant<std::monostate, Draw, Move, DragHandle, CropNew, CropMove, CropHandle>;
 
@@ -148,8 +157,7 @@ namespace markup_app {
     double m_size = 1.0;
     std::optional<std::size_t> m_selected;
     Gesture m_gesture;
-    bool m_typing = false;
-    bool m_typingNew = false;
+    std::optional<Typing> m_typing;
     bool m_sizing = false;
     bool m_shift = false;
     std::uint32_t m_lastPress = 0;
