@@ -198,7 +198,7 @@ private:
   // The actions of the selected result: in the sheet, or as a menu over its row.
   bool openSelectedActions();
   // The actions of a result: beside the list in the search sheet, a context menu at the point in the other layouts.
-  [[nodiscard]] bool openActionsMenu(std::size_t index, float anchorX, float anchorY);
+  [[nodiscard]] bool openActionsMenu(std::size_t index, float anchorX, float anchorY, bool fromKeyboard = false);
   // The search sheet's actions: they take the preview's place and the search field filters them.
   void openActionsPane(std::size_t index);
   void closeActionsPane();
@@ -241,10 +241,11 @@ private:
   bool handleActionsKey(std::uint32_t sym, std::uint32_t modifiers);
   void syncActionsPane();
   void syncSearchHint();
-  // Opens the launcher's one context menu at a point in panel coordinates.
+  // Opens the launcher's one context menu at a point in panel coordinates. From the keyboard its first row is selected.
   bool openMenu(
       std::vector<ContextMenuControlEntry> entries, float anchorX, float anchorY,
-      std::function<void(const ContextMenuControlEntry&)> onActivate
+      std::function<void(const ContextMenuControlEntry&)> onActivate, bool fromKeyboard = false,
+      std::function<std::optional<std::size_t>(std::uint32_t sym, std::uint32_t modifiers)> rowForKey = {}
   );
   void updateCategoryFilterModel(const std::vector<LauncherCategory>& categories);
   void rebuildCategoryFilter();
