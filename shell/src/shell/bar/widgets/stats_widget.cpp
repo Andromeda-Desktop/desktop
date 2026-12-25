@@ -7,6 +7,7 @@
 #include "i18n/i18n.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "shell/bar/bar_fixed_start.h"
@@ -222,6 +223,11 @@ void StatsWidget::read() {
   m_shown = std::move(shown);
   m_usual = std::move(usual);
   m_texts = std::move(texts);
+  std::string spoken;
+  for (const TooltipRow& row : rows) {
+    spoken += (spoken.empty() ? "" : ", ") + row.key + " " + row.value;
+  }
+  m_area->setAccessible({.role = AccessibleRole::Button, .name = std::move(spoken), .actionName = "press"});
   m_area->setTooltip(std::move(rows));
   requestUpdate();
 }
