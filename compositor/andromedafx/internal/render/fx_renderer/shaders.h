@@ -163,6 +163,7 @@ struct tex_shader_variant {
   bool sample_clamp;
   bool flares;
   enum fx_tex_perspective perspective;
+  bool content;
   _Atomic(enum program_state) state;
 };
 
@@ -187,6 +188,15 @@ struct tex_shader {
 
   GLint discard_transparent;
   GLint sample_bounds;
+
+  // -1 outside the CONTENT programs
+  struct {
+    GLint proj;
+    GLint tex;
+    GLint alpha;
+    GLint corners;
+    GLint solid;
+  } content;
 
   // Only used for the effects shader
   struct {
@@ -250,6 +260,16 @@ struct output_shader {
 
 bool link_output_program(struct output_shader* shader);
 
+// A shadow's baked mask (baked_shadow in shadow_integral.frag).
+struct shadow_mask_uniforms {
+  GLint texture;
+  GLint scale;
+  GLint slice_half;
+  GLint reach;
+  GLint extent;
+  GLint buffer;
+};
+
 struct box_shadow_shader {
   GLuint program;
   GLint proj;
@@ -264,9 +284,11 @@ struct box_shadow_shader {
   GLint clip_position;
   GLint clip_size;
   struct shader_corner_radii clip_radius;
+  struct shadow_mask_uniforms mask;
 };
 
-bool link_box_shadow_program(struct box_shadow_shader* shader);
+// `baked`: the variant that reads the shadow from its mask instead of integrating it.
+bool link_box_shadow_program(struct box_shadow_shader* shader, bool baked);
 
 // Shadow evaluated in card-local pixels on the perspective quad.
 struct box_shadow_persp_shader {
@@ -278,12 +300,7 @@ struct box_shadow_persp_shader {
   GLint shadow_offset;
   GLint blur_sigma;
   GLint corner_radius;
-  GLint shadow_mask;
-  GLint mask_scale;
-  GLint slice_half;
-  GLint mask_reach;
-  GLint mask_extent;
-  GLint mask_buffer;
+  struct shadow_mask_uniforms mask;
 };
 
 bool link_box_shadow_persp_program(struct box_shadow_persp_shader* shader);
@@ -297,6 +314,7 @@ struct blur_shader {
   GLint radius;
   GLint halfpixel;
   GLint sample_bounds;
+  GLint level_scale;
   GLint single_tap; // blur2 only
 };
 
@@ -379,20 +397,28 @@ struct probe_shader {
 
 bool ensure_probe_program(struct probe_shader* shader);
 
-// GLASS_FRONTED is GLASS_SHAPED with something standing in front of it.
-enum glass_part { GLASS_WHOLE, GLASS_FLARED, GLASS_SHAPED, GLASS_FRONTED, GLASS_INTERIOR, GLASS_PARTS };
+// The face with its outline: a plain one, a flared one, one from a texture (GLASS_SHAPED), one from a texture with
+// something standing in front of it, and one read from its map. GLASS_INTERIOR is the flat face past the bezel and
+// corners (glass_interior). GLASS_OUTLINE draws the map and has one program for every source.
+enum glass_part {
+  GLASS_WHOLE,
+  GLASS_FLARED,
+  GLASS_SHAPED,
+  GLASS_FRONTED,
+  GLASS_INTERIOR,
+  GLASS_MAPPED,
+  GLASS_PARTS,
+  GLASS_OUTLINE = GLASS_PARTS,
+};
 // What glass reads: a finished blur, the half-resolution level, or that level with the glass's own colours in it.
 enum glass_source { GLASS_FINISHED, GLASS_LEVEL, GLASS_TONED };
 
-// glass.frag. The uniforms past `linear` are -1 in the interior variants.
+// glass.frag. A uniform its part has no use for is -1.
 struct glass_shader {
   GLuint program;
   struct {
     enum glass_source source;
-    bool flares;
-    bool shaped;   // the outline comes from a texture
-    bool fronted;  // shaped, and a second texture hides part of the cover
-    bool interior; // the flat face past the bezel and corners (glass_interior)
+    enum glass_part part;
     _Atomic(enum program_state) state;
   } variant;
   GLint proj;
@@ -410,6 +436,7 @@ struct glass_shader {
   GLint radius;
   GLint halfpixel;
   GLint sample_bounds;
+  GLint level_scale;
   GLint single_tap;
   GLint source_tex;
   GLint source_mix;
@@ -436,6 +463,12 @@ struct glass_shader {
   GLint clip_size;
   GLint clip_position;
   struct shader_corner_radii clip_corners;
+  GLint outline_map;
+  GLint outline_texel;
+  GLint outline_place;
+  GLint outline_size;
+  GLint outline_width;
+  GLint outline_reach;
 };
 
 // Links the recorded variant if it has no program yet; a failed link is logged once and never retried.

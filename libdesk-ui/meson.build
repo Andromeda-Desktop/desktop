@@ -179,6 +179,7 @@ foreach _p : [
   ['ext-background-effect-v1', wayland_protos_dir / 'staging/ext-background-effect/ext-background-effect-v1.xml'],
   ['fractional-scale-v1', wayland_protos_dir / 'staging/fractional-scale/fractional-scale-v1.xml'],
   ['viewporter', wayland_protos_dir / 'stable/viewporter/viewporter.xml'],
+  ['single-pixel-buffer-v1', wayland_protos_dir / 'staging/single-pixel-buffer/single-pixel-buffer-v1.xml'],
   ['pointer-gestures-unstable-v1', wayland_protos_dir / 'unstable/pointer-gestures/pointer-gestures-unstable-v1.xml'],
   ['presentation-time', wayland_protos_dir / 'stable/presentation-time/presentation-time.xml'],
   ['idle-inhibit-unstable-v1', wayland_protos_dir / 'unstable/idle-inhibit/idle-inhibit-unstable-v1.xml'],
@@ -271,6 +272,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/platform/surface.cpp',
   'src/render/animation/animation_manager.cpp',
   'src/render/animation/motion_service.cpp',
+  'src/render/backend/draw_batches.cpp',
   'src/render/backend/gles_framebuffer.cpp',
   'src/render/backend/gles_render_backend.cpp',
   'src/render/backend/gles_texture_manager.cpp',
@@ -299,10 +301,10 @@ _desk_ui_sources = _loop_sources + files(
   'src/render/programs/effect_program.cpp',
   'src/render/programs/fancy_audio_visualizer_program.cpp',
   'src/render/programs/fingerprint_program.cpp',
-  'src/render/programs/glyph_program.cpp',
   'src/render/programs/graph_program.cpp',
   'src/render/programs/image_program.cpp',
   'src/render/programs/linear_gradient_program.cpp',
+  'src/render/programs/quad_program.cpp',
   'src/render/programs/rect_program.cpp',
   'src/render/programs/screen_corner_program.cpp',
   'src/render/programs/spinner_program.cpp',
@@ -508,6 +510,7 @@ endif
 if is_wayland and not meson.is_subproject()
   test('freedesktop_thumbnails', executable('freedesktop_thumbnails_test', 'tests/freedesktop_thumbnails_test.cpp',
     dependencies: desk_ui_dep))
+  test('draw_batches', executable('draw_batches_test', 'tests/draw_batches_test.cpp', dependencies: desk_ui_dep))
   test('text_document', executable('text_document_test', 'tests/text_document_test.cpp', dependencies: desk_ui_dep))
   test('file_name_wrap', executable('file_name_wrap_test', 'tests/file_name_wrap_test.cpp', dependencies: desk_ui_dep))
   test('path_fold', executable('path_fold_test', 'tests/path_fold_test.cpp', dependencies: desk_ui_dep))

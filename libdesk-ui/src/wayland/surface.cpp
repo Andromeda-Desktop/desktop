@@ -280,6 +280,16 @@ void WaylandSurface::applyNativeScale() {
   wl_surface_set_buffer_scale(m_surface, std::max(1, bufferScale()));
 }
 
+void WaylandSurface::showEmptyPixel() {
+  wl_buffer* pixel = scalesByViewport() ? m_connection.emptyPixel() : nullptr;
+  if (m_surface == nullptr || pixel == nullptr) {
+    return;
+  }
+  wl_surface_attach(m_surface, pixel, 0, 0);
+  wl_surface_damage_buffer(m_surface, 0, 0, 1, 1);
+  commitNative();
+}
+
 void WaylandSurface::onPreferredFractionalScale(std::uint32_t numerator) {
   if (numerator == 0 || numerator == preferredScaleNumerator()) {
     return;

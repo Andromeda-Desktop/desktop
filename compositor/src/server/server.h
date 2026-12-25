@@ -22,6 +22,7 @@
 #include "scene/surface_shadow.h"
 #include "server/focus.h"
 #include "output/display_layouts.h"
+#include "server/hang_watch.h"
 #include "server/output_manager_apply.h"
 #include "server/sleep_watch.h"
 #include "server/xdg_session_state.h"
@@ -811,6 +812,7 @@ namespace andromeda {
     void inputCaptureStateChanged(bool active);
     static void onSessionActive(wl_listener* listener, void* data);
     static void onSceneBufferVisibility(wl_listener* listener, void* data);
+    static void onSceneInputRegion(wl_listener* listener, void* data);
     // Logout phases, forward only. Handoff: greetd's greeter takes the VT before the shutdown target runs. Requested:
     // systemctl answers on the result pipe. Started: the shutdown target stops the compositor. Each has a deadline,
     // after which the compositor goes on (Handoff) or stops itself.
@@ -1132,6 +1134,7 @@ namespace andromeda {
     wlr_session* m_session = nullptr;
     wl_listener m_sessionActive{};
     wl_listener m_sceneBufferVisibility{};
+    wl_listener m_sceneInputRegion{};
     wlr_renderer* m_renderer = nullptr;
     wlr_allocator* m_allocator = nullptr;
     wlr_compositor* m_compositor = nullptr;
@@ -1507,13 +1510,17 @@ namespace andromeda {
     wl_event_source* m_restartLockEscape = nullptr;
     bool m_lockFileManaged = false;
     wl_event_source* m_watchdogTimer = nullptr;
-    bool m_stuckSubmitLogged = false;
+    std::unique_ptr<HangWatch> m_hangWatch;
+    bool m_stuckSubmitReported = false;
+    int64_t m_watchedSubmitNs = 0;     // the GPU submit that runs at this tick of the watchdog; 0 = none
+    int64_t m_submitMemoryWaitUs = -1; // memoryWaitUs() at its first tick
     // One-shot after resume: logs each output that should show something and presented nothing.
     wl_event_source* m_resumeCheckTimer = nullptr;
     // The session compositor's logind PrepareForSleep feed: Sleep and Resume for applyActivity, and the watchdog pause.
     std::unique_ptr<SleepWatch> m_sleepWatch;
     void onPrepareForSleep(bool sleeping);
     int m_watchdogIntervalMs = 0;
+    long long m_watchdogUsec = 0;
     std::string m_notifySocket;
     // Snapshot events to IPC subscribers and the provider, at most one per kIpcSnapshotIntervalMs per family. Null in
     // greeter mode, which has no control socket.

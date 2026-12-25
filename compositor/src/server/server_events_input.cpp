@@ -730,6 +730,9 @@ namespace andromeda {
     if (device->server->m_hoverClicker != nullptr) {
       device->server->m_hoverClicker->reset();
     }
+    if (device->server->m_cursor != nullptr) {
+      device->server->m_cursor->inputDeviceGone(&device->vpointer->pointer.base);
+    }
     if (device->server->m_largeText != nullptr) {
       device->server->m_largeText->pointerRemoved();
     }

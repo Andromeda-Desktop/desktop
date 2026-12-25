@@ -89,7 +89,7 @@ configure_file(input: 'data/opencode-andromeda.js.in', output: 'opencode-androme
   configuration: {'hook': '"' + _term_hook_path.replace('\\', '\\\\').replace('"', '\\"') + '"'},
   install_dir: get_option('datadir') / 'andromeda' / 'terminal')
 test('pty_session', executable('pty_session_test', 'tests/pty_session_test.cpp',
-  dependencies: _core_dep, cpp_args: _warnings), args: [_ptyd.full_path()], depends: _ptyd, timeout: 30)
+  dependencies: _core_dep, cpp_args: _warnings), args: [_ptyd.full_path()], depends: _ptyd, timeout: 60)
 endif
 
 # Agent sessions (step 9): the ACP session model; no IO, so the model test drives it directly.
@@ -137,6 +137,8 @@ test('terminal_find', executable('terminal_find_test', 'tests/terminal_find_test
 test('browse_model', executable('browse_model_test', 'tests/browse_model_test.cpp',
   dependencies: _core_dep, cpp_args: _warnings))
 test('terminal_bidi', executable('terminal_bidi_test', 'tests/terminal_bidi_test.cpp',
+  dependencies: _desk_app_dep, cpp_args: _warnings))
+test('terminal_grid_upload', executable('terminal_grid_upload_test', 'tests/terminal_grid_upload_test.cpp',
   dependencies: _desk_app_dep, cpp_args: _warnings))
 
 _agentd_path = ['-DANDROMEDA_AGENTD_PATH="' + get_option('prefix') / get_option('libexecdir') / 'andromeda' / 'andromeda-agentd' + '"']

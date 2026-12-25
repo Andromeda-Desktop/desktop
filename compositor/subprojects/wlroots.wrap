@@ -6,7 +6,7 @@ depth = 1
 # Skips layer feedback for planes another CRTC still holds at startup (no liftoff handle; upstream reads NULL).
 # Registers the planes a previous master left on a CRTC at its first commit, not only on a modeset (no modeset at login).
 # Resets IN_FENCE_FD to -1 on frames without a fence (the last fd is closed; every allocation failed with EINVAL, no plane).
-# Fails a test that leaves a layer or the primary buffer without a plane. libliftoff links into the private libwlroots,
+# Fails a test or a frame that leaves a layer or the primary buffer without a plane. libliftoff links into the private libwlroots,
 # so the compositor's liftoff_* interposer (src/server/liftoff_deadline.cpp) never runs in the package.
 # Logs no error when closing an input device the kernel removed: logind already released it ("Device not taken").
 # Keeps a previous master's MODE_ID blob unowned until a modeset replaces it (destroying it failed with EPERM).
@@ -23,7 +23,9 @@ depth = 1
 # failed and once hung an HP Victus after s2idle.
 # Lets the compositor decide per client whether a data-control device sees or sets the selections (a denied device
 # gets a NULL selection, its offers send nothing, its sources are cancelled) and refresh every device when that changes.
-diff_files =wlroots-cursor-plane-unchanged.patch, wlroots-feedback-unregistered-plane.patch, wlroots-register-planes-without-modeset.patch, wlroots-libliftoff-clear-in-fence.patch, wlroots-libliftoff-test-unshown-layer.patch, wlroots-session-close-removed-device.patch, wlroots-keep-previous-master-mode-blob.patch, wlroots-mode-change-without-modeset.patch, wlroots-dmabuf-feedback-unchanged.patch, wlroots-merge-queued-commits.patch, wlroots-nonblocking-modeset.patch, wlroots-deferred-capture.patch, wlroots-libinput-staged-start.patch, wlroots-dmabuf-reject-details.patch, wlroots-edp-bad-link-keep-output.patch, wlroots-data-control-filter.patch
+# Sets a plane's YUV matrix and range (BT.709, limited, as the renderer takes a video that names none): a plane kept
+# the previous DRM master's, and drivers start with different ones. A plane without the two properties takes no video.
+diff_files =wlroots-cursor-plane-unchanged.patch, wlroots-feedback-unregistered-plane.patch, wlroots-register-planes-without-modeset.patch, wlroots-libliftoff-clear-in-fence.patch, wlroots-libliftoff-test-unshown-layer.patch, wlroots-session-close-removed-device.patch, wlroots-keep-previous-master-mode-blob.patch, wlroots-mode-change-without-modeset.patch, wlroots-dmabuf-feedback-unchanged.patch, wlroots-merge-queued-commits.patch, wlroots-nonblocking-modeset.patch, wlroots-deferred-capture.patch, wlroots-libinput-staged-start.patch, wlroots-dmabuf-reject-details.patch, wlroots-edp-bad-link-keep-output.patch, wlroots-data-control-filter.patch, wlroots-yuv-planes-bt709.patch
 
 [provide]
 dependency_names = wlroots-0.20

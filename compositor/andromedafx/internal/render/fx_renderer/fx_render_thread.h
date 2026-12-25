@@ -10,8 +10,8 @@ struct wlr_buffer;
 struct wlr_drm_syncobj_timeline;
 
 // Where the renderer's only EGL context is current. The main thread records GL commands only while it is Home; the
-// render thread holds it Away while it runs the queued submits, the only calls that enter the kernel and can wait on
-// another process's buffer locks.
+// render thread holds it Away while it runs the queued submits: the calls that wait in the kernel, for another
+// process's buffer locks or for memory.
 enum fx_context_location {
   FX_CONTEXT_HOME,
   FX_CONTEXT_AWAY,
@@ -28,6 +28,8 @@ enum fx_submit_kind {
   FX_SUBMIT_PROBE_FENCE,
   // Flush, then wait until the GPU ran every recorded command, for a readback the main thread maps after the job.
   FX_SUBMIT_FINISH,
+  // Copy `buffer`'s import `texture` into a new texture and flush; fx_framebuffer_shadow_copied takes the copy.
+  FX_SUBMIT_SHADOW_COPY,
 };
 
 struct fx_submit_op {
@@ -35,6 +37,8 @@ struct fx_submit_op {
   struct wlr_drm_syncobj_timeline* timeline;
   uint64_t point;
   struct wlr_buffer* buffer;
+  uint32_t texture;
+  uint32_t format; // FX_SUBMIT_SHADOW_COPY: GL_RGBA or GL_RGB
 };
 
 typedef void (*fx_submit_done_fn)(void* data, bool ok);
@@ -70,6 +74,10 @@ void fx_render_thread_cancel(struct fx_render_thread* thread, fx_submit_done_fn 
 // CLOCK_MONOTONIC ns at which the running job started, 0 when idle. Any thread.
 int64_t fx_render_thread_busy_since_ns(const struct fx_render_thread* thread);
 bool fx_render_thread_work_pending(const struct fx_render_thread* thread);
+
+// The user is back after a pause: makes the frame buffers dropped meanwhile again before an animation needs them, one
+// at a time from the event loop. Cheap to call on every input event.
+void fx_render_thread_expect_frames(struct fx_render_thread* thread);
 
 // Test hook: the next job sleeps `ms` before its ops, as a submit stuck on another process's buffer lock does.
 void fx_render_thread_inject_stall(struct fx_render_thread* thread, int ms);

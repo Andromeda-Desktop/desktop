@@ -308,6 +308,8 @@ namespace andromeda {
   }
 
   void Keyboard::handleModifiers() {
+    // A client gets the pointer's move before the key that came after it.
+    m_server->cursor()->flushMotion();
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr && (capture->capabilities() & 1U) != 0) {
       if (!m_syncingLayout && !m_server->syncingKeyboardLocks() && !m_virtual) {
         m_server->rememberKeyboardInputSource(*this);
@@ -373,6 +375,7 @@ namespace andromeda {
         assist != nullptr && !m_virtual && !AssistKeyboard::owns(m_keyboard) && assist->filter(*this, *event)) {
       return;
     }
+    m_server->cursor()->flushMotion();
     // Every key the seat is given, also one a binding takes; an input method only mirrors them.
     if (LargeTextReader* largeText = m_server->largeText();
         largeText != nullptr && !m_server->inputMethodRelay()->ownsKeyboard(m_keyboard)) {
@@ -519,6 +522,7 @@ namespace andromeda {
   }
 
   void Keyboard::typeText(std::string_view text) {
+    m_server->cursor()->flushMotion();
     wlr_seat* seat = m_server->seat()->wlr();
     wlr_surface* focused = seat->keyboard_state.focused_surface;
     if (m_keyboard->keymap == nullptr || focused == nullptr || inputCaptureOwnsKeyboard()) {

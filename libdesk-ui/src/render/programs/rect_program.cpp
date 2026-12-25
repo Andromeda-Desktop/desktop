@@ -467,7 +467,7 @@ void main() {
 precision highp float;
 
 attribute vec4 a_position_pixel; // ndc.xy, rect-local pixel.xy
-attribute vec4 a_size_border;    // rect size.xy, border width
+attribute vec4 a_size_border;    // rect size.xy, border width, unused
 attribute vec4 a_color;
 attribute vec4 a_border_color;
 attribute vec4 a_radii;
@@ -479,11 +479,9 @@ varying vec4 v_color;
 varying vec4 v_border_color;
 varying vec4 v_radii;
 varying vec4 v_logical_inset;
-varying float v_interior;
 
 void main() {
     v_pixel = a_position_pixel.zw;
-    v_interior = a_size_border.w;
     v_rect_size = a_size_border.xy;
     v_border_width = a_size_border.z;
     v_color = a_color;
@@ -528,19 +526,6 @@ void main() {
       }
       source.replace(at, std::strlen(from), to);
     }
-    // The interior quad of a split rect lies inside every edge, corner and border: the full shader returns the plain
-    // fill there. The flag is constant per triangle, so derivatives in the slow path stay valid.
-    constexpr std::string_view kMain = "void main() {";
-    const std::size_t main = source.find(kMain);
-    if (main == std::string::npos) {
-      throw std::runtime_error("rect batch shader: main not found");
-    }
-    source.insert(
-        main + kMain.size(),
-        "\n    if (v_interior > 0.5) {\n        if (v_color.a <= 0.0) discard;\n"
-        "        gl_FragColor = vec4(v_color.rgb * v_color.a, v_color.a);\n        return;\n    }"
-    );
-    source.insert(main, "varying float v_interior;\n");
     return smooth_corner::fragment(source.c_str());
   }
 
@@ -557,50 +542,70 @@ bool RectProgram::batchable(const RoundedRectStyle& style) noexcept {
       && style.borderDash <= 0.0F && style.outerShadow == OuterShadow::None && !style.shadowExclusion;
 }
 
-void RectProgram::appendBatched(
-    std::vector<float>& out, float surfaceWidth, float surfaceHeight, float width, float height,
-    const RoundedRectStyle& style, const Mat3& transform
-) {
-  if (width <= 0.0F || height <= 0.0F) {
-    return;
-  }
-  if (style.fill.a <= 0.0F && (style.borderWidth <= 0.0F || style.border.a <= 0.0F)) {
-    return;
-  }
-  const float padding = std::max(style.borderWidth + style.softness + 2.0F, 2.0F);
+bool RectProgram::paints(float width, float height, const RoundedRectStyle& style) noexcept {
+  return width > 0.0F && height > 0.0F && (style.fill.a > 0.0F || (style.borderWidth > 0.0F && style.border.a > 0.0F));
+}
+
+float RectProgram::batchPadding(const RoundedRectStyle& style) noexcept {
+  return std::max(style.borderWidth + style.softness + 2.0F, 2.0F);
+}
+
+bool RectProgram::isBare(const RoundedRectStyle& style) noexcept {
+  const auto& r = style.radius;
+  const auto& inset = style.logicalInset;
+  return r.tl <= 0.0F
+      && r.tr <= 0.0F
+      && r.br <= 0.0F
+      && r.bl <= 0.0F
+      && style.softness <= 0.0F
+      && (style.borderWidth <= 0.0F || style.border.a <= 0.0F)
+      && inset.left <= 0.0F
+      && inset.top <= 0.0F
+      && inset.right <= 0.0F
+      && inset.bottom <= 0.0F;
+}
+
+std::optional<DamageRect> RectProgram::interior(float width, float height, const RoundedRectStyle& style) noexcept {
   // Distance from each side inside which the shader result can differ from the plain fill: inset, border, the
   // smoothed corner extent (smooth_rounded_box: e <= r * (1 + 0.88 s)) and the antialiasing ramp.
   const float cornerScale = 1.0F + 0.88F * static_cast<float>(Tokens::radiusSmoothing);
   const auto& r = style.radius;
   const auto& inset = style.logicalInset;
   const float edge = style.borderWidth + 2.0F;
-  const std::array<float, 4> xs = {
-      -padding, std::max(inset.left, 0.0F) + std::max({r.tl, r.bl, 0.0F}) * cornerScale + edge,
-      width - std::max(inset.right, 0.0F) - std::max({r.tr, r.br, 0.0F}) * cornerScale - edge, width + padding
+  const DamageRect box{
+      std::max(inset.left, 0.0F) + std::max({r.tl, r.bl, 0.0F}) * cornerScale + edge,
+      std::max(inset.top, 0.0F) + std::max({r.tl, r.tr, 0.0F}) * cornerScale + edge,
+      width - std::max(inset.right, 0.0F) - std::max({r.tr, r.br, 0.0F}) * cornerScale - edge,
+      height - std::max(inset.bottom, 0.0F) - std::max({r.bl, r.br, 0.0F}) * cornerScale - edge
   };
-  const std::array<float, 4> ys = {
-      -padding, std::max(inset.top, 0.0F) + std::max({r.tl, r.tr, 0.0F}) * cornerScale + edge,
-      height - std::max(inset.bottom, 0.0F) - std::max({r.bl, r.br, 0.0F}) * cornerScale - edge, height + padding
-  };
-  // Below this interior size the extra eight quads cost more than the cheap pixels save.
+  // Below this size the extra eight quads cost more than the cheap pixels save.
   constexpr float kMinInterior = 32.0F;
-  const bool split = xs[2] - xs[1] >= kMinInterior && ys[2] - ys[1] >= kMinInterior;
+  return box.x1 - box.x0 >= kMinInterior && box.y1 - box.y0 >= kMinInterior ? std::optional(box) : std::nullopt;
+}
 
+void RectProgram::appendBatched(
+    std::vector<float>& out, const ClipSpace& space, float width, float height, const RoundedRectStyle& style,
+    const Mat3& transform, const std::optional<DamageRect>& without, const std::optional<DamageRect>& inside
+) {
+  if (!paints(width, height, style)) {
+    return;
+  }
+  const float padding = batchPadding(style);
+  const auto& r = style.radius;
+  const auto& inset = style.logicalInset;
   const auto& m = transform.m;
-  const auto vertex = [&](float lx, float ly, float interior) {
-    const float px = m[0] * lx + m[3] * ly + m[6];
-    const float py = m[1] * lx + m[4] * ly + m[7];
+  const auto vertex = [&](float lx, float ly) {
     out.insert(
         out.end(),
         {
-            (px / surfaceWidth) * 2.0F - 1.0F,
-            1.0F - (py / surfaceHeight) * 2.0F,
+            space.x(m[0] * lx + m[3] * ly + m[6]),
+            space.y(m[1] * lx + m[4] * ly + m[7]),
             lx,
             ly,
             width,
             height,
             style.borderWidth,
-            interior,
+            0.0F,
             style.fill.r,
             style.fill.g,
             style.fill.b,
@@ -620,54 +625,72 @@ void RectProgram::appendBatched(
         }
     );
   };
-  const auto quad = [&](float x0, float y0, float x1, float y1, float interior) {
-    vertex(x0, y0, interior);
-    vertex(x1, y0, interior);
-    vertex(x0, y1, interior);
-    vertex(x0, y1, interior);
-    vertex(x1, y0, interior);
-    vertex(x1, y1, interior);
+  const auto quad = [&](float x0, float y0, float x1, float y1) {
+    if (inside) {
+      x0 = std::max(x0, inside->x0);
+      y0 = std::max(y0, inside->y0);
+      x1 = std::min(x1, inside->x1);
+      y1 = std::min(y1, inside->y1);
+      if (x1 <= x0 || y1 <= y0) {
+        return;
+      }
+    }
+    vertex(x0, y0);
+    vertex(x1, y0);
+    vertex(x0, y1);
+    vertex(x0, y1);
+    vertex(x1, y0);
+    vertex(x1, y1);
   };
-  if (!split) {
-    quad(xs[0], ys[0], xs[3], ys[3], 0.0F);
+  if (!without) {
+    quad(-padding, -padding, width + padding, height + padding);
     return;
   }
-  // A 3x3 grid on shared vertices: no T-junctions, so no pixel is drawn twice or missed.
+  // The ring of a 3x3 grid on shared vertices: no T-junctions, so no pixel is drawn twice or missed.
+  const std::array<float, 4> xs{-padding, without->x0, without->x1, width + padding};
+  const std::array<float, 4> ys{-padding, without->y0, without->y1, height + padding};
   for (std::size_t row = 0; row < 3; ++row) {
     for (std::size_t col = 0; col < 3; ++col) {
-      quad(xs[col], ys[row], xs[col + 1], ys[row + 1], row == 1 && col == 1 ? 1.0F : 0.0F);
+      if (row != 1 || col != 1) {
+        quad(xs[col], ys[row], xs[col + 1], ys[row + 1]);
+      }
     }
   }
 }
 
 void RectProgram::drawBatched(const std::vector<float>& vertices) const {
-  if (!m_batchProgram.isValid() || vertices.empty()) {
+  const BatchProgram& batch = m_batchPrograms[ShaderProgram::hasClips() ? 1 : 0];
+  if (!batch.program.isValid() || vertices.empty()) {
     return;
   }
-  glUseProgram(m_batchProgram.id());
+  batch.program.use();
   constexpr auto stride = static_cast<GLsizei>(kBatchFloatsPerVertex * sizeof(float));
-  for (std::size_t i = 0; i < m_batchAttributes.size(); ++i) {
-    const auto attr = static_cast<GLuint>(m_batchAttributes[i]);
+  for (std::size_t i = 0; i < batch.attributes.size(); ++i) {
+    const auto attr = static_cast<GLuint>(batch.attributes[i]);
     glVertexAttribPointer(attr, 4, GL_FLOAT, GL_FALSE, stride, vertices.data() + i * 4);
     glEnableVertexAttribArray(attr);
   }
   glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size() / kBatchFloatsPerVertex));
-  for (const GLint attr : m_batchAttributes) {
+  for (const GLint attr : batch.attributes) {
     glDisableVertexAttribArray(static_cast<GLuint>(attr));
   }
 }
 
 void RectProgram::ensureBatchInitialized() {
-  if (m_batchProgram.isValid()) {
+  const bool clips = ShaderProgram::hasClips();
+  BatchProgram& batch = m_batchPrograms[clips ? 1 : 0];
+  if (batch.program.isValid()) {
     return;
   }
   const std::string fragment = batchFragmentSource();
-  m_batchProgram.create(kBatchVertexShaderSource, fragment.c_str());
-  const GLuint id = m_batchProgram.id();
+  batch.program.create(
+      kBatchVertexShaderSource, fragment.c_str(), clips ? ShaderProgram::Clips::Cut : ShaderProgram::Clips::Ignore
+  );
+  const GLuint id = batch.program.id();
   const char* names[] = {"a_position_pixel", "a_size_border", "a_color", "a_border_color", "a_radii", "a_logical_inset"};
-  for (std::size_t i = 0; i < m_batchAttributes.size(); ++i) {
-    m_batchAttributes[i] = glGetAttribLocation(id, names[i]);
-    if (m_batchAttributes[i] < 0) {
+  for (std::size_t i = 0; i < batch.attributes.size(); ++i) {
+    batch.attributes[i] = glGetAttribLocation(id, names[i]);
+    if (batch.attributes[i] < 0) {
       throw std::runtime_error("failed to query rect batch shader attributes");
     }
   }
@@ -748,7 +771,9 @@ void RectProgram::ensureInitialized() {
 
 void RectProgram::destroy() {
   m_program.destroy();
-  m_batchProgram.destroy();
+  for (BatchProgram& batch : m_batchPrograms) {
+    batch.program.destroy();
+  }
   m_positionLocation = -1;
   m_surfaceSizeLocation = -1;
   m_quadSizeLocation = -1;
@@ -784,7 +809,9 @@ void RectProgram::destroy() {
 
 void RectProgram::abandon() noexcept {
   m_program.abandon();
-  m_batchProgram.abandon();
+  for (BatchProgram& batch : m_batchPrograms) {
+    batch.program.abandon();
+  }
 }
 
 void RectProgram::draw(
@@ -805,7 +832,7 @@ void RectProgram::draw(
   const float rectOrigin = padding;
   const Mat3 quadTransform = transform * Mat3::translation(-padding, -padding);
 
-  glUseProgram(m_program.id());
+  m_program.use();
   glUniform2f(m_surfaceSizeLocation, surfaceWidth, surfaceHeight);
   glUniform2f(m_quadSizeLocation, quadWidth, quadHeight);
   glUniform2f(m_rectOriginLocation, rectOrigin, rectOrigin);

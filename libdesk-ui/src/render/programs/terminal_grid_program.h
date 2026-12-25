@@ -5,9 +5,6 @@
 
 #include <GLES2/gl2.h>
 
-#include <span>
-#include <vector>
-
 class TerminalGridProgram {
 public:
   void ensureInitialized();
@@ -17,24 +14,23 @@ public:
 
 private:
   void drawFill(const TerminalGridDraw& grid) const;
-  void drawRects(std::span<const std::vector<float>> lists, const TerminalGridDraw& grid, const Mat3& transform) const;
-  void drawGlyphs(std::span<const std::vector<float>> lists, const TerminalGridDraw& grid) const;
+  void drawCells(const TerminalGridDraw& grid) const;
 
-  mutable std::vector<float> m_fill;
-  ShaderProgram m_rect;
-  GLint m_rectPosition = -1;
-  GLint m_rectColor = -1;
-  GLint m_rectSurface = -1;
-  GLint m_rectTransform = -1;
-  GLint m_rectOpacity = -1;
+  ShaderProgram m_fill;
+  GLint m_fillPosition = -1;
+  GLint m_fillColor = -1;
+  GLint m_fillSurface = -1;
+  GLint m_fillTransform = -1;
 
-  ShaderProgram m_glyph;
-  GLint m_glyphPosition = -1;
-  GLint m_glyphTexcoord = -1;
-  GLint m_glyphColor = -1;
-  GLint m_glyphSurface = -1;
-  GLint m_glyphTransform = -1;
-  GLint m_glyphOpacity = -1;
-  GLint m_glyphAtlasSize = -1;
-  GLint m_glyphSampler = -1;
+  ShaderProgram m_cells;
+  GLint m_cellsPosition = -1;
+  GLint m_cellsTexcoord = -1;
+  GLint m_cellsColor = -1;
+  GLint m_cellsSurface = -1;
+  GLint m_cellsTransform = -1;
+  GLint m_cellsOpacity = -1;
+  GLint m_cellsAtlasSize = -1;
+  GLint m_cellsSampler = -1;
+  GLuint m_quadIndices = 0;          // two triangles for each of kMaxQuads quads
+  mutable TerminalGridQuads m_quads; // one draw's rows, in paint order
 };

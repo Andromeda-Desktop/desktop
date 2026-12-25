@@ -15,6 +15,7 @@
 #include "protocols/xdg_dirs.h"
 #include "text-input-unstable-v3-client-protocol.h"
 #include "util/string_utils.h"
+#include "single-pixel-buffer-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
 #include "presentation-time-client-protocol.h"
 #include "wayland/drag_and_drop.h"
@@ -1286,6 +1287,13 @@ hyprland_focus_grab_manager_v1* WaylandConnection::hyprlandFocusGrabManager() co
 FocusGrabService* WaylandConnection::focusGrabService() const noexcept { return m_focusGrabService.get(); }
 wp_viewporter* WaylandConnection::viewporter() const noexcept { return m_viewporter; }
 
+wl_buffer* WaylandConnection::emptyPixel() {
+  if (m_emptyPixel == nullptr && m_singlePixelBuffers != nullptr) {
+    m_emptyPixel = wp_single_pixel_buffer_manager_v1_create_u32_rgba_buffer(m_singlePixelBuffers, 0, 0, 0, 0);
+  }
+  return m_emptyPixel;
+}
+
 void WaylandConnection::onBackgroundEffectCapabilities(std::uint32_t capabilities) noexcept {
   m_backgroundEffectBlurSupported = (capabilities & kExtBackgroundEffectBlurCapabilityMask) != 0U;
 }
@@ -1801,6 +1809,13 @@ void WaylandConnection::bindGlobal(
     return;
   }
 
+  if (interfaceName == wp_single_pixel_buffer_manager_v1_interface.name) {
+    m_singlePixelBuffers = static_cast<wp_single_pixel_buffer_manager_v1*>(
+        wl_registry_bind(registry, name, &wp_single_pixel_buffer_manager_v1_interface, 1)
+    );
+    return;
+  }
+
   if (interfaceName == hyprland_focus_grab_manager_v1_interface.name) {
     const auto bindVersion = std::min(version, kHyprlandFocusGrabManagerVersion);
     m_hyprlandFocusGrabManager = static_cast<hyprland_focus_grab_manager_v1*>(
@@ -1990,6 +2005,14 @@ void WaylandConnection::cleanup() {
     m_presentation = nullptr;
   }
 
+  if (m_emptyPixel != nullptr) {
+    wl_buffer_destroy(m_emptyPixel);
+    m_emptyPixel = nullptr;
+  }
+  if (m_singlePixelBuffers != nullptr) {
+    wp_single_pixel_buffer_manager_v1_destroy(m_singlePixelBuffers);
+    m_singlePixelBuffers = nullptr;
+  }
   if (m_viewporter != nullptr) {
     wp_viewporter_destroy(m_viewporter);
     m_viewporter = nullptr;

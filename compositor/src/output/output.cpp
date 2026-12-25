@@ -52,6 +52,7 @@ extern "C" {
 #include <andromedafx/render/effect.h>
 #include <andromedafx/render/frame_stats.h>
 #include <wlr/interfaces/wlr_buffer.h>
+#include <wlr/interfaces/wlr_output.h>
 #include <wlr/util/transform.h>
 }
 
@@ -232,6 +233,11 @@ namespace andromeda {
       kLog.error("output '{}': failed to create scene output", m_output->name);
       std::abort();
     }
+    m_sceneOutput->request_tick = [](wlr_output* output) {
+      if (auto* owner = static_cast<Output*>(output->data)) {
+        owner->requestTick();
+      }
+    };
     m_foreignPlanes = foreignPlanes(m_output);
     if (wlr_output_is_drm(m_output)) {
       kLog.info("output '{}': {} planes left by the previous master", m_output->name, m_foreignPlanes.size());
@@ -264,6 +270,7 @@ namespace andromeda {
     m_backdropTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onBackdropTimer, this);
     m_directScanoutTimer =
         wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onDirectScanoutTimer, this);
+    m_settleTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onSettleTimer, this);
 
     applyCursorConfig();
     m_createdMode = m_server->pendingOutputMode();
@@ -1391,9 +1398,7 @@ namespace andromeda {
       applyMode(mode->width, mode->height, mode->refreshMHz);
     }
     resumeConfiguredRun();
-    if (dirty) {
-      wlr_output_schedule_frame(m_output);
-    }
+    submitEnded(dirty);
   }
 
   bool Output::configuredVrrEnabled() const {
@@ -2037,6 +2042,10 @@ namespace andromeda {
       wl_event_source_remove(m_frameRetryTimer);
       m_frameRetryTimer = nullptr;
     }
+    if (m_tickTimer != nullptr) {
+      wl_event_source_remove(m_tickTimer);
+      m_tickTimer = nullptr;
+    }
     if (m_backdropTimer != nullptr) {
       wl_event_source_remove(m_backdropTimer);
       m_backdropTimer = nullptr;
@@ -2050,9 +2059,9 @@ namespace andromeda {
       wl_event_source_remove(m_directScanoutTimer);
       m_directScanoutTimer = nullptr;
     }
-    if (m_fadeBufferTimer != nullptr) {
-      wl_event_source_remove(m_fadeBufferTimer);
-      m_fadeBufferTimer = nullptr;
+    if (m_settleTimer != nullptr) {
+      wl_event_source_remove(m_settleTimer);
+      m_settleTimer = nullptr;
     }
     if (m_animationRenderLocked) {
       wlr_output_lock_attach_render(m_output, false);
@@ -2488,6 +2497,14 @@ namespace andromeda {
     return 0;
   }
 
+  void Output::refreshPointerOnHitChange() {
+    const uint64_t serial = wlr_scene_hit_serial(m_server->scene());
+    if (Cursor* cursor = m_server->cursor(); cursor != nullptr && serial != m_pointerSceneSerial
+        && cursor->refreshPointerContents(this)) {
+      m_pointerSceneSerial = serial;
+    }
+  }
+
   void Output::pollBackdropsIn(int ms) {
     const auto due = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
     if (m_backdropTimer != nullptr && (!m_backdropDue || due < *m_backdropDue)) {
@@ -2528,6 +2545,71 @@ namespace andromeda {
     self->m_frameRetryArmed = false;
     if (outputFrameAllowed(self->m_server->stopping(), self->m_server->session())) {
       wlr_output_schedule_frame(self->m_output);
+    }
+    return 0;
+  }
+
+  void Output::submitEnded(bool dirty) {
+    const bool tickWanted = std::exchange(m_tickWanted, false);
+    if (dirty) {
+      wlr_output_schedule_frame(m_output);
+    } else if (tickWanted) {
+      requestTick();
+    }
+  }
+
+  // A page flip, an idle frame or the retry after a failed commit brings the next frame event by itself.
+  bool Output::tickDue() const {
+    return m_output->enabled
+        && !m_output->frame_pending
+        && m_output->idle_frame == nullptr
+        && !m_frameRetryArmed
+        && outputFrameAllowed(m_server->stopping(), m_server->session());
+  }
+
+  void Output::requestTick() {
+    if (m_frameState != FrameState::Idle) {
+      m_tickWanted = true;
+      return;
+    }
+    if (m_tickArmed || !tickDue()) {
+      return;
+    }
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    const uint64_t nowNs = static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec);
+    constexpr uint64_t kUnknownRefreshNs = 16'666'667;
+    const uint64_t refreshNs = m_refreshNs != 0 ? m_refreshNs
+        : m_output->refresh > 0                 ? 1'000'000'000'000 / static_cast<uint64_t>(m_output->refresh)
+                                                : kUnknownRefreshNs;
+    const uint64_t delayNs = tickDelayNs(nowNs, m_lastFrameNs, m_lastPresentNs, refreshNs);
+    if (delayNs == 0) {
+      m_output->idle_frame = wl_event_loop_add_idle(m_output->event_loop, onTickIdle, m_output);
+      return;
+    }
+    if (m_tickTimer == nullptr) {
+      m_tickTimer = wl_event_loop_add_timer(m_output->event_loop, onTickTimer, this);
+    }
+    // Rounded up: an event before the vblank would sample the motion of the vblank before it again.
+    wl_event_source_timer_update(m_tickTimer, static_cast<int>((delayNs + 999'999) / 1'000'000));
+    m_tickArmed = true;
+  }
+
+  void Output::onTickIdle(void* data) {
+    auto* output = static_cast<wlr_output*>(data);
+    output->idle_frame = nullptr;
+    if (!output->frame_pending) {
+      wlr_output_send_frame(output);
+    }
+  }
+
+  int Output::onTickTimer(void* data) {
+    auto* self = static_cast<Output*>(data);
+    self->m_tickArmed = false;
+    if (self->m_frameState != FrameState::Idle) {
+      self->m_tickWanted = true;
+    } else if (self->tickDue()) {
+      wlr_output_send_frame(self->m_output);
     }
     return 0;
   }
@@ -2752,14 +2834,18 @@ namespace andromeda {
     if (!fx_renderer_context_home(m_server->renderer())) {
       return FrameSample::Busy;
     }
+    const wlr_box pixels =
+        framePixels(
+            {box.x - m_sceneOutput->x, box.y - m_sceneOutput->y, box.width, box.height},
+            m_lastFrameView ? &*m_lastFrameView : nullptr
+        );
+    if (!wlr_scene_output_picture_holds(m_sceneOutput, &pixels)) {
+      return FrameSample::Busy;
+    }
     wlr_texture* texture = fx_texture_from_buffer_as_shown(m_server->renderer(), m_lastFrame);
     if (texture == nullptr) {
       return FrameSample::None;
     }
-    const wlr_box pixels = framePixels(
-        {box.x - m_sceneOutput->x, box.y - m_sceneOutput->y, box.width, box.height},
-        m_lastFrameView ? &*m_lastFrameView : nullptr
-    );
     const bool started = fx_backdrop_probe_sample(probe, texture, &pixels);
     wlr_texture_destroy(texture);
     return started ? FrameSample::Started : FrameSample::None;
@@ -3167,11 +3253,15 @@ namespace andromeda {
       wl_event_source_timer_update(m_frameRetryTimer, 0);
       m_frameRetryArmed = false;
     }
+    if (m_tickArmed) {
+      wl_event_source_timer_update(m_tickTimer, 0);
+      m_tickArmed = false;
+    }
     m_handlingFrame = true;
 
     restoreCursorPlane();
     if (Cursor* cursor = m_server->cursor(); cursor != nullptr) {
-      cursor->flushGrabMotion();
+      cursor->flushMotion();
     }
     flushDirty();
     timespec now{};
@@ -3208,6 +3298,7 @@ namespace andromeda {
     // Sample animations on this output's vblank cadence rather than when the frame event got dispatched, so event-loop
     // latency and other outputs' rendering do not make motion steps uneven.
     const uint64_t nowNs = static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec);
+    m_lastFrameNs = nowNs;
     const uint64_t vblankNs = latestVblankNs(nowNs, m_lastPresentNs, m_refreshNs);
     const uint64_t sampleNs = vblankNs != 0 ? vblankNs : nowNs;
     bool clockFrozen = false;
@@ -3364,11 +3455,7 @@ namespace andromeda {
     if (sceneChanged) {
       // Scene motion under a stationary cursor must reach the client before its next press. A frame that only
       // carries new buffer content (video) moves nothing, so it skips the hit test.
-      const uint64_t serial = wlr_scene_update_serial(m_server->scene());
-      if (Cursor* cursor = m_server->cursor(); cursor != nullptr && serial != m_pointerSceneSerial
-          && cursor->refreshPointerContents(this)) {
-        m_pointerSceneSerial = serial;
-      }
+      refreshPointerOnHitChange();
     }
     (void)m_configuredCommit.beginFrame();
     const std::optional<ConfiguredRun> dueApply = m_configuredCommit.takeDue();
@@ -3514,9 +3601,7 @@ namespace andromeda {
       applyMode(mode->width, mode->height, mode->refreshMHz);
     }
     resumeConfiguredRun();
-    if (dirty) {
-      wlr_output_schedule_frame(m_output);
-    }
+    submitEnded(dirty);
   }
 
   void Output::onRendererHome(void* data, bool /*ok*/) {
@@ -3547,6 +3632,7 @@ namespace andromeda {
         submitted = false;
         busyRetry = true;
       }
+      bool discard = frame.built && !submitted;
       bool commitOk = false;
       // A failed submit leaves the buffer unfinished: no commit, and the retry redraws it.
       if (frame.built && submitted) {
@@ -3609,6 +3695,7 @@ namespace andromeda {
             }
             m_busyRetries = 0;
           }
+          discard = !commitOk && !busyRetry;
           const auto now = std::chrono::steady_clock::now();
           if (m_busyStats.busy > 0 && now - m_busyStats.since >= std::chrono::seconds(1)) {
             // A retried busy commit still made its frame; only a commit that gave up dropped one.
@@ -3637,7 +3724,8 @@ namespace andromeda {
           m_gammaDirty = false;
         }
         if (commitOk && hasBuffer) {
-          noteFrame(state.buffer, zoom);
+          wlr_buffer* picture = wlr_scene_output_picture(m_sceneOutput);
+          noteFrame(picture != nullptr ? picture : state.buffer, zoom);
           // The theme fade draws its picture into the scene, so a magnified one would be magnified twice.
           captureThemeFrame(zoom != nullptr ? zoom->plain.get() : state.buffer);
           m_lastCommitTearing = commitTearing;
@@ -3664,6 +3752,9 @@ namespace andromeda {
       }
 
       wlr_output_state_finish(&state);
+      if (discard) {
+        wlr_scene_output_discard_frame(m_sceneOutput);
+      }
       commitFailed = !commitOk;
     }
 
@@ -3690,7 +3781,7 @@ namespace andromeda {
     // would recreate the same immediate retry loop.
     switch (outputFrameFollowup(m_server->stopping(), m_server->session(), commitFailed, animationsActive)) {
     case OutputFrameFollowup::Schedule:
-      wlr_output_schedule_frame(m_output);
+      requestTick();
       break;
     case OutputFrameFollowup::RetryDelayed:
       armFrameRetry(busyRetry ? kBusyRetryDelayMs : kFrameRetryDelayMs);
@@ -3727,9 +3818,7 @@ namespace andromeda {
     m_frameState = FrameState::Idle;
     m_pendingFrame.reset();
     resumeConfiguredRun();
-    if (dirty) {
-      wlr_output_schedule_frame(m_output);
-    }
+    submitEnded(dirty);
   }
 
   void Output::handleRequestState(void* data) {
@@ -3927,46 +4016,34 @@ namespace andromeda {
       self->forgetFrame();
     }
     self->m_lastCommit = std::chrono::steady_clock::now();
-    self->armFadeBuffers();
-  }
-
-  void Output::armFadeBuffers() {
-    if (!m_output->enabled || !fx_renderer_fade_buffers_missing(m_output)) {
-      return;
-    }
-    if (m_fadeBufferTimer == nullptr) {
-      m_fadeBufferTimer =
-          wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onFadeBufferTimer, this);
-    }
-    if (m_fadeBufferTimer != nullptr) {
-      wl_event_source_timer_update(m_fadeBufferTimer, static_cast<int>(kFadeBufferQuiet.count()));
+    const bool unsettled =
+        (self->m_optimizedBlur != nullptr && wlr_scene_optimized_blur_unsettled(self->m_optimizedBlur))
+        || (self->m_sceneOutput != nullptr && wlr_scene_output_planes_active(self->m_sceneOutput));
+    if (!self->m_settleArmed && self->m_settleTimer != nullptr && unsettled) {
+      self->m_settleArmed = true;
+      wl_event_source_timer_update(self->m_settleTimer, static_cast<int>(kSettleQuiet.count()));
     }
   }
 
-  int Output::onFadeBufferTimer(void* data) {
+  int Output::onSettleTimer(void* data) {
     auto* self = static_cast<Output*>(data);
-    if (!self->m_output->enabled || !outputFrameAllowed(self->m_server->stopping(), self->m_server->session())) {
+    self->m_settleArmed = false;
+    if (!self->m_output->enabled) {
       return 0;
     }
-    // The allocation blocks every output, so all of them have to be still, with no frame on its way.
-    const auto quietSince = std::chrono::steady_clock::now() - kFadeBufferQuiet;
-    const bool busy = self->m_server->configuredWorkPending()
-        || fx_renderer_work_pending(self->m_server->renderer())
-        || std::ranges::any_of(self->m_server->outputs(), [&](const auto& output) {
-             return output->m_lastCommit > quietSince || !output->renderIdle()
-                 || (output->m_output->enabled && output->m_sceneOutput != nullptr
-                     && wlr_scene_output_needs_frame(output->m_sceneOutput));
-           });
-    if (!busy) {
-      const bool prepared = fx_renderer_prepare_fade_buffer(self->m_output);
-      // Counts as a commit, failed or not: another output whose timer is due now waits its turn.
-      self->m_lastCommit = std::chrono::steady_clock::now();
-      if (!prepared) {
-        // The next commit tries again.
-        return 0;
-      }
+    const auto still =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - self->m_lastCommit);
+    if (still < kSettleQuiet) {
+      self->m_settleArmed = true;
+      wl_event_source_timer_update(self->m_settleTimer, static_cast<int>((kSettleQuiet - still).count()) + 1);
+      return 0;
     }
-    self->armFadeBuffers();
+    if (self->m_optimizedBlur != nullptr) {
+      wlr_scene_optimized_blur_settle(self->m_optimizedBlur);
+    }
+    if (self->m_sceneOutput != nullptr) {
+      wlr_scene_output_settle_planes(self->m_sceneOutput);
+    }
     return 0;
   }
 

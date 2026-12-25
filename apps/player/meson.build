@@ -55,6 +55,9 @@ test('guarded_map_order', executable('guarded_map_order_test', 'tests/guarded_ma
 test('transport_progress', executable('transport_progress_test', 'tests/transport_progress_test.cpp',
   include_directories: include_directories('src'), cpp_args: _warnings))
 
+test('video_scaling', executable('video_scaling_test', 'tests/video_scaling_test.cpp',
+  include_directories: include_directories('src'), cpp_args: _warnings))
+
 if is_macos
   add_languages('objcpp', native: false)
   executable('andromeda-player',

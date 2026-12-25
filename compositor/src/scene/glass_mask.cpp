@@ -11,7 +11,6 @@ namespace andromeda {
   namespace {
     // A coverage mask reads as a distance map that holds half a px each way: its own antialiasing is the outline.
     constexpr float kCoverageSpread = 0.5F;
-    constexpr int kBackdropRecheckMs = 16;
   } // namespace
 
   int GlassMask::pollBackdrop(const DskSurfaceManager* dsk, wlr_surface* surface) {
@@ -31,7 +30,7 @@ namespace andromeda {
       }
       m_glass = next;
     }
-    return m_blur.backdropPending() ? kBackdropRecheckMs : 0;
+    return m_blur.backdropPollMs();
   }
 
   bool GlassMask::tick(double nowMsec) {

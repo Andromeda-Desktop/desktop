@@ -73,6 +73,12 @@ namespace andromeda {
         fx_corner_radii corners, const wlr_box* clip, float surfaceOpacity, float blurAlpha,
         const pixman_region32_t* clientRegion = nullptr, bool frameClip = false
     );
+    // Whether glass shows through the content at full opacity (updateBlur with surfaceOpacity 1) and is drawn apart
+    // from it, so that fading both shows the glass through the window. joins: every output that shows the window can
+    // draw both at once (wlr_scene_buffer_joins_glass).
+    [[nodiscard]] bool glassApartFromContent(
+        wlr_surface* surface, const wlr_box& geometry, const pixman_region32_t* clientRegion, bool joins
+    ) const;
     void hideBlur();
     // Glass density for a window whose client draws its own tint and takes the density event (it has a dsk surface):
     // the backdrop is probed only while on.
@@ -153,6 +159,8 @@ namespace andromeda {
     bool m_shapeShown = false;
     // The window's transition alpha (setAlpha's blurAlpha), which the shape glass fades with.
     float m_shapeAlpha = 1.0F;
+    // The rule's blur options, turned on by a client's own blur region.
+    [[nodiscard]] SurfaceBlurOptions contentBlurOptions(const pixman_region32_t* clientRegion) const;
     SurfaceBlurOptions m_blurOptions;
     std::optional<bool> m_ruleBlur;
     SurfaceBlurOptions m_popupBlurOptions;

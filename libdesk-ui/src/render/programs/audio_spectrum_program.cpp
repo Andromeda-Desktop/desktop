@@ -354,7 +354,7 @@ void AudioSpectrumProgram::draw(
     return;
   }
 
-  glUseProgram(m_program.id());
+  m_program.use();
   glUniform2f(m_surfaceSizeLocation, surfaceWidth, surfaceHeight);
   glUniform2f(m_pixelScaleLocation, safePixelScaleX, safePixelScaleY);
   const bool canSnapToDevice = !compactBars && std::abs(transform.m[1]) < 0.0001F && std::abs(transform.m[3]) < 0.0001F;

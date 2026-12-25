@@ -1075,6 +1075,7 @@ core_sources = files(
   'src/qos/reclaimer.cpp',
   'src/qos/controller.cpp',
   'src/qos/on_battery_watch.cpp',
+  'src/server/hang_watch.cpp',
   'src/server/sleep_watch.cpp',
   'src/server/apps_bus.cpp',
   'src/scene/effect_registry.cpp',

@@ -4,7 +4,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class GlesTextureManager final : public TextureManager {
@@ -42,6 +44,8 @@ public:
   void abandonGpuResources() noexcept override;
 
   void probeExtensions() override;
+  // Runs before a texture is deleted or gets new pixels, while queued draws can still read it.
+  void setBeforeChange(std::function<void(TextureId)> hook) { m_beforeChange = std::move(hook); }
 
 private:
   // The EGL_ANDROID_native_fence_sync fd for the submitted work, or -1.
@@ -56,4 +60,5 @@ private:
   std::vector<TextureId> m_textures;
   std::uint64_t m_generation = 0;
   bool m_hasBgraExt = false;
+  std::function<void(TextureId)> m_beforeChange;
 };

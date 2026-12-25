@@ -79,6 +79,10 @@ TextureManager& ScaledRenderer::textureManager() {
   return m_context->textureManager();
 }
 
+std::optional<LoadedImageFile> ScaledRenderer::renderToImage(Node& scene, int width, int height) {
+  return m_context != nullptr ? m_context->renderToImage(scene, width, height, currentScale()) : std::nullopt;
+}
+
 float ScaledRenderer::renderScale() const noexcept { return currentScale(); }
 
 float ScaledRenderer::textScale() const noexcept { return m_context != nullptr ? m_context->textScale() : 1.0F; }
@@ -109,7 +113,7 @@ void RenderTarget::create(std::unique_ptr<NativeEglWindow> window, RenderContext
 
 void RenderTarget::create(std::unique_ptr<NativeEglWindow> window, RenderBackend& backend) {
   destroy();
-  m_surfaceTarget = backend.createSurfaceTarget(std::move(window), m_roundedClips);
+  m_surfaceTarget = backend.createSurfaceTarget(std::move(window));
   if (m_surfaceTarget == nullptr) {
     throw std::runtime_error("render backend failed to create a surface target");
   }
@@ -130,6 +134,9 @@ void RenderTarget::resize(std::uint32_t bufferWidth, std::uint32_t bufferHeight)
     return;
   }
 
+  if (m_bufferWidth != bufferWidth || m_bufferHeight != bufferHeight) {
+    m_spare = false; // EGL drops the buffer with the old size
+  }
   m_bufferWidth = bufferWidth;
   m_bufferHeight = bufferHeight;
 
@@ -140,11 +147,17 @@ void RenderTarget::resize(std::uint32_t bufferWidth, std::uint32_t bufferHeight)
 
 bool RenderTarget::isReady() const noexcept { return m_surfaceTarget != nullptr && m_surfaceTarget->isReady(); }
 
-void RenderTarget::destroy() {
+void RenderTarget::releaseBuffers() {
   if (m_surfaceTarget != nullptr) {
     m_surfaceTarget->destroy();
     m_surfaceTarget.reset();
   }
+  m_spare = false;
+  m_newBuffers = 0;
+}
+
+void RenderTarget::destroy() {
+  releaseBuffers();
   m_bufferWidth = 0;
   m_bufferHeight = 0;
   m_logicalWidth = 0;

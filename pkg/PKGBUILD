@@ -188,6 +188,7 @@ package_andromeda-system-git() {
   install -Dm755 desktop/system/data/andromeda-sleep-stats "$pkgdir/usr/lib/systemd/system-sleep/andromeda-sleep-stats"
   install -Dm644 desktop/system/data/andromeda-system.sysctl "$pkgdir/usr/lib/sysctl.d/50-andromeda-system.conf"
   install -Dm644 desktop/system/data/60-andromeda-devcoredump.rules "$pkgdir/usr/lib/udev/rules.d/60-andromeda-devcoredump.rules"
+  install -Dm644 desktop/system/data/60-andromeda-unused-gpu.rules "$pkgdir/usr/lib/udev/rules.d/60-andromeda-unused-gpu.rules"
   install -Dm644 desktop/system/data/org.andromeda.System1.conf "$pkgdir/usr/share/dbus-1/system.d/org.andromeda.System1.conf"
   install -Dm644 desktop/system/data/org.andromeda.System1.service \
     "$pkgdir/usr/share/dbus-1/system-services/org.andromeda.System1.service"
@@ -504,6 +505,7 @@ package_andromeda-power-git() {
   pkgdesc='Andromeda static kernel power policy: PCIe ASPM, runtime PM, USB autosuspend, HDA power save, Intel lpmd'
   depends=(systemd)
   optdepends=('intel-lpmd: Intel Low Power Mode Daemon on the laptop CPUs Intel tunes it for')
+  install=andromeda-power.install
   conflicts=(umbriel-power-git)
   replaces=(umbriel-power-git)
   install -Dm644 desktop/session/power/andromeda-power.tmpfiles "$pkgdir/usr/lib/tmpfiles.d/andromeda-power.conf"

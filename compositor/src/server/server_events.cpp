@@ -615,6 +615,13 @@ namespace andromeda {
     self->scheduleSuspensionSync();
   }
 
+  void Server::onSceneInputRegion(wl_listener* listener, void* /*data*/) {
+    Server* self = wl_container_of(listener, self, m_sceneInputRegion); // NOLINT(modernize-use-auto)
+    if (self->m_cursor != nullptr) {
+      self->m_cursor->refreshAfterHitChange();
+    }
+  }
+
   std::optional<Presence> Server::surfacePresence(wlr_surface* surface) const {
     // A cached presence may be stale until the pending sync, which sends to every surface tree.
     if (m_suspensionSyncIdle != nullptr) {
@@ -946,6 +953,9 @@ namespace andromeda {
       }
     }
     wl_list_remove(&watch->destroy.link);
+    if (server->m_cursor != nullptr) {
+      server->m_cursor->inputDeviceGone(watch->device);
+    }
     std::erase_if(server->m_pointers, [watch](const std::unique_ptr<PointerDevice>& pointer) {
       return pointer.get() == watch;
     });
@@ -1068,6 +1078,7 @@ namespace andromeda {
 
   void Server::notifyIdleActivity() {
     wlr_idle_notifier_v1_notify_activity(m_idleNotifier, m_seat->wlr());
+    fx_renderer_expect_frames(m_renderer);
     if (m_screenActivity != nullptr) {
       m_screenActivity->inputActivity();
     }
