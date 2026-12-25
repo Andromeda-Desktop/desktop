@@ -55,7 +55,6 @@ jobs:
           sudo modprobe udmabuf 2> /dev/null || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null && sudo modprobe udmabuf; }
           sudo chmod 666 /dev/udmabuf
       - name: E2E
-        id: e2e
         env:
           NAMES: ${{ inputs.names }}
           UBUNTU_E2E_SHARD: ${{ matrix.shard }}
@@ -63,6 +62,7 @@ jobs:
           UBUNTU_BUILD_DEBUG_INFO: "0"
         # NAMES splits into script names.
         run: UBUNTU_BUILD_CPUS=$(nproc) tools/ubuntu-e2e.sh 26.04 $NAMES
+        id: e2e
       # A run that compiled more than 300 files (5 %) itself leaves them for the next one, whatever its tests said.
       - name: Keep the build cache
         if: (steps.e2e.outcome == 'success' || steps.e2e.outcome == 'failure') && startsWith(matrix.shard, '1/')
