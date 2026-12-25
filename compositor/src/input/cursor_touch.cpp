@@ -48,6 +48,7 @@ namespace andromeda {
     if (!m_server->touchOn()) {
       return;
     }
+    flushMotion();
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr) {
       capture->suspend();
     }

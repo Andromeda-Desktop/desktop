@@ -51,11 +51,27 @@ leftmost_since() {
 }
 
 "$ANDROMEDA" msg workspace-switch:2 > /dev/null
-count=0
+readonly PAINTER="$ANDROMEDA_RUNTIME_DIR/painter"
+mkfifo "$PAINTER.fifo"
+exec {painter_fd}<> "$PAINTER.fifo"
+REPAINT_ON_STDIN=1 "$ANDROMEDA_UNMAP_CLIENT" painter 600 400 < "$PAINTER.fifo" > "$PAINTER.log" 2>&1 &
+await_count 1
+painted=0
+# A frame repaints what its buffer missed since it was last on screen: four commits give every buffer the open overview.
+fresh_buffers() {
+  for _ in $(seq 4); do
+    echo B >&"$painter_fd"
+    painted=$((painted + 1))
+    await_lines "$PAINTER.log" repainted "$painted"
+    "$ANDROMEDA" settle > /dev/null
+  done
+}
+count=1
 for style in spaces taskview strip deck; do
   configure "$style"
   "$ANDROMEDA" msg overview-open > /dev/null
   "$ANDROMEDA" settle > /dev/null
+  fresh_buffers
   idle_frames
   t0=$(now)
   count=$((count + 1))

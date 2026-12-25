@@ -427,7 +427,7 @@ namespace andromeda {
     if (bind == nullptr) {
       return std::nullopt;
     }
-    m_cursor->flushGrabMotion();
+    m_cursor->flushMotion();
     const Keybind matched = *bind;
     bool cooldownBlocked = false;
     // Match using the normal seat-wide mask. Only a complete chord from this keyboard carries
