@@ -9705,10 +9705,13 @@ static void scene_output_choose_blur_sources(
       pixman_region32_t under;
       pixman_region32_init(&under);
       pixman_region32_copy(&under, &blur->node.visible);
-      // A node keeps room around its shape for the edge. Content there is beside the glass, like the margin.
+      // Role glass draws inside its shape only, and its node keeps room around the shape for the edge. Content there
+      // is beside the glass, like the margin.
       const struct fx_corner_radii* c = &blur->corners;
       const bool flared = c->top_left < 0 || c->top_right < 0 || c->bottom_left < 0 || c->bottom_right < 0;
-      if (!wlr_box_empty(&blur->liquid_box)
+      if (blur->glass.on
+          && blur->liquid_exact.width > 0
+          && !wlr_box_empty(&blur->liquid_box)
           && !flared
           && blur->liquid_merge.count == 0
           && blur->liquid_rotation == 0.0f

@@ -3158,9 +3158,12 @@ static struct wlr_output* model_output(struct fixture* fixture, int width, int h
   return output;
 }
 
-// Glass keeps the stored backdrop while a window lies beside its shape, also in the pixel of room its node has around
-// the shape. A window under the shape itself shows through.
-static bool test_glass_beside_window(struct fixture* fixture) {
+static const struct fx_glass kRoleGlass;
+
+// The red of a glass pixel (8,4) over a stored green backdrop, with a red window from row `top` down. The glass is a
+// node of rows 0 to 7 whose shape starts at row 1 and is `height` rows tall. `role`: role glass, which draws inside
+// its shape only; else a plain blur, which draws all of its node.
+static bool glass_beside_case(struct fixture* fixture, bool role, float height, int top, int* red_shown) {
   static const float green[4] = {0, 1, 0, 1}, red[4] = {1, 0, 0, 1};
   struct wlr_scene* scene = wlr_scene_create();
   struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
@@ -3169,45 +3172,55 @@ static bool test_glass_beside_window(struct fixture* fixture) {
   wlr_scene_rect_create(source, TEST_WIDTH, TEST_HEIGHT, green);
   struct wlr_scene_optimized_blur* cache = wlr_scene_optimized_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
   wlr_scene_optimized_blur_add_source(cache, &source->node);
-  struct wlr_scene_rect* window = wlr_scene_rect_create(&scene->tree, TEST_WIDTH, 8, red);
+  wlr_scene_node_set_position(&wlr_scene_rect_create(&scene->tree, TEST_WIDTH, 8, red)->node, 0, top);
   struct wlr_scene_blur* glass = wlr_scene_blur_create(&scene->tree, 10, 8);
   wlr_scene_node_set_position(&glass->node, 3, 0);
   wlr_scene_blur_set_adaptive(glass, true);
-  wlr_scene_blur_set_liquid_shape_exact(glass, &(struct wlr_fbox){.x = 1, .y = 1, .width = 8, .height = 6}, 0, 0);
-  // The shape covers rows 1 to 6 and its node rows 0 to 7: no window on screen, one from row 7, one from row 6.
-  static const int tops[3] = {TEST_HEIGHT, 7, 6};
-  static uint8_t shown[3][TEST_WIDTH * TEST_HEIGHT * 4];
-  bool ok = true;
-  for (int i = 0; ok && i < 3; i++) {
-    wlr_scene_node_set_position(&window->node, 0, tops[i]);
-    ok = blur_model_render(fixture, output, shown[i]);
+  wlr_scene_blur_set_liquid_shape_exact(
+      glass, &(struct wlr_fbox){.x = 1, .y = 1, .width = 8, .height = height}, 3.0f, 0.0f
+  );
+  if (role) {
+    struct fx_glass recipe = kRoleGlass;
+    recipe.blur = 2.5f;
+    wlr_scene_blur_set_glass(glass, &recipe);
   }
-  if (ok) {
-    // The red of a glass pixel two rows above the nearer window.
-    const int red_at = (4 * TEST_WIDTH + 8) * 4 + 2;
-    const int alone = shown[0][red_at], beside = shown[1][red_at], under = shown[2][red_at];
-    if (abs(beside - alone) > 1 || under - alone < 16) {
-      fprintf(stderr, "  red in the glass: no window %d, window beside %d, window under %d\n", alone, beside, under);
-      ok = false;
-    }
-    // A shape that reaches 1/128 px into the window's first row lies on it; 1/512 px is within the noise of a still
-    // shape (wlr_scene_exact_shape_bounds).
-    static const float reaches[2] = {1.0f / 512.0f, 1.0f / 128.0f};
-    wlr_scene_node_set_position(&window->node, 0, 7);
-    for (int i = 0; ok && i < 2; i++) {
-      wlr_scene_blur_set_liquid_shape_exact(
-          glass, &(struct wlr_fbox){.x = 1, .y = 1, .width = 8, .height = 6 + reaches[i]}, 0, 0
-      );
-      ok = blur_model_render(fixture, output, shown[1]);
-      const int red = shown[1][red_at];
-      if (ok && (i == 0 ? abs(red - alone) > 1 : red - alone < 16)) {
-        fprintf(stderr, "  red in the glass: no window %d, shape %g px into the window %d\n", alone, reaches[i], red);
-        ok = false;
-      }
-    }
-  }
+  static uint8_t shown[TEST_WIDTH * TEST_HEIGHT * 4];
+  const bool ok = blur_model_render(fixture, output, shown);
+  *red_shown = shown[(4 * TEST_WIDTH + 8) * 4 + 2];
   wlr_scene_node_destroy(&scene->tree.node);
   return ok;
+}
+
+// Role glass keeps the stored backdrop while a window lies beside its shape, also in the pixel of room its node has
+// around the shape. A window under the shape shows through, and so does one under a plain blur's node.
+static bool test_glass_beside_window(struct fixture* fixture) {
+  int alone = 0, beside = 0, under = 0, noise = 0, into = 0, plain_alone = 0, plain_under = 0;
+  // The shape covers rows 1 to 6: no window on screen, one from row 7, one from row 6. A shape that reaches 1/128 px
+  // into the window's first row lies on it; 1/512 px is within the noise of a still shape.
+  const bool ok = glass_beside_case(fixture, true, 6, TEST_HEIGHT, &alone)
+      && glass_beside_case(fixture, true, 6, 7, &beside)
+      && glass_beside_case(fixture, true, 6, 6, &under)
+      && glass_beside_case(fixture, true, 6 + 1.0f / 512.0f, 7, &noise)
+      && glass_beside_case(fixture, true, 6 + 1.0f / 128.0f, 7, &into)
+      && glass_beside_case(fixture, false, 6, TEST_HEIGHT, &plain_alone)
+      && glass_beside_case(fixture, false, 6, 7, &plain_under);
+  if (!ok) {
+    return false;
+  }
+  if (abs(beside - alone) > 1
+      || abs(noise - alone) > 1
+      || under - alone < 8
+      || into - alone < 8
+      || plain_under - plain_alone < 8) {
+    fprintf(
+        stderr,
+        "  red in role glass: no window %d, beside %d, under %d, shape 1/512 px in %d, 1/128 px in %d; in a plain "
+        "blur: no window %d, under its node %d\n",
+        alone, beside, under, noise, into, plain_alone, plain_under
+    );
+    return false;
+  }
+  return true;
 }
 
 // Model: glass at strengths below 1 over the cached backdrop while random changes rebuild parts of it and the nodes
