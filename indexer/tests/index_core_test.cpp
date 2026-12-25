@@ -15,9 +15,15 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <map>
+#include <memory>
+#include <optional>
+#include <random>
 #include <string>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -45,6 +51,110 @@ namespace {
       }
     }
     return false;
+  }
+
+  // The files to read, against a model: whatever order files come, change, go and are read in, and however often the
+  // index is opened again, the list holds the readable files whose text is not stored for their present time.
+  void contentTasksFollowTheFiles(const fs::path& file) {
+    struct Known {
+      bool readable;
+      std::int64_t mtime;
+      std::int64_t size;
+      std::int64_t readAt = -1; // the file's time when its text was stored
+      bool nameOnly = false;
+    };
+    std::map<std::int64_t, Known> files;
+    std::mt19937 random(20261225);
+    const auto below = [&](std::uint32_t n) { return static_cast<std::int64_t>(random() % n); };
+    const auto size = [&] { return IndexDb::kMaxContentFile + below(4) - 2; };
+    auto db = std::make_unique<IndexDb>(file);
+    const std::int64_t folder = db->add(0, "/home", 0, 0, EntryType::Folder);
+    const auto listed = [&] {
+      std::vector<std::pair<std::int64_t, std::int64_t>> all;
+      for (auto tasks = db->contentTasks(7); !tasks.empty(); tasks = db->contentTasks(7, 0, &tasks.back())) {
+        for (const ContentTask& task : tasks) {
+          all.emplace_back(task.mtime, task.id);
+        }
+      }
+      return all;
+    };
+    const auto expected = [&] {
+      std::vector<std::pair<std::int64_t, std::int64_t>> all;
+      for (const auto& [id, known] : files) {
+        if (known.readable && known.size <= IndexDb::kMaxContentFile && known.readAt != known.mtime && !known.nameOnly) {
+          all.emplace_back(known.mtime, id);
+        }
+      }
+      std::ranges::sort(all, std::ranges::greater{});
+      return all;
+    };
+    const auto change = [&](int step) {
+      const std::int64_t event = files.empty() ? 0 : below(75);
+      auto at = files.begin();
+      std::advance(at, files.empty() ? 0 : below(static_cast<std::uint32_t>(files.size())));
+      if (event < 25) {
+        const bool readable = below(3) != 0;
+        const Known known{.readable = readable, .mtime = 1 + below(30), .size = size()};
+        const std::string name = std::to_string(step) + (readable ? (below(2) == 0 ? ".txt" : ".pdf") : ".bin");
+        files.insert_or_assign(db->add(folder, name, known.mtime, known.size, EntryType::File), known);
+      } else if (event < 45) {
+        at->second.mtime = 1 + below(30);
+        at->second.size = size();
+        db->update(at->first, at->second.mtime, at->second.size);
+      } else if (event < 55) {
+        db->removeTree(at->first);
+        files.erase(at);
+      } else if (event < 58) {
+        db->keepNameOnly(at->first);
+        at->second.nameOnly = true;
+      } else {
+        at->second.nameOnly = false;
+        // Read at its present time, or changed while it was read.
+        at->second.readAt = below(4) == 0 ? 0 : at->second.mtime;
+        if (below(2) == 0) {
+          db->markExtracting(at->first, at->second.readAt);
+        }
+        db->storeContent(at->first, at->second.readAt, below(3) == 0 ? std::nullopt : std::optional<std::string>("text"));
+      }
+    };
+    const auto raw = [&](const char* sql) {
+      sqlite3* other = nullptr;
+      sqlite3_open(file.c_str(), &other);
+      check(sqlite3_exec(other, sql, nullptr, nullptr, nullptr) == SQLITE_OK, sql);
+      sqlite3_close(other);
+    };
+    for (int step = 0; step < 3000; ++step) {
+      if (const std::int64_t event = below(80); event < 75) {
+        change(step);
+      } else {
+        db.reset();
+        if (event == 79) {
+          // An index from before the list existed.
+          raw("DROP TRIGGER file_added; DROP TRIGGER file_changed; DROP TRIGGER file_removed; DROP TRIGGER text_read;"
+              "DROP TABLE pending; DROP TABLE listing; DROP INDEX folders; PRAGMA user_version = 4;");
+          check(indexIsCurrent(file, "/home"), "an index without the list is completed, not built again");
+        } else if (event == 78) {
+          // An index whose text was read by a version that could read other files.
+          raw("DELETE FROM pending; UPDATE listing SET rules = rules + 1;");
+        }
+        db = std::make_unique<IndexDb>(file);
+        // The list is completed while files change, and by the next start when this one ends early.
+        while (db->completeContentTasks(16)) {
+          change(step);
+          if (below(20) == 0) {
+            db = std::make_unique<IndexDb>(file);
+          }
+          ++step;
+        }
+        check(indexIsCurrent(file, "/home"), "an index opened again is current");
+      }
+      if (listed() != expected()) {
+        std::fprintf(stderr, "step %d\n", step);
+        check(false, "the files to read are those whose text is missing or old");
+        return;
+      }
+    }
+    check(expected().size() > 20, "the model had files to read");
   }
 } // namespace
 
@@ -317,6 +427,8 @@ int main() {
     check(db.idOf((root / "both/two.txt").string()).has_value(), "a write after another connection's is kept");
     check(db.hasContent((root / "both/one.txt").string()), "and so is the other's");
   }
+
+  contentTasksFollowTheFiles(root / "state/tasks.db");
 
   // The content worker pauses only for a discharging battery under the limit.
   const fs::path supplies = root / "power_supply";

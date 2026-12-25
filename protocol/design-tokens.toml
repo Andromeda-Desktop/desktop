@@ -915,6 +915,31 @@ opacity = 0.45
 duration_ms = 260
 rise = 0.3  # of the duration goes into the fade in, the rest out
 
+[component.captions]  # live captions: the panel at the bottom centre
+width = 680.0
+radius = 20.0
+padding_x = 20.0
+padding_y = 16.0
+header = 24.0 # shows under the pointer, above the text
+edge = 48.0 # from the screen edge
+dock_gap = 8.0 # above a dock that keeps room
+weight = 500.0
+small = "= type.title2.size"
+small_line = "= type.title2.line"
+medium = "= type.title1.size"
+medium_line = 32.0
+large = "= type.large.size"
+large_line = "= type.large.line"
+
+[component.large_text]  # the text under the pointer, shown large; its radius is the popover's
+width = 480.0       # at most
+lines = 5
+padding_x = 16.0
+padding_y = 12.0
+offset_x = 24.0     # from the pointer's hotspot
+offset_y = 32.0
+pointer = 24.0      # the pointer size those are drawn for; a larger one adds the difference
+
 [component.hover_panel]  # hover to click: the choice of the next click, at the right screen edge
 width = 88.0
 padding = 8.0
@@ -1151,8 +1176,10 @@ pocket_radius = 22.0
 pocket_clear_radius = 38.0
 letter = 20.0
 letter_stacked = 17.0
+# A digit or sign of the number, phone and PIN pads.
+pad_digit = 26.0
 symbol = 16.0
-# The ring of vowel signs around a held Nepali letter.
+# The ring of vowel signs or accents around a held letter.
 ring_radius = 108.0
 ring_sign_radius = 84.0
 ring_hub = 36.0

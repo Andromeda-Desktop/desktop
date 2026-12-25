@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  # The policy holds from now on, not from the next boot (pkg/andromeda-power.install).
+  systemd-tmpfiles --create andromeda-power.conf 2> /dev/null || true
+  udevadm control --reload 2> /dev/null || true
+  udevadm trigger --action=add --subsystem-match=pci --subsystem-match=usb 2> /dev/null || true
+fi
+#DEBHELPER#

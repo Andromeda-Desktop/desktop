@@ -47,6 +47,10 @@ constexpr auto kRenderHoldTimeout = std::chrono::milliseconds(1000);
 // The reader stops reading at this backlog, so the kernel blocks the program and Ctrl+C output is not far behind.
 // History limit, as the Ghostty app; the library default keeps a single page.
 constexpr std::size_t kScrollbackBytes = 10'000'000;
+// Rows rest this long before they are packed; under constant output, one step per delay.
+constexpr auto kPackDelay = std::chrono::seconds(2);
+constexpr auto kPackStep = std::chrono::milliseconds(1);
+constexpr auto kPackPause = std::chrono::milliseconds(5);
 // An unfinished escape sequence up to this size survives a holder snapshot.
 constexpr std::size_t kContinuationBytes = 1u << 20;
 // Kitty and sixel images, per screen; libghostty keeps 10 MB, less than one full-window sixel.
@@ -272,6 +276,7 @@ bool PtySession::attach(std::uint64_t id, std::uint16_t cols, std::uint16_t rows
     resizeTerminal(cols, rows, cw, ch);
     configureTerminal();
     clearRenderHold(); // A snapshot must never leave an inherited hold without a deadline.
+    m_packWanted = true;
   } else if (!newTerminal(cols, rows, cw, ch)) {
     if (fd >= 0) ::close(fd);
     ::close(sock);
@@ -431,7 +436,7 @@ std::optional<int> PtySession::readHeld(const HeldSession& held) {
     }
     // The socket stays unread during a parse; the holder buffers the output.
     pollfd pfds[3] = {{held.socket, POLLIN, 0}, {wantOut ? m_master : -1, POLLOUT, 0}, {m_ioWake.pollFd(), POLLIN, 0}};
-    const int ready = ::poll(pfds, 3, renderHoldPollTimeout());
+    const int ready = ::poll(pfds, 3, pollTimeout());
     if (ready < 0) {
       if (errno == EINTR) {
         releaseExpiredRenderHold();
@@ -440,6 +445,7 @@ std::optional<int> PtySession::readHeld(const HeldSession& held) {
       return kHolderLostStatus << 8;
     }
     releaseExpiredRenderHold();
+    packHistory();
     if (ready == 0) continue;
     if (pfds[2].revents & POLLIN) {
       m_ioWake.drain();
@@ -502,7 +508,7 @@ std::optional<int> PtySession::readLocal(const LocalChild& local) {
     // The master stays unread during a parse; the kernel pty buffer holds the output, then the program blocks.
     const short events = static_cast<short>(POLLIN | (wantOut ? POLLOUT : 0));
     pollfd fds[3] = {{m_master, events, 0}, {m_ioWake.pollFd(), POLLIN, 0}, {local.exitFd, POLLIN, 0}};
-    const int ready = ::poll(fds, 3, renderHoldPollTimeout());
+    const int ready = ::poll(fds, 3, pollTimeout());
     if (ready < 0) {
       if (errno == EINTR) {
         releaseExpiredRenderHold();
@@ -511,6 +517,7 @@ std::optional<int> PtySession::readLocal(const LocalChild& local) {
       return std::nullopt;
     }
     releaseExpiredRenderHold();
+    packHistory();
     if (ready == 0) continue;
     if (fds[1].revents & POLLIN) {
       m_ioWake.drain();
@@ -602,6 +609,7 @@ void PtySession::parse(std::span<const std::uint8_t> output) {
       } else {
         ghostty_terminal_vt_write(m_terminal, m_filtered.data(), m_filtered.size());
       }
+      (void)wantPack();
     }
     if (!plain && !replaying()) {
       m_osc99.feed(chunk, [this](Osc99Scanner::Event e) {
@@ -651,7 +659,10 @@ void PtySession::ioLoop() {
   } else {
     readLocal(std::get<LocalChild>(m_link));
   }
-  if (!m_stopping) finish(heldStatus);
+  if (!m_stopping) {
+    finish(heldStatus);
+    keepExitedPacked();
+  }
 }
 
 void PtySession::finish(std::optional<int> heldStatus) {
@@ -682,6 +693,70 @@ int PtySession::renderHoldPollTimeout() const {
   const auto left = RenderClock::duration{deadline} - RenderClock::now().time_since_epoch();
   return static_cast<int>(std::max(std::chrono::ceil<std::chrono::milliseconds>(left),
                                    std::chrono::milliseconds::zero()).count());
+}
+
+int PtySession::pollTimeout() {
+  const int hold = renderHoldPollTimeout();
+  if (!m_packAt) {
+    if (!m_packWanted) return hold;
+    m_packAt = std::chrono::steady_clock::now() + kPackDelay;
+  }
+  const auto left = std::chrono::ceil<std::chrono::milliseconds>(*m_packAt - std::chrono::steady_clock::now());
+  const int pack = static_cast<int>(std::max(left, std::chrono::milliseconds::zero()).count());
+  return hold < 0 ? pack : std::min(hold, pack);
+}
+
+bool PtySession::wantPack() {
+  std::uint64_t activity = 0;
+  if (m_packWanted || ghostty_terminal_compression_activity(m_terminal, &activity) != GHOSTTY_SUCCESS
+      || activity == m_packSeen) {
+    return false;
+  }
+  m_packSeen = activity;
+  m_packWanted = true;
+  return true;
+}
+
+void PtySession::historyRead() {
+  UiLock lock(*this);
+  if (!m_packWanted.exchange(true)) m_ioWake.signal();
+}
+
+void PtySession::packHistory() {
+  const auto start = std::chrono::steady_clock::now();
+  if (!m_packAt || start < *m_packAt) return;
+  std::unique_lock lock(m_termMutex, std::try_to_lock);
+  if (!lock) {
+    m_packAt = start + kPackDelay;
+    return;
+  }
+  std::uint64_t activity = 0;
+  ghostty_terminal_compression_activity(m_terminal, &activity);
+  const bool moving = std::exchange(m_packSeen, activity) != activity;
+  auto now = start;
+  GhosttyTerminalCompressionResult result = GHOSTTY_TERMINAL_COMPRESSION_RESULT_COMPLETE;
+  do {
+    if (ghostty_terminal_compress(m_terminal, GHOSTTY_TERMINAL_COMPRESSION_MODE_INCREMENTAL, &result) != GHOSTTY_SUCCESS) {
+      break;
+    }
+    now = std::chrono::steady_clock::now();
+  } while (result == GHOSTTY_TERMINAL_COMPRESSION_RESULT_PENDING && now - start < kPackStep && m_uiWaiting == 0);
+  if (result == GHOSTTY_TERMINAL_COMPRESSION_RESULT_PENDING) {
+    m_packAt = now + (moving ? std::chrono::milliseconds(kPackDelay) : kPackPause);
+    return;
+  }
+  m_packAt.reset();
+  m_packWanted = false;
+}
+
+void PtySession::keepExitedPacked() {
+  m_packWanted = true;
+  while (!m_stopping) {
+    pollfd wake{m_ioWake.pollFd(), POLLIN, 0};
+    ::poll(&wake, 1, pollTimeout());
+    packHistory();
+    if (wake.revents & POLLIN) m_ioWake.drain();
+  }
 }
 
 void PtySession::releaseExpiredRenderHold() {

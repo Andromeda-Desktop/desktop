@@ -43,6 +43,10 @@ namespace settings {
 
   Color picture::brightColor() { return isResolvedLightTheme() ? rgbHex(0xFFFFFF) : rgbHex(0xD5D9EE); }
 
+  ImageRequest picture::wallpaperRequest(int size) {
+    return {.targetSize = size, .mipmap = true, .decode = {.smallCopy = true}};
+  }
+
   void PictureBox::doLayout(Renderer& renderer) {
     Flex::doLayout(renderer);
     layoutParts(renderer);
@@ -88,7 +92,7 @@ namespace settings {
     });
     node->setHitTestVisible(false);
     node->setPosition(at.x * m_scale, at.y * m_scale);
-    if (image->load(*renderer, path, {.targetSize = 512, .mipmap = true}) != ImageLoad::Failed) {
+    if (image->load(*renderer, path, picture::wallpaperRequest(512)) != ImageLoad::Failed) {
       m_root->addChild(std::move(node));
     }
   }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <string>
@@ -29,7 +30,18 @@ namespace settings {
     const Node** outSelected = nullptr;
   };
 
+  // The height of a page's row and of the gap between two groups, unscaled.
+  struct SidebarRows {
+    float row = 0.0F;
+    float gap = 0.0F;
+  };
+  // So that `names` in `groups` groups all show in a sidebar `height` high: a short window closes them up, as far as a
+  // row can still be hit.
+  [[nodiscard]] SidebarRows sidebarRows(std::size_t names, std::size_t groups, float height);
+
   // Every page's name beside the page box, on the window's own material like the other apps' sidebars.
   [[nodiscard]] std::unique_ptr<Node> buildSettingsSidebar(SettingsSidebarContext ctx);
+  // Gives the rows of a built sidebar the height that `height` (surface px) has room for; before its layout.
+  void fitSettingsSidebar(ScrollView& sidebar, float height, float scale);
 
 } // namespace settings

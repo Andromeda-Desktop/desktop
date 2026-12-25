@@ -1214,14 +1214,14 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
     } else if (event.button == BTN_LEFT && keyboardPress(OskModel::kMouse, x, y)) {
       break;
     }
-    // A finger on the password field needs something to type with; a mouse has a keyboard next to it.
+    // A finger on the password field needs something to type with; a mouse has a keyboard next to it unless the user
+    // asked for a click to open it too.
     if (m_locked
         && pressed
-        && event.touch
         && andromeda != nullptr
         && m_config != nullptr
         && m_config->config().onScreenKeyboard.enabled
-        && m_config->config().onScreenKeyboard.openOnTouch
+        && opensOnPress(m_config->config().onScreenKeyboard.open, event.touch)
         && andromeda->column.capsule().contains(x, y)
         && !andromeda->column.faceHit(x, y)) {
       m_keyboard.setOpen(true);

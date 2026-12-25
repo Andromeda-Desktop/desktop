@@ -36,6 +36,8 @@ namespace settings {
     inline constexpr float kPageTitleBarHeight = 44.0F;
     // A row of the sidebar, and of a list of places beside its content (the keys on Keyboard).
     inline constexpr const float& kNavRowHeight = Tokens::sizeRowCompact;
+    // The least height of a sidebar row, in a window too short for all names at their full height.
+    inline constexpr const float& kNavRowTight = Tokens::spaceP24;
     inline constexpr const float& kNavRowPaddingH = Tokens::spaceP8;
     inline constexpr const float& kNavRowGap = Tokens::spaceP8;
     inline constexpr float kSearchFieldHeight = 32.0F;

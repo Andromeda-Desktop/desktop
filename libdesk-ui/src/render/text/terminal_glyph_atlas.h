@@ -1,5 +1,7 @@
 #pragma once
 
+#include "render/core/texture_handle.h"
+
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
@@ -9,9 +11,12 @@
 #include <unordered_set>
 #include <vector>
 
+class TextureManager;
+
 // A glyph atlas for a monospace cell grid: FreeType rasterizes each (codepoint, face) once into one premultiplied
-// RGBA bitmap. Coverage glyphs are stored as white (a, a, a, a) and take the text colour; colour glyphs (emoji) keep
+// RGBA bitmap and its texture, shared by every grid with the same font. Coverage glyphs are stored as white (a, a, a, a) and take the text colour; colour glyphs (emoji) keep
 // their own and are scaled to fit two cells. Glyphs missing from the font come from a fontconfig fallback face.
+// A glyph keeps its place for the life of the atlas; a full atlas takes no more. Main thread only.
 class TerminalGlyphAtlas {
 public:
   enum class Face : std::uint8_t { Regular, Bold, Italic, BoldItalic, Medium }; // type.mono weight, +200, italic, +200 italic, +100
@@ -27,15 +32,16 @@ public:
     bool color = false; // draw with a white vertex colour, not the text colour
   };
 
-  TerminalGlyphAtlas();
+  // The atlas in use for this font, or a new one when there is none with room. family: a fontconfig family list
+  // ("Fira Code,monospace"). Sizes are device pixels. Null when no face loads.
+  static std::shared_ptr<TerminalGlyphAtlas> shared(const std::string& family, float pixelSize, float lineHeight);
+  // shared() for this atlas's font: the grid that finds this one full takes it and draws its rows from there.
+  [[nodiscard]] std::shared_ptr<TerminalGlyphAtlas> successor() const { return shared(m_family, m_pixelSize, m_lineHeight); }
   ~TerminalGlyphAtlas();
   TerminalGlyphAtlas(const TerminalGlyphAtlas&) = delete;
   TerminalGlyphAtlas& operator=(const TerminalGlyphAtlas&) = delete;
 
-  // family: a fontconfig family list ("Fira Code,monospace"). Sizes are device pixels. False when no face loads.
-  bool load(const std::string& family, float pixelSize, float lineHeight);
-
-  // Rasterizes on first use. Null for a glyph with no ink (space) or no font that has it. scale (1/64 steps, up to
+  // Rasterizes on first use. Null for a glyph with no ink (space), no font that has it or no room. scale (1/64 steps, up to
   // 16) sizes the glyph and its bearings to a cell that many times larger.
   const Glyph* glyph(char32_t codepoint, Face face, float scale = 1.0F);
 
@@ -56,19 +62,23 @@ public:
   [[nodiscard]] int underlinePosition() const noexcept { return m_underlinePosition; }
   [[nodiscard]] int strokeThickness() const noexcept { return m_strokeThickness; }
 
-  // RGBA, 4 bytes per pixel, width() pixels per row, height() rows.
-  [[nodiscard]] const std::uint8_t* pixels() const noexcept { return m_pixels.get(); }
-  [[nodiscard]] int width() const noexcept { return kWidth; }
-  [[nodiscard]] int height() const noexcept { return m_height; }
-  // Rows [dirtyTop, dirtyBottom) changed since clearDirty(); empty when dirtyTop >= dirtyBottom.
-  [[nodiscard]] int dirtyTop() const noexcept { return m_dirtyTop; }
-  [[nodiscard]] int dirtyBottom() const noexcept { return m_dirtyBottom; }
-  void clearDirty() noexcept;
-  // Changes when the atlas is cleared: every Glyph position taken before is invalid.
-  [[nodiscard]] std::uint64_t generation() const noexcept { return m_generation; }
+  // Texels around (kWhiteTexel, kWhiteTexel) are opaque white: a plain rect draws from there with the glyphs.
+  static constexpr int kWhiteTexel = 1;
+
+  // A glyph found no room.
+  [[nodiscard]] bool full() const noexcept { return m_full; }
+
+  // Brings the texture up to date, with the render context current. True when it is a new texture.
+  bool commit(TextureManager& textures);
+  [[nodiscard]] bool commitPending() const noexcept;
+  [[nodiscard]] TextureManager* textures() const noexcept { return m_textures; }
+  [[nodiscard]] const TextureHandle& texture() const noexcept { return m_texture; }
 
 private:
+  TerminalGlyphAtlas();
+  bool load(const std::string& family, float pixelSize, float lineHeight);
   struct FontFace;
+  struct Fallbacks;
   struct FreeDeleter {
     void operator()(std::uint8_t* p) const noexcept { std::free(p); }
   };
@@ -86,24 +96,28 @@ private:
     }
   };
 
-  static constexpr int kWidth = 1024;
+  static constexpr int kWidth = 1024; // RGBA, 4 bytes per pixel
   static constexpr int kMaxHeight = 4096;
 
-  FontFace* faceFor(Face face, char32_t needs, bool color = false);
-  FontFace* openFace(const std::string& file, int index, bool embolden, bool oblique);
+  FontFace* faceFor(Face face);
+  // The first of fontconfig's fonts for this style that has the codepoint.
+  FontFace* fallbackFor(Face face, char32_t codepoint, bool color);
+  // boldMissing: the family has no bold file for a bold style.
+  FontFace* openFace(const std::string& file, int index, bool boldMissing, Face face);
   bool place(int width, int height, int& x, int& y);
   // Loads glyph `index` of `font` and places it; caches a miss.
   const Glyph* rasterize(const Key& key, FontFace* font, unsigned index);
   const Glyph* sprite(const Key& key, const std::vector<std::uint8_t>& alpha, int width, int height, int baseline);
   static std::unique_ptr<std::uint8_t, FreeDeleter> allocatePixels(int height);
-  void reset();
 
   std::string m_family;
   float m_pixelSize = 0.0F;
+  float m_lineHeight = 0.0F;
   struct Library;
   std::unique_ptr<Library> m_library;
   std::unordered_map<std::string, std::unique_ptr<FontFace>> m_faces; // by "file#index"
   FontFace* m_primary[5] = {};
+  std::unique_ptr<Fallbacks> m_fallbacks[5][2]; // by Face, then colour fonts first; made on first use
   std::unordered_map<Key, Glyph, KeyHash> m_glyphs;
   std::unordered_set<Key, KeyHash> m_missing;
 
@@ -121,7 +135,10 @@ private:
   int m_shelfX = 0;
   int m_shelfY = 0;
   int m_shelfHeight = 0;
+  bool m_full = false;
+  // Rows [m_dirtyTop, m_dirtyBottom) are newer than the texture; empty when m_dirtyTop >= m_dirtyBottom.
   int m_dirtyTop = 0;
   int m_dirtyBottom = 0;
-  std::uint64_t m_generation = 0;
+  TextureManager* m_textures = nullptr;
+  TextureHandle m_texture;
 };

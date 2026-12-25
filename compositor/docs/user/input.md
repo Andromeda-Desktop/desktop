@@ -314,6 +314,12 @@ A touchscreen reports its output through the `WL_OUTPUT` udev property, which na
 SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="1234", ATTRS{idProduct}=="5678", ENV{WL_OUTPUT}="DP-1"
 ```
 
+### On-screen keyboard
+
+While the on-screen keyboard reserves room, tiled and maximized windows shrink to stay above it. Floating windows keep their size and place; one that opens meanwhile starts above the keyboard where it fits.
+
+When the keyboard would cover the text cursor of the focused floating or fullscreen window, that window is shown higher, even if its title bar leaves the screen. It comes back when the keyboard closes, the window loses focus, or the overview opens. Its saved place does not change. X11 windows report no text cursor, so they do not move.
+
 ### Cursor
 
 ```toml
@@ -402,6 +408,24 @@ X11 windows that declare `Input=False` without `WM_TAKE_FOCUS`, including Steam'
 A fullscreen game that asks for the mouse gets it as soon as it has the focus, also when the pointer rests on another display, so switching back with the keyboard needs no click. Other windows leave the pointer where it is, unless `[input.cursor] follows_focus = true`.
 
 `follows_mouse_max_scroll` limits how far Andromeda may scroll a layout to reveal that window, measured in viewport widths. `0.0` allows only fully visible windows. Omit the key for no limit.
+
+### Large text
+
+```toml
+[input.accessibility]
+large_text = true
+```
+
+While Super and Ctrl are held alone for 150 ms and the pointer rests, the desktop shell shows the text under the pointer large. Where an application gives no text, or the shell does not answer within 100 ms, the picture around the pointer is magnified 2.5 times instead, unless screen zoom is already on. Releasing a key or pressing any other key or button ends it. Nothing is shown on the lock screen or over a protected surface. While a password field has focus the shell still shows the text it can read under the pointer, but the picture is never magnified. Hover click waits while Super and Ctrl are held for large text. Off by default. Shortcuts with Super+Ctrl keep working.
+
+### Screen reader
+
+```toml
+[input.accessibility]
+screen_reader = true
+```
+
+Andromeda starts Orca (`orca --replace`) and gives it the keyboard over `org.freedesktop.a11y.KeyboardMonitor`, so its own shortcuts work. Super+Alt+S turns it on and off, also on the lock screen. Only the Orca that Andromeda started may read the keyboard; on the lock screen it reads no key. Virtual Terminal switching and Super+Alt+S work even while Orca takes every key. Orca is an optional package: if it is not installed, or stops more than three times within a minute, the setting goes back to off and a message says why. Off by default.
 
 ### Controller desktop input
 

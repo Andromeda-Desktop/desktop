@@ -47,6 +47,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -798,6 +799,7 @@ namespace term {
       updatePointerShape();
     }
     if (!updated || ghostty_render_state_end_update(m_state) != GHOSTTY_SUCCESS) {
+      m_shown.clear(); // "moved" is relative to this update, whose rows do not reach the grid
       return;
     }
     if (find != nullptr) {
@@ -887,22 +889,6 @@ namespace term {
     // Every ink but joinsCells keeps 4.5:1 (faint 3:1) over what its cell shows, so 24-bit colours made for another tone stay legible.
     // A scene is not known here: its own palette is derived for its plane.
     const std::uint32_t backdrop = gridAlpha <= 0.0F ? defaultBg : worstBackdrop(defaultBg, gridAlpha);
-    struct Ink {
-      std::uint32_t fg, bg;
-      bool faint;
-      std::uint32_t out;
-    };
-    std::optional<Ink> lastInk; // runs of cells share colours
-    auto legible = [&](std::uint32_t fg, std::uint32_t bg, bool faint) {
-      if (fg == bg) { // hidden on purpose
-        return fg;
-      }
-      if (!lastInk || lastInk->fg != fg || lastInk->bg != bg || lastInk->faint != faint) {
-        lastInk = Ink{fg, bg, faint, over(ensureContrast(rgbHex(fg), rgbHex(bg), faint ? 3.0 : 4.5), 0)};
-      }
-      return lastInk->out;
-    };
-
     bool visible = false;
     bool inViewport = false;
     std::uint16_t cx = 0;
@@ -917,10 +903,7 @@ namespace term {
     all = all || !m_preedit.empty();
     int preeditWidth = 0;
 
-    // Command lines (133;B to 133;C) in view, in screen cells; a line still being typed runs to the end of the screen.
-    struct CommandSpan {
-      std::uint64_t y0, x0, y1, x1;
-    };
+    // The command lines in view; a line still being typed runs to the end of the screen.
     const std::uint64_t top = m_viewRow;
     const auto spans = m_session.withCommands([&](GhosttyTerminal t, const CommandIndex& commands) {
       std::vector<CommandSpan> out;
@@ -949,8 +932,11 @@ namespace term {
       return out;
     });
 
+    if (const auto rows = static_cast<std::size_t>(m_grid->rows()); all || m_shown.size() != rows) {
+      m_shown.assign(rows, {});
+    }
+    const bool moves = !all && find == nullptr && !m_link && moveShownRows(spans);
     ghostty_render_state_get(m_state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &m_rows);
-    m_blinkRows.resize(static_cast<std::size_t>(viewRows()) + 1);
     std::uint16_t index = 0;
     std::uint16_t y = 0;
     auto nextRow = [&] {
@@ -966,114 +952,152 @@ namespace term {
     const bool clean = false;
     while (nextRow()) {
       contextStale = contextStale || std::ranges::contains(m_contextRows, y);
+      if (moves && y < m_from.size() && m_from[y] >= 0) {
+        ghostty_render_state_row_set(m_rows, GHOSTTY_RENDER_STATE_ROW_OPT_DIRTY, &clean);
+        continue;
+      }
+      ShownRow shown;
+      ghostty_render_state_row_get(m_rows, GHOSTTY_RENDER_STATE_ROW_DATA_ID, &shown.id);
       ghostty_render_state_row_get(m_rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &m_cells);
+      GhosttyCellsView raws{};
+      ghostty_render_state_row_get(m_rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW, &raws);
       auto selected = GHOSTTY_INIT_SIZED(GhosttyRenderStateRowSelection);
       const bool rowSelected =
           ghostty_render_state_row_get(m_rows, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, &selected) == GHOSTTY_SUCCESS;
+      const bool plain = find == nullptr && !rowSelected;
+      shown.movable = plain;
       m_rowBuffer.clear();
       bool linked = false;
-      bool blinks = false;
-      while (ghostty_render_state_row_cells_next(m_cells)) {
-        TerminalCell cell{};
-        std::uint32_t codepoints[4];
-        GhosttyCodepointBuffer graphemes{.ptr = codepoints, .cap = 4, .len = 0};
-        ghostty_render_state_row_cells_get(m_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &graphemes);
-        cell.codepoint = graphemes.len > 0 ? codepoints[0] : 0;
-
+      // What a style comes to; a run of cells shares one.
+      struct Look {
+        GhosttyStyleId id = 0;
+        std::uint32_t fg = 0;
+        std::uint32_t bg = 0;
+        bool hasBg = false;
+        TerminalCell cell; // its flags, underline and decoration
+        GhosttyStyleFlags flags = 0;
+      };
+      std::optional<Look> look; // a style id counts within one page only, so no longer than a row
+      const auto lookAt = [&](std::uint16_t x, GhosttyStyleId id) {
+        Look out{.id = id, .fg = defaultFg, .bg = defaultBg};
+        ghostty_render_state_row_cells_select(m_cells, x);
         GhosttyStyle style{};
         ghostty_render_state_row_cells_get(m_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style);
+        out.flags = style.flags;
         GhosttyColorRgb rgb{};
-        std::uint32_t fg = defaultFg;
-        std::uint32_t bg = defaultBg;
-        bool hasBg = false;
         if (ghostty_render_state_row_cells_get(m_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &rgb)
             == GHOSTTY_SUCCESS) {
-          fg = pack(rgb);
+          out.fg = pack(rgb);
         }
-        if (m_settings.boldIsBright && (style.flags & GHOSTTY_STYLE_FLAG_BOLD) != 0
+        if (m_settings.boldIsBright && (out.flags & GHOSTTY_STYLE_FLAG_BOLD) != 0
             && style.fg_color.tag == GHOSTTY_STYLE_COLOR_PALETTE && style.fg_color.value.palette < 8) {
-          fg = pack(colors.palette[style.fg_color.value.palette + 8]);
+          out.fg = pack(colors.palette[style.fg_color.value.palette + 8]);
         }
         if (ghostty_render_state_row_cells_get(m_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &rgb)
             == GHOSTTY_SUCCESS) {
-          bg = pack(rgb);
-          hasBg = true;
+          out.bg = pack(rgb);
+          out.hasBg = true;
         }
-        const GhosttyStyleFlags flags = style.flags;
-        if ((flags & GHOSTTY_STYLE_FLAG_INVERSE) != 0) {
-          std::swap(fg, bg);
-          hasBg = true;
+        if ((out.flags & GHOSTTY_STYLE_FLAG_INVERSE) != 0) {
+          std::swap(out.fg, out.bg);
+          out.hasBg = true;
         }
-        if ((flags & GHOSTTY_STYLE_FLAG_FAINT) != 0) {
-          fg = fg == defaultFg ? m_faint : mix(fg, bg, 0.4F);
+        if ((out.flags & GHOSTTY_STYLE_FLAG_FAINT) != 0) {
+          out.fg = out.fg == defaultFg ? m_faint : mix(out.fg, out.bg, 0.4F);
         }
-        if ((flags & GHOSTTY_STYLE_FLAG_INVISIBLE) != 0) {
-          cell.codepoint = 0;
-        }
-        if ((flags & GHOSTTY_STYLE_FLAG_BLINK) != 0) {
-          blinks = true;
-          cell.codepoint = m_textBlink == TextBlink::Hidden ? 0 : cell.codepoint;
-        }
-        if (bool current = false; find != nullptr && find->hitAt(y, static_cast<std::uint16_t>(m_rowBuffer.size()), current)) {
-          bg = over(current ? m_findHitCurrent : m_findHit, bg);
-          hasBg = true;
-        }
-        if (rowSelected && m_rowBuffer.size() >= selected.start_x && m_rowBuffer.size() <= selected.end_x) {
-          bg = m_selection;
-          hasBg = true;
-        }
-        cell.fg = joinsCells(cell.codepoint) ? fg : legible(fg, hasBg ? bg : backdrop, (flags & GHOSTTY_STYLE_FLAG_FAINT) != 0);
-        cell.bg = bg;
-        cell.flags = static_cast<std::uint16_t>(
-            (hasBg ? TerminalCell::Background : 0) | ((flags & GHOSTTY_STYLE_FLAG_BOLD) != 0 ? TerminalCell::Bold : 0)
-            | ((flags & GHOSTTY_STYLE_FLAG_ITALIC) != 0 ? TerminalCell::Italic : 0)
+        out.cell.flags = static_cast<std::uint16_t>(
+            ((out.flags & GHOSTTY_STYLE_FLAG_BOLD) != 0 ? TerminalCell::Bold : 0)
+            | ((out.flags & GHOSTTY_STYLE_FLAG_ITALIC) != 0 ? TerminalCell::Italic : 0)
             | (GHOSTTY_STYLE_UNDERLINE(style) != 0 ? TerminalCell::Underline : 0)
-            | ((flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH) != 0 ? TerminalCell::Strikethrough : 0)
-            | ((flags & GHOSTTY_STYLE_FLAG_OVERLINE) != 0 ? TerminalCell::Overline : 0));
+            | ((out.flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH) != 0 ? TerminalCell::Strikethrough : 0)
+            | ((out.flags & GHOSTTY_STYLE_FLAG_OVERLINE) != 0 ? TerminalCell::Overline : 0));
         switch (GHOSTTY_STYLE_UNDERLINE(style)) {
-          case GHOSTTY_SGR_UNDERLINE_DOUBLE: cell.underline = TerminalCell::UnderlineStyle::Double; break;
-          case GHOSTTY_SGR_UNDERLINE_CURLY: cell.underline = TerminalCell::UnderlineStyle::Curly; break;
-          case GHOSTTY_SGR_UNDERLINE_DOTTED: cell.underline = TerminalCell::UnderlineStyle::Dotted; break;
-          case GHOSTTY_SGR_UNDERLINE_DASHED: cell.underline = TerminalCell::UnderlineStyle::Dashed; break;
+          case GHOSTTY_SGR_UNDERLINE_DOUBLE: out.cell.underline = TerminalCell::UnderlineStyle::Double; break;
+          case GHOSTTY_SGR_UNDERLINE_CURLY: out.cell.underline = TerminalCell::UnderlineStyle::Curly; break;
+          case GHOSTTY_SGR_UNDERLINE_DOTTED: out.cell.underline = TerminalCell::UnderlineStyle::Dotted; break;
+          case GHOSTTY_SGR_UNDERLINE_DASHED: out.cell.underline = TerminalCell::UnderlineStyle::Dashed; break;
           default: break;
         }
         if (style.underline_color.tag != GHOSTTY_STYLE_COLOR_NONE) {
-          cell.decoration = pack(style.underline_color.tag == GHOSTTY_STYLE_COLOR_RGB
-                                     ? style.underline_color.value.rgb
-                                     : colors.palette[style.underline_color.value.palette]);
-          cell.flags |= TerminalCell::DecorationColor;
+          out.cell.decoration = pack(style.underline_color.tag == GHOSTTY_STYLE_COLOR_RGB
+                                         ? style.underline_color.value.rgb
+                                         : colors.palette[style.underline_color.value.palette]);
+          out.cell.flags |= TerminalCell::DecorationColor;
         }
-
-        GhosttyCell raw = 0;
+        return out;
+      };
+      for (std::size_t x = 0; x < raws.len; ++x) {
+        const GhosttyCell raw = raws.ptr[x];
+        if (plain && x > 0 && raw == raws.ptr[x - 1]) {
+          m_rowBuffer.push_back(m_rowBuffer.back());
+          continue;
+        }
+        GhosttyCellContentTag content = GHOSTTY_CELL_CONTENT_CODEPOINT;
+        GhosttyStyleId id = 0;
+        ghostty_cell_get(raw, GHOSTTY_CELL_DATA_CONTENT_TAG, &content);
+        ghostty_cell_get(raw, GHOSTTY_CELL_DATA_STYLE_ID, &id);
+        // A cell without text can carry its background itself.
+        const bool styled = content == GHOSTTY_CELL_CONTENT_CODEPOINT || content == GHOSTTY_CELL_CONTENT_CODEPOINT_GRAPHEME;
+        if (!look || !styled || look->id != id) {
+          look = lookAt(static_cast<std::uint16_t>(x), id);
+        }
+        TerminalCell cell = look->cell;
+        std::uint32_t codepoint = 0;
+        ghostty_cell_get(raw, GHOSTTY_CELL_DATA_CODEPOINT, &codepoint);
+        const std::uint32_t fg = look->fg;
+        std::uint32_t bg = look->bg;
+        bool hasBg = look->hasBg;
+        const bool faint = (look->flags & GHOSTTY_STYLE_FLAG_FAINT) != 0;
+        if ((look->flags & GHOSTTY_STYLE_FLAG_INVISIBLE) != 0) {
+          codepoint = 0;
+        }
+        if ((look->flags & GHOSTTY_STYLE_FLAG_BLINK) != 0) {
+          shown.blinks = true;
+          codepoint = m_textBlink == TextBlink::Hidden ? 0 : codepoint;
+        }
+        if (!styled) {
+          look.reset();
+        }
+        if (bool current = false; find != nullptr && find->hitAt(y, static_cast<std::uint16_t>(x), current)) {
+          bg = over(current ? m_findHitCurrent : m_findHit, bg);
+          hasBg = true;
+        }
+        if (rowSelected && x >= selected.start_x && x <= selected.end_x) {
+          bg = m_selection;
+          hasBg = true;
+        }
+        cell.fg = joinsCells(codepoint) ? fg : legible(fg, hasBg ? bg : backdrop, faint);
+        cell.bg = bg;
+        cell.flags |= hasBg ? TerminalCell::Background : 0;
         GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
-        if (ghostty_render_state_row_cells_get(m_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw) == GHOSTTY_SUCCESS
-            && ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide) == GHOSTTY_SUCCESS) {
-          if (wide == GHOSTTY_CELL_WIDE_WIDE) {
-            cell.flags |= TerminalCell::Wide;
-          } else if (wide != GHOSTTY_CELL_WIDE_NARROW) {
-            cell.codepoint = 0;
-          }
-          bool link = false;
-          if (ghostty_cell_get(raw, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &link) == GHOSTTY_SUCCESS && link) {
-            cell.flags |= TerminalCell::Sized; // a candidate; markSizedRuns keeps it only for an OSC 66 link
-            linked = true;
-          }
+        ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide);
+        if (wide == GHOSTTY_CELL_WIDE_WIDE) {
+          cell.flags |= TerminalCell::Wide;
+        } else if (wide != GHOSTTY_CELL_WIDE_NARROW) {
+          codepoint = 0;
         }
+        bool link = false;
+        ghostty_cell_get(raw, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &link);
+        if (link) {
+          cell.flags |= TerminalCell::Sized; // a candidate; markSizedRuns keeps it only for an OSC 66 link
+          linked = true;
+        }
+        cell.codepoint = codepoint;
         m_rowBuffer.push_back(cell);
       }
       if (linked) {
         markSizedRuns(y);
-      }
-      if (y < m_blinkRows.size()) {
-        m_blinkRows[y] = blinks ? 1 : 0;
+        shown.movable = false; // the terminal may be ahead of the render state: read again
       }
       for (const CommandSpan& span : spans) {
-        const std::uint64_t row = top + y;
-        if (row < span.y0 || row > span.y1) {
+        const auto [from, to] = span.columns(top + y);
+        if (from == to) {
           continue;
         }
-        const std::size_t end = row == span.y1 ? std::min<std::size_t>(span.x1, m_rowBuffer.size()) : m_rowBuffer.size();
-        for (std::size_t x = row == span.y0 ? span.x0 : 0; x < end; ++x) {
+        shown.movable = shown.movable && shown.commandFrom == shown.commandTo;
+        shown.commandFrom = from;
+        shown.commandTo = to;
+        for (std::size_t x = from; x < std::min<std::size_t>(to, m_rowBuffer.size()); ++x) {
           m_rowBuffer[x].flags |= TerminalCell::Command;
         }
       }
@@ -1082,6 +1106,7 @@ namespace term {
           if (span.row != static_cast<int>(y)) {
             continue;
           }
+          shown.movable = false;
           for (int x = span.start; x < std::min<int>(span.end, static_cast<int>(m_rowBuffer.size())); ++x) {
             m_rowBuffer[static_cast<std::size_t>(x)].flags |= TerminalCell::Underline;
           }
@@ -1097,8 +1122,12 @@ namespace term {
       }
       if (inViewport && y == cy && !m_preedit.empty()) {
         preeditWidth = overlayPreedit(cx, defaultFg, defaultBg);
+        shown.movable = false;
       }
       m_grid->setRow(y, m_rowBuffer);
+      if (y < m_shown.size()) {
+        m_shown[y] = shown;
+      }
       ghostty_render_state_row_set(m_rows, GHOSTTY_RENDER_STATE_ROW_OPT_DIRTY, &clean);
     }
     const GhosttyRenderStateDirty none = GHOSTTY_RENDER_STATE_DIRTY_FALSE;
@@ -1110,6 +1139,7 @@ namespace term {
     ghostty_render_state_get(m_state, GHOSTTY_RENDER_STATE_DATA_OVERSCAN, &captured);
     if (captured.below == 0) {
       m_grid->setRow(viewRows(), {});
+      m_shown.back() = {};
     }
 
     if (inViewport && (cx != m_cursorCell.x || cy != m_cursorCell.y)) {
@@ -1150,8 +1180,80 @@ namespace term {
     commitAtlas();
   }
 
+  std::pair<std::uint32_t, std::uint32_t> TerminalView::CommandSpan::columns(std::uint64_t row) const {
+    if (row < y0 || row > y1) {
+      return {0, 0};
+    }
+    const auto from = static_cast<std::uint32_t>(row == y0 ? x0 : 0);
+    const auto to = row == y1 ? static_cast<std::uint32_t>(x1) : std::numeric_limits<std::uint32_t>::max();
+    return from < to ? std::pair(from, to) : std::pair(0U, 0U);
+  }
+
+  bool TerminalView::moveShownRows(std::span<const CommandSpan> commands) {
+    m_from.resize(m_shown.size());
+    std::iota(m_from.begin(), m_from.end(), 0);
+    bool any = false;
+    std::size_t next = 0; // rows move together: the one after the last found row comes first
+    std::uint16_t y = 0;
+    ghostty_render_state_get(m_state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &m_rows);
+    while (ghostty_render_state_row_iterator_next_dirty(m_rows, &y) && y < m_shown.size()) {
+      m_from[y] = -1;
+      bool moved = false;
+      GhosttyRenderStateRowId id{};
+      auto selected = GHOSTTY_INIT_SIZED(GhosttyRenderStateRowSelection);
+      ghostty_render_state_row_get(m_rows, GHOSTTY_RENDER_STATE_ROW_DATA_MOVED, &moved);
+      ghostty_render_state_row_get(m_rows, GHOSTTY_RENDER_STATE_ROW_DATA_ID, &id);
+      if (!moved
+          || ghostty_render_state_row_get(m_rows, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, &selected) == GHOSTTY_SUCCESS) {
+        continue;
+      }
+      std::pair<std::uint32_t, std::uint32_t> command;
+      for (const CommandSpan& span : commands) {
+        if (const auto columns = span.columns(m_viewRow + y); columns.first != columns.second) {
+          command = columns;
+        }
+      }
+      for (std::size_t n = 0; n < m_shown.size(); ++n) {
+        const std::size_t old = (next + n) % m_shown.size();
+        const ShownRow& row = m_shown[old];
+        if (row.id.bits[0] != id.bits[0] || row.id.bits[1] != id.bits[1]) {
+          continue;
+        }
+        if (row.movable && std::pair(row.commandFrom, row.commandTo) == command) {
+          m_from[y] = static_cast<int>(old);
+          any = true;
+        }
+        next = old + 1;
+        break;
+      }
+    }
+    if (!any) {
+      return false;
+    }
+    m_grid->moveRows(m_from);
+    std::vector<ShownRow> shown(m_shown.size());
+    for (std::size_t row = 0; row < shown.size(); ++row) {
+      if (m_from[row] >= 0) {
+        shown[row] = m_shown[static_cast<std::size_t>(m_from[row])];
+      }
+    }
+    m_shown = std::move(shown);
+    return true;
+  }
+
+  std::uint32_t TerminalView::legible(std::uint32_t fg, std::uint32_t bg, bool faint) {
+    if (fg == bg) { // hidden on purpose
+      return fg;
+    }
+    Ink& ink = m_inks[((fg * 0x9E3779B1U) ^ (bg * 0x85EBCA77U) ^ (faint ? 0x5BD1E995U : 0U)) >> 24];
+    if (ink.fg != fg || ink.bg != bg || ink.faint != faint) {
+      ink = Ink{fg, bg, faint, over(ensureContrast(rgbHex(fg), rgbHex(bg), faint ? 3.0 : 4.5), 0)};
+    }
+    return ink.out;
+  }
+
   void TerminalView::updateTextBlink() {
-    if (!std::ranges::contains(m_blinkRows, std::uint8_t{1})) {
+    if (std::ranges::none_of(m_shown, &ShownRow::blinks)) {
       m_textBlinkTimer.stop();
       m_textBlink = TextBlink::Off;
       return;
@@ -2280,6 +2382,7 @@ namespace term {
       return;
     }
     m_session.withTerminal([&](GhosttyTerminal) { m_find = FindClosed{}; });
+    m_session.historyRead();
     m_marksDirty = true;
     if (m_findRing != nullptr) {
       m_findRing->setVisible(false);
@@ -3027,16 +3130,21 @@ namespace term {
   }
 
   std::string TerminalView::selectionText() {
-    return m_session.withTerminal([&](GhosttyTerminal t) {
+    std::string text = m_session.withTerminal([&](GhosttyTerminal t) {
       GhosttySelection selection{};
       return t != nullptr && ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS
                  ? formatText(t, &selection)
                  : std::string{};
     });
+    m_session.historyRead();
+    return text;
   }
 
   std::string TerminalView::scrollbackText() {
-    return m_session.withTerminal([](GhosttyTerminal t) { return t != nullptr ? formatText(t, nullptr) : std::string(); });
+    std::string text =
+        m_session.withTerminal([](GhosttyTerminal t) { return t != nullptr ? formatText(t, nullptr) : std::string(); });
+    m_session.historyRead();
+    return text;
   }
 
   std::string TerminalView::formatText(GhosttyTerminal t, const GhosttySelection* selection) {
@@ -3093,7 +3201,7 @@ namespace term {
   std::string TerminalView::lastOutputText() {
     const auto columns = static_cast<std::uint16_t>(std::max(1, m_grid->columns()));
     const auto total = static_cast<std::uint32_t>(m_scrollState.total);
-    return m_session.withCommands([&](GhosttyTerminal t, const CommandIndex& index) -> std::string {
+    std::string text = m_session.withCommands([&](GhosttyTerminal t, const CommandIndex& index) -> std::string {
       const auto& entries = index.entries();
       for (std::size_t i = entries.size(); i-- > 0;) {
         const CommandEntry& entry = entries[i];
@@ -3116,6 +3224,8 @@ namespace term {
       }
       return {};
     });
+    m_session.historyRead();
+    return text;
   }
 
   std::string TerminalView::text(TextExtent extent) {

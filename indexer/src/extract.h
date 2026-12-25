@@ -20,6 +20,8 @@ namespace andromeda::index {
   // HTML, PDF, OpenDocument, Office Open XML and EPUB; for photos and audio, their metadata (camera, date, tags).
   // Source and config files are not read.
   [[nodiscard]] bool extractable(std::string_view name);
+  // Another number when other names are extractable, or as another kind.
+  [[nodiscard]] std::uint32_t documentRules();
 
   // Text of a Text document, read in the daemon.
   [[nodiscard]] std::optional<std::string> extractPlain(const std::string& path);

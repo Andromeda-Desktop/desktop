@@ -50,11 +50,15 @@ public:
   void restoreAfterGraphicsReset(GlSharedContext& shared);
   void finishGraphicsResetRecovery() noexcept { m_graphicsResetPending = false; }
 
-  // Repaints what changed since the last frame; false when nothing changed and nothing was presented.
+  // Repaints what changed since the last frame; false when nothing was presented: nothing changed, or the frame failed
+  // (RenderTarget::pixelsForgotten()).
   bool renderScene(RenderTarget& target, Node* sceneRoot, const WallpaperMaskDrawParams* wallpaperMask = nullptr);
   // Returns false if the surface could not be made current (e.g. teardown);
   // best-effort callers may ignore it, render paths must skip the frame.
   bool makeCurrent(RenderTarget& target);
+  // For uploads outside a frame: binding a window's target instead gives the window new graphics buffers. Before GL is
+  // attached there is nothing to upload to, and a pending attach waits.
+  void makeCurrentIfGlReady();
   // See RenderBackend::readPixels.
   bool readPixels(RenderTarget& target, std::span<std::uint8_t> rgba);
   // See RenderBackend::finishedOffscreenTexture.
@@ -62,6 +66,8 @@ public:
   // Draws `scene`, which `shown` presents, into the offscreen target `still` and returns its texture (bottom row first,
   // premultiplied alpha), or an empty id. Run it outside a frame of `shown`.
   [[nodiscard]] TextureId renderStill(RenderTarget& still, RenderTarget& shown, Node& scene);
+  // See Renderer::renderToImage.
+  [[nodiscard]] std::optional<LoadedImageFile> renderToImage(Node& scene, int width, int height, float scale);
   void setTextFontFamily(std::string family);
   void setTextScale(float scale);
   void setTextBaseDirection(bool rtl);
@@ -94,8 +100,6 @@ public:
   void forgetLastTarget();
 
 private:
-  // Text setters free glyph textures only once GL is attached; before that none exist, and a pending attach waits.
-  void makeCurrentIfGlReady();
   friend class ScaledRenderer;
 
   // Scale-parameterized measurement/text ops. ScaledRenderer forwards here with
@@ -140,11 +144,21 @@ private:
       bool ignoreNodeOpacity, bool parentPaintContained, float sw, float sh, float bw, float bh,
       const DamageRect& childClip
   );
-  // gridPhases: the TerminalGridPhase bits of a TerminalGrid node; other nodes ignore it.
+  // area: the surface px the scissor lets through. gridPhases: the TerminalGridPhase bits of a TerminalGrid node; other
+  // nodes ignore it.
   void drawNodeSelf(
       float renderScale, const Node* node, const Mat3& worldTransform, float effectiveOpacity, float sw, float sh,
-      float bw, float bh, std::uint8_t gridPhases = kTerminalGridAll
+      float bw, float bh, const DamageRect& area, std::uint8_t gridPhases = kTerminalGridAll
   );
+  // Runs `draw` inside `scissor` with the open rounded clips. `area` holds what it paints, in surface coordinates:
+  // only pixel rows where that reaches a rounded corner pay for the clip. splitRows false: one draw, for costly ones.
+  template <typename Draw>
+  void drawClipped(
+      const RenderScissor& scissor, const DamageRect& area, bool splitRows, float sw, float sh, float bh,
+      const Draw& draw
+  );
+  // Hands the open rounded clips with a bit in `mask` (bit 0: the outermost) to the backend.
+  void useOpenClips(std::uint32_t mask, float sw, float sh);
 
   enum class GlState : std::uint8_t { None, Pending, Ready, Failed };
   GlState m_glState = GlState::None;
@@ -177,7 +191,17 @@ private:
   };
   std::array<RepaintPass, DamageRegion::kMaxRects> m_passes{};
   std::size_t m_passCount = 0;
-  int m_roundedClipDepth = 0; // open pushRoundedClip calls in the current renderNode walk
+  // The rounded child clips around the node being drawn, outermost first.
+  struct OpenClip {
+    RenderRoundedClip shape;
+    DamageRect box;       // surface coordinates
+    float scale = 1.0F;   // of the radii
+    float topRows = 0.0F; // how far the upper and the lower corners reach into the box
+    float bottomRows = 0.0F;
+    bool upright = false; // the box is the shape; else any row may need the clip
+  };
+  std::vector<OpenClip> m_openClips;
+  std::vector<RenderRoundedClip> m_usedClips; // scratch of useOpenClips()
   bool m_inLayer = false;
   const Node* m_layerNode = nullptr; // drawn into the open layer: its own draw already went to the target
   std::chrono::steady_clock::time_point m_lastLayerUse;

@@ -380,10 +380,10 @@ namespace andromeda {
     bool m_arrangeAnimate = true;
     std::vector<CloseSnapshotId> m_heldCloseSnapshots;
     void releaseHeldCloseSnapshots();
-    // The usable area the last applyPositions pass clamped floating windows
+    // The area the last applyPositions pass clamped floating windows
     // against. An arrange whose area is unchanged, such as a focus reveal, must not
     // reposition them.
-    wlr_box m_lastArrangeUsable{};
+    wlr_box m_lastFloatingArea{};
     bool m_scrollHoverFocusDeferred = false;
     // Remembers the last state each occupancy question was answered in, so the answers are only recomputed when they
     // changed.

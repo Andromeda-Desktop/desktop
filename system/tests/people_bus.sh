@@ -52,13 +52,18 @@ front() { grep -q "\"front\": \"$1\"" "$OUT/state"; }
 at_screen() { [[ $("${B[@]}" get-property org.andromeda.System1 /org/andromeda/System1/People org.andromeda.System1.People AtScreen) == "u $1" ]]; }
 wants() { [[ $2 == *"$3"* ]] || fail "$1: '$2', wanted '$3'"; }
 
-state c1 c1
+state t3 c1
 python3 "$ROOT/system/tests/mock_seat.py" "$OUT/state" "$OUT/seat.log" "$OUT/greetd.sock" >"$OUT/seat.out" 2>&1 & PIDS+=($!)
 until_ok grep -q ready "$OUT/seat.out"
 mkdir "$OUT/lib"; echo "4242 77" >"$OUT/lib/people"
 STATE_DIRECTORY=$OUT/lib ANDROMEDA_SYSTEM_TEST=1 ANDROMEDA_GREETD_CONTROL=$OUT/greetd.sock "$BIN" >"$OUT/daemon.log" 2>&1 & PIDS+=($!)
 until_ok "${B[@]}" status org.andromeda.System1
 
+# Started with a text console in front: it knows nobody yet, which is not a login screen (0).
+wants "nobody was seen yet" "$("${B[@]}" get-property org.andromeda.System1 /org/andromeda/System1/People org.andromeda.System1.People AtScreen 2>&1 || true)" "nobody was seen at the screen yet"
+state c1 c1
+"${B[@]}" call org.freedesktop.login1 /org/freedesktop/login1 test.Seat Front s c1
+until_ok at_screen "$ME"
 wants "switching is offered" "$(people CanSwitch)" "b true"
 wants "bina is in, was here before" "$(people List)" '4242 "bina" "bina" true 77'
 [[ $(people List) != *'"tty"'* && $(people List) != *asha* ]] || fail "List has the caller or a text login: $(people List)"

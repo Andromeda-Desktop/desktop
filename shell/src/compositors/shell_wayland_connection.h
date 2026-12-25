@@ -81,8 +81,12 @@ public:
   void setTextInputStateCallback(std::function<void(const TextInputState& state)> callback);
   // Asks for the TextInputState of every focused field while the on-screen keyboard is open.
   void followTextInput(bool follow);
-  // A finger tapped a text field; its TextInputState came before. Never without a touch screen.
+  // A tap on a text field, of a kind setTextInputTaps asked for; its TextInputState came before.
   void setTextInputTappedCallback(ChangeCallback callback);
+  // dsk_shell_v1 version 17: which taps send that (dsk_shell_v1.text_input_tap), and the on-screen keyboard's surface
+  // with its case in surface coordinates, nullptr once it closed. Both are sent again to a newly bound shell object.
+  void setTextInputTaps(std::uint32_t kinds);
+  void setOnScreenKeyboard(wl_surface* surface, int x, int y, int width, int height);
   void setRelockCallback(std::function<void()> callback);
   void setRecoveredCallback(std::function<void()> callback);
   void setRestartedCallback(std::function<void()> callback);
@@ -130,11 +134,41 @@ public:
   void onHoverClickState(const HoverClickState& state);
   void pickHoverClick(std::uint32_t choice);
   void setHoverClickPanel(wl_surface* surface);
+  // dsk_shell_v1 version 17: large text under the pointer.
+  struct LargeTextRequest {
+    std::uint32_t serial = 0;
+    std::uint32_t pid = 0;
+    std::string title; // of the window under the pointer, empty for a layer surface
+    std::int32_t x = 0; // in the window geometry
+    std::int32_t y = 0;
+    std::string output;
+    std::int32_t outputX = 0;
+    std::int32_t outputY = 0;
+  };
+  void setLargeTextCallbacks(std::function<void(const LargeTextRequest&)> show, std::function<void()> end) {
+    m_largeText = std::move(show);
+    m_largeTextEnd = std::move(end);
+  }
+  void onLargeText(const LargeTextRequest& request) { if (m_largeText) m_largeText(request); }
+  void onLargeTextEnd() { if (m_largeTextEnd) m_largeTextEnd(); }
+  void answerLargeText(std::uint32_t serial, bool shown);
   // dsk_shell_v1 version 16: what the screen magnifier wants reported, as dsk_shell_v1.zoom_source bits. The
   // callback runs at once when it already wants something.
   void setZoomFollowCallback(std::function<void(std::uint32_t sources)> callback);
   void onZoomFollow(std::uint32_t sources);
   void sendZoomRect(std::uint32_t source, std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height);
+  // dsk_shell_v1 version 17: words for the focused text field, at most 4000 bytes a request. The callback gets each
+  // dictation_state (a dsk_shell_v1.dictation value). dictateStart returns false on an older compositor.
+  void setDictationCallback(std::function<void(std::uint32_t state)> callback) { m_dictation = std::move(callback); }
+  void onDictationState(std::uint32_t state) {
+    if (m_dictation) {
+      m_dictation(state);
+    }
+  }
+  bool dictateStart();
+  void dictatePreedit(const std::string& text);
+  void dictateCommit(const std::string& text);
+  void dictateEnd();
   struct ShelfDrag {
     std::uint32_t id = 0;
     std::string output;
@@ -240,6 +274,19 @@ protected:
 private:
   void bindClipboardService();
   void bindVirtualKeyboardService();
+  void sendTextInputTaps();
+  void sendOnScreenKeyboard();
+
+  // What the compositor was told of the on-screen keyboard.
+  struct OnScreenKeyboard {
+    wl_surface* surface = nullptr;
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+  };
+  OnScreenKeyboard m_onScreenKeyboard;
+  std::optional<std::uint32_t> m_textInputTaps;
 
   ext_session_lock_manager_v1* m_sessionLockManager = nullptr;
   zwlr_gamma_control_manager_v1* m_gammaControlManager = nullptr;
@@ -265,8 +312,11 @@ private:
   std::function<void()> m_stickyModifiersCallback;
   StickyModifiers m_stickyModifiers;
   std::function<void(std::uint32_t, bool)> m_accessibilityToggled;
+  std::function<void(std::uint32_t)> m_dictation;
   std::function<void(std::uint32_t)> m_zoomFollowCallback;
   std::uint32_t m_zoomFollow = 0;
+  std::function<void(const LargeTextRequest&)> m_largeText;
+  std::function<void()> m_largeTextEnd;
   bool m_relockPending = false;
   bool m_restartedPending = false;
   ChangeCallback m_compositorLockKeysCallback;

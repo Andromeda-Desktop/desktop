@@ -67,6 +67,11 @@ class PrintersModel;
 class MprisService;
 class BrightnessService;
 class PipeWireService;
+namespace picture_text {
+  class Client;
+}
+template <typename Client> class ModelList;
+class SpeechModels;
 class Slider;
 class INetworkService;
 class AsyncTextureCache;
@@ -200,6 +205,8 @@ public:
     std::string custom;
   };
   void setAccentChoices(std::function<AccentChoices(bool light)> provider) { m_accentChoices = std::move(provider); }
+  // A frame limit changed on the Games page.
+  void setGameLimitsChanged(std::function<void()> callback) { m_gameLimitsChanged = std::move(callback); }
   void setResetLauncherUsage(std::function<void()> callback) { m_resetLauncherUsage = std::move(callback); }
   void setResetScreenTime(std::function<void()> callback) { m_resetScreenTime = std::move(callback); }
   void setResetEncryptedStorage(std::function<void()> callback) { m_resetEncryptedStorage = std::move(callback); }
@@ -229,6 +236,12 @@ public:
     m_brightnessProvider = std::move(brightness);
   }
   void setAudioProvider(std::function<PipeWireService*()> audio) { m_audioProvider = std::move(audio); }
+  void setSpeechModels(std::function<SpeechModels*()> models) { m_speechModels = std::move(models); }
+  void setPictureTextModels(std::function<ModelList<picture_text::Client>*()> models) {
+    m_pictureTextModels = std::move(models);
+  }
+  // Rebuilds an open page that lists downloadable models.
+  void onModelsChanged();
   void setMprisProvider(std::function<MprisService*()> mpris) { m_mprisProvider = std::move(mpris); }
   void setLinkProvider(std::function<const LinkService*()> link) { m_linkProvider = std::move(link); }
   // Rebuilds an open Phone and printers page.
@@ -324,9 +337,15 @@ private:
   [[nodiscard]] std::unique_ptr<Flex> buildHeaderRow(float scale);
   [[nodiscard]] std::unique_ptr<Flex> buildStatusRow(float scale);
   [[nodiscard]] std::unique_ptr<Flex> buildBody(float scale);
+  // Every name in the sidebar shows, also in a short window.
+  void fitSidebar(float windowHeight);
   // The first screen: every page with what it is set to now.
   void addHomeContent(float scale);
   [[nodiscard]] std::string homeValue(std::string_view page) const;
+  // The state of a place with one obvious switch.
+  [[nodiscard]] std::optional<bool> homeSwitch(std::string_view page) const;
+  void setHomeSwitch(std::string_view page, bool on);
+  void forgetHome();
   // The value the row at `path` shows, as text.
   [[nodiscard]] std::string shownSetting(const std::vector<std::string>& path) const;
   // The page stands in its box: neither the first screen nor a search started there.
@@ -426,6 +445,9 @@ private:
   void addScreenshotContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addAccessibilityContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addWindowsContent(const std::function<settings::SettingsContentContext()>& contentContext);
+  // Asks the compositor which outputs there are and what each can do, once.
+  void bindDisplays();
+  void addGamesContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addLauncherContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addWallpaperContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addProblemsContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
@@ -601,6 +623,14 @@ private:
   std::vector<const settings::SettingsPage*> m_pages;
   settings::metrics::HomeLayout m_homeLayout = settings::metrics::HomeLayout::Columns;
   std::vector<RovingListNavHost*> m_homeColumns;
+  // What the first screen says now, so a service that reports nothing new costs no rebuild.
+  struct HomeShown {
+    const settings::SettingsPage* page = nullptr;
+    std::string value;
+    std::optional<bool> on;
+  };
+  std::vector<HomeShown> m_homeShown;
+  std::unordered_map<const settings::SettingsPage*, Label*> m_homeValues;
   // The part of the page that is being drawn; empty between builds.
   std::string_view m_buildPart;
   // The sidebar's own button hides it for as long as the window is open.
@@ -755,6 +785,8 @@ private:
   std::function<BrightnessService*()> m_brightnessProvider;
   std::function<MprisService*()> m_mprisProvider;
   std::function<const LinkService*()> m_linkProvider;
+  std::function<SpeechModels*()> m_speechModels;
+  std::function<ModelList<picture_text::Client>*()> m_pictureTextModels;
   std::function<PowerProfilesService*()> m_powerProfilesProvider;
   std::function<PowerConfigService*()> m_powerConfigProvider;
   IdleInhibitor* m_idleInhibitor = nullptr;
@@ -859,6 +891,7 @@ private:
   std::function<void()> m_syncGreeterAppearance;
   std::function<std::string()> m_wallpaperAccent;
   std::function<AccentChoices(bool light)> m_accentChoices;
+  std::function<void()> m_gameLimitsChanged;
   std::function<void()> m_resetLauncherUsage;
   std::function<void()> m_resetScreenTime;
   std::function<std::optional<std::size_t>()> m_activityFlaggedCount;

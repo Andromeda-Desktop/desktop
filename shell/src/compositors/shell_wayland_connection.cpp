@@ -31,7 +31,7 @@ namespace {
   constexpr std::uint32_t kExtSessionLockManagerVersion = 1;
   constexpr std::uint32_t kVirtualKeyboardManagerVersion = 1;
   constexpr std::uint32_t kGammaControlManagerVersion = 1;
-  constexpr std::uint32_t kDesktopShellVersion = 16;
+  constexpr std::uint32_t kDesktopShellVersion = 17;
   constexpr std::uint32_t kScreencopyManagerVersion = 3;
   constexpr std::uint32_t kImageCopyCaptureManagerVersion = 1;
   constexpr std::uint32_t kOutputImageCaptureSourceManagerVersion = 1;
@@ -130,6 +130,26 @@ namespace {
           },
       .zoom_follow = [](void* data, dsk_shell_v1*, uint32_t sources) {
         static_cast<ShellWaylandConnection*>(data)->onZoomFollow(sources);
+      },
+      .dictation_state = [](void* data, dsk_shell_v1*, uint32_t state) {
+        static_cast<ShellWaylandConnection*>(data)->onDictationState(state);
+      },
+      .large_text =
+          [](void* data, dsk_shell_v1*, uint32_t serial, uint32_t pid, const char* title, int32_t x, int32_t y,
+             const char* output, int32_t outputX, int32_t outputY) {
+            static_cast<ShellWaylandConnection*>(data)->onLargeText(
+                {.serial = serial,
+                 .pid = pid,
+                 .title = title,
+                 .x = x,
+                 .y = y,
+                 .output = output,
+                 .outputX = outputX,
+                 .outputY = outputY}
+            );
+          },
+      .large_text_end = [](void* data, dsk_shell_v1*) {
+        static_cast<ShellWaylandConnection*>(data)->onLargeTextEnd();
       },
   };
 
@@ -327,6 +347,37 @@ void ShellWaylandConnection::setTextInputTappedCallback(ChangeCallback callback)
   m_textInputTappedCallback = std::move(callback);
 }
 
+void ShellWaylandConnection::setTextInputTaps(std::uint32_t kinds) {
+  if (m_textInputTaps == kinds) {
+    return;
+  }
+  m_textInputTaps = kinds;
+  sendTextInputTaps();
+}
+
+void ShellWaylandConnection::sendTextInputTaps() {
+  if (m_textInputTaps.has_value()
+      && m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_SET_TEXT_INPUT_TAPS_SINCE_VERSION) {
+    dsk_shell_v1_set_text_input_taps(m_desktopShell, *m_textInputTaps);
+  }
+}
+
+void ShellWaylandConnection::setOnScreenKeyboard(wl_surface* surface, int x, int y, int width, int height) {
+  m_onScreenKeyboard = {.surface = surface, .x = x, .y = y, .width = width, .height = height};
+  sendOnScreenKeyboard();
+}
+
+void ShellWaylandConnection::sendOnScreenKeyboard() {
+  if (m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_SET_ON_SCREEN_KEYBOARD_SINCE_VERSION) {
+    const OnScreenKeyboard& keyboard = m_onScreenKeyboard;
+    dsk_shell_v1_set_on_screen_keyboard(
+        m_desktopShell, keyboard.surface, keyboard.x, keyboard.y, keyboard.width, keyboard.height
+    );
+  }
+}
+
 void ShellWaylandConnection::setRelockCallback(std::function<void()> callback) {
   m_relockCallback = std::move(callback);
   if (m_relockCallback && std::exchange(m_relockPending, false)) {
@@ -502,6 +553,13 @@ void ShellWaylandConnection::setHoverClickPanel(wl_surface* surface) {
   }
 }
 
+void ShellWaylandConnection::answerLargeText(std::uint32_t serial, bool shown) {
+  if (m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_LARGE_TEXT_ANSWER_SINCE_VERSION) {
+    dsk_shell_v1_large_text_answer(m_desktopShell, serial, shown ? 1 : 0);
+  }
+}
+
 void ShellWaylandConnection::setZoomFollowCallback(std::function<void(std::uint32_t sources)> callback) {
   m_zoomFollowCallback = std::move(callback);
   if (m_zoomFollowCallback && m_zoomFollow != 0) {
@@ -521,6 +579,33 @@ void ShellWaylandConnection::sendZoomRect(
 ) {
   if (m_desktopShell != nullptr && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_ZOOM_RECT_SINCE_VERSION) {
     dsk_shell_v1_zoom_rect(m_desktopShell, source, x, y, width, height);
+  }
+}
+
+bool ShellWaylandConnection::dictateStart() {
+  if (m_desktopShell == nullptr || dsk_shell_v1_get_version(m_desktopShell) < DSK_SHELL_V1_DICTATE_START_SINCE_VERSION) {
+    return false;
+  }
+  dsk_shell_v1_dictate_start(m_desktopShell);
+  return true;
+}
+
+// Only a compositor that took dictate_start gets the other three.
+void ShellWaylandConnection::dictatePreedit(const std::string& text) {
+  if (m_desktopShell != nullptr && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_DICTATE_PREEDIT_SINCE_VERSION) {
+    dsk_shell_v1_dictate_preedit(m_desktopShell, text.c_str());
+  }
+}
+
+void ShellWaylandConnection::dictateCommit(const std::string& text) {
+  if (m_desktopShell != nullptr && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_DICTATE_COMMIT_SINCE_VERSION) {
+    dsk_shell_v1_dictate_commit(m_desktopShell, text.c_str());
+  }
+}
+
+void ShellWaylandConnection::dictateEnd() {
+  if (m_desktopShell != nullptr && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_DICTATE_END_SINCE_VERSION) {
+    dsk_shell_v1_dictate_end(m_desktopShell);
   }
 }
 
@@ -790,6 +875,11 @@ bool ShellWaylandConnection::bindExtensionGlobal(
     m_desktopShell =
         bindAs<dsk_shell_v1>(registry, name, dsk_shell_v1_interface, std::min(version, kDesktopShellVersion));
     dsk_shell_v1_add_listener(m_desktopShell, &kShellListener, this);
+    sendTextInputTaps();
+    // A new shell object knows of no keyboard.
+    if (m_onScreenKeyboard.surface != nullptr) {
+      sendOnScreenKeyboard();
+    }
     return true;
   }
 

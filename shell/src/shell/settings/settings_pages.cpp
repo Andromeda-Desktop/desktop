@@ -42,7 +42,7 @@ namespace settings {
     constexpr PageGroup kSys = PageGroup::Computer;
 
     // In the order of the first screen and the sidebar. A page of one part shares its id.
-    constexpr std::array<SettingsPage, 23> kPages{{
+    constexpr std::array<SettingsPage, 24> kPages{{
         {"appearance", kDesk, "palette"},
         {"wallpaper", kDesk, "photo"},
         {"desktop-dock", kDesk, "layout-bottombar"},
@@ -59,6 +59,7 @@ namespace settings {
         {"windows", kApps, "app-window"},
         {"launcher", kApps, "rocket"},
         {"apps-tools", kApps, "apps"},
+        {"games", kApps, "device-gamepad-2"},
         {"notifications", kApps, "bell"},
         {"users-password", kSys, "users"},
         {"privacy", kSys, "shield-lock"},
@@ -68,7 +69,7 @@ namespace settings {
         {"changes", kSys, "history", false},
     }};
 
-    constexpr std::array<SettingsPart, 35> kParts{{
+    constexpr std::array<SettingsPart, 36> kParts{{
         {"appearance", "appearance", kAppearance},
         {"wallpaper", "wallpaper", kWallpaper},
         {"desktop-dock", "desktop-dock", kDock},
@@ -92,6 +93,7 @@ namespace settings {
         {"screenshot", "apps-tools", kScreenshot},
         {"automation", "apps-tools", kAutomation},
         {"plugins", "apps-tools", kPlugins},
+        {"games", "games"},
         {"notifications", "notifications", kNotifications},
         {"users", "users-password"},
         {"sign-in", "users-password"},
@@ -621,6 +623,8 @@ namespace settings {
         || (entry.path.empty() && settingsPartForEntry(entry).id == "launcher")
         // All of the Accessibility page's.
         || settingsPartForEntry(entry).id == "accessibility"
+        // Text in pictures stands under the screenshots.
+        || entry.section == SettingsSection::TextInPictures
         // All of the Notifications page's, the rows of each focus with them.
         || entry.section == SettingsSection::Notifications
         // The button of the widgets' editor.
@@ -649,12 +653,12 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 27> kOwn{
+    constexpr std::array<std::string_view, 28> kOwn{
         "accessibility", "screenshot", "notifications", "launcher",  "lock-screen",     "bar",      "appearance",
         "wallpaper",     "about",      "wifi",          "bluetooth", "network",         "printers", "sound",
         "mouse",         "users",      "sign-in",       "privacy",   "software-update", "problems", "changes",
         "power",         "windows",    "keyboard",      "shortcuts", "displays",
-        "your-setup"
+        "your-setup",    "games",
     };
     return std::ranges::contains(kOwn, partId);
   }

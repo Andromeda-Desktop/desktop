@@ -15,6 +15,8 @@
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/large_text_reader.h"
+#include "input/screen_reader.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
@@ -325,6 +327,25 @@ namespace andromeda {
     } else if (m_hoverClicker != nullptr) {
       m_hoverClicker->stop();
       m_hoverClicker.reset();
+    }
+    const bool largeText = settings.largeText;
+    if (largeText != (m_largeText != nullptr)) {
+      if (largeText) {
+        m_largeText = std::make_unique<LargeTextReader>(*this);
+      } else {
+        m_largeText->reset();
+        m_largeText.reset();
+      }
+      // Its password check needs the text inputs entered, also without an input method.
+      if (m_inputMethodRelay != nullptr) {
+        m_inputMethodRelay->refreshTextInputFocus();
+      }
+    }
+    if (settings.screenReader && m_screenReader == nullptr) {
+      m_screenReader = std::make_unique<ScreenReader>(*this);
+    }
+    if (m_screenReader != nullptr) {
+      m_screenReader->setEnabled(settings.screenReader);
     }
     if (m_assistKeyboard == nullptr && (settings.filtering() || settings.accessibilityShortcuts)) {
       m_assistKeyboard = std::make_unique<AssistKeyboard>(*this);
@@ -659,6 +680,10 @@ namespace andromeda {
         }
       }
     }
+    return outputExportPending(output);
+  }
+
+  bool Server::outputExportPending(const wlr_output* output) const {
     if (m_exportDmabufManager != nullptr) {
       wlr_export_dmabuf_frame_v1* frame = nullptr;
       wl_list_for_each(frame, &m_exportDmabufManager->frames, link) {
@@ -941,6 +966,9 @@ namespace andromeda {
     if (server->m_hoverClicker != nullptr) {
       server->m_hoverClicker->reset();
     }
+    if (server->m_largeText != nullptr) {
+      server->m_largeText->pointerRemoved();
+    }
     if (server->m_inputCapture != nullptr) {
       server->m_inputCapture->forgetAbsoluteDevice(watch->device);
       if ((server->m_inputCapture->capabilities() & 2U) != 0) {
@@ -949,6 +977,9 @@ namespace andromeda {
     }
     wl_list_remove(&watch->destroy.link);
     server->scheduleTabletUse();
+    if (server->m_cursor != nullptr) {
+      server->m_cursor->inputDeviceGone(watch->device);
+    }
     std::erase_if(server->m_pointers, [watch](const std::unique_ptr<PointerDevice>& pointer) {
       return pointer.get() == watch;
     });
@@ -1071,6 +1102,7 @@ namespace andromeda {
 
   void Server::notifyIdleActivity() {
     wlr_idle_notifier_v1_notify_activity(m_idleNotifier, m_seat->wlr());
+    fx_renderer_expect_frames(m_renderer);
     if (m_screenActivity != nullptr) {
       m_screenActivity->inputActivity();
     }

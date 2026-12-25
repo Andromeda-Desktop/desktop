@@ -380,15 +380,16 @@ namespace andromeda {
     if (m_captureScene == nullptr) {
       return;
     }
+    // A window left out of captures shows nothing in its own capture, as a secure one does.
     struct Walk {
       const DskSurfaceManager* dsk;
       bool secure;
     };
     Walk walk{.dsk = m_server->dskSurfaces(), .secure = false};
-    if (walk.dsk != nullptr && walk.dsk->anySecure()) {
+    if (walk.dsk != nullptr && (walk.dsk->anySecure() || !walk.dsk->captureExcluded().empty())) {
       const auto visit = [](wlr_surface* surface, int /*sx*/, int /*sy*/, void* data) {
         auto* walk = static_cast<Walk*>(data);
-        walk->secure = walk->secure || walk->dsk->secure(surface);
+        walk->secure = walk->secure || walk->dsk->secure(surface) || walk->dsk->captureExcluded().contains(surface);
       };
       if (m_toplevel != nullptr) {
         wlr_xdg_surface_for_each_surface(m_toplevel->base, visit, &walk);
@@ -415,6 +416,14 @@ namespace andromeda {
       return;
     }
     sizeCaptureBlank();
+  }
+
+  void View::setCaptureExcluded(bool excluded) {
+    if (m_sceneTree != nullptr) {
+      wlr_scene_node_set_capture_excluded(&m_sceneTree->node, excluded);
+    }
+    m_decoration.setShadowCaptureExcluded(excluded);
+    refreshCaptureHidden();
   }
 
   void View::sizeCaptureBlank() {
@@ -958,7 +967,7 @@ namespace andromeda {
     wlr_scene_tree* pool = m_workspace != nullptr && m_sceneTree->node.parent == m_workspace->viewLayer(true)
         ? m_workspace->tileShadowLayer()
         : nullptr;
-    m_decoration.poolShadow(m_sceneTree, pool, layoutX(), layoutY(), m_sceneTree->node.enabled);
+    m_decoration.poolShadow(m_sceneTree, pool, layoutX(), layoutY() - lift(), m_sceneTree->node.enabled);
   }
 
   void View::setScenePosition(int x, int y) {
@@ -966,8 +975,8 @@ namespace andromeda {
     if (attached()) {
       return;
     }
-    wlr_scene_node_set_position(&m_sceneTree->node, x, y);
-    m_decoration.setShadowPosition(x, y);
+    wlr_scene_node_set_position(&m_sceneTree->node, x, y - m_liftShift);
+    m_decoration.setShadowPosition(x, y - m_liftShift);
     if (m_xsurface != nullptr) {
       syncXwaylandConfigure();
     }
@@ -978,7 +987,8 @@ namespace andromeda {
   }
 
   int View::layoutY() const {
-    return m_attachedTo != nullptr ? m_attachedTo->layoutY() + m_sceneTree->node.y : m_sceneTree->node.y;
+    return m_attachedTo != nullptr ? m_attachedTo->layoutY() + m_sceneTree->node.y
+                                   : m_sceneTree->node.y + m_liftShift;
   }
 
   int View::layoutTargetX() const {

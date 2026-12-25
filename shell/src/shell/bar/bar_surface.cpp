@@ -45,6 +45,7 @@
 #include <linux/input-event-codes.h>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <unordered_set>
 #include <wayland-client-core.h>
 #include <wayland-client-protocol.h>
@@ -619,7 +620,7 @@ namespace {
     TaskbarWidget* dock = dockIn(*it);
     const float scale = instance.barConfig.scale;
     const float spacing = static_cast<float>(instance.barConfig.widgetSpacing);
-    const auto extent = [&](const std::vector<std::unique_ptr<Widget>>& widgets, const Widget* skip) {
+    const auto extent = [&](std::span<const std::unique_ptr<Widget>> widgets, const Widget* skip) {
       float total = 0.0F;
       const Widget* before = nullptr;
       for (const auto& widget : widgets) {
@@ -632,7 +633,16 @@ namespace {
       }
       return total;
     };
-    const float middle = std::max(Tokens::componentIslandCenterRestWidth * scale, extent(instance.centerWidgets, nullptr));
+    // The clock stands in the middle and the shorter side beside it gets the length of the longer one, as the center lane
+    // does below: past that the start lane is cut off.
+    float center = extent(instance.centerWidgets, nullptr);
+    if (const Node* clock = clockRoomOf(instance); clock != nullptr) {
+      const auto at = std::ranges::find(instance.centerWidgets, clock, [](const auto& widget) -> const Node* { return widget->root(); });
+      const float before = extent(std::span(instance.centerWidgets.begin(), std::next(at)), nullptr);
+      const float after = extent(std::span(at, instance.centerWidgets.end()), nullptr);
+      center = 2.0F * std::max(before, after) - clock->width();
+    }
+    const float middle = std::max(Tokens::componentIslandCenterRestWidth * scale, center);
     const float room = (barAreaW - middle) * 0.5F - Tokens::componentIslandGap * scale - padding
         - extent(instance.startWidgets, dock);
     dock->setStripRoom(std::max(1.0F, room - dock->endRoom()));
@@ -1560,5 +1570,6 @@ void Bar::prepareFrame(BarInstance& instance, bool needsUpdate, bool needsLayout
   }
   applyBarCompositorBlur(instance);
   syncSheetTracker(instance);
+  syncFocusRows(instance);
 }
 

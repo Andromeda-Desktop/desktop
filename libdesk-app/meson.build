@@ -55,6 +55,7 @@ if is_wayland
     'src/app/print_dialog.cpp',
     'src/app/single_instance.cpp',
     'src/app/document_open_bus.cpp',
+    'src/app/script_notice.cpp',
     'src/app/wayland_accessors.cpp',
     'src/files/file_ops_client.cpp',
     'src/share/link_share.cpp',

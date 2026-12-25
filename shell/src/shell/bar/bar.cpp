@@ -372,6 +372,9 @@ void Bar::reload() {
   m_instances = std::move(kept);
 
   bool destroyedAny = !destroyed.empty();
+  if (destroyedAny) {
+    forgetTooltip();
+  }
   for (auto& inst : destroyed) {
     m_transition.forget(inst->transitionId);
     m_transition.outputGone(inst->outputName);
@@ -403,7 +406,12 @@ void Bar::reload() {
   m_arrivalsEnabled = false;
 }
 
+// The dispatcher of a bar dies before its scene, so nothing tells a tooltip that waits for one of its items; one that shows
+// must die before the surface it belongs to.
+void Bar::forgetTooltip() { TooltipManager::instance().forceDestroy(); }
+
 void Bar::closeAllInstances() {
+  forgetTooltip();
   for (const auto& inst : m_instances) {
     m_transition.forget(inst->transitionId);
   }
@@ -1368,7 +1376,8 @@ LayerShellLayer Bar::restingBarLayer(const BarConfig& config) {
 }
 
 LayerShellLayer Bar::effectiveBarLayer(const BarInstance& instance) {
-  if (instance.barConfig.layer == "auto" && instance.autoLayer != BarInstance::AutoLayer::Resting) {
+  if (instance.keyboardHeld
+      || (instance.barConfig.layer == "auto" && instance.autoLayer != BarInstance::AutoLayer::Resting)) {
     return LayerShellLayer::Overlay;
   }
   return restingBarLayer(instance.barConfig);

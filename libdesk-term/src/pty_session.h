@@ -117,6 +117,8 @@ public:
     m_commandsDirty = true;
     return f(m_terminal);
   }
+  // After a read of old rows (copy, find): the read unpacked them, so they are packed again soon.
+  void historyRead();
   // f(terminal, commands) under the terminal lock; entries that left the terminal are gone.
   template <typename F> auto withCommands(F&& f) {
     UiLock lock(*this);
@@ -163,6 +165,12 @@ private:
   void parse(std::span<const std::uint8_t> output);
   void finish(std::optional<int> heldStatus);
   int renderHoldPollTimeout() const;
+  int pollTimeout(); // IO thread: until the render hold expires or history is packed, whichever is first
+  // Packs old history (LZ4, 13 to 18 times smaller) once it has rested; the engine unpacks what is read again. A step
+  // holds the terminal lock for about kPackStep at most and gives way to a waiting UI thread.
+  void packHistory();      // IO thread, after each poll
+  void keepExitedPacked(); // IO thread, once the program has ended: the view can still read all of it
+  bool wantPack();         // under m_termMutex: true when rows moved since the last look and no packing was due
   void releaseExpiredRenderHold();
   void clearRenderHold(); // under m_termMutex, or before the IO thread starts
   // False when the terminal cannot be encoded yet (inside an escape sequence longer than kContinuationBytes).
@@ -201,16 +209,26 @@ private:
   // UI threads waiting for m_termMutex; the IO thread lets them in before it locks again (std::mutex is not fair).
   std::atomic<int> m_uiWaiting{0};
   struct UiLock {
-    explicit UiLock(PtySession& s) {
+    explicit UiLock(PtySession& s) : session(s) {
       s.m_uiWaiting.fetch_add(1);
       lock = std::unique_lock(s.m_termMutex);
       s.m_uiWaiting.fetch_sub(1);
       s.m_uiWaiting.notify_all();
     }
+    // Still locked. A scroll or a resize unpacks rows, and only the IO thread packs them.
+    ~UiLock() {
+      if (session.wantPack()) session.m_ioWake.signal();
+    }
+    UiLock(const UiLock&) = delete;
+    UiLock& operator=(const UiLock&) = delete;
+    PtySession& session;
     std::unique_lock<std::mutex> lock;
   };
   CommandIndex m_commands; // under m_termMutex
   bool m_commandsDirty = false; // tracked positions may have changed since the last prune
+  std::uint64_t m_packSeen = 0; // under m_termMutex: the engine's history activity at the last look
+  std::atomic<bool> m_packWanted{false};
+  std::optional<std::chrono::steady_clock::time_point> m_packAt; // IO thread: the next step, while one is wanted
 
   // Set before the threads start and fixed after.
   std::variant<std::monostate, LocalChild, HeldSession> m_link;

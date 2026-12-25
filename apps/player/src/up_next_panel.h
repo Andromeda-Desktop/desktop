@@ -8,7 +8,9 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class Box;
@@ -42,8 +44,9 @@ public:
 
   // The owner repaints the popover after any of these.
   void show(std::size_t index, const Clip& clip);
-  void setPlaying(std::int64_t index);
-  void setModes(bool shuffled, MpvPlayer::Repeat repeat);
+  // These two say whether anything changed: the player asks on each step of the position.
+  bool setPlaying(std::int64_t index);
+  bool setModes(bool shuffled, MpvPlayer::Repeat repeat);
   bool handlePopoverKey(const KeyboardEvent& event) override;
 
 private:
@@ -70,5 +73,6 @@ private:
   Button* m_repeat = nullptr;
   std::vector<Tile> m_tiles;
   std::int64_t m_playing = -1;
+  std::optional<std::pair<bool, MpvPlayer::Repeat>> m_modes; // shuffled, repeat
   std::int64_t m_focus = -1; // the tile the keys are on
 };

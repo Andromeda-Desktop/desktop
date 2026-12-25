@@ -65,6 +65,7 @@
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lockscreen_widgets_controller.h"
 #include "shell/osd/audio_osd.h"
+#include "system/accessibility_bus.h"
 #include "shell/osd/brightness_osd.h"
 #include "shell/osd/keyboard_backlight_osd.h"
 #include "shell/osd/keyboard_layout_osd.h"
@@ -151,6 +152,8 @@ class KeyboardBacklightService;
 class DebugService;
 class LauncherEntryWatch;
 class AccessibilityFollow;
+class PictureTextFeatures;
+class SpeechFeatures;
 class SessionActivityWatch;
 class AlarmBusService;
 class AndromedaShellService;
@@ -199,6 +202,7 @@ class UPowerService;
 class UDisksService;
 class GlobalShortcutsPortal;
 class HoverClickPanel;
+class LargeText;
 class BackgroundPortal;
 class InhibitPortal;
 class ScreenRecorder;
@@ -302,6 +306,8 @@ private:
   [[nodiscard]] security::SecretServiceConsumers secretServiceConsumers();
   void scheduleNotificationShellRefresh();
   void syncLiveActivity();
+  void initSpeech();
+  void initPictureText();
   // logind's scheduled shutdown: an island live activity with Cancel, and banners at 5 and 1 minute (D3).
   void syncScheduledShutdown();
   Timer m_shutdownWarnTimer;
@@ -437,6 +443,8 @@ private:
   NotesService m_notes{desk::notes::defaultNotesFolder()};
   NoteReminderMonitor m_noteReminders{m_configService, m_notificationManager, m_notes};
   std::unique_ptr<SessionBus> m_bus;
+  // Declared before its clients, so it is destroyed after them.
+  AccessibilityBus m_accessibilityBus;
   std::unique_ptr<AccessibilityFollow> m_accessibilityFollow;
   std::unique_ptr<SessionActivityWatch> m_sessionActivity;
   // Set when the early session bus connection fails. Reported once i18n has been
@@ -633,6 +641,8 @@ private:
     m_panelManager.refreshPanel("live");
   }};
   std::unique_ptr<compositors::andromeda::AndromedaGames> m_games; // before the bar, whose stats listen to it
+  // Before the bar and dock, which tell it of their layouts until they are gone.
+  std::unique_ptr<ShellFocus> m_shellFocus;
   Bar m_bar;
   Dock m_dock;
   shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager
@@ -689,8 +699,13 @@ private:
   ToastOverlay m_toastOverlay;
   std::unique_ptr<HoverClickPanel> m_hoverClickPanel;
   RecordingInterface m_recordingInterface;
+  std::unique_ptr<LargeText> m_largeText;
   LiveActivityIsland m_liveActivity;
   int m_islandUnreadToken = -1;
+  // Read aloud, live captions and voice typing; null without a session bus.
+  std::unique_ptr<SpeechFeatures> m_speech;
+  // Copy text from pictures; null without a session bus.
+  std::unique_ptr<PictureTextFeatures> m_pictureText;
   HotCorners m_hotCorners{this};
   OskPanel m_onScreenKeyboard;
   TrayMenu m_trayMenu;

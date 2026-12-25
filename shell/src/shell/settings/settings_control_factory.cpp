@@ -1589,10 +1589,24 @@ namespace {
           } else if constexpr (std::is_same_v<T, PageLinkSetting>) {
             return nullptr;
           } else if constexpr (std::is_same_v<T, ButtonSetting>) {
-            if (control.glyph.empty()) {
+            const auto button = [&]() -> std::unique_ptr<Button> {
+              if (control.glyph.empty()) {
+                return ui::button({
+                    .text = control.label,
+                    .fontSize = Style::fontSizeBody * m_scale,
+                    .variant = control.variant,
+                    .minHeight = Style::controlHeight * m_scale,
+                    .paddingV = Style::spaceSm * m_scale,
+                    .paddingH = Style::spaceMd * m_scale,
+                    .radius = Style::scaledRadiusMd(m_scale),
+                    .onClick = control.action,
+                });
+              }
               return ui::button({
                   .text = control.label,
+                  .glyph = control.glyph,
                   .fontSize = Style::fontSizeBody * m_scale,
+                  .glyphSize = Style::fontSizeBody * m_scale,
                   .variant = control.variant,
                   .minHeight = Style::controlHeight * m_scale,
                   .paddingV = Style::spaceSm * m_scale,
@@ -1600,19 +1614,19 @@ namespace {
                   .radius = Style::scaledRadiusMd(m_scale),
                   .onClick = control.action,
               });
+            };
+            if (control.value.empty()) {
+              return button();
             }
-            return ui::button({
-                .text = control.label,
-                .glyph = control.glyph,
-                .fontSize = Style::fontSizeBody * m_scale,
-                .glyphSize = Style::fontSizeBody * m_scale,
-                .variant = control.variant,
-                .minHeight = Style::controlHeight * m_scale,
-                .paddingV = Style::spaceSm * m_scale,
-                .paddingH = Style::spaceMd * m_scale,
-                .radius = Style::scaledRadiusMd(m_scale),
-                .onClick = control.action,
-            });
+            auto value = makeLabel(
+                control.value, Style::fontSizeBody * m_scale, colorSpecFromRole(ColorRole::Label2), FontWeight::Normal
+            );
+            if (control.label.empty()) {
+              return value;
+            }
+            return ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * m_scale}, std::move(value), button());
+          } else if constexpr (std::is_same_v<T, KeysSetting>) {
+            return makeChordButton(control.shown, false, ColorRole::Label2, m_scale, control.open);
           } else if constexpr (std::is_same_v<T, ColorSpecPickerSetting>) {
             return makeColorSpecPicker(control, entry.path);
           } else if constexpr (std::is_same_v<T, GestureActionSetting>) {

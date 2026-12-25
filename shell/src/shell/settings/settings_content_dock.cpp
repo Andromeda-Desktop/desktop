@@ -29,6 +29,8 @@ namespace settings {
     using picture::Place;
 
     constexpr float kStripHeight = 92.0F;
+    // The strip is about as wide as the page; the renderer adds the screen's scale. A size the kept copy has.
+    constexpr int kStripPictureSize = 1024;
     constexpr std::string_view kSettingsApp = "dev.andromeda.Settings";
     // A dock drawn this much smaller than it is leaves the strip some wallpaper at the usual sizes.
     constexpr float kStripShrink = 5.0F / 6.0F;
@@ -79,7 +81,7 @@ namespace settings {
             .participatesInLayout = false,
         });
         image->setHitTestVisible(false);
-        if (image->load(*ctx.renderer, ctx.wallpaper, {.targetSize = 1920, .mipmap = true}) != ImageLoad::Failed) {
+        if (image->load(*ctx.renderer, ctx.wallpaper, picture::wallpaperRequest(kStripPictureSize)) != ImageLoad::Failed) {
           strip->setImage(std::move(image));
         }
       }

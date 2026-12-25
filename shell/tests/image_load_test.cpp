@@ -125,6 +125,27 @@ namespace {
     }
   }
 
+  // Requests that one kept copy serves are one entry, apart from those that read the file itself.
+  void sharesSmallCopy(const std::filesystem::path& dir) {
+    const std::string path = (dir / "wallpaper.png").string();
+    writeGarbage(path, 8);
+    AsyncTextureCache cache;
+    constexpr AsyncTextureCache::DecodeOptions kSmall{.smallCopy = true};
+    (void)cache.acquire(path, 128, true, kSmall);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!cache.failed(path, 128, true, kSmall)) {
+      TEST_CHECK(std::chrono::steady_clock::now() < deadline);
+      std::vector<pollfd> fds;
+      const std::size_t start = cache.addPollFds(fds);
+      (void)::poll(fds.data(), fds.size(), 50);
+      cache.dispatch(fds, start);
+    }
+    TEST_CHECK(cache.failed(path, 512, true, kSmall));
+    TEST_CHECK(!cache.failed(path, 513, true, kSmall));
+    TEST_CHECK(!cache.failed(path, 128, true));
+    cache.release(path, 128, true, kSmall);
+  }
+
 } // namespace
 
 int main() {
@@ -136,6 +157,7 @@ int main() {
   StubRenderer noCache(nullptr);
   Image image;
   TEST_CHECK(image.load(noCache, (dir / "f0.png").string()) == ImageLoad::Failed);
+  sharesSmallCopy(dir);
   std::filesystem::remove_all(dir);
   return 0;
 }

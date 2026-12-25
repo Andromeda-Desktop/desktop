@@ -23,11 +23,11 @@ with_noctalia '
   called() { grep -qx "$1" "$OUT/calls.txt"; }
 
   wait_for "the shell does not ask who else is here" grep -qx List "$OUT/mock.log"
-  settle_shell # a ring while the shell is still starting shows nothing
   # The mock numbers the others from 4001.
+  settle_shell # before the timer: its pop-up stays for five seconds only
   people Ringing us 4001 Asha
   people Ringing us 4001 Asha
-  settle_shell; sleep 1; grim "$OUT/ring.png"
+  sleep 1; grim "$OUT/ring.png"
   [[ $(msg notification-action-latest switch) == ok ]] || fail "no notification with a switch"
   wait_for "its button does not switch" called "Switch asha"
   [[ $(msg notification-action-latest switch) != ok ]] || fail "one timer made two notifications"

@@ -698,6 +698,7 @@ namespace {
       lockscreen.insert_or_assign("keyboard", ls.keyboard);
       lockscreen.insert_or_assign("keyboard_design", ls.keyboardDesign);
       lockscreen.insert_or_assign("keyboard_look", ls.keyboardLook);
+      lockscreen.insert_or_assign("keyboard_open", ls.keyboardOpen);
       lockscreen.insert_or_assign("language", ls.language);
       root.insert("lockscreen", std::move(lockscreen));
     }

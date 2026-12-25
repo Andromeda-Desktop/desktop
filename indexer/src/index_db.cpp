@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 #include <format>
+#include <limits>
 
 namespace andromeda::index {
 
@@ -33,10 +34,37 @@ namespace andromeda::index {
       CREATE TABLE IF NOT EXISTS extracted (id INTEGER PRIMARY KEY, mtime INTEGER NOT NULL, state INTEGER NOT NULL);
       CREATE VIRTUAL TABLE IF NOT EXISTS content USING fts5(body, content='', contentless_delete=1,
                                                             tokenize='unicode61 remove_diacritics 2', prefix='3');
+      -- Files whose text is missing or older than the file. The triggers keep it in the transaction that changes them,
+      -- so looking for work never reads all files.
+      CREATE TABLE IF NOT EXISTS pending (id INTEGER PRIMARY KEY, mtime INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS pending_newest ON pending(mtime);
+      CREATE TRIGGER IF NOT EXISTS file_added AFTER INSERT ON files
+        WHEN new.is_dir = 0 AND extractable(new.name, new.size)
+        BEGIN INSERT OR REPLACE INTO pending VALUES (new.id, new.mtime); END;
+      CREATE TRIGGER IF NOT EXISTS file_changed AFTER UPDATE OF mtime, size ON files WHEN new.is_dir = 0
+        BEGIN
+          DELETE FROM pending WHERE id = new.id;
+          INSERT INTO pending SELECT new.id, new.mtime WHERE extractable(new.name, new.size)
+            AND NOT EXISTS (SELECT 1 FROM extracted WHERE id = new.id AND (mtime = new.mtime OR state = 3));
+        END;
+      CREATE TRIGGER IF NOT EXISTS file_removed AFTER DELETE ON files
+        BEGIN DELETE FROM pending WHERE id = old.id; END;
+      CREATE TRIGGER IF NOT EXISTS text_read AFTER INSERT ON extracted
+        BEGIN
+          DELETE FROM pending WHERE id = new.id;
+          INSERT INTO pending SELECT f.id, f.mtime FROM files f WHERE f.id = new.id AND f.mtime != new.mtime
+            AND new.state != 3 AND f.is_dir = 0 AND extractable(f.name, f.size);
+        END;
+      -- One row: the documentRules() the list follows; files with an id up to `unlisted` are not compared with them yet.
+      CREATE TABLE IF NOT EXISTS listing (rules INTEGER NOT NULL, unlisted INTEGER NOT NULL);
+      -- A sweep lists the folders, about a tenth of the files.
+      CREATE INDEX IF NOT EXISTS folders ON files(parent) WHERE is_dir != 0;
     )sql";
     // Raised when the tables or the rules for what is indexed change; an index of another version is built again.
-    // Version 4: the entries of repositories are indexed.
-    constexpr int kSchemaVersion = 4;
+    // Version 5: the triggers call extractable() with a size, which an older program does not have.
+    constexpr int kSchemaVersion = 5;
+    // Opening an index of this version completes it: it only lacks what kSchema adds.
+    constexpr int kUpgradedVersion = 4;
 
     std::uint32_t seconds(std::int64_t nanos) {
       return static_cast<std::uint32_t>(std::clamp<std::int64_t>(nanos / 1'000'000'000, 0, UINT32_MAX));
@@ -52,7 +80,8 @@ namespace andromeda::index {
 
     void extractableFunction(sqlite3_context* context, int /*argc*/, sqlite3_value** argv) {
       const auto* name = reinterpret_cast<const char*>(sqlite3_value_text(argv[0]));
-      sqlite3_result_int(context, name != nullptr && extractable(name) ? 1 : 0);
+      const bool fits = sqlite3_value_int64(argv[1]) <= IndexDb::kMaxContentFile;
+      sqlite3_result_int(context, fits && name != nullptr && extractable(name) ? 1 : 0);
     }
 
     // An FTS5 query: every word must appear, the last one as a prefix (it may be half typed).
@@ -272,10 +301,13 @@ namespace andromeda::index {
     const char* pragmas = bulk ? "PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;"
                                : "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;";
     // The timeout comes first: the schema writes below race the other connections (content worker lanes).
-    const bool opened = sqlite3_open(file.c_str(), &m_db) == SQLITE_OK && sqlite3_busy_timeout(m_db, 5000) == SQLITE_OK;
+    const bool opened = sqlite3_open(file.c_str(), &m_db) == SQLITE_OK && sqlite3_busy_timeout(m_db, 5000) == SQLITE_OK
+        && sqlite3_create_function(m_db, "extractable", 2, SQLITE_UTF8 | SQLITE_DETERMINISTIC | SQLITE_INNOCUOUS, nullptr,
+                                   extractableFunction, nullptr, nullptr) == SQLITE_OK;
     const int version = opened ? schemaVersion(m_db) : 0;
-    // Only a new file gets this version: an older one keeps its own, so indexIsCurrent() still sees it.
-    const std::string stamp = version == 0 ? std::format("PRAGMA user_version = {}", kSchemaVersion) : std::string();
+    // A version that must be built again keeps its number, so indexIsCurrent() still sees it.
+    const bool stamped = version == 0 || version == kUpgradedVersion;
+    const std::string stamp = stamped ? std::format("PRAGMA user_version = {}", kSchemaVersion) : std::string();
     if (!opened || sqlite3_exec(m_db, pragmas, nullptr, nullptr, nullptr) != SQLITE_OK
         || sqlite3_exec(m_db, kSchema, nullptr, nullptr, nullptr) != SQLITE_OK
         || sqlite3_exec(m_db, stamp.c_str(), nullptr, nullptr, nullptr) != SQLITE_OK) {
@@ -284,6 +316,11 @@ namespace andromeda::index {
       m_db = nullptr;
       return;
     }
+    if (number("SELECT rules FROM listing") != documentRules()) {
+      run(std::format("BEGIN IMMEDIATE; DELETE FROM listing; "
+                      "INSERT INTO listing SELECT {}, ifnull(max(id), 0) FROM files; COMMIT;",
+                      documentRules()));
+    }
     sqlite3_prepare_v3(
         m_db, "INSERT INTO files(id, parent, name, mtime, size, is_dir) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", -1,
         SQLITE_PREPARE_PERSISTENT, &m_insert, nullptr
@@ -291,8 +328,6 @@ namespace andromeda::index {
     sqlite3_prepare_v3(m_db, "SELECT name, mtime, size, is_dir FROM files WHERE id = ?1", -1, SQLITE_PREPARE_PERSISTENT, &m_row, nullptr);
     sqlite3_prepare_v3(m_db, "SELECT parent, name FROM files WHERE id = ?1", -1, SQLITE_PREPARE_PERSISTENT, &m_parentOf, nullptr);
     sqlite3_prepare_v3(m_db, "SELECT id FROM files WHERE parent = ?1 AND name = ?2", -1, SQLITE_PREPARE_PERSISTENT, &m_child, nullptr);
-    sqlite3_create_function(m_db, "extractable", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nullptr, extractableFunction,
-                            nullptr, nullptr);
   }
 
   IndexDb::~IndexDb() {
@@ -301,6 +336,25 @@ namespace andromeda::index {
     sqlite3_finalize(m_parentOf);
     sqlite3_finalize(m_child);
     sqlite3_close(m_db);
+  }
+
+  bool IndexDb::run(const std::string& sql) {
+    if (sqlite3_exec(m_db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK) {
+      return true;
+    }
+    std::fprintf(stderr, "andromeda-index: %s\n", sqlite3_errmsg(m_db));
+    if (sqlite3_get_autocommit(m_db) == 0) {
+      sqlite3_exec(m_db, "ROLLBACK", nullptr, nullptr, nullptr);
+    }
+    return false;
+  }
+
+  std::int64_t IndexDb::number(const char* sql) const {
+    sqlite3_stmt* stmt = nullptr;
+    sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr);
+    const std::int64_t value = sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 0;
+    sqlite3_finalize(stmt);
+    return value;
   }
 
   // IMMEDIATE: a transaction that reads first and writes later fails at once when the content worker wrote in between.
@@ -440,7 +494,7 @@ namespace andromeda::index {
       sqlite3_finalize(stmt);
     }
     sqlite3_close(db);
-    return version == kSchemaVersion && first == home.string();
+    return (version == kSchemaVersion || version == kUpgradedVersion) && first == home.string();
   }
 
   void IndexDb::setRoots(const std::vector<std::filesystem::path>& roots) {
@@ -513,7 +567,7 @@ namespace andromeda::index {
     sqlite3_prepare_v2(
         m_db,
         "WITH RECURSIVE t(id, path, mtime) AS (SELECT id, name, mtime FROM files WHERE parent = 0 "
-        "UNION ALL SELECT f.id, t.path || '/' || f.name, f.mtime FROM files f JOIN t ON f.parent = t.id WHERE f.is_dir) "
+        "UNION ALL SELECT f.id, t.path || '/' || f.name, f.mtime FROM files f JOIN t ON f.parent = t.id WHERE f.is_dir != 0) "
         "SELECT id, path, mtime FROM t",
         -1, &stmt, nullptr
     );
@@ -810,16 +864,31 @@ namespace andromeda::index {
     return rows;
   }
 
-  std::vector<ContentTask> IndexDb::contentTasks(std::int64_t minMtime, std::int64_t limit) const {
+  bool IndexDb::completeContentTasks(int ids) {
+    constexpr const char* kLeft = "SELECT unlisted FROM listing";
+    return number(kLeft) > 0
+        && run(std::format("BEGIN IMMEDIATE; "
+                           "INSERT INTO pending SELECT f.id, f.mtime FROM files f "
+                           "WHERE f.id <= (SELECT unlisted FROM listing) AND f.id > (SELECT unlisted FROM listing) - {0} "
+                           "AND f.is_dir = 0 AND extractable(f.name, f.size) "
+                           "AND NOT EXISTS (SELECT 1 FROM extracted e WHERE e.id = f.id AND (e.mtime = f.mtime OR e.state = 3)) "
+                           "AND NOT EXISTS (SELECT 1 FROM pending p WHERE p.id = f.id); "
+                           "UPDATE listing SET unlisted = max(unlisted - {0}, 0); COMMIT;",
+                           ids))
+        && number(kLeft) > 0;
+  }
+
+  std::vector<ContentTask> IndexDb::contentTasks(std::int64_t limit, std::int64_t minMtime, const ContentTask* after) const {
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(m_db,
-                       "SELECT f.id, f.mtime FROM files f LEFT JOIN extracted e ON e.id = f.id "
-                       "WHERE f.is_dir = 0 AND f.size <= ?1 AND (e.id IS NULL OR (e.mtime != f.mtime AND e.state != 3)) AND extractable(f.name) "
-                       "AND f.mtime >= ?2 ORDER BY f.mtime DESC LIMIT ?3",
+                       "SELECT id, mtime FROM pending WHERE mtime >= ?2 AND mtime <= ?3 AND (mtime < ?3 OR id < ?4) "
+                       "ORDER BY mtime DESC, id DESC LIMIT ?1",
                        -1, &stmt, nullptr);
-    sqlite3_bind_int64(stmt, 1, kMaxContentFile);
+    constexpr std::int64_t kNewest = std::numeric_limits<std::int64_t>::max();
+    sqlite3_bind_int64(stmt, 1, limit);
     sqlite3_bind_int64(stmt, 2, minMtime);
-    sqlite3_bind_int64(stmt, 3, limit);
+    sqlite3_bind_int64(stmt, 3, after != nullptr ? after->mtime : kNewest);
+    sqlite3_bind_int64(stmt, 4, after != nullptr ? after->id : kNewest);
     std::vector<ContentTask> tasks;
     while (sqlite3_step(stmt) == SQLITE_ROW) {
       tasks.push_back({.id = sqlite3_column_int64(stmt, 0), .mtime = sqlite3_column_int64(stmt, 1), .path = {}});
@@ -833,10 +902,7 @@ namespace andromeda::index {
 
   bool IndexDb::needsContent(std::int64_t id, std::int64_t mtime) const {
     sqlite3_stmt* stmt = nullptr;
-    sqlite3_prepare_v2(m_db,
-                       "SELECT 1 FROM files f WHERE f.id = ?1 AND f.mtime = ?2 "
-                       "AND NOT EXISTS (SELECT 1 FROM extracted e WHERE e.id = ?1 AND (e.mtime = ?2 OR e.state = 3))",
-                       -1, &stmt, nullptr);
+    sqlite3_prepare_v2(m_db, "SELECT 1 FROM pending WHERE id = ?1 AND mtime = ?2", -1, &stmt, nullptr);
     sqlite3_bind_int64(stmt, 1, id);
     sqlite3_bind_int64(stmt, 2, mtime);
     const bool needed = sqlite3_step(stmt) == SQLITE_ROW;

@@ -29,6 +29,8 @@ _desk_term_dep = subproject('libdesk-term').get_variable('desk_term_dep')
 _desk_app_dep = _desk_app_sp.get_variable('desk_app_dep')
 # Gallery video in place: the preview's subsurface player and sandboxed media helper (audio loads lazily).
 _preview_media_dep = subproject('andromeda-preview').get_variable('preview_media_dep')
+# Copy Text decodes pictures through glycin's sandboxed loaders.
+_preview_client_dep = subproject('andromeda-preview').get_variable('preview_client_dep')
 _gio_unix_dep = dependency('gio-unix-2.0') # GUnixMountMonitor, GDesktopAppInfo
 add_project_arguments('-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"', language: 'cpp')
 # The terminal pane's strings: Andromeda Terminal (a dependency of the package) installs that catalog.
@@ -86,6 +88,8 @@ _files_app = shared_library('andromeda-files',
     'src/service_menus.cpp',
     'src/files_window_picker.cpp',
     'src/files_window_picker_folder.cpp',
+    'src/files_window_text.cpp',
+    'src/copy_text_job.cpp',
     'src/picker_targets.cpp',
     'src/app_chooser_portal.cpp',
     'src/email_portal.cpp',
@@ -100,7 +104,7 @@ _files_app = shared_library('andromeda-files',
   ),
   link_with: _files_lib,
   dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _gio_unix_dep, _desk_term_dep,
-    _preview_media_dep, _glycin_headers],
+    _preview_media_dep, _glycin_headers, _preview_client_dep],
   cpp_args: _warnings,
   install: true,
   install_dir: _app_dir,
@@ -153,7 +157,9 @@ if _dbus_run_session.found()
   test('print_portal_dbus', _dbus_run_session, args: ['--', _print_portal_dbus_exe.full_path()],
     depends: _print_portal_dbus_exe)
 endif
-test('drop_job_handoff', executable('drop_job_handoff_test', 'tests/drop_job_handoff_test.cpp',
+test('copy_text_job', executable('copy_text_job_test', 'tests/copy_text_job_test.cpp', 'src/copy_text_job.cpp',
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('drop_job_handoff',executable('drop_job_handoff_test', 'tests/drop_job_handoff_test.cpp',
   include_directories: include_directories('src')))
 test('admin_session', executable('admin_session_test', 'tests/admin_session_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))

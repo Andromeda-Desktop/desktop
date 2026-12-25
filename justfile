@@ -26,6 +26,7 @@ system:
     cd system && ../tools/build.sh cargo test
     cd system && ../tools/build.sh cargo build
     dbus-run-session -- system/tests/store_bus.py || [ $? = 77 ]
+    system/tests/gpu_power_rules.py
     system/tests/mock_bus.sh
     system/tests/sleep_report_bus.sh
     system/tests/boot_report_bus.sh
@@ -208,6 +209,7 @@ package *flags:
       env "$sel" ANDROMEDA_SOURCE="file://$(dirname "$(pwd -P)")#branch=$(git branch --show-current)" flock /tmp/andromeda-package.lock \
         sh -c 'cp PKGBUILD .PKGBUILD.run && ../tools/build.sh makepkg -f -p .PKGBUILD.run "$@"; s=$?; rm -f .PKGBUILD.run; exit $s' sh {{flags}} || exit; \
     done
+    tools/model-packages.sh arch pkg
 
 # The design reference: tokens.css from protocol/design-tokens.toml, then docs/design/reference.png (1600 px wide).
 # Rebuild docs/design/rulebook.html from rulebook.md, deviations.md and rulebook-specimen.html.

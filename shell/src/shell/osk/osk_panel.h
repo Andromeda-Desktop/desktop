@@ -61,8 +61,9 @@ public:
   void setPrivate(bool secret);
   // A finger tapped a text field: it opens, where the setting says so.
   void onTextFieldTapped();
-  // One that opened by itself closes by itself, once no text field has the caret for a moment.
-  void onTextField(bool active);
+  // The focused field's text-input-v3 content_purpose, nullopt once none has the caret: it picks the page, and one that
+  // opened by itself closes a moment after the last field.
+  void onTextField(std::optional<std::uint32_t> purpose);
   void onConfigReload();
   void onThemeChanged();
   void onOutputChange();
@@ -79,11 +80,14 @@ private:
     Node root;
     OskView view;
   };
-  // Where the case sits in its surface, and how large it draws.
+  // Where the case sits in its surface, and how large it draws. The surface has the room of the letters page on every
+  // page; a narrower one sits in its middle.
   struct Geometry {
     float scale = 1.0F;
     std::int32_t caseW = 0;
     std::int32_t caseH = 0;
+    std::int32_t surfaceW = 0;
+    [[nodiscard]] InputRect box() const;
   };
 
   [[nodiscard]] bool floating() const noexcept;
@@ -95,9 +99,14 @@ private:
   void prepareFrame(Window& window);
   void place(Window& window);
   using Position = std::pair<std::int32_t, std::int32_t>;
-  // On the output of `window`, all of it visible.
-  [[nodiscard]] Position within(const Window& window, Position position) const;
-  void moveTo(Position position);
+  // The case's centre nearest to `centre` with all of it on the output of `window`.
+  [[nodiscard]] Position within(const Window& window, Position centre) const;
+  // Where Pocket's case is now.
+  [[nodiscard]] Position centreOf(const Window& window) const;
+  void moveTo(Position centre);
+  // Names the case to the compositor where it changed; nullopt: there is no keyboard.
+  void announce(const std::optional<InputRect>& box);
+  void sendAnnounced();
   static void moveSynced(void* data, wl_callback* callback, std::uint32_t serial);
   void sendKey(const OskKeyEvent& event);
   void scheduleTick();
@@ -106,6 +115,8 @@ private:
   bool press(OskModel::Contact contact, double x, double y);
   void move(OskModel::Contact contact, double x, double y);
   void release(OskModel::Contact contact);
+  void cancel(OskModel::Contact contact);
+  void endDrag(OskModel::Contact contact);
 
   ShellWaylandConnection* m_wayland = nullptr;
   ConfigService* m_config = nullptr;
@@ -126,8 +137,10 @@ private:
   bool m_openedByTap = false;
   Timer m_closeTimer;
   Timer m_tickTimer;
-  // Pocket's place on the output, once the user dragged it.
-  std::optional<Position> m_position;
+  // The centre of Pocket's case on the output, once the user dragged it: every page keeps it.
+  std::optional<Position> m_centre;
+  // The case the compositor was told of, in surface coordinates.
+  std::optional<InputRect> m_announced;
   struct Drag {
     OskModel::Contact contact = 0;
     // The point of the surface the finger holds.

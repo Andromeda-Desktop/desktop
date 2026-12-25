@@ -38,15 +38,22 @@ test('signature', executable('signature_test', 'tests/signature_test.cpp', 'src/
 _desk_app_sp = subproject('libdesk-app', default_options: ['shared_app_lib=true'])
 _preview_dep = subproject('andromeda-preview').get_variable('preview_client_dep')
 
+test('page_text', executable('page_text_test', 'tests/page_text_test.cpp', 'src/page_text.cpp',
+  include_directories: include_directories('src'),
+  dependencies: _desk_app_sp.get_variable('desk_app_shared_dep').partial_dependency(compile_args: true, includes: true),
+  cpp_args: _warnings))
+
 _app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
 # The app is a library (desk_app_main) so andromeda-appd can load it in a forked child; the executable only calls it.
 _viewer_app = shared_library('andromeda-viewer',
   'src/annotations.cpp',
   'src/app_main.cpp',
   'src/keep_reading.cpp',
+  'src/page_text.cpp',
   'src/viewer_app.cpp',
   'src/viewer_tabs.cpp',
   'src/viewer_window.cpp',
+  'src/viewer_window_text.cpp',
   link_with: _model,
   dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _preview_dep, dependency('wayland-client')],
   cpp_args: _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"'],

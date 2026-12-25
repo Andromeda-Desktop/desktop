@@ -901,6 +901,7 @@ namespace andromeda {
       entry["content_type"] = contentTypeName(view.contentType());
       entry["game"] = view.game();
       entry["frame_limit"] = view.frameLimit();
+      entry["frame_limit_ruled"] = view.frameLimitRuled();
       entry["icon_name"] = view.iconName();
       const wlr_xdg_dialog_v1* dialog =
           view.toplevel() != nullptr ? wlr_xdg_dialog_v1_try_from_wlr_xdg_toplevel(view.toplevel()) : nullptr;
@@ -1742,11 +1743,12 @@ namespace andromeda {
   nlohmann::json IpcCommands::stallFrame([[maybe_unused]] Server& server, [[maybe_unused]] std::string_view arg) {
 #ifdef ANDROMEDA_TEST_IPC
     int ms = 0;
-    std::from_chars(arg.data(), arg.data() + arg.size(), ms);
-    if (ms <= 0) {
-      return nlohmann::json{{"error", "stall-frame needs a duration in ms"}};
+    const char* end = std::from_chars(arg.data(), arg.data() + arg.size(), ms).ptr;
+    const std::string_view how(end, static_cast<std::size_t>(arg.data() + arg.size() - end));
+    if (ms <= 0 || (!how.empty() && how != " kernel")) {
+      return nlohmann::json{{"error", "stall-frame needs a duration in ms, then nothing or \"kernel\""}};
     }
-    StallProbe::stallNextFrame(ms);
+    StallProbe::stallNextFrame(ms, !how.empty());
     for (const auto& output : server.outputs()) {
       output->requestFrame();
     }
@@ -2271,7 +2273,7 @@ namespace andromeda {
 #ifdef ANDROMEDA_TEST_IPC
       {"settle", "", "wait until no layout or animation is pending and every output has drawn a frame",
        IpcCommandGroup::Harness, false, &IpcCommands::settle, nullptr, 35},
-      {"stall-frame", "<ms>", "block the main thread for <ms> in the next frame (stall report check)",
+      {"stall-frame", "<ms> [kernel]", "block the main thread for <ms> in the next frame, asleep or in the kernel",
        IpcCommandGroup::Harness, true, &IpcCommands::stallFrame, nullptr},
       {"output-fail-next-commit", "<ms>",
        "fail the next output-management commit and stall the GPU submit after it <ms> (rollback check)",
@@ -2298,14 +2300,15 @@ namespace andromeda {
        "set the lock-key state sent to the shell, as a physical keyboard would (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::lockKeysForTest, nullptr},
       {"seat-key-test", "<press|release|tap> <evdev key code>",
-       "press or release a key on a seat keyboard, as a physical keyboard would and unlike a virtual one (harness only)",
+       "press or release a key on a seat keyboard, as a physical keyboard would and unlike a virtual one (harness "
+       "only)",
        IpcCommandGroup::Harness, true, &IpcCommands::seatKeyForTest, nullptr},
       {"touch-test", "<screen on|off, mouse on|off, touchpad on|off, down|up x y, tap x y>",
        "connect or remove a pretend touchscreen, mouse or touchpad, or put a finger on the screen, lift it or tap at x y, 0 to 1 (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::touchForTest, nullptr},
       {"lid-test", "<open|closed|gone|suspend|resume>",
-       "set the lid as a lid switch would, remove it, or remove it in a session suspend and resume (harness only)", IpcCommandGroup::Harness, true,
-       &IpcCommands::lidForTest, nullptr},
+       "set the lid as a lid switch would, remove it, or remove it in a session suspend and resume (harness only)",
+       IpcCommandGroup::Harness, true, &IpcCommands::lidForTest, nullptr},
       {"turn-test", "<tablet|laptop|unknown|top|left|bottom|right>",
        "fold the computer or turn it, as its tablet switch and orientation sensor would (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::turnForTest, nullptr},

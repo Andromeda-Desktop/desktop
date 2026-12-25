@@ -1,6 +1,7 @@
 #include "shell/osk/osk_keymap.h"
 
 #include "core/log.h"
+#include "shell/osk/osk_accents.h"
 
 #include <algorithm>
 #include <array>
@@ -120,6 +121,16 @@ void OskKeymap::load(const std::string& seatKeymap, const std::vector<std::strin
   for (const std::string& layout : extra) {
     if (const auto keymap = compile(layout.c_str())) {
       add(keymap, 0);
+    }
+  }
+  m_letters.clear();
+  for (std::size_t layout = 0; layout < m_layouts.size(); ++layout) {
+    for (std::uint32_t code = kFirstCode; code <= kLastCode; ++code) {
+      for (const bool shift : {false, true}) {
+        if (const std::uint32_t typed = symbol(layout, code, shift).utf32; typed != 0) {
+          m_letters += oskLower(typed);
+        }
+      }
     }
   }
 }

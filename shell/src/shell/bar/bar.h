@@ -8,6 +8,7 @@
 #include "shell/bar/widget_action_dispatcher.h"
 #include "shell/bar/widget_factory.h"
 #include "shell/chrome_leaving.h"
+#include "shell/focus/shell_focus.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "wayland/surface.h"
 
@@ -59,9 +60,15 @@ namespace scripting {
 struct PointerEvent;
 struct wl_surface;
 
-class Bar {
+class Bar : public ShellFocusSurfaces {
 public:
   Bar();
+
+  // Keyboard reach: one row per island lane. A bar holding the keyboard stays shown, above fullscreen windows.
+  [[nodiscard]] std::vector<Row> focusRows(wl_output* output) override;
+  void holdKeyboard(wl_surface* surface, LayerShellKeyboard mode) override;
+  // A bar laid out again or went.
+  void setRowsChangedCallback(std::function<void()> callback) { m_rowsChangedCallback = std::move(callback); }
 
   bool initialize(const BarServices& services);
   void reload();
@@ -163,6 +170,7 @@ private:
   [[nodiscard]] static bool widgetsWantSecondTicks(const std::vector<std::unique_ptr<Widget>>& widgets);
   [[nodiscard]] static bool instanceWantsSecondTicks(const BarInstance& instance);
   void syncInstances();
+  static void forgetTooltip();
   [[nodiscard]] shell::ChromeTransition::Hooks transitionHooks();
   // Takes the instance out of every lookup and input path, then lets the transition animate it out and destroy it.
   // True when the instance was destroyed at once (no motion, or nothing to animate).
@@ -195,6 +203,8 @@ private:
   void finishSheetTracker(BarInstance& instance, double position);
   void syncBarExclusiveZone(BarInstance& instance);
   void syncBarSurfaceChrome(BarInstance& instance);
+  // After a layout: names its controls for assistive technology and tells the keyboard focus.
+  void syncFocusRows(BarInstance& instance);
   void clearInstancePointerState(BarInstance& instance);
   [[nodiscard]] bool instanceAcceptsPointerInput(const BarInstance& instance) const noexcept;
   [[nodiscard]] bool shouldReserveExclusiveZone(const BarInstance& instance) const noexcept;
@@ -284,6 +294,7 @@ private:
   bool m_arrivalsEnabled = false;
   std::unordered_set<wl_output*> m_centerIslandHiddenOutputs;
   std::function<void()> m_centerIslandSpaceCallback;
+  std::function<void()> m_rowsChangedCallback;
   void notifyCenterIslandSpace(BarInstance& instance);
   // Wall-clock minute of the last full second-tick update, so minute-changing
   // widgets refresh on the first tick of a new minute even when it lands off

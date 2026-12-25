@@ -134,14 +134,30 @@ static bool gpu_snoops_cpu_cache(struct fx_renderer* renderer) {
 }
 
 #if defined(__x86_64__)
+// Copies whole cache lines and returns their length. dst starts one.
+__attribute__((target("avx2"))) static size_t stream_lines_avx2(uint8_t* dst, const uint8_t* src, size_t len) {
+  size_t done = 0;
+  for (; len - done >= 64; done += 64) {
+    const __m256i a = _mm256_loadu_si256((const __m256i*)(src + done));
+    const __m256i b = _mm256_loadu_si256((const __m256i*)(src + done + 32));
+    _mm256_stream_si256((__m256i*)(dst + done), a);
+    _mm256_stream_si256((__m256i*)(dst + done + 32), b);
+  }
+  return done;
+}
+
 // Non-temporal stores leave no dirty line in the CPU cache (as Linux memcpy_flushcache), so no flush pass follows.
 // Pixels are 4 bytes, so dst and len are multiples of 4.
 static void copy_uncached(uint8_t* dst, const uint8_t* src, size_t len) {
-  while (len >= 4 && ((uintptr_t)dst & 15) != 0) {
+  while (len >= 4 && ((uintptr_t)dst & 63) != 0) {
     int v;
     memcpy(&v, src, 4);
     _mm_stream_si32((int*)dst, v);
     dst += 4, src += 4, len -= 4;
+  }
+  if (__builtin_cpu_supports("avx2")) {
+    const size_t done = stream_lines_avx2(dst, src, len);
+    dst += done, src += done, len -= done;
   }
   for (; len >= 64; dst += 64, src += 64, len -= 64) {
     const __m128i a = _mm_loadu_si128((const __m128i*)src);
@@ -270,9 +286,33 @@ static bool shm_slot_busy(struct wlr_buffer* slot) {
   return poll(&pfd, 1, 0) != 1 || !(pfd.revents & POLLOUT);
 }
 
+#if defined(__x86_64__)
+// Whether a copy of this many bytes should bypass the CPU cache: one that does not fit it with its source would first
+// read the old pixels from memory. 16-byte stores are too slow to gain from that.
+static bool shm_copy_streams(struct fx_renderer* renderer, size_t bytes) {
+  if (renderer->shm_stream_min_bytes == 0) {
+    const long cache = sysconf(_SC_LEVEL3_CACHE_SIZE);
+    renderer->shm_stream_min_bytes = cache > 0 ? (size_t)cache / 2 : 4 << 20;
+  }
+  return bytes >= renderer->shm_stream_min_bytes && __builtin_cpu_supports("avx2");
+}
+
+static size_t region_bytes(const pixman_region32_t* region) {
+  int rects_len = 0;
+  const pixman_box32_t* rects = pixman_region32_rectangles(region, &rects_len);
+  size_t pixels = 0;
+  for (int i = 0; i < rects_len; i++) {
+    pixels += (size_t)(rects[i].x2 - rects[i].x1) * (size_t)(rects[i].y2 - rects[i].y1);
+  }
+  return pixels * 4;
+}
+#endif
+
 // Copies `region` of the client pixels into a staging slot the GPU no longer uses.
-static void shm_slot_write(struct wlr_buffer* slot, const pixman_region32_t* region, const uint8_t* data,
-                           size_t src_stride) {
+static void shm_slot_write(
+    struct fx_renderer* renderer, struct wlr_buffer* slot, const pixman_region32_t* region, const uint8_t* data,
+    size_t src_stride
+) {
   struct shm_staging* staging = wl_container_of(slot, staging, base);
   const size_t dst_stride = staging->dmabuf.stride[0];
   struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE};
@@ -280,6 +320,9 @@ static void shm_slot_write(struct wlr_buffer* slot, const pixman_region32_t* reg
   do {
     ret = ioctl(staging->dmabuf.fd[0], DMA_BUF_IOCTL_SYNC, &sync);
   } while (ret != 0 && (errno == EINTR || errno == EAGAIN));
+#if defined(__x86_64__)
+  const bool stream = staging->flush || shm_copy_streams(renderer, region_bytes(region));
+#endif
   int rects_len = 0;
   const pixman_box32_t* rects = pixman_region32_rectangles(region, &rects_len);
   for (int i = 0; i < rects_len; i++) {
@@ -287,7 +330,7 @@ static void shm_slot_write(struct wlr_buffer* slot, const pixman_region32_t* reg
     const size_t len = (size_t)(rects[i].x2 - rects[i].x1) * 4;
     for (int y = rects[i].y1; y < rects[i].y2; y++) {
 #if defined(__x86_64__)
-      if (staging->flush) {
+      if (stream) {
         copy_uncached(staging->map + y * dst_stride + x, data + y * src_stride + x, len);
         continue;
       }
@@ -296,7 +339,7 @@ static void shm_slot_write(struct wlr_buffer* slot, const pixman_region32_t* reg
     }
   }
 #if defined(__x86_64__)
-  if (staging->flush) {
+  if (stream) {
     _mm_sfence();
   }
 #endif
@@ -420,7 +463,9 @@ static bool fx_texture_update_from_buffer(
         texture->fbo = 0;
       }
     }
-    shm_slot_write(texture->slots[texture->slot], &texture->slot_stale[texture->slot], data, stride);
+    shm_slot_write(
+        texture->fx_renderer, texture->slots[texture->slot], &texture->slot_stale[texture->slot], data, stride
+    );
     pixman_region32_clear(&texture->slot_stale[texture->slot]);
     texture->slot_written_ms = get_current_time_msec();
     wlr_buffer_end_data_ptr_access(buffer);
@@ -468,6 +513,12 @@ static bool fx_texture_update_from_buffer(
 }
 
 void fx_texture_destroy(struct fx_texture* texture) {
+  struct fx_offscreen_buffers* fbos;
+  wl_list_for_each(fbos, &texture->fx_renderer->offscreen_buffers, link) {
+    if (fbos->optimized_source_copy == texture) {
+      fbos->optimized_source_copy = NULL;
+    }
+  }
   wl_list_remove(&texture->link);
   if (texture->pending_upload != NULL) {
     wl_list_remove(&texture->pending_link);
@@ -1013,7 +1064,10 @@ static bool update_sdr_capture_buffer(struct fx_framebuffer* output_buffer) {
   return valid;
 }
 
-static struct wlr_texture* fx_texture_from_dmabuf(struct wlr_renderer* wlr_renderer, struct wlr_buffer* wlr_buffer) {
+// `captured`: a buffer that holds a capture copy gives that, else its own pixels.
+static struct wlr_texture* fx_texture_from_dmabuf(
+    struct wlr_renderer* wlr_renderer, struct wlr_buffer* wlr_buffer, bool captured
+) {
   struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
   struct fx_framebuffer* buffer = fx_framebuffer_get_or_create(renderer, wlr_buffer);
   if (buffer == NULL) {
@@ -1022,7 +1076,7 @@ static struct wlr_texture* fx_texture_from_dmabuf(struct wlr_renderer* wlr_rende
   fx_framebuffer_drop_shadow(buffer);
 
   struct fx_framebuffer* texture_buffer = buffer;
-  if (buffer->effect_capture_valid && buffer->effect_capture_buffer != NULL) {
+  if (captured && buffer->effect_capture_valid && buffer->effect_capture_buffer != NULL) {
     texture_buffer = buffer->effect_capture_buffer;
   } else if (buffer->capture_sdr) {
     if (!update_sdr_capture_buffer(buffer)) {
@@ -1075,7 +1129,7 @@ static struct wlr_texture* fx_texture_from_shm_slots(struct fx_renderer* rendere
   texture->drm_format = format;
   texture->tex = texture->slot_tex[0];
   pixman_region32_init_rect(&texture->slot_stale[0], 0, 0, buffer->width, buffer->height);
-  shm_slot_write(texture->slots[0], &texture->slot_stale[0], data, stride);
+  shm_slot_write(renderer, texture->slots[0], &texture->slot_stale[0], data, stride);
   pixman_region32_clear(&texture->slot_stale[0]);
   wlr_buffer_end_data_ptr_access(buffer);
   return &texture->wlr_texture;
@@ -1085,7 +1139,14 @@ struct wlr_buffer* fx_texture_get_scanout_buffer(struct wlr_texture* wlr_texture
   if (!wlr_texture_is_fx(wlr_texture)) {
     return NULL;
   }
-  struct fx_texture* texture = fx_get_texture(wlr_texture);
+  struct fx_texture* texture = texture_from_wlr(wlr_texture);
+  if (texture->pending_upload != NULL) {
+    return texture->pending_upload;
+  }
+  if (texture->buffer != NULL) {
+    // The renderer draws in its own buffers whenever it wants.
+    return texture->buffer->owned ? NULL : texture->locked_buffer;
+  }
   return texture->slots[0] != NULL ? texture->slots[texture->slot] : NULL;
 }
 
@@ -1109,7 +1170,7 @@ struct wlr_texture* fx_texture_from_buffer(struct wlr_renderer* wlr_renderer, st
   struct wlr_dmabuf_attributes dmabuf;
   struct wlr_texture* imported;
   if (wlr_buffer_get_dmabuf(buffer, &dmabuf)) {
-    return fx_texture_from_dmabuf(&renderer->wlr_renderer, buffer);
+    return fx_texture_from_dmabuf(&renderer->wlr_renderer, buffer, true);
   } else if ((imported = fx_texture_from_shm_slots(renderer, buffer)) != NULL) {
     return imported;
   } else if (wlr_buffer_begin_data_ptr_access(buffer, WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &format, &stride)) {
@@ -1119,6 +1180,14 @@ struct wlr_texture* fx_texture_from_buffer(struct wlr_renderer* wlr_renderer, st
   } else {
     return NULL;
   }
+}
+
+struct wlr_texture* fx_texture_from_buffer_as_shown(struct wlr_renderer* wlr_renderer, struct wlr_buffer* buffer) {
+  struct wlr_dmabuf_attributes dmabuf;
+  if (fx_renderer_context_home(wlr_renderer) && wlr_buffer_get_dmabuf(buffer, &dmabuf)) {
+    return fx_texture_from_dmabuf(wlr_renderer, buffer, false);
+  }
+  return fx_texture_from_buffer(wlr_renderer, buffer);
 }
 
 void fx_texture_get_attribs(struct wlr_texture* wlr_texture, struct fx_texture_attribs* attribs) {

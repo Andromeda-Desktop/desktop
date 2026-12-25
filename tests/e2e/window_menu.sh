@@ -40,8 +40,12 @@ with_noctalia '
   menu_gone() { ! menu_shown; }
   open_menu() {
     local x=$(($(field First x) + 120)) y=$(($(field First y) - 12))
+    stable_grim -g "$x,$((y + 40)) 160x100" "$OUT/before.png"
+    drawn() { grim -g "$1" "$OUT/now.png"; ! cmp -s "$OUT/before.png" "$OUT/now.png"; }
     "$POINTER" 1280 720 move "$x" "$y" click 273
     wait_for "no menu at the title bar" menu_shown
+    # Its layer comes before the menu itself, and a key in between goes to the window.
+    wait_for "the menu did not draw" drawn "$x,$((y + 40)) 160x100"
     settle_shell
   }
   # From the end of the menu: the pointer may already rest on its first row.

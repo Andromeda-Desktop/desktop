@@ -25,12 +25,12 @@ namespace {
   constexpr Rect kFirstRect{10, 20, 30, 40};
   constexpr Rect kSecondRect{50, 60, 70, 80};
 
-  template <typename Ready> bool pumpUntil(sdbus::IConnection& session, AccessibilityFollow& follow, Ready ready) {
+  template <typename Ready> bool pumpUntil(sdbus::IConnection& session, AccessibilityBus& bus, Ready ready) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (std::chrono::steady_clock::now() < deadline) {
       while (session.processPendingEvent()) {
       }
-      follow.dispatch({}, 0);
+      bus.dispatch({}, 0);
       if (ready()) {
         return true;
       }
@@ -110,8 +110,9 @@ int main() {
   auto session = sdbus::createSessionBusConnection();
   int reports = 0;
   Rect last{};
-  AccessibilityFollow follow([&](std::uint32_t source, std::int32_t x, std::int32_t y, std::int32_t width,
-                                 std::int32_t height) {
+  AccessibilityBus accessibility;
+  AccessibilityFollow follow(accessibility, [&](std::uint32_t source, std::int32_t x, std::int32_t y,
+                                                std::int32_t width, std::int32_t height) {
     TEST_CHECK(source == DSK_SHELL_V1_ZOOM_SOURCE_FOCUS);
     last = {x, y, width, height};
     ++reports;
@@ -120,7 +121,7 @@ int main() {
   const auto focusReported = [&] {
     const int before = reports;
     focus(*widget);
-    return pumpUntil(*session, follow, [&] { return reports > before; }) && last == kFirstRect;
+    return pumpUntil(*session, accessibility, [&] { return reports > before; }) && last == kFirstRect;
   };
   // Returns once the second app has handled, and its signals have passed, everything sent to it before.
   const auto pingSecond = [&] {
@@ -129,7 +130,7 @@ int main() {
         .onInterface("org.freedesktop.DBus.Peer");
   };
   const auto registeredAgain = [&](int seen) {
-    return pumpUntil(*session, follow, [&] { return registered >= seen + kEvents; });
+    return pumpUntil(*session, accessibility, [&] { return registered >= seen + kEvents; });
   };
 
   // Zoom starts before the accessibility bus is there.
@@ -147,7 +148,7 @@ int main() {
   pingSecond();
   TEST_CHECK(secondAsked == 0);
   activate(*secondWidget);
-  TEST_CHECK(pumpUntil(*session, follow, [&] { return last == kSecondRect; }));
+  TEST_CHECK(pumpUntil(*session, accessibility, [&] { return last == kSecondRect; }));
 
   // The bus restarts.
   int seen = registered;
@@ -165,7 +166,7 @@ int main() {
   // Nobody else listens: stopping turns accessibility off again.
   TEST_CHECK(focusReported());
   follow.setSources(*session, 0);
-  TEST_CHECK(pumpUntil(*session, follow, [&] { return !enabled; }));
+  TEST_CHECK(pumpUntil(*session, accessibility, [&] { return !enabled; }));
 
   // A screen reader that starts later keeps it on.
   seen = registered;
@@ -176,7 +177,7 @@ int main() {
   screenReader = true;
   const int asked = queries;
   registry->emitSignal("EventListenerRegistered").onInterface("org.a11y.atspi.Registry");
-  TEST_CHECK(pumpUntil(*session, follow, [&] { return queries > asked; }));
+  TEST_CHECK(pumpUntil(*session, accessibility, [&] { return queries > asked; }));
   TEST_CHECK(focusReported());
   follow.setSources(*session, 0);
   // Read over the connection that would have written it, so a write arrives first.

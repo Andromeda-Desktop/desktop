@@ -1126,7 +1126,7 @@ namespace andromeda {
     // drops) the node lags the target, and presentation derived from the target lands displaced on screen (cut-off
     // borders that reappear as the window settles).
     const int nodeX = view->layoutX();
-    const int nodeY = view->layoutY();
+    const int nodeY = view->layoutY() - view->lift();
 
     // Each case only decides the region the view occupies; everything after is common. Keeping that region off the
     // neighbouring output is the job of the output's clipped scene roots, not of this function.
@@ -1190,12 +1190,16 @@ namespace andromeda {
     // that bounds them changed: an arrange driven by anything else (a focus
     // reveal putting the strip on show, a window opening) must never
     // reposition them.
-    const bool usableChanged = usable.x != m_lastArrangeUsable.x
-        || usable.y != m_lastArrangeUsable.y
-        || usable.width != m_lastArrangeUsable.width
-        || usable.height != m_lastArrangeUsable.height;
-    const wlr_box previousUsable = m_lastArrangeUsable;
-    m_lastArrangeUsable = usable;
+    wlr_box floats = output->floatingArea();
+    if (floats.width <= 0 || floats.height <= 0) {
+      floats = outputBox;
+    }
+    const bool floatsChanged = floats.x != m_lastFloatingArea.x
+        || floats.y != m_lastFloatingArea.y
+        || floats.width != m_lastFloatingArea.width
+        || floats.height != m_lastFloatingArea.height;
+    const wlr_box previousFloats = m_lastFloatingArea;
+    m_lastFloatingArea = floats;
     // A float that sat fully inside the old area stays fully inside the new one, so a bar that reserves its space
     // after the window mapped (a session start) never hides the window's edge; other floats only stay grabbable.
     const auto keepInside = [&](View* view) {
@@ -1208,12 +1212,12 @@ namespace andromeda {
         return x >= area.x && y - titleBar >= area.y && x + geo.width <= area.x + area.width
             && y + geo.height <= area.y + area.height;
       };
-      if (previousUsable.width <= 0 || !inside(previousUsable) || inside(usable) || geo.width > usable.width
-          || geo.height + titleBar > usable.height) {
+      if (previousFloats.width <= 0 || !inside(previousFloats) || inside(floats) || geo.width > floats.width
+          || geo.height + titleBar > floats.height) {
         return false;
       }
-      const int nx = std::clamp(x, usable.x, usable.x + usable.width - geo.width);
-      const int ny = std::clamp(y, usable.y + titleBar, usable.y + usable.height - geo.height);
+      const int nx = std::clamp(x, floats.x, floats.x + floats.width - geo.width);
+      const int ny = std::clamp(y, floats.y + titleBar, floats.y + floats.height - geo.height);
       if (animate) {
         view->animateTo(nx, ny);
       } else {
@@ -1249,7 +1253,7 @@ namespace andromeda {
 
       if (m_layout->columnOf(view) < 0) {
         // Floating (non-fullscreen): clip + enable against the home output.
-        if (usableChanged && !keepInside(view)) {
+        if (floatsChanged && !keepInside(view)) {
           view->clampFloatingPosition();
         }
         syncViewPresentation(view);

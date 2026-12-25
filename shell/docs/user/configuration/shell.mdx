@@ -124,6 +124,10 @@ show_cursor          = false                       # include the mouse pointer i
 annotate             = false                       # open the mark-up window before saving or copying
 pipe_to_command      = false                       # pipe the PNG to a shell command on stdin
 pipe_command         = ""                          # annotator/uploader, e.g. "swappy -f -" or "satty -f -"
+
+[shell.picture_text]
+keep_line_breaks = true                            # copied text keeps the picture's lines; false joins each block
+select_in_viewer = true                            # text in pictures can be selected in the Viewer
 ```
 
 Notes:

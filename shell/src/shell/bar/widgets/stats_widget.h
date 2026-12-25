@@ -6,6 +6,7 @@
 #include "shell/live_activity/stats_symbol.h"
 
 #include <array>
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
@@ -92,6 +93,7 @@ private:
   // Lays the parts of a value out from the slot's start and returns its width.
   float arrange(Renderer& renderer, Slot& slot, const std::string& text);
   void retain(bool on);
+  void look(); // after each reading
   void place(Renderer& renderer);
   void setHovered(bool hovered);
   void openMenu();
@@ -117,6 +119,8 @@ private:
   std::array<Slot, stats_pick::kMost> m_slots{};
   std::unique_ptr<ContextMenuPopup> m_menu;
   Timer m_tick;
+  std::chrono::steady_clock::time_point m_sampledAt{};
+  bool m_sampled = false; // the processor's share is known
   std::size_t m_values = 0; // how many the bar has room for
   std::vector<std::string> m_measured; // the usual values that m_usualWidth stands for
   std::vector<stats_pick::Metric> m_measuredFor;

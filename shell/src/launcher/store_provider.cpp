@@ -7,6 +7,7 @@
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <cctype>
 #include <chrono>
@@ -473,7 +474,7 @@ std::optional<StoreProvider::Installing> StoreProvider::installing() const {
     return std::nullopt;
   }
   if (begun) {
-    now.progress = done / static_cast<float>(now.count);
+    now.progress = std::floor(done / static_cast<float>(now.count) * 100.0F) / 100.0F;
   }
   if (const auto started = m_started.find(now.id); started != m_started.end()) {
     now.name = started->second.app.name;
@@ -502,8 +503,12 @@ void StoreProvider::onJobs() {
   for (const auto& [id, state] : done) {
     ended(id, state);
   }
-  if (m_hooks.progress) {
-    m_hooks.progress();
+  // The store reports ten times a second while it loads, and every bar draws again for the hook.
+  if (std::optional<Installing> now = installing(); now != m_told) {
+    m_told = std::move(now);
+    if (m_hooks.progress) {
+      m_hooks.progress();
+    }
   }
   if (!m_open || !m_onControlChanged) {
     return;
