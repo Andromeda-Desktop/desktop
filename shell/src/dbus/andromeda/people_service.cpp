@@ -38,9 +38,21 @@ PeopleService::PeopleService(SystemBus& bus) {
         }
       });
   m_proxy->uponSignal("Rang").onInterface(kInterface).call([this](std::uint32_t uid, const std::string& name, bool alarm) {
-    if (m_rangCallback && uid != getuid()) {
-      m_rangCallback(uid, name, alarm);
+    if (!m_rangCallback || uid == getuid()) {
+      return;
     }
+    if (!m_wantedCallback) {
+      m_rangCallback(uid, name, alarm);
+      return;
+    }
+    // A login screen stays open behind the sessions it opened: it rings only in front.
+    m_proxy->getPropertyAsync("AtScreen")
+        .onInterface(kInterface)
+        .uponReplyInvoke([this, uid, name, alarm](std::optional<sdbus::Error> error, sdbus::Variant at) {
+          if (!error && at.get<std::uint32_t>() == 0) {
+            m_rangCallback(uid, name, alarm);
+          }
+        });
   });
   refresh();
 }

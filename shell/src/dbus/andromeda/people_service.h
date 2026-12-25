@@ -34,7 +34,7 @@ public:
   // For a login screen: it comes to the front, with the user name it was opened for (empty: nobody in particular).
   void setWantedCallback(std::function<void(const std::string& login)> callback);
 
-  // A timer or an alarm of somebody in the background went off.
+  // A timer or an alarm of somebody in the background went off. A login screen hears it only while it is in front.
   void setRangCallback(std::function<void(std::uint32_t uid, const std::string& name, bool alarm)> callback) {
     m_rangCallback = std::move(callback);
   }
