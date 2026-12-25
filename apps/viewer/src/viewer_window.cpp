@@ -948,6 +948,9 @@ namespace viewer {
         ++it;
       }
     }
+    if (m_selection && m_selection->words && step(m_selection->page) != 0) {
+      m_selection.reset(); // words of a scan: the page is read again as it stands now
+    }
     if (m_selection) {
       RectF drag{m_selection->x0, m_selection->y0, m_selection->x1, m_selection->y1};
       turn(m_selection->page, drag);
@@ -1211,11 +1214,10 @@ namespace viewer {
   // A page the helper finds no text on is a scan: its text is read from its pixels.
   void ViewerWindow::askPageText(std::size_t page) {
     m_pageText[page] = PageText::Asked;
-    const RectF box = m_model.pageBox(page);
-    const float zoom = m_model.zoom();
+    const PageSize whole = m_model.pageSize(page);
     m_helper->request(
         {.op = preview::op::Select, .a = static_cast<std::uint32_t>(page), .b = preview::kSelectGlyph},
-        areaPayload(0.0F, 0.0F, (box.x1 - box.x0) / zoom, (box.y1 - box.y0) / zoom),
+        areaPayload(toFile(page, {0.0F, 0.0F, whole.width, whole.height})),
         [this, page, generation = m_generation](const preview::HelperReply& reply) {
           if (generation != m_generation || page >= m_pageText.size()) {
             return;
@@ -1253,12 +1255,12 @@ namespace viewer {
                              [raster, done = std::move(done)](preview::Pixels px) { done(raster(px)); });
       return;
     }
-    if (m_mode != Mode::Pdf || !m_helper || key.page >= m_pages.size()) {
-      return; // a page no longer shown: show() ends the wait
+    if (m_mode != Mode::Pdf || !m_helper || key.page >= m_pages.size() || key.turn != m_model.turns().of(key.page)) {
+      return; // a page no longer shown, or not this way: show() ends the wait
     }
     takeJob();
     m_helper->request(
-        {.op = preview::op::Render, .a = static_cast<std::uint32_t>(key.page), .b = kBaseWidth, .c = kMaxPageHeight},
+        {.op = preview::op::Render, .a = renderPage(key.page), .b = kBaseWidth, .c = kMaxPageHeight},
         [this, done = std::move(done), generation = m_generation](const preview::HelperReply& reply) {
           if (generation != m_generation) {
             return;
@@ -3940,7 +3942,10 @@ namespace viewer {
     }
     // The page's picture changed: what was read of it goes.
     if (m_reader && readsText(page)) {
-      m_reader->drop(textKey(page));
+      TextKey key = textKey(page);
+      for (key.turn = 0; key.turn < 4; ++key.turn) {
+        m_reader->drop(key);
+      }
     }
     if (page < m_pages.size()) {
       m_pages[page].requestedWidth = 0;
