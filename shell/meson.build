@@ -887,6 +887,11 @@ _noctalia_source_paths = [
   'src/capture/still_request.cpp',
   'src/capture/screenshot_capture.cpp',
   'src/capture/screenshot_image.cpp',
+  'src/capture/portal_cast.cpp',
+  'src/capture/recording_parts.cpp',
+  'src/capture/recording_pipeline.cpp',
+  'src/capture/recording_state.cpp',
+  'src/capture/recording_timeline.cpp',
   'src/capture/screen_recorder.cpp',
   'src/capture/screenshot_backdrop.cpp',
   'src/capture/screenshot_service.cpp',
@@ -1701,6 +1706,21 @@ if build_tests
     override_options: ['b_ndebug=false'],
   )
   test('recording_timeline', recording_timeline_test_exe)
+
+  recording_parts_test_exe = executable('recording_parts_test',
+    sources: files('tests/recording_parts_test.cpp', 'src/capture/recording_parts.cpp'),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false'],
+  )
+  test('recording_parts', recording_parts_test_exe)
+
+  # Skips without x264enc or ffprobe.
+  recording_pipeline_test_exe = executable('recording_pipeline_test',
+    sources: files('tests/recording_pipeline_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  test('recording_pipeline', recording_pipeline_test_exe, timeout: 60)
 
   gif_writer_test_exe = executable('gif_writer_test',
     sources: files('tests/gif_writer_test.cpp', 'src/capture/gif_writer.cpp'),

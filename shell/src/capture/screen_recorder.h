@@ -1,52 +1,52 @@
 #pragma once
 
-#include "core/latest_request.h"
-#include "capture/screencopy_capture.h"
+#include "capture/portal_cast.h"
+#include "capture/recording_pipeline.h"
+#include "capture/recording_state.h"
 #include "core/poll_source.h"
-#include "dbus/name_owner_watch.h"
 
 #include <chrono>
-#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
 #include <optional>
-#include <sdbus-c++/sdbus-c++.h>
 #include <string>
 #include <vector>
 
 class NotificationManager;
 class SessionBus;
 
-typedef struct _GstElement GstElement;
-typedef struct _GstBus GstBus;
-
-// Records the screen to ~/Videos as H.264 MP4 with the desktop's audio as AAC. The source is a ScreenCast portal
-// stream (our portal's picker runs on the first recording of a shell session; later ones reuse the choice), encoded on
-// the GPU through VA-API with GStreamer: pipewiresrc, vapostproc, vah264enc, mp4mux. Audio is the default output's
-// monitor through fdkaacenc; if PipeWire refuses it, the recording is video only. ANDROMEDA_RECORD_TEST_SOURCE swaps
-// the portal for videotestsrc so tests exercise encode and save without a portal.
-// A region recording's stream in the global logical space, and the region clipped to it, relative to it.
-struct CropGeometry {
-  LogicalRect stream;
-  LogicalRect region;
-};
-
+// Records the screen to ~/Videos as H.264 MP4. What happens when is decided by
+// recording::transition(); this carries it out with the ScreenCast portal and RecordingPipeline.
+// ANDROMEDA_RECORD_TEST_SOURCE swaps the portal for a test picture, so tests exercise encode and save without one.
 class ScreenRecorder final : public PollSource {
 public:
   ScreenRecorder(SessionBus& bus, NotificationManager& notifications);
+  // A running recording is ended and saved.
   ~ScreenRecorder() override;
 
   ScreenRecorder(const ScreenRecorder&) = delete;
   ScreenRecorder& operator=(const ScreenRecorder&) = delete;
 
-  [[nodiscard]] bool active() const { return m_state != State::Idle; }
-  // When the pipeline started to record; nullopt until then and while idle.
-  [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> recordingSince() const { return m_since; }
-  // Runs when active() changes and when the recording starts.
-  void setActiveCallback(std::function<void()> callback) { m_activeCallback = std::move(callback); }
-  // Starts a recording of the whole display, or of region (global logical coordinates) on it, or stops and saves the
-  // current one. Returns an error message, empty on success.
+  // Returns an error message, empty when the recording starts. Errors that come later are shown to the user.
+  std::string start(recording::Source source, recording::Options options);
+  void pause();
+  void resume();
+  void stop();
+  // Also while it records.
+  void setSound(recording::Sound sound);
+  // The screen is locked: the recording ends and is saved.
+  void screenLocked();
+
+  [[nodiscard]] const recording::State& state() const { return m_state; }
+  // Runs after every change of state().
+  void setActiveCallback(std::function<void()> callback) { m_changed = std::move(callback); }
+
+  [[nodiscard]] bool active() const { return !std::holds_alternative<recording::Idle>(m_state.phase); }
+  // When a recording without its pauses would have begun; nullopt while nothing is recorded.
+  [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> recordingSince() const;
+  // Starts a recording of the whole display, or of region (global logical coordinates) on it, with the computer's
+  // sound, or stops and saves the current one. Returns an error message, empty on success.
   std::string toggle(std::optional<LogicalRect> region = std::nullopt);
 
   [[nodiscard]] int pollTimeoutMs() const override;
@@ -56,46 +56,38 @@ protected:
   void doAddPollFds(std::vector<pollfd>& fds) override;
 
 private:
-  enum class State : std::uint8_t { Idle, Starting, Recording, Stopping };
-  using Results = std::map<std::string, sdbus::Variant>;
+  // What one recording holds, until its file is complete.
+  struct Work {
+    std::unique_ptr<PortalCast> cast;
+    std::unique_ptr<RecordingPipeline> pipeline;
+    // Starting or ending is over by then.
+    std::optional<recording::Time> deadline;
+  };
 
-  void portalRequest(
-      const std::string& method, std::function<void(std::uint32_t, const Results&)> onResponse,
-      std::function<void(sdbus::IProxy&, Results)> call
-  );
-  void selectSources();
-  void startCast();
-  // Makes an element by factory name and adds it to the pipeline being built; nullptr when the factory is missing.
-  using Make = std::function<GstElement*(const char* factory)>;
-  // source(make) returns a fresh video source chain for each attempt.
-  using Source = std::function<std::vector<GstElement*>(const Make& make)>;
-  void startPipeline(const Source& source);
-  // Builds the pipeline from elements (no gst-launch text, so the file path is never parsed); returns an error
-  // message, empty on success.
-  std::string launch(const Source& source, bool withAudio);
-  void finish(const std::string& error);
-  void closePortalSession();
-  void watchPortalOwner();
+  void handle(const recording::Event& event);
+  void run(const recording::StartPipeline& effect);
+  void run(const recording::PausePipeline& effect);
+  void run(const recording::ResumePipeline& effect);
+  void run(const recording::ApplySound& effect);
+  void run(const recording::EndFile& effect);
+  void run(const recording::DropPipeline& effect);
+  void run(const recording::OfferTrim& effect);
+  void run(const recording::StartExport& effect);
+  void run(const recording::StopExport& effect);
+  void run(const recording::TellUser& effect);
+  void run(const recording::TellSoundLost& effect);
+  void run(const recording::TellExport& effect);
+
+  void
+  startPipeline(recording::Id id, const recording::Source& source, RecordingPipeline::Setup setup, LogicalRect screen);
+  void checkDisk(recording::Time now);
+  [[nodiscard]] RecordingPipeline* pipeline(recording::Id id) const;
 
   SessionBus& m_bus;
   NotificationManager& m_notifications;
-  std::unique_ptr<sdbus::IProxy> m_portal;
-  std::unique_ptr<sdbus::IProxy> m_request;
-  NameOwnerWatch m_portalOwnerWatch;
-  std::string m_sessionHandle;
   std::string m_restoreToken;
-  RequestEpoch m_session;
-  State m_state = State::Idle;
-  std::optional<std::chrono::steady_clock::time_point> m_since; // set from Recording until Idle
-  std::function<void()> m_activeCallback;
-  void setState(State state);
-  GstElement* m_pipeline = nullptr;
-  GstBus* m_gstBus = nullptr;
-  int m_busFd = -1;
-  std::string m_path;
-  std::optional<LogicalRect> m_region;
-  CropGeometry m_crop;
-  // Starting or Stopping ends by then.
-  std::optional<std::chrono::steady_clock::time_point> m_deadline;
-  std::shared_ptr<int> m_alive = std::make_shared<int>(0);
+  recording::State m_state;
+  std::function<void()> m_changed;
+  std::map<recording::Id, Work> m_work;
+  recording::Time m_nextDiskCheck{};
 };
