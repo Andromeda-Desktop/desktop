@@ -35,7 +35,8 @@ public:
     std::string id;
     std::string name;
     float photo_edit::Grade::* sweep = nullptr; // the strip's value; none = the ruler, on one line with its name
-    float reach = 1.0F;                         // -reach to reach
+    float reach = 1.0F;                         // -reach to reach, or
+    bool whole = false;                         // 0 to reach, at rest at reach
     float step = 0.02F;
     int digits = 0;
     float shown = 100.0F; // the value's text is value * shown
@@ -64,6 +65,8 @@ protected:
   void doArrange(Renderer& renderer, const LayoutRect& rect) override;
 
 private:
+  [[nodiscard]] float least() const { return m_look.whole ? 0.0F : -m_look.reach; }
+  [[nodiscard]] float rest() const { return m_look.whole ? m_look.reach : 0.0F; }
   [[nodiscard]] float clamped(float v) const;
   [[nodiscard]] float markX() const; // the middle of what a pointer takes hold of
   [[nodiscard]] float perUnit() const;
