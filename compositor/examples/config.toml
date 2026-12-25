@@ -163,7 +163,8 @@ numlock_toggle = true
 "Ctrl+Alt+T" = { action = "shell:default-app-open terminal", repeat = false }
 "Mod+E" = { action = "shell:default-app-open files", repeat = false }
 "Mod" = "shell:panel-toggle launcher"
-"Mod+Space" = { action = "shell:panel-toggle launcher", repeat = false }
+# With two or more typing languages (Settings > Keyboard) this switches between them, also on the lock screen.
+"Mod+Space" = { action = "keyboard-layout-next-or-launcher", repeat = false, allow_when_locked = true }
 "Mod+F10" = { action = "shell:app-menu", repeat = false }
 "Mod+Period" = { action = "shell:panel-toggle shelf", repeat = false }
 "Mod+Alt+Period" = { action = "shell:panel-toggle launcher /emo", repeat = false }
@@ -179,6 +180,8 @@ numlock_toggle = true
 "Mod+Alt+R" = { action = "shell:read-aloud", repeat = false }
 "Mod+Alt+L" = { action = "shell:captions-toggle", repeat = false }
 "Mod+Alt+V" = { action = "shell:dictate-toggle", repeat = false }
+# Copy the text of a part of the screen.
+"Mod+Shift+C" = { action = "shell:copy-text", repeat = false }
 # Zoom, also on the lock screen.
 "Mod+Alt+8" = { action = "zoom-toggle", repeat = false, allow_when_locked = true }
 "Mod+Alt+Equal" = { action = "zoom-in", allow_when_locked = true }

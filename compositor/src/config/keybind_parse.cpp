@@ -357,6 +357,10 @@ namespace andromeda {
          KeybindAction::FpsOverlayToggle},
         {"keyboard-layout-next", "", "Switch one keyboard to its next configured layout",
          KeybindAction::KeyboardLayoutNext},
+        {"keyboard-layout-next-or-launcher", "", "Switch typing language; with only one, open launcher",
+         KeybindAction::KeyboardLayoutNextOrLauncher},
+        {"keyboard-layout-set", "<layout>", "Switch to the configured layout with this name",
+         KeybindAction::KeyboardLayoutSet, ActionArgKind::KeyboardLayout},
         {"layout-master-count-decrease", "", "Demote the last master window to the stack",
          KeybindAction::LayoutMasterCountDecrease},
         {"layout-master-count-increase", "", "Promote the first stack window to master",
@@ -813,6 +817,13 @@ namespace andromeda {
           return true;
         }
         break;
+      case ActionArgKind::KeyboardLayout:
+        if (takeActionArg(value, spec, arg)) {
+          output.action = spec.action;
+          output.payload = KeyboardLayoutArg{.name = std::string(arg)};
+          return true;
+        }
+        break;
       case ActionArgKind::OptionalOutput:
         if (value == spec.name) {
           output.action = spec.action;
@@ -1080,6 +1091,10 @@ namespace andromeda {
       speech.payload = SpawnArg{.command = command};
       speech.repeat = false;
     }
+    // Copies the text of a part of the screen.
+    auto& copyText = add(KeybindAction::Shell, XKB_KEY_c, WLR_MODIFIER_SHIFT);
+    copyText.payload = SpawnArg{.command = "copy-text"};
+    copyText.repeat = false;
     // Keyboard focus into the bar and dock, and back.
     auto& focusShell = add(KeybindAction::Shell, XKB_KEY_F2);
     focusShell.payload = SpawnArg{.command = "focus-shell"};
@@ -1315,6 +1330,11 @@ namespace andromeda {
         return withArg(output->output);
       }
       return spec->argKind == ActionArgKind::OptionalOutput ? name : std::string();
+    case ActionArgKind::KeyboardLayout:
+      if (const auto* layout = payloadIf<KeyboardLayoutArg>(bind)) {
+        return withArg(layout->name);
+      }
+      return {};
     case ActionArgKind::OptionalScratchpad:
       if (const auto* scratchpad = payloadIf<ScratchpadArg>(bind)) {
         return withArg(scratchpad->name);

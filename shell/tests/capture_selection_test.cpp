@@ -51,6 +51,8 @@ namespace {
       return "";
     case Action::Take:
       return "|take";
+    case Action::TakePoint:
+      return "|point";
     case Action::Close:
       return "|close";
     }
@@ -230,6 +232,26 @@ namespace {
     check(std::holds_alternative<Nothing>(run(step.state, {SetMode{Mode::Screen}}).state.selection),
           "screen mode does not leave all screens");
 
+    const State text{.mode = Mode::Text, .selection = Nothing{}};
+    g_where = "a frame around text is taken when it is let go";
+    step = run(text, {Press{{100, 100}}, Motion{{200, 150}}, Release{{300, 200}}});
+    check(step.action == Action::Take && same(area(step.state), kArea), "not taken");
+
+    g_where = "a click takes the text under it, also with a shaking hand";
+    for (const Point to : {Point{100, 100}, Point{104, 97}}) {
+      step = run(text, {Press{{100, 100}}, Motion{to}, Release{to}});
+      check(step.action == Action::TakePoint && std::holds_alternative<Nothing>(step.state.selection), "no click");
+    }
+
+    g_where = "a line without height frames no text";
+    step = run(text, {Press{{100, 100}}, Release{{300, 100}}});
+    check(step.action == Action::None && std::holds_alternative<Nothing>(step.state.selection), "something is taken");
+
+    g_where = "a frame placed with the keyboard waits for Enter";
+    step = run(text, {Place{kArea}, Press{{150, 150}}, Release{{160, 160}}});
+    check(step.action == Action::None && std::holds_alternative<Placed>(step.state.selection), "taken by a move");
+    check(run(step.state, {Take{}}).action == Action::Take, "Enter takes nothing");
+
     g_where = "the whole desktop";
     step = run(empty, {Place{bounds(desktop)}});
     check(same(area(step.state), {.x = -600, .y = -200, .width = 1600, .height = 1000}), "wrong area");
@@ -371,7 +393,7 @@ namespace {
       case 9:
         return Cycle{range(0, 1) == 0 ? -1 : 1};
       case 10:
-        return SetMode{static_cast<Mode>(range(0, 2))};
+        return SetMode{static_cast<Mode>(range(0, 3))};
       case 11: {
         const Point a = point(desktop, selection);
         return Place{
@@ -415,8 +437,17 @@ namespace {
         if (after.action == Action::Take) {
           check(!dragging(state.selection) && !std::holds_alternative<Nothing>(state.selection), "took nothing");
         }
+        if (after.action == Action::TakePoint) {
+          check(state.mode == Mode::Text && std::holds_alternative<Release>(event)
+                    && std::holds_alternative<Drawing>(before) && std::holds_alternative<Nothing>(state.selection),
+                "a click that is none");
+        }
+        if (state.mode == Mode::Text && std::holds_alternative<Release>(event)
+            && std::holds_alternative<Drawing>(before)) {
+          check(after.action != Action::None || std::holds_alternative<Nothing>(state.selection), "a frame is left over");
+        }
         const bool areaState = std::holds_alternative<Placed>(state.selection) || dragging(state.selection);
-        check(!areaState || state.mode == Mode::Area, "an area outside area mode");
+        check(!areaState || drawsArea(state.mode), "an area outside area mode");
         check(!std::holds_alternative<LitWindow>(state.selection) || state.mode == Mode::Window, "a window elsewhere");
         check(!std::holds_alternative<LitScreen>(state.selection) || state.mode == Mode::Screen, "a screen elsewhere");
         if (const auto area = areaOf(state.selection)) {
@@ -447,7 +478,7 @@ namespace {
     if (g_failures == 0) {
       g_where = "model coverage";
       check(states.size() == std::variant_size_v<Selection>, "a state was never reached");
-      check(actions.size() == 3, "an action never happened");
+      check(actions.size() == 4, "an action never happened");
     }
   }
 

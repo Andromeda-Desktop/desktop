@@ -337,6 +337,9 @@
         "display": "Display",
         "unavailable": "Brightness control unavailable"
       },
+      "keyboard-layout": {
+        "settings": "Keyboard Settings..."
+      },
       "lock-keys": {
         "caps": "Caps",
         "caps-short": "C",
@@ -446,6 +449,14 @@
     },
     "shown": "Shown",
     "stop-timer": "Stop the timer, {seconds} seconds left",
+    "text": "Text",
+    "text-frame": {
+      "draw": "Draw a frame over the text",
+      "lines": "{count} line of text",
+      "lines-plural": "{count} lines of text",
+      "looking": "Looking for text…",
+      "none": "No text found"
+    },
     "timer": "Timer",
     "window": "Window"
   },
@@ -3006,6 +3017,7 @@
       "sleep-after": "Sleep After"
     },
     "picture-text": {
+      "screen-shortcut": "Copy Text from the Screen",
       "keep-line-breaks": "Keep Line Breaks",
       "select-in-viewer": "Select Text in the Viewer",
       "included": "Included",

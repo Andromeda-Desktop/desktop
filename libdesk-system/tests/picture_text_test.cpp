@@ -47,6 +47,12 @@ namespace {
     const std::vector<Line> prose{line(0, 0, 0, "The quick"), line(0, 0, 30, "brown fox"), line(1, 0, 90, "Next")};
     CHECK(joined(prose, true) == "The quick\nbrown fox\n\nNext");
     CHECK(joined(prose, false) == "The quick brown fox\n\nNext");
+    std::vector<Quad> places;
+    for (const Line& each : menu()) {
+      places.push_back(each.quad);
+    }
+    CHECK(rows(places) == 3);
+    CHECK(rows({}) == 0);
   }
 
   void joinsHyphenatedWordsOnlyWithoutBreaks() {
@@ -121,6 +127,34 @@ namespace {
     CHECK(all && textOf(lines, *all, true) == joined(menu(), true));
     CHECK(!everything(std::vector<Line>{}));
   }
+
+  void cutsLinesToABox() {
+    const auto lines = menu();
+    // The middle of "Pumpkin" (0 to 70) is left of the box, that of "soup" (80 to 120) is in it.
+    const auto cut = within(lines, {.left = 50, .top = 35, .right = 430, .bottom = 65});
+    CHECK(joined(cut, true) == "soup\t6,50");
+    CHECK(cut.size() == 2 && cut[0].quad[0].x == 80 && cut[0].quad[1].x == 120);
+    CHECK(joined(within(lines, {.left = -10, .top = -10, .right = 900, .bottom = 900}), true) == joined(lines, true));
+    CHECK(within(lines, {.left = 200, .top = 0, .right = 300, .bottom = 900}).empty());
+    CHECK(touches(lines[1].quad, {.left = 110, .top = 50, .right = 200, .bottom = 55}));
+    CHECK(!touches(lines[1].quad, {.left = 120, .top = 50, .right = 200, .bottom = 55}));
+  }
+
+  void cutsAnOutlineToABox() {
+    const Quad quad = box(0, 40, 120);
+    const auto part = cut(quad, {.left = 30, .top = 45, .right = 60, .bottom = 90});
+    CHECK((part && *part == box(30, 40, 30)));
+    CHECK(cut(quad, {.left = -10, .top = 0, .right = 900, .bottom = 90}) == quad);
+    CHECK(!cut(quad, {.left = 0, .top = 55, .right = 900, .bottom = 90})); // the middle line is above
+    CHECK(!cut(quad, {.left = 120, .top = 0, .right = 900, .bottom = 90}));
+  }
+
+  void findsTheBlockUnderAPoint() {
+    const auto lines = menu();
+    CHECK(blockAt(lines, {65, 50}) == 1U); // the space between two words
+    CHECK(blockAt(lines, {410, 50}) == 2U);
+    CHECK(!blockAt(lines, {300, 50}));
+  }
 } // namespace
 
 int main() {
@@ -132,6 +166,9 @@ int main() {
   hitsWords();
   selectsRanges();
   selectsEverything();
+  cutsLinesToABox();
+  cutsAnOutlineToABox();
+  findsTheBlockUnderAPoint();
   if (gFailed != 0) {
     return 1;
   }

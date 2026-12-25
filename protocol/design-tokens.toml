@@ -437,6 +437,8 @@ banner_icon = 32.0
 art = 48.0
 art_radius = "= component.island_center.banner_radius - component.island_center.banner_padding"
 level_height = 4.0
+meter_height = 24.0  # the microphone's level bars
+meter_bar = 3.0
 
 [component.sheet]  # 9.3
 width = 360.0
@@ -521,6 +523,10 @@ countdown = 80.0
 countdown_ring = 64.0
 countdown_stroke = 4.0
 countdown_text = 19.5
+text_frame = 2.0             # outside the frame over text, `outline` of line_shade around it (mockup copy-text.html)
+text_mark = 0.28             # the accent over a line of text in the frame
+hint_height = 40.0           # what the frame holds and how to leave
+hint_bottom = 24.0           # to the lower end of the screen, where no dock shows
 
 [component.tile]
 height = 56.0
@@ -1201,6 +1207,9 @@ avatar_to = "#ff5fa2ff"
 # Deck and Pocket at scale 1 (a unit is one letter key with its gap).
 key_radius = 8.0
 key_radius_soft = 12.0
+deck_unit = 64.0
+deck_padding = 12.0
+deck_width = 980.0   # 15 units less one gap, and the padding on both sides
 deck_radius = 24.0
 pocket_radius = 22.0
 pocket_clear_radius = 38.0

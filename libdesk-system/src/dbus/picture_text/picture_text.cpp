@@ -18,20 +18,20 @@ namespace picture_text {
     float height(const Quad& q) { return (length(q[0], q[3]) + length(q[1], q[2])) / 2.0F; }
 
     // Beside `a` on its baseline, as a price stands beside its dish.
-    bool sameRow(const Line& a, const Line& b) {
-      float ux = a.quad[1].x - a.quad[0].x + a.quad[2].x - a.quad[3].x;
-      float uy = a.quad[1].y - a.quad[0].y + a.quad[2].y - a.quad[3].y;
+    bool sameRow(const Quad& a, const Quad& b) {
+      float ux = a[1].x - a[0].x + a[2].x - a[3].x;
+      float uy = a[1].y - a[0].y + a[2].y - a[3].y;
       const float norm = std::hypot(ux, uy);
       if (norm <= 0.0F) {
         return false;
       }
       ux /= norm;
       uy /= norm;
-      const Point from = centre(a.quad);
-      const Point to = centre(b.quad);
+      const Point from = centre(a);
+      const Point to = centre(b);
       const float along = (to.x - from.x) * ux + (to.y - from.y) * uy;
       const float across = (to.y - from.y) * ux - (to.x - from.x) * uy;
-      return along > 0.0F && std::abs(across) < std::min(height(a.quad), height(b.quad)) / 2.0F;
+      return along > 0.0F && std::abs(across) < std::min(height(a), height(b)) / 2.0F;
     }
 
     gunichar firstChar(std::string_view text) {
@@ -112,7 +112,8 @@ namespace picture_text {
               .quad = {from.quad[0], to.quad[1], to.quad[2], from.quad[3]},
               .text = line.text.substr(from.start, to.end - from.start),
               .words = {},
-              .confidence = line.confidence};
+              .confidence = line.confidence,
+              .read = line.read};
     }
 
     std::vector<Line> parts(std::span<const Line> lines, const Range& range) {
@@ -135,7 +136,7 @@ namespace picture_text {
       }
       if (previous == nullptr) {
         out = line.text;
-      } else if (sameRow(*previous, line)) {
+      } else if (sameRow(previous->quad, line.quad)) {
         out += '\t';
         out += line.text;
       } else if (previous->block != line.block) {
@@ -150,6 +151,14 @@ namespace picture_text {
       previous = &line;
     }
     return out;
+  }
+
+  std::size_t rows(std::span<const Quad> lines) {
+    std::size_t count = lines.empty() ? 0 : 1;
+    for (std::size_t i = 1; i < lines.size(); ++i) {
+      count += sameRow(lines[i - 1], lines[i]) ? 0 : 1;
+    }
+    return count;
   }
 
   std::optional<Position> wordAt(std::span<const Line> lines, Point point) {
@@ -211,6 +220,78 @@ namespace picture_text {
 
   std::string textOf(std::span<const Line> lines, const Range& range, bool keepBreaks) {
     return joined(parts(lines, range), keepBreaks);
+  }
+
+  Turned turned(const Quad& quad, float scale) {
+    const float width = length(quad[0], quad[1]) * scale;
+    const float height = length(quad[0], quad[3]) * scale;
+    const Point middle = centre(quad);
+    return {
+        .x = middle.x * scale - width / 2.0F,
+        .y = middle.y * scale - height / 2.0F,
+        .width = width,
+        .height = height,
+        .radians = std::atan2(quad[1].y - quad[0].y, quad[1].x - quad[0].x),
+    };
+  }
+
+  bool touches(const Quad& quad, const Box& box) {
+    const auto [left, right] = std::ranges::minmax(quad, {}, &Point::x);
+    const auto [top, bottom] = std::ranges::minmax(quad, {}, &Point::y);
+    return left.x < box.right && right.x > box.left && top.y < box.bottom && bottom.y > box.top;
+  }
+
+  std::optional<Quad> cut(const Quad& quad, const Box& box) {
+    const auto mix = [](Point a, Point b, float t) { return Point{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t}; };
+    const Point from = mix(quad[0], quad[3], 0.5F);
+    const Point to = mix(quad[1], quad[2], 0.5F);
+    float first = 0.0F;
+    float last = 1.0F;
+    const auto clip = [&first, &last](float start, float end, float low, float high) {
+      const float run = end - start;
+      if (run == 0.0F) {
+        return start >= low && start < high;
+      }
+      const auto [enter, leave] = std::minmax({(low - start) / run, (high - start) / run});
+      first = std::max(first, enter);
+      last = std::min(last, leave);
+      return first < last;
+    };
+    if (!clip(from.x, to.x, box.left, box.right) || !clip(from.y, to.y, box.top, box.bottom)) {
+      return std::nullopt;
+    }
+    return Quad{mix(quad[0], quad[1], first), mix(quad[0], quad[1], last), mix(quad[3], quad[2], last),
+                mix(quad[3], quad[2], first)};
+  }
+
+  std::vector<Line> within(std::span<const Line> lines, const Box& box) {
+    const auto inside = [&box](const Quad& quad) {
+      const Point c = centre(quad);
+      return c.x >= box.left && c.x < box.right && c.y >= box.top && c.y < box.bottom;
+    };
+    std::vector<Line> out;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+      const Line& line = lines[i];
+      if (line.words.empty()) {
+        if (!line.text.empty() && inside(line.quad)) {
+          out.push_back(line);
+        }
+        continue;
+      }
+      const auto first = std::ranges::find_if(line.words, inside, &Word::quad);
+      if (first == line.words.end()) {
+        continue;
+      }
+      const auto last = std::ranges::find_last_if(line.words, inside, &Word::quad).begin();
+      const auto index = [&line](auto word) { return static_cast<std::size_t>(word - line.words.begin()); };
+      out.push_back(part(lines, {.first = {.line = i, .word = index(first)}, .last = {.line = i, .word = index(last)}}, i));
+    }
+    return out;
+  }
+
+  std::optional<std::uint32_t> blockAt(std::span<const Line> lines, Point point) {
+    const auto line = std::ranges::find_if(lines, [point](const Quad& quad) { return contains(quad, point); }, &Line::quad);
+    return line == lines.end() ? std::nullopt : std::optional(line->block);
   }
 
 } // namespace picture_text

@@ -339,6 +339,8 @@ Application::Application()
 Application::~Application() {
   ipc_events::setSink(nullptr);
   AtspiBridge::instance().stop();
+  // A held screen's pictures are textures, and its text is read through m_pictureText.
+  m_screenshotService.shutdown();
   m_pictureText.reset();
   // Gives lowered volumes back and drops the captions while PipeWire and the renderer live.
   m_speech.reset();
@@ -355,8 +357,6 @@ Application::~Application() {
   m_settingsWindow.shutdownDialogPresenter();
   // m_activityWindow outlives m_renderContext and the activity monitor (declared before them): close it while they live.
   m_activityWindow.close();
-  // The same for a held screen, whose pictures are textures.
-  m_screenshotService.shutdown();
   m_wallpaperWindow.shutdown();
   // m_systemMonitor is declared after the plugin hosts, so it is destroyed first; drop the script
   // API's pointer to it here, while both are still alive, or a plugin that used noctalia.cpuCores

@@ -9672,6 +9672,9 @@ static bool scene_output_build_state(
     clean.capture_keeps_effects = !strip_effects;
     clean.hide_excluded = hide_excluded;
     render_workspace_scene(options, &clean);
+    if (options->still != NULL && hide_excluded) {
+      *options->still_written = fx_render_pass_copy_out(fx_pass, options->still);
+    }
     if (clean.capture_keeps_effects) {
       render_output_effects(output_effects, &clean);
     }
@@ -9722,7 +9725,9 @@ static bool scene_output_build_state(
     }
   }
 
-  if (options->still != NULL && !cursors_drawn) {
+  // With excluded nodes in view the still comes from the composition without them, or not at all.
+  if (options->still != NULL && !cursors_drawn
+      && scene_output->capture_exclusion == WLR_SCENE_CAPTURE_EXCLUSION_NONE) {
     *options->still_written = fx_render_pass_copy_out(fx_pass, options->still);
   }
 

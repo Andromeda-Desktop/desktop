@@ -3,9 +3,9 @@
 // the selection when the client owning it exits, and which entries history gives
 // up when it runs out of budget.
 
-#include "core/deferred_call.h"
 #include "clipboard/clipboard_poll_source.h"
 #include "clipboard/clipboard_service.h"
+#include "core/deferred_call.h"
 #include "security/secret_store.h"
 #include "security/storage_key_provider.h"
 #include "tests/clipboard_fake_compositor.h"

@@ -25,6 +25,7 @@ namespace picture_text {
     ReadId read(const Picture& picture, const std::vector<std::string>& scripts, Reading reading) override;
     void focus(ReadId id, const Area& area) override;
     void stop(ReadId id) override;
+    void finish(ReadId id) override;
     void models(Models done) override;
     void download(const std::string& name, std::function<void(std::optional<Error>)> done) override;
     void remove(const std::string& name, std::function<void(std::optional<Error>)> done) override;
@@ -34,6 +35,7 @@ namespace picture_text {
     struct Read {
       std::optional<std::uint32_t> service; // empty until the reply to Read
       std::optional<Area> focus;            // asked before that reply
+      bool finish = false;                  // the same
       Reading reading;
       std::vector<Line> lines;
     };

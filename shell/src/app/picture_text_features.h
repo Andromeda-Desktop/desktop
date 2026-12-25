@@ -23,7 +23,6 @@ public:
     std::function<void()> activityChanged;
     // The list of scripts changed.
     std::function<void()> modelsChanged;
-    std::function<bool()> locked;
   };
 
   PictureTextFeatures(std::unique_ptr<picture_text::Client> client, Services services);
@@ -35,6 +34,7 @@ public:
   [[nodiscard]] std::optional<LiveActivity> notice() { return m_copy.notice(); }
   [[nodiscard]] std::optional<LiveActivity> download() { return m_copy.download(); }
   [[nodiscard]] PictureTextModels& models() noexcept { return m_models; }
+  [[nodiscard]] picture_text::Client& client() noexcept { return *m_client; }
 
 private:
   [[nodiscard]] CopyText::Hooks copyHooks();

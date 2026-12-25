@@ -400,9 +400,11 @@ void Application::initPictureText() {
           .openSettings = [this] { m_panelManager.openSettingsWindow("text-in-pictures", true); },
           .activityChanged = [this] { syncLiveActivity(); },
           .modelsChanged = [this] { m_settingsWindow.onModelsChanged(); },
-          .locked = [this] { return m_lockScreen.isActive(); },
       }
   );
+  m_screenshotService.setTextReader(m_pictureText->client(), [this](PictureTextRead read) {
+    m_pictureText->copyTextResult(std::move(read));
+  });
 }
 
 void Application::initLockScreenAndSession() {
@@ -1380,10 +1382,6 @@ void Application::initNotificationAndOsd() {
   );
   m_osdOverlay.initialize(&m_configService);
   m_toastOverlay.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
-  m_recordingInterface.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
-  if (m_screenRecorder != nullptr) {
-    m_recordingInterface.attach(*m_screenRecorder);
-  }
   m_hoverClickPanel =
       std::make_unique<HoverClickPanel>(m_compositorPlatform, m_wayland, m_configService, m_renderContext);
   m_configService.addReloadCallback([this] { m_hoverClickPanel->sync(); }, "hover-click-panel");
@@ -1393,6 +1391,10 @@ void Application::initNotificationAndOsd() {
       [this](const ShellWaylandConnection::LargeTextRequest& request) { m_largeText->show(request); },
       [this] { m_largeText->end(); }
   );
+  m_recordingInterface.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
+  if (m_screenRecorder != nullptr) {
+    m_recordingInterface.attach(*m_screenRecorder);
+  }
   if (m_shelf) m_shelf->start(m_dirWatcher);
   m_liveActivity.initialize(m_wayland, &m_configService, &m_renderContext);
   m_liveActivity.setClipboard(&m_clipboardService);

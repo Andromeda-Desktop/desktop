@@ -80,10 +80,10 @@ public:
   void setShelf(shelf::Store*, std::function<void()> visibilityChanged);
   void shelfChanged();
   bool visibleOn(wl_output*) const;
-  // How far up from the output's lower end a shown bottom dock reaches, without what other surfaces reserve there.
-  [[nodiscard]] float bottomReach(wl_output* output) const;
   // The room a dock keeps free at the bottom of an output; 0 without one there.
   [[nodiscard]] int reservedBottom(wl_output* output) const;
+  // How far up from the output's lower end a shown bottom dock reaches, without what other surfaces reserve there.
+  [[nodiscard]] float bottomReach(wl_output* output) const;
   void setFileOps(DesktopFileOps* ops, DirectoryWatcher* watcher);
 
 private:

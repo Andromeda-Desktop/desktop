@@ -275,12 +275,12 @@ namespace andromeda {
       m_sessionLock->forgetOutput(output->wlr());
     }
     std::erase_if(m_outputs, [output](const std::unique_ptr<Output>& entry) { return entry.get() == output; });
-    // A still may have waited for the removed screen's theme fade alone.
-    if (m_stillCapture != nullptr && !m_stopping) {
-      m_stillCapture->screenIdle();
-    }
     if (!m_stopping) {
       m_magnifier->outputsChanged();
+      // A still may have waited for the removed screen's theme fade alone.
+      if (m_stillCapture != nullptr) {
+        m_stillCapture->screenIdle();
+      }
     }
     if (m_ipc != nullptr) {
       m_ipc->notifyConfiguredWork();

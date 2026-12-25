@@ -615,9 +615,9 @@ private:
   PrivacyOsd m_privacyOsd;
   OsdOverlay m_osdOverlay;
   ToastOverlay m_toastOverlay;
-  RecordingInterface m_recordingInterface;
   std::unique_ptr<HoverClickPanel> m_hoverClickPanel;
   std::unique_ptr<LargeText> m_largeText;
+  RecordingInterface m_recordingInterface;
   LiveActivityIsland m_liveActivity;
   int m_islandUnreadToken = -1;
   // Read aloud, live captions and voice typing; null without a session bus.

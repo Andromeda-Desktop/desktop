@@ -4,6 +4,7 @@
 #include "capture/capture_overlay_countdown.h"
 #include "capture/capture_session_owner.h"
 #include "capture/markup_client.h"
+#include "capture/screen_text.h"
 #include "capture/still_port.h"
 #include "config/config_types.h"
 
@@ -81,6 +82,8 @@ public:
   void beginFullscreenCapture(RenderContext& renderContext, const OutputOptions& options);
   // The held screens with the capture bar, where what to take is chosen.
   void beginBarCapture(RenderContext& renderContext, const OutputOptions& options);
+  // The held screens with a frame over the text to copy. An open screenshot changes to it.
+  void beginTextCapture(RenderContext& renderContext);
   [[nodiscard]] bool overlayBusy() const noexcept;
 
   void onOutputChange();
@@ -88,8 +91,8 @@ public:
   void prepare() { m_stillPort.prepare(); }
   // A screenshot that waits for its picture or its selection ends without a word.
   void onSessionLocked();
-  // Releases every held screen; the render context must still live.
-  void shutdown() { m_capture.shutdown(); }
+  // Releases every held screen and ends every read; the render context and the text reader must still live.
+  void shutdown();
 
   [[nodiscard]] bool onPointerEvent(const PointerEvent& event);
   [[nodiscard]] bool onKeyboardEvent(const KeyboardEvent& event);
@@ -102,6 +105,8 @@ public:
   void setSoundPlayer(SoundPlayer* soundPlayer);
   // The saved-screenshot notification shows the file in its folder through FileManager1 on this bus.
   void setSessionBus(SessionBus* bus);
+  // Text can be copied from the screen from now on, until shutdown(). `copied` runs with the text that was read.
+  void setTextReader(picture_text::Client& reader, std::function<void(PictureTextRead)> copied);
   // Whether the session is locked: no screenshot starts then.
   void setLockedProbe(std::function<bool()> locked) { m_locked = std::move(locked); }
   // What the shell's dock and bars take of a screen's lower end: the capture bar and the countdown stand above it.
@@ -156,6 +161,7 @@ private:
   [[nodiscard]] capture::BarSettings barSettings(const OutputOptions& options) const;
   void cancelCapture();
   void dropRegionPick();
+  void readHeld(const std::string& output, std::function<void(std::optional<ScreencopyImage>)> done);
   void captureAllOutputs(const OutputOptions& options);
   void captureWindow(std::string identifier, const OutputOptions& options);
   // Opens the picture in the mark-up window; what it gives back goes where `options` says. `options.annotate` is false
@@ -201,6 +207,8 @@ private:
   std::unordered_map<uint32_t, std::filesystem::path> m_savedNotifications;
   // Opens the mark-up window again, by the id of the notification that offers it.
   std::unordered_map<uint32_t, std::function<void()>> m_unfinished;
+  // Before the overlay that shows what it finds. Null when no text can be read.
+  std::unique_ptr<capture::ScreenText> m_text;
   std::unique_ptr<capture::CaptureOverlay> m_overlay;
   // Set while the overlay is pickRegion()'s.
   std::function<void(std::optional<LogicalRect>)> m_regionPick;
