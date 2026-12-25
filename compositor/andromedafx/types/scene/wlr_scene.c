@@ -4565,6 +4565,17 @@ static void render_background(
 
 static void scene_entry_render(struct render_list_entry* entry, const struct render_data* data);
 
+// A window handed to the glass under it, which draws what it can of the window in its own draw.
+struct joined_window {
+  const struct fx_render_texture_options* options;
+  pixman_region32_t drawn; // buffer coordinates
+};
+
+static void scene_entry_render_joined(
+    struct render_list_entry* entry, const struct render_data* data, struct render_list_entry* glass,
+    struct joined_window* window
+);
+
 // Draws what lies under the optimized blur node into the pass target (the cache's sharp buffer) within `region`
 // (buffer coordinates), ignoring what covers it on screen. The blur reads past its clip by the kernel reach; on the
 // frame those pixels can hold windows, cards or an older frame, and the cache would keep them.
@@ -4797,6 +4808,15 @@ static void declared_opaque_region(
 }
 
 static void scene_entry_render(struct render_list_entry* entry, const struct render_data* data) {
+  scene_entry_render_joined(entry, data, NULL, NULL);
+}
+
+// `glass`: the glass right under this window (glass_joins_window), drawn here first. `window`: the window over this
+// glass.
+static void scene_entry_render_joined(
+    struct render_list_entry* entry, const struct render_data* data, struct render_list_entry* glass,
+    struct joined_window* window
+) {
   struct wlr_scene_node* node = entry->node;
   // Backdrop effects are not part of a window's shadow caster. Shadows are
   // also excluded, preventing a shadow from recursively casting another one.
@@ -5005,6 +5025,9 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
 
     struct wlr_texture* texture = scene_buffer_get_texture(scene_buffer, data->output->output->renderer);
     if (texture == NULL) {
+      if (glass != NULL) {
+        scene_entry_render(glass, data);
+      }
       fx_pass->animation_failed = true;
       scene_output_damage(data->output, &render_region);
       break;
@@ -5230,20 +5253,27 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
     }
     // A client may leave translucent texels in the area it declares opaque: Chrome's own tiles miss each other by part
     // of a pixel at a fractional scale. Its word counts, or what lies under the window shows there as a line.
+    pixman_region32_t declared;
+    pixman_region32_init(&declared);
     if (!scene_buffer->buffer_is_opaque && !scene_buffer->over_black) {
-      pixman_region32_t declared;
-      pixman_region32_init(&declared);
       declared_opaque_region(node, x, y, data, &declared);
       pixman_region32_intersect(&declared, &declared, &render_region);
-      if (pixman_region32_not_empty(&declared)) {
-        struct fx_render_texture_options solid = tex_options;
-        solid.base.clip = &declared;
-        solid.ignore_alpha = true;
-        fx_render_pass_add_texture(fx_pass, &solid);
-        pixman_region32_subtract(&render_region, &render_region, &declared);
-      }
-      pixman_region32_fini(&declared);
+      pixman_region32_subtract(&render_region, &render_region, &declared);
     }
+    if (glass != NULL) {
+      struct joined_window joined = {.options = &tex_options};
+      pixman_region32_init(&joined.drawn);
+      scene_entry_render_joined(glass, data, NULL, &joined);
+      pixman_region32_subtract(&render_region, &render_region, &joined.drawn);
+      pixman_region32_fini(&joined.drawn);
+    }
+    if (pixman_region32_not_empty(&declared)) {
+      struct fx_render_texture_options solid = tex_options;
+      solid.base.clip = &declared;
+      solid.ignore_alpha = true;
+      fx_render_pass_add_texture(fx_pass, &solid);
+    }
+    pixman_region32_fini(&declared);
     if (data->planes != NULL && entry == data->planes->window) {
       pixman_region32_t punch;
       pixman_region32_init(&punch);
@@ -5539,6 +5569,8 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
         .liquid_rotation = blur->liquid_exact.width > 0.0 ? rotation_to_render(blur->liquid_rotation, data) : 0.0f,
         .flare_across = blur->flare_across,
         .liquid_scale = data->scale * blur->content_scale,
+        .content = window != NULL ? window->options : NULL,
+        .content_drawn = window != NULL ? &window->drawn : NULL,
     };
     if (blur->glass.on) {
       blur_options.liquid = blur_options.rim = blur_options.lens = blur_options.tint_mix[3] = 0.0f;
@@ -6021,11 +6053,48 @@ static int begin_shared_blur_run(
   return shared ? end : -1;
 }
 
+// Whether the entry drawn after the glass entries[i] is a window that one draw can make with it: the glass then draws
+// from the window's entry. Glass over live content is a chain of its own passes and stays apart.
+static bool glass_joins_window(
+    struct render_list_entry* entries, int i, int low, struct wlr_scene_node* stop, const struct render_data* data
+) {
+  if (i <= low
+      || entries[i].node->type != WLR_SCENE_NODE_BLUR
+      || entries[i - 1].node->type != WLR_SCENE_NODE_BUFFER
+      || data->shadow_capture
+      || data->fade_base != NULL
+      || data->faded_entry != NULL
+      || (data->planes != NULL
+          && (&entries[i - 1] == data->planes->window || &entries[i - 1] == data->planes->primary))) {
+    return false;
+  }
+  struct wlr_scene_blur* glass = wlr_scene_blur_from_node(entries[i].node);
+  struct wlr_scene_buffer* window = wlr_scene_buffer_from_node(entries[i - 1].node);
+  if (!blur_samples_cache(glass)
+      || glass->glass.on
+      || glass->probe_only
+      || glass->fade_from_source
+      || window->is_single_pixel_buffer
+      || window->has_perspective
+      || excluded_from_backdrop(entries[i - 1].node, data->backdrop_group)
+      || excluded_from_backdrop(entries[i - 1].node, data->workspace_group)
+      || outer_animation(entries[i - 1].node, stop, fx_get_render_pass(data->render_pass)->buffer->renderer) != NULL) {
+    return false;
+  }
+  pixman_region32_t region;
+  pixman_region32_init(&region);
+  entry_render_region(&entries[i - 1], data, &region);
+  const bool draws = pixman_region32_not_empty(&region);
+  pixman_region32_fini(&region);
+  return draws;
+}
+
 static void render_animated_range(
     struct render_list_entry* entries, int high, int low, struct wlr_scene_node* stop, const struct render_data* data
 ) {
   struct fx_gles_render_pass* pass = fx_get_render_pass(data->render_pass);
   int shared_end = -1;
+  struct render_list_entry* glass = NULL;
   for (int i = high; i >= low;) {
     if (excluded_from_backdrop(entries[i].node, data->backdrop_group)
         || excluded_from_backdrop(entries[i].node, data->workspace_group)) {
@@ -6037,9 +6106,15 @@ static void render_animated_range(
       if (shared_end < 0) {
         shared_end = begin_shared_blur_run(entries, i, low, stop, data);
       }
-      if (entries[i].node->type != WLR_SCENE_NODE_SHADOW || !render_animation_shadow(&entries[i], data)) {
-        scene_entry_render(&entries[i], data);
+      if (shared_end < 0 && glass_joins_window(entries, i, low, stop, data)) {
+        glass = &entries[i];
+        i--;
+        continue;
       }
+      if (entries[i].node->type != WLR_SCENE_NODE_SHADOW || !render_animation_shadow(&entries[i], data)) {
+        scene_entry_render_joined(&entries[i], data, glass, NULL);
+      }
+      glass = NULL;
       if (i == shared_end) {
         fx_render_pass_end_shared_blur(pass);
         shared_end = -1;
