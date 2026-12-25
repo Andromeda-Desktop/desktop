@@ -406,6 +406,16 @@ namespace term {
       m_findBar->setVisible(m_findOpen);
       m_findBar->setParticipatesInLayout(m_findOpen);
       slot->addChild(std::move(bar));
+      slot->addChild(ui::button({.out = &m_backToPanes, .text = std::string(), .glyph = std::string("arrows-minimize"),
+                                 .fontSize = Tokens::typeFootnote.size * s, .glyphSize = Tokens::sizeSymbolInline * s,
+                                 .variant = ButtonVariant::Secondary, .paddingV = 0.0F, .paddingH = Tokens::spaceP12 * s,
+                                 .gap = Tokens::spaceP8 * s, .radius = button / 2.0F, .height = button, .visible = false,
+                                 .onClick = [this] {
+                                   DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
+                                     if (!alive.expired()) toggleFullPane();
+                                   });
+                                 }}));
+      syncBackToPanes();
       auto agentBar = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .flexGrow = 1.0F});
       m_agentBar = agentBar.get();
       fillAgentBar();
@@ -415,10 +425,11 @@ namespace term {
       return slot;
     });
     m_window.setHeaderAccessoryWidths([this](Renderer& renderer) {
-      const float floor = m_agentBar->measure(renderer, {}).width;
+      const float back = m_backToPanes != nullptr && m_backToPanes->visible() ? m_backToPanes->measure(renderer, {}).width : 0.0F;
+      const float floor = m_agentBar->measure(renderer, {}).width + back;
       return AppWindow::HeaderAccessoryWidths{
           .floor = floor,
-          .keep = m_agentBar->children().empty() ? floor : AgentView::bandKeep(*m_agentBar->children().front(), renderer)};
+          .keep = m_agentBar->children().empty() ? floor : back + AgentView::bandKeep(*m_agentBar->children().front(), renderer)};
     });
     m_window.setFirstKeyHandler([this](const KeyboardEvent& event) {
       constexpr std::uint32_t kEscape = 0xff1b;
@@ -519,7 +530,7 @@ namespace term {
             },
         .bellRang =
             [this, id] {
-              if (std::ranges::contains(m_sessions.visible(), id)) {
+              if (std::ranges::contains(visiblePanes(), id)) {
                 m_window.pulseScene(AppWindow::ScenePulse::Bell);
               }
               if (const Toplevel* top = m_window.surface(); top != nullptr && !top->state().activated) {
@@ -563,7 +574,7 @@ namespace term {
         .notify =
             [this, id](const Notice& notice, std::function<void(const std::string&, int)> clicked,
                        std::function<void()> closed) {
-              if (notice.when == Notice::When::Invisible && m_active && std::ranges::contains(m_sessions.visible(), id)) {
+              if (notice.when == Notice::When::Invisible && m_active && std::ranges::contains(visiblePanes(), id)) {
                 return;
               }
               m_notifier.notify(
@@ -604,7 +615,7 @@ namespace term {
             [this, id](const std::string& path) {
               const SessionInfo* info = m_sessions.find(id);
               // The first cwd of a new session is no change.
-              if (info != nullptr && !info->cwd.empty() && std::ranges::contains(m_sessions.visible(), id)) {
+              if (info != nullptr && !info->cwd.empty() && std::ranges::contains(visiblePanes(), id)) {
                 m_window.pulseScene(AppWindow::ScenePulse::Cwd);
               }
               const std::string shown = shownPath(path);
@@ -620,7 +631,7 @@ namespace term {
               } else {
                 m_remoteSessions.erase(id);
               }
-              if (moved && std::ranges::contains(m_sessions.visible(), id)) {
+              if (moved && std::ranges::contains(visiblePanes(), id)) {
                 m_window.pulseScene(AppWindow::ScenePulse::Host);
               }
               const SessionInfo* info = m_sessions.find(id);
@@ -1003,7 +1014,7 @@ namespace term {
   }
 
   void TerminalWindow::updateSceneState() {
-    const std::vector<std::uint64_t> visible = m_sessions.visible();
+    const std::vector<std::uint64_t> visible = visiblePanes();
     const bool secret = std::ranges::any_of(visible, [this](std::uint64_t id) { return m_secretSessions.contains(id); });
     m_window.setSceneSecret(secret);
     const bool secure = m_secureEntry || secret;
@@ -1033,7 +1044,7 @@ namespace term {
       return;
     }
     if (const auto* end = std::get_if<session_event::CommandEnd>(&event);
-        end != nullptr && end->exitCode && std::ranges::contains(m_sessions.visible(), end->id)) {
+        end != nullptr && end->exitCode && std::ranges::contains(visiblePanes(), end->id)) {
       m_window.pulseScene(*end->exitCode == 0 ? AppWindow::ScenePulse::Success : AppWindow::ScenePulse::Failure);
     }
     if (const auto* close = std::get_if<session_event::Close>(&event)) {
@@ -1094,15 +1105,72 @@ namespace term {
         m_rowList->removeAnimated(row, [this] { m_window.input().forgetDetached(); });
       }
     }
-    if (m_sessions.shown() != before || m_sessions.visible() != m_builtPanes) {
+    if (const auto shown = m_sessions.shown()) {
+      dropFullPane(*shown);
+    }
+    if (m_sessions.shown() != before || visiblePanes() != m_builtPanes) {
       show(*m_sessions.shown());
     }
     refreshRows();
     m_window.invalidate();
   }
 
+  std::vector<std::uint64_t> TerminalWindow::visiblePanes() const {
+    const auto shown = m_sessions.shown();
+    return m_full && shown == m_full->pane ? std::vector{*shown} : m_sessions.visible();
+  }
+
+  bool TerminalWindow::toggleFullPane() {
+    const auto shown = m_sessions.shown();
+    const auto* split = shown ? m_sessions.splitOf(*shown) : nullptr;
+    if (split == nullptr) {
+      return false;
+    }
+    if (m_full && m_full->pane == *shown) {
+      m_full.reset();
+    } else {
+      m_full = FullPane{.pane = *shown, .split = *split};
+    }
+    show(*shown);
+    focusGrid();
+    return true;
+  }
+
+  std::string TerminalWindow::fullPaneLabel(std::uint64_t id) const {
+    const auto* split = m_full && m_full->pane == id && m_sessions.shown() == id ? m_sessions.splitOf(id) : nullptr;
+    return split != nullptr ? i18n::tr("terminal.session.back-to-panes", "count", split->size())
+                            : i18n::tr("terminal.session.full-pane");
+  }
+
+  // Its split is gone or has a new pane, or another pane of it is asked for: the split shows again.
+  void TerminalWindow::dropFullPane(std::uint64_t shown) {
+    if (!m_full) {
+      return;
+    }
+    const auto* split = m_sessions.splitOf(m_full->pane);
+    if (split == nullptr || (shown != m_full->pane && std::ranges::contains(*split, shown))
+        || !std::ranges::all_of(*split, [&](std::uint64_t pane) { return std::ranges::contains(m_full->split, pane); })) {
+      m_full.reset();
+    }
+  }
+
+  void TerminalWindow::syncBackToPanes() {
+    if (m_backToPanes == nullptr) {
+      return;
+    }
+    const auto shown = m_sessions.shown();
+    const auto* split = m_full && shown == m_full->pane ? m_sessions.splitOf(*shown) : nullptr;
+    m_backToPanes->setVisible(split != nullptr);
+    m_backToPanes->setParticipatesInLayout(split != nullptr);
+    if (split != nullptr) {
+      m_backToPanes->setText(i18n::tr("terminal.session.back-to-panes", "count", split->size()));
+    }
+  }
+
   void TerminalWindow::show(std::uint64_t id) {
-    const std::vector<std::uint64_t> panes = m_sessions.visible();
+    dropFullPane(id);
+    syncBackToPanes();
+    const std::vector<std::uint64_t> panes = visiblePanes();
     const bool rebuild = panes != m_builtPanes;
     if (m_findOpen && (rebuild || (m_split.split() && m_split.focusedPane() != id))) {
       closeFind();
@@ -1156,8 +1224,9 @@ namespace term {
     m_window.setMainFill(view->surface());
     m_window.setSceneContentBacked(dynamic_cast<TerminalView*>(view) != nullptr);
     // Before the window's frame follows (a rebuild is pending), the shown session fills the slot alone.
-    const auto panes = m_sessions.visible();
+    const auto panes = visiblePanes();
     const bool cards = panes.size() > 1 && m_window.contentCards();
+    kLog.debug("shows {} of {} panes", cards ? panes.size() : 1, m_sessions.visible().size());
     m_builtPanes = cards ? panes : std::vector<std::uint64_t>{*m_sessions.shown()};
     m_split.fill(renderer, m_contentSlot, m_contentWidth, m_contentHeight, panes, *m_sessions.shown(), cards);
     if (cards) {
@@ -1265,6 +1334,7 @@ namespace term {
       case Action::Find: openFind(); return true;
       case Action::CommandPalette: openPalette(); return true;
       case Action::BrowseFiles: openBrowse(); return true;
+      case Action::FullPane: return toggleFullPane();
       case Action::ToggleSidebar: m_window.toggleSidebar(); return true;
       case Action::PreviousWorkspace:
       case Action::NextWorkspace: {
@@ -1467,6 +1537,7 @@ namespace term {
                                               entry(Action::SplitRight, i18n::tr("terminal.menu.split-right"), roomy), entry(Action::SplitDown, i18n::tr("terminal.menu.split-down"), roomy),
                                               entry(Action::SplitLeft, i18n::tr("terminal.menu.split-left"), roomy), entry(Action::SplitUp, i18n::tr("terminal.menu.split-up"), roomy),
                                               entry(Action::RotateSplit, i18n::tr("terminal.menu.rotate-split"), split != nullptr),
+                                              entry(Action::FullPane, fullPaneLabel(id), split != nullptr),
                                               {.separator = true}, entry(Action::Find, i18n::tr("terminal.find.title")),
                                               entry(Action::OpenLinks, i18n::tr("terminal.menu.open-links")),
                                               entry(Action::ClearScrollback, i18n::tr("terminal.menu.clear-scrollback")),
@@ -1505,7 +1576,7 @@ namespace term {
   void TerminalWindow::openRowMenu(std::uint64_t id, float sceneX, float sceneY) {
     const Keybindings& keys = m_settings.settings().keys;
     enum : std::int32_t {
-      kSplit = 1, kLeave, kRename, kDuplicate, kMoveToWindow, kShowScrollback, kSaveScrollback, kSecureEntry, kCloseOthers, kClose,
+      kSplit = 1, kLeave, kRename, kDuplicate, kMoveToWindow, kShowScrollback, kSaveScrollback, kSecureEntry, kCloseOthers, kClose, kFull,
       kMoveTo = 100 // + index into the other windows
     };
     const bool others = m_sessions.sessions().size() > 1;
@@ -1513,6 +1584,9 @@ namespace term {
     const bool canSplit = canJoinShown(id);
     std::vector<ContextMenuControlEntry> entries{{.id = kSplit, .label = i18n::tr("terminal.session.split-with-current"), .enabled = canSplit}};
     if (member) {
+      entries.push_back({.id = kFull,
+                         .label = fullPaneLabel(id),
+                         .shortcut = keys.label(Action::FullPane)});
       entries.push_back({.id = kLeave, .label = i18n::tr("terminal.session.leave-split")});
     }
     entries.push_back({.id = kRename, .label = i18n::tr("terminal.session.rename")});
@@ -1545,6 +1619,10 @@ namespace term {
                                }
                                switch (item) {
                                case kSplit: joinShown(id); break;
+                               case kFull:
+                                 apply(session_event::Show{id});
+                                 toggleFullPane();
+                                 break;
                                case kLeave: apply(session_event::Leave{id}); break;
                                case kRename: renameSession(id); break;
                                case kDuplicate: duplicateSession(id); break;
@@ -2093,7 +2171,7 @@ fi)", {path, prompt})});
     } else if (const auto* running = std::get_if<CommandRunning>(&session.command)) {
       // A quiet program (an editor, a pager, a sleep) is not loading work: no spinner and no frames (rulebook P21).
       // A shown session's grid already shows its output, so only sessions off screen spin.
-      data.spinning = running->output == CommandOutput::Active && !std::ranges::contains(m_sessions.visible(), session.id);
+      data.spinning = running->output == CommandOutput::Active && !std::ranges::contains(visiblePanes(), session.id);
       data.symbol = data.spinning ? "" : "player-play";
       data.status = withCommand("running", running->command);
     } else if (const auto* finished = std::get_if<CommandFinished>(&session.command)) {
@@ -2864,7 +2942,25 @@ fi)", {path, prompt})});
                 Node::absolutePosition(menu, x, y);
                 openRowMenu(id, x, y + menu->height());
               });
-              return SplitView::Caption{.lead = std::move(row), .trail = std::move(button)};
+              auto trail = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s});
+              trail->addChild(ui::button({.glyph = std::string("arrows-maximize"),
+                                          .glyphSize = Tokens::spaceP12 * s,
+                                          .customPalette = ghost,
+                                          .tooltip = std::string(i18n::tr("terminal.session.full-pane")),
+                                          .radius = Tokens::spaceP24 * s / 2.0F,
+                                          .width = Tokens::spaceP24 * s,
+                                          .height = Tokens::spaceP24 * s,
+                                          .onClick = [this, id] {
+                                            // The cards, this button's among them, go with the change.
+                                            DeferredCall::callLater([this, id, alive = std::weak_ptr<bool>(m_alive)] {
+                                              if (!alive.expired()) {
+                                                apply(session_event::Show{id});
+                                                toggleFullPane();
+                                              }
+                                            });
+                                          }}));
+              trail->addChild(std::move(button));
+              return SplitView::Caption{.lead = std::move(row), .trail = std::move(trail)};
             },
         .surface =
             [this](std::uint64_t id) {
@@ -3251,7 +3347,8 @@ fi)", {path, prompt})});
 
   bool TerminalWindow::focusPane(float dx, float dy) {
     if (!m_split.split()) {
-      return false;
+      // The pane that fills the window makes room first: the next press goes to its neighbour.
+      return visiblePanes() != m_sessions.visible() && toggleFullPane();
     }
     if (const auto best = m_split.paneInDirection(dx, dy)) {
       apply(session_event::Show{*best});
