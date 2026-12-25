@@ -56,6 +56,9 @@ public:
   // Returns false if the surface could not be made current (e.g. teardown);
   // best-effort callers may ignore it, render paths must skip the frame.
   bool makeCurrent(RenderTarget& target);
+  // For uploads outside a frame: binding a window's target instead gives the window new graphics buffers. Before GL is
+  // attached there is nothing to upload to, and a pending attach waits.
+  void makeCurrentIfGlReady();
   // See RenderBackend::readPixels.
   bool readPixels(RenderTarget& target, std::span<std::uint8_t> rgba);
   // See RenderBackend::finishedOffscreenTexture.
@@ -97,8 +100,6 @@ public:
   void forgetLastTarget();
 
 private:
-  // Text setters free glyph textures only once GL is attached; before that none exist, and a pending attach waits.
-  void makeCurrentIfGlReady();
   friend class ScaledRenderer;
 
   // Scale-parameterized measurement/text ops. ScaledRenderer forwards here with

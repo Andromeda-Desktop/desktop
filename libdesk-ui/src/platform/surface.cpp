@@ -1604,8 +1604,6 @@ void Surface::releaseSuspendedBuffers() {
   }
 }
 
-bool Surface::restoreSuspendedTarget() { return m_parked && ensureRenderTargetReady(); }
-
 bool Surface::ensureRenderTargetReady() {
   if (m_renderContext == nullptr) {
     return true;
