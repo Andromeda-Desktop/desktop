@@ -336,6 +336,7 @@ namespace andromeda {
     static int onFrameRetryTimer(void* data);
     // After a submit: the frame that something asked for while it was in flight.
     void submitEnded(bool dirty);
+    [[nodiscard]] bool tickDue() const;
     static int onTickTimer(void* data);
     static void onTickIdle(void* data);
     static int onBackdropTimer(void* data);

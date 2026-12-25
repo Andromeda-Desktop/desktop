@@ -2574,17 +2574,21 @@ namespace andromeda {
     }
   }
 
+  // A page flip, an idle frame or the retry after a failed commit brings the next frame event by itself.
+  bool Output::tickDue() const {
+    return m_output->enabled
+        && !m_output->frame_pending
+        && m_output->idle_frame == nullptr
+        && !m_frameRetryArmed
+        && outputFrameAllowed(m_server->stopping(), m_server->session());
+  }
+
   void Output::requestTick() {
     if (m_frameState != FrameState::Idle) {
       m_tickWanted = true;
       return;
     }
-    // A page flip or an idle frame brings the next frame event by itself.
-    if (!m_output->enabled
-        || m_output->frame_pending
-        || m_output->idle_frame != nullptr
-        || m_tickArmed
-        || !outputFrameAllowed(m_server->stopping(), m_server->session())) {
+    if (m_tickArmed || !tickDue()) {
       return;
     }
     timespec now{};
@@ -2620,7 +2624,7 @@ namespace andromeda {
     self->m_tickArmed = false;
     if (self->m_frameState != FrameState::Idle) {
       self->m_tickWanted = true;
-    } else if (!self->m_output->frame_pending) {
+    } else if (self->tickDue()) {
       wlr_output_send_frame(self->m_output);
     }
     return 0;
