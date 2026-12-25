@@ -40,7 +40,7 @@ layer() {
 
 # still <number>: takes a still, ends it, and prints the "<blue> <white>" pixels of the bar's strip in its picture.
 still() {
-  printf 'still\n' >&"$control"
+  printf 'still shm\n' >&"$control"
   await_lines "$DIR/still.log" "still $1 done" 1 > /dev/null || fail "no still: $(cat "$DIR/still.log")"
   printf 'destroy\n' >&"$control"
   "$ANDROMEDA_PIXEL_PROBE" "$DIR/frame-HEADLESS-1.png" count 'b > 0.5 && r < 0.3' 'r > 0.95 && g > 0.95 && b > 0.95' \

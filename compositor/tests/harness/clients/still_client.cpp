@@ -533,13 +533,16 @@ int main() {
   wl_registry* registry = wl_display_get_registry(state.display);
   wl_registry_add_listener(registry, &kRegistryListener, nullptr);
   wl_display_roundtrip(state.display);
-  if (state.compositor == nullptr || state.shm == nullptr || state.shell == nullptr || state.layerShell == nullptr
-      || state.dmabuf == nullptr) {
+  if (state.compositor == nullptr || state.shm == nullptr || state.shell == nullptr || state.layerShell == nullptr) {
     std::println("error missing global");
     return 1;
   }
-  zwp_linux_dmabuf_feedback_v1* feedback = zwp_linux_dmabuf_v1_get_default_feedback(state.dmabuf);
-  zwp_linux_dmabuf_feedback_v1_add_listener(feedback, &kFeedbackListener, nullptr);
+  // A session without a DRM device has no dmabufs to import: only `still shm` works there.
+  zwp_linux_dmabuf_feedback_v1* feedback =
+      state.dmabuf != nullptr ? zwp_linux_dmabuf_v1_get_default_feedback(state.dmabuf) : nullptr;
+  if (feedback != nullptr) {
+    zwp_linux_dmabuf_feedback_v1_add_listener(feedback, &kFeedbackListener, nullptr);
+  }
   wl_display_roundtrip(state.display);
   std::println("ready");
 
