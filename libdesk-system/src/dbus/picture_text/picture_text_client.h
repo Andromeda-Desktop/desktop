@@ -78,6 +78,8 @@ namespace picture_text {
     virtual void focus(ReadId id, const Area& area) = 0;
     // Ends the read: none of its callbacks run afterwards.
     virtual void stop(ReadId id) = 0;
+    // Reads nothing more; `ended` still runs, with what is missing so far.
+    virtual void finish(ReadId id) = 0;
 
     virtual void models(Models done) = 0;
     virtual void download(const std::string& name, std::function<void(std::optional<Error>)> done) = 0;

@@ -34,12 +34,24 @@ namespace picture_text {
     std::string text; // empty: not read yet, or nothing readable there
     std::vector<Word> words;
     double confidence = 0.0;
+    bool read = false; // the text is final, also when it is empty
     bool operator==(const Line&) const = default;
+  };
+
+  // Pixels of the picture; right and bottom are outside.
+  struct Box {
+    float left = 0.0F;
+    float top = 0.0F;
+    float right = 0.0F;
+    float bottom = 0.0F;
+    bool operator==(const Box&) const = default;
   };
 
   // Lines in reading order as one text: columns of one row by a tab, blocks by an empty line, lines of a block by a
   // line break, or without `keepBreaks` by a space (a hyphen at a line's end joins the word).
   [[nodiscard]] std::string joined(std::span<const Line> lines, bool keepBreaks);
+  // How many lines a reader sees: joined() puts the columns of one row on one line.
+  [[nodiscard]] std::size_t rows(std::span<const Quad> lines);
 
   // A word of `lines`, by index.
   struct Position {
@@ -64,5 +76,24 @@ namespace picture_text {
   // One outline for each line the range touches.
   [[nodiscard]] std::vector<Quad> outlines(std::span<const Line> lines, const Range& range);
   [[nodiscard]] std::string textOf(std::span<const Line> lines, const Range& range, bool keepBreaks);
+
+  // The box of an outline before it is turned around its middle, `scale` times as large.
+  struct Turned {
+    float x = 0.0F;
+    float y = 0.0F;
+    float width = 0.0F;
+    float height = 0.0F;
+    float radians = 0.0F;
+  };
+  [[nodiscard]] Turned turned(const Quad& quad, float scale);
+
+  // Whether the outline has a part in the box.
+  [[nodiscard]] bool touches(const Quad& quad, const Box& box);
+  // The outline along the text as far as its middle line runs through the box.
+  [[nodiscard]] std::optional<Quad> cut(const Quad& quad, const Box& box);
+  // The lines with a word whose middle is in the box, each cut to those words.
+  [[nodiscard]] std::vector<Line> within(std::span<const Line> lines, const Box& box);
+  // The block of the line under the point.
+  [[nodiscard]] std::optional<std::uint32_t> blockAt(std::span<const Line> lines, Point point);
 
 } // namespace picture_text

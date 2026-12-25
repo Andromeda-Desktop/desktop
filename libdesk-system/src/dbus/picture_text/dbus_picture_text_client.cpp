@@ -301,6 +301,9 @@ namespace picture_text {
       if (read->second.focus) {
         sendFocus(*result, *read->second.focus);
       }
+      if (read->second.finish) {
+        sendStop(*result);
+      }
       for (const Early& signal : early) {
         if (alive.expired()) {
           return;
@@ -347,6 +350,7 @@ namespace picture_text {
       place->text = std::move(line.text);
       place->words = std::move(line.words);
       place->confidence = line.confidence;
+      place->read = true;
     }
     changed(read->second);
   }
@@ -436,6 +440,18 @@ namespace picture_text {
       sendStop(*read.mapped().service);
     }
     releaseWhenIdle();
+  }
+
+  void DbusClient::finish(ReadId id) {
+    const auto read = m_reads.find(id);
+    if (read == m_reads.end()) {
+      return;
+    }
+    if (read->second.service) {
+      sendStop(*read->second.service);
+    } else {
+      read->second.finish = true;
+    }
   }
 
   void DbusClient::models(Models done) {
