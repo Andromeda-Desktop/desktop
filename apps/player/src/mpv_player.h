@@ -4,7 +4,9 @@
 #include "core/poll_source.h"
 #include "core/sys/sys.h"
 #include "transport_progress.h"
+#include "video_scaling.h"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <span>
@@ -147,6 +149,8 @@ public:
   void setOutput(const std::string& id);
   // The lowest the bottom of a subtitle may sit, in percent of the video area's height from its top.
   void setSubtitleCeiling(int percent = 150);
+  // The pixels the video is drawn into: mpv resizes the picture with the cheapest filter that keeps its detail there.
+  void setViewSize(int width, int height);
   // A paused, local-only software frame on a worker, independent of the playing handle.
   [[nodiscard]] static std::vector<std::uint8_t> preview(const std::string& path, int second, int width, int height);
 
@@ -189,6 +193,13 @@ private:
   double m_captionBase = -1.0;
   double m_captionMargin = 0.0; // sub-margin-y: mpv's gap under a text subtitle, in 1/720 of the window height
   double m_captionRequested = -1.0;
+  void updateScaling();
+  bool m_ownScaling = true; // false when ANDROMEDA_PLAYER_MPV_OPTIONS names a filter or places the picture
+  VideoShape m_shape;
+  VideoScaling m_scaling = VideoScaling::Standard;
+  int m_viewWidth = 0;
+  int m_viewHeight = 0;
+  std::array<std::string, 6> m_standardScaling; // mpv's own values, in the order of kScalingOptions
   void checkSound();
   bool m_soundRetry = false; // Play waits for the output it asked for
   LatestRequest m_seekRequest;
