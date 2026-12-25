@@ -195,6 +195,13 @@ public:
   // the password-manager hint (x-kde-passwordManagerHint = "secret"). For one-time codes and the like.
   bool copySecretText(std::string text);
   bool copyImagePng(std::vector<std::uint8_t> png);
+  // Takes the selection for a PNG that is still being encoded: a paste waits for fillImageOffer(). Nothing when the
+  // selection cannot be set.
+  [[nodiscard]] std::optional<std::uint64_t> offerImagePng();
+  // Both do nothing once another copy has replaced the offer.
+  void fillImageOffer(std::uint64_t offer, std::shared_ptr<const std::vector<std::uint8_t>> png);
+  // Ends an offer that gets no picture: waiting pastes read nothing and the selection is dropped.
+  void endImageOffer(std::uint64_t offer);
   bool copyEntry(const ClipboardEntry& entry);
   bool promoteEntry(std::size_t index);
   bool setEntryPinned(std::size_t index, bool pinned);
@@ -237,7 +244,11 @@ private:
   struct OutgoingSource {
     void* source = nullptr;
     std::vector<std::string> mimeTypes;
+    // Null while an image offer waits for its picture.
     std::shared_ptr<const std::vector<std::uint8_t>> data;
+    // The id of an image offer, else 0, and the pastes that wait for it.
+    std::uint64_t imageOffer = 0;
+    std::vector<int> waiting = {};
   };
 
   // The payload of the current selection, kept so it can be re-offered when its
@@ -347,6 +358,9 @@ private:
   [[nodiscard]] static std::string previewText(std::string_view mimeType, std::span<const std::uint8_t> data);
   bool copyData(std::vector<std::string> mimeTypes, std::vector<std::uint8_t> data);
   bool copyData(std::vector<std::string> mimeTypes, std::shared_ptr<const std::vector<std::uint8_t>> data);
+  // A new data source that offers `mimeTypes`, listed in m_outgoingSources and set as the selection; null on failure.
+  OutgoingSource* setSource(std::vector<std::string> mimeTypes);
+  static void closeWaiting(OutgoingSource& outgoing);
   bool queueOutgoingWrite(void* source, int fd, std::shared_ptr<const std::vector<std::uint8_t>> data);
   void dispatchWriteEvents(int fd, std::uint64_t generation, short revents);
   void drainOutgoingWrite(std::size_t index);
@@ -361,6 +375,7 @@ private:
   std::vector<OfferState> m_offers;
   void* m_selectionOffer = nullptr;
   std::uint64_t m_nextPollGeneration = 1;
+  std::uint64_t m_lastImageOffer = 0;
   ActiveRead m_activeRead;
   std::vector<OutgoingSource> m_outgoingSources;
   std::vector<ActiveWrite> m_activeWrites;

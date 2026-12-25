@@ -2480,10 +2480,6 @@
           "description": "Vzor strftime bez přípony (.png se přidá automaticky); použijte %s pro unixový čas",
           "label": "Vzor názvu souboru"
         },
-        "screenshot-freeze-screen": {
-          "description": "Zachytit plochu před výběrem oblasti, aby se pohybující obsah nehýbal",
-          "label": "Zmrazit obrazovku"
-        },
         "screenshot-pipe-command": {
           "label": "Příkaz roury",
           "placeholder": "swappy -f -"

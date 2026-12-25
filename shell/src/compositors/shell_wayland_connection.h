@@ -92,11 +92,10 @@ public:
   // older compositor.
   bool peekWindow(const std::string& identifier);
   void endPeek();
-  // dsk_shell_v1 version 15: holds every screen and hands over its picture, `pointer` with the cursor. Null on an older
-  // compositor.
-  std::unique_ptr<StillRequest> captureStill(
-      capture_session::SessionId session, bool pointer, StillRequest::Callback onResult
-  );
+  // dsk_shell_v1 version 15: holds every screen and hands over its picture, `pointer` with the cursor, as shared memory
+  // when `sharedMemory` and else as dmabufs. Null on an older compositor.
+  std::unique_ptr<StillRequest>
+  captureStill(capture_session::SessionId session, bool pointer, bool sharedMemory, StillRequest::Callback onResult);
   void setFrameFrozenCallback(std::function<void(std::uint32_t serial)> callback);
   struct ShelfDrag {
     std::uint32_t id = 0;
@@ -175,6 +174,7 @@ public:
   extWindowsForApp(const std::string& idLower, const std::string& wmClassLower) const;
   [[nodiscard]] std::vector<ToplevelInfo> extWindowsWithoutAppId() const;
   [[nodiscard]] ext_foreign_toplevel_handle_v1* extHandleForIdentifier(std::string_view identifier) const;
+  [[nodiscard]] std::string identifierForExtHandle(ext_foreign_toplevel_handle_v1* handle) const;
   [[nodiscard]] bool containsWlrToplevelHandle(zwlr_foreign_toplevel_handle_v1* handle) const;
   template <typename Fn> void visitExtToplevelHandles(Fn&& fn) const {
     m_extForeignToplevels.visitExtHandles(std::forward<Fn>(fn));

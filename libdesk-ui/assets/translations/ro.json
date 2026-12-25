@@ -3493,10 +3493,6 @@
           "description": "Formatul fișierului pentru capturile de ecran salvate; copiile în clipboard și comenzile pipe primesc întotdeauna PNG",
           "label": "Formatul fișierului"
         },
-        "screenshot-freeze-screen": {
-          "description": "Capturează desktopul înainte de selectarea regiunii, astfel încât conținutul în mișcare să rămână nemișcat",
-          "label": "Îngheață ecranul"
-        },
         "screenshot-output": {
           "description": "Acțiunile aplicate după captură sau când alegi Gata în editorul de adnotări."
         },

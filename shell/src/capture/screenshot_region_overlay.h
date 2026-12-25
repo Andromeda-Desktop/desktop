@@ -1,10 +1,11 @@
 #pragma once
 
+#include "capture/screencopy_capture.h"
 #include "core/input/cursor_shape.h"
-#include "capture/screenshot_image.h"
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -45,17 +46,16 @@ namespace capture {
     void setCompleteCallback(CompleteCallback callback);
     void setFailureCallback(FailureCallback callback);
     void setConfirmKeybindLabels(std::string copyLabel, std::string saveLabel, std::string cancelLabel);
-    void setFrozenScreenshots(std::vector<FrozenScreenshot> screenshots);
     void setRegionModifier(ScreenshotRegionModifier modifier);
     void setSelectionBorderWidth(float width);
     void setDimOpacity(float opacity);
     void setShowRegionHint(bool show);
     void setShowRegionDimensions(bool show);
-    [[nodiscard]] std::vector<FrozenScreenshot> takeFrozenScreenshots();
     void begin(
-        bool freezeScreen, bool fullscreenPick = false, bool confirmRegion = false,
-        std::optional<LogicalRect> initialRegion = std::nullopt
+        bool fullscreenPick = false, bool confirmRegion = false, std::optional<LogicalRect> initialRegion = std::nullopt
     );
+    // The surfaces on the screens while the overlay is up.
+    [[nodiscard]] std::vector<wl_surface*> surfaces() const;
     void cancel();
     void cancelSelection();
     void onOutputChange();
@@ -103,7 +103,6 @@ namespace capture {
     CompleteCallback m_onComplete;
     FailureCallback m_onFailure;
     std::vector<std::unique_ptr<Instance>> m_instances;
-    std::vector<FrozenScreenshot> m_frozenScreenshots;
     std::optional<LogicalRect> m_abandonedRegion;
     std::string m_copyKeybindLabel;
     std::string m_saveKeybindLabel;
@@ -117,7 +116,6 @@ namespace capture {
     bool m_active = false;
     // Bumped by begin() and cancel(); a deferred completion runs only for the session that queued it.
     std::uint64_t m_session = 0;
-    bool m_freezeScreen = false;
     bool m_fullscreenPick = false;
     bool m_confirmRegion = false;
     bool m_confirming = false;

@@ -2919,10 +2919,6 @@
           "description": "Modèle strftime sans extension (.png est ajouté automatiquement). Utilisez %s pour l’horodatage Unix",
           "label": "Modèle de nom de fichier"
         },
-        "screenshot-freeze-screen": {
-          "description": "Capture le bureau avant la sélection de la zone afin que les éléments en mouvement restent figés",
-          "label": "Figer l’écran"
-        },
         "screenshot-output": {
           "description": "Actions appliquées après la capture, ou quand « Terminé » est choisi dans l'éditeur d'annotations"
         },

@@ -158,14 +158,14 @@ namespace {
       break;
     case WL_OUTPUT_TRANSFORM_FLIPPED_90:
       flipRgbaHorizontal(image);
-      rotateRgbaCw90(image);
+      rotateRgbaCw270(image);
       break;
     case WL_OUTPUT_TRANSFORM_FLIPPED_180:
       flipRgbaVertical(image);
       break;
     case WL_OUTPUT_TRANSFORM_FLIPPED_270:
       flipRgbaHorizontal(image);
-      rotateRgbaCw270(image);
+      rotateRgbaCw90(image);
       break;
     default:
       break;

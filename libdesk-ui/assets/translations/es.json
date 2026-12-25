@@ -3250,10 +3250,6 @@
           "description": "patrón strftime sin extensión (se añade .png); usa %s para el epoch unix",
           "label": "Patrón de nombre de archivo"
         },
-        "screenshot-freeze-screen": {
-          "description": "Capturar el escritorio antes de seleccionar la región para que el contenido en movimiento permanezca fijo",
-          "label": "Congelar pantalla"
-        },
         "screenshot-output": {
           "description": "Acciones aplicadas tras la captura o al seleccionar «Listo» en el editor de anotaciones."
         },

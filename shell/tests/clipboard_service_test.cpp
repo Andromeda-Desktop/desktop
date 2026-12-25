@@ -3,15 +3,17 @@
 // the selection when the client owning it exits, and which entries history gives
 // up when it runs out of budget.
 
-#include "security/secret_store.h"
-#include "security/storage_key_provider.h"
 #include "clipboard/clipboard_poll_source.h"
 #include "clipboard/clipboard_service.h"
+#include "security/secret_store.h"
+#include "security/storage_key_provider.h"
 #include "tests/clipboard_fake_compositor.h"
 
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
+#include <fcntl.h>
+#include <memory>
 #include <poll.h>
 #include <print>
 #include <span>
@@ -64,6 +66,50 @@ namespace {
     ClipboardService clipboard{keys};
 
     Harness() { (void)clipboard.bind(&gManager, &fakeOps(), gSeat); }
+  };
+
+  // Another client's paste of the current selection.
+  class Paste {
+  public:
+    explicit Paste(ClipboardService& clipboard) {
+      expect(::pipe2(m_fds, O_NONBLOCK | O_CLOEXEC) == 0, "no pipe for a paste");
+      clipboard.handleSourceSend(&gSource, "image/png", m_fds[1]);
+    }
+    Paste(const Paste&) = delete;
+    Paste& operator=(const Paste&) = delete;
+    ~Paste() { ::close(m_fds[0]); }
+
+    [[nodiscard]] bool waits() const {
+      std::uint8_t byte = 0;
+      return ::read(m_fds[0], &byte, 1) < 0 && errno == EAGAIN;
+    }
+    [[nodiscard]] bool ended() const {
+      std::uint8_t byte = 0;
+      return ::read(m_fds[0], &byte, 1) == 0;
+    }
+    [[nodiscard]] std::vector<std::uint8_t> readAll(ClipboardService& clipboard) const {
+      std::vector<std::uint8_t> out;
+      std::uint8_t buffer[512];
+      for (int attempt = 0; attempt < 100; ++attempt) {
+        std::vector<pollfd> fds;
+        std::vector<ClipboardService::PollTicket> tickets;
+        clipboard.addPollFds(fds, tickets);
+        if (!tickets.empty() && ::poll(fds.data(), static_cast<nfds_t>(fds.size()), 500) > 0) {
+          clipboard.dispatchPollEvents(fds, 0, tickets);
+        }
+        const ssize_t count = ::read(m_fds[0], buffer, sizeof buffer);
+        if (count == 0) {
+          break;
+        }
+        if (count > 0) {
+          out.insert(out.end(), buffer, buffer + count);
+        }
+      }
+      return out;
+    }
+
+  private:
+    int m_fds[2] = {-1, -1};
   };
 
 } // namespace
@@ -418,6 +464,28 @@ int main() {
                                         "text/plain"},
         "adopted copied files did not offer files and their paths"
     );
+  }
+
+  {
+    // A screenshot takes the selection before it is encoded: a paste in between gets the whole picture.
+    Harness harness;
+    fake.claims = 0;
+    const auto offer = harness.clipboard.offerImagePng();
+    expect(offer.has_value() && fake.claims == 1, "an image offer did not take the selection");
+    const Paste paste(harness.clipboard);
+    expect(paste.waits(), "a paste did not wait for the picture");
+    const auto png = pngPayload(/*complete=*/true);
+    harness.clipboard.fillImageOffer(offer.value_or(0), std::make_shared<const std::vector<std::uint8_t>>(png));
+    expect(paste.readAll(harness.clipboard) == png, "the waiting paste did not get the picture");
+  }
+
+  {
+    // An encode that fails ends the offer: the waiting paste reads nothing instead of hanging.
+    Harness harness;
+    const auto offer = harness.clipboard.offerImagePng();
+    const Paste paste(harness.clipboard);
+    harness.clipboard.endImageOffer(offer.value_or(0));
+    expect(paste.ended(), "a paste of an ended offer was left waiting");
   }
 
   gFake = nullptr;

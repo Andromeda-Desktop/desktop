@@ -3,12 +3,13 @@
 #include "capture/screencopy_capture.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
 
-// What a screenshot or a recording is doing. transition() is pure: the caller feeds it events and carries out the
-// effects that it returns.
+// What a screenshot is doing. transition() is pure: the caller feeds it events and carries out the effects that it
+// returns.
 namespace capture_session {
 
   using SessionId = std::uint64_t;
@@ -20,28 +21,35 @@ namespace capture_session {
           && rect.height == other.rect.height;
     }
   };
-  // A window of the still.
+  // A window of the still, by its ext_foreign_toplevel_handle_v1 identifier: known before the still is.
   struct WindowTarget {
-    std::uint32_t window;
+    std::string identifier;
     bool operator==(const WindowTarget&) const = default;
   };
   struct ScreenTarget {
     std::string output;
     bool operator==(const ScreenTarget&) const = default;
   };
+  // Every screen, joined into one picture.
   struct AllScreensTarget {
     bool operator==(const AllScreensTarget&) const = default;
   };
-  using Target = std::variant<AreaTarget, WindowTarget, ScreenTarget, AllScreensTarget>;
+  // Every screen as a picture of its own, for the mark-up editor over the screens.
+  struct EachScreenTarget {
+    bool operator==(const EachScreenTarget&) const = default;
+  };
+  using Target = std::variant<AreaTarget, WindowTarget, ScreenTarget, AllScreensTarget, EachScreenTarget>;
 
   enum class PickMode : std::uint8_t { Area, Window, Screen };
   // A Print opens the overlay to pick, or takes a target that needs no pick.
   using PrintKind = std::variant<PickMode, Target>;
 
-  // Where the picture goes; with neither, the session ends with the encode.
+  // Where the picture goes; with neither, the session ends with the encode. With `editor` the picture goes to the
+  // mark-up editor instead, which delivers its own result.
   struct Outputs {
     bool clipboard;
     bool file;
+    bool editor = false;
     bool operator==(const Outputs&) const = default;
   };
 
@@ -50,12 +58,12 @@ namespace capture_session {
     PrintKind kind;
     Outputs outputs;
   };
-  struct RecordStart {
-    Target target;
-  };
-  struct RecordStop {};
   struct ScreenRemoved {};
   struct ScreenLocked {};
+  // A picture that is already in memory, the editor's: a delivery of its own, whatever else runs.
+  struct Deliver {
+    Outputs outputs;
+  };
 
   // Events: replies, each with the session that it belongs to.
   struct StillReady {
@@ -68,6 +76,8 @@ namespace capture_session {
   struct SelectionMade {
     SessionId session;
     Target target;
+    // Set when the choice also says where the picture goes; else the Print's outputs stay.
+    std::optional<Outputs> outputs = std::nullopt;
   };
   struct Cancelled {
     SessionId session;
@@ -101,19 +111,10 @@ namespace capture_session {
     SessionId session;
     std::string reason;
   };
-  // The recording's file is complete.
-  struct RecordFinished {
-    SessionId session;
-  };
-  struct RecordFailed {
-    SessionId session;
-    std::string reason;
-  };
 
   using Event = std::variant<
-      Print, RecordStart, RecordStop, ScreenRemoved, ScreenLocked, StillReady, StillFailed, SelectionMade, Cancelled,
-      ReadBackDone, ReadBackFailed, ClipboardOffered, ClipboardFailed, EncodeDone, EncodeFailed, FileWritten,
-      FileFailed, RecordFinished, RecordFailed>;
+      Print, ScreenRemoved, ScreenLocked, Deliver, StillReady, StillFailed, SelectionMade, Cancelled, ReadBackDone,
+      ReadBackFailed, ClipboardOffered, ClipboardFailed, EncodeDone, EncodeFailed, FileWritten, FileFailed>;
 
   // Effects: what the caller does.
   struct AskStill {
@@ -136,6 +137,8 @@ namespace capture_session {
   struct ReadBack {
     SessionId session;
     Target target;
+    // Where this picture goes, as the choice left it.
+    Outputs outputs;
   };
   struct OfferClipboard {
     SessionId session;
@@ -146,14 +149,17 @@ namespace capture_session {
   struct StartEncode {
     SessionId session;
   };
+  struct OpenEditor {
+    SessionId session;
+  };
+  // The encoded picture goes to its offer and to the user's command.
+  struct Publish {
+    SessionId session;
+  };
+  struct Saved {
+    SessionId session;
+  };
   struct WriteFile {
-    SessionId session;
-  };
-  struct StartRecording {
-    SessionId session;
-    Target target;
-  };
-  struct StopRecording {
     SessionId session;
   };
 
@@ -166,7 +172,6 @@ namespace capture_session {
     NotSaved,
     // Neither the clipboard nor a file has the picture.
     NotDelivered,
-    Recording,
   };
   struct TellUser {
     SessionId session;
@@ -176,38 +181,26 @@ namespace capture_session {
 
   using Effect = std::variant<
       AskStill, ReleaseStill, ShowOverlay, CloseOverlay, FocusOverlay, ReadBack, OfferClipboard, EndOffer, StartEncode,
-      WriteFile, StartRecording, StopRecording, TellUser>;
+      OpenEditor, Publish, WriteFile, Saved, TellUser>;
 
   // States.
   struct Idle {
     bool operator==(const Idle&) const = default;
   };
-  enum class RecorderStage : std::uint8_t { Running, Stopping };
-  struct Recording {
-    SessionId session;
-    RecorderStage stage;
-    bool operator==(const Recording&) const = default;
-  };
-  // What a picture session returns to when it ends. A Print while recording keeps the recording here.
-  using Rest = std::variant<Idle, Recording>;
-
   struct Stilling {
     SessionId session;
     PrintKind kind;
     Outputs outputs;
-    Rest rest;
     bool operator==(const Stilling&) const = default;
   };
   struct Selecting {
     SessionId session;
     Outputs outputs;
-    Rest rest;
     bool operator==(const Selecting&) const = default;
   };
   struct Reading {
     SessionId session;
     Outputs outputs;
-    Rest rest;
     bool operator==(const Reading&) const = default;
   };
 
@@ -251,17 +244,18 @@ namespace capture_session {
   };
   struct Delivering {
     Delivery delivery;
-    Rest rest;
     bool operator==(const Delivering&) const = default;
   };
 
-  using Phase = std::variant<Idle, Stilling, Selecting, Reading, Delivering, Recording>;
+  using Phase = std::variant<Idle, Stilling, Selecting, Reading, Delivering>;
 
   struct State {
     Phase phase;
     // Deliveries that go on after a newer session took the phase.
     std::vector<Delivery> earlier;
     SessionId lastSession = 0;
+    // The newest session that offered its picture: an older one leaves the clipboard alone.
+    SessionId clipboardSession = 0;
     bool operator==(const State&) const = default;
   };
 

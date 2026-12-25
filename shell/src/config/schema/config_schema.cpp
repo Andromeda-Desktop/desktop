@@ -1974,15 +1974,7 @@ namespace noctalia::config::schema {
                   .tags = "screenshot capture clipboard copy",
               }
           ),
-          field(
-              &ShellConfig::ScreenshotConfig::freezeScreen, "freeze_screen",
-              RowSpec{
-                  .section = "screenshot",
-                  .group = "screenshot-capture",
-                  .label = "shell.screenshot-freeze-screen",
-                  .tags = "screenshot capture freeze region selection",
-              }
-          ),
+          retiredField<ShellConfig::ScreenshotConfig>("freeze_screen"),
           field(
               &ShellConfig::ScreenshotConfig::rememberLastRegion, "remember_last_region",
               RowSpec{

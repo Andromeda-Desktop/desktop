@@ -3014,10 +3014,6 @@
           "description": "확장자 없는 strftime 패턴 (.png가 추가됨). Unix epoch에는 %s를 사용하세요",
           "label": "파일명 패턴"
         },
-        "screenshot-freeze-screen": {
-          "description": "영역 선택 전에 데스크톱을 캡처하여 움직이는 콘텐츠가 정지하도록 합니다",
-          "label": "화면 고정"
-        },
         "screenshot-pipe-command": {
           "label": "파이프 명령어",
           "placeholder": "swappy -f -"
