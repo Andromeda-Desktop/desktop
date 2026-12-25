@@ -267,6 +267,11 @@ done
 grep -q 'low_pct = 10' "$OUT/andromeda/system-rules.toml" || fail "the threshold was not stored"
 "${S[@]}" "${RULES[@]}" Set sba{sv} power.low_power_plan false 0
 until_has 10 '"power.low_power_plan" false ""' "${S[@]}" "${RULES[@]}" List
+# A rule turned on acts on the state as it is, with no change in it.
+"${S[@]}" "${RULES[@]}" Set sba{sv} power.low_power_plan true 1 low_pct d 20
+until_has 10 's "power-saver"' get /org/andromeda/System1/Power Power Profile
+"${S[@]}" "${RULES[@]}" Set sba{sv} power.low_power_plan false 0
+until_has 10 's "balanced"' get /org/andromeda/System1/Power Power Profile
 # network.captive_portal (§12.1): a portal opens NetworkManager's check URL once and alerts with Sign In.
 python3 "$ROOT/system/tests/mock_nm.py" "$OUT/nm.log" >"$OUT/nm.out" 2>&1 & PIDS+=($!)
 until_has 50 ready cat "$OUT/nm.out"
