@@ -7,6 +7,7 @@
 #include "render/text/terminal_glyph_atlas.h"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -71,7 +72,6 @@ public:
   static constexpr int kBelowBackgroundZ = -2;
   static constexpr int kBelowTextZ = -1;
   TerminalGridNode();
-  ~TerminalGridNode() override;
   TerminalGridNode(const TerminalGridNode&) = delete;
   TerminalGridNode& operator=(const TerminalGridNode&) = delete;
 
@@ -96,10 +96,9 @@ public:
 
   // Uploads new glyphs to the atlas texture. Call with the render context current, before the frame renders.
   void commit(TextureManager& textures);
-  // True when commit has GPU work: new glyphs, a rebuilt atlas, or no texture yet.
+  // True when commit has work: new glyphs, a full atlas, or no texture yet.
   [[nodiscard]] bool commitPending() const noexcept {
-    return m_atlas.generation() != m_builtGeneration || !m_texture.valid() || m_texture.height != m_atlas.height()
-           || m_atlas.dirtyTop() < m_atlas.dirtyBottom();
+    return m_atlas != nullptr && (m_atlas->full() || m_atlas->commitPending());
   }
 
   [[nodiscard]] std::uint32_t background() const noexcept { return m_background; }
@@ -111,9 +110,7 @@ public:
   void setTextBacking(float alpha);
   [[nodiscard]] float textBacking() const noexcept { return m_textBacking; }
   static constexpr int kBackingGap = 4;
-  [[nodiscard]] TextureId atlasTexture() const noexcept { return m_texture.id; }
-  [[nodiscard]] int atlasWidth() const noexcept { return m_atlas.width(); }
-  [[nodiscard]] int atlasHeight() const noexcept { return m_texture.height; }
+  [[nodiscard]] TextureHandle atlasTexture() const noexcept { return m_atlas ? m_atlas->texture() : TextureHandle{}; }
   // From the quads' device px to node px, at the grid origin snapped to device px. The quads exclude the origin, so a
   // scroll step rebuilds no rows.
   [[nodiscard]] Mat3 cellTransform() const noexcept;
@@ -139,7 +136,7 @@ private:
                    float scale = 1.0F);
   [[nodiscard]] float logical(int devicePx) const noexcept;
 
-  TerminalGlyphAtlas m_atlas;
+  std::shared_ptr<TerminalGlyphAtlas> m_atlas; // null before setFont
   std::vector<std::uint32_t> m_shaped; // buildRow scratch: TerminalGlyphAtlas::shape output per cell
   std::vector<char32_t> m_run;          // buildRow scratch: one run of ligature symbols
   float m_scale = 1.0F;
@@ -152,11 +149,7 @@ private:
   std::vector<std::vector<TerminalCell>> m_cells;
   std::vector<std::optional<TerminalBidiRow>> m_bidi; // per row; empty = draws as stored
   std::optional<TerminalCursor> m_cursor;
-  std::uint64_t m_builtGeneration = 0;
 
   std::vector<TerminalGridRow> m_quads;
   TerminalGridRow m_cursorQuads;
-
-  TextureManager* m_textureManager = nullptr;
-  TextureHandle m_texture;
 };

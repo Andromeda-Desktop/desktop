@@ -1352,12 +1352,13 @@ void RenderContext::drawNodeSelf(
   case NodeType::TerminalGrid: {
     const auto* grid = static_cast<const TerminalGridNode*>(node);
     const Mat3 cells = worldTransform * grid->cellTransform();
+    const TextureHandle atlas = grid->atlasTexture();
     TerminalGridDraw draw{
         .width = node->width(),
         .height = node->height(),
-        .atlas = grid->atlasTexture(),
-        .atlasWidth = grid->atlasWidth(),
-        .atlasHeight = grid->atlasHeight(),
+        .atlas = atlas.id,
+        .atlasWidth = atlas.width,
+        .atlasHeight = atlas.height,
         .rows = grid->quadRows(),
         .cursor = &grid->cursorQuads(),
         .surfaceWidth = sw,

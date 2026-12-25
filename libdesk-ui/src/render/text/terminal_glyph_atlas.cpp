@@ -2,6 +2,7 @@
 #include "render/text/terminal_sprites.h"
 
 #include "design_tokens.h"
+#include "render/core/texture_manager.h"
 
 #include <fontconfig/fontconfig.h>
 #include <ft2build.h>
@@ -98,7 +99,28 @@ TerminalGlyphAtlas::TerminalGlyphAtlas() : m_library(std::make_unique<Library>()
   FT_Init_FreeType(&m_library->ft);
 }
 
-TerminalGlyphAtlas::~TerminalGlyphAtlas() = default;
+TerminalGlyphAtlas::~TerminalGlyphAtlas() {
+  if (m_textures != nullptr) {
+    m_textures->unload(m_texture);
+  }
+}
+
+std::shared_ptr<TerminalGlyphAtlas> TerminalGlyphAtlas::shared(const std::string& family, float pixelSize, float lineHeight) {
+  static std::vector<std::weak_ptr<TerminalGlyphAtlas>> atlases;
+  std::erase_if(atlases, [](const auto& atlas) { return atlas.expired(); });
+  for (const auto& weak : atlases) {
+    if (auto atlas = weak.lock(); atlas->m_family == family && atlas->m_pixelSize == pixelSize
+                                  && atlas->m_lineHeight == lineHeight && !atlas->m_full) {
+      return atlas;
+    }
+  }
+  std::shared_ptr<TerminalGlyphAtlas> atlas(new TerminalGlyphAtlas);
+  if (!atlas->load(family, pixelSize, lineHeight)) {
+    return nullptr;
+  }
+  atlases.push_back(atlas);
+  return atlas;
+}
 
 bool TerminalGlyphAtlas::load(const std::string& family, float pixelSize, float lineHeight) {
   if (m_library->ft == nullptr) {
@@ -106,9 +128,16 @@ bool TerminalGlyphAtlas::load(const std::string& family, float pixelSize, float 
   }
   m_family = family;
   m_pixelSize = pixelSize;
-  m_faces.clear();
-  std::fill(std::begin(m_primary), std::end(m_primary), nullptr);
-  reset();
+  m_lineHeight = lineHeight;
+  m_height = kInitialHeight;
+  m_pixels = allocatePixels(m_height);
+  constexpr int kWhiteSize = 2 * kWhiteTexel;
+  int x = 0;
+  int y = 0;
+  place(kWhiteSize + kPadding, kWhiteSize + kPadding, x, y); // an empty atlas: always at (0, 0)
+  for (int row = 0; row < kWhiteSize; ++row) {
+    std::memset(m_pixels.get() + static_cast<std::size_t>(row) * kWidth * kBytesPerPixel, 0xFF, kWhiteSize * kBytesPerPixel);
+  }
 
   FontFace* regular = faceFor(Face::Regular, 0);
   if (regular == nullptr) {
@@ -318,11 +347,7 @@ const TerminalGlyphAtlas::Glyph* TerminalGlyphAtlas::rasterize(const Key& key, F
     int x = 0;
     int y = 0;
     if (!place(w + kPadding, h + kPadding, x, y)) {
-      reset();
-      if (!place(w + kPadding, h + kPadding, x, y)) {
-        m_missing.insert(key);
-        return nullptr;
-      }
+      return nullptr;
     }
     for (int row = 0; row < h; ++row) {
       std::uint8_t* dst =
@@ -376,11 +401,7 @@ const TerminalGlyphAtlas::Glyph* TerminalGlyphAtlas::sprite(const Key& key, cons
   int x = 0;
   int y = 0;
   if (!place(width + kPadding, height + kPadding, x, y)) {
-    reset();
-    if (!place(width + kPadding, height + kPadding, x, y)) {
-      m_missing.insert(key);
-      return nullptr;
-    }
+    return nullptr;
   }
   for (int row = 0; row < height; ++row) {
     std::uint8_t* dst =
@@ -425,6 +446,7 @@ bool TerminalGlyphAtlas::place(int width, int height, int& x, int& y) {
       grown *= 2;
     }
     if (grown > kMaxHeight) {
+      m_full = true;
       return false;
     }
     auto pixels = allocatePixels(grown);
@@ -441,27 +463,25 @@ bool TerminalGlyphAtlas::place(int width, int height, int& x, int& y) {
   return true;
 }
 
-void TerminalGlyphAtlas::reset() {
-  m_glyphs.clear();
-  m_missing.clear();
-  m_height = kInitialHeight;
-  m_pixels = allocatePixels(kInitialHeight);
-  m_shelfX = 0;
-  m_shelfY = 0;
-  m_shelfHeight = 0;
-  m_dirtyTop = 0;
-  m_dirtyBottom = m_height;
-  ++m_generation;
-  constexpr int kWhiteSize = 2 * kWhiteTexel;
-  int x = 0;
-  int y = 0;
-  place(kWhiteSize + kPadding, kWhiteSize + kPadding, x, y); // an empty atlas: always at (0, 0)
-  for (int row = 0; row < kWhiteSize; ++row) {
-    std::memset(m_pixels.get() + static_cast<std::size_t>(row) * kWidth * kBytesPerPixel, 0xFF, kWhiteSize * kBytesPerPixel);
-  }
+bool TerminalGlyphAtlas::commitPending() const noexcept {
+  return !m_texture.valid() || m_textures == nullptr || m_texture.generation != m_textures->generation()
+         || m_texture.height != m_height || m_dirtyTop < m_dirtyBottom;
 }
 
-void TerminalGlyphAtlas::clearDirty() noexcept {
+bool TerminalGlyphAtlas::commit(TextureManager& textures) {
+  if (m_textures != nullptr && (m_textures != &textures || m_texture.generation != textures.generation())) {
+    m_textures->unload(m_texture);
+  }
+  m_textures = &textures;
+  const bool renew = !m_texture.valid() || m_texture.height != m_height;
+  if (renew) {
+    textures.replace(m_texture, m_pixels.get(), kWidth, m_height, TextureDataFormat::Rgba, TextureFilter::Nearest);
+  } else if (m_dirtyTop < m_dirtyBottom) {
+    const std::size_t offset = static_cast<std::size_t>(m_dirtyTop) * kWidth * kBytesPerPixel;
+    textures.updateSubImage(m_texture, m_pixels.get() + offset, 0, m_dirtyTop, kWidth, m_dirtyBottom - m_dirtyTop,
+                            TextureDataFormat::Rgba);
+  }
   m_dirtyTop = m_height;
   m_dirtyBottom = 0;
+  return renew;
 }
