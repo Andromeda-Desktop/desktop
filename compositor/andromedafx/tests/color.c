@@ -982,6 +982,7 @@ static bool draw_texture(struct fixture* fixture, struct wlr_texture* texture, s
 
 struct shm_test_buffer {
   struct wlr_buffer base;
+  uint32_t format; // 0: XRGB8888
   uint32_t pixels[SLOT_TEST_SIZE * SLOT_TEST_SIZE];
 };
 
@@ -997,7 +998,7 @@ shm_test_buffer_begin_access(struct wlr_buffer* base, uint32_t flags, void** dat
   }
   struct shm_test_buffer* buffer = wl_container_of(base, buffer, base);
   *data = buffer->pixels;
-  *format = DRM_FORMAT_XRGB8888;
+  *format = buffer->format != 0 ? buffer->format : DRM_FORMAT_XRGB8888;
   *stride = SLOT_TEST_SIZE * 4;
   return true;
 }
@@ -1135,6 +1136,75 @@ static int test_shm_slot_trim(struct fixture* fixture) {
   wlr_texture_destroy(texture);
   wlr_buffer_drop(&client->base);
   return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+// Damage of any width, at any pixel, of a window narrower than its stride arrives in a staging slot unchanged.
+static int shm_slot_pixels(struct fixture* fixture, uint32_t format) {
+  enum { WIDTH = SLOT_TEST_SIZE - 12 };
+  const uint32_t mask = format == DRM_FORMAT_ARGB8888 ? 0xffffffff : 0xffffff;
+  struct shm_test_buffer* client = calloc(1, sizeof(*client));
+  client->format = format;
+  uint32_t state = 1;
+  for (size_t i = 0; i < SLOT_TEST_SIZE * SLOT_TEST_SIZE; ++i) {
+    client->pixels[i] = state = state * 1664525 + 1013904223;
+  }
+  wlr_buffer_init(&client->base, &shm_test_buffer_impl, WIDTH, SLOT_TEST_SIZE);
+  struct wlr_texture* texture = wlr_texture_from_buffer(fixture->renderer, &client->base);
+  struct fx_texture* fx = texture != NULL ? wl_container_of(texture, fx, wlr_texture) : NULL;
+  if (fx == NULL || fx->slots[0] == NULL) {
+    fprintf(stderr, "SKIP: the renderer does not stage shm buffers in slots\n");
+    if (texture != NULL) {
+      wlr_texture_destroy(texture);
+    }
+    wlr_buffer_drop(&client->base);
+    return 77;
+  }
+  bool ok = true;
+  static uint32_t shown[SLOT_TEST_SIZE][WIDTH];
+  for (int round = 0; ok && round < 24; ++round) {
+    const int x = round * 7 % 61, y = round * 5, width = round % 4 == 0 ? WIDTH - x : 1 + round * 11 % 83;
+    for (int row = y; row < SLOT_TEST_SIZE; ++row) {
+      for (int column = x; column < x + width; ++column) {
+        client->pixels[row * SLOT_TEST_SIZE + column] = state = state * 1664525 + 1013904223;
+      }
+    }
+    pixman_region32_t damage;
+    pixman_region32_init_rect(&damage, x, y, width, SLOT_TEST_SIZE - y);
+    ok = check(wlr_texture_update_from_buffer(texture, &client->base, &damage), "update the texture");
+    pixman_region32_fini(&damage);
+    struct wlr_texture_read_pixels_options read = {.data = shown, .format = format, .stride = sizeof(shown[0])};
+    ok = ok && check(wlr_texture_read_pixels(texture, &read), "read the texture");
+    for (int row = 0; ok && row < SLOT_TEST_SIZE; ++row) {
+      for (int column = 0; ok && column < WIDTH; ++column) {
+        const uint32_t expected = client->pixels[row * SLOT_TEST_SIZE + column];
+        if ((shown[row][column] & mask) != (expected & mask)) {
+          fprintf(
+              stderr, "round %d, pixel %d,%d: %08x, expected %08x\n", round, column, row, shown[row][column] & mask,
+              expected & mask
+          );
+          ok = check(false, "the slot holds the client's pixels");
+        }
+      }
+    }
+  }
+  wlr_texture_destroy(texture);
+  wlr_buffer_drop(&client->base);
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+// Both ways to copy, whatever this machine's cache size would choose.
+static int test_shm_slot_pixels(struct fixture* fixture) {
+  static const size_t stream_from[2] = {1, SIZE_MAX};
+  static const uint32_t formats[2] = {DRM_FORMAT_XRGB8888, DRM_FORMAT_ARGB8888};
+  int result = EXIT_SUCCESS;
+  for (int i = 0; i < 4 && result == EXIT_SUCCESS; ++i) {
+    fx_get_renderer(fixture->renderer)->shm_stream_min_bytes = stream_from[i / 2];
+    result = shm_slot_pixels(fixture, formats[i % 2]);
+    if (result == EXIT_FAILURE) {
+      fprintf(stderr, "  format %d, %s\n", i % 2, i / 2 == 0 ? "past the cache" : "through the cache");
+    }
+  }
+  return result;
 }
 
 static long minor_faults(void) {
@@ -3634,6 +3704,11 @@ int main(int argc, char* argv[]) {
   }
   if (strcmp(argv[1], "shm-slot-pool") == 0) {
     const int result = test_shm_slot_pool(&fixture);
+    fixture_finish(&fixture);
+    return result;
+  }
+  if (strcmp(argv[1], "shm-slot-pixels") == 0) {
+    const int result = test_shm_slot_pixels(&fixture);
     fixture_finish(&fixture);
     return result;
   }

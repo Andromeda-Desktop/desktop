@@ -426,6 +426,7 @@ struct fx_renderer {
   struct wl_list textures;          // fx_texture.link
   struct wl_list pending_textures;  // fx_texture.pending_link
   struct wl_list shm_slot_pool;     // shm_staging.pool_link: released staging slots, newest first
+  size_t shm_stream_min_bytes; // a copy into a staging slot from this size on bypasses the CPU cache; 0: not set yet
   struct wl_list backdrop_probes;   // fx_backdrop_probe.link
   struct wl_list offscreen_buffers; // fx_offscreen_buffers.link
   struct wl_list output_luts;       // fx_output_lut.link
