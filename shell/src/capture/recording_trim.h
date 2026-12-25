@@ -53,6 +53,7 @@ public:
   void hide();
   bool onPointerEvent(const PointerEvent& event);
   [[nodiscard]] bool visible() const noexcept { return m_surface != nullptr; }
+  [[nodiscard]] float bottomTaken(wl_output* output) const noexcept;
 
 protected:
   void doAddPollFds(std::vector<pollfd>& fds) override;
@@ -77,6 +78,7 @@ private:
   const CompositorPlatform* m_platform = nullptr;
   ConfigService* m_config = nullptr;
   RenderContext* m_renderContext = nullptr;
+  wl_output* m_output = nullptr;
   Save m_save;
   std::function<void()> m_left;
   bool m_savedPart = false;

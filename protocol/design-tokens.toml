@@ -521,6 +521,20 @@ countdown = 80.0
 countdown_ring = 64.0
 countdown_stroke = 4.0
 countdown_text = 19.5
+preview_width = 288.0        # mockup capture.html, scene c2
+preview_height = 248.0
+preview_radius = "= radius.r24"
+preview_padding = "= space.p12"
+preview_image_width = 264.0
+preview_image_height = 144.0
+preview_image_radius = "= radius.r12"
+preview_margin = "= space.p24"
+preview_stack_step = "= space.p16"
+pin_width = 360.0
+pin_bar_button = 32.0
+pin_bar_padding = "= space.p4"
+pin_bar_gap = "= space.p12"
+pin_lock_opacity = 0.55
 
 [component.tile]
 height = 56.0

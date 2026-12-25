@@ -910,6 +910,8 @@ _noctalia_source_paths = [
   'src/capture/color_reader.cpp',
   'src/capture/screenshot_service.cpp',
   'src/capture/capture_selection.cpp',
+  'src/capture/capture_preview.cpp',
+  'src/capture/capture_preview_ui.cpp',
   'src/capture/capture_overlay.cpp',
   'src/capture/capture_overlay_countdown.cpp',
   'src/capture/capture_bar.cpp',
@@ -1727,6 +1729,13 @@ if build_tests
     override_options: ['b_ndebug=false'],
   )
   test('capture_selection', capture_selection_test_exe)
+
+  capture_preview_test_exe = executable('capture_preview_test',
+    sources: files('tests/capture_preview_test.cpp', 'src/capture/capture_preview.cpp'),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false'],
+  )
+  test('capture_preview', capture_preview_test_exe)
 
   recording_state_test_exe = executable('recording_state_test',
     sources: files('tests/recording_state_test.cpp', 'src/capture/recording_state.cpp'),

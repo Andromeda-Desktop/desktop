@@ -1440,9 +1440,19 @@ void Application::initNotificationAndOsd() {
   m_audioOsd.setSoundPlayer(m_soundPlayer.get());
   m_screenshotService.setSoundPlayer(m_soundPlayer.get());
   m_screenshotService.setLockedProbe([this] { return m_lockScreen.isActive(); });
+  m_screenshotService.setRenderContext(&m_renderContext);
   // A bottom dock stands on what a bottom bar reserves.
   m_screenshotService.setBottomTakenProbe([this](wl_output* output) {
     return m_bar.bottomReserved(output) + m_dock.bottomReach(output);
+  });
+  m_screenshotService.setCornerTakenProbe([this](wl_output* output) {
+    return capture::CornerTaken{
+        .bottom = std::max(
+            m_bar.bottomReserved(output) + m_dock.bottomReach(output),
+            m_recordingInterface.bottomRightTaken(output)
+        ),
+        .right = m_bar.rightReserved(output) + m_dock.rightReach(output),
+    };
   });
   m_brightnessOsd.bindOverlay(m_osdOverlay);
   if (m_brightnessService != nullptr) {

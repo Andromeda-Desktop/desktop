@@ -181,6 +181,7 @@ namespace capture {
         Overload{
             [this](const capture_session::AskStill& ask) {
               const CaptureJob& job = m_work.at(ask.session).job;
+              m_ports.shell.stillAhead();
               m_stills[ask.session] = m_ports.still.take(
                   job.pointer, job.outputs.editor || job.adjustable,
                   whileAlive(m_alive, [this, session = ask.session](std::optional<StillFailure> failure) {
@@ -196,7 +197,11 @@ namespace capture {
                   })
               );
             },
-            [this](const capture_session::ReleaseStill& release) { m_stills.erase(release.session); },
+            [this](const capture_session::ReleaseStill& release) {
+              if (m_stills.erase(release.session) > 0 && m_stills.empty()) {
+                m_ports.shell.stillOver();
+              }
+            },
             [this](const capture_session::ShowOverlay& show) {
               m_ports.overlay.show(show.session, show.mode, *m_stills.at(show.session));
             },
@@ -232,16 +237,25 @@ namespace capture {
             },
             [this](const capture_session::OfferClipboard& offer) {
               if (auto offered = m_ports.clipboard.offer(offer.session); offered) {
+                if (const auto it = m_work.find(offer.session); it != m_work.end()) {
+                  it->second.copyOffered = true;
+                }
                 feed(capture_session::ClipboardOffered{offer.session});
               } else {
+                if (const auto it = m_work.find(offer.session); it != m_work.end()) {
+                  it->second.copyError = offered.error();
+                }
                 feed(capture_session::ClipboardFailed{offer.session, std::move(offered.error())});
               }
             },
             [this](const capture_session::EndOffer& end) { m_ports.clipboard.end(end.session); },
             [this](const capture_session::StartEncode& start) {
               Work& work = m_work.at(start.session);
+              const double scale = work.pictures.front().image.scale;
+              auto image = std::make_shared<const ScreencopyImage>(std::move(work.pictures.front().image.image));
+              // The encode is queued first: the preview's own work never holds back the clipboard or the file.
               m_ports.encoder.encode(
-                  std::move(work.pictures.front().image.image), work.job,
+                  image, work.job,
                   whileAlive(m_alive, [this, session = start.session](EncodedPicture encoded) {
                     if (!encoded.error.empty()) {
                       feed(capture_session::EncodeFailed{session, std::move(encoded.error)});
@@ -253,6 +267,7 @@ namespace capture {
                     feed(capture_session::EncodeDone{session});
                   })
               );
+              m_ports.shell.previewReady(start.session, work.job, image, scale, work.copyOffered, work.copyError);
             },
             [this](const capture_session::OpenEditor& open) {
               Work& work = m_work.at(open.session);
@@ -266,6 +281,9 @@ namespace capture {
                 m_ports.clipboard.fill(publish.session, work.encoded.png);
                 m_ports.shell.pipe(work.job, work.encoded.png);
               }
+              m_ports.shell.previewEncoded(
+                  publish.session, work.copyOffered && work.encoded.png != nullptr, work.encoded.png
+              );
             },
             [this](const capture_session::WriteFile& write) {
               Work& work = m_work.at(write.session);
@@ -282,7 +300,8 @@ namespace capture {
               );
             },
             [this](const capture_session::Saved& saved) {
-              m_ports.shell.saved(m_work.at(saved.session).job.path.value());
+              const CaptureJob& job = m_work.at(saved.session).job;
+              m_ports.shell.saved(saved.session, job, job.path.value());
             },
             [this](const capture_session::TellUser& tell) {
               if (const auto it = m_work.find(tell.session); it != m_work.end()) {

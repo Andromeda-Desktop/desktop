@@ -2,6 +2,7 @@
 
 #include "capture/capture_overlay.h"
 #include "capture/capture_overlay_countdown.h"
+#include "capture/capture_preview_ui.h"
 #include "capture/capture_session_owner.h"
 #include "capture/markup_client.h"
 #include "capture/still_port.h"
@@ -53,6 +54,7 @@ public:
     bool rememberLastRegion = false;
     bool showCursor = false;
     bool annotate = false;
+    bool showPreview = true;
     bool skipAnnotateOnCopySave = false;
     // Adds the capture mode (region, window, ...) to the filename.
     bool appendModeSuffix = true;
@@ -89,7 +91,10 @@ public:
   // A screenshot that waits for its picture or its selection ends without a word.
   void onSessionLocked();
   // Releases every held screen; the render context must still live.
-  void shutdown() { m_capture.shutdown(); }
+  void shutdown() {
+    m_preview.shutdown();
+    m_capture.shutdown();
+  }
 
   [[nodiscard]] bool onPointerEvent(const PointerEvent& event);
   [[nodiscard]] bool onKeyboardEvent(const KeyboardEvent& event);
@@ -106,6 +111,11 @@ public:
   void setLockedProbe(std::function<bool()> locked) { m_locked = std::move(locked); }
   // What the shell's dock and bars take of a screen's lower end: the capture bar and the countdown stand above it.
   void setBottomTakenProbe(capture::BottomTaken taken) { m_bottomTaken = std::move(taken); }
+  void setCornerTakenProbe(capture::CornerTakenProbe taken) { m_preview.setCornerTakenProbe(std::move(taken)); }
+  void setRenderContext(RenderContext* renderContext) {
+    m_renderContext = renderContext;
+    m_preview.setRenderContext(renderContext);
+  }
   [[nodiscard]] PollSource& pollSource() noexcept { return m_stillPort.fences(); }
 
 private:
@@ -121,7 +131,8 @@ private:
   void end(capture_session::SessionId session) override;
   // capture::EncodePort
   void encode(
-      ScreencopyImage image, const capture::CaptureJob& job, std::function<void(capture::EncodedPicture)> done
+      std::shared_ptr<const ScreencopyImage> image, const capture::CaptureJob& job,
+      std::function<void(capture::EncodedPicture)> done
   ) override;
   // capture::FilePort
   void write(const std::filesystem::path& path, std::string bytes, std::function<void(bool ok)> done) override;
@@ -130,7 +141,19 @@ private:
   filePath(const capture::CaptureJob& job, const capture_session::Target& target) override;
   void shutter(const capture_session::Target& target) override;
   void pipe(const capture::CaptureJob& job, std::shared_ptr<const std::vector<std::uint8_t>> png) override;
-  void saved(const std::filesystem::path& path) override;
+  void saved(
+      capture_session::SessionId session, const capture::CaptureJob& job, const std::filesystem::path& path
+  ) override;
+  void stillAhead() override;
+  void stillOver() override;
+  void previewReady(
+      capture_session::SessionId session, const capture::CaptureJob& job,
+      std::shared_ptr<const ScreencopyImage> image, double scale, bool copyPending,
+      const std::optional<std::string>& copyError
+  ) override;
+  void previewEncoded(
+      capture_session::SessionId session, bool copied, std::shared_ptr<const std::vector<std::uint8_t>> png
+  ) override;
   void failed(capture_session::SessionId session, capture_session::Failure failure, const std::string& reason) override;
   void edit(std::vector<capture::Picture> pictures, capture::CaptureJob job) override;
 
@@ -187,6 +210,8 @@ private:
   makeScreenshotPath(const OutputOptions& options, const std::string& labelBase) const;
   void notifySaved(const std::filesystem::path& path);
   void notifyError(const std::string& message);
+  void copyFromPreview(capture::CapturePreviewUi::PictureSource source);
+  void editFromPreview(capture::CapturePreviewUi::PictureSource source);
   void rememberRegion(const LogicalRect& region);
   [[nodiscard]] std::optional<LogicalRect> loadRememberedRegion() const;
   void playCaptureSound();
@@ -215,6 +240,7 @@ private:
   SoundPlayer* m_soundPlayer = nullptr;
   std::function<bool()> m_locked;
   capture::BottomTaken m_bottomTaken;
+  capture::CapturePreviewUi m_preview;
   capture::ScreenStillPort m_stillPort;
   // After everything that its ports use: it ends its session first.
   capture::CaptureSession m_capture;

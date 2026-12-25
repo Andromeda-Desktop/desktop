@@ -421,6 +421,23 @@
     "other-folder": "Other in Settings…",
     "photo": "Photo",
     "pointer": "Pointer",
+    "preview": {
+      "close": "Close",
+      "copied": "Copied",
+      "copy": "Copy",
+      "copying": "Copying…",
+      "lock": "Lock",
+      "mark-up": "Mark up",
+      "not-copied": "Not copied",
+      "not-saved": "Not saved: {reason}",
+      "not-saved-short": "Not saved",
+      "pin": "Pin to screen",
+      "pin-title": "Pinned screenshot",
+      "saved-in": "Saved in {folder}",
+      "saving": "Saving…",
+      "title": "Screenshot preview",
+      "unlock": "Unlock"
+    },
     "same-area": "Same area as last time",
     "save-in": "Save in",
     "screen": "Screen",
@@ -5211,6 +5228,10 @@
         "screenshot-show-cursor": {
           "description": "Include the mouse pointer in screenshots",
           "label": "Show Cursor"
+        },
+        "screenshot-show-preview": {
+          "description": "Show a preview card after taking a screenshot instead of a saved notification",
+          "label": "Show Preview"
         },
         "screenshot-timer": {
           "description": "Wait this long, with the screens moving, before the screenshot bar takes the picture",

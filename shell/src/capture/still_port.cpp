@@ -58,6 +58,8 @@ namespace capture {
     // What every render of a read becomes a part of.
     struct Assembly {
       std::vector<std::string> outputs;
+      // Of each picture, as `outputs`.
+      std::vector<double> scales;
       std::vector<Render> renders;
       bool cursorVisible = false;
       CursorToggleStatus cursorStatus = CursorToggleStatus::NotCaptured;
@@ -68,10 +70,11 @@ namespace capture {
         const std::vector<PlannedPicture>& plans, bool pointer, bool toggle, CursorToggleStatus status,
         const std::function<bool(const PlannedPicture&)>& differs
     ) {
-      Assembly result{.outputs = {}, .renders = {}, .cursorVisible = pointer, .cursorStatus = status};
+      Assembly result{.outputs = {}, .scales = {}, .renders = {}, .cursorVisible = pointer, .cursorStatus = status};
       for (std::size_t i = 0; i < plans.size(); ++i) {
         const PlannedPicture& plan = plans[i];
         result.outputs.push_back(plan.output);
+        result.scales.push_back(plan.scale);
         const auto render = [&](bool shown, bool alternative) {
           picture::Layout layout = plan.layout;
           if (shown && plan.pointer) {
@@ -92,11 +95,15 @@ namespace capture {
     // `images` go with the renders by index.
     HeldStill::Pictures assemble(const Assembly& parts, std::vector<ScreencopyImage> images) {
       std::vector<Picture> pictures;
-      for (const std::string& output : parts.outputs) {
+      for (std::size_t i = 0; i < parts.outputs.size(); ++i) {
         pictures.push_back({
-            .output = output,
+            .output = parts.outputs[i],
             .image = {
-                .image = {}, .alternative = {}, .cursorVisible = parts.cursorVisible, .cursorStatus = parts.cursorStatus
+                .image = {},
+                .alternative = {},
+                .cursorVisible = parts.cursorVisible,
+                .cursorStatus = parts.cursorStatus,
+                .scale = parts.scales[i],
             },
         });
       }
@@ -820,13 +827,19 @@ namespace capture {
           handle, 0, 0, [this, done = std::move(done)](std::optional<ScreencopyImage> image, std::string error) {
             HeldStill::Pictures pictures = std::unexpected(error.empty() ? "the window gave no picture" : error);
             if (image) {
+              // The capture does not say which screen drew the window; the highest scale never overstates its size.
+              double scale = 1.0;
+              for (const Screen& screen : *m_screens) {
+                scale = std::max(scale, screen.scale);
+              }
               pictures = std::vector{Picture{
                   .output = {},
                   .image = {
                       .image = std::move(*image),
                       .alternative = {},
                       .cursorVisible = false,
-                      .cursorStatus = CursorToggleStatus::NotCaptured
+                      .cursorStatus = CursorToggleStatus::NotCaptured,
+                      .scale = scale,
                   },
               }};
             }

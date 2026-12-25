@@ -50,6 +50,8 @@ namespace capture {
     picture::Layout layout;
     // Goes on top of `layout`; nothing when the pointer is not in the picture.
     std::optional<picture::Layer> pointer;
+    // Picture pixels for each logical one.
+    double scale = 1.0;
   };
 
   // One picture, or one for each screen of an EachScreenTarget. Screens of different scales are joined at the highest.

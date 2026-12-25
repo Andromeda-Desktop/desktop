@@ -140,7 +140,10 @@ namespace capture {
   class EncodePort {
   public:
     virtual ~EncodePort() = default;
-    virtual void encode(ScreencopyImage image, const CaptureJob& job, std::function<void(EncodedPicture)> done) = 0;
+    virtual void encode(
+        std::shared_ptr<const ScreencopyImage> image, const CaptureJob& job,
+        std::function<void(EncodedPicture)> done
+    ) = 0;
   };
 
   class FilePort {
@@ -161,7 +164,22 @@ namespace capture {
     virtual void shutter(const capture_session::Target& target) = 0;
     // Gives the picture to the user's command, when one is set.
     virtual void pipe(const CaptureJob& job, std::shared_ptr<const std::vector<std::uint8_t>> png) = 0;
-    virtual void saved(const std::filesystem::path& path) = 0;
+    virtual void
+    saved(capture_session::SessionId session, const CaptureJob& job, const std::filesystem::path& path) = 0;
+    // Called before a still is taken, and when the last held one is released.
+    virtual void stillAhead() {}
+    virtual void stillOver() {}
+    // A picture that goes to the clipboard or a file, before its encode is done; then its encoded bytes. `scale` is its
+    // pixels for each logical one.
+    virtual void previewReady(
+        capture_session::SessionId /*session*/, const CaptureJob& /*job*/,
+        std::shared_ptr<const ScreencopyImage> /*image*/, double /*scale*/, bool /*copyPending*/,
+        const std::optional<std::string>& /*copyError*/
+    ) {}
+    virtual void previewEncoded(
+        capture_session::SessionId /*session*/, bool /*copied*/,
+        std::shared_ptr<const std::vector<std::uint8_t>> /*png*/
+    ) {}
     virtual void
     failed(capture_session::SessionId session, capture_session::Failure failure, const std::string& reason) = 0;
     virtual void edit(std::vector<Picture> pictures, CaptureJob job) = 0;
@@ -214,6 +232,8 @@ namespace capture {
       EncodedPicture encoded = {};
       // The encoded picture was handed on.
       bool published = false;
+      bool copyOffered = false;
+      std::optional<std::string> copyError = std::nullopt;
       std::optional<capture_session::Failure> failure = std::nullopt;
     };
     struct Queued {

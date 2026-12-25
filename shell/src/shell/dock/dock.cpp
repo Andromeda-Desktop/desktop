@@ -726,6 +726,22 @@ float Dock::bottomReach(wl_output* output) const {
   return reach;
 }
 
+float Dock::rightReach(wl_output* output) const {
+  float reach = 0.0F;
+  for (const auto& inst : m_instances) {
+    if (inst->output != output || !inst->surface || inst->config.position != DockEdge::Right
+        || inst->hideOpacity <= 0.02F) {
+      continue;
+    }
+    if (!shell::chromeReservesEdge(inst->config.hide) && inst->restPanel.panelW <= 0.0F) {
+      continue;
+    }
+    const shell::ChromeRect panel = shell::dock::dockRestPanelRect(*inst, m_config->config().shell.shadow);
+    reach = std::max(reach, static_cast<float>(inst->outputLogicalWidth) - panel.x);
+  }
+  return reach;
+}
+
 void Dock::shelfChanged() {
   for (auto& inst : m_instances) {
     if (!inst->config.showStacks) continue;

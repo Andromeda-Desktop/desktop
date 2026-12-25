@@ -1273,6 +1273,7 @@ namespace {
     // capture::StillPort
     std::unique_ptr<capture::HeldStill> take(bool /*pointer*/, bool /*toggle*/, StillDone done) override {
       alive("take");
+      check(m_clearedForStill, "a still is taken before the screens are cleared for it");
       const SessionId session = std::get<Stilling>(m_owner->state().phase).session;
       const int serial = m_owner->job(session)->settings->serial;
       m_jobs[serial].session = session;
@@ -1416,11 +1417,12 @@ namespace {
 
     // capture::EncodePort
     void encode(
-        ScreencopyImage image, const capture::CaptureJob& job, std::function<void(capture::EncodedPicture)> done
+        std::shared_ptr<const ScreencopyImage> image, const capture::CaptureJob& job,
+        std::function<void(capture::EncodedPicture)> done
     ) override {
       alive("encode");
       const int serial = job.settings->serial;
-      check(image.width == serial, "another job's picture is encoded");
+      check(image != nullptr && image->width == serial, "another job's picture is encoded");
       m_jobs[serial].session = m_jobs[serial].session != 0 ? m_jobs[serial].session : m_owner->state().lastSession;
       m_jobs[serial].outputs = job.outputs;
       const Outputs outputs = job.outputs;
@@ -1470,9 +1472,19 @@ namespace {
     void pipe(const capture::CaptureJob& /*job*/, std::shared_ptr<const std::vector<std::uint8_t>> /*png*/) override {
       alive("pipe");
     }
-    void saved(const std::filesystem::path& path) override {
+    void saved(SessionId /*session*/, const capture::CaptureJob& job, const std::filesystem::path& path) override {
       alive("saved");
+      check(job.path == path, "saved with another job's path");
       check(m_jobs[std::stoi(path.filename().string())].written, "saved without a file");
+    }
+    void stillAhead() override {
+      alive("stillAhead");
+      m_clearedForStill = true;
+    }
+    void stillOver() override {
+      alive("stillOver");
+      check(m_stills.empty(), "the screens are given back while a still is held");
+      m_clearedForStill = false;
     }
     void failed(SessionId session, Failure /*failure*/, const std::string& /*reason*/) override {
       alive("failed");
@@ -1504,6 +1516,7 @@ namespace {
       }
       check(m_countdowns == countdown, "the countdown does not follow the state");
       check(m_stills.size() == (stillHolder(state.phase) ? 1U : 0U), "live stills differ from the one that is needed");
+      check(m_clearedForStill == !m_stills.empty(), "the screens stay cleared without a still, or one has them uncleared");
       for (const auto& [serial, job] : m_jobs) {
         check(job.reports <= 1, "a job is reported twice");
       }
@@ -1549,6 +1562,7 @@ namespace {
     std::map<int, Job> m_jobs;
     std::map<int, StillDone> m_stills;
     int m_takes = 0;
+    bool m_clearedForStill = false;
     std::set<SessionId> m_overlays;
     std::set<SessionId> m_countdowns;
     std::set<std::filesystem::path> m_paths;

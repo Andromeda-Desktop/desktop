@@ -339,6 +339,7 @@ namespace settings {
         {"shell.screenshot.filename_pattern", "screenshot-output"},
         {"shell.screenshot.format", "screenshot-output"},
         {"shell.screenshot.annotate", "screenshot-annotation"},
+        {"shell.screenshot.show_preview", "screenshot-annotation"},
         {"shell.screenshot.pipe_to_command", "screenshot-annotation", true},
         {"shell.screenshot.pipe_command", "screenshot-annotation"},
         {"shell.screenshot.timer", "screenshot-capture"},

@@ -448,6 +448,14 @@ ScreenshotService::ScreenshotService(
 )
     : m_wayland(wayland), m_platform(platform), m_notifications(notifications), m_configService(configService),
       m_clipboard(clipboard), m_fileManager(std::make_unique<FileManager1>(nullptr)),
+      m_preview(
+          wayland, platform, configService,
+          capture::CapturePreviewUi::Actions{
+              .copy = [this](capture::CapturePreviewUi::PictureSource source) { copyFromPreview(std::move(source)); },
+              .edit = [this](capture::CapturePreviewUi::PictureSource source) { editFromPreview(std::move(source)); },
+              .notifyError = [this](std::string message) { notifyError(message); },
+          }
+      ),
       m_stillPort(wayland, [] { return PanelManager::instance().renderContext(); }), m_capture(
                                                                                          capture::CapturePorts{
                                                                                              .still = m_stillPort,
@@ -532,6 +540,7 @@ std::optional<capture_session::SessionId> ScreenshotService::unpickedSession() c
 
 void ScreenshotService::onOutputChange() {
   m_stillPort.outputsChanged();
+  m_preview.onOutputChange();
   // The overlay can have new surfaces: the still draws over its picture only what it was told about.
   if (m_overlay != nullptr && m_overlay->onOutputChange() && m_overlayStill != nullptr) {
     for (wl_surface* surface : m_overlay->surfaces()) {
@@ -548,19 +557,24 @@ void ScreenshotService::onSessionLocked() {
     m_overlay.reset();
     std::exchange(m_regionPick, {})(std::nullopt);
   }
+  m_preview.onSessionLocked();
   m_capture.screenLocked();
 }
 
 bool ScreenshotService::onPointerEvent(const PointerEvent& event) {
-  if (m_countdown != nullptr) {
-    return m_countdown->onPointerEvent(event);
+  if (m_countdown != nullptr && m_countdown->onPointerEvent(event)) {
+    return true;
   }
-  return m_overlay != nullptr && m_overlay->onPointerEvent(event);
+  if (m_overlay != nullptr && m_overlay->onPointerEvent(event)) {
+    return true;
+  }
+  return m_preview.onPointerEvent(event);
 }
 
 bool ScreenshotService::ownsSurface(const wl_surface* surface) const noexcept {
   return (m_overlay != nullptr && m_overlay->ownsSurface(surface))
-      || (m_countdown != nullptr && m_countdown->ownsSurface(surface));
+      || (m_countdown != nullptr && m_countdown->ownsSurface(surface))
+      || m_preview.ownsSurface(surface);
 }
 
 bool ScreenshotService::onKeyboardEvent(const KeyboardEvent& event) {
@@ -572,6 +586,9 @@ bool ScreenshotService::onKeyboardEvent(const KeyboardEvent& event) {
   }
   if (m_countdown != nullptr) {
     return m_countdown->onKeyboardEvent(event);
+  }
+  if (m_preview.onKeyboardEvent(event)) {
+    return true;
   }
   // Before the overlay is up, Escape still ends the screenshot.
   if (!unpickedSession() || !KeybindMatcher::matches(KeybindAction::Cancel, event.sym, event.modifiers)) {
@@ -592,6 +609,7 @@ ScreenshotService::OutputOptions ScreenshotService::outputOptionsFromConfig(cons
   options.rememberLastRegion = screenshot.rememberLastRegion;
   options.showCursor = screenshot.showCursor;
   options.annotate = screenshot.annotate;
+  options.showPreview = screenshot.showPreview;
   options.appendModeSuffix = screenshot.appendModeSuffix;
   options.pipeCommand = screenshot.pipeCommand;
   options.directory = screenshot.directory;
@@ -1185,7 +1203,8 @@ void ScreenshotService::end(capture_session::SessionId session) {
 }
 
 void ScreenshotService::encode(
-    ScreencopyImage image, const capture::CaptureJob& job, std::function<void(capture::EncodedPicture)> done
+    std::shared_ptr<const ScreencopyImage> image, const capture::CaptureJob& job,
+    std::function<void(capture::EncodedPicture)> done
 ) {
   const OutputOptions options = optionsOf(job);
   const std::optional<std::filesystem::path> path = job.path;
@@ -1205,7 +1224,7 @@ void ScreenshotService::encode(
         std::string error;
         std::vector<std::uint8_t> png;
         if (handedOn || (saveFile && format == ScreenshotFormat::Png)) {
-          png = encodePng(image.rgba.data(), image.width, image.height, &error);
+          png = encodePng(image->rgba.data(), image->width, image->height, &error);
           if (png.empty()) {
             return failed(error);
           }
@@ -1221,7 +1240,7 @@ void ScreenshotService::encode(
           if (format == ScreenshotFormat::Png) {
             result.file.assign(png.begin(), png.end());
           } else {
-            const std::vector<std::uint8_t> encoded = encodeScreenshotFile(image, format, quality, &error);
+            const std::vector<std::uint8_t> encoded = encodeScreenshotFile(*image, format, quality, &error);
             if (encoded.empty()) {
               return failed(error);
             }
@@ -1270,11 +1289,69 @@ void ScreenshotService::pipe(const capture::CaptureJob& job, std::shared_ptr<con
   }
 }
 
-void ScreenshotService::saved(const std::filesystem::path& path) { notifySaved(path); }
+void ScreenshotService::saved(
+    capture_session::SessionId session, const capture::CaptureJob& job, const std::filesystem::path& path
+) {
+  if (!optionsOf(job).showPreview) {
+    notifySaved(path);
+    return;
+  }
+  m_preview.saved(session, path);
+}
+
+void ScreenshotService::stillAhead() { m_preview.hideForStill(); }
+
+void ScreenshotService::stillOver() { m_preview.showAfterStill(); }
+
+void ScreenshotService::previewReady(
+    capture_session::SessionId session, const capture::CaptureJob& job, std::shared_ptr<const ScreencopyImage> image,
+    double scale, bool copyPending, const std::optional<std::string>& copyError
+) {
+  if (auto* renderContext = PanelManager::instance().renderContext(); renderContext != nullptr) {
+    setRenderContext(renderContext);
+  }
+  const OutputOptions options = optionsOf(job);
+  if (!options.showPreview || (m_locked && m_locked())) {
+    return;
+  }
+  const bool filePending = options.saveToFile && job.path.has_value();
+  std::string folderHint;
+  if (job.path) {
+    const auto parent = job.path->parent_path();
+    folderHint = parent.has_filename() ? parent.filename().string() : parent.string();
+  }
+  m_preview.added(session, std::move(image), scale, copyPending, filePending, copyError, std::move(folderHint));
+}
+
+void ScreenshotService::previewEncoded(
+    capture_session::SessionId session, bool copied, std::shared_ptr<const std::vector<std::uint8_t>> png
+) {
+  m_preview.encoded(session, copied, std::move(png));
+}
 
 void ScreenshotService::failed(
-    capture_session::SessionId /*session*/, capture_session::Failure failure, const std::string& reason
+    capture_session::SessionId session, capture_session::Failure failure, const std::string& reason
 ) {
+  // The preview drops what names no card of its own. A failed write has no cause to show beyond "Not saved".
+  switch (failure) {
+  case capture_session::Failure::NotSaved:
+    m_preview.failed(session, capture_preview::FailLeg::File, {});
+    break;
+  case capture_session::Failure::NotCopied:
+    m_preview.failed(session, capture_preview::FailLeg::Copy, reason);
+    break;
+  case capture_session::Failure::Encode:
+    m_preview.failed(session, capture_preview::FailLeg::Copy, reason);
+    m_preview.failed(session, capture_preview::FailLeg::File, reason);
+    break;
+  case capture_session::Failure::NotDelivered:
+    m_preview.failed(session, capture_preview::FailLeg::Copy, reason);
+    m_preview.failed(session, capture_preview::FailLeg::File, {});
+    break;
+  case capture_session::Failure::Capture:
+  case capture_session::Failure::ScreenRemoved:
+    break;
+  }
   std::string message = reason;
   switch (failure) {
   case capture_session::Failure::ScreenRemoved:
@@ -1467,6 +1544,93 @@ void ScreenshotService::notifySaved(const std::filesystem::path& path) {
 
 void ScreenshotService::notifyError(const std::string& message) {
   m_notifications.addInternal(kShellNotificationAppName, "Screenshot failed", message, Urgency::Critical);
+}
+
+void ScreenshotService::copyFromPreview(capture::CapturePreviewUi::PictureSource source) {
+  if (m_clipboard == nullptr || !m_clipboard->isAvailable()) {
+    notifyError("Clipboard is not available");
+    return;
+  }
+  // An offer takes the clipboard over: none is made with no picture left to fill it.
+  if (!source.path && !source.full && (!source.png || source.png->empty())) {
+    notifyError("Failed to copy screenshot to clipboard");
+    return;
+  }
+  const auto offered = m_clipboard->offerImagePng();
+  if (!offered) {
+    notifyError("Failed to copy screenshot to clipboard");
+    return;
+  }
+  if (source.png && !source.png->empty()) {
+    m_clipboard->fillImageOffer(*offered, source.png);
+    return;
+  }
+  const std::uint64_t offerId = *offered;
+  BlockingPool::instance().run<std::shared_ptr<const std::vector<std::uint8_t>>>(
+      m_alive,
+      [source = std::move(source)]() -> std::shared_ptr<const std::vector<std::uint8_t>> {
+        std::string error;
+        if (source.path) {
+          if (auto loaded = loadImageFile(source.path->string()); loaded && loaded->width > 0 && loaded->height > 0) {
+            auto png = encodePng(loaded->rgba.data(), loaded->width, loaded->height, &error);
+            if (!png.empty()) {
+              return std::make_shared<const std::vector<std::uint8_t>>(std::move(png));
+            }
+          }
+        }
+        if (source.full && source.full->width > 0 && source.full->height > 0 && !source.full->rgba.empty()) {
+          auto png = encodePng(source.full->rgba.data(), source.full->width, source.full->height, &error);
+          if (!png.empty()) {
+            return std::make_shared<const std::vector<std::uint8_t>>(std::move(png));
+          }
+        }
+        return nullptr;
+      },
+      [this, offerId](std::shared_ptr<const std::vector<std::uint8_t>> png) {
+        if (png && !png->empty()) {
+          m_clipboard->fillImageOffer(offerId, std::move(png));
+        } else {
+          m_clipboard->endImageOffer(offerId);
+          notifyError("Failed to copy screenshot to clipboard");
+        }
+      }
+  );
+}
+
+void ScreenshotService::editFromPreview(capture::CapturePreviewUi::PictureSource source) {
+  OutputOptions options = outputOptionsFromConfig(m_configService.config());
+  if (source.path) {
+    if (const auto started = markUpFile(source.path->string(), options); !started) {
+      notifyError(started.error());
+    }
+    return;
+  }
+  if (source.full && source.full->width > 0 && source.full->height > 0 && !source.full->rgba.empty()) {
+    options.annotate = true;
+    markUp(*source.full, {}, options, std::nullopt);
+    return;
+  }
+  if (!source.png || source.png->empty()) {
+    return;
+  }
+  BlockingPool::instance().run<std::optional<ScreencopyImage>>(
+      m_alive,
+      [png = source.png]() -> std::optional<ScreencopyImage> {
+        auto loaded = loadImageData(*png);
+        if (!loaded || loaded->width <= 0 || loaded->height <= 0) {
+          return std::nullopt;
+        }
+        return ScreencopyImage{.width = loaded->width, .height = loaded->height, .rgba = std::move(loaded->rgba)};
+      },
+      [this, options](std::optional<ScreencopyImage> image) mutable {
+        if (!image) {
+          notifyError("Failed to open screenshot for mark-up");
+          return;
+        }
+        options.annotate = true;
+        markUp(std::move(*image), {}, options, std::nullopt);
+      }
+  );
 }
 
 void ScreenshotService::setSoundPlayer(SoundPlayer* soundPlayer) { m_soundPlayer = soundPlayer; }
