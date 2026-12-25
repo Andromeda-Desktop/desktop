@@ -63,6 +63,21 @@ namespace {
     return {};
   }
 
+  // Switches, sliders and menus have no text of their own: their row's title names them for assistive technology.
+  void nameControls(Node& node, const std::string& name) {
+    if (dynamic_cast<Select*>(&node) != nullptr) {
+      node.setAccessible({.role = AccessibleRole::Button, .name = name, .actionName = "press"});
+      return;
+    }
+    if ((dynamic_cast<Toggle*>(&node) != nullptr || dynamic_cast<Slider*>(&node) != nullptr)
+        && node.accessibleState().name.empty()) {
+      node.accessibleState().name = name;
+    }
+    for (const auto& child : node.children()) {
+      nameControls(*child, name);
+    }
+  }
+
   // Anything a pointer press acts on; labels are input areas too but take no press.
   bool isRowControl(Node* node) {
     if (dynamic_cast<Label*>(node) != nullptr) {
@@ -558,7 +573,17 @@ namespace {
         actions->addChild(makeResetButton(entry.path));
       }
     }
+    if (entry.aside) {
+      auto aside = makeSelect(entry.aside->select, entry.aside->path);
+      if (auto* select = dynamic_cast<Select*>(aside.get())) {
+        select->setPlain();
+      }
+      tagTabFocusKey(*aside, joinSettingPath(entry.aside->path));
+      nameControls(*aside, i18n::tr("settings.accessibility.delay-of", "name", entry.title));
+      actions->addChild(std::move(aside));
+    }
     tagTabFocusKey(*control, joinSettingPath(entry.path));
+    nameControls(*control, entry.title);
     actions->addChild(std::move(control));
 
     // A drawn picker spans the card, so its title sits above the tiles instead of beside them.
@@ -998,7 +1023,7 @@ namespace {
       double value, double minValue, double maxValue, double step, const std::vector<std::string>& path,
       bool integerValue,
       const std::function<std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>(double)>& linkedCommit,
-      std::string valueSuffix, SliderSetting::InvertSlot invertSlot, bool invertEnabled
+      std::string valueSuffix, SliderSetting::InvertSlot invertSlot, bool invertEnabled, bool showValue, double stepRatio
   ) {
     auto& ctx = m_ctx;
     const float scale = m_scale;
@@ -1018,11 +1043,7 @@ namespace {
 
     // The value reads as text beside the track; arrow keys on the slider step it exactly.
     const auto valueText = [integerValue, valueSuffix](double v) {
-      // A fraction or factor without a unit reads as a percentage; the stored number is unchanged.
-      if (!integerValue && valueSuffix.empty()) {
-        return std::format("{} %", std::llround(v * 100.0));
-      }
-      return formatSliderValue(v, integerValue) + (valueSuffix.empty() ? std::string{} : " " + valueSuffix);
+      return formatSliderText(v, integerValue, valueSuffix);
     };
 
     Slider* sliderPtr = nullptr;
@@ -1031,6 +1052,7 @@ namespace {
         .minValue = minValue,
         .maxValue = maxValue,
         .step = step,
+        .stepRatio = stepRatio,
         .value = sliderValue,
         .trackHeight = Style::sliderTrackHeight * scale,
         .thumbSize = Style::sliderThumbSize * scale,
@@ -1112,7 +1134,7 @@ namespace {
     wrap->addChild(std::move(slider));
     if (labelled) {
       wrap->addChild(endLabel(ends.second, letters));
-    } else {
+    } else if (showValue) {
       auto valueLabel = makeLabel(
           valueText(sliderPtr->value()), Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2)
       );
@@ -1537,7 +1559,8 @@ namespace {
           } else if constexpr (std::is_same_v<T, SliderSetting>) {
             return makeSlider(
                 control.value, control.minValue, control.maxValue, control.step, entry.path, control.integerValue,
-                control.linkedCommit, control.valueSuffix, control.invertSlot, control.invertEnabled
+                control.linkedCommit, control.valueSuffix, control.invertSlot, control.invertEnabled,
+                control.showValue, control.stepRatio
             );
           } else if constexpr (std::is_same_v<T, TextSetting>) {
             if (entry.path == std::vector<std::string>{"dock", "launcher_icon"}) {
@@ -1562,6 +1585,8 @@ namespace {
           } else if constexpr (std::is_same_v<T, SessionPanelActionsSetting>) {
             return nullptr;
           } else if constexpr (std::is_same_v<T, NotificationFiltersSetting>) {
+            return nullptr;
+          } else if constexpr (std::is_same_v<T, PageLinkSetting>) {
             return nullptr;
           } else if constexpr (std::is_same_v<T, ButtonSetting>) {
             if (control.glyph.empty()) {

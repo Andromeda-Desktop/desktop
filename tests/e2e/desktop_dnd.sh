@@ -121,11 +121,10 @@ with_noctalia '
   env DESK_FILES_GEOMETRY=1 ANDROMEDA_LOG_LEVEL=debug "$FILES" "$H/Docs" > "$OUT/files.log" 2>&1 &
   FILES_PID=$!
   wait_for "Files did not list report.txt" logged "$OUT/files.log" "geometry item report.txt "
-  # Files lists the folder before its window is on the screen.
-  wait_for "the Files window did not map" bash -c "\"$ANDROMEDA\" windows --json | jq -e \"any(.. | objects; .app_id? == \\\"dev.andromeda.Files\\\")\" > /dev/null"
+  files_window() { f=$("$ANDROMEDA" windows --json | jq -ec "[.. | objects | select(.app_id? == \"dev.andromeda.Files\")][0]"); }
+  wait_for "Files has no window" files_window
   settle_shell
-  f=$(win Docs)
-  [[ -n $f ]] || f=$("$ANDROMEDA" windows --json | jq -c "[.. | objects | select(.app_id? == \"dev.andromeda.Files\")][0]")
+  files_window
   read -r rx ry <<< "$(grep -E "geometry item report.txt " "$OUT/files.log" | tail -n 1 | awk "{print \$(NF-1), \$NF}")"
   dock=$(layer andromeda-dock)
   read -r ix iy iw ih <<< "$(grep -E "dock item dropcatch " "$OUT/noctalia.log" | tail -n 1 | awk "{print \$(NF-3), \$(NF-2), \$(NF-1), \$NF}")"
@@ -133,14 +132,23 @@ with_noctalia '
   # The dock auto-hides: the drag first reaches the bottom edge, where the hidden dock keeps its strip, then the app.
   fx=$(( $(jq .x <<< "$f") + rx )); fy=$(( $(jq .y <<< "$f") + ry ))
   tx=$(( $(jq .x <<< "$dock") + ix + iw / 2 )); ty=$(( $(jq .y <<< "$dock") + iy + ih / 2 ))
+  strip="$((tx - 60)),660 120x60"
+  # Files shows a selection bar in this strip while report.txt is selected, as it is after the drag.
+  "$POINTER" 1280 720 move "$fx" "$fy" click 272 move 640 300 pause 100 > /dev/null
+  settle_shell
+  grim -g "$strip" "$OUT/dock-hidden.png"
   "$POINTER" 1280 720 move "$fx" "$fy" pause 300 press 272 move $((fx + 6)) $((fy + 6)) move $((fx + 20)) $((fy + 20)) \
     move "$tx" 719 mark edge pause 400 move "$tx" "$ty" pause 200 move $((tx + 1)) "$ty" pause 100 release 272 > /dev/null
   logged "$OUT/noctalia.log" "dock shown for a drag" || fail "the file drag did not show the hidden dock"
   wait_for "the dock app did not open report.txt" logged "$OUT/caught.txt" "^$H/Docs/report.txt$"
   grep -q "dock drop on dropcatch" "$OUT/noctalia.log" || fail "the dock did not log the drop"
-  # The dock stays while the pointer rests on it after the drop, and hides once the pointer goes.
-  "$POINTER" 1280 720 move $((DX + 120)) 300 pause 100 > /dev/null
-  wait_for "the dock did not hide after the drag" logged "$OUT/noctalia.log" "dock hides after (a drag|the pointer)"
+  # The pointer rests on the dock after the drop, which keeps it out; it hides once the pointer leaves.
+  "$POINTER" 1280 720 move 640 300 pause 100 > /dev/null
+  dock_hidden() {
+    grim -g "$strip" "$OUT/dock-after.png"
+    [[ $(magick compare -metric AE -fuzz 4% "$OUT/dock-hidden.png" "$OUT/dock-after.png" null: 2>&1 | cut -d" " -f1) == 0 ]]
+  }
+  wait_for "the dock did not hide after the drag" dock_hidden
   echo "PASS Files to a dock app"
   grim "$OUT/after-dock.png"
   # Files covers the right column of icons: it closes before the stacks step.

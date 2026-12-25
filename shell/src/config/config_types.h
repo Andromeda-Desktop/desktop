@@ -776,7 +776,6 @@ struct LockscreenWidgetsConfig {
 
 struct OsdConfig {
   bool enabled = true; // master gate for all OSD popups
-  std::string position = "top_center";
 
   bool operator==(const OsdConfig&) const = default;
 };
@@ -1553,6 +1552,7 @@ struct AccessibilityConfig {
   float uiScale = 1.0F;
   float textScale = 1.05F; // text only; ui_scale scales the whole interface
   bool highContrast = false;
+  bool flashScreenOnAlerts = false;
   bool operator==(const AccessibilityConfig&) const = default;
 };
 
@@ -1575,6 +1575,17 @@ struct HotCornersConfig {
   bool operator==(const HotCornersConfig&) const = default;
 };
 
+// The on-screen keyboard (shell/osk): on the lock and login screens and over apps.
+struct OnScreenKeyboardConfig {
+  bool enabled = true;
+  std::string design = "deck";  // deck | pocket
+  std::string look = "backlit"; // backlit | clear
+  // Opens by itself when a finger taps a text field.
+  bool openOnTouch = true;
+
+  bool operator==(const OnScreenKeyboardConfig&) const = default;
+};
+
 struct Config {
   std::vector<BarConfig> bars;
   std::unordered_map<std::string, WidgetConfig> widgets;
@@ -1585,6 +1596,7 @@ struct Config {
   DesktopWidgetsConfig desktopWidgets;
   DesktopIconsConfig desktopIcons;
   HotCornersConfig hotCorners;
+  OnScreenKeyboardConfig onScreenKeyboard;
   StorageConfig storage;
   ShellConfig shell;
   OsdConfig osd;
@@ -1634,6 +1646,7 @@ struct ConfigChangeSet {
   bool controlCenter = true;
   bool plugins = true;
   bool hotCorners = true;
+  bool onScreenKeyboard = true;
   bool storage = true;
   bool accessibility = true;
 
@@ -1663,6 +1676,7 @@ struct ConfigChangeSet {
         || controlCenter
         || plugins
         || hotCorners
+        || onScreenKeyboard
         || storage
         || accessibility;
   }

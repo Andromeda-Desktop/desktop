@@ -41,6 +41,28 @@ int main() {
   // The rect fills the top half: rows come top-down.
   TEST_CHECK(at(4, 2)[0] == 255 && at(4, 2)[1] == 0 && at(4, 2)[3] == 255);
   TEST_CHECK(at(4, 12)[3] == 0);
+
+  // A smoothed rect with sharp corners on whole pixels covers each of its pixels fully, wherever it starts and ends.
+  auto* sharp = static_cast<RectNode*>(root.children().front().get());
+  sharp->setStyle({.fill = rgba(1.0F, 0.0F, 0.0F)});
+  for (std::uint32_t place = 0; place < 16; ++place) {
+    const std::uint32_t x = 2 + (place & 1U);
+    const std::uint32_t y = 2 + (place >> 1U & 1U);
+    const std::uint32_t w = 8 + (place >> 2U & 1U);
+    const std::uint32_t h = 8 + (place >> 3U);
+    sharp->setPosition(static_cast<float>(x), static_cast<float>(y));
+    sharp->setSize(static_cast<float>(w), static_cast<float>(h));
+    TEST_CHECK(context.renderScene(target, &root));
+    TEST_CHECK(context.readPixels(target, pixels));
+    int wrong = 0;
+    for (std::uint32_t py = 0; py < kSize; ++py) {
+      for (std::uint32_t px = 0; px < kSize; ++px) {
+        const bool inside = px >= x && px < x + w && py >= y && py < y + h;
+        wrong += at(px, py)[3] != (inside ? 255 : 0) ? 1 : 0;
+      }
+    }
+    TEST_CHECK(wrong == 0);
+  }
   target.destroy();
 
   // An image at a fractional origin draws on whole buffer pixels: no edge pixel is partly covered.

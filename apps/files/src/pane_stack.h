@@ -101,6 +101,8 @@ public:
   // The shown share (0..1) of each pane at an edge, and `filesAway` of FilePanes::show; runs again after each layout.
   // With reduced motion a pane fades at its place.
   void show(float detailsShare, float terminalShare, float filesAway);
+  // The width the next show() fills, while the window's sidebar slides; a layout sets it back to its own.
+  void setShownWidth(float width) noexcept { m_shownWidth = width; }
 
 protected:
   void doLayout(Renderer& renderer) override;
@@ -122,4 +124,5 @@ private:
   float m_viewWidth = 0.0F;
   float m_viewHeight = 0.0F;
   float m_panesHeight = 0.0F;
+  float m_shownWidth = 0.0F;
 };

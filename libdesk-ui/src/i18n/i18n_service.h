@@ -18,7 +18,7 @@ namespace i18n {
     std::string_view displayName;
   };
 
-  inline constexpr std::array<LanguageOption, 29> kSupportedLanguages = {{
+  inline constexpr std::array<LanguageOption, 30> kSupportedLanguages = {{
       {"ar", "العربية"},
       {"be", "Беларуская"},
       {"be-Latn", "Biełaruskaja (Łacinka)"},
@@ -36,6 +36,7 @@ namespace i18n {
       {"ja", "日本語"},
       {"ko", "한국어"},
       {"ku", "Kurdî"},
+      {"ne", "नेपाली"},
       {"nl", "Nederlands"},
       {"nn", "Norsk nynorsk"},
       {"pl", "Polski"},

@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <future>
 #include <memory>
+#include <stdexcept>
 #include <thread>
 
 // Waits until no write to `path` is queued or running on the background file writer; false on timeout.
@@ -31,8 +32,11 @@ inline bool waitWritesLanded(std::chrono::milliseconds timeout = std::chrono::se
   return done.wait_for(timeout) == std::future_status::ready;
 }
 
-// Removes a test's own folder. A write still under way would create files in it again while it is being removed.
-inline void removeTestDir(const std::filesystem::path& dir) {
-  (void)waitWritesLanded();
+// Removes `dir` once the background file writer has written everything queued so far: a file it adds meanwhile makes
+// remove_all throw.
+inline void removeTree(const std::filesystem::path& dir) {
+  if (!waitWritesLanded()) {
+    throw std::runtime_error("the file writer is still busy");
+  }
   std::filesystem::remove_all(dir);
 }

@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -36,7 +37,9 @@ public:
     enum class Font { Default, Sans, Serif, Mono };
     enum class Edge { Default, Plain, Outline, Background };
     Font font = Font::Default;
-    int size = 100;
+    int size = 100; // percent of mpv's own size
+    static constexpr int kSmallest = 70;
+    static constexpr int kLargest = 160;
     Edge edge = Edge::Default;
     // Percent of the screen height above (below when negative) the track's own position. mpv keeps about 6% below
     // text subtitles: lower than kLowest would push them off the screen.
@@ -104,6 +107,8 @@ public:
     std::string output;
     double speed = 1.0;
     Repeat repeat = Repeat::Off;
+    bool soundless = false;       // no sound output opened: a song waits, a video runs without sound
+    std::uint64_t soundFails = 0; // counts the tries to open one that failed
   };
 
   MpvPlayer();
@@ -139,6 +144,7 @@ public:
   void setShuffled(bool shuffled);
   // Off: each file of the queue stops on its last frame, as the last one always does.
   void setAutoAdvance(bool advance);
+  bool append(std::span<const std::string> paths);
   // A queue (album, playlist) as mpv's playlist: gapless joins, ReplayGain per album or per track.
   void loadList(const std::vector<std::string>& paths, bool albumGain, std::size_t start = 0);
   void next();
@@ -206,6 +212,8 @@ private:
   double m_captionBase = -1.0;
   double m_captionMargin = 0.0; // sub-margin-y: mpv's gap under a text subtitle, in 1/720 of the window height
   double m_captionRequested = -1.0;
+  void checkSound();
+  bool m_soundRetry = false; // Play waits for the output it asked for
   LatestRequest m_seekRequest;
   SeekPhase m_seekPhase = SeekPhase::Idle;
   State m_state;

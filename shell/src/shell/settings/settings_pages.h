@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -23,6 +24,8 @@ namespace settings {
     std::string_view glyph;
     // False for pages reached from another page or a button.
     bool listed = true;
+    // Words besides its name that find the page in the launcher.
+    std::string_view keywords = {};
   };
 
   // A page is made of one or more parts, drawn one under the other: "Keyboard" and "Mouse and Touchpad" make "Keyboard
@@ -32,6 +35,15 @@ namespace settings {
     std::string_view page;
     std::span<const SettingsSection> sections = {};
   };
+
+  // A row as a page that picks its rows shows it: its card, its place on the page and its symbol.
+  struct ListedRow {
+    std::string_view group;
+    std::size_t place = 0;
+    std::string_view glyph;
+  };
+  // The listing of `entry` on such a page (Accessibility), for its own rows and for rows that stay on their page too.
+  [[nodiscard]] std::optional<ListedRow> settingListedRow(const SettingEntry& entry, std::string_view pageId);
 
   [[nodiscard]] std::span<const SettingsPage> settingsPages();
   [[nodiscard]] std::span<const SettingsPart> settingsParts();

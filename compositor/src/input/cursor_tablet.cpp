@@ -2,6 +2,7 @@
 #include "input/cursor.h"
 #include "input/cursor_internal.h"
 
+#include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/seat.h"
 // clang-format off
@@ -44,7 +45,9 @@ namespace andromeda {
     const double oldX = m_cursor->x;
     const double oldY = m_cursor->y;
     m_server->remapTablets();
-    if (event->tool->type == WLR_TABLET_TOOL_TYPE_MOUSE || event->tool->type == WLR_TABLET_TOOL_TYPE_LENS) {
+    const bool relative =
+        event->tool->type == WLR_TABLET_TOOL_TYPE_MOUSE || event->tool->type == WLR_TABLET_TOOL_TYPE_LENS;
+    if (relative) {
       wlr_cursor_move(m_cursor, &event->tablet->base, event->dx, event->dy);
     } else {
       if ((event->updated_axes & WLR_TABLET_TOOL_AXIS_X) != 0) {
@@ -55,6 +58,7 @@ namespace andromeda {
       }
       wlr_cursor_warp_absolute(m_cursor, &event->tablet->base, state->x, state->y);
     }
+    hoverMoved(!relative);
     processTabletMotion(event->time_msec, oldX, oldY, state, event->tablet);
     if (state->emulating) {
       return;
@@ -96,6 +100,7 @@ namespace andromeda {
       const double oldY = m_cursor->y;
       m_server->remapTablets();
       wlr_cursor_warp_absolute(m_cursor, &event->tablet->base, event->x, event->y);
+      hoverMoved(true);
       processTabletMotion(event->time_msec, oldX, oldY, state, event->tablet);
       return;
     }
@@ -134,10 +139,13 @@ namespace andromeda {
       m_server->notifyIdleActivity();
     }
     if (event->state == WLR_TABLET_TOOL_TIP_DOWN) {
-      m_server->cancelModifierTap();
+      m_server->otherInputUsed();
     }
     TabletToolState* state = toolState(event->tool);
     const bool down = event->state == WLR_TABLET_TOOL_TIP_DOWN;
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->button(event->tool, BTN_TOUCH, down);
+    }
     if (state->emulating) {
       if (!down && !state->tipDown) {
         // The tip went down natively; the switch to emulation already ended that stroke.
@@ -189,6 +197,9 @@ namespace andromeda {
     }
     TabletToolState* state = toolState(event->tool);
     const bool pressed = event->state == WLR_BUTTON_PRESSED;
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->button(event->tool, event->button, pressed);
+    }
     if (!state->emulating) {
       wlr_tablet_v2_tablet_tool_notify_button(
           state->v2, event->button,

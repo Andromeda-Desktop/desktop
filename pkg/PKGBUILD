@@ -197,6 +197,8 @@ package_andromeda-system-git() {
   install -Dm755 desktop/system/target/release/andromeda-fileops "$pkgdir/usr/lib/andromeda/andromeda-fileops"
   install -Dm755 desktop/system/target/release/andromeda-fileops-admin "$pkgdir/usr/lib/andromeda/andromeda-fileops-admin"
   install -Dm755 desktop/system/target/release/andromeda-inspect "$pkgdir/usr/lib/andromeda/andromeda-inspect"
+  install -Dm755 desktop/system/target/release/andromeda-depth "$pkgdir/usr/lib/andromeda/andromeda-depth"
+  install -Dm755 desktop/system/target/release/andromeda-setup "$pkgdir/usr/lib/andromeda/andromeda-setup"
   install -Dm644 desktop/system/data/org.andromeda.files.policy "$pkgdir/usr/share/polkit-1/actions/org.andromeda.files.policy"
   install -Dm644 desktop/system/data/org.andromeda.FileOps1.service \
     "$pkgdir/usr/share/dbus-1/services/org.andromeda.FileOps1.service"
@@ -464,7 +466,8 @@ package_andromeda-shell-git() {
     gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugin-pipewire gst-plugin-va andromeda-system-git)
   optdepends=('ddcutil: monitor brightness control' 'fprintd: fingerprint unlock and fingerprint for admin prompts'
     'intel-media-driver: GPU decoding of video lock wallpapers on Intel graphics from 2014 on'
-    'libva-intel-driver: GPU decoding of video lock wallpapers on older Intel graphics')
+    'libva-intel-driver: GPU decoding of video lock wallpapers on older Intel graphics'
+    'noto-fonts: letters for Nepali, Arabic and other scripts')
   provides=(noctalia)
   conflicts=(noctalia noctalia-desktop-git)
   replaces=(noctalia-desktop-git)

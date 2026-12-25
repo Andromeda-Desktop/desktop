@@ -2,6 +2,7 @@
 
 #include "config/config.h"
 #include "core/log.h"
+#include "input/assist_keyboard.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/input_capture.h"
@@ -195,6 +196,30 @@ namespace andromeda {
     m_server->keyboardLayoutChanged(this);
   }
 
+  void Keyboard::withholdKey(uint32_t keycode, bool pressed) {
+    if (pressed) {
+      m_consumedKeycodes.insert(keycode);
+    } else {
+      m_consumedKeycodes.erase(keycode);
+    }
+  }
+
+  void Keyboard::adoptKeymap(const Keyboard& source) {
+    wlr_keyboard* from = source.m_keyboard;
+    if (from->keymap == nullptr) {
+      return;
+    }
+    m_syncingLayout = true;
+    const bool applied = setKeyboardKeymapPreservingState(m_keyboard, from->keymap);
+    m_syncingLayout = false;
+    if (!applied) {
+      wlr_log(WLR_ERROR, "failed to apply keyboard keymap");
+      return;
+    }
+    wlr_keyboard_set_repeat_info(m_keyboard, from->repeat_info.rate, from->repeat_info.delay);
+    syncLayoutFrom(source);
+  }
+
   wlr_input_method_keyboard_grab_v2* Keyboard::activeInputMethodGrab() const {
     if (m_server->sessionLocked()) {
       return nullptr;
@@ -315,6 +340,11 @@ namespace andromeda {
 
   void Keyboard::handleKey(void* data) {
     auto* event = static_cast<wlr_keyboard_key_event*>(data);
+    // Virtual keyboards are never filtered; what the filter lets through comes back on its own keyboard.
+    if (AssistKeyboard* assist = m_server->assistKeyboard();
+        assist != nullptr && !m_virtual && !AssistKeyboard::owns(m_keyboard) && assist->filter(*this, *event)) {
+      return;
+    }
     // Before any path that returns early, so a held global shortcut always ends. The press is in
     // m_consumedKeycodes, which keeps this release from the client on every path.
     if (GlobalShortcutService* shortcuts = m_server->globalShortcuts();

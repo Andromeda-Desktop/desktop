@@ -1,10 +1,12 @@
 #include "shell/settings/settings_content.h"
 
+#include "compositors/settings_control.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "i18n/i18n.h"
 #include "net/url_open.h"
 #include "notification/notification_filter.h"
+#include "render/scene/input_area.h"
 #include "shell/dock/pinned_apps.h"
 #include "shell/settings/bar_widget_editor.h"
 #include "shell/settings/idle_times.h"
@@ -27,6 +29,7 @@
 #include "ui/controls/toggle.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/string_utils.h"
 
 #include <algorithm>
 #include <array>
@@ -45,6 +48,46 @@
 #include <vector>
 
 namespace settings {
+  namespace {
+
+    // The first shortcut bound to `action`, as its keys are printed; empty when none is.
+    std::string shortcutFor(const SettingsControl& compositor, std::string_view action) {
+      const auto bind = std::ranges::find(compositor.keybinds(), action, &CompositorKeybind::action);
+      if (bind == compositor.keybinds().end()) {
+        return {};
+      }
+      std::string mod = compositor.value("general.mod_key");
+      std::string shown;
+      for (const auto part : std::views::split(std::string_view(bind->chord), '+')) {
+        std::string key(part.begin(), part.end());
+        const std::string name = StringUtils::toLower(key);
+        if (name == "mod") {
+          key = mod.empty() ? "Super" : mod;
+        } else if (name == "equal") {
+          key = "=";
+        } else if (name == "minus") {
+          key = "−";
+        }
+        shown += shown.empty() ? key : "+" + key;
+      }
+      return shown;
+    }
+
+    std::string zoomFootnote(const SettingsControl& compositor) {
+      const std::string toggle = shortcutFor(compositor, "zoom-toggle");
+      const std::string in = shortcutFor(compositor, "zoom-in");
+      const std::string out = shortcutFor(compositor, "zoom-out");
+      if (in.empty() || out.empty()) {
+        return toggle.empty() ? std::string{}
+                              : i18n::tr("settings.accessibility.zoom-toggle-footnote", "toggle", toggle);
+      }
+      return toggle.empty()
+          ? i18n::tr("settings.accessibility.zoom-level-footnote", "in", in, "out", out)
+          : i18n::tr("settings.accessibility.zoom-footnote", "toggle", toggle, "in", in, "out", out);
+    }
+
+  } // namespace
+
   BarWidgetEditorContext makeBarWidgetEditorContext(SettingsControlFactory& factory) {
     const SettingsContentContext& ctx = factory.context();
     return BarWidgetEditorContext{
@@ -195,6 +238,9 @@ namespace settings {
                 }
               }
               setOverride(path, ordered);
+            },
+            .configure = [&](Checkbox& box) {
+              box.focusArea()->setTabFocusKey(StringUtils::join(path, ".") + "=" + optionValue);
             },
         });
         item->addChild(std::move(checkbox));
@@ -383,7 +429,13 @@ namespace settings {
         it->second = std::min(it->second, place);
       }
     }
-    const auto groupKeyOf = [&](const SettingEntry& entry) {
+    const auto listedOf = [&](const SettingEntry& entry) {
+      return settingListedRow(entry, ctx.part);
+    };
+    const auto groupKeyOf = [&](const SettingEntry& entry) -> std::string {
+      if (const auto listed = listedOf(entry)) {
+        return std::string(listed->group);
+      }
       return cardPlace.contains(entry.group) ? entry.group : barSettingContentSectionKey(entry) + '\x1F' + entry.group;
     };
     // Coalesce entries by card so each one renders once even if its entries were declared non-contiguously in the
@@ -391,6 +443,9 @@ namespace settings {
     auto entryOrder = coalesceByGroupKey(registry.size(), [&](std::size_t i) { return groupKeyOf(registry[i]); });
     std::ranges::stable_sort(entryOrder, {}, [&](std::size_t i) {
       const auto& entry = registry[i];
+      if (const auto listed = listedOf(entry)) {
+        return std::pair{std::size_t{0}, listed->place};
+      }
       if (const auto card = cardPlace.find(entry.group); card != cardPlace.end()) {
         return std::pair{card->second, settingRowPlace(entry)};
       }
@@ -400,6 +455,9 @@ namespace settings {
       return std::pair{kUnplacedRow, section};
     });
     const auto groupCaption = [&](const SettingEntry& entry) {
+      if (const auto listed = listedOf(entry)) {
+        return groupLabel(listed->group);
+      }
       return entry.group.empty() || entry.group.front() == '~' ? std::string{} : groupLabel(entry.group);
     };
 
@@ -451,6 +509,24 @@ namespace settings {
         if (entry.section == SettingsSection::Screenshot && entry.group == "screenshot-output") {
           page_rows::addFootnote(*activeGroupBody, i18n::tr("settings.schema.shell.screenshot-output.description"), scale);
         }
+        const auto footnote = [&](std::string_view key) {
+          page_rows::addFootnote(*activeGroupBody, i18n::tr("settings.accessibility." + std::string(key)), scale);
+        };
+        if (entry.section == SettingsSection::KeyboardHelp && entry.group == "typing") {
+          const bool gesture = ctx.compositorSettings != nullptr
+              && ctx.compositorSettings->value("input.accessibility.accessibility_shortcuts") == "true";
+          footnote(gesture ? "sticky-shortcut-footnote" : "sticky-footnote");
+        } else if (entry.section == SettingsSection::KeyboardHelp && entry.group == "pointer-keys") {
+          footnote("mouse-footnote");
+        } else if (entry.section == SettingsSection::KeyboardHelp && entry.group == "~shortcuts") {
+          footnote("shortcuts-footnote");
+        } else if (entry.section == SettingsSection::HoverClick && entry.group == "~hover-click") {
+          footnote("hover-footnote");
+        } else if (entry.section == SettingsSection::Zoom && entry.group == "zoom" && ctx.compositorSettings != nullptr) {
+          if (const std::string text = zoomFootnote(*ctx.compositorSettings); !text.empty()) {
+            page_rows::addFootnote(*activeGroupBody, text, scale);
+          }
+        }
       }
       const std::size_t childrenBefore = activeGroupBody->children().size();
       if (const auto* list = std::get_if<ListSetting>(&entry.control)) {
@@ -477,6 +553,18 @@ namespace settings {
         makeRow(*activeGroupBody, entry, makeSearchPickerButton(entry, *picker));
       } else if (const auto* multi = std::get_if<MultiSelectSetting>(&entry.control)) {
         makeMultiSelectBlock(*activeGroupBody, entry, *multi);
+      } else if (const auto* link = std::get_if<PageLinkSetting>(&entry.control)) {
+        const auto listed = listedOf(entry);
+        page_rows::addInfoRow(
+            *activeGroupBody, listed ? listed->glyph : std::string_view{}, entry.title, link->value, scale, link->open
+        );
+      } else if (const auto listed = listedOf(entry)) {
+        SettingEntry uncaptioned = entry;
+        uncaptioned.subtitle.clear();
+        makeRow(*activeGroupBody, uncaptioned, factory.makeEntryControl(entry));
+        auto* row = static_cast<Flex*>(activeGroupBody->children().back().get());
+        row->setGap(Style::spaceMd * scale);
+        row->insertChildAt(0, page_rows::symbol(listed->glyph, Tokens::sizeSymbol * scale, ColorRole::Label2));
       } else {
         makeRow(*activeGroupBody, entry, factory.makeEntryControl(entry));
       }

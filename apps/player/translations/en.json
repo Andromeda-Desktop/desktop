@@ -44,6 +44,10 @@
     "go-artist": "Go to Artist",
     "empty-hint": "Press + on a song to put it here"
   },
+  "sound": {
+    "none": "No sound output. Another app may be using it.",
+    "retry": "Try Again"
+  },
   "library": {
     "now-playing": "Now Playing",
     "albums": "Albums",

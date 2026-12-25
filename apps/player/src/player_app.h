@@ -1,11 +1,14 @@
 #pragma once
 
 #include "app/desk_app.h"
+#include "app/window_toast.h"
+#include "core/files/directory_watcher.h"
 #include "core/timer_manager.h"
 #include "folder_queue.h"
 #include "guarded_map_order.h"
 #include "library_pane.h"
 #include "player_session.h"
+#include "player_settings.h"
 #include "transport_progress.h"
 #include "up_next_panel.h"
 
@@ -110,6 +113,9 @@ private:
   void mappedPrepared(bool accepted, AppWindow* mapped, Surface* surface);
   void commitPrepared(PlayerWindow& target, AppWindow& window);
   void onPrepared(PlayerWindow& target);
+  DirectoryWatcher m_watcher;
+  std::optional<PlayerSettingsFile> m_settings; // from startup(), once the state is loaded
+  Signal<const PlayerSettings&>::ScopedConnection m_settingsEdited;
   std::unique_ptr<MusicLibrary> m_library;
   std::vector<std::unique_ptr<PlayerWindow>> m_sessions;
   PlayerWindow* m_selected = nullptr;
@@ -221,7 +227,9 @@ private:
   void toggleUpNext();
   void syncUpNext();
   void loadClips();
+  // Once, before the first file plays.
   void restoreSubtitleStyle();
+  void applySubtitleStyle();
   bool m_styleRestored = false;
   void showMenu(Button& anchor, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> pick);
   void openChapters();
@@ -334,11 +342,20 @@ private:
   std::int64_t m_savedAtSecond = -1;
   std::optional<TransportProgress::Key> m_shownProgress;
   bool m_shownSeekable = false;
+  // Between two files the engine has no path and no length: the last file's stay on show, but not through a slow load.
+  [[nodiscard]] bool holdsLastFile();
+  enum class Load : std::uint8_t { Done, Held, Slow };
+  Load m_load = Load::Done;
+  Timer m_loadHold;
   bool m_lastPaused = true;
   bool m_lastPlaying = false;
   bool m_lastEof = false;
   bool m_lastQueued = false;
   bool m_lastIdle = true;
+  void syncToast();
+  std::optional<WindowToast> m_toast; // lives as long as m_window
+  Timer m_toastTimer;
+  std::uint64_t m_soundFails = 0;
 #if !defined(__APPLE__)
   int m_inhibitInputs = -1;
 #endif

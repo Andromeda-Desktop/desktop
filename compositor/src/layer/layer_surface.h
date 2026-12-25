@@ -64,8 +64,8 @@ namespace andromeda {
     [[nodiscard]] bool acceptsKeyboard() const;
     [[nodiscard]] bool hasKeyboardFocus() const;
     // Status surfaces (bars, island, OSD, notification toasts) stay above the other surfaces of their layer, so a panel
-    // that opens later never covers a banner. A cover (the screenshot freeze) stays above status surfaces: it shows a
-    // still of the whole screen.
+    // that opens later never covers a banner. A cover (the screenshot freeze, the alert flash) stays above status
+    // surfaces: it takes the whole screen.
     enum class Stacking : std::uint8_t { Normal, Status, Cover };
     [[nodiscard]] Stacking stacking() const;
     [[nodiscard]] bool statusSurface() const { return stacking() == Stacking::Status; }
@@ -98,6 +98,9 @@ namespace andromeda {
     // (fractional-scale + preferred buffer scale, popups included).
     void notifyOutputScale();
     [[nodiscard]] Output* output() const;
+    // Opaque windows cover all of a background or bottom surface. A surface above the windows never counts as covered,
+    // nor does one that shows nothing by itself (an empty visible region, a fade): it needs its frames to come back.
+    [[nodiscard]] bool coveredByWindows() const;
     [[nodiscard]] const RoleInks& inks() const { return m_inks; }
 
     [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Overlays; }

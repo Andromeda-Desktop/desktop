@@ -63,16 +63,25 @@ struct SettingsControlListeners {
     }
   }
 
-  static void failed(void* data, dsk_settings_manager_v1* /*manager*/, const char* /*key*/, const char* reason) {
+  static void failed(void* data, dsk_settings_manager_v1* /*manager*/, const char* key, const char* reason) {
     SettingsControl& control = self(data);
     control.m_lastFailure = reason;
+    if (*key == '\0') {
+      control.m_answered = control.m_generation; // in place of applied
+    }
     if (control.m_onChange) {
       control.m_onChange();
     }
   }
 
   // The setting events before it already carried the commit's values.
-  static void applied(void* /*data*/, dsk_settings_manager_v1* /*manager*/, uint32_t /*generation*/) {}
+  static void applied(void* data, dsk_settings_manager_v1* /*manager*/, uint32_t generation) {
+    SettingsControl& control = self(data);
+    control.m_answered = generation;
+    if (control.settled() && control.m_onSettled) {
+      control.m_onSettled();
+    }
+  }
 
   static constexpr dsk_settings_manager_v1_listener kManager = {
       .device_added = deviceAdded,

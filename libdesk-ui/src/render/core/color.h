@@ -119,13 +119,17 @@ constexpr Color brighten(const Color& color, float amount) {
   };
 }
 
-// Linear blend from a to b; t in [0,1].
+// Blend from a to b; t in [0,1]. Each colour counts by its alpha, as when the two are drawn over each other, so white
+// that fades to a faint black tint never passes through dark grey.
 constexpr Color lerpColor(const Color& a, const Color& b, float t) {
+  const float alpha = a.a + (b.a - a.a) * t;
+  const float weight = a.a == b.a || alpha <= 0.0F ? t : b.a * t / alpha;
+  const float mix = weight < 0.0F ? 0.0F : (weight > 1.0F ? 1.0F : weight);
   return Color{
-      .r = a.r + (b.r - a.r) * t,
-      .g = a.g + (b.g - a.g) * t,
-      .b = a.b + (b.b - a.b) * t,
-      .a = a.a + (b.a - a.a) * t,
+      .r = a.r + (b.r - a.r) * mix,
+      .g = a.g + (b.g - a.g) * mix,
+      .b = a.b + (b.b - a.b) * mix,
+      .a = alpha,
   };
 }
 

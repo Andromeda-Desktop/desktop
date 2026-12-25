@@ -175,5 +175,22 @@ int main() {
     const AuthPlacement p = placeAuth({.layout = AuthLayout::Minimal, .sw = 1280, .sh = 800, .scale = 1, .logo = true});
     TEST_CHECK(near(p.logo.bottom() + 24, p.clockY) && near(p.logo.x + p.logo.w * 0.5F, 640));
   }
+  // The on-screen keyboard: every layout keeps the account column above it, and the corner buttons stay in the corner.
+  for (const AuthLayout layout : {AuthLayout::Centered, AuthLayout::Glance, AuthLayout::Split, AuthLayout::Minimal}) {
+    for (const float s : {1.0F, 1.25F}) {
+      AuthPlacementInput in{
+          .layout = layout, .sw = 1440, .sh = 900, .scale = s, .cards = 2, .greeting = true, .logo = true
+      };
+      const AuthPlacement closed = placeAuth(in);
+      in.keyboardTop = 900.0F - 8.0F - 280.0F * s;
+      const AuthPlacement open = placeAuth(in);
+      TEST_CHECK(!open.capsule.empty() && open.capsule.bottom() <= in.keyboardTop);
+      TEST_CHECK(accountTop(open, s, false) >= 0.0F && contentBottom(open) <= in.keyboardTop);
+      TEST_CHECK(
+          near(open.sessionButton.x, closed.sessionButton.x) && near(open.sessionButton.y, closed.sessionButton.y)
+      );
+      TEST_CHECK(near(open.outputH, 900));
+    }
+  }
   return 0;
 }

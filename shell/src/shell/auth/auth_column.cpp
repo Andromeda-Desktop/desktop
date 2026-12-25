@@ -18,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <numbers>
 #include <utility>
@@ -88,6 +89,7 @@ void AuthColumn::build(Node& root, AnimationManager& animations) {
   m_animations = &animations;
   m_morphAnim = 0;
   m_morphText.clear();
+  m_dateAnim = 0;
   m_group = addGroup(root);
   m_group->setZIndex(6);
 
@@ -166,9 +168,9 @@ void AuthColumn::build(Node& root, AnimationManager& animations) {
 
 void AuthColumn::setState(State state) { m_state = std::move(state); }
 
-AuthColumn::GlassMask AuthColumn::clockGlassMask(Renderer& renderer) const {
-  GlassMask mask;
-  // The mask is a stencil with no fade: glass shows only while the glance clock is fully shown (sheet closed).
+GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
+  GlassCoverage mask;
+  // The glass has no fade: glass shows only while the glance clock is fully shown (sheet closed).
   if (!m_state.clockGlass || !m_group->visible() || !m_glanceGroup->visible() || m_sheetOpen) {
     return mask;
   }
@@ -178,10 +180,16 @@ AuthColumn::GlassMask AuthColumn::clockGlassMask(Renderer& renderer) const {
     float y = 0.0F;
   };
   std::vector<Part> parts;
-  float left = 0.0F;
-  float top = 0.0F;
-  float right = 0.0F;
-  float bottom = 0.0F;
+  float left = std::numeric_limits<float>::max();
+  float top = std::numeric_limits<float>::max();
+  float right = std::numeric_limits<float>::lowest();
+  float bottom = std::numeric_limits<float>::lowest();
+  const auto cover = [&](float x0, float y0, float x1, float y1) {
+    left = std::min(left, x0);
+    top = std::min(top, y0);
+    right = std::max(right, x1);
+    bottom = std::max(bottom, y1);
+  };
   for (const Label* label : {m_clockLines[0], m_clockLines[1], m_clockLines[2], m_clockAccent}) {
     if (!label->visible() || label->text().empty()) {
       continue;
@@ -192,9 +200,18 @@ AuthColumn::GlassMask AuthColumn::clockGlassMask(Renderer& renderer) const {
     }
     part.x = label->x() + label->textBaseX() + part.raster.left;
     part.y = label->y() + label->baselineOffset() + part.raster.top;
+    // The box also holds the line's place and the ink of every digit, so it stays the same when only the time
+    // changes: what stands in front of the clock is then not sent again each minute (ClockDepth).
+    const TextMetrics digits = renderer.measureText("0123456789", label->fontSize(), label->font());
+    const float margin =
+        (2.0F + std::ceil(label->font().stroke * label->fontSize() * part.raster.scale)) / part.raster.scale;
+    float steadyTop = label->y() + label->baselineOffset() + digits.inkTop - margin;
+    float steadyBottom = label->y() + label->baselineOffset() + digits.inkBottom + margin;
     // A stretched line is scaled vertically about the label's centre (styleLine): stretch its mask the same way.
     if (const float stretch = std::max(1.0F, m_state.clockStretch); stretch > 1.0F) {
       const float centre = label->y() + label->height() * 0.5F;
+      steadyTop = centre + (steadyTop - centre) * stretch;
+      steadyBottom = centre + (steadyBottom - centre) * stretch;
       const int rows = std::max(1, static_cast<int>(std::lround(static_cast<float>(part.raster.height) * stretch)));
       std::vector<std::uint8_t> tall(static_cast<std::size_t>(part.raster.width) * static_cast<std::size_t>(rows));
       for (int y = 0; y < rows; ++y) {
@@ -208,33 +225,29 @@ AuthColumn::GlassMask AuthColumn::clockGlassMask(Renderer& renderer) const {
     }
     const float w = static_cast<float>(part.raster.width) / part.raster.scale;
     const float h = static_cast<float>(part.raster.height) / part.raster.scale;
-    if (parts.empty()) {
-      left = part.x;
-      top = part.y;
-      right = part.x + w;
-      bottom = part.y + h;
-    } else {
-      left = std::min(left, part.x);
-      top = std::min(top, part.y);
-      right = std::max(right, part.x + w);
-      bottom = std::max(bottom, part.y + h);
-    }
+    cover(part.x, part.y, part.x + w, part.y + h);
+    cover(label->x() - margin, steadyTop, label->x() + label->width() + margin, steadyBottom);
     parts.push_back(std::move(part));
   }
   if (parts.empty()) {
     return mask;
   }
   const float scale = parts.front().raster.scale;
-  mask.x = static_cast<int>(std::floor(left));
-  mask.y = static_cast<int>(std::floor(top));
-  mask.width = static_cast<int>(std::ceil(right)) - mask.x;
-  mask.height = static_cast<int>(std::ceil(bottom)) - mask.y;
+  mask.x = static_cast<int>(std::floor(left)) - kGlassShapeMargin;
+  mask.y = static_cast<int>(std::floor(top)) - kGlassShapeMargin;
+  mask.width = static_cast<int>(std::ceil(right)) + kGlassShapeMargin - mask.x;
+  mask.height = static_cast<int>(std::ceil(bottom)) + kGlassShapeMargin - mask.y;
   mask.pixelWidth = static_cast<int>(std::ceil(static_cast<float>(mask.width) * scale));
   mask.pixelHeight = static_cast<int>(std::ceil(static_cast<float>(mask.height) * scale));
   mask.alpha.assign(static_cast<std::size_t>(mask.pixelWidth) * static_cast<std::size_t>(mask.pixelHeight), 0);
   for (const Part& part : parts) {
     const int ox = static_cast<int>(std::lround((part.x - static_cast<float>(mask.x)) * scale));
     const int oy = static_cast<int>(std::lround((part.y - static_cast<float>(mask.y)) * scale));
+    for (const TextAlphaRaster::Columns& glyph : part.raster.glyphs) {
+      mask.glyphs.push_back(
+          {.left = ox + glyph.left, .top = oy, .right = ox + glyph.right, .bottom = oy + part.raster.height}
+      );
+    }
     for (int y = 0; y < part.raster.height; ++y) {
       const int ty = oy + y;
       if (ty < 0 || ty >= mask.pixelHeight) {
@@ -253,6 +266,51 @@ AuthColumn::GlassMask AuthColumn::clockGlassMask(Renderer& renderer) const {
     }
   }
   return mask;
+}
+
+void AuthColumn::setClockGlassDrawn(bool drawn) {
+  for (Label* label : {m_clockLines[0], m_clockLines[1], m_clockLines[2], m_clockAccent}) {
+    label->setOpacity(drawn ? 0.0F : 1.0F);
+  }
+  if (std::exchange(m_clockGlassDrawn, drawn) != drawn) {
+    moveDateTone(false);
+  }
+}
+
+void AuthColumn::setClockGlassInk(glass::Ink ink, bool animate) {
+  m_clockGlassInk = ink;
+  moveDateTone(animate);
+}
+
+void AuthColumn::moveDateTone(bool animate) {
+  const float tone = m_clockGlassDrawn && m_clockGlassInk == glass::Ink::Black ? 1.0F : 0.0F;
+  if (m_animations != nullptr && m_dateAnim != 0) {
+    m_animations->cancel(m_dateAnim);
+  }
+  m_dateAnim = 0;
+  if (!animate || m_animations == nullptr) {
+    m_dateTone = tone;
+    applyDateInk();
+    return;
+  }
+  m_dateAnim = m_animations->animateSpring(
+      m_dateTone, tone, Style::spring(Tokens::springAdapt),
+      [this](float value) {
+        m_dateTone = std::clamp(value, 0.0F, 1.0F);
+        applyDateInk();
+      },
+      [this] { m_dateAnim = 0; }, &m_dateTone
+  );
+}
+
+void AuthColumn::applyDateInk() {
+  const bool secondary = m_place.dateSecondary;
+  m_date->setColor(lerpColor(
+      secondary ? lock_ink::ink2() : lock_ink::ink1(), secondary ? lock_ink::darkInk2() : lock_ink::darkInk1(),
+      m_dateTone
+  ));
+  const Color shadow = lock_ink::textShadow();
+  m_date->setShadow(withAlpha(shadow, shadow.a * (1.0F - m_dateTone)), 0.0F, 1.0F);
 }
 
 void AuthColumn::layout(Renderer& renderer, float sw, float sh, float scale) {
@@ -571,11 +629,8 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   Color ink = m_state.clockNeon ? lock_ink::accentText()
       : m_state.clockInk != 0   ? rgbaHex(m_state.clockInk)
                                 : lock_ink::ink1();
-  if (m_state.clockTint) {
+  if (m_state.clockTint || m_state.clockGlass) {
     ink = withAlpha(ink, ink.a * 0.55F);
-  }
-  if (m_state.clockGlass) {
-    ink = withAlpha(ink, ink.a * 0.3F);
   }
   const bool analog = place.clock && m_state.analogHour >= 0;
   m_analog.setVisible(analog);
@@ -680,14 +735,14 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
         }
         m_morphAnim = m_animations->animateSpring(
             0.0F, 1.0F, Style::spring(Tokens::springMorph),
-            [label](float t) {
+            [this, label](float t) {
               label->setScale(1.0F, 0.25F + 0.75F * t);
-              label->setOpacity(std::min(t, 1.0F));
+              label->setOpacity(m_clockGlassDrawn ? 0.0F : std::min(t, 1.0F));
             },
             [this, label] {
               m_morphAnim = 0;
               label->setScale(1.0F, 1.0F);
-              label->setOpacity(1.0F);
+              label->setOpacity(m_clockGlassDrawn ? 0.0F : 1.0F);
             },
             this
         );
@@ -751,7 +806,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   const float dateLine = Tokens::typeTitle3.line * s;
   m_date->setFontSize(Tokens::typeTitle3.size * s);
   m_date->setLineHeight(dateLine);
-  m_date->setColor(place.dateSecondary ? lock_ink::ink2() : lock_ink::ink1());
+  applyDateInk();
   m_date->setText(m_state.date);
   m_date->measure(renderer);
   m_date->setPosition(lineX(m_date->width()), snap(place.date.y + (dateLine - m_date->height()) * 0.5F));

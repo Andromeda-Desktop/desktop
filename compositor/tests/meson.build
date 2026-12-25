@@ -4,6 +4,7 @@ unit_tests = [
   ['qos-policy', ['unit/qos_policy.cpp'], []],
   ['action-grants', ['unit/action_grants.cpp'], []],
   ['action-trail', ['unit/action_trail.cpp'], []],
+  ['text-field-tap', ['unit/text_field_tap.cpp'], []],
   ['settings-shortcut', ['unit/settings_shortcut.cpp'], []],
   ['qos-cpu-topology', ['unit/qos_cpu_topology.cpp'], []],
   ['qos-holds', ['unit/qos_holds.cpp'], []],
@@ -61,6 +62,9 @@ unit_tests = [
   ['lid-state', ['unit/lid_state.cpp'], []],
   ['output-enable-overrides', ['unit/output_enable_overrides.cpp'], []],
   ['modifier-tap', ['unit/modifier_tap.cpp'], []],
+  ['key-assist', ['unit/key_assist.cpp'], []],
+  ['hover-click', ['unit/hover_click.cpp'], []],
+  ['zoom-view', ['unit/zoom_view.cpp'], []],
   ['key-pipeline', ['unit/key_pipeline.cpp'], []],
   ['keyboard-layout', ['unit/keyboard_layout.cpp'], []],
   [
@@ -132,7 +136,12 @@ unit_tests = [
   ['config-section', ['unit/config_section.cpp'], []],
   ['config-change', ['unit/config_change.cpp'], []],
   ['settings-commits', ['unit/settings_commits.cpp'], []],
-  ['config-schema', ['unit/config_schema.cpp'], [andromeda_core_dep]],
+  [
+    'config-schema',
+    ['unit/config_schema.cpp'],
+    [andromeda_core_dep],
+    ['-DANDROMEDA_SETTINGS_SCOPES="' + meson.project_source_root() / 'protocols/settings-scopes.toml' + '"'],
+  ],
   [
     'config-load',
     ['unit/config_load.cpp'],
@@ -724,7 +733,15 @@ output_power_client = executable(
 # Harness helper that drives dsk_output_manager_v1: prints mirror state and requests or clears mirrors.
 desktop_client = executable(
   'desktop-client',
-  ['harness/clients/desktop_client.cpp', desktop_client_h, desktop_server_c],
+  [
+    'harness/clients/desktop_client.cpp',
+    desktop_client_h,
+    desktop_server_c,
+    layer_shell_client_h,
+    layer_shell_client_c,
+    xdg_shell_client_h,
+    xdg_shell_client_c,
+  ],
   dependencies: [wayland_client_dep],
 )
 

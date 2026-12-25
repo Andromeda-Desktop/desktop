@@ -46,7 +46,7 @@ namespace settings {
 
   namespace {
 
-    constexpr std::array<SettingsSectionDescriptor, 32> kSettingsSections{{
+    constexpr std::array<SettingsSectionDescriptor, 37> kSettingsSections{{
         {SettingsSection::Appearance, SettingsCategory::Appearance, "appearance", "palette"},
         {SettingsSection::WindowStyle, SettingsCategory::Appearance, "window-style", "app-window"},
         {SettingsSection::Wallpaper, SettingsCategory::Appearance, "wallpaper", "paint"},
@@ -77,8 +77,13 @@ namespace settings {
         {SettingsSection::Screenshot, SettingsCategory::System, "screenshot", "screenshot"},
         {SettingsSection::System, SettingsCategory::System, "system", "activity-heartbeat"},
         {SettingsSection::Shell, SettingsCategory::System, "shell", "adjustments-horizontal"},
+        {SettingsSection::Setup, SettingsCategory::System, "setup", "file-settings"},
         {SettingsSection::Hooks, SettingsCategory::Advanced, "hooks", "link"},
         {SettingsSection::Plugins, SettingsCategory::Advanced, "plugins", "puzzle", true, true},
+        {SettingsSection::Accessibility, SettingsCategory::System, "accessibility", "accessible"},
+        {SettingsSection::KeyboardHelp, SettingsCategory::System, "keyboard-help", "keyboard"},
+        {SettingsSection::HoverClick, SettingsCategory::System, "hover-click", "focus-2"},
+        {SettingsSection::Zoom, SettingsCategory::System, "zoom", "zoom-in"},
     }};
 
     struct SettingsCategoryDescriptor {
@@ -111,7 +116,7 @@ namespace settings {
           return false;
         }
       }
-      return std::to_underlying(SettingsSection::Plugins) + 1 == kSettingsSections.size();
+      return std::to_underlying(SettingsSection::Zoom) + 1 == kSettingsSections.size();
     }
     static_assert(sectionsInEnumOrder(), "kSettingsSections needs one row per SettingsSection, in enum order");
 

@@ -255,6 +255,13 @@ struct fx_backdrop_probe;
 struct fx_render_blur_pass_options {
   // On: glass.frag draws the node, and liquid, rim, lens and tint_mix are ignored.
   struct fx_glass glass;
+  // Role glass whose outline is the base texture, a distance map (glass.frag SHAPE); spread 0 = rounded boxes. Render px:
+  // the distance the map holds each way, and the width of the shape's thickest part.
+  float shape_spread;
+  float shape_thickness;
+  // Shaped glass only: a texture over the same box whose alpha, times shape_front_strength, hides the glass; NULL = none.
+  struct wlr_texture* shape_front;
+  float shape_front_strength;
   // The screen's vertical in render space, for the light at the top and bottom edges; {0, 0} = {0, 1}.
   float glass_up[2];
   struct fx_render_texture_options tex_options;

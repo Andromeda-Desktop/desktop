@@ -25,7 +25,7 @@ public:
   struct Host {
     std::function<const FilesSettings&()> settings;
     std::function<void(const std::function<void(FilesSettings&)>&)> change; // the one writer
-    std::function<const std::optional<FilesSettingsError>&()> error;
+    std::function<const SettingsFileError*()> error; // null when the file is good
     std::function<FileBrowserViewState()> newView; // what a folder without a view of its own opens with
     std::function<void(const FileBrowserViewState&)> setNewView;
     std::function<bool(const std::string& command)> changeable; // the command has a row under Keyboard shortcuts

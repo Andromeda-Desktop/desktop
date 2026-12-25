@@ -155,7 +155,7 @@ std::unique_ptr<Flex> ActivityWindow::buildInspector(Renderer& renderer, float s
   ));
 
   ScrollView* scroll = nullptr;
-  inspector->addChild(ui::scrollView({.out = &scroll, .state = &m_inspectorScroll, .scrollbarAutoHide = true, .flexGrow = 1.0F}));
+  inspector->addChild(ui::scrollView({.out = &scroll, .state = &m_inspectorScroll, .flexGrow = 1.0F}));
   Flex* details = scroll->content();
   details->setAlign(FlexAlign::Stretch);
   details->setGap(Style::spaceMd * scale);
@@ -489,7 +489,6 @@ std::unique_ptr<Flex> ActivityWindow::buildContainers(float scale) {
   column->addChild(ui::scrollView({
       .out = &scroll,
       .state = &m_listScroll,
-      .scrollbarAutoHide = true,
       .viewportPaddingH = Style::spaceLg * scale,
       .viewportPaddingV = Style::spaceSm * scale,
       .flexGrow = 1.0F,

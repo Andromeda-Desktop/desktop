@@ -31,7 +31,7 @@ namespace {
   constexpr std::uint32_t kExtSessionLockManagerVersion = 1;
   constexpr std::uint32_t kVirtualKeyboardManagerVersion = 1;
   constexpr std::uint32_t kGammaControlManagerVersion = 1;
-  constexpr std::uint32_t kDesktopShellVersion = 13;
+  constexpr std::uint32_t kDesktopShellVersion = 16;
   constexpr std::uint32_t kScreencopyManagerVersion = 3;
   constexpr std::uint32_t kImageCopyCaptureManagerVersion = 1;
   constexpr std::uint32_t kOutputImageCaptureSourceManagerVersion = 1;
@@ -68,6 +68,10 @@ namespace {
     self->onShellTextInputState({
         .enabled = enabled != 0, .purpose = purpose, .hint = hint, .x = x, .y = y, .width = width, .height = height
     });
+  }
+
+  void shellTextInputTapped(void* data, dsk_shell_v1* /*shell*/) {
+    static_cast<ShellWaylandConnection*>(data)->onShellTextInputTapped();
   }
 
   void shellRelock(void* data, dsk_shell_v1* /*shell*/) { static_cast<ShellWaylandConnection*>(data)->onShellRelock(); }
@@ -108,6 +112,24 @@ namespace {
       },
       .wallpaper_shortcut = [](void* data, dsk_shell_v1*, uint32_t serial) {
         static_cast<ShellWaylandConnection*>(data)->onWallpaperShortcut(serial);
+      },
+      .text_input_tapped = shellTextInputTapped,
+      .accessibility_state =
+          [](void* data, dsk_shell_v1*, uint32_t /*features*/, uint32_t latched, uint32_t locked) {
+            static_cast<ShellWaylandConnection*>(data)->onStickyModifiers({.latched = latched, .locked = locked});
+          },
+      .accessibility_toggled =
+          [](void* data, dsk_shell_v1*, uint32_t feature, uint32_t enabled) {
+            static_cast<ShellWaylandConnection*>(data)->onAccessibilityToggled(feature, enabled != 0);
+          },
+      .hover_click_state =
+          [](void* data, dsk_shell_v1*, uint32_t enabled, uint32_t action, uint32_t sticky, uint32_t paused) {
+            static_cast<ShellWaylandConnection*>(data)->onHoverClickState(
+                {.enabled = enabled != 0, .action = action, .sticky = sticky != 0, .paused = paused != 0}
+            );
+          },
+      .zoom_follow = [](void* data, dsk_shell_v1*, uint32_t sources) {
+        static_cast<ShellWaylandConnection*>(data)->onZoomFollow(sources);
       },
   };
 
@@ -294,6 +316,17 @@ void ShellWaylandConnection::setTextInputStateCallback(std::function<void(const 
   m_textInputStateCallback = std::move(callback);
 }
 
+void ShellWaylandConnection::followTextInput(bool follow) {
+  if (m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_FOLLOW_TEXT_INPUT_SINCE_VERSION) {
+    dsk_shell_v1_follow_text_input(m_desktopShell, follow ? 1 : 0);
+  }
+}
+
+void ShellWaylandConnection::setTextInputTappedCallback(ChangeCallback callback) {
+  m_textInputTappedCallback = std::move(callback);
+}
+
 void ShellWaylandConnection::setRelockCallback(std::function<void()> callback) {
   m_relockCallback = std::move(callback);
   if (m_relockCallback && std::exchange(m_relockPending, false)) {
@@ -340,6 +373,12 @@ bool ShellWaylandConnection::sendKey(std::uint32_t keysym, bool pressed) {
 void ShellWaylandConnection::onShellTextInputState(const TextInputState& state) {
   if (m_textInputStateCallback) {
     m_textInputStateCallback(state);
+  }
+}
+
+void ShellWaylandConnection::onShellTextInputTapped() {
+  if (m_textInputTappedCallback) {
+    m_textInputTappedCallback();
   }
 }
 
@@ -392,6 +431,79 @@ bool ShellWaylandConnection::peekWindow(const std::string& identifier) {
 void ShellWaylandConnection::endPeek() {
   if (m_desktopShell != nullptr && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_END_PEEK_SINCE_VERSION) {
     dsk_shell_v1_end_peek(m_desktopShell);
+  }
+}
+
+void ShellWaylandConnection::setStickyModifiersCallback(std::function<void()> callback) {
+  m_stickyModifiersCallback = std::move(callback);
+  if (m_stickyModifiersCallback && m_stickyModifiers.any()) {
+    m_stickyModifiersCallback();
+  }
+}
+
+void ShellWaylandConnection::onStickyModifiers(const StickyModifiers& state) {
+  if (state == m_stickyModifiers) {
+    return;
+  }
+  m_stickyModifiers = state;
+  if (m_stickyModifiersCallback) {
+    m_stickyModifiersCallback();
+  }
+}
+
+void ShellWaylandConnection::onAccessibilityToggled(std::uint32_t feature, bool enabled) {
+  if (m_accessibilityToggled) {
+    m_accessibilityToggled(feature, enabled);
+  }
+}
+
+void ShellWaylandConnection::setHoverClickCallback(std::function<void()> callback) {
+  m_hoverClickCallback = std::move(callback);
+  if (m_hoverClickCallback && m_hoverClick.enabled) {
+    m_hoverClickCallback();
+  }
+}
+
+void ShellWaylandConnection::onHoverClickState(const HoverClickState& state) {
+  m_hoverClick = state;
+  if (m_hoverClickCallback) {
+    m_hoverClickCallback();
+  }
+}
+
+void ShellWaylandConnection::pickHoverClick(std::uint32_t choice) {
+  if (m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_PICK_HOVER_CLICK_SINCE_VERSION) {
+    dsk_shell_v1_pick_hover_click(m_desktopShell, choice);
+  }
+}
+
+void ShellWaylandConnection::setHoverClickPanel(wl_surface* surface) {
+  if (m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_SET_HOVER_CLICK_PANEL_SINCE_VERSION) {
+    dsk_shell_v1_set_hover_click_panel(m_desktopShell, surface);
+  }
+}
+
+void ShellWaylandConnection::setZoomFollowCallback(std::function<void(std::uint32_t sources)> callback) {
+  m_zoomFollowCallback = std::move(callback);
+  if (m_zoomFollowCallback && m_zoomFollow != 0) {
+    m_zoomFollowCallback(m_zoomFollow);
+  }
+}
+
+void ShellWaylandConnection::onZoomFollow(std::uint32_t sources) {
+  m_zoomFollow = sources;
+  if (m_zoomFollowCallback) {
+    m_zoomFollowCallback(sources);
+  }
+}
+
+void ShellWaylandConnection::sendZoomRect(
+    std::uint32_t source, std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height
+) {
+  if (m_desktopShell != nullptr && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_ZOOM_RECT_SINCE_VERSION) {
+    dsk_shell_v1_zoom_rect(m_desktopShell, source, x, y, width, height);
   }
 }
 

@@ -92,6 +92,7 @@
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/polkit/polkit_panel.h"
+#include "shell/setup/setup_keep_prompt.h"
 #include "shell/session/session_ipc.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
 #include "shell/test/test_panel.h"
@@ -725,6 +726,10 @@ void Application::initIpc() {
 
   m_ipcService.bind(noctalia::cli::msg::overviewToggle, [this](const std::string&) -> std::string {
     return m_compositorPlatform.toggleOverview() ? "ok\n" : "error: the compositor has no overview\n";
+  });
+
+  m_ipcService.bind(noctalia::cli::msg::onScreenKeyboardToggle, [this](const std::string&) -> std::string {
+    return m_onScreenKeyboard.toggle() ? "ok\n" : "error: the on-screen keyboard is off or not available\n";
   });
 
   m_ipcService.bind(noctalia::cli::msg::showDesktop, [this](const std::string&) -> std::string {

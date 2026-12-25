@@ -10,6 +10,7 @@ class AnimationManager;
 class Button;
 class DirectoryWatcher;
 class FileBrowser;
+class Flex;
 class Input;
 class InputArea;
 class Label;
@@ -41,6 +42,8 @@ public:
   void setAnimationManager(AnimationManager* animations) noexcept { m_animations = animations; }
   void setContentScale(float scale) noexcept { m_scale = scale; }
   [[nodiscard]] float contentScale() const noexcept { return m_scale; }
+  // The corner radius of a card whose edge the sheet reaches; 0 where the host insets it.
+  void setCardRadius(float radius) noexcept { m_cardRadius = radius; }
   [[nodiscard]] Node* root() const noexcept { return m_root ? m_root.get() : m_rootPtr; }
 
   void create();
@@ -63,11 +66,14 @@ private:
   void openFile(const std::filesystem::path& path);
   void updateControls();
   [[nodiscard]] bool nameFocused() const;
+  [[nodiscard]] std::filesystem::path saveTarget() const;
+  void chooseFolder();
 
   ThumbnailService* m_thumbnails;
   FileDialogHost* m_host = nullptr;
   AnimationManager* m_animations = nullptr;
   float m_scale = 1.0F;
+  float m_cardRadius = 0.0F;
   FileDialogOptions m_options;
   std::unique_ptr<FileBrowser> m_browser;
   std::unique_ptr<Node> m_root;
@@ -75,6 +81,9 @@ private:
   Label* m_title = nullptr;
   Input* m_name = nullptr;
   Button* m_ok = nullptr;
+  Flex* m_notice = nullptr; // the "already exists" line
+  Label* m_noticeText = nullptr;
+  std::filesystem::path m_askedToReplace;
   std::array<Button*, 2> m_nav{};
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };

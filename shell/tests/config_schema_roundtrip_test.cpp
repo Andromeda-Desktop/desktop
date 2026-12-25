@@ -292,7 +292,7 @@ location = "https://example.invalid/bad"
         .soundVolume = 0.73F,
     };
     c.weather = WeatherConfig{false, "imperial"};
-    c.osd.position = "bottom_left";
+    c.osd.enabled = false;
     c.lockscreen = LockscreenConfig{
         .lockBeforeSuspend = false,
         .lockAfterScreenOff = false,
@@ -449,6 +449,7 @@ location = "https://example.invalid/bad"
     c.theme.shellMode = ShellThemeMode::Auto;
     c.accessibility.uiScale = 1.25F;
     c.accessibility.highContrast = true;
+    c.onScreenKeyboard = {.enabled = false, .design = "pocket", .look = "clear", .openOnTouch = false};
 
     c.hotCorners.enabled = true;
     c.hotCorners.topLeft = {.action = "launcher", .command = ""};

@@ -8,6 +8,7 @@
 #include "dbus/reply_log.h"
 #include "protocols/bus_names.h"
 #include "protocols/crash_capture.h"
+#include "protocols/heap.h"
 #include "protocols/run_record.h"
 #include "app/main_loop.h"
 #include "core/build_info.h"
@@ -67,7 +68,6 @@
 #include <cmath>
 #include <csignal>
 #include <format>
-#include <malloc.h>
 #include <memory>
 #include <optional>
 #include <string>
@@ -419,6 +419,9 @@ namespace {
           m_lock.onPointerEvent(event);
         }
       });
+      m_wayland.setTouchEventCallback([this](const TouchEvent& event) {
+        return m_lock.isActive() && m_lock.onTouchEvent(event);
+      });
       m_wayland.setKeyboardEventCallback([this](const KeyboardEvent& event) {
         if (m_lock.isActive()) {
           m_lock.onKeyboardEvent(event);
@@ -433,6 +436,9 @@ namespace {
         if (m_lock.isActive()) {
           m_lock.onKeyboardLayoutChanged();
         }
+      });
+      m_wayland.setAccessibilityToggledCallback([this](std::uint32_t feature, bool enabled) {
+        m_lock.onAccessibilityToggled(feature, enabled);
       });
       m_wayland.setOutputChangeCallback([this] {
         m_lock.onOutputChange();
@@ -623,11 +629,7 @@ namespace {
 } // namespace
 
 int runLockMode(int /*argc*/, char* /*argv*/[]) {
-#ifdef __GLIBC__
-  // A fixed threshold keeps wallpaper decode buffers (8-33 MB) on their own mappings, unmapped when freed; glibc's
-  // dynamic threshold would move them into arena heaps that stay dirty while the process waits unlocked.
-  mallopt(M_MMAP_THRESHOLD, 4 << 20);
-#endif
+  heap::unmapLargeBlocks();
   // Its own file beside the shell's: with only the journal, a journal that rotated early (incident 2026-12-17) lost
   // every line of the process that held the lock.
   const andromeda::run_record::LogEnd lastLog = andromeda::run_record::logEnd("shell/lock.log");

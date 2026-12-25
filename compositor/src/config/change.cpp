@@ -301,6 +301,9 @@ namespace andromeda {
     const Overview overview = before.overview != after.overview || (viewChrome && !lookOnly) ? Overview::Close
         : viewChrome                                                                         ? Overview::Look
                                                                                              : Overview::None;
+    // The magnifier's keys write its settings while held, so they must not reconfigure the keyboard.
+    Config::Input inputButZoom = after.input;
+    inputButZoom.accessibility.zoom = before.input.accessibility.zoom;
     return {
         .outputState = outputState,
         .lidHold = outputNamesChanged || outputProjectionChanged(before, after, sameOutputLidClose),
@@ -325,9 +328,8 @@ namespace andromeda {
         .layerEffects = sceneBlur || roleGlass(before.appearance) != roleGlass(after.appearance)
             || before.layerRules != after.layerRules,
         .animation = before.animation != after.animation,
-        .input = before.input != after.input
-            || before.hotCorners != after.hotCorners
-            || before.gestures != after.gestures,
+        .input = before.input != inputButZoom || before.hotCorners != after.hotCorners || before.gestures != after.gestures,
+        .zoom = before.input.accessibility.zoom != after.input.accessibility.zoom,
         .overview = overview,
         .effects = effectsChanged,
         .dialogAttachment = before.general.attachModalDialogs != after.general.attachModalDialogs
@@ -352,6 +354,7 @@ namespace andromeda {
         .layerEffects = true,
         .animation = true,
         .input = true,
+        .zoom = true,
         .overview = Overview::Close,
         .effects = true,
         .dialogAttachment = true,
@@ -476,6 +479,7 @@ namespace andromeda {
     add(animation, "animation state");
     add(layerEffects, "layer effects");
     add(input, "input");
+    add(zoom, "zoom");
     add(overview == Overview::Look, "overview look");
     add(overview == Overview::Close, "overview close");
     add(effects, "effects");

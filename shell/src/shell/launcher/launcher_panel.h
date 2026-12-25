@@ -125,6 +125,7 @@ public:
   [[nodiscard]] bool padsContent() const noexcept override { return !usesBrowserLayout() && !usesStartLayout(); }
   // The search sheet is one glass piece: the search line, the list and what stands beside it.
   [[nodiscard]] bool usesGlassPieces() const override { return usesBrowserLayout(); }
+  [[nodiscard]] bool pieceIsSheet() const override { return usesBrowserLayout(); }
   // proto P19: the pieces grow out of the launcher button and return into it.
   [[nodiscard]] PiecePour piecePour() const override { return {.towardLeft = true, .motion = PourMotion::Scale}; }
   [[nodiscard]] float measureContentHeight(Renderer& renderer, float contentWidth) override;
@@ -201,6 +202,8 @@ private:
   [[nodiscard]] bool openActionsMenu(std::size_t index, float anchorX, float anchorY);
   // The search sheet's actions: they take the preview's place and the search field filters them.
   void openActionsPane(std::size_t index);
+  [[nodiscard]] bool askingOverGrid() const noexcept;
+  void fitActionsPane(float width);
   void closeActionsPane();
   // The result whose actions are open.
   [[nodiscard]] std::vector<LauncherResult>::const_iterator actionsResult() const;

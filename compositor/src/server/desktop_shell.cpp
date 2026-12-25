@@ -3,8 +3,10 @@
 #include "config/store.h"
 #include "core/log.h"
 #include "desktop-unstable-v1-protocol.h"
+#include "input/hover_clicker.h"
 #include "input/keyboard.h"
 #include "input/text_input.h"
+#include "output/magnifier.h"
 #include "output/output.h"
 #include "overview/overview.h"
 #include "protocols/action_trail.h"
@@ -29,7 +31,7 @@ namespace andromeda {
   namespace {
 
     constexpr Logger kLog("desktop-shell");
-    constexpr uint32_t kVersion = 13;
+    constexpr uint32_t kVersion = 16;
     constexpr size_t kMaxAppActivity = 256;
 
     bool matchesUtilityRole(const View& view, UtilityShortcutRole role) {
@@ -77,6 +79,9 @@ namespace andromeda {
     self->m_resources.push_back(resource);
     self->sendLockKeys(resource);
     self->sendTextInputState(resource);
+    self->sendAccessibilityState(resource);
+    self->sendHoverClickState(resource);
+    self->sendZoomFollow(resource);
     // A shell that binds after a restart into the lock (Server::enterRestartLock) still must start its lock screen.
     if (self->m_relocked && version >= DSK_SHELL_V1_RELOCK_SINCE_VERSION) {
       dsk_shell_v1_send_relock(resource);
@@ -105,6 +110,15 @@ namespace andromeda {
       }
       if (self->m_peekOwner == resource) {
         self->endPeek();
+      }
+      if (self->m_hoverPanelOwner == resource) {
+        self->m_hoverPanelOwner = nullptr;
+        if (HoverClicker* hover = self->m_server.hoverClicker(); hover != nullptr) {
+          hover->shellGone();
+        }
+      }
+      if (self->m_textInputFollower == resource) {
+        handleFollowTextInput(nullptr, resource, 0);
       }
       if (std::erase_if(self->m_appActivity, [resource](const auto& entry) { return entry.second.owner == resource; })
           != 0) {
@@ -206,6 +220,160 @@ namespace andromeda {
     }
   }
 
+  void DesktopShell::setAccessibility(const KeyAssistSettings& settings, uint32_t latched, uint32_t locked) {
+    const auto bit = [](bool on, dsk_shell_v1_accessibility_feature feature) {
+      return on ? static_cast<uint32_t>(feature) : 0U;
+    };
+    const AccessibilityState next{
+        .features = bit(settings.stickyKeys, DSK_SHELL_V1_ACCESSIBILITY_FEATURE_STICKY_KEYS)
+            | bit(settings.slowKeys, DSK_SHELL_V1_ACCESSIBILITY_FEATURE_SLOW_KEYS)
+            | bit(settings.bounceKeys, DSK_SHELL_V1_ACCESSIBILITY_FEATURE_BOUNCE_KEYS)
+            | bit(settings.mouseKeys, DSK_SHELL_V1_ACCESSIBILITY_FEATURE_MOUSE_KEYS),
+        .latched = latched,
+        .locked = locked,
+    };
+    if (next == m_accessibility) {
+      return;
+    }
+    m_accessibility = next;
+    for (wl_resource* resource : m_resources) {
+      sendAccessibilityState(resource);
+    }
+  }
+
+  void DesktopShell::sendAccessibilityState(wl_resource* resource) const {
+    if (wl_resource_get_version(resource) >= DSK_SHELL_V1_ACCESSIBILITY_STATE_SINCE_VERSION) {
+      dsk_shell_v1_send_accessibility_state(
+          resource, m_accessibility.features, m_accessibility.latched, m_accessibility.locked
+      );
+    }
+  }
+
+  void DesktopShell::sendAccessibilityToggled(AssistFeature feature, bool enabled) {
+    uint32_t bit = 0;
+    switch (feature) {
+    case AssistFeature::StickyKeys:
+      bit = DSK_SHELL_V1_ACCESSIBILITY_FEATURE_STICKY_KEYS;
+      break;
+    case AssistFeature::SlowKeys:
+      bit = DSK_SHELL_V1_ACCESSIBILITY_FEATURE_SLOW_KEYS;
+      break;
+    }
+    for (wl_resource* resource : m_resources) {
+      if (wl_resource_get_version(resource) >= DSK_SHELL_V1_ACCESSIBILITY_TOGGLED_SINCE_VERSION) {
+        dsk_shell_v1_send_accessibility_toggled(resource, bit, enabled ? 1 : 0);
+      }
+    }
+  }
+
+  void DesktopShell::setHoverClick(bool enabled, HoverChoice choice, bool sticky, bool paused) {
+    const HoverClickState next{.enabled = enabled, .choice = choice, .sticky = sticky, .paused = paused};
+    if (next == m_hoverClick) {
+      return;
+    }
+    m_hoverClick = next;
+    for (wl_resource* resource : m_resources) {
+      sendHoverClickState(resource);
+    }
+  }
+
+  void DesktopShell::sendHoverClickState(wl_resource* resource) const {
+    if (wl_resource_get_version(resource) < DSK_SHELL_V1_HOVER_CLICK_STATE_SINCE_VERSION) {
+      return;
+    }
+    uint32_t action = DSK_SHELL_V1_HOVER_CLICK_CHOICE_LEFT;
+    switch (m_hoverClick.choice) {
+    case HoverChoice::Left:
+      break;
+    case HoverChoice::Right:
+      action = DSK_SHELL_V1_HOVER_CLICK_CHOICE_RIGHT;
+      break;
+    case HoverChoice::Double:
+      action = DSK_SHELL_V1_HOVER_CLICK_CHOICE_DOUBLE;
+      break;
+    case HoverChoice::Drag:
+      action = DSK_SHELL_V1_HOVER_CLICK_CHOICE_DRAG;
+      break;
+    }
+    dsk_shell_v1_send_hover_click_state(
+        resource, m_hoverClick.enabled ? 1 : 0, action, m_hoverClick.sticky ? 1 : 0, m_hoverClick.paused ? 1 : 0
+    );
+  }
+
+  void DesktopShell::handlePickHoverClick(wl_client* /*client*/, wl_resource* resource, uint32_t choice) {
+    if (choice > DSK_SHELL_V1_HOVER_CLICK_CHOICE_PAUSE) {
+      wl_resource_post_error(resource, DSK_SHELL_V1_ERROR_INVALID_HOVER_CLICK_CHOICE, "invalid choice %u", choice);
+      return;
+    }
+    DesktopShell* self = shellFrom(resource);
+    HoverClicker* hover = self != nullptr ? self->m_server.hoverClicker() : nullptr;
+    if (hover == nullptr) {
+      return;
+    }
+    switch (static_cast<dsk_shell_v1_hover_click_choice>(choice)) {
+    case DSK_SHELL_V1_HOVER_CLICK_CHOICE_LEFT:
+      hover->choose(HoverChoice::Left);
+      break;
+    case DSK_SHELL_V1_HOVER_CLICK_CHOICE_RIGHT:
+      hover->choose(HoverChoice::Right);
+      break;
+    case DSK_SHELL_V1_HOVER_CLICK_CHOICE_DOUBLE:
+      hover->choose(HoverChoice::Double);
+      break;
+    case DSK_SHELL_V1_HOVER_CLICK_CHOICE_DRAG:
+      hover->choose(HoverChoice::Drag);
+      break;
+    case DSK_SHELL_V1_HOVER_CLICK_CHOICE_PAUSE:
+      hover->togglePause();
+      break;
+    }
+  }
+
+  void DesktopShell::handleSetHoverClickPanel(wl_client* /*client*/, wl_resource* resource, wl_resource* surface) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr) {
+      return;
+    }
+    self->m_hoverPanelOwner = resource;
+    if (HoverClicker* hover = self->m_server.hoverClicker(); hover != nullptr) {
+      hover->setPanel(surface != nullptr ? wlr_surface_from_resource(surface) : nullptr);
+    }
+  }
+
+  void DesktopShell::setZoomFollow(bool caret, bool focus) {
+    uint32_t sources = 0;
+    if (caret) {
+      sources |= DSK_SHELL_V1_ZOOM_SOURCE_CARET;
+    }
+    if (focus) {
+      sources |= DSK_SHELL_V1_ZOOM_SOURCE_FOCUS;
+    }
+    if (sources == m_zoomFollow) {
+      return;
+    }
+    m_zoomFollow = sources;
+    for (wl_resource* resource : m_resources) {
+      sendZoomFollow(resource);
+    }
+  }
+
+  void DesktopShell::sendZoomFollow(wl_resource* resource) const {
+    if (wl_resource_get_version(resource) >= DSK_SHELL_V1_ZOOM_FOLLOW_SINCE_VERSION) {
+      dsk_shell_v1_send_zoom_follow(resource, m_zoomFollow);
+    }
+  }
+
+  void DesktopShell::handleZoomRect(
+      wl_client* client, wl_resource* resource, uint32_t source, int32_t x, int32_t y, int32_t width, int32_t height
+  ) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr || !self->m_server.isSessionShell(client) || (self->m_zoomFollow & source) == 0) {
+      return;
+    }
+    const ZoomTarget target = source == DSK_SHELL_V1_ZOOM_SOURCE_CARET ? ZoomTarget::Caret : ZoomTarget::Focus;
+    self->m_server.magnifier().reported(target, {.x = x, .y = y, .width = width, .height = height});
+  }
+
   void DesktopShell::setTextInputState(
       bool enabled, uint32_t purpose, uint32_t hint, int x, int y, int width, int height
   ) {
@@ -233,6 +401,14 @@ namespace andromeda {
         m_textInput.width,
         m_textInput.height
     );
+  }
+
+  void DesktopShell::sendTextInputTapped() {
+    for (wl_resource* resource : m_resources) {
+      if (wl_resource_get_version(resource) >= DSK_SHELL_V1_TEXT_INPUT_TAPPED_SINCE_VERSION) {
+        dsk_shell_v1_send_text_input_tapped(resource);
+      }
+    }
   }
 
   void DesktopShell::sendRelock() {
@@ -420,6 +596,10 @@ namespace andromeda {
       .present_wallpaper = DesktopShell::handlePresentWallpaper,
       .peek = DesktopShell::handlePeek,
       .end_peek = DesktopShell::handleEndPeek,
+      .follow_text_input = DesktopShell::handleFollowTextInput,
+      .pick_hover_click = DesktopShell::handlePickHoverClick,
+      .set_hover_click_panel = DesktopShell::handleSetHoverClickPanel,
+      .zoom_rect = DesktopShell::handleZoomRect,
   };
 
   void DesktopShell::handlePeek(wl_client* /*client*/, wl_resource* resource, const char* identifier) {
@@ -453,6 +633,17 @@ namespace andromeda {
   void DesktopShell::handleEndPeek(wl_client* /*client*/, wl_resource* resource) {
     if (DesktopShell* self = shellFrom(resource); self != nullptr && self->m_peekOwner == resource) {
       self->endPeek();
+    }
+  }
+
+  void DesktopShell::handleFollowTextInput(wl_client* /*client*/, wl_resource* resource, uint32_t follow) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr || (follow == 0 && self->m_textInputFollower != resource)) {
+      return;
+    }
+    self->m_textInputFollower = follow != 0 ? resource : nullptr;
+    if (InputMethodRelay* relay = self->m_server.inputMethodRelay()) {
+      relay->followTextInputs(self->m_textInputFollower != nullptr);
     }
   }
 

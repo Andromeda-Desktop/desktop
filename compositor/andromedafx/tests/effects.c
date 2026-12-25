@@ -3093,6 +3093,10 @@ static bool blur_strength_model_seed(struct fixture* fixture, uint32_t seed) {
     const int frames = 1 + (int)(blur_model_next(&seed) % 4);
     for (int f = 0; ok && f < frames; f++) {
       ok = blur_model_render(fixture, output, kept);
+      // The compositor prepares fade buffers between any two frames; none may show in a later one.
+      if ((x + f) % 3 == 0) {
+        fx_renderer_prepare_fade_buffer(fixture->output);
+      }
     }
     if (!ok || blur_model_next(&seed) % 3 != 0) {
       continue;
@@ -3108,6 +3112,15 @@ static bool blur_strength_model_seed(struct fixture* fixture, uint32_t seed) {
         ok = false;
       }
     }
+  }
+  if (ok) {
+    fx_renderer_clear_output_effect_buffers(fixture->output);
+    wlr_scene_optimized_blur_mark_dirty(cache);
+    ok = blur_model_render(fixture, output, kept)
+        && check(fx_renderer_fade_buffers_missing(fixture->output), "a fresh shared blur lacks fade buffers");
+    while (fx_renderer_prepare_fade_buffer(fixture->output)) {
+    }
+    ok = check(!fx_renderer_fade_buffers_missing(fixture->output), "preparing ends with every fade buffer") && ok;
   }
   wlr_scene_node_destroy(&scene->tree.node);
   return ok;

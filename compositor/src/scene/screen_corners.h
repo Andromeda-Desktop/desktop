@@ -25,6 +25,9 @@ namespace andromeda {
     // Brings the nodes in line with the config and the output layout.
     void sync();
 
+    // Shows or hides the corners of one output.
+    void setShown(const wlr_output* output, bool shown);
+
   private:
     struct Placement {
       wlr_output* output = nullptr;

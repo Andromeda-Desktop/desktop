@@ -487,6 +487,7 @@ refresh_rate = "DP-1:120; HDMI-A-1:60"
           .clockSeconds = true,
           .blurIntensity = 0.8,
           .tintIntensity = 0.1,
+          .language = "zh-Hans",
       };
       const bool applied = greeter::applyAppearanceSyncGreeterConf(std::nullopt, std::nullopt, std::nullopt, update);
       expect("lock screen look is applied", applied, true, {}, passed);
@@ -496,12 +497,21 @@ refresh_rate = "DP-1:120; HDMI-A-1:60"
           "lock screen look survives the live sync.toml",
           ls.has_value() && ls->theme == "ryoku" && ls->layout == "glance" && ls->clockStyle == "bold"
               && ls->clockSize == "xl" && !ls->clockFormat24h && ls->clockSeconds && ls->blurIntensity == 0.8
-              && ls->tintIntensity == 0.1,
+              && ls->tintIntensity == 0.1 && ls->language == "zh-Hans",
           true, {}, passed
       );
 
       const auto invalid = fixture.runtimeDirectory / "invalid-sync.toml";
       std::ofstream(invalid) << "[lockscreen]\ntheme = \"ryoku\"\nblur_intensity = 2.0\n";
+      expect(
+          "a language that is no tag drops the table",
+          [&] {
+            const auto path = fixture.runtimeDirectory / "language-sync.toml";
+            std::ofstream(path) << "[lockscreen]\nlanguage = \"../../etc/passwd\"\n";
+            return greeter::config::loadSync(path).lockscreen.has_value();
+          }(),
+          false, {}, passed
+      );
       expect(
           "out-of-range lock screen table is dropped", greeter::config::loadSync(invalid).lockscreen.has_value(), false,
           {}, passed

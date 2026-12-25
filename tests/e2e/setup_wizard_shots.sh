@@ -25,6 +25,7 @@ with_noctalia '
   }
   sleep 1.5
   shot welcome welcome
+  shot bring bring:norun
   shot appearance appearance
   shot layout layout
   shot keyboard keyboard

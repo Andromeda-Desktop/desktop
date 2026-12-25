@@ -12,6 +12,7 @@
 #include "render/core/color.h"
 #include "net/http_client.h"
 #include "protocols/async_file_writer.h"
+#include "tests/async_file_wait.h"
 #include "tests/test_check.h"
 #include "theme/desktop_theme.h"
 #include "theme/theme_service.h"
@@ -65,7 +66,7 @@ namespace {
 int main() {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-desktop-theme-" + std::to_string(::getpid()));
-  std::filesystem::remove_all(root);
+  removeTree(root);
   ::setenv("ANDROMEDA_CONFIG_HOME", (root / "config").c_str(), 1);
   ::setenv("ANDROMEDA_STATE_HOME", (root / "state").c_str(), 1);
   ::setenv("ANDROMEDA_DATA_HOME", (root / "data").c_str(), 1);
@@ -324,6 +325,6 @@ int main() {
   }
 #endif
 
-  std::filesystem::remove_all(root);
+  removeTree(root);
   return 0;
 }

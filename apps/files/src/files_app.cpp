@@ -215,6 +215,14 @@ FilesApp::~FilesApp() {
 
 void FilesApp::startup() {
   loop().addSource(&m_watcher);
+  m_settings.emplace("files", m_watcher, files_settings::parse, files_settings::write);
+  files_settings::adoptState(*m_settings, state(), StateStore::pathFor(m_picker ? kAppId : kPickerAppId), m_picker);
+  m_settingsChanged = m_settings->changed().connect([this] { applySettings(); });
+  m_settingsEdited = m_settings->edited().connect([this](const FilesSettings& before) {
+    for (auto& [window, files] : m_windows) {
+      files->applySettings(before);
+    }
+  });
   if (bus() != nullptr) {
     m_fileOps = std::make_unique<FileOpsClient>(*bus());
     m_fileOps->setJobChangedCallback([this](const FileOpsClient::Job& job) { onJobChanged(job); });
@@ -234,15 +242,7 @@ void FilesApp::startup() {
   const auto onMounts = +[](GUnixMountMonitor*, gpointer self) { static_cast<FilesApp*>(self)->refreshPlaces(); };
   g_signal_connect(m_mounts, "mounts-changed", G_CALLBACK(onMounts), this);
   addCommands();
-  if (!m_picker) {
-    m_config = std::make_unique<ConfigFile>("files", m_watcher);
-    m_configChanged = m_config->changed().connect([this] {
-      loadSettings();
-      applySettings();
-    });
-    loadSettings();
-    applySettings();
-  }
+  applySettings();
   if (m_picker) {
     if (bus() == nullptr) {
       kLog.error("the picker needs the session bus");
@@ -700,15 +700,15 @@ AppWindow& FilesApp::createWindow() {
                       .maximum = static_cast<std::uint32_t>(Tokens::componentFilesFirstMaxHeight)},
   });
   const bool plainLaunch = m_nextLocation.empty() && !m_picker;
-  const bool reopen = plainLaunch && (photos || m_settings.start == FilesSettings::Start::Last);
-  std::string last = plainLaunch && !photos && m_settings.start == FilesSettings::Start::Folder ? m_settings.startFolder
+  const bool reopen = plainLaunch && (photos || settings().start == FilesSettings::Start::Last);
+  std::string last = plainLaunch && !photos && settings().start == FilesSettings::Start::Folder ? settings().startFolder
       : reopen ? state().get<std::string>("/files/last_place", "") : "";
   std::error_code ec;
   const bool lastFolder = last.starts_with('/') && fs::is_directory(last, ec);
   fs::path location = !m_nextLocation.empty() ? m_nextLocation : lastFolder ? fs::path(last) : fs::path(g_get_home_dir());
   m_nextLocation.clear();
   // Read before the window exists: its first navigation saves its single tab over the saved ones.
-  const nlohmann::json savedTabs = reopen && m_settings.restoreTabs ? state().get<nlohmann::json>("/files/tabs", nlohmann::json{}) : nlohmann::json{};
+  const nlohmann::json savedTabs = reopen && settings().restoreTabs ? state().get<nlohmann::json>("/files/tabs", nlohmann::json{}) : nlohmann::json{};
   auto& files = m_windows[&window] = std::make_unique<FilesWindow>(
       *this, window, std::move(location), photos ? FilesWindow::Mode::Photos : FilesWindow::Mode::Files);
   if (!lastFolder && !last.empty()) {
@@ -1384,39 +1384,20 @@ void FilesApp::addCommands() {
   });
 }
 
-void FilesApp::loadSettings() {
-  if (!m_config->exists()) {
-    m_settings = {};
-    m_settingsError.reset();
-    return;
-  }
-  auto parsed = files_settings::parse(m_config->text());
-  if (auto* error = std::get_if<FilesSettingsError>(&parsed)) {
-    kLog.warn("{}:{}: {}", m_config->path().string(), error->line, error->message);
-    m_settingsError = std::move(*error); // the last good settings stay
-    return;
-  }
-  m_settings = std::get<FilesSettings>(std::move(parsed));
-  m_settingsError.reset();
-}
-
 void FilesApp::changeSettings(const std::function<void(FilesSettings&)>& edit) {
-  FilesSettings next = m_settings;
+  FilesSettings next = settings();
   edit(next);
-  if (next == m_settings || m_config == nullptr) {
-    return;
+  if (next != settings()) {
+    m_settings->update(next);
   }
-  m_settings = std::move(next);
-  // A file with an error is the user's unfinished edit: the change holds until they fix it, never over it.
-  if (!m_settingsError) {
-    m_config->write(files_settings::write(m_settings, m_config->text()));
-  }
-  applySettings();
 }
 
 void FilesApp::applySettings() {
   kLog.debug("settings applied");
-  applyKeys();
+  // The picker service keeps the built-in keys.
+  if (!m_picker) {
+    applyKeys();
+  }
   for (auto& [window, files] : m_windows) {
     files->applySettings();
   }
@@ -1470,7 +1451,7 @@ void FilesApp::applyKeys() {
   }
   m_keyed.clear();
   m_freedKeys.clear();
-  for (const auto& [id, chord] : m_settings.keys) {
+  for (const auto& [id, chord] : settings().keys) {
     if (const AppCommand* command = table.find(id)) {
       for (const auto& key : {command->shortcut, command->alternate}) {
         if (key) {
@@ -1481,7 +1462,7 @@ void FilesApp::applyKeys() {
     table.setShortcut(id, std::nullopt);
     m_keyed.insert(id);
   }
-  for (const auto& [id, chord] : m_settings.keys) {
+  for (const auto& [id, chord] : settings().keys) {
     if (chord && !table.setShortcut(id, chord)) {
       kLog.warn("{}: {} is taken by another command", id, keyChordDisplayLabel(*chord));
     }
@@ -1502,16 +1483,16 @@ void FilesApp::openSettingsFile() {
     const auto mint = [this](const std::string& appId) {
       return m_settingsAppWindow != nullptr ? m_settingsAppWindow->activationToken(appId) : std::string();
     };
-    if (!app_launch::openUri(uri::fileUri(m_config->path().string()), mint, &error)) {
-      kLog.warn("open {}: {}", m_config->path().string(), error != nullptr ? error->message : "?");
+    if (!app_launch::openUri(uri::fileUri(m_settings->path().string()), mint, &error)) {
+      kLog.warn("open {}: {}", m_settings->path().string(), error != nullptr ? error->message : "?");
       g_clear_error(&error);
     }
   };
-  if (m_config->exists()) {
+  if (!std::holds_alternative<FilesSettingsFile::Missing>(m_settings->state())) {
     show();
     return;
   }
-  andromeda::writeFileAsync(m_config->path(), files_settings::write(m_settings, ""), {},
+  andromeda::writeFileAsync(m_settings->path(), files_settings::write(settings(), ""), {},
                             [show, alive = std::weak_ptr<bool>(m_alive)](bool ok) {
                               if (ok && !alive.expired()) {
                                 show();
@@ -1526,9 +1507,12 @@ void FilesApp::openSettings(const std::string& activationToken) {
     m_settingsWindow = std::make_unique<SettingsWindow>(
         *m_settingsAppWindow,
         SettingsWindow::Host{
-            .settings = [this]() -> const FilesSettings& { return m_settings; },
+            .settings = [this]() -> const FilesSettings& { return settings(); },
             .change = [this](const auto& edit) { changeSettings(edit); },
-            .error = [this]() -> const std::optional<FilesSettingsError>& { return m_settingsError; },
+            .error = [this]() -> const SettingsFileError* {
+              const auto* invalid = std::get_if<FilesSettingsFile::Invalid>(&m_settings->state());
+              return invalid != nullptr ? &invalid->error : nullptr;
+            },
             .newView = [] {
               const std::string saved = view_store::readDefault();
               return saved.empty() ? FileBrowserViewState{} : view_store::decode(saved);
@@ -1548,7 +1532,7 @@ void FilesApp::openSettings(const std::string& activationToken) {
                          command->group != "Conflict";
                 },
             .commands = &commands(),
-            .file = m_config->path(),
+            .file = m_settings->path(),
             .openFile = [this] { openSettingsFile(); },
             .pickFolder =
                 [this](std::function<void(fs::path)> picked) {

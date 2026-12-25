@@ -38,6 +38,10 @@ int main(int argc, char** argv) {
   const auto display = launcher::settingsResults(registry, config, "display");
   const auto displays = std::ranges::find(display, "displays", &LauncherResult::id);
   TEST_CHECK(displays != display.end() && displays->score > 0.0);
+  for (const auto* word : {"sticky", "slow", "bounce", "mouse keys", "dwell", "hover", "click", "assistive"}) {
+    const auto found = launcher::settingsResults(registry, config, word);
+    TEST_CHECK(std::ranges::contains(found, "accessibility", &LauncherResult::id));
+  }
 
   // A row a page draws by hand has no registry entry; the launcher lists it and opens it in the window.
   const auto resolution = launcher::settingsResults(registry, config, "resolution");

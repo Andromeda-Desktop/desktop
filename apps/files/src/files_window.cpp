@@ -370,7 +370,7 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
   if (mode == Mode::Picker) {
     m_picker.emplace();
   }
-  m_detailsOpen = m_app.state().get<bool>(m_detailsKey, true);
+  m_detailsOpen = detailsPreference(m_app.settings());
   FileBrowser::Host host{
       .invalidate = [this] { m_window.invalidate(); },
       .rebuild = [this] { m_window.requestRebuild(); },
@@ -628,6 +628,14 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
     return accessory;
   });
   m_window.setContentBuilder([this](Renderer& renderer, float w, float h) { return buildContent(renderer, w, h); });
+  m_window.setContentSlide([this](float shown, float /*far*/) {
+    if (m_stack == nullptr) {
+      return PaneContent::Leading;
+    }
+    m_stack->setShownWidth(shown);
+    showPanes();
+    return PaneContent::Placed;
+  });
   m_window.setContentSizeCallback([this](float width, float /*height*/) {
     // The scene that a resize ends with is built for its size.
     if (m_terminal != nullptr && !m_window.contentSizeMoving()) {
@@ -1621,9 +1629,28 @@ void FilesWindow::toggleDetails() {
     m_detailsOverlay = !m_detailsOverlay;
   } else {
     m_detailsOpen = !m_detailsOpen;
-    m_app.state().set(m_detailsKey, m_detailsOpen);
+    m_app.changeSettings([this](FilesSettings& settings) {
+      (m_picker.has_value() ? settings.pickerDetails : settings.details) = m_detailsOpen;
+    });
   }
   syncDetails();
+}
+
+bool FilesWindow::detailsPreference(const FilesSettings& settings) const {
+  return m_picker.has_value() ? settings.pickerDetails : settings.details;
+}
+
+void FilesWindow::applySettings(const FilesSettings& before) {
+  const bool preference = detailsPreference(m_app.settings());
+  if (preference == detailsPreference(before)) {
+    return;
+  }
+  const bool wasShown = detailsShown();
+  m_detailsOpen = preference;
+  // Before the first build there is no pane to move: the build reads m_detailsOpen.
+  if (m_stack != nullptr && detailsShown() != wasShown) {
+    syncDetails();
+  }
 }
 
 // Slides the details pane to what detailsShown() says.
@@ -1867,6 +1894,7 @@ void FilesWindow::newViewChanged() {
 }
 
 void FilesWindow::toggleSidebar() {
+  beginPaneSlide();
   m_window.toggleSidebar(); // saved for the next window
   m_sidebarWanted = m_window.sidebarVisible();
 }

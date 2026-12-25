@@ -11,6 +11,7 @@
 #include "core/process/process.h"
 #include "core/shared_worker.h"
 #include "dbus/polkit/polkit_session_support.h"
+#include "i18n/i18n_service.h"
 #include "ipc/ipc_service.h"
 #include "render/core/color.h"
 #include "render/core/image_encoder.h"
@@ -284,8 +285,10 @@ namespace {
     ShellConfig shell;
     WallpaperConfig wallpaper;
     LockscreenConfig lockscreen;
+    OnScreenKeyboardConfig onScreenKeyboard;
     Palette palette;
     bool pureBlack = false;
+    std::string language; // the loaded catalog; shell.lang is empty when the language follows the session
     std::uint32_t clockInkFrom = 0;
     std::uint32_t clockInkTo = 0;
     bool hasPlatform = false;
@@ -791,6 +794,10 @@ namespace {
     );
     lockscreen.insert_or_assign("greeting_after", oneOf(ls.greetingAfter, {"stay", "fade"}, "stay"));
     lockscreen.insert_or_assign("greeting_on_startup", ls.greetingOnStartup);
+    lockscreen.insert_or_assign("keyboard", config.onScreenKeyboard.enabled);
+    lockscreen.insert_or_assign("keyboard_design", oneOf(config.onScreenKeyboard.design, {"deck", "pocket"}, "deck"));
+    lockscreen.insert_or_assign("keyboard_look", oneOf(config.onScreenKeyboard.look, {"backlit", "clear"}, "backlit"));
+    lockscreen.insert_or_assign("language", config.language);
     root.insert("lockscreen", std::move(lockscreen));
 
     if (mode == GreeterSyncMode::LegacyAuthenticated) {
@@ -1164,8 +1171,10 @@ namespace {
         .shell = c.shell,
         .wallpaper = c.wallpaper,
         .lockscreen = c.lockscreen,
+        .onScreenKeyboard = c.onScreenKeyboard,
         .palette = ::palette,
         .pureBlack = c.theme.pureBlackDark,
+        .language = std::string(i18n::Service::instance().language()),
         .clockInkFrom = g_clockInkFrom,
         .clockInkTo = g_clockInkTo,
         .hasPlatform = platform != nullptr,

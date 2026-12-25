@@ -23,6 +23,7 @@
 #include "output/display_store.h"
 #include "output/identity.h"
 #include "output/lid_hold.h"
+#include "output/magnifier.h"
 #include "output/mirror.h"
 #include "output/output.h"
 #include "overview/overview.h"
@@ -214,6 +215,7 @@ namespace andromeda {
     applyConfiguredMirrors();
     scheduleDisplacedViewRestore();
     markDirty(Dirty::Backdrop | Dirty::Banner | Dirty::QuitConfirm);
+    m_magnifier->outputsChanged();
     if (sessionLocked()) {
       updateLockBlank();
       raiseLockTree();
@@ -283,6 +285,9 @@ namespace andromeda {
       m_sessionLock->forgetOutput(output->wlr());
     }
     std::erase_if(m_outputs, [output](const std::unique_ptr<Output>& entry) { return entry.get() == output; });
+    if (!m_stopping) {
+      m_magnifier->outputsChanged();
+    }
     if (m_ipc != nullptr) {
       m_ipc->notifyConfiguredWork();
     }

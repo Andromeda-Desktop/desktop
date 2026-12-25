@@ -4,6 +4,7 @@
 #include "config/config.h"
 #include "protocols/toml.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -55,6 +56,10 @@ namespace andromeda {
     // The user's config.toml as resolved at the first implicit load; empty for an explicit path.
     [[nodiscard]] std::filesystem::path implicitUserConfig() const {
       return m_implicitCandidates.empty() ? std::filesystem::path{} : m_implicitCandidates.front();
+    }
+    // True for a config found by the default lookup, false for one named with -c or config-replace.
+    [[nodiscard]] bool isImplicitConfig(const std::filesystem::path& path) const {
+      return std::ranges::find(m_implicitCandidates, path) != m_implicitCandidates.end();
     }
     // True when the session is running on built-in defaults because no file was
     // found.

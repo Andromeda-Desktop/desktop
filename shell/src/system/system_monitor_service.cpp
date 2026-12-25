@@ -1569,6 +1569,11 @@ void SystemMonitorService::releaseGpuReaders() {
   m_intelGpuReader.reset();
 }
 
+std::optional<std::uint64_t> SystemMonitorService::availableMemoryKb() {
+  const auto memory = readMemoryKb();
+  return memory ? std::optional(memory->totalKb - memory->usedKb) : std::nullopt;
+}
+
 std::optional<SystemMonitorService::MemData> SystemMonitorService::readMemoryKb() {
   std::ifstream file{"/proc/meminfo"};
   if (!file.is_open()) {

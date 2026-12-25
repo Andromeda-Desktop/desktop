@@ -145,6 +145,7 @@ namespace term {
     Popover m_jump; // holds the jump pill
     std::size_t m_seen = 0;  // items the user has seen at the bottom of the log
     Popover m_slash; // the slash command menu over the composer
+    ScrollView* m_slashList = nullptr; // its rows
     std::size_t m_slashSelected = 0;
     std::string m_slashDismissed; // the composer text Esc closed the menu at
     VirtualListView* m_log = nullptr;

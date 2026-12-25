@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALLOW = os.path.join(ROOT, "tools/core-check-allow.txt")
@@ -224,7 +225,13 @@ RULES = {
     "log-names": ("every log line reaches the log file, and a report holds that file: a user's own words go in as "
                   "Private{...} (protocol/log.h); paths and addresses are hidden without it", CPP_DIRS + ("protocol/",), CPP,
                   r"\b(?:k?[Ll]og(?:ger)?\s*\.\s*(?:debug|info|warn|error)|log(?:Debug|Info|Warn|Error))\s*\(", ()),
+    "settings-file": ("a settings or data file that [file] in protocol/settings-scopes.toml does not list: say there which "
+                      "part of an exported setup carries it, or that it is never exported (docs/setup-file.md)",
+                      CPP_DIRS + ("protocol/",), CPP + (".rs",),
+                      r"\"(?:[^\"\n]*/)?([\w.-]+\.(?:toml|jsonl?|enc|conf))\"", ()),
 }
+SCOPES = "protocol/settings-scopes.toml"
+UNCLAIMED = set()
 
 
 def unstaged():
@@ -314,9 +321,16 @@ def log_names(text, rx):
     return hits
 
 
+def claimed_files():
+    """The file names that [file] in the scopes data lists."""
+    listed = tomllib.loads(read(SCOPES)).get("file", {})
+    return {os.path.basename(path) for paths in listed.values() for path in paths}
+
+
 def scan():
     found = {}
     files = tracked()
+    claimed = claimed_files()
     xml_names = [os.path.basename(p) for p in files if re.match(r"(protocol|[\w-]+/protocols)/[^/]+\.xml$", p)]
     for rule, (_, dirs, suffixes, pattern, owners) in RULES.items():
         rx = re.compile(pattern, re.M)
@@ -344,6 +358,9 @@ def scan():
                 hits = outside_function(text, rx, "ClipboardService::drainPendingWrites")
             elif rule == "shell-timer":
                 hits = [m for m in rx.finditer(text) if not whole_seconds(text, m.group(1))]
+            elif rule == "settings-file":
+                hits = [name for name in rx.findall(text) if name not in claimed]
+                UNCLAIMED.update(hits)
             else:
                 hits = rx.findall(text) if rule != "app-executable" else [
                     m.group(1) for m in rx.finditer(text) if f"shared_library('{m.group(1)}'" not in text]
@@ -380,6 +397,8 @@ def main():
     for (rule, path), count in sorted(rose.items()):
         print(f"core-check: {path}: {rule} x{count} (allowed {allow.get((rule, path), 0)}): {RULES[rule][0]}")
     if rose:
+        if UNCLAIMED:
+            print(f"core-check: not listed in {SCOPES}: {', '.join(sorted(UNCLAIMED))}")
         return 1
     if fell and "--update" in sys.argv:
         write(found)

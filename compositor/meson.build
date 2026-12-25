@@ -967,6 +967,8 @@ pure_sources = files(
   'src/input/lid_state.cpp',
   'src/input/orientation_watch.cpp',
   'src/input/modifier_tap.cpp',
+  'src/input/key_assist.cpp',
+  'src/input/hover_click.cpp',
   'src/input/swipe_tracker.cpp',
   'src/input/key_pipeline.cpp',
   'src/input/keyboard_layout.cpp',
@@ -995,6 +997,7 @@ pure_sources = files(
   'src/layout/master.cpp',
   'src/layout/floating.cpp',
   'src/output/direction.cpp',
+  'src/output/zoom_view.cpp',
   'src/output/display_store.cpp',
   'src/output/display_layouts.cpp',
   'src/output/auto_rotate.cpp',
@@ -1132,6 +1135,7 @@ core_sources = files(
   'src/output/mirror.cpp',
   'src/output/color_profile.cpp',
   'src/output/zoom.cpp',
+  'src/output/magnifier.cpp',
   'src/server/effects.cpp',
   'src/output/output.cpp',
   'src/output/stall_probe.cpp',
@@ -1140,6 +1144,10 @@ core_sources = files(
   'src/input/seat.cpp',
   'src/input/toplevel_drag.cpp',
   'src/input/keyboard.cpp',
+  'src/input/assist_keyboard.cpp',
+  'src/input/assist_pointer.cpp',
+  'src/input/hover_clicker.cpp',
+  'src/scene/hover_ring.cpp',
   'src/input/system_keymap.cpp',
   'src/input/text_input.cpp',
   'src/input/cursor.cpp',
@@ -1377,7 +1385,7 @@ install_data(
   'examples/config.toml',
   install_dir: get_option('datadir') / 'andromeda',
 )
-install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'compositor')
+install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'compositor', strip_directory: true)
 # Bundled effect presets: each directory holds the preset's shader and an
 # effect.toml that defines it without selecting it. Users include the TOML and
 # select the name.

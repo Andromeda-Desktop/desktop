@@ -25,7 +25,7 @@ class Label;
 class Renderer;
 struct KeyboardEvent;
 
-// The Gallery's photo edits (rulebook 9.17): the photo keeps its place, the crop's handles lie on it, and straighten,
+// The Gallery's photo edits (rulebook 9.19): the photo keeps its place, the crop's handles lie on it, and straighten,
 // brightness, contrast and warmth stand side by side in the filmstrip's place. The host reads and writes the files.
 class PhotoEditor final : public Node {
 public:

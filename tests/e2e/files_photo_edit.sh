@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Photo edits in the Gallery (rulebook 9.17). Fails when:
+# Photo edits in the Gallery (rulebook 9.19). Fails when:
 #   - E does not open the editor on the photo, or a sideways phone photo does not stand upright in it,
 #   - a drag of a corner does not crop, a drag of a strip does not brighten, or Ctrl+Z and Ctrl+Shift+Z do not step,
 #   - Delete reaches the photo below the editor,

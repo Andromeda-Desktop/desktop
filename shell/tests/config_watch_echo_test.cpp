@@ -4,6 +4,7 @@
 #include "config/config_service.h"
 #include "protocols/async_file_writer.h"
 #include "core/timer_manager.h"
+#include "tests/async_file_wait.h"
 
 #include <algorithm>
 #include <array>
@@ -85,7 +86,7 @@ namespace {
 int main() {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-watch-echo-" + std::to_string(::getpid()));
-  std::filesystem::remove_all(root);
+  removeTree(root);
   writeFile(root / "config" / "andromeda" / "shell" / "config.toml", "[shell]\n");
   ::setenv("ANDROMEDA_CONFIG_HOME", (root / "config").c_str(), 1);
   ::setenv("XDG_STATE_HOME", (root / "state").c_str(), 1);
@@ -143,6 +144,43 @@ int main() {
       "external edit restoring the last written text reloads"
   );
 
-  std::filesystem::remove_all(root);
+  // An import swaps the `current` link; an undo swaps it back.
+  const std::filesystem::path setups = root / "state" / "andromeda" / "setups";
+  const auto use = [&](const char* number) {
+    std::filesystem::create_directory_symlink(number, setups / "next");
+    std::filesystem::rename(setups / "next", setups / "current");
+  };
+  const auto onStartup = [&] { return config.config().wallpaper.transitionOnStartup; };
+  writeFile(setups / "1" / "shell.toml", "drop = []\n[settings.wallpaper]\ntransition_on_startup = true\n");
+  writeFile(setups / "2" / "shell.toml", "drop = []\n");
+  use("1");
+  expect(waitFor(dirs, onStartup), "an import applies while the shell runs");
+  use("2");
+  expect(waitFor(dirs, [&] { return !onStartup(); }), "an undo applies while the shell runs");
+
+  // The compositor may tell of the imported scheme before the shell reads the new files.
+  const auto mode = [&] { return shellThemeMode(config.config().theme); };
+  const auto overridesText = [&] {
+    std::ifstream in(overrides);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  const ThemeMode imported = mode() == ThemeMode::Light ? ThemeMode::Dark : ThemeMode::Light;
+  const std::string name = imported == ThemeMode::Light ? "light" : "dark";
+  writeFile(setups / "3" / "shell.toml", "drop = []\n[settings.theme]\nmode = \"" + name + "\"\n");
+  const std::string own = overridesText();
+  use("3");
+  config.adoptThemeMode(imported);
+  expect(waitFor(dirs, [&] { return mode() == imported; }), "an imported mode applies");
+  waitFor(dirs, [] { return false; });
+  expect(landed() && overridesText() == own, "an imported mode is not saved as the user's own");
+
+  writeFile(setups / "4" / "shell.toml", "drop = []\n[settings.theme]\nmode = \"auto\"\n");
+  use("4");
+  config.adoptThemeMode(imported == ThemeMode::Light ? ThemeMode::Dark : ThemeMode::Light);
+  expect(waitFor(dirs, [&] { return mode() == ThemeMode::Auto; }), "an imported automatic mode applies");
+  waitFor(dirs, [] { return false; });
+  expect(mode() == ThemeMode::Auto && overridesText() == own, "a scheme of the compositor replaced an imported automatic mode");
+
+  removeTree(root);
   return g_failures == 0 ? 0 : 1;
 }

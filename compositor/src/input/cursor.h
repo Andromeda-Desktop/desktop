@@ -174,6 +174,8 @@ namespace andromeda {
     // Re-sends the pointer to the cursor effect after outputs were added, moved or removed. wlr_cursor must have
     // clamped the pointer onto the new layout first.
     void handleOutputLayoutChange();
+    // A client holds the pointer still and reads raw motion.
+    [[nodiscard]] bool pointerLocked() const;
     [[nodiscard]] wlr_xcursor_manager* xcursorManager() const { return m_xcursorManager; }
     [[nodiscard]] bool isPassthrough() const;
     [[nodiscard]] bool canCaptureInput() const;
@@ -344,6 +346,12 @@ namespace andromeda {
     bool scrollTabBar(const wlr_pointer_axis_event* event, int orientation);
     void handleFrame();
     void handleConstraintDestroy();
+    // Hover to click counts a rest after the user's own moves only. `absolute`: the device points at the screen.
+    void hoverMoved(bool absolute = false);
+    void hoverWarped();
+    // The content under a touch: the magnifier shows it elsewhere than it lies.
+    void touchPoint(wlr_input_device& device, double x, double y, double* lx, double* ly) const;
+    void hoverPointerLock();
     void handleTouchDown(void* data);
     void handleTouchUp(void* data);
     void handleTouchMotion(void* data);

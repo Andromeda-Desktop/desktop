@@ -29,10 +29,8 @@
 #include "shell/switcher/window_switcher_compact_style.h"
 #include "shell/switcher/window_switcher_membership.h"
 #include "shell/switcher/window_switcher_tile.h"
-#include "system/app_identity.h"
-#include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
-#include "system/internal_app_metadata.h"
+#include "system/window_app.h"
 #include "ui/app_icon_colorization.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
@@ -78,41 +76,6 @@ namespace {
       return computeWindowSwitcherCompactLayout(context);
     }
     return computeWindowSwitcherCarouselLayout(context);
-  }
-
-  [[nodiscard]] std::string resolveWindowIconPath(const std::string& appId, IconResolver& iconResolver, int iconSize) {
-    if (appId.empty()) {
-      return {};
-    }
-
-    if (const auto internal = internal_apps::metadataForAppId(appId);
-        internal.has_value() && !internal->iconPath.empty()) {
-      return internal->iconPath;
-    }
-
-    const DesktopEntry desktopEntry = app_identity::resolveRunningDesktopEntry(appId, windowDesktopEntries());
-    if (!desktopEntry.icon.empty()) {
-      if (const std::string resolved = iconResolver.resolve(desktopEntry.icon, iconSize); !resolved.empty()) {
-        return resolved;
-      }
-    }
-
-    if (const std::string resolved = iconResolver.resolve(appId, iconSize); !resolved.empty()) {
-      return resolved;
-    }
-
-    return iconResolver.resolve("application-x-executable", iconSize);
-  }
-
-  [[nodiscard]] std::string resolveWindowAppLabel(const std::string& appId) {
-    if (appId.empty()) {
-      return {};
-    }
-    const DesktopEntry desktopEntry = app_identity::resolveRunningDesktopEntry(appId, windowDesktopEntries());
-    if (!desktopEntry.name.empty()) {
-      return desktopEntry.name;
-    }
-    return appId;
   }
 
   [[nodiscard]] float shellUiScale(const ConfigService* config) noexcept {
@@ -266,9 +229,9 @@ namespace {
     entry.minimizeState = info.minimizeState;
     entry.captureHandle = extHandleForToplevel(info);
     entry.appId = info.appId.empty() ? appId : info.appId;
-    entry.appLabel = resolveWindowAppLabel(entry.appId);
+    entry.appLabel = window_app::name(entry.appId);
     entry.title = info.title.empty() ? entry.appLabel : info.title;
-    entry.iconPath = resolveWindowIconPath(entry.appId, iconResolver, iconSize);
+    entry.iconPath = window_app::iconPath(entry.appId, iconResolver, iconSize);
     return entry;
   }
 
@@ -292,9 +255,9 @@ namespace {
     }
     entry.appId = assignment.appId;
     entry.minimizeState = assignment.minimizeState;
-    entry.appLabel = resolveWindowAppLabel(entry.appId);
+    entry.appLabel = window_app::name(entry.appId);
     entry.title = !assignment.title.empty() ? assignment.title : entry.appLabel;
-    entry.iconPath = resolveWindowIconPath(entry.appId, iconResolver, iconSize);
+    entry.iconPath = window_app::iconPath(entry.appId, iconResolver, iconSize);
     entry.closeHandle = resolveCloseHandle(platform, entry.windowId, entry.appId, entry.title);
     entry.captureHandle = resolveCaptureHandle(wayland, entry.appId, entry.title);
     return entry;
@@ -1890,6 +1853,7 @@ void WindowSwitcher::ensureSurface() {
           .defaultHeight = config.defaultHeight,
       }
   );
+  inst->dimSurface->setRoundedClips(false);
   inst->dimSurface->setRenderContext(m_renderContext);
   inst->dimSurface->setConfigureCallback([instPtr](std::uint32_t /*width*/, std::uint32_t /*height*/) {
     instPtr->dimSurface->requestLayout();

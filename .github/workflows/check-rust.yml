@@ -1,0 +1,26 @@
+# Known faults (RustSec) in the Rust crates the desktop ships. It runs on every push to main, without a path filter: a
+# fault can be reported for a crate that did not change here. Link's own gate is check-link.
+name: check-rust
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
+        with: { tool: "cargo-deny,just" }
+      - name: Advisories
+        run: just rust-advisories

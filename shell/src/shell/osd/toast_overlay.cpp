@@ -36,6 +36,24 @@ namespace {
 
 } // namespace
 
+std::unique_ptr<Button> makeUndoButton(Button** out, float scale, std::function<void()> onClick) {
+  Button::ButtonPalette palette = Button::defaultPalette(ButtonVariant::Ghost);
+  for (auto* state : {&palette.normal, &palette.hover, &palette.pressed}) {
+    state->label = colorSpecFromRole(ColorRole::AccentText);
+  }
+  return ui::button({
+      .out = out,
+      .text = i18n::tr("osd.toast.undo"),
+      .fontSize = Tokens::typeBody.size * scale,
+      .controlHeight = Tokens::componentButtonHeightS * scale,
+      .customPalette = palette,
+      .minWidth = Tokens::componentButtonMinWidthS * scale,
+      .paddingH = Tokens::componentButtonInsetS * scale,
+      .radius = Tokens::componentButtonHeightS * 0.5F * scale,
+      .onClick = std::move(onClick),
+  });
+}
+
 ToastOverlay::~ToastOverlay() {
   m_alive.reset();
   destroySurface();
@@ -100,10 +118,17 @@ bool ToastOverlay::onPointerEvent(const PointerEvent& event) {
 }
 
 ToastOverlay::Receipt ToastOverlay::show(std::string text, std::function<void()> undo) {
+  return present(std::move(text), false, std::move(undo));
+}
+
+ToastOverlay::Receipt ToastOverlay::showProblem(std::string text) { return present(std::move(text), true, {}); }
+
+ToastOverlay::Receipt ToastOverlay::present(std::string text, bool problem, std::function<void()> undo) {
   if (m_wayland == nullptr || m_renderContext == nullptr) {
     return 0;
   }
   m_text = std::move(text);
+  m_problem = problem;
   m_textChanged = true;
   switch (m_phase) {
   case Phase::Hidden:
@@ -236,7 +261,6 @@ void ToastOverlay::prepareFrame() {
     m_glassConn = bindIslandTone(m_root, [this] { m_surface->requestLayout(); });
     row->addChild(ui::glyph({
         .out = &m_glyph,
-        .glyph = std::string("check"),
         .glyphSize = Tokens::sizeSymbol * s,
         .color = colorSpecFromRole(ColorRole::Label1),
     }));
@@ -247,24 +271,9 @@ void ToastOverlay::prepareFrame() {
         .maxWidth = width - 2.0F * Tokens::spaceP16 * s - Tokens::sizeSymbol * s,
         .maxLines = 1,
     }));
-    Button::ButtonPalette palette = Button::defaultPalette(ButtonVariant::Ghost);
-    for (auto* state : {&palette.normal, &palette.hover, &palette.pressed}) {
-      state->label = colorSpecFromRole(ColorRole::AccentText);
-    }
-    row->addChild(ui::button({
-        .out = &m_action,
-        .text = i18n::tr("osd.toast.undo"),
-        .fontSize = Tokens::typeBody.size * s,
-        .controlHeight = Tokens::componentButtonHeightS * s,
-        .customPalette = palette,
-        .minWidth = Tokens::componentButtonMinWidthS * s,
-        .paddingH = Tokens::componentButtonInsetS * s,
-        .radius = Tokens::componentButtonHeightS * 0.5F * s,
-        .onClick =
-            [this] {
-              // An undo without a fade frees this button.
-              DeferredCall::callLaterIfAlive(m_alive, [this, receipt = m_receipt] { undo(receipt); });
-            },
+    row->addChild(makeUndoButton(&m_action, s, [this] {
+      // An undo without a fade frees this button.
+      DeferredCall::callLaterIfAlive(m_alive, [this, receipt = m_receipt] { undo(receipt); });
     }));
     m_capsule = row;
     m_surface->setSceneRoot(m_root.get());
@@ -285,6 +294,7 @@ void ToastOverlay::prepareFrame() {
     const float action = m_undo ? static_cast<Node*>(m_action)->measure(renderer, {}).width + gap : 0.0F;
     m_label->setMaxWidth(std::max(1.0F, width - start - Tokens::sizeSymbol * s - gap - action - end));
     m_label->setText(m_text);
+    m_glyph->setGlyph(m_problem ? "alert-triangle" : "check");
     m_textChanged = false;
   }
   row->layout(renderer);

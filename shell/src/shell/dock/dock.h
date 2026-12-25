@@ -77,6 +77,8 @@ public:
   void setShelf(shelf::Store*, std::function<void()> visibilityChanged);
   void shelfChanged();
   bool visibleOn(wl_output*) const;
+  // The room a dock keeps free at the bottom of an output; 0 without one there.
+  [[nodiscard]] int reservedBottom(wl_output* output) const;
   void setFileOps(DesktopFileOps* ops, DirectoryWatcher* watcher);
   void setLiveActivities(const LiveActivities* activities) { m_activities = activities; }
   // The Trash for the bar's symbol, which stands in for the dock's cell while the dock lives in the panel.

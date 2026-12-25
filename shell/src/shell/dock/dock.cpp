@@ -713,6 +713,15 @@ bool Dock::visibleOn(wl_output* output) const {
   });
 }
 
+int Dock::reservedBottom(wl_output* output) const {
+  for (const auto& inst : m_instances) {
+    if (inst->output == output && inst->surface && inst->config.position == DockEdge::Bottom) {
+      return std::max(0, inst->surface->exclusiveZone());
+    }
+  }
+  return 0;
+}
+
 void Dock::shelfChanged() {
   for (auto& inst : m_instances) {
     if (!inst->config.showStacks) continue;

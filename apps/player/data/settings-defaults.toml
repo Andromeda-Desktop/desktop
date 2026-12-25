@@ -1,0 +1,6 @@
+# Andromeda Player preferences. The subtitle Appearance page edits this file; hand edits apply at once.
+[subtitles]
+edge = 'default'
+font = 'default'
+lift = 0
+size = 100

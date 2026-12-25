@@ -161,6 +161,18 @@ int main() {
         && passed;
   }
 
+  const auto language = [&] { return systemLanguage(primary.c_str(), secondary.c_str()); };
+  resetLocale();
+  writeFile(primary, "LC_TIME=en_GB.UTF-8\n");
+  writeFile(secondary, "LANG=ne_NP.UTF-8\nLC_TIME=C\n");
+  passed = expect("the language is LANG, never the date locale", language() == "ne_NP.UTF-8") && passed;
+  ::setenv("LANG", "de_DE.UTF-8", 1);
+  passed = expect("a set environment wins", language() == "de_DE.UTF-8") && passed;
+  resetLocale();
+  std::filesystem::remove(primary);
+  std::filesystem::remove(secondary);
+  passed = expect("no system locale gives no language", language().empty()) && passed;
+
   resetLocale();
   std::filesystem::remove_all(root);
   return passed ? EXIT_SUCCESS : EXIT_FAILURE;

@@ -22,6 +22,7 @@
 #include "i18n/i18n.h"
 #include "ipc/ipc_service.h"
 #include "notification/notification_manager.h"
+#include "pipewire/pipewire_service.h"
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
@@ -54,6 +55,7 @@
 #include "system/dependency_service.h"
 #include "system/distro_info.h"
 #include "ui/builders.h"
+#include "ui/controls/control_motion.h"
 #include "ui/controls/select_dropdown_popup.h"
 #include "ui/palette.h"
 #include "ui/scroll_into_view.h"
@@ -397,6 +399,9 @@ namespace {
     if (section == "hot_corners") {
       return schema::writeTable(cfg.hotCorners, schema::hotCornersSchema());
     }
+    if (section == "on_screen_keyboard") {
+      return schema::writeTable(cfg.onScreenKeyboard, schema::onScreenKeyboardSchema());
+    }
     if (section == "idle") {
       return schema::writeTable(cfg.idle, schema::idleSchema());
     }
@@ -706,6 +711,14 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
   env.fingerprintAvailable = m_enroll != nullptr && m_enroll->fingerPresent();
   env.lightSensorAvailable = m_sensors != nullptr && m_sensors->light();
   env.presenceSensorAvailable = m_sensors != nullptr && m_sensors->presence();
+  if (const PipeWireService* audio = m_audioProvider ? m_audioProvider() : nullptr) {
+    env.monoAudio = audio->monoAudio();
+    env.setMonoAudio = [provider = m_audioProvider](bool on) {
+      if (PipeWireService* service = provider()) {
+        service->setMonoAudio(on);
+      }
+    };
+  }
   if (const PowerProfilesService* profiles = m_powerProfilesProvider ? m_powerProfilesProvider() : nullptr) {
     env.powerProfiles = profiles->profiles();
   }
@@ -730,6 +743,9 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
   env.openActivity = m_openActivity;
   // Runs later, on a click, never while this const method builds the registry.
   env.openDetail = [window = const_cast<SettingsWindow*>(this)](std::string detail) { window->openDetail(std::move(detail)); };
+  env.openPage = [window = const_cast<SettingsWindow*>(this)](std::string page, std::string highlight) {
+    window->navigateTo(std::move(page), {}, std::move(highlight), {});
+  };
   env.greeterSyncAvailable =
       m_config != nullptr && greeter::appearanceSyncAvailable(m_config->config().shell.greeterSync);
   static const std::vector<settings::SelectOption> kFontFamilies = discoverFontFamilyOptions();
@@ -1299,6 +1315,8 @@ void SettingsWindow::rebuildSettingsContent() {
   m_soundProgramSliders.clear();
   m_sessionActionSummaryLabels.clear();
   m_sessionActionsEditState.reset();
+  ControlMotion controlMotion;
+  controlMotion.capture(*m_contentContainer);
   while (!m_contentContainer->children().empty()) {
     m_contentContainer->removeChild(m_contentContainer->children().back().get());
   }
@@ -1452,6 +1470,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addProblemsContent(scale, content);
       addChangesContent(scale);
       addSoftwareUpdateContent(scale);
+      addSetupContent(scale);
     }
     const bool detailRows = std::ranges::contains(m_settingsRegistry, m_detail, &settings::SettingEntry::detail);
     if (!detailOpen || detailRows) {
@@ -1534,6 +1553,7 @@ void SettingsWindow::rebuildSettingsContent() {
   if (pageRows && m_highlightKey.starts_with("place:")) {
     highlightPlace(content());
   }
+  controlMotion.resume(*m_contentContainer);
   logSettingsProfile("rebuildContent plugins", phaseProfileWatch);
   logSettingsProfile("rebuildContent total", totalProfileWatch);
   if (noctalia::profiling::enabled()) {
@@ -1591,7 +1611,7 @@ std::unique_ptr<Flex> SettingsWindow::buildSearchField(float scale) {
   if (searchInputPtr != nullptr && searchInputPtr->inputArea() != nullptr) {
     searchInputPtr->inputArea()->setTabFocusKey("settings.search");
   }
-  return ui::row(
+  auto field = ui::row(
       {.align = FlexAlign::Center,
        .gap = Style::spaceSm * scale,
        .paddingH = Tokens::spaceP8 * scale,
@@ -1604,17 +1624,21 @@ std::unique_ptr<Flex> SettingsWindow::buildSearchField(float scale) {
           .glyphSize = Style::fontSizeBody * scale,
           .color = colorSpecFromRole(ColorRole::Label2),
       }),
-      std::move(input),
-      ui::row(
-          {.align = FlexAlign::Center,
-           .justify = FlexJustify::Center,
-           .paddingH = Style::spaceXs * scale,
-           .radius = Style::spaceXs * scale,
-           .minWidth = settings::metrics::kKeycapHeight * scale,
-           .minHeight = settings::metrics::kKeycapHeight * scale},
-          makeLabel("/", Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::Label2), FontWeight::Medium)
-      )
+      std::move(input)
   );
+  // The narrowest window has no room for the key hint beside the placeholder.
+  if (static_cast<float>(m_surface->width()) / scale >= settings::metrics::kHomeListBreak) {
+    field->addChild(ui::row(
+        {.align = FlexAlign::Center,
+         .justify = FlexJustify::Center,
+         .paddingH = Style::spaceXs * scale,
+         .radius = Style::spaceXs * scale,
+         .minWidth = settings::metrics::kKeycapHeight * scale,
+         .minHeight = settings::metrics::kKeycapHeight * scale},
+        makeLabel("/", Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::Label2), FontWeight::Medium)
+    ));
+  }
+  return field;
 }
 
 std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
@@ -1939,7 +1963,6 @@ std::unique_ptr<Flex> SettingsWindow::buildBody(float scale) {
       .state = &m_contentScrollState,
       .contentScale = scale,
       .scrollbarVisible = true,
-      .scrollbarAutoHide = true,
       .viewportPaddingH = settings::metrics::kPagePadding * scale,
       .contentAlign = ScrollView::ContentAlign::Centre,
       // A page's title stands right under the top row; its own bottom margin scrolls with it.
@@ -2354,6 +2377,22 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
     m_settingsRegistry.insert(it, std::move(btn));
   }
 
+  // Your Setup has no setting of its own; this row lets search find the page.
+  m_settingsRegistry.push_back({
+      .section = settings::SettingsSection::Setup,
+      .group = "setup",
+      .title = i18n::tr("settings.setup.entry.title"),
+      .subtitle = {},
+      .path = {},
+      .control =
+          settings::ButtonSetting{
+              .label = i18n::tr("settings.setup.entry.button"),
+              .action = [this] { navigateTo("your-setup"); },
+              .glyph = {}
+          },
+      .searchText = "your setup export import backup settings transfer",
+  });
+
   // Faces and fingerprints are managed on Users and password; the Lock screen page links there.
   {
     auto it = std::ranges::find_if(m_settingsRegistry, [](const settings::SettingEntry& e) {
@@ -2573,6 +2612,7 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
   if (m_renderContext == nullptr || m_surface == nullptr) {
     return;
   }
+  m_sceneLanguage = i18n::Service::instance().language();
   SettingsProfileWatch totalProfileWatch;
   SettingsProfileWatch phaseProfileWatch;
   Renderer& renderer = m_surface->renderTarget().renderer();
@@ -2580,6 +2620,7 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
   const auto w = static_cast<float>(width);
   const auto h = static_cast<float>(height);
   const float scale = uiScale();
+  m_builtScale = scale;
   m_actionsMenuButton = nullptr;
   m_groupJumpRow = nullptr;
   m_contentScrollView = nullptr;

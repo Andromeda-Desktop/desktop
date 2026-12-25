@@ -28,6 +28,8 @@
 #include "shell/lockscreen/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_transition.h"
 #include "shell/lockscreen/password_requirement.h"
+#include "shell/osk/osk_overlay.h"
+#include "shell/wallpaper/wallpaper_depth.h"
 #include "wayland/surface.h"
 
 #include <array>
@@ -94,6 +96,8 @@ public:
   void setLockedState(bool locked);
   void setPromptState(std::string user, std::string_view password, std::string status, bool error, bool authenticating);
   void setKeyboardIndicators(bool capsLock, bool hasMultipleLayouts, bool layoutSwitchable, std::string layoutLabel);
+  // Told where the password hint is; empty for none.
+  void setKeyNotice(std::string notice);
   // Auth facts the Andromeda column shows beyond the status line.
   struct AuthExtras {
     PasswordRequirement::Reason passwordReason = PasswordRequirement::Reason::None;
@@ -141,6 +145,10 @@ public:
   [[nodiscard]] bool exitTransitionComplete() const noexcept;
   void setTransitionCallback(std::function<void()> callback) { m_transitionCallback = std::move(callback); }
   void setBackgroundStyle(float blurIntensity, float tintIntensity);
+  // A video or shader plays over the wallpaper: nothing of the still picture stands in front of the clock.
+  void setLiveWallpaper(bool live);
+  // A depth mask may have been made for the wallpaper shown.
+  void depthMasksChanged();
   void setBlackout(bool blackout);
   [[nodiscard]] bool isBlackout() const noexcept { return m_blackout; }
   void setOnLogin(std::function<void()> onLogin);
@@ -169,6 +177,11 @@ public:
   // Hides them until the next playIntro: the lock waits for the screens to come on before they play.
   void holdIntro(LockIntro intro);
   void onPointerEvent(const PointerEvent& event);
+  // True on Down: the finger landed on the on-screen keyboard, which keeps it. Each finger types on its own.
+  bool onTouchEvent(const TouchEvent& event);
+  // What the on-screen keyboard types, as a real keyboard's events. It runs inside the surface's own input handling, so
+  // the receiver takes the key up on the next loop turn.
+  void setOnScreenKey(std::function<void(const KeyboardEvent&)> key) { m_onScreenKey = std::move(key); }
   void onKeyboardEvent(const KeyboardEvent& event);
   [[nodiscard]] wl_output* output() const noexcept { return m_output; }
   void syncOutputScale(std::int32_t bufferScale, std::uint32_t configuredScaleNumerator);
@@ -230,6 +243,8 @@ private:
   };
 
   void prepareFrame(bool needsUpdate, bool needsLayout);
+  // The wallpaper as the glass clock's depth takes it: empty unless a still picture is drawn sharp.
+  [[nodiscard]] ClockBackdrop clockBackdrop(float screenWidth, float screenHeight) const;
   [[nodiscard]] bool ensureTransitionCaptureTexture();
   void layoutCoverOnly(std::uint32_t width, std::uint32_t height);
   void layoutTransitionCover();
@@ -259,6 +274,11 @@ private:
   void wakeGlance();
   // Pointer press on the session button or its menu; true when the chrome took the press.
   bool handleChromePress(float x, float y);
+  void attachKeyboard();
+  void configureKeyboard();
+  // Runs the held key's repeat, and waits for the next one.
+  void scheduleKeyboardRepeat();
+  [[nodiscard]] bool keyboardPress(OskModel::Contact contact, float x, float y);
   // Runs power menu item `index`, or first asks with the inhibitor alert when another app blocks it.
   void requestPower(int index);
   void runPower(int index, bool skipInhibitors);
@@ -295,6 +315,10 @@ private:
   // Session button + power menu (rulebook 9.15): Sleep, Restart, Shut down.
   AuthChrome m_chrome;
   LockAlert m_alert;
+  // Drawn inside the lock surface: nothing of another surface shows over a lock.
+  OskOverlay m_keyboard;
+  Timer m_keyboardRepeat;
+  std::function<void(const KeyboardEvent&)> m_onScreenKey;
   // The power menu flow. Items and actions: 0 Sleep, 1 Restart, 2 Shut down.
   struct PowerIdle {};
   struct PowerMenu {
@@ -343,7 +367,9 @@ private:
   Button* m_loginButton = nullptr;
   // lockscreen.theme at construction picks the scene; it stays for the surface's life.
   std::variant<AndromedaScene, RyokuScene> m_scene;
-  ClockGlassSync m_clockGlass;
+  ClockDepth m_clockDepth{WallpaperDepth::defaultCacheDir()};
+  ClockGlassSync m_clockGlass{&m_clockDepth};
+  bool m_liveWallpaper = false;
   // Minimal layout: the island shows after the first pointer move of this lock.
   bool m_pointerMoved = false;
   // Times the greeting and the logo were asked to play; the auth column plays on each new value.
@@ -406,6 +432,7 @@ private:
   bool m_error = false;
   bool m_authenticating = false;
   bool m_capsLock = false;
+  std::string m_keyNotice;
   bool m_hasMultipleLayouts = false;
   bool m_layoutSwitchable = false;
   std::string m_layoutLabel;

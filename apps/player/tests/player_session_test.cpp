@@ -8,6 +8,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <optional>
 #include <poll.h>
 #include <print>
@@ -80,6 +81,40 @@ int main(int argc, char** argv) {
                && std::ranges::contains(a.state().outputs, "auto", &MpvPlayer::Output::id);
          })) {
     return 1;
+  }
+
+  {
+    PlayerSession library;
+    library.attach(loop, [](bool) {});
+    library.engine().loadList(std::vector<std::string>(1500, argv[1]), false, 1200);
+    if (!wait("a long queue arrives whole and starts at the chosen song", [&] {
+          const auto& state = library.engine().state();
+          return state.queueCount == 1500 && state.queuePos == 1200 && state.position > 0.0;
+        })) {
+      return 1;
+    }
+  }
+
+  {
+    // A busy sound device: the queue stays at its song until an output opens.
+    const std::string options = std::getenv("ANDROMEDA_PLAYER_MPV_OPTIONS");
+    setenv("ANDROMEDA_PLAYER_MPV_OPTIONS", "vo=null,vid=no,ao=alsa,audio-device=alsa/missing", 1);
+    PlayerSession quiet;
+    quiet.attach(loop, [](bool) {});
+    MpvPlayer& engine = quiet.engine();
+    const auto& state = engine.state();
+    engine.loadList(std::vector<std::string>(1500, argv[1]), false, 1200);
+    if (!wait("a song without a sound output waits", [&] { return state.soundless && state.paused; })
+        || state.queuePos != 1200 || !engine.setPaused(false)
+        || !wait("another try that fails is told", [&] { return state.soundFails == 2 && state.paused; })
+        || state.queuePos != 1200 || engine.lib()->setPropertyString(engine.handle(), "ao", "null") < 0
+        || !engine.setPaused(false) || !wait("the song goes on with an output", [&] {
+             return !state.soundless && !state.paused && state.position > 0.1 && state.queuePos == 1200;
+           })) {
+      std::println(stderr, "player_session: at song {}, {} failed tries", state.queuePos, state.soundFails);
+      return 1;
+    }
+    setenv("ANDROMEDA_PLAYER_MPV_OPTIONS", options.c_str(), 1);
   }
 
   {

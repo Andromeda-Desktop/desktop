@@ -113,6 +113,9 @@ executable('andromeda-files', 'src/main.cpp',
   install_rpath: _app_dir,
 )
 
+test('files_settings', executable('files_settings_test', 'tests/files_settings_test.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings),
+  args: files('../../protocol/settings-scopes.toml', 'data/settings-defaults.toml'))
 test('permission_access', executable('permission_access_test', 'tests/permission_access_test.cpp',
   link_with: _files_lib, dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('permission_change_feedback', executable('permission_change_feedback_test', 'tests/permission_change_feedback_test.cpp',
@@ -196,4 +199,6 @@ configure_file(
   install_dir: get_option('prefix') / 'lib' / 'systemd' / 'user',
 )
 install_data('data/icons/dev.andromeda.Files.svg', 'data/icons/dev.andromeda.Photos.svg', install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')
-install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'files')
+install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'files', strip_directory: true)
+install_data('data/settings-defaults.toml', rename: 'files.toml',
+  install_dir: get_option('datadir') / 'andromeda' / 'settings-defaults')

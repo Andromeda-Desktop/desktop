@@ -21,6 +21,7 @@
 #include "shell/bar/widgets/network_widget_definition.h"
 #include "shell/bar/widgets/nightlight_widget_definition.h"
 #include "shell/bar/widgets/notification_widget_definition.h"
+#include "shell/bar/widgets/on_screen_keyboard_widget_definition.h"
 #include "shell/bar/widgets/power_profile_widget_definition.h"
 #include "shell/bar/widgets/privacy_widget_definition.h"
 #include "shell/bar/widgets/screenshot_widget_definition.h"
@@ -132,6 +133,7 @@ namespace settings {
         projectWidgetDefinition<bluetoothWidgetDefinition>(),
         projectWidgetDefinition<brightnessWidgetDefinition>(),
         projectWidgetDefinition<clipboardWidgetDefinition>(),
+        projectWidgetDefinition<onScreenKeyboardWidgetDefinition>(),
         projectWidgetDefinition<clockWidgetDefinition>(),
         projectWidgetDefinition<controlCenterWidgetDefinition>(),
         projectWidgetDefinition<keyboardLayoutWidgetDefinition>(),
@@ -298,6 +300,7 @@ namespace settings {
         {.type = "network", .labelKey = "settings.widgets.types.network", .glyph = "wifi-off"},
         {.type = "nightlight", .labelKey = "settings.widgets.types.nightlight", .glyph = "nightlight-off"},
         {.type = "notifications", .labelKey = "settings.widgets.types.notifications", .glyph = "bell"},
+        {.type = "on_screen_keyboard", .labelKey = "settings.widgets.types.on-screen-keyboard", .glyph = "keyboard"},
         {.type = "phone", .labelKey = "settings.widgets.types.phone", .glyph = "device-mobile"},
         {.type = "power_profile", .labelKey = "settings.widgets.types.power-profile", .glyph = "balanced"},
         {.type = "privacy", .labelKey = "settings.widgets.types.privacy", .glyph = "shield-lock"},

@@ -1,4 +1,5 @@
 #include "shell/settings/settings_window.h"
+#include "shell/settings/settings_window_setup.h"
 
 #include "auth/biometric_enrollment.h"
 #include "calendar/calendar_service.h"
@@ -21,6 +22,7 @@
 #include "render/core/async_texture_cache.h"
 #include "render/render_context.h"
 #include "scripting/plugin_registry.h"
+#include "shell/chrome_edges.h"
 #include "shell/settings/font_family_catalog.h"
 #include "shell/settings/keybind_recorder.h"
 #include "shell/settings/printers_model.h"
@@ -77,19 +79,24 @@ namespace {
   constexpr float kWindowMinWidth = 360.0F;
   constexpr float kWindowMinHeight = 500.0F;
 
-  // min_size hints are orientation-aware: portrait outputs constrain width, so the hint
-  // follows the same 66% short-edge budget as the default open size instead of 1020.
-  [[nodiscard]] std::pair<float, float> settingsWindowMinSize(float outputW, float outputH, float scale) {
+  // What the bars and the dock leave of an output: the window neither opens nor insists on more.
+  [[nodiscard]] std::pair<float, float> freeSize(const Config& config, const WaylandOutput& output) {
+    const shell::ChromeEdges chrome = shell::chromeEdges(config, output);
+    return {
+        static_cast<float>(std::max(1, output.effectiveLogicalWidth() - chrome.left - chrome.right)),
+        static_cast<float>(std::max(1, output.effectiveLogicalHeight() - chrome.top - chrome.bottom)),
+    };
+  }
+
+  // The compositor's gaps come out of the free area too: a hint near all of it makes the window reach under the dock.
+  [[nodiscard]] std::pair<float, float> settingsWindowMinSize(float roomW, float roomH, float scale) {
     float minW = kWindowMinWidth * scale;
     float minH = kWindowMinHeight * scale;
-    if (outputW <= 0.0F || outputH <= 0.0F) {
+    if (roomW <= 0.0F || roomH <= 0.0F) {
       return {minW, minH};
     }
-    if (outputW < outputH) {
-      minW = std::min(minW, outputW * kWindowOutputFraction);
-    }
-    minW = std::min(minW, outputW);
-    minH = std::min(minH, outputH);
+    minW = std::min(minW, roomW * kWindowOutputFraction);
+    minH = std::min(minH, roomH * kWindowOutputFraction);
     return {minW, minH};
   }
 
@@ -182,6 +189,7 @@ SettingsWindow::SettingsWindow() = default;
 
 SettingsWindow::~SettingsWindow() {
   setCalendarService(nullptr);
+  m_onClosed = nullptr;
   destroyWindow();
   KeybindRecorder::setRecordingObserver(nullptr);
 }
@@ -248,7 +256,8 @@ void SettingsWindow::initialize(
         if (m_surface != nullptr) {
           m_surface->requestUpdateOnly();
         }
-      }
+      },
+      [this] { return uiScale(); }
   );
 }
 
@@ -624,17 +633,21 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
   float desiredHeight = kWindowHeight * scale;
   float minWidthF = kWindowMinWidth * scale;
   float minHeightF = kWindowMinHeight * scale;
-  if (const WaylandOutput* info = m_wayland->findOutputByWl(output); info != nullptr && info->hasUsableGeometry()) {
+  if (const WaylandOutput* info = m_wayland->findOutputByWl(output);
+      info != nullptr && info->hasUsableGeometry() && m_config != nullptr) {
+    const auto [roomW, roomH] = freeSize(m_config->config(), *info);
+    std::tie(minWidthF, minHeightF) = settingsWindowMinSize(roomW, roomH, scale);
+    // It opens no lower than the usual minimum where the room is there, whatever the hint lets the user shrink it to.
+    const float openHeight = std::min(kWindowMinHeight * scale, roomH);
     const auto outputW = static_cast<float>(info->effectiveLogicalWidth());
     const auto outputH = static_cast<float>(info->effectiveLogicalHeight());
-    std::tie(minWidthF, minHeightF) = settingsWindowMinSize(outputW, outputH, scale);
     if (outputW >= outputH) {
-      // The first screen shows whole at kWindowWidth by kWindowHeight; a smaller output leaves a margin around it.
-      desiredHeight = util::clampOrdered(kWindowHeight * scale, std::min(minHeightF, outputH), outputH * kWindowRoom);
-      desiredWidth = util::clampOrdered(kWindowWidth * scale, std::min(minWidthF, outputW), outputW * kWindowRoom);
+      // The first screen shows whole at kWindowWidth by kWindowHeight; less room leaves a margin around it.
+      desiredHeight = util::clampOrdered(kWindowHeight * scale, openHeight, roomH * kWindowRoom);
+      desiredWidth = util::clampOrdered(kWindowWidth * scale, std::min(minWidthF, roomW), roomW * kWindowRoom);
     } else {
-      desiredWidth = util::clampOrdered(outputW * kWindowOutputFraction, std::min(minWidthF, outputW), outputW);
-      desiredHeight = util::clampOrdered(desiredWidth * kGoldenRatio, std::min(minHeightF, outputH), outputH);
+      desiredWidth = util::clampOrdered(outputW * kWindowOutputFraction, std::min(minWidthF, roomW), roomW);
+      desiredHeight = util::clampOrdered(desiredWidth * kGoldenRatio, openHeight, roomH);
     }
   }
   const auto width = static_cast<std::uint32_t>(std::round(desiredWidth));
@@ -732,6 +745,9 @@ void SettingsWindow::reopenAfterWidgetEditor() {
     return;
   }
   open(std::exchange(m_reopenAfterWidgetEditorSection, {}));
+  if (!isOpen() && m_onClosed) {
+    m_onClosed();
+  }
 }
 
 void SettingsWindow::dismissOpenSelectDropdown() {
@@ -751,6 +767,7 @@ void SettingsWindow::openBrowserUrl(std::string url) {
 }
 
 void SettingsWindow::destroyWindow() {
+  const bool hadWindow = m_surface != nullptr;
   leavePrivacy();
   leaveSignIn();
   if (!m_newUser.busy) {
@@ -774,6 +791,7 @@ void SettingsWindow::destroyWindow() {
   m_compositorPagesShown = false;
   m_recordingShortcutRow.clear();
   m_modalHost.closeAll();
+  m_setup.reset();
   m_configExportDialogModal.reset();
   m_editorSheetModal.reset();
   m_modalHost.detach();
@@ -884,6 +902,9 @@ void SettingsWindow::destroyWindow() {
   if (m_asyncTextures != nullptr) {
     DeferredCall::callLater([asyncTextures = m_asyncTextures] { asyncTextures->trimUnused(0); });
   }
+  if (hadWindow && m_reopenAfterWidgetEditorSection.empty() && m_onClosed) {
+    m_onClosed();
+  }
 }
 
 void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
@@ -915,8 +936,9 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
   // animations, freezing input response for ~150 ms.
   const bool firstBuild = m_sceneRoot == nullptr;
   const bool sizeChanged = !firstBuild && (m_lastSceneWidth != width || m_lastSceneHeight != height);
-  const bool needRebuild = firstBuild || m_rebuildRequested;
   const float scale = uiScale();
+  // A change of ui_scale reaches every part of the window, the header and open sheets too.
+  const bool needRebuild = firstBuild || m_rebuildRequested || scale != m_builtScale;
   const float logicalWidth = static_cast<float>(width) / scale;
   // The first screen lays its columns out for a width, and the header drops what a narrow window has no room for.
   if (const auto layout = settings::metrics::homeLayoutFor(logicalWidth); layout != m_homeLayout) {
@@ -953,10 +975,9 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
     currentOutput = m_output;
   }
   if (const WaylandOutput* info = m_wayland->findOutputByWl(currentOutput);
-      info != nullptr && info->hasUsableGeometry()) {
-    std::tie(minWidthF, minHeightF) = settingsWindowMinSize(
-        static_cast<float>(info->effectiveLogicalWidth()), static_cast<float>(info->effectiveLogicalHeight()), scale
-    );
+      info != nullptr && info->hasUsableGeometry() && m_config != nullptr) {
+    const auto [roomW, roomH] = freeSize(m_config->config(), *info);
+    std::tie(minWidthF, minHeightF) = settingsWindowMinSize(roomW, roomH, scale);
   }
   const auto newMinW = static_cast<std::uint32_t>(std::round(minWidthF));
   const auto newMinH = static_cast<std::uint32_t>(std::round(minHeightF));
@@ -1073,7 +1094,7 @@ void SettingsWindow::scheduleDeferredRebuild() {
   m_deferredRebuildQueued = true;
   DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
     m_deferredRebuildQueued = false;
-    const bool sceneRebuild = m_deferredSceneRebuild;
+    const bool sceneRebuild = m_deferredSceneRebuild || m_sceneLanguage != i18n::Service::instance().language();
     const bool refreshRegistry = m_deferredRefreshRegistry;
     const bool refreshFilterRow = m_deferredRefreshFilterRow;
     const bool rebuildEditorSheet = m_deferredRebuildEditorSheet;
@@ -1108,6 +1129,9 @@ void SettingsWindow::scheduleDeferredRebuild() {
     m_surface->requestLayout();
     if ((sceneRebuild || rebuildEditorSheet) && m_editorSheetModal != nullptr && m_editorSheetModal->isOpen()) {
       m_editorSheetModal->rebuildBody();
+    }
+    if (sceneRebuild && m_setup != nullptr) {
+      m_setup->rebuildSheet();
     }
   });
 }

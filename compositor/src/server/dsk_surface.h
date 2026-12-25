@@ -43,6 +43,12 @@ namespace andromeda {
       uint64_t identity = 0;
     };
 
+    // dsk_surface_v1.set_glass_mask_shape (v35), surface-local lengths; spread 0 = the mask is plain coverage.
+    struct GlassMaskShape {
+      float spread = 0.0F;
+      float thickness = 0.0F;
+    };
+
     // dsk_surface_v1.announce_glass (v33): `box` is surface-local.
     struct AnnouncedGlass {
       glass::Role role = glass::Role::Panel;
@@ -60,6 +66,7 @@ namespace andromeda {
       std::optional<wlr_box> probeRect; // v25: surface-local, measurement only
       bool probe = false; // dsk_surface_v1.set_backdrop_probe (v21)
       std::optional<Presence> presence; // last dsk_surface_v1.presence sent (v20)
+      bool moving = false;              // last dsk_surface_v1.moving sent (v34)
       int version = 0; // dsk_surface_v1 version the client bound
       // dsk_surface_v1.set_visible_region (v8), surface-local; nullopt = the whole surface.
       std::optional<std::vector<pixman_box32_t>> visibleRegion;
@@ -71,7 +78,12 @@ namespace andromeda {
       // glassMaskSerial changes with every committed mask, so a consumer rebuilds its mask node only then.
       wlr_buffer* glassMask = nullptr;
       wlr_box glassMaskBox{};
+      GlassMaskShape glassMaskShape{};
       uint32_t glassMaskSerial = 0;
+      // dsk_surface_v1.set_glass_mask_front (v35): the locked buffer over glassMaskBox; null = nothing in front.
+      // glassMaskFrontSerial changes with every committed front.
+      wlr_buffer* glassMaskFront = nullptr;
+      uint32_t glassMaskFrontSerial = 0;
       bool secure = false; // dsk_surface_v1.set_secure (v14)
     };
 
@@ -142,8 +154,12 @@ namespace andromeda {
     void sendLuminance(wlr_surface* surface, float luminance) const;
     // dsk_surface_v1.ink (v32) of the shape `identity`, or of the surface's own glass as 0.
     void sendInk(wlr_surface* surface, uint64_t identity, glass::Ink ink, bool animate) const;
+    // dsk_surface_v1.glass_mask_ink (v33).
+    void sendGlassMaskInk(wlr_surface* surface, glass::Ink ink, bool animate) const;
     // dsk_surface_v1.presence (v20) of one surface; sends only a changed value.
     void sendPresence(wlr_surface* surface, Presence presence) const;
+    // dsk_surface_v1.moving (v34) of a toplevel's root surface; sends only a changed value.
+    void sendMoving(wlr_surface* surface, bool moving) const;
     // sendPresence to root and every mapped subsurface and popup below it (xdg or layer-shell root).
     void sendPresenceTree(wlr_surface* root, Presence presence) const;
     // Presence of the mapped toplevel whose root is `surface`, nullopt otherwise: a dsk_surface_v1 made after the map
@@ -238,6 +254,9 @@ namespace andromeda {
       bool glassMaskSet = false;
       wlr_buffer* glassMask = nullptr;
       wlr_box glassMaskBox{};
+      GlassMaskShape glassMaskShape{};
+      bool glassMaskFrontSet = false;
+      wlr_buffer* glassMaskFront = nullptr;
     };
 
     // Lives with its wl_surface while the protocol object exists.
@@ -254,6 +273,9 @@ namespace andromeda {
       bool pendingGlassMaskSet = false;
       wlr_buffer* pendingGlassMask = nullptr;
       wlr_box pendingGlassMaskBox{};
+      GlassMaskShape pendingGlassMaskShape{};
+      bool pendingGlassMaskFrontSet = false;
+      wlr_buffer* pendingGlassMaskFront = nullptr;
       std::optional<bool> pendingSecure{};
       std::optional<bool> pendingProbe{};
       std::optional<wlr_box> pendingProbeRect{};
@@ -297,6 +319,8 @@ namespace andromeda {
         wl_client* client, wl_resource* resource, wl_resource* buffer, int32_t x, int32_t y, int32_t width,
         int32_t height
     );
+    static void handleSetGlassMaskShape(wl_client* client, wl_resource* resource, wl_fixed_t spread, wl_fixed_t thickness);
+    static void handleSetGlassMaskFront(wl_client* client, wl_resource* resource, wl_resource* buffer);
     static void handleSetSecure(wl_client* client, wl_resource* resource, uint32_t secure);
     static void handleWatchFrame(wl_client*, wl_resource* resource, uint32_t contentCard);
     static void handleRegisterDocumentReceiver(wl_client*, wl_resource* resource);

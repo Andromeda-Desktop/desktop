@@ -23,6 +23,7 @@ namespace noctalia::config::schema {
           .collectUnknown = [name, &schema](
                                 const toml::table& tbl, std::vector<std::string>& unknown
                             ) { collectUnknownKeys(tbl, schema, name, unknown); },
+          .listPaths = [name, &schema](std::vector<std::string>& paths) { listSettingPaths(schema, name, paths); },
           .checkAgainstDefaults =
               [name, &schema](const toml::table& tbl, Diagnostics& diag) {
                 T defaults{};
@@ -66,6 +67,7 @@ namespace noctalia::config::schema {
         t.push_back(makeSection("dock", &Config::dock, dockSchema()));
         t.push_back(makeSection("desktop_icons", &Config::desktopIcons, desktopIconsSchema()));
         t.push_back(makeSection("hot_corners", &Config::hotCorners, hotCornersSchema()));
+        t.push_back(makeSection("on_screen_keyboard", &Config::onScreenKeyboard, onScreenKeyboardSchema()));
         t.push_back(makeSection("control_center", &Config::controlCenter, controlCenterSchema()));
         t.push_back(makeSection("plugins", &Config::plugins, pluginsSchema()));
         t.push_back(makeSection("hooks", &Config::hooks, hooksSchema()));

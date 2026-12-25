@@ -352,6 +352,7 @@ namespace settings {
     case SettingsSection::Shortcuts:
     case SettingsSection::System:
     case SettingsSection::Power:
+    case SettingsSection::Setup:
     case SettingsSection::Hooks:
     case SettingsSection::Windows:
     case SettingsSection::WindowStyle:
@@ -365,6 +366,10 @@ namespace settings {
     case SettingsSection::Language:
     case SettingsSection::DefaultApps:
     case SettingsSection::Devices:
+    case SettingsSection::Accessibility:
+    case SettingsSection::KeyboardHelp:
+    case SettingsSection::HoverClick:
+    case SettingsSection::Zoom:
       return false;
     }
     return false;
@@ -394,6 +399,7 @@ namespace settings {
     case SettingsSection::Shortcuts:
     case SettingsSection::System:
     case SettingsSection::Power:
+    case SettingsSection::Setup:
     case SettingsSection::Hooks:
     case SettingsSection::Windows:
     case SettingsSection::WindowStyle:
@@ -407,6 +413,10 @@ namespace settings {
     case SettingsSection::Language:
     case SettingsSection::DefaultApps:
     case SettingsSection::Devices:
+    case SettingsSection::Accessibility:
+    case SettingsSection::KeyboardHelp:
+    case SettingsSection::HoverClick:
+    case SettingsSection::Zoom:
       return {};
     }
     return {};
@@ -498,6 +508,17 @@ namespace settings {
       return std::format("{}", static_cast<int>(std::llround(value)));
     }
     return StringUtils::formatFixedDotDecimal(value, 2);
+  }
+
+  std::string formatSliderText(double value, bool integerValue, const std::string& suffix) {
+    if (suffix == kTimesSuffix) {
+      return i18n::tr("settings.accessibility.times", "value", std::format("{}", std::round(value * 100.0) / 100.0));
+    }
+    // A fraction or factor without a unit reads as a percentage; the stored number is unchanged.
+    if (!integerValue && suffix.empty()) {
+      return std::format("{} %", std::llround(value * 100.0));
+    }
+    return formatSliderValue(value, integerValue) + (suffix.empty() ? std::string{} : " " + suffix);
   }
 
   std::optional<double> parseDoubleInput(std::string_view text) { return StringUtils::parseDotDecimal<double>(text); }

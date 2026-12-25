@@ -156,6 +156,11 @@ void ScrollView::setScrollOffset(float offset) {
 
 void ScrollView::scrollBy(float delta, float notches) { m_scroll.step(delta, notches); }
 
+void ScrollView::glideTo(float offset) {
+  m_pointerScroll = false;
+  m_scroll.glideTo(offset);
+}
+
 void ScrollView::dragHover(DragHover& token, float sceneX, float sceneY) {
   float x = 0.0F;
   float y = 0.0F;
@@ -205,12 +210,14 @@ void ScrollView::dragMove(float position) {
   m_scroll.fingerMove(std::exchange(m_lastDragPosition, position) - position);
 }
 
-void ScrollView::setPaging(float step, float room) {
+void ScrollView::setPaging(float step, float room, std::optional<float> fade) {
   m_scroll.setPageStep(step);
-  if (m_pageRoom == room) {
+  const float fadeWidth = fade.value_or(room);
+  if (m_pageRoom == room && m_pageFade == fadeWidth) {
     return;
   }
   m_pageRoom = room;
+  m_pageFade = fadeWidth;
   for (Node* clip : {static_cast<Node*>(this), static_cast<Node*>(m_viewportArea)}) {
     clip->setClipOutset(room, room, room, room);
   }
@@ -249,14 +256,6 @@ void ScrollView::setScrollbarVisible(bool visible) {
     return;
   }
   m_showScrollbar = visible;
-  markLayoutDirty();
-}
-
-void ScrollView::setReserveScrollbarGutter(bool reserve) {
-  if (m_reserveScrollbarGutter == reserve) {
-    return;
-  }
-  m_reserveScrollbarGutter = reserve;
   markLayoutDirty();
 }
 
@@ -386,13 +385,6 @@ void ScrollView::setEdgeFade(float length) {
   applyScrollOffset();
 }
 
-float ScrollView::scrollbarGutter() const noexcept {
-  if (m_scrollbar != nullptr && m_scrollbar->autoHide()) {
-    return 0.0F;
-  }
-  return (Style::scrollbarWidth + Style::scrollbarGap) * m_contentScale;
-}
-
 float ScrollView::viewportPaddingLeft() const noexcept {
   if (m_maxContentWidth <= 0.0F) {
     return m_viewportPaddingH;
@@ -412,17 +404,12 @@ float ScrollView::viewportPaddingRight() const noexcept {
   return m_viewportPaddingH + spare - (viewportPaddingLeft() - m_viewportPaddingH);
 }
 
-float ScrollView::contentViewportWidth(bool reserveScrollbarGutter) const noexcept {
-  const float gutter = m_orientation == ScrollOrientation::Vertical
-          && (m_scrollbarShown || m_reserveScrollbarGutter || reserveScrollbarGutter)
-      ? scrollbarGutter()
-      : 0.0F;
-  return std::max(0.0F, width() - viewportPaddingLeft() - viewportPaddingRight() - m_backgroundBorderWidth * 2.0F - gutter);
+float ScrollView::contentViewportWidth() const noexcept {
+  return std::max(0.0F, width() - viewportPaddingLeft() - viewportPaddingRight() - m_backgroundBorderWidth * 2.0F);
 }
 
 float ScrollView::contentViewportHeight() const noexcept {
-  const float gutter = m_orientation == ScrollOrientation::Horizontal && m_scrollbarShown ? scrollbarGutter() : 0.0F;
-  return std::max(0.0F, height() - (m_viewportPaddingV + m_backgroundBorderWidth) * 2.0F - gutter);
+  return std::max(0.0F, height() - (m_viewportPaddingV + m_backgroundBorderWidth) * 2.0F);
 }
 
 void ScrollView::applyPalette() {
@@ -452,6 +439,9 @@ void ScrollView::doLayout(Renderer& renderer) {
   const float insetV = m_viewportPaddingV + m_backgroundBorderWidth;
   const float availableW = std::max(0.0F, w - insetLeft - viewportPaddingRight() - m_backgroundBorderWidth);
 
+  // The bar lies at the view's edge, outside a capped content column.
+  const float barInset = clipInset + Style::scrollbarGap * m_contentScale;
+
   // Stick-to-bottom compares against the extents of the previous pass.
   const bool wasAtBottom = scrollOffset() >= maxScrollOffset() - 1.0F;
   float limit = 0.0F;
@@ -461,13 +451,12 @@ void ScrollView::doLayout(Renderer& renderer) {
   if (m_orientation == ScrollOrientation::Horizontal) {
     LayoutSize contentSize = m_content->measure(renderer, {});
     m_scrollbarShown = m_showScrollbar && contentSize.width > availableW + 0.5F;
-    const float gutter = m_scrollbarShown ? scrollbarGutter() : 0.0F;
     const float contentWidth = std::max(availableW, contentSize.width);
 
     LayoutConstraints contentConstraints;
     contentConstraints.setExactWidth(contentWidth);
     // A sized view gives its content the full viewport height (columns of lists fill it); unsized, the content's own.
-    const float sizedViewportH = height() > 0.0F ? std::max(0.0F, height() - insetV * 2.0F - gutter) : 0.0F;
+    const float sizedViewportH = height() > 0.0F ? std::max(0.0F, height() - insetV * 2.0F) : 0.0F;
     if (sizedViewportH > 0.0F) {
       contentConstraints.setExactHeight(sizedViewportH);
     }
@@ -478,9 +467,9 @@ void ScrollView::doLayout(Renderer& renderer) {
                    .height = std::max(contentSize.height, sizedViewportH)}
     );
 
-    const float naturalH = contentSize.height + insetV * 2.0F + gutter;
+    const float naturalH = contentSize.height + insetV * 2.0F;
     const float h = height() > 0.0F ? height() : naturalH;
-    const float viewportH = std::max(0.0F, h - insetV * 2.0F - gutter);
+    const float viewportH = std::max(0.0F, h - insetV * 2.0F);
     m_viewportWidth = availableW;
     m_viewportHeight = viewportH;
     setSize(w, h);
@@ -493,7 +482,7 @@ void ScrollView::doLayout(Renderer& renderer) {
 
     limit = std::max(0.0F, contentWidth - availableW);
     if (!m_measuring) {
-      m_scrollbar->setPosition(insetLeft, insetV + viewportH + Style::scrollbarGap * m_contentScale);
+      m_scrollbar->setPosition(insetLeft, h - barInset - m_scrollbar->restThickness());
       m_scrollbar->setVisible(m_showScrollbar);
       m_scrollbar->update(availableW, contentWidth, scrollOffset());
     }
@@ -520,26 +509,10 @@ void ScrollView::doLayout(Renderer& renderer) {
     m_viewportArea->setFrameSize(clipW, clipH);
 
     m_scrollbarShown = m_showScrollbar && m_content->height() > viewportH + 0.5F;
-    const float gutter = m_scrollbarShown || m_reserveScrollbarGutter ? scrollbarGutter() : 0.0F;
-    const float contentWidth = std::max(0.0F, availableW - gutter);
-    if (std::abs(m_content->width() - contentWidth) >= 0.5F) {
-      contentConstraints = {};
-      contentConstraints.setExactWidth(contentWidth);
-      contentSize = m_content->measure(renderer, contentConstraints);
-      m_content->arrange(
-          renderer, LayoutRect{.x = 0.0F, .y = 0.0F, .width = contentWidth, .height = contentSize.height}
-      );
-    }
-
     const float contentHeight = m_content->height();
     limit = std::max(0.0F, contentHeight - viewportH);
     if (!m_measuring) {
-      // An overlay bar takes no room and sits at the view's edge, outside a capped content column.
-      const float edgeInset = m_scrollbar->autoHide() ? clipInset
-          : Style::rtl()                ? insetLeft
-                                        : viewportPaddingRight() + m_backgroundBorderWidth;
-      const float scrollbarX = Style::rtl() ? edgeInset : w - edgeInset - m_scrollbar->reservedThickness();
-      m_scrollbar->setPosition(scrollbarX, insetV);
+      m_scrollbar->setPosition(Style::rtl() ? barInset : w - barInset - m_scrollbar->restThickness(), insetV);
       m_scrollbar->setVisible(m_showScrollbar);
       m_scrollbar->update(viewportH, contentHeight, scrollOffset());
     }
@@ -617,8 +590,7 @@ void ScrollView::applyScrollOffset() {
     if (m_orientation == ScrollOrientation::Horizontal) {
       m_content->setPosition(viewportPaddingLeft() - shown, m_viewportPaddingV);
     } else {
-      const float gutter = Style::rtl() && m_scrollbarShown ? scrollbarGutter() : 0.0F;
-      m_content->setPosition(viewportPaddingLeft() + gutter, m_viewportPaddingV - shown);
+      m_content->setPosition(viewportPaddingLeft(), m_viewportPaddingV - shown);
     }
   }
   if (m_viewportArea != nullptr && m_orientation == ScrollOrientation::Vertical) {
@@ -628,7 +600,7 @@ void ScrollView::applyScrollOffset() {
   } else if (m_viewportArea != nullptr) {
     const float step = m_scroll.pageStep();
     const float page = step > 0.0F ? std::clamp(std::round(scrollPosition() / step) * step, 0.0F, maxScrollOffset()) : 0.0F;
-    const float fade = step > 0.0F ? std::min(m_pageRoom, std::abs(scrollPosition() - page)) : 0.0F;
+    const float fade = step > 0.0F ? std::min(m_pageFade, std::abs(scrollPosition() - page)) : 0.0F;
     m_viewportArea->setEdgeFade(fade, fade, true);
   }
   if (m_scrollbar != nullptr && m_scrollbarShown) {

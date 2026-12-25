@@ -9,6 +9,7 @@
 #include "config/value_parse.h"
 #include "config/window_rule_settings.h"
 #include "protocols/glass_material.h"
+#include "protocols/setup_layer.h"
 #include "protocols/xdg_dirs.h"
 
 #include <algorithm>
@@ -30,6 +31,9 @@ namespace andromeda {
 
     enum class Kind : uint8_t { Bool, Int, Real, Choice, Layout, Text, Color, Action };
 
+    // In ZoomStyle's and ZoomPointer's order.
+    constexpr std::array<std::string_view, 2> kZoomStyles = {"full", "lens"};
+    constexpr std::array<std::string_view, 3> kZoomPointers = {"centred", "edge", "proportional"};
     constexpr std::array<std::string_view, 3> kDragToggle = {"none", "floating", "pinned"};
     constexpr std::array<std::string_view, 2> kTrackLayout = {"global", "window"};
     constexpr std::array<std::string_view, 2> kAccel = {"flat", "adaptive"};
@@ -235,6 +239,23 @@ namespace andromeda {
             "input.touchpad.enabled", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.touchpad.enabled); }
         },
         Spec{"input.touch.enabled", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.touch.enabled); }},
+        Spec{"input.accessibility.sticky_keys", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.stickyKeys); }},
+        Spec{"input.accessibility.sticky_keys_off_on_chord", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.stickyKeysOffOnChord); }},
+        Spec{"input.accessibility.slow_keys", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.slowKeys); }},
+        Spec{"input.accessibility.slow_keys_delay", Kind::Int, 100, 2000, {}, [](const Config& c) { return text(c.input.accessibility.slowKeysDelayMs); }},
+        Spec{"input.accessibility.bounce_keys", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.bounceKeys); }},
+        Spec{"input.accessibility.bounce_keys_delay", Kind::Int, 50, 1000, {}, [](const Config& c) { return text(c.input.accessibility.bounceKeysDelayMs); }},
+        Spec{"input.accessibility.mouse_keys", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.mouseKeys); }},
+        Spec{"input.accessibility.mouse_keys_speed", Kind::Real, 0.1, 1.0, {}, [](const Config& c) { return text(c.input.accessibility.mouseKeysSpeed); }},
+        Spec{"input.accessibility.accessibility_shortcuts", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.accessibilityShortcuts); }},
+        Spec{"input.accessibility.hover_click", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.hoverClick); }},
+        Spec{"input.accessibility.hover_click_delay", Kind::Int, 400, 3000, {}, [](const Config& c) { return text(c.input.accessibility.hoverClickDelayMs); }},
+        Spec{"input.accessibility.zoom", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.zoom.enabled); }},
+        Spec{"input.accessibility.zoom_level", Kind::Real, ZoomSettings::kMinLevel, ZoomSettings::kMaxLevel, {}, [](const Config& c) { return text(c.input.accessibility.zoom.level); }},
+        Spec{"input.accessibility.zoom_style", Kind::Choice, 0, 0, kZoomStyles, [](const Config& c) { return std::string(kZoomStyles[static_cast<size_t>(c.input.accessibility.zoom.style)]); }},
+        Spec{"input.accessibility.zoom_pointer", Kind::Choice, 0, 0, kZoomPointers, [](const Config& c) { return std::string(kZoomPointers[static_cast<size_t>(c.input.accessibility.zoom.pointer)]); }},
+        Spec{"input.accessibility.zoom_follow_caret", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.zoom.followCaret); }},
+        Spec{"input.accessibility.zoom_follow_focus", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.accessibility.zoom.followFocus); }},
         Spec{
             "input.snap_layouts_hover", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.input.snapLayoutsHover); }
         },
@@ -921,6 +942,9 @@ namespace andromeda {
   }
 
   std::filesystem::path managedSettingsFile(const std::filesystem::path& configRoot) {
+    if (std::filesystem::path trial = setup_layer::trialFile("config/settings.toml"); !trial.empty()) {
+      return trial;
+    }
     // A root from a system config dir means the user has no config.toml yet: the user's choices still belong in
     // the user's config dir, never next to a read-only system file.
     if (!shippedConfigFile(configRoot)) {

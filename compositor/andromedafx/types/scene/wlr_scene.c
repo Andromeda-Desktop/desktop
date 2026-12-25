@@ -715,6 +715,7 @@ void wlr_scene_node_destroy(struct wlr_scene_node* node) {
   } else if (node->type == WLR_SCENE_NODE_BLUR) {
     struct wlr_scene_blur* blur = wlr_scene_blur_from_node(node);
     linked_node_destroy(&blur->transparency_mask_source);
+    linked_node_destroy(&blur->front_source);
     fx_backdrop_probe_destroy(blur->backdrop_probe);
   } else if (node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
     struct wlr_scene_optimized_blur* optimized = wlr_scene_optimized_blur_from_node(node);
@@ -1623,7 +1624,8 @@ static int scene_blur_lens_reach(struct wlr_scene_blur* blur, float scale) {
     scene_node_get_size(&blur->node, &width, &height);
   }
   if (blur->glass.on) {
-    return fx_glass_reach(&blur->glass, fminf((float)width, (float)height) * scale, scale * blur->content_scale);
+    const float side = blur->shape_spread > 0.0f ? blur->shape_thickness : fminf((float)width, (float)height);
+    return fx_glass_reach(&blur->glass, side * scale, scale * blur->content_scale);
   }
   return fx_lens_reach(fminf((float)width, (float)height) * scale, blur->liquid, blur->lens,
                        scale * blur->content_scale);
@@ -3092,6 +3094,7 @@ struct wlr_scene_blur* wlr_scene_blur_create(struct wlr_scene_tree* parent, int 
   blur->use_cache = false;
   blur->cached_outputs = UINT64_MAX;
   blur->transparency_mask_source = linked_node_init();
+  blur->front_source = linked_node_init();
   blur->width = width;
   blur->height = height;
 
@@ -3179,6 +3182,35 @@ struct wlr_scene_buffer* wlr_scene_blur_get_transparency_mask_source(struct wlr_
 
   struct wlr_scene_buffer* output = wl_container_of(node, output, blur);
   return output;
+}
+
+static struct wlr_scene_buffer* scene_blur_get_front(struct wlr_scene_blur* blur) {
+  struct linked_node* node = linked_nodes_get_sibling(&blur->front_source);
+  if (node == NULL) {
+    return NULL;
+  }
+
+  struct wlr_scene_buffer* output = wl_container_of(node, output, blur);
+  return output;
+}
+
+void wlr_scene_blur_set_front(struct wlr_scene_blur* blur, struct wlr_scene_buffer* source, float strength) {
+  const bool same = source != NULL ? linked_nodes_are_linked(&blur->front_source, &source->blur)
+                                   : blur->front_source.link == NULL;
+  if (same && blur->front_strength == strength) {
+    return;
+  }
+
+  if (!same) {
+    linked_node_destroy(&blur->front_source);
+    if (source != NULL) {
+      linked_node_destroy(&source->blur);
+      linked_node_init_link(&blur->front_source, &source->blur);
+    }
+  }
+  blur->front_strength = strength;
+
+  scene_node_update(&blur->node, NULL);
 }
 
 void wlr_scene_blur_set_alpha(struct wlr_scene_blur* blur, float alpha) {
@@ -3362,6 +3394,16 @@ void wlr_scene_blur_set_ignore_alpha(struct wlr_scene_blur* blur, float ignore_a
   }
 
   blur->ignore_alpha = ignore_alpha;
+  scene_node_update(&blur->node, NULL);
+}
+
+void wlr_scene_blur_set_shape(struct wlr_scene_blur* blur, float spread, float thickness) {
+  if (blur->shape_spread == spread && blur->shape_thickness == thickness) {
+    return;
+  }
+
+  blur->shape_spread = spread;
+  blur->shape_thickness = thickness;
   scene_node_update(&blur->node, NULL);
 }
 
@@ -5385,6 +5427,10 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
       mask_transform = wlr_output_transform_compose(mask_transform, data->transform);
       mask_src_box = mask->src_box;
     }
+    if (blur->shape_spread > 0.0f && tex == NULL) {
+      break;
+    }
+    struct wlr_scene_buffer* front = blur->shape_spread > 0.0f ? scene_blur_get_front(blur) : NULL;
 
     struct fx_corner_radii blur_corners = blur->corners;
     fx_corner_radii_transform(node_transform, &blur_corners);
@@ -5414,6 +5460,10 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
         .blur_strength = blur_node_strength(blur, &data->blur_data, data->scale),
         .blur_full_strength = blur->glass.on ? 0.0f : blur->full_strength,
         .glass = blur->glass,
+        .shape_spread = blur->shape_spread * data->scale,
+        .shape_thickness = blur->shape_thickness * data->scale,
+        .shape_front = front != NULL ? scene_buffer_get_texture(front, data->output->output->renderer) : NULL,
+        .shape_front_strength = blur->front_strength,
         // A quarter turn of the output puts the screen's vertical on the render x axis.
         .glass_up = {data->transform % 2 == 1 ? 1.0f : 0.0f, data->transform % 2 == 1 ? 0.0f : 1.0f},
         .liquid = blur->liquid,
@@ -5829,7 +5879,7 @@ static bool entry_glass_flat(
   transform_output_box(box, data);
   const struct fx_corner_radii* c = &blur->corners;
   const bool flared = c->top_left < 0 || c->top_right < 0 || c->bottom_left < 0 || c->bottom_right < 0;
-  if (flared ||blur->liquid_merge.count > 0 || blur->liquid_rotation != 0.0f) {
+  if (flared || blur->liquid_merge.count > 0 || blur->liquid_rotation != 0.0f || blur->shape_spread > 0.0f) {
     pixman_region32_init(flat);
     return true;
   }
@@ -6262,6 +6312,7 @@ scene_output_acknowledge_damage(struct wlr_scene_output* scene_output, const str
 }
 
 static bool overlay_entry_covers_output(const struct render_list_entry*, const struct render_data*, bool*);
+static void scene_output_unlock_layer_buffers(struct wlr_scene_output*);
 
 static bool plain_output_buffer(struct render_list_entry* entry, const struct render_data* data) {
   bool opaque;
@@ -7154,7 +7205,7 @@ void wlr_scene_output_destroy(struct wlr_scene_output* scene_output) {
     highlight_region_destroy(damage);
   }
 
-  wlr_buffer_unlock(scene_output->overlay_layer_states[1].buffer);
+  scene_output_unlock_layer_buffers(scene_output);
   wlr_buffer_unlock(scene_output->overlay_shown_buffer);
   wlr_swapchain_destroy(scene_output->overlay_swapchain);
   wlr_output_layer_destroy(scene_output->overlay_video_layer);
@@ -7906,6 +7957,15 @@ static void scene_output_set_overlay_layers(struct wlr_scene_output* scene_outpu
   wlr_output_state_set_layers(state, &scene_output->overlay_layer_states[video ? 0 : 1], video ? 2 : 1);
 }
 
+// The frame commits after its GPU submit returns, and wlr_output_state holds no lock on layer buffers: without these
+// locks a client commit in between releases the buffer, and the client draws into it on screen.
+static void scene_output_unlock_layer_buffers(struct wlr_scene_output* scene_output) {
+  for (size_t i = 0; i < 2; i++) {
+    wlr_buffer_unlock(scene_output->overlay_layer_states[i].buffer);
+    scene_output->overlay_layer_states[i].buffer = NULL;
+  }
+}
+
 // The video layer shows the entry's client buffer as it is: no crop, transform, opacity or rounded corners.
 static bool overlay_video_layer_state(
     struct wlr_scene_output* scene_output, const struct wlr_output_state* state, const struct render_data* data,
@@ -7936,7 +7996,7 @@ static bool overlay_video_layer_state(
   buffer = scene_buffer_scanout_buffer(scene_buffer);
   *layer = (struct wlr_output_layer_state){
       .layer = scene_output->overlay_video_layer,
-      .buffer = buffer,
+      .buffer = wlr_buffer_lock(buffer),
       .dst_box = {.x = entry->x - scene_output->x, .y = entry->y - scene_output->y},
   };
   scene_node_get_size(entry->node, &layer->dst_box.width, &layer->dst_box.height);
@@ -8175,8 +8235,7 @@ static bool scene_output_try_overlay(
       .dst_box = {.width = output->width, .height = output->height},
   };
   if (video >= 0 && !overlay_video_layer_state(scene_output, state, data, entry, &scene_output->overlay_layer_states[0])) {
-    wlr_buffer_unlock(buffer);
-    scene_output->overlay_layer_states[1].buffer = NULL;
+    scene_output_unlock_layer_buffers(scene_output);
     scene_output->overlay_refusal = "video layer";
     return false;
   }
@@ -8212,9 +8271,7 @@ static bool scene_output_try_overlay(
   }
   if (result != SCANOUT_SUCCESS) {
     state->allow_reconfiguration = false;
-    wlr_buffer_unlock(buffer);
-    scene_output->overlay_layer_states[1].buffer = NULL;
-    scene_output->overlay_layer_states[0].buffer = NULL;
+    scene_output_unlock_layer_buffers(scene_output);
     if (status == WLR_SCENE_DIRECT_SCANOUT_REJECTED && video >= 0
         && scene_output_set_video_block(
             scene_output, WLR_SCENE_OVERLAY_VIDEO_BLOCKED_ATTEMPTS, video_dmabuf.format, video_dmabuf.modifier
@@ -8786,11 +8843,8 @@ static bool scene_output_build_state(
   if (!options) {
     options = &default_options;
   }
-  // The state that showed the previous overlay buffer was committed or dropped by now.
-  if (scene_output->overlay_layer_states[1].buffer != NULL) {
-    wlr_buffer_unlock(scene_output->overlay_layer_states[1].buffer);
-    scene_output->overlay_layer_states[1].buffer = NULL;
-  }
+  // The state that showed the previous layer buffers was committed or dropped by now.
+  scene_output_unlock_layer_buffers(scene_output);
   struct wlr_scene_timer* timer = options->timer;
   struct timespec start_time;
   if (timer) {

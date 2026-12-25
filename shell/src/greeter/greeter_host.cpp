@@ -17,6 +17,7 @@
 #include "dbus/upower/upower_service.h"
 #include "greeter/greetd_client.h"
 #include "greeter/lockscreen_sync.h"
+#include "i18n/i18n.h"
 #include "protocols/xdg_dirs.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
@@ -24,6 +25,7 @@
 #include "render/scene/node.h"
 #include "render/text/font_registry.h"
 #include "time/time_format.h"
+#include "time/time_locale.h"
 #include "shell/auth/auth_chrome.h"
 #include "shell/auth/auth_clock.h"
 #include "shell/auth/auth_layout.h"
@@ -32,8 +34,10 @@
 #include "shell/auth/clock_glass_sync.h"
 #include "shell/auth/clock_style.h"
 #include "shell/auth/ryoku_auth_scene.h"
+#include "shell/osk/osk_overlay.h"
 #include "ui/builders.h"
 #include "ui/controls/image.h"
+#include "ui/style.h"
 #include "util/secure_wipe.h"
 #include "core/input/cursor_shape.h"
 #include "wayland/layer_surface.h"
@@ -119,6 +123,10 @@ namespace {
     std::string greetingAnimation;
     std::string greetingAfter;
     bool greetingOnStartup = true;
+    bool keyboard = true;
+    OskDesign keyboardDesign = OskDesign::Deck;
+    OskLook keyboardLook = OskLook::Backlit;
+    std::string language; // empty = the system language
     // The lock clock's gradient ink, packed 0xRRGGBBAA; 0 = not synced.
     std::uint32_t clockInkFrom = 0;
     std::uint32_t clockInkTo = 0;
@@ -163,6 +171,10 @@ namespace {
       config.greetingAnimation = lock->greetingAnimation;
       config.greetingAfter = lock->greetingAfter;
       config.greetingOnStartup = lock->greetingOnStartup;
+      config.keyboard = lock->keyboard;
+      config.keyboardDesign = oskDesignFromName(lock->keyboardDesign);
+      config.keyboardLook = oskLookFromName(lock->keyboardLook);
+      config.language = lock->language;
       const auto ink = [](std::string_view hex) -> std::uint32_t {
         std::uint32_t rgb = 0;
         if (hex.size() != 7 || std::from_chars(hex.data() + 1, hex.data() + 7, rgb, 16).ec != std::errc{}) {
@@ -368,6 +380,8 @@ namespace {
     // Ryoku's dial sweeps smoothly while this runs, then steps once a second (lock_surface.cpp startRyokuLive).
     AnimationManager::Id ryokuLive = 0;
     AuthChrome chrome;
+    // Drawn in the login surface itself; its keys go through onKey() like a real keyboard's.
+    OskOverlay keyboard;
     ClockGlassSync clockGlass;
     bool built = false;
   };
@@ -376,6 +390,9 @@ namespace {
   public:
     explicit GreeterHost(std::string user)
         : m_user(std::move(user)), m_config(loadGreeterConfig()), m_users(listUsers()), m_sessions(listSessions()) {
+      // greetd starts the greeter without the locale environment, so Auto reads the system locale file.
+      i18n::Service::instance().init(m_config.language.empty() ? systemLanguage() : m_config.language);
+      Style::setRtl(i18n::Service::instance().rtl());
       m_password.reserve(kPasswordCapacity);
       const auto known = [this](const std::string& login) {
         return std::ranges::any_of(m_users, [&](const UserEntry& u) { return u.login == login; });
@@ -400,9 +417,11 @@ namespace {
       }
       m_gl.initialize(reinterpret_cast<EGLNativeDisplayType>(m_wayland.display()));
       m_render.initialize(m_gl);
+      m_render.setTextBaseDirection(i18n::Service::instance().rtl());
       m_wayland.setOutputChangeCallback([this] { syncOutputs(); });
       m_wayland.setKeyboardEventCallback([this](const KeyboardEvent& event) { onKey(event); });
       m_wayland.setPointerEventCallback([this](const PointerEvent& event) { onPointer(event); });
+      m_wayland.setTouchEventCallback([this](const TouchEvent& event) { return onTouch(event); });
       m_wayland.setAxisStopCallback([](Surface*, std::uint32_t axis) { InputDispatcher::axisStopped(axis); });
       m_wayland.setKeyboardLayoutChangeCallback([this] { relayout(); });
       syncOutputs();
@@ -410,7 +429,7 @@ namespace {
         createSession();
       } else {
         kLog.warn("greetd is not reachable; login is off");
-        m_hint = "Login is not available";
+        m_hint = i18n::tr("auth.greeter.unavailable");
         m_hintError = true;
       }
       return true;
@@ -460,6 +479,11 @@ namespace {
           const int retryMs = static_cast<int>(std::max<std::int64_t>(0, untilRetry.count()));
           timeoutMs = timeoutMs < 0 ? retryMs : std::min(timeoutMs, retryMs);
         }
+        if (const auto repeat = keyboardRepeatAt()) {
+          const auto untilRepeat = std::chrono::ceil<std::chrono::milliseconds>(*repeat - OskOverlay::Clock::now());
+          const int repeatMs = static_cast<int>(std::max<std::int64_t>(0, untilRepeat.count()));
+          timeoutMs = timeoutMs < 0 ? repeatMs : std::min(timeoutMs, repeatMs);
+        }
         const int greetdTimeout = m_greetd.requestPollTimeoutMs();
         if (greetdTimeout >= 0 && (timeoutMs < 0 || greetdTimeout < timeoutMs)) {
           timeoutMs = greetdTimeout;
@@ -484,6 +508,9 @@ namespace {
         if (wl_display_dispatch_pending(display) < 0) {
           kLog.error("Wayland dispatch failed");
           return 1;
+        }
+        for (auto& view : m_views) {
+          view->keyboard.tick();
         }
         if ((pfd.revents & (POLLHUP | POLLERR)) != 0) {
           kLog.info("compositor closed the connection");
@@ -711,6 +738,16 @@ namespace {
           view.auth.build(*view.root, view.animations);
         }
         view.chrome.build(*view.root);
+        view.keyboard.attach(
+            *view.root, view.animations,
+            {
+                .key = [this](const KeyboardEvent& event) { onKey(event); },
+                .changed = [surface = view.surface.get()] { surface->requestLayout(); },
+                .seatKeymap = [this] { return m_wayland.keymapText(); },
+                .layouts = [] { return oskLayoutsFor(i18n::Service::instance().language()); },
+            }
+        );
+        view.keyboard.configure(m_config.keyboardDesign, m_config.keyboardLook, OskPlace::Login);
         view.surface->setSceneRoot(view.root.get());
         view.built = true;
         needsLayout = true;
@@ -725,13 +762,14 @@ namespace {
         const bool busy = m_phase == Phase::Posting || m_phase == Phase::Starting;
         view.ryoku->setUser(displayName(m_user));
         view.ryoku->setHint(
-            busy ? "Checking your key" : m_hint.empty() ? "Type your key" : m_hint, m_hintError && !busy,
+            busy ? i18n::tr("auth.greeter.checking-key") : m_hint.empty() ? i18n::tr("auth.greeter.type-key") : m_hint, m_hintError && !busy,
             !m_hintError && m_password.empty() && !busy
         );
         view.ryoku->setPasswordLength(codepointCount(m_password));
         view.ryoku->layout(renderer, w, h);
         view.chrome.setState(chromeState(view));
-        view.chrome.layout(renderer, w, h, 1.0F);
+        view.chrome.layout(renderer, w, h, 1.0F, view.keyboard.top(w, h, 1.0F), view.keyboard.width(w, h, 1.0F));
+        view.keyboard.layout(renderer, w, h, 1.0F);
         return;
       }
       AuthColumn::State state;
@@ -743,15 +781,15 @@ namespace {
           state.selectedAccount = i;
         }
       }
-      state.placeholder = "Password";
+      state.placeholder = i18n::tr("auth.greeter.password");
       state.passwordLength = codepointCount(m_password);
       state.trailing = m_phase == Phase::Posting || m_phase == Phase::Starting ? AuthColumn::Trailing::Checking
           : m_password.empty()                                                 ? AuthColumn::Trailing::None
                                                                                : AuthColumn::Trailing::Go;
       state.inputOff = !m_greetd.isConnected();
-      state.hint = m_hint.empty() ? "Andromeda session" : m_hint;
+      state.hint = m_hint.empty() ? i18n::tr("auth.greeter.session") : m_hint;
       state.hintError = m_hintError;
-      state.glanceHint = "Press any key to sign in";
+      state.glanceHint = i18n::tr("auth.greeter.press-key");
       fillAuthClock(
           state,
           {.style = m_config.clockStyle,
@@ -787,6 +825,7 @@ namespace {
           .pointerMoved = m_pointerMoved,
           .greeting = !state.greetingText.empty(),
           .logo = state.logo,
+          .keyboardTop = view.keyboard.top(w, h, 1.0F),
       };
       input.clockSize = clockSizeFor(m_config.clockSize);
       input.clockFill = clockFillsSpace(m_config.clockSize);
@@ -794,10 +833,11 @@ namespace {
       view.auth.setState(std::move(state));
       const AuthPlacement place = placeAuth(input);
       view.auth.layout(renderer, place, w, 1.0F);
-      view.clockGlass.sync(m_wayland, *view.surface, view.auth.clockGlassMask(renderer));
+      view.clockGlass.sync(m_wayland, *view.surface, renderer, view.auth);
       view.chrome.setVisible(place.chrome);
       view.chrome.setState(chromeState(view));
-      view.chrome.layout(renderer, w, h, 1.0F);
+      view.chrome.layout(renderer, w, h, 1.0F, input.keyboardTop, view.keyboard.width(w, h, 1.0F));
+      view.keyboard.layout(renderer, w, h, 1.0F);
     }
 
     // greetd is strictly one request, one reply: Creating -> (Waiting) -> Posting -> Starting, or Cancelling -> Creating
@@ -808,7 +848,7 @@ namespace {
 
     void createSession() {
       if (m_user.empty()) {
-        setHint("No user selected", true);
+        setHint(i18n::tr("auth.greeter.no-user"), true);
         m_phase = Phase::Idle;
         return;
       }
@@ -934,13 +974,19 @@ namespace {
       if (m_sessions.size() > 1 && m_sessionIndex < m_sessions.size()) {
         state.sessionLabel = m_sessions[m_sessionIndex].name;
       }
+      state.keyboard = m_config.keyboard;
+      state.keyboardOpen = view.keyboard.open();
       if (&view != m_menuView) {
         return state;
       }
       state.menu = m_menu;
       state.hover = m_hover;
       if (m_menu == AuthChrome::Menu::Power) {
-        state.items = {{"moon", "Sleep", {}}, {"refresh", "Restart", {}}, {"power", "Shut down", {}}};
+        state.items = {
+            {"moon", i18n::tr("auth.greeter.sleep"), {}},
+            {"refresh", i18n::tr("auth.greeter.restart"), {}},
+            {"power", i18n::tr("auth.greeter.shut-down"), {}},
+        };
       } else if (m_menu == AuthChrome::Menu::Session) {
         for (const auto& session : m_sessions) {
           state.items.push_back({{}, session.name, {}});
@@ -966,6 +1012,51 @@ namespace {
       return nullptr;
     }
 
+    // The next moment a key held on the on-screen keyboard types again.
+    [[nodiscard]] std::optional<OskOverlay::Clock::time_point> keyboardRepeatAt() const {
+      std::optional<OskOverlay::Clock::time_point> next;
+      for (const auto& view : m_views) {
+        if (const auto at = view->keyboard.repeatAt(); at.has_value() && (!next.has_value() || *at < *next)) {
+          next = at;
+        }
+      }
+      return next;
+    }
+
+    bool keyboardPress(OutputView& view, OskModel::Contact contact, float x, float y) {
+      if (view.chrome.hitTest(x, y).target != AuthChrome::Target::None || !view.keyboard.press(contact, x, y)) {
+        return false;
+      }
+      if (m_menu != AuthChrome::Menu::None) {
+        m_menu = AuthChrome::Menu::None;
+        m_menuView = nullptr;
+        relayout();
+      }
+      return true;
+    }
+
+    // True on Down: the on-screen keyboard keeps this finger; each finger types on its own.
+    bool onTouch(const TouchEvent& event) {
+      OutputView* view = viewFor(static_cast<wl_surface*>(event.nativeSurface));
+      if (view == nullptr) {
+        return false;
+      }
+      const auto x = static_cast<float>(event.sx);
+      const auto y = static_cast<float>(event.sy);
+      switch (event.phase) {
+      case TouchEvent::Phase::Down:
+        return keyboardPress(*view, event.id, x, y);
+      case TouchEvent::Phase::Motion:
+        view->keyboard.move(event.id, x, y);
+        break;
+      case TouchEvent::Phase::Up:
+      case TouchEvent::Phase::Cancel:
+        view->keyboard.release(event.id);
+        break;
+      }
+      return true;
+    }
+
     void onPointer(const PointerEvent& event) {
       if (event.type == PointerEvent::Type::Enter) {
         // A client sets its cursor on every enter; without it the compositor draws none over the greeter (G0).
@@ -977,6 +1068,9 @@ namespace {
         }
         m_pointerX = static_cast<float>(event.sx);
         m_pointerY = static_cast<float>(event.sy);
+        if (m_pointerView != nullptr) {
+          m_pointerView->keyboard.move(OskModel::kMouse, m_pointerX, m_pointerY);
+        }
         if (event.type == PointerEvent::Type::Motion && !m_pointerMoved) {
           m_pointerMoved = true;
           relayout();
@@ -991,9 +1085,24 @@ namespace {
         }
         return;
       }
-      if (event.type != PointerEvent::Type::Button || !event.pressed || event.button != BTN_LEFT
-          || m_pointerView == nullptr) {
+      if (event.type == PointerEvent::Type::Leave || (event.type == PointerEvent::Type::Button && !event.pressed)) {
+        for (auto& view : m_views) {
+          view->keyboard.release(OskModel::kMouse);
+        }
+      }
+      if (event.type != PointerEvent::Type::Button
+          || !event.pressed
+          || event.button != BTN_LEFT
+          || m_pointerView == nullptr
+          || keyboardPress(*m_pointerView, OskModel::kMouse, m_pointerX, m_pointerY)) {
         return;
+      }
+      // A finger on the password field needs something to type with; a mouse has a keyboard next to it.
+      if (event.touch
+          && m_config.keyboard
+          && m_pointerView->ryoku == nullptr
+          && m_pointerView->auth.capsule().contains(m_pointerX, m_pointerY)) {
+        m_pointerView->keyboard.setOpen(true);
       }
       if (const int account = m_pointerView->auth.accountAt(m_pointerX, m_pointerY);
           account >= 0 && m_menu == AuthChrome::Menu::None) {
@@ -1019,6 +1128,11 @@ namespace {
         break;
       case AuthChrome::Target::Users:
         toggle(AuthChrome::Menu::Users);
+        break;
+      case AuthChrome::Target::Keyboard:
+        m_menu = AuthChrome::Menu::None;
+        m_menuView = nullptr;
+        m_pointerView->keyboard.toggle();
         break;
       case AuthChrome::Target::Item:
         pickItem(hit.index);
@@ -1131,7 +1245,7 @@ namespace {
           relayout();
         } else {
           kLog.error("no wayland session is installed");
-          setHint("No session is installed", true);
+          setHint(i18n::tr("auth.greeter.no-session"), true);
           ++m_failedSessions;
           m_sessionRetryAt = std::chrono::steady_clock::now() + kSessionRetryDelay;
           m_phase = m_greetd.requestCancelSession() ? Phase::Dropping : Phase::Idle;
@@ -1145,7 +1259,7 @@ namespace {
           break;
         }
         if (response.error.type == GreetdErrorType::AuthError) {
-          setHint("Wrong password", true);
+          setHint(i18n::tr("auth.greeter.wrong-password"), true);
           for (auto& view : m_views) {
             if (view->ryoku != nullptr) {
               view->ryoku->playRejected();
@@ -1160,9 +1274,11 @@ namespace {
             kLog.error("greetd error while {}: {}", phaseName(m_phase), response.error.description);
           }
           setHint(
-              retrying                       ? "Login isn't ready yet. Trying again…"
-                  : m_phase == Phase::Starting ? "Couldn't start your session. Try again."
-                                               : "Couldn't check your password. Try again.",
+              i18n::tr(
+                  retrying                     ? "auth.greeter.retrying"
+                  : m_phase == Phase::Starting ? "auth.greeter.start-failed"
+                                               : "auth.greeter.check-failed"
+              ),
               true
           );
           // Cleared when the new session asks for the password, so it never sits over a working prompt.
