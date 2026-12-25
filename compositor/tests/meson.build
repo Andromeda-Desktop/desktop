@@ -649,6 +649,13 @@ xwayland_focus_client = executable(
   dependencies: [xcb_dep],
 )
 
+# Logs the X screen and window sizes an X11 program sees, for games on scaled outputs (tests/e2e/game_resolution.sh).
+xwayland_size_client = executable(
+  'xwayland-size-client',
+  ['harness/clients/xwayland_size_client.cpp'],
+  dependencies: [xcb_dep],
+)
+
 # An idle X11 client for controlled first-buffer and association ordering.
 xwayland_association_client = executable(
   'xwayland-association-client',

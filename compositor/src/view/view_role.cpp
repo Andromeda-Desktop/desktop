@@ -496,6 +496,7 @@ namespace andromeda {
       return;
     }
     m_xwaylandResizeConfigurePending = false;
+    m_xNativeGame = m_server->xwayland()->gamesOnly() && (scheduledFullscreen() || m_xCoversOutput) && game();
     const XwaylandRegion region = xwaylandRegion();
     applyXwaylandScale(region.scale);
     // The frame's position is its place in layout coordinates: a workspace slide moves the workspace tree around it
@@ -548,7 +549,10 @@ namespace andromeda {
 
   XwaylandRegion View::xwaylandRegion() const {
     const Output* output = currentOutput();
-    return m_server->xwayland()->outputs().region(output != nullptr ? output->wlr() : nullptr, layoutX(), layoutY());
+    const Xwayland* xwayland = m_server->xwayland();
+    const XwaylandRegion region =
+        xwayland->outputs().region(output != nullptr ? output->wlr() : nullptr, layoutX(), layoutY());
+    return xwayland->gamesOnly() && !m_xNativeGame ? region.atLayoutSize() : region;
   }
 
   void View::applyXwaylandScale(double scale) {
@@ -627,6 +631,15 @@ namespace andromeda {
     const bool heightRequested = (event->mask & XCB_CONFIG_WINDOW_HEIGHT) != 0;
     const int width = widthRequested ? event->width : m_xConfigured.width;
     const int height = heightRequested ? event->height : m_xConfigured.height;
+    if ((widthRequested || heightRequested) && m_server->xwayland()->gamesOnly()) {
+      // A borderless game asks for the size of the display instead of for fullscreen.
+      const Output* output = currentOutput();
+      const wlr_box screen =
+          m_server->xwayland()->outputs().region(output != nullptr ? output->wlr() : nullptr, layoutX(), layoutY()).x;
+      m_xCoversOutput = width == screen.width && height == screen.height;
+      m_xNativeGame = (scheduledFullscreen() || m_xCoversOutput) && game();
+      applyXwaylandScale(xwaylandRegion().scale); // the size below is read at this scale
+    }
     if (scheduledFullscreen() && (widthRequested || heightRequested)) {
       // A game that switches to an emulated RandR mode resizes its fullscreen window to that mode at the output origin.
       // Xwayland scales such a window up to the output through a viewport, but only while it is exactly that size.
