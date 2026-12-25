@@ -134,4 +134,20 @@ ANDROMEDA_TEST(rates) {
   CHECK(times.rates(at).onePercent.value_or(0.0) > 15.0);
 }
 
+// One slow frame stands out in its tenth of a second, and a pause does not.
+ANDROMEDA_TEST(slowestFrames) {
+  FrameTimes times;
+  uint64_t at = 20 * kSecond;
+  for (int i = 0; i < 300; ++i) {
+    times.add(at += i == 200 ? 60 * kMs : 10 * kMs);
+  }
+  const auto slowest = times.slowest(at);
+  CHECK(near(slowest.back(), 10.0, 0.01));
+  CHECK(std::ranges::count_if(slowest, [](float time) { return time > 50.0F; }) == 1);
+  CHECK(near(slowest[FrameTimes::kSlices - 1 - 9], 60.0, 0.01)); // 990 ms ago
+  CHECK(slowest.front() == 0.0F);
+  times.add(at += 2 * kSecond);
+  CHECK(times.slowest(at).back() == 0.0F);
+}
+
 int main() { return RUN_TESTS(); }

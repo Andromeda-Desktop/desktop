@@ -161,16 +161,17 @@ namespace andromeda {
     return watch != m_viewSurfaceWatches.end() ? (*watch)->frames : 0;
   }
 
-  std::optional<FrameTimes::Rates> View::frameRates() const {
+  const FrameTimes* View::frameTimes() const {
     const uint64_t now = monotonicNs();
-    std::optional<FrameTimes::Rates> best;
+    const FrameTimes* best = nullptr;
+    double most = -1.0;
     for (const auto& watch : m_viewSurfaceWatches) {
       if (watch->times == nullptr) {
         continue;
       }
-      const FrameTimes::Rates rates = watch->times->rates(now);
-      if (!best || rates.now > best->now) {
-        best = rates;
+      if (const double rate = watch->times->rates(now).now; rate > most) {
+        most = rate;
+        best = watch->times.get();
       }
     }
     return best;

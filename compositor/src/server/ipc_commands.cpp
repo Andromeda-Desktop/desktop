@@ -1038,19 +1038,30 @@ namespace andromeda {
   // Apart from `windows`, whose snapshot goes to every subscriber when something in it changes.
   nlohmann::json IpcCommands::frameRates(Server& server, std::string_view /*arg*/) {
     const auto rounded = [](double rate) { return std::round(rate * 10.0) / 10.0; };
+    const auto now = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()
+    );
     nlohmann::json games = nlohmann::json::array();
     for (const auto& view : server.views()) {
-      const std::optional<FrameTimes::Rates> rates = view->mapped() ? view->frameRates() : std::nullopt;
-      if (!rates) {
+      const FrameTimes* times = view->mapped() ? view->frameTimes() : nullptr;
+      if (times == nullptr) {
         continue;
       }
+      const FrameTimes::Rates rates = times->rates(now);
+      nlohmann::json slowest = nlohmann::json::array();
+      for (const float milliseconds : times->slowest(now)) {
+        slowest.push_back(rounded(milliseconds));
+      }
+      const Output* shownOn = view->currentOutput();
       games.push_back({
           {"id", view->extForeignIdentifier() != nullptr ? view->extForeignIdentifier() : ""},
           {"app_id", view->appId() != nullptr ? view->appId() : ""},
           {"title", view->title() != nullptr ? view->title() : ""},
-          {"frame_rate", rounded(rates->now)},
-          {"frame_rate_low", rates->onePercent ? nlohmann::json(rounded(*rates->onePercent)) : nlohmann::json()},
+          {"frame_rate", rounded(rates.now)},
+          {"frame_rate_low", rates.onePercent ? nlohmann::json(rounded(*rates.onePercent)) : nlohmann::json()},
           {"frame_limit", view->frameLimit()},
+          {"refresh_rate", shownOn != nullptr ? rounded(shownOn->wlr()->refresh / 1000.0) : 0.0},
+          {"frame_times", std::move(slowest)},
       });
     }
     return nlohmann::json{{"ok", std::move(games)}};

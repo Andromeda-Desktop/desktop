@@ -1,5 +1,7 @@
 // Harness helper that behaves like a fullscreen game: dmabufs a display can scan out, drawn at a rate of its own.
 // Usage: game-client FPS SECONDS
+// GAME_WINDOW=WxH: in a window of that size. GAME_TITLE: its title. GAME_PICTURE: a file of 1280x720 pixels (XRGB8888,
+// no header) to show. GAME_STUTTER=MS: one frame that long every three seconds.
 //   FPS  0 follows frame callbacks (V-Sync); otherwise that many frames per second, never waiting for the display
 //        (a mailbox swapchain)
 // Without /dev/udmabuf or linux-dmabuf it draws into shared memory, which no display scans out.
@@ -234,9 +236,16 @@ int main(int argc, char** argv) {
   xdg_surface_add_listener(xdgSurface, &kXdgSurface, &state);
   xdg_toplevel* toplevel = xdg_surface_get_toplevel(xdgSurface);
   xdg_toplevel_add_listener(toplevel, &kToplevel, &state);
-  xdg_toplevel_set_title(toplevel, "Game client");
+  const char* title = std::getenv("GAME_TITLE");
+  xdg_toplevel_set_title(toplevel, title != nullptr ? title : "Game client");
   xdg_toplevel_set_app_id(toplevel, "game-client");
-  xdg_toplevel_set_fullscreen(toplevel, nullptr);
+  int windowWidth = 0;
+  int windowHeight = 0;
+  if (const char* window = std::getenv("GAME_WINDOW"); window != nullptr) {
+    std::sscanf(window, "%dx%d", &windowWidth, &windowHeight);
+  } else {
+    xdg_toplevel_set_fullscreen(toplevel, nullptr);
+  }
   wl_surface_commit(surface);
   while (!state.configured) {
     if (wl_display_dispatch(display) < 0) {
@@ -245,8 +254,8 @@ int main(int argc, char** argv) {
   }
   // A compositor without a display yet leaves the size to the window.
   if (state.width == 0 || state.height == 0) {
-    state.width = 1280;
-    state.height = 720;
+    state.width = windowWidth > 0 ? windowWidth : 1280;
+    state.height = windowHeight > 0 ? windowHeight : 720;
   }
 
   std::array<Buffer, 4> buffers;
@@ -256,6 +265,25 @@ int main(int argc, char** argv) {
       return 77;
     }
   }
+  if (const char* path = std::getenv("GAME_PICTURE"); path != nullptr) {
+    constexpr int kWide = 1280;
+    constexpr int kHigh = 720;
+    std::vector<uint32_t> picture(static_cast<size_t>(kWide) * kHigh);
+    if (std::FILE* file = std::fopen(path, "rb"); file != nullptr) {
+      (void)std::fread(picture.data(), sizeof(uint32_t), picture.size(), file);
+      std::fclose(file);
+    }
+    for (Buffer& buffer : buffers) {
+      for (int y = 0; y < state.height; ++y) {
+        for (int x = 0; x < state.width; ++x) {
+          buffer.pixels[y * state.width + x] = picture[static_cast<size_t>(y * kHigh / state.height * kWide + x * kWide / state.width)];
+        }
+      }
+    }
+  }
+  const char* stutterMs = std::getenv("GAME_STUTTER");
+  const uint64_t stutter = stutterMs != nullptr ? static_cast<uint64_t>(std::atoi(stutterMs)) * 1'000'000 : 0;
+  uint64_t nextStutter = nowNs() + 3 * kSecond;
   wl_region* opaque = wl_compositor_create_region(state.compositor);
   wl_region_add(opaque, 0, 0, state.width, state.height);
   wl_surface_set_opaque_region(surface, opaque);
@@ -283,12 +311,18 @@ int main(int argc, char** argv) {
       }
     }
     // One moving column: enough to see on a recording, nothing to wait for.
-    for (int y = 0; y < state.height; y += 4) {
+    for (int y = 0; y < state.height && std::getenv("GAME_PICTURE") == nullptr; y += 4) {
       buffer->pixels[y * state.width + static_cast<int>(frame % static_cast<uint32_t>(state.width))] = 0xFFFFFFFF;
     }
     // The drawing time of an uncapped game is its whole period.
     if (period != 0 && !dispatchUntil(display, frameStart + period)) {
       return 1;
+    }
+    if (stutter != 0 && nowNs() >= nextStutter) {
+      nextStutter += 3 * kSecond;
+      if (!dispatchUntil(display, nowNs() + stutter)) {
+        return 1;
+      }
     }
     buffer->busy = true;
     struct wp_presentation_feedback* feedback = wp_presentation_feedback(state.presentation, surface);

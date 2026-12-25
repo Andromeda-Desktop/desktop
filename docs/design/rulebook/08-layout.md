@@ -38,6 +38,11 @@
   are read every 4 s, every 10 s on battery, and not at all under a fullscreen window. They stand before the clock in
   the islands bar, in the first place left of Start on the taskbar from two places up, and before the live capsules of
   the macOS bar, which have one capsule less beside them below 1920.
+- **A game in the stats card:** while a game is open its card starts with the game: how fast it draws, its 1% low and the
+  slowest frame of each tenth of a second as a line, where an orange dot is a stutter. Then a frame limit (whole parts
+  of the display's rate, kept for each game), the volume of the game and of the voice chat when they play something,
+  a screenshot, a recording, the microphone, and Close Game, which asks for a second press. Nothing in it moves when a
+  value changes. It reads the frame rate once a second, and only while it is open.
 - **Beside the clock (islands bar):** the stats before it, a live pill as wide as the clock (160) after it, 8 from it; the
   clock stays in the middle of the screen. A user can put a second live pill there for what they left: a
   login code (2 min), a finished download (5 min), the song, the last file, the weather. After the clock, what is ahead: what
