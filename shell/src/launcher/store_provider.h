@@ -53,9 +53,12 @@ public:
     std::string name; // empty when no search here found the app
     int count = 0;
     // 0..1 over all of them; nothing while none has started.
+    // In whole hundredths, the finest step anything shows.
     std::optional<float> progress;
     // cancel() can stop it: a package of the distribution goes on to its end once it runs.
     bool stops = true;
+
+    bool operator==(const Installing&) const = default;
   };
 
   StoreProvider(std::unique_ptr<StoreService> store, Hooks hooks);
@@ -137,6 +140,7 @@ private:
     std::uint32_t after = 0;
   };
   std::unordered_map<std::string, Started> m_started;
+  std::optional<Installing> m_told; // what the bar heard last
   // Installed a moment ago and not in the menu yet.
   std::set<std::string> m_fresh;
   // The reason an install failed, while the launcher stays open.
