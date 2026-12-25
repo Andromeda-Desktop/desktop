@@ -71,7 +71,11 @@ plays 02%20The%20long%20bridge || fail "joining the folder changed the playing v
 echo "PASS an opened video brings its folder"
 
 action view.up-next
-sleep 4
+all_pictures() { [[ $(grep -ac "strip: 230400 bytes of picture, 10 s long" "$OUT/folder.log") -eq 5 ]]; }
+WAIT_S=20
+wait_for "the strip did not get a picture and a length for each video" all_pictures
+WAIT_S=5
+sleep 1
 run grim "$OUT/1-up-next.png"
 mpris_call org.mpris.MediaPlayer2.Player.Pause
 wait_for "pause did not reach the player" paused
@@ -82,6 +86,18 @@ sleep 1
 run grim "$OUT/2-picked.png"
 run wtype -k Escape
 echo "PASS the strip shows the folder and plays what is picked"
+
+action view.up-next
+sleep 2
+# The strip stands over the controls, in the middle of the window; the fourth video is in the middle of it, the third before it.
+W=$(win)
+run "$ROOT/compositor/build-debug/tests/pointer-client" 1280 720 move "$(jq '.x + (.w / 2 | floor) - 80' <<< "$W")" \
+  "$(jq '.y + .h - 177' <<< "$W")" pause 200 press 272 pause 60 release 272 > /dev/null
+wait_for "a click on the picture before it did not play it" plays 03%20Under%20the%20trees
+run wtype -k Escape
+mpris_call org.mpris.MediaPlayer2.Player.Next
+wait_for "Next did not go on to part 4" plays 04%20Red%20canyon
+echo "PASS the pictures stand side by side and take a click"
 
 mpris_call org.mpris.MediaPlayer2.Player.Next
 wait_for "Part 10 did not follow part 4" plays 10%20Home%20again
