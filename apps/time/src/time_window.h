@@ -7,6 +7,7 @@
 #include "quick_event.h"
 #include "time_data.h"
 #include "time_pages.h"
+#include "timer_data.h"
 #include "ui/signal.h"
 
 #include <chrono>
@@ -27,7 +28,7 @@ namespace time_event {
   struct Draft;
 }
 
-// The Time app: one window over the shell's calendars and alarms and the user's cities.
+// The Time app: one window over the shell's calendars, alarms and timers and the user's cities.
 class TimeWindow final : public DeskApp {
 public:
   static constexpr const char* kAppId = "dev.andromeda.Time";
@@ -36,7 +37,7 @@ public:
   ~TimeWindow() override;
 
 private:
-  enum class Page : std::uint8_t { Today, Week, Month, Alarms, World };
+  enum class Page : std::uint8_t { Today, Week, Month, Alarms, Timers, World };
 
   void startup() override;
   AppWindow& createWindow() override;
@@ -54,6 +55,10 @@ private:
   // Follows the clock while the window shows: the next build is at the next
   // minute.
   void followClock();
+  // Counts by the second while a timer runs and the window shows.
+  void followTimers();
+  // What the first timer says at the end of its row in the sidebar.
+  [[nodiscard]] std::string timerCount() const;
   [[nodiscard]] std::unique_ptr<Node> buildSidebar(float width, float height);
 
   void typed(const std::string& text);
@@ -92,6 +97,7 @@ private:
   DirectoryWatcher m_watcher;
   std::unique_ptr<TimeData> m_data;
   std::unique_ptr<AlarmData> m_alarms;
+  std::unique_ptr<TimerData> m_timers;
   std::function<void()> m_alarmUndo; // of what Alarms says; goes when it shows something else
   std::unique_ptr<TimePages> m_pages;
   Signal<>::ScopedConnection m_paletteChanged;
@@ -107,5 +113,6 @@ private:
   bool m_late = false;                                           // a rebuild waits for a sheet or a drag
   std::optional<std::pair<std::size_t, std::size_t>> m_selected; // in the field, over a rebuild
   std::unique_ptr<ShownTimer> m_clock;
+  std::unique_ptr<ShownTimer> m_second;
   std::vector<time_rules::Place> m_places; // read at the first use
 };

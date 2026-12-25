@@ -24,7 +24,8 @@ class NotificationManager;
 // PropertiesChanged; ScreenOff and ScreenOn(), with the read-only ScreenOff (every output off) and PropertiesChanged;
 // LockFromPhone(). For the `noctalia lock` process: LockNotices (read-only, the
 // unseen notification groups the lock screen shows, no content; lock_notice_wire.h) and LockTimers (the user's timers;
-// lock_timer_wire.h), with PropertiesChanged; StopTimer(id) and AddTimerMinute(id). LockAlarms (those that ring;
+// lock_timer_wire.h), with PropertiesChanged; StopTimer(id) and AddTimerMinute(id). For the Time app also
+// PauseTimer(id), ResumeTimer(id) and StartTimer(ms, name) -> id, 0 when it set none. LockAlarms (those that ring;
 // lock_alarm_wire.h), with PropertiesChanged; StopAlarm(id) and SnoozeAlarm(id).
 class AndromedaShellService {
 public:
