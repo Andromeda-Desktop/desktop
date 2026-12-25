@@ -6,25 +6,61 @@
 #include "render/core/texture_manager.h"
 
 #include <algorithm>
-#include <string_view>
+#include <array>
 #include <cmath>
+#include <limits>
+#include <string_view>
 
 namespace {
 
-  struct Rgba {
-    float r, g, b, a;
-  };
+  using Rgba = std::array<std::uint8_t, 4>;
 
-  Rgba premultiplied(std::uint32_t rgb, float alpha = 1.0F) {
-    return {static_cast<float>((rgb >> 16) & 0xFF) / 255.0F * alpha, static_cast<float>((rgb >> 8) & 0xFF) / 255.0F * alpha,
-            static_cast<float>(rgb & 0xFF) / 255.0F * alpha, alpha};
+  Rgba rgba(std::uint32_t rgb, float alpha = 1.0F) {
+    return {static_cast<std::uint8_t>(rgb >> 16), static_cast<std::uint8_t>(rgb >> 8), static_cast<std::uint8_t>(rgb),
+            static_cast<std::uint8_t>(std::lround(alpha * 255.0F))};
   }
 
-  void pushRect(std::vector<float>& out, float x0, float y0, float x1, float y1, Rgba c) {
-    const float corners[6][2] = {{x0, y0}, {x1, y0}, {x0, y1}, {x1, y0}, {x1, y1}, {x0, y1}};
-    for (const auto& p : corners) {
-      out.insert(out.end(), {p[0], p[1], c.r, c.g, c.b, c.a});
+  struct Box {
+    int x0, y0, x1, y1;
+  };
+
+  // quad in device px, texels in atlas px.
+  void pushQuad(TerminalGridQuads& out, const Box& quad, const Box& texels, const Rgba& color) {
+    const auto corner = [&](int x, int y, int u, int v) {
+      out.push_back({.x = static_cast<std::int16_t>(x),
+                     .y = static_cast<std::int16_t>(y),
+                     .u = static_cast<std::uint16_t>(u),
+                     .v = static_cast<std::uint16_t>(v),
+                     .color = color});
+    };
+    corner(quad.x0, quad.y0, texels.x0, texels.y0);
+    corner(quad.x1, quad.y0, texels.x1, texels.y0);
+    corner(quad.x0, quad.y1, texels.x0, texels.y1);
+    corner(quad.x1, quad.y1, texels.x1, texels.y1);
+  }
+
+  void pushRect(TerminalGridQuads& out, const Box& quad, const Rgba& color) {
+    constexpr int kWhite = TerminalGlyphAtlas::kWhiteTexel;
+    pushQuad(out, quad, {kWhite, kWhite, kWhite, kWhite}, color);
+  }
+
+  void clearQuads(TerminalGridRow& row) {
+    row.backgrounds.clear();
+    row.text.clear();
+    row.top = row.bottom = 0;
+  }
+
+  void measureReach(TerminalGridRow& row) {
+    int top = std::numeric_limits<int>::max();
+    int bottom = std::numeric_limits<int>::min();
+    for (const TerminalGridQuads* quads : {&row.backgrounds, &row.text}) {
+      for (std::size_t i = 0; i < quads->size(); i += 4) {
+        top = std::min<int>(top, (*quads)[i].y);
+        bottom = std::max<int>(bottom, (*quads)[i + 3].y);
+      }
     }
+    row.top = std::min(top, bottom);
+    row.bottom = top < bottom ? bottom : row.top;
   }
 
   TerminalGlyphAtlas::Face faceFor(std::uint16_t flags) {
@@ -66,8 +102,10 @@ float TerminalGridNode::cellWidth() const noexcept { return logical(m_atlas.cell
 
 float TerminalGridNode::cellHeight() const noexcept { return logical(m_atlas.cellHeight()); }
 
-Vec2 TerminalGridNode::cellOffset() const noexcept {
-  return {logical(static_cast<int>(std::lround(m_originX * m_scale))), logical(static_cast<int>(std::lround(m_originY * m_scale)))};
+Mat3 TerminalGridNode::cellTransform() const noexcept {
+  return Mat3::translation(logical(static_cast<int>(std::lround(m_originX * m_scale))),
+                           logical(static_cast<int>(std::lround(m_originY * m_scale))))
+         * Mat3::scale(1.0F / m_scale, 1.0F / m_scale);
 }
 
 float TerminalGridNode::logical(int devicePx) const noexcept { return static_cast<float>(devicePx) / m_scale; }
@@ -77,8 +115,7 @@ void TerminalGridNode::setGridSize(int columns, int rows) {
   rows = std::max(rows, 0);
   m_cells.assign(static_cast<std::size_t>(rows), std::vector<TerminalCell>(static_cast<std::size_t>(m_columns)));
   m_bidi.assign(static_cast<std::size_t>(rows), std::nullopt);
-  m_rects.assign(static_cast<std::size_t>(rows), {});
-  m_glyphs.assign(static_cast<std::size_t>(rows), {});
+  m_quads.assign(static_cast<std::size_t>(rows), {});
   buildCursor();
   markPaintDirty();
 }
@@ -360,31 +397,21 @@ void TerminalGridNode::shapeRow(std::span<const TerminalCell> cells) {
   }
 }
 
-void TerminalGridNode::appendGlyph(std::vector<float>& out, char32_t codepoint, std::uint16_t flags, int x, int y,
+void TerminalGridNode::appendGlyph(TerminalGridQuads& out, char32_t codepoint, std::uint16_t flags, int x, int y,
                                    std::uint32_t rgb, float scale) {
   appendGlyph(out, m_atlas.glyph(codepoint, faceFor(flags), scale), x, y, rgb, scale);
 }
 
-void TerminalGridNode::appendGlyph(std::vector<float>& out, const TerminalGlyphAtlas::Glyph* g, int x, int y,
+void TerminalGridNode::appendGlyph(TerminalGridQuads& out, const TerminalGlyphAtlas::Glyph* g, int x, int y,
                                    std::uint32_t rgb, float scale) {
   if (g == nullptr) {
     return;
   }
   const int baseline = static_cast<int>(std::lround(static_cast<float>(m_atlas.baseline()) * scale));
-  const float x0 = logical(x + g->left);
-  const float y0 = logical(y + baseline - g->top);
-  const float x1 = x0 + logical(g->width);
-  const float y1 = y0 + logical(g->height);
-  const float u0 = g->x;
-  const float v0 = g->y;
-  const float u1 = u0 + g->width;
-  const float v1 = v0 + g->height;
-  const Rgba c = g->color ? premultiplied(0xFFFFFF) : premultiplied(rgb);
-  const float corners[6][4] = {{x0, y0, u0, v0}, {x1, y0, u1, v0}, {x0, y1, u0, v1},
-                               {x1, y0, u1, v0}, {x1, y1, u1, v1}, {x0, y1, u0, v1}};
-  for (const auto& p : corners) {
-    out.insert(out.end(), {p[0], p[1], p[2], p[3], c.r, c.g, c.b, c.a});
-  }
+  const int left = x + g->left;
+  const int top = y + baseline - g->top;
+  pushQuad(out, {left, top, left + g->width, top + g->height}, {g->x, g->y, g->x + g->width, g->y + g->height},
+           rgba(g->color ? 0xFFFFFF : rgb));
 }
 
 // Patterns use absolute x, so they run on across cells.
@@ -437,7 +464,7 @@ void TerminalGridNode::underline(const TerminalCell& cell, int x, int right, int
 }
 
 // The run's cells hold its text, then blank padding to the block width.
-void TerminalGridNode::appendSizedRun(std::vector<float>& out, std::span<const TerminalCell> run, int x, int y) {
+void TerminalGridNode::appendSizedRun(TerminalGridQuads& out, std::span<const TerminalCell> run, int x, int y) {
   const TerminalCell& first = run.front();
   const int n = first.textFraction >> 4;
   const int d = first.textFraction & 0xF;
@@ -470,10 +497,8 @@ void TerminalGridNode::appendSizedRun(std::vector<float>& out, std::span<const T
 }
 
 void TerminalGridNode::buildRow(int row) {
-  auto& rects = m_rects[static_cast<std::size_t>(row)];
-  auto& glyphs = m_glyphs[static_cast<std::size_t>(row)];
-  rects.clear();
-  glyphs.clear();
+  TerminalGridRow& quads = m_quads[static_cast<std::size_t>(row)];
+  clearQuads(quads);
   const int cw = m_atlas.cellWidth();
   const int ch = m_atlas.cellHeight();
   if (cw <= 0 || ch <= 0) {
@@ -483,7 +508,7 @@ void TerminalGridNode::buildRow(int row) {
   const int thickness = m_atlas.strokeThickness();
   const auto& cells = drawnCells(row);
   auto rect = [&](int x0, int y0, int x1, int y1, std::uint32_t rgb) {
-    pushRect(rects, logical(x0), logical(y0), logical(x1), logical(y1), premultiplied(rgb));
+    pushRect(quads.backgrounds, {x0, y0, x1, y1}, rgba(rgb));
   };
   if (m_textBacking > 0.0F) {
     const int n = static_cast<int>(cells.size());
@@ -491,8 +516,7 @@ void TerminalGridNode::buildRow(int row) {
     int end = -1; // one past the last text cell of the open run
     auto flush = [&] {
       if (start >= 0) {
-        pushRect(rects, logical(start * cw), logical(top), logical(end * cw), logical(top + ch),
-                 premultiplied(m_background, m_textBacking));
+        pushRect(quads.backgrounds, {start * cw, top, end * cw, top + ch}, rgba(m_background, m_textBacking));
       }
     };
     for (int col = 0; col < n; ++col) {
@@ -526,14 +550,14 @@ void TerminalGridNode::buildRow(int row) {
       while (end < cells.size() && (cells[end].flags & (TerminalCell::Sized | TerminalCell::SizedStart)) == TerminalCell::Sized) {
         ++end;
       }
-      appendSizedRun(glyphs, std::span(cells).subspan(static_cast<std::size_t>(col), end - static_cast<std::size_t>(col)),
+      appendSizedRun(quads.text, std::span(cells).subspan(static_cast<std::size_t>(col), end - static_cast<std::size_t>(col)),
                      x, top);
     } else if (shaped != TerminalGlyphAtlas::kCodepoint) {
       if (shaped != TerminalGlyphAtlas::kCovered) {
-        appendGlyph(glyphs, m_atlas.shapedGlyph(shaped, faceFor(cell.flags)), x, top, cell.fg, 1.0F);
+        appendGlyph(quads.text, m_atlas.shapedGlyph(shaped, faceFor(cell.flags)), x, top, cell.fg, 1.0F);
       }
     } else if (!sized && cell.codepoint > U' ') {
-      appendGlyph(glyphs, cell.codepoint, cell.flags, x, top, cell.fg);
+      appendGlyph(quads.text, cell.codepoint, cell.flags, x, top, cell.fg);
     }
     if ((cell.flags & TerminalCell::Underline) != 0) {
       underline(cell, x, right, top, (cell.flags & TerminalCell::DecorationColor) != 0 ? cell.decoration : cell.fg, rect);
@@ -550,11 +574,11 @@ void TerminalGridNode::buildRow(int row) {
       ++col;
     }
   }
+  measureReach(quads);
 }
 
 void TerminalGridNode::buildCursor() {
-  m_cursorRects.clear();
-  m_cursorGlyphs.clear();
+  clearQuads(m_cursorQuads);
   const int cw = m_atlas.cellWidth();
   const int ch = m_atlas.cellHeight();
   if (!m_cursor || cw <= 0 || m_cursor->row < 0 || m_cursor->row >= rows() || m_cursor->column < 0
@@ -569,14 +593,14 @@ void TerminalGridNode::buildCursor() {
   const int y1 = y0 + ch;
   const int stroke = std::max(1, static_cast<int>(std::lround(1.5F * m_scale)));
   auto rect = [&](int a, int b, int r, int d) {
-    pushRect(m_cursorRects, logical(a), logical(b), logical(r), logical(d), premultiplied(c.color));
+    pushRect(m_cursorQuads.backgrounds, {a, b, r, d}, rgba(c.color));
   };
   switch (c.style) {
   case TerminalCursorStyle::Block: {
     rect(x0, y0, x1, y1);
     const TerminalCell& cell = drawnCells(c.row)[static_cast<std::size_t>(column)];
     if (cell.codepoint > U' ') {
-      appendGlyph(m_cursorGlyphs, cell.codepoint, cell.flags, x0, y0, c.textColor);
+      appendGlyph(m_cursorQuads.text, cell.codepoint, cell.flags, x0, y0, c.textColor);
     }
     break;
   }
@@ -593,4 +617,5 @@ void TerminalGridNode::buildCursor() {
     rect(x0, y1 - stroke, x1, y1);
     break;
   }
+  measureReach(m_cursorQuads);
 }

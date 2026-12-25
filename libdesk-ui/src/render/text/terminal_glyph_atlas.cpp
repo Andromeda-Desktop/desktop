@@ -452,6 +452,13 @@ void TerminalGlyphAtlas::reset() {
   m_dirtyTop = 0;
   m_dirtyBottom = m_height;
   ++m_generation;
+  constexpr int kWhiteSize = 2 * kWhiteTexel;
+  int x = 0;
+  int y = 0;
+  place(kWhiteSize + kPadding, kWhiteSize + kPadding, x, y); // an empty atlas: always at (0, 0)
+  for (int row = 0; row < kWhiteSize; ++row) {
+    std::memset(m_pixels.get() + static_cast<std::size_t>(row) * kWidth * kBytesPerPixel, 0xFF, kWhiteSize * kBytesPerPixel);
+  }
 }
 
 void TerminalGlyphAtlas::clearDirty() noexcept {

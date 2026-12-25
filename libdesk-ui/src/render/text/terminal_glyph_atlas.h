@@ -56,6 +56,9 @@ public:
   [[nodiscard]] int underlinePosition() const noexcept { return m_underlinePosition; }
   [[nodiscard]] int strokeThickness() const noexcept { return m_strokeThickness; }
 
+  // Texels around (kWhiteTexel, kWhiteTexel) are opaque white: a plain rect draws from there with the glyphs.
+  static constexpr int kWhiteTexel = 1;
+
   // RGBA, 4 bytes per pixel, width() pixels per row, height() rows.
   [[nodiscard]] const std::uint8_t* pixels() const noexcept { return m_pixels.get(); }
   [[nodiscard]] int width() const noexcept { return kWidth; }
