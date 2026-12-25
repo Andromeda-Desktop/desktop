@@ -28,6 +28,7 @@ launcher	shell.launcher.providers.calculator.global	per-provider rows over a run
 launcher	shell.launcher.providers.emoji.global	per-provider rows over a runtime provider list
 launcher	shell.launcher.providers.panels.global	per-provider rows over a runtime provider list
 launcher	shell.launcher.providers.session.global	per-provider rows over a runtime provider list
+launcher	shell.launcher.providers.store.global	per-provider rows over a runtime provider list
 launcher	shell.launcher.providers.wallpaper.global	per-provider rows over a runtime provider list
 launcher	shell.launcher.providers.windows.global	per-provider rows over a runtime provider list
 launcher	shell.launcher.nicknames	a table of the user's own names; no schema row kind for one

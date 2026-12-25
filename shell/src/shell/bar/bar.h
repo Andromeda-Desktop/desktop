@@ -85,9 +85,12 @@ public:
   void refresh();
   void requestLayout();
   // Hides the center section of the islands bar on `output` while the center island takes its place.
+  void setCenterCovered(wl_output* output, bool covered);
   void setCenterIslandHidden(wl_output* output, bool hidden);
   // Nullopt unless this output has a top or bottom islands bar that has been laid out.
   [[nodiscard]] std::optional<CenterIslandSpace> centerIslandSpace(wl_output* output) const;
+  // IPC: the live places of the first bar that has any, one per line, or "none".
+  [[nodiscard]] std::string describeLivePlaces() const;
   // True while bars on this output arrive or leave after a look change.
   [[nodiscard]] bool isTransitioning(wl_output* output) const;
   void setCenterIslandSpaceCallback(std::function<void()> callback) { m_centerIslandSpaceCallback = std::move(callback); }
@@ -125,6 +128,7 @@ public:
   // Anchors a control-center request on the right island of request.output's bar, like a click on it.
   void fillIslandSource(PanelOpenRequest& request, std::string_view panelId) const;
   void fillLauncherSource(PanelOpenRequest& request) const;
+  void fillLiveSource(PanelOpenRequest& request) const;
   // Highest resting layer-shell layer of any enabled bar on the given output (Top when no bar is present). Hot corners
   // use it to sit on the highest bar's layer so they are always activable; an `auto` bar rests on Top.
   [[nodiscard]] LayerShellLayer highestLayerForOutput(wl_output* output) const noexcept;
@@ -276,6 +280,7 @@ private:
   // Snapshot of the config fields the bar depends on. Used to skip reloads
   // triggered by unrelated config changes (theme, weather, idle, etc.).
   std::vector<BarConfig> m_lastBars;
+  DockConfig m_lastDock;
   std::unordered_map<std::string, WidgetConfig> m_lastWidgets;
   ShellConfig::ShadowConfig m_lastShadow;
   std::pair<std::string, std::string> m_lastClockFormats; // shell time and date format: clocks without their own
