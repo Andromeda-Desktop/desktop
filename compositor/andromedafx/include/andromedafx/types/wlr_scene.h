@@ -523,10 +523,6 @@ struct wlr_scene_output {
 
   struct {
     pixman_region32_t pending_commit_damage;
-    // The damage, in output pixels, of the built frame that shows this client buffer: the frame's own damage is in the
-    // buffer's pixels. NULL when both are the same.
-    pixman_region32_t scanout_damage;
-    const struct wlr_buffer* scanout_damage_buffer;
 
     uint8_t index;
 
@@ -636,6 +632,10 @@ struct wlr_scene_output {
     // The damage that can change what a live blur reads: only this grows by the blur's reach. Damage counts as such
     // unless its node is known to lie above every live blur near it.
     struct wlr_damage_ring backdrop_damage_ring;
+    // The damage, in output pixels, of the built frame that shows this client buffer: the frame's own damage is in the
+    // buffer's pixels. NULL when both are the same.
+    pixman_region32_t scanout_damage;
+    const struct wlr_buffer* scanout_damage_buffer;
   } WLR_PRIVATE;
 };
 
