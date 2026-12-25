@@ -3380,6 +3380,39 @@ static bool test_blur_settle(struct fixture* fixture) {
   return ok;
 }
 
+// An opaque window over the corner of the cache: the frames drawn from their damage alone still settle it, or a still
+// screen would draw one every time the caller asks again.
+static bool test_blur_settle_covered(struct fixture* fixture) {
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  struct wlr_swapchain* swapchain = create_swapchain(fixture);
+  wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
+  struct wlr_scene_tree* source = wlr_scene_tree_create(&scene->tree);
+  const float base[4] = {0.2f, 0.6f, 0.3f, 1}, window[4] = {1, 1, 1, 1};
+  wlr_scene_rect_create(source, TEST_WIDTH, TEST_HEIGHT, base);
+  struct wlr_scene_optimized_blur* cache = wlr_scene_optimized_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+  wlr_scene_optimized_blur_add_source(cache, &source->node);
+  struct wlr_scene_blur* glass = wlr_scene_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+  wlr_scene_blur_set_should_only_blur_bottom_layer(glass, true);
+  wlr_scene_rect_create(&scene->tree, 6, 6, window);
+  bool ok = check(swapchain != NULL, "covered settle swapchain") && warm_up(output, swapchain);
+  int asked = 0;
+  for (int i = 0; ok && i < 4; i++) {
+    struct wlr_output_state state;
+    struct wlr_buffer* buffer = render_frame(output, swapchain, &state);
+    ok = check(buffer != NULL, "covered settle frame");
+    if (buffer != NULL) {
+      wlr_buffer_unlock(buffer);
+    }
+    wlr_output_state_finish(&state);
+    asked += ok && wlr_scene_optimized_blur_settle(cache);
+  }
+  ok = ok && check(asked == 1, "a covered cache settles in one frame");
+  wlr_swapchain_destroy(swapchain);
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
 // Hiding a source surface re-renders the cache only around the content its client declared.
 static bool test_blur_source_content(struct fixture* fixture) {
   struct wlr_scene* scene = wlr_scene_create();
@@ -5453,6 +5486,8 @@ int main(int argc, char* argv[]) {
     ok = test_blur_strength_model(&fixture);
   } else if (strcmp(argv[1], "blur-settle") == 0) {
     ok = test_blur_settle(&fixture);
+  } else if (strcmp(argv[1], "blur-settle-covered") == 0) {
+    ok = test_blur_settle_covered(&fixture);
   } else if (strcmp(argv[1], "blur-source-content") == 0) {
     ok = test_blur_source_content(&fixture);
   } else if (strcmp(argv[1], "blur-source-copy-failure") == 0) {
