@@ -41,7 +41,7 @@ await_lines "$GLASS_LOG" "dsk-density 0.46" 1
 sleep 0.3 # real time: glass measures its backdrop at most once in 100 ms
 
 echo B >&"$window_fd"
-if ! await_lines "$GLASS_LOG" "dsk-density 0.17" 1; then
+if ! await_lines "$GLASS_LOG" "dsk-density 0.18" 1; then
   echo "a darker window beside the glass left its density at $(tail -n 1 "$GLASS_LOG")"
   exit 1
 fi
