@@ -280,6 +280,8 @@ namespace {
     TEST_CHECK(f.controls.empty() && f.ended.empty());
     f.store->setJobs({{.number = 1, .kind = "install", .app = "org.kde.krita", .state = "failed", .reason = "signature"}});
     TEST_CHECK(f.ended.size() == 1 && f.ended[0] == std::pair(std::string("Krita"), std::string("signature")));
+    // "Krita is installed" shows Krita, not the bell.
+    TEST_CHECK(StoreProvider::iconOf(kKrita) == "/icons/krita.png" && StoreProvider::iconOf(kGimp) == "org.gimp.GIMP");
     TEST_CHECK(StoreProvider::failureText("signature") == "Stopped: not signed by Flathub");
     TEST_CHECK(StoreProvider::failureText("whatever") == "Couldn’t install");
 
