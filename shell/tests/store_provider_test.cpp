@@ -2,6 +2,7 @@
 // an install from its first moment to the menu, its failures, and what the preview tells.
 #include "i18n/i18n_service.h"
 #include "launcher/store_provider.h"
+#include "shell/live_activity/island_queue.h"
 #include "shell/live_activity/store_install_face.h"
 #include "tests/test_check.h"
 #include "util/string_utils.h"
@@ -310,9 +311,23 @@ namespace {
     face = storeInstallFace(f.provider->installing().value(), false);
     TEST_CHECK(face.placeTitle == "Krita" && face.placeSubtitle == "62%" && face.progress == 0.62F);
     TEST_CHECK(face.appId == "dev.andromeda.AppStore");
+    // A bar without live places holds it in the island for the whole install: messages must get past it.
+    const bool compact = activityRestsCompact(
+        face.since.has_value(), face.compact == LiveActivity::Compact::Call, false, face.compact == LiveActivity::Compact::Status
+    );
+    TEST_CHECK(!activityHidesBanner(true, compact, false, false));
     // Someone else sees the screen: no app is named.
     face = storeInstallFace(f.provider->installing().value(), true);
     TEST_CHECK(face.title == "Installing 1 app" && face.placeTitle == "Installing");
+
+    // A package of the distribution can be taken back while it waits, not once it runs.
+    TEST_CHECK(f.provider->installing()->stops);
+    StoreJob package{.number = 5, .kind = "install", .app = "htop", .state = "waiting", .source = "system"};
+    f.store->setJobs({package});
+    TEST_CHECK(f.provider->installing()->stops);
+    package.state = "running";
+    f.store->setJobs({package});
+    TEST_CHECK(!f.provider->installing()->stops);
 
     // The store's window asked for two more, and an update is no install.
     const StoreJob gimp{.number = 2, .kind = "install", .app = "org.gimp.GIMP", .state = "waiting"};
@@ -329,7 +344,7 @@ namespace {
     TEST_CHECK(f.store->cancelled == std::vector<std::uint32_t>{1});
     krita.state = "cancelled";
     f.store->setJobs({krita});
-    TEST_CHECK(!f.provider->installing().has_value() && f.progress == 4);
+    TEST_CHECK(!f.provider->installing().has_value() && f.progress == 6);
   }
 
   void testPreview() {

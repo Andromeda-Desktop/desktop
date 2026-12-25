@@ -21,6 +21,8 @@
       .subtitle = percent.empty() ? i18n::tr("launcher.store.waiting") : i18n::tr("live-activity.place-percent", "percent", percent),
       .placeTitle = named ? now.name : i18n::tr("live-activity.place-installing"),
       .progress = now.progress,
+      // At rest it is a glyph beside the clock, so a message, a low battery or an alarm still shows.
+      .compact = LiveActivity::Compact::Status,
       .appId = "dev.andromeda.AppStore",
   };
   face.placeSubtitle = now.count > 1 && !percent.empty()

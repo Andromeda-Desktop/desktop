@@ -462,6 +462,7 @@ std::optional<StoreProvider::Installing> StoreProvider::installing() const {
     const bool runs = j.state == "running";
     if (now.count++ == 0 || (runs && !begun)) {
       now.id = j.app;
+      now.stops = !runs || j.source != "system";
     }
     begun = begun || runs;
     if (runs && j.bytesTotal > 0) {

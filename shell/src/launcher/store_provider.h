@@ -54,6 +54,8 @@ public:
     int count = 0;
     // 0..1 over all of them; nothing while none has started.
     std::optional<float> progress;
+    // cancel() can stop it: a package of the distribution goes on to its end once it runs.
+    bool stops = true;
   };
 
   StoreProvider(std::unique_ptr<StoreService> store, Hooks hooks);

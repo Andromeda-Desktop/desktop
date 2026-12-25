@@ -443,7 +443,7 @@ void Application::syncLiveActivity() {
   }
   if (const auto installing = m_storeProvider != nullptr ? m_storeProvider->installing() : std::nullopt; installing.has_value()) {
     LiveActivity activity = storeInstallFace(*installing, watched);
-    if (installing->count == 1) {
+    if (installing->count == 1 && installing->stops) {
       activity.actionGlyph = "close";
       activity.action = [this, id = installing->id] { m_storeProvider->cancel(id); };
     }
