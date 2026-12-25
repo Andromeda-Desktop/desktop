@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "andromeda-ptyd-proto",
  "libc",
+ "lz4_flex",
  "rustix",
  "tempfile",
 ]
@@ -109,6 +110,12 @@ name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+
+[[package]]
+name = "lz4_flex"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f56455fff36934a9500d69062aec1c77037179b6f0669e4d5d6b72b84722d6a3"
 
 [[package]]
 name = "memchr"

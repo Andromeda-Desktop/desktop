@@ -42,6 +42,9 @@ pub struct Config {
     pub relaunch_delay: Duration,
     /// Ask the attached client for a snapshot when the unsnapshotted tail reaches this size.
     pub snapshot_at: usize,
+    /// A session this long without output gives memory back: its window is asked for a snapshot in place of a tail of
+    /// REST_TAIL or more, and the snapshot is packed.
+    pub rest: Duration,
     /// Stop reading a pty while its tail is this large: the child blocks, and no output is lost.
     /// An attached session never blocks: its tail is cut back to this size each time it passes 1.25 times it.
     pub tail_cap: usize,
@@ -64,6 +67,7 @@ impl Default for Config {
             launch: None,
             relaunch_delay: Duration::from_secs(1),
             snapshot_at: 4 << 20,
+            rest: Duration::from_secs(10),
             tail_cap: 8 << 20,
             client_queue_cap: 1 << 20,
             idle_exit: Some(Duration::from_secs(30)),
@@ -74,6 +78,8 @@ impl Default for Config {
 }
 
 const READ_CHUNK: usize = 64 << 10;
+/// A smaller tail stays: a snapshot costs the window an encode of its whole history.
+const REST_TAIL: usize = 256 << 10;
 /// A rest aims to gather this much output; well under the 4 KiB tty buffer, so the writer does not block.
 const COALESCE_TARGET: usize = 1 << 10;
 /// A shorter rest saves less than the poll round it costs.
@@ -145,7 +151,7 @@ struct Session {
     /// Set when the child is reaped.
     cause: ExitCause,
     owner: Owner,
-    snapshot: Vec<u8>,
+    snapshot: Snapshot,
     snapshot_offset: u64,
     /// Output from `snapshot_offset` on.
     tail: Vec<u8>,
@@ -252,6 +258,35 @@ enum ReadPace {
     After(Instant),
 }
 
+/// The screen state a client sent. A resting session's is packed: cells of plain text shrink 5 to 20 times.
+enum Snapshot {
+    Plain(Vec<u8>),
+    Packed(Vec<u8>),
+}
+
+impl Default for Snapshot {
+    fn default() -> Self {
+        Snapshot::Plain(Vec::new())
+    }
+}
+
+impl Snapshot {
+    fn bytes(&self) -> Vec<u8> {
+        match self {
+            Snapshot::Plain(blob) => blob.clone(),
+            Snapshot::Packed(packed) => {
+                lz4_flex::block::decompress_size_prepended(packed).expect("pack() made it")
+            }
+        }
+    }
+
+    fn pack(&mut self) {
+        if let Snapshot::Plain(blob) = self {
+            *self = Snapshot::Packed(lz4_flex::block::compress_prepend_size(blob));
+        }
+    }
+}
+
 impl Session {
     fn read_offset(&self) -> u64 {
         self.snapshot_offset + self.tail.len() as u64
@@ -303,9 +338,22 @@ impl Session {
             return;
         }
         self.tail.drain(..(offset - self.snapshot_offset) as usize);
-        self.snapshot = blob;
+        // The output up to a snapshot is MiBs; an idle session would keep that much for good.
+        self.tail.shrink_to(READ_CHUNK);
+        self.snapshot = Snapshot::Plain(blob);
         self.snapshot_offset = offset;
         self.trim_sizes();
+    }
+
+    /// When the session has rested long enough to give memory back; None while it has nothing to give.
+    fn rest_at(&self, config: &Config) -> Option<Instant> {
+        let plain = matches!(&self.snapshot, Snapshot::Plain(blob) if !blob.is_empty());
+        (plain || self.wants_rest_snapshot()).then(|| self.last_read + config.rest)
+    }
+
+    /// Asked once for a tail: a window that cannot encode a snapshot does not answer.
+    fn wants_rest_snapshot(&self) -> bool {
+        matches!(self.owner, Owner::Attached(_)) && self.tail.len() >= REST_TAIL && self.want_sent_at < self.read_offset()
     }
 
     /// Drops the size changes the snapshot covers.
@@ -800,6 +848,7 @@ impl Holder {
                     s.find_scope(now);
                 }
             }
+            self.rest_sessions(now);
             self.publish_due(now);
             self.send_frames(now);
             let frames_at =
@@ -833,7 +882,8 @@ impl Holder {
                 StatusPublish::Quiet => None,
             };
             let scope_at = self.sessions.values().filter_map(Session::scope_due).min();
-            let deadline = [self.relaunch_at, idle_deadline, kill_at, read_at, fg_at, frames_at, status_at, scope_at]
+            let rest_at = self.sessions.values().filter_map(|s| s.rest_at(&self.config)).min();
+            let deadline = [self.relaunch_at, idle_deadline, kill_at, read_at, fg_at, frames_at, status_at, scope_at, rest_at]
                 .into_iter()
                 .flatten()
                 .min();
@@ -1480,7 +1530,7 @@ impl Holder {
         }
         s.on_hangup();
         s.tail = Vec::new();
-        s.snapshot = Vec::new();
+        s.snapshot = Snapshot::default();
         self.drop_if_done(id);
     }
 
@@ -1610,7 +1660,7 @@ impl Holder {
                 }),
                 cause: ExitCause::Normal,
                 owner: Owner::Orphaned,
-                snapshot: Vec::new(),
+                snapshot: Snapshot::default(),
                 snapshot_offset: 0,
                 plain_to: 0,
                 tail: Vec::new(),
@@ -1660,7 +1710,7 @@ impl Holder {
         let attached = HolderMsg::Attached {
             id,
             offset: s.snapshot_offset,
-            snapshot: s.snapshot.clone(),
+            snapshot: s.snapshot.bytes(),
             tail: s.tail.clone(),
         };
         let exited = match s.life {
@@ -1691,7 +1741,7 @@ impl Holder {
             return false;
         };
         let resizes = s.sizes.iter().map(|&(at, size)| ((at - s.snapshot_offset) as usize, size)).collect();
-        let start = || Worker::start(s.snapshot.clone(), s.base_size, s.tail.clone(), s.snapshot_offset, resizes);
+        let start = || Worker::start(s.snapshot.bytes(), s.base_size, s.tail.clone(), s.snapshot_offset, resizes);
         if s.share.view(client, start) == Viewed::NoEngine {
             self.send(client, &HolderMsg::ViewFailed { id }, None);
             return false;
@@ -1819,6 +1869,27 @@ impl Holder {
             self.end_viewers(id, *status);
         }
         self.sessions.remove(&id);
+    }
+
+    /// Sessions that rest: a snapshot that comes for one is packed on the next pass.
+    fn rest_sessions(&mut self, now: Instant) {
+        let mut wanted = Vec::new();
+        for (&id, s) in &mut self.sessions {
+            if s.rest_at(&self.config).is_none_or(|at| at > now) {
+                continue;
+            }
+            if let Owner::Attached(client) = s.owner
+                && s.wants_rest_snapshot()
+            {
+                s.want_sent_at = s.read_offset();
+                wanted.push((client, id));
+            } else {
+                s.snapshot.pack();
+            }
+        }
+        for (client, id) in wanted {
+            self.send(client, &HolderMsg::WantSnapshot { id }, None);
+        }
     }
 
     fn maybe_want_snapshot(&mut self, id: SessionId) {
@@ -1965,7 +2036,7 @@ impl Holder {
                 }
                 if s.share.engine_ref().is_some_and(Worker::full) {
                     let resizes = s.sizes.iter().map(|&(at, size)| ((at - s.snapshot_offset) as usize, size)).collect();
-                    match Worker::start(s.snapshot.clone(), s.base_size, s.tail.clone(), s.snapshot_offset, resizes) {
+                    match Worker::start(s.snapshot.bytes(), s.base_size, s.tail.clone(), s.snapshot_offset, resizes) {
                         Some(w) => {
                             s.share.replace_engine(w);
                             s.resend_engine_work();
@@ -1992,7 +2063,7 @@ impl Holder {
                     s.tail.drain(..cut);
                     s.snapshot_offset += cut as u64;
                     s.trim_sizes();
-                    s.snapshot = Vec::new();
+                    s.snapshot = Snapshot::default();
                 }
                 if let Owner::Attached(client) = s.owner {
                     self.send(
