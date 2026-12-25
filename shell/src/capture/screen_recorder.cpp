@@ -31,6 +31,8 @@ namespace {
   constexpr Time kEndTimeout = 5s;
   // The same while the shell quits, which cannot wait long.
   constexpr Time kQuitTimeout = 1s;
+  // Bounded wait for background teardowns after quitting starts.
+  constexpr Time kQuitTeardownTimeout = 500ms;
   // The portal answers in moments, also when the bus has to start it. This ends one that hangs.
   constexpr Time kStartTimeout = 15s;
 
@@ -149,9 +151,23 @@ ScreenRecorder::~ScreenRecorder() {
   while (!m_state.finishing.empty() && now() < end) {
     std::vector<pollfd> fds;
     doAddPollFds(fds);
-    poll(fds.data(), fds.size(), 20);
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(end - now()).count();
+    poll(fds.data(), fds.size(), static_cast<int>(std::clamp<std::int64_t>(left, 1, 20)));
     dispatch(fds, 0);
   }
+  for (auto& [id, work] : m_work) {
+    if (work.pipeline != nullptr) {
+      m_tearingDown.push_back(work.pipeline->drop());
+    }
+  }
+  m_work.clear();
+  const Time teardownEnd = std::max(end, now() + kQuitTeardownTimeout);
+  for (std::future<void>& done : m_tearingDown) {
+    if (done.valid()) {
+      (void)done.wait_until(std::chrono::steady_clock::time_point(teardownEnd));
+    }
+  }
+  m_tearingDown.clear();
 }
 
 // ---- what the user does
@@ -425,15 +441,23 @@ void ScreenRecorder::run(const recording::EndFile& effect) {
   }
 }
 
-void ScreenRecorder::run(const recording::DropPipeline& effect) {
-  auto work = m_work.extract(effect.id);
-  if (work.empty() || work.mapped().pipeline == nullptr || effect.keepFile) {
+void ScreenRecorder::dropPipeline(Id id, bool keepFile) {
+  auto work = m_work.extract(id);
+  if (work.empty() || work.mapped().pipeline == nullptr) {
     return;
   }
-  const std::string file = work.mapped().pipeline->file();
+  std::function<void()> after;
+  if (!keepFile) {
+    after = [file = work.mapped().pipeline->file()] {
+      std::error_code ec;
+      std::filesystem::remove(file, ec);
+    };
+  }
+  m_tearingDown.push_back(work.mapped().pipeline->drop(std::move(after)));
   work.mapped().pipeline.reset();
-  removeFile(file);
 }
+
+void ScreenRecorder::run(const recording::DropPipeline& effect) { dropPipeline(effect.id, effect.keepFile); }
 
 void ScreenRecorder::run(const recording::OfferTrim& effect) {
   if (!m_trim || !m_trim(effect.file, effect.length)) {
@@ -500,7 +524,7 @@ void ScreenRecorder::run(const recording::TellUser& effect) {
         kLog.warn("{} pictures were left out: the encoder was late", done->droppedPictures());
       }
     }
-    m_work.erase(saved->id);
+    dropPipeline(saved->id, true);
     if (!saved->reason.empty()) {
       kLog.warn("the recording ended early: {}", saved->reason);
     }
@@ -516,7 +540,7 @@ void ScreenRecorder::run(const recording::TellUser& effect) {
     return;
   }
   const auto& failed = std::get<recording::Failed>(effect.outcome);
-  m_work.erase(failed.id);
+  dropPipeline(failed.id, true);
   // Without a reason it was cancelled.
   if (!failed.reason.empty()) {
     kLog.warn("recording failed: {}", failed.reason);
@@ -599,6 +623,9 @@ void ScreenRecorder::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*
   for (const recording::Event& event : events) {
     handle(event);
   }
+  std::erase_if(m_tearingDown, [](const std::future<void>& done) {
+    return !done.valid() || done.wait_for(0s) == std::future_status::ready;
+  });
   checkDisk(time);
 }
 

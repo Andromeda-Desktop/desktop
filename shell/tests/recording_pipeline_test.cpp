@@ -6,16 +6,21 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <memory>
+#include <mutex>
 #include <numbers>
 #include <poll.h>
 #include <print>
+#include <random>
 #include <sstream>
 #include <string>
 #include <sys/resource.h>
@@ -171,6 +176,188 @@ namespace {
 
   void close(double value, double wanted, double most, const std::string& what) {
     check(std::abs(value - wanted) <= most, std::format("{}: {:.3f}, not {:.3f}", what, value, wanted));
+  }
+
+  double msSince(Time from) { return std::chrono::duration<double, std::milli>(now() - from).count(); }
+
+  template <class Fn> double timedMs(const std::string& label, Fn&& fn, double maxMs = 50.0) {
+    const Time t0 = now();
+    fn();
+    const double ms = msSince(t0);
+    std::println("  time {}: {:.2f} ms", label, ms);
+    check(ms <= maxMs, std::format("{} took {:.2f} ms (limit {:.0f} ms)", label, ms, maxMs));
+    return ms;
+  }
+
+  // ---- gate element ----------------------------------------------------------------------------------------------
+
+  struct GateState {
+    explicit GateState(bool hold) : block(hold) {}
+
+    bool block = false;
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool entered = false;
+    bool released = false;
+    bool fail = false;
+    bool emitError = false;
+    GstElement* element = nullptr;
+
+    bool isEntered() {
+      const std::scoped_lock lock(mutex);
+      return entered;
+    }
+
+    bool waitEntered(Time most = 5s) {
+      std::unique_lock lock(mutex);
+      return cv.wait_for(lock, most, [this] { return entered; });
+    }
+
+    void release(bool shouldFail = false, bool withError = false) {
+      {
+        const std::scoped_lock lock(mutex);
+        fail = shouldFail;
+        emitError = withError;
+        released = true;
+      }
+      cv.notify_all();
+    }
+
+    void postErrorNow(const char* message) {
+      GstElement* target = nullptr;
+      {
+        const std::scoped_lock lock(mutex);
+        if (element != nullptr) {
+          target = static_cast<GstElement*>(gstreamer().gst_object_ref(element));
+        }
+      }
+      if (target == nullptr) {
+        return;
+      }
+      GError* err = g_error_new_literal(g_quark_from_static_string("test-gate"), 1, message);
+      gstreamer().gst_element_post_message(target, gstreamer().gst_message_new_error(GST_OBJECT_CAST(target), err, ""));
+      g_error_free(err);
+      gstreamer().gst_object_unref(target);
+    }
+  };
+
+  struct GateBin {
+    GstBin parent;
+  };
+  struct GateBinClass {
+    GstBinClass parentClass;
+  };
+
+  GObjectClass* g_gateParentObjectClass = nullptr;
+  GstElementClass* g_gateParentElementClass = nullptr;
+
+  GQuark gateQuark() {
+    static const GQuark q = g_quark_from_static_string("andromeda-test-gate-state");
+    return q;
+  }
+
+  std::shared_ptr<GateState> gateStateOf(GstElement* element) {
+    auto* ptr = static_cast<std::shared_ptr<GateState>*>(g_object_get_qdata(G_OBJECT(element), gateQuark()));
+    return ptr != nullptr ? *ptr : nullptr;
+  }
+
+  void gateDispose(GObject* object) {
+    if (auto state = gateStateOf(GST_ELEMENT_CAST(object))) {
+      const std::scoped_lock lock(state->mutex);
+      if (state->element == GST_ELEMENT_CAST(object)) {
+        state->element = nullptr;
+      }
+    }
+    g_gateParentObjectClass->dispose(object);
+  }
+
+  GstStateChangeReturn gateChangeState(GstElement* element, GstStateChange transition) {
+    if (transition == GST_STATE_CHANGE_READY_TO_PAUSED) {
+      if (auto state = gateStateOf(element)) {
+        bool shouldFail = false;
+        bool shouldError = false;
+        {
+          std::unique_lock lock(state->mutex);
+          state->entered = true;
+          state->cv.notify_all();
+          if (state->block) {
+            state->cv.wait(lock, [&] { return state->released; });
+          }
+          shouldFail = state->fail;
+          shouldError = state->emitError;
+        }
+        if (shouldError) {
+          GError* err = g_error_new_literal(g_quark_from_static_string("test-gate"), 1, "test gate failed");
+          gstreamer().gst_element_post_message(
+              element, gstreamer().gst_message_new_error(GST_OBJECT_CAST(element), err, "")
+          );
+          g_error_free(err);
+        }
+        if (shouldFail) {
+          return GST_STATE_CHANGE_FAILURE;
+        }
+      }
+    }
+    return g_gateParentElementClass->change_state(element, transition);
+  }
+
+  void gateClassInit(gpointer klass, gpointer /*data*/) {
+    auto* objectClass = G_OBJECT_CLASS(klass);
+    auto* elementClass = GST_ELEMENT_CLASS(klass);
+    g_gateParentObjectClass = G_OBJECT_CLASS(g_type_class_peek_parent(klass));
+    g_gateParentElementClass = GST_ELEMENT_CLASS(g_type_class_peek_parent(klass));
+    objectClass->dispose = gateDispose;
+    elementClass->change_state = gateChangeState;
+    gstreamer().gst_element_class_set_static_metadata(
+        elementClass, "Test Gate", "Generic/Bin", "Blocks READY_TO_PAUSED until released", "test"
+    );
+  }
+
+  GType gateBinType() {
+    static const GType type = [] {
+      const GTypeInfo info{
+          .class_size = sizeof(GateBinClass),
+          .base_init = nullptr,
+          .base_finalize = nullptr,
+          .class_init = gateClassInit,
+          .class_finalize = nullptr,
+          .class_data = nullptr,
+          .instance_size = sizeof(GateBin),
+          .n_preallocs = 0,
+          .instance_init = nullptr,
+          .value_table = nullptr,
+      };
+      return g_type_register_static(gstreamer().gst_bin_get_type(), "AndromedaTestGateBin", &info, GTypeFlags(0));
+    }();
+    return type;
+  }
+
+  void attachGate(GstElement* gate, GstElement* inner, const std::shared_ptr<GateState>& state) {
+    {
+      const std::scoped_lock lock(state->mutex);
+      state->element = gate;
+    }
+    g_object_set_qdata_full(
+        G_OBJECT(gate), gateQuark(), new std::shared_ptr<GateState>(state),
+        [](gpointer p) { delete static_cast<std::shared_ptr<GateState>*>(p); }
+    );
+    gstreamer().gst_bin_add(GST_BIN_CAST(gate), inner);
+    GstPad* innerSrc = gstreamer().gst_element_get_static_pad(inner, "src");
+    GstPad* ghost = gstreamer().gst_ghost_pad_new("src", innerSrc);
+    gstreamer().gst_object_unref(innerSrc);
+    gstreamer().gst_element_add_pad(gate, ghost);
+  }
+
+  GstElement* makeAudioGate(bool isMicrophone, const std::shared_ptr<GateState>& state) {
+    GstElement* gate = GST_ELEMENT_CAST(g_object_new(gateBinType(), nullptr));
+    GstElement* src = gstreamer().gst_element_factory_make("audiotestsrc", nullptr);
+    g_object_set(src, "is-live", TRUE, "freq", isMicrophone ? 3000.0 : 440.0, "volume", 0.3, nullptr);
+    attachGate(gate, src, state);
+    return gate;
+  }
+
+  void registerGateFactory() {
+    gstreamer().gst_element_register(nullptr, "testgate", GST_RANK_NONE, gateBinType());
   }
 
   // ---- cases -----------------------------------------------------------------------------------------------------
@@ -392,6 +579,397 @@ namespace {
     check(size == "202,100\n", "an area at twice the pixels: " + size);
   }
 
+  void hangingSound(const std::string& file) {
+    auto micGate = std::make_shared<GateState>(true);
+    auto compGate = std::make_shared<GateState>(false);
+    RecordingPipeline::Setup s = setup(file, "30/1");
+    s.soundSource = [micGate, compGate](bool isMicrophone) {
+      return makeAudioGate(isMicrophone, isMicrophone ? micGate : compGate);
+    };
+    RecordingPipeline pipeline(std::move(s));
+    const Time start = begin(pipeline);
+    timedMs("hanging sound setSound", [&] { pipeline.setSound({.microphone = true, .computer = true}); });
+    check(micGate->waitEntered(), "microphone gate entered READY->PAUSED");
+    run(pipeline, start + 1500ms);
+    const Time endStart = now();
+    timedMs("hanging sound endFile", [&] { pipeline.endFile(start + 1500ms); });
+    const auto ended = waitFor<FileEnded>(pipeline, 5s);
+    const double endWaitMs = msSince(endStart);
+    std::println("  time hanging sound FileEnded: {:.2f} ms", endWaitMs);
+    check(ended.has_value(), "the file ends while microphone hangs");
+    close(lengthOf(file, "v"), 1.5, 0.1, "the length of the pictures");
+    close(lengthOf(file, "a"), 1.5, 0.15, "the length of the sound");
+    check(errors(file).empty(), "it plays without an error: " + errors(file));
+    const auto sound = samples(file);
+    check(tone(sound, 0.5, 1.3, 440.0) > 0.1, "the computer tone went on");
+    check(tone(sound, 0.5, 1.3, 3000.0) < 0.01, "the hanging microphone stayed silent");
+    micGate->release(true, true);
+    auto done = pipeline.drop();
+    check(done.wait_for(5s) == std::future_status::ready, "drop completes after release");
+  }
+
+  void switchWhileHanging(const std::string& file) {
+    for (const bool failOld : {false, true}) {
+      auto gate1 = std::make_shared<GateState>(true);
+      auto gate2 = std::make_shared<GateState>(false);
+      std::atomic<int> micCalls = 0;
+      RecordingPipeline::Setup s = setup(file, "30/1");
+      s.soundSource = [gate1, gate2, &micCalls](bool isMicrophone) {
+        if (!isMicrophone) {
+          return makeAudioGate(false, gate2);
+        }
+        return makeAudioGate(true, micCalls++ == 0 ? gate1 : gate2);
+      };
+      RecordingPipeline pipeline(std::move(s));
+      const Time start = begin(pipeline);
+      timedMs("switch setSound(on) hanging", [&] { pipeline.setSound({.microphone = true, .computer = false}); });
+      check(gate1->waitEntered(), "first microphone gate entered");
+      timedMs("switch setSound(off) while hanging", [&] { pipeline.setSound({}); });
+      timedMs("switch setSound(on) new bin", [&] { pipeline.setSound({.microphone = true, .computer = false}); });
+      run(pipeline, start + 1s);
+      gate1->release(failOld, failOld);
+      run(pipeline, start + 1800ms);
+      timedMs("switch endFile", [&] { pipeline.endFile(start + 1800ms); });
+      check(waitFor<FileEnded>(pipeline, 5s).has_value(), "the file ends after switch");
+      check(errors(file).empty(), "it plays without an error: " + errors(file));
+      const auto sound = samples(file);
+      check(tone(sound, 0.6, 1.5, 3000.0) > 0.1, "the replacement microphone tone plays");
+      check(pipeline.drop().wait_for(5s) == std::future_status::ready, "drop completes");
+    }
+  }
+
+  void releaseAfterEnd(const std::string& file) {
+    auto micGate = std::make_shared<GateState>(true);
+    auto compGate = std::make_shared<GateState>(true);
+    RecordingPipeline::Setup s = setup(file, "30/1");
+    s.soundSource = [micGate, compGate](bool isMicrophone) {
+      return makeAudioGate(isMicrophone, isMicrophone ? micGate : compGate);
+    };
+    RecordingPipeline pipeline(std::move(s));
+    const Time start = begin(pipeline);
+    timedMs("releaseAfterEnd setSound", [&] { pipeline.setSound({.microphone = true, .computer = true}); });
+    check(micGate->waitEntered() && compGate->waitEntered(), "both gates entered");
+    timedMs("releaseAfterEnd switch mic off", [&] { pipeline.setSound({.microphone = false, .computer = true}); });
+    run(pipeline, start + 400ms);
+    timedMs("releaseAfterEnd endFile", [&] { pipeline.endFile(start + 400ms); });
+    check(waitFor<FileEnded>(pipeline, 5s).has_value(), "file ends while both gates still hang");
+    micGate->release(false, false);
+    compGate->release(true, true);
+    run(pipeline, now() + 200ms);
+    check(pipeline.drop().wait_for(5s) == std::future_status::ready, "drop completes after late releases");
+  }
+
+  void dropWhileHanging(const std::string& file) {
+    for (const bool failOnRelease : {false, true}) {
+      std::filesystem::remove(file);
+      auto micGate = std::make_shared<GateState>(true);
+      RecordingPipeline::Setup s = setup(file, "30/1");
+      s.soundSource = [micGate](bool isMicrophone) { return makeAudioGate(isMicrophone, micGate); };
+      RecordingPipeline pipeline(std::move(s));
+      const Time start = begin(pipeline);
+      run(pipeline, start + 200ms);
+      timedMs("dropWhileHanging setSound", [&] { pipeline.setSound({.microphone = true, .computer = false}); });
+      check(micGate->waitEntered(), "microphone gate entered before drop");
+      check(std::filesystem::exists(file), "file exists before drop");
+      std::atomic<bool> afterRan = false;
+      std::future<void> dropped;
+      timedMs("dropWhileHanging drop", [&] {
+        dropped = pipeline.drop([file, &afterRan] {
+          afterRan = true;
+          std::error_code ec;
+          std::filesystem::remove(file, ec);
+        });
+      });
+      check(dropped.wait_for(0s) != std::future_status::ready, "teardown waits for hanging bin");
+      check(!afterRan.load() && std::filesystem::exists(file), "file remains until teardown ends");
+      micGate->release(failOnRelease, failOnRelease);
+      check(dropped.wait_for(5s) == std::future_status::ready, "teardown finishes after release");
+      check(afterRan.load() && !std::filesystem::exists(file), "file removed after teardown");
+    }
+  }
+
+  void hangingPicture(const std::string& file) {
+    registerGateFactory();
+    for (const bool failOnRelease : {false, true}) {
+      std::filesystem::remove(file);
+      auto picGate = std::make_shared<GateState>(true);
+      RecordingPipeline::Setup s = setup(file, "30/1");
+      s.source = [picGate](const RecordingPipeline::Make& make) {
+        GstElement* gate = make("testgate");
+        GstElement* src = gstreamer().gst_element_factory_make("videotestsrc", nullptr);
+        gstreamer().gst_util_set_object_arg(G_OBJECT(src), "pattern", "ball");
+        g_object_set(src, "is-live", TRUE, nullptr);
+        attachGate(gate, src, picGate);
+        GstElement* filter = make("capsfilter");
+        gstreamer().gst_util_set_object_arg(G_OBJECT(filter), "caps", "video/x-raw,width=320,height=180,framerate=30/1");
+        return std::vector<GstElement*>{gate, filter};
+      };
+      RecordingPipeline pipeline(std::move(s));
+      std::string err;
+      timedMs("hangingPicture start", [&] { err = pipeline.start(); });
+      check(err.empty(), "start returns empty: " + err);
+      check(picGate->waitEntered(), "picture gate entered READY->PAUSED");
+      if (failOnRelease) {
+        picGate->release(true, true);
+        check(waitFor<PipelineBroke>(pipeline, 5s).has_value(), "failed picture start reports PipelineBroke");
+        check(pipeline.drop().wait_for(5s) == std::future_status::ready, "drop completes after failure");
+        continue;
+      }
+      timedMs("hangingPicture setSound", [&] { pipeline.setSound({.microphone = true, .computer = true}); });
+      timedMs("hangingPicture pause", [&] { pipeline.pause(now()); });
+      timedMs("hangingPicture resume", [&] { pipeline.resume(now()); });
+      timedMs("hangingPicture endFile", [&] { pipeline.endFile(now()); });
+      timedMs("hangingPicture dispatch", [&] {
+        for (const Event& event : pipeline.dispatch()) {
+          check(!std::holds_alternative<Started>(event), "no Started while picture source hangs");
+        }
+      });
+      std::atomic<bool> afterRan = false;
+      std::future<void> dropped;
+      timedMs("hangingPicture drop", [&] { dropped = pipeline.drop([&afterRan] { afterRan = true; }); });
+      check(!afterRan.load(), "after does not run before picture gate release");
+      picGate->release(false, false);
+      check(dropped.wait_for(5s) == std::future_status::ready, "teardown finishes after picture release");
+      check(afterRan.load(), "after ran after teardown");
+    }
+  }
+
+  void randomOrders(const std::string& file) {
+    registerGateFactory();
+    double maxStart = 0.0;
+    double maxSound = 0.0;
+    double maxPause = 0.0;
+    double maxResume = 0.0;
+    double maxEnd = 0.0;
+    double maxDispatch = 0.0;
+    double maxDrop = 0.0;
+
+    for (unsigned seed = 0; seed < 12; ++seed) {
+      std::mt19937 rng(seed);
+      const std::string path = file + "." + std::to_string(seed) + ".mp4";
+      std::filesystem::remove(path);
+
+      struct PendingGate {
+        std::shared_ptr<GateState> state;
+        bool isMic = false;
+        bool isPic = false;
+        bool active = true;
+        bool failOnRelease = false;
+        bool errorOnRelease = false;
+        bool lostSeen = false;
+        bool released = false;
+      };
+
+      std::mutex gatesMutex;
+      std::vector<std::shared_ptr<PendingGate>> gates;
+      auto picGate = std::make_shared<GateState>((rng() % 3U) == 0U);
+      const bool picFail = picGate->block && (rng() % 2U) == 0U;
+      gates.push_back(
+          std::make_shared<PendingGate>(PendingGate{
+              .state = picGate, .isMic = false, .isPic = true, .failOnRelease = picFail, .errorOnRelease = picFail
+          })
+      );
+
+      std::shared_ptr<PendingGate> activeMic;
+      std::shared_ptr<PendingGate> activeComp;
+      bool started = false;
+      bool endCalled = false;
+      bool ended = false;
+      bool dropped = false;
+      bool broke = false;
+      std::atomic<bool> afterRan = false;
+      std::future<void> dropFuture;
+
+      RecordingPipeline::Setup s = setup(path, "30/1");
+      s.source = [picGate](const RecordingPipeline::Make& make) {
+        GstElement* gate = make("testgate");
+        GstElement* src = gstreamer().gst_element_factory_make("videotestsrc", nullptr);
+        gstreamer().gst_util_set_object_arg(G_OBJECT(src), "pattern", "ball");
+        g_object_set(src, "is-live", TRUE, nullptr);
+        attachGate(gate, src, picGate);
+        GstElement* filter = make("capsfilter");
+        gstreamer().gst_util_set_object_arg(G_OBJECT(filter), "caps", "video/x-raw,width=160,height=90,framerate=30/1");
+        return std::vector<GstElement*>{gate, filter};
+      };
+      s.soundSource = [&](bool isMicrophone) {
+        const unsigned mode = rng() % 4U;
+        auto state = std::make_shared<GateState>(mode != 0U);
+        auto entry = std::make_shared<PendingGate>(PendingGate{
+            .state = state,
+            .isMic = isMicrophone,
+            .isPic = false,
+            .active = true,
+            .failOnRelease = mode >= 2U,
+            .errorOnRelease = mode == 3U,
+        });
+        {
+          const std::scoped_lock lock(gatesMutex);
+          gates.push_back(entry);
+          if (isMicrophone) {
+            activeMic = entry;
+          } else {
+            activeComp = entry;
+          }
+        }
+        return makeAudioGate(isMicrophone, state);
+      };
+
+      RecordingPipeline pipeline(std::move(s));
+      const auto measure = [&](double& maxSlot, const char* what, auto&& fn) {
+        const Time t0 = now();
+        fn();
+        const double ms = msSince(t0);
+        maxSlot = std::max(maxSlot, ms);
+        check(ms <= 50.0, std::format("seed {} {} took {:.2f} ms", seed, what, ms));
+      };
+
+      const auto drain = [&] {
+        std::vector<Event> events;
+        measure(maxDispatch, "dispatch", [&] { events = pipeline.dispatch(); });
+        for (const Event& event : events) {
+          if (std::holds_alternative<Started>(event)) {
+            started = true;
+          } else if (std::holds_alternative<FileEnded>(event)) {
+            ended = true;
+          } else if (std::holds_alternative<PipelineBroke>(event)) {
+            broke = true;
+            if (!picFail) {
+              check(false, std::format("seed {} unexpected PipelineBroke: {}", seed, std::get<PipelineBroke>(event).reason));
+            }
+          } else if (const auto* lost = std::get_if<SoundLost>(&event)) {
+            check(!endCalled, std::format("seed {} SoundLost after endFile", seed));
+            auto& active = lost->sound.microphone ? activeMic : activeComp;
+            check(active != nullptr && active->active, std::format("seed {} late SoundLost for retired source", seed));
+            if (active != nullptr) {
+              check(!active->lostSeen, std::format("seed {} duplicate SoundLost", seed));
+              active->lostSeen = true;
+              active->active = false;
+            }
+          }
+        }
+      };
+
+      std::string err;
+      measure(maxStart, "start", [&] { err = pipeline.start(); });
+      check(err.empty(), std::format("seed {} start error: {}", seed, err));
+      if (!picGate->block) {
+        const auto sEvent = waitFor<Started>(pipeline, 5s);
+        check(sEvent.has_value(), std::format("seed {} started", seed));
+        started = sEvent.has_value();
+      } else {
+        check(picGate->waitEntered(), std::format("seed {} pic gate entered", seed));
+      }
+
+      Sound sound{};
+      for (int step = 0; step < 20 && !dropped; ++step) {
+        switch (rng() % 7U) {
+        case 0:
+        case 1: {
+          const Sound next{.microphone = (rng() % 2U) == 0U, .computer = (rng() % 2U) == 0U};
+          if (!next.microphone && activeMic != nullptr) {
+            activeMic->active = false;
+          }
+          if (!next.computer && activeComp != nullptr) {
+            activeComp->active = false;
+          }
+          sound = next;
+          measure(maxSound, "setSound", [&] { pipeline.setSound(sound); });
+          break;
+        }
+        case 2:
+          measure(maxPause, "pause", [&] { pipeline.pause(now()); });
+          break;
+        case 3:
+          measure(maxResume, "resume", [&] { pipeline.resume(now()); });
+          break;
+        case 4: {
+          const auto it = std::ranges::find_if(gates, [](const auto& g) { return g->state->block && !g->released; });
+          if (it != gates.end()) {
+            const auto g = *it;
+            if (g->state->waitEntered(100ms)) {
+              g->released = true;
+              g->state->release(g->failOnRelease, g->errorOnRelease);
+            }
+          } else if (activeMic != nullptr && activeMic->active && activeMic->state->isEntered()) {
+            activeMic->state->postErrorNow("mid-stream mic failure");
+          }
+          break;
+        }
+        case 5:
+          if (!ended && started) {
+            endCalled = true;
+            ended = true;
+            measure(maxEnd, "endFile", [&] { pipeline.endFile(now()); });
+            check(waitFor<FileEnded>(pipeline, 5s).has_value(), std::format("seed {} FileEnded in time", seed));
+          } else if (!endCalled) {
+            endCalled = true;
+            measure(maxEnd, "endFile-starting", [&] { pipeline.endFile(now()); });
+          }
+          break;
+        default:
+          dropped = true;
+          measure(maxDrop, "drop", [&] {
+            dropFuture = pipeline.drop([path, &afterRan] {
+              afterRan = true;
+              std::error_code ec;
+              std::filesystem::remove(path, ec);
+            });
+          });
+          break;
+        }
+        if (!dropped) {
+          drain();
+        }
+      }
+
+      if (!dropped) {
+        if (!ended && started && !broke) {
+          endCalled = true;
+          ended = true;
+          measure(maxEnd, "final-endFile", [&] { pipeline.endFile(now()); });
+          check(waitFor<FileEnded>(pipeline, 5s).has_value(), std::format("seed {} final FileEnded in time", seed));
+        }
+        // Release gates only after endFile to exercise late success/failure after end.
+        for (const auto& g : gates) {
+          if (g->state->block && !g->released) {
+            g->released = true;
+            g->state->release(g->failOnRelease, g->errorOnRelease);
+          }
+        }
+        drain();
+        measure(maxDrop, "final-drop", [&] {
+          dropFuture = pipeline.drop([path, &afterRan] {
+            afterRan = true;
+            std::error_code ec;
+            std::filesystem::remove(path, ec);
+          });
+        });
+      } else {
+        const bool anyBlocked = std::ranges::any_of(gates, [](const auto& g) { return g->state->block && !g->released; });
+        if (anyBlocked) {
+          const bool stillEntered =
+              std::ranges::any_of(gates, [](const auto& g) { return g->state->block && !g->released && g->state->isEntered(); });
+          if (stillEntered) {
+            check(!afterRan.load(), std::format("seed {} after ran while gate still blocked", seed));
+          }
+        }
+        for (const auto& g : gates) {
+          if (g->state->block && !g->released) {
+            g->released = true;
+            g->state->release(g->failOnRelease, g->errorOnRelease);
+          }
+        }
+      }
+      check(dropFuture.wait_for(5s) == std::future_status::ready, std::format("seed {} teardown completed", seed));
+      check(afterRan.load() && !std::filesystem::exists(path), std::format("seed {} after removed file", seed));
+    }
+    std::println(
+        "  random max ms: start={:.2f} setSound={:.2f} pause={:.2f} resume={:.2f} endFile={:.2f} dispatch={:.2f} "
+        "drop={:.2f}",
+        maxStart, maxSound, maxPause, maxResume, maxEnd, maxDispatch, maxDrop
+    );
+  }
+
 } // namespace
 
 int main() {
@@ -424,6 +1002,12 @@ int main() {
       std::pair{"crop", &crop},
       std::pair{"gone", &gone},
       std::pair{"resized", &resized},
+      std::pair{"hanging sound", &hangingSound},
+      std::pair{"switch while hanging", &switchWhileHanging},
+      std::pair{"release after end", &releaseAfterEnd},
+      std::pair{"drop while hanging", &dropWhileHanging},
+      std::pair{"hanging picture", &hangingPicture},
+      std::pair{"random", &randomOrders},
   };
   std::vector<pid_t> children;
   for (const auto& [name, body] : cases) {
