@@ -93,7 +93,6 @@ namespace settings {
         .state = &ctx.scrollState,
         .contentScale = scale,
         .scrollbarVisible = true,
-        .scrollbarAutoHide = true,
         .viewportPaddingH = Tokens::componentWindowCardGap * scale,
         .viewportPaddingV = 0.0F,
         .width = metrics::kSidebarWidth * scale,

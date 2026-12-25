@@ -2141,7 +2141,7 @@ void PlayerWindow::updateSidebar() {
     if (!m_rail) {
       side->addChild(buildSearch(s));
     }
-    auto scroll = ui::scrollView({.contentScale = s, .scrollbarAutoHide = true, .viewportPaddingH = 0.0F, .viewportPaddingV = 0.0F,
+    auto scroll = ui::scrollView({.contentScale = s, .viewportPaddingH = 0.0F, .viewportPaddingV = 0.0F,
                                   .radius = 0.0F, .flexGrow = 1.0F});
     scroll->clearFill();
     scroll->clearBorder();
