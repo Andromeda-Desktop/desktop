@@ -69,7 +69,7 @@ CaptionsPanel::Metrics CaptionsPanel::metrics(const Shape& shape) {
   const float room = static_cast<float>(shape.outputWidth) - 2.0F * Tokens::spaceP16;
   return {
       .width = std::min(std::round(Tokens::componentCaptionsWidth * s), room),
-      .height = header + 2.0F * padY + static_cast<float>(lines) * std::round(line * s),
+      .height = header + padY * 2.0F +static_cast<float>(lines) * std::round(line * s),
       .padX = std::round(Tokens::componentCaptionsPaddingX * s),
       .padY = padY,
       .header = header,

@@ -437,6 +437,8 @@ banner_icon = 32.0
 art = 48.0
 art_radius = "= component.island_center.banner_radius - component.island_center.banner_padding"
 level_height = 4.0
+meter_height = 24.0  # the microphone's level bars
+meter_bar = 3.0
 
 [component.sheet]  # 9.3
 width = 360.0
@@ -1205,6 +1207,9 @@ avatar_to = "#ff5fa2ff"
 # Deck and Pocket at scale 1 (a unit is one letter key with its gap).
 key_radius = 8.0
 key_radius_soft = 12.0
+deck_unit = 64.0
+deck_padding = 12.0
+deck_width = 980.0   # 15 units less one gap, and the padding on both sides
 deck_radius = 24.0
 pocket_radius = 22.0
 pocket_clear_radius = 38.0

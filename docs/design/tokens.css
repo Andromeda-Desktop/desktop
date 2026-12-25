@@ -233,6 +233,8 @@
   --component-island-center-art: 48.0px;
   --component-island-center-art-radius: 12.0px;
   --component-island-center-level-height: 4.0px;
+  --component-island-center-meter-height: 24.0px;
+  --component-island-center-meter-bar: 3.0px;
   --component-sheet-width: 360.0px;
   --component-sheet-radius: 28.0px;
   --component-sheet-padding: 12.0px;
@@ -868,6 +870,9 @@
   --component-lock-avatar-to: rgba(255, 95, 162, 1.0);
   --component-osk-key-radius: 8.0px;
   --component-osk-key-radius-soft: 12.0px;
+  --component-osk-deck-unit: 64.0px;
+  --component-osk-deck-padding: 12.0px;
+  --component-osk-deck-width: 980.0px;
   --component-osk-deck-radius: 24.0px;
   --component-osk-pocket-radius: 22.0px;
   --component-osk-pocket-clear-radius: 38.0px;
