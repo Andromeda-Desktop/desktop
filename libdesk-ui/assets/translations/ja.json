@@ -150,6 +150,7 @@
     "name": "スクリーンショット",
     "options": "オプション",
     "other-folder": "設定で別のフォルダー…",
+    "page": "ページ",
     "photo": "写真",
     "pointer": "ポインター",
     "preview": {
@@ -181,6 +182,14 @@
     "shown": "表示",
     "stop-timer": "タイマーを停止、残り {seconds} 秒",
     "timer": "タイマー",
+    "whole-page": {
+      "close": "閉じる",
+      "done": "完了",
+      "full": "ページの最大長に達しました",
+      "lost": "少し戻ってスクロールしてください",
+      "scroll": "ページをスクロールしてください",
+      "title": "ページ全体"
+    },
     "window": "ウィンドウ"
   },
   "clipboard": {

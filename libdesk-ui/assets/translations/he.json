@@ -145,6 +145,7 @@
     "name": "צילום מסך",
     "options": "אפשרויות",
     "other-folder": "אחרת בהגדרות…",
+    "page": "דף",
     "photo": "תמונה",
     "pointer": "סמן",
     "preview": {
@@ -176,6 +177,14 @@
     "shown": "מוצג",
     "stop-timer": "עצור את הטיימר, נותרו {seconds} שניות",
     "timer": "טיימר",
+    "whole-page": {
+      "close": "סגור",
+      "done": "סיום",
+      "full": "הדף הגיע לאורך המרבי",
+      "lost": "גלול מעט אחורה",
+      "scroll": "גלול את הדף",
+      "title": "דף שלם"
+    },
     "window": "חלון"
   },
   "clipboard": {

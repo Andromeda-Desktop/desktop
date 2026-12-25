@@ -143,6 +143,7 @@
     "name": "Skärmbild",
     "options": "Alternativ",
     "other-folder": "Annan i Inställningar…",
+    "page": "Sida",
     "photo": "Foto",
     "pointer": "Pekare",
     "preview": {
@@ -174,6 +175,14 @@
     "shown": "Visad",
     "stop-timer": "Stoppa timern, {seconds} s kvar",
     "timer": "Timer",
+    "whole-page": {
+      "close": "Stäng",
+      "done": "Klar",
+      "full": "Sidan har nått sin maximala längd",
+      "lost": "Skrolla tillbaka lite",
+      "scroll": "Skrolla sidan",
+      "title": "Hela sidan"
+    },
     "window": "Fönster"
   },
   "clipboard": {

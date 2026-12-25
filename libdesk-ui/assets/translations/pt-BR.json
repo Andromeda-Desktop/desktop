@@ -150,6 +150,7 @@
     "name": "Captura de tela",
     "options": "Opções",
     "other-folder": "Outra nas Configurações…",
+    "page": "Página",
     "photo": "Foto",
     "pointer": "Ponteiro",
     "preview": {
@@ -181,6 +182,14 @@
     "shown": "Visível",
     "stop-timer": "Parar o temporizador, faltam {seconds} s",
     "timer": "Temporizador",
+    "whole-page": {
+      "close": "Fechar",
+      "done": "Pronto",
+      "full": "A página atingiu o comprimento máximo",
+      "lost": "Role um pouco para trás",
+      "scroll": "Role a página",
+      "title": "Página inteira"
+    },
     "window": "Janela"
   },
   "clipboard": {

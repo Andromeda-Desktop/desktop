@@ -146,6 +146,7 @@
     "name": "Képernyőfotó",
     "options": "Beállítások",
     "other-folder": "Másik a Beállításokban…",
+    "page": "Oldal",
     "photo": "Fénykép",
     "pointer": "Mutató",
     "preview": {
@@ -177,6 +178,14 @@
     "shown": "Látható",
     "stop-timer": "Időzítő leállítása, még {seconds} mp",
     "timer": "Időzítő",
+    "whole-page": {
+      "close": "Bezárás",
+      "done": "Kész",
+      "full": "Az oldal elérte a legnagyobb hosszát",
+      "lost": "Görgess vissza egy kicsit",
+      "scroll": "Görgesd az oldalt",
+      "title": "Teljes oldal"
+    },
     "window": "Ablak"
   },
   "clipboard": {

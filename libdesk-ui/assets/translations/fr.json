@@ -150,6 +150,7 @@
     "name": "Capture d'écran",
     "options": "Options",
     "other-folder": "Autre dans Paramètres…",
+    "page": "Page",
     "photo": "Photo",
     "pointer": "Pointeur",
     "preview": {
@@ -181,6 +182,14 @@
     "shown": "Affiché",
     "stop-timer": "Arrêter le minuteur, {seconds} s restantes",
     "timer": "Minuteur",
+    "whole-page": {
+      "close": "Fermer",
+      "done": "Terminé",
+      "full": "La page a atteint sa longueur maximale",
+      "lost": "Faites défiler un peu en arrière",
+      "scroll": "Faites défiler la page",
+      "title": "Page entière"
+    },
     "window": "Fenêtre"
   },
   "clipboard": {

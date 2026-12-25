@@ -146,6 +146,7 @@
     "name": "Zrzut ekranu",
     "options": "Opcje",
     "other-folder": "Inny w Ustawieniach…",
+    "page": "Strona",
     "photo": "Zdjęcie",
     "pointer": "Kursor",
     "preview": {
@@ -177,6 +178,14 @@
     "shown": "Widoczny",
     "stop-timer": "Zatrzymaj minutnik, zostało {seconds} s",
     "timer": "Minutnik",
+    "whole-page": {
+      "close": "Zamknij",
+      "done": "Gotowe",
+      "full": "Strona osiągnęła maksymalną długość",
+      "lost": "Przewiń nieco wstecz",
+      "scroll": "Przewijaj stronę",
+      "title": "Cała strona"
+    },
     "window": "Okno"
   },
   "clipboard": {

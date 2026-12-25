@@ -150,6 +150,7 @@
     "name": "Captura de pantalla",
     "options": "Opciones",
     "other-folder": "Otra en Ajustes…",
+    "page": "Página",
     "photo": "Foto",
     "pointer": "Puntero",
     "preview": {
@@ -181,6 +182,14 @@
     "shown": "Visible",
     "stop-timer": "Detener el temporizador, quedan {seconds} s",
     "timer": "Temporizador",
+    "whole-page": {
+      "close": "Cerrar",
+      "done": "Hecho",
+      "full": "La página alcanzó su longitud máxima",
+      "lost": "Desplaza un poco hacia atrás",
+      "scroll": "Desplaza la página",
+      "title": "Página completa"
+    },
     "window": "Ventana"
   },
   "clipboard": {

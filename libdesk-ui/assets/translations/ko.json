@@ -148,6 +148,7 @@
     "name": "스크린샷",
     "options": "옵션",
     "other-folder": "설정에서 다른 폴더…",
+    "page": "페이지",
     "photo": "사진",
     "pointer": "포인터",
     "preview": {
@@ -179,6 +180,14 @@
     "shown": "표시",
     "stop-timer": "타이머 중지, {seconds}초 남음",
     "timer": "타이머",
+    "whole-page": {
+      "close": "닫기",
+      "done": "완료",
+      "full": "페이지가 최대 길이에 도달했습니다",
+      "lost": "조금 뒤로 스크롤하세요",
+      "scroll": "페이지를 스크롤하세요",
+      "title": "전체 페이지"
+    },
     "window": "창"
   },
   "clipboard": {

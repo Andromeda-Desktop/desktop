@@ -145,6 +145,7 @@
     "name": "Captura de pantalla",
     "options": "Opcions",
     "other-folder": "Una altra a Configuració…",
+    "page": "Pàgina",
     "photo": "Foto",
     "pointer": "Punter",
     "preview": {
@@ -176,6 +177,14 @@
     "shown": "Visible",
     "stop-timer": "Atura el temporitzador, queden {seconds} s",
     "timer": "Temporitzador",
+    "whole-page": {
+      "close": "Tanca",
+      "done": "Fet",
+      "full": "La pàgina ha arribat a la longitud màxima",
+      "lost": "Desplaça una mica enrere",
+      "scroll": "Desplaça la pàgina",
+      "title": "Pàgina sencera"
+    },
     "window": "Finestra"
   },
   "clipboard": {

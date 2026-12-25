@@ -35,6 +35,7 @@
     "name": "Zdymak ekrana",
     "options": "Parametry",
     "other-folder": "Inšaja ŭ Naładach…",
+    "page": "Staronka",
     "photo": "Fota",
     "pointer": "Kursor",
     "preview": {
@@ -66,6 +67,14 @@
     "shown": "Bačny",
     "stop-timer": "Spynić tajmier, zastałosia {seconds} s",
     "timer": "Tajmier",
+    "whole-page": {
+      "close": "Zakryć",
+      "done": "Hatova",
+      "full": "Dasiahnuta maksimalnaja daŭžynia staronki",
+      "lost": "Prahartajcie krychu nazad",
+      "scroll": "Prahartajcie staronku",
+      "title": "Usia staronka"
+    },
     "window": "Akno"
   },
   "recording": {
