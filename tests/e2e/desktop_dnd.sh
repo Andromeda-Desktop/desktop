@@ -64,10 +64,11 @@ with_noctalia '
   # Desktop copies and moves are FileOps1 jobs: the daemon runs on this test bus.
   "$FILEOPS" > "$OUT/fileops.log" 2>&1 &
   wait_for "the FileOps1 daemon is not on the bus" gdbus introspect --session -d org.andromeda.FileOps1 -o /org/andromeda/FileOps1
-  # A press, steps past the drag threshold, a rest on the target and the release.
+  # A press, steps past the drag threshold, a rest on the target, one more step and the release. The app starts its drag a
+  # frame after the press, so that last step can be the first that the target sees: it gets time to say that it takes it.
   drag() { # x0 y0 x1 y1
     "$POINTER" 1280 720 move "$1" "$2" pause 300 press 272 move $(($1 + 6)) $(($2 + 6)) move $(($1 + 20)) $(($2 + 20)) \
-      move $((($1 + $3) / 2)) $((($2 + $4) / 2)) move "$3" "$4" pause 200 move $(($3 + 1)) "$4" pause 100 release 272 > /dev/null
+      move $((($1 + $3) / 2)) $((($2 + $4) / 2)) move "$3" "$4" pause 300 move $(($3 + 1)) "$4" pause 600 release 272 > /dev/null
   }
   layer() { "$ANDROMEDA" layers --json | jq -c "[.[] | select(.namespace == \"$1\")][0]"; }
   win() { "$ANDROMEDA" windows --json | jq -c "[.. | objects | select(.title? == \"$1\")][0] // empty"; }
