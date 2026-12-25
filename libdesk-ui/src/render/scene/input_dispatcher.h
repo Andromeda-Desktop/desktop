@@ -14,6 +14,7 @@
 #include "core/input/cursor_shape.h"
 #include "render/scene/hover_tracker.h"
 #include "render/scene/input_area.h"
+#include "ui/text_input_client.h"
 
 class InputArea;
 class Node;
@@ -32,6 +33,7 @@ public:
   struct TabFocusSnapshot {
     std::optional<std::size_t> index;
     std::optional<std::string> key;
+    std::optional<TextSelection> selection; // of a keyed text field
   };
 
   InputDispatcher() = default;

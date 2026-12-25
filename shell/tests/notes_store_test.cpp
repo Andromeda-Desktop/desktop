@@ -538,15 +538,39 @@ namespace {
     TEST_CHECK(*warm.search("website", kGo) == *index.search("website", kGo));
 
     const std::string good = slurp(cache);
-    std::string flipped = good;
-    flipped[good.size() / 2] = static_cast<char>(flipped[good.size() / 2] ^ 1);
-    for (const std::string& damaged : {std::string(), good.substr(0, 12), good.substr(0, good.size() - 3), flipped,
+    const auto flippedAt = [&good](std::size_t at) {
+      std::string flipped = good;
+      flipped[at] = static_cast<char>(flipped[at] ^ 1);
+      return flipped;
+    };
+    // The folder's name comes first in the list part; the texts end the file.
+    const std::size_t listed = good.find(folder.root.string());
+    for (const std::string& damaged : {std::string(), good.substr(0, 12), good.substr(0, good.size() - 3),
+                                       flippedAt(listed), flippedAt(listed + folder.root.string().size() + 20),
                                        std::string("not an index at all, just text")}) {
       spit(cache, damaged);
       Index rebuilt(folder.root, cache);
       TEST_CHECK(!rebuilt.load() && rebuilt.rows().empty());
       TEST_CHECK(rebuilt.refresh(kGo) && rebuilt.rows() == index.rows());
     }
+    // Damage in the texts leaves the lists, and refresh() reads the notes again.
+    spit(cache, flippedAt(good.size() - 1));
+    Index mended(folder.root, cache);
+    TEST_CHECK(mended.load() && mended.rows() == index.rows() && mended.listing() == index.listing());
+    TEST_CHECK(mended.refresh(kGo) && *mended.search("rice website", kGo) == *index.search("rice website", kGo));
+    spit(cache, good);
+    // The texts are there for a search and a save before any refresh(), and an older one never replaces a newer.
+    Index early(folder.root, cache);
+    TEST_CHECK(early.load() && *early.search("rice website", kGo) == *index.search("rice website", kGo));
+    Index saved(folder.root, cache);
+    TEST_CHECK(saved.load() && saved.save() && slurp(cache).size() == good.size());
+    Index newer(folder.root, cache);
+    TEST_CHECK(newer.load());
+    const std::string before = slurp(folder.root / "b.md");
+    spit(folder.root / "b.md", "# Website\n\npasta\n");
+    TEST_CHECK(newer.update("b.md"));
+    TEST_CHECK(newer.search("pasta", kGo)->size() == 1 && newer.search("rice website", kGo)->empty());
+    spit(folder.root / "b.md", before);
     spit(cache, good);
     TEST_CHECK(!Index(folder.base, cache).load());
 

@@ -190,16 +190,19 @@ namespace editor {
     return i18n::tr(deleted ? "editor.notice.deleted" : "editor.notice.changed");
   }
 
-  std::string Page::status(bool autosaving) const {
+  std::string Page::attention(bool autosaving) const {
     if (!requested.empty()) {
-      if (saving) return i18n::tr("editor.status.saving");
+      if (saving) return {};
       if (modified || !explicitlySaved || path!=requested) return i18n::tr("editor.status.save-to-accept");
     }
     if (failed) return i18n::tr("editor.status.draft-failed");
     if (readOnly) return i18n::tr("editor.status.read-only");
     if (paused(autosaving)) return i18n::tr("editor.status.paused");
-    if (!modified) return i18n::tr(path.empty() ? "editor.status.new-draft" : "editor.status.saved");
-    return i18n::tr(persisted == sequence ? "editor.status.draft-saved" : "editor.status.saving-draft");
+    if (!conflictPath.empty()) return i18n::tr(external ? "editor.status.changed" : "editor.status.deleted");
+    if (!modified) return {};
+    if (autosave==Autosave::Failed) return i18n::tr("editor.status.not-saved");
+    // Autosave writes a file's edits by itself; without it, or without a file, they wait for the user.
+    return !autosaving || path.empty() ? i18n::tr("editor.status.unsaved-draft") : std::string();
   }
 
   std::string Page::title() const { return path.empty() ? i18n::tr("editor.untitled") : path.filename().string(); }

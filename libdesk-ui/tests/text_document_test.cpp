@@ -8,6 +8,8 @@
 #include "core/input/pointer_axis.h"
 #include "platform/input_events.h"
 #include "render/scene/input_area.h"
+#include "render/scene/input_dispatcher.h"
+#include "ui/controls/input.h"
 
 #include <algorithm>
 #include <array>
@@ -969,6 +971,47 @@ namespace {
     check(last && last->y > 250.0F, "text pulled past the end of the document returns to it");
   }
 
+  // A search marks only the matches in these bytes, so they cover the rows on screen and follow them.
+  void visibleRange() {
+    std::string lines;
+    for (int i = 0; i < 100; ++i) lines += "line\n";
+    ScrollBench bench(lines, {0, 0});
+    const auto top = bench.input.visibleBytes();
+    check(top && top->first == 0, "the range starts with the first row on screen");
+    check(bench.input.visibleAt(top->second - 1) && !bench.input.visibleAt(top->second) && top->second < lines.size() / 2,
+          "the range ends at the bottom of the view");
+    (void)bench.input.inputArea()->dispatchAxis(100.0F, 100.0F, PointerAxis::Vertical, AxisSource::Wheel, 100.0, 0, 0,
+                                                1.0F);
+    while (bench.frames.hasActive()) (void)bench.frame();
+    bench.input.layout(bench.renderer);
+    const auto down = bench.input.visibleBytes();
+    check(down && down->first > 0 && down->second > top->second, "the range follows the view");
+  }
+
+  // A rebuilt scene gives a keyed field its focus and caret back (a find field across a theme change).
+  void rebuiltField() {
+    InputDispatcher dispatcher;
+    const auto build = [] {
+      auto field = std::make_unique<Input>();
+      field->setValue("needle");
+      field->inputArea()->setTabFocusKey("find.query");
+      return field;
+    };
+    auto first = build();
+    dispatcher.setSceneRoot(first.get());
+    dispatcher.setFocus(first->inputArea());
+    first->selectRange(2, 2);
+    auto kept = dispatcher.captureTabFocus();
+    dispatcher.setSceneRoot(nullptr);
+    first.reset();
+    auto second = build();
+    dispatcher.setSceneRoot(second.get());
+    dispatcher.restoreTabFocus(std::move(kept));
+    check(dispatcher.focusedArea() == second->inputArea(), "the field has the keyboard again");
+    check(second->caret() == 2 && second->selectionAnchor() == 2, "the caret stays where it was");
+    dispatcher.setSceneRoot(nullptr);
+  }
+
   void followsAnotherField() {
     std::string text;
     for (int i = 0; i < 4000; ++i) text += "line " + std::to_string(i) + "\n";
@@ -1077,5 +1120,7 @@ int main() {
   typingInput();
   editFilter();
   scrolling();
+  visibleRange();
+  rebuiltField();
   followsAnotherField();
 }

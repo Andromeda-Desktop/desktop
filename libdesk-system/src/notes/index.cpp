@@ -22,8 +22,9 @@ namespace desk::notes {
 
     constexpr std::string_view kMagic = "ANDNOTES";
     // Bumped when the entry layout or what an entry holds changes.
-    constexpr std::uint32_t kVersion = 5;
-    constexpr std::size_t kHeaderSize = 8 + 4 + 8 + 8;
+    constexpr std::uint32_t kVersion = 6;
+    // The magic, the version, and the size and checksum of the two parts: what the lists show, then the texts.
+    constexpr std::size_t kHeaderSize = kMagic.size() + 5 * sizeof(std::uint64_t);
     constexpr std::size_t kMaxPreviewBytes = 200;
     constexpr std::size_t kBatch = 200;
 
@@ -346,6 +347,7 @@ namespace desk::notes {
     std::vector<std::string> stale;
     {
       const std::scoped_lock lock(m_mutex);
+      readCachedText();
       std::unordered_map<std::string_view, const FileStamp*> present;
       present.reserve(listed.size());
       for (const auto& [path, stamp] : listed) {
@@ -534,6 +536,7 @@ namespace desk::notes {
   std::optional<std::vector<Row>> Index::search(std::string_view query, const std::atomic<bool>& cancel) const {
     const std::vector<std::string> words = queryWords(query);
     const std::scoped_lock lock(m_mutex);
+    readCachedText();
     std::vector<Row> titled;
     std::vector<Row> others;
     for (const Item* item : ordered(false)) {
@@ -550,7 +553,7 @@ namespace desk::notes {
       if (inTitle) {
         titled.push_back(rowOf(item->first, item->second));
       } else if (std::ranges::all_of(words, [&](const std::string& word) {
-                   return text->foldedTitle.contains(word) || text->foldedText.contains(word);
+                   return text->foldedTitle.contains(word) || text->foldedText->contains(word);
                  })) {
         others.push_back(rowOf(item->first, item->second));
       }
@@ -631,8 +634,10 @@ namespace desk::notes {
       return false;
     }
     CacheOut out;
+    CacheOut texts;
     {
       const std::scoped_lock lock(m_mutex);
+      readCachedText();
       out.text(m_folder.string());
       out.number(m_entries.size());
       for (const auto& [path, entry] : m_entries) {
@@ -651,9 +656,10 @@ namespace desk::notes {
           out.number(static_cast<std::uint64_t>(at.time_since_epoch().count()));
         }
         const Words& words = *entry.words;
-        for (const std::string* field : {&words.preview, &words.picture, &words.foldedTitle, &words.foldedText}) {
+        for (const std::string* field : {&words.preview, &words.picture, &words.foldedTitle}) {
           out.text(*field);
         }
+        texts.text(*words.foldedText);
         out.number(words.lines.size());
         for (const ListedLine& line : words.lines) {
           out.number(line.index);
@@ -672,15 +678,43 @@ namespace desk::notes {
     }
     CacheOut header;
     header.number(kVersion);
-    header.number(checksum(out.bytes()));
+    for (const CacheOut* part : {&out, &texts}) {
+      header.number(part->bytes().size());
+      header.number(checksum(part->bytes()));
+    }
     const std::string head = std::string(kMagic) + header.bytes();
     // It holds the words of the notes, so it is private.
-    return andromeda::writeFileReplacing(m_cacheFile, {head, out.bytes()}, 0600, 0700);
+    return andromeda::writeFileReplacing(m_cacheFile, {head, out.bytes(), texts.bytes()}, 0600, 0700);
+  }
+
+  void Index::readCachedText() const {
+    std::optional<CachedText> cached = std::exchange(m_cachedText, std::nullopt);
+    if (!cached) {
+      return;
+    }
+    std::string bytes(cached->size, '\0');
+    const bool whole = cached->file.read(bytes.data(), static_cast<std::streamsize>(bytes.size()))
+        && checksum(bytes) == cached->sum;
+    CacheIn in(whole ? std::string_view(bytes) : std::string_view());
+    for (const std::string& path : cached->paths) {
+      std::string text = in.text();
+      const auto known = m_entries.find(path);
+      // One that was read from its note meanwhile has a newer text.
+      if (known == m_entries.end() || known->second.words->foldedText) {
+        continue;
+      }
+      known->second.words->foldedText = std::move(text);
+      if (!in.ok()) {
+        // No file has this stamp, so refresh() reads the note.
+        known->second.stamp = {};
+      }
+    }
   }
 
   bool Index::load() {
     const std::scoped_lock lock(m_mutex);
     m_entries.clear();
+    m_cachedText.reset();
     if (m_holds != Holds::Text) {
       return false;
     }
@@ -689,24 +723,31 @@ namespace desk::notes {
       return false;
     }
     const std::streamoff size = stream.tellg();
-    constexpr std::size_t headerSize = kMagic.size() + 2 * sizeof(std::uint64_t);
-    if (size < static_cast<std::streamoff>(headerSize)) {
+    if (size < static_cast<std::streamoff>(kHeaderSize)) {
       return false;
     }
-    std::string bytes(static_cast<std::size_t>(size), '\0');
+    const std::uint64_t rest = static_cast<std::uint64_t>(size) - kHeaderSize;
+    std::string head(kHeaderSize, '\0');
     stream.seekg(0);
-    if (!stream.read(bytes.data(), size) || !bytes.starts_with(kMagic)) {
+    if (!stream.read(head.data(), kHeaderSize) || !head.starts_with(kMagic)) {
       return false;
     }
-    CacheIn header(std::string_view(bytes).substr(kMagic.size(), headerSize - kMagic.size()));
+    CacheIn header(std::string_view(head).substr(kMagic.size()));
     const std::uint64_t version = header.number();
-    const std::uint64_t sum = header.number();
-    const std::string_view payload = std::string_view(bytes).substr(headerSize);
-    if (version != kVersion || sum != checksum(payload)) {
+    const std::uint64_t listSize = header.number();
+    const std::uint64_t listSum = header.number();
+    CachedText texts;
+    texts.size = header.number();
+    texts.sum = header.number();
+    if (version != kVersion || listSize > rest || texts.size != rest - listSize) {
+      return false;
+    }
+    std::string bytes(listSize, '\0');
+    if (!stream.read(bytes.data(), static_cast<std::streamsize>(listSize)) || checksum(bytes) != listSum) {
       return false;
     }
 
-    CacheIn in(payload);
+    CacheIn in(bytes);
     if (in.text() != m_folder.string()) {
       return false;
     }
@@ -730,7 +771,7 @@ namespace desk::notes {
       for (std::uint64_t n = 0; n < times && in.ok(); ++n) {
         entry.timed.emplace_back(std::chrono::minutes(static_cast<std::int64_t>(in.number())));
       }
-      for (std::string* field : {&words.preview, &words.picture, &words.foldedTitle, &words.foldedText}) {
+      for (std::string* field : {&words.preview, &words.picture, &words.foldedTitle}) {
         *field = in.text();
       }
       const std::uint64_t lines = in.number();
@@ -752,12 +793,15 @@ namespace desk::notes {
         }
         words.lines.push_back(std::move(line));
       }
+      texts.paths.push_back(path);
       entries.emplace(path, std::move(entry));
     }
     if (!in.ok() || !in.done()) {
       return false;
     }
     m_entries = std::move(entries);
+    texts.file = std::move(stream);
+    m_cachedText = std::move(texts);
     return true;
   }
 

@@ -155,7 +155,8 @@ namespace editor {
     }
     return {std::move(node),
             [labels = std::move(labels), band, gutterWidth, height, style, settings, advance,
-             color](desk::text::DocumentInput& field, const desk::text::Document& document, Renderer& measure) {
+             color](desk::text::DocumentInput& field, const desk::text::Document& document, Renderer& measure,
+                    std::span<const Selection> matches, bool renumber) {
               const auto& text = document.text();
               const auto first = text.lineAt(field.firstByte());
               const auto pageEnd = field.firstByte() + field.value().size();
@@ -169,7 +170,7 @@ namespace editor {
                 const auto stop = field.visibleAt(offset);
                 if (!stop) continue;
                 if (!origin) origin = stop->x;
-                if (used >= labels.size()) break;
+                if (!renumber || used >= labels.size()) break;
                 auto* label = labels[used++];
                 label->setText(std::to_string(line + 1));
                 label->setVisible(true);
@@ -178,7 +179,7 @@ namespace editor {
                 label->setPosition(std::max(0.0F, gutterWidth - label->width()), stop->y);
                 label->setColor(color(line == current));
               }
-              for (; used < labels.size(); ++used) labels[used]->setVisible(false);
+              for (; renumber && used < labels.size(); ++used) labels[used]->setVisible(false);
 
               std::vector<Input::Underlay> rects;
               const float fieldWidth = field.width();
@@ -200,6 +201,27 @@ namespace editor {
                 }
               }
               if (band) band->setVisible(bandShown);
+
+              bool onMatch = false;
+              if (!matches.empty()) {
+                const auto hit = fixedColorSpec(desk::themes::roleColor(style.scheme, ColorRole::TermFindHit));
+                for (const Selection& match : matches) {
+                  // The current match is the selection: its colour is the selection's.
+                  if (match.start() == selection.start() && match.end() == selection.end()) {
+                    onMatch = true;
+                    continue;
+                  }
+                  for (auto rect : field.rects(match.start(), match.end())) {
+                    rect.fill = hit;
+                    rects.push_back(rect);
+                  }
+                }
+              }
+              field.setSelectionColor(
+                  onMatch ? std::optional(fixedColorSpec(
+                                desk::themes::roleColor(style.scheme, ColorRole::TermFindHitCurrent)))
+                  : style.themed ? std::optional(fixedColorSpec(style.palette.selection))
+                                 : std::nullopt);
 
               if (settings.matchingBrackets) {
                 if (const auto pair = field.matchingBrackets()) {

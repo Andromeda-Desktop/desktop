@@ -354,6 +354,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/controls/countdown_ring.cpp',
   'src/ui/controls/drag_source.cpp',
   'src/ui/controls/drop_zone.cpp',
+  'src/ui/controls/find_bar.cpp',
   'src/ui/controls/fingerprint.cpp',
   'src/ui/controls/flex.cpp',
   'src/ui/controls/glyph.cpp',

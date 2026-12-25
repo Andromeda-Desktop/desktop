@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 
 class Node;
@@ -53,10 +54,12 @@ namespace editor {
 
   // The line numbers beside a field and everything else drawn from the field's own rows: `node` holds the labels
   // (none when line numbers are off); `update` numbers the lines `field` shows now, marks the caret's line, and
-  // places the current-line band, the bracket pair and the column guide.
+  // places the current-line band, the search matches on screen (the selected one as the current), the bracket pair and
+  // the column guide. `renumber` false: only the matches changed, the numbers stand.
   struct FieldChrome {
     std::unique_ptr<Node> node;
-    std::function<void(desk::text::DocumentInput& field, const desk::text::Document& document, Renderer& measure)> update;
+    std::function<void(desk::text::DocumentInput& field, const desk::text::Document& document, Renderer& measure,
+                       std::span<const Selection> matches, bool renumber)> update;
   };
   [[nodiscard]] FieldChrome fieldChrome(const TextStyle& style, const EditorSettings& settings, const FieldLayout& layout,
                                         float advance, float gutterWidth, float height);
