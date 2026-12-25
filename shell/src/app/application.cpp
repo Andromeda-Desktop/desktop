@@ -3,6 +3,7 @@
 #include "protocols/async_file_writer.h"
 #include "protocols/crash_capture.h"
 #include "protocols/heap.h"
+#include "protocols/run_record.h"
 #include "protocols/xdg_dirs.h"
 #include "shell/lockscreen/lock_client.h"
 #include "a11y/atspi_bridge.h"
@@ -20,7 +21,9 @@
 #include "core/process/process.h"
 #include "core/input/cursor_shape.h"
 #include "dbus/accounts/accounts_service.h"
+#include "dbus/andromeda/calendar_bus_service.h"
 #include "dbus/andromeda/session_activity_watch.h"
+#include "dbus/andromeda/alarm_bus_service.h"
 #include "dbus/andromeda/shell_service.h"
 #include "dbus/andromeda/system_health_service.h"
 #include "dbus/andromeda/software_update_service.h"
@@ -60,6 +63,7 @@
 #include "dbus/tray/tray_service.h"
 #include "dbus/udisks/udisks_service.h"
 #include "dbus/upower/upower_service.h"
+#include "dbus/launcher_entry_watch.h"
 #include "debug/debug_service.h"
 #include "i18n/i18n.h"
 #include "i18n/i18n_service.h"
@@ -354,8 +358,10 @@ Application::~Application() {
 }
 
 void Application::run(const std::function<void()>& startupReadyCallback) {
+  const andromeda::run_record::LogEnd lastLog = andromeda::run_record::logEnd("shell/noctalia.log");
   initLogFile("shell/noctalia.log");
   andromeda::crash::install("andromeda-shell", noctalia::build_info::displayVersion());
+  andromeda::run_record::RunRecord runRecord("andromeda-shell", noctalia::build_info::displayVersion(), lastLog);
   initLogLevelFromEnvironment();
   kLog.info("andromeda-shell {}", noctalia::build_info::displayVersion());
   m_configService.setTokenSource([this](const Config& config, const std::optional<std::string>& overridesText) {
@@ -461,4 +467,5 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
     writeShellHandoff();
   }
   kLog.info("shutdown");
+  runRecord.endedCleanly();
 }
