@@ -25,8 +25,22 @@
   for a ringing call.
   While the screen is shared or recorded a place names nothing: "Phone call", "Paused job", "Event", and no tooltip
   (user, 2026-12-24).
-- **Beside the clock (islands bar):** two pills as wide as the clock (160), 8 from it. Before it, what the user left: a
-  login code (2 min), a finished download (5 min), the song, the last file, the weather. After it, what is ahead: what
+- **Stats (every layout):** the computer's numbers, always in the bar: up to three plain values without names, in the
+  user's order, by default processor load, memory in use and processor temperature ("12%", "24G", "54°"). Before each stands
+  its symbol, 14 high on whole pixels: a chip, a memory bar, a graphics card or a thermometer that fills up to the real
+  level, and at least 2, so a low level still shows; the network's arrows do not fill, for its speed has no top. The sign
+  behind the digits is small, in label_2. A temperature turns to the warning colour from 95° and back under 90°; nothing
+  else changes colour. Their names are in the tooltip. The first symbol stands 9 from the start and the last value 9 from
+  the end, whatever they say, 8 apart at their usual width; that width comes from the widest usual value of each, so the pill never moves while they change. A value
+  this computer cannot read is left out; one that stops for a while (a graphics card asleep) says "–". A press opens the
+  card with the processor, the graphics and the memory over the last three minutes, the busiest app and the way to
+  Activity; a right-click picks the values, three at most, and a fourth waits until one is off (user, 2026-12-25). They
+  are read every 4 s, every 10 s on battery, and not at all under a fullscreen window. They stand before the clock in
+  the islands bar, in the first place left of Start on the taskbar from two places up, and before the live capsules of
+  the macOS bar, which have one capsule less beside them below 1920.
+- **Beside the clock (islands bar):** the stats before it, a live pill as wide as the clock (160) after it, 8 from it; the
+  clock stays in the middle of the screen. A user can put a second live pill there for what they left: a
+  login code (2 min), a finished download (5 min), the song, the last file, the weather. After the clock, what is ahead: what
   the user started (a copy, a transfer, a paused job), an event from 60 min before to 10 min in, rain within two hours,
   a running Focus, how long a meeting lasts, then how long it stays free or dry, with a Focus of 25 min one press away
   (user, 2026-12-23). The offer never replaces a Focus or Do Not Disturb that is on: the pill names that one. A pill

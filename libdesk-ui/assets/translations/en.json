@@ -6631,6 +6631,10 @@
         "length": {
           "label": "Length"
         },
+        "values": {
+          "description": "Up to three, in this order: cpu, memory, cpu_temperature, gpu, gpu_temperature, network",
+          "label": "Values"
+        },
         "only-active-workspace": {
           "label": "Only Active Workspace"
         },
@@ -6767,6 +6771,7 @@
         "session": "Session",
         "settings": "Settings",
         "spacer": "Spacer",
+        "stats": "Stats",
         "taskbar": "Taskbar",
         "tray": "Tray",
         "volume": "Volume",
@@ -7412,6 +7417,28 @@
     "welcome-body": "Set up your desktop in a minute. You can change everything later in Settings.",
     "layout-title": "How do you like to work?",
     "layout-body": "Pick a desktop layout. You can change each part later in Settings."
+  },
+  "stats": {
+    "busiest": "Busiest app",
+    "graphics": "Graphics",
+    "in-use": "{percent}% in use",
+    "memory": "Memory",
+    "menu": {
+      "full": "Three show. Switch one off first",
+      "pick": "Show in the bar"
+    },
+    "names": {
+      "cpu": "Processor",
+      "cpu-temperature": "Processor Temperature",
+      "gpu": "Graphics",
+      "gpu-temperature": "Graphics Temperature",
+      "memory": "Memory",
+      "network": "Network"
+    },
+    "of": "of {total}",
+    "open-activity": "Open Activity",
+    "processor": "Processor",
+    "title": "Computer Stats"
   },
   "system": {
     "hardware": {

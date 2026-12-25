@@ -823,6 +823,12 @@ namespace noctalia::cli {
     inline constexpr Command liveCardStatus{
         "live-card", "Print the rows of the open card of live things: title, subtitle, second button and button, or none", {}, {}, {}, {}, {}, false
     };
+    inline constexpr Command statsStatus{
+        "stats", "Print the numbers in the bar in their order, or none", {}, {}, {}, {}, {}, false
+    };
+    inline constexpr Command statsCardStatus{
+        "stats-card", "Print the rows of the open card of the computer's numbers: name, value and caption, or none", {}, {}, {}, {}, {}, false
+    };
     inline constexpr Command liveActivityAction{
         "live-activity-action",
         "Press a button of the center island live activity, from its end: primary, secondary or third",
@@ -1347,6 +1353,8 @@ namespace noctalia::cli {
       msg::livePlacesStatus,
       msg::dockAppsStatus,
       msg::liveCardStatus,
+      msg::statsStatus,
+      msg::statsCardStatus,
       msg::quickShareVisible,
       msg::locationStatus,
       msg::quickShareNearby,

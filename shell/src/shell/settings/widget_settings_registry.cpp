@@ -15,6 +15,7 @@
 #include "shell/bar/widgets/control_center_widget_definition.h"
 #include "shell/bar/widgets/keyboard_layout_widget_definition.h"
 #include "shell/bar/widgets/launcher_widget_definition.h"
+#include "shell/bar/widgets/stats_widget_definition.h"
 #include "shell/bar/widgets/live_pill_widget_definition.h"
 #include "shell/bar/widgets/lock_keys_widget_definition.h"
 #include "shell/bar/widgets/media_widget_definition.h"
@@ -150,6 +151,7 @@ namespace settings {
         projectWidgetDefinition<settingsWidgetDefinition>(),
         projectWidgetDefinition<shelfWidgetDefinition>(),
         projectWidgetDefinition<spacerWidgetDefinition>(),
+        projectWidgetDefinition<statsWidgetDefinition>(),
         projectWidgetDefinition<taskbarWidgetDefinition>(),
         projectWidgetDefinition<trayWidgetDefinition>(),
         projectWidgetDefinition<volumeWidgetDefinition>(),
@@ -249,6 +251,7 @@ namespace settings {
         {"session", "glyph"},
         {"settings", "glyph"},
         {"spacer", "length"},
+        {"stats", "values"},
         {"taskbar", "pinned"},
         {"taskbar", "show_running"},
         {"taskbar", "combine_apps", true},
@@ -306,6 +309,7 @@ namespace settings {
         {.type = "session", .labelKey = "settings.widgets.types.session", .glyph = "shutdown"},
         {.type = "settings", .labelKey = "settings.widgets.types.settings", .glyph = "settings"},
         {.type = "spacer", .labelKey = "settings.widgets.types.spacer", .glyph = "arrows-horizontal"},
+        {.type = "stats", .labelKey = "settings.widgets.types.stats", .glyph = "activity"},
         {.type = "taskbar", .labelKey = "settings.widgets.types.taskbar", .glyph = "apps"},
         {.type = "tray", .labelKey = "settings.widgets.types.tray", .glyph = "apps"},
         {.type = "volume", .labelKey = "settings.widgets.types.volume", .glyph = "volume-high"},
