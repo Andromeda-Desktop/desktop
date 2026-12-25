@@ -70,6 +70,19 @@ namespace andromeda {
     return primaries->white.y > 0.1F && sides[0] > 0.005F && sides[1] > 0.005F && sides[2] > 0.005F;
   }
 
+  std::optional<ProfileFile> profileFile(std::string_view setting) {
+    if (!setting.starts_with('/')) {
+      return std::nullopt;
+    }
+    const std::filesystem::path path(setting);
+    std::error_code code;
+    ProfileFile file{.written = std::filesystem::last_write_time(path, code)};
+    if (!code) {
+      file.size = std::filesystem::file_size(path, code);
+    }
+    return code ? std::nullopt : std::optional(file);
+  }
+
   ColorProfile loadColorProfile(std::string_view setting, const wlr_color_primaries* native) {
     ColorProfile profile{.setting = std::string(setting), .name = {}, .error = {}, .transform = nullptr};
     if (setting.empty()) {
@@ -93,6 +106,8 @@ namespace andromeda {
       return profile;
     }
     const std::filesystem::path path(setting);
+    // Taken before the read: a file replaced meanwhile counts as another one and is read again.
+    profile.file = profileFile(setting);
     const std::vector<char> data = readProfile(path, profile.error);
     if (data.empty()) {
       return profile;

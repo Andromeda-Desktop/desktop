@@ -261,9 +261,11 @@ void SettingsWindow::applyDisplays(std::vector<OutputHeadConfig> config, bool co
   }
   const bool sent = m_outputManagement->apply(
       config, /*testOnly=*/false,
-      [this, previous = std::move(previous), held = std::move(held), confirm](OutputApplyResult result) mutable {
+      [this, previous = std::move(previous), tried = config, held = std::move(held),
+       confirm](OutputApplyResult result) mutable {
         if (result == OutputApplyResult::Succeeded && confirm) {
           m_displayRevertTo = std::move(previous);
+          m_displayTried = std::move(tried);
           m_displayRevertHeld = std::move(held);
           m_displayConfirmSecondsLeft = kDisplayConfirmSeconds;
           m_displayConfirmTimer.startRepeating(std::chrono::seconds(1), [this]() {
@@ -301,18 +303,15 @@ void SettingsWindow::finishDisplayConfirm(bool keep) {
   if (!keep) {
     std::vector<OutputHeadConfig> revert = std::exchange(m_displayRevertTo, {});
     if (m_outputManagement != nullptr) {
-      const std::vector<OutputHeadConfig> current = currentDisplayConfigs(*m_outputManagement);
-      for (OutputHeadConfig& head : revert) {
-        const auto now = std::ranges::find(current, head.name, &OutputHeadConfig::name);
-        if (now != current.end() && std::ranges::contains(m_displayRevertHeld, head.name)) {
-          head = *now;
-        }
-      }
+      revert = settings::revertedDisplays(
+          std::move(revert), m_displayTried, currentDisplayConfigs(*m_outputManagement), m_displayRevertHeld
+      );
     }
     applyDisplays(std::move(revert), /*confirm=*/false);
     m_displayNote = i18n::tr("settings.displays.reverted");
   }
   m_displayRevertTo.clear();
+  m_displayTried.clear();
   m_displayRevertHeld.clear();
   requestContentRebuild();
   releaseDisplaysAfterClose();

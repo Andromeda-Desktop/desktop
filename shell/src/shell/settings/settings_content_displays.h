@@ -111,6 +111,14 @@ namespace settings {
   );
 
   // Concise display name for compact tiles and switcher pills, trimming corporate suffixes from long EDID makes.
+  // What a revert asks for: each display as it was in `previous`, before `tried` was applied. A display that turned with
+  // the computer since then stays turned, or the turn would be saved as if it was picked; the displays beside it stay
+  // where the turn moved them. Those in `held` stay as they are now.
+  [[nodiscard]] std::vector<OutputHeadConfig> revertedDisplays(
+      std::vector<OutputHeadConfig> previous, const std::vector<OutputHeadConfig>& tried,
+      const std::vector<OutputHeadConfig>& current, const std::vector<std::string>& held
+  );
+
   [[nodiscard]] std::string shortDisplayName(std::string_view make, std::string_view model, std::string_view fallback);
 
 } // namespace settings

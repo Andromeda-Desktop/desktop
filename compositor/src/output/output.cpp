@@ -631,11 +631,11 @@ namespace andromeda {
     wlr_output_schedule_frame(m_output);
   }
 
-  void Output::applyColorProfileConfig() {
+  bool Output::applyColorProfileConfig() {
     const OutputRule* rule = findOutputRule(config(), identity());
     const std::string_view setting = rule != nullptr ? std::string_view(rule->colorProfile) : std::string_view();
-    if (setting == m_colorProfile.setting) {
-      return;
+    if (setting == m_colorProfile.setting && profileFile(setting) == m_colorProfile.file) {
+      return false;
     }
     m_colorProfile = loadColorProfile(setting, m_output->default_primaries);
     if (!m_colorProfile.error.empty()) {
@@ -646,6 +646,7 @@ namespace andromeda {
     wlr_scene_output_damage_all(m_sceneOutput);
     m_mirrorDirty = true;
     wlr_output_schedule_frame(m_output);
+    return true;
   }
 
   std::optional<std::array<uint8_t, 3>> Output::displayPixelForTest(int x, int y) const {

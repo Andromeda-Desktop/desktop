@@ -650,6 +650,7 @@ private:
   // The server state m_displayEdits was last reconciled with.
   std::vector<OutputHeadConfig> m_displayBaseline;
   std::vector<OutputHeadConfig> m_displayRevertTo;
+  std::vector<OutputHeadConfig> m_displayTried;
   // Heads a closed lid held off when the revert was taken: their "off" was the hold, so a revert leaves them as they are.
   std::vector<std::string> m_displayRevertHeld;
   Timer m_displayConfirmTimer;
