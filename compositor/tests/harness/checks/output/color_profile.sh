@@ -81,6 +81,14 @@ refused "relative.icc"
 refused display
 expect_shown 233 54 32
 
+# An old profile with an accent in its name: the file's name stands in, and every list still answers.
+readonly ACCENTED="$ANDROMEDA_RUNTIME_DIR/accented.icc"
+python3 "$ANDROMEDA_REPO/tests/harness/icc_profile.py" "$ACCENTED" $'\xc9cran'
+"$DESKTOP" property-set "$output" color_profile "$ACCENTED"
+[[ $(prop_of color_profile_name) == accented ]] || { echo "the accented profile's name is '$(prop_of color_profile_name)'"; exit 1; }
+"$ANDROMEDA" color --json | jq -e '.outputs[0].color_profile_name == "accented"' > /dev/null \
+  || { echo "color: $("$ANDROMEDA" color --json | jq -c '.outputs[0]')"; exit 1; }
+
 "$DESKTOP" property-set "$output" color_profile ""
 expect_shown 255 0 0
 [[ -z $(prop_of color_profile_state) ]] || { echo "the removed profile is still reported"; exit 1; }
