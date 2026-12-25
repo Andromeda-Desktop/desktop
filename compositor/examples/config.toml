@@ -163,7 +163,8 @@ numlock_toggle = true
 "Ctrl+Alt+T" = { action = "shell:default-app-open terminal", repeat = false }
 "Mod+E" = { action = "shell:default-app-open files", repeat = false }
 "Mod" = "shell:panel-toggle launcher"
-"Mod+Space" = { action = "shell:panel-toggle launcher", repeat = false }
+# With two or more typing languages (Settings > Keyboard) this switches between them, also on the lock screen.
+"Mod+Space" = { action = "keyboard-layout-next-or-launcher", repeat = false, allow_when_locked = true }
 "Mod+F10" = { action = "shell:app-menu", repeat = false }
 "Mod+Period" = { action = "shell:panel-toggle shelf", repeat = false }
 "Mod+Alt+Period" = { action = "shell:panel-toggle launcher /emo", repeat = false }

@@ -146,6 +146,9 @@
         "display": "डिस्प्ले",
         "unavailable": "चमक नियन्त्रण उपलब्ध छैन"
       },
+      "keyboard-layout": {
+        "settings": "किबोर्ड सेटिङ..."
+      },
       "lock-keys": {
         "caps": "Caps",
         "caps-short": "C",

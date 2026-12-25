@@ -1147,11 +1147,11 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
     const BarConfig defaults;
     const std::vector<std::string> previousDefaultEnd = {"tray", "island_network", "island_bluetooth", "island_battery",
                                                          "notifications", "island_divider", "control_center_button"};
-    // The on-screen keyboard's button shows only on a computer with a touch screen.
-    const std::vector<std::string> defaultEnd = {
-        "tray",           "island_break",  "island_network",     "island_bluetooth", "island_volume",
-        "island_battery", "notifications", "on_screen_keyboard", "island_divider",   "control_center_button"
-    };
+    // The language button shows only with two typing languages, the on-screen keyboard's only with a touch screen.
+    const std::vector<std::string> defaultEnd = {"tray",           "island_break",         "typing_language",
+                                                 "island_network", "island_bluetooth",     "island_volume",
+                                                 "island_battery", "notifications",        "on_screen_keyboard",
+                                                 "island_divider", "control_center_button"};
     if (resolved.endWidgets == previousDefaultEnd) {
       resolved.endWidgets = defaultEnd;
     }
