@@ -983,6 +983,7 @@ Config ConfigService::makeDefaultConfig() {
   config.bars.push_back(BarConfig{});
   config.shell.session.actions = defaultSessionPanelActions();
   config.plugins.sources = defaultPluginSources();
+  noctalia::config::seedTaskbarPins(config);
   return config;
 }
 
@@ -1837,6 +1838,7 @@ void ConfigService::parseConfigTable(
   if (config.idle.behaviors.empty()) {
     config.idle.behaviors = defaultIdleBehaviors();
   }
+  noctalia::config::seedTaskbarPins(config);
 
   // Launcher providers are resolved after the registry pass, once config.shell is
   // populated. Providers that name nothing real (or a disabled plugin, or the fixed
