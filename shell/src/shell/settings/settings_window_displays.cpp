@@ -140,8 +140,8 @@ void SettingsWindow::addDisplaysContent(
           .wallpaper = pictureWallpaper(),
           .brightness = brightness,
           .setBrightness =
-              [brightness](const std::string& id, double value) {
-                if (brightness != nullptr) {
+              [this, brightness](const std::string& id, double value) {
+                if (brightness != nullptr && !m_followingBrightness) {
                   brightness->setBrightness(id, static_cast<float>(value));
                 }
               },
@@ -199,7 +199,10 @@ void SettingsWindow::onBrightnessChanged() {
   const BrightnessDisplay* display =
       brightness != nullptr && head != heads.end() ? brightness->findDisplay(head->name) : nullptr;
   if (display != nullptr) {
+    // The slider reports this value too: written back, it would end a fade and set every synced screen.
+    m_followingBrightness = true;
     m_displayBrightness->setValue(display->brightness);
+    m_followingBrightness = false;
   }
 }
 

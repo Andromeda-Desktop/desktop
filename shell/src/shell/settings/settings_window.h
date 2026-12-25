@@ -657,6 +657,7 @@ private:
   std::string m_selectedDisplay;
   // The Displays page's brightness slider, while the page is built.
   Slider* m_displayBrightness = nullptr;
+  bool m_followingBrightness = false; // the slider takes the service's value; nothing goes back
   // Exists while the window is open, on compositors that advertise dsk_settings_manager_v1.
   std::unique_ptr<SettingsControl> m_compositorSettings;
   std::string m_shownCompositorFailure;
