@@ -511,6 +511,10 @@ void LiveActivityIsland::apply(Queue::Step step) {
       syncBannerHover(*inst);
     }
   }
+  // Under an open card a critical banner shows and a normal one waits, so who is in front decides.
+  if (const bool covered = bannerCovered(); covered != m_queue.bannerHidden()) {
+    apply(m_queue.setActivity(covered));
+  }
 }
 
 void LiveActivityIsland::startBannerTimer(std::chrono::milliseconds delay) {
@@ -1114,7 +1118,7 @@ LiveActivityIsland::Face LiveActivityIsland::desiredFace(const Instance& inst) c
   if (hidesBanner(inst)) {
     return Face::Live;
   }
-  if (m_banner.has_value()) {
+  if (m_banner.has_value() && !underOpenCard(inst)) {
     return Face::Banner;
   }
   if (inst.privacyOpen) {
@@ -1140,8 +1144,48 @@ bool LiveActivityIsland::showsActivity(const Instance& inst) const {
 }
 
 bool LiveActivityIsland::bannerCovered() const {
-  return m_activity.has_value()
-         && std::ranges::all_of(m_instances, [this](const auto& inst) { return hidesBanner(*inst); });
+  return !m_instances.empty()
+      && std::ranges::all_of(m_instances, [this](const auto& inst) { return hidesBanner(*inst) || underOpenCard(*inst); });
+}
+
+bool LiveActivityIsland::underOpenCard(const Instance& inst) const {
+  // An alarm that rings and a critical message do not wait.
+  if (m_wayland == nullptr || (m_banner.has_value() && m_banner->critical)) {
+    return false;
+  }
+  const PanelManager& panels = PanelManager::instance();
+  const auto card = panels.activePanelRect();
+  const auto output = std::ranges::find_if(m_wayland->outputs(), [&inst](const auto& o) { return o.output == inst.output; });
+  if (!card.has_value() || !panels.isOpen() || panels.attachedPanelOutput() != inst.output
+      || output == m_wayland->outputs().end()) {
+    return false;
+  }
+  const std::uint32_t anchor = islandAnchor(inst.space);
+  const auto margins = surfaceMargins(inst.space); // top, right, bottom, left
+  const auto edge = [anchor, &margins](std::uint32_t side, std::size_t i) {
+    return (anchor & side) != 0 ? std::optional<float>(static_cast<float>(margins[i])) : std::nullopt;
+  };
+  const Rect face = faceRect(inst, Face::Banner);
+  return island_lane::overlap(
+      island_lane::onOutput(
+          {.x = face.x, .y = face.y, .w = face.w, .h = face.h}, inst.scale,
+          {.outputW = static_cast<float>(output->logicalWidth),
+           .outputH = static_cast<float>(output->logicalHeight),
+           .surfaceW = surfaceWidth(inst) * inst.scale,
+           .surfaceH = surfaceHeight(inst) * inst.scale,
+           .top = edge(LayerShellAnchor::Top, 0),
+           .right = edge(LayerShellAnchor::Right, 1),
+           .bottom = edge(LayerShellAnchor::Bottom, 2),
+           .left = edge(LayerShellAnchor::Left, 3)}
+      ),
+      {.x = static_cast<float>(card->x), .y = static_cast<float>(card->y), .w = static_cast<float>(card->width),
+       .h = static_cast<float>(card->height)}
+  );
+}
+
+void LiveActivityIsland::syncOpenCard() {
+  apply(m_queue.setActivity(bannerCovered()));
+  updateAllFaces();
 }
 
 void LiveActivityIsland::updateAllFaces() {
