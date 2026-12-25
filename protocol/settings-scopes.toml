@@ -209,6 +209,7 @@ message = [
   "appearance.corner_scale",
   "appearance.drag_opacity",
   "appearance.edge_reflection",
+  "appearance.edge_reflection_strength",
   "appearance.glass_blur",
   "appearance.glass_lens",
   "appearance.glass_tint",

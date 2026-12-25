@@ -452,6 +452,7 @@ namespace andromeda {
         Spec{"appearance.glass_blur", Kind::Real, 0.0, 1.0, {}, [](const Config& c) { return text(c.appearance.glassBlur); }},
         Spec{"appearance.glass_lens", Kind::Real, 0.0, 1.0, {}, [](const Config& c) { return text(c.appearance.glassLens); }},
         Spec{"appearance.edge_reflection", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.appearance.edgeReflection); }},
+        Spec{"appearance.edge_reflection_strength", Kind::Real, 0.0, 1.0, {}, [](const Config& c) { return text(c.appearance.edgeReflectionStrength); }},
         Spec{"appearance.window_glass_tint", Kind::Real, 0.0, 1.0, {}, [](const Config& c) { return text(c.appearance.windowGlassTint); }},
         Spec{"appearance.window_glass_blur", Kind::Real, 0.0, 1.0, {}, [](const Config& c) { return text(c.appearance.windowGlassBlur); }},
         Spec{"appearance.reduce_transparency", Kind::Bool, 0, 0, {}, [](const Config& c) { return text(c.appearance.reduceTransparency); }},

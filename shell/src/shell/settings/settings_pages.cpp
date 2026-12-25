@@ -157,6 +157,7 @@ namespace settings {
         {"andromeda.appearance.glass_blur", "glass"},
         {"andromeda.appearance.glass_lens", "glass"},
         {"andromeda.appearance.edge_reflection", "glass"},
+        {"andromeda.appearance.edge_reflection_strength", "glass"},
         {"andromeda.appearance.window_glass_tint", "window-glass"},
         {"andromeda.appearance.window_glass_blur", "window-glass"},
         {"shell.settings_window_translucent", "window-glass"},

@@ -126,6 +126,7 @@ public:
   // The search sheet is one glass piece: the search line, the list and what stands beside it.
   [[nodiscard]] bool usesGlassPieces() const override { return usesBrowserLayout(); }
   [[nodiscard]] bool pieceIsSheet() const override { return usesBrowserLayout(); }
+  [[nodiscard]] float sheetPieceRadius(float height) const override;
   // proto P19: the pieces grow out of the launcher button and return into it.
   [[nodiscard]] PiecePour piecePour() const override { return {.towardLeft = true, .motion = PourMotion::Scale}; }
   [[nodiscard]] float measureContentHeight(Renderer& renderer, float contentWidth) override;

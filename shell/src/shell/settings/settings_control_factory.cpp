@@ -1208,7 +1208,7 @@ namespace {
     const std::string joined = joinSettingPath(path);
     // These glass sliders have a detent at 0.5, the design value.
     const bool glassDetent = joined == "andromeda.appearance.glass_blur" || joined == "andromeda.appearance.glass_lens"
-        || joined == "andromeda.appearance.window_glass_tint";
+        || joined == "andromeda.appearance.window_glass_tint" || joined == "andromeda.appearance.edge_reflection_strength";
     slider->setOnDragEnd([commitValue, sliderPtr, glassDetent] {
       if (glassDetent && std::abs(sliderPtr->value() - 0.5) < 0.08) {
         sliderPtr->setValue(0.5);
@@ -1232,7 +1232,7 @@ namespace {
       ends = {i18n::tr("settings.sliders.clear"), i18n::tr("settings.sliders.solid")};
     } else if (joined == "andromeda.appearance.glass_blur" || joined == "andromeda.appearance.window_glass_blur") {
       ends = {i18n::tr("settings.sliders.soft"), i18n::tr("settings.sliders.strong")};
-    } else if (joined == "andromeda.appearance.glass_lens") {
+    } else if (joined == "andromeda.appearance.glass_lens" || joined == "andromeda.appearance.edge_reflection_strength") {
       ends = {i18n::tr("settings.sliders.subtle"), i18n::tr("settings.sliders.strong")};
     } else if (joined == "theme-overrides.dock.icon" || (path.front() == "bar" && path.back() == "thickness")) {
       ends = {i18n::tr("settings.sliders.small"), i18n::tr("settings.sliders.large")};

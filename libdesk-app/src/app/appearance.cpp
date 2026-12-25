@@ -111,7 +111,8 @@ void Appearance::readKeys(bool backend) {
       {kNamespace, "color-scheme"}, {kNamespace, "accent-color"}, {kNamespace, "reduced-motion"}, {kNamespace, "contrast"},
       {kAndromeda, "ui-scale"},     {kAndromeda, "text-scale"},     {kAndromeda, "corner-radius-scale"}, {kAndromeda, "glass"},
       {kAndromeda, "frost"},        {kAndromeda, "liquid"},       {kAndromeda, "reduce-transparency"}, {kAndromeda, "compositor-blur"},
-      {kAndromeda, "glass-style"},  {kAndromeda, "edge-reflection"}, {kAndromeda, "liquid-tint"},     {kAndromeda, "liquid-blur"},
+      {kAndromeda, "glass-style"},  {kAndromeda, "edge-reflection"}, {kAndromeda, "edge-reflection-strength"},
+      {kAndromeda, "liquid-tint"},     {kAndromeda, "liquid-blur"},
       {kAndromeda, "glass-tint"},   {kAndromeda, "glass-blur"},      {kAndromeda, "glass-lens"},      {kAndromeda, "window-glass-tint"},
       {kAndromeda, "window-glass-blur"},
       {kAndromeda, "language"},     {kAndromeda, "pure-black"},   {kAndromeda, "animation-speed"},
@@ -256,6 +257,13 @@ bool Appearance::take(const std::string& ns, const std::string& key, const sdbus
       return false;
     }
     m_buttonsLeft = Style::buttonLayoutLeft(value.get<std::string>());
+    return true;
+  }
+  if (ns == kAndromeda && key == "edge-reflection-strength") {
+    if (!value.containsValueOfType<double>()) {
+      return false;
+    }
+    m_glass.edgeReflectionStrength = static_cast<float>(std::clamp(value.get<double>(), 0.0, 1.0));
     return true;
   }
   if (ns == kAndromeda && takeGlass(key, value)) {

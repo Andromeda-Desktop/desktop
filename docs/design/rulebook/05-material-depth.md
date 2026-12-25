@@ -56,7 +56,7 @@ than 50 ms is dropped. Secondary text on glass is white at 88 % or ink at
 bar 3.6:1, module 3.2:1, dock 2.9:1 (dots and badges only).
 
 Settings: Tint moves every range toward a frosted end, so it never makes text harder to read; Blur, Lens and Edge light follow
-their sliders. Reduce transparency makes every role one flat tone.
+their sliders; Edge light rests at half of its brightest. Reduce transparency makes every role one flat tone.
 
 Bare text: a bar with no surface (macOS preset) puts its ink on the wallpaper over a top scrim, 56 px from the
 screen edge: black 32 % -> 12 % at half -> 0 behind white ink, white 45 % -> 15 % -> 0 behind label_1 ink. The

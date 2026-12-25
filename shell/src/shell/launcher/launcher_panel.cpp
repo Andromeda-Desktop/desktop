@@ -35,6 +35,14 @@ float LauncherPanel::preferredHeight() const {
   return scaled(usesBrowserLayout() ? std::max(launcherSheetHeight(), launcherListSheetHeight()) : 500.0F);
 }
 
+// The bare search line is a pill; the first row that opens under it turns its corners into the sheet's.
+float LauncherPanel::sheetPieceRadius(float height) const {
+  const float scale = contentScale();
+  const float field = Tokens::componentLauncherSearch * scale;
+  const float open = std::clamp((height - field) / (Tokens::componentLauncherRow * scale), 0.0F, 1.0F);
+  return std::lerp(field * 0.5F, Style::scaledRadius(Tokens::componentLauncherSearchRadius, scale), open);
+}
+
 float LauncherPanel::measureContentHeight(Renderer& /*renderer*/, float /*contentWidth*/) {
   if (usesStartLayout()) {
     return startHomeHeight();
@@ -543,7 +551,7 @@ void LauncherPanel::create() {
         .fillWidth = true,
         .fillHeight = true,
     });
-    styleGlassPiece(*container, Style::scaledRadius(Tokens::componentLauncherSearchRadius, scale), scale, panelCardOpacity());
+    styleGlassPiece(*container, sheetPieceRadius(Tokens::componentLauncherSearch * scale), scale, panelCardOpacity());
     input->setFlexGrow(1.0F);
     // DESIGN.md "Show all" B: fill_1 capsule h 24, footnote label_1, x symbol; a click leaves the scope.
     const auto filesToken = [this, scale] {
@@ -817,6 +825,11 @@ void LauncherPanel::doLayout(Renderer& renderer, float width, float height) {
     m_ui.startFooter->setRadii(Radii{0.0F, 0.0F, body.br, body.bl});
   }
 
+  if (m_browserMode) {
+    const float radius = sheetPieceRadius(height);
+    m_ui.container->setRadius(radius);
+    m_ui.container->setGlassPiece(radius);
+  }
   m_ui.container->setSize(width, height);
   m_ui.container->layout(renderer);
   const float previousRowHeight = m_launcherRowHeight;

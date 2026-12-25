@@ -5644,6 +5644,10 @@
           "label": "Edge Reflection",
           "description": "Light catches the glass edges and follows the pointer"
         },
+        "appearance-edge-reflection-strength": {
+          "label": "Reflection Intensity",
+          "description": "How bright the light on glass edges is, from Subtle to Strong"
+        },
         "appearance-window-glass-tint": {
           "label": "Tint",
           "description": "How solid the glass of app windows is, from Clear to Solid"
