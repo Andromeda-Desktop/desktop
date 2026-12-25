@@ -717,6 +717,7 @@ void wlr_scene_node_destroy(struct wlr_scene_node* node) {
     linked_node_destroy(&blur->transparency_mask_source);
     linked_node_destroy(&blur->front_source);
     fx_backdrop_probe_destroy(blur->backdrop_probe);
+    pixman_region32_fini(&blur->uncovered);
   } else if (node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
     struct wlr_scene_optimized_blur* optimized = wlr_scene_optimized_blur_from_node(node);
     pixman_region32_fini(&optimized->pending);
@@ -1212,6 +1213,8 @@ struct scene_update_data {
   const struct scene_effects* effects;
   pixman_region32_t* visible;
   const pixman_region32_t* update_region;
+  // Backdrops of the blur nodes that this update covered or uncovered; they reach past update_region.
+  pixman_region32_t* resample;
   struct wlr_box update_box;
   struct wl_list* outputs;
   bool calculate_visibility;
@@ -1850,18 +1853,6 @@ static bool scene_node_update_iterator(
   struct wlr_box box = {.x = lx, .y = ly};
   scene_node_get_size(node, &box.width, &box.height);
 
-  if (node->type == WLR_SCENE_NODE_BLUR && data->calculate_visibility && node->enabled
-      && !blur_samples_cache(wlr_scene_blur_from_node(node))) {
-    // A live blur samples what is under its box, plus the kernel reach: opaque nodes above it (a menu's own rows) must
-    // not cull that content, or the blur reads the last frame's pixels there and smears them back in.
-    const int reach = scene_blur_reach(scene_node_get_root(node));
-    pixman_region32_t sampled;
-    pixman_region32_init_rect(&sampled, box.x - reach, box.y - reach, box.width + 2 * reach, box.height + 2 * reach);
-    pixman_region32_intersect(&sampled, &sampled, data->update_region);
-    pixman_region32_union(data->visible, data->visible, &sampled);
-    pixman_region32_fini(&sampled);
-  }
-
   // Occluders never cull a persistent effect's input, which its program may sample anywhere.
   // A fully covered window with a persistent effect keeps its output membership and frame callbacks.
   struct scene_animation* animation = NULL;
@@ -1869,6 +1860,35 @@ static bool scene_node_update_iterator(
     animation = effect_over_node(node);
   }
   const bool keep_input = animation != NULL && animation->persistent;
+
+  if (node->type == WLR_SCENE_NODE_BLUR && data->calculate_visibility && node->enabled) {
+    struct wlr_scene_blur* blur = wlr_scene_blur_from_node(node);
+    pixman_region32_subtract(&blur->uncovered, &blur->uncovered, data->update_region);
+    pixman_region32_union(&blur->uncovered, &blur->uncovered, keep_input ? data->update_region : data->visible);
+    pixman_region32_intersect_rect(&blur->uncovered, &blur->uncovered, box.x, box.y, box.width, box.height);
+    if (acc_clip != NULL) {
+      pixman_region32_intersect(&blur->uncovered, &blur->uncovered, acc_clip);
+    }
+
+    // A live blur that shows samples what is under its box, plus the kernel reach: opaque nodes above it (a menu's own
+    // rows) must not cull that content, or the blur reads the last frame's pixels there and smears them back in.
+    const bool keeps_backdrop = !blur_samples_cache(blur) && pixman_region32_not_empty(&blur->uncovered);
+    if (keeps_backdrop || blur->keeps_backdrop) {
+      const int reach = scene_blur_reach(scene_node_get_root(node));
+      pixman_region32_t sampled;
+      pixman_region32_init_rect(&sampled, box.x - reach, box.y - reach, box.width + 2 * reach, box.height + 2 * reach);
+      if (keeps_backdrop != blur->keeps_backdrop) {
+        pixman_region32_union(data->resample, data->resample, &sampled);
+      }
+      if (keeps_backdrop) {
+        pixman_region32_intersect(&sampled, &sampled, data->update_region);
+        pixman_region32_union(data->visible, data->visible, &sampled);
+      }
+      pixman_region32_fini(&sampled);
+    }
+    blur->keeps_backdrop = keeps_backdrop;
+  }
+
   pixman_region32_subtract(&node->visible, &node->visible, data->update_region);
   pixman_region32_union(&node->visible, &node->visible, keep_input ? data->update_region : data->visible);
   if (node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
@@ -2126,12 +2146,15 @@ static void scene_update_region(struct wlr_scene* scene, const pixman_region32_t
   pixman_region32_t visible;
   pixman_region32_init(&visible);
   pixman_region32_copy(&visible, update_region);
+  pixman_region32_t resample;
+  pixman_region32_init(&resample);
 
   struct pixman_box32* region_box = pixman_region32_extents(update_region);
   struct scene_update_data data = {
       .effects = scene_effects_get(scene, false),
       .visible = &visible,
       .update_region = update_region,
+      .resample = &resample,
       .update_box =
           {
               .x = region_box->x1,
@@ -2146,8 +2169,14 @@ static void scene_update_region(struct wlr_scene* scene, const pixman_region32_t
 
   // update node visibility and output enter/leave events
   scene_nodes_in_box(&scene->tree.node, &data.update_box, scene_node_update_iterator, &data);
-
   pixman_region32_fini(&visible);
+
+  // A backdrop's change can only cover or uncover blur nodes below it, so this ends.
+  pixman_region32_subtract(&resample, &resample, update_region);
+  if (pixman_region32_not_empty(&resample)) {
+    scene_update_region(scene, &resample);
+  }
+  pixman_region32_fini(&resample);
 }
 
 static void
@@ -2166,6 +2195,11 @@ scene_node_cleanup_when_disabled(struct wlr_scene_node* node, bool xwayland_rest
   }
 
   pixman_region32_clear(&node->visible);
+  if (node->type == WLR_SCENE_NODE_BLUR) {
+    struct wlr_scene_blur* blur = wlr_scene_blur_from_node(node);
+    pixman_region32_clear(&blur->uncovered);
+    blur->keeps_backdrop = false;
+  }
   update_node_update_outputs(node, outputs, NULL, NULL);
 
 #if WLR_HAS_XWAYLAND
@@ -3118,6 +3152,7 @@ struct wlr_scene_blur* wlr_scene_blur_create(struct wlr_scene_tree* parent, int 
   }
   assert(parent);
   scene_node_init(&blur->node, WLR_SCENE_NODE_BLUR, parent);
+  pixman_region32_init(&blur->uncovered);
 
   blur->alpha = 1.0f;
   blur->ignore_alpha = 0.0f;
