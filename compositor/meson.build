@@ -1017,6 +1017,7 @@ pure_sources = files(
   'src/view/border_ring.cpp',
   'src/view/effects_rules.cpp',
   'src/view/floating.cpp',
+  'src/view/game_identity.cpp',
   'src/view/snap.cpp',
   'src/view/snap_assist.cpp',
   'src/view/snap_flyout.cpp',

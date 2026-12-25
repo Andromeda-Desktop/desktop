@@ -272,6 +272,10 @@ namespace andromeda {
     [[nodiscard]] bool hasCopyCaptureFor(const wlr_output* output) const;
     // Sends AppsBus `Presenting` when it changes: a non-shell capture session or a mirrored output exists.
     void updatePresenting();
+    // The game that fills a screen, or null; null while the session is locked.
+    [[nodiscard]] View* fullscreenGame() const;
+    // Sends AppsBus `Game` and has the QoS tiers follow when fullscreenGame() changes.
+    void updateGame();
     [[nodiscard]] wlr_tearing_control_manager_v1* tearingControlManager() const { return m_tearingControlManager; }
     [[nodiscard]] ColorManager* colorManager() const { return m_colorManager.get(); }
     [[nodiscard]] const wlr_image_description_v1_data* surfaceImageDescription(wlr_surface* surface) const;
