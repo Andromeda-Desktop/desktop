@@ -1200,8 +1200,10 @@ void PlayerWindow::joinFolder() {
   }
   const FolderQueue folder = std::exchange(m_folder, {});
   kLog.info("{} more videos in the folder", folder.before.size() + folder.after.size());
-  mpv().surround(folder.before, folder.after,
-                 [this](const std::string& path) { return m_app.state().get<double>(resumeKey(path) + "/pos", 0.0); });
+  mpv().surround(folder.before, folder.after, [this](const std::string& path) {
+    saveResume(); // the file before it, up to where it was left just now
+    return m_app.state().get<double>(resumeKey(path) + "/pos", 0.0);
+  });
 }
 
 void PlayerWindow::playAlbum(const std::string& title, const std::string& artist) {
