@@ -23,6 +23,7 @@
 #include <chrono>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <numbers>
 #include <utility>
 
@@ -139,7 +140,9 @@ void PhotoInk::dropTextures(Renderer& renderer) {
 }
 
 Point PhotoInk::toPhoto(float x, float y) const {
-  return photo_marks::turned({.x = (x - m_place.middle.x) / m_place.longer, .y = (y - m_place.middle.y) / m_place.longer}, -m_place.degrees);
+  // Around a tiny photo there is room for far more than it: marks stay near it (photo_edit::cleanedMarks).
+  const auto near = [this](float v) { return std::clamp(v / m_place.longer, -1.0F, 1.0F); };
+  return photo_marks::turned({.x = near(x - m_place.middle.x), .y = near(y - m_place.middle.y)}, -m_place.degrees);
 }
 
 Point PhotoInk::toNode(Point p) const {
@@ -184,6 +187,7 @@ void PhotoInk::setThickness(float size) {
   if (m_typing) {
     m_typing->mark.size = size;
   } else if (m_chosen >= 0) {
+    release();
     auto marks = m_marks;
     marks[static_cast<std::size_t>(m_chosen)].size = size;
     m_host.change(std::move(marks)); // the dial says where the step begins and ends
@@ -209,6 +213,7 @@ void PhotoInk::setMarks(const std::vector<Mark>& marks) {
   }
   m_marks = marks;
   if (m_chosen >= static_cast<int>(m_marks.size())) {
+    release();
     m_chosen = -1;
     m_host.picked();
   }
@@ -220,11 +225,21 @@ void PhotoInk::setPhoto(const photo_edit::Picture* photo, int version) {
   m_photoVersion = version;
 }
 
-void PhotoInk::setGrade(const photo_edit::Grade& grade) { m_grade = grade; }
+void PhotoInk::setRecipe(const photo_edit::Recipe& recipe) {
+  m_grade = recipe.grade;
+  // For the turned photo, which is what this node is given.
+  photo_edit::Recipe shows{.degrees = recipe.degrees, .cx = recipe.cx, .cy = recipe.cy, .cw = recipe.cw, .ch = recipe.ch, .grade = {}, .marks = {}};
+  std::ranges::copy_if(recipe.marks, std::back_inserter(shows.marks), &Mark::hides);
+  if (shows != m_shows) {
+    m_shows = std::move(shows);
+    markLayoutDirty();
+  }
+}
 
 void PhotoInk::setShown(bool shown) { setVisible(shown); }
 
 void PhotoInk::commit(std::vector<Mark> marks) {
+  release(); // a key during a drag: the drag ends here, its mark may be gone
   m_host.begin();
   m_host.change(std::move(marks));
   m_host.end();
@@ -242,6 +257,7 @@ void PhotoInk::remove() {
   if (m_chosen < 0) {
     return;
   }
+  release();
   auto marks = m_marks;
   marks.erase(marks.begin() + m_chosen);
   pick(-1);
@@ -304,6 +320,9 @@ void PhotoInk::press(float x, float y) {
   }
   const bool had = m_chosen >= 0 || typed;
   pick(-1);
+  if (m_marks.size() >= photo_edit::kMostMarks) {
+    return; // more would be missing from the saved photo
+  }
   if (tool() == Kind::Text) {
     if (!had) { // the press that ends one text does not begin another
       Mark mark{.kind = Kind::Text, .ink = m_brush->ink, .size = m_brush->text, .degrees = -m_place.degrees, .points = {p}, .text = {}};
@@ -370,7 +389,7 @@ void PhotoInk::motion(float x, float y) {
     }
     auto& points = marks.back().points;
     // As fine as the eye sees it, no finer.
-    if (std::hypot(points.back().x - p.x, points.back().y - p.y) * m_place.longer < 1.5F * m_scale) {
+    if (points.size() >= photo_edit::kMostPoints || std::hypot(points.back().x - p.x, points.back().y - p.y) * m_place.longer < 1.5F * m_scale) {
       return;
     }
     points.push_back(p);
@@ -574,11 +593,12 @@ void PhotoInk::layoutMarks(Renderer& renderer) {
     const bool alive = shown.texture.id != 0 && shown.texture.generation == textures.generation() && shown.mark.points.size() > 0;
     shown.node->setVisible(!m_typing || m_typing->index != static_cast<int>(index));
     if (blur) {
-      if (!alive || shown.mark != mark || shown.photo != m_photoVersion) {
+      if (!alive || shown.mark != mark || shown.photo != m_photoVersion || shown.from != m_shows) {
         if (m_photo == nullptr || m_photo->rgba.empty()) {
           continue;
         }
-        const auto small = photo_marks::blurred(m_photo->rgba.data(), {.width = m_photo->width, .height = m_photo->height}, {}, mark);
+        const auto small = photo_marks::blurred(m_photo->rgba.data(), {.width = m_photo->width, .height = m_photo->height}, m_shows, mark);
+        shown.from = m_shows;
         if (!alive) {
           shown.texture = {};
         }
@@ -605,6 +625,10 @@ void PhotoInk::layoutMarks(Renderer& renderer) {
         const View fine{.scale = view.scale * less, .degrees = view.degrees};
         const auto small = less < 1.0F ? photo_marks::areaOf(mark, fine) : area;
         const auto pixels = photo_marks::drawn(mark, fine, small);
+        if (pixels.empty()) {
+          shown.node->setVisible(false);
+          continue;
+        }
         if (!alive) {
           shown.texture = {};
         }

@@ -71,7 +71,7 @@ public:
   void setMarks(const std::vector<Mark>& marks);
   // The turned photo, for what a blur shows; `version` counts its changes.
   void setPhoto(const photo_edit::Picture* photo, int version);
-  void setGrade(const photo_edit::Grade& grade);
+  void setRecipe(const photo_edit::Recipe& recipe); // its light, and what of the photo it leaves to see
   void setShown(bool shown); // false: the photo as it was
 
   // Ends a text being typed and keeps it.
@@ -88,6 +88,7 @@ private:
     Mark mark;
     photo_marks::View view;
     int photo = 0;
+    photo_edit::Recipe from; // of a blur
     TextureHandle texture{};
     TextureShaderNode* node = nullptr;
     photo_marks::Area area;
@@ -127,6 +128,7 @@ private:
   Place m_place;
   std::vector<Mark> m_marks;
   photo_edit::Grade m_grade;
+  photo_edit::Recipe m_shows; // the crop, the tilt and the hidden parts: a blur is made from what these leave
   const photo_edit::Picture* m_photo = nullptr;
   int m_photoVersion = 0;
 

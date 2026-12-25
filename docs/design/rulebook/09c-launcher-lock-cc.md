@@ -238,9 +238,10 @@ Rules:
   one step of Undo.
 - Marks belong to the photo: they turn, tilt and crop with it, and the next edit can still move them. A text stays
   upright when the photo turns, and a mirror never turns its letters around.
-- A blur holds at most six averages along the photo's longer side of the part, so what was there cannot be worked out
-  from the saved file; the small preview inside the file goes too (`photo_marks::blurred`, `photo_meta.cpp`). A blur lies
-  under every other mark, and Draw and Hide each choose only their own. Blur and Solid are for the next part: one that is
+- A blur is made from the photo just around the part, never from the part itself, another hidden part or what the crop
+  leaves out: averages of a short code are enough to find it again by trying them all. Two photos that differ only in what
+  is hidden give the same file. Previews, the camera's own note and unknown text inside the file go too
+  (`photo_marks::blurred`, `photo_meta.cpp`), and a photo is not saved when one of its marks cannot be. A blur lies under every other mark, and Draw and Hide each choose only their own. Blur and Solid are for the next part: one that is
   covered stays covered the way it is.
 - A save never loses anything. The untouched file is kept apart before the photo changes, the next edit starts from it,
   and the Info card shows it with the way back. A save, a way back and leaving with changes each offer Undo; nothing asks

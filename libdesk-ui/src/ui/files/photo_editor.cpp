@@ -298,7 +298,7 @@ void PhotoEditor::buildStage() {
       PhotoInk::Host{.begin = [this] { begin(); },
                      .change = [this](std::vector<photo_edit::Mark> marks) {
                        Step next = m_session->now;
-                       next.recipe.marks = std::move(marks);
+                       next.recipe.marks = photo_edit::cleanedMarks(std::move(marks));
                        change(std::move(next));
                      },
                      .end = [this] { end(); },
@@ -1066,7 +1066,7 @@ void PhotoEditor::showValues() {
   const Recipe& r = m_session->now.recipe;
   m_straighten->show(r.degrees);
   m_ink->setMarks(r.marks);
-  m_ink->setGrade(r.grade);
+  m_ink->setRecipe(r);
   m_size->show(std::round(m_ink->sizeNow() * 1000.0F)); // a text's corner changes it too
   for (PhotoDial* dial : m_dials) {
     dial->show(r.grade.*dial->look().sweep);
@@ -1174,10 +1174,7 @@ void PhotoEditor::paint(Renderer& renderer) {
   for (PhotoTile* tile : m_tiles) {
     tile->setPicture(m_small);
   }
-  const float across = 0.5F * static_cast<float>(m_turned.width) / static_cast<float>(std::max({m_turned.width, m_turned.height, 1}));
-  const float down = across * static_cast<float>(m_turned.height) / static_cast<float>(std::max(1, m_turned.width));
-  const auto hazy = photo_marks::blurred(m_turned.rgba.data(), {.width = m_turned.width, .height = m_turned.height}, {},
-                                         {.kind = PhotoInk::Kind::Blur, .points = {{}, {.x = across, .y = down}}, .text = {}});
+  const auto hazy = photo_marks::softened(m_turned);
   if (textures.replace(m_hazy, hazy.rgba.data(), hazy.width, hazy.height, TextureDataFormat::Rgba, TextureFilter::Linear, false)) {
     std::ranges::find(m_drawTools, PhotoInk::Kind::Blur, &ToolTile::kind)->tile->setPicture(m_hazy);
   }

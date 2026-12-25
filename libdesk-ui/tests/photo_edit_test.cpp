@@ -244,6 +244,15 @@ namespace {
     r.marks.push_back({.kind = Mark::Kind::Pen, .points = {{.x = std::nanf(""), .y = 0.0F}}, .text = {}});
     r.marks.push_back({.kind = Mark::Kind::Blur, .points = {{}}, .text = {}});
     check(cleaned(r, {.width = 100, .height = 80}).marks.size() == 2, "a broken mark is left out");
+
+    // A mark that can be drawn is never dropped: the photo would show what it hides.
+    std::vector<Mark> far{{.kind = Mark::Kind::Solid, .points = {{.x = 0.0F, .y = 0.0F}, {.x = 9.0F, .y = 0.1F}}, .text = {}},
+                          {.kind = Mark::Kind::Text, .points = {{.x = -7.0F, .y = 0.0F}}, .text = std::string(1999, 'a') + "\u00e9 and more"},
+                          {.kind = Mark::Kind::Pen, .points = std::vector<Point>(kMostPoints + 5, Point{.x = 0.1F, .y = 0.1F}), .text = {}}};
+    far = cleanedMarks(std::move(far));
+    check(far.size() == 3 && far[0].points[1] == Point{.x = 2.0F, .y = 0.1F} && far[1].points[0].x == -2.0F && far[2].points.size() == kMostPoints,
+          "a mark that reaches too far or is too long is made to fit");
+    check(far[1].text == std::string(1999, 'a'), "a text is not cut inside a letter");
   }
 
   void smallerPictures() {

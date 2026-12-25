@@ -42,13 +42,18 @@ namespace photo_marks {
   [[nodiscard]] int markAt(const std::vector<Mark>& marks, Point p, float reach, bool hiding);
 
   [[nodiscard]] Area areaOf(const Mark& mark, View view);
-  // The area's pixels: 4 bytes each, blue first, colour already times alpha. A blur has none: blurred() does it.
+  // The area's pixels: 4 bytes each, blue first, colour already times alpha. A blur has none: blurred() does it. Empty when
+  // they cannot be drawn; an area is at most kMostSide wide and high.
+  inline constexpr int kMostSide = 16384;
   [[nodiscard]] std::vector<std::uint8_t> drawn(const Mark& mark, View view, Area area);
-  // What a blur shows, as a small picture to stretch over it. It holds a few averages of the part and nothing else, so
-  // what was there cannot be worked out again.
+  // What a blur shows, as a small picture to stretch over it. It is made from the photo around the part, never from the
+  // part itself, from another hidden part or from what the crop leaves out: nothing hidden can be worked out from it.
   [[nodiscard]] photo_edit::Picture blurred(const std::uint8_t* rgba, photo_edit::Size photo, const photo_edit::Recipe& recipe, const Mark& mark);
 
-  // photo_edit::render with the marks on it.
+  // The whole photo out of focus, for a tile that stands for a blur.
+  [[nodiscard]] photo_edit::Picture softened(const photo_edit::Picture& photo);
+
+  // photo_edit::render with the marks on it. Empty when a mark cannot be drawn: never a picture without it.
   [[nodiscard]] photo_edit::Picture finished(const std::uint8_t* rgba, photo_edit::Size photo, const photo_edit::Recipe& recipe);
 
 } // namespace photo_marks
