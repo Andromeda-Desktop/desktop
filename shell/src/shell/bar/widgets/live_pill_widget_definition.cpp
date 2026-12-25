@@ -22,6 +22,10 @@ const noctalia::bar::WidgetDefinition<Options>& liveAheadWidgetDefinition() {
       .type = "live_ahead",
       .fields = {
           field<&Options::events>({.key = "show_events"}),
+          field<&Options::codes>({.key = "show_codes"}),
+          field<&Options::downloads>({.key = "show_downloads"}),
+          field<&Options::song>({.key = "show_song"}),
+          field<&Options::files>({.key = "show_files"}),
           field<&Options::weather>({.key = "show_weather"}),
       },
   };

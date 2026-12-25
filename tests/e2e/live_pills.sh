@@ -142,4 +142,32 @@ with_noctalia '
   busy() { [[ $(pills) == *",Busy till|"* ]]; }
   poll_for 12 busy || fail "a meeting that goes on does not make the user busy: $(pills)"
 '
+
+# The bar as it comes: the stats before the clock, and one live pill for everything after it.
+sed -i '/^\[bar.default\]$/,/^center = /d' "$H/.config/andromeda/shell/config.toml"
+rm -f "$CAL"/later.ics "$CAL"/meeting.ics "$H/Downloads"/*
+with_noctalia '
+  export XDG_DATA_HOME=$H/.local/share
+  fail() { echo "FAIL: $*"; "$NOCTALIA" msg live-places; exit 1; }
+  pills() { "$NOCTALIA" msg live-places | paste -sd "," -; }
+  pills_are() { [[ $(pills) == "$1" ]]; }
+  expect() { poll_for 12 pills_are "$1" || fail "$2: wanted $1, got $(pills)"; }
+  picture() { "'"$POINTER"'" 1280 720 move 900 300 > /dev/null; sleep 1.5; settle_shell; grim -g "320,0 640x48" "$OUT/$1.png"; }
+  expect "Notes||" "the last file rests in the one pill"
+  picture one-file
+  echo part > "$H/Downloads/Photos.zip.part"
+  sleep 1
+  mv "$H/Downloads/Photos.zip.part" "$H/Downloads/Photos.zip"
+  expect "Photos||" "a finished download"
+  notify-send -t 1000 -a Bank "Your sign-in code" "Your verification code is 482913" &
+  expect "482913||" "a login code goes first"
+  picture one-code
+  # What runs goes before it, and the code waits as one more.
+  "$NOCTALIA" msg timer-start 10 Tea > /dev/null
+  runs() { pills | grep -qE "^(Tea)?\\|(10:00|9:[0-9]+)\\|player-pause$"; }
+  poll_for 12 runs || fail "a timer does not take the pill: $(pills)"
+  picture one-timer
+  "$NOCTALIA" msg timer-stop "$("$NOCTALIA" msg timer-status | jq -r ".[0].id")" > /dev/null
+  expect "482913||" "the code is back after the timer"
+'
 echo "ok live_pills"
