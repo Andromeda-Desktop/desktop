@@ -166,14 +166,7 @@ void PhotoInk::setMode(Mode mode) {
 void PhotoInk::setTool(Kind kind) {
   finishText();
   (hiding() ? m_brush->hide : m_brush->draw) = kind;
-  // The chosen part goes from blurred to covered and back; a drawing keeps its kind.
-  if (hiding() && m_chosen >= 0 && m_marks[static_cast<std::size_t>(m_chosen)].kind != kind) {
-    auto marks = m_marks;
-    marks[static_cast<std::size_t>(m_chosen)].kind = kind;
-    commit(std::move(marks));
-  } else if (!hiding()) {
-    pick(-1);
-  }
+  pick(-1); // for the next mark: a solid part never turns into a blurred one behind people's back
 }
 
 void PhotoInk::setInk(std::uint32_t ink) {

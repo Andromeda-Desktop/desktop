@@ -87,7 +87,10 @@ namespace {
   constexpr Cell kSpareColour{.least = 32.0F, .wide = 40.0F, .spare = true};
   constexpr std::array kDrawCells{kTool, kTool, kTool, kTool, kTool, Cell{.least = 32.0F, .wide = 40.0F, .line = true}, kColour, kColour, kSpareColour,
                                   kSpareColour, kColour, kSpareColour, Cell{.least = 88.0F, .strip = true, .line = true}};
-  constexpr std::array<std::span<const Cell>, PhotoEditor::kGroups> kCells{kCropCells, kLightCells, kColorCells, kLookCells, kDrawCells};
+  constexpr Cell kCover{.least = 72.0F, .wide = 96.0F};
+  constexpr std::array kHideCells{kCover, kCover};
+  constexpr std::array<std::span<const Cell>, PhotoEditor::kGroups> kCells{kCropCells, kLightCells, kColorCells, kLookCells, kDrawCells, kHideCells};
+  constexpr float kNoteW = 360.0F; // the words beside the two covers
 
   struct Ink {
     std::uint32_t rgb;
@@ -181,7 +184,7 @@ PhotoEditor::PhotoEditor(float scale, Host host, std::shared_ptr<Session> sessio
 
 PhotoEditor::~PhotoEditor() {
   *m_alive = false;
-  for (TextureHandle* t : {&m_texture, &m_small}) {
+  for (TextureHandle* t : {&m_texture, &m_small, &m_hazy}) {
     if (m_renderer != nullptr && t->id != 0) {
       m_renderer->textureManager().unload(*t);
     }
@@ -388,7 +391,7 @@ namespace {
   constexpr std::array<GroupLook, PhotoEditor::kGroups> kGroupLooks{{
       {"crop", "crop", "desk.photo.group.crop"}, {"light", "sun", "desk.photo.group.light"}, {"color", "droplet", "desk.photo.group.color"},
       {"looks", "color-filter", "desk.photo.group.looks"},
-      {"draw", "pencil", "desk.photo.group.draw"}}};
+      {"draw", "pencil", "desk.photo.group.draw"}, {"hide", "eye-off", "desk.photo.group.hide"}}};
 } // namespace
 
 void PhotoEditor::buildPicker() {
@@ -536,6 +539,7 @@ void PhotoEditor::buildControls() {
 
   using Kind = PhotoInk::Kind;
   auto& draw = m_cells[static_cast<std::size_t>(Group::Draw)];
+  auto& hide = m_cells[static_cast<std::size_t>(Group::Hide)];
   const auto pen = [&](std::vector<Node*>& in, Kind kind, std::string glyph) {
     const std::string name = photo_edit::kMarkNames[static_cast<std::size_t>(kind)];
     PhotoTile* tile = addTile({.id = "tool-" + name, .name = i18n::tr("desk.photo.tool." + name), .glyph = std::move(glyph), .choice = true}, [this, kind] {
@@ -574,9 +578,16 @@ void PhotoEditor::buildControls() {
     end();
   };
   draw.push_back(m_size);
+
+  pen(hide, Kind::Blur, {}); // its tile shows the photo blurred
+  pen(hide, Kind::Solid, "square-filled");
+  addChild(ui::label({.out = &m_hideNote, .text = i18n::tr("desk.photo.hide-how"), .fontSize = Style::fontSizeBody * s, .fontWeight = FontWeight::SemiBold,
+                      .color = role(ColorRole::Label1), .maxLines = 1}));
+  addChild(ui::label({.out = &m_hideMore, .text = i18n::tr("desk.photo.hide-note"), .fontSize = Style::fontSizeCaption * s, .fontWeight = FontWeight::Medium,
+                      .color = role(ColorRole::Label2), .maxLines = 2}));
 }
 
-// The Draw bar follows the chosen mark, or say how the next one will be.
+// The Draw and Hide bars follow the chosen mark, or say how the next one will be.
 void PhotoEditor::syncInk() {
   if (m_size == nullptr) {
     return;
@@ -613,7 +624,12 @@ void PhotoEditor::show(Group group) {
   }
   m_level->setVisible(!marking());
   m_straighten->setVisible(!marking());
-  m_ink->setMode(m_session->ready && group == Group::Draw ? PhotoInk::Mode::Draw : PhotoInk::Mode::Off);
+  m_hideNote->setVisible(group == Group::Hide);
+  m_hideMore->setVisible(group == Group::Hide);
+  m_ink->setMode(!m_session->ready ? PhotoInk::Mode::Off
+                 : group == Group::Draw ? PhotoInk::Mode::Draw
+                 : group == Group::Hide ? PhotoInk::Mode::Hide
+                                        : PhotoInk::Mode::Off);
   syncInk();
   kLog.debug("photo edit group {}", kGroupLooks[static_cast<std::size_t>(group)].id); // tests/e2e/files_photo_edit.sh
   refresh();
@@ -631,6 +647,7 @@ bool PhotoEditor::changedIn(Group group, const Recipe& r) {
   case Group::Color: return !r.grade.colorUntouched();
   case Group::Looks: return r.grade.look != 0;
   case Group::Draw: return std::ranges::any_of(r.marks, [](const auto& mark) { return !mark.hides(); });
+  case Group::Hide: return std::ranges::any_of(r.marks, &photo_edit::Mark::hides);
   }
   return false;
 }
@@ -1107,7 +1124,7 @@ Grip PhotoEditor::gripAt(float x, float y, bool& on) const {
 
 void PhotoEditor::doInvalidateGpuResources(Renderer& renderer) {
   m_renderer = &renderer;
-  for (TextureHandle* t : {&m_texture, &m_small}) {
+  for (TextureHandle* t : {&m_texture, &m_small, &m_hazy}) {
     if (t->id != 0) {
       renderer.textureManager().unload(*t);
     }
@@ -1141,6 +1158,7 @@ void PhotoEditor::paint(Renderer& renderer) {
   if (!alive) {
     m_texture = {};
     m_small = {};
+    m_hazy = {};
   }
   const auto small = photo_edit::preview(m_turned.rgba.data(), {.width = m_turned.width, .height = m_turned.height}, kSmallPx);
   const auto load = [&](TextureHandle& texture, const photo_edit::Picture& p) {
@@ -1155,6 +1173,10 @@ void PhotoEditor::paint(Renderer& renderer) {
   m_size->setPicture(m_small);
   for (PhotoTile* tile : m_tiles) {
     tile->setPicture(m_small);
+  }
+  const auto hazy = photo_marks::softened(m_turned);
+  if (textures.replace(m_hazy, hazy.rgba.data(), hazy.width, hazy.height, TextureDataFormat::Rgba, TextureFilter::Linear, false)) {
+    std::ranges::find(m_drawTools, PhotoInk::Kind::Blur, &ToolTile::kind)->tile->setPicture(m_hazy);
   }
 }
 
@@ -1275,6 +1297,16 @@ void PhotoEditor::layoutBars(Renderer& renderer) {
   const LayoutRect level{.x = std::round((w - levelW) / 2.0F), .y = top - ((Tokens::spaceP12 + kLevelH) * s), .width = levelW, .height = kLevelH * s};
   m_level->arrange(renderer, level);
   m_straighten->arrange(renderer, level);
+  if (m_session->group == Group::Hide) {
+    const float x = m_noteX * s;
+    const float room = std::max(1.0F, w - edge - (Tokens::spaceP16 * s) - x);
+    const LayoutSize how = m_hideNote->Node::measure(renderer, LayoutConstraints::available(room, bottomH));
+    m_hideMore->setMaxWidth(room);
+    const LayoutSize more = m_hideMore->Node::measure(renderer, LayoutConstraints::available(room, bottomH));
+    const float y = top + std::round((bottomH - how.height - more.height - (Tokens::spaceP2 * s)) / 2.0F);
+    m_hideNote->arrange(renderer, {.x = x, .y = y, .width = how.width, .height = how.height});
+    m_hideMore->arrange(renderer, {.x = x, .y = y + how.height + (Tokens::spaceP2 * s), .width = more.width, .height = more.height});
+  }
 
   // Top: the groups in the middle. Without the room the title keeps only its X, then the groups go below.
   const bool narrow = w < kNarrow * s;
@@ -1351,7 +1383,9 @@ void PhotoEditor::layoutCells(Renderer& renderer, std::size_t group, float top) 
     const float grow = wide > least ? std::clamp((inner - gaps - least) / (wide - least), 0.0F, 1.0F) : 0.0F;
     const float tiles = least + ((wide - least) * grow);
     const float each = strips > 0.0F ? (inner - gaps - tiles) / strips : 0.0F;
-    float x = kEdge + Tokens::spaceP16 + (strips > 0.0F ? 0.0F : (inner - gaps - tiles) / 2.0F);
+    const bool words = group == static_cast<std::size_t>(Group::Hide);
+    const float beside = words ? std::min(kNoteW + Tokens::spaceP24, std::max(0.0F, inner - gaps - tiles)) : 0.0F;
+    float x = kEdge + Tokens::spaceP16 + (strips > 0.0F ? 0.0F : (inner - gaps - tiles - beside) / 2.0F);
     for (const std::size_t i : in) {
       const Cell& cell = cells[i];
       if (i != in.front()) {
@@ -1367,6 +1401,7 @@ void PhotoEditor::layoutCells(Renderer& renderer, std::size_t group, float top) 
       m_cells[group][i]->arrange(renderer, {.x = std::round(x * s), .y = std::round(y * s), .width = std::round(cellW * s), .height = photo_dial::height() * s});
       x += cellW;
     }
+    m_noteX = words ? x + Tokens::spaceP24 : m_noteX;
   }
 }
 
@@ -1431,7 +1466,7 @@ void PhotoEditor::appendGeometry(std::string& out) const {
       tile->appendGeometry(out);
     }
   }
-  if (m_cropRect.width > 0.0F) { // in Draw it is where the photo is
+  if (m_cropRect.width > 0.0F) { // in Draw and Hide it is where the photo is
     add("crop-start", this, m_cropRect.x, m_cropRect.y);
     add("crop-end", this, m_cropRect.x + m_cropRect.width, m_cropRect.y + m_cropRect.height);
   }
