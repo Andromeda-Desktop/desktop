@@ -106,6 +106,7 @@
 #include "shell/panel/plugin_panel.h"
 #include "shell/live_activity/live_panel.h"
 #include "shell/phone/phone_panel.h"
+#include "shell/network/vpn_prompt_panel.h"
 #include "shell/polkit/polkit_panel.h"
 #include "shell/session/session_ipc.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
@@ -268,7 +269,9 @@ void Application::initUiRenderSurfacesAndSettings() {
   m_settingsWindow.setSessionBus(m_bus.get());
   m_settingsWindow.setConnectivityProviders([this] { return network(); }, [this] { return bluetooth(); });
   m_settingsWindow.setAudioProvider([this] { return pipewire(); });
+  m_settingsWindow.setBrightnessProvider([this] { return m_brightnessService.get(); });
   m_settingsWindow.setMprisProvider([this] { return mpris(); });
+  m_settingsWindow.setLinkProvider([this] { return m_linkService.get(); });
   m_settingsWindow.setPowerProfilesProvider([this] { return powerProfiles(); });
   m_settingsWindow.setPowerConfigProvider([this] { return m_powerConfigService.get(); });
   m_settingsWindow.setIdleInhibitor(&m_idleInhibitor);
@@ -354,12 +357,17 @@ void Application::initLockScreenAndSession() {
       .list = [this] { return m_countdownService.timers().sorted(); },
       .stop = [this](std::uint32_t id) { (void)m_countdownService.stop(id); },
       .addMinute = [this](std::uint32_t id) { (void)m_countdownService.add(id, std::chrono::minutes(1)); },
+      .alarms = [this] { return lockAlarms(m_alarmService); },
+      .stopAlarm = [this](std::uint32_t id) { (void)m_alarmService.stop(id); },
+      .snoozeAlarm = [this](std::uint32_t id) { (void)m_alarmService.snooze(id); },
   });
-  m_countdownService.addChangeCallback([this] {
+  const auto updateLock = [this] {
     if (m_lockScreen.isActive()) {
       m_lockScreen.requestUpdate();
     }
-  });
+  };
+  m_countdownService.addChangeCallback(updateLock);
+  m_alarmService.addChangeCallback(updateLock);
   m_lockScreen.setOpenPlayer([this](const std::string& busName, const std::string& desktopEntry) {
     if (MprisService* service = mpris(); service != nullptr) {
       media_player_open::openPlayer(
@@ -940,11 +948,7 @@ void Application::initPanelManagerAndPanels() {
               if (compositor == nullptr || !compositor->ready()) {
                 return false;
               }
-              compositor->commitBatch([&] {
-                for (const auto& [key, value] : compositorWrites) {
-                  compositor->set(key, value);
-                }
-              });
+              settings::commitCompositorWrites(*compositor, m_configService, compositorWrites);
               return true;
             },
         .failed =
@@ -1239,6 +1243,12 @@ void Application::initPanelManagerAndPanels() {
                                [this](AuthDialogEvent event) { handleAuthDialog(event); });
   m_polkitPanel = polkitPanel.get();
   m_panelManager.registerPanel("polkit", std::move(polkitPanel));
+  auto vpnPromptPanel = std::make_unique<VpnPromptPanel>(
+      [this] { return networkSecretAgent(); },
+      [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { syncVpnPrompt(); }); }
+  );
+  m_vpnPromptPanel = vpnPromptPanel.get();
+  m_panelManager.registerPanel(VpnPromptPanel::kPanelId, std::move(vpnPromptPanel));
   auto setupWizard = std::make_unique<SetupWizardPanel>(&m_configService, &m_wayland, m_linkService.get(),
                                                         m_systemBus.get(), [this] { return softwareUpdateService(); });
   m_setupWizard = setupWizard.get();
@@ -1489,6 +1499,7 @@ void Application::initNotificationAndOsd() {
   m_idleManager.setLiveIdleChangeCallback([this] {
     if (m_idleManager.liveIdleSeconds() == 0) {
       m_sleepAfterTimers.reset();
+      m_screenOnForAlarm = false;
       applyPresence(m_presenceWatch.activity());
     }
   });

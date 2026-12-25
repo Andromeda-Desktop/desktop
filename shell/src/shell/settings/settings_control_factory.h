@@ -64,6 +64,9 @@ namespace settings {
     makeValueToggle(bool checked, const std::vector<std::string>& path, std::string onValue, std::string offValue);
 
     [[nodiscard]] std::unique_ptr<Node> makeSelect(const SelectSetting& setting, const std::vector<std::string>& path);
+    // What picking an option of a tile or picture choice writes.
+    [[nodiscard]] std::function<void(std::string value)>
+    selectCommit(const SelectSetting& setting, const std::vector<std::string>& path) const;
 
     // Filterable search-picker button (opens the search popup). `title` is the popup heading.
     [[nodiscard]] std::unique_ptr<Node>
@@ -101,12 +104,18 @@ namespace settings {
     [[nodiscard]] std::unique_ptr<Node>
     makeColorSpecPicker(const ColorSpecPickerSetting& setting, const std::vector<std::string>& path);
 
+    // The control of a row that is one title and one control; null for a row that draws a block of its own (lists,
+    // maps, pickers).
+    [[nodiscard]] std::unique_ptr<Node> makeEntryControl(const SettingEntry& entry);
+
     [[nodiscard]] std::unique_ptr<Flex> makeCollectionBlock(const SettingEntry& entry, bool overridden);
 
     void makeListBlock(Flex& section, const SettingEntry& entry, const ListSetting& list);
     void makeStringMapBlock(Flex& section, const SettingEntry& entry, const StringMapSetting& map);
 
   private:
+    // The dock launcher's icon: a symbol name and its picker.
+    [[nodiscard]] std::unique_ptr<Node> makeGlyphText(const TextSetting& setting, const std::vector<std::string>& path);
     [[nodiscard]] std::unique_ptr<Flex> makeOverrideResetActions(const std::vector<std::string>& path);
     [[nodiscard]] std::unique_ptr<Flex>
     makeStatusBadge(std::string_view label, const ColorSpec& fill, const ColorSpec& color, bool matchResetHeight);

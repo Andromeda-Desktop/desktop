@@ -1,5 +1,6 @@
 #pragma once
 
+#include "alarm_data.h"
 #include "app/desk_app.h"
 #include "core/files/directory_watcher.h"
 #include "core/shown_timer.h"
@@ -19,11 +20,14 @@
 
 class Input;
 class TimeSidebar;
+namespace alarm_form {
+  struct Draft;
+}
 namespace time_event {
   struct Draft;
 }
 
-// The Time app: one window over the shell's calendars and the user's cities.
+// The Time app: one window over the shell's calendars and alarms and the user's cities.
 class TimeWindow final : public DeskApp {
 public:
   static constexpr const char* kAppId = "dev.andromeda.Time";
@@ -32,7 +36,7 @@ public:
   ~TimeWindow() override;
 
 private:
-  enum class Page : std::uint8_t { Today, Week, Month, World };
+  enum class Page : std::uint8_t { Today, Week, Month, Alarms, World };
 
   void startup() override;
   AppWindow& createWindow() override;
@@ -67,6 +71,14 @@ private:
   void saveEvent(const time_event::Draft& draft);
   void moveEvent(const TimeEvent& event, time_rules::Span span);
   void removeEvent(const TimeEvent& event, Scope scope);
+  void showAlarm(std::shared_ptr<alarm_form::Draft> draft);
+  // Saves `alarm` as one of the list; nullopt: a new one. Undo puts back `before`; nullopt: takes it out again.
+  void saveAlarm(
+      std::optional<std::uint32_t> id, const AlarmForm& alarm, std::optional<AlarmForm> before, const std::string& says
+  );
+  void removeAlarm(std::uint32_t id);
+  // Says how it ended; `undo` runs when the user takes it back.
+  [[nodiscard]] AlarmData::Done alarmEnded(const std::string& says, std::function<void(std::uint32_t id)> undo);
   // Says how an edit ended, with Undo.
   [[nodiscard]] TimeData::Done ended(const std::string& says, bool changed);
   // After the control that calls it is done with its own event.
@@ -79,6 +91,8 @@ private:
 
   DirectoryWatcher m_watcher;
   std::unique_ptr<TimeData> m_data;
+  std::unique_ptr<AlarmData> m_alarms;
+  std::function<void()> m_alarmUndo; // of what Alarms says; goes when it shows something else
   std::unique_ptr<TimePages> m_pages;
   Signal<>::ScopedConnection m_paletteChanged;
   AppWindow* m_window = nullptr;

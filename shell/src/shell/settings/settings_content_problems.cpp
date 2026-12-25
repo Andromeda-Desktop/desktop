@@ -2,7 +2,10 @@
 
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
-#include "shell/settings/settings_selection_style.h"
+#include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_pieces.h"
+#include "shell/settings/settings_row_pieces.h"
 #include "system/crash_report.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
@@ -14,7 +17,6 @@
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
-
 #include <nlohmann/json.hpp>
 #include <string>
 #include <utility>
@@ -151,22 +153,18 @@ namespace settings {
     std::ranges::sort(records, std::ranges::greater{}, &CrashRecord::timeUs);
   }
 
-  void addSettingsProblems(
-      Flex& content, float scale, const std::optional<std::vector<CrashRecord>>& records, bool available
-  ) {
-    if (!records.has_value()) {
-      return;
-    }
-    if (!available || records->empty()) {
-      content.addChild(makeLabel(
-          i18n::tr(available ? "settings.problems.empty" : "settings.problems.unavailable"),
-          Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label2)
-      ));
+  void addSettingsProblems(Flex& content, const SettingsProblemsContext& ctx) {
+    const float scale = ctx.scale;
+    if (ctx.records == nullptr) {
+      content.addChild(pieces::note(i18n::tr("settings.services-page.loading"), scale));
+    } else if (!ctx.available || ctx.records->empty()) {
+      content.addChild(
+          pieces::note(i18n::tr(ctx.available ? "settings.problems.empty" : "settings.problems.unavailable"), scale)
+      );
     } else {
-      Flex* list = addSettingsGroupCard(content, {}, scale);
       // Records are newest first: the first record of an app is its newest crash.
       std::vector<std::pair<const CrashRecord*, std::size_t>> apps;
-      for (const CrashRecord& record : *records) {
+      for (const CrashRecord& record : *ctx.records) {
         // By shown name: the shell's binaries share one name.
         const auto it = std::ranges::find_if(apps, [&record](const auto& app) {
           return app.first->kind == record.kind && displayName(app.first->exe) == displayName(record.exe);
@@ -177,51 +175,48 @@ namespace settings {
           apps.emplace_back(&record, 1);
         }
       }
+      auto tiles = pieces::pairs(scale);
       for (const auto& [newest, times] : apps) {
-        const CrashRecord& record = *newest;
-        const std::int64_t at = record.timeUs / 1'000'000;
-        list->addChild(ui::row(
-            {.align = FlexAlign::Center,
-             .gap = Style::spaceMd * scale,
-             .minHeight = metrics::kRowHeightTwoLine * scale,
-             .fillWidth = true},
-            ui::glyph({
-                .glyph = "alert-triangle",
-                .glyphSize = Style::fontSizeTitle * scale,
-                .color = colorSpecFromRole(ColorRole::Label2),
-            }),
-            ui::column(
-                {.align = FlexAlign::Start, .gap = Style::spaceXs * 0.5F * scale, .flexGrow = 1.0F},
-                makeLabel(
-                    displayName(record.exe), Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label1),
-                    FontWeight::Bold
+        tiles->addChild(
+            pieces::app(
+                page_rows::symbol("alert-triangle", Tokens::spaceP20 * scale, ColorRole::Label2),
+                displayName(newest->exe),
+                page_rows::plainButton(
+                    i18n::tr("settings.problems.save-report"), ButtonVariant::Default, scale,
+                    [at = newest->timeUs / 1'000'000] { crash_report::save(at); }
                 ),
-                makeLabel(
-                    whatText(record, times), Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2)
-                )
-            ),
-            ui::button({
-                .text = i18n::tr("settings.problems.save-report"),
-                .fontSize = Style::fontSizeBody * scale,
-                .controlHeight = Style::controlHeight * scale,
-                .variant = ButtonVariant::Default,
-                .onClick = [at]() { crash_report::save(at); },
-            })
-        ));
+                ui::label({
+                    .text = whatText(*newest, times),
+                    .fontSize = Style::fontSizeCaption * scale,
+                    .color = colorSpecFromRole(ColorRole::Label2),
+                    .maxLines = 1,
+                    .ellipsize = TextEllipsize::End,
+                }),
+                scale
+            )
+        );
       }
-      addSettingsRowSeparators(*list, scale);
+      content.addChild(std::move(tiles));
     }
-    content.addChild(ui::row(
-        {.align = FlexAlign::Center, .fillWidth = true},
-        ui::button({
-            .text = i18n::tr("settings.problems.open-folder"),
-            .glyph = "folder",
-            .fontSize = Style::fontSizeBody * scale,
-            .controlHeight = Style::controlHeight * scale,
-            .variant = ButtonVariant::Default,
-            .onClick = []() { crash_report::openDirectory(); },
-        })
-    ));
+    const RowPieces rows(*ctx.factory, ctx.rows);
+    content.addChild(pieces::heading(i18n::tr("settings.problems.reports"), scale));
+    auto reports = pieces::pairs(scale);
+    reports->addChild(
+        pieces::line(
+            "folder", i18n::tr("settings.problems.saved"),
+            page_rows::plainButton(
+                i18n::tr("settings.problems.open-folder"), ButtonVariant::Default, scale,
+                [] { crash_report::openDirectory(); }
+            ),
+            scale
+        )
+    );
+    const SettingEntry* freezes = rows.row("andromeda.general.developer_diagnostics");
+    rows.line(*reports, freezes, i18n::tr("settings.problems.freezes"), "clock");
+    content.addChild(std::move(reports));
+    if (freezes != nullptr) {
+      content.addChild(pieces::note(i18n::tr("settings.problems.freezes-note"), scale));
+    }
   }
 
 } // namespace settings

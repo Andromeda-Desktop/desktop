@@ -120,7 +120,12 @@ StoreBusService::StoreBusService(SessionBus& bus) : m_proxy(sdbus::createProxy(b
       bus.connection(), kName,
       [this](const std::string& /*name*/, const std::string& /*oldOwner*/, const std::string& owner) {
         if (owner.empty()) {
+          for (const auto& batch : m_batches) {
+            batch->failed("other", "the store stopped");
+            batch->jobs.clear();
+          }
           setJobs({});
+          settleBatches();
         } else {
           loadJobs();
         }
@@ -135,6 +140,7 @@ void StoreBusService::setJobs(std::vector<StoreJob> jobs) {
     return;
   }
   m_jobs = std::move(jobs);
+  settleBatches();
   if (m_onJobs) {
     m_onJobs();
   }
@@ -597,6 +603,65 @@ void StoreBusService::updateShared(Failed failed) {
       failed(reasonOf(error->getName(), error->getMessage()));
     }
   });
+}
+
+void StoreBusService::Batch::failed(const std::string& why, const std::string& text) {
+  if (reason.empty()) {
+    reason = why;
+    message = text;
+  }
+}
+
+void StoreBusService::updateAll(
+    const std::vector<Accepted>& apps, bool shared, std::function<void(std::string, std::string)> done
+) {
+  const auto batch = std::make_shared<Batch>();
+  batch->unanswered = apps.size() + (shared ? 1 : 0);
+  batch->done = std::move(done);
+  m_batches.push_back(batch);
+  const auto answered = [this, batch](const auto& error, std::uint32_t job) {
+    --batch->unanswered;
+    if (error.has_value()) {
+      batch->failed(reasonOf(error->getName(), error->getMessage()), error->getMessage());
+    } else {
+      batch->jobs.push_back(job);
+    }
+    settleBatches();
+  };
+  for (const auto& [id, accepted] : apps) {
+    ask<std::uint32_t>("Update", kSearchTimeout, answered, id, accepted);
+  }
+  if (shared) {
+    ask<std::uint32_t>("UpdateShared", kSearchTimeout, answered);
+  }
+  settleBatches();
+}
+
+void StoreBusService::settleBatches() {
+  const std::uint32_t newest = m_jobs.empty() ? 0 : std::ranges::max(m_jobs, {}, &StoreJob::number).number;
+  std::vector<std::shared_ptr<Batch>> over;
+  std::erase_if(m_batches, [&](const std::shared_ptr<Batch>& batch) {
+    std::erase_if(batch->jobs, [&](std::uint32_t number) {
+      const auto job = std::ranges::find(m_jobs, number, &StoreJob::number);
+      if (job == m_jobs.end()) {
+        // The store lists every job in line, so one that is older than its list and not in it ended long ago.
+        return number < newest;
+      }
+      if (job->state == "failed") {
+        batch->failed(job->reason, job->message);
+      }
+      return job->ended();
+    });
+    if (batch->unanswered > 0 || !batch->jobs.empty()) {
+      return false;
+    }
+    over.push_back(batch);
+    return true;
+  });
+  // Last: what they call may ask for the next batch.
+  for (const auto& batch : over) {
+    batch->done(batch->reason, batch->message);
+  }
 }
 
 void StoreBusService::keep(const std::string& id, bool keep, std::function<void()> done) {

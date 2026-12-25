@@ -23,6 +23,7 @@
 #include "dbus/accounts/accounts_service.h"
 #include "dbus/andromeda/calendar_bus_service.h"
 #include "dbus/andromeda/session_activity_watch.h"
+#include "dbus/andromeda/alarm_bus_service.h"
 #include "dbus/andromeda/shell_service.h"
 #include "dbus/andromeda/system_health_service.h"
 #include "dbus/andromeda/software_update_service.h"

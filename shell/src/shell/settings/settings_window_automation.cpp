@@ -1,12 +1,13 @@
 #include "config/config_service.h"
-#include "dbus/mpris/mpris_service.h"
 #include "core/deferred_call.h"
 #include "core/process/process.h"
+#include "dbus/mpris/mpris_service.h"
 #include "hooks/legacy_env.h"
 #include "i18n/i18n.h"
 #include "protocols/xdg_dirs.h"
 #include "shell/settings/settings_content_automation.h"
 #include "shell/settings/settings_content_services.h"
+#include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_window.h"
 #include "system/app_permissions.h"
@@ -16,7 +17,6 @@
 #include "ui/controls/image.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
-
 
 #include <algorithm>
 #include <chrono>
@@ -77,7 +77,7 @@ namespace {
 } // namespace
 
 void SettingsWindow::addAutomationContent(float scale) {
-  if (m_selectedSection != "automation" || !m_detail.empty() || m_config == nullptr) {
+  if (m_buildPart != "automation" || !m_detail.empty() || m_config == nullptr) {
     return;
   }
   settings::addSettingsAutomation(
@@ -309,12 +309,10 @@ void SettingsWindow::openHookRuleEditor(std::optional<std::size_t> hookIndex, st
   });
 }
 
-void SettingsWindow::addServicesContent(float scale) {
-  if (m_selectedSection != "services") {
-    m_servicesRequested = false;
-    return;
-  }
-  if (!m_detail.empty() || m_config == nullptr) {
+void SettingsWindow::addServicesContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
+  if (m_buildPart != "services" || !m_detail.empty() || m_config == nullptr) {
     return;
   }
   if (!m_servicesRequested) {
@@ -327,7 +325,7 @@ void SettingsWindow::addServicesContent(float scale) {
       m_permissions->load(kBackgroundKind, [this](AppPermissions::Grants grants) {
         m_backgroundGrants = std::move(grants);
         m_backgroundLoaded = true;
-        if (isOpen() && m_selectedSection == "services") {
+        if (isOpen() && pageHasPart("services")) {
           requestContentRebuild();
         }
       });
@@ -391,9 +389,12 @@ void SettingsWindow::addServicesContent(float scale) {
     });
   }
 
+  settings::SettingsControlFactory factory(contentContext());
   settings::addSettingsServices(
       *m_contentContainer,
       settings::SettingsServicesContext{
+          .rows = shownRows(),
+          .factory = &factory,
           .scale = scale,
           .players = std::move(players),
           .playersLoaded = true,
