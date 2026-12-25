@@ -752,3 +752,8 @@ void wlr_scene_surface_get_size(const struct wlr_scene_surface* surface, int* wi
   *width = (int)round(state->width / surface->scale);
   *height = (int)round(state->height / surface->scale);
 }
+
+void wlr_scene_surface_end_crop(struct wlr_scene_surface* surface) {
+  // No commit asks for this width, so the next one differs from it.
+  surface->committed_width = 0;
+}

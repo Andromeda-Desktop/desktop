@@ -1796,6 +1796,12 @@ struct wlr_scene_tree* wlr_scene_subsurface_tree_get_glass_tree(struct wlr_scene
 void wlr_scene_surface_get_size(const struct wlr_scene_surface* surface, int* width, int* height);
 
 /**
+ * The next commit or clip change of the surface sets its buffer's source, size and fill again, also when they are what
+ * the last commit asked for. Call it when the compositor stops cropping the buffer itself.
+ */
+void wlr_scene_surface_end_crop(struct wlr_scene_surface* surface);
+
+/**
  * Add a node displaying an xdg_surface and all of its sub-surfaces to the
  * scene-graph.
  *
