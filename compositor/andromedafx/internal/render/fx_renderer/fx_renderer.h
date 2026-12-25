@@ -57,6 +57,11 @@ GLuint fx_framebuffer_get_fbo(struct fx_framebuffer* buffer);
 // Creates or refreshes the sampling view in the current context. Keeps the
 // active texture unit and unbinds the target after importing its EGLImage.
 GLuint fx_framebuffer_get_texture(struct fx_framebuffer* buffer);
+// Sets how a YUV buffer's texture becomes RGB; the next fx_get_texture imports it that way. What the client left open
+// (NONE) is BT.709 and limited range, as a display plane shows it.
+void fx_framebuffer_set_yuv(
+    struct fx_framebuffer* buffer, enum wlr_color_encoding encoding, enum wlr_color_range range
+);
 // A client committed the buffer again, so its contents may have changed: drop the shadow copy and import it live.
 void fx_framebuffer_drop_shadow(struct fx_framebuffer* buffer);
 
@@ -88,6 +93,9 @@ struct fx_framebuffer {
   // An shm staging slot: an fx_texture keeps its GL name in slot_tex, so the idle trim never drops its import.
   bool staging;
   uint32_t drm_format;
+  // The matrix and range `image` was imported with; no meaning for RGB.
+  enum wlr_color_encoding yuv_encoding;
+  enum wlr_color_range yuv_range;
   // Non-NULL when this is a swapchain target using output-local scratch buffers
   struct fx_offscreen_buffers* output_buffers;
   uint64_t output_generation;

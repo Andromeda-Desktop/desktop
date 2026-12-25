@@ -2415,6 +2415,15 @@ struct tex_common_state {
   bool map_hdr_to_sdr;
 };
 
+// The options' texture, imported with their YUV matrix and range.
+static struct fx_texture* texture_to_draw(const struct wlr_render_texture_options* options) {
+  struct fx_texture* texture = fx_get_texture(options->texture);
+  if (texture->buffer != NULL) {
+    fx_framebuffer_set_yuv(texture->buffer, options->color_encoding, options->color_range);
+  }
+  return fx_get_texture(options->texture);
+}
+
 static bool bind_tex_common(
     struct fx_gles_render_pass* pass, const struct tex_shader* shader, const struct fx_texture* texture,
     const struct wlr_render_texture_options* options, float alpha, const struct tex_common_state* common
@@ -2578,7 +2587,7 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   const struct fx_render_texture_options* content = fx_options->content;
   const struct wlr_render_texture_options* options = &fx_options->base;
   struct fx_renderer* renderer = pass->buffer->renderer;
-  struct fx_texture* texture = fx_get_texture(options->texture);
+  struct fx_texture* texture = texture_to_draw(options);
 
   bool use_effects = !fx_corner_fradii_is_empty(&fx_options->corners)
       || clipped_fregion_is_valid(&fx_options->clipped_region)
@@ -3034,7 +3043,7 @@ void fx_render_pass_add_perspective_texture(
   }
   const struct wlr_render_texture_options* base = &options->base;
   struct fx_renderer* renderer = pass->buffer->renderer;
-  struct fx_texture* texture = fx_get_texture(base->texture);
+  struct fx_texture* texture = texture_to_draw(base);
   struct tex_shader* shader = select_tex_shader(renderer, texture, texture->has_alpha, false, true, true);
   if (!ensure_tex_program(shader)) {
     return;
