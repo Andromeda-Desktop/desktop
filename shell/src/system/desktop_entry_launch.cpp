@@ -7,6 +7,7 @@
 #include "dbus/bus_thread.h"
 #include "dbus/name_owner_watch.h"
 #include "core/process/process.h"
+#include "system/app_graphics.h"
 #include "system/desktop_entry.h"
 #include "system/launch_context.h"
 #include "system/launch_files.h"
@@ -394,6 +395,28 @@ namespace {
     return true;
   }
 
+  // Puts the graphics card's settings before the command, for an app that starts on the fast card. With `env` first, one
+  // of Andromeda's own apps starts from scratch too: a process prepared earlier has already picked its card.
+  void chooseGraphics(std::vector<std::string>& args, std::string_view appId, bool prefersFast, bool once) {
+    if (!once && !app_graphics::startsOnFast(appId, prefersFast)) {
+      return;
+    }
+    const auto card = app_graphics::fastCard();
+    if (!card.has_value()) {
+      return;
+    }
+    std::vector<std::string> settings = app_graphics::environment(*card);
+    settings.insert(settings.begin(), "env"); // an Exec line's own `env` comes later, so it wins
+    args.insert(args.begin(), settings.begin(), settings.end());
+    kLog.info("'{}' starts on the graphics card at {} ({})", appId, card->slot, card->driver);
+  }
+
+  bool prefersFastGraphics(std::string_view appId) {
+    const auto& entries = desktopEntries();
+    const auto entry = std::ranges::find(entries, appId, &DesktopEntry::id);
+    return entry != entries.end() && entry->prefersFastGraphics;
+  }
+
   // The double fork copies the shell's page tables twice and waits for the exec (several ms for a large shell), so it
   // runs on the SharedWorker; the caller sees "started" and a failure is logged.
   bool launchPrepared(
@@ -469,7 +492,7 @@ namespace desktop_entry_launch {
     }
 
     GError* error = nullptr;
-    const app_launch::Context context = app_launch::context(activationToken);
+    const app_launch::Context context = app_launch::context(activationToken, appInfo);
     const bool launched = g_app_info_launch(appInfo, nullptr, context.get(), &error) == TRUE;
     if (!launched) {
       if (error != nullptr) {
@@ -483,6 +506,19 @@ namespace desktop_entry_launch {
     }
     g_object_unref(appInfo);
     return launched;
+  }
+
+  std::optional<bool> startsOnFastGraphics(const DesktopEntry& entry) {
+    if (entry.id.empty() || entry.exec.empty() || entry.terminal || !app_graphics::fastCard().has_value()) {
+      return std::nullopt;
+    }
+    return app_graphics::startsOnFast(entry.id, entry.prefersFastGraphics);
+  }
+
+  void setStartsOnFastGraphics(const DesktopEntry& entry, bool fast) {
+    if (!app_graphics::setStartsOnFast(entry.id, entry.prefersFastGraphics, fast)) {
+      kLog.warn("could not save the graphics card for '{}'", entry.id);
+    }
   }
 
   bool launchEntry(const DesktopEntry& entry, const LaunchOptions& options) {
@@ -508,6 +544,9 @@ namespace desktop_entry_launch {
         return false;
       }
 
+      if (!entry.terminal) {
+        chooseGraphics(prepared->args, entry.id, entry.prefersFastGraphics, resolved.fastGraphics);
+      }
       const std::string appName = !entry.id.empty() ? entry.id : appNameOrDefault(entry.name);
       return launchPrepared(prepared->args, appName, entry.workingDir, resolved, runAsSystemdService);
     });
@@ -537,6 +576,9 @@ namespace desktop_entry_launch {
                 action.id.empty() ? action.name : action.id
             );
             return false;
+          }
+          if (!terminal) {
+            chooseGraphics(prepared->args, appName, prefersFastGraphics(appName), resolved.fastGraphics);
           }
           return launchPrepared(prepared->args, appName, workingDir, resolved, runAsSystemdService);
         }
