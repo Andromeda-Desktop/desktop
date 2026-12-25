@@ -64,6 +64,8 @@ namespace markup {
     double y = 0.0;
     double width = 0.0;
     double height = 0.0;
+
+    bool operator==(const AnnotationRect&) const = default;
   };
 
   // Freehand/shape editing model with one undo step per pointer gesture.
