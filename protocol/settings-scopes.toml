@@ -1133,6 +1133,7 @@ message = [
   "widget.<name>.rotate_album_art",
   "widget.<name>.running_bar",
   "widget.<name>.scale",
+  "widget.<name>.show",
   "widget.<name>.show_active_indicator",
   "widget.<name>.show_all_outputs",
   "widget.<name>.show_caps_lock",
@@ -1175,6 +1176,12 @@ message = [
 "desktop/action" = [
   "bar.<name>.actions",
   "widget.<name>.actions",
+]
+"input" = [
+  "on_screen_keyboard.design",
+  "on_screen_keyboard.enabled",
+  "on_screen_keyboard.look",
+  "on_screen_keyboard.open_on_touch",
 ]
 "system" = [
   "audio.auto_switch_hdmi",
