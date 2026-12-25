@@ -100,6 +100,9 @@ public:
   [[nodiscard]] bool commitPending() const noexcept {
     return m_atlas != nullptr && (m_atlas->full() || m_atlas->commitPending());
   }
+  // The last commit could not send its glyphs: the frame after it draws without them, and a later commit that sends
+  // them repaints the grid.
+  [[nodiscard]] bool uploadFailed() const noexcept { return m_atlas != nullptr && m_atlas->uploadFailed(); }
 
   [[nodiscard]] std::uint32_t background() const noexcept { return m_background; }
   // The background fill's alpha: below 1 the window's glass shows through the default-background cells.
