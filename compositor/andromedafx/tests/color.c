@@ -1137,6 +1137,60 @@ static int test_shm_slot_trim(struct fixture* fixture) {
   return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
+// Damage of any width, at any pixel, arrives in a staging slot unchanged.
+static int test_shm_slot_pixels(struct fixture* fixture) {
+  struct shm_test_buffer* client = calloc(1, sizeof(*client));
+  uint32_t state = 1;
+  for (size_t i = 0; i < SLOT_TEST_SIZE * SLOT_TEST_SIZE; ++i) {
+    state = state * 1664525 + 1013904223;
+    client->pixels[i] = state >> 8;
+  }
+  wlr_buffer_init(&client->base, &shm_test_buffer_impl, SLOT_TEST_SIZE, SLOT_TEST_SIZE);
+  struct wlr_texture* texture = wlr_texture_from_buffer(fixture->renderer, &client->base);
+  struct fx_texture* fx = texture != NULL ? wl_container_of(texture, fx, wlr_texture) : NULL;
+  if (fx == NULL || fx->slots[0] == NULL) {
+    fprintf(stderr, "SKIP: the renderer does not stage shm buffers in slots\n");
+    if (texture != NULL) {
+      wlr_texture_destroy(texture);
+    }
+    wlr_buffer_drop(&client->base);
+    return 77;
+  }
+  bool ok = true;
+  static uint32_t shown[SLOT_TEST_SIZE * SLOT_TEST_SIZE];
+  for (int round = 0; ok && round < 24; ++round) {
+    const int x = round * 7 % 61, y = round * 5, width = round % 4 == 0 ? SLOT_TEST_SIZE - x : 1 + round * 11 % 83;
+    for (int row = y; row < SLOT_TEST_SIZE; ++row) {
+      for (int column = x; column < x + width; ++column) {
+        state = state * 1664525 + 1013904223;
+        client->pixels[row * SLOT_TEST_SIZE + column] = state >> 8;
+      }
+    }
+    pixman_region32_t damage;
+    pixman_region32_init_rect(&damage, x, y, width, SLOT_TEST_SIZE - y);
+    ok = check(wlr_texture_update_from_buffer(texture, &client->base, &damage), "update the texture");
+    pixman_region32_fini(&damage);
+    struct wlr_texture_read_pixels_options read = {
+        .data = shown,
+        .format = DRM_FORMAT_XRGB8888,
+        .stride = SLOT_TEST_SIZE * 4,
+    };
+    ok = ok && check(wlr_texture_read_pixels(texture, &read), "read the texture");
+    for (size_t i = 0; ok && i < SLOT_TEST_SIZE * SLOT_TEST_SIZE; ++i) {
+      if ((shown[i] & 0xffffff) != (client->pixels[i] & 0xffffff)) {
+        fprintf(
+            stderr, "round %d, pixel %zu,%zu: %06x, expected %06x\n", round, i % SLOT_TEST_SIZE, i / SLOT_TEST_SIZE,
+            shown[i] & 0xffffff, client->pixels[i] & 0xffffff
+        );
+        ok = check(false, "the slot holds the client's pixels");
+      }
+    }
+  }
+  wlr_texture_destroy(texture);
+  wlr_buffer_drop(&client->base);
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
 static long minor_faults(void) {
   struct rusage usage;
   getrusage(RUSAGE_SELF, &usage);
@@ -3634,6 +3688,11 @@ int main(int argc, char* argv[]) {
   }
   if (strcmp(argv[1], "shm-slot-pool") == 0) {
     const int result = test_shm_slot_pool(&fixture);
+    fixture_finish(&fixture);
+    return result;
+  }
+  if (strcmp(argv[1], "shm-slot-pixels") == 0) {
+    const int result = test_shm_slot_pixels(&fixture);
     fixture_finish(&fixture);
     return result;
   }
