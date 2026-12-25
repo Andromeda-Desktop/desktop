@@ -1358,6 +1358,8 @@ namespace andromeda {
         bool hideWhenTyping = false;
         // Milliseconds without pointer activity before hiding the cursor. Zero disables it.
         int hideTimeoutMs = 0;
+        // Shaking the mouse shows the pointer large until it rests.
+        bool shakeToFind = true;
         bool operator==(const Cursor&) const = default;
       } cursor;
 

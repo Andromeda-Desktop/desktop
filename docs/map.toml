@@ -16,9 +16,9 @@ build = "compositor"
 
 [[feature]]
 name = "input: pointer and cursor"
-keywords = ["pointer", "cursor", "mouse", "hotspot"]
+keywords = ["pointer", "cursor", "mouse", "hotspot", "shake", "find"]
 module = "compositor"
-entry = ["compositor/src/input/cursor.cpp", "compositor/src/input/cursor_grab.cpp", "compositor/src/input/cursor_constraint.cpp"]
+entry = ["compositor/src/input/cursor.cpp", "compositor/src/input/cursor_grab.cpp", "compositor/src/input/cursor_constraint.cpp", "compositor/src/input/pointer_shake.cpp", "compositor/src/input/large_pointer.cpp"]
 test = "compositor/tests/harness"
 build = "compositor"
 
