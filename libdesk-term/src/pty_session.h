@@ -168,9 +168,9 @@ private:
   int pollTimeout(); // IO thread: until the render hold expires or history is packed, whichever is first
   // Packs old history (LZ4, 13 to 18 times smaller) once it has rested; the engine unpacks what is read again. A step
   // holds the terminal lock for about kPackStep at most and gives way to a waiting UI thread.
-  void packHistory();         // IO thread, after each poll
-  void packHistoryOfExited(); // IO thread, its last work
-  bool wantPack();            // under m_termMutex: true when rows moved since the last look and no packing was due
+  void packHistory();      // IO thread, after each poll
+  void keepExitedPacked(); // IO thread, once the program has ended: the view can still read all of it
+  bool wantPack();         // under m_termMutex: true when rows moved since the last look and no packing was due
   void releaseExpiredRenderHold();
   void clearRenderHold(); // under m_termMutex, or before the IO thread starts
   // False when the terminal cannot be encoded yet (inside an escape sequence longer than kContinuationBytes).

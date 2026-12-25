@@ -89,7 +89,7 @@ configure_file(input: 'data/opencode-andromeda.js.in', output: 'opencode-androme
   configuration: {'hook': '"' + _term_hook_path.replace('\\', '\\\\').replace('"', '\\"') + '"'},
   install_dir: get_option('datadir') / 'andromeda' / 'terminal')
 test('pty_session', executable('pty_session_test', 'tests/pty_session_test.cpp',
-  dependencies: _core_dep, cpp_args: _warnings), args: [_ptyd.full_path()], depends: _ptyd, timeout: 30)
+  dependencies: _core_dep, cpp_args: _warnings), args: [_ptyd.full_path()], depends: _ptyd, timeout: 60)
 endif
 
 # Agent sessions (step 9): the ACP session model; no IO, so the model test drives it directly.

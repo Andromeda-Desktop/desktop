@@ -661,7 +661,7 @@ void PtySession::ioLoop() {
   }
   if (!m_stopping) {
     finish(heldStatus);
-    packHistoryOfExited();
+    keepExitedPacked();
   }
 }
 
@@ -749,13 +749,13 @@ void PtySession::packHistory() {
   m_packWanted = false;
 }
 
-void PtySession::packHistoryOfExited() {
+void PtySession::keepExitedPacked() {
   m_packWanted = true;
-  while (m_packWanted && !m_stopping) {
-    for (int waiting; (waiting = m_uiWaiting.load()) > 0;) m_uiWaiting.wait(waiting);
-    m_packAt = std::chrono::steady_clock::time_point{};
+  while (!m_stopping) {
+    pollfd wake{m_ioWake.pollFd(), POLLIN, 0};
+    ::poll(&wake, 1, pollTimeout());
     packHistory();
-    std::this_thread::yield();
+    if (wake.revents & POLLIN) m_ioWake.drain();
   }
 }
 

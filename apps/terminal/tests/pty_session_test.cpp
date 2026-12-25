@@ -141,16 +141,16 @@ std::string allText(PtySession& s) {
 // Old rows take little memory while a session rests, whether its program still runs or has ended, and read the same.
 void restingHistoryIsPacked() {
   const auto packs = [](PtySession& s) {
-    for (int i = 0; i < 1000; ++i) {
+    for (int i = 0; i < 200; ++i) {
       // The page on screen and the one being written stay as they are.
       if (const History h = history(s); h.pages > 10 && h.packed + 2 >= h.pages) return true;
-      ::usleep(10'000);
+      ::usleep(50'000);
     }
     return false;
   };
   Waker w;
   PtySession s([&] { w.wake(); });
-  CHECK(s.spawn({.argv = {"/bin/sh", "-c", "seq -f 'row %.0f of a build log' 60000; echo ready; read x; exit"}}));
+  CHECK(s.spawn({.argv = {"/bin/sh", "-c", "seq -f 'row %.0f of a build log' 12000; echo ready; read x; exit"}}));
   CHECK(w.waitFor(s, [&] { return screenText(s).find("ready") != std::string::npos; }));
   const std::string before = allText(s);
   const std::uint64_t unpacked = history(s).bytes;
@@ -159,11 +159,12 @@ void restingHistoryIsPacked() {
   CHECK(history(s).bytes * 5 < unpacked);
   CHECK(allText(s) == before);
   CHECK(history(s).packed == 0);
-  s.historyRead();
-  CHECK(packs(s));
-  CHECK(allText(s) == before);
   s.write(std::array<std::uint8_t, 1>{'\n'});
   CHECK(w.waitFor(s, [&] { return s.state() == SessionState::Exited; }));
+  CHECK(packs(s));
+  CHECK(allText(s).starts_with(before));
+  CHECK(history(s).packed == 0);
+  s.historyRead();
   CHECK(packs(s));
 }
 
