@@ -245,6 +245,7 @@ if build_tests
     'shm-slot-trim',
     'shm-slot-pool',
     'implicit-srgb-target',
+    'scene-picture-stays',
     'scene-unset-primaries',
     'scene-custom-color',
     'scene-custom-white',
