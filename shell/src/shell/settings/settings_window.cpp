@@ -749,6 +749,7 @@ void SettingsWindow::openBrowserUrl(std::string url) {
 
 void SettingsWindow::destroyWindow() {
   leavePrivacy();
+  leaveSignIn();
   m_wifiJoin.close();
   closeSignIn();
   // The next open reads the update service again.
