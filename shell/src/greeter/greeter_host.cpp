@@ -19,6 +19,8 @@
 #include "greeter/greetd_client.h"
 #include "greeter/lockscreen_sync.h"
 #include "protocols/xdg_dirs.h"
+#include "core/process/process.h"
+#include "core/process/process_poll_source.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
 #include "render/scene/input_dispatcher.h"
@@ -464,6 +466,10 @@ namespace {
           const int retryMs = static_cast<int>(std::max<std::int64_t>(0, untilRetry.count()));
           timeoutMs = timeoutMs < 0 ? retryMs : std::min(timeoutMs, retryMs);
         }
+        endRing();
+        if (m_ring.has_value()) {
+          timeoutMs = timeoutMs < 0 ? 1000 : std::min(timeoutMs, 1000);
+        }
         const int greetdTimeout = m_greetd.requestPollTimeoutMs();
         if (greetdTimeout >= 0 && (timeoutMs < 0 || greetdTimeout < timeoutMs)) {
           timeoutMs = greetdTimeout;
@@ -474,6 +480,10 @@ namespace {
         };
         if (m_systemBusPoll != nullptr) {
           m_systemBusPoll->addPollFds(pfds);
+        }
+        const std::size_t processFds = pfds.size();
+        if (m_ringPlaying) {
+          m_processPoll.addPollFds(pfds);
         }
         const pollfd& pfd = pfds[0];
         const bool greetdOpen = m_greetd.fd() >= 0;
@@ -498,6 +508,9 @@ namespace {
         }
         if (m_systemBusPoll != nullptr) {
           m_systemBusPoll->dispatch(pfds, 2);
+        }
+        if (m_ringPlaying) {
+          m_processPoll.dispatch(pfds, processFds);
         }
         if (const auto late = m_greetd.timedOutRequest()) {
           kLog.error("greetd did not answer {} in time", greetdRequestTypeName(late->request));
@@ -569,6 +582,9 @@ namespace {
         m_people = std::make_unique<PeopleService>(*m_systemBus);
         m_people->setChangeCallback([this] { onPeopleChanged(); });
         m_people->setWantedCallback([this](const std::string& login) { onShownFor(login); });
+        m_people->setRangCallback([this](std::uint32_t uid, const std::string& name, bool alarm) {
+          onRang(uid, name, alarm);
+        });
       } catch (const std::exception& e) {
         kLog.warn("system bus: {}", e.what());
       }
@@ -581,6 +597,58 @@ namespace {
         m_status = std::move(status);
         m_powerSaver = powerSaver;
         relayout();
+      }
+    }
+
+    // Whoever left has no sound cards while this screen is in front, so it rings for them, with each ring of theirs,
+    // until they are back or somebody presses a key.
+    void onRang(std::uint32_t uid, const std::string& name, bool alarm) {
+      const auto now = std::chrono::steady_clock::now();
+      m_lastInput = now;
+      if (!m_ring.has_value() || m_ring->uid != uid) {
+        m_ring = Ring{.uid = uid};
+        setHint(std::format("{}'s {} is ringing.", name, alarm ? "alarm" : "timer"), false);
+      }
+      m_ring->last = now;
+      if (m_ring->silenced || m_ringPlaying) {
+        return;
+      }
+      static const std::string sound = alarmSound();
+      if (sound.empty()) {
+        kLog.warn("no alarm sound in the sound theme");
+        return;
+      }
+      // This screen's runtime directory is its own; PipeWire's is the one of the greeter user's login.
+      m_ringPlaying = process::runAsync(
+          {"env", std::format("PIPEWIRE_RUNTIME_DIR=/run/user/{}", getuid()), "pw-play", sound},
+          process::RunCallbacks{.onExit = [this](const process::RunResult& result) {
+            DeferredCall::callLater([this, code = result.exitCode, error = result.err] {
+              m_ringPlaying = false;
+              if (code != 0) {
+                kLog.warn("the alarm makes no sound: pw-play ended with {}: {}", code, error);
+              }
+            });
+          }}, {.timeout = std::chrono::seconds(20)}
+      );
+    }
+
+    static std::string alarmSound() {
+      for (const std::string& dir : xdg::dataDirs()) {
+        const auto file = std::filesystem::path(dir) / "sounds/freedesktop/stereo/alarm-clock-elapsed.oga";
+        if (std::error_code ec; std::filesystem::exists(file, ec)) {
+          return file.string();
+        }
+      }
+      return {};
+    }
+
+    // It asks again every two seconds: silence means it was answered.
+    void endRing() {
+      if (m_ring.has_value() && std::chrono::steady_clock::now() - m_ring->last >= kRingEnds) {
+        m_ring.reset();
+        if (!m_hintError) {
+          setHint({}, false);
+        }
       }
     }
 
@@ -890,6 +958,9 @@ namespace {
 
     void onKey(const KeyboardEvent& event) {
       m_lastInput = std::chrono::steady_clock::now();
+      if (event.pressed && m_ring.has_value()) {
+        m_ring->silenced = true;
+      }
       if (!event.pressed || event.preedit || m_phase == Phase::Posting || m_phase == Phase::Starting) {
         return;
       }
@@ -1277,6 +1348,16 @@ namespace {
     float m_pointerY = 0.0F;
     // Minimal shows the island and chrome only after the pointer moves.
     bool m_pointerMoved = false;
+    // The timer or alarm of `uid` that rings here.
+    struct Ring {
+      std::uint32_t uid = 0;
+      std::chrono::steady_clock::time_point last;
+      bool silenced = false;
+    };
+    static constexpr std::chrono::seconds kRingEnds{10};
+    std::optional<Ring> m_ring;
+    bool m_ringPlaying = false;
+    ProcessPollSource m_processPoll{process::AsyncProcessManager::instance()};
     std::chrono::steady_clock::time_point m_lastInput = std::chrono::steady_clock::now();
     // The power-saver profile is active: the clock motion stops, as on the lock screen.
     bool m_powerSaver = false;

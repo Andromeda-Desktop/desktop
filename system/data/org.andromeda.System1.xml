@@ -241,8 +241,16 @@
     <method name="TakeWanted">
       <arg type="s" direction="out" />
     </method>
+    <method name="Ring">
+      <arg name="alarm" type="b" direction="in" />
+    </method>
     <signal name="Leaving">
       <arg name="uid" type="u" />
+    </signal>
+    <signal name="Rang">
+      <arg name="uid" type="u" />
+      <arg name="name" type="s" />
+      <arg name="alarm" type="b" />
     </signal>
     <property name="AtScreen" type="u" access="read" />
   </interface>

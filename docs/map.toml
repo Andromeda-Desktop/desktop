@@ -1501,6 +1501,14 @@ test = "tests/e2e/switch_user_return.sh"
 build = "shell"
 
 [[feature]]
+name = "switch user: a timer of somebody in the background"
+keywords = ["switch user", "timer", "alarm", "ring", "background timer"]
+module = "shell"
+entry = ["system/crates/andromeda-system/src/people.rs", "shell/src/app/application_services.cpp"]
+test = "tests/e2e/switch_user_ring.sh"
+build = "shell"
+
+[[feature]]
 name = "switch user: while somebody else is at the screen"
 keywords = ["switch user", "away", "background session", "at the screen", "away profiles"]
 module = "shell"

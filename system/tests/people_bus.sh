@@ -113,6 +113,14 @@ state c2 c1 "$GREETER"
 "${B[@]}" call org.freedesktop.login1 /org/freedesktop/login1 test.Seat Front s g1
 until_ok said "locked c1"
 until_ok at_screen 0
+# A timer of somebody in the background: whose it is, and nothing else.
+state c2 c1
+"${B[@]}" monitor org.andromeda.System1 > "$OUT/rang" 2>&1 & PIDS+=($!)
+sleep 0.5
+wants "a timer rings from the background" "$(people Ring b false)" ""
+until_ok grep -q 'Member=Rang' "$OUT/rang"
+state c1 c1
+wants "not from the screen" "$(people Ring b false)" "at the screen"
 # A text console in front changes nothing.
 state c1 c1
 "${B[@]}" call org.freedesktop.login1 /org/freedesktop/login1 test.Seat Front s t3

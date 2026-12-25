@@ -1407,7 +1407,7 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
 }
 
 bool Application::timerHoldsSleep() const {
-  if (m_alarmService.needsAwake()) {
+  if (m_alarmService.needsAwake() || m_othersRingEnd.active()) {
     return true;
   }
   return (m_countdownService.keepsAwake() || m_alarmService.keepsAwake())

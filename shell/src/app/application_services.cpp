@@ -1621,7 +1621,8 @@ void Application::onSessionSleep(bool sleeping) {
   m_countdownService.onSystemResumed();
   m_alarmService.onSystemResumed();
   wakeForAlarms();
-  if (m_alarmService.needsAwake()) {
+  m_resumedAt = std::chrono::steady_clock::now();
+  if (m_alarmService.needsAwake() && (m_awayWatch == nullptr || !m_awayWatch->away())) {
     // Awake for an alarm: it goes back to sleep when that is over, unless someone came (the live idle callback).
     m_sleepAfterTimers = IdleActionRequest{.kind = IdleActionKind::Suspend, .command = {}};
   }
@@ -1708,6 +1709,22 @@ void Application::initSystemBusServices() {
         m_panelManager.refresh();
       });
       m_lockScreen.setPeople(m_peopleService.get());
+      m_peopleService->setRangCallback([this](std::uint32_t uid, const std::string& name, bool alarm) {
+        onOthersRing(uid, name, alarm);
+      });
+      m_notificationManager.addInternalActionCallback(
+          [this](std::uint32_t id, const std::string& key, const std::string&, const std::string&) {
+            const auto ring = std::ranges::find_if(m_othersRings, [id](const auto& r) { return r.second.notification == id; });
+            if (ring == m_othersRings.end() || key != "switch" || m_peopleService == nullptr) {
+              return;
+            }
+            const auto& others = m_peopleService->others();
+            if (const auto person = std::ranges::find(others, ring->first, &PeopleService::Person::uid);
+                person != others.end()) {
+              switchUser(person->login, person->name);
+            }
+          }
+      );
       m_powerOverlay.setPeople(m_peopleService.get());
     } catch (const std::exception& e) {
       kLog.warn("switch user is not followed: {}", e.what());
@@ -2387,6 +2404,43 @@ void Application::showCameBack() {
   });
 }
 
+void Application::onOthersRing(std::uint32_t uid, const std::string& name, bool alarm) {
+  // The timer rings on in its own session until it is answered there; here it is one ring and one notification.
+  constexpr auto kSameRing = std::chrono::seconds(60);
+  if (m_awayWatch != nullptr && m_awayWatch->away()) {
+    return;
+  }
+  // The computer woke for it: once that session stops asking, it goes back to sleep, unless someone came. The session
+  // in the background may not do that itself.
+  constexpr auto kWokeForIt = std::chrono::seconds(60);
+  constexpr auto kRingsEnd = std::chrono::seconds(10); // it asks again every two seconds
+  if (!m_sleepAfterTimers.has_value() && !m_othersRingEnd.active() && m_resumedAt.has_value()
+      && std::chrono::steady_clock::now() - *m_resumedAt < kWokeForIt) {
+    m_sleepAfterTimers = IdleActionRequest{.kind = IdleActionKind::Suspend, .command = {}};
+  }
+  m_othersRingEnd.start(kRingsEnd, [this] {
+    m_othersRingEnd.stop(); // a timer still counts as active in its own callback
+    sleepAfterTimers();
+  });
+  OthersRing& ring = m_othersRings[uid];
+  const auto now = std::chrono::steady_clock::now();
+  const bool again = ring.notification != 0 && now - ring.last < kSameRing;
+  ring.last = now;
+  if (again) {
+    return;
+  }
+  NotificationRequest request;
+  request.appName = i18n::tr("notifications.internal.others-app");
+  request.summary = i18n::tr(alarm ? "notifications.internal.others-alarm" : "notifications.internal.others-timer", "name", name);
+  request.body = i18n::tr("notifications.internal.others-body", "name", name);
+  request.origin = NotificationOrigin::Internal;
+  request.actions = {"switch", i18n::tr("launcher.providers.people.switch-to", "name", name)};
+  ring.notification = m_notificationManager.addOrReplace(std::move(request));
+  if (m_soundPlayer != nullptr) {
+    m_soundPlayer->playAlert(std::string(SoundPlayer::kEventAlarm));
+  }
+}
+
 void Application::switchUser(const std::string& login, const std::string& name) {
   if (m_peopleService == nullptr) {
     return;
@@ -2879,12 +2933,20 @@ void Application::initSessionBusServices() {
     m_weatherService.addChangeCallback([this] { m_calendarBusService->changed(); });
   }
 
+  // Somebody else is at the screen: they hear it once, and that it is this user's.
+  const auto rangForOthers = [this](bool alarm) {
+    if (m_awayWatch == nullptr || !m_awayWatch->away() || m_peopleService == nullptr) {
+      return false;
+    }
+    m_peopleService->ring(alarm);
+    return true;
+  };
   // Before the callback that lets the computer sleep: the screen goes first.
   m_countdownService.addChangeCallback([this] { lightScreenForAlarms(); });
   m_countdownService.initialize({
       .ring =
-          [this] {
-            if (m_soundPlayer != nullptr) {
+          [this, rangForOthers] {
+            if (!rangForOthers(false) && m_soundPlayer != nullptr) {
               m_soundPlayer->playAlert(std::string(SoundPlayer::kEventAlarm));
             }
           },
@@ -2896,7 +2958,10 @@ void Application::initSessionBusServices() {
   });
   m_alarmService.initialize({
       .ring =
-          [this](const std::string& event, float gain) {
+          [this, rangForOthers](const std::string& event, float gain) {
+            if (rangForOthers(true)) {
+              return;
+            }
             if (m_soundPlayer != nullptr
                 && !m_soundPlayer->playAlert(event, gain)
                 && event != SoundPlayer::kEventAlarm) {

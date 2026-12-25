@@ -411,6 +411,8 @@ private:
   Timer m_pausedInBarEnd;
   AlarmService m_alarmService{m_configService, m_notificationManager};
   std::optional<IdleActionRequest> m_sleepAfterTimers;
+  std::optional<std::chrono::steady_clock::time_point> m_resumedAt;
+  Timer m_othersRingEnd; // runs while another person's timer or alarm rings here
   bool m_screenOnForAlarm = false;
   std::unique_ptr<SessionBus> m_bus;
   std::unique_ptr<SessionActivityWatch> m_sessionActivity;
@@ -427,6 +429,13 @@ private:
   std::optional<LiveActivity> m_cameBack;
   Timer m_cameBackTimer;
   void showCameBack();
+  // Another person's timer or alarm, by uid: when it last rang here and its notification.
+  struct OthersRing {
+    std::chrono::steady_clock::time_point last;
+    std::uint32_t notification = 0;
+  };
+  std::map<std::uint32_t, OthersRing> m_othersRings;
+  void onOthersRing(std::uint32_t uid, const std::string& name, bool alarm);
   std::unique_ptr<PeopleService> m_peopleService;
   std::unique_ptr<LogindService> m_logindService;
   std::unique_ptr<AlarmWake> m_alarmWake;
