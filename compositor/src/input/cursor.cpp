@@ -126,6 +126,10 @@ namespace andromeda {
   }
 
   void Cursor::attachInputDevice(wlr_input_device* device) { wlr_cursor_attach_input_device(m_cursor, device); }
+
+  void Cursor::inputDeviceGone(const wlr_input_device* device) {
+    std::erase_if(m_heldButtons, [device](const HeldButton& held) { return held.device == device; });
+  }
   void Cursor::mapInputToOutput(wlr_input_device* device, wlr_output* output) {
     wlr_cursor_map_input_to_output(m_cursor, device, output);
   }
@@ -1008,7 +1012,7 @@ namespace andromeda {
     const double oldY = m_cursor->y;
     wlr_cursor_move(m_cursor, &event->pointer->base, dx, dy);
     hoverMoved();
-    processMotion(event->time_msec, oldX, oldY);
+    queueMotion(event->time_msec, oldX, oldY);
   }
 
   void Cursor::handleMotionAbsolute(void* data) {
@@ -1052,11 +1056,16 @@ namespace andromeda {
     wlr_cursor_move(m_cursor, &event->pointer->base, dx, dy);
     // A remote pointer's coordinates refer to the unmagnified picture it sees, so only a local one points at the screen.
     hoverMoved(m_server->physicalInputDevice(&event->pointer->base));
-    processMotion(event->time_msec, oldX, oldY);
+    queueMotion(event->time_msec, oldX, oldY);
   }
 
   void Cursor::handleButton(void* data) {
     auto* event = static_cast<wlr_pointer_button_event*>(data);
+    const HeldButton held{.device = &event->pointer->base, .button = event->button};
+    std::erase(m_heldButtons, held);
+    if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
+      m_heldButtons.push_back(held);
+    }
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr && (capture->capabilities() & 2U) != 0) {
       m_server->notifyIdleActivity();
       if (m_server->physicalInputDevice(&event->pointer->base)) {
@@ -1142,7 +1151,7 @@ namespace andromeda {
   }
 
   void Cursor::processButton(uint32_t timeMsec, uint32_t button, wl_pointer_button_state state) {
-    flushGrabMotion();
+    flushMotion();
     std::optional<Keybind> release;
     if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
       if (const auto it = m_releaseBinds.find(button); it != m_releaseBinds.end()) {
@@ -1636,7 +1645,7 @@ namespace andromeda {
   }
 
   void Cursor::handleAxis(void* data) {
-    flushGrabMotion();
+    flushMotion();
     auto* event = static_cast<wlr_pointer_axis_event*>(data);
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr && (capture->capabilities() & 2U) != 0) {
       m_server->notifyIdleActivity();
@@ -1808,7 +1817,65 @@ namespace andromeda {
     if (Overview* overview = m_server->overview()) {
       overview->handleTouchpadFrame();
     }
-    wlr_seat_pointer_notify_frame(m_server->seat()->wlr());
+    // The move this frame event closes is still waiting: its own frame event follows it.
+    if (!m_waitingMotion) {
+      wlr_seat_pointer_notify_frame(m_server->seat()->wlr());
+    }
+  }
+
+  bool Cursor::motionWaits() const {
+    const wlr_seat* seat = m_server->seat()->wlr();
+    if (!isPassthrough()
+        || m_trackerDrag
+        || m_activeConstraint != nullptr
+        || seat->drag != nullptr
+        || !m_heldButtons.empty()) {
+      return false;
+    }
+    wlr_surface* surface = seat->pointer_state.focused_surface;
+    if (surface == nullptr) {
+      return true;
+    }
+    const wl_client* client = wl_resource_get_client(surface->resource);
+    wlr_relative_pointer_v1* relative = nullptr;
+    wl_list_for_each(relative, &m_server->relativePointerManager()->relative_pointers, link) {
+      if (wl_resource_get_client(relative->resource) == client) {
+        return false;
+      }
+    }
+    // Most games say nothing about themselves, but they fill the screen.
+    const View* view = View::fromSurface(surface);
+    return m_server->surfaceContentType(surface) != ContentType::Game
+        && m_server->surfaceContentType(wlr_surface_get_root_surface(surface)) != ContentType::Game
+        && (view == nullptr || !view->currentFullscreen());
+  }
+
+  void Cursor::queueMotion(uint32_t timeMsec, double oldX, double oldY) {
+    if (m_waitingMotion) {
+      oldX = m_waitingMotion->oldX;
+      oldY = m_waitingMotion->oldY;
+    }
+    Output* output = motionWaits() ? m_server->outputAt(m_cursor->x, m_cursor->y) : nullptr;
+    // Headless and nested outputs report no refresh: 60 Hz.
+    const uint64_t refreshMhz = output != nullptr && output->wlr()->refresh > 0 ? output->wlr()->refresh : 60'000;
+    if (output != nullptr
+        && output->wlr()->enabled
+        && (monotonicNsec() - m_motionShownNs) * refreshMhz < 1'000'000'000'000) {
+      m_waitingMotion = {.timeMsec = timeMsec, .oldX = oldX, .oldY = oldY};
+      output->requestFrame();
+      // Its action can turn this output off, which its own frame must not do.
+      updateHotCorner();
+      return;
+    }
+    processMotion(timeMsec, oldX, oldY);
+  }
+
+  void Cursor::flushMotion() {
+    flushGrabMotion();
+    if (const auto waiting = std::exchange(m_waitingMotion, std::nullopt)) {
+      processMotion(waiting->timeMsec, waiting->oldX, waiting->oldY);
+      wlr_seat_pointer_notify_frame(m_server->seat()->wlr());
+    }
   }
 
   void Cursor::deferGrabMotion() {
@@ -1853,6 +1920,8 @@ namespace andromeda {
   }
 
   void Cursor::processMotion(uint32_t timeMsec, double oldX, double oldY, bool allowFocusChange) {
+    m_waitingMotion.reset();
+    m_motionShownNs = monotonicNsec();
     if (processTrackerDragMotion(timeMsec, oldX, oldY)) {
       return;
     }

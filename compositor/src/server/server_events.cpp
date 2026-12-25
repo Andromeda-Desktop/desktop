@@ -918,6 +918,9 @@ namespace andromeda {
       }
     }
     wl_list_remove(&watch->destroy.link);
+    if (server->m_cursor != nullptr) {
+      server->m_cursor->inputDeviceGone(watch->device);
+    }
     std::erase_if(server->m_pointers, [watch](const std::unique_ptr<PointerDevice>& pointer) {
       return pointer.get() == watch;
     });

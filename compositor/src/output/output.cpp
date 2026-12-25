@@ -3108,7 +3108,7 @@ namespace andromeda {
 
     restoreCursorPlane();
     if (Cursor* cursor = m_server->cursor(); cursor != nullptr) {
-      cursor->flushGrabMotion();
+      cursor->flushMotion();
     }
     flushDirty();
     timespec now{};

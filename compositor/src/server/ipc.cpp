@@ -698,7 +698,7 @@ namespace andromeda {
       return R"({"ok":true})";
     }
     if (Cursor* cursor = m_server->cursor(); cursor != nullptr) {
-      cursor->flushGrabMotion();
+      cursor->flushMotion();
     }
     if (req.is_discarded() || !req.is_object() || !req.contains("cmd") || !req["cmd"].is_string()) {
       return R"({"err":"malformed request"})";
