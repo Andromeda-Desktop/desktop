@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Turns a crash or freeze report of a released build into functions, files and lines, from the symbols of its release.
-The user sends only the report (~/.local/state/andromeda/crashes, or the crashes of `andromeda debug report`).
+The user sends only the report: the one file of Settings > Problems > Save report (`andromeda debug report`), or a file
+of ~/.local/state/andromeda/crashes.
   tools/trace-report.py REPORT...                    downloads the symbols of the report's version with gh
   tools/trace-report.py --symbols TAR REPORT...      uses these symbols (repeatable); downloads nothing
 The debug files a report needs stay in ~/.cache/andromeda-symbols, named by build ID, so the next report of that build is
@@ -27,11 +28,20 @@ OURS = re.compile(r"andromeda|/xdg-desktop-portal-andromeda")
 SOURCE = re.compile(r".*?/((?:compositor|shell|apps|libdesk[\w-]*|protocol|system|portal|indexer|andromeda-preview)/.*)")
 
 
+def reports(path):
+    """The crash and freeze reports of a file: itself, or each one in the file of `andromeda debug report`."""
+    text = pathlib.Path(path).read_text(errors="replace")
+    part = re.search(r"^== Crash reports ==\n(.*?)(?=^== |\Z)", text, re.M | re.S)
+    if not part:
+        return [Report(text)]
+    return [Report(one) for one in re.split(r"^--- .*\n", part[1], flags=re.M)[1:]]
+
+
 class Report:
-    def __init__(self, path):
+    def __init__(self, text):
         self.fields, self.frames, self.ids, self.log = {}, [], {}, []
         section = ""
-        for line in pathlib.Path(path).read_text(errors="replace").splitlines():
+        for line in text.splitlines():
             if section != "log" and re.fullmatch(r"(backtrace|modules|log|kernel_stacks):|user_stack:.*", line):
                 section = line.split(":")[0]
             elif section == "log":
@@ -160,7 +170,9 @@ def main():
         sys.exit("eu-addr2line is missing: install elfutils")
     good = True
     for path in options.reports:
-        good = trace(Report(path), options.symbols) and good
+        for report in reports(path):
+            good = trace(report, options.symbols) and good
+            print()
     return 0 if good else 1
 
 

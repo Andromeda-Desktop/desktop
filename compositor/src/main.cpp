@@ -164,7 +164,7 @@ namespace {
     row("debug crashes [--since 1h] [--json]", "list crash reports and core dumps");
     row("debug log [component|all] [--since 15m]", "show warnings and errors from the journal");
     row("  [--level warning] [--grep RE]", "components: compositor, shell, greeter, system, link");
-    row("debug report [--since 1h]", "summarize versions, units, errors, crashes, config");
+    row("debug report [--since 1h]", "write one file with versions, errors, crash reports and logs");
 
     heading("Other");
     row("update", "check for and install updates");

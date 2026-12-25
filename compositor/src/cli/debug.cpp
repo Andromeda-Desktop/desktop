@@ -8,16 +8,19 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <charconv>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <deque>
 #include <fcntl.h>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <print>
@@ -40,6 +43,10 @@ namespace andromeda {
     constexpr int kExitUsage = 2;
     constexpr std::size_t kMaxLogLines = 200;
     constexpr std::size_t kMaxReportCrashes = 8;
+    constexpr std::size_t kMaxFileLines = 400;
+    // Of a report about one moment (--at): what led to it, and what came right after.
+    constexpr std::int64_t kBeforeSecs = 30 * 60;
+    constexpr std::int64_t kAfterSecs = 5 * 60;
     constexpr std::size_t kMaxMessageChars = 240;
     constexpr const char* kSystemCrashDir = "/var/lib/andromeda-system/crashes";
     constexpr const char* kGreeterCrashDir = "/var/lib/andromeda-greeter/crashes";
@@ -64,7 +71,7 @@ namespace andromeda {
       std::println(stream, "Usage:");
       std::println(stream, "  andromeda debug crashes [--since 1h] [--json]");
       std::println(stream, "  andromeda debug log [component|all] [--since 15m] [--level warning] [--grep RE]");
-      std::println(stream, "  andromeda debug report [--since 1h]");
+      std::println(stream, "  andromeda debug report [--since 1h | --at UNIX_TIME] [--file PATH]");
       std::println(stream, "Durations: <n>s|m|h|d|w. Components: compositor, shell, greeter, system, link, all.");
       std::println(stream, "Exit: 0 ok, 1 failed (report: a failure was found), 2 usage.");
     }
@@ -191,8 +198,7 @@ namespace andromeda {
     }
 
     bool isOurBinary(std::string_view name) {
-      return name == "andromeda" || name.starts_with("andromeda-shell") || name.starts_with("andromeda-greeter")
-          || name.starts_with("andromeda-system") || name == "andromeda-linkd";
+      return name == "andromeda" || name.starts_with("andromeda-") || name == "xdg-desktop-portal-andromeda";
     }
 
     // Frames in these are where a crash surfaced, rarely where it started: the top frame skips them.
@@ -701,6 +707,65 @@ namespace andromeda {
       return "unknown";
     }
 
+    // The newest lines of a log file and its backup from `since` to `until`, at most kMaxFileLines. The file outlives a
+    // session, a reboot and a journal that is kept in memory only.
+    std::string logFileLines(std::string_view name, std::int64_t since, std::int64_t until) {
+      const std::string cache = xdg::cacheHome();
+      if (cache.empty()) {
+        return "no HOME\n";
+      }
+      const std::string path = std::format("{}/andromeda/{}", cache, name);
+      const std::string from = localTime(since, "%Y-%m-%d %H:%M:%S");
+      const std::string to = localTime(until, "%Y-%m-%d %H:%M:%S");
+      std::deque<std::string> lines;
+      for (const std::string& file : {path + ".1", path}) {
+        std::ifstream in(file);
+        bool inside = false;
+        for (std::string line; std::getline(in, line);) {
+          // "2026-12-23 10:15:00.123 [INF] ..."; a line without a time belongs to the one above it.
+          if (line.size() > 19 && line[4] == '-' && line[10] == ' ' && line[13] == ':') {
+            const std::string_view time = std::string_view(line).substr(0, 19);
+            inside = time >= from && time <= to;
+          }
+          if (inside) {
+            lines.push_back(std::move(line));
+            if (lines.size() > kMaxFileLines) {
+              lines.pop_front();
+            }
+          }
+        }
+      }
+      std::string text;
+      for (const auto& line : lines) {
+        text += withoutPrivatePaths(line) + "\n";
+      }
+      return text.empty() ? "no lines in this time\n" : text;
+    }
+
+    std::string readText(const fs::path& path) {
+      std::ifstream in(path, std::ios::binary);
+      return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+
+    std::string cleanLines(std::string_view text) {
+      std::string clean;
+      for (std::size_t start = 0; start < text.size();) {
+        const std::size_t stop = std::min(text.find('\n', start), text.size());
+        clean += withoutPrivatePaths(text.substr(start, stop - start)) + "\n";
+        start = stop + 1;
+      }
+      return clean;
+    }
+
+    // Its message and log lines can come from a version that wrote paths as they are. The backtrace and the modules stay:
+    // tools/trace-report.py reads them.
+    std::string cleanCrashReport(std::string_view text) {
+      const std::size_t log = std::min(text.find("\nlog:\n"), text.size());
+      const std::size_t trace = std::min(text.find("\nbacktrace:\n"), log);
+      return cleanLines(text.substr(0, trace)) + std::string(text.substr(trace + (trace < text.size() ? 1 : 0), log - trace))
+          + cleanLines(text.substr(std::min(log + 1, text.size())));
+    }
+
     struct Failure {
       std::int64_t time;
       std::string text;
@@ -709,6 +774,8 @@ namespace andromeda {
     int runReport(int argc, char** argv, std::string_view selfVersion) {
       std::int64_t window = 3600;
       std::string windowText = "1h";
+      std::optional<std::int64_t> moment;
+      fs::path file;
       for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--since" && i + 1 < argc) {
@@ -718,6 +785,16 @@ namespace andromeda {
           }
           window = *parsed;
           windowText = argv[i];
+        } else if (arg == "--at" && i + 1 < argc) {
+          const std::string_view text = argv[++i];
+          std::int64_t at = 0;
+          if (const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), at);
+              error != std::errc() || end != text.data() + text.size() || at <= 0) {
+            return usageError(std::format("invalid time '{}'; use seconds since 1970", text));
+          }
+          moment = at;
+        } else if (arg == "--file" && i + 1 < argc) {
+          file = argv[++i];
         } else if (arg == "-h" || arg == "--help") {
           printUsage(stdout);
           return kExitOk;
@@ -726,7 +803,8 @@ namespace andromeda {
         }
       }
       const std::int64_t now = std::time(nullptr);
-      const std::int64_t since = now - window;
+      const std::int64_t since = moment ? *moment - kBeforeSecs : now - window;
+      const std::int64_t until = moment ? *moment + kAfterSecs : now;
       std::vector<std::string> lines;
       std::vector<Failure> failures;
 
@@ -782,7 +860,7 @@ namespace andromeda {
       if (journal) {
         std::vector<std::string> seen;
         for (const auto& entry : *journal) {
-          if (entry.level > 1) {
+          if (entry.level > 1 || entry.usec / 1'000'000 > until) {
             continue;
           }
           journalText += entryLine(entry, "%Y-%m-%d %H:%M:%S") + "\n";
@@ -794,7 +872,8 @@ namespace andromeda {
         }
       }
 
-      const auto crashes = collectCrashes(since);
+      auto crashes = collectCrashes(since);
+      std::erase_if(crashes, [until](const Crash& crash) { return crash.time > until; });
       for (const auto& crash : crashes) {
         failures.push_back({crash.time, std::format("{} {} at {}", crash.component, crash.signal, crash.top)});
       }
@@ -808,7 +887,8 @@ namespace andromeda {
       }
 
       std::ranges::stable_sort(failures, {}, &Failure::time);
-      lines.push_back(failures.empty() ? std::format("no failures in the last {}", windowText)
+      lines.push_back(failures.empty() ? moment ? std::string("no failures at that time")
+                                              : std::format("no failures in the last {}", windowText)
                                        : std::format("first failure: {} {}",
                                                      localTime(failures.front().time, "%H:%M:%S"), failures.front().text));
       lines.insert(lines.end(), versions.begin(), versions.end());
@@ -833,27 +913,49 @@ namespace andromeda {
       }
       std::print("{}", summary);
 
+      fs::path path = file;
+      if (path.empty() && !stateHome().empty()) {
+        path = stateHome() / "reports" / (localTime(now, "%Y%m%dT%H%M%S") + ".txt");
+      }
+      if (path.empty()) {
+        std::println("full report: not written (no HOME)");
+        return kExitFailed;
+      }
       std::error_code ec;
-      const fs::path dir = stateHome().empty() ? fs::path() : stateHome() / "reports" / localTime(now, "%Y%m%dT%H%M%S");
-      if (!dir.empty()) {
-        fs::create_directories(dir, ec);
+      if (path.has_parent_path()) {
+        fs::create_directories(path.parent_path(), ec);
       }
-      if (dir.empty() || ec) {
-        std::println("full report: not written ({})", dir.empty() ? "no HOME" : ec.message());
-      } else {
-        const auto write = [&dir](const char* name, const std::string& text) { writeFileReplacing(dir / name, text); };
-        write("summary.txt", summary);
-        std::string versionsText;
-        for (const auto& line : versions) {
-          versionsText += line + "\n";
+      std::string text = std::format("Andromeda report, {}\nIt was sent to nobody. It holds log lines, which can name apps "
+                                     "and settings: read it before you share it.\n",
+                                     localTime(now, "%Y-%m-%d %H:%M:%S %z"));
+      const auto section = [&text](std::string_view title, std::string_view body) {
+        text += std::format("\n== {} ==\n{}", title, body);
+        if (!text.ends_with('\n')) {
+          text += '\n';
         }
-        write("versions.txt", versionsText);
-        write("units.txt", unitsRaw);
-        write("journal.txt", journal ? journalText : "journalctl failed\n");
-        write("crashes.json", crashesJson(crashes).dump(2) + "\n");
-        write("config.txt", validate ? validate->out : "validate did not run\n");
-        std::println("full report: {}", dir.string());
+      };
+      section("Summary", cleanLines(summary));
+      // tools/trace-report.py finds each report by its "--- " line.
+      std::string crashText;
+      for (std::size_t i = firstCrash; i < crashes.size(); ++i) {
+        if (!crashes[i].file.empty()) {
+          crashText += std::format("--- {}\n{}\n", fs::path(crashes[i].file).filename().string(), cleanCrashReport(readText(crashes[i].file)));
+        }
       }
+      section("Crash reports", crashText.empty() ? "none\n" : crashText);
+      const auto boots = run({"journalctl", "--no-pager", "--list-boots", "-n", "6"}, true);
+      section("Last boots", boots ? boots->out : "journalctl did not run\n");
+      for (const std::string_view name : {"andromeda.log", "shell/noctalia.log", "shell/lock.log"}) {
+        section(std::format("Log {}", name), logFileLines(name, since, until));
+      }
+      section("Warnings and errors of all services", journal ? journalText : "journalctl failed\n");
+      section("Services", unitsRaw);
+      section("Settings check", validate ? cleanLines(validate->out) : "validate did not run\n");
+      if (!writeFileReplacing(path, text)) {
+        std::println("full report: not written ({})", path.string());
+        return kExitFailed;
+      }
+      std::println("full report: {}", path.string());
       return failures.empty() ? kExitOk : kExitFailed;
     }
 
