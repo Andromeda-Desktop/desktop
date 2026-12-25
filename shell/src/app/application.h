@@ -23,6 +23,7 @@
 #include "core/timer_manager.h"
 #include "hooks/battery_hook_state.h"
 #include "hooks/hook_manager.h"
+#include "idle/away_cameras.h"
 #include "idle/away_watch.h"
 #include "idle/idle_grace_overlay.h"
 #include "idle/idle_inhibitor.h"
@@ -408,6 +409,7 @@ private:
   // Declared after m_systemBus, so it is destroyed before its bus.
   std::unique_ptr<sdbus::IProxy> m_system1Login;
   std::unique_ptr<AwayWatch> m_awayWatch;
+  std::unique_ptr<AwayCameras> m_awayCameras;
   std::unique_ptr<LogindService> m_logindService;
   std::unique_ptr<PowerConfigService> m_powerConfigService;
   LockBeforeSleep m_lockBeforeSleep{lockBeforeSleepHooks()};

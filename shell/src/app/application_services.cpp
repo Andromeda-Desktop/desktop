@@ -2216,6 +2216,20 @@ void Application::onAway(bool away) {
   if (PipeWireService* pipewire = this->pipewire(); pipewire != nullptr) {
     pipewire->setAway(away);
   }
+  if (m_awayCameras == nullptr && m_bus != nullptr) {
+    m_awayCameras = std::make_unique<AwayCameras>(m_bus->connection());
+  }
+  if (m_awayCameras != nullptr) {
+    std::vector<std::uint32_t> clients;
+    if (PipeWireService* pipewire = this->pipewire(); away && pipewire != nullptr) {
+      for (const PrivacyCapture& capture : pipewire->privacyState().captures) {
+        if (capture.kind == PrivacyCaptureKind::Camera) {
+          clients.push_back(capture.processId);
+        }
+      }
+    }
+    m_awayCameras->setAway(away, std::move(clients));
+  }
   if (!away) {
     return;
   }
