@@ -1,9 +1,13 @@
 #include "settings.h"
 
+#include "protocols/settings_defaults_check.h"
+#include "protocols/settings_scopes_check.h"
+
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include <cstdio>
 #include <random>
+#include <ranges>
 #include <string>
 
 using namespace term;
@@ -62,7 +66,29 @@ const char* kBad[] = {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  const std::string scopes =
+      settings_scopes::problems(argc > 1 ? argv[1] : "", "terminal", writeSettings(Settings{}, ""));
+  std::fputs(scopes.c_str(), stderr);
+  CHECK(scopes.empty());
+  // The installed file also lists every action's built-in chords, or none, which the writer leaves out.
+  std::string listed = writeSettings(Settings{}, "") + "[keybindings]\n";
+  for (const ActionInfo& info : actionTable()) {
+    std::string chords;
+    for (const auto part : std::views::split(info.chord, ' ')) {
+      if (!part.empty()) {
+        chords += (chords.empty() ? "'" : ", '") + std::string(std::string_view(part)) + "'";
+      }
+    }
+    if (chords.empty()) {
+      chords = "'none'";
+    }
+    listed += std::string(info.name) + " = " + (chords.contains(',') ? "[" + chords + "]" : chords) + "\n";
+  }
+  const std::string installed = settings_defaults::problems(argc > 2 ? argv[2] : "", listed, parseSettings);
+  std::fputs(installed.c_str(), stderr);
+  CHECK(installed.empty());
+
   std::random_device rd;
   seed = rd();
   std::mt19937 rng(seed);

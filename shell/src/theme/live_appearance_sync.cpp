@@ -82,13 +82,14 @@ void LiveAppearanceSync::initialize(ShellWaylandConnection& wayland, ChangeCallb
     return;
   }
   m_control = std::make_unique<SettingsControl>(wayland.registry(), name, version, [this]() { onSettingsChanged(); });
+  m_control->setOnSettled([this]() { onSettingsChanged(); });
 }
 
 void LiveAppearanceSync::publish(
     std::string_view scheme, SchemeOrigin origin, std::string_view paletteAccent, bool pureBlack
 ) {
   if (m_focusScheme.empty()) {
-    m_scheme = std::string(scheme);
+    m_follow.publish(scheme);
     m_schemeOrigin = origin;
   }
   m_accent = normalizeColor(paletteAccent);
@@ -175,31 +176,31 @@ void LiveAppearanceSync::sendLayers() {
     m_control->setInLayer("focus", "appearance.scheme", m_focusScheme);
     m_control->setInLayer("focus", saturationKey, saturation(m_focusScheme));
   }
-  if (m_scheme.empty()) {
+  const std::string& scheme = m_follow.scheme();
+  if (scheme.empty()) {
     return; // publish() has not run yet
   }
-  dropShellSave(saturationKey, saturation(m_scheme));
+  dropShellSave(saturationKey, saturation(scheme));
   if (m_focusScheme.empty()) {
     if (m_schemeOrigin == SchemeOrigin::Derived) {
-      if (m_scheme != m_layerDerivedScheme) {
-        m_layerDerivedScheme = m_scheme;
-        m_control->setInLayer("style", "appearance.scheme", m_scheme);
+      if (scheme != m_layerDerivedScheme) {
+        m_layerDerivedScheme = scheme;
+        m_control->setInLayer("style", "appearance.scheme", scheme);
       }
     } else {
       // The layer masks the saved key, so set it before the layer goes: the view then never shows a stale saved
       // scheme, which would count as another client's choice.
       const bool masked = !m_layerDerivedScheme.empty();
-      if (masked) {
-        m_sent.erase("appearance.scheme");
+      if (const auto wanted = m_follow.take(m_control->value("appearance.scheme"), m_control->settled(), masked)) {
+        m_control->set("appearance.scheme", *wanted);
       }
-      push("appearance.scheme", m_scheme, masked || m_control->value("appearance.scheme") != m_scheme);
       if (masked) {
         m_layerDerivedScheme.clear();
         m_control->setInLayer("style", "appearance.scheme", "");
       }
     }
     // The blur saturation follows the scheme in the "style" layer; a value the user saved is never masked.
-    setStyleLayer(saturationKey, m_control->customized(saturationKey) ? std::string{} : saturation(m_scheme));
+    setStyleLayer(saturationKey, m_control->customized(saturationKey) ? std::string{} : saturation(scheme));
   }
   // The shell owns the accent (theme.accent_source): its layer masks a value saved in the compositor.
   setStyleLayer("appearance.accent", m_accentOrigin == AccentOrigin::Wallpaper ? m_wallpaperAccent : m_accent);
@@ -230,20 +231,6 @@ void LiveAppearanceSync::dropShellSave(const std::string& key, const std::string
   }
 }
 
-// Sends each wanted value once: a refused set (failed event) notifies again, and resending would loop until the
-// compositor's buffer to this client overflows.
-void LiveAppearanceSync::push(const std::string& key, const std::string& value, bool differs) {
-  if (!differs) {
-    m_sent.erase(key);
-    return;
-  }
-  if (const auto it = m_sent.find(key); it != m_sent.end() && it->second == value) {
-    return;
-  }
-  m_sent.insert_or_assign(key, value);
-  m_control->set(key, value);
-}
-
 void LiveAppearanceSync::onSettingsChanged() {
   if (!m_control->ready()) {
     return;
@@ -253,16 +240,15 @@ void LiveAppearanceSync::onSettingsChanged() {
   }
   const SettingsControl& c = *m_control;
   const LiveAppearance next = readLiveAppearance([&c](std::string_view key) { return c.value(key); });
-  // A new value that the shell did not publish is another client's choice: adopt it instead of writing ours back.
-  // The first snapshot can be stale from an earlier session, so only a change after it counts.
-  const bool external = m_focusScheme.empty() && m_layerScheme.empty() && !m_state.scheme.empty() && next.scheme != m_state.scheme && next.scheme != m_scheme
-      && (next.scheme == "light" || next.scheme == "dark");
-  if (external) {
-    m_scheme = next.scheme;
-  }
+  const bool masked = !m_focusScheme.empty() || !m_layerScheme.empty() || m_schemeOrigin == SchemeOrigin::Derived;
+  const std::optional<std::string> chosen = m_follow.seen(next.scheme, m_control->settled(), masked);
   flush();
-  if (external && m_onExternalScheme) {
-    m_onExternalScheme(next.scheme);
+  if (chosen) {
+    if (m_onExternalScheme) {
+      m_onExternalScheme(*chosen);
+    } else {
+      schemeDecided();
+    }
   }
   if (next == m_state) {
     return;

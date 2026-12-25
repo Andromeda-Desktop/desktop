@@ -4,6 +4,7 @@
 #include "a11y/atspi_poll_source.h"
 #include "app/app_loop.h"
 #include "app/appearance.h"
+#include "app/session_monitor.h"
 #include "app/single_instance.h"
 #include "core/log.h"
 #include "core/files/directory_watcher.h"
@@ -13,14 +14,20 @@
 #include "system/icon_theme_poll_source.h"
 #include "system/launch_context.h"
 
+#include <algorithm>
+#include <array>
 #include <cctype>
+#include <chrono>
 #include <dlfcn.h>
 #include <format>
 #include <map>
+#include <poll.h>
 #include <sdbus-c++/sdbus-c++.h>
 
 namespace {
   constexpr Logger kLog("app");
+  // Far above a running portal's reply and well inside the cold start budget (rulebook 16).
+  constexpr auto kAppearanceWait = std::chrono::milliseconds(50);
 
   class SessionServices final : public AppServices {
   public:
@@ -61,6 +68,7 @@ namespace {
       m_busSource = std::make_unique<SessionBusPollSource>(*m_bus);
       loop.addSource(m_busSource.get());
       m_appearance = std::make_unique<Appearance>(*m_bus, m_callbacks.appearanceChanged);
+      m_session = std::make_unique<SessionMonitor>(*m_bus);
       // Screen readers (Orca) see the app's windows: AppWindow surfaces add their scene roots.
       AtspiBridge::instance().start(m_bus->connection(), m_name);
       m_atspi = std::make_unique<AtspiPollSource>();
@@ -86,14 +94,44 @@ namespace {
       }
     }
 
+    void awaitAppearance() override {
+      processPendingEvents();
+      if (m_appearance == nullptr) {
+        return;
+      }
+      const auto started = std::chrono::steady_clock::now();
+      const auto deadline = started + kAppearanceWait;
+      while (!m_appearance->ready() && m_bus->connected() && std::chrono::steady_clock::now() < deadline) {
+        if (!m_bus->hasPendingEvents()) {
+          const auto left = static_cast<int>(
+              std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count()
+          );
+          const auto data = m_bus->getPollData();
+          const int busTimeout = data.getPollTimeout();
+          std::array<pollfd, 2> fds{
+              {{.fd = data.fd, .events = data.events, .revents = 0}, {.fd = data.eventFd, .events = POLLIN, .revents = 0}}
+          };
+          (void)::poll(fds.data(), fds.size(), std::max(0, busTimeout < 0 ? left : std::min(busTimeout, left)));
+        }
+        m_bus->processPendingEvents();
+      }
+      kLog.debug(
+          "appearance {} after {} ms", m_appearance->ready() ? "read" : "not read yet",
+          std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count()
+      );
+    }
+
     [[nodiscard]] bool hasAppearance() const override { return m_appearance != nullptr; }
     [[nodiscard]] float uiScale() const override { return m_appearance->uiScale(); }
     [[nodiscard]] float textScale() const override { return m_appearance->textScale(); }
     [[nodiscard]] bool holdMotion() const override { return m_appearance->holdMotion(); }
+    [[nodiscard]] bool hour24() const override { return m_appearance == nullptr || m_appearance->hour24(); }
+    [[nodiscard]] bool noteReminders() const override { return m_appearance != nullptr && m_appearance->noteReminders(); }
     void setColorScheme(ColorScheme scheme) override {
       if (m_appearance != nullptr) m_appearance->setScheme(scheme);
     }
     [[nodiscard]] SessionBus* bus() override { return m_bus.get(); }
+    [[nodiscard]] bool sessionEnding() const override { return m_session != nullptr && m_session->ending(); }
 
     void showInFolder(const std::vector<std::string>& paths) override {
       if (m_bus == nullptr) return;
@@ -157,6 +195,7 @@ namespace {
     std::unique_ptr<sdbus::IProxy> m_fileManager;
     std::map<std::string, std::unique_ptr<sdbus::IProxy>> m_openTargets;
     std::unique_ptr<Appearance> m_appearance; // after the bus: it uses it
+    std::unique_ptr<SessionMonitor> m_session;
     std::unique_ptr<AtspiPollSource> m_atspi;
     DirectoryWatcher m_dirs;
     std::unique_ptr<IconThemePollSource> m_iconTheme; // after m_dirs: it unwatches on destruction

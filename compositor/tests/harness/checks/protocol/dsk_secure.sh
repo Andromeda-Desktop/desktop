@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # harness: outputs=2
 # dsk_surface_v1.set_secure: a screenshot shows a secure layer surface as black; clearing it shows the content again.
-# A capture of an output that mirrors it, a magnified frame and the surface's popup stay black too, and a window
+# A capture of an output that mirrors it, also while magnified, and the surface's popup stay black too, and a window
 # capture of a window with a secure subsurface shows none of it.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
@@ -85,7 +85,8 @@ fi
 # then reads the mirror's frames. Its top-left pixel is the bar's.
 "$ANDROMEDA_POINTER_CLIENT" 100 100 move 25 50 > /dev/null
 mkfifo "$CAPTURE_FIFO"
-CAPTURE_PIXELS=1 CAPTURE_CONTROL=1 "$ANDROMEDA_CAPTURE_CLIENT" --output HEADLESS-2 < "$CAPTURE_FIFO" > "$CAPTURE_LOG" 2>&1 &
+CAPTURE_PIXELS=1 CAPTURE_CONTROL=1 "$ANDROMEDA_CAPTURE_CLIENT" --output HEADLESS-2 --save "$SHOT.mirror" \
+  < "$CAPTURE_FIFO" > "$CAPTURE_LOG" 2>&1 &
 pids+=($!)
 exec {capture_fd}> "$CAPTURE_FIFO"
 await_lines "$CAPTURE_LOG" 'session-ready HEADLESS-2' 1
@@ -101,21 +102,25 @@ if ! await_lines "$CAPTURE_LOG" 'pixels HEADLESS-2 uniform=0 color=..000000' 1 >
   echo "a capture of an output mirroring a secure bar shows it: $(grep '^pixels' "$CAPTURE_LOG" | tail -3 | tr '\n' '|')"
   exit 1
 fi
-exec {capture_fd}>&-
-printf '%s\n' "$CONFIG" > "$ANDROMEDA_CONFIG"
-"$ANDROMEDA" msg config-reload > /dev/null
 
-# Magnifier: three zoom-in steps at the top-left corner draw the bar twice as tall, over the strip below it.
+# Magnifier: three zoom-in steps at the top-left corner draw the bar twice as tall, over the strip below it. The mirror
+# reads what the magnified screen shows.
 "$ANDROMEDA_POINTER_CLIENT" 1 1 move 0 0 > /dev/null
 for _ in 1 2 3; do "$ANDROMEDA" msg zoom-in > /dev/null; done
 "$ANDROMEDA" settle > /dev/null
-read -r zoomed_blue zoomed_black < <(probe "400x20+100+50")
+echo "sync magnified" >&"$capture_fd"
+await_lines "$CAPTURE_LOG" 'synced magnified ' 1
+cp "$SHOT.mirror" "$SHOT"
+read -r zoomed_blue zoomed_black < <("$ANDROMEDA_PIXEL_PROBE" "$SHOT" count "$BLUE" "$BLACK" "400x20+100+50")
 "$ANDROMEDA" msg zoom-reset > /dev/null
 "$ANDROMEDA" settle > /dev/null
 if ((zoomed_blue != 0 || zoomed_black < 7000)); then
-  echo "a magnified secure bar shows in a screenshot: $zoomed_blue blue, $zoomed_black black of 8000 pixels"
+  echo "a magnified secure bar shows on a mirror: $zoomed_blue blue, $zoomed_black black of 8000 pixels"
   exit 1
 fi
+exec {capture_fd}>&-
+printf '%s\n' "$CONFIG" > "$ANDROMEDA_CONFIG"
+"$ANDROMEDA" msg config-reload > /dev/null
 
 # A popup of a secure surface is secure too.
 layer "popup menu 100"

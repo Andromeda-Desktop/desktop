@@ -25,16 +25,22 @@ extern "C" {
 #include "xwayland/xwayland.h"
 
 namespace andromeda {
-  wlr_box View::floatingUsableArea() const {
-    if (m_workspace != nullptr && m_workspace->group() != nullptr && m_workspace->group()->output() != nullptr) {
-      return m_workspace->group()->output()->usableArea();
+  wlr_box View::floatingUsableArea() const { return homeArea(true); }
+
+  wlr_box View::maximizedUsableArea() const { return homeArea(false); }
+
+  wlr_box View::homeArea(bool floats) const {
+    const Output* home = nullptr;
+    if (m_workspace != nullptr && m_workspace->group() != nullptr) {
+      home = m_workspace->group()->output();
     }
-    if (m_server != nullptr && m_server->scratchpadManager() != nullptr) {
-      if (Output* output = m_server->scratchpadManager()->outputFor(this)) {
-        return output->usableArea();
-      }
+    if (home == nullptr && m_server != nullptr && m_server->scratchpadManager() != nullptr) {
+      home = m_server->scratchpadManager()->outputFor(this);
     }
-    return m_server->usableAreaAt(layoutX(), layoutY());
+    if (home == nullptr) {
+      return m_server->usableAreaAt(layoutX(), layoutY(), floats);
+    }
+    return floats ? home->floatingArea() : home->usableArea();
   }
 
   wlr_box View::floatingMarginArea(const wlr_box& usable, const ResolvedLayoutConfig* layout) const {
@@ -75,17 +81,17 @@ namespace andromeda {
     };
   }
 
-  wlr_box View::openingUsableArea(Output* targetOutput) const {
+  wlr_box View::openingUsableArea(Output* targetOutput, bool floats) const {
     const wlr_cursor* cursor = m_server->cursor()->wlr();
     if (targetOutput == nullptr) {
-      return m_server->usableAreaAt(cursor->x, cursor->y);
+      return m_server->usableAreaAt(cursor->x, cursor->y, floats);
     }
-    wlr_box usable = targetOutput->usableArea();
+    wlr_box usable = floats ? targetOutput->floatingArea() : targetOutput->usableArea();
     if (usable.width <= 0 || usable.height <= 0) {
       wlr_output_layout_get_box(m_server->outputLayout(), targetOutput->wlr(), &usable);
     }
     if (usable.width <= 0 || usable.height <= 0) {
-      usable = m_server->usableAreaAt(cursor->x, cursor->y);
+      usable = m_server->usableAreaAt(cursor->x, cursor->y, floats);
     }
     return usable;
   }
@@ -153,6 +159,34 @@ namespace andromeda {
     if (const auto clamped = floatingClampTarget(origin, width, height, true)) {
       animateTo(clamped->x, clamped->y);
     }
+  }
+
+  void View::keepGrownFloatInside(const ClientSize& before, const ClientSize& after, bool animate) {
+    const Cursor* cursor = m_server->cursor();
+    const wlr_box usable = floatingUsableArea();
+    if (attached()
+        || snapSpot()
+        || sizeGrabActive()
+        || (cursor != nullptr && cursor->isDraggingView(this))
+        || before.width <= 0
+        || before.height <= 0
+        || usable.width <= 0
+        || usable.height <= 0) {
+      return;
+    }
+    const FloatingPoint origin{.x = layoutTargetX(), .y = layoutTargetY()};
+    const FloatingPoint kept = floatingOriginAfterGrowth(
+        origin, {before.width, before.height}, {after.width, after.height}, titleBarHeight(), usable
+    );
+    if (kept.x == origin.x && kept.y == origin.y) {
+      return;
+    }
+    if (animate || m_posX.animating() || m_posY.animating()) {
+      animateTo(kept.x, kept.y);
+    } else {
+      setPosition(kept.x, kept.y);
+    }
+    rememberFloatingPosition();
   }
 
   void View::rememberFloatingPosition() {
@@ -440,6 +474,14 @@ namespace andromeda {
       origin = {.x = frame.x + border, .y = frame.y + bar + border};
     }
     *origin = keepTitleBarReachable(*origin, titleBarHeight(), usable);
+    // A window that opens while the on-screen keyboard shows starts above it, where it fits. Its remembered place is
+    // the one without the keyboard.
+    const wlr_box clear = maximizedUsableArea();
+    const int height = placementSize.value_or(floatingSize())[1];
+    const int border = borderInset();
+    if (clear.height < usable.height && height > 0 && height + titleBarHeight() + 2 * border <= clear.height) {
+      origin->y = std::min(origin->y, clear.y + clear.height - height - border);
+    }
     setPosition(origin->x, origin->y);
   }
 
@@ -784,6 +826,7 @@ namespace andromeda {
     if (scheduledSize().width != geo.width || scheduledSize().height != geo.height) {
       // Once the latest compositor size request is committed, a floating
       // client owns its size. Direct assignment avoids an echo configure.
+      const ClientSize before = scheduledSize();
       adoptScheduledSize(geo.width, geo.height);
       const wlr_box usable = floatingUsableArea();
       if (placeNew) {
@@ -795,13 +838,16 @@ namespace andromeda {
           && !m_floating.restoredOrigin(usable)
           && transientParent() == nullptr) {
         placeInUsableArea();
-      } else if (openingSize) {
-        if (const auto clamped =
-                floatingClampTarget({layoutTargetX(), layoutTargetY()}, geo.width, geo.height, false)) {
+      } else {
+        if (!anchor) {
+          keepGrownFloatInside(before, {.width = geo.width, .height = geo.height}, requested || openingSize);
+        }
+        if (!openingSize) {
+          clampFloatingPosition();
+        } else if (const auto clamped =
+                       floatingClampTarget({layoutTargetX(), layoutTargetY()}, geo.width, geo.height, false)) {
           animateTo(clamped->x, clamped->y);
         }
-      } else {
-        clampFloatingPosition();
       }
     } else if (placeNew) {
       placeInUsableArea(m_initialRules.defaultPosition);

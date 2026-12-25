@@ -33,6 +33,8 @@ public:
   using LockKeysState = ::LockKeysState;
 
   using PointerEventCallback = std::function<void(const PointerEvent&)>;
+  // True on Down: the receiver keeps this finger (TouchEvent).
+  using TouchEventCallback = std::function<bool(const TouchEvent&)>;
   using PinchEventCallback = std::function<void(const PinchEvent&)>;
   // wl_pointer.axis_stop: the fingers left the touchpad (continuous sources only), after the frame's axis events.
   using AxisStopCallback = std::function<void(Surface* surface, std::uint32_t axis)>;
@@ -46,6 +48,7 @@ public:
   void setCursorShapeManager(wp_cursor_shape_manager_v1* manager);
   void setPointerEventCallback(PointerEventCallback callback);
   void setPointerGestures(zwp_pointer_gestures_v1* gestures);
+  void setTouchEventCallback(TouchEventCallback callback);
   void setPinchEventCallback(PinchEventCallback callback);
   void setAxisStopCallback(AxisStopCallback callback);
   void setKeyboardEventCallback(KeyboardEventCallback callback);
@@ -65,6 +68,7 @@ public:
   [[nodiscard]] std::uint32_t activationSerial() const noexcept { return m_activationSerial; }
   [[nodiscard]] wl_seat* seat() const noexcept { return m_seat; }
   [[nodiscard]] wl_pointer* pointer() const noexcept { return m_pointer; }
+  [[nodiscard]] bool hasTouch() const noexcept { return m_touch != nullptr; }
 
   // Key repeat — driven by KeyRepeatPollSource
   [[nodiscard]] int repeatPollTimeoutMs() const;
@@ -126,6 +130,8 @@ public:
   [[nodiscard]] bool hasPointerPosition() const noexcept { return m_hasPointerPosition; }
   [[nodiscard]] double lastPointerX() const noexcept { return m_lastPointerX; }
   [[nodiscard]] double lastPointerY() const noexcept { return m_lastPointerY; }
+  // The keymap text the compositor sent; empty with no keyboard.
+  [[nodiscard]] const std::string& keymapText() const noexcept { return m_xkbKeymapData; }
   [[nodiscard]] std::string currentLayoutName() const;
   [[nodiscard]] std::vector<std::string> layoutNames() const;
   [[nodiscard]] LockKeysState lockKeysState() const;
@@ -189,6 +195,18 @@ private:
   std::int32_t m_activeTouchId = -1;
   wl_surface* m_touchSurface = nullptr;
   std::vector<PointerEvent> m_pendingTouchEvents;
+  // The fingers the touch receiver took.
+  struct TakenTouch {
+    std::int32_t id = 0;
+    wl_surface* surface = nullptr;
+    double x = 0.0;
+    double y = 0.0;
+  };
+  std::vector<TakenTouch> m_takenTouches;
+  TouchEventCallback m_touchEventCallback;
+  // Sends `phase` for a taken finger; false when the receiver never took it.
+  bool forwardTouch(std::int32_t id, TouchEvent::Phase phase, std::uint32_t time);
+  void cancelTakenTouches();
 
   wl_seat* m_seat = nullptr;
   std::uint32_t m_lastSerial = 0;

@@ -357,6 +357,7 @@ namespace andromeda {
         continue;
       }
       wlr_scene_buffer_set_mirror(copy, true);
+      wlr_scene_node_set_capture_excluded(&copy->node, wlr_scene_node_capture_excluded(&source->node));
       if (dsk != nullptr && dsk->secureCopy(source)) {
         dsk->markSecureCopy(copy);
       }

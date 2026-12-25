@@ -17,6 +17,7 @@ public:
     }
     m_codepoint = codepoint;
     markLayoutDirty();
+    // Another symbol of the same size changes no layout, and still has to be drawn.
     markPaintDirty();
   }
 

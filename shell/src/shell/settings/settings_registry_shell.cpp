@@ -177,7 +177,7 @@ namespace settings {
     auto screenshotRows = generateSchemaEntries(
         noctalia::config::schema::screenshotSchema(), cfg.shell.screenshot, {"shell", "screenshot"}
     );
-    for (const auto* key : {"freeze_screen", "remember_last_region", "show_cursor"}) {
+    for (const auto* key : {"timer", "remember_last_region", "show_cursor"}) {
       appendRow(entries, screenshotRows, key);
     }
     appendGroup(entries, screenshotRows, "screenshot-capture");

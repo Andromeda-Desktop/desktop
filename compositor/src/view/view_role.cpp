@@ -11,6 +11,7 @@
 #include "view/size_hints.h"
 #include "view/view.h"
 #include "wlr.h"
+#include "workspace/workspace.h"
 #include "xwayland/xwayland.h"
 
 #include <algorithm>
@@ -180,7 +181,15 @@ namespace andromeda {
       m_server->scheduleQos();
     }
     if (wlr_surface* root = rootSurface(); root != nullptr && m_server->dskSurfaces() != nullptr) {
+      const bool moving =
+          facts.presence == Presence::Shown && m_workspace != nullptr && m_workspace->switchTransitionActive();
+      if (moving) {
+        m_server->dskSurfaces()->sendMoving(root, true);
+      }
       m_server->dskSurfaces()->sendPresenceTree(root, facts.presence);
+      if (!moving) {
+        m_server->dskSurfaces()->sendMoving(root, false);
+      }
     }
     setSuspendedState(!facts.drawsFrames);
   }
@@ -645,7 +654,13 @@ namespace andromeda {
         && height > 0
         && (width != m_xConfigured.width || height != m_xConfigured.height)) {
       // A floating window's size is the client's to choose; its position stays compositor-owned.
-      requestFloatingSize(xToLayoutLength(width), xToLayoutLength(height));
+      const ClientSize before = scheduledSize();
+      const ClientSize asked{.width = xToLayoutLength(width), .height = xToLayoutLength(height)};
+      requestFloatingSize(asked.width, asked.height);
+      // A request that names a position leaves the window where it is.
+      if ((event->mask & (XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y)) == 0) {
+        keepGrownFloatInside(before, asked, true);
+      }
     }
     // ICCCM expects a ConfigureNotify in reply even when the request is denied.
     if (m_floatingSizeConfigure && m_floatingSizeConfigure->throttled) {

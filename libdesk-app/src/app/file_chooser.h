@@ -31,6 +31,9 @@ namespace desk {
     // Asks for one or more files to open; `picked` gets an empty list on cancel or error, else as chooseFolder.
     void openFiles(const std::string& parentWindow, const std::string& title,
                    std::function<void(std::vector<std::filesystem::path>)> picked);
+    // openFiles that offers only pictures; filterName names that file type in the dialog.
+    void openImages(const std::string& parentWindow, const std::string& title, const std::string& filterName,
+                    std::function<void(std::vector<std::filesystem::path>)> picked);
     // Asks where to save a new file, suggesting currentName; same contract as chooseFolder.
     void saveFile(const std::string& parentWindow, const std::string& title, const std::string& currentName,
                   std::function<void(std::optional<std::filesystem::path>)> picked);

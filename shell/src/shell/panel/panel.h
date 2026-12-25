@@ -34,6 +34,8 @@ public:
   enum class OutputPolicy { Shared, FollowTrigger, Hold };
   [[nodiscard]] virtual OutputPolicy outputPolicy() const { return OutputPolicy::Shared; }
   virtual void onOpen(std::string_view context) { (void)context; }
+  // The user or the shell dismissed it: it animates out, or comes back when it is opened again before onClose().
+  virtual void onCloseStarted() {}
   virtual void onClose() {}
   // Snapshot interaction state before a same-panel output continuation tears down its scene.
   virtual void beforeOutputRetarget() {}
@@ -76,6 +78,8 @@ public:
   [[nodiscard]] virtual bool fitsContentHeight() const noexcept { return false; }
   // Centre-screen placement only: > 0 pins the card top at this fraction of the output height and grows it down.
   [[nodiscard]] virtual float centerTopFraction() const noexcept { return 0.0F; }
+  // The same at this many logical px from the output's top, in place of the fraction.
+  [[nodiscard]] virtual float centerTopInset() const noexcept { return 0.0F; }
   // Natural height of the content laid out at `contentWidth`, without padding. Called
   // after layout() and only when fitsContentHeight() is true; may leave the content laid
   // out at that height, so the caller lays it out again.

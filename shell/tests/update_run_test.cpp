@@ -10,6 +10,7 @@ namespace {
 
   const UpdateRequest kFull{};
   const UpdateRequest kAndromeda{.scope = UpdateScope::Andromeda};
+  const UpdateRequest kInstall{.scope = UpdateScope::Install, .accepted = {}, .packages = {"gimp"}};
 
   void checkInvariants(const UpdateRun& run) {
     TEST_CHECK(!run.queued().has_value() || run.state() == UpdateRunState::Running);
@@ -52,8 +53,32 @@ int main() {
     UpdateRun run;
     TEST_CHECK(run.request(kAndromeda).has_value());
     TEST_CHECK(!run.request(kFull).has_value());
-    run.stopped(true);
+    TEST_CHECK(!run.stopped(true).has_value());
     TEST_CHECK(run.state() == UpdateRunState::Idle && !run.queued().has_value());
+  }
+  {
+    // An install waits for the update going on, and no later update pushes it out.
+    UpdateRun run;
+    TEST_CHECK(run.request(kFull).has_value());
+    TEST_CHECK(!run.request(kInstall).has_value());
+    TEST_CHECK(!run.request(kAndromeda).has_value());
+    TEST_CHECK(run.queued() == kInstall);
+    // It asks its own questions, and a cancelled password for the update does not drop it.
+    TEST_CHECK(run.finished(false, true) == kInstall);
+    TEST_CHECK(!run.request(kFull).has_value() && !run.queued().has_value());
+  }
+  {
+    UpdateRun run;
+    TEST_CHECK(run.request(kFull).has_value());
+    TEST_CHECK(!run.request(kInstall).has_value());
+    TEST_CHECK(run.stopped(true) == kInstall && run.state() == UpdateRunState::Running);
+  }
+  {
+    UpdateRun run;
+    TEST_CHECK(run.request(kFull).has_value());
+    TEST_CHECK(!run.request(kInstall).has_value());
+    run.unqueueInstall();
+    TEST_CHECK(!run.queued().has_value() && run.runningScope() == UpdateScope::All);
   }
 
   std::mt19937 rng(7);
@@ -62,11 +87,14 @@ int main() {
     for (int step = 0; step < 40; ++step) {
       const bool runningBefore = run.state() == UpdateRunState::Running;
       const bool queuedBefore = run.queued().has_value();
+      const bool installQueued = queuedBefore && run.queued()->scope == UpdateScope::Install;
       std::optional<UpdateRequest> start;
       switch (rng() % 6) {
       case 0:
-        start = run.request(rng() % 2 == 0 ? kFull : kAndromeda);
+        start = run.request(rng() % 3 == 0 ? kInstall : rng() % 2 == 0 ? kFull : kAndromeda);
         TEST_CHECK(!start.has_value() || !runningBefore);
+        // Only another install takes the place of a waiting one.
+        TEST_CHECK(!installQueued || run.queued()->scope == UpdateScope::Install);
         break;
       case 1:
         run.runSeen();
@@ -76,12 +104,13 @@ int main() {
         if (runningBefore) {
           const bool questions = rng() % 4 == 0;
           start = run.finished(rng() % 2 == 0, questions);
-          TEST_CHECK(start.has_value() == (queuedBefore && !questions));
+          TEST_CHECK(start.has_value() == (queuedBefore && (!questions || installQueued)));
           TEST_CHECK(run.state() != UpdateRunState::Done || !queuedBefore);
         }
         break;
       case 4:
-        run.stopped(rng() % 2 == 0);
+        start = run.stopped(rng() % 2 == 0);
+        TEST_CHECK(start.has_value() == installQueued);
         break;
       default:
         run.dismiss();

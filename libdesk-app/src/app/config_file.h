@@ -4,6 +4,7 @@
 #include "ui/signal.h"
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -22,8 +23,9 @@ public:
   [[nodiscard]] bool exists() const noexcept { return m_exists; }
   [[nodiscard]] const std::filesystem::path& path() const noexcept { return m_path; }
 
-  // text() is the new text at once; the file follows on the writer thread. Does not emit changed().
-  void write(std::string text);
+  // text() is the new text at once; the file follows on the writer thread. Does not emit changed(). `done` runs on
+  // the loop once the write ends, never without a home or after this object is gone.
+  void write(std::string text, std::function<void(bool ok)> done = {});
 
   // Another writer changed the file (a hand edit, a second process): text() and exists() are already updated. Never
   // emitted for write(), nor while a write is still on its way: the last write settles the file.

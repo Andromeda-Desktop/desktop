@@ -68,6 +68,11 @@ int main() {
   face.path = {"lockscreen", "face"};
   check(settingEntryOnPage(face, "lock-screen", "", ""), "lock screen rows are not on the Lock Screen page");
   check(!settingEntryOnPage(face, "privacy", "", ""), "lock screen rows are still on the Privacy page");
+  SettingEntry motion;
+  motion.section = SettingsSection::Appearance;
+  motion.path = {"andromeda", "appearance", "reduce_motion"};
+  check(settingEntryOnPage(motion, "accessibility", "", ""), "Reduce Motion is not on the Accessibility page");
+  check(settingsPageForEntry(motion).id != "accessibility", "Reduce Motion left its own page");
   check(settingsPageFromId("unknown-page") == nullptr, "an unknown id opened a page");
   return 0;
 }

@@ -659,7 +659,7 @@ namespace shell::dock {
         ChromeHidingFacts{
             .covered = covered,
             .pointerInside = instance.pointerInside,
-            .held = held,
+            .held = held || instance.keyboardHeld,
             .overview = overview,
         }
     );

@@ -18,8 +18,8 @@ namespace sdbus {
 // Serves org.freedesktop.impl.portal.Settings under org.freedesktop.impl.portal.desktop.andromeda.shell, so apps follow
 // the shell's appearance through xdg-desktop-portal. Setters stage values; publish() makes them visible: it emits
 // SettingChanged for each changed key, then org.andromeda.appearance `theme` once, an a{sv} of {instance: t,
-// generation: t, <namespace>: a{sv}}. The table holds each org.freedesktop.appearance and org.andromeda.appearance key
-// the shell has set, so an app keeps its values for keys a restarted shell has not set yet. `instance` differs per
+// generation: t, <namespace>: a{sv}}. The table holds each org.freedesktop.appearance, org.andromeda.appearance and
+// org.andromeda.picture-text key the shell has set, so an app keeps its values for keys a restarted shell has not set yet. `instance` differs per
 // shell process; `generation` grows by one per publish within it. Read and ReadAll serve the published values only.
 class SettingsPortal {
 public:
@@ -42,6 +42,8 @@ public:
   // org.andromeda.appearance ui-scale and text-scale (factors, 1 = default): apps scale their windows and text;
   // corner-radius-scale (0..2, 1 = default) scales their corner radii.
   void setScales(double uiScale, double textScale, double cornerRadiusScale);
+  // org.andromeda.appearance note-reminders (1 = on): the Notes app says when a line will remind.
+  void setNoteReminders(bool on);
   // org.andromeda.appearance language: the shell's language tag; empty means each app reads its locale environment.
   void setLanguage(const std::string& language);
   // org.andromeda.appearance glass-tint, glass-blur, glass-lens, window-glass-tint and window-glass-blur (0..1),
@@ -51,6 +53,11 @@ public:
   // org.gnome.desktop.wm.preferences button-layout: GTK and Chromium title bars show minimize, maximize and close
   // on the same side as the compositor's title bars.
   void setButtonsLeft(bool left);
+  // org.gnome.desktop.interface clock-format, '24h' or '12h': apps and toolkits write times as the shell does.
+  void setClock(bool hour24);
+  // org.andromeda.picture-text keep-line-breaks and select-in-viewer (1 = on): how apps copy and select the text in
+  // pictures.
+  void setPictureText(bool keepLineBreaks, bool selectInViewer);
   // Publishes the staged values as one generation; nothing when no value changed.
   void publish();
 
@@ -67,6 +74,7 @@ public:
     double textScale = 1.0;
     double cornerRadiusScale = 1.0;
     std::string language;
+    std::uint32_t noteReminders = 0;
     double glassTint = 0.0;
     double glassBlur = 0.5;
     double glassLens = 0.5;
@@ -82,6 +90,9 @@ public:
     double liquidTint = 0.5;
     double liquidBlur = 0.1;
     std::string buttonLayout = ":minimize,maximize,close";
+    std::string clockFormat = "24h";
+    std::uint32_t keepLineBreaks = 1;
+    std::uint32_t selectInViewer = 1;
     bool operator==(const Values&) const = default;
   };
 

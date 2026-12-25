@@ -13,6 +13,7 @@
 #include "app/service_host.h"
 #include "calendar/calendar_reminder_monitor.h"
 #include "calendar/calendar_service.h"
+#include "capture/recording_interface.h"
 #include "capture/screenshot_service.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/mirror_control.h"
@@ -36,6 +37,8 @@
 #include "launcher/dmenu_ipc.h"
 #include "net/http_client.h"
 #include "calculator/calculator_service.h"
+#include "calendar/note_reminder_monitor.h"
+#include "notes/notes_service.h"
 #include "notification/focus_timer.h"
 #include "notification/focus_triggers.h"
 #include "notification/notification_manager.h"
@@ -61,6 +64,7 @@
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lockscreen_widgets_controller.h"
 #include "shell/osd/audio_osd.h"
+#include "system/accessibility_bus.h"
 #include "shell/osd/brightness_osd.h"
 #include "shell/osd/keyboard_backlight_osd.h"
 #include "shell/osd/keyboard_layout_osd.h"
@@ -68,8 +72,10 @@
 #include "shell/osd/media_osd.h"
 #include "shell/osd/osd_overlay.h"
 #include "shell/osd/toast_overlay.h"
+#include "shell/osk/osk_panel.h"
 #include "shell/live_activity/live_activity_island.h"
 #include "shell/osd/privacy_osd.h"
+#include "shell/osd/screen_flash.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/plugin_layer/plugin_layer_host.h"
 #include "shell/session/session_action_runner.h"
@@ -134,12 +140,20 @@ class BluetoothService;
 class BrightnessService;
 class KeyboardBacklightService;
 class DebugService;
+class AccessibilityFollow;
+class PictureTextFeatures;
+class SpeechFeatures;
 class SessionActivityWatch;
 class AndromedaShellService;
 class SystemHealthService;
 class SoftwareUpdateService;
 class SetupWizardPanel;
 class PolkitPanel;
+namespace setup {
+  class Folder;
+  class KeepPrompt;
+  class Steps;
+}
 class AmbientLightService;
 class EasyEffectsService;
 class INetworkService;
@@ -171,6 +185,8 @@ class TrayService;
 class UPowerService;
 class UDisksService;
 class GlobalShortcutsPortal;
+class HoverClickPanel;
+class LargeText;
 class BackgroundPortal;
 class InhibitPortal;
 class ScreenRecorder;
@@ -227,6 +243,8 @@ private:
   void initAuxServicesAndHooks();
   void initSystemBusServices();
   void startAudioServices();
+  // A bell or an alert sound: the screen flashes while Flash the Screen on Alerts is on.
+  void flashOnAlert();
   void initBrightnessAndPipewire();
   void initEarlySessionBusAndTray();
   void initSessionBusServices();
@@ -270,6 +288,8 @@ private:
   [[nodiscard]] security::SecretServiceConsumers secretServiceConsumers();
   void scheduleNotificationShellRefresh();
   void syncLiveActivity();
+  void initSpeech();
+  void initPictureText();
   // logind's scheduled shutdown: an island live activity with Cancel, and banners at 5 and 1 minute (D3).
   void syncScheduledShutdown();
   Timer m_shutdownWarnTimer;
@@ -387,7 +407,12 @@ private:
   std::string m_configNoticeText; // the problem list that notice shows
   CalendarService m_calendarService;
   CalendarReminderMonitor m_calendarReminderMonitor{m_configService, m_notificationManager};
+  NotesService m_notes{desk::notes::defaultNotesFolder()};
+  NoteReminderMonitor m_noteReminders{m_configService, m_notificationManager, m_notes};
   std::unique_ptr<SessionBus> m_bus;
+  // Declared before its clients, so it is destroyed after them.
+  AccessibilityBus m_accessibilityBus;
+  std::unique_ptr<AccessibilityFollow> m_accessibilityFollow;
   std::unique_ptr<SessionActivityWatch> m_sessionActivity;
   // Set when the early session bus connection fails. Reported once i18n has been
   // initialized in initStyleThemeAndWayland().
@@ -478,6 +503,7 @@ private:
   PluginIdleWatches m_pluginIdleWatches;
   IdleGraceOverlay m_idleGraceOverlay;
   LatestRequest m_idleGraceOverlayShow;
+  ScreenFlash m_screenFlash;
   HookManager m_hookManager;
   DependencyService m_dependencyService;
   GammaService m_gammaService;
@@ -549,6 +575,8 @@ private:
   PixelStreamService m_pixelStreamService;
   ThumbnailService m_thumbnailService;
   WallpaperScanner m_wallpaperScanner;
+  // Before the bar and dock, which tell it of their layouts until they are gone.
+  std::unique_ptr<ShellFocus> m_shellFocus;
   Bar m_bar;
   Dock m_dock;
   shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager
@@ -562,6 +590,11 @@ private:
   // Before m_panelManager: the polkit panel holds a pointer to it.
   AskpassBroker m_askpassBroker;
   AuthDialogState m_authDialog;
+  // Before m_panelManager: its "Keep this setup?" panel holds a reference to it.
+  std::unique_ptr<setup::KeepPrompt> m_setupKeep;
+  std::unique_ptr<setup::Folder> m_setupFolder;
+  // Before m_panelManager: the first start shows its state.
+  std::unique_ptr<setup::Steps> m_setupSteps;
   PanelManager m_panelManager;
   // Owned by m_panelManager; kept raw so plugin launcher providers can be re-applied.
   LauncherPanel* m_launcherPanel = nullptr;
@@ -592,9 +625,17 @@ private:
   PrivacyOsd m_privacyOsd;
   OsdOverlay m_osdOverlay;
   ToastOverlay m_toastOverlay;
+  RecordingInterface m_recordingInterface;
+  std::unique_ptr<HoverClickPanel> m_hoverClickPanel;
+  std::unique_ptr<LargeText> m_largeText;
   LiveActivityIsland m_liveActivity;
   int m_islandUnreadToken = -1;
+  // Read aloud, live captions and voice typing; null without a session bus.
+  std::unique_ptr<SpeechFeatures> m_speech;
+  // Copy text from pictures; null without a session bus.
+  std::unique_ptr<PictureTextFeatures> m_pictureText;
   HotCorners m_hotCorners{this};
+  OskPanel m_onScreenKeyboard;
   TrayMenu m_trayMenu;
   Wallpaper m_wallpaper;
   // Null without the helper and its model.

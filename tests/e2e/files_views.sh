@@ -21,8 +21,8 @@ APP=dev.andromeda.Files
 HOME_DIR=$RUNTIME/home
 SRC=$HOME_DIR/Work
 boot_headless 1
-mkdir -p "$OUT" "$HOME_DIR/.local/state/andromeda/dev.andromeda.Files"
-printf '%s\n' '{"files":{"show_details":false}}' > "$HOME_DIR/.local/state/andromeda/dev.andromeda.Files/state.json"
+mkdir -p "$OUT" "$HOME_DIR/.config/andromeda"
+printf '%s\n' '[view]' 'details = false' > "$HOME_DIR/.config/andromeda/files.toml"
 
 fail() { echo "FAIL: $*"; exit 1; }
 mkdir -p "$SRC/Alpha/Beta/Gamma" "$SRC/Zulu"

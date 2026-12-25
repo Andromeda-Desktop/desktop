@@ -30,7 +30,7 @@ _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic'
 
 # Headers only: libmpv is opened at run time.
 _mpv_headers = dependency('mpv').partial_dependency(compile_args: true, includes: true)
-_common_sources = files('src/app_main.cpp', 'src/cover_art.cpp', 'src/library_pane.cpp', 'src/library_sidebar.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp', 'src/player_session.cpp', 'src/track_names.cpp', 'src/track_panel.cpp')
+_common_sources = files('src/app_main.cpp', 'src/cover_art.cpp', 'src/library_pane.cpp', 'src/library_sidebar.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp', 'src/player_session.cpp', 'src/player_settings.cpp', 'src/track_names.cpp', 'src/track_panel.cpp')
 # Language names come from the system's locale data: ICU here, CoreFoundation on macOS.
 _language_names = is_macos ? dependency('appleframeworks', modules: ['CoreFoundation']) : dependency('icu-uc')
 _app_args = _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"']
@@ -41,6 +41,13 @@ test('video_frame_schedule', executable('video_frame_schedule_test', 'tests/vide
 test('track_names', executable('track_names_test', 'tests/track_names_test.cpp', 'src/track_names.cpp',
   include_directories: include_directories('src'), cpp_args: _warnings,
   dependencies: [_desk_app_sp.get_variable('desk_app_dep').partial_dependency(includes: true), _language_names]))
+
+test('player_settings', executable('player_settings_test', 'tests/player_settings_test.cpp', 'src/player_settings.cpp',
+  include_directories: include_directories('src'), cpp_args: _warnings,
+  dependencies: _desk_app_sp.get_variable('desk_app_dep')),
+  args: files('../../protocol/settings-scopes.toml', 'data/settings-defaults.toml'))
+install_data('data/settings-defaults.toml', rename: 'player.toml',
+  install_dir: get_option('datadir') / 'andromeda' / 'settings-defaults')
 
 test('guarded_map_order', executable('guarded_map_order_test', 'tests/guarded_map_order_test.cpp',
   include_directories: include_directories('src')))

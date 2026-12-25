@@ -3,6 +3,7 @@
 #include "andromeda/ipc.h"
 #include "config/config.h"
 #include "dbus/caller.h"
+#include "dbus/name_owner_watch.h"
 #include "dbus/request.h"
 #include "dbus/session.h"
 #include "dbus/session_table.h"
@@ -12,11 +13,13 @@
 #include "core/timer_manager.h"
 #include "pipewire/pipewire.h"
 #include "pipewire/share_sound.h"
+#include "protocols/bus_names.h"
 #include "wayland/wayland.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <map>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <sdbus-c++/sdbus-c++.h>
@@ -25,6 +28,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace xdpu {
 
@@ -41,6 +45,17 @@ namespace xdpu {
 
     using StreamTuple = sdbus::Struct<uint32_t, PortalResults>;
     using RestoreTuple = sdbus::Struct<std::string, uint32_t, sdbus::Variant>;
+
+    std::vector<std::string>& trustedShells() {
+      static std::vector<std::string> paths{XDPU_SHELL};
+      return paths;
+    }
+
+    bool isShell(std::string_view program) {
+      return !program.empty() && std::ranges::any_of(trustedShells(), [program](const std::string& path) {
+        return path.ends_with('/') ? program.starts_with(path) : program == path;
+      });
+    }
 
     std::string firstLine(std::string_view text) {
       const size_t begin = text.find_first_not_of(" \t\r\n");
@@ -325,6 +340,8 @@ namespace xdpu {
 
   } // namespace
 
+  void trustShell(std::string path) { trustedShells().push_back(std::move(path)); }
+
   struct ScreenCastPortal::Impl {
     struct DynamicGrant {
       uint64_t serial = 0;
@@ -357,6 +374,7 @@ namespace xdpu {
     std::optional<std::string> focusedOutput;
     std::function<void(bool)> activeChangedHandler;
     bool reportedActive = false;
+    NameOwnerWatch shellWatch;
 
     static constexpr auto kDynamicGrantLifetime = std::chrono::seconds(2);
 
@@ -375,6 +393,16 @@ namespace xdpu {
         }
         reportActive();
       });
+      // The frontend closes the sessions of an app that leaves the bus; nobody else does it for the shell.
+      shellWatch = NameOwnerWatch::changes(
+          connection, busname::kShell, [this](const std::string&, const std::string& oldOwner, const std::string&) {
+            for (const auto& [path, session] : std::map(this->sessions.sessions())) {
+              if (!oldOwner.empty() && session->owner() == oldOwner) {
+                session->close();
+              }
+            }
+          }
+      );
       object
           .addVTable(
               sdbus::registerMethod("CreateSession")
@@ -420,6 +448,26 @@ namespace xdpu {
 
     std::string sender() const { return object.getCurrentlyProcessedMessage().getSender(); }
 
+    enum class Caller : uint8_t { Frontend, Shell };
+
+    // The shell may cast a screen or window it names itself: the capture interface is where the user chose it. Every
+    // other caller must be the frontend. Any program can take the shell's name while it is free, so its program counts
+    // too.
+    Caller requireCaller() {
+      if (isNameOwner(connection, busname::kShell, sender())) {
+        const std::string program = callerProgram(connection, sender());
+        if (isShell(program)) {
+          return Caller::Shell;
+        }
+        std::fprintf(
+            stderr, "screencast: refused %s, which has the shell's bus name\n",
+            program.empty() ? "an unknown program" : program.c_str()
+        );
+      }
+      requirePortalFrontend(connection);
+      return Caller::Frontend;
+    }
+
     void reportActive(bool force = false) {
       const bool active =
           std::ranges::any_of(sessions.sessions(), [](const auto& entry) { return entry.second->hasDynamicStreams(); });
@@ -435,7 +483,7 @@ namespace xdpu {
     void createSession(
         PortalResponse&& result, const std::string& handle, const std::string& sessionPath, const std::string& appId
     ) {
-      requirePortalFrontend(connection);
+      requireCaller();
       auto request = std::make_shared<Request>(connection, handle, []() {});
       const bool created = sessions.create(sessionPath, appId, sender()) != nullptr;
       result.returnResults(uint32_t{created ? 0U : 2U}, PortalResults{});
@@ -445,7 +493,7 @@ namespace xdpu {
     void selectSources(
         PortalResponse&& result, const std::string& handle, const std::string& sessionPath, const PortalResults& options
     ) {
-      requirePortalFrontend(connection);
+      requireCaller();
       auto request = std::make_shared<Request>(connection, handle, []() {});
       const auto session = sessions.find(sessionPath, sender());
       if (!session) {
@@ -491,6 +539,7 @@ namespace xdpu {
       enum class Remembered { None, Unavailable } remembered = Remembered::None;
       Session::Choices rememberedChoices;
       bool saveShare = false;
+      Caller caller = Caller::Frontend;
 
       StartOperation(Impl& portal, StartReply reply, std::shared_ptr<Session> session)
           : portal(portal), reply(std::move(reply)), session(std::move(session)) {}
@@ -503,6 +552,15 @@ namespace xdpu {
         const auto restored = resolveRestoreSelections(
             portal.wayland, session->restoreSelections(), session->multiple(), session->sourceTypes()
         );
+        if (caller == Caller::Shell) {
+          // The shell gets the source it named or an error: no picker, no remembered share, and a fixed target that the
+          // screen-cast actions do not move to another window.
+          if (restored.empty()) {
+            std::fprintf(stderr, "screencast: the source the shell named is gone\n");
+          }
+          startResolvedCaptures(restored, Session::DynamicMode::Static);
+          return;
+        }
         if (!restored.empty()) {
           applyChoices(*session, session->restoreChoices());
           startCaptures(restored);
@@ -587,11 +645,15 @@ namespace xdpu {
 
       void attachRequest(const std::string& handle) {
         std::weak_ptr<StartOperation> weak = shared_from_this();
-        request = std::make_shared<Request>(portal.connection, handle, [weak]() {
-          if (auto op = weak.lock()) {
-            op->cancel();
-          }
-        });
+        request = std::make_shared<Request>(
+            portal.connection, handle,
+            [weak]() {
+              if (auto op = weak.lock()) {
+                op->cancel();
+              }
+            },
+            session->owner()
+        );
       }
 
       void deferRequestDestroy() {
@@ -1080,7 +1142,7 @@ namespace xdpu {
         PortalResponse&& result, const std::string& handle, const std::string& sessionPath,
         const std::string& parentWindow
     ) {
-      requirePortalFrontend(connection);
+      const Caller caller = requireCaller();
       const auto session = sessions.find(sessionPath, sender());
       if (!session || !session->beginStart()) {
         auto request = std::make_shared<Request>(connection, handle, []() {});
@@ -1097,6 +1159,7 @@ namespace xdpu {
           session
       );
       op->parentWindow = parentWindow;
+      op->caller = caller;
       inflight.insert(op);
       op->start(handle);
     }

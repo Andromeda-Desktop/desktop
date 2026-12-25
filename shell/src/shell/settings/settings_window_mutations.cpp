@@ -5,6 +5,7 @@
 #include "shell/profile/avatar_path.h"
 #include "shell/settings/quick_setting.h"
 #include "shell/settings/settings_window.h"
+#include "shell/settings/settings_window_setup.h"
 #include "system/day_night_schedule.h"
 #include "compositors/settings_control.h"
 
@@ -110,6 +111,10 @@ void SettingsWindow::finishSettingsWrite(
 }
 
 void SettingsWindow::onConfigReloaded() {
+  // A change of the setup in use reloads the config.
+  if (m_setup != nullptr) {
+    m_setup->setupsChanged();
+  }
   if (!isOpen() || m_outsideConfigChange) {
     return;
   }

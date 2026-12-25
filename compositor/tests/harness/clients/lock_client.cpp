@@ -5,7 +5,7 @@
 // explicit "commit" and "unlock" commands. "finished" means the compositor
 // refused or dropped the lock. "frame" requests a frame callback on every lock
 // surface and prints "frame-done" as each is answered.
-// LOG_LOCK_INPUT also logs keyboard input received by the real lock surfaces.
+// LOG_LOCK_INPUT also logs keyboard input and pointer buttons received by the real lock surfaces.
 
 #include "ext-session-lock-v1-client-protocol.h"
 
@@ -42,6 +42,7 @@ namespace {
     wl_shm* shm = nullptr;
     wl_seat* seat = nullptr;
     wl_keyboard* keyboard = nullptr;
+    wl_pointer* pointer = nullptr;
     ext_session_lock_manager_v1* manager = nullptr;
     ext_session_lock_v1* lock = nullptr;
     std::vector<LockOutput> outputs;
@@ -140,6 +141,27 @@ namespace {
       .repeat_info = [](void*, wl_keyboard*, int32_t, int32_t) {},
   };
 
+  constexpr wl_pointer_listener kPointerListener = {
+      .enter = [](void*, wl_pointer*, uint32_t, wl_surface*, wl_fixed_t, wl_fixed_t) {},
+      .leave = [](void*, wl_pointer*, uint32_t, wl_surface*) {},
+      .motion = [](void*, wl_pointer*, uint32_t, wl_fixed_t, wl_fixed_t) {},
+      .button =
+          [](void*, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t pressed) {
+            std::println("pointer-button code={} state={}", button, pressed != 0 ? "pressed" : "released");
+            std::fflush(stdout);
+          },
+      .axis = [](void*, wl_pointer*, uint32_t, uint32_t, wl_fixed_t) {},
+      .frame = [](void*, wl_pointer*) {},
+      .axis_source = [](void*, wl_pointer*, uint32_t) {},
+      .axis_stop = [](void*, wl_pointer*, uint32_t, uint32_t) {},
+      .axis_discrete = [](void*, wl_pointer*, uint32_t, int32_t) {},
+      .axis_value120 = nullptr,
+      .axis_relative_direction = nullptr,
+#ifdef WL_POINTER_WARP_SINCE_VERSION
+      .warp = nullptr,
+#endif
+  };
+
   constexpr wl_seat_listener kSeatListener = {
       .capabilities =
           [](void* data, wl_seat* seat, uint32_t capabilities) {
@@ -147,6 +169,10 @@ namespace {
             if ((capabilities & WL_SEAT_CAPABILITY_KEYBOARD) != 0 && state.keyboard == nullptr) {
               state.keyboard = wl_seat_get_keyboard(seat);
               wl_keyboard_add_listener(state.keyboard, &kKeyboardListener, &state);
+            }
+            if ((capabilities & WL_SEAT_CAPABILITY_POINTER) != 0 && state.pointer == nullptr) {
+              state.pointer = wl_seat_get_pointer(seat);
+              wl_pointer_add_listener(state.pointer, &kPointerListener, &state);
             }
           },
       .name = [](void*, wl_seat*, const char*) {},

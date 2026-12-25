@@ -1,5 +1,8 @@
 #pragma once
 
+#include "input/dictation.h"
+#include "input/text_field_tap.h"
+
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -38,6 +41,35 @@ namespace andromeda {
     void canonicalizeOwnedKeyboardKeymap(wlr_keyboard* keyboard) const;
     // Sends text to the active text input as a commit_string. False when no text input is active.
     bool commitText(std::string_view text);
+    // Without an input method, text inputs are followed only while the shell asks for it, or for the taps it asked for.
+    void touchScreensChanged();
+    void followTextInputs(bool follow);
+    // TextFieldTap::Contact bits, as the shell asked.
+    void setTapContacts(uint32_t contacts);
+    void penUsed();
+    // Presses on client surfaces, in layout coordinates. A tap in a text field opens the shell's on-screen keyboard.
+    // False when the shell did not ask for this contact.
+    bool tapDown(TextFieldTap::Contact contact, wlr_surface* surface, int32_t id, double x, double y);
+    void tapMotion(int32_t id, double x, double y) { m_tap.motion(id, x, y); }
+    void tapUp(int32_t id);
+    void tapDrop(int32_t id) { m_tap.drop(id); }
+    void tapCancel() { m_tap.cancel(); }
+    // The focused field's cursor rectangle in layout coordinates, as shown; empty when it reports none.
+    [[nodiscard]] std::optional<wlr_box> caretInLayout() const;
+    // The focused window went to another place without a commit of its client.
+    void caretMoved();
+    // Enters or leaves the focused client's text inputs as the input method, the magnifier, a dictation and the large
+    // text need them.
+    void refreshTextInputFocus();
+
+    // Voice typing, beside the input method. Each state change reaches the shell.
+    void startDictation();
+    void endDictation();
+    void dictatePreedit(std::string_view text);
+    void dictateCommit(std::string_view text);
+    [[nodiscard]] bool dictating() const { return m_dictation.running(); }
+    // The focused window's text field is a password or PIN field.
+    [[nodiscard]] bool focusedFieldSecret() const;
 
   private:
     struct TextInput {
@@ -88,6 +120,14 @@ namespace andromeda {
     void handleKeyboardFocusChange(void* data);
     void updateTextInputFocus();
     void updateActiveTextInput();
+    // The enabled text input of the focused surface.
+    [[nodiscard]] wlr_text_input_v3* focusedField() const;
+    [[nodiscard]] DictationTarget dictationTarget() const;
+    void refreshDictation();
+    void send(const Dictation::Edits& edits);
+    void publishDictation();
+    // Tells the magnifier where `input`'s caret is.
+    void reportCaret(const wlr_text_input_v3& input);
     void sendStateToInputMethod();
     void updatePopupPosition(Popup& popup);
     void updatePopupPositions();
@@ -95,6 +135,9 @@ namespace andromeda {
     // position.
     [[nodiscard]] std::optional<wlr_box> cursorRectInLayout() const;
     void reportTextInputState();
+    void textInputChanged();
+    [[nodiscard]] bool followsTextInputs() const;
+    [[nodiscard]] std::optional<TextFieldTap::Field> activeField() const;
 
     Server* m_server = nullptr;
     wlr_text_input_manager_v3* m_textInputManager = nullptr;
@@ -102,6 +145,8 @@ namespace andromeda {
     wlr_input_method_v2* m_inputMethod = nullptr;
     wlr_surface* m_focusedSurface = nullptr;
     wlr_text_input_v3* m_activeTextInput = nullptr;
+    bool m_composing = false; // the input method shows a preedit
+    Dictation m_dictation;
     struct ReportedState {
       bool enabled = false;
       uint32_t purpose = 0;
@@ -117,6 +162,8 @@ namespace andromeda {
             && rect.height == other.rect.height;
       }
     } m_reported;
+    TextFieldTap m_tap;
+    bool m_shellFollows = false;
     std::vector<std::unique_ptr<TextInput>> m_textInputs;
     std::vector<std::unique_ptr<Popup>> m_popups;
     wl_listener m_newTextInput{};

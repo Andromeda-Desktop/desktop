@@ -42,6 +42,15 @@ andromeda config schema --json
 
 Without `--json` it prints how many options each section has. With `--json` it prints each key's path, type, range, accepted values, format, and built-in default, plus the binary's `version` and `revision` (`null` for a build outside git). `name[]` marks the entries of an array of tables, such as `window_rule[].match.app_id`, and `<name>` a name you choose, such as `output.<name>.scale`.
 
+Print the settings in use as one TOML file, with every include and `settings.toml` merged:
+
+```sh
+andromeda config export
+andromeda config export full
+```
+
+`full` adds the built-in value of every key you left out. A configuration with errors prints them and exits nonzero.
+
 ## Include
 
 Split a configuration into smaller files with required or optional includes:

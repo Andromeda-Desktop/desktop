@@ -22,7 +22,9 @@
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/window_menu_widget.h"
+#include "compositors/shell_wayland_connection.h"
 #include "shell/bar/widgets/spacer_widget.h"
+#include "shell/bar/widgets/sticky_keys_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
 #include "shell/panel/panel_manager.h"
 #include "system/system_font.h"
@@ -378,6 +380,46 @@ void Bar::populateWidgets(BarInstance& instance) {
     instance.endWidgets.insert(instance.endWidgets.begin(), std::move(debugWidget));
   }
 #endif
+
+  if (m_platform->wayland().stickyModifiers().any()) {
+    instance.endWidgets.insert(instance.endWidgets.begin(), makeStickyKeysWidget(instance));
+  }
+}
+
+std::unique_ptr<Widget> Bar::makeStickyKeysWidget(const BarInstance& instance) const {
+  auto widget = std::make_unique<StickyKeysWidget>(m_platform->wayland());
+  widget->setConfigName("sticky_keys");
+  widget->setContentScale(instance.barConfig.scale);
+  widget->setLabelFontWeight(FontWeight::SemiBold);
+  widget->setLabelFontFamily(std::string(system_font::themeFamily()));
+  return widget;
+}
+
+void Bar::syncStickyModifiers() {
+  const bool any = m_platform->wayland().stickyModifiers().any();
+  for (auto& instance : m_instances) {
+    if (instance->endSection == nullptr) {
+      continue;
+    }
+    auto& widgets = instance->endWidgets;
+    const auto found = std::ranges::find_if(widgets, [](const auto& w) { return w->configName() == "sticky_keys"; });
+    if (any && found == widgets.end()) {
+      auto widget = makeStickyKeysWidget(*instance);
+      widget->setAnimationManager(&instance->animations);
+      widget->create();
+      instance->endSection->insertChildAt(0, widget->releaseRoot());
+      instance->widgetByRoot[widget->outerNode()] = widget.get();
+      widgets.insert(widgets.begin(), std::move(widget));
+    } else if (!any && found != widgets.end()) {
+      Node* node = (*found)->outerNode();
+      instance->widgetByRoot.erase(node);
+      widgets.erase(found);
+      instance->endSection->removeChild(node);
+    }
+    if (instance->surface != nullptr) {
+      instance->surface->requestUpdate();
+    }
+  }
 }
 
 void Bar::attachWidgetsToSections(BarInstance& instance) {

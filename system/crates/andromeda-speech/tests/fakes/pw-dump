@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""A `pw-dump --monitor` without a sound server: prints `$FAKE_DIR/graph.json`, then the ports of a recording once
+`pw-cat` made one, and each `$FAKE_DIR/change.json` that appears."""
+
+import json
+import os
+import time
+
+folder = os.environ["FAKE_DIR"]
+parent = os.getppid()
+
+
+def read(name):
+    with open(os.path.join(folder, name)) as file:
+        return json.load(file)
+
+
+def show(objects):
+    print(json.dumps(objects, indent=2), flush=True)
+
+
+show(read("graph.json"))
+capture = None
+while os.getppid() == parent:
+    if capture is None and os.path.exists(os.path.join(folder, "capture")):
+        capture = read("capture")
+        props = {"media.class": "Stream/Input/Audio", "node.name": capture["name"]}
+        objects = [{"id": 100, "type": "PipeWire:Interface:Node", "info": {"props": props}}]
+        for port, channel in enumerate(["FL", "FR"][: capture["channels"]], 101):
+            info = {"direction": "input", "props": {"node.id": 100, "audio.channel": channel}}
+            objects.append({"id": port, "type": "PipeWire:Interface:Port", "info": info})
+        show(objects)
+    if os.path.exists(os.path.join(folder, "change.json")):
+        show(read("change.json"))
+        os.remove(os.path.join(folder, "change.json"))
+    time.sleep(0.02)

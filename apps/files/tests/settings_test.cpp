@@ -17,7 +17,7 @@ namespace {
 
   FilesSettings good(std::string_view text, const char* what) {
     const auto result = files_settings::parse(text);
-    if (const auto* error = std::get_if<FilesSettingsError>(&result)) {
+    if (const auto* error = std::get_if<SettingsFileError>(&result)) {
       std::fprintf(stderr, "FAIL: %s: %s (line %d)\n", what, error->message.c_str(), error->line);
       ++g_failures;
       return {};
@@ -27,7 +27,7 @@ namespace {
 
   int errorLine(std::string_view text) {
     const auto result = files_settings::parse(text);
-    const auto* error = std::get_if<FilesSettingsError>(&result);
+    const auto* error = std::get_if<SettingsFileError>(&result);
     return error == nullptr ? -1 : error->line;
   }
 
@@ -48,6 +48,8 @@ int main() {
   all.foldersFirst = false;
   all.folderSizes = false;
   all.gitMarks = true;
+  all.details = false;
+  all.pickerDetails = false;
   all.typing = FilesSettings::Typing::Search;
   all.askTrash = true;
   all.askDelete = false;

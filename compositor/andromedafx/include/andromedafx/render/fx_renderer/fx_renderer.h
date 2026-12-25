@@ -16,6 +16,8 @@ struct wlr_renderer* fx_renderer_create_with_drm_fd(int drm_fd);
 /* Creates through GBM without enumerating EGL devices. */
 struct wlr_renderer* fx_renderer_create_with_drm_fd_gbm(int drm_fd);
 struct wlr_renderer* fx_renderer_create(struct wlr_backend* backend);
+// The dmabuf formats and modifiers a render pass can draw into.
+const struct wlr_drm_format_set* fx_renderer_get_render_formats(struct wlr_renderer* renderer);
 
 struct wl_event_loop;
 // Moves every GL flush and fence of `renderer` to its own thread, completing on `loop`. False when the thread cannot
@@ -84,6 +86,14 @@ struct fx_texture_attribs {
 };
 
 struct wlr_texture* fx_texture_from_buffer(struct wlr_renderer* wlr_renderer, struct wlr_buffer* buffer);
+
+// A frame's buffer may hold a second composition for captures, which fx_texture_from_buffer reads in its place. This
+// reads what the display shows; call it while the renderer's context is home.
+struct wlr_texture* fx_texture_from_buffer_as_shown(struct wlr_renderer* wlr_renderer, struct wlr_buffer* buffer);
+// Whether the buffer holds such a composition.
+bool fx_buffer_has_capture_copy(struct wlr_renderer* wlr_renderer, struct wlr_buffer* buffer);
+// Keeps what `pass` has drawn so far as its buffer's composition for captures. False when it cannot be kept.
+bool fx_render_pass_keep_capture_copy(struct wlr_render_pass* pass);
 
 void fx_texture_get_attribs(struct wlr_texture* texture, struct fx_texture_attribs* attribs);
 

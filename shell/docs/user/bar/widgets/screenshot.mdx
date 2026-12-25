@@ -20,11 +20,19 @@ The capture **output policy** (save to file, output directory, filename pattern,
 - **Left-click**: runs `screenshot-region` by default, using the global output policy. Bind `left` to `screenshot-fullscreen` for fullscreen capture instead.
 - **Right-click**: opens a menu with fullscreen and region capture.
 
-**Fullscreen** on a **single monitor** captures that output immediately (focused monitor when using IPC with no argument). On **multiple monitors**, fullscreen opens a **display picker**: a top bar labeled “Choose display” with one button per connector (`DP-1`, `HDMI-A-1`, …). Click a button from **any** screen to capture that output - you do not need to move the pointer onto that monitor first. Clicking the dimmed desktop captures the monitor under the cursor (same as before). Press a **Escape** chord (default **Escape**) to dismiss the picker.
+**Fullscreen** on a **single monitor** captures that output immediately (focused monitor when using IPC with no argument). On **multiple monitors**, fullscreen dims the screens and lights the one under the pointer: click it to capture it, or use **Tab** and the arrow keys and press **Enter**. Press **Escape** to stop.
 
-**Region** mode shows a dimmed overlay; drag to select, release to capture. Press **Escape** to cancel. With `remember_last_region = true` (or with `--confirm-region`), the region awaits confirmation before capturing. While a region is awaiting confirmation, you can fine-tune the capture area: drag the edges or corners to resize, or drag inside the selection to move the entire region. Press Enter or Space to take the screenshot, or drag outside the box to start a new selection.
+**Region** (`screenshot-region`) holds the screens still and dims them; drag an area and it is captured when you let go. With `--confirm-region` the area waits for **Enter**: drag its handles to resize it, or drag inside it to move it. While an edge or corner is dragged, a loupe shows the pixels under the pointer, and a label under the area shows the size of the picture in pixels.
 
-While dragging or adjusting a region, a size badge (`1920x1080`) sits just outside the selection so it never covers what you are capturing: above it, or below or beside it when there is no room. Only a selection that fills nearly the whole screen shows the badge inside its top-left corner.
+## The screenshot bar
+
+`andromeda-shell msg screenshot`, which **Print** runs by default, holds the screens still and shows a bar at the bottom of the screen with the pointer.
+
+- Choose **Area**, **Window** or **Screen** (keys **A**, **W**, **S**), then press **Capture** or **Enter**. A window or screen is also taken by clicking it. A window that another window covers is captured whole.
+- An area has eight handles; drag inside it to move it, and double-click it to capture. The arrow keys move it by 1 pixel, by 10 with **Shift**, and resize it with **Ctrl**.
+- **Options** holds the timer (off, 3, 5 or 10 seconds), whether the pointer is in the picture, the folder to save in, whether to copy at once, **All screens** when there are two or more, and whether the last area is selected again.
+- With a timer the screens move again while it counts down. Press **Escape** or click the timer to stop it.
+- **Escape** first ends a drag or closes the menu, then closes the bar. **Tab** walks the bar.
 
 ```toml
 [widget.screenshot]
@@ -37,6 +45,7 @@ left = "screenshot-fullscreen"   # default is "screenshot-region"
 **Command-line capture:**
 
 ```sh
+andromeda-shell msg screenshot
 andromeda-shell msg screenshot-region
 andromeda-shell msg screenshot-fullscreen
 andromeda-shell msg screenshot-fullscreen pick
@@ -50,8 +59,8 @@ These commands use the global `[shell.screenshot]` output policy unless [per-cal
 | `screenshot-fullscreen` argument | Behavior                                                                                             |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | *(none)*                         | Focused monitor                                                                                      |
-| `pick`                           | Display picker (multi-monitor); immediate capture on one monitor                                     |
-| `DP-2`, `HDMI-A-1`, …            | Named output only - no picker; exact connector name or word-boundary match in the output description |
+| `pick`                           | Choose the screen with the pointer or keys (multi-monitor); immediate capture on one monitor         |
+| `DP-2`, `HDMI-A-1`, …            | Named output only - nothing to choose, exact connector name or word-boundary match in the output description |
 | `all` or `*`                     | One combined desktop PNG                                                                             |
 
 The bar widget’s fullscreen action matches `pick` on multi-monitor setups. To capture a specific display from a script without UI, pass the connector name (for example `andromeda-shell msg screenshot-fullscreen DP-1`).

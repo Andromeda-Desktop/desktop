@@ -124,8 +124,6 @@ void FilesWindow::setPicker(std::uint64_t id, PickerPortal::Request request) {
   const bool openFiles = picker.request.kind == Kind::Open && !picker.request.directory;
   const bool callerFolder = picker.request.currentFolder.is_absolute() && isDir(picker.request.currentFolder);
   m_picker = std::move(picker);
-  m_detailsKey = "/files/picker_show_details";
-  m_detailsOpen = m_app.state().get<bool>(m_detailsKey, true);
   m_browser->setExtraPlaces({}); // a picker returns files, never Trash items
   m_browser->setEmptyDropHintVisible(false);
   applyPickerFilter();

@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <sdbus-c++/sdbus-c++.h>
@@ -118,11 +119,41 @@ std::optional<BusCaller> busCaller(sdbus::IConnection& bus, std::string_view sen
   return caller;
 }
 
+std::string callerProgram(sdbus::IConnection& bus, std::string_view sender) {
+  const auto caller = busCaller(bus, sender);
+  if (!caller.has_value() || caller->kind != BusCaller::Kind::Host) {
+    return {};
+  }
+  std::error_code ec;
+  std::string exe = std::filesystem::read_symlink("/proc/" + std::to_string(caller->pid) + "/exe", ec).native();
+  // It still runs, so the pid was its own all along.
+  if (ec || busCaller(bus, sender) != caller) {
+    return {};
+  }
+  // How the kernel names a file that was replaced or deleted since the program started.
+  constexpr std::string_view kDeleted = " (deleted)";
+  if (exe.ends_with(kDeleted)) {
+    exe.resize(exe.size() - kDeleted.size());
+  }
+  return exe;
+}
+
 std::optional<BusCaller> processCaller(std::uint32_t pid) {
   if (pid == 0) {
     return std::nullopt;
   }
   return sandboxOf(pid);
+}
+
+void findPeerPid(
+    sdbus::IProxy& daemon, const std::string& name, std::function<void(std::optional<std::uint32_t>)> done
+) {
+  daemon.callMethodAsync("GetConnectionUnixProcessID")
+      .onInterface(busname::kDaemon)
+      .withArguments(name)
+      .uponReplyInvoke([done = std::move(done)](std::optional<sdbus::Error> error, std::uint32_t pid) {
+        done(error ? std::nullopt : std::optional<std::uint32_t>{pid});
+      });
 }
 
 bool isNameOwner(

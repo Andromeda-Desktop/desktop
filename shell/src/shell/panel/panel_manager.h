@@ -343,6 +343,8 @@ public:
   // Callback returning every bar wl_surface. Used to seed the focus
   // grab whitelist so bar widgets keep receiving clicks while a panel is open.
   void setFocusGrabBarSurfacesProvider(std::function<std::vector<wl_surface*>()> provider);
+  // True while the on-screen keyboard is open: a floating panel then opens below it, so its field can be typed into.
+  void setBelowKeyboardProvider(std::function<bool()> provider) { m_belowKeyboard = std::move(provider); }
   void setPanelClosedCallback(std::function<void()> callback);
   void setPanelOpenedCallback(std::function<void()> callback);
   void setAttachedPanelAvailabilityCallback(std::function<bool(wl_output*, std::string_view)> callback);
@@ -381,6 +383,8 @@ public:
 
   // From the surface initialize until it is destroyed, the close animation included.
   [[nodiscard]] bool isOpen() const noexcept;
+  // The open panel animates out; opening it again turns it around.
+  [[nodiscard]] bool isClosing() const noexcept;
   [[nodiscard]] bool isOpenPanel(std::string_view panelId) const noexcept;
   [[nodiscard]] bool targetsAnotherOutput(std::string_view panelId, wl_output* triggerOutput) const;
   [[nodiscard]] bool isPanelTransitionActive() const noexcept;
@@ -545,6 +549,8 @@ private:
   // for its first frame. The panel rect is excluded separately because
   // same-layer stacking order is compositor-defined.
   void activateClickShield(LayerShellLayer layer);
+  // The active panel's layer when it is not attached to a bar.
+  [[nodiscard]] LayerShellLayer floatingLayer() const;
   // Called AFTER the panel surface is mapped so the panel wl_surface is
   // available for the whitelist. No-op when focus-grab is unavailable.
   void activateFocusGrab();
@@ -696,6 +702,7 @@ private:
       m_attachedPanelGeometryCallback;
   std::function<std::vector<InputRect>(wl_output*)> m_clickShieldExcludeRectsProvider;
   std::function<std::vector<wl_surface*>()> m_focusGrabBarSurfacesProvider;
+  std::function<bool()> m_belowKeyboard;
   std::function<void()> m_panelClosedCallback;
   std::function<void()> m_panelOpenedCallback;
   std::function<bool(wl_output*, std::string_view)> m_attachedPanelAvailabilityCallback;

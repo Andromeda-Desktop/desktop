@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <ctime>
+#include <fstream>
 #include <langinfo.h>
 #include <locale.h>
 #include <map>
@@ -33,20 +34,6 @@ namespace settings {
         }
       }
       return {};
-    }
-
-    // "English (United States)" from glibc's LC_IDENTIFICATION; the locale id when it is not installed.
-    std::string localeName(const std::string& id) {
-      std::string name = id;
-      if (locale_t loc = newlocale(LC_IDENTIFICATION_MASK, id.c_str(), nullptr); loc != nullptr) {
-        const std::string language = nl_langinfo_l(_NL_IDENTIFICATION_LANGUAGE, loc);
-        const std::string territory = nl_langinfo_l(_NL_IDENTIFICATION_TERRITORY, loc);
-        if (!language.empty()) {
-          name = territory.empty() ? language : language + " (" + territory + ")";
-        }
-        freelocale(loc);
-      }
-      return name;
     }
 
     // "Sun 8 Nov 2026 · 22:08 · 1,234.56 · Rs 1,234" in the region's formats.
@@ -88,6 +75,42 @@ namespace settings {
 
   } // namespace
 
+  std::string localeName(const std::string& id) {
+    const auto joined = [&](const std::string& language, const std::string& territory) {
+      return language.empty() ? id : territory.empty() ? language : language + " (" + territory + ")";
+    };
+    if (locale_t loc = newlocale(LC_IDENTIFICATION_MASK, id.c_str(), nullptr); loc != nullptr) {
+      const std::string language = nl_langinfo_l(_NL_IDENTIFICATION_LANGUAGE, loc);
+      const std::string territory = nl_langinfo_l(_NL_IDENTIFICATION_TERRITORY, loc);
+      freelocale(loc);
+      return joined(language, territory);
+    }
+    // Not generated here yet, as the language of an imported setup: glibc's source file "de_DE", "sr_RS@latin".
+    std::string source = id;
+    if (const auto dot = source.find('.'); dot != std::string::npos) {
+      source.erase(dot, source.find('@', dot) - dot);
+    }
+    if (source.empty() || source.contains('/')) {
+      return id;
+    }
+    std::ifstream in("/usr/share/i18n/locales/" + source);
+    std::string language;
+    std::string territory;
+    for (std::string line; std::getline(in, line) && !line.starts_with("END LC_IDENTIFICATION");) {
+      const auto from = line.find('"');
+      const auto to = line.rfind('"');
+      if (from == to) {
+        continue;
+      }
+      if (line.starts_with("language ")) {
+        language = line.substr(from + 1, to - from - 1);
+      } else if (line.starts_with("territory ")) {
+        territory = line.substr(from + 1, to - from - 1);
+      }
+    }
+    return joined(language, territory);
+  }
+
   std::vector<std::pair<std::string, std::string>> loadLocaleNames() {
     std::vector<std::pair<std::string, std::string>> out;
     for (auto& id : LocaleService::supportedLocales()) {
@@ -126,13 +149,7 @@ namespace settings {
     auto langRow = labelRow("", i18n::tr("settings.language.language"), scale);
     langRow->addChild(select(labels, indexOf(lang), scale,
                              [set = ctx.setLocale, all = locale.locale(), langs](std::size_t index) {
-                               std::vector<std::string> next{"LANG=" + langs[index]};
-                               for (const auto& a : all) {
-                                 if (!a.starts_with("LANG=")) {
-                                   next.push_back(a);
-                                 }
-                               }
-                               set(std::move(next));
+                               set(LocaleService::withLanguage(all, langs[index]));
                              }));
     card->addChild(std::move(langRow));
     auto regionRow = labelRow("", i18n::tr("settings.language.region"), scale);

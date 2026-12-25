@@ -179,6 +179,58 @@ namespace andromeda::configoverrides {
     return text.str();
   }
 
+  namespace {
+
+    toml::array toTomlArray(const nlohmann::json& values);
+
+    // Calls `store` with the TOML value of `value`. A null has none, nor has a table of nulls: an empty table would
+    // load as a value that is set.
+    template <typename Store> void withToml(const nlohmann::json& value, const Store& store) {
+      switch (value.type()) {
+      case nlohmann::json::value_t::object:
+        if (toml::table table = toToml(value); !table.empty() || value.empty()) {
+          store(std::move(table));
+        }
+        break;
+      case nlohmann::json::value_t::array:
+        store(toTomlArray(value));
+        break;
+      case nlohmann::json::value_t::string:
+        store(value.get<std::string>());
+        break;
+      case nlohmann::json::value_t::boolean:
+        store(value.get<bool>());
+        break;
+      case nlohmann::json::value_t::number_integer:
+      case nlohmann::json::value_t::number_unsigned:
+        store(value.get<int64_t>());
+        break;
+      case nlohmann::json::value_t::number_float:
+        store(value.get<double>());
+        break;
+      default:
+        break;
+      }
+    }
+
+    toml::array toTomlArray(const nlohmann::json& values) {
+      toml::array array;
+      for (const nlohmann::json& entry : values) {
+        withToml(entry, [&array](auto&& node) { array.push_back(std::forward<decltype(node)>(node)); });
+      }
+      return array;
+    }
+
+  } // namespace
+
+  toml::table toToml(const nlohmann::json& object) {
+    toml::table table;
+    for (const auto& [key, value] : object.items()) {
+      withToml(value, [&](auto&& node) { table.insert_or_assign(key, std::forward<decltype(node)>(node)); });
+    }
+    return table;
+  }
+
   nlohmann::json activeDocument(const toml::table& effective, const Config& config) {
     nlohmann::json document = toJson(effective);
     for (const registry::KeyDescription& entry : registry::describeConfig(config)) {

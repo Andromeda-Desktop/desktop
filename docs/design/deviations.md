@@ -4,6 +4,7 @@ Each entry: a surface that differs from `docs/design/rulebook.md`, and why. Lite
 `design_lint_baseline.txt` (the M5 lint). The 11-02 migration audit: .agent/archive/deviations-audit-2026-11-02.md.
 
 - Shelf count uses the accent rather than dock danger red: it counts parked files, not unread alerts.
+- Quick capture (§9.17): the key hints stand inside the panel, in the row the found time takes, not under the panel as the mockup draws them: there they would stand on any window.
 - Compact Shelf files (9.7 thumbnail grid): the ring marks the card the arrow keys stand on, without a check badge; a click opens the file, so nothing stays selected. The newest file is one large card (component.shelf.lead_*).
 
 ## Files v2 (2026-11-07)
@@ -122,3 +123,7 @@ Each entry: a surface that differs from `docs/design/rulebook.md`, and why. Lite
 - Desktop quick button (2026-12-25, approved widgets mockup): it draws on and off only. A button that cannot act now (no adapter, airplane mode) keeps the off glass with its symbol at the disabled ink.
 - Desktop Photo card (2026-12-25, approved widgets mockup): empty state centres the dashed frame contents on M and L; missing/unreadable/huge files and empty folders use the standard notice card on Module glass ("This photo is gone" / "No photos here" with "Choose Another"). Shapes draw their picture, mask and `kind:'art'` bevel/rim in the worker with no compositor GlassCard behind a picture; Pill uses the mockup shape picker's 5:8 aspect on square cards and full width on M, Circle centres inside M, Arch fits M height, and there is no tall 1x2 size.
 - 2026-12-09 floating app sidebar (Terminal opt-in, PR #19): the rulebook has no floating sidebar. It overlays the content as an opaque solid_regular card (component.window.card_radius, stroke hairline) below the caption, shows after the pointer rests floating_sidebar_show_ms inside the left floating_sidebar_edge, hides floating_sidebar_hide_ms after it leaves, and fades in with a floating_sidebar_slide slide (tokens in component.window). The sidebar toggle flips what is shown; showing by toggle pins it, and the pin is saved (user 2026-12-09).
+- Notes time panel (2026-12-24): the quick-day segments keep 4, not 12 (§9.6 text inset), beside their names. The approved mockup is 248 wide, where "Tomorrow" has about 5 at each side; the panel grows only when a name would have less than 4.
+- 2026-12-25 read aloud island card (accessibility-2.html screen 6, 400 wide): the card keeps the island's one activity width (360), so it does not change width against every other activity.
+- 2026-12-25 live captions source (screen 9): the header button switches between Computer and Microphone instead of opening a menu. A menu grabs the keyboard, which the panel never does.
+- 2026-12-25 Settings speech rows (screens 5 and 11): the Read Aloud row shows the voice's name only after a speech page asked for the list, so opening Accessibility starts no speech service. The Languages footnote says nothing about which computers a language needs: the service's list carries no such fact.

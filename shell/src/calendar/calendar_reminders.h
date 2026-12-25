@@ -32,6 +32,17 @@ namespace calendar {
   // by suspend still deliver an alert that is only moments late. It must be at least the poll
   // ceiling, and it bounds how long a fired key must be kept to prevent a repeat.
   inline constexpr std::chrono::seconds kLateGrace{5 * 60};
+  // poll() timeouts run on CLOCK_MONOTONIC, which does not advance across suspend. Without a ceiling a long sleep
+  // would resume that much wall-clock time late, so no reminder monitor stays parked longer.
+  inline constexpr std::chrono::milliseconds kMaxReminderSleep{5 * 60 * 1000};
+
+  // The instant of a local wall time in `zone`: a time the clock skips is the next one that exists, a time that comes
+  // twice the first.
+  [[nodiscard]] std::chrono::sys_seconds
+  localInstant(std::chrono::local_seconds time, const std::chrono::time_zone& zone);
+
+  // How long a reminder monitor's poll may sleep towards `next`, and -1 without one.
+  [[nodiscard]] int reminderPollTimeoutMs(std::optional<std::chrono::system_clock::time_point> next);
 
   // Drops negative and over-long leads, sorts ascending, deduplicates, truncates to
   // kMaxRemindersPerEvent. Applied by every producer (iCal, Google, cache) so downstream code can

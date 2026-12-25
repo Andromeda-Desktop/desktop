@@ -15,7 +15,11 @@ Before=andromeda-session.target graphical-session.target
 [Service]
 Type=notify
 Slice=session.slice
+# Finishes a setup import or undo that a power cut stopped, before anything reads the settings.
+ExecStartPre=-/usr/lib/andromeda/andromeda-setup recover
 ExecStart=@ANDROMEDA_EXECUTABLE@
+# The second failure soon after an import brings the settings before it back.
+ExecStopPost=-/usr/lib/andromeda/andromeda-setup session-end compositor
 # A crash or a hung event loop restarts the compositor; andromeda.socket keeps the listening socket, so clients
 # reconnect to the same WAYLAND_DISPLAY.
 Restart=on-failure

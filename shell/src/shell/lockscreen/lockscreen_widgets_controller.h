@@ -83,6 +83,8 @@ private:
   void applyVisibility();
   void handleConfigReload();
   static void normalizeSnapshot(LockscreenWidgetsSnapshot& snapshot, const WaylandConnection& wayland);
+  // Fits the widgets to the screens there are now; true when one the user has was moved or rebased.
+  static bool placeSnapshot(LockscreenWidgetsSnapshot& snapshot, const WaylandConnection& wayland);
 
   WaylandConnection* m_wayland = nullptr;
   ConfigService* m_config = nullptr;

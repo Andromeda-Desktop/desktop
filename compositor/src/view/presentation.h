@@ -58,6 +58,8 @@ namespace andromeda {
     // only for an opaque fullscreen window with a valid tile.
     void setFullscreenOpaque(bool opaque);
     void setBackdropBox(int x, int y, int width, int height);
+    // How far the backdrop goes on below its box, for a window shown higher than its place.
+    void setBackdropBelow(int height);
     // The root surface buffer of a settled fullscreen window over the opaque black backdrop draws without blending and
     // culls what is below it. Not while the window resizes or its workspace slides: those frames draw the window
     // through offscreen or transformed paths, where the culled backdrop leaves its translucent pixels over stale content.
@@ -91,6 +93,7 @@ namespace andromeda {
     AnimatedValue m_animW;
     AnimatedValue m_animH;
     wlr_scene_rect* m_backdrop = nullptr;
+    int m_backdropBelow = 0;
     int m_offsetX = 0;
     int m_offsetY = 0;
     bool m_contentCentered = false;

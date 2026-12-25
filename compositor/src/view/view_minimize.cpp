@@ -41,7 +41,7 @@ namespace andromeda {
   void View::minimizeIntoDock() {
     const std::array<double, 4> speed = shownSpeed();
     m_minimizeSnapshot = beginCloseAnimation();
-    if (m_minimizeSnapshot != kInvalidCloseSnapshot && m_dockIconBox && !config().appearance.reduceMotion) {
+    if (m_minimizeSnapshot != kInvalidCloseSnapshot && m_dockIconBox && mayMove()) {
       m_server->setCloseSnapshotTarget(m_minimizeSnapshot, *m_dockIconBox, speed);
     }
     // The snapshot goes on from here; the hidden window rests where the next restore brings it.
@@ -55,7 +55,7 @@ namespace andromeda {
   }
 
   void View::restoreFromDock() {
-    const std::optional<WindowMotion> from =
+    std::optional<WindowMotion> from =
         m_server->takeCloseSnapshot(std::exchange(m_minimizeSnapshot, kInvalidCloseSnapshot));
     if (!shown()) {
       return;
@@ -74,6 +74,11 @@ namespace andromeda {
     const SpringConfig spring =
         open.curve.easing == Easing::Spring ? open.curve.spring : motionSpring(Tokens::springOpen);
     const wlr_box rest = openingRestBox();
+    if (!mayMove()) {
+      // Only the opacity goes on from the snapshot.
+      from->box = rest;
+      from->speed = {};
+    }
     const bool floats = !tiled() && !layoutFullscreen();
     m_customFade = false;
     m_openingScale = 1.0;

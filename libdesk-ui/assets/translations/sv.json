@@ -28,8 +28,6 @@
   },
   "bar": {
     "screenshot": {
-      "choose-display": "Välj skärm",
-      "confirm-region": "Ta bild med Retur eller Mellanslag · Avbryt med Esc · Välj nytt område med musen",
       "fullscreen": "Fullskärm",
       "overlay-alloc-failed": "Kunde inte visa skärmbildsverktyget (GPU slut på minne?)",
       "region": "Välj område"

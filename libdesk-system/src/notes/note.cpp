@@ -237,7 +237,7 @@ namespace desk::notes {
       return content.find_first_of("\r\n") == std::string_view::npos && editable(content);
     }
 
-    std::string quoted(std::string_view value) {
+    std::string inQuotes(std::string_view value) {
       const bool plain = !value.empty() && std::ranges::all_of(value, [](char c) {
         return word(c) || c == '-' || c == '_' || c == '.';
       });
@@ -304,6 +304,21 @@ namespace desk::notes {
       out += content.substr(at);
     }
     return std::string(trimmed(out));
+  }
+
+  std::string checkLine(std::string_view words) {
+    // The blank behind makes a mark with nothing after it parse as that mark.
+    const Marker marker = markerOf(std::string(words) + ' ');
+    const bool marked = marker.kind == LineKind::Check || marker.kind == LineKind::Bullet;
+    const std::string_view said = trimmed(marked ? words.substr(std::min(marker.words, words.size())) : words);
+    if (said.empty()) {
+      return {};
+    }
+    if (marker.kind == LineKind::Check) {
+      return std::string(words);
+    }
+    const std::string_view indent = marker.kind == LineKind::Bullet ? words.substr(0, marker.words - 2) : "";
+    return std::string(indent) + "- [ ] " + std::string(marker.kind == LineKind::Bullet ? said : words);
   }
 
   Sections splitSections(std::string_view text) {
@@ -513,7 +528,7 @@ namespace desk::notes {
     }
     const Sections sections = splitSections(m_text);
     const std::string_view eol = eolOf(m_text);
-    const std::string added = value ? std::string(key) + ": " + quoted(*value) + std::string(eol) : std::string();
+    const std::string added = value ? std::string(key) + ": " + inQuotes(*value) + std::string(eol) : std::string();
 
     std::string fields;
     bool found = false;

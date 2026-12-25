@@ -2,6 +2,7 @@
 #include "core/fd_watch.h"
 #include "core/poll_loop.h"
 #include "dbus/dbus.h"
+#include "dbus/screencast.h"
 #include "pipewire/pipewire.h"
 #include "andromeda/ipc.h"
 #include "wayland/wayland.h"
@@ -15,8 +16,16 @@
 #include <sys/signalfd.h>
 #include <unistd.h>
 
-int main() {
+int main(int argc, char** argv) {
   try {
+    for (int i = 1; i < argc; i += 2) {
+      if (std::strcmp(argv[i], "--trust-shell") != 0 || i + 1 == argc) {
+        std::fprintf(stderr, "usage: %s [--trust-shell PATH]...\n", argv[0]);
+        return 2;
+      }
+      xdpu::trustShell(argv[i + 1]);
+    }
+
     // Library worker threads must inherit the termination signal mask.
     sigset_t mask;
     sigemptyset(&mask);

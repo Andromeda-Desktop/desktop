@@ -1,0 +1,42 @@
+# The speech models andromeda-speech offers, installed as /usr/share/andromeda/speech/models.toml. The package's
+# signature covers this list, and every download must match its size and sha256.
+
+[[model]]
+name = "en-ljspeech"
+kind = "voice"
+language = "en"
+title = "English (US)"
+licence = "Public domain"
+author = "Bryce Beattie; recordings by Linda Johnson and Keith Ito"
+
+[[model.file]]
+file = "model.onnx"
+size = 63531550
+sha256 = "0c78406bf8ed8a415b29956e5ebc0f37c7c33fa61922364c7ced94a8154afd55"
+url = "https://github.com/Andromeda-Desktop/desktop/releases/download/speech-models-v1/voice-en-ljspeech.onnx"
+
+[[model.file]]
+file = "config.json"
+size = 4972
+sha256 = "141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860"
+url = "https://github.com/Andromeda-Desktop/desktop/releases/download/speech-models-v1/voice-en-ljspeech.json"
+
+[[model]]
+name = "en-fastconformer"
+kind = "listen"
+language = "en"
+title = "English"
+licence = "CC BY 4.0"
+author = "NVIDIA (FastConformer), adapted by Andromeda"
+
+[[model.file]]
+file = "model.onnx"
+size = 132782020
+sha256 = "af5dbc72dd381a50f3754151f33b32417f7d7e73ece54e2f95eeb39eda58b0ef"
+url = "https://github.com/Andromeda-Desktop/desktop/releases/download/speech-models-v1/listen-en-fastconformer-480.onnx"
+
+[[model.file]]
+file = "tokens.txt"
+size = 11896
+sha256 = "618dc110fc2213886b52e063ff42329bbdf37a266ca7705184090fa5f39f3131"
+url = "https://github.com/Andromeda-Desktop/desktop/releases/download/speech-models-v1/listen-en-fastconformer-480-tokens.txt"

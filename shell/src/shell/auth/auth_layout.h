@@ -54,6 +54,8 @@ struct AuthPlacementInput {
   bool reasonCard = false;
   // A ringing phone call: its card (block height at scale 1, gap included) replaces the reason card above the account.
   float callBlock = 0.0F;
+  // Top edge of the open on-screen keyboard; 0 = closed. Everything but the chrome stays above it.
+  float keyboardTop = 0.0F;
 };
 
 struct AuthPlacement {

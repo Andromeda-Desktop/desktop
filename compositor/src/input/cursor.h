@@ -174,6 +174,8 @@ namespace andromeda {
     // Re-sends the pointer to the cursor effect after outputs were added, moved or removed. wlr_cursor must have
     // clamped the pointer onto the new layout first.
     void handleOutputLayoutChange();
+    // A client holds the pointer still and reads raw motion.
+    [[nodiscard]] bool pointerLocked() const;
     [[nodiscard]] wlr_xcursor_manager* xcursorManager() const { return m_xcursorManager; }
     [[nodiscard]] bool isPassthrough() const;
     [[nodiscard]] bool canCaptureInput() const;
@@ -344,6 +346,12 @@ namespace andromeda {
     bool scrollTabBar(const wlr_pointer_axis_event* event, int orientation);
     void handleFrame();
     void handleConstraintDestroy();
+    // Hover to click counts a rest after the user's own moves only. `absolute`: the device points at the screen.
+    void hoverMoved(bool absolute = false);
+    void hoverWarped();
+    // The content under a touch: the magnifier shows it elsewhere than it lies.
+    void touchPoint(wlr_input_device& device, double x, double y, double* lx, double* ly) const;
+    void hoverPointerLock();
     void handleTouchDown(void* data);
     void handleTouchUp(void* data);
     void handleTouchMotion(void* data);
@@ -358,6 +366,11 @@ namespace andromeda {
     void processMotion(uint32_t timeMsec, double oldX, double oldY, bool allowFocusChange = true);
     void processButton(uint32_t timeMsec, uint32_t button, wl_pointer_button_state state);
     void dispatchButton(uint32_t timeMsec, uint32_t button, wl_pointer_button_state state);
+    // The press of the left button or the pen tip that a client got, followed for the tap in a text field.
+    void beginTapPress(wlr_surface* surface, bool pen);
+    void followTapPress();
+    // `lifted`: the client got the release.
+    void endTapPress(bool lifted);
     void updatePointerOutput(bool allowFocusChange = true);
     View* hoverFocus(
         View* view, wlr_surface** surface, double* sx, double* sy, LayerSurface** layer, double oldX, double oldY
@@ -638,6 +651,10 @@ namespace andromeda {
     bool m_cursorHidden = false;
     // Set while processButton handles a button from a touchpad.
     bool m_buttonFromTouchpad = false;
+    // Set while processButton handles the left button a pen tip stands in for.
+    bool m_buttonFromPen = false;
+    // The TextFieldTap id of the press under way; empty when the shell asked for no such tap.
+    std::optional<int32_t> m_tapPress;
     bool m_launchBusy = false;
     std::string m_compositorCursorName;
     // What the focused client last asked the cursor to be, replayed when a

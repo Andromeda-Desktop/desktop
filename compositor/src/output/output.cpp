@@ -10,6 +10,7 @@
 #include "core/scanout_keeper.h"
 #include "core/tracy.h"
 #include "input/cursor.h"
+#include "input/keyboard_lift.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "lock/session_lock.h"
@@ -20,11 +21,13 @@
 #include "output/hdr_format.h"
 #include "output/hdr_metadata.h"
 #include "output/identity.h"
+#include "output/magnifier.h"
 #include "output/mirror.h"
 #include "output/zoom.h"
 #include "output/mode_selection.h"
 #include "qos/holds.h"
 #include "output/rendered_state_commit.h"
+#include "output/screen_freeze.h"
 #include "output/sdr_format.h"
 #include "overview/overview.h"
 #include "scene/config_banner.h"
@@ -40,6 +43,7 @@
 #include "server/greeter_mode.h"
 #include "server/ipc.h"
 #include "server/server.h"
+#include "server/still_capture.h"
 #include "view/snap_flyout.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -230,6 +234,7 @@ namespace andromeda {
       kLog.error("output '{}': failed to create scene output", m_output->name);
       std::abort();
     }
+    m_freeze = std::make_unique<ScreenFreeze>(*m_server, *this);
     m_foreignPlanes = foreignPlanes(m_output);
     if (wlr_output_is_drm(m_output)) {
       kLog.info("output '{}': {} planes left by the previous master", m_output->name, m_foreignPlanes.size());
@@ -445,6 +450,12 @@ namespace andromeda {
     return area;
   }
 
+  wlr_box Output::floatingArea() const {
+    wlr_box area = usableArea();
+    area.height += m_keyboardZone;
+    return area;
+  }
+
   HdrMode Output::hdrMode() const {
     const OutputRule* rule = findOutputRule(config(), identity());
     return rule != nullptr ? rule->hdr : HdrMode::Off;
@@ -633,7 +644,8 @@ namespace andromeda {
 
   void Output::applyDirectScanoutConfig() {
     // Zoom, a mirror and the theme fade read the frame back, so everything on screen has to be composited into it.
-    const bool frameRead = m_zoom.magnifies() || m_mirrorTargets > 0 || themeCapturing();
+    const bool frameRead = m_zoom.magnifies() || m_mirrorTargets > 0
+        || (m_freeze != nullptr && freezeReadsFrame(m_freeze->phase()));
     wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, !frameRead && configuredDirectScanoutEnabled());
     const OutputRule* rule = findOutputRule(config(), identity());
     wlr_scene_output_set_overlay_planes_enabled(m_sceneOutput, rule == nullptr || rule->overlayPlanes);
@@ -1264,11 +1276,13 @@ namespace andromeda {
     sceneOptions.capture_sdr = targetHdr && captureLocks > 0;
     sceneOptions.effect_capture_pending = effectCapturePending(captureLocks);
     m_effectCaptureBuilt = sceneOptions.effect_capture_pending;
+    sceneOptions.hide_capture_excluded = prepareCaptureExclusion();
 
     // The commit waits for the draw in completeConfiguredSubmit, so main never waits for the GPU.
     fx_renderer_defer_submits(m_server->renderer(), true);
     const bool built = wlr_scene_output_build_state(m_sceneOutput, &state, &sceneOptions);
     fx_renderer_defer_submits(m_server->renderer(), false);
+    noteCaptureExclusion(sceneOptions.hide_capture_excluded);
     if (!built || (state.committed & WLR_OUTPUT_STATE_BUFFER) == 0 || state.buffer == nullptr) {
       if (built) {
         kLog.error("output '{}': configured scene state has no buffer", m_output->name);
@@ -1877,56 +1891,6 @@ namespace andromeda {
     wlr_surface_set_preferred_buffer_scale(surface, static_cast<int32_t>(std::ceil(self->m_output->scale)));
   }
 
-  void Output::setZoom(double factor) {
-    constexpr double kMaxZoom = 16.0;
-    factor = std::clamp(factor, 1.0, kMaxZoom);
-    if (factor == m_zoom.target() || m_output->transform != WL_OUTPUT_TRANSFORM_NORMAL) {
-      return;
-    }
-    m_zoom.to(factor);
-    showZoom();
-  }
-
-  void Output::showZoom() {
-    const bool magnified = m_zoom.magnifies();
-    if (magnified != std::exchange(m_magnified, magnified)) {
-      // The cursor is drawn into the frame so it is magnified with everything under it.
-      wlr_output_lock_software_cursors(m_output, magnified);
-      applyDirectScanoutConfig();
-      if (!magnified && m_zoomSwapchain != nullptr) {
-        wlr_swapchain_destroy(std::exchange(m_zoomSwapchain, nullptr));
-      }
-    }
-    wlr_damage_ring_add_whole(&m_sceneOutput->damage_ring);
-    wlr_output_schedule_frame(m_output);
-  }
-
-  wlr_fbox Output::zoomView() const {
-    const wlr_box box = layoutBox();
-    const wlr_cursor* cursor = m_server->cursor()->wlr();
-    return zoomBox(cursor->x - box.x, cursor->y - box.y, box.width, box.height, m_zoom.shown());
-  }
-
-  std::optional<wlr_fbox> Output::applyZoom(wlr_output_state& state) {
-    if (m_output->swapchain == nullptr) {
-      return std::nullopt;
-    }
-    const int width = m_output->swapchain->width;
-    const int height = m_output->swapchain->height;
-    if (m_zoomSwapchain != nullptr && (m_zoomSwapchain->width != width || m_zoomSwapchain->height != height)) {
-      wlr_swapchain_destroy(std::exchange(m_zoomSwapchain, nullptr));
-    }
-    if (m_zoomSwapchain == nullptr) {
-      m_zoomSwapchain = wlr_swapchain_create(m_output->allocator, width, height, &m_output->swapchain->format);
-    }
-    const wlr_fbox view = zoomView();
-    if (m_zoomSwapchain == nullptr || !renderZoom(m_server->renderer(), m_zoomSwapchain, state, view, m_output->scale)) {
-      kLog.warn("{}: the magnified frame could not be drawn; showing it unmagnified", m_output->name);
-      return std::nullopt;
-    }
-    return view;
-  }
-
   // One line per rendered frame: monotonic ns at build, output name, CPU build ns, GPU render ns, then effect work
   // (fx_frame_stats): blurs blur_px lens lens_px backdrop_rebuilds backdrop_px fp16_passes, cpu and GPU-exec ns, rects
   // rect_px, then the damage: pixel count, x y width height of its extents; then the last presentation before the
@@ -2038,13 +2002,7 @@ namespace andromeda {
   }
 
   Output::~Output() {
-    if (m_themeTimer != nullptr) {
-      wl_event_source_remove(m_themeTimer);
-    }
-    if (m_themeCross == ThemeCross::Capturing && m_server->desktopShell() != nullptr) {
-      m_themeCross = ThemeCross::Idle;
-      m_server->desktopShell()->outputFrozen();
-    }
+    m_freeze->abandon();
     fx_renderer_cancel_kick(m_server->renderer(), onConfiguredRenderReady, this);
     if (m_frameState == FrameState::WaitingContext) {
       fx_renderer_cancel_kick(m_server->renderer(), onRendererHome, this);
@@ -2068,9 +2026,6 @@ namespace andromeda {
     }
     if (m_blackFrame != nullptr) {
       wlr_buffer_unlock(m_blackFrame);
-    }
-    if (m_zoomSwapchain != nullptr) {
-      wlr_swapchain_destroy(m_zoomSwapchain);
     }
     if (m_mirrorSource != nullptr) {
       m_mirrorSource->detachMirrorTarget();
@@ -2183,7 +2138,13 @@ namespace andromeda {
         if (exclusive && layerSurface->statusSurface() != status) {
           continue;
         }
+        const wlr_box before = *usableArea;
         wlr_scene_layer_surface_v1_configure(layerSurface->scene(), fullArea, usableArea);
+        // A zone at the bottom edge leaves the area's top where it was.
+        const KeyboardLift* keyboard = m_server->keyboardLift();
+        if (keyboard != nullptr && surface->surface == keyboard->surface() && usableArea->y == before.y) {
+          m_keyboardZone += before.height - usableArea->height;
+        }
       }
     }
   }
@@ -2213,11 +2174,17 @@ namespace andromeda {
         ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM,
         ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND,
     };
+    m_keyboardZone = 0;
     for (uint32_t layer : kExclusiveOrder) {
       arrangeLayer(m_layerTrees[layer], &layerArea, &usableArea, true);
     }
     for (uint32_t layer : kExclusiveOrder) {
       arrangeLayer(m_layerTrees[layer], &layerArea, &usableArea, false);
+    }
+    // A still's overlays are lifted out of the layer trees.
+    if (wlr_scene_tree* lifted = m_freeze != nullptr ? m_freeze->overlayTree() : nullptr; lifted != nullptr) {
+      arrangeLayer(lifted, &layerArea, &usableArea, true);
+      arrangeLayer(lifted, &layerArea, &usableArea, false);
     }
     updateOptimizedBlur(outputArea);
 
@@ -2268,14 +2235,19 @@ namespace andromeda {
     if (layoutUsableArea.x != arranged.x
         || layoutUsableArea.y != arranged.y
         || layoutUsableArea.width != arranged.width
-        || layoutUsableArea.height != arranged.height) {
+        || layoutUsableArea.height != arranged.height
+        || m_keyboardZone != m_arrangedKeyboardZone) {
       m_arrangedUsableArea = layoutUsableArea;
+      m_arrangedKeyboardZone = m_keyboardZone;
       kLog.debug(
           "{} usable={}x{}+{}+{}", m_output->name, layoutUsableArea.width, layoutUsableArea.height, layoutUsableArea.x,
           layoutUsableArea.y
       );
       if (m_workspaceGroup != nullptr && m_workspaceGroup->active() != nullptr) {
         m_workspaceGroup->active()->markArrange(false);
+      }
+      if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+        scratchpad->refitMaximized();
       }
     }
   }
@@ -2376,38 +2348,7 @@ namespace andromeda {
     }
   }
 
-  void Output::setThemeCross(ThemeCross next) {
-    using enum ThemeCross;
-    const ThemeCross from = m_themeCross;
-    const bool valid = (from == Idle && next == Capturing) || (from == Capturing && next != Capturing)
-        || (from == Held && next == Fading) || (from == Fading && (next == Idle || next == Capturing));
-    if (!valid) {
-      kLog.error("output '{}': theme cross {} -> {} rejected", m_output->name, static_cast<int>(from), static_cast<int>(next));
-      return;
-    }
-    m_themeCross = next;
-    applyDirectScanoutConfig();
-    if (next == Idle) {
-      m_themeFrame.reset();
-    }
-    if (m_themeTimer == nullptr) {
-      m_themeTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onThemeTimer, this);
-    }
-    // Capturing waits at most 200 ms for a commit (an output that stops presenting must not block the shell).
-    wl_event_source_timer_update(m_themeTimer, next == Held ? 1000 : next == Capturing ? 200 : 0);
-    if (next == Fading) {
-      m_themeFrame->release(config().appearance.reduceMotion);
-      m_themeStepMs.reset();
-    }
-    if (next != Idle) {
-      wlr_output_schedule_frame(m_output);
-    }
-    if (from == Capturing && m_server->desktopShell() != nullptr) {
-      m_server->desktopShell()->outputFrozen();
-    }
-  }
-
-  bool Output::themeCapturing() const noexcept { return m_themeCross == ThemeCross::Capturing; }
+  bool Output::themeCapturing() const noexcept { return themeFreezeUnanswered(m_freeze->phase()); }
 
   void Output::onThemeFreeze(uint32_t serial) {
     // A mirror shows its source's committed frame, held frame included. An HDR frame is PQ-encoded, and the scene
@@ -2415,79 +2356,10 @@ namespace andromeda {
     if (!m_output->enabled || m_mirrorSource != nullptr || hdrActive()) {
       return;
     }
-    m_themeSerial = serial;
-    // A held frame is still what the screen shows, so a newer switch keeps it. A fading one is only part of the
-    // picture, so the screen is copied again.
-    if (m_themeCross == ThemeCross::Held) {
-      wl_event_source_timer_update(m_themeTimer, 1000);
-      return;
-    }
-    if (m_themeCross != ThemeCross::Capturing) {
-      setThemeCross(ThemeCross::Capturing);
-    }
+    m_freeze->themeFreeze(serial);
   }
 
-  void Output::onThemeThaw(uint32_t serial) {
-    if (m_themeCross == ThemeCross::Held && serial == m_themeSerial) {
-      setThemeCross(ThemeCross::Fading);
-    }
-  }
-
-  void Output::captureThemeFrame(wlr_buffer* frame) {
-    if (m_themeCross != ThemeCross::Capturing) {
-      return;
-    }
-    std::unique_ptr<HeldFrame> copy =
-        HeldFrame::copy(m_output, m_server->renderer(), frame, m_server->heldFrameTree());
-    if (copy == nullptr) {
-      kLog.warn("output '{}': theme frame copy failed; switching without a new fade", m_output->name);
-      endThemeCapture();
-      return;
-    }
-    m_themeFrame = std::move(copy);
-    int width = 0;
-    int height = 0;
-    wlr_output_effective_resolution(m_output, &width, &height);
-    m_themeFrame->setBox(m_sceneOutput->x, m_sceneOutput->y, width, height);
-    wlr_scene_node_raise_to_top(&m_server->heldFrameTree()->node);
-    m_server->raiseScreenCorners();
-    setThemeCross(ThemeCross::Held);
-  }
-
-  int Output::onThemeTimer(void* data) {
-    auto* self = static_cast<Output*>(data);
-    if (self->m_themeCross == ThemeCross::Held) {
-      self->setThemeCross(ThemeCross::Fading);
-    } else if (self->m_themeCross == ThemeCross::Capturing) {
-      kLog.warn("output '{}': no frame within 200 ms of a theme freeze; switching without a new fade", self->m_output->name);
-      self->endThemeCapture();
-    }
-    return 0;
-  }
-
-  void Output::endThemeCapture() {
-    setThemeCross(m_themeFrame != nullptr ? ThemeCross::Fading : ThemeCross::Idle);
-  }
-
-  namespace {
-    // Seconds a cross moves on at `nowMsec`: one refresh on its first step, and a stall as one long frame.
-    double crossStep(std::optional<double>& last, double nowMsec) {
-      const double step = last ? AnimatedValue::clockStep(nowMsec - *last) : AnimatedValue::firstStep();
-      last = nowMsec;
-      return step / 1000.0;
-    }
-  } // namespace
-
-  void Output::stepThemeFrame(double nowMsec) {
-    if (m_themeCross != ThemeCross::Fading) {
-      return;
-    }
-    if (m_themeFrame->step(crossStep(m_themeStepMs, nowMsec))) {
-      wlr_output_schedule_frame(m_output);
-    } else {
-      setThemeCross(ThemeCross::Idle);
-    }
-  }
+  void Output::onThemeThaw(uint32_t serial) { m_freeze->themeThaw(serial); }
 
   void Output::stepHeldFrame(double nowMsec) {
     if (m_heldFramePhase != HeldFramePhase::Crossing) {
@@ -2614,7 +2486,7 @@ namespace andromeda {
     return wlr_buffer_lock(m_blackFrame);
   }
 
-  Output::CaptureRedaction::CaptureRedaction(Output& output, const wlr_output_state& state, std::optional<wlr_fbox> zoom)
+  Output::CaptureRedaction::CaptureRedaction(Output& output, const wlr_output_state& state, const ZoomFrame* zoom)
       : m_output(output), m_zoom(zoom) {
     if ((state.committed & WLR_OUTPUT_STATE_BUFFER) == 0 || state.buffer == nullptr) {
       return;
@@ -2668,7 +2540,7 @@ namespace andromeda {
   }
 
   Output::SceneCommit::SceneCommit(
-      Output& output, const wlr_output_state& state, bool grouped, std::optional<wlr_fbox> zoom
+      Output& output, const wlr_output_state& state, bool grouped, const ZoomFrame* zoom
   )
       : m_output(output), m_redaction(output, state, zoom), m_grouped(grouped) {
     if ((state.committed & WLR_OUTPUT_STATE_BUFFER) == 0 || state.buffer == nullptr) {
@@ -2701,7 +2573,7 @@ namespace andromeda {
     self->m_commit.disconnect();
   }
 
-  std::vector<wlr_box> Output::secureFrameBoxes(const DskSurfaceManager& dsk, const std::optional<wlr_fbox>& zoom) const {
+  std::vector<wlr_box> Output::secureFrameBoxes(const DskSurfaceManager& dsk, const ZoomFrame* zoom) const {
     struct Collect {
       const DskSurfaceManager* dsk;
       int x;
@@ -2738,22 +2610,28 @@ namespace andromeda {
     std::vector<wlr_box> pixels;
     pixels.reserve(collect.boxes.size());
     for (const wlr_box& box : collect.boxes) {
-      pixels.push_back(framePixels(box, zoom));
+      // A lens leaves the rest of the frame as it is.
+      if (zoom == nullptr || zoom->lens) {
+        pixels.push_back(framePixels(box, nullptr));
+      }
+      if (zoom != nullptr) {
+        pixels.push_back(framePixels(box, &zoom->placement));
+      }
     }
     return pixels;
   }
 
-  wlr_box Output::framePixels(const wlr_box& box, const std::optional<wlr_fbox>& zoom) const {
+  wlr_box Output::framePixels(const wlr_box& box, const ZoomPlacement* view) const {
     int transformedWidth = 0;
     int transformedHeight = 0;
     wlr_output_transformed_resolution(m_output, &transformedWidth, &transformedHeight);
     const double scale = m_output->scale;
-    // The magnifier draws its view over the whole frame, `magnify` times larger, with bilinear filtering: a pixel up
+    // The magnifier draws its source `magnify` times larger into its destination, with bilinear filtering: a pixel up
     // to `magnify` past a box edge still blends the box's content.
-    const double magnify = zoom ? layoutBox().width / zoom->width : 1.0;
-    const int pad = zoom ? static_cast<int>(std::ceil(magnify)) : 0;
-    const double x = zoom ? (box.x - zoom->x) * magnify : box.x;
-    const double y = zoom ? (box.y - zoom->y) * magnify : box.y;
+    const double magnify = view != nullptr ? view->dest.width / view->source.width : 1.0;
+    const int pad = view != nullptr ? static_cast<int>(std::ceil(magnify)) : 0;
+    const double x = view != nullptr ? view->dest.x + ((box.x - view->source.x) * magnify) : box.x;
+    const double y = view != nullptr ? view->dest.y + ((box.y - view->source.y) * magnify) : box.y;
     const int x0 = static_cast<int>(std::floor(x * scale)) - pad;
     const int y0 = static_cast<int>(std::floor(y * scale)) - pad;
     const wlr_box scaled{
@@ -2777,12 +2655,14 @@ namespace andromeda {
     if (!fx_renderer_context_home(m_server->renderer())) {
       return FrameSample::Busy;
     }
-    wlr_texture* texture = wlr_texture_from_buffer(m_server->renderer(), m_lastFrame);
+    wlr_texture* texture = fx_texture_from_buffer_as_shown(m_server->renderer(), m_lastFrame);
     if (texture == nullptr) {
       return FrameSample::None;
     }
-    const wlr_box pixels =
-        framePixels({box.x - m_sceneOutput->x, box.y - m_sceneOutput->y, box.width, box.height}, m_lastFrameZoom);
+    const wlr_box pixels = framePixels(
+        {box.x - m_sceneOutput->x, box.y - m_sceneOutput->y, box.width, box.height},
+        m_lastFrameView ? &*m_lastFrameView : nullptr
+    );
     const bool started = fx_backdrop_probe_sample(probe, texture, &pixels);
     wlr_texture_destroy(texture);
     return started ? FrameSample::Started : FrameSample::None;
@@ -2801,9 +2681,8 @@ namespace andromeda {
     return m_redactSwapchain != nullptr ? wlr_swapchain_acquire(m_redactSwapchain) : nullptr;
   }
 
-  wlr_buffer* Output::redactFrame(wlr_buffer* frame, const std::vector<wlr_box>& boxes) {
-    wlr_buffer* copy = acquireRedactBuffer(frame->width, frame->height);
-    wlr_texture* texture = copy != nullptr ? wlr_texture_from_buffer(m_server->renderer(), frame) : nullptr;
+  bool Output::paintRedacted(wlr_buffer* frame, wlr_buffer* copy, const std::vector<wlr_box>& boxes) const {
+    wlr_texture* texture = wlr_texture_from_buffer(m_server->renderer(), frame);
     wlr_render_pass* pass =
         texture != nullptr ? wlr_renderer_begin_buffer_pass(m_server->renderer(), copy, nullptr) : nullptr;
     bool ok = pass != nullptr;
@@ -2825,7 +2704,12 @@ namespace andromeda {
     if (texture != nullptr) {
       wlr_texture_destroy(texture);
     }
-    if (ok) {
+    return ok;
+  }
+
+  wlr_buffer* Output::redactFrame(wlr_buffer* frame, const std::vector<wlr_box>& boxes) {
+    wlr_buffer* copy = acquireRedactBuffer(frame->width, frame->height);
+    if (copy != nullptr && paintRedacted(frame, copy, boxes)) {
       return copy;
     }
     kLog.error("output '{}': failed to redact a secure surface from a capture; the capture gets black", m_output->name);
@@ -2835,7 +2719,32 @@ namespace andromeda {
     return lockedBlackBuffer(frame->width, frame->height);
   }
 
-  wlr_buffer* Output::redactedCaptureFrame(wlr_buffer* frame, const std::optional<wlr_fbox>& zoom) {
+  bool Output::captureExclusionWanted() const {
+    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    // A locked session's captures are black anyway.
+    if (dsk == nullptr || dsk->captureExcluded().empty() || m_server->sessionLocked()) {
+      return false;
+    }
+    return m_server->outputCaptureListening(m_output)
+        || std::ranges::any_of(m_server->outputs(), [this](const auto& output) {
+             return output->m_mirrorSource == this && m_server->outputCaptureListening(output->m_output);
+           });
+  }
+
+  bool Output::prepareCaptureExclusion() {
+    const bool wanted = captureExclusionWanted();
+    if (wanted) {
+      // A surface may have got its scene tree since it asked.
+      m_server->syncCaptureExclusion();
+    }
+    return wanted;
+  }
+
+  void Output::noteCaptureExclusion(bool asked) {
+    m_exclusion = asked ? std::optional(wlr_scene_output_capture_exclusion(m_sceneOutput)) : std::nullopt;
+  }
+
+  wlr_buffer* Output::redactedCaptureFrame(wlr_buffer* frame, const ZoomFrame* zoom) {
     if (!m_server->outputCaptureListening(m_output)) {
       return nullptr;
     }
@@ -2843,37 +2752,57 @@ namespace andromeda {
     if (m_server->sessionLocked()) {
       return lockedBlackBuffer(frame->width, frame->height);
     }
+    // Captures show the screen unmagnified.
+    wlr_buffer* plain = zoom != nullptr ? zoom->plain.get() : nullptr;
+    const auto unredacted = [plain] { return plain != nullptr ? wlr_buffer_lock(plain) : nullptr; };
     const DskSurfaceManager* dsk = m_server->dskSurfaces();
-    if (dsk == nullptr || !dsk->anySecure()) {
-      return nullptr;
+    if (dsk == nullptr) {
+      return unredacted();
+    }
+    const bool secureShown = dsk->anySecure();
+    // Surfaces left out of captures show in no mirror's capture either, so ask about the screen that is shown.
+    const Output& shown = m_mirrorSource != nullptr ? *m_mirrorSource : *this;
+    const bool excluding = shown.captureExclusionWanted();
+    if (!secureShown && !excluding) {
+      return unredacted();
     }
     if (m_mirrorSource == nullptr) {
-      const std::vector<wlr_box> boxes = secureFrameBoxes(*dsk, zoom);
-      return boxes.empty() ? nullptr : redactFrame(frame, boxes);
+      if (excluding && m_exclusion.value_or(WLR_SCENE_CAPTURE_EXCLUSION_FAILED) == WLR_SCENE_CAPTURE_EXCLUSION_FAILED) {
+        return lockedBlackBuffer(frame->width, frame->height);
+      }
+      const std::vector<wlr_box> boxes = secureShown ? secureFrameBoxes(*dsk, nullptr) : std::vector<wlr_box>{};
+      // The renderer reads a frame's capture copy for every other capture; an exported buffer needs it drawn.
+      const bool drawCopy = excluding && m_exclusion == WLR_SCENE_CAPTURE_EXCLUSION_HIDDEN
+          && m_server->outputExportPending(m_output);
+      return boxes.empty() && !drawCopy ? unredacted() : redactFrame(plain != nullptr ? plain : frame, boxes);
     }
     Output& source = *m_mirrorSource;
     if (source.m_lastFrame == nullptr) {
-      return nullptr;
+      return excluding ? lockedBlackBuffer(frame->width, frame->height) : nullptr;
     }
-    if (!source.m_lastFrameSecure) {
-      // The source frame came before this capture listened, so nobody measured its secure boxes: redraw the source.
+    if ((secureShown && !source.m_lastFrameSecure) || (excluding && !source.m_lastFrameExclusion)) {
+      // The source frame came before this capture listened, so it was not prepared for one: redraw the source.
       source.scheduleFullFrame();
       return lockedBlackBuffer(frame->width, frame->height);
     }
-    if (source.m_lastFrameSecure->empty()) {
+    if (excluding && source.m_lastFrameExclusion == WLR_SCENE_CAPTURE_EXCLUSION_FAILED) {
+      return lockedBlackBuffer(frame->width, frame->height);
+    }
+    const std::vector<wlr_box> boxes = secureShown ? *source.m_lastFrameSecure : std::vector<wlr_box>{};
+    // Without secure boxes the mirror's own frame will do, unless the source's captures read something else.
+    if (boxes.empty() && !fx_buffer_has_capture_copy(m_server->renderer(), source.m_lastFrame)) {
       return nullptr;
     }
     // Draw the redacted source frame the way the mirror drew the real one.
-    wlr_buffer* redactedSource = source.redactFrame(source.m_lastFrame, *source.m_lastFrameSecure);
+    wlr_buffer* redactedSource =
+        boxes.empty() ? wlr_buffer_lock(source.m_lastFrame) : source.redactFrame(source.m_lastFrame, boxes);
     wlr_buffer* copy = acquireRedactBuffer(frame->width, frame->height);
     wlr_render_pass* pass =
         copy != nullptr ? wlr_renderer_begin_buffer_pass(m_server->renderer(), copy, nullptr) : nullptr;
     bool ok = pass != nullptr;
     if (ok) {
-      wlr_texture* texture = drawMirrorFrame(
-          pass, m_server->renderer(), redactedSource, source.m_output->transform, frame->width, frame->height,
-          m_output->transform
-      );
+      wlr_texture* texture = wlr_texture_from_buffer(m_server->renderer(), redactedSource);
+      drawMirrorFrame(pass, texture, source.m_output->transform, frame->width, frame->height, m_output->transform);
       ok = wlr_render_pass_submit(pass);
       if (texture != nullptr) {
         wlr_texture_destroy(texture);
@@ -3197,7 +3126,7 @@ namespace andromeda {
     AnimatedValue::setFirstStep(clockFrozen ? 0.0 : firstFrameStepMs(m_refreshNs, m_output->refresh));
     const double sampleMsec = m_server->animationFrameClockMsec(static_cast<double>(sampleNs) / 1e6);
     stepHeldFrame(sampleMsec);
-    stepThemeFrame(sampleMsec);
+    m_freeze->stepTheme(sampleMsec);
     m_server->tickAnimations(sampleMsec);
     if (Overview* overview = m_server->overview()) {
       overview->drawDeckFrame(this);
@@ -3385,6 +3314,7 @@ namespace andromeda {
       sceneOptions.capture_sdr = hdrActive() && captureLocks > 0;
       sceneOptions.effect_capture_pending = effectCapturePending(captureLocks);
       m_effectCaptureBuilt = sceneOptions.effect_capture_pending;
+      sceneOptions.hide_capture_excluded = prepareCaptureExclusion();
       sceneOptions.require_animation_success = m_workspaceGroup != nullptr && m_workspaceGroup->revealActive();
       sceneOptions.animation_render_locks = m_animationRenderLocked ? 1 : 0;
       if (sceneOptions.require_animation_success) {
@@ -3401,16 +3331,26 @@ namespace andromeda {
       // request runs until this handler returns, so the call at the bottom then finds no new callbacks.
       wlr_scene_output_send_frame_done(m_sceneOutput, &now);
       bool& built = frame.built;
+      frame.showsStill = stillPhase(m_freeze->phase()) && !stillCapturingPhase(m_freeze->phase());
+      // Before the deferral: the still's window and pointer pictures draw now.
+      if (stillCapturingPhase(m_freeze->phase())) {
+        frame.still = m_server->stillCapture()->prepare(*this);
+        if (frame.still != nullptr) {
+          sceneOptions.still = frame.still->frame.get();
+          sceneOptions.still_written = &frame.still->written;
+        }
+      }
       {
         ANDROMEDA_ZONE("Output::buildState");
         m_stallProbe.mark(StallProbe::Mark::BuildStart);
         fx_renderer_defer_submits(m_server->renderer(), true);
         built = wlr_scene_output_build_state(m_sceneOutput, &state, &sceneOptions);
         // Inside the deferral: its submit queues behind the scene's, so main never waits for the frame's flush.
-        if (built && m_zoom.shown() > 1.0) {
-          frame.zoom = applyZoom(state);
+        if (built) {
+          frame.zoom = m_zoom.draw(state);
         }
         fx_renderer_defer_submits(m_server->renderer(), false);
+        noteCaptureExclusion(sceneOptions.hide_capture_excluded);
         m_stallProbe.mark(StallProbe::Mark::BuildEnd);
       }
       if (built && m_frameTimers != nullptr) {
@@ -3512,13 +3452,14 @@ namespace andromeda {
     const bool effectsEligible = frame.effectsEligible;
     const bool animationsActive = frame.animationsActive;
     const bool gammaPending = frame.gammaPending;
-    const std::optional<wlr_fbox>& zoom = frame.zoom;
+    const ZoomFrame* zoom = frame.zoom ? &*frame.zoom : nullptr;
     bool& commitFailed = frame.commitFailed;
     bool& busyRetry = frame.busyRetry;
     if (frame.rendered) {
       wlr_output_state& state = frame.state;
       // A capture that began while the frame was drawn would copy effects it must not show: draw the frame again.
-      if (!m_effectCaptureBuilt && effectCapturePending(captureRenderLocks(externalRenderLocks()))) {
+      if ((!m_effectCaptureBuilt && effectCapturePending(captureRenderLocks(externalRenderLocks())))
+          || (!m_exclusion && captureExclusionWanted())) {
         submitted = false;
         busyRetry = true;
       }
@@ -3613,7 +3554,13 @@ namespace andromeda {
         }
         if (commitOk && hasBuffer) {
           noteFrame(state.buffer, zoom);
-          captureThemeFrame(state.buffer);
+          if (!frame.showsStill) {
+            // The theme fade draws its picture into the scene, so a magnified one would be magnified twice.
+            m_freeze->frameCommitted(zoom != nullptr ? zoom->plain.get() : state.buffer);
+          }
+          if (frame.still != nullptr && frame.still->written) {
+            m_server->stillCapture()->taken(*this, std::move(frame.still));
+          }
           m_lastCommitTearing = commitTearing;
           m_trackingPresentation = true;
           m_trackedPresentationCommitSeq = m_output->commit_seq;
@@ -3865,6 +3812,7 @@ namespace andromeda {
     if (DesktopOutputManager* manager = m_server->desktopOutputManager()) {
       manager->broadcast(*this);
     }
+    m_server->magnifier().outputsChanged();
   }
 
   void Output::dropMirrorSource() {
@@ -3901,6 +3849,11 @@ namespace andromeda {
     }
     self->m_lastCommit = std::chrono::steady_clock::now();
     self->armFadeBuffers();
+    constexpr uint32_t kGeometry = WLR_OUTPUT_STATE_ENABLED | WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_SCALE
+        | WLR_OUTPUT_STATE_TRANSFORM;
+    if ((state.committed & kGeometry) != 0 && self->m_server->stillCapture() != nullptr) {
+      self->m_server->stillCapture()->outputsChanged();
+    }
   }
 
   void Output::armFadeBuffers() {
@@ -3950,9 +3903,10 @@ namespace andromeda {
       wlr_buffer_unlock(frame);
     }
     m_lastFrameSecure.reset();
+    m_lastFrameExclusion.reset();
   }
 
-  void Output::noteFrame(wlr_buffer* frame, const std::optional<wlr_fbox>& zoom) {
+  void Output::noteFrame(wlr_buffer* frame, const ZoomFrame* zoom) {
     const bool held = m_mirrorTargets > 0;
     if (held) {
       wlr_buffer_lock(frame);
@@ -3968,7 +3922,13 @@ namespace andromeda {
         wlr_buffer_unlock(frame);
       }
     }
-    m_lastFrameZoom = zoom;
+    m_lastFrameView = zoom != nullptr && !zoom->lens ? std::optional(zoom->placement) : std::nullopt;
+    m_lastFrameExclusion = m_exclusion;
+    // A magnified frame whose capture copy could not be carried over shows the excluded surfaces to whoever reads it.
+    if (m_exclusion == WLR_SCENE_CAPTURE_EXCLUSION_HIDDEN
+        && !fx_buffer_has_capture_copy(m_server->renderer(), frame)) {
+      m_lastFrameExclusion = WLR_SCENE_CAPTURE_EXCLUSION_FAILED;
+    }
     bool captured = false;
     for (const auto& output : m_server->outputs()) {
       if (output->m_mirrorSource == this) {

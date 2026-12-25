@@ -1458,5 +1458,6 @@ void Bar::prepareFrame(BarInstance& instance, bool needsUpdate, bool needsLayout
   }
   applyBarCompositorBlur(instance);
   syncSheetTracker(instance);
+  syncFocusRows(instance);
 }
 

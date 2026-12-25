@@ -159,28 +159,6 @@ namespace settings {
       return std::string(version);
     }
 
-    void addNews(Flex& content, float scale, const SoftwareUpdateService& service, const SoftwareUpdateActions& actions) {
-      if (service.news().empty()) {
-        return;
-      }
-      const auto& item = service.news().front();
-      Flex* card = rows::addCard(content, scale);
-      auto top = rows::row(scale);
-      top->addChild(rows::symbol("alert-triangle", Tokens::sizeSymbol * scale, ColorRole::Label2));
-      auto copy = ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F});
-      copy->addChild(makeLabel(i18n::tr("settings.update.news-title"), Style::fontSizeBody * scale,
-                               colorSpecFromRole(ColorRole::Label1), FontWeight::SemiBold));
-      copy->addChild(makeLabel(item.title, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2)));
-      top->addChild(std::move(copy));
-      top->addChild(rows::plainButton(i18n::tr("settings.update.news-open"), ButtonVariant::Default, scale,
-                                      [open = actions.openLink, link = item.link] { open(link); }));
-      if (service.canInstall()) {
-        top->addChild(rows::plainButton(i18n::tr("settings.update.news-read"), ButtonVariant::Primary, scale,
-                                        actions.markNewsRead));
-      }
-      card->addChild(std::move(top));
-    }
-
     void addHero(Flex& content, float scale, const SoftwareUpdateService& service, std::string_view shown,
                  const SoftwareUpdateActions& actions) {
       // Update Now installs the System, Andromeda and Apps updates.
@@ -486,6 +464,31 @@ namespace settings {
 
   } // namespace
 
+  Flex* addUpdateNews(
+      Flex& content, float scale, const SoftwareUpdateService& service, const SoftwareUpdateActions& actions
+  ) {
+    if (service.news().empty()) {
+      return nullptr;
+    }
+    const auto& item = service.news().front();
+    Flex* card = rows::addCard(content, scale);
+    auto top = rows::row(scale);
+    top->addChild(rows::symbol("alert-triangle", Tokens::sizeSymbol * scale, ColorRole::Label2));
+    auto copy = ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F});
+    copy->addChild(makeLabel(i18n::tr("settings.update.news-title"), Style::fontSizeBody * scale,
+                             colorSpecFromRole(ColorRole::Label1), FontWeight::SemiBold));
+    copy->addChild(makeLabel(item.title, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2)));
+    top->addChild(std::move(copy));
+    top->addChild(rows::plainButton(i18n::tr("settings.update.news-open"), ButtonVariant::Default, scale,
+                                    [open = actions.openLink, link = item.link] { open(link); }));
+    if (service.canInstall()) {
+      top->addChild(rows::plainButton(i18n::tr("settings.update.news-read"), ButtonVariant::Primary, scale,
+                                      actions.markNewsRead));
+    }
+    card->addChild(std::move(top));
+    return card;
+  }
+
   void addSoftwareUpdate(
       Flex& content, float scale, const SoftwareUpdateService* service, std::string_view detail,
       std::string_view shownDetails, const std::vector<std::pair<std::string, std::string>>& hookFailures,
@@ -501,7 +504,7 @@ namespace settings {
       return;
     }
     addHero(content, scale, *service, shownDetails, actions);
-    addNews(content, scale, *service, actions);
+    addUpdateNews(content, scale, *service, actions);
     addSources(content, scale, *service, actions);
     Flex* options = rows::addSection(content, i18n::tr("settings.update.options"), nullptr, scale);
     rows::addSwitchRow(*options, "", i18n::tr("settings.update.check-daily"), checkDaily, scale, actions.setCheckDaily);

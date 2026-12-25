@@ -36,11 +36,11 @@ namespace andromeda {
       int targetHeight, wl_output_transform targetTransform
   );
 
-  // Draws `frame` letterboxed on black into `pass`, whose buffer is a target of `targetWidth` x `targetHeight` pixels.
-  // Returns the texture the pass reads, for the caller to destroy after the submit; null when `frame` has none.
-  [[nodiscard]] wlr_texture* drawMirrorFrame(
-      wlr_render_pass* pass, wlr_renderer* renderer, wlr_buffer* frame, wl_output_transform sourceTransform,
-      int targetWidth, int targetHeight, wl_output_transform targetTransform
+  // Draws `frame`, the source buffer's texture, letterboxed on black into `pass`, whose buffer is a target of
+  // `targetWidth` x `targetHeight` pixels; a null `frame` leaves the black.
+  void drawMirrorFrame(
+      wlr_render_pass* pass, wlr_texture* frame, wl_output_transform sourceTransform, int targetWidth,
+      int targetHeight, wl_output_transform targetTransform
   );
 
   // Renders `frame` onto `target` letterboxed on black into `state`, which the caller initialized and later finishes.

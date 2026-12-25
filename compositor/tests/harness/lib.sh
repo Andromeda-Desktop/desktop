@@ -179,6 +179,29 @@ await_window_closed() {
   echo "window still open: $1"; return 1
 }
 
+# A screenshot never shows the magnifier, so a second output mirrors what the screen shows.
+# mirror_open MIRROR SOURCE: needs `# harness: outputs=2`.
+mirror_open() {
+  local fifo="$ANDROMEDA_RUNTIME_DIR/mirror-control"
+  MIRROR_LOG="$ANDROMEDA_RUNTIME_DIR/mirror-capture.log"
+  MIRROR_FRAME="$ANDROMEDA_RUNTIME_DIR/mirror-frame.png"
+  MIRROR_SYNCS=0
+  mkfifo "$fifo"
+  CAPTURE_CONTROL=1 "$ANDROMEDA_CAPTURE_CLIENT" --output "$1" --save "$MIRROR_FRAME" < "$fifo" > "$MIRROR_LOG" 2>&1 &
+  exec {MIRROR_CONTROL}> "$fifo"
+  await_lines "$MIRROR_LOG" "session-ready $1" 1
+  printf '\n[output.%s]\nmirror = "%s"\n' "$1" "$2" >> "$ANDROMEDA_CONFIG"
+  "$ANDROMEDA" msg config-reload > /dev/null
+}
+# mirror_shot FILE: saves what the screen shows now.
+mirror_shot() {
+  "$ANDROMEDA" settle > /dev/null
+  MIRROR_SYNCS=$((MIRROR_SYNCS + 1))
+  echo "sync $MIRROR_SYNCS" >&"$MIRROR_CONTROL"
+  await_lines "$MIRROR_LOG" "synced $MIRROR_SYNCS " 1
+  cp "$MIRROR_FRAME" "$1"
+}
+
 # Shared fixture for live workspace reveal checks.
 workspace_reveal_config() {
   cp "$ANDROMEDA_REPO/examples/effects/animation/workspace_wipe/shader.glsl" "$ANDROMEDA_RUNTIME_DIR/wipe.glsl"

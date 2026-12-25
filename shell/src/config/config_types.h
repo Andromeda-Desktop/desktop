@@ -801,6 +801,12 @@ struct OsdConfig {
   bool operator==(const OsdConfig&) const = default;
 };
 
+struct NotesConfig {
+  bool reminders = true; // a line with a day and a time notifies then
+
+  bool operator==(const NotesConfig&) const = default;
+};
+
 struct NotificationConfig {
   bool enableDaemon = true;
   bool showAppName = true;
@@ -966,23 +972,19 @@ struct LauncherProviderConfig {
   bool operator==(const LauncherProviderConfig&) const = default;
 };
 
-// Modifier or key that must be held to move/resize an already selected capture region.
-enum class ScreenshotRegionModifier : std::uint8_t {
-  None = 0,
-  Super = 1,
-  Ctrl = 2,
-  Alt = 3,
-  Shift = 4,
-  Space = 5,
+// How long the capture bar waits, with the screens moving, before it takes the picture. The values are seconds.
+enum class ScreenshotTimer : std::uint8_t {
+  Off = 0,
+  Seconds3 = 3,
+  Seconds5 = 5,
+  Seconds10 = 10,
 };
 
-constexpr EnumOption<ScreenshotRegionModifier> kScreenshotRegionModifiers[] = {
-    {ScreenshotRegionModifier::None, "none", "settings.options.screenshot.region-modifier.none"},
-    {ScreenshotRegionModifier::Super, "super", "settings.options.screenshot.region-modifier.super"},
-    {ScreenshotRegionModifier::Ctrl, "ctrl", "settings.options.screenshot.region-modifier.ctrl"},
-    {ScreenshotRegionModifier::Alt, "alt", "settings.options.screenshot.region-modifier.alt"},
-    {ScreenshotRegionModifier::Shift, "shift", "settings.options.screenshot.region-modifier.shift"},
-    {ScreenshotRegionModifier::Space, "space", "settings.options.screenshot.region-modifier.space"},
+constexpr EnumOption<ScreenshotTimer> kScreenshotTimers[] = {
+    {ScreenshotTimer::Off, "off", "settings.options.screenshot.timer.off"},
+    {ScreenshotTimer::Seconds3, "3", "settings.options.screenshot.timer.3"},
+    {ScreenshotTimer::Seconds5, "5", "settings.options.screenshot.timer.5"},
+    {ScreenshotTimer::Seconds10, "10", "settings.options.screenshot.timer.10"},
 };
 
 // File format for saved screenshots; clipboard copies and pipe commands always receive PNG.
@@ -1099,9 +1101,9 @@ struct ShellConfig {
   struct ScreenshotConfig {
     bool saveToFile = true;
     bool copyToClipboard = true;
-    bool freezeScreen = true;
     bool rememberLastRegion = false;
     bool showCursor = false;
+    ScreenshotTimer timer = ScreenshotTimer::Off;
     bool annotate = false;
     bool pipeToCommand = false;
     // Adds the capture mode (region, window, ...) to saved filenames.
@@ -1131,6 +1133,14 @@ struct ShellConfig {
     bool currentWorkspaceOnly = false;
 
     bool operator==(const WindowSwitcherConfig&) const = default;
+  };
+
+  // Text copied from pictures (docs/copy-text.md); the apps read both through the Settings portal.
+  struct PictureTextConfig {
+    bool keepLineBreaks = true;
+    bool selectInViewer = true;
+
+    bool operator==(const PictureTextConfig&) const = default;
   };
 
   float cornerRadiusScale = 1.0F;
@@ -1169,6 +1179,7 @@ struct ShellConfig {
   WindowSwitcherConfig windowSwitcher;
   MprisConfig mpris;
   ScreenshotConfig screenshot;
+  PictureTextConfig pictureText;
   ShellSessionConfig session;
   ShellGreeterSyncConfig greeterSync;
 
@@ -1569,10 +1580,35 @@ struct PluginsConfig {
 // Keep them flat so they can never escape the plugin source cache.
 [[nodiscard]] bool isValidPluginSourceName(std::string_view name);
 
+enum class CaptionsSource : std::uint8_t { Computer, Microphone };
+enum class CaptionsSize : std::uint8_t { Small, Medium, Large };
+
+constexpr EnumOption<CaptionsSource> kCaptionsSources[] = {
+    {CaptionsSource::Computer, "computer", "captions.source.computer"},
+    {CaptionsSource::Microphone, "microphone", "captions.source.microphone"},
+};
+
+constexpr EnumOption<CaptionsSize> kCaptionsSizes[] = {
+    {CaptionsSize::Small, "small", "captions.size.small"},
+    {CaptionsSize::Medium, "medium", "captions.size.medium"},
+    {CaptionsSize::Large, "large", "captions.size.large"},
+};
+
 struct AccessibilityConfig {
   float uiScale = 1.0F;
   float textScale = 1.05F; // text only; ui_scale scales the whole interface
   bool highContrast = false;
+  bool flashScreenOnAlerts = false;
+  bool liveCaptions = false;
+  CaptionsSource captionsSource = CaptionsSource::Computer;
+  CaptionsSize captionsSize = CaptionsSize::Medium;
+  // Off keeps the captions panel out of screenshots and shared screens.
+  bool captionsInScreenshots = false;
+  // Empty languages and voice: the user's language.
+  std::string captionsLanguage;
+  std::string dictationLanguage;
+  std::string readVoice;
+  float readRate = 1.0F;
   bool operator==(const AccessibilityConfig&) const = default;
 };
 
@@ -1595,6 +1631,38 @@ struct HotCornersConfig {
   bool operator==(const HotCornersConfig&) const = default;
 };
 
+// What opens the on-screen keyboard by itself: nothing, a finger (or pen) on a text field, or also a click.
+enum class OnScreenKeyboardOpen : std::uint8_t { Never, Touch, Click };
+
+constexpr EnumOption<OnScreenKeyboardOpen> kOnScreenKeyboardOpens[] = {
+    {OnScreenKeyboardOpen::Never, "never", "settings.schema.on-screen-keyboard.open.never"},
+    {OnScreenKeyboardOpen::Touch, "touch", "settings.schema.on-screen-keyboard.open.touch"},
+    {OnScreenKeyboardOpen::Click, "click", "settings.schema.on-screen-keyboard.open.click"},
+};
+
+// Whether a press on a password field of the lock or login screen opens it: a finger's, with Click a mouse's too.
+[[nodiscard]] constexpr bool opensOnPress(OnScreenKeyboardOpen open, bool touch) noexcept {
+  switch (open) {
+  case OnScreenKeyboardOpen::Never:
+    return false;
+  case OnScreenKeyboardOpen::Touch:
+    return touch;
+  case OnScreenKeyboardOpen::Click:
+    break;
+  }
+  return true;
+}
+
+// The on-screen keyboard (shell/osk): on the lock and login screens and over apps.
+struct OnScreenKeyboardConfig {
+  bool enabled = true;
+  std::string design = "deck";  // deck | pocket
+  std::string look = "backlit"; // backlit | clear
+  OnScreenKeyboardOpen open = OnScreenKeyboardOpen::Touch;
+
+  bool operator==(const OnScreenKeyboardConfig&) const = default;
+};
+
 struct Config {
   std::vector<BarConfig> bars;
   std::unordered_map<std::string, WidgetConfig> widgets;
@@ -1605,12 +1673,14 @@ struct Config {
   DesktopWidgetsConfig desktopWidgets;
   DesktopIconsConfig desktopIcons;
   HotCornersConfig hotCorners;
+  OnScreenKeyboardConfig onScreenKeyboard;
   StorageConfig storage;
   ShellConfig shell;
   OsdConfig osd;
   NotificationConfig notification;
   WeatherConfig weather;
   CalendarConfig calendar;
+  NotesConfig notes;
   SystemConfig system;
   AudioConfig audio;
   BrightnessConfig brightness;
@@ -1641,6 +1711,7 @@ struct ConfigChangeSet {
   bool notification = true;
   bool weather = true;
   bool calendar = true;
+  bool notes = true;
   bool system = true;
   bool audio = true;
   bool brightness = true;
@@ -1654,6 +1725,7 @@ struct ConfigChangeSet {
   bool controlCenter = true;
   bool plugins = true;
   bool hotCorners = true;
+  bool onScreenKeyboard = true;
   bool storage = true;
   bool accessibility = true;
 
@@ -1683,6 +1755,7 @@ struct ConfigChangeSet {
         || controlCenter
         || plugins
         || hotCorners
+        || onScreenKeyboard
         || storage
         || accessibility;
   }

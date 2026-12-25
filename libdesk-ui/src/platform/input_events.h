@@ -33,6 +33,20 @@ struct PointerEvent {
   bool touch = false;
 };
 
+// One finger on a touch screen. A receiver that takes a finger's Down gets the rest of that finger; every other finger is
+// a pointer, one at a time.
+struct TouchEvent {
+  enum class Phase : std::uint8_t { Down, Motion, Up, Cancel };
+  Phase phase = Phase::Down;
+  Surface* surface = nullptr; // null for a surface no Surface owns
+  void* nativeSurface = nullptr; // the window system's handle (Wayland: wl_surface*), set for every surface
+  std::int32_t id = 0;
+  // Where the finger is, or was when it lifted.
+  double sx = 0.0;
+  double sy = 0.0;
+  std::uint32_t time = 0;
+};
+
 // A touchpad pinch over the pointer's surface. `scale` is relative to the pinch start.
 struct PinchEvent {
   enum class Phase : std::uint8_t { Begin, Update, End };

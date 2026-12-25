@@ -29,6 +29,8 @@ public:
   std::size_t addOption(std::string_view label, std::string_view glyph);
 
   void setSelectedIndex(std::size_t index);
+  // No segment is selected; selectedIndex() then equals the number of options. Calls no onChange.
+  void clearSelection();
   [[nodiscard]] std::size_t selectedIndex() const noexcept { return m_selected; }
   [[nodiscard]] const Button* segment(std::size_t index) const { return m_buttons.at(index); }
 
@@ -59,6 +61,8 @@ public:
   // When true, the segments fill the available width in equal parts. Where a label does not fit its part, each segment
   // gets its own width and an equal part of what is left.
   void setEqualSegmentWidths(bool equalWidths);
+  // The room beside a segment's label, in logical px (default 12): a narrow group of equal widths gives it up.
+  void setSegmentPadding(float padding);
   // Every segment `width` wide before scale, its symbol centred in it; for a row of symbols.
   void setSegmentWidth(float width);
   // Draws `mark` over a segment, at its position from the segment's corner; presses go through it.
@@ -114,6 +118,7 @@ private:
   bool m_equalSegmentWidths = false;
   bool m_compact = false;
   float m_outerPadding = 2.0F;
+  std::optional<float> m_segmentPadding;
   float m_surfaceOpacity = 1.0F;
   ColorRole m_surfaceRole = ColorRole::Fill1;
   std::optional<ColorRole> m_surfaceStroke;

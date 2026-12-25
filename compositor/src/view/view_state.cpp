@@ -174,12 +174,12 @@ namespace andromeda {
             }}
           : std::nullopt;
 
-      placeFloatingMaximized(floatingMaximizedBox(floatingUsableArea()), animateFloating);
+      placeFloatingMaximized(floatingMaximizedBox(maximizedUsableArea()), animateFloating);
     } else if (!maximized && wasMaximized && m_maximizeRestore) {
       restoreFloat(*std::exchange(m_maximizeRestore, std::nullopt), animateFloating);
     } else if (maximized) {
       // Maximize and maximize-to-edges fill different boxes, so a float switching between them is refit.
-      placeFloatingMaximized(floatingMaximizedBox(floatingUsableArea()), false);
+      placeFloatingMaximized(floatingMaximizedBox(maximizedUsableArea()), false);
     }
     setMaximizedState(maximized);
     if (!sizeAnimating()) {
@@ -210,7 +210,7 @@ namespace andromeda {
     if (m_server->cursor()->isDraggingView(this)) {
       return;
     }
-    const wlr_box box = floatingMaximizedBox(floatingUsableArea());
+    const wlr_box box = floatingMaximizedBox(maximizedUsableArea());
     const bool moved = box.x != m_floatingMaximizedBox.x
         || box.y != m_floatingMaximizedBox.y
         || box.width != m_floatingMaximizedBox.width

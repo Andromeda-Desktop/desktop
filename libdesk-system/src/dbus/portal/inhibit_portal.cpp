@@ -6,6 +6,7 @@
 #include "dbus/session_bus.h"
 #include "dbus/logind/logind_service.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace {
@@ -55,9 +56,12 @@ InhibitPortal::InhibitPortal(SessionBus& bus, LogindService* logind) : m_bus(bus
                 createMonitor(sessionHandle);
                 return std::uint32_t{0};
               }),
-          sdbus::registerMethod("QueryEndSessionResponse")
+          sdbus::registerMethod("QueryEndResponse")
               .withInputParamNames("session_handle")
-              .implementedAs([this](const sdbus::ObjectPath& /*sessionHandle*/) { requirePortalFrontend(m_bus.connection()); }),
+              .implementedAs([this](const sdbus::ObjectPath& sessionHandle) {
+                requirePortalFrontend(m_bus.connection());
+                answered(sessionHandle);
+              }),
           sdbus::registerSignal("StateChanged")
               .withParameters<sdbus::ObjectPath, std::map<std::string, sdbus::Variant>>("session_handle", "state"),
           sdbus::registerProperty("version").withGetter([]() { return kVersion; })
@@ -140,10 +144,26 @@ void InhibitPortal::setSessionState(SessionState state) {
     return;
   }
   m_state = state;
-  for (const auto& [handle, entry] : m_handles) {
+  for (auto& [handle, entry] : m_handles) {
     if (entry.monitor) {
+      entry.awaited = state == SessionState::QueryEnd;
       emitState(handle);
     }
+  }
+}
+
+bool InhibitPortal::awaitingAnswers() const {
+  return std::ranges::any_of(m_handles, [](const auto& entry) { return entry.second.awaited; });
+}
+
+void InhibitPortal::answered(const std::string& sessionHandle) {
+  const auto it = m_handles.find(sessionHandle);
+  if (it == m_handles.end() || !it->second.awaited) {
+    return;
+  }
+  it->second.awaited = false;
+  if (!awaitingAnswers() && m_answeredCallback) {
+    m_answeredCallback();
   }
 }
 
@@ -185,11 +205,16 @@ void InhibitPortal::close(const std::string& handle) {
   }
   it->second.inhibitors.clear();
   const bool notify = !it->second.monitor && (it->second.flags & (kFlagLogout | kFlagSuspend | kFlagIdle)) != 0;
+  const bool awaited = it->second.awaited;
   // The object is running this Close call; destroy it once the call has returned.
-  DeferredCall::callLaterIfAlive(m_aliveToken, [this, handle, notify]() {
+  DeferredCall::callLaterIfAlive(m_aliveToken, [this, handle, notify, awaited]() {
     m_handles.erase(handle);
     if (notify && m_changeCallback) {
       m_changeCallback();
+    }
+    // A monitor whose app is gone answers no more.
+    if (awaited && !awaitingAnswers() && m_answeredCallback) {
+      m_answeredCallback();
     }
   });
 }
