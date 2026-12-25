@@ -92,10 +92,13 @@ public:
   [[nodiscard]] std::string weekPlace() const;
   // "at 1187,378": the middle of the first alarm's switch in the window, for the log and the tests.
   [[nodiscard]] std::string alarmPlace() const;
+  // Where the buttons of the timers page are, for the tests: those of the first timer, then the lengths.
+  [[nodiscard]] std::string timerPlaces() const;
   // The page that shows goes, with what the two above look at.
   void leave() {
     m_weekGrid = m_alarmSwitch = nullptr;
     m_timersShown.clear();
+    m_timerButtons.clear();
   }
   // The week opens at the hours that matter again.
   void forgetScroll() { m_weekPlaced = false; }
@@ -158,6 +161,7 @@ private:
   ScrollViewState m_alarmScroll;
   ScrollViewState m_timerScroll;
   std::vector<TimerShown> m_timersShown; // of the page that shows
+  std::vector<Node*> m_timerButtons;
   bool m_weekPlaced = false;
   Node* m_weekGrid = nullptr; // of the page that shows
   Node* m_alarmSwitch = nullptr;
