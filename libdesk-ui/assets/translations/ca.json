@@ -29,6 +29,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "Pantalla completa",
+      "markup-failed": "La finestra de marcatge no s'ha obert",
+      "markup-failed-body": "La captura de pantalla s'ha lliurat tal com es va fer.",
+      "markup-reopen": "Torna a obrir",
+      "markup-stopped": "La finestra de marcatge s'ha aturat",
+      "markup-stopped-body": "Les teves marques s'han perdut, així que no s'ha copiat ni desat res.",
       "overlay-alloc-failed": "No s'ha pogut mostrar la superposició de la captura de pantalla (la GPU no té memòria de vídeo?)",
       "region": "Selecciona la regió"
     },
@@ -130,6 +135,31 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Totes les pantalles",
+    "area": "Àrea",
+    "capture": "Captura",
+    "copy": "Copia a l'instant",
+    "hidden": "Ocult",
+    "name": "Captura de pantalla",
+    "options": "Opcions",
+    "other-folder": "Una altra a Configuració…",
+    "photo": "Foto",
+    "pointer": "Punter",
+    "same-area": "La mateixa àrea que l'últim cop",
+    "save-in": "Desa a",
+    "screen": "Pantalla",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Àrea seleccionada, {size} píxels",
+      "screen": "Pantalla seleccionada {screen}",
+      "window": "Finestra seleccionada, {size} píxels"
+    },
+    "shown": "Visible",
+    "stop-timer": "Atura el temporitzador, queden {seconds} s",
+    "timer": "Temporitzador",
+    "window": "Finestra"
   },
   "clipboard": {
     "actions": {
@@ -859,6 +889,23 @@
       "power-saver": "Estalvi d'energia"
     }
   },
+  "recording": {
+    "disk-full": "El disc és gairebé ple.",
+    "export-failed": "No s'ha pogut desar la part retallada",
+    "failed": "La gravació ha fallat",
+    "leave-out-unavailable": "Encara no es pot excloure una finestra.",
+    "outside-screen": "L'àrea no és en una pantalla.",
+    "saved": "Gravació desada",
+    "saved-opus": "{file}\nEl so és Opus. Alguns reproductors no el reprodueixen dins d'un MP4.",
+    "source-gone": "La finestra o la pantalla han desaparegut.",
+    "stop": "Atura",
+    "trim": {
+      "gif": "GIF",
+      "save": "Desa",
+      "title": "Retalla",
+      "video": "Vídeo"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Personalitzada",
@@ -1370,6 +1417,14 @@
         "top-center": "Superior centre",
         "top-left": "Superior esquerra",
         "top-right": "Superior dreta"
+      },
+      "screenshot": {
+        "timer": {
+          "10": "10 segons",
+          "3": "3 segons",
+          "5": "5 segons",
+          "off": "Desactivat"
+        }
       },
       "shell": {
         "panel-placement": {
@@ -2949,6 +3004,10 @@
           "description": "Inclou el punter del ratolí a les captures de pantalla",
           "label": "Mostra el cursor"
         },
+        "screenshot-timer": {
+          "description": "Espera aquest temps, amb les pantalles en moviment, abans que la barra de captura faci la imatge",
+          "label": "Temporitzador"
+        },
         "settings-window-translucent": {
           "description": "Fa translúcid el fons de Configuració per als efectes del compositor",
           "label": "Fons translúcid de la configuració"
@@ -3136,6 +3195,12 @@
     "widgets": {
       "actions": {
         "command-placeholder": "Ordre de shell",
+        "commands": {
+          "screenshot": {
+            "description": "Tria una àrea, una finestra o una pantalla a la barra de captura",
+            "label": "Barra de captura"
+          }
+        },
         "default": "Per defecte",
         "disabled": "Desactivat",
         "run-command": "Executa una ordre…",

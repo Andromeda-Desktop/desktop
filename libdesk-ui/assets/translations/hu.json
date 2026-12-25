@@ -29,6 +29,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "Teljes képernyő",
+      "markup-failed": "A jelölőablak nem nyílt meg",
+      "markup-failed-body": "A képernyőfotó úgy került továbbításra, ahogy készült.",
+      "markup-reopen": "Újranyitás",
+      "markup-stopped": "A jelölőablak leállt",
+      "markup-stopped-body": "A jelöléseid elvesztek, ezért semmi nem lett másolva vagy mentve.",
       "overlay-alloc-failed": "Nem sikerült megjeleníteni a képernyőkép-átfedést (elfogyott a videómemória?)",
       "region": "Terület kiválasztása"
     },
@@ -131,6 +136,31 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Minden képernyő",
+    "area": "Terület",
+    "capture": "Rögzítés",
+    "copy": "Azonnali másolás",
+    "hidden": "Rejtett",
+    "name": "Képernyőfotó",
+    "options": "Beállítások",
+    "other-folder": "Másik a Beállításokban…",
+    "photo": "Fénykép",
+    "pointer": "Mutató",
+    "same-area": "Ugyanaz a terület",
+    "save-in": "Mentés ide",
+    "screen": "Képernyő",
+    "seconds": "{seconds} mp",
+    "selection": {
+      "area": "Kijelölt terület, {size} képpont",
+      "screen": "Kijelölt képernyő {screen}",
+      "window": "Kijelölt ablak, {size} képpont"
+    },
+    "shown": "Látható",
+    "stop-timer": "Időzítő leállítása, még {seconds} mp",
+    "timer": "Időzítő",
+    "window": "Ablak"
   },
   "clipboard": {
     "actions": {
@@ -848,6 +878,23 @@
       "power-saver": "Energiatakarékos"
     }
   },
+  "recording": {
+    "disk-full": "A lemez majdnem megtelt.",
+    "export-failed": "A vágott rész mentése nem sikerült",
+    "failed": "A felvétel nem sikerült",
+    "leave-out-unavailable": "Ablak kihagyása még nem lehetséges.",
+    "outside-screen": "A terület nincs képernyőn.",
+    "saved": "Felvétel mentve",
+    "saved-opus": "{file}\nA hang Opus formátumú. Egyes lejátszók nem játsszák le MP4-ben.",
+    "source-gone": "Az ablak vagy a képernyő eltűnt.",
+    "stop": "Leállítás",
+    "trim": {
+      "gif": "GIF",
+      "save": "Mentés",
+      "title": "Vágás",
+      "video": "Videó"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Egyéni",
@@ -1344,6 +1391,14 @@
         "top-center": "Felül középen",
         "top-left": "Bal felső",
         "top-right": "Jobb felül"
+      },
+      "screenshot": {
+        "timer": {
+          "10": "10 másodperc",
+          "3": "3 másodperc",
+          "5": "5 másodperc",
+          "off": "Ki"
+        }
       },
       "shell": {
         "panel-placement": {
@@ -2844,6 +2899,10 @@
           "description": "Az egérmutatót is mutassa a képernyőfelvételeken",
           "label": "Egérmutató mutatása"
         },
+        "screenshot-timer": {
+          "description": "Ennyi ideig várakozzon futó képernyők mellett, mielőtt a képernyőfotó sáv elkészíti a képet",
+          "label": "Időzítő"
+        },
         "show-location": {
           "description": "Hely nevének megjelenítése az időjárási widgetekben",
           "label": "Hely megjelenítése"
@@ -3007,6 +3066,14 @@
       }
     },
     "widgets": {
+      "actions": {
+        "commands": {
+          "screenshot": {
+            "description": "Terület, ablak vagy képernyő választása a képernyőfotó sávban",
+            "label": "Képernyőfotó sáv"
+          }
+        }
+      },
       "instances": {
         "cpu": "CPU",
         "date": "Dátum",

@@ -29,6 +29,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "Fullskjerm",
+      "markup-failed": "Merkevindauget vart ikkje opna",
+      "markup-failed-body": "Skjermbiletet vart levert slik det vart teke.",
+      "markup-reopen": "Opna på nytt",
+      "markup-stopped": "Merkevindauget stoppa",
+      "markup-stopped-body": "Merkingane dine gjekk tapt, så ingenting vart kopiert eller lagra.",
       "overlay-alloc-failed": "Kunne ikkje syna skjermbileteoverlaget (Skjermkort tomt for videominne?)",
       "region": "Vel område"
     },
@@ -132,6 +137,31 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Alle skjermar",
+    "area": "Område",
+    "capture": "Ta bilete",
+    "copy": "Kopier straks",
+    "hidden": "Gøymd",
+    "name": "Skjermbilete",
+    "options": "Val",
+    "other-folder": "Anna i Innstillingar…",
+    "photo": "Foto",
+    "pointer": "Peikar",
+    "same-area": "Same område som sist",
+    "save-in": "Lagra i",
+    "screen": "Skjerm",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Valt område, {size} pikslar",
+      "screen": "Vald skjerm {screen}",
+      "window": "Vald rute, {size} pikslar"
+    },
+    "shown": "Synleg",
+    "stop-timer": "Stopp nedteljaren, {seconds} s att",
+    "timer": "Nedteljar",
+    "window": "Rute"
   },
   "clipboard": {
     "actions": {
@@ -859,6 +889,23 @@
       "power-saver": "Straumsparing"
     }
   },
+  "recording": {
+    "disk-full": "Disken er snart full.",
+    "export-failed": "Kunne ikkje lagra den klipte delen",
+    "failed": "Opptaket mislukkast",
+    "leave-out-unavailable": "Kan ikkje halda ei rute ute enno.",
+    "outside-screen": "Området er ikkje på ein skjerm.",
+    "saved": "Opptak lagra",
+    "saved-opus": "{file}\nLyden er Opus. Nokre spelarar kan ikkje spela det i ei MP4-fil.",
+    "source-gone": "Ruta eller skjermen er borte.",
+    "stop": "Stopp",
+    "trim": {
+      "gif": "GIF",
+      "save": "Lagra",
+      "title": "Klipp",
+      "video": "Video"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Sjølvvald",
@@ -1368,6 +1415,14 @@
         "top-center": "Topp i midten",
         "top-left": "Topp venstre",
         "top-right": "Topp høgre"
+      },
+      "screenshot": {
+        "timer": {
+          "10": "10 sekund",
+          "3": "3 sekund",
+          "5": "5 sekund",
+          "off": "Avslegen"
+        }
       },
       "shell": {
         "panel-placement": {
@@ -2939,6 +2994,10 @@
           "description": "Ha med peikaren i skjermbilete",
           "label": "Vis peikaren"
         },
+        "screenshot-timer": {
+          "description": "Vent så lenge, medan skjermane rører seg, før skjermbiletelinja tek biletet",
+          "label": "Nedteljar"
+        },
         "settings-window-translucent": {
           "description": "Gjer bakgrunnen i Innstillingar gjennomsynleg til kompositorverknader",
           "label": "Gjennomsynleg bakgrunn i instillingar"
@@ -3126,6 +3185,12 @@
     "widgets": {
       "actions": {
         "command-placeholder": "Skalkommando",
+        "commands": {
+          "screenshot": {
+            "description": "Vel eit område, ei rute eller ein skjerm i skjermbiletelinja",
+            "label": "Skjermbiletelinje"
+          }
+        },
         "default": "Standard",
         "disabled": "Avslegne",
         "run-command": "Køyr kommando ...",

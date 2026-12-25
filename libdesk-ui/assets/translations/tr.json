@@ -29,6 +29,11 @@
   "bar": {
     "screenshot": {
       "fullscreen": "Tam ekran",
+      "markup-failed": "İşaretleme penceresi açılmadı",
+      "markup-failed-body": "Ekran görüntüsü çekildiği gibi teslim edildi.",
+      "markup-reopen": "Yeniden Aç",
+      "markup-stopped": "İşaretleme penceresi durdu",
+      "markup-stopped-body": "İşaretleriniz kayboldu, bu yüzden hiçbir şey kopyalanmadı veya kaydedilmedi.",
       "overlay-alloc-failed": "Ekran görüntüsü menüsü gösterilemedi (Ekran kartınızın belleği dolmuş olabilir)",
       "region": "Bölge seç"
     },
@@ -133,6 +138,31 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Tüm ekranlar",
+    "area": "Alan",
+    "capture": "Yakala",
+    "copy": "Hemen kopyala",
+    "hidden": "Gizli",
+    "name": "Ekran görüntüsü",
+    "options": "Seçenekler",
+    "other-folder": "Ayarlar'da diğeri…",
+    "photo": "Fotoğraf",
+    "pointer": "İmleç",
+    "same-area": "Son seferki aynı alan",
+    "save-in": "Kaydetme yeri",
+    "screen": "Ekran",
+    "seconds": "{seconds} sn",
+    "selection": {
+      "area": "Seçili alan, {size} piksel",
+      "screen": "Seçili ekran {screen}",
+      "window": "Seçili pencere, {size} piksel"
+    },
+    "shown": "Görünür",
+    "stop-timer": "Zamanlayıcıyı durdur, {seconds} sn kaldı",
+    "timer": "Zamanlayıcı",
+    "window": "Pencere"
   },
   "clipboard": {
     "actions": {
@@ -862,6 +892,23 @@
       "power-saver": "Güç Tasarrufu"
     }
   },
+  "recording": {
+    "disk-full": "Disk neredeyse dolu.",
+    "export-failed": "Kırpılan bölüm kaydedilemedi",
+    "failed": "Kayıt başarısız oldu",
+    "leave-out-unavailable": "Bir pencere henüz hariç tutulamıyor.",
+    "outside-screen": "Alan bir ekran üzerinde değil.",
+    "saved": "Kayıt kaydedildi",
+    "saved-opus": "{file}\nSesi Opus biçiminde. Bazı oynatıcılar bunu MP4 içinde oynatamaz.",
+    "source-gone": "Pencere veya ekran kayboldu.",
+    "stop": "Durdur",
+    "trim": {
+      "gif": "GIF",
+      "save": "Kaydet",
+      "title": "Kırp",
+      "video": "Video"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Özel",
@@ -1379,6 +1426,14 @@
         "top-center": "Üst Orta",
         "top-left": "Üst Sol",
         "top-right": "Üst Sağ"
+      },
+      "screenshot": {
+        "timer": {
+          "10": "10 saniye",
+          "3": "3 saniye",
+          "5": "5 saniye",
+          "off": "Kapalı"
+        }
       },
       "shell": {
         "panel-placement": {
@@ -2962,6 +3017,10 @@
           "description": "Ekran alıntılarına fare imlecini dahil et",
           "label": "İmleci Göster"
         },
+        "screenshot-timer": {
+          "description": "Ekran görüntüsü çubuğu çekmeden önce ekranlar hareket halindeyken bu kadar bekle",
+          "label": "Zamanlayıcı"
+        },
         "settings-window-translucent": {
           "description": "Görüntü sunucusu efektleri için Ayarlar arka planını yarı saydam yap",
           "label": "Yarı Saydam Ayarlar Arka Planı"
@@ -3161,6 +3220,10 @@
           },
           "log-level-set": {
             "label": "Günlük seviyesini ayarla"
+          },
+          "screenshot": {
+            "description": "Ekran görüntüsü çubuğunda bir alan, pencere veya ekran seç",
+            "label": "Ekran görüntüsü çubuğu"
           },
           "settings-close": {
             "label": "Ayarları kapat"

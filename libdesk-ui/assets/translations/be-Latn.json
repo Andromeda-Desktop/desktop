@@ -26,9 +26,86 @@
       "title": "Patrabujecca aŭtentyfikacyja"
     }
   },
+  "capture": {
+    "all-screens": "Usie ekrany",
+    "area": "Vobłasć",
+    "capture": "Zniać",
+    "copy": "Kapijavać adrazu",
+    "hidden": "Schavany",
+    "name": "Zdymak ekrana",
+    "options": "Parametry",
+    "other-folder": "Inšaja ŭ Naładach…",
+    "photo": "Fota",
+    "pointer": "Kursor",
+    "same-area": "Taja ž vobłasć",
+    "save-in": "Zachavać u",
+    "screen": "Ekran",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Vybranaja vobłasć, {size} pikselaŭ",
+      "screen": "Vybrany ekran {screen}",
+      "window": "Vybranaje akno, {size} pikselaŭ"
+    },
+    "shown": "Bačny",
+    "stop-timer": "Spynić tajmier, zastałosia {seconds} s",
+    "timer": "Tajmier",
+    "window": "Akno"
+  },
+  "recording": {
+    "disk-full": "Na dysku amal niama miesca.",
+    "export-failed": "Nie ŭdałosia zachavać abrezanuju častku",
+    "failed": "Pamyłka zapisu",
+    "leave-out-unavailable": "Vykłučyć akno pakul nielha.",
+    "outside-screen": "Vobłasć pa-za ekranam.",
+    "saved": "Zapis zachavany",
+    "saved-opus": "{file}\nHuk u farmacie Opus. Niekatoryja prajhravalniki nie prajhrajuć jaho ŭ MP4.",
+    "source-gone": "Akno abo ekran źnikli.",
+    "stop": "Spynić",
+    "trim": {
+      "gif": "GIF",
+      "save": "Zachavać",
+      "title": "Abrezać",
+      "video": "Videa"
+    }
+  },
+  "settings": {
+    "options": {
+      "screenshot": {
+        "timer": {
+          "10": "10 sekund",
+          "3": "3 sekundy",
+          "5": "5 sekund",
+          "off": "Vykł"
+        }
+      }
+    },
+    "schema": {
+      "shell": {
+        "screenshot-timer": {
+          "description": "Čakać hety čas, pakul ekrany ruchajucca, pierš čym panel zdymka ekrana zrobić zdymak",
+          "label": "Tajmier"
+        }
+      }
+    },
+    "widgets": {
+      "actions": {
+        "commands": {
+          "screenshot": {
+            "description": "Vybierycie vobłasć, akno abo ekran na paneli zdymka ekrana",
+            "label": "Panel zdymka ekrana"
+          }
+        }
+      }
+    }
+  },
   "bar": {
     "screenshot": {
       "fullscreen": "Uvieś ekran",
+      "markup-failed": "Akno razmietki nie adkryłasia",
+      "markup-failed-body": "Zdymak ekrana pieradadzieny tak, jak byŭ zrobleny.",
+      "markup-reopen": "Adkryć znoŭ",
+      "markup-stopped": "Akno razmietki spyniłasia",
+      "markup-stopped-body": "Vašy paznaki stračany, tamu ničoha nie skapijavana i nie zachavana.",
       "overlay-alloc-failed": "Nie ŭdałosia adlustravać nakładku zdymka ekrana (u GPU skončyłasia videapamiać?)",
       "region": "Vybrać vobłasć"
     },
