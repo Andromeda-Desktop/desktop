@@ -187,7 +187,11 @@
       "done": "Fatto",
       "full": "La pagina ha raggiunto la lunghezza massima",
       "lost": "Scorri un po' indietro",
+      "page-end": "Fine della pagina",
       "scroll": "Scorri la pagina",
+      "scroll-itself": "Scorrimento auto",
+      "scrolling": "Scorrimento in corso…",
+      "stop": "Ferma",
       "title": "Pagina intera"
     },
     "window": "Finestra"

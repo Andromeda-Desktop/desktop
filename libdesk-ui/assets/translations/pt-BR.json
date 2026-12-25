@@ -187,7 +187,11 @@
       "done": "Pronto",
       "full": "A página atingiu o comprimento máximo",
       "lost": "Role um pouco para trás",
+      "page-end": "Fim da página",
       "scroll": "Role a página",
+      "scroll-itself": "Rolagem automática",
+      "scrolling": "Rolando…",
+      "stop": "Parar",
       "title": "Página inteira"
     },
     "window": "Janela"

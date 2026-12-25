@@ -180,7 +180,11 @@
       "done": "Klar",
       "full": "Sidan har nått sin maximala längd",
       "lost": "Skrolla tillbaka lite",
+      "page-end": "Slutet av sidan",
       "scroll": "Skrolla sidan",
+      "scroll-itself": "Skrolla automatiskt",
+      "scrolling": "Skrollar…",
+      "stop": "Stoppa",
       "title": "Hela sidan"
     },
     "window": "Fönster"

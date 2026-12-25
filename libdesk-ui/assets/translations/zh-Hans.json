@@ -187,7 +187,11 @@
       "done": "完成",
       "full": "页面已达最大长度",
       "lost": "请稍向回滚动",
+      "page-end": "页面末尾",
       "scroll": "请滚动页面",
+      "scroll-itself": "自动滚动",
+      "scrolling": "正在滚动…",
+      "stop": "停止",
       "title": "整页"
     },
     "window": "窗口"

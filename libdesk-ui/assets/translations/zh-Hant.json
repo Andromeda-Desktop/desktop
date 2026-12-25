@@ -182,7 +182,11 @@
       "done": "完成",
       "full": "頁面已達最大長度",
       "lost": "請稍微往回捲動",
+      "page-end": "頁面結尾",
       "scroll": "請捲動頁面",
+      "scroll-itself": "自動捲動",
+      "scrolling": "正在捲動…",
+      "stop": "停止",
       "title": "整頁"
     },
     "window": "視窗"

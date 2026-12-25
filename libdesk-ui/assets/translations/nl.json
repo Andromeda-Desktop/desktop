@@ -177,7 +177,11 @@
       "done": "Gereed",
       "full": "De pagina heeft de maximale lengte bereikt",
       "lost": "Scroll een stukje terug",
+      "page-end": "Einde van de pagina",
       "scroll": "Scroll door de pagina",
+      "scroll-itself": "Vanzelf scrollen",
+      "scrolling": "Scrollen…",
+      "stop": "Stoppen",
       "title": "Hele pagina"
     },
     "window": "Venster"

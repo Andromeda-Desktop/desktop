@@ -185,7 +185,11 @@
       "done": "Tamamlandı",
       "full": "Sayfa maksimum uzunluğa ulaştı",
       "lost": "Biraz geri kaydırın",
+      "page-end": "Sayfanın sonu",
       "scroll": "Sayfayı kaydırın",
+      "scroll-itself": "Otomatik kaydır",
+      "scrolling": "Kaydırılıyor…",
+      "stop": "Durdur",
       "title": "Tüm sayfa"
     },
     "window": "Pencere"

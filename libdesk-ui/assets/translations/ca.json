@@ -182,7 +182,11 @@
       "done": "Fet",
       "full": "La pàgina ha arribat a la longitud màxima",
       "lost": "Desplaça una mica enrere",
+      "page-end": "Final de la pàgina",
       "scroll": "Desplaça la pàgina",
+      "scroll-itself": "Desplaçament automàtic",
+      "scrolling": "S'està desplaçant…",
+      "stop": "Atura",
       "title": "Pàgina sencera"
     },
     "window": "Finestra"

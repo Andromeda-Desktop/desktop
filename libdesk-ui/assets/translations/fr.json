@@ -187,7 +187,11 @@
       "done": "Terminé",
       "full": "La page a atteint sa longueur maximale",
       "lost": "Faites défiler un peu en arrière",
+      "page-end": "Fin de la page",
       "scroll": "Faites défiler la page",
+      "scroll-itself": "Défilement auto",
+      "scrolling": "Défilement…",
+      "stop": "Arrêter",
       "title": "Page entière"
     },
     "window": "Fenêtre"

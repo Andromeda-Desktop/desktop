@@ -187,7 +187,11 @@
       "done": "Gata",
       "full": "Pagina a atins lungimea maximă",
       "lost": "Derulează puțin înapoi",
+      "page-end": "Sfârșitul paginii",
       "scroll": "Derulează pagina",
+      "scroll-itself": "Derulare automată",
+      "scrolling": "Se derulează…",
+      "stop": "Oprește",
       "title": "Toată pagina"
     },
     "window": "Fereastră"

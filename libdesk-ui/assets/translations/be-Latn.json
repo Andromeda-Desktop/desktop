@@ -72,7 +72,11 @@
       "done": "Hatova",
       "full": "Dasiahnuta maksimalnaja daŭžynia staronki",
       "lost": "Prahartajcie krychu nazad",
+      "page-end": "Kaniec staronki",
       "scroll": "Prahartajcie staronku",
+      "scroll-itself": "Aŭtaprahortka",
+      "scrolling": "Prahortvannie…",
+      "stop": "Spynić",
       "title": "Usia staronka"
     },
     "window": "Akno"

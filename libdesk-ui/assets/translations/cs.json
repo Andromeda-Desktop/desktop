@@ -164,7 +164,11 @@
       "done": "Hotovo",
       "full": "Stránka dosáhla maximální délky",
       "lost": "Posuňte se trochu zpět",
+      "page-end": "Konec stránky",
       "scroll": "Posouvejte stránku",
+      "scroll-itself": "Automaticky posouvat",
+      "scrolling": "Posouvání…",
+      "stop": "Zastavit",
       "title": "Celá stránka"
     },
     "window": "Okno"

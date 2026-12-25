@@ -182,7 +182,11 @@
       "done": "Fertig",
       "full": "Die Seite hat ihre maximale Länge erreicht",
       "lost": "Ein Stück zurückscrollen",
+      "page-end": "Seitenende",
       "scroll": "Seite scrollen",
+      "scroll-itself": "Automatisch scrollen",
+      "scrolling": "Wird gescrollt…",
+      "stop": "Stoppen",
       "title": "Ganze Seite"
     },
     "window": "Fenster"

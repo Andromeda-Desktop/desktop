@@ -165,7 +165,11 @@
       "done": "Feito",
       "full": "A páxina acadou a súa lonxitude máxima",
       "lost": "Despraza un pouco atrás",
+      "page-end": "Fin da páxina",
       "scroll": "Despraza a páxina",
+      "scroll-itself": "Autodesprazar",
+      "scrolling": "Desprazando…",
+      "stop": "Deter",
       "title": "Páxina enteira"
     },
     "window": "Xanela"

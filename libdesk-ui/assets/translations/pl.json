@@ -183,7 +183,11 @@
       "done": "Gotowe",
       "full": "Strona osiągnęła maksymalną długość",
       "lost": "Przewiń nieco wstecz",
+      "page-end": "Koniec strony",
       "scroll": "Przewijaj stronę",
+      "scroll-itself": "Autoprzewijanie",
+      "scrolling": "Przewijanie…",
+      "stop": "Zatrzymaj",
       "title": "Cała strona"
     },
     "window": "Okno"

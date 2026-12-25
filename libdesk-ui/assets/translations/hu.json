@@ -183,7 +183,11 @@
       "done": "Kész",
       "full": "Az oldal elérte a legnagyobb hosszát",
       "lost": "Görgess vissza egy kicsit",
+      "page-end": "Az oldal vége",
       "scroll": "Görgesd az oldalt",
+      "scroll-itself": "Automatikus görgetés",
+      "scrolling": "Görgetés…",
+      "stop": "Leállítás",
       "title": "Teljes oldal"
     },
     "window": "Ablak"

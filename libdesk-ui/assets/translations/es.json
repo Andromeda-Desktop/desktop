@@ -187,7 +187,11 @@
       "done": "Hecho",
       "full": "La página alcanzó su longitud máxima",
       "lost": "Desplaza un poco hacia atrás",
+      "page-end": "Fin de la página",
       "scroll": "Desplaza la página",
+      "scroll-itself": "Autodesplazar",
+      "scrolling": "Desplazando…",
+      "stop": "Detener",
       "title": "Página completa"
     },
     "window": "Ventana"

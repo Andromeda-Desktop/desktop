@@ -184,7 +184,11 @@
       "done": "Ferdig",
       "full": "Sida har nådd maksimal lengd",
       "lost": "Blad litt attende",
+      "page-end": "Slutten av sida",
       "scroll": "Blad gjennom sida",
+      "scroll-itself": "Blad automatisk",
+      "scrolling": "Blader…",
+      "stop": "Stopp",
       "title": "Heile sida"
     },
     "window": "Rute"
