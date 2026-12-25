@@ -68,8 +68,7 @@ public:
   // A glyph found no room.
   [[nodiscard]] bool full() const noexcept { return m_full; }
 
-  // Brings the texture up to date, with the render context current. True when frames drawn before it showed other
-  // texels: it is a new texture, or it holds what an earlier commit failed to send.
+  // Brings the texture up to date, with the render context current. True when the texture is new.
   bool commit(TextureManager& textures);
   [[nodiscard]] bool commitPending() const noexcept;
   // The last commit could not send its texels; they wait for the next one.

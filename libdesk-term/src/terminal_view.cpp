@@ -1262,6 +1262,7 @@ namespace term {
       m_grid->commit(*textures);
       if (!m_grid->uploadFailed()) {
         m_atlasRetryDelay = kFirstAtlasRetryDelay;
+        m_atlasRetryTimer.stop();
       } else if (m_host.requestFrame) {
         // The driver refused the glyphs, as it does when memory is short; nothing else sends them again.
         constexpr std::chrono::milliseconds kLongestRetryDelay{5000};

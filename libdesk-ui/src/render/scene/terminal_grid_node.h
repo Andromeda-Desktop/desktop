@@ -99,12 +99,12 @@ public:
 
   // Uploads new glyphs to the atlas texture. Call with the render context current, before the frame renders.
   void commit(TextureManager& textures);
-  // True when commit has work: new glyphs, a full atlas, or no texture yet.
+  // True when commit has work: new glyphs, a full atlas, no texture yet, or a frame of this grid drawn without glyphs.
   [[nodiscard]] bool commitPending() const noexcept {
-    return m_atlas != nullptr && (m_atlas->full() || m_atlas->commitPending());
+    return m_atlas != nullptr && (m_drewWithoutGlyphs || m_atlas->full() || m_atlas->commitPending());
   }
-  // The last commit could not send its glyphs: the frame after it draws without them, and a later commit that sends
-  // them repaints the grid.
+  // The last commit could not send its glyphs: the frame after it draws without them. The first commit after they
+  // are sent, by this grid or by another on the same atlas, repaints the grid.
   [[nodiscard]] bool uploadFailed() const noexcept { return m_atlas != nullptr && m_atlas->uploadFailed(); }
 
   [[nodiscard]] std::uint32_t background() const noexcept { return m_background; }
@@ -153,6 +153,7 @@ private:
   [[nodiscard]] float logical(int devicePx) const noexcept;
 
   std::shared_ptr<TerminalGlyphAtlas> m_atlas; // null before setFont
+  bool m_drewWithoutGlyphs = false; // a commit of this grid failed and no commit since found the atlas sent
   std::vector<std::uint32_t> m_shaped; // buildRow scratch: TerminalGlyphAtlas::shape output per cell
   std::vector<char32_t> m_run;          // buildRow scratch: one run of ligature symbols
   std::vector<int> m_order;             // moveRows scratch: the old row at each place
