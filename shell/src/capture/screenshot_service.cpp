@@ -49,7 +49,6 @@
 #include <sstream>
 #include <unistd.h>
 #include <utility>
-
 namespace capture {
 
   struct CaptureSettings {
@@ -558,7 +557,59 @@ void ScreenshotService::onSessionLocked() {
     std::exchange(m_regionPick, {})(std::nullopt);
   }
   m_preview.onSessionLocked();
+  if (m_text != nullptr) {
+    m_text->stop();
+  }
   m_capture.screenLocked();
+}
+
+void ScreenshotService::shutdown() {
+  m_preview.shutdown();
+  m_capture.shutdown();
+  m_text.reset();
+}
+
+void ScreenshotService::setTextReader(picture_text::Client& reader, std::function<void(PictureTextRead)> copied) {
+  m_text = std::make_unique<capture::ScreenText>(
+      reader,
+      capture::ScreenText::Hooks{
+          .pixels = [this](const std::string& output, auto done) { readHeld(output, std::move(done)); },
+          .changed =
+              [this] {
+                if (m_overlay != nullptr) {
+                  m_overlay->textChanged();
+                }
+              },
+          .letGo =
+              [this] {
+                if (m_overlaySession) {
+                  m_capture.cancelled(*m_overlaySession);
+                }
+              },
+          .copied = std::move(copied),
+          .keepBreaks = [this] { return m_configService.config().shell.pictureText.keepLineBreaks; },
+      }
+  );
+}
+
+void ScreenshotService::readHeld(
+    const std::string& output, std::function<void(std::optional<ScreencopyImage>)> done
+) {
+  if (m_overlayStill == nullptr) {
+    done(std::nullopt);
+    return;
+  }
+  m_overlayStill->read(
+      capture_session::ScreenTarget{output}, false, false,
+      [output, done = std::move(done)](capture::HeldStill::Pictures pictures) {
+        if (!pictures || pictures->empty()) {
+          kLog.warn("no pixels of {} to read text from: {}", output, pictures ? std::string{} : pictures.error());
+          done(std::nullopt);
+          return;
+        }
+        done(std::move(pictures->front().image.image));
+      }
+  );
 }
 
 bool ScreenshotService::onPointerEvent(const PointerEvent& event) {
@@ -581,7 +632,7 @@ bool ScreenshotService::onKeyboardEvent(const KeyboardEvent& event) {
   if (!event.pressed) {
     return false;
   }
-  if (m_overlay != nullptr) {
+  if (m_overlay != nullptr && m_overlay->shown()) {
     return m_overlay->onKeyboardEvent(event);
   }
   if (m_countdown != nullptr) {
@@ -652,6 +703,27 @@ void ScreenshotService::registerIpc(IpcService& ipc, const ConfigService& config
       return "error: render context unavailable\n";
     }
     beginBarCapture(*renderContext, request->options);
+    return "ok\n";
+  });
+
+  ipc.bind(noctalia::cli::msg::copyText, [this](const std::string& args) -> std::string {
+    if (!StringUtils::isBlank(args)) {
+      return "error: copy-text takes no arguments\n";
+    }
+    if (m_locked && m_locked()) {
+      return "error: the session is locked\n";
+    }
+    if (!available()) {
+      return "error: screen capture is not available on this compositor\n";
+    }
+    if (m_text == nullptr) {
+      return "error: text cannot be read without a session bus\n";
+    }
+    auto* renderContext = PanelManager::instance().renderContext();
+    if (renderContext == nullptr) {
+      return "error: render context unavailable\n";
+    }
+    beginTextCapture(*renderContext);
     return "ok\n";
   });
 
@@ -933,6 +1005,18 @@ void ScreenshotService::beginBarCapture(RenderContext& renderContext, const Outp
   DeferredCall::callLaterIfAlive(m_alive, [this, options] { print(capture_session::PickMode::Bar, options); });
 }
 
+void ScreenshotService::beginTextCapture(RenderContext& renderContext) {
+  if (m_overlaySession && m_overlay != nullptr) {
+    m_overlay->choose(capture_selection::Mode::Text);
+    return;
+  }
+  dropRegionPick();
+  m_renderContext = &renderContext;
+  OutputOptions options = outputOptionsFromConfig(m_configService.config());
+  options.showCursor = false;
+  DeferredCall::callLaterIfAlive(m_alive, [this, options] { print(capture_session::PickMode::Text, options); });
+}
+
 // A screenshot takes the selection screen from another feature that picks an area, which then hears nothing.
 void ScreenshotService::dropRegionPick() {
   if (m_regionPick) {
@@ -972,7 +1056,7 @@ void ScreenshotService::pickRegion(
     }
   };
   openOverlay(
-      {}, {.takeOnDraw = true, .settings = {}},
+      {.takeOnDraw = true, .settings = {}},
       {
           .take =
               [answer](capture_session::Target target, capture::ConfirmAction, std::uint8_t) {
@@ -989,15 +1073,16 @@ void ScreenshotService::pickRegion(
           .otherFolder = [] {},
       }
   );
+  m_overlay->show({});
 }
 
 void ScreenshotService::openOverlay(
-    capture::HeldView view, capture::CaptureOverlay::Setup setup, capture::CaptureOverlay::Callbacks callbacks
+    capture::CaptureOverlay::Setup setup, capture::CaptureOverlay::Callbacks callbacks
 ) {
   setup.uiScale = m_configService.config().accessibility.uiScale;
   setup.bottomTaken = m_bottomTaken;
   m_overlay = std::make_unique<capture::CaptureOverlay>(
-      m_wayland, *m_renderContext, std::move(view), std::move(setup), std::move(callbacks)
+      m_wayland, *m_renderContext, std::move(setup), std::move(callbacks)
   );
 }
 
@@ -1014,29 +1099,36 @@ capture::BarSettings ScreenshotService::barSettings(const OutputOptions& options
   };
 }
 
-void ScreenshotService::show(
-    capture_session::SessionId session, capture_session::PickMode mode, capture::HeldStill& still
-) {
+void ScreenshotService::prepare(capture_session::SessionId session, capture_session::PickMode mode) {
   const capture::CaptureJob* job = m_capture.job(session);
   if (job == nullptr || m_renderContext == nullptr) {
-    kLog.warn("no overlay can pick what was asked for");
-    m_capture.cancelled(session);
     return;
   }
   const OutputOptions& options = job->settings->options;
   const bool bar = mode == capture_session::PickMode::Bar;
-  const bool screens = mode == capture_session::PickMode::Screen;
+  const auto selects = [mode] {
+    switch (mode) {
+    case capture_session::PickMode::Bar:
+    case capture_session::PickMode::Area:
+      return capture_selection::Mode::Area;
+    case capture_session::PickMode::Screen:
+      return capture_selection::Mode::Screen;
+    case capture_session::PickMode::Text:
+      return capture_selection::Mode::Text;
+    }
+    return capture_selection::Mode::Area;
+  }();
   m_regionPick = {};
   m_overlaySession = session;
-  m_overlayStill = &still;
+  m_overlayStill = nullptr;
   openOverlay(
-      still.view(),
       {
-          .mode = screens ? capture_selection::Mode::Screen : capture_selection::Mode::Area,
+          .mode = selects,
           .bar = bar,
           .takeOnDraw = mode == capture_session::PickMode::Area && !options.confirmRegion,
-          .lastArea = screens ? std::nullopt : loadRememberedRegion(),
+          .lastArea = selects == capture_selection::Mode::Area ? loadRememberedRegion() : std::nullopt,
           .settings = barSettings(options),
+          .text = m_text.get(),
       },
       {
           .take =
@@ -1061,11 +1153,38 @@ void ScreenshotService::show(
                 m_capture.cancelled(session);
                 PanelManager::instance().openSettingsWindow("entry:shell.screenshot.directory", true);
               },
+          .copyText =
+              [this](const capture::TextTarget& target) {
+                if (m_text != nullptr) {
+                  m_text->copy(target);
+                }
+              },
+          .textMode =
+              [this](std::vector<capture_selection::Screen> screens) {
+                if (m_text == nullptr) {
+                  return;
+                }
+                if (screens.empty()) {
+                  m_text->stop();
+                } else {
+                  m_text->start(std::move(screens));
+                }
+              },
       }
   );
+}
+
+void ScreenshotService::show(capture_session::SessionId session, capture::HeldStill& still) {
+  if (m_overlaySession != session || m_overlay == nullptr) {
+    kLog.warn("no overlay can pick what was asked for");
+    m_capture.cancelled(session);
+    return;
+  }
+  m_overlayStill = &still;
   for (wl_surface* surface : m_overlay->surfaces()) {
     still.addOverlay(surface);
   }
+  m_overlay->show(still.view());
 }
 
 void ScreenshotService::close(capture_session::SessionId session) {
@@ -1075,6 +1194,9 @@ void ScreenshotService::close(capture_session::SessionId session) {
   m_overlaySession.reset();
   m_overlayStill = nullptr;
   m_overlay.reset();
+  if (m_text != nullptr) {
+    m_text->stillGone();
+  }
 }
 
 // The overlay has the keyboard while it is up: Print again only brings the focus to the bar.

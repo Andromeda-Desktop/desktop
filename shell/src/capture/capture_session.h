@@ -41,7 +41,7 @@ namespace capture_session {
   using Target = std::variant<AreaTarget, WindowTarget, ScreenTarget, AllScreensTarget, EachScreenTarget>;
 
   // The overlay's capture bar, or one kind of pick without it.
-  enum class PickMode : std::uint8_t { Bar, Area, Screen };
+  enum class PickMode : std::uint8_t { Bar, Area, Screen, Text };
   // A Print opens the overlay to pick, or takes a target that needs no pick.
   using PrintKind = std::variant<PickMode, Target>;
 
@@ -131,9 +131,13 @@ namespace capture_session {
   struct ReleaseStill {
     SessionId session;
   };
-  struct ShowOverlay {
+  // Gets the overlay ready, unseen, while the still is on its way.
+  struct PrepareOverlay {
     SessionId session;
     PickMode mode;
+  };
+  struct ShowOverlay {
+    SessionId session;
   };
   struct CloseOverlay {
     SessionId session;
@@ -194,8 +198,8 @@ namespace capture_session {
   };
 
   using Effect = std::variant<
-      AskStill, ReleaseStill, ShowOverlay, CloseOverlay, FocusOverlay, StartCountdown, StopCountdown, ReadBack,
-      OfferClipboard, EndOffer, StartEncode, OpenEditor, Publish, WriteFile, Saved, TellUser>;
+      AskStill, ReleaseStill, PrepareOverlay, ShowOverlay, CloseOverlay, FocusOverlay, StartCountdown, StopCountdown,
+      ReadBack, OfferClipboard, EndOffer, StartEncode, OpenEditor, Publish, WriteFile, Saved, TellUser>;
 
   // States.
   struct Idle {

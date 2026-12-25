@@ -109,6 +109,8 @@ namespace andromeda {
     void setShadowEnabled(bool enabled);
     void updateShadow(int contentWidth, int contentHeight, int borderInset, int cornerRadius, int topExtension);
     void hideShadow();
+    // A pooled shadow lies outside the window's tree, so the window's capture mark does not reach it.
+    void setShadowCaptureExcluded(bool excluded);
     void setShadowAnimationSource(wlr_scene_node* source) { m_shadow.setAnimationSource(source); }
     // `inPool` places the copy under every window of `parent`, otherwise directly below `source`.
     [[nodiscard]] ShadowSnapshot snapshotShadow(wlr_scene_tree* parent, wlr_scene_node* source, bool inPool) const {

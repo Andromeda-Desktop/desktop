@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <string_view>
 #include <vector>
+#include <xkbcommon/xkbcommon-keysyms.h>
 
 namespace {
 
@@ -70,6 +71,32 @@ namespace {
     area.dispatchPress(middle, y, BTN_LEFT, false);
   }
 
+  // A zoom-like range: steps of equal ratio, so the low factors get as much track as the high ones.
+  void sliderStepsByRatio(StubRenderer& renderer) {
+    Slider slider;
+    slider.setStepRatio(1.25);
+    slider.setRange(1.25, 15.0);
+    slider.setValue(2.0);
+    slider.setSize(204.0F, 32.0F);
+    slider.layout(renderer);
+    InputArea& area = *slider.inputArea();
+    const float y = area.height() * 0.5F;
+    expectNear("a stored value off the steps stays", slider.value(), 2.0);
+
+    area.dispatchKey(XKB_KEY_Right, 0, 0, true);
+    expectNear("an arrow up multiplies", slider.value(), 2.5);
+    area.dispatchKey(XKB_KEY_Left, 0, 0, true);
+    area.dispatchKey(XKB_KEY_Left, 0, 0, true);
+    expectNear("an arrow down divides", slider.value(), 1.6);
+
+    // 200 px of track less one 20 px knob, the knob's middle 12 px in: a quarter of the travel is 1.25 x 12^0.25 = 2.33.
+    area.dispatchPress(12.0F + 45.0F, y, BTN_LEFT, true);
+    expectNear("a quarter of the track", slider.value(), 2.441);
+    area.dispatchMotion(12.0F + 500.0F, y);
+    expectNear("the far end is the maximum", slider.value(), 15.0);
+    area.dispatchPress(12.0F + 500.0F, y, BTN_LEFT, false);
+  }
+
   void selectionKeepsTheWidth(StubRenderer& renderer) {
     Segmented segmented;
     segmented.addOption("Icons");
@@ -86,6 +113,7 @@ namespace {
 int main() {
   StubRenderer renderer;
   sliderKeepsTheGrab(renderer);
+  sliderStepsByRatio(renderer);
   selectionKeepsTheWidth(renderer);
   return failed ? 1 : 0;
 }

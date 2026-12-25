@@ -717,6 +717,7 @@ void wlr_scene_node_destroy(struct wlr_scene_node* node) {
     linked_node_destroy(&blur->transparency_mask_source);
     linked_node_destroy(&blur->front_source);
     fx_backdrop_probe_destroy(blur->backdrop_probe);
+    pixman_region32_fini(&blur->uncovered);
   } else if (node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
     struct wlr_scene_optimized_blur* optimized = wlr_scene_optimized_blur_from_node(node);
     pixman_region32_fini(&optimized->pending);
@@ -1009,6 +1010,36 @@ static bool blur_draws_opaque(struct wlr_scene_blur* blur) {
       && !blur->glass.on && wlr_scene_blur_get_transparency_mask_source(blur) == NULL;
 }
 
+// Nodes marked in any scene: at 0 no query walks the ancestors.
+static int capture_excluded_count;
+
+static void capture_excluded_destroy(struct wlr_addon* addon) {
+  capture_excluded_count--;
+  wlr_addon_finish(addon);
+  free(addon);
+}
+
+static const struct wlr_addon_interface capture_excluded_impl = {
+    .name = "capture_excluded",
+    .destroy = capture_excluded_destroy,
+};
+
+static struct wlr_addon* capture_excluded_mark(struct wlr_scene_node* node) {
+  return wlr_addon_find(&node->addons, &capture_excluded_impl, &capture_excluded_impl);
+}
+
+bool wlr_scene_node_capture_excluded(struct wlr_scene_node* node) {
+  if (capture_excluded_count == 0) {
+    return false;
+  }
+  for (; node != NULL; node = node->parent != NULL ? &node->parent->node : NULL) {
+    if (capture_excluded_mark(node) != NULL) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // `effects` is the scene's effect state, already looked up by the caller (NULL
 // when the scene has none). Transient animations keep the conservative
 // scene-wide policy. A persistent effect only exempts its own subtree: the
@@ -1019,6 +1050,10 @@ static void scene_node_opaque_region(
   if (effects != NULL
       && (effects->transient > 0
           || ((effects->persistent > 0 || effects->bounded > 0) && effect_over_node(node) != NULL))) {
+    return;
+  }
+  // A capture leaves the node out, so what lies under it must stay drawn.
+  if (wlr_scene_node_capture_excluded(node)) {
     return;
   }
   int width, height;
@@ -1178,6 +1213,8 @@ struct scene_update_data {
   const struct scene_effects* effects;
   pixman_region32_t* visible;
   const pixman_region32_t* update_region;
+  // Backdrops of the blur nodes that this update covered or uncovered; they reach past update_region.
+  pixman_region32_t* resample;
   struct wlr_box update_box;
   struct wl_list* outputs;
   bool calculate_visibility;
@@ -1231,9 +1268,13 @@ struct render_data {
   struct wlr_texture* fade_texture;
   pixman_region32_t fade_region;
   bool shadow_capture;
-  // Rendering an unfiltered effect capture: in-place slots do not run and
-  // capture composites use the capture role's history.
+  // Rendering the composition captures read: composites use the capture role's
+  // history and no display-only cache.
   bool effect_capture;
+  // With effect_capture: in-place slots and output effects still draw.
+  bool capture_keeps_effects;
+  // With effect_capture: nodes excluded from captures are not drawn.
+  bool hide_excluded;
   // An earlier composition this frame emitted output_sample.
   bool sampled_earlier;
   // Drawing the optimized blur source: buffers draw without their tint.
@@ -1809,33 +1850,8 @@ static bool scene_node_update_iterator(
 ) {
   struct scene_update_data* data = _data;
 
-  if (node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
-    struct wlr_scene_optimized_blur* scene_blur = wlr_scene_optimized_blur_from_node(node);
-    // Nodes below are not culled where the cache re-renders now, so its capture sees them; elsewhere they stay
-    // culled by opaque nodes above (a fullscreen window over the wallpaper).
-    pixman_region32_t work;
-    pixman_region32_init(&work);
-    if (optimized_blur_work(scene_blur, &work)) {
-      pixman_region32_intersect(&work, &work, data->update_region);
-      pixman_region32_union(data->visible, data->visible, &work);
-    }
-    pixman_region32_fini(&work);
-  }
-
   struct wlr_box box = {.x = lx, .y = ly};
   scene_node_get_size(node, &box.width, &box.height);
-
-  if (node->type == WLR_SCENE_NODE_BLUR && data->calculate_visibility && node->enabled
-      && !blur_samples_cache(wlr_scene_blur_from_node(node))) {
-    // A live blur samples what is under its box, plus the kernel reach: opaque nodes above it (a menu's own rows) must
-    // not cull that content, or the blur reads the last frame's pixels there and smears them back in.
-    const int reach = scene_blur_reach(scene_node_get_root(node));
-    pixman_region32_t sampled;
-    pixman_region32_init_rect(&sampled, box.x - reach, box.y - reach, box.width + 2 * reach, box.height + 2 * reach);
-    pixman_region32_intersect(&sampled, &sampled, data->update_region);
-    pixman_region32_union(data->visible, data->visible, &sampled);
-    pixman_region32_fini(&sampled);
-  }
 
   // Occluders never cull a persistent effect's input, which its program may sample anywhere.
   // A fully covered window with a persistent effect keeps its output membership and frame callbacks.
@@ -1844,8 +1860,48 @@ static bool scene_node_update_iterator(
     animation = effect_over_node(node);
   }
   const bool keep_input = animation != NULL && animation->persistent;
+
+  if (node->type == WLR_SCENE_NODE_BLUR && data->calculate_visibility && node->enabled) {
+    struct wlr_scene_blur* blur = wlr_scene_blur_from_node(node);
+    pixman_region32_subtract(&blur->uncovered, &blur->uncovered, data->update_region);
+    pixman_region32_union(&blur->uncovered, &blur->uncovered, keep_input ? data->update_region : data->visible);
+    pixman_region32_intersect_rect(&blur->uncovered, &blur->uncovered, box.x, box.y, box.width, box.height);
+    if (acc_clip != NULL) {
+      pixman_region32_intersect(&blur->uncovered, &blur->uncovered, acc_clip);
+    }
+
+    // A live blur that shows samples what is under its box, plus the kernel reach: opaque nodes above it (a menu's own
+    // rows) must not cull that content, or the blur reads the last frame's pixels there and smears them back in.
+    const bool keeps_backdrop = !blur_samples_cache(blur) && pixman_region32_not_empty(&blur->uncovered);
+    if (keeps_backdrop || blur->keeps_backdrop) {
+      const int reach = scene_blur_reach(scene_node_get_root(node));
+      pixman_region32_t sampled;
+      pixman_region32_init_rect(&sampled, box.x - reach, box.y - reach, box.width + 2 * reach, box.height + 2 * reach);
+      if (keeps_backdrop != blur->keeps_backdrop) {
+        pixman_region32_union(data->resample, data->resample, &sampled);
+      }
+      if (keeps_backdrop) {
+        pixman_region32_intersect(&sampled, &sampled, data->update_region);
+        pixman_region32_union(data->visible, data->visible, &sampled);
+      }
+      pixman_region32_fini(&sampled);
+    }
+    blur->keeps_backdrop = keeps_backdrop;
+  }
+
   pixman_region32_subtract(&node->visible, &node->visible, data->update_region);
   pixman_region32_union(&node->visible, &node->visible, keep_input ? data->update_region : data->visible);
+  if (node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
+    // The cache is drawn where it re-renders now, also under an opaque window. The nodes below stay culled there:
+    // its capture draws them whatever their visibility, and a covered surface must not be told that it shows.
+    pixman_region32_t work;
+    pixman_region32_init(&work);
+    if (optimized_blur_work(wlr_scene_optimized_blur_from_node(node), &work)) {
+      pixman_region32_intersect(&work, &work, data->update_region);
+      pixman_region32_union(&node->visible, &node->visible, &work);
+    }
+    pixman_region32_fini(&work);
+  }
   pixman_region32_intersect_rect(&node->visible, &node->visible, lx, ly, box.width, box.height);
 
   if (acc_clip != NULL) {
@@ -2090,12 +2146,15 @@ static void scene_update_region(struct wlr_scene* scene, const pixman_region32_t
   pixman_region32_t visible;
   pixman_region32_init(&visible);
   pixman_region32_copy(&visible, update_region);
+  pixman_region32_t resample;
+  pixman_region32_init(&resample);
 
   struct pixman_box32* region_box = pixman_region32_extents(update_region);
   struct scene_update_data data = {
       .effects = scene_effects_get(scene, false),
       .visible = &visible,
       .update_region = update_region,
+      .resample = &resample,
       .update_box =
           {
               .x = region_box->x1,
@@ -2110,8 +2169,14 @@ static void scene_update_region(struct wlr_scene* scene, const pixman_region32_t
 
   // update node visibility and output enter/leave events
   scene_nodes_in_box(&scene->tree.node, &data.update_box, scene_node_update_iterator, &data);
-
   pixman_region32_fini(&visible);
+
+  // A backdrop's change can only cover or uncover blur nodes below it, so this ends.
+  pixman_region32_subtract(&resample, &resample, update_region);
+  if (pixman_region32_not_empty(&resample)) {
+    scene_update_region(scene, &resample);
+  }
+  pixman_region32_fini(&resample);
 }
 
 static void
@@ -2130,6 +2195,11 @@ scene_node_cleanup_when_disabled(struct wlr_scene_node* node, bool xwayland_rest
   }
 
   pixman_region32_clear(&node->visible);
+  if (node->type == WLR_SCENE_NODE_BLUR) {
+    struct wlr_scene_blur* blur = wlr_scene_blur_from_node(node);
+    pixman_region32_clear(&blur->uncovered);
+    blur->keeps_backdrop = false;
+  }
   update_node_update_outputs(node, outputs, NULL, NULL);
 
 #if WLR_HAS_XWAYLAND
@@ -3082,6 +3152,7 @@ struct wlr_scene_blur* wlr_scene_blur_create(struct wlr_scene_tree* parent, int 
   }
   assert(parent);
   scene_node_init(&blur->node, WLR_SCENE_NODE_BLUR, parent);
+  pixman_region32_init(&blur->uncovered);
 
   blur->alpha = 1.0f;
   blur->ignore_alpha = 0.0f;
@@ -4239,6 +4310,25 @@ void scene_node_get_size(struct wlr_scene_node* node, int* width, int* height) {
   }
 }
 
+void wlr_scene_node_set_capture_excluded(struct wlr_scene_node* node, bool excluded) {
+  struct wlr_addon* mark = capture_excluded_mark(node);
+  if ((mark != NULL) == excluded) {
+    return;
+  }
+  if (excluded) {
+    mark = calloc(1, sizeof(*mark));
+    if (mark == NULL) {
+      wlr_log(WLR_ERROR, "Cannot exclude a node from captures: out of memory");
+      abort();
+    }
+    wlr_addon_init(mark, &node->addons, &capture_excluded_impl, &capture_excluded_impl);
+    capture_excluded_count++;
+  } else {
+    capture_excluded_destroy(mark);
+  }
+  scene_node_update(node, NULL);
+}
+
 void wlr_scene_node_set_enabled(struct wlr_scene_node* node, bool enabled) {
   if (node->enabled == enabled) {
     return;
@@ -4532,7 +4622,9 @@ static void render_optimized_source(
   below.optimized_source = true;
   for (struct render_list_entry* e = data->entries + data->entry_count - 1; e > cache_entry; e--) {
     struct wlr_scene_node* node = e->node;
-    if (node->type == WLR_SCENE_NODE_BLUR || node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
+    // One cache serves the display and the capture copy, so it never holds what captures leave out.
+    if (node->type == WLR_SCENE_NODE_BLUR || node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR
+        || wlr_scene_node_capture_excluded(node)) {
       continue;
     }
     int width = 0, height = 0;
@@ -5277,7 +5369,7 @@ static void scene_entry_render(struct render_list_entry* entry, const struct ren
                                    scene_blur->height);
         scene_blur->pending_age = 0;
         scene_blur->dirty = false;
-        // The whole-node mark un-culled the nodes below; only the sampled part of pending needs them now.
+        // The whole-node mark kept this whole node visible; only the sampled part of pending needs that now.
         struct wlr_scene* stale_root = scene_node_get_root(node);
         pixman_region32_union_rect(&stale_root->blur_visibility_stale, &stale_root->blur_visibility_stale, blur_x,
                                    blur_y, scene_blur->width, scene_blur->height);
@@ -5748,7 +5840,7 @@ static void render_in_place_slots(
     struct scene_animation* animation, const struct render_data* data, int lx, int ly, const struct wlr_box* box,
     const struct wlr_box* logical_box, const pixman_region32_t* clip
 ) {
-  if (data->effect_capture || !animation->in_place) {
+  if ((data->effect_capture && !data->capture_keeps_effects) || !animation->in_place) {
     return;
   }
   struct fx_gles_render_pass* pass = fx_get_render_pass(data->render_pass);
@@ -5809,7 +5901,7 @@ static void render_in_place_slots(
         .output = data->output->output,
         .update_history =
             !data->shadow_capture && data->backdrop_group == NULL && !workspace_repeated(animation->node, data),
-        .role = 0,
+        .role = data->effect_capture ? 1 : 0,
         .corner_radius = corner_radius,
     };
     fx_render_pass_effect_in_place(pass, &composite);
@@ -5849,6 +5941,7 @@ static bool blur_entry_shareable(
     const struct render_list_entry* entry, struct wlr_scene_node* stop, const struct render_data* data
 ) {
   if (entry->node->type != WLR_SCENE_NODE_BLUR || data->shadow_capture
+      || (data->hide_excluded && wlr_scene_node_capture_excluded(entry->node))
       || excluded_from_backdrop(entry->node, data->backdrop_group)
       || excluded_from_backdrop(entry->node, data->workspace_group)
       || outer_animation(entry->node, stop, fx_get_render_pass(data->render_pass)->buffer->renderer) != NULL) {
@@ -5967,7 +6060,8 @@ static void render_animated_range(
   int shared_end = -1;
   for (int i = high; i >= low;) {
     if (excluded_from_backdrop(entries[i].node, data->backdrop_group)
-        || excluded_from_backdrop(entries[i].node, data->workspace_group)) {
+        || excluded_from_backdrop(entries[i].node, data->workspace_group)
+        || (data->hide_excluded && wlr_scene_node_capture_excluded(entries[i].node))) {
       i--;
       continue;
     }
@@ -6875,7 +6969,7 @@ static void render_output_effect(
       .history = history,
       .output = data->output->output,
       .update_history = true,
-      .role = 0,
+      .role = data->effect_capture ? 1 : 0,
       .pointer = pointer,
       .pointer_path = pointer_path,
   };
@@ -6884,7 +6978,7 @@ static void render_output_effect(
 
 // The screen slot, then the cursor slot over its result.
 static void render_output_effects(struct scene_output_effects* effects, const struct render_data* data) {
-  if (effects == NULL || data->effect_capture) {
+  if (effects == NULL || (data->effect_capture && !data->capture_keeps_effects)) {
     return;
   }
   const struct wlr_box whole = {.width = data->logical.width, .height = data->logical.height};
@@ -7279,6 +7373,11 @@ void wlr_scene_output_set_overlay_planes_enabled(struct wlr_scene_output* scene_
 enum wlr_scene_direct_scanout_status
 wlr_scene_output_direct_scanout_status(const struct wlr_scene_output* scene_output) {
   return scene_output->direct_scanout_status;
+}
+
+enum wlr_scene_capture_exclusion
+wlr_scene_output_capture_exclusion(const struct wlr_scene_output* scene_output) {
+  return scene_output->capture_exclusion;
 }
 
 const char* wlr_scene_output_overlay_refusal(const struct wlr_scene_output* scene_output) {
@@ -8653,6 +8752,36 @@ static bool damage_grow_to_box(
   return true;
 }
 
+// The capture copy without the excluded nodes is this buffer with them drawn over afterwards, so outside them the two
+// compositions are the same pixels: redrawing the excluded boxes is enough. Effects, a workspace transition, a color
+// transform (the copy converts only what the pass drew) and damage highlights need the whole output.
+static void damage_capture_excluded(
+    const struct wlr_scene_output_state_options* options, const struct fx_gles_render_pass* pass,
+    struct render_data* data
+) {
+  bool whole = data->persistent_visible || data->transient_effects || options->workspace_from != NULL
+      || pass->has_color_transform || data->output->scene->debug_damage_option == WLR_SCENE_DEBUG_DAMAGE_HIGHLIGHT;
+  for (int i = 0; !whole && i < data->entry_count; i++) {
+    struct wlr_scene_node* node = data->entries[i].node;
+    if (!wlr_scene_node_capture_excluded(node)) {
+      continue;
+    }
+    // An effect may draw past its node's box.
+    whole = effect_over_node(node) != NULL;
+    pixman_region32_t shown;
+    pixman_region32_init(&shown);
+    pixman_region32_copy(&shown, &node->visible);
+    pixman_region32_translate(&shown, -data->logical.x, -data->logical.y);
+    logical_to_buffer_coords(&shown, data, true);
+    pixman_region32_union(&data->damage, &data->damage, &shown);
+    pixman_region32_fini(&shown);
+  }
+  if (whole) {
+    const struct wlr_buffer* target = pass->buffer->buffer;
+    pixman_region32_union_rect(&data->damage, &data->damage, 0, 0, target->width, target->height);
+  }
+}
+
 // Grows `damage` to cover every persistent effect box and output effect box
 // it touches, and repeats until nothing grows: covering one box can reach
 // another. A program may read any texel of its box, and its input only holds
@@ -8848,6 +8977,7 @@ static bool scene_output_build_state(
   }
   // The state that showed the previous layer buffers was committed or dropped by now.
   scene_output_unlock_layer_buffers(scene_output);
+  scene_output->capture_exclusion = WLR_SCENE_CAPTURE_EXCLUSION_NONE;
   struct wlr_scene_timer* timer = options->timer;
   struct timespec start_time;
   if (timer) {
@@ -8982,11 +9112,17 @@ static bool scene_output_build_state(
   render_data.entry_count = list_len;
   scene_output_choose_blur_sources(scene_output, list_data, list_len);
 
-  // Looked up only with scene effects, output slots, or a pending capture; otherwise
+  bool hide_excluded = false;
+  for (int i = 0; options->hide_capture_excluded && !hide_excluded && i < list_len; i++) {
+    hide_excluded = wlr_scene_node_capture_excluded(list_data[i].node);
+  }
+
+  // Looked up only with scene effects, output slots, or a capture copy; otherwise
   // there is nothing to draw, save, or release.
   const bool capture_pending = options->effect_capture_pending;
+  const bool capture_copy = capture_pending || hide_excluded;
   struct scene_output_effects* output_effects =
-      effects != NULL || capture_pending || scene_output->output_effects_configured
+      effects != NULL || capture_copy || scene_output->output_effects_configured
       ? scene_output_effects_get(scene_output, false)
       : NULL;
 
@@ -9027,20 +9163,26 @@ static bool scene_output_build_state(
     fx_renderer_clear_animation_buffers(output);
   }
 
-  bool unfiltered_pass = capture_pending && in_place_visible && (output_effects == NULL || !output_effects->in_capture);
+  bool strip_effects = capture_pending && in_place_visible && (output_effects == NULL || !output_effects->in_capture);
+  bool unfiltered_pass = strip_effects || hide_excluded;
   if (unfiltered_pass && output_effects == NULL) {
     output_effects = scene_output_effects_get(scene_output, true);
-    unfiltered_pass = output_effects != NULL;
+    if (output_effects == NULL) {
+      if (hide_excluded) {
+        scene_output->capture_exclusion = WLR_SCENE_CAPTURE_EXCLUSION_FAILED;
+      }
+      unfiltered_pass = strip_effects = hide_excluded = false;
+    }
   }
   if (output_effects != NULL) {
-    if (output_effects->capture_was_pending && !capture_pending) {
+    if (output_effects->capture_was_pending && !capture_copy) {
       // The capture ended: its histories and buffers go with it.
       scene_reset_capture_histories(scene_output->scene, output);
       output_effects_release_capture(scene_output);
     }
-    output_effects->capture_was_pending = capture_pending;
+    output_effects->capture_was_pending = capture_copy;
   }
-  if (unfiltered_pass) {
+  if (strip_effects) {
     // The display composition redraws everything the unfiltered one drew.
     scene_output_damage_whole(scene_output);
   }
@@ -9163,6 +9305,8 @@ static bool scene_output_build_state(
     }
   } else if (debug_damage == WLR_SCENE_DEBUG_DAMAGE_HIGHLIGHT) {
     scanout_status = WLR_SCENE_DIRECT_SCANOUT_DEBUG_DAMAGE;
+  } else if (hide_excluded) {
+    scanout_status = WLR_SCENE_DIRECT_SCANOUT_CAPTURE;
   } else {
     scanout_result = scene_entry_try_direct_scanout(&list_data[0], state, &render_data, NULL, 0, &scanout_status);
   }
@@ -9332,6 +9476,9 @@ static bool scene_output_build_state(
     pixman_region32_union(&render_data.damage, &render_data.damage, &full_damage);
     wlr_output_state_set_damage(state, &full_damage);
     pixman_region32_fini(&full_damage);
+  }
+  if (hide_excluded) {
+    damage_capture_excluded(options, fx_pass, &render_data);
   }
   pixman_region32_subtract(&recorded, &render_data.damage, &recorded);
   pixman_region32_union(&backdrop, &backdrop, &recorded);
@@ -9522,10 +9669,30 @@ static bool scene_output_build_state(
   if (unfiltered_pass) {
     struct render_data clean = render_data;
     clean.effect_capture = true;
+    clean.capture_keeps_effects = !strip_effects;
+    clean.hide_excluded = hide_excluded;
     render_workspace_scene(options, &clean);
+    if (options->still != NULL && hide_excluded) {
+      *options->still_written = fx_render_pass_copy_out(fx_pass, options->still);
+    }
+    if (clean.capture_keeps_effects) {
+      render_output_effects(output_effects, &clean);
+    }
     wlr_output_add_software_cursors_to_render_pass(output, render_pass, &render_data.damage);
-    if (fx_render_pass_save_effect_capture(fx_pass)) {
+    // The copy takes the whole buffer: the blur padding goes back first.
+    if (blur_saved_pixels != NULL) {
+      fx_render_pass_read_to_buffer(fx_pass, &fx_pass->blur_padding_region, fx_pass->buffer, blur_saved_pixels);
+    }
+    const bool saved = fx_render_pass_save_effect_capture(fx_pass);
+    if (saved) {
       fx_pass->output_buffer->effect_capture_owner = scene_output;
+    }
+    if (hide_excluded) {
+      scene_output->capture_exclusion =
+          saved ? WLR_SCENE_CAPTURE_EXCLUSION_HIDDEN : WLR_SCENE_CAPTURE_EXCLUSION_FAILED;
+    }
+    // Excluded nodes stay on screen even without the copy.
+    if (saved || hide_excluded) {
       // Start the display composition from the background again.
       render_background(render_pass, scene_output->scene, buffer, &render_data.damage, WLR_RENDER_BLEND_MODE_NONE);
       render_data.sampled_earlier = true;
@@ -9558,7 +9725,9 @@ static bool scene_output_build_state(
     }
   }
 
-  if (options->still != NULL && !cursors_drawn) {
+  // With excluded nodes in view the still comes from the composition without them, or not at all.
+  if (options->still != NULL && !cursors_drawn
+      && scene_output->capture_exclusion == WLR_SCENE_CAPTURE_EXCLUSION_NONE) {
     *options->still_written = fx_render_pass_copy_out(fx_pass, options->still);
   }
 

@@ -4,6 +4,7 @@
 #include "core/timer_manager.h"
 #include "shell/chrome_leaving.h"
 #include "shell/dock/dock_launch.h"
+#include "shell/focus/shell_focus.h"
 #include "shell/bar/widgets/taskbar_preview.h"
 #include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
@@ -41,10 +42,16 @@ namespace shell::dock {
   struct DockPopup;
 } // namespace shell::dock
 
-class Dock {
+class Dock : public ShellFocusSurfaces {
 public:
   Dock();
-  ~Dock();
+  ~Dock() override;
+
+  // Keyboard reach: a dock is one row. While it holds the keyboard it stays shown, above fullscreen windows.
+  [[nodiscard]] std::vector<Row> focusRows(wl_output* output) override;
+  void holdKeyboard(wl_surface* surface, LayerShellKeyboard mode) override;
+  // A dock laid out again or went.
+  void setRowsChangedCallback(std::function<void()> callback) { m_rowsChangedCallback = std::move(callback); }
 
   bool initialize(
       CompositorPlatform& platform, ConfigService* config, RenderContext* renderContext,
@@ -73,6 +80,8 @@ public:
   void setShelf(shelf::Store*, std::function<void()> visibilityChanged);
   void shelfChanged();
   bool visibleOn(wl_output*) const;
+  // The room a dock keeps free at the bottom of an output; 0 without one there.
+  [[nodiscard]] int reservedBottom(wl_output* output) const;
   // How far up from the output's lower or right end a shown dock reaches, without what other surfaces reserve there.
   [[nodiscard]] float bottomReach(wl_output* output) const;
   [[nodiscard]] float rightReach(wl_output* output) const;
@@ -162,6 +171,7 @@ private:
   bool m_smartAutoHideReevalQueued = false;
   shelf::Store* m_shelf = nullptr;
   std::function<void()> m_visibilityChanged;
+  std::function<void()> m_rowsChangedCallback;
   DesktopFileOps* m_fileOps = nullptr;
   bool m_trashFull = false;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);

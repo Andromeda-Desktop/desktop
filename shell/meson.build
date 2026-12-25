@@ -446,6 +446,7 @@ _noctalia_source_paths = [
   'src/dbus/link/link_service.cpp',
   'src/dbus/link/link_device_state.cpp',
   'src/dbus/link/quickshare_service.cpp',
+  'src/dbus/andromeda/dbus_speech_client.cpp',
   'src/dbus/andromeda/lock_notice_client.cpp',
   'src/dbus/andromeda/lock_service.cpp',
   'src/dbus/andromeda/shell_service.cpp',
@@ -550,10 +551,16 @@ _noctalia_source_paths = [
   'src/system/xkb_layout_catalog.cpp',
   'src/system/default_app_candidates.cpp',
   'src/system/display_manager.cpp',
+  'src/shell/chrome_edges.cpp',
   'src/shell/chrome_motion.cpp',
   'src/shell/chrome_transition.cpp',
   'src/shell/chrome_windows.cpp',
+  'src/shell/announcer.cpp',
+  'src/shell/focus/pressables.cpp',
+  'src/shell/focus/shell_focus.cpp',
+  'src/shell/focus/shell_focus_model.cpp',
   'src/shell/bar/bar.cpp',
+  'src/shell/bar/bar_focus.cpp',
   'src/shell/bar/bar_hiding.cpp',
   'src/shell/bar/bar_instance_state.cpp',
   'src/shell/bar/bar_ipc.cpp',
@@ -563,6 +570,7 @@ _noctalia_source_paths = [
   'src/shell/clipboard/clipboard_paste.cpp',
   'src/shell/dock/dock.cpp',
   'src/shell/dock/dock_context_menu.cpp',
+  'src/shell/dock/dock_focus.cpp',
   'src/shell/dock/dock_geometry.cpp',
   'src/shell/dock/dock_instance.cpp',
   'src/shell/dock/dock_drop.cpp',
@@ -654,6 +662,8 @@ _noctalia_source_paths = [
   'src/shell/lockscreen/lock_phone_row.cpp',
   'src/shell/lockscreen/lock_surface.cpp',
   'src/shell/lockscreen/lockscreen_transition.cpp',
+  'src/shell/osd/accessibility_osd.cpp',
+  'src/shell/osd/screen_flash.cpp',
   'src/shell/osd/audio_osd.cpp',
   'src/shell/osd/media_osd.cpp',
   'src/shell/osd/brightness_osd.cpp',
@@ -664,6 +674,10 @@ _noctalia_source_paths = [
   'src/shell/osd/osd_overlay.cpp',
   'src/shell/osd/toast_overlay.cpp',
   'src/shell/quick_capture/quick_capture_panel.cpp',
+  'src/shell/captions/captions_panel.cpp',
+  'src/shell/captions/captions_places.cpp',
+  'src/shell/hover_click/hover_click_panel.cpp',
+  'src/shell/large_text/large_text.cpp',
   'src/shell/shelf/file_card.cpp',
   'src/shell/shelf/held_files.cpp',
   'src/shell/shelf/listing.cpp',
@@ -672,6 +686,7 @@ _noctalia_source_paths = [
   'src/shell/shelf/shelf_edge.cpp',
   'src/shell/live_activity/live_activity_island.cpp',
   'src/shell/hot_corners/hot_corners.cpp',
+  'src/shell/osk/osk_panel.cpp',
   'src/shell/panel/panel_click_shield.cpp',
   'src/shell/panel/panel_manager.cpp',
   'src/shell/panel/persistent_panel_host.cpp',
@@ -690,7 +705,16 @@ _noctalia_source_paths = [
   'src/shell/session/session_guard.cpp',
   'src/shell/display_mode/display_mode_panel.cpp',
   'src/shell/desktop_layout/desktop_layout.cpp',
+  'src/shell/setup_wizard/setup_wizard_import.cpp',
   'src/shell/setup_wizard/setup_wizard_panel.cpp',
+  'src/shell/setup/setup_client.cpp',
+  'src/shell/setup/setup_folder.cpp',
+  'src/shell/setup/setup_folder_model.cpp',
+  'src/shell/setup/setup_import_model.cpp',
+  'src/shell/setup/setup_keep_prompt.cpp',
+  'src/shell/setup/setup_steps.cpp',
+  'src/shell/setup/setup_steps_model.cpp',
+  'src/shell/setup/setup_words.cpp',
   'src/shell/settings/bar_widget_editor.cpp',
   'src/shell/settings/biometric_enroll_sheet.cpp',
   'src/shell/settings/color_spec_picker.cpp',
@@ -717,6 +741,9 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_content_software_update.cpp',
   'src/shell/settings/settings_window_devices.cpp',
   'src/shell/settings/settings_window_problems.cpp',
+  'src/shell/settings/settings_content_setup.cpp',
+  'src/shell/settings/settings_window_setup.cpp',
+  'src/shell/settings/settings_window_setup_folder.cpp',
   'src/shell/settings/settings_window_software_update.cpp',
   'src/shell/settings/settings_content_wifi.cpp',
   'src/shell/settings/settings_window_wifi.cpp',
@@ -759,6 +786,8 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_registry_general.cpp',
   'src/shell/settings/settings_registry_helpers.cpp',
   'src/shell/settings/settings_registry_shell.cpp',
+  'src/shell/settings/settings_registry_speech.cpp',
+  'src/shell/settings/settings_registry_picture_text.cpp',
   'src/shell/settings/settings_registry_system.cpp',
   'src/shell/settings/settings_sidebar.cpp',
   'src/shell/settings/settings_pages.cpp',
@@ -781,6 +810,17 @@ _noctalia_source_paths = [
   'src/shell/tray/tray_settings.cpp',
   'src/shell/tray/tray_menu.cpp',
   'src/shell/tray/tray_theme_path_index.cpp',
+  'src/app/speech_features.cpp',
+  'src/app/picture_text_features.cpp',
+  'src/speech/caption_text.cpp',
+  'src/speech/live_captions.cpp',
+  'src/speech/read_aloud.cpp',
+  'src/models/model_text.cpp',
+  'src/picture_text/copy_text.cpp',
+  'src/speech/voice_typing.cpp',
+  'src/system/accessibility_bus.cpp',
+  'src/system/accessibility_follow.cpp',
+  'src/system/accessibility_text.cpp',
   'src/system/app_identity.cpp',
   'src/shell/wallpaper/wallpaper_paths.cpp',
   'src/shell/wallpaper/wallpaper_selection.cpp',
@@ -817,6 +857,7 @@ _noctalia_source_paths = [
   'src/shell/bar/widgets/clock_widget.cpp',
   'src/shell/bar/widgets/clock_widget_definition.cpp',
   'src/shell/bar/widgets/debug_indicator_widget.cpp',
+  'src/shell/bar/widgets/sticky_keys_widget.cpp',
   'src/shell/bar/widgets/keyboard_layout_widget.cpp',
   'src/shell/bar/widgets/keyboard_layout_widget_definition.cpp',
   'src/shell/bar/widgets/lock_keys_widget.cpp',
@@ -841,6 +882,8 @@ _noctalia_source_paths = [
   'src/shell/bar/widgets/session_widget_definition.cpp',
   'src/shell/bar/widgets/settings_widget.cpp',
   'src/shell/bar/widgets/settings_widget_definition.cpp',
+  'src/shell/bar/widgets/on_screen_keyboard_widget.cpp',
+  'src/shell/bar/widgets/on_screen_keyboard_widget_definition.cpp',
   'src/shell/bar/widgets/show_desktop_widget.cpp',
   'src/shell/bar/widgets/show_desktop_widget_definition.cpp',
   'src/shell/bar/widgets/spacer_widget.cpp',
@@ -915,6 +958,7 @@ _noctalia_source_paths = [
   'src/capture/capture_overlay.cpp',
   'src/capture/capture_overlay_countdown.cpp',
   'src/capture/capture_bar.cpp',
+  'src/capture/screen_text.cpp',
   'src/capture/markup_client.cpp',
   'src/shell/bar/widgets/screenshot_widget.cpp',
   'src/shell/bar/widgets/window_menu_widget.cpp',
@@ -992,6 +1036,7 @@ _noctalia_source_paths = [
   'src/theme/fixed_palette.cpp',
   'src/theme/toolkit_theme_files.cpp',
   'src/theme/live_appearance_sync.cpp',
+  'src/theme/scheme_follow.cpp',
   'src/theme/theme_package.cpp',
   'src/theme/theme_resolve.cpp',
   'src/theme/theme_store.cpp',
@@ -1164,6 +1209,12 @@ noctalia_auth_ui_lib = static_library('noctalia_auth_ui',
     'src/shell/auth/logo_mark.cpp',
     'src/shell/auth/logo_motion.cpp',
     'src/shell/auth/ryoku_auth_scene.cpp',
+    'src/shell/osk/osk_accents.cpp',
+    'src/shell/osk/osk_board.cpp',
+    'src/shell/osk/osk_keymap.cpp',
+    'src/shell/osk/osk_model.cpp',
+    'src/shell/osk/osk_overlay.cpp',
+    'src/shell/osk/osk_view.cpp',
   ),
   dependencies: [desk_ui_dep],
   include_directories: _noctalia_inc,
@@ -1425,6 +1476,7 @@ if build_tests
     'dock_shelf_press',
     'dock_slide',
     'dock_state',
+    'first_start_state',
     'enterprise_cert_store',
     'enterprise_certificate',
     'enterprise_credentials',
@@ -1469,6 +1521,8 @@ if build_tests
     'input_bidi',
     'input_dispatcher',
     'input_password_mode',
+    'large_text',
+    'shell_focus',
     'input_readline_shortcuts',
     'multi_click',
     'dmenu_exec',
@@ -1476,6 +1530,7 @@ if build_tests
     'ipc_service',
     'askpass_request',
     'auth_dialog_state',
+    'scheme_follow',
     'plugin_permissions',
     'iwd_diagnostics',
     'jxl_decoder',
@@ -1517,6 +1572,9 @@ if build_tests
     'logo_mark',
     'logo_motion',
     'lock_hint_render',
+    'osk_model',
+    'osk_render',
+    'touch_fingers',
     'offscreen_render',
     'picture_read',
     'galaxy_render',
@@ -1590,10 +1648,16 @@ if build_tests
     'settings_page_columns',
     'settings_pages',
     'settings_choices',
+    'settings_scopes',
     'settings_duration_choices',
     'settings_update_problem',
     'settings_rows_generated',
     'settings_rows_roundtrip',
+    'setup_client',
+    'setup_folder_model',
+    'setup_import_model',
+    'setup_steps_model',
+    'setup_words',
     'shared_worker',
     'state_store',
     'string_utils',
@@ -1614,6 +1678,7 @@ if build_tests
     'uri',
     'uri_codec',
     'vdir_reader',
+    'screen_flash_limit',
     'control_motion',
     'scroll_view_motion',
     'tab_strip',
@@ -1644,6 +1709,16 @@ if build_tests
     'notification_link',
     'verification_code',
     'link_commands',
+    'caption_text',
+    'captions_places',
+    'live_captions',
+    'read_aloud',
+    'speech_models',
+    'speech_settings',
+    'copy_text',
+    'screen_text',
+    'picture_text_settings',
+    'voice_typing',
   ]
 
   foreach test_name : _cpp_test_names
@@ -1658,8 +1733,12 @@ if build_tests
     test_args = []
     if test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings'
       test_args = [_assets_dir]
+    elif test_name == 'setup_words'
+      test_args = [_assets_dir]
     elif test_name == 'theme_package'
       test_args = [meson.project_source_root() / 'protocols' / 'theme-vocabulary.toml']
+    elif test_name == 'settings_scopes'
+      test_args = [meson.project_source_root() / 'protocols' / 'settings-scopes.toml']
     elif test_name == 'i18n_supported_languages'
       test_args = [_assets_dir / 'translations']
     elif test_name == 'settings_rows_generated'
@@ -2041,6 +2120,85 @@ if build_tests
         'sh', standalone_wireless_exe.full_path(),
       ],
       depends: standalone_wireless_exe,
+    )
+  endif
+
+  if (dbus_run_session.found() and find_program('pipewire', required: false).found()
+      and find_program('wireplumber', required: false).found())
+    wireplumber_mono_exe = executable('wireplumber_mono_test',
+      sources: files('tests/wireplumber_mono_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('wireplumber_mono', find_program('sh'),
+      args: [files('tests/private_pipewire.sh'), wireplumber_mono_exe.full_path()],
+      depends: wireplumber_mono_exe,
+      timeout: 90,
+    )
+    pipewire_duck_exe = executable('pipewire_duck_test',
+      sources: files('tests/pipewire_duck_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('pipewire_duck', find_program('sh'),
+      args: [files('tests/private_pipewire.sh'), pipewire_duck_exe.full_path()],
+      depends: pipewire_duck_exe,
+      timeout: 90,
+    )
+  endif
+
+  if dbus_run_session.found()
+    speech_client_exe = executable('speech_client_test',
+      sources: files('tests/speech_client_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    # The bus has no service directories, so no real speech service is started.
+    test('speech_client', dbus_run_session,
+      args: [
+        '--config-file=' + meson.project_source_root() / '..' / 'tests' / 'e2e' / 'private-bus.conf',
+        '--', speech_client_exe.full_path(),
+      ],
+      depends: speech_client_exe,
+    )
+
+    shell_service_exe = executable('shell_service_test',
+      sources: files('tests/shell_service_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('shell_service', dbus_run_session,
+      args: [
+        '--config-file=' + meson.project_source_root() / '..' / 'tests' / 'e2e' / 'private-bus.conf',
+        '--', shell_service_exe.full_path(),
+      ],
+      depends: shell_service_exe,
+    )
+
+    accessibility_follow_exe = executable('accessibility_follow_test',
+      sources: files('tests/accessibility_follow_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    # The bus has no service directories, so no real accessibility bus is started.
+    test('accessibility_follow', dbus_run_session,
+      args: [
+        '--config-file=' + meson.project_source_root() / '..' / 'tests' / 'e2e' / 'private-bus.conf',
+        '--', accessibility_follow_exe.full_path(),
+      ],
+      depends: accessibility_follow_exe,
+    )
+    accessibility_text_exe = executable('accessibility_text_test',
+      sources: files('tests/accessibility_text_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('accessibility_text', dbus_run_session,
+      args: [
+        '--config-file=' + meson.project_source_root() / '..' / 'tests' / 'e2e' / 'private-bus.conf',
+        '--', accessibility_text_exe.full_path(),
+      ],
+      depends: accessibility_text_exe,
     )
   endif
 

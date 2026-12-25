@@ -24,9 +24,10 @@ namespace capture {
 
     using capture_selection::Mode;
 
-    enum class Choice : std::uint8_t { Area, Window, Screen, Photo };
-    // What is captured, then what kind of picture it gives. A choice of one kind is no choice, so it has no button.
-    enum class Group : std::uint8_t { Target, Kind };
+    enum class Choice : std::uint8_t { Area, Window, Screen, Photo, Text };
+    // What is captured, then what kind of picture it gives, then what else can be taken from the screen. A choice of one
+    // kind is no choice, so it has no button.
+    enum class Group : std::uint8_t { Target, Kind, Content };
 
     struct Entry {
       Choice choice;
@@ -41,6 +42,7 @@ namespace capture {
         Entry{Choice::Window, Group::Target, "app-window", "capture.window"},
         Entry{Choice::Screen, Group::Target, "device-desktop", "capture.screen"},
         Entry{Choice::Photo, Group::Kind, "camera", "capture.photo"},
+        Entry{Choice::Text, Group::Content, "text-recognition", "capture.text"},
     };
 
     std::optional<Mode> modeOf(Choice choice) {
@@ -51,14 +53,27 @@ namespace capture {
         return Mode::Window;
       case Choice::Screen:
         return Mode::Screen;
+      case Choice::Text:
+        return Mode::Text;
       case Choice::Photo:
         return std::nullopt;
       }
       return std::nullopt;
     }
 
-    std::size_t groupSize(Group group) {
-      return static_cast<std::size_t>(std::ranges::count(kEntries, group, &Entry::group));
+    bool offered(const Entry& entry, const CaptureBar::View& view) {
+      switch (entry.choice) {
+      case Choice::Area:
+      case Choice::Screen:
+        return true;
+      case Choice::Window:
+        return view.windows;
+      case Choice::Text:
+        return view.text;
+      case Choice::Photo:
+        return std::ranges::count(kEntries, Group::Kind, &Entry::group) > 1;
+      }
+      return false;
     }
 
     // The chosen mode sits on a round ground, not on the accent: the accent is Capture's.
@@ -102,6 +117,16 @@ namespace capture {
                         : Tokens::componentCaptureBarBottom * uiScale;
   }
 
+  float barReach(const BarSettings& settings, float bottom, float uiScale) {
+    constexpr std::size_t kMainRows = 6;
+    // The way back and the other folder stand around the folders.
+    const std::size_t rows = std::max({kMainRows, std::size(kTimerSeconds) + 1, settings.folders.size() + 2});
+    const float bar = Tokens::componentCaptureButton + 2.0F * Tokens::componentCaptureBarPadding;
+    const float menu = static_cast<float>(rows) * Tokens::componentCaptureButton
+        + 2.0F * Tokens::componentCaptureMenuPadding;
+    return bottom + (bar + Tokens::componentCaptureMenuGap + menu) * uiScale + Tokens::componentCaptureEdge;
+  }
+
   CaptureBar::CaptureBar(Actions actions) : m_actions(std::move(actions)) {}
 
   CaptureBar::~CaptureBar() = default;
@@ -112,6 +137,7 @@ namespace capture {
     m_bar = nullptr;
     m_menu = nullptr;
     m_options = nullptr;
+    m_saving.clear();
     m_barStale = true;
     m_menuStale = m_page != Page::Closed;
   }
@@ -121,19 +147,25 @@ namespace capture {
     m_bar = nullptr;
     m_menu = nullptr;
     m_options = nullptr;
+    m_saving.clear();
   }
 
   void CaptureBar::setView(const View& view) {
-    const bool rebuild = view.windows != m_view.windows;
+    const bool rebuild = view.windows != m_view.windows || view.text != m_view.text;
     const bool menuChanged = view.settings != m_view.settings
         || view.allScreensChosen != m_view.allScreensChosen
         || view.severalScreens != m_view.severalScreens;
     m_view = view;
     m_barStale = m_barStale || rebuild;
     m_menuStale = m_menuStale || menuChanged;
+    if (m_view.mode == Mode::Text && m_page != Page::Closed) {
+      m_page = Page::Closed;
+      m_menuStale = true;
+    }
     if (m_bar == nullptr || rebuild) {
       return;
     }
+    showSaving();
     // Chosen and enabled states change in place, so a focused button keeps its focus.
     std::size_t index = 0;
     for (const auto& child : m_bar->children()) {
@@ -141,8 +173,7 @@ namespace capture {
       if (button == nullptr) {
         continue;
       }
-      while (index < kEntries.size()
-             && ((kEntries[index].choice == Choice::Window && !m_view.windows) || groupSize(kEntries[index].group) < 2)) {
+      while (index < kEntries.size() && !offered(kEntries[index], m_view)) {
         ++index;
       }
       if (index < kEntries.size()) {
@@ -159,6 +190,12 @@ namespace capture {
       if (button->variant() == ButtonVariant::Primary) {
         button->setEnabled(m_view.canCapture);
       }
+    }
+  }
+
+  void CaptureBar::showSaving() {
+    for (Node* node : m_saving) {
+      node->setVisible(m_view.mode != Mode::Text);
     }
   }
 
@@ -191,7 +228,7 @@ namespace capture {
     bool first = true;
     std::optional<Group> group;
     for (const Entry& entry : kEntries) {
-      if ((entry.choice == Choice::Window && !m_view.windows) || groupSize(entry.group) < 2) {
+      if (!offered(entry, m_view)) {
         continue;
       }
       if (!first && group != entry.group) {
@@ -227,7 +264,7 @@ namespace capture {
       );
       bar->addChild(std::move(button));
     }
-    bar->addChild(separator(s));
+    m_saving = {bar->addChild(separator(s))};
 
     auto options = ui::button({
         .out = &m_options,
@@ -250,8 +287,10 @@ namespace capture {
       options->setGlyphTrailing(true);
       options->label()->setFontWeight(FontWeight::SemiBold);
     }
-    bar->addChild(std::move(options));
-    bar->addChild(ui::node({.width = (m_labels ? Tokens::componentCaptureTakeSpacer : 0.0F) * s, .height = 1.0F}));
+    m_saving.push_back(bar->addChild(std::move(options)));
+    m_saving.push_back(bar->addChild(
+        ui::node({.width = (m_labels ? Tokens::componentCaptureTakeSpacer : 0.0F) * s, .height = 1.0F})
+    ));
 
     auto capture = ui::button({
         .text = m_labels ? std::optional(i18n::tr("capture.capture")) : std::nullopt,
@@ -272,7 +311,7 @@ namespace capture {
     if (m_labels) {
       capture->label()->setFontWeight(FontWeight::SemiBold);
     }
-    bar->addChild(std::move(capture));
+    m_saving.push_back(bar->addChild(std::move(capture)));
 
     m_bar = static_cast<Flex*>(m_parent->addChild(std::move(bar)));
     m_barStale = false;
@@ -436,6 +475,8 @@ namespace capture {
         m_fit = room / m_bar->width();
         buildBar();
       }
+      // The bar is fitted with every button, so that it keeps its size when they come back.
+      showSaving();
       m_menuStale = m_page != Page::Closed;
     }
     m_bar->layout(renderer);

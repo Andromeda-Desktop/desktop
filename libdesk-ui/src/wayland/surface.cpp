@@ -429,8 +429,15 @@ DskSurfaceClient* WaylandSurface::dsk() {
   if (m_dsk == nullptr && m_surface != nullptr && m_connection.dskSurfaceManager() != nullptr) {
     m_dsk = std::make_unique<DskSurfaceClient>(m_connection.dskSurfaceManager(), m_surface);
     m_dsk->setOnPresence([this](std::uint32_t presence) { setPresence(static_cast<SurfacePresence>(presence)); });
+    m_dsk->setOnMoving([this](bool moving) { setMoving(moving); });
   }
   return m_dsk.get();
+}
+
+void WaylandSurface::setShownInCaptures(bool shown) {
+  if (DskSurfaceClient* client = dsk(); client != nullptr && client->setCaptureExcluded(!shown)) {
+    noteUncommittedCommand();
+  }
 }
 
 void WaylandSurface::announceGlass(const std::optional<OpeningGlass>& glass) {

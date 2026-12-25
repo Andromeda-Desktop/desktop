@@ -31,6 +31,8 @@ namespace noctalia::config::schema {
 
     std::function<void(const toml::table& tbl, std::vector<std::string>& unknown)> collectUnknown;
 
+    std::function<void(std::vector<std::string>& paths)> listPaths;
+
     // Reads into a default-constructed section struct: surfaces enum/range diagnostics
     // with no Config to mutate. Throws like read().
     std::function<void(const toml::table& tbl, Diagnostics& diag)> checkAgainstDefaults;

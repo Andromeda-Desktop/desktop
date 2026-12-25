@@ -126,7 +126,7 @@ namespace andromeda {
       // Set only while an output disappearance has temporarily parked this
       // scratchpad elsewhere.
       std::string displacedOutput;
-      std::optional<wlr_box> usableArea;
+      std::optional<wlr_box> floatingArea;
     };
 
     struct Entry {

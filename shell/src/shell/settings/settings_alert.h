@@ -24,6 +24,7 @@ namespace settings {
     std::vector<SettingsAlertButton> buttons;
     std::size_t defaultIndex = 0;
     float scale = 1.0F;
+    bool footerButtons = false; // ui::AlertProps::footerButtons
     // Runs when the alert closes without a button: Escape, the window closing, or a host that could not show it.
     std::function<void()> onDismissed;
   };

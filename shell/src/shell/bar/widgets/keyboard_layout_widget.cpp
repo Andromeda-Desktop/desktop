@@ -1,19 +1,26 @@
 #include "shell/bar/widgets/keyboard_layout_widget.h"
 
 #include "compositors/compositor_platform.h"
+#include "config/config_service.h"
 #include "dbus/tray/fcitx_status.h"
 #include "dbus/tray/tray_service.h"
+#include "i18n/i18n.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
 #include "shell/keyboard_layout_label.h"
+#include "shell/panel/panel_manager.h"
 #include "ui/builders.h"
+#include "ui/controls/context_menu.h"
+#include "ui/controls/context_menu_popup.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
+#include "wayland/surface.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <linux/input-event-codes.h>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -25,21 +32,48 @@ namespace {
   constexpr auto kRefreshTickInterval = std::chrono::milliseconds(40);
   constexpr int kRefreshBurstAttempts = 8;
   constexpr std::string_view kVerticalStableLabel = "WWW";
+  constexpr std::int32_t kSettingsRow = -1;
 
 } // namespace
 
-KeyboardLayoutWidget::KeyboardLayoutWidget(CompositorPlatform& platform, const TrayService* tray, Options options)
-    : m_platform(platform), m_tray(tray), m_displayMode(options.display), m_showGlyph(options.showGlyph),
-      m_showLabel(options.showLabel), m_hideWhenSingleLayout(options.hideWhenSingleLayout),
-      m_glyphName(std::move(options.glyph)),
+KeyboardLayoutWidget::KeyboardLayoutWidget(
+    wl_output* output, ConfigService& configService, CompositorPlatform& platform, RenderContext* renderContext,
+    const TrayService* tray, std::string barPosition, Options options
+)
+    : m_output(output), m_configService(configService), m_platform(platform), m_renderContext(renderContext),
+      m_tray(tray), m_displayMode(options.display), m_showGlyph(options.showGlyph), m_showLabel(options.showLabel),
+      m_hideWhenSingleLayout(options.hideWhenSingleLayout), m_glyphName(std::move(options.glyph)),
+      m_barPosition(std::move(barPosition)),
       m_customImage(widget_custom_image::fromConfig(options.customImage, options.customImageColorize)) {
   if (m_glyphName.empty()) {
     m_glyphName = "keyboard";
   }
 }
 
+KeyboardLayoutWidget::~KeyboardLayoutWidget() = default;
+
+bool KeyboardLayoutWidget::onPointerEvent(const PointerEvent& event) {
+  if (m_menuPopup == nullptr || !m_menuPopup->isOpen()) {
+    return false;
+  }
+  const bool consumed = m_menuPopup->onPointerEvent(event);
+  if (!consumed && event.type == PointerEvent::Type::Button && event.pressed) {
+    m_menuPopup->close();
+    return true;
+  }
+  return consumed;
+}
+
 void KeyboardLayoutWidget::create() {
   auto area = ui::inputArea({});
+  m_area = area.get();
+  // The list is a popup anchored to this widget, so left stays here; a `left` action in the config replaces it.
+  area->setAcceptedButtons(InputArea::buttonMask(BTN_LEFT));
+  area->setOnClick([this](const InputArea::PointerData& data) {
+    if (!data.pressed && data.button == BTN_LEFT) {
+      openLayoutMenu(data.serial == 0);
+    }
+  });
 
   if (m_customImage.enabled()) {
     area->addChild(ui::image({.out = &m_image, .fit = ImageFit::Contain}));
@@ -213,6 +247,7 @@ void KeyboardLayoutWidget::sync(Renderer& renderer) {
     const bool shouldHide =
         m_hideWhenSingleLayout && !inputMethod.has_value() && !layoutNames.empty() && layoutNames.size() <= 1;
     node->setVisible(!shouldHide);
+    node->setParticipatesInLayout(!shouldHide);
     if (shouldHide) {
       node->setSize(0.0F, 0.0F);
       requestRedraw();
@@ -255,21 +290,18 @@ void KeyboardLayoutWidget::sync(Renderer& renderer) {
   }
 
   if (auto* area = static_cast<InputArea*>(root()); area != nullptr) {
-    if (m_showLabel) {
+    if (m_showLabel && layoutLabel == layoutName) {
       area->clearTooltip();
     } else {
-      const std::string tooltipText = layoutName.empty() ? layoutLabel : layoutName;
-      area->setTooltip(tooltipText);
+      area->setTooltip(layoutName.empty() ? layoutLabel : layoutName);
     }
   }
 
   if (auto* node = root(); node != nullptr) {
-    // Dim only when the click cannot do anything: the compositor backend is missing and the left
-    // binding is still the one that needs it.
+    // Dim only when the click cannot switch: the compositor backend is missing and left is the list or the cycle.
     const auto* left = gestureBindings().find(noctalia::bar::Gesture::Left);
-    const bool needsBackend = left != nullptr
-        && left->kind == noctalia::bar::WidgetAction::Kind::Ipc
-        && left->verb == "keyboard-layout-cycle";
+    const bool needsBackend = left == nullptr
+        || (left->kind == noctalia::bar::WidgetAction::Kind::Ipc && left->verb == "keyboard-layout-cycle");
     node->setOpacity(needsBackend && !m_platform.hasKeyboardLayoutBackend() ? 0.85F : 1.0F);
   }
 
@@ -326,4 +358,63 @@ void KeyboardLayoutWidget::armRefreshTick() {
 
     requestUpdate();
   });
+}
+
+void KeyboardLayoutWidget::openLayoutMenu(bool fromKeyboard) {
+  // From the keyboard the bar holds the keys, and the pointer can be anywhere.
+  Surface* surface = fromKeyboard ? m_platform.wayland().keyboardSurface() : m_platform.wayland().pointerSurface();
+  if (m_renderContext == nullptr
+      || m_area == nullptr
+      || m_platform.layerSurfaceFor(WaylandSurface::wlOf(surface)) == nullptr) {
+    return;
+  }
+
+  std::vector<ContextMenuControlEntry> entries;
+  std::size_t current = ContextMenuControl::kNoHighlight;
+  const auto state = m_platform.keyboardLayoutState();
+  if (state.has_value()) {
+    for (std::size_t i = 0; i < state->names.size(); ++i) {
+      const bool active = static_cast<int>(i) == state->currentIndex;
+      if (active && fromKeyboard) {
+        current = i;
+      }
+      entries.push_back({
+          .id = static_cast<std::int32_t>(i),
+          .label = state->names[i],
+          .checkmark = true,
+          .toggleState = active ? 1 : 0,
+      });
+    }
+    entries.push_back({.separator = true});
+  }
+  entries.push_back({.id = kSettingsRow, .label = i18n::tr("bar.widgets.keyboard-layout.settings")});
+
+  if (m_menuPopup == nullptr) {
+    m_menuPopup = std::make_unique<ContextMenuPopup>(m_platform.wayland(), *m_renderContext);
+  }
+  m_menuPopup->setShadowConfig(m_configService.config().shell.shadow);
+  m_menuPopup->setOnActivate([this](const ContextMenuControlEntry& entry) {
+    if (entry.id == kSettingsRow) {
+      PanelManager::instance().openSettingsWindow("keyboard", true);
+    } else {
+      selectLayout(entry.label);
+    }
+  });
+
+  ContextMenuPopupRequest request{
+      .entries = std::move(entries),
+      .maxMenuWidth = Style::menuAutoMaxWidth * m_contentScale,
+      .initialHighlight = current,
+      .parent = PopupParent{.surface = surface, .output = m_platform.wayland().outputId(m_output)},
+  };
+  placeMenu(request, *m_area, m_barPosition);
+  m_menuPopup->open(std::move(request));
+}
+
+void KeyboardLayoutWidget::selectLayout(const std::string& name) {
+  if (m_platform.setKeyboardLayout(name)) {
+    m_pendingLayoutName = name;
+    scheduleRefreshBurst();
+    requestUpdate();
+  }
 }

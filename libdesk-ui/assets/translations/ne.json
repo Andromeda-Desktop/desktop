@@ -146,6 +146,9 @@
         "display": "डिस्प्ले",
         "unavailable": "चमक नियन्त्रण उपलब्ध छैन"
       },
+      "keyboard-layout": {
+        "settings": "किबोर्ड सेटिङ..."
+      },
       "lock-keys": {
         "caps": "Caps",
         "caps-short": "C",
@@ -1932,6 +1935,28 @@
       "off": "Wi-Fi अफ",
       "on": "Wi-Fi अन"
     }
+  },
+  "osk": {
+    "shortcuts": {
+      "bold": "बोल्ड",
+      "close": "बन्द",
+      "copy": "कपी",
+      "cut": "कट",
+      "find": "खोज्ने",
+      "italic": "इटालिक",
+      "new": "नयाँ",
+      "new-tab": "नयाँ ट्याब",
+      "open": "खोल्ने",
+      "paste": "टाँस्ने",
+      "print": "प्रिन्ट",
+      "redo": "रिडु",
+      "save": "सेभ",
+      "select-all": "सबै छान्ने",
+      "underline": "अन्डरलाइन",
+      "undo": "अनडु"
+    },
+    "sign-in": "साइन इन",
+    "unlock": "अनलक"
   },
   "power": {
     "battery": {

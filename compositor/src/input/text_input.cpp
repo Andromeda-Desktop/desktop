@@ -1,18 +1,26 @@
 #include "input/text_input.h"
 
 #include "input/input_capture.h"
+#include "input/keyboard_lift.h"
+#include "input/large_text_reader.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
+#include "output/magnifier.h"
 #include "output/output.h"
 #include "server/desktop_shell.h"
 #include "server/server.h"
 #include "wlr.h"
 
+#include <algorithm>
+#include <chrono>
 #include <string>
+#include <wayland-protocols/text-input-unstable-v3-enum.h>
 
 namespace andromeda {
 
   namespace {
+    uintptr_t fieldId(const wlr_text_input_v3* input) { return reinterpret_cast<uintptr_t>(input); }
+
     void removeListener(wl_listener& listener) {
       if (listener.link.next == nullptr) {
         return;
@@ -20,6 +28,13 @@ namespace andromeda {
       wl_list_remove(&listener.link);
       listener.link.next = nullptr;
       listener.link.prev = nullptr;
+    }
+
+    std::uint64_t nowMs() {
+      return static_cast<std::uint64_t>(
+          std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+              .count()
+      );
     }
   } // namespace
 
@@ -111,7 +126,9 @@ namespace andromeda {
     TextInput* textInput;
     textInput = wl_container_of(listener, textInput, enable);
     textInput->relay->updateActiveTextInput();
+    textInput->relay->reportCaret(*textInput->input);
     wlr_text_input_v3_send_done(textInput->input);
+    textInput->relay->refreshDictation();
   }
 
   void InputMethodRelay::onTextInputCommit(wl_listener* listener, void* /*data*/) {
@@ -121,13 +138,18 @@ namespace andromeda {
       textInput->relay->sendStateToInputMethod();
       textInput->relay->updatePopupPositions();
       textInput->relay->reportTextInputState();
+      textInput->relay->textInputChanged();
     }
+    textInput->relay->reportCaret(*textInput->input);
+    textInput->relay->refreshDictation();
   }
 
   void InputMethodRelay::onTextInputDisable(wl_listener* listener, void* /*data*/) {
     TextInput* textInput;
     textInput = wl_container_of(listener, textInput, disable);
     textInput->relay->updateActiveTextInput();
+    textInput->relay->reportCaret(*textInput->input);
+    textInput->relay->refreshDictation();
   }
 
   void InputMethodRelay::onTextInputDestroy(wl_listener* listener, void* /*data*/) {
@@ -206,11 +228,18 @@ namespace andromeda {
     wl_signal_add(&input->events.destroy, &textInput->destroy);
     m_textInputs.push_back(std::move(textInput));
     updateTextInputFocus();
+    refreshDictation();
   }
 
   void InputMethodRelay::handleTextInputDestroy(TextInput* input) {
+    if (input->input->focused_surface != nullptr) {
+      m_server->magnifier().textCaret(input->input->focused_surface, nullptr);
+    }
+    // The object goes, and its preedit with it.
+    static_cast<void>(m_dictation.leave(fieldId(input->input)));
     std::erase_if(m_textInputs, [input](const std::unique_ptr<TextInput>& entry) { return entry.get() == input; });
     updateActiveTextInput();
+    refreshDictation();
   }
 
   void InputMethodRelay::handleNewInputMethod(wlr_input_method_v2* inputMethod) {
@@ -232,8 +261,7 @@ namespace andromeda {
     wl_signal_add(&inputMethod->events.destroy, &m_inputMethodDestroy);
     m_inputMethodNewPopup.notify = onInputMethodNewPopup;
     wl_signal_add(&inputMethod->events.new_popup_surface, &m_inputMethodNewPopup);
-    updateTextInputFocus();
-    updateActiveTextInput();
+    refreshTextInputFocus();
   }
 
   void InputMethodRelay::handleInputMethodCommit() {
@@ -242,7 +270,13 @@ namespace andromeda {
     }
 
     const wlr_input_method_v2_state& current = m_inputMethod->current;
-    if (current.preedit.text != nullptr) {
+    m_composing = current.preedit.text != nullptr && current.preedit.text[0] != '\0';
+    // A done without a preedit removes the one the field shows, a dictation's too.
+    const std::string& dictated = m_dictation.preeditOf(fieldId(m_activeTextInput));
+    if (!m_composing && !dictated.empty()) {
+      const auto end = static_cast<int32_t>(dictated.size());
+      wlr_text_input_v3_send_preedit_string(m_activeTextInput, dictated.c_str(), end, end);
+    } else if (current.preedit.text != nullptr) {
       wlr_text_input_v3_send_preedit_string(
           m_activeTextInput, current.preedit.text, current.preedit.cursor_begin, current.preedit.cursor_end
       );
@@ -256,6 +290,7 @@ namespace andromeda {
       );
     }
     wlr_text_input_v3_send_done(m_activeTextInput);
+    refreshDictation();
   }
 
   void InputMethodRelay::handleInputMethodGrabKeyboard(wlr_input_method_keyboard_grab_v2* grab) {
@@ -289,9 +324,9 @@ namespace andromeda {
     removeListener(m_inputMethodNewPopup);
     removeListener(m_grabDestroy);
     m_inputMethod = nullptr;
+    m_composing = false;
     m_server->refreshKeyboardLeds();
-    updateTextInputFocus();
-    updateActiveTextInput();
+    refreshTextInputFocus();
   }
   void InputMethodRelay::handleInputMethodNewPopup(wlr_input_popup_surface_v2* popup) {
     auto entry = std::make_unique<Popup>();
@@ -314,14 +349,40 @@ namespace andromeda {
   void InputMethodRelay::handleKeyboardFocusChange(void* data) {
     auto* event = static_cast<wlr_seat_keyboard_focus_change_event*>(data);
     m_focusedSurface = event->new_surface;
+    m_server->magnifier().textFocusChanged();
+    m_tap.focusMoved();
+    refreshTextInputFocus();
+    // Also between two windows without a text input, which changes no field.
+    if (KeyboardLift* lift = m_server->keyboardLift()) {
+      lift->update();
+    }
+  }
+
+  void InputMethodRelay::refreshTextInputFocus() {
     updateTextInputFocus();
     updateActiveTextInput();
+    refreshDictation();
+  }
+
+  void InputMethodRelay::reportCaret(const wlr_text_input_v3& input) {
+    if (input.focused_surface == nullptr) {
+      return;
+    }
+    const bool has =
+        input.current_enabled && (input.current.features & WLR_TEXT_INPUT_V3_FEATURE_CURSOR_RECTANGLE) != 0;
+    m_server->magnifier().textCaret(input.focused_surface, has ? &input.current.cursor_rectangle : nullptr);
   }
 
   void InputMethodRelay::updateTextInputFocus() {
+    // Without an input method a text input still tells the magnifier where its caret is, takes dictated words, and tells
+    // the large text never to magnify while a password field is focused.
+    const bool wanted = followsTextInputs()
+        || m_server->magnifier().followsCaret()
+        || m_dictation.running()
+        || m_server->largeText() != nullptr;
     for (const std::unique_ptr<TextInput>& textInput : m_textInputs) {
       wlr_surface* target = nullptr;
-      if (m_inputMethod != nullptr
+      if (wanted
           && m_focusedSurface != nullptr
           && wl_resource_get_client(textInput->input->resource) == wl_resource_get_client(m_focusedSurface->resource)) {
         target = m_focusedSurface;
@@ -330,6 +391,8 @@ namespace andromeda {
         continue;
       }
       if (textInput->input->focused_surface != nullptr) {
+        m_server->magnifier().textCaret(textInput->input->focused_surface, nullptr);
+        send(m_dictation.leave(fieldId(textInput->input)));
         wlr_text_input_v3_send_leave(textInput->input);
       }
       if (target != nullptr) {
@@ -338,19 +401,113 @@ namespace andromeda {
     }
   }
 
-  void InputMethodRelay::updateActiveTextInput() {
-    wlr_text_input_v3* candidate = nullptr;
-    if (m_inputMethod != nullptr) {
-      for (const std::unique_ptr<TextInput>& textInput : m_textInputs) {
-        if (textInput->input->focused_surface != nullptr && textInput->input->current_enabled) {
-          candidate = textInput->input;
-          break;
-        }
+  wlr_text_input_v3* InputMethodRelay::focusedField() const {
+    for (const std::unique_ptr<TextInput>& textInput : m_textInputs) {
+      if (textInput->input->focused_surface != nullptr && textInput->input->current_enabled) {
+        return textInput->input;
       }
     }
+    return nullptr;
+  }
+
+  bool InputMethodRelay::focusedFieldSecret() const {
+    const wlr_text_input_v3* field = focusedField();
+    if (field == nullptr || (field->current.features & WLR_TEXT_INPUT_V3_FEATURE_CONTENT_TYPE) == 0) {
+      return false;
+    }
+    const uint32_t purpose = field->current.content_type.purpose;
+    return purpose == ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_PASSWORD || purpose == ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_PIN;
+  }
+
+  DictationTarget InputMethodRelay::dictationTarget() const {
+    DictationTarget target;
+    if (m_focusedSurface == nullptr) {
+      return target;
+    }
+    target.surface = reinterpret_cast<uintptr_t>(m_focusedSurface);
+    const wl_client* client = wl_resource_get_client(m_focusedSurface->resource);
+    target.textInput = std::ranges::any_of(m_textInputs, [client](const std::unique_ptr<TextInput>& entry) {
+      return wl_resource_get_client(entry->input->resource) == client;
+    });
+    if (const wlr_text_input_v3* field = focusedField()) {
+      target.field = fieldId(field);
+      target.secret = focusedFieldSecret();
+      target.composing = m_composing;
+      if ((field->current.features & WLR_TEXT_INPUT_V3_FEATURE_SURROUNDING_TEXT) != 0
+          && field->current.surrounding.text != nullptr) {
+        target.before = dictationBefore(
+            field->current.surrounding.text, field->current.surrounding.cursor, field->current.surrounding.anchor
+        );
+      }
+    }
+    return target;
+  }
+
+  void InputMethodRelay::startDictation() {
+    send(m_dictation.start(dictationTarget()));
+    // Enters the text inputs when nothing else did, and tells the shell the state.
+    refreshTextInputFocus();
+  }
+
+  void InputMethodRelay::endDictation() {
+    if (!m_dictation.running()) {
+      return;
+    }
+    send(m_dictation.end());
+    publishDictation();
+    refreshTextInputFocus();
+  }
+
+  void InputMethodRelay::dictatePreedit(std::string_view text) { send(m_dictation.preedit(text)); }
+
+  void InputMethodRelay::dictateCommit(std::string_view text) { send(m_dictation.commit(text)); }
+
+  void InputMethodRelay::refreshDictation() {
+    if (!m_dictation.running()) {
+      return;
+    }
+    send(m_dictation.retarget(dictationTarget()));
+    publishDictation();
+  }
+
+  void InputMethodRelay::send(const Dictation::Edits& edits) {
+    for (const DictationEdit& edit : edits) {
+      if (edit.kind == DictationEdit::Kind::Type) {
+        if (DesktopShell* shell = m_server->desktopShell()) {
+          shell->insertText(edit.text);
+        }
+        continue;
+      }
+      const auto found = std::ranges::find_if(m_textInputs, [&edit](const std::unique_ptr<TextInput>& entry) {
+        return fieldId(entry->input) == edit.field;
+      });
+      // A surface that was destroyed took its field with it.
+      if (found == m_textInputs.end() || (*found)->input->focused_surface == nullptr) {
+        continue;
+      }
+      wlr_text_input_v3* input = (*found)->input;
+      if (edit.kind == DictationEdit::Kind::Commit) {
+        wlr_text_input_v3_send_commit_string(input, edit.text.c_str());
+      } else if (!edit.text.empty()) {
+        const auto end = static_cast<int32_t>(edit.text.size());
+        wlr_text_input_v3_send_preedit_string(input, edit.text.c_str(), end, end);
+      }
+      wlr_text_input_v3_send_done(input);
+    }
+  }
+
+  void InputMethodRelay::publishDictation() {
+    if (DesktopShell* shell = m_server->desktopShell(); shell != nullptr && m_dictation.announce()) {
+      shell->setDictationState(m_dictation.state());
+    }
+  }
+
+  void InputMethodRelay::updateActiveTextInput() {
+    wlr_text_input_v3* candidate = followsTextInputs() ? focusedField() : nullptr;
     if (candidate == m_activeTextInput) {
       return;
     }
+    m_composing = false;
 
     if (m_inputMethod != nullptr) {
       if (candidate != nullptr) {
@@ -366,6 +523,85 @@ namespace andromeda {
       updatePopupPositions();
     }
     reportTextInputState();
+    textInputChanged();
+  }
+
+  bool InputMethodRelay::followsTextInputs() const {
+    return m_inputMethod != nullptr
+        || m_shellFollows
+        || m_tap.follows((m_server->seat()->wlr()->capabilities & WL_SEAT_CAPABILITY_TOUCH) != 0);
+  }
+
+  void InputMethodRelay::touchScreensChanged() {
+    updateTextInputFocus();
+    updateActiveTextInput();
+  }
+
+  void InputMethodRelay::followTextInputs(bool follow) {
+    m_shellFollows = follow;
+    updateTextInputFocus();
+    updateActiveTextInput();
+  }
+
+  void InputMethodRelay::setTapContacts(uint32_t contacts) {
+    m_tap.ask(contacts);
+    refreshTextInputFocus();
+  }
+
+  void InputMethodRelay::penUsed() {
+    if (m_tap.penUsed()) {
+      refreshTextInputFocus();
+    }
+  }
+
+  bool InputMethodRelay::tapDown(TextFieldTap::Contact contact, wlr_surface* surface, int32_t id, double x, double y) {
+    return m_tap.down(contact, wl_resource_get_client(surface->resource), id, x, y, nowMs());
+  }
+
+  void InputMethodRelay::tapUp(int32_t id) {
+    if (m_tap.up(id, nowMs(), activeField()) && m_server->desktopShell() != nullptr) {
+      m_server->desktopShell()->sendTextInputTapped();
+    }
+  }
+
+  std::optional<wlr_box> InputMethodRelay::caretInLayout() const {
+    if (m_activeTextInput == nullptr
+        || (m_activeTextInput->current.features & WLR_TEXT_INPUT_V3_FEATURE_CURSOR_RECTANGLE) == 0) {
+      return std::nullopt;
+    }
+    return cursorRectInLayout();
+  }
+
+  void InputMethodRelay::caretMoved() {
+    updatePopupPositions();
+    reportTextInputState();
+    if (const wlr_text_input_v3* input = focusedField()) {
+      reportCaret(*input);
+    }
+  }
+
+  void InputMethodRelay::textInputChanged() {
+    const std::optional<TextFieldTap::Field> field = activeField();
+    if (field.has_value() && m_tap.changed(nowMs(), *field) && m_server->desktopShell() != nullptr) {
+      m_server->desktopShell()->sendTextInputTapped();
+    }
+    if (KeyboardLift* lift = m_server->keyboardLift()) {
+      lift->update();
+    }
+  }
+
+  std::optional<TextFieldTap::Field> InputMethodRelay::activeField() const {
+    if (m_activeTextInput == nullptr) {
+      return std::nullopt;
+    }
+    TextFieldTap::Field field{.client = wl_resource_get_client(m_activeTextInput->resource)};
+    if ((m_activeTextInput->current.features & WLR_TEXT_INPUT_V3_FEATURE_CURSOR_RECTANGLE) != 0) {
+      if (const std::optional<wlr_box> rect = cursorRectInLayout()) {
+        field.top = rect->y;
+        field.height = rect->height;
+      }
+    }
+    return field;
   }
 
   bool InputMethodRelay::commitText(std::string_view text) {

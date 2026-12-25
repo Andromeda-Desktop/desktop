@@ -134,6 +134,7 @@ namespace {
 
     [[nodiscard]] bool isAvailable() const noexcept override { return m_backend.isAvailable(); }
     [[nodiscard]] bool cycleLayout() const override { return m_backend.cycleLayout(); }
+    [[nodiscard]] bool setLayout(const std::string& name) const override { return m_backend.setLayout(name); }
     [[nodiscard]] std::optional<KeyboardLayoutState> layoutState() const override { return m_backend.layoutState(); }
     [[nodiscard]] std::optional<std::string> currentLayoutName() const override {
       return m_backend.currentLayoutName();
@@ -340,6 +341,8 @@ wl_output* CompositorPlatform::outputForSurface(wl_surface* surface) const noexc
 }
 
 FocusGrabService* CompositorPlatform::focusGrabService() const noexcept { return m_wayland.focusGrabService(); }
+
+bool CompositorPlatform::hasTouchScreen() const noexcept { return m_wayland.hasTouchScreen(); }
 
 bool CompositorPlatform::hasPointerPosition() const noexcept { return m_wayland.hasPointerPosition(); }
 
@@ -1030,6 +1033,10 @@ void CompositorPlatform::moveToplevelToOutput(const ToplevelInfo& /*window*/, wl
 
 bool CompositorPlatform::cycleKeyboardLayout() const {
   return m_keyboardLayoutBackend != nullptr && m_keyboardLayoutBackend->cycleLayout();
+}
+
+bool CompositorPlatform::setKeyboardLayout(const std::string& name) const {
+  return m_keyboardLayoutBackend != nullptr && m_keyboardLayoutBackend->setLayout(name);
 }
 
 bool CompositorPlatform::hasKeyboardLayoutBackend() const noexcept {

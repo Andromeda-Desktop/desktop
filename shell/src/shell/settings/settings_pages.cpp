@@ -23,6 +23,7 @@ namespace settings {
     constexpr std::array<S, 2> kKeyboard{S::Shortcuts, S::Input};
     constexpr std::array<S, 1> kDevices{S::Devices};
     constexpr std::array<S, 1> kPower{S::Power};
+    constexpr std::array<S, 1> kSetup{S::Setup};
     constexpr std::array<S, 2> kPrivacy{S::Security, S::Location};
     constexpr std::array<S, 2> kDateTime{S::DateTime, S::Calendar};
     constexpr std::array<S, 1> kLanguage{S::Language};
@@ -32,6 +33,14 @@ namespace settings {
     constexpr std::array<S, 1> kPlugins{S::Plugins};
     constexpr std::array<S, 1> kAutomation{S::Hooks};
     constexpr std::array<S, 2> kAbout{S::System, S::Shell};
+    constexpr std::array<S, 1> kAccessibility{S::Accessibility};
+    constexpr std::array<S, 1> kKeyboardHelp{S::KeyboardHelp};
+    constexpr std::array<S, 1> kHoverClick{S::HoverClick};
+    constexpr std::array<S, 1> kZoom{S::Zoom};
+    constexpr std::array<S, 1> kReadAloud{S::ReadAloud};
+    constexpr std::array<S, 1> kLiveCaptions{S::LiveCaptions};
+    constexpr std::array<S, 1> kVoiceTyping{S::VoiceTyping};
+    constexpr std::array<S, 1> kTextInPictures{S::TextInPictures};
 
     constexpr PageGroup kConn = PageGroup::Connectivity;
     constexpr PageGroup kPers = PageGroup::Personalize;
@@ -41,7 +50,7 @@ namespace settings {
     constexpr PageGroup kMore = PageGroup::More;
 
     // IA order (.agent/mockups/settings-ia.html).
-    const std::array<SettingsPage, 30> kPages{{
+    const std::array<SettingsPage, 39> kPages{{
         {"wifi", kConn, "wifi", {}},
         {"bluetooth", kConn, "bluetooth", {}},
         {"network", kConn, "world", {}},
@@ -62,7 +71,10 @@ namespace settings {
         {"launcher", kApps, "rocket", kLauncher},
         {"screenshot", kApps, "screenshot", kScreenshot},
         {"default-apps", kApps, "apps", kDefaultApps},
+        {"your-setup", kSys, "file-settings", kSetup},
         {"privacy", kSys, "shield-lock", kPrivacy},
+        {"accessibility", kSys, "accessible", kAccessibility, true, {},
+         "sticky slow bounce mouse keys dwell hover click zoom magnifier assistive"},
         {"date-time", kSys, "clock", kDateTime},
         {"language", kSys, "language", kLanguage},
         {"software-update", kSys, "download", {}},
@@ -72,7 +84,14 @@ namespace settings {
         {"automation", kMore, "link", kAutomation},
         {"problems", kMore, "alert-triangle", {}},
         {"users", kSys, "user", {}, false},
-            }};
+        {"accessibility-keyboard", kSys, "keyboard", kKeyboardHelp, false, "accessibility"},
+        {"hover-click", kSys, "focus-2", kHoverClick, false, "accessibility"},
+        {"accessibility-zoom", kSys, "zoom-in", kZoom, false, "accessibility"},
+        {"read-aloud", kSys, "volume", kReadAloud, false, "accessibility"},
+        {"live-captions", kSys, "badge-cc", kLiveCaptions, false, "accessibility"},
+        {"voice-typing", kSys, "microphone", kVoiceTyping, false, "accessibility"},
+        {"text-in-pictures", kApps, "text-recognition", kTextInPictures, false, "screenshot", "ocr copy text picture"},
+    }};
 
     // Legacy section ids that no longer name a page of their own.
     struct Alias {
@@ -96,7 +115,7 @@ namespace settings {
       std::string_view prefix;
       std::string_view page;
     };
-    constexpr std::array<PageRule, 17> kPageRules{{
+    constexpr std::array<PageRule, 18> kPageRules{{
         {"location.custom_schedule", "displays"},
         {"location.sunrise", "displays"},
         {"location.sunset", "displays"},
@@ -114,6 +133,7 @@ namespace settings {
         {"shell.time_format", "date-time"},
         {"shell.date_format", "date-time"},
         {"shell.keyboard_layout.", "keyboard"},
+        {"on_screen_keyboard.", "keyboard"},
     }};
 
     // Every row's card and place: rows show in this order on their page, and rows of one group share a card. A group
@@ -345,6 +365,11 @@ namespace settings {
         {"shell.screenshot.timer", "screenshot-capture"},
         {"shell.screenshot.show_cursor", "screenshot-capture"},
         {"shell.screenshot.remember_last_region", "screenshot-capture"},
+        // Keyboard
+        {"on_screen_keyboard.enabled", "on-screen-keyboard", true},
+        {"on_screen_keyboard.open", "on-screen-keyboard", true},
+        {"on_screen_keyboard.design", "on-screen-keyboard", true},
+        {"on_screen_keyboard.look", "on-screen-keyboard", true},
         // Privacy
         {"shell.password_style", "authentication"},
         {"location.auto_locate", "location", true},
@@ -361,6 +386,47 @@ namespace settings {
         {"shell.lang", "~language", true},
         // Problems
         {"andromeda.general.developer_diagnostics", "diagnostics", true},
+        // Accessibility's sub-pages
+        {"andromeda.input.accessibility.sticky_keys", "typing"},
+        {"andromeda.input.accessibility.slow_keys", "typing"},
+        {"andromeda.input.accessibility.bounce_keys", "typing"},
+        {"andromeda.input.accessibility.mouse_keys", "pointer-keys"},
+        {"andromeda.input.accessibility.mouse_keys_speed", "pointer-keys"},
+        {"andromeda.input.accessibility.accessibility_shortcuts", "~shortcuts"},
+        {"andromeda.input.accessibility.hover_click", "~hover-click"},
+        {"andromeda.input.accessibility.hover_click_delay", "~hover-click"},
+        {"andromeda.input.accessibility.zoom", "zoom"},
+        {"andromeda.input.accessibility.zoom_style", "zoom"},
+        {"andromeda.input.accessibility.zoom_level", "zoom"},
+        {"andromeda.input.accessibility.zoom_pointer", "zoom-follow"},
+        {"andromeda.input.accessibility.zoom_follow_caret", "zoom-follow"},
+        {"andromeda.input.accessibility.zoom_follow_focus", "zoom-follow"},
+        {"accessibility.mono_audio", "hearing"},
+        {"accessibility.flash_screen_on_alerts", "hearing"},
+    });
+    // The Accessibility page in order. A row whose own page is another one shows there too.
+    struct ListRule {
+      std::string_view key;
+      std::string_view group;
+      std::string_view glyph;
+    };
+    constexpr auto kAccessibilityRows = std::to_array<ListRule>({
+        {"andromeda.input.accessibility.screen_reader", "vision", "speakerphone"},
+        {"accessibility.zoom", "vision", "zoom-in"},
+        {"andromeda.input.accessibility.large_text", "vision", "zoom-scan"},
+        {"accessibility.read_aloud_page", "vision", "volume"},
+        {"accessibility.text_size", "vision", "text-size"},
+        {"andromeda.appearance.increase_contrast", "vision", "contrast-2"},
+        {"accessibility.high_contrast", "vision", "contrast-2"},
+        {"andromeda.appearance.reduce_transparency", "vision", "droplet"},
+        {"andromeda.appearance.reduce_motion", "motion", "git-commit"},
+        {"accessibility.pointer_size", "motion", "pointer"},
+        {"accessibility.live_captions_page", "hearing", "badge-cc"},
+        {"accessibility.mono_audio", "hearing", "volume"},
+        {"accessibility.flash_screen_on_alerts", "hearing", "bolt"},
+        {"accessibility.keyboard_help","motor-speech", "keyboard"},
+        {"accessibility.hover_to_click", "motor-speech", "focus-2"},
+        {"accessibility.voice_typing_page", "motor-speech", "microphone"},
     });
     // Rows the Date and Time page draws in its own Formats and Calendar cards.
     constexpr auto kHandDrawnRows = std::to_array<std::string_view>(
@@ -371,6 +437,9 @@ namespace settings {
     // The row's config path without the bar's name and without the display a bar or dock change is for.
     std::string rowKey(const SettingEntry& entry) {
       if (entry.path.empty()) {
+        if (const auto* link = std::get_if<PageLinkSetting>(&entry.control)) {
+          return link->id;
+        }
         const auto* toggle = std::get_if<ToggleSetting>(&entry.control);
         return toggle != nullptr ? toggle->id : std::string{};
       }
@@ -435,13 +504,24 @@ namespace settings {
   bool settingEntryDrawnByPage(const SettingEntry& entry) {
     const bool calendarAccount =
         entry.section == SettingsSection::Calendar && entry.group == "calendar-accounts" && entry.path.empty();
-    return entry.section == SettingsSection::Hooks || calendarAccount
+    return entry.section == SettingsSection::Hooks || entry.section == SettingsSection::Setup || calendarAccount
         || std::ranges::contains(kHandDrawnRows, rowKey(entry));
+  }
+
+  std::optional<ListedRow> settingListedRow(const SettingEntry& entry, std::string_view pageId) {
+    if (pageId != "accessibility") {
+      return std::nullopt;
+    }
+    const auto* it = std::ranges::find(kAccessibilityRows, rowKey(entry), &ListRule::key);
+    if (it == kAccessibilityRows.end()) {
+      return std::nullopt;
+    }
+    return ListedRow{it->group, static_cast<std::size_t>(it - kAccessibilityRows.begin()), it->glyph};
   }
 
   std::span<const SettingsPage> settingsPages() { return kPages; }
 
-  bool settingsPageHasOwnContent(std::string_view pageId) { return pageId == "wifi" || pageId == "bluetooth" || pageId == "network" || pageId == "printers" || pageId == "sound" || pageId == "mouse" || pageId == "users" || pageId == "privacy" || pageId == "problems" || pageId == "software-update"; }
+  bool settingsPageHasOwnContent(std::string_view pageId) { return pageId == "wifi" || pageId == "bluetooth" || pageId == "network" || pageId == "printers" || pageId == "sound" || pageId == "mouse" || pageId == "users" || pageId == "privacy" || pageId == "problems" || pageId == "software-update" || pageId == "your-setup"; }
 
   bool settingsPageIsWide(std::string_view pageId) {
     return pageId == "displays" || pageId == "wallpaper" || pageId == "power";
@@ -492,8 +572,11 @@ namespace settings {
       std::string_view selectedMonitorOverride
   ) {
     const auto* page = settingsPageFromId(selectedPageId);
-    if (page == nullptr || &settingsPageForEntry(entry) != page) {
+    if (page == nullptr) {
       return false;
+    }
+    if (&settingsPageForEntry(entry) != page) {
+      return settingListedRow(entry, page->id).has_value();
     }
     if (entry.section == SettingsSection::Bar) {
       return settingEntryMatchesBarNavigation(entry, selectedBarName, selectedMonitorOverride);

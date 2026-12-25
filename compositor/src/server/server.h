@@ -37,6 +37,7 @@
 #include <deque>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -170,6 +171,12 @@ namespace andromeda {
   // SeatPress is the initial key press on a hardware keyboard, not repeats, gestures or virtual devices.
   enum class KeybindSource : uint8_t { Input, Program, SeatPress };
 
+  class AssistKeyboard;
+  class AssistPointer;
+  class HoverClicker;
+  class LargeTextReader;
+  class ScreenReader;
+  class Magnifier;
   class Cursor;
   class EisInput;
   class InputCapture;
@@ -203,6 +210,7 @@ namespace andromeda {
   class PopupReturn;
   class Keyboard;
   class KeyboardLeds;
+  class KeyboardLift;
   class LayerSurface;
   class Output;
   class Overview;
@@ -254,6 +262,14 @@ namespace andromeda {
     xkb_keymap* compileKeymap(const XkbNames& names);
     [[nodiscard]] EisInput* eisInput() const { return m_eisInput.get(); }
     [[nodiscard]] InputCapture* inputCapture() const { return m_inputCapture.get(); }
+    // Null while no accessibility setting needs to see keys.
+    [[nodiscard]] AssistKeyboard* assistKeyboard() const { return m_assistKeyboard.get(); }
+    // Null while hover to click is off.
+    [[nodiscard]] HoverClicker* hoverClicker() const { return m_hoverClicker.get(); }
+    [[nodiscard]] LargeTextReader* largeText() const { return m_largeText.get(); }
+    [[nodiscard]] ScreenReader* screenReader() const { return m_screenReader.get(); }
+    [[nodiscard]] Magnifier& magnifier() const { return *m_magnifier; }
+    [[nodiscard]] AssistPointer& assistPointer();
     [[nodiscard]] bool physicalInputDevice(const wlr_input_device* device) const;
     [[nodiscard]] bool keyboardKeyConsumed(wlr_keyboard* keyboard, uint32_t keycode) const;
     [[nodiscard]] wlr_backend* backend() const { return m_backend; }
@@ -326,6 +342,7 @@ namespace andromeda {
     [[nodiscard]] wlr_output_layout* outputLayout() const { return m_outputLayout; }
     [[nodiscard]] wlr_scene_output_layout* sceneLayout() const { return m_sceneLayout; }
     [[nodiscard]] InputMethodRelay* inputMethodRelay() const { return m_inputMethodRelay.get(); }
+    [[nodiscard]] KeyboardLift* keyboardLift() const { return m_keyboardLift.get(); }
     [[nodiscard]] Seat* seat() const { return m_seat.get(); }
     [[nodiscard]] Cursor* cursor() const { return m_cursor.get(); }
     [[nodiscard]] EffectRegistry& effects() { return m_effects; }
@@ -385,6 +402,8 @@ namespace andromeda {
     // Presses or releases an evdev key on a seat keyboard, which takes the path of a physical device rather than a
     // virtual keyboard's. The first call attaches that keyboard.
     void injectSeatKeyForTest(uint32_t keycode, bool pressed);
+    // Puts a finger on a harness touchscreen at a share of the whole layout, or lifts it; the first call attaches it.
+    void injectTouchForTest(bool down, double x, double y);
 #endif
     [[nodiscard]] Ipc* ipc() const { return m_ipc.get(); }
     [[nodiscard]] const ScreenCastCommand& screenCastCommand() const { return m_screenCastCommand; }
@@ -512,9 +531,13 @@ namespace andromeda {
     // True while a client waits to read `output`'s next committed buffer: an image-copy session on the output, or a
     // pending screencopy or export-dmabuf frame.
     [[nodiscard]] bool outputCaptureListening(const wlr_output* output) const;
+    // A capture waits to take the output's next buffer itself, past the renderer that would read its capture copy.
+    [[nodiscard]] bool outputExportPending(const wlr_output* output) const;
     // Lock the next group on one physical keyboard, then synchronize matching
     // named layouts across the remaining keyboards.
     bool cycleKeyboardLayout();
+    // Switch to a named layout through a compatible physical keyboard; false when none has it.
+    bool setKeyboardLayout(std::string_view layout);
     // A physical keyboard changed groups through real input. It becomes the
     // canonical source for IPC state and compatible keyboard synchronization.
     void keyboardLayoutChanged(Keyboard* origin);
@@ -583,7 +606,15 @@ namespace andromeda {
     // Null when no bind matched or its action declined. A throttled bind still
     // returns its chord so the caller can consume the press.
     std::optional<Keybind> handleMouseBind(uint32_t button, uint32_t modifiers, bool* actionExecuted = nullptr);
+    // Forks a program the session runs for itself into its own scope under app.slice, where app launches get theirs;
+    // it runs without one when the scope cannot be made. As forkChild: the pid, or -1 and errno.
+    [[nodiscard]] pid_t
+    forkInOwnScope(std::string_view name, const char* description, const std::function<void()>& child);
+    // The virtual terminal this key asks for; 0 for any other key.
+    [[nodiscard]] static unsigned vtSwitchTarget(uint32_t keysym, uint32_t modifiers);
     bool handleVtSwitch(uint32_t keysym, uint32_t modifiers);
+    // The modifier-only bind that a lone tap of this key would run now.
+    [[nodiscard]] const Keybind* modifierTapBind(std::span<const uint32_t> keysyms, uint32_t modifiers) const;
     void armModifierTap(const void* source, uint32_t keycode, std::span<const uint32_t> keysyms, uint32_t modifiers);
     [[nodiscard]] std::optional<Keybind> releaseModifierTap(const void* source, uint32_t keycode);
     // The release action of a press bind, ready to run when its key or button comes up.
@@ -592,6 +623,8 @@ namespace andromeda {
     // Whether `action` confirms the visible confirmation dialog.
     [[nodiscard]] bool confirmsVisibleDialog(KeybindAction action) const;
     void cancelModifierTap() { m_modifierTap.cancel(); }
+    // A scroll, touch, pen tip or touchpad gesture: a held modifier key was used, not tapped.
+    void otherInputUsed();
     void arrangeLayers(wlr_output* output);
     // Re-send every surface's output scale (views, layer surfaces, popups). Run after anything that changes an output's
     // scale or moves surfaces between outputs outside setWorkspace; the notifies dedup, so extra calls are cheap.
@@ -613,6 +646,8 @@ namespace andromeda {
     void setOutputMirror(Output& target, Output* source);
     [[nodiscard]] DesktopOutputManager* desktopOutputManager() const { return m_desktopOutputManager.get(); }
     [[nodiscard]] bool isSessionShell(const wl_client* client);
+    // Marks the scene trees of the surfaces dsk_surface_v1 leaves out of captures; `changed` may have lost its mark.
+    void syncCaptureExclusion(wlr_surface* changed = nullptr);
     [[nodiscard]] DesktopShell* desktopShell() const { return m_desktopShell.get(); }
     [[nodiscard]] const BackgroundEffectManager* backgroundEffects() const { return m_backgroundEffects.get(); }
     [[nodiscard]] DskSurfaceManager* dskSurfaces() const { return m_dskSurfaces.get(); }
@@ -637,7 +672,7 @@ namespace andromeda {
     Workspace* displacedWorkspaceDestination(
         const std::shared_ptr<const DisplacedWorkspace>& home, Output* preferred, Output* excluded = nullptr
     );
-    [[nodiscard]] wlr_box usableAreaAt(double lx, double ly) const;
+    [[nodiscard]] wlr_box usableAreaAt(double lx, double ly, bool floats) const;
     void updateOutputManagerConfig();
     // Change logical desktop membership through the same atomic transaction as
     // wlr-output-management. Unlike DPMS, this displaces and restores views.
@@ -767,6 +802,10 @@ namespace andromeda {
     void invalidateUtilityShortcut();
     [[nodiscard]] Workspace* utilityShortcutTarget(View& view) const;
     void presentUtility(View& view, Workspace& target);
+    // Takes the assist pointer off the seat once neither mouse keys nor hover to click is on.
+    void retireAssistPointer();
+    friend class AssistKeyboard;
+    friend class AssistPointer;
     friend class EisInput;
     void requestInputEmulation(uint64_t id, std::string_view name);
     void cancelInputEmulation(uint64_t id);
@@ -890,8 +929,6 @@ namespace andromeda {
     };
     static void destroyPendingVirtualKeyboard(PendingVirtualKeyboard* pending);
     void syncKeyboardLayout(Keyboard* source);
-    // Restore a remembered named layout through a compatible physical keyboard.
-    bool setKeyboardLayout(std::string_view layout);
     void addPointer(wlr_input_device* device);
     void addTouch(wlr_input_device* device);
     struct TabletDevice {
@@ -953,6 +990,11 @@ namespace andromeda {
     void applyConfig(const ConfigEffects& effects);
     // Recompile every keyboard's keymap from the current config and system keymap.
     void applyKeyboardConfig();
+    void applyAssistConfig();
+    void startGatedScope(
+        const std::string& unit, pid_t pid, int gateWrite, const char* description,
+        std::optional<std::uint64_t> cpuWeight, std::chrono::steady_clock::time_point requested
+    );
     // Re-read the system keymap on a worker when the config uses it; applies the keyboard config when it changed.
     void refreshSystemKeymapAsync();
     bool adoptSystemKeymap(XkbNames names);
@@ -1322,6 +1364,10 @@ namespace andromeda {
       void operator()(wlr_keyboard* keyboard) const;
     };
     std::unique_ptr<wlr_keyboard, SeatKeyboardForTestDeleter> m_seatKeyboardForTest;
+    struct TouchForTestDeleter {
+      void operator()(wlr_touch* touch) const;
+    };
+    std::unique_ptr<wlr_touch, TouchForTestDeleter> m_touchForTest;
 #endif
     wlr_scene_tree* m_bannerTree = nullptr;
     std::unique_ptr<FpsOverlay> m_fpsOverlay;
@@ -1583,6 +1629,11 @@ namespace andromeda {
     std::vector<std::unique_ptr<TouchDevice>> m_touchDevices;
     std::vector<std::unique_ptr<PointerDevice>> m_pointers;
     std::vector<std::unique_ptr<Keyboard>> m_keyboards;
+    std::unique_ptr<AssistKeyboard> m_assistKeyboard; // destroyed by clearKeyboards()
+    std::unique_ptr<AssistPointer> m_assistPointer;   // destroyed by clearKeyboards()
+    std::unique_ptr<HoverClicker> m_hoverClicker;     // destroyed by clearKeyboards()
+    std::unique_ptr<LargeTextReader> m_largeText;     // destroyed by clearKeyboards()
+    std::unique_ptr<ScreenReader> m_screenReader;     // destroyed by clearKeyboards()
     ManualShortcutsInhibit m_manualShortcutsInhibit;
     ViewRegistry m_registry;
     std::vector<std::unique_ptr<LayerSurface>> m_layerSurfaces;
@@ -1663,9 +1714,11 @@ namespace andromeda {
     TeardownStep m_stepEventSources{this, &Server::removeEventSources};
     std::unique_ptr<Cursor> m_cursor;
     std::unique_ptr<Gestures> m_gestures;
+    std::unique_ptr<Magnifier> m_magnifier; // outlives the seat, the relay and the outputs, which report to it
     std::unique_ptr<Seat> m_seat;
     TeardownStep m_stepDataControl{this, &Server::denyDataControl};
     std::unique_ptr<InputMethodRelay> m_inputMethodRelay;
+    std::unique_ptr<KeyboardLift> m_keyboardLift;
     TeardownStep m_stepOutputs{this, &Server::clearOutputs};
     // Releases its held screens while their outputs live.
     std::unique_ptr<StillCapture> m_stillCapture;

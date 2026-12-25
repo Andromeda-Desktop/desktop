@@ -27,6 +27,8 @@ namespace andromeda::configoverrides {
   bool remove(toml::table& overrides, std::span<const std::string> key);
   bool contains(const toml::table& overrides, std::span<const std::string> key);
   nlohmann::json toJson(const toml::node& node);
+  // The table of a JSON object; a null value and a table of nulls are left out.
+  toml::table toToml(const nlohmann::json& object);
   // The active configuration as one document: `effective` (file, includes, and overrides as last loaded) with every
   // declared key's active value from `config` laid over it, so a key the file leaves out reports its built-in value.
   nlohmann::json activeDocument(const toml::table& effective, const Config& config);

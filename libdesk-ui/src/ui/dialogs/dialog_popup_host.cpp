@@ -98,6 +98,24 @@ bool DialogPopupHost::openPopup(std::uint32_t width, std::uint32_t height) {
   m_parentSurface = parentContext->surface;
   m_parentOutput = parentContext->output;
 
+  // A dialog is never larger than the room there is for it; what it holds scrolls.
+  std::uint32_t roomWidth = parentContext->roomWidth;
+  std::uint32_t roomHeight = parentContext->roomHeight;
+  if (const auto output = m_display->outputInfo(parentContext->output); output.has_value()) {
+    if (roomWidth == 0) {
+      roomWidth = static_cast<std::uint32_t>(std::max(0, output->logicalWidth));
+    }
+    if (roomHeight == 0) {
+      roomHeight = static_cast<std::uint32_t>(std::max(0, output->logicalHeight));
+    }
+  }
+  if (roomWidth > 0) {
+    width = std::min(width, roomWidth);
+  }
+  if (roomHeight > 0) {
+    height = std::min(height, roomHeight);
+  }
+
   auto surface = m_display->createPopup();
   surface->setRenderContext(m_renderContext);
   surface->setAnimationManager(&m_animations);

@@ -244,6 +244,7 @@ namespace capture {
     std::string screenBuilt;
     // A closed event speaks for the surface it was set on only.
     LatestRequest surfaceRequest;
+    LatestRequest barRequest;
   };
 
   CapturePreviewUi::CapturePreviewUi(
@@ -1706,8 +1707,13 @@ namespace capture {
       }
     });
     view.barSurface->setPrepareFrameCallback([this, &view](bool, bool) { preparePinBar(view); });
-    view.barSurface->setClosedCallback([this, &view] {
-      DeferredCall::callLaterIfAlive(m_alive, [this, &view] { destroyPinBar(view); });
+    view.barSurface->setClosedCallback([this, id = pin.id, ticket = view.barRequest.begin()] {
+      DeferredCall::callLaterIfAlive(m_alive, [this, id, ticket] {
+        const auto closed = m_pins.find(id);
+        if (closed != m_pins.end() && closed->second->barRequest.current(ticket)) {
+          destroyPinBar(*closed->second);
+        }
+      });
     });
     if (!view.barSurface->initialize(output)) {
       view.barSurface.reset();

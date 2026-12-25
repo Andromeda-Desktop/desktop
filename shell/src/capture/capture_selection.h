@@ -33,7 +33,10 @@ namespace capture_selection {
     std::vector<Window> windows;
   };
 
-  enum class Mode : std::uint8_t { Area, Window, Screen };
+  // Text: the text in an area, which is taken as soon as it is drawn.
+  enum class Mode : std::uint8_t { Area, Window, Screen, Text };
+  // An area is selected, not a thing that is lit.
+  [[nodiscard]] constexpr bool drawsArea(Mode mode) { return mode == Mode::Area || mode == Mode::Text; }
 
   // The eight handles of an area, clockwise from the top left corner.
   enum class Handle : std::uint8_t { TopLeft, Top, TopRight, Right, BottomRight, Bottom, BottomLeft, Left };
@@ -42,6 +45,8 @@ namespace capture_selection {
   inline constexpr int kHandleReach = 12;
   // An area has at least this many logical pixels on each side.
   inline constexpr int kMinSide = 2;
+  // In Mode::Text a press that moves no further than this is a click.
+  inline constexpr int kClickReach = 4;
 
   struct Nothing {};
   struct Drawing {
@@ -112,7 +117,8 @@ namespace capture_selection {
   struct LightAll {};
   using Event = std::variant<Press, Motion, Release, Escape, Take, Nudge, Cycle, SetMode, Place, LightAll>;
 
-  enum class Action : std::uint8_t { None, Take, Close };
+  // TakePoint: the text under the click.
+  enum class Action : std::uint8_t { None, Take, TakePoint, Close };
 
   struct Transition {
     State state;

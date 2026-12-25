@@ -3,6 +3,7 @@
 #include "capture/capture_bar.h"
 #include "capture/capture_selection.h"
 #include "capture/capture_session_owner.h"
+#include "capture/screen_text.h"
 
 #include <cstdint>
 #include <functional>
@@ -25,7 +26,7 @@ namespace capture {
   enum class ConfirmAction : std::uint8_t { None, ForceClipboard, ForceSave };
 
   // The selection screen over every output: what will be taken stays bright, and the capture bar offers the choice of
-  // it. Each output has a surface for the picture and, over it, one for the glass, the loupe and the sizes.
+  // it. Each output has a surface for the picture and, over it, one for the loupe and the sizes and one for the bar.
   class CaptureOverlay {
   public:
     struct Setup {
@@ -35,6 +36,8 @@ namespace capture {
       bool takeOnDraw = false;
       std::optional<LogicalRect> lastArea;
       BarSettings settings;
+      // Reads the held screens in Mode::Text; without it there is no such mode. Outlives the overlay.
+      ScreenText* text = nullptr;
       float uiScale = 1.0F;
       BottomTaken bottomTaken;
     };
@@ -46,16 +49,21 @@ namespace capture {
       std::function<void(const std::string&)> failure;
       std::function<void(const BarSettings&)> change;
       std::function<void()> otherFolder;
+      // The text of the target is wanted. The overlay stays as it is until the held screens are let go.
+      std::function<void(const TextTarget& target)> copyText = {};
+      // Mode::Text begins on these screens, or ends without any. Runs at once and keeps the overlay.
+      std::function<void(std::vector<capture_selection::Screen> screens)> textMode = {};
     };
 
-    // `view` is what the still shows; empty over the live screens. Its textures outlive the overlay.
-    CaptureOverlay(
-        WaylandConnection& wayland, RenderContext& renderContext, HeldView view, Setup setup, Callbacks callbacks
-    );
+    // Gets its surfaces ready and shows nothing until show().
+    CaptureOverlay(WaylandConnection& wayland, RenderContext& renderContext, Setup setup, Callbacks callbacks);
     ~CaptureOverlay();
     CaptureOverlay(const CaptureOverlay&) = delete;
     CaptureOverlay& operator=(const CaptureOverlay&) = delete;
 
+    // `view` is what the still shows; empty over the live screens. Its textures outlive the overlay.
+    void show(HeldView view);
+    [[nodiscard]] bool shown() const noexcept { return m_shown; }
     // Bottom first: what a still must draw above its screens.
     [[nodiscard]] std::vector<wl_surface*> surfaces() const;
     [[nodiscard]] bool ownsSurface(const wl_surface* surface) const noexcept;
@@ -64,6 +72,9 @@ namespace capture {
     // True when the surfaces were made anew.
     bool onOutputChange();
     void focusBar();
+    void choose(capture_selection::Mode mode);
+    // What the reader of the held screens knows changed.
+    void textChanged();
 
   private:
     struct Screen;
@@ -72,20 +83,31 @@ namespace capture {
     [[nodiscard]] float takenOf(const Screen& screen);
     void createSurfaces();
     void destroySurfaces();
+    // What the still holds of this screen, or the output's mode when it holds nothing.
+    [[nodiscard]] HeldView::Screen heldOf(wl_output* output) const;
     void preparePicture(Screen& screen);
+    void showGround(Screen& screen);
+    void failToDraw();
+    void takeMemory();
+    void giveHud(Screen& screen);
     void prepareHud(Screen& screen);
+    void prepareBar(Screen& screen);
     void buildHud(Screen& screen);
     void updatePicture(Screen& screen);
+    void updateMarks(Screen& screen);
+    void updateHint(Screen& screen, Renderer& renderer);
     void updateSizePill(Screen& screen, Renderer& renderer);
     void updateLoupe(Screen& screen, Renderer& renderer);
     void updateBar(Screen& screen, Renderer& renderer);
-    void updateGlass(Screen& screen);
+    void hudGlass(Screen& screen);
+    void barGlass(Screen& screen);
 
     capture_selection::Action feed(const capture_selection::Event& event);
     void refresh();
     void take(ConfirmAction action);
+    void copyText(const TextTarget& target);
+    void announceText();
     void cancel(std::optional<LogicalRect> abandoned);
-    void choose(capture_selection::Mode mode);
     void press(Screen& screen, const PointerEvent& event);
     void release(const PointerEvent& event);
     void applyCursor(std::uint32_t serial);
@@ -97,6 +119,7 @@ namespace capture {
     [[nodiscard]] Screen* barScreen() const noexcept;
     [[nodiscard]] const Screen* sizePillScreen(const LogicalRect& area) const noexcept;
     [[nodiscard]] std::string sizeText(const LogicalRect& area) const;
+    [[nodiscard]] std::string hintText() const;
     [[nodiscard]] const HeldView::Window* heldWindow(const std::string& identifier) const noexcept;
 
     WaylandConnection& m_wayland;
@@ -117,6 +140,7 @@ namespace capture {
     };
     std::vector<Taken> m_taken;
     BarSettings m_settings;
+    ScreenText* m_text = nullptr;
 
     capture_selection::State m_state;
     capture_selection::Desktop m_desktop;
@@ -124,6 +148,8 @@ namespace capture {
     std::unique_ptr<CaptureBar> m_bar;
     // The connector name of the screen that has the bar.
     std::string m_barOutput;
+    // The connector name of the screen that the pointer is on.
+    std::string m_pointerOutput;
     // The pointer has entered a surface of the overlay, and the bar is on that screen.
     bool m_barSettled = false;
     // The area of the last screenshot before this one, and the last that was placed on this screen.
@@ -134,6 +160,7 @@ namespace capture {
     bool m_pressed = false;
     std::uint32_t m_lastPressTime = 0;
     capture_selection::Point m_lastPressAt;
+    bool m_shown = false;
     // The overlay has answered: nothing more is read.
     bool m_done = false;
     bool m_failed = false;

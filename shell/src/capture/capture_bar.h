@@ -45,6 +45,9 @@ namespace capture {
   // How far the lower edges of the bar and the countdown stand from the lower end of a screen.
   [[nodiscard]] float barBottom(float taken, float uiScale);
 
+  // From the lower end of a screen to above the tallest page of the bar's menu.
+  [[nodiscard]] float barReach(const BarSettings& settings, float bottom, float uiScale);
+
   struct BarRect {
     float x = 0.0F;
     float y = 0.0F;
@@ -72,6 +75,8 @@ namespace capture {
       bool severalScreens = false;
       // The still knows the windows.
       bool windows = false;
+      // The text of the held screens can be read.
+      bool text = false;
       BarSettings settings;
     };
 
@@ -107,6 +112,8 @@ namespace capture {
 
     void buildBar();
     void buildMenu();
+    // Text is copied when the frame is drawn: nothing is saved, so those buttons are away.
+    void showSaving();
     void open(Page page);
     void act(std::function<void()> action);
 
@@ -115,6 +122,8 @@ namespace capture {
     Flex* m_bar = nullptr;
     Flex* m_menu = nullptr;
     Button* m_options = nullptr;
+    // From the last separator of the bar to its end.
+    std::vector<Node*> m_saving;
     Page m_page = Page::Closed;
     View m_view;
     float m_uiScale = 1.0F;

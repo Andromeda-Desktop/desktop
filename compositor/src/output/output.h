@@ -104,15 +104,10 @@ namespace andromeda {
     // Whether any of `box`, in layout coordinates, is on this output.
     [[nodiscard]] bool overlaps(const wlr_box& box) const;
     [[nodiscard]] wlr_box usableArea() const;
-    // The screen magnifier: 1 is off; above it, the pointer's neighbourhood fills the output (normal transform only).
-    void setZoom(double factor);
-    // The factor asked for, and the one on screen while it moves there.
-    [[nodiscard]] double zoom() const { return m_zoom.target(); }
-    [[nodiscard]] double shownZoom() const { return m_zoom.shown(); }
-    // Draws the factor of this moment.
-    void showZoom();
-    // What the magnifier shows, in output-local layout coordinates.
-    [[nodiscard]] wlr_fbox zoomView() const;
+    // The usable area as if the on-screen keyboard reserved nothing: floating windows keep their places in it.
+    [[nodiscard]] wlr_box floatingArea() const;
+    [[nodiscard]] OutputZoom& zoom() { return m_zoom; }
+    [[nodiscard]] const OutputZoom& zoom() const { return m_zoom; }
     [[nodiscard]] WorkspaceGroup* workspaceGroup() const { return m_workspaceGroup.get(); }
     // True from the moment any view starts entering fullscreen until its client
     // has committed the exit. Output-wide fullscreen policies such as HDR and
@@ -195,11 +190,9 @@ namespace andromeda {
     [[nodiscard]] bool themeCapturing() const noexcept;
     // The frame freeze a theme switch or a capture still holds this output with.
     [[nodiscard]] ScreenFreeze& freeze() const { return *m_freeze; }
-    // The buffer-pixel boxes of every secure surface or secure copy on this output in a frame drawn now; `zoom`: the
-    // magnifier view the frame shows.
-    [[nodiscard]] std::vector<wlr_box> secureFrameBoxes(
-        const DskSurfaceManager& dsk, const std::optional<wlr_fbox>& zoom
-    ) const;
+    // The buffer-pixel boxes of every secure surface or secure copy on this output in a frame drawn now; `zoom`: set
+    // when the frame is magnified.
+    [[nodiscard]] std::vector<wlr_box> secureFrameBoxes(const DskSurfaceManager& dsk, const ZoomFrame* zoom) const;
     // Draws `frame` into `copy`, of the same size, with `boxes` painted black; false when it cannot.
     [[nodiscard]] bool paintRedacted(wlr_buffer* frame, wlr_buffer* copy, const std::vector<wlr_box>& boxes) const;
     // A mirroring output leaves the desktop and follows `source`'s power, showing its frames letterboxed.
@@ -241,8 +234,8 @@ namespace andromeda {
     // onLast, connected at construction, points it back before any listener connected later.
     class CaptureRedaction {
     public:
-      // `zoom`: the magnifier view `state.buffer` shows, in output-local logical coordinates.
-      CaptureRedaction(Output& output, const wlr_output_state& state, std::optional<wlr_fbox> zoom = std::nullopt);
+      // `zoom`: set when `state.buffer` is magnified; captures then get the frame before magnifying.
+      CaptureRedaction(Output& output, const wlr_output_state& state, const ZoomFrame* zoom = nullptr);
       ~CaptureRedaction();
       CaptureRedaction(const CaptureRedaction&) = delete;
       CaptureRedaction& operator=(const CaptureRedaction&) = delete;
@@ -252,7 +245,7 @@ namespace andromeda {
       static void onLast(wl_listener* listener, void* data);
       Output& m_output;
       wlr_buffer* m_buffer = nullptr;
-      std::optional<wlr_fbox> m_zoom;
+      const ZoomFrame* m_zoom = nullptr;
       wl_listener m_first{};
       wl_listener m_last{};
       wlr_buffer* m_redacted = nullptr;
@@ -263,8 +256,7 @@ namespace andromeda {
     public:
       // `grouped`: stay connected for the whole wlr_backend_commit; its later events for this buffer are not commits.
       SceneCommit(
-          Output& output, const wlr_output_state& state, bool grouped = false,
-          std::optional<wlr_fbox> zoom = std::nullopt
+          Output& output, const wlr_output_state& state, bool grouped = false, const ZoomFrame* zoom = nullptr
       );
       ~SceneCommit();
       SceneCommit(const SceneCommit&) = delete;
@@ -440,22 +432,25 @@ namespace andromeda {
     void updateOptimizedBlur(const wlr_box& fullArea);
     void attachMirrorTarget();
     void detachMirrorTarget();
-    // `frame` was committed. `zoom`: the magnifier view it shows.
-    void noteFrame(wlr_buffer* frame, const std::optional<wlr_fbox>& zoom);
+    // `frame` was committed. `zoom`: set when it is magnified.
+    void noteFrame(wlr_buffer* frame, const ZoomFrame* zoom);
     void forgetFrame();
-    // The buffer pixels an output-local logical `box` covers in a frame; `zoom` as in noteFrame.
-    [[nodiscard]] wlr_box framePixels(const wlr_box& box, const std::optional<wlr_fbox>& zoom) const;
+    // The buffer pixels an output-local logical `box` covers in a frame; `view`: seen through the magnifier.
+    [[nodiscard]] wlr_box framePixels(const wlr_box& box, const ZoomPlacement* view) const;
     // A locked buffer of this output's format for a redacted capture frame; null on failure.
     [[nodiscard]] wlr_buffer* acquireRedactBuffer(int width, int height);
     // A locked opaque black buffer of `width` x `height`.
     [[nodiscard]] wlr_buffer* lockedBlackBuffer(int width, int height);
     // A locked copy of `frame` with `boxes` painted black, or a locked all-black buffer when drawing it fails.
     [[nodiscard]] wlr_buffer* redactFrame(wlr_buffer* frame, const std::vector<wlr_box>& boxes);
-    // A locked copy of this output's `frame` for captures, with every secure surface painted black; null when no
-    // capture listens or no secure surface shows. A mirror target redacts the source frame it shows.
-    wlr_buffer* redactedCaptureFrame(wlr_buffer* frame, const std::optional<wlr_fbox>& zoom);
-    // The magnifier view the frame now in `state` shows; nullopt when it could not be drawn.
-    std::optional<wlr_fbox> applyZoom(wlr_output_state& state);
+    // A locked copy of this output's `frame` for captures, with every secure surface painted black; null when the
+    // captures read the frame as it is. A mirror target redacts the source frame it shows.
+    wlr_buffer* redactedCaptureFrame(wlr_buffer* frame, const ZoomFrame* zoom);
+    // A capture of this screen, or of an output that mirrors it, has surfaces to leave out.
+    [[nodiscard]] bool captureExclusionWanted() const;
+    // Around a scene build: whether it is to leave them out of the capture copy, then what it did.
+    [[nodiscard]] bool prepareCaptureExclusion();
+    void noteCaptureExclusion(bool asked);
     void updateHdrAvailability(bool activationRejected = false);
 
     Server* m_server = nullptr;
@@ -464,9 +459,7 @@ namespace andromeda {
     std::optional<HdrStaticMetadata> m_hdrStaticMetadata;
     std::optional<float> m_runtimeSdrWhite;
     wlr_scene_output* m_sceneOutput = nullptr;
-    ZoomMotion m_zoom{*m_server, *this};
-    bool m_magnified = false;
-    wlr_swapchain* m_zoomSwapchain = nullptr;
+    OutputZoom m_zoom{*m_server, *this};
     wlr_swapchain* m_redactSwapchain = nullptr;
     wlr_scene_tree* m_layerTrees[kLayerCount]{};
     wlr_scene_tree* m_layerPopupTrees[kLayerCount]{};
@@ -478,6 +471,8 @@ namespace andromeda {
     bool m_blurWasOn = false;
     std::unique_ptr<WorkspaceGroup> m_workspaceGroup;
     wlr_box m_localUsableArea{};
+    int m_keyboardZone = 0; // what the on-screen keyboard reserves at the bottom of the usable area
+    int m_arrangedKeyboardZone = 0;
     wlr_box m_arrangedUsableArea{};
     int m_arrangedLayoutX = 0;
     int m_arrangedLayoutY = 0;
@@ -507,7 +502,7 @@ namespace andromeda {
       // A mirror frame: completeMirrorFrame commits it.
       bool mirror = false;
       wlr_output_state state{};
-      std::optional<wlr_fbox> zoom;
+      std::optional<ZoomFrame> zoom;
       // A still's buffers for this frame.
       std::unique_ptr<StillTake> still;
       // It composes a held still, so it is not what the desktop looks like.
@@ -577,10 +572,15 @@ namespace andromeda {
     wlr_buffer* m_lastFrame = nullptr;
     bool m_lastFrameHeld = false;
     Listener m_lastFrameGone;
-    std::optional<wlr_fbox> m_lastFrameZoom;
+    // The magnifier's view when m_lastFrame is magnified as a whole; a lens leaves most of it as it is.
+    std::optional<ZoomPlacement> m_lastFrameView;
     // The buffer-pixel boxes of the secure surfaces m_lastFrame shows; mirror targets redact their captures with them.
     // Measured only while a capture listens on a mirror target and a surface is secure; nullopt: not measured.
     std::optional<std::vector<wlr_box>> m_lastFrameSecure;
+    // What the last scene build's capture copy did about excluded surfaces, and the same for m_lastFrame; nullopt:
+    // the build was not asked to leave them out, so no capture may read its frame while any are.
+    std::optional<wlr_scene_capture_exclusion> m_exclusion;
+    std::optional<wlr_scene_capture_exclusion> m_lastFrameExclusion;
     // One opaque black frame, reused while redaction fails; this output holds one lock on it.
     wlr_buffer* m_blackFrame = nullptr;
     wl_event_source* m_effectFrameTimer = nullptr;

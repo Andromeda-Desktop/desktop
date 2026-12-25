@@ -716,6 +716,7 @@ namespace andromeda {
       return;
     }
     wlr_scene_node_set_position(&snap->node, tree->node.x, tree->node.y);
+    wlr_scene_node_set_capture_excluded(&snap->node, wlr_scene_node_capture_excluded(&tree->node));
 
     if (copyShownBuffers(tree, snap, m_server->dskSurfaces()).empty()) {
       wlr_scene_node_destroy(&snap->node);
@@ -800,17 +801,24 @@ namespace andromeda {
       return Stacking::Normal;
     }
     const std::string name = currentLayerNamespace(ns);
-    if (name == "andromeda-screenshot-region") {
+    if (name == "andromeda-screenshot-region" || name == "andromeda-screen-flash") {
       return Stacking::Cover;
     }
     return name.starts_with("andromeda-bar-") || std::ranges::find(kStatus, name) != kStatus.end() ? Stacking::Status
                                                                                                     : Stacking::Normal;
   }
 
-  void LayerSurface::raise() {
-    if (m_scene != nullptr) {
-      wlr_scene_node_raise_to_top(&m_scene->tree->node);
-      wlr_scene_node_raise_to_top(&m_popupTree->node);
+  void LayerSurface::raiseUnder(RaisedStack& raised) {
+    if (m_scene == nullptr) {
+      return;
+    }
+    for (wlr_scene_node* node : {&m_popupTree->node, &m_scene->tree->node}) {
+      const auto [lowest, top] = raised.try_emplace(node->parent, node);
+      if (top) {
+        wlr_scene_node_raise_to_top(node);
+      } else {
+        wlr_scene_node_place_below(node, std::exchange(lowest->second, node));
+      }
     }
   }
 
@@ -1845,8 +1853,8 @@ namespace andromeda {
     }
     if (m_layerSurface->initial_commit) {
       if (Output* out = output()) {
+        // Asks for no frame itself: the surface has nothing to show yet.
         out->arrangeLayers();
-        out->markDirty(Dirty::LayerArrange);
       }
       if (m_inks.choosing()) {
         lookBehind(m_opening);

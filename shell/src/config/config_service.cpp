@@ -20,6 +20,7 @@
 #include "launcher/launcher_provider.h"
 #include "notification/notification_manager.h"
 #include "protocols/async_file_writer.h"
+#include "protocols/setup_layer.h"
 #include "scripting/plugin_id.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/settings/widget_settings_registry.h"
@@ -586,6 +587,9 @@ namespace {
 } // namespace
 
 std::string resolveOverridesPath(const std::string& stateDir) {
+  if (const std::filesystem::path trial = setup_layer::trialFile("state/shell/overrides.toml"); !trial.empty()) {
+    return trial.string();
+  }
   const std::filesystem::path dir(stateDir);
   const std::filesystem::path path = dir / "overrides.toml";
   const std::filesystem::path legacy = dir / "settings.toml";
@@ -656,6 +660,7 @@ ConfigService::~ConfigService() {
     m_dirs = nullptr;
     m_reloadCallbacks.clear();
     m_wallpaperChangeCallback = {};
+    m_themeModeDecided = {};
     m_tokenSource = {};
     loadOverridesFromFile();
     for (const auto& mutation : std::exchange(m_deferredMutations, {})) {
@@ -753,6 +758,7 @@ void ConfigService::fireReloadCallbacks() {
     add(m_lastChange.widgets, "widgets");
     add(m_lastChange.desktopWidgets, "desktopWidgets");
     add(m_lastChange.hotCorners, "hotCorners");
+    add(m_lastChange.onScreenKeyboard, "onScreenKeyboard");
     add(m_lastChange.lockscreenWidgets, "lockscreenWidgets");
     add(m_lastChange.wallpaper, "wallpaper");
     add(m_lastChange.lockscreen, "lockscreen");
@@ -1141,9 +1147,11 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
     const BarConfig defaults;
     const std::vector<std::string> previousDefaultEnd = {"tray", "island_network", "island_bluetooth", "island_battery",
                                                          "notifications", "island_divider", "control_center_button"};
-    const std::vector<std::string> defaultEnd = {"tray", "island_break", "island_network", "island_bluetooth",
-                                                 "island_volume", "island_battery", "notifications", "island_divider",
-                                                 "control_center_button"};
+    // The language button shows only with two typing languages, the on-screen keyboard's only with a touch screen.
+    const std::vector<std::string> defaultEnd = {"tray",           "island_break",         "typing_language",
+                                                 "island_network", "island_bluetooth",     "island_volume",
+                                                 "island_battery", "notifications",        "on_screen_keyboard",
+                                                 "island_divider", "control_center_button"};
     if (resolved.endWidgets == previousDefaultEnd) {
       resolved.endWidgets = defaultEnd;
     }
@@ -1226,6 +1234,20 @@ void ConfigService::setupWatch() {
     // Follows the file if it is or becomes a symlink.
     m_files->watch(overrides, [this] { onWatchedChange(WatchReload::Overrides); },
                    FileWatcher::WatchTrigger::WriteCompleted);
+  }
+
+  // An import or undo swaps the `current` link here (protocol/setup_layer.h); the folder exists before the first one.
+  if (const std::filesystem::path setup = setup_layer::file("shell"); !setup.empty()) {
+    const std::filesystem::path setups = setup.parent_path().parent_path();
+    std::filesystem::create_directories(setups, ec);
+    const auto setupsWatch = watchDirectory(setups, [](std::string_view name) {
+      return name == "current" ? WatchReload::Config : WatchReload::None;
+    });
+    if (setupsWatch < 0) {
+      kLog.warn("cannot watch {}, an import applies after a restart", setups.string());
+    } else {
+      m_watches.push_back(setupsWatch);
+    }
   }
 
   // The ctor's first loadAll() ran before the watches existed, so establish the
