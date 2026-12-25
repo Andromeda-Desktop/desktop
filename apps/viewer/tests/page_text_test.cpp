@@ -39,13 +39,13 @@ namespace {
     void remove(const std::string&, std::function<void(std::optional<picture_text::Error>)>) override {}
     void setModelListener(picture_text::ModelChanged) override {}
 
-    void finish(picture_text::End how, const std::string& text = "text") {
+    void finish(picture_text::End how, const std::vector<std::string>& missing = {}) {
       const auto reading = std::move(live.begin()->second);
       live.erase(live.begin());
       if (how == picture_text::End::Done) {
-        reading.lines({{.number = 0, .block = 0, .quad = {}, .text = text, .words = {}, .confidence = 1.0}});
+        reading.lines({{.number = 0, .block = 0, .quad = {}, .text = "text", .words = {}, .confidence = 1.0}});
       }
-      reading.ended(how, {});
+      reading.ended(how, missing);
     }
   };
 
@@ -144,6 +144,21 @@ namespace {
     CHECK((view.asked == std::vector<std::size_t>{0, 0}));
   }
 
+  void readsAgainWhatMissedAScriptThatArrived() {
+    View view;
+    view.reader.show({page(0), page(1)});
+    view.rest();
+    view.client.finish(picture_text::End::Done, {"cyrillic"});
+    view.client.finish(picture_text::End::Done);
+    const PageResult* result = view.cache.peek(page(0));
+    CHECK(result != nullptr && result->missing == std::vector<std::string>{"cyrillic"});
+    CHECK(view.cache.dropMissing("devanagari").empty());
+    CHECK(view.cache.dropMissing("cyrillic") == std::vector<TextKey>{page(0)});
+    view.reader.moved();
+    view.rest();
+    CHECK((view.asked == std::vector<std::size_t>{0, 1, 0}));
+  }
+
   void doesNotAskAgainUntilTheViewMovesAfterTheServiceFails() {
     View view;
     view.reader.show({page(0)});
@@ -166,6 +181,7 @@ int main() {
   readsTheNextPageOnlyWhileAtRest();
   keepsTheLastEightResults();
   readsAChangedPageAnew();
+  readsAgainWhatMissedAScriptThatArrived();
   doesNotAskAgainUntilTheViewMovesAfterTheServiceFails();
   if (gFailed != 0) {
     return 1;

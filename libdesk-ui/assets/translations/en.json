@@ -8118,8 +8118,13 @@
       "select-all": "Select All"
     },
     "text": {
+      "download": "Download",
+      "download-failed": "{script} could not be downloaded.",
+      "downloading": "Downloading {script}",
+      "none": "No text found",
       "read-aloud": "Read Aloud",
       "read-failed": "Could not read the text aloud",
+      "script-missing": "{script}: not on this computer yet, {size}",
       "search-failed": "Could not search the web",
       "search-web": "Search the Web"
     },

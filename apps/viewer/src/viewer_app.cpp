@@ -44,6 +44,18 @@ namespace viewer {
       m_text.client = m_textClient.get();
       m_shell = std::make_unique<shell_text::Client>(bus()->connection());
       m_text.shell = m_shell.get();
+      // A script that arrived: the pictures that missed it are read again.
+      m_textClient->setModelListener(
+          [this](const std::string& name, const std::string& state, std::uint64_t /*loaded*/, const std::string&) {
+            const auto dropped = state == "ready" ? m_text.cache.dropMissing(name) : std::vector<TextKey>{};
+            if (dropped.empty()) {
+              return;
+            }
+            for (auto& [window, tabs] : m_windows) {
+              tabs->textDropped(dropped);
+            }
+          }
+      );
       m_textSettings = std::make_unique<picture_text::SettingsFollower>(bus()->connection(), [this] {
         m_text.settings = m_textSettings->values();
         for (auto& [window, tabs] : m_windows) {

@@ -1005,14 +1005,10 @@
     "terminal-failed": "The terminal could not start",
     "text-copied": "Text copied",
     "text-copied-without": "Text copied, {script} left out: not on this computer yet, {size}",
-    "text-download": "Download",
-    "text-download-failed": "{script} could not be downloaded.",
-    "text-downloading": "Downloading {script}",
     "text-failed": "The text in “{name}” could not be read. The clipboard was not changed",
     "text-none": "No text found. The clipboard was not changed",
     "text-reading": "Reading text…",
-    "text-reading-many": "Reading text… {n} of {count}",
-    "text-script-missing": "{script}: not on this computer yet, {size}"
+    "text-reading-many": "Reading text… {n} of {count}"
   },
   "toolbar": {
     "delete-admin": "Delete…",

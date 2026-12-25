@@ -33,6 +33,7 @@ namespace viewer {
     std::uint32_t width = 0; // of the picture that was read; the places of the lines are its pixels
     std::uint32_t height = 0;
     bool done = false;
+    std::vector<std::string> missing; // models that are not on this computer and whose scripts the picture has
   };
 
   // The last pages read, in memory only. A pointer holds until the next put() or drop().
@@ -44,6 +45,8 @@ namespace viewer {
     [[nodiscard]] const PageResult* peek(const TextKey& key) const;
     void put(PageResult result);
     void drop(const TextKey& key);
+    // The model is on this computer now: drops the results that missed it and returns their keys.
+    std::vector<TextKey> dropMissing(const std::string& model);
 
   private:
     std::vector<PageResult> m_results; // the one used longest ago first
@@ -93,7 +96,7 @@ namespace viewer {
     void settle();
     void next();
     void read(const TextKey& key, const Raster& raster);
-    void ended(const TextKey& key, picture_text::End how);
+    void ended(const TextKey& key, picture_text::End how, const std::vector<std::string>& missing);
     void abandon();
 
     picture_text::Client& m_client;

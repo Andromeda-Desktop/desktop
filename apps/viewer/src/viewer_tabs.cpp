@@ -222,6 +222,12 @@ namespace viewer {
     }
   }
 
+  void ViewerTabs::textDropped(const std::vector<TextKey>& keys) {
+    for (auto& [id, doc] : m_docs) {
+      doc->textDropped(keys);
+    }
+  }
+
   ViewerWindow* ViewerTabs::active() const {
     const auto id = m_set.focused();
     return id ? m_docs.at(*id).get() : nullptr;

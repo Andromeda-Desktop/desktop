@@ -87,6 +87,8 @@ namespace viewer {
     void setTool(Tool tool);
     // TextShared::settings changed.
     void textSettingsChanged();
+    // The cache dropped these results.
+    void textDropped(const std::vector<TextKey>& keys);
 
     // ViewerTabs drives these for the tab it shows. The window builds the caption, then the content, then the sidebar.
     [[nodiscard]] std::unique_ptr<Node> build(Renderer& renderer, float width, float height);
@@ -239,6 +241,8 @@ namespace viewer {
     bool selectionMenu(std::size_t page, float x, float y); // false: nothing was read on the page
     // The shell searches the web for `text`, or reads it aloud.
     void sendToShell(bool readAloud, const std::string& text);
+    void offerScript(const std::string& model); // the notice with Download
+    [[nodiscard]] std::vector<std::size_t> pagesOnScreen() const;
     void addPhotoText(ZoomArea& canvas);
     void placePhotoText();
     void markPhotoText();

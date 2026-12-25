@@ -3,6 +3,7 @@
 
 #include "app/app_window.h"
 #include "app/command_table.h"
+#include "app/script_notice.h"
 #include "core/input/cursor_shape.h"
 #include "core/input/input_codes.h"
 #include "core/input/key_chord.h"
@@ -52,6 +53,9 @@ namespace viewer {
       return result != nullptr
           && std::ranges::any_of(result->lines, [](const picture_text::Line& line) { return !line.text.empty(); });
     }
+
+    // Show Text and Copy All Text answer for text, and for a script that would have to be downloaded to read it.
+    bool offersText(const PageResult* result) { return result != nullptr && (hasText(result) || !result->missing.empty()); }
   } // namespace
 
   void ViewerWindow::markQuad(
@@ -262,7 +266,7 @@ namespace viewer {
   bool ViewerWindow::selectionMenu(std::size_t page, float x, float y) {
     enum : std::int32_t { kCopy = 1, kSearch, kReadAloud, kCopyAll };
     const PageResult* result = pageText(page);
-    if (!hasText(result)) {
+    if (!offersText(result)) {
       return false;
     }
     std::vector<ContextMenuControlEntry> entries;
@@ -279,10 +283,11 @@ namespace viewer {
     entries.push_back({.separator = true});
     entries.push_back({.id = kCopyAll, .label = i18n::tr("viewer.text.copy-all"), .glyph = "text-recognition"});
     std::string all = picture_text::joined(result->lines, m_text.settings.keepLineBreaks);
+    std::string missing = result->missing.empty() ? std::string{} : result->missing.front();
     m_window.openContextMenu(
         std::move(entries), x, y,
-        [this, alive = std::weak_ptr<bool>(m_alive), selected = std::move(selected),
-         all = std::move(all)](std::int32_t id) {
+        [this, alive = std::weak_ptr<bool>(m_alive), selected = std::move(selected), all = std::move(all),
+         missing = std::move(missing)](std::int32_t id) {
           if (alive.expired()) {
             return;
           }
@@ -290,12 +295,20 @@ namespace viewer {
             m_window.commands().run("edit.copy");
           } else if (id == kSearch || id == kReadAloud) {
             sendToShell(id == kReadAloud, selected);
+          } else if (id == kCopyAll && all.empty()) {
+            offerScript(missing);
           } else if (TextClipboard* clipboard = Input::textClipboard(); id == kCopyAll && clipboard != nullptr) {
             clipboard->setClipboardText(all);
           }
         }
     );
     return true;
+  }
+
+  void ViewerWindow::offerScript(const std::string& model) {
+    if (m_text.client != nullptr && m_toast && !model.empty()) {
+      script_notice::offer(*m_text.client, model, {}, i18n::tr("desk.text.none"), m_alive, m_toast);
+    }
   }
 
   void ViewerWindow::sendToShell(bool readAloud, const std::string& text) {
@@ -351,8 +364,11 @@ namespace viewer {
     };
     m_photoMarks = layer();
     m_photoHits = layer();
+    canvas.setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_MIDDLE, BTN_RIGHT}));
     canvas.setOnClick([this](const InputArea::PointerData& d) {
-      if (d.button == BTN_LEFT && !std::exchange(m_photoPanned, false)) {
+      if (d.button == BTN_RIGHT) {
+        (void)selectionMenu(0, d.sceneX, d.sceneY); // also with no line to click: Copy All Text
+      } else if (d.button == BTN_LEFT && !std::exchange(m_photoPanned, false)) {
         clearSelection();
       }
     });
@@ -479,23 +495,51 @@ namespace viewer {
     if (m_textButton == nullptr) {
       return;
     }
-    bool found = false;
-    if (m_mode == Mode::Image) {
-      found = hasText(pageText(0));
-    } else if (m_mode == Mode::Pdf && m_scroll != nullptr && !m_pageText.empty()) {
-      const float top = m_scroll->scrollOffset();
-      const auto [first, last] = m_model.visiblePages(top, top + m_scroll->height());
-      for (std::size_t i = first; i <= last && i < m_pageText.size() && !found; ++i) {
-        found = hasText(pageText(i));
-      }
-    }
+    const bool found = std::ranges::any_of(pagesOnScreen(), [this](std::size_t i) { return offersText(pageText(i)); });
     if (m_textButton->visible() != found) {
       m_textButton->setVisible(found);
       m_window.invalidate();
     }
   }
 
+  std::vector<std::size_t> ViewerWindow::pagesOnScreen() const {
+    std::vector<std::size_t> pages;
+    if (m_mode == Mode::Image) {
+      pages.push_back(0);
+    } else if (m_mode == Mode::Pdf && m_scroll != nullptr && !m_pageText.empty()) {
+      const float top = m_scroll->scrollOffset();
+      const auto [first, last] = m_model.visiblePages(top, top + m_scroll->height());
+      for (std::size_t i = first; i <= last && i < m_pageText.size(); ++i) {
+        pages.push_back(i);
+      }
+    }
+    return pages;
+  }
+
+  void ViewerWindow::textDropped(const std::vector<TextKey>& keys) {
+    for (const TextKey& key : keys) {
+      textChanged(key);
+    }
+    textMoved(); // asked for anew once at rest
+  }
+
   void ViewerWindow::toggleShowText() {
+    if (!m_showText) {
+      // Nothing to mark because a script is missing: the notice instead.
+      std::string missing;
+      bool text = false;
+      for (const std::size_t i : pagesOnScreen()) {
+        const PageResult* result = pageText(i);
+        text = text || hasText(result);
+        if (missing.empty() && result != nullptr && !result->missing.empty()) {
+          missing = result->missing.front();
+        }
+      }
+      if (!text && !missing.empty()) {
+        offerScript(missing);
+        return;
+      }
+    }
     m_showText = !m_showText;
     if (m_textButton != nullptr) {
       m_textButton->setSelected(m_showText);

@@ -1,13 +1,13 @@
 // Copy Text for pictures (docs/copy-text.md): the job over the selection and its notices.
 #include "files_window.h"
 
+#include "app/script_notice.h"
 #include "core/files/directory_scanner.h"
 #include "core/text_clipboard.h"
 #include "files_app.h"
 #include "i18n/i18n.h"
 #include "image_loader.h"
 #include "ui/controls/input.h"
-#include "ui/files/file_format.h"
 
 #include <algorithm>
 
@@ -105,49 +105,19 @@ void FilesWindow::finishCopyText(CopyTextJob::Result result) {
   } else {
     m_toast.hide(); // the progress goes; the notice waits for the model's name and size
     syncToast();
-    offerTextModel(result.missing.front(), copied, std::move(plain));
+    script_notice::Words words;
+    if (copied) {
+      words = [](const std::string& script, const std::string& size) {
+        return i18n::tr("files.toast.text-copied-without", "script", script, "size", size);
+      };
+    }
+    script_notice::offer(
+        *m_app.pictureText(), result.missing.front(), std::move(words), std::move(plain), m_alive,
+        [this](std::string text, std::string actionLabel, std::function<void()> action) {
+          if (!m_copyText) { // a newer job has the notice
+            showToast(std::move(text), false, std::move(action), std::move(actionLabel));
+          }
+        }
+    );
   }
-}
-
-// A script that is not on this computer: its name, size and Download.
-void FilesWindow::offerTextModel(const std::string& name, bool copied, std::string otherwise) {
-  m_app.pictureText()->models(
-      [this, name, copied, otherwise = std::move(otherwise), alive = std::weak_ptr<bool>(m_alive)](
-          std::expected<std::vector<picture_text::Model>, picture_text::Error> models
-      ) {
-        if (alive.expired() || m_copyText) {
-          return;
-        }
-        const picture_text::Model* model = nullptr;
-        if (models) {
-          const auto found = std::ranges::find(*models, name, &picture_text::Model::name);
-          model = found != models->end() && found->state == "absent" ? &*found : nullptr;
-        }
-        if (model == nullptr) {
-          showToast(otherwise, false, {});
-          return;
-        }
-        showToast(
-            i18n::tr(
-                copied ? "files.toast.text-copied-without" : "files.toast.text-script-missing", "script", model->title,
-                "size", formatFileSize(model->size)
-            ),
-            false, [this, name, title = model->title] { downloadTextModel(name, title); },
-            i18n::tr("files.toast.text-download")
-        );
-      }
-  );
-}
-
-void FilesWindow::downloadTextModel(const std::string& name, const std::string& title) {
-  m_app.pictureText()->download(
-      name, [this, title, alive = std::weak_ptr<bool>(m_alive)](std::optional<picture_text::Error> error) {
-        if (!alive.expired()) {
-          showToast(
-              i18n::tr(error ? "files.toast.text-download-failed" : "files.toast.text-downloading", "script", title),
-              false, {}
-          );
-        }
-      }
-  );
 }

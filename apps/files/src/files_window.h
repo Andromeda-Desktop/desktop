@@ -345,8 +345,6 @@ private:
   void cancelCopyText();
   void showCopyTextProgress();
   void finishCopyText(CopyTextJob::Result result);
-  void offerTextModel(const std::string& name, bool copied, std::string otherwise);
-  void downloadTextModel(const std::string& name, const std::string& title);
   void onBrowserChanged();
   void syncAdmin(); // the helper serves the admin folder shown; it ends when no tab shows one
   void openAdmin(const std::filesystem::path& dir);

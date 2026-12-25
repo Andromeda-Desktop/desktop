@@ -34,6 +34,8 @@ namespace viewer {
     ~ViewerTabs();
     // TextShared::settings changed.
     void textSettingsChanged();
+    // TextShared::cache dropped these results.
+    void textDropped(const std::vector<TextKey>& keys);
     ViewerTabs(const ViewerTabs&) = delete;
     ViewerTabs& operator=(const ViewerTabs&) = delete;
 

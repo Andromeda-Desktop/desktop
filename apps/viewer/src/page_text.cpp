@@ -31,6 +31,18 @@ namespace viewer {
     std::erase_if(m_results, [&](const PageResult& r) { return r.key == key; });
   }
 
+  std::vector<TextKey> TextCache::dropMissing(const std::string& model) {
+    std::vector<TextKey> dropped;
+    std::erase_if(m_results, [&](const PageResult& r) {
+      if (!std::ranges::contains(r.missing, model)) {
+        return false;
+      }
+      dropped.push_back(r.key);
+      return true;
+    });
+    return dropped;
+  }
+
   PageReader::PageReader(picture_text::Client& client, TextCache& cache, Hooks hooks)
       : m_client(client), m_cache(cache), m_hooks(std::move(hooks)) {}
 
@@ -110,11 +122,13 @@ namespace viewer {
                m_cache.put({.key = key, .lines = lines, .width = width, .height = height, .done = false});
                m_hooks.changed(key);
              },
-         .ended = [this, key](picture_text::End how, const std::vector<std::string>& /*missing*/) { ended(key, how); }}
+         .ended = [this, key](picture_text::End how, const std::vector<std::string>& missing) {
+           ended(key, how, missing);
+         }}
     );
   }
 
-  void PageReader::ended(const TextKey& key, picture_text::End how) {
+  void PageReader::ended(const TextKey& key, picture_text::End how, const std::vector<std::string>& missing) {
     m_read = 0;
     m_current.reset();
     switch (how) {
@@ -129,6 +143,7 @@ namespace viewer {
         result = *partial;
         result.done = true;
       }
+      result.missing = missing;
       m_cache.put(std::move(result));
       break;
     }
