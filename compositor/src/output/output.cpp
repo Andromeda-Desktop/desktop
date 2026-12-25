@@ -1436,15 +1436,32 @@ namespace andromeda {
         : outputMode == VrrMode::Games                           ? fullscreenGame() != nullptr
                                                                  : hasFullscreenView();
 
-    std::optional<VrrMode> focusedMode;
-    bool focusedFullscreen = false;
-    if (wlr_surface* surface = m_server->seat()->wlr()->keyboard_state.focused_surface) {
-      if (View* view = View::fromSurface(surface); view != nullptr && view->mapped() && view->currentOutput() == this) {
-        focusedMode = view->resolvedRules().vrr;
-        focusedFullscreen = view->currentFullscreen() || view->scheduledFullscreen();
-      }
-    }
-    return effectiveVrrEnabled(outputMode, fullscreen, focusedMode, focusedFullscreen);
+    View* focused = focusedView();
+    return effectiveVrrEnabled(
+        outputMode, fullscreen, focused != nullptr ? focused->resolvedRules().vrr : std::nullopt,
+        focused != nullptr && (focused->currentFullscreen() || focused->scheduledFullscreen())
+    );
+  }
+
+  View* Output::focusedView() const {
+    wlr_surface* surface = m_server->seat()->wlr()->keyboard_state.focused_surface;
+    View* view = surface != nullptr ? View::fromSurface(surface) : nullptr;
+    return view != nullptr && view->mapped() && view->currentOutput() == this ? view : nullptr;
+  }
+
+  // Some drivers (i915 on eDP) only accept a VRR_ENABLED change as part of a modeset, which blanks the display. Nobody
+  // asked for that at every start of a game, so the "games" policy turns it on only where that is not needed. Whoever
+  // chose another policy, for the output or with a window rule, asked for it, and turning it off always goes through.
+  bool Output::vrrMayBlank(bool enabled) const {
+    const OutputRule* rule = findOutputRule(config(), identity());
+    View* focused = focusedView();
+    return !enabled
+        || (rule != nullptr ? rule->vrr : OutputRule{}.vrr) != VrrMode::Games
+        || (focused != nullptr && focused->resolvedRules().vrr.has_value());
+  }
+
+  bool Output::vrrRejected(bool enabled) const {
+    return m_vrrRejected == enabled && (m_vrrRejectedWithMode || !vrrMayBlank(enabled));
   }
 
   bool Output::hasFullscreenView(const View* ignored) const {
@@ -1567,7 +1584,7 @@ namespace andromeda {
       m_vrrRejected.reset();
       return;
     }
-    if (m_vrrRejected == enabled) {
+    if (vrrRejected(enabled)) {
       return;
     }
 
@@ -1579,18 +1596,15 @@ namespace andromeda {
 
   std::optional<bool> Output::addVrrChange(wlr_output_state& state) {
     const bool enabled = configuredVrrEnabled();
-    if (enabled == (m_output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED) || m_vrrRejected == enabled) {
+    if (enabled == (m_output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED) || vrrRejected(enabled)) {
       return std::nullopt;
     }
     wlr_output_state_set_adaptive_sync_enabled(&state, enabled);
     if (wlr_output_test_state(m_output, &state)) {
       return enabled;
     }
-    // Some drivers (i915 on eDP) only accept a VRR_ENABLED change as part of a modeset, which blanks the display. Nobody
-    // asked for that at every start of a game.
     const bool hadMode = (state.committed & WLR_OUTPUT_STATE_MODE) != 0;
-    const OutputRule* rule = findOutputRule(config(), identity());
-    const bool mayBlank = (rule != nullptr ? rule->vrr : OutputRule{}.vrr) != VrrMode::Games;
+    const bool mayBlank = vrrMayBlank(enabled);
     if (!hadMode && mayBlank && m_output->current_mode != nullptr) {
       wlr_output_state_set_mode(&state, m_output->current_mode);
       if (wlr_output_test_state(m_output, &state)) {
@@ -1604,6 +1618,7 @@ namespace andromeda {
         enabled ? "enable" : "disable"
     );
     m_vrrRejected = enabled;
+    m_vrrRejectedWithMode = mayBlank;
     return std::nullopt;
   }
 
