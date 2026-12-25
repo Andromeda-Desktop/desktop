@@ -15,6 +15,7 @@
 #include "scripting/plugin_file_cache.h"
 #include "scripting/plugin_manager.h"
 #include "shell/network/enterprise_sign_in.h"
+#include "shell/settings/settings_pages.h"
 #include "shell/settings/biometric_enroll_sheet.h"
 #include "shell/settings/config_export_dialog_modal.h"
 #include "shell/settings/settings_color_profiles.h"
@@ -207,7 +208,7 @@ public:
   void setSetupSteps(setup::Steps& steps) { m_setupSteps = &steps; }
   // Your Setup is what the window shows.
   [[nodiscard]] bool showsSetupSteps() const noexcept {
-    return isOpen() && m_selectedSection == "your-setup" && m_searchQuery.empty();
+    return isOpen() && settings::settingsPageHasPart(m_selectedSection, "your-setup") && m_searchQuery.empty();
   }
   void onSetupStepsChanged();
   // The question whether the applied setup stays has been answered.
@@ -419,6 +420,7 @@ private:
   void addDevicesContent(float scale);
   void addNotificationsContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addScreenshotContent(const std::function<settings::SettingsContentContext()>& contentContext);
+  void addAccessibilityContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addWindowsContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addLauncherContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addWallpaperContent(const std::function<settings::SettingsContentContext()>& contentContext);
@@ -671,7 +673,9 @@ private:
   // The server state m_displayEdits was last reconciled with.
   std::vector<OutputHeadConfig> m_displayBaseline;
   std::vector<OutputHeadConfig> m_displayRevertTo;
-  // Heads a closed lid held off when the revert was taken: their "off" was the hold, so a revert leaves them as they are.
+  std::vector<OutputHeadConfig> m_displayApplied; // what is on trial until then
+  // Heads a closed lid held off when the revert was taken: their "off" was the hold, so a revert leaves them as they
+  // are.
   std::vector<std::string> m_displayRevertHeld;
   Timer m_displayConfirmTimer;
   int m_displayConfirmSecondsLeft = 0;

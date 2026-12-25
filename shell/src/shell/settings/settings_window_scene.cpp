@@ -35,6 +35,7 @@
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_bar_management.h"
 #include "shell/settings/settings_content.h"
+#include "shell/settings/settings_content_accessibility.h"
 #include "shell/settings/settings_content_appearance.h"
 #include "shell/settings/settings_content_bar.h"
 #include "shell/settings/settings_content_common.h"
@@ -1245,6 +1246,27 @@ void SettingsWindow::addNotificationsContent(const std::function<settings::Setti
   );
 }
 
+void SettingsWindow::addAccessibilityContent(const std::function<settings::SettingsContentContext()>& contentContext) {
+  if (m_buildPart != "accessibility") {
+    return;
+  }
+  settings::SettingsControlFactory factory(contentContext());
+  const auto textSize = std::ranges::find(
+      m_settingsRegistry, std::vector<std::string>{"accessibility", "text_scale"}, &settings::SettingEntry::path
+  );
+  settings::addSettingsAccessibility(
+      *m_contentContainer,
+      settings::SettingsAccessibilityContext{
+          .rows = shownRows(),
+          .textSize = textSize != m_settingsRegistry.end() ? &*textSize : nullptr,
+          .factory = &factory,
+          .pointerSize =
+              m_compositorSettings != nullptr ? m_compositorSettings->value("input.cursor.size") : std::string{},
+          .setPointerSize = [this](const std::string& px) { setCompositorSetting("input.cursor.size", px); },
+      }
+  );
+}
+
 void SettingsWindow::addScreenshotContent(const std::function<settings::SettingsContentContext()>& contentContext) {
   if (m_buildPart != "screenshot") {
     return;
@@ -1447,6 +1469,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addLauncherContent(content);
       addWindowsContent(content);
       addScreenshotContent(content);
+      addAccessibilityContent(content);
       addDateTimeContent(scale, content);
     }
     // Hand-built parts lead with their hero card; the part's registry rows follow.
@@ -2526,7 +2549,9 @@ std::vector<std::vector<std::string>> SettingsWindow::currentPageResetPaths() co
     return resetPagePaths;
   }
   for (const auto& entry : m_settingsRegistry) {
-    if (!settings::settingEntryOnPage(entry, m_selectedSection, m_selectedBarName, m_selectedMonitorOverride)) {
+    // The commands of Automation are the user's own work, not settings with a default.
+    if (entry.section == settings::SettingsSection::Hooks
+        || !settings::settingEntryOnPage(entry, m_selectedSection, m_selectedBarName, m_selectedMonitorOverride)) {
       continue;
     }
 

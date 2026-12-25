@@ -210,10 +210,10 @@ void SettingsWindow::onDisplaysChanged() {
   } else {
     // A head the user has not touched follows the server, which may apply one configuration over several events.
     for (std::size_t i = 0; i < current.size(); ++i) {
-      if (i >= m_displayBaseline.size()
-          || m_displayBaseline[i].name != current[i].name
-          || m_displayEdits[i] == m_displayBaseline[i]) {
+      if (i >= m_displayBaseline.size() || m_displayBaseline[i].name != current[i].name) {
         m_displayEdits[i] = current[i];
+      } else {
+        m_displayEdits[i] = settings::editAfterChange(m_displayEdits[i], m_displayBaseline[i], current[i]);
       }
     }
   }
@@ -261,9 +261,11 @@ void SettingsWindow::applyDisplays(std::vector<OutputHeadConfig> config, bool co
   }
   const bool sent = m_outputManagement->apply(
       config, /*testOnly=*/false,
-      [this, previous = std::move(previous), held = std::move(held), confirm](OutputApplyResult result) mutable {
+      [this, previous = std::move(previous), applied = config, held = std::move(held),
+       confirm](OutputApplyResult result) mutable {
         if (result == OutputApplyResult::Succeeded && confirm) {
           m_displayRevertTo = std::move(previous);
+          m_displayApplied = std::move(applied);
           m_displayRevertHeld = std::move(held);
           m_displayConfirmSecondsLeft = kDisplayConfirmSeconds;
           m_displayConfirmTimer.startRepeating(std::chrono::seconds(1), [this]() {
@@ -304,8 +306,14 @@ void SettingsWindow::finishDisplayConfirm(bool keep) {
       const std::vector<OutputHeadConfig> current = currentDisplayConfigs(*m_outputManagement);
       for (OutputHeadConfig& head : revert) {
         const auto now = std::ranges::find(current, head.name, &OutputHeadConfig::name);
-        if (now != current.end() && std::ranges::contains(m_displayRevertHeld, head.name)) {
+        if (now == current.end()) {
+          continue;
+        }
+        const auto applied = std::ranges::find(m_displayApplied, head.name, &OutputHeadConfig::name);
+        if (std::ranges::contains(m_displayRevertHeld, head.name)) {
           head = *now;
+        } else if (applied != m_displayApplied.end()) {
+          head = settings::revertedDisplay(std::move(head), *applied, *now);
         }
       }
     }
@@ -313,6 +321,7 @@ void SettingsWindow::finishDisplayConfirm(bool keep) {
     m_displayNote = i18n::tr("settings.displays.reverted");
   }
   m_displayRevertTo.clear();
+  m_displayApplied.clear();
   m_displayRevertHeld.clear();
   requestContentRebuild();
   releaseDisplaysAfterClose();

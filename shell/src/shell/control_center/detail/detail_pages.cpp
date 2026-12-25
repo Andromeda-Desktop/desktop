@@ -3196,7 +3196,7 @@ namespace control_center {
   }
 
   std::vector<DetailPage::FooterButton> CaffeineDetailPage::footerButtons() {
-    return {{tr("control-center.detail.power.settings"), [] { openSettings("battery"); }}};
+    return {{tr("control-center.detail.power.settings"), [] { openSettings("power"); }}};
   }
 
   // ---- VPN ----

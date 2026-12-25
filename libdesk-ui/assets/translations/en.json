@@ -2764,6 +2764,7 @@
       "where-note": "For the weather, sunrise and sunset. Other apps ask before they see it.",
       "screen-time": "Screen time",
       "count-apps": "Count the time in each app",
+      "counted-so-far": "Counted so far",
       "access-none": "No app has asked",
       "access-no-apps": "No apps",
       "global-shortcuts": "Global shortcuts",
@@ -2862,7 +2863,8 @@
     },
     "actions": {
       "reset": "Reset",
-      "reset-to-default": "Reset to default"
+      "reset-to-default": "Reset to default",
+      "same-as-bar": "Same as on the other screens"
     },
     "badges": {
       "advanced": "Advanced",
@@ -3583,9 +3585,22 @@
       "notifications": "Notifications",
       "users-password": "Users and password",
       "privacy": "Privacy",
+      "accessibility": "Accessibility",
       "date-language": "Date and language",
       "updates-about": "Updates and about",
       "changes": "Your changes"
+    },
+    "accessibility-page": {
+      "contrast": "More contrast",
+      "hear": "Hearing",
+      "more": "More",
+      "point": "Pointing",
+      "pointer-size": "Pointer size",
+      "see": "Seeing",
+      "solid": "Less see-through",
+      "still": "Less motion",
+      "text-size": "Text size",
+      "type": "Typing"
     },
     "appearance-page": {
       "animations": "Animations",
@@ -3598,9 +3613,7 @@
       "clear": "Clear",
       "color": "Main color",
       "color-and-text": "Color and text",
-      "contrast": "More contrast",
       "corners": "Corners",
-      "easier": "Easier to see",
       "edge-light": "Light along the edges of glass",
       "fast": "Fast",
       "font": "Font",
@@ -3616,9 +3629,7 @@
       "panel-shadow": "Shadow of panels",
       "pure-black": "Pure black when dark",
       "screen-corners": "Round screen corners",
-      "solid": "Less see-through",
       "spacing": "Buttons and spacing",
-      "still": "Less motion",
       "strong": "Strong",
       "text": "Text",
       "thick": "Thick",

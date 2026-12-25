@@ -438,14 +438,6 @@ namespace settings {
     page.line(*edges, page.row("andromeda.screen_corners.enabled"), text("screen-corners"));
     page.line(*edges, page.row("shell.settings_window_translucent"), text("this-window"));
     addGroup(content, {}, std::move(edges), scale);
-
-    auto easier = pieces::thirds(scale);
-    page.line(
-        *easier, page.row({"andromeda.appearance.increase_contrast", "accessibility.high_contrast"}), text("contrast")
-    );
-    page.line(*easier, page.row("andromeda.appearance.reduce_transparency"), text("solid"));
-    page.line(*easier, page.row("andromeda.appearance.reduce_motion"), text("still"));
-    addGroup(content, "easier", std::move(easier), scale);
   }
 
 } // namespace settings

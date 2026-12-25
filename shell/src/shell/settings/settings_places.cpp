@@ -122,6 +122,7 @@ namespace settings {
          "permissions camera location screenshots screen sharing remote control"},
         {"privacy", "settings.privacy.screen-input", "permissions remote record"},
         {"privacy", "settings.privacy.global-shortcuts", "permissions keys apps"},
+        {"accessibility", {}, "assistive vision hearing sticky slow bounce mouse keys hover click zoom magnifier"},
         {"date-time", {}, "calendar clock"},
         {"date-time", "settings.datetime.automatic", "internet ntp clock"},
         {"date-time", "settings.datetime.timezone", "region city clock"},

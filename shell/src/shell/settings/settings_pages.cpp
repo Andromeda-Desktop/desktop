@@ -34,10 +34,6 @@ namespace settings {
     constexpr std::array<S, 1> kPlugins{S::Plugins};
     constexpr std::array<S, 1> kAutomation{S::Hooks};
     constexpr std::array<S, 2> kAbout{S::System, S::Shell};
-    constexpr std::array<S, 1> kAccessibility{S::Accessibility};
-    constexpr std::array<S, 1> kKeyboardHelp{S::KeyboardHelp};
-    constexpr std::array<S, 1> kHoverClick{S::HoverClick};
-    constexpr std::array<S, 1> kZoom{S::Zoom};
 
     constexpr PageGroup kDesk = PageGroup::Desktop;
     constexpr PageGroup kDev = PageGroup::Devices;
@@ -66,14 +62,13 @@ namespace settings {
         {"notifications", kApps, "bell"},
         {"users-password", kSys, "users"},
         {"privacy", kSys, "shield-lock"},
+        {"accessibility", kSys, "accessible"},
         {"date-language", kSys, "clock"},
         {"updates-about", kSys, "download"},
-        {"accessibility", kSys, "accessible", true,
-         "sticky slow bounce mouse keys dwell hover click zoom magnifier assistive"},
         {"changes", kSys, "history", false},
     }};
 
-    constexpr std::array<SettingsPart, 38> kParts{{
+    constexpr std::array<SettingsPart, 35> kParts{{
         {"appearance", "appearance", kAppearance},
         {"wallpaper", "wallpaper", kWallpaper},
         {"desktop-dock", "desktop-dock", kDock},
@@ -101,25 +96,22 @@ namespace settings {
         {"users", "users-password"},
         {"sign-in", "users-password"},
         {"privacy", "privacy", kPrivacy},
+        {"accessibility", "accessibility"},
         {"date-time", "date-language", kDateTime},
         {"language", "date-language", kLanguage},
         {"software-update", "updates-about"},
         {"about", "updates-about", kAbout},
         {"problems", "updates-about"},
         {"your-setup", "updates-about", kSetup},
-        {"accessibility", "accessibility", kAccessibility},
-        {"accessibility-keyboard", "accessibility", kKeyboardHelp},
-        {"hover-click", "accessibility", kHoverClick},
-        {"accessibility-zoom", "accessibility", kZoom},
         {"changes", "changes"},
     }};
 
-    // Legacy section ids that no longer name a part of their own.
+    // Section ids that name no part of their own: old ones, and sections that share a page.
     struct Alias {
       std::string_view id;
       std::string_view part;
     };
-    constexpr std::array<Alias, 7> kAliases{{
+    constexpr std::array<Alias, 16> kAliases{{
         {"dock", "desktop-dock"},
         {"panels", "bar"},
         {"control-center", "bar"},
@@ -127,6 +119,15 @@ namespace settings {
         {"input", "keyboard"},
         {"security", "privacy"},
         {"location", "privacy"},
+        {"accessibility-keyboard", "accessibility"},
+        {"keyboard-help", "accessibility"},
+        {"hover-click", "accessibility"},
+        {"accessibility-zoom", "accessibility"},
+        {"zoom", "accessibility"},
+        {"read-aloud", "accessibility"},
+        {"live-captions", "accessibility"},
+        {"voice-typing", "accessibility"},
+        {"text-in-pictures", "screenshot"},
     }};
 
     // A path prefix that moves its rows to another part; the first match wins.
@@ -134,7 +135,11 @@ namespace settings {
       std::string_view prefix;
       std::string_view part;
     };
-    constexpr std::array<PartRule, 24> kPartRules{{
+    constexpr std::array<PartRule, 28> kPartRules{{
+        {"andromeda.appearance.increase_contrast", "accessibility"},
+        {"andromeda.appearance.reduce_transparency", "accessibility"},
+        {"andromeda.appearance.reduce_motion", "accessibility"},
+        {"accessibility.high_contrast", "accessibility"},
         {"location.custom_schedule", "displays"},
         {"location.sunrise", "displays"},
         {"location.sunset", "displays"},
@@ -430,25 +435,6 @@ namespace settings {
         {"accessibility.mono_audio", "hearing"},
         {"accessibility.flash_screen_on_alerts", "hearing"},
     });
-    // The Accessibility page in order. A row whose own page is another one shows there too.
-    struct ListRule {
-      std::string_view key;
-      std::string_view group;
-      std::string_view glyph;
-    };
-    constexpr auto kAccessibilityRows = std::to_array<ListRule>({
-        {"accessibility.zoom", "vision", "zoom-in"},
-        {"accessibility.text_size", "vision", "text-size"},
-        {"andromeda.appearance.increase_contrast", "vision", "contrast-2"},
-        {"accessibility.high_contrast", "vision", "contrast-2"},
-        {"andromeda.appearance.reduce_transparency", "vision", "droplet"},
-        {"andromeda.appearance.reduce_motion", "motion", "git-commit"},
-        {"accessibility.pointer_size", "motion", "pointer"},
-        {"accessibility.mono_audio", "hearing", "volume"},
-        {"accessibility.flash_screen_on_alerts", "hearing", "bolt"},
-        {"accessibility.keyboard_help","motor-speech", "keyboard"},
-        {"accessibility.hover_to_click", "motor-speech", "focus-2"},
-    });
     // Rows a part draws by hand: the Date and time part's Formats and Calendar cards, the pictures, the pages of
     // pieces.
     constexpr auto kHandDrawnRows = std::to_array<std::string_view>(
@@ -463,13 +449,11 @@ namespace settings {
          "theme-overrides.font.ui", "theme-overrides.corner.window", "shell.desktop_layout",
          "shell.corner_radius_scale", "shell.app_icon_colorize", "shell.app_icon_color", "shell.borders",
          "shell.shadow.alpha", "shell.settings_window_translucent", "accessibility.text_scale",
-         "accessibility.ui_scale", "accessibility.high_contrast", "andromeda.appearance.glass_tint",
-         "andromeda.appearance.glass_blur", "andromeda.appearance.glass_lens", "andromeda.appearance.edge_reflection",
+         "accessibility.ui_scale", "andromeda.appearance.glass_tint", "andromeda.appearance.glass_blur",
+         "andromeda.appearance.glass_lens", "andromeda.appearance.edge_reflection",
          "andromeda.appearance.window_glass_tint", "andromeda.appearance.window_glass_blur",
-         "andromeda.appearance.border_width", "andromeda.appearance.shadow.enabled",
-         "andromeda.appearance.increase_contrast", "andromeda.appearance.reduce_transparency",
-         "andromeda.appearance.reduce_motion", "andromeda.animation.enabled", "andromeda.animation.speed",
-         "andromeda.screen_corners.enabled",
+         "andromeda.appearance.border_width", "andromeda.appearance.shadow.enabled", "andromeda.animation.enabled",
+         "andromeda.animation.speed", "andromeda.screen_corners.enabled",
          // The Sound page's.
          "audio.auto_switch_hdmi", "audio.enable_overdrive", "audio.enable_sounds", "audio.enable_volume_sounds",
          "audio.enable_notification_sounds", "audio.enable_screenshot_sounds", "audio.sound_volume",
@@ -586,6 +570,10 @@ namespace settings {
     if (entry.section == SettingsSection::System && entry.group == "performance") {
       return *settingsPartFromId("power");
     }
+    // The button that forgets the counted time has no path; it stands with the switch.
+    if (entry.section == SettingsSection::System && entry.group == "screen-time") {
+      return *settingsPartFromId("privacy");
+    }
     const std::string key = settingEntryKey(entry);
     for (const auto& rule : kPartRules) {
       if (key.starts_with(rule.prefix)) {
@@ -627,6 +615,8 @@ namespace settings {
             && settingsPartForEntry(entry).id == "lock-screen")
         // The Launcher page's: a cleared history, and clipboard storage that needs a hand.
         || (entry.path.empty() && settingsPartForEntry(entry).id == "launcher")
+        // All of the Accessibility page's.
+        || settingsPartForEntry(entry).id == "accessibility"
         // All of the Notifications page's, the rows of each focus with them.
         || entry.section == SettingsSection::Notifications
         // The button of the widgets' editor.
@@ -635,18 +625,9 @@ namespace settings {
         // The Battery page's links, and a warning level for each mouse or headset.
         || (entry.section == SettingsSection::System && entry.path.empty() && entry.group == "performance")
         || (entry.path.size() == 4 && entry.path[0] == "battery" && entry.path[1] == "device")
+        // The Privacy page's: the counted screen time.
+        || (entry.section == SettingsSection::System && entry.path.empty() && entry.group == "screen-time")
         || std::ranges::contains(kHandDrawnRows, settingRowKey(entry));
-  }
-
-  std::optional<ListedRow> settingListedRow(const SettingEntry& entry, std::string_view pageId) {
-    if (pageId != "accessibility") {
-      return std::nullopt;
-    }
-    const auto* it = std::ranges::find(kAccessibilityRows, settingRowKey(entry), &ListRule::key);
-    if (it == kAccessibilityRows.end()) {
-      return std::nullopt;
-    }
-    return ListedRow{it->group, static_cast<std::size_t>(it - kAccessibilityRows.begin()), it->glyph};
   }
 
   std::span<const SettingsPage> settingsPages() { return kPages; }
@@ -664,11 +645,12 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 26> kOwn{
-        "screenshot", "notifications", "launcher",  "lock-screen",     "bar",      "appearance", "wallpaper",
-        "about",      "wifi",          "bluetooth", "network",         "printers", "sound",      "mouse",
-        "users",      "sign-in",       "privacy",   "software-update", "problems", "changes",    "power",
-        "windows",    "keyboard",      "shortcuts", "displays",        "your-setup"
+    constexpr std::array<std::string_view, 27> kOwn{
+        "accessibility", "screenshot", "notifications", "launcher",  "lock-screen",     "bar",      "appearance",
+        "wallpaper",     "about",      "wifi",          "bluetooth", "network",         "printers", "sound",
+        "mouse",         "users",      "sign-in",       "privacy",   "software-update", "problems", "changes",
+        "power",         "windows",    "keyboard",      "shortcuts", "displays",
+        "your-setup"
     };
     return std::ranges::contains(kOwn, partId);
   }
@@ -701,7 +683,12 @@ namespace settings {
         return part;
       }
     }
-    std::abort(); // a section without a part is a table bug
+    if (const auto* alias = std::ranges::find(kAliases, settingsSectionId(section), &Alias::id);
+        alias != kAliases.end()) {
+      return *settingsPartFromId(alias->part);
+    }
+    // A new section that has no place yet still shows, with the services of Apps and tools.
+    return *settingsPartFromId("services");
   }
 
   bool settingsPageHasPart(std::string_view pageId, std::string_view partId) {
@@ -735,7 +722,7 @@ namespace settings {
       std::string_view selectedMonitorOverride
   ) {
     if (settingsPartForEntry(entry).id != partId) {
-      return settingListedRow(entry, partId).has_value();
+      return false;
     }
     if (entry.section == SettingsSection::Bar) {
       return settingEntryMatchesBarNavigation(entry, selectedBarName, selectedMonitorOverride);
@@ -751,10 +738,7 @@ namespace settings {
       std::string_view selectedMonitorOverride
   ) {
     const auto& part = settingsPartForEntry(entry);
-    if (part.page != pageId) {
-      return settingListedRow(entry, pageId).has_value();
-    }
-    return settingEntryOnPart(entry, part.id, selectedBarName, selectedMonitorOverride);
+    return part.page == pageId && settingEntryOnPart(entry, part.id, selectedBarName, selectedMonitorOverride);
   }
 
   std::string settingEntryKey(const SettingEntry& entry) {
