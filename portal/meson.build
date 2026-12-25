@@ -186,8 +186,8 @@ executable(
   install: true,
   install_dir: get_option('libexecdir'),
 )
-install_data('translations/share-picker/en.json',
-  install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'share-picker')
+install_subdir('translations/share-picker',
+  install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'share-picker', strip_directory: true)
 
 # --- data files --------------------------------------------------------------
 

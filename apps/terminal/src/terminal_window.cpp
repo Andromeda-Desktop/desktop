@@ -2301,7 +2301,9 @@ fi)", {path, prompt})});
     for (std::size_t n = 0; n < windows.size(); ++n) {
       TerminalWindow* window = windows[n];
       for (const std::uint64_t id : window->sidebarOrder()) {
-        std::string trailing = window != this ? std::format("window {}", n + 1) : id == shown ? "this pane" : "";
+        std::string trailing = window != this ? i18n::tr("terminal.palette.window", "number", n + 1)
+            : id == shown                            ? i18n::tr("terminal.palette.this-pane")
+                                                     : std::string();
         runs[sessionItem(*window, id, std::move(trailing))] = [window, id] { window->focusSession(id); };
       }
     }
@@ -2340,7 +2342,7 @@ fi)", {path, prompt})});
       } else if (action == Action::Copy && (shownTerminal() == nullptr || !shownTerminal()->hasSelection())) {
         off = i18n::tr("terminal.palette.no-selection");
       }
-      addAction(std::format("action:{}", info.name), std::string(info.label), std::move(caps), std::move(off), [this, action] {
+      addAction(std::format("action:{}", info.name), actionLabel(info), std::move(caps), std::move(off), [this, action] {
                   if (TerminalView* view = shownTerminal(); view != nullptr && view->runAction(action)) {
                     return;
                   }

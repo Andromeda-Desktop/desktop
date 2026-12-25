@@ -274,7 +274,30 @@ Segmented::makeSegmentButton(std::string_view label, std::string_view glyph, std
   return btn;
 }
 
+void Segmented::setSegmentWidth(float width) {
+  m_segmentWidth = width;
+  for (Button* btn : m_buttons) {
+    if (btn != nullptr) {
+      applyButtonMetrics(*btn);
+    }
+  }
+  markLayoutDirty();
+}
+
+void Segmented::addMark(std::size_t index, std::unique_ptr<Node> mark) {
+  mark->setParticipatesInLayout(false);
+  mark->setHitTestVisible(false);
+  m_buttons.at(index)->addChild(std::move(mark));
+}
+
 void Segmented::applyButtonMetrics(Button& button) const {
+  if (m_segmentWidth > 0.0F) {
+    button.setMinHeight((Tokens::componentSegmentedHeight - 2.0F * Tokens::componentSegmentedInset) * m_scale);
+    button.setPadding(0.0F, 0.0F);
+    button.setMinWidth(m_segmentWidth * m_scale);
+    button.setMaxWidth(m_segmentWidth * m_scale);
+    return;
+  }
   if (m_compact) {
     button.setMinHeight(Style::controlHeight * m_scale);
     button.setPadding(Style::spaceXs * m_scale, Style::spaceSm * m_scale);
@@ -379,6 +402,9 @@ float Segmented::heldWidth(Renderer& renderer, Button& button) const {
 }
 
 void Segmented::holdWidths(Renderer& renderer) {
+  if (m_segmentWidth > 0.0F) {
+    return;
+  }
   for (Button* btn : m_buttons) {
     if (btn != nullptr) {
       btn->setMinWidth(m_equalSegmentWidths ? 0.0F : heldWidth(renderer, *btn));
@@ -475,8 +501,23 @@ void Segmented::doArrange(Renderer& renderer, const LayoutRect& rect) {
 
 void Segmented::settleLayout() {
   m_rovingNav.layoutOverlay(width(), height());
-  placeLens(false);
+  const bool travels = m_continued.has_value() && width() > 0.0F;
+  if (travels) {
+    m_lens->continueFrom(m_continued->lens);
+    m_continued.reset();
+  }
+  placeLens(travels);
   syncFocusRing();
+}
+
+Segmented::Motion Segmented::motion() const {
+  return m_continued.value_or(Motion{.selected = m_selected, .lens = m_lens->motion()});
+}
+
+void Segmented::continueFrom(const Motion& motion) {
+  if (motion.lens.shown && (motion.lens.moving || motion.selected != m_selected)) {
+    m_continued = motion;
+  }
 }
 
 float Segmented::effectiveFontSize() const noexcept {

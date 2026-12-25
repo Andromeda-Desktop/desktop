@@ -1,5 +1,6 @@
 #include "shell/auth/auth_chrome.h"
 
+#include "i18n/i18n.h"
 #include "render/core/color.h"
 #include "render/core/render_styles.h"
 #include "render/core/renderer.h"
@@ -50,7 +51,7 @@ void AuthChrome::build(Node& root) {
     chip->label = addLabel(*m_group, FontWeight::Medium);
   }
   m_users.glyph->setGlyph("users");
-  m_users.label->setText("Other users");
+  m_users.label->setText(i18n::tr("auth.greeter.other-users"));
   m_session.glyph->setGlyph("chevron-up");
   m_power.glyph->setGlyph("power");
   m_menuBg = addRect(*m_group);

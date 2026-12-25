@@ -292,7 +292,7 @@ location = "https://example.invalid/bad"
         .soundVolume = 0.73F,
     };
     c.weather = WeatherConfig{false, "imperial"};
-    c.osd.position = "bottom_left";
+    c.osd.enabled = false;
     c.lockscreen = LockscreenConfig{
         .lockBeforeSuspend = false,
         .lockAfterScreenOff = false,

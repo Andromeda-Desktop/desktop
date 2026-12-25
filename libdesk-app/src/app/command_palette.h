@@ -59,7 +59,8 @@ public:
   // The footnote at the end of the line, from Host::query on; empty: none. The next relayout shows it.
   void setHelp(const std::string& text);
   [[nodiscard]] InputArea* focusArea() const;
-  // Places the lens and the card shadows; with `animate` the lens travels after an Up or Down.
+  // Places the lens and the card shadows; with `animate` the lens travels after an Up or Down and the top edge of the
+  // results glides to the new number of rows.
   void afterLayout(bool animate);
   void grow();
   // `done` runs once the root may leave the scene.
@@ -76,6 +77,8 @@ private:
   bool key(std::uint32_t sym, std::uint32_t mods);
   void pick(std::size_t index);
   void placeShadows();
+  void settleHeight(bool animate);
+  void showHeight(float rise);
   void showSlide();
   [[nodiscard]] std::unique_ptr<Flex> makeRow(std::size_t index, bool current);
 
@@ -102,6 +105,9 @@ private:
   bool m_lensShown = false;
   bool m_travel = false; // the current row moved (Up, Down): the lens travels instead of jumping
   std::uint32_t m_lensAnim = 0;
+  float m_height = 0.0F; // the results card's laid-out height, 0 while it is hidden
+  float m_rise = 0.0F;   // how far its top edge shows above that; the rows stay where they are
+  std::uint32_t m_riseAnim = 0;
   std::uint32_t m_fade = 0; // the whole palette's opacity, in and out
   Node* m_root = nullptr;
   Box* m_shade = nullptr;

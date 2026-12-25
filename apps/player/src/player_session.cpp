@@ -35,13 +35,11 @@ bool PlayerSession::openDocuments(std::span<const std::string> paths, double sta
   if (paths.empty() || std::ranges::any_of(paths, &std::string::empty) || !m_engine.load(paths.front(), startSeconds, mode)) {
     return false;
   }
-  for (const auto& path : paths.subspan(1)) {
-    if (!m_engine.append(path)) {
-      if (mode == MpvPlayer::LoadMode::PrepareHandoff) {
-        m_engine.stop();
-      }
-      return false;
+  if (!m_engine.append(paths.subspan(1))) {
+    if (mode == MpvPlayer::LoadMode::PrepareHandoff) {
+      m_engine.stop();
     }
+    return false;
   }
   return true;
 }

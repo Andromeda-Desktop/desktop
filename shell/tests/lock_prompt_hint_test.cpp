@@ -164,6 +164,55 @@ namespace {
     TEST_CHECK(column(in).text.empty());
   }
 
+  // Face and fingerprint off until a password (PasswordRequirement): with no card above the account, the line under
+  // the field is the only place that says why, so every reason has one there.
+  void passwordRequiredSaysWhy() {
+    using lock_prompt::PasswordReason;
+    Input none; // both readers set up, both kept off by the requirement
+    none.readyText = "Type your password and press Enter.";
+
+    // The photo from the laptop: three fingerprint misses. The reader's own line, said once.
+    Input fingers = fingerprintLockedOut();
+    fingers.passwordReason = PasswordReason::Attempts;
+    TEST_CHECK(shows(column(fingers), "auth.fingerprint.too-many-attempts", true));
+
+    // Three wrong passwords or three face misses: no reader line of its own, the reason says it.
+    Input attempts = none;
+    attempts.passwordReason = PasswordReason::Attempts;
+    TEST_CHECK(shows(column(attempts), "lockscreen.hint-password-attempts", true));
+    Input faces = attempts;
+    faces.faceExhausted = true;
+    TEST_CHECK(shows(column(faces), "auth.face.too-many-attempts", true));
+    Input both = fingers;
+    both.faceExhausted = true;
+    TEST_CHECK(shows(column(both), "lockscreen.hint-biometrics-off", true));
+
+    Input age = none;
+    age.passwordReason = PasswordReason::Age;
+    TEST_CHECK(shows(column(age), "lockscreen.hint-password-age", false));
+
+    // A lock down is the reason, even when a reader also ran out of tries.
+    Input down = fingers;
+    down.passwordReason = PasswordReason::LockDown;
+    TEST_CHECK(shows(column(down), "lockscreen.hint-lock-down", true));
+
+    // It stays after "Password cleared", gives way to a wrong password, and typing hides it, as the reader lines do.
+    Input cleared = attempts;
+    cleared.status = "Password cleared";
+    TEST_CHECK(shows(column(cleared), "lockscreen.hint-password-attempts", true));
+    Input wrong = attempts;
+    wrong.status = "Wrong password";
+    wrong.statusError = true;
+    TEST_CHECK(shows(column(wrong), "Wrong password", true));
+    Input typing = attempts;
+    typing.typing = true;
+    TEST_CHECK(column(typing).text.empty());
+
+    // The other login boxes use offHint for the same line.
+    TEST_CHECK(shows(lock_prompt::offHint(attempts, key), "lockscreen.hint-password-attempts", true));
+    TEST_CHECK(shows(lock_prompt::offHint(down, key), "lockscreen.hint-lock-down", true));
+  }
+
 } // namespace
 
 int main() {
@@ -178,5 +227,6 @@ int main() {
   pausedReader();
   promptOfTheStack();
   accountNoticeSurvivesTyping();
+  passwordRequiredSaysWhy();
   return 0;
 }

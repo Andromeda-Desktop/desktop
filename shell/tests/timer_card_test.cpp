@@ -231,5 +231,5 @@ int main() {
     card.setActive(false);
   }
   target.destroy();
-  removeTestDir(root);
+  removeTree(root);
 }

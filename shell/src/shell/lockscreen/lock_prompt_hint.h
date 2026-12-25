@@ -12,6 +12,10 @@ namespace lock_prompt {
 
   using Translate = std::function<std::string(std::string_view key)>;
 
+  // Why face and fingerprint stay off until a password unlock (PasswordRequirement), for the line under the field.
+  // A lock from the phone has its own card above the account, so it has no line here.
+  enum class PasswordReason { None, Attempts, Age, LockDown };
+
   struct Input {
     // The lock screen's own status line (a result, a biometric message), and whether it is an error.
     std::string status;
@@ -38,6 +42,8 @@ namespace lock_prompt {
     // What the system said when it refused the last password (an account locked after too many tries, from PAM).
     // Kept until the next attempt, so typing does not hide it.
     std::string accountNotice;
+    // Face and fingerprint are off until a password unlock, and why.
+    PasswordReason passwordReason = PasswordReason::None;
   };
 
   struct Hint {
@@ -51,6 +57,10 @@ namespace lock_prompt {
     if (in.face || in.fingerprint) {
       return {};
     }
+    // A lock down is why every reader is off, whatever else happened to one of them.
+    if (in.passwordReason == PasswordReason::LockDown) {
+      return {tr("lockscreen.hint-lock-down"), true};
+    }
     const bool faceOff = in.faceExhausted || in.faceUnavailable;
     if (in.fingerprintLockedOut && faceOff) {
       return {tr("lockscreen.hint-biometrics-off"), true};
@@ -60,6 +70,13 @@ namespace lock_prompt {
     }
     if (in.faceExhausted) {
       return {tr("auth.face.too-many-attempts"), true};
+    }
+    // Too many tries overall (wrong passwords, or misses of the other reader), or 3 days without a password.
+    if (in.passwordReason == PasswordReason::Attempts) {
+      return {tr("lockscreen.hint-password-attempts"), true};
+    }
+    if (in.passwordReason == PasswordReason::Age) {
+      return {tr("lockscreen.hint-password-age"), false};
     }
     if (in.faceUnavailable) {
       return {tr("auth.face.unavailable"), true};

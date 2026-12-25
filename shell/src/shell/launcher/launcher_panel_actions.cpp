@@ -143,7 +143,7 @@ bool LauncherPanel::runAction(std::size_t index, std::string_view actionId) {
     return toggleFavorite(LauncherResult(m_results[index]));
   }
   if (m_browserMode && isHabit(actionId)) {
-    openActionsPane(index); // Ctrl+Enter from the list: the question needs the field
+    openActionsPane(index); // Ctrl+Enter from the list or the grid's menu: the question needs the field
     return askHabit(actionId) || saveHabit(actionId);
   }
   const LauncherResult result = m_results[index]; // the action may rebuild the results
@@ -231,7 +231,7 @@ void LauncherPanel::clearConfirm() {
 }
 
 bool LauncherPanel::openActionsMenu(std::size_t index, float anchorX, float anchorY) {
-  if (m_browserMode) {
+  if (m_browserMode && !m_usingAppGrid) {
     openActionsPane(index);
     return m_actions.open;
   }
@@ -460,6 +460,21 @@ void LauncherPanel::syncActionsPane() {
     accessible.actionName = "activate";
   }
   m_ui.actionsPane->markLayoutDirty();
+}
+
+bool LauncherPanel::askingOverGrid() const noexcept { return m_actions.open && m_browserMode && m_usingAppGrid; }
+
+void LauncherPanel::fitActionsPane(float width) {
+  if (m_ui.actionsPane->minWidth() == width) {
+    return;
+  }
+  const float height = Tokens::componentLauncherActionRow * contentScale();
+  m_ui.actionsPane->setMinWidth(width);
+  m_ui.actionsPane->setMaxWidth(width);
+  for (auto& row : m_ui.actionRows) {
+    row.area->setSize(width, height);
+    row.row->setFrameSize(width, height);
+  }
 }
 
 void LauncherPanel::openActionsPane(std::size_t index) {

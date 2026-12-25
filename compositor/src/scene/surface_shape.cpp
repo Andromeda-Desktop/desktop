@@ -100,4 +100,16 @@ namespace andromeda {
     });
   }
 
+  bool drawsOnOutput(wlr_scene_node* node) {
+    bool drawn = false;
+    wlr_scene_node_for_each_buffer(
+        node,
+        [](wlr_scene_buffer* buffer, int /*sx*/, int /*sy*/, void* data) {
+          *static_cast<bool*>(data) |= buffer->primary_output != nullptr;
+        },
+        &drawn
+    );
+    return drawn;
+  }
+
 } // namespace andromeda

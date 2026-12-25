@@ -25,7 +25,7 @@ list.
 | suggestions | Down on the empty field Grows the sheet into up to 8 rows: what the user pinned (Ctrl+.), then what they used last, then the last search (symbol history, "Last Search"). Up on the first row goes back to the bare field; Up there puts the last search in the field, selected, and again the one before it. Without usage tracking only the pins are left. Ctrl+K takes a row off |
 | windows | an open window is a result of its title, with its app and workspace at the row's end; it ranks under an app of that name. Ctrl+K closes, minimizes, floats or moves it to another workspace, and the sheet stays open |
 | ask twice | an action that cannot be undone (Restart, Shut Down, Log Out, Force Quit) asks in its own row, "Restart? Press Enter again": the second press counts only after the key went up and 400 ms passed, and moving away takes the question back. Trash does not ask: its toast has Undo |
-| apps | the query "apps" or the dock launcher button shows the grid under the line: 6 columns x 3 rows, g 4 (§9.7); pages Slide (P12) with page dots below (§9.3) |
+| apps | the query "apps" or the dock launcher button shows the grid under the line: 6 columns x 3 rows, g 4 (§9.7); pages Slide (P12) with page dots below (§9.3). In the app grid the actions open as a menu at the icon (§9.9); a nickname or key is asked in the grid's place |
 
 The other layouts (Start sheet, dmenu lists) show the same actions as a context menu (§9.9), where an ask-twice action
 opens a submenu with the one confirming row.
@@ -72,6 +72,7 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | fingerprint miss | as fingerprint ready | danger_text "Fingerprint did not match", kept until the next touch |
 | too many fingerprint misses | placeholder; fingerprint off until the next lock | danger_text "Too many fingerprint attempts. Enter your password to unlock.", whenever no other error shows, until the next lock; typing hides it |
 | too many face misses, camera unusable | placeholder; face glyph gone until the next lock | danger_text "Face unlock off (too many attempts). Use your password" or "Face unlock is unavailable", as for fingerprint; both off: "Too many face and fingerprint attempts. Enter your password to unlock." |
+| face and fingerprint off until a password (3 wrong tries of any kind, 72 hours without a password, lock down) | placeholder; both glyphs gone | one line under the field, no card: danger_text "Locked down. Enter your password to unlock." first; then a reader's own line above; else danger_text "Too many attempts. Enter your password to unlock." or label_2 "Your password is needed every 3 days. Enter it to unlock."; typing hides it. Only a lock from the phone has the reason card |
 | reader in use by another app | placeholder; no fingerprint glyph | danger_text "Another app is using the fingerprint reader. Enter your password." |
 | reader stopped (disconnected, overheated) | placeholder, fingerprint symbol | once: as fingerprint ready, tried again quietly; twice or more in a row: "Fingerprint reader paused. Type your password or try again in a minute." |
 | account locked (PAM notice on a refused password) | as wrong password | danger_text with PAM's notice, kept while typing until the next attempt |

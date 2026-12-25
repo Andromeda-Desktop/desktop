@@ -546,16 +546,11 @@ void LibraryPane::buildRows() {
     break;
   case LibraryPage::Kind::Artists: {
     m_heading->title = i18n::tr("player.library.artists");
-    std::vector<std::string> artists;
-    artists.reserve(albums.size());
+    // The albums are in the order of their artists.
     for (const MusicAlbum& album : albums) {
-      artists.push_back(album.artist);
-    }
-    std::ranges::sort(artists);
-    const auto repeated = std::ranges::unique(artists);
-    artists.erase(repeated.begin(), repeated.end());
-    for (std::string& artist : artists) {
-      m_rows.push_back({.name = std::move(artist)});
+      if (m_rows.empty() || m_rows.back().name != album.artist) {
+        m_rows.push_back({.name = album.artist});
+      }
     }
     break;
   }

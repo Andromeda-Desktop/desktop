@@ -115,6 +115,11 @@ shelf_mapped_point() {
 }
 export -f shelf_mapped_point
 
+# settle: what slides in an app moves on after the compositor has drawn everything it got: the app's log has to be still
+# too. The script's mark prints that log's length.
+log_still() { local n; n=$(mark); sleep 0.2; [[ $(mark) -eq $n ]]; }
+settle() { run "$ANDROMEDA" settle > /dev/null; poll_for 5 log_still || fail "the app does not come to rest"; }
+
 # shot NAME: save $OUT/NAME.png once the compositor has settled.
 shot() { run "$ANDROMEDA" settle > /dev/null; run grim "$OUT/$1.png"; }
 

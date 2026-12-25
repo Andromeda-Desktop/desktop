@@ -553,13 +553,13 @@ namespace viewer {
       m_error.clear();
       updateTitle();
       openImage();
-      rebuild(kPages | kCaption);
+      rebuild(kAllParts); // the sidebar names the photo too
       return;
     }
     if (m_mode == Mode::Pdf && m_scroll != nullptr) {
-      const std::size_t page = currentPage();
+      const std::size_t page = targetPage();
       const std::size_t target = direction < 0 ? (page == 0 ? 0 : page - 1) : std::min(page + 1, m_model.pageCount() - 1);
-      m_scroll->setScrollOffset(m_model.pageBox(target).y0);
+      m_scroll->glideTo(m_model.pageBox(target).y0);
       onScroll();
     }
   }
@@ -662,12 +662,16 @@ namespace viewer {
     if (m_mode != Mode::Pdf || m_scroll == nullptr || m_model.pageCount() == 0) {
       return;
     }
-    m_scroll->setScrollOffset(m_model.pageBox(std::min(page, m_model.pageCount() - 1)).y0);
+    m_scroll->glideTo(m_model.pageBox(std::min(page, m_model.pageCount() - 1)).y0);
     onScroll();
   }
 
   std::size_t ViewerWindow::currentPage() const {
     return m_scroll != nullptr ? m_model.pageAt(m_scroll->scrollOffset() + 1.0F) : 0;
+  }
+
+  std::size_t ViewerWindow::targetPage() const {
+    return m_scroll != nullptr ? m_model.pageAt(m_scroll->scrollTarget() + 1.0F) : 0;
   }
 
   void ViewerWindow::onScroll() {
@@ -1132,6 +1136,7 @@ namespace viewer {
         }
       }
       m_shownPage = page;
+      revealThumb(page);
     }
     if (const auto entry = currentEntry(); entry != m_shownEntry) {
       if (m_outlineList != nullptr) {
@@ -1140,6 +1145,19 @@ namespace viewer {
       m_shownEntry = entry;
     }
     m_window.invalidate();
+  }
+
+  void ViewerWindow::revealThumb(std::size_t page) {
+    if (m_thumbScroll == nullptr || m_thumbScroll->dragging() || page >= m_thumbFrames.size() || m_thumbFrames[page] == nullptr) {
+      return;
+    }
+    const Node& thumb = *m_thumbFrames[page]->parent();
+    const float margin = Style::spaceMd * m_window.uiScale();
+    const float first = thumb.y() - margin;
+    const float last = thumb.y() + thumb.height() + margin - m_thumbScroll->height();
+    if (const float at = m_thumbScroll->scrollTarget(); at > first || at < last) {
+      m_thumbScroll->glideTo(at > first ? first : last);
+    }
   }
 
   TextureHandle ViewerWindow::pageTexture(Renderer& renderer, Page& page) {
@@ -1297,17 +1315,15 @@ namespace viewer {
     const RectF box = m_model.pageBox(hit->page);
     const RectF r = m_model.hits(hit->page)[hit->index];
     const float y = box.y0 + r.y0 * m_model.zoom();
-    const float top = m_scroll->scrollOffset();
+    const float top = m_scroll->scrollTarget();
     if (y < top || y > top + m_scroll->height() - 40.0F) {
-      m_scrollOffset = std::max(0.0F, y - m_scroll->height() / 3.0F);
-      m_scroll->setScrollOffset(m_scrollOffset);
-      requestVisiblePages();
+      m_scroll->glideTo(y - m_scroll->height() / 3.0F);
     }
     kLog.info("shown hit page {}", hit->page + 1);
   }
 
   void ViewerWindow::moveHit(bool forward) {
-    if (forward ? m_model.nextHit(currentPage()) : m_model.previousHit(currentPage())) {
+    if (forward ? m_model.nextHit(targetPage()) : m_model.previousHit(targetPage())) {
       showCurrentHit();
       refreshMarks();
     }
@@ -1744,7 +1760,7 @@ namespace viewer {
     case XKB_KEY_Home:
     case XKB_KEY_End:
       if (m_mode == Mode::Pdf && m_scroll != nullptr && m_model.pageCount() > 0) {
-        m_scroll->setScrollOffset(event.sym == XKB_KEY_Home ? 0.0F : m_model.pageBox(m_model.pageCount() - 1).y0);
+        m_scroll->glideTo(event.sym == XKB_KEY_Home ? 0.0F : m_model.pageBox(m_model.pageCount() - 1).y0);
         onScroll();
         return true;
       }
@@ -2118,7 +2134,7 @@ namespace viewer {
                 if (ec == std::errc{} && end == text.data() + text.size() && number > 0) {
                   goToPage(number - 1);
                 }
-                m_pageInput->setValue(std::to_string(currentPage() + 1));
+                m_pageInput->setValue(std::to_string(targetPage() + 1));
               },
           .onFocusLoss =
               [this] {
@@ -2745,7 +2761,7 @@ namespace viewer {
       const float h = w * (box.y1 - box.y0) / std::max(1.0F, box.x1 - box.x0);
       auto thumb = ui::inputArea({.width = w, .height = h, .onClick = [this, i](const InputArea::PointerData&) {
         if (m_scroll != nullptr) {
-          m_scroll->setScrollOffset(m_model.pageBox(i).y0);
+          m_scroll->glideTo(m_model.pageBox(i).y0);
           onScroll();
         }
       }});
@@ -2765,6 +2781,9 @@ namespace viewer {
       scroll->content()->addChild(std::move(thumb));
     }
     scroll->setOnScrollChanged([this](float) { requestThumbs(); });
+    if (current < m_thumbFrames.size()) {
+      scroll->requestScrollIntoView(m_thumbFrames[current]);
+    }
     m_thumbScroll = scroll.get();
     return scroll;
   }

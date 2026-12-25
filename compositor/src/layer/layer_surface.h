@@ -98,6 +98,9 @@ namespace andromeda {
     // (fractional-scale + preferred buffer scale, popups included).
     void notifyOutputScale();
     [[nodiscard]] Output* output() const;
+    // Opaque windows cover all of a background or bottom surface. A surface above the windows never counts as covered,
+    // nor does one that shows nothing by itself (an empty visible region, a fade): it needs its frames to come back.
+    [[nodiscard]] bool coveredByWindows() const;
     [[nodiscard]] const RoleInks& inks() const { return m_inks; }
 
     [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Overlays; }

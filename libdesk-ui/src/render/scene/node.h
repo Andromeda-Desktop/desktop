@@ -387,8 +387,8 @@ private:
   std::optional<PaletteToneFade> m_paletteToneFade;
   std::optional<float> m_inkLift;
   // The inherited tone this subtree last resolved with while detached (the default, or the value at removeChild);
-  // attachChild re-resolves when the new parent's differs.
-  PaletteTone m_detachedTone{};
+  // attachChild re-resolves when the new parent's differs. Empty: parts of it resolved with different tones.
+  std::optional<PaletteTone> m_detachedTone = PaletteTone{};
 
   void propagatePaintDirty();
   void propagateLayoutDirty();

@@ -841,7 +841,6 @@ std::unique_ptr<Node> CalculatorApp::buildContent(Renderer&, float width, float 
   scroller->setContentScale(scale);
   scroller->setViewportPaddingV(0);
   scroller->setViewportPaddingH(Tokens::spaceP4 * scale);
-  scroller->setScrollbarAutoHide(true);
   scroller->setFlexGrow(1.0F);
   scroller->setMinWidth(0.0F);
   auto* body = scroller->content();

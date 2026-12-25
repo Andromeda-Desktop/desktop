@@ -1,10 +1,10 @@
 // Every settings row built from the config schema shows what the Settings window writes to its path,
 // and shows its old value again after the override is cleared. The test writes through ConfigService,
 // as the window does, and reads each row back from a rebuilt registry.
-#include "async_file_wait.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "shell/settings/settings_registry.h"
+#include "tests/async_file_wait.h"
 
 #include <algorithm>
 #include <cmath>
@@ -136,7 +136,7 @@ namespace {
 int main() {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("settings-rows-roundtrip-" + std::to_string(::getpid()));
-  std::filesystem::remove_all(root);
+  removeTree(root);
   std::filesystem::create_directories(root / "config" / "andromeda" / "shell");
   std::ofstream(root / "config" / "andromeda" / "shell" / "config.toml") << "[bar.default]\nenabled = true\n"
                                                                       // custom_schedule needs both times to validate.
@@ -201,6 +201,6 @@ int main() {
     ++checked;
   }
   std::println("checked {} of {} schema rows", checked, paths.size());
-  removeTestDir(root);
+  removeTree(root);
   return ok && checked > 0 ? 0 : 1;
 }

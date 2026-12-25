@@ -191,5 +191,5 @@ int main() {
     TEST_CHECK(left.back().name == "Dough" && countdown::left(left.back(), clock) == 21min);
   }
 
-  removeTestDir(root);
+  removeTree(root);
 }

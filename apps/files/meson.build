@@ -190,4 +190,4 @@ configure_file(
   install_dir: get_option('prefix') / 'lib' / 'systemd' / 'user',
 )
 install_data('data/icons/dev.andromeda.Files.svg', 'data/icons/dev.andromeda.Photos.svg', install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')
-install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'files')
+install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'files', strip_directory: true)

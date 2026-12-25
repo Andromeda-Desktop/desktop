@@ -26,7 +26,7 @@ void WindowToast::hide() {
   m_changed(); // a timer calls this: without a frame the motion never starts
 }
 
-void WindowToast::attach(Flex& content, Renderer& renderer, float scale, float width, float height) {
+void WindowToast::attach(Node& content, Renderer& renderer, float scale, float width, float height) {
   m_content = &content;
   m_capsule = nullptr; // it went with the scene before this one
   m_scale = scale;
@@ -43,6 +43,26 @@ void WindowToast::attach(Flex& content, Renderer& renderer, float scale, float w
 void WindowToast::detach() {
   m_content = nullptr;
   m_capsule = nullptr;
+}
+
+void WindowToast::resize(float width, float height) {
+  m_width = width;
+  m_height = height;
+  place();
+}
+
+void WindowToast::close() {
+  m_animations.cancel(std::exchange(m_growAnim, 0));
+  m_animations.cancel(std::exchange(m_fadeAnim, 0));
+  m_wanted = false;
+  detach();
+}
+
+void WindowToast::place() {
+  if (m_capsule != nullptr) {
+    m_capsule->setPosition(std::round((m_width - m_capsule->width()) / 2.0F),
+                           std::round(m_height - (Tokens::spaceP40 + Tokens::spaceP4) * m_scale - m_capsule->height()));
+  }
 }
 
 std::unique_ptr<Node> WindowToast::sync(Renderer& renderer) {
@@ -111,10 +131,9 @@ void WindowToast::addCapsule(Renderer& renderer) {
   root->addChild(std::move(shadow));
   root->addChild(std::move(card));
   root->setFrameSize(w, h);
-  root->setPosition(std::round((m_width - w) / 2.0F),
-                    std::round(m_height - (Tokens::spaceP40 + Tokens::spaceP4) * s - h));
   root->setZIndex(30);
   m_capsule = m_content->addChild(std::move(root));
+  place();
   apply();
 }
 

@@ -53,7 +53,7 @@ public:
   void setRenderer(Renderer* renderer);
   void afterLayout(bool revealCurrent = false); // runs a pending scroll to the newest column, once the row has its width
   // The grids measure 0 tall and the horizontal scroll sizes the row by measure: the row fills the stage height.
-  void setViewportHeight(float height);
+  void setViewport(float width, float height);
   // The next layout is the one a pane's motion ends with; showRoom draws the view on the way there: `room` px wider and
   // `below` px taller than that layout, with `left` (1..0) of the way to go.
   void beginSlide();
@@ -69,6 +69,7 @@ private:
   void scrollToEnd();
   void scrollToCurrent(bool reveal);
   void showPreview(const FileInfo* file);
+  void bindPreviewArt(const FileInfo& file); // nothing before the first layout: it brings the renderer
   void openPreview();
   [[nodiscard]] std::unique_ptr<Column> makeColumn(const std::filesystem::path& dir, bool current);
 

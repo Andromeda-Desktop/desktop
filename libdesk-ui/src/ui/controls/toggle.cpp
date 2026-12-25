@@ -72,24 +72,49 @@ void Toggle::setChecked(bool checked) {
   m_checked = checked;
 
   if (animationManager() != nullptr) {
-    m_animId = animationManager()->drive(
-        m_animId, m_animationProgress, m_checked ? 1.0F : 0.0F, Style::spring(Tokens::springSnap),
-        [this](float t) { applyAnimatedState(t); }, [this] { m_animId = 0; }, this, 0.0F, Unit::Scale, true
-    );
-    // P4: the track colour runs on fade, apart from the knob's snap travel.
-    m_colorAnimId = animationManager()->drive(
-        m_colorAnimId, m_colorProgress, m_checked ? 1.0F : 0.0F, Style::spring(Tokens::springFade),
-        [this](float t) {
-          m_colorProgress = t;
-          applyAnimatedState(m_animationProgress);
-        },
-        [this] { m_colorAnimId = 0; }, this, 0.0F, Unit::Progress, true
-    );
-    // Mark dirty so the surface's frame loop restarts and ticks the animation
-    markPaintDirty();
+    travel(0.0F, 0.0F);
   } else {
     applyState();
   }
+}
+
+void Toggle::travel(float knobVelocity, float colorVelocity) {
+  const float target = m_checked ? 1.0F : 0.0F;
+  m_animId = animationManager()->drive(
+      m_animId, m_animationProgress, target, Style::spring(Tokens::springSnap),
+      [this](float t) { applyAnimatedState(t); }, [this] { m_animId = 0; }, this, knobVelocity, Unit::Scale, true
+  );
+  // P4: the track colour runs on fade, apart from the knob's snap travel.
+  m_colorAnimId = animationManager()->drive(
+      m_colorAnimId, m_colorProgress, target, Style::spring(Tokens::springFade),
+      [this](float t) {
+        m_colorProgress = t;
+        applyAnimatedState(m_animationProgress);
+      },
+      [this] { m_colorAnimId = 0; }, this, colorVelocity, Unit::Progress, true
+  );
+  // Mark dirty so the surface's frame loop restarts and ticks the animation
+  markPaintDirty();
+}
+
+Toggle::Motion Toggle::motion() const {
+  const AnimationManager* animations = animationManager();
+  return {
+      .knob = m_animationProgress,
+      .knobVelocity = animations != nullptr ? animations->velocity(m_animId) : 0.0F,
+      .color = m_colorProgress,
+      .colorVelocity = animations != nullptr ? animations->velocity(m_colorAnimId) : 0.0F,
+  };
+}
+
+void Toggle::continueFrom(const Motion& motion) {
+  const float target = m_checked ? 1.0F : 0.0F;
+  if (animationManager() == nullptr || (motion.knob == target && motion.color == target)) {
+    return;
+  }
+  m_colorProgress = motion.color;
+  applyAnimatedState(motion.knob);
+  travel(motion.knobVelocity, motion.colorVelocity);
 }
 
 void Toggle::setCheckedImmediate(bool checked) {

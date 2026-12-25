@@ -20,6 +20,11 @@ Static i18n checks for noctalia.
 
   4) --all: enable --unused and --raw together.
 
+  5) --languages [CODE ...]: how much of each English catalog (the shell's and every module's) each language has, and
+     translations whose {placeholders} differ from the English text: those show a raw {name} or drop a value. With
+     CODEs, also every missing key of those languages. --fail-on-placeholders exits 1 on a placeholder difference,
+     --fail-on-missing on a missing key of a named CODE.
+
 Usage:
   python3 tools/i18n-check.py                              # missing keys only (fast)
   python3 tools/i18n-check.py --unused                     # + unused catalog keys
@@ -28,6 +33,8 @@ Usage:
   python3 tools/i18n-check.py --all                        # everything
   python3 tools/i18n-check.py --all --fail-on-raw --fail-on-unused  # strict CI
   python3 tools/i18n-check.py --exclude src/shell/test/test_panel.cpp
+  python3 tools/i18n-check.py --languages                  # one line per language
+  python3 tools/i18n-check.py --languages ne               # + what Nepali still needs
 """
 
 from __future__ import annotations
@@ -151,7 +158,7 @@ def iter_source_files(src: Path, extensions: tuple[str, ...], excludes: set[Path
 def collect_tr_keys(text: str) -> tuple[set[str], set[str]]:
     """Returns (tr_keys, trp_base_keys)."""
     tr_keys = set(TR_RE.findall(text))
-    trp_bases = set(TRP_RE.findall(text))
+    trp_bases = {base for base in TRP_RE.findall(text) if not base.endswith(".")}  # "a.b." + id is built at run time
     return tr_keys, trp_bases
 
 
@@ -388,6 +395,68 @@ def iter_raw_scan_files(roots: tuple[str, ...], extensions: tuple[str, ...], exc
             yield path
 
 
+def load_catalog(path: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    with path.open(encoding="utf-8") as f:
+        flatten_json_strings(json.load(f), "", out)
+    return out
+
+
+def placeholders(text: str) -> set[str]:
+    return set(re.findall(r"\{([a-z][a-z0-9_-]*)\}", text))
+
+
+def report_languages(codes: list[str], fail_on_missing: bool, fail_on_placeholders: bool) -> int:
+    """How much of every English catalog each language has. Languages are named by their catalog files (<code>.json)."""
+    sources = {"shell": DEFAULT_TRANSLATIONS}
+    sources |= {domain: path for domain, (_, path) in MODULES.items() if path.is_file()}
+    english = {name: load_catalog(path) for name, path in sources.items()}
+    total = sum(len(catalog) for catalog in english.values())
+    known = {p.stem for path in sources.values() for p in path.parent.glob("*.json")} - {"en"}
+    exit_code = 0
+    for code in codes:
+        if code not in known:
+            print(f"error: no catalog named {code}.json (known: {', '.join(sorted(known))})", file=sys.stderr)
+            return 2
+
+    print(f"{total} English texts: " + ", ".join(f"{name} {len(catalog)}" for name, catalog in english.items()))
+    details: list[str] = []
+    for code in sorted(codes or known):
+        have = 0
+        unused = 0
+        parts: list[str] = []
+        differing: list[str] = []
+        missing: list[str] = []
+        for name, catalog in english.items():
+            path = sources[name].with_name(f"{code}.json")
+            own = load_catalog(path) if path.is_file() else {}
+            shared = own.keys() & catalog.keys()
+            have += len(shared)
+            unused += len(own) - len(shared)
+            if shared:
+                parts.append(f"{name} {100 * len(shared) // len(catalog)}%")
+            missing += [f"{name}: {key} = {catalog[key]!r}" for key in catalog if key not in own]
+            differing += [
+                f"{name}: {key}: {catalog[key]!r} -> {own[key]!r}"
+                for key in sorted(shared)
+                if placeholders(own[key]) != placeholders(catalog[key])
+            ]
+        notes = [f"{len(differing)} with other placeholders"] if differing else []
+        notes += [f"{unused} for texts that are gone"] if unused else []
+        print(
+            f"{code:8} {100 * have / total:5.1f}%  {total - have:5} missing  ({', '.join(parts) or 'nothing yet'})"
+            + (f"  [{'; '.join(notes)}]" if notes else "")
+        )
+        details += [f"{code} placeholders differ, {line}" for line in differing]
+        if codes:
+            details += [f"{code} missing, {line}" for line in missing]
+            exit_code = 1 if missing and fail_on_missing else exit_code
+        exit_code = 1 if differing and fail_on_placeholders else exit_code
+    if details:
+        print("\n" + "\n".join(details))
+    return exit_code
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument(
@@ -424,7 +493,20 @@ def main() -> int:
     ap.add_argument("--all", action="store_true", help="Enable --unused and --raw")
     ap.add_argument("--fail-on-unused", action="store_true", help="Exit 1 when unused catalog keys are found")
     ap.add_argument("--fail-on-raw", action="store_true", help="Exit 1 when raw UI literal hits are found")
+    ap.add_argument(
+        "--languages",
+        nargs="*",
+        metavar="CODE",
+        default=None,
+        help="Report how complete each language is, or the named ones with every missing key; no source scan",
+    )
+    ap.add_argument("--fail-on-missing", action="store_true", help="With --languages CODE: exit 1 on a missing key")
+    ap.add_argument(
+        "--fail-on-placeholders", action="store_true", help="With --languages: exit 1 when placeholders differ"
+    )
     args = ap.parse_args()
+    if args.languages is not None:
+        return report_languages(args.languages, args.fail_on_missing, args.fail_on_placeholders)
 
     if args.all:
         args.unused = True

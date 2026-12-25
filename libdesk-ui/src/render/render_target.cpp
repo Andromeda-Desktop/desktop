@@ -109,7 +109,7 @@ void RenderTarget::create(std::unique_ptr<NativeEglWindow> window, RenderContext
 
 void RenderTarget::create(std::unique_ptr<NativeEglWindow> window, RenderBackend& backend) {
   destroy();
-  m_surfaceTarget = backend.createSurfaceTarget(std::move(window));
+  m_surfaceTarget = backend.createSurfaceTarget(std::move(window), m_roundedClips);
   if (m_surfaceTarget == nullptr) {
     throw std::runtime_error("render backend failed to create a surface target");
   }

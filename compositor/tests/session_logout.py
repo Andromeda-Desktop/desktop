@@ -46,7 +46,7 @@ def main(binary, hang=False):
         for name in ("systemctl", "dbus-update-activation-environment", "systemd-run"):
             (root / "bin" / name).symlink_to(helper)
         config = root / "config.toml"
-        config.write_text('[general]\nxwayland = false\nautostart = []\n')
+        config.write_text('[general]\nxwayland = false\nautostart = []\n[appearance.title_bar]\nmode = "forced"\n')
 
         environment = {k: v for k, v in os.environ.items()
                        if k not in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "ANDROMEDA_SOCKET",

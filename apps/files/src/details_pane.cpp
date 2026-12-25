@@ -325,9 +325,9 @@ void DetailsPane::fill() {
       palette.borderWidth = 0.0F;
       Button* share = nullptr;
       buttons->addChild(ui::button({.out = &share, .glyph = std::string("share"), .glyphSize = Tokens::sizeSymbol * s,
+                                    .controlHeight = Tokens::sizeControlM * s,
                                     .variant = ButtonVariant::Default, .customPalette = palette,
-                                    .paddingH = Tokens::spaceP12 * s, .radius = Style::scaledRadius(Tokens::radiusR8, s), // mockup .btn
-                                    .height = Tokens::sizeControlM * s}));
+                                    .paddingH = Tokens::spaceP12 * s, .radius = Style::scaledRadius(Tokens::radiusR8, s)})); // mockup .btn
       share->setOnClick([this, share] {
         float x = 0.0F;
         float y = 0.0F;

@@ -53,6 +53,7 @@ private:
   Timer m_timeoutTimer;
   Timer m_autoTimer;
   LockscreenConfig m_lockscreen;
+  std::string m_language;
   bool m_clock24h = true; // the greeter clock follows the system hour cycle
   bool m_skipLogged = false;
   std::uint64_t m_generation = 0;

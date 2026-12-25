@@ -516,8 +516,7 @@ namespace calendar_view {
 
     const float dotWidth = Style::spaceXs * options.scale;
     const float rowGap = Style::spaceSm * options.scale;
-    const float textMaxWidth =
-        std::max(40.0F, options.scroll.contentViewportWidth(options.reserveScrollbarGutter) - dotWidth - rowGap);
+    const float textMaxWidth = std::max(40.0F, options.scroll.contentViewportWidth() - dotWidth - rowGap);
     const float linkGlyphSize = Style::fontSizeCaption * options.scale;
     const float linkGlyphGap = Style::spaceXs * options.scale;
     const int selectedKey = dateKey(options.selected);

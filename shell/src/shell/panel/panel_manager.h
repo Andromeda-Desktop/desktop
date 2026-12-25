@@ -530,6 +530,7 @@ private:
   // Closes the panel in hand for another one; true when it is still returning.
   bool closeForSuccessor();
   void dropInput();
+  void closeMenus();
   void endRetiring();
   // `panelId` is still returning on `request`'s output: turns it around. False when it has to open anew.
   bool reopenReturning(std::string_view panelId, const PanelOpenRequest& request);

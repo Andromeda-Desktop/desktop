@@ -119,7 +119,6 @@ namespace noctalia::config::schema {
   } // namespace
 
   const Schema<OsdConfig>& osdSchema() {
-    // More-options clusters: where the OSD shows; other rows stay in the main "osd" group.
     static const Schema<OsdConfig> s = {
         field(
             &OsdConfig::enabled, "enabled",
@@ -128,24 +127,6 @@ namespace noctalia::config::schema {
                 .group = "osd",
                 .label = "shell.osd-enabled",
                 .tags = "hud overlay master enable disable all",
-            }
-        ),
-        field(
-            &OsdConfig::position, "position",
-            RowSpec{
-                .kind = RowSpec::Kind::Select,
-                .section = "notifications",
-                .group = "osd",
-                .label = "shell.osd-position",
-                .tags = "hud overlay volume brightness horizontal text",
-                .choices = {{"top_right", "settings.options.screen-position.top-right"},
-                            {"top_left", "settings.options.screen-position.top-left"},
-                            {"top_center", "settings.options.screen-position.top-center"},
-                            {"bottom_right", "settings.options.screen-position.bottom-right"},
-                            {"bottom_left", "settings.options.screen-position.bottom-left"},
-                            {"bottom_center", "settings.options.screen-position.bottom-center"},
-                            {"center_right", "settings.options.screen-position.center-right"},
-                            {"center_left", "settings.options.screen-position.center-left"}},
             }
         ),
     };

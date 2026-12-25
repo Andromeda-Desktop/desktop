@@ -78,7 +78,7 @@ executable('andromeda-editor', 'src/main.cpp', link_with: module,
   dependencies: desk.partial_dependency(includes: true),
   install: true, install_rpath: app_dir)
 install_data('data/dev.andromeda.TextEditor.desktop', install_dir: get_option('datadir') / 'applications')
-install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'editor')
+install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'editor', strip_directory: true)
 configure_file(input: 'data/dev.andromeda.TextEditor.service.in', output: 'dev.andromeda.TextEditor.service',
   configuration: {'bindir': get_option('prefix') / get_option('bindir')},
   install_dir: get_option('datadir') / 'dbus-1' / 'services')
