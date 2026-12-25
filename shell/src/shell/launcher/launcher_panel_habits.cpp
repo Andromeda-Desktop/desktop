@@ -221,7 +221,7 @@ bool LauncherPanel::saveHabit(std::string_view actionId) {
     const auto* links = dynamic_cast<const QuicklinkProvider*>(providerOf(result));
     const std::string name = SearchBroker::foldedText(m_ui.input->value());
     if (links == nullptr || !m_config->setOverride({"shell", "launcher", "quicklinks", name}, links->url(result.id))) {
-      kLog.warn("the quicklink {} was not saved", name);
+      kLog.warn("the quicklink {} was not saved", Private{name});
     }
   } else if (actionId == kNicknameSave || actionId == kNicknameRemove) {
     const std::string name = actionId == kNicknameSave ? SearchBroker::foldedText(m_ui.input->value()) : std::string();
@@ -242,7 +242,7 @@ bool LauncherPanel::saveHabit(std::string_view actionId) {
       values.emplace_back(std::vector<std::string>{"shell", "launcher", "nicknames", name}, target(result));
     }
     if (!m_config->mutateOverrides(values, clears, nullptr)) {
-      kLog.warn("the nickname of {} was not saved", result.id);
+      kLog.warn("the nickname of {} was not saved", Private{result.id});
     }
   } else if (SettingsControl* compositor = m_compositorKeys ? m_compositorKeys() : nullptr; compositor != nullptr) {
     const std::string action = shortcutAction(result);
@@ -257,7 +257,7 @@ bool LauncherPanel::saveHabit(std::string_view actionId) {
       }
     });
   }
-  kLog.debug("launcher {} for {}", actionId, target(result));
+  kLog.debug("launcher {} for {}", actionId, Private{target(result)});
   closeActionsPane();
   return true;
 }

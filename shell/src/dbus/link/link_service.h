@@ -44,6 +44,8 @@ struct LinkDeviceInfo {
   std::string sound;
   // The phone shows and drives this desktop's screen.
   bool remoteControl = false;
+  // A call rings that answerCall can take.
+  bool callAnswer = false;
 };
 
 // A phone's own settings, from phones with system control: -1 or empty where the phone does not say.
@@ -148,6 +150,8 @@ public:
 
   void declineCall(const std::string& deviceId) override;
   void muteCall(const std::string& deviceId);
+  // Takes the ringing call on the phone, where its sound stays; only while the device's info says callAnswer.
+  void answerCall(const std::string& deviceId);
 
   // Runs on each transfer progress or finish and on each call state change. While it is set, transfer progress
   // shows in the live activity island instead of a toast.

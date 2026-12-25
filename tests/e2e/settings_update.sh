@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Settings › Software Update against mock Update1 + UpdateHelper1 (tests/e2e/mock_update.py): the news-gated page,
-# a click on "I Have Read This" (helper then session MarkNewsRead), a click on Update Now (Upgrade false, progress,
-# Finished, re-check), and an upgrade another client starts (running, restart needed). Light/dark screenshots in $OUT.
+# Settings › Software Update against mock Update1 + UpdateHelper1 (tests/e2e/mock_update.py) and the stand-in for the
+# store's service (store_stub.py): the news-gated page, a click on "I Have Read This" (helper then session MarkNewsRead),
+# a click on Update Now (Upgrade false, progress, Finished, re-check; the app that wants more access waits for a click on
+# Allow and Update), and an upgrade another client starts (running, restart needed). Light/dark screenshots in $OUT.
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/settings-update}
 source "$(dirname "$0")/lib.sh"
@@ -10,13 +11,19 @@ boot_headless 1
 : > "$OUT/calls.txt"
 MOCK="$(cd "$(dirname "$0")" && pwd)/mock_update.py"
 export MOCK_NEWS=1
-# A stub flatpak: Update Now must update Apps as the user, and the test must never touch real installations.
+STUB=$RUNTIME/store
+export STUB
+mkdir -p "$STUB"
+echo org.blender.Blender org.inkscape.Inkscape > "$STUB/updates"
+touch "$STUB/go"
+# A stub flatpak: only the store updates apps, and the test must never touch real installations.
 mkdir -p "$OUT/bin"
 printf '#!/bin/sh\necho "flatpak $*" >> "%s"\n' "$OUT/calls.txt" > "$OUT/bin/flatpak"
 chmod +x "$OUT/bin/flatpak"
 BEFORE_NOCTALIA='
   export PATH="$OUT/bin:$PATH"
   python3 '"$MOCK"' "$OUT/calls.txt" > "$OUT/mock.log" 2>&1 &
+  python3 '"$(dirname "$MOCK")"'/store_stub.py "$STUB" > "$OUT/store.log" 2>&1 &
   WAIT_S=5 wait_for "mock update did not start" grep -q ready "$OUT/mock.log"
   start_andromeda_system
 ' with_noctalia '
@@ -37,20 +44,32 @@ BEFORE_NOCTALIA='
   grim "$OUT/update-available-dark.png"
   "$POINTER" 1280 720 move 1000 193 click 272 > /dev/null    # Update Now
   wait_calls "^Upgrade False" 1
-  wait_calls "^flatpak update --noninteractive -y" 1
+  called() { grep -qx "$1" "$STUB/calls" 2> /dev/null; }
+  WAIT_S=5
+  wait_for "Update Now did not update an app" called "Update org.blender.Blender"
+  wait_for "Update Now did not update what apps share" called UpdateShared
   wait_calls "^Check" 1
   sleep 0.5
   grim "$OUT/update-clicked-dark.png"
+  wait_calls "^GetAll" 4
+  sleep 1.6  # real time: the mock answers a check after 1 s
+  grim "$OUT/update-asks-dark.png"
+  if called "Update org.inkscape.Inkscape.*"; then echo "FAIL: an app that wants more access was updated unasked"; exit 1; fi
+  "$POINTER" 1280 720 move 981 300 click 272 > /dev/null    # Allow and Update
+  wait_for "Allow and Update did not update the app" called "Update org.inkscape.Inkscape files:host"
+  sleep 2
+  grim "$OUT/update-allowed-dark.png"
   helper org.andromeda.UpdateHelper1 /org/andromeda/UpdateHelper1 dsk.test.Update.EmitProgress string:install int32:40 string:mesa
   sleep 0.5
   grim "$OUT/update-running-dark.png"
   helper org.andromeda.UpdateHelper1 /org/andromeda/UpdateHelper1 org.andromeda.UpdateHelper1.Upgrade boolean:false
-  wait_calls "^Check" 3
+  wait_calls "^Check" 4
   sleep 1.6  # real time: the mock answers a check after 1 s
   grim "$OUT/update-restart-dark.png"
   "$NOCTALIA" msg theme-mode-set light > /dev/null
   sleep 0.5
   grim "$OUT/update-restart-light.png"
 '
+grep -n "^flatpak update" "$OUT/calls.txt" && { echo "FAIL: Settings updated apps past the store"; exit 1; }
 grep -n "software-update" "$OUT/noctalia.log" | grep -i -E "warn|error" && { echo "FAIL: software-update warnings"; exit 1; }
 echo PASS

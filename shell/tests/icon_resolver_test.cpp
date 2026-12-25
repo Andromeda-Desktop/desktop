@@ -24,6 +24,8 @@ namespace {
 } // namespace
 
 int main() {
+  // The log checks below look for folders of this test, which a log line hides.
+  setenv("ANDROMEDA_LOG_PRIVATE", "1", 1);
   char tempDir[] = "/tmp/noctalia-icon-resolver-test-XXXXXX";
   if (mkdtemp(tempDir) == nullptr) {
     std::perror("mkdtemp");
