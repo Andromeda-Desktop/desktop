@@ -23,8 +23,6 @@ namespace settings {
     std::string_view glyph;
     // False for pages reached from another page or a button.
     bool listed = true;
-    // Words besides its name that find the page in the launcher.
-    std::string_view keywords = {};
   };
 
   // A page is made of one or more parts, drawn one under the other: "Keyboard" and "Mouse and Touchpad" make "Keyboard

@@ -683,6 +683,10 @@ namespace settings {
         return part;
       }
     }
+    // A page drawn by hand lists no sections: the one with its name is its own.
+    if (const auto* named = std::ranges::find(kParts, settingsSectionId(section), &SettingsPart::id); named != kParts.end()) {
+      return *named;
+    }
     if (const auto* alias = std::ranges::find(kAliases, settingsSectionId(section), &Alias::id);
         alias != kAliases.end()) {
       return *settingsPartFromId(alias->part);
