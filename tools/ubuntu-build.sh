@@ -10,7 +10,8 @@ OUT=${XDG_CACHE_HOME:-$HOME/.cache}/andromeda-ubuntu/build-$VERSION
 IMAGE=andromeda-build:ubuntu-$VERSION
 mkdir -p "$OUT"
 rm -rf "$OUT/src"
-mkdir -p "$OUT/src" "$OUT/ccache" "$OUT/cargo" "$OUT/target"
+CACHE=$OUT/cache
+mkdir -p "$OUT/src" "$CACHE/ccache" "$CACHE/cargo" "$CACHE/target"
 git -C "$ROOT" archive HEAD | tar -x -C "$OUT/src"
 for f in "$@"; do
   mkdir -p "$OUT/src/$(dirname "$f")"
@@ -48,7 +49,7 @@ ld_env=()
 # objects, and the compiler cache that keeps them, are a fraction of the size.
 [ "${UBUNTU_BUILD_DEBUG_INFO:-1}" != 0 ] || ld_env+=(-e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CARGO_PROFILE_DEV_DEBUG=0)
 ccache_run() {
-  docker run --rm --user "$(id -u):$(id -g)" -v "$OUT/ccache:/ccache" -e CCACHE_DIR=/ccache "$IMAGE" ccache "$@"
+  docker run --rm --user "$(id -u):$(id -g)" -v "$CACHE/ccache:/ccache" -e CCACHE_DIR=/ccache "$IMAGE" ccache "$@"
 }
 # The stats count this build only: how many compiles the cache served, and its size at the end.
 ccache_run --zero-stats > /dev/null || true
@@ -58,7 +59,7 @@ run() {
   local name=$1
   shift
   if docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT/src:/src" -w /src \
-    -v "$OUT/ccache:/ccache" -e CCACHE_DIR=/ccache -v "$OUT/cargo:/tmp/.cargo" -v "$OUT/target:/target" -e CARGO_TARGET_DIR=/target -e CARGO_INCREMENTAL=0 "${ld_env[@]}" "$IMAGE" bash -c "$*" 2>&1 | tee "$OUT/$name.log"; then
+    -v "$CACHE/ccache:/ccache" -e CCACHE_DIR=/ccache -v "$CACHE/cargo:/tmp/.cargo" -v "$CACHE/target:/target" -e CARGO_TARGET_DIR=/target -e CARGO_INCREMENTAL=0 "${ld_env[@]}" "$IMAGE" bash -c "$*" 2>&1 | tee "$OUT/$name.log"; then
     echo "PASS $name"
   else
     failed=1
@@ -66,24 +67,27 @@ run() {
   fi
 }
 
-run compositor "meson setup --prefix=/usr -Dtests=disabled --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false /tmp/b compositor && ninja -C /tmp/b"
-run shell "meson setup --prefix=/usr /tmp/b shell && ninja -C /tmp/b"
-run portal "meson setup --prefix=/usr /tmp/b portal && ninja -C /tmp/b"
+# Each project builds in its own build/: that makes the paths to a shared library the same from every app, so without
+# debug info ccache compiles libdesk-ui once and serves it to the others.
+run compositor "meson setup --prefix=/usr -Dtests=disabled --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build compositor && ninja -C compositor/build"
+run shell "meson setup --prefix=/usr shell/build shell && ninja -C shell/build"
+run portal "meson setup --prefix=/usr portal/build portal && ninja -C portal/build"
 # Files and Terminal link libdesk-term's libghostty-vt prefix; Ubuntu has no zig 0.17, the script fetches the pinned one.
 # The zig build takes minutes: a prefix kept from the last build is reused while its stamp (version, features,
 # patches) matches, and the script rebuilds it when not. It is kept beside the cargo output, which CI caches.
-[ ! -f "$OUT/target/libghostty-vt/.version" ] || cp -a "$OUT/target/libghostty-vt" "$OUT/src/libdesk-term/"
+[ ! -f "$CACHE/target/libghostty-vt/.version" ] || cp -a "$CACHE/target/libghostty-vt" "$OUT/src/libdesk-term/"
 run libghostty tools/build-libghostty.sh
 [ ! -f "$OUT/src/libdesk-term/libghostty-vt/.version" ] ||
-  { rm -rf "$OUT/target/libghostty-vt" && cp -a "$OUT/src/libdesk-term/libghostty-vt" "$OUT/target/"; }
+  { rm -rf "$CACHE/target/libghostty-vt" && cp -a "$OUT/src/libdesk-term/libghostty-vt" "$CACHE/target/"; }
 for app in files viewer player calculator editor time store terminal; do
-  run "app-$app" "meson setup --prefix=/usr /tmp/b apps/$app && ninja -C /tmp/b"
+  run "app-$app" "meson setup --prefix=/usr apps/$app/build apps/$app && ninja -C apps/$app/build"
 done
 for proj in andromeda-preview indexer; do
-  run "$proj" "meson setup --prefix=/usr /tmp/b $proj && ninja -C /tmp/b"
+  run "$proj" "meson setup --prefix=/usr $proj/build $proj && ninja -C $proj/build"
 done
 run system "cd system && cargo build --release --offline 2>/dev/null || cargo build --release"
 echo "ccache:"
 ccache_run --show-stats --verbose || true
-echo "kept for the next build: $(du -sh "$OUT/ccache" "$OUT/target" "$OUT/cargo" 2> /dev/null | tr '\n\t' '  ')"
+ccache_misses "$IMAGE" "$CACHE/ccache" > "$OUT/ccache-misses"
+echo "kept for the next build: $(du -sh "$CACHE/ccache" "$CACHE/target" "$CACHE/cargo" 2> /dev/null | tr '\n\t' '  ')"
 exit "$failed"
