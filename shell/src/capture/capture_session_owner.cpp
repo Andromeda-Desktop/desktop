@@ -40,6 +40,19 @@ namespace capture {
           || std::ranges::find(state.earlier, session, &capture_session::Delivery::session) != state.earlier.end();
     }
 
+    // More than a script asks for at once; a key that repeats stops here.
+    constexpr std::size_t kMaxWaiting = 8;
+
+    bool hasTarget(const capture_session::Event& event) {
+      const auto* print = std::get_if<capture_session::Print>(&event);
+      return print != nullptr && std::holds_alternative<capture_session::Target>(print->kind);
+    }
+
+    bool takesPrint(const capture_session::Phase& phase) {
+      return std::holds_alternative<capture_session::Idle>(phase)
+          || std::holds_alternative<capture_session::Delivering>(phase);
+    }
+
   } // namespace
 
   CaptureSession::CaptureSession(CapturePorts ports) : m_ports(ports) {}
@@ -54,6 +67,7 @@ namespace capture {
     m_alive = std::make_shared<int>(0);
     m_stills.clear();
     m_work.clear();
+    m_waiting.clear();
     m_state = {};
   }
 
@@ -96,6 +110,15 @@ namespace capture {
     }
     while (!m_queue.empty()) {
       Queued next = std::move(m_queue.front());
+      if (hasTarget(next.event) && !takesPrint(m_state.phase) && m_waiting.size() < kMaxWaiting) {
+        m_waiting.push_back(std::move(next));
+        m_queue.pop_front();
+        continue;
+      }
+      std::deque<Queued> locked;
+      if (std::holds_alternative<capture_session::ScreenLocked>(next.event)) {
+        locked.swap(m_waiting);
+      }
       const SessionId last = m_state.lastSession;
       capture_session::Transition step = capture_session::transition(std::move(m_state), next.event);
       m_state = std::move(step.state);
@@ -115,7 +138,16 @@ namespace capture {
       if (dropped) {
         dropped(false);
       }
+      for (const Queued& print : locked) {
+        if (print.work->job.done) {
+          print.work->job.done(false);
+        }
+      }
       m_queue.pop_front();
+      if (m_queue.empty() && !m_waiting.empty() && takesPrint(m_state.phase)) {
+        m_queue.push_back(std::move(m_waiting.front()));
+        m_waiting.pop_front();
+      }
     }
   }
 

@@ -147,6 +147,7 @@ namespace capture {
     CaptureSession(const CaptureSession&) = delete;
     CaptureSession& operator=(const CaptureSession&) = delete;
 
+    // With a target it waits for a picture that is being picked or read; without one it is dropped then.
     void print(capture_session::PrintKind kind, CaptureJob job);
     // A picture that is already in memory, the editor's.
     void deliver(ScreencopyImage image, CaptureJob job);
@@ -190,6 +191,8 @@ namespace capture {
     std::map<capture_session::SessionId, Work> m_work;
     std::map<capture_session::SessionId, std::unique_ptr<HeldStill>> m_stills;
     std::deque<Queued> m_queue;
+    // Prints with a target that came while another picture is picked or read: each has its turn after it.
+    std::deque<Queued> m_waiting;
     std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   };
 

@@ -333,6 +333,8 @@ namespace noctalia::cli {
       Flag{"--no-copy-to-clipboard", {}, {}, "Set copy_to_clipboard = false for this call", {}, {}, false, false},
       Flag{"--pipe-to-command", {}, {}, "Set pipe_to_command = true for this call", {}, {}, false, false},
       Flag{"--no-pipe-to-command", {}, {}, "Set pipe_to_command = false for this call", {}, {}, false, false},
+      Flag{"--freeze-screen", {}, {}, "Does nothing: the screen always holds still", {}, {}, false, false},
+      Flag{"--no-freeze-screen", {}, {}, "Does nothing: the screen always holds still", {}, {}, false, false},
       Flag{"--confirm-region", {}, {}, "Set confirm_region = true for this call", {}, {}, false, false},
       Flag{"--no-confirm-region", {}, {}, "Set confirm_region = false for this call", {}, {}, false, false},
       Flag{"--remember-last-region", {}, {}, "Set remember_last_region = true for this call", {}, {}, false, false},
