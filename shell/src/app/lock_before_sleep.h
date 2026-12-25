@@ -34,7 +34,7 @@ public:
 
   [[nodiscard]] Phase phase() const noexcept { return m_phase; }
 
-  // A suspend the session starts itself (plain Suspend, or already locked) skips the lock.
+  // An idle rule that sleeps without a lock (lock_before_suspend = false) skips it once; no other sleep does.
   // A skip asked for during an unlock belongs to the lock that goes away: the next sleep still locks.
   void setSkipNextLock(bool skip) {
     if (skip && m_hooks.lockTearingDown()) {
