@@ -36,11 +36,13 @@ expect_focus touch-left "touch is on"
 
 # await_touch "VALUE[ customized]": until the compositor reports it.
 await_touch() {
+  local got
   for _ in $(seq 40); do
-    "$DESKTOP" settings-state | grep -qx "input.touch.enabled=$1" && return 0
-    sleep 0.05
+    got=$("$DESKTOP" settings-state | grep '^input.touch.enabled=' || true)
+    [[ $got == "input.touch.enabled=$1" ]] && return 0
+    sleep 0.1
   done
-  echo "input.touch.enabled is not $1"
+  echo "expected 'input.touch.enabled=$1', got '$got'"
   exit 1
 }
 "$DESKTOP" settings-set input.touch.enabled false

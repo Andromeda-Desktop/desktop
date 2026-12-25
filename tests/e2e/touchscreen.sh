@@ -11,7 +11,7 @@ boot_headless 1
 export CLIENT=$ROOT/compositor/build-debug/tests/desktop-client
 
 with_noctalia '
-  touch_is() { "$CLIENT" settings-state | grep -Eq "^input.touch.enabled=$1( |$)"; }
+  touch_is() { "$CLIENT" settings-state | grep -E "^input.touch.enabled=$1( |$)" > /dev/null; }
   press_switch() { open_launcher touchscreen; wtype -k Return; settle_shell; }
   "$ANDROMEDA" touch-test screen on > /dev/null
   "$ANDROMEDA" touch-test mouse on > /dev/null
