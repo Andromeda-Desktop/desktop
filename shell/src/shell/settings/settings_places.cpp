@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <array>
 #include <ranges>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace settings {
   namespace {
@@ -167,6 +170,35 @@ namespace settings {
       return title.contains(query) ? 2 : 4;
     }
 
+    struct PlaceWords {
+      std::string title;
+      std::string page;
+      std::string all;
+    };
+
+    // The words of kPlaces in the shown language, folded for search. They stay the same from one typed letter to the
+    // next, and the launcher asks at each.
+    const std::vector<PlaceWords>& placeWords() {
+      static std::string language;
+      static std::vector<PlaceWords> words;
+      if (!words.empty() && language == i18n::Service::instance().language()) {
+        return words;
+      }
+      language = i18n::Service::instance().language();
+      words.clear();
+      words.reserve(kPlaces.size());
+      for (const auto& place : kPlaces) {
+        std::string title = StringUtils::foldForSearch(settingsPlaceTitle(place));
+        std::string page = StringUtils::foldForSearch(i18n::tr(settingsPageLabelKey(*settingsPageFromId(place.part))));
+        const std::string part =
+            StringUtils::foldForSearch(i18n::tr(settingsPartTitleKey(*settingsPartFromId(place.part))));
+        std::string all =
+            title + ' ' + part + ' ' + page + ' ' + std::string(place.part) + ' ' + std::string(place.words);
+        words.push_back({.title = std::move(title), .page = std::move(page), .all = std::move(all)});
+      }
+      return words;
+    }
+
   } // namespace
 
   std::span<const SettingsPlace> settingsPlaces() { return kPlaces; }
@@ -183,17 +215,11 @@ namespace settings {
     if (query.empty()) {
       return hits;
     }
-    for (const auto& place : kPlaces) {
-      const std::string title = StringUtils::foldForSearch(settingsPlaceTitle(place));
-      const std::string page =
-          StringUtils::foldForSearch(i18n::tr(settingsPageLabelKey(*settingsPageFromId(place.part))));
-      const std::string part =
-          StringUtils::foldForSearch(i18n::tr(settingsPartTitleKey(*settingsPartFromId(place.part))));
-      const std::string all =
-          title + ' ' + part + ' ' + page + ' ' + std::string(place.part) + ' ' + std::string(place.words);
+    for (const auto& [place, words] : std::views::zip(kPlaces, placeWords())) {
+      const std::string& title = words.title;
       const bool matches =
-          std::ranges::all_of(std::views::split(std::string_view(query), ' '), [&all](const auto& word) {
-            return all.contains(std::string_view(word));
+          std::ranges::all_of(std::views::split(std::string_view(query), ' '), [&words](const auto& word) {
+            return words.all.contains(std::string_view(word));
           });
       // A row that only its page's name matches is found by opening that page.
       const bool own = place.label.empty()
@@ -201,7 +227,7 @@ namespace settings {
                          return title.contains(std::string_view(word)) || place.words.contains(std::string_view(word));
                        });
       if (matches && own) {
-        hits.push_back({.place = &place, .rank = placeRank(place, title, page, query)});
+        hits.push_back({.place = &place, .rank = placeRank(place, title, words.page, query)});
       }
     }
     std::ranges::stable_sort(hits, {}, &PlaceHit::rank);

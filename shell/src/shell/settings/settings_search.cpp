@@ -120,7 +120,7 @@ namespace settings {
     std::vector<SearchHit> hits;
     std::unordered_map<std::string, std::size_t> barHitIndex;
     for (const auto& entry : registry) {
-      if ((entry.visibleWhen && !entry.visibleWhen(config)) || !matchesNormalizedSettingQuery(entry, query)) {
+      if (!matchesNormalizedSettingQuery(entry, query) || (entry.visibleWhen && !entry.visibleWhen(config))) {
         continue;
       }
       if (entry.section == SettingsSection::Bar && entry.path.size() >= 2 && entry.path[0] == "bar") {
