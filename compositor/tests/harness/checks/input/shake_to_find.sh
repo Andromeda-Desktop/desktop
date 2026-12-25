@@ -22,6 +22,10 @@ EOF
 "$ANDROMEDA" msg config-reload > /dev/null
 
 magnification() { "$ANDROMEDA" cursor-state --json | jq -r '.ok.magnification // .magnification'; }
+stop_shaking() {
+  kill "$shaker" 2> /dev/null || true
+  wait "$shaker" 2> /dev/null || true
+}
 is() { awk -v m="$(magnification)" -v want="$1" 'BEGIN {exit !(m > want - 0.01 && m < want + 0.01)}'; }
 await_magnification() {
   for _ in $(seq 60); do
@@ -61,7 +65,7 @@ await_magnification 4 "while shaken"
 grim "$SHOT"
 box=$(magick "$SHOT" -fill black +opaque '#0000FF' -fill white -opaque '#0000FF' -negate -trim -format '%w %h' info:)
 [[ $box == "12 12" ]] || { echo "the large arrow covers $box px, expected 12 12"; exit 1; }
-wait "$shaker"
+stop_shaking
 await_magnification 1 "after the shake"
 
 # A press ends it at once: the pointer is needed as it is.
@@ -71,7 +75,7 @@ shaker=$!
 await_magnification 4 "shaken again"
 pointer_hold "$OUTPUT_W" "$OUTPUT_H" press "$LEFT_BUTTON" -- release "$LEFT_BUTTON"
 is 1 || { echo "a press left the pointer at $(magnification) times its size"; exit 1; }
-wait "$shaker"
+stop_shaking
 pointer_release || { echo "pointer client failed: $(< "$POINTER_HOLD_LOG")"; exit 1; }
 await_magnification 1 "after the press"
 
@@ -80,7 +84,8 @@ await_magnification 1 "after the press"
 "$POINTER" "$OUTPUT_W" "$OUTPUT_H" press "$LEFT_BUTTON" $(shake 8) mark dragged release "$LEFT_BUTTON" > /dev/null
 is 1 || { echo "a shake with a button held grew the pointer"; exit 1; }
 
-printf '\n[input.cursor]\nshake_to_find = false\n' >> "$ANDROMEDA_CONFIG"
+# The harness wrote the table for its cursor theme; a second one is refused.
+sed -i '/^\[input.cursor\]/a shake_to_find = false' "$ANDROMEDA_CONFIG"
 "$ANDROMEDA" msg config-reload > /dev/null
 # shellcheck disable=SC2046
 "$POINTER" "$OUTPUT_W" "$OUTPUT_H" $(shake 8) mark off > /dev/null
