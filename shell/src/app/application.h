@@ -417,6 +417,13 @@ private:
   std::optional<LiveActivity> m_cameBack;
   Timer m_cameBackTimer;
   void showCameBack();
+  // Another person's timer or alarm, by uid: when it last rang here and its notification.
+  struct OthersRing {
+    std::chrono::steady_clock::time_point last;
+    std::uint32_t notification = 0;
+  };
+  std::map<std::uint32_t, OthersRing> m_othersRings;
+  void onOthersRing(std::uint32_t uid, const std::string& name, bool alarm);
   std::unique_ptr<PeopleService> m_peopleService;
   std::unique_ptr<LogindService> m_logindService;
   std::unique_ptr<PowerConfigService> m_powerConfigService;
