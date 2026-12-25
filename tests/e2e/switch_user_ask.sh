@@ -84,7 +84,7 @@ with_noctalia '
   restart_from_search() {
     "$NOCTALIA" msg panel-open launcher "restart"
     settle_shell; sleep 1
-    wtype -k Return; sleep 0.3; wtype -k Return # the second one confirms the row
+    wtype -k Return; sleep 1; wtype -k Return # the second one confirms the row
   }
   asks script "$NOCTALIA" msg session reboot
   asks search restart_from_search

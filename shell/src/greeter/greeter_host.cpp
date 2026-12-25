@@ -1357,7 +1357,7 @@ namespace {
     static constexpr std::chrono::seconds kRingEnds{10};
     std::optional<Ring> m_ring;
     bool m_ringPlaying = false;
-    ProcessPollSource m_processPoll;
+    ProcessPollSource m_processPoll{process::AsyncProcessManager::instance()};
     std::chrono::steady_clock::time_point m_lastInput = std::chrono::steady_clock::now();
     // The power-saver profile is active: the clock motion stops, as on the lock screen.
     bool m_powerSaver = false;
