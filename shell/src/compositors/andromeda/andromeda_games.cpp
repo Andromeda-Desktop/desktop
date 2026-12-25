@@ -39,9 +39,17 @@ namespace compositors::andromeda {
   AndromedaGames::~AndromedaGames() = default;
 
   void AndromedaGames::changed() const {
-    if (m_changed) {
-      m_changed();
+    const auto listeners = m_listeners; // one of them may close what another one shows
+    for (const auto& [id, callback] : listeners) {
+      if (m_listeners.contains(id)) {
+        callback();
+      }
     }
+  }
+
+  int AndromedaGames::listen(std::function<void()> callback) {
+    m_listeners.emplace(m_nextListener, std::move(callback));
+    return m_nextListener++;
   }
 
   void AndromedaGames::handleEvent(std::string_view event, const nlohmann::json& data) {

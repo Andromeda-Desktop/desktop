@@ -3,6 +3,7 @@
 #   - the card shows it with no game open, or lacks it with one,
 #   - it does not say how fast the game draws,
 #   - a press on a frame limit does not limit the game, or the game has lost its limit the next time it starts,
+#   - the pill does not show the frame rate while the game is open, or keeps it when the game is gone,
 #   - one press on Close Game closes the game, or two presses do not.
 # Pictures go to $OUT (default ./artifacts/game-card).
 set -euo pipefail
@@ -29,7 +30,11 @@ with_noctalia '
   open_card
   card "^game" && fail "a game in the card and none is open"
   shut
+  says() { msg stats | grep -qE "$1"; }
+  says "^[0-9]+%" || fail "the pill without a game: $(msg stats)"
   play
+  poll_for 5 says "^[0-9]+fps" || fail "the pill does not show the frame rate: $(msg stats)"
+  picture pill
   open_card
   poll_for 5 card "^frame-rate\|[0-9]+" || fail "the card does not say how fast the game draws"
   sleep 11
@@ -44,6 +49,7 @@ with_noctalia '
   kill "$player"; wait "$player" 2> /dev/null || true
   gone() { ! card "^game"; }
   poll_for 5 gone || fail "the game is gone and the card still shows it"
+  poll_for 5 says "^[0-9]+%" || fail "the pill keeps the frame rate without a game: $(msg stats)"
   shut
   play
   poll_for 5 limited 60.0 || fail "the game starts again without its limit"

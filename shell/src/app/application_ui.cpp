@@ -1218,7 +1218,7 @@ void Application::initPanelManagerAndPanels() {
                 },
         }
     );
-    m_games->setChangeCallback([this] {
+    (void)m_games->listen([this] {
       if (m_panelManager.isOpenPanel("stats")) {
         m_panelManager.requestUpdateOnly();
       }
@@ -1695,6 +1695,7 @@ void Application::initBarDockAndLayout() {
       .easyEffects = m_easyEffectsService.get(),
       .upower = upower(),
       .sysmon = m_systemMonitor.get(),
+      .games = m_games.get(),
       .powerProfiles = powerProfiles(),
       .network = network(),
       .modem = m_modemManagerService.get(),

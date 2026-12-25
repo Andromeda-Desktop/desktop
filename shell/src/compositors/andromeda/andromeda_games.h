@@ -54,8 +54,9 @@ namespace compositors::andromeda {
     // Of the current game, now and the next time it starts; 0: none.
     void setLimit(double framesPerSecond);
 
-    // current() or frames() changed.
-    void setChangeCallback(std::function<void()> callback) { m_changed = std::move(callback); }
+    // current() or frames() changed. A listener may take itself off while it is called.
+    [[nodiscard]] int listen(std::function<void()> callback);
+    void forget(int listener) { m_listeners.erase(listener); }
 
     void handleEvent(std::string_view event, const nlohmann::json& data) override;
     void handleStreamReset() override;
@@ -65,7 +66,8 @@ namespace compositors::andromeda {
     void changed() const;
 
     Limits m_limits;
-    std::function<void()> m_changed;
+    std::map<int, std::function<void()>> m_listeners;
+    int m_nextListener = 1;
     std::optional<Game> m_current;
     std::optional<Frames> m_frames;
     std::unordered_set<std::string> m_known; // windows that got their limit already

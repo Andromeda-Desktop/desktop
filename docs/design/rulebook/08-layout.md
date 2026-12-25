@@ -34,7 +34,9 @@
   the end, whatever they say, 8 apart at their usual width; that width comes from the widest usual value of each, so the pill never moves while they change. A value
   this computer cannot read is left out; one that stops for a while (a graphics card asleep) says "–". A press opens the
   card with the processor, the graphics and the memory over the last three minutes, the busiest app and the way to
-  Activity; a right-click picks the values, three at most, and a fourth waits until one is off (user, 2026-12-25). They
+  Activity; a right-click picks the values, three at most, and a fourth waits until one is off (user, 2026-12-25). While a
+  game is open the pill shows a set of its own, by default the frame rate after a gamepad and the graphics temperature
+  (the processor's where the graphics have no sensor); the values fade out and the others in, and back when it closes. They
   are read every 4 s, every 10 s on battery, and not at all under a fullscreen window. They stand before the clock in
   the islands bar, in the first place left of Start on the taskbar from two places up, and before the live capsules of
   the macOS bar, which have one capsule less beside them below 1920.

@@ -12,6 +12,9 @@
 #include <string_view>
 #include <vector>
 
+namespace compositors::andromeda {
+  class AndromedaGames;
+}
 class Box;
 class CompositorPlatform;
 class ConfigService;
@@ -24,7 +27,7 @@ class UPowerService;
 struct wl_output;
 
 // The computer's numbers, always in the bar: up to three values the user picks and orders (stats_pick.h). A press opens
-// the card behind them, a right-click picks what shows. The place is as wide as its values usually are, so it stays
+// the card behind them, a right-click picks what shows. While a game is open it shows the values picked for games. The place is as wide as its values usually are, so it stays
 // still while they change. It reads seldom, and not at all under a fullscreen window.
 class StatsWidget : public Widget {
 public:
@@ -33,6 +36,7 @@ public:
 
   struct Options {
     std::vector<std::string> show{"cpu", "memory", "cpu_temperature"};
+    std::vector<std::string> showInGame{"frame_rate", "gpu_temperature"};
   };
 
   struct Services {
@@ -41,6 +45,7 @@ public:
     ConfigService& config;
     CompositorPlatform& platform;
     RenderContext* renderContext = nullptr;
+    compositors::andromeda::AndromedaGames* games = nullptr;
   };
 
   StatsWidget(Form form, Services services, wl_output* output, std::string barPosition, Options options);
@@ -80,6 +85,10 @@ private:
   };
 
   void read();
+  // The other set of values, when a game opens or closes: the old ones fade out and the new ones in.
+  void followGame();
+  void useSet(bool game);
+  [[nodiscard]] bool gameOpen() const;
   // Lays the parts of a value out from the slot's start and returns its width.
   float arrange(Renderer& renderer, Slot& slot, const std::string& text);
   void retain(bool on);
@@ -93,6 +102,10 @@ private:
   Services m_services;
   wl_output* m_output = nullptr;
   std::string m_barPosition;
+  Options m_options;
+  bool m_game = false;    // the set for games shows
+  int m_listener = 0;
+  bool m_watching = false; // the frame rate
   std::vector<stats_pick::Metric> m_metrics;
   std::vector<stats_pick::Metric> m_shown;  // the ones this computer can read
   std::vector<std::string> m_usual;         // of each shown one, its widest usual value
@@ -111,6 +124,7 @@ private:
   float m_height = 0.0F;
   float m_room = 0.0F;     // the bar's width
   float m_washShown = 0.0F;
+  float m_valuesShown = 1.0F;
   bool m_retained = false;
   bool m_paused = false;
   bool m_covered = false;

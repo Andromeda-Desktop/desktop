@@ -5,7 +5,8 @@ const noctalia::bar::WidgetDefinition<StatsWidget::Options>& statsWidgetDefiniti
 
   static const noctalia::bar::WidgetDefinition<Options> definition{
       .type = "stats",
-      .fields = {noctalia::bar::field<&Options::show>({.key = "values"})},
+      .fields = {noctalia::bar::field<&Options::show>({.key = "values"}),
+                 noctalia::bar::field<&Options::showInGame>({.key = "game_values"})},
   };
   return definition;
 }

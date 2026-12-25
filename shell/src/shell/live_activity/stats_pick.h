@@ -18,7 +18,7 @@
 // without names: the symbol before each says what it is and fills up to its level (StatsSymbol). The pill's width comes from the widest usual value of each, so it stays still while the numbers change.
 namespace stats_pick {
 
-  enum class Metric : std::uint8_t { Cpu, Memory, CpuTemperature, Gpu, GpuTemperature, Network };
+  enum class Metric : std::uint8_t { Cpu, Memory, CpuTemperature, Gpu, GpuTemperature, Network, FrameRate };
 
   inline constexpr std::size_t kMost = 3; // more would make a large pill
 
@@ -26,14 +26,19 @@ namespace stats_pick {
     Metric metric;
     std::string_view key;
   };
-  inline constexpr std::array<Name, 6> kNames{{
+  inline constexpr std::array<Name, 7> kNames{{
       {Metric::Cpu, "cpu"},
       {Metric::Memory, "memory"},
       {Metric::CpuTemperature, "cpu_temperature"},
       {Metric::Gpu, "gpu"},
       {Metric::GpuTemperature, "gpu_temperature"},
       {Metric::Network, "network"},
+      {Metric::FrameRate, "frame_rate"},
   }};
+  // Without a game nothing has a frame rate, so it is only offered for the set that shows while one is open.
+  [[nodiscard]] constexpr std::span<const Name> names(bool game) {
+    return std::span<const Name>(kNames).first(game ? kNames.size() : kNames.size() - 1);
+  }
 
   // What this computer reads now; none: it has no such sensor, or the graphics card sleeps.
   struct Reading {
@@ -44,6 +49,7 @@ namespace stats_pick {
     std::optional<double> gpu;
     std::optional<double> gpuTemperature;
     std::optional<double> networkBytesPerSecond; // both ways
+    std::optional<double> frameRate;             // of the open game
   };
 
   [[nodiscard]] inline std::string_view keyOf(Metric metric) {
@@ -72,6 +78,8 @@ namespace stats_pick {
 
   [[nodiscard]] inline std::string percent(double value) { return std::format("{}%", std::lround(std::clamp(value, 0.0, 100.0))); }
   [[nodiscard]] inline std::string degrees(double celsius) { return std::format("{}°", std::lround(celsius)); }
+
+  [[nodiscard]] inline std::string frames(double perSecond) { return std::format("{}fps", std::lround(std::max(0.0, perSecond))); }
 
   // "24G"; under one gigabyte "800M".
   [[nodiscard]] inline std::string memory(std::uint64_t megabytes) {
@@ -103,6 +111,7 @@ namespace stats_pick {
     case Metric::Gpu: return as(reading.gpu, percent);
     case Metric::GpuTemperature: return as(reading.gpuTemperature, degrees);
     case Metric::Network: return as(reading.networkBytesPerSecond, rate);
+    case Metric::FrameRate: return as(reading.frameRate, frames);
     }
     return std::nullopt;
   }
@@ -125,7 +134,8 @@ namespace stats_pick {
       return reading.memoryUsedMb.has_value() && reading.memoryTotalMb > 0
           ? of(static_cast<double>(*reading.memoryUsedMb), 0.0, static_cast<double>(reading.memoryTotalMb))
           : std::nullopt;
-    case Metric::Network: return std::nullopt;
+    case Metric::Network:
+    case Metric::FrameRate: return std::nullopt;
     }
     return std::nullopt;
   }
@@ -159,6 +169,7 @@ namespace stats_pick {
       return std::string(std::max<std::size_t>(2, total.size()) - 1, '8') + "G";
     }
     case Metric::Network: return "888K";
+    case Metric::FrameRate: return "888fps";
     }
     return {};
   }

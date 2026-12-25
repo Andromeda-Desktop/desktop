@@ -7,6 +7,9 @@
 #include <string>
 
 struct Config;
+namespace compositors::andromeda {
+  class AndromedaGames;
+}
 class ConfigService;
 class FileWatcher;
 class CompositorPlatform;
@@ -80,6 +83,7 @@ private:
   EasyEffectsService* m_easyEffects;
   UPowerService* m_upower;
   SystemMonitorService* m_sysmon;
+  compositors::andromeda::AndromedaGames* m_games;
   PowerProfilesService* m_powerProfiles;
   INetworkService* m_network;
   ModemManagerService* m_modem;

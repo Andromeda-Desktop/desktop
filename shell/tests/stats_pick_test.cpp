@@ -18,6 +18,13 @@ int main() {
     TEST_CHECK(keyOf(name.metric) == name.key);
   }
 
+  // A frame rate is only offered for the set that shows with a game.
+  TEST_CHECK(names(true).size() == names(false).size() + 1);
+  TEST_CHECK(std::ranges::none_of(names(false), [](const Name& name) { return name.metric == Metric::FrameRate; }));
+  TEST_CHECK(text(Metric::FrameRate, Reading{.frameRate = 143.6}) == "144fps");
+  TEST_CHECK(split("144fps") == std::pair(std::string("144"), std::string("fps")));
+  TEST_CHECK(!level(Metric::FrameRate, Reading{.frameRate = 143.6}).has_value());
+
   const Reading reading{
       .cpu = 12.4,
       .memoryUsedMb = 24 * 1024 + 300,
