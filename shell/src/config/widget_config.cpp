@@ -211,6 +211,13 @@ namespace noctalia::config {
     seed("spacer", std::move(spacer));
   }
 
+  void seedTaskbarPins(Config& config) {
+    const auto taskbar = config.widgets.find("windows_taskbar");
+    if (taskbar != config.widgets.end() && !taskbar->second.hasSetting("pinned")) {
+      taskbar->second.settings["pinned"] = config.dock.pinned;
+    }
+  }
+
   WidgetConfig
   readBarWidgetConfig(std::string_view widgetName, const toml::table& entryTable, const Config& baseConfig) {
     const std::string name(widgetName);
