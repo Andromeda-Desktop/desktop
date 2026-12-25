@@ -2572,17 +2572,21 @@ namespace andromeda {
     }
   }
 
+  // A page flip, an idle frame or the retry after a failed commit brings the next frame event by itself.
+  bool Output::tickDue() const {
+    return m_output->enabled
+        && !m_output->frame_pending
+        && m_output->idle_frame == nullptr
+        && !m_frameRetryArmed
+        && outputFrameAllowed(m_server->stopping(), m_server->session());
+  }
+
   void Output::requestTick() {
     if (m_frameState != FrameState::Idle) {
       m_tickWanted = true;
       return;
     }
-    // A page flip or an idle frame brings the next frame event by itself.
-    if (!m_output->enabled
-        || m_output->frame_pending
-        || m_output->idle_frame != nullptr
-        || m_tickArmed
-        || !outputFrameAllowed(m_server->stopping(), m_server->session())) {
+    if (m_tickArmed || !tickDue()) {
       return;
     }
     timespec now{};
@@ -2618,7 +2622,7 @@ namespace andromeda {
     self->m_tickArmed = false;
     if (self->m_frameState != FrameState::Idle) {
       self->m_tickWanted = true;
-    } else if (!self->m_output->frame_pending) {
+    } else if (self->tickDue()) {
       wlr_output_send_frame(self->m_output);
     }
     return 0;
@@ -3977,15 +3981,18 @@ namespace andromeda {
     if (!self->m_output->enabled || !outputFrameAllowed(self->m_server->stopping(), self->m_server->session())) {
       return 0;
     }
-    // The allocation blocks every output, so all of them have to be still, with no frame on its way.
+    // The allocation blocks every output, so all of them have to be still, with no frame or tick on its way.
     const auto quietSince = std::chrono::steady_clock::now() - kFadeBufferQuiet;
     const bool busy = self->m_server->configuredWorkPending()
         || fx_renderer_work_pending(self->m_server->renderer())
         || std::ranges::any_of(self->m_server->outputs(), [&](const auto& output) {
-             return output->m_lastCommit > quietSince || !output->renderIdle()
-                 || (output->m_output->enabled && output->m_sceneOutput != nullptr
-                     && wlr_scene_output_needs_frame(output->m_sceneOutput));
-           });
+                        return output->m_lastCommit > quietSince
+                            || !output->renderIdle()
+                            || output->m_tickArmed
+                            || (output->m_output->enabled
+                                && output->m_sceneOutput != nullptr
+                                && wlr_scene_output_needs_frame(output->m_sceneOutput));
+                      });
     if (!busy) {
       const bool prepared = fx_renderer_prepare_fade_buffer(self->m_output);
       // Counts as a commit, failed or not: another output whose timer is due now waits its turn.
