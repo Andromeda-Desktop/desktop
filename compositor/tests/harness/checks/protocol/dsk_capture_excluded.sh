@@ -207,6 +207,9 @@ still_pixels() {
   await_lines "$dir/log" 'still 1 done' 1 > /dev/null
   "$ANDROMEDA_PIXEL_PROBE" "$dir/frame-HEADLESS-1.png" count "$BLUE" 'r > 0.5 && g < 0.3 && b < 0.3' "$WHITE" \
     "$OUTPUT_REGION"
+  # The compositor holds one still at a time: this one has to be gone before the next.
+  printf 'destroy\n' >&"$still_fd"
+  await_lines "$dir/log" released 1 > /dev/null
   kill "$client"
   wait "$client" 2> /dev/null || true
   exec {still_fd}>&-
