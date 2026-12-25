@@ -3550,6 +3550,7 @@
       "more": "More",
       "order": "Order",
       "picture": "Picture",
+      "pictures-day": "Pictures for the day",
       "show": "Show the wallpaper",
       "widgets": "Widgets on the desktop"
     },
@@ -4065,7 +4066,8 @@
         },
         "order": {
           "alphabetical": "Alphabetical",
-          "random": "Random"
+          "random": "Random",
+          "time-of-day": "Time of Day"
         },
         "transition": {
           "diamond": "Diamond",
@@ -5696,13 +5698,26 @@
           "description": "The wallpaper changes on a timer",
           "label": "Change Automatically"
         },
+        "automation-day": {
+          "label": "Day"
+        },
+        "automation-evening": {
+          "label": "Evening"
+        },
         "automation-interval": {
           "label": "Change Every"
         },
+        "automation-morning": {
+          "label": "Morning"
+        },
+        "automation-night": {
+          "label": "Night"
+        },
         "automation-order": {
-          "description": "Pick wallpapers randomly or alphabetically",
+          "description": "Pick wallpapers randomly, alphabetically or by the time of day",
           "label": "Order"
         },
+        "automation-part-placeholder": "The nearest part's picture",
         "directory": {
           "description": "Where your wallpapers are. Empty: your Pictures folder",
           "label": "Wallpaper Folder"
@@ -8013,6 +8028,26 @@
       "fetch-failed": "Weather fetch failed",
       "parse-weather": "Could not parse weather response"
     }
+  },
+  "window-menu": {
+    "minimize": "Minimize",
+    "maximize": "Maximize",
+    "restore": "Restore size",
+    "full-screen": "Full screen",
+    "leave-full-screen": "Leave full screen",
+    "keep-on-top": "Keep on top",
+    "move-to": "Move to workspace",
+    "workspace": "Workspace {index}",
+    "workspace-on": "{workspace} on {display}",
+    "always-for": "Always for {app}",
+    "always": {
+      "workspace": "Open on {workspace}",
+      "size": "Open at this size",
+      "place": "Open in this place",
+      "float": "Float",
+      "on-top": "Stay on top"
+    },
+    "close": "Close"
   },
   "window-switcher": {
     "count": "{count} window",

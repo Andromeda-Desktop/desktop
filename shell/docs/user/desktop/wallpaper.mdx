@@ -30,7 +30,11 @@ path = "/home/user/Wallpapers/default.png"
 [wallpaper.automation]
 enabled                      = false
 interval_seconds             = 1800
-order                        = "random" # random | alphabetical
+order                        = "random" # random | alphabetical | time-of-day
+morning                      = ""       # time-of-day: a picture for each part of the day
+day                          = ""
+evening                      = ""
+night                        = ""
 
 # Per-monitor overrides - same match rules as bar monitor overrides
 # Only active when per_monitor_directories = true
@@ -84,6 +88,21 @@ By default, the first wallpaper on each output appears immediately with no trans
 When automation is enabled, Andromeda picks one image from the resolved browse folder at shell startup, then keeps picking on the configured interval and applies it to all connected outputs in sync. `order = "random"` chooses a random image each cycle. `order = "alphabetical"` sorts paths case-insensitively and advances to the next image each cycle (wrapping at the end).
 
 Rotation also holds while the lock screen is up.
+
+### Time of day
+
+With `order = "time-of-day"` the wallpaper follows the day instead of a timer. Choose a picture for each part:
+
+| Part | From | Until |
+| ---- | ---- | ----- |
+| `morning` | half an hour before sunrise | two hours after sunrise |
+| `day` | two hours after sunrise | an hour and a half before sunset |
+| `evening` | an hour and a half before sunset | three quarters of an hour after sunset |
+| `night` | three quarters of an hour after sunset | half an hour before sunrise |
+
+Sunrise and sunset come from the same place and times as the night light ([Location](/noctalia/services/location/)), and are 6:00 and 18:00 while neither is known. All four are optional: a part without a picture shows the nearest one that has one, so a picture for `day` and one for `night` are enough. Every display shows the same picture, and `interval_seconds` and the folders are not used.
+
+A wallpaper you pick by hand stays until the next part of the day begins.
 
 ## Favorites
 

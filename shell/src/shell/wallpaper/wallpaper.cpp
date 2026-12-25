@@ -475,6 +475,9 @@ void Wallpaper::reload() {
     resetAutomationState();
   }
   m_wallpaperEnabled = true;
+  if (wallpaperConfig.automation != m_lastWallpaperConfig.automation) {
+    m_shownPart.reset(); // the pictures of the day may be others now
+  }
   m_lastWallpaperConfig = wallpaperConfig;
 
   // Wallpaper remains (or becomes) enabled, sync instances without teardown
@@ -613,6 +616,10 @@ std::optional<std::chrono::system_clock::time_point> Wallpaper::nextAutomationDe
   }
 
   using namespace std::chrono;
+  if (automation.order == WallpaperAutomationConfig::Order::TimeOfDay) {
+    const wallpaper::DayTime now = dayTime();
+    return now.part == m_shownPart ? system_clock::now() + minutes{now.minutesLeft} : system_clock::now();
+  }
   // No switch yet: runAutomation() rotates on the very next tick.
   if (m_lastAutomationSwitchSecond < 0) {
     return system_clock::now();
@@ -900,6 +907,36 @@ void Wallpaper::setOutputExternallyManaged(const std::string& connector, bool ma
 void Wallpaper::resetAutomationState() {
   m_lastAutomationSecondStamp = -1;
   m_lastAutomationSwitchSecond = -1;
+  m_shownPart.reset();
+}
+
+wallpaper::DayTime Wallpaper::dayTime() const {
+  const std::time_t now = std::time(nullptr);
+  std::tm local{};
+  ::localtime_r(&now, &local);
+  const auto sun = m_sunTimes ? m_sunTimes() : std::nullopt;
+  constexpr day_night_schedule::SunTimes kNoPlace{.sunrise = 6 * 60, .sunset = 18 * 60};
+  return wallpaper::dayTime(local.tm_hour * 60 + local.tm_min, sun.value_or(kNoPlace));
+}
+
+void Wallpaper::followDay() {
+  const wallpaper::DayPart part = dayTime().part;
+  if (part == m_shownPart) {
+    return;
+  }
+  m_shownPart = part;
+  const auto& pictures = m_config->config().wallpaper.automation;
+  const std::string picture = wallpaper::dayPicture(pictures, part, [](const std::string& path) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(path, ec);
+  });
+  // Where it is shown already nothing is applied: a favorite would set its theme again at every login.
+  const auto elsewhere = [&](const auto& inst) { return m_config->getWallpaperPath(inst->connectorName) != picture; };
+  if (!picture.empty()
+      && (m_config->getDefaultWallpaperPath() != picture || std::ranges::any_of(m_instances, elsewhere))) {
+    kLog.info("this part of the day → {}", picture);
+    applyResolvedWallpaper(std::nullopt, picture);
+  }
 }
 
 void Wallpaper::setAutomationGate(std::function<bool()> gate) { m_automationGate = std::move(gate); }
@@ -932,6 +969,14 @@ void Wallpaper::applyStartupAutomation(std::int64_t secondStamp) {
   const auto& wallpaper = m_config->config().wallpaper;
   const auto& automation = wallpaper.automation;
   if (!automation.enabled || m_wayland == nullptr || !automationAllowed()) {
+    return;
+  }
+
+  if (automation.order == WallpaperAutomationConfig::Order::TimeOfDay) {
+    const auto ready = [](const WaylandOutput& output) { return output.done && !output.connectorName.empty(); };
+    if (std::ranges::any_of(m_wayland->outputs(), ready)) {
+      followDay();
+    }
     return;
   }
 
@@ -1031,6 +1076,10 @@ void Wallpaper::runAutomation(std::int64_t secondStamp) {
   const auto& wallpaper = m_config->config().wallpaper;
   const auto& automation = wallpaper.automation;
   if (!automation.enabled || m_instances.empty() || !automationAllowed()) {
+    return;
+  }
+  if (automation.order == WallpaperAutomationConfig::Order::TimeOfDay) {
+    followDay();
     return;
   }
 

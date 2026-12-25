@@ -23,6 +23,7 @@ void SettingsWindow::addWallpaperContent(const std::function<settings::SettingsC
           .thumbnails = m_thumbnails,
           .scanner = m_wallpaperScanner,
           .display = m_wallpaperDisplay,
+          .dayPart = m_wallpaperDayPart,
           .replaced = m_replacedWallpapers,
           .lightMode = m_themeService != nullptr && m_themeService->isLightMode(),
           .requestFrame =
