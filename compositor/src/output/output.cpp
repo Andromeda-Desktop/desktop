@@ -3495,7 +3495,10 @@ namespace andromeda {
       }
       // Before the render, so clients draw their next frame while we composite (1-3 ms more per period). No client
       // request runs until this handler returns, so the call at the bottom then finds no new callbacks.
-      wlr_scene_output_send_frame_done(m_sceneOutput, &now);
+      {
+        const FrameLimit::SkipHeld skipHeld;
+        wlr_scene_output_send_frame_done(m_sceneOutput, &now);
+      }
       bool& built = frame.built;
       {
         ANDROMEDA_ZONE("Output::buildState");
@@ -3790,8 +3793,12 @@ namespace andromeda {
 
     pollBackdrops();
 
-    // Unconditional: see comment above. Never gate this on commit success.
-    wlr_scene_output_send_frame_done(m_sceneOutput, &now);
+    // Unconditional: see comment above. Never gate this on commit success. A game with a frame limit gets its callback
+    // from the limit's own timer.
+    {
+      const FrameLimit::SkipHeld skipHeld;
+      wlr_scene_output_send_frame_done(m_sceneOutput, &now);
+    }
     if (m_workspaceGroup != nullptr) {
       m_workspaceGroup->sendSlideFrameDone(&now);
     }

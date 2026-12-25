@@ -2,10 +2,11 @@
 // Usage: game-client FPS SECONDS
 //   FPS  0 follows frame callbacks (V-Sync); otherwise that many frames per second, never waiting for the display
 //        (a mailbox swapchain)
+// Without /dev/udmabuf or linux-dmabuf it draws into shared memory, which no display scans out.
 // Prints "mapped", then after SECONDS one line of what the display showed, from wp_presentation:
 //   shown=N dropped=N age_mean=MS age_p95=MS age_max=MS
 // age is the time from the start of a frame, when a game reads its input, to the vblank that shows it. The first
-// second is left out. Exits 77 where /dev/udmabuf, linux-dmabuf or wp_presentation is missing.
+// second is left out. Exits 77 where wp_presentation is missing.
 #include "linux-dmabuf-v1-client-protocol.h"
 #include "presentation-time-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
@@ -47,6 +48,7 @@ namespace {
 
   struct State {
     wl_compositor* compositor = nullptr;
+    wl_shm* shm = nullptr;
     xdg_wm_base* wmBase = nullptr;
     zwp_linux_dmabuf_v1* dmabuf = nullptr;
     wp_presentation* presentation = nullptr;
@@ -69,6 +71,8 @@ namespace {
     const std::string_view advertised = interface;
     if (advertised == wl_compositor_interface.name) {
       state->compositor = static_cast<wl_compositor*>(wl_registry_bind(registry, name, &wl_compositor_interface, 4));
+    } else if (advertised == wl_shm_interface.name) {
+      state->shm = static_cast<wl_shm*>(wl_registry_bind(registry, name, &wl_shm_interface, 1));
     } else if (advertised == xdg_wm_base_interface.name) {
       state->wmBase = static_cast<xdg_wm_base*>(wl_registry_bind(registry, name, &xdg_wm_base_interface, 1));
     } else if (advertised == zwp_linux_dmabuf_v1_interface.name && version >= 3) {
@@ -152,6 +156,14 @@ namespace {
       return false;
     }
     buffer.pixels = static_cast<uint32_t*>(mapped);
+    if (udmabuf < 0 || state.dmabuf == nullptr) {
+      wl_shm_pool* pool = wl_shm_create_pool(state.shm, memory, static_cast<int32_t>(size));
+      buffer.handle = wl_shm_pool_create_buffer(pool, 0, state.width, state.height, static_cast<int32_t>(stride), WL_SHM_FORMAT_XRGB8888);
+      wl_shm_pool_destroy(pool);
+      close(memory);
+      wl_buffer_add_listener(buffer.handle, &kBuffer, &buffer);
+      return true;
+    }
     udmabuf_create create{.memfd = static_cast<uint32_t>(memory), .flags = UDMABUF_FLAGS_CLOEXEC, .offset = 0, .size = size};
     const int fd = ioctl(udmabuf, UDMABUF_CREATE, &create);
     close(memory);
@@ -212,8 +224,8 @@ int main(int argc, char** argv) {
   wl_registry* registry = wl_display_get_registry(display);
   wl_registry_add_listener(registry, &kRegistry, &state);
   wl_display_roundtrip(display);
-  if (udmabuf < 0 || state.dmabuf == nullptr || state.presentation == nullptr) {
-    std::println(stderr, "skip: no udmabuf, linux-dmabuf or wp_presentation");
+  if (state.shm == nullptr || state.presentation == nullptr) {
+    std::println(stderr, "skip: no wp_presentation");
     return 77;
   }
   xdg_wm_base_add_listener(state.wmBase, &kWmBase, &state);
@@ -226,10 +238,15 @@ int main(int argc, char** argv) {
   xdg_toplevel_set_app_id(toplevel, "game-client");
   xdg_toplevel_set_fullscreen(toplevel, nullptr);
   wl_surface_commit(surface);
-  while (!state.configured || state.width == 0) {
+  while (!state.configured) {
     if (wl_display_dispatch(display) < 0) {
       return 1;
     }
+  }
+  // A compositor without a display yet leaves the size to the window.
+  if (state.width == 0 || state.height == 0) {
+    state.width = 1280;
+    state.height = 720;
   }
 
   std::array<Buffer, 4> buffers;

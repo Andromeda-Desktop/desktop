@@ -314,6 +314,17 @@ namespace andromeda {
       return "unknown";
     }
 
+    void printFrameRates(const nlohmann::json& ok) {
+      for (const auto& game : ok) {
+        const double limit = game.value("frame_limit", 0.0);
+        std::println(
+            "{}: {} fps, 1% low {}{}", game.value("title", ""), game.value("frame_rate", 0.0),
+            game.at("frame_rate_low").is_null() ? "-" : std::format("{}", game.at("frame_rate_low").get<double>()),
+            limit > 0.0 ? std::format(", limit {}", limit) : ""
+        );
+      }
+    }
+
     // One human row per window entry; `focused-window` prints the same row for its reply.
     void printWindowRow(const nlohmann::json& entry) {
       const std::string appId = entry.value("app_id", "");
@@ -889,6 +900,7 @@ namespace andromeda {
       entry["xdg_tag"] = view.xdgTag().value_or("");
       entry["content_type"] = contentTypeName(view.contentType());
       entry["game"] = view.game();
+      entry["frame_limit"] = view.frameLimit();
       entry["icon_name"] = view.iconName();
       const wlr_xdg_dialog_v1* dialog =
           view.toplevel() != nullptr ? wlr_xdg_dialog_v1_try_from_wlr_xdg_toplevel(view.toplevel()) : nullptr;
@@ -1035,6 +1047,27 @@ namespace andromeda {
 
   // The view the window actions target. The qualified call keeps the shared
   // focus policy distinct from this command's own name.
+  // Apart from `windows`, whose snapshot goes to every subscriber when something in it changes.
+  nlohmann::json IpcCommands::frameRates(Server& server, std::string_view /*arg*/) {
+    const auto rounded = [](double rate) { return std::round(rate * 10.0) / 10.0; };
+    nlohmann::json games = nlohmann::json::array();
+    for (const auto& view : server.views()) {
+      const std::optional<FrameTimes::Rates> rates = view->mapped() ? view->frameRates() : std::nullopt;
+      if (!rates) {
+        continue;
+      }
+      games.push_back({
+          {"id", view->extForeignIdentifier() != nullptr ? view->extForeignIdentifier() : ""},
+          {"app_id", view->appId() != nullptr ? view->appId() : ""},
+          {"title", view->title() != nullptr ? view->title() : ""},
+          {"frame_rate", rounded(rates->now)},
+          {"frame_rate_low", rates->onePercent ? nlohmann::json(rounded(*rates->onePercent)) : nlohmann::json()},
+          {"frame_limit", view->frameLimit()},
+      });
+    }
+    return nlohmann::json{{"ok", std::move(games)}};
+  }
+
   nlohmann::json IpcCommands::focusedWindow(Server& server, std::string_view /*arg*/) {
     View* view = andromeda::focusedWindow(server);
     if (view == nullptr) {
@@ -2194,6 +2227,8 @@ namespace andromeda {
        &printWindows},
       {"focused-window", "", "print the focused window (app id and title)", IpcCommandGroup::Inspect, false,
        &IpcCommands::focusedWindow, &printWindowRow},
+      {"frame-rates", "", "show how fast games draw, and their frame limits", IpcCommandGroup::Inspect, false,
+       &IpcCommands::frameRates, &printFrameRates},
       {"workspaces", "", "list workspaces and their layouts", IpcCommandGroup::Inspect, false, &IpcCommands::workspaces,
        &printWorkspaces},
       {"submap", "", "show the active keybind submap", IpcCommandGroup::Inspect, false, &IpcCommands::submap,

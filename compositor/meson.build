@@ -1179,6 +1179,7 @@ core_sources = files(
   'src/view/view_chrome.cpp',
   'src/view/view_floating.cpp',
   'src/view/view_snap.cpp',
+  'src/view/frame_limit.cpp',
   'src/view/view_lifecycle.cpp',
   'src/view/view_rules.cpp',
   'src/view/view_state.cpp',

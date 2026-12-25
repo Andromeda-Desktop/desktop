@@ -1,6 +1,7 @@
 // [[scratchpad]], [[window_rule]], [[layer_rule]], and [[security_context_rule]].
 
 #include "config/fields.h"
+#include "config/frame_limits.h"
 #include "config/keybind_parse.h"
 #include "config/store.h"
 
@@ -234,6 +235,7 @@ namespace andromeda {
           boolean("background_render", &W::backgroundRender),
           boolean("tearing", &W::allowTearing),
           boolean("game", &W::game),
+          real("frame_limit", 0.0, kMostFrameLimit, &W::frameLimit),
           boolean("blur", &W::blur),
           boolean("blur_popups", &W::blurPopups),
           boolean("blur_optimized", &W::blurOptimized),

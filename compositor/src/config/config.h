@@ -525,6 +525,8 @@ namespace andromeda {
     std::optional<bool> allowTearing;
     // Whether the window is a game. Omitted lets the compositor decide (view/game_identity.h).
     std::optional<bool> game;
+    // Frames a second the window may draw at most. 0: no limit.
+    std::optional<double> frameLimit;
     std::optional<HdrMode> hdr;
     std::optional<double> opacity; // 0.0-1.0
     // Blend the window everywhere and cull nothing below it, for a client that declares translucent pixels opaque.
@@ -596,6 +598,7 @@ namespace andromeda {
           && vrr == other.vrr
           && allowTearing == other.allowTearing
           && game == other.game
+          && frameLimit == other.frameLimit
           && hdr == other.hdr
           && opacity == other.opacity
           && ignoreOpaqueRegion == other.ignoreOpaqueRegion
@@ -649,6 +652,7 @@ namespace andromeda {
     std::optional<VrrMode> vrr;
     std::optional<bool> allowTearing;
     std::optional<bool> game;
+    std::optional<double> frameLimit;
     std::optional<HdrMode> hdr;
     std::optional<double> opacity;
     std::optional<bool> ignoreOpaqueRegion;
