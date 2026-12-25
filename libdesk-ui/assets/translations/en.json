@@ -1078,6 +1078,7 @@
       "caffeine": "Caffeine",
       "vpn": "VPN",
       "lid-keep-awake": "Lid keep awake",
+      "rotation-lock": "Rotation lock",
       "clipboard": "Clipboard",
       "dark-mode": {
         "auto": "Auto Mode",
@@ -2436,6 +2437,10 @@
     "caffeine": {
       "off": "Caffeine Off",
       "on": "Caffeine On"
+    },
+    "rotation-lock": {
+      "off": "Rotation Lock Off",
+      "on": "Rotation Lock On"
     },
     "dnd": {
       "off": "DND Off",
