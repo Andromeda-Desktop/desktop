@@ -1702,6 +1702,13 @@ if build_tests
   )
   test('recording_timeline', recording_timeline_test_exe)
 
+  gif_writer_test_exe = executable('gif_writer_test',
+    sources: files('tests/gif_writer_test.cpp', 'src/capture/gif_writer.cpp'),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false'],
+  )
+  test('gif_writer', gif_writer_test_exe)
+
   png_encoder_test_exe = executable('png_encoder_test',
     sources: files('tests/png_encoder_test.cpp'),
     dependencies: desk_ui_dep,
