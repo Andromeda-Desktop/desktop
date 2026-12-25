@@ -162,7 +162,7 @@ namespace noctalia::config {
 
     WidgetConfig controlCenterButton;
     controlCenterButton.type = "control-center";
-    controlCenterButton.settings["glyph"] = std::string("adjustments-horizontal");
+    controlCenterButton.settings["glyph"] = std::string(kControlCenterGlyph);
     seed("control_center_button", std::move(controlCenterButton));
 
     WidgetConfig macosApp;

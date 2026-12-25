@@ -74,6 +74,12 @@ with_noctalia '
   sleep 1
   grim "$OUT/update.png"
   primary; wait_page done
+  # The tip names what opens Control Center: its icon, not the clock, which opens the calendar.
+  tip() {
+    grim "$OUT/done.png" && magick "$OUT/done.png" -colorspace Gray -resize 300% "$OUT/done-ocr.png" &&
+      tesseract "$OUT/done-ocr.png" - --psm 11 2> /dev/null | grep -qi "icon in the bar"
+  }
+  poll_for 10 tip || fail "the last page does not say how to open Control Center"
   ! find "$HOME" -name .setup-complete | grep -q . || fail "marker written before Done"
   primary
   WAIT_S=5 wait_for "Done did not finish the wizard" grep -q "setup complete" "$OUT/noctalia.log"
