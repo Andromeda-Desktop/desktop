@@ -76,6 +76,7 @@ UpNextPanel::UpNextPanel(float scale, float width, const std::vector<std::string
   strip->clearFill();
   strip->clearBorder();
   strip->setPosition(0.0F, inset + button + Tokens::spaceP8 * s);
+  strip->content()->setDirection(FlexDirection::Horizontal);
   strip->content()->setGap(inset);
   // A mouse has no sideways wheel: its wheel moves the strip too.
   strip->setAxisFilter([this](const InputArea::PointerData& data) {
