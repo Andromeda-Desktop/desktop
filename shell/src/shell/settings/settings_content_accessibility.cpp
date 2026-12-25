@@ -31,12 +31,12 @@ namespace settings {
 
     // A group's rows in their order.
     struct Place {
-      std::string_view key;           // after kInput where it starts with a dot
-      std::string_view label = {};    // the page's own word, else the row's title
-      std::string_view needs = {};    // the switch without which it has nothing to change
-      bool plain = false;             // the label alone says what it does
-      std::string_view amount = {};   // on, this row stands in the same piece: how long, how fast, how large
-      std::string_view low = {};      // what the ends of that amount mean
+      std::string_view key;         // after kInput where it starts with a dot
+      std::string_view label = {};  // the page's own word, else the row's title
+      std::string_view needs = {};  // the switch without which it has nothing to change
+      bool plain = false;           // the label alone says what it does
+      std::string_view amount = {}; // on, this row stands in the same piece: how long, how fast, how large
+      std::string_view low = {};    // what the ends of that amount mean
       std::string_view high = {};
       double most = 0.0; // shortens its range
     };
@@ -92,11 +92,9 @@ namespace settings {
       return toggle != nullptr && toggle->checked;
     }
 
-    // The name with its control, and under it what the setting does, since these names say little by themselves. Once it
-    // is on, its `amount` takes the place of those words.
-    void addRow(
-        Flex& group, const RowPieces& page, const SettingEntry& row, const Place& place = {}
-    ) {
+    // The name with its control, and under it what the setting does, since these names say little by themselves. Once
+    // it is on, its `amount` takes the place of those words.
+    void addRow(Flex& group, const RowPieces& page, const SettingEntry& row, const Place& place = {}) {
       std::string title = place.label.empty() ? row.title : text(place.label);
       const SettingEntry* amount = place.amount.empty() ? nullptr : page.row(fullKey(place.amount));
       const float scale = page.scale();
