@@ -54,5 +54,17 @@ int main() {
   // A picture that was moved away is as one not set.
   gone = "night";
   TEST_CHECK(picture(DayPart::Night) == "evening");
+
+  // What was shown before a login counts until that part ends, and while its picture is the same. So a wallpaper picked
+  // by hand since is left alone.
+  const std::string kept = wallpaper::keepShown(DayPart::Evening, 5000, "/home/me/two words.jpg");
+  TEST_CHECK(wallpaper::wasShown(kept, DayPart::Evening, 4999, "/home/me/two words.jpg"));
+  TEST_CHECK(!wallpaper::wasShown(kept, DayPart::Evening, 5000, "/home/me/two words.jpg")); // the next evening
+  TEST_CHECK(!wallpaper::wasShown(kept, DayPart::Night, 4999, "/home/me/two words.jpg"));
+  TEST_CHECK(!wallpaper::wasShown(kept, DayPart::Evening, 4999, "/home/me/other.jpg"));
+  TEST_CHECK(wallpaper::wasShown(wallpaper::keepShown(DayPart::Day, 9, ""), DayPart::Day, 8, ""));
+  for (const char* broken : {"", "2", "2 ", "2 5000", "2 soon /home/me/two words.jpg", " 5000 /home/me/two words.jpg"}) {
+    TEST_CHECK(!wallpaper::wasShown(broken, DayPart::Evening, 1, "/home/me/two words.jpg"));
+  }
   return 0;
 }

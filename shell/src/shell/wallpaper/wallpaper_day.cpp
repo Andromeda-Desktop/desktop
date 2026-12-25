@@ -4,6 +4,9 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
+#include <format>
+#include <system_error>
 
 namespace wallpaper {
 
@@ -49,6 +52,22 @@ namespace wallpaper {
                                                  : Order{&night, &evening, &day, &morning};
     const auto found = std::ranges::find_if(order, [&](const auto* path) { return !path->empty() && usable(*path); });
     return found == order.end() ? std::string() : **found;
+  }
+
+  std::string keepShown(DayPart part, std::int64_t until, std::string_view picture) {
+    return std::format("{} {} {}", static_cast<int>(part), until, picture);
+  }
+
+  bool wasShown(std::string_view kept, DayPart part, std::int64_t now, std::string_view picture) {
+    const std::size_t first = kept.find(' ');
+    const std::size_t second = first == std::string_view::npos ? first : kept.find(' ', first + 1);
+    if (second == std::string_view::npos || kept.substr(0, first) != std::to_string(static_cast<int>(part))) {
+      return false;
+    }
+    std::int64_t until = 0;
+    const char* end = kept.data() + second;
+    const auto parsed = std::from_chars(kept.data() + first + 1, end, until);
+    return parsed.ec == std::errc{} && parsed.ptr == end && now < until && kept.substr(second + 1) == picture;
   }
 
 } // namespace wallpaper
