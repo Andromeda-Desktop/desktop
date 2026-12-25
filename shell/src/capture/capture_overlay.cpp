@@ -217,7 +217,9 @@ namespace capture {
     // Of the held picture, or of the output's mode when there is none.
     HeldView::Screen held;
 
+    // One stretched pixel while it is plain; it gets its memory with the first selection, or once the bar is on screen.
     std::unique_ptr<LayerSurface> picture;
+    bool pictureDue = false;
     // The sizes, the loupe and the hint. It gets its memory once the picture and the bar are on screen.
     std::unique_ptr<LayerSurface> hud;
     bool hudDue = false;
@@ -338,12 +340,44 @@ namespace capture {
       announceText();
     }
     refresh();
+    bool waits = false;
     for (auto& screen : m_screens) {
-      screen->picture->holdRender(false);
+      if (!screen->pictureDue && plain() && screen->picture->showPlain(rgbaHex(Tokens::componentCaptureDim))) {
+        waits = true;
+      } else {
+        givePicture(*screen);
+      }
     }
-    if (Screen* screen = barScreen(); screen != nullptr && screen->barStrip != nullptr) {
-      screen->barStrip->holdRender(false);
+    Screen* withBar = barScreen();
+    if (withBar != nullptr && withBar->barStrip != nullptr) {
+      if (waits) {
+        withBar->barStrip->callOnNextPresent([this] { givePictures(); });
+      }
+      withBar->barStrip->holdRender(false);
+    } else if (waits) {
+      givePictures();
     }
+  }
+
+  bool CaptureOverlay::plain() const noexcept {
+    return !m_view.live && m_state.mode != Mode::Text
+        && std::holds_alternative<capture_selection::Nothing>(m_state.selection);
+  }
+
+  void CaptureOverlay::givePicture(Screen& screen) {
+    if (!std::exchange(screen.pictureDue, true)) {
+      screen.picture->setRenderContext(&m_renderContext);
+      screen.picture->requestLayout();
+    }
+    screen.picture->holdRender(false);
+  }
+
+  void CaptureOverlay::givePictures() {
+    DeferredCall::callLaterIfAlive(m_alive, [this] {
+      for (auto& screen : m_screens) {
+        givePicture(*screen);
+      }
+    });
   }
 
   // A screen's worth of memory takes its time, and nothing on the hud is needed before the first drag.
@@ -460,7 +494,10 @@ namespace capture {
     // Every picture surface before the first of the others: a still stacks the overlays in the order they were added.
     for (auto& screen : m_screens) {
       screen->picture = open(*screen, LayerShellKeyboard::Exclusive, screen->pictureAnimations, 0);
-      screen->picture->setRenderContext(&m_renderContext);
+      screen->pictureDue = m_shown || !plain();
+      if (screen->pictureDue) {
+        screen->picture->setRenderContext(&m_renderContext);
+      }
       screen->picture->holdRender(!m_shown);
       screen->picture->setPrepareFrameCallback([this, raw = screen.get()](bool, bool) { preparePicture(*raw); });
       screen->picture->callOnNextPresent([this, raw = screen.get()] { giveHud(*raw); });
@@ -513,7 +550,9 @@ namespace capture {
   void CaptureOverlay::takeMemory() {
     wl_display_flush(m_wayland.display());
     for (const auto& screen : m_screens) {
-      (void)m_renderContext.makeCurrent(screen->picture->renderTarget());
+      if (screen->pictureDue) {
+        (void)m_renderContext.makeCurrent(screen->picture->renderTarget());
+      }
       if (screen->barStrip != nullptr && screen->name == m_barOutput) {
         (void)m_renderContext.makeCurrent(screen->barStrip->renderTarget());
       }
@@ -653,6 +692,9 @@ namespace capture {
     for (auto& screen : m_screens) {
       if (screen->picture == nullptr) {
         continue;
+      }
+      if (m_shown && !screen->pictureDue && !plain()) {
+        givePicture(*screen);
       }
       updatePicture(*screen);
       // These lay text out, so they follow in their next prepare; one that changes nothing draws nothing.
@@ -1056,7 +1098,7 @@ namespace capture {
   void CaptureOverlay::preparePicture(Screen& screen) {
     const auto width = static_cast<float>(screen.picture->width());
     const auto height = static_cast<float>(screen.picture->height());
-    if (width <= 0.0F || height <= 0.0F) {
+    if (!screen.pictureDue || width <= 0.0F || height <= 0.0F) {
       return;
     }
     if (screen.pictureRoot != nullptr && screen.pictureRoot->width() == width && screen.pictureRoot->height() == height) {

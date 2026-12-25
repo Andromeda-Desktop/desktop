@@ -118,7 +118,7 @@ namespace capture {
   class OverlayPort {
   public:
     virtual ~OverlayPort() = default;
-    // A still will be asked for: gets everything ready that needs no picture, unseen until show() or close().
+    // The still was asked for: gets everything ready that needs no picture, unseen until show() or close().
     virtual void prepare(capture_session::SessionId session, capture_session::PickMode mode) = 0;
     // Answers with CaptureSession::selected() or cancelled().
     virtual void show(capture_session::SessionId session, HeldStill& still) = 0;

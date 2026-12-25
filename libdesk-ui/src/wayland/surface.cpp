@@ -4,6 +4,7 @@
 #include "core/ui_phase.h"
 #include "ext-background-effect-v1-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
+#include "single-pixel-buffer-v1-client-protocol.h"
 #include "ui/style.h"
 #include "viewporter-client-protocol.h"
 #include "wayland/dsk_surface_client.h"
@@ -278,6 +279,29 @@ void WaylandSurface::applyNativeScale() {
   }
 
   wl_surface_set_buffer_scale(m_surface, std::max(1, bufferScale()));
+}
+
+bool WaylandSurface::showPlain(const Color& color) {
+  auto* manager = m_connection.singlePixelBuffers();
+  if (m_surface == nullptr || manager == nullptr || !configured() || !scalesByViewport()) {
+    return false;
+  }
+  const auto premultiplied = [&color](float channel) {
+    constexpr double kFull = std::numeric_limits<std::uint32_t>::max();
+    return static_cast<std::uint32_t>(std::clamp(static_cast<double>(channel) * color.a, 0.0, 1.0) * kFull);
+  };
+  wl_buffer* buffer = wp_single_pixel_buffer_manager_v1_create_u32_rgba_buffer(
+      manager, premultiplied(color.r), premultiplied(color.g), premultiplied(color.b), premultiplied(1.0F)
+  );
+  static constexpr wl_buffer_listener kListener{
+      .release = [](void* /*data*/, wl_buffer* released) { wl_buffer_destroy(released); },
+  };
+  wl_buffer_add_listener(buffer, &kListener, nullptr);
+  applyNativeScale();
+  wl_surface_attach(m_surface, buffer, 0, 0);
+  wl_surface_damage_buffer(m_surface, 0, 0, 1, 1);
+  commitNative();
+  return true;
 }
 
 void WaylandSurface::onPreferredFractionalScale(std::uint32_t numerator) {

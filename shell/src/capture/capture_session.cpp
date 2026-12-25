@@ -22,11 +22,11 @@ namespace capture_session {
     void startStill(State& state, const Print& event, Effects& effects) {
       const SessionId session = ++state.lastSession;
       state.phase = Stilling{.session = session, .kind = event.kind, .outputs = event.outputs};
-      // First: the compositor answers what a new surface asks while it is not at work on the still.
+      // First: nothing that the overlay asks of the compositor holds the still back.
+      effects.emplace_back(AskStill{session});
       if (const auto* mode = std::get_if<PickMode>(&event.kind)) {
         effects.emplace_back(PrepareOverlay{.session = session, .mode = *mode});
       }
-      effects.emplace_back(AskStill{session});
     }
 
     // The clipboard leg of a delivery that starts now; the offer comes before the encode.

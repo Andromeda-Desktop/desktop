@@ -15,6 +15,7 @@
 #include "protocols/xdg_dirs.h"
 #include "text-input-unstable-v3-client-protocol.h"
 #include "util/string_utils.h"
+#include "single-pixel-buffer-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
 #include "presentation-time-client-protocol.h"
 #include "wayland/drag_and_drop.h"
@@ -1809,6 +1810,13 @@ void WaylandConnection::bindGlobal(
     return;
   }
 
+  if (interfaceName == wp_single_pixel_buffer_manager_v1_interface.name) {
+    m_singlePixelBuffers = static_cast<wp_single_pixel_buffer_manager_v1*>(
+        wl_registry_bind(registry, name, &wp_single_pixel_buffer_manager_v1_interface, 1)
+    );
+    return;
+  }
+
   if (interfaceName == hyprland_focus_grab_manager_v1_interface.name) {
     const auto bindVersion = std::min(version, kHyprlandFocusGrabManagerVersion);
     m_hyprlandFocusGrabManager = static_cast<hyprland_focus_grab_manager_v1*>(
@@ -2005,6 +2013,11 @@ void WaylandConnection::cleanup() {
   if (m_viewporter != nullptr) {
     wp_viewporter_destroy(m_viewporter);
     m_viewporter = nullptr;
+  }
+
+  if (m_singlePixelBuffers != nullptr) {
+    wp_single_pixel_buffer_manager_v1_destroy(m_singlePixelBuffers);
+    m_singlePixelBuffers = nullptr;
   }
 
   if (m_textInputManager != nullptr) {

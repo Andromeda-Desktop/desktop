@@ -218,8 +218,8 @@ namespace {
   // Columns: Idle, Stilling, Selecting, Counting, Reading, Delivering.
   constexpr auto kTable = std::to_array<Row>({
       {"Print",
-       {"Stilling|PrepareOverlay,AskStill", "-", "Selecting|FocusOverlay", "-", "-",
-        "Stilling|PrepareOverlay,AskStill"}},
+       {"Stilling|AskStill,PrepareOverlay", "-", "Selecting|FocusOverlay", "-", "-",
+        "Stilling|AskStill,PrepareOverlay"}},
       {"ScreenRemoved",
        {"-", "Idle|CloseOverlay,ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-", "-"}},
       {"ScreenLocked",

@@ -89,6 +89,10 @@ namespace capture {
     void showGround(Screen& screen);
     void failToDraw();
     void takeMemory();
+    // Nothing but the dim is on any picture surface.
+    [[nodiscard]] bool plain() const noexcept;
+    void givePicture(Screen& screen);
+    void givePictures();
     void giveHud(Screen& screen);
     void prepareHud(Screen& screen);
     void prepareBar(Screen& screen);
