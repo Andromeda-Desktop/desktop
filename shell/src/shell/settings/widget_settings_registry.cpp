@@ -340,6 +340,7 @@ namespace settings {
         {"control_center_button", "settings.widgets.types.control-center", "adjustments-horizontal", "control-center"},
         {"island_workspaces", "settings.widgets.types.workspaces", "layout-grid", "workspaces"},
         {"island_app", "settings.widgets.types.app-name", "app-window", "active_window"},
+        {"typing_language", "settings.widgets.types.keyboard-layout", "keyboard", "keyboard_layout"},
         {"island_network", "settings.widgets.types.network", "wifi", "network"},
         {"island_bluetooth", "settings.widgets.types.bluetooth", "bluetooth", "bluetooth"},
         {"island_volume", "settings.widgets.types.volume", "volume-high", "volume"},
