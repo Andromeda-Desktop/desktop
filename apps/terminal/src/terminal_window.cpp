@@ -1160,8 +1160,9 @@ namespace term {
     }
     const auto shown = m_sessions.shown();
     const auto* split = m_full && shown == m_full->pane ? m_sessions.splitOf(*shown) : nullptr;
-    m_backToPanes->setVisible(split != nullptr);
-    m_backToPanes->setParticipatesInLayout(split != nullptr);
+    const bool offered = split != nullptr && !m_findOpen; // the find bar takes the whole slot
+    m_backToPanes->setVisible(offered);
+    m_backToPanes->setParticipatesInLayout(offered);
     if (split != nullptr) {
       m_backToPanes->setText(i18n::tr("terminal.session.back-to-panes", "count", split->size()));
     }
@@ -1536,7 +1537,7 @@ namespace term {
                                               entry(Action::SelectAll, i18n::tr("terminal.menu.select-all")), {.separator = true},
                                               entry(Action::SplitRight, i18n::tr("terminal.menu.split-right"), roomy), entry(Action::SplitDown, i18n::tr("terminal.menu.split-down"), roomy),
                                               entry(Action::SplitLeft, i18n::tr("terminal.menu.split-left"), roomy), entry(Action::SplitUp, i18n::tr("terminal.menu.split-up"), roomy),
-                                              entry(Action::RotateSplit, i18n::tr("terminal.menu.rotate-split"), split != nullptr),
+                                              entry(Action::RotateSplit, i18n::tr("terminal.menu.rotate-split"), split != nullptr && m_split.split()),
                                               entry(Action::FullPane, fullPaneLabel(id), split != nullptr),
                                               {.separator = true}, entry(Action::Find, i18n::tr("terminal.find.title")),
                                               entry(Action::OpenLinks, i18n::tr("terminal.menu.open-links")),
@@ -1568,6 +1569,9 @@ namespace term {
       const auto action = static_cast<Action>(item);
       if (TerminalView* target = terminalOf(id); target != nullptr && target->runAction(action)) {
         return;
+      }
+      if (action == Action::FullPane) {
+        apply(session_event::Show{id}); // the pane under the pointer, not the one with the keyboard
       }
       runAction(action);
     });
@@ -2052,6 +2056,7 @@ fi)", {path, prompt})});
     // An agent session's title is its first prompt (or the agent's session title).
     syncTitle();
     m_window.updateInPlace([this](Renderer& /*renderer*/) {
+      syncBackToPanes();
       fillAgentBar();
       m_agentBar->markLayoutDirty();
     });
@@ -2409,7 +2414,10 @@ fi)", {path, prompt})});
       const bool opensSplit = action == Action::SplitRight || action == Action::SplitDown || action == Action::SplitLeft ||
                               action == Action::SplitUp;
       std::string off;
-      if (focus && !m_split.split()) {
+      // A move of the focus first makes room for the other panes (focusPane).
+      const bool leavesFull = (action == Action::FocusLeft || action == Action::FocusRight || action == Action::FocusUp ||
+                               action == Action::FocusDown) && visiblePanes() != m_sessions.visible();
+      if (focus && !m_split.split() && !leavesFull) {
         off = i18n::tr("terminal.palette.not-in-split");
       } else if (action == Action::ReopenClosed && !(m_anyClosed && m_anyClosed())) {
         off = i18n::tr("terminal.palette.nothing-closed");
