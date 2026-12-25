@@ -110,10 +110,14 @@ std::unique_ptr<Flex> TimePages::firstTimer(const TimeTimer& timer) {
 
   auto buttons = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
   if (timer.state != State::Done) {
-    buttons->addChild(pauseButton(timer, true));
+    m_timerButtons.push_back(buttons->addChild(pauseButton(timer, true)));
   }
-  buttons->addChild(timerButton("plus", tr("timer.minute"), true, [this, id = timer.id] { m_actions.addMinute(id); }));
-  buttons->addChild(timerButton("x", tr("timer.stop"), true, [this, id = timer.id] { m_actions.stopTimer(id); }));
+  m_timerButtons.push_back(buttons->addChild(
+      timerButton("plus", tr("timer.minute"), true, [this, id = timer.id] { m_actions.addMinute(id); })
+  ));
+  m_timerButtons.push_back(buttons->addChild(
+      timerButton("x", tr("timer.stop"), true, [this, id = timer.id] { m_actions.stopTimer(id); })
+  ));
   card->addChild(std::move(buttons));
   card->setAccessible({.role = AccessibleRole::Group, .name = nameOf(timer) + ", " + whenOf(timer)});
   m_timersShown.push_back(shown);
@@ -191,7 +195,7 @@ std::unique_ptr<Node> TimePages::timers(const TimerData& data, float width, floa
   start->addChild(time_parts::heading(tr("timer.start"), {}, s));
   auto lengths = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
   for (const int minutes : kLengths) {
-    lengths->addChild(
+    m_timerButtons.push_back(lengths->addChild(
         ui::button(
             {.text = length(minutes * kMinute),
              .controlHeight = Tokens::sizeControlL * s,
@@ -202,7 +206,7 @@ std::unique_ptr<Node> TimePages::timers(const TimerData& data, float width, floa
              .onClick = [this, minutes] { m_actions.startTimer(minutes); },
              .configure = [](Button& button) { button.setTabStop(true); }}
         )
-    );
+    ));
   }
   start->addChild(std::move(lengths));
   start->addChild(
@@ -222,4 +226,15 @@ void TimePages::countTimers(const TimerData& data) {
       shown.ring->setProgress(timer->share(now));
     }
   }
+}
+
+std::string TimePages::timerPlaces() const {
+  std::string places;
+  for (const Node* button : m_timerButtons) {
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::mapToScene(button, button->width() / 2.0F, button->height() / 2.0F, x, y);
+    places += std::format(" {:.0f} {:.0f}", x, y);
+  }
+  return places;
 }

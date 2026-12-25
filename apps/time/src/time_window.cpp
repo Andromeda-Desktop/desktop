@@ -352,6 +352,9 @@ AppWindow& TimeWindow::createWindow() {
     if (const std::string place = m_pages->alarmPlace(); !place.empty()) {
       kLog.debug("alarm switch {}", place);
     }
+    if (const std::string places = m_pages->timerPlaces(); !places.empty()) {
+      kLog.debug("timer buttons at{}", places);
+    }
     if (m_field != nullptr && std::exchange(m_wantsFieldFocus, false)) {
       m_window->input().setFocus(m_field->inputArea());
     }
