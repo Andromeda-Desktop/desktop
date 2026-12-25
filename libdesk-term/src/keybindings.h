@@ -72,6 +72,7 @@ namespace term {
     ResizeSplitUp,
     ResizeSplitDown,
     BrowseFiles,
+    OpenLinks,
     Count,
   };
   inline constexpr std::size_t kActionCount = static_cast<std::size_t>(Action::Count);

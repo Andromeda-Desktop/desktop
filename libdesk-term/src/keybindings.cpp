@@ -82,6 +82,7 @@ namespace term {
         {Action::ResizeSplitUp, "resize_split_up", "Move the split divider up", "alt+shift+up"},
         {Action::ResizeSplitDown, "resize_split_down", "Move the split divider down", "alt+shift+down"},
         {Action::BrowseFiles, "browse_files", "Browse files", "ctrl+shift+o"},
+        {Action::OpenLinks, "open_links", "Open a link by its letter", "ctrl+shift+j"},
     }};
     static_assert(
         [] {
