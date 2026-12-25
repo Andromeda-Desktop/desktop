@@ -161,6 +161,7 @@ private:
   [[nodiscard]] static bool widgetsWantSecondTicks(const std::vector<std::unique_ptr<Widget>>& widgets);
   [[nodiscard]] static bool instanceWantsSecondTicks(const BarInstance& instance);
   void syncInstances();
+  static void forgetTooltip();
   [[nodiscard]] shell::ChromeTransition::Hooks transitionHooks();
   // Takes the instance out of every lookup and input path, then lets the transition animate it out and destroy it.
   // True when the instance was destroyed at once (no motion, or nothing to animate).

@@ -86,10 +86,9 @@ namespace stats_pick {
 
   [[nodiscard]] inline std::string frames(double perSecond) { return std::format("{}fps", std::lround(std::max(0.0, perSecond))); }
 
-  // "24G"; under one gigabyte "800M".
+  // "24G"; the last gigabyte stays "1G": "800M" would be wider than its room.
   [[nodiscard]] inline std::string memory(std::uint64_t megabytes) {
-    return megabytes < 1000 ? std::format("{}M", megabytes)
-                            : std::format("{}G", std::lround(static_cast<double>(megabytes) / 1024.0));
+    return std::format("{}G", std::max(1L, std::lround(static_cast<double>(megabytes) / 1024.0)));
   }
 
   // "0K", "820K", "3.4M", "48M", "1.2G" a second.
