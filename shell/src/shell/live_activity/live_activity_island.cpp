@@ -2906,7 +2906,9 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.bannerProgressRow->setVisible(m_banner->progress.has_value());
     inst.bannerProgress->setProgress(m_banner->progress.value_or(0.0F));
     inst.bannerApp->setText(m_banner->appName);
-    inst.bannerTime->setText(m_banner->time);
+    // In the row the banner takes the clock's place, and a few in a line keep it for a while: the time stays in sight.
+    inst.bannerTime->setText(inLane(inst) ? m_banner->time : clockTime());
+    inst.bannerTime->setColor(inLane(inst) ? liveLabel2() : liveLabel());
   }
   if (fillBanner) {
     const BannerItem& b = *m_banner;
