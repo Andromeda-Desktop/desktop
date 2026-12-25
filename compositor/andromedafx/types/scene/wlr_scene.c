@@ -1447,6 +1447,7 @@ static void scene_output_damage_from(
       wlr_damage_ring_add(&scene_output->damage_ring, &clipped);
       if (backdrop) {
         wlr_damage_ring_add(&scene_output->backdrop_damage_ring, &clipped);
+        pixman_region32_union(&scene_output->pending_backdrop_damage, &scene_output->pending_backdrop_damage, &clipped);
       }
     }
 
@@ -3441,8 +3442,7 @@ void wlr_scene_blur_set_backdrop_sampling(struct wlr_scene_blur* blur, bool enab
 }
 
 bool wlr_scene_blur_poll_backdrop(struct wlr_scene_blur* blur, struct fx_backdrop_luminance* luminance) {
-  if (fx_backdrop_probe_take_stale(blur->backdrop_probe)) {
-    // The backdrop changed inside the probe interval: redraw once so the probe samples it.
+  if (fx_backdrop_probe_take_redraw(blur->backdrop_probe)) {
     scene_node_update(&blur->node, NULL);
   }
   return blur->backdrop_probe != NULL && fx_backdrop_probe_poll(blur->backdrop_probe, luminance);
@@ -3456,8 +3456,8 @@ void wlr_scene_blur_set_probe_only(struct wlr_scene_blur* blur, bool probe_only)
   scene_node_update(&blur->node, NULL);
 }
 
-bool wlr_scene_blur_backdrop_pending(const struct wlr_scene_blur* blur) {
-  return fx_backdrop_probe_pending(blur->backdrop_probe) || fx_backdrop_probe_stale(blur->backdrop_probe);
+int wlr_scene_blur_backdrop_poll_ms(const struct wlr_scene_blur* blur) {
+  return fx_backdrop_probe_poll_ms(blur->backdrop_probe);
 }
 
 void wlr_scene_blur_set_ignore_alpha(struct wlr_scene_blur* blur, float ignore_alpha) {
@@ -5715,6 +5715,8 @@ static void scene_entry_render_joined(
       blur_options.light[2] = data->output->glass_light.reach * data->scale;
       blur_options.light[3] = data->output->glass_light.strength;
     }
+    pixman_region32_t probe_changed;
+    pixman_region32_init(&probe_changed);
     if (blur->backdrop_sampling) {
       struct wlr_renderer* renderer = data->output->output->renderer;
       if (blur->backdrop_probe != NULL && fx_backdrop_probe_renderer(blur->backdrop_probe) != renderer) {
@@ -5743,11 +5745,21 @@ static void scene_entry_render_joined(
       blur_options.probe_box = (struct wlr_box){
           extents->x1, extents->y1, extents->x2 - extents->x1, extents->y2 - extents->y1,
       };
+      pixman_region32_t same;
+      pixman_region32_init(&same);
+      pixman_region32_subtract(&same, &shown, &data->output->pending_backdrop_damage);
+      blur_options.probe_change = fx_pass->needs_full_damage || pixman_region32_empty(&same) ? FX_BACKDROP_CHANGED
+          : pixman_region32_equal(&same, &shown)                                             ? FX_BACKDROP_SAME
+                                                 : FX_BACKDROP_CHANGED_PARTLY;
+      pixman_region32_fini(&same);
+      pixman_region32_intersect(&probe_changed, &shown, &data->output->pending_backdrop_damage);
+      blur_options.probe_changed = &probe_changed;
       pixman_region32_subtract(&shown, &shown, &data->damage);
       blur_options.probe_redrawn = !pixman_region32_not_empty(&shown);
       pixman_region32_fini(&shown);
     }
     fx_render_pass_add_blur(fx_pass, &blur_options);
+    pixman_region32_fini(&probe_changed);
     break;
   }
 
@@ -6552,13 +6564,12 @@ static void
 scene_output_acknowledge_damage(struct wlr_scene_output* scene_output, const struct wlr_output_state* state) {
   if (state->committed & WLR_OUTPUT_STATE_DAMAGE) {
     const bool scanout = state->buffer != NULL && state->buffer == scene_output->scanout_damage_buffer;
-    pixman_region32_subtract(
-        &scene_output->pending_commit_damage, &scene_output->pending_commit_damage,
-        scanout ? &scene_output->scanout_damage : &state->damage
-    );
+    const pixman_region32_t* shown = scanout ? &scene_output->scanout_damage : &state->damage;
+    pixman_region32_subtract(&scene_output->pending_commit_damage, &scene_output->pending_commit_damage, shown);
+    pixman_region32_subtract(&scene_output->pending_backdrop_damage, &scene_output->pending_backdrop_damage, shown);
   } else {
-    pixman_region32_fini(&scene_output->pending_commit_damage);
-    pixman_region32_init(&scene_output->pending_commit_damage);
+    pixman_region32_clear(&scene_output->pending_commit_damage);
+    pixman_region32_clear(&scene_output->pending_backdrop_damage);
   }
 }
 
@@ -7375,6 +7386,7 @@ struct wlr_scene_output* wlr_scene_output_create(struct wlr_scene* scene, struct
   pixman_region32_init(&scene_output->plane_content);
   pixman_region32_init(&scene_output->pending_commit_damage);
   pixman_region32_init(&scene_output->scanout_damage);
+  pixman_region32_init(&scene_output->pending_backdrop_damage);
   wl_list_init(&scene_output->damage_highlight_regions);
 
   int prev_output_index = -1;
@@ -7466,6 +7478,7 @@ void wlr_scene_output_destroy(struct wlr_scene_output* scene_output) {
   pixman_region32_fini(&scene_output->plane_content);
   pixman_region32_fini(&scene_output->pending_commit_damage);
   pixman_region32_fini(&scene_output->scanout_damage);
+  pixman_region32_fini(&scene_output->pending_backdrop_damage);
   wl_list_remove(&scene_output->link);
   wl_list_remove(&scene_output->output_commit.link);
   wl_list_remove(&scene_output->output_damage.link);
@@ -8769,6 +8782,7 @@ static void scene_output_note_planes(struct wlr_scene_output* scene_output, cons
   wlr_damage_ring_add(&scene_output->damage_ring, &changed);
   if (backdrop) {
     wlr_damage_ring_add(&scene_output->backdrop_damage_ring, &changed);
+    pixman_region32_union(&scene_output->pending_backdrop_damage, &scene_output->pending_backdrop_damage, &changed);
   }
   pixman_region32_fini(&changed);
 
@@ -9187,9 +9201,37 @@ static bool should_blur_node_extend_damage(
   return is_scene_blur_enabled(blur_data);
 }
 
+// Adds to `region` (buffer px) what a blur draws anew in `visible` when `region` under it changed: the blur changes
+// within its reach, and a bent edge (outside `flat`) reads further.
+static void spread_through_blur(
+    pixman_region32_t* region, const struct blur_reads* reads, const pixman_region32_t* flat,
+    const pixman_region32_t* visible
+) {
+  if (pixman_region32_empty(region)) {
+    return;
+  }
+  pixman_region32_t spread;
+  pixman_region32_init(&spread);
+  wlr_region_expand(&spread, region, reads->blur);
+  if (reads->lens > 0) {
+    // The blur kernel is centred on the bent sample.
+    pixman_region32_t bent;
+    pixman_region32_init(&bent);
+    wlr_region_expand(&bent, region, reads->blur + reads->lens);
+    pixman_region32_subtract(&bent, &bent, flat);
+    pixman_region32_union(&spread, &spread, &bent);
+    pixman_region32_fini(&bent);
+  }
+  pixman_region32_intersect(&spread, &spread, visible);
+  pixman_region32_union(region, region, &spread);
+  pixman_region32_fini(&spread);
+}
+
+// full_damage: the pass draws everything, so only what changed since the last frame spreads.
 static bool apply_blur_region(
-    const struct render_list_entry* entry, const struct blur_reads* reads, struct render_data* render_data,
-    struct wlr_output_state* output_state, pixman_region32_t* backdrop, pixman_region32_t* blur_padding_region
+    const struct render_list_entry* entry, const struct blur_reads* reads, bool full_damage,
+    struct render_data* render_data, struct wlr_output_state* output_state, pixman_region32_t* backdrop,
+    pixman_region32_t* blur_padding_region
 ) {
   struct wlr_scene_node* node = entry->node;
   bool should_compensate_blur = false;
@@ -9203,23 +9245,19 @@ static bool apply_blur_region(
   pixman_region32_translate(&node_visible_region, -render_data->output->x, -render_data->output->y);
   logical_to_buffer_coords(&node_visible_region, render_data, false);
 
+  spread_through_blur(&render_data->output->pending_backdrop_damage, reads, &flat, &node_visible_region);
+  if (full_damage) {
+    pixman_region32_fini(&flat);
+    pixman_region32_fini(&node_visible_region);
+    return false;
+  }
+
+  // The damage under a blur holds what the blurs below it redraw: it reads their pixels too. Any other damage only
+  // uncovers the blur as it was.
+  spread_through_blur(backdrop, reads, &flat, &node_visible_region);
   pixman_region32_t expanded_damage;
   pixman_region32_init(&expanded_damage);
-  // The blur changes within its reach of the damage under it, which holds what the blurs below this one redraw: it reads
-  // their pixels too. Any other damage only uncovers the blur as it was.
-  wlr_region_expand(&expanded_damage, backdrop, reads->blur);
-  if (reads->lens > 0) {
-    // The blur kernel is centred on the bent sample.
-    pixman_region32_t bent;
-    pixman_region32_init(&bent);
-    wlr_region_expand(&bent, backdrop, reads->blur + reads->lens);
-    pixman_region32_subtract(&bent, &bent, &flat);
-    pixman_region32_union(&expanded_damage, &expanded_damage, &bent);
-    pixman_region32_fini(&bent);
-  }
-  pixman_region32_intersect(&expanded_damage, &expanded_damage, &node_visible_region);
-  pixman_region32_union(backdrop, backdrop, &expanded_damage);
-  pixman_region32_union(&expanded_damage, &expanded_damage, &render_data->damage);
+  pixman_region32_union(&expanded_damage, backdrop, &render_data->damage);
 
   pixman_region32_t intersection;
   pixman_region32_init(&intersection);
@@ -9396,6 +9434,7 @@ static void scene_output_damage_box_quiet(struct wlr_scene_output* scene_output,
   wlr_damage_ring_add(&scene_output->damage_ring, &damage);
   wlr_damage_ring_add(&scene_output->backdrop_damage_ring, &damage);
   pixman_region32_union(&scene_output->pending_commit_damage, &scene_output->pending_commit_damage, &damage);
+  pixman_region32_union(&scene_output->pending_backdrop_damage, &scene_output->pending_backdrop_damage, &damage);
   pixman_region32_fini(&damage);
 }
 
@@ -10197,10 +10236,12 @@ static bool scene_output_build_state(
       if (full_damage) {
         should_compensate_blur = false;
         fx_pass->has_blur = true;
-        break;
+        if (pixman_region32_empty(&scene_output->pending_backdrop_damage)) {
+          break;
+        }
       }
 
-      if (apply_blur_region(entry, &reads, &render_data, state, &backdrop, &blur_padding_region)) {
+      if (apply_blur_region(entry, &reads, full_damage, &render_data, state, &backdrop, &blur_padding_region)) {
         should_compensate_blur = true;
         fx_pass->has_blur = true;
       }

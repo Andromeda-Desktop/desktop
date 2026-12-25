@@ -299,10 +299,17 @@ struct fx_render_blur_pass_options {
   struct fx_liquid_merge merge; // see fx_render_texture_options.merge
   struct fx_backdrop_probe* backdrop_probe; // optional: sampled from the blurred region, see backdrop_probe.h
   bool probe_only; // samples backdrop_probe and draws nothing
-  // The part of the glass this output shows (buffer coords), which backdrop_probe averages; probe_redrawn: this frame's
-  // damage covers all of it, so the blurred level is fresh there.
+  // The part of the glass this output shows (buffer coords), which backdrop_probe averages. probe_redrawn: this pass
+  // draws all of it, so the blurred level is fresh there; it also draws again what an older buffer misses.
   struct wlr_box probe_box;
   bool probe_redrawn;
+  // What the live backdrop of that part did since the last frame.
+  enum fx_backdrop_change {
+    FX_BACKDROP_SAME,
+    FX_BACKDROP_CHANGED_PARTLY,
+    FX_BACKDROP_CHANGED,
+  } probe_change;
+  const pixman_region32_t* probe_changed; // FX_BACKDROP_CHANGED_PARTLY: which part (buffer coords)
   // An optimized blur under alpha 1 draws opaque: its sharp source mixed with the blur by alpha.
   bool fade_from_source;
   // The window right over the glass, or NULL. Where both draw, one draw makes them where it can and adds that part to

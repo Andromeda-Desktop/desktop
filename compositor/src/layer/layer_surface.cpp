@@ -940,7 +940,10 @@ namespace andromeda {
     }
     m_nodeLuminance.resize(m_shapeBlurs.size() + 1);
     bool sampled = false;
-    bool pending = false;
+    int recheckMs = 0;
+    const auto soonest = [&recheckMs](int ms) {
+      recheckMs = ms > 0 && (recheckMs == 0 || ms < recheckMs) ? ms : recheckMs;
+    };
     for (std::size_t i = 0; i <= m_shapeBlurs.size(); ++i) {
       SurfaceBlur& blur = i == 0 ? m_blur : m_shapeBlurs[i - 1];
       fx_backdrop_luminance sample{};
@@ -948,7 +951,7 @@ namespace andromeda {
         m_nodeLuminance[i] = sample;
         sampled = true;
       }
-      pending = pending || blur.backdropPending();
+      soonest(blur.backdropPollMs());
     }
     double weighted = 0.0;
     double weightedLower = 0.0;
@@ -984,15 +987,13 @@ namespace andromeda {
         densityChanged(m_density.sample(m_glass, darkest, brightest));
       }
     }
-    constexpr int kBackdropRecheckMs = 16;
-    int recheckMs = pending ? kBackdropRecheckMs : 0;
-    const int maskDueMs = m_glassMask.pollBackdrop(m_server->dskSurfaces(), m_layerSurface->surface);
+    soonest(m_glassMask.pollBackdrop(m_server->dskSurfaces(), m_layerSurface->surface));
     if (Output* out = output(); m_glassMask.animating() && out != nullptr) {
       out->requestFrame();
     }
-    for (const int dueMs :
-         {area > 0.0 ? sendLuminance(sampled) : 0, area > 0.0 ? measureInks(sampled) : 0, maskDueMs}) {
-      recheckMs = dueMs > 0 && (recheckMs == 0 || dueMs < recheckMs) ? dueMs : recheckMs;
+    if (area > 0.0) {
+      soonest(sendLuminance(sampled));
+      soonest(measureInks(sampled));
     }
     return recheckMs;
   }
