@@ -58,7 +58,8 @@ namespace editor {
     // Autosave waits for the user's choice after another program changed the file; a Conflict with autosave off is
     // kept for when it turns back on, but nothing is paused.
     [[nodiscard]] bool paused(bool autosaving) const { return autosaving && autosave==Autosave::Conflict; }
-    [[nodiscard]] std::string status(bool autosaving) const;
+    // What the user has to know or do about this document; empty when nothing (no saved message).
+    [[nodiscard]] std::string attention(bool autosaving) const;
   };
 
   // The banner of a tab whose file another program changed or deleted.

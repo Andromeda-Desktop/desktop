@@ -19,6 +19,7 @@
 #include "system/launch_context.h"
 #include "ui/builders.h"
 #include "ui/controls/alert.h"
+#include "ui/controls/find_bar.h"
 #include "ui/controls/markdown_view.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -30,6 +31,7 @@
 namespace editor {
   namespace {
     constexpr Logger kLog("editor");
+    constexpr std::size_t kMaxCounted=1'000'000;
 
     std::string isolatedId() {
       const std::unique_ptr<gchar,decltype(&g_free)> uuid(g_uuid_string_random(),g_free);
@@ -305,11 +307,17 @@ namespace editor {
       if (recent.size()>10) recent.resize(10);
       state().set("/recent",recent);
     }
-    if (t) m_window->setCaption({.symbol=t->readOnly ? "lock" : t->failed || t->paused(m_settings.autosave) ? "alert-circle" : t->modified ? (t->persisted==t->sequence ? "shield-check" : "clock") : "check",
-                                 .state=t->status(m_settings.autosave), .danger=t->failed});
-    else m_window->setCaption({});
+    const auto attention=t ? t->attention(m_settings.autosave) : std::string{};
+    if (!attention.empty()) {
+      const bool alert=t->failed || t->paused(m_settings.autosave) || !t->conflictPath.empty() || t->autosave==Autosave::Failed;
+      m_window->setCaption({.symbol=t->readOnly ? "lock" : alert ? "alert-circle" : t->modified ? (t->persisted==t->sequence ? "shield-check" : "clock") : "",
+                            .state=attention, .danger=t->failed});
+    } else {
+      m_window->setCaption({});
+    }
     if (m_prefs) m_prefs->documentChanged();
-    const auto status=t ? t->status(m_settings.autosave) : std::string{};
+    // What the sidebar rows show of the active document.
+    const auto status=t ? attention+'\n'+t->path.string()+(t->modified ? '*' : ' ') : std::string{};
     if (m_lastStatus != status) {
       m_lastStatus=status;
       scheduleSync();
@@ -535,14 +543,12 @@ namespace editor {
     auto page = m_session->active();
     if (!page || m_query.empty() || !m_primary || (replace && page->readOnly)) return;
     remember();
-    std::string pattern = m_query;
-    if (!m_regex) {
-      auto* escaped = g_regex_escape_string(pattern.c_str(), -1);
-      pattern = escaped;
-      g_free(escaped);
+    const auto spec=findPattern();
+    if (!SafeRegex::compile(spec.source,spec.caseless)) {
+      // An open find bar says it where the count stands.
+      if (!m_findBar) { page->notice = i18n::tr("editor.find.invalid"); redraw(); }
+      return;
     }
-    if (m_word) pattern = "\\b(?:" + pattern + ")\\b";
-    if (!SafeRegex::compile(pattern,!m_case)) { page->notice = i18n::tr("editor.find.invalid"); redraw(); return; }
     struct Outcome { Found state = Found::None; Selection hit; std::vector<Selection> matches; };
     constexpr std::size_t kMaxEdits=10000;
     const auto token=std::make_shared<int>(0);
@@ -550,7 +556,7 @@ namespace editor {
     const auto selected=page->activeView();
     const auto revision=page->buffer->revision();
     BlockingPool::instance().run<Outcome>(token,
-        [text=page->buffer->text(),spec=Pattern{pattern,!m_case},selected,reverse,replace,all,alive=std::weak_ptr<int>(token)] {
+        [text=page->buffer->text(),spec,selected,reverse,replace,all,alive=std::weak_ptr<int>(token)] {
           const Stop stop=[&alive] { return alive.expired(); };
           Outcome out;
           if (all && replace) {
@@ -570,8 +576,10 @@ namespace editor {
           if (!m_window || !m_primary || m_session->active()!=page || page->buffer->revision()!=revision ||
               page->activeView()!=selected || out.state==Found::Stopped) return;
           if (out.state!=Found::Hit) {
-            page->notice = i18n::tr(out.state==Found::None ? "editor.find.none" : "editor.find.limit");
-            redraw();
+            if (!m_findBar) {
+              page->notice = i18n::tr(out.state==Found::None ? "editor.find.none" : "editor.find.limit");
+              redraw();
+            }
             return;
           }
           auto& focused=page->activeView();
@@ -592,6 +600,77 @@ namespace editor {
           if (replace) scheduleSync(); // the preview follows the text
           m_window->invalidate();
         });
+  }
+
+  Pattern Editor::findPattern() const {
+    std::string pattern = m_query;
+    if (!m_regex) {
+      auto* escaped = g_regex_escape_string(pattern.c_str(), -1);
+      pattern = escaped;
+      g_free(escaped);
+    }
+    if (m_word) pattern = "\\b(?:" + pattern + ")\\b";
+    return {std::move(pattern),!m_case};
+  }
+
+  void Editor::syncFind() {
+    const auto page=m_built;
+    const auto marks=[this] {
+      number(false,false);
+      number(true,false);
+      m_window->invalidate();
+    };
+    if (!m_findBar || !page || m_query.empty()) {
+      m_scan.reset();
+      m_findKey.reset();
+      if (std::exchange(m_found,std::nullopt)) marks();
+      showFindCount();
+      return;
+    }
+    const FindKey key{page,page->buffer->revision(),m_query,m_case,m_word,m_regex};
+    if (m_findKey==key) { showFindCount(); return; }
+    m_findKey=key;
+    const auto token=std::make_shared<int>(0);
+    m_scan=token;
+    // The pattern compiles on the worker too: its JIT costs milliseconds.
+    struct Scan { bool invalid=false; All all; };
+    BlockingPool::instance().run<Scan>(token,
+        [text=page->buffer->text(),spec=findPattern(),alive=std::weak_ptr<int>(token)] {
+          if (!SafeRegex::compile(spec.source,spec.caseless)) return Scan{.invalid=true,.all={}};
+          return Scan{.all=findAll(text,spec,kMaxCounted,[&alive] { return alive.expired(); })};
+        },
+        [this,key,marks,alive=std::weak_ptr<int>(token)](Scan scan) {
+          if (!m_scan || alive.lock()!=m_scan) return;
+          m_scan.reset();
+          auto& all=scan.all;
+          if (all.state==Found::Stopped || !m_window) return;
+          // A list of 100k matches takes milliseconds to free: a worker drops it.
+          if (m_found && !m_found->ranges.empty())
+            BlockingPool::instance().run([old=std::make_shared<std::vector<Selection>>(std::move(m_found->ranges))]{});
+          m_found=FindMatches{.key=key,.ranges=std::move(all.ranges),.invalid=scan.invalid,
+                              .tooComplex=all.state==Found::Limit};
+          marks();
+          showFindCount();
+        });
+    showFindCount();
+  }
+
+  void Editor::showFindCount() {
+    if (!m_findBar) return;
+    // Another document's count says nothing here; the same one's stays until the newer scan ends.
+    if (!m_found || !m_built || m_found->key.page!=m_built) { m_findBar->setCount(std::nullopt); return; }
+    ui::FindCount count;
+    if (m_found->invalid) count.problem=ui::FindCount::Problem::InvalidPattern;
+    else if (m_found->tooComplex) count.problem=ui::FindCount::Problem::TooComplex;
+    count.more=m_found->ranges.size()>kMaxCounted;
+    count.total=std::min(m_found->ranges.size(),kMaxCounted);
+    if (m_found->key.revision==m_built->buffer->revision()) {
+      const auto view=m_built->activeView();
+      const auto hit=std::ranges::lower_bound(m_found->ranges,view.start(),{},&Selection::start);
+      if (hit!=m_found->ranges.end() && hit->start()==view.start() && hit->end()==view.end())
+        count.current=static_cast<std::size_t>(hit-m_found->ranges.begin())+1;
+    }
+    m_findBar->setCount(count);
   }
 
   std::optional<std::size_t> Editor::lineTarget(const Tab& t) const {
