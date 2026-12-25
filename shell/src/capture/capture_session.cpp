@@ -19,43 +19,26 @@ namespace capture_session {
 
     using Effects = std::vector<Effect>;
 
-    Phase phaseOf(const Rest& rest) {
-      return std::visit([](const auto& state) -> Phase { return state; }, rest);
-    }
-
-    Recording* recordingIn(Phase& phase) {
-      return std::visit(
-          Overload{
-              [](Idle&) -> Recording* { return nullptr; },
-              [](Recording& recording) -> Recording* { return &recording; },
-              [](AnyOf<Stilling, Selecting, Reading, Delivering> auto& state) -> Recording* {
-                return std::get_if<Recording>(&state.rest);
-              },
-          },
-          phase
-      );
-    }
-
-    void removeRecording(Phase& phase) {
-      std::visit(
-          Overload{
-              [](Idle&) {},
-              [&](Recording&) { phase = Idle{}; },
-              [](AnyOf<Stilling, Selecting, Reading, Delivering> auto& state) { state.rest = Idle{}; },
-          },
-          phase
-      );
-    }
-
-    void startStill(State& state, const Print& event, const Rest& rest, Effects& effects) {
+    void startStill(State& state, const Print& event, Effects& effects) {
       const SessionId session = ++state.lastSession;
-      state.phase = Stilling{.session = session, .kind = event.kind, .outputs = event.outputs, .rest = rest};
+      state.phase = Stilling{.session = session, .kind = event.kind, .outputs = event.outputs};
       effects.emplace_back(AskStill{session});
     }
 
-    void startRecording(State& state, SessionId session, const RecordStart& event, Effects& effects) {
-      state.phase = Recording{.session = session, .stage = RecorderStage::Running};
-      effects.emplace_back(StartRecording{.session = session, .target = event.target});
+    // The clipboard leg of a delivery that starts now; the offer comes before the encode.
+    CopyLeg offer(State& state, SessionId session, const Outputs& outputs, Effects& effects) {
+      if (!outputs.clipboard || session < state.clipboardSession) {
+        return CopyNotWanted{};
+      }
+      state.clipboardSession = session;
+      effects.emplace_back(OfferClipboard{session});
+      return Offering{};
+    }
+
+    Delivery startDelivery(State& state, SessionId session, const Outputs& outputs, Effects& effects) {
+      CopyLeg copy = offer(state, session, outputs, effects);
+      effects.emplace_back(StartEncode{session});
+      return {.session = session, .copy = std::move(copy), .file = Encoding{.toFile = outputs.file}};
     }
 
     // Ends the session that waits for its still or for its selection, only the one named when `only` is set.
@@ -69,7 +52,7 @@ namespace capture_session {
                   return std::nullopt;
                 }
                 effects.emplace_back(ReleaseStill{stilling.session});
-                state.phase = phaseOf(stilling.rest);
+                state.phase = Idle{};
                 return stilling.session;
               },
               [&](const Selecting& selecting) -> std::optional<SessionId> {
@@ -78,12 +61,10 @@ namespace capture_session {
                 }
                 effects.emplace_back(CloseOverlay{selecting.session});
                 effects.emplace_back(ReleaseStill{selecting.session});
-                state.phase = phaseOf(selecting.rest);
+                state.phase = Idle{};
                 return selecting.session;
               },
-              [](const AnyOf<Idle, Reading, Delivering, Recording> auto&) -> std::optional<SessionId> {
-                return std::nullopt;
-              },
+              [](const AnyOf<Idle, Reading, Delivering> auto&) -> std::optional<SessionId> { return std::nullopt; },
           },
           phase
       );
@@ -140,20 +121,9 @@ namespace capture_session {
         }
         return;
       }
-      std::optional<Phase> next;
-      std::visit(
-          Overload{
-              [&](Delivering& delivering) {
-                if (delivering.delivery.session == session && apply(delivering.delivery)) {
-                  next = phaseOf(delivering.rest);
-                }
-              },
-              [](AnyOf<Idle, Stilling, Selecting, Reading, Recording> auto&) {},
-          },
-          state.phase
-      );
-      if (next) {
-        state.phase = std::move(*next);
+      auto* delivering = std::get_if<Delivering>(&state.phase);
+      if (delivering != nullptr && delivering->delivery.session == session && apply(delivering->delivery)) {
+        state.phase = Idle{};
       }
     }
 
@@ -161,11 +131,10 @@ namespace capture_session {
       const Phase phase = state.phase;
       std::visit(
           Overload{
-              [&](const Idle&) { startStill(state, event, Idle{}, effects); },
-              [&](const Recording& recording) { startStill(state, event, recording, effects); },
+              [&](const Idle&) { startStill(state, event, effects); },
               [&](const Delivering& delivering) {
                 state.earlier.push_back(delivering.delivery);
-                startStill(state, event, delivering.rest, effects);
+                startStill(state, event, effects);
               },
               [&](const Selecting& selecting) { effects.emplace_back(FocusOverlay{selecting.session}); },
               // One still at a time: the running session has its own on the way or in use.
@@ -173,39 +142,6 @@ namespace capture_session {
           },
           phase
       );
-    }
-
-    void on(State& state, const RecordStart& event, Effects& effects) {
-      const Phase phase = state.phase;
-      std::visit(
-          Overload{
-              [&](const Idle&) { startRecording(state, ++state.lastSession, event, effects); },
-              [&](const Delivering& delivering) {
-                if (std::holds_alternative<Idle>(delivering.rest)) {
-                  state.earlier.push_back(delivering.delivery);
-                  startRecording(state, ++state.lastSession, event, effects);
-                }
-              },
-              // The overlay's choice of video: the picture session goes on as the recording.
-              [&](const Selecting& selecting) {
-                if (std::holds_alternative<Idle>(selecting.rest)) {
-                  effects.emplace_back(CloseOverlay{selecting.session});
-                  effects.emplace_back(ReleaseStill{selecting.session});
-                  startRecording(state, selecting.session, event, effects);
-                }
-              },
-              [](const AnyOf<Stilling, Reading, Recording> auto&) {},
-          },
-          phase
-      );
-    }
-
-    void on(State& state, const RecordStop&, Effects& effects) {
-      Recording* recording = recordingIn(state.phase);
-      if (recording != nullptr && recording->stage == RecorderStage::Running) {
-        recording->stage = RecorderStage::Stopping;
-        effects.emplace_back(StopRecording{recording->session});
-      }
     }
 
     void on(State& state, const ScreenRemoved&, Effects& effects) {
@@ -216,6 +152,24 @@ namespace capture_session {
 
     // Silent, as a cancel: the user locked the screen and waits for no picture.
     void on(State& state, const ScreenLocked&, Effects& effects) { endUnpicked(state, std::nullopt, effects); }
+
+    void on(State& state, const Deliver& event, Effects& effects) {
+      const SessionId session = ++state.lastSession;
+      const Delivery delivery = startDelivery(state, session, event.outputs, effects);
+      const Phase phase = state.phase;
+      std::visit(
+          Overload{
+              [&](const Idle&) { state.phase = Delivering{.delivery = delivery}; },
+              [&](const Delivering& delivering) {
+                state.earlier.push_back(delivering.delivery);
+                state.phase = Delivering{.delivery = delivery};
+              },
+              // A picture session keeps the phase.
+              [&](const AnyOf<Stilling, Selecting, Reading> auto&) { state.earlier.push_back(delivery); },
+          },
+          phase
+      );
+    }
 
     void on(State& state, const StillReady& event, Effects& effects) {
       const Phase phase = state.phase;
@@ -230,15 +184,14 @@ namespace capture_session {
                 std::visit(
                     Overload{
                         [&](PickMode mode) {
-                          state.phase = Selecting{
-                              .session = stilling.session, .outputs = stilling.outputs, .rest = stilling.rest
-                          };
+                          state.phase = Selecting{.session = stilling.session, .outputs = stilling.outputs};
                           effects.emplace_back(ShowOverlay{.session = stilling.session, .mode = mode});
                         },
                         [&](const Target& target) {
-                          state.phase =
-                              Reading{.session = stilling.session, .outputs = stilling.outputs, .rest = stilling.rest};
-                          effects.emplace_back(ReadBack{.session = stilling.session, .target = target});
+                          state.phase = Reading{.session = stilling.session, .outputs = stilling.outputs};
+                          effects.emplace_back(
+                              ReadBack{.session = stilling.session, .target = target, .outputs = stilling.outputs}
+                          );
                         },
                     },
                     stilling.kind
@@ -250,7 +203,7 @@ namespace capture_session {
                   release();
                 }
               },
-              [&](const AnyOf<Idle, Delivering, Recording> auto&) { release(); },
+              [&](const AnyOf<Idle, Delivering> auto&) { release(); },
           },
           phase
       );
@@ -270,12 +223,14 @@ namespace capture_session {
                 if (selecting.session != event.session) {
                   return;
                 }
-                state.phase =
-                    Reading{.session = selecting.session, .outputs = selecting.outputs, .rest = selecting.rest};
+                const Outputs outputs = event.outputs.value_or(selecting.outputs);
+                state.phase = Reading{.session = selecting.session, .outputs = outputs};
                 effects.emplace_back(CloseOverlay{selecting.session});
-                effects.emplace_back(ReadBack{.session = selecting.session, .target = event.target});
+                effects.emplace_back(
+                    ReadBack{.session = selecting.session, .target = event.target, .outputs = outputs}
+                );
               },
-              [](const AnyOf<Idle, Stilling, Reading, Delivering, Recording> auto&) {},
+              [](const AnyOf<Idle, Stilling, Reading, Delivering> auto&) {},
           },
           phase
       );
@@ -292,21 +247,14 @@ namespace capture_session {
                   return;
                 }
                 effects.emplace_back(ReleaseStill{reading.session});
-                CopyLeg copy = CopyNotWanted{};
-                if (reading.outputs.clipboard) {
-                  copy = Offering{};
-                  effects.emplace_back(OfferClipboard{reading.session});
+                if (reading.outputs.editor) {
+                  effects.emplace_back(OpenEditor{reading.session});
+                  state.phase = Idle{};
+                  return;
                 }
-                effects.emplace_back(StartEncode{reading.session});
-                state.phase = Delivering{
-                    .delivery =
-                        {.session = reading.session,
-                         .copy = std::move(copy),
-                         .file = Encoding{.toFile = reading.outputs.file}},
-                    .rest = reading.rest,
-                };
+                state.phase = Delivering{.delivery = startDelivery(state, reading.session, reading.outputs, effects)};
               },
-              [](const AnyOf<Idle, Stilling, Selecting, Delivering, Recording> auto&) {},
+              [](const AnyOf<Idle, Stilling, Selecting, Delivering> auto&) {},
           },
           phase
       );
@@ -324,9 +272,9 @@ namespace capture_session {
                 effects.emplace_back(
                     TellUser{.session = reading.session, .failure = Failure::Capture, .reason = event.reason}
                 );
-                state.phase = phaseOf(reading.rest);
+                state.phase = Idle{};
               },
-              [](const AnyOf<Idle, Stilling, Selecting, Delivering, Recording> auto&) {},
+              [](const AnyOf<Idle, Stilling, Selecting, Delivering> auto&) {},
           },
           phase
       );
@@ -358,6 +306,7 @@ namespace capture_session {
         if (encoding == nullptr) {
           return false;
         }
+        effects.emplace_back(Publish{delivery.session});
         if (encoding->toFile) {
           delivery.file = Writing{};
           effects.emplace_back(WriteFile{delivery.session});
@@ -389,6 +338,7 @@ namespace capture_session {
           return false;
         }
         delivery.file = FileDone{};
+        effects.emplace_back(Saved{delivery.session});
         return settle(delivery, effects);
       });
     }
@@ -401,21 +351,6 @@ namespace capture_session {
         delivery.file = WriteFailed{event.reason};
         return settle(delivery, effects);
       });
-    }
-
-    void on(State& state, const RecordFinished& event, Effects&) {
-      const Recording* recording = recordingIn(state.phase);
-      if (recording != nullptr && recording->session == event.session) {
-        removeRecording(state.phase);
-      }
-    }
-
-    void on(State& state, const RecordFailed& event, Effects& effects) {
-      const Recording* recording = recordingIn(state.phase);
-      if (recording != nullptr && recording->session == event.session) {
-        removeRecording(state.phase);
-        effects.emplace_back(TellUser{.session = event.session, .failure = Failure::Recording, .reason = event.reason});
-      }
     }
 
   } // namespace

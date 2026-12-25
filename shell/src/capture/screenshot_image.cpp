@@ -4,80 +4,10 @@
 #include "capture/screencopy_util.h"
 
 #include <algorithm>
-#include <cmath>
-#include <cstring>
 #include <utility>
 #include <wayland-client-protocol.h>
 
 namespace capture {
-
-  namespace {
-    [[nodiscard]] std::optional<ScreencopyImage>
-    cropCapture(const ScreencopyImage& source, int logicalOutputWidth, int logicalOutputHeight, LogicalRect region) {
-      if (logicalOutputWidth <= 0 || logicalOutputHeight <= 0 || region.width <= 0 || region.height <= 0) {
-        return std::nullopt;
-      }
-
-      const double scaleX = static_cast<double>(source.width) / static_cast<double>(logicalOutputWidth);
-      const double scaleY = static_cast<double>(source.height) / static_cast<double>(logicalOutputHeight);
-
-      LogicalRect clipped = region;
-      clipped.x = std::clamp(region.x, 0, logicalOutputWidth);
-      clipped.y = std::clamp(region.y, 0, logicalOutputHeight);
-      clipped.width = std::clamp(region.width, 0, logicalOutputWidth - clipped.x);
-      clipped.height = std::clamp(region.height, 0, logicalOutputHeight - clipped.y);
-      if (clipped.width <= 0 || clipped.height <= 0) {
-        return std::nullopt;
-      }
-
-      const int srcX0 = std::clamp(static_cast<int>(std::floor(clipped.x * scaleX)), 0, source.width);
-      const int srcY0 = std::clamp(static_cast<int>(std::floor(clipped.y * scaleY)), 0, source.height);
-      const int srcX1 = std::clamp(static_cast<int>(std::ceil((clipped.x + clipped.width) * scaleX)), 0, source.width);
-      const int srcY1 =
-          std::clamp(static_cast<int>(std::ceil((clipped.y + clipped.height) * scaleY)), 0, source.height);
-      const int outWidth = srcX1 - srcX0;
-      const int outHeight = srcY1 - srcY0;
-      if (outWidth <= 0 || outHeight <= 0) {
-        return std::nullopt;
-      }
-
-      ScreencopyImage cropped;
-      cropped.width = outWidth;
-      cropped.height = outHeight;
-      cropped.rgba.resize(static_cast<std::size_t>(outWidth) * static_cast<std::size_t>(outHeight) * 4U);
-
-      for (int y = 0; y < outHeight; ++y) {
-        const int srcY = srcY0 + y;
-        const auto* srcRow = source.rgba.data()
-            + (static_cast<std::size_t>(srcY) * static_cast<std::size_t>(source.width)
-               + static_cast<std::size_t>(srcX0))
-                * 4U;
-        auto* dstRow = cropped.rgba.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(outWidth) * 4U;
-        std::memcpy(dstRow, srcRow, static_cast<std::size_t>(outWidth) * 4U);
-      }
-
-      return cropped;
-    }
-  } // namespace
-  [[nodiscard]] std::optional<capture::ScreenshotImage>
-  cropScreenshotImage(const capture::ScreenshotImage& source, int logicalWidth, int logicalHeight, LogicalRect region) {
-    auto image = cropCapture(source.image, logicalWidth, logicalHeight, region);
-    if (!image) {
-      return std::nullopt;
-    }
-    capture::ScreenshotImage cropped{
-        .image = std::move(*image),
-        .cursorVisible = source.cursorVisible,
-        .cursorStatus = source.cursorStatus,
-    };
-    if (source.alternative) {
-      cropped.alternative = cropCapture(*source.alternative, logicalWidth, logicalHeight, region);
-      if (!cropped.alternative) {
-        cropped.cursorStatus = capture::CursorToggleStatus::CaptureFailed;
-      }
-    }
-    return cropped;
-  }
 
   ScreenshotImage composeCapturedCursor(ScreencopyImage background, CapturedCursor cursor) {
     const int width = cursor.image.width;

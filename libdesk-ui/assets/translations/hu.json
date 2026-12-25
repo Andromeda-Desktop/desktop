@@ -2844,10 +2844,6 @@
           "description": "strftime minta kiterjesztés nélkül (.png hozzáadódik); használd a %s-t a unix epoch-hoz",
           "label": "Fájlnév minta"
         },
-        "screenshot-freeze-screen": {
-          "description": "Készíts felvételt az asztalról a terület kiválasztása előtt, hogy a mozgó tartalom ne mozduljon el",
-          "label": "Képernyő befagyasztása"
-        },
         "screenshot-pipe-command": {
           "label": "Pipe parancs",
           "placeholder": "swappy -f -"

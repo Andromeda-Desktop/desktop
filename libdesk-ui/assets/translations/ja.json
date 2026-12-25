@@ -2812,9 +2812,6 @@
           "description": "拡張子を除いたstrftime形式（.pngは自動的に追加されます）。UNIX時刻には%sを使用してください。",
           "label": "ファイル名のパターン"
         },
-        "screenshot-freeze-screen": {
-          "description": "範囲選択前にデスクトップを撮影し、動いている内容を静止させる"
-        },
         "screenshot-pipe-command": {
         },
         "screenshot-remember-last-region": {

@@ -88,6 +88,7 @@ std::vector<PollSource*> Application::currentPollSources() {
   sources.push_back(&m_asyncTextureCache);
   sources.push_back(&m_sharedTextureCache);
   sources.push_back(&m_pixelStreamService);
+  sources.push_back(&m_screenshotService.pollSource());
   static AtspiPollSource atspiPollSource;
   sources.push_back(&atspiPollSource);
   return sources;

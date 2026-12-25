@@ -3,7 +3,6 @@
 #include "capture/screencopy_util.h"
 #include "compositors/shell_wayland_connection.h"
 
-#include <algorithm>
 #include <chrono>
 #include <utility>
 
@@ -14,10 +13,7 @@ ScreenshotCapture::~ScreenshotCapture() { cancelInFlight(); }
 
 bool ScreenshotCapture::available() const noexcept { return m_backgroundCapture.available(); }
 
-void ScreenshotCapture::capture(
-    wl_output* output, std::optional<LogicalRect> region, bool showCursor, bool retainCursor,
-    CompletionCallback onComplete
-) {
+void ScreenshotCapture::capture(wl_output* output, bool showCursor, bool retainCursor, CompletionCallback onComplete) {
   if (m_busy) {
     if (onComplete) {
       onComplete(std::nullopt, "capture already in progress");
@@ -26,7 +22,6 @@ void ScreenshotCapture::capture(
   }
   m_busy = true;
   m_output = output;
-  m_region = region;
   m_showCursor = showCursor;
   m_cursor.reset();
   m_cursorStatus = capture::CursorToggleStatus::NotCaptured;
@@ -52,7 +47,7 @@ void ScreenshotCapture::captureBackground() {
   });
   // Capturing an overlaid wlr frame would bake the cursor into every concurrent output copy.
   m_backgroundCapture.capture(
-      m_output, m_cursor ? std::nullopt : m_region, m_cursor ? false : m_showCursor,
+      m_output, std::nullopt, m_cursor ? false : m_showCursor,
       [this](std::optional<ScreencopyImage> image, std::string error) { finish(std::move(image), std::move(error)); }
   );
 }
@@ -80,18 +75,7 @@ void ScreenshotCapture::finish(std::optional<ScreencopyImage> image, std::string
       };
     } else {
       result = capture::composeCapturedCursor(std::move(*image), std::move(*m_cursor));
-      if (m_region) {
-        const auto output = std::ranges::find(m_wayland.outputs(), m_output, &WaylandOutput::output);
-        if (output == m_wayland.outputs().end()) {
-          result.reset();
-        } else {
-          result = capture::cropScreenshotImage(*result, output->logicalWidth, output->logicalHeight, *m_region);
-        }
-        if (!result) {
-          error = "Failed to crop screenshot";
-        }
-      }
-      if (result && m_showCursor) {
+      if (m_showCursor) {
         if (result->alternative) {
           std::swap(result->image, *result->alternative);
         }

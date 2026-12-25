@@ -2935,10 +2935,6 @@
           "description": "Patró strftime sense extensió (s'afegeix .png); utilitza %s per a l'època unix",
           "label": "Patró del nom de fitxer"
         },
-        "screenshot-freeze-screen": {
-          "description": "Captura l'escriptori abans de la selecció de regió perquè el contingut en moviment es mantingui quiet",
-          "label": "Congela la pantalla"
-        },
         "screenshot-pipe-command": {
           "label": "Ordre de canonada",
           "placeholder": "swappy -f -"

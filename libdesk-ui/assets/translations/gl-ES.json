@@ -2583,10 +2583,6 @@
           "description": "Patrón strftime sen extensión (.png engádese); usa %s para unix epoch",
           "label": "Patrón do nome de ficheiro"
         },
-        "screenshot-freeze-screen": {
-          "description": "Captura o escritorio antes de seleccionar a rexión para que o contido en movemento quede quieto",
-          "label": "Conxelar pantalla"
-        },
         "screenshot-pipe-command": {
           "label": "Comando de canalización",
           "placeholder": "swappy -f -"
