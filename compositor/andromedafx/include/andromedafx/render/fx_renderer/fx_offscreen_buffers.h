@@ -99,6 +99,7 @@ struct fx_offscreen_buffers {
   struct fx_shadow_cache {
     struct fx_shadow_key {
       float radius, width, height; // of the caster, in texels
+      uint32_t format;             // of the mask
     } key;
     struct fx_framebuffer* buffer;
     bool filled;

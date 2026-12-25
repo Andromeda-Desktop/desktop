@@ -3342,6 +3342,7 @@ static bool baked_shadow(
   const float scale = SHADOW_MASK_SIGMA / sigma;
   struct fx_shadow_key key = {
       .radius = SHADOW_MASK_RADIUS_STEP * roundf(fmaxf(radius, 0.0f) * scale / SHADOW_MASK_RADIUS_STEP),
+      .format = offscreen_buffer_format(pass, true),
   };
   const float slices = 2.0f * (key.radius + 4.0f * SHADOW_MASK_SIGMA);
   key.width = fminf(slices, width * scale);
