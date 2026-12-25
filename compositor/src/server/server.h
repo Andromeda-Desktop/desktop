@@ -22,6 +22,7 @@
 #include "scene/surface_shadow.h"
 #include "server/focus.h"
 #include "output/display_layouts.h"
+#include "server/hang_watch.h"
 #include "server/output_manager_apply.h"
 #include "server/sleep_watch.h"
 #include "server/xdg_session_state.h"
@@ -1460,13 +1461,17 @@ namespace andromeda {
     wl_event_source* m_restartLockEscape = nullptr;
     bool m_lockFileManaged = false;
     wl_event_source* m_watchdogTimer = nullptr;
-    bool m_stuckSubmitLogged = false;
+    std::unique_ptr<HangWatch> m_hangWatch;
+    bool m_stuckSubmitReported = false;
+    int64_t m_watchedSubmitNs = 0;     // the GPU submit that runs at this tick of the watchdog; 0 = none
+    int64_t m_submitMemoryWaitUs = -1; // memoryWaitUs() at its first tick
     // One-shot after resume: logs each output that should show something and presented nothing.
     wl_event_source* m_resumeCheckTimer = nullptr;
     // The session compositor's logind PrepareForSleep feed: Sleep and Resume for applyActivity, and the watchdog pause.
     std::unique_ptr<SleepWatch> m_sleepWatch;
     void onPrepareForSleep(bool sleeping);
     int m_watchdogIntervalMs = 0;
+    long long m_watchdogUsec = 0;
     std::string m_notifySocket;
     // Snapshot events to IPC subscribers and the provider, at most one per kIpcSnapshotIntervalMs per family. Null in
     // greeter mode, which has no control socket.

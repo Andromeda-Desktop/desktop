@@ -1,12 +1,12 @@
 #include "output/stall_probe.h"
 
-#include <andromedafx/render/frame_stats.h>
-#include "wlr.h"
 #include "protocols/stall_watch.h"
+#include "wlr.h"
 
+#include <andromedafx/render/frame_stats.h>
 #include <atomic>
-#include <charconv>
 #include <cerrno>
+#include <charconv>
 #include <csignal>
 #include <ctime>
 #include <fcntl.h>
@@ -15,9 +15,10 @@
 #include <pthread.h>
 #include <string_view>
 #include <sys/timerfd.h>
+#include <sys/wait.h>
 #include <thread>
-#include <utility>
 #include <unistd.h>
+#include <utility>
 
 namespace andromeda {
 
@@ -96,6 +97,7 @@ namespace andromeda {
 
 #ifdef ANDROMEDA_TEST_IPC
     int gTestStallMs = 0;
+    bool gTestStallInKernel = false;
 #endif
 
     stall::Watch& watchdog() {
@@ -142,6 +144,16 @@ namespace andromeda {
     }
     watchdog().arm(m_startNs);
 #ifdef ANDROMEDA_TEST_IPC
+    if (gTestStallMs > 0 && std::exchange(gTestStallInKernel, false)) {
+      // The parent of a vfork waits in state D until the child ends.
+      const auto us = static_cast<useconds_t>(std::exchange(gTestStallMs, 0)) * 1000;
+      if (const pid_t child = vfork(); child == 0) {
+        usleep(us);
+        _exit(0);
+      } else if (child > 0) {
+        waitpid(child, nullptr, 0);
+      }
+    }
     // The stack signal of developer diagnostics ends a sleep early: sleep to the deadline.
     for (const uint64_t until = m_startNs + static_cast<uint64_t>(std::exchange(gTestStallMs, 0)) * 1'000'000;
          monotonicNs() < until;) {
@@ -156,8 +168,9 @@ namespace andromeda {
   }
 
 #ifdef ANDROMEDA_TEST_IPC
-  void StallProbe::stallNextFrame(int ms) {
+  void StallProbe::stallNextFrame(int ms, bool inKernel) {
     gTestStallMs = ms;
+    gTestStallInKernel = inKernel;
   }
 #endif
 

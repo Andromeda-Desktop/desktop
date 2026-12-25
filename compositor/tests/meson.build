@@ -55,6 +55,7 @@ unit_tests = [
   ['value-parse', ['unit/value_parse.cpp'], []],
   ['keybind-parse', ['unit/keybind_parse.cpp'], []],
   ['lid-state', ['unit/lid_state.cpp'], []],
+  ['hang-watch', ['unit/hang_watch.cpp'], [andromeda_core_dep]],
   ['output-enable-overrides', ['unit/output_enable_overrides.cpp'], []],
   ['modifier-tap', ['unit/modifier_tap.cpp'], []],
   ['key-pipeline', ['unit/key_pipeline.cpp'], []],
