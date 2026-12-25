@@ -69,7 +69,7 @@ namespace settings {
         {"changes", kSys, "history", false},
     }};
 
-    constexpr std::array<SettingsPart, 35> kParts{{
+    constexpr std::array<SettingsPart, 36> kParts{{
         {"appearance", "appearance", kAppearance},
         {"wallpaper", "wallpaper", kWallpaper},
         {"desktop-dock", "desktop-dock", kDock},
