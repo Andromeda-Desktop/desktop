@@ -62,6 +62,7 @@ int main() {
   };
 
   std::string copied;
+  bool secret = false;
   std::string board = "Priya";
   std::vector<fs::path> opened;
   std::vector<fs::path> trashed;
@@ -70,8 +71,9 @@ int main() {
       dir,
       {
           .copy =
-              [&copied](const std::string& text) {
-                copied = text;
+              [&](const std::string& text, bool isSecret) {
+                copied = board = text;
+                secret = isSecret;
                 return true;
               },
           .clipboard = [&board] { return std::optional(board); },
@@ -126,6 +128,17 @@ int main() {
   TEST_CHECK(
       snippets.previewText(snippets.queryPrefixed("").back()).contains("{clipboard} for the text you copied last")
   );
+  board = "Maya";
+  TEST_CHECK(snippets.activate(reply) && copied == "Hi Maya, 25/12/2026 at 09:30 works.");
+  TEST_CHECK(secret); // a copied password would be in it: no clipboard history keeps it
+  // What a snippet put on the clipboard is not what the user copied: neither its own text nor another one's.
+  TEST_CHECK(snippets.activate(reply) && copied == "Hi Maya, 25/12/2026 at 09:30 works.");
+  TEST_CHECK(snippets.activate(*snippets.resultById("Address")) && copied == "New house" && !secret);
+  snippets.onLauncherOpened();
+  TEST_CHECK(snippets.activate(reply) && copied == "Hi Maya, 25/12/2026 at 09:30 works.");
+  board = "Ravi";
+  snippets.onLauncherOpened();
+  TEST_CHECK(snippets.activate(reply) && copied == "Hi Ravi, 25/12/2026 at 09:30 works.");
   board = "Maya";
   TEST_CHECK(snippets.activate(reply) && copied == "Hi Maya, 25/12/2026 at 09:30 works.");
 

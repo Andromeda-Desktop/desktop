@@ -201,9 +201,9 @@ Text you paste often, such as an address, a signature or a standard reply, under
 | ----------- | --------------- |
 | `{date}` | Today's date, as your region writes it |
 | `{time}` | The time, as your clock shows it |
-| `{clipboard}` | The text you copied last |
+| `{clipboard}` | The text you copied last. A snippet you pasted since does not count, so the same one works again and again |
 
-Each snippet is a text file in `~/.config/andromeda/shell/snippets`, named after the snippet, and only you can read it.
+Each snippet is a text file in `~/.config/andromeda/shell/snippets`, named after the snippet, and only you can read it. A snippet with `{clipboard}` stays out of the clipboard history once it is filled in, because what you copied may be a password.
 
 ### Web addresses and quicklinks
 

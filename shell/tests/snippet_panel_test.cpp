@@ -86,7 +86,7 @@ int main() {
         dir / "snippets",
         SnippetProvider::Hooks{
             .copy =
-                [&copied](const std::string& text) {
+                [&copied](const std::string& text, bool) {
                   copied = text;
                   return true;
                 },

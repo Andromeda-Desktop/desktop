@@ -1021,7 +1021,10 @@ void Application::initPanelManagerAndPanels() {
     launcherPanel->addProvider(std::make_unique<SnippetProvider>(
         std::filesystem::path(FileUtils::configDir()) / "snippets",
         SnippetProvider::Hooks{
-            .copy = [this](const std::string& text) { return m_clipboardService.copyText(text); },
+            .copy =
+                [this](const std::string& text, bool secret) {
+                  return secret ? m_clipboardService.copySecretText(text) : m_clipboardService.copyText(text);
+                },
             .clipboard = [this] { return m_clipboardService.clipboardText(); },
             .clock =
                 [this] {

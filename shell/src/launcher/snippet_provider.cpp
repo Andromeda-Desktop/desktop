@@ -5,6 +5,7 @@
 #include "launcher/command_provider.h"
 #include "protocols/async_file_writer.h"
 #include "util/file_utils.h"
+#include "util/secure_wipe.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -21,6 +22,7 @@ namespace {
   constexpr std::size_t kMaxName = 80;
   constexpr std::size_t kMaxBytes = 256UL * 1024;
   constexpr std::string_view kSuffix = ".txt";
+  constexpr std::string_view kClipboard = "{clipboard}";
 
   // Results that are no snippet. A name never has a slash, so none is taken from a snippet.
   constexpr std::string_view kFolder = "/";
@@ -38,6 +40,13 @@ namespace {
 
   bool writePrivate(const fs::path& path, std::string_view text) {
     return andromeda::writeFileReplacing(path, text, 0600, 0700);
+  }
+
+  // What the user copied may be a password.
+  void wipe(std::optional<std::string>& text) {
+    if (text.has_value()) {
+      util::secureWipe(*text);
+    }
   }
 
   bool readFile(const fs::path& path, std::string& text) {
@@ -81,7 +90,7 @@ std::string launcher::fillSnippet(std::string_view text, const SnippetValues& va
       return true;
     };
     if (!put("{date}", values.date) && !put("{time}", values.time)
-        && !(values.clipboard.has_value() && put("{clipboard}", *values.clipboard))) {
+        && !(values.clipboard.has_value() && put(kClipboard, *values.clipboard))) {
       out += '{';
       text.remove_prefix(1);
     }
@@ -143,12 +152,49 @@ const SnippetProvider::Snippet* SnippetProvider::snippet(const std::string& name
   return it == m_snippets.end() ? nullptr : &it->second;
 }
 
-std::string SnippetProvider::filled(const std::string& text) const {
-  launcher::SnippetValues values = m_hooks.clock ? m_hooks.clock() : launcher::SnippetValues{};
-  if (m_hooks.clipboard && text.contains("{clipboard}")) {
-    values.clipboard = m_hooks.clipboard().value_or(std::string());
+std::optional<std::string> SnippetProvider::copied() const {
+  std::optional<std::string> now = m_hooks.clipboard ? m_hooks.clipboard() : std::nullopt;
+  return m_pasted.has_value() && now == m_pasted->text ? m_pasted->replaced : now;
+}
+
+void SnippetProvider::forgetReplaced() {
+  if (m_pasted.has_value() && (!m_hooks.clipboard || m_hooks.clipboard() != m_pasted->text)) {
+    util::secureWipe(m_pasted->text);
+    wipe(m_pasted->replaced);
+    m_pasted.reset();
   }
-  return launcher::fillSnippet(text, values);
+}
+
+SnippetProvider::~SnippetProvider() {
+  if (m_pasted.has_value()) {
+    util::secureWipe(m_pasted->text);
+    wipe(m_pasted->replaced);
+  }
+}
+
+bool SnippetProvider::put(const std::string& name) {
+  // Read again: it may have been edited since the launcher opened, and a key runs without opening it.
+  std::string text;
+  if (!m_hooks.copy || launcher::snippetName(name).empty() || !readFile(file(name), text) || text.empty()) {
+    return false;
+  }
+  launcher::SnippetValues values = m_hooks.clock ? m_hooks.clock() : launcher::SnippetValues{};
+  std::optional<std::string> last = copied();
+  const bool secret = m_hooks.clipboard && text.contains(kClipboard);
+  if (secret) {
+    values.clipboard = last.value_or(std::string());
+  }
+  text = launcher::fillSnippet(text, values);
+  wipe(values.clipboard);
+  if (!m_hooks.copy(text, secret)) {
+    return false;
+  }
+  if (m_pasted.has_value()) {
+    util::secureWipe(m_pasted->text);
+    wipe(m_pasted->replaced);
+  }
+  m_pasted = Pasted{.text = std::move(text), .replaced = std::move(last)};
+  return true;
 }
 
 std::string SnippetProvider::shown(const std::string& text) const {
@@ -237,7 +283,7 @@ std::vector<LauncherResult> SnippetProvider::queryPrefixed(std::string_view text
          .preview = true}
     );
   } else if (!name.empty() && taken(name).empty()) {
-    if (m_hooks.clipboard && !StringUtils::trim(m_hooks.clipboard().value_or(std::string())).empty()) {
+    if (!StringUtils::trim(copied().value_or(std::string())).empty()) {
       out.push_back(
           {.id = std::string(kKeep) + name,
            .title = i18n::tr("launcher.snippets.keep", "name", name),
@@ -282,7 +328,7 @@ bool SnippetProvider::activate(const LauncherResult& result) {
     return false; // the launcher stays for the name
   }
   if (result.id.starts_with(kKeep)) {
-    return m_hooks.clipboard && save(result.id.substr(kKeep.size()), m_hooks.clipboard().value_or(std::string()));
+    return save(result.id.substr(kKeep.size()), copied().value_or(std::string()));
   }
   if (!pastes(result.id)) {
     const bool folder = result.id == kFolder;
@@ -300,10 +346,7 @@ bool SnippetProvider::activate(const LauncherResult& result) {
     );
     return true;
   }
-  // Read again: it may have been edited since the launcher opened, and a key runs without opening it.
-  std::string text;
-  return m_hooks.copy && !launcher::snippetName(result.id).empty() && readFile(file(result.id), text) && !text.empty()
-      && m_hooks.copy(filled(text));
+  return put(result.id);
 }
 
 std::vector<LauncherAction> SnippetProvider::actions(const LauncherResult& result) const {
