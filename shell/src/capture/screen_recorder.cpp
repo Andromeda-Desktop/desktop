@@ -1,13 +1,17 @@
 #include "capture/screen_recorder.h"
 
 #include "capture/gstreamer_api.h"
+#include "compositors/compositor_platform.h"
+#include "core/deferred_call.h"
 #include "core/log.h"
+#include "i18n/i18n.h"
 #include "notification/notification_manager.h"
 #include "protocols/async_file_writer.h"
 
 #include <algorithm>
 #include <cstdlib>
 #include <ctime>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <glib.h>
@@ -27,8 +31,8 @@ namespace {
   constexpr Time kEndTimeout = 5s;
   // The same while the shell quits, which cannot wait long.
   constexpr Time kQuitTimeout = 1s;
-  // The picker waits for the user, so this only ends a portal that hangs without leaving the bus.
-  constexpr Time kStartTimeout = 2min;
+  // The portal answers in moments, also when the bus has to start it. This ends one that hangs.
+  constexpr Time kStartTimeout = 15s;
 
   constexpr Time kDiskEvery = 2s;
   // Room to end the file, and for everything else that writes there. At 50 Mbit/s two seconds are 13 MB.
@@ -91,6 +95,28 @@ namespace {
     return sound.microphone ? "the microphone" : "the computer's sound";
   }
 
+  // The part of the screen that an area covers, or no crop for a source that is recorded whole. Fails for an area that
+  // is not on the screen.
+  std::expected<std::optional<CropGeometry>, std::monostate>
+  cropFor(const recording::Source& source, const LogicalRect& screen) {
+    const auto* area = std::get_if<capture_session::AreaTarget>(&source);
+    if (area == nullptr) {
+      return std::nullopt;
+    }
+    const LogicalRect& r = area->rect;
+    const int left = std::max(r.x, screen.x);
+    const int top = std::max(r.y, screen.y);
+    const int right = std::min(r.x + r.width, screen.x + screen.width);
+    const int bottom = std::min(r.y + r.height, screen.y + screen.height);
+    if (right - left < 2 || bottom - top < 2) {
+      return std::unexpected(std::monostate{});
+    }
+    return CropGeometry{
+        .stream = screen,
+        .region = {.x = left - screen.x, .y = top - screen.y, .width = right - left, .height = bottom - top},
+    };
+  }
+
   std::vector<GstElement*> testPicture(const RecordingPipeline::Make& make) {
     GstElement* src = make("videotestsrc");
     GstElement* filter = make("capsfilter");
@@ -109,11 +135,14 @@ namespace {
 
 } // namespace
 
-ScreenRecorder::ScreenRecorder(SessionBus& bus, NotificationManager& notifications)
-    : m_bus(bus), m_notifications(notifications) {}
+ScreenRecorder::ScreenRecorder(SessionBus& bus, NotificationManager& notifications, const CompositorPlatform& platform)
+    : m_bus(bus), m_notifications(notifications), m_platform(platform) {}
 
 ScreenRecorder::~ScreenRecorder() {
   m_changed = nullptr;
+  if (m_preparing.joinable()) {
+    m_preparing.join();
+  }
   handle(recording::ShellQuits{now()});
   const Time end = now() + kQuitTimeout;
   while (!m_state.finishing.empty() && now() < end) {
@@ -158,7 +187,6 @@ std::string ScreenRecorder::toggle(std::optional<LogicalRect> region) {
   }
   recording::Options options;
   options.sound.computer = true;
-  // The portal's picker asks for the screen.
   return region.has_value() ? start(capture_session::AreaTarget{*region}, options)
                             : start(capture_session::ScreenTarget{}, options);
 }
@@ -188,68 +216,128 @@ void ScreenRecorder::handle(const recording::Event& event) {
 
 void ScreenRecorder::run(const recording::StartPipeline& effect) {
   const Id id = effect.id;
-  if (std::holds_alternative<recording::WindowSource>(effect.source) || !effect.options.leftOut.empty()) {
-    // The portal's stream shows a whole screen with everything on it.
-    handle(recording::StartFailed{.id = id, .reason = "a single window cannot be recorded yet"});
+  if (!effect.options.leftOut.empty()) {
+    // The one place that asks for it. The compositor cannot do it yet, and a video that shows such a window is worse
+    // than none.
+    handle(recording::StartFailed{.id = id, .reason = i18n::tr("recording.leave-out-unavailable")});
     return;
   }
   const std::string file = recordingPath();
   if (const auto room = freeBytes(videosDir()); room.has_value() && *room < kDiskRoom) {
-    handle(recording::StartFailed{.id = id, .reason = "the disk is almost full"});
+    handle(recording::StartFailed{.id = id, .reason = i18n::tr("recording.disk-full")});
     return;
   }
 
   Work& work = m_work[id];
   if (std::getenv("ANDROMEDA_RECORD_TEST_SOURCE") != nullptr || std::getenv("NOCTALIA_RECORD_TEST_SOURCE") != nullptr) {
-    startPipeline(id, effect.source, {.id = id, .file = file, .source = testPicture, .crop = {}}, kTestScreen);
+    if (!cropFor(effect.source, kTestScreen).has_value()) {
+      startPipeline(id, effect.source, {}, kTestScreen);
+      return;
+    }
+    whenPrepared(id, [this, id, file, source = effect.source] {
+      startPipeline(id, source, {.id = id, .file = file, .source = testPicture, .crop = {}}, kTestScreen);
+    });
     return;
   }
   work.deadline = now() + kStartTimeout;
-  work.cast = std::make_unique<PortalCast>(m_bus, m_restoreToken);
-  work.cast->open(
-      effect.options.pointer,
-      [this, id, file, source = effect.source](const std::expected<PortalCast::Stream, std::string>& stream) {
+  work.cast = std::make_unique<PortalCast>(m_bus);
+  const auto* window = std::get_if<capture_session::WindowTarget>(&effect.source);
+  PortalCast::Done done =
+      [this, id, file, source = effect.source,
+       gone = window != nullptr
+           ? recording::Ending::WindowClosed
+           : recording::Ending::ScreenRemoved](const std::expected<PortalCast::Stream, std::string>& stream) {
         if (!stream.has_value()) {
           handle(recording::StartFailed{.id = id, .reason = stream.error()});
           return;
         }
-        // pipewiresrc dups the fd when it opens (inside start()) and never closes ours.
         const auto pictures = [&stream](const RecordingPipeline::Make& make) {
           GstElement* src = make("pipewiresrc");
           if (src != nullptr) {
             const std::string path = std::to_string(stream->node);
-            g_object_set(
-                src, "fd", stream->fd, "path", path.c_str(), "do-timestamp", TRUE, "keepalive-time", 1000, nullptr
-            );
-            // Otherwise a recording of an unplugged screen would go on with its last picture.
+            g_object_set(src, "path", path.c_str(), "do-timestamp", TRUE, "keepalive-time", 1000, nullptr);
+            // Otherwise a recording of a closed window or an unplugged screen would go on with its last picture.
             gstreamer().gst_util_set_object_arg(G_OBJECT(src), "on-disconnect", "eos");
           }
           return std::vector<GstElement*>{src};
         };
-        startPipeline(id, source, {.id = id, .file = file, .source = pictures, .crop = {}}, stream->screen);
+        startPipeline(
+            id, source, {.id = id, .file = file, .source = pictures, .crop = {}, .sourceGone = gone}, stream->screen
+        );
+      };
+  whenPrepared(
+      id, [this, id, source = effect.source, pointer = effect.options.pointer, done = std::move(done)]() mutable {
+        PortalCast& cast = *m_work[id].cast;
+        if (const auto* target = std::get_if<capture_session::WindowTarget>(&source)) {
+          cast.open(*target, pointer, std::move(done));
+        } else {
+          cast.open(capture_session::ScreenTarget{.output = outputFor(source)}, pointer, std::move(done));
+        }
       }
   );
+}
+
+std::string ScreenRecorder::outputFor(const recording::Source& source) const {
+  const WaylandOutput* chosen = nullptr;
+  if (const auto* area = std::get_if<capture_session::AreaTarget>(&source)) {
+    const LogicalRect& r = area->rect;
+    std::int64_t largest = 0;
+    for (const WaylandOutput& output : m_platform.outputs()) {
+      const std::int64_t width =
+          std::min(r.x + r.width, output.logicalX + output.logicalWidth) - std::max(r.x, output.logicalX);
+      const std::int64_t height =
+          std::min(r.y + r.height, output.logicalY + output.logicalHeight) - std::max(r.y, output.logicalY);
+      if (width > 0 && height > 0 && width * height > largest) {
+        largest = width * height;
+        chosen = &output;
+      }
+    }
+  } else if (
+      const auto* screen = std::get_if<capture_session::ScreenTarget>(&source);
+      screen != nullptr && !screen->output.empty()
+  ) {
+    return screen->output;
+  }
+  if (chosen == nullptr) {
+    chosen = m_platform.findOutputByWl(m_platform.preferredInteractiveOutput());
+  }
+  return chosen != nullptr ? chosen->connectorName : std::string{};
+}
+
+void ScreenRecorder::whenPrepared(Id id, std::function<void()> then) {
+  if (RecordingPipeline::prepared()) {
+    then();
+    return;
+  }
+  m_whenPrepared.emplace_back([this, id, then = std::move(then)] {
+    if (m_work.contains(id)) {
+      then();
+    }
+  });
+  if (m_preparing.joinable()) {
+    return;
+  }
+  m_preparing = std::thread([this, alive = std::weak_ptr<const void>(m_alive)] {
+    RecordingPipeline::prepare();
+    DeferredCall::callLaterIfAlive(alive, [this] {
+      m_preparing.join();
+      for (const auto& next : std::exchange(m_whenPrepared, {})) {
+        next();
+      }
+    });
+  });
 }
 
 void ScreenRecorder::startPipeline(
     Id id, const recording::Source& source, RecordingPipeline::Setup setup, LogicalRect screen
 ) {
-  if (const auto* area = std::get_if<capture_session::AreaTarget>(&source)) {
-    const LogicalRect& r = area->rect;
-    const int left = std::max(r.x, screen.x);
-    const int top = std::max(r.y, screen.y);
-    const int right = std::min(r.x + r.width, screen.x + screen.width);
-    const int bottom = std::min(r.y + r.height, screen.y + screen.height);
-    if (right - left < 2 || bottom - top < 2) {
-      kLog.warn("the region is not on the recorded display");
-      handle(recording::StartFailed{.id = id, .reason = "the region is not on the recorded display"});
-      return;
-    }
-    setup.crop = CropGeometry{
-        .stream = screen,
-        .region = {.x = left - screen.x, .y = top - screen.y, .width = right - left, .height = bottom - top},
-    };
+  const auto crop = cropFor(source, screen);
+  if (!crop.has_value()) {
+    kLog.warn("the region is not on the recorded display");
+    handle(recording::StartFailed{.id = id, .reason = i18n::tr("recording.outside-screen")});
+    return;
   }
+  setup.crop = *crop;
   const std::string file = setup.file;
   Work& work = m_work[id];
   work.pipeline = std::make_unique<RecordingPipeline>(std::move(setup));
@@ -281,9 +369,7 @@ void ScreenRecorder::run(const recording::ApplySound& effect) {
     return;
   }
   if (std::exchange(work.deadline, std::nullopt).has_value()) {
-    m_notifications.addInternal(
-        kShellNotificationAppName, "Recording started", "Run screen-record-toggle again to stop and save"
-    );
+    m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.started"), {});
   }
   work.pipeline->setSound(effect.sound);
   kLog.info("microphone {}, computer's sound {}", effect.sound.microphone, effect.sound.computer);
@@ -335,25 +421,32 @@ void ScreenRecorder::run(const recording::TellExport& effect) {
   if (!effect.file.empty()) {
     m_exports.erase(effect.id);
     kLog.info("part of a recording saved to {}", effect.file);
-    m_notifications.addInternal(kShellNotificationAppName, "Recording saved", effect.file);
+    m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.saved"), effect.file);
     return;
   }
   run(recording::StopExport{effect.id});
   kLog.warn("saving a part of a recording failed: {}", effect.reason);
-  m_notifications.addInternal(kShellNotificationAppName, "Recording failed", effect.reason);
+  m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.failed"), effect.reason);
 }
 
 void ScreenRecorder::run(const recording::TellUser& effect) {
   if (const auto* saved = std::get_if<recording::Saved>(&effect.outcome)) {
-    if (const RecordingPipeline* done = pipeline(saved->id); done != nullptr && done->droppedPictures() > 0) {
-      kLog.warn("{} pictures were left out: the encoder was late", done->droppedPictures());
+    bool opus = false;
+    if (const RecordingPipeline* done = pipeline(saved->id); done != nullptr) {
+      opus = done->opusSound();
+      if (done->droppedPictures() > 0) {
+        kLog.warn("{} pictures were left out: the encoder was late", done->droppedPictures());
+      }
     }
     m_work.erase(saved->id);
     if (!saved->reason.empty()) {
       kLog.warn("the recording ended early: {}", saved->reason);
     }
     kLog.info("recording saved to {}", saved->file);
-    m_notifications.addInternal(kShellNotificationAppName, "Recording saved", saved->file);
+    m_notifications.addInternal(
+        kShellNotificationAppName, i18n::tr("recording.saved"),
+        opus ? i18n::tr("recording.saved-opus", "file", saved->file) : saved->file
+    );
     return;
   }
   const auto& failed = std::get<recording::Failed>(effect.outcome);
@@ -361,7 +454,7 @@ void ScreenRecorder::run(const recording::TellUser& effect) {
   // Without a reason it was cancelled.
   if (!failed.reason.empty()) {
     kLog.warn("recording failed: {}", failed.reason);
-    m_notifications.addInternal(kShellNotificationAppName, "Recording failed", failed.reason);
+    m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.failed"), failed.reason);
   }
 }
 

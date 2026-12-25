@@ -151,6 +151,7 @@ struct RecordingPipeline::Impl {
         waiting, "sink", static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM),
         onVideo
     );
+    probe(waiting, "src", GST_PAD_PROBE_TYPE_EVENT_UPSTREAM, onAskedAgain);
     probe(mux, "src", GST_PAD_PROBE_TYPE_BUFFER, onWritten);
     if (!buildSound(mux)) {
       return fail("the recording's sound cannot link");
@@ -170,7 +171,14 @@ struct RecordingPipeline::Impl {
   // in while they are on. Without an encoder for it the video has no sound.
   bool buildSound(GstElement* mux) {
     // AAC plays everywhere but its encoder is in gst-plugins-bad; Opus is in gst-plugins-base.
-    GstElement* encoder = make->first({"fdkaacenc", "opusenc"});
+    GstElement* encoder = nullptr;
+    for (const char* factory : {"fdkaacenc", "opusenc"}) {
+      encoder = make->first({factory});
+      if (encoder != nullptr) {
+        opus = std::string_view(factory) == "opusenc";
+        break;
+      }
+    }
     if (encoder == nullptr) {
       kLog.warn("no encoder for sound: the video is silent");
       return true;
@@ -294,6 +302,14 @@ struct RecordingPipeline::Impl {
   }
   static GstPadProbeReturn onSound(GstPad* pad, GstPadProbeInfo* info, gpointer self) {
     return static_cast<Impl*>(self)->sound(pad, info);
+  }
+
+  // The size of the video is set with the first picture, and GStreamer then asks every element before it whether it
+  // wants another format. PipeWire's source would answer by leaving its stream and joining it again, which ends the
+  // pictures. The converter takes any picture, so the question stops here.
+  static GstPadProbeReturn onAskedAgain(GstPad* /*pad*/, GstPadProbeInfo* info, gpointer /*self*/) {
+    return GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info)) == GST_EVENT_RECONFIGURE ? GST_PAD_PROBE_DROP
+                                                                                   : GST_PAD_PROBE_OK;
   }
 
   static GstPadProbeReturn onWritten(GstPad* /*pad*/, GstPadProbeInfo* info, gpointer /*self*/) {
@@ -563,9 +579,7 @@ struct RecordingPipeline::Impl {
         if (gstreamer().gst_structure_has_name(gstreamer().gst_message_get_structure(message), kStarted)) {
           pending.push_back(recording::Started{.id = setup.id, .at = begun});
         } else {
-          pending.push_back(
-              recording::SourceGone{.id = setup.id, .ending = recording::Ending::ScreenRemoved, .at = now()}
-          );
+          pending.push_back(recording::SourceGone{.id = setup.id, .ending = setup.sourceGone, .at = now()});
         }
         break;
       case GST_MESSAGE_EOS:
@@ -601,6 +615,7 @@ struct RecordingPipeline::Impl {
   std::vector<recording::Event> pending;
   bool over = false;
   std::atomic<std::uint64_t> dropped = 0;
+  bool opus = false;
 
   std::mutex mutex; // guards what follows, up to `begun`
   std::optional<recording::Timeline> timeline;
@@ -620,10 +635,30 @@ struct RecordingPipeline::Impl {
   bool pushingSound = false;
 };
 
-RecordingPipeline::RecordingPipeline(Setup setup) : m_impl(std::make_unique<Impl>(std::move(setup))) {
+RecordingPipeline::RecordingPipeline(Setup setup) : m_impl(std::make_unique<Impl>(std::move(setup))) { prepare(); }
+
+namespace {
+
+  std::atomic<bool> gPrepared = false;
+
+} // namespace
+
+bool RecordingPipeline::prepared() { return gPrepared; }
+
+void RecordingPipeline::prepare() {
+  if (gPrepared) {
+    return;
+  }
   if (!gstreamer().gst_is_initialized()) {
     gstreamer().gst_init(nullptr, nullptr);
   }
+  // A plugin's library is read when its first element is made.
+  for (const char* name : {"pipewiresrc", "videoconvertscale", "videocrop", "vah264enc", "h264parse", "mp4mux"}) {
+    if (GstElement* element = gstreamer().gst_element_factory_make(name, nullptr); element != nullptr) {
+      gstreamer().gst_object_unref(element);
+    }
+  }
+  gPrepared = true;
 }
 
 RecordingPipeline::~RecordingPipeline() { m_impl->tearDown(); }
@@ -683,3 +718,5 @@ std::vector<recording::Event> RecordingPipeline::dispatch() {
 const std::string& RecordingPipeline::file() const { return m_impl->setup.file; }
 
 std::uint64_t RecordingPipeline::droppedPictures() const { return m_impl->dropped; }
+
+bool RecordingPipeline::opusSound() const { return m_impl->opus; }

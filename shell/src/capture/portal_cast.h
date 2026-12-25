@@ -1,7 +1,7 @@
 #pragma once
 
+#include "capture/recording_state.h"
 #include "capture/screencopy_capture.h"
-#include "dbus/name_owner_watch.h"
 
 #include <cstdint>
 #include <expected>
@@ -13,49 +13,38 @@
 
 class SessionBus;
 
-// One ScreenCast portal session: the pictures of a screen as a PipeWire stream. Our portal's picker asks which screen
-// the first time in a shell session; later casts reuse the choice through the restore token.
+// One ScreenCast session of our own portal: a screen or one window as a PipeWire stream. The shell names the source, so
+// no picker asks; the portal lets nobody else but the frontend in.
 class PortalCast {
 public:
   struct Stream {
-    int fd = -1; // PipeWire remote; valid while the callback runs
-    std::uint32_t node = 0;
-    LogicalRect screen;
+    std::uint32_t node = 0; // on the session's own PipeWire
+    LogicalRect screen;     // a screen's place in the layout; a window has only a size
   };
-  // An error is empty when the user cancelled the picker. Runs once, never inside open().
+  // Runs once, never inside open().
   using Done = std::function<void(std::expected<Stream, std::string>)>;
 
-  // The token outlives the cast; it is updated with every cast.
-  PortalCast(SessionBus& bus, std::string& restoreToken);
+  explicit PortalCast(SessionBus& bus);
   // Ends the cast.
   ~PortalCast();
   PortalCast(const PortalCast&) = delete;
   PortalCast& operator=(const PortalCast&) = delete;
 
-  void open(bool pointer, Done done);
+  void open(const capture_session::ScreenTarget& screen, bool pointer, Done done);
+  void open(const capture_session::WindowTarget& window, bool pointer, Done done);
 
 private:
   using Results = std::map<std::string, sdbus::Variant>;
 
-  void request(
-      const std::string& method, std::function<void(const Results&)> onResponse,
-      std::function<void(sdbus::IProxy&, Results)> call
-  );
-  void selectSources();
-  void start();
-  void openRemote(std::uint32_t node, LogicalRect screen);
-  void fail(std::string reason);
-  // The reply handler of a call that only reports its error.
-  [[nodiscard]] std::function<void(std::optional<sdbus::Error>, sdbus::ObjectPath)> failOnError();
+  void open(std::uint32_t type, Results source, bool pointer, Done done);
+  // Calls `method` with a request handle and the session; `next` gets the results of a call that went well.
+  template <typename... Args> void call(const char* method, std::function<void(const Results&)> next, Args&&... args);
+  void finish(std::expected<Stream, std::string> result);
 
   SessionBus& m_bus;
-  std::string& m_restoreToken;
-  bool m_pointer = true;
   Done m_done;
   std::unique_ptr<sdbus::IProxy> m_portal;
-  std::unique_ptr<sdbus::IProxy> m_request;
-  NameOwnerWatch m_ownerWatch;
   std::string m_session;
-  // Handlers run inside the proxies above, so what may destroy this cast runs later, if it is still there.
+  // Handlers run inside the proxy above, so what may destroy this cast runs later, if it is still there.
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

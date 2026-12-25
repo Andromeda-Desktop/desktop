@@ -1872,6 +1872,16 @@
       "power": "Power"
     }
   },
+  "recording": {
+    "started": "Recording started",
+    "saved": "Recording saved",
+    "saved-opus": "{file}\nIts sound is Opus. Some players can't play that in an MP4.",
+    "failed": "Recording failed",
+    "disk-full": "The disk is almost full.",
+    "source-gone": "The window or screen is gone.",
+    "outside-screen": "The area is not on a screen.",
+    "leave-out-unavailable": "A window can't be left out yet."
+  },
   "live-activity": {
     "call-ringing": "Incoming call",
     "recording": "Recording the screen",

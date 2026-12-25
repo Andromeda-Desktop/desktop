@@ -18,15 +18,8 @@ namespace recording {
   // CLOCK_MONOTONIC, which is also the pipeline's clock.
   using Time = std::chrono::nanoseconds;
 
-  // A window is named by its ext_foreign_toplevel_handle_v1 identifier: the number in capture_session::WindowTarget
-  // lives only as long as its still.
-  struct WindowSource {
-    std::string identifier;
-    // Recorded instead while the window cannot be captured by itself.
-    std::string output;
-    bool operator==(const WindowSource&) const = default;
-  };
-  using Source = std::variant<capture_session::AreaTarget, WindowSource, capture_session::ScreenTarget>;
+  using Source =
+      std::variant<capture_session::AreaTarget, capture_session::WindowTarget, capture_session::ScreenTarget>;
 
   struct Sound {
     bool microphone = false;

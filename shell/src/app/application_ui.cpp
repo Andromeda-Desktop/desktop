@@ -375,6 +375,9 @@ void Application::initLockScreenAndSession() {
       [this] {
         m_idleGraceOverlay.hide();
         m_screenshotService.onSessionLocked();
+        if (m_screenRecorder != nullptr) {
+          m_screenRecorder->screenLocked();
+        }
         m_lockscreenWidgetsController.onLockStateChanged();
         m_idleManager.setSessionLocked(true);
         syncAppIdleInhibit();
