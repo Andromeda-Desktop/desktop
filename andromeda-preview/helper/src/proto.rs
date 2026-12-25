@@ -55,6 +55,8 @@ pub const OP_MARKS: u32 = 20;
 pub const OP_ANNOT_SHOW: u32 = 21;
 /// b = annotation id, c = 0xRRGGBB. Reply `OP_ANNOT_REPLY`.
 pub const OP_ANNOT_COLOR: u32 = 22;
+/// b = annotation id. Reply `OP_ANNOT_TEXT_REPLY`.
+pub const OP_ANNOT_TEXT: u32 = 23;
 pub const PAPER_WHITE: u32 = 0;
 pub const PAPER_CREAM: u32 = 1;
 pub const PAPER_DARK: u32 = 2;
@@ -98,6 +100,8 @@ pub const OP_OUTLINE_REPLY: u32 = 0x8e;
 /// a = page, b = marks; the fd (b > 0) holds b records, bottom mark first: 4 f32 in points (origin top left), then
 /// u32 annotation id, u32 `ANNOT_*` kind and u32 0xRRGGBB.
 pub const OP_MARKS_REPLY: u32 = 0x90;
+/// a = byte length of what the mark says, b = byte length of who made it; fd (when a or b > 0) = both, UTF-8.
+pub const OP_ANNOT_TEXT_REPLY: u32 = 0x91;
 /// a = ERR_*.
 pub const OP_ERROR: u32 = 0xff;
 

@@ -121,6 +121,16 @@ fn annotations_survive_a_save_and_a_removed_one_does_not() {
     let mut note = f32s(&[200.0, 40.0]);
     note.extend_from_slice("Check the date".as_bytes());
     let note_id = helper.ask(Msg::new(OP_ANNOT_ADD, 0, ANNOT_NOTE, 0xffd400, 0), Some(body(&note))).b;
+    let (reply, fd) = helper.ask_data(Msg::new(proto::OP_ANNOT_TEXT, 0, note_id, 0, 0), None);
+    assert_eq!((reply.op, reply.a), (proto::OP_ANNOT_TEXT_REPLY, 14));
+    let mut said = String::new();
+    let mut file = std::fs::File::from(fd.unwrap());
+    file.seek(SeekFrom::Start(0)).unwrap();
+    file.read_to_string(&mut said).unwrap();
+    assert_eq!(&said[..14], "Check the date");
+    let (reply, _) = helper.ask_data(Msg::new(proto::OP_ANNOT_TEXT, 0, added.b, 0, 0), None);
+    assert_eq!((reply.op, reply.a), (proto::OP_ANNOT_TEXT_REPLY, 0), "a highlight says nothing by itself");
+    assert_eq!(helper.ask(Msg::new(proto::OP_ANNOT_TEXT, 0, 99, 0, 0), None).op, proto::OP_ERROR);
 
     let mut ink = 1u32.to_le_bytes().to_vec();
     ink.extend(3u32.to_le_bytes());

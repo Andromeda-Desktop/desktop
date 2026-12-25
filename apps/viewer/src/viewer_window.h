@@ -517,6 +517,20 @@ namespace viewer {
     // The note's pin and field join its page, or leave it, in place.
     void showNote();
     void endNote();
+    // What a mark on a page says (a note, or a comment another app put on a highlight), beside it until the next press.
+    struct Comment {
+      std::uint32_t id = 0;
+      std::size_t page = 0;
+      RectF area; // of the mark
+      std::string text;
+      std::string author;
+    };
+    std::optional<Comment> m_comment;
+    Node* m_commentCard = nullptr;
+    std::uint32_t m_closedComment = 0; // the mark whose text the press under way put away
+    void readComment(std::size_t page, const Mark& mark);
+    [[nodiscard]] std::unique_ptr<Node> buildComment(Renderer& renderer, float pageWidth, float pageHeight);
+    void closeComment();
     std::size_t m_strokePage = 0;
     annot::Stroke m_stroke;
     bool m_drawing = false;

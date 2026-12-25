@@ -98,6 +98,7 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
             (Source::Pdf(pdf), OP_ANNOT_REMOVE) => pdf.remove_annot(req.b).map(|m| (m, None)),
             (Source::Pdf(pdf), proto::OP_MARKS) => pdf.marks(req.a),
             (Source::Pdf(pdf), proto::OP_ANNOT_SHOW) => pdf.show_annot(req.b, req.c != 0).map(|m| (m, None)),
+            (Source::Pdf(pdf), proto::OP_ANNOT_TEXT) => pdf.annot_text(req.b),
             (Source::Pdf(pdf), proto::OP_ANNOT_COLOR) => pdf.color_annot(req.b, req.c).map(|m| (m, None)),
             (Source::Font(font), OP_RENDER) => font.specimen(req.b, req.c, req.d, req.e).map(|(m, fd)| (m, Some(fd))),
             (Source::Pdf(pdf), OP_SAVE) => pdf.save(req.a == 1, req_fd).map(|m| (m, None)),
