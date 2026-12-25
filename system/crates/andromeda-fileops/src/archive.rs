@@ -738,11 +738,7 @@ impl Writer<'_> {
         for (rel, target) in std::mem::take(&mut self.links) {
             self.check()?;
             if !self.link_stays_inside(&rel, &target, separate) {
-                log::warn!(
-                    "archive link {} -> {} leaves the folder; left out",
-                    rel.display(),
-                    String::from_utf8_lossy(&target)
-                );
+                log::warn!("an archive link leaves the folder; left out");
                 continue;
             }
             let slot = self.slot(&rel)?;
