@@ -960,6 +960,7 @@ namespace {
 
     // This login screen came to the front, for `login` or for nobody in particular.
     void onShownFor(const std::string& login) {
+      m_lastInput = std::chrono::steady_clock::now();
       if (m_phase != Phase::Posting && m_phase != Phase::Starting) {
         m_picked = !login.empty();
         if (!login.empty() && login != m_user) {
