@@ -536,12 +536,6 @@ struct wlr_scene_output {
 
   struct {
     pixman_region32_t pending_commit_damage;
-    // The part of it that changes what a live blur shows, with what the blurs below spread; see backdrop_damage_ring.
-    pixman_region32_t pending_backdrop_damage;
-    // The damage, in output pixels, of the built frame that shows this client buffer: the frame's own damage is in the
-    // buffer's pixels. NULL when both are the same.
-    pixman_region32_t scanout_damage;
-    const struct wlr_buffer* scanout_damage_buffer;
 
     uint8_t index;
 
@@ -580,6 +574,12 @@ struct wlr_scene_output {
     // helpers Andromeda reuses from wlroots (wlr_scene_attach_output_layout,
     // wlr_scene_output_layout_add_output) read this struct at wlroots
     // offsets.
+    // The part of pending_commit_damage that changes what a live blur shows, with what the blurs below spread; see backdrop_damage_ring.
+    pixman_region32_t pending_backdrop_damage;
+    // The damage, in output pixels, of the built frame that shows this client buffer: the frame's own damage is in the
+    // buffer's pixels. NULL when both are the same.
+    pixman_region32_t scanout_damage;
+    const struct wlr_buffer* scanout_damage_buffer;
     float sdr_white_level;
     bool color_transform_dirty;
     bool direct_scanout_enabled;
