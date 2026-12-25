@@ -3081,6 +3081,21 @@ static bool test_glass_beside_window(struct fixture* fixture) {
       fprintf(stderr, "  red in the glass: no window %d, window beside %d, window under %d\n", alone, beside, under);
       ok = false;
     }
+    // A shape that reaches 1/128 px into the window's first row lies on it; 1/512 px is within the noise of a still
+    // shape (wlr_scene_exact_shape_bounds).
+    static const float reaches[2] = {1.0f / 512.0f, 1.0f / 128.0f};
+    wlr_scene_node_set_position(&window->node, 0, 7);
+    for (int i = 0; ok && i < 2; i++) {
+      wlr_scene_blur_set_liquid_shape_exact(
+          glass, &(struct wlr_fbox){.x = 1, .y = 1, .width = 8, .height = 6 + reaches[i]}, 0, 0
+      );
+      ok = blur_model_render(fixture, output, shown[1]);
+      const int red = shown[1][red_at];
+      if (ok && (i == 0 ? abs(red - alone) > 1 : red - alone < 16)) {
+        fprintf(stderr, "  red in the glass: no window %d, shape %g px into the window %d\n", alone, reaches[i], red);
+        ok = false;
+      }
+    }
   }
   wlr_scene_node_destroy(&scene->tree.node);
   return ok;
