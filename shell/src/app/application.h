@@ -299,7 +299,7 @@ private:
   [[nodiscard]] bool timerHoldsSleep() const;
   // Runs the idle sleep a timer held back, once nothing holds it and the computer is still idle.
   void sleepAfterTimers();
-  // Turns a dark screen on while an alarm rings, and off again if nobody came.
+  // Turns a dark screen on while an alarm or a timer that ended rings, and off again if nobody came.
   void lightScreenForAlarms();
   bool setOutputPower(bool on);
   // lockscreen.lock_after_screen_off.

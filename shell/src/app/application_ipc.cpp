@@ -1398,9 +1398,9 @@ bool Application::timerHoldsSleep() const {
 }
 
 void Application::lightScreenForAlarms() {
-  if (!m_alarmService.ringing().empty()) {
+  if (!m_alarmService.ringing().empty() || m_countdownService.rings()) {
     if (!m_screenOnForAlarm && !m_screenOffLock.screenOn()) {
-      kLog.info("an alarm turns the screen on");
+      kLog.info("an alarm or a timer turns the screen on");
       m_screenOnForAlarm = setOutputPower(true);
     }
     return;
