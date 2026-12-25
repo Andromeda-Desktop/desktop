@@ -399,6 +399,8 @@ While a client holds a pointer or keyboard grab, such as an open tray menu, hove
 
 X11 windows that declare `Input=False` without `WM_TAKE_FOCUS`, including Steam's on-screen keyboard, receive pointer input without taking keyboard focus. Hovering or clicking the keyboard leaves typing directed at the previously focused window. These windows are also skipped when Andromeda chooses replacement focus after a window closes.
 
+A fullscreen game that asks for the mouse gets it as soon as it has the focus, also when the pointer rests on another display, so switching back with the keyboard needs no click. Other windows leave the pointer where it is, unless `[input.cursor] follows_focus = true`.
+
 `follows_mouse_max_scroll` limits how far Andromeda may scroll a layout to reveal that window, measured in viewport widths. `0.0` allows only fully visible windows. Omit the key for no limit.
 
 ### Controller desktop input
