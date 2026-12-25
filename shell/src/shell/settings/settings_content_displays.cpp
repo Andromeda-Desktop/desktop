@@ -1349,7 +1349,7 @@ namespace settings {
           .height = h,
           .participatesInLayout = false,
       });
-      if (image->load(*renderer, wallpaper, {.targetSize = 512, .mipmap = true}) == ImageLoad::Failed) {
+      if (image->load(*renderer, wallpaper, picture::wallpaperRequest(512)) == ImageLoad::Failed) {
         return;
       }
       node->setHitTestVisible(false);

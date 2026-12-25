@@ -1169,6 +1169,8 @@ void Surface::render() {
     return;
   }
   if (holdFirstFrame()) {
+    // Only a clean tree reports the image that arrives; the first frame paints all of it anyway.
+    m_sceneRoot->clearDirty();
     return;
   }
 
