@@ -44,8 +44,8 @@ public:
   enum class Shape : std::uint8_t { Free, Original, Square, R4x3, R3x2, R16x9, R5x4 };
 
   // What the bottom bar shows.
-  enum class Group : std::uint8_t { Crop, Light, Color, Looks, Draw };
-  static constexpr std::size_t kGroups = 5;
+  enum class Group : std::uint8_t { Crop, Light, Color, Looks, Draw, Hide };
+  static constexpr std::size_t kGroups = 6;
 
   struct Step {
     photo_edit::Recipe recipe;
@@ -135,7 +135,7 @@ private:
   void pressShape(Shape shape, bool upright);
   void show(Group group);
   void syncInk();
-  [[nodiscard]] bool marking() const { return m_session->group == Group::Draw; }
+  [[nodiscard]] bool marking() const { return m_session->group == Group::Draw || m_session->group == Group::Hide; }
   void saveMenu();
   void ask(Ask what);
   void before(bool held);
@@ -165,6 +165,7 @@ private:
   photo_edit::Picture m_turned; // the preview after its turns and mirror
   std::optional<std::pair<int, bool>> m_turnedFor;
   TextureHandle m_small{}; // the same photo for the strips and tiles
+  TextureHandle m_hazy{};  // and blurred, for Blur
   int m_turnedCount = 0; // its changes
   TextureHandle m_texture{};
   bool m_painted = false; // the texture holds m_turned
@@ -184,6 +185,7 @@ private:
   Box* m_cropRing = nullptr;
   LayoutRect m_photoRect; // the upright photo in this node's coordinates
   LayoutRect m_cropRect;
+  float m_noteX = 0.0F; // of the words in Hide, unscaled px
   float m_perPixel = 1.0F; // logical px per photo pixel
 
   Flex* m_title = nullptr;
@@ -222,9 +224,11 @@ private:
     PhotoTile* tile;
     PhotoInk::Kind kind;
   };
-  std::vector<ToolTile> m_drawTools;
+  std::vector<ToolTile> m_drawTools; // of Draw and of Hide
   std::vector<PhotoTile*> m_inks;
   PhotoDial* m_size = nullptr;
+  Label* m_hideNote = nullptr;
+  Label* m_hideMore = nullptr;
   PhotoInk* m_ink = nullptr;
   std::array<std::vector<Node*>, kGroups> m_cells; // the bar's controls, in the order of kCells
 

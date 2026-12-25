@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Photo edits in the Gallery (rulebook 9.17). Fails when:
 #   - E does not open the editor on the photo, or a sideways phone photo does not stand upright in it,
-#   - a drag of a corner does not crop, a drag of a strip does not brighten, 1 and 3 to 5 do not open Crop,
-#     Color, Looks and Draw, No Color does not take the colours and bring them back, a look is not chosen, or Ctrl+Z and Ctrl+Shift+Z do not step,
-#   - a drag in Draw does not draw, or a typed text does not land on the photo,
+#   - a drag of a corner does not crop, a drag of a strip does not brighten, 1 and 3 to 6 do not open Crop,
+#     Color, Looks, Draw and Hide, No Color does not take the colours and bring them back, a look is not chosen, or Ctrl+Z and Ctrl+Shift+Z do not step,
+#   - a drag in Draw does not draw, a typed text does not land on the photo, or a part covered in Hide shows in the file,
 #   - the saved photo has another light than the editor showed,
 #   - Delete reaches the photo below the editor,
 #   - Ctrl+S does not write the edit over the photo, or loses its date, its place or the untouched file,
@@ -118,6 +118,11 @@ read -r l t r b <<< "$(at crop-start) $(at crop-end)"
 run "$POINTER" 1280 720 move $(((l + r) / 2)) $((t + (b - t) / 6)) click 272 > /dev/null
 m=$(mark); keys tap 35 tap 23 tap 28            # hi, Enter
 wait_log "$m" "photo edit .* marks 2 last text" || fail "a typed text is not on the photo"
+m=$(mark); keys tap 7                          # 6: Hide
+wait_log "$m" "geometry photo-edit tool-solid " || fail "6 did not open the covers"
+press tool-solid
+m=$(mark); part 60 60 75 75
+wait_log "$m" "photo edit .* marks 3 last solid" || fail "a drag did not cover a part of the photo"
 m=$(mark); keys tap 2                          # 1: Crop
 wait_log "$m" "geometry photo-edit shape-2 " || fail "1 did not open the crop"
 read -r x y <<< "$(at straighten)"
@@ -127,9 +132,9 @@ shot 2-edited
 middle="$(at crop-start) $(at crop-end)"
 m=$(mark); keys tap 111; sleep 0.3            # Delete
 [[ -f $SRC/A_lake.jpg ]] || fail "Delete in the editor reached the photo"
-keys mod control tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 mod none  # Ctrl+Z, eight steps
+keys mod control tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 mod none  # Ctrl+Z, nine steps
 wait_log "$m" "geometry photo-edit crop-start " || true
-keys mod control+shift tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 mod none  # and again
+keys mod control+shift tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 tap 44 mod none  # and again
 
 m=$(mark); keys mod control tap 31 mod none   # Ctrl+S
 wait_log "$m" "photo edit saved A_lake.jpg original 1" 10 || fail "Ctrl+S did not save the edit"
@@ -148,6 +153,15 @@ def blue(i, x, y): return ImageStat.Stat(i.crop((x - 4, y - 4, x + 4, y + 4))).m
 a, b = blue(shown, (left + right) // 2 + 30, (top + bottom) // 2), blue(saved, saved.width // 2, saved.height // 2)
 print(f"blue on screen {a:.0f}, in the file {b:.0f}, before 60")
 sys.exit(abs(a - b) > 4 or abs(b - 60) < 4)
+PY
+python3 -I - "$SRC/A_lake.jpg" <<'PY' || fail "the covered part shows in the saved photo"
+import sys
+from PIL import Image
+i = Image.open(sys.argv[1]).convert("RGB")
+x, y = i.width * 675 // 1000, i.height * 675 // 1000
+ends = i.crop((x - 40, y - 40, x + 40, y + 40)).getextrema()
+print("covered part", ends)
+sys.exit(any(high > 40 for _, high in ends))
 PY
 kept=$(find "$HOME_DIR/.local/share/andromeda/originals" -maxdepth 1 -name '*.jpg')
 cmp -s "$kept" "$RUNTIME/A_lake.before" || fail "the untouched file is not kept"
