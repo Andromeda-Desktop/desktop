@@ -230,6 +230,8 @@ namespace andromeda {
     Fullscreen,
     // Like Fullscreen, but counts fullscreen windows on every workspace of the output, not only the active one.
     FullscreenAny,
+    // Like Fullscreen, but only for a game, and never at the price of a mode change, which blanks some displays.
+    Games,
   };
 
   // Whether a keyboard layout change applies to the whole session or only to the
@@ -324,7 +326,7 @@ namespace andromeda {
     return "off";
   }
   [[nodiscard]] constexpr bool vrrEnabled(VrrMode mode, bool fullscreen) {
-    return mode == VrrMode::Always || ((mode == VrrMode::Fullscreen || mode == VrrMode::FullscreenAny) && fullscreen);
+    return mode == VrrMode::Always || (mode != VrrMode::Disabled && fullscreen);
   }
   [[nodiscard]] constexpr bool hdrEnabled(HdrMode mode, bool fullscreen, bool autoEligible) {
     return mode == HdrMode::On
@@ -349,7 +351,7 @@ namespace andromeda {
     std::optional<std::array<int, 2>> position;
     std::optional<double> scale;
     std::optional<int> transform;
-    VrrMode vrr = VrrMode::Disabled;
+    VrrMode vrr = VrrMode::Games;
     bool focusAtStartup = false;
     // Global safety gate. Even a client async hint or a window-rule override
     // cannot request tearing unless the owning output enables it.

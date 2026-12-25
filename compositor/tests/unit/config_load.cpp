@@ -1736,6 +1736,14 @@ ANDROMEDA_TEST(outputVrrPolicyLoadsAndDefaultsDisabled) {
   CHECK(store.reload().success);
   CHECK(store.config().outputs[0].vrr == VrrMode::FullscreenAny);
 
+  file.write("[output.DP-1]\nvrr = \"games\"\n");
+  CHECK(store.reload().success);
+  CHECK(store.config().outputs[0].vrr == VrrMode::Games);
+
+  file.write("[output.DP-1]\nenabled = true\n");
+  CHECK(store.reload().success);
+  CHECK(store.config().outputs[0].vrr == VrrMode::Games);
+
   file.write("[output.DP-1]\nvrr = \"disabled\"\n");
   CHECK(store.reload().success);
   CHECK(store.config().outputs[0].vrr == VrrMode::Disabled);

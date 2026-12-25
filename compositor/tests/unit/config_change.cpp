@@ -944,6 +944,8 @@ ANDROMEDA_TEST(vrrPolicyTracksFullscreenOnlyWhenRequested) {
   CHECK(andromeda::vrrEnabled(andromeda::VrrMode::Fullscreen, true));
   CHECK(!andromeda::vrrEnabled(andromeda::VrrMode::FullscreenAny, false));
   CHECK(andromeda::vrrEnabled(andromeda::VrrMode::FullscreenAny, true));
+  CHECK(!andromeda::vrrEnabled(andromeda::VrrMode::Games, false));
+  CHECK(andromeda::vrrEnabled(andromeda::VrrMode::Games, true));
 }
 
 ANDROMEDA_TEST(hdrPolicyTracksEligibilityForEachMode) {
