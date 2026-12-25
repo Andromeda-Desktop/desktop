@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/timer_manager.h"
+#include "shell/live_activity/stats_symbol.h"
 #include "shell/panel/panel.h"
 
 #include <functional>
@@ -53,12 +54,13 @@ private:
     Label* value = nullptr;
     Label* caption = nullptr;
     Graph* graph = nullptr;
+    std::unique_ptr<StatsSymbol> symbol;
     std::string name;
   };
 
   void doLayout(Renderer& renderer, float width, float height) override;
   void doUpdate(Renderer& renderer) override;
-  [[nodiscard]] Row addRow(Flex& column, const char* glyph, std::string name);
+  [[nodiscard]] Row addRow(Flex& column, stats_pick::Metric metric, std::string name);
   void show(Row& row, const std::string& value, const std::string& caption, std::vector<float> line);
   void retain(bool on);
   void sync();

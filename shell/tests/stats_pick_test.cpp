@@ -48,6 +48,9 @@ int main() {
   TEST_CHECK(small.front() == 12.0F && large.front() == 12.0F);
   TEST_CHECK(small.back() + 21.0F == 117.0F && large.back() + 30.0F == 117.0F);
   TEST_CHECK(small[1] > small[0] + 16.0F && large[1] > large[0] + 38.0F && large[2] > large[1] + 26.0F);
+  // On the taskbar two values stand as evenly as three, and wide ones keep the least room at the ends.
+  TEST_CHECK(evenPlaces(std::vector<float>{40.0F, 30.0F}, 9.0F, 160.0F) == (std::vector<float>{30.0F, 100.0F}));
+  TEST_CHECK(evenPlaces(std::vector<float>{50.0F, 45.0F, 45.0F}, 9.0F, 160.0F).front() == 9.0F);
   TEST_CHECK(places(std::vector<float>{20.0F}, 10.0F, 50.0F) == std::vector<float>{20.0F});
   TEST_CHECK(places({}, 10.0F, 50.0F).empty());
 
