@@ -1,6 +1,7 @@
 #pragma once
 
 #include "capture/portal_cast.h"
+#include "capture/recording_export.h"
 #include "capture/recording_pipeline.h"
 #include "capture/recording_state.h"
 #include "core/poll_source.h"
@@ -35,6 +36,8 @@ public:
   void stop();
   // Also while it records.
   void setSound(recording::Sound sound);
+  // Saves a part of a saved recording as a file of its own beside it. The recording stays.
+  void save(std::string recording, recording::Range range, recording::ExportFormat format);
   // The screen is locked: the recording ends and is saved.
   void screenLocked();
 
@@ -89,5 +92,6 @@ private:
   recording::State m_state;
   std::function<void()> m_changed;
   std::map<recording::Id, Work> m_work;
+  std::map<recording::Id, std::unique_ptr<RecordingExport>> m_exports;
   recording::Time m_nextDiskCheck{};
 };

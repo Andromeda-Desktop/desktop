@@ -1,6 +1,7 @@
 #include "capture/recording_pipeline.h"
 
 #include "capture/gstreamer_api.h"
+#include "capture/recording_elements.h"
 #include "capture/recording_parts.h"
 #include "capture/recording_timeline.h"
 #include "core/log.h"
@@ -11,7 +12,6 @@
 #include <cstdint>
 #include <mutex>
 #include <optional>
-#include <string_view>
 #include <utility>
 
 using recording::Time;
@@ -80,53 +80,6 @@ struct RecordingPipeline::Impl {
 
   // ---- building --------------------------------------------------------------------------------------------------
 
-  // nullptr when it is not installed.
-  GstElement* optional(const char* factory) {
-    GstElement* element = gstreamer().gst_element_factory_make(factory, nullptr);
-    if (element != nullptr) {
-      gstreamer().gst_bin_add(GST_BIN_CAST(pipeline), element);
-    }
-    return element;
-  }
-
-  GstElement* add(const char* factory, GstElement* bin = nullptr) {
-    GstElement* element = gstreamer().gst_element_factory_make(factory, nullptr);
-    if (element == nullptr) {
-      if (missing.empty()) {
-        missing = factory;
-      }
-      return nullptr;
-    }
-    gstreamer().gst_bin_add(GST_BIN_CAST(bin != nullptr ? bin : pipeline), element);
-    return element;
-  }
-
-  GstElement* addCaps(GstCaps* caps, GstElement* bin = nullptr) {
-    GstElement* filter = add("capsfilter", bin);
-    if (filter != nullptr) {
-      g_object_set(filter, "caps", caps, nullptr);
-    }
-    gstreamer().gst_caps_unref(caps);
-    return filter;
-  }
-
-  static bool link(const std::vector<GstElement*>& chain) {
-    for (std::size_t i = 1; i < chain.size(); ++i) {
-      if (chain[i - 1] == nullptr || chain[i] == nullptr || !gstreamer().gst_element_link(chain[i - 1], chain[i])) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  static GstCaps* nv12(const char* feature) {
-    GstCaps* caps = gstreamer().gst_caps_new_simple("video/x-raw", "format", G_TYPE_STRING, "NV12", nullptr);
-    if (feature != nullptr) {
-      gstreamer().gst_caps_set_features(caps, 0, gstreamer().gst_caps_features_new_single_static_str(feature));
-    }
-    return caps;
-  }
-
   static GstCaps* samples() {
     return gstreamer().gst_caps_new_simple(
         "audio/x-raw", "format", G_TYPE_STRING, "F32LE", "layout", G_TYPE_STRING, "interleaved", "rate", G_TYPE_INT,
@@ -136,18 +89,19 @@ struct RecordingPipeline::Impl {
 
   std::string fail(const std::string& why) {
     tearDown();
-    return missing.empty() ? why : "missing GStreamer element " + missing;
+    return make->missing().empty() ? why : "missing GStreamer element " + make->missing();
   }
 
   std::string start() {
     pipeline = gstreamer().gst_pipeline_new("recorder");
+    make.emplace(pipeline);
     // The clock that events are given in, whatever the sources would rather use.
     clock = gstreamer().gst_system_clock_obtain();
     gstreamer().gst_pipeline_use_clock(GST_PIPELINE_CAST(pipeline), clock);
 
-    std::vector<GstElement*> video = setup.source([this](const char* factory) { return add(factory); });
+    std::vector<GstElement*> video = setup.source([this](const char* factory) { return make->add(factory); });
     pictureSources = video;
-    GstElement* waiting = add("queue");
+    GstElement* waiting = make->add("queue");
     if (waiting != nullptr) {
       g_object_set(
           waiting, "max-size-buffers", kWaitingPictures, "max-size-bytes", 0U, "max-size-time", G_GUINT64_CONSTANT(0),
@@ -160,37 +114,18 @@ struct RecordingPipeline::Impl {
     }
     video.push_back(waiting);
 
-    // Graphics cards first. The last one encodes on the processor, for machines where no card can.
-    GstElement* encoder = nullptr;
-    std::string_view encoderName;
-    for (const char* factory : {"vah264enc", "vah264lpenc", "nvh264enc", "x264enc"}) {
-      if (!setup.testParts || std::string_view(factory) == "x264enc") {
-        encoder = optional(factory);
-      }
-      if (encoder != nullptr) {
-        encoderName = factory;
-        break;
-      }
-    }
-    if (encoder == nullptr) {
+    recording::VideoEncoder encoder = addVideoEncoder(*make, setup.testParts);
+    if (encoder.chain.empty()) {
       return fail("nothing here can encode H.264 video");
     }
-    kLog.info("encoding with {}", encoderName);
-    const bool va = encoderName.starts_with("va");
-    if (encoderName == "x264enc") {
-      gstreamer().gst_util_set_object_arg(G_OBJECT(encoder), "tune", "zerolatency");
-      gstreamer().gst_util_set_object_arg(G_OBJECT(encoder), "speed-preset", "ultrafast");
-      gstreamer().gst_util_set_object_arg(G_OBJECT(encoder), "pass", "qual");
-    }
-    const char* convert = va ? "vapostproc" : "videoconvertscale";
     GstElement* crop = nullptr;
     if (setup.crop.has_value()) {
       // A region is cut out of a system-memory copy: vapostproc ignores crop metadata on VA surfaces.
-      crop = add("videocrop");
-      video.insert(video.end(), {add(convert), addCaps(nv12(nullptr)), crop});
+      crop = make->add("videocrop");
+      video.insert(video.end(), {make->add(encoder.convert), make->only(recording::ElementMaker::nv12(nullptr)), crop});
     }
-    GstElement* mux = add("mp4mux");
-    GstElement* sink = add("filesink");
+    GstElement* mux = make->add("mp4mux");
+    GstElement* sink = make->add("filesink");
     if (mux == nullptr || sink == nullptr) {
       return fail("");
     }
@@ -199,14 +134,14 @@ struct RecordingPipeline::Impl {
     // Straight to the file: a video of a still screen is so small that seconds of it would wait in a buffer.
     gstreamer().gst_util_set_object_arg(G_OBJECT(sink), "buffer-mode", "unbuffered");
     g_object_set(sink, "location", setup.file.c_str(), "sync", FALSE, "async", FALSE, nullptr);
-    GstElement* fit = add(convert);
-    size = addCaps(nv12(va ? "memory:VAMemory" : nullptr));
-    if (fit != nullptr) {
-      g_object_set(fit, "add-borders", TRUE, nullptr);
-      probe(fit, "sink", GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, onSize);
+    if (encoder.fit != nullptr && encoder.size != nullptr) {
+      size = encoder.size;
+      g_object_set(encoder.fit, "add-borders", TRUE, nullptr);
+      probe(encoder.fit, "sink", GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, onSize);
     }
-    video.insert(video.end(), {fit, size, encoder, add("h264parse"), add("queue"), mux, sink});
-    if (!link(video)) {
+    video.append_range(encoder.chain);
+    video.insert(video.end(), {make->add("queue"), mux, sink});
+    if (!recording::ElementMaker::link(video)) {
       return fail("the recording pipeline cannot link");
     }
     if (crop != nullptr) {
@@ -234,30 +169,24 @@ struct RecordingPipeline::Impl {
   // One sound track for the whole video: silence that never ends, with the microphone and the computer's sound mixed
   // in while they are on. Without an encoder for it the video has no sound.
   bool buildSound(GstElement* mux) {
-    GstElement* encoder = nullptr;
     // AAC plays everywhere but its encoder is in gst-plugins-bad; Opus is in gst-plugins-base.
-    for (const char* factory : {"fdkaacenc", "opusenc"}) {
-      encoder = optional(factory);
-      if (encoder != nullptr) {
-        break;
-      }
-    }
+    GstElement* encoder = make->first({"fdkaacenc", "opusenc"});
     if (encoder == nullptr) {
       kLog.warn("no encoder for sound: the video is silent");
       return true;
     }
-    GstElement* silence = add("audiotestsrc");
-    mixer = add("audiomixer");
+    GstElement* silence = make->add("audiotestsrc");
+    mixer = make->add("audiomixer");
     if (silence == nullptr || mixer == nullptr) {
       return false;
     }
     gstreamer().gst_util_set_object_arg(G_OBJECT(silence), "wave", "silence");
     g_object_set(silence, "is-live", TRUE, "samplesperbuffer", kRate / 100, nullptr);
     g_object_set(mixer, "latency", kSoundLatency, "min-upstream-latency", kSoundLatency, nullptr);
-    GstElement* mixed = add("queue");
-    if (!link(
-            {silence, addCaps(samples()), mixer, addCaps(samples()), mixed, add("audioconvert"), add("audioresample"),
-             encoder, add("queue"), mux}
+    GstElement* mixed = make->add("queue");
+    if (!recording::ElementMaker::link(
+            {silence, make->only(samples()), mixer, make->only(samples()), mixed, make->add("audioconvert"),
+             make->add("audioresample"), encoder, make->add("queue"), mux}
         )) {
       return false;
     }
@@ -302,7 +231,7 @@ struct RecordingPipeline::Impl {
     }
     GstElement* bin = gstreamer().gst_bin_new(nullptr);
     gstreamer().gst_bin_add(GST_BIN_CAST(pipeline), bin);
-    GstElement* from = add(setup.testParts ? "audiotestsrc" : "pipewiresrc", bin);
+    GstElement* from = make->add(setup.testParts ? "audiotestsrc" : "pipewiresrc", bin);
     if (from != nullptr && setup.testParts) {
       g_object_set(from, "is-live", TRUE, "freq", isMicrophone ? 3000.0 : 440.0, "volume", 0.3, nullptr);
     } else if (from != nullptr) {
@@ -314,11 +243,13 @@ struct RecordingPipeline::Impl {
       g_object_set(from, "stream-properties", props, "do-timestamp", TRUE, nullptr);
       gstreamer().gst_structure_free(props);
     }
-    GstElement* outlet = addCaps(samples(), bin);
-    const bool linked = link({from, add("queue", bin), add("audioconvert", bin), add("audioresample", bin), outlet});
+    GstElement* outlet = make->only(samples(), bin);
+    const bool linked = recording::ElementMaker::link(
+        {from, make->add("queue", bin), make->add("audioconvert", bin), make->add("audioresample", bin), outlet}
+    );
     source.bin = bin;
     if (!linked) {
-      lost(source, isMicrophone, "missing GStreamer element " + missing);
+      lost(source, isMicrophone, "missing GStreamer element " + make->missing());
       return;
     }
     GstPad* inner = gstreamer().gst_element_get_static_pad(outlet, "src");
@@ -657,7 +588,7 @@ struct RecordingPipeline::Impl {
   }
 
   Setup setup;
-  std::string missing;
+  std::optional<recording::ElementMaker> make;
   GstElement* pipeline = nullptr;
   GstClock* clock = nullptr;
   GstBus* bus = nullptr;

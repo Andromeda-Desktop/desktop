@@ -48,17 +48,31 @@ namespace {
     return std::filesystem::path(home != nullptr ? home : "/tmp") / "Videos";
   }
 
+  // Like `path`, with a number when there is one already.
+  std::string unused(const std::filesystem::path& path) {
+    std::filesystem::path free = path;
+    std::error_code ec;
+    for (int i = 2; std::filesystem::exists(free, ec); ++i) {
+      free = path.parent_path() / std::format("{}_{}{}", path.stem().string(), i, path.extension().string());
+    }
+    return free.string();
+  }
+
+  void removeFile(std::string file) {
+    andromeda::runFileOpAsync([file = std::move(file)] {
+      std::error_code ec;
+      std::filesystem::remove(file, ec);
+      return !ec;
+    });
+  }
+
   std::string recordingPath() {
     const std::time_t time = std::time(nullptr);
     char name[64];
     std::strftime(name, sizeof(name), "Recording_%Y-%m-%d_%H.%M.%S", std::localtime(&time));
     std::error_code ec;
     std::filesystem::create_directories(videosDir(), ec);
-    std::filesystem::path path = videosDir() / std::format("{}.mp4", name);
-    for (int i = 2; std::filesystem::exists(path, ec); ++i) {
-      path = videosDir() / std::format("{}_{}.mp4", name, i);
-    }
-    return path.string();
+    return unused(videosDir() / std::format("{}.mp4", name));
   }
 
   // Nothing when it cannot be told.
@@ -129,6 +143,9 @@ void ScreenRecorder::pause() { handle(recording::Pause{now()}); }
 void ScreenRecorder::resume() { handle(recording::Resume{now()}); }
 void ScreenRecorder::stop() { handle(recording::Stop{now()}); }
 void ScreenRecorder::setSound(recording::Sound sound) { handle(recording::SetSound{sound}); }
+void ScreenRecorder::save(std::string recording, recording::Range range, recording::ExportFormat format) {
+  handle(recording::Export{.file = std::move(recording), .range = range, .format = format});
+}
 void ScreenRecorder::screenLocked() { handle(recording::ScreenLocked{now()}); }
 
 std::string ScreenRecorder::toggle(std::optional<LogicalRect> region) {
@@ -286,20 +303,45 @@ void ScreenRecorder::run(const recording::DropPipeline& effect) {
   }
   const std::string file = work.mapped().pipeline->file();
   work.mapped().pipeline.reset();
-  andromeda::runFileOpAsync([file] {
-    std::error_code ec;
-    std::filesystem::remove(file, ec);
-    return !ec;
-  });
+  removeFile(file);
 }
 
-// Shortening and saving again comes with the recording controls.
+// The recording controls show it.
 void ScreenRecorder::run(const recording::OfferTrim& /*effect*/) {}
+
 void ScreenRecorder::run(const recording::StartExport& effect) {
-  handle(recording::ExportFailed{.id = effect.id, .reason = "a recording cannot be shortened yet"});
+  std::filesystem::path to = effect.file;
+  if (effect.format == recording::ExportFormat::Gif) {
+    to.replace_extension(".gif");
+  }
+  auto& saving = m_exports[effect.id];
+  saving = std::make_unique<RecordingExport>(RecordingExport::Setup{
+      .id = effect.id, .from = effect.file, .to = unused(to), .range = effect.range, .format = effect.format
+  });
+  if (const std::string error = saving->start(); !error.empty()) {
+    handle(recording::ExportFailed{.id = effect.id, .reason = error});
+  }
 }
-void ScreenRecorder::run(const recording::StopExport& /*effect*/) {}
-void ScreenRecorder::run(const recording::TellExport& effect) { kLog.warn("export failed: {}", effect.reason); }
+
+void ScreenRecorder::run(const recording::StopExport& effect) {
+  if (auto saving = m_exports.extract(effect.id); !saving.empty()) {
+    const std::string file = saving.mapped()->file();
+    saving.mapped().reset();
+    removeFile(file);
+  }
+}
+
+void ScreenRecorder::run(const recording::TellExport& effect) {
+  if (!effect.file.empty()) {
+    m_exports.erase(effect.id);
+    kLog.info("part of a recording saved to {}", effect.file);
+    m_notifications.addInternal(kShellNotificationAppName, "Recording saved", effect.file);
+    return;
+  }
+  run(recording::StopExport{effect.id});
+  kLog.warn("saving a part of a recording failed: {}", effect.reason);
+  m_notifications.addInternal(kShellNotificationAppName, "Recording failed", effect.reason);
+}
 
 void ScreenRecorder::run(const recording::TellUser& effect) {
   if (const auto* saved = std::get_if<recording::Saved>(&effect.outcome)) {
@@ -359,6 +401,11 @@ void ScreenRecorder::doAddPollFds(std::vector<pollfd>& fds) {
       fds.push_back({.fd = work.pipeline->pollFd(), .events = POLLIN, .revents = 0});
     }
   }
+  for (const auto& [id, saving] : m_exports) {
+    if (saving->pollFd() >= 0) {
+      fds.push_back({.fd = saving->pollFd(), .events = POLLIN, .revents = 0});
+    }
+  }
 }
 
 void ScreenRecorder::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*startIdx*/) {
@@ -368,6 +415,9 @@ void ScreenRecorder::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*
     if (work.pipeline != nullptr) {
       std::ranges::move(work.pipeline->dispatch(), std::back_inserter(events));
     }
+  }
+  for (auto& [id, saving] : m_exports) {
+    std::ranges::move(saving->dispatch(), std::back_inserter(events));
   }
   const Time time = now();
   for (auto& [id, work] : m_work) {
