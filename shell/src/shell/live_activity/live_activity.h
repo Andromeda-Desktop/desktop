@@ -1,5 +1,6 @@
 #pragma once
 
+#include "countdown/countdown.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -46,6 +47,15 @@ struct LiveActivity {
   // Set for an answered call or a running recording: the island rests with the glyph and the elapsed time; hover shows
   // the card.
   std::optional<std::chrono::steady_clock::time_point> since;
+  // The user's timers, which share one place: the next to end, and how many there are. The faces count them down
+  // (live_running_face.h). `first` has no name when the user gave none or someone else sees the screen.
+  struct Timers {
+    countdown::Item first;
+    std::size_t count = 1;
+  };
+  std::optional<Timers> timers;
+  // A press opens this panel at the place itself, and closes it again; unset: `open`.
+  std::string panel;
   // The rest face of a timed activity: Call rests in every bar; Recording rests only in a bar lane, a row keeps its card.
   // Status (untimed, a paused job) rests in every bar as its glyph beside the clock; hover shows the card.
   enum class Compact : std::uint8_t { Call, Recording, Status };

@@ -10,9 +10,11 @@
 #include "i18n/i18n.h"
 #include "ui/builders.h"
 #include "render/render_target.h"
+#include "render/scene/input_area.h"
 #include "ui/controls/button.h"
 #include "ui/controls/markdown_view.h"
 #include "ui/controls/flex.h"
+#include "ui/controls/label.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/selection_list.h"
 #include "ui/controls/status_row.h"
@@ -20,6 +22,7 @@
 
 #include <charconv>
 #include <format>
+#include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
 
 namespace editor {
@@ -612,14 +615,22 @@ namespace editor {
         .fill=colorSpecFromRole(ColorRole::Fill3), .radius=Style::scaledRadiusLg(s), .width=findWidth()});
     auto row = ui::row({.align=FlexAlign::Center,.gap=gap});
     row->addChild(ui::input({.out=&m_prompt, .value=m_query, .placeholder=i18n::tr("editor.commands.find"), .frameVisible=false,
-        .flexGrow=1.0F, .onChange=[this](const std::string& q){ m_query=q; },
-        .onSubmit=[this](const std::string&){ find(false); }}));
+        .flexGrow=1.0F, .onChange=[this](const std::string& q){ m_query=m_findText=q; markMatches(true); },
+        .onSubmit=[this](const std::string&){ find(false); },
+        .onKeyEvent=[this](std::uint32_t sym, std::uint32_t mods) {
+          if (!KeySymbol::isEnter(sym) || mods!=KeyMod::Shift) return false;
+          find(true);
+          return true;
+        }}));
+    row->addChild(ui::label({.out=&m_count,.fontSize=Tokens::typeFootnote.size*s,.fontFeatures="tnum",
+        .color=colorSpecFromRole(ColorRole::Label2),.maxLines=1}));
     const auto toggle = [&](std::string text, std::string title, bool& setting) {
       auto button=ui::button({.text=std::move(text), .fontSize=Tokens::typeFootnote.size*s,
           .selected=setting, .variant=ButtonVariant::Ghost, .tooltip=std::move(title), .paddingH=gap});
       button->setOnClick([this,&setting,source=button.get()]{
         setting=!setting;
         source->setSelected(setting);
+        markMatches(true);
         focusText();
       });
       row->addChild(std::move(button));
@@ -643,6 +654,7 @@ namespace editor {
                                  .onClick=[this]{ find(false,true,true); }}));
     m_replaceRow=second.get();
     box->addChild(std::move(second));
+    showCount();
     return box;
   }
 
@@ -937,7 +949,9 @@ namespace editor {
     if (!pane.field || !pane.number || !m_built) return;
     auto* surface=m_window->surface();
     ScaledRenderer renderer(loop().renderContext(),surface ? surface->renderTarget().contentScale() : 1.0F);
-    pane.number(*pane.field,*m_built->buffer,renderer);
+    const bool marked=m_marks && m_marks->buffer==m_built->buffer && m_marks->revision==m_built->buffer->revision();
+    pane.number(*pane.field,*m_built->buffer,marked ? std::span<const Selection>(m_marks->ranges) : std::span<const Selection>{},
+                renderer);
   }
 
   void Editor::stylePanes() {
@@ -1011,7 +1025,11 @@ namespace editor {
       const auto view=input->selection();
       if (m_position && m_built==t && secondary==m_secondary && !input->composing() && text.boundary(view.caret))
         m_position->setText(position(text,view,m_terseChip));
-      if (m_built==t && secondary==m_secondary) refreshChip();
+      if (m_built==t && secondary==m_secondary) {
+        refreshChip();
+        if (finding() && input->inputArea()->focused()) m_findOrigin=view.start();
+        showCount();
+      }
     });
     m_panes[secondary ? 1 : 0].spacer=group->addChild(ui::node({}));
     field->onCommand([this,t,input](auto k,auto mods){
@@ -1042,6 +1060,7 @@ namespace editor {
         showView(!secondary);
       }
       m_session->edit(t);
+      moveMarks();
       if (m_chip) m_chip->setVisible(false);
       m_chipDelay.start(std::chrono::milliseconds(750),[this,t]{
         m_chipDelay.stop();
@@ -1080,6 +1099,7 @@ namespace editor {
     m_replaceRow=m_side2=m_chip=nullptr;
     m_previewScroll=nullptr;
     m_prompt=nullptr;
+    m_count=nullptr;
     m_primary=m_second=m_disk=nullptr;
     m_panes={};
     m_textButton=m_position=nullptr;
@@ -1169,17 +1189,24 @@ namespace editor {
         m_findBox=nullptr;
         m_replaceRow=nullptr;
         m_prompt=nullptr;
+        m_count=nullptr;
       }
       if (find && !m_findBox) fill(*m_findSlot,search());
       if (m_replaceRow) m_replaceRow->setVisible(panel==Panel::Replace);
       if (find) m_focus=true;
     }
     const bool asked=!std::exchange(m_queryShown,true);
-    if (asked && m_prompt && m_prompt->value()!=m_query) m_prompt->setValue(m_query);
+    if (asked && m_prompt) {
+      if (m_prompt->value()!=m_query) m_prompt->setValue(m_query);
+      m_prompt->selectAll(); // typing starts a new search
+    }
     syncNotice(t);
     syncBar(t);
     syncArea(t,previewed);
     syncChip(t);
+    // Another document, or a change that came from no pane.
+    if (finding() && t && !m_findText.empty() && !m_marking && !m_markDelay.active() &&
+        (!m_marks || m_marks->buffer!=t->buffer || m_marks->revision!=t->buffer->revision())) markMatches(false);
     syncPalette(asked);
     refreshChip();
   }

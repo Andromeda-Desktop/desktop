@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::StreamExt;
@@ -153,12 +154,20 @@ async fn locked(conn: &Connection, session: &Seated) -> Result<bool> {
 /// Asks a session to lock. Andromeda's lock screen listens to `Leaving`, also when the lock screen is off in Settings,
 /// and gives up the moment in which a new lock opens without a password; other desktops take logind's `Lock`.
 async fn ask_lock(conn: &Connection, session: &Seated) -> Result<()> {
-    let iface = conn.object_server().interface::<_, People>(PATH).await?;
-    People::leaving(iface.signal_emitter(), session.uid).await?;
+    // Not through `ObjectServer::interface`: that waits for the lock that a running `switch` holds.
+    People::leaving(&SignalEmitter::new(conn, PATH)?, session.uid).await?;
     if locked(conn, session).await? {
         return Ok(());
     }
     login::manager::<_, ()>(conn, "LockSession", &(&session.id,)).await
+}
+
+/// Before greetd moves the screen: a lock takes a moment, and meanwhile somebody may have come with Ctrl+Alt+F-key.
+async fn still_at_screen(conn: &Connection, session: &Seated) -> Result<()> {
+    match front(conn).await? {
+        Some((_, path)) if path == session.path => Ok(()),
+        _ => Err(Error::Failed("somebody else came to the screen".into())),
+    }
 }
 
 /// Locks `session` and returns once it says that its lock is on screen.
@@ -174,6 +183,8 @@ async fn lock(conn: &Connection, session: &Seated) -> Result<()> {
     Ok(())
 }
 
+/// Nothing here takes `&mut self`: a method that waits holds the interface, so a writer would wait behind it, and every
+/// later call behind the writer.
 pub struct People {
     state: PathBuf,
     /// Who was at the screen, and when they left it or came to it last.
@@ -182,14 +193,20 @@ pub struct People {
     switching: Mutex<()>,
     /// The person a login screen was opened for.
     wanted: Mutex<Option<(String, Instant)>>,
-    at_screen: u32,
+    at_screen: AtomicU32,
 }
 
 impl People {
     pub fn new(state: &Path) -> Self {
         let state = state.join("people");
         let last = std::fs::read_to_string(&state).map(|text| parse_last(&text)).unwrap_or_default();
-        Self { state, last: Mutex::new(last), switching: Mutex::new(()), wanted: Mutex::new(None), at_screen: 0 }
+        Self {
+            state,
+            last: Mutex::new(last),
+            switching: Mutex::new(()),
+            wanted: Mutex::new(None),
+            at_screen: AtomicU32::new(0),
+        }
     }
 
     async fn seen(&self, uids: &[u32]) {
@@ -259,10 +276,12 @@ impl People {
         }
         if !mine.greeter {
             lock(conn, &mine).await?;
+            still_at_screen(conn, &mine).await?;
         }
         if let Some(there) = there {
             match lock(conn, &there).await {
                 Ok(()) => {
+                    still_at_screen(conn, &mine).await?;
                     greetd(&format!("person {}", there.uid)).await?;
                     log::info!("people: from uid {} to uid {}", mine.uid, there.uid);
                     return Ok("session".into());
@@ -274,6 +293,7 @@ impl People {
         if mine.greeter {
             return Ok("login".into());
         }
+        still_at_screen(conn, &mine).await?;
         *self.wanted.lock().await = (!user.is_empty()).then(|| (user, Instant::now()));
         greetd("greeter").await?;
         log::info!("people: a login screen beside uid {}", mine.uid);
@@ -299,7 +319,7 @@ impl People {
     /// person who went there is still here.
     #[zbus(property)]
     fn at_screen(&self) -> u32 {
-        self.at_screen
+        self.at_screen.load(Ordering::Relaxed)
     }
 
     /// Someone else comes to the screen, or is about to: the session of `uid` must lock now, also when its
@@ -323,8 +343,8 @@ async fn guard(conn: &Connection, before: &mut Option<u32>) -> Result<()> {
     if *before != here {
         let seen: Vec<u32> = [*before, here].into_iter().flatten().collect();
         let iface = conn.object_server().interface::<_, People>(PATH).await?;
-        iface.get_mut().await.at_screen = here.unwrap_or(0);
         let people = iface.get().await;
+        people.at_screen.store(here.unwrap_or(0), Ordering::Relaxed);
         people.at_screen_changed(iface.signal_emitter()).await?;
         people.seen(&seen).await;
     }

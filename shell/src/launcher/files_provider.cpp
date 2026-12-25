@@ -156,7 +156,7 @@ namespace {
     }
     GList* files = g_list_append(nullptr, g_file_new_for_path(path.c_str()));
     GError* error = nullptr;
-    const app_launch::Context context = app_launch::context(token);
+    const app_launch::Context context = app_launch::context(token, G_APP_INFO(app));
     if (!g_app_info_launch(G_APP_INFO(app), files, context.get(), &error)) {
       kLog.warn("open with {} failed: {}", desktopId, error != nullptr ? error->message : "");
       g_clear_error(&error);

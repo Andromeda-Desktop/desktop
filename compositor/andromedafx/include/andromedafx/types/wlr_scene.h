@@ -1493,6 +1493,12 @@ const char* wlr_scene_output_overlay_refusal(const struct wlr_scene_output* scen
 struct wlr_scene_buffer* wlr_scene_output_direct_scanout_buffer(const struct wlr_scene_output* scene_output);
 
 /**
+ * Draw the whole output again, as after a change of the color transform its
+ * frames are built with.
+ */
+void wlr_scene_output_damage_all(struct wlr_scene_output* scene_output);
+
+/**
  * Set the SDR white level used for PQ input and output normalization.
  *
  * A value of zero selects the transfer function's default reference

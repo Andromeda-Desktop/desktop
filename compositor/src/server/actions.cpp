@@ -728,6 +728,10 @@ namespace andromeda {
       return true;
     }
 
+    bool actionRotationLockToggle(Server& server, const Keybind& /*bind*/, std::string* error) {
+      return server.toggleRotationLock(error);
+    }
+
     bool actionKeyboardLayoutNext(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
       return server.cycleKeyboardLayout();
     }
@@ -2593,6 +2597,7 @@ namespace andromeda {
         &actionZoom<-1>,
         &actionZoom<0>,
         &actionFocusOrSpawn,
+        &actionRotationLockToggle,
     };
 
     consteval bool everyActionHasHandler() {
