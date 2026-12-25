@@ -2,6 +2,7 @@
 // an install from its first moment to the menu, its failures, and what the preview tells.
 #include "i18n/i18n_service.h"
 #include "launcher/store_provider.h"
+#include "shell/live_activity/store_install_face.h"
 #include "tests/test_check.h"
 #include "util/string_utils.h"
 
@@ -72,6 +73,7 @@ namespace {
     bool window = false;
     std::vector<std::pair<std::string, std::string>> ended;
     int refreshes = 0;
+    int progress = 0;
     std::vector<std::string> controls;
     std::unique_ptr<StoreProvider> provider;
 
@@ -94,6 +96,7 @@ namespace {
               .hasWindow = [this] { return window; },
               .show = [this](const std::string& id) { shown.push_back(id); },
               .ended = [this](const StoreApp& app, const std::string& reason) { ended.emplace_back(app.name, reason); },
+              .progress = [this] { ++progress; },
           }
       );
       provider->setResultsChangedCallback([this] { ++refreshes; });
@@ -288,6 +291,47 @@ namespace {
     TEST_CHECK(f.ended.size() == 2 && f.ended[1].second == "other");
   }
 
+  // What the bar shows while the launcher is closed: one install by its name, several as one item.
+  void testInstalling() {
+    Fixture f;
+    TEST_CHECK(!f.provider->installing().has_value());
+    (void)f.provider->activate(f.search("krita", {kKrita}).at(0));
+    f.provider->reset();
+    StoreJob krita{.number = 1, .kind = "install", .app = "org.kde.krita", .state = "waiting"};
+    f.store->setJobs({krita});
+    LiveActivity face = storeInstallFace(f.provider->installing().value(), false);
+    TEST_CHECK(face.title == "Installing Krita" && face.placeTitle == "Krita");
+    TEST_CHECK(face.placeSubtitle == "Waiting" && !face.progress.has_value());
+
+    krita.state = "running";
+    krita.bytesDone = 62;
+    krita.bytesTotal = 100;
+    f.store->setJobs({krita});
+    face = storeInstallFace(f.provider->installing().value(), false);
+    TEST_CHECK(face.placeTitle == "Krita" && face.placeSubtitle == "62%" && face.progress == 0.62F);
+    TEST_CHECK(face.appId == "dev.andromeda.AppStore");
+    // Someone else sees the screen: no app is named.
+    face = storeInstallFace(f.provider->installing().value(), true);
+    TEST_CHECK(face.title == "Installing 1 app" && face.placeTitle == "Installing");
+
+    // The store's window asked for two more, and an update is no install.
+    const StoreJob gimp{.number = 2, .kind = "install", .app = "org.gimp.GIMP", .state = "waiting"};
+    const StoreJob blender{.number = 3, .kind = "install", .app = "org.blender.Blender", .state = "waiting"};
+    const StoreJob update{.number = 4, .kind = "update", .app = "org.kde.okular", .state = "waiting"};
+    f.store->setJobs({krita, gimp, blender, update});
+    const auto all = f.provider->installing().value();
+    TEST_CHECK(all.count == 3 && all.id == "org.kde.krita");
+    face = storeInstallFace(all, false);
+    TEST_CHECK(face.title == "Installing 3 apps" && face.placeTitle == "Installing" && face.placeSubtitle == "20% of 3");
+
+    // The bar's button stops the job, and the end clears the place.
+    f.provider->cancel("org.kde.krita");
+    TEST_CHECK(f.store->cancelled == std::vector<std::uint32_t>{1});
+    krita.state = "cancelled";
+    f.store->setJobs({krita});
+    TEST_CHECK(!f.provider->installing().has_value() && f.progress == 4);
+  }
+
   void testPreview() {
     Fixture f;
     LauncherResult krita = f.search("krita", {kKrita}).at(0);
@@ -342,6 +386,7 @@ int main() {
   testInstall();
   testWindow();
   testClosedLauncher();
+  testInstalling();
   testPreview();
   return 0;
 }
