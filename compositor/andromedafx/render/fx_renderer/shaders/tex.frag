@@ -3,12 +3,13 @@
 #define SAMPLE_CLAMP % d
 #define PERSPECTIVE % d
 #define CONTENT % d
+#define CURVE % d
 
 #define SOURCE_TEXTURE_RGBA 1
 #define SOURCE_TEXTURE_RGBX 2
 #define SOURCE_TEXTURE_EXTERNAL 3
 
-#if !defined(SOURCE) || !defined(EFFECTS) || !defined(SAMPLE_CLAMP) || !defined(PERSPECTIVE) || !defined(CONTENT)
+#if !defined(SOURCE) || !defined(EFFECTS) || !defined(SAMPLE_CLAMP) || !defined(PERSPECTIVE) || !defined(CONTENT) || !defined(CURVE)
 #error "Missing shader preamble"
 #endif
 
@@ -34,12 +35,14 @@ uniform sampler2D tex;
 #endif
 
 uniform float alpha;
+#if !CURVE
 uniform int source_tf;
 uniform mat3 primaries_matrix;
 uniform float lum_multiplier;
 uniform vec2 source_luminances;
 uniform int target_tf;
 uniform bool map_hdr_to_sdr;
+#endif
 // The colour mixed toward the tint colour (rgb) by a: glass density over its backdrop, or a fill folded into a buffer.
 uniform vec4 tint_mix;
 // Share of source_tex (a blur's sharp source, same size and orientation) under the texture, 0 = off.
@@ -156,6 +159,20 @@ vec4 sample_texture(vec2 uv) {
 #endif
 }
 
+#if CURVE
+// BT.1886 shown as sRGB per channel: a cubic below curve_knee, from it on a line less q / (x + d)^2.
+uniform highp vec4 curve_line;
+uniform highp vec4 curve_toe;
+uniform highp float curve_knee;
+
+vec4 convert_color(vec4 color) {
+  vec3 x = clamp(color.a == 0.0 ? vec3(0.0) : color.rgb / color.a, 0.0, 1.0);
+  vec3 shifted = x + curve_line.w;
+  vec3 hi = curve_line.x * x + curve_line.y - curve_line.z / (shifted * shifted);
+  vec3 lo = ((curve_toe.x * x + curve_toe.y) * x + curve_toe.z) * x + curve_toe.w;
+  return vec4(clamp(mix(lo, hi, step(curve_knee, x)), 0.0, 1.0) * color.a, color.a);
+}
+#else
 float srgb_channel_to_linear(float x) { return x > 0.04045 ? pow((x + 0.055) / 1.055, 2.4) : x / 12.92; }
 
 vec3 srgb_color_to_linear(vec3 color) {
@@ -243,6 +260,7 @@ vec4 convert_color(vec4 color) {
 
   return vec4(rgb * color_alpha, color_alpha);
 }
+#endif
 
 #if EFFECTS || PERSPECTIVE
 float rounded_rect_distance_at(
