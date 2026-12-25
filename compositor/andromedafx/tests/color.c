@@ -1404,6 +1404,43 @@ static int test_yuv_matrices(struct fixture* fixture) {
       }
     }
   }
+  // Tagged BT.1886, the frame is shown in the screen's sRGB.
+  struct wlr_render_pass* pass = ok ? wlr_renderer_begin_buffer_pass(fixture->renderer, output, NULL) : NULL;
+  ok = ok && check(pass != NULL, "begin render pass");
+  if (ok) {
+    wlr_render_pass_add_texture(
+        pass,
+        &(struct wlr_render_texture_options){
+            .texture = texture,
+            .dst_box = {.width = YUV_PATCHES * YUV_PATCH, .height = YUV_PATCH},
+            .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+            .color_encoding = WLR_COLOR_ENCODING_BT709,
+            .color_range = WLR_COLOR_RANGE_LIMITED,
+            .transfer_function = WLR_COLOR_TRANSFER_FUNCTION_BT1886,
+        }
+    );
+    static uint8_t pixels[YUV_PATCH][YUV_PATCHES * YUV_PATCH][4];
+    ok = check(wlr_render_pass_submit(pass), "draw the frame")
+        && check(read_buffer(fixture, output, DRM_FORMAT_ABGR8888, sizeof(pixels[0]), pixels), "read the frame");
+    const float kr = 0.2126f, kb = 0.0722f, kg = 1.0f - kr - kb;
+    const float black = powf(0.01f, 1.0f / 2.4f), white = powf(100.0f, 1.0f / 2.4f);
+    for (int p = 0; ok && p < YUV_PATCHES; p++) {
+      const float y = (codes[p][0] - 16.0f) / 219.0f;
+      const float cb = (codes[p][1] - 128.0f) / 224.0f, cr = (codes[p][2] - 128.0f) / 224.0f;
+      const float r = y + 2.0f * (1.0f - kr) * cr, b = y + 2.0f * (1.0f - kb) * cb;
+      const float encoded[3] = {r, (y - kr * r - kb * b) / kg, b};
+      uint8_t expected[4] = {0, 0, 0, 255};
+      for (int channel = 0; channel < 3; channel++) {
+        const float code = fminf(fmaxf(encoded[channel], 0.0f), 1.0f);
+        const float nits = powf(white - black, 2.4f) * powf(code + black / (white - black), 2.4f);
+        expected[channel] = to_u8(linear_to_srgb(fmaxf((nits - 0.01f) / (100.0f - 0.01f), 0.0f)));
+      }
+      if (!codes_close(pixels[YUV_PATCH / 2][p * YUV_PATCH + YUV_PATCH / 2], expected, 2)) {
+        fprintf(stderr, "  BT.1886, patch %d\n", p);
+        ok = false;
+      }
+    }
+  }
   wlr_texture_destroy(texture);
   wlr_buffer_drop(video);
   if (output != NULL) {
