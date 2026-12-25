@@ -1,8 +1,9 @@
-// dsk_still_v1 client, driven by stdin: `still [pointer] [quiet]` asks for a still (several may run), `destroy` ends the
-// newest, `overlay OUTPUT` names a layer surface in the newest still (AARRGGBB WIDTH HEIGHT after it make it visible),
-// `unoverlay` unmaps it, `bad-overlay` names a surface without a layer role, `animate OUTPUT` maps a bottom layer that
-// changes with every frame callback, `frames` prints how many it drew. Each event prints a line; unless `quiet`, every
-// buffer of a still is written to $STILL_DIR as a PNG before its `done` line.
+// dsk_still_v1 client, driven by stdin: `still [pointer] [shm] [quiet]` asks for a still (several may run), `destroy`
+// ends the newest, `overlay OUTPUT` names a layer surface in the newest still (AARRGGBB WIDTH HEIGHT after it make it
+// visible, and `blur` after them asks for the blur of what lies behind it), `unoverlay` unmaps it, `bad-overlay` names
+// a surface without a layer role, `animate OUTPUT` maps a bottom layer that changes with every frame callback, `frames`
+// prints how many it drew. Each event prints a line; unless `quiet`, every buffer of a still is written to $STILL_DIR
+// as a PNG before its `done` line.
 
 #include <wayland-client.h>
 
@@ -11,6 +12,7 @@
 #undef namespace
 
 #include "desktop-unstable-v1-client-protocol.h"
+#include "ext-background-effect-v1-client-protocol.h"
 #include "linux-dmabuf-v1-client-protocol.h"
 
 #include <cairo.h>
@@ -55,6 +57,7 @@ namespace {
     int number = 0;
     dsk_still_v1* resource = nullptr;
     bool quiet = false;
+    bool shared = false;
     double askedMs = 0;
     std::vector<Plane> planes;
     std::vector<Picture> pictures;
@@ -68,6 +71,7 @@ namespace {
   struct Layer {
     wl_surface* surface = nullptr;
     zwlr_layer_surface_v1* role = nullptr;
+    ext_background_effect_surface_v1* blur = nullptr;
     wl_output* output = nullptr;
     std::string name;
     uint32_t width = 0;
@@ -87,6 +91,7 @@ namespace {
     wl_shm* shm = nullptr;
     dsk_shell_v1* shell = nullptr;
     zwlr_layer_shell_v1* layerShell = nullptr;
+    ext_background_effect_manager_v1* blurManager = nullptr;
     zwp_linux_dmabuf_v1* dmabuf = nullptr;
     dev_t device = 0;
     gbm_device* gbm = nullptr;
@@ -120,6 +125,55 @@ namespace {
     return state.gbm;
   }
 
+  bool writePng(const Picture& picture, const void* pixels, uint32_t stride, const std::string& path) {
+    const bool alpha = picture.format == DRM_FORMAT_ARGB8888 || picture.format == DRM_FORMAT_ABGR8888;
+    const bool swapRedBlue = picture.format == DRM_FORMAT_ABGR8888 || picture.format == DRM_FORMAT_XBGR8888;
+    if (!alpha && !swapRedBlue && picture.format != DRM_FORMAT_XRGB8888) {
+      return false;
+    }
+    cairo_surface_t* surface = cairo_image_surface_create(
+        alpha ? CAIRO_FORMAT_ARGB32 : CAIRO_FORMAT_RGB24, static_cast<int>(picture.width),
+        static_cast<int>(picture.height)
+    );
+    cairo_surface_flush(surface);
+    unsigned char* target = cairo_image_surface_get_data(surface);
+    for (uint32_t y = 0; y < picture.height; ++y) {
+      auto* row =
+          reinterpret_cast<uint32_t*>(target + (static_cast<std::size_t>(y) * cairo_image_surface_get_stride(surface)));
+      const auto* source =
+          reinterpret_cast<const uint32_t*>(static_cast<const char*>(pixels) + (static_cast<std::size_t>(y) * stride));
+      for (uint32_t x = 0; x < picture.width; ++x) {
+        const uint32_t pixel = source[x];
+        row[x] = swapRedBlue ? (pixel & 0xFF00FF00U) | ((pixel & 0xFFU) << 16) | ((pixel >> 16) & 0xFFU) : pixel;
+      }
+    }
+    cairo_surface_mark_dirty(surface);
+    const bool written = cairo_surface_write_to_png(surface, path.c_str()) == CAIRO_STATUS_SUCCESS;
+    cairo_surface_destroy(surface);
+    return written;
+  }
+
+  // A shared-memory buffer as the protocol promises it: one linear plane, sealed against writes and size changes.
+  bool saveShared(const Picture& picture, const std::string& path) {
+    if (picture.planes.size() != 1 || picture.planes.front().modifier != DRM_FORMAT_MOD_LINEAR) {
+      return false;
+    }
+    const Plane& plane = picture.planes.front();
+    constexpr int kSeals = F_SEAL_WRITE | F_SEAL_SHRINK | F_SEAL_GROW;
+    const int seals = fcntl(plane.fd, F_GET_SEALS);
+    const std::size_t size = plane.offset + (static_cast<std::size_t>(plane.stride) * picture.height);
+    if (seals < 0 || (seals & kSeals) != kSeals || lseek(plane.fd, 0, SEEK_END) < static_cast<off_t>(size)) {
+      return false;
+    }
+    void* mapping = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, plane.fd, 0);
+    if (mapping == MAP_FAILED) {
+      return false;
+    }
+    const bool written = writePng(picture, static_cast<const char*>(mapping) + plane.offset, plane.stride, path);
+    munmap(mapping, size);
+    return written;
+  }
+
   // Imports the buffer as a client of the compositor would, and writes what it holds.
   bool savePng(const Picture& picture, const std::string& path) {
     gbm_device* gbm = openGbm();
@@ -148,26 +202,7 @@ namespace {
       gbm_bo_destroy(bo);
       return false;
     }
-    const bool alpha = picture.format == DRM_FORMAT_ARGB8888 || picture.format == DRM_FORMAT_ABGR8888;
-    const bool swapRedBlue = picture.format == DRM_FORMAT_ABGR8888 || picture.format == DRM_FORMAT_XBGR8888;
-    const bool known = alpha || swapRedBlue || picture.format == DRM_FORMAT_XRGB8888;
-    cairo_surface_t* surface = cairo_image_surface_create(
-        alpha ? CAIRO_FORMAT_ARGB32 : CAIRO_FORMAT_RGB24, static_cast<int>(picture.width),
-        static_cast<int>(picture.height)
-    );
-    cairo_surface_flush(surface);
-    unsigned char* target = cairo_image_surface_get_data(surface);
-    for (uint32_t y = 0; known && y < picture.height; ++y) {
-      auto* row = reinterpret_cast<uint32_t*>(target + (static_cast<std::size_t>(y) * cairo_image_surface_get_stride(surface)));
-      const auto* source = reinterpret_cast<const uint32_t*>(static_cast<const char*>(pixels) + (static_cast<std::size_t>(y) * stride));
-      for (uint32_t x = 0; x < picture.width; ++x) {
-        const uint32_t pixel = source[x];
-        row[x] = swapRedBlue ? (pixel & 0xFF00FF00U) | ((pixel & 0xFFU) << 16) | ((pixel >> 16) & 0xFFU) : pixel;
-      }
-    }
-    cairo_surface_mark_dirty(surface);
-    const bool written = known && cairo_surface_write_to_png(surface, path.c_str()) == CAIRO_STATUS_SUCCESS;
-    cairo_surface_destroy(surface);
+    const bool written = writePng(picture, pixels, stride, path);
     gbm_bo_unmap(bo, mapping);
     gbm_bo_destroy(bo);
     return written;
@@ -238,7 +273,8 @@ namespace {
           }
           if (!still.quiet && directory != nullptr) {
             const std::string path = std::string(directory) + "/" + picture.name + ".png";
-            std::println("still {} {} {}", still.number, savePng(picture, path) ? "saved" : "save-failed", picture.name);
+            const bool saved = still.shared ? saveShared(picture, path) : savePng(picture, path);
+            std::println("still {} {} {}", still.number, saved ? "saved" : "save-failed", picture.name);
           }
         }
         std::println("still {} done ms {:.3f} bytes {}", still.number, elapsed, bytes);
@@ -344,6 +380,9 @@ namespace {
 
   void dropLayer(std::unique_ptr<Layer>& layer) {
     if (layer != nullptr) {
+      if (layer->blur != nullptr) {
+        ext_background_effect_surface_v1_destroy(layer->blur);
+      }
       zwlr_layer_surface_v1_destroy(layer->role);
       wl_surface_destroy(layer->surface);
       layer.reset();
@@ -357,13 +396,19 @@ namespace {
     if (verb == "still") {
       auto still = std::make_unique<Still>();
       still->number = ++state.count;
-      bool pointer = false;
+      uint32_t options = 0;
       for (std::string flag; words >> flag;) {
-        pointer = pointer || flag == "pointer";
+        if (flag == "pointer") {
+          options |= DSK_SHELL_V1_STILL_OPTION_POINTER;
+        }
+        still->shared = still->shared || flag == "shm";
         still->quiet = still->quiet || flag == "quiet";
       }
+      if (still->shared) {
+        options |= DSK_SHELL_V1_STILL_OPTION_SHARED_MEMORY;
+      }
       still->askedMs = nowMs();
-      still->resource = dsk_shell_v1_capture_still(state.shell, pointer ? 1 : 0);
+      still->resource = dsk_shell_v1_capture_still(state.shell, options);
       dsk_still_v1_add_listener(still->resource, &kStillListener, still.get());
       state.stills.push_back(std::move(still));
     } else if (verb == "destroy" && !state.stills.empty()) {
@@ -377,13 +422,26 @@ namespace {
       std::string color = "00000000";
       uint32_t width = 1;
       uint32_t height = 1;
-      words >> output >> color >> width >> height;
+      std::string effect;
+      words >> output >> color >> width >> height >> effect;
       dropLayer(state.overlay);
       state.overlay = makeLayer(output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "andromeda-screenshot-region");
       if (state.overlay != nullptr) {
         state.overlay->color = static_cast<uint32_t>(std::stoul(color, nullptr, 16));
         zwlr_layer_surface_v1_set_size(state.overlay->role, width, height);
         dsk_still_v1_add_overlay(state.stills.back()->resource, state.overlay->surface);
+        if (effect == "blur") {
+          if (state.blurManager == nullptr) {
+            std::println("error no background effect global");
+            return;
+          }
+          state.overlay->blur =
+              ext_background_effect_manager_v1_get_background_effect(state.blurManager, state.overlay->surface);
+          wl_region* region = wl_compositor_create_region(state.compositor);
+          wl_region_add(region, 0, 0, static_cast<int32_t>(width), static_cast<int32_t>(height));
+          ext_background_effect_surface_v1_set_blur_region(state.overlay->blur, region);
+          wl_region_destroy(region);
+        }
         wl_surface_commit(state.overlay->surface);
       }
     } else if (verb == "unoverlay") {
@@ -445,6 +503,10 @@ namespace {
         } else if (id == zwlr_layer_shell_v1_interface.name) {
           state.layerShell = static_cast<zwlr_layer_shell_v1*>(
               wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, 4)
+          );
+        } else if (id == ext_background_effect_manager_v1_interface.name) {
+          state.blurManager = static_cast<ext_background_effect_manager_v1*>(
+              wl_registry_bind(registry, name, &ext_background_effect_manager_v1_interface, 1)
           );
         } else if (id == zwp_linux_dmabuf_v1_interface.name) {
           state.dmabuf =

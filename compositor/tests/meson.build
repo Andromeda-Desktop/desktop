@@ -753,6 +753,7 @@ still_client = executable(
     layer_shell_client_h, layer_shell_client_c,
     xdg_shell_client_c,
     linux_dmabuf_client_h, linux_dmabuf_client_c,
+    background_effect_client_h, background_effect_client_c,
   ],
   dependencies: [wayland_client_dep, libdrm_dep, dependency('gbm'), cairo_dep],
 )

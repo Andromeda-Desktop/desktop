@@ -15,10 +15,15 @@
 #include <algorithm>
 #include <cmath>
 #include <drm_fourcc.h>
+#include <fcntl.h>
 #include <string_view>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <utility>
 
 extern "C" {
+#include <wlr/interfaces/wlr_buffer.h>
+#include <wlr/types/wlr_capture_copy.h>
 #include <wlr/util/transform.h>
 }
 
@@ -54,8 +59,99 @@ namespace andromeda {
       return exportable(locked.get()) ? std::move(locked) : nullptr;
     }
 
-    // The planes of an exportable `buffer`; returns its DRM format.
+    // A memfd picture, written once and then sealed.
+    struct SharedBuffer {
+      wlr_buffer base{};
+      int fd = -1;
+      // Mapped until sealed.
+      void* pixels = nullptr;
+      std::size_t size = 0;
+      uint32_t format = 0;
+    };
+
+    void sharedBufferDestroy(wlr_buffer* buffer) {
+      SharedBuffer* self = wl_container_of(buffer, self, base);
+      wlr_buffer_finish(buffer);
+      if (self->pixels != nullptr) {
+        munmap(self->pixels, self->size);
+      }
+      close(self->fd);
+      delete self;
+    }
+
+    bool sharedBufferGetShm(wlr_buffer* buffer, wlr_shm_attributes* attributes) {
+      SharedBuffer* self = wl_container_of(buffer, self, base);
+      *attributes = {
+          .fd = self->fd,
+          .format = self->format,
+          .width = buffer->width,
+          .height = buffer->height,
+          .stride = buffer->width * 4,
+          .offset = 0,
+      };
+      return true;
+    }
+
+    bool
+    sharedBufferBeginAccess(wlr_buffer* buffer, uint32_t /*flags*/, void** data, uint32_t* format, size_t* stride) {
+      SharedBuffer* self = wl_container_of(buffer, self, base);
+      *data = self->pixels;
+      *format = self->format;
+      *stride = static_cast<size_t>(buffer->width) * 4;
+      return self->pixels != nullptr;
+    }
+
+    void sharedBufferEndAccess(wlr_buffer* /*buffer*/) {}
+
+    const wlr_buffer_impl kSharedBufferImpl = {
+        .destroy = sharedBufferDestroy,
+        .get_dmabuf = nullptr,
+        .get_shm = sharedBufferGetShm,
+        .begin_data_ptr_access = sharedBufferBeginAccess,
+        .end_data_ptr_access = sharedBufferEndAccess,
+    };
+
+    // A locked buffer of a 32-bit `format`; null on failure.
+    LockedBuffer allocateShared(int width, int height, uint32_t format) {
+      const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
+      const int fd = memfd_create("andromeda-still", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+      if (fd < 0 || ftruncate(fd, static_cast<off_t>(size)) != 0) {
+        kLog.error("memfd of {} bytes for a still failed", size);
+        if (fd >= 0) {
+          close(fd);
+        }
+        return nullptr;
+      }
+      void* pixels = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+      if (pixels == MAP_FAILED) {
+        kLog.error("mapping {} bytes for a still failed", size);
+        close(fd);
+        return nullptr;
+      }
+      auto* shared = new SharedBuffer{.base = {}, .fd = fd, .pixels = pixels, .size = size, .format = format};
+      wlr_buffer_init(&shared->base, &kSharedBufferImpl, width, height);
+      LockedBuffer locked(wlr_buffer_lock(&shared->base));
+      wlr_buffer_drop(&shared->base);
+      return locked;
+    }
+
+    bool seal(wlr_buffer* buffer) {
+      SharedBuffer* self = wl_container_of(buffer, self, base);
+      // A write seal is refused while a writable mapping exists.
+      munmap(std::exchange(self->pixels, nullptr), self->size);
+      return fcntl(self->fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE | F_SEAL_SEAL) == 0;
+    }
+
+    // The planes of an exportable or shared `buffer`; returns its DRM format.
     uint32_t sendPlanes(wl_resource* resource, wlr_buffer* buffer) {
+      wlr_shm_attributes shm{};
+      if (wlr_buffer_get_shm(buffer, &shm)) {
+        // One linear plane: modifier 0.
+        dsk_still_v1_send_plane(
+            resource, shm.fd, 0, static_cast<uint32_t>(shm.offset), static_cast<uint32_t>(shm.stride), 0, 0
+        );
+        return shm.format;
+      }
       wlr_dmabuf_attributes attributes{};
       wlr_buffer_get_dmabuf(buffer, &attributes);
       for (int plane = 0; plane < attributes.n_planes; ++plane) {
@@ -70,6 +166,21 @@ namespace andromeda {
   } // namespace
 
   void WlrBufferUnlock::operator()(wlr_buffer* buffer) const { wlr_buffer_unlock(buffer); }
+
+  // One buffer of a still on its way into shared memory.
+  struct StillCapture::ShmCopy {
+    ShmCopy() = default;
+    ~ShmCopy() { wlr_capture_copy_cancel(&copy); }
+    ShmCopy(const ShmCopy&) = delete;
+    ShmCopy& operator=(const ShmCopy&) = delete;
+
+    StillCapture* owner = nullptr;
+    // Takes `destination` once it is written.
+    LockedBuffer* slot = nullptr;
+    LockedBuffer source;
+    LockedBuffer destination;
+    capture_copy copy{};
+  };
 
   struct StillCapture::Still {
     struct Screen {
@@ -99,8 +210,12 @@ namespace andromeda {
     wl_resource* resource = nullptr;
     uint64_t id = 0;
     bool pointer = false;
+    bool sharedMemory = false;
     bool started = false;
     bool done = false;
+    std::vector<std::unique_ptr<ShmCopy>> copies;
+    std::size_t unread = 0;
+    bool readFailed = false;
     std::vector<Screen> screens;
     std::vector<std::unique_ptr<Overlay>> overlays;
     wl_event_source* overlayTimer = nullptr;
@@ -117,7 +232,7 @@ namespace andromeda {
     }
   }
 
-  void StillCapture::create(wl_client* client, uint32_t id, bool pointer) {
+  void StillCapture::create(wl_client* client, uint32_t id, bool pointer, bool sharedMemory) {
     static const struct dsk_still_v1_interface kImplementation = {
         .destroy = &StillCapture::handleDestroy,
         .add_overlay = &StillCapture::handleAddOverlay,
@@ -147,6 +262,7 @@ namespace andromeda {
     m_still->resource = resource;
     m_still->id = ++serial;
     m_still->pointer = pointer;
+    m_still->sharedMemory = sharedMemory;
     start();
   }
 
@@ -261,10 +377,19 @@ namespace andromeda {
         continue;
       }
       wlr_box extents{};
+      wlr_scene_tree* beneath = wlr_scene_tree_create(captureTree);
+      if (beneath == nullptr) {
+        return false;
+      }
+      // Under the surfaces, so that a popup that reaches over the title bar stays on top.
+      wlr_scene_node_lower_to_bottom(&beneath->node);
+      std::unique_ptr<ViewChromeAttachment> titleBar = view->makeStillTitleBar(beneath, output.wlr()->scale);
       LockedBuffer picture(andromedafx_scene_node_render(
           &captureTree->node, output.wlr()->scale, DRM_FORMAT_ARGB8888, wl_display_get_event_loop(m_server.display()),
           m_server.allocator(), m_server.renderer(), &extents
       ));
+      titleBar.reset();
+      wlr_scene_node_destroy(&beneath->node);
       if (!exportable(picture.get())) {
         return false;
       }
@@ -276,7 +401,7 @@ namespace andromeda {
           .title = clipped(view->title()),
           .appId = clipped(view->appId()),
           .box = {.x = x + extents.x, .y = y + extents.y, .width = extents.width, .height = extents.height},
-          .cornerRadius = static_cast<uint32_t>(std::max(0, view->decorationCornerRadius())),
+          .cornerRadius = static_cast<uint32_t>(std::max(0, view->contentCornerRadius())),
           .stacking = stacking,
           .picture = std::move(picture),
       });
@@ -297,26 +422,16 @@ namespace andromeda {
       if (!image->enabled || !image->visible || image->texture == nullptr) {
         continue;
       }
-      wlr_renderer* renderer = m_server.renderer();
-      const wlr_drm_format_set* formats = fx_renderer_get_render_formats(renderer);
-      const wlr_drm_format* format =
-          formats != nullptr ? wlr_drm_format_set_get(formats, DRM_FORMAT_ARGB8888) : nullptr;
-      const int width = static_cast<int>(image->width);
-      const int height = static_cast<int>(image->height);
-      LockedBuffer picture = format != nullptr ? allocate(output.wlr(), width, height, format) : nullptr;
-      wlr_render_pass* pass =
-          picture != nullptr ? wlr_renderer_begin_buffer_pass(renderer, picture.get(), nullptr) : nullptr;
-      if (pass == nullptr) {
-        return false;
-      }
       wlr_render_texture_options options{};
       options.texture = image->texture;
       options.src_box = image->src_box;
-      options.dst_box = {.x = 0, .y = 0, .width = width, .height = height};
+      options.dst_box = {
+          .x = 0, .y = 0, .width = static_cast<int>(image->width), .height = static_cast<int>(image->height)
+      };
       options.transform = wlr_output_transform_invert(image->transform);
       options.blend_mode = WLR_RENDER_BLEND_MODE_NONE;
-      wlr_render_pass_add_texture(pass, &options);
-      if (!wlr_render_pass_submit(pass)) {
+      LockedBuffer picture = draw(output, DRM_FORMAT_ARGB8888, options);
+      if (picture == nullptr) {
         return false;
       }
       take.pointer = StillPointer{
@@ -329,6 +444,104 @@ namespace andromeda {
       return true;
     }
     return true;
+  }
+
+  LockedBuffer StillCapture::draw(Output& output, uint32_t format, const wlr_render_texture_options& options) {
+    wlr_renderer* renderer = m_server.renderer();
+    const wlr_drm_format_set* formats = fx_renderer_get_render_formats(renderer);
+    const wlr_drm_format* drawable = formats != nullptr ? wlr_drm_format_set_get(formats, format) : nullptr;
+    LockedBuffer target =
+        drawable != nullptr ? allocate(output.wlr(), options.dst_box.width, options.dst_box.height, drawable) : nullptr;
+    wlr_render_pass* pass =
+        target != nullptr ? wlr_renderer_begin_buffer_pass(renderer, target.get(), nullptr) : nullptr;
+    if (pass == nullptr) {
+      return nullptr;
+    }
+    wlr_render_pass_add_texture(pass, &options);
+    return wlr_render_pass_submit(pass) ? std::move(target) : nullptr;
+  }
+
+  void StillCapture::readBack() {
+    struct Picture {
+      Output* output;
+      LockedBuffer* slot;
+      uint32_t format;
+    };
+    std::vector<Picture> pictures;
+    for (Still::Screen& screen : m_still->screens) {
+      // The renderer reads 10 bits back in this channel order only.
+      pictures.push_back(
+          {screen.output, &screen.shown, screen.take->hdr ? DRM_FORMAT_XBGR2101010 : DRM_FORMAT_XRGB8888}
+      );
+      for (StillWindow& window : screen.take->windows) {
+        pictures.push_back({screen.output, &window.picture, DRM_FORMAT_ARGB8888});
+      }
+      if (screen.take->pointer) {
+        pictures.push_back({screen.output, &screen.take->pointer->picture, DRM_FORMAT_ARGB8888});
+      }
+    }
+    for (const Picture& picture : pictures) {
+      auto copy = std::make_unique<ShmCopy>();
+      copy->owner = this;
+      copy->slot = picture.slot;
+      copy->source.reset(wlr_buffer_lock(picture.slot->get()));
+      wlr_dmabuf_attributes attributes{};
+      wlr_buffer_get_dmabuf(copy->source.get(), &attributes);
+      // An 8-bit read of a 10-bit buffer is not one the renderer has to offer: draw it into 8 bits first.
+      if (picture.format != DRM_FORMAT_XBGR2101010
+          && attributes.format != DRM_FORMAT_XRGB8888
+          && attributes.format != DRM_FORMAT_ARGB8888) {
+        wlr_texture* texture = wlr_texture_from_buffer(m_server.renderer(), copy->source.get());
+        wlr_render_texture_options options{};
+        options.texture = texture;
+        options.dst_box = {.x = 0, .y = 0, .width = copy->source->width, .height = copy->source->height};
+        options.blend_mode = WLR_RENDER_BLEND_MODE_NONE;
+        copy->source = texture != nullptr ? draw(*picture.output, DRM_FORMAT_XRGB8888, options) : nullptr;
+        if (texture != nullptr) {
+          wlr_texture_destroy(texture);
+        }
+      }
+      if (copy->source != nullptr) {
+        copy->destination = allocateShared(copy->source->width, copy->source->height, picture.format);
+      }
+      if (copy->destination == nullptr) {
+        fail(DSK_STILL_V1_FAILURE_CAPTURE);
+        return;
+      }
+      m_still->copies.push_back(std::move(copy));
+    }
+
+    // Counted before the first starts: a copy may finish inside its start, and the last one ends the reading.
+    Still& still = *m_still;
+    const std::size_t count = still.copies.size();
+    still.unread = count;
+    for (std::size_t i = 0; i < count; ++i) {
+      ShmCopy& copy = *still.copies[i];
+      wlr_capture_copy_start(
+          &copy.copy, m_server.renderer(), copy.source.get(), copy.destination.get(), nullptr, true, nullptr,
+          &StillCapture::onCopied, &copy
+      );
+    }
+  }
+
+  void StillCapture::onCopied(void* data, bool ok) {
+    ShmCopy& copy = *static_cast<ShmCopy*>(data);
+    StillCapture& self = *copy.owner;
+    Still& still = *self.m_still;
+    if (ok && seal(copy.destination.get())) {
+      *copy.slot = std::move(copy.destination);
+    } else {
+      still.readFailed = true;
+    }
+    if (--still.unread != 0) {
+      return;
+    }
+    if (still.readFailed) {
+      kLog.error("failed to read a still back into shared memory");
+      self.fail(DSK_STILL_V1_FAILURE_CAPTURE);
+    } else {
+      self.deliver();
+    }
   }
 
   void StillCapture::taken(Output& output, std::unique_ptr<StillTake> take) {
@@ -358,7 +571,11 @@ namespace andromeda {
     screen->shown = std::move(shown);
     screen->take = std::move(take);
     if (std::ranges::all_of(m_still->screens, [](const Still::Screen& other) { return other.take != nullptr; })) {
-      deliver();
+      if (m_still->sharedMemory) {
+        readBack();
+      } else {
+        deliver();
+      }
     }
   }
 
@@ -401,6 +618,7 @@ namespace andromeda {
 
     // The client has its own descriptors, and the held pictures are locked by their scene nodes.
     m_still->done = true;
+    m_still->copies.clear();
     for (Still::Screen& screen : m_still->screens) {
       screen.take->frame.reset();
       screen.take->windows.clear();
@@ -474,6 +692,7 @@ namespace andromeda {
       }
     }
     still.overlays.clear();
+    still.copies.clear();
     for (const Still::Screen& screen : still.screens) {
       screen.output->freeze().releaseStill();
     }

@@ -309,6 +309,11 @@
       <entry name="tray_item" value="8" summary="owns a tray item"/>
     </enum>
 
+    <enum name="still_option" bitfield="true" since="15">
+      <entry name="pointer" value="1" summary="also send the pointer image"/>
+      <entry name="shared_memory" value="2" summary="send every buffer as shared memory"/>
+    </enum>
+
     <request name="app_activity" since="3">
       <description summary="report what an app process is doing">
         The shell reports the activity of the app process pid. flags is a bit
@@ -614,10 +619,16 @@
         screens keep showing those frames until the new object is destroyed.
         Mirroring outputs follow their source and are not listed. A still
         asked for during a theme switch waits for its fade, and a
-        freeze_frame sent during a still is answered after it.
+        freeze_frame sent during a still is answered after it. options is a
+        bit set of still_option; a compositor ignores the bits it does not
+        know.
+
+        A client that cannot import dmabufs sets shared_memory. Each buffer
+        is then one memfd, linear and sealed against writes and size changes:
+        XRGB8888 or ARGB8888, or a 10-bit format for a PQ frame.
       </description>
       <arg name="id" type="new_id" interface="dsk_still_v1"/>
-      <arg name="pointer" type="uint" summary="1 to also send the pointer image"/>
+      <arg name="options" type="uint" enum="still_option"/>
     </request>
   </interface>
 

@@ -399,10 +399,13 @@ namespace andromeda {
       .capture_still = DesktopShell::handleCaptureStill,
   };
 
-  void DesktopShell::handleCaptureStill(wl_client* client, wl_resource* resource, uint32_t id, uint32_t pointer) {
+  void DesktopShell::handleCaptureStill(wl_client* client, wl_resource* resource, uint32_t id, uint32_t options) {
     DesktopShell* self = shellFrom(resource);
     if (self != nullptr && self->m_server.stillCapture() != nullptr) {
-      self->m_server.stillCapture()->create(client, id, pointer != 0);
+      self->m_server.stillCapture()->create(
+          client, id, (options & DSK_SHELL_V1_STILL_OPTION_POINTER) != 0,
+          (options & DSK_SHELL_V1_STILL_OPTION_SHARED_MEMORY) != 0
+      );
     }
   }
 
