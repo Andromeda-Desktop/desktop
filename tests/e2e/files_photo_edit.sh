@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Photo edits in the Gallery (rulebook 9.17). Fails when:
 #   - E does not open the editor on the photo, or a sideways phone photo does not stand upright in it,
-#   - a drag of a corner does not crop, a drag of a strip does not brighten, or Ctrl+Z and Ctrl+Shift+Z do not step,
+#   - a drag of a corner does not crop, a drag of a strip does not brighten, 1 and 3 do not open Crop and Color, No Color
+#     does not take the colours and bring them back, or Ctrl+Z and Ctrl+Shift+Z do not step,
 #   - the saved photo has another light than the editor showed,
 #   - Delete reaches the photo below the editor,
 #   - Ctrl+S does not write the edit over the photo, or loses its date, its place or the untouched file,
@@ -87,6 +88,15 @@ wait_log "$m" "photo edit turns 0 mirror 0 degrees 0.0 crop 0\.1[0-9]* 0\.1[0-9]
 read -r x y <<< "$(at brightness)"
 m=$(mark); drag "$x" "$y" 40 0
 wait_log "$m" "photo edit .* light 0\.[1-9]" || fail "a drag of the strip did not brighten"
+m=$(mark); keys tap 4                          # 3: Color
+wait_log "$m" "geometry photo-edit warmth " || fail "3 did not open the colours"
+read -r x y <<< "$(at no-color)"
+m=$(mark); run "$POINTER" 1280 720 move "$x" "$y" click 272 > /dev/null
+wait_log "$m" "photo edit .* color -1.00" || fail "No Color did not take the colours"
+m=$(mark); run "$POINTER" 1280 720 move "$x" "$y" click 272 > /dev/null
+wait_log "$m" "photo edit .* color 0.00" || fail "No Color pressed again did not bring them back"
+m=$(mark); keys tap 2                          # 1: Crop
+wait_log "$m" "geometry photo-edit shape-2 " || fail "1 did not open the crop"
 read -r x y <<< "$(at straighten)"
 m=$(mark); drag "$x" "$y" -36 0
 wait_log "$m" "photo edit .* degrees [1-9]" || fail "a drag of the ruler did not straighten"
@@ -94,9 +104,9 @@ shot 2-edited
 middle="$(at crop-start) $(at crop-end)"
 m=$(mark); keys tap 111; sleep 0.3            # Delete
 [[ -f $SRC/A_lake.jpg ]] || fail "Delete in the editor reached the photo"
-keys mod control tap 44 tap 44 tap 44 mod none                          # Ctrl+Z, three steps
+keys mod control tap 44 tap 44 tap 44 tap 44 tap 44 mod none                  # Ctrl+Z, five steps
 wait_log "$m" "geometry photo-edit crop-start " || true
-keys mod control+shift tap 44 tap 44 tap 44 mod none                # and again
+keys mod control+shift tap 44 tap 44 tap 44 tap 44 tap 44 mod none  # and again
 
 m=$(mark); keys mod control tap 31 mod none   # Ctrl+S
 wait_log "$m" "photo edit saved A_lake.jpg original 1" 10 || fail "Ctrl+S did not save the edit"
@@ -123,10 +133,9 @@ shot 3-saved
 # On from the original, then everything back at rest: the original again.
 m=$(mark); keys tap 18
 wait_log "$m" "photo edit ready 2400x1600 edited 1" 10 || fail "the next edit does not start from the original"
-wait_log "$m" "geometry photo-edit reset " || fail "the editor shows no way back"
 run "$ANDROMEDA" settle > /dev/null
-read -r x y <<< "$(at reset)"
-run "$POINTER" 1280 720 move "$x" "$y" click 272 > /dev/null
+m=$(mark); keys mod control tap 14 mod none   # Ctrl+Backspace
+wait_log "$m" "photo edit turns 0 .* crop 0.000 0.000 1.000 1.000 light 0.00" || fail "Ctrl+Backspace did not go back to the original"
 m=$(mark); keys mod control tap 31 mod none
 wait_log "$m" "photo edit saved A_lake.jpg original 0" 10 || fail "the way back was not saved"
 cmp -s "$SRC/A_lake.jpg" "$RUNTIME/A_lake.before" || fail "the photo is not its original again"

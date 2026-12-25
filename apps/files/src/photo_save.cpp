@@ -207,11 +207,13 @@ namespace photo_save {
 
     std::string toJson(const Kept& k, const std::string& check) {
       const photo_edit::Recipe& r = k.recipe;
-      return nlohmann::json{{"version", 1}, {"photo", check}, {"original", k.original}, {"base", k.base}, {"extension", k.extension},
-                            {"mtime", k.mtimeNs}, {"turns", r.turns}, {"mirror", r.mirror}, {"degrees", r.degrees},
-                            {"crop", {r.cx, r.cy, r.cw, r.ch}}, {"brightness", r.brightness}, {"contrast", r.contrast},
-                            {"warmth", r.warmth}}
-          .dump();
+      nlohmann::json j{{"version", 1}, {"photo", check}, {"original", k.original}, {"base", k.base}, {"extension", k.extension},
+                       {"mtime", k.mtimeNs}, {"turns", r.turns}, {"mirror", r.mirror}, {"degrees", r.degrees},
+                       {"crop", {r.cx, r.cy, r.cw, r.ch}}};
+      for (const auto& v : photo_edit::kGradeValues) {
+        j[v.name] = r.grade.*v.at;
+      }
+      return j.dump();
     }
 
     bool isSum(const std::string& s) {
@@ -244,9 +246,9 @@ namespace photo_save {
       r.turns = static_cast<int>(std::clamp(number("turns"), 0.0F, 3.0F));
       r.mirror = j.contains("mirror") && j["mirror"].is_boolean() && j["mirror"].get<bool>();
       r.degrees = number("degrees");
-      r.brightness = number("brightness");
-      r.contrast = number("contrast");
-      r.warmth = number("warmth");
+      for (const auto& v : photo_edit::kGradeValues) {
+        r.grade.*v.at = number(v.name);
+      }
       if (j.contains("crop") && j["crop"].is_array() && j["crop"].size() == 4 && std::ranges::all_of(j["crop"], [](const auto& v) { return v.is_number(); })) {
         r.cx = j["crop"][0].template get<float>();
         r.cy = j["crop"][1].template get<float>();

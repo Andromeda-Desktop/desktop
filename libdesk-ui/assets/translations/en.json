@@ -8478,17 +8478,29 @@
   "desk": {
     "photo": {
       "auto": "Auto",
-      "auto-tip": "Brighten the photo to suit it (A)",
+      "auto-tip": "Brighten the photo to suit it (A). Press again to undo it",
       "before": "Hold to see it before",
       "brightness": "Brightness",
       "cancel": "Leave without saving (Esc)",
+      "color": "Color",
       "contrast": "Contrast",
       "crop": "Crop",
-      "mirror": "Mirror (M)",
+      "group": {
+        "color": "Color",
+        "crop": "Crop",
+        "light": "Light"
+      },
+      "groups": "What to change",
+      "highlights": "Highlights",
+      "mirror": "Mirror",
+      "mirror-tip": "Mirror (M)",
+      "no-color": "No color",
+      "no-color-tip": "Black and white. Press again for the colors",
       "note-kept": "The original is kept",
       "note-new": "Saves as a new photo",
       "note-pictures": "Saves to Pictures",
       "original-kept": "Original kept",
+      "redo": "Redo (Ctrl+Shift+Z)",
       "save": "Save",
       "save-copy": "Save a Copy",
       "save-copy-note": "A new photo beside this one",
@@ -8496,16 +8508,20 @@
       "save-note": "Replaces the photo, keeps the original",
       "save-tip": "Save (Ctrl+S)",
       "saving": "Saving…",
+      "shadows": "Shadows",
       "shape": {
         "free": "Free",
         "original": "Original",
-        "square": "Square",
-        "tip": "Shape",
-        "upright": "Upright"
+        "square": "Square"
       },
       "straighten": "Straighten",
-      "to-original": "Back to the original",
-      "turn": "Turn (R)",
+      "tint": "Tint",
+      "to-original": "Back to the Original",
+      "turn": "Turn right",
+      "turn-left": "Turn left",
+      "turn-left-tip": "Turn left (Shift+R)",
+      "turn-tip": "Turn right (R)",
+      "undo": "Undo (Ctrl+Z)",
       "warmth": "Warmth"
     },
     "edit": {
