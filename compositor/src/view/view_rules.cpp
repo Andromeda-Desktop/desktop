@@ -336,6 +336,8 @@ namespace andromeda {
     return limit > 0.0 ? std::max(limit, kLeastFrameLimit) : 0.0;
   }
 
+  bool View::frameLimitRuled() { return resolvedRules().frameLimit.has_value(); }
+
   bool View::confinePointer() { return resolvedRules().confinePointer.value_or(false); }
 
   double View::touchpadScrollFactor() { return resolvedRules().touchpadScrollFactor.value_or(1.0); }

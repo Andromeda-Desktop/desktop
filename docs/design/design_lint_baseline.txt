@@ -188,7 +188,7 @@ shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kS
 shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kSwatchSize = 20.0F;
 shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kSwitcherRowHeight = 36.0F;
 shell/src/shell/settings/settings_selection_style.h|S1|inline constexpr float kThumbHeight = 56.0F;
-shell/src/shell/settings/settings_window.cpp|S1|constexpr float kWindowHeight = 744.0F;
+shell/src/shell/settings/settings_window.cpp|S1|constexpr float kWindowHeight = 800.0F;
 shell/src/shell/settings/settings_window.cpp|S1|constexpr float kWindowMinHeight = 500.0F;
 shell/src/shell/settings/settings_window.cpp|S1|constexpr float kWindowWidth = 1152.0F;
 shell/src/shell/settings/settings_window_popups.cpp|S1|.gap = 2.0F * scale,

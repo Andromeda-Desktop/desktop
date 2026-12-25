@@ -1277,8 +1277,20 @@ void Application::initPanelManagerAndPanels() {
                       game_tools::keepLimit(m_configService.stateStringArray("games", "frame_limits").value_or({}), appId, limit)
                   );
                 },
+            .usual = [this]() -> std::optional<std::string> {
+              auto usual = m_configService.stateString("games", "usual_limit");
+              return usual && !usual->empty() ? usual : std::nullopt;
+            },
+            .played =
+                [this](const compositors::andromeda::AndromedaGames::Game& game) {
+                  const auto before = m_configService.stateStringArray("games", "played").value_or({});
+                  if (auto now = game_tools::keepPlayed(before, game.appId, game.title); now != before) {
+                    (void)m_configService.setStateStringArray("games", "played", now);
+                  }
+                },
         }
     );
+    m_settingsWindow.setGameLimitsChanged([this] { m_games->applyLimits(); });
     (void)m_games->listen([this] {
       if (m_panelManager.isOpenPanel("stats")) {
         m_panelManager.requestUpdateOnly();
