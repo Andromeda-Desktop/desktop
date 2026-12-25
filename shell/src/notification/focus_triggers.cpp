@@ -130,7 +130,7 @@ namespace focus {
       if (c.focus.empty() || !kind || !days || !start || !end || (kind == TriggerKind::Output && c.match.empty())
           || (kind == TriggerKind::Wifi && c.match.empty())) {
         kLog.warn("focus trigger \"{}\" skipped: needs focus, a known kind, days sun..sat, start/end HH:MM, match",
-                  c.name);
+                  Private{c.name});
         continue;
       }
       out.push_back({.name = c.name, .focusId = c.focus, .kind = *kind, .days = *days, .startMinute = *start,

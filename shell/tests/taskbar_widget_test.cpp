@@ -325,6 +325,13 @@ int main() {
       }
     }
   }
+  // A dock's fold names no active app: what shows is the first ones, whichever is in use, so no icon ever moves.
+  for (float room = 32.0F; room <= 700.0F; room += 9.0F) {
+    const TaskbarFit fit = fitTaskbarTiles(16, room, 32.0F, 0.0F, std::nullopt);
+    for (std::size_t i = 0; i < fit.visible.size(); ++i) {
+      TEST_CHECK(fit.visible[i] == i);
+    }
+  }
   for (const float scale : {1.0F, 1.25F, 1.5F, 2.0F}) {
     const float pitch = 48.0F * scale;
     const float gap = 4.0F * scale;

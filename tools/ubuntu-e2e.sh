@@ -54,7 +54,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   } > /src/build.log 2>&1
   if [ -n "$bad" ]; then
     echo "these did not build:$bad"
-    grep -aE "error:|error\[|undefined reference|FAILED:|ERROR:|^ *(-->|[0-9]+ \|)" /src/build.log | sort -u | head -n 150 | cut -c 1-600
+    grep -aE "error:|error\[|undefined reference|FAILED:|ERROR:|^ *-->" /src/build.log | sort -u | head -n 150 | cut -c 1-600
     exit 10
   fi
   for dir in $apps; do

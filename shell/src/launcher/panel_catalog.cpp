@@ -27,6 +27,7 @@ namespace panel_catalog {
         BuiltinPanelMeta{"control-center", "launcher.providers.panel.builtin.control-center", "adjustments"},
         BuiltinPanelMeta{"display-mode", "launcher.providers.panel.builtin.display-mode", "device-desktop"},
         BuiltinPanelMeta{"launcher", "launcher.providers.panel.builtin.launcher", "search"},
+        BuiltinPanelMeta{"live", "launcher.providers.panel.builtin.live", "activity"},
         BuiltinPanelMeta{"polkit", "launcher.providers.panel.builtin.polkit", "shield-lock"},
         BuiltinPanelMeta{"session", "launcher.providers.panel.builtin.session", "power"},
         BuiltinPanelMeta{"setup-wizard", "launcher.providers.panel.builtin.setup-wizard", "wand"},
