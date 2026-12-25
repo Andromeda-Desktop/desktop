@@ -1,16 +1,18 @@
 #pragma once
 
-#include "capture/annotation_document.h"
-#include "capture/screencopy_capture.h"
+#include "markup/annotation_document.h"
+#include "markup/picture.h"
 
 #include <cstdint>
 #include <optional>
 #include <variant>
 
-// What the mark-up window puts around a finished picture: a background with space, round corners, a shadow and a shape.
-namespace capture {
+// What the mark-up window puts around a finished picture: a background with
+// space, round corners, a shadow and a shape.
+namespace markup {
 
-  // The shape of the whole picture, background included. AsIs keeps the same space on every side.
+  // The shape of the whole picture, background included. AsIs keeps the same
+  // space on every side.
   enum class FrameShape : std::uint8_t { AsIs, Square, FourThree, SixteenNine };
 
   struct NoBackground {
@@ -55,7 +57,8 @@ namespace capture {
   };
   [[nodiscard]] FrameLayout layoutFrame(int pictureWidth, int pictureHeight, const AnnotationFrame& frame);
 
-  // The picture (straight RGBA, top row first) in its frame. An empty picture stays empty.
-  [[nodiscard]] ScreencopyImage applyFrame(const ScreencopyImage& picture, const AnnotationFrame& frame);
+  // The picture (straight RGBA, top row first) in its frame. An empty picture
+  // stays empty.
+  [[nodiscard]] Picture applyFrame(const Picture& picture, const AnnotationFrame& frame);
 
-} // namespace capture
+} // namespace markup

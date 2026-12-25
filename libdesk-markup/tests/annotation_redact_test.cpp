@@ -1,5 +1,6 @@
-// The blur mark keeps nothing that tells one number from another, and its edges and speed are right.
-#include "capture/annotation_redact.h"
+// The blur mark keeps nothing that tells one number from another, and its edges
+// and speed are right.
+#include "markup/annotation_redact.h"
 
 #include <algorithm>
 #include <array>
@@ -13,7 +14,7 @@
 #include <string>
 #include <vector>
 
-using namespace capture;
+using namespace markup;
 
 namespace {
 
@@ -75,8 +76,8 @@ namespace {
     return canvas;
   }
 
-  // Whoever has the font, the place and the seed tries all numbers and keeps those that give this very blur. That must
-  // leave a crowd, not one.
+  // Whoever has the font, the place and the seed tries all numbers and keeps
+  // those that give this very blur. That must leave a crowd, not one.
   void testNumbersStayHidden() {
     struct Look {
       std::uint32_t ink, paper;
@@ -98,8 +99,9 @@ namespace {
         left += static_cast<double>(count) * count / kTried;
       }
       std::println(
-          "digits of {} px: {} different blurs of {} numbers, {:.0f} left to guess", look.block * 7, looks.size(),
-          kTried, left
+          "digits of {} px: {} different blurs of {} numbers, {:.0f} "
+          "left to guess",
+          look.block * 7, looks.size(), kTried, left
       );
       check(left > kTried / 20.0, "a blur leaves many numbers possible");
     }

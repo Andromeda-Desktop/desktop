@@ -1,5 +1,5 @@
 // Background, space, corners, shadow and shape around a picture.
-#include "capture/annotation_frame.h"
+#include "markup/annotation_frame.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -9,7 +9,7 @@
 #include <tuple>
 #include <utility>
 
-using namespace capture;
+using namespace markup;
 
 namespace {
 
@@ -23,8 +23,8 @@ namespace {
   }
 
   // Every pixel says where it is.
-  ScreencopyImage numbered(int width, int height) {
-    ScreencopyImage image{.width = width, .height = height, .yInvert = false, .rgba = {}};
+  Picture numbered(int width, int height) {
+    Picture image{.width = width, .height = height, .rgba = {}};
     for (int y = 0; y < height; ++y) {
       for (int x = 0; x < width; ++x) {
         image.rgba.insert(
@@ -37,7 +37,7 @@ namespace {
     return image;
   }
 
-  const std::uint8_t* at(const ScreencopyImage& image, int x, int y) {
+  const std::uint8_t* at(const Picture& image, int x, int y) {
     return image.rgba.data()
         + (((static_cast<std::size_t>(y) * static_cast<std::size_t>(image.width)) + static_cast<std::size_t>(x)) * 4U);
   }
@@ -73,8 +73,8 @@ namespace {
   }
 
   void testPicture() {
-    const ScreencopyImage picture = numbered(300, 200);
-    const ScreencopyImage bare = applyFrame(picture, {});
+    const Picture picture = numbered(300, 200);
+    const Picture bare = applyFrame(picture, {});
     check(bare.rgba == picture.rgba, "no frame changes nothing");
 
     const AnnotationFrame frame{
@@ -84,7 +84,7 @@ namespace {
         .corner = 20,
         .shadow = FrameShadow{.color = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.5F}, .blur = 30, .down = 10},
     };
-    const ScreencopyImage out = applyFrame(picture, frame);
+    const Picture out = applyFrame(picture, frame);
     const FrameLayout l = layoutFrame(300, 200, frame);
     check(out.width == l.width && out.height == l.height, "the size of the layout");
     int moved = 0;
@@ -107,39 +107,31 @@ namespace {
       check(next >= last, "the shadow fades without a step");
       last = next;
     }
-
-    ScreencopyImage flipped = picture;
-    flipped.yInvert = true;
-    const ScreencopyImage turned = applyFrame(flipped, frame);
-    check(at(turned, l.x + 150, l.y)[1] == 199, "a picture stored bottom row first is turned");
   }
 
   void testBackgrounds() {
-    const ScreencopyImage picture = numbered(100, 100);
-    const ScreencopyImage none =
-        applyFrame(picture, {.shape = {}, .background = {}, .space = 30, .corner = 10, .shadow = {}});
+    const Picture picture = numbered(100, 100);
+    const Picture none = applyFrame(picture, {.shape = {}, .background = {}, .space = 30, .corner = 10, .shadow = {}});
     check(at(none, 0, 0)[3] == 0 && at(none, 30, 30)[3] == 0, "without a background the space is see-through");
-    const ScreencopyImage blend = applyFrame(
+    const Picture blend = applyFrame(
         picture, {.shape = {}, .background = BlendBackground{kBlack, kWhite}, .space = 30, .corner = 0, .shadow = {}}
     );
     check(at(blend, 0, 0)[0] < 8 && at(blend, 159, 159)[0] > 247, "a blend goes from corner to corner");
     check(std::abs(at(blend, 159, 0)[0] - at(blend, 0, 159)[0]) <= 2, "the same in the two others");
 
     // A window with see-through parts shows the background through them.
-    ScreencopyImage glass = picture;
+    Picture glass = picture;
 
     glass.rgba[((50U * 100U) + 50U) * 4U + 3U] = 0;
-    const ScreencopyImage behind =
+    const Picture behind =
         applyFrame(glass, {.shape = {}, .background = PlainBackground{kWhite}, .space = 5, .corner = 0, .shadow = {}});
     check(at(behind, 55, 55)[0] == 255 && at(behind, 55, 55)[3] == 255, "the background shows through a hole");
   }
 
   void testBroken() {
     check(applyFrame({}, {}).rgba.empty(), "an empty picture");
-    check(
-        applyFrame({.width = 10, .height = 10, .yInvert = false, .rgba = {1, 2, 3}}, {}).rgba.empty(), "too few bytes"
-    );
-    const ScreencopyImage tiny = applyFrame(
+    check(applyFrame({.width = 10, .height = 10, .rgba = {1, 2, 3}}, {}).rgba.empty(), "too few bytes");
+    const Picture tiny = applyFrame(
         numbered(1, 1),
         {.shape = FrameShape::Square,
          .background = {},
@@ -151,9 +143,9 @@ namespace {
   }
 
   void testSpeed() {
-    const ScreencopyImage picture = numbered(3840, 2160);
+    const Picture picture = numbered(3840, 2160);
     const auto start = std::chrono::steady_clock::now();
-    const ScreencopyImage out = applyFrame(
+    const Picture out = applyFrame(
         picture,
         {.shape = FrameShape::FourThree,
          .background = BlendBackground{kBlack, kWhite},

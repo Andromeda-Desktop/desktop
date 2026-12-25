@@ -1,4 +1,4 @@
-#include "capture/annotation_raster.h"
+#include "markup/annotation_raster.h"
 
 #include <cairo.h>
 #include <cmath>
@@ -25,11 +25,10 @@ namespace {
   }
 
   // Two vertical bands, so a blur that runs has something to average across.
-  ScreencopyImage twoToneImage(int width, int height) {
-    ScreencopyImage image{
+  markup::Picture twoToneImage(int width, int height) {
+    markup::Picture image{
         .width = width,
         .height = height,
-        .yInvert = false,
         .rgba = std::vector<std::uint8_t>(static_cast<std::size_t>(width) * height * 4U, 0),
     };
     for (int y = 0; y < height; ++y) {
@@ -54,15 +53,15 @@ int main() {
     // A brush stroke paints along its path and nowhere else.
     cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 64, 64);
     cairo_t* cr = cairo_create(surface);
-    const capture::Annotation stroke{
-        .tool = capture::AnnotationTool::Brush,
+    const markup::Annotation stroke{
+        .tool = markup::AnnotationTool::Brush,
         .width = 6.0,
         .stroke = {.r = 1.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F},
         .fill = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F},
         .points = {{.x = 8.0, .y = 32.0}, {.x = 32.0, .y = 32.0}, {.x = 56.0, .y = 32.0}},
         .text = {},
     };
-    capture::renderAnnotation(cr, stroke, nullptr, 1.0);
+    markup::renderAnnotation(cr, stroke, nullptr, 1.0);
     cairo_destroy(cr);
 
     const std::uint32_t onPath = pixelAt(surface, 32, 32);
@@ -76,27 +75,27 @@ int main() {
 
   {
     // Blur rewrites only the pixels inside its rect.
-    const ScreencopyImage background = twoToneImage(64, 64);
-    cairo_surface_t* source = capture::frozenToCairo(background);
-    ok = expect(source != nullptr, "frozenToCairo produces a surface") && ok;
+    const markup::Picture background = twoToneImage(64, 64);
+    cairo_surface_t* source = markup::toCairo(background);
+    ok = expect(source != nullptr, "toCairo produces a surface") && ok;
     if (source == nullptr) {
       return 1;
     }
-    cairo_surface_t* target = capture::frozenToCairo(background);
+    cairo_surface_t* target = markup::toCairo(background);
 
     const std::uint32_t insideBefore = pixelAt(target, 24, 24);
     const std::uint32_t outsideBefore = pixelAt(target, 45, 24);
 
     cairo_t* cr = cairo_create(target);
-    const capture::Annotation blur{
-        .tool = capture::AnnotationTool::Blur,
+    const markup::Annotation blur{
+        .tool = markup::AnnotationTool::Blur,
         .width = 32.0,
         .stroke = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F},
         .fill = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F},
         .points = {{.x = 10.0, .y = 10.0}, {.x = 40.0, .y = 40.0}},
         .text = {},
     };
-    capture::renderAnnotation(cr, blur, source, 1.0);
+    markup::renderAnnotation(cr, blur, source, 1.0);
     cairo_destroy(cr);
 
     ok = expect(pixelAt(target, 24, 24) != insideBefore, "blur changes pixels inside its rect") && ok;
@@ -107,9 +106,10 @@ int main() {
   }
 
   {
-    // Nothing of what is under a blur reaches the export, also when its edges lie between two pixels: lines one pixel
-    // wide, red on green, must leave neither color inside, and all of them outside.
-    ScreencopyImage lines = twoToneImage(120, 90);
+    // Nothing of what is under a blur reaches the export, also when its edges
+    // lie between two pixels: lines one pixel wide, red on green, must leave
+    // neither color inside, and all of them outside.
+    markup::Picture lines = twoToneImage(120, 90);
     for (std::size_t i = 0; i < lines.rgba.size(); i += 4) {
       const std::size_t x = (i / 4U) % 120U;
       lines.rgba[i + 0] = x % 2U == 0U ? 255 : 0;
@@ -118,10 +118,10 @@ int main() {
       lines.rgba[i + 3] = 255;
     }
     for (const double scale : {1.0, 1.5}) {
-      capture::AnnotationDocument doc;
+      markup::AnnotationDocument doc;
       doc.push(
-          capture::Annotation{
-              .tool = capture::AnnotationTool::Blur,
+          markup::Annotation{
+              .tool = markup::AnnotationTool::Blur,
               .width = 32.0,
               .stroke = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F},
               .fill = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F},
@@ -129,7 +129,7 @@ int main() {
               .text = {},
           }
       );
-      const ScreencopyImage exported = capture::composeExport(lines, 120.0 / scale, 90.0 / scale, doc);
+      const markup::Picture exported = markup::composeExport(lines, 120.0 / scale, 90.0 / scale, doc);
       const int left = static_cast<int>(std::floor(20.3 * scale));
       const int right = static_cast<int>(std::ceil(60.7 * scale));
       const int top = static_cast<int>(std::floor(15.6 * scale));
@@ -157,11 +157,12 @@ int main() {
   }
 
   {
-    // Export keeps the capture's native resolution: a logical crop scales by the image/logical ratio.
-    const ScreencopyImage background = twoToneImage(200, 200);
-    capture::AnnotationDocument doc;
-    doc.setCrop(capture::AnnotationRect{.x = 10.0, .y = 10.0, .width = 20.0, .height = 20.0});
-    const ScreencopyImage exported = capture::composeExport(background, 100.0, 100.0, doc);
+    // Export keeps the capture's native resolution: a logical crop scales by
+    // the image/logical ratio.
+    const markup::Picture background = twoToneImage(200, 200);
+    markup::AnnotationDocument doc;
+    doc.setCrop(markup::AnnotationRect{.x = 10.0, .y = 10.0, .width = 20.0, .height = 20.0});
+    const markup::Picture exported = markup::composeExport(background, 100.0, 100.0, doc);
     ok = expect(exported.width == 40 && exported.height == 40, "composeExport scales the crop to device pixels") && ok;
     ok = expect(exported.rgba.size() == static_cast<std::size_t>(40) * 40U * 4U, "the exported buffer matches its size")
         && ok;
@@ -169,11 +170,11 @@ int main() {
 
   {
     // Without a crop the export covers the whole capture and carries the ink.
-    const ScreencopyImage background = twoToneImage(64, 64);
-    capture::AnnotationDocument doc;
+    const markup::Picture background = twoToneImage(64, 64);
+    markup::AnnotationDocument doc;
     doc.push(
-        capture::Annotation{
-            .tool = capture::AnnotationTool::Rectangle,
+        markup::Annotation{
+            .tool = markup::AnnotationTool::Rectangle,
             .width = 4.0,
             .stroke = {.r = 0.0F, .g = 1.0F, .b = 0.0F, .a = 1.0F},
             .fill = {.r = 0.0F, .g = 1.0F, .b = 0.0F, .a = 1.0F},
@@ -181,7 +182,7 @@ int main() {
             .text = {},
         }
     );
-    const ScreencopyImage exported = capture::composeExport(background, 64.0, 64.0, doc);
+    const markup::Picture exported = markup::composeExport(background, 64.0, 64.0, doc);
     ok = expect(exported.width == 64 && exported.height == 64, "an uncropped export keeps the capture size") && ok;
 
     const std::size_t center = ((static_cast<std::size_t>(32) * 64U) + 32U) * 4U;
@@ -195,33 +196,34 @@ int main() {
 
   {
     // Text measures to a box whose baseline sits at the anchor's y.
-    const capture::Annotation text{
-        .tool = capture::AnnotationTool::Text,
+    const markup::Annotation text{
+        .tool = markup::AnnotationTool::Text,
         .width = 24.0,
         .stroke = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F},
         .fill = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F},
         .points = {{.x = 30.0, .y = 40.0}},
         .text = "Hello",
     };
-    const capture::AnnotationRect box = capture::measureText(text);
+    const markup::AnnotationRect box = markup::measureText(text);
     ok = expect(box.width > 0.0 && box.height > 0.0, "measureText reports non-empty extents") && ok;
-    ok = expect(box.x == 30.0, "the measured box starts at the anchor's x") && ok;
+    ok = expect(box.x < 30.0 && box.x + box.width > 30.0, "the label has room around its text") && ok;
     ok = expect(box.y < 40.0 && box.y + box.height > 40.0, "the anchor's baseline falls inside the measured box") && ok;
 
-    const capture::Annotation empty{
-        .tool = capture::AnnotationTool::Text,
+    const markup::Annotation empty{
+        .tool = markup::AnnotationTool::Text,
         .width = 24.0,
         .stroke = text.stroke,
         .fill = text.fill,
         .points = {{.x = 30.0, .y = 40.0}},
         .text = {},
     };
-    const capture::AnnotationRect emptyBox = capture::measureText(empty);
+    const markup::AnnotationRect emptyBox = markup::measureText(empty);
     ok = expect(emptyBox.height > 0.0, "empty text still reports a line height so the caret has a size") && ok;
   }
 
   {
-    // Layer uploads must hand the renderer straight alpha; cairo stores premultiplied.
+    // Layer uploads must hand the renderer straight alpha; cairo stores
+    // premultiplied.
     cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 4, 4);
     cairo_t* cr = cairo_create(surface);
     cairo_set_source_rgba(cr, 1.0, 0.0, 0.0, 0.5);
@@ -229,13 +231,13 @@ int main() {
     cairo_destroy(cr);
 
     std::vector<std::uint8_t> out;
-    capture::copyArgb32RectToRgba(surface, 0, 0, 4, 4, out);
+    markup::copyArgb32RectToRgba(surface, 0, 0, 4, 4, out);
     ok = expect(out.size() == 4U * 4U * 4U, "copyArgb32RectToRgba fills the requested rect") && ok;
     ok = expect(out[0] >= 254, "a half-transparent red un-premultiplies back to full red") && ok;
     ok = expect(out[3] >= 127 && out[3] <= 128, "the alpha channel is preserved") && ok;
 
     std::vector<std::uint8_t> outOfBounds;
-    capture::copyArgb32RectToRgba(surface, 2, 2, 4, 4, outOfBounds);
+    markup::copyArgb32RectToRgba(surface, 2, 2, 4, 4, outOfBounds);
     ok = expect(outOfBounds.empty(), "a rect past the surface edge yields nothing") && ok;
     cairo_surface_destroy(surface);
   }

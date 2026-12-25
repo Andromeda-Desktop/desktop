@@ -1,11 +1,11 @@
-#include "capture/annotation_redact.h"
+#include "markup/annotation_redact.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 
-namespace capture {
+namespace markup {
   namespace {
 
     constexpr int kSteps = 16;
@@ -121,7 +121,8 @@ namespace capture {
         counted += samples * 3;
       }
     }
-    // Rounded up, so that the shapes also show on a part that is nearly even: it was covered, and that should be seen.
+    // Rounded up, so that the shapes also show on a part that is nearly even: it
+    // was covered, and that should be seen.
     const double busy = std::max(coarse(std::sqrt(std::max(spread, 0.0) / static_cast<double>(counted))), 255.0 / 15.0);
 
     const int step = std::max(1, static_cast<int>(grain / kPixelsPerGrain));
@@ -161,7 +162,8 @@ namespace capture {
         const double v = y * step / grain;
         const double shape = (0.85 * softNoise(u, v, seed)) + (0.15 * softNoise(u * 2.3, v * 2.3, ~seed));
         const double alpha = color[3];
-        // Away from the end that is near, or white and black would swallow half of it.
+        // Away from the end that is near, or white and black would swallow half
+        // of it.
         const double light = (color[0] + color[1] + color[2]) / 3.0;
         const double room = light > alpha / 2.0 ? -std::abs(shape) : std::abs(shape);
         const double shift = kLoudness * busy * (light < 40.0 || light > alpha - 40.0 ? room : shape) * alpha / 255.0;
@@ -176,4 +178,4 @@ namespace capture {
     return out;
   }
 
-} // namespace capture
+} // namespace markup

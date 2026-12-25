@@ -1,6 +1,6 @@
-#include "capture/annotation_raster.h"
+#include "markup/annotation_raster.h"
 
-#include "capture/annotation_redact.h"
+#include "markup/annotation_redact.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,14 +10,20 @@
 #include <string>
 #include <utility>
 
-namespace capture {
+namespace markup {
   namespace {
 
-    constexpr const char* kTextFontFamily = "Sans Bold";
+    constexpr const char* kTextFontFamily = "Inter Variable,Sans Semi-Bold";
     constexpr double kHighlighterAlpha = 0.45;
-    // The soft shapes of a blur mark, of its size, and the smallest cell that keeps its rough color (logical px).
+    // The soft shapes of a blur mark, of its size, and the smallest cell that keeps
+    // its rough color (logical px).
     constexpr double kGrainShare = 0.45;
     constexpr double kRedactCell = 96.0;
+    // Text stands on a round label of its color: the room around it, in font sizes.
+    constexpr double kLabelSide = 0.85;
+    constexpr double kLabelAbove = 0.42;
+    // The ring of a number, of its radius.
+    constexpr double kRing = 0.13;
 
     struct TextMetrics {
       double left = 0.0; // relative to the anchor x
@@ -64,9 +70,9 @@ namespace capture {
     }
 
     [[nodiscard]] TextMetrics textMetrics(const Annotation& annotation) {
-      // Pango measurement dominates hit testing and dirty-rect math during a text edit,
-      // so results are memoized per (content, font size).
-      // One for each thread: the picture is saved on a worker while the window goes on.
+      // Pango measurement dominates hit testing and dirty-rect math during a text
+      // edit, so results are memoized per (content, font size). One for each
+      // thread: the picture is saved on a worker while the window goes on.
       thread_local std::map<std::pair<std::string, double>, TextMetrics> cache;
       const auto key = std::pair<std::string, double>(annotation.text, annotation.width);
       const auto it = cache.find(key);
@@ -83,6 +89,13 @@ namespace capture {
 
     void setSourceColor(cairo_t* cr, const AnnotationColor& color, double alphaOverride) {
       cairo_set_source_rgba(cr, color.r, color.g, color.b, alphaOverride);
+    }
+
+    // Black or white, whichever is read on `color`.
+    void setInkOn(cairo_t* cr, const AnnotationColor& color) {
+      const double luminance = (0.299 * color.r) + (0.587 * color.g) + (0.114 * color.b);
+      const double shade = luminance > 0.62 ? 0.0 : 1.0;
+      cairo_set_source_rgba(cr, shade, shade, shade, color.a);
     }
 
     void drawPolyline(cairo_t* cr, const std::vector<AnnotationPoint>& points) {
@@ -124,6 +137,15 @@ namespace capture {
         return;
       }
       const TextMetrics metrics = textMetrics(annotation);
+      const AnnotationRect label = measureText(annotation);
+      const double radius = label.height / 2.0;
+      cairo_arc(cr, label.x + radius, label.y + radius, radius, std::numbers::pi / 2.0, std::numbers::pi * 3.0 / 2.0);
+      cairo_arc(
+          cr, label.x + label.width - radius, label.y + radius, radius, -std::numbers::pi / 2.0, std::numbers::pi / 2.0
+      );
+      cairo_close_path(cr);
+      cairo_fill(cr);
+      setInkOn(cr, annotation.stroke);
       PangoLayout* layout = pango_cairo_create_layout(cr);
       applyTextLayout(layout, annotation);
       cairo_move_to(cr, annotation.points.front().x + metrics.left, annotation.points.front().y + metrics.top);
@@ -134,19 +156,20 @@ namespace capture {
     void renderNumbering(cairo_t* cr, const Annotation& annotation) {
       const AnnotationPoint anchor = annotation.points.front();
       const double circleRadius = annotation.width / 2.0;
+      // A white ring keeps it apart from a picture of its own color.
+      cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, annotation.stroke.a);
       cairo_arc(cr, anchor.x, anchor.y, circleRadius, 0.0, 2.0 * std::numbers::pi);
+      cairo_fill(cr);
+      setSourceColor(cr, annotation.stroke, annotation.stroke.a);
+      cairo_arc(cr, anchor.x, anchor.y, circleRadius * (1.0 - kRing), 0.0, 2.0 * std::numbers::pi);
       cairo_fill(cr);
 
       Annotation label = annotation;
-      label.width = annotation.width * 0.6;
+      label.width = annotation.width * 0.5;
       label.text = annotation.text.empty() ? std::string("?") : annotation.text;
       const TextMetrics metrics = textMetrics(label);
 
-      const double luminance =
-          (0.299 * annotation.stroke.r) + (0.587 * annotation.stroke.g) + (0.114 * annotation.stroke.b);
-      const double shade = luminance > 0.5 ? 0.0 : 1.0;
-      cairo_set_source_rgba(cr, shade, shade, shade, annotation.stroke.a);
-
+      setInkOn(cr, annotation.stroke);
       PangoLayout* layout = pango_cairo_create_layout(cr);
       applyTextLayout(layout, label);
       cairo_move_to(cr, anchor.x - (metrics.width / 2.0), anchor.y - (metrics.height / 2.0));
@@ -165,8 +188,9 @@ namespace capture {
       const double right = std::max(start.x, end.x);
       const double bottom = std::max(start.y, end.y);
 
-      // The part lies in the background's own pixel grid, so it is mapped through the current transform. Whole pixels,
-      // rounded outward: an edge pixel that is covered by half would still show half of what was there.
+      // The part lies in the background's own pixel grid, so it is mapped through
+      // the current transform. Whole pixels, rounded outward: an edge pixel that is
+      // covered by half would still show half of what was there.
       double deviceLeft = left;
       double deviceTop = top;
       double deviceRight = right;
@@ -208,7 +232,8 @@ namespace capture {
       cairo_scale(cr, cover.step, cover.step);
       cairo_set_source_surface(cr, surface, 0.0, 0.0);
       cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
-      // Past the last pixel the last pixel goes on; otherwise the edge fades and shows what is below.
+      // Past the last pixel the last pixel goes on; otherwise the edge fades and
+      // shows what is below.
       cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
       cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
       cairo_paint(cr);
@@ -248,11 +273,13 @@ namespace capture {
       return AnnotationRect{};
     }
     const TextMetrics metrics = textMetrics(annotation);
+    const double side = annotation.width * kLabelSide;
+    const double above = annotation.width * kLabelAbove;
     return AnnotationRect{
-        .x = annotation.points.front().x + metrics.left,
-        .y = annotation.points.front().y + metrics.top,
-        .width = metrics.width,
-        .height = metrics.height,
+        .x = annotation.points.front().x + metrics.left - side,
+        .y = annotation.points.front().y + metrics.top - above,
+        .width = metrics.width + (2.0 * side),
+        .height = metrics.height + (2.0 * above),
     };
   }
 
@@ -341,11 +368,12 @@ namespace capture {
         cairo_stroke(cr);
         return;
       case AnnotationTool::Arrow: {
-        const double angle = std::atan2(end.y - start.y, end.x - start.x);
-        const double headSize = std::max(12.0, annotation.width * 3.0);
-        constexpr double kHeadSpread = std::numbers::pi / 6.0;
+        const AnnotationPoint bend = arrowBend(start, end);
+        const double angle = std::atan2(end.y - bend.y, end.x - bend.x);
+        const double headSize = arrowHead(annotation);
+        constexpr double kHeadSpread = std::numbers::pi / 5.0;
         cairo_move_to(cr, start.x, start.y);
-        cairo_line_to(cr, end.x, end.y);
+        appendQuadraticCurve(cr, start, bend, end);
         cairo_stroke(cr);
         cairo_move_to(cr, end.x, end.y);
         cairo_line_to(
@@ -394,7 +422,7 @@ namespace capture {
     }
   }
 
-  cairo_surface_t* frozenToCairo(const ScreencopyImage& image) {
+  cairo_surface_t* toCairo(const Picture& image) {
     if (image.width <= 0 || image.height <= 0) {
       return nullptr;
     }
@@ -454,19 +482,20 @@ namespace capture {
     );
   }
 
-  ScreencopyImage composeExport(
-      const ScreencopyImage& background, double logicalWidth, double logicalHeight, const AnnotationDocument& document
+  Picture composeExport(
+      const Picture& background, double logicalWidth, double logicalHeight, const AnnotationDocument& document
   ) {
-    // Blur samples the untouched capture, so the annotated canvas is a separate surface.
-    cairo_surface_t* source = frozenToCairo(background);
+    // Blur samples the untouched capture, so the annotated canvas is a separate
+    // surface.
+    cairo_surface_t* source = toCairo(background);
     if (source == nullptr) {
-      return ScreencopyImage{};
+      return Picture{};
     }
     cairo_surface_t* canvas = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, background.width, background.height);
     if (cairo_surface_status(canvas) != CAIRO_STATUS_SUCCESS) {
       cairo_surface_destroy(canvas);
       cairo_surface_destroy(source);
-      return ScreencopyImage{};
+      return Picture{};
     }
 
     const double scaleX = logicalWidth > 0.0 ? static_cast<double>(background.width) / logicalWidth : 1.0;
@@ -502,10 +531,9 @@ namespace capture {
     cairo_surface_flush(result);
     const int outWidth = cairo_image_surface_get_width(result);
     const int outHeight = cairo_image_surface_get_height(result);
-    ScreencopyImage out{
+    Picture out{
         .width = outWidth,
         .height = outHeight,
-        .yInvert = false,
         .rgba = {},
     };
     out.rgba.resize(static_cast<std::size_t>(outWidth) * static_cast<std::size_t>(outHeight) * 4U);
@@ -522,4 +550,4 @@ namespace capture {
     return out;
   }
 
-} // namespace capture
+} // namespace markup

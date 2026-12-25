@@ -4,10 +4,11 @@
 #include <span>
 #include <vector>
 
-// What the blur mark puts over a part of a picture. A real blur can be undone, and letters can be guessed from one or
-// from a mosaic. This only looks like one: it keeps the rough color of large cells and how busy the part is, both in
-// 16 steps, and draws soft shapes of its own from `seed`.
-namespace capture {
+// What the blur mark puts over a part of a picture. A real blur can be undone,
+// and letters can be guessed from one or from a mosaic. This only looks like
+// one: it keeps the rough color of large cells and how busy the part is, both
+// in 16 steps, and draws soft shapes of its own from `seed`.
+namespace markup {
 
   // cairo ARGB32: premultiplied, opaque or not.
   struct ArgbView {
@@ -32,9 +33,10 @@ namespace capture {
     std::vector<std::uint32_t> pixels; // ARGB32, tightly packed
   };
 
-  // `grain` is the size of the soft shapes and `cell` the smallest cell that keeps its color, both in picture pixels.
-  // The part may reach past the picture; nothing for one that lies outside.
+  // `grain` is the size of the soft shapes and `cell` the smallest cell that
+  // keeps its color, both in picture pixels. The part may reach past the picture;
+  // nothing for one that lies outside.
   [[nodiscard]] Redaction
   redact(const ArgbView& picture, PixelRect part, double grain, double cell, std::uint32_t seed);
 
-} // namespace capture
+} // namespace markup

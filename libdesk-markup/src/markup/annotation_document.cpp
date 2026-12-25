@@ -1,6 +1,6 @@
-#include "capture/annotation_document.h"
+#include "markup/annotation_document.h"
 
-#include "capture/annotation_raster.h"
+#include "markup/annotation_raster.h"
 
 #include <algorithm>
 #include <array>
@@ -8,7 +8,7 @@
 #include <numbers>
 #include <utility>
 
-namespace capture {
+namespace markup {
   namespace {
 
     struct ToolName {
@@ -345,9 +345,14 @@ namespace capture {
       maxY = std::max(maxY, point.y);
     }
 
-    // The arrow head extends past the end point, so grow the box by its reach.
+    // The arrow head extends past the end point, so grow the box by its reach. A curve stays within its control points.
     if (annotation.tool == AnnotationTool::Arrow && annotation.points.size() >= 2) {
-      const double head = std::max(12.0, annotation.width * 3.0);
+      const AnnotationPoint bend = arrowBend(annotation.points.front(), annotation.points.back());
+      minX = std::min(minX, bend.x);
+      minY = std::min(minY, bend.y);
+      maxX = std::max(maxX, bend.x);
+      maxY = std::max(maxY, bend.y);
+      const double head = arrowHead(annotation);
       minX -= head;
       minY -= head;
       maxX += head;
@@ -405,8 +410,21 @@ namespace capture {
       const double bottom = std::max(start.y, end.y);
 
       switch (annotation.tool) {
+      case AnnotationTool::Arrow: {
+        Annotation curve{.tool = AnnotationTool::Brush, .width = annotation.width};
+        const AnnotationPoint bend = arrowBend(start, end);
+        constexpr int kStretches = 16;
+        for (int i = 0; i <= kStretches; ++i) {
+          const double t = static_cast<double>(i) / kStretches;
+          const double u = 1.0 - t;
+          curve.points.push_back(
+              {.x = (u * u * start.x) + (2.0 * u * t * bend.x) + (t * t * end.x),
+               .y = (u * u * start.y) + (2.0 * u * t * bend.y) + (t * t * end.y)}
+          );
+        }
+        return annotationIntersectsSegment(curve, a, b, radius);
+      }
       case AnnotationTool::Line:
-      case AnnotationTool::Arrow:
         return distanceToSegment(start.x, start.y, a.x, a.y, b.x, b.y) <= reach
             || distanceToSegment(end.x, end.y, a.x, a.y, b.x, b.y) <= reach
             || distanceToSegment(a.x, a.y, start.x, start.y, end.x, end.y) <= reach
@@ -440,7 +458,8 @@ namespace capture {
       }
     }
 
-    // Points on a straight stretch of a stroke are left out, so the stretches count, not only the points.
+    // Points on a straight stretch of a stroke are left out, so the stretches
+    // count, not only the points.
     const auto near = [&](AnnotationPoint p, AnnotationPoint from, AnnotationPoint to) {
       return distanceToSegment(p.x, p.y, from.x, from.y, to.x, to.y) <= reach;
     };
@@ -455,6 +474,20 @@ namespace capture {
     }
     return false;
   }
+
+  AnnotationPoint arrowBend(AnnotationPoint start, AnnotationPoint end) {
+    constexpr double kBow = 0.22; // of its length
+    const double dx = end.x - start.x;
+    const double dy = end.y - start.y;
+    // Always up, as a thrown ball flies; a steep arrow bows to the right.
+    const double side = dx >= 0.0 ? 1.0 : -1.0;
+    return {
+        .x = ((start.x + end.x) / 2.0) + (side * dy * kBow),
+        .y = ((start.y + end.y) / 2.0) - (side * dx * kBow),
+    };
+  }
+
+  double arrowHead(const Annotation& annotation) { return std::max(12.0, annotation.width * 3.5); }
 
   AnnotationPoint snapAngle45(AnnotationPoint start, AnnotationPoint end) {
     const double dx = end.x - start.x;
@@ -516,4 +549,4 @@ namespace capture {
     return AnnotationRect{.x = left, .y = top, .width = right - left, .height = bottom - top};
   }
 
-} // namespace capture
+} // namespace markup

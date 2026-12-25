@@ -1,4 +1,4 @@
-#include "capture/annotation_frame.h"
+#include "markup/annotation_frame.h"
 
 #include <algorithm>
 #include <array>
@@ -7,7 +7,7 @@
 #include <cstring>
 #include <numbers>
 
-namespace capture {
+namespace markup {
   namespace {
 
     // Straight color, 0 to 1.
@@ -32,7 +32,8 @@ namespace capture {
       };
     }
 
-    // How far a point lies outside a rounded rectangle around the middle; negative inside.
+    // How far a point lies outside a rounded rectangle around the middle; negative
+    // inside.
     [[nodiscard]] double distance(double x, double y, double halfWidth, double halfHeight, double corner) {
       const double dx = std::abs(x) - (halfWidth - corner);
       const double dy = std::abs(y) - (halfHeight - corner);
@@ -77,7 +78,7 @@ namespace capture {
     return {.width = width, .height = height, .x = (width - pictureWidth) / 2, .y = (height - pictureHeight) / 2};
   }
 
-  ScreencopyImage applyFrame(const ScreencopyImage& picture, const AnnotationFrame& frame) {
+  Picture applyFrame(const Picture& picture, const AnnotationFrame& frame) {
     const std::size_t rowBytes = static_cast<std::size_t>(std::max(picture.width, 0)) * 4U;
     if (picture.width <= 0
         || picture.height <= 0
@@ -85,7 +86,7 @@ namespace capture {
       return {};
     }
     const FrameLayout layout = layoutFrame(picture.width, picture.height, frame);
-    ScreencopyImage out{.width = layout.width, .height = layout.height, .yInvert = false, .rgba = {}};
+    Picture out{.width = layout.width, .height = layout.height, .rgba = {}};
     out.rgba.resize(static_cast<std::size_t>(layout.width) * static_cast<std::size_t>(layout.height) * 4U);
 
     const double halfWidth = picture.width / 2.0;
@@ -115,8 +116,9 @@ namespace capture {
       };
     };
 
-    // A blurred edge is a normal curve across it; `blur` is two of its deviations, as in CSS. The corners of the
-    // shadow are rounder by the blur, which is what blurring does to them.
+    // A blurred edge is a normal curve across it; `blur` is two of its
+    // deviations, as in CSS. The corners of the shadow are rounder by the blur,
+    // which is what blurring does to them.
     const double sigma = frame.shadow.has_value() ? std::max(frame.shadow->blur / 2.0, 0.25) : 1.0;
     const double shadowCorner = std::min(corner + sigma, std::min(halfWidth, halfHeight));
     const auto shadowAt = [&](double x, double y) {
@@ -137,9 +139,7 @@ namespace capture {
       std::uint8_t* row = out.rgba.data() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(layout.width) * 4U);
       const int inY = y - layout.y;
       const bool inRows = inY >= 0 && inY < picture.height;
-      const int storedY = picture.yInvert ? picture.height - 1 - inY : inY;
-      const std::uint8_t* source =
-          inRows ? picture.rgba.data() + (static_cast<std::size_t>(storedY) * rowBytes) : nullptr;
+      const std::uint8_t* source = inRows ? picture.rgba.data() + (static_cast<std::size_t>(inY) * rowBytes) : nullptr;
       for (int x = 0; x < layout.width; ++x) {
         const int inX = x - layout.x;
         const double px = x + 0.5;
@@ -186,4 +186,4 @@ namespace capture {
     return out;
   }
 
-} // namespace capture
+} // namespace markup

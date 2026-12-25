@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace capture {
+namespace markup {
 
   enum class AnnotationTool : std::uint8_t {
     Move,
@@ -76,7 +76,8 @@ namespace capture {
 
     [[nodiscard]] const std::vector<Annotation>& annotations() const noexcept { return m_annotations; }
     [[nodiscard]] std::optional<AnnotationRect> crop() const noexcept { return m_crop; }
-    // Part of the undo history only inside an interaction that undoes the crop too.
+    // Part of the undo history only inside an interaction that undoes the crop
+    // too.
     void setCrop(std::optional<AnnotationRect> crop);
 
     void beginInteraction(Undoes undoes = Undoes::Marks);
@@ -86,14 +87,17 @@ namespace capture {
 
     Annotation& push(Annotation annotation);
     [[nodiscard]] Annotation* active();
-    // A mark that is already there, to change its color, size or text inside an interaction; call touch() after.
+    // A mark that is already there, to change its color, size or text inside an
+    // interaction; call touch() after.
     [[nodiscard]] Annotation* at(std::size_t index);
     void erase(std::size_t index);
-    // Removes every annotation the segment touches, topmost first. Returns the number removed.
+    // Removes every annotation the segment touches, topmost first. Returns the
+    // number removed.
     std::size_t eraseAlong(AnnotationPoint from, AnnotationPoint to, double radius);
     [[nodiscard]] std::optional<std::size_t> hitTest(AnnotationPoint point, double tolerance) const;
     void offset(std::size_t index, double dx, double dy);
-    // Drags one of annotationHandles(); the opposite corner or the other end stays.
+    // Drags one of annotationHandles(); the opposite corner or the other end
+    // stays.
     void moveHandle(std::size_t index, std::size_t handle, AnnotationPoint point);
 
     [[nodiscard]] bool undo();
@@ -105,7 +109,8 @@ namespace capture {
     void renumber();
     void clear();
 
-    // Bumps on every mutation; the overlay compares it to decide on a full re-raster.
+    // Bumps on every mutation; the overlay compares it to decide on a full
+    // re-raster.
     [[nodiscard]] std::uint64_t generation() const noexcept { return m_generation; }
     void touch() noexcept { ++m_generation; }
 
@@ -129,20 +134,26 @@ namespace capture {
     bool m_interactionOpen = false;
   };
 
-  // Bounds include the stroke width and, for Arrow, the head. Text measures through
-  // capture::measureText (annotation_raster.h).
+  // Bounds include the stroke width and, for Arrow, the head. Text measures
+  // through markup::measureText (annotation_raster.h).
   [[nodiscard]] AnnotationRect annotationBounds(const Annotation& annotation);
-  // Where a selected mark can be grabbed to change its size: the four corners of a rectangle, circle or blur, clockwise
-  // from the first point of its drag, and the two ends of a line or arrow. Other marks only move.
+  // Where a selected mark can be grabbed to change its size: the four corners of
+  // a rectangle, circle or blur, clockwise from the first point of its drag, and
+  // the two ends of a line or arrow. Other marks only move.
   [[nodiscard]] std::vector<AnnotationPoint> annotationHandles(const Annotation& annotation);
   [[nodiscard]] bool
   annotationIntersectsSegment(const Annotation& annotation, AnnotationPoint a, AnnotationPoint b, double radius);
+  // An arrow bows a little: the control point of its curve from start to end.
+  [[nodiscard]] AnnotationPoint arrowBend(AnnotationPoint start, AnnotationPoint end);
+  // The length of each side of an arrow's head.
+  [[nodiscard]] double arrowHead(const Annotation& annotation);
   [[nodiscard]] AnnotationPoint snapAngle45(AnnotationPoint start, AnnotationPoint end);
   [[nodiscard]] AnnotationPoint snapSquare(AnnotationPoint start, AnnotationPoint end);
-  // True when `candidate` deviates less than `tolerance` from the anchor..next segment and
-  // does not reverse direction, so it can be replaced by `next` instead of appended.
+  // True when `candidate` deviates less than `tolerance` from the anchor..next
+  // segment and does not reverse direction, so it can be replaced by `next`
+  // instead of appended.
   [[nodiscard]] bool
   canSimplifyPoint(AnnotationPoint anchor, AnnotationPoint candidate, AnnotationPoint next, double tolerance);
   [[nodiscard]] AnnotationRect unionRect(const AnnotationRect& a, const AnnotationRect& b);
 
-} // namespace capture
+} // namespace markup
