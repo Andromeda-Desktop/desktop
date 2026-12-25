@@ -1,4 +1,6 @@
 #include "viewer_window.h"
+
+#include "photo_button.h"
 #include "util/secure_wipe.h"
 #include "core/input/pointer_axis.h"
 
@@ -2172,6 +2174,7 @@ namespace viewer {
         }
         auto button = ui::button({.glyph = std::string(prev ? "chevron-left" : "chevron-right"),
                                   .glyphSize = Tokens::sizeSymbolL * s, .variant = ButtonVariant::Default,
+                                  .customPalette = photoButtonPalette(),
                                   .tooltip = i18n::tr(prev ? "viewer.photo.previous" : "viewer.photo.next"),
                                   .radius = Style::scaledRadius(Tokens::radiusR20, s), .width = size, .height = size,
                                   .participatesInLayout = false, .onClick = [this, stepBy] { step(stepBy); },

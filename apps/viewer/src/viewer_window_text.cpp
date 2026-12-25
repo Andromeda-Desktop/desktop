@@ -1,6 +1,8 @@
 // Text in photos and scanned pages: read by org.andromeda.PictureText1, selected like the text of a document.
 #include "viewer_window.h"
 
+#include "photo_button.h"
+
 #include "app/app_window.h"
 #include "app/command_table.h"
 #include "app/script_notice.h"
@@ -471,7 +473,7 @@ namespace viewer {
     const float s = m_window.uiScale();
     auto button = ui::button({.out = &m_textButton, .text = i18n::tr("viewer.text.show"),
                               .glyph = std::string("text-recognition"), .glyphSize = Tokens::sizeSymbolInline * s,
-                              .variant = ButtonVariant::Default,
+                              .variant = ButtonVariant::Default, .customPalette = photoButtonPalette(),
                               .radius = Style::scaledRadius(Tokens::radiusR8, s), .height = Tokens::sizeControlM * s,
                               .participatesInLayout = false, .onClick = [this] { toggleShowText(); }});
     button->setSelected(m_showText);
