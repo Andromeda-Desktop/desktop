@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -184,11 +185,15 @@ int main() {
   }
 
   // The shell's own message can bring an icon; without one it has none, and the bell shows.
+  const auto iconOf = [&manager](std::string_view summary) {
+    const auto it = std::ranges::find(manager.all(), summary, &Notification::summary);
+    return it != manager.all().end() ? it->icon : std::optional<std::string>("no such message");
+  };
   notify::setInstance(&manager);
   notify::info("App Store", "Krita is installed", "Find it in search", "/icons/krita.png");
-  ok = check(manager.history().back().notification.icon == "/icons/krita.png", "a message lost its icon") && ok;
-  notify::info("App Store", "without an icon", "");
-  ok = check(!manager.history().back().notification.icon.has_value(), "a message got an icon it did not bring") && ok;
+  notify::info("App Store", "Without an icon", "");
+  ok = check(iconOf("Krita is installed") == "/icons/krita.png", "a message lost its icon") && ok;
+  ok = check(!iconOf("Without an icon").has_value(), "a message got an icon it did not bring") && ok;
   notify::setInstance(nullptr);
 
   // External notifications are unaffected.
