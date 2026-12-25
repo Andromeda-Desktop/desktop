@@ -625,14 +625,15 @@ namespace settings {
       addKeyboard(content, ctx, keys);
       return;
     }
+    // One line, and the touchpad's settings below it fill the page.
+    if (keys.has(InputDeviceKind::Touch)) {
+      addTouchscreen(content, ctx, keys);
+    }
     if (keys.has(InputDeviceKind::Mouse)) {
       addMouse(content, ctx, keys);
     }
     if (keys.has(InputDeviceKind::Touchpad)) {
       addTouchpad(content, ctx, keys);
-    }
-    if (keys.has(InputDeviceKind::Touch)) {
-      addTouchscreen(content, ctx, keys);
     }
     addPointer(content, ctx, keys);
     if (keys.has(InputDeviceKind::Tablet)) {
