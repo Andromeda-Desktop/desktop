@@ -5788,7 +5788,7 @@
         },
         "input-touch-enabled": {
           "label": "Touchscreen",
-          "description": "Turn it off and the screen ignores your fingers. With no mouse or touchpad connected, it comes back on by itself."
+          "description": "Turn it off and the screen ignores your fingers. It comes back on by itself when there is no mouse or touchpad to use, and while a 2-in-1 is folded."
         },
         "appearance-outer-border-width": {
           "label": "Outer Border Width",
@@ -7337,7 +7337,7 @@
       "tablet": "Tablet",
       "tablet.enabled": "Use tablet",
       "touchscreen": "Touchscreen",
-      "touchscreen-stays-on": "It stays on because no mouse or touchpad is connected. Connect one to turn it off."
+      "touchscreen-stays-on": "It stays on because there is no mouse or touchpad to use. Connect one, or switch it on, to turn touch off."
     },
     "datetime": {
       "unavailable": "Time settings are not available on this system.",

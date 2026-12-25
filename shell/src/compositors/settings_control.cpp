@@ -113,7 +113,9 @@ bool SettingsControl::has(InputDeviceKind kind) const {
 }
 
 bool SettingsControl::canTurnTouchOff() const {
-  return has(InputDeviceKind::Touch) && (has(InputDeviceKind::Mouse) || has(InputDeviceKind::Touchpad));
+  return has(InputDeviceKind::Touch)
+      && (has(InputDeviceKind::Mouse)
+          || (has(InputDeviceKind::Touchpad) && value("input.touchpad.enabled") != "false"));
 }
 
 std::string SettingsControl::value(std::string_view key) const {

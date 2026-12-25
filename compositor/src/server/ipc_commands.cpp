@@ -1896,15 +1896,18 @@ namespace andromeda {
         return server.tapForTest(x, y) ? nlohmann::json{{"ok", nullptr}}
                                        : nlohmann::json{{"err", "no pretend touchscreen is connected"}};
       }
-    } else if (what == "screen" || what == "mouse") {
+    } else if (what == "screen" || what == "mouse" || what == "touchpad") {
       std::string state;
       input >> state;
       if (state == "on" || state == "off") {
-        what == "screen" ? server.connectTouchForTest(state == "on") : server.connectMouseForTest(state == "on");
+        const bool connected = state == "on";
+        what == "screen"      ? server.connectTouchForTest(connected)
+            : what == "mouse" ? server.connectMouseForTest(connected)
+                              : server.connectTouchpadForTest(connected);
         return nlohmann::json{{"ok", nullptr}};
       }
     }
-    return nlohmann::json{{"err", "expected screen on|off, mouse on|off or tap <x> <y>"}};
+    return nlohmann::json{{"err", "expected screen on|off, mouse on|off, touchpad on|off or tap <x> <y>"}};
   }
 
   nlohmann::json IpcCommands::lidForTest(Server& server, std::string_view arg) {
@@ -2197,8 +2200,8 @@ namespace andromeda {
       {"seat-key-test", "<press|release|tap> <evdev key code>",
        "press or release a key on a seat keyboard, as a physical keyboard would and unlike a virtual one (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::seatKeyForTest, nullptr},
-      {"touch-test", "<screen on|screen off|mouse on|mouse off|tap x y>",
-       "connect or remove a pretend touchscreen or mouse, or tap the screen at x y, 0 to 1 (harness only)",
+      {"touch-test", "<screen on|off, mouse on|off, touchpad on|off, tap x y>",
+       "connect or remove a pretend touchscreen, mouse or touchpad, or tap the screen at x y, 0 to 1 (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::touchForTest, nullptr},
       {"lid-test", "<open|closed|gone|suspend|resume>",
        "set the lid as a lid switch would, remove it, or remove it in a session suspend and resume (harness only)", IpcCommandGroup::Harness, true,

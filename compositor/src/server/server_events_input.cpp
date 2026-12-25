@@ -602,7 +602,8 @@ namespace andromeda {
 #ifdef ANDROMEDA_TEST_IPC
       physical = physical
           || (m_touchForTest != nullptr && device == &m_touchForTest->base)
-          || (m_mouseForTest != nullptr && device == &m_mouseForTest->base);
+          || (m_mouseForTest != nullptr && device == &m_mouseForTest->base)
+          || (m_touchpadForTest != nullptr && device == &m_touchpadForTest->base);
 #endif
       if (physical && device->name != nullptr) {
         devices.push_back({.name = device->name, .kind = kind});
@@ -617,7 +618,10 @@ namespace andromeda {
       }
       libinput_device* handle =
           wlr_input_device_is_libinput(pointer->device) ? wlr_libinput_get_device_handle(pointer->device) : nullptr;
-      const bool touchpad = handle != nullptr && libinput_device_config_tap_get_finger_count(handle) > 0;
+      bool touchpad = handle != nullptr && libinput_device_config_tap_get_finger_count(handle) > 0;
+#ifdef ANDROMEDA_TEST_IPC
+      touchpad = touchpad || (m_touchpadForTest != nullptr && pointer->device == &m_touchpadForTest->base);
+#endif
       add(pointer->device, touchpad ? DSK_SETTINGS_MANAGER_V1_KIND_TOUCHPAD : DSK_SETTINGS_MANAGER_V1_KIND_MOUSE);
     }
     for (const auto& touch : m_touchDevices) {
@@ -784,6 +788,7 @@ namespace andromeda {
   namespace {
     constexpr wlr_touch_impl kTouchForTestImpl{.name = "harness touchscreen"};
     constexpr wlr_pointer_impl kMouseForTestImpl{.name = "harness mouse"};
+    constexpr wlr_pointer_impl kTouchpadForTestImpl{.name = "harness touchpad"};
   } // namespace
 
   void Server::TouchForTestDeleter::operator()(wlr_touch* touch) const {
@@ -817,6 +822,18 @@ namespace andromeda {
       m_mouseForTest.reset(new wlr_pointer{});
       wlr_pointer_init(m_mouseForTest.get(), &kMouseForTestImpl, "harness mouse");
       wl_signal_emit_mutable(&m_backend->events.new_input, &m_mouseForTest->base);
+    }
+  }
+
+  void Server::connectTouchpadForTest(bool connected) {
+    if (connected == (m_touchpadForTest != nullptr)) {
+      return;
+    }
+    m_touchpadForTest.reset();
+    if (connected) {
+      m_touchpadForTest.reset(new wlr_pointer{});
+      wlr_pointer_init(m_touchpadForTest.get(), &kTouchpadForTestImpl, "harness touchpad");
+      wl_signal_emit_mutable(&m_backend->events.new_input, &m_touchpadForTest->base);
     }
   }
 
@@ -1207,9 +1224,22 @@ namespace andromeda {
     });
   }
 
+  bool Server::pointerSwitchedOn(wlr_input_device* pointer) const {
+#ifdef ANDROMEDA_TEST_IPC
+    if (m_touchpadForTest != nullptr && pointer == &m_touchpadForTest->base) {
+      return config().input.touchpad.enabled;
+    }
+#endif
+    // The device's own state rather than the settings: one that cannot be switched off still works.
+    libinput_device* handle = wlr_input_device_is_libinput(pointer) ? wlr_libinput_get_device_handle(pointer) : nullptr;
+    return handle == nullptr
+        || (libinput_device_config_send_events_get_mode(handle) & LIBINPUT_CONFIG_SEND_EVENTS_DISABLED) == 0;
+  }
+
   bool Server::touchOn() const {
-    return config().input.touch.enabled || std::ranges::all_of(m_pointers, [this](const auto& pointer) {
-      return touchscreensOwn(pointer->device);
+    // A folded 2-in-1 has its keyboard and touchpad behind the screen, where libinput silences them.
+    return config().input.touch.enabled || m_tabletUse || std::ranges::none_of(m_pointers, [this](const auto& pointer) {
+      return pointerSwitchedOn(pointer->device) && !touchscreensOwn(pointer->device);
     });
   }
 

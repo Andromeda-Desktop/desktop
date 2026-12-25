@@ -1506,6 +1506,7 @@ namespace andromeda {
       server->m_tabletUse = tablet;
       server->m_turnDismissed.reset();
       kLog.info("the computer is used as a {}", tablet ? "tablet" : "laptop");
+      server->applyTouchConfigs();
       server->scheduleLidHoldReconcile();
     }
     return 0;

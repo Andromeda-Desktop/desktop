@@ -1666,6 +1666,7 @@ namespace andromeda {
     m_seatKeyboardForTest.reset();
     m_touchForTest.reset();
     m_mouseForTest.reset();
+    m_touchpadForTest.reset();
 #endif
   }
 
