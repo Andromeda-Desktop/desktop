@@ -20,16 +20,16 @@ namespace {
     const auto& entries = desktop_edit::catalogue();
     TEST_CHECK(entries.size() == 10);
 
-    const std::set<std::string_view> expectedKinds{"clock", "weather", "media_player",  "calendar", "battery",
-                                                   "focus", "photo",   "quick_buttons", "notes",    "sysmon"};
+    const std::set<std::string_view> expectedKinds{"clock", "weather", "media_player", "calendar", "battery",
+                                                   "focus", "photo",   "quick",        "notes",    "sysmon"};
     const auto& factorySpecs = desktop_settings::desktopWidgetTypeSpecs();
     std::set<std::string_view> factoryTypes;
     for (const auto& spec : factorySpecs) {
       factoryTypes.insert(spec.type);
     }
 
-    // Kinds not yet wired into DesktopWidgetFactory / desktopWidgetTypeSpecs in this snapshot.
-    const std::set<std::string_view> pendingFactoryTypes{"photo", "quick_buttons", "notes"};
+    // Listed, but no widget draws it yet.
+    const std::set<std::string_view> pendingFactoryTypes{"notes"};
 
     std::set<std::string_view> seen;
     std::set<desktop_edit::Category> seenCategories;

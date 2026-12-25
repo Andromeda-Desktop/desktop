@@ -79,7 +79,7 @@ namespace desktop_edit {
               .previewSettings = {{"shape", std::string("rounded")}},
           },
           {
-              .type = "quick_buttons",
+              .type = "quick",
               .nameKey = "desktop-widgets.gallery.names.quick-buttons",
               .category = Category::Devices,
               .sizes = {WidgetSize::Mini, WidgetSize::Small},
