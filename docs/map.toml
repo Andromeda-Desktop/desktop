@@ -1132,6 +1132,15 @@ build = "compositor"
 notes = "Every release carries andromeda-symbols-TAG[-ubuntu|-debian]-x86_64.tar and fails without it. tools/trace-report.py REPORT names functions and lines."
 
 [[feature]]
+name = "one report file"
+keywords = ["report", "save a report", "report-save", "problems", "debug report", "bug report"]
+module = "shell"
+entry = ["shell/src/system/crash_report.cpp", "shell/src/shell/settings/settings_content_problems.cpp", "compositor/src/cli/debug.cpp"]
+test = "tests/e2e/report_save.sh"
+build = "shell"
+notes = "Super+Alt+R, Settings > Problems and andromeda debug report write the same file. Unit tests: crash_records_test, cli-debug."
+
+[[feature]]
 name = "crash watcher"
 keywords = ["crash", "crashes", "coredump", "crash watcher", "core dump", "segfault"]
 module = "system"
