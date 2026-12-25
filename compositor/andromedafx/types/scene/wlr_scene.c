@@ -6518,8 +6518,8 @@ bool wlr_scene_buffer_joins_glass(const struct wlr_scene_buffer* window, const s
   }
   // A crop can sample with a clamp, which the draw of both lacks.
   const struct wlr_fbox* src = &window->src_box;
-  const double width = texture != NULL ? texture->width : window->buffer != NULL ? window->buffer->width : 0;
-  const double height = texture != NULL ? texture->height : window->buffer != NULL ? window->buffer->height : 0;
+  const double width = texture != NULL ? (double)texture->width : window->buffer != NULL ? window->buffer->width : 0;
+  const double height = texture != NULL ? (double)texture->height : window->buffer != NULL ? window->buffer->height : 0;
   return wlr_fbox_empty(src) || (src->x <= 0.0 && src->y <= 0.0 && src->width >= width && src->height >= height);
 }
 
