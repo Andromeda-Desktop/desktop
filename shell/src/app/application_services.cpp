@@ -67,6 +67,7 @@
 #include "i18n/i18n.h"
 #include "shell/desktop/desktop_file_ops.h"
 #include "shell/live_activity/file_job_face.h"
+#include "shell/live_activity/store_install_face.h"
 #include "dbus/launcher_entry_watch.h"
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_arg_parse.h"
@@ -439,6 +440,17 @@ void Application::syncLiveActivity() {
       };
       items.push_back(std::move(activity));
     }
+  }
+  if (const auto installing = m_storeProvider != nullptr ? m_storeProvider->installing() : std::nullopt; installing.has_value()) {
+    LiveActivity activity = storeInstallFace(*installing, watched);
+    if (installing->count == 1) {
+      activity.actionGlyph = "close";
+      activity.action = [this, id = installing->id] { m_storeProvider->cancel(id); };
+    }
+    if (m_storeProvider->hasWindow()) {
+      activity.open = [this, id = installing->id](wl_output*) { m_storeProvider->show(id); };
+    }
+    items.push_back(std::move(activity));
   }
   if (m_linkService != nullptr) {
     if (const auto transfer = m_linkService->activeTransfer(); transfer.has_value()) {

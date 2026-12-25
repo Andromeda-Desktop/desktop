@@ -438,12 +438,48 @@ LauncherActionOutcome StoreProvider::runAction(const LauncherResult& result, std
     }
     return LauncherActionOutcome::Refresh; // the apps take the question's place
   }
-  const StoreJob* running = job(result.id);
-  if (actionId != kCancel || running == nullptr) {
+  if (actionId != kCancel || job(result.id) == nullptr) {
     return LauncherActionOutcome::Ignored;
   }
-  m_store->cancel(running->number);
+  cancel(result.id);
   return LauncherActionOutcome::Refresh;
+}
+
+void StoreProvider::cancel(const std::string& id) {
+  if (const StoreJob* running = job(id); running != nullptr) {
+    m_store->cancel(running->number);
+  }
+}
+
+std::optional<StoreProvider::Installing> StoreProvider::installing() const {
+  Installing now;
+  float done = 0.0F;
+  bool begun = false;
+  for (const StoreJob& j : m_store->jobs()) {
+    if (j.kind != "install" || j.ended()) {
+      continue;
+    }
+    const bool runs = j.state == "running";
+    if (now.count++ == 0 || (runs && !begun)) {
+      now.id = j.app;
+    }
+    begun = begun || runs;
+    if (runs && j.bytesTotal > 0) {
+      done += std::clamp(static_cast<float>(j.bytesDone) / static_cast<float>(j.bytesTotal), 0.0F, 1.0F);
+    }
+  }
+  if (now.count == 0) {
+    return std::nullopt;
+  }
+  if (begun) {
+    now.progress = done / static_cast<float>(now.count);
+  }
+  if (const auto started = m_started.find(now.id); started != m_started.end()) {
+    now.name = started->second.app.name;
+  } else if (const StoreApp* app = find(now.id); app != nullptr) {
+    now.name = app->name;
+  }
+  return now;
 }
 
 void StoreProvider::onJobs() {
@@ -464,6 +500,9 @@ void StoreProvider::onJobs() {
   }
   for (const auto& [id, state] : done) {
     ended(id, state);
+  }
+  if (m_hooks.progress) {
+    m_hooks.progress();
   }
   if (!m_open || !m_onControlChanged) {
     return;
