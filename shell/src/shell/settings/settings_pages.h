@@ -7,47 +7,69 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace settings {
 
-  enum class PageGroup : std::uint8_t { Connectivity, Personalize, Device, WindowsAndApps, System, More };
+  enum class PageGroup : std::uint8_t { Desktop, Devices, Connections, WindowsAndApps, Computer };
+  inline constexpr std::size_t kPageGroupCount = 5;
+  // The first screen, which lists every page. It is no page itself: settingsPageFromId does not know it.
+  inline constexpr std::string_view kSettingsHome = "home";
 
-  // One sidebar page of the Settings window. A page shows the registry entries of its sections; a page with no
-  // section has no content yet.
+  // One name in the sidebar and on the first screen.
   struct SettingsPage {
     std::string_view id;
     PageGroup group;
     std::string_view glyph;
-    std::span<const SettingsSection> sections;
-    // False for pages reached from elsewhere, such as the account card.
-    bool inSidebar = true;
-    // A sub-page's sidebar entry, which shows as selected while the sub-page is open.
-    std::string_view parent = {};
+    // False for pages reached from another page or a button.
+    bool listed = true;
+  };
+
+  // A page is made of one or more parts, drawn one under the other: "Keyboard" and "Mouse and Touchpad" make "Keyboard
+  // and mouse". A part shows the registry entries of its sections, then what its own content code draws.
+  struct SettingsPart {
+    std::string_view id;
+    std::string_view page;
+    std::span<const SettingsSection> sections = {};
   };
 
   [[nodiscard]] std::span<const SettingsPage> settingsPages();
-  // Pages built by their own content code (no registry rows), such as Wi-Fi.
-  [[nodiscard]] bool settingsPageHasOwnContent(std::string_view pageId);
-  // Pages that draw pictures or charts use the wide column in a wide window.
-  [[nodiscard]] bool settingsPageIsWide(std::string_view pageId);
-  // Resolves a page id, a legacy section id or a merged-section alias to its page; null when unknown.
+  [[nodiscard]] std::span<const SettingsPart> settingsParts();
+  // The parts of a page, top to bottom.
+  [[nodiscard]] std::vector<const SettingsPart*> settingsPartsOf(std::string_view pageId);
+  // Parts built by their own content code (no registry rows), such as Wi-Fi.
+  [[nodiscard]] bool settingsPartHasOwnContent(std::string_view partId);
+  // Resolves a page id, or anything settingsPartFromId knows, to its page; null when unknown.
   [[nodiscard]] const SettingsPage* settingsPageFromId(std::string_view id);
-  // The page that shows `section`; every section belongs to exactly one page.
-  [[nodiscard]] const SettingsPage& settingsPageForSection(SettingsSection section);
-  [[nodiscard]] bool settingsPageShowsSection(const SettingsPage& page, SettingsSection section);
-  // True when `selectedPageId` names a page that shows the section with id `sectionId`.
-  [[nodiscard]] bool selectedPageShows(std::string_view selectedPageId, std::string_view sectionId);
+  // Resolves a part id, a legacy section id or a merged-section alias; null for a page of several parts.
+  [[nodiscard]] const SettingsPart* settingsPartFromId(std::string_view id);
+  // The part that shows `section`; every section belongs to exactly one.
+  [[nodiscard]] const SettingsPart& settingsPartForSection(SettingsSection section);
+  [[nodiscard]] bool settingsPageHasPart(std::string_view pageId, std::string_view partId);
+  // True when the part shows the section with id `sectionId`.
+  [[nodiscard]] bool settingsPartShows(std::string_view partId, std::string_view sectionId);
   [[nodiscard]] std::string settingsPageLabelKey(const SettingsPage& page);
+  // The heading over a part of a page with several.
+  [[nodiscard]] std::string settingsPartLabelKey(const SettingsPart& part);
+  // The part's heading, or its page's name where it is the whole page.
+  [[nodiscard]] std::string settingsPartTitleKey(const SettingsPart& part);
   [[nodiscard]] std::string settingsPageGroupLabelKey(PageGroup group);
 
-  // True when `entry` belongs on the page with id `selectedPageId` for the current bar and monitor selection.
+  // True when `entry` belongs on that part or page for the current bar and monitor selection.
+  [[nodiscard]] bool settingEntryOnPart(
+      const SettingEntry& entry, std::string_view partId, std::string_view selectedBarName,
+      std::string_view selectedMonitorOverride
+  );
   [[nodiscard]] bool settingEntryOnPage(
-      const SettingEntry& entry, std::string_view selectedPageId, std::string_view selectedBarName,
+      const SettingEntry& entry, std::string_view pageId, std::string_view selectedBarName,
       std::string_view selectedMonitorOverride
   );
   // Stable identity of a row: its config path, or section and title for a row without one.
   [[nodiscard]] std::string settingEntryKey(const SettingEntry& entry);
-  // The page that shows `entry`: its section's page, unless a path rule moves it (night light to Displays).
+  // The row's config path without the bar's name and without the display a bar or dock change is for.
+  [[nodiscard]] std::string settingRowKey(const SettingEntry& entry);
+  // The part that shows `entry`: its section's part, unless a path rule moves it (night light to Displays).
+  [[nodiscard]] const SettingsPart& settingsPartForEntry(const SettingEntry& entry);
   [[nodiscard]] const SettingsPage& settingsPageForEntry(const SettingEntry& entry);
   // The place of a row the row table in settings_pages.cpp does not list.
   inline constexpr std::size_t kUnplacedRow = static_cast<std::size_t>(-1);

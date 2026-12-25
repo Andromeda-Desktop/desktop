@@ -1,10 +1,12 @@
 #pragma once
 
 class Flex;
+class LinkService;
 
 namespace settings {
 
-  // One row, Phones, that opens the Link app, where phones are paired and set up.
-  void addSettingsDevices(Flex& content, float scale);
+  // The phones Link knows, with their charge and how they are reached. They are paired and set up in the Link app,
+  // which the button beside each opens. `link` may be null.
+  void addSettingsDevices(Flex& content, const LinkService* link, float scale);
 
 } // namespace settings

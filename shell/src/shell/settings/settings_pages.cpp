@@ -12,15 +12,16 @@ namespace settings {
     using S = SettingsSection;
 
     constexpr std::array<S, 4> kAppearance{S::Appearance, S::WindowStyle, S::TextScale, S::Motion};
-    constexpr std::array<S, 1> kWallpaper{S::Wallpaper};
+    constexpr std::array<S, 2> kWallpaper{S::Wallpaper, S::Desktop};
     constexpr std::array<S, 1> kDisplays{S::Displays};
     constexpr std::array<S, 1> kNotifications{S::Notifications};
-    constexpr std::array<S, 2> kDesktopDock{S::Dock, S::Desktop};
+    constexpr std::array<S, 1> kDock{S::Dock};
     constexpr std::array<S, 3> kBar{S::Bar, S::ControlCenter, S::Panels};
     constexpr std::array<S, 1> kLauncher{S::Launcher};
     constexpr std::array<S, 3> kWindows{S::Windows, S::Layout, S::Overview};
     // The input page holds keyboard and pointer options in one block until it is split.
-    constexpr std::array<S, 2> kKeyboard{S::Shortcuts, S::Input};
+    constexpr std::array<S, 1> kKeyboard{S::Input};
+    constexpr std::array<S, 1> kShortcuts{S::Shortcuts};
     constexpr std::array<S, 1> kDevices{S::Devices};
     constexpr std::array<S, 1> kPower{S::Power};
     constexpr std::array<S, 2> kPrivacy{S::Security, S::Location};
@@ -33,78 +34,108 @@ namespace settings {
     constexpr std::array<S, 1> kAutomation{S::Hooks};
     constexpr std::array<S, 2> kAbout{S::System, S::Shell};
 
-    constexpr PageGroup kConn = PageGroup::Connectivity;
-    constexpr PageGroup kPers = PageGroup::Personalize;
-    constexpr PageGroup kDev = PageGroup::Device;
+    constexpr PageGroup kDesk = PageGroup::Desktop;
+    constexpr PageGroup kDev = PageGroup::Devices;
+    constexpr PageGroup kConn = PageGroup::Connections;
     constexpr PageGroup kApps = PageGroup::WindowsAndApps;
-    constexpr PageGroup kSys = PageGroup::System;
-    constexpr PageGroup kMore = PageGroup::More;
+    constexpr PageGroup kSys = PageGroup::Computer;
 
-    // IA order (.agent/mockups/settings-ia.html).
-    const std::array<SettingsPage, 31> kPages{{
-        {"wifi", kConn, "wifi", {}},
-        {"bluetooth", kConn, "bluetooth", {}},
-        {"network", kConn, "world", {}},
-        {"appearance", kPers, "palette", kAppearance},
-        {"wallpaper", kPers, "photo", kWallpaper},
-        {"lock-screen", kPers, "lock", {}},
-        {"desktop-dock", kPers, "layout-bottombar", kDesktopDock},
-        {"bar", kPers, "crop-3-2", kBar},
-        {"notifications", kPers, "bell", kNotifications},
-        {"displays", kDev, "device-desktop", kDisplays},
-        {"sound", kDev, "volume", {}},
-        {"power", kDev, "bolt", kPower},
-        {"keyboard", kDev, "keyboard", kKeyboard},
-        {"mouse", kDev, "mouse", {}},
-        {"printers", kDev, "printer", {}},
-        {"devices", kDev, "device-mobile", kDevices},
-        {"windows", kApps, "window", kWindows},
-        {"launcher", kApps, "rocket", kLauncher},
-        {"screenshot", kApps, "screenshot", kScreenshot},
-        {"default-apps", kApps, "apps", kDefaultApps},
-        {"privacy", kSys, "shield-lock", kPrivacy},
-        {"date-time", kSys, "clock", kDateTime},
-        {"software-update", kSys, "download", {}},
-        {"about", kSys, "info-circle", kAbout},
-        {"services", kMore, "adjustments-horizontal", kServices},
-        {"plugins", kMore, "puzzle", kPlugins},
-        {"automation", kMore, "link", kAutomation},
-        {"problems", kMore, "alert-triangle", {}},
-        {"users", kSys, "user", {}, false},
-        {"changes", kSys, "history", {}, false},
-        {"language", kSys, "language", kLanguage, false, "date-time"},
+    // In the order of the first screen and the sidebar. A page of one part shares its id.
+    constexpr std::array<SettingsPage, 22> kPages{{
+        {"appearance", kDesk, "palette"},
+        {"wallpaper", kDesk, "photo"},
+        {"desktop-dock", kDesk, "layout-bottombar"},
+        {"bar", kDesk, "crop-3-2"},
+        {"lock-screen", kDesk, "lock"},
+        {"displays", kDev, "device-desktop"},
+        {"sound", kDev, "volume"},
+        {"power", kDev, "bolt"},
+        {"keyboard-mouse", kDev, "keyboard"},
+        {"wifi", kConn, "wifi"},
+        {"bluetooth", kConn, "bluetooth"},
+        {"network", kConn, "shield"},
+        {"phone-printers", kConn, "device-mobile"},
+        {"windows", kApps, "app-window"},
+        {"launcher", kApps, "rocket"},
+        {"apps-tools", kApps, "apps"},
+        {"notifications", kApps, "bell"},
+        {"users-password", kSys, "users"},
+        {"privacy", kSys, "shield-lock"},
+        {"date-language", kSys, "clock"},
+        {"updates-about", kSys, "download"},
+        {"changes", kSys, "history", false},
     }};
 
-    // Legacy section ids that no longer name a page of their own.
+    constexpr std::array<SettingsPart, 33> kParts{{
+        {"appearance", "appearance", kAppearance},
+        {"wallpaper", "wallpaper", kWallpaper},
+        {"desktop-dock", "desktop-dock", kDock},
+        {"bar", "bar", kBar},
+        {"lock-screen", "lock-screen"},
+        {"displays", "displays", kDisplays},
+        {"sound", "sound"},
+        {"power", "power", kPower},
+        {"keyboard", "keyboard-mouse", kKeyboard},
+        {"mouse", "keyboard-mouse"},
+        {"shortcuts", "keyboard-mouse", kShortcuts},
+        {"wifi", "wifi"},
+        {"bluetooth", "bluetooth"},
+        {"network", "network"},
+        {"devices", "phone-printers", kDevices},
+        {"printers", "phone-printers"},
+        {"windows", "windows", kWindows},
+        {"launcher", "launcher", kLauncher},
+        {"default-apps", "apps-tools", kDefaultApps},
+        {"services", "apps-tools", kServices},
+        {"screenshot", "apps-tools", kScreenshot},
+        {"automation", "apps-tools", kAutomation},
+        {"plugins", "apps-tools", kPlugins},
+        {"notifications", "notifications", kNotifications},
+        {"users", "users-password"},
+        {"sign-in", "users-password"},
+        {"privacy", "privacy", kPrivacy},
+        {"date-time", "date-language", kDateTime},
+        {"language", "date-language", kLanguage},
+        {"software-update", "updates-about"},
+        {"about", "updates-about", kAbout},
+        {"problems", "updates-about"},
+        {"changes", "changes"},
+    }};
+
+    // Legacy section ids that no longer name a part of their own.
     struct Alias {
       std::string_view id;
-      std::string_view page;
+      std::string_view part;
     };
-    constexpr std::array<Alias, 9> kAliases{{
+    constexpr std::array<Alias, 7> kAliases{{
         {"dock", "desktop-dock"},
-        {"desktop", "desktop-dock"},
         {"panels", "bar"},
         {"control-center", "bar"},
-        {"keybinds", "keyboard"},
-        {"shortcuts", "keyboard"},
+        {"keybinds", "shortcuts"},
         {"input", "keyboard"},
         {"security", "privacy"},
         {"location", "privacy"},
     }};
 
-    // A path prefix that moves its rows to another page; the first match wins.
-    struct PageRule {
+    // A path prefix that moves its rows to another part; the first match wins.
+    struct PartRule {
       std::string_view prefix;
-      std::string_view page;
+      std::string_view part;
     };
-    constexpr std::array<PageRule, 17> kPageRules{{
+    constexpr std::array<PartRule, 23> kPartRules{{
         {"location.custom_schedule", "displays"},
         {"location.sunrise", "displays"},
         {"location.sunset", "displays"},
         {"andromeda.general.developer_diagnostics", "problems"},
+        {"andromeda.screen_corners.", "appearance"},
         {"shell.avatar_path", "users"},
+        {"shell.password_style", "sign-in"},
         {"shell.lang", "language"},
-        {"shell.desktop_layout", "desktop-dock"},
+        {"shell.desktop_layout", "appearance"},
+        {"shell.automount_drives", "services"},
+        {"shell.offline_mode", "network"},
+        {"shell.screen_time_enabled", "privacy"},
+        {"weather.", "date-time"},
         {"battery.", "power"},
         {"lockscreen.", "lock-screen"},
         {"lockscreen_widgets.", "lock-screen"},
@@ -128,6 +159,7 @@ namespace settings {
         // Appearance
         {"theme.mode", "~mode"},
         {"theme.shell_mode", "~mode"},
+        {"shell.desktop_layout", "desktop-layout"},
         {"theme.accent_source", "~colour"},
         {"theme.pure_black_dark", "~colour"},
         {"theme.toolkit_themes", "~colour", true},
@@ -143,6 +175,7 @@ namespace settings {
         {"shell.settings_window_translucent", "window-glass"},
         {"shell.corner_radius_scale", "shape"},
         {"theme-overrides.corner.window", "shape"},
+        {"andromeda.screen_corners.enabled", "shape"},
         {"andromeda.appearance.border_width", "shape"},
         {"shell.borders", "shape", true},
         {"andromeda.appearance.shadow.enabled", "shape"},
@@ -155,7 +188,7 @@ namespace settings {
         {"andromeda.appearance.increase_contrast", "accessibility", true},
         {"accessibility.high_contrast", "accessibility", true},
         {"andromeda.appearance.reduce_transparency", "accessibility", true},
-        // Wallpaper
+        // Wallpaper and icons
         {"wallpaper.picture", "~picture"},
         {"wallpaper.enabled", "~wallpaper"},
         {"wallpaper.fill_mode", "~wallpaper"},
@@ -168,6 +201,12 @@ namespace settings {
         {"wallpaper.automation.enabled", "slideshow"},
         {"wallpaper.automation.interval_seconds", "slideshow"},
         {"wallpaper.automation.order", "slideshow"},
+        {"desktop_icons.enabled", "desktop-icons"},
+        {"desktop_icons.icon_size", "desktop-icons"},
+        {"desktop_icons.start_corner", "desktop-icons"},
+        {"desktop_icons.stacks", "desktop-icons", true},
+        {"desktop_icons.snap_to_grid", "desktop-icons"},
+        {"desktop_widgets.enabled", "desktop"},
         // Lock Screen
         {"lockscreen.enabled", "~lock"},
         {"lockscreen.lock_before_suspend", "~lock"},
@@ -197,8 +236,7 @@ namespace settings {
         {"lockscreen.greeting_on_startup", "lock-greeting", true},
         {"lockscreen.greeting_on_wake", "lock-greeting"},
         {"lockscreen.greeting_on_lock", "lock-greeting"},
-        // Desktop and Dock
-        {"shell.desktop_layout", "desktop-layout"},
+        // Dock
         {"dock.enabled", "~dock"},
         {"dock.position", "~dock"},
         {"dock.hide", "~dock"},
@@ -213,13 +251,6 @@ namespace settings {
         {"dock.show_trash", "dock-items"},
         {"dock.launcher_position", "dock-items"},
         {"dock.launcher_icon", "dock-items"},
-        {"desktop_icons.enabled", "desktop-icons"},
-        {"desktop_icons.icon_size", "desktop-icons"},
-        {"desktop_icons.start_corner", "desktop-icons"},
-        {"desktop_icons.stacks", "desktop-icons", true},
-        {"desktop_icons.snap_to_grid", "desktop-icons"},
-        {"desktop_widgets.enabled", "desktop"},
-        {"andromeda.screen_corners.enabled", "desktop"},
         // Bar
         {"bar.enabled", "~bar"},
         {"bar.position", "~bar"},
@@ -346,74 +377,166 @@ namespace settings {
         {"shell.screenshot.show_cursor", "screenshot-capture"},
         {"shell.screenshot.freeze_screen", "screenshot-capture", true},
         {"shell.screenshot.remember_last_region", "screenshot-capture"},
-        // Privacy
+        // Network
+        {"shell.offline_mode", "network", true},
+        // Sign-in
         {"shell.password_style", "authentication"},
+        // Privacy
         {"location.auto_locate", "location", true},
         {"location.address", "location"},
-        {"weather.enabled", "weather"},
-        {"weather.unit", "weather"},
         {"shell.screen_time_enabled", "screen-time", true},
-        {"shell.offline_mode", "network", true},
         // Date and Time
         {"calendar.dedupe_events", "calendar-reminders", true},
         {"calendar.reminders.default_lead_minutes", "calendar-reminders"},
         {"datetime.local_rtc", "clock", true},
+        {"weather.enabled", "weather"},
+        {"weather.unit", "weather"},
         // Problems
         {"andromeda.general.developer_diagnostics", "diagnostics", true},
     });
-    // Rows the Date and Time page draws in its own Formats and Calendar cards.
+    // Rows a part draws by hand: the Date and time part's Formats and Calendar cards, the pictures, the pages of
+    // pieces.
     constexpr auto kHandDrawnRows = std::to_array<std::string_view>(
         {"calendar.enabled", "calendar.reminders.enabled", "control_center.calendar.show_week_numbers",
-         "shell.time_format", "shell.date_format", "wallpaper.picture"}
+         "shell.time_format", "shell.date_format", "wallpaper.picture",
+         // The Dock page's pieces.
+         "dock.enabled", "dock.position", "dock.hide", "theme-overrides.dock.icon", "dock.icon_size",
+         "dock.magnification", "dock.magnification_scale", "dock.active_monitor_only", "dock.show_running",
+         "dock.show_dots", "dock.show_stacks", "dock.show_trash", "dock.launcher_position", "dock.launcher_icon",
+         // The Appearance page's.
+         "theme.mode", "theme.shell_mode", "theme.accent_source", "theme.pure_black_dark", "theme.toolkit_themes",
+         "theme-overrides.font.ui", "theme-overrides.corner.window", "shell.desktop_layout",
+         "shell.corner_radius_scale", "shell.app_icon_colorize", "shell.app_icon_color", "shell.borders",
+         "shell.shadow.alpha", "shell.settings_window_translucent", "accessibility.text_scale",
+         "accessibility.ui_scale", "accessibility.high_contrast", "andromeda.appearance.glass_tint",
+         "andromeda.appearance.glass_blur", "andromeda.appearance.glass_lens", "andromeda.appearance.edge_reflection",
+         "andromeda.appearance.window_glass_tint", "andromeda.appearance.window_glass_blur",
+         "andromeda.appearance.border_width", "andromeda.appearance.shadow.enabled",
+         "andromeda.appearance.increase_contrast", "andromeda.appearance.reduce_transparency",
+         "andromeda.appearance.reduce_motion", "andromeda.animation.enabled", "andromeda.animation.speed",
+         "andromeda.screen_corners.enabled",
+         // The Sound page's.
+         "audio.auto_switch_hdmi", "audio.enable_overdrive", "audio.enable_sounds", "audio.enable_volume_sounds",
+         "audio.enable_notification_sounds", "audio.enable_screenshot_sounds", "audio.sound_volume",
+         // The Wallpaper page's.
+         "wallpaper.enabled", "wallpaper.fill_mode", "wallpaper.fill_color", "wallpaper.transition",
+         "wallpaper.directory", "wallpaper.directory_light", "wallpaper.directory_dark",
+         "wallpaper.per_monitor_directories", "wallpaper.automation.enabled", "wallpaper.automation.interval_seconds",
+         "wallpaper.automation.order", "desktop_icons.enabled", "desktop_icons.icon_size", "desktop_icons.start_corner",
+         "desktop_icons.stacks", "desktop_icons.snap_to_grid", "desktop_widgets.enabled",
+         // The Bar page's.
+         "bar.enabled", "bar.position", "bar.hide", "bar.islands", "bar.thickness", "bar.show_tooltip", "bar.start",
+         "bar.center", "bar.end",
+         // The Lock screen page's.
+         "lockscreen.enabled", "lockscreen.lock_before_suspend", "lockscreen.lock_after_screen_off",
+         "lockscreen.grace_period_seconds", "lockscreen.dnd", "lockscreen.fingerprint", "lockscreen.face",
+         "lockscreen.face_on_request", "lockscreen.allow_empty_password", "lockscreen.theme", "lockscreen.layout",
+         "lockscreen.clock_style", "lockscreen.wallpaper", "lockscreen.blur_intensity", "lockscreen.tint_intensity",
+         "lockscreen.transition", "lockscreen.owner_message", "lockscreen.notification_content", "lockscreen.logo",
+         "lockscreen_widgets.enabled", "lockscreen.greeting", "lockscreen.greeting_text", "lockscreen.greeting_font",
+         "lockscreen.greeting_animation", "lockscreen.greeting_after", "lockscreen.greeting_on_startup",
+         "lockscreen.greeting_on_wake", "lockscreen.greeting_on_lock",
+         // The Battery page's.
+         "battery.warning_threshold", "battery.profile_on_ac", "battery.profile_on_battery",
+         "idle.behavior.screen_off.battery", "idle.behavior.sleep.battery", "idle.behavior.screen_off.ac",
+         "idle.behavior.sleep.ac", "idle.behavior.screen_off.always", "idle.behavior.sleep.always",
+         "idle.behavior.lock", "idle.behavior.dim", "idle.on_leave", "idle.leave_delay_seconds", "nightlight.enabled",
+         "nightlight.force", "nightlight.adaptive", "nightlight.temperature_night", "nightlight.temperature_day",
+         "location.custom_schedule", "location.sunset", "location.sunrise", "brightness.automatic",
+         "brightness.sync_all_monitors", "brightness.scheduled", "brightness.scheduled_day",
+         "brightness.scheduled_night", "brightness.minimum_brightness", "brightness.enable_ddcutil",
+         "andromeda.general.mod_key", "idle.wake_on_approach", "andromeda.general.optimize_background_apps",
+         "shell.session.actions",
+         // The Bluetooth page's.
+         "bluetooth.connect_when_enabled", "bluetooth.connection_notifications",
+         // The Launcher page's; its lists follow as rows.
+         "shell.launcher.layout", "shell.launcher.start_view", "shell.launcher.default_view", "shell.launcher.width",
+         "shell.launcher.app_grid", "shell.launcher.show_icons", "shell.launcher.categories",
+         "shell.launcher.category_icons_only", "shell.launcher.providers.calculator.global",
+         "shell.launcher.providers.windows.global", "shell.launcher.providers.emoji.global",
+         "shell.launcher.providers.wallpaper.global", "shell.launcher.providers.session.global",
+         "shell.launcher.providers.panels.global", "shell.launcher.providers.store.global",
+         "shell.launcher.emoji_skin_tone", "shell.launcher.track_usage", "shell.launcher.sort_by_usage",
+         "shell.clipboard_enabled", "shell.clipboard_history_max_entries", "shell.clipboard_auto_paste",
+         "shell.clipboard_image_action_command",
+         // The Apps and tools page's drives and screenshots.
+         "shell.automount_drives", "shell.screenshot.copy_to_clipboard", "shell.screenshot.save_to_file",
+         "shell.screenshot.directory", "shell.screenshot.filename_pattern", "shell.screenshot.format",
+         "shell.screenshot.annotate", "shell.screenshot.pipe_to_command", "shell.screenshot.pipe_command",
+         "shell.screenshot.show_cursor", "shell.screenshot.freeze_screen", "shell.screenshot.remember_last_region",
+         // The Users and password page's.
+         "shell.avatar_path", "shell.password_style",
+         // The Privacy page's.
+         "location.auto_locate", "location.address", "shell.screen_time_enabled",
+         // The Date and language page's.
+         "calendar.dedupe_events", "calendar.reminders.default_lead_minutes", "weather.enabled", "weather.unit",
+         "datetime.local_rtc", "shell.lang",
+         // The Updates and about page's.
+         "andromeda.general.developer_diagnostics",
+         // The Windows page's.
+         "andromeda.layout.mode", "andromeda.layout.gap", "andromeda.layout.scrolling.center_focused",
+         "andromeda.workspaces.per-workspace", "andromeda.appearance.title_bar.mode",
+         "andromeda.appearance.title_bar.style", "andromeda.appearance.title_bar.button_position",
+         "andromeda.input.window_snapping", "andromeda.input.snap_layouts_hover", "andromeda.input.snap_groups",
+         "andromeda.input.focus.follows_mouse", "andromeda.input.focus.follows_mouse_floating",
+         "andromeda.animation.dim_unfocused.enabled", "andromeda.animation.dim_unfocused.dim",
+         "shell.window_switcher.style", "shell.window_switcher.current_workspace_only",
+         "shell.window_switcher.show_all_outputs", "shell.window_switcher.mru", "andromeda.overview.style",
+         "shell.andromeda_overview_close_on_launch_enabled", "andromeda.hot_corners.top_left.action",
+         "andromeda.hot_corners.top_right.action", "andromeda.hot_corners.bottom_left.action",
+         "andromeda.hot_corners.bottom_right.action"}
     );
 
-    // The row's config path without the bar's name and without the display a bar or dock change is for.
-    std::string rowKey(const SettingEntry& entry) {
-      if (entry.path.empty()) {
-        const auto* toggle = std::get_if<ToggleSetting>(&entry.control);
-        return toggle != nullptr ? toggle->id : std::string{};
-      }
-      auto parts = std::span<const std::string>(entry.path);
-      std::string key = parts.front();
-      parts = parts.subspan(key == "bar" && parts.size() > 1 ? 2 : 1);
-      if ((key == "bar" || key == "dock") && parts.size() > 2 && parts.front() == "monitor") {
-        parts = parts.subspan(2);
-      }
-      for (const auto& part : parts) {
-        key += "." + part;
-      }
-      return key;
-    }
-
     const RowRule* rowRule(const SettingEntry& entry) {
-      const auto* it = std::ranges::find(kRowRules, rowKey(entry), &RowRule::key);
+      const auto* it = std::ranges::find(kRowRules, settingRowKey(entry), &RowRule::key);
       return it == kRowRules.end() ? nullptr : &*it;
     }
 
   } // namespace
 
-  const SettingsPage& settingsPageForEntry(const SettingEntry& entry) {
+  std::string settingRowKey(const SettingEntry& entry) {
+    if (entry.path.empty()) {
+      const auto* toggle = std::get_if<ToggleSetting>(&entry.control);
+      return toggle != nullptr ? toggle->id : std::string{};
+    }
+    auto parts = std::span<const std::string>(entry.path);
+    std::string key = parts.front();
+    parts = parts.subspan(key == "bar" && parts.size() > 1 ? 2 : 1);
+    if ((key == "bar" || key == "dock") && parts.size() > 2 && parts.front() == "monitor") {
+      parts = parts.subspan(2);
+    }
+    for (const auto& part : parts) {
+      key += "." + part;
+    }
+    return key;
+  }
+
+  const SettingsPart& settingsPartForEntry(const SettingEntry& entry) {
     // The lock screen editor button and the faces link have no path; they share the group of the lock rows.
     if (entry.section == SettingsSection::Security
         && (entry.group == "lock-screen" || entry.group == "~lock" || entry.group == "unlock"
             || entry.group == "greeter")) {
-      return *settingsPageFromId("lock-screen");
+      return *settingsPartFromId("lock-screen");
     }
     // About shows only the device (.agent/mockups/settings-d6.html §1): clipboard history is a launcher mode, app
     // priority and background activity are power use.
     if (entry.section == SettingsSection::Shell && entry.group == "clipboard") {
-      return *settingsPageFromId("launcher");
+      return *settingsPartFromId("launcher");
     }
     if (entry.section == SettingsSection::System && entry.group == "performance") {
-      return *settingsPageFromId("power");
+      return *settingsPartFromId("power");
     }
     const std::string key = settingEntryKey(entry);
-    for (const auto& rule : kPageRules) {
+    for (const auto& rule : kPartRules) {
       if (key.starts_with(rule.prefix)) {
-        return *settingsPageFromId(rule.page);
+        return *settingsPartFromId(rule.part);
       }
     }
-    return settingsPageForSection(entry.section);
+    return settingsPartForSection(entry.section);
+  }
+
+  const SettingsPage& settingsPageForEntry(const SettingEntry& entry) {
+    return *settingsPageFromId(settingsPartForEntry(entry).page);
   }
 
   std::size_t settingRowPlace(const SettingEntry& entry) {
@@ -432,66 +555,113 @@ namespace settings {
   }
 
   bool settingEntryDrawnByPage(const SettingEntry& entry) {
-    const bool calendarAccount =
-        entry.section == SettingsSection::Calendar && entry.group == "calendar-accounts" && entry.path.empty();
-    return entry.section == SettingsSection::Hooks || calendarAccount
-        || std::ranges::contains(kHandDrawnRows, rowKey(entry));
+    // The calendar's buttons: its accounts, and where the events are kept.
+    const bool calendarButton = entry.section == SettingsSection::Calendar && entry.path.empty();
+    return entry.section == SettingsSection::Hooks
+        || calendarButton
+        // The Lock screen page's two buttons.
+        || (entry.section == SettingsSection::Security
+            && entry.path.empty()
+            && settingsPartForEntry(entry).id == "lock-screen")
+        // The Launcher page's: a cleared history, and clipboard storage that needs a hand.
+        || (entry.path.empty() && settingsPartForEntry(entry).id == "launcher")
+        // All of the Notifications page's, the rows of each focus with them.
+        || entry.section == SettingsSection::Notifications
+        // The button of the widgets' editor.
+        || (entry.section == SettingsSection::Desktop && entry.path.empty())
+        || (entry.path.size() == 4 && entry.path[0] == "wallpaper" && entry.path[1] == "monitor")
+        // The Battery page's links, and a warning level for each mouse or headset.
+        || (entry.section == SettingsSection::System && entry.path.empty() && entry.group == "performance")
+        || (entry.path.size() == 4 && entry.path[0] == "battery" && entry.path[1] == "device")
+        || std::ranges::contains(kHandDrawnRows, settingRowKey(entry));
   }
 
   std::span<const SettingsPage> settingsPages() { return kPages; }
 
-  bool settingsPageHasOwnContent(std::string_view pageId) { return pageId == "wifi" || pageId == "bluetooth" || pageId == "network" || pageId == "printers" || pageId == "sound" || pageId == "mouse" || pageId == "users" || pageId == "privacy" || pageId == "problems" || pageId == "software-update" || pageId == "changes"; }
+  std::span<const SettingsPart> settingsParts() { return kParts; }
 
-  bool settingsPageIsWide(std::string_view pageId) {
-    return pageId == "displays" || pageId == "wallpaper" || pageId == "power";
+  std::vector<const SettingsPart*> settingsPartsOf(std::string_view pageId) {
+    std::vector<const SettingsPart*> parts;
+    for (const auto& part : kParts) {
+      if (part.page == pageId) {
+        parts.push_back(&part);
+      }
+    }
+    return parts;
+  }
+
+  bool settingsPartHasOwnContent(std::string_view partId) {
+    constexpr std::array<std::string_view, 25> kOwn{
+        "screenshot", "notifications", "launcher",  "lock-screen",     "bar",      "appearance", "wallpaper",
+        "about",      "wifi",          "bluetooth", "network",         "printers", "sound",      "mouse",
+        "users",      "sign-in",       "privacy",   "software-update", "problems", "changes",    "power",
+        "windows",    "keyboard",      "shortcuts", "displays"
+    };
+    return std::ranges::contains(kOwn, partId);
   }
 
   const SettingsPage* settingsPageFromId(std::string_view id) {
     if (const auto* it = std::ranges::find(kPages, id, &SettingsPage::id); it != kPages.end()) {
       return &*it;
     }
+    const auto* part = settingsPartFromId(id);
+    return part != nullptr ? settingsPageFromId(part->page) : nullptr;
+  }
+
+  const SettingsPart* settingsPartFromId(std::string_view id) {
+    if (const auto* it = std::ranges::find(kParts, id, &SettingsPart::id); it != kParts.end()) {
+      return &*it;
+    }
     if (const auto* alias = std::ranges::find(kAliases, id, &Alias::id); alias != kAliases.end()) {
-      return settingsPageFromId(alias->page);
+      return settingsPartFromId(alias->part);
     }
     if (const auto section = settingsSectionFromId(id); section.has_value()) {
-      return &settingsPageForSection(*section);
+      return &settingsPartForSection(*section);
     }
     const std::string canonical = canonicalSettingsSectionId(id);
-    return canonical == id ? nullptr : settingsPageFromId(canonical);
+    return canonical == id ? nullptr : settingsPartFromId(canonical);
   }
 
-  const SettingsPage& settingsPageForSection(SettingsSection section) {
-    for (const auto& page : kPages) {
-      if (settingsPageShowsSection(page, section)) {
-        return page;
+  const SettingsPart& settingsPartForSection(SettingsSection section) {
+    for (const auto& part : kParts) {
+      if (std::ranges::contains(part.sections, section)) {
+        return part;
       }
     }
-    std::abort(); // a section without a page is a table bug
+    std::abort(); // a section without a part is a table bug
   }
 
-  bool settingsPageShowsSection(const SettingsPage& page, SettingsSection section) {
-    return std::ranges::contains(page.sections, section);
+  bool settingsPageHasPart(std::string_view pageId, std::string_view partId) {
+    const auto* part = std::ranges::find(kParts, partId, &SettingsPart::id);
+    return part != kParts.end() && part->page == pageId;
   }
 
-  bool selectedPageShows(std::string_view selectedPageId, std::string_view sectionId) {
+  bool settingsPartShows(std::string_view partId, std::string_view sectionId) {
     const auto section = settingsSectionFromId(sectionId);
-    const auto* page = settingsPageFromId(selectedPageId);
-    return section.has_value() && page != nullptr && settingsPageShowsSection(*page, *section);
+    const auto* part = settingsPartFromId(partId);
+    return section.has_value() && part != nullptr && std::ranges::contains(part->sections, *section);
   }
 
   std::string settingsPageGroupLabelKey(PageGroup group) {
-    constexpr std::array<std::string_view, 6> kIds{"connectivity", "personalize", "device", "apps", "system", "more"};
+    constexpr std::array<std::string_view, kPageGroupCount> kIds{
+        "desktop", "devices", "connections", "apps", "computer"
+    };
     return "settings.pages.group-" + std::string(kIds[static_cast<std::size_t>(group)]);
   }
 
   std::string settingsPageLabelKey(const SettingsPage& page) { return "settings.pages." + std::string(page.id); }
 
-  bool settingEntryOnPage(
-      const SettingEntry& entry, std::string_view selectedPageId, std::string_view selectedBarName,
+  std::string settingsPartLabelKey(const SettingsPart& part) { return "settings.parts." + std::string(part.id); }
+
+  std::string settingsPartTitleKey(const SettingsPart& part) {
+    return part.id == part.page ? settingsPageLabelKey(*settingsPageFromId(part.page)) : settingsPartLabelKey(part);
+  }
+
+  bool settingEntryOnPart(
+      const SettingEntry& entry, std::string_view partId, std::string_view selectedBarName,
       std::string_view selectedMonitorOverride
   ) {
-    const auto* page = settingsPageFromId(selectedPageId);
-    if (page == nullptr || &settingsPageForEntry(entry) != page) {
+    if (settingsPartForEntry(entry).id != partId) {
       return false;
     }
     if (entry.section == SettingsSection::Bar) {
@@ -501,6 +671,14 @@ namespace settings {
       return settingEntryMatchesDockNavigation(entry, selectedMonitorOverride);
     }
     return true;
+  }
+
+  bool settingEntryOnPage(
+      const SettingEntry& entry, std::string_view pageId, std::string_view selectedBarName,
+      std::string_view selectedMonitorOverride
+  ) {
+    const auto& part = settingsPartForEntry(entry);
+    return part.page == pageId && settingEntryOnPart(entry, part.id, selectedBarName, selectedMonitorOverride);
   }
 
   std::string settingEntryKey(const SettingEntry& entry) {
