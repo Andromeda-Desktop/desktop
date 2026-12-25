@@ -11,7 +11,8 @@
 #include <string_view>
 #include <vector>
 
-// Reads QR codes and bar codes in a picture, offline. readCodes() blocks: call it on a worker thread.
+// Reads QR codes and bar codes in a picture, offline. readCodes() blocks: call it on a worker thread. The first call
+// also loads the library.
 namespace capture {
 
   enum class CodeKind : std::uint8_t {
@@ -54,6 +55,8 @@ namespace capture {
     // The size does not fit the bytes, or the area is outside.
     BadPicture,
     Cancelled,
+    // The module with the ZXing library is not installed or does not load.
+    Unavailable,
   };
 
   // The codes in `area` of the picture (all of it without one), top to bottom. ZXing before 3.0 (Ubuntu 26.04) finds an

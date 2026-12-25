@@ -893,6 +893,8 @@ _noctalia_source_paths = [
   'src/capture/screenshot_image.cpp',
   'src/capture/screen_recorder.cpp',
   'src/capture/screenshot_backdrop.cpp',
+  'src/capture/code_reader.cpp',
+  'src/capture/color_reader.cpp',
   'src/capture/screenshot_service.cpp',
   'src/capture/screenshot_region_overlay.cpp',
   'src/capture/screenshot_region_badge.cpp',
@@ -1192,6 +1194,21 @@ noctalia_shell_module = shared_module('andromeda-shell',
   install: true,
   install_dir: get_option('libdir') / 'noctalia',
 )
+
+# ZXing (Apache-2.0) reads QR codes and bar codes in a picture. The shell loads this module with the first picture to
+# read (src/capture/code_reader.cpp); a build without it says that codes can't be read.
+zxing_dep = dependency('zxing', version: '>=2.3', required: get_option('codes'))
+if zxing_dep.found()
+  andromeda_codes_module = shared_module('andromeda-codes',
+    sources: files('src/capture/code_engine.cpp'),
+    dependencies: zxing_dep,
+    include_directories: include_directories('src'),
+    name_prefix: '',
+    gnu_symbol_visibility: 'hidden',
+    install: true,
+    install_dir: get_option('libdir') / 'noctalia',
+  )
+endif
 
 # Small on purpose: greeter mode runs from it before any login (.agent/DESIGN.md "Shell greeter mode").
 noctalia_exe = executable('andromeda-shell',
@@ -1693,22 +1710,18 @@ if build_tests
   )
   test('capture_session', capture_session_test_exe)
 
-  # ZXing (Apache-2.0) reads QR codes and bar codes. Nothing in the shell calls the readers yet, so only their test links
-  # it, and a developer's build without it leaves that test out; tools/ubuntu-build.sh has it.
-  zxing_dep = dependency('zxing', version: '>=2.3', required: false)
   if zxing_dep.found()
     code_reader_test_exe = executable('code_reader_test',
-      sources: files('tests/code_reader_test.cpp', 'src/capture/code_reader.cpp'),
-      include_directories: include_directories('src'),
-      dependencies: zxing_dep,
+      sources: files('tests/code_reader_test.cpp'),
+      dependencies: noctalia_core_dep,
       override_options: ['b_ndebug=false'],
     )
-    test('code_reader', code_reader_test_exe, timeout: 120)
+    test('code_reader', code_reader_test_exe, depends: [andromeda_codes_module], timeout: 120)
   endif
 
   color_reader_test_exe = executable('color_reader_test',
-    sources: files('tests/color_reader_test.cpp', 'src/capture/color_reader.cpp'),
-    include_directories: include_directories('src'),
+    sources: files('tests/color_reader_test.cpp'),
+    dependencies: noctalia_core_dep,
     override_options: ['b_ndebug=false'],
   )
   test('color_reader', color_reader_test_exe)
