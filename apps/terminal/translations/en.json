@@ -155,6 +155,7 @@
     "too-complex": "Pattern too complex",
     "none": "No matches",
     "position": "{current} of {total}",
+    "match": "1 match",
     "matches": "{count} matches"
   },
   "common": {
