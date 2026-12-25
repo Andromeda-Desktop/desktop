@@ -88,6 +88,8 @@ public:
   bool lockDown();
   // Lock for a suspend: no grace, also when the lock is queued behind an unlock.
   bool lockForSleep(bool relock = false);
+  // Somebody else gets the screen (switch user): no grace, and the lock runs even with the lock screen turned off.
+  bool lockForSwitch();
   // Battery and network for the status island; the keyboard layout comes from the surface indicators.
   void setStatus(AuthColumn::Status status);
   // Gradient clock colors from the resolved palette, packed 0xRRGGBBAA.

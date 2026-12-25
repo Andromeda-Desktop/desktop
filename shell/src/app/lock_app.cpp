@@ -200,6 +200,18 @@ namespace {
         m_system1Login->callMethodAsync("CreateFaillockTally")
             .onInterface("org.andromeda.System1.Login")
             .uponReplyInvoke(logReply(kLog, "CreateFaillockTally"));
+        // Switch user: somebody else comes to the screen (system/crates/andromeda-system/src/people.rs).
+        m_system1People = sdbus::createProxy(
+            m_systemBus->connection(), sdbus::ServiceName{busname::kSystem1},
+            sdbus::ObjectPath{"/org/andromeda/System1/People"}
+        );
+        m_system1People->uponSignal("Leaving")
+            .onInterface("org.andromeda.System1.People")
+            .call([this](std::uint32_t uid) {
+              if (uid == ::getuid()) {
+                (void)lock("switch");
+              }
+            });
         m_upower = std::make_unique<UPowerService>(*m_systemBus);
         m_upower->setChangeCallback([this](const auto& /*change*/) { refreshStatus(); });
       } catch (const std::exception& e) {
@@ -462,12 +474,14 @@ namespace {
 
     bool lock(const std::string& reason) {
       const bool relock = reason == "relock";
-      if (!relock && !m_config.isLockScreenEnabled() && !m_lock.isLockHeldOrQueued()) {
+      // Somebody else gets the screen: locked even with the lock screen off in the config.
+      const bool leaving = reason == "switch";
+      if (!relock && !leaving && !m_config.isLockScreenEnabled() && !m_lock.isLockHeldOrQueued()) {
         kLog.info("lock ({}) refused: the lock screen is off", reason);
         return false;
       }
       // These also reach a held or queued lock: they revoke grace (phone and lockdown: also face and fingerprint).
-      const bool upgrade = reason == "phone" || reason == "lockdown" || reason == "sleep";
+      const bool upgrade = reason == "phone" || reason == "lockdown" || reason == "sleep" || leaving;
       if (!upgrade && m_lock.isLockHeldOrQueued()) {
         return true;
       }
@@ -480,6 +494,9 @@ namespace {
       }
       if (reason == "lockdown") {
         return m_lock.lockDown();
+      }
+      if (leaving) {
+        return m_lock.lockForSwitch();
       }
       if (reason == "sleep") {
         return m_lock.lockForSleep();
@@ -562,6 +579,7 @@ namespace {
     std::unique_ptr<SystemBusPollSource> m_systemBusPoll;
     std::unique_ptr<LogindService> m_logind;
     std::unique_ptr<sdbus::IProxy> m_system1Login;
+    std::unique_ptr<sdbus::IProxy> m_system1People;
     std::unique_ptr<UPowerService> m_upower;
     std::unique_ptr<PowerProfilesService> m_powerProfiles;
     std::unique_ptr<SessionBus> m_sessionBus;
