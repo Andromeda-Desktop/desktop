@@ -4,6 +4,7 @@
 #   - the numbers do not show, or show in another order than the setting says, or more than three show,
 #   - the clock is not in the middle beside the narrower pill,
 #   - a press does not open the card, or the card lacks the processor or the memory,
+#   - the stats go on reading while the displays are off or the session is locked,
 #   - on the taskbar the stats and the live places do not share the places left of Start.
 # Pictures of each layout in light and dark go to $OUT (default ./artifacts/stats-pill).
 set -euo pipefail
@@ -72,6 +73,9 @@ printf '\n[widget.stats]\nvalues = ["network", "memory", "cpu", "cpu", "gpu", "n
 with_noctalia "$HELPERS"'
   expect "^[0-9.]+[KMG]\|$memory\|$load$" "the values in the order of the setting"
   both choice "320,0 640x48"
+  # Nothing is read while nobody can see it.
+  msg dpms-off > /dev/null; expect "^paused$" "the stats with the displays off"
+  msg dpms-on > /dev/null; expect "\|$load$" "the stats with the displays on again"
 '
 
 layout() { cp "$RUNTIME/base.toml" "$CONFIG"; cat >> "$CONFIG"; }
@@ -140,5 +144,6 @@ with_noctalia "$HELPERS"'
   msg panel-open stats > /dev/null
   poll_for 5 panel_is stats || fail "the card does not open by its name"
   both macos-card "0,0 1280x420"
+  msg session lock > /dev/null; expect "^paused$" "the stats while locked"
 '
 echo "PASS; artifacts: $OUT"

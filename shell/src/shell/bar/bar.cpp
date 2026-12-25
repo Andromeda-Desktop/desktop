@@ -552,9 +552,17 @@ void Bar::setFullscreenOutputs(const std::vector<wl_output*>& outputs) {
   }
 }
 
+void Bar::setUnseen(bool unseen) {
+  if (std::exchange(m_unseen, unseen) != unseen) {
+    for (auto& inst : m_instances) {
+      pauseStats(*inst);
+    }
+  }
+}
+
 // Nobody sees the numbers of a bar under a fullscreen window, and a game needs the time they take.
 void Bar::pauseStats(BarInstance& instance) const {
-  const bool hidden = std::ranges::contains(m_fullscreenOutputs, instance.output);
+  const bool hidden = m_unseen || std::ranges::contains(m_fullscreenOutputs, instance.output);
   for (const auto* lane : {&instance.startWidgets, &instance.centerWidgets, &instance.endWidgets}) {
     for (const auto& widget : *lane) {
       if (auto* stats = dynamic_cast<StatsWidget*>(widget.get()); stats != nullptr) {
