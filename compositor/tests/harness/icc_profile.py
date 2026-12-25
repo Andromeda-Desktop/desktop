@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Writes a small ICC display profile. Usage: icc_profile.py FILE NAME [--blue-max N]
+"""Writes a small ICC display profile. Usage: icc_profile.py FILE NAME [--blue-max N] [--version-4]
 
 Display P3 primaries with gamma 2.2; --blue-max adds a calibration (vcgt) that ends the blue curve at N (0 to 1).
+NAME goes into the version 2 profile byte for byte, so it can hold what is not ASCII, as real ones do. --version-4
+stores it as UTF-16, the way version 4 does.
 """
+import os
 import struct
 import sys
 
@@ -47,11 +50,17 @@ def fixed(*values):
 
 
 def main():
-    path, name = sys.argv[1], sys.argv[2].encode("ascii")
-    blue_max = float(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[3] == "--blue-max" else None
+    path, name, options = sys.argv[1], os.fsencode(sys.argv[2]), sys.argv[3:]
+    blue_max = float(options[options.index("--blue-max") + 1]) if "--blue-max" in options else None
+    description = b"desc" + bytes(4) + struct.pack(">I", len(name) + 1) + name + b"\0" + bytes(4 + 4 + 2 + 1 + 67)
+    version = 0x02400000
+    if "--version-4" in options:
+        text = name.decode().encode("utf-16-be")
+        description = b"mluc" + bytes(4) + struct.pack(">II2s2sII", 1, 12, b"en", b"US", len(text), 28) + text
+        version = 0x04400000
     gamma = b"curv" + bytes(4) + struct.pack(">IH", 1, round(2.2 * 256))
     tags = {
-        b"desc": b"desc" + bytes(4) + struct.pack(">I", len(name) + 1) + name + b"\0" + bytes(4 + 4 + 2 + 1 + 67),
+        b"desc": description,
         b"cprt": b"text" + bytes(4) + b"No copyright\0",
         b"wtpt": b"XYZ " + bytes(4) + fixed(*D50),
         b"rTRC": gamma,
@@ -70,7 +79,7 @@ def main():
         table += struct.pack(">4sII", tag, start + len(data), len(value))
         data += value + bytes(-len(value) % 4)
     header = struct.pack(
-        ">I4sI4s4s4s6H4s4sI4s4s8sI", start + len(data), b"", 0x02400000, b"mntr", b"RGB ", b"XYZ ",
+        ">I4sI4s4s4s6H4s4sI4s4s8sI", start + len(data), b"", version, b"mntr", b"RGB ", b"XYZ ",
         2026, 1, 1, 0, 0, 0, b"acsp", b"", 0, b"", b"", b"", 0,
     ) + fixed(*D50)
     with open(path, "wb") as file:
