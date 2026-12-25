@@ -30,7 +30,6 @@
 namespace {
 
   constexpr std::string_view kClipGlsl = R"(
-precision highp float;
 uniform int u_clip_count;
 uniform vec4 u_clip_axes[3];
 uniform vec4 u_clip_boxes[3];
@@ -64,13 +63,14 @@ void main() {
 )";
 
   // fragmentSource with its main() run inside one that cuts the result to the clips of setClips(). The corners are
-  // those of the rect program, so a clip lines up with the shape drawn under it.
+  // those of the rect program, so a clip lines up with the shape drawn under it. They are worked out in highp: in the
+  // mediump of a program such as the terminal's, a long side is too large a number and its pixels come out thinner.
   std::string clippedFragment(std::string_view fragmentSource) {
     std::string src = "#extension GL_OES_standard_derivatives : enable\n#define main unclipped_main\n";
     src += fragmentSource;
     src += std::format(
         "\n#undef main\n#undef CORNER_SMOOTHING\n#define CORNER_SMOOTHING {:.4f}\n"
-        "#define smooth_rounded_box clip_rounded_box\n",
+        "#define smooth_rounded_box clip_rounded_box\nprecision highp float;\n",
         Tokens::radiusSmoothing
     );
     src += smooth_corner::kGlsl;
