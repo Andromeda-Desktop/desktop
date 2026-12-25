@@ -465,7 +465,7 @@ bool SettingsWindow::hasPendingInteraction() const {
       || !m_renamingMonitorOverrideBarName.empty()
       || !m_renamingDockMonitorOverride.empty()
       || !m_pendingGestureKey.empty()
-      || (pageHasPart("keyboard") && m_shortcutDraft.adding)
+      || (pageHasPart("shortcuts") && m_shortcutDraft.adding)
       || !m_recordingShortcutRow.empty()
       || m_pendingEncryptedStorageReset
       || (m_actionsMenuPopup != nullptr && m_actionsMenuPopup->isOpen())
@@ -784,6 +784,7 @@ void SettingsWindow::destroyWindow() {
     m_surface->setSceneRoot(nullptr);
   }
   m_displayConfirmLabel = nullptr;
+  m_displayBrightness = nullptr;
   m_mainContainer = nullptr;
   m_headerRow = nullptr;
   m_contentContainer = nullptr;

@@ -17,13 +17,69 @@ namespace settings::pieces {
   namespace {
 
     constexpr float kPairMin = 300.0F;
+    constexpr float kThirdMin = 200.0F;
     constexpr float kQuarterMin = 168.0F;
 
+    // The pictures of a choice, redrawn at the width there is.
+    class PictureRow final : public Flex {
+    public:
+      PictureRow(float naturalWidth, float ring) : m_natural(naturalWidth), m_ring(ring), m_width(naturalWidth) {}
+
+      void addPicture(std::unique_ptr<Node> cell, Button& tile, std::function<std::unique_ptr<Node>(float)> draw) {
+        m_pictures.push_back({.tile = &tile, .picture = tile.addChild(draw(m_natural)), .draw = std::move(draw)});
+        addChild(std::move(cell));
+      }
+
+    protected:
+      LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override {
+        if (constraints.hasExactWidth()) {
+          fit(constraints.maxWidth);
+        }
+        return Flex::doMeasure(renderer, constraints);
+      }
+
+      void doLayout(Renderer& renderer) override {
+        fit(width());
+        Flex::doLayout(renderer);
+      }
+
+    private:
+      struct Shown {
+        Button* tile;
+        Node* picture;
+        std::function<std::unique_ptr<Node>(float)> draw;
+      };
+
+      void fit(float available) {
+        available -= paddingLeft() + paddingRight();
+        if (m_pictures.empty() || available <= 0.0F) {
+          return;
+        }
+        const auto count = static_cast<float>(m_pictures.size());
+        const float room = std::floor((available - gap() * (count - 1.0F)) / count - 2.0F * m_ring);
+        const float width = std::clamp(room, 1.0F, m_natural);
+        if (width == m_width) {
+          return;
+        }
+        m_width = width;
+        for (Shown& shown : m_pictures) {
+          shown.tile->removeChild(shown.picture);
+          shown.picture = shown.tile->addChild(shown.draw(width));
+        }
+      }
+
+      float m_natural;
+      float m_ring;
+      float m_width;
+      std::vector<Shown> m_pictures;
+    };
+
     std::unique_ptr<Flex> plate(FlexDirection direction, float scale) {
-      auto piece = ui::flex(
-          direction,
-          {.fill = frameColors().cardFill, .radius = Style::scaledRadius(Tokens::radiusR12, scale), .fillWidth = true}
-      );
+      auto piece = std::make_unique<Piece>();
+      piece->setDirection(direction);
+      piece->setFill(frameColors().cardFill);
+      piece->setRadius(Style::scaledRadius(Tokens::radiusR12, scale));
+      piece->setFillWidth(true);
       return piece;
     }
 
@@ -79,7 +135,7 @@ namespace settings::pieces {
       return 0.0F;
     }
     // Four become two before they become one, so no row ends with a hole that a wider one had not.
-    std::size_t columns = m_columns;
+    std::size_t columns = std::min(m_columns, shown.size());
     const auto columnWidth = [&] {
       return std::floor((width - gap() * static_cast<float>(columns - 1)) / static_cast<float>(columns));
     };
@@ -111,12 +167,18 @@ namespace settings::pieces {
     return std::make_unique<Grid>(2, Tokens::spaceP16 * scale, kPairMin * scale);
   }
 
+  std::unique_ptr<Grid> thirds(float scale) {
+    return std::make_unique<Grid>(3, Tokens::spaceP16 * scale, kThirdMin * scale);
+  }
+
   std::unique_ptr<Grid> quarters(float scale) {
     return std::make_unique<Grid>(4, Tokens::spaceP16 * scale, kQuarterMin * scale);
   }
 
-  std::unique_ptr<Flex> heading(std::string text, float scale) {
-    auto row = ui::row({.align = FlexAlign::Center, .fillWidth = true});
+  std::unique_ptr<Flex> heading(std::string text, float scale, std::unique_ptr<Node> trailing) {
+    auto row = ui::row(
+        {.align = FlexAlign::Center, .radius = Style::scaledRadius(Tokens::radiusR8, scale), .fillWidth = true}
+    );
     // With the page's gap of 16 on both sides: 28 above, 8 under it.
     row->setPadding(Tokens::spaceP12 * scale, 0.0F, 0.0F, 0.0F);
     row->addChild(
@@ -125,6 +187,24 @@ namespace settings::pieces {
             .fontSize = Style::fontSizeCaption * scale,
             .fontWeight = FontWeight::SemiBold,
             .color = colorSpecFromRole(ColorRole::Label2),
+            .flexGrow = 1.0F,
+        })
+    );
+    if (trailing != nullptr) {
+      row->addChild(std::move(trailing));
+    }
+    return row;
+  }
+
+  std::unique_ptr<Flex> note(std::string text, float scale, ColorRole color) {
+    auto row = ui::row({.fillWidth = true});
+    row->addChild(
+        ui::label({
+            .text = std::move(text),
+            .fontSize = Style::fontSizeCaption * scale,
+            .color = colorSpecFromRole(color),
+            .maxLines = 3,
+            .flexGrow = 1.0F,
         })
     );
     return row;
@@ -138,11 +218,149 @@ namespace settings::pieces {
     return out;
   }
 
-  std::unique_ptr<Flex> titled(std::string title, std::unique_ptr<Node> control, float scale) {
-    auto out = piece(scale);
-    out->addChild(name(std::move(title), FontWeight::SemiBold, scale));
-    out->addChild(std::move(control));
-    return out;
+  std::unique_ptr<Flex> figure(std::string value, std::string caption, float scale) {
+    auto column = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP2 * scale, .flexGrow = 1.0F});
+    column->addChild(
+        ui::label({
+            .text = std::move(value),
+            .fontSize = Style::fontSizeBody * scale,
+            .fontWeight = FontWeight::SemiBold,
+            .color = colorSpecFromRole(ColorRole::Label1),
+            .maxLines = 1,
+        })
+    );
+    column->addChild(
+        ui::label({
+            .text = std::move(caption),
+            .fontSize = Style::fontSizeCaption * scale,
+            .color = colorSpecFromRole(ColorRole::Label2),
+            .maxLines = 1,
+        })
+    );
+    return column;
+  }
+
+  std::unique_ptr<Flex>
+  app(std::unique_ptr<Node> icon, std::string label, std::unique_ptr<Node> action, std::unique_ptr<Node> control,
+      float scale) {
+    auto piece = plate(FlexDirection::Vertical, scale);
+    piece->setAlign(FlexAlign::Stretch);
+    piece->setGap(Tokens::spaceP4 * scale);
+    piece->setPadding(Tokens::spaceP12 * scale, Tokens::spaceP16 * scale);
+    // As high as a small button, so the names of tiles with and without one stand in line.
+    auto top = ui::row(
+        {.align = FlexAlign::Center,
+         .gap = Tokens::spaceP8 * scale,
+         .minHeight = Tokens::sizeControlS * scale,
+         .fillWidth = true}
+    );
+    top->addChild(std::move(icon));
+    auto title = name(std::move(label), FontWeight::SemiBold, scale);
+    title->setFlexGrow(1.0F);
+    top->addChild(std::move(title));
+    if (action != nullptr) {
+      top->addChild(std::move(action));
+    }
+    piece->addChild(std::move(top));
+    if (control != nullptr) {
+      piece->addChild(std::move(control));
+    }
+    return piece;
+  }
+
+  std::unique_ptr<Node> listRow(ListRow row, float scale) {
+    const bool chosen = row.chosen;
+    const bool pressable = static_cast<bool>(row.press);
+    return ui::button({
+        .contentAlign = ButtonContentAlign::Start,
+        .variant = ButtonVariant::Ghost,
+        .customPalette = chosen
+            ? selectedRowPalette(selectionStyle().highlightFill, colorSpecFromRole(ColorRole::Label1))
+            : rovingRowPalette(),
+        .minHeight = Tokens::sizeRow * scale,
+        .paddingV = 0.0F,
+        .paddingH = Tokens::spaceP12 * scale,
+        .gap = Tokens::spaceP8 * scale,
+        .radius = Style::scaledRadius(Tokens::radiusR8, scale),
+        .onClick = std::move(row.press),
+        .configure = [&](Button& button) {
+          button.setTabStop(pressable);
+          button.setAccessible(
+              {.role = AccessibleRole::RadioButton, .name = row.label, .checked = chosen, .actionName = "press"}
+          );
+          const ColorRole mark = chosen ? ColorRole::AccentText : ColorRole::Label2;
+          if (!row.glyph.empty()) {
+            button.addChild(
+                ui::glyph({
+                    .glyph = std::string(row.glyph),
+                    .glyphSize = Tokens::sizeSymbol * scale,
+                    .color = colorSpecFromRole(mark),
+                })
+            );
+          }
+          auto label = name(std::move(row.label), FontWeight::Medium, scale);
+          label->setFlexGrow(1.0F);
+          button.addChild(std::move(label));
+          if (!row.detail.empty()) {
+            button.addChild(amountWord(std::move(row.detail), scale));
+          }
+          if (chosen) {
+            button.addChild(
+                ui::glyph({
+                    .glyph = "check",
+                    .glyphSize = Tokens::sizeSymbol * scale,
+                    .color = colorSpecFromRole(mark),
+                })
+            );
+          }
+        },
+    });
+  }
+
+  std::unique_ptr<Flex> listed(std::string title, std::vector<ListRow> rows, std::unique_ptr<Node> foot, float scale) {
+    auto piece = plate(FlexDirection::Vertical, scale);
+    piece->setAlign(FlexAlign::Stretch);
+    piece->setGap(Tokens::spaceP8 * scale);
+    piece->setPadding(
+        Tokens::spaceP16 * scale, Tokens::spaceP4 * scale, Tokens::spaceP12 * scale, Tokens::spaceP4 * scale
+    );
+    const auto inset = [&](std::unique_ptr<Node> node) {
+      auto line = ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP12 * scale, .fillWidth = true});
+      node->setFlexGrow(1.0F);
+      line->addChild(std::move(node));
+      return line;
+    };
+    piece->addChild(inset(name(std::move(title), FontWeight::SemiBold, scale)));
+    auto list = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * scale, .flexGrow = 1.0F});
+    for (ListRow& row : rows) {
+      list->addChild(listRow(std::move(row), scale));
+    }
+    piece->addChild(std::move(list));
+    if (foot != nullptr) {
+      piece->addChild(inset(std::move(foot)));
+    }
+    return piece;
+  }
+
+  std::unique_ptr<Flex>
+  titled(std::string title, std::unique_ptr<Node> control, float scale, Room room, std::unique_ptr<Node> trailing) {
+    const bool tight = room == Room::Tight;
+    auto piece = plate(FlexDirection::Vertical, scale);
+    piece->setAlign(FlexAlign::Stretch);
+    piece->setGap((tight ? Tokens::spaceP4 : Tokens::spaceP12) * scale);
+    piece->setPadding((tight ? Tokens::spaceP12 : Tokens::spaceP16) * scale, Tokens::spaceP16 * scale);
+    if (trailing != nullptr) {
+      auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
+      auto label = name(std::move(title), FontWeight::SemiBold, scale);
+      label->setFlexGrow(1.0F);
+      line->addChild(std::move(label));
+      line->addChild(std::move(trailing));
+      piece->addChild(std::move(line));
+    } else {
+      piece->addChild(name(std::move(title), FontWeight::SemiBold, scale));
+    }
+    piece->addChild(std::move(control));
+    return piece;
   }
 
   std::unique_ptr<Flex> line(std::string_view glyph, std::string title, std::unique_ptr<Node> control, float scale) {
@@ -160,28 +378,41 @@ namespace settings::pieces {
           })
       );
     }
-    auto label = name(std::move(title), FontWeight::Medium, scale);
-    label->setFlexGrow(1.0F);
-    piece->addChild(std::move(label));
+    if (!title.empty()) {
+      auto label = name(std::move(title), FontWeight::Medium, scale);
+      label->setFlexGrow(1.0F);
+      piece->addChild(std::move(label));
+    } else if (control != nullptr) {
+      control->setFlexGrow(1.0F);
+    }
     if (control != nullptr) {
       piece->addChild(std::move(control));
     }
     return piece;
   }
 
-  std::unique_ptr<Flex>
-  pictures(std::vector<PictureChoice> choices, float scale, std::function<void(std::string value)> choose) {
+  std::unique_ptr<Flex> pictures(
+      std::vector<PictureChoice> choices, float scale, std::function<void(std::string value)> choose, float width
+  ) {
     const float ring = (Style::focusRingWidth + Style::focusRingGap) * scale;
     const float radius = Style::scaledRadius(Tokens::radiusR8, scale);
-    // Three stand closer together than four, so both rows keep the same rhythm.
-    auto row = ui::row({
-        .align = FlexAlign::Start,
-        .justify = FlexJustify::SpaceBetween,
-        .paddingH = choices.size() < 4 ? Tokens::spaceP20 * scale : 0.0F,
-        .fillWidth = true,
-    });
+    auto row = std::make_unique<PictureRow>(width * scale, ring);
+    row->setDirection(FlexDirection::Horizontal);
+    row->setAlign(FlexAlign::Start);
+    row->setJustify(FlexJustify::SpaceBetween);
+    row->setGap(Tokens::spaceP4 * scale);
+    row->setFillWidth(true);
+    // Three stand closer together than four, and two closer still, so all rows keep the same rhythm.
+    if (choices.size() == 2) {
+      row->setJustify(FlexJustify::Center);
+      row->setGap(Tokens::spaceP48 * scale);
+    } else if (choices.size() < 4) {
+      row->setPadding(0.0F, (width > kChoiceWidth ? Tokens::spaceP8 : Tokens::spaceP20) * scale);
+    }
     for (auto& choice : choices) {
+      Button* pressed = nullptr;
       auto tile = ui::button({
+          .out = &pressed,
           .variant = ButtonVariant::Ghost,
           .customPalette = selectedRowPalette(clearColorSpec(), clearColorSpec()),
           .padding = ring,
@@ -198,7 +429,6 @@ namespace settings::pieces {
                 button.setCheckBadge(
                     choice.selected, scale, radius + ring, /*badge=*/false, colorSpecFromRole(ColorRole::Accent)
                 );
-                button.addChild(choice.draw(kChoiceWidth * scale));
               },
       });
       auto cell = ui::column({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * scale});
@@ -211,7 +441,37 @@ namespace settings::pieces {
               .color = colorSpecFromRole(choice.selected ? ColorRole::Label1 : ColorRole::Label2),
           })
       );
-      row->addChild(std::move(cell));
+      row->addPicture(std::move(cell), *pressed, std::move(choice.draw));
+    }
+    return row;
+  }
+
+  std::unique_ptr<Flex> chips(std::vector<Chip> chips, float scale) {
+    auto row = ui::row({.align = FlexAlign::Center, .wrap = true, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
+    for (Chip& chip : chips) {
+      row->addChild(
+          ui::button({
+              .text = chip.label,
+              .fontSize = Style::fontSizeBody * scale,
+              .variant = ButtonVariant::Ghost,
+              .customPalette = chip.on
+                  ? selectedRowPalette(selectionStyle().highlightFill, colorSpecFromRole(ColorRole::AccentText))
+                  : selectedRowPalette(colorSpecFromRole(ColorRole::Fill1), colorSpecFromRole(ColorRole::Label2)),
+              .minHeight = Tokens::sizeControlS * scale,
+              .paddingV = 0.0F,
+              .paddingH = Tokens::spaceP12 * scale,
+              .radius = Style::scaledRadius(Tokens::radiusR8, scale),
+              .onClick = std::move(chip.press),
+              .configure = [&](Button& button) {
+                button.setAccessible({
+                    .role = AccessibleRole::CheckBox,
+                    .name = chip.label,
+                    .checked = chip.on,
+                    .actionName = "press",
+                });
+              },
+          })
+      );
     }
     return row;
   }
@@ -247,6 +507,7 @@ namespace settings::pieces {
             .maxValue = amount.max,
             .step = amount.step,
             .value = amount.value,
+            .enabled = amount.enabled,
             .trackHeight = Style::sliderTrackHeight * scale,
             .thumbSize = Style::sliderThumbSize * scale,
             .controlHeight = Tokens::componentRangeHit * scale,
@@ -256,7 +517,17 @@ namespace settings::pieces {
         })
     );
     slider->accessibleState().name = std::move(amount.name);
-    slider->setOnDragEnd([slider, commit = std::move(amount.commit)] { commit(slider->value()); });
+    if (amount.out != nullptr) {
+      *amount.out = slider;
+    }
+    slider->setOnDragEnd([slider, rest = std::move(amount.rest), commit = std::move(amount.commit)] {
+      if (rest) {
+        slider->setValue(rest(slider->value()));
+      }
+      if (commit) {
+        commit(slider->value());
+      }
+    });
     if (amount.high != nullptr) {
       row->addChild(end(std::move(amount.high), FlexJustify::End));
     }

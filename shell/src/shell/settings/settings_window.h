@@ -1,35 +1,40 @@
 #pragma once
 
+#include "compositors/mirror_control.h"
+#include "compositors/output_management.h"
+#include "compositors/settings_control.h"
 #include "core/files/file_watcher.h"
+#include "core/latest_request.h"
 #include "core/timer_manager.h"
-#include "dbus/sensor/ambient_light_service.h"
 #include "dbus/locale/locale_service.h"
+#include "dbus/sensor/ambient_light_service.h"
 #include "dbus/timedate/timedate_service.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "scripting/plugin_file_cache.h"
 #include "scripting/plugin_manager.h"
-#include "shell/settings/speaker_sound.h"
+#include "shell/network/enterprise_sign_in.h"
 #include "shell/settings/biometric_enroll_sheet.h"
 #include "shell/settings/config_export_dialog_modal.h"
+#include "shell/settings/settings_color_profiles.h"
+#include "shell/settings/settings_content_about.h"
+#include "shell/settings/settings_content_privacy.h"
 #include "shell/settings/settings_content_problems.h"
 #include "shell/settings/settings_content_shortcuts.h"
-#include "shell/settings/settings_content_privacy.h"
 #include "shell/settings/settings_content_users.h"
-#include "shell/network/enterprise_sign_in.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_modal_host.h"
 #include "shell/settings/settings_page_columns.h"
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/settings_selection_style.h"
-#include "shell/settings/settings_content_about.h"
-#include "system/app_permissions.h"
 #include "shell/settings/settings_sheet_modal.h"
+#include "shell/settings/speaker_sound.h"
 #include "shell/settings/widget_add_popup.h"
 #include "shell/settings/wifi_join_form.h"
 #include "shell/wallpaper/panel/wallpaper_scanner.h"
 #include "shell/wallpaper/wallpaper_selection.h"
+#include "system/app_permissions.h"
 #include "system/xkb_layout_catalog.h"
 #include "ui/controls/context_menu_popup.h"
 #include "ui/controls/roving_list_nav.h"
@@ -37,17 +42,13 @@
 #include "ui/controls/select_dropdown_popup.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "ui/dialogs/search_picker_popup.h"
-#include "compositors/mirror_control.h"
-#include "compositors/output_management.h"
-#include "compositors/settings_control.h"
 #include "wayland/toplevel_surface.h"
-#include "core/latest_request.h"
 
 #include <cstdint>
 #include <functional>
-#include <sdbus-c++/IProxy.h>
 #include <memory>
 #include <optional>
+#include <sdbus-c++/IProxy.h>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -62,6 +63,7 @@ class Box;
 class BluetoothService;
 class PrintersModel;
 class MprisService;
+class BrightnessService;
 class PipeWireService;
 class Slider;
 class INetworkService;
@@ -109,6 +111,7 @@ namespace settings {
   class VpnPage;
   class SettingsDialogPresenter;
   struct SettingsContentContext;
+  struct SettingsBarManagementContext;
   struct SettingsPage;
   struct SettingsPart;
 } // namespace settings
@@ -202,8 +205,14 @@ public:
   void onHomeValuesChanged();
   // Rebuilds an open Wi-Fi, Bluetooth or Network page; skipped while a password field is open.
   void onConnectivityChanged();
+  void setBrightnessProvider(std::function<BrightnessService*()> brightness) {
+    m_brightnessProvider = std::move(brightness);
+  }
   void setAudioProvider(std::function<PipeWireService*()> audio) { m_audioProvider = std::move(audio); }
   void setMprisProvider(std::function<MprisService*()> mpris) { m_mprisProvider = std::move(mpris); }
+  void setLinkProvider(std::function<const LinkService*()> link) { m_linkProvider = std::move(link); }
+  // Rebuilds an open Phone and printers page.
+  void onPhonesChanged();
   void setPowerProfilesProvider(std::function<PowerProfilesService*()> profiles) {
     m_powerProfilesProvider = std::move(profiles);
   }
@@ -232,6 +241,7 @@ public:
   void onPowerChanged();
   // Rebuilds an open Sound page when devices, defaults or mute change; volume steps do not rebuild.
   void onAudioChanged();
+  void onBrightnessChanged();
   void setFileWatcher(FileWatcher* watcher) { m_fileWatcher = watcher; }
   // Source for the bar widget gesture action picker.
   void setIpcService(IpcService* service) { m_ipcService = service; }
@@ -302,8 +312,25 @@ private:
   [[nodiscard]] bool sidebarShown() const;
   [[nodiscard]] std::string pageBadge(const settings::SettingsPage& page) const;
   void scrollSidebarTo(const Node* node);
+  // The switch of a page that is one thing, which stands beside its name.
+  struct PageSwitch {
+    std::string name;
+    bool on = false;
+    std::function<void(bool)> set;
+  };
+  [[nodiscard]] std::optional<PageSwitch> pageSwitch();
   void addPageTitle(float scale);
+  void addLockContent(const std::function<settings::SettingsContentContext()>& contentContext);
+  void addBarContent(
+      const std::function<settings::SettingsContentContext()>& contentContext,
+      settings::SettingsBarManagementContext management
+  );
   void addDockContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
+  void addAppearanceContent(const std::function<settings::SettingsContentContext()>& contentContext);
+  // The rows of the part being built that show now.
+  [[nodiscard]] std::vector<const settings::SettingEntry*> shownRows() const;
+  // The desktop's wallpaper file for a page's small pictures, empty for a plain color.
+  [[nodiscard]] std::string pictureWallpaper() const;
   // The heading of a part on a page with several.
   void addPartHeading(const settings::SettingsPart& part, float scale);
   // The open page's name, or its detail's.
@@ -357,11 +384,11 @@ private:
   void scheduleDeferredRebuild();
   void markPluginListDirty();
   void refreshPluginListIfNeeded();
-  void addDisplaysContent(float scale);
+  void addDisplaysContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   [[nodiscard]] bool hasPendingDisplayEdits() const;
   void onDisplaysChanged();
   void addInputContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
-  void addShortcutsContent(float scale);
+  void addShortcutsContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   // Binds the compositor's settings manager for as long as Settings is open; a no-op when it is not advertised.
   void ensureCompositorSettings();
   void setCompositorSetting(const std::string& key, const std::string& value);
@@ -369,12 +396,16 @@ private:
   void setCompositorSettings(const std::vector<std::pair<std::string, std::string>>& writes);
   void addDateTimeContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void onDateTimeChanged();
-  void addLanguageContent(float scale);
+  void addLanguageContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void onLanguageChanged();
   void addDefaultAppsContent(float scale);
   void addDevicesContent(float scale);
+  void addNotificationsContent(const std::function<settings::SettingsContentContext()>& contentContext);
+  void addScreenshotContent(const std::function<settings::SettingsContentContext()>& contentContext);
+  void addWindowsContent(const std::function<settings::SettingsContentContext()>& contentContext);
+  void addLauncherContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addWallpaperContent(const std::function<settings::SettingsContentContext()>& contentContext);
-  void addProblemsContent(float scale);
+  void addProblemsContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addChangesContent(float scale);
   // Take changes of the journal back; false when one no longer fits, with the reason shown.
   bool undoChange(std::size_t index);
@@ -386,7 +417,7 @@ private:
   void addWifiContent(float scale);
   [[nodiscard]] network_sign_in::EnterpriseSignIn& signInFor(INetworkService* network);
   void closeSignIn();
-  void addBluetoothContent(float scale);
+  void addBluetoothContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addNetworkContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   [[nodiscard]] settings::VpnPage& vpnPage();
   void attachDropTarget();
@@ -394,13 +425,13 @@ private:
   void setVpnDropping(bool dropping);
   void addPrintersContent(float scale);
   void openPrinterAddressSheet();
-  void addSoundContent(float scale);
+  void addSoundContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void runSpeaker(std::vector<std::string> args, settings::SpeakerEvent start);
   void startSpeakerCommand(std::vector<std::string> args);
   void onSpeakerCommandDone(bool status, bool import, bool ok, std::optional<settings::SpeakerStatus> parsed,
                             const std::string& err);
-  void addUsersContent(float scale);
-  void addPrivacyContent(float scale);
+  void addUsersContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
+  void addPrivacyContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   // Asks polkit (org.andromeda.biometrics.manage) before a fingerprint change; `then` runs only when allowed.
   // With `enrollTicket` (from m_enrollAuth) the answer, allowed or denied, is dropped once the ticket is stale.
   void authorizeBiometrics(
@@ -408,11 +439,11 @@ private:
   );
   // The enrollment sheet over the Face Unlock or Fingerprint page; start the enrollment only when it opened.
   bool openEnrollSheet(bool face, float scale);
-  void addPowerContent(float scale);
+  void addPowerContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addWorkspacesContent(float scale);
   void addAboutContent(float scale);
   void addAutomationContent(float scale);
-  void addServicesContent(float scale);
+  void addServicesContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void openHookRuleEditor(std::optional<std::size_t> hookIndex, std::optional<std::size_t> commandIndex);
   void openDetail(std::string detail);
   void leaveDetail();
@@ -420,6 +451,7 @@ private:
   void clearNewUser();
   void pushNavEntry(NavEntry entry);
   void editDisplay(OutputHeadConfig config);
+  void addColorProfile(std::string target);
   void applyDisplays(std::vector<OutputHeadConfig> config, bool confirm);
   void finishDisplayConfirm(bool keep);
   // A confirmation outlives the window only until it and its revert are over; then the Displays binding goes.
@@ -612,6 +644,8 @@ private:
   // Exists only while the Displays section is showing.
   std::unique_ptr<OutputManagement> m_outputManagement;
   std::unique_ptr<MirrorControl> m_mirrorControl;
+  // Read when the page opens and after adding one.
+  std::vector<settings::ColorProfileFile> m_colorProfiles;
   std::vector<OutputHeadConfig> m_displayEdits;
   // The server state m_displayEdits was last reconciled with.
   std::vector<OutputHeadConfig> m_displayBaseline;
@@ -626,7 +660,8 @@ private:
   // Shown in the action bar after a revert, until the next edit.
   std::string m_displayNote;
   std::string m_selectedDisplay;
-  bool m_displayAdvancedOpen = false;
+  // The Displays page's brightness slider, while the page is built.
+  Slider* m_displayBrightness = nullptr;
   // Exists while the window is open, on compositors that advertise dsk_settings_manager_v1.
   std::unique_ptr<SettingsControl> m_compositorSettings;
   std::string m_shownCompositorFailure;
@@ -681,7 +716,9 @@ private:
   std::unique_ptr<settings::VpnPage> m_vpnPage;
   bool m_vpnDropping = false; // A file is dragged over a page that takes it.
   std::function<PipeWireService*()> m_audioProvider;
+  std::function<BrightnessService*()> m_brightnessProvider;
   std::function<MprisService*()> m_mprisProvider;
+  std::function<const LinkService*()> m_linkProvider;
   std::function<PowerProfilesService*()> m_powerProfilesProvider;
   std::function<PowerConfigService*()> m_powerConfigProvider;
   IdleInhibitor* m_idleInhibitor = nullptr;
@@ -698,7 +735,6 @@ private:
   settings::SpeakerPhase m_speakerPhase = settings::SpeakerPhase::Unloaded;
   std::optional<settings::SpeakerStatus> m_speakerStatus;
   std::string m_speakerError;
-  bool m_speakerFineTuneOpen = false;
   // The last apply asked for while a command ran; it runs once the status is read.
   std::optional<std::vector<std::string>> m_speakerQueuedApply;
   Slider* m_soundOutputSlider = nullptr;

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Settings › Software Update against mock Update1 + UpdateHelper1 (tests/e2e/mock_update.py) and the stand-in for the
-# store's service (store_stub.py): the news-gated page, a click on "I Have Read This" (helper then session MarkNewsRead),
+# store's service (store_stub.py): the news-gated page, a click on "I have read this" (helper then session MarkNewsRead),
 # a click on Update Now (Upgrade false, progress, Finished, re-check; the app that wants more access waits for a click on
-# Allow and Update), and an upgrade another client starts (running, restart needed). Light/dark screenshots in $OUT.
+# Allow and update), and an upgrade another client starts (running, restart needed). Light/dark screenshots in $OUT.
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/settings-update}
 source "$(dirname "$0")/lib.sh"
@@ -36,13 +36,13 @@ BEFORE_NOCTALIA='
     grim "$OUT/update-news-$mode.png"
   done
   # Positions on the 1280x720 headless output (screenshots in $OUT show them).
-  "$POINTER" 1280 720 move 1106 304 click 272 > /dev/null    # I Have Read This
+  "$POINTER" 1280 720 move 1106 304 click 272 > /dev/null    # I have read this
   wait_calls HelperMarkNewsRead 1
   wait_calls "^MarkNewsRead" 1
   wait_calls GetAll 2
   sleep 0.5
   grim "$OUT/update-available-dark.png"
-  "$POINTER" 1280 720 move 1120 236 click 272 > /dev/null    # Update Now
+  "$POINTER" 1280 720 move 1120 236 click 272 > /dev/null    # Update now
   wait_calls "^Upgrade False" 1
   called() { grep -qx "$1" "$STUB/calls" 2> /dev/null; }
   WAIT_S=5
@@ -55,8 +55,8 @@ BEFORE_NOCTALIA='
   sleep 1.6  # real time: the mock answers a check after 1 s
   grim "$OUT/update-asks-dark.png"
   if called "Update org.inkscape.Inkscape.*"; then echo "FAIL: an app that wants more access was updated unasked"; exit 1; fi
-  "$POINTER" 1280 720 move 981 300 click 272 > /dev/null    # Allow and Update
-  wait_for "Allow and Update did not update the app" called "Update org.inkscape.Inkscape files:host"
+  "$POINTER" 1280 720 move 1103 349 click 272 > /dev/null    # Allow and update
+  wait_for "Allow and update did not update the app" called "Update org.inkscape.Inkscape files:host"
   sleep 2
   grim "$OUT/update-allowed-dark.png"
   helper org.andromeda.UpdateHelper1 /org/andromeda/UpdateHelper1 dsk.test.Update.EmitProgress string:install int32:40 string:mesa

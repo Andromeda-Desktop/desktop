@@ -5,5 +5,11 @@ void SettingsWindow::addDevicesContent(float scale) {
   if (m_buildPart != "devices") {
     return;
   }
-  settings::addSettingsDevices(*m_contentContainer, scale);
+  settings::addSettingsDevices(*m_contentContainer, m_linkProvider ? m_linkProvider() : nullptr, scale);
+}
+
+void SettingsWindow::onPhonesChanged() {
+  if (isOpen() && pageHasPart("devices") && m_searchQuery.empty()) {
+    requestContentRebuild();
+  }
 }

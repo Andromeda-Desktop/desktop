@@ -1,15 +1,22 @@
+#include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "dbus/logind/power_config_service.h"
 #include "i18n/i18n.h"
 #include "idle/idle_inhibitor.h"
-#include "ui/controls/label.h"
 #include "shell/settings/settings_content_displays.h"
+#include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_window.h"
-#include "compositors/shell_wayland_connection.h"
+#include "system/brightness_service.h"
+#include "ui/controls/label.h"
+#include "ui/controls/slider.h"
+#include "ui/dialogs/file_dialog.h"
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
+#include <optional>
+#include <string_view>
 
 namespace {
 
@@ -46,11 +53,14 @@ bool SettingsWindow::hasPendingDisplayEdits() const {
       && m_displayEdits != currentDisplayConfigs(*m_outputManagement);
 }
 
-void SettingsWindow::addDisplaysContent(float scale) {
+void SettingsWindow::addDisplaysContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
   if (m_buildPart != "displays") {
     return;
   }
   if (m_outputManagement == nullptr && m_wayland != nullptr) {
+    m_colorProfiles = settings::installedColorProfiles();
     const auto [name, version] = m_wayland->outputManagerGlobal();
     m_outputManagement =
         std::make_unique<OutputManagement>(m_wayland->registry(), name, version, [this]() { onDisplaysChanged(); });
@@ -64,6 +74,8 @@ void SettingsWindow::addDisplaysContent(float scale) {
 
   const bool dirty = hasPendingDisplayEdits();
   const PowerConfigService* powerConfig = m_powerConfigProvider ? m_powerConfigProvider() : nullptr;
+  BrightnessService* brightness = m_brightnessProvider ? m_brightnessProvider() : nullptr;
+  settings::SettingsControlFactory factory(contentContext());
   settings::addSettingsDisplays(
       *m_contentContainer,
       settings::SettingsDisplaysContext{
@@ -77,17 +89,12 @@ void SettingsWindow::addDisplaysContent(float scale) {
           .error = m_displayError,
           .note = m_displayNote,
           .footer = m_pageFooter,
-          .advancedOpen = m_displayAdvancedOpen,
-          .setAdvancedOpen =
-              [this](bool open) {
-                m_displayAdvancedOpen = open;
+          .selected = m_selectedDisplay,
+          .select =
+              [this](std::string name) {
+                m_selectedDisplay = std::move(name);
                 requestContentRebuild();
               },
-          .selected = m_selectedDisplay,
-          .select = [this](std::string name) {
-            m_selectedDisplay = std::move(name);
-            requestContentRebuild();
-          },
           .edit = [this](OutputHeadConfig config) { editDisplay(std::move(config)); },
           .apply = [this]() { applyDisplays(m_displayEdits, /*confirm=*/true); },
           .discard =
@@ -122,12 +129,78 @@ void SettingsWindow::addDisplaysContent(float scale) {
                 }
                 requestContentRebuild();
               },
-          .lidIgnoredByPolicy = powerConfig != nullptr && powerConfig->state().lidBattery == "ignore"
+          .lidIgnoredByPolicy = powerConfig != nullptr
+              && powerConfig->state().lidBattery == "ignore"
               && (powerConfig->state().lidPower.empty() ? powerConfig->state().lidBattery
                                                         : powerConfig->state().lidPower)
                   == "ignore",
+          .rows = shownRows(),
+          .factory = &factory,
+          .renderer = &m_surface->renderTarget().renderer(),
+          .wallpaper = pictureWallpaper(),
+          .brightness = brightness,
+          .setBrightness =
+              [brightness](const std::string& id, double value) {
+                if (brightness != nullptr) {
+                  brightness->setBrightness(id, static_cast<float>(value));
+                }
+              },
+          .colorProfiles = m_colorProfiles,
+          .addColorProfile = [this](std::string target) { addColorProfile(std::move(target)); },
+          .brightnessSlider = &m_displayBrightness,
       }
   );
+}
+
+void SettingsWindow::addColorProfile(std::string target) {
+  FileDialogOptions options;
+  options.title = i18n::tr("settings.displays.color-add-title");
+  options.extensions = {".icc", ".icm"};
+  const auto tell = [this](std::string_view key) {
+    m_displayError = i18n::tr(key);
+    requestContentRebuild();
+  };
+  const bool opened = FileDialog::open(
+      std::move(options), [this, tell, target = std::move(target)](std::optional<std::filesystem::path> file) {
+        if (!file) {
+          // The list still shows "Add a file" as picked.
+          requestContentRebuild();
+          return;
+        }
+        const auto added = settings::addColorProfile(*file, settings::ownColorProfiles());
+        if (!added) {
+          tell(
+              added.error() == settings::ColorProfileProblem::NotAProfile ? "settings.displays.color-not-a-profile"
+                                                                          : "settings.displays.color-not-saved"
+          );
+          return;
+        }
+        m_displayError.clear();
+        m_colorProfiles = settings::installedColorProfiles();
+        if (m_mirrorControl != nullptr) {
+          m_mirrorControl->setProperty(target, "color_profile", added->string());
+        }
+        requestContentRebuild();
+      }
+  );
+  if (!opened) {
+    tell("settings.displays.color-not-opened");
+  }
+}
+
+void SettingsWindow::onBrightnessChanged() {
+  if (!isOpen() || m_displayBrightness == nullptr || m_outputManagement == nullptr || m_displayBrightness->dragging()) {
+    return;
+  }
+  const BrightnessService* brightness = m_brightnessProvider ? m_brightnessProvider() : nullptr;
+  const auto& heads = m_outputManagement->heads();
+  const auto selected = std::ranges::find(heads, m_selectedDisplay, &OutputHead::name);
+  const auto head = selected != heads.end() ? selected : heads.begin();
+  const BrightnessDisplay* display =
+      brightness != nullptr && head != heads.end() ? brightness->findDisplay(head->name) : nullptr;
+  if (display != nullptr) {
+    m_displayBrightness->setValue(display->brightness);
+  }
 }
 
 void SettingsWindow::onDisplaysChanged() {

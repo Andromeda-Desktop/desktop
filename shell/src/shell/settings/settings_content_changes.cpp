@@ -72,6 +72,20 @@ namespace settings {
         {"input.touchpad.tap_button_map", "mouse", "settings.input.touchpad.tap-map"},
     });
 
+    // What those rows call the values they write.
+    constexpr auto kInputValues = std::to_array<std::pair<std::string_view, std::string_view>>({
+        {"flat", "settings.input.accel.flat"},
+        {"adaptive", "settings.input.accel.adaptive"},
+        {"button_areas", "settings.input.touchpad.click-method.button-areas"},
+        {"clickfinger", "settings.input.touchpad.click-method.clickfinger"},
+        {"left_right_middle", "settings.input.touchpad.tap-map.lrm"},
+        {"left_middle_right", "settings.input.touchpad.tap-map.lmr"},
+        {"timeout", "settings.input.touchpad.drag-lock.timeout"},
+        {"sticky", "settings.input.touchpad.drag-lock.sticky"},
+        {"global", "settings.input.keyboard.track-layout.global"},
+        {"window", "settings.input.keyboard.track-layout.window"},
+    });
+
     // A change's path as a registry row writes it.
     std::vector<std::string> rowPath(const std::vector<std::string>& path) {
       return path.size() == 2 && path[0] == ConfigService::kCompositorRoot ? compositorSettingPath(path[1]) : path;
@@ -156,6 +170,10 @@ namespace settings {
         return onOff(*flag);
       }
       if (text) {
+        if (const auto* named = std::ranges::find(kInputValues, *text, &decltype(kInputValues)::value_type::first);
+            entry == nullptr && named != kInputValues.end()) {
+          return i18n::tr(named->second);
+        }
         const std::string shortText = StringUtils::truncateUtf8CodePoints(*text, kMaxValueLength);
         return shortText.size() < text->size() ? shortText + "…" : shortText;
       }

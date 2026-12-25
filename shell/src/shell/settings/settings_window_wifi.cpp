@@ -1,4 +1,5 @@
 #include "clipboard/clipboard_service.h"
+#include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/process/process.h"
 #include "core/shared_worker.h"
@@ -8,6 +9,7 @@
 #include "i18n/i18n.h"
 #include "net/url_open.h"
 #include "pipewire/pipewire_service.h"
+#include "shell/profile/avatar_path.h"
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_content_about.h"
 #include "shell/settings/settings_content_bluetooth.h"
@@ -16,6 +18,7 @@
 #include "shell/settings/settings_content_users.h"
 #include "shell/settings/settings_content_wifi.h"
 #include "shell/settings/settings_content_workspaces.h"
+#include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/vpn_page.h"
@@ -151,13 +154,18 @@ void SettingsWindow::onConnectivityChanged() {
   }
 }
 
-void SettingsWindow::addBluetoothContent(float scale) {
+void SettingsWindow::addBluetoothContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
   if (m_buildPart != "bluetooth") {
     return;
   }
+  settings::SettingsControlFactory factory(contentContext());
   settings::addSettingsBluetooth(
       *m_contentContainer,
       settings::SettingsBluetoothContext{
+          .rows = shownRows(),
+          .factory = &factory,
           .scale = scale,
           .bluetooth = m_bluetoothProvider ? m_bluetoothProvider() : nullptr,
           .detail = m_detail,
@@ -167,7 +175,9 @@ void SettingsWindow::addBluetoothContent(float scale) {
   );
 }
 
-void SettingsWindow::addSoundContent(float scale) {
+void SettingsWindow::addSoundContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
   if (m_buildPart != "sound") {
     return;
   }
@@ -177,6 +187,7 @@ void SettingsWindow::addSoundContent(float scale) {
   PipeWireService* audio = m_audioProvider ? m_audioProvider() : nullptr;
   m_soundSignature = settings::soundDeviceSignature(audio);
   m_soundProgramSliders.clear();
+  settings::SettingsControlFactory factory(contentContext());
   settings::addSettingsSound(
       *m_contentContainer,
       settings::SettingsSoundContext{
@@ -188,18 +199,15 @@ void SettingsWindow::addSoundContent(float scale) {
           .speakerPhase = m_speakerPhase,
           .speakerStatus = m_speakerStatus ? &*m_speakerStatus : nullptr,
           .speakerError = m_speakerError,
-          .speakerFineTuneOpen = m_speakerFineTuneOpen,
           .runSpeaker =
               [this](std::vector<std::string> args) {
                 const auto event =
                     args.front() == "import-windows" ? settings::SpeakerEvent::Import : settings::SpeakerEvent::Apply;
                 runSpeaker(std::move(args), event);
               },
-          .toggleSpeakerFineTune =
-              [this] {
-                m_speakerFineTuneOpen = !m_speakerFineTuneOpen;
-                requestContentRebuild();
-              },
+          .rows = shownRows(),
+          .factory = &factory,
+          .appIcon = [this](const DesktopEntry& entry, float size) { return appIcon(entry, size); },
       }
   );
 }
@@ -320,7 +328,9 @@ void SettingsWindow::onAudioChanged() {
   }
 }
 
-void SettingsWindow::addUsersContent(float scale) {
+void SettingsWindow::addUsersContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
   if (m_buildPart != "users" || (!m_detail.empty() && !m_detail.starts_with("user"))) {
     return;
   }
@@ -343,10 +353,15 @@ void SettingsWindow::addUsersContent(float scale) {
   for (auto& dm : display_manager::installed()) {
     loginScreens.emplace_back(std::move(dm.unit), std::move(dm.name));
   }
+  settings::SettingsControlFactory factory(contentContext());
   settings::addSettingsUsers(
       *m_contentContainer,
       settings::SettingsUsersContext{
           .scale = scale,
+          .rows = shownRows(),
+          .factory = &factory,
+          .renderer = &m_surface->renderTarget().renderer(),
+          .avatar = m_config != nullptr ? shell::avatarDisplayPath(m_accounts, m_config->config()) : std::string{},
           .detail = m_detail,
           .draft = m_accounts != nullptr ? &m_newUser : nullptr,
           // A create in flight keeps its draft: the reply writes to it, and a second create must wait.
@@ -373,43 +388,49 @@ void SettingsWindow::addUsersContent(float scale) {
                 );
               },
           .deleteUser = deleteUser,
-          .openDetail = [this](std::string detail) {
-            if (!m_newUser.busy) {
-              clearNewUser();
-            }
-            if (!m_userDeleteBusy) {
-              m_userDeleteError.clear();
-            }
-            openDetail(std::move(detail));
-          },
+          .openDetail =
+              [this](std::string detail) {
+                if (!m_newUser.busy) {
+                  clearNewUser();
+                }
+                if (!m_userDeleteBusy) {
+                  m_userDeleteError.clear();
+                }
+                openDetail(std::move(detail));
+              },
           .create = [this] { createNewUser(); },
-          .back = [this] {
-            if (!m_newUser.busy) {
-              clearNewUser();
-            }
-            leaveDetail();
-          },
+          .back =
+              [this] {
+                if (!m_newUser.busy) {
+                  clearNewUser();
+                }
+                leaveDetail();
+              },
           .rebuild = [this] { requestContentRebuild(); },
           .loginScreens = loginScreens,
           .activeLoginScreen = display_manager::activeUnit(),
           .loginScreenStatus = m_loginScreenStatus,
           .loginScreenError = m_loginScreenError,
-          .switchLoginScreen = [this](std::string unit) {
-            m_loginScreenStatus = i18n::tr("settings.users.login-screen-switching");
-            m_loginScreenError = false;
-            requestContentRebuild();
-            display_manager::switchTo(m_systemBus, unit, [this, alive = std::weak_ptr<void>(m_aliveGuard)](bool ok, bool denied, std::string error) {
-              if (alive.expired()) {
-                return;
-              }
-              m_loginScreenError = !ok;
-              m_loginScreenStatus = ok ? i18n::tr("settings.users.login-screen-next-start")
-                                       : (denied ? i18n::tr("settings.users.login-screen-denied") : error);
-              if (isOpen()) {
+          .switchLoginScreen =
+              [this](std::string unit) {
+                m_loginScreenStatus = i18n::tr("settings.users.login-screen-switching");
+                m_loginScreenError = false;
                 requestContentRebuild();
-              }
-            });
-          },
+                display_manager::switchTo(
+                    m_systemBus, unit,
+                    [this, alive = std::weak_ptr<void>(m_aliveGuard)](bool ok, bool denied, std::string error) {
+                      if (alive.expired()) {
+                        return;
+                      }
+                      m_loginScreenError = !ok;
+                      m_loginScreenStatus = ok ? i18n::tr("settings.users.login-screen-next-start")
+                                               : (denied ? i18n::tr("settings.users.login-screen-denied") : error);
+                      if (isOpen()) {
+                        requestContentRebuild();
+                      }
+                    }
+                );
+              },
       }
   );
 }
@@ -462,13 +483,18 @@ void SettingsWindow::leaveDetail() {
   m_navHistory.resize(m_navIndex + 1);
 }
 
-void SettingsWindow::addPowerContent(float scale) {
+void SettingsWindow::addPowerContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
   if (m_buildPart != "power" || (!m_detail.empty() && !m_detail.starts_with("app-rules:"))) {
     return;
   }
+  settings::SettingsControlFactory factory(contentContext());
   settings::addSettingsPower(
       *m_contentContainer,
       settings::SettingsPowerContext{
+          .rows = shownRows(),
+          .factory = &factory,
           .scale = scale,
           .upower = m_upower,
           .profiles = m_powerProfilesProvider ? m_powerProfilesProvider() : nullptr,

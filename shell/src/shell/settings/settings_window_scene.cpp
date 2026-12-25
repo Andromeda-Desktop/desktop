@@ -14,7 +14,9 @@
 #include "core/process/process.h"
 #include "core/scoped_timer.h"
 #include "core/ui_phase.h"
+#include "dbus/bluetooth/bluetooth_service.h"
 #include "dbus/logind/power_config_service.h"
+#include "dbus/network/inetwork_service.h"
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/upower/upower_service.h"
 #include "i18n/i18n.h"
@@ -32,9 +34,16 @@
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_bar_management.h"
 #include "shell/settings/settings_content.h"
+#include "shell/settings/settings_content_appearance.h"
+#include "shell/settings/settings_content_bar.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_content_dock.h"
+#include "shell/settings/settings_content_launcher.h"
+#include "shell/settings/settings_content_lock.h"
+#include "shell/settings/settings_content_notifications.h"
 #include "shell/settings/settings_content_plugins.h"
+#include "shell/settings/settings_content_screenshot.h"
+#include "shell/settings/settings_content_windows.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_sidebar.h"
@@ -620,7 +629,8 @@ namespace {
 } // namespace
 
 void SettingsWindow::applyPendingContentScrollTarget(float margin) {
-  if (!m_scrollToPendingContentTarget) {
+  // Until the compositor's first settings the page is shorter; they build it again, with the target in its place.
+  if (!m_scrollToPendingContentTarget || (m_compositorSettings != nullptr && !m_compositorPagesShown)) {
     return;
   }
 
@@ -978,6 +988,7 @@ bool SettingsWindow::partVisible(const settings::SettingsPart& part) const {
 
 void SettingsWindow::releaseHiddenParts() {
   m_soundOutputSlider = nullptr;
+  m_displayBrightness = nullptr;
   m_soundInputSlider = nullptr;
   if (!pageHasPart("services")) {
     m_servicesRequested = false;
@@ -1036,6 +1047,47 @@ void SettingsWindow::releaseHiddenParts() {
   }
 }
 
+std::optional<SettingsWindow::PageSwitch> SettingsWindow::pageSwitch() {
+  if (m_selectedSection == "wifi") {
+    INetworkService* network = m_networkProvider ? m_networkProvider() : nullptr;
+    if (network == nullptr || !network->available()) {
+      return std::nullopt;
+    }
+    return PageSwitch{
+        .name = i18n::tr("settings.window.on"),
+        .on = network->state().wirelessEnabled,
+        .set = [network](bool on) { network->setWirelessEnabled(on); },
+    };
+  }
+  if (m_selectedSection == "bluetooth") {
+    BluetoothService* bluetooth = m_bluetoothProvider ? m_bluetoothProvider() : nullptr;
+    if (bluetooth == nullptr || !bluetooth->state().adapterPresent) {
+      return std::nullopt;
+    }
+    return PageSwitch{
+        .name = i18n::tr("settings.window.on"),
+        .on = bluetooth->state().powered,
+        .set = [bluetooth](bool on) { bluetooth->setPowered(on); },
+    };
+  }
+  for (const auto& entry : m_settingsRegistry) {
+    const std::string key = settings::settingRowKey(entry);
+    const bool lock = m_selectedSection == "lock-screen" && key == "lockscreen.enabled";
+    if ((lock
+         || (m_selectedSection == "desktop-dock" && key == "dock.enabled")
+         || (m_selectedSection == "bar" && key == "bar.enabled")
+         || (m_selectedSection == "notifications" && key == "notification.enable_daemon"))
+        && settings::settingEntryOnPage(entry, m_selectedSection, m_selectedBarName, m_selectedMonitorOverride)) {
+      return PageSwitch{
+          .name = i18n::tr(lock ? "settings.window.on" : "settings.window.shown"),
+          .on = std::get<settings::ToggleSetting>(entry.control).checked,
+          .set = [this, path = entry.path](bool on) { setSettingOverride(path, on); },
+      };
+    }
+  }
+  return std::nullopt;
+}
+
 void SettingsWindow::addPageTitle(float scale) {
   auto row = ui::row({
       .align = FlexAlign::Center,
@@ -1046,25 +1098,12 @@ void SettingsWindow::addPageTitle(float scale) {
   row->addChild(makeLabel(
       pageTitle(), Tokens::typeTitle1.size * scale, colorSpecFromRole(ColorRole::Label1), FontWeight::SemiBold
   ));
-  // The switch of a page that is one thing stands beside its name.
-  const auto shown = std::ranges::find_if(m_settingsRegistry, [this](const settings::SettingEntry& entry) {
-    return m_selectedSection == "desktop-dock"
-        && settings::settingRowKey(entry) == "dock.enabled"
-        && settings::settingEntryOnPage(entry, m_selectedSection, {}, m_selectedMonitorOverride);
-  });
-  if (shown != m_settingsRegistry.end() && m_detail.empty()) {
+  if (const auto shown = pageSwitch(); shown.has_value() && m_detail.empty()) {
     row->addChild(ui::spacer());
-    row->addChild(makeLabel(
-        i18n::tr("settings.window.shown"), Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label2),
-        FontWeight::Medium
-    ));
     row->addChild(
-        ui::toggle({
-            .checked = std::get<settings::ToggleSetting>(shown->control).checked,
-            .scale = scale,
-            .onChange = [this, path = shown->path](bool on) { setSettingOverride(path, on); },
-        })
+        makeLabel(shown->name, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label2), FontWeight::Medium)
     );
+    row->addChild(ui::toggle({.checked = shown->on, .scale = scale, .onChange = shown->set}));
   }
   m_contentContainer->addChild(std::move(row));
   m_contentContainer->spanLast();
@@ -1098,10 +1137,7 @@ void SettingsWindow::addDockContent(
   settings::SettingsControlFactory factory(contentContext());
   ctx.factory = &factory;
   ctx.renderer = &m_surface->renderTarget().renderer();
-  ctx.wallpaper = m_config->getWallpaperPath({});
-  if (ctx.wallpaper.starts_with("color:")) {
-    ctx.wallpaper.clear();
-  }
+  ctx.wallpaper = pictureWallpaper();
   ctx.appIcon = [this](const DesktopEntry& entry, float size) { return appIcon(entry, size); };
   ctx.screens = settings::dockScreens(cfg.dock, availableOutputs().size());
   ctx.screen = m_selectedMonitorOverride;
@@ -1112,6 +1148,124 @@ void SettingsWindow::addDockContent(
   };
   ctx.addScreen = [this] { openMonitorOverrideCreateDialog(std::nullopt); };
   settings::addSettingsDock(*m_contentContainer, ctx);
+}
+
+void SettingsWindow::addLockContent(const std::function<settings::SettingsContentContext()>& contentContext) {
+  if (m_buildPart != "lock-screen" || m_config == nullptr) {
+    return;
+  }
+  settings::SettingsControlFactory factory(contentContext());
+  settings::SettingsLockContext ctx{
+      .rows = shownRows(),
+      .factory = &factory,
+      .renderer = &m_surface->renderTarget().renderer(),
+      .wallpaper = pictureWallpaper(),
+      .lock = m_config->config().lockscreen,
+  };
+  for (const auto* row : ctx.rows) {
+    if (row->path.empty()) {
+      (row->group == "unlock" ? ctx.manageFaces : ctx.edit) = row;
+    }
+  }
+  settings::addSettingsLock(*m_contentContainer, ctx);
+}
+
+void SettingsWindow::addBarContent(
+    const std::function<settings::SettingsContentContext()>& contentContext,
+    settings::SettingsBarManagementContext management
+) {
+  settings::SettingsControlFactory factory(contentContext());
+  settings::addSettingsBar(
+      *m_contentContainer,
+      settings::SettingsBarContext{
+          .rows = shownRows(),
+          .factory = &factory,
+          .renderer = &m_surface->renderTarget().renderer(),
+          .wallpaper = pictureWallpaper(),
+          .management = std::move(management),
+      }
+  );
+}
+
+void SettingsWindow::addLauncherContent(const std::function<settings::SettingsContentContext()>& contentContext) {
+  if (m_buildPart != "launcher") {
+    return;
+  }
+  settings::SettingsControlFactory factory(contentContext());
+  settings::addSettingsLauncher(
+      *m_contentContainer,
+      settings::SettingsLauncherContext{
+          .rows = shownRows(),
+          .factory = &factory,
+          .renderer = &m_surface->renderTarget().renderer(),
+          .wallpaper = pictureWallpaper(),
+      }
+  );
+}
+
+void SettingsWindow::addWindowsContent(const std::function<settings::SettingsContentContext()>& contentContext) {
+  if (m_buildPart != "windows") {
+    return;
+  }
+  settings::SettingsControlFactory factory(contentContext());
+  settings::addSettingsWindows(
+      *m_contentContainer,
+      settings::SettingsWindowsContext{
+          .rows = shownRows(),
+          .factory = &factory,
+          .renderer = &m_surface->renderTarget().renderer(),
+          .wallpaper = pictureWallpaper(),
+      }
+  );
+}
+
+void SettingsWindow::addNotificationsContent(const std::function<settings::SettingsContentContext()>& contentContext) {
+  if (m_buildPart != "notifications") {
+    return;
+  }
+  settings::SettingsControlFactory factory(contentContext());
+  settings::addSettingsNotifications(
+      *m_contentContainer,
+      settings::SettingsNotificationsContext{.rows = shownRows(), .factory = &factory, .detail = m_detail}
+  );
+}
+
+void SettingsWindow::addScreenshotContent(const std::function<settings::SettingsContentContext()>& contentContext) {
+  if (m_buildPart != "screenshot") {
+    return;
+  }
+  settings::SettingsControlFactory factory(contentContext());
+  settings::addSettingsScreenshot(*m_contentContainer, shownRows(), factory);
+}
+
+std::vector<const settings::SettingEntry*> SettingsWindow::shownRows() const {
+  std::vector<const settings::SettingEntry*> rows;
+  for (const auto& entry : m_settingsRegistry) {
+    if (settings::settingEntryOnPart(entry, m_buildPart, m_selectedBarName, m_selectedMonitorOverride)
+        && (!entry.visibleWhen || (m_config != nullptr && entry.visibleWhen(m_config->config())))) {
+      rows.push_back(&entry);
+    }
+  }
+  return rows;
+}
+
+std::string SettingsWindow::pictureWallpaper() const {
+  std::string path = m_config != nullptr ? m_config->getWallpaperPath({}) : std::string{};
+  return path.starts_with("color:") ? std::string{} : path;
+}
+
+void SettingsWindow::addAppearanceContent(const std::function<settings::SettingsContentContext()>& contentContext) {
+  if (m_buildPart != "appearance" || m_config == nullptr) {
+    return;
+  }
+  settings::SettingsControlFactory factory(contentContext());
+  settings::SettingsAppearanceContext ctx{
+      .rows = shownRows(),
+      .factory = &factory,
+      .renderer = &m_surface->renderTarget().renderer(),
+      .wallpaper = pictureWallpaper()
+  };
+  settings::addSettingsAppearance(*m_contentContainer, ctx);
 }
 
 void SettingsWindow::addPartHeading(const settings::SettingsPart& part, float scale) {
@@ -1138,6 +1292,7 @@ void SettingsWindow::rebuildSettingsContent() {
 
   m_pendingContentScrollTarget = nullptr;
   m_displayConfirmLabel = nullptr;
+  m_displayBrightness = nullptr;
   m_sessionActionSummaryLabels.clear();
   m_sessionActionsEditState.reset();
   while (!m_contentContainer->children().empty()) {
@@ -1210,82 +1365,87 @@ void SettingsWindow::rebuildSettingsContent() {
       addPartHeading(*part, scale);
     }
     if (pageRows) {
-      settings::addSettingsBarManagement(
-          *m_contentContainer,
-          settings::SettingsBarManagementContext{
-              .config = cfg,
-              .configService = m_config,
-              .scale = scale,
-              .searchQuery = m_searchQuery,
-              .part = m_buildPart,
-              .selectedBar = selectedBar,
-              .selectedMonitorOverride = selectedMonitorOverride,
-              .selectedDockMonitorOverride = selectedDockMonitorOverride,
-              .renamingBarName = m_renamingBarName,
-              .renamingMonitorOverrideBarName = m_renamingMonitorOverrideBarName,
-              .renamingMonitorOverrideMatch = m_renamingMonitorOverrideMatch,
-              .renamingDockMonitorOverride = m_renamingDockMonitorOverride,
-              .barNames = settings::barNames(cfg),
-              .creatingBarName = m_creatingBarName,
-              .selectBar = [this](std::string name) { navigateTo("bar", std::move(name)); },
-              .createBar = [this](std::string name) { createBar(std::move(name)); },
-              .requestRebuild = [this] { requestContentRebuild(/*refreshRegistry=*/true, /*refreshFilterRow=*/true); },
-              .renameBar = [this](
-                               std::string oldName, std::string newName
-                           ) { renameBar(std::move(oldName), std::move(newName)); },
-              .deleteBar = [this](std::string name) { deleteBar(std::move(name)); },
-              .moveBar = [this](std::string name, int direction) { moveBar(std::move(name), direction); },
-              .renameMonitorOverride =
-                  [this](std::string barName, std::string oldMatch, std::string newMatch) {
-                    renameMonitorOverride(std::move(barName), std::move(oldMatch), std::move(newMatch));
-                  },
-              .deleteMonitorOverride = [this](
-                                           std::string barName, std::string match
-                                       ) { deleteMonitorOverride(std::move(barName), std::move(match)); },
-              .selectMonitorOverride =
-                  [this](std::string match) {
-                    m_selectedMonitorOverride = std::move(match);
-                    m_contentScrollState.offset = 0.0F;
-                    requestSceneRebuild();
-                  },
-              .createMonitorOverride =
-                  [this](std::string barName) { openMonitorOverrideCreateDialog(std::move(barName)); },
-              .renameDockMonitorOverride =
-                  [this](std::string oldTableName, std::string newMatch) {
-                    renameDockMonitorOverride(std::move(oldTableName), std::move(newMatch));
-                  },
-              .deleteDockMonitorOverride =
-                  [this](std::string tableName) { deleteDockMonitorOverride(std::move(tableName)); },
-              .confirmDelete =
-                  [this](std::string title, std::string body, std::string action, std::function<void()> onConfirm) {
-                    showDeleteAlert(std::move(title), std::move(body), std::move(action), std::move(onConfirm));
-                  },
-          }
-      );
+      settings::SettingsBarManagementContext management{
+          .config = cfg,
+          .configService = m_config,
+          .scale = scale,
+          .searchQuery = m_searchQuery,
+          .part = m_buildPart,
+          .selectedBar = selectedBar,
+          .selectedMonitorOverride = selectedMonitorOverride,
+          .selectedDockMonitorOverride = selectedDockMonitorOverride,
+          .renamingBarName = m_renamingBarName,
+          .renamingMonitorOverrideBarName = m_renamingMonitorOverrideBarName,
+          .renamingMonitorOverrideMatch = m_renamingMonitorOverrideMatch,
+          .renamingDockMonitorOverride = m_renamingDockMonitorOverride,
+          .barNames = settings::barNames(cfg),
+          .creatingBarName = m_creatingBarName,
+          .selectBar = [this](std::string name) { navigateTo("bar", std::move(name)); },
+          .createBar = [this](std::string name) { createBar(std::move(name)); },
+          .requestRebuild = [this] { requestContentRebuild(/*refreshRegistry=*/true, /*refreshFilterRow=*/true); },
+          .renameBar =
+              [this](std::string oldName, std::string newName) { renameBar(std::move(oldName), std::move(newName)); },
+          .deleteBar = [this](std::string name) { deleteBar(std::move(name)); },
+          .moveBar = [this](std::string name, int direction) { moveBar(std::move(name), direction); },
+          .renameMonitorOverride =
+              [this](std::string barName, std::string oldMatch, std::string newMatch) {
+                renameMonitorOverride(std::move(barName), std::move(oldMatch), std::move(newMatch));
+              },
+          .deleteMonitorOverride = [this](
+                                       std::string barName, std::string match
+                                   ) { deleteMonitorOverride(std::move(barName), std::move(match)); },
+          .selectMonitorOverride =
+              [this](std::string match) {
+                m_selectedMonitorOverride = std::move(match);
+                m_contentScrollState.offset = 0.0F;
+                requestSceneRebuild();
+              },
+          .createMonitorOverride = [this](std::string barName) { openMonitorOverrideCreateDialog(std::move(barName)); },
+          .renameDockMonitorOverride = [this](
+                                           std::string oldTableName, std::string newMatch
+                                       ) { renameDockMonitorOverride(std::move(oldTableName), std::move(newMatch)); },
+          .deleteDockMonitorOverride =
+              [this](std::string tableName) { deleteDockMonitorOverride(std::move(tableName)); },
+          .confirmDelete =
+              [this](std::string title, std::string body, std::string action, std::function<void()> onConfirm) {
+                showDeleteAlert(std::move(title), std::move(body), std::move(action), std::move(onConfirm));
+              },
+      };
+      if (part->id == "bar") {
+        addBarContent(content, std::move(management));
+      } else {
+        settings::addSettingsBarManagement(*m_contentContainer, std::move(management));
+      }
     }
     if (pageRows) {
-      addDisplaysContent(scale);
+      addDisplaysContent(scale, content);
+      addAppearanceContent(content);
+      addLockContent(content);
       addDockContent(scale, content);
+      addLauncherContent(content);
+      addWindowsContent(content);
+      addScreenshotContent(content);
       addDateTimeContent(scale, content);
     }
     // Hand-built parts lead with their hero card; the part's registry rows follow.
     if (pageRows || detailOpen) {
+      addNotificationsContent(content);
       addWifiContent(scale);
-      addBluetoothContent(scale);
+      addBluetoothContent(scale, content);
       addNetworkContent(scale, content);
       addPrintersContent(scale);
-      addSoundContent(scale);
-      addUsersContent(scale);
-      addPrivacyContent(scale);
-      addPowerContent(scale);
+      addSoundContent(scale, content);
+      addUsersContent(scale, content);
+      addPrivacyContent(scale, content);
+      addPowerContent(scale, content);
       addWallpaperContent(content);
       addAboutContent(scale);
       addAutomationContent(scale);
-      addServicesContent(scale);
+      addServicesContent(scale, content);
       if (detailOpen) {
         addWorkspacesContent(scale);
       }
-      addProblemsContent(scale);
+      addProblemsContent(scale, content);
       addChangesContent(scale);
       addSoftwareUpdateContent(scale);
     }
@@ -1296,8 +1456,8 @@ void SettingsWindow::rebuildSettingsContent() {
 
     if (pageRows) {
       addInputContent(scale, content);
-      addShortcutsContent(scale);
-      addLanguageContent(scale);
+      addShortcutsContent(scale, content);
+      addLanguageContent(scale, content);
       addDefaultAppsContent(scale);
       addDevicesContent(scale);
     }

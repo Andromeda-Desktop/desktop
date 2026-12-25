@@ -192,9 +192,10 @@ namespace settings {
     auto group = ui::column({.align = FlexAlign::Stretch, .gap = Style::spaceSm * scale});
     if (!caption.empty()) {
       auto captionRow = ui::column({.align = FlexAlign::Stretch});
-      captionRow->setPadding(0.0F, Style::spaceLg * scale);
+      // As pieces::heading stands over a group of pieces.
+      captionRow->setPadding(Tokens::spaceP12 * scale, 0.0F, 0.0F, 0.0F);
       captionRow->addChild(
-          makeLabel(caption, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2), FontWeight::Bold)
+          makeLabel(caption, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2), FontWeight::SemiBold)
       );
       group->addChild(std::move(captionRow));
     }
