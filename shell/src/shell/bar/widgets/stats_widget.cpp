@@ -41,9 +41,7 @@ namespace {
   // The same as the live pill on the other side of the clock: a narrower bar has room for one value, then for none.
   constexpr float kNarrowestBar = 1224.0F;
   constexpr float kNarrowestOne = 968.0F;
-  // Twice in the time between two readings, which land on another thread, so that a value is never old.
-  constexpr std::chrono::seconds kLook{2};
-  constexpr std::chrono::seconds kLookOnBattery{5};
+  constexpr std::chrono::milliseconds kSettle{250}; // the readings of a round take a few milliseconds
 
   std::string nameOf(Metric metric) { return i18n::tr(stats_pick::nameKey(metric)); }
 
@@ -205,11 +203,22 @@ void StatsWidget::retain(bool on) {
     return;
   }
   monitor->retainResting();
-  // The readings land on another thread; looking twice as often as they come keeps a value from being old.
+  look();
+}
+
+// The readings land on another thread. One look a moment after each is enough; the first share of the processor comes
+// with the second reading, a second after the bar.
+void StatsWidget::look() {
+  if (!m_retained) {
+    return;
+  }
   const bool onBattery = m_services.upower != nullptr && m_services.upower->state().onBattery;
-  static_assert(SystemMonitorService::restingInterval(true) == 2 * kLookOnBattery);
-  static_assert(SystemMonitorService::restingInterval(false) == 2 * kLook);
-  m_tick.startRepeating(std::chrono::seconds(onBattery ? kLookOnBattery : kLook), [this] { read(); });
+  const std::chrono::milliseconds pace = SystemMonitorService::restingInterval(onBattery);
+  const auto due = std::chrono::ceil<std::chrono::milliseconds>(m_sampledAt - std::chrono::steady_clock::now()) + pace + kSettle;
+  m_tick.start(m_sampled ? std::clamp(due, pace / 2, pace + kSettle) : std::chrono::seconds(1), [this] {
+    read();
+    look();
+  });
 }
 
 void StatsWidget::setPaused(bool paused) {
@@ -246,7 +255,10 @@ void StatsWidget::read() {
   if (m_services.monitor == nullptr || m_area == nullptr) {
     return;
   }
-  stats_pick::Reading reading = readingOf(m_services.monitor->latest());
+  const SystemStats stats = m_services.monitor->latest();
+  m_sampled = stats.cpuUsageAvailable;
+  m_sampledAt = stats.sampledAt;
+  stats_pick::Reading reading = readingOf(stats);
   if (m_game && m_services.games->frames()) {
     reading.frameRate = m_services.games->frames()->rate;
   }
