@@ -33,6 +33,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -240,6 +241,19 @@ namespace term {
       CommandOutput output = CommandOutput::Active;
     };
     void refresh(bool all);
+    // A command line (133;B to 133;C) in screen cells.
+    struct CommandSpan {
+      std::uint64_t y0, x0, y1, x1;
+      // Its columns in a screen row; from == to: none.
+      [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> columns(std::uint64_t row) const;
+    };
+    struct Ink {
+      std::uint32_t fg, bg;
+      bool faint;
+      std::uint32_t out;
+    };
+    std::array<Ink, 256> m_inks{}; // legible inks by a hash of their colours; the search for one takes 5 to 7 us
+    std::uint32_t legible(std::uint32_t fg, std::uint32_t bg, bool faint);
     // Writes the preedit, underlined, into m_rowBuffer from column x; returns the columns it covers.
     int overlayPreedit(int x, std::uint32_t fg, std::uint32_t bg);
     void applyPalette();
@@ -477,7 +491,18 @@ namespace term {
     // refresh arms it again, so a window that gets no frame ticks (hidden) stops blinking.
     enum class TextBlink : std::uint8_t { Off, Shown, Hidden };
     TextBlink m_textBlink = TextBlink::Off;
-    std::vector<std::uint8_t> m_blinkRows; // per viewport row: 1 while it holds blinking text
+    // What a grid row shows. A row that only moved keeps what was built for it, unless it shows more than its own cells.
+    struct ShownRow {
+      GhosttyRenderStateRowId id{};
+      std::uint32_t commandFrom = 0; // columns of the command line in it
+      std::uint32_t commandTo = 0;
+      bool blinks = false;  // has blinking text
+      bool movable = false; // no selection, find hit, link or composed text
+    };
+    std::vector<ShownRow> m_shown; // per grid row
+    std::vector<int> m_from;       // refresh scratch: the grid row that shows this row's cells already, or -1
+    // Finds the dirty rows that only moved and moves their grid rows; false: none did.
+    bool moveShownRows(std::span<const CommandSpan> commands);
     Timer m_textBlinkTimer;
     std::chrono::steady_clock::time_point m_blinkSince; // the last key or focus gain
     std::array<std::uint16_t, 2> m_cellPx{}; // cell size the terminal last got, device px

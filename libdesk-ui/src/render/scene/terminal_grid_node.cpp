@@ -109,6 +109,7 @@ void TerminalGridNode::setGridSize(int columns, int rows) {
   rows = std::max(rows, 0);
   m_cells.assign(static_cast<std::size_t>(rows), std::vector<TerminalCell>(static_cast<std::size_t>(m_columns)));
   m_bidi.assign(static_cast<std::size_t>(rows), std::nullopt);
+  m_extents.assign(static_cast<std::size_t>(rows), {});
   m_quads.assign(static_cast<std::size_t>(rows), {});
   buildCursor();
   markPaintDirty();
@@ -162,45 +163,89 @@ void TerminalGridNode::setRow(int row, std::span<const TerminalCell> cells) {
                      [](const TerminalCell& c) { return c == TerminalCell{}; })) {
     return;
   }
-  // Rows a sized run reaches below its own, before and after this change.
-  const auto reach = [](std::span<const TerminalCell> span) {
-    int below = 0;
-    for (const TerminalCell& c : span) {
-      below = (c.flags & TerminalCell::Sized) != 0 ? std::max(below, c.textScale - 1) : below;
-    }
-    return below;
-  };
-  const int below = std::max(reach(stored), reach(cells));
-  int first = -1;
-  int last = -1;
-  for (std::size_t col = 0; col < stored.size(); ++col) {
-    if (stored[col] != (col < n ? cells[col] : TerminalCell{})) {
-      first = first < 0 ? static_cast<int>(col) : first;
-      last = static_cast<int>(col);
-    }
-  }
+  m_before.assign(stored.begin(), stored.end());
   std::copy_n(cells.begin(), n, stored.begin());
   std::fill(stored.begin() + static_cast<std::ptrdiff_t>(n), stored.end(), TerminalCell{});
   auto& bidi = m_bidi[static_cast<std::size_t>(row)];
   const bool reordered = bidi.has_value();
   bidi = terminalBidi(stored);
-  if (reordered || bidi) {
-    first = 0; // one changed cell can move every cell of a reordered row
-    last = m_columns - 1;
-  }
+  Extent& extent = m_extents[static_cast<std::size_t>(row)];
+  const Extent was = extent;
+  const auto tail = std::find_if(stored.rbegin(), stored.rend(), [&](const TerminalCell& c) { return c != stored.back(); });
+  extent.end = static_cast<int>(stored.rend() - tail);
   buildRow(row);
   if (m_cursor && m_cursor->row == row) {
     buildCursor();
   }
-  if (below > 0) {
+  markChanged(row, m_before, was, stored, extent, reordered || bidi);
+}
+
+void TerminalGridNode::moveRows(std::span<const int> from) {
+  std::vector<bool> taken(m_cells.size(), false);
+  m_order.assign(m_cells.size(), -1);
+  for (std::size_t row = 0; row < std::min(from.size(), m_cells.size()); ++row) {
+    if (from[row] >= 0 && from[row] < rows()) {
+      m_order[row] = from[row];
+      taken[static_cast<std::size_t>(from[row])] = true;
+    }
+  }
+  std::size_t spare = 0;
+  for (int& old : m_order) {
+    if (old < 0) {
+      while (taken[spare]) {
+        ++spare;
+      }
+      old = static_cast<int>(spare++);
+    }
+  }
+  for (std::size_t row = 0; row < m_order.size(); ++row) {
+    if (const auto old = static_cast<std::size_t>(m_order[row]); old != row) {
+      markChanged(static_cast<int>(row), m_cells[row], m_extents[row], m_cells[old], m_extents[old],
+                  m_bidi[row] || m_bidi[old]);
+    }
+  }
+  const auto reorder = [this](auto& list) {
+    std::remove_reference_t<decltype(list)> moved;
+    moved.reserve(list.size());
+    for (const int old : m_order) {
+      moved.push_back(std::move(list[static_cast<std::size_t>(old)]));
+    }
+    list = std::move(moved);
+  };
+  reorder(m_cells);
+  reorder(m_bidi);
+  reorder(m_extents);
+  reorder(m_quads);
+  buildCursor();
+}
+
+void TerminalGridNode::markChanged(int row, std::span<const TerminalCell> before, Extent was,
+                                   std::span<const TerminalCell> after, Extent is, bool whole) {
+  const auto differs = [&](int column) {
+    return before[static_cast<std::size_t>(column)] != after[static_cast<std::size_t>(column)];
+  };
+  int first = 0;
+  int last = static_cast<int>(after.size()) - 1;
+  if (last >= 0 && !differs(last)) {
+    last = std::max(was.end, is.end) - 1;
+  }
+  while (first <= last && !differs(first)) {
+    ++first;
+  }
+  if (first > last) {
+    return;
+  }
+  while (!differs(last)) {
+    --last;
+  }
+  const float w = cellWidth();
+  if (const int below = std::max(was.below, is.below); below > 0) {
     // A cell of a sized run moves every glyph after it in the run.
-    const float w = cellWidth();
     markRowDirty(row, m_originX - w, m_originX + static_cast<float>(m_columns + 1) * w, below);
-  } else if (m_textBacking > 0.0F) {
+  } else if (whole || m_textBacking > 0.0F) {
     markRowDirty(row); // a backing run joins text across blanks, so one cell can change the whole row's backing
   } else {
     // One cell of slack each side: a wide cell's other half and glyph overhang.
-    const float w = cellWidth();
     const float left = m_originX + static_cast<float>(first - 1) * w;
     markRowDirty(row, left, left + static_cast<float>(last - first + 3) * w);
   }
@@ -518,13 +563,15 @@ void TerminalGridNode::appendSizedRun(TerminalGridQuads& out, std::span<const Te
 
 void TerminalGridNode::buildRow(int row) {
   TerminalGridRow& quads = m_quads[static_cast<std::size_t>(row)];
+  int& below = m_extents[static_cast<std::size_t>(row)].below;
   clearQuads(quads);
+  below = 0;
   if (m_atlas == nullptr) {
     return;
   }
   const int cw = m_atlas->cellWidth();
   const int ch = m_atlas->cellHeight();
-  const int top = row * ch;
+  constexpr int top = 0;
   const int thickness = m_atlas->strokeThickness();
   const auto& cells = drawnCells(row);
   auto rect = [&](int x0, int y0, int x1, int y1, std::uint32_t rgb) {
@@ -562,6 +609,7 @@ void TerminalGridNode::buildRow(int row) {
     const int right = x + ((cell.flags & TerminalCell::Wide) != 0 ? 2 : 1) * cw;
     const std::uint32_t shaped = m_shaped[static_cast<std::size_t>(col)];
     const bool sized = (cell.flags & TerminalCell::Sized) != 0;
+    below = sized ? std::max(below, cell.textScale - 1) : below;
     if ((cell.flags & TerminalCell::Background) != 0) {
       rect(x, top, right, top + ch * (sized ? cell.textScale : 1), cell.bg);
     }
@@ -608,7 +656,7 @@ void TerminalGridNode::buildCursor() {
   const TerminalCursor& c = *m_cursor;
   const int column = visualColumn(c.row, c.column);
   const int x0 = column * cw;
-  const int y0 = c.row * ch;
+  constexpr int y0 = 0;
   const int x1 = x0 + (c.wide ? 2 : 1) * cw;
   const int y1 = y0 + ch;
   const int stroke = std::max(1, static_cast<int>(std::lround(1.5F * m_scale)));
