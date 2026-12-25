@@ -135,6 +135,11 @@ namespace andromeda {
     static void handleDictateCommit(wl_client* client, wl_resource* resource, const char* text);
     static void handleDictateEnd(wl_client* client, wl_resource* resource);
     static void handleLargeTextAnswer(wl_client* client, wl_resource* resource, uint32_t serial, uint32_t shown);
+    static void handleSetTextInputTaps(wl_client* client, wl_resource* resource, uint32_t kinds);
+    static void handleSetOnScreenKeyboard(
+        wl_client* client, wl_resource* resource, wl_resource* surface, int32_t x, int32_t y, int32_t width,
+        int32_t height
+    );
     static void handleResourceDestroyed(wl_resource* resource);
     struct UtilityRegistration {
       wl_resource* owner = nullptr;
@@ -186,6 +191,10 @@ namespace andromeda {
     wl_resource* m_peekOwner = nullptr;
     // The shell whose on-screen keyboard is open.
     wl_resource* m_textInputFollower = nullptr;
+    // The shell that asked for taps other than the default.
+    wl_resource* m_tapOwner = nullptr;
+    // The shell that named its on-screen keyboard's surface.
+    wl_resource* m_keyboardOwner = nullptr;
     // The shell that named the hover to click panel.
     wl_resource* m_hoverPanelOwner = nullptr;
     struct TextInputState {

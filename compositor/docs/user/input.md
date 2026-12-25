@@ -273,6 +273,12 @@ A touchscreen reports its output through the `WL_OUTPUT` udev property, which na
 SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="1234", ATTRS{idProduct}=="5678", ENV{WL_OUTPUT}="DP-1"
 ```
 
+### On-screen keyboard
+
+While the on-screen keyboard reserves room, tiled and maximized windows shrink to stay above it. Floating windows keep their size and place; one that opens meanwhile starts above the keyboard where it fits.
+
+When the keyboard would cover the text cursor of the focused floating or fullscreen window, that window is shown higher, even if its title bar leaves the screen. It comes back when the keyboard closes, the window loses focus, or the overview opens. Its saved place does not change. X11 windows report no text cursor, so they do not move.
+
 ### Cursor
 
 ```toml

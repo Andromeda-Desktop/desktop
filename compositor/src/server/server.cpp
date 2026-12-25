@@ -32,6 +32,7 @@
 #include "input/eis.h"
 #include "input/gestures.h"
 #include "input/hover_clicker.h"
+#include "input/keyboard_lift.h"
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
@@ -1508,6 +1509,7 @@ namespace andromeda {
     m_dataControlFocusChange.notify = onDataControlFocusChange;
     wl_signal_add(&m_seat->wlr()->keyboard_state.events.focus_change, &m_dataControlFocusChange);
     m_inputMethodRelay = std::make_unique<InputMethodRelay>(*this);
+    m_keyboardLift = std::make_unique<KeyboardLift>(*this);
     m_keyboardLeds =
         std::make_unique<KeyboardLeds>(wl_display_get_event_loop(m_display), [this](wlr_keyboard* keyboard) {
           return m_inputMethodRelay == nullptr || !m_inputMethodRelay->ownsKeyboard(keyboard);

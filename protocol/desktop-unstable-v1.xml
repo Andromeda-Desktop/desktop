@@ -302,6 +302,7 @@
     <enum name="error">
       <entry name="invalid_key_state" value="0" summary="key state is not a wl_keyboard key_state value"/>
       <entry name="invalid_hover_click_choice" value="1" summary="not a hover_click_choice value" since="16"/>
+      <entry name="invalid_text_input_tap" value="2" summary="a bit that is not a text_input_tap" since="17"/>
     </enum>
 
     <enum name="app_activity_flag" bitfield="true" since="3">
@@ -627,7 +628,8 @@
         A finger tapped, and the focused text-input-v3 client answered by
         enabling its text input or moving its caret. Follows the
         text_input_state of that field. The shell opens its on-screen
-        keyboard. A pointer or a pen does not send it.
+        keyboard. A pointer or a pen sends it only after set_text_input_taps
+        asked for that.
       </description>
     </event>
 
@@ -820,6 +822,41 @@
       </description>
       <arg name="serial" type="uint"/>
       <arg name="shown" type="uint" summary="1 when the shell shows the text"/>
+    </request>
+
+    <enum name="text_input_tap" bitfield="true" since="17">
+      <entry name="touch" value="1" summary="a finger"/>
+      <entry name="pen" value="2" summary="the tip of a pen"/>
+      <entry name="pointer" value="4" summary="the left button of a mouse or touchpad"/>
+    </enum>
+
+    <request name="set_text_input_taps" since="17">
+      <description summary="choose what sends text_input_tapped">
+        Replaces the set; a shell that never sends it gets touch. While pointer
+        is in the set, and while pen is and a pen has been used, text inputs
+        are followed as with follow_text_input. Ends when the shell object is
+        destroyed. An unknown bit is a protocol error.
+      </description>
+      <arg name="kinds" type="uint" enum="text_input_tap"/>
+    </request>
+
+    <request name="set_on_screen_keyboard" since="17">
+      <description summary="name the on-screen keyboard and what it covers">
+        surface is the layer surface of the shell's keyboard; the rectangle is
+        the case it draws, in surface coordinates. While it is mapped, the
+        focused floating or fullscreen window is shown higher, by just as much
+        as its text cursor needs to stay above the rectangle and at most by the
+        rectangle's height. Its position, its size and what is saved of it do
+        not change. The exclusive zone of this surface moves and resizes tiled
+        and maximized windows only. A request on each move is not needed: the
+        shell sends it again when a drag ends. A null surface, unmapping it and
+        destroying it or the shell object end this.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface" allow-null="true"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
     </request>
   </interface>
 

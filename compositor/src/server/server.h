@@ -210,6 +210,7 @@ namespace andromeda {
   class PopupReturn;
   class Keyboard;
   class KeyboardLeds;
+  class KeyboardLift;
   class LayerSurface;
   class Output;
   class Overview;
@@ -337,6 +338,7 @@ namespace andromeda {
     [[nodiscard]] wlr_output_layout* outputLayout() const { return m_outputLayout; }
     [[nodiscard]] wlr_scene_output_layout* sceneLayout() const { return m_sceneLayout; }
     [[nodiscard]] InputMethodRelay* inputMethodRelay() const { return m_inputMethodRelay.get(); }
+    [[nodiscard]] KeyboardLift* keyboardLift() const { return m_keyboardLift.get(); }
     [[nodiscard]] Seat* seat() const { return m_seat.get(); }
     [[nodiscard]] Cursor* cursor() const { return m_cursor.get(); }
     [[nodiscard]] EffectRegistry& effects() { return m_effects; }
@@ -664,7 +666,7 @@ namespace andromeda {
     Workspace* displacedWorkspaceDestination(
         const std::shared_ptr<const DisplacedWorkspace>& home, Output* preferred, Output* excluded = nullptr
     );
-    [[nodiscard]] wlr_box usableAreaAt(double lx, double ly) const;
+    [[nodiscard]] wlr_box usableAreaAt(double lx, double ly, bool floats) const;
     void updateOutputManagerConfig();
     // Change logical desktop membership through the same atomic transaction as
     // wlr-output-management. Unlike DPMS, this displaces and restores views.
@@ -1710,6 +1712,7 @@ namespace andromeda {
     std::unique_ptr<Seat> m_seat;
     TeardownStep m_stepDataControl{this, &Server::denyDataControl};
     std::unique_ptr<InputMethodRelay> m_inputMethodRelay;
+    std::unique_ptr<KeyboardLift> m_keyboardLift;
     TeardownStep m_stepOutputs{this, &Server::clearOutputs};
     TeardownStep m_stepSwitchDevices{this, &Server::unlinkSwitchDevices};
     TeardownStep m_stepTabletDevices{this, &Server::unlinkTabletDevices};

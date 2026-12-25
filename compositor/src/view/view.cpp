@@ -965,7 +965,7 @@ namespace andromeda {
     wlr_scene_tree* pool = m_workspace != nullptr && m_sceneTree->node.parent == m_workspace->viewLayer(true)
         ? m_workspace->tileShadowLayer()
         : nullptr;
-    m_decoration.poolShadow(m_sceneTree, pool, layoutX(), layoutY(), m_sceneTree->node.enabled);
+    m_decoration.poolShadow(m_sceneTree, pool, layoutX(), layoutY() - lift(), m_sceneTree->node.enabled);
   }
 
   void View::setScenePosition(int x, int y) {
@@ -973,8 +973,8 @@ namespace andromeda {
     if (attached()) {
       return;
     }
-    wlr_scene_node_set_position(&m_sceneTree->node, x, y);
-    m_decoration.setShadowPosition(x, y);
+    wlr_scene_node_set_position(&m_sceneTree->node, x, y - m_liftShift);
+    m_decoration.setShadowPosition(x, y - m_liftShift);
     if (m_xsurface != nullptr) {
       syncXwaylandConfigure();
     }
@@ -985,7 +985,8 @@ namespace andromeda {
   }
 
   int View::layoutY() const {
-    return m_attachedTo != nullptr ? m_attachedTo->layoutY() + m_sceneTree->node.y : m_sceneTree->node.y;
+    return m_attachedTo != nullptr ? m_attachedTo->layoutY() + m_sceneTree->node.y
+                                   : m_sceneTree->node.y + m_liftShift;
   }
 
   int View::layoutTargetX() const {

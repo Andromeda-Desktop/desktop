@@ -41,14 +41,23 @@ namespace andromeda {
     void canonicalizeOwnedKeyboardKeymap(wlr_keyboard* keyboard) const;
     // Sends text to the active text input as a commit_string. False when no text input is active.
     bool commitText(std::string_view text);
-    // Without an input method, text inputs are followed only with a touch screen or while the shell asks for it.
+    // Without an input method, text inputs are followed only while the shell asks for it, or for the taps it asked for.
     void touchScreensChanged();
     void followTextInputs(bool follow);
-    // Fingers on client surfaces, in layout coordinates. A tap in a text field opens the shell's on-screen keyboard.
-    void touchDown(wlr_surface* surface, int32_t id, double x, double y);
-    void touchMotion(int32_t id, double x, double y) { m_tap.motion(id, x, y); }
-    void touchUp(int32_t id);
-    void touchCancel() { m_tap.cancel(); }
+    // TextFieldTap::Contact bits, as the shell asked.
+    void setTapContacts(uint32_t contacts);
+    void penUsed();
+    // Presses on client surfaces, in layout coordinates. A tap in a text field opens the shell's on-screen keyboard.
+    // False when the shell did not ask for this contact.
+    bool tapDown(TextFieldTap::Contact contact, wlr_surface* surface, int32_t id, double x, double y);
+    void tapMotion(int32_t id, double x, double y) { m_tap.motion(id, x, y); }
+    void tapUp(int32_t id);
+    void tapDrop(int32_t id) { m_tap.drop(id); }
+    void tapCancel() { m_tap.cancel(); }
+    // The focused field's cursor rectangle in layout coordinates, as shown; empty when it reports none.
+    [[nodiscard]] std::optional<wlr_box> caretInLayout() const;
+    // The focused window went to another place without a commit of its client.
+    void caretMoved();
     // Enters or leaves the focused client's text inputs as the input method, the magnifier, a dictation and the large
     // text need them.
     void refreshTextInputFocus();

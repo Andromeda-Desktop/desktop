@@ -1,6 +1,7 @@
 #include "input/text_input.h"
 
 #include "input/input_capture.h"
+#include "input/keyboard_lift.h"
 #include "input/large_text_reader.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
@@ -351,6 +352,10 @@ namespace andromeda {
     m_server->magnifier().textFocusChanged();
     m_tap.focusMoved();
     refreshTextInputFocus();
+    // Also between two windows without a text input, which changes no field.
+    if (KeyboardLift* lift = m_server->keyboardLift()) {
+      lift->update();
+    }
   }
 
   void InputMethodRelay::refreshTextInputFocus() {
@@ -524,7 +529,7 @@ namespace andromeda {
   bool InputMethodRelay::followsTextInputs() const {
     return m_inputMethod != nullptr
         || m_shellFollows
-        || (m_server->seat()->wlr()->capabilities & WL_SEAT_CAPABILITY_TOUCH) != 0;
+        || m_tap.follows((m_server->seat()->wlr()->capabilities & WL_SEAT_CAPABILITY_TOUCH) != 0);
   }
 
   void InputMethodRelay::touchScreensChanged() {
@@ -538,13 +543,40 @@ namespace andromeda {
     updateActiveTextInput();
   }
 
-  void InputMethodRelay::touchDown(wlr_surface* surface, int32_t id, double x, double y) {
-    m_tap.down(wl_resource_get_client(surface->resource), id, x, y, nowMs());
+  void InputMethodRelay::setTapContacts(uint32_t contacts) {
+    m_tap.ask(contacts);
+    refreshTextInputFocus();
   }
 
-  void InputMethodRelay::touchUp(int32_t id) {
+  void InputMethodRelay::penUsed() {
+    if (m_tap.penUsed()) {
+      refreshTextInputFocus();
+    }
+  }
+
+  bool InputMethodRelay::tapDown(TextFieldTap::Contact contact, wlr_surface* surface, int32_t id, double x, double y) {
+    return m_tap.down(contact, wl_resource_get_client(surface->resource), id, x, y, nowMs());
+  }
+
+  void InputMethodRelay::tapUp(int32_t id) {
     if (m_tap.up(id, nowMs(), activeField()) && m_server->desktopShell() != nullptr) {
       m_server->desktopShell()->sendTextInputTapped();
+    }
+  }
+
+  std::optional<wlr_box> InputMethodRelay::caretInLayout() const {
+    if (m_activeTextInput == nullptr
+        || (m_activeTextInput->current.features & WLR_TEXT_INPUT_V3_FEATURE_CURSOR_RECTANGLE) == 0) {
+      return std::nullopt;
+    }
+    return cursorRectInLayout();
+  }
+
+  void InputMethodRelay::caretMoved() {
+    updatePopupPositions();
+    reportTextInputState();
+    if (const wlr_text_input_v3* input = focusedField()) {
+      reportCaret(*input);
     }
   }
 
@@ -552,6 +584,9 @@ namespace andromeda {
     const std::optional<TextFieldTap::Field> field = activeField();
     if (field.has_value() && m_tap.changed(nowMs(), *field) && m_server->desktopShell() != nullptr) {
       m_server->desktopShell()->sendTextInputTapped();
+    }
+    if (KeyboardLift* lift = m_server->keyboardLift()) {
+      lift->update();
     }
   }
 

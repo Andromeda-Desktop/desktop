@@ -1153,6 +1153,7 @@ core_sources = files(
   'src/scene/hover_ring.cpp',
   'src/input/system_keymap.cpp',
   'src/input/text_input.cpp',
+  'src/input/keyboard_lift.cpp',
   'src/input/cursor.cpp',
   'src/input/cursor_data_drag.cpp',
   'src/input/cursor_grab.cpp',
