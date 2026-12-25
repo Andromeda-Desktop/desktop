@@ -517,17 +517,22 @@ bool TerminalGlyphAtlas::commit(TextureManager& textures) {
   }
   m_textures = &textures;
   const bool renew = !m_texture.valid() || m_texture.height != m_height;
+  bool sent = true;
   if (renew) {
-    textures.replace(m_texture, m_pixels.get(), kWidth, m_height, TextureDataFormat::Rgba, TextureFilter::Nearest);
+    sent = textures.replace(m_texture, m_pixels.get(), kWidth, m_height, TextureDataFormat::Rgba, TextureFilter::Nearest);
   } else if (m_dirtyTop < m_dirtyBottom) {
     const std::size_t offset = static_cast<std::size_t>(m_dirtyTop) * kWidth * kBytesPerPixel;
-    if (!textures.updateSubImage(m_texture, m_pixels.get() + offset, 0, m_dirtyTop, kWidth,
-                                 m_dirtyBottom - m_dirtyTop, TextureDataFormat::Rgba)) {
-      // The rows stay dirty: the next commit sends them again.
-      return false;
-    }
+    sent = textures.updateSubImage(m_texture, m_pixels.get() + offset, 0, m_dirtyTop, kWidth,
+                                   m_dirtyBottom - m_dirtyTop, TextureDataFormat::Rgba);
+  }
+  if (!sent) {
+    // The rows stay dirty: the next commit sends them again.
+    m_uploadFailed = true;
+    return false;
   }
   m_dirtyTop = m_height;
   m_dirtyBottom = 0;
-  return renew;
+  const bool late = m_uploadFailed;
+  m_uploadFailed = false;
+  return renew || late;
 }
