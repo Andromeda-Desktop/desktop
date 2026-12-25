@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Owns org.freedesktop.NetworkManager on the bus in DBUS_SYSTEM_BUS_ADDRESS with one AP-capable Wi-Fi device, and
 appends each activation call and each secret agent registration ("Agent <sender>") to argv[1]. org.test.MockNM.AskSecrets
-makes NM call the agent's GetSecrets (no interaction) and returns the agent's error name, or "ok"."""
+makes NM call the agent's GetSecrets (no interaction) and returns the agent's error name, or "ok". AskVpn(right) asks
+the agent for a VPN's password like NetworkManager does while it connects, again with hints after each wrong one, and
+returns what was typed, or the agent's error name."""
 import os
 import sys
 
@@ -64,8 +66,8 @@ class Manager(Object):
         Settings(bus, BASE + "/Settings", {})
 
         class AgentManager(Object):
-            @dbus.service.method(NM + ".AgentManager", in_signature="s", sender_keyword="sender")
-            def Register(self, identifier, sender=None):
+            @dbus.service.method(NM + ".AgentManager", in_signature="su", sender_keyword="sender")
+            def RegisterWithCapabilities(self, identifier, capabilities, sender=None):
                 settings.agent = sender
                 settings.record(f"Agent {sender}")
 
@@ -86,6 +88,23 @@ class Manager(Object):
             return "ok"
         except dbus.exceptions.DBusException as e:
             return e.get_dbus_name()
+
+    @dbus.service.method("org.test.MockNM", in_signature="s", out_signature="as", async_callbacks=("done", "failed"))
+    def AskVpn(self, right, done, failed):
+        connection = {"connection": {"id": "Office VPN", "type": "vpn"},
+                      "vpn": {"data": dbus.Dictionary({"connection-type": "password", "username": "me"}, signature="ss")}}
+        typed = []
+
+        def ask(hints):
+            self.bus.call_async(self.agent, BASE + "/SecretAgent", NM + ".SecretAgent", "GetSecrets", "a{sa{sv}}osasu",
+                                (connection, BASE + "/Settings/9", "vpn", dbus.Array(hints, signature="s"), 5), answered,
+                                lambda e: done(typed + [e.get_dbus_name()]), timeout=60)
+
+        def answered(secrets):
+            typed.append(str(secrets["vpn"]["secrets"]["password"]))
+            done(typed) if typed[-1] == right else ask(["password", "x-vpn-message:A password is required."])
+
+        ask([])
 
     def record(self, line):
         with open(self.log, "a") as out:

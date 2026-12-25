@@ -12,7 +12,8 @@
 namespace launcher {
   inline constexpr std::array kBuiltinProviders = {std::string_view("calculator"), std::string_view("emoji"),
                                                    std::string_view("panels"),     std::string_view("session"),
-                                                   std::string_view("wallpaper"),  std::string_view("windows")};
+                                                   std::string_view("store"),      std::string_view("wallpaper"),
+                                                   std::string_view("windows")};
 } // namespace launcher
 
 struct LauncherCategory {
@@ -20,16 +21,17 @@ struct LauncherCategory {
   std::string glyphName;
 };
 
-// A value a result shows at its row's end and changes there: a switch, a level or one of several choices.
+// A value a result shows at its row's end and changes there: a switch, a level or one of several choices. Progress only
+// shows how far something is; Enter lists what can be done about it.
 struct LauncherControl {
-  enum class Kind : std::uint8_t { Switch, Level, Choice };
+  enum class Kind : std::uint8_t { Switch, Level, Choice, Progress };
   Kind kind = Kind::Switch;
   bool on = false;
   double value = 0.0;
   double minValue = 0.0;
   double maxValue = 1.0;
   double step = 1.0;
-  std::string text;       // a level's value ("48 px") or the label of the choice in use
+  std::string text;       // a level's value ("48 px"), the label of the choice in use, or how far it is ("62%")
   bool typed = false;     // the query named `value`: Enter sets a switch or a level to it at once
   bool closes = false;    // the change reshapes the launcher itself, so it closes
   bool adjusting = false; // set by LauncherPanel while Left and Right move the level
@@ -146,6 +148,11 @@ public:
   // Overrides take ownership of the callback.
   // NOLINTNEXTLINE(performance-unnecessary-value-param)
   virtual void setResultsChangedCallback(std::function<void()> /*callback*/) {}
+
+  // A result's control() has a new value by itself (a download goes on); only its row draws again.
+  // Overrides take ownership of the callback.
+  // NOLINTNEXTLINE(performance-unnecessary-value-param)
+  virtual void setControlChangedCallback(std::function<void(const std::string& id)> /*callback*/) {}
 
   // The query that the results of an async provider answer; nullopt for synchronous providers, whose results always
   // answer the current query. The search broker drops results that answer another query.
