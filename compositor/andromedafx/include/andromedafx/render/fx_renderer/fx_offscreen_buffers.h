@@ -12,11 +12,12 @@
 
 // Scratch buffers sized to the current render target.
 struct fx_target_buffers {
-  // Blur swaps between the two effects buffers every time it scales the image
-  // Buffer used for effects
+  // Half of the target's width and height: blur swaps between the two every time it scales the image, and a draw makes
+  // the full-size blur from them itself.
   struct fx_framebuffer* effects_buffer;
-  // Swap buffer used for effects
   struct fx_framebuffer* effects_buffer_swapped;
+  // The full-size blur, for a draw that cannot do that
+  struct fx_framebuffer* finished_blur;
   // Copy of the target under an in-place effect, which the program samples
   struct fx_framebuffer* in_place_source;
   // Sharp backdrop under liquid shapes, copied per shape rectangle for the lens
@@ -25,13 +26,26 @@ struct fx_target_buffers {
   struct fx_framebuffer* animation_backdrop;
 };
 
+/** A buffer fx_renderer_trim_frame_buffers dropped. */
+struct fx_trimmed_buffer {
+  struct fx_framebuffer** slot;
+  int width, height;
+  uint32_t format;
+};
+
 /**
  * Per-output renderer framebuffers. Each buffer is allocated on first use and
- * kept until it is no longer needed or the output goes away.
+ * kept until it is no longer needed, no frame used it for a while
+ * (fx_renderer_trim_frame_buffers) or the output goes away.
  */
 struct fx_offscreen_buffers {
   struct wl_list link; // fx_renderer.offscreen_buffers
   struct wlr_addon addon;
+  struct wlr_output* screen; // the output the addon belongs to
+  // What the idle trim dropped, for fx_renderer_restore_frame_buffer: 4 buffers per target set and the saved pixels.
+  struct fx_trimmed_buffer trimmed[9];
+  size_t trimmed_len;
+  bool trimmed_screen_buffer;
   struct fx_renderer* renderer;
   // Allocator of the output the buffers belong to
   struct wlr_allocator* allocator;
@@ -50,25 +64,25 @@ struct fx_offscreen_buffers {
   struct fx_framebuffer* sdr_capture_buffer;
   uint64_t sdr_capture_generation;
 
-  // Contains the blurred background for tiled windows
-  struct fx_framebuffer* optimized_blur_buffer;
-  // Whether the optimized blur buffers hold a completed render
-  bool optimized_blur_valid;
-  // Pixels the optimized blur cache has re-rendered; read by tests
-  uint64_t optimized_blur_pixels;
-  // sdr_tf the optimized blur buffers were rendered in linear light with, or 0
-  // when they hold encoded values
-  enum wlr_color_transfer_function optimized_blur_sdr_tf;
-  // Contains the non-blurred background for tiled windows. Used for blurring
-  // optimized surfaces with an alpha. Just as inefficient as the regular blur.
+  // The sharp backdrop that optimized blurs read
   struct fx_framebuffer* optimized_no_blur_buffer;
-  // Bumped each time the optimized blur buffers are re-rendered or replaced.
+  // The live texture it holds pixel for pixel (a still wallpaper), else NULL. Once idle that texture samples this
+  // buffer instead of its own copy (fx_renderer_share_backdrops); a later render then goes to another buffer.
+  struct fx_texture* optimized_source_copy;
+  // Whether it holds a completed render
+  bool optimized_blur_valid;
+  // Pixels of it that were re-rendered; read by tests
+  uint64_t optimized_blur_pixels;
+  // sdr_tf it was rendered in linear light with, or 0 when it holds encoded values
+  enum wlr_color_transfer_function optimized_blur_sdr_tf;
+  // Bumped each time it is re-rendered or replaced.
   uint64_t optimized_blur_generation;
   uint64_t optimized_blur_rebuilt_frame; // `frame` at the last generation bump
-  // optimized_no_blur_buffer blurred at one strength (below 1) and blur data per slot, inside the slot's valid region,
+  // optimized_no_blur_buffer blurred at one settled strength and blur data per slot, inside the slot's valid region,
   // while the slot generation equals optimized_blur_generation: glass over a still backdrop composites it instead of
-  // blurring again each frame. One slot per strength, so a whole-output render of one never evicts another. A partial
-  // rebuild removes only its blur reach from the valid region.
+  // blurring again each frame. The buffer has half of the output's width and height (blur_stores_half), and a slot has
+  // none until its strength settles. One slot per strength, so a whole-output render of one never evicts another. A
+  // partial rebuild removes only its blur reach from the valid region.
   struct fx_strength_blur {
     struct fx_framebuffer* buffer;
     uint64_t generation;
@@ -77,8 +91,8 @@ struct fx_offscreen_buffers {
     bool held; // looked up in a frame after since: a settled strength, not one step of a fade
     float strength;
     struct blur_data data;
-    pixman_region32_t valid; // buffer coordinates
-  } strength_blurs[4];
+    pixman_region32_t valid; // output buffer coordinates
+  } strength_blurs[6];
   uint64_t strength_blur_clock;
   // Shadow masks, one per shape (baked_shadow in fx_pass.c): the integral takes 4 erf samples per pixel, a mask one
   // read. Windows of every size share one.

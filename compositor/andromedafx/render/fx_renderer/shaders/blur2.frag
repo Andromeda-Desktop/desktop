@@ -20,6 +20,8 @@ uniform sampler2D tex;
 uniform float radius;
 uniform vec2 halfpixel;
 uniform vec4 sample_bounds;
+// From the target's coordinates to those of the same point in `tex`.
+uniform vec2 level_scale;
 // The level below is smooth enough to be read once per pixel (blur_reads_once).
 uniform bool single_tap;
 
@@ -257,7 +259,7 @@ void main() {
   }
 #endif
 #endif
-  vec2 uv = texcoord / 2.0;
+  vec2 uv = texcoord * level_scale;
 
   vec4 color;
   if (single_tap) {

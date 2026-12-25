@@ -30,6 +30,9 @@ struct blur_data blur_data_ungraded(const struct blur_data* blur_data);
 // The Gaussian sigma, in buffer px, that this blur looks like.
 float blur_data_sigma(const struct blur_data* blur_data);
 
+// Whether this blur is smooth enough to store at half the width and height and read back with a bilinear filter.
+bool blur_data_fits_half_size(const struct blur_data* blur_data);
+
 // How far, in buffer px, a change under this blur can still be seen in it; 0 when it does not blur.
 int blur_data_reach(const struct blur_data* blur_data);
 

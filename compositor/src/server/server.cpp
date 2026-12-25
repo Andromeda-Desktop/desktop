@@ -3810,7 +3810,8 @@ namespace andromeda {
       style = close.style;
       scale = close.scale;
     }
-    if (durationMs <= 0) {
+    // A dark output draws no frame, and only a frame lets a finished snapshot go.
+    if (durationMs <= 0 || output->dpmsOff()) {
       if (shadow.tree != nullptr) {
         wlr_scene_node_destroy(&shadow.tree->node);
       }

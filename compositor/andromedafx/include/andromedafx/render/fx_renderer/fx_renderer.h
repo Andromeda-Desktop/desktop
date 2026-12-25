@@ -32,6 +32,8 @@ void fx_renderer_defer_submits(struct wlr_renderer* renderer, bool defer);
 void fx_renderer_cancel_kick(struct wlr_renderer* renderer, void (*done)(void* data, bool ok), void* data);
 // True while the render thread runs a job, holds queued work or has a `done` not yet run (a capture copy in flight).
 bool fx_renderer_work_pending(struct wlr_renderer* renderer);
+// Call on input: buffers freed while the screen was still are made again before an animation needs them.
+void fx_renderer_expect_frames(struct wlr_renderer* renderer);
 // CLOCK_MONOTONIC ns at which the render thread's running job started; 0 when it is idle or there is none.
 int64_t fx_renderer_busy_since_ns(struct wlr_renderer* renderer);
 // False while the render thread holds the GL context: no GL call may start on the caller's thread until a kick's done.
@@ -58,11 +60,6 @@ struct fx_renderer* fx_get_renderer(struct wlr_renderer* wlr_renderer);
 bool fx_renderer_check_ext(struct wlr_renderer* renderer, const char* ext);
 GLuint fx_renderer_get_buffer_fbo(struct wlr_renderer* renderer, struct wlr_buffer* buffer);
 void fx_renderer_clear_output_effect_buffers(struct wlr_output* output);
-// True while the output draws glass over its shared blur but lacks a buffer that a glass fade needs.
-bool fx_renderer_fade_buffers_missing(struct wlr_output* output);
-// Allocates one of those buffers, blocking for about 13 ms at 2880x1800 on an HD 520: call it between animations, not in
-// one. False when none was allocated.
-bool fx_renderer_prepare_fade_buffer(struct wlr_output* output);
 
 /**
  * Begins a pass for an output swapchain buffer. HDR passes use output-local

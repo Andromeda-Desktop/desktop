@@ -994,6 +994,7 @@ namespace andromeda {
 
   void Server::notifyIdleActivity() {
     wlr_idle_notifier_v1_notify_activity(m_idleNotifier, m_seat->wlr());
+    fx_renderer_expect_frames(m_renderer);
     if (m_screenActivity != nullptr) {
       m_screenActivity->inputActivity();
     }

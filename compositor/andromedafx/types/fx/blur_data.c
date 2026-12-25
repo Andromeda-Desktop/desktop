@@ -33,6 +33,11 @@ static void adjust_post_effects(struct blur_data* blur_data, float strength) {
   blur_data->saturation = lerp(1.0, blur_data->saturation, strength);
 }
 
+// The radius at which `passes` passes have this sigma (the inverse of blur_data_sigma); 0 when they always have more.
+static float blur_data_radius_for_sigma(int passes, float sigma) {
+  return sqrtf(fmaxf((sigma * sigma / (powf(4.0f, passes) - 1.0f) - 0.3f) * 18.0f / 5.0f, 0.0f));
+}
+
 struct blur_data blur_data_apply_strength(const struct blur_data* ref_blur_data, float strength) {
   struct blur_data blur_data = *ref_blur_data;
 
@@ -51,6 +56,17 @@ struct blur_data blur_data_apply_strength(const struct blur_data* ref_blur_data,
   int new_size = blur_data_calc_size(ref_blur_data) * strength;
   blur_data.num_passes = fmax(0, fmin(ref_blur_data->num_passes, ceilf(log2(new_size / ref_blur_data->radius))));
   blur_data.radius = fmax(0, fmin(ref_blur_data->radius, new_size / pow(2, blur_data.num_passes + 1)));
+
+  // Two passes with a small step draw the same sigma closer to a Gaussian than one with a wide step, and glass reads
+  // them once per pixel instead of eight times (blur_reads_once). Under 0.8 the steps are too small to smooth.
+  if (blur_data.num_passes == 1 && ref_blur_data->num_passes >= 2) {
+    const float sigma = blur_data_sigma(&blur_data);
+    const float radius = blur_data_radius_for_sigma(2, sigma);
+    if (radius >= 0.8f) {
+      blur_data.num_passes = 2;
+      blur_data.radius = radius;
+    }
+  }
 
   adjust_post_effects(&blur_data, strength);
 
@@ -86,11 +102,18 @@ float blur_data_sigma(const struct blur_data* blur_data) {
   return blur_data->radius > 0.0f ? sqrtf(levels * (5.0f / 18.0f * blur_data->radius * blur_data->radius + 0.3f)) : 0.0f;
 }
 
+bool blur_data_fits_half_size(const struct blur_data* blur_data) {
+  // The last upsample only resamples the half-resolution level (blur_reads_once), and noise has a value per pixel.
+  return blur_data->num_passes >= 2 && blur_data->noise == 0.0f;
+}
+
 int blur_data_reach(const struct blur_data* blur_data) {
   // Past three sigma (and two pixels, for the smallest radii) the kernels weigh under 1/3600 on each side: black
   // turning white there on all four sides moves an 8-bit value by less than half a step at saturation 1.8.
   const float sigma = blur_data_sigma(blur_data);
-  return sigma > 0.0f ? (int)ceilf(3.0f * sigma) + 2 : 0;
+  // A half-size blur renders two pixels around the clip, rounded out to its texels, for the bilinear read.
+  const int margin = blur_data_fits_half_size(blur_data) ? 6 : 2;
+  return sigma > 0.0f ? (int)ceilf(3.0f * sigma) + margin : 0;
 }
 
 float blur_data_strength_for_sigma(const struct blur_data* ref_blur_data, float sigma) {
@@ -99,8 +122,7 @@ float blur_data_strength_for_sigma(const struct blur_data* ref_blur_data, float 
   float error = sigma;
   // The size where each pass count comes closest; a count draws the sizes from 2^(count-1) to 2^count radii.
   for (int passes = 1; passes <= ref_blur_data->num_passes && full > 0; passes++) {
-    const float variance = (sigma * sigma / (powf(4.0f, passes) - 1.0f) - 0.3f) * 18.0f / 5.0f;
-    const float radius = sqrtf(fmaxf(variance, 0.0f));
+    const float radius = blur_data_radius_for_sigma(passes, sigma);
     const int most = passes == ref_blur_data->num_passes ? full : (int)(ref_blur_data->radius * powf(2.0f, passes));
     const int least = (int)(ref_blur_data->radius * powf(2.0f, passes - 1)) + 1;
     const int size = (int)fminf(fmaxf(roundf(radius * powf(2.0f, passes + 1)), (float)least), (float)most);
