@@ -10,7 +10,9 @@ class PeopleService;
 // "Switch to Asha": the computer's other people, by name.
 class PeopleProvider : public LauncherProvider {
 public:
-  PeopleProvider(PeopleService& people, std::function<void(std::string)> showToast);
+  using SwitchUser = std::function<void(const std::string& login, const std::string& name)>;
+
+  PeopleProvider(const PeopleService& people, SwitchUser switchUser);
 
   [[nodiscard]] std::string_view defaultPrefix() const override { return "switch"; }
   [[nodiscard]] std::string_view id() const override { return "People"; }
@@ -23,6 +25,6 @@ public:
   bool activate(const LauncherResult& result) override;
 
 private:
-  PeopleService& m_people;
-  std::function<void(std::string)> m_showToast;
+  const PeopleService& m_people;
+  SwitchUser m_switchUser;
 };

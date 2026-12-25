@@ -483,6 +483,8 @@ private:
   void syncLockScreenDoNotDisturb();
   // Switch user: somebody else came to the screen, or this user is back.
   void onAway(bool away);
+  // To another person's session; asks first while an app of this one uses the microphone.
+  void switchUser(const std::string& login, const std::string& name);
   // Reads the trigger inputs, starts or ends the trigger Focus, and arms the timer for the next schedule edge.
   void applyFocusTriggers();
   // Applies the [notification.focus.<id>] filters of the Focus on now, or drops them; the user's settings stay.

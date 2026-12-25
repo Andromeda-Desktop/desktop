@@ -135,13 +135,9 @@ void PowerMenuPage::syncPeople() {
   }
   m_people = std::make_unique<PeopleTile>(
       authPeople(m_services.people), PeopleTile::Look{.scale = contentScale(), .cardOpacity = panelCardOpacity()},
-      [people = m_services.people, toast = m_services.showToast](const AuthPerson& person) {
+      [switchUser = m_services.switchUser](const AuthPerson& person) {
         // Asked first: the panel's close frees this tile and what it holds.
-        people->switchTo(person.login, [toast, name = person.name](const std::string&) {
-          if (toast) {
-            toast(i18n::tr("lockscreen.people.failed", "name", name));
-          }
-        });
+        switchUser(person.login, person.name);
         PanelManager::instance().closePanel();
       },
       [] { PanelManager::instance().refresh(); }

@@ -1699,6 +1699,7 @@ void Application::initSystemBusServices() {
         m_panelManager.refresh();
       });
       m_lockScreen.setPeople(m_peopleService.get());
+      m_powerOverlay.setPeople(m_peopleService.get());
     } catch (const std::exception& e) {
       kLog.warn("switch user is not followed: {}", e.what());
     }
@@ -2340,6 +2341,28 @@ void Application::onAway(bool away) {
       m_linkService->stopRemoteControl(id);
     }
   }
+}
+
+void Application::switchUser(const std::string& login, const std::string& name) {
+  if (m_peopleService == nullptr) {
+    return;
+  }
+  const auto go = [this, login, name] {
+    m_peopleService->switchTo(login, [this, name](const std::string&) {
+      m_toastOverlay.show(i18n::tr("lockscreen.people.failed", "name", name));
+    });
+  };
+  if (const PipeWireService* pipewire = this->pipewire(); pipewire != nullptr) {
+    const auto& captures = pipewire->privacyState().captures;
+    const auto call = std::ranges::find_if(captures, [](const PrivacyCapture& capture) {
+      return capture.kind == PrivacyCaptureKind::Microphone && capture.processId != static_cast<std::uint32_t>(::getpid());
+    });
+    if (call != captures.end()) {
+      m_powerOverlay.askSwitch(call->appName, name, go);
+      return;
+    }
+  }
+  go();
 }
 
 void Application::syncLockScreenDoNotDisturb() {
