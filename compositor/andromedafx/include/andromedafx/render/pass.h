@@ -168,7 +168,7 @@ struct fx_render_texture_options {
   bool map_hdr_to_sdr;
   // Liquid glass strength, 0 to 1; draws with the effects shader. Used for blurred backdrops.
   float liquid;
-  // Specular rim only, 0 to 1 (frosted shapes); the shader draws the larger of rim and liquid.
+  // Specular rim, 0 to 1: the light on the edge, with or without refraction.
   float rim;
   // Target pixels per texel along each axis, for a half-size stored blur; 0 means 1. Refraction shifts by target
   // pixels.

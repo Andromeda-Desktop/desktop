@@ -408,9 +408,12 @@ namespace settings {
     page.line(*color, page.row("andromeda.appearance.edge_reflection"), text("edge-light"));
     addGroup(content, "color-and-text", std::move(color), scale);
 
-    auto more = pieces::quarters(scale);
+    // Its row is there while the light is on.
+    const auto* edgeLight = page.row("andromeda.appearance.edge_reflection_strength");
+    auto more = edgeLight != nullptr ? pieces::thirds(scale) : pieces::quarters(scale);
     page.amount(*more, page.row("andromeda.appearance.glass_blur"), text("blur"));
     page.amount(*more, page.row("andromeda.appearance.glass_lens"), text("bending"));
+    page.amount(*more, edgeLight, text("edge-brightness"));
     page.amount(*more, page.row("andromeda.appearance.window_glass_tint"), text("window-tint"));
     page.amount(*more, page.row("andromeda.appearance.window_glass_blur"), text("window-blur"));
     addGroup(content, "more-glass", std::move(more), scale);

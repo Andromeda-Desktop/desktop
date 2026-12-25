@@ -318,7 +318,7 @@ struct wlr_scene_blur {
   float shape_thickness;
   struct fx_glass glass; // role glass; on, it replaces liquid, rim, lens and tint_mix
   float liquid; // liquid glass strength, 0 to 1
-  float rim; // specular rim only, 0 to 1: no refraction and no lighter blur (frosted sheets)
+  float rim; // specular rim, 0 to 1
   float lens; // sharp backdrop through the rim band, 0 to 1
   float tint_mix[4]; // backdrop pre-mix toward rgb by a (glass density)
   struct wlr_box liquid_box; // node-local; empty = the node box and corners
@@ -1190,12 +1190,12 @@ void wlr_scene_blur_set_alpha(struct wlr_scene_blur* blur, float alpha);
 void wlr_scene_blur_set_glass(struct wlr_scene_blur* blur, const struct fx_glass* glass);
 
 /**
- * Sets the liquid glass strength, 0 to 1: refraction at the rim and a soft specular rim.
+ * Sets the liquid glass strength, 0 to 1: refraction at the rim.
  */
 void wlr_scene_blur_set_liquid(struct wlr_scene_blur* blur, float liquid);
 
 /**
- * Sets the specular rim alone, 0 to 1, for shapes that stay frosted. The drawn rim is the larger of rim and liquid.
+ * Sets the specular rim, 0 to 1: the light on the edge, with or without refraction.
  */
 void wlr_scene_blur_set_rim(struct wlr_scene_blur* blur, float rim);
 

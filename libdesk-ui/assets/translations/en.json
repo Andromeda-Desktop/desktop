@@ -3824,6 +3824,7 @@
       "color": "Main color",
       "color-and-text": "Color and text",
       "corners": "Corners",
+      "edge-brightness": "Light on edges",
       "edge-light": "Light along the edges of glass",
       "fast": "Fast",
       "font": "Font",
@@ -6344,6 +6345,10 @@
         "appearance-edge-reflection": {
           "label": "Edge Reflection",
           "description": "Light catches the glass edges and follows the pointer"
+        },
+        "appearance-edge-reflection-strength": {
+          "label": "Reflection Intensity",
+          "description": "How bright the light on glass edges is, from Subtle to Strong"
         },
         "appearance-window-glass-tint": {
           "label": "Tint",

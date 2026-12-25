@@ -26,8 +26,9 @@ namespace settings {
 
     // These glass amounts hold at 0.5, the design value.
     double held(std::string_view key, double value) {
-      constexpr std::array<std::string_view, 3> kHeld{
-          "andromeda.appearance.glass_blur", "andromeda.appearance.glass_lens", "andromeda.appearance.window_glass_tint"
+      constexpr std::array<std::string_view, 4> kHeld{
+          "andromeda.appearance.glass_blur", "andromeda.appearance.glass_lens",
+          "andromeda.appearance.edge_reflection_strength", "andromeda.appearance.window_glass_tint"
       };
       return std::ranges::contains(kHeld, key) && std::abs(value - 0.5) < 0.08 ? 0.5 : value;
     }

@@ -3243,7 +3243,9 @@ void PanelManager::syncGlassPieces(bool material) {
       const float w = node.width() * node.scaleX();
       // Content is laid out at the height the sheet will have; a piece that is the sheet has the height it has now.
       const bool sheet = m_activePanel->pieceIsSheet() && m_contentNode != nullptr;
-      const float h = (sheet ? m_contentNode->height() : node.height()) * node.scaleY();
+      const float height = sheet ? m_contentNode->height() : node.height();
+      const float h = height * node.scaleY();
+      const float corner = sheet ? m_activePanel->sheetPieceRadius(height) : *radius;
       const float scale = std::min(node.scaleX(), node.scaleY());
       const float l = std::max(x, x0);
       const float t = std::max(y, y0);
@@ -3262,7 +3264,7 @@ void PanelManager::syncGlassPieces(bool material) {
         const bool moving = last != m_pieceRects.end() && last->second != rect;
         offGrid = offGrid || (moving && rect != whole);
         rects.emplace(&node, rect);
-        pieces.push_back({moving ? rect : whole, std::min(*radius * scale, std::min(shown, h) * 0.5F), alpha});
+        pieces.push_back({moving ? rect : whole, std::min(corner * scale, std::min(shown, h) * 0.5F), alpha});
       }
       return;
     }

@@ -24,7 +24,7 @@ namespace {
       for (const float other : {0.0F, 0.5F, 1.0F}) {
         for (const bool contrast : {false, true}) {
           for (const bool solid : {false, true}) {
-            all.push_back({.tint = static_cast<float>(tint) / 10.0F, .blur = other, .lens = other, .edgeLight = solid, .reduceTransparency = solid, .increaseContrast = contrast});
+            all.push_back({.tint = static_cast<float>(tint) / 10.0F, .blur = other, .lens = other, .edgeLight = other, .reduceTransparency = solid, .increaseContrast = contrast});
           }
         }
       }

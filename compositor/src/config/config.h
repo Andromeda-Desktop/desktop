@@ -905,6 +905,8 @@ namespace andromeda {
       double glassLens = 0.5;
       // The specular edge of all glass.
       bool edgeReflection = true;
+      // 0 no edge light to 1 the brightest.
+      double edgeReflectionStrength = 0.5;
       // App window glass, 0 to 1.
       double windowGlassTint = 0.5;
       double windowGlassBlur = 0.4;

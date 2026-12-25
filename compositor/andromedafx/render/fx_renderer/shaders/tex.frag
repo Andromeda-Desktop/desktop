@@ -98,9 +98,9 @@ uniform float clip_radius_top_right;
 uniform float clip_radius_bottom_left;
 uniform float clip_radius_bottom_right;
 
-// Liquid glass (0 = off): the backdrop bends toward the centre near the rim and a soft specular rim lights the edge.
+// Liquid glass (0 = off): the backdrop bends toward the centre near the rim.
 uniform float liquid;
-// Specular rim alone (0 = off) for frosted shapes: the rim draws at max(liquid, rim), refraction only with liquid.
+// Specular rim (0 = off): the light on the edge, with or without refraction.
 uniform float rim;
 // Lens (0 = off): the sharp backdrop, displaced by the glass thickness, shows through the rim band over the blur.
 uniform float lens;
@@ -358,8 +358,7 @@ void main() {
   float lens_weight = 0.0;
   vec2 lens_uv = uv;
   vec2 lens_bend = vec2(0.0);
-  float shine = max(liquid, rim);
-  if (shine > 0.0) {
+  if (max(liquid, rim) > 0.0) {
     // t = 1 at the edge, 0 at the band's inner end.
     float band = liquid_band(liquid_size, liquid, liquid_scale);
     vec2 p = gl_FragCoord.xy;
@@ -381,7 +380,7 @@ void main() {
       // (glass_specular), lit from the key lights and the pointer; the coverage mask cuts it outside.
       // The pointer light also bleeds softly into the band, so it reads as light on glass, not a thicker line.
       float near = pointer_near(p, light);
-      specular = glass_specular(shine, d, rim_band(liquid_size, liquid, liquid_scale), liquid_scale, normal, near, liquid);
+      specular = glass_specular(rim, d, rim_band(liquid_size, liquid, liquid_scale), liquid_scale, normal, near, liquid);
       shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, liquid_scale, normal);
     }
   }
