@@ -134,7 +134,7 @@ namespace {
 WidgetFactory::WidgetFactory(const BarServices& services)
     : m_platform(services.platform), m_configService(services.config), m_config(services.config.config()),
       m_notifications(services.notifications), m_tray(services.tray), m_audio(services.audio),
-      m_easyEffects(services.easyEffects), m_upower(services.upower), m_sysmon(services.sysmon),
+      m_easyEffects(services.easyEffects), m_upower(services.upower), m_sysmon(services.sysmon), m_games(services.games),
       m_powerProfiles(services.powerProfiles), m_network(services.network), m_modem(services.modem),
       m_mpris(services.mpris),
       m_audioSpectrum(services.audioSpectrum), m_httpClient(services.httpClient), m_weather(services.weather),
@@ -572,6 +572,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
                     .config = f.m_configService,
                     .platform = f.m_platform,
                     .renderContext = f.m_renderContext,
+                    .games = f.m_games,
                 },
                 context.output, context.barPosition,
                 statsWidgetDefinition().resolve(context.config, context.settingContext)

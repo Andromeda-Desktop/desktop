@@ -610,6 +610,7 @@ private:
     m_bar.refresh();
     m_panelManager.refreshPanel("live");
   }};
+  std::unique_ptr<compositors::andromeda::AndromedaGames> m_games; // before the bar, whose stats listen to it
   Bar m_bar;
   Dock m_dock;
   shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager
@@ -617,7 +618,6 @@ private:
   // Closes the card of the computer's numbers and does `what` once it is off the screen.
   void afterStatsCard(std::function<void()> what); // or the view around the game
   void toggleGameTools();
-  std::unique_ptr<compositors::andromeda::AndromedaGames> m_games;
   GameView m_gameView;
   Timer m_afterStatsCard; // what the card asked for, once it is gone
   StatsPanel* m_statsPanel = nullptr; // the panel manager owns it

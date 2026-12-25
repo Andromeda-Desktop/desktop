@@ -1,5 +1,6 @@
 #include "shell/bar/widgets/stats_widget.h"
 
+#include "compositors/andromeda/andromeda_games.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
@@ -63,9 +64,68 @@ namespace {
 
 StatsWidget::StatsWidget(Form form, Services services, wl_output* output, std::string barPosition, Options options)
     : m_form(form), m_services(services), m_output(output), m_barPosition(std::move(barPosition)),
-      m_metrics(stats_pick::parse(options.show)) {}
+      m_options(std::move(options)), m_game(gameOpen()),
+      m_metrics(stats_pick::parse(m_game ? m_options.showInGame : m_options.show)) {
+  if (m_services.games != nullptr) {
+    m_listener = m_services.games->listen([this] {
+      followGame();
+      if (m_game) {
+        read();
+      }
+    });
+  }
+}
 
-StatsWidget::~StatsWidget() { retain(false); }
+StatsWidget::~StatsWidget() {
+  if (m_services.games != nullptr) {
+    m_services.games->forget(m_listener);
+  }
+  retain(false);
+}
+
+bool StatsWidget::gameOpen() const {
+  return m_services.games != nullptr && m_services.games->current().has_value() && !m_options.showInGame.empty();
+}
+
+void StatsWidget::useSet(bool game) {
+  const bool retained = m_retained;
+  retain(false);
+  m_game = game;
+  m_metrics = stats_pick::parse(game ? m_options.showInGame : m_options.show);
+  m_shown.clear();
+  m_texts.clear();
+  m_levels.clear();
+  retain(retained);
+  read();
+}
+
+void StatsWidget::followGame() {
+  if (gameOpen() == m_game || m_area == nullptr) {
+    return;
+  }
+  const auto fade = [this](float to, const Tokens::Spring& spring, std::function<void()> done) {
+    const auto apply = [this](float shown) {
+      m_valuesShown = shown;
+      for (Slot& slot : m_slots) {
+        slot.root->setOpacity(std::clamp(shown, 0.0F, 1.0F));
+      }
+      requestRedraw();
+    };
+    m_animations->cancelForOwner(m_slots.front().root);
+    m_animations->animateSpring(m_valuesShown, to, Style::spring(spring), apply, std::move(done), m_slots.front().root);
+    requestRedraw();
+  };
+  if (m_animations == nullptr || m_paused) {
+    useSet(gameOpen());
+    return;
+  }
+  fade(0.0F, Tokens::springFadeOut, [this, fade] {
+    if (gameOpen() != m_game) {
+      useSet(gameOpen());
+    }
+    fade(1.0F, Tokens::springFade, {});
+  });
+}
 
 float StatsWidget::round() const noexcept {
   return Style::scaledRadius(m_form == Form::Pill ? Tokens::radiusR16 : Tokens::radiusR12, m_contentScale);
@@ -127,13 +187,18 @@ void StatsWidget::retain(bool on) {
     return;
   }
   const auto both = [&](Metric metric, void (SystemMonitorService::*take)(), void (SystemMonitorService::*give)()) {
-    if (std::ranges::contains(m_metrics, metric)) {
+    // The processor's temperature may stand in for a graphics card without a sensor.
+    if (std::ranges::contains(m_metrics, metric)
+        || (metric == Metric::CpuTemperature && m_game && std::ranges::contains(m_metrics, Metric::GpuTemperature))) {
       (monitor->*(on ? take : give))();
     }
   };
   both(Metric::CpuTemperature, &SystemMonitorService::retainCpuTemp, &SystemMonitorService::releaseCpuTemp);
   both(Metric::Gpu, &SystemMonitorService::retainGpuUsage, &SystemMonitorService::releaseGpuUsage);
   both(Metric::GpuTemperature, &SystemMonitorService::retainGpuTemp, &SystemMonitorService::releaseGpuTemp);
+  if (const bool watch = on && std::ranges::contains(m_metrics, Metric::FrameRate); std::exchange(m_watching, watch) != watch) {
+    watch ? m_services.games->watch() : m_services.games->unwatch();
+  }
   if (!on) {
     m_tick.stop();
     monitor->releaseResting();
@@ -181,17 +246,24 @@ void StatsWidget::read() {
   if (m_services.monitor == nullptr || m_area == nullptr) {
     return;
   }
-  const stats_pick::Reading reading = readingOf(m_services.monitor->latest());
+  stats_pick::Reading reading = readingOf(m_services.monitor->latest());
+  if (m_game && m_services.games->frames()) {
+    reading.frameRate = m_services.games->frames()->rate;
+  }
   std::vector<Metric> shown;
   std::vector<std::string> usual;
   std::vector<std::string> texts;
   std::vector<TooltipRow> rows;
   std::vector<float> levels;
-  for (const Metric metric : m_metrics) {
+  for (const Metric picked : m_metrics) {
+    // Graphics without a sensor of their own share the processor's heat, as in most laptops.
+    const bool shared = m_game && picked == Metric::GpuTemperature && !reading.gpuTemperature
+        && !std::ranges::contains(m_shown, picked) && !std::ranges::contains(m_metrics, Metric::CpuTemperature);
+    const Metric metric = shared ? Metric::CpuTemperature : picked;
     std::optional<std::string> text = stats_pick::text(metric, reading);
     // The first readings come a moment after the bar, and a graphics card that sleeps says nothing: a value that is on
     // its way or was here before keeps its room.
-    if (!text.has_value() && (metric == Metric::Cpu || metric == Metric::Memory || std::ranges::contains(m_shown, metric))) {
+    if (!text.has_value() && (metric == Metric::Cpu || metric == Metric::Memory || metric == Metric::FrameRate || std::ranges::contains(m_shown, metric))) {
       text = "–";
     }
     if (text.has_value()) {
@@ -381,8 +453,8 @@ void StatsWidget::openMenu() {
   }
   const bool full = m_shown.size() >= stats_pick::kMost;
   std::vector<ContextMenuControlEntry> entries;
-  entries.push_back({.id = 0, .label = i18n::tr(full ? "stats.menu.full" : "stats.menu.pick"), .enabled = false, .header = true});
-  for (const stats_pick::Name& name : stats_pick::kNames) {
+  entries.push_back({.id = 0, .label = i18n::tr(full ? "stats.menu.full" : m_game ? "stats.menu.pick-game" : "stats.menu.pick"), .enabled = false, .header = true});
+  for (const stats_pick::Name& name : stats_pick::names(m_game)) {
     const bool missing = name.metric == Metric::CpuTemperature && !std::ranges::contains(m_shown, name.metric)
         && std::ranges::contains(m_metrics, name.metric);
     const bool on = !missing && std::ranges::contains(m_metrics, name.metric);
@@ -434,7 +506,7 @@ void StatsWidget::pick(Metric metric) {
     keys.emplace_back(stats_pick::keyOf(metric));
   }
   DeferredCall::callLater(
-      [&config = m_services.config, path = std::vector<std::string>{"widget", std::string(configName()), "values"},
+      [&config = m_services.config, path = std::vector<std::string>{"widget", std::string(configName()), m_game ? "game_values" : "values"},
        keys = std::move(keys)] mutable { (void)config.setOverride(path, std::move(keys)); }
   );
 }

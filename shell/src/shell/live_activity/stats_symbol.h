@@ -6,6 +6,7 @@
 #include <vector>
 
 class Box;
+class Glyph;
 class Node;
 
 // The symbol before a value of the stats pill: a chip, a memory bar, a graphics card or a thermometer that fills up to
@@ -43,4 +44,5 @@ private:
   Node* m_root = nullptr;
   std::vector<Box*> m_solid; // the parts that never empty
   Tank m_tank;
+  Glyph* m_glyph = nullptr;
 };

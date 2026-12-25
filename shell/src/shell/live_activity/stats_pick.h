@@ -18,7 +18,7 @@
 // without names: the symbol before each says what it is and fills up to its level (StatsSymbol). The pill's width comes from the widest usual value of each, so it stays still while the numbers change.
 namespace stats_pick {
 
-  enum class Metric : std::uint8_t { Cpu, Memory, CpuTemperature, Gpu, GpuTemperature, Network };
+  enum class Metric : std::uint8_t { Cpu, Memory, CpuTemperature, Gpu, GpuTemperature, Network, FrameRate };
 
   inline constexpr std::size_t kMost = 3; // more would make a large pill
 
@@ -26,6 +26,7 @@ namespace stats_pick {
     Metric metric;
     std::string_view key;
   };
+  // The values a desktop pill can show, and the same with the frame rate for the set of a game.
   inline constexpr std::array<Name, 6> kNames{{
       {Metric::Cpu, "cpu"},
       {Metric::Memory, "memory"},
@@ -34,6 +35,15 @@ namespace stats_pick {
       {Metric::GpuTemperature, "gpu_temperature"},
       {Metric::Network, "network"},
   }};
+  inline constexpr std::array<Name, 7> kGameNames = [] {
+    std::array<Name, 7> names{};
+    std::ranges::copy(kNames, names.begin());
+    names.back() = {Metric::FrameRate, "frame_rate"};
+    return names;
+  }();
+  [[nodiscard]] constexpr std::span<const Name> names(bool game) {
+    return game ? std::span<const Name>(kGameNames) : std::span<const Name>(kNames);
+  }
 
   // What this computer reads now; none: it has no such sensor, or the graphics card sleeps.
   struct Reading {
@@ -44,11 +54,12 @@ namespace stats_pick {
     std::optional<double> gpu;
     std::optional<double> gpuTemperature;
     std::optional<double> networkBytesPerSecond; // both ways
+    std::optional<double> frameRate;             // of the open game
   };
 
   [[nodiscard]] inline std::string_view keyOf(Metric metric) {
-    const auto it = std::ranges::find(kNames, metric, &Name::metric);
-    return it != kNames.end() ? it->key : std::string_view();
+    const auto it = std::ranges::find(kGameNames, metric, &Name::metric);
+    return it != kGameNames.end() ? it->key : std::string_view();
   }
 
   // The translation key of its full name.
@@ -62,8 +73,8 @@ namespace stats_pick {
   [[nodiscard]] inline std::vector<Metric> parse(std::span<const std::string> keys) {
     std::vector<Metric> out;
     for (const std::string& key : keys) {
-      const auto it = std::ranges::find(kNames, key, &Name::key);
-      if (it != kNames.end() && !std::ranges::contains(out, it->metric) && out.size() < kMost) {
+      const auto it = std::ranges::find(kGameNames, key, &Name::key);
+      if (it != kGameNames.end() && !std::ranges::contains(out, it->metric) && out.size() < kMost) {
         out.push_back(it->metric);
       }
     }
@@ -72,6 +83,8 @@ namespace stats_pick {
 
   [[nodiscard]] inline std::string percent(double value) { return std::format("{}%", std::lround(std::clamp(value, 0.0, 100.0))); }
   [[nodiscard]] inline std::string degrees(double celsius) { return std::format("{}°", std::lround(celsius)); }
+
+  [[nodiscard]] inline std::string frames(double perSecond) { return std::format("{}fps", std::lround(std::max(0.0, perSecond))); }
 
   // "24G"; under one gigabyte "800M".
   [[nodiscard]] inline std::string memory(std::uint64_t megabytes) {
@@ -103,6 +116,7 @@ namespace stats_pick {
     case Metric::Gpu: return as(reading.gpu, percent);
     case Metric::GpuTemperature: return as(reading.gpuTemperature, degrees);
     case Metric::Network: return as(reading.networkBytesPerSecond, rate);
+    case Metric::FrameRate: return as(reading.frameRate, frames);
     }
     return std::nullopt;
   }
@@ -125,7 +139,8 @@ namespace stats_pick {
       return reading.memoryUsedMb.has_value() && reading.memoryTotalMb > 0
           ? of(static_cast<double>(*reading.memoryUsedMb), 0.0, static_cast<double>(reading.memoryTotalMb))
           : std::nullopt;
-    case Metric::Network: return std::nullopt;
+    case Metric::Network:
+    case Metric::FrameRate: return std::nullopt;
     }
     return std::nullopt;
   }
@@ -159,6 +174,7 @@ namespace stats_pick {
       return std::string(std::max<std::size_t>(2, total.size()) - 1, '8') + "G";
     }
     case Metric::Network: return "888K";
+    case Metric::FrameRate: return "888fps";
     }
     return {};
   }

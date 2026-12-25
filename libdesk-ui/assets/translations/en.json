@@ -8188,11 +8188,13 @@
     "memory": "Memory",
     "menu": {
       "full": "Three show. Switch one off first",
-      "pick": "Show in the bar"
+      "pick": "Show in the bar",
+      "pick-game": "Show while a game is open"
     },
     "names": {
       "cpu": "Processor",
       "cpu-temperature": "Processor Temperature",
+      "frame-rate": "Frame Rate",
       "gpu": "Graphics",
       "gpu-temperature": "Graphics Temperature",
       "memory": "Memory",

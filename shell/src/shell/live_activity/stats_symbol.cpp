@@ -3,6 +3,7 @@
 #include "render/scene/node.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
+#include "ui/controls/glyph.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
@@ -68,6 +69,13 @@ StatsSymbol::StatsSymbol(Metric metric, float scale) : m_scale(scale), m_owned(s
     solid(6.0F, 3.0F, 5.0F, 1.0F, 0.0F);
     solid(8.0F, 4.0F, 1.0F, 9.0F, 0.0F);
     break;
+  case Metric::FrameRate: break;
+  }
+  if (metric == Metric::FrameRate) {
+    // A game: its rate has no top to fill up to, for the display's is only one of many.
+    m_width = 16.0F * scale;
+    m_root->addChild(ui::glyph({.out = &m_glyph, .glyph = "device-gamepad-2", .glyphSize = m_width, .color = inkOf(false)}));
+    m_glyph->setPosition(0.0F, std::round((m_height - m_width) * 0.5F));
   }
   m_root->setSize(m_width, m_height);
   set(0.0F, false);
@@ -113,6 +121,9 @@ void StatsSymbol::tank(
 void StatsSymbol::set(float level, bool hot) {
   for (Box* box : m_solid) {
     box->setFill(inkOf(hot));
+  }
+  if (m_glyph != nullptr) {
+    m_glyph->setColor(inkOf(hot));
   }
   if (m_tank.fill == nullptr) {
     return;
