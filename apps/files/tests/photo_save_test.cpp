@@ -292,7 +292,14 @@ int main() {
   const auto turnedLink = opened ? photo_save::save(*opened, Recipe{.turns = 1}, false, pictures, kCodec) : std::unexpected(Problem::Failed);
   CHECK(turnedLink && turnedLink->original && photo_save::originalOf(four).has_value());
   CHECK(decode(four, read(four))->width == 32 && fs::hard_link_count(three) == 2);
-  CHECK(turnedLink && photo_save::undo(three, turnedLink->undo, kCodec).has_value());
+  const std::string turnedNow = read(four);
+  // Edited again, the turn counts once.
+  auto turnedAgain = photo_save::open(three, kCodec);
+  CHECK(turnedAgain && turnedAgain->recipe == Recipe{.turns = 1});
+  const auto twice = turnedAgain ? photo_save::save(*turnedAgain, Recipe{.turns = 1, .brightness = 0.2F}, false, pictures, kCodec) : std::unexpected(Problem::Failed);
+  CHECK(twice && decode(four, read(four))->width == 32 && decode(four, read(four))->height == 40);
+  CHECK(twice && photo_save::undo(three, twice->undo, kCodec).has_value() && decode(four, read(four))->width == 32);
+  CHECK(turnedLink && turnedAgain && read(four) == turnedNow && photo_save::undo(three, turnedLink->undo, kCodec).has_value());
   CHECK(read(four) == untouched && fs::hard_link_count(three) == 2);
 
   // A folder that takes no files: the edit goes to Pictures, and the folder is as it was.

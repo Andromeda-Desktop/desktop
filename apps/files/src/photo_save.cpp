@@ -423,8 +423,13 @@ namespace photo_save {
     photo_meta::Format format = photo_meta::formatOf(photo.bytes);
     const bool foreign = format == photo_meta::Format::Other;
     std::string file;
+    // Turned by its tag, the pixels stay as they are, and turning back gives the same file: nothing has to be kept beside
+    // it. With something kept, the turn belongs to the recipe alone: in the tag too, the next edit would count it twice.
+    // A file with several names is written in place, where a power cut could leave half of it: that one is kept first.
+    const bool original = photo.kept.has_value();
+    const bool byTag = place != Place::Here || (st.st_nlink == 1 && (!original || photo.kept->base == photo.kept->original));
     bool stored = false; // the pixels are still the ones of the base file
-    if (format == photo_meta::Format::Jpeg && recipe.onlyTurned()) {
+    if (format == photo_meta::Format::Jpeg && recipe.onlyTurned() && byTag) {
       if (auto turned = photo_meta::turnedJpeg(photo.bytes, recipe.turns, recipe.mirror)) {
         file = std::move(*turned);
         stored = true;
@@ -473,10 +478,7 @@ namespace photo_save {
       return std::unexpected(Problem::Failed);
     }
 
-    const bool original = photo.kept.has_value();
-    if (stored && !(original && photo.kept->base != photo.kept->original) && st.st_nlink == 1) {
-      // Turned by its tag: turning back gives the same file, so there is nothing to keep. A file with several names is
-      // written in place, where a power cut could leave half of it: that one is kept first, as for any other edit.
+    if (stored) {
       if (auto written = writeFile(photo.path, {.bytes = file, .mtimeNs = time, .like = &photo.path, .replace = true}); !written) {
         return std::unexpected(written.error());
       }
