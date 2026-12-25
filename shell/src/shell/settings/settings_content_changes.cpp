@@ -56,7 +56,7 @@ namespace settings {
         {"input.mouse.sensitivity", "mouse", "settings.input.speed"},
         {"input.tablet.enabled", "mouse", "settings.input.tablet.enabled"},
         {"input.tablet.left_handed", "mouse", "settings.input.touchpad.left-handed"},
-        {"input.touch.enabled", "mouse", "settings.input.touchscreen.enabled"},
+        {"input.touch.enabled", "mouse", "settings.input.touchscreen"},
         {"input.touchpad.accel_profile", "mouse", "settings.input.accel-profile"},
         {"input.touchpad.click_method", "mouse", "settings.input.touchpad.click-method"},
         {"input.touchpad.disable_on_external_mouse", "mouse", "settings.input.touchpad.disable-on-external-mouse"},

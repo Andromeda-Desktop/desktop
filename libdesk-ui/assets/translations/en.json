@@ -5896,6 +5896,10 @@
           "label": "Window Corners",
           "description": "Rounding of window corners"
         },
+        "input-touch-enabled": {
+          "label": "Touchscreen",
+          "description": "Turn it off and the screen ignores your fingers. It comes back on by itself when there is no mouse or touchpad to use, and while a 2-in-1 is folded."
+        },
         "appearance-outer-border-width": {
           "label": "Outer Border Width",
           "description": "A second border outside the focus border, in the outer border color"
@@ -7583,7 +7587,7 @@
       "tablet": "Tablet",
       "tablet.enabled": "Use tablet",
       "touchscreen": "Touchscreen",
-      "touchscreen.enabled": "Use touchscreen"
+      "touchscreen-stays-on": "It stays on because there is no mouse or touchpad to use. Connect one, or switch it on, to turn touch off."
     },
     "datetime": {
       "unavailable": "Time settings are not available on this system.",

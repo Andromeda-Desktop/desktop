@@ -24,10 +24,10 @@ build = "compositor"
 
 [[feature]]
 name = "input: touch"
-keywords = ["touch", "touchscreen", "finger"]
+keywords = ["touch", "touchscreen", "finger", "disable touch", "touch off"]
 module = "compositor"
-entry = ["compositor/src/input/cursor_touch.cpp"]
-test = "compositor/tests/harness"
+entry = ["compositor/src/input/cursor_touch.cpp", "compositor/src/server/server_events_input.cpp", "shell/src/shell/settings/settings_content_input.cpp"]
+test = "tests/e2e/touchscreen.sh"
 build = "compositor"
 
 [[feature]]

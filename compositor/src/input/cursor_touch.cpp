@@ -42,6 +42,9 @@ namespace andromeda {
   }
 
   void Cursor::handleTouchDown(void* data) {
+    if (!m_server->touchOn()) {
+      return;
+    }
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr) {
       capture->suspend();
     }

@@ -1664,6 +1664,9 @@ namespace andromeda {
     m_keyboards.clear();
 #ifdef ANDROMEDA_TEST_IPC
     m_seatKeyboardForTest.reset();
+    m_touchForTest.reset();
+    m_mouseForTest.reset();
+    m_touchpadForTest.reset();
 #endif
   }
 
