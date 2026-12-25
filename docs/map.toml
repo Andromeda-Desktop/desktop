@@ -1442,6 +1442,14 @@ test = "shell/tests/greeter_appearance_sync_test.cpp"
 build = "shell"
 
 [[feature]]
+name = "switch user: several people logged in (greetd)"
+keywords = ["switch user", "fast user switching", "several people", "greetd patches", "greetd"]
+module = "shell"
+entry = ["session/greetd/patches/0011-context-server-switch-user-several-people-stay-logge.patch"]
+test = "session/greetd/tests/several_people.sh"
+build = "shell"
+
+[[feature]]
 name = "session: greetd config"
 keywords = ["greetd", "greetd config", "greeter config", "greetd toml", "pam"]
 module = "shell"
