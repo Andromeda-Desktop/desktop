@@ -262,10 +262,10 @@ namespace {
   }
 
   // The file is read as it was at the moment of a crash.
-  void crash(const std::string& file) {
+  void crashAt(const std::string& file, const char* rate) {
     const pid_t child = fork();
     if (child == 0) {
-      RecordingPipeline pipeline(setup(file, "30/1"));
+      RecordingPipeline pipeline(setup(file, rate));
       const Time start = begin(pipeline);
       pipeline.setSound({.microphone = false, .computer = true});
       run(pipeline, start + 6s);
@@ -280,6 +280,10 @@ namespace {
     );
     check(tone(samples(file), 0.5, 2.0, 440.0) > 0.1, "with its sound");
   }
+
+  void crash(const std::string& file) { crashAt(file, "30/1"); }
+  // Many packets of sound follow each other, which the muxer writes down in another way.
+  void crashStill(const std::string& file) { crashAt(file, "5/1"); }
 
   void fullDisk(const std::string& file) {
     signal(SIGXFSZ, SIG_IGN);
@@ -410,9 +414,16 @@ int main() {
   std::filesystem::create_directories(folder);
 
   const std::array cases{
-      std::pair{"sounds", &sounds}, std::pair{"pauses", &pauses},      std::pair{"still", &still},
-      std::pair{"crash", &crash},   std::pair{"full disk", &fullDisk}, std::pair{"early", &early},
-      std::pair{"crop", &crop},     std::pair{"gone", &gone},          std::pair{"resized", &resized},
+      std::pair{"sounds", &sounds},
+      std::pair{"pauses", &pauses},
+      std::pair{"still", &still},
+      std::pair{"crash", &crash},
+      std::pair{"crash, few pictures", &crashStill},
+      std::pair{"full disk", &fullDisk},
+      std::pair{"early", &early},
+      std::pair{"crop", &crop},
+      std::pair{"gone", &gone},
+      std::pair{"resized", &resized},
   };
   std::vector<pid_t> children;
   for (const auto& [name, body] : cases) {

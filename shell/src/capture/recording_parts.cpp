@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <optional>
 #include <string_view>
-#include <utility>
+#include <vector>
 
 namespace {
 
@@ -13,12 +13,15 @@ namespace {
   constexpr std::size_t kHeader = 8;
   constexpr std::size_t kFullHeader = 12; // with version and flags
 
-  // Flags of a track's part (tfhd) and of a run of samples in it (trun).
-  constexpr std::uint32_t kBaseOffset = 0x1;
+  // Flags of a track's part (tfhd): the fields that follow its number, in this order.
+  constexpr std::uint32_t kBase = 0x1; // where the part's data begins, 8 bytes
   constexpr std::uint32_t kDescription = 0x2;
   constexpr std::uint32_t kAllLength = 0x8;
   constexpr std::uint32_t kAllSize = 0x10;
   constexpr std::uint32_t kAllFlags = 0x20;
+  // The data is counted from the index itself instead of from kBase.
+  constexpr std::uint32_t kBaseIsIndex = 0x20000;
+  // Flags of a run of samples in it (trun): two fields for the run, then those of each sample.
   constexpr std::uint32_t kRunOffset = 0x1;
   constexpr std::uint32_t kRunFirstFlags = 0x4;
   constexpr std::uint32_t kEachLength = 0x100;
@@ -26,16 +29,14 @@ namespace {
   constexpr std::uint32_t kEachFlags = 0x400;
   constexpr std::uint32_t kEachShift = 0x800;
 
-  // Sample flags as mp4mux writes them.
-  constexpr std::uint32_t kStandsAlone = 0xc0;
-  constexpr std::uint32_t kNeedsOthers = 0x100c0;
-
   std::uint32_t get(Bytes bytes, std::size_t at) {
-    return at + 4 > bytes.size() ? 0U
-                                 : (std::uint32_t{bytes[at]} << 24U)
-            | (std::uint32_t{bytes[at + 1]} << 16U)
-            | (std::uint32_t{bytes[at + 2]} << 8U)
-            | std::uint32_t{bytes[at + 3]};
+    if (at + 4 > bytes.size()) {
+      return 0;
+    }
+    return (std::uint32_t{bytes[at]} << 24U)
+        | (std::uint32_t{bytes[at + 1]} << 16U)
+        | (std::uint32_t{bytes[at + 2]} << 8U)
+        | std::uint32_t{bytes[at + 3]};
   }
   void put(Bytes bytes, std::size_t at, std::uint32_t value) {
     if (at + 4 <= bytes.size()) {
@@ -44,9 +45,8 @@ namespace {
       }
     }
   }
-  // Version and flags share four bytes; the version is 0 or 1.
+  // Version and flags share four bytes.
   std::uint32_t flagsOf(Bytes box) { return get(box, kHeader) & 0xFFFFFFU; }
-  void setFlags(Bytes box, std::uint32_t flags) { put(box, kHeader, (get(box, kHeader) & 0xFF000000U) | flags); }
 
   bool is(Bytes box, std::string_view type) {
     return box.size() >= kHeader && std::ranges::equal(box.subspan(4, 4), type);
@@ -63,127 +63,166 @@ namespace {
       content = content.subspan(size);
     }
   }
-  Bytes child(Bytes box, std::string_view type) {
-    Bytes found;
-    boxes(box.subspan(std::min(kHeader, box.size())), [&](Bytes inner) {
-      if (found.empty() && is(inner, type)) {
-        found = inner;
-      }
-    });
-    return found;
+
+  struct Track {
+    Bytes head; // tfhd
+    std::vector<Bytes> runs;
+    // What the head says for every sample, or what the first sample has: mp4mux leaves out what equals that.
+    std::optional<std::uint32_t> length;
+    std::optional<std::uint32_t> size;
+    // A sample's length or size is written nowhere.
+    bool incomplete = false;
+  };
+
+  std::size_t bytesPerSample(std::uint32_t flags) {
+    std::size_t bytes = 0;
+    for (const std::uint32_t field : {kEachLength, kEachSize, kEachFlags, kEachShift}) {
+      bytes += (flags & field) != 0 ? 4 : 0;
+    }
+    return bytes;
+  }
+  std::size_t firstSample(std::uint32_t flags) {
+    return kFullHeader + 4 + ((flags & kRunOffset) != 0 ? 4 : 0) + ((flags & kRunFirstFlags) != 0 ? 4 : 0);
   }
 
-  // The length most samples of a track have.
-  std::uint32_t usualLength(Bytes stts) {
-    std::uint32_t most = 0;
-    std::uint32_t length = 0;
-    const std::size_t entries = std::min<std::size_t>(get(stts, kFullHeader), stts.size() / 8);
-    for (std::size_t i = 0; i < entries; ++i) {
-      const std::size_t at = kFullHeader + 4 + i * 8;
-      if (get(stts, at) > most) {
-        most = get(stts, at);
-        length = get(stts, at + 4);
+  Track read(Bytes traf) {
+    Track track;
+    boxes(traf.subspan(kHeader), [&](Bytes box) {
+      if (is(box, "tfhd") && box.size() > kFullHeader) {
+        track.head = box;
+      } else if (is(box, "trun") && box.size() >= kFullHeader + 4) {
+        track.runs.push_back(box);
+      }
+    });
+    if (track.head.empty() || track.runs.empty()) {
+      return track;
+    }
+    const std::uint32_t common = flagsOf(track.head);
+    std::size_t at = kFullHeader + 4 + ((common & kBase) != 0 ? 8 : 0) + ((common & kDescription) != 0 ? 4 : 0);
+    if ((common & kAllLength) != 0) {
+      track.length = get(track.head, at);
+      at += 4;
+    }
+    if ((common & kAllSize) != 0) {
+      track.size = get(track.head, at);
+    }
+    for (const Bytes run : track.runs) {
+      const std::uint32_t flags = flagsOf(run);
+      track.incomplete = track.incomplete
+          || (common & kAllLength) + (flags & kEachLength) == 0
+          || (common & kAllSize) + (flags & kEachSize) == 0;
+    }
+    const std::uint32_t flags = flagsOf(track.runs.front());
+    std::size_t field = firstSample(flags);
+    if ((flags & kEachLength) != 0) {
+      track.length = track.length.value_or(get(track.runs.front(), field));
+      field += 4;
+    }
+    if ((flags & kEachSize) != 0) {
+      track.size = track.size.value_or(get(track.runs.front(), field));
+    }
+    return track;
+  }
+
+  // Where the last sample's data ends, counted from the base.
+  std::optional<std::int64_t> endOf(const Track& track) {
+    std::int64_t end = 0;
+    for (const Bytes run : track.runs) {
+      const std::uint32_t flags = flagsOf(run);
+      const std::size_t samples = get(run, kFullHeader);
+      const std::size_t step = bytesPerSample(flags);
+      if ((flags & kRunOffset) == 0 || firstSample(flags) + samples * step != run.size()) {
+        return std::nullopt;
+      }
+      std::int64_t at = static_cast<std::int32_t>(get(run, kFullHeader + 4));
+      if ((flags & kEachSize) == 0) {
+        at += static_cast<std::int64_t>(samples) * track.size.value_or(0);
+      } else {
+        const std::size_t size = firstSample(flags) + ((flags & kEachLength) != 0 ? 4 : 0);
+        for (std::size_t i = 0; i < samples; ++i) {
+          at += get(run, size + i * step);
+        }
+      }
+      end = std::max(end, at);
+    }
+    return end;
+  }
+
+  // The base takes 8 bytes. Counted from the index instead, they are free for the length and the size of all samples.
+  void complete(const Track& track, std::int64_t fromIndex) {
+    const std::uint32_t before = flagsOf(track.head);
+    auto kept = [&, at = kFullHeader + 4 + 8](std::uint32_t field) mutable {
+      std::optional<std::uint32_t> value;
+      if ((before & field) != 0) {
+        value = get(track.head, at);
+        at += 4;
+      }
+      return value;
+    };
+    std::optional<std::uint32_t> description = kept(kDescription);
+    const bool hadLength = kept(kAllLength).has_value();
+    const bool hadSize = kept(kAllSize).has_value();
+    const std::optional<std::uint32_t> sampleFlags = kept(kAllFlags);
+    if ((hadLength || hadSize) && !description.has_value()) {
+      description = 1; // the only one mp4mux writes; it fills the place
+    }
+
+    std::uint32_t flags = kBaseIsIndex;
+    std::size_t at = kFullHeader + 4;
+    const auto write = [&](std::uint32_t field, std::optional<std::uint32_t> value) {
+      if (value.has_value()) {
+        flags |= field;
+        put(track.head, at, *value);
+        at += 4;
+      }
+    };
+    write(kDescription, description);
+    write(kAllLength, track.length);
+    write(kAllSize, track.size);
+    write(kAllFlags, sampleFlags);
+    put(track.head, kHeader, (get(track.head, kHeader) & 0xFF000000U) | flags);
+    for (const Bytes run : track.runs) {
+      const auto offset = static_cast<std::int32_t>(get(run, kFullHeader + 4));
+      put(run, kFullHeader + 4, static_cast<std::uint32_t>(static_cast<std::int32_t>(offset + fromIndex)));
+    }
+  }
+
+  void completeIndex(Bytes moof) {
+    std::vector<Track> tracks;
+    boxes(moof.subspan(kHeader), [&](Bytes box) {
+      if (is(box, "traf")) {
+        tracks.push_back(read(box));
+      }
+    });
+    if (std::ranges::none_of(tracks, &Track::incomplete)) {
+      return;
+    }
+    // The index comes right after the data that it describes.
+    std::int64_t end = 0;
+    for (const Track& track : tracks) {
+      const auto trackEnd = track.head.empty() ? std::nullopt : endOf(track);
+      if (!trackEnd.has_value()
+          || (flagsOf(track.head) & kBase) == 0
+          || !std::ranges::equal(
+              track.head.subspan(kFullHeader + 4, 8), tracks.front().head.subspan(kFullHeader + 4, 8)
+          )) {
+        return;
+      }
+      end = std::max(end, *trackEnd);
+    }
+    for (const Track& track : tracks) {
+      if (track.incomplete && track.length.has_value() && track.size.has_value()) {
+        complete(track, -end);
       }
     }
-    return length;
   }
 
 } // namespace
 
-void RecordingParts::complete(std::span<std::uint8_t> written) {
-  boxes(written, [this](Bytes box) {
-    if (is(box, "moov")) {
-      header(box);
-    } else if (is(box, "moof")) {
-      boxes(box.subspan(kHeader), [this](Bytes inner) {
-        if (is(inner, "traf")) {
-          part(inner);
-        }
-      });
-    }
-  });
-}
-
-// Writes down for each track what a sample is and how long it lasts when a part does not say.
-void RecordingParts::header(Bytes moov) {
-  m_tracks.clear();
-  boxes(moov.subspan(kHeader), [&](Bytes trak) {
-    if (!is(trak, "trak")) {
-      return;
-    }
-    const Bytes tkhd = child(trak, "tkhd");
-    const Bytes mdia = child(trak, "mdia");
-    if (tkhd.size() <= kFullHeader || mdia.empty()) {
-      return;
-    }
-    // Two dates come before the number, twice as long in version 1.
-    const std::uint32_t id = get(tkhd, kFullHeader + (tkhd[kHeader] == 1 ? 16 : 8));
-    const Bytes handler = child(mdia, "hdlr");
-    const bool pictures = handler.size() >= kFullHeader + 8
-        && std::ranges::equal(handler.subspan(kFullHeader + 4, 4), std::string_view("vide"));
-    const std::uint32_t flags = pictures ? kNeedsOthers : kStandsAlone;
-    const std::uint32_t length = usualLength(child(child(child(mdia, "minf"), "stbl"), "stts"));
-
-    boxes(child(moov, "mvex").subspan(child(moov, "mvex").empty() ? 0 : kHeader), [&](Bytes trex) {
-      if (is(trex, "trex") && get(trex, kFullHeader) == id) {
-        put(trex, kFullHeader + 8, length);
-        put(trex, kFullHeader + 16, flags);
-        m_tracks.push_back({.id = id, .flags = flags});
-      }
-    });
-  });
-}
-
-void RecordingParts::part(Bytes traf) const {
-  const Bytes tfhd = child(traf, "tfhd");
-  if (tfhd.empty() || (flagsOf(tfhd) & kAllSize) != 0) {
-    return;
-  }
-  const std::uint32_t id = get(tfhd, kFullHeader);
-  const auto track = std::ranges::find(m_tracks, id, &Track::id);
-  if (track == m_tracks.end()) {
-    return;
-  }
-
-  // What mp4mux left out is what the first sample of the part has.
-  std::optional<std::uint32_t> size;
-  bool first = true;
-  boxes(traf.subspan(kHeader), [&](Bytes trun) {
-    if (!is(trun, "trun")) {
-      return;
-    }
-    const std::uint32_t flags = flagsOf(trun);
-    const std::size_t sample = kFullHeader
-        + 4
-        + ((flags & kRunOffset) != 0 ? 4 : 0)
-        + ((flags & kRunFirstFlags) != 0 ? 4 : 0)
-        + ((flags & kEachLength) != 0 ? 4 : 0);
-    if (std::exchange(first, false)) {
-      if ((flags & kEachSize) != 0) {
-        size = get(trun, sample);
-      }
-      return;
-    }
-    if (!size.has_value() || (flags & kEachSize) != 0) {
-      return;
-    }
-    const std::uint32_t common = flagsOf(tfhd);
-    if ((flags & kEachFlags) != 0 && get(trun, kFullHeader) == 1 && (flags & kEachShift) == 0) {
-      // The place of the sample's flags takes its size; the flags are the usual ones.
-      if (get(trun, sample) == track->flags) {
-        setFlags(trun, (flags & ~kEachFlags) | kEachSize);
-        put(trun, sample, *size);
-      }
-    } else if ((common & kAllFlags) != 0) {
-      const std::size_t at = kFullHeader
-          + 4
-          + ((common & kBaseOffset) != 0 ? 8 : 0)
-          + ((common & kDescription) != 0 ? 4 : 0)
-          + ((common & kAllLength) != 0 ? 4 : 0);
-      if (get(tfhd, at) == track->flags) {
-        setFlags(tfhd, (common & ~kAllFlags) | kAllSize);
-        put(tfhd, at, *size);
-      }
+void completeRecordingParts(std::span<std::uint8_t> written) {
+  boxes(written, [](Bytes box) {
+    if (is(box, "moof")) {
+      completeIndex(box);
     }
   });
 }

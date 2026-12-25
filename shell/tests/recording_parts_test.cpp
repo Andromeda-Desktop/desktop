@@ -1,10 +1,12 @@
-// The index boxes mp4mux writes for a recording, with the size of a part's last sample missing.
+// Builds the index of a part as mp4mux of GStreamer 1.28 does, with random runs of samples, and reads it back by the
+// rules of ISO 14496-12: after the repair every sample must have its place, size and length.
 #include "capture/recording_parts.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <print>
 #include <random>
-#include <string>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -15,128 +17,284 @@ namespace {
   int g_failures = 0;
 
   void check(bool ok, std::string_view what) {
-    if (!ok) {
-      ++g_failures;
+    if (!ok && ++g_failures < 20) {
       std::println(stderr, "FAIL: {}", what);
     }
   }
 
-  Data words(std::initializer_list<std::uint32_t> values) {
-    Data out;
+  void add(Data& out, std::initializer_list<std::uint32_t> values) {
     for (const std::uint32_t value : values) {
       for (int shift = 24; shift >= 0; shift -= 8) {
         out.push_back(static_cast<std::uint8_t>(value >> static_cast<unsigned>(shift)));
       }
     }
-    return out;
   }
-  Data box(std::string_view type, std::initializer_list<Data> content) {
-    Data body;
-    for (const Data& part : content) {
-      body.insert(body.end(), part.begin(), part.end());
-    }
-    Data out = words({static_cast<std::uint32_t>(body.size() + 8)});
+  Data box(std::string_view type, const std::vector<Data>& content) {
+    Data out(4);
     out.insert(out.end(), type.begin(), type.end());
-    out.insert(out.end(), body.begin(), body.end());
+    for (const Data& part : content) {
+      out.insert(out.end(), part.begin(), part.end());
+    }
+    Data size;
+    add(size, {static_cast<std::uint32_t>(out.size())});
+    std::ranges::copy(size, out.begin());
     return out;
   }
 
-  Data track(std::uint32_t id, std::uint32_t handler, Data lengths) {
-    return box(
-        "trak",
-        {box("tkhd", {words({7, 1, 2, id, 0})}),
-         box("mdia",
-             {box("hdlr", {words({0, 0, handler, 0})}),
-              box("minf", {box("stbl", {box("stsd", {words({0, 0})}), box("stts", {std::move(lengths)})})})})}
-    );
-  }
-  Data
-  header(std::uint32_t videoLength, std::uint32_t videoFlags, std::uint32_t soundLength, std::uint32_t soundFlags) {
-    return box(
-        "moov",
-        {box("mvhd", {words({0, 0})}), track(1, 0x76696465, words({0, 2, 1, 7, 29, 100})),
-         track(2, 0x736f756e, words({0, 3, 1, 680, 48, 960, 1, 961})),
-         box("mvex",
-             {box("trex", {words({0, 1, 1, videoLength, 0, videoFlags})}),
-              box("trex", {words({0, 2, 1, soundLength, 0, soundFlags})})})}
-    );
-  }
+  struct Sample {
+    std::uint64_t at = 0; // in the file
+    std::uint32_t size = 0;
+    std::uint32_t length = 0;
+    std::uint32_t flags = 0;
+    bool operator==(const Sample&) const = default;
+  };
 
-  Data part(Data tfhd, std::initializer_list<Data> runs) {
-    Data all;
-    for (const Data& run : runs) {
-      const Data trun = box("trun", {run});
-      all.insert(all.end(), trun.begin(), trun.end());
+  // atom_traf_add_samples() of gst-plugins-good 1.28.2, atoms.c.
+  struct Track {
+    struct Run {
+      std::uint32_t flags = 1;
+      std::uint32_t offset = 0;
+      std::uint32_t firstFlags = 0;
+      std::vector<Sample> samples;
+    };
+    std::uint32_t flags = 0;
+    Sample common;
+    std::vector<Run> runs;
+
+    void put(const Sample& sample, std::uint32_t offset, bool follows) {
+      if (runs.empty()) {
+        flags = 0x38;
+        common = sample;
+      }
+      const bool appended = follows && !runs.empty();
+      if (!appended) {
+        runs.push_back({.offset = offset, .firstFlags = sample.flags, .samples = {}});
+      }
+      Run& run = runs.back();
+      if (common.length != sample.length || appended) {
+        flags &= ~0x8U;
+        std::ranges::for_each(runs, [](Run& r) { r.flags |= 0x100; });
+      }
+      if (common.size != sample.size || appended) {
+        flags &= ~0x10U;
+        std::ranges::for_each(runs, [](Run& r) { r.flags |= 0x200; });
+      }
+      if (common.flags != sample.flags || appended) {
+        if (run.samples.size() == 1) {
+          common.flags = sample.flags;
+          run.flags |= 0x4;
+        } else {
+          flags &= ~0x20U;
+          run.flags = (run.flags | 0x400) & ~0x4U;
+        }
+      }
+      run.samples.push_back(sample);
     }
-    return box(
-        "moof",
-        {box("mfhd", {words({0, 1})}),
-         box("traf", {box("tfhd", {std::move(tfhd)}), box("tfdt", {words({0, 3000})}), std::move(all)})}
-    );
+
+    [[nodiscard]] Data write(std::uint32_t id, std::uint64_t base) const {
+      Data tfhd;
+      add(tfhd, {flags | 0x1, id, static_cast<std::uint32_t>(base >> 32U), static_cast<std::uint32_t>(base)});
+      if ((flags & 0x8) != 0) {
+        add(tfhd, {common.length});
+      }
+      if ((flags & 0x10) != 0) {
+        add(tfhd, {common.size});
+      }
+      if ((flags & 0x20) != 0) {
+        add(tfhd, {common.flags});
+      }
+      Data tfdt;
+      add(tfdt, {0, 3000});
+      std::vector<Data> content{box("tfhd", {tfhd}), box("tfdt", {tfdt})};
+      for (const Run& run : runs) {
+        Data trun;
+        add(trun, {run.flags, static_cast<std::uint32_t>(run.samples.size()), run.offset});
+        if ((run.flags & 0x4) != 0) {
+          add(trun, {run.firstFlags});
+        }
+        for (const Sample& sample : run.samples) {
+          if ((run.flags & 0x100) != 0) {
+            add(trun, {sample.length});
+          }
+          if ((run.flags & 0x200) != 0) {
+            add(trun, {sample.size});
+          }
+          if ((run.flags & 0x400) != 0) {
+            add(trun, {sample.flags});
+          }
+        }
+        content.push_back(box("trun", {trun}));
+      }
+      return box("traf", content);
+    }
+  };
+
+  // ---- a reader of its own -----------------------------------------------------------------------------------------
+
+  class Reader {
+  public:
+    explicit Reader(std::span<const std::uint8_t> bytes) : m_bytes(bytes) {}
+    std::uint32_t next() {
+      std::uint32_t value = 0;
+      for (int i = 0; i < 4; ++i) {
+        value = (value << 8U) | (m_at < m_bytes.size() ? m_bytes[m_at] : 0U);
+        ++m_at;
+      }
+      return value;
+    }
+    [[nodiscard]] bool inside() const { return m_at <= m_bytes.size(); }
+
+  private:
+    std::span<const std::uint8_t> m_bytes;
+    std::size_t m_at = 0;
+  };
+  template <class F> void each(std::span<const std::uint8_t> content, F&& f) {
+    while (content.size() >= 8) {
+      const std::size_t size = Reader(content).next();
+      f(std::string_view(reinterpret_cast<const char*>(content.data()) + 4, 4), content.subspan(8, size - 8));
+      content = content.subspan(size);
+    }
   }
 
-  Data completed(RecordingParts& parts, Data data) {
-    parts.complete(data);
-    return data;
+  std::vector<std::vector<Sample>> read(const Data& moof, std::uint64_t position) {
+    std::vector<std::vector<Sample>> tracks;
+    each(std::span(moof).subspan(8), [&](std::string_view type, std::span<const std::uint8_t> traf) {
+      if (type != "traf") {
+        return;
+      }
+      std::uint64_t base = 0;
+      Sample common; // trex: mp4mux writes zeros
+      auto& samples = tracks.emplace_back();
+      each(traf, [&](std::string_view inner, std::span<const std::uint8_t> content) {
+        Reader in(content);
+        const std::uint32_t flags = in.next() & 0xFFFFFFU;
+        if (inner == "tfhd") {
+          in.next();
+          base = (flags & 0x20000) != 0 ? position : 0;
+          if ((flags & 0x1) != 0) {
+            const std::uint64_t high = in.next();
+            base = (high << 32U) | in.next();
+          }
+          if ((flags & 0x2) != 0) {
+            check(in.next() == 1, "the only sample description");
+          }
+          common.length = (flags & 0x8) != 0 ? in.next() : 0;
+          common.size = (flags & 0x10) != 0 ? in.next() : 0;
+          common.flags = (flags & 0x20) != 0 ? in.next() : 0;
+          check(in.inside(), "the head has room for its fields");
+        } else if (inner == "trun") {
+          const std::uint32_t count = in.next();
+          std::uint64_t at = base + static_cast<std::uint64_t>(static_cast<std::int32_t>(in.next()));
+          const std::uint32_t firstFlags = (flags & 0x4) != 0 ? in.next() : 0;
+          for (std::uint32_t i = 0; i < count; ++i) {
+            Sample sample = common;
+            sample.at = at;
+            sample.length = (flags & 0x100) != 0 ? in.next() : sample.length;
+            sample.size = (flags & 0x200) != 0 ? in.next() : sample.size;
+            sample.flags =
+                (flags & 0x400) != 0 ? in.next() : (i == 0 && (flags & 0x4) != 0 ? firstFlags : common.flags);
+            at += sample.size;
+            samples.push_back(sample);
+          }
+          check(in.inside(), "a run has room for its fields");
+        }
+      });
+    });
+    return tracks;
+  }
+
+  // ---- random parts ------------------------------------------------------------------------------------------------
+
+  struct Part {
+    Data moof;
+    std::uint64_t position = 0;
+    std::vector<std::vector<Sample>> samples;
+  };
+
+  Part make(std::mt19937& random) {
+    const auto below = [&](std::uint32_t n) { return static_cast<std::uint32_t>(random() % n); };
+    // Parts far into a long recording as well.
+    const std::uint64_t base = below(2) == 0 ? below(1'000'000) : 5'000'000'000ULL + below(1'000'000);
+    const std::uint32_t trackCount = 1 + below(2);
+    const std::uint32_t sizes = 1 + below(3);
+    std::vector<Track> tracks(trackCount);
+    Part part;
+    part.samples.resize(trackCount);
+    std::uint32_t offset = 16;
+    std::uint32_t last = trackCount;
+    const std::uint32_t count = trackCount + below(40);
+    for (std::uint32_t i = 0; i < count; ++i) {
+      const std::uint32_t t = i < trackCount ? i : below(trackCount);
+      const Sample sample{
+          .at = base + offset,
+          .size = 161 + 10 * below(sizes),
+          .length = t == 1 ? 960 : 100 + below(2),
+          .flags = t == 1 || part.samples[t].empty() ? 0xc0U : 0x100c0U,
+      };
+      tracks[t].put(sample, offset, last == t);
+      part.samples[t].push_back(sample);
+      last = t;
+      offset += sample.size;
+    }
+    std::vector<Data> content{box("mfhd", {Data(8)})};
+    for (std::uint32_t t = 0; t < trackCount; ++t) {
+      content.push_back(tracks[t].write(t + 1, base));
+    }
+    part.moof = box("moof", content);
+    part.position = base + offset;
+    return part;
+  }
+
+  // What a player goes by. The flags say where one can jump to, and mp4mux itself is not exact there.
+  bool sameData(const std::vector<std::vector<Sample>>& a, const std::vector<std::vector<Sample>>& b) {
+    return std::ranges::equal(a, b, [](const auto& x, const auto& y) {
+      return std::ranges::equal(x, y, [](const Sample& s, const Sample& t) {
+        return s.at == t.at && s.size == t.size && s.length == t.length;
+      });
+    });
   }
 
 } // namespace
 
 int main() {
-  RecordingParts parts;
-
-  const Data silence =
-      part(words({0x21, 2, 0, 31244, 0xc0}), {words({0x301, 1, 16, 960, 161}), words({0x1, 1, 26040})});
-  check(completed(parts, silence) == silence, "nothing changes before the header is known");
-
-  check(
-      completed(parts, header(0, 0, 0, 0)) == header(100, 0x100c0, 960, 0xc0),
-      "the header says how long a sample is and whether it stands alone"
-  );
-  check(completed(parts, header(100, 0x100c0, 960, 0xc0)) == header(100, 0x100c0, 960, 0xc0), "once is enough");
-
-  // The case ffmpeg refuses.
-  check(
-      completed(parts, silence)
-          == part(words({0x11, 2, 0, 31244, 161}), {words({0x301, 1, 16, 960, 161}), words({0x1, 1, 26040})}),
-      "the last sample gets the size of the first"
-  );
-  check(
-      completed(parts, part(words({0x29, 1, 0, 9, 100, 0x100c0}), {words({0x201, 1, 16, 30}), words({0x1, 1, 50})}))
-          == part(words({0x19, 1, 0, 9, 100, 30}), {words({0x201, 1, 16, 30}), words({0x1, 1, 50})}),
-      "also behind a length for all"
-  );
-  check(
-      completed(
-          parts, part(words({0x9, 1, 0, 9, 100}), {words({0x601, 1, 16, 30, 0xc0}), words({0x401, 1, 50, 0x100c0})})
-      ) == part(words({0x9, 1, 0, 9, 100}), {words({0x601, 1, 16, 30, 0xc0}), words({0x201, 1, 50, 30})}),
-      "or in place of its own flags"
-  );
-
-  // Complete ones stay.
-  for (const Data& whole : {
-           part(words({0x39, 2, 0, 9, 960, 161, 0xc0}), {words({0x1, 1, 16}), words({0x1, 1, 50})}),
-           part(words({0x21, 2, 0, 9, 0xc0}), {words({0x301, 1, 16, 960, 161}), words({0x301, 1, 50, 960, 80})}),
-           part(words({0x21, 1, 0, 9, 0xc0}), {words({0x301, 1, 16, 100, 161}), words({0x1, 1, 50})}), // not its flags
-           part(words({0x21, 3, 0, 9, 0xc0}), {words({0x301, 1, 16, 100, 161}), words({0x1, 1, 50})}), // no such track
-           box("mdat", {silence}),
-       }) {
-    check(completed(parts, whole) == whole, "a part that needs nothing stays as it is");
+  std::mt19937 random(7);
+  int broken = 0;
+  for (int i = 0; i < 20000; ++i) {
+    Part part = make(random);
+    const auto before = read(part.moof, part.position);
+    const Data written = part.moof;
+    completeRecordingParts(part.moof);
+    const auto after = read(part.moof, part.position);
+    check(part.moof.size() == written.size(), "nothing moves");
+    check(sameData(after, part.samples), "every sample has its place, size and length");
+    if (sameData(before, part.samples)) {
+      check(part.moof == written, "a part that is whole stays as it is");
+    } else {
+      ++broken;
+      for (std::size_t t = 0; t < before.size() && t < after.size(); ++t) {
+        check(
+            std::ranges::equal(before[t], after[t], {}, &Sample::flags, &Sample::flags), "the samples keep their flags"
+        );
+      }
+    }
+    const Data once = part.moof;
+    completeRecordingParts(part.moof);
+    check(part.moof == once, "once is enough");
   }
+  check(broken > 1000, "the gap that is repaired occurs");
 
   // Pictures and sound pass through here as well: no bytes may read or write outside.
-  std::mt19937 random(7);
   for (int i = 0; i < 20000; ++i) {
-    Data data = i % 2 == 0 ? silence : header(0, 0, 0, 0);
+    Data data = make(random).moof;
     data.resize(random() % (data.size() + 1));
     for (int change = 0; change < i % 5 && !data.empty(); ++change) {
       data[random() % data.size()] = static_cast<std::uint8_t>(random());
     }
-    parts.complete(data);
+    completeRecordingParts(data);
   }
 
   if (g_failures == 0) {
-    std::println("recording parts: all passed");
+    std::println("recording parts: all passed, {} of 20000 needed the repair", broken);
   }
   return g_failures == 0 ? 0 : 1;
 }

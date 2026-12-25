@@ -365,14 +365,14 @@ struct RecordingPipeline::Impl {
     return static_cast<Impl*>(self)->sound(pad, info);
   }
 
-  static GstPadProbeReturn onWritten(GstPad* /*pad*/, GstPadProbeInfo* info, gpointer self) {
+  static GstPadProbeReturn onWritten(GstPad* /*pad*/, GstPadProbeInfo* info, gpointer /*self*/) {
     auto* buffer = reinterpret_cast<GstBuffer*>(
         gstreamer().gst_mini_object_make_writable(reinterpret_cast<GstMiniObject*>(GST_PAD_PROBE_INFO_BUFFER(info)))
     );
     GST_PAD_PROBE_INFO_DATA(info) = buffer;
     GstMapInfo map;
     if (gstreamer().gst_buffer_map(buffer, &map, GST_MAP_READWRITE)) {
-      static_cast<Impl*>(self)->fileParts.complete({map.data, map.size});
+      completeRecordingParts({map.data, map.size});
       gstreamer().gst_buffer_unmap(buffer, &map);
     }
     return GST_PAD_PROBE_OK;
@@ -685,8 +685,6 @@ struct RecordingPipeline::Impl {
   bool sized = false;
   BufferRef last;
   BufferRef leftOut;
-  // The thread that writes the file.
-  RecordingParts fileParts;
   // The mixer's thread.
   bool pushingSound = false;
 };
