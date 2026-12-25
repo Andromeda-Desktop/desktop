@@ -2,6 +2,7 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "config/island_lanes.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/engine.h"
 #include "config/schema/ranges.h"
@@ -226,30 +227,31 @@ namespace settings {
         return {};
       }
 
+      const BarConfig shown = island_lanes::shown(*bar);
       const auto& lane = path.back();
       if (path.size() >= 5 && path[2] == "monitor") {
         const auto* ovr = findMonitorOverride(*bar, path[3]);
         if (ovr != nullptr) {
           if (lane == "start") {
-            return ovr->startWidgets.value_or(bar->startWidgets);
+            return ovr->startWidgets.value_or(shown.startWidgets);
           }
           if (lane == "center") {
-            return ovr->centerWidgets.value_or(bar->centerWidgets);
+            return ovr->centerWidgets.value_or(shown.centerWidgets);
           }
           if (lane == "end") {
-            return ovr->endWidgets.value_or(bar->endWidgets);
+            return ovr->endWidgets.value_or(shown.endWidgets);
           }
         }
       }
 
       if (lane == "start") {
-        return bar->startWidgets;
+        return shown.startWidgets;
       }
       if (lane == "center") {
-        return bar->centerWidgets;
+        return shown.centerWidgets;
       }
       if (lane == "end") {
-        return bar->endWidgets;
+        return shown.endWidgets;
       }
       return {};
     }

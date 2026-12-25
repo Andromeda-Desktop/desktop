@@ -34,6 +34,13 @@ int main() {
   const auto end = bar(kStartBefore, {}, {"notifications", "tray"});
   TEST_CHECK(end.startWidgets == kStartBefore && end.centerWidgets.empty() && end.endWidgets == (Lane{"notifications", "tray"}));
 
+  // Settings lists what the bar shows, not the empty lanes of its config; a bar in one piece shows its own.
+  BarConfig parts;
+  parts.islands = true;
+  TEST_CHECK(shown(parts).startWidgets == kStart && shown(parts).centerWidgets == kCenter);
+  parts.islands = false;
+  TEST_CHECK(shown(parts).startWidgets == unset.startWidgets && shown(parts).centerWidgets == unset.centerWidgets);
+
   // A bar along a side has no room for pills beside its clock.
   BarConfig side;
   side.position = "left";

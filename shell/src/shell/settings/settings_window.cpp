@@ -6,6 +6,7 @@
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "config/island_lanes.h"
 #include "core/deferred_call.h"
 #include "core/files/file_watcher.h"
 #include "core/input/key_modifiers.h"
@@ -103,9 +104,10 @@ namespace {
       const auto inLane = [&](const std::vector<std::string>& widgets) {
         return std::ranges::contains(widgets, widgetName);
       };
-      if (inLane(bar.startWidgets)) {
+      const BarConfig shown = island_lanes::shown(bar);
+      if (inLane(shown.startWidgets)) {
         lane = "start";
-      } else if (inLane(bar.endWidgets)) {
+      } else if (inLane(shown.endWidgets)) {
         lane = "end";
       }
       break;

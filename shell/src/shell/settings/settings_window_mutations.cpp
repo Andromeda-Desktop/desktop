@@ -1,4 +1,5 @@
 #include "config/config_service.h"
+#include "config/island_lanes.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <format>
+#include <iterator>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -50,6 +52,50 @@ namespace {
     return path.size() == 2
         && path[0] == "location"
         && (path[1] == "custom_schedule" || path[1] == "sunset" || path[1] == "sunrise");
+  }
+
+  using Overrides = std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>;
+
+  const BarConfig* barOfLane(const Config& cfg, const std::vector<std::string>& path) {
+    if (path.size() != 3 || path[0] != "bar" || (path[2] != "start" && path[2] != "center" && path[2] != "end")) {
+      return nullptr;
+    }
+    const auto it = std::ranges::find(cfg.bars, path[1], &BarConfig::name);
+    return it != cfg.bars.end() ? &*it : nullptr;
+  }
+
+  // Whether `path` is a lane of a bar nobody rearranged: its lanes are not in the config yet.
+  bool writesShippedLane(const Config& cfg, const std::vector<std::string>& path) {
+    const BarConfig* bar = barOfLane(cfg, path);
+    return bar != nullptr && bar->islands && island_lanes::shipped(*bar);
+  }
+
+  // The first lane someone changes makes the bar theirs. The other lanes are written down with it, and the distance of
+  // its symbols, so that everything they did not touch stays as they see it.
+  void addShippedLanes(const Config& cfg, Overrides& overrides) {
+    Overrides rest;
+    const auto written = [&](const std::vector<std::string>& path) {
+      const auto isPath = [&](const auto& entry) { return entry.first == path; };
+      return std::ranges::any_of(overrides, isPath) || std::ranges::any_of(rest, isPath);
+    };
+    for (const auto& [path, value] : overrides) {
+      if (!writesShippedLane(cfg, path)) {
+        continue;
+      }
+      const BarConfig shown = island_lanes::shown(*barOfLane(cfg, path));
+      const auto add = [&](const char* key, ConfigOverrideValue kept) {
+        if (std::vector<std::string> other{"bar", shown.name, key}; !written(other)) {
+          rest.emplace_back(std::move(other), std::move(kept));
+        }
+      };
+      add("start", shown.startWidgets);
+      add("center", shown.centerWidgets);
+      add("end", shown.endWidgets);
+      if (shown.widgetSpacing == BarConfig{}.widgetSpacing) {
+        add("widget_spacing", static_cast<std::int64_t>(Tokens::componentIslandSymbolGap));
+      }
+    }
+    std::ranges::move(rest, std::back_inserter(overrides));
   }
 
 } // namespace
@@ -147,6 +193,10 @@ void SettingsWindow::setSettingOverride(std::vector<std::string> path, ConfigOve
   if (commitCompositorSetting(path, settings::compositorSettingText(value))) {
     return;
   }
+  if (m_config != nullptr && writesShippedLane(m_config->config(), path)) {
+    setSettingOverrides({{std::move(path), std::move(value)}});
+    return;
+  }
   const bool isAvatarPath = path.size() == 2 && path[0] == "shell" && path[1] == "avatar_path";
   DeferredCall::callLaterIfAlive(m_aliveGuard, [this, path = std::move(path), value = std::move(value), isAvatarPath] mutable {
     if (m_config == nullptr) {
@@ -195,6 +245,7 @@ void SettingsWindow::setSettingOverrides(
   if (m_config == nullptr) {
     return;
   }
+  addShippedLanes(m_config->config(), overrides);
   // The config part (e.g. theme.accent_source) commits first and synchronously, so a failed write leaves the
   // compositor untouched and no async reader sees the old config next to the new compositor value.
   bool changed = false;

@@ -52,4 +52,13 @@ namespace island_lanes {
     }
   }
 
+  // The lanes the bar shows. The config keeps the empty defaults of a bar nobody rearranged, so whoever lists or edits
+  // its widgets has to ask here.
+  [[nodiscard]] inline BarConfig shown(BarConfig bar) {
+    if (bar.islands) {
+      apply(bar);
+    }
+    return bar;
+  }
+
 } // namespace island_lanes

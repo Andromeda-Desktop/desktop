@@ -1,6 +1,7 @@
 #include "compositors/settings_control.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
+#include "config/island_lanes.h"
 #include "core/deferred_call.h"
 #include "dbus/andromeda/software_update_service.h"
 #include "dbus/bluetooth/bluetooth_service.h"
@@ -107,7 +108,8 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
   }
   if (page == "bar") {
     std::size_t widgets = 0;
-    for (const auto& bar : cfg.bars) {
+    for (const auto& each : cfg.bars) {
+      const BarConfig bar = island_lanes::shown(each);
       widgets += bar.startWidgets.size() + bar.centerWidgets.size() + bar.endWidgets.size();
     }
     return i18n::trp("settings.home.widgets", static_cast<std::int64_t>(widgets));
