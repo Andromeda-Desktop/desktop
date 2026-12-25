@@ -1,5 +1,6 @@
 // The page of the apps on this computer (StorePages): what each takes and may touch, which ones nobody opens, and
 // removing several at once. Also the page of the apps in a file that was saved here.
+#include "dbus/andromeda/app_access.h"
 #include "i18n/i18n.h"
 #include "protocols/app_opened_log.h"
 #include "store_pages.h"
@@ -59,7 +60,7 @@ void StorePages::yours(Flex& page, StoreVisit& visit, float width) {
     // Unopened counts from the start of the record, or from when the app came: silence before that says nothing.
     row.from = std::max(use.since.value_or(today), AppOpenedLog::dayOf(static_cast<std::time_t>(app.since)));
     row.unopened = today - row.opened.value_or(row.from) >= kLong;
-    const bool wide = std::ranges::any_of(store_words::access(app.permissions), &store_words::Access::wide);
+    const bool wide = std::ranges::any_of(app_access::list(app.permissions), &app_access::Access::wide);
     row.reach = std::ranges::contains(app.permissions, "full") ? 2 : wide ? 1 : 0;
     bytes += app.bytes;
     if (row.unopened) {

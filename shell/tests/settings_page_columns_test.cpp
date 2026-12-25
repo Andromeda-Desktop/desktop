@@ -1,4 +1,4 @@
-// A Settings page in one or two columns, and how the window is divided between the sidebar and the page.
+// A Settings page in one or two columns, and how the window's width sets the first screen and a page.
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "shell/settings/settings_page_columns.h"
@@ -15,8 +15,11 @@ namespace {
 
   using settings::PageColumns;
   using settings::PageColumnsState;
+  using settings::metrics::HomeLayout;
+  using settings::metrics::homeLayoutFor;
+  using settings::metrics::homeWidthFor;
   using settings::metrics::pageLayoutFor;
-  using settings::metrics::SidebarMode;
+  using settings::metrics::pageRoomFor;
 
   class StubRenderer : public Renderer {
   public:
@@ -137,20 +140,23 @@ namespace {
     TEST_CHECK(c->x() == 0.0F);
   }
 
-  void theSidebarStandsBesideItsPageAtEveryWidth() {
-    const auto normal = pageLayoutFor(1220.0F, 800.0F, SidebarMode::Full, false);
-    TEST_CHECK(!normal.twoColumns && normal.sidebar == 240.0F && normal.column == 720.0F && normal.inset == 0.0F);
-    TEST_CHECK(!pageLayoutFor(1311.0F, 800.0F, SidebarMode::Full, false).twoColumns);
-    for (float width = 1312.0F; width <= 5120.0F; width += 16.0F) {
-      const auto layout = pageLayoutFor(width, 1000.0F, SidebarMode::Full, false);
-      TEST_CHECK(layout.twoColumns && layout.sidebar == 280.0F);
-      TEST_CHECK(layout.column >= 480.0F && layout.column <= 720.0F);
-      const float margin = (width - 2.0F * layout.inset - layout.sidebar - layout.page) * 0.5F;
-      TEST_CHECK(margin >= 24.0F && margin <= 72.0F);
-      TEST_CHECK(layout == pageLayoutFor(width, 1000.0F, SidebarMode::Full, true));
+  void aPageFillsItsBoxUpToItsWidestColumns() {
+    for (float room = 300.0F; room <= 5120.0F; room += 16.0F) {
+      const auto layout = pageLayoutFor(room);
+      TEST_CHECK(layout.page <= room && layout.column <= (layout.twoColumns ? 720.0F : 960.0F));
+      TEST_CHECK(!layout.twoColumns || layout.column >= 480.0F);
     }
-    TEST_CHECK(pageLayoutFor(1828.0F, 1000.0F, SidebarMode::Full, false).sidebarRow == 32.0F);
-    TEST_CHECK(pageLayoutFor(1828.0F, 1300.0F, SidebarMode::Full, false).sidebarRow == 36.0F);
+    // The window opens 1152 wide: one column beside the sidebar, two without it.
+    TEST_CHECK(pageRoomFor(1152.0F, true) == 856.0F && pageLayoutFor(856.0F).page == 856.0F);
+    TEST_CHECK(!pageLayoutFor(pageRoomFor(1152.0F, true)).twoColumns);
+    TEST_CHECK(pageLayoutFor(pageRoomFor(1152.0F, false)).twoColumns);
+  }
+
+  void theFirstScreenTurnsIntoAListInANarrowWindow() {
+    TEST_CHECK(homeLayoutFor(1152.0F) == HomeLayout::Columns && homeWidthFor(1152.0F) == 1088.0F);
+    TEST_CHECK(homeLayoutFor(900.0F) == HomeLayout::NarrowColumns && homeWidthFor(900.0F) == 836.0F);
+    TEST_CHECK(homeLayoutFor(600.0F) == HomeLayout::List && homeWidthFor(600.0F) == 536.0F);
+    TEST_CHECK(homeWidthFor(5120.0F) == 1240.0F);
   }
 
 } // namespace
@@ -162,6 +168,7 @@ int main() {
   oneCardStaysReadableInTheMiddle(renderer);
   aRowThatAppearsMovesNoOtherCard(renderer);
   aPageThatFinishesLoadingSplitsEvenly(renderer);
-  theSidebarStandsBesideItsPageAtEveryWidth();
+  aPageFillsItsBoxUpToItsWidestColumns();
+  theFirstScreenTurnsIntoAListInANarrowWindow();
   return 0;
 }

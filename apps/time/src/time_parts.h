@@ -2,6 +2,7 @@
 
 #include "render/core/render_styles.h"
 #include "ui/controls/label.h"
+#include "ui/controls/toggle.h"
 #include "ui/palette.h"
 
 #include <chrono>
@@ -24,6 +25,9 @@ namespace time_parts {
   // A fill without its transparency, for blocks that lie on lines.
   [[nodiscard]] ColorSpec covering(ColorRole fill);
   inline constexpr float kSecond = 0.72F; // of the second line on ink and on blue
+
+  // Black while it is on: blue is for the one thing to act on.
+  [[nodiscard]] Toggle::Colors inkToggle();
 
   // The app's blue while the user has the desktop's own accent, else the accent
   // they chose.

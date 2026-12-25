@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,10 +31,21 @@ namespace settings {
   // dump, and a PC may keep none at all. A process with both counts once.
   void addReportRecords(std::vector<CrashRecord>& records, std::string_view json);
 
-  // Problems page (.agent/DESIGN.md "Settings > Problems", direction A). `records` is empty while loading;
-  // `available` is false when coredumpctl is missing or failed.
-  void addSettingsProblems(
-      Flex& content, float scale, const std::optional<std::vector<CrashRecord>>& records, bool available
-  );
+  class SettingsControlFactory;
+  struct SettingEntry;
+
+  struct SettingsProblemsContext {
+    float scale = 1.0F;
+    // Null while they load.
+    const std::vector<CrashRecord>* records = nullptr;
+    // False when journalctl is missing or failed.
+    bool available = false;
+    // The part's rows, those that show now.
+    std::vector<const SettingEntry*> rows;
+    SettingsControlFactory* factory = nullptr;
+  };
+
+  // What stopped, froze or lost power, and where the reports are.
+  void addSettingsProblems(Flex& content, const SettingsProblemsContext& ctx);
 
 } // namespace settings

@@ -66,6 +66,15 @@ namespace time_parts {
     return fixedColorSpec(lerpColor(withAlpha(palette.solidRegular, 1.0F), withAlpha(over, 1.0F), over.a));
   }
 
+  Toggle::Colors inkToggle() {
+    return {
+        .trackOff = ColorRole::Fill2,
+        .trackOn = ColorRole::Label1,
+        .thumbOff = ColorRole::OnAccent,
+        .thumbOn = ColorRole::SolidRegular
+    };
+  }
+
   void takeBlue() {
     const bool light = isLightPalette();
     Palette mine = palette;

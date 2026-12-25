@@ -25,7 +25,6 @@
 #include "ui/controls/segmented.h"
 #include "ui/controls/select.h"
 #include "ui/controls/toggle.h"
-#include "ui/dialogs/glyph_picker_dialog.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
@@ -46,14 +45,6 @@
 #include <vector>
 
 namespace settings {
-  namespace {
-
-    bool isDockLauncherIconPath(const std::vector<std::string>& path) {
-      return path.size() == 2 && path[0] == "dock" && path[1] == "launcher_icon";
-    }
-
-  } // namespace
-
   BarWidgetEditorContext makeBarWidgetEditorContext(SettingsControlFactory& factory) {
     const SettingsContentContext& ctx = factory.context();
     return BarWidgetEditorContext{
@@ -138,85 +129,6 @@ namespace settings {
 
     const auto makeRow = [&](Flex& section, const SettingEntry& entry, std::unique_ptr<Node> control) {
       factory.makeRow(section, entry, std::move(control));
-    };
-
-    const auto makeToggle = [&](bool checked, bool enabled, const std::vector<std::string>& path,
-                                std::optional<bool> clearWhenValue = std::nullopt) {
-      return factory.makeToggle(checked, enabled, path, clearWhenValue);
-    };
-
-    const auto makeSelect = [&](const SelectSetting& setting,
-                                const std::vector<std::string>& path) -> std::unique_ptr<Node> {
-      return factory.makeSelect(setting, path);
-    };
-
-    const auto makeSlider =
-        [&](double value, double minValue, double maxValue, double step, const std::vector<std::string>& path,
-            bool integerValue = false, std::string valueSuffix = {},
-            const std::function<std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>(double)>&
-                linkedCommit = {},
-            SliderSetting::InvertSlot invertSlot = SliderSetting::InvertSlot::None,
-            bool invertEnabled = true) -> std::unique_ptr<Node> {
-      return factory.makeSlider(
-          value, minValue, maxValue, step, path, integerValue, linkedCommit, std::move(valueSuffix), invertSlot,
-          invertEnabled
-      );
-    };
-
-    const auto makeText = [&](const std::string& value, const std::string& placeholder,
-                              const std::vector<std::string>& path, float width = 0.0F,
-                              const std::string& emptyValue = {}) {
-      return factory.makeText(value, placeholder, path, width, emptyValue);
-    };
-
-    const auto makeTextWithPathBrowse = [&](const TextSetting& setting, const std::vector<std::string>& path) {
-      return factory.makePathBrowse(setting, path);
-    };
-
-    const auto makeGlyphText = [&](const TextSetting& setting,
-                                   const std::vector<std::string>& path) -> std::unique_ptr<Node> {
-      auto wrap = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale});
-      wrap->addChild(makeText(setting.value, setting.placeholder, path, setting.width));
-
-      auto pickerButton = ui::button({
-          .glyph = "apps",
-          .glyphSize = Style::fontSizeBody * scale,
-          .variant = ButtonVariant::Default,
-          .minWidth = Style::controlHeight * scale,
-          .minHeight = Style::controlHeight * scale,
-          .paddingV = Style::spaceXs * scale,
-          .paddingH = Style::spaceSm * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick = [setOverride = ctx.setOverride, path, currentValue = setting.value] {
-            GlyphPickerDialogOptions options;
-            if (!currentValue.empty()) {
-              options.initialGlyph = currentValue;
-            }
-            (void)GlyphPickerDialog::open(
-                std::move(options), [setOverride, path](std::optional<GlyphPickerResult> result) {
-                  if (!result.has_value()) {
-                    return;
-                  }
-                  setOverride(path, result->name);
-                }
-            );
-          },
-      });
-      wrap->addChild(std::move(pickerButton));
-      return wrap;
-    };
-
-    const auto makeStepper = [&](const StepperSetting& setting, const std::vector<std::string>& path) {
-      return factory.makeStepper(setting, path);
-    };
-
-    const auto makeOptionalStepper = [&](const OptionalStepperSetting& setting, const std::vector<std::string>& path) {
-      return factory.makeOptionalStepper(setting, path);
-    };
-
-    const auto makeColorSpecPicker = [&](const ColorSpecPickerSetting& setting,
-                                         const std::vector<std::string>& path) -> std::unique_ptr<Node> {
-      return factory.makeColorSpecPicker(setting, path);
     };
 
     const auto makeSearchPickerButton = [&](const SettingEntry& entry,
@@ -363,102 +275,6 @@ namespace settings {
       }
     };
 
-    const auto makeSessionActionsInlineBlock = [&](Flex& card, const SettingEntry& entry,
-                                                   const SessionPanelActionsSetting& sa) {
-      const bool overridden = ctx.configService != nullptr
-          && settingEntryHasEffectiveOverride(entry, *ctx.configService, ctx.compositorSettings);
-
-      const std::vector<SelectOption> kindOptions = settings::sessionActionKindOptions();
-
-      auto state = std::make_shared<std::vector<SessionPanelActionConfig>>(sa.items);
-      if (ctx.bindSessionActionsEditState) {
-        ctx.bindSessionActionsEditState(state);
-      }
-      const auto commit = [setOverride = ctx.setOverride, path = entry.path, state, req = ctx.requestContentRebuild] {
-        setOverride(path, *state);
-        req();
-      };
-
-      auto list = std::make_unique<ReorderList>(scale, [state, commit](ReorderDrag::Move move) {
-        if (applyReorder(*state, move)) {
-          commit();
-        }
-      });
-      list->setAlign(FlexAlign::Stretch);
-      std::vector<Node*> rows;
-
-      for (std::size_t idx = 0; idx < state->size(); ++idx) {
-        auto row = page_rows::row(scale);
-        row->setGap(Style::spaceMd * scale);
-
-        if (state->size() > 1) {
-          row->addChild(list->reorder().makeHandle(idx, i18n::tr("settings.controls.list.drag")));
-        }
-
-        Label* summaryLabel = nullptr;
-        auto summary = ui::label({
-            .out = &summaryLabel,
-            .text = sessionActionRowSummary(kindOptions, (*state)[idx]),
-            .fontSize = Style::fontSizeBody * scale,
-            .color = colorSpecFromRole(ColorRole::Label1),
-            .flexGrow = 1.0F,
-        });
-        if (ctx.registerSessionActionSummaryLabel) {
-          ctx.registerSessionActionSummaryLabel(idx, summaryLabel);
-        }
-        row->addChild(std::move(summary));
-
-        auto enabledToggle = ui::toggle({
-            .checked = (*state)[idx].enabled,
-            .scale = scale,
-            .onChange =
-                [state, rowIndex = idx, commit](bool v) {
-                  (*state)[rowIndex].enabled = v;
-                  commit();
-                },
-            .configure = [idx](
-                             Toggle& toggle
-                         ) { toggle.setTabFocusKey("settings.session-actions." + std::to_string(idx) + ".enabled"); },
-        });
-        row->addChild(std::move(enabledToggle));
-        row->addChild(page_rows::chevronButton(
-            sessionActionRowSummary(kindOptions, (*state)[idx]), scale,
-            [openEntry = ctx.openSessionActionEntryEditor, idx] {
-              if (openEntry) {
-                openEntry(idx);
-              }
-            }
-        ));
-
-        rows.push_back(list->addChild(std::move(row)));
-      }
-      if (!rows.empty()) {
-        addSettingsRowSeparators(*list, scale);
-        std::vector<Node*> separators;
-        for (const auto& child : list->children()) {
-          if (std::ranges::find(rows, child.get()) == rows.end()) {
-            separators.push_back(child.get());
-          }
-        }
-        list->reorder().attach(*list, std::move(rows), std::move(separators));
-        card.addChild(std::move(list));
-      }
-
-      Flex* addRow = page_rows::addActionRow(
-          card, i18n::tr("settings.session-actions.add"), false, scale,
-          [state, commit, openEntry = ctx.openSessionActionEntryEditor] {
-            state->push_back(SessionPanelActionConfig{.action = "command"});
-            commit();
-            if (openEntry) {
-              openEntry(state->size() - 1);
-            }
-          }
-      );
-      if (overridden) {
-        addRow->addChild(factory.makeResetButton(entry.path));
-      }
-    };
-
     const auto makeNotificationFiltersInlineBlock = [&](Flex& card, const SettingEntry& entry,
                                                         const NotificationFiltersSetting& filters) {
       const bool overridden = ctx.configService != nullptr
@@ -535,101 +351,6 @@ namespace settings {
       }
     };
 
-    const auto makeControl = [&](const SettingEntry& entry) -> std::unique_ptr<Node> {
-      return std::visit(
-          [&](const auto& control) -> std::unique_ptr<Node> {
-            using T = std::decay_t<decltype(control)>;
-            if constexpr (std::is_same_v<T, ToggleSetting>) {
-              if (control.onChange) {
-                return ui::toggle({
-                    .checked = control.checked,
-                    .enabled = control.enabled,
-                    .scale = scale,
-                    .onChange = [onChange = control.onChange, rebuild = ctx.requestRebuild](bool value) {
-                      onChange(value, rebuild);
-                    },
-                });
-              }
-              if (control.groupedCommit) {
-                return ui::toggle({
-                    .checked = control.checked,
-                    .enabled = control.enabled,
-                    .scale = scale,
-                    .onChange = [commit = control.groupedCommit, setOverrides = ctx.setOverrides](bool value) {
-                      setOverrides(commit(value));
-                    },
-                });
-              }
-              if (!control.valuePath.empty()) {
-                return factory.makeValueToggle(control.checked, control.valuePath, control.onValue, control.offValue);
-              }
-              return makeToggle(control.checked, control.enabled, entry.path);
-            } else if constexpr (std::is_same_v<T, SelectSetting>) {
-              return makeSelect(control, entry.path);
-            } else if constexpr (std::is_same_v<T, SliderSetting>) {
-              return makeSlider(
-                  control.value, control.minValue, control.maxValue, control.step, entry.path, control.integerValue,
-                  control.valueSuffix, control.linkedCommit, control.invertSlot, control.invertEnabled
-              );
-            } else if constexpr (std::is_same_v<T, TextSetting>) {
-              if (isDockLauncherIconPath(entry.path)) {
-                return makeGlyphText(control, entry.path);
-              }
-              if (control.browseMode != TextSettingBrowseMode::None) {
-                return makeTextWithPathBrowse(control, entry.path);
-              }
-              return makeText(control.value, control.placeholder, entry.path, control.width, control.emptyValue);
-            } else if constexpr (std::is_same_v<T, OptionalStepperSetting>) {
-              return makeOptionalStepper(control, entry.path);
-            } else if constexpr (std::is_same_v<T, StepperSetting>) {
-              return makeStepper(control, entry.path);
-            } else if constexpr (std::is_same_v<T, SearchPickerSetting>) {
-              return nullptr;
-            } else if constexpr (std::is_same_v<T, MultiSelectSetting>) {
-              return nullptr;
-            } else if constexpr (std::is_same_v<T, ListSetting>) {
-              return nullptr;
-            } else if constexpr (std::is_same_v<T, StringMapSetting>) {
-              return nullptr;
-            } else if constexpr (std::is_same_v<T, SessionPanelActionsSetting>) {
-              return nullptr;
-            } else if constexpr (std::is_same_v<T, NotificationFiltersSetting>) {
-              return nullptr;
-            } else if constexpr (std::is_same_v<T, ButtonSetting>) {
-              if (control.glyph.empty()) {
-                return ui::button({
-                    .text = control.label,
-                    .fontSize = Style::fontSizeBody * scale,
-                    .variant = control.variant,
-                    .minHeight = Style::controlHeight * scale,
-                    .paddingV = Style::spaceSm * scale,
-                    .paddingH = Style::spaceMd * scale,
-                    .radius = Style::scaledRadiusMd(scale),
-                    .onClick = control.action,
-                });
-              }
-              return ui::button({
-                  .text = control.label,
-                  .glyph = control.glyph,
-                  .fontSize = Style::fontSizeBody * scale,
-                  .glyphSize = Style::fontSizeBody * scale,
-                  .variant = control.variant,
-                  .minHeight = Style::controlHeight * scale,
-                  .paddingV = Style::spaceSm * scale,
-                  .paddingH = Style::spaceMd * scale,
-                  .radius = Style::scaledRadiusMd(scale),
-                  .onClick = control.action,
-              });
-            } else if constexpr (std::is_same_v<T, ColorSpecPickerSetting>) {
-              return makeColorSpecPicker(control, entry.path);
-            } else if constexpr (std::is_same_v<T, GestureActionSetting>) {
-              return factory.makeGestureActionRow(control, entry.title, entry.path);
-            }
-          },
-          entry.control
-      );
-    };
-
     std::vector<SettingsSection> shownSections;
     std::string activeGroupKey;
     Flex* activeGroupBody = nullptr;
@@ -649,10 +370,11 @@ namespace settings {
 
     const auto entryOnOpenPage = [&](const SettingEntry& entry) -> bool {
       return entry.detail == ctx.detail
-          && settingEntryOnPage(entry, ctx.selectedSection, selectedBarName, selectedMonitorMatch)
-          && isEntryVisible(entry) && !settingEntryDrawnByPage(entry);
+          && settingEntryOnPart(entry, ctx.part, selectedBarName, selectedMonitorMatch)
+          && isEntryVisible(entry)
+          && !settingEntryDrawnByPage(entry);
     };
-    const auto* openPage = settingsPageFromId(ctx.selectedSection);
+    const auto* openPart = settingsPartFromId(ctx.part);
     // A card stands where its first listed row does and joins its rows from every section of the page.
     std::unordered_map<std::string_view, std::size_t> cardPlace;
     for (const auto& entry : registry) {
@@ -665,25 +387,21 @@ namespace settings {
       return cardPlace.contains(entry.group) ? entry.group : barSettingContentSectionKey(entry) + '\x1F' + entry.group;
     };
     // Coalesce entries by card so each one renders once even if its entries were declared non-contiguously in the
-    // registry. See coalesceByGroupKey(). Cards without a listed row follow in the page's section order.
+    // registry. See coalesceByGroupKey(). Cards without a listed row follow in the part's section order.
     auto entryOrder = coalesceByGroupKey(registry.size(), [&](std::size_t i) { return groupKeyOf(registry[i]); });
     std::ranges::stable_sort(entryOrder, {}, [&](std::size_t i) {
       const auto& entry = registry[i];
       if (const auto card = cardPlace.find(entry.group); card != cardPlace.end()) {
         return std::pair{card->second, settingRowPlace(entry)};
       }
-      const std::size_t section = openPage == nullptr
+      const std::size_t section = openPart == nullptr
           ? 0
-          : static_cast<std::size_t>(std::ranges::find(openPage->sections, entry.section) - openPage->sections.begin());
+          : static_cast<std::size_t>(std::ranges::find(openPart->sections, entry.section) - openPart->sections.begin());
       return std::pair{kUnplacedRow, section};
     });
     const auto groupCaption = [&](const SettingEntry& entry) {
       return entry.group.empty() || entry.group.front() == '~' ? std::string{} : groupLabel(entry.group);
     };
-
-    if (selectedPageShows(ctx.selectedSection, "dock")) {
-      content.addChild(makeDockPreview(ctx.config.dock, ctx.config.bars, scale));
-    }
 
     for (const std::size_t entryIndex : entryOrder) {
       const auto& entry = registry[entryIndex];
@@ -743,13 +461,14 @@ namespace settings {
         }
       } else if (const auto* map = std::get_if<StringMapSetting>(&entry.control)) {
         factory.makeStringMapBlock(*activeGroupBody, entry, *map);
-      } else if (const auto* sessionActs = std::get_if<SessionPanelActionsSetting>(&entry.control)) {
-        makeSessionActionsInlineBlock(*activeGroupBody, entry, *sessionActs);
+      } else if (std::holds_alternative<SessionPanelActionsSetting>(entry.control)) {
+        addSessionActionRows(*activeGroupBody, factory, entry);
       } else if (const auto* filters = std::get_if<NotificationFiltersSetting>(&entry.control)) {
         makeNotificationFiltersInlineBlock(*activeGroupBody, entry, *filters);
-      } else if (const auto* tiles = std::get_if<SelectSetting>(&entry.control);
-                 tiles != nullptr && tiles->tiles
-                 && (entry.path.back() == "mode" || entry.path.back() == "desktop_layout")) {
+      } else if (
+          const auto* tiles = std::get_if<SelectSetting>(&entry.control);
+          tiles != nullptr && tiles->tiles && entry.path.back() == "mode"
+      ) {
         activeGroupBody->addChild(ui::column(
             {.align = FlexAlign::Stretch, .paddingV = Style::spaceSm * scale},
             factory.makeSelect(*tiles, entry.path)
@@ -759,7 +478,7 @@ namespace settings {
       } else if (const auto* multi = std::get_if<MultiSelectSetting>(&entry.control)) {
         makeMultiSelectBlock(*activeGroupBody, entry, *multi);
       } else {
-        makeRow(*activeGroupBody, entry, makeControl(entry));
+        makeRow(*activeGroupBody, entry, factory.makeEntryControl(entry));
       }
       if (!ctx.highlightKey.empty() && ctx.highlightKey == settingEntryKey(entry)) {
         const auto& body = activeGroupBody->children();
@@ -771,7 +490,7 @@ namespace settings {
             ctx.setScrollTarget(target);
           }
           if (ctx.fadeHighlight) {
-            ctx.fadeHighlight(*target);
+            ctx.fadeHighlight(*target, clearColorSpec());
           }
         }
       }
@@ -784,11 +503,14 @@ namespace settings {
 
     // Pages with custom content (addSettingsPlugins and the window's add*Content) fill the rest of the page.
     const bool customPage = std::ranges::any_of(
-        std::array{"plugins", "displays", "input", "shortcuts", "date-time", "language", "default-apps", "devices",
-                   "hooks", "services"},
-        [&](std::string_view sectionId) { return selectedPageShows(ctx.selectedSection, sectionId); }
-    ) || settingsPageHasOwnContent(ctx.selectedSection);
-    const bool placeholderPage = openPage != nullptr && openPage->sections.empty();
+                                std::array{
+                                    "dock", "plugins", "displays", "input", "shortcuts", "date-time", "language",
+                                    "default-apps", "devices", "hooks", "services"
+                                },
+                                [&](std::string_view sectionId) { return settingsPartShows(ctx.part, sectionId); }
+                            )
+        || settingsPartHasOwnContent(ctx.part);
+    const bool placeholderPage = openPart != nullptr && openPart->sections.empty();
     if (visibleEntries == 0 && !customPage) {
       // Empty state (rulebook 9.13): symbol 48 label_3, title-3, one footnote line; no card.
       auto emptyState = ui::column({
@@ -798,13 +520,13 @@ namespace settings {
           .padding = Tokens::spaceP48 * scale,
           .fillWidth = true,
       });
-      emptyState->addChild(ui::glyph({
-          .glyph = std::string(
-              placeholderPage && !openPage->glyph.empty() ? openPage->glyph : "search"
-          ),
-          .glyphSize = 48.0F * scale,
-          .color = colorSpecFromRole(ColorRole::Label3),
-      }));
+      emptyState->addChild(
+          ui::glyph({
+              .glyph = std::string(placeholderPage ? settingsPageFromId(openPart->page)->glyph : "search"),
+              .glyphSize = 48.0F * scale,
+              .color = colorSpecFromRole(ColorRole::Label3),
+          })
+      );
       emptyState->addChild(makeLabel(
           i18n::tr(
               placeholderPage ? "settings.pages.empty-title" : "settings.window.no-results"

@@ -1,5 +1,6 @@
 #include "store_pages.h"
 
+#include "dbus/andromeda/app_access.h"
 #include "i18n/i18n.h"
 #include "store_words.h"
 #include "ui/builders.h"
@@ -374,7 +375,7 @@ std::unique_ptr<Flex> StorePages::comparedCard(const StoreApp& app, bool first, 
   facts->addChild(pair(tr("fact.download"), asked([](const StoreOffer& o) { return formatFileSize(o.downloadBytes); })));
   facts->addChild(line());
   facts->addChild(pair(tr("fact.touches"), asked([](const StoreOffer& o) {
-    const std::string reach = store_words::accessLine(o.permissions);
+    const std::string reach = app_access::line(o.permissions);
     return reach.empty() ? tr("access.nothing-short") : reach;
   })));
   facts->addChild(line());
@@ -587,10 +588,10 @@ std::unique_ptr<Flex> StorePages::sourcePicker(const StoreApp& app, float scale,
     top->addChild(std::move(facts));
     if (missing.empty()) {
       const auto reach = flathub && data.offer(app.id) != nullptr && data.offer(app.id)->has_value()
-          ? store_words::access((*data.offer(app.id))->permissions)
-          : std::vector<store_words::Access>{};
+          ? app_access::list((*data.offer(app.id))->permissions)
+          : std::vector<app_access::Access>{};
       const bool boxed = flathub || place.sandboxed;
-      const bool wide = std::ranges::any_of(reach, &store_words::Access::wide);
+      const bool wide = std::ranges::any_of(reach, &app_access::Access::wide);
       top->addChild(ui::glyph({.glyph = std::string(!boxed ? "lock-open" : wide ? "shield-exclamation" : "shield-check"),
                                .glyphSize = Tokens::sizeSymbolInline * s,
                                .color = colorSpecFromRole(boxed && !wide ? ColorRole::Success : ColorRole::Warning)}));
@@ -662,7 +663,7 @@ std::unique_ptr<Flex> StorePages::source(const StorePage& page) {
     return box;
   }
   if (const auto reach = m_parts.data().reach(page.app.id)) {
-    const bool wide = std::ranges::any_of(store_words::access(*reach), &store_words::Access::wide);
+    const bool wide = std::ranges::any_of(app_access::list(*reach), &app_access::Access::wide);
     box->addChild(fact(wide ? "shield-exclamation" : "shield-check", wide ? ColorRole::Warning : ColorRole::Success,
                        tr(wide ? "source.box-wide" : "source.box")));
     box->addChild(line());
@@ -687,9 +688,9 @@ std::unique_ptr<Flex> StorePages::access(const StoreApp& app) {
     box->addChild(fact(asking ? "refresh" : "cloud-off", ColorRole::Label2, tr(asking ? "access.asking" : "access.unknown")));
     return box;
   }
-  const std::vector<store_words::Access> rows = store_words::access(*words);
+  const std::vector<app_access::Access> rows = app_access::list(*words);
   const std::vector<std::string>& refused = data.refused(app.id);
-  for (const store_words::Access& reach : rows) {
+  for (const app_access::Access& reach : rows) {
     auto row = fact(reach.glyph, ColorRole::Label2, reach.label);
     const bool allowed = !std::ranges::all_of(reach.words, [&](const std::string& w) { return std::ranges::contains(refused, w); });
     if (!reach.fixed) {

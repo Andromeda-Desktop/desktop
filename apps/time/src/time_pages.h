@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 
+class AlarmData;
 class Flex;
 class Input;
 class Label;
@@ -18,7 +19,7 @@ namespace time_parts {
   class Sheet;
 }
 
-// Today and World clocks (the pictures are in the pull request). A page is
+// Today, Alarms and World clocks (the pictures are in the pull request). A page is
 // built whole for the width it gets.
 class TimePages {
 public:
@@ -41,6 +42,10 @@ public:
     std::function<void(const TimeEvent& event, time_rules::Span span)> move;
     std::function<void(const TimeEvent& event)> remove;
     std::function<void()> settled; // a drag ended
+    std::function<void()> newAlarm;
+    std::function<void(std::uint32_t id)> editAlarm;
+    std::function<void(std::uint32_t id, bool on)> alarmOn;
+    std::function<void(std::uint32_t id)> stopAlarm;
   };
 
   // The line under what was typed: when it would be, or what was just added.
@@ -57,6 +62,8 @@ public:
   [[nodiscard]] std::unique_ptr<Node>
   today(std::chrono::local_days day, const Field& shown, Input** input, float width, float height, float scale);
   [[nodiscard]] std::unique_ptr<Node> world(float width, float height, float scale);
+  [[nodiscard]] std::unique_ptr<Node>
+  alarms(const AlarmData& data, const Field& shown, int firstWeekday, float width, float height, float scale);
   // The week and the month that hold `day`; `shown` says what was just changed. `firstWeekday`: 0 is Sunday.
   [[nodiscard]] std::unique_ptr<Node>
   week(std::chrono::local_days day, const Field& shown, int firstWeekday, float width, float height, float scale);
@@ -71,7 +78,10 @@ public:
   // "2026-12-20 at 100,200 day 120 hour 48": where the hours of the week are in the window, for the log and the tests;
   // empty while another page shows.
   [[nodiscard]] std::string weekPlace() const;
-  void leaveWeek() { m_weekGrid = nullptr; }
+  // "at 1187,378": the middle of the first alarm's switch in the window, for the log and the tests.
+  [[nodiscard]] std::string alarmPlace() const;
+  // The page that shows goes, with what the two above look at.
+  void leave() { m_weekGrid = m_alarmSwitch = nullptr; }
   // The week opens at the hours that matter again.
   void forgetScroll() { m_weekPlaced = false; }
   // Shows what `field` says without a rebuild.
@@ -96,6 +106,8 @@ private:
     std::function<void()> onMiddle;
     std::function<void()> onAfter;
   };
+  // What was just changed, with its Undo.
+  void said(Flex& row, const Field& shown) const;
   [[nodiscard]] std::unique_ptr<Flex> steps(const Steps& steps, const Field* shown) const;
   // An event over whole days, on the week and the month.
   void bar(time_parts::Sheet& sheet, const TimeEvent& event, float x, float y, float width, std::int64_t now) const;
@@ -115,8 +127,10 @@ private:
   ScrollViewState m_worldScroll;
   ScrollViewState m_weekScroll;
   ScrollViewState m_monthScroll;
+  ScrollViewState m_alarmScroll;
   bool m_weekPlaced = false;
   Node* m_weekGrid = nullptr; // of the page that shows
+  Node* m_alarmSwitch = nullptr;
   std::chrono::local_days m_weekFirst{};
   float m_weekX = 0.0F; // of its first day in the grid, logical px
   float m_weekDay = 0.0F;

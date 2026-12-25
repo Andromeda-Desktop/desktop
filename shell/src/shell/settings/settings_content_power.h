@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 class ActivityDetails;
 class ActivityMonitor;
@@ -14,7 +15,12 @@ class UPowerService;
 
 namespace settings {
 
+  class SettingsControlFactory;
+  struct SettingEntry;
+
   struct SettingsPowerContext {
+    std::vector<const SettingEntry*> rows;
+    SettingsControlFactory* factory = nullptr;
     float scale = 1.0F;
     UPowerService* upower = nullptr;
     PowerProfilesService* profiles = nullptr;
@@ -34,8 +40,8 @@ namespace settings {
     std::function<void(std::string)> openDetail;
   };
 
-  // Battery and Power page head (direction A, .agent/DESIGN.md): battery hero, Power Mode, Battery card, Lid & Power Button.
-  // The page's registry rows (session panel, idle) follow it.
+  // The Battery page: how full it is and the power mode, when the screen rests, what the battery did, then the apps,
+  // the buttons and the rare rest.
   void addSettingsPower(Flex& content, const SettingsPowerContext& ctx);
 
 } // namespace settings

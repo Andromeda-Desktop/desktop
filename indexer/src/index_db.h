@@ -104,6 +104,8 @@ namespace andromeda::index {
     [[nodiscard]] std::vector<ContentTask> contentTasks(std::int64_t minMtime = 0, std::int64_t limit = -1) const;
     // True while the file still has this mtime and its text for this mtime is not stored.
     [[nodiscard]] bool needsContent(std::int64_t id, std::int64_t mtime) const;
+    // Keeps the text of a file out of the index: it is found by name only.
+    void keepNameOnly(std::int64_t id);
     // Marks a file as being read before extraction starts, so a crash in an extractor skips the file next time.
     void markExtracting(std::int64_t id, std::int64_t mtime);
     // Replaces the text of a file; nullopt records a file that could not be read.

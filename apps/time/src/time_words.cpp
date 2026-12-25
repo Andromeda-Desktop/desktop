@@ -4,6 +4,7 @@
 #include "time_data.h"
 
 #include <algorithm>
+#include <bit>
 #include <format>
 
 namespace time_words {
@@ -33,6 +34,10 @@ namespace time_words {
         "{} {} {}", tr(std::format("day.{}", std::chrono::weekday{day}.c_encoding())),
         static_cast<unsigned>(date.day()), tr(std::format("month.{}", static_cast<unsigned>(date.month())))
     );
+  }
+
+  std::string weekdayOf(std::int64_t at) {
+    return tr(std::format("day.{}", std::chrono::weekday{dayOf({}, at)}.c_encoding()));
   }
 
   std::string shortDay(local_days day, local_days today) {
@@ -72,6 +77,39 @@ namespace time_words {
     const std::string name = tr(std::format("month.{}", static_cast<unsigned>(month.month())));
     const std::chrono::year_month_day today{dayOf({}, std::time(nullptr))};
     return month.year() == today.year() ? name : std::format("{} {}", name, static_cast<int>(month.year()));
+  }
+
+  std::string daysText(std::uint8_t days, int firstWeekday) {
+    const auto on = [&](int day) { return (days >> ((day + 7) % 7) & 1U) != 0; };
+    const auto name = [](const char* form, int day) { return tr(std::format("{}.{}", form, day % 7)); };
+    const int count = std::popcount(static_cast<unsigned>(days & 0x7FU));
+    if (count == 0) {
+      return tr("alarm.once");
+    }
+    if (count == 7) {
+      return tr("form.repeat-day");
+    }
+    int start = 0; // of a run of days, also over the end of the week
+    while (!on(start) || on(start - 1)) {
+      ++start;
+    }
+    if (count == 1) {
+      return i18n::tr("time.form.repeat-week", "day", name("day", start));
+    }
+    int run = 1;
+    while (on(start + run)) {
+      ++run;
+    }
+    if (run == count && count > 2) {
+      return i18n::tr("time.range", "from", name("day", start), "to", name("day", start + count - 1));
+    }
+    std::string text;
+    for (int i = 0; i < 7; ++i) {
+      if (on(firstWeekday + i)) {
+        text += (text.empty() ? "" : ", ") + name("day-short", firstWeekday + i);
+      }
+    }
+    return text;
   }
 
   std::string whoOf(const City& city) { return city.who.empty() ? city.name : city.who; }

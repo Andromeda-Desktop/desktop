@@ -926,19 +926,17 @@ void Application::initIpc() {
       }
     };
     if (m_compositorPlatform.hasXdgActivation()) {
-      m_compositorPlatform.requestActivationTokenAsync(source, desktopEntryAppId(entry.id), std::move(launch));
+      m_compositorPlatform.requestActivationTokenAsync(source, entry.id, std::move(launch));
     } else {
       launch({});
     }
   };
 
   m_ipcService.bind(noctalia::cli::msg::appLaunch, [launchApp, ipcLaunchGrant](const std::string& args) -> std::string {
-    std::string id = StringUtils::trim(args);
-    if (id.ends_with(".desktop")) {
-      id.resize(id.size() - std::string_view(".desktop").size());
-    }
+    const std::string id = StringUtils::trim(args);
     const auto& entries = desktopEntries();
-    const auto entry = std::ranges::find(entries, id, &DesktopEntry::id);
+    const auto entry =
+        std::ranges::find_if(entries, [&id](const DesktopEntry& installed) { return namesDesktopEntry(id, installed.id); });
     if (entry == entries.end()) {
       return "error: no desktop entry '" + id + "'\n";
     }
@@ -1053,6 +1051,7 @@ void Application::initIpc() {
   }
   m_locationService.registerIpc(m_ipcService);
   m_countdownService.registerIpc(m_ipcService);
+  m_alarmService.registerIpc(m_ipcService);
   if (bluetooth() != nullptr) {
     registerBluetoothIpc(m_ipcService, *bluetooth(), [this](bool enabled) {
       m_osdOverlay.show(bluetoothOsdContent(enabled));
@@ -1400,8 +1399,22 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
 }
 
 bool Application::timerHoldsSleep() const {
-  return m_countdownService.keepsAwake()
+  return (m_countdownService.keepsAwake() || m_alarmService.keepsAwake())
       && (upower() == nullptr || !runsOnLowBattery(m_configService.config().battery, upower()->state()));
+}
+
+void Application::lightScreenForAlarms() {
+  if (!m_alarmService.ringing().empty()) {
+    if (!m_screenOnForAlarm && !m_screenOffLock.screenOn()) {
+      kLog.info("an alarm turns the screen on");
+      m_screenOnForAlarm = setOutputPower(true);
+    }
+    return;
+  }
+  // The idle timers fire again only after someone was here; that cleared this already (the live idle callback).
+  if (std::exchange(m_screenOnForAlarm, false) && m_idleManager.liveIdleSeconds() > 0) {
+    (void)setOutputPower(false);
+  }
 }
 
 void Application::sleepAfterTimers() {

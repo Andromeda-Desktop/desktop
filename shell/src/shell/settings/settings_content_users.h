@@ -6,8 +6,12 @@
 #include <vector>
 
 class Flex;
+class Renderer;
 
 namespace settings {
+
+  class SettingsControlFactory;
+  struct SettingEntry;
 
   struct NewUserDraft {
     std::string fullName;
@@ -22,6 +26,11 @@ namespace settings {
 
   struct SettingsUsersContext {
     float scale = 1.0F;
+    // The part's rows, those that show now: the account's picture.
+    std::vector<const SettingEntry*> rows;
+    SettingsControlFactory* factory = nullptr;
+    Renderer* renderer = nullptr;
+    std::string avatar; // the picture's file; empty for none
     // "users:<title>" for the New User page, "user:<name>\t<uid>" for one user's page, else empty.
     std::string detail;
     // Null when AccountsService is missing: no Add User button.
@@ -45,8 +54,7 @@ namespace settings {
     std::function<void(std::string unit)> switchLoginScreen;
   };
 
-  // Users page (direction A, .agent/DESIGN.md): the current user as the hero card, then the other login users;
-  // or the New User page.
+  // The accounts: your own and its picture, then the other login users; or the New User page, or one user's.
   void addSettingsUsers(Flex& content, const SettingsUsersContext& ctx);
 
   // Lowercase ASCII login from a full name ("Ada Lovelace" -> "ada"); empty when none can be made.

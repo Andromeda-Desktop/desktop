@@ -1,5 +1,6 @@
 #pragma once
 
+#include "shell/settings/settings_places.h"
 #include "shell/settings/settings_registry.h"
 
 #include <cstddef>
@@ -48,13 +49,16 @@ namespace settings {
       std::function<void(const std::string&)> onSelect
   );
 
+  class SettingsControlFactory;
+
   struct SettingsContentContext {
     const Config& config;
     ConfigService* configService = nullptr;
     const SettingsControl* compositorSettings = nullptr;
     float scale = 1.0F;
     std::string_view searchQuery;
-    std::string_view selectedSection;
+    // The page part being drawn (settings_pages.h).
+    std::string_view part;
     const BarConfig* selectedBar = nullptr;
     std::string_view selectedMonitorOverride;
     // The open sub-page, whose rows show in place of the page's own; empty = the page.
@@ -79,12 +83,15 @@ namespace settings {
 
     // Opens the page a search result belongs to, with the row highlighted.
     std::function<void(const SettingEntry&)> openSearchResult;
+    // Opens a page, or a row its page draws by hand, which it finds by its label.
+    std::function<void(const SettingsPlace&)> openPlace;
     std::function<void()> requestRebuild;
     std::function<void()> requestContentRebuild;
     std::function<void()> resetContentScroll;
     std::function<void(Node*)> setScrollTarget;
     // Holds the search highlight on the row a search opened, then fades it out.
-    std::function<void(Flex&)> fadeHighlight;
+    // Fades a lit row or piece to `rest`, the fill it has otherwise.
+    std::function<void(Flex&, const ColorSpec& rest)> fadeHighlight;
     std::function<void(const Node&)> scrollContentToTop;
     std::function<void(InputArea*)> focusArea;
     std::function<void(const std::vector<std::string>&)> openBarWidgetAddPopup;
@@ -125,6 +132,8 @@ namespace settings {
   std::size_t
   addSettingsContentSections(Flex& content, const std::vector<SettingEntry>& registry, SettingsContentContext ctx);
 
+  // The power menu's actions: drag to order, press a name for its settings, switch it off; then the row that adds one.
+  void addSessionActionRows(Flex& card, SettingsControlFactory& factory, const SettingEntry& entry);
   void buildSessionActionEntryDetailContent(
       Flex& parent, SettingsContentContext& ctx, SessionPanelActionConfig& row, const std::function<void()>& persist
   );

@@ -45,6 +45,17 @@ int main() {
   );
   same(shortDay(day + std::chrono::days{8}, day), "1 Jan");
 
+  // When an alarm rings; bit 0 is Sunday.
+  same(daysText(0, 0), "Once");
+  same(daysText(0x7F, 0), "Every day");
+  same(daysText(0x3F, 0), "Sunday to Friday");
+  same(daysText(0x3E, 0), "Monday to Friday");
+  same(daysText(0x43, 0), "Saturday to Monday");
+  same(daysText(0x40, 0), "Every Saturday");
+  same(daysText(0x41, 1), "Sat, Sun");
+  same(daysText(0x2A, 0), "Mon, Wed, Fri");
+  same(daysText(0x3D, 0), "Sun, Tue, Wed, Thu, Fri");
+
   // The hour under the ruler.
   const Span whole = dayIn({}, day);
   const std::array cities{

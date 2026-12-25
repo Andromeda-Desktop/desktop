@@ -1,9 +1,8 @@
 #include "dbus/andromeda/software_update_service.h"
 
-#include "core/deferred_call.h"
 #include "core/log.h"
-#include "core/process/process.h"
 #include "dbus/andromeda/session_outdated.h"
+#include "dbus/andromeda/store_service.h"
 #include "dbus/session_bus.h"
 #include "dbus/service_notice.h"
 #include "i18n/i18n.h"
@@ -264,6 +263,12 @@ void SoftwareUpdateService::load() {
             m_newsBlocksSystem = props.at("NewsBlocksSystem").get<bool>();
             m_lastCheck = props.at("LastCheck").get<std::int64_t>();
             m_checking = props.at("Checking").get<bool>();
+            // An app that got its new version elsewhere, such as in the store, asks no more.
+            std::erase_if(m_appsAsking, [this](const SoftwareUpdateAsk& ask) {
+              return !m_checking && !ask.allowed && std::ranges::none_of(m_updates, [&ask](const SoftwareUpdate& update) {
+                return update.group == "apps" && update.name == ask.id;
+              });
+            });
             m_sources.clear();
             if (const auto it = props.find("Sources"); it != props.end()) {
               for (const auto& row : it->second.get<std::vector<SourceRow>>()) {
@@ -376,42 +381,64 @@ void SoftwareUpdateService::upgradeApps() {
     return;
   }
   m_appsUpdating = true;
-  m_appsError.clear();
-  const std::weak_ptr<int> alive = m_lifetimeToken;
-  const bool started = process::runAsync(
-      std::vector<std::string>{"flatpak", "update", "--noninteractive", "-y"},
-      process::RunCallbacks{
-          .onExit =
-              [this, alive](process::RunResult result) {
-                // Runs on the process worker thread; state changes on the main loop.
-                std::string error;
-                if (!result) {
-                  error = "flatpak failed";
-                  std::string_view text = result.err.empty() ? result.out : result.err;
-                  while (!text.empty() && text.back() == '\n') {
-                    text.remove_suffix(1);
-                  }
-                  if (!text.empty()) {
-                    error = std::string(text.substr(text.rfind('\n') + 1));
-                  }
-                }
-                DeferredCall::callLater([this, alive, error = std::move(error)] {
-                  if (alive.expired()) {
-                    return;
-                  }
-                  m_appsUpdating = false;
-                  m_appsError = error;
-                  check();
-                  notify();
-                });
-              },
-      },
-      process::RunOptions{.timeout = std::chrono::minutes(30), .maxOutputBytes = 16 * 1024}
-  );
-  if (!started) {
-    m_appsUpdating = false;
-    m_appsError = "flatpak could not start";
+  m_appsFailure = {};
+  std::erase_if(m_appsAsking, [](const SoftwareUpdateAsk& ask) { return !ask.allowed; });
+  if (m_store == nullptr) {
+    m_store = std::make_unique<StoreBusService>(m_session);
   }
+  // The store tells which newer version wants more than the one here; `flatpak update` would take them all.
+  m_store->updates([this](std::optional<StoreUpdates> found, std::string reason) {
+    if (!found.has_value()) {
+      appsEnded(std::move(reason), {});
+      return;
+    }
+    std::vector<StoreBusService::Accepted> plain;
+    for (StoreUpdate& update : found->apps) {
+      const std::string& id = update.app.id;
+      if (update.kept || std::ranges::contains(m_appsAsking, id, &SoftwareUpdateAsk::id)) {
+        continue;
+      }
+      if (update.wants.empty()) {
+        plain.emplace_back(id, std::vector<std::string>{});
+      } else {
+        m_appsAsking.push_back({.id = id, .name = update.app.name.empty() ? id : update.app.name,
+                                .wants = std::move(update.wants)});
+      }
+    }
+    m_store->updateAll(plain, found->sharedParts > 0, [this](std::string why, std::string message) {
+      appsEnded(std::move(why), std::move(message));
+    });
+  });
+  notify();
+}
+
+void SoftwareUpdateService::appsEnded(std::string reason, std::string message) {
+  m_appsUpdating = false;
+  m_appsFailure = {.name = std::move(reason), .message = std::move(message)};
+  check();
+}
+
+void SoftwareUpdateService::allowApp(const std::string& id) {
+  const auto ask = std::ranges::find(m_appsAsking, id, &SoftwareUpdateAsk::id);
+  if (ask == m_appsAsking.end() || ask->allowed) {
+    return;
+  }
+  ask->allowed = true;
+  m_appsFailure = {};
+  m_store->updateAll({{id, ask->wants}}, false, [this, id](std::string reason, std::string message) {
+    // "permissions": a version came meanwhile that wants more than the user saw, so ask again.
+    if (reason.empty() || reason == "permissions") {
+      std::erase_if(m_appsAsking, [&id](const SoftwareUpdateAsk& row) { return row.id == id; });
+      if (!reason.empty()) {
+        upgradeApps();
+        return;
+      }
+    } else if (const auto row = std::ranges::find(m_appsAsking, id, &SoftwareUpdateAsk::id); row != m_appsAsking.end()) {
+      row->allowed = false;
+      m_appsFailure = {.name = std::move(reason), .message = std::move(message)};
+    }
+    check();
+  });
   notify();
 }
 
