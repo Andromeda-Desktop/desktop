@@ -103,6 +103,7 @@
 #include "shell/launcher/launcher_panel.h"
 #include "shell/notification_center/notification_center_panel.h"
 #include "shell/calendar_panel/calendar_panel.h"
+#include "shell/calendar_panel/timer_panel.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/live_activity/live_panel.h"
 #include "shell/phone/phone_panel.h"
@@ -1161,6 +1162,9 @@ void Application::initPanelManagerAndPanels() {
   m_panelManager.setPanelAlias("notifications", "notification-center", {});
   m_panelManager.registerPanel(
       "calendar", std::make_unique<CalendarPanel>(&m_configService, &m_calendarService, &m_compositorPlatform, &m_countdownService)
+  );
+  m_panelManager.registerPanel(
+      "timer", std::make_unique<TimerPanel>(m_configService, m_countdownService, &m_calendarService)
   );
   m_configService.addReloadCallback(
       [this] {

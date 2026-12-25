@@ -1826,9 +1826,9 @@ row says so.</p>
 <li><strong>Live places:</strong> at rest they say, in this order, what the user left (as beside the clock), the weather with its next
   change, the next event, and a Focus one press away; with fewer places the Focus stays out first, then a distant event,
   then the weather, while an event at hand or a running Focus goes before all (<code>live_rest_plan.h</code>). Each is a soft plate
-  (fill_1, r 12), so a button belongs to its words. A running thing (call, recording, paused job, file job, transfer,
+  (fill_1, r 12), so a button belongs to its words. A running thing (call, recording, timer, paused job, file job, transfer,
   planned shutdown) takes an empty place, then the last one that rests, and keeps it until it ends; the next one waits as
-  "+1". A call or a recording never waits: the least important job that shows makes room. Faces cross in place on fade / fade_out,
+  "+1". A call, a recording or a timer never waits: the least important job that shows makes room. Faces cross in place on fade / fade_out,
   the ring is accent, and the place under the pointer never changes. A bar with places shows no activity card, except
   for a ringing call.
   While the screen is shared or recorded a place names nothing: "Phone call", "Paused job", "Event", and no tooltip
@@ -1844,6 +1844,13 @@ row says so.</p>
   that was (user, 2026-12-24). The clock keeps a call and a recording,
   and its cards open under it (§9.2).
   A bar whose user rearranged any lane gets neither the pills nor the tools: it stays as it is (user, 2026-12-24).</li>
+<li><strong>Timers (every layout):</strong> all timers share one pill, place or capsule, which says the next to end and, from two on,
+  how many in its ring: "Tea 6:12", "1h 04" from an hour on, without a name the time alone; in a place "Tea" over
+  "6:12 left". Its button pauses; paused, the ring and the name are label_2,
+  and it stays 4 s before the next to end takes over, so a second press goes on with the same one. Ended, it says "Done" beside a bell on an
+  accent round, and its button (a check) stops it. In Andromeda it keeps the pill after the clock until the last timer is
+  stopped, before an event and before other running things, which wait as "+1" (user, 2026-12-23). It never shows in the
+  clock's island while it counts; when it ends, its notice opens there. A press opens the timer card at it (§9.2).</li>
 <li><strong>Live capsules (macOS layout):</strong> the same things in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
   one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first says what
   the user left, the second what is ahead; one alone says what is about to happen, else what the user left.</li>
@@ -1945,6 +1952,10 @@ row says so.</p>
 <tr>
 <td>live card</td>
 <td>everything live in one card, in every layout: what runs first, one row each with all its buttons, then what was left and what is ahead. w 336, r of a panel, p 8; rows 48 on <code>fill_1</code> r 12, g 4, 12 before the second group; at most 8 rows. It opens at its source (the clock between the pills, or the places) from a press on a pill or place that says "+1", or from Super+B; Up and Down move between rows, Tab reaches the buttons, Enter opens the row, Escape closes</td>
+</tr>
+<tr>
+<td>timer card</td>
+<td>under the timers' pill, place or capsule (over it on a bottom bar), w 336, p 16, g 12: the next to end with a ring 48, its time (title_1) and when it ends, and Pause, +1 min and Stop; a row with a small ring for each further timer; "Next:" with today's next event, since the timer stands where the event would; then the keys. Space pauses, + gives a minute, Del stops, Esc closes. It closes with the last timer. The calendar has the same card without the last two rows</td>
 </tr>
 <tr>
 <td>privacy</td>
@@ -3078,8 +3089,8 @@ the name shows on hover. A detail page Grows from its tile at the tile radius; n
 </tr>
 <tr>
 <td>VPN</td>
-<td>the running VPN's name, "+1" with more, "Connecting..." / "Off"</td>
-<td>a switch per VPN; the control shows once a VPN is set up and turns the last used one on</td>
+<td>the running VPN's name, "+1" with more, "Connecting..." / "Off", "Disconnected" once one drops</td>
+<td>a switch per VPN, with "Connected", "Disconnected" or "Did not connect" under its name; the control shows once a VPN is set up and turns the last used one on</td>
 </tr>
 <tr>
 <td>Caffeine</td>

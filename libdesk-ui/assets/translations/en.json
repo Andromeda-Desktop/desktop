@@ -2022,7 +2022,9 @@
     "event-tomorrow": "Tomorrow",
     "event-all-day": "{day}, all day",
     "event-at": "{day}, {time}",
-    "event-now": "Now"
+    "event-now": "Now",
+    "timer-done": "Done",
+    "timer-left": "{time} left"
   },
   "location": {
     "errors": {
@@ -7462,6 +7464,7 @@
     "after-ends": "{first}, ends at {time}",
     "after-more": "{first}, {count} more",
     "after-paused": "{first}, paused",
+    "close": "Close",
     "done": "Time’s up",
     "done-named": "{name} is done",
     "ended": "{length}, ended at {time}",
@@ -7471,6 +7474,7 @@
     "is-paused": "Paused",
     "minutes": "{count} min",
     "new": "New timer",
+    "next-event": "Next: {event}",
     "one-more": "+1 min",
     "other": "Other",
     "pause": "Pause",
