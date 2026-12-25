@@ -27,23 +27,7 @@
     }
   },
   "bar": {
-    "annotate": {
-      "color-black": "검정",
-      "color-blue": "파랑",
-      "color-green": "초록",
-      "color-orange": "주황",
-      "color-purple": "보라",
-      "color-red": "빨강",
-      "color-white": "하양",
-      "color-yellow": "노랑",
-      "size-large": "큼",
-      "size-medium": "중간",
-      "size-small": "작음",
-      "tool-text": "텍스트 (t)",
-      "undo": "되돌리기 (Ctrl+Z)"
-    },
     "screenshot": {
-      "annotate-export-failed": "주석이 추가된 이미지를 생성하지 못했습니다",
       "fullscreen": "전체 화면",
       "overlay-alloc-failed": "스크린샷 오버레이를 표시할 수 없습니다 (GPU 비디오 메모리 부족)",
       "region": "영역 지정"

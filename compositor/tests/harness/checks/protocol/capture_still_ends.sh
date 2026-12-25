@@ -88,9 +88,13 @@ say destroy
 await_lines "$LOG" 'released' 2
 say "still quiet"
 say "overlay HEADLESS-1"
+# On the screen that goes, visible: it is lifted over the held picture then.
+say "overlay HEADLESS-2 FFFF0000 64 64"
+await_lines "$LOG" 'overlay-mapped HEADLESS-2' 1
 await_lines "$LOG" 'still 3 done' 1
 "$ANDROMEDA" output-destroy HEADLESS-2 > /dev/null
 await_lines "$LOG" 'still 3 failed 2' 1
+await_lines "$LOG" 'layer-closed' 1
 say destroy
 await_lines "$LOG" 'released' 3
 

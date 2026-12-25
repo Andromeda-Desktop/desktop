@@ -56,6 +56,7 @@ configure_file(output: 'lazy-sonames.txt', command: ['printf', '%s\\n'] + _lazy_
 
 _sources = files(
   'src/calculator/calculation_worker.cpp',
+  'src/markup/markup_wire.cpp',
   'src/notes/attach.cpp',
   'src/notes/capture.cpp',
   'src/notes/folder.cpp',

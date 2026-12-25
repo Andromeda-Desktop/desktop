@@ -16,6 +16,8 @@
 #include <cmath>
 #include <drm_fourcc.h>
 #include <fcntl.h>
+#include <functional>
+#include <map>
 #include <string_view>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -217,6 +219,8 @@ namespace andromeda {
     std::size_t unread = 0;
     bool readFailed = false;
     std::vector<Screen> screens;
+    // The one screen that takes each window, by the window's identifier.
+    std::map<std::string, const Output*, std::less<>> windowScreens;
     std::vector<std::unique_ptr<Overlay>> overlays;
     wl_event_source* overlayTimer = nullptr;
   };
@@ -269,13 +273,13 @@ namespace andromeda {
   void StillCapture::start() {
     std::vector<Output*> outputs;
     for (const auto& output : m_server.outputs()) {
-      // A theme switch holds its frame or fades it out: take every screen once all are done.
-      if (output->freeze().phase() != FreezePhase::Idle) {
-        return;
-      }
       if (output->wlr()->enabled && output->desktopEnabled() && output->mirrorSource() == nullptr && !output->dpmsOff()) {
         outputs.push_back(output.get());
       }
+    }
+    // A theme switch holds its frame or fades it out: take every screen once all are done. A dark one never is.
+    if (std::ranges::any_of(outputs, [](Output* output) { return output->freeze().phase() != FreezePhase::Idle; })) {
+      return;
     }
     if (outputs.empty()) {
       fail(DSK_STILL_V1_FAILURE_CAPTURE);
@@ -323,6 +327,10 @@ namespace andromeda {
         hdr ? WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ : WLR_COLOR_TRANSFER_FUNCTION_SRGB
     );
     take->sdrWhite = hdr ? static_cast<uint32_t>(std::lround(output.sdrWhite())) : 0;
+    take->sdrTransfer = hdr ? wlr_color_manager_v1_transfer_function_from_wlr(
+                                  wlr_scene_output_get_sdr_transfer_function(output.sceneOutput())
+                              )
+                            : 0;
     take->hdr = hdr;
     if (const DskSurfaceManager* dsk = m_server.dskSurfaces(); dsk != nullptr && dsk->anySecure()) {
       // Before the magnifier: the still holds the frame unzoomed.
@@ -337,13 +345,18 @@ namespace andromeda {
   }
 
   bool StillCapture::collectWindows(Output& output, StillTake& take) {
-    struct Walk {
-      wlr_box area;
-      uint32_t buffers = 0;
-      // Bottom to top, each with its place in the scene.
-      std::vector<std::pair<View*, uint32_t>> views;
+    struct Seen {
+      View* view;
+      // Its place in the scene, bottom first.
+      uint32_t stacking;
+      const Still::Screen* sharpest;
     };
-    Walk walk{.area = output.layoutBox(), .views = {}};
+    struct Walk {
+      const std::vector<Still::Screen>& screens;
+      uint32_t buffers = 0;
+      std::vector<Seen> views;
+    };
+    Walk walk{.screens = m_still->screens, .views = {}};
     wlr_scene_node_for_each_buffer(
         &m_server.scene()->tree.node,
         [](wlr_scene_buffer* buffer, int lx, int ly, void* data) {
@@ -351,29 +364,40 @@ namespace andromeda {
           ++walk->buffers;
           wlr_scene_surface* sceneSurface = wlr_scene_surface_try_from_buffer(buffer);
           View* view = sceneSurface != nullptr ? View::fromSurface(sceneSurface->surface) : nullptr;
+          if (view == nullptr) {
+            return;
+          }
           const wlr_box box{.x = lx, .y = ly, .width = buffer->dst_width, .height = buffer->dst_height};
-          wlr_box shared{};
-          if (view != nullptr && wlr_box_intersection(&shared, &box, &walk->area)
-              && std::ranges::none_of(walk->views, [view](const auto& entry) { return entry.first == view; })) {
-            walk->views.emplace_back(view, walk->buffers);
+          const Still::Screen* sharpest = nullptr;
+          for (const Still::Screen& screen : walk->screens) {
+            wlr_box shared{};
+            if (screen.take == nullptr && wlr_box_intersection(&shared, &box, &screen.box)
+                && (sharpest == nullptr || screen.scale > sharpest->scale)) {
+              sharpest = &screen;
+            }
+          }
+          if (sharpest == nullptr) {
+            return;
+          }
+          const auto seen = std::ranges::find(walk->views, view, &Seen::view);
+          if (seen == walk->views.end()) {
+            walk->views.push_back({.view = view, .stacking = walk->buffers, .sharpest = sharpest});
+          } else if (sharpest->scale > seen->sharpest->scale) {
+            seen->sharpest = sharpest;
           }
         },
         &walk
     );
 
-    for (const auto& [view, stacking] : walk.views) {
+    for (const auto& [view, stacking, sharpest] : walk.views) {
       const char* identifier = view->extForeignIdentifier();
       wlr_scene_tree* captureTree = view->captureTree();
       if (!view->mapped() || !view->shown() || view->captureBlocked() || captureTree == nullptr
           || identifier == nullptr) {
         continue;
       }
-      const bool taken = std::ranges::any_of(m_still->screens, [identifier](const Still::Screen& screen) {
-        return screen.take != nullptr && std::ranges::any_of(screen.take->windows, [identifier](const auto& window) {
-          return window.identifier == identifier;
-        });
-      });
-      if (taken) {
+      // Decided once: the window may move between the frames of two screens.
+      if (m_still->windowScreens.try_emplace(identifier, sharpest->output).first->second != &output) {
         continue;
       }
       wlr_box extents{};
@@ -411,7 +435,10 @@ namespace andromeda {
 
   bool StillCapture::takePointer(Output& output, StillTake& take) {
     const Cursor* cursor = m_server.cursor();
+    const wlr_box area = output.layoutBox();
+    // At an edge its picture shows on two screens; it belongs to the one it points at.
     if (!m_still->pointer || cursor == nullptr
+        || !wlr_box_contains_point(&area, cursor->wlr()->x, cursor->wlr()->y)
         || std::ranges::any_of(m_still->screens, [](const Still::Screen& screen) {
              return screen.take != nullptr && screen.take->pointer.has_value();
            })) {
@@ -589,7 +616,7 @@ namespace andromeda {
           resource, screen.output->wlr()->name, static_cast<uint32_t>(screen.shown->width),
           static_cast<uint32_t>(screen.shown->height), format,
           static_cast<uint32_t>(std::lround(screen.scale * 120.0F)), screen.transform, take.primaries,
-          take.transferFunction, take.sdrWhite
+          take.transferFunction, take.sdrWhite, take.sdrTransfer
       );
       for (const StillWindow& window : take.windows) {
         windows.push_back(&window);
@@ -656,6 +683,11 @@ namespace andromeda {
 
   void StillCapture::outputsChanged() {
     if (m_still == nullptr) {
+      return;
+    }
+    // The screen whose fade it waits for may have gone dark.
+    if (!m_still->started) {
+      start();
       return;
     }
     for (const Still::Screen& screen : m_still->screens) {
@@ -737,7 +769,7 @@ namespace andromeda {
       LayerSurface* layer = LayerSurface::fromSurface(overlay->surface);
       const Still::Screen* screen = layer != nullptr ? m_still->screen(layer->output()) : nullptr;
       if (screen != nullptr) {
-        layer->lift(screen->output->freeze().overlayTree());
+        layer->lift(*screen->output, screen->output->freeze().overlayTree());
       }
     }
   }

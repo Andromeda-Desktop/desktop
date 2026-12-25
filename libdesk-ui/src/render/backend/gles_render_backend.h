@@ -92,6 +92,7 @@ public:
       const picture::Layout& layout, std::span<const picture::Source> sources, std::span<const TextureId> textures
   ) override;
   [[nodiscard]] bool canReadPictures() override;
+  void preparePictureRead() override;
   void drawSpinner(
       float surfaceWidth, float surfaceHeight, float width, float height, const SpinnerStyle& style,
       const Mat3& transform

@@ -27,19 +27,6 @@
     }
   },
   "bar": {
-    "annotate": {
-      "close": "Zamknij edytor",
-      "color-black": "Czarny",
-      "color-blue": "Niebieski",
-      "color-green": "Zielony",
-      "color-orange": "Pomarańczowy",
-      "color-purple": "Fioletowy",
-      "color-red": "Czerwony",
-      "color-white": "Biały",
-      "color-yellow": "Żółty",
-      "copy": "Skopiuj zdjęcie z adnotacjami",
-      "cursor": "Pokaż wskaźnik przechwycony razem z ekranem (p) "
-    },
     "screenshot": {
       "fullscreen": "Pełny ekran",
       "overlay-alloc-failed": "Nie można było pokazać nakładki od robienia zrzutu ekranu (GPU nie ma wolnej pamięci?)",

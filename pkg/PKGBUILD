@@ -1,17 +1,17 @@
 pkgbase=desktop-git
 pkgname=(andromeda andromeda-compositor-git andromeda-shell-git xdg-desktop-portal-andromeda-git
   andromeda-power-git andromeda-greeter-git andromeda-system-git andromeda-greetd andromeda-preview-git
-  andromeda-files-git andromeda-player-git andromeda-viewer-git andromeda-calculator-git andromeda-editor-git andromeda-notes-git
+  andromeda-files-git andromeda-player-git andromeda-viewer-git andromeda-calculator-git andromeda-editor-git andromeda-notes-git andromeda-markup-git
   andromeda-terminal-git andromeda-libdesk-git)
-# ANDROMEDA_APP=libdesk|files|terminal|player|viewer|calculator|editor|notes (app release CI) builds only that release unit. libdesk is libdesk
+# ANDROMEDA_APP=libdesk|files|terminal|player|viewer|calculator|editor|notes|markup (app release CI) builds only that release unit. libdesk is libdesk
 # with every app that links it; one app alone depends on the libdesk ABI already published. The preview releases with
 # the core.
 _app_units=()
 if [[ -n ${ANDROMEDA_APP:-} ]]; then
   case $ANDROMEDA_APP in
-    libdesk) _app_units=(files terminal player viewer calculator editor notes)
+    libdesk) _app_units=(files terminal player viewer calculator editor notes markup)
       pkgname=(andromeda-libdesk-git andromeda-files-git andromeda-terminal-git andromeda-player-git andromeda-viewer-git
-        andromeda-calculator-git andromeda-editor-git andromeda-notes-git) ;;
+        andromeda-calculator-git andromeda-editor-git andromeda-notes-git andromeda-markup-git) ;;
     *) _app_units=("$ANDROMEDA_APP") pkgname=(andromeda-$ANDROMEDA_APP-git) ;;
   esac
 fi
@@ -19,7 +19,7 @@ fi
 _needs_libghostty() { [[ -z ${ANDROMEDA_APP:-} || " ${_app_units[*]} " == *" files "* || " ${_app_units[*]} " == *" terminal "* ]]; }
 # ANDROMEDA_CORE=1 (core release CI): no app packages; the apps release on their own tags (release-apps).
 if [[ -n ${ANDROMEDA_CORE:-} ]]; then
-  for _app in files player viewer calculator editor notes terminal libdesk; do pkgname=(${pkgname[@]/andromeda-$_app-git}); done
+  for _app in files player viewer calculator editor notes markup terminal libdesk; do pkgname=(${pkgname[@]/andromeda-$_app-git}); done
 fi
 # ANDROMEDA_ONLY="compositor shell" (a unit release, or a test install of changed parts): builds and packages only
 # those units.
@@ -30,7 +30,7 @@ if [[ -n ${ANDROMEDA_ONLY:-} ]]; then
   pkgname=()
   for _part in $ANDROMEDA_ONLY; do pkgname+=("${_unit_pkg[$_part]:?unknown unit $_part}"); done
 fi
-_apps=(files viewer player calculator editor notes terminal)
+_apps=(files viewer player calculator editor notes markup terminal)
 [[ -z ${ANDROMEDA_CORE:-} ]] || _apps=()
 # Epoch keeps the monorepo revision newer than the per-fork versions it replaces.
 epoch=1
@@ -45,7 +45,7 @@ makedepends=(git python meson ninja wayland-protocols xorg-xwayland poppler-glib
   wlroots0.20 wayland libinput libei libxkbcommon libdrm pixman mesa cairo pango lcms2 jemalloc tomlplusplus
   curl fontconfig freetype2 glib2 harfbuzz libglvnd libical libjxl libpipewire libqalculate librsvg
   libsndfile libsodium libwebp libwireplumber libxml2 md4c pam polkit qrencode sdbus-cpp xdg-desktop-portal gtk4 cargo protobuf
-  gstreamer gst-plugins-base-libs sqlite mpv ffmpeg zig tree-sitter)
+  gstreamer gst-plugins-base-libs sqlite mpv ffmpeg zig tree-sitter zxing-cpp)
 url=https://github.com/Andromeda-Desktop/desktop
 # `just package` and the release workflow build a local checkout; anyone else builds the published repository.
 # greetd base for andromeda-greetd; our patches are in desktop/session/greetd/patches.
@@ -259,7 +259,7 @@ package_andromeda() {
   # Everything the desktop offers works out of the box; the power policy changes kernel defaults, so it stays opt-in.
   depends=(andromeda-compositor-git andromeda-shell-git xdg-desktop-portal-andromeda-git
     andromeda-greeter-git andromeda-preview-git andromeda-files-git andromeda-player-git andromeda-viewer-git
-    andromeda-calculator-git andromeda-editor-git andromeda-notes-git andromeda-terminal-git andromeda-link andromeda-link-window gnome-keyring scrcpy android-tools gst-plugin-va gst-libav libpulse pipewire-pulse sqlite
+    andromeda-calculator-git andromeda-editor-git andromeda-notes-git andromeda-markup-git andromeda-terminal-git andromeda-link andromeda-link-window gnome-keyring scrcpy android-tools gst-plugin-va gst-libav libpulse pipewire-pulse sqlite
     poppler-glib glycin sdbus-cpp mpv ffmpeg)
   optdepends=('andromeda-power-git: laptop power saving (PCIe ASPM, runtime PM, USB autosuspend); can upset some devices')
   backup=(etc/mpv/mpv.conf)
@@ -386,6 +386,15 @@ package_andromeda-notes-git() {
   _pin_depends
 }
 
+# The shell hands it a screenshot and delivers what comes back.
+package_andromeda-markup-git() {
+  _check_libdesk_abi || return 1
+  pkgdesc='Andromeda Mark-up: arrows, text, blur and backgrounds on a screenshot'
+  depends=("${_app_libs[@]}" "andromeda-libdesk-abi=$_libdesk_abi")
+  meson install --no-rebuild -C build-markup --destdir "$pkgdir" --skip-subprojects
+  _pin_depends
+}
+
 package_andromeda-terminal-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Terminal: terminal emulator on libghostty-vt'
@@ -441,8 +450,8 @@ package_andromeda-shell-git() {
   pkgdesc='Andromeda desktop shell'
   depends=(bash cairo curl fontconfig freetype2 git glib2 glibc harfbuzz hicolor-icon-theme jemalloc libgcc libglvnd
     libical libjxl libpipewire libqalculate librsvg libsndfile libsodium openssl libstdc++ libwebp libwireplumber
-    libxkbcommon libxml2 md4c pam polkit pango qrencode sdbus-cpp tomlplusplus wayland
-    gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugin-pipewire gst-plugin-va andromeda-system-git)
+    libxkbcommon libxml2 md4c pam polkit pango qrencode sdbus-cpp tomlplusplus wayland zxing-cpp
+    gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugin-pipewire gst-plugin-va andromeda-system-git andromeda-markup-git)
   optdepends=('ddcutil: monitor brightness control' 'fprintd: fingerprint unlock and fingerprint for admin prompts'
     'intel-media-driver: GPU decoding of video lock wallpapers on Intel graphics from 2014 on'
     'libva-intel-driver: GPU decoding of video lock wallpapers on older Intel graphics'

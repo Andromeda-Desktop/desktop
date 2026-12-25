@@ -16,6 +16,8 @@ namespace picture {
     Pq,
   };
   enum class Alpha : std::uint8_t { Opaque, Premultiplied, Straight };
+  // The curve SDR content was decoded with on its way into a Pq source.
+  enum class SdrCurve : std::uint8_t { Srgb, Gamma22 };
 
   struct Source {
     // Of the buffer, in its own orientation.
@@ -27,6 +29,7 @@ namespace picture {
     Encoding encoding = Encoding::Srgb;
     // The luminance of SDR white in a Pq source, in cd/m2.
     float sdrWhite = 0.0F;
+    SdrCurve sdrCurve = SdrCurve::Srgb;
 
     [[nodiscard]] int uprightWidth() const noexcept { return (transform & 1) != 0 ? height : width; }
     [[nodiscard]] int uprightHeight() const noexcept { return (transform & 1) != 0 ? width : height; }

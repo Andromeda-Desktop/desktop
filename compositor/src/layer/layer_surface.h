@@ -72,8 +72,8 @@ namespace andromeda {
     // Raises this surface to the top of its layer.
     void raise();
     // A capture still draws its overlay over the held picture: the surface and its popups stay in `tree`, a tree at
-    // their output's origin, until lower().
-    void lift(wlr_scene_tree* tree);
+    // the origin of `output`, until lower(), also while the output is being removed.
+    void lift(Output& output, wlr_scene_tree* tree);
     void lower();
     [[nodiscard]] SurfaceBlurOptions blurOptions() const;
     [[nodiscard]] bool blurActive() const { return m_blur.active(); }
@@ -128,7 +128,7 @@ namespace andromeda {
     void handleCommit();
     void handleDestroy();
     void handleNewPopup(void* data);
-    void reparentToLayer(uint32_t layer);
+    void reparentToLayer(Output* out, uint32_t layer);
     void syncPopupTree();
     // Tell an open overview to re-resolve this output's mirrored background stack.
     void notifyDesktopStack();
@@ -157,7 +157,8 @@ namespace andromeda {
     wlr_layer_surface_v1* m_layerSurface = nullptr;
     wlr_scene_layer_surface_v1* m_scene = nullptr;
     wlr_scene_tree* m_popupTree = nullptr;
-    wlr_scene_tree* m_liftTree = nullptr;
+    // Where lower() puts it back; null while it is in its own layer.
+    Output* m_liftedOn = nullptr;
     SurfaceBlur m_blur;
     GlassMask m_glassMask;
     // Blur nodes for the 2nd and later shapes of a client blur region (bar islands in one surface).

@@ -44,6 +44,7 @@ namespace xdpu {
   struct Request::Impl {
     std::unique_ptr<sdbus::IObject> object;
     std::string path;
+    std::string owner;
     CloseHandler closeHandler;
     bool isClosed = false;
 
@@ -59,14 +60,17 @@ namespace xdpu {
     }
   };
 
-  Request::Request(sdbus::IConnection& connection, std::string path, CloseHandler closeHandler)
+  Request::Request(sdbus::IConnection& connection, std::string path, CloseHandler closeHandler, std::string owner)
       : m_impl(std::make_unique<Impl>()) {
     m_impl->path = std::move(path);
+    m_impl->owner = std::move(owner);
     m_impl->closeHandler = std::move(closeHandler);
     m_impl->object = sdbus::createObject(connection, sdbus::ObjectPath{m_impl->path});
     m_impl->object
         ->addVTable(sdbus::registerMethod("Close").implementedAs([this]() {
-          requirePortalFrontend(m_impl->object->getConnection());
+          if (m_impl->owner.empty() || m_impl->object->getCurrentlyProcessedMessage().getSender() != m_impl->owner) {
+            requirePortalFrontend(m_impl->object->getConnection());
+          }
           m_impl->close();
         }))
         .forInterface(kRequestInterface);

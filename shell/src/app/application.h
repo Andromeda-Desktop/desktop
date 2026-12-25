@@ -13,6 +13,7 @@
 #include "app/service_host.h"
 #include "calendar/calendar_reminder_monitor.h"
 #include "calendar/calendar_service.h"
+#include "capture/recording_interface.h"
 #include "capture/screenshot_service.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/mirror_control.h"
@@ -586,6 +587,7 @@ private:
   PrivacyOsd m_privacyOsd;
   OsdOverlay m_osdOverlay;
   ToastOverlay m_toastOverlay;
+  RecordingInterface m_recordingInterface;
   LiveActivityIsland m_liveActivity;
   int m_islandUnreadToken = -1;
   HotCorners m_hotCorners{this};

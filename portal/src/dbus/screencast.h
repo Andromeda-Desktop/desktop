@@ -31,6 +31,10 @@ namespace xdpu {
 
   using StartReply = std::move_only_function<void(uint32_t response, PortalResults results)>;
 
+  // Another program that counts as the shell besides the installed one; a path that ends in '/' names all below it. For
+  // development and tests, as the compositor's --trust-binary.
+  void trustShell(std::string path);
+
   class ScreenCastPortal {
   public:
     ScreenCastPortal(

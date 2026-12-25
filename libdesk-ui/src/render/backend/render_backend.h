@@ -159,6 +159,8 @@ public:
   ) = 0;
   // Whether readPicture() can work at all.
   [[nodiscard]] virtual bool canReadPictures() = 0;
+  // Builds what the first readPicture() would otherwise build, for an idle moment.
+  virtual void preparePictureRead() = 0;
 
   virtual void initialize(GlSharedContext& shared) = 0;
   virtual void cleanup() = 0;

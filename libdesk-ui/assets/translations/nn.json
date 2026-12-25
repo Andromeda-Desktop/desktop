@@ -27,28 +27,6 @@
     }
   },
   "bar": {
-    "annotate": {
-      "capture-new-region": "Fang nytt område (forkastar nåverande endringar)",
-      "close": "Lukk uten å sende (Esc)",
-      "color-black": "Svart",
-      "color-blue": "Blå",
-      "color-green": "Grønn",
-      "color-orange": "Oransje",
-      "color-purple": "Lilla",
-      "color-red": "Raud",
-      "color-white": "Kvit",
-      "color-yellow": "Gul",
-      "copy": "Kopier biletet med merknad (Ctrl+C)",
-      "cursor": "Vis peikaren fanga med skjermen",
-      "fill-off": "Formfyll: av",
-      "size-decrease": "Tynnare ([)",
-      "size-increase": "Tjukkare (])",
-      "size-large": "Stor",
-      "size-medium": "MIddels",
-      "size-small": "Liten",
-      "tool-arrow": "Pil (a) · hold Shift for å klikke til vinkel",
-      "tool-brush": "Børste (b)"
-    },
     "screenshot": {
       "fullscreen": "Fullskjerm",
       "overlay-alloc-failed": "Kunne ikkje syna skjermbileteoverlaget (Skjermkort tomt for videominne?)",

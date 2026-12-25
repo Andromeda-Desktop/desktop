@@ -35,10 +35,11 @@ struct StillScreen {
   std::uint32_t scale = 120;
   // wl_output.transform.
   std::int32_t transform = 0;
-  // wp_color_manager_v1 values; sdrWhite in cd/m2 for an HDR screen, else 0.
+  // wp_color_manager_v1 values; sdrWhite in cd/m2 and sdrTransfer for an HDR screen, else 0.
   std::uint32_t primaries = 0;
   std::uint32_t transferFunction = 0;
   std::uint32_t sdrWhite = 0;
+  std::uint32_t sdrTransfer = 0;
 };
 
 struct StillWindow {

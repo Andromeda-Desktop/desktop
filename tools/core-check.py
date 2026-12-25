@@ -15,7 +15,8 @@ ALLOW = os.path.join(ROOT, "tools/core-check-allow.txt")
 STAGED = "--staged" in sys.argv
 CPP = (".c", ".cc", ".cpp", ".h", ".hpp")
 CPP_DIRS = ("compositor/src/", "shell/src/", "libdesk-ui/src/", "libdesk-app/src/", "libdesk-system/src/",
-            "libdesk-term/src/", "apps/", "portal/src/", "indexer/src/", "andromeda-preview/", "session/", "system/")
+            "libdesk-markup/src/", "libdesk-term/src/", "apps/", "portal/src/", "indexer/src/",
+            "andromeda-preview/", "session/", "system/")
 LINE_COMMENT = re.compile(r"^\s*//.*$", re.M)
 E2E = "tests/e2e/"
 HARNESS = "compositor/tests/harness/"

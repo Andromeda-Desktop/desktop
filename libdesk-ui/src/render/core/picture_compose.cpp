@@ -38,8 +38,9 @@ namespace picture {
       return {};
     }
 
-    constexpr std::size_t kPqSteps = 4096;
-    constexpr std::size_t kSrgbSteps = 16384;
+    // Every 10-bit code has an entry of its own.
+    constexpr std::size_t kPqSteps = 1023 * 4 + 1;
+    constexpr std::size_t kCurveSteps = 4096;
 
     // ST 2084: from a code 0..1 to cd/m2.
     const std::array<float, kPqSteps>& pqTable() {
@@ -56,29 +57,41 @@ namespace picture {
       return table;
     }
 
-    const std::array<float, kSrgbSteps>& srgbTable() {
-      static const auto table = [] {
-        std::array<float, kSrgbSteps> values{};
-        for (std::size_t i = 0; i < kSrgbSteps; ++i) {
-          const double linear = static_cast<double>(i) / (kSrgbSteps - 1);
-          values[i] = static_cast<float>(
-              linear <= 0.0031308 ? 12.92 * linear : 1.055 * std::pow(linear, 1.0 / 2.4) - 0.055
-          );
-        }
-        return values;
-      }();
-      return table;
+    // A curve's code for a light 0..1, indexed by the light's square root: both curves are near linear in that, so
+    // their steep start is resolved.
+    using CurveTable = std::array<float, kCurveSteps>;
+
+    CurveTable curveTable(SdrCurve curve) {
+      CurveTable values{};
+      for (std::size_t i = 0; i < kCurveSteps; ++i) {
+        const double root = static_cast<double>(i) / (kCurveSteps - 1);
+        const double linear = root * root;
+        values[i] = static_cast<float>(
+            curve == SdrCurve::Gamma22 ? std::pow(linear, 1.0 / 2.2)
+                : linear <= 0.0031308  ? 12.92 * linear
+                                       : 1.055 * std::pow(linear, 1.0 / 2.4) - 0.055
+        );
+      }
+      return values;
     }
 
-    Colour pqToSrgb(const Colour& in, float sdrWhite) noexcept {
+    const CurveTable& encodeTable(SdrCurve curve) {
+      static const CurveTable srgb = curveTable(SdrCurve::Srgb);
+      static const CurveTable gamma22 = curveTable(SdrCurve::Gamma22);
+      return curve == SdrCurve::Gamma22 ? gamma22 : srgb;
+    }
+
+    // The sRGB codes a PQ sample was composited from.
+    Colour pqToSrgb(const Colour& in, const Source& source) noexcept {
       const auto nits = [](float code) {
         return pqTable()[static_cast<std::size_t>(std::clamp(code, 0.0F, 1.0F) * (kPqSteps - 1) + 0.5F)];
       };
-      const float r = nits(in.r) / sdrWhite;
-      const float g = nits(in.g) / sdrWhite;
-      const float b = nits(in.b) / sdrWhite;
-      const auto encode = [](float linear) {
-        return srgbTable()[static_cast<std::size_t>(std::clamp(linear, 0.0F, 1.0F) * (kSrgbSteps - 1) + 0.5F)];
+      const float r = nits(in.r) / source.sdrWhite;
+      const float g = nits(in.g) / source.sdrWhite;
+      const float b = nits(in.b) / source.sdrWhite;
+      const CurveTable& table = encodeTable(source.sdrCurve);
+      const auto encode = [&table](float linear) {
+        return table[static_cast<std::size_t>(std::sqrt(std::clamp(linear, 0.0F, 1.0F)) * (kCurveSteps - 1) + 0.5F)];
       };
       // BT.2020 to BT.709 primaries.
       return {
@@ -149,7 +162,7 @@ namespace picture {
             colour.b *= colour.a;
           }
           if (source.encoding == Encoding::Pq) {
-            colour = pqToSrgb(colour, source.sdrWhite);
+            colour = pqToSrgb(colour, source);
           }
           const float under = 1.0F - colour.a;
           const float channels[] = {colour.r, colour.g, colour.b, colour.a};
