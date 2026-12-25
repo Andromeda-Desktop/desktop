@@ -395,6 +395,9 @@ private:
   CalendarService m_calendarService;
   CalendarReminderMonitor m_calendarReminderMonitor{m_configService, m_notificationManager};
   CountdownService m_countdownService{m_configService, m_notificationManager};
+  // The timer just paused from the bar: it stays there a moment, so a second press goes on with it and not with the next.
+  std::uint32_t m_pausedInBar = 0;
+  Timer m_pausedInBarEnd;
   AlarmService m_alarmService{m_configService, m_notificationManager};
   std::optional<IdleActionRequest> m_sleepAfterTimers;
   bool m_screenOnForAlarm = false;

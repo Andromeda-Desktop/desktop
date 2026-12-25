@@ -1159,6 +1159,9 @@ void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) 
     fillLauncherSource(request);
     return;
   }
+  if (fillPartSource(request, panelId)) {
+    return;
+  }
   if (panelId == "live") {
     fillLiveSource(request);
     return;
@@ -1226,6 +1229,24 @@ void Bar::fillIslandSource(PanelOpenRequest& request, std::string_view panelId) 
     request.sourceRect = r;
     return;
   }
+}
+
+// The pill or place that stands for this panel while something runs (the timers).
+bool Bar::fillPartSource(PanelOpenRequest& request, std::string_view panelId) const {
+  for (const auto& instance : m_instances) {
+    if (instance->output != request.output || instance->surface == nullptr) {
+      continue;
+    }
+    for (const auto* lane : {&instance->startWidgets, &instance->centerWidgets, &instance->endWidgets}) {
+      for (const auto& owned : *lane) {
+        if (const Node* part = owned->panelSource(panelId); part != nullptr && part->visible()) {
+          fillWidgetSource(request, *instance, m_platform, Widget::unpressedRect(*part), inCenterLane(*instance, *owned));
+          return true;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 // A key opens the card where the live things are: at the clock between its two pills, or at the places of a full bar.
