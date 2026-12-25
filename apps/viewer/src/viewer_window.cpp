@@ -2107,7 +2107,6 @@ namespace viewer {
     const float s = m_window.uiScale();
     const float pad = Style::spaceLg * s;
     const float size = Tokens::sizeControlL * s;
-    m_photoArrows->setFrameSize(m_areaWidth, m_areaHeight);
     if (m_photoPrev != nullptr) {
       m_photoPrev->setPosition(pad, (m_areaHeight - size) / 2.0F);
     }
@@ -2164,8 +2163,8 @@ namespace viewer {
     if (m_folder.size() > 1) {
       const float s = m_window.uiScale();
       const float size = Tokens::sizeControlL * s;
-      auto arrows = ui::node({.width = m_areaWidth, .height = m_areaHeight,
-                              .opacity = 0.0F, .participatesInLayout = false});
+      // No size of its own: a layer over the photo would take the presses meant for its text.
+      auto arrows = ui::node({.opacity = 0.0F, .participatesInLayout = false});
       m_photoArrows = arrows.get();
       for (const int stepBy : {-1, 1}) {
         const bool prev = stepBy < 0;
