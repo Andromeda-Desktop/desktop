@@ -737,9 +737,6 @@ namespace settings {
     if (settingsPartForEntry(entry).id != partId) {
       return settingListedRow(entry, partId).has_value();
     }
-    if (&settingsPageForEntry(entry) != page) {
-      return settingListedRow(entry, page->id).has_value();
-    }
     if (entry.section == SettingsSection::Bar) {
       return settingEntryMatchesBarNavigation(entry, selectedBarName, selectedMonitorOverride);
     }

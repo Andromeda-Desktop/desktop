@@ -690,8 +690,11 @@ namespace {
     customStart.startWidgets = {"clock"};
     customStart.endWidgets = kPreviousDefaultEnd;
     const BarConfig resolved = resolveBar(customStart);
-    // It got the volume symbol long before the tools came, and gets nothing more: a rearranged bar stays as it is.
-    expect(resolved.endWidgets == divided.endWidgets, "a bar with a custom start lane got the tools");
+    // It got the volume symbol and the keyboard's button before the tools came, and gets nothing more.
+    const std::vector<std::string> kept{"tray", "island_break", "island_network", "island_bluetooth", "island_volume",
+                                        "island_battery", "notifications", "on_screen_keyboard", "island_divider",
+                                        "control_center_button"};
+    expect(resolved.endWidgets == kept, "a bar with a custom start lane got the tools");
     expect(resolved.startWidgets == std::vector<std::string>{"clock"}, "the upgrade rewrote a custom start lane");
   }
 
