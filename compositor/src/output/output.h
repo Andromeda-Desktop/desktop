@@ -7,6 +7,7 @@
 
 #include "config/value_parse.h"
 #include "core/dirty.h"
+#include "core/precise_timer.h"
 #include "layer/role_inks.h"
 #include "output/color_profile.h"
 #include "output/configured_commit.h"
@@ -357,7 +358,7 @@ namespace andromeda {
     // Holds this frame event until just before the next vblank, for a game that draws faster than the display
     // (late_latch.h). False: draw now.
     bool holdForLateLatch();
-    static int onLateLatch(int fd, uint32_t mask, void* data);
+    static void onLateLatch(void* data);
     // Sets the timer to an absolute CLOCK_MONOTONIC instant, 0 to disarm.
     void armLateLatch(uint64_t untilNs);
     static void onRequestState(Output* self, void* data);
@@ -591,10 +592,7 @@ namespace andromeda {
     std::array<int, 2> m_turnShift{};
     wl_event_source* m_frameRetryTimer = nullptr;
     LateLatch m_lateLatch;
-    // A timerfd: the event loop's own timers round to a millisecond, most of the margin.
-    int m_lateLatchFd = -1;
-    wl_event_source* m_lateLatchSource = nullptr;
-    uint64_t m_lateLatchUntil = 0; // what the timer is set to; 0 while disarmed
+    PreciseTimer m_lateLatchTimer{onLateLatch, this};
     uint64_t m_lateLatchFrames = 0;
     bool m_frameRetryArmed = false;
     wl_event_source* m_backdropTimer = nullptr;
