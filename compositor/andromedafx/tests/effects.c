@@ -6044,6 +6044,8 @@ int main(int argc, char* argv[]) {
     ok &= test_perspective_output_transforms(&fixture);
   } else if (strcmp(argv[1], "perspective-shadow") == 0) {
     ok = test_perspective_shadow_bake(&fixture);
+  } else if (strcmp(argv[1], "glass-with-content") == 0) {
+    ok = test_glass_with_content(&fixture);
   } else if (strcmp(argv[1], "box-shadow") == 0) {
     ok = test_box_shadow_bake(&fixture);
   } else if (strcmp(argv[1], "glass-split-full-corners") == 0) {
