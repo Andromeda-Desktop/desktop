@@ -1322,15 +1322,19 @@ void ConfigService::loadOverridesFromFile() {
   m_lastWallpaperPath.clear();
   m_monitorWallpaperPaths.clear();
   m_overridesParseError = {};
+  // The file is what counts from here.
+  m_overridesUnwritten = false;
 
   if (m_overridesPath.empty() || !configFileExists(m_overridesPath)) {
     m_persistedOverridesTable = toml::table{};
     m_appliedOverridesContent.reset();
+    m_overridesOnDisk.reset();
     return;
   }
 
   kLog.info("loading {}", m_overridesPath);
   m_appliedOverridesContent = readTextFile(m_overridesPath);
+  m_overridesOnDisk = m_appliedOverridesContent;
   try {
     m_overridesTable = parseConfigFile(m_overridesPath);
     m_persistedOverridesTable = m_overridesTable;

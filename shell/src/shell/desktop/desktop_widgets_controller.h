@@ -85,9 +85,10 @@ public:
 
 private:
   void loadFromConfig();
-  // Saves the layout when it differs from what was last read or saved. Without `userEdit` only a layout the
-  // overrides already hold is written. False when it could not be written.
+  // Saves the layout when it differs from what was last read or saved, or a save failed since. Without `userEdit`
+  // only a layout the overrides already hold is written. False when it could not be written.
   bool saveLayout(bool userEdit, const DesktopWidgetsGridState& grid);
+  void onSaveFailed();
   // Lays the widgets out again on the current screens, once, on the next main loop turn.
   void scheduleRelayout();
   void relayout();
@@ -121,6 +122,8 @@ private:
   // The desktop section as the config last held it, and as it was last read into the layout or handed to a save.
   DesktopWidgetsConfig m_configSeen;
   DesktopWidgetsConfig m_requested;
+  // m_requested is not on disk.
+  bool m_unsaved = false;
   bool m_loaded = false;
   bool m_sessionLocked = false;
   bool m_relayoutPending = false;

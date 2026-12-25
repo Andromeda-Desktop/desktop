@@ -24,6 +24,14 @@ namespace desktop_edit {
 
     float within(float value, float low, float high) { return std::clamp(value, low, std::max(low, high)); }
 
+    float rowWidth(std::span<const float> widths, float gap) {
+      float total = 0.0F;
+      for (const float width : widths) {
+        total += width + gap;
+      }
+      return widths.empty() ? 0.0F : total - gap;
+    }
+
     std::optional<Category> categoryOf(GalleryFilter filter) {
       switch (filter) {
       case GalleryFilter::ForYou:
@@ -86,11 +94,12 @@ namespace desktop_edit {
       if (input.lifted == widget.id) {
         continue;
       }
-      // On the corner; a round widget has none, so the button moves in to its rim.
+      // On the leading corner; a round widget has none, so the button moves in to its rim.
       const bool round = widget.radius * 2.0F >= std::min(widget.box.width, widget.box.height) - 1.0F;
-      const float centre = round ? m.closeRoundInset : 0.0F;
-      const float x = within(widget.box.x + centre - m.close * 0.5F, 0.0F, input.screenWidth - m.close);
-      const float y = within(widget.box.y + centre - m.close * 0.5F, 0.0F, input.screenHeight - m.close);
+      const float inset = round ? m.closeRoundInset : 0.0F;
+      const float corner = input.rtl ? widget.box.x + widget.box.width - inset : widget.box.x + inset;
+      const float x = within(corner - m.close * 0.5F, 0.0F, input.screenWidth - m.close);
+      const float y = within(widget.box.y + inset - m.close * 0.5F, 0.0F, input.screenHeight - m.close);
       view.items.push_back({.part = Part::Close, .rect = {x, y, m.close, m.close}, .id = widget.id});
     }
 
@@ -99,35 +108,46 @@ namespace desktop_edit {
         std::round(usable.x + (usable.width - width) * 0.5F), usable.y + usable.height - m.edge - m.galleryHeight, width,
         m.galleryHeight
     };
+    // Laid out left to right, then turned within its panel.
+    const auto placed = [&input](const WidgetBox& panel, WidgetBox rect) {
+      if (input.rtl) {
+        rect.x = 2.0F * panel.x + panel.width - rect.x - rect.width;
+      }
+      return rect;
+    };
     view.items.push_back({.part = Part::Gallery, .rect = gallery});
+    const float headY = gallery.y + m.galleryPadding - m.ringGap;
+    const float inner = gallery.width - 2.0F * m.galleryPadding;
     view.items.push_back(
         {.part = Part::Search,
-         .rect = {gallery.x + m.galleryPadding, gallery.y + m.galleryPadding - m.ringGap, m.searchWidth, m.buttonHeight}}
+         .rect = placed(
+             gallery, {gallery.x + m.galleryPadding, headY, std::min(m.searchWidth, inner), m.buttonHeight}
+         )}
     );
-    float chip = gallery.x + m.chipsLeft;
+    view.chips = placed(
+        gallery,
+        {gallery.x + m.chipsLeft, headY, std::max(0.0F, gallery.width - m.chipsLeft - m.galleryPadding), m.buttonHeight}
+    );
+    view.chipScrollMax = std::max(0.0F, rowWidth(input.chipWidths, m.chipGap) - view.chips.width);
+    view.chipScroll = within(input.chipScroll, 0.0F, view.chipScrollMax);
+    float chip = gallery.x + m.chipsLeft - view.chipScroll;
     for (std::size_t i = 0; i < input.chipWidths.size(); ++i) {
       view.items.push_back(
           {.part = Part::Chip,
-           .rect = {chip, gallery.y + m.galleryPadding - m.ringGap, input.chipWidths[i], m.buttonHeight},
+           .rect = placed(gallery, {chip, headY, input.chipWidths[i], m.buttonHeight}),
            .index = static_cast<int>(i)}
       );
       chip += input.chipWidths[i] + m.chipGap;
     }
-    view.strip = {
-        gallery.x + m.galleryPadding, gallery.y + m.previewTop, gallery.width - 2.0F * m.galleryPadding,
-        m.captionTop + m.captionHeight - m.previewTop
-    };
-    float total = 0.0F;
-    for (const float tile : input.tileWidths) {
-      total += tile + m.previewGap;
-    }
-    view.scrollMax = input.tileWidths.empty() ? 0.0F : std::max(0.0F, total - m.previewGap - view.strip.width);
+    view.strip = {gallery.x + m.galleryPadding, gallery.y + m.previewTop, inner,
+                  m.captionTop + m.captionHeight - m.previewTop};
+    view.scrollMax = std::max(0.0F, rowWidth(input.tileWidths, m.previewGap) - view.strip.width);
     view.scroll = within(input.scroll, 0.0F, view.scrollMax);
     float tile = view.strip.x - view.scroll;
     for (std::size_t i = 0; i < input.tileWidths.size(); ++i) {
       view.items.push_back(
           {.part = Part::Tile,
-           .rect = {tile, view.strip.y, input.tileWidths[i], m.previewHeight},
+           .rect = placed(view.strip, {tile, view.strip.y, input.tileWidths[i], m.previewHeight}),
            .index = static_cast<int>(i)}
       );
       tile += input.tileWidths[i] + m.previewGap;
@@ -142,7 +162,7 @@ namespace desktop_edit {
     float x = bar.x + m.panelGap;
     for (const auto [part, size] :
          {std::pair{Part::Undo, m.button}, std::pair{Part::Tidy, m.buttonWide}, std::pair{Part::Done, m.button}}) {
-      view.items.push_back({.part = part, .rect = {x, buttonY, size, m.buttonHeight}});
+      view.items.push_back({.part = part, .rect = placed(bar, {x, buttonY, size, m.buttonHeight})});
       x += size + m.panelGap;
     }
 
@@ -153,7 +173,8 @@ namespace desktop_edit {
             static_cast<float>(input.popover->sizes.size()) * m.segment + 2.0F * m.panelGap;
         const float below = widget->box.y + widget->box.height + m.ringGap + m.panelGap;
         const float above = widget->box.y - m.ringGap - m.panelGap - m.panelHeight;
-        const float left = within(widget->box.x, usable.x, usable.x + usable.width - popoverWidth);
+        const float leading = input.rtl ? widget->box.x + widget->box.width - popoverWidth : widget->box.x;
+        const float left = within(leading, usable.x, usable.x + usable.width - popoverWidth);
         const bool fitsBelow = below + m.panelHeight <= gallery.y || left + popoverWidth <= gallery.x
             || left >= gallery.x + gallery.width;
         const float top = fitsBelow && below + m.panelHeight <= usable.y + usable.height ? below : above;
@@ -163,8 +184,11 @@ namespace desktop_edit {
         for (std::size_t i = 0; i < input.popover->sizes.size(); ++i) {
           view.items.push_back(
               {.part = Part::Size,
-               .rect = {popover.x + m.panelGap + static_cast<float>(i) * m.segment,
-                        popover.y + (popover.height - m.buttonHeight) * 0.5F, m.segment, m.buttonHeight},
+               .rect = placed(
+                   popover,
+                   {popover.x + m.panelGap + static_cast<float>(i) * m.segment,
+                    popover.y + (popover.height - m.buttonHeight) * 0.5F, m.segment, m.buttonHeight}
+               ),
                .id = widget->id,
                .index = static_cast<int>(i)}
           );
@@ -200,6 +224,8 @@ namespace desktop_edit {
         }
         // The caption under a preview belongs to it.
         rect.height = view.strip.height;
+      } else if (item.part == Part::Chip && !view.overChips(x, y)) {
+        continue;
       }
       if (contains(rect, x, y)) {
         return &item;
@@ -235,16 +261,18 @@ namespace desktop_edit {
     return order[(index + (backwards ? order.size() - 1 : 1)) % order.size()];
   }
 
-  float scrollToTile(const View& view, std::span<const float> tileWidths, float gap, int index) {
-    if (index < 0 || static_cast<std::size_t>(index) >= tileWidths.size()) {
-      return view.scroll;
+  bool View::overChips(float x, float y) const { return contains(chips, x, y); }
+
+  float scrollToShow(float scroll, float room, std::span<const float> widths, float gap, int index) {
+    if (index < 0 || static_cast<std::size_t>(index) >= widths.size()) {
+      return scroll;
     }
     float left = 0.0F;
     for (int i = 0; i < index; ++i) {
-      left += tileWidths[static_cast<std::size_t>(i)] + gap;
+      left += widths[static_cast<std::size_t>(i)] + gap;
     }
-    const float right = left + tileWidths[static_cast<std::size_t>(index)];
-    return within(within(view.scroll, right - view.strip.width, left), 0.0F, view.scrollMax);
+    const float right = left + widths[static_cast<std::size_t>(index)];
+    return within(within(scroll, right - room, left), 0.0F, rowWidth(widths, gap) - room);
   }
 
   std::string_view filterNameKey(GalleryFilter filter) noexcept {

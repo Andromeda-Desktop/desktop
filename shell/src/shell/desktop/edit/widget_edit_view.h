@@ -76,15 +76,23 @@ namespace desktop_edit {
     std::vector<float> chipWidths = {};
     std::vector<float> tileWidths = {};
     float scroll = 0.0F;
+    float chipScroll = 0.0F;
+    // Panels and what is in them lie the other way round; the widgets stay where they are.
+    bool rtl = false;
   };
 
   struct View {
     // Bottom to top.
     std::vector<ViewItem> items;
-    // Tiles show and take the pointer inside this only.
+    // Tiles show and take the pointer inside this only, and chips inside `chips`.
     desktop_widgets::WidgetBox strip;
+    desktop_widgets::WidgetBox chips;
     float scroll = 0.0F;
     float scrollMax = 0.0F;
+    float chipScroll = 0.0F;
+    float chipScrollMax = 0.0F;
+
+    [[nodiscard]] bool overChips(float x, float y) const;
   };
 
   [[nodiscard]] View buildView(const ViewInput& input, const EditMetrics& metrics);
@@ -103,8 +111,9 @@ namespace desktop_edit {
   [[nodiscard]] std::vector<FocusStop> focusOrder(const View& view, std::span<const std::string> widgetOrder);
   [[nodiscard]] FocusStop
   nextStop(std::span<const FocusStop> order, const std::optional<FocusStop>& from, bool backwards);
-  // The scroll that shows the whole tile.
-  [[nodiscard]] float scrollToTile(const View& view, std::span<const float> tileWidths, float gap, int index);
+  // From `scroll`, the scroll of a row `room` wide that shows the whole of its item `index`.
+  [[nodiscard]] float
+  scrollToShow(float scroll, float room, std::span<const float> widths, float gap, int index);
 
   enum class GalleryFilter : std::uint8_t { ForYou, Time, Weather, Music, Photos, Devices, Notes, Plugins };
 

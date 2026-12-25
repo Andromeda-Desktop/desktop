@@ -194,7 +194,10 @@ namespace desktop_cards {
     m_dim = static_cast<Box*>(m_ground->addChild(ui::box({})));
     m_dim->setHitTestVisible(false);
     m_dim->setVisible(false);
-    m_glassChanged = Style::glassChanged().connect([this] { requestLayout(); });
+    // A preview watches nothing: its owner draws it again when the style changes.
+    if (!m_sample) {
+      m_glassChanged = Style::glassChanged().connect([this] { requestLayout(); });
+    }
     m_cardButton = makeButton(*m_body, {});
     // The card itself shows no hover, and its ring stays inside the surface.
     m_cardButton->m_hoverShown = false;

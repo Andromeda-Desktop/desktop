@@ -60,11 +60,7 @@ namespace desktop_cards {
   } // namespace
 
   DayCard::DayCard(WidgetSize size, CalendarService* calendar, const ConfigService* config)
-      : WidgetCard(size), m_calendar(calendar), m_config(config) {
-    if (m_calendar != nullptr) {
-      m_callback = m_calendar->addChangeCallback([this] { requestUpdate(); });
-    }
-  }
+      : WidgetCard(size), m_calendar(calendar), m_config(config) {}
 
   DayCard::~DayCard() {
     if (m_calendar != nullptr && m_callback.has_value()) {
@@ -73,6 +69,9 @@ namespace desktop_cards {
   }
 
   void DayCard::build(Node& content) {
+    if (!sampled() && m_calendar != nullptr) {
+      m_callback = m_calendar->addChangeCallback([this] { requestUpdate(); });
+    }
     setGlassInks({{.ink = white(kInkDimmed)}, {.ink = kAmber}});
     setCardAction(i18n::tr("desktop-widgets.cards.day.open"), [] { openCalendar({}); });
     m_events = content.addChild(ui::node({}));

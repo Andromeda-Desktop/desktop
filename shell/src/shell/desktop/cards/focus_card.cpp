@@ -34,15 +34,16 @@ namespace desktop_cards {
   } // namespace
 
   FocusCard::FocusCard(FocusTimer& timer, std::chrono::seconds length)
-      : WidgetCard(WidgetSize::Small), m_timer(timer), m_length(length) {
-    m_changed = m_timer.changed().connect([this] { requestUpdate(); });
-  }
+      : WidgetCard(WidgetSize::Small), m_timer(timer), m_length(length) {}
 
   FocusCard::~FocusCard() = default;
 
   float FocusCard::cornerRadius() const { return Style::pillRadius(px(kSide), px(kSide)); }
 
   void FocusCard::build(Node& content) {
+    if (!sampled()) {
+      m_changed = m_timer.changed().connect([this] { requestUpdate(); });
+    }
     m_glow = static_cast<Image*>(content.addChild(std::make_unique<Image>()));
     m_glow->setFit(ImageFit::Stretch);
     m_glow->setHitTestVisible(false);

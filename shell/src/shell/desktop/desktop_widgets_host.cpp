@@ -491,6 +491,11 @@ void DesktopWidgetsHost::setEditing(bool editing) {
   }
   for (auto& instance : m_instances) {
     instance->glideFrom.reset();
+    if (editing) {
+      // What a widget holds is cancelled; no release reaches it.
+      instance->inputDispatcher.pointerLeave();
+      redrawAfterInput(*instance);
+    }
     if (instance->card && instance->surface != nullptr) {
       instance->surface->setKeyboardInteractivity(editing ? LayerShellKeyboard::None : LayerShellKeyboard::OnDemand);
       instance->surface->noteUncommittedCommand();
@@ -983,6 +988,9 @@ bool DesktopWidgetsHost::onPointerEvent(const PointerEvent& event) {
   }
   if (target == nullptr)
     return false;
+  // A widget being arranged takes no pointer, touch or wheel.
+  if (m_editing)
+    return true;
 
   switch (event.type) {
   case PointerEvent::Type::Enter:

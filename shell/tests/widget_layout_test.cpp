@@ -1020,27 +1020,50 @@ background_opacity = 0.5
     TEST_CHECK(readText(home.copy) == copy);
   }
 
+  // A failed write is told to who asked, and the next save writes, also one that changes nothing since.
   void checkFailedSave(const std::filesystem::path& root) {
     TEST_CHECK(::geteuid() != 0);
     const Home home = makeHome(root, kVersion2Overrides);
     const std::string original = readText(home.overrides);
-    {
-      ConfigService config;
-      TEST_CHECK(::chmod(home.state.c_str(), 0500) == 0);
-      TEST_CHECK(config.setDesktopWidgetsState(converted(config)));
+    DirectoryWatcher dirs;
+    ConfigService config(&dirs);
+    const auto alive = std::make_shared<int>(0);
+    int failures = 0;
+    config.addSaveFailedCallback(alive, [&] { failures += config.overridesUnwritten() ? 1 : 0; });
+    const DesktopWidgetsConfig first = converted(config);
+
+    // The copy of the old layout fails: nothing is written over it, and the next save tries the copy again.
+    TEST_CHECK(::chmod(home.state.c_str(), 0500) == 0);
+    for (int attempt = 1; attempt <= 2; ++attempt) {
+      TEST_CHECK(config.setDesktopWidgetsState(first));
       settleWrites();
-      TEST_CHECK(::chmod(home.state.c_str(), 0700) == 0);
-      // This session keeps the layout in memory and saves nothing.
-      TEST_CHECK(!config.setDesktopWidgetsState(converted(config)));
-      settleWrites();
+      TEST_CHECK(failures == attempt);
       TEST_CHECK(readText(home.overrides) == original);
       TEST_CHECK(!std::filesystem::exists(home.copy));
     }
-    ConfigService config;
-    TEST_CHECK(config.setDesktopWidgetsState(converted(config)));
+    TEST_CHECK(::chmod(home.state.c_str(), 0700) == 0);
+    TEST_CHECK(config.setDesktopWidgetsState(first));
     settleWrites();
     TEST_CHECK(copyEqualsOriginal(home));
     TEST_CHECK(oldKeysOnDisk(home) == 0);
+    TEST_CHECK(!config.overridesUnwritten());
+
+    // The layout's own write fails after the save returned.
+    DesktopWidgetsConfig second = first;
+    second.widgets.pop_back();
+    const std::string saved = readText(home.overrides);
+    TEST_CHECK(::chmod(home.state.c_str(), 0500) == 0);
+    TEST_CHECK(config.setDesktopWidgetsState(second));
+    settleWrites();
+    TEST_CHECK(failures == 3);
+    TEST_CHECK(readText(home.overrides) == saved);
+    TEST_CHECK(::chmod(home.state.c_str(), 0700) == 0);
+    TEST_CHECK(config.setDesktopWidgetsState(second));
+    settleWrites();
+    TEST_CHECK(readText(home.overrides) != saved);
+    TEST_CHECK(toml::parse(readText(home.overrides))["desktop_widgets"]["widget"].as_table()->size()
+               == second.widgets.size());
+    TEST_CHECK(!config.overridesUnwritten());
   }
 
   void checkNewerFileIsKept(const std::filesystem::path& root) {

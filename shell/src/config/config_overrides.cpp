@@ -1053,14 +1053,9 @@ bool ConfigService::setDesktopWidgetsState(const DesktopWidgetsConfig& desktopWi
   if (m_config.desktopWidgets.schemaVersion > kDesktopWidgetsSchemaVersion) {
     return false;
   }
-  switch (m_widgetsCopy) {
-  case WidgetsCopy::Idle:
-    break;
-  case WidgetsCopy::Writing:
+  if (m_copyingWidgets) {
     m_widgetsAfterCopy = desktopWidgets;
     return true;
-  case WidgetsCopy::Failed:
-    return false;
   }
   if (copyOldDesktopWidgets(desktopWidgets)) {
     return true;
@@ -1103,18 +1098,18 @@ bool ConfigService::copyOldDesktopWidgets(const DesktopWidgetsConfig& next) {
   copy.insert_or_assign("desktop_widgets", *section);
   std::ostringstream out;
   out << toml::toml_formatter{copy, toml::toml_formatter::default_flags & ~toml::format_flags::allow_literal_strings};
-  m_widgetsCopy = WidgetsCopy::Writing;
+  m_copyingWidgets = true;
   m_widgetsAfterCopy = next;
   writeTextFileAtomicAsync(path, out.str(), std::nullopt, [this, alive = std::weak_ptr<int>(m_alive), path](bool ok) {
     if (alive.expired()) {
       return;
     }
+    m_copyingWidgets = false;
     if (!ok) {
-      m_widgetsCopy = WidgetsCopy::Failed;
+      m_overridesUnwritten = true;
       notifySaveFailed(path);
       return;
     }
-    m_widgetsCopy = WidgetsCopy::Idle;
     setDesktopWidgetsState(m_widgetsAfterCopy);
   });
   return true;
@@ -2137,7 +2132,7 @@ ConfigService::stashedOutside(const OverrideStash& stash) const {
 }
 
 bool ConfigService::commitOverrideTable(toml::table next, bool* changed, const OverrideDiagnostics& known) {
-  if (next == m_overridesTable) {
+  if (next == m_overridesTable && !m_overridesUnwritten) {
     m_lastMutationError.clear();
     return true;
   }
@@ -3038,13 +3033,24 @@ bool ConfigService::writeOverridesToFile(const OverrideDiagnostics& known) {
   std::string text = out.str();
   writeTextFileAtomicAsync(
       m_overridesPath, text, std::nullopt,
-      [this, alive = std::weak_ptr<int>(m_alive), path = m_overridesPath](bool ok) {
-        if (!ok && !alive.expired()) {
-          notifySaveFailed(path);
+      [this, alive = std::weak_ptr<int>(m_alive), path = m_overridesPath, text](bool ok) {
+        if (!alive.expired()) {
+          overridesWritten(path, text, ok);
         }
       }
   );
   m_persistedOverridesTable = m_overridesTable;
   m_appliedOverridesContent = std::move(text);
   return true;
+}
+
+void ConfigService::overridesWritten(const std::filesystem::path& path, const std::string& text, bool ok) {
+  m_overridesUnwritten = !ok;
+  if (ok) {
+    m_overridesOnDisk = text;
+    return;
+  }
+  // What the file still holds is no outside edit: loading it would drop the change before a later save writes it.
+  m_appliedOverridesContent = m_overridesOnDisk;
+  notifySaveFailed(path);
 }

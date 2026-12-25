@@ -99,11 +99,65 @@ namespace {
     const ViewItem* first = find(view, Part::Tile, {}, 0);
     TEST_CHECK(desktop_edit::hitTest(view, first->rect.x + 4.0F, view.strip.y + view.strip.height - 2.0F) == first);
 
-    std::vector<float> widths = input.tileWidths;
-    input.scroll = desktop_edit::scrollToTile(view, widths, m.previewGap, 9);
+    input.scroll = desktop_edit::scrollToShow(view.scroll, view.strip.width, input.tileWidths, m.previewGap, 9);
     const View scrolled = desktop_edit::buildView(input, m);
     const ViewItem* shown = find(scrolled, Part::Tile, {}, 9);
     TEST_CHECK(shown != nullptr && hitCentre(scrolled, *shown) == shown);
+  }
+
+  // A portrait screen at ui scale 1.25: the categories do not fit beside the search field.
+  void testChipsScrollInsideTheGallery() {
+    const EditMetrics m = EditMetrics::at(1.25F);
+    ViewInput input = screen();
+    input.screenWidth = 1080.0F;
+    input.screenHeight = 1920.0F;
+    input.usable = {0.0F, 40.0F, 1080.0F, 1780.0F};
+    input.chipWidths = std::vector<float>(8, 110.0F);
+    View view = desktop_edit::buildView(input, m);
+    const desktop_widgets::WidgetBox gallery = find(view, Part::Gallery)->rect;
+    const auto inside = [&gallery](const desktop_widgets::WidgetBox& rect) {
+      return rect.x >= gallery.x && rect.x + rect.width <= gallery.x + gallery.width;
+    };
+    TEST_CHECK(inside(find(view, Part::Search)->rect));
+    TEST_CHECK(inside(view.chips));
+    TEST_CHECK(view.chipScrollMax > 0.0F);
+    const ViewItem* last = find(view, Part::Chip, {}, 7);
+    TEST_CHECK(!inside(last->rect));
+    const ViewItem* hit = hitCentre(view, *last);
+    TEST_CHECK(hit == nullptr || hit->part != Part::Chip);
+
+    input.chipScroll = desktop_edit::scrollToShow(view.chipScroll, view.chips.width, input.chipWidths, m.chipGap, 7);
+    view = desktop_edit::buildView(input, m);
+    last = find(view, Part::Chip, {}, 7);
+    TEST_CHECK(inside(last->rect) && hitCentre(view, *last) == last);
+    // The ones scrolled away take no click, also over the search field.
+    const ViewItem* first = find(view, Part::Chip, {}, 0);
+    TEST_CHECK(first->rect.x < view.chips.x);
+    const ViewItem* under = hitCentre(view, *first);
+    TEST_CHECK(under == nullptr || under->part != Part::Chip);
+  }
+
+  void testRightToLeftTurnsThePanelsAndKeepsTheWidgets() {
+    ViewInput input = screen();
+    input.popover = {"card", {WidgetSize::Small, WidgetSize::Medium}};
+    input.rtl = true;
+    const View view = desktop_edit::buildView(input, EditMetrics::at(1.0F));
+    const auto x = [&view](Part part, const std::string& id = {}, int index = 0) {
+      return find(view, part, id, index)->rect.x;
+    };
+    TEST_CHECK(x(Part::Widget, "card") == 100.0F);
+    const ViewItem* close = find(view, Part::Close, "card");
+    TEST_CHECK(close->rect.x + close->rect.width * 0.5F == 260.0F);
+    TEST_CHECK(x(Part::Done) < x(Part::Tidy) && x(Part::Tidy) < x(Part::Undo));
+    TEST_CHECK(x(Part::Chip, {}, 1) < x(Part::Chip, {}, 0));
+    TEST_CHECK(x(Part::Chip, {}, 0) < x(Part::Search));
+    TEST_CHECK(x(Part::Tile, {}, 1) < x(Part::Tile, {}, 0));
+    const ViewItem* first = find(view, Part::Tile, {}, 0);
+    TEST_CHECK(first->rect.x + first->rect.width == view.strip.x + view.strip.width);
+    TEST_CHECK(hitCentre(view, *first) == first);
+    TEST_CHECK(x(Part::Size, "card", 1) < x(Part::Size, "card", 0));
+    const ViewItem* popover = find(view, Part::Popover, "card");
+    TEST_CHECK(popover->rect.x + popover->rect.width == 260.0F);
   }
 
   void testBarAndGalleryKeepToTheUsableArea() {
@@ -202,6 +256,8 @@ int main() {
   testNoCloseButtonUnderAPanel();
   testLiftedWidgetIsNotAHitTarget();
   testTilesTakeThePointerInTheStripOnly();
+  testChipsScrollInsideTheGallery();
+  testRightToLeftTurnsThePanelsAndKeepsTheWidgets();
   testBarAndGalleryKeepToTheUsableArea();
   testPopoverStaysBesideItsWidget();
   testFocusWalksWidgetsThenControlsAndWraps();

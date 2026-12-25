@@ -166,9 +166,11 @@ public:
   // Persist dock enabled override to overrides.toml and trigger the reload pipeline.
   void setDockEnabled(bool enabled);
   // Persist desktop widget layout/editor state to overrides.toml and trigger the reload pipeline.
-  // The first write over a version 2 layout keeps a copy of it first, so it returns true while that copy is pending;
-  // false once the copy failed, and for a layout of a newer version.
+  // The first write over a version 2 layout keeps a copy of it first, so it returns true while that copy is pending; a
+  // copy that failed is tried again by the next save. False: nothing was saved, as for a layout of a newer version.
   bool setDesktopWidgetsState(const DesktopWidgetsConfig& desktopWidgets);
+  // The last write of the overrides file, or of that copy, failed: what runs is not on disk until a save succeeds.
+  [[nodiscard]] bool overridesUnwritten() const noexcept { return m_overridesUnwritten; }
   // The overrides file holds the desktop layout; otherwise it comes from config.toml, or there is none.
   [[nodiscard]] bool desktopWidgetsInOverrides() const;
   bool setLockscreenWidgetsState(const LockscreenWidgetsConfig& lockscreenWidgets);
@@ -306,9 +308,11 @@ private:
   // Starts the copy of a version 2 layout beside the overrides file when it is not there yet, and saves `next` once
   // it landed. False: there is nothing to copy.
   bool copyOldDesktopWidgets(const DesktopWidgetsConfig& next);
-  enum class WidgetsCopy : std::uint8_t { Idle, Writing, Failed };
-  WidgetsCopy m_widgetsCopy = WidgetsCopy::Idle;
+  bool m_copyingWidgets = false;
   DesktopWidgetsConfig m_widgetsAfterCopy;
+  // A write of the overrides file landed or failed.
+  void overridesWritten(const std::filesystem::path& path, const std::string& text, bool ok);
+  bool m_overridesUnwritten = false;
   // Validates `next`, persists it, and reloads. `changed` reports whether anything moved.
   bool commitOverrideTable(toml::table next, bool* changed, const OverrideDiagnostics& known = {});
   void setupWatch();
@@ -445,6 +449,8 @@ private:
 
   // Overrides text in effect (last write or last load): the watcher ignores an event while the file holds it.
   std::optional<std::string> m_appliedOverridesContent;
+  // What the file is known to hold.
+  std::optional<std::string> m_overridesOnDisk;
   std::string m_lastMutationError;
   int m_wallpaperBatchDepth = 0;
   bool m_wallpaperBatchDirty = false;

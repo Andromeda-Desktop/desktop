@@ -74,6 +74,8 @@ public:
   void enter(std::vector<Screen> screens);
   void done();
   void locked();
+  // The layout could not be written, also when that shows only after the save returned.
+  void saveFailed();
   [[nodiscard]] bool isOpen() const noexcept;
 
   // Before the layout drops these screens.
@@ -108,12 +110,18 @@ private:
   void apply(const desktop_edit::Effect& effect, std::vector<desktop_edit::Event>& follow);
   void finish();
   void refresh();
+  // Everything on the surface is drawn anew; a plain layout request only moves what a drag moves.
+  static void invalidate(OverlaySurface& surface);
 
   void syncSurfaces();
   void createSurface(const Screen& screen);
+  void restyle(OverlaySurface& surface);
   void prepareFrame(OverlaySurface& surface);
   void draw(OverlaySurface& surface);
-  void drawWidgets(OverlaySurface& surface, Node& parent);
+  // `all` holds every close button, also the ones the held widget covers now.
+  void drawWidgets(OverlaySurface& surface, Node& parent, const desktop_edit::View& all);
+  void placeDrag(OverlaySurface& surface);
+  [[nodiscard]] std::vector<std::string> dragScreens() const;
   void drawGallery(OverlaySurface& surface, Node& parent);
   void drawBar(OverlaySurface& surface, Node& parent);
   void drawPopover(OverlaySurface& surface, Node& parent);
@@ -141,7 +149,9 @@ private:
   void release(OverlaySurface& surface, const PointerEvent& event);
   void beginDrag(const Screen& screen);
   void moveDrag();
-  void dropPress();
+  // The one end of a press: its drag is dropped where it is (`drop`) or put back, and the widget's lift ends with it.
+  std::optional<Press> endPress(bool drop);
+  [[nodiscard]] OverlaySurface* typingSurface() const;
   void click(const desktop_edit::ViewItem& item, const std::string& screen);
 
   void activate(const desktop_edit::FocusStop& stop, const std::string& screen);
@@ -169,8 +179,10 @@ private:
   // The widget being dragged out of the gallery, under the pointer.
   std::optional<Pointer> m_ghost;
   std::string m_ghostType;
-  // The screen of the last pointer or key action: the one the keyboard walks.
+  // The screen of the last press or key action: the one the keyboard walks.
   std::string m_activeScreen;
+  // The surface whose frame is being prepared: it draws right after and asks for no other one.
+  OverlaySurface* m_preparing = nullptr;
 
   std::optional<desktop_edit::FocusStop> m_focus;
   bool m_keyboardFocus = false;
@@ -179,6 +191,7 @@ private:
   desktop_edit::GalleryFilter m_filter = desktop_edit::GalleryFilter::ForYou;
   std::string m_query;
   float m_scroll = 0.0F;
+  float m_chipScroll = 0.0F;
   std::vector<desktop_edit::PluginKind> m_plugins;
   std::vector<std::string> m_available;
   std::vector<desktop_edit::GalleryFilter> m_filters;

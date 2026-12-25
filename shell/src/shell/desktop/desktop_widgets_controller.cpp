@@ -128,6 +128,7 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
 
   if (m_config != nullptr) {
     m_config->addReloadCallback([this] { handleConfigReload(); }, "desktop-widgets");
+    m_config->addSaveFailedCallback(m_alive, [this] { onSaveFailed(); });
   }
   if (m_platform != nullptr) {
     m_platform->setOutputWorkAreaChangeCallback([this, alive = std::weak_ptr<int>(m_alive)] {
@@ -463,6 +464,7 @@ void DesktopWidgetsController::loadFromConfig() {
     return;
   }
   m_requested = config;
+  m_unsaved = false;
   std::vector<GridWidgetState> widgets = config.widgets;
   for (auto& widget : widgets) {
     normalizeDesktopWidgetSettings(widget);
@@ -489,12 +491,25 @@ bool DesktopWidgetsController::saveLayout(bool userEdit, const DesktopWidgetsGri
   next.schemaVersion = kDesktopWidgetsSchemaVersion;
   next.grid = grid;
   next.widgets = m_layout.widgets();
-  if (next == m_requested) {
+  if (next == m_requested && !m_unsaved) {
     return true;
   }
+  // Before the save: its reload comes back inside the call and must be known as our own.
   m_requested = next;
-  // A refused save is reported by the config service; the layout stays in memory.
-  return m_config->setDesktopWidgetsState(next);
+  // A refused save keeps the layout in memory, for the next one to write.
+  m_unsaved = !m_config->setDesktopWidgetsState(next);
+  return !m_unsaved;
+}
+
+void DesktopWidgetsController::onSaveFailed() {
+  // Another file's failure says nothing about the layout.
+  if (!m_config->overridesUnwritten()) {
+    return;
+  }
+  m_unsaved = true;
+  if (isEditing()) {
+    m_overlay->saveFailed();
+  }
 }
 
 std::vector<std::string> DesktopWidgetsController::depthWallpapers() const {

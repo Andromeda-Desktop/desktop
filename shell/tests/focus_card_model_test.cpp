@@ -1,4 +1,6 @@
 // The Focus card: what it shows in each state, when that changes next and what a press does.
+#include "notification/notification_manager.h"
+#include "shell/desktop/cards/focus_card.h"
 #include "shell/desktop/cards/focus_card_model.h"
 
 #include <iostream>
@@ -15,7 +17,6 @@ namespace {
   using focus_timer::Paused;
   using focus_timer::Running;
   using focus_timer::State;
-  using focus_timer::TimePoint;
 
   bool check(bool condition, const std::string& message) {
     if (!condition) {
@@ -35,7 +36,7 @@ namespace {
 
 int main() {
   // 23:50:00 UTC, so that a run crosses midnight.
-  const TimePoint now{std::chrono::seconds{1'774'741'800}};
+  const focus_timer::TimePoint now{std::chrono::seconds{1'774'741'800}};
   bool ok = true;
 
   ok &= shows(focusCard(Idle{}, 1500s, now), FocusPhase::Idle, "25:00", 0, "idle");
@@ -76,6 +77,24 @@ int main() {
   ok &= check(std::get<focus_timer::Start>(pressed(Idle{})).length == 600s, "with the widget's length");
   ok &= check(std::holds_alternative<focus_timer::Pause>(pressed(run(1s, 1500s))), "a press pauses a run");
   ok &= check(std::holds_alternative<focus_timer::Resume>(pressed(paused)), "a press goes on");
+
+  // A gallery sample watches nothing: the timer's changes reach only a card of the desktop.
+  NotificationManager notifications;
+  FocusTimer timer(notifications, [] {});
+  for (const bool sample : {false, true}) {
+    desktop_cards::FocusCard card(timer, 1500s);
+    if (sample) {
+      card.showSample();
+    }
+    card.create();
+    int updates = 0;
+    card.setUpdateCallback([&updates] { ++updates; });
+    // A round trip from idle: start, pause, reset.
+    timer.apply(focus_timer::Start{1500s});
+    timer.apply(focus_timer::Pause{});
+    timer.apply(focus_timer::Reset{});
+    ok &= check(updates == (sample ? 0 : 3), sample ? "a sample follows the timer" : "a card misses the timer");
+  }
 
   ok &= check(desktop_cards::focusLength(25) == 1500s, "minutes");
   ok &= check(desktop_cards::focusLength(0) == 300s, "no shorter than 5 minutes");
