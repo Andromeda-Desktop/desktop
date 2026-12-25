@@ -13,7 +13,6 @@
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_content_about.h"
 #include "shell/settings/settings_content_bluetooth.h"
-#include "shell/settings/settings_content_network.h"
 #include "shell/settings/settings_content_power.h"
 #include "shell/settings/settings_content_sound.h"
 #include "shell/settings/settings_content_users.h"
@@ -22,6 +21,7 @@
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_window.h"
+#include "shell/settings/vpn_page.h"
 #include "system/display_manager.h"
 #include "ui/builders.h"
 #include "ui/controls/slider.h"
@@ -145,7 +145,7 @@ void SettingsWindow::onConnectivityChanged() {
     m_signIn->update();
     return;
   }
-  if (m_wifiJoin.isOpen()) {
+  if (m_wifiJoin.isOpen() || (m_vpnPage != nullptr && pageHasPart("network") && m_vpnPage->holdsTyping())) {
     return;
   }
   onHomeValuesChanged();
@@ -171,20 +171,6 @@ void SettingsWindow::addBluetoothContent(
           .detail = m_detail,
           .openDetail = [this](std::string detail) { openDetail(std::move(detail)); },
           .back = [this] { leaveDetail(); },
-      }
-  );
-}
-
-void SettingsWindow::addNetworkContent(float scale) {
-  if (m_buildPart != "network") {
-    return;
-  }
-  settings::addSettingsNetwork(
-      *m_contentContainer,
-      settings::SettingsNetworkContext{
-          .scale = scale,
-          .network = m_networkProvider ? m_networkProvider() : nullptr,
-          .openPage = [this](std::string page) { navigateTo(std::move(page)); },
       }
   );
 }

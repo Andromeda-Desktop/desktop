@@ -484,7 +484,9 @@ namespace settings {
          "shell.window_switcher.show_all_outputs", "shell.window_switcher.mru", "andromeda.overview.style",
          "shell.andromeda_overview_close_on_launch_enabled", "andromeda.hot_corners.top_left.action",
          "andromeda.hot_corners.top_right.action", "andromeda.hot_corners.bottom_left.action",
-         "andromeda.hot_corners.bottom_right.action"}
+         "andromeda.hot_corners.bottom_right.action",
+         // On the Network page.
+         "shell.offline_mode"}
     );
 
     const RowRule* rowRule(const SettingEntry& entry) {

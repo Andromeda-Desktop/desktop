@@ -48,6 +48,7 @@
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_sidebar.h"
 #include "shell/settings/settings_window.h"
+#include "shell/settings/vpn_page.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "system/battery_warning_monitor.h"
 #include "system/dependency_service.h"
@@ -1019,6 +1020,9 @@ void SettingsWindow::releaseHiddenParts() {
   if (!pageHasPart("keyboard") && !pageHasPart("mouse") && !pageHasPart("language")) {
     m_xkbCatalog.reset();
   }
+  if (!pageHasPart("network") && m_vpnPage != nullptr) {
+    m_vpnPage->hide();
+  }
   if (!pageHasPart("problems")) {
     m_crashRecords.reset();
   }
@@ -1428,7 +1432,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addNotificationsContent(content);
       addWifiContent(scale);
       addBluetoothContent(scale, content);
-      addNetworkContent(scale);
+      addNetworkContent(scale, content);
       addPrintersContent(scale);
       addSoundContent(scale, content);
       addUsersContent(scale, content);

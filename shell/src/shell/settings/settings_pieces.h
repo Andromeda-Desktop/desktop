@@ -50,6 +50,8 @@ namespace settings::pieces {
   // The quiet line under them.
   [[nodiscard]] std::unique_ptr<Flex> note(std::string text, float scale, ColorRole color = ColorRole::Label2);
 
+  // A piece for whatever the caller adds, one under the other.
+  [[nodiscard]] std::unique_ptr<Flex> piece(float scale);
   // Something to read: a value over what it is.
   [[nodiscard]] std::unique_ptr<Flex> figure(std::string value, std::string caption, float scale);
 

@@ -108,6 +108,7 @@ namespace noctalia::theme {
 } // namespace noctalia::theme
 
 namespace settings {
+  class VpnPage;
   class SettingsDialogPresenter;
   struct SettingsContentContext;
   struct SettingsBarManagementContext;
@@ -417,7 +418,11 @@ private:
   [[nodiscard]] network_sign_in::EnterpriseSignIn& signInFor(INetworkService* network);
   void closeSignIn();
   void addBluetoothContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
-  void addNetworkContent(float scale);
+  void addNetworkContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
+  [[nodiscard]] settings::VpnPage& vpnPage();
+  void attachDropTarget();
+  [[nodiscard]] bool takesVpnDrop() const;
+  void setVpnDropping(bool dropping);
   void addPrintersContent(float scale);
   void openPrinterAddressSheet();
   void addSoundContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
@@ -707,6 +712,9 @@ private:
   std::function<BluetoothService*()> m_bluetoothProvider;
   // Created when the Printers page first shows.
   std::unique_ptr<PrintersModel> m_printers;
+  // Created when the Network page first shows.
+  std::unique_ptr<settings::VpnPage> m_vpnPage;
+  bool m_vpnDropping = false; // A file is dragged over a page that takes it.
   std::function<PipeWireService*()> m_audioProvider;
   std::function<BrightnessService*()> m_brightnessProvider;
   std::function<MprisService*()> m_mprisProvider;

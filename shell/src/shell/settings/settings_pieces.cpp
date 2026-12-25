@@ -210,6 +210,14 @@ namespace settings::pieces {
     return row;
   }
 
+  std::unique_ptr<Flex> piece(float scale) {
+    auto out = plate(FlexDirection::Vertical, scale);
+    out->setAlign(FlexAlign::Stretch);
+    out->setGap(Tokens::spaceP12 * scale);
+    out->setPadding(Tokens::spaceP16 * scale);
+    return out;
+  }
+
   std::unique_ptr<Flex> figure(std::string value, std::string caption, float scale) {
     auto column = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP2 * scale, .flexGrow = 1.0F});
     column->addChild(

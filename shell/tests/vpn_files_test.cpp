@@ -186,6 +186,8 @@ namespace {
                                     std::string(".secret"), std::string(".hidden/secret")}) {
       TEST_CHECK(unread("ca.crt", name, top / "vpn") == name);
     }
+    // Named by its place on the computer the file was made on.
+    TEST_CHECK(unread("/etc/openvpn/ca.crt", "link", top / "vpn") == "link");
     TEST_CHECK(unread((top / "secret").string(), "ca.crt", {}) == (top / "secret").string());
     fs::remove_all(top);
   }

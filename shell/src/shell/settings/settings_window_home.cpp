@@ -18,6 +18,7 @@
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_window.h"
+#include "shell/settings/vpn_page.h"
 #include "system/default_apps.h"
 #include "system/desktop_entry.h"
 #include "system/distro_info.h"
@@ -311,6 +312,9 @@ std::string SettingsWindow::pageTitle() const {
   const std::string label = page != nullptr ? i18n::tr(settings::settingsPageLabelKey(*page)) : std::string{};
   if (m_detail.empty()) {
     return label;
+  }
+  if (m_detail == settings::VpnPage::kAddDetail) {
+    return i18n::tr("settings.vpn.add-title");
   }
   // "kind:name" or "kind:name<TAB>id"; the title is the name only.
   const auto colon = m_detail.find(':');
