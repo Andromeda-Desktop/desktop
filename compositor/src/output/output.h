@@ -406,6 +406,10 @@ namespace andromeda {
     [[nodiscard]] bool autoHdrEligible(const View* view) const;
     [[nodiscard]] View* findAutoHdrCandidate() const;
     [[nodiscard]] bool configuredVrrEnabled() const;
+    // The window with the keyboard, when it is on this output.
+    [[nodiscard]] View* focusedView() const;
+    [[nodiscard]] bool vrrMayBlank(bool enabled) const;
+    [[nodiscard]] bool vrrRejected(bool enabled) const;
     void setHdrFallbackReason(std::string_view reason);
     void setBitDepthFallbackReason(std::string_view reason);
     void updateSceneSdrWhite();
@@ -535,8 +539,9 @@ namespace andromeda {
     // Retain an activation rejection until an explicit output reconfiguration
     // probes support again. Ordinary SDR frames must not re-advertise it.
     bool m_hdrAvailable = false;
-    // VRR value the backend refused even with a modeset; not retried until the wanted value changes.
+    // VRR value the backend refused; not retried until the wanted value changes, or until a modeset may help.
     std::optional<bool> m_vrrRejected;
+    bool m_vrrRejectedWithMode = false;
     bool m_vrrPending = false; // a VRR change waiting for the next frame commit
     std::optional<std::string> m_fullscreenApp;
     bool m_lastCommitTearing = false;
