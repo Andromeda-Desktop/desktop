@@ -300,19 +300,20 @@ namespace viewer {
             m_window.commands().run("edit.copy");
           } else if (id == kSearch || id == kReadAloud) {
             sendToShell(id == kReadAloud, selected);
-          } else if (id == kCopyAll && all.empty()) {
-            offerScript(missing);
-          } else if (TextClipboard* clipboard = Input::textClipboard(); id == kCopyAll && clipboard != nullptr) {
-            clipboard->setClipboardText(all);
+          } else if (id == kCopyAll) {
+            if (TextClipboard* clipboard = Input::textClipboard(); clipboard != nullptr && !all.empty()) {
+              clipboard->setClipboardText(all);
+            }
+            offerScript(missing, !all.empty());
           }
         }
     );
     return true;
   }
 
-  void ViewerWindow::offerScript(const std::string& model) {
+  void ViewerWindow::offerScript(const std::string& model, bool foundText) {
     if (m_text.client != nullptr && m_toast && !model.empty()) {
-      script_notice::offer(*m_text.client, model, {}, i18n::tr("desk.text.none"), m_alive, m_toast);
+      script_notice::offer(*m_text.client, model, {}, foundText ? std::string{} : i18n::tr("desk.text.none"), m_alive, m_toast);
     }
   }
 
@@ -531,7 +532,7 @@ namespace viewer {
 
   void ViewerWindow::toggleShowText() {
     if (!m_showText) {
-      // Nothing to mark because a script is missing: the notice instead.
+      // Text in a script that is not here cannot be marked: the notice says so, beside the marks of the rest.
       std::string missing;
       bool text = false;
       for (const std::size_t i : pagesOnScreen()) {
@@ -541,8 +542,8 @@ namespace viewer {
           missing = result->missing.front();
         }
       }
+      offerScript(missing, text);
       if (!text && !missing.empty()) {
-        offerScript(missing);
         return;
       }
     }

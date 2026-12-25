@@ -15,7 +15,8 @@ namespace script_notice {
   using Words = std::function<std::string(const std::string& script, const std::string& size)>;
 
   // Offers the model `name`, under `words` or "{script}: not on this computer yet, {size}". `otherwise` shows when
-  // there is nothing to download. Nothing shows once `alive` expired. `client` outlives the message.
+  // there is nothing to download, and nothing when it is empty. Nothing shows once `alive` expired. `client` outlives
+  // the message.
   void offer(
       picture_text::Client& client, std::string name, Words words, std::string otherwise,
       std::weak_ptr<const void> alive, Show show

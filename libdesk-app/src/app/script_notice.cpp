@@ -55,7 +55,9 @@ namespace script_notice {
           }
         }
       }
-      show(otherwise, {}, {});
+      if (!otherwise.empty()) {
+        show(otherwise, {}, {});
+      }
     });
   }
 

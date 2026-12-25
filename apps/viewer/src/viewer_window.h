@@ -241,7 +241,7 @@ namespace viewer {
     bool selectionMenu(std::size_t page, float x, float y); // false: nothing was read on the page
     // The shell searches the web for `text`, or reads it aloud.
     void sendToShell(bool readAloud, const std::string& text);
-    void offerScript(const std::string& model); // the notice with Download
+    void offerScript(const std::string& model, bool foundText); // the notice with Download
     [[nodiscard]] std::vector<std::size_t> pagesOnScreen() const;
     void addPhotoText(ZoomArea& canvas);
     void placePhotoText();
