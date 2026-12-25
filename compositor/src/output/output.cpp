@@ -2497,6 +2497,14 @@ namespace andromeda {
     return 0;
   }
 
+  void Output::refreshPointerOnHitChange() {
+    const uint64_t serial = wlr_scene_hit_serial(m_server->scene());
+    if (Cursor* cursor = m_server->cursor(); cursor != nullptr && serial != m_pointerSceneSerial
+        && cursor->refreshPointerContents(this)) {
+      m_pointerSceneSerial = serial;
+    }
+  }
+
   void Output::pollBackdropsIn(int ms) {
     const auto due = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
     if (m_backdropTimer != nullptr && (!m_backdropDue || due < *m_backdropDue)) {
@@ -3447,11 +3455,7 @@ namespace andromeda {
     if (sceneChanged) {
       // Scene motion under a stationary cursor must reach the client before its next press. A frame that only
       // carries new buffer content (video) moves nothing, so it skips the hit test.
-      const uint64_t serial = wlr_scene_hit_serial(m_server->scene());
-      if (Cursor* cursor = m_server->cursor(); cursor != nullptr && serial != m_pointerSceneSerial
-          && cursor->refreshPointerContents(this)) {
-        m_pointerSceneSerial = serial;
-      }
+      refreshPointerOnHitChange();
     }
     (void)m_configuredCommit.beginFrame();
     const std::optional<ConfiguredRun> dueApply = m_configuredCommit.takeDue();

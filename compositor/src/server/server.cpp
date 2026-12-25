@@ -1286,6 +1286,8 @@ namespace andromeda {
     m_scene = wlr_scene_create();
     m_sceneBufferVisibility.notify = onSceneBufferVisibility;
     wl_signal_add(&m_scene->events.buffer_visibility, &m_sceneBufferVisibility);
+    m_sceneInputRegion.notify = onSceneInputRegion;
+    wl_signal_add(&m_scene->events.input_region, &m_sceneInputRegion);
     if (linuxDmabuf != nullptr) {
       wlr_scene_set_linux_dmabuf_v1(m_scene, linuxDmabuf);
     }
@@ -1898,6 +1900,7 @@ namespace andromeda {
   void Server::destroyWlrCore() {
     if (m_scene != nullptr) {
       wl_list_remove(&m_sceneBufferVisibility.link);
+      wl_list_remove(&m_sceneInputRegion.link);
       wlr_scene_node_destroy(&m_scene->tree.node);
     }
     if (m_allocator != nullptr) {
