@@ -1052,7 +1052,10 @@ bool LockScreen::lockForSwitch() {
     return true;
   }
   // System1 waits 5 s for each of two locks and 15 s for the login service.
-  m_leavingTimer.start(std::chrono::seconds(26), [this] { syncBiometrics(); });
+  m_leavingTimer.start(std::chrono::seconds(26), [this] {
+    m_leavingTimer.stop(); // a timer still counts as active in its own callback
+    syncBiometrics();
+  });
   dropAuthentication();
   syncBiometrics();
   if (m_lifecycle.queueRelock({.reason = LockLifecycle::Relock::Switch})) {
