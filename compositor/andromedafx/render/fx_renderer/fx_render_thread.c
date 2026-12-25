@@ -28,6 +28,7 @@ struct queued_op {
   struct wlr_dmabuf_attributes dmabuf; // FX_SUBMIT_IMPLICIT: read on the main thread, fds owned by the locked buffer
   bool has_dmabuf;
   EGLSyncKHR probe_sync; // FX_SUBMIT_PROBE_FENCE: made on the render thread, handed to the probes on the main thread
+  GLuint shadow;         // FX_SUBMIT_SHADOW_COPY: likewise, handed to the buffer; 0 = no copy
 };
 
 struct op_list {
@@ -159,6 +160,12 @@ static bool run_op(struct fx_renderer* renderer, struct queued_op* queued) {
   case FX_SUBMIT_FINISH:
     glFinish();
     return true;
+  case FX_SUBMIT_SHADOW_COPY:
+    queued->shadow = fx_framebuffer_copy_import(
+        queued->op.texture, queued->op.format, queued->op.buffer->width, queued->op.buffer->height
+    );
+    glFlush();
+    return true;
   case FX_SUBMIT_TIMELINE: {
     EGLSyncKHR sync = wlr_egl_create_sync(egl, -1);
     if (sync == EGL_NO_SYNC_KHR) {
@@ -258,6 +265,9 @@ static void release_ops(struct fx_render_thread* thread, struct op_list* list) {
     struct fx_submit_op* op = &list->ops[i].op;
     if (op->kind == FX_SUBMIT_PROBE_FENCE && list->ops[i].probe_sync != EGL_NO_SYNC_KHR) {
       fx_backdrop_probes_attach_fence(thread->renderer, list->ops[i].probe_sync);
+    }
+    if (op->kind == FX_SUBMIT_SHADOW_COPY) {
+      fx_framebuffer_shadow_copied(thread->renderer, op->buffer, list->ops[i].shadow);
     }
     if (op->timeline != NULL) {
       wlr_drm_syncobj_timeline_unref(op->timeline);

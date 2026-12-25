@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "render/fx_renderer/effect.h"
+#include "render/fx_renderer/fx_render_thread.h"
 #include "render_fixture.h"
 #include "util/time.h"
 
@@ -1628,6 +1629,76 @@ static bool test_scanout_released_buffer(struct fixture* fixture) {
   wlr_buffer_drop(source);
   if (memory != NULL) {
     wlr_buffer_drop(memory);
+  }
+  return ok;
+}
+
+// A machine short of memory can hold the copy's allocation for seconds, so only the render thread makes it.
+static bool test_client_import_thread(struct fixture* fixture) {
+  struct fx_renderer* renderer = fx_get_renderer(fixture->renderer);
+  struct wl_event_loop* loop = wl_event_loop_create();
+  struct wlr_buffer* source = create_output_buffer(fixture, DRM_FORMAT_ABGR8888, TEST_WIDTH, TEST_HEIGHT);
+  struct wlr_buffer* output = create_output_buffer(fixture, DRM_FORMAT_ABGR8888, TEST_WIDTH, TEST_HEIGHT);
+  struct wlr_texture* texture = NULL;
+  bool ok = check(loop != NULL && source != NULL && output != NULL, "allocate buffers")
+      && check(fill_red(fixture, source), "fill the client buffer");
+  if (ok) {
+    struct client_view_buffer* client = calloc(1, sizeof(*client));
+    client->source = source;
+    wlr_buffer_init(&client->base, &client_view_impl, TEST_WIDTH, TEST_HEIGHT);
+    texture = wlr_texture_from_buffer(fixture->renderer, &client->base);
+    struct fx_framebuffer* framebuffer = fx_framebuffer_get_or_create(renderer, &client->base);
+    ok = check(texture != NULL && framebuffer != NULL, "import the client buffer")
+        && check(fx_renderer_start_render_thread(fixture->renderer, loop), "start the render thread");
+    for (int recommit = 0; ok && recommit < 2; ++recommit) {
+      const int64_t idle = get_current_time_msec() + 2 * FX_CLIENT_IMPORT_IDLE_MS;
+      fx_renderer_inject_submit_stall(fixture->renderer, 300);
+      const int64_t before = get_current_time_msec();
+      fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+      ok = check(get_current_time_msec() - before < 150, "the main thread does not wait for the copy")
+          && check(
+               fx_render_thread_location(renderer->render_thread) == FX_CONTEXT_AWAY && framebuffer->shadow_tex == 0,
+               "the render thread makes the copy"
+          );
+      if (recommit == 0) {
+        fx_framebuffer_drop_shadow(framebuffer);
+      }
+      while (ok && fx_render_thread_location(renderer->render_thread) == FX_CONTEXT_AWAY) {
+        wl_event_loop_dispatch(loop, -1);
+      }
+      ok = ok
+          && (recommit == 0 ? check(
+                                  framebuffer->shadow_tex == 0 && renderer->shadow_bytes == 0,
+                                  "a buffer committed again during the copy drops it"
+                              )
+                            : check(framebuffer->shadow_tex != 0, "the buffer takes the finished copy"));
+    }
+    if (ok) {
+      const int64_t idle = get_current_time_msec() + 2 * FX_CLIENT_IMPORT_IDLE_MS;
+      fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+      ok = check(client->base.n_locks == 0, "the client gets its buffer back");
+    }
+    fx_render_thread_destroy(renderer->render_thread);
+    renderer->render_thread = NULL;
+    uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4] = {0};
+    const uint8_t red[4] = {255, 0, 0, 255};
+    const int center = (TEST_HEIGHT / 2 * TEST_WIDTH + TEST_WIDTH / 2) * 4;
+    ok = ok
+        && draw_texture(fixture, texture, output, pixels)
+        && check(codes_close(&pixels[center], red, 1), "the copy shows the client content");
+    if (texture != NULL) {
+      wlr_texture_destroy(texture);
+    }
+    wlr_buffer_drop(&client->base);
+  }
+  if (output != NULL) {
+    wlr_buffer_drop(output);
+  }
+  if (source != NULL) {
+    wlr_buffer_drop(source);
+  }
+  if (loop != NULL) {
+    wl_event_loop_destroy(loop);
   }
   return ok;
 }
@@ -4083,6 +4154,8 @@ int main(int argc, char* argv[]) {
     ok = test_client_import_trim(&fixture);
   } else if (strcmp(argv[1], "scanout-released-buffer") == 0) {
     ok = test_scanout_released_buffer(&fixture);
+  } else if (strcmp(argv[1], "client-import-thread") == 0) {
+    ok = test_client_import_thread(&fixture);
   } else if (strcmp(argv[1], "implicit-srgb-target") == 0) {
     ok = test_implicit_srgb_target(&fixture);
   } else if (strcmp(argv[1], "scene-unset-primaries") == 0) {

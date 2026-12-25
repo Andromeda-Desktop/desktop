@@ -1807,6 +1807,7 @@ namespace andromeda {
       wl_event_source_remove(m_watchdogTimer);
       m_watchdogTimer = nullptr;
     }
+    m_hangWatch.reset();
     if (m_resumeCheckTimer != nullptr) {
       wl_event_source_remove(m_resumeCheckTimer);
       m_resumeCheckTimer = nullptr;
@@ -2006,7 +2007,7 @@ namespace andromeda {
     }
   } // namespace
 
-  // WatchdogSec= in andromeda.service: a ping from the event loop, so a hung loop counts as a crash and restarts.
+  // The event loop pings systemd and the hang watch, so a hung loop counts as a crash and restarts.
   void Server::startWatchdog(const std::string& notifySocket) {
     const char* usec = std::getenv("WATCHDOG_USEC");
     const char* pid = std::getenv("WATCHDOG_PID");
@@ -2018,22 +2019,36 @@ namespace andromeda {
       return;
     }
     m_notifySocket = notifySocket;
-    m_watchdogIntervalMs = static_cast<int>(std::max(1LL, interval / 2000));
+    m_watchdogUsec = interval;
+    m_watchdogIntervalMs = static_cast<int>(std::clamp(interval / 2000, 1LL, 2500LL));
+    m_hangWatch = std::make_unique<HangWatch>(notifySocket);
     m_watchdogTimer = wl_event_loop_add_timer(
         wl_display_get_event_loop(m_display),
         [](void* data) {
           auto* server = static_cast<Server*>(data);
-          // A render thread stuck in one GPU submit for 30 s will not come back: let systemd restart the session.
+          // A render thread stuck in one GPU submit for 30 s will not come back: let systemd restart the session. In a
+          // machine out of memory it can: the submit waits for the kernel to free some.
           constexpr int64_t kStuckSubmitNs = 30'000'000'000;
           const int64_t busySince = fx_renderer_busy_since_ns(server->m_renderer);
           timespec now{};
           clock_gettime(CLOCK_MONOTONIC, &now);
           const int64_t busyNs = busySince == 0 ? 0 : now.tv_sec * 1'000'000'000LL + now.tv_nsec - busySince;
-          if (busyNs < kStuckSubmitNs) {
-            (void)notifyService(server->m_notifySocket, "WATCHDOG=1");
-            server->m_stuckSubmitLogged = false;
-          } else if (!std::exchange(server->m_stuckSubmitLogged, true)) {
-            kLog.error("render thread stuck in one GPU submit for {} s; withholding the watchdog so systemd restarts the session", busyNs / 1'000'000'000);
+          server->m_hangWatch->alive();
+          (void)notifyService(server->m_notifySocket, "WATCHDOG=1");
+          if (busySince != server->m_watchedSubmitNs) {
+            server->m_watchedSubmitNs = busySince;
+            server->m_submitMemoryWaitUs = busySince != 0 ? memoryWaitUs() : -1;
+            server->m_stuckSubmitReported = false;
+          } else if (
+              busyNs < kStuckSubmitNs
+              || outOfMemory(server->m_submitMemoryWaitUs, memoryWaitUs(), static_cast<uint64_t>(busyNs))
+          ) {
+            server->m_stuckSubmitReported = false;
+          } else if (!std::exchange(server->m_stuckSubmitReported, true)) {
+            kLog.error(
+                "render thread stuck in one GPU submit for {} s; systemd restarts the session", busyNs / 1'000'000'000
+            );
+            (void)notifyService(server->m_notifySocket, "WATCHDOG=trigger");
           }
           wl_event_source_timer_update(server->m_watchdogTimer, server->m_watchdogIntervalMs);
           return 0;
@@ -2041,6 +2056,7 @@ namespace andromeda {
         this
     );
     wl_event_source_timer_update(m_watchdogTimer, m_watchdogIntervalMs);
+    m_hangWatch->alive();
   }
 
   void Server::onPrepareForSleep(bool sleeping) {
@@ -2105,9 +2121,7 @@ namespace andromeda {
       return;
     }
     // systemd-sleep freezes this process but not the user manager, which then kills it at resume.
-    (void)notifyService(
-        m_notifySocket, sleeping ? "WATCHDOG_USEC=0" : std::format("WATCHDOG_USEC={}", m_watchdogIntervalMs * 2000LL)
-    );
+    (void)notifyService(m_notifySocket, sleeping ? "WATCHDOG_USEC=0" : std::format("WATCHDOG_USEC={}", m_watchdogUsec));
     if (!sleeping) {
       (void)notifyService(m_notifySocket, "WATCHDOG=1");
     }
