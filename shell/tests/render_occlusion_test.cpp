@@ -297,6 +297,53 @@ namespace {
     TEST_CHECK(outer == pixels(true, 8));
   }
 
+  // A rounded mask may be much smaller than its opaque child, even if
+  // the rectangular clip is absent or has a positive outset. Never skip
+  // earlier backing paint in a repaint pass the stencil will reject.
+  void regressionRoundedOccluder(RenderContext& context, RenderTarget& partial, RenderTarget& full) {
+    for (const bool outset : {false, true}) {
+      for (const float x : {72.0F, 112.0F}) {
+        // x=72 straddles the original clip edge, x=112 is entirely exterior.
+        Node root;
+        root.setSize(kSize, kSize);
+        auto backing = std::make_unique<RectNode>();
+        backing->setPosition(x, 48.0F);
+        backing->setSize(16.0F, 16.0F);
+        backing->setStyle(RoundedRectStyle{.fill = rgba(1, 0, 0, 1), .softness = 0.0F});
+        RectNode* tile = backing.get();
+        root.addChild(std::move(backing));
+        auto parent = std::make_unique<Node>();
+        parent->setPosition(32.0F, 32.0F);
+        parent->setSize(48.0F, 64.0F);
+        parent->setClipRadii(Radii(8.0F));
+        if (outset) {
+          parent->setClipChildren(true);
+          parent->setClipOutset(0.0F, 64.0F, 0.0F, 0.0F);
+        }
+        auto child = std::make_unique<RectNode>();
+        child->setSize(128.0F, 64.0F);
+        child->setStyle(RoundedRectStyle{.fill = rgba(0, 0, 1, 1), .softness = 0.0F});
+        parent->addChild(std::move(child));
+        root.addChild(std::move(parent));
+        partial.forgetPixels();
+        const auto before = render(context, partial, root);
+        const auto outside = (static_cast<std::size_t>(56) * kSize + static_cast<std::size_t>(x + 12)) * 4;
+        TEST_CHECK(before[outside] == 255 && before[outside + 1] == 0);
+        tile->setStyle(RoundedRectStyle{.fill = rgba(0, 1, 0, 1), .softness = 0.0F});
+        // Precisely exercise the pass outside/straddling the mask. Bounds do
+        // not change; only this 16x16 tile has a new fill. One-pixel damage
+        // padding included by collectDamage is still well inside the child.
+        root.clearDirty();
+        tile->markPaintDirty(DamageRect{0, 0, 16, 16});
+        const auto got = render(context, partial, root);
+        full.forgetPixels();
+        const auto want = render(context, full, root);
+        TEST_CHECK(want[outside] == 0 && want[outside + 1] == 255);
+        TEST_CHECK(got == want);
+      }
+    }
+  }
+
   // An inward-rounded interior can invert when a positive scale is tiny.
   // Its source rect plus padding misses at least one axis of every pixel center.
   // Test full repaint and a normal -> collapsed -> normal damage repaint.
@@ -352,6 +399,7 @@ int main() {
   prepare(context, full);
 
   regressionClips(context, full);
+  regressionRoundedOccluder(context, partial, full);
   regressionCollapsedInterior(context, partial, full);
 
   std::unique_ptr<Scene> reference;
