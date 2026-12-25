@@ -3985,26 +3985,18 @@ namespace andromeda {
     if (!self->m_output->enabled) {
       return 0;
     }
-    // The allocation blocks every output, so all of them have to be still, with no frame or tick on its way.
-    const auto quietSince = std::chrono::steady_clock::now() - kFadeBufferQuiet;
-    const bool busy = self->m_server->configuredWorkPending()
-        || fx_renderer_work_pending(self->m_server->renderer())
-        || std::ranges::any_of(self->m_server->outputs(), [&](const auto& output) {
-                        return output->m_lastCommit > quietSince
-                            || !output->renderIdle()
-                            || output->m_tickArmed
-                            || (output->m_output->enabled
-                                && output->m_sceneOutput != nullptr
-                                && wlr_scene_output_needs_frame(output->m_sceneOutput));
-                      });
-    if (!busy) {
-      const bool prepared = fx_renderer_prepare_fade_buffer(self->m_output);
-      // Counts as a commit, failed or not: another output whose timer is due now waits its turn.
-      self->m_lastCommit = std::chrono::steady_clock::now();
-      if (!prepared) {
-        // The next commit tries again.
-        return 0;
-      }
+    const auto still =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - self->m_lastCommit);
+    if (still < kSettleQuiet) {
+      self->m_settleArmed = true;
+      wl_event_source_timer_update(self->m_settleTimer, static_cast<int>((kSettleQuiet - still).count()) + 1);
+      return 0;
+    }
+    if (self->m_optimizedBlur != nullptr) {
+      wlr_scene_optimized_blur_settle(self->m_optimizedBlur);
+    }
+    if (self->m_sceneOutput != nullptr) {
+      wlr_scene_output_settle_planes(self->m_sceneOutput);
     }
     return 0;
   }
