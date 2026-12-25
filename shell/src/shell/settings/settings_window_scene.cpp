@@ -1313,7 +1313,7 @@ void SettingsWindow::rebuildSettingsContent() {
 
   m_pendingContentScrollTarget = nullptr;
   // Every pointer into the content goes before the content does, whatever is built next: a search builds no page.
-  m_homeColumns.clear();
+  forgetHome();
   m_displayConfirmLabel = nullptr;
   m_displayBrightness = nullptr;
   m_soundOutputSlider = nullptr;
@@ -2609,7 +2609,7 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
   m_actionsMenuButton = nullptr;
   m_groupJumpRow = nullptr;
   m_contentScrollView = nullptr;
-  m_homeColumns.clear();
+  forgetHome();
   m_sidebarScroll = nullptr;
   m_sidebarSelected = nullptr;
   m_settingsSearchInput = nullptr;
