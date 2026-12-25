@@ -42,8 +42,6 @@ public:
 
   // A stopped read changes nothing. Else the notices of this read take the place of earlier ones.
   void copyTextResult(PictureTextRead read);
-  // Reading text from the screen cannot be started here.
-  void reportUnavailable();
   // The list of script models changed.
   void modelsChanged();
   // A download ended without its script, whoever started it. Silent while Settings shows the list.
@@ -63,7 +61,6 @@ private:
   struct NoText {};
   struct Unreadable {};
   struct NotCopied {};
-  struct Unavailable {};
   struct Script {
     std::string model;
   };
@@ -71,7 +68,7 @@ private:
     std::string model;
     ModelFailure failure;
   };
-  using Notice = std::variant<Copied, NoText, Unreadable, NotCopied, Unavailable, Script, DownloadFailed>;
+  using Notice = std::variant<Copied, NoText, Unreadable, NotCopied, Script, DownloadFailed>;
 
   void show(std::deque<Notice> notices);
   void next();

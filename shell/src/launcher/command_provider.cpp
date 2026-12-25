@@ -51,7 +51,6 @@ namespace {
         {"mic-mute", "microphone-mute"}, {"media", "player-play"}, {"brightness", "brightness-up"},
         {"session lock", "lock"}, {"window", "app-window"}, {"column", "app-window"}, {"workspace", "layout-board"},
         {"panel", "rectangle"}, {"read-aloud", "volume"}, {"captions", "badge-cc"}, {"dictate", "microphone"},
-        {"copy-text", "text-recognition"},
     });
     const auto it = std::ranges::find_if(kGlyphs, [command](const auto& g) { return command.starts_with(g.first); });
     return std::string(it == kGlyphs.end() ? "command" : it->second);

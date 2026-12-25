@@ -9,7 +9,6 @@
 #include <string>
 
 class ClipboardService;
-class IpcService;
 
 // Copy text from pictures (docs/copy-text.md): ties its notices and script models to the shell's clipboard, island,
 // Settings and shortcut. Nothing is asked of the service until one of them is used.
@@ -31,7 +30,6 @@ public:
   PictureTextFeatures(const PictureTextFeatures&) = delete;
   PictureTextFeatures& operator=(const PictureTextFeatures&) = delete;
 
-  void registerIpc(IpcService& ipc);
   // Where every read of the shell ends: the text goes to the clipboard and the island says how it went.
   void copyTextResult(PictureTextRead read) { m_copy.copyTextResult(std::move(read)); }
   [[nodiscard]] std::optional<LiveActivity> notice() { return m_copy.notice(); }
@@ -39,8 +37,6 @@ public:
   [[nodiscard]] PictureTextModels& models() noexcept { return m_models; }
 
 private:
-  // The shortcut copy-text. The capture session that draws the frame is not wired here yet.
-  void copyTextFromScreen();
   [[nodiscard]] CopyText::Hooks copyHooks();
   // From the next loop turn: the caller may be a button of the card that shows the activity.
   void refresh();

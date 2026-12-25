@@ -1938,7 +1938,6 @@
     "clipboard-unchanged": "The clipboard was not changed",
     "picture-unreadable": "Could not read this picture",
     "copy-failed": "The text could not be copied",
-    "copy-text-unavailable": "Copy Text from the Screen is not available",
     "script-text": "{script} text",
     "script-absent": "Not on this computer yet, {size}",
     "script-unknown": "A script is not on this computer yet",
@@ -2989,7 +2988,6 @@
       "sleep-after": "Sleep After"
     },
     "picture-text": {
-      "screen-shortcut": "Copy Text from the Screen",
       "keep-line-breaks": "Keep Line Breaks",
       "select-in-viewer": "Select Text in the Viewer",
       "included": "Included",

@@ -1030,20 +1030,6 @@ ANDROMEDA_TEST(shelfPeriodDefaults) {
   }
 }
 
-ANDROMEDA_TEST(copyTextFromTheScreenDefault) {
-  const auto binds = andromeda::defaultKeybinds();
-  const auto matches = [](const Keybind& b) {
-    return b.useMod && b.keysym == XKB_KEY_c && b.modifiers == uint32_t{WLR_MODIFIER_SHIFT};
-  };
-  CHECK_EQ(std::ranges::count_if(binds, matches), 1);
-  const auto it = std::ranges::find_if(binds, matches);
-  if (it == binds.end()) return;
-  CHECK(it->action == KeybindAction::Shell);
-  CHECK(!it->repeat && !it->allowWhenLocked);
-  const auto* arg = std::get_if<andromeda::SpawnArg>(&it->payload);
-  CHECK(arg && arg->command == "copy-text");
-}
-
 ANDROMEDA_TEST(defaultKeybindsAreUsable) {
   const auto binds = andromeda::defaultKeybinds();
   CHECK(!binds.empty());

@@ -168,14 +168,6 @@ namespace {
     h.subject.tick();
     TEST_CHECK(!h.subject.notice().has_value());
   }
-
-  void theScreenShortcutSaysThatItIsNotThere() {
-    Harness h;
-    h.subject.reportUnavailable();
-    const auto card = h.subject.notice();
-    TEST_CHECK(card.has_value() && card->title == "!!live-activity.copy-text-unavailable!!");
-    TEST_CHECK(h.clipboard.empty());
-  }
 } // namespace
 
 int main() {
@@ -186,5 +178,4 @@ int main() {
   theScriptNoticeFollowsTheCopiedOne();
   aDownloadThatFailsLaterIsNamed();
   theOfferedScriptSaysItsFailureOnce();
-  theScreenShortcutSaysThatItIsNotThere();
 }

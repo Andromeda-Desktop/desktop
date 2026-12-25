@@ -149,9 +149,6 @@ void Application::initIpc() {
   if (m_speech) {
     m_speech->registerIpc(m_ipcService);
   }
-  if (m_pictureText) {
-    m_pictureText->registerIpc(m_ipcService);
-  }
 
   m_ipcService.setAskpassHandler([this](ipc::Peer& peer) {
     // A polkit request without a prompt yet is not in the dialog state, so ask the agent too.

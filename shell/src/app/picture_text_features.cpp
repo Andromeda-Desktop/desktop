@@ -1,11 +1,8 @@
 #include "app/picture_text_features.h"
 
-#include "cli/schema_msg.h"
 #include "clipboard/clipboard_service.h"
 #include "core/deferred_call.h"
-#include "ipc/ipc_service.h"
 
-#include <format>
 #include <utility>
 
 PictureTextFeatures::PictureTextFeatures(std::unique_ptr<picture_text::Client> client, Services services)
@@ -41,21 +38,5 @@ void PictureTextFeatures::refresh() {
   DeferredCall::callLaterIfAlive(m_alive, [this] {
     m_refreshing = false;
     m_services.activityChanged();
-  });
-}
-
-void PictureTextFeatures::copyTextFromScreen() { m_copy.reportUnavailable(); }
-
-void PictureTextFeatures::registerIpc(IpcService& ipc) {
-  const auto& command = noctalia::cli::msg::copyText;
-  ipc.bind(command, [this, name = command.name](const std::string& args) -> std::string {
-    if (args.find_first_not_of(" \t\r\n") != std::string::npos) {
-      return std::format("error: {} takes no arguments\n", name);
-    }
-    if (m_services.locked()) {
-      return "error: the session is locked\n";
-    }
-    copyTextFromScreen();
-    return "ok\n";
   });
 }

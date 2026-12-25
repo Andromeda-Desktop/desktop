@@ -76,8 +76,6 @@ void CopyText::copyTextResult(PictureTextRead read) {
   show(std::move(notices));
 }
 
-void CopyText::reportUnavailable() { show({Unavailable{}}); }
-
 void CopyText::show(std::deque<Notice> notices) {
   // A failed download waits its turn behind the answer to a newer read; that read's own card of the script says it.
   for (const Notice& earlier : m_notices) {
@@ -232,9 +230,6 @@ std::optional<LiveActivity> CopyText::card() {
     }
     std::optional<LiveActivity> operator()(const NotCopied& /*notice*/) const {
       return plain("live-activity.copy-failed", i18n::tr("live-activity.clipboard-unchanged"));
-    }
-    std::optional<LiveActivity> operator()(const Unavailable& /*notice*/) const {
-      return plain("live-activity.copy-text-unavailable", {});
     }
     std::optional<LiveActivity> operator()(const Script& script) const { return self.scriptCard(script); }
     std::optional<LiveActivity> operator()(const DownloadFailed& failed) const { return self.failureCard(failed); }
