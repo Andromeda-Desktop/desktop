@@ -1270,7 +1270,7 @@ async fn guard_notify(session: &Connection, notice: &GuardNotice, replaces: u32,
         (
             format!("{} is paused", notice.label),
             format!(
-                "Memory is almost full, so it was paused ({}). Resume it when you have closed something, or stop it. \
+                "Memory is almost full, so it was paused ({}). It continues by itself when enough memory is free. \
                  If memory keeps filling, it is stopped.",
                 human_bytes(notice.bytes)
             ),
@@ -1303,7 +1303,7 @@ async fn guard_notify(session: &Connection, notice: &GuardNotice, replaces: u32,
 
 /// The memory job guard (docs/system-health.md §4.4): before systemd-oomd kills a whole terminal tab
 /// or app, the largest job that is not a tab's shell or the focused window is frozen, then killed if memory keeps
-/// filling. One guard per user manager: it holds a lock on `app.slice`. Every way out resumes a paused job.
+/// filling or resumed once memory is calm. One guard per user manager: it holds a lock on `app.slice`. Every way out resumes a paused job.
 async fn follow_guard(
     session: Connection,
     shared: Shared,
