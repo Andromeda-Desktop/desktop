@@ -23,6 +23,8 @@ namespace compositors::andromeda {
       std::string title;
       std::int32_t pid = 0;
       bool fullscreen = false;
+      bool visible = false; // on a workspace that shows
+      std::string output;   // the connector of its display
 
       bool operator==(const Game&) const = default;
     };

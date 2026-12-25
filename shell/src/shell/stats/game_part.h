@@ -41,12 +41,27 @@ public:
 
   explicit GamePart(Hooks hooks) : m_hooks(std::move(hooks)) {}
 
+  // Its parts, for an owner that places them: the card under the stats pill has them in one column, the view around the
+  // game on the four sides of it.
+  enum class Look : std::uint8_t { Card, Around };
+  struct Parts {
+    std::unique_ptr<Flex> title;
+    std::unique_ptr<Flex> speed;
+    std::unique_ptr<Flex> limit;
+    std::unique_ptr<Flex> sound;
+    std::unique_ptr<Flex> tools;
+    std::unique_ptr<Button> close;
+  };
+  // `width` is the one of the column with the line, and of the one with the volumes.
+  [[nodiscard]] Parts createParts(Look look, float scale, float width);
+  // All of them as the card shows them.
   [[nodiscard]] std::unique_ptr<Flex> create(float scale, float width);
   // While the card is open.
   void watch(bool on);
   void sync(const SystemStats& stats);
   void syncGraph(Renderer& renderer);
   void reset(); // the nodes are gone
+  [[nodiscard]] const compositors::andromeda::AndromedaGames* games() const noexcept { return m_hooks.games; }
   // Whether a game is open and the part shows.
   [[nodiscard]] bool shown() const noexcept { return m_shown; }
   // "name|value|caption", one to a line, for `msg stats-card`.
@@ -69,10 +84,12 @@ private:
   Hooks m_hooks;
   float m_scale = 1.0F;
   float m_width = 0.0F;
+  Look m_look = Look::Card;
   bool m_watching = false;
   bool m_shown = false;
+  Flex* m_root = nullptr; // of the card
+  Flex* m_sound = nullptr;
   bool m_syncing = false; // the controls take what they show and tell nobody
-  Flex* m_root = nullptr;
   Label* m_title = nullptr;
   Label* m_rate = nullptr;
   Label* m_low = nullptr;

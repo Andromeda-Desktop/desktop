@@ -1287,6 +1287,7 @@ void Application::reconcileOutputSurfaces() {
   m_liveActivity.onOutputChange();
   m_windowSwitcher.onOutputChange();
   m_powerOverlay.onOutputChange();
+  m_gameView.onOutputChange();
   m_pluginLayerHost.onOutputChange();
 }
 

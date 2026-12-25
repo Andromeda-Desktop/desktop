@@ -629,6 +629,7 @@ _noctalia_source_paths = [
   'src/shell/calendar_panel/timer_card.cpp',
   'src/shell/calendar_panel/timer_panel.cpp',
   'src/shell/stats/game_part.cpp',
+  'src/shell/stats/game_view.cpp',
   'src/shell/stats/stats_panel.cpp',
   'src/shell/launcher/launcher_panel_actions.cpp',
   'src/shell/launcher/launcher_panel_habits.cpp',

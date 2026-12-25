@@ -8162,6 +8162,7 @@
   "stats": {
     "busiest": "Busiest app",
     "game": {
+      "back": "Back to Game",
       "close": "Close Game",
       "close-sure": "Press Again",
       "holds-display": "As fast as the display",

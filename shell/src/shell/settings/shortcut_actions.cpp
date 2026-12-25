@@ -103,6 +103,7 @@ namespace settings {
         {"media next", "Next Track"},                      {"media previous", "Previous Track"},
         {"brightness-up", "Brightness Up"},                {"brightness-down", "Brightness Down"},
         {"window-switcher", "Window Switcher"},            {"report-save", "Save What Just Happened"},
+        {"game-tools", "Game Tools"},
     };
     if (const auto named = kNames.find(command); named != kNames.end()) {
       return std::string(named->second);
@@ -155,6 +156,7 @@ namespace settings {
         "media next",                  "media previous",              "brightness-up",
         "brightness-down",            "panel-toggle shelf",          "panel-toggle live",
         "report-save",
+        "game-tools",
     };
     return kShell;
   }

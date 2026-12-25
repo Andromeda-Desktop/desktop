@@ -273,6 +273,26 @@ namespace andromeda {
       return true;
     }
 
+    bool parseWindowAsideArg(std::string_view arg, WindowAsideArg& output) {
+      if (arg == "off" || arg.starts_with("off/")) {
+        output = {.id = std::string(arg.substr(std::min(arg.size(), std::string_view("off/").size())))};
+        return arg != "off/";
+      }
+      WindowAsideArg parsed;
+      const auto tokens = splitWithOptionalWindowId(arg, 4, parsed.id);
+      if (!tokens
+          || !parseSignedPixels((*tokens)[0], parsed.x)
+          || !parseSignedPixels((*tokens)[1], parsed.y)
+          || !parseSignedPixels((*tokens)[2], parsed.width)
+          || !parseSignedPixels((*tokens)[3], parsed.height)
+          || parsed.width <= 0
+          || parsed.height <= 0) {
+        return false;
+      }
+      output = std::move(parsed);
+      return true;
+    }
+
     constexpr ActionSpec kActionSpecs[] = {
         {"column-center", "", "Center the focused column in the viewport", KeybindAction::ColumnCenter},
         {"column-focus-first", "", "Focus the first column in the workspace", KeybindAction::ColumnFocusFirst},
@@ -537,6 +557,9 @@ namespace andromeda {
          KeybindAction::WindowRestoreFromScratchpad, ActionArgKind::OptionalScratchpad},
         {"window-restore-minimized", "", "Restore the latest minimized window on this workspace",
          KeybindAction::WindowRestoreMinimized},
+        {"window-set-aside", "<x>/<y>/<width>/<height>|off[/<window-id>]",
+         "Show a fullscreen window smaller without resizing it", KeybindAction::WindowSetAside,
+         ActionArgKind::WindowAside},
         {"window-set-primary-extent", "<fraction>", "Set the focused area's primary extent fraction",
          KeybindAction::WindowSetPrimaryExtent, ActionArgKind::Fraction},
         {"window-set-secondary-extent", "<fraction>", "Set the focused area's secondary extent fraction",
@@ -995,6 +1018,18 @@ namespace andromeda {
         output.payload = std::move(payload);
         return true;
       }
+      case ActionArgKind::WindowAside: {
+        if (!takeActionArg(value, spec, arg)) {
+          break;
+        }
+        WindowAsideArg payload;
+        if (!parseWindowAsideArg(arg, payload)) {
+          break;
+        }
+        output.action = spec.action;
+        output.payload = std::move(payload);
+        return true;
+      }
       case ActionArgKind::WindowMoveBy: {
         if (!takeActionArg(value, spec, arg)) {
           break;
@@ -1327,6 +1362,13 @@ namespace andromeda {
         case LayoutMode::Floating:
           return withArg("floating");
         }
+      }
+      return {};
+    case ActionArgKind::WindowAside:
+      if (const auto* aside = payloadIf<WindowAsideArg>(bind)) {
+        const std::string box =
+            aside->width == 0 ? "off" : std::format("{}/{}/{}/{}", aside->x, aside->y, aside->width, aside->height);
+        return withArg(aside->id.empty() ? box : box + "/" + aside->id);
       }
       return {};
     case ActionArgKind::FrameLimit:

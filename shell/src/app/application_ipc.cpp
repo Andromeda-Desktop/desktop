@@ -530,7 +530,14 @@ void Application::initIpc() {
   m_ipcService.bind(noctalia::cli::msg::statsStatus, [this](const std::string&) -> std::string {
     return m_bar.describeStats() + "\n";
   });
+  m_ipcService.bind(noctalia::cli::msg::gameTools, [this](const std::string&) -> std::string {
+    toggleGameTools();
+    return "ok\n";
+  });
   m_ipcService.bind(noctalia::cli::msg::statsCardStatus, [this](const std::string&) -> std::string {
+    if (m_gameView.isActive()) {
+      return m_gameView.describe();
+    }
     return (m_panelManager.isOpenPanel("stats") && m_statsPanel != nullptr ? m_statsPanel->describe() : "none") + "\n";
   });
   m_ipcService.bind(noctalia::cli::msg::liveActivityAction, [this](const std::string& args) -> std::string {

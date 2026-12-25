@@ -43,6 +43,12 @@
   of the display's rate, kept for each game), the volume of the game and of the voice chat when they play something,
   a screenshot, a recording, the microphone, and Close Game, which asks for a second press. Nothing in it moves when a
   value changes. It reads the frame rate once a second, and only while it is open.
+- **Around the game:** Super+G over a fullscreen game makes its picture 65.5% of the display in both directions, 13.2% from
+  the top, and puts the same tools around it: its name, Back to Game and Close Game above, what it does and the
+  computer's readings on the left, the volumes on the right, the frame limit, the screenshot, the recording and the
+  microphone below. Everywhere else the desktop is blurred under `card` at 60%. The game keeps its size, is told nothing
+  and draws on; Escape, Super+G or a press on it goes back, and a crashed shell gives it the display back too. With a
+  game in a window, or none, Super+G opens the stats card (user, 2026-12-25).
 - **Beside the clock (islands bar):** the stats before it, a live pill as wide as the clock (160) after it, 8 from it; the
   clock stays in the middle of the screen. The live pill says the most urgent of everything (user, 2026-12-25): what the
   user started (a timer, a copy, a transfer, an install, a paused job), a login code (2 min), an event from 60 min before
