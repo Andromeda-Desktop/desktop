@@ -303,7 +303,7 @@ namespace {
   }
 
   std::unique_ptr<Button> SettingsControlFactory::makeGroupedResetButton(
-      std::vector<std::vector<std::string>> paths, std::function<void()> onConfirmed
+      std::vector<std::vector<std::string>> paths, std::function<void()> onConfirmed, std::string tooltip
   ) {
     auto& ctx = m_ctx;
     const float scale = m_scale;
@@ -312,7 +312,7 @@ namespace {
         .fontSize = Style::fontSizeCaption * scale,
         .glyphSize = Style::fontSizeBody * scale,
         .variant = ButtonVariant::Ghost,
-        .tooltip = i18n::tr("settings.actions.reset-to-default"),
+        .tooltip = tooltip.empty() ? i18n::tr("settings.actions.reset-to-default") : std::move(tooltip),
         .minWidth = Style::controlHeight * scale,
         .minHeight = Style::controlHeight * scale,
         .paddingV = Style::spaceXs * scale,

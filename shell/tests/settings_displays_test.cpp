@@ -44,6 +44,21 @@ int main() {
   expectStr("Empty make", shortDisplayName("", "G2722P", "DP-2"), "G2722P");
   expectStr("Fallback connector", shortDisplayName("", "", "DP-2"), "DP-2");
 
+  // A computer that turns while a display is changed: the turn is its own, and neither Apply nor Revert saves it.
+  const OutputHeadConfig upright{.name = "eDP-1", .transform = 0, .scale = 1.0};
+  const OutputHeadConfig turned{.name = "eDP-1", .transform = 1, .scale = 1.0};
+  const OutputHeadConfig larger{.name = "eDP-1", .transform = 1, .scale = 2.0};
+  const OutputHeadConfig byHand{.name = "eDP-1", .transform = 2, .scale = 1.0};
+  expectTrue("an untouched display follows", editAfterChange(turned, turned, upright) == upright);
+  expectTrue(
+      "a picked size turns with the computer",
+      editAfterChange(larger, turned, upright) == OutputHeadConfig{.name = "eDP-1", .transform = 0, .scale = 2.0}
+  );
+  expectTrue("a turn picked by hand stays", editAfterChange(byHand, turned, upright) == byHand);
+  expectTrue("Revert gives the size back", revertedDisplay(turned, larger, larger) == turned);
+  expectTrue("Revert keeps a later turn", revertedDisplay(turned, larger, {.name = "eDP-1", .scale = 2.0}) == upright);
+  expectTrue("Revert takes back a turn by hand", revertedDisplay(turned, byHand, byHand) == turned);
+
   // effectiveDisplayLogicalSize falls back when mode is nullptr or scale <= 0 (e.g. freshly enabled display).
   OutputHead monitor{
       .name = "DP-2",
