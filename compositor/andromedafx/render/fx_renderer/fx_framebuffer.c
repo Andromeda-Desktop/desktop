@@ -1,4 +1,5 @@
 #include "render/egl.h"
+#include "render/pixel_format.h"
 #include "render/fx_renderer/fx_renderer.h"
 #include "render/fx_renderer/fx_render_thread.h"
 
@@ -286,7 +287,7 @@ static bool shadow_copyable(const struct fx_framebuffer* buffer) {
   if (buffer->external_only || buffer->tex == 0 || !wlr_buffer_get_dmabuf(buffer->buffer, &dmabuf)) {
     return false;
   }
-  // 8-bit RGB only: glCopyTexImage2D into GL_RGBA keeps these exact; deeper formats would lose bits.
+  // 8-bit RGB only: glCopyTexImage2D into GL_RGBA or GL_RGB keeps these exact; deeper formats would lose bits.
   switch (dmabuf.format) {
   case DRM_FORMAT_ARGB8888:
   case DRM_FORMAT_XRGB8888:
@@ -314,7 +315,9 @@ static bool shadow_record_copy(struct fx_framebuffer* buffer) {
     glBindTexture(GL_TEXTURE_2D, shadow);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, width, height, 0);
+    // GLES refuses a copy that would have to make up an alpha channel.
+    const GLenum format = pixel_format_has_alpha(buffer->drm_format) ? GL_RGBA : GL_RGB;
+    glCopyTexImage2D(GL_TEXTURE_2D, 0, format, 0, 0, width, height, 0);
     glBindTexture(GL_TEXTURE_2D, 0);
   }
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -388,6 +391,14 @@ static void shadow_hand_over(struct fx_framebuffer* buffer) {
   wlr_buffer_unlock(locked);
 }
 
+// The textures that show the buffer; each holds one lock on it.
+static size_t texture_count(const struct fx_framebuffer* buffer) {
+  size_t count = 0;
+  struct fx_texture* texture;
+  wl_list_for_each(texture, &buffer->renderer->textures, link) { count += texture->buffer == buffer; }
+  return count;
+}
+
 bool fx_renderer_trim_client_imports(struct fx_renderer* renderer, int64_t now_ms, int64_t idle_ms) {
   bool busy = false;
   bool copied = false;
@@ -412,8 +423,10 @@ bool fx_renderer_trim_client_imports(struct fx_renderer* renderer, int64_t now_m
       busy = true;
       continue;
     }
-    // Without a lock no texture shows the buffer: the client draws over it before it commits it again.
+    // Without a lock no texture shows the buffer: the client draws over it before it commits it again. Held by more
+    // than its textures, a display plane shows it, and a copy would not give it back to the client.
     if (buffer->buffer->n_locks > 0
+        && buffer->buffer->n_locks == texture_count(buffer)
         && renderer->shadow_bytes + (size_t)buffer->buffer->width * (size_t)buffer->buffer->height * 4
             <= FX_SHADOW_BUDGET_BYTES
         && shadow_copyable(buffer)) {
