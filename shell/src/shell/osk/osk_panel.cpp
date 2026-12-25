@@ -7,6 +7,7 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "design_tokens.h"
+#include "desktop-unstable-v1-client-protocol.h"
 #include "i18n/i18n_service.h"
 #include "platform/input_events.h"
 #include "render/render_context.h"
@@ -30,6 +31,19 @@ namespace {
   constexpr std::int32_t kBleed = 48;
   constexpr float kMaxShare = 0.5F;
   constexpr std::chrono::milliseconds kFieldGone{400};
+
+  // Which taps on a text field the setting wants to hear of.
+  std::uint32_t tapsFor(OnScreenKeyboardOpen open) {
+    switch (open) {
+    case OnScreenKeyboardOpen::Never:
+      return 0;
+    case OnScreenKeyboardOpen::Touch:
+      return DSK_SHELL_V1_TEXT_INPUT_TAP_TOUCH | DSK_SHELL_V1_TEXT_INPUT_TAP_PEN;
+    case OnScreenKeyboardOpen::Click:
+      break;
+    }
+    return DSK_SHELL_V1_TEXT_INPUT_TAP_TOUCH | DSK_SHELL_V1_TEXT_INPUT_TAP_PEN | DSK_SHELL_V1_TEXT_INPUT_TAP_POINTER;
+  }
 
 } // namespace
 
@@ -89,6 +103,8 @@ void OskPanel::initialize(
 void OskPanel::applyConfig() {
   const OnScreenKeyboardConfig& config = m_config->config().onScreenKeyboard;
   m_model.setBoard(oskDesignFromName(config.design), oskLookFromName(config.look), OskPlace::App);
+  // Off follows no text input.
+  m_wayland->setTextInputTaps(config.enabled ? tapsFor(config.open) : 0);
 }
 
 bool OskPanel::floating() const noexcept { return m_model.design() == OskDesign::Pocket; }
@@ -131,7 +147,6 @@ bool OskPanel::setOpen(bool open) {
     m_model.showFieldPage();
     show();
   } else {
-    announce(std::nullopt);
     m_drag.reset();
     // Lifts every key that is down, so none sticks in the app.
     m_model.reset();
@@ -141,6 +156,7 @@ bool OskPanel::setOpen(bool open) {
       m_window->view.setOpen(false);
       m_window->surface->requestLayout();
     }
+    announce(std::nullopt);
   }
   // It may have found no surface to show on.
   m_wayland->followTextInput(m_open);
@@ -166,7 +182,7 @@ void OskPanel::setPrivate(bool secret) {
 }
 
 void OskPanel::onTextFieldTapped() {
-  if (m_config != nullptr && m_config->config().onScreenKeyboard.openOnTouch && !m_open) {
+  if (m_config != nullptr && m_config->config().onScreenKeyboard.open != OnScreenKeyboardOpen::Never && !m_open) {
     m_openedByTap = setOpen(true);
   }
 }
@@ -338,6 +354,8 @@ void OskPanel::show() {
       });
     });
   }
+  // Named ahead of its exclusive zone, which would else push floating windows.
+  announce(geometry(m_window->output).box());
   place(*m_window);
   if (m_host.surface) {
     m_host.surface(wlSurface(), true);

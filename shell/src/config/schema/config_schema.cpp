@@ -814,9 +814,11 @@ namespace noctalia::config::schema {
                  {"clear", "settings.schema.on-screen-keyboard.look.clear"}}
             )
         ),
-        field(
-            &OnScreenKeyboardConfig::openOnTouch, "open_on_touch",
-            row("on-screen-keyboard.open-on-touch", "on-screen keyboard open automatically touch tap text field")
+        enumField(
+            &OnScreenKeyboardConfig::open, "open", kOnScreenKeyboardOpens,
+            select(
+                "on-screen-keyboard.open", "on-screen keyboard open automatically touch tap click mouse text field", {}
+            )
         ),
     };
     return s;
