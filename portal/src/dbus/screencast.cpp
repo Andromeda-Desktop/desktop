@@ -678,8 +678,9 @@ namespace xdpu {
 
               auto selections = parseChooserSelections(self->portal.wayland, child.output, self->session->multiple());
               if (selections.empty()) {
+                // Not its output: that names windows.
                 std::fprintf(
-                    stderr, "screencast: chooser returned no valid selections: %s\n", firstLine(child.output).c_str()
+                    stderr, "screencast: chooser returned no valid selections (%zu bytes)\n", child.output.size()
                 );
                 self->finish(1, {});
                 return;
