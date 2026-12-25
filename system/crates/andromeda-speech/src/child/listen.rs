@@ -1,8 +1,8 @@
 //! `NeMo`'s cache-aware streaming `FastConformer` with greedy CTC on `rten`: chunk after chunk of one or more streams.
 
-use super::engine::{self, options};
 use super::fbank::{BINS, Fbank, Frames};
 use crate::proto::Reply;
+use andromeda_service::rten::{self as engine, options};
 use anyhow::{Context, Result, ensure};
 use rten::{Model, NodeId, ThreadPool, Value, ValueOrView};
 use rten_tensor::prelude::*;

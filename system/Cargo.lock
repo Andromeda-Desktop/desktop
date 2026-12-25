@@ -224,6 +224,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "andromeda-service"
+version = "0.1.0"
+dependencies = [
+ "andromeda-models",
+ "andromeda-rt",
+ "anyhow",
+ "log",
+ "rten",
+ "rustix",
+ "tempfile",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
 name = "andromeda-setup"
 version = "0.1.0"
 dependencies = [
@@ -260,6 +275,7 @@ dependencies = [
  "andromeda-models",
  "andromeda-rt",
  "andromeda-sandbox",
+ "andromeda-service",
  "anyhow",
  "futures-util",
  "libc",

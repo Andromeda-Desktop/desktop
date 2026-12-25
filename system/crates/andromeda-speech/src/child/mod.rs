@@ -2,7 +2,6 @@
 //! sandboxed, without network, home or bus, and talks to the service over stdin and stdout.
 
 mod align;
-mod engine;
 mod espeak;
 mod fbank;
 mod listen;
@@ -14,7 +13,7 @@ use anyhow::{Context, Result, bail};
 use std::path::Path;
 
 fn confine(dir: &Path) -> Result<()> {
-    andromeda_sandbox::enter_reading(andromeda_sandbox::Profile::Speech, &[dir])?;
+    andromeda_sandbox::enter_reading(andromeda_sandbox::Profile::Model, &[dir])?;
     Ok(())
 }
 

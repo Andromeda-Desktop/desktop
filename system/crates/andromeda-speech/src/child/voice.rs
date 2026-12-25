@@ -2,10 +2,10 @@
 //! then the waveform half runs on a few frames after another, so sound starts early and a new speed needs no restart.
 
 use super::align;
-use super::engine::{self, options};
 use super::espeak::Espeak;
 use crate::proto::{Reply, Word};
 use crate::text;
+use andromeda_service::rten::{self as engine, options};
 use anyhow::{Context, Result, ensure};
 use rten::{Model, NodeId, ThreadPool, Value, ValueOrView};
 use rten_tensor::Tensor;

@@ -2,25 +2,25 @@
 //! `system/data/org.andromeda.Speech1.xml`.
 
 mod audio;
-mod caller;
 mod engine;
 mod listen;
 mod speak;
 mod timeline;
 mod transcript;
 
-use crate::models::{FOLDER, Kind, Model};
-use andromeda_models::{self as models, Failure, State as Files};
+use crate::models::{About, FOLDER, Kind, Model};
+use andromeda_models as models;
 use andromeda_rt::Shutdown;
+use andromeda_service::caller;
+use andromeda_service::store::{Announce, Store};
 use anyhow::Result;
 use audio::{Monitor, Source};
 use engine::{Engine, WeakEngine};
 use futures_util::StreamExt;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::ops::Range;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -34,9 +34,6 @@ const NAME: &str = "org.andromeda.Speech1";
 const PATH: &str = "/org/andromeda/Speech1";
 const LONGEST_TEXT: usize = 100_000;
 const RATES: std::ops::RangeInclusive<f64> = 0.5..=3.0;
-const PROGRESS: Duration = Duration::from_millis(250);
-/// A download that gets nothing for this long has lost its server.
-const STALL: Duration = Duration::from_secs(60);
 
 pub struct Config {
     /// What runs as `<program> child <kind> <model folder>`.
@@ -172,33 +169,17 @@ impl Session {
     }
 }
 
-#[derive(Clone)]
-struct Download {
-    cancel: Arc<AtomicBool>,
-    loaded: Arc<AtomicU64>,
-}
-
 struct Registry {
     last_id: u32,
     speak: Option<Session>,
     listens: HashMap<Source, Session>,
-    downloads: HashMap<String, Download>,
-    /// Models whose checksum was found wrong.
-    broken: HashSet<String>,
-    /// The last call, or the end of the last id or download.
+    /// The last call, or the end of the last id.
     active: Instant,
 }
 
 impl Registry {
     fn new() -> Self {
-        Self {
-            last_id: 0,
-            speak: None,
-            listens: HashMap::new(),
-            downloads: HashMap::new(),
-            broken: HashSet::new(),
-            active: Instant::now(),
-        }
+        Self { last_id: 0, speak: None, listens: HashMap::new(), active: Instant::now() }
     }
 
     fn next_id(&mut self) -> u32 {
@@ -208,10 +189,7 @@ impl Registry {
 
     /// Nothing runs and nothing was asked for `limit`: the service goes.
     fn idle(&self, now: Instant, limit: Duration) -> bool {
-        self.speak.is_none()
-            && self.listens.is_empty()
-            && self.downloads.is_empty()
-            && now.duration_since(self.active) >= limit
+        self.speak.is_none() && self.listens.is_empty() && now.duration_since(self.active) >= limit
     }
 
     /// The ids of `owner`, or with `id` only that one, among them.
@@ -220,11 +198,22 @@ impl Registry {
     }
 }
 
+/// `ModelChanged`, which every caller hears.
+struct Changes(Connection);
+
+impl Announce for Changes {
+    async fn model_changed(&self, name: &str, state: &str, loaded: u64, reason: &str) {
+        match SignalEmitter::new(&self.0, PATH) {
+            Ok(all) => logged(Speech::model_changed(&all, name, state, loaded, reason).await),
+            Err(error) => log::warn!("signal: {error}"),
+        }
+    }
+}
+
 pub struct Shared {
     conn: Connection,
     config: Config,
-    models: Vec<Model>,
-    root: PathBuf,
+    store: Arc<Store<About, Changes>>,
     registry: Mutex<Registry>,
     /// The loaded voice stays for the next text; a listening model goes with its last listener.
     voice: tokio::sync::Mutex<Option<(String, Engine)>>,
@@ -238,7 +227,7 @@ impl Shared {
 
     /// The running child of `model`, started when there is none.
     async fn engine(&self, kind: Kind, model: &Model) -> Result<Engine> {
-        let folder = self.root.join(&model.name);
+        let folder = self.store.root().join(&model.name);
         match kind {
             Kind::Voice => {
                 let mut voice = self.voice.lock().await;
@@ -290,117 +279,25 @@ impl Shared {
     }
 
     fn model(&self, name: &str) -> Result<&Model, Error> {
-        self.models.iter().find(|m| m.name == name).ok_or_else(|| invalid(format!("no model {name:?}")))
-    }
-
-    /// The state the caller sees, and the bytes of the model that are here.
-    fn state(&self, model: &Model) -> (&'static str, u64) {
-        let (download, broken) = {
-            let registry = self.registry();
-            (registry.downloads.get(&model.name).cloned(), registry.broken.contains(&model.name))
-        };
-        if let Some(download) = download {
-            return ("loading", download.loaded.load(Ordering::Relaxed));
-        }
-        match models::state(&self.root, model) {
-            Files::Absent => ("absent", 0),
-            Files::Broken => ("broken", 0),
-            Files::Ready if broken => ("broken", 0),
-            Files::Ready => ("ready", model.size()),
-        }
-    }
-
-    async fn changed(&self, name: &str, state: &str, loaded: u64, reason: &str) {
-        match SignalEmitter::new(&self.conn, PATH) {
-            Ok(all) => logged(Speech::model_changed(&all, name, state, loaded, reason).await),
-            Err(error) => log::warn!("signal: {error}"),
-        }
+        self.store.model(name).ok_or_else(|| invalid(format!("no model {name:?}")))
     }
 
     /// The model to use: the one asked for by `name`, else a ready one of `kind`, of `language` if there is one. A
     /// voice of another language still reads; a listening model must know the language. Its checksum is checked.
     async fn pick(&self, kind: Kind, name: &str, language: &str) -> Result<Model, Error> {
-        let ready = |m: &&Model| m.about.kind == kind && self.state(m).0 == "ready";
+        let models = self.store.models();
+        let ready = |m: &&Model| m.about.kind == kind && self.store.state(m).0 == "ready";
         let found = if name.is_empty() {
-            let spoken = self.models.iter().filter(ready).find(|m| m.about.speaks(language));
-            spoken.or_else(|| self.models.iter().filter(ready).find(|_| kind == Kind::Voice))
+            let spoken = models.iter().filter(ready).find(|m| m.about.speaks(language));
+            spoken.or_else(|| models.iter().filter(ready).find(|_| kind == Kind::Voice))
         } else {
-            self.models.iter().filter(ready).find(|m| m.name == name)
+            models.iter().filter(ready).find(|m| m.name == name)
         };
         let model = found.cloned().ok_or_else(|| Error::NoModel(format!("no {} model is ready", kind.name())))?;
-        let (root, checked) = (self.root.clone(), model.clone());
-        let right = tokio::task::spawn_blocking(move || models::verify(&root, &checked))
-            .await
-            .map_err(failed)?
-            .map_err(failed)?;
-        if !right {
-            self.registry().broken.insert(model.name.clone());
-            self.changed(&model.name, "broken", 0, "checksum").await;
+        if !self.store.verify(&model).await.map_err(failed)? {
             return Err(Error::NoModel(format!("the checksum of {} is wrong", model.name)));
         }
         Ok(model)
-    }
-
-    fn start_download(self: &Arc<Self>, model: Model) -> Option<Download> {
-        let download = Download { cancel: Arc::new(AtomicBool::new(false)), loaded: Arc::new(AtomicU64::new(0)) };
-        let mut registry = self.registry();
-        if registry.downloads.contains_key(&model.name) {
-            return None;
-        }
-        registry.downloads.insert(model.name.clone(), download.clone());
-        drop(registry);
-        tokio::spawn(self.clone().download(model, download.clone()));
-        Some(download)
-    }
-
-    /// Runs one download and tells how it goes, until it ends or `Remove` takes it away.
-    async fn download(self: Arc<Self>, model: Model, download: Download) {
-        self.changed(&model.name, "loading", 0, "").await;
-        let (root, wanted, work) = (self.root.clone(), model.clone(), download.clone());
-        let mut worker = tokio::task::spawn_blocking(move || {
-            models::download(&root, &wanted, &work.cancel, &|got| work.loaded.store(got, Ordering::Relaxed))
-        });
-        let mut told = 0;
-        let mut moved = Instant::now();
-        let mut tick = tokio::time::interval(PROGRESS);
-        let result = loop {
-            tokio::select! {
-                result = &mut worker => break result.unwrap_or(Err(Failure::Failed)),
-                _ = tick.tick() => {
-                    if download.cancel.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    let loaded = download.loaded.load(Ordering::Relaxed);
-                    if loaded != told {
-                        (told, moved) = (loaded, Instant::now());
-                        self.changed(&model.name, "loading", loaded, "").await;
-                    } else if moved.elapsed() >= STALL {
-                        // The thread is left in its read; its file is its own and goes when the read ends.
-                        download.cancel.store(true, Ordering::Relaxed);
-                        break Err(Failure::Offline);
-                    }
-                }
-            }
-        };
-        {
-            let mut registry = self.registry();
-            let mine = registry.downloads.get(&model.name).is_some_and(|d| Arc::ptr_eq(&d.cancel, &download.cancel));
-            if !mine {
-                return;
-            }
-            registry.downloads.remove(&model.name);
-            registry.active = Instant::now();
-            if result.is_ok() {
-                registry.broken.remove(&model.name);
-            }
-        }
-        match result {
-            Ok(()) => self.changed(&model.name, "ready", model.size(), "").await,
-            Err(failure) => {
-                let (state, loaded) = self.state(&model);
-                self.changed(&model.name, state, loaded, failure.reason()).await;
-            }
-        }
     }
 }
 
@@ -573,10 +470,11 @@ impl Speech {
         self.caller(&header).await?;
         Ok(self
             .0
-            .models
+            .store
+            .models()
             .iter()
             .map(|model| {
-                let (state, loaded) = self.0.state(model);
+                let (state, loaded) = self.0.store.state(model);
                 (
                     model.name.clone(),
                     model.about.kind.name().into(),
@@ -594,32 +492,20 @@ impl Speech {
 
     async fn download(&self, name: String, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {
         self.caller(&header).await?;
-        let model = self.0.model(&name)?.clone();
-        match self.0.state(&model) {
-            ("ready", loaded) => self.0.changed(&name, "ready", loaded, "").await,
-            _ => drop(self.0.start_download(model)),
-        }
+        self.0.store.download(self.0.model(&name)?).await;
         Ok(())
     }
 
     async fn remove(&self, name: String, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {
         self.caller(&header).await?;
         let model = self.0.model(&name)?.clone();
-        {
-            let mut registry = self.0.registry();
-            if let Some(download) = registry.downloads.remove(&name) {
-                download.cancel.store(true, Ordering::Relaxed);
-            }
-            registry.broken.remove(&name);
-        }
+        self.0.store.cancel(&name);
         let mut voice = self.0.voice.lock().await;
         if voice.as_ref().is_some_and(|(loaded, _)| *loaded == name) {
             *voice = None;
         }
         drop(voice);
-        models::remove(&self.0.root, &model).map_err(failed)?;
-        self.0.changed(&name, "absent", 0, "").await;
-        Ok(())
+        self.0.store.delete(&model).await.map_err(failed)
     }
 
     #[zbus(signal)]
@@ -655,8 +541,7 @@ pub async fn serve(config: Config, shutdown: Shutdown) -> Result<()> {
     let shared = Arc::new(Shared {
         conn: conn.clone(),
         config,
-        models,
-        root,
+        store: Store::new(models, root, Changes(conn.clone())),
         registry: Mutex::new(Registry::new()),
         voice: tokio::sync::Mutex::new(None),
         listeners: tokio::sync::Mutex::new(HashMap::new()),
@@ -679,7 +564,8 @@ pub async fn serve(config: Config, shutdown: Shutdown) -> Result<()> {
                 }
             }
             _ = tick.tick() => {
-                if shared.registry().idle(Instant::now(), idle) {
+                let now = Instant::now();
+                if shared.registry().idle(now, idle) && shared.store.idle(now, idle) {
                     log::info!("idle; exiting");
                     return Ok(());
                 }
@@ -706,10 +592,6 @@ mod tests {
         assert!(!registry.idle(start + Duration::from_secs(59), limit));
         assert!(registry.idle(start + limit, limit));
         registry.listens.insert(Source::Microphone, session(1, ":1.1"));
-        assert!(!registry.idle(start + 2 * limit, limit));
-        registry.listens.clear();
-        let download = Download { cancel: Arc::new(AtomicBool::new(false)), loaded: Arc::new(AtomicU64::new(0)) };
-        registry.downloads.insert("voice".into(), download);
         assert!(!registry.idle(start + 2 * limit, limit));
     }
 

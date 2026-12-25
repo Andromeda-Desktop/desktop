@@ -1,7 +1,7 @@
-//! How both models run on `rten`.
+//! How the children run their models.
 
+use ::rten::{Model, ModelOptions, RunOptions, ThreadPool};
 use anyhow::{Context, Result, anyhow};
-use rten::{Model, ModelOptions, RunOptions, ThreadPool};
 use std::path::Path;
 use std::sync::Arc;
 

@@ -1,11 +1,10 @@
-//! What the service and its sandboxed child say to each other over the child's stdin and stdout: frames of a
-//! little-endian u32 length and a tagged body. The child answers each request with one reply, after one `Ready`.
+//! What the service and its sandboxed child say to each other over the child's stdin and stdout: frames with a tagged
+//! body. The child answers each request with one reply, after one `Ready`.
 
+pub use andromeda_service::frame::{read_frame, write_frame};
+
+use andromeda_service::frame::Body;
 use anyhow::{Result, bail, ensure};
-use std::io::{Read, Write};
-
-/// Larger than any request or reply: a chunk of sound or a few seconds of capture.
-pub const LARGEST_FRAME: usize = 8 << 20;
 
 #[derive(Debug, PartialEq)]
 pub enum Request {
@@ -46,32 +45,11 @@ pub enum Reply {
     Done,
 }
 
-struct Body<'a>(&'a [u8]);
-
-impl Body<'_> {
-    fn take<const N: usize>(&mut self) -> Result<[u8; N]> {
-        let Some((head, rest)) = self.0.split_first_chunk::<N>() else { bail!("short frame") };
-        self.0 = rest;
-        Ok(*head)
-    }
-
-    fn u32(&mut self) -> Result<u32> {
-        Ok(u32::from_le_bytes(self.take()?))
-    }
-
-    fn f32(&mut self) -> Result<f32> {
-        Ok(f32::from_le_bytes(self.take()?))
-    }
-
-    fn samples(&mut self) -> Result<Vec<i16>> {
-        let (pairs, rest) = std::mem::take(&mut self.0).as_chunks::<2>();
-        ensure!(rest.is_empty(), "half a sample");
-        Ok(pairs.iter().map(|&pair| i16::from_le_bytes(pair)).collect())
-    }
-
-    fn text(&mut self) -> Result<String> {
-        Ok(String::from_utf8(std::mem::take(&mut self.0).to_vec())?)
-    }
+/// The rest of a frame as samples.
+fn samples(body: &mut Body) -> Result<Vec<i16>> {
+    let (pairs, rest) = body.rest().as_chunks::<2>();
+    ensure!(rest.is_empty(), "half a sample");
+    Ok(pairs.iter().map(|&pair| i16::from_le_bytes(pair)).collect())
 }
 
 fn push_samples(out: &mut Vec<u8>, samples: &[i16]) {
@@ -114,7 +92,7 @@ impl Request {
             3 => {
                 let id = body.u32()?;
                 let [channels] = body.take()?;
-                Self::Hear { id, channels, samples: body.samples()? }
+                Self::Hear { id, channels, samples: samples(&mut body)? }
             }
             4 => Self::Forget { id: body.u32()? },
             other => bail!("unknown request {other}"),
@@ -165,7 +143,7 @@ impl Reply {
                 let words = (0..count)
                     .map(|_| Ok(Word { start: body.u32()?, end: body.u32()?, at: body.u32()? }))
                     .collect::<Result<_>>()?;
-                Self::Chunk { last: last != 0, words, samples: body.samples()? }
+                Self::Chunk { last: last != 0, words, samples: samples(&mut body)? }
             }
             3 => Self::Heard { level: body.f32()?, text: body.text()? },
             4 => Self::Done,
@@ -174,32 +152,6 @@ impl Reply {
         ensure!(body.0.is_empty(), "long frame");
         Ok(reply)
     }
-}
-
-pub fn write_frame(out: &mut impl Write, body: &[u8]) -> Result<()> {
-    out.write_all(&(body.len() as u32).to_le_bytes())?;
-    out.write_all(body)?;
-    Ok(out.flush()?)
-}
-
-/// The next frame's body; none at the end of the stream.
-pub fn read_frame(input: &mut impl Read) -> Result<Option<Vec<u8>>> {
-    let mut head = [0; 4];
-    let mut got = 0;
-    while got < head.len() {
-        match input.read(&mut head[got..]) {
-            Ok(0) if got == 0 => return Ok(None),
-            Ok(0) => bail!("cut frame"),
-            Ok(n) => got += n,
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(error.into()),
-        }
-    }
-    let length = u32::from_le_bytes(head) as usize;
-    ensure!(length <= LARGEST_FRAME, "frame of {length} bytes");
-    let mut body = vec![0; length];
-    input.read_exact(&mut body)?;
-    Ok(Some(body))
 }
 
 #[cfg(test)]
@@ -234,11 +186,5 @@ mod tests {
             assert!(Request::decode(body).is_err(), "{body:?}");
         }
         assert!(Reply::decode(&chunk_with_no_room_for_its_words).is_err());
-        let huge = u32::MAX.to_le_bytes();
-        let cut = [5, 0, 0, 0, 1];
-        for stream in [&huge[..], &cut, &[1, 0]] {
-            assert!(read_frame(&mut &*stream).is_err(), "{stream:?}");
-        }
-        assert_eq!(read_frame(&mut &[][..]).unwrap(), None);
     }
 }

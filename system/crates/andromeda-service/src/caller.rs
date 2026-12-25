@@ -1,5 +1,6 @@
-//! Only Andromeda's own programs may use the service: `Listen` is a microphone. The programs are told by their
-//! binary, as the compositor's `client_trust` does: hygiene, not a boundary against code of the same user.
+//! Only Andromeda's own programs may use these services: one is a microphone, one reads what is on the screen. The
+//! programs are told by their binary, as the compositor's `client_trust` does: hygiene, not a boundary against code
+//! of the same user.
 
 use anyhow::{Result, ensure};
 use std::path::{Path, PathBuf};

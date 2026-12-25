@@ -41,16 +41,16 @@ pub enum Profile {
     /// Indexer text extraction: reads any file by path, writes only to its open fds (stdout); no new fds to
     /// pass, so no memfd or socket messages.
     Extract,
-    /// A speech model and what it reads or says: CPU only, `/usr` and the model's folder, no home. `espeak-ng` looks
-    /// its data files up with stat.
-    Speech,
+    /// A model and what it is given to read, say or hear: CPU only, `/usr` and the model folders, no home.
+    /// `espeak-ng` looks its data files up with stat.
+    Model,
 }
 
 /// Read-only paths the decoders need after start: shared data, fonts and the font cache.
 fn readable_paths(profile: Profile) -> Vec<PathBuf> {
     match profile {
         Profile::Extract => return vec![PathBuf::from("/")],
-        Profile::Speech => return vec![PathBuf::from("/usr")],
+        Profile::Model => return vec![PathBuf::from("/usr")],
         Profile::Document | Profile::Media => {}
     }
     let mut paths: Vec<PathBuf> = ["/usr", "/etc/fonts", "/var/cache/fontconfig"].iter().map(PathBuf::from).collect();
@@ -163,7 +163,7 @@ const MEDIA_EXTRA: &[libc::c_long] = &[
 ];
 
 /// Rust's `File::metadata` uses statx, C code newfstatat. The extractor reads every path anyway, so stat reveals
-/// nothing more; in the speech sandbox it shows that a path exists, to a child that can only answer its parent.
+/// nothing more; in a model's sandbox it shows that a path exists, to a child that can only answer its parent.
 const STAT: &[libc::c_long] = &[libc::SYS_newfstatat, libc::SYS_statx];
 
 /// Removed for extraction: the calls that make or pass file descriptors to another process.
@@ -218,7 +218,7 @@ fn seccomp(profile: Profile) -> Result<(), Error> {
         Profile::Document => (&[], &[]),
         Profile::Media => (MEDIA_EXTRA, &[]),
         Profile::Extract => (STAT, EXTRACT_DENIED),
-        Profile::Speech => (STAT, &[]),
+        Profile::Model => (STAT, &[]),
     };
     let mut allowed: BTreeMap<i64, Vec<SeccompRule>> =
         ALLOWED.iter().chain(extra).filter(|nr| !denied.contains(nr)).map(|&nr| (nr, vec![])).collect();

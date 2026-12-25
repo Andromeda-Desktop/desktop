@@ -1,14 +1,13 @@
 //! The sandboxed child of one model, seen from the service: requests go in one at a time, each gets its reply.
 
 use crate::models::Kind;
-use crate::proto::{LARGEST_FRAME, Reply, Request};
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use crate::proto::{Reply, Request};
+use andromeda_service::{child, frame};
+use anyhow::{Result, anyhow, bail, ensure};
 use std::ffi::OsString;
 use std::path::Path;
-use std::process::Stdio;
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::sync::{mpsc, oneshot};
 
 /// A child that answers nothing for this long hangs: on a model that loops, or on a machine that cannot run it.
@@ -44,18 +43,11 @@ struct Pipes {
 
 impl Pipes {
     async fn reply(&mut self) -> Result<Reply> {
-        let length = self.stdout.read_u32_le().await.context("the speech child ended")? as usize;
-        ensure!(length <= LARGEST_FRAME, "frame of {length} bytes from the speech child");
-        let mut body = vec![0; length];
-        self.stdout.read_exact(&mut body).await?;
-        Reply::decode(&body)
+        Reply::decode(&frame::receive(&mut self.stdout).await?)
     }
 
     async fn call(&mut self, request: &Request) -> Result<Reply> {
-        let body = request.encode();
-        self.stdin.write_u32_le(u32::try_from(body.len())?).await?;
-        self.stdin.write_all(&body).await?;
-        self.stdin.flush().await?;
+        frame::send(&mut self.stdin, &request.encode()).await?;
         self.reply().await
     }
 }
@@ -82,17 +74,7 @@ async fn run(mut child: Child, mut pipes: Pipes, mut calls: mpsc::UnboundedRecei
 impl Engine {
     /// Starts `program child <kind> <folder>` and waits until its model is loaded.
     pub async fn start(program: &[OsString], kind: Kind, folder: &Path) -> Result<Self> {
-        let (first, rest) = program.split_first().context("no speech child program")?;
-        let mut child = Command::new(first)
-            .args(rest)
-            .args(["child", kind.name()])
-            .arg(folder)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .context("start the speech child")?;
-        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else { bail!("no pipes") };
+        let (child, stdin, stdout) = child::spawn(program, &[kind.name().as_ref(), folder.as_os_str()])?;
         let mut pipes = Pipes { stdin, stdout };
         let Reply::Ready { rate } = tokio::time::timeout(REPLY_WAIT, pipes.reply()).await?? else {
             bail!("the speech child did not say it is ready")
