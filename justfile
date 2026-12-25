@@ -25,6 +25,7 @@ system:
     cd system && ../tools/build.sh cargo clippy --all-targets -- -D warnings
     cd system && ../tools/build.sh cargo test
     cd system && ../tools/build.sh cargo build
+    system/tests/gpu_power_rules.py
     system/tests/mock_bus.sh
     system/tests/sleep_report_bus.sh
 

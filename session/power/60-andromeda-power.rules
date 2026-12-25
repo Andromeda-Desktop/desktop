@@ -2,6 +2,8 @@
 
 # Runtime PM for every PCI device, so idle devices (the SOF audio DSP among them) suspend. The drivers on TLP's
 # deny list stay powered, and so does an NVIDIA chip without a driver below an Intel port it can fail to wake behind.
+# So does the graphics chip the firmware started while no driver runs it: it may still show the firmware's picture.
+ACTION=="add", SUBSYSTEM=="pci", DRIVER!="?*", ATTR{class}=="0x03*", ATTR{boot_vga}=="1", GOTO="andromeda_power_pci_end"
 ACTION=="add", SUBSYSTEM=="pci", DRIVER!="?*", ATTR{class}=="0x03*", ATTR{vendor}=="0x10de", \
   ATTRS{vendor}=="0x8086", ATTRS{device}=="0x1901", GOTO="andromeda_power_pci_end"
 ACTION=="add|bind", SUBSYSTEM=="pci", TEST=="power/control", ATTR{power/control}="auto"
