@@ -463,7 +463,7 @@ namespace andromeda {
         !tiled() && !sizeAnimating() ? floatingSize() : std::array{m_presentation.width(), m_presentation.height()};
     applyPresentation({
         .x = layoutX(),
-        .y = layoutY(),
+        .y = layoutY() - lift(),
         .width = size[0],
         .height = size[1],
     });
@@ -727,6 +727,69 @@ namespace andromeda {
   }
 
   void View::snapPosition(int x, int y) { setPosition(x, y); }
+
+  bool View::liftable() const {
+    const Cursor* cursor = m_server->cursor();
+    return mapped()
+        && shown()
+        && !attached()
+        && (layoutFullscreen() || (floating() && !maximizedToEdges() && !floatingMaximized()))
+        && (cursor == nullptr || !cursor->isDraggingView(this));
+  }
+
+  void View::setLift(int pixels) {
+    if (attached() || std::lround(m_lift.target()) == pixels) {
+      return;
+    }
+    if (config().animation.enabled && !config().appearance.reduceMotion && shown()) {
+      m_lift.steerSpring(pixels, motionSpring(Tokens::springMove));
+      scheduleFrame();
+    } else {
+      m_lift.snap(pixels);
+      applyLift();
+    }
+  }
+
+  void View::moveLift() {
+    const int shift = static_cast<int>(std::lround(m_lift.current()));
+    if (shift == m_liftShift || m_sceneTree == nullptr) {
+      return;
+    }
+    const int x = m_sceneTree->node.x;
+    const int y = m_sceneTree->node.y + m_liftShift - shift;
+    m_liftShift = shift;
+    wlr_scene_node_set_position(&m_sceneTree->node, x, y);
+    m_decoration.setShadowPosition(x, y);
+  }
+
+  void View::applyLift() {
+    const int before = m_liftShift;
+    moveLift();
+    if (m_liftShift == before) {
+      return;
+    }
+    syncOwnedPresentation();
+    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
+      overview->onViewPresentationChanged(this);
+    }
+  }
+
+  void View::dropLift() {
+    m_lift.snap(0);
+    moveLift();
+  }
+
+  int View::adoptLift() {
+    const int shift = m_liftShift;
+    m_lift.snap(0);
+    if (shift != 0) {
+      const int x = layoutX();
+      const int y = layoutY() - shift;
+      m_liftShift = 0;
+      setPosition(x, y);
+    }
+    return shift;
+  }
 
   void View::setLayoutTarget(int x, int y) {
     const bool changed = layoutTargetX() != x || layoutTargetY() != y;
@@ -1153,6 +1216,12 @@ namespace andromeda {
       active = m_posX.animating() || m_posY.animating();
     }
 
+    if (m_lift.tick(nowMsec)) {
+      static_cast<void>(m_lift.finishSpringTail(1.0));
+      applyLift();
+      active = m_lift.animating() || active;
+    }
+
     if (m_presentation.tick(nowMsec)) {
       applyPresentedSize();
       if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
@@ -1288,6 +1357,7 @@ namespace andromeda {
   bool View::hasActiveAnimations() const {
     return m_posX.animating()
         || m_posY.animating()
+        || m_lift.animating()
         || sizeAnimating()
         || m_fade.animating()
         || m_borderColorAnim.animating()

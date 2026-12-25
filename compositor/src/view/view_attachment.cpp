@@ -156,6 +156,7 @@ namespace andromeda {
       cancelPositionAnimation();
     }
 
+    dropLift();
     m_attachedTo = parent;
     parent->m_attachments.push_back(this);
     if (m_urgent) {

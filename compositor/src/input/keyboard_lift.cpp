@@ -1,0 +1,166 @@
+#include "input/keyboard_lift.h"
+
+#include "input/cursor.h"
+#include "input/event_time.h"
+#include "input/seat.h"
+#include "input/text_input.h"
+#include "layer/layer_surface.h"
+#include "overview/overview.h"
+#include "server/server.h"
+#include "view/view.h"
+#include "wlr.h"
+
+namespace andromeda {
+
+  KeyboardLift::KeyboardLift(Server& server) : m_server(server) {}
+
+  KeyboardLift::~KeyboardLift() {
+    if (m_watching) {
+      m_server.unregisterAnimatable(this);
+    }
+    if (m_timer != nullptr) {
+      wl_event_source_remove(m_timer);
+    }
+  }
+
+  void KeyboardLift::set(wlr_surface* surface, const wlr_box& area) {
+    if (surface != m_surface) {
+      name(surface);
+    }
+    m_case = area;
+    update();
+  }
+
+  void KeyboardLift::name(wlr_surface* surface) {
+    m_unmap.disconnect();
+    m_destroy.disconnect();
+    m_surface = surface;
+    if (surface == nullptr) {
+      return;
+    }
+    const auto forget = [this](void*) {
+      name(nullptr);
+      update();
+    };
+    m_unmap.connect(&surface->events.unmap, forget);
+    m_destroy.connect(&surface->events.destroy, forget);
+  }
+
+  bool KeyboardLift::tickAnimations(double /*nowMsec*/) {
+    update();
+    return false;
+  }
+
+  std::optional<wlr_box> KeyboardLift::caseInLayout() const {
+    if (m_surface == nullptr || !m_surface->mapped) {
+      return std::nullopt;
+    }
+    const LayerSurface* layer = LayerSurface::fromSurface(m_surface);
+    if (layer == nullptr || layer->scene() == nullptr) {
+      return std::nullopt;
+    }
+    int x = 0;
+    int y = 0;
+    wlr_scene_node_coords(&layer->scene()->tree->node, &x, &y);
+    return wlr_box{.x = x + m_case.x, .y = y + m_case.y, .width = m_case.width, .height = m_case.height};
+  }
+
+  View* KeyboardLift::focusedWindow() const {
+    wlr_surface* surface = m_server.seat()->wlr()->keyboard_state.focused_surface;
+    View* view = surface != nullptr ? View::fromSurface(surface) : nullptr;
+    return view != nullptr ? view->placementRoot() : nullptr;
+  }
+
+  void KeyboardLift::update() {
+    if (m_surface == nullptr && !m_lifted) {
+      return;
+    }
+    const std::optional<wlr_box> area = caseInLayout();
+    const Overview* overview = m_server.overview();
+    View* target = area && (overview == nullptr || !overview->active()) ? focusedWindow() : nullptr;
+    if (target != nullptr && !target->liftable()) {
+      target = nullptr;
+    }
+    if (View* old = m_lifted.get(); old != nullptr && old != target) {
+      old->setLift(0);
+    }
+    if (target == nullptr) {
+      m_rule.reset();
+    } else {
+      if (m_lifted.get() != target) {
+        m_lifted = target;
+        m_reported = target->lift();
+      }
+      // A resize keeps the lift it started with: the pointer holds the window as it is shown.
+      if (!m_server.cursor()->isResizingView(target)) {
+        follow(*target, *area);
+      }
+    }
+    report();
+    arm();
+    watch();
+  }
+
+  void KeyboardLift::follow(View& target, const wlr_box& area) {
+    const InputMethodRelay* relay = m_server.inputMethodRelay();
+    std::optional<wlr_box> caret = relay != nullptr ? relay->caretInLayout() : std::nullopt;
+    if (caret) {
+      // The rule reads where the cursor would be with the window in its place.
+      caret->y += target.lift();
+    }
+    target.setLift(m_rule.lift(&target, caret, area, monotonicNowMsec()));
+  }
+
+  void KeyboardLift::report() {
+    const View* view = m_lifted.get();
+    if (view == nullptr || !view->liftSettled()) {
+      return;
+    }
+    const int lift = view->lift();
+    if (lift != m_reported) {
+      m_reported = lift;
+      if (InputMethodRelay* relay = m_server.inputMethodRelay()) {
+        relay->caretMoved();
+      }
+    }
+    if (lift == 0) {
+      m_lifted = nullptr;
+    }
+  }
+
+  int KeyboardLift::onTimer(void* data) {
+    static_cast<KeyboardLift*>(data)->update();
+    return 0;
+  }
+
+  void KeyboardLift::arm() {
+    const std::optional<std::uint64_t> wake = m_rule.wake();
+    if (!wake) {
+      // A timer that is still set finds nothing due.
+      return;
+    }
+    if (m_timer == nullptr) {
+      m_timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server.display()), onTimer, this);
+      if (m_timer == nullptr) {
+        return;
+      }
+    }
+    const std::uint64_t now = monotonicNowMsec();
+    // A delay of zero disarms the source.
+    wl_event_source_timer_update(m_timer, static_cast<int>(*wake > now ? *wake - now : 1));
+  }
+
+  void KeyboardLift::watch() {
+    const bool wanted = m_surface != nullptr || static_cast<bool>(m_lifted);
+    if (wanted == m_watching) {
+      return;
+    }
+    m_watching = wanted;
+    if (wanted) {
+      m_server.registerAnimatable(this);
+    } else {
+      m_server.unregisterAnimatable(this);
+    }
+  }
+
+} // namespace andromeda

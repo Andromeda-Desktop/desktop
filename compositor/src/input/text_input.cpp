@@ -1,6 +1,7 @@
 #include "input/text_input.h"
 
 #include "input/input_capture.h"
+#include "input/keyboard_lift.h"
 #include "input/large_text_reader.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
@@ -351,6 +352,10 @@ namespace andromeda {
     m_server->magnifier().textFocusChanged();
     m_tap.focusMoved();
     refreshTextInputFocus();
+    // Also between two windows without a text input, which changes no field.
+    if (KeyboardLift* lift = m_server->keyboardLift()) {
+      lift->update();
+    }
   }
 
   void InputMethodRelay::refreshTextInputFocus() {
@@ -559,10 +564,29 @@ namespace andromeda {
     }
   }
 
+  std::optional<wlr_box> InputMethodRelay::caretInLayout() const {
+    if (m_activeTextInput == nullptr
+        || (m_activeTextInput->current.features & WLR_TEXT_INPUT_V3_FEATURE_CURSOR_RECTANGLE) == 0) {
+      return std::nullopt;
+    }
+    return cursorRectInLayout();
+  }
+
+  void InputMethodRelay::caretMoved() {
+    updatePopupPositions();
+    reportTextInputState();
+    if (const wlr_text_input_v3* input = focusedField()) {
+      reportCaret(*input);
+    }
+  }
+
   void InputMethodRelay::textInputChanged() {
     const std::optional<TextFieldTap::Field> field = activeField();
     if (field.has_value() && m_tap.changed(nowMs(), *field) && m_server->desktopShell() != nullptr) {
       m_server->desktopShell()->sendTextInputTapped();
+    }
+    if (KeyboardLift* lift = m_server->keyboardLift()) {
+      lift->update();
     }
   }
 

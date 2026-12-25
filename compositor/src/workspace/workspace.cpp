@@ -1126,7 +1126,7 @@ namespace andromeda {
     // drops) the node lags the target, and presentation derived from the target lands displaced on screen (cut-off
     // borders that reappear as the window settles).
     const int nodeX = view->layoutX();
-    const int nodeY = view->layoutY();
+    const int nodeY = view->layoutY() - view->lift();
 
     // Each case only decides the region the view occupies; everything after is common. Keeping that region off the
     // neighbouring output is the job of the output's clipped scene roots, not of this function.

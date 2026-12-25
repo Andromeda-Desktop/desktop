@@ -702,6 +702,8 @@ namespace andromeda {
     }
     m_toplevelDrag = true;
     auto& grab = std::get<MoveGrab>(m_grab);
+    // Before the client's offset is set, so the drag does not add the lift to it.
+    view->adoptLift();
     grab.offsetX = x;
     grab.offsetY = y;
     if (tileOnDrop && !view->pinned()) {
@@ -834,7 +836,7 @@ namespace andromeda {
       target = workspace->layout().targetBox(&view);
     } else {
       target.x = view.layoutTargetX();
-      target.y = view.layoutTargetY();
+      target.y = view.layoutTargetY() - view.lift();
     }
     if (target.width <= 0 || target.height <= 0) {
       target = outputBox;
@@ -2470,6 +2472,8 @@ namespace andromeda {
   }
 
   void Cursor::beginDrag(MoveGrab& grab) {
+    // The keyboard's lift stays where the drag takes the window from.
+    grab.offsetY += grab.view->adoptLift();
     // A fullscreen window keeps its size, and the maximized state under it, through a drag.
     const bool fullscreen = grab.view->scheduledFullscreen() || grab.view->currentFullscreen();
     if (grab.target == DragTarget::Floating
@@ -2792,7 +2796,7 @@ namespace andromeda {
     }
     const wlr_box& geo = view->committedContentBox();
     const int x = view->layoutX() + geo.x;
-    const int y = view->layoutY() + geo.y;
+    const int y = view->layoutY() - view->lift() + geo.y;
     const wlr_box box{.x = x, .y = y, .width = geo.width, .height = geo.height};
     return resizeEdgesForPoint(box, m_cursor->x, m_cursor->y);
   }

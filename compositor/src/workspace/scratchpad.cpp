@@ -1095,7 +1095,7 @@ namespace andromeda {
     }
     view->applyPresentation({
         .x = view->layoutX(),
-        .y = view->layoutY(),
+        .y = view->layoutY() - view->lift(),
         .width = width,
         .height = height,
     });

@@ -408,6 +408,14 @@ namespace andromeda {
     // Continues a running animateTo on `spring` at this speed, px per second.
     void carryPosition(const SpringConfig& spring, double speedX, double speedY);
     void setPosition(int x, int y);
+    // The on-screen keyboard's lift (KeyboardLift): the frame is shown this many pixels higher than its place. It is an
+    // offset of the scene node alone: layoutX() and layoutY(), what is saved and what the client is told keep the place.
+    [[nodiscard]] bool liftable() const;
+    void setLift(int pixels);
+    [[nodiscard]] int lift() const { return m_liftShift; }
+    [[nodiscard]] bool liftSettled() const { return !m_lift.animating(); }
+    // Makes the place shown the window's place and ends the lift, for a move by hand. Returns how far it was lifted.
+    int adoptLift();
     // True once a placement has put the node somewhere; an unpositioned tile is opening and has no `from` box.
     [[nodiscard]] bool positioned() const { return m_positioned; }
     // Record the authoritative layout slot origin without moving the node. An established view's workspace motion or an
@@ -629,6 +637,11 @@ namespace andromeda {
 
     // Move the frame, and a lent shadow with it.
     void setScenePosition(int x, int y);
+    // Move the frame node by the part of the lift it does not carry yet; applyLift() presents the window there too.
+    void moveLift();
+    void applyLift();
+    // Ends the lift at once, for a window that leaves the screen or its own placement.
+    void dropLift();
     // Shared by both constructors once the role pointer is set.
     void initCommon();
     // Role mechanism behind the opening and configure paths.
@@ -1321,6 +1334,8 @@ namespace andromeda {
     DeferredActivation m_deferredActivation;
     AnimatedValue m_posX;
     AnimatedValue m_posY;
+    AnimatedValue m_lift;
+    int m_liftShift = 0; // the part of m_lift the frame node carries
     AnimatedValue m_fade;
     bool m_customFade = false;
     AnimatedColor m_borderColorAnim;

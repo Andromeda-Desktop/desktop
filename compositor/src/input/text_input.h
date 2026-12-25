@@ -54,6 +54,10 @@ namespace andromeda {
     void tapUp(int32_t id);
     void tapDrop(int32_t id) { m_tap.drop(id); }
     void tapCancel() { m_tap.cancel(); }
+    // The focused field's cursor rectangle in layout coordinates, as shown; empty when it reports none.
+    [[nodiscard]] std::optional<wlr_box> caretInLayout() const;
+    // The focused window went to another place without a commit of its client.
+    void caretMoved();
     // Enters or leaves the focused client's text inputs as the input method, the magnifier, a dictation and the large
     // text need them.
     void refreshTextInputFocus();

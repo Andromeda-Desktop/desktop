@@ -5,6 +5,7 @@
 #include "desktop-unstable-v1-protocol.h"
 #include "input/hover_clicker.h"
 #include "input/keyboard.h"
+#include "input/keyboard_lift.h"
 #include "input/large_text_reader.h"
 #include "input/text_input.h"
 #include "output/magnifier.h"
@@ -146,6 +147,9 @@ namespace andromeda {
         if (InputMethodRelay* relay = self->m_server.inputMethodRelay(); relay != nullptr) {
           relay->setTapContacts(DSK_SHELL_V1_TEXT_INPUT_TAP_TOUCH);
         }
+      }
+      if (self->m_keyboardOwner == resource) {
+        handleSetOnScreenKeyboard(nullptr, resource, nullptr, 0, 0, 0, 0);
       }
       if (std::erase_if(self->m_appActivity, [resource](const auto& entry) { return entry.second.owner == resource; })
           != 0) {
@@ -678,6 +682,7 @@ namespace andromeda {
       .dictate_end = DesktopShell::handleDictateEnd,
       .large_text_answer = DesktopShell::handleLargeTextAnswer,
       .set_text_input_taps = DesktopShell::handleSetTextInputTaps,
+      .set_on_screen_keyboard = DesktopShell::handleSetOnScreenKeyboard,
   };
 
   void DesktopShell::handlePeek(wl_client* /*client*/, wl_resource* resource, const char* identifier) {
@@ -735,6 +740,23 @@ namespace andromeda {
     self->m_tapOwner = resource;
     if (InputMethodRelay* relay = self->m_server.inputMethodRelay()) {
       relay->setTapContacts(kinds);
+    }
+  }
+
+  void DesktopShell::handleSetOnScreenKeyboard(
+      wl_client* /*client*/, wl_resource* resource, wl_resource* surface, int32_t x, int32_t y, int32_t width,
+      int32_t height
+  ) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr || (surface == nullptr && self->m_keyboardOwner != resource)) {
+      return;
+    }
+    self->m_keyboardOwner = surface != nullptr ? resource : nullptr;
+    if (KeyboardLift* lift = self->m_server.keyboardLift()) {
+      lift->set(
+          surface != nullptr ? wlr_surface_from_resource(surface) : nullptr,
+          wlr_box{.x = x, .y = y, .width = width, .height = height}
+      );
     }
   }
 
