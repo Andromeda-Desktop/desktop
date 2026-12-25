@@ -2538,13 +2538,11 @@ void Application::initSessionBusServices() {
           [this] { return m_lockScreen.lockFromPhone(); },
           AndromedaShellService::TextActions{
               .searchWeb =
-                  [this](const std::string& text) {
+                  [this](const std::string& text, const std::string& activationToken) {
                     if (m_lockScreen.isActive()) {
                       return false;
                     }
-                    LauncherResult result;
-                    result.id = text;
-                    return WebSearchProvider(&m_compositorPlatform).activate(result);
+                    return WebSearchProvider(&m_compositorPlatform).search(text, activationToken);
                   },
               .readText =
                   [this](const std::string& text) {

@@ -11,6 +11,7 @@
 #include "dbus/shell1/shell_text_client.h"
 #include "i18n/i18n.h"
 #include "render/scene/input_area.h"
+#include "system/launch_context.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -322,7 +323,8 @@ namespace viewer {
     } else if (readAloud) {
       m_text.shell->readText(text, done);
     } else {
-      m_text.shell->searchWeb(text, done);
+      // The token names the browser that the shell starts, so that its window comes to the front.
+      m_text.shell->searchWeb(text, m_window.activationToken(app_launch::appIdForUri("https://")), done);
     }
   }
 

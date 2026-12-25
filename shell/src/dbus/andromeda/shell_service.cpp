@@ -63,8 +63,10 @@ AndromedaShellService::AndromedaShellService(
               throw sdbus::Error(sdbus::Error::Name{"org.andromeda.Shell1.Error.Failed"}, "the session did not lock");
             }
           }),
-          sdbus::registerMethod("SearchWeb").implementedAs([this](const std::string& text) {
-            useText(text, text.size() > kMaxSearchBytes, m_textActions.searchWeb);
+          sdbus::registerMethod("SearchWeb").implementedAs([this](const std::string& text, const std::string& token) {
+            useText(text, text.size() > kMaxSearchBytes, [this, &token](const std::string& query) {
+              return m_textActions.searchWeb(query, token);
+            });
           }),
           sdbus::registerMethod("ReadText").implementedAs([this](const std::string& text) {
             useText(text, characters(text) > kMaxReadCharacters, m_textActions.readText);

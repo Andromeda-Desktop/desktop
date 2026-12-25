@@ -33,11 +33,12 @@ namespace shell_text {
     Client& operator=(const Client&) = delete;
 
     // A longer text is cut as forSearch and forReading say.
-    void searchWeb(std::string_view text, Done done);
+    // `activationToken` brings the browser to the front; it may be empty.
+    void searchWeb(std::string_view text, const std::string& activationToken, Done done);
     void readText(std::string_view text, Done done);
 
   private:
-    void call(const char* method, std::string text, Done done);
+    template <typename... Args> void call(const char* method, Done done, const Args&... arguments);
 
     sdbus::IConnection& m_bus;
     std::unique_ptr<sdbus::IProxy> m_proxy;

@@ -91,11 +91,13 @@ namespace shell_text {
   Client::Client(sdbus::IConnection& sessionBus) : m_bus(sessionBus) {}
   Client::~Client() = default;
 
-  void Client::searchWeb(std::string_view text, Done done) { call("SearchWeb", forSearch(text), std::move(done)); }
+  void Client::searchWeb(std::string_view text, const std::string& activationToken, Done done) {
+    call("SearchWeb", std::move(done), forSearch(text), activationToken);
+  }
 
-  void Client::readText(std::string_view text, Done done) { call("ReadText", forReading(text), std::move(done)); }
+  void Client::readText(std::string_view text, Done done) { call("ReadText", std::move(done), forReading(text)); }
 
-  void Client::call(const char* method, std::string text, Done done) {
+  template <typename... Args> void Client::call(const char* method, Done done, const Args&... arguments) {
     try {
       if (!m_proxy) {
         m_proxy = sdbus::createProxy(
@@ -104,7 +106,7 @@ namespace shell_text {
       }
       m_proxy->callMethodAsync(method)
           .onInterface(desk_calc::wire::kService)
-          .withArguments(text)
+          .withArguments(arguments...)
           .uponReplyInvoke([method, done](std::optional<sdbus::Error> error) {
             if (error.has_value()) {
               kLog.warn("{}: {}", method, error->what());

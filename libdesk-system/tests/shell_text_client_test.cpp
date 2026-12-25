@@ -60,6 +60,7 @@ namespace {
     std::unique_ptr<sdbus::IConnection> bus = sdbus::createSessionBusConnection();
     std::unique_ptr<sdbus::IObject> object;
     std::vector<std::string> searched;
+    std::vector<std::string> tokens;
     std::vector<std::string> read;
     bool refuse = false;
 
@@ -73,9 +74,12 @@ namespace {
       };
       object
           ->addVTable(
-              sdbus::registerMethod("SearchWeb").implementedAs([this, take](const std::string& text) {
-                take(searched, text);
-              }),
+              sdbus::registerMethod("SearchWeb").implementedAs(
+                  [this, take](const std::string& text, const std::string& token) {
+                    take(searched, text);
+                    tokens.push_back(token);
+                  }
+              ),
               sdbus::registerMethod("ReadText").implementedAs([this, take](const std::string& text) {
                 take(read, text);
               })
@@ -116,13 +120,14 @@ namespace {
       return got.value_or(false);
     };
 
-    client.searchWeb("nobody home", store);
+    client.searchWeb("nobody home", "", store);
     CHECK(!answer(nullptr));
 
     Shell shell;
-    client.searchWeb(repeated("apple ", 400), store);
+    client.searchWeb(repeated("apple ", 400), "token-of-the-click", store);
     CHECK(answer(&shell));
     CHECK(shell.searched.size() == 1 && shell.searched.front() == forSearch(repeated("apple ", 400)));
+    CHECK((shell.tokens == std::vector<std::string>{"token-of-the-click"}));
     client.readText("Read this.", store);
     CHECK(answer(&shell));
     CHECK((shell.read == std::vector<std::string>{"Read this."}));
@@ -139,10 +144,10 @@ namespace {
     bool later = false;
     {
       Client client(*connection);
-      client.searchWeb("gone", [&called](bool) { called = true; });
+      client.searchWeb("gone", "", [&called](bool) { called = true; });
     }
     Client other(*connection);
-    other.searchWeb("here", [&later](bool) { later = true; });
+    other.searchWeb("here", "", [&later](bool) { later = true; });
     pump(*connection, &shell, [&] { return later; });
     CHECK(!called);
   }

@@ -7,27 +7,21 @@
 #include "test_check.h"
 
 #include <chrono>
+#include <functional>
 #include <optional>
 #include <sdbus-c++/sdbus-c++.h>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
 
-  // The name of the error the shell answered with; empty when it took the call.
-  std::string call(
-      SessionBus& shell, sdbus::IConnection& client, sdbus::IProxy& proxy, const char* method, const std::string& text
-  ) {
-    std::optional<std::string> answer;
-    proxy.callMethodAsync(method)
-        .onInterface("org.andromeda.Shell1")
-        .withArguments(text)
-        .uponReplyInvoke([&answer](std::optional<sdbus::Error> error) {
-          answer = error.has_value() ? std::string(error->getName()) : std::string();
-        });
+  // Runs the shell and the caller until `done`.
+  void pump(SessionBus& shell, sdbus::IConnection& client, const std::function<bool()>& done) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!answer.has_value() && std::chrono::steady_clock::now() < deadline) {
+    while (!done() && std::chrono::steady_clock::now() < deadline) {
       shell.processPendingEvents();
       while (client.processPendingEvent()) {
       }
@@ -36,7 +30,25 @@ namespace {
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    TEST_CHECK(answer.has_value());
+    TEST_CHECK(done());
+  }
+
+  // The name of the error the shell answered with; empty when it took the call.
+  std::string call(
+      SessionBus& shell, sdbus::IConnection& client, sdbus::IProxy& proxy, const char* method, const std::string& text
+  ) {
+    std::optional<std::string> answer;
+    auto invoker = proxy.callMethodAsync(method);
+    invoker.onInterface("org.andromeda.Shell1");
+    if (std::string_view(method) == "SearchWeb") {
+      invoker.withArguments(text, std::string());
+    } else {
+      invoker.withArguments(text);
+    }
+    invoker.uponReplyInvoke([&answer](std::optional<sdbus::Error> error) {
+      answer = error.has_value() ? std::string(error->getName()) : std::string();
+    });
+    pump(shell, client, [&answer] { return answer.has_value(); });
     return answer.value_or("no answer");
   }
 
@@ -46,15 +58,15 @@ int main() {
   SessionBus shell;
   NotificationManager notifications;
   CalculatorService calculator(nullptr, nullptr, nullptr);
-  std::vector<std::string> searched;
+  std::vector<std::pair<std::string, std::string>> searched; // text, activation token
   std::vector<std::string> read;
   bool speech = true;
   AndromedaShellService service(
       shell, notifications, calculator, [](bool) { return true; }, [] { return false; }, [] { return true; },
       {
           .searchWeb =
-              [&](const std::string& text) {
-                searched.push_back(text);
+              [&](const std::string& text, const std::string& token) {
+                searched.emplace_back(text, token);
                 return true;
               },
           .readText =
@@ -83,7 +95,7 @@ int main() {
   TEST_CHECK(ask("SearchWeb", std::string(2000, 'a')).empty());
   TEST_CHECK(ask("SearchWeb", std::string(2001, 'a')) == "org.andromeda.Shell1.Error.TooLong");
   TEST_CHECK(ask("SearchWeb", " \n ") == "org.andromeda.Shell1.Error.Empty");
-  TEST_CHECK(searched.size() == 2 && searched.front() == "winter menu");
+  TEST_CHECK(searched.size() == 2 && searched.front().first == "winter menu");
 
   // ReadText counts characters, not bytes: "é" is two bytes.
   std::string longest;

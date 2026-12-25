@@ -19,12 +19,13 @@ class NotificationManager;
 // PropertiesChanged; ScreenOff and ScreenOn(), with the read-only ScreenOff (every output off) and PropertiesChanged;
 // LockFromPhone(). For the `noctalia lock` process: LockNotices (read-only, the
 // unseen notification groups the lock screen shows, no content; lock_notice_wire.h), with PropertiesChanged.
-// For the Viewer: SearchWeb(s) and ReadText(s) on text selected in a picture or a document.
+// For the Viewer: SearchWeb(s text, s activation_token) and ReadText(s) on text selected in a picture or a document.
 class AndromedaShellService {
 public:
   // What SearchWeb and ReadText hand their text to; each returns false when that cannot be done now.
   struct TextActions {
-    std::function<bool(const std::string& text)> searchWeb;
+    // An empty token: the caller has none.
+    std::function<bool(const std::string& text, const std::string& activationToken)> searchWeb;
     std::function<bool(const std::string& text)> readText;
   };
 
