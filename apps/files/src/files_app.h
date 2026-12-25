@@ -22,6 +22,8 @@
 #include "print_sheet.h"
 #include "system_portals.h"
 #include "tags.h"
+#include "dbus/picture_text/picture_text_client.h"
+#include "dbus/picture_text/picture_text_settings.h"
 
 #include <chrono>
 #include <filesystem>
@@ -91,6 +93,9 @@ public:
   // Search in Home: every window pane gets the answer (FILES-UI-SPEC §15).
   [[nodiscard]] IndexSearch& index() noexcept { return m_index; }
   [[nodiscard]] LinkShare* linkShare() noexcept { return m_linkShare.get(); } // null without a session bus
+  // The reader of text in pictures and its settings, made on first use; null without a session bus.
+  [[nodiscard]] picture_text::Client* pictureText();
+  [[nodiscard]] picture_text::Settings pictureTextSettings() const;
   [[nodiscard]] bool pickerQuitting() const { return quitting(); }
   bool pickerAnswered(std::uint64_t id, const PickerPortal::Answer& answer);
   // An Open picker window of this app (not the portal): done gets the chosen files, empty when cancelled.
@@ -142,6 +147,9 @@ private:
   Clipboard m_clipboard;
   std::vector<std::string> m_undo;
   std::vector<std::string> m_redo;
+  // Before the windows, whose jobs use them.
+  std::unique_ptr<picture_text::Client> m_textClient;
+  std::unique_ptr<picture_text::SettingsFollower> m_textSettings;
   std::map<AppWindow*, std::unique_ptr<FilesWindow>> m_windows;
   std::filesystem::path m_nextLocation;
   bool m_picker = false;
