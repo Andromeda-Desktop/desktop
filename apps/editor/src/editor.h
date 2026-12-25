@@ -5,6 +5,7 @@
 #include "app/desk_app.h"
 #include "app/file_chooser.h"
 #include "core/files/directory_watcher.h"
+#include "lines.h"
 #include "search.h"
 #include "session.h"
 #include "text_style.h"
@@ -105,7 +106,7 @@ namespace editor {
     // The find bar for `panel`, looking for the selected text when it is short and on one line.
     void openFind(Panel panel);
     [[nodiscard]] bool finding() const { return m_panel==Panel::Find || m_panel==Panel::Replace; }
-    void changeLine(int direction);
+    void changeLines(LineEdit edit);
     void layoutChip();
     // Places the chip at the focused pane's end; returns how much of that pane it covers from the right.
     float placeChip();
