@@ -2,6 +2,7 @@
 # Photo edits in the Gallery (rulebook 9.17). Fails when:
 #   - E does not open the editor on the photo, or a sideways phone photo does not stand upright in it,
 #   - a drag of a corner does not crop, a drag of a strip does not brighten, or Ctrl+Z and Ctrl+Shift+Z do not step,
+#   - the saved photo has another light than the editor showed,
 #   - Delete reaches the photo below the editor,
 #   - Ctrl+S does not write the edit over the photo, or loses its date, its place or the untouched file,
 #   - the next edit does not go on from the original, or a save with everything back at rest is not the original again,
@@ -90,6 +91,7 @@ read -r x y <<< "$(at straighten)"
 m=$(mark); drag "$x" "$y" -36 0
 wait_log "$m" "photo edit .* degrees [1-9]" || fail "a drag of the ruler did not straighten"
 shot 2-edited
+middle="$(at crop-start) $(at crop-end)"
 m=$(mark); keys tap 111; sleep 0.3            # Delete
 [[ -f $SRC/A_lake.jpg ]] || fail "Delete in the editor reached the photo"
 keys mod control tap 44 tap 44 tap 44 mod none                          # Ctrl+Z, three steps
@@ -102,6 +104,18 @@ wait_log "$m" "gallery edit ended" || fail "the editor stayed after the save"
 IFS='|' read -r width height taken latitude turn <<< "$(facts "$SRC/A_lake.jpg")"
 ((width < 2400 && height < 1600 && width > 1000)) || fail "the saved photo is $width x $height"
 [[ $taken == "2026:10:02 07:12:14" && $latitude == 27 && $turn == 1 ]] || fail "the saved photo lost its date or place: $taken, $latitude, $turn"
+# The light on screen (drawn live) and in the file (worked out for every pixel) are the same light. The photo's blue is
+# the same everywhere, so the place it is read at does not matter.
+python3 -I - "$OUT/2-edited.png" "$SRC/A_lake.jpg" $middle <<'PY' || fail "the saved light is not the light that the editor showed"
+import sys
+from PIL import Image, ImageStat
+shown, saved = (Image.open(f).convert("RGB") for f in sys.argv[1:3])
+left, top, right, bottom = map(int, sys.argv[3:])
+def blue(i, x, y): return ImageStat.Stat(i.crop((x - 4, y - 4, x + 4, y + 4))).mean[2]
+a, b = blue(shown, (left + right) // 2 + 30, (top + bottom) // 2), blue(saved, saved.width // 2, saved.height // 2)
+print(f"blue on screen {a:.0f}, in the file {b:.0f}, before 60")
+sys.exit(abs(a - b) > 4 or b < 64)
+PY
 kept=$(find "$HOME_DIR/.local/share/andromeda/originals" -maxdepth 1 -name '*.jpg')
 cmp -s "$kept" "$RUNTIME/A_lake.before" || fail "the untouched file is not kept"
 shot 3-saved

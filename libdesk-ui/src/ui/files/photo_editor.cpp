@@ -11,6 +11,7 @@
 #include "render/core/texture_manager.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
+#include "render/scene/texture_shader_node.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -19,6 +20,7 @@
 #include "ui/controls/glyph.h"
 #include "ui/controls/image.h"
 #include "ui/controls/label.h"
+#include "ui/files/photo_shader.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
@@ -416,17 +418,17 @@ void PhotoEditor::buildStage() {
   photoClip->setClipChildren(true);
   photoClip->setHitTestVisible(false);
   m_photoClip = addChild(std::move(photoClip));
-  auto outside = std::make_unique<Image>();
-  outside->setFit(ImageFit::Stretch);
+  auto outside = std::make_unique<TextureShaderNode>();
+  outside->setFragment(kPhotoShader);
   outside->setOpacity(kOutside);
-  m_outside = static_cast<Image*>(m_photoClip->addChild(std::move(outside)));
+  m_outside = static_cast<TextureShaderNode*>(m_photoClip->addChild(std::move(outside)));
   auto cropClip = std::make_unique<Node>();
   cropClip->setClipChildren(true);
   cropClip->setHitTestVisible(false);
   m_cropClip = addChild(std::move(cropClip));
-  auto inside = std::make_unique<Image>();
-  inside->setFit(ImageFit::Stretch);
-  m_inside = static_cast<Image*>(m_cropClip->addChild(std::move(inside)));
+  auto inside = std::make_unique<TextureShaderNode>();
+  inside->setFragment(kPhotoShader);
+  m_inside = static_cast<TextureShaderNode*>(m_cropClip->addChild(std::move(inside)));
 
   auto area = std::make_unique<InputArea>();
   area->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT})); // no folder menu over an edit
@@ -1039,45 +1041,39 @@ void PhotoEditor::doInvalidateGpuResources(Renderer& renderer) {
   }
   m_texture = {};
   m_painted = false;
+  m_outside->setTexture({});
+  m_inside->setTexture({});
 }
 
-// Brings the texture up to the recipe: its turns and light. The tilt and the crop are only drawn.
+// Brings the texture up to the photo's turns, and the shader up to its light. The tilt and the crop are only drawn.
 void PhotoEditor::paint(Renderer& renderer) {
   const Session& at = *m_session;
-  Recipe want;
-  want.turns = at.now.recipe.turns;
-  want.mirror = at.now.recipe.mirror;
-  if (!m_before) {
-    want.brightness = at.now.recipe.brightness;
-    want.contrast = at.now.recipe.contrast;
-    want.warmth = at.now.recipe.warmth;
+  const Recipe& r = at.now.recipe;
+  const auto tone = m_before ? photo_edit::Tone{} : photo_edit::tone(r.brightness, r.contrast, r.warmth);
+  for (TextureShaderNode* picture : {m_outside, m_inside}) {
+    picture->setUniform("u_red", tone.power[0]);
+    picture->setUniform("u_green", tone.power[1]);
+    picture->setUniform("u_blue", tone.power[2]);
+    picture->setUniform("u_bend", tone.bend);
   }
+  const std::pair turned{r.turns, r.mirror};
   const bool alive = m_texture.id != 0 && m_texture.generation == renderer.textureManager().generation();
-  if (m_painted && alive && want == m_paintedFor) {
+  if (m_painted && alive && m_turnedFor == turned) {
     return;
   }
-  const std::pair turned{want.turns, want.mirror};
   if (m_turnedFor != turned) {
-    const Recipe only{.turns = want.turns, .mirror = want.mirror};
+    const Recipe only{.turns = r.turns, .mirror = r.mirror};
     m_turned = photo_edit::render(at.preview.rgba.data(), {.width = at.preview.width, .height = at.preview.height}, only);
     m_turnedFor = turned;
     m_slice = {};
   }
-  const std::uint8_t* pixels = m_turned.rgba.data();
-  if (!want.lightUntouched()) {
-    m_lit.resize(m_turned.rgba.size());
-    photo_edit::applyLight(pixels, m_lit.data(), m_lit.size() / 4, photo_edit::light(want.brightness, want.contrast, want.warmth));
-    pixels = m_lit.data();
-  }
   if (!alive) {
     m_texture = {};
   }
-  if (renderer.textureManager().replace(m_texture, pixels, m_turned.width, m_turned.height, TextureDataFormat::Rgba, TextureFilter::Linear, true)) {
-    m_painted = true;
-    m_paintedFor = want;
-    m_outside->setExternalTexture(renderer, m_texture);
-    m_inside->setExternalTexture(renderer, m_texture);
-  }
+  m_painted = renderer.textureManager().replace(m_texture, m_turned.rgba.data(), m_turned.width, m_turned.height,
+                                                TextureDataFormat::Rgba, TextureFilter::Linear, true);
+  m_outside->setTexture(m_texture.id);
+  m_inside->setTexture(m_texture.id);
 }
 
 // The strips show the middle of the photo, one light as wide as it stands on screen.
@@ -1145,11 +1141,9 @@ void PhotoEditor::layoutStage(Renderer& renderer) {
   place(m_outside, m_photoRect.x, m_photoRect.y, width, height);
   m_outside->setRotation(tilt);
   m_outside->setVisible(!whole && !m_before);
-  m_outside->layout(renderer);
   place(m_cropClip, m_cropRect.x, m_cropRect.y, cw, ch);
   place(m_inside, m_photoRect.x - m_cropRect.x, m_photoRect.y - m_cropRect.y, width, height);
   m_inside->setRotation(tilt);
-  m_inside->layout(renderer);
 
   const LayoutRect& c = m_cropRect;
   const float hair = std::max(1.0F, std::round(s));

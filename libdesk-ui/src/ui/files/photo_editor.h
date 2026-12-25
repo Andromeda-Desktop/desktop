@@ -23,6 +23,7 @@ class Image;
 class InputArea;
 class Label;
 class Renderer;
+class TextureShaderNode;
 struct KeyboardEvent;
 
 // The Gallery's photo edits (rulebook 9.17): the photo keeps its place, the crop's handles lie on it, and straighten,
@@ -140,20 +141,19 @@ private:
   std::shared_ptr<Session> m_session;
   Renderer* m_renderer = nullptr;
 
-  // The photo as it is on screen, one texture under both pictures.
+  // The untouched photo in one texture under both pictures. Its light is worked out as it is drawn (photo_shader.h), so
+  // a step of a control sends no pixels.
   photo_edit::Picture m_turned; // the preview after its turns and mirror
   std::optional<std::pair<int, bool>> m_turnedFor;
   std::pair<int, int> m_slice; // the size of one light of the strips, buffer px
-  std::vector<std::uint8_t> m_lit;
   TextureHandle m_texture{};
-  photo_edit::Recipe m_paintedFor;
-  bool m_painted = false;
+  bool m_painted = false; // the texture holds m_turned
   bool m_before = false; // held: the photo without its light and its tilt
 
   Node* m_photoClip = nullptr; // the stage; a tilted photo is wider than it
-  Image* m_outside = nullptr;  // the whole photo, faint
+  TextureShaderNode* m_outside = nullptr; // the whole photo, faint
   Node* m_cropClip = nullptr;
-  Image* m_inside = nullptr; // the part that stays
+  TextureShaderNode* m_inside = nullptr; // the part that stays
   Box* m_frame = nullptr;
   std::array<Box*, 4> m_grid{};
   std::array<Box*, 24> m_marks{}; // 12 dark edges, then 12 white bars
