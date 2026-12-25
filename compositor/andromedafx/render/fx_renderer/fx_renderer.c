@@ -121,6 +121,8 @@ static inline void free_shaders(struct fx_renderer* renderer) {
   glDeleteProgram(renderer->shaders.blur2_with_effects_composite_corners.blur.base.program);
   glDeleteProgram(renderer->shaders.tex_effects_flares_rgba.program);
   glDeleteProgram(renderer->shaders.tex_effects_flares_rgbx.program);
+  glDeleteProgram(renderer->shaders.tex_content_rgbx.program);
+  glDeleteProgram(renderer->shaders.tex_content_effects_rgbx.program);
   glDeleteProgram(renderer->shaders.blur2_composite_flares.blur.base.program);
   glDeleteProgram(renderer->shaders.blur2_with_effects_composite_flares.blur.base.program);
   glDeleteProgram(renderer->shaders.blur2_glass_composite.blur.base.program);
@@ -716,6 +718,10 @@ static bool link_shaders(struct fx_renderer* renderer) {
   // Joined glass shapes (negative corner radii) only: the flare code slows every other glass draw.
   renderer->shaders.tex_effects_flares_rgba.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBA, true, false, true};
   renderer->shaders.tex_effects_flares_rgbx.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBX, true, false, true};
+  renderer->shaders.tex_content_rgbx.variant =
+      (struct tex_shader_variant){.source = SHADER_SOURCE_TEXTURE_RGBX, .content = true};
+  renderer->shaders.tex_content_effects_rgbx.variant =
+      (struct tex_shader_variant){.source = SHADER_SOURCE_TEXTURE_RGBX, .effects = true, .content = true};
   renderer->shaders.blur2_composite_flares.variant = (struct blur2_composite_variant){false, true, true, false};
   renderer->shaders.blur2_with_effects_composite_flares.variant = (struct blur2_composite_variant){true, true, true, false};
   // Glass nodes: the composite applies the glass block, in place of a full-resolution level plus a tex draw.
@@ -969,6 +975,8 @@ bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_pro
   if (glass_programs) {
     jobs[count++] = (struct program_job){warm_probe, &renderer->shaders.probe_point};
     jobs[count++] = (struct program_job){warm_probe, &renderer->shaders.probe_cell};
+    jobs[count++] = (struct program_job){warm_tex, &renderer->shaders.tex_content_rgbx};
+    jobs[count++] = (struct program_job){warm_tex, &renderer->shaders.tex_content_effects_rgbx};
   }
   assert(count <= sizeof(jobs) / sizeof(jobs[0]));
   renderer->warmup = program_warmup_start(renderer->egl, jobs, count);

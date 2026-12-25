@@ -71,8 +71,9 @@ namespace andromeda {
 
   bool View::fadeComposited() const { return effectDraw(fadeFacts()) == EffectDraw::Composited; }
 
-  // The built-in fade of one surface with no glass, subsurface, popup, title bar or chrome: no node covers another, so
-  // each node drawn at the fade alpha gives the composited pixels without the offscreen pass.
+  // The built-in fade of one surface with no subsurface, popup, title bar or chrome, and no glass or glass that is
+  // drawn with it: no node covers another, so each node drawn at the fade alpha gives the composited pixels without the
+  // offscreen pass.
   bool View::fadeInPlace() const {
     wlr_surface* surface = rootSurface();
     if (m_customFade || surface == nullptr) {
@@ -92,13 +93,17 @@ namespace andromeda {
         return false;
       }
     }
-    return titleBarHeight() == 0
+    const Output* output = currentOutput();
+    const bool hdr = output != nullptr && output->hdrActive();
+    // A scaled crop samples with a clamp, which the draw with the glass lacks.
+    return !surface->current.viewport.has_src
+        && titleBarHeight() == 0
         && m_chromeAttachment == nullptr
         && (m_toplevel == nullptr || wl_list_empty(&m_toplevel->base->popups))
         && opacityWithoutFade() >= 1.0F
         && shapeCoversSurface()
         && shapeGlassState() == nullptr
-        && !m_decoration.glassBehindContent(surface, geometryBox(), clientBlurRegion(surface));
+        && !m_decoration.glassApartFromContent(surface, geometryBox(), clientBlurRegion(surface), hdr);
   }
 
   float View::opacityWithoutFade() const {

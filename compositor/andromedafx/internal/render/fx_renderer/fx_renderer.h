@@ -397,6 +397,9 @@ struct fx_renderer {
     // CORNER_FLARES variants, for glass with negative corner radii (joined shapes).
     struct tex_shader tex_effects_flares_rgba;
     struct tex_shader tex_effects_flares_rgbx;
+    // CONTENT variants: a stored blur with the window over it.
+    struct tex_shader tex_content_rgbx;
+    struct tex_shader tex_content_effects_rgbx;
     struct blur2_composite_shader blur2_composite_flares;
     struct blur2_composite_shader blur2_with_effects_composite_flares;
     struct blur2_composite_shader blur2_glass_composite;

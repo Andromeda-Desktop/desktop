@@ -73,9 +73,12 @@ namespace andromeda {
         fx_corner_radii corners, const wlr_box* clip, float surfaceOpacity, float blurAlpha,
         const pixman_region32_t* clientRegion = nullptr, bool frameClip = false
     );
-    // Whether glass shows through the content at full opacity (updateBlur with surfaceOpacity 1).
-    [[nodiscard]] bool
-    glassBehindContent(wlr_surface* surface, const wlr_box& geometry, const pixman_region32_t* clientRegion) const;
+    // Whether glass shows through the content at full opacity (updateBlur with surfaceOpacity 1) and is drawn apart
+    // from it, so that fading both shows the glass through the window. hdr: the output converts colours as it blends,
+    // which the draw of both cannot.
+    [[nodiscard]] bool glassApartFromContent(
+        wlr_surface* surface, const wlr_box& geometry, const pixman_region32_t* clientRegion, bool hdr
+    ) const;
     void hideBlur();
     // Glass density for a window whose client draws its own tint and takes the density event (it has a dsk surface):
     // the backdrop is probed only while on.

@@ -181,6 +181,14 @@ namespace andromeda {
         && (options.always || surfaceOpacity < 1.0F || surfaceTransparent(surface, surfaceBox));
   }
 
+  bool SurfaceBlur::joinsContent(const SurfaceBlurOptions& options) const {
+    return options.optimized.value_or(config().appearance.blur.optimized)
+        && !m_live
+        && !m_look
+        && !m_fadeFromSource
+        && options.ignoreAlpha <= 0.0F;
+  }
+
   void SurfaceBlur::update(
       wlr_scene_tree* parent, wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox,
       fx_corner_radii corners, const wlr_box* clipBox, const SurfaceBlurOptions& options, float surfaceOpacity,
