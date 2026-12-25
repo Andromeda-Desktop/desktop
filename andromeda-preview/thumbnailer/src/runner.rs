@@ -187,7 +187,7 @@ impl Runner {
                             let _ = child.wait();
                             // A file that hangs its thumbnailer would stall the one-at-a-time queue on every
                             // request: mark it like any other failure.
-                            log::warn!("{} timed out on {uri}", thumbnailer.name);
+                            log::warn!("{} timed out", thumbnailer.name);
                             break Outcome::ThumbnailerFailed;
                         }
                     }

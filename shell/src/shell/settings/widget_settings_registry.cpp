@@ -15,6 +15,7 @@
 #include "shell/bar/widgets/control_center_widget_definition.h"
 #include "shell/bar/widgets/keyboard_layout_widget_definition.h"
 #include "shell/bar/widgets/launcher_widget_definition.h"
+#include "shell/bar/widgets/live_pill_widget_definition.h"
 #include "shell/bar/widgets/lock_keys_widget_definition.h"
 #include "shell/bar/widgets/media_widget_definition.h"
 #include "shell/bar/widgets/network_widget_definition.h"
@@ -25,6 +26,7 @@
 #include "shell/bar/widgets/screenshot_widget_definition.h"
 #include "shell/bar/widgets/session_widget_definition.h"
 #include "shell/bar/widgets/settings_widget_definition.h"
+#include "shell/bar/widgets/shelf_widget_definition.h"
 #include "shell/bar/widgets/spacer_widget_definition.h"
 #include "shell/bar/widgets/taskbar_widget_definition.h"
 #include "shell/bar/widgets/tray_widget_definition.h"
@@ -134,6 +136,8 @@ namespace settings {
         projectWidgetDefinition<controlCenterWidgetDefinition>(),
         projectWidgetDefinition<keyboardLayoutWidgetDefinition>(),
         projectWidgetDefinition<launcherWidgetDefinition>(),
+        projectWidgetDefinition<liveAheadWidgetDefinition>(),
+        projectWidgetDefinition<liveLeftWidgetDefinition>(),
         projectWidgetDefinition<lockKeysWidgetDefinition>(),
         projectWidgetDefinition<mediaWidgetDefinition>(),
         projectWidgetDefinition<networkWidgetDefinition>(),
@@ -144,6 +148,7 @@ namespace settings {
         projectWidgetDefinition<screenshotWidgetDefinition>(),
         projectWidgetDefinition<sessionWidgetDefinition>(),
         projectWidgetDefinition<settingsWidgetDefinition>(),
+        projectWidgetDefinition<shelfWidgetDefinition>(),
         projectWidgetDefinition<spacerWidgetDefinition>(),
         projectWidgetDefinition<taskbarWidgetDefinition>(),
         projectWidgetDefinition<trayWidgetDefinition>(),
@@ -213,6 +218,13 @@ namespace settings {
         {"keyboard_layout", "show_label"},
         {"keyboard_layout", "hide_when_single_layout"},
         {"launcher", "glyph"},
+        {"live_ahead", "show_events"},
+        {"live_ahead", "show_weather"},
+        {"live_left", "show_files"},
+        {"live_left", "show_downloads"},
+        {"live_left", "show_song"},
+        {"live_left", "show_codes"},
+        {"live_left", "show_weather"},
         {"lock_keys", "display"},
         {"lock_keys", "show_caps_lock"},
         {"lock_keys", "show_num_lock"},
@@ -233,6 +245,7 @@ namespace settings {
         {"notifications", "hide_when_no_unread"},
         {"privacy", "hide_inactive"},
         {"screenshot", "glyph"},
+        {"shelf", "glyph"},
         {"session", "glyph"},
         {"settings", "glyph"},
         {"spacer", "length"},
@@ -276,6 +289,10 @@ namespace settings {
         {.type = "clipboard", .labelKey = "settings.widgets.types.clipboard", .glyph = "clipboard"},
         {.type = "keyboard_layout", .labelKey = "settings.widgets.types.keyboard-layout", .glyph = "keyboard"},
         {.type = "launcher", .labelKey = "settings.widgets.types.launcher", .glyph = "search"},
+        {.type = "live_ahead", .labelKey = "settings.widgets.types.live-ahead", .glyph = "calendar-event"},
+        {.type = "live_capsules", .labelKey = "settings.widgets.types.live-capsules", .glyph = "activity"},
+        {.type = "live_left", .labelKey = "settings.widgets.types.live-left", .glyph = "history"},
+        {.type = "live_places", .labelKey = "settings.widgets.types.live-places", .glyph = "activity"},
         {.type = "lock_keys", .labelKey = "settings.widgets.types.lock-keys", .glyph = "lock"},
         {.type = "media", .labelKey = "settings.widgets.types.media", .glyph = "disc"},
         {.type = "network", .labelKey = "settings.widgets.types.network", .glyph = "wifi-off"},
@@ -285,6 +302,7 @@ namespace settings {
         {.type = "power_profile", .labelKey = "settings.widgets.types.power-profile", .glyph = "balanced"},
         {.type = "privacy", .labelKey = "settings.widgets.types.privacy", .glyph = "shield-lock"},
         {.type = "screenshot", .labelKey = "settings.widgets.types.screenshot", .glyph = "screenshot"},
+        {.type = "shelf", .labelKey = "settings.widgets.types.shelf", .glyph = "stack-2"},
         {.type = "session", .labelKey = "settings.widgets.types.session", .glyph = "shutdown"},
         {.type = "settings", .labelKey = "settings.widgets.types.settings", .glyph = "settings"},
         {.type = "spacer", .labelKey = "settings.widgets.types.spacer", .glyph = "arrows-horizontal"},

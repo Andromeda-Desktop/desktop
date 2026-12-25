@@ -1,3 +1,4 @@
+#include "async_file_wait.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "protocols/toml.h"
@@ -1157,6 +1158,6 @@ int main() {
   ::unsetenv("ANDROMEDA_CONFIG_HOME");
   ::unsetenv("ANDROMEDA_STATE_HOME");
   ::unsetenv("ANDROMEDA_DATA_HOME");
-  std::filesystem::remove_all(root);
+  removeTestDir(root);
   return ok ? 0 : 1;
 }

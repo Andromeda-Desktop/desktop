@@ -92,7 +92,8 @@ with_noctalia '
   if sheet_has initial Leopard agenda; then fail "last event already visible"; fi
   moves=()
   for _ in $(seq 20); do moves+=(notch 1); done
-  "$POINTER" 1280 720 move "$((x + 120))" "$((y + height - 38))" "${moves[@]}" >/dev/null
+  # The last row of the agenda, over the timer card.
+  "$POINTER" 1280 720 move "$((x + 120))" "$((y + height - 130))" "${moves[@]}" >/dev/null
   settle_shell
   see scrolled Leopard agenda
   see scrolled "$current"
