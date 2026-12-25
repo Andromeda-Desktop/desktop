@@ -88,6 +88,8 @@ public:
   void setCenterCovered(wl_output* output, bool covered);
   // The outputs a fullscreen window fills: the stats there read nothing.
   void setFullscreenOutputs(const std::vector<wl_output*>& outputs);
+  // Nobody looks at the desktop: it is locked, or every display is off. The stats read nothing.
+  void setUnseen(bool unseen);
   // The numbers of the first bar that has them, "12%|24G|54°"; "none" without any.
   [[nodiscard]] std::string describeStats() const;
   void setCenterIslandHidden(wl_output* output, bool hidden);
@@ -247,6 +249,7 @@ private:
   UPowerService* m_upower = nullptr;
   SystemMonitorService* m_sysmon = nullptr;
   std::vector<wl_output*> m_fullscreenOutputs;
+  bool m_unseen = false;
   PowerProfilesService* m_powerProfiles = nullptr;
   INetworkService* m_network = nullptr;
   ModemManagerService* m_modem = nullptr;

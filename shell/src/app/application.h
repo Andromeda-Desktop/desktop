@@ -305,6 +305,7 @@ private:
   void syncScreenOffLock();
   // Lock helper slots stop under the power-saver profile and on outputs that are off.
   void syncLockStreamPause();
+  void syncBarUnseen();
   void onIconThemeChanged();
   // Restyles color-scheme icons (FollowsColorScheme themes) with the current palette; reloads them when it changed.
   void updateIconColorScheme();
