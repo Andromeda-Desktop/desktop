@@ -18,13 +18,14 @@ class Flex;
 class Input;
 class Label;
 class Node;
+class Stopwatch;
 class TimerData;
 struct TimeTimer;
 namespace time_parts {
   class Sheet;
 }
 
-// Today, Alarms, Timers and World clocks (the pictures are in the pull request). A page is
+// Today, Alarms, Timers with the stopwatch, and World clocks (the pictures are in the pull request). A page is
 // built whole for the width it gets.
 class TimePages {
 public:
@@ -55,6 +56,12 @@ public:
     std::function<void(std::uint32_t id, bool pause)> holdTimer;
     std::function<void(std::uint32_t id)> addMinute;
     std::function<void(std::uint32_t id)> stopTimer;
+    struct {
+      std::function<void(bool shown)> show; // it, or the timers
+      std::function<void()> toggle;
+      std::function<void()> lap;
+      std::function<void()> reset;
+    } stopwatch;
   };
 
   // The line under what was typed: when it would be, or what was just added.
@@ -76,6 +83,9 @@ public:
   [[nodiscard]] std::unique_ptr<Node> timers(const TimerData& data, float width, float height, float scale);
   // Shows what is left now, in place.
   void countTimers(const TimerData& data);
+  // The other half of the timers page.
+  [[nodiscard]] std::unique_ptr<Node> stopwatch(const Stopwatch& watch, float width, float height, float scale);
+  void countStopwatch(const Stopwatch& watch);
   // The week and the month that hold `day`; `shown` says what was just changed. `firstWeekday`: 0 is Sunday.
   [[nodiscard]] std::unique_ptr<Node>
   week(std::chrono::local_days day, const Field& shown, int firstWeekday, float width, float height, float scale);
@@ -92,13 +102,17 @@ public:
   [[nodiscard]] std::string weekPlace() const;
   // "at 1187,378": the middle of the first alarm's switch in the window, for the log and the tests.
   [[nodiscard]] std::string alarmPlace() const;
-  // Where the buttons of the timers page are, for the tests: those of the first timer, then the lengths.
+  // Where the buttons of the timers page are, for the tests: those of the first timer or of the stopwatch, then the
+  // lengths, and last the one that shows the other half.
   [[nodiscard]] std::string timerPlaces() const;
   // The page that shows goes, with what the two above look at.
   void leave() {
     m_weekGrid = m_alarmSwitch = nullptr;
     m_timersShown.clear();
     m_timerButtons.clear();
+    m_stopwatchShown = {};
+    m_lapShown = nullptr;
+    m_timerViews = nullptr;
   }
   // The week opens at the hours that matter again.
   void forgetScroll() { m_weekPlaced = false; }
@@ -150,6 +164,10 @@ private:
   [[nodiscard]] std::unique_ptr<Button> pauseButton(const TimeTimer& timer, bool words) const;
   [[nodiscard]] std::unique_ptr<Flex> firstTimer(const TimeTimer& timer);
   [[nodiscard]] std::unique_ptr<Flex> furtherTimer(const TimeTimer& timer);
+  [[nodiscard]] std::unique_ptr<Flex> stopwatchCard(const Stopwatch& watch);
+  [[nodiscard]] std::unique_ptr<Flex> lapList(const Stopwatch& watch);
+  // Picks the timers or the stopwatch.
+  [[nodiscard]] std::unique_ptr<Node> timerViews(bool stopwatch);
 
   TimeData& m_data;
   Actions m_actions;
@@ -160,8 +178,13 @@ private:
   ScrollViewState m_monthScroll;
   ScrollViewState m_alarmScroll;
   ScrollViewState m_timerScroll;
+  ScrollViewState m_stopwatchScroll;
   std::vector<TimerShown> m_timersShown; // of the page that shows
   std::vector<Node*> m_timerButtons;
+  TimerShown m_stopwatchShown;
+  Label* m_lapShown = nullptr;
+  Node* m_timerViews = nullptr;
+  bool m_stopwatchView = false; // what m_timerViews has selected
   bool m_weekPlaced = false;
   Node* m_weekGrid = nullptr; // of the page that shows
   Node* m_alarmSwitch = nullptr;
