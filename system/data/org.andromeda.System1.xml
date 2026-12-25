@@ -224,6 +224,25 @@
     <property name="Metered" type="b" access="read" />
     <property name="Vpn" type="b" access="read" />
   </interface>
+  <interface name="org.andromeda.System1.People">
+    <method name="CanSwitch">
+      <arg type="b" direction="out" />
+    </method>
+    <method name="List">
+      <arg type="a(ussbt)" direction="out" />
+    </method>
+    <method name="Switch">
+      <arg name="user" type="s" direction="in" />
+      <arg type="s" direction="out" />
+    </method>
+    <method name="TakeWanted">
+      <arg type="s" direction="out" />
+    </method>
+    <signal name="Leaving">
+      <arg name="uid" type="u" />
+    </signal>
+    <property name="AtScreen" type="u" access="read" />
+  </interface>
   <interface name="org.andromeda.System1.Power">
     <method name="PackageEnergyJ">
       <arg type="d" direction="out" />

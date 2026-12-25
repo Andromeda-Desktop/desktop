@@ -1416,6 +1416,14 @@ test = "shell/tests/greeter_appearance_sync_test.cpp"
 build = "shell"
 
 [[feature]]
+name = "switch user: lock first, then switch (System1 People)"
+keywords = ["switch user", "people", "leaving", "fast user switching", "lock on switch"]
+module = "system"
+entry = ["system/crates/andromeda-system/src/people.rs", "shell/src/app/lock_app.cpp"]
+test = "system/tests/people_bus.sh"
+build = "system"
+
+[[feature]]
 name = "switch user: several people logged in (greetd)"
 keywords = ["switch user", "fast user switching", "several people", "greetd patches", "greetd"]
 module = "shell"

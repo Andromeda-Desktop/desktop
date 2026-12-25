@@ -7,9 +7,16 @@ obeys lines written to /run/su-test/<user>.cmd:
   start <user> <password>   greeter: the same, for a session that never asks for the screen
   logout                    session: asks for the logout hand-off, ends once the screen is gone (or after 10 s)
   exit                      ends at once
+  switch [user]             asks System1 to switch user, as the shell and the login screen do
+  unlock                    session: the password was right
+A session locks 0.2 s after System1's Leaving or logind's Lock, and says so in its LockedHint.
 """
-import json, os, pwd, signal, socket, struct, sys, time
+import json, os, pwd, signal, socket, struct, subprocess, sys, threading, time
 import dbus
+import dbus.mainloop.glib
+from gi.repository import GLib
+
+dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
 
 role, user = sys.argv[1], pwd.getpwuid(os.getuid()).pw_name
 mode = open("/run/su-test/mode-" + role).read().strip() if os.path.exists("/run/su-test/mode-" + role) else ""
@@ -84,6 +91,28 @@ def login(name, password, asks):
     say("login", name, reply.get("description", reply["type"]))
 
 
+locked_now = False
+
+
+def hint(locked):
+    global locked_now
+    if locked == locked_now:
+        return False
+    locked_now = locked
+    dbus.Interface(session, "org.freedesktop.login1.Session").SetLockedHint(locked)
+    say("locked" if locked else "unlocked")
+    return False
+
+
+def leaving(uid=os.getuid()):
+    if uid == os.getuid() and mode != "nolock" and not locked_now:
+        GLib.timeout_add(200, hint, True)
+
+
+if role == "session":
+    bus.add_signal_receiver(leaving, "Leaving", "org.andromeda.System1.People")
+    bus.add_signal_receiver(leaving, "Lock", "org.freedesktop.login1.Session", path=session.object_path)
+threading.Thread(target=GLib.MainLoop().run, daemon=True).start()
 commands = f"/run/su-test/{user}.cmd"
 while True:
     if os.path.exists(commands):
@@ -95,6 +124,13 @@ while True:
         elif words[0] == "half":  # a login that stops at the password
             half = Greetd()
             half.ask(type="create_session", username=words[1])
+        elif words[0] == "switch":
+            asked = subprocess.run(
+                ["busctl", "call", "org.andromeda.System1", "/org/andromeda/System1/People", "org.andromeda.System1.People",
+                 "Switch", "s", " ".join(words[1:])], capture_output=True, text=True)
+            say("switched" if asked.returncode == 0 else "not switched:", (asked.stdout + asked.stderr).strip())
+        elif words[0] == "unlock":
+            hint(False)
         elif words[0] == "exit":
             sys.exit(0)
         elif words[0] == "logout":

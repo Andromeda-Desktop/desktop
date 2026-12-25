@@ -2,11 +2,11 @@
 # Switch user in greetd (patch 0011), with real PAM, logind and virtual terminals and stand-in compositors.
 # Runs as root in a throwaway system with systemd and its own VTs: it stops greetd, and logs two test people in and out.
 # Not in CI, which has no VTs. A container on a machine without a desktop works:
-#   debootstrap --include=systemd,dbus,libpam-systemd,python3-dbus,kbd noble /root/duo
+#   debootstrap --include=systemd,dbus,libpam-systemd,python3-dbus,python3-gi,kbd noble /root/duo
 #   (inside: users asha (password a), pankaj (p) and greeter)
 #   systemd-nspawn -b -D /root/duo --capability=all --private-network $(printf -- "--bind=/dev/tty%s " {0..12}) \
 #     --property=DeviceAllow="char-tty rwm"
-# Usage: several_people.sh GREETD_BINARY [GROUP]
+# Usage: several_people.sh GREETD_BINARY [GROUP]. The group "service" also needs andromeda-system running.
 set -u
 GREETD=$1; HERE=$(cd "$(dirname "$0")" && pwd); T=/run/su-test; fails=0
 SOCK=/run/greetd-handoff/control.sock
@@ -53,10 +53,16 @@ stays() { # description, screen, people: nothing may change for $W (3) s
   local i; for ((i = 0; i < ${W:-3} * 5; i++)); do [[ "$(screen)|$(in_)" == "$2|$3" ]] || { echo "FAIL  $1: got $(screen)|$(in_)"; fails=$((fails + 1)); return; }; sleep .2; done; echo "ok    $1"; }
 on_screen() { local i n=$(grep -c "on screen" $T/$1.log 2>/dev/null); for ((i = 0; i < 60; i++)); do [[ $(tail -n1 $T/$1.log 2>/dev/null) == *"on screen"* ]] && return; sleep .1; done; }
 greeter() { on_screen greeter; }
+said() { # description, user, text: a line of the user's log since their last command starts so, within 6 s
+  local i; for ((i = 0; i < 30; i++)); do tac $T/$2.log | sed '/\] command/q' | grep -q "\] $3" && { echo "ok    $1"; return; }; sleep .2; done
+  echo "FAIL  $1: $2 never said '$3'"; fails=$((fails + 1)); }
+open_ones() { # people whose session is not locked
+  local s; for s in $(loginctl list-sessions --no-legend | awk '$3=="asha"||$3=="pankaj"{print $1}'); do
+    [[ $(loginctl show-session "$s" -p LockedHint --value) == no ]] && loginctl show-session "$s" -p Name --value; done | sort | paste -sd+; }
 login() { on_screen greeter; tell greeter login "$1" "$2"; }
 both() { login pankaj p; W=12 is "  (pankaj logs in)" pankaj pankaj; on_screen pankaj; sleep .5; ask greeter >/dev/null; W=12 is "  (login screen beside)" greeter pankaj; sleep .5; login asha a; W=12 is "  (asha logs in)" asha asha+pankaj; on_screen asha; sleep 1; }
 
-case ${2:-all} in all) for t in one alone switch same logout behind greeter_dies silent half crash early stop; do "$0" "$1" $t; fails=$((fails + $?)); done; echo "$fails failed"; exit $fails ;; esac
+case ${2:-all} in all) for t in one alone switch same logout behind greeter_dies silent half crash early stop service; do "$0" "$1" $t; fails=$((fails + $?)); done; echo "$fails failed"; exit $fails ;; esac
 echo "== $2"; fresh
 case $2 in
 one)
@@ -118,6 +124,18 @@ early)
   echo early > $T/mode-session; tell greeter start asha a; sleep 1
   is "a desktop that ends while it starts leads to the login screen, pankaj stays in" greeter pankaj
   greeter; sleep .5; ask person $P >/dev/null; is "pankaj is back" pankaj pankaj ;;
+service)
+  login pankaj p; is "pankaj logs in" pankaj pankaj; on_screen pankaj; sleep .5
+  tell pankaj switch; is "pankaj asks for a login screen" greeter pankaj; said "the service says so" pankaj 'switched s "login"'; eq "pankaj's session is locked" "$(open_ones)" ""
+  login asha a; is "asha logs in" asha asha+pankaj; on_screen asha; sleep .5; eq "only asha's is open" "$(open_ones)" asha
+  tell asha switch pankaj; is "asha switches to pankaj" pankaj asha+pankaj; eq "both are locked" "$(open_ones)" ""
+  tell pankaj unlock; sleep .5; eq "pankaj unlocks" "$(open_ones)" pankaj
+  tell asha switch asha; said "asha cannot switch from the background" asha "not switched: Call failed: Access denied"; stays "pankaj keeps the screen" pankaj asha+pankaj
+  loginctl activate $(loginctl list-sessions --no-legend | awk '$3=="asha"{print $1}'); is "a switch without the service" asha asha+pankaj; sleep 1; eq "pankaj's session locks anyway" "$(open_ones)" ""
+  tell asha switch; is "a login screen" greeter asha+pankaj; greeter; sleep .5
+  tell greeter switch asha; is "from the login screen to asha" asha asha+pankaj
+  echo nolock > $T/mode-session; tell asha exit; is "asha ends" greeter pankaj; login asha a; is "asha is back, with a lock that fails" asha asha+pankaj; on_screen asha; sleep .5
+  tell asha switch pankaj; W=7 stays "a session that cannot lock keeps the screen" asha asha+pankaj; said "and says why" asha "not switched: Call failed: the session of asha did not lock" ;;
 stop)
   both; systemctl stop su-greetd; sleep 2; eq "a stop ends everyone" "$(in_)" ""; eq "cleanly" "$(systemctl is-failed su-greetd)" inactive ;;
 esac
