@@ -14,6 +14,7 @@
 #include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
 #include "core/log.h"
+#include "core/sys/sys.h"
 #include "i18n/i18n.h"
 #if !defined(__APPLE__)
 #include "idle-inhibit-unstable-v1-client-protocol.h"
@@ -1706,6 +1707,7 @@ void PlayerWindow::loadClips() {
         if (clip.pixels.empty() && second > 0) {
           clip.pixels = MpvPlayer::preview(path, 0, Clip::kWidth, Clip::kHeight);
         }
+        sys::releaseFreeHeap(); // what the decoder of this frame freed
         return clip;
       },
       [this, path](UpNextPanel::Clip clip) {
