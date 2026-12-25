@@ -1672,9 +1672,10 @@ void PlayerWindow::syncUpNext() {
     m_window->refreshPopover();
     return;
   }
-  m_upNext->setPlaying(st.queuePos);
-  m_upNext->setModes(st.shuffled, st.repeat);
-  m_window->invalidatePopover();
+  const bool moved = m_upNext->setPlaying(st.queuePos);
+  if (m_upNext->setModes(st.shuffled, st.repeat) || moved) {
+    m_window->invalidatePopover();
+  }
 }
 
 // One frame after another, from the playing video on, while the strip is open.
