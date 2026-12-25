@@ -521,8 +521,11 @@ bool TerminalGlyphAtlas::commit(TextureManager& textures) {
     textures.replace(m_texture, m_pixels.get(), kWidth, m_height, TextureDataFormat::Rgba, TextureFilter::Nearest);
   } else if (m_dirtyTop < m_dirtyBottom) {
     const std::size_t offset = static_cast<std::size_t>(m_dirtyTop) * kWidth * kBytesPerPixel;
-    textures.updateSubImage(m_texture, m_pixels.get() + offset, 0, m_dirtyTop, kWidth, m_dirtyBottom - m_dirtyTop,
-                            TextureDataFormat::Rgba);
+    if (!textures.updateSubImage(m_texture, m_pixels.get() + offset, 0, m_dirtyTop, kWidth,
+                                 m_dirtyBottom - m_dirtyTop, TextureDataFormat::Rgba)) {
+      // The rows stay dirty: the next commit sends them again.
+      return false;
+    }
   }
   m_dirtyTop = m_height;
   m_dirtyBottom = 0;
