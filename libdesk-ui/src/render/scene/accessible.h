@@ -38,6 +38,8 @@ enum class AccessibleRole : std::uint8_t {
 
 // Roles a user acts on: they must have a name (DESK_A11Y_STRICT=1 checks it).
 [[nodiscard]] bool accessibleRoleNeedsName(AccessibleRole role) noexcept;
+// "button", "list item": for the log.
+[[nodiscard]] const char* accessibleRoleName(AccessibleRole role) noexcept;
 
 struct AccessibleValue {
   double current = 0.0;

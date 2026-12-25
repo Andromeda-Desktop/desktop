@@ -34,6 +34,7 @@
 #include "ui/controls/toggle.h"
 #include "ui/dialogs/color_picker_dialog.h"
 #include "ui/dialogs/file_dialog.h"
+#include "ui/dialogs/glyph_picker_dialog.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
@@ -1584,6 +1585,134 @@ namespace {
     wrap->addChild(std::move(segmented));
     wrap->addChild(std::move(stepper));
     return wrap;
+  }
+
+  std::unique_ptr<Node>
+  SettingsControlFactory::makeGlyphText(const TextSetting& setting, const std::vector<std::string>& path) {
+    auto wrap = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * m_scale});
+    wrap->addChild(makeText(setting.value, setting.placeholder, path, setting.width));
+
+    auto pickerButton = ui::button({
+        .glyph = "apps",
+        .glyphSize = Style::fontSizeBody * m_scale,
+        .variant = ButtonVariant::Default,
+        .minWidth = Style::controlHeight * m_scale,
+        .minHeight = Style::controlHeight * m_scale,
+        .paddingV = Style::spaceXs * m_scale,
+        .paddingH = Style::spaceSm * m_scale,
+        .radius = Style::scaledRadiusMd(m_scale),
+        .onClick = [setOverride = m_ctx.setOverride, path, currentValue = setting.value] {
+          GlyphPickerDialogOptions options;
+          if (!currentValue.empty()) {
+            options.initialGlyph = currentValue;
+          }
+          (void)GlyphPickerDialog::open(
+              std::move(options), [setOverride, path](std::optional<GlyphPickerResult> result) {
+                if (!result.has_value()) {
+                  return;
+                }
+                setOverride(path, result->name);
+              }
+          );
+        },
+    });
+    wrap->addChild(std::move(pickerButton));
+    return wrap;
+  }
+
+  std::unique_ptr<Node> SettingsControlFactory::makeEntryControl(const SettingEntry& entry) {
+    return std::visit(
+        [&](const auto& control) -> std::unique_ptr<Node> {
+          using T = std::decay_t<decltype(control)>;
+          if constexpr (std::is_same_v<T, ToggleSetting>) {
+            if (control.onChange) {
+              return ui::toggle({
+                  .checked = control.checked,
+                  .enabled = control.enabled,
+                  .scale = m_scale,
+                  .onChange = [onChange = control.onChange, rebuild = m_ctx.requestRebuild](bool value) {
+                    onChange(value, rebuild);
+                  },
+              });
+            }
+            if (control.groupedCommit) {
+              return ui::toggle({
+                  .checked = control.checked,
+                  .enabled = control.enabled,
+                  .scale = m_scale,
+                  .onChange = [commit = control.groupedCommit, setOverrides = m_ctx.setOverrides](bool value) {
+                    setOverrides(commit(value));
+                  },
+              });
+            }
+            if (!control.valuePath.empty()) {
+              return makeValueToggle(control.checked, control.valuePath, control.onValue, control.offValue);
+            }
+            return makeToggle(control.checked, control.enabled, entry.path);
+          } else if constexpr (std::is_same_v<T, SelectSetting>) {
+            return makeSelect(control, entry.path);
+          } else if constexpr (std::is_same_v<T, SliderSetting>) {
+            return makeSlider(
+                control.value, control.minValue, control.maxValue, control.step, entry.path, control.integerValue,
+                control.linkedCommit, control.valueSuffix, control.invertSlot, control.invertEnabled
+            );
+          } else if constexpr (std::is_same_v<T, TextSetting>) {
+            if (entry.path == std::vector<std::string>{"dock", "launcher_icon"}) {
+              return makeGlyphText(control, entry.path);
+            }
+            if (control.browseMode != TextSettingBrowseMode::None) {
+              return makePathBrowse(control, entry.path);
+            }
+            return makeText(control.value, control.placeholder, entry.path, control.width, control.emptyValue);
+          } else if constexpr (std::is_same_v<T, OptionalStepperSetting>) {
+            return makeOptionalStepper(control, entry.path);
+          } else if constexpr (std::is_same_v<T, StepperSetting>) {
+            return makeStepper(control, entry.path);
+          } else if constexpr (std::is_same_v<T, SearchPickerSetting>) {
+            return nullptr;
+          } else if constexpr (std::is_same_v<T, MultiSelectSetting>) {
+            return nullptr;
+          } else if constexpr (std::is_same_v<T, ListSetting>) {
+            return nullptr;
+          } else if constexpr (std::is_same_v<T, StringMapSetting>) {
+            return nullptr;
+          } else if constexpr (std::is_same_v<T, SessionPanelActionsSetting>) {
+            return nullptr;
+          } else if constexpr (std::is_same_v<T, NotificationFiltersSetting>) {
+            return nullptr;
+          } else if constexpr (std::is_same_v<T, ButtonSetting>) {
+            if (control.glyph.empty()) {
+              return ui::button({
+                  .text = control.label,
+                  .fontSize = Style::fontSizeBody * m_scale,
+                  .variant = control.variant,
+                  .minHeight = Style::controlHeight * m_scale,
+                  .paddingV = Style::spaceSm * m_scale,
+                  .paddingH = Style::spaceMd * m_scale,
+                  .radius = Style::scaledRadiusMd(m_scale),
+                  .onClick = control.action,
+              });
+            }
+            return ui::button({
+                .text = control.label,
+                .glyph = control.glyph,
+                .fontSize = Style::fontSizeBody * m_scale,
+                .glyphSize = Style::fontSizeBody * m_scale,
+                .variant = control.variant,
+                .minHeight = Style::controlHeight * m_scale,
+                .paddingV = Style::spaceSm * m_scale,
+                .paddingH = Style::spaceMd * m_scale,
+                .radius = Style::scaledRadiusMd(m_scale),
+                .onClick = control.action,
+            });
+          } else if constexpr (std::is_same_v<T, ColorSpecPickerSetting>) {
+            return makeColorSpecPicker(control, entry.path);
+          } else if constexpr (std::is_same_v<T, GestureActionSetting>) {
+            return makeGestureActionRow(control, entry.title, entry.path);
+          }
+        },
+        entry.control
+    );
   }
 
   std::unique_ptr<Node> SettingsControlFactory::makeColorSpecPicker(

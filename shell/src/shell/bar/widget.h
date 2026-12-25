@@ -6,6 +6,7 @@
 #include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
+#include "shell/bar/bar_symbol_margin.h"
 #include "shell/bar/widget_action.h"
 #include "shell/bar/widget_gesture.h"
 #include "ui/palette.h"
@@ -51,6 +52,7 @@ public:
     m_barWidth = containerWidth;
     m_barHeight = containerHeight;
     doLayout(renderer, containerWidth, containerHeight);
+    measureSymbol(renderer);
     syncOuterFromRoot();
   }
   void update(Renderer& renderer) {
@@ -67,6 +69,11 @@ public:
     (void)event;
     return false;
   }
+
+  // The widget is a whole island: it reaches the island's ends, and the island follows its vacant().
+  [[nodiscard]] virtual bool isWholeIsland() const noexcept { return false; }
+  // It has nothing to show now but keeps its room; its island is not drawn.
+  [[nodiscard]] virtual bool vacant() const noexcept { return false; }
 
   [[nodiscard]] virtual bool noGapAroundMe() const noexcept { return false; }
   // Layout-only or non-interactive bar widgets: clicks pass through to bar dead-zone handlers.
@@ -111,6 +118,9 @@ public:
   [[nodiscard]] FontWeight labelFontWeight() const noexcept { return m_labelFontWeight; }
   void setLabelFontFamily(std::string family) noexcept { m_labelFontFamily = std::move(family); }
   [[nodiscard]] const std::string& labelFontFamily() const noexcept { return m_labelFontFamily; }
+  // This widget is one symbol: the bar lays it out by the drawn part of `symbol` (empty: of the one it shows), not by
+  // its square box (bar_symbol_margin.h).
+  void setSymbol(std::string_view symbol) noexcept { m_symbol = symbol; }
   void setConfigName(std::string name) { m_configName = std::move(name); }
   [[nodiscard]] std::string_view configName() const noexcept { return m_configName; }
   // Bar-owned gate: when false the bar never shows this widget's tooltips; widgets keep setting their content.
@@ -213,6 +223,9 @@ protected:
 private:
   float m_barWidth = 0.0F;
   float m_barHeight = 0.0F;
+  std::optional<std::string_view> m_symbol;
+  bar_symbol_margin::Drawn m_drawn;
+  float m_renderScale = 1.0F;
 
   void installGestureHandlers();
   [[nodiscard]] bool bindingRepeatsEveryScrollStep(noctalia::bar::Gesture gesture) const;
@@ -223,6 +236,7 @@ private:
   // The wrapper carries no geometry or visibility of its own; it mirrors root(), which widgets
   // size in doLayout() and hide in doUpdate() (hide_when_no_media, hide_when_off, ...).
   void syncOuterFromRoot() noexcept;
+  void measureSymbol(Renderer& renderer);
 
   // m_outer owns m_innerRoot as its only child until releaseRoot() hands it to the bar.
   std::unique_ptr<Node> m_outer;

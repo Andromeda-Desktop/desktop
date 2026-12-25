@@ -28,6 +28,7 @@ struct LinkStatus {
 struct LinkCallStatus {
   std::string deviceId;
   std::string caller;
+  std::string app; // of an app call: "Messenger"
   // The phone's name, after the app for an app call: "Messenger · OnePlus 12".
   std::string device;
   bool ringing = false;
@@ -71,4 +72,7 @@ protected:
   std::map<std::string, std::vector<std::string>> m_grants;
   std::map<std::string, std::uint32_t> m_notificationCounts;
   std::optional<LinkCallStatus> m_call;
+
+private:
+  [[nodiscard]] std::string callDevice(const std::string& deviceId, const std::string& app) const;
 };
