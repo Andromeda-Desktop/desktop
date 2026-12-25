@@ -2,6 +2,7 @@
 #include "scene/surface_shape.h"
 #include "scene/rounded_glass_coverage.h"
 
+#include "view/view.h"
 #include "server/background_effect.h"
 
 #include "scene/effect_draw.h"
@@ -38,6 +39,9 @@ extern "C" {
 namespace andromeda {
 
   namespace {
+    // The shell's tools around a fullscreen game (window-set-aside).
+    constexpr std::string_view kGameViewNamespace = "andromeda-game-view";
+
 
     // A spring overshoot above 1 would upscale the buffer and flip its whole-pixel position and size for the frames it
     // takes to settle, so the shown scale stops at the buffer's own size.
@@ -1765,6 +1769,14 @@ namespace andromeda {
     m_fade.snap(1.0);
     if (Output* out = output()) {
       out->markDirty(Dirty::LayerArrange);
+    }
+    // The tools around a game: without them, a crashed shell included, the game has its whole display back.
+    if (ruleText(m_layerSurface->namespace_) == kGameViewNamespace) {
+      for (const auto& view : m_server->views()) {
+        if (view->aside() && view->currentOutput() == output()) {
+          view->setAside(std::nullopt);
+        }
+      }
     }
     notifyDesktopStack();
     if (hadFocus) {

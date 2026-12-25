@@ -136,6 +136,7 @@ void StatsPanel::create() {
   column->addChild(ui::button({
       .text = i18n::tr("stats.open-activity"),
       .variant = ButtonVariant::Tonal,
+      .radius = Tokens::componentTileRadius * scale,
       .height = Tokens::sizeControlM * scale,
       .onClick =
           [this] {

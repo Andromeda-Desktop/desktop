@@ -1169,6 +1169,7 @@ core_sources = files(
   'src/view/view_foreign.cpp',
   'src/view/view_role.cpp',
   'src/view/view_animation.cpp',
+  'src/view/view_aside.cpp',
   'src/view/view_minimize.cpp',
   'src/view/view_attachment.cpp',
   'src/view/view_chrome.cpp',

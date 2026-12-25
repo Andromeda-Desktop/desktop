@@ -802,6 +802,9 @@ ANDROMEDA_TEST(payloadAlternativeMatchesTheDeclaredArgKind) {
     case ActionArgKind::WindowMoveBy:
       input += ":1/1";
       break;
+    case ActionArgKind::WindowAside:
+      input += ":10/20/300/200/abc";
+      break;
     case ActionArgKind::FrameLimit:
       input += ":60/abc";
       break;
@@ -872,6 +875,9 @@ ANDROMEDA_TEST(payloadAlternativeMatchesTheDeclaredArgKind) {
       break;
     case ActionArgKind::WindowMoveBy:
       CHECK(andromeda::payloadIf<andromeda::WindowMoveByArg>(bind) != nullptr);
+      break;
+    case ActionArgKind::WindowAside:
+      CHECK(andromeda::payloadIf<andromeda::WindowAsideArg>(bind) != nullptr);
       break;
     case ActionArgKind::FrameLimit:
       CHECK(andromeda::payloadIf<andromeda::FrameLimitArg>(bind) != nullptr);
@@ -954,6 +960,9 @@ ANDROMEDA_TEST(everyActionSpecRoundTripsThroughParseAction) {
       break;
     case ActionArgKind::WindowMoveBy:
       input += ":1/1";
+      break;
+    case ActionArgKind::WindowAside:
+      input += ":10/20/300/200/abc";
       break;
     case ActionArgKind::FrameLimit:
       input += ":60/abc";
@@ -1137,6 +1146,8 @@ ANDROMEDA_TEST(everyAdvertisedActionParsesWithItsDeclaredArgument) {
       return ":center/1/1";
     case ActionArgKind::WindowMoveBy:
       return ":1/1";
+    case ActionArgKind::WindowAside:
+      return ":10/20/300/200";
     case ActionArgKind::FrameLimit:
       return ":60";
     }
@@ -1195,6 +1206,8 @@ ANDROMEDA_TEST(everyAdvertisedActionParsesWithItsDeclaredArgument) {
       return "<anchor>/<x>/<y>[/<window-id>]";
     case ActionArgKind::WindowMoveBy:
       return "<delta-x>/<delta-y>[/<window-id>]";
+    case ActionArgKind::WindowAside:
+      return "<x>/<y>/<width>/<height>|off[/<window-id>]";
     case ActionArgKind::FrameLimit:
       return "<fps|off|rule>[/<window-id>]";
     }
@@ -1416,6 +1429,23 @@ ANDROMEDA_TEST(parsesFloatingSnapActions) {
   CHECK(!parseAction("window-snap:top-left", bind));
   CHECK(!parseAction("window-snap", bind));
   CHECK(!parseAction("window-unsnap:left", bind));
+}
+
+ANDROMEDA_TEST(windowSetAsideTakesABoxOrOff) {
+  Keybind bind;
+  const auto aside = [&] { return andromeda::payloadIf<andromeda::WindowAsideArg>(bind); };
+  CHECK(parseAction("window-set-aside:221/95/838/471/abc", bind));
+  CHECK(aside() != nullptr && aside()->x == 221 && aside()->y == 95 && aside()->width == 838 && aside()->height == 471);
+  CHECK(aside()->id == "abc");
+  CHECK_EQ(andromeda::formatAction(bind), std::string("window-set-aside:221/95/838/471/abc"));
+  CHECK(parseAction("window-set-aside:off", bind));
+  CHECK(aside() != nullptr && aside()->width == 0 && aside()->id.empty());
+  CHECK(parseAction("window-set-aside:off/abc", bind));
+  CHECK_EQ(andromeda::formatAction(bind), std::string("window-set-aside:off/abc"));
+  for (const char* wrong : {"window-set-aside", "window-set-aside:", "window-set-aside:off/", "window-set-aside:1/2/3",
+                            "window-set-aside:1/2/0/4", "window-set-aside:1/2/3/-4", "window-set-aside:a/b/c/d"}) {
+    CHECK(!parseAction(wrong, bind));
+  }
 }
 
 ANDROMEDA_TEST(windowFrameLimitTakesARateOffOrTheRule) {

@@ -56,49 +56,77 @@ namespace {
 } // namespace
 
 std::unique_ptr<Flex> GamePart::volumeRow(Volume& volume, const char* glyph, std::string name) {
-  auto row = ui::row({.out = &volume.row, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * m_scale});
-  row->addChild(ui::glyph({.glyph = glyph, .glyphSize = Tokens::sizeSymbolInline * m_scale, .color = colorSpecFromRole(ColorRole::Label2)}));
+  const bool card = m_look == Look::Card;
+  auto head = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * m_scale});
+  head->addChild(ui::glyph(
+      {.glyph = glyph, .glyphSize = Tokens::sizeSymbolInline * m_scale, .color = colorSpecFromRole(ColorRole::Label2)}
+  ));
   auto label = word(nullptr, name, Style::fontSizeBody * m_scale, ColorRole::Label1, FontWeight::Medium);
-  label->setMinWidth(m_width / 4.0F); // the two sliders begin at the same place
-  row->addChild(std::move(label));
-  row->addChild(ui::slider({
+  if (card) {
+    label->setMinWidth(m_width / 4.0F); // the two sliders begin at the same place
+  }
+  head->addChild(std::move(label));
+  auto slider = ui::slider({
       .out = &volume.slider,
       .minValue = 0.0,
       .maxValue = 100.0,
       .step = 1.0,
       .controlHeight = Tokens::sizeControlS * m_scale,
       .wheelAdjustEnabled = true,
-      .flexGrow = 1.0F,
+      .flexGrow = card ? 1.0F : 0.0F,
       .onValueChanged =
           [this, &volume](double value) {
             for (const std::uint32_t id : volume.streams) {
               m_hooks.audio->setProgramOutputVolume(id, static_cast<float>(value / 100.0));
             }
           },
-  }));
+  });
   if (InputArea* area = volume.slider->inputArea(); area != nullptr) {
     area->accessibleState().name = std::move(name);
   }
-  return row;
+  if (card) {
+    head->addChild(std::move(slider));
+    volume.row = head.get();
+    return head;
+  }
+  auto column = ui::column({.out = &volume.row, .align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * m_scale});
+  column->addChild(std::move(head));
+  column->addChild(std::move(slider));
+  return column;
 }
 
-std::unique_ptr<Flex> GamePart::create(float scale, float width) {
+GamePart::Parts GamePart::createParts(Look look, float scale, float width) {
+  m_look = look;
   m_scale = scale;
   m_width = width;
+  const bool card = look == Look::Card;
+  Parts parts;
   const float body = Style::fontSizeBody * scale;
   const float small = Tokens::typeFootnote.size * scale;
-  auto root = ui::column({.out = &m_root, .align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * scale});
 
-  // Its name, and what it does now.
+  parts.title = ui::column({.align = FlexAlign::Stretch});
+  parts.title->addChild(
+      card ? word(&m_title, {}, small, ColorRole::Label2, FontWeight::Medium)
+           : word(&m_title, {}, Style::fontSizeTitle * scale, ColorRole::Label1, FontWeight::SemiBold)
+  );
+
+  // What it does now. Beside the game the column is narrow, and the words stand under the number.
   auto speed = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * scale});
-  speed->addChild(word(&m_title, {}, small, ColorRole::Label2, FontWeight::Medium));
-  auto now = ui::row({.align = FlexAlign::End, .gap = Tokens::spaceP8 * scale});
-  now->addChild(word(&m_rate, {}, Style::fontSizeHeader * scale, ColorRole::Label1, FontWeight::Bold));
-  now->addChild(word(nullptr, i18n::tr("stats.game.rate"), body, ColorRole::Label2, FontWeight::Medium, 1.0F));
-  now->addChild(word(&m_low, {}, body, ColorRole::Label1, FontWeight::SemiBold));
+  auto rate = word(&m_rate, {}, (card ? Style::fontSizeHeader : Tokens::typeLarge.size) * scale, ColorRole::Label1, FontWeight::Bold);
+  auto low = word(&m_low, {}, body, ColorRole::Label1, FontWeight::SemiBold);
   m_rate->setFontFeatures("tnum");
   m_low->setFontFeatures("tnum");
-  speed->addChild(std::move(now));
+  if (card) {
+    auto now = ui::row({.align = FlexAlign::End, .gap = Tokens::spaceP8 * scale});
+    now->addChild(std::move(rate));
+    now->addChild(word(nullptr, i18n::tr("stats.game.rate"), body, ColorRole::Label2, FontWeight::Medium, 1.0F));
+    now->addChild(std::move(low));
+    speed->addChild(std::move(now));
+  } else {
+    speed->addChild(std::move(rate));
+    speed->addChild(word(nullptr, i18n::tr("stats.game.rate"), body, ColorRole::Label2, FontWeight::Medium));
+    speed->addChild(std::move(low));
+  }
 
   auto line = std::make_unique<Node>();
   line->setSize(width, Tokens::sizeControlS * scale);
@@ -120,7 +148,10 @@ std::unique_ptr<Flex> GamePart::create(float scale, float width) {
   }
   m_line = speed->addChild(std::move(line));
   speed->addChild(word(&m_holds, {}, small, ColorRole::Label2, FontWeight::Medium));
-  root->addChild(std::move(speed));
+  if (!card) {
+    m_holds->setMaxLines(2);
+  }
+  parts.speed = std::move(speed);
 
   auto limit = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale});
   auto limitHead = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
@@ -140,11 +171,12 @@ std::unique_ptr<Flex> GamePart::create(float scale, float width) {
             }
           },
   }));
-  root->addChild(std::move(limit));
+  parts.limit = std::move(limit);
 
+  parts.sound = ui::column({.out = &m_sound, .align = FlexAlign::Stretch, .gap = (card ? Tokens::spaceP12 : Tokens::spaceP16) * scale});
   if (m_hooks.audio != nullptr) {
-    root->addChild(volumeRow(m_game, "device-gamepad-2", i18n::tr("stats.game.volume")));
-    root->addChild(volumeRow(m_voice, "headphones", i18n::tr("stats.game.voice")));
+    parts.sound->addChild(volumeRow(m_game, "device-gamepad-2", i18n::tr("stats.game.volume")));
+    parts.sound->addChild(volumeRow(m_voice, "headphones", i18n::tr("stats.game.voice")));
   }
 
   // Four things to do, each a press away.
@@ -154,15 +186,21 @@ std::unique_ptr<Flex> GamePart::create(float scale, float width) {
         .out = out,
         .text = std::move(text),
         .glyph = glyph,
-        .fontSize = small,
+        .fontSize = card ? small : body,
         .glyphSize = Tokens::sizeSymbol * scale,
         .variant = ButtonVariant::Tonal,
-        .paddingH = Tokens::spaceP4 * scale,
-        .gap = Tokens::spaceP4 * scale,
-        .height = Tokens::sizeControlL * scale * 1.25F,
-        .flexGrow = 1.0F,
+        .paddingH = (card ? Tokens::spaceP4 : Tokens::spaceP12) * scale,
+        .gap = (card ? Tokens::spaceP4 : Tokens::spaceP8) * scale,
+        .radius = (card ? Tokens::componentTileRadius : Tokens::componentButtonHeightM * 0.5F) * scale,
+        .height = card ? Tokens::sizeControlL * scale * 1.25F : Tokens::componentButtonHeightM * scale,
+        .flexGrow = card ? 1.0F : 0.0F,
         .onClick = std::move(press),
-        .configure = [](Button& button) { button.setDirection(FlexDirection::Vertical); },
+        .configure =
+            [card](Button& button) {
+              if (card) {
+                button.setDirection(FlexDirection::Vertical);
+              }
+            },
     });
   };
   tools->addChild(tool(nullptr, "screenshot", i18n::tr("stats.game.screenshot"), m_hooks.screenshot));
@@ -176,7 +214,8 @@ std::unique_ptr<Flex> GamePart::create(float scale, float width) {
       }
     }));
   }
-  tools->addChild(tool(&m_close, "x", i18n::tr("stats.game.close"), [this] {
+  parts.tools = std::move(tools);
+  parts.close = tool(&m_close, "x", i18n::tr("stats.game.close"), [this] {
     const auto& game = m_hooks.games->current();
     if (!game) {
       return;
@@ -197,8 +236,21 @@ std::unique_ptr<Flex> GamePart::create(float scale, float width) {
       return;
     }
     m_hooks.closeWindow(game->id);
-  }));
-  root->addChild(std::move(tools));
+  });
+  return parts;
+}
+
+std::unique_ptr<Flex> GamePart::create(float scale, float width) {
+  Parts parts = createParts(Look::Card, scale, width);
+  auto root = ui::column({.out = &m_root, .align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * scale});
+  auto head = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * scale});
+  head->addChild(std::move(parts.title));
+  head->addChild(std::move(parts.speed));
+  root->addChild(std::move(head));
+  root->addChild(std::move(parts.limit));
+  root->addChild(std::move(parts.sound));
+  parts.tools->addChild(std::move(parts.close));
+  root->addChild(std::move(parts.tools));
   return root;
 }
 
@@ -214,6 +266,7 @@ void GamePart::reset() {
   m_closing = false;
   m_shown = false;
   m_root = nullptr;
+  m_sound = nullptr;
   m_title = m_rate = m_low = m_holds = nullptr;
   m_line = nullptr;
   m_graph = nullptr;
@@ -242,11 +295,13 @@ void GamePart::setShown(Node* node, bool shown) {
 }
 
 void GamePart::sync(const SystemStats& stats) {
-  if (m_root == nullptr) {
+  if (m_title == nullptr) {
     return;
   }
   m_shown = m_hooks.games != nullptr && m_hooks.games->current().has_value();
-  setShown(m_root, m_shown);
+  if (m_root != nullptr) {
+    setShown(m_root, m_shown);
+  }
   if (!m_shown) {
     return;
   }
@@ -319,6 +374,7 @@ void GamePart::syncSteps(double refresh, double limit) {
 
 void GamePart::syncSound() {
   if (m_hooks.audio == nullptr) {
+    setShown(m_sound, false);
     return;
   }
   const AudioState& state = m_hooks.audio->state();
@@ -344,6 +400,7 @@ void GamePart::syncSound() {
       volume->slider->setValue(std::min(level, 1.0F) * 100.0);
     }
   }
+  setShown(m_sound, !m_game.streams.empty() || !m_voice.streams.empty());
   const AudioNode* source = m_hooks.audio->defaultSource();
   setShown(m_mic, source != nullptr);
   if (source != nullptr) {

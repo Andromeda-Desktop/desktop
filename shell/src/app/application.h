@@ -73,6 +73,7 @@
 #include "shell/session/session_action_runner.h"
 #include "shell/settings/settings_window.h"
 #include "shell/session/power_overlay.h"
+#include "shell/stats/game_view.h"
 #include "shell/session/session_guard.h"
 #include "shell/switcher/window_switcher.h"
 #include "shell/tray/tray_menu.h"
@@ -581,8 +582,10 @@ private:
   shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager
   LivePanel* m_livePanel = nullptr; // the panel manager owns it
   // Closes the card of the computer's numbers and does `what` once it is off the screen.
-  void afterStatsCard(std::function<void()> what);
+  void afterStatsCard(std::function<void()> what); // or the view around the game
+  void toggleGameTools();
   std::unique_ptr<compositors::andromeda::AndromedaGames> m_games;
+  GameView m_gameView;
   Timer m_afterStatsCard; // what the card asked for, once it is gone
   StatsPanel* m_statsPanel = nullptr; // the panel manager owns it
   DesktopWidgetsController m_desktopWidgetsController;

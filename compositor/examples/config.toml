@@ -171,6 +171,7 @@ numlock_toggle = true
 "Mod+A" = { action = "shell:panel-toggle control-center", repeat = false }
 "Mod+N" = { action = "shell:panel-toggle notification-center", repeat = false }
 "Mod+B" = { action = "shell:panel-toggle live", repeat = false }
+"Mod+G" = { action = "shell:game-tools", repeat = false }
 "Mod+I" = { action = "shell:settings-open", repeat = false }
 "Ctrl+Shift+Escape" = { action = "shell:activity-open", repeat = false }
 "Alt+Tab" = "shell:window-switcher"

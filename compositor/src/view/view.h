@@ -205,6 +205,9 @@ namespace andromeda {
     [[nodiscard]] double frameLimit();
     // nullopt: the rule's again.
     void setFrameLimit(std::optional<double> framesPerSecond) { m_frameLimit = framesPerSecond; }
+    // Shows a fullscreen window smaller, in `box` on its output, without telling it; nullopt: over the whole output.
+    void setAside(const std::optional<wlr_box>& box);
+    [[nodiscard]] bool aside() const { return m_aside.has_value(); }
     // Effective optional window-rule override used by tearing diagnostics.
     [[nodiscard]] std::optional<bool> tearingRuleOverride();
     // Whether the window is a game (view/game_identity.h). The process and the desktop entry are read once per app id.
@@ -1089,6 +1092,14 @@ namespace andromeda {
 
     // What game() read for this app id.
     std::optional<double> m_frameLimit; // set for this window alone
+    void dropAside();
+    bool tickAside(double nowMsec); // true while it moves
+    void applyAside();
+    // Where a fullscreen window of this size shows now, from its own top-left corner.
+    [[nodiscard]] wlr_box asideBox(int width, int height) const;
+    wlr_box m_presentedTile{};      // the box of the last applyPresentation(), whole
+    std::optional<wlr_box> m_aside; // until it covers its output again
+    AnimatedValue m_asideProgress;  // 0 over the output, 1 in the box
     std::optional<std::string> m_gameAppId;
     bool m_launchedAsGame = false;
     bool m_desktopEntryGame = false;

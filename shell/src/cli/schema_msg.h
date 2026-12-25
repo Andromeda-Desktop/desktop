@@ -971,6 +971,11 @@ namespace noctalia::cli {
         "config-diagnostics", "Show the compositor's configuration problems (the compositor sends it)", {}, {}, {}, {},
         {}, true
     };
+    inline constexpr Command gameTools{
+        "game-tools",
+        "Show or hide the tools of the game: around it while it is fullscreen, else in the card of the computer's numbers",
+        {}, {}, {}, {}, {}, false
+    };
     inline constexpr Command powerOverlay{
         "power-overlay", "Show or hide the full-screen power choices (Ctrl+Alt+Delete, power key)", {}, {}, {}, {}, {},
         false
@@ -1427,6 +1432,7 @@ namespace noctalia::cli {
       msg::screenshotWindow,
       msg::session,
       msg::settingsClose,
+      msg::gameTools,
       msg::powerOverlay,
       msg::configDiagnostics,
       msg::settingsOpen,

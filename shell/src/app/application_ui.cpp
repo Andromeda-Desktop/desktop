@@ -206,6 +206,8 @@ bool Application::routeKeyToFocusOwner(const KeyboardEvent& event) {
   };
   if (m_powerOverlay.ownsSurface(focus)) {
     (void)m_powerOverlay.onKeyboardEvent(event);
+  } else if (m_gameView.ownsSurface(focus)) {
+    (void)m_gameView.onKeyboardEvent(event);
   } else if (m_screenshotService.ownsSurface(focus)) {
     (void)m_screenshotService.onKeyboardEvent(event);
   } else if (dialogOwns(m_colorPickerDialogPopup)) {
@@ -534,7 +536,7 @@ void Application::initInputDispatch() {
     if (m_screenshotService.onPointerEvent(event)) {
       return;
     }
-    if (m_powerOverlay.onPointerEvent(event)) {
+    if (m_powerOverlay.onPointerEvent(event) || m_gameView.onPointerEvent(event)) {
       return;
     }
     if (m_windowSwitcher.onPointerEvent(event)) {
@@ -718,9 +720,10 @@ void Application::initInputDispatch() {
 
 void Application::afterStatsCard(std::function<void()> what) {
   m_panelManager.closePanelById("stats");
+  m_gameView.hide();
   // The compositor may still fade the card out when the panel is done with it.
   constexpr std::chrono::milliseconds kLook{30};
-  constexpr int kStill = 4;
+  const int kStill = 12; // and the game grows back to its size
   m_afterStatsCard.startRepeating(kLook, [this, what = std::move(what), still = 0]() mutable {
     still = m_panelManager.isOpen() || m_panelManager.isPanelTransitionActive() ? 0 : still + 1;
     if (still < kStill) {
@@ -730,6 +733,16 @@ void Application::afterStatsCard(std::function<void()> what) {
     m_afterStatsCard.stop();
     run();
   });
+}
+
+void Application::toggleGameTools() {
+  if (m_gameView.isActive()) {
+    m_gameView.hide();
+    return;
+  }
+  if (!m_gameView.show()) {
+    m_panelManager.togglePanel("stats");
+  }
 }
 
 void Application::openActivityWindow(const std::string& rowKey, bool userInput, std::string activationToken) {
@@ -1209,7 +1222,40 @@ void Application::initPanelManagerAndPanels() {
       if (m_panelManager.isOpenPanel("stats")) {
         m_panelManager.requestUpdateOnly();
       }
+      m_gameView.onGamesChanged();
     });
+  }
+  const GamePart::Hooks gameHooks{
+      .games = m_games.get(),
+      .audio = pipewire(),
+      .screenshot =
+          [this] {
+            afterStatsCard([this] {
+              m_screenshotService.captureFullscreen(ScreenshotService::outputOptionsFromConfig(m_configService.config()));
+            });
+          },
+      .record =
+          [this] {
+            afterStatsCard([this] {
+              if (m_screenRecorder != nullptr) {
+                (void)m_screenRecorder->toggle(); // it says itself what went wrong
+              }
+            });
+          },
+      .recording = [this] { return m_screenRecorder != nullptr && m_screenRecorder->active(); },
+      .closeWindow =
+          [this](const std::string& id) {
+            m_panelManager.closePanelById("stats");
+              m_gameView.hide();
+            (void)m_compositorPlatform.commandWindow(id, CompositorPlatform::WindowCommand::Close);
+          },
+  };
+  if (m_games != nullptr) {
+    m_gameView.initialize(
+        {.wayland = &m_wayland, .renderContext = &m_renderContext, .config = &m_configService, .platform = &m_compositorPlatform,
+         .monitor = m_systemMonitor.get()},
+        gameHooks
+    );
   }
   auto statsPanel = std::make_unique<StatsPanel>(
       m_systemMonitor.get(),
@@ -1239,30 +1285,7 @@ void Application::initPanelManagerAndPanels() {
           },
           .openActivity = [this] { openActivityWindow({}, true); },
       },
-      GamePart::Hooks{
-          .games = m_games.get(),
-          .audio = pipewire(),
-          .screenshot =
-              [this] {
-                afterStatsCard([this] {
-                  m_screenshotService.captureFullscreen(ScreenshotService::outputOptionsFromConfig(m_configService.config()));
-                });
-              },
-          .record =
-              [this] {
-                afterStatsCard([this] {
-                  if (m_screenRecorder != nullptr) {
-                    (void)m_screenRecorder->toggle(); // it says itself what went wrong
-                  }
-                });
-              },
-          .recording = [this] { return m_screenRecorder != nullptr && m_screenRecorder->active(); },
-          .closeWindow =
-              [this](const std::string& id) {
-                m_panelManager.closePanelById("stats");
-                (void)m_compositorPlatform.commandWindow(id, CompositorPlatform::WindowCommand::Close);
-              },
-      }
+      gameHooks
   );
   m_statsPanel = statsPanel.get();
   m_panelManager.registerPanel("stats", std::move(statsPanel));
