@@ -462,7 +462,7 @@ struct wlr_scene_buffer {
     uint32_t single_pixel_buffer_color[4];
     // The client was asked for buffers a plane takes after a rejected test, and keeps them while its window composites.
     bool plane_feedback;
-    // Monotonic ms of the last two commits that changed at least a quarter of the buffer, newest first; 0 = none.
+    // Monotonic ms of the last two commits that changed at least 1/16 of the buffer, newest first; 0 = none.
     int64_t motion_ms[2];
   } WLR_PRIVATE;
 

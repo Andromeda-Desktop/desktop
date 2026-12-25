@@ -3751,8 +3751,13 @@ struct wlr_scene_buffer* wlr_scene_buffer_create(struct wlr_scene_tree* parent, 
   return scene_buffer;
 }
 
-static bool damages_quarter(const struct wlr_buffer* buffer, const pixman_region32_t* damage) {
-  return damage == NULL || (uint64_t)region_area(damage) * 4 >= (uint64_t)buffer->width * buffer->height;
+// A commit that changes this share of its buffer counts toward a plane: scrolling text changes about a fifth of a
+// window, and a caret, a spinner or a typed line far less.
+#define PLANE_CHANGE_SHARE 16
+
+static bool damages_much(const struct wlr_buffer* buffer, const pixman_region32_t* damage) {
+  return damage == NULL
+      || (uint64_t)region_area(damage) * PLANE_CHANGE_SHARE >= (uint64_t)buffer->width * buffer->height;
 }
 
 void wlr_scene_buffer_set_buffer_with_options(
@@ -3823,7 +3828,7 @@ void wlr_scene_buffer_set_buffer_with_options(
     }
   }
 
-  if (buffer != NULL && damages_quarter(buffer, options->damage)) {
+  if (buffer != NULL && damages_much(buffer, options->damage)) {
     scene_buffer->motion_ms[1] = scene_buffer->motion_ms[0];
     scene_buffer->motion_ms[0] = get_current_time_msec();
   }
