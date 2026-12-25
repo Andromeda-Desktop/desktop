@@ -27,23 +27,7 @@
     }
   },
   "bar": {
-    "annotate": {
-      "color-black": "검정",
-      "color-blue": "파랑",
-      "color-green": "초록",
-      "color-orange": "주황",
-      "color-purple": "보라",
-      "color-red": "빨강",
-      "color-white": "하양",
-      "color-yellow": "노랑",
-      "size-large": "큼",
-      "size-medium": "중간",
-      "size-small": "작음",
-      "tool-text": "텍스트 (t)",
-      "undo": "되돌리기 (Ctrl+Z)"
-    },
     "screenshot": {
-      "annotate-export-failed": "주석이 추가된 이미지를 생성하지 못했습니다",
       "choose-display": "디스플레이 선택",
       "confirm-region": "{copy}로 복사 · {save}로 저장 · Enter 또는 Space 기본값 · {cancel}로 취소 · 드래그로 재선택",
       "fullscreen": "전체 화면",

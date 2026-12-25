@@ -60,7 +60,7 @@ namespace noctalia::cli {
   inline constexpr std::array<std::string_view, 2> kMsgWorkspaceSwitchDirectionChoices{"next", "prev"};
 
   inline constexpr std::array kMsgAnnotatePositionals{
-      Positional{"path", "Image file to annotate instead of the live screen", {}, false, false, true},
+      Positional{"path", "Image file to open instead of the screen", {}, false, false, true},
   };
   inline constexpr std::array kMsgBarHideSetPositionals{
       Positional{"mode", {}, kMsgBarHideSetModeChoices, true, false, false},
@@ -361,12 +361,6 @@ namespace noctalia::cli {
           false,
           false
       },
-      Flag{"--close-on-copy", {}, {}, "Set close_on_copy = true for this call", {}, {}, false, false},
-      Flag{"--no-close-on-copy", {}, {}, "Set close_on_copy = false for this call", {}, {}, false, false},
-      Flag{"--close-on-save", {}, {}, "Set close_on_save = true for this call", {}, {}, false, false},
-      Flag{"--no-close-on-save", {}, {}, "Set close_on_save = false for this call", {}, {}, false, false},
-      Flag{"--copy-on-close", {}, {}, "Set copy_on_close = true for this call", {}, {}, false, false},
-      Flag{"--no-copy-on-close", {}, {}, "Set copy_on_close = false for this call", {}, {}, false, false},
       Flag{"--append-mode-suffix", {}, {}, "Set append_mode_suffix = true for this call", {}, {}, false, false},
       Flag{"--no-append-mode-suffix", {}, {}, "Set append_mode_suffix = false for this call", {}, {}, false, false},
       Flag{"--pipe-command", {}, "<command>", "Set pipe_command for this call", {}, {}, false, false},
@@ -410,8 +404,7 @@ namespace noctalia::cli {
     };
     inline constexpr Command annotate{
         "annotate",
-        "Draw on the screen over running apps, or annotate an image file; press Z or the Freeze button to capture the "
-        "background",
+        "Open an image file in the mark-up window, or the screen as it is now",
         {},
         {},
         kMsgScreenshotFlags,
@@ -823,7 +816,7 @@ namespace noctalia::cli {
     };
     inline constexpr Command screenshotAnnotate{
         "screenshot-annotate",
-        "Freeze the screen and annotate it, then copy or save",
+        "Take a picture of the screen and open it in the mark-up window",
         {},
         {},
         kMsgScreenshotFlags,

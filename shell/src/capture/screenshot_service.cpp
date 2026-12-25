@@ -5,11 +5,11 @@
 #include "cli/parse.h"
 #include "cli/schema.h"
 #include "cli/schema_msg.h"
+#include "clipboard/clipboard_service.h"
 #include "compositors/compositor_platform.h"
-#include "config/color_spec.h"
+#include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
-#include "hooks/legacy_env.h"
 #include "config/schema/ranges.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
@@ -19,6 +19,7 @@
 #include "core/log.h"
 #include "core/process/process.h"
 #include "dbus/file_manager1.h"
+#include "hooks/legacy_env.h"
 #include "i18n/i18n.h"
 #include "ipc/ipc_service.h"
 #include "net/url_open.h"
@@ -33,10 +34,6 @@
 #include "time/time_format.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
-
-#include <glib.h>
-#include "clipboard/clipboard_service.h"
-#include "compositors/shell_wayland_connection.h"
 #include "wayland/wayland_seat.h"
 
 #include <algorithm>
@@ -44,13 +41,12 @@
 #include <cerrno>
 #include <charconv>
 #include <chrono>
-#include <cmath>
 #include <cstdlib>
 #include <expected>
 #include <fcntl.h>
 #include <filesystem>
 #include <format>
-#include <nlohmann/json.hpp>
+#include <glib.h>
 #include <sstream>
 #include <unistd.h>
 #include <utility>
@@ -69,18 +65,6 @@ namespace {
   constexpr const char* kScreenshotPathEnv = "ANDROMEDA_SCREENSHOT_PATH";
   constexpr const char* kStateOwner = "screenshot";
   constexpr const char* kLastRegionKey = "last_region";
-  constexpr const char* kAnnotateStateOwner = "annotate";
-  constexpr const char* kBackdropStateKey = "backdrop";
-
-  [[nodiscard]] std::optional<double> parseDouble(std::string_view text) {
-    double value = 0.0;
-    const auto* end = text.data() + text.size();
-    const auto result = std::from_chars(text.data(), end, value);
-    if (result.ec != std::errc{} || result.ptr != end || !std::isfinite(value)) {
-      return std::nullopt;
-    }
-    return value;
-  }
 
   [[nodiscard]] std::string_view screenshotExtension(ScreenshotFormat format) {
     switch (format) {
@@ -120,35 +104,6 @@ namespace {
       return std::nullopt;
     }
     return value;
-  }
-
-  [[nodiscard]] std::optional<capture::AnnotationColor> parseAnnotationColor(std::string_view text) {
-    std::array<float, 4> channels{};
-    std::size_t index = 0;
-    std::size_t start = 0;
-    while (index < channels.size()) {
-      const std::size_t comma = text.find(',', start);
-      const std::string_view field = text.substr(start, comma == std::string_view::npos ? comma : comma - start);
-      const auto parsed = parseDouble(field);
-      if (!parsed.has_value()) {
-        return std::nullopt;
-      }
-      channels[index] = std::clamp(static_cast<float>(*parsed), 0.0F, 1.0F);
-      ++index;
-      if (comma == std::string_view::npos) {
-        break;
-      }
-      start = comma + 1;
-    }
-    if (index != channels.size()) {
-      return std::nullopt;
-    }
-    return capture::AnnotationColor{
-        .r = channels[0],
-        .g = channels[1],
-        .b = channels[2],
-        .a = channels[3],
-    };
   }
 
   [[nodiscard]] std::string encodeRegion(const LogicalRect& region) {
@@ -218,8 +173,7 @@ namespace {
     return options.saveToFile || pipes(options);
   }
 
-  // Decoded file pixels stand in for a capture: straight RGBA, no cursor variant.
-  [[nodiscard]] std::expected<capture::ScreenshotImage, std::string> loadImageForAnnotation(const std::string& path) {
+  [[nodiscard]] std::expected<ScreencopyImage, std::string> loadImageForMarkUp(const std::string& path) {
     auto loaded = loadImageFile(path);
     if (!loaded) {
       return std::unexpected(loaded.error());
@@ -227,10 +181,7 @@ namespace {
     if (loaded->width <= 0 || loaded->height <= 0) {
       return std::unexpected("image has no pixels");
     }
-    return capture::ScreenshotImage{
-        .image = ScreencopyImage{.width = loaded->width, .height = loaded->height, .rgba = std::move(loaded->rgba)},
-        .cursorStatus = capture::CursorToggleStatus::NotCaptured,
-    };
+    return ScreencopyImage{.width = loaded->width, .height = loaded->height, .rgba = std::move(loaded->rgba)};
   }
 
   [[nodiscard]] const WaylandOutput* findOutput(const ShellWaylandConnection& wayland, wl_output* output) {
@@ -384,9 +335,6 @@ namespace {
           "--skip-annotate-on-copy-save", "--no-skip-annotate-on-copy-save",
           &ScreenshotService::OutputOptions::skipAnnotateOnCopySave
       },
-      ScreenshotBoolFlag{"--close-on-copy", "--no-close-on-copy", &ScreenshotService::OutputOptions::closeOnCopy},
-      ScreenshotBoolFlag{"--close-on-save", "--no-close-on-save", &ScreenshotService::OutputOptions::closeOnSave},
-      ScreenshotBoolFlag{"--copy-on-close", "--no-copy-on-close", &ScreenshotService::OutputOptions::copyOnClose},
       ScreenshotBoolFlag{
           "--append-mode-suffix", "--no-append-mode-suffix", &ScreenshotService::OutputOptions::appendModeSuffix
       },
@@ -490,7 +438,10 @@ ScreenshotService::ScreenshotService(
   });
 }
 
-void ScreenshotService::setSessionBus(SessionBus* bus) { m_fileManager = std::make_unique<FileManager1>(bus); }
+void ScreenshotService::setSessionBus(SessionBus* bus) {
+  m_fileManager = std::make_unique<FileManager1>(bus);
+  m_markup = bus == nullptr ? nullptr : std::make_unique<capture::MarkupClient>(*bus);
+}
 
 ScreenshotService::~ScreenshotService() = default;
 
@@ -522,10 +473,6 @@ std::optional<LogicalRect> ScreenshotService::loadRememberedRegion() const {
 
 bool ScreenshotService::available() const noexcept { return m_wayland.hasScreencopy() && m_wayland.shm() != nullptr; }
 
-bool ScreenshotService::annotating() const noexcept {
-  return m_annotationOverlay != nullptr && m_annotationOverlay->isActive();
-}
-
 bool ScreenshotService::regionOverlayActive() const noexcept {
   return m_regionOverlay != nullptr && m_regionOverlay->isActive();
 }
@@ -552,9 +499,6 @@ void ScreenshotService::onOutputChange() {
       }
     }
   }
-  if (m_annotationOverlay != nullptr) {
-    m_annotationOverlay->onOutputChange();
-  }
 }
 
 void ScreenshotService::onSessionLocked() {
@@ -565,9 +509,6 @@ void ScreenshotService::onSessionLocked() {
 }
 
 bool ScreenshotService::onPointerEvent(const PointerEvent& event) {
-  if (annotating()) {
-    return m_annotationOverlay->onPointerEvent(event);
-  }
   if (!regionOverlayActive()) {
     return false;
   }
@@ -575,15 +516,10 @@ bool ScreenshotService::onPointerEvent(const PointerEvent& event) {
 }
 
 bool ScreenshotService::ownsSurface(const wl_surface* surface) const noexcept {
-  return (annotating() && m_annotationOverlay->ownsSurface(surface))
-      || (regionOverlayActive() && m_regionOverlay->ownsSurface(surface));
+  return regionOverlayActive() && m_regionOverlay->ownsSurface(surface);
 }
 
 bool ScreenshotService::onKeyboardEvent(const KeyboardEvent& event) {
-  if (annotating() && m_annotationOverlay->onKeyboardEvent(event)) {
-    return true;
-  }
-
   if (!event.pressed) {
     return false;
   }
@@ -607,9 +543,7 @@ void ScreenshotService::onModifiersChanged() {
   }
 }
 
-bool ScreenshotService::overlayBusy() const noexcept {
-  return regionOverlayActive() || annotating() || unpickedSession().has_value();
-}
+bool ScreenshotService::overlayBusy() const noexcept { return regionOverlayActive() || unpickedSession().has_value(); }
 
 ScreenshotService::OutputOptions ScreenshotService::outputOptionsFromConfig(const Config& config) {
   const auto& screenshot = config.shell.screenshot;
@@ -639,9 +573,6 @@ void ScreenshotService::registerIpc(IpcService& ipc, const ConfigService& config
     if (!available()) {
       return "error: screen capture is not available on this compositor\n";
     }
-    if (annotating()) {
-      return "error: a screenshot overlay is already active\n";
-    }
     auto* renderContext = PanelManager::instance().renderContext();
     if (renderContext == nullptr) {
       return "error: render context unavailable\n";
@@ -661,9 +592,6 @@ void ScreenshotService::registerIpc(IpcService& ipc, const ConfigService& config
         }
         if (!available()) {
           return "error: screen capture is not available on this compositor\n";
-        }
-        if (annotating()) {
-          return "error: a screenshot overlay is already active\n";
         }
         const std::string& token = request->target;
         const auto& options = request->options;
@@ -710,17 +638,9 @@ void ScreenshotService::registerIpc(IpcService& ipc, const ConfigService& config
         if (!request) {
           return request.error();
         }
-        if (!available()) {
-          return "error: screen capture is not available on this compositor\n";
+        if (const auto started = markUpScreen(std::move(request->options)); !started) {
+          return "error: " + started.error() + "\n";
         }
-        if (overlayBusy()) {
-          return "error: a screenshot overlay is already active\n";
-        }
-        auto* renderContext = PanelManager::instance().renderContext();
-        if (renderContext == nullptr) {
-          return "error: render context unavailable\n";
-        }
-        beginAnnotation(*renderContext, request->options, true);
         return "ok\n";
       }
   );
@@ -750,8 +670,7 @@ void ScreenshotService::registerIpc(IpcService& ipc, const ConfigService& config
     return "ok\n";
   });
 
-  // The live annotator draws over running apps, so it opens without screencopy;
-  // only its Freeze action needs capture support. With a path it edits that image instead.
+  // With a path it opens that picture, without one the screen as it is now.
   ipc.bind(noctalia::cli::msg::annotate, [this, &ipc, &configService](const std::string& args) -> std::string {
     auto request = parseScreenshotIpcRequest(
         noctalia::cli::msg::annotate, args, outputOptionsFromConfig(configService.config()), callerCwdOf(ipc)
@@ -759,21 +678,13 @@ void ScreenshotService::registerIpc(IpcService& ipc, const ConfigService& config
     if (!request) {
       return request.error();
     }
-    if (overlayBusy()) {
-      return "error: a screenshot overlay is already active\n";
-    }
-    auto* renderContext = PanelManager::instance().renderContext();
-    if (renderContext == nullptr) {
-      return "error: render context unavailable\n";
-    }
-    const auto& options = request->options;
     const std::string& path = request->target;
     if (path.empty()) {
-      beginAnnotation(*renderContext, options, false);
-      return "ok\n";
+      const auto started = markUpScreen(std::move(request->options));
+      return started ? "ok\n" : "error: " + started.error() + "\n";
     }
     const std::string resolved = FileUtils::resolvePath(path, callerCwdOf(ipc)).string();
-    if (const auto started = beginImageFileAnnotation(*renderContext, resolved, options); !started) {
+    if (const auto started = markUpFile(resolved, request->options); !started) {
       return "error: " + started.error() + " (" + resolved + ")\n";
     }
     return "ok\n";
@@ -880,10 +791,6 @@ void ScreenshotService::captureFullscreen(const OutputOptions& options, wl_outpu
     notifyError("No screenshot output enabled");
     return;
   }
-  if (annotating()) {
-    notifyError("An annotation overlay is already active");
-    return;
-  }
   if (output == nullptr) {
     output = preferredCaptureOutput();
   }
@@ -928,10 +835,6 @@ void ScreenshotService::beginRegionCapture(RenderContext& renderContext, const O
     notifyError("No screenshot output enabled");
     return;
   }
-  if (annotating()) {
-    notifyError("An annotation overlay is already active");
-    return;
-  }
   if (m_regionPick) {
     m_regionPick = {};
     m_regionOverlay->cancel();
@@ -950,10 +853,6 @@ void ScreenshotService::beginFullscreenCapture(RenderContext& renderContext, con
     notifyError("No screenshot output enabled");
     return;
   }
-  if (annotating()) {
-    notifyError("An annotation overlay is already active");
-    return;
-  }
   if (m_regionPick) {
     m_regionPick = {};
     m_regionOverlay->cancel();
@@ -965,10 +864,6 @@ void ScreenshotService::beginFullscreenCapture(RenderContext& renderContext, con
 void ScreenshotService::pickRegion(
     RenderContext& renderContext, std::function<void(std::optional<LogicalRect>)> onPicked
 ) {
-  if (annotating()) {
-    onPicked(std::nullopt);
-    return;
-  }
   if (const auto session = unpickedSession()) {
     m_capture.cancelled(*session);
   }
@@ -1134,17 +1029,14 @@ void ScreenshotService::encode(
   const bool handedOn = options.copyToClipboard || pipes(options);
   BlockingPool::instance().run<capture::EncodedPicture>(
       m_alive,
-      [image = std::move(image), backdrop = options.backdrop, format = options.format, quality = options.quality,
-       saveFile, handedOn, path]() mutable {
+      [image = std::move(image), format = options.format, quality = options.quality, saveFile, handedOn,
+       path]() mutable {
         capture::EncodedPicture result;
         const auto failed = [&result](const std::string& error) {
           kLog.warn("screenshot encode failed: {}", error);
           result.error = error.empty() ? "Failed to encode screenshot" : error;
           return result;
         };
-        if (backdrop.has_value()) {
-          image = capture::applyScreenshotBackdrop(image, *backdrop);
-        }
         std::string error;
         std::vector<std::uint8_t> png;
         if (handedOn || (saveFile && format == ScreenshotFormat::Png)) {
@@ -1204,12 +1096,7 @@ ScreenshotService::filePath(const capture::CaptureJob& job, const capture_sessio
   return makeScreenshotPath(options, label);
 }
 
-void ScreenshotService::shutter(const capture_session::Target& target) {
-  // Holding the screens for the mark-up editor takes no picture yet.
-  if (!std::holds_alternative<capture_session::EachScreenTarget>(target)) {
-    playCaptureSound();
-  }
-}
+void ScreenshotService::shutter(const capture_session::Target& /*target*/) { playCaptureSound(); }
 
 void ScreenshotService::pipe(const capture::CaptureJob& job, std::shared_ptr<const std::vector<std::uint8_t>> png) {
   const OutputOptions& options = job.settings->options;
@@ -1241,332 +1128,102 @@ void ScreenshotService::failed(
   notifyError(message.empty() ? "Screenshot failed" : message);
 }
 
+// The mark-up window has the picture until its user is done; what comes back is delivered as a job of its own.
 void ScreenshotService::edit(std::vector<capture::Picture> pictures, capture::CaptureJob job) {
-  if (pictures.front().output.empty()) {
-    beginImageAnnotation(std::move(pictures.front().image), optionsOf(job), std::move(job.path));
-    return;
+  OutputOptions options = optionsOf(job);
+  options.annotate = true;
+  if (!hasAnyOutput(options)) {
+    options.copyToClipboard = true; // Done has to do something with the picture.
   }
-
-  // The frozen annotator: each screen's picture lies on its screen.
-  std::vector<capture::FrozenScreenshot> frozen;
-  for (capture::Picture& picture : pictures) {
-    const auto output = std::ranges::find(m_wayland.outputs(), picture.output, &WaylandOutput::connectorName);
-    if (output != m_wayland.outputs().end()) {
-      frozen.push_back({.output = output->output, .image = std::move(picture.image)});
-    }
-  }
-  ensureAnnotationOverlay();
-  if (m_annotationOverlay == nullptr) {
-    notifyError("Render context unavailable");
-    return;
-  }
-  if (frozen.empty()) {
-    notifyError("Failed to freeze the screen");
-    if (m_annotationOverlay->isActive()) {
-      m_annotationOverlay->resumeAfterCapture();
-    }
-    return;
-  }
-  m_annotationOverlay->setFrozenScreenshots(std::move(frozen));
-  if (m_annotationOverlay->isActive()) {
-    m_annotationOverlay->resumeAfterCapture();
-  } else {
-    ++m_annotationSession;
-    m_annotationOverlay->begin();
-  }
+  markUp(std::move(pictures.front().image.image), {}, options, std::move(job.path), std::move(job.done));
 }
 
-capture::AnnotationToolState ScreenshotService::loadAnnotationToolState() const {
-  capture::AnnotationToolState state = capture::defaultAnnotationToolState();
-  if (const auto tool = m_configService.stateString(kAnnotateStateOwner, "tool"); tool.has_value()) {
-    if (const auto parsed = capture::annotationToolFromName(*tool); parsed.has_value()) {
-      state.tool = *parsed;
-    }
-  }
-  if (const auto fill = m_configService.stateString(kAnnotateStateOwner, "fill"); fill.has_value()) {
-    if (const auto parsed = capture::annotationFillModeFromName(*fill); parsed.has_value()) {
-      state.fill = *parsed;
-    }
-  }
-  if (const auto encoded = m_configService.stateString(kAnnotateStateOwner, "toolbar_positions"); encoded.has_value()) {
-    const nlohmann::json positions = nlohmann::json::parse(*encoded, nullptr, false);
-    bool invalid = !positions.is_object();
-    if (positions.is_object()) {
-      for (const auto& [outputName, position] : positions.items()) {
-        if (outputName.empty() || !position.is_object()) {
-          invalid = true;
-          continue;
-        }
-        const auto x = position.find("x");
-        const auto y = position.find("y");
-        if (x == position.end() || y == position.end() || !x->is_number() || !y->is_number()) {
-          invalid = true;
-          continue;
-        }
-        const double parsedX = x->get<double>();
-        const double parsedY = y->get<double>();
-        if (!std::isfinite(parsedX) || !std::isfinite(parsedY)) {
-          invalid = true;
-          continue;
-        }
-        state.toolbarPositions.insert_or_assign(outputName, capture::AnnotationPoint{.x = parsedX, .y = parsedY});
-      }
-    }
-    if (invalid) {
-      kLog.warn("invalid annotation toolbar position state");
-    }
-  }
-  for (std::size_t i = 0; i < capture::kAnnotationToolCount; ++i) {
-    const std::string name(capture::annotationToolName(static_cast<capture::AnnotationTool>(i)));
-    if (const auto width = m_configService.stateString(kAnnotateStateOwner, std::format("width_{}", name));
-        width.has_value()) {
-      if (const auto parsed = parseDouble(*width); parsed.has_value()) {
-        state.width[i] = *parsed;
-      }
-    }
-    if (const auto color = m_configService.stateString(kAnnotateStateOwner, std::format("color_{}", name));
-        color.has_value()) {
-      if (const auto parsed = parseAnnotationColor(*color); parsed.has_value()) {
-        state.color[i] = *parsed;
-      }
-    }
-  }
-  return state;
-}
-
-void ScreenshotService::persistAnnotationToolState(std::string_view key, std::string_view value) {
-  (void)m_configService.setStateString(kAnnotateStateOwner, key, value);
-}
-
-void ScreenshotService::ensureAnnotationOverlay() {
-  if (m_renderContext == nullptr) {
-    m_renderContext = PanelManager::instance().renderContext();
-  }
-  if (m_renderContext == nullptr) {
-    return;
-  }
-  if (m_annotationOverlay == nullptr) {
-    m_annotationOverlay = std::make_unique<capture::AnnotationOverlay>();
-  }
-  m_annotationOverlay->initialize(m_wayland, m_renderContext);
-  m_annotationOverlay->setStateSetter([this](std::string_view key, std::string_view value) {
-    persistAnnotationToolState(key, value);
-  });
-  m_annotationOverlay->setFailureCallback([this](const std::string& message) {
-    m_pendingDelivery.reset();
-    notifyError(message);
-  });
-  m_annotationOverlay->setClosedCallback([this] { m_pendingDelivery.reset(); });
-  m_annotationOverlay->setBackdropChangedCallback([this](const capture::ScreenshotBackdropSettings& backdrop) {
-    persistScreenshotBackdrop(backdrop);
-  });
-  m_annotationOverlay->setFeedbackCallback([this](const std::string& message) { notifyError(message); });
-  m_annotationOverlay->setFreezeCallback([this] {
-    if (!annotating()) {
-      return;
-    }
-    if (!available()) {
-      notifyError("Screen capture is not available on this compositor");
-      return;
-    }
-    // The surfaces go before the screens are held, so the still has no ink of the live annotator.
-    m_annotationOverlay->hideForCapture();
-    OutputOptions options = m_annotationOptions;
-    options.annotate = true;
-    print(
-        capture_session::Target{capture_session::EachScreenTarget{}}, options,
-        [this, session = m_annotationSession](bool /*delivered*/) {
-          if (session == m_annotationSession && annotating()) {
-            m_annotationOverlay->resumeAfterCapture();
-          }
-        }
-    );
-  });
-  m_annotationOverlay->setCaptureRegionCallback([this] {
-    if (!annotating()) {
-      return;
-    }
-    if (!available()) {
-      notifyError("Screen capture is not available on this compositor");
-      return;
-    }
-    OutputOptions options = m_pendingDelivery.has_value() ? m_pendingDelivery->options : m_annotationOptions;
-    options.annotate = true;
-    if (m_annotationOverlay->mode() != capture::AnnotationMode::Live) {
-      options.showCursor = m_annotationOverlay->cursorVisible();
-    }
-    m_annotationOverlay->cancel();
-    beginRegionCapture(*m_renderContext, options);
-  });
-  m_annotationOverlay->setExportCallback([this](ScreencopyImage image, capture::AnnotationExport action) {
-    if (action == capture::AnnotationExport::Done) {
-      if (!m_pendingDelivery.has_value()) {
-        return;
-      }
-      OutputOptions options = m_pendingDelivery->options;
-      options.annotate = false;
-      applyEditorBackdrop(options);
-      const auto destPath = m_pendingDelivery->destPath;
-      m_pendingDelivery.reset();
-      deliver(std::move(image), options, destPath);
-      return;
-    }
-
-    OutputOptions options = m_pendingDelivery.has_value() ? m_pendingDelivery->options : m_annotationOptions;
-    options.copyToClipboard = action == capture::AnnotationExport::Copy;
-    options.saveToFile = action == capture::AnnotationExport::Save;
-    options.pipeToCommand = false;
-    options.annotate = false;
-    applyEditorBackdrop(options);
-    const std::optional<std::filesystem::path> destPath =
-        options.saveToFile ? std::optional(makeScreenshotPath(options, "annotated")) : std::nullopt;
-    const bool closeOnDelivery = (action == capture::AnnotationExport::Copy && options.closeOnCopy)
-                                 || (action == capture::AnnotationExport::Save && options.closeOnSave);
-    deliver(
-        std::move(image), options, destPath, [this, closeOnDelivery, session = m_annotationSession](bool delivered) {
-          // The encode ends later: a newer editor session must stay open.
-          if (delivered && closeOnDelivery && session == m_annotationSession && m_annotationOverlay != nullptr) {
-            m_annotationOverlay->cancel();
-          }
-        }
-    );
-  });
-}
-
-void ScreenshotService::beginAnnotation(RenderContext& renderContext, const OutputOptions& options, bool freezeFirst) {
-  m_renderContext = &renderContext;
-  m_annotationOptions = options;
-  m_pendingDelivery.reset();
-
-  ensureAnnotationOverlay();
-  if (m_annotationOverlay == nullptr) {
-    notifyError("Render context unavailable");
-    return;
-  }
-  m_annotationOverlay->setToolState(loadAnnotationToolState());
-  m_annotationOverlay->setCursorVisible(options.showCursor);
-  m_annotationOverlay->setCopyOnClose(options.copyOnClose);
-
-  if (freezeFirst) {
-    OutputOptions frozen = options;
-    frozen.annotate = true;
-    DeferredCall::callLaterIfAlive(m_alive, [this, frozen] {
-      print(capture_session::Target{capture_session::EachScreenTarget{}}, frozen);
-    });
-    return;
-  }
-
-  m_annotationOverlay->setFrozenScreenshots({});
-  ++m_annotationSession;
-  m_annotationOverlay->begin();
-}
-
-std::expected<void, std::string> ScreenshotService::beginImageFileAnnotation(
-    RenderContext& renderContext, const std::string& path, const OutputOptions& options
+void ScreenshotService::markUp(
+    ScreencopyImage image, std::string title, const OutputOptions& options,
+    std::optional<std::filesystem::path> destPath, std::function<void(bool delivered)> done
 ) {
-  if (preferredCaptureOutput() == nullptr) {
-    return std::unexpected("no usable output for the annotation editor");
+  if (m_markup == nullptr) {
+    unmarked(std::move(image), options, std::move(destPath), done);
+    return;
   }
-  auto image = loadImageForAnnotation(path);
-  if (!image) {
-    return std::unexpected(image.error());
+  m_markup->edit(
+      {.image = std::move(image), .title = std::move(title), .folder = outputDirectory(options)},
+      [this, options, destPath = std::move(destPath),
+       done = std::move(done)](std::expected<capture::MarkupClient::Edited, capture::MarkupClient::Failed> edited) {
+        if (!edited) {
+          unmarked(std::move(edited.error().image), options, destPath, done);
+          return;
+        }
+        switch (edited->how) {
+        case markup_wire::How::Cancelled:
+          if (done) {
+            done(false);
+          }
+          return;
+        case markup_wire::How::Copy: {
+          OutputOptions copy = options;
+          copy.copyToClipboard = true;
+          copy.saveToFile = false;
+          copy.pipeToCommand = false;
+          deliver(std::move(edited->image), copy, std::nullopt, done);
+          return;
+        }
+        case markup_wire::How::Done:
+          deliver(std::move(edited->image), options, destPath, done);
+          return;
+        }
+      }
+  );
+}
+
+void ScreenshotService::unmarked(
+    ScreencopyImage image, const OutputOptions& options, std::optional<std::filesystem::path> destPath,
+    std::function<void(bool delivered)> done
+) {
+  // A picture from disk is still there; a screenshot is delivered as it was taken.
+  const bool lost = options.annotate;
+  m_notifications.addInternal(
+      kShellNotificationAppName, i18n::tr("bar.screenshot.markup-failed"),
+      lost ? i18n::tr("bar.screenshot.markup-failed-body") : std::string{}, Urgency::Critical
+  );
+  if (lost) {
+    deliver(std::move(image), options, std::move(destPath), std::move(done));
+  } else if (done) {
+    done(false);
   }
+}
 
-  m_renderContext = &renderContext;
-
-  // Done writes a new screenshot file rather than overwriting the source image.
-  const std::optional<std::filesystem::path> destPath =
-      needsScreenshotPath(options) ? std::optional(makeScreenshotPath(options, "annotated")) : std::nullopt;
-  beginImageAnnotation(std::move(*image), options, destPath);
+std::expected<void, std::string> ScreenshotService::markUpScreen(OutputOptions options) {
+  if (!available()) {
+    return std::unexpected("screen capture is not available on this compositor");
+  }
+  if (overlayBusy()) {
+    return std::unexpected("a screenshot overlay is already active");
+  }
+  wl_output* output = preferredCaptureOutput();
+  const WaylandOutput* screen = output == nullptr ? nullptr : findOutput(m_wayland, output);
+  if (screen == nullptr) {
+    return std::unexpected("no outputs available");
+  }
+  options.annotate = true;
+  print(capture_session::Target{capture_session::ScreenTarget{screen->connectorName}}, options);
   return {};
 }
 
-void ScreenshotService::beginImageAnnotation(
-    capture::ScreenshotImage image, const OutputOptions& options, std::optional<std::filesystem::path> destPath
-) {
-  m_annotationOptions = options;
-  ensureAnnotationOverlay();
-  if (m_annotationOverlay == nullptr) {
-    kLog.warn("annotate requested but no render context is available; delivering unannotated");
-    deliver(std::move(image.image), options, std::move(destPath));
-    return;
+std::expected<void, std::string> ScreenshotService::markUpFile(const std::string& path, OutputOptions options) {
+  auto image = loadImageForMarkUp(path);
+  if (!image) {
+    return std::unexpected(image.error());
   }
-  m_pendingDelivery = PendingDelivery{.options = options, .destPath = std::move(destPath)};
-  m_annotationOverlay->setToolState(loadAnnotationToolState());
-  m_annotationOverlay->setCursorVisible(options.showCursor);
-  m_annotationOverlay->setCopyOnClose(options.copyOnClose);
-  m_annotationOverlay->setScreenshotBackdrop(loadScreenshotBackdrop());
-  ++m_annotationSession;
-  m_annotationOverlay->beginImage(std::move(image), preferredCaptureOutput());
-}
-
-// The backdrop comes only from the Image-mode editor, which previews and edits it.
-void ScreenshotService::applyEditorBackdrop(OutputOptions& options) const {
-  if (m_annotationOverlay != nullptr && m_annotationOverlay->mode() == capture::AnnotationMode::Image) {
-    options.backdrop = capture::resolveScreenshotBackdrop(m_annotationOverlay->screenshotBackdrop());
+  options.annotate = false;
+  if (!hasAnyOutput(options)) {
+    options.copyToClipboard = true;
   }
-}
-
-// The editor's backdrop lives in the annotate state, next to its tool preferences.
-void ScreenshotService::persistScreenshotBackdrop(const capture::ScreenshotBackdropSettings& backdrop) {
-  const nlohmann::json json = {
-      {"enabled", backdrop.enabled},
-      {"gradient", backdrop.gradient},
-      {"gradient_start", colorSpecToConfigString(backdrop.gradientStart)},
-      {"gradient_end", colorSpecToConfigString(backdrop.gradientEnd)},
-      {"gradient_angle", backdrop.gradientAngle},
-      {"padding", backdrop.padding},
-      {"corner_radius", backdrop.cornerRadius},
-      {"shadow", backdrop.shadow},
-      {"shadow_color", colorSpecToConfigString(backdrop.shadowColor)},
-      {"shadow_opacity", backdrop.shadowOpacity},
-      {"shadow_blur", backdrop.shadowBlur},
-      {"shadow_offset_x", backdrop.shadowOffsetX},
-      {"shadow_offset_y", backdrop.shadowOffsetY},
-  };
-  persistAnnotationToolState(kBackdropStateKey, json.dump());
-}
-
-capture::ScreenshotBackdropSettings ScreenshotService::loadScreenshotBackdrop() const {
-  capture::ScreenshotBackdropSettings backdrop;
-  const auto text = m_configService.stateString(kAnnotateStateOwner, kBackdropStateKey);
-  if (!text.has_value()) {
-    return backdrop;
-  }
-  const nlohmann::json json = nlohmann::json::parse(*text, nullptr, false);
-  if (!json.is_object()) {
-    return backdrop;
-  }
-  const auto read = [&json](const char* key, auto& out) {
-    if (const auto it = json.find(key); it != json.end()) {
-      try {
-        out = it->get<std::remove_reference_t<decltype(out)>>();
-      } catch (const nlohmann::json::exception&) {
-      }
-    }
-  };
-  const auto readColor = [&json](const char* key, ColorSpec& out) {
-    if (const auto it = json.find(key); it != json.end() && it->is_string()) {
-      try {
-        out = colorSpecFromConfigString(it->get<std::string>());
-      } catch (const std::exception&) {
-      }
-    }
-  };
-  read("enabled", backdrop.enabled);
-  read("gradient", backdrop.gradient);
-  readColor("gradient_start", backdrop.gradientStart);
-  readColor("gradient_end", backdrop.gradientEnd);
-  read("gradient_angle", backdrop.gradientAngle);
-  read("padding", backdrop.padding);
-  read("corner_radius", backdrop.cornerRadius);
-  read("shadow", backdrop.shadow);
-  readColor("shadow_color", backdrop.shadowColor);
-  read("shadow_opacity", backdrop.shadowOpacity);
-  read("shadow_blur", backdrop.shadowBlur);
-  read("shadow_offset_x", backdrop.shadowOffsetX);
-  read("shadow_offset_y", backdrop.shadowOffsetY);
-  return backdrop;
+  // Done writes a new screenshot file rather than overwriting the source image.
+  std::optional<std::filesystem::path> destPath =
+      needsScreenshotPath(options) ? std::optional(makeScreenshotPath(options, "annotated")) : std::nullopt;
+  markUp(std::move(*image), std::filesystem::path(path).stem().string(), options, std::move(destPath));
+  return {};
 }
 
 std::filesystem::path ScreenshotService::outputDirectory(const OutputOptions& options) const {
@@ -1604,8 +1261,9 @@ void ScreenshotService::notifySaved(const std::filesystem::path& path) {
           .summary = "Screenshot saved",
           .body = path.string(),
           .origin = NotificationOrigin::Internal,
-          .actions = {"open", i18n::tr("notifications.actions.open"), "reveal",
-                      i18n::tr("notifications.actions.show-in-folder")},
+          .actions = {
+              "open", i18n::tr("notifications.actions.open"), "reveal", i18n::tr("notifications.actions.show-in-folder")
+          },
       }
   );
   m_savedNotifications.insert_or_assign(id, path);

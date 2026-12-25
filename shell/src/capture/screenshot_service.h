@@ -1,8 +1,7 @@
 #pragma once
 
-#include "capture/annotation_overlay.h"
 #include "capture/capture_session_owner.h"
-#include "capture/screenshot_backdrop.h"
+#include "capture/markup_client.h"
 #include "capture/screenshot_region_overlay.h"
 #include "capture/still_port.h"
 #include "config/config_types.h"
@@ -54,9 +53,6 @@ public:
     bool showCursor = false;
     bool annotate = false;
     bool skipAnnotateOnCopySave = false;
-    bool closeOnCopy = true;
-    bool closeOnSave = true;
-    bool copyOnClose = false;
     // Adds the capture mode (region, window, ...) to the filename.
     bool appendModeSuffix = true;
     std::string pipeCommand;
@@ -64,8 +60,6 @@ public:
     std::string filenamePattern;
     ScreenshotFormat format = ScreenshotFormat::Png;
     std::int32_t quality = 90;
-    // Set from the annotation editor's backdrop panel; applied to the final image just before encoding.
-    std::optional<capture::ScreenshotBackdrop> backdrop;
 
     bool operator==(const OutputOptions&) const = default;
   };
@@ -84,13 +78,6 @@ public:
   // The region overlay over the live desktop, for other features: onPicked gets the selection, or nothing if cancelled.
   void pickRegion(RenderContext& renderContext, std::function<void(std::optional<LogicalRect>)> onPicked);
   void beginFullscreenCapture(RenderContext& renderContext, const OutputOptions& options);
-  // freezeFirst selects the frozen annotator (screenshot-annotate); otherwise the overlay
-  // starts transparent over the running desktop (annotate).
-  void beginAnnotation(RenderContext& renderContext, const OutputOptions& options, bool freezeFirst);
-  // Opens the annotator on an image decoded from disk, with no screencopy involved.
-  // Returns the reason when the file cannot be decoded or no output can host the editor.
-  [[nodiscard]] std::expected<void, std::string>
-  beginImageFileAnnotation(RenderContext& renderContext, const std::string& path, const OutputOptions& options);
   [[nodiscard]] bool overlayBusy() const noexcept;
 
   void onOutputChange();
@@ -117,12 +104,6 @@ public:
   [[nodiscard]] PollSource& pollSource() noexcept { return m_stillPort.fences(); }
 
 private:
-  // Delivery policy captured before the annotator opened, applied when the user hits Done.
-  struct PendingDelivery {
-    OutputOptions options{};
-    std::optional<std::filesystem::path> destPath;
-  };
-
   // capture::OverlayPort
   void show(capture_session::SessionId session, capture_session::PickMode mode, capture::HeldStill& still) override;
   void close(capture_session::SessionId session) override;
@@ -148,14 +129,13 @@ private:
 
   void
   print(capture_session::PrintKind kind, const OutputOptions& options, std::function<void(bool delivered)> done = {});
-  // A picture that the editor hands over.
+  // A picture that the mark-up window hands back.
   void deliver(
       ScreencopyImage image, const OutputOptions& options, std::optional<std::filesystem::path> destPath,
       std::function<void(bool delivered)> done = {}
   );
   // The session that waits for its still or for its selection.
   [[nodiscard]] std::optional<capture_session::SessionId> unpickedSession() const noexcept;
-  [[nodiscard]] bool annotating() const noexcept;
   [[nodiscard]] bool regionOverlayActive() const noexcept;
   void ensureRegionOverlay();
   // What the region overlay says for the session that it was shown for.
@@ -166,15 +146,20 @@ private:
   void cancelRegionCapture();
   void captureAllOutputs(const OutputOptions& options);
   void captureWindow(std::string identifier, const OutputOptions& options);
-  void ensureAnnotationOverlay();
-  void beginImageAnnotation(
-      capture::ScreenshotImage image, const OutputOptions& options, std::optional<std::filesystem::path> destPath
+  // Opens the picture in the mark-up window; what it gives back goes where `options` says. `options.annotate` is false
+  // for a picture that is on disk already.
+  void markUp(
+      ScreencopyImage image, std::string title, const OutputOptions& options,
+      std::optional<std::filesystem::path> destPath, std::function<void(bool delivered)> done = {}
   );
-  [[nodiscard]] capture::AnnotationToolState loadAnnotationToolState() const;
-  void persistAnnotationToolState(std::string_view key, std::string_view value);
-  void applyEditorBackdrop(OutputOptions& options) const;
-  void persistScreenshotBackdrop(const capture::ScreenshotBackdropSettings& backdrop);
-  [[nodiscard]] capture::ScreenshotBackdropSettings loadScreenshotBackdrop() const;
+  // The window could not open.
+  void unmarked(
+      ScreencopyImage image, const OutputOptions& options, std::optional<std::filesystem::path> destPath,
+      std::function<void(bool delivered)> done
+  );
+  [[nodiscard]] std::expected<void, std::string> markUpScreen(OutputOptions options);
+  // A picture from disk; Done saves a new one beside the screenshots.
+  [[nodiscard]] std::expected<void, std::string> markUpFile(const std::string& path, OutputOptions options);
   [[nodiscard]] wl_output* preferredCaptureOutput() const;
   // The ext_foreign_toplevel_handle_v1 identifier of the focused window: compositor window id (Hyprland mapping or
   // exact identity backend), else the wlr activated toplevel matched by title and app id. Exact-identity backends fail
@@ -204,11 +189,7 @@ private:
   std::optional<capture_session::SessionId> m_overlaySession;
   capture::HeldStill* m_overlayStill = nullptr;
   RenderContext* m_renderContext = nullptr;
-  std::unique_ptr<capture::AnnotationOverlay> m_annotationOverlay;
-  std::optional<PendingDelivery> m_pendingDelivery;
-  // What the open annotator was asked for.
-  OutputOptions m_annotationOptions{};
-  std::uint64_t m_annotationSession = 0;
+  std::unique_ptr<capture::MarkupClient> m_markup;
   // The clipboard offers that wait for their picture.
   std::map<capture_session::SessionId, std::uint64_t> m_imageOffers;
   SoundPlayer* m_soundPlayer = nullptr;
