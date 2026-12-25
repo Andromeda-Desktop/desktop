@@ -2,6 +2,7 @@
 #include "config/config.h"
 #include "config/config_watcher.h"
 #include "config/store.h"
+#include "core/json_text.h"
 #include "core/log.h"
 #include "core/main_loop_worker.h"
 #include "desktop-unstable-v1-protocol.h"
@@ -31,6 +32,7 @@
 #include "scene/hint_rect.h"
 #include "scene/quit_confirm.h"
 #include "server/allocator.h"
+#include "server/apps_bus.h"
 #include "server/backend_manager.h"
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
@@ -172,13 +174,18 @@ namespace andromeda {
       // clients keep mapping input with the stale scale.
       refreshSurfaceScales();
     }
-    // A changed lid_close or enable policy takes effect now, not at the next lid event.
-    if (effects.outputState || effects.lidHold) {
+    // A changed lid_close, enable or auto_rotate policy takes effect now, not at the next lid or sensor event.
+    if (effects.outputState || effects.lidHold || effects.autoRotate) {
       scheduleLidHoldReconcile();
     }
     if (effects.tearingPolicy) {
       for (const auto& output : m_outputs) {
         output->resetTearingState();
+      }
+    }
+    if (effects.colorProfile) {
+      for (const auto& output : m_outputs) {
+        output->applyColorProfileConfig();
       }
     }
     if (effects.directScanoutPolicy) {
@@ -384,6 +391,9 @@ namespace andromeda {
       }
       if (m_desktopOutputManager != nullptr) {
         m_desktopOutputManager->propertiesChanged();
+      }
+      if (result.change.windowRules && m_appsBus != nullptr) {
+        m_appsBus->windowRulesChanged();
       }
       if ((result.change.colors || result.change.appearance) && m_ipc != nullptr) {
         m_ipc->notifyThemeChanged();
@@ -872,6 +882,7 @@ namespace andromeda {
       }
     }
     wl_list_remove(&watch->destroy.link);
+    server->scheduleTabletUse();
     std::erase_if(server->m_pointers, [watch](const std::unique_ptr<PointerDevice>& pointer) {
       return pointer.get() == watch;
     });
@@ -1105,7 +1116,7 @@ namespace andromeda {
         window["placement"] = sessionPlacementJson(sessionPlacementOf(*view->second));
       }
     }
-    writeFileAsync(dir / "session.json", nlohmann::json{{"version", 1}, {"windows", windows}}.dump());
+    writeFileAsync(dir / "session.json", jsonText({{"version", 1}, {"windows", windows}}));
   }
 
   void Server::emitIpcWindowsEvent() {

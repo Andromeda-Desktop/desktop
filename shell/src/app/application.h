@@ -16,6 +16,7 @@
 #include "capture/screenshot_service.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/mirror_control.h"
+#include "compositors/rotation_lock.h"
 #include "compositors/workspace_alert_service.h"
 #include "config/config_service.h"
 #include "core/files/file_watcher.h"
@@ -76,6 +77,7 @@
 #include "shell/session/session_guard.h"
 #include "shell/switcher/window_switcher.h"
 #include "shell/tray/tray_menu.h"
+#include "shell/window_menu/window_menu.h"
 #include "shell/wallpaper/panel/wallpaper_scanner.h"
 #include "shell/wallpaper/wallpaper.h"
 #include "shell/activity/activity_window.h"
@@ -87,6 +89,7 @@
 #include "system/ambient_brightness.h"
 #include "system/activity_monitor.h"
 #include "system/background_activity_monitor.h"
+#include "system/window_rules_service.h"
 #include "system/background_warning_state.h"
 #include "system/battery_warning_monitor.h"
 #include "system/dependency_service.h"
@@ -112,6 +115,7 @@
 #include "compositors/shell_wayland_connection.h"
 #include "countdown/countdown_service.h"
 #include "alarm/alarm_service.h"
+#include "alarm/alarm_wake.h"
 
 #include <atomic>
 #include <cstdint>
@@ -293,12 +297,14 @@ private:
   void refreshWallpaperAccent(bool forSettingsRow = false);
   bool runShellCommandBlocking(const std::string& command);
   bool runIdleAction(const IdleActionRequest& action);
-  // A timer keeps the computer from its idle sleep, but not down to an empty battery.
+  // A timer keeps the computer from its idle sleep, but not down to an empty battery. An alarm that rings always does.
   [[nodiscard]] bool timerHoldsSleep() const;
   // Runs the idle sleep a timer held back, once nothing holds it and the computer is still idle.
   void sleepAfterTimers();
-  // Turns a dark screen on while an alarm rings, and off again if nobody came.
+  // Turns a dark screen on while an alarm or a timer that ended rings, and off again if nobody came.
   void lightScreenForAlarms();
+  // Tells the next alarm to what wakes the computer for it.
+  void wakeForAlarms();
   bool setOutputPower(bool on);
   // lockscreen.lock_after_screen_off.
   void syncScreenOffLock();
@@ -393,6 +399,9 @@ private:
   CalendarService m_calendarService;
   CalendarReminderMonitor m_calendarReminderMonitor{m_configService, m_notificationManager};
   CountdownService m_countdownService{m_configService, m_notificationManager};
+  // The timer just paused from the bar: it stays there a moment, so a second press goes on with it and not with the next.
+  std::uint32_t m_pausedInBar = 0;
+  Timer m_pausedInBarEnd;
   AlarmService m_alarmService{m_configService, m_notificationManager};
   std::optional<IdleActionRequest> m_sleepAfterTimers;
   bool m_screenOnForAlarm = false;
@@ -405,6 +414,7 @@ private:
   // Declared after m_systemBus, so it is destroyed before its bus.
   std::unique_ptr<sdbus::IProxy> m_system1Login;
   std::unique_ptr<LogindService> m_logindService;
+  std::unique_ptr<AlarmWake> m_alarmWake;
   std::unique_ptr<PowerConfigService> m_powerConfigService;
   LockBeforeSleep m_lockBeforeSleep{lockBeforeSleepHooks()};
   LatestRequest m_outputPowerRequest;
@@ -414,6 +424,7 @@ private:
   std::unique_ptr<SystemMonitorService> m_systemMonitor;
   // Created on the first Activity request; samples only under a lease.
   std::unique_ptr<ActivityMonitor> m_activityMonitor;
+  std::unique_ptr<WindowRulesService> m_windowRules; // null without a session bus
   std::unique_ptr<ActivityActions> m_activityActions;
   std::unique_ptr<ContainerService> m_containerService;
   std::unique_ptr<BackgroundWarningState> m_backgroundWarningState;
@@ -487,6 +498,7 @@ private:
   enum class IdleDimSource : std::uint8_t { Idle, Presence };
   void applyIdleDim(IdleDimSource source, bool dim);
   IdleInhibitor m_idleInhibitor;
+  RotationLock m_rotationLock;
   IdleManager m_idleManager;
   PluginIdleWatches m_pluginIdleWatches;
   IdleGraceOverlay m_idleGraceOverlay;
@@ -614,6 +626,7 @@ private:
   int m_islandUnreadToken = -1;
   HotCorners m_hotCorners{this};
   TrayMenu m_trayMenu;
+  WindowMenu m_windowMenu;
   Wallpaper m_wallpaper;
   SettingsWindow m_settingsWindow;
   LayerPopupHostRegistry m_layerPopupHosts;

@@ -1,6 +1,7 @@
 #include "server/xdg_session.h"
 
 #include "protocols/async_file_writer.h"
+#include "core/json_text.h"
 #include "core/log.h"
 #include "output/output.h"
 #include "server/server.h"
@@ -414,7 +415,7 @@ namespace andromeda {
   void XdgSessionManager::save() {
     m_unsaved = false;
     if (!m_stateFile.empty()) {
-      writeFileAsync(m_stateFile, m_store.toJson().dump());
+      writeFileAsync(m_stateFile, jsonText(m_store.toJson()));
     }
   }
 

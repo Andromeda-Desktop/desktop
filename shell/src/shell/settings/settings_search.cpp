@@ -106,8 +106,9 @@ namespace settings {
     }
 
     std::string placeCaption(const SettingsPlace& place) {
-      const auto& page = *settingsPageFromId(place.page);
-      return i18n::tr(place.label.empty() ? settingsPageGroupLabelKey(page.group) : settingsPageLabelKey(page));
+      const auto& page = *settingsPageFromId(place.part);
+      const bool wholePage = place.label.empty() && place.part == page.id;
+      return i18n::tr(wholePage ? settingsPageGroupLabelKey(page.group) : settingsPageLabelKey(page));
     }
 
   } // namespace
@@ -119,7 +120,7 @@ namespace settings {
     std::vector<SearchHit> hits;
     std::unordered_map<std::string, std::size_t> barHitIndex;
     for (const auto& entry : registry) {
-      if ((entry.visibleWhen && !entry.visibleWhen(config)) || !matchesNormalizedSettingQuery(entry, query)) {
+      if (!matchesNormalizedSettingQuery(entry, query) || (entry.visibleWhen && !entry.visibleWhen(config))) {
         continue;
       }
       if (entry.section == SettingsSection::Bar && entry.path.size() >= 2 && entry.path[0] == "bar") {
@@ -166,7 +167,7 @@ namespace settings {
         body = addSettingsGroupCard(content, {}, scale);
       }
       if (const auto* place = std::get_if<PlaceHit>(&result)) {
-        const auto& page = *settingsPageFromId(place->place->page);
+        const auto& page = *settingsPageFromId(place->place->part);
         addResultRow(
             *body, page.glyph, settingsPlaceTitle(*place->place), placeCaption(*place->place), nullptr, scale,
             [open = ctx.openPlace, target = place->place] { open(*target); }

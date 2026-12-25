@@ -90,6 +90,8 @@ namespace {
     Copy,
     Properties,
     DeletePermanently,
+    OpenFastGraphics,
+    AlwaysFastGraphics,
     OpenWithFirst = 100, // + index into the app list of the menu
     AlwaysFirst = 200,   // + the same index, in the "Always Open With" submenu
   };
@@ -627,7 +629,7 @@ void DesktopIcons::openWithApp(GAppInfo* app, const std::vector<std::filesystem:
       files = g_list_append(files, g_file_new_for_path(path.c_str()));
     }
     GError* error = nullptr;
-    const app_launch::Context context = app_launch::context(token);
+    const app_launch::Context context = app_launch::context(token, held.get());
     if (!g_app_info_launch(held.get(), files, context.get(), &error)) {
       kLog.warn("open with {} failed: {}", g_app_info_get_name(held.get()), error != nullptr ? error->message : "");
       g_clear_error(&error);
@@ -1872,6 +1874,20 @@ void DesktopIcons::openItemMenu(std::size_t index, float x, float y) {
   std::vector<default_apps::Handler> apps;
   const FileInfo& info = *m_cells[index].info;
   const std::string contentType = info.contentType;
+  // An app's shortcut on a computer with two graphics cards.
+  std::optional<DesktopEntry> shortcut;
+  if (single && !info.isDir && info.name.ends_with(".desktop")) {
+    shortcut = loadDesktopFile(pathOf(info));
+    const auto alwaysFast =
+        shortcut.has_value() ? desktop_entry_launch::startsOnFastGraphics(*shortcut) : std::optional<bool>();
+    if (alwaysFast == false) {
+      entries.push_back({.id = OpenFastGraphics, .label = i18n::tr("app-graphics.open-fast")});
+    }
+    if (alwaysFast.has_value()) {
+      entries.push_back({.id = AlwaysFastGraphics, .label = i18n::tr("app-graphics.always-fast"), .checkmark = true,
+                         .toggleState = *alwaysFast ? 1 : 0});
+    }
+  }
   if (single && !info.name.ends_with(".desktop") && !contentType.empty()) {
     apps = default_apps::handlersFor(contentType);
     if (apps.size() > kOpenWithMax) {
@@ -1907,8 +1923,8 @@ void DesktopIcons::openItemMenu(std::size_t index, float x, float y) {
     m_menu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
   }
   m_menu->setShadowConfig(m_config->config().shell.shadow);
-  m_menu->setOnActivate([this, openWith = std::move(apps), contentType, folder = pathOf(info)](
-                            const ContextMenuControlEntry& entry) {
+  m_menu->setOnActivate([this, openWith = std::move(apps), contentType, folder = pathOf(info),
+                         shortcut = std::move(shortcut)](const ContextMenuControlEntry& entry) {
     if (entry.id >= AlwaysFirst && static_cast<std::size_t>(entry.id - AlwaysFirst) < openWith.size()) {
       const default_apps::Handler& app = openWith[static_cast<std::size_t>(entry.id - AlwaysFirst)];
       default_apps::setDefaultFor(contentType, app.id, [id = app.id](bool ok, const std::filesystem::path& failed) {
@@ -1922,6 +1938,12 @@ void DesktopIcons::openItemMenu(std::size_t index, float x, float y) {
         openWithApp(G_APP_INFO(app), selectedPaths());
         g_object_unref(app);
       }
+    } else if (entry.id == OpenFastGraphics) {
+      withActivationToken([app = *shortcut](const std::string& token) {
+        (void)desktop_entry_launch::launchEntry(app, {.activationToken = token, .fastGraphics = true});
+      });
+    } else if (entry.id == AlwaysFastGraphics) {
+      desktop_entry_launch::setStartsOnFastGraphics(*shortcut, entry.toggleState != 1);
     } else if (entry.id == Cut || entry.id == Copy) {
       copyToClipboard(selectedPaths(), entry.id == Cut);
     } else if (entry.id == Paste) {

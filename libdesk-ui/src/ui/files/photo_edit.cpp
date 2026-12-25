@@ -1,0 +1,473 @@
+#include "ui/files/photo_edit.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstring>
+#include <numbers>
+#include <thread>
+
+namespace photo_edit {
+
+  namespace {
+    // Shares of the photo's side: a crop is placed within the first and still counts as fitting within the second, so
+    // float rounding never pushes one that touches the edge out.
+    constexpr float kPlaced = 2e-5F;
+    constexpr float kFits = 1e-4F;
+
+    float radians(float degrees) { return degrees * std::numbers::pi_v<float> / 180.0F; }
+
+    // How far the crop's corner (px, py), in photo pixels from the middle, lies over the edge: 1 = on the edge.
+    float reach(float px, float py, float cosine, float sine, float halfW, float halfH) {
+      const float x = (px * cosine) + (py * sine);
+      const float y = (py * cosine) - (px * sine);
+      return std::max(std::abs(x) / halfW, std::abs(y) / halfH);
+    }
+
+    struct Frame {
+      float left = 0.0F;
+      float top = 0.0F;
+      float right = 0.0F;
+      float bottom = 0.0F;
+    };
+
+    Frame frameOf(const Recipe& r, Size turned) {
+      const auto w = static_cast<float>(turned.width);
+      const auto h = static_cast<float>(turned.height);
+      return {.left = (r.cx - (r.cw / 2.0F)) * w, .top = (r.cy - (r.ch / 2.0F)) * h,
+              .right = (r.cx + (r.cw / 2.0F)) * w, .bottom = (r.cy + (r.ch / 2.0F)) * h};
+    }
+
+    Recipe withFrame(Recipe r, Size turned, const Frame& f) {
+      const auto w = static_cast<float>(turned.width);
+      const auto h = static_cast<float>(turned.height);
+      r.cx = (f.left + f.right) / 2.0F / w;
+      r.cy = (f.top + f.bottom) / 2.0F / h;
+      r.cw = (f.right - f.left) / w;
+      r.ch = (f.bottom - f.top) / h;
+      return r;
+    }
+
+    bool frameFits(const Frame& f, Size turned, float degrees, float slack) {
+      const float cosine = std::cos(radians(degrees));
+      const float sine = std::sin(radians(degrees));
+      const float halfW = static_cast<float>(turned.width) / 2.0F;
+      const float halfH = static_cast<float>(turned.height) / 2.0F;
+      const float most = std::max({reach(f.left, f.top, cosine, sine, halfW, halfH), reach(f.right, f.top, cosine, sine, halfW, halfH),
+                                   reach(f.left, f.bottom, cosine, sine, halfW, halfH), reach(f.right, f.bottom, cosine, sine, halfW, halfH)});
+      return most <= 1.0F + slack;
+    }
+
+    Frame between(const Frame& a, const Frame& b, float t) {
+      return {.left = std::lerp(a.left, b.left, t), .top = std::lerp(a.top, b.top, t),
+              .right = std::lerp(a.right, b.right, t), .bottom = std::lerp(a.bottom, b.bottom, t)};
+    }
+
+    // As far from `from`, which fits, to `to` as the photo allows (what fits is convex, so one search finds the edge).
+    Frame toward(const Frame& from, const Frame& to, Size turned, float degrees) {
+      if (frameFits(to, turned, degrees, kPlaced)) {
+        return to;
+      }
+      float good = 0.0F;
+      float bad = 1.0F;
+      for (int i = 0; i < 20; ++i) {
+        const float t = (good + bad) / 2.0F;
+        (frameFits(between(from, to, t), turned, degrees, kPlaced) ? good : bad) = t;
+      }
+      return between(from, to, good);
+    }
+
+    std::uint8_t toByte(float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); }
+
+    // Catmull-Rom weights for the samples at -1, 0, 1, 2 around a point t past sample 0.
+    std::array<float, 4> weights(float t) {
+      const float t2 = t * t;
+      const float t3 = t2 * t;
+      return {(-0.5F * t3) + t2 - (0.5F * t), (1.5F * t3) - (2.5F * t2) + 1.0F, (-1.5F * t3) + (2.0F * t2) + (0.5F * t),
+              (0.5F * t3) - (0.5F * t2)};
+    }
+
+    // Where a pixel of the turned and mirrored photo lies in the photo as stored: at = base + x * dx + y * dy.
+    struct Stride {
+      std::ptrdiff_t base = 0;
+      std::ptrdiff_t dx = 0;
+      std::ptrdiff_t dy = 0;
+    };
+
+    Stride strideOf(Size photo, const Recipe& r) {
+      const std::ptrdiff_t w = photo.width;
+      const std::ptrdiff_t h = photo.height;
+      Stride s;
+      switch (r.turns) {
+      case 1: s = {.base = (h - 1) * w, .dx = -w, .dy = 1}; break;
+      case 2: s = {.base = (h * w) - 1, .dx = -1, .dy = -w}; break;
+      case 3: s = {.base = w - 1, .dx = w, .dy = -1}; break;
+      default: s = {.base = 0, .dx = 1, .dy = w}; break;
+      }
+      if (r.mirror) {
+        const std::ptrdiff_t across = turnedSize(photo, r.turns).width;
+        s.base += (across - 1) * s.dx;
+        s.dx = -s.dx;
+      }
+      return s;
+    }
+  } // namespace
+
+  bool Recipe::onlyTurned() const {
+    Recipe rest = *this;
+    rest.turns = 0;
+    rest.mirror = false;
+    return rest.untouched();
+  }
+
+  Size turnedSize(Size photo, int turns) {
+    return (turns & 1) != 0 ? Size{.width = photo.height, .height = photo.width} : photo;
+  }
+
+  Size resultSize(Size photo, const Recipe& recipe) {
+    const Size t = turnedSize(photo, recipe.turns);
+    const auto part = [](float share, int side) {
+      return std::clamp(static_cast<int>(std::lround(share * static_cast<float>(side))), 1, std::max(1, side));
+    };
+    return {.width = part(recipe.cw, t.width), .height = part(recipe.ch, t.height)};
+  }
+
+  Recipe cleaned(Recipe r, Size photo) {
+    const auto within = [](float v, float low, float high, float fallback) {
+      return std::isfinite(v) ? std::clamp(v, low, high) : fallback;
+    };
+    r.turns &= 3;
+    r.degrees = within(r.degrees, -kMaxDegrees, kMaxDegrees, 0.0F);
+    r.brightness = within(r.brightness, -1.0F, 1.0F, 0.0F);
+    r.contrast = within(r.contrast, -1.0F, 1.0F, 0.0F);
+    r.warmth = within(r.warmth, -1.0F, 1.0F, 0.0F);
+    r.cw = within(r.cw, 1e-3F, 1.0F, 1.0F);
+    r.ch = within(r.ch, 1e-3F, 1.0F, 1.0F);
+    r.cx = within(r.cx, -0.5F, 0.5F, 0.0F);
+    r.cy = within(r.cy, -0.5F, 0.5F, 0.0F);
+    return fitted(r, photo);
+  }
+
+  bool cropFits(const Recipe& recipe, Size photo) {
+    const Size t = turnedSize(photo, recipe.turns);
+    return frameFits(frameOf(recipe, t), t, recipe.degrees, kFits);
+  }
+
+  Recipe fitted(Recipe r, Size photo) {
+    const Size t = turnedSize(photo, r.turns);
+    if (t.width <= 0 || t.height <= 0 || frameFits(frameOf(r, t), t, r.degrees, kFits)) {
+      return r;
+    }
+    const float cosine = std::cos(radians(r.degrees));
+    const float sine = std::sin(radians(r.degrees));
+    const float halfW = static_cast<float>(t.width) / 2.0F;
+    const float halfH = static_cast<float>(t.height) / 2.0F;
+    float px = r.cx * static_cast<float>(t.width);
+    float py = r.cy * static_cast<float>(t.height);
+    // A middle on or over the edge leaves no room for any crop: it comes in first.
+    constexpr float kMiddleReach = 0.9F;
+    if (const float out = reach(px, py, cosine, sine, halfW, halfH); out > kMiddleReach) {
+      px *= kMiddleReach / out;
+      py *= kMiddleReach / out;
+      r.cx = px / static_cast<float>(t.width);
+      r.cy = py / static_cast<float>(t.height);
+    }
+    const Frame middle{.left = px, .top = py, .right = px, .bottom = py};
+    return withFrame(r, t, toward(middle, frameOf(r, t), t, r.degrees));
+  }
+
+  Recipe turnedClockwise(Recipe r) {
+    r.turns = (r.turns + (r.mirror ? 3 : 1)) & 3;
+    const float cx = r.cx;
+    r.cx = r.cy == 0.0F ? 0.0F : -r.cy;
+    r.cy = cx;
+    std::swap(r.cw, r.ch);
+    return r;
+  }
+
+  Recipe mirrored(Recipe r) {
+    r.mirror = !r.mirror;
+    r.degrees = r.degrees == 0.0F ? 0.0F : -r.degrees;
+    r.cx = r.cx == 0.0F ? 0.0F : -r.cx;
+    return r;
+  }
+
+  Recipe dragged(const Recipe& from, Size photo, Grip grip, float dx, float dy, float ratio, float minimum) {
+    const Size t = turnedSize(photo, from.turns);
+    const Frame start = frameOf(from, t);
+    if (grip.x == 0 && grip.y == 0) {
+      // The whole crop: across first, then down, so it slides along an edge it meets.
+      const Frame across = toward(start, {start.left + dx, start.top, start.right + dx, start.bottom}, t, from.degrees);
+      return withFrame(from, t, toward(across, {across.left, across.top + dy, across.right, across.bottom + dy}, t, from.degrees));
+    }
+    const float least = std::min({minimum, start.right - start.left, start.bottom - start.top});
+    if (ratio <= 0.0F) {
+      Frame wide = start;
+      if (grip.x < 0) {
+        wide.left = std::min(start.left + dx, start.right - least);
+      } else if (grip.x > 0) {
+        wide.right = std::max(start.right + dx, start.left + least);
+      }
+      const Frame across = toward(start, wide, t, from.degrees);
+      Frame tall = across;
+      if (grip.y < 0) {
+        tall.top = std::min(start.top + dy, start.bottom - least);
+      } else if (grip.y > 0) {
+        tall.bottom = std::max(start.bottom + dy, start.top + least);
+      }
+      return withFrame(from, t, toward(across, tall, t, from.degrees));
+    }
+    // A kept shape: the side or corner across from the grip stays, and the longer of the two pulls sets the size.
+    const float w = start.right - start.left;
+    const float h = start.bottom - start.top;
+    const float pullW = grip.x != 0 ? w + (dx * static_cast<float>(grip.x)) : 0.0F;
+    const float pullH = grip.y != 0 ? h + (dy * static_cast<float>(grip.y)) : 0.0F;
+    const float leastW = std::max(least, least * ratio);
+    const float newW = std::max({leastW, pullW, pullH * ratio});
+    const float newH = newW / ratio;
+    const auto span = [](float low, float high, float size, int side) {
+      if (side < 0) {
+        return std::pair{high - size, high};
+      }
+      if (side > 0) {
+        return std::pair{low, low + size};
+      }
+      const float middle = (low + high) / 2.0F;
+      return std::pair{middle - (size / 2.0F), middle + (size / 2.0F)};
+    };
+    const auto [left, right] = span(start.left, start.right, newW, grip.x);
+    const auto [top, bottom] = span(start.top, start.bottom, newH, grip.y);
+    return withFrame(from, t, toward(start, {left, top, right, bottom}, t, from.degrees));
+  }
+
+  Recipe shaped(const Recipe& recipe, Size photo, float ratio) {
+    const Size t = turnedSize(photo, recipe.turns);
+    if (ratio <= 0.0F || t.width <= 0 || t.height <= 0) {
+      return recipe;
+    }
+    const Frame f = frameOf(recipe, t);
+    // The new shape covers the present crop, then shrinks until it fits the photo.
+    const float w = std::max(f.right - f.left, (f.bottom - f.top) * ratio);
+    const float h = w / ratio;
+    const float mx = (f.left + f.right) / 2.0F;
+    const float my = (f.top + f.bottom) / 2.0F;
+    Recipe out = withFrame(recipe, t, {mx - (w / 2.0F), my - (h / 2.0F), mx + (w / 2.0F), my + (h / 2.0F)});
+    return fitted(out, photo);
+  }
+
+  Light light(float brightness, float contrast, float warmth) {
+    // Brightness bends the middle of the range, contrast bends its two halves apart or flattens them, warmth moves red
+    // and blue against each other. The two ends stay where they are in all of them but a lowered contrast.
+    const float middle = std::exp2(-1.1F * brightness);
+    const std::array<float, 3> channel{1.0F - (0.25F * warmth), 1.0F - (0.03F * warmth), 1.0F + (0.3F * warmth)};
+    const float bend = 4.0F * std::max(0.0F, contrast);
+    const auto contrasted = [&](float v) {
+      if (contrast > 0.0F) {
+        return (std::tanh(bend * (v - 0.5F)) / std::tanh(bend / 2.0F) + 1.0F) / 2.0F;
+      }
+      return 0.5F + ((v - 0.5F) * (1.0F + (0.5F * contrast)));
+    };
+    Light out{};
+    for (std::size_t c = 0; c < out.size(); ++c) {
+      for (std::size_t i = 0; i < 256; ++i) {
+        const float v = static_cast<float>(i) / 255.0F;
+        const float lit = middle * channel[c] == 1.0F ? v : std::pow(v, middle * channel[c]);
+        out[c][i] = toByte(contrast == 0.0F ? lit : contrasted(lit));
+      }
+    }
+    return out;
+  }
+
+  void applyLight(const std::uint8_t* in, std::uint8_t* out, std::size_t pixels, const Light& light) {
+    for (std::size_t i = 0; i < pixels; ++i, in += 4, out += 4) {
+      out[0] = light[0][in[0]];
+      out[1] = light[1][in[1]];
+      out[2] = light[2][in[2]];
+      out[3] = in[3];
+    }
+  }
+
+  Recipe automatic(Recipe recipe, const std::uint8_t* rgba, Size size) {
+    std::array<std::uint32_t, 256> counts{};
+    const std::size_t pixels = static_cast<std::size_t>(std::max(0, size.width)) * static_cast<std::size_t>(std::max(0, size.height));
+    const std::size_t step = std::max<std::size_t>(1, pixels / 65536);
+    std::uint32_t total = 0;
+    for (std::size_t i = 0; i < pixels; i += step) {
+      const std::uint8_t* p = rgba + (i * 4);
+      if (p[3] < 16) {
+        continue; // clear parts say nothing about the light
+      }
+      ++counts[static_cast<std::size_t>(((p[0] * 54) + (p[1] * 183) + (p[2] * 19)) >> 8)];
+      ++total;
+    }
+    if (total == 0) {
+      return recipe;
+    }
+    const auto at = [&](float share) {
+      const auto want = static_cast<std::uint32_t>(share * static_cast<float>(total));
+      std::uint32_t seen = 0;
+      for (std::size_t i = 0; i < counts.size(); ++i) {
+        seen += counts[i];
+        if (seen > want) {
+          return static_cast<float>(i) / 255.0F;
+        }
+      }
+      return 1.0F;
+    };
+    const float low = at(0.01F);
+    const float median = std::clamp(at(0.5F), 0.02F, 0.98F);
+    const float high = at(0.99F);
+    // Most of the way to a middle grey, not all of it: a night photo stays a night photo.
+    const float bend = std::log(0.46F) / std::log(median);
+    const auto rounded = [](float v) { return std::round(v * 100.0F) / 100.0F + 0.0F; };
+    recipe.brightness = rounded(std::clamp(-std::log2(bend) / 1.1F * 0.6F, -0.35F, 0.5F));
+    recipe.contrast = rounded(std::clamp((0.88F - (high - low)) * 0.9F, 0.0F, 0.45F));
+    return recipe;
+  }
+
+  Picture render(const std::uint8_t* rgba, Size photo, const Recipe& recipe, unsigned threads) {
+    Picture out;
+    if (rgba == nullptr || photo.width <= 0 || photo.height <= 0) {
+      return out;
+    }
+    const Size turned = turnedSize(photo, recipe.turns);
+    const Size size = resultSize(photo, recipe);
+    out.width = size.width;
+    out.height = size.height;
+    out.rgba.resize(static_cast<std::size_t>(size.width) * static_cast<std::size_t>(size.height) * 4);
+    const Stride at = strideOf(photo, recipe);
+    const Light tables = light(recipe.brightness, recipe.contrast, recipe.warmth);
+    const bool lit = !recipe.lightUntouched();
+    const auto pixel = [&](std::ptrdiff_t x, std::ptrdiff_t y) { return rgba + ((at.base + (x * at.dx) + (y * at.dy)) * 4); };
+    const std::size_t rowBytes = static_cast<std::size_t>(size.width) * 4;
+
+    const auto finishRow = [&](std::uint8_t* row) {
+      if (lit) {
+        applyLight(row, row, static_cast<std::size_t>(size.width), tables);
+      }
+    };
+    const auto straightRow = [&](int y, int left, int top) {
+      std::uint8_t* row = out.rgba.data() + (static_cast<std::size_t>(y) * rowBytes);
+      if (at.dx == 1) {
+        std::memcpy(row, pixel(left, top + y), rowBytes);
+      } else {
+        const std::uint8_t* p = pixel(left, top + y);
+        for (int x = 0; x < size.width; ++x, p += at.dx * 4) {
+          std::memcpy(row + (static_cast<std::size_t>(x) * 4), p, 4);
+        }
+      }
+      finishRow(row);
+    };
+    const float cosine = std::cos(radians(recipe.degrees));
+    const float sine = std::sin(radians(recipe.degrees));
+    const auto turnedRow = [&](int y) {
+      std::uint8_t* row = out.rgba.data() + (static_cast<std::size_t>(y) * rowBytes);
+      const float py = (recipe.cy * static_cast<float>(turned.height)) + (static_cast<float>(y) + 0.5F - (static_cast<float>(size.height) / 2.0F));
+      const float px0 = (recipe.cx * static_cast<float>(turned.width)) + (0.5F - (static_cast<float>(size.width) / 2.0F));
+      for (int x = 0; x < size.width; ++x) {
+        const float px = px0 + static_cast<float>(x);
+        const float sx = (px * cosine) + (py * sine) + (static_cast<float>(turned.width) / 2.0F) - 0.5F;
+        const float sy = (py * cosine) - (px * sine) + (static_cast<float>(turned.height) / 2.0F) - 0.5F;
+        const float fx = std::floor(sx);
+        const float fy = std::floor(sy);
+        const auto wx = weights(sx - fx);
+        const auto wy = weights(sy - fy);
+        std::array<float, 4> sum{};
+        for (int j = 0; j < 4; ++j) {
+          const auto yy = std::clamp<std::ptrdiff_t>(static_cast<std::ptrdiff_t>(fy) + j - 1, 0, turned.height - 1);
+          for (int i = 0; i < 4; ++i) {
+            const auto xx = std::clamp<std::ptrdiff_t>(static_cast<std::ptrdiff_t>(fx) + i - 1, 0, turned.width - 1);
+            const std::uint8_t* p = pixel(xx, yy);
+            // Colours count by their alpha, so a clear pixel's hidden colour does not bleed into the edge.
+            const float w = wx[static_cast<std::size_t>(i)] * wy[static_cast<std::size_t>(j)];
+            const float a = w * static_cast<float>(p[3]);
+            sum[0] += a * static_cast<float>(p[0]);
+            sum[1] += a * static_cast<float>(p[1]);
+            sum[2] += a * static_cast<float>(p[2]);
+            sum[3] += a;
+          }
+        }
+        std::uint8_t* o = row + (static_cast<std::size_t>(x) * 4);
+        const float alpha = std::clamp(sum[3], 0.0F, 255.0F);
+        for (std::size_t c = 0; c < 3; ++c) {
+          o[c] = alpha < 0.5F ? std::uint8_t{0} : static_cast<std::uint8_t>(std::clamp((sum[c] / sum[3]) + 0.5F, 0.0F, 255.0F));
+        }
+        o[3] = static_cast<std::uint8_t>(alpha + 0.5F);
+      }
+      finishRow(row);
+    };
+
+    const Frame f = frameOf(recipe, turned);
+    const int left = std::clamp(static_cast<int>(std::lround(f.left + (static_cast<float>(turned.width) / 2.0F))), 0, turned.width - size.width);
+    const int top = std::clamp(static_cast<int>(std::lround(f.top + (static_cast<float>(turned.height) / 2.0F))), 0, turned.height - size.height);
+    const auto rows = [&](int from, int to) {
+      for (int y = from; y < to; ++y) {
+        if (recipe.degrees == 0.0F) {
+          straightRow(y, left, top);
+        } else {
+          turnedRow(y);
+        }
+      }
+    };
+    if (threads == 0) {
+      threads = std::clamp(std::thread::hardware_concurrency(), 1U, 8U);
+    }
+    // A thread per part only pays for itself on a photo, not on a thumbnail.
+    constexpr std::size_t kPixelsPerThread = 256 * 1024;
+    const std::size_t pixels = out.rgba.size() / 4;
+    const int parts = static_cast<int>(std::clamp<std::size_t>(pixels / kPixelsPerThread, 1, threads));
+    std::vector<std::jthread> workers;
+    for (int i = 1; i < parts; ++i) {
+      workers.emplace_back(rows, size.height * i / parts, size.height * (i + 1) / parts);
+    }
+    rows(0, size.height / parts);
+    workers.clear(); // joins
+    return out;
+  }
+
+  Picture shrunk(const std::uint8_t* rgba, Size size, int width, int height) {
+    Picture out{.rgba = {}, .width = std::clamp(width, 1, std::max(1, size.width)), .height = std::clamp(height, 1, std::max(1, size.height))};
+    if (rgba == nullptr || size.width <= 0 || size.height <= 0) {
+      return {};
+    }
+    out.rgba.resize(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height) * 4);
+    const auto edge = [](int i, int parts, int side) { return static_cast<std::size_t>(static_cast<std::int64_t>(i) * side / parts); };
+    const auto stride = static_cast<std::size_t>(size.width) * 4;
+    std::uint8_t* o = out.rgba.data();
+    for (int y = 0; y < out.height; ++y) {
+      const std::size_t top = edge(y, out.height, size.height);
+      const std::size_t bottom = edge(y + 1, out.height, size.height);
+      for (int x = 0; x < out.width; ++x, o += 4) {
+        const std::size_t left = edge(x, out.width, size.width);
+        const std::size_t right = edge(x + 1, out.width, size.width);
+        std::array<std::uint64_t, 4> sum{};
+        for (std::size_t sy = top; sy < bottom; ++sy) {
+          const std::uint8_t* p = rgba + (sy * stride) + (left * 4);
+          for (std::size_t sx = left; sx < right; ++sx, p += 4) {
+            const std::uint64_t a = p[3];
+            sum[0] += a * p[0];
+            sum[1] += a * p[1];
+            sum[2] += a * p[2];
+            sum[3] += a;
+          }
+        }
+        const std::uint64_t count = (bottom - top) * (right - left);
+        for (std::size_t c = 0; c < 3; ++c) {
+          o[c] = sum[3] == 0 ? std::uint8_t{0} : static_cast<std::uint8_t>((sum[c] + (sum[3] / 2)) / sum[3]);
+        }
+        o[3] = static_cast<std::uint8_t>((sum[3] + (count / 2)) / count);
+      }
+    }
+    return out;
+  }
+
+  Picture preview(const std::uint8_t* rgba, Size size, int longest) {
+    const int side = std::max(size.width, size.height);
+    if (side <= longest) {
+      return shrunk(rgba, size, size.width, size.height);
+    }
+    const auto part = [&](int v) { return std::max(1, static_cast<int>(static_cast<std::int64_t>(v) * longest / side)); };
+    return shrunk(rgba, size, part(size.width), part(size.height));
+  }
+
+} // namespace photo_edit

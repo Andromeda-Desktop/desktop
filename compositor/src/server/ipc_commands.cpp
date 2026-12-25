@@ -10,6 +10,7 @@
 #include "overview/overview.h"
 #include "layer/layer_surface.h"
 #include "lock/session_lock.h"
+#include "output/auto_rotate.h"
 #include "output/identity.h"
 #include "output/mode_selection.h"
 #include "output/output.h"
@@ -772,6 +773,17 @@ namespace andromeda {
           std::println("  fallback: {}", fallback);
         }
 
+        if (const std::string profile = output.value("color_profile", ""); !profile.empty()) {
+          const std::string error = output.value("color_profile_error", "");
+          const std::string name = output.value("color_profile_name", "");
+          std::println(
+              "  color profile: {}{}", name.empty() ? profile : name,
+              !error.empty()                                ? " (not used: " + error + ")"
+                  : output.value("color_profile_active", false) ? ""
+                                                                : " (waits while HDR is on)"
+          );
+        }
+
         const int configuredDepth = output.value("bit_depth", 8);
         const std::string format = output.value("render_format", "invalid");
         const std::string_view activeDepth = !output.value("enabled", false) ? "none"
@@ -1280,6 +1292,10 @@ namespace andromeda {
       const wlr_box usable = desktopEnabled ? output->usableArea() : wlr_box{};
       const WorkspaceGroup* group = output->workspaceGroup();
       const Workspace* activeWorkspace = group != nullptr ? group->active() : nullptr;
+      nlohmann::json workspaceAxis = nullptr;
+      if (group != nullptr) {
+        workspaceAxis = group->workspaceAxis() == WorkspaceAxis::Horizontal ? "horizontal" : "vertical";
+      }
       // Unknown while the output is off: nothing is drawn to scan out.
       nlohmann::json directScanout = nullptr;
       if (desktopEnabled && !output->dpmsOff()) {
@@ -1323,11 +1339,13 @@ namespace andromeda {
           {"focused", output.get() == preferred},
           {"active_workspace", activeWorkspace != nullptr ? activeWorkspace->id() : ""},
           {"active_workspace_name", activeWorkspace != nullptr ? activeWorkspace->name() : ""},
+          {"workspace_axis", std::move(workspaceAxis)},
           {"position", {{"x", layoutBox.x}, {"y", layoutBox.y}}},
           {"logical_size",
            {{"width", desktopEnabled ? layoutBox.width : 0}, {"height", desktopEnabled ? layoutBox.height : 0}}},
           {"usable_area", {{"x", usable.x}, {"y", usable.y}, {"width", usable.width}, {"height", usable.height}}},
           {"transform", transformName(wlrOutput->transform)},
+          {"turned", output->turned()},
           {"scale", wlrOutput->scale},
           {"adaptive_sync", std::move(adaptiveSync)},
           {"hdr_active", output->hdrActive()},
@@ -1357,6 +1375,10 @@ namespace andromeda {
           {"primaries", description != nullptr ? primariesName(description->primaries) : "none"},
           {"sdr_white", output->sdrWhite()},
           {"sdr_transfer", output->configuredSdrTransfer() == SdrTransfer::Srgb ? "srgb" : "gamma22"},
+          {"color_profile", output->colorProfile().setting},
+          {"color_profile_name", output->colorProfile().name},
+          {"color_profile_active", output->colorProfile().transform != nullptr && !output->hdrActive()},
+          {"color_profile_error", output->colorProfile().error},
           {"bit_depth", output->configuredBitDepth()},
           {"bit_depth_active", output->bitDepthActive()},
           {"bit_depth_fallback_reason", output->bitDepthFallbackReason()},
@@ -1897,6 +1919,22 @@ namespace andromeda {
     return nlohmann::json{{"ok", nullptr}};
   }
 
+  nlohmann::json IpcCommands::turnForTest(Server& server, std::string_view arg) {
+    if (arg == "tablet" || arg == "laptop") {
+      server.setTabletForTest(arg == "tablet");
+      return nlohmann::json{{"ok", nullptr}};
+    }
+    constexpr std::array<std::string_view, 5> kEdges = {"unknown", "top", "left", "bottom", "right"};
+    const auto edge = std::ranges::find(kEdges, arg);
+    if (edge == kEdges.end()) {
+      return nlohmann::json{
+          {"err", "expected tablet, laptop, or the edge that points up: unknown, top, left, bottom, right"}
+      };
+    }
+    server.setPanelEdgeForTest(static_cast<PanelEdgeUp>(edge - kEdges.begin()));
+    return nlohmann::json{{"ok", nullptr}};
+  }
+
   nlohmann::json IpcCommands::blurCompositeSplit(Server& server, std::string_view arg) {
     if (arg != "on" && arg != "off") {
       return nlohmann::json{{"err", "expected on or off"}};
@@ -1994,6 +2032,23 @@ namespace andromeda {
       pixels[output->wlr()->name] = fx_output_optimized_blur_pixels_for_test(output->wlr());
     }
     return nlohmann::json{{"ok", {{"pixels", std::move(pixels)}}}};
+  }
+
+  nlohmann::json IpcCommands::displayPixel(Server& server, std::string_view arg) {
+    std::istringstream input{std::string(arg)};
+    std::string name;
+    int x = 0;
+    int y = 0;
+    if (!(input >> name >> x >> y)) {
+      return nlohmann::json{{"err", "expected <output> <x> <y>"}};
+    }
+    for (const auto& output : server.outputs()) {
+      if (name == output->wlr()->name) {
+        const std::optional<std::array<uint8_t, 3>> rgb = output->displayPixelForTest(x, y);
+        return rgb ? nlohmann::json{{"ok", {{"rgb", *rgb}}}} : nlohmann::json{{"err", "no frame to read"}};
+      }
+    }
+    return nlohmann::json{{"err", "unknown output"}};
   }
 
   nlohmann::json IpcCommands::cursorState(Server& server, std::string_view /*arg*/) {
@@ -2154,6 +2209,9 @@ namespace andromeda {
       {"lid-test", "<open|closed|gone|suspend|resume>",
        "set the lid as a lid switch would, remove it, or remove it in a session suspend and resume (harness only)", IpcCommandGroup::Harness, true,
        &IpcCommands::lidForTest, nullptr},
+      {"turn-test", "<tablet|laptop|unknown|top|left|bottom|right>",
+       "fold the computer or turn it, as its tablet switch and orientation sensor would (harness only)",
+       IpcCommandGroup::Harness, true, &IpcCommands::turnForTest, nullptr},
       {"blur-composite-split", "<on|off>",
        "composite backdrop blur through an effect buffer and wait until every output has drawn it (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::blurCompositeSplit, nullptr, 35},
@@ -2167,6 +2225,9 @@ namespace andromeda {
       {"blur-cache-pixels", "",
        "pixels the optimized blur cache re-rendered and background nodes tracked, per output (harness only)",
        IpcCommandGroup::Harness, false, &IpcCommands::blurCachePixels, nullptr},
+      {"display-pixel", "<output> <x> <y>",
+       "one pixel of an output's last frame as the display gets it, color profile included (harness only)",
+       IpcCommandGroup::Harness, true, &IpcCommands::displayPixel, nullptr},
       {"output-commits", "", "committed frame count per output", IpcCommandGroup::Harness, false,
        &IpcCommands::outputCommits, nullptr},
       {"output-test-modes", "<output> <mode>...",

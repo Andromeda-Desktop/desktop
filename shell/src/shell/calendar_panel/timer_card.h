@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,8 +36,8 @@ public:
   TimerCard(CountdownService& timers, Hooks hooks);
   ~TimerCard();
 
-  // The card with its inner padding; the caller gives it its glass.
-  [[nodiscard]] std::unique_ptr<Flex> create(float scale);
+  // The card with its inner padding (logical px; none: a tile's); the caller gives it its glass.
+  [[nodiscard]] std::unique_ptr<Flex> create(float scale, std::optional<float> padding = std::nullopt);
   // On while the panel shows: the time counts, and a change of the timers rebuilds the rows.
   void setActive(bool active);
 

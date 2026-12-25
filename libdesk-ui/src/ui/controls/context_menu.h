@@ -49,6 +49,7 @@ struct ContextMenuControlEntry {
   struct Dot {
     std::int32_t id = 0;
     ColorSpec color;
+    bool selected = false; // a ring around it: the colour in use
   };
   std::vector<Dot> dots;
   // A leading 16 app icon (an icon file, as AppIconNode takes it) in the symbol column; it counts as a symbol for the

@@ -7,6 +7,7 @@
 #include <andromedafx/render/audio.h>
 #include <wlr/util/box.h>
 
+struct wlr_buffer;
 struct wlr_output;
 struct wlr_output_state;
 struct wlr_renderer;
@@ -253,6 +254,10 @@ void wlr_scene_output_acknowledge_damage_for_test(
 void fx_renderer_fail_target_copies_for_test(struct wlr_renderer* renderer, bool fail);
 // Exists for the blur-cache-pixels harness IPC: pixels the output's optimized blur cache has re-rendered.
 uint64_t fx_output_optimized_blur_pixels_for_test(struct wlr_output* output);
+// One pixel (R G B) of a rendered buffer as the display gets it, color profile included. False when it cannot be read.
+bool fx_renderer_read_display_pixel_for_test(
+    struct wlr_renderer* renderer, struct wlr_buffer* buffer, int x, int y, uint8_t rgb[3]
+);
 // Exists for tests/effects.c: makes saving an unfiltered effect capture fail.
 void fx_renderer_fail_effect_capture_for_test(struct wlr_renderer* renderer, bool fail);
 // Exists for tests/effects.c and the animation-capture-fail harness IPC: makes every animation capture fail.

@@ -72,6 +72,20 @@ namespace settings {
         {"input.touchpad.tap_button_map", "mouse", "settings.input.touchpad.tap-map"},
     });
 
+    // What those rows call the values they write.
+    constexpr auto kInputValues = std::to_array<std::pair<std::string_view, std::string_view>>({
+        {"flat", "settings.input.accel.flat"},
+        {"adaptive", "settings.input.accel.adaptive"},
+        {"button_areas", "settings.input.touchpad.click-method.button-areas"},
+        {"clickfinger", "settings.input.touchpad.click-method.clickfinger"},
+        {"left_right_middle", "settings.input.touchpad.tap-map.lrm"},
+        {"left_middle_right", "settings.input.touchpad.tap-map.lmr"},
+        {"timeout", "settings.input.touchpad.drag-lock.timeout"},
+        {"sticky", "settings.input.touchpad.drag-lock.sticky"},
+        {"global", "settings.input.keyboard.track-layout.global"},
+        {"window", "settings.input.keyboard.track-layout.window"},
+    });
+
     // A change's path as a registry row writes it.
     std::vector<std::string> rowPath(const std::vector<std::string>& path) {
       return path.size() == 2 && path[0] == ConfigService::kCompositorRoot ? compositorSettingPath(path[1]) : path;
@@ -122,24 +136,6 @@ namespace settings {
       return formatSliderValue(value, integer) + (suffix.empty() ? std::string{} : " " + suffix);
     }
 
-    // What the row shows now, for a value the user never stored.
-    std::string shownText(const SettingEntry& entry) {
-      if (const auto* toggle = std::get_if<ToggleSetting>(&entry.control)) {
-        return onOff(toggle->checked);
-      }
-      if (const auto* slider = std::get_if<SliderSetting>(&entry.control)) {
-        return level(slider->value, slider->integerValue, slider->valueSuffix);
-      }
-      if (const auto* stepper = std::get_if<StepperSetting>(&entry.control)) {
-        return level(stepper->value, true, stepper->valueSuffix);
-      }
-      if (const auto* select = std::get_if<SelectSetting>(&entry.control)) {
-        const auto option = std::ranges::find(select->options, select->selectedValue, &SelectOption::value);
-        return option != select->options.end() ? option->label : std::string{};
-      }
-      return {};
-    }
-
     std::string valueText(const toml::node& value, const SettingEntry* entry) {
       const auto text = value.value_exact<std::string>();
       const auto flag = value.is_boolean() ? value.value<bool>()
@@ -174,6 +170,10 @@ namespace settings {
         return onOff(*flag);
       }
       if (text) {
+        if (const auto* named = std::ranges::find(kInputValues, *text, &decltype(kInputValues)::value_type::first);
+            entry == nullptr && named != kInputValues.end()) {
+          return i18n::tr(named->second);
+        }
         const std::string shortText = StringUtils::truncateUtf8CodePoints(*text, kMaxValueLength);
         return shortText.size() < text->size() ? shortText + "…" : shortText;
       }
@@ -205,7 +205,7 @@ namespace settings {
       if (value) {
         return valueText(*noctalia::config::storedNode(*value), entry);
       }
-      const std::string shown = byDefault != nullptr ? shownText(*byDefault) : std::string{};
+      const std::string shown = byDefault != nullptr ? settingShownText(*byDefault) : std::string{};
       return shown.empty() ? i18n::tr("settings.changes.default") : shown;
     }
 
@@ -300,6 +300,23 @@ namespace settings {
     }
 
   } // namespace
+
+  std::string settingShownText(const SettingEntry& entry) {
+    if (const auto* toggle = std::get_if<ToggleSetting>(&entry.control)) {
+      return onOff(toggle->checked);
+    }
+    if (const auto* slider = std::get_if<SliderSetting>(&entry.control)) {
+      return level(slider->value, slider->integerValue, slider->valueSuffix);
+    }
+    if (const auto* stepper = std::get_if<StepperSetting>(&entry.control)) {
+      return level(stepper->value, true, stepper->valueSuffix);
+    }
+    if (const auto* select = std::get_if<SelectSetting>(&entry.control)) {
+      const auto option = std::ranges::find(select->options, select->selectedValue, &SelectOption::value);
+      return option != select->options.end() ? option->label : std::string{};
+    }
+    return {};
+  }
 
   ChangeText describeChange(
       const ChangeRecord& record, std::span<const SettingEntry> registry, std::span<const SettingEntry> defaults

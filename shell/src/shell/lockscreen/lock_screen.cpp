@@ -302,8 +302,9 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
     notifyLockAborted();
     return false;
   }
-  // A held lock still takes a stronger reason (phone, sleep) after the lock screen was switched off.
-  if (!relock && !isLockHeldOrQueued() && m_configService != nullptr && !m_configService->isLockScreenEnabled()) {
+  // A held lock still takes a stronger reason (phone, sleep) after the lock screen was switched off. A switch to another
+  // user always locks: this session stays open behind theirs.
+  if (!relock && reason != LockLifecycle::Relock::Switch && !isLockHeldOrQueued() && m_configService != nullptr && !m_configService->isLockScreenEnabled()) {
     invalidateDesktopCaptures();
     kLog.debug("lock screen disabled");
     notifyLockAborted();
@@ -504,6 +505,7 @@ void LockScreen::endLock(LockLifecycle::Event event) {
   }
   const bool relocked = queued.reason == LockLifecycle::Relock::Phone ? lockFromPhone(queued.relock)
       : queued.reason == LockLifecycle::Relock::Sleep                 ? lockForSleep(queued.relock)
+      : queued.reason == LockLifecycle::Relock::Switch                ? lockForSwitch()
                                                                       : lock(queued.relock);
   if (!relocked) {
     cancelPendingAfterLocked();
@@ -1037,6 +1039,17 @@ bool LockScreen::lockForSleep(bool relock) {
     return true;
   }
   return startLock(LockLifecycle::Relock::Sleep, relock);
+}
+
+bool LockScreen::lockForSwitch() {
+  if (remote()) {
+    m_remote->lock("switch");
+    return true;
+  }
+  if (m_lifecycle.queueRelock({.reason = LockLifecycle::Relock::Switch})) {
+    return true;
+  }
+  return startLock(LockLifecycle::Relock::Switch, false);
 }
 
 bool LockScreen::isSessionLocked() const noexcept { return remote() ? m_remote->locked() : m_lifecycle.locked(); }

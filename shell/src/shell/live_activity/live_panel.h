@@ -51,6 +51,7 @@ private:
   void doLayout(Renderer& renderer, float width, float height) override;
   void doUpdate(Renderer& renderer) override;
   void sync();
+  void count();
   [[nodiscard]] std::vector<Row> rows();
   void press(std::size_t row, std::function<void()> Row::* what);
   [[nodiscard]] float rowsHeight() const;
@@ -64,5 +65,5 @@ private:
   std::vector<Row> m_rows;
   std::size_t m_running = 0; // the rows before the gap
   InputArea* m_pendingFocus = nullptr;
-  Timer m_second; // a call or a recording counts
+  Timer m_second; // a call, a recording or a timer counts
 };

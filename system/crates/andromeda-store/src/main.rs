@@ -30,7 +30,7 @@ const IDLE_EXIT: Duration = Duration::from_secs(600);
 const IDLE_CHECK: Duration = Duration::from_secs(60);
 
 fn main() -> Result<()> {
-    andromeda_rt::init_log();
+    andromeda_rt::crash::init("andromeda-store");
     andromeda_rt::run(andromeda_rt::BLOCKING_THREADS, serve)
 }
 

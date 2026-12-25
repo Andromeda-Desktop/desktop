@@ -103,6 +103,7 @@
 #include "shell/launcher/launcher_panel.h"
 #include "shell/notification_center/notification_center_panel.h"
 #include "shell/calendar_panel/calendar_panel.h"
+#include "shell/calendar_panel/timer_panel.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/live_activity/live_panel.h"
 #include "shell/phone/phone_panel.h"
@@ -269,7 +270,9 @@ void Application::initUiRenderSurfacesAndSettings() {
   m_settingsWindow.setSessionBus(m_bus.get());
   m_settingsWindow.setConnectivityProviders([this] { return network(); }, [this] { return bluetooth(); });
   m_settingsWindow.setAudioProvider([this] { return pipewire(); });
+  m_settingsWindow.setBrightnessProvider([this] { return m_brightnessService.get(); });
   m_settingsWindow.setMprisProvider([this] { return mpris(); });
+  m_settingsWindow.setLinkProvider([this] { return m_linkService.get(); });
   m_settingsWindow.setPowerProfilesProvider([this] { return powerProfiles(); });
   m_settingsWindow.setPowerConfigProvider([this] { return m_powerConfigService.get(); });
   m_settingsWindow.setIdleInhibitor(&m_idleInhibitor);
@@ -569,6 +572,9 @@ void Application::initInputDispatch() {
     if (m_trayMenu.onPointerEvent(event)) {
       return;
     }
+    if (m_windowMenu.onPointerEvent(event)) {
+      return;
+    }
     if (m_settingsWindow.onPointerEvent(event))
       return;
     if (m_activityWindow.onPointerEvent(event))
@@ -854,6 +860,7 @@ void Application::initPanelManagerAndPanels() {
       .nightLight = &m_gammaService,
       .theme = &m_themeService,
       .idleInhibitor = &m_idleInhibitor,
+      .rotationLock = &m_rotationLock,
       .dependencies = &m_dependencyService,
       .platform = &m_compositorPlatform,
       .ipc = &m_ipcService,
@@ -1161,6 +1168,9 @@ void Application::initPanelManagerAndPanels() {
   m_panelManager.setPanelAlias("notifications", "notification-center", {});
   m_panelManager.registerPanel(
       "calendar", std::make_unique<CalendarPanel>(&m_configService, &m_calendarService, &m_compositorPlatform, &m_countdownService)
+  );
+  m_panelManager.registerPanel(
+      "timer", std::make_unique<TimerPanel>(m_configService, m_countdownService, &m_calendarService)
   );
   m_configService.addReloadCallback(
       [this] {
@@ -1553,6 +1563,11 @@ void Application::initNotificationAndOsd() {
 void Application::initBarDockAndLayout() {
   m_trayMenu.initialize(m_wayland, &m_configService, m_trayService.get(), &m_renderContext);
   m_trayMenu.setClosedCallback([this] { m_bar.reevaluateAutoHideAfterPopup(); });
+  m_windowMenu.initialize(m_compositorPlatform, &m_configService, &m_renderContext);
+  if (m_bus != nullptr && compositors::isAndromeda()) {
+    m_windowRules = std::make_unique<WindowRulesService>(*m_bus);
+    m_windowMenu.setRules(m_windowRules.get());
+  }
 
   m_bar.initialize({
       .platform = m_compositorPlatform,

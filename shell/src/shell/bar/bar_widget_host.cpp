@@ -23,6 +23,7 @@
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/window_menu_widget.h"
+#include "shell/bar/widgets/workspaces_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
 #include "shell/panel/panel_manager.h"
@@ -365,6 +366,11 @@ void Bar::populateWidgets(BarInstance& instance) {
     for (const auto& widget : instance.startWidgets) {
       if (auto* tasks = dynamic_cast<TaskbarWidget*>(widget.get()); tasks && tasks->isDock()) {
         tasks->setAppMenu(makeArrow(*tasks, true));
+        for (const auto& before : instance.startWidgets) {
+          if (auto* workspaces = dynamic_cast<WorkspacesWidget*>(before.get())) {
+            workspaces->setBesideDock(true);
+          }
+        }
         break;
       }
     }
@@ -471,7 +477,8 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
           anchorY = *anchorSurfaceY;
         }
         const auto island = islandRectAt(*inst, anchorX, anchorY);
-        const auto source = island ? island : widgetSourceRect(*inst, *w);
+        const Node* part = w->panelSource(panelId);
+        const auto source = island ? island : part != nullptr ? Widget::unpressedRect(*part) : widgetSourceRect(*inst, *w);
         std::optional<std::array<float, 4>> sourceOutput;
         // A sheet under an end-lane island keeps the island's trailing edge (proto .cc, .o-tray: right 8).
         const bool endIsland = island && islandLaneAt(*inst, anchorX, anchorY) == std::optional<std::size_t>{2};

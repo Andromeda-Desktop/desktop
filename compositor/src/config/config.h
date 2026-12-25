@@ -7,6 +7,7 @@
 #include "core/animation.h"
 #include "design_tokens.h"
 #include "layout/layout.h"
+#include "output/auto_rotate.h"
 #include "qos/policy.h"
 #include "scene/ssd_frame_geometry.h"
 
@@ -271,6 +272,16 @@ namespace andromeda {
     LeftMiddleRight,
   };
 
+  // What a three- or four-finger touchpad gesture does.
+  enum class GestureUse : uint8_t {
+    Auto,       // the built-in use of that gesture
+    Workspaces, // switches workspaces, following the fingers
+    Windows,    // scrolls the strip of windows, or steps through the window switcher where there is none
+    Overview,   // opens and closes the overview, following the fingers
+    Actions,    // runs an action for each way
+    None,       // nothing; with nothing on the other axis either, applications get the gesture
+  };
+
   enum class DragLock : uint8_t {
     Off,
     Timeout,
@@ -352,6 +363,9 @@ namespace andromeda {
     float sdrWhite = 203.0F;
     SdrTransfer sdrTransfer = SdrTransfer::Gamma22;
     std::optional<std::string> screenEffect; // "off" disables the default
+    // Corrects SDR colors for the display: the absolute path of its ICC profile, "display" for what the display says of
+    // itself, or empty for none.
+    std::string colorProfile;
     // Render bit depth for SDR output: 8 (default) or 10 for 10-bit SDR.
     int bitDepth = 8;
     // Explicit workspace inventory. A count creates anonymous positional
@@ -372,6 +386,10 @@ namespace andromeda {
     WorkspaceAxis workspaceAxis = WorkspaceAxis::Vertical;
     // Built-in panels only. Disable takes the panel off the desktop while the lid is closed; nothing is saved.
     LidClose lidClose = LidClose::Keep;
+    // Built-in panels only. When the panel turns with the computer; the turn is never saved.
+    AutoRotate autoRotate = AutoRotate::Tablet;
+    // The wl_output_transform a turning panel is held at, or unset while it is free to turn.
+    std::optional<int> rotationLock;
     struct Layout {
       // Layout mode inherited by workspaces on this output.
       std::optional<LayoutMode> mode;
@@ -447,6 +465,10 @@ namespace andromeda {
   };
 
   struct WindowRule {
+    // Where the rule stands; not compared, so a moved line is not a changed rule.
+    std::string file;
+    int line = 0;
+
     RegexPatterns appIdPatterns;
     RegexPatterns titlePatterns;
     RegexPatterns xdgTagPatterns;
@@ -1102,6 +1124,25 @@ namespace andromeda {
       std::array<HotCorner, 4> corners;
       bool operator==(const HotCorners&) const = default;
     } hotCorners;
+
+    struct Gesture {
+      GestureUse use = GestureUse::Auto;
+      // For GestureUse::Actions: left and right, up and down, or in and out.
+      std::array<std::optional<Keybind>, 2> actions;
+      // Run the action again for each further step the fingers go.
+      bool repeat = false;
+      bool operator==(const Gesture&) const = default;
+    };
+
+    // Touchpad gestures of three and four fingers.
+    struct Gestures {
+      Gesture threeHorizontal;
+      Gesture threeVertical;
+      Gesture fourHorizontal;
+      Gesture fourVertical;
+      Gesture fourPinch;
+      bool operator==(const Gestures&) const = default;
+    } gestures;
 
     // Black rounded corners drawn over every output, above all surfaces.
     struct ScreenCorners {

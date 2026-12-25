@@ -49,6 +49,8 @@ public:
   [[nodiscard]] std::string endText(const countdown::Item& timer) const;
   // "Tea", or "Timer for 10 minutes" without a name.
   [[nodiscard]] static std::string title(const countdown::Item& timer);
+  // One that ended rings now: until it is answered, and a minute at most.
+  [[nodiscard]] bool rings() const { return m_ringEnd.active(); }
   // A timer counts or rings, so the computer stays awake for it.
   [[nodiscard]] bool keepsAwake() const;
 

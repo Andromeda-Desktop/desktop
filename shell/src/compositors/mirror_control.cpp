@@ -67,6 +67,10 @@ MirrorControl::~MirrorControl() {
   }
 }
 
+bool MirrorControl::reports(const std::string& target, std::string_view key) const {
+  return m_properties.contains(target + '\n' + std::string(key));
+}
+
 void MirrorControl::setMirror(const std::string& target, const std::string& source) {
   if (m_manager != nullptr) {
     m_lastFailure.clear();
@@ -84,6 +88,18 @@ void MirrorControl::clearMirror(const std::string& target) {
 std::string MirrorControl::property(const std::string& target, std::string_view key) const {
   const auto it = m_properties.find(target + '\n' + std::string(key));
   return it != m_properties.end() ? it->second : std::string();
+}
+
+std::string MirrorControl::connectorWith(std::string_view key) const {
+  std::string found;
+  for (const auto& [name, value] : m_properties) {
+    const std::size_t split = name.find('\n');
+    if (!value.empty() && std::string_view(name).substr(split + 1) == key
+        && (found.empty() || name.substr(0, split) < found)) {
+      found = name.substr(0, split);
+    }
+  }
+  return found;
 }
 
 void MirrorControl::setProperty(const std::string& target, const std::string& key, const std::string& value) {

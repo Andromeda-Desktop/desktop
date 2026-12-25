@@ -4,7 +4,6 @@
 mod battery;
 mod boot_report;
 mod bus;
-mod crash;
 mod crashes;
 mod diagnostics;
 mod display;
@@ -24,6 +23,8 @@ mod memory;
 mod network;
 mod nm;
 mod nm_control;
+mod orientation;
+mod people;
 mod plugs;
 mod policy;
 mod polkit;
@@ -42,6 +43,7 @@ mod state;
 mod storage;
 mod thermal;
 mod units;
+mod wake;
 mod wifi;
 
 use std::path::PathBuf;
@@ -68,7 +70,7 @@ fn main() -> Result<()> {
         return crashes::save_and_free(&name, &PathBuf::from(STATE).join("crashes"));
     }
     let session = std::env::args().nth(1).as_deref() == Some("--session");
-    crash::init(if session { "andromeda-system-session" } else { "andromeda-system" });
+    andromeda_rt::crash::init(if session { "andromeda-system-session" } else { "andromeda-system" });
     andromeda_rt::run(andromeda_rt::BLOCKING_THREADS, |shutdown| async move {
         if session {
             // It ends on `shutdown` itself, after the memory guard resumes a job it holds.
@@ -94,7 +96,8 @@ async fn serve(shutdown: andromeda_rt::Shutdown) -> Result<()> {
         .serve_at(power::PATH, power::Power::default())
         .serve_at(memory::PATH, memory::Memory::default())
         .serve_at(network::PATH, network)
-        .serve_at(login::PATH, login::Login { sleep: sleep_tx })
+        .serve_at(login::PATH, login::Login { sleep: sleep_tx, wakes: wake::Wakes::default() })
+        .serve_at(people::PATH, people::People::new(&state))
         .serve_at(storage::PATH, storage::Storage::default())
         .serve_at(storage::PATH, drives::Drives)
         .serve_at(thermal::PATH, thermal::Thermal::default())
@@ -124,9 +127,11 @@ async fn serve(shutdown: andromeda_rt::Shutdown) -> Result<()> {
     let boot = tokio::spawn(boot_report::begin(state.clone(), asleep));
     tokio::spawn(sleep_report::report_unfinished(conn.clone(), state.clone()));
     tokio::spawn(login::run(conn.clone(), sleep_rx, state.clone()));
+    tokio::spawn(people::run(conn.clone()));
     tokio::spawn(storage::run(conn.clone()));
     tokio::spawn(thermal::run(conn.clone()));
     tokio::spawn(sensors::run(conn.clone()));
+    tokio::spawn(sensors::run_orientation(conn.clone()));
     let store = state.join("crashes");
     tokio::task::spawn_blocking(move || crashes::save_left_devcoredumps(&store));
     let _ = sd_notify::notify(&[sd_notify::NotifyState::Ready]);

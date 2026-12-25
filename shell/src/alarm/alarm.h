@@ -109,6 +109,9 @@ namespace alarms {
     // When advance() has something to do next.
     [[nodiscard]] std::optional<milliseconds> nextChange() const;
 
+    // When the next one starts to ring, a snoozed one again too.
+    [[nodiscard]] std::optional<milliseconds> nextRing() const;
+
     // By the time of day.
     [[nodiscard]] std::vector<Alarm> sorted() const;
     [[nodiscard]] const Alarm* find(std::uint32_t id) const;

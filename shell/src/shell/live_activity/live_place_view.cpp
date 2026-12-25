@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <utility>
 
 namespace {
@@ -129,6 +130,8 @@ void LivePlaceView::build(Side& side) {
   line(side.title, Style::fontSizeBody, FontWeight::SemiBold, ColorRole::Label1);
   line(side.subtitle, pill ? Style::fontSizeBody : Style::fontSizeCaption, FontWeight::Medium, ColorRole::Label2);
   line(side.more, Style::fontSizeCaption, FontWeight::SemiBold, ColorRole::Label2);
+  line(side.ringText, Tokens::typeCaption.size, FontWeight::SemiBold, ColorRole::Label1);
+  side.ringText->setFontFeatures("tnum");
   side.subtitle->setFontFeatures("tnum"); // a running clock keeps its width
   side.title->setFontFeatures(pill ? "tnum" : "");
   const auto button = [&](Button*& out, std::function<void()> Callbacks::* press) {
@@ -206,12 +209,22 @@ bool LivePlaceView::show(std::optional<LivePlaceFace> face) {
 
 void LivePlaceView::fill(Side& side, const LivePlaceFace& face) {
   side.glyph->setGlyph(face.glyph);
-  side.glyph->setGlyphSize((face.progress.has_value() ? kRingGlyph : Style::baseGlyphSize) * m_scale);
-  side.glyph->setColor(toneColor(face.tone, ColorRole::Label1));
+  side.alert = face.tone == LivePlaceFace::Tone::Alert;
+  const float glyph = face.progress.has_value() ? kRingGlyph : side.alert ? kButtonGlyph : Style::baseGlyphSize;
+  side.glyph->setGlyphSize(glyph * m_scale);
+  side.glyph->setColor(
+      side.alert ? colorSpecFromRole(ColorRole::OnAccent) : toneColor(face.tone, face.paused ? ColorRole::Label2 : ColorRole::Label1)
+  );
+  side.disc->setFill(colorSpecFromRole(side.alert ? ColorRole::Accent : ColorRole::Fill2));
   side.track->setVisible(face.progress.has_value());
   side.ring->setVisible(face.progress.has_value());
   side.ring->setProgress(face.progress.value_or(0.0F));
+  side.ring->setColor(colorSpecFromRole(face.paused ? ColorRole::Label2 : ColorRole::Accent));
+  side.ringText->setText(face.progress.has_value() ? face.ringText : std::string());
+  side.ringText->setVisible(!side.ringText->text().empty());
+  side.glyph->setVisible(!side.ringText->visible());
   side.title->setText(face.title);
+  side.title->setColor(colorSpecFromRole(face.paused ? ColorRole::Label2 : ColorRole::Label1));
   side.subtitle->setText(face.subtitle);
   side.subtitle->setColor(toneColor(face.tone, ColorRole::Label2));
   side.more->setText(face.more > 0 ? "+" + std::to_string(face.more) : std::string());
@@ -374,16 +387,8 @@ void LivePlaceView::layoutSide(Renderer& renderer, Side& side, float width) {
   }
   const float height = side.root->height();
   const float lead = kLead * m_scale;
-  const auto centre = [&](Node& node, float w, float h) {
-    node.setPosition(std::round((lead - w) * 0.5F), std::round((height - h) * 0.5F));
-  };
-  const float ring = kRing * m_scale;
-  centre(*side.track, ring, ring);
-  side.ring->setSize(ring, ring);
-  centre(*side.ring, ring, ring);
-  side.ring->layout(renderer);
-  side.glyph->measure(renderer);
-  centre(*side.glyph, side.glyph->width(), side.glyph->height());
+  side.disc->setVisible(side.alert);
+  layoutLead(renderer, side, lead * 0.5F, kRing * m_scale);
 
   float textEnd = width - kButtonInset * m_scale;
   if (side.action->visible()) {
@@ -419,18 +424,30 @@ void LivePlaceView::layoutSide(Renderer& renderer, Side& side, float width) {
   }
 }
 
-void LivePlaceView::layoutDot(Renderer& renderer, Side& side, float width) {
-  side.disc->setVisible(false);
+// Everything round before the words shares one middle: the disc, the ring with its track, and the symbol or count in it.
+void LivePlaceView::layoutLead(Renderer& renderer, Side& side, float middle, float size) {
   const float height = side.root->height();
   const auto centre = [&](Node& node) {
-    node.setPosition(std::round((width - node.width()) * 0.5F), std::round((height - node.height()) * 0.5F));
+    node.setPosition(std::round(middle - node.width() * 0.5F), std::round((height - node.height()) * 0.5F));
   };
-  centre(*side.track);
-  side.ring->setSize(side.track->width(), side.track->height());
-  centre(*side.ring);
+  for (Node* round : std::initializer_list<Node*>{side.disc, side.track, side.ring}) {
+    round->setSize(size, size);
+    centre(*round);
+  }
   side.ring->layout(renderer);
   side.glyph->measure(renderer);
   centre(*side.glyph);
+  if (side.ringText->visible()) {
+    side.ringText->measure(renderer);
+    side.ringText->setPosition(
+        std::round(middle - side.ringText->width() * 0.5F), std::floor((height - side.ringText->height()) * 0.5F)
+    );
+  }
+}
+
+void LivePlaceView::layoutDot(Renderer& renderer, Side& side, float width) {
+  side.disc->setVisible(side.alert);
+  layoutLead(renderer, side, width * 0.5F, side.track->width());
 }
 
 void LivePlaceView::layoutPill(Renderer& renderer, Side& side, float width) {
@@ -440,9 +457,6 @@ void LivePlaceView::layoutPill(Renderer& renderer, Side& side, float width) {
   const float inset = capsule ? kCapsuleInset : kPillInset;
   const float end = capsule ? kCapsuleEnd : kPillEnd;
   const float round = roundSize * m_scale;
-  const auto centre = [&](Node& node, float middle) {
-    node.setPosition(std::round(middle - node.width() * 0.5F), std::round((height - node.height()) * 0.5F));
-  };
   if (&side == &m_sides[m_front] && m_face.has_value()) {
     const bool swap = m_hovered && !m_face->hoverTitle.empty();
     side.title->setText(swap ? m_face->hoverTitle : m_face->title);
@@ -450,7 +464,7 @@ void LivePlaceView::layoutPill(Renderer& renderer, Side& side, float width) {
   }
   const bool action = side.action->visible();
   const bool ring = side.ring->visible();
-  const bool roundLead = action || ring;
+  const bool roundLead = action || ring || side.alert;
   side.disc->setVisible(roundLead && !ring);
   side.glyph->measure(renderer);
   if (action) {
@@ -462,15 +476,7 @@ void LivePlaceView::layoutPill(Renderer& renderer, Side& side, float width) {
   float from = end * m_scale;
   float to = width - end * m_scale;
   if (roundLead) {
-    const float middle = inset * m_scale + round * 0.5F;
-    side.disc->setSize(round, round);
-    centre(*side.disc, middle);
-    side.track->setSize(round, round);
-    centre(*side.track, middle);
-    side.ring->setSize(round, round);
-    centre(*side.ring, middle);
-    side.ring->layout(renderer);
-    centre(*side.glyph, middle);
+    layoutLead(renderer, side, inset * m_scale + round * 0.5F, round);
     from = (inset + roundSize + kPillGap) * m_scale;
     to = width - from; // the words are centred between the lead and its mirror image, button or not
   }

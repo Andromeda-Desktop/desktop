@@ -23,6 +23,9 @@ namespace settings {
     std::size_t others = 0; // rows this change moved besides the titled one
   };
 
+  // What a row shows now, as text; empty for a row without a value.
+  [[nodiscard]] std::string settingShownText(const SettingEntry& entry);
+
   // `registry` holds the rows of today's config, `defaults` those of a config without any change.
   [[nodiscard]] ChangeText describeChange(
       const noctalia::config::ChangeRecord& record, std::span<const SettingEntry> registry,
