@@ -147,6 +147,23 @@
     "other-folder": "在設定中選擇其他…",
     "photo": "相片",
     "pointer": "指標",
+    "preview": {
+      "close": "關閉",
+      "copied": "已複製",
+      "copy": "複製",
+      "copying": "正在複製…",
+      "lock": "鎖定",
+      "mark-up": "標記",
+      "not-copied": "未複製",
+      "not-saved": "未儲存：{reason}",
+      "not-saved-short": "未儲存",
+      "pin": "釘選到螢幕",
+      "pin-title": "已釘選的截圖",
+      "saved-in": "已儲存到 {folder}",
+      "saving": "正在儲存…",
+      "title": "截圖預覽",
+      "unlock": "解除鎖定"
+    },
     "same-area": "上次的區域",
     "save-in": "儲存至",
     "screen": "螢幕",
@@ -901,6 +918,10 @@
     },
     "schema": {
       "shell": {
+        "screenshot-show-preview": {
+          "description": "截圖後顯示預覽卡片，而不是已儲存通知",
+          "label": "顯示預覽"
+        },
         "screenshot-timer": {
           "description": "在截圖列拍攝前保持畫面活動並等待此時長",
           "label": "計時器"

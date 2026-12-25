@@ -152,6 +152,23 @@
     "other-folder": "Khác trong Cài đặt…",
     "photo": "Ảnh",
     "pointer": "Con trỏ",
+    "preview": {
+      "close": "Đóng",
+      "copied": "Đã sao chép",
+      "copy": "Sao chép",
+      "copying": "Đang sao chép…",
+      "lock": "Khóa",
+      "mark-up": "Chú thích",
+      "not-copied": "Chưa sao chép",
+      "not-saved": "Chưa lưu: {reason}",
+      "not-saved-short": "Chưa lưu",
+      "pin": "Ghim lên màn hình",
+      "pin-title": "Ảnh chụp màn hình đã ghim",
+      "saved-in": "Đã lưu trong {folder}",
+      "saving": "Đang lưu…",
+      "title": "Xem trước ảnh chụp màn hình",
+      "unlock": "Mở khóa"
+    },
     "same-area": "Cùng khu vực lần trước",
     "save-in": "Lưu vào",
     "screen": "Màn hình",
@@ -3038,6 +3055,10 @@
         },
         "screenshot-show-cursor": {
           "description": "Bao gồm con trỏ chuột trong màn hình chụp"
+        },
+        "screenshot-show-preview": {
+          "description": "Hiện thẻ xem trước sau khi chụp màn hình thay cho thông báo đã lưu",
+          "label": "Hiện xem trước"
         },
         "screenshot-timer": {
           "description": "Chờ khoảng thời gian này, khi màn hình vẫn hoạt động, trước khi thanh chụp màn hình chụp ảnh",

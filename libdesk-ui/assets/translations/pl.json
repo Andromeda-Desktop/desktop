@@ -148,6 +148,23 @@
     "other-folder": "Inny w Ustawieniach…",
     "photo": "Zdjęcie",
     "pointer": "Kursor",
+    "preview": {
+      "close": "Zamknij",
+      "copied": "Skopiowano",
+      "copy": "Kopiuj",
+      "copying": "Kopiowanie…",
+      "lock": "Zablokuj",
+      "mark-up": "Adnotuj",
+      "not-copied": "Nie skopiowano",
+      "not-saved": "Nie zapisano: {reason}",
+      "not-saved-short": "Nie zapisano",
+      "pin": "Przypnij do ekranu",
+      "pin-title": "Przypięty zrzut ekranu",
+      "saved-in": "Zapisano w {folder}",
+      "saving": "Zapisywanie…",
+      "title": "Podgląd zrzutu ekranu",
+      "unlock": "Odblokuj"
+    },
     "same-area": "Ten sam obszar co ostatnio",
     "save-in": "Zapisz w",
     "screen": "Ekran",
@@ -2229,6 +2246,10 @@
         "screenshot-save-to-file": {
           "description": "Zapisuj zrzuty ekranu jako pliki PNG w katalog wyjścia",
           "label": "Zapisz do pliku"
+        },
+        "screenshot-show-preview": {
+          "description": "Po zrobieniu zrzutu ekranu pokazuj kartę z podglądem zamiast powiadomienia o zapisaniu",
+          "label": "Pokazuj podgląd"
         },
         "screenshot-timer": {
           "description": "Czekaj tyle czasu przy działających ekranach, zanim pasek zrzutu wykona zdjęcie",

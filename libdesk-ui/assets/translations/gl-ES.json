@@ -130,6 +130,23 @@
     "other-folder": "Outra en Axustes…",
     "photo": "Foto",
     "pointer": "Punteiro",
+    "preview": {
+      "close": "Pechar",
+      "copied": "Copiada",
+      "copy": "Copiar",
+      "copying": "Copiando…",
+      "lock": "Bloquear",
+      "mark-up": "Marcar",
+      "not-copied": "Non copiada",
+      "not-saved": "Non gardada: {reason}",
+      "not-saved-short": "Non gardada",
+      "pin": "Fixar na pantalla",
+      "pin-title": "Captura de pantalla fixada",
+      "saved-in": "Gardada en {folder}",
+      "saving": "Gardando…",
+      "title": "Vista previa da captura",
+      "unlock": "Desbloquear"
+    },
     "same-area": "Mesma área que a última vez",
     "save-in": "Gardar en",
     "screen": "Pantalla",
@@ -2643,6 +2660,10 @@
         "screenshot-save-to-file": {
           "description": "Garda as capturas de pantalla como ficheiros PNG no directorio de saída",
           "label": "Gardar en ficheiro"
+        },
+        "screenshot-show-preview": {
+          "description": "Mostrar unha tarxeta de vista previa despois de facer unha captura de pantalla en lugar dunha notificación de gardado",
+          "label": "Mostrar vista previa"
         },
         "screenshot-timer": {
           "description": "Agardar este tempo, coas pantallas en movemento, antes de que a barra de captura tome a imaxe",

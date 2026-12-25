@@ -152,6 +152,23 @@
     "other-folder": "在设置中选择其他…",
     "photo": "照片",
     "pointer": "指针",
+    "preview": {
+      "close": "关闭",
+      "copied": "已复制",
+      "copy": "复制",
+      "copying": "正在复制…",
+      "lock": "锁定",
+      "mark-up": "标记",
+      "not-copied": "未复制",
+      "not-saved": "未保存：{reason}",
+      "not-saved-short": "未保存",
+      "pin": "固定到屏幕",
+      "pin-title": "已固定的截图",
+      "saved-in": "已保存到 {folder}",
+      "saving": "正在保存…",
+      "title": "截图预览",
+      "unlock": "解锁"
+    },
     "same-area": "上次的区域",
     "save-in": "保存至",
     "screen": "屏幕",
@@ -3499,6 +3516,10 @@
         "screenshot-skip-annotate-on-copy-save": {
           "description": "在区域选择界面中直接复制或保存；按下 Enter 或 Space 键仍会打开编辑器",
           "label": "复制或保存时跳过编辑器"
+        },
+        "screenshot-show-preview": {
+          "description": "截图后显示预览卡片，而不是已保存通知",
+          "label": "显示预览"
         },
         "screenshot-timer": {
           "description": "在截图栏拍摄前保持画面活动并等待此时长",

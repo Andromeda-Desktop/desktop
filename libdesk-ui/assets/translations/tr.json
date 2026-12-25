@@ -150,6 +150,23 @@
     "other-folder": "Ayarlar'da diğeri…",
     "photo": "Fotoğraf",
     "pointer": "İmleç",
+    "preview": {
+      "close": "Kapat",
+      "copied": "Kopyalandı",
+      "copy": "Kopyala",
+      "copying": "Kopyalanıyor…",
+      "lock": "Kilitle",
+      "mark-up": "İşaretle",
+      "not-copied": "Kopyalanmadı",
+      "not-saved": "Kaydedilmedi: {reason}",
+      "not-saved-short": "Kaydedilmedi",
+      "pin": "Ekrana sabitle",
+      "pin-title": "Sabitlenmiş ekran görüntüsü",
+      "saved-in": "{folder} konumuna kaydedildi",
+      "saving": "Kaydediliyor…",
+      "title": "Ekran görüntüsü önizlemesi",
+      "unlock": "Kilidi aç"
+    },
     "same-area": "Son seferki aynı alan",
     "save-in": "Kaydetme yeri",
     "screen": "Ekran",
@@ -3016,6 +3033,10 @@
         "screenshot-show-cursor": {
           "description": "Ekran alıntılarına fare imlecini dahil et",
           "label": "İmleci Göster"
+        },
+        "screenshot-show-preview": {
+          "description": "Ekran görüntüsü aldıktan sonra kaydedildi bildirimi yerine bir önizleme kartı göster",
+          "label": "Önizlemeyi Göster"
         },
         "screenshot-timer": {
           "description": "Ekran görüntüsü çubuğu çekmeden önce ekranlar hareket halindeyken bu kadar bekle",

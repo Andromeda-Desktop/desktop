@@ -37,6 +37,23 @@
     "other-folder": "Inšaja ŭ Naładach…",
     "photo": "Fota",
     "pointer": "Kursor",
+    "preview": {
+      "close": "Zakryć",
+      "copied": "Skapijavana",
+      "copy": "Skapijavać",
+      "copying": "Kapijavannie…",
+      "lock": "Zablakiravać",
+      "mark-up": "Razmietka",
+      "not-copied": "Nie skapijavana",
+      "not-saved": "Nie zachavana: {reason}",
+      "not-saved-short": "Nie zachavana",
+      "pin": "Zamacavać na ekranie",
+      "pin-title": "Zamacavany zdymak ekrana",
+      "saved-in": "Zachavana ŭ {folder}",
+      "saving": "Zachavannie…",
+      "title": "Pieradprahlad zdymka ekrana",
+      "unlock": "Razblakiravać"
+    },
     "same-area": "Taja ž vobłasć",
     "save-in": "Zachavać u",
     "screen": "Ekran",
@@ -81,6 +98,10 @@
     },
     "schema": {
       "shell": {
+        "screenshot-show-preview": {
+          "description": "Pakazvać paśla zdymka ekrana kartku pieradprahladu zamiest apaviaščennia pra zachavannie",
+          "label": "Pakazvać pieradprahlad"
+        },
         "screenshot-timer": {
           "description": "Čakać hety čas, pakul ekrany ruchajucca, pierš čym panel zdymka ekrana zrobić zdymak",
           "label": "Tajmier"

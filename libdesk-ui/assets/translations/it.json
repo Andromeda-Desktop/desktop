@@ -152,6 +152,23 @@
     "other-folder": "Altra in Impostazioni…",
     "photo": "Foto",
     "pointer": "Puntatore",
+    "preview": {
+      "close": "Chiudi",
+      "copied": "Copiato",
+      "copy": "Copia",
+      "copying": "Copia in corso…",
+      "lock": "Blocca",
+      "mark-up": "Annota",
+      "not-copied": "Non copiato",
+      "not-saved": "Non salvato: {reason}",
+      "not-saved-short": "Non salvato",
+      "pin": "Fissa sullo schermo",
+      "pin-title": "Screenshot fissato",
+      "saved-in": "Salvato in {folder}",
+      "saving": "Salvataggio…",
+      "title": "Anteprima screenshot",
+      "unlock": "Sblocca"
+    },
     "same-area": "Stessa area dell'ultima volta",
     "save-in": "Salva in",
     "screen": "Schermo",
@@ -3451,6 +3468,10 @@
         "screenshot-skip-annotate-on-copy-save": {
           "description": "Copia e salva nella zona di sovrapposizione, il salvataggio avviene immediatamente; Invio e Spazio aprono comunque l'editor.",
           "label": "Salta l'editor quando copi o salvi"
+        },
+        "screenshot-show-preview": {
+          "description": "Mostra una scheda di anteprima dopo uno screenshot invece di una notifica di salvataggio",
+          "label": "Mostra anteprima"
         },
         "screenshot-timer": {
           "description": "Attendi questo tempo, con gli schermi in movimento, prima che la barra di cattura scatti la foto",

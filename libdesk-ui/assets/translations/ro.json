@@ -152,6 +152,23 @@
     "other-folder": "Altul în Setări…",
     "photo": "Foto",
     "pointer": "Indicator",
+    "preview": {
+      "close": "Închide",
+      "copied": "Copiată",
+      "copy": "Copiază",
+      "copying": "Se copiază…",
+      "lock": "Blochează",
+      "mark-up": "Adnotează",
+      "not-copied": "Necopiată",
+      "not-saved": "Nesalvată: {reason}",
+      "not-saved-short": "Nesalvată",
+      "pin": "Fixează pe ecran",
+      "pin-title": "Captură de ecran fixată",
+      "saved-in": "Salvată în {folder}",
+      "saving": "Se salvează…",
+      "title": "Previzualizare captură de ecran",
+      "unlock": "Deblochează"
+    },
     "same-area": "Aceeași zonă ca data trecută",
     "save-in": "Salvează în",
     "screen": "Ecran",
@@ -3519,6 +3536,10 @@
         "screenshot-skip-annotate-on-copy-save": {
           "description": "Copiază și Salvează în suprapunerea regiunii livrează imediat; Enter și Space deschid în continuare editorul",
           "label": "Omite editorul la copiere sau salvare"
+        },
+        "screenshot-show-preview": {
+          "description": "Arată un card de previzualizare după o captură de ecran în locul unei notificări de salvare",
+          "label": "Arată previzualizarea"
         },
         "screenshot-timer": {
           "description": "Așteaptă atât timp, cu ecranele în mișcare, înainte ca bara de captură să facă poza",

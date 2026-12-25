@@ -129,6 +129,23 @@
     "other-folder": "Jiná v Nastavení…",
     "photo": "Foto",
     "pointer": "Kurzor",
+    "preview": {
+      "close": "Zavřít",
+      "copied": "Zkopírováno",
+      "copy": "Kopírovat",
+      "copying": "Kopírování…",
+      "lock": "Uzamknout",
+      "mark-up": "Anotovat",
+      "not-copied": "Nezkopírováno",
+      "not-saved": "Neuloženo: {reason}",
+      "not-saved-short": "Neuloženo",
+      "pin": "Připnout na obrazovku",
+      "pin-title": "Připnutý snímek obrazovky",
+      "saved-in": "Uloženo do {folder}",
+      "saving": "Ukládání…",
+      "title": "Náhled snímku obrazovky",
+      "unlock": "Odemknout"
+    },
     "same-area": "Stejná oblast jako minule",
     "save-in": "Uložit do",
     "screen": "Obrazovka",
@@ -2540,6 +2557,10 @@
         "screenshot-save-to-file": {
           "description": "Zapisovat snímky obrazovky jako soubory PNG do výstupní složky",
           "label": "Uložit do souboru"
+        },
+        "screenshot-show-preview": {
+          "description": "Po pořízení snímku obrazovky zobrazit kartu s náhledem místo oznámení o uložení",
+          "label": "Zobrazit náhled"
         },
         "screenshot-timer": {
           "description": "Počkat tuto dobu, zatímco obrazovky běží, než lišta snímků pořídí snímek",

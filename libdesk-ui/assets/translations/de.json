@@ -147,6 +147,23 @@
     "other-folder": "Anderer in Einstellungen…",
     "photo": "Foto",
     "pointer": "Zeiger",
+    "preview": {
+      "close": "Schließen",
+      "copied": "Kopiert",
+      "copy": "Kopieren",
+      "copying": "Wird kopiert…",
+      "lock": "Sperren",
+      "mark-up": "Markieren",
+      "not-copied": "Nicht kopiert",
+      "not-saved": "Nicht gespeichert: {reason}",
+      "not-saved-short": "Nicht gespeichert",
+      "pin": "An Bildschirm anheften",
+      "pin-title": "Angehefteter Screenshot",
+      "saved-in": "Gespeichert in {folder}",
+      "saving": "Wird gespeichert…",
+      "title": "Screenshot-Vorschau",
+      "unlock": "Entsperren"
+    },
     "same-area": "Gleicher Bereich wie zuletzt",
     "save-in": "Speichern in",
     "screen": "Bildschirm",
@@ -3043,6 +3060,10 @@
         "screenshot-show-cursor": {
           "description": "Zeige den Mauszeiger in Screenshots an",
           "label": "Cursor anzeigen"
+        },
+        "screenshot-show-preview": {
+          "description": "Nach einem Screenshot eine Vorschaukarte statt einer Speicherbenachrichtigung anzeigen",
+          "label": "Vorschau anzeigen"
         },
         "screenshot-timer": {
           "description": "So lange bei laufenden Bildschirmen warten, bevor die Screenshot-Leiste aufnimmt",

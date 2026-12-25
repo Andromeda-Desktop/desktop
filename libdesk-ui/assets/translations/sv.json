@@ -145,6 +145,23 @@
     "other-folder": "Annan i Inställningar…",
     "photo": "Foto",
     "pointer": "Pekare",
+    "preview": {
+      "close": "Stäng",
+      "copied": "Kopierad",
+      "copy": "Kopiera",
+      "copying": "Kopierar…",
+      "lock": "Lås",
+      "mark-up": "Markera",
+      "not-copied": "Inte kopierad",
+      "not-saved": "Inte sparad: {reason}",
+      "not-saved-short": "Inte sparad",
+      "pin": "Fäst på skärmen",
+      "pin-title": "Fäst skärmbild",
+      "saved-in": "Sparad i {folder}",
+      "saving": "Sparar…",
+      "title": "Förhandsvisning av skärmbild",
+      "unlock": "Lås upp"
+    },
     "same-area": "Samma område som senast",
     "save-in": "Spara i",
     "screen": "Skärm",
@@ -1039,6 +1056,10 @@
         }
       },
       "shell": {
+        "screenshot-show-preview": {
+          "description": "Visa ett förhandsvisningskort efter en skärmbild i stället för en avisering om att den sparats",
+          "label": "Visa förhandsvisning"
+        },
         "screenshot-timer": {
           "description": "Vänta så här länge, med skärmarna i rörelse, innan skärmbildsfältet tar bilden",
           "label": "Timer"
