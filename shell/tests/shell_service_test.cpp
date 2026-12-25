@@ -3,6 +3,7 @@
 #include "core/deferred_call.h"
 #include "dbus/andromeda/shell_service.h"
 #include "dbus/session_bus.h"
+#include "dbus/shell1/shell_text_client.h"
 #include "notification/notification_manager.h"
 #include "test_check.h"
 
@@ -106,6 +107,25 @@ int main() {
   TEST_CHECK(ask("ReadText", longest + "a") == "org.andromeda.Shell1.Error.TooLong");
   TEST_CHECK(ask("ReadText", "") == "org.andromeda.Shell1.Error.Empty");
   TEST_CHECK(read.size() == 1);
+
+  // The Viewer's own client, on the connection that holds the Viewer's name and on one that does not.
+  std::optional<bool> sent;
+  const auto store = [&sent](bool done) { sent = done; };
+  const auto taken = [&](sdbus::IConnection& caller) {
+    pump(shell, caller, [&sent] { return sent.has_value(); });
+    return std::exchange(sent, std::nullopt).value_or(false);
+  };
+  shell_text::Client viewer(*client);
+  viewer.searchWeb("opening hours", "token-of-the-click", store);
+  TEST_CHECK(taken(*client));
+  TEST_CHECK((searched.back() == std::pair<std::string, std::string>{"opening hours", "token-of-the-click"}));
+  viewer.readText("opening hours", store);
+  TEST_CHECK(taken(*client) && read.back() == "opening hours");
+
+  auto other = sdbus::createSessionBusConnection();
+  shell_text::Client stranger(*other);
+  stranger.searchWeb("opening hours", "", store);
+  TEST_CHECK(!taken(*other) && searched.size() == 3);
 
   speech = false;
   TEST_CHECK(ask("ReadText", "winter menu") == "org.andromeda.Shell1.Error.Failed");
