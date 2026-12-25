@@ -325,7 +325,13 @@ void TerminalGridNode::commit(TextureManager& textures) {
       markPaintDirty();
     }
   }
-  if (m_atlas->commit(textures)) {
+  const bool renewed = m_atlas->commit(textures);
+  if (m_atlas->uploadFailed()) {
+    m_drewWithoutGlyphs = true;
+    return;
+  }
+  if (renewed || m_drewWithoutGlyphs) {
+    m_drewWithoutGlyphs = false;
     markPaintDirty();
   }
 }

@@ -138,6 +138,8 @@ test('browse_model', executable('browse_model_test', 'tests/browse_model_test.cp
   dependencies: _core_dep, cpp_args: _warnings))
 test('terminal_bidi', executable('terminal_bidi_test', 'tests/terminal_bidi_test.cpp',
   dependencies: _desk_app_dep, cpp_args: _warnings))
+test('terminal_grid_upload', executable('terminal_grid_upload_test', 'tests/terminal_grid_upload_test.cpp',
+  dependencies: _desk_app_dep, cpp_args: _warnings))
 
 _agentd_path = ['-DANDROMEDA_AGENTD_PATH="' + get_option('prefix') / get_option('libexecdir') / 'andromeda' / 'andromeda-agentd' + '"']
 if not is_macos

@@ -532,7 +532,6 @@ bool TerminalGlyphAtlas::commit(TextureManager& textures) {
   }
   m_dirtyTop = m_height;
   m_dirtyBottom = 0;
-  const bool late = m_uploadFailed;
   m_uploadFailed = false;
-  return renew || late;
+  return renew;
 }
