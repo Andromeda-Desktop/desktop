@@ -477,7 +477,8 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
           anchorY = *anchorSurfaceY;
         }
         const auto island = islandRectAt(*inst, anchorX, anchorY);
-        const auto source = island ? island : widgetSourceRect(*inst, *w);
+        const Node* part = w->panelSource(panelId);
+        const auto source = island ? island : part != nullptr ? Widget::unpressedRect(*part) : widgetSourceRect(*inst, *w);
         std::optional<std::array<float, 4>> sourceOutput;
         // A sheet under an end-lane island keeps the island's trailing edge (proto .cc, .o-tray: right 8).
         const bool endIsland = island && islandLaneAt(*inst, anchorX, anchorY) == std::optional<std::size_t>{2};

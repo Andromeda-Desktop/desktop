@@ -610,6 +610,21 @@
     "try-again": "Try Again",
     "yesterday": "Yesterday"
   },
+  "photo": {
+    "animated": "“{name}” is animated and can’t be edited.",
+    "back": "“{name}” is the original again",
+    "changed": "“{name}” was changed by another app. Open the edit again.",
+    "failed": "“{name}” could not be saved.",
+    "no-space": "There is no space to save “{name}”.",
+    "not-saved": "The changes to “{name}” were not saved",
+    "read-only": "“{name}” can’t be changed here.",
+    "saved": "Saved. The original is kept.",
+    "saved-copy": "Saved as “{name}”",
+    "saved-pictures": "Saved to Pictures as “{name}”",
+    "saved-plain": "Saved",
+    "show": "Show",
+    "unreadable": "“{name}” can’t be opened for editing."
+  },
   "picker": {
     "choose": "Choose",
     "choose-folder": "Choose a Folder",

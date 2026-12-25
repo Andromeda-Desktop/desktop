@@ -6,8 +6,8 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::crash::{iso_time, now_secs};
 use crate::sleep_report::{boot_id, driver_lines, other_boot};
+use andromeda_rt::crash::{VERSION, iso_time, now_secs};
 
 const NOTE: &str = "boot-running";
 const KEEP: usize = 5;
@@ -79,7 +79,7 @@ fn write(state: &Path, time: u64, no_journal: bool, kernel: &str) {
     let mut text = format!(
         "component: boot\nversion: {}\nsignal: power-off\ntime: {}\nmessage: the PC restarted or lost power without a \
          shutdown\nlog:\n",
-        env!("CARGO_PKG_VERSION"),
+        VERSION,
         iso_time(time, false),
     );
     if no_journal {

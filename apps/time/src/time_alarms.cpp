@@ -256,7 +256,7 @@ TimePages::alarms(const AlarmData& data, const Field& shown, int firstWeekday, f
     list->addChild(std::move(row));
   }
   page->addChild(std::move(list));
-  page->addChild(time_parts::text(tr("alarm.awake"), {.color = second, .lines = 3}, s));
+  page->addChild(time_parts::text(tr(data.wakes() ? "alarm.wakes" : "alarm.awake"), {.color = second, .lines = 3}, s));
   return scrolled(std::move(page), m_alarmScroll, width, height);
 }
 

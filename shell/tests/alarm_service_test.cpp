@@ -202,6 +202,42 @@ int main() {
     runDeferred();
     TEST_CHECK(shell.service.ringing().size() == 1 && shell.service.ringing().front().id == second);
     TEST_CHECK(shell.service.remove(first) && shell.service.remove(second));
+
+    // A computer that something wakes: a little early, and it stays awake until the alarm is answered.
+    AlarmService& alarms = shell.service;
+    TEST_CHECK(!alarms.wakeTime().has_value() && !alarms.needsAwake() && !alarms.wakes());
+    alarms.setCanWake(true);
+    const int nap = static_cast<int>(duration_cast<minutes>(world.clock.wall % 24h).count()) + 30;
+    wake = *alarms.add({.minute = nap % 1440, .days = alarms::kEveryDay});
+    const milliseconds rings = alarms.alarms().find(wake)->next;
+    TEST_CHECK(alarms.wakeTime() == rings - 15s && !alarms.needsAwake() && !alarms.keepsAwake() && alarms.wakes());
+    world.pass(rings - 14s - world.clock.wall, true);
+    alarms.onSystemResumed();
+    TEST_CHECK(alarms.needsAwake() && alarms.ringing().empty() && alarms.wakeTime() == rings);
+    world.pass(14s);
+    alarms.onSystemResumed();
+    TEST_CHECK(alarms.ringing().size() == 1 && alarms.needsAwake() && alarms.wakeTime() == rings + 24h - 15s);
+    // Snoozed, it may sleep and wakes again.
+    TEST_CHECK(alarms.snooze(wake) && !alarms.needsAwake() && alarms.wakeTime() == world.clock.wall + 9min - 15s);
+    TEST_CHECK(alarms.stop(wake) && alarms.wakes());
+
+    // Its firmware ignores the clock: it says so, and no longer promises to wake.
+    int changes = 0;
+    alarms.addChangeCallback([&changes] { ++changes; });
+    world.pass(24h + 30min, true);
+    alarms.onSystemResumed();
+    TEST_CHECK(shell.said() == "This computer was asleep and did not wake up for it.");
+    TEST_CHECK(!alarms.wakes() && changes > 0);
+  }
+  {
+    // Also after a restart, until an alarm did wake it.
+    Shell shell(world);
+    AlarmService& alarms = shell.service;
+    alarms.setCanWake(true);
+    TEST_CHECK(!alarms.wakes());
+    world.pass(*alarms.wakeTime() - world.clock.wall + 1s, true);
+    alarms.onSystemResumed();
+    TEST_CHECK(alarms.wakes() && alarms.remove(wake));
   }
   std::filesystem::remove_all(root);
   return 0;

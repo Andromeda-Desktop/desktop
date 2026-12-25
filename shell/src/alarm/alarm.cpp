@@ -281,6 +281,17 @@ namespace alarms {
     return next;
   }
 
+  std::optional<milliseconds> List::nextRing() const {
+    std::optional<milliseconds> next;
+    for (const Alarm& alarm : m_alarms) {
+      const milliseconds at = alarm.state == State::Snoozed ? alarm.since : alarm.on ? alarm.next : 0ms;
+      if (at > 0ms) {
+        next = next.has_value() ? std::min(*next, at) : at;
+      }
+    }
+    return next;
+  }
+
   std::vector<Alarm> List::sorted() const {
     std::vector<Alarm> out = m_alarms;
     std::ranges::stable_sort(out, {}, &Alarm::minute);

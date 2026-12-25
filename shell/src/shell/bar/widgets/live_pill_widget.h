@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/timer_manager.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widgets/live_faces.h"
 #include "shell/live_activity/live_place_view.h"
@@ -8,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 struct LiveActivity;
 struct wl_output;
@@ -30,6 +32,7 @@ public:
   [[nodiscard]] bool wantsBarHoverHighlight() const noexcept override { return false; }
   // Nothing to say: the pill keeps its room, so the clock stays in the middle, and draws nothing.
   [[nodiscard]] bool vacant() const noexcept override;
+  [[nodiscard]] const Node* panelSource(std::string_view panelId) const override;
   // The center island is open over the pill, which steps back until it closes.
   void setCovered(bool covered);
   // "title|value|button", or "-" while it says nothing.
@@ -40,6 +43,7 @@ private:
   void doUpdate(Renderer& renderer) override;
   void sync();
   [[nodiscard]] std::optional<LiveFaces::Shown> running();
+  void count();
   void open();
   void act();
 
@@ -51,6 +55,8 @@ private:
   // What a press on the pill and on its button do, for the face it shows.
   std::function<void()> m_open;
   std::function<void()> m_act;
+  std::string m_running; // the key of the thing it shows, if one runs
+  Timer m_second;        // a timer of the user counts down in it
   bool m_dot = false;
   bool m_covered = false;
 };

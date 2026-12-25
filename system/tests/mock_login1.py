@@ -4,7 +4,8 @@
 # firmware-setup, brightness and scheduled-shutdown calls only append a line to argv[1]; nothing reboots or suspends.
 # A suspend call emits PrepareForSleep(true); scheduling or cancelling emits the ScheduledShutdown change.
 # test.Login1.Sleep(b) emits PrepareForSleep(b). When andromeda-system closes its delay inhibitor fd, argv[1].sleep
-# gets "released <ms since the last PrepareForSleep(true)>".
+# gets "released <ms since the last PrepareForSleep(true)>". argv[1].lid gets "held" and "free" for the shell's
+# handle-lid-switch inhibitor.
 import os
 import sys
 import time
@@ -47,6 +48,14 @@ def released(fd, _condition):
     with open(LOG + ".sleep", "a") as log:
         log.write(f"released {int((time.monotonic() - SLEEP_AT[0]) * 1000)}\n")
     os.close(fd)
+    return False
+
+
+def lid(fd, _condition=None):
+    with open(LOG + ".lid", "a") as log:
+        log.write("held\n" if fd is None else "free\n")
+    if fd is not None:
+        os.close(fd)
     return False
 
 
@@ -151,6 +160,9 @@ class Login1(dbus.service.FallbackObject):
         record(f"Inhibit {what} {mode} {who}")
         if who == "andromeda-system":
             GLib.io_add_watch(write, GLib.PRIORITY_DEFAULT, GLib.IO_ERR, released)
+        elif what == "handle-lid-switch":
+            lid(None)
+            GLib.io_add_watch(write, GLib.PRIORITY_DEFAULT, GLib.IO_ERR, lid)
         fd = dbus.types.UnixFd(read)
         os.close(read)
         return fd

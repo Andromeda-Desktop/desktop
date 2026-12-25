@@ -86,10 +86,10 @@ int main() {
     // It ends: one notification with both answers that nothing takes away, over a Focus, and the ring.
     shell.notifications.setDoNotDisturb(true);
     const auto tea = *timers.start(10min, "Tea");
-    TEST_CHECK(timers.keepsAwake() && shown.empty() && changes == 1);
+    TEST_CHECK(timers.keepsAwake() && !timers.rings() && shown.empty() && changes == 1);
     pass(10min);
     timers.onSystemResumed();
-    TEST_CHECK(rings == 1 && shown.size() == 1 && changes == 2 && timers.keepsAwake());
+    TEST_CHECK(rings == 1 && timers.rings() && shown.size() == 1 && changes == 2 && timers.keepsAwake());
     TEST_CHECK(shown.front().summary == "Tea is done" && shown.front().timeout == 0 && isShellAlarm(shown.front()));
     TEST_CHECK(shown.front().dndPolicy == NotificationDndPolicy::Bypass && shown.front().urgency == Urgency::Normal);
 
@@ -97,7 +97,7 @@ int main() {
     TEST_CHECK(shell.notifications.invokeAction(shown.front().id, "more"));
     runDeferred();
     TEST_CHECK(shown.empty() && shell.notifications.history().empty());
-    TEST_CHECK(timers.timers().find(tea)->state == countdown::State::Running);
+    TEST_CHECK(timers.timers().find(tea)->state == countdown::State::Running && !timers.rings());
     pass(1min);
     timers.onSystemResumed();
     TEST_CHECK(rings == 2 && shown.size() == 1);
@@ -106,6 +106,7 @@ int main() {
     TEST_CHECK(shell.notifications.close(shown.front().id, CloseReason::Dismissed));
     runDeferred();
     TEST_CHECK(shown.empty() && timers.timers().empty() && !timers.keepsAwake() && shell.notifications.history().empty());
+    TEST_CHECK(!timers.rings());
 
     // A notification rule that cuts its time takes only the pop-up: nobody answered, so it goes on ringing.
     const auto rice = *timers.start(1min, "Rice");

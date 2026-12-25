@@ -22,6 +22,8 @@ class StateStore;
 
 namespace viewer {
 
+  class KeepReading;
+
   class ViewerWindow;
 
   // The documents of one window as tabs. It alone installs the window's content, caption, sidebar, key, layout and close
@@ -98,6 +100,7 @@ namespace viewer {
     SplitView m_split;
     // A window with no tab shows this never-opened one: the toolbar and the open-or-drop message.
     std::unique_ptr<ViewerWindow> m_blank;
+    std::unique_ptr<KeepReading> m_keepReading; // in its place, once there are documents to go back to
     Node* m_caption = nullptr; // the header accessory of the last build
     wl_surface* m_dropSurface = nullptr;
     bool m_immersive = false;
