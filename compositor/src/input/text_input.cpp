@@ -524,7 +524,7 @@ namespace andromeda {
   bool InputMethodRelay::followsTextInputs() const {
     return m_inputMethod != nullptr
         || m_shellFollows
-        || (m_server->seat()->wlr()->capabilities & WL_SEAT_CAPABILITY_TOUCH) != 0;
+        || m_tap.follows((m_server->seat()->wlr()->capabilities & WL_SEAT_CAPABILITY_TOUCH) != 0);
   }
 
   void InputMethodRelay::touchScreensChanged() {
@@ -538,11 +538,22 @@ namespace andromeda {
     updateActiveTextInput();
   }
 
-  void InputMethodRelay::touchDown(wlr_surface* surface, int32_t id, double x, double y) {
-    m_tap.down(wl_resource_get_client(surface->resource), id, x, y, nowMs());
+  void InputMethodRelay::setTapContacts(uint32_t contacts) {
+    m_tap.ask(contacts);
+    refreshTextInputFocus();
   }
 
-  void InputMethodRelay::touchUp(int32_t id) {
+  void InputMethodRelay::penUsed() {
+    if (m_tap.penUsed()) {
+      refreshTextInputFocus();
+    }
+  }
+
+  bool InputMethodRelay::tapDown(TextFieldTap::Contact contact, wlr_surface* surface, int32_t id, double x, double y) {
+    return m_tap.down(contact, wl_resource_get_client(surface->resource), id, x, y, nowMs());
+  }
+
+  void InputMethodRelay::tapUp(int32_t id) {
     if (m_tap.up(id, nowMs(), activeField()) && m_server->desktopShell() != nullptr) {
       m_server->desktopShell()->sendTextInputTapped();
     }

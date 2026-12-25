@@ -10,6 +10,7 @@
 #include "input/input_capture.h"
 #include "input/large_text_reader.h"
 #include "input/seat.h"
+#include "input/text_input.h"
 #include "input/toplevel_drag.h"
 #include "input/xcursor_matcher.h"
 #include "lock/session_lock.h"
@@ -1161,9 +1162,49 @@ namespace andromeda {
       }
     }
     dispatchButton(timeMsec, button, state);
+    // A release that no client got, taken by a grab or a drag, ends no tap.
+    if (button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_RELEASED) {
+      endTapPress(false);
+    }
     // A mouse bind's release action runs after the release has ended any grab it held.
     if (release) {
       m_server->runReleasePhase(*release);
+    }
+  }
+
+  void Cursor::beginTapPress(wlr_surface* surface, bool pen) {
+    endTapPress(false);
+    InputMethodRelay* relay = m_server->inputMethodRelay();
+    if (relay == nullptr || surface == nullptr) {
+      return;
+    }
+    const auto contact = pen ? TextFieldTap::Contact::Pen : TextFieldTap::Contact::Pointer;
+    const int32_t id = pen ? TextFieldTap::kPenId : TextFieldTap::kPointerId;
+    if (relay->tapDown(contact, surface, id, m_cursor->x, m_cursor->y)) {
+      m_tapPress = id;
+    }
+  }
+
+  void Cursor::followTapPress() {
+    if (!m_tapPress) {
+      return;
+    }
+    if (InputMethodRelay* relay = m_server->inputMethodRelay()) {
+      relay->tapMotion(*m_tapPress, m_cursor->x, m_cursor->y);
+    }
+  }
+
+  void Cursor::endTapPress(bool lifted) {
+    if (!m_tapPress) {
+      return;
+    }
+    const int32_t id = *std::exchange(m_tapPress, std::nullopt);
+    if (InputMethodRelay* relay = m_server->inputMethodRelay()) {
+      if (lifted) {
+        relay->tapUp(id);
+      } else {
+        relay->tapDrop(id);
+      }
     }
   }
 
@@ -1362,6 +1403,9 @@ namespace andromeda {
         }
         m_server->seat()->notifyPointerModifiers();
         wlr_seat_pointer_notify_button(seat, timeMsec, button, state);
+        if (pressed && button == BTN_LEFT) {
+          beginTapPress(surface, m_buttonFromPen);
+        }
         // The popup's xdg-shell grab already owns focus. Refocusing its parent layer would end the keyboard grab, whose
         // wlroots cancel handler also ends the pointer grab before the menu receives the matching release.
         if (pressed && !isXdgPopupSurface(surface)) {
@@ -1419,6 +1463,9 @@ namespace andromeda {
       }
       m_server->seat()->notifyPointerModifiers();
       wlr_seat_pointer_notify_button(m_server->seat()->wlr(), timeMsec, button, state);
+      if (button == BTN_LEFT) {
+        endTapPress(true);
+      }
 
       // After the final release, realign pointer focus (pinned by the implicit grab) with the surface under the cursor,
       // retaining panel focus in overview so release-driven menus keep their pointer anchor.
@@ -1449,6 +1496,9 @@ namespace andromeda {
     if (m_server->sessionLocked()) {
       m_server->seat()->notifyPointerModifiers();
       wlr_seat_pointer_notify_button(m_server->seat()->wlr(), timeMsec, button, state);
+      if (button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_PRESSED) {
+        beginTapPress(surface, m_buttonFromPen);
+      }
       if (surface != nullptr) {
         if (wlr_session_lock_surface_v1* lockSurface = wlr_session_lock_surface_v1_try_from_wlr_surface(surface)) {
           if (auto* node = static_cast<LockSurface*>(lockSurface->data)) {
@@ -1581,6 +1631,10 @@ namespace andromeda {
 
     m_server->seat()->notifyPointerModifiers();
     const uint32_t serial = wlr_seat_pointer_notify_button(seat, timeMsec, button, state);
+    // Before the focus moves, which the tap has to see.
+    if (state == WL_POINTER_BUTTON_STATE_PRESSED && serial != 0 && button == BTN_LEFT) {
+      beginTapPress(surface, m_buttonFromPen);
+    }
     if (state == WL_POINTER_BUTTON_STATE_PRESSED && serial != 0 && seat->pointer_state.button_count == 1) {
       m_clientPointerPress =
           ClientPointerPress{.button = button, .serial = serial, .timeMsec = timeMsec, .x = m_cursor->x, .y = m_cursor->y};
@@ -1863,6 +1917,7 @@ namespace andromeda {
   }
 
   void Cursor::processMotion(uint32_t timeMsec, double oldX, double oldY, bool allowFocusChange) {
+    followTapPress();
     if (processTrackerDragMotion(timeMsec, oldX, oldY)) {
       return;
     }
@@ -2299,6 +2354,7 @@ namespace andromeda {
       surfaceLocalCoordinates(m_server->scene(), focused, surfaceScale(focused), m_cursor->x, m_cursor->y, &sx, &sy);
       wlr_tablet_v2_tablet_tool_notify_motion(state->v2, sx, sy);
       forwardEffectPointer();
+      followTapPress();
       return;
     }
 

@@ -141,6 +141,12 @@ namespace andromeda {
       if (self->m_textInputFollower == resource) {
         handleFollowTextInput(nullptr, resource, 0);
       }
+      if (self->m_tapOwner == resource) {
+        self->m_tapOwner = nullptr;
+        if (InputMethodRelay* relay = self->m_server.inputMethodRelay(); relay != nullptr) {
+          relay->setTapContacts(DSK_SHELL_V1_TEXT_INPUT_TAP_TOUCH);
+        }
+      }
       if (std::erase_if(self->m_appActivity, [resource](const auto& entry) { return entry.second.owner == resource; })
           != 0) {
         self->m_server.scheduleQos();
@@ -671,6 +677,7 @@ namespace andromeda {
       .dictate_commit = DesktopShell::handleDictateCommit,
       .dictate_end = DesktopShell::handleDictateEnd,
       .large_text_answer = DesktopShell::handleLargeTextAnswer,
+      .set_text_input_taps = DesktopShell::handleSetTextInputTaps,
   };
 
   void DesktopShell::handlePeek(wl_client* /*client*/, wl_resource* resource, const char* identifier) {
@@ -704,6 +711,30 @@ namespace andromeda {
   void DesktopShell::handleEndPeek(wl_client* /*client*/, wl_resource* resource) {
     if (DesktopShell* self = shellFrom(resource); self != nullptr && self->m_peekOwner == resource) {
       self->endPeek();
+    }
+  }
+
+  void DesktopShell::handleSetTextInputTaps(wl_client* /*client*/, wl_resource* resource, uint32_t kinds) {
+    static_assert(
+        static_cast<uint32_t>(TextFieldTap::Contact::Finger) == DSK_SHELL_V1_TEXT_INPUT_TAP_TOUCH
+        && static_cast<uint32_t>(TextFieldTap::Contact::Pen) == DSK_SHELL_V1_TEXT_INPUT_TAP_PEN
+        && static_cast<uint32_t>(TextFieldTap::Contact::Pointer) == DSK_SHELL_V1_TEXT_INPUT_TAP_POINTER
+    );
+    constexpr uint32_t kKnown =
+        DSK_SHELL_V1_TEXT_INPUT_TAP_TOUCH | DSK_SHELL_V1_TEXT_INPUT_TAP_PEN | DSK_SHELL_V1_TEXT_INPUT_TAP_POINTER;
+    if ((kinds & ~kKnown) != 0) {
+      wl_resource_post_error(
+          resource, DSK_SHELL_V1_ERROR_INVALID_TEXT_INPUT_TAP, "unknown text_input_tap bits %u", kinds
+      );
+      return;
+    }
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr) {
+      return;
+    }
+    self->m_tapOwner = resource;
+    if (InputMethodRelay* relay = self->m_server.inputMethodRelay()) {
+      relay->setTapContacts(kinds);
     }
   }
 
