@@ -101,6 +101,7 @@ namespace noctalia::config {
     windowsTaskbar.settings["running_bar"] = true;
     windowsTaskbar.settings["window_previews"] = true;
     windowsTaskbar.settings["combine_apps"] = std::string("always");
+    windowsTaskbar.settings["pinned_opacity"] = 1.0; // the running bar says what is open, not a faded icon
     seed("windows_taskbar", std::move(windowsTaskbar));
 
     // Desktop Layouts: Wi-Fi in the status cell is the symbol alone; the network name stays in its flyout.
@@ -209,6 +210,13 @@ namespace noctalia::config {
     spacer.type = "spacer";
     spacer.settings["interactive"] = false;
     seed("spacer", std::move(spacer));
+  }
+
+  void seedTaskbarPins(Config& config) {
+    const auto taskbar = config.widgets.find("windows_taskbar");
+    if (taskbar != config.widgets.end() && !taskbar->second.hasSetting("pinned")) {
+      taskbar->second.settings["pinned"] = config.dock.pinned;
+    }
   }
 
   WidgetConfig
