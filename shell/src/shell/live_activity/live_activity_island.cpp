@@ -362,6 +362,7 @@ void LiveActivityIsland::setActivity(std::optional<LiveActivity> activity) {
   Queue::Step step = m_queue.setActivity(bannerCovered());
   step.changed = true;
   apply(step);
+  syncActivityHold();
   Announcer::instance().status(m_activity.has_value() ? std::string_view(m_activity->title) : std::string_view());
 }
 
@@ -2026,6 +2027,8 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
     );
   };
 
+  auto liveCircle = iconCircle(&inst.icon, kIcon);
+  inst.iconTile = liveCircle.get();
   auto content = ui::row(
       {
           .align = FlexAlign::Center,
@@ -2034,7 +2037,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
           .width = inst.width,
           .height = kHeight,
       },
-      iconCircle(&inst.icon, kIcon),
+      std::move(liveCircle),
       ui::column(
           {.align = FlexAlign::Stretch, .flexGrow = 1.0F},
           std::move(title),
@@ -2048,6 +2051,20 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
           })
       ),
       ui::row({.out = &inst.meter, .align = FlexAlign::Center, .gap = kMeterBar, .height = kMeterHeight}),
+      ui::button({
+          .out = &inst.textAction,
+          .text = std::string(),
+          .fontSize = Tokens::typeFootnote.size,
+          .paddingH = Tokens::spaceP12,
+          .radius = Tokens::spaceP12,
+          .height = Tokens::spaceP24,
+          .onClick =
+              [this] {
+                if (m_activity.has_value() && m_activity->textAction.has_value() && m_activity->textAction->run) {
+                  m_activity->textAction->run();
+                }
+              },
+      }),
       ui::button({
           .out = &inst.secondary,
           .glyph = "bell-off",
@@ -2752,6 +2769,17 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   if (a.levels.has_value()) {
     placeLevels(inst, *a.levels);
   }
+  inst.iconTile->setFill(colorSpecFromRole(a.quiet ? ColorRole::Fill2 : ColorRole::Accent));
+  inst.icon->setColor(colorSpecFromRole(a.quiet ? ColorRole::Label1 : ColorRole::OnAccent));
+  inst.textAction->setVisible(a.textAction.has_value());
+  inst.textAction->setParticipatesInLayout(a.textAction.has_value());
+  float textAction = 0.0F;
+  if (a.textAction.has_value()) {
+    inst.textAction->setText(a.textAction->label);
+    inst.textAction->setCustomPalette(a.textAction->primary ? accentPalette() : livePalette());
+    inst.textAction->layout(renderer);
+    textAction = inst.textAction->width() + Tokens::componentIslandGroupGap;
+  }
   inst.transport->setVisible(a.transport.has_value());
   inst.transport->setParticipatesInLayout(a.transport.has_value());
   if (a.transport.has_value()) {
@@ -2767,7 +2795,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
       ? static_cast<float>(2 * inst.meterBar.size() - 1) * kMeterBar + Tokens::componentIslandGroupGap
       : 0.0F;
   const float liveFixed = 2.0F * kPadding + kIcon + static_cast<float>(1 + buttons) * Tokens::componentIslandGroupGap
-      + static_cast<float>(buttons) * kButton + meter;
+      + static_cast<float>(buttons) * kButton + meter + textAction;
   inst.title->setMaxWidth(std::max(0.0F, inst.liveWidth - liveFixed));
   inst.subtitle->setMaxWidth(std::max(0.0F, inst.liveWidth - liveFixed));
   inst.title->layout(renderer);
@@ -3960,6 +3988,16 @@ void LiveActivityIsland::syncBannerHover(Instance& inst) {
   syncBannerClose(inst);
   syncBannerPause();
   syncOsdPause();
+  syncActivityHold();
+}
+
+void LiveActivityIsland::syncActivityHold() {
+  if (!m_activity.has_value() || !m_activity->held) {
+    return;
+  }
+  m_activity->held(std::ranges::any_of(m_instances, [](const auto& i) {
+    return i->pointerOver || i->shellKeyboard != LayerShellKeyboard::None;
+  }));
 }
 
 // The banner timer resumes with at least component.notification.resume_ms once neither the pointer nor a held reply keeps it.
@@ -4196,6 +4234,9 @@ std::vector<ShellFocusSurfaces::Row> LiveActivityIsland::focusRows(wl_output* ou
       add(inst->bannerClose); // hidden until the keyboard or the pointer holds the banner
     } else if (inst->morph.shown() == Face::Live && m_activity.has_value()) {
       row.index = 1;
+      if (m_activity->textAction.has_value()) {
+        add(inst->textAction);
+      }
       if (!m_activity->secondaryGlyph.empty()) {
         add(inst->secondary);
       }
@@ -4323,15 +4364,18 @@ std::string LiveActivityIsland::describeActivity() const {
     }
     return out;
   };
+  // A button with words stands where a primary glyph would.
   return field(m_activity->title) + "|" + field(m_activity->subtitle) + "|" + field(m_activity->secondaryGlyph) + "|"
-      + field(m_activity->actionGlyph);
+      + field(m_activity->textAction.has_value() ? m_activity->textAction->label : m_activity->actionGlyph);
 }
 
 bool LiveActivityIsland::pressActivityButton(bool secondary) {
   if (!m_activity.has_value()) {
     return false;
   }
-  const auto& action = secondary ? m_activity->secondaryAction : m_activity->action;
+  const auto& action = secondary                ? m_activity->secondaryAction
+      : m_activity->textAction.has_value() ? m_activity->textAction->run
+                                           : m_activity->action;
   if (!action) {
     return false;
   }

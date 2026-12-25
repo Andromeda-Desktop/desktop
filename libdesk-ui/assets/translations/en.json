@@ -1931,7 +1931,18 @@
     "read-needs-voice": "Read Aloud needs a voice",
     "captions-need-language": "Live Captions need a language",
     "typing-needs-language": "Voice Typing needs a language",
-    "download-in-settings": "Download it in Settings"
+    "download-in-settings": "Download it in Settings",
+    "text-copied": "Text copied",
+    "read-aloud": "Read Aloud",
+    "no-text": "No text found",
+    "clipboard-unchanged": "The clipboard was not changed",
+    "picture-unreadable": "Could not read this picture",
+    "copy-failed": "The text could not be copied",
+    "copy-text-unavailable": "Copy Text from the Screen is not available",
+    "script-text": "{script} text",
+    "script-absent": "Not on this computer yet, {size}",
+    "script-unknown": "A script is not on this computer yet",
+    "script-download": "Download"
   },
   "speech": {
     "select-text": "Select some text first",

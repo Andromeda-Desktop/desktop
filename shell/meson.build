@@ -811,6 +811,7 @@ _noctalia_source_paths = [
   'src/speech/live_captions.cpp',
   'src/speech/read_aloud.cpp',
   'src/models/model_text.cpp',
+  'src/picture_text/copy_text.cpp',
   'src/speech/voice_typing.cpp',
   'src/system/accessibility_bus.cpp',
   'src/system/accessibility_follow.cpp',
@@ -1670,6 +1671,7 @@ if build_tests
     'read_aloud',
     'speech_models',
     'speech_settings',
+    'copy_text',
     'picture_text_settings',
     'voice_typing',
   ]

@@ -99,6 +99,17 @@ struct LiveActivity {
   std::optional<Transport> transport;
   // Voice typing: the last loudness values from 0 to 1, oldest first.
   std::optional<std::array<float, 6>> levels;
+  // A button with words at the card's end, such as Read Aloud; a primary one takes the accent fill.
+  struct TextAction {
+    std::string label;
+    std::function<void()> run;
+    bool primary = false;
+  };
+  std::optional<TextAction> textAction;
+  // The symbol rests without the accent: nothing came of what the card answers.
+  bool quiet = false;
+  // Runs with true while the pointer or the keyboard is on the card, with false when it leaves.
+  std::function<void(bool)> held;
 };
 
 // The center island of the top or bottom islands bar. At rest it is a pill in the bar row with the clock and the privacy
@@ -297,9 +308,11 @@ private:
     Box* recordDot = nullptr; // lane pill: the red dot of a compact recording
     Box* divider = nullptr;
     Glyph* icon = nullptr;
+    Flex* iconTile = nullptr; // the circle under `icon`
     Label* title = nullptr;
     Label* subtitle = nullptr;
     ProgressBar* progress = nullptr;
+    Button* textAction = nullptr;
     Button* action = nullptr;
     Button* secondary = nullptr;
     Flex* transport = nullptr;
@@ -491,6 +504,8 @@ private:
   void syncBannerPause();
   void startOsdTimer();
   void syncOsdPause();
+  // Tells the activity whether a pointer or the keyboard is on its card.
+  void syncActivityHold();
   // True when the card must be filled with m_banner now; false while the text of the banner before it still leaves.
   bool syncBannerSwap(Instance& inst);
   // The card draws m_banner, so its buttons act on what the user reads.
