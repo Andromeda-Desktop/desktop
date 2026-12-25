@@ -35,7 +35,9 @@ static bool framebuffer_import(struct fx_framebuffer* buffer) {
   if (!wlr_buffer_get_dmabuf(buffer->buffer, &dmabuf)) {
     return false;
   }
-  buffer->image = wlr_egl_create_image_from_dmabuf(buffer->renderer->egl, &dmabuf, &buffer->external_only);
+  buffer->image = fx_egl_import_dmabuf(
+      buffer->renderer->egl, &dmabuf, buffer->yuv_encoding, buffer->yuv_range, &buffer->external_only
+  );
   return buffer->image != EGL_NO_IMAGE_KHR;
 }
 
@@ -263,9 +265,11 @@ struct fx_framebuffer* fx_framebuffer_get_or_create(struct fx_renderer* renderer
   }
   buffer->drm_format = dmabuf.format;
   buffer->used_ms = get_current_time_msec();
+  // What a display plane assumes of a YUV buffer.
+  buffer->yuv_encoding = WLR_COLOR_ENCODING_BT709;
+  buffer->yuv_range = WLR_COLOR_RANGE_LIMITED;
 
-  buffer->image = wlr_egl_create_image_from_dmabuf(renderer->egl, &dmabuf, &buffer->external_only);
-  if (buffer->image == EGL_NO_IMAGE_KHR) {
+  if (!framebuffer_import(buffer)) {
     goto error_buffer;
   }
 
@@ -342,6 +346,36 @@ static void drop_import(struct fx_renderer* renderer, struct fx_framebuffer* buf
   fx_renderer_delete_egl_image(renderer, buffer->image);
   buffer->tex = 0;
   buffer->image = EGL_NO_IMAGE_KHR;
+}
+
+void fx_framebuffer_set_yuv(
+    struct fx_framebuffer* buffer, enum wlr_color_encoding encoding, enum wlr_color_range range
+) {
+  if (!pixel_format_is_ycbcr(buffer->drm_format)) {
+    return;
+  }
+  if (encoding != WLR_COLOR_ENCODING_BT601 && encoding != WLR_COLOR_ENCODING_BT2020) {
+    encoding = WLR_COLOR_ENCODING_BT709;
+  }
+  if (range != WLR_COLOR_RANGE_FULL) {
+    range = WLR_COLOR_RANGE_LIMITED;
+  }
+  if (buffer->yuv_encoding == encoding && buffer->yuv_range == range) {
+    return;
+  }
+  buffer->yuv_encoding = encoding;
+  buffer->yuv_range = range;
+  if (buffer->image == EGL_NO_IMAGE_KHR) {
+    return;
+  }
+  // A new texture name: Mesa 26.2 keeps the full range of an earlier image on a name.
+  drop_import(buffer->renderer, buffer);
+  struct fx_texture* texture;
+  wl_list_for_each(texture, &buffer->renderer->textures, link) {
+    if (texture->buffer == buffer) {
+      texture->tex = 0;
+    }
+  }
 }
 
 void fx_framebuffer_drop_shadow(struct fx_framebuffer* buffer) {

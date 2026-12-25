@@ -5543,6 +5543,8 @@ static void scene_entry_render_joined(
                         .alpha = &blur->alpha,
                         .filter_mode = WLR_SCALE_FILTER_BILINEAR,
                         .blend_mode = WLR_RENDER_BLEND_MODE_PREMULTIPLIED,
+                        .color_encoding = mask != NULL ? mask->color_encoding : WLR_COLOR_ENCODING_NONE,
+                        .color_range = mask != NULL ? mask->color_range : WLR_COLOR_RANGE_NONE,
                     },
                 .clip_box = &dst_box,
                 .corners = fx_corner_radii_scale(blur_corners, data->scale),
@@ -7783,6 +7785,16 @@ static bool color_management_is_scanout_allowed(
   // If the output doesn't have an image description, only the implicit
   // sRGB color space can be scanned out without conversion.
   return transfer_function == WLR_COLOR_TRANSFER_FUNCTION_SRGB && buffer->primaries == WLR_COLOR_NAMED_PRIMARIES_SRGB;
+}
+
+// Whether a display plane turns the buffer into the RGB a composite draws. The DRM backend sets every plane with a video
+// to BT.709 and limited range, which a composite also takes for what the client left open.
+static bool plane_converts_yuv_alike(const struct wlr_scene_buffer* buffer) {
+  const enum wlr_color_encoding encoding = buffer->color_encoding;
+  const enum wlr_color_range range = buffer->color_range;
+  return (encoding == WLR_COLOR_ENCODING_IDENTITY && range == WLR_COLOR_RANGE_FULL)
+      || ((encoding == WLR_COLOR_ENCODING_NONE || encoding == WLR_COLOR_ENCODING_BT709)
+          && (range == WLR_COLOR_RANGE_NONE || range == WLR_COLOR_RANGE_LIMITED));
 }
 
 enum scene_direct_scanout_result {

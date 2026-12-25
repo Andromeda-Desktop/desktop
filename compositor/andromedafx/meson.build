@@ -241,6 +241,8 @@ if build_tests
   )
   foreach case_name : [
     'client-import-trim',
+    'yuv-matrices',
+    'wlroots-renderer-import',
     'shm-slot-busy',
     'shm-slot-trim',
     'shm-slot-pixels',
