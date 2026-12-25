@@ -49,8 +49,7 @@ RULES = {
                    "through FdWatch, a timer through Timer; no GMainLoop, epoll or timerfd loop of its own (AR3)",
                    CPP_DIRS, CPP,
                    r"\bg_main_loop_(?:new|run)\s*\(|\bg_main_context_iteration\s*\(|\bepoll_create1?\s*\(|"
-                   # A source of the compositor's own wl_event_loop, whose timers count whole milliseconds.
-                   r"\btimerfd_create\s*\(", ("compositor/src/output/output.cpp",)),
+                   r"\btimerfd_create\s*\(", ()),
     "clipboard-wait": ("clipboard file I/O runs as SharedWorker jobs; only the destructor drain waits (AR3 C9)",
                        ("shell/src/clipboard/",), CPP, r"\.wait(_for|_until)?\(", ()),
     "schedule-frame": ("redraws go through the Output frame owner (C8)", ("compositor/src/",), CPP,
