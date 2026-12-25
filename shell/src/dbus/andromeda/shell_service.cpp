@@ -227,7 +227,7 @@ void AndromedaShellService::runCalculation(
     return;
   }
   const auto now = std::chrono::steady_clock::now();
-  // A commit holds off previews until its reply, its Cancel, or its deadline: the app may have given up on it.
+  // A commit holds off previews until its reply, its Cancel, or the end of the app's wait for it.
   const bool commitOpen = m_calculatorCommit && now < m_calculatorCommitUntil;
   if (request.sequence <= m_calculatorSequence || (commitOpen && !request.commit)) {
     pending->returnResults(wire::encode(Result{.status = Status::Superseded}));
@@ -235,7 +235,7 @@ void AndromedaShellService::runCalculation(
   }
   m_calculatorSequence = request.sequence;
   m_calculatorCommit = request.commit;
-  m_calculatorCommitUntil = now + kDeadline;
+  m_calculatorCommitUntil = now + kReplyWait;
   m_calculator.syncDefinitions();
   m_calculator.submit(Consumer::App, request,
       [this, pending, alive = std::weak_ptr<bool>(m_alive), sequence = request.sequence, owner = m_calculatorOwner](Result result) {
