@@ -52,7 +52,7 @@ namespace andromeda {
     LockedBuffer frame;
     // Secure surfaces, in buffer pixels.
     std::vector<wlr_box> secure;
-    // The windows no screen taken before has.
+    // The windows that no other screen shows sharper.
     std::vector<StillWindow> windows;
     std::optional<StillPointer> pointer;
     uint32_t primaries = 0;
