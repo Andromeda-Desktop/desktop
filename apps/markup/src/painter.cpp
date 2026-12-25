@@ -197,7 +197,7 @@ namespace markup_app {
       auto finished = std::make_shared<markup::Picture>(
           markup::composeExport(*picture, picture->width / unit, picture->height / unit, document)
       );
-      if (frame != markup::AnnotationFrame{}) {
+      if (!finished->rgba.empty() && frame != markup::AnnotationFrame{}) {
         *finished = markup::applyFrame(*finished, frame);
       }
       return [finished, done] { done(std::move(*finished)); };

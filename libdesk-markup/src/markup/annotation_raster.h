@@ -35,7 +35,8 @@ namespace markup {
   // Background image plus annotations, cropped when the document carries a crop
   // rect. `logicalWidth`/`logicalHeight` describe the canvas the annotation
   // coordinates live in; the result keeps the background's native pixel
-  // resolution. Straight RGBA, ready for encodePng.
+  // resolution. Straight RGBA, ready for encodePng. Empty when any mark could not be
+  // drawn.
   [[nodiscard]] Picture composeExport(
       const Picture& background, double logicalWidth, double logicalHeight, const AnnotationDocument& document
   );

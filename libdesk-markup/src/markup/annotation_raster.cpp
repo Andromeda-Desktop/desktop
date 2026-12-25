@@ -604,7 +604,14 @@ namespace markup {
     cairo_paint(cr);
     cairo_scale(cr, scaleX, scaleY);
     renderAnnotations(cr, document.annotations(), source, std::min(scaleX, scaleY), document.crop());
+    // A mark that could not be drawn may be one that hides something.
+    const bool drawn = cairo_status(cr) == CAIRO_STATUS_SUCCESS;
     cairo_destroy(cr);
+    if (!drawn) {
+      cairo_surface_destroy(canvas);
+      cairo_surface_destroy(source);
+      return Picture{};
+    }
 
     cairo_surface_t* result = canvas;
     if (const auto crop = document.crop(); crop.has_value() && crop->width > 0.0 && crop->height > 0.0) {
@@ -622,7 +629,11 @@ namespace markup {
         cairo_destroy(cropCr);
         result = cropped;
       } else {
+        // The whole picture would show what was cut off.
         cairo_surface_destroy(cropped);
+        cairo_surface_destroy(canvas);
+        cairo_surface_destroy(source);
+        return Picture{};
       }
     }
 
