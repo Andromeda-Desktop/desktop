@@ -1660,6 +1660,40 @@
         "weather": "Weather"
       }
     },
+    "gallery": {
+      "categories": {
+        "devices": "Devices",
+        "music": "Music",
+        "notes": "Notes",
+        "photos": "Photos",
+        "time": "Time",
+        "weather": "Weather"
+      },
+      "names": {
+        "battery": "Batteries",
+        "calendar": "Your day",
+        "clock": "Clock",
+        "focus": "Focus",
+        "music": "Music",
+        "notes": "Notes",
+        "photo": "Photo",
+        "quick-buttons": "Quick buttons",
+        "system": "System",
+        "weather": "Weather"
+      },
+      "words": {
+        "battery": "power charge level laptop phone",
+        "calendar": "calendar events schedule agenda next",
+        "clock": "time date digital glass",
+        "focus": "timer countdown work break pomodoro",
+        "music": "media player song album audio track",
+        "notes": "note todo tasks key points reminders",
+        "photo": "picture image album crop frame",
+        "quick-buttons": "wifi bluetooth toggles shortcuts controls",
+        "system": "cpu memory ram gpu network monitor",
+        "weather": "forecast temperature rain sun snow sky"
+      }
+    },
     "media": {
       "nothing-playing": "Nothing Playing"
     },

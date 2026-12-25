@@ -110,6 +110,18 @@ namespace desktop_widgets {
     return it == m_widgets.end() ? nullptr : &*it;
   }
 
+  const GridWidgetState* WidgetLayout::find(std::string_view id) const {
+    const auto it = std::ranges::find(m_widgets, id, &GridWidgetState::id);
+    return it == m_widgets.end() ? nullptr : &*it;
+  }
+
+  DropTarget WidgetLayout::makeDropTarget(const LayoutScreen& screen, GridSpan size, GridPlace place) const {
+    WidgetBox box = boxOf(screen.grid, place, size);
+    box.x += screen.usableX;
+    box.y += screen.usableY;
+    return {screen.key, size, place, box};
+  }
+
   std::string WidgetLayout::uniqueId(std::string_view wanted) const {
     const auto taken = [this](std::string_view id) {
       return std::ranges::contains(m_widgets, id, &GridWidgetState::id);
@@ -263,31 +275,83 @@ namespace desktop_widgets {
     return placed;
   }
 
-  bool WidgetLayout::move(std::string_view id, std::string_view screen, float x, float y) {
-    GridWidgetState* widget = find(id);
+  std::optional<DropTarget>
+  WidgetLayout::previewMove(std::string_view id, std::string_view screen, float x, float y) const {
+    const GridWidgetState* widget = find(id);
     const auto target = std::ranges::find(m_screens, screen, &LayoutScreen::key);
     if (m_readOnly || widget == nullptr || target == m_screens.end()) {
-      return false;
+      return std::nullopt;
     }
-    auto* spot = std::get_if<GridSpot>(&widget->spot);
+    const auto* spot = std::get_if<GridSpot>(&widget->spot);
     if (spot == nullptr) {
-      return false;
+      return std::nullopt;
     }
-    // A footprint is cut to its screen's grid, so it can differ on the target.
-    const GridSpan size = spanOn(*widget, *target, spot->size, boxOf(target->grid, spot->place, spot->size));
+    GridWidgetState probe = *widget;
+    const GridSpan size = spanOn(probe, *target, spot->size, boxOf(target->grid, spot->place, spot->size));
     const auto wanted = placeOnScreen(*target, target->grid, x, y, size);
     if (!wanted) {
-      return false;
+      return std::nullopt;
     }
     std::vector<GridItem> items = shownItems(target->key);
     std::erase_if(items, [id](const GridItem& item) { return item.id == id; });
     items.push_back({std::string(id), size, *wanted});
     if (!desktop_widgets::move(target->grid, items, id, *wanted)) {
+      return std::nullopt;
+    }
+    return makeDropTarget(*target, size, items.back().place);
+  }
+
+  std::optional<DropTarget> WidgetLayout::previewAdd(
+      const GridWidgetState& widget, std::string_view screen, GridSpan size, float x, float y
+  ) const {
+    const auto target = std::ranges::find(m_screens, screen, &LayoutScreen::key);
+    if (m_readOnly || target == m_screens.end()) {
+      return std::nullopt;
+    }
+    GridWidgetState probe = widget;
+    const GridSpan resolved = spanOn(probe, *target, size, {});
+    const auto wanted = placeOnScreen(*target, target->grid, x, y, resolved);
+    if (!wanted) {
+      return std::nullopt;
+    }
+    const auto free = nearestFree(target->grid, shownItems(target->key), resolved, *wanted);
+    if (!free) {
+      return std::nullopt;
+    }
+    return makeDropTarget(*target, resolved, *free);
+  }
+
+  std::optional<DropTarget> WidgetLayout::previewResize(std::string_view id, GridSpan size) const {
+    const GridWidgetState* widget = find(id);
+    const auto shown = m_shown.find(std::string(id));
+    if (m_readOnly || widget == nullptr || shown == m_shown.end()) {
+      return std::nullopt;
+    }
+    const auto screen = std::ranges::find(m_screens, shown->second, &LayoutScreen::key);
+    const auto& spot = std::get<GridSpot>(widget->spot);
+    GridWidgetState probe = *widget;
+    if (spanOn(probe, *screen, size, boxOf(screen->grid, spot.place, spot.size)) != size) {
+      return std::nullopt;
+    }
+    std::vector<GridItem> items = shownItems(shown->second);
+    if (!desktop_widgets::resize(screen->grid, items, id, size)) {
+      return std::nullopt;
+    }
+    const auto item = std::ranges::find(items, id, &GridItem::id);
+    return makeDropTarget(*screen, size, item->place);
+  }
+
+  bool WidgetLayout::move(std::string_view id, std::string_view screen, float x, float y) {
+    const auto drop = previewMove(id, screen, x, y);
+    if (!drop) {
       return false;
     }
-    spot->size = size;
-    spot->place = items.back().place;
-    spot->home.reset();
+    GridWidgetState* widget = find(id);
+    const auto target = std::ranges::find(m_screens, drop->screen, &LayoutScreen::key);
+    auto& spot = std::get<GridSpot>(widget->spot);
+    spot.size = spanOn(*widget, *target, spot.size, boxOf(target->grid, spot.place, spot.size));
+    spot.place = drop->place;
+    spot.home.reset();
     if (screenFor(widget->outputName) != &*target) {
       widget->outputName = target->key;
     }
@@ -296,44 +360,66 @@ namespace desktop_widgets {
   }
 
   bool WidgetLayout::resize(std::string_view id, GridSpan size) {
+    const auto drop = previewResize(id, size);
+    if (!drop) {
+      return false;
+    }
     GridWidgetState* widget = find(id);
-    const auto shown = m_shown.find(std::string(id));
-    if (m_readOnly || widget == nullptr || shown == m_shown.end()) {
+    widget->spot = GridSpot{drop->size, drop->place};
+    relayout();
+    return true;
+  }
+
+  bool WidgetLayout::applyPlaces(std::string_view screen, std::span<const GridItem> places) {
+    const auto target = std::ranges::find(m_screens, screen, &LayoutScreen::key);
+    if (m_readOnly || places.empty() || target == m_screens.end()) {
       return false;
     }
-    const auto screen = std::ranges::find(m_screens, shown->second, &LayoutScreen::key);
-    // A widget with a footprint of its own takes no other size.
-    const auto& spot = std::get<GridSpot>(widget->spot);
-    if (spanOn(*widget, *screen, size, boxOf(screen->grid, spot.place, spot.size)) != size) {
+    std::vector<GridItem> proposed = shownItems(target->key);
+    std::unordered_set<std::string_view> seen;
+    bool changed = false;
+    for (const GridItem& update : places) {
+      if (!seen.insert(update.id).second) {
+        return false;
+      }
+      const auto it = std::ranges::find(proposed, update.id, &GridItem::id);
+      if (it == proposed.end() || it->size != update.size) {
+        return false;
+      }
+      if (it->place != update.place) {
+        it->place = update.place;
+        changed = true;
+      }
+    }
+    if (!changed) {
       return false;
     }
-    std::vector<GridItem> items = shownItems(shown->second);
-    if (!desktop_widgets::resize(screen->grid, items, id, size)) {
-      return false;
+    for (const GridItem& item : proposed) {
+      if (!fits(target->grid, proposed, item)) {
+        return false;
+      }
     }
-    const auto item = std::ranges::find(items, id, &GridItem::id);
-    widget->spot = GridSpot{size, item->place};
+    for (const GridItem& update : places) {
+      GridWidgetState* widget = find(update.id);
+      auto& spot = std::get<GridSpot>(widget->spot);
+      if (spot.place != update.place) {
+        spot.place = update.place;
+        spot.home.reset();
+      }
+    }
     relayout();
     return true;
   }
 
   bool WidgetLayout::add(GridWidgetState widget, std::string_view screen, GridSpan size, float x, float y) {
-    const auto target = std::ranges::find(m_screens, screen, &LayoutScreen::key);
-    if (m_readOnly || target == m_screens.end()) {
+    const auto drop = previewAdd(widget, screen, size, x, y);
+    if (!drop) {
       return false;
     }
-    size = spanOn(widget, *target, size, {});
-    const auto wanted = placeOnScreen(*target, target->grid, x, y, size);
-    if (!wanted) {
-      return false;
-    }
-    const auto free = nearestFree(target->grid, shownItems(target->key), size, *wanted);
-    if (!free) {
-      return false;
-    }
+    const auto target = std::ranges::find(m_screens, drop->screen, &LayoutScreen::key);
     widget.id = uniqueId(widget.id);
     widget.outputName = target->key;
-    widget.spot = GridSpot{size, *free};
+    widget.spot = GridSpot{spanOn(widget, *target, size, {}), drop->place};
     m_widgets.push_back(std::move(widget));
     relayout();
     return true;

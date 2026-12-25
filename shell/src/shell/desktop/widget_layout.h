@@ -32,6 +32,14 @@ namespace desktop_widgets {
     WidgetBox box;
   };
 
+  struct DropTarget {
+    std::string screen;
+    GridSpan size;
+    GridPlace place;
+    // In the output's logical px.
+    WidgetBox box;
+  };
+
   // The key of the screen a saved output name means, or nullopt.
   using ScreenResolver = std::function<std::optional<std::string>(std::string_view outputName)>;
 
@@ -59,11 +67,20 @@ namespace desktop_widgets {
     // The widgets to save, in saved order.
     [[nodiscard]] const std::vector<GridWidgetState>& widgets() const noexcept { return m_widgets; }
     [[nodiscard]] std::vector<PlacedWidget> shown() const;
+    [[nodiscard]] const std::vector<LayoutScreen>& screens() const noexcept { return m_screens; }
     [[nodiscard]] const LayoutScreen* screenFor(std::string_view outputName) const;
+
+    [[nodiscard]] std::optional<DropTarget>
+    previewMove(std::string_view id, std::string_view screen, float x, float y) const;
+    [[nodiscard]] std::optional<DropTarget>
+    previewAdd(const GridWidgetState& widget, std::string_view screen, GridSpan size, float x, float y) const;
+    [[nodiscard]] std::optional<DropTarget> previewResize(std::string_view id, GridSpan size) const;
 
     // (x, y) is the wanted box centre in the screen's logical px. False: nothing changed.
     bool move(std::string_view id, std::string_view screen, float x, float y);
     bool resize(std::string_view id, GridSpan size);
+    // Moves shown widgets of `screen` atomically without changing sizes; false if any would overlap or leave the grid.
+    bool applyPlaces(std::string_view screen, std::span<const GridItem> places);
     // False when the screen is unknown or has no free place of this size. A widget with a footprint takes that.
     bool add(GridWidgetState widget, std::string_view screen, GridSpan size, float x, float y);
     bool remove(std::string_view id);
@@ -75,6 +92,8 @@ namespace desktop_widgets {
 
   private:
     [[nodiscard]] GridWidgetState* find(std::string_view id);
+    [[nodiscard]] const GridWidgetState* find(std::string_view id) const;
+    [[nodiscard]] DropTarget makeDropTarget(const LayoutScreen& screen, GridSpan size, GridPlace place) const;
     [[nodiscard]] std::string uniqueId(std::string_view wanted) const;
     // `size`, or the widget's own footprint on `screen`, no larger than its grid.
     [[nodiscard]] GridSpan
