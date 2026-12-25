@@ -55,6 +55,13 @@ namespace andromeda {
       return server.outputFromWlr(server.preferredOutput());
     }
     constexpr Logger kLog("view");
+
+    uint64_t monotonicNs() {
+      timespec now{};
+      clock_gettime(CLOCK_MONOTONIC, &now);
+      return static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec);
+    }
+
     // Distance the built-in windows_in "slide" style starts an opener below its resting position.
     constexpr int kOpenSlidePx = 60;
 
@@ -154,6 +161,47 @@ namespace andromeda {
     return watch != m_viewSurfaceWatches.end() ? (*watch)->frames : 0;
   }
 
+  std::optional<FrameTimes::Rates> View::frameRates() const {
+    const uint64_t now = monotonicNs();
+    std::optional<FrameTimes::Rates> best;
+    for (const auto& watch : m_viewSurfaceWatches) {
+      if (watch->times == nullptr) {
+        continue;
+      }
+      const FrameTimes::Rates rates = watch->times->rates(now);
+      if (!best || rates.now > best->now) {
+        best = rates;
+      }
+    }
+    return best;
+  }
+
+  // Every surface that draws is paced on its own: a game under Wine draws in a subsurface of its window.
+  void View::paceFrame(ViewSurfaceWatch& watch) {
+    const double limit = frameLimit();
+    const bool timed = limit > 0.0 || game();
+    if (!timed) {
+      watch.times.reset();
+      watch.limit.reset();
+      return;
+    }
+    const uint64_t now = monotonicNs();
+    if (watch.times == nullptr) {
+      watch.times = std::make_unique<FrameTimes>();
+    }
+    watch.times->add(now);
+    if (limit <= 0.0) {
+      watch.limit.reset();
+      return;
+    }
+    if (watch.limit == nullptr || watch.limit->framesPerSecond() != limit) {
+      watch.limit.reset();
+      watch.limit = std::make_unique<FrameLimit>(wl_display_get_event_loop(m_server->display()), watch.surface, limit);
+    }
+    const Output* output = currentOutput();
+    watch.limit->frame(now, output != nullptr ? output->paceDisplay() : FramePace::Display{});
+  }
+
   void View::clearViewSurfaceWatches() {
     for (const auto& watch : m_viewSurfaceWatches) {
       wl_list_remove(&watch->commit.link);
@@ -207,6 +255,7 @@ namespace andromeda {
     watch = wl_container_of(listener, watch, commit);
     if ((watch->surface->current.committed & WLR_SURFACE_STATE_BUFFER) != 0) {
       ++watch->frames;
+      watch->view->paceFrame(*watch);
     }
     watch->view->syncContentType(watch->surface);
     // Runs after the scene's own commit handler, which registered first when the scene tree took the subsurface.
@@ -255,6 +304,9 @@ namespace andromeda {
       wl_list_remove(&watch->subsurfaceDestroy.link);
     }
     wl_list_remove(&watch->destroy.link);
+    if (watch->limit != nullptr) {
+      watch->limit->surfaceDestroyed();
+    }
     std::erase_if(view->m_viewSurfaceWatches, [watch](const auto& candidate) { return candidate.get() == watch; });
   }
 

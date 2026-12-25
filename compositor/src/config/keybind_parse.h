@@ -212,6 +212,7 @@ namespace andromeda {
     WindowSnap,
     WindowUnsnap,
     WindowSnapLayouts,
+    WindowFrameLimit,
     Shell,
     ZoomIn,
     ZoomOut,
@@ -320,10 +321,16 @@ namespace andromeda {
     bool operator==(const WindowMoveByArg&) const = default;
   };
 
+  struct FrameLimitArg {
+    std::optional<double> framesPerSecond; // 0: none; nullopt: what the window rules say
+    std::string id;                        // empty = the focused window
+    bool operator==(const FrameLimitArg&) const = default;
+  };
+
   using KeybindPayload = std::variant<
       std::monostate, SpawnArg, SubmapArg, FractionArg, WorkspaceArg, OutputArg, ScratchpadArg, WindowIdArg,
       LayoutModeArg, ColumnDisplayArg, TabIndexArg, QuitArg, EffectWindowArg, EffectScreenArg, EffectCursorArg,
-      SdrWhiteArg, WindowMoveToArg, WindowMoveByArg, SnapRegionArg>;
+      SdrWhiteArg, WindowMoveToArg, WindowMoveByArg, SnapRegionArg, FrameLimitArg>;
 
   struct Keybind {
     // What triggers the bind.
@@ -391,6 +398,7 @@ namespace andromeda {
     SdrWhite,
     WindowMoveTo,
     WindowMoveBy,
+    FrameLimit,
   };
 
   struct ActionSpec {

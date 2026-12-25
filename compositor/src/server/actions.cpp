@@ -1505,6 +1505,19 @@ namespace andromeda {
       return true;
     }
 
+    bool actionWindowFrameLimit(Server& server, const Keybind& bind, std::string* error) {
+      const auto* arg = payloadIf<FrameLimitArg>(bind);
+      const std::expected<View*, std::string> view = placementTarget(server, arg != nullptr ? arg->id : std::string());
+      if (!view) {
+        return reject(error, view.error());
+      }
+      if (*view == nullptr || arg == nullptr) {
+        return reject(error, "window-frame-limit: no window has the focus");
+      }
+      (*view)->setFrameLimit(arg->framesPerSecond);
+      return true;
+    }
+
     bool actionWindowSnapLayouts(Server& server, const Keybind&, std::string* error) {
       View* view = placementTarget(server, {}, FocusSource::Layout).value_or(nullptr);
       if (view == nullptr || !view->canSnap() || view->workspace() == nullptr
@@ -2588,6 +2601,7 @@ namespace andromeda {
         &actionWindowSnap,
         &actionWindowUnsnap,
         &actionWindowSnapLayouts,
+        &actionWindowFrameLimit,
         &actionShell,
         &actionZoom<1>,
         &actionZoom<-1>,

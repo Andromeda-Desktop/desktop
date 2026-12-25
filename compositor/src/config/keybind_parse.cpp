@@ -1,5 +1,6 @@
 #include "config/keybind_parse.h"
 
+#include "config/frame_limits.h"
 #include "protocols/key_names.h"
 
 // <cmath> must precede the Wayland headers to avoid a libstdc++ 16 include-order failure.
@@ -460,6 +461,9 @@ namespace andromeda {
         {"window-focus-up", "", "Focus the next window up in the column", KeybindAction::WindowFocusUp},
         {"window-focus-warp", "<window-id>", "Focus or reveal a window and warp the cursor to it",
          KeybindAction::WindowFocusWarpId, ActionArgKind::WindowId},
+        {"window-frame-limit", "<fps|off|rule>[/<window-id>]",
+         "Limit the frames a second of the focused or given window", KeybindAction::WindowFrameLimit,
+         ActionArgKind::FrameLimit},
         {"window-kill", "[<window-id>]", "Forcefully close the focused or given window's client",
          KeybindAction::WindowKill, ActionArgKind::OptionalWindowId},
         {"window-minimize", "[<window-id>]", "Minimize the focused window, or the given window",
@@ -853,6 +857,33 @@ namespace andromeda {
           return true;
         }
         break;
+      case ActionArgKind::FrameLimit: {
+        if (!takeActionArg(value, spec, arg)) {
+          break;
+        }
+        const size_t slash = arg.find('/');
+        const std::string_view rate = arg.substr(0, slash);
+        FrameLimitArg limit;
+        if (slash != std::string_view::npos) {
+          limit.id = arg.substr(slash + 1);
+          if (limit.id.empty()) {
+            break;
+          }
+        }
+        if (rate == "off") {
+          limit.framesPerSecond = 0.0;
+        } else if (rate != "rule") {
+          double fps = 0.0;
+          const auto [end, failed] = std::from_chars(rate.data(), rate.data() + rate.size(), fps);
+          if (failed != std::errc{} || end != rate.data() + rate.size() || !(fps >= kLeastFrameLimit && fps <= kMostFrameLimit)) {
+            break;
+          }
+          limit.framesPerSecond = fps;
+        }
+        output.action = spec.action;
+        output.payload = std::move(limit);
+        return true;
+      }
       case ActionArgKind::SnapRegion:
         if (takeActionArg(value, spec, arg)) {
           if (const auto region = snapSpotNamed(arg)) {
@@ -1290,6 +1321,14 @@ namespace andromeda {
         case LayoutMode::Floating:
           return withArg("floating");
         }
+      }
+      return {};
+    case ActionArgKind::FrameLimit:
+      if (const auto* limit = payloadIf<FrameLimitArg>(bind)) {
+        const std::string rate = !limit->framesPerSecond ? "rule"
+            : *limit->framesPerSecond == 0.0            ? "off"
+                                                         : std::format("{}", *limit->framesPerSecond);
+        return withArg(limit->id.empty() ? rate : rate + "/" + limit->id);
       }
       return {};
     // Not editable from a settings app yet: such binds are left out of what it is sent.

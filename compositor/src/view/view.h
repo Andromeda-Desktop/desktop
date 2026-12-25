@@ -15,6 +15,7 @@
 #include "view/drag_physics.h"
 #include "view/effects.h"
 #include "view/floating.h"
+#include "view/frame_limit.h"
 #include "view/presence.h"
 #include "view/presentation.h"
 #include "view/snap.h"
@@ -198,6 +199,12 @@ namespace andromeda {
     [[nodiscard]] Output* currentOutput() const;
     // Buffers the client committed on `surface` of this window since it was mapped: the client's own frame rate.
     [[nodiscard]] uint64_t clientFrames(const wlr_surface* surface) const;
+    // The frame rate of a game: the one of its surface that draws the most. None for other windows.
+    [[nodiscard]] std::optional<FrameTimes::Rates> frameRates() const;
+    // Frames a second this window may draw at most; 0: no limit. One set for this window goes before the rule's.
+    [[nodiscard]] double frameLimit();
+    // nullopt: the rule's again.
+    void setFrameLimit(std::optional<double> framesPerSecond) { m_frameLimit = framesPerSecond; }
     // Effective optional window-rule override used by tearing diagnostics.
     [[nodiscard]] std::optional<bool> tearingRuleOverride();
     // Whether the window is a game (view/game_identity.h). The process and the desktop entry are read once per app id.
@@ -689,6 +696,8 @@ namespace andromeda {
       wlr_subsurface* subsurface = nullptr;
       ContentType contentType = ContentType::None;
       uint64_t frames = 0;
+      std::unique_ptr<FrameTimes> times;  // of a game
+      std::unique_ptr<FrameLimit> limit; // while the window has one
       wl_listener commit{};
       wl_listener newSubsurface{};
       wl_listener subsurfaceDestroy{};
@@ -696,6 +705,8 @@ namespace andromeda {
       wl_listener unmap{};
       wl_listener destroy{};
     };
+
+    void paceFrame(ViewSurfaceWatch& watch);
 
     static void onMap(wl_listener* listener, void* data);
     static void onUnmap(wl_listener* listener, void* data);
@@ -1077,6 +1088,7 @@ namespace andromeda {
     [[nodiscard]] const ResolvedWindowRule& resolvedRules();
 
     // What game() read for this app id.
+    std::optional<double> m_frameLimit; // set for this window alone
     std::optional<std::string> m_gameAppId;
     bool m_launchedAsGame = false;
     bool m_desktopEntryGame = false;

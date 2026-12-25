@@ -21,6 +21,7 @@
 #include "scene/effect_selection.h"
 #include "util/listener.h"
 #include "util/tracked.h"
+#include "view/frame_pace.h"
 
 #include <array>
 #include <cstdint>
@@ -125,6 +126,8 @@ namespace andromeda {
     // The app id of the active workspace's fullscreen window (empty when it has none), as last published to
     // dsk_output_manager_v1 clients; nullopt: no fullscreen window.
     [[nodiscard]] const std::optional<std::string>& fullscreenApp() const { return m_fullscreenApp; }
+    // What a frame limit lines up with.
+    [[nodiscard]] FramePace::Display paceDisplay() const { return {.refreshNs = m_refreshNs, .vblankNs = m_lastPresentNs}; }
     // The client surface whose buffer the display reads directly, or null.
     [[nodiscard]] wlr_surface* scannedOutSurface() const;
     [[nodiscard]] const LateLatch& lateLatch() const { return m_lateLatch; }

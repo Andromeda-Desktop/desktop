@@ -802,6 +802,9 @@ ANDROMEDA_TEST(payloadAlternativeMatchesTheDeclaredArgKind) {
     case ActionArgKind::WindowMoveBy:
       input += ":1/1";
       break;
+    case ActionArgKind::FrameLimit:
+      input += ":60/abc";
+      break;
     }
     CHECK(parseAction(input, bind));
 
@@ -869,6 +872,9 @@ ANDROMEDA_TEST(payloadAlternativeMatchesTheDeclaredArgKind) {
       break;
     case ActionArgKind::WindowMoveBy:
       CHECK(andromeda::payloadIf<andromeda::WindowMoveByArg>(bind) != nullptr);
+      break;
+    case ActionArgKind::FrameLimit:
+      CHECK(andromeda::payloadIf<andromeda::FrameLimitArg>(bind) != nullptr);
       break;
     }
   }
@@ -948,6 +954,9 @@ ANDROMEDA_TEST(everyActionSpecRoundTripsThroughParseAction) {
       break;
     case ActionArgKind::WindowMoveBy:
       input += ":1/1";
+      break;
+    case ActionArgKind::FrameLimit:
+      input += ":60/abc";
       break;
     }
     if (!parseAction(input, bind)) {
@@ -1128,6 +1137,8 @@ ANDROMEDA_TEST(everyAdvertisedActionParsesWithItsDeclaredArgument) {
       return ":center/1/1";
     case ActionArgKind::WindowMoveBy:
       return ":1/1";
+    case ActionArgKind::FrameLimit:
+      return ":60";
     }
     return {};
   };
@@ -1184,6 +1195,8 @@ ANDROMEDA_TEST(everyAdvertisedActionParsesWithItsDeclaredArgument) {
       return "<anchor>/<x>/<y>[/<window-id>]";
     case ActionArgKind::WindowMoveBy:
       return "<delta-x>/<delta-y>[/<window-id>]";
+    case ActionArgKind::FrameLimit:
+      return "<fps|off|rule>[/<window-id>]";
     }
     return "";
   };
@@ -1403,6 +1416,24 @@ ANDROMEDA_TEST(parsesFloatingSnapActions) {
   CHECK(!parseAction("window-snap:top-left", bind));
   CHECK(!parseAction("window-snap", bind));
   CHECK(!parseAction("window-unsnap:left", bind));
+}
+
+ANDROMEDA_TEST(windowFrameLimitTakesARateOffOrTheRule) {
+  Keybind bind;
+  const auto limit = [&] { return andromeda::payloadIf<andromeda::FrameLimitArg>(bind); };
+  CHECK(parseAction("window-frame-limit:59.94", bind));
+  CHECK(limit() != nullptr && limit()->framesPerSecond == 59.94 && limit()->id.empty());
+  CHECK_EQ(andromeda::formatAction(bind), std::string("window-frame-limit:59.94"));
+  CHECK(parseAction("window-frame-limit:off/abc", bind));
+  CHECK(limit() != nullptr && limit()->framesPerSecond == 0.0 && limit()->id == "abc");
+  CHECK_EQ(andromeda::formatAction(bind), std::string("window-frame-limit:off/abc"));
+  CHECK(parseAction("window-frame-limit:rule", bind));
+  CHECK(limit() != nullptr && !limit()->framesPerSecond);
+  for (const char* wrong : {"window-frame-limit", "window-frame-limit:", "window-frame-limit:0", "window-frame-limit:5",
+                            "window-frame-limit:-60", "window-frame-limit:nan", "window-frame-limit:60fps",
+                            "window-frame-limit:60/"}) {
+    CHECK(!parseAction(wrong, bind));
+  }
 }
 
 int main() { return RUN_TESTS(); }
