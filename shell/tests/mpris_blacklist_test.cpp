@@ -27,6 +27,9 @@ int main() {
   // By hand: the whole name, or a part of a player's own.
   TEST_CHECK(mprisPlayerBlacklisted({" ORG.mpris.MediaPlayer2.spotify "}, spotify));
   TEST_CHECK(mprisPlayerBlacklisted({"chrom"}, tab));
+  TEST_CHECK(mprisPlayerBlacklisted({"org.mpris.MediaPlayer2.chromium"}, tab));
+  TEST_CHECK(!mprisPlayerBlacklisted({"org.mpris.MediaPlayer2.chromium"}, spotify));
+  TEST_CHECK(!mprisPlayerBlacklisted({"org.mpris.MediaPlayer2."}, spotify));
   TEST_CHECK(!mprisPlayerBlacklisted({"mpris"}, spotify) && !mprisPlayerBlacklisted({""}, spotify));
   return 0;
 }
