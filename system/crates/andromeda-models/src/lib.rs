@@ -67,16 +67,22 @@ pub fn parse<A: DeserializeOwned>(text: &str) -> Result<Vec<Model<A>>> {
     Ok(list.models)
 }
 
-/// The shipped list, from the first data folder of the system that has it.
-pub fn shipped<A: DeserializeOwned>(folder: &str) -> Result<Vec<Model<A>>> {
-    let list = format!("andromeda/{folder}/models.toml");
+const LIST: &str = "models.toml";
+
+/// Where the package put the shipped list and what belongs to it: the first data folder of the system that has it.
+pub fn shipped_folder(folder: &str) -> Result<PathBuf> {
+    let own = format!("andromeda/{folder}");
     let dirs = std::env::var("XDG_DATA_DIRS").ok().filter(|v| !v.is_empty());
     let dirs = dirs.as_deref().unwrap_or("/usr/local/share:/usr/share");
-    let path = dirs
-        .split(':')
-        .map(|dir| Path::new(dir).join(&list))
-        .find(|path| path.is_file())
-        .with_context(|| format!("no {list} under {dirs}"))?;
+    dirs.split(':')
+        .map(|dir| Path::new(dir).join(&own))
+        .find(|path| path.join(LIST).is_file())
+        .with_context(|| format!("no {own}/{LIST} under {dirs}"))
+}
+
+/// The shipped list.
+pub fn shipped<A: DeserializeOwned>(folder: &str) -> Result<Vec<Model<A>>> {
+    let path = shipped_folder(folder)?.join(LIST);
     parse(&std::fs::read_to_string(&path)?).with_context(|| path.display().to_string())
 }
 
