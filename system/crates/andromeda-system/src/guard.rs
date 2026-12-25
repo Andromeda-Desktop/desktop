@@ -1,5 +1,6 @@
 //! Memory job guard: before systemd-oomd would kill a whole cgroup (a Terminal tab with its shell), pause the largest
-//! job that is not the tab or app itself, then stop it if memory keeps rising (.agent/memory-guard/1-job-guard.md).
+//! job that is not the tab or app itself, then stop it if memory keeps rising, or resume it once memory is calm
+//! (.agent/memory-guard/1-job-guard.md).
 //! Pure: the caller scans units, reads pressure, passes the time and carries out the actions.
 
 pub type Ms = u64;
@@ -21,6 +22,10 @@ pub const STALL_PAUSE_MS: Ms = 5_000;
 pub const STALL_STOP_MS: Ms = 15_000;
 pub const SETTLE_MS: Ms = 5_000;
 pub const GRACE_MS: Ms = 120_000;
+/// A paused job continues after this long without pressure. Each time it must be paused again the wait doubles, so a
+/// job that fills memory whenever it runs gets ever smaller shares of the time instead of flapping.
+pub const CALM_RESUME_MS: Ms = 30_000;
+pub const CALM_RESUME_MAX_MS: Ms = 480_000;
 pub const MIN_UNIT_BYTES: u64 = 100 << 20;
 /// The foreground job of a tab is taken only when no other unit is at least this big.
 pub const FOREGROUND_AFTER_BYTES: u64 = 500 << 20;
@@ -73,13 +78,19 @@ impl Pressure {
     pub fn stalled(self) -> bool {
         self.stall >= STALL_LINE
     }
+
+    /// Below every line from which the guard watches closely.
+    fn calm(self) -> bool {
+        !self.critical && !self.above(WATCH_LINE) && self.stall < STALL_WATCH_LINE
+    }
 }
 
-/// Since when each condition holds without a break; a pause, a resume and a stop start both again.
+/// Since when each condition holds without a break; a pause, a resume and a stop start all again.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 struct Since {
     critical: Option<Ms>,
     stalled: Option<Ms>,
+    calm: Option<Ms>,
 }
 
 impl Since {
@@ -87,6 +98,7 @@ impl Since {
         Self {
             critical: pressure.critical.then(|| self.critical.unwrap_or(now)),
             stalled: pressure.stalled().then(|| self.stalled.unwrap_or(now)),
+            calm: pressure.calm().then(|| self.calm.unwrap_or(now)),
         }
     }
 
@@ -96,6 +108,10 @@ impl Since {
 
     fn stalled_for(self, now: Ms, ms: Ms) -> bool {
         self.stalled.is_some_and(|since| now - since >= ms)
+    }
+
+    fn calm_for(self, now: Ms, ms: Ms) -> bool {
+        self.calm.is_some_and(|since| now - since >= ms)
     }
 }
 
@@ -124,13 +140,15 @@ pub struct Guard {
     mode: Mode,
     /// Units the user resumed and until when the guard leaves them alone below the stop line.
     grace: Vec<(UnitKey, Ms)>,
+    /// Units that continued by themselves, and the calm time each needs the next time.
+    waits: Vec<(UnitKey, Ms)>,
 }
 
 impl Guard {
     /// A guard holds nothing at start: the caller resumes every paused cgroup it finds that the guard does not hold,
     /// so a restart leaves no job frozen.
     pub fn new() -> Self {
-        Self { mode: Self::watching(0), grace: Vec::new() }
+        Self { mode: Self::watching(0), grace: Vec::new(), waits: Vec::new() }
     }
 
     fn watching(settle_until: Ms) -> Mode {
@@ -165,6 +183,9 @@ impl Guard {
                     self.mode = Self::watching(now + SETTLE_MS);
                     return vec![Action::Stop(unit.key)];
                 }
+                if since.calm_for(now, self.calm_wait(&unit.key)) {
+                    return self.calm_resume(now, unit.key);
+                }
                 self.mode = Mode::Paused { unit, since };
                 Vec::new()
             }
@@ -182,10 +203,24 @@ impl Guard {
                 let in_stall = if stalled { self.choose(units, full || long_stall, true) } else { None };
                 let unit = in_stall.or_else(|| if short { self.choose(units, full, false) } else { None });
                 let Some(unit) = unit else { return Vec::new() };
+                self.waits.retain(|(key, _)| units.iter().any(|u| u.key == *key));
                 self.mode = Mode::Paused { unit: unit.clone(), since: Since::default().step(now, pressure) };
                 vec![Action::Pause(unit)]
             }
         }
+    }
+
+    fn calm_wait(&self, key: &UnitKey) -> Ms {
+        self.waits.iter().find(|(k, _)| k == key).map_or(CALM_RESUME_MS, |(_, wait)| *wait)
+    }
+
+    /// Unlike the user's resume it gives no grace: the job is paused again as soon as memory is short.
+    fn calm_resume(&mut self, now: Ms, key: UnitKey) -> Vec<Action> {
+        let next = (self.calm_wait(&key) * 2).min(CALM_RESUME_MAX_MS);
+        self.waits.retain(|(k, _)| *k != key);
+        self.waits.push((key.clone(), next));
+        self.mode = Self::watching(now);
+        vec![Action::Resume(key)]
     }
 
     pub fn user_resume(&mut self, now: Ms, key: &UnitKey) -> Vec<Action> {
@@ -263,9 +298,15 @@ mod tests {
         units
     }
 
-    /// The level and the stall come in stretches of about ten ticks, so their pause and stop times are reached and
-    /// missed.
-    fn random_pressure(rng: &mut Rng, critical: &mut bool, stalled: &mut bool) -> Pressure {
+    /// The level and the stall come in stretches of about ten ticks and the calm in longer ones, so the times that
+    /// count them are reached and missed.
+    fn random_pressure(rng: &mut Rng, critical: &mut bool, stalled: &mut bool, calm: &mut bool) -> Pressure {
+        if rng.below(if *calm { 40 } else { 12 }) == 0 {
+            *calm = !*calm;
+        }
+        if *calm {
+            return Pressure { ram_used: 0.95, swap_used: 0.5, critical: false, stall: 19.0 };
+        }
         let level = [0.5, 0.84, 0.86, 0.89, 0.95];
         let ram_used = level[usize::try_from(rng.below(5)).unwrap_or_default()];
         let swap_used = level[usize::try_from(rng.below(5)).unwrap_or_default()];
@@ -307,6 +348,9 @@ mod tests {
         settle_until: Ms,
         critical_since: Option<Ms>,
         stalled_since: Option<Ms>,
+        calm_since: Option<Ms>,
+        /// How often each unit continued by itself since it was first seen.
+        continued: Vec<UnitKey>,
     }
 
     impl Model {
@@ -315,6 +359,7 @@ mod tests {
             self.settle_until = settle_until;
             self.critical_since = None;
             self.stalled_since = None;
+            self.calm_since = None;
         }
 
         fn user(&mut self, now: Ms, target: &UnitKey, stop: bool, out: &[Action]) {
@@ -344,6 +389,8 @@ mod tests {
                 .collect();
             self.critical_since = pressure.critical.then(|| self.critical_since.unwrap_or(now));
             self.stalled_since = (pressure.stall >= STALL_LINE).then(|| self.stalled_since.unwrap_or(now));
+            let calm = !pressure.critical && !pressure.above(WATCH_LINE) && pressure.stall < STALL_WATCH_LINE;
+            self.calm_since = calm.then(|| self.calm_since.unwrap_or(now));
             let stalled_for = |ms: Ms| self.stalled_since.is_some_and(|s| now - s >= ms);
             let Some(unit) = self.paused.clone() else {
                 let full = pressure.above(STOP_LINE);
@@ -368,6 +415,8 @@ mod tests {
                         self.paused = Some(unit.clone());
                         self.critical_since = pressure.critical.then_some(now);
                         self.stalled_since = self.stalled_since.map(|_| now);
+                        self.calm_since = calm.then_some(now);
+                        self.continued.retain(|k| units.iter().any(|u| u.key == *k));
                     }
                     ([], None) => {}
                     (out, want) => panic!("seed {seed}: got {out:?}, want pause of {want:?}"),
@@ -392,7 +441,17 @@ mod tests {
                     self.stopped.push(unit.key);
                     self.release(now + SETTLE_MS);
                 }
-                Some(_) => assert!(out.is_empty(), "seed {seed}: {out:?} while one unit is paused"),
+                Some(_) => {
+                    let times = self.continued.iter().filter(|k| **k == unit.key).count();
+                    let wait = [30_000, 60_000, 120_000, 240_000, 480_000][times.min(4)];
+                    if self.calm_since.is_some_and(|s| now - s >= wait) {
+                        assert_eq!(out, [Action::Resume(unit.key.clone())], "seed {seed}: calm");
+                        self.continued.push(unit.key);
+                        self.release(now);
+                    } else {
+                        assert!(out.is_empty(), "seed {seed}: {out:?} while one unit is paused");
+                    }
+                }
             }
         }
     }
@@ -405,7 +464,7 @@ mod tests {
             let mut model = Model { seed, ..Model::default() };
             let mut now: Ms = 0;
             let mut units = random_units(&mut rng);
-            let (mut critical, mut stalled) = (false, false);
+            let (mut critical, mut stalled, mut calm) = (false, false, false);
             for _ in 0..120 {
                 now += 500 + 500 * rng.below(8);
                 if rng.below(4) == 0 {
@@ -420,7 +479,7 @@ mod tests {
                     model.user(now, &target, stop, &out);
                     out
                 } else {
-                    let pressure = random_pressure(&mut rng, &mut critical, &mut stalled);
+                    let pressure = random_pressure(&mut rng, &mut critical, &mut stalled, &mut calm);
                     let out = guard.tick(now, pressure, &units);
                     model.tick(now, pressure, &units, &out);
                     out
@@ -451,6 +510,31 @@ mod tests {
         assert_eq!(guard.tick(2_000, tight, &units), vec![Action::Pause(build.clone())]);
         assert!(guard.tick(3_000, tight, &units).is_empty());
         assert_eq!(guard.tick(4_000, full, &units), vec![Action::Stop(build.key)]);
+    }
+
+    /// A job that nobody answers for continues once memory is calm, sooner than one that fills it each time.
+    #[test]
+    fn a_paused_job_continues_when_memory_is_calm_again() {
+        let build = Unit { key: key(3), kind: Kind::ForeignSession, bytes: 12 << 30, stalled: false };
+        let units = [build.clone()];
+        let mut guard = Guard::new();
+        let tight = Pressure { ram_used: 0.86, swap_used: 0.86, critical: false, stall: 0.0 };
+        let calm = Pressure { ram_used: 0.6, swap_used: 0.86, ..tight };
+        let mut now = 0;
+        for wait in [30, 60, 120, 240, 480, 480] {
+            assert_eq!(guard.tick(now, tight, &units), vec![Action::Pause(build.clone())]);
+            let paused = now;
+            let acted = loop {
+                now += 1_000;
+                let out = guard.tick(now, calm, &units);
+                if !out.is_empty() {
+                    break out;
+                }
+            };
+            assert_eq!(acted, vec![Action::Resume(build.key.clone())]);
+            assert_eq!(now - paused, (wait + 1) * 1_000, "calm counts from the first calm look");
+            now += 1_000;
+        }
     }
 
     /// A job left paused for minutes is not stopped by one critical moment: critical must last 30 s.
