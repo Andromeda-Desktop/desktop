@@ -201,6 +201,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "andromeda-picture-text"
+version = "0.1.0"
+dependencies = [
+ "andromeda-models",
+ "andromeda-rt",
+ "andromeda-sandbox",
+ "andromeda-service",
+ "anyhow",
+ "futures-util",
+ "image",
+ "log",
+ "rten",
+ "rten-tensor",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
 name = "andromeda-rt"
 version = "0.1.0"
 dependencies = [
