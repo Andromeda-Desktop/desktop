@@ -3,6 +3,8 @@
 #   - the card shows it with no game open, or lacks it with one,
 #   - it does not say how fast the game draws,
 #   - a press on a frame limit does not limit the game, or the game has lost its limit the next time it starts,
+#   - a limit from a window rule becomes the user's own when the card opens,
+#   - opening the card makes the limit of a window rule the user's own,
 #   - one press on Close Game closes the game, or two presses do not.
 # Pictures go to $OUT (default ./artifacts/game-card).
 set -euo pipefail
@@ -29,6 +31,20 @@ with_noctalia '
   open_card
   card "^game" && fail "a game in the card and none is open"
   shut
+
+  # The card shows the limit of a rule and saves nothing: only a press is the user's choice.
+  sed -i "s/^game = true$/&\nframe_limit = 45/" "$RUNTIME/andromeda.toml"
+  "$ANDROMEDA" msg config-reload > /dev/null
+  play
+  open_card
+  poll_for 5 card "^limit\|45\|" || fail "the card does not show the limit of the rule"
+  sleep 1
+  grep -rqs frame_limits "$RUNTIME/home/.local/state" && fail "opening the card saves a limit nobody chose"
+  shut
+  kill "$player"; wait "$player" 2> /dev/null || true
+  sed -i "/^frame_limit = 45$/d" "$RUNTIME/andromeda.toml"
+  "$ANDROMEDA" msg config-reload > /dev/null
+
   play
   open_card
   poll_for 5 card "^frame-rate\|[0-9]+" || fail "the card does not say how fast the game draws"

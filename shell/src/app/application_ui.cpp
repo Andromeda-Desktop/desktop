@@ -721,9 +721,11 @@ void Application::afterStatsCard(std::function<void()> what) {
   // The compositor may still fade the card out when the panel is done with it.
   constexpr std::chrono::milliseconds kLook{30};
   constexpr int kStill = 4;
-  m_afterStatsCard.startRepeating(kLook, [this, what = std::move(what), still = 0]() mutable {
+  constexpr int kMostLooks = 40;
+  m_afterStatsCard.startRepeating(kLook, [this, what = std::move(what), still = 0, looks = 0]() mutable {
     still = m_panelManager.isOpen() || m_panelManager.isPanelTransitionActive() ? 0 : still + 1;
-    if (still < kStill) {
+    // A panel that was opened meanwhile stays: what was asked for comes now or it comes as a surprise.
+    if (still < kStill && ++looks < kMostLooks) {
       return;
     }
     const auto run = std::move(what);

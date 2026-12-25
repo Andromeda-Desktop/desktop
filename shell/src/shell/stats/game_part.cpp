@@ -71,6 +71,9 @@ std::unique_ptr<Flex> GamePart::volumeRow(Volume& volume, const char* glyph, std
       .flexGrow = 1.0F,
       .onValueChanged =
           [this, &volume](double value) {
+            if (m_syncing) {
+              return; // shows what is so; only a hand changes a volume
+            }
             for (const std::uint32_t id : volume.streams) {
               m_hooks.audio->setProgramOutputVolume(id, static_cast<float>(value / 100.0));
             }
@@ -135,7 +138,7 @@ std::unique_ptr<Flex> GamePart::create(float scale, float width) {
       .equalSegmentWidths = true,
       .onChange =
           [this](std::size_t index) {
-            if (index <= m_steps.size()) {
+            if (!m_syncing && index <= m_steps.size()) {
               m_hooks.games->setLimit(index == 0 ? 0.0 : static_cast<double>(m_steps[index - 1]));
             }
           },
@@ -250,9 +253,11 @@ void GamePart::sync(const SystemStats& stats) {
   if (!m_shown) {
     return;
   }
+  m_syncing = true;
   setText(m_title, m_hooks.games->current()->title);
   syncFrames(stats);
   syncSound();
+  m_syncing = false;
   if (m_record != nullptr) {
     const bool on = m_hooks.recording && m_hooks.recording();
     if (std::exchange(m_recordingShown, on) != on) {

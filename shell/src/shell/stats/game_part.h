@@ -71,6 +71,7 @@ private:
   float m_width = 0.0F;
   bool m_watching = false;
   bool m_shown = false;
+  bool m_syncing = false; // the controls take what they show and tell nobody
   Flex* m_root = nullptr;
   Label* m_title = nullptr;
   Label* m_rate = nullptr;
