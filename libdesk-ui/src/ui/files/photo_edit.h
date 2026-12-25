@@ -70,6 +70,13 @@ namespace photo_edit {
   // the ends of the range.
   using Light = std::array<std::array<std::uint8_t, 256>, 3>;
   [[nodiscard]] Light light(float brightness, float contrast, float warmth);
+  // The same light as the numbers of its formula: each channel is raised to `power`, then `bend` pulls the halves of
+  // the range apart (above 0) or flattens them (below 0). photo_shader.h draws it live.
+  struct Tone {
+    std::array<float, 3> power{1.0F, 1.0F, 1.0F};
+    float bend = 0.0F;
+  };
+  [[nodiscard]] Tone tone(float brightness, float contrast, float warmth);
   // `out` may be `in`. Alpha is copied.
   void applyLight(const std::uint8_t* in, std::uint8_t* out, std::size_t pixels, const Light& light);
 

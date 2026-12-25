@@ -255,24 +255,29 @@ namespace photo_edit {
     return fitted(out, photo);
   }
 
-  Light light(float brightness, float contrast, float warmth) {
+  Tone tone(float brightness, float contrast, float warmth) {
     // Brightness bends the middle of the range, contrast bends its two halves apart or flattens them, warmth moves red
     // and blue against each other. The two ends stay where they are in all of them but a lowered contrast.
     const float middle = std::exp2(-1.1F * brightness);
-    const std::array<float, 3> channel{1.0F - (0.25F * warmth), 1.0F - (0.03F * warmth), 1.0F + (0.3F * warmth)};
-    const float bend = 4.0F * std::max(0.0F, contrast);
+    return {.power = {middle * (1.0F - (0.25F * warmth)), middle * (1.0F - (0.03F * warmth)), middle * (1.0F + (0.3F * warmth))},
+            .bend = contrast > 0.0F ? 4.0F * contrast : 0.5F * contrast};
+  }
+
+  // A change here belongs in photo_shader.h too.
+  Light light(float brightness, float contrast, float warmth) {
+    const Tone t = tone(brightness, contrast, warmth);
     const auto contrasted = [&](float v) {
-      if (contrast > 0.0F) {
-        return (std::tanh(bend * (v - 0.5F)) / std::tanh(bend / 2.0F) + 1.0F) / 2.0F;
+      if (t.bend > 0.0F) {
+        return (std::tanh(t.bend * (v - 0.5F)) / std::tanh(t.bend / 2.0F) + 1.0F) / 2.0F;
       }
-      return 0.5F + ((v - 0.5F) * (1.0F + (0.5F * contrast)));
+      return 0.5F + ((v - 0.5F) * (1.0F + t.bend));
     };
     Light out{};
     for (std::size_t c = 0; c < out.size(); ++c) {
       for (std::size_t i = 0; i < 256; ++i) {
         const float v = static_cast<float>(i) / 255.0F;
-        const float lit = middle * channel[c] == 1.0F ? v : std::pow(v, middle * channel[c]);
-        out[c][i] = toByte(contrast == 0.0F ? lit : contrasted(lit));
+        const float lit = t.power[c] == 1.0F ? v : std::pow(v, t.power[c]);
+        out[c][i] = toByte(t.bend == 0.0F ? lit : contrasted(lit));
       }
     }
     return out;
