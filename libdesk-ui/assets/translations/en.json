@@ -1330,6 +1330,7 @@
       "scheduled-body": "Save your work. Cancel it from the island.",
       "reopen": "Reopen windows when you log back in",
       "log-out": "Log Out…",
+      "switch-to": "Switch to",
       "up": "Up {uptime}",
       "charging": "{level}, charging",
       "hold-hint": "Hold the power key to shut down",
@@ -1863,6 +1864,10 @@
         "subtitle": "Silences notifications that the Focus does not allow",
         "title": "Focus"
       },
+      "people": {
+        "switch-to": "Switch to {name}",
+        "title": "Switch user"
+      },
       "session": {
         "action-subtitle": "Run session action",
         "command-subtitle": "Run configured command",
@@ -2167,6 +2172,11 @@
       "shutdown-title": "Shut down anyway?",
       "sleep-body": "An app is preventing sleep.",
       "sleep-title": "Sleep anyway?"
+    },
+    "people": {
+      "failed": "Couldn't switch to {name}. Try again.",
+      "logged-in": "Logged in",
+      "more": "{count} more"
     },
     "power": {
       "blocked": "Can't do that: an app is blocking it",

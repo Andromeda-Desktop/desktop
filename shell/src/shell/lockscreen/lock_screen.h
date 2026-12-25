@@ -43,6 +43,7 @@ class LockSurface;
 class LinkPhoneState;
 class LockClient;
 class MprisService;
+class PeopleService;
 class RenderContext;
 class SessionActionRunner;
 class SharedTextureCache;
@@ -69,6 +70,8 @@ public:
       SessionActionRunner* sessionActions, MprisService* mpris, const WeatherService* weather, HttpClient* httpClient
   );
   void setPhoneServices(LinkPhoneState* link);
+  // Switch user; call it again when the service's list changes.
+  void setPeople(PeopleService* people);
   // While the client delegates, the lock process (`noctalia lock`) owns the lock: lock(), state, captures and output
   // power-off go to it, and the session hooks fire from its state. Without the process (and no lock it left held), or
   // while this instance has its own lock pending or held, everything stays in process.
@@ -327,6 +330,7 @@ private:
   LockNoticeProvider m_notices;
   LockTimers m_timers;
   LockOpenPlayer m_openPlayer;
+  PeopleService* m_people = nullptr;
   Timer m_suspendTimeoutTimer;
   Timer m_outputPowerOffTimer;
   // CLOCK_BOOTTIME millis of the last resume or output power-on; guards wake keys.

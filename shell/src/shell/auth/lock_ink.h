@@ -21,8 +21,6 @@ namespace lock_ink {
   [[nodiscard]] inline Color slotEdge() { return rgbaHex(Tokens::componentLockSlotEdge); }
   [[nodiscard]] inline Color zoneEdge() { return rgbaHex(Tokens::componentLockZoneEdge); }
   [[nodiscard]] inline Color textShadow() { return rgbaHex(Tokens::componentLockTextShadow); }
-  [[nodiscard]] inline Color avatarFrom() { return rgbaHex(Tokens::componentLockAvatarFrom); }
-  [[nodiscard]] inline Color avatarTo() { return rgbaHex(Tokens::componentLockAvatarTo); }
 
   [[nodiscard]] inline Color fill1() { return rgbaHex(Tokens::schemeDark.fill1); }
   [[nodiscard]] inline Color fill2() { return rgbaHex(Tokens::schemeDark.fill2); }

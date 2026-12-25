@@ -1693,6 +1693,12 @@ void Application::initSystemBusServices() {
 
     try {
       m_awayWatch = std::make_unique<AwayWatch>(*m_systemBus, [this](bool away) { onAway(away); });
+      m_peopleService = std::make_unique<PeopleService>(*m_systemBus);
+      m_peopleService->setChangeCallback([this] {
+        m_lockScreen.setPeople(m_peopleService.get());
+        m_panelManager.refresh();
+      });
+      m_lockScreen.setPeople(m_peopleService.get());
     } catch (const std::exception& e) {
       kLog.warn("switch user is not followed: {}", e.what());
     }

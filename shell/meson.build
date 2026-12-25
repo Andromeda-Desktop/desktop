@@ -489,6 +489,7 @@ _noctalia_source_paths = [
   'src/launcher/panel_provider.cpp',
   'src/launcher/settings_provider.cpp',
   'src/launcher/plugin_launcher_provider.cpp',
+  'src/launcher/people_provider.cpp',
   'src/launcher/session_provider.cpp',
   'src/launcher/sticker_provider.cpp',
   'src/launcher/symbol_provider.cpp',
@@ -702,6 +703,7 @@ _noctalia_source_paths = [
   'src/shell/session/power_inhibitors.cpp',
   'src/shell/session/session_ipc.cpp',
   'src/shell/session/power_overlay.cpp',
+  'src/shell/session/people_tile.cpp',
   'src/shell/session/session_guard.cpp',
   'src/shell/display_mode/display_mode_panel.cpp',
   'src/shell/desktop_layout/desktop_layout.cpp',
@@ -1186,13 +1188,15 @@ _noctalia_cpp_args = [
 # Production sources and generated protocols compile once. The shell links the
 # archive whole; tests link it normally so only the objects they exercise enter
 # each test executable.
-# Lock, greeter and polkit auth UI; the greeter-mode launcher links it too.
+# Lock, greeter and polkit auth UI, with the people it offers to switch to; the greeter-mode launcher links it too.
 noctalia_auth_ui_lib = static_library('noctalia_auth_ui',
   sources: files(
+    'src/dbus/andromeda/people_service.cpp',
     'src/shell/auth/analog_clock.cpp',
     'src/shell/auth/auth_chrome.cpp',
     'src/shell/auth/auth_clock.cpp',
     'src/shell/auth/auth_column.cpp',
+    'src/shell/auth/person_avatar.cpp',
     'src/shell/auth/auth_layout.cpp',
     'src/shell/auth/clock_style.cpp',
     'src/shell/auth/flip_clock.cpp',
@@ -1202,7 +1206,7 @@ noctalia_auth_ui_lib = static_library('noctalia_auth_ui',
     'src/shell/auth/logo_motion.cpp',
     'src/shell/auth/ryoku_auth_scene.cpp',
   ),
-  dependencies: [desk_ui_dep],
+  dependencies: [desk_ui_dep, desk_system_dep],
   include_directories: _noctalia_inc,
   cpp_args: _noctalia_cpp_args,
 )

@@ -1468,6 +1468,15 @@ test = "shell/tests/greeter_appearance_sync_test.cpp"
 build = "shell"
 
 [[feature]]
+name = "switch user: power menu, search, lock and login screens"
+keywords = ["switch user", "switch to", "other users", "person avatar", "people tile"]
+module = "shell"
+entry = ["shell/src/dbus/andromeda/people_service.cpp", "shell/src/shell/auth/auth_chrome.cpp", "shell/src/shell/session/people_tile.cpp", "shell/src/launcher/people_provider.cpp", "shell/src/shell/auth/person_avatar.cpp"]
+test = "tests/e2e/switch_user_screens.sh"
+build = "shell"
+notes = "One person shows, the others are behind 'N more'. Everything goes through System1 People.Switch, which locks first."
+
+[[feature]]
 name = "switch user: while somebody else is at the screen"
 keywords = ["switch user", "away", "background session", "at the screen", "away profiles"]
 module = "shell"
