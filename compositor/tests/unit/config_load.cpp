@@ -1718,7 +1718,7 @@ scale = 2.0
   CHECK(containsDiagnostic(store, "duplicate output section"));
 }
 
-ANDROMEDA_TEST(outputVrrPolicyLoadsAndDefaultsDisabled) {
+ANDROMEDA_TEST(outputVrrPolicyLoadsAndDefaultsToGames) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
   store.setRootPath(file.path(), true);
@@ -1750,12 +1750,12 @@ ANDROMEDA_TEST(outputVrrPolicyLoadsAndDefaultsDisabled) {
 
   file.write("[output.DP-1]\nvrr = \"sometimes\"\n");
   CHECK(store.reload().success);
-  CHECK(store.config().outputs[0].vrr == VrrMode::Disabled);
+  CHECK(store.config().outputs[0].vrr == VrrMode::Games);
   CHECK(containsDiagnostic(store, "ignoring output.DP-1.vrr"));
 
   file.write("[output.DP-1]\n");
   CHECK(store.reload().success);
-  CHECK(store.config().outputs[0].vrr == VrrMode::Disabled);
+  CHECK(store.config().outputs[0].vrr == VrrMode::Games);
 }
 
 ANDROMEDA_TEST(outputTearingPermissionLoadsAndDefaultsDisabled) {

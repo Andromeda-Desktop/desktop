@@ -1266,6 +1266,12 @@ namespace andromeda {
         layer->focus();
       }
     }
+    // Until this commit the window still filled the display, and with it the variable refresh stayed on.
+    if (m_committedFullscreen != currentFullscreen()) {
+      if (Output* output = currentOutput()) {
+        output->updateVrr();
+      }
+    }
     m_committedFullscreen = currentFullscreen();
     if (mapped() && m_acceptClientMaximizeSerial && configureSettled(*m_acceptClientMaximizeSerial)) {
       m_acceptClientMaximizeSerial.reset();
