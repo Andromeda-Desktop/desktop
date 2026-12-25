@@ -514,6 +514,13 @@ bool fx_renderer_work_pending(struct wlr_renderer* wlr_renderer) {
   return renderer->render_thread != NULL && fx_render_thread_work_pending(renderer->render_thread);
 }
 
+void fx_renderer_expect_frames(struct wlr_renderer* wlr_renderer) {
+  struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
+  if (renderer->render_thread != NULL) {
+    fx_render_thread_expect_frames(renderer->render_thread);
+  }
+}
+
 void fx_renderer_cancel_kick(struct wlr_renderer* wlr_renderer, void (*done)(void* data, bool ok), void* data) {
   struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
   if (renderer->render_thread != NULL) {

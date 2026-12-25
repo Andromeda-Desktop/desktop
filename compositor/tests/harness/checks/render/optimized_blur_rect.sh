@@ -12,7 +12,7 @@ readonly BAR_W=1200
 readonly BAR_H=400
 readonly CHILD=200
 readonly SCALE_DIV=2 # output scale 0.5
-readonly REACH=$((32 / SCALE_DIV)) # 2^(passes + 1) * radius layout pixels, in device pixels
+readonly REACH=$((32 / SCALE_DIV + 6)) # device pixels: three sigma of this blur, and the 6 that a blur stored at half size reads past its clip (blur_data_reach)
 readonly OUTPUT_AREA=$((1280 * 720))
 
 cat >> "$ANDROMEDA_CONFIG" <<'EOF'
