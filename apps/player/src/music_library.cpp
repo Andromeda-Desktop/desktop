@@ -422,7 +422,7 @@ bool MusicLibrary::moveInPlaylist(const fs::path& file, std::size_t from, std::s
     kLog.warn("cannot move entry {} of {}", from + 1, file.string());
     return false;
   }
-  kLog.info("playlist {}: entry {} moved before {}", now.name, from + 1, to + 1);
+  kLog.info("playlist {}: entry {} moved before {}", Private{now.name}, from + 1, to + 1);
   ++m_playlistEdits;
   reloadPlaylists();
   return true;
