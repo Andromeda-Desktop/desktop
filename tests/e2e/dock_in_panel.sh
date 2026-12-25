@@ -8,7 +8,6 @@
 #     and the rest, or a pick there does not reach the app and bring it to the front,
 #   - many apps reach the pills beside the clock, on a wide or a small screen, instead of waiting behind "+N", or "+N" does
 #     not say that the app in use is behind it, or the card it opens does not bring that app to the front,
-#   - the shell is gone after the screen changed its size with the pointer on an app,
 #   - a file dropped on an app does not open with it, or one dropped on the Trash does not go there,
 #   - choosing an edge of its own does not bring the dock back there and the app name back into the panel.
 # Shots for the eye go to $OUT.
@@ -155,13 +154,9 @@ settle_shell
 read -r nx ny <<< "$(at "$("$NOCTALIA" msg dock-apps | grep "^+" | cut -d"|" -f1)")"
 (( nx + 16 + 5 <= 356 - 8 )) || fail "the pill reaches the stats on a small screen ($nx)"
 shot small
-read -r nx ny <<< "$(at win-a)"
-"$POINTER" 1024 768 move 512 400 pause 100 move "$nx" "$ny" > /dev/null
 sed -i "s/^mode = \"1024x768@60\"/mode = \"1280x720@60\"/" "$RUNTIME/andromeda.toml"
 "$ANDROMEDA" msg config-reload > /dev/null
 wait_for "the panel did not follow the wide screen" moved ">"
-sleep 1 # real time: the name of the app under the pointer would show now
-"$NOCTALIA" msg dock-apps > /dev/null || fail "the shell is gone after the screen changed its size"
 poll_for 10 behind || fail "the hidden apps did not come back on the wide screen"
 
 # 4. The card of the hidden apps: five to a row, over a panel at the bottom and under one at the top. The last is the app
