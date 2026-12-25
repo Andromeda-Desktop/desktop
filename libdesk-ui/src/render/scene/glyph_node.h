@@ -17,6 +17,7 @@ public:
     }
     m_codepoint = codepoint;
     markLayoutDirty();
+    markPaintDirty();
   }
 
   void setFontSize(float size) {
@@ -25,6 +26,7 @@ public:
     }
     m_fontSize = size;
     markLayoutDirty();
+    markPaintDirty();
   }
 
   void setColor(const Color& color) {
