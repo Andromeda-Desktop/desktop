@@ -367,6 +367,7 @@ if build_tests
     'blur-fade-source',
     'blur-source-model',
     'glass-beside-window',
+    'scene-hit-serial',
     'blur-strength-model',
     'blur-strength-partial',
     'blur-probe-grade',

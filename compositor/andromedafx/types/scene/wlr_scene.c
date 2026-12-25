@@ -188,6 +188,7 @@ static void scene_node_notify_observers(struct wlr_scene_node* node) {
 }
 
 static void scene_node_note_update(struct wlr_scene_node* node) {
+  scene_node_get_root(node)->hit_serial++;
   scene_node_notify_observers(node);
   blur_sources_note(scene_node_get_root(node), node);
 }
@@ -752,7 +753,7 @@ static void scene_tree_init(struct wlr_scene_tree* tree, struct wlr_scene_tree* 
   wl_list_init(&tree->children);
 }
 
-uint64_t wlr_scene_update_serial(const struct wlr_scene* scene) { return scene->update_serial; }
+uint64_t wlr_scene_hit_serial(const struct wlr_scene* scene) { return scene->hit_serial; }
 
 struct wlr_scene* wlr_scene_create(void) {
   struct wlr_scene* scene = calloc(1, sizeof(*scene));
@@ -2187,6 +2188,7 @@ void wlr_scene_set_effect_light_layer(struct wlr_scene* scene, struct wlr_scene_
 static void scene_update_region(struct wlr_scene* scene, const pixman_region32_t* update_region) {
   // Visibility changes which blur nodes sample the optimized cache.
   scene->update_serial++;
+  scene->hit_serial++;
   pixman_region32_t visible;
   pixman_region32_init(&visible);
   pixman_region32_copy(&visible, update_region);
