@@ -41,6 +41,11 @@ status=0
 gpu=(-e WLR_RENDERER_FORCE_SOFTWARE=1)
 [[ ! -e /dev/udmabuf ]] || gpu+=(--device /dev/udmabuf --group-add "$(stat -c %g /dev/udmabuf)")
 [[ -e /dev/dri/renderD128 ]] && gpu=(--device /dev/dri --group-add "$(stat -c %g /dev/dri/renderD128)")
+# A simulated display (vkms) for the scripts that need a real vblank, when the caller loaded one (tests/e2e/late_latch.sh).
+for card in /dev/dri/card*; do
+  [[ $(readlink -f "/sys/class/drm/${card##*/}/device" 2> /dev/null) == *vkms* ]] || continue
+  gpu+=(--device "$card" -e "VKMS_CARD=$card" --group-add "$(stat -c %g "$card")")
+done
 # quickshare and link_mirror unshare a user and net namespace; the default seccomp profile refuses it.
 docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${gpu[@]}" -e HOME=/tmp --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT/src:/src" -w /src \
   -e USER="$(id -un)" -e NOCTALIA -e SCRIPTS="$scripts" -e PORTAL=/usr/libexec/xdg-desktop-portal "$IMAGE" bash -c '

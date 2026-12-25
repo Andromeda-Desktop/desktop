@@ -15,6 +15,7 @@
 #include "output/frame_schedule.h"
 #include "output/hdr_metadata.h"
 #include "output/hdr_transition.h"
+#include "output/late_latch.h"
 #include "output/stall_probe.h"
 #include "output/zoom.h"
 #include "scene/effect_audio.h"
@@ -125,6 +126,11 @@ namespace andromeda {
     // The app id of the active workspace's fullscreen window (empty when it has none), as last published to
     // dsk_output_manager_v1 clients; nullopt: no fullscreen window.
     [[nodiscard]] const std::optional<std::string>& fullscreenApp() const { return m_fullscreenApp; }
+    // The client surface whose buffer the display reads directly, or null.
+    [[nodiscard]] wlr_surface* scannedOutSurface() const;
+    [[nodiscard]] const LateLatch& lateLatch() const { return m_lateLatch; }
+    // Frames held until just before their vblank.
+    [[nodiscard]] uint64_t lateLatchFrames() const { return m_lateLatchFrames; }
     [[nodiscard]] bool fullscreenShown() const { return m_fullscreenApp.has_value(); }
     // The game that fills this output's active workspace, or null.
     [[nodiscard]] View* fullscreenGame() const;
@@ -346,6 +352,14 @@ namespace andromeda {
     Dirty m_dirty = Dirty::None;
 
     static void onFrame(Output* self, void* data);
+    // Runs handleFrame and reports a stall.
+    void runFrame();
+    // Holds this frame event until just before the next vblank, for a game that draws faster than the display
+    // (late_latch.h). False: draw now.
+    bool holdForLateLatch();
+    static int onLateLatch(int fd, uint32_t mask, void* data);
+    // Sets the timer to an absolute CLOCK_MONOTONIC instant, 0 to disarm.
+    void armLateLatch(uint64_t untilNs);
     static void onRequestState(Output* self, void* data);
     static void onPresent(Output* self, void* data);
     // An output that turns off shows nothing: its last frame goes.
@@ -576,6 +590,12 @@ namespace andromeda {
     wl_output_transform m_chosenTransform = WL_OUTPUT_TRANSFORM_NORMAL;
     std::array<int, 2> m_turnShift{};
     wl_event_source* m_frameRetryTimer = nullptr;
+    LateLatch m_lateLatch;
+    // A timerfd: the event loop's own timers round to a millisecond, most of the margin.
+    int m_lateLatchFd = -1;
+    wl_event_source* m_lateLatchSource = nullptr;
+    uint64_t m_lateLatchUntil = 0; // what the timer is set to; 0 while disarmed
+    uint64_t m_lateLatchFrames = 0;
     bool m_frameRetryArmed = false;
     wl_event_source* m_backdropTimer = nullptr;
     // When m_backdropTimer fires; unset while it is idle.

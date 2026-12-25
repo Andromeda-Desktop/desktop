@@ -196,6 +196,8 @@ namespace andromeda {
     // The output currently presenting this view. Unassigned views follow the
     // preferred output until they are attached to a workspace.
     [[nodiscard]] Output* currentOutput() const;
+    // Buffers the client committed on `surface` of this window since it was mapped: the client's own frame rate.
+    [[nodiscard]] uint64_t clientFrames(const wlr_surface* surface) const;
     // Effective optional window-rule override used by tearing diagnostics.
     [[nodiscard]] std::optional<bool> tearingRuleOverride();
     // Whether the window is a game (view/game_identity.h). The process and the desktop entry are read once per app id.
@@ -686,6 +688,7 @@ namespace andromeda {
       wlr_surface* surface = nullptr;
       wlr_subsurface* subsurface = nullptr;
       ContentType contentType = ContentType::None;
+      uint64_t frames = 0;
       wl_listener commit{};
       wl_listener newSubsurface{};
       wl_listener subsurfaceDestroy{};

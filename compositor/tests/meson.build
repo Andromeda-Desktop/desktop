@@ -97,6 +97,7 @@ unit_tests = [
   ['mirror-placement', ['unit/mirror_placement.cpp'], [andromeda_core_dep]],
   ['output-mode-selection', ['unit/output_mode_selection.cpp'], []],
   ['cursor-plane-pace', ['unit/cursor_plane_pace.cpp'], []],
+  ['late-latch', ['unit/late_latch.cpp'], []],
   ['output-frame-schedule', ['unit/output_frame_schedule.cpp'], []],
   ['output-direct-scanout', ['unit/output_direct_scanout.cpp'], []],
   ['output-hdr-transition', ['unit/output_hdr_transition.cpp'], []],
@@ -476,6 +477,32 @@ syncobj_client = executable(
   dependencies: [wayland_client_dep, libdrm_dep, dependency('gbm')],
 )
 
+# Harness helper that draws like a fullscreen game and reports how old its frames are when the display shows them.
+presentation_time_xml = wayland_protocols_dep.get_variable(pkgconfig: 'pkgdatadir') / 'stable/presentation-time/presentation-time.xml'
+game_client = executable(
+  'game-client',
+  [
+    'harness/clients/game_client.cpp',
+    xdg_shell_client_h,
+    xdg_shell_client_c,
+    linux_dmabuf_client_h,
+    linux_dmabuf_client_c,
+    custom_target(
+      'presentation-time-client-protocol.h',
+      input: presentation_time_xml,
+      output: 'presentation-time-client-protocol.h',
+      command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
+    ),
+    custom_target(
+      'presentation-time-client-protocol.c',
+      input: presentation_time_xml,
+      output: 'presentation-time-client-protocol.c',
+      command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
+    ),
+  ],
+  dependencies: [wayland_client_dep, libdrm_dep],
+)
+
 # Harness helper that keeps an idle inhibitor attached to a mapped toplevel and
 # reports when the compositor starts honoring its idle notification.
 background_client = executable(
@@ -793,6 +820,7 @@ harness_client_targets = [
   sync_subsurface_client,
   fractional_client,
   syncobj_client,
+  game_client,
   idle_inhibit_client,
   xdg_session_client,
   background_client,
