@@ -431,15 +431,60 @@ namespace viewer {
       m_links.assign(m_model.pageCount(), {});
       m_marks.assign(m_model.pageCount(), {});
       m_outline.clear();
-      m_mode = Mode::Pdf;
-      restoreViewState();
-      requestOutline();
-      kLog.info("opened pdf {} pages", m_model.pageCount());
-      rebuild();
+      if (m_model.pageCount() > 1) {
+        requestSizes(0);
+      } else {
+        showPdf();
+      }
     });
     if (!bytes.empty()) {
       util::secureWipe(bytes.data(), bytes.size());
     }
+  }
+
+  void ViewerWindow::requestSizes(std::size_t first) {
+    m_helper->request({.op = preview::op::Sizes, .a = static_cast<std::uint32_t>(first)},
+                      [this, first, generation = m_generation](const preview::HelperReply& reply) {
+                        if (generation != m_generation) {
+                          return;
+                        }
+                        const bool shown = m_mode == Mode::Pdf;
+                        const std::size_t page = shown ? m_restorePage.value_or(currentPage()) : 0;
+                        std::size_t next = m_model.pageCount();
+                        bool changed = false;
+                        if (reply.msg.op == preview::op::SizesReply && reply.data != nullptr) {
+                          const auto bytes = reply.data->bytes();
+                          const std::size_t count = std::min<std::size_t>(reply.msg.b, bytes.size() / (2 * sizeof(float)));
+                          for (std::size_t i = 0; i < count; ++i) {
+                            float size[2];
+                            std::memcpy(size, bytes.data() + i * sizeof(size), sizeof(size));
+                            changed = m_model.setPageSize(first + i, size[0], size[1]) || changed;
+                          }
+                          next = count > 0 ? first + count : next;
+                        }
+                        if (changed) {
+                          kLog.info("the pages differ in size");
+                        }
+                        if (!shown) {
+                          showPdf();
+                        } else if (changed) {
+                          resetColumn();
+                          m_restorePage = page; // its place is known once the new sizes are laid out
+                          refreshZoom();
+                          rebuild(kPages | kSidebar);
+                        }
+                        if (next < m_model.pageCount()) {
+                          requestSizes(next);
+                        }
+                      });
+  }
+
+  void ViewerWindow::showPdf() {
+    m_mode = Mode::Pdf;
+    restoreViewState();
+    requestOutline();
+    kLog.info("opened pdf {} pages", m_model.pageCount());
+    rebuild();
   }
 
   void ViewerWindow::setPhotoSet(const DocumentGroup& photos) {
