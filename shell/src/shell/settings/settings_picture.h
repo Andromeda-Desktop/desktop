@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/controls/flex.h"
+#include "ui/controls/image.h"
 #include "ui/palette.h"
 
 #include <functional>
@@ -34,6 +35,8 @@ namespace settings {
     [[nodiscard]] Color sheetColor();
     // White on any wallpaper, a little dimmer in the dark.
     [[nodiscard]] Color brightColor();
+    // How a drawing loads the wallpaper: from one small copy, as a page shows it in several sizes.
+    [[nodiscard]] ImageRequest wallpaperRequest(int size);
 
   } // namespace picture
 
