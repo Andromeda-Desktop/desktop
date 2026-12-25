@@ -240,7 +240,8 @@ Rules:
   upright when the photo turns, and a mirror never turns its letters around.
 - A blur holds at most six averages along the photo's longer side of the part, so what was there cannot be worked out
   from the saved file; the small preview inside the file goes too (`photo_marks::blurred`, `photo_meta.cpp`). A blur lies
-  under every other mark, and Draw and Hide each choose only their own.
+  under every other mark, and Draw and Hide each choose only their own. Blur and Solid are for the next part: one that is
+  covered stays covered the way it is.
 - A save never loses anything. The untouched file is kept apart before the photo changes, the next edit starts from it,
   and the Info card shows it with the way back. A save, a way back and leaving with changes each offer Undo; nothing asks
   "are you sure".
