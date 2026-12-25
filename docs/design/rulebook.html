@@ -3081,6 +3081,11 @@ shifted one above it or in the corner. Legends come from the user's own keyboard
 A key that is on (Shift, Caps Lock, Ctrl, the symbols page) fills with the accent. While Ctrl is on, the letters show
 what they do (Copy, Paste). A held Nepali letter opens a ring of its vowel signs, radius 108. The case scales with
 <code>ui_scale</code>, to the output's width less 8 on each side and to half its height at most.</p>
+<p>In apps a held Latin letter opens the same ring with its accents, at most eight, each alone in the ring; the letter is
+typed when the finger lifts, and in the hub or off every accent it stays plain.</p>
+<p>A number, phone or PIN field gets a pad of four by four in place of the letters, its digits 26: Deck's case is 516 x 320
+and takes the place of Deck, Pocket's is 356 x 260 in Backlit and 364 x 242 in Clear and keeps its centre. A window that
+floats or fills the screen moves up while the case would cover the line being typed in, and back when the keyboard goes.</p>
 <p>Motion: the case opens on <code>open</code> and closes on <code>close</code>, both from the bottom edge. A key answers a finger in the same
 frame and does not animate: typing is faster than any spring.</p>
 <p><strong>Passwords.</strong> A typing key never lights up, grows or shows its letter anywhere else while the field holds a password, on
@@ -3585,6 +3590,9 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <li>Link desktop Pair v2 (2026-11-28): no "Pair over Bluetooth" button (see Pair 2026-11-21), no "Get Link for Android" button on Pair or the unpaired Home (no download page yet), no steps footnote (Link1 pairing has no digit-check step: the typed or scanned code finishes it). The card holds a Cancel pill when the window can go back (a paired phone, or Home). Type snaps: the title and code digits use title_1 (mockup 24 for digits), the text paragraph 13/20 (mockup 14/21), card padding and gap p24 (mockup 28).</li>
 <li>Link desktop window v2 Home (2026-11-28): no "Link" send tile; the Clipboard tile sends a copied link as a link, which opens on the phone. No Speaker or Touchpad live rows: Link1 reports no running speaker stream or touchpad session to the window (link-session owns both). The via line has no latency: Link1 reports none.</li>
 <li>2026-12-09 floating app sidebar (Terminal opt-in, PR #19): the rulebook has no floating sidebar. It overlays the content as an opaque solid_regular card (component.window.card_radius, stroke hairline) below the caption, shows after the pointer rests floating_sidebar_show_ms inside the left floating_sidebar_edge, hides floating_sidebar_hide_ms after it leaves, and fades in with a floating_sidebar_slide slide (tokens in component.window). The sidebar toggle flips what is shown; showing by toggle pins it, and the pin is saved (user 2026-12-09).</li>
+<li>2026-12-25 read aloud island card (accessibility-2.html screen 6, 400 wide): the card keeps the island's one activity width (360), so it does not change width against every other activity.</li>
+<li>2026-12-25 live captions source (screen 9): the header button switches between Computer and Microphone instead of opening a menu. A menu grabs the keyboard, which the panel never does.</li>
+<li>2026-12-25 Settings speech rows (screens 5 and 11): the Read Aloud row shows the voice's name only after a speech page asked for the list, so opening Accessibility starts no speech service. The Languages footnote says nothing about which computers a language needs: the service's list carries no such fact.</li>
 </ul>
 </section>
 </main>
