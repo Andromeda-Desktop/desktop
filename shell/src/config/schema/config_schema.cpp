@@ -2677,14 +2677,10 @@ namespace noctalia::config::schema {
 
     // Keys of one placed widget; "settings" holds the keys of its type.
     const std::unordered_set<std::string>& placedWidgetKeys() {
-      static const std::unordered_set<std::string> keys = [] {
-        std::unordered_set<std::string> all = {
-            "id",        "type",       "output",   "cx",     "cy",     "placement_width", "placement_height",
-            "box_width", "box_height", "rotation", "flip_x", "flip_y", "enabled",         "settings",
-        };
-        all.insert(kGridSpotKeys.begin(), kGridSpotKeys.end());
-        return all;
-      }();
+      static const std::unordered_set<std::string> keys = {
+          "id",        "type",       "output",   "cx",     "cy",     "placement_width", "placement_height",
+          "box_width", "box_height", "rotation", "flip_x", "flip_y", "enabled",         "settings",
+      };
       return keys;
     }
 
@@ -2698,7 +2694,7 @@ namespace noctalia::config::schema {
       if (path.size() <= 3) {
         return true;
       }
-      if (!placedWidgetKeys().contains(path[3])) {
+      if (!placedWidgetKeys().contains(path[3]) && !std::ranges::contains(kGridSpotKeys, path[3])) {
         return false;
       }
       return path.size() == 4 || path[3] == "settings";
@@ -2772,6 +2768,9 @@ namespace noctalia::config::schema {
           paths.push_back(joinPath(joinPath(section, "widget.<id>"), key));
         }
       }
+    }
+    for (const std::string_view key : kGridSpotKeys) {
+      paths.push_back(joinPath("desktop_widgets.widget.<id>", key));
     }
     return paths;
   }

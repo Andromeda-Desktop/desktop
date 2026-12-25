@@ -92,6 +92,7 @@ namespace andromeda {
           {"Mod+Shift+Space", "window-move-to-scratchpad"},
           {"Mod+Shift+T", "window-focus-switch-floating"},
           {"Mod+Space", "scratchpad-toggle"},
+          {"Mod+Space", "shell:panel-toggle launcher"},
           {"Mod", "spawn:andromeda-shell msg panel-toggle launcher"},
           {"Mod+Tab", "scratchpad-focus-next"},
           {"Mod+T", "spawn-terminal"},

@@ -107,12 +107,14 @@ namespace desktop_layout {
     const BarRow* rowFor(std::string_view preset) {
       static const BarRow windows{
           {"weather"}, {"start", "search_pill", "task_view", "windows_taskbar"},
-          {"tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications",
-           "show_desktop"},
+          {"tray", "island_divider", "typing_language", "group:status", "control_center_button", "island_divider",
+           "windows_clock", "notifications", "show_desktop"},
           48, std::nullopt, 12, 0, 4, 40.0 / 48.0, Tokens::radiusR12
       };
       static const BarRow macos{
-          {"brand", "macos_app"}, {}, {"tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"},
+          {"brand", "macos_app"}, {},
+          {"tray", "typing_language", "group:status", "launcher_button", "control_center_button", "macos_clock",
+           "notifications"},
           32, std::nullopt, 12, 16, 16, 24.0 / 32.0, Tokens::radiusR12, true
       };
       return preset == "windows" ? &windows : preset == "macos" ? &macos : nullptr;
@@ -217,15 +219,18 @@ namespace desktop_layout {
       return group;
     }
 
-    // task_view, search_pill and the Windows control_center_button are optional: Windows bars saved before the row
-    // gained them still match.
+    // task_view, search_pill, typing_language and the Windows control_center_button are optional: bars saved before the
+    // row gained them still match.
     bool isRow(const BarConfig& bar, const BarRow& row) {
       auto withoutTaskView = row.center
           | std::views::filter([](std::string_view w) { return w != "task_view" && w != "search_pill"; });
-      auto withoutControlCenter = row.end | std::views::filter([](std::string_view w) { return w != "control_center_button"; });
+      auto withoutLanguage = row.end | std::views::filter([](std::string_view w) { return w != "typing_language"; });
+      auto withoutControlCenter =
+          withoutLanguage | std::views::filter([](std::string_view w) { return w != "control_center_button"; });
       return std::ranges::equal(bar.startWidgets, row.start)
           && (std::ranges::equal(bar.centerWidgets, row.center) || std::ranges::equal(bar.centerWidgets, withoutTaskView))
           && (std::ranges::equal(bar.endWidgets, row.end)
+              || std::ranges::equal(bar.endWidgets, withoutLanguage)
               || (&row == rowFor("windows") && std::ranges::equal(bar.endWidgets, withoutControlCenter)));
     }
 

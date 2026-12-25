@@ -316,7 +316,8 @@ std::unique_ptr<Widget> WidgetFactory::create(
 #endif
       {"keyboard_layout", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             return createWidget<KeyboardLayoutWidget>(
-                context.contentScale, f.m_platform, f.m_tray,
+                context.contentScale, context.output, f.m_configService, f.m_platform, f.m_renderContext, f.m_tray,
+                context.barPosition,
                 keyboardLayoutWidgetDefinition().resolve(context.config, context.settingContext)
             );
           }},

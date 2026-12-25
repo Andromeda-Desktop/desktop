@@ -1,8 +1,8 @@
 ### 9.14 Launcher
 
 One sheet of glass (user 2026-12-23, "Two panes" with a small right side; it replaces the separate capsule, mode
-buttons, results panel and footer of 2026-11-19). Super+Space opens the search line only; typing Grows it down into the
-list.
+buttons, results panel and footer of 2026-11-19). Super (or Super+Space with one typing language) opens the search line
+only; typing Grows it down into the list.
 
 | Part | Spec |
 |---|---|

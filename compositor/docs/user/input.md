@@ -93,14 +93,16 @@ Run `andromeda keyboard-layouts` to list the configured layouts. The active one 
 
 #### Layout switching
 
-Bind `keyboard-layout-next` to cycle configured physical keyboard layouts:
+The packaged configuration binds Super+Space to `keyboard-layout-next-or-launcher`. It cycles the configured physical keyboard layouts, also on the lock screen. With one layout it opens the desktop shell's launcher.
+
+Bind `keyboard-layout-next` to cycle on another chord without the launcher:
 
 ```toml
 [keybinds]
 "Mod+Shift+K" = "keyboard-layout-next"
 ```
 
-`andromeda msg keyboard-layout-next` provides the same action for scripts. Physical keyboards that provide the selected layout stay synchronized. Virtual keyboards retain their application-provided keymap.
+`andromeda msg keyboard-layout-next` provides the same action for scripts, and `andromeda msg "keyboard-layout-set:Nepali"` switches to one layout by the name `andromeda keyboard-layouts` prints. Physical keyboards that provide the selected layout stay synchronized. Virtual keyboards retain their application-provided keymap.
 
 When an input method removes its virtual keyboard, Andromeda restores the keyboard that supplied the input. Held shortcut modifiers stay active until they are released, even when another connected keyboard is idle.
 
