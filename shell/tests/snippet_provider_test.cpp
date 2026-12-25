@@ -121,7 +121,11 @@ int main() {
   TEST_CHECK(snippets.save("Reply", "Hi {clipboard}, {date} at {time} works."));
   settle();
   const LauncherResult reply = *snippets.resultById("Reply");
-  TEST_CHECK(snippets.previewText(reply) == "Hi {clipboard}, 25/12/2026 at 09:30 works.");
+  TEST_CHECK(snippets.previewText(reply) == "Hi [copied text], 25/12/2026 at 09:30 works.");
+  TEST_CHECK(reply.subtitle == "Hi [copied text], 25/12/2026 at 09:30 works.");
+  TEST_CHECK(
+      snippets.previewText(snippets.queryPrefixed("").back()).contains("{clipboard} for the text you copied last")
+  );
   board = "Maya";
   TEST_CHECK(snippets.activate(reply) && copied == "Hi Maya, 25/12/2026 at 09:30 works.");
 

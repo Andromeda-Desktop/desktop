@@ -162,6 +162,9 @@ int main() {
     Access::type(panel, prefix + "office");
     TEST_CHECK(Access::current(panel).title == "Save Copied Text as “office”");
     draw("1-new");
+    TEST_CHECK(key(XKB_KEY_Down) && Access::current(panel).title == "New Snippet “office”");
+    draw("1-write");
+    TEST_CHECK(key(XKB_KEY_Up));
     enter();
     turn();
     TEST_CHECK(told == "office" && pasted == 0);

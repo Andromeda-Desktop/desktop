@@ -1668,6 +1668,7 @@
       "with-value": "{name}: “{value}”"
     },
     "snippets": {
+      "copied": "[copied text]",
       "copy": "Copy",
       "edit": "Edit Snippet",
       "folder": "Open Snippets Folder",
@@ -1680,6 +1681,7 @@
       "new": "New Snippet",
       "new-hint": "Type its name",
       "not-saved": "Could not save the snippet “{name}”",
+      "placeholders": "In a snippet you can write:\n\n{date} for today's date\n{time} for the time\n{clipboard} for the text you copied last",
       "replace": "Replace Snippet “{name}”",
       "save": "Save as Snippet…",
       "saved": "Type “{name}” in search to paste it",

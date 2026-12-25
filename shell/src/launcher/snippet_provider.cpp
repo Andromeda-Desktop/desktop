@@ -151,11 +151,18 @@ std::string SnippetProvider::filled(const std::string& text) const {
   return launcher::fillSnippet(text, values);
 }
 
+std::string SnippetProvider::shown(const std::string& text) const {
+  launcher::SnippetValues values = m_hooks.clock ? m_hooks.clock() : launcher::SnippetValues{};
+  // What was copied last may be a password: the screen only says that it goes there.
+  values.clipboard = i18n::tr("launcher.snippets.copied");
+  return launcher::fillSnippet(text, values);
+}
+
 LauncherResult SnippetProvider::row(const std::string& name, const Snippet& snippet, double score) const {
   return {
       .id = name,
       .title = name,
-      .subtitle = firstLine(snippet.text),
+      .subtitle = firstLine(shown(snippet.text)),
       .glyphName = std::string(defaultGlyphName()),
       .presentation = "snippet",
       .score = score,
@@ -225,7 +232,9 @@ std::vector<LauncherResult> SnippetProvider::queryPrefixed(std::string_view text
          .title = i18n::tr("launcher.snippets.new"),
          .subtitle = i18n::tr("launcher.snippets.new-hint"),
          .glyphName = "plus",
-         .score = -1.0}
+         .presentation = "snippet",
+         .score = -1.0,
+         .preview = true}
     );
   } else if (!name.empty() && taken(name).empty()) {
     if (m_hooks.clipboard && !StringUtils::trim(m_hooks.clipboard().value_or(std::string())).empty()) {
@@ -234,7 +243,9 @@ std::vector<LauncherResult> SnippetProvider::queryPrefixed(std::string_view text
            .title = i18n::tr("launcher.snippets.keep", "name", name),
            .subtitle = i18n::tr("launcher.snippets.keep-hint"),
            .glyphName = "clipboard",
-           .score = -0.5}
+           .presentation = "snippet",
+           .score = -0.5,
+           .preview = true}
       );
     }
     out.push_back(
@@ -242,7 +253,9 @@ std::vector<LauncherResult> SnippetProvider::queryPrefixed(std::string_view text
          .title = i18n::tr("launcher.snippets.make", "name", name),
          .subtitle = i18n::tr("launcher.snippets.make-hint"),
          .glyphName = "plus",
-         .score = -1.0}
+         .presentation = "snippet",
+         .score = -1.0,
+         .preview = true}
     );
   }
   return out;
@@ -254,11 +267,11 @@ std::optional<LauncherResult> SnippetProvider::resultById(const std::string& id)
 }
 
 std::string SnippetProvider::previewText(const LauncherResult& result) const {
+  if (!pastes(result.id)) {
+    return result.id == kFolder ? std::string() : i18n::tr("launcher.snippets.placeholders");
+  }
   const Snippet* found = snippet(result.id);
-  // What was copied last may be a password, so it stays a placeholder on the screen.
-  return found == nullptr
-      ? std::string()
-      : launcher::fillSnippet(found->text, m_hooks.clock ? m_hooks.clock() : launcher::SnippetValues{});
+  return found == nullptr ? std::string() : shown(found->text);
 }
 
 bool SnippetProvider::activate(const LauncherResult& result) {

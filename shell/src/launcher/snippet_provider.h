@@ -61,7 +61,8 @@ public:
   // Lists every snippet for an empty text, finds words inside them too, and offers to make the one that is missing.
   [[nodiscard]] std::vector<LauncherResult> queryPrefixed(std::string_view text) const override;
   [[nodiscard]] std::optional<LauncherResult> resultById(const std::string& id) const override;
-  // The snippet as it would paste now, but for {clipboard}.
+  // The snippet as it would paste now, with a word where the copied text goes; on a row that makes one, what the
+  // placeholders are.
   [[nodiscard]] std::string previewText(const LauncherResult& result) const override;
   void setQueryRequestedCallback(std::function<void(std::string)> callback) override {
     m_setQuery = std::move(callback);
@@ -86,7 +87,8 @@ private:
   [[nodiscard]] const Snippet* snippet(const std::string& name) const;
   [[nodiscard]] std::filesystem::path file(std::string_view name) const;
   [[nodiscard]] LauncherResult row(const std::string& name, const Snippet& snippet, double score) const;
-  [[nodiscard]] std::string filled(const std::string& text) const;
+  [[nodiscard]] std::string filled(const std::string& text) const; // to paste
+  [[nodiscard]] std::string shown(const std::string& text) const;  // on the screen
 
   std::filesystem::path m_folder;
   Hooks m_hooks;
