@@ -635,10 +635,24 @@ namespace settings {
             } else if constexpr (std::is_same_v<T, PageLinkSetting>) {
               return nullptr;
             } else if constexpr (std::is_same_v<T, ButtonSetting>) {
-              if (control.glyph.empty()) {
+              const auto button = [&]() -> std::unique_ptr<Button> {
+                if (control.glyph.empty()) {
+                  return ui::button({
+                      .text = control.label,
+                      .fontSize = Style::fontSizeBody * scale,
+                      .variant = control.variant,
+                      .minHeight = Style::controlHeight * scale,
+                      .paddingV = Style::spaceSm * scale,
+                      .paddingH = Style::spaceMd * scale,
+                      .radius = Style::scaledRadiusMd(scale),
+                      .onClick = control.action,
+                  });
+                }
                 return ui::button({
                     .text = control.label,
+                    .glyph = control.glyph,
                     .fontSize = Style::fontSizeBody * scale,
+                    .glyphSize = Style::fontSizeBody * scale,
                     .variant = control.variant,
                     .minHeight = Style::controlHeight * scale,
                     .paddingV = Style::spaceSm * scale,
@@ -646,19 +660,19 @@ namespace settings {
                     .radius = Style::scaledRadiusMd(scale),
                     .onClick = control.action,
                 });
+              };
+              if (control.value.empty()) {
+                return button();
               }
-              return ui::button({
-                  .text = control.label,
-                  .glyph = control.glyph,
-                  .fontSize = Style::fontSizeBody * scale,
-                  .glyphSize = Style::fontSizeBody * scale,
-                  .variant = control.variant,
-                  .minHeight = Style::controlHeight * scale,
-                  .paddingV = Style::spaceSm * scale,
-                  .paddingH = Style::spaceMd * scale,
-                  .radius = Style::scaledRadiusMd(scale),
-                  .onClick = control.action,
-              });
+              auto value = makeLabel(
+                  control.value, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label2), FontWeight::Normal
+              );
+              if (control.label.empty()) {
+                return value;
+              }
+              return ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale}, std::move(value), button());
+            } else if constexpr (std::is_same_v<T, KeysSetting>) {
+              return makeChordButton(control.shown, false, ColorRole::Label2, scale, control.open);
             } else if constexpr (std::is_same_v<T, ColorSpecPickerSetting>) {
               return makeColorSpecPicker(control, entry.path);
             } else if constexpr (std::is_same_v<T, GestureActionSetting>) {
@@ -795,6 +809,8 @@ namespace settings {
           footnote("mouse-footnote");
         } else if (entry.section == SettingsSection::KeyboardHelp && entry.group == "~shortcuts") {
           footnote("shortcuts-footnote");
+        } else if (entry.section == SettingsSection::TextInPictures && entry.group == "picture-text-scripts") {
+          page_rows::addFootnote(*activeGroupBody, i18n::tr("settings.picture-text.footnote"), scale);
         } else if (listedOf(entry) && !entry.path.empty() && entry.path.back() == "screen_reader") {
           // The list shows no row descriptions: why the switch is off limits, or its shortcut, goes under the card.
           page_rows::addFootnote(*activeGroupBody, entry.subtitle, scale);

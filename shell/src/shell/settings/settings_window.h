@@ -63,6 +63,8 @@ class BluetoothService;
 class PrintersModel;
 class MprisService;
 class PipeWireService;
+class PictureTextClient;
+template <typename Client> class ModelList;
 class SpeechModels;
 class Slider;
 class INetworkService;
@@ -218,6 +220,9 @@ public:
   void onConnectivityChanged();
   void setAudioProvider(std::function<PipeWireService*()> audio) { m_audioProvider = std::move(audio); }
   void setSpeechModels(std::function<SpeechModels*()> models) { m_speechModels = std::move(models); }
+  void setPictureTextModels(std::function<ModelList<PictureTextClient>*()> models) {
+    m_pictureTextModels = std::move(models);
+  }
   // Rebuilds an open page that lists downloadable models.
   void onModelsChanged();
   void setMprisProvider(std::function<MprisService*()> mpris) { m_mprisProvider = std::move(mpris); }
@@ -652,6 +657,7 @@ private:
   std::function<PipeWireService*()> m_audioProvider;
   std::function<MprisService*()> m_mprisProvider;
   std::function<SpeechModels*()> m_speechModels;
+  std::function<ModelList<PictureTextClient>*()> m_pictureTextModels;
   std::function<PowerProfilesService*()> m_powerProfilesProvider;
   std::function<PowerConfigService*()> m_powerConfigProvider;
   IdleInhibitor* m_idleInhibitor = nullptr;

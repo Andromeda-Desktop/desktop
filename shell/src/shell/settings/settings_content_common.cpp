@@ -443,6 +443,7 @@ namespace settings {
     case SettingsSection::TextScale:
     case SettingsSection::Motion:
     case SettingsSection::Screenshot:
+    case SettingsSection::TextInPictures:
     case SettingsSection::Shell:
     case SettingsSection::Shortcuts:
     case SettingsSection::System:
@@ -493,6 +494,7 @@ namespace settings {
     case SettingsSection::TextScale:
     case SettingsSection::Motion:
     case SettingsSection::Screenshot:
+    case SettingsSection::TextInPictures:
     case SettingsSection::Shell:
     case SettingsSection::Shortcuts:
     case SettingsSection::System:

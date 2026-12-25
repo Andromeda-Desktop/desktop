@@ -20,9 +20,11 @@
 #include <variant>
 #include <vector>
 
+class PictureTextClient;
 class SettingsControl;
 class SpeechModels;
 class SystemBus;
+template <typename Client> class ModelList;
 
 namespace settings {
 
@@ -55,6 +57,7 @@ namespace settings {
     Location,
     Calendar,
     Screenshot,
+    TextInPictures,
     System,
     Shell,
     Setup,
@@ -268,6 +271,13 @@ namespace settings {
     std::function<void()> action;
     std::string glyph;
     ButtonVariant variant = ButtonVariant::Default;
+    std::string value = {}; // stands before the button; with no label the row shows only this
+  };
+
+  // The keys of a shortcut; a click opens the page that changes them.
+  struct KeysSetting {
+    std::string shown; // "Super+Shift+C", empty without one
+    std::function<void()> open;
   };
 
   struct ColorSpecPickerSetting {
@@ -302,7 +312,7 @@ namespace settings {
   using SettingControl = std::variant<
       ToggleSetting, SelectSetting, SliderSetting, TextSetting, OptionalStepperSetting, StepperSetting, ListSetting,
       StringMapSetting, SessionPanelActionsSetting, NotificationFiltersSetting, MultiSelectSetting,
-      ButtonSetting, ColorSpecPickerSetting, SearchPickerSetting, GestureActionSetting, PageLinkSetting>;
+      ButtonSetting, ColorSpecPickerSetting, SearchPickerSetting, GestureActionSetting, PageLinkSetting, KeysSetting>;
 
   // Visibility predicate, evaluated against the same Config the registry was built from
   // (the registry rebuilds on every config change). Capture snapshot values or read the
@@ -350,7 +360,9 @@ namespace settings {
     std::function<void(bool on)> setMonoAudio;
     // Voices and languages of the speech features; null without them, which leaves their rows out.
     SpeechModels* speech = nullptr;
-    std::vector<std::string> powerProfiles;     // power-profiles-daemon profiles; empty without the daemon
+    // Scripts of the picture text reader; null leaves the Text in Pictures page out.
+    ModelList<PictureTextClient>* pictureText = nullptr;
+    std::vector<std::string> powerProfiles;    // power-profiles-daemon profiles; empty without the daemon
     std::string schedExtScheduler; // the running sched_ext scheduler; app priority (CPU weights) has no effect under it
     std::optional<std::size_t> backgroundActivityCount; // flagged background services at the last check; none = not checked
     std::function<void()> openActivity;

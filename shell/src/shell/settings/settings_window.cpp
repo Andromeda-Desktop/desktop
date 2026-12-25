@@ -34,6 +34,7 @@
 #include "shell/settings/settings_content_plugins.h"
 #include "shell/settings/settings_dialog_presenter.h"
 #include "shell/tooltip/tooltip_manager.h"
+#include "picture_text/picture_text_client.h"
 #include "speech/speech_models.h"
 #include "system/dependency_service.h"
 #include "ui/dialogs/file_dialog.h"
@@ -764,6 +765,9 @@ void SettingsWindow::destroyWindow() {
   m_wifiJoin.close();
   closeSignIn();
   if (SpeechModels* models = m_speechModels ? m_speechModels() : nullptr) {
+    models->setWatched(false);
+  }
+  if (PictureTextModels* models = m_pictureTextModels ? m_pictureTextModels() : nullptr) {
     models->setWatched(false);
   }
   // The next open reads the update service again.

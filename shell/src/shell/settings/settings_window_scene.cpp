@@ -37,6 +37,7 @@
 #include "shell/settings/settings_sidebar.h"
 #include "shell/settings/settings_window.h"
 #include "shell/tooltip/tooltip_manager.h"
+#include "picture_text/picture_text_client.h"
 #include "speech/speech_models.h"
 #include "system/battery_warning_monitor.h"
 #include "system/dependency_service.h"
@@ -746,6 +747,7 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
     };
   }
   env.speech = m_speechModels ? m_speechModels() : nullptr;
+  env.pictureText = m_pictureTextModels ? m_pictureTextModels() : nullptr;
   if (const PowerProfilesService* profiles = m_powerProfilesProvider ? m_powerProfilesProvider() : nullptr) {
     env.powerProfiles = profiles->profiles();
   }
@@ -1029,6 +1031,9 @@ void SettingsWindow::rebuildSettingsContent() {
         m_selectedSection == "accessibility" || m_selectedSection == "read-aloud"
         || m_selectedSection == "live-captions" || m_selectedSection == "voice-typing"
     );
+  }
+  if (PictureTextModels* models = m_pictureTextModels ? m_pictureTextModels() : nullptr) {
+    models->setWatched(m_selectedSection == "text-in-pictures");
   }
   SettingsProfileWatch totalProfileWatch;
   SettingsProfileWatch phaseProfileWatch;

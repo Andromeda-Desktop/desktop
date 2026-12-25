@@ -783,6 +783,7 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_registry_helpers.cpp',
   'src/shell/settings/settings_registry_shell.cpp',
   'src/shell/settings/settings_registry_speech.cpp',
+  'src/shell/settings/settings_registry_picture_text.cpp',
   'src/shell/settings/settings_registry_system.cpp',
   'src/shell/settings/settings_sidebar.cpp',
   'src/shell/settings/settings_pages.cpp',
@@ -1669,6 +1670,7 @@ if build_tests
     'read_aloud',
     'speech_models',
     'speech_settings',
+    'picture_text_settings',
     'voice_typing',
   ]
 

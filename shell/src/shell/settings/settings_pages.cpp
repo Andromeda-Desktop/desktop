@@ -40,6 +40,7 @@ namespace settings {
     constexpr std::array<S, 1> kReadAloud{S::ReadAloud};
     constexpr std::array<S, 1> kLiveCaptions{S::LiveCaptions};
     constexpr std::array<S, 1> kVoiceTyping{S::VoiceTyping};
+    constexpr std::array<S, 1> kTextInPictures{S::TextInPictures};
 
     constexpr PageGroup kConn = PageGroup::Connectivity;
     constexpr PageGroup kPers = PageGroup::Personalize;
@@ -49,7 +50,7 @@ namespace settings {
     constexpr PageGroup kMore = PageGroup::More;
 
     // IA order (.agent/mockups/settings-ia.html).
-    const std::array<SettingsPage, 38> kPages{{
+    const std::array<SettingsPage, 39> kPages{{
         {"wifi", kConn, "wifi", {}},
         {"bluetooth", kConn, "bluetooth", {}},
         {"network", kConn, "world", {}},
@@ -89,6 +90,7 @@ namespace settings {
         {"read-aloud", kSys, "volume", kReadAloud, false, "accessibility"},
         {"live-captions", kSys, "badge-cc", kLiveCaptions, false, "accessibility"},
         {"voice-typing", kSys, "microphone", kVoiceTyping, false, "accessibility"},
+        {"text-in-pictures", kApps, "text-recognition", kTextInPictures, false, "screenshot", "ocr copy text picture"},
     }};
 
     // Legacy section ids that no longer name a page of their own.
