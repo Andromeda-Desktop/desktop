@@ -1085,6 +1085,23 @@
       "screen-time": "Screen Time",
       "session": "Session",
       "system": "System",
+      "unavailable": {
+        "airplane": "airplane mode is on",
+        "no-bluetooth": "no Bluetooth adapter",
+        "no-gamma": "this screen cannot change its colour",
+        "no-lid": "this computer has no lid",
+        "no-microphone": "no microphone",
+        "no-network": "no network service",
+        "no-phone": "no phone connected",
+        "no-power-profiles": "no power profiles here",
+        "no-sound-output": "no sound output",
+        "no-vpn": "no VPN set up",
+        "no-wifi": "no Wi-Fi adapter",
+        "not-supported": "not supported here",
+        "nothing-playing": "nothing is playing",
+        "turned-off": "turned off in Settings",
+        "unknown": "no such button"
+      },
       "wallpaper": "Wallpaper",
       "weather": "Weather",
       "wifi": "Wi-Fi",
@@ -1357,6 +1374,63 @@
   },
   "desktop-widgets": {
     "cards": {
+      "battery": {
+        "charged": "Fully charged",
+        "charging": "Charging",
+        "computer": "Laptop",
+        "full-about": "Full about {time}",
+        "hours": "{hours} h",
+        "hours-minutes": "{hours} h {minutes} min",
+        "left": "{time} left",
+        "minutes": "{minutes} min",
+        "more": "{count} more",
+        "none-line": "No battery here, and no device reports one",
+        "none-title": "No batteries",
+        "now": "Now",
+        "open": "Open Battery",
+        "plugged": "Plugged in",
+        "to-full": "{time} until full",
+        "until-about": "Until about {time}"
+      },
+      "day": {
+        "add-account": "Add Account",
+        "all-day": "All day",
+        "day-events": "{date}, {count} event",
+        "day-events-plural": "{date}, {count} events",
+        "events": "{count} event",
+        "events-plural": "{count} events",
+        "free": "The day is yours",
+        "from": "From {time}",
+        "in-minutes": "in {minutes} min",
+        "loading-line": "Getting your events",
+        "loading-title": "Loading calendar",
+        "next": "Next, {time}",
+        "no-account-line": "Your events show here and in the bar",
+        "no-account-title": "Connect a calendar",
+        "not-updated": "Not updated",
+        "now": "now",
+        "open": "Open Calendar",
+        "open-settings": "Open Settings",
+        "then": "Then {title}, {time}",
+        "then-title": "Then {title}",
+        "time-in": "{time}, in {minutes} min",
+        "time-now": "{time}, now",
+        "today": "Today",
+        "tomorrow": "Tomorrow",
+        "tomorrow-at": "Tomorrow, {time}",
+        "tomorrow-lower": "tomorrow",
+        "unavailable-title": "Calendar not reachable",
+        "until": "Until {time}",
+        "upcoming": "{title} {day}, {time}",
+        "upcoming-day": "{title} {day}"
+      },
+      "focus": {
+        "pause": "Pause focus timer",
+        "reset": "Reset",
+        "resume": "Resume focus timer",
+        "start": "Start focus timer",
+        "title": "Focus"
+      },
       "music": {
         "last": "Last: {title}",
         "next": "Next track",
@@ -1369,6 +1443,20 @@
         "play-again": "Play again",
         "previous": "Previous track",
         "quiet": "Quiet now"
+      },
+      "photo": {
+        "choose-another": "Choose Another",
+        "choose-line": "or drop one here",
+        "choose-title": "Choose a photo",
+        "dialog-title": "Choose a photo",
+        "empty-folder": "No photos here",
+        "missing": "This photo is gone",
+        "open": "Open photo"
+      },
+      "quick": {
+        "off": "{label}, off",
+        "on": "{label}, on",
+        "unavailable": "{label}, not available: {reason}"
       },
       "weather": {
         "choose-place": "Choose Place",
@@ -1416,6 +1504,7 @@
         "select-sticker-image": "Select Sticker Image"
       },
       "settings": {
+        "action": "Action",
         "album-art-background": "Album Art Background",
         "album-art-blur": "Album Art Blur",
         "aspect-ratio": "Aspect Ratio",
@@ -1469,6 +1558,7 @@
         "label": "Label",
         "label-min-width": "Label Min Width",
         "layout": "Layout",
+        "minutes": "Minutes",
         "mirrored": "Mirrored",
         "network-speed-compact": "Compact Network Speed",
         "network-speed-decimal-places": "Network Speed Decimal Places",
@@ -1477,6 +1567,14 @@
         "network-speed-unit-kilobytes": "kB/s",
         "network-speed-unit-megabytes": "MB/s",
         "opacity": "Opacity",
+        "path": "Photo",
+        "photo-shape-arch": "Arch",
+        "photo-shape-circle": "Circle",
+        "photo-shape-pill": "Pill",
+        "photo-shape-rounded": "Rounded",
+        "photo-show-album": "An album",
+        "photo-show-daily": "A new photo each day",
+        "photo-show-one": "One photo",
         "primary-color": "Primary Color",
         "reset-defaults": "Reset to Defaults",
         "reversed": "Reversed",
@@ -1545,13 +1643,17 @@
       "title-lockscreen": "Lockscreen Widgets",
       "types": {
         "audio-visualizer": "Audio Visualizer",
+        "battery": "Batteries",
         "button": "Button",
         "calendar": "Calendar",
         "clock": "Clock",
         "fancy-audio-visualizer": "Fancy Audio Visualizer",
+        "focus": "Focus Timer",
         "label": "Label",
         "login-box": "Login Box",
         "media-player": "Media Player",
+        "photo": "Photo",
+        "quick": "Quick Button",
         "sticker": "Sticker",
         "system-monitor": "System Monitor",
         "volume": "Volume",
@@ -2145,6 +2247,9 @@
       "focus-summary": "{count} notification while in {focus}",
       "focus-summary-plural": "{count} notifications while in {focus}",
       "focus-summary-more": "{apps} and {count} more",
+      "focus-timer-over": "Focus is over",
+      "focus-timer-length": "{count} minute",
+      "focus-timer-length-plural": "{count} minutes",
       "speaker-tuning-title": "Use your Windows speaker tuning?",
       "speaker-tuning-body": "Windows may have a tuning made for these speakers.",
       "speaker-tuning-later": "Not Now",
@@ -7422,8 +7527,8 @@
       }
     },
     "errors": {
-      "fetch-failed": "Weather fetch failed",
-      "parse-weather": "Could not parse weather response"
+      "fetch-failed": "Could not reach the weather service",
+      "parse-weather": "The weather service sent no usable forecast"
     }
   },
   "window-switcher": {

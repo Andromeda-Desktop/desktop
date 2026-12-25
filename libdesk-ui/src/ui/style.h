@@ -164,6 +164,8 @@ namespace Style {
   // root's ink lift (Surface::setGlassDensity).
   [[nodiscard]] ColorSpec windowGlassFill(std::optional<float> alpha = std::nullopt) noexcept;
   [[nodiscard]] bool reduceTransparency() noexcept;
+  // What the role glass (glass::recipe) of this surface is drawn with.
+  [[nodiscard]] glass::RoleSettings glassRoleSettings() noexcept;
   // The ink of glass that chooses at open (glass::choosesAtOpen) until the compositor tells the one it chose.
   [[nodiscard]] glass::Ink openingInk() noexcept;
 

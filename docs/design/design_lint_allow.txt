@@ -112,3 +112,11 @@ S1 | shell/src/shell/settings/settings_content_wallpaper.cpp | kMinTileWidth = |
 S1 | shell/src/shell/settings/settings_control_factory.cpp | kMinPictureWidth = | picture tiles narrow to 92 before they wrap, so three stay side by side in a small window
 S1 | shell/src/shell/desktop/cards/music_card.cpp | kBarThickness = | progress line of the approved widgets mockup, in the card's own units
 S1 | shell/src/shell/desktop/cards/music_card.cpp | kKnobRadius = | knob of 7 units in the approved widgets mockup; no token is 3.5
+S1 | shell/src/shell/desktop/cards/day_card.cpp | px(44.0F) | calendar colour bar of the small day card in the approved widgets mockup, in the card's own units
+S1 | shell/src/shell/desktop/cards/card_paint.h | kTimeline | where the day timeline lies in the approved widgets mockup, in the card's own units
+S1 | shell/src/shell/desktop/cards/card_paint.h | kCharge | where the battery curve lies in the approved widgets mockup, in the card's own units
+S1 | shell/src/shell/desktop/cards/focus_card.cpp | kTickWidth = | tick of 1.5 units in the approved widgets mockup, in the card's own units
+S1 | shell/src/shell/desktop/cards/focus_card_model.h | kFocusGlowRadius = | glow of the Focus card in the approved widgets mockup, in the card's own units
+S1 | shell/src/shell/desktop/cards/photo_card_model.h | kPillWidthRatio = | 5:8 aspect ratio of the Pill photo shape in the approved widgets mockup
+S1 | shell/src/shell/desktop/cards/photo_paint.cpp | kInset = | dashed empty frame inset of the Photo card in the approved widgets mockup, in the card's own units
+S1 | shell/src/shell/desktop/cards/photo_paint.cpp | kRadius = | dashed empty frame corner radius of the Photo card in the approved widgets mockup, in the card's own units

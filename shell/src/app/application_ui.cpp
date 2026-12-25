@@ -836,6 +836,9 @@ void Application::initPanelManagerAndPanels() {
       .softwareUpdates = [this] { return softwareUpdateService(); },
       .showToast = [this](std::string text) { m_toastOverlay.show(std::move(text)); },
   };
+  m_desktopShortcuts = controlCenterServices.shortcutServices();
+  // A plugin's button refreshes only while its panel is open, and the desktop has none.
+  m_desktopShortcuts.scriptApi = nullptr;
   auto controlCenterPanel = std::make_unique<ControlCenterPanel>(controlCenterServices);
   ControlCenterPanel* controlCenterPanelPtr = controlCenterPanel.get();
   m_panelManager.registerPanel("control-center", std::move(controlCenterPanel));
@@ -1449,6 +1452,8 @@ void Application::initNotificationAndOsd() {
       },
       "bar-shell-settings"
   );
+  // Here the banners are up: a run that ended while the shell was not running is told and seen.
+  m_focusTimer.restore(m_configService.stateString("focus", "timer").value_or(""));
 }
 
 void Application::initBarDockAndLayout() {
@@ -1625,6 +1630,9 @@ void Application::initWidgetControllersAndCallbacks() {
       .mpris = mpris(),
       .httpClient = &m_httpClient,
       .sysmon = m_systemMonitor.get(),
+      .upower = upower(),
+      .link = m_linkService.get(),
+      .focusTimer = &m_focusTimer,
       .scriptDeps = desktopWidgetScriptDeps,
   };
   const DesktopWidgetServices lockscreenWidgetServices{
@@ -1634,13 +1642,17 @@ void Application::initWidgetControllersAndCallbacks() {
       .runtime = desktopWidgetRuntime,
       .textureCache = &m_sharedTextureCache,
   };
+  DesktopWidgetRuntimeServices desktopRuntime = desktopWidgetRuntime;
+  desktopRuntime.shortcuts = &m_desktopShortcuts;
+  desktopRuntime.dirWatcher = &m_dirWatcher;
   const DesktopWidgetServices desktopWidgetServices{
       .wayland = m_wayland,
       .config = &m_configService,
       .renderContext = &m_renderContext,
-      .runtime = desktopWidgetRuntime,
+      .runtime = desktopRuntime,
       .textureCache = &m_sharedTextureCache,
       .keys = &m_desktopWidgetKeys,
+      .wallpaper = &m_wallpaper,
   };
   m_lockscreenWidgetsController.initialize({
       .widgets = lockscreenWidgetServices,
@@ -1654,6 +1666,11 @@ void Application::initWidgetControllersAndCallbacks() {
       .lockscreenWidgets = &m_lockscreenWidgetsController,
   });
   m_desktopIcons.initialize(m_wayland, m_configService, m_renderContext, m_thumbnailService, m_bus.get());
+  m_desktopIcons.setFileDropHandler(
+      [this](wl_output* output, float x, float y, const std::vector<std::filesystem::path>& paths) {
+        return m_desktopWidgetsController.dropFilesAt(output, x, y, paths);
+      }
+  );
   if (DesktopFileOps* ops = m_desktopIcons.fileOps(); ops != nullptr) {
     ops->setOnProgress([this] { syncLiveActivity(); });
     ops->setOnError([this](DesktopFileOps::Kind, const std::string& message) {
@@ -1663,6 +1680,8 @@ void Application::initWidgetControllersAndCallbacks() {
   }
   m_dock.setFileOps(m_desktopIcons.fileOps(), &m_desktopIcons.watcher());
   m_configService.addReloadCallback([this] { m_desktopIcons.sync(); });
+  // Some quick buttons are settings themselves (room light).
+  m_configService.addReloadCallback([this] { m_desktopWidgetsController.requestUpdate(); });
   m_desktopWidgetsController.setOnEnterEditCallback([this] { m_settingsWindow.closeForWidgetEditor(); });
   m_lockscreenWidgetsController.setOnEnterEditCallback([this] { m_settingsWindow.closeForWidgetEditor(); });
   // The editor is a full-screen preview on the overlay layer: the island must not draw over its top bar.
@@ -1757,6 +1776,8 @@ void Application::initWidgetControllersAndCallbacks() {
   m_timeService.setTickCallback([this] {
     m_liveActivity.onTimeTick();
     m_wallpaper.onSecondTick();
+    // The timer's own wake-up does not follow a clock that was moved.
+    m_focusTimer.apply(focus_timer::Sync{});
     if (m_lockScreen.isActive()) {
       m_lockscreenWidgetsController.onSecondTick();
     } else {

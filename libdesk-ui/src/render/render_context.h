@@ -108,6 +108,10 @@ private:
   rasterizeTextAlphaScaled(float scale, std::string_view text, float fontSize, const TextFont& font) {
     return m_textRenderer.rasterizeAlpha(scale, text, fontSize, font);
   }
+  [[nodiscard]] std::function<TextAlphaRaster()>
+  deferTextAlphaScaled(float scale, std::string_view text, float fontSize, const TextFont& font) {
+    return m_textRenderer.deferAlpha(scale, text, fontSize, font);
+  }
   void measureTextCursorStopsScaled(
       float scale, std::string_view text, float fontSize, const std::vector<std::size_t>& byteOffsets,
       std::vector<float>& outStops, const TextFont& font

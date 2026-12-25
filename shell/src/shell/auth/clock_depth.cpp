@@ -87,7 +87,10 @@ ClockDepth::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, 
   if (coverage.alpha.empty()) {
     return std::vector<std::uint8_t>{};
   }
-  const Key key{.backdrop = backdrop, .box = depthBox(coverage), .place = faces.place};
+  DepthBox box = depthBox(coverage);
+  box.x += backdrop.originX;
+  box.y += backdrop.originY;
+  const Key key{.backdrop = backdrop, .box = box, .place = faces.place};
   if (m_key != key) {
     stopAwaiting();
     m_key = key;
@@ -115,7 +118,7 @@ void ClockDepth::load(const ClockFaces& faces) {
   m_stale = false;
   BlockingPool::instance().run<Loaded>(
       m_alive,
-      [dir = m_cacheDir, key = *m_key, judge, every = judge ? faces.draw() : std::vector<GlassCoverage>{}] {
+      [dir = m_cacheDir, key = *m_key, judge, every = judge ? faces.draw() : ClockFacesJob{}] {
         Loaded loaded;
         const auto file = WallpaperDepth::maskFileFor(dir, key.backdrop.wallpaper);
         if (!file) {
@@ -129,7 +132,7 @@ void ClockDepth::load(const ClockFaces& faces) {
           loaded.found = true;
           loaded.cut = cropDepthFront(*mask, key.backdrop.view, key.box);
           if (judge && !loaded.cut.empty()) {
-            loaded.readable = depthFrontReadable(every, loaded.cut);
+            loaded.readable = depthFrontReadable(every(), loaded.cut);
           }
         }
         return loaded;

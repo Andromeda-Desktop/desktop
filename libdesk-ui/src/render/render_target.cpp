@@ -31,6 +31,14 @@ TextAlphaRaster ScaledRenderer::rasterizeTextAlpha(std::string_view text, float 
                               : TextAlphaRaster{};
 }
 
+std::function<TextAlphaRaster()>
+ScaledRenderer::deferTextAlpha(std::string_view text, float fontSize, const TextFont& font) {
+  if (m_context == nullptr) {
+    return {};
+  }
+  return m_context->deferTextAlphaScaled(currentScale(), text, fontSize, font);
+}
+
 void ScaledRenderer::setTextCaching(bool enabled) {
   assert(m_context != nullptr && "ScaledRenderer setTextCaching without a bound RenderContext");
   m_context->setTextCaching(enabled);

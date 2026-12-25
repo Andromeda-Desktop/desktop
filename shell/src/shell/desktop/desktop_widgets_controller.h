@@ -8,6 +8,7 @@
 #include "ui/dialogs/layer_popup_host.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <unordered_set>
@@ -22,6 +23,7 @@ class RenderContext;
 class WaylandConnection;
 struct KeyboardEvent;
 struct PointerEvent;
+struct wl_output;
 
 struct DesktopWidgetsControllerServices {
   DesktopWidgetServices widgets;
@@ -48,6 +50,10 @@ public:
   void requestRedraw();
   void setWallpaperMask(std::uint64_t ownerId, const std::string& outputName, std::optional<OutputWallpaperMask> mask);
   void clearWallpaperMasks(std::uint64_t ownerId);
+  // The wallpapers whose foreground may stand in front of a clock shown now.
+  [[nodiscard]] std::vector<std::string> depthWallpapers() const;
+  void setDepthWallpapersChanged(std::function<void()> callback);
+  void onDepthMasksChanged();
 
   void enterEdit();
   void exitEdit();
@@ -76,6 +82,7 @@ public:
   [[nodiscard]] std::optional<LayerPopupParentContext> fallbackPopupParentContext() const;
   bool onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
+  bool dropFilesAt(wl_output* output, float x, float y, const std::vector<std::filesystem::path>& paths);
 
 private:
   void loadFromConfig();
@@ -93,12 +100,17 @@ private:
   // Puts the editor's changes into the layout.
   void applyEdits(std::vector<DesktopWidgetState>& widgets);
   void finishEdit(DesktopWidgetsEditorSnapshot result);
+  void writeWidgetSetting(const std::string& id, const std::string& key, WidgetSettingValue value);
   void applyVisibility();
   void handleConfigReload();
   void syncWallpaperMasks();
   void pruneWallpaperMasks();
   [[nodiscard]] bool runtimeWantsVisible() const noexcept;
   [[nodiscard]] float uiScale() const;
+  // The cells a clock takes on `screen`; one saved without a size takes one from `box` into its settings.
+  [[nodiscard]] std::optional<desktop_widgets::GridSpan> clockSpan(
+      GridWidgetState& widget, const desktop_widgets::LayoutScreen& screen, const desktop_widgets::WidgetBox& box
+  ) const;
 
   WaylandConnection* m_wayland = nullptr;
   ConfigService* m_config = nullptr;

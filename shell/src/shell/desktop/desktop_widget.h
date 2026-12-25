@@ -93,6 +93,15 @@ public:
   [[nodiscard]] float backgroundRadius() const noexcept {
     return m_bgEnabled ? std::round(m_bgRadius * m_baseScale) : 0.0F;
   }
+  // The part of the shown widget the background and its glass cover, in logical px: all of it, unless a widget draws a
+  // shape that is narrower than its box.
+  struct BackgroundRect {
+    float x = 0.0F;
+    float y = 0.0F;
+    float width = 0.0F;
+    float height = 0.0F;
+  };
+  [[nodiscard]] BackgroundRect backgroundRect() const noexcept;
   // The glass tint of a background in the theme colour, which the compositor may draw and adapt to the backdrop; a
   // background in a colour the user picked has none.
   [[nodiscard]] std::optional<float> themedGlassTint() const noexcept {
@@ -135,6 +144,8 @@ protected:
 
   [[nodiscard]] float boxInnerWidth() const noexcept;
   [[nodiscard]] float boxInnerHeight() const noexcept;
+  // What the widget paints under its content itself (alpha 0 = nothing); empty when the compositor draws its glass.
+  [[nodiscard]] std::optional<Color> paintedBackground() const noexcept;
   // True while layout() runs, including the nested update() calls a doLayout may make (which open
   // their own Update phase scope). Subclasses use this to avoid re-arming a layout from within one.
   [[nodiscard]] bool isLayingOut() const noexcept { return m_inLayout; }

@@ -307,7 +307,7 @@ namespace desktop_cards {
     if (!input.enabled) {
       return noticeCard(
           WeatherState::Disabled,
-          {.symbol = "weather-cloud",
+          {.symbol = "cloud",
            .title = i18n::tr("desktop-widgets.cards.weather.off-title"),
            .line = i18n::tr("desktop-widgets.cards.weather.off-line"),
            .button = i18n::tr("desktop-widgets.cards.weather.open-settings")}
@@ -326,7 +326,7 @@ namespace desktop_cards {
       if (input.resolving || input.loading || !input.fetchFailed) {
         return noticeCard(
             WeatherState::Loading,
-            {.symbol = "weather-cloud",
+            {.symbol = "cloud",
              .title = i18n::tr("desktop-widgets.cards.weather.loading-title"),
              .line = i18n::tr("desktop-widgets.cards.weather.loading-line"),
              .button = {}}

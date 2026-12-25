@@ -3,17 +3,24 @@
 
 #include "config/config_service.h"
 #include "core/log.h"
+#include "net/uri.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/render_context.h"
 #include "render/render_target.h"
 #include "render/scene/node.h"
 #include "scripting/plugin_id.h"
+#include "shell/desktop/cards/photo_card.h"
+#include "shell/desktop/cards/widget_card.h"
 #include "shell/desktop/desktop_widget_layout.h"
+#include "shell/desktop/glass_clock_widget.h"
 #include "shell/desktop/widget_transform.h"
+#include "shell/wallpaper/wallpaper.h"
+#include "shell/wallpaper/wallpaper_depth.h"
 #include "shell/wallpaper/wallpaper_geometry.h"
 #include "time/time_format.h"
 #include "ui/builders.h"
 #include "ui/style.h"
+#include "wayland/drag_and_drop.h"
 #include "wayland/layer_surface.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
@@ -67,12 +74,29 @@ DesktopWidgetsHost::~DesktopWidgetsHost() {
   }
 }
 
+void DesktopWidgetsHost::DropTargetRelease::operator()(wl_surface* surface) const {
+  if (DragAndDrop* dnd = wayland->dragAndDrop(); dnd != nullptr) {
+    dnd->clearTarget(surface);
+  }
+}
+
 void DesktopWidgetsHost::initialize(const DesktopWidgetServices& services) {
   m_wayland = &services.wayland;
   m_config = services.config;
   m_renderContext = services.renderContext;
   m_textureCache = services.textureCache;
   m_factory = std::make_unique<DesktopWidgetFactory>(services.runtime);
+  m_wallpaper = services.wallpaper;
+  if (m_wallpaper != nullptr) {
+    m_wallpaperConn = m_wallpaper->changed().connect([this] {
+      for (auto& instance : m_instances) {
+        if ((instance->clock != nullptr || instance->card) && instance->surface != nullptr) {
+          instance->surface->requestLayout();
+        }
+      }
+      syncDepthWallpapers();
+    });
+  }
   m_keys = services.keys;
   if (m_keys != nullptr) {
     *m_keys = [this](wl_surface* surface, const KeyboardEvent& event) { return onKeyboardEvent(surface, event); };
@@ -215,6 +239,7 @@ void DesktopWidgetsHost::show(std::vector<desktop_widgets::PlacedWidget> widgets
 void DesktopWidgetsHost::hide() {
   m_visible = false;
   m_instances.clear();
+  syncDepthWallpapers();
 }
 
 void DesktopWidgetsHost::rebuild(std::vector<desktop_widgets::PlacedWidget> widgets) {
@@ -222,7 +247,59 @@ void DesktopWidgetsHost::rebuild(std::vector<desktop_widgets::PlacedWidget> widg
   if (m_visible) {
     syncInstances();
   }
+  // A clock reads the time format and Reduce Transparency as it lays out.
+  for (auto& instance : m_instances) {
+    if (instance->clock != nullptr && instance->surface != nullptr) {
+      instance->surface->requestLayout();
+    }
+  }
   refreshWallpaperMasks();
+}
+
+std::vector<std::string> DesktopWidgetsHost::depthWallpapers() const {
+  std::vector<std::string> paths;
+  if (m_wallpaper == nullptr || m_wayland == nullptr || Style::reduceTransparency()) {
+    return paths;
+  }
+  for (const auto& instance : m_instances) {
+    if (instance->clock == nullptr
+        || !instance->clock->settings().behind
+        || instance->clock->settings().material != desktop_clock::Material::Glass) {
+      continue;
+    }
+    const WaylandOutput* output = desktop_widgets::findOutputByKey(*m_wayland, instance->placed.screen);
+    if (output == nullptr) {
+      continue;
+    }
+    if (std::string picture = m_wallpaper->shownOn(output->connectorName).picture; !picture.empty()) {
+      paths.push_back(std::move(picture));
+    }
+  }
+  std::ranges::sort(paths);
+  const auto repeated = std::ranges::unique(paths);
+  paths.erase(repeated.begin(), repeated.end());
+  return paths;
+}
+
+void DesktopWidgetsHost::syncDepthWallpapers() {
+  std::vector<std::string> paths = depthWallpapers();
+  if (paths == m_depthWallpapers) {
+    return;
+  }
+  m_depthWallpapers = std::move(paths);
+  if (m_onDepthWallpapers) {
+    m_onDepthWallpapers();
+  }
+}
+
+void DesktopWidgetsHost::onDepthMasksChanged() {
+  for (auto& instance : m_instances) {
+    if (instance->clock != nullptr && instance->surface != nullptr) {
+      instance->clockDepth->forget();
+      instance->clockGlass->depthChanged();
+      instance->surface->requestLayout();
+    }
+  }
 }
 
 void DesktopWidgetsHost::reloadPluginWidgets() {
@@ -351,6 +428,25 @@ void DesktopWidgetsHost::syncInstances() {
         || existing->placed.size != placed.size;
 
     if (widgetDefinitionChanged) {
+      if (auto* photo = dynamic_cast<desktop_cards::PhotoCard*>(existing->widget.get());
+          photo != nullptr && existing->placed.widget.type == placed.widget.type
+          && existing->placed.screen == placed.screen && existing->placed.size == placed.size) {
+        const std::string pathKey = "path";
+        auto oldWithoutPath = existing->placed.widget.settings;
+        auto newWithoutPath = placed.widget.settings;
+        oldWithoutPath.erase(pathKey);
+        newWithoutPath.erase(pathKey);
+        if (oldWithoutPath == newWithoutPath) {
+          existing->placed = placed;
+          const auto it = placed.widget.settings.find(pathKey);
+          const std::string nextPath =
+              it != placed.widget.settings.end() && std::holds_alternative<std::string>(it->second)
+              ? std::get<std::string>(it->second)
+              : std::string{};
+          photo->setPath(nextPath);
+          continue;
+        }
+      }
       std::erase_if(m_instances, [&id](const auto& instance) { return instance->placed.widget.id == id; });
       createInstance(placed, *output);
       continue;
@@ -363,6 +459,7 @@ void DesktopWidgetsHost::syncInstances() {
       }
     }
   }
+  syncDepthWallpapers();
 }
 
 void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& placed, const WaylandOutput& output) {
@@ -379,6 +476,14 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
   }
   if (widget == nullptr) {
     return;
+  }
+  if (auto* photo = dynamic_cast<desktop_cards::PhotoCard*>(widget.get()); photo != nullptr) {
+    const std::string widgetId = placed.widget.id;
+    photo->setPathWriter([this, widgetId](const std::string& path) {
+      if (m_writeSetting) {
+        m_writeSetting(widgetId, "path", path);
+      }
+    });
   }
 
   widget->create();
@@ -416,6 +521,7 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
   instance->placed = placed;
   instance->output = output.output;
   instance->card = card;
+  instance->clock = dynamic_cast<DesktopGlassClock*>(widget.get());
   instance->widget = std::move(widget);
   instance->intrinsicWidth = intrinsicWidth;
   instance->intrinsicHeight = intrinsicHeight;
@@ -425,6 +531,14 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
   instance->surface->setAnimationManager(&instance->animations);
 
   auto* rawInstance = instance.get();
+  if (instance->clock != nullptr) {
+    instance->clockDepth = std::make_unique<ClockDepth>(WallpaperDepth::defaultCacheDir());
+    instance->clockDepth->setOnReady([rawInstance] {
+      rawInstance->clockGlass->depthChanged();
+      rawInstance->surface->requestLayout();
+    });
+    instance->clockGlass = std::make_unique<ClockGlassSync>(instance->clockDepth.get());
+  }
   instance->widget->setAnimationManager(&instance->animations);
   instance->widget->setUpdateCallback([rawInstance] {
     if (rawInstance->surface != nullptr) {
@@ -453,6 +567,13 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
       m_renderContext->makeCurrent(rawInstance->surface->renderTarget());
       rawInstance->widget->setShown(presence == SurfacePresence::Shown);
     }
+    // A clock that is not shown keeps no glass buffers; its next frame sends them again.
+    if (rawInstance->clock != nullptr && presence != SurfacePresence::Shown) {
+      if (DskSurfaceClient* dsk = rawInstance->surface->dsk(); dsk != nullptr) {
+        dsk->setGlassMask(m_wayland->shm(), {});
+      }
+      rawInstance->clockGlass = std::make_unique<ClockGlassSync>(rawInstance->clockDepth.get());
+    }
   });
   instance->surface->setConfigureCallback([rawInstance](std::uint32_t /*width*/, std::uint32_t /*height*/) {
     rawInstance->surface->requestLayout();
@@ -475,6 +596,36 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
   if (!instance->surface->initialize(output.output)) {
     kLog.warn("desktop widgets host: failed to initialize widget {} on {}", placed.widget.id, placed.screen);
     return;
+  }
+
+  if (dynamic_cast<desktop_cards::PhotoCard*>(instance->widget.get()) != nullptr && m_wayland != nullptr) {
+    if (DragAndDrop* dnd = m_wayland->dragAndDrop(); dnd != nullptr) {
+      dnd->setTarget(
+          instance->surface->wlSurface(),
+          {
+              .enter = {},
+              .motion = [](float, float) -> std::uint32_t { return DragAndDrop::Copy; },
+              .leave = {},
+              .drop =
+                  [rawInstance](
+                      float, float, std::uint32_t, const std::string&, std::string data, DropTarget::Done done
+                  ) {
+                    if (!done.take()) {
+                      return;
+                    }
+                    std::vector<std::filesystem::path> paths;
+                    for (const std::string& item : uri::parseUriList(data)) {
+                      if (auto path = uri::pathFromFileUri(item)) {
+                        paths.emplace_back(std::move(*path));
+                      }
+                    }
+                    auto* photo = dynamic_cast<desktop_cards::PhotoCard*>(rawInstance->widget.get());
+                    done(photo != nullptr && photo->acceptDrop(paths));
+                  },
+          }
+      );
+      instance->dropTarget = {instance->surface->wlSurface(), DropTargetRelease{m_wayland}};
+    }
   }
 
   // The pre-surface measurement above bound retained render state (owned Image
@@ -570,6 +721,17 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
 
   buildScene(instance);
 
+  const WaylandOutput* output =
+      m_wayland != nullptr ? desktop_widgets::findOutputByKey(*m_wayland, instance.placed.screen) : nullptr;
+  if (instance.clock != nullptr && output != nullptr) {
+    instance.clock->setPlace(
+        desktop_widgets::outputLogicalWidth(*output), desktop_widgets::outputLogicalHeight(*output), instance.placed.box
+    );
+    if (needsLayout && m_wallpaper != nullptr) {
+      instance.clock->setBackdropLuma(m_wallpaper->shownOn(output->connectorName).luma);
+    }
+  }
+
   const float baseUiScale = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
   instance.widget->setContentScale(desktop_widgets::widgetContentScale(baseUiScale));
   if (instance.card) {
@@ -587,8 +749,6 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
     instance.intrinsicHeight = std::max(1.0F, instance.widget->intrinsicHeight());
   }
 
-  const WaylandOutput* output =
-      m_wayland != nullptr ? desktop_widgets::findOutputByKey(*m_wayland, instance.placed.screen) : nullptr;
   if (output == nullptr) {
     return;
   }
@@ -616,6 +776,9 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
     );
     instance.transformNode->setScale(scale);
   }
+  if (instance.clock != nullptr && instance.sceneRoot != nullptr) {
+    syncClockGlass(instance, *output, renderer);
+  }
 
   if (instance.widget->needsFrameTick()) {
     instance.surface->requestFrameTick();
@@ -627,9 +790,11 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
     if (themedTint) {
       material.tint = *themedTint;
     }
+    const DesktopWidget::BackgroundRect covered = instance.widget->backgroundRect();
     const bool compositorTint = instance.surface->setGlassCard(GlassCard{
-        .rect = {geometry.contentOffsetX - shownWidth * 0.5F, geometry.contentOffsetY - shownHeight * 0.5F,
-                 shownWidth, shownHeight},
+        .rect = {geometry.contentOffsetX - shownWidth * 0.5F + covered.x * scale,
+                 geometry.contentOffsetY - shownHeight * 0.5F + covered.y * scale, covered.width * scale,
+                 covered.height * scale},
         .radius = instance.widget->backgroundRadius() * scale,
         .material = material,
         .node = themedTint ? instance.sceneRoot.get() : nullptr,
@@ -641,6 +806,60 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
   } else {
     instance.surface->clearGlassCard();
   }
+
+  // After the glass: a card darkens what the compositor draws. The glass clock is no WidgetCard.
+  if (auto* card = dynamic_cast<desktop_cards::WidgetCard*>(instance.widget.get());
+      card != nullptr && needsLayout && m_wallpaper != nullptr && output != nullptr) {
+    card->setBackdrop(
+        renderer, m_wallpaper->shownOn(output->connectorName).luma, desktop_widgets::outputLogicalWidth(*output),
+        desktop_widgets::outputLogicalHeight(*output), instance.placed.box
+    );
+  }
+}
+
+void DesktopWidgetsHost::syncClockGlass(
+    DesktopWidgetInstance& instance, const WaylandOutput& output, Renderer& renderer
+) {
+  const desktop_clock::Settings& settings = instance.clock->settings();
+  ClockBackdrop backdrop;
+  if (m_wallpaper != nullptr
+      && settings.behind
+      && settings.material == desktop_clock::Material::Glass
+      && !Style::reduceTransparency()) {
+    if (ShownWallpaper shown = m_wallpaper->shownOn(output.connectorName); !shown.picture.empty()) {
+      backdrop = {
+          .wallpaper = std::move(shown.picture),
+          .view =
+              {.screenWidth = desktop_widgets::outputLogicalWidth(output),
+               .screenHeight = desktop_widgets::outputLogicalHeight(output),
+               .fillMode = shown.fillMode,
+               .span = shown.span},
+          .originX = instance.surface->marginLeft(),
+          .originY = instance.surface->marginTop(),
+      };
+    }
+  }
+  instance.clockGlass->sync(*m_wayland, *instance.surface, renderer, *instance.clock, backdrop);
+}
+
+bool DesktopWidgetsHost::dropFilesAt(
+    wl_output* output, float x, float y, const std::vector<std::filesystem::path>& paths
+) {
+  for (auto it = m_instances.rbegin(); it != m_instances.rend(); ++it) {
+    DesktopWidgetInstance& instance = **it;
+    if (instance.output != output || instance.widget == nullptr) {
+      continue;
+    }
+    const auto& box = instance.placed.box;
+    if (x < box.x || x >= box.x + box.width || y < box.y || y >= box.y + box.height) {
+      continue;
+    }
+    if (auto* photo = dynamic_cast<desktop_cards::PhotoCard*>(instance.widget.get()); photo != nullptr) {
+      return photo->acceptDrop(paths);
+    }
+    return false;
+  }
+  return false;
 }
 
 bool DesktopWidgetsHost::onPointerEvent(const PointerEvent& event) {

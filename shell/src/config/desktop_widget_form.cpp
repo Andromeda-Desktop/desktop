@@ -15,6 +15,8 @@ namespace noctalia::config {
 
     // Indexed by WidgetSize.
     constexpr std::array<std::string_view, 4> kSizeNames{"mini", "small", "medium", "large"};
+    // More cells than any screen has.
+    constexpr int kMaxSpan = 64;
 
     int gridIndex(const toml::table& widget, std::string_view key) {
       const auto value = widget[key].value<std::int64_t>().value_or(0);
@@ -31,7 +33,11 @@ namespace noctalia::config {
 
     GridSpot readGridSpot(const toml::table& widget, std::string_view context) {
       GridSpot spot;
-      if (const toml::node* node = widget.get("size")) {
+      if (widget.contains("columns") || widget.contains("rows")) {
+        spot.size = {
+            std::clamp(gridIndex(widget, "columns"), 1, kMaxSpan), std::clamp(gridIndex(widget, "rows"), 1, kMaxSpan)
+        };
+      } else if (const toml::node* node = widget.get("size")) {
         const auto name = node->value<std::string_view>();
         if (const auto size = name ? widgetSizeFromName(*name) : std::nullopt) {
           spot.size = *size;
@@ -39,7 +45,7 @@ namespace noctalia::config {
           kLog.warn("{}: unknown widget size, using small", context);
         }
       }
-      const bool mini = spot.size == desktop_widgets::WidgetSize::Mini;
+      const bool mini = spot.size.quarter;
       spot.place = {gridIndex(widget, "column"), gridIndex(widget, "row"), mini ? gridIndex(widget, "quarter") : 0};
       if (widget.contains("home_column") || widget.contains("home_row")) {
         spot.home = desktop_widgets::GridPlace{
@@ -51,8 +57,13 @@ namespace noctalia::config {
     }
 
     void writeGridSpot(toml::table& widget, const GridSpot& spot) {
-      const bool mini = spot.size == desktop_widgets::WidgetSize::Mini;
-      widget.insert_or_assign("size", widgetSizeName(spot.size));
+      const bool mini = spot.size.quarter;
+      if (const auto size = desktop_widgets::namedSize(spot.size)) {
+        widget.insert_or_assign("size", widgetSizeName(*size));
+      } else {
+        widget.insert_or_assign("columns", static_cast<std::int64_t>(spot.size.columns));
+        widget.insert_or_assign("rows", static_cast<std::int64_t>(spot.size.rows));
+      }
       widget.insert_or_assign("column", static_cast<std::int64_t>(spot.place.column));
       widget.insert_or_assign("row", static_cast<std::int64_t>(spot.place.row));
       if (mini) {
@@ -104,7 +115,7 @@ namespace noctalia::config {
   }
 
   DesktopSpot readDesktopSpot(const toml::table& widget, std::string_view context) {
-    if (widget.contains("size") || widget.contains("column") || widget.contains("row")) {
+    if (widget.contains("size") || widget.contains("columns") || widget.contains("column") || widget.contains("row")) {
       return readGridSpot(widget, context);
     }
     return OldPlace{

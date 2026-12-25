@@ -2,6 +2,7 @@
 
 #include "core/files/file_watcher.h"
 #include "render/core/glass_shape.h"
+#include "shell/auth/glass_clock.h"
 #include "shell/wallpaper/depth_front.h"
 
 #include <cstdint>
@@ -16,15 +17,18 @@
 struct ClockBackdrop {
   std::string wallpaper;
   DepthView view;
+  // Where on the screen the clock's surface starts: the coverage's rectangle counts from there.
+  int originX = 0;
+  int originY = 0;
   bool operator==(const ClockBackdrop&) const = default;
 };
 
 // What a cut is judged on, so that the answer does not change with the time shown.
 struct ClockFaces {
-  // AuthColumn::clockPlace.
+  // GlassClock::clockPlace.
   std::string place;
-  // AuthColumn::clockGlassFaces, drawn only when a cut has to be judged.
-  std::function<std::vector<GlassCoverage>()> draw;
+  // GlassClock::clockGlassFaces, asked only when a cut has to be judged.
+  std::function<ClockFacesJob()> draw;
 };
 
 // What stands in front of a glass clock, as ClockGlassSync asks for it (the greeter has none and links no loader).

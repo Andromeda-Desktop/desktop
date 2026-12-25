@@ -1,5 +1,6 @@
 #include "shell/desktop/widget_editor_adapter.h"
 
+#include "shell/desktop/clock_model.h"
 #include "shell/desktop/widget_layout.h"
 
 #include <algorithm>
@@ -9,6 +10,23 @@ namespace desktop_widgets {
   namespace {
 
     bool differs(float a, float b) { return std::abs(a - b) > 0.5F; }
+
+    bool isGlassClock(const DesktopWidgetState& widget) {
+      return widget.type == "clock" && desktop_clock::drawsClock(widget.settings);
+    }
+
+    // A glass clock's box is its footprint, so resizing the box resizes its digits by as much.
+    std::unordered_map<std::string, WidgetSettingValue>
+    resizedClock(const DesktopWidgetState& edited, const DesktopWidgetState& known) {
+      auto settings = edited.settings;
+      const float factor = std::sqrt((edited.boxWidth / known.boxWidth) * (edited.boxHeight / known.boxHeight));
+      const float size = std::clamp(
+          desktop_clock::settingsFrom(settings).size * factor, Tokens::componentDesktopClockSizeMin,
+          Tokens::componentDesktopClockSizeMax
+      );
+      settings.insert_or_assign("size", static_cast<double>(std::round(size)));
+      return settings;
+    }
 
   } // namespace
 
@@ -54,6 +72,9 @@ namespace desktop_widgets {
           added.type = widget.type;
           added.enabled = widget.enabled;
           added.settings = widget.settings;
+          if (isGlassClock(widget)) {
+            added.settings.try_emplace("size", static_cast<double>(Tokens::componentDesktopClockSize));
+          }
           const WidgetSize size = nearestSize(screen->grid, widget.boxWidth, widget.boxHeight);
           layout.add(std::move(added), screen->key, size, widget.cx, widget.cy);
         }
@@ -66,7 +87,11 @@ namespace desktop_widgets {
         continue;
       }
       if (differs(widget.boxWidth, known->boxWidth) || differs(widget.boxHeight, known->boxHeight)) {
-        layout.resize(widget.id, nearestSize(screen->grid, widget.boxWidth, widget.boxHeight));
+        if (isGlassClock(widget) && known->boxWidth > 0.0F && known->boxHeight > 0.0F) {
+          layout.update(widget.id, widget.type, widget.enabled, resizedClock(widget, *known));
+        } else {
+          layout.resize(widget.id, nearestSize(screen->grid, widget.boxWidth, widget.boxHeight));
+        }
       }
       if (widget.outputName != known->outputName || differs(widget.cx, known->cx) || differs(widget.cy, known->cy)) {
         layout.move(widget.id, screen->key, widget.cx, widget.cy);

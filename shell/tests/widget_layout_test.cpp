@@ -40,6 +40,7 @@
 namespace {
 
   using desktop_widgets::GridPlace;
+  using desktop_widgets::GridSpan;
   using desktop_widgets::LayoutScreen;
   using desktop_widgets::PlacedWidget;
   using desktop_widgets::WidgetLayout;
@@ -156,6 +157,19 @@ namespace {
   };
 
   std::int64_t markerOf(const GridWidgetState& widget) { return std::get<std::int64_t>(widget.settings.at("marker")); }
+
+  // A clock lies on the grid by its own footprint, here from its text, as its settings decide it.
+  std::optional<GridSpan> clockFootprint(
+      GridWidgetState& widget, const LayoutScreen& /*screen*/, const desktop_widgets::WidgetBox& /*box*/
+  ) {
+    if (widget.type != "clock") {
+      return std::nullopt;
+    }
+    const auto it = widget.settings.find("text");
+    const std::size_t hash =
+        it == widget.settings.end() ? 0 : std::hash<std::string>{}(std::get<std::string>(it->second));
+    return GridSpan{1 + static_cast<int>(hash % 6), 1 + static_cast<int>(hash / 6 % 3)};
+  }
 
   class Model {
   public:
@@ -293,6 +307,7 @@ namespace {
       widgets = throughDisk(widgets);
       m_disk = widgets;
       m_layout = std::make_unique<WidgetLayout>();
+      m_layout->setFootprint(clockFootprint);
       m_layout->load(std::move(widgets), kVersion);
       setScreens();
       m_converted.clear();
@@ -413,6 +428,7 @@ namespace {
 
     void restart() {
       m_layout = std::make_unique<WidgetLayout>();
+      m_layout->setFootprint(clockFootprint);
       m_layout->load(m_disk, kVersion);
       setScreens();
       m_expected.clear();
@@ -471,6 +487,7 @@ namespace {
       SEED_CHECK(m_layout->widgets() == before);
 
       WidgetLayout restarted;
+      restarted.setFootprint(clockFootprint);
       restarted.load(throughDisk(before), kVersion);
       restarted.setScreens(m_screens);
       SEED_CHECK(restarted.widgets() == before);
@@ -488,6 +505,78 @@ namespace {
   };
 
   // --- One case per line of "Breaks it" that the model alone decides. ---
+
+  void checkFootprints() {
+    const LayoutScreen screen = makeScreen("DP-1", 1920.0F, 1080.0F);
+    int columns = 4;
+    const auto footprint = [&columns](
+                               GridWidgetState& widget, const LayoutScreen&, const desktop_widgets::WidgetBox& box
+                           ) -> std::optional<GridSpan> {
+      if (widget.type != "clock") {
+        return std::nullopt;
+      }
+      // As the desktop does for a clock saved without a size: it takes one from its old box.
+      widget.settings.try_emplace("size", static_cast<double>(box.width));
+      return GridSpan{columns, 2};
+    };
+    GridWidgetState old = oldWidget("clock", "DP-1", 960.0F, 200.0F, 500.0F, 200.0F);
+    old.type = "clock";
+    // A version 3 file from before footprints keeps its named size for every other widget.
+    GridWidgetState card = gridWidget("card", "DP-1", WidgetSize::Medium, {0, 3, 0});
+    card.type = "weather";
+
+    WidgetLayout layout;
+    layout.setFootprint(footprint);
+    layout.load({old, card}, kVersion);
+    layout.setScreens({screen});
+    TEST_CHECK((spotOf(layout, "clock").size == GridSpan{4, 2}));
+    TEST_CHECK(spotOf(layout, "card").size == GridSpan(WidgetSize::Medium));
+    TEST_CHECK(std::get<double>(layout.widgets().front().settings.at("size")) == 500.0);
+    const GridPlace place = spotOf(layout, "clock").place;
+
+    // Columns and rows survive the file.
+    WidgetLayout restarted;
+    restarted.load(throughDisk(layout.widgets()), kVersion);
+    restarted.setScreens({screen});
+    TEST_CHECK((spotOf(restarted, "clock").size == GridSpan{4, 2}));
+    TEST_CHECK(spotOf(restarted, "clock").place == place);
+    TEST_CHECK(spotOf(restarted, "card").size == GridSpan(WidgetSize::Medium));
+
+    TEST_CHECK(!layout.resize("clock", WidgetSize::Small));
+    TEST_CHECK((spotOf(layout, "clock").size == GridSpan{4, 2}));
+
+    // A changed footprint keeps the widget where there is room for it.
+    columns = 5;
+    const GridWidgetState& clock = layout.widgets().front();
+    TEST_CHECK(layout.update("clock", clock.type, clock.enabled, clock.settings));
+    TEST_CHECK((spotOf(layout, "clock").size == GridSpan{5, 2}));
+    TEST_CHECK(spotOf(layout, "clock").place == place);
+
+    GridWidgetState added;
+    added.id = "second";
+    added.type = "clock";
+    TEST_CHECK(layout.add(std::move(added), "DP-1", WidgetSize::Small, 0.0F, 1000.0F));
+    TEST_CHECK((spotOf(layout, "second").size == GridSpan{5, 2}));
+
+    // The old editor's resize of a clock resizes its digits.
+    TEST_CHECK(layout.update("clock", "clock", true, {{"size", 100.0}}));
+    auto base = desktop_widgets::editorWidgets(layout);
+    auto edited = base;
+    const auto resized = std::ranges::find(edited, "clock", &DesktopWidgetState::id);
+    TEST_CHECK(resized != edited.end());
+    resized->boxWidth *= 2.0F;
+    resized->boxHeight *= 2.0F;
+    TEST_CHECK(desktop_widgets::applyEditorWidgets(layout, base, edited));
+    TEST_CHECK(std::get<double>(layout.widgets().front().settings.at("size")) == 200.0);
+    TEST_CHECK((spotOf(layout, "clock").size == GridSpan{5, 2}));
+
+    // A footprint larger than a small screen is cut to its grid and comes back on the large one.
+    const LayoutScreen small = makeScreen("DP-1", 640.0F, 480.0F);
+    layout.setScreens({small});
+    TEST_CHECK((spotOf(layout, "clock").size == GridSpan{small.grid.columns, 2}));
+    layout.setScreens({screen});
+    TEST_CHECK((spotOf(layout, "clock").size == GridSpan{5, 2}));
+  }
 
   void checkConversion() {
     const LayoutScreen screen = makeScreen("DP-1", 1920.0F, 1080.0F);
@@ -694,10 +783,13 @@ namespace {
     const LayoutScreen first = makeScreen("DP-1", 1920.0F, 1080.0F);
     const LayoutScreen second = makeScreen("DP-2", 1280.0F, 720.0F);
     WidgetLayout layout;
+    // A widget that takes named sizes; a clock's resize is checkFootprints'.
+    GridWidgetState card = gridWidget("b", "DP-1", WidgetSize::Small, {4, 0, 0});
+    card.type = "weather";
     layout.load(
         {
             gridWidget("a", "DP-1", WidgetSize::Small, {0, 0, 0}),
-            gridWidget("b", "DP-1", WidgetSize::Small, {4, 0, 0}),
+            card,
             oldWidget("away", "HDMI-A-1", 5.0F, 5.0F),
         },
         kVersion
@@ -1030,6 +1122,7 @@ int main() {
   checkTwoScreensOneName();
   checkFullGridRefusesAdd();
   checkEditorAdapter();
+  checkFootprints();
   for (unsigned seed = 1; seed <= 1500; ++seed) {
     Model(seed).run();
   }

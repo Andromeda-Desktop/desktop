@@ -15,40 +15,8 @@ namespace desktop_widgets {
     constexpr int kGap = 16;
     constexpr int kPitch = kCell + kGap;
     constexpr int kMini = 72;
-    constexpr int kWide = kPitch + kCell;
 
-    struct Shape {
-      int columns;
-      int rows;
-      int width;
-      int height;
-    };
-
-    Shape shapeOf(WidgetSize size) {
-      switch (size) {
-      case WidgetSize::Mini:
-        return {1, 1, kMini, kMini};
-      case WidgetSize::Small:
-        return {1, 1, kCell, kCell};
-      case WidgetSize::Medium:
-        return {2, 1, kWide, kCell};
-      case WidgetSize::Large:
-        return {2, 2, kWide, kWide};
-      }
-      std::unreachable();
-    }
-
-    int quarterCount(WidgetSize size) {
-      switch (size) {
-      case WidgetSize::Mini:
-        return 4;
-      case WidgetSize::Small:
-      case WidgetSize::Medium:
-      case WidgetSize::Large:
-        return 1;
-      }
-      std::unreachable();
-    }
+    int quarterCount(const GridSpan& size) { return size.quarter ? 4 : 1; }
 
     struct UnitBox {
       int x;
@@ -57,25 +25,23 @@ namespace desktop_widgets {
       int height;
     };
 
-    UnitBox unitBox(const GridPlace& place, WidgetSize size) {
-      const Shape shape = shapeOf(size);
-      const int quarter = quarterCount(size) > 1 ? place.quarter : 0;
+    UnitBox unitBox(const GridPlace& place, const GridSpan& size) {
+      const int quarter = size.quarter ? place.quarter : 0;
       return {
           place.column * kPitch + (quarter % 2) * (kMini + kGap),
           place.row * kPitch + (quarter / 2) * (kMini + kGap),
-          shape.width,
-          shape.height,
+          size.quarter ? kMini : size.columns * kPitch - kGap,
+          size.quarter ? kMini : size.rows * kPitch - kGap,
       };
     }
 
-    bool inside(const GridSpec& spec, const GridPlace& place, WidgetSize size) {
-      const Shape shape = shapeOf(size);
-      const bool quarterValid = quarterCount(size) == 1 || (place.quarter >= 0 && place.quarter < quarterCount(size));
+    bool inside(const GridSpec& spec, const GridPlace& place, const GridSpan& size) {
+      const bool quarterValid = !size.quarter || (place.quarter >= 0 && place.quarter < quarterCount(size));
       return quarterValid
           && place.column >= 0
           && place.row >= 0
-          && place.column <= spec.columns - shape.columns
-          && place.row <= spec.rows - shape.rows;
+          && place.column <= spec.columns - size.columns
+          && place.row <= spec.rows - size.rows;
     }
 
     bool overlaps(const UnitBox& a, const UnitBox& b) {
@@ -85,7 +51,7 @@ namespace desktop_widgets {
     // Candidates are visited by row, column, quarter, so the first of equally near places wins.
     template <typename Predicate>
     std::optional<GridPlace>
-    nearest(const GridSpec& spec, WidgetSize size, double centreX, double centreY, Predicate accepts) {
+    nearest(const GridSpec& spec, const GridSpan& size, double centreX, double centreY, Predicate accepts) {
       std::optional<GridPlace> best;
       double bestDistance = std::numeric_limits<double>::infinity();
       for (int row = 0; row < spec.rows; ++row) {
@@ -111,13 +77,13 @@ namespace desktop_widgets {
 
     template <typename Predicate>
     std::optional<GridPlace>
-    nearestTo(const GridSpec& spec, WidgetSize size, const GridPlace& wanted, Predicate accepts) {
+    nearestTo(const GridSpec& spec, const GridSpan& size, const GridPlace& wanted, Predicate accepts) {
       const UnitBox box = unitBox(wanted, size);
       return nearest(spec, size, box.x + box.width / 2.0, box.y + box.height / 2.0, accepts);
     }
 
     bool relocate(
-        const GridSpec& spec, std::vector<GridItem>& items, std::string_view id, WidgetSize size,
+        const GridSpec& spec, std::vector<GridItem>& items, std::string_view id, const GridSpan& size,
         const GridPlace& wanted
     ) {
       const auto item = std::ranges::find(items, id, &GridItem::id);
@@ -141,6 +107,15 @@ namespace desktop_widgets {
 
   } // namespace
 
+  std::optional<WidgetSize> namedSize(const GridSpan& span) {
+    for (const WidgetSize size : {WidgetSize::Mini, WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large}) {
+      if (span == GridSpan(size)) {
+        return size;
+      }
+    }
+    return std::nullopt;
+  }
+
   GridSpec gridFor(float width, float height, float margin, float scale) {
     const float cell = static_cast<float>(kCell) * scale;
     const float gap = static_cast<float>(kGap) * scale;
@@ -156,7 +131,7 @@ namespace desktop_widgets {
     return {columns, rows, origin(width, columns), origin(height, rows), scale};
   }
 
-  WidgetBox boxOf(const GridSpec& spec, const GridPlace& place, WidgetSize size) {
+  WidgetBox boxOf(const GridSpec& spec, const GridPlace& place, GridSpan size) {
     const UnitBox box = unitBox(place, size);
     return {
         spec.originX + static_cast<float>(box.x) * spec.scale,
@@ -166,7 +141,7 @@ namespace desktop_widgets {
     };
   }
 
-  std::optional<GridPlace> placeAt(const GridSpec& spec, float x, float y, WidgetSize size) {
+  std::optional<GridPlace> placeAt(const GridSpec& spec, float x, float y, GridSpan size) {
     return nearest(spec, size, (x - spec.originX) / spec.scale, (y - spec.originY) / spec.scale, [](const GridPlace&) {
       return true;
     });
@@ -183,7 +158,7 @@ namespace desktop_widgets {
   }
 
   std::optional<GridPlace>
-  nearestFree(const GridSpec& spec, std::span<const GridItem> items, WidgetSize size, const GridPlace& wanted) {
+  nearestFree(const GridSpec& spec, std::span<const GridItem> items, GridSpan size, const GridPlace& wanted) {
     return nearestTo(spec, size, wanted, [&](const GridPlace& candidate) {
       const UnitBox box = unitBox(candidate, size);
       return std::ranges::none_of(items, [&](const GridItem& other) {
@@ -197,7 +172,7 @@ namespace desktop_widgets {
     return item != items.end() && relocate(spec, items, id, item->size, wanted);
   }
 
-  bool resize(const GridSpec& spec, std::vector<GridItem>& items, std::string_view id, WidgetSize size) {
+  bool resize(const GridSpec& spec, std::vector<GridItem>& items, std::string_view id, GridSpan size) {
     const auto item = std::ranges::find(items, id, &GridItem::id);
     return item != items.end() && relocate(spec, items, id, size, item->place);
   }

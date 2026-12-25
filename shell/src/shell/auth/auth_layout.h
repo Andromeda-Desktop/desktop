@@ -131,7 +131,17 @@ struct AuthBackdropText {
   float grey = 0.0F;
   Color ink;
   Color fill;
+  // The contrast the ink needs; 0 = that of body text.
+  float contrast = 0.0F;
 };
+
+// The grey that `tenths` of `area` are no brighter than, on an sw x sh output; by default where its brightest tenth
+// starts.
+[[nodiscard]] float
+authBackdropGrey(const LumaGrid& screen, const AuthRect& area, float sw, float sh, std::size_t tenths = 9);
+
+// Whether the text reads at its contrast over the undimmed picture.
+[[nodiscard]] bool authBackdropHolds(const AuthBackdropText& text) noexcept;
 
 // The black over the wallpaper (rulebook 9.15): `dim`, raised only until every text holds 4.5:1, at most 0.85. No black
 // helps dark ink.

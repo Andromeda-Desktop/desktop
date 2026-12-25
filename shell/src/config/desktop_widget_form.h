@@ -9,7 +9,9 @@
 // The saved form of a desktop widget's spot: the grid keys of version 3, or the free-position keys before it.
 namespace noctalia::config {
 
-  inline constexpr std::array<std::string_view, 7> kGridSpotKeys{"size",        "column",   "row",         "quarter",
+  // A span that is no named size (a clock's footprint) is saved as columns and rows.
+  inline constexpr std::array<std::string_view, 9> kGridSpotKeys{"size",        "columns",  "rows",
+                                                                 "column",      "row",      "quarter",
                                                                  "home_column", "home_row", "home_quarter"};
 
   // A number of either TOML kind; nullopt for anything else, NaN and infinity.

@@ -1,11 +1,13 @@
 #pragma once
 
 #include "core/timer_manager.h"
+#include "shell/desktop/cards/card_glass.h"
 #include "shell/desktop/cards/card_model.h"
 #include "shell/desktop/cards/card_paint.h"
 #include "shell/desktop/desktop_widget.h"
 #include "shell/desktop/widget_grid.h"
 #include "ui/controls/focus_ring.h"
+#include "ui/signal.h"
 
 #include <chrono>
 #include <cstdint>
@@ -37,6 +39,9 @@ namespace desktop_cards {
     Track,    // the small music card's title
     TrackMedium,
     TrackLarge,
+    Lead, // the event or state a day card leads with
+    Timer,      // the Focus card's time
+    TimerHours, // the same with an hour before it
   };
 
   // A desktop widget of the new set: it draws at exactly its grid box, one mockup unit per logical px at ui scale 1,
@@ -48,6 +53,11 @@ namespace desktop_cards {
     void create() final;
     void layout(Renderer& renderer) final;
     void setShown(bool shown) final;
+    // The picture behind the card (`screen`, over an sw x sh output) and the card's box on it. Call after layout(),
+    // once the glass is set.
+    void setBackdrop(
+        Renderer& renderer, const LumaGrid& screen, float sw, float sh, const desktop_widgets::WidgetBox& box
+    );
 
     [[nodiscard]] desktop_widgets::WidgetSize size() const noexcept { return m_size; }
 
@@ -64,6 +74,17 @@ namespace desktop_cards {
     [[nodiscard]] virtual std::optional<std::chrono::milliseconds> nextChange() const { return std::nullopt; }
     // A newly painted ground went up, fading in over the one before it or there at once.
     virtual void groundShown(bool fading) { (void)fading; }
+    // A background ground paint completed; `empty` is true when it produced no pixels.
+    virtual void groundReady(bool empty) { (void)empty; }
+    // Called when surface visibility changes.
+    virtual void onShownChanged(bool shown) { (void)shown; }
+    // The card's corner in logical px, at the current unit and corner setting.
+    [[nodiscard]] virtual float cornerRadius() const;
+    // Inset and corner radius of the painted ground raster inside the card box.
+    [[nodiscard]] virtual float groundInset() const { return kGroundInset; }
+    [[nodiscard]] virtual float groundRadius() const;
+    [[nodiscard]] bool isShown() const noexcept { return m_shown; }
+    void setGlassEnabled(bool enabled);
 
     // `units` of the mockup in logical px.
     [[nodiscard]] float px(float units) const noexcept { return units * m_unit; }
@@ -91,8 +112,15 @@ namespace desktop_cards {
     class Button;
     [[nodiscard]] std::unique_ptr<Button> makeButton(Node& parent, std::function<void()> onClick);
 
-    // The whole card as a button; other buttons lie over it.
-    void setCardAction(std::string name, std::function<void()> onClick);
+    // The whole card as a button; other buttons lie over it. `onSecondary` takes a right click and `onScroll` the
+    // wheel, in detents, down positive.
+    void setCardAction(
+        std::string name, std::function<void()> onClick, std::function<void()> onSecondary = {},
+        std::function<void(float)> onScroll = {}
+    );
+
+    // A symbol as an outline (the cards' mockup), where our own drawing of the name is solid.
+    static void setOutlineGlyph(Glyph& glyph, std::string_view name);
 
     // The empty card: symbol, title, one line and a button. Hidden by showNotice with an empty title.
     void showNotice(Renderer& renderer, const CardNotice& notice, std::function<void()> onClick);
@@ -103,6 +131,12 @@ namespace desktop_cards {
 
     // Hides the whole card, glass included.
     void setCardVisible(bool visible);
+
+    // The inks of the card's own text on bare glass. The glass is darkened just as far as they, or a notice's inks,
+    // need for 4.5:1 over what lies behind the card.
+    void setGlassInks(std::vector<CardInk> inks);
+    // The white of such a text that would be `preferred`, raised as far as this place needs.
+    [[nodiscard]] float glassInk(float preferred) const;
 
     void doLayout(Renderer& renderer) final;
     void doUpdate(Renderer& renderer) final;
@@ -118,6 +152,8 @@ namespace desktop_cards {
     void showRaster(Renderer& renderer);
     void dropPrevious(Renderer& renderer);
     void dropGround(Renderer& renderer);
+    void applyDim();
+    void setDim(float alpha);
 
     desktop_widgets::WidgetSize m_size;
     float m_unit = 1.0F;
@@ -132,6 +168,16 @@ namespace desktop_cards {
     Node* m_content = nullptr;
     Node* m_ground = nullptr;
     Node* m_body = nullptr;
+    Box* m_dim = nullptr;
+    std::vector<CardInk> m_glassInks;
+    std::vector<CardInk> m_noticeInks;
+    std::optional<Color> m_backdrop;
+    // A backdrop was given since the card was last shown: what changes from now on fades.
+    bool m_placed = false;
+    float m_dimShown = 0.0F;
+    float m_dimTarget = 0.0F;
+    std::uint32_t m_dimFade = 0;
+    Signal<>::ScopedConnection m_glassChanged;
     Image* m_image = nullptr;
     Image* m_previous = nullptr;
     std::uint32_t m_fade = 0;
@@ -162,7 +208,7 @@ namespace desktop_cards {
     friend class WidgetCard;
     void applyFill();
     void syncRing();
-    void setOnClick(std::function<void()> onClick);
+    void setOnClick(std::function<void()> onClick, std::function<void()> onSecondary = {});
 
     Node* m_node = nullptr;
     Box* m_fill = nullptr;

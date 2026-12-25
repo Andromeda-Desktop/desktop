@@ -1012,6 +1012,7 @@ void Application::initStyleThemeAndWayland() {
       m_hookManager.fire(HookKind::ColorsChanged);
     }
     if (previousMode.has_value() && *previousMode != resolvedMode) {
+      m_desktopWidgetsController.requestUpdate();
       m_hookManager.fire(
           HookKind::ThemeModeChanged,
           {{"ANDROMEDA_THEME_MODE", resolvedMode},
@@ -1178,7 +1179,9 @@ void Application::initWallpaperDepth() {
   m_wallpaperDepthChanged = m_wallpaperDepth->changed().connect([this] {
     m_lockScreen.onDepthMasksChanged();
     m_lockscreenWidgetsController.onDepthMasksChanged();
+    m_desktopWidgetsController.onDepthMasksChanged();
   });
+  m_desktopWidgetsController.setDepthWallpapersChanged([this] { syncWallpaperDepth(); });
   m_lockscreenWidgetsController.setLockEditorDepthCallback([this](const std::string& path) {
     m_editorDepthWallpaper = path;
     syncWallpaperDepth();
@@ -1187,7 +1190,8 @@ void Application::initWallpaperDepth() {
   syncWallpaperDepth();
 }
 
-// The lock wallpapers of every output while the lock shows a glass clock over them sharp, and the editor's preview.
+// The lock wallpapers of every output while the lock shows a glass clock over them sharp, the editor's preview, and
+// the desktop wallpapers under a glass clock that stands behind the scene.
 void Application::syncWallpaperDepth() {
   if (m_wallpaperDepth == nullptr) {
     return;
@@ -1211,6 +1215,7 @@ void Application::syncWallpaperDepth() {
   if (!m_editorDepthWallpaper.empty()) {
     paths.push_back(m_editorDepthWallpaper);
   }
+  std::ranges::move(m_desktopWidgetsController.depthWallpapers(), std::back_inserter(paths));
   const bool wanted = !paths.empty();
   m_wallpaperDepth->setWallpapers(std::move(paths));
   m_wallpaperDepth->setWanted(wanted);
@@ -1284,6 +1289,7 @@ void Application::initWaylandCallbacks() {
   });
   m_compositorPlatform.setKeyboardLayoutChangeCallback([this] {
     m_bar.refresh();
+    m_desktopWidgetsController.requestUpdate();
     m_keyboardLayoutOsd.onLayoutChanged(m_compositorPlatform, m_configService.config());
     if (m_lockScreen.isActive()) {
       m_lockScreen.onKeyboardLayoutChanged();
@@ -1357,6 +1363,7 @@ void Application::initWaylandCallbacks() {
     syncAppIdleInhibit();
     m_osdOverlay.show(caffeineOsdContent(m_idleInhibitor.enabled()));
     m_bar.refresh();
+    m_desktopWidgetsController.requestUpdate();
     if (shouldRefreshControlCenter()) {
       m_panelManager.refresh();
     }
@@ -1366,6 +1373,7 @@ void Application::initWaylandCallbacks() {
       m_configService.setOverride({"idle", "keep_awake_on_lid"}, m_idleInhibitor.lidKeepAwake());
     }
     m_settingsWindow.onPowerChanged();
+    m_desktopWidgetsController.requestUpdate();
     if (shouldRefreshControlCenter()) {
       m_panelManager.refresh();
     }
@@ -1409,6 +1417,7 @@ void Application::initAuxServicesAndHooks() {
   });
   m_gammaService.setChangeCallback([this, shouldRefreshControlCenter] {
     m_bar.refresh();
+    m_desktopWidgetsController.requestUpdate();
     if (shouldRefreshControlCenter()) {
       m_panelManager.refresh();
     }
@@ -1460,6 +1469,7 @@ void Application::initAuxServicesAndHooks() {
   m_themeService.setChangeCallback([this] {
     requestAllSurfacesRedraw();
     m_bar.refresh();
+    m_desktopWidgetsController.requestUpdate();
     m_lockScreen.onThemeChanged();
     ContextMenuPopup::relayoutOpen();
     m_settingsWindow.onThemeChanged();
@@ -1554,6 +1564,7 @@ void Application::onSessionSleep(bool sleeping) {
   m_weatherService.requestRefresh();
   m_gammaService.reevaluateSchedule();
   m_notificationManager.onSystemResumed();
+  m_focusTimer.apply(focus_timer::Sync{});
   // Auto theme mode schedules with steady_clock timers, which do not advance while
   // suspended. Re-resolve so a day/night boundary crossed during sleep is applied.
   m_themeService.onAutoSchemeChanged();
@@ -1701,6 +1712,7 @@ void Application::initSystemBusServices() {
             .changed =
                 [this, shouldRefreshControlCenter](const PowerProfilesState& state, PowerProfilesChangeOrigin origin) {
                   m_bar.refresh();
+                  m_desktopWidgetsController.requestUpdate();
                   m_settingsWindow.onPowerChanged();
                   if (shouldRefreshControlCenter()) {
                     m_panelManager.refresh();
@@ -1731,6 +1743,7 @@ void Application::initSystemBusServices() {
                     bluetooth()->refreshBatteryFromUPower();
                   }
                   m_bar.refresh();
+                  m_desktopWidgetsController.requestUpdate();
                   m_settingsWindow.onExternalOptionsChanged();
                   if (shouldRefreshControlCenter()) {
                     m_panelManager.refresh();
@@ -1752,6 +1765,7 @@ void Application::initSystemBusServices() {
                     bluetooth()->refreshBatteryFromUPower();
                   }
                   m_bar.refresh();
+                  m_desktopWidgetsController.requestUpdate();
                   if (change.deviceCatalogChanged) {
                     m_settingsWindow.onExternalOptionsChanged();
                   }
@@ -1786,6 +1800,7 @@ void Application::initSystemBusServices() {
                   m_settingsWindow.onConnectivityChanged();
                   applyFocusTriggers();
                   m_bar.refresh();
+                  m_desktopWidgetsController.requestUpdate();
                   if (shouldRefreshControlCenter()) {
                     m_panelManager.refresh();
                   }
@@ -1795,6 +1810,7 @@ void Application::initSystemBusServices() {
     auto refreshBluetoothUi = [this, shouldRefreshControlCenter] {
       m_settingsWindow.onConnectivityChanged();
       m_bar.refresh();
+      m_desktopWidgetsController.requestUpdate();
       if (shouldRefreshControlCenter()) {
         m_panelManager.refresh();
       }
@@ -2514,10 +2530,14 @@ void Application::initSessionBusServices() {
       );
       m_globalShortcutsPortal = std::make_unique<GlobalShortcutsPortal>(*m_bus, m_wayland);
       m_screenRecorder = std::make_unique<ScreenRecorder>(*m_bus, m_notificationManager);
-      m_screenRecorder->setActiveCallback([this]() { syncLiveActivity(); });
+      m_screenRecorder->setActiveCallback([this]() {
+        syncLiveActivity();
+        m_desktopWidgetsController.requestUpdate();
+      });
       if (m_systemBus != nullptr) {
         m_hotspot = std::make_unique<NmHotspot>(*m_systemBus);
         m_hotspot->setChangeCallback([this, shouldRefreshControlCenter] {
+          m_desktopWidgetsController.requestUpdate();
           if (shouldRefreshControlCenter()) {
             m_panelManager.refresh();
           }
@@ -2532,6 +2552,7 @@ void Application::initSessionBusServices() {
       m_linkService->setChangeCallback([this, shouldRefreshControlCenter]() {
         m_bar.refresh();
         m_liveActivity.refresh();
+        m_desktopWidgetsController.requestUpdate();
         if (shouldRefreshControlCenter() || m_panelManager.isOpenPanel("phone")) {
           m_panelManager.refresh();
         }

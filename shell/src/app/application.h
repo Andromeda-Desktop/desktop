@@ -36,6 +36,7 @@
 #include "launcher/dmenu_ipc.h"
 #include "net/http_client.h"
 #include "calculator/calculator_service.h"
+#include "notification/focus_timer.h"
 #include "notification/focus_triggers.h"
 #include "notification/notification_manager.h"
 #include "pipewire/hdmi_audio_switch.h"
@@ -51,6 +52,7 @@
 #include "security/secret_store.h"
 #include "security/storage_key_provider.h"
 #include "shell/bar/bar.h"
+#include "shell/control_center/shortcut_services.h"
 #include "shell/desktop/desktop_icons.h"
 #include "shell/desktop/desktop_widget_services.h"
 #include "shell/desktop/desktop_widgets_controller.h"
@@ -376,6 +378,11 @@ private:
   TimeService m_timeService;
   LockKeysService m_lockKeysService;
   NotificationManager m_notificationManager;
+  // A run that ends hands Do Not Disturb to a hold that still wants it.
+  FocusTimer m_focusTimer{m_notificationManager, [this] { endAutomaticFocus(); }};
+  Signal<>::ScopedConnection m_focusTimerSaved;
+  // What the desktop's quick buttons act on: the Quick Settings services.
+  ShortcutServices m_desktopShortcuts;
   std::optional<std::uint32_t> m_configNotice; // the notice for the compositor's configuration problems
   std::string m_configNoticeText; // the problem list that notice shows
   CalendarService m_calendarService;

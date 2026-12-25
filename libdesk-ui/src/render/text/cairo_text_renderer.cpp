@@ -592,6 +592,25 @@ void setGrayscaleFontOptions(PangoContext* context) {
     return out;
   }
 
+  void strokeOutline(cairo_t* cr, double width) {
+    cairo_set_line_width(cr, width);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    cairo_stroke(cr);
+  }
+
+  // Copies the A8 `surface` into out.alpha (out.width x out.height) and destroys it.
+  void takeAlpha(cairo_surface_t* surface, TextAlphaRaster& out) {
+    cairo_surface_flush(surface);
+    const int stride = cairo_image_surface_get_stride(surface);
+    const unsigned char* data = cairo_image_surface_get_data(surface);
+    out.alpha.resize(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height));
+    for (int y = 0; y < out.height; ++y) {
+      std::memcpy(out.alpha.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(out.width),
+                  data + static_cast<std::ptrdiff_t>(y) * stride, static_cast<std::size_t>(out.width));
+    }
+    cairo_surface_destroy(surface);
+  }
+
 } // namespace
 
 ShapedText::ShapedText(PangoLayout* layout) { blocks.push_back(Block{layout, 0, 0}); }
@@ -1862,18 +1881,18 @@ void CairoTextRenderer::rasterizeLayout(
   const int blockLeftPx = logicalLayout.x / PANGO_SCALE;
 
   // Expand surface when ink extends beyond logical bounds (e.g. Nerd Font icons).
-  // A blurred raster also leaves room for the blur's reach on every side.
-  const int blurPad = blurReach(blurPx);
-  const int extraLeftPx = (std::max(0, logicalLayout.x - inkLayout.x) + PANGO_SCALE - 1) / PANGO_SCALE + blurPad;
+  // An outline and a blur also need their reach beyond the letters on every side.
+  const int pad = blurReach(blurPx) + static_cast<int>(std::ceil(std::max(0.0F, strokePx)));
+  const int extraLeftPx = (std::max(0, logicalLayout.x - inkLayout.x) + PANGO_SCALE - 1) / PANGO_SCALE + pad;
   const int extraRightPx =
       (std::max(0, (inkLayout.x + inkLayout.width) - (logicalLayout.x + logicalLayout.width)) + PANGO_SCALE - 1)
           / PANGO_SCALE
-      + blurPad;
-  const int extraTopPx = (std::max(0, logicalLayout.y - inkLayout.y) + PANGO_SCALE - 1) / PANGO_SCALE + blurPad;
+      + pad;
+  const int extraTopPx = (std::max(0, logicalLayout.y - inkLayout.y) + PANGO_SCALE - 1) / PANGO_SCALE + pad;
   const int extraBottomPx =
       (std::max(0, (inkLayout.y + inkLayout.height) - (logicalLayout.y + logicalLayout.height)) + PANGO_SCALE - 1)
           / PANGO_SCALE
-      + blurPad;
+      + pad;
   pxWidth += extraLeftPx + extraRightPx;
   pxHeight += extraTopPx + extraBottomPx;
   entry.inkOffsetX = static_cast<float>(extraLeftPx);
@@ -2061,6 +2080,8 @@ void CairoTextRenderer::rasterizeLayout(
         // Variable fonts overlap contours: stroke twice as wide, then clear the fill, so only the outer edge stays.
         pango_cairo_layout_line_path(cr, ls.line);
         cairo_set_line_width(cr, strokePx * 2.0F);
+        // Mitred joins would throw spikes off sharp corners.
+        cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
         cairo_stroke_preserve(cr);
         cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
         cairo_fill(cr);
@@ -2413,28 +2434,68 @@ CairoTextRenderer::rasterizeAlpha(float contentScale, std::string_view text, flo
   cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 1.0);
   if (strokePx > 0.0) {
     pango_cairo_layout_path(cr, layout);
-    cairo_set_line_width(cr, strokePx);
-    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
-    cairo_stroke(cr);
+    strokeOutline(cr, strokePx);
   } else {
     pango_cairo_show_layout(cr, layout);
   }
   cairo_destroy(cr);
-  cairo_surface_flush(surface);
-  const int stride = cairo_image_surface_get_stride(surface);
-  const unsigned char* data = cairo_image_surface_get_data(surface);
-  out.alpha.resize(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height));
-  for (int y = 0; y < out.height; ++y) {
-    std::memcpy(out.alpha.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(out.width),
-                data + static_cast<std::ptrdiff_t>(y) * stride, static_cast<std::size_t>(out.width));
-  }
-  cairo_surface_destroy(surface);
+  takeAlpha(surface, out);
   const int baselinePx = pango_layout_get_baseline(layout) / PANGO_SCALE;
   g_object_unref(layout);
   out.scale = contentScale;
   out.left = static_cast<float>(x0) / contentScale;
   out.top = static_cast<float>(y0 - baselinePx) / contentScale;
   return out;
+}
+
+std::function<TextAlphaRaster()>
+CairoTextRenderer::deferAlpha(float contentScale, std::string_view text, float fontSize, const TextFont& font) {
+  fontSize *= m_textScale;
+  if (text.empty() || fontSize <= 0.0F || contentScale <= 0.0F) {
+    return {};
+  }
+  maybeSyncFontConfig();
+  PangoLayout* layout =
+      buildLayout(contentScale, text, fontSize, font, 0.0F, 1, TextAlign::Start, TextEllipsize::End, false);
+  PangoRectangle ink;
+  PangoRectangle logical;
+  pango_layout_get_pixel_extents(layout, &ink, &logical);
+  const double strokePx = static_cast<double>(font.stroke * fontSize * contentScale);
+  const int pad = 1 + static_cast<int>(std::ceil(strokePx));
+  const int x0 = ink.x - pad;
+  const int y0 = ink.y - pad;
+  const int width = std::max(1, ink.width + pad * 2);
+  const int height = std::max(1, ink.height + pad * 2);
+  // The path is plain points: nothing of the font or the layout goes to the job's thread.
+  cairo_surface_t* scratch = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
+  cairo_t* cr = cairo_create(scratch);
+  pango_cairo_layout_path(cr, layout);
+  const std::shared_ptr<cairo_path_t> path(cairo_copy_path(cr), &cairo_path_destroy);
+  cairo_destroy(cr);
+  cairo_surface_destroy(scratch);
+  const int baselinePx = pango_layout_get_baseline(layout) / PANGO_SCALE;
+  g_object_unref(layout);
+  return [path, contentScale, strokePx, x0, y0, width, height, baselinePx] {
+    TextAlphaRaster out;
+    out.width = width;
+    out.height = height;
+    cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_A8, width, height);
+    cairo_t* target = cairo_create(surface);
+    cairo_translate(target, -x0, -y0);
+    cairo_set_source_rgba(target, 1.0, 1.0, 1.0, 1.0);
+    cairo_append_path(target, path.get());
+    if (strokePx > 0.0) {
+      strokeOutline(target, strokePx);
+    } else {
+      cairo_fill(target);
+    }
+    cairo_destroy(target);
+    takeAlpha(surface, out);
+    out.scale = contentScale;
+    out.left = static_cast<float>(x0) / contentScale;
+    out.top = static_cast<float>(y0 - baselinePx) / contentScale;
+    return out;
+  };
 }
 
 CairoTextRenderer::CacheEntry* CairoTextRenderer::lookupOrRasterize(

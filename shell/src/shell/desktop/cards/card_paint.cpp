@@ -2,6 +2,7 @@
 
 #include "render/core/box_blur.h"
 #include "render/core/image_file_loader.h"
+#include "shell/desktop/cards/focus_card_model.h"
 #include "ui/contrast.h"
 #include "ui/style.h"
 
@@ -1203,6 +1204,109 @@ namespace desktop_cards {
         ),
         view, view
     );
+    return toRaster(canvas);
+  }
+
+  Raster paintFocusGlow(int tick) {
+    Canvas canvas({0, 0, kFocusCentre * 2.0F, kFocusCentre * 2.0F}, 0.5F);
+    cairo_t* cr = *canvas;
+    const float angle = static_cast<float>(tick) * 2.0F * kPi / kFocusTicks;
+    const float x = kFocusCentre + std::sin(angle) * kFocusGlowRing;
+    const float y = kFocusCentre - std::cos(angle) * kFocusGlowRing;
+    const Pattern glow(cairo_pattern_create_radial(x, y, 0.0, x, y, kFocusGlowRadius));
+    addStops(
+        glow.get(),
+        std::array{
+            Stop{0.0F, rgb(0xffb84d), focusGlowAlpha(0.0F)},
+            Stop{0.35F, rgb(0xff963c), focusGlowAlpha(0.35F * kFocusGlowRadius)},
+            Stop{1.0F, rgb(0xff8c32), 0.0F},
+        }
+    );
+    cairo_set_source(cr, glow.get());
+    cairo_paint(cr);
+    return toRaster(canvas);
+  }
+
+  Raster paintDayTimeline(const std::vector<TimelineBar>& bars, int hours, float pixelsPerUnit) {
+    const CardUnits units = cardUnits(WidgetSize::Medium);
+    Canvas canvas(
+        {kGroundInset, kGroundInset, units.width - 2 * kGroundInset, units.height - 2 * kGroundInset}, pixelsPerUnit
+    );
+    cairo_t* cr = *canvas;
+    // Forty-eight ticks for any span, a long one on each hour.
+    constexpr int kTicks = 48;
+    const int perHour = std::max(1, kTicks / std::max(1, hours));
+    const Rgb white = rgb(0xffffff);
+    cairo_set_line_width(cr, 1.0);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    for (int i = 0; i <= kTicks; ++i) {
+      const bool major = i % perHour == 0;
+      const float x = kTimelineX + static_cast<float>(i) * kTimelineWidth / kTicks;
+      source(cr, white, major ? 0.7F : 0.34F);
+      cairo_move_to(cr, x, kTimelineY + (major ? 20.0F : 26.0F));
+      cairo_line_to(cr, x, kTimelineY + 32.0F);
+      cairo_stroke(cr);
+    }
+    for (const TimelineBar& bar : bars) {
+      const float width = std::max(4.0F, (bar.to - bar.from) * kTimelineWidth);
+      roundedRect(cr, {kTimelineX + bar.from * kTimelineWidth, kTimelineY + 4.0F, width, 8.0F}, 2.0F);
+      source(cr, {bar.color.r, bar.color.g, bar.color.b});
+      cairo_fill(cr);
+    }
+    return toRaster(canvas);
+  }
+
+  Raster paintBatteryCurve(const BatteryCurve& curve, float height, float pixelsPerUnit) {
+    const CardUnits units = cardUnits(WidgetSize::Large);
+    Canvas canvas(
+        {kGroundInset, kGroundInset, units.width - 2 * kGroundInset, units.height - 2 * kGroundInset}, pixelsPerUnit
+    );
+    cairo_t* cr = *canvas;
+    const Rgb white = rgb(0xffffff);
+    const float base = kChargeY + height;
+    const auto x = [](float place) { return kChargeX + place * kChargeWidth; };
+    const auto y = [height](float level) { return kChargeY + (1.0F - level) * height; };
+
+    source(cr, white, 0.25F);
+    cairo_rectangle(cr, kChargeX, base, kChargeWidth, 1.0);
+    cairo_fill(cr);
+
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    if (curve.past.size() >= 2) {
+      const auto line = [&] {
+        cairo_move_to(cr, x(curve.past.front().first), y(curve.past.front().second));
+        for (const auto& [place, level] : curve.past) {
+          cairo_line_to(cr, x(place), y(level));
+        }
+      };
+      line();
+      cairo_line_to(cr, x(curve.past.back().first), base);
+      cairo_line_to(cr, x(curve.past.front().first), base);
+      cairo_close_path(cr);
+      const std::array<Stop, 2> fill{{{0.0F, white, 0.30F}, {1.0F, white, 0.0F}}};
+      const Pattern gradient(cairo_pattern_create_linear(0, kChargeY, 0, base));
+      addStops(gradient.get(), fill);
+      cairo_set_source(cr, gradient.get());
+      cairo_fill(cr);
+      line();
+      source(cr, white);
+      cairo_set_line_width(cr, 1.75);
+      cairo_stroke(cr);
+    }
+    if (curve.ahead.has_value()) {
+      const std::array<double, 2> dashes{1.0, 5.0};
+      cairo_set_dash(cr, dashes.data(), static_cast<int>(dashes.size()), 0.0);
+      cairo_move_to(cr, x(kBatteryNowAt), y(curve.level));
+      cairo_line_to(cr, x(curve.ahead->first), y(curve.ahead->second));
+      source(cr, white, 0.6F);
+      cairo_set_line_width(cr, 1.5);
+      cairo_stroke(cr);
+      cairo_set_dash(cr, nullptr, 0, 0.0);
+    }
+    cairo_arc(cr, x(kBatteryNowAt), y(curve.level), 4.0, 0.0, 2.0 * std::numbers::pi);
+    source(cr, rgb(0xffb84d));
+    cairo_fill(cr);
     return toRaster(canvas);
   }
 

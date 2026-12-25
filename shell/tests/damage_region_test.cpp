@@ -2,6 +2,7 @@
 // frame it missed.
 
 #include "render/core/damage_region.h"
+#include "render/scene/glyph_node.h"
 #include "render/scene/text_node.h"
 #include "tests/test_check.h"
 
@@ -99,5 +100,15 @@ int main() {
   text.clearDirty();
   text.setText("2");
   TEST_CHECK(text.selfPaintDirty());
+
+  // The same for a symbol swapped for another one of its size (a bell for a moon).
+  GlyphNode glyph;
+  glyph.setCodepoint(U'a');
+  glyph.clearDirty();
+  glyph.setCodepoint(U'b');
+  TEST_CHECK(glyph.selfPaintDirty());
+  glyph.clearDirty();
+  glyph.setFontSize(glyph.fontSize() + 1.0F);
+  TEST_CHECK(glyph.selfPaintDirty());
   return 0;
 }

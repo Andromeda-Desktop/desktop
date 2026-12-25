@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -150,6 +151,13 @@ public:
   // Coverage of `text` as drawn with the same layout as draw(); empty when the renderer has no text path.
   [[nodiscard]] virtual TextAlphaRaster
   rasterizeTextAlpha(std::string_view /*text*/, float /*fontSize*/, const TextFont& /*font*/) {
+    return {};
+  }
+
+  // rasterizeTextAlpha with the text shaped here and its outlines filled by the returned job, on any thread; no job
+  // when the renderer has no text path.
+  [[nodiscard]] virtual std::function<TextAlphaRaster()>
+  deferTextAlpha(std::string_view /*text*/, float /*fontSize*/, const TextFont& /*font*/) {
     return {};
   }
 

@@ -7,14 +7,19 @@
 #include "core/log.h"
 #include "design_tokens.h"
 #include "ipc/ipc_service.h"
+#include "render/render_target.h"
+#include "shell/desktop/clock_model.h"
 #include "shell/desktop/desktop_widget_layout.h"
 #include "shell/desktop/desktop_widgets_host.h"
 #include "shell/desktop/editor/desktop_widgets_editor.h"
+#include "shell/desktop/glass_clock_widget.h"
 #include "shell/desktop/widget_editor_adapter.h"
 #include "shell/lockscreen/lockscreen_widgets_controller.h"
+#include "time/time_format.h"
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
+#include <cmath>
 #include <unordered_map>
 #include <utility>
 
@@ -88,11 +93,18 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
   m_platform = services.widgets.runtime.platform;
   m_host = std::make_unique<DesktopWidgetsHost>();
   m_host->initialize(services.widgets);
+  m_host->setWidgetSettingWriter([this](const std::string& id, const std::string& key, WidgetSettingValue value) {
+    writeWidgetSetting(id, key, std::move(value));
+  });
   m_editor = std::make_unique<DesktopWidgetsEditor>(DesktopWidgetsEditorProfile::desktop());
   m_editor->initialize(services.widgets);
   m_editor->setExitRequestedCallback([this] { exitEdit(); });
   m_editor->setSettleCallback([this](std::vector<DesktopWidgetState>& widgets) { applyEdits(widgets); });
   m_uiScale = uiScale();
+  m_layout.setFootprint([this](
+                            GridWidgetState& widget, const desktop_widgets::LayoutScreen& screen,
+                            const desktop_widgets::WidgetBox& box
+                        ) { return clockSpan(widget, screen, box); });
   loadFromConfig();
   m_initialized = true;
   if (m_config != nullptr) {
@@ -437,6 +449,36 @@ std::optional<LayerPopupParentContext> DesktopWidgetsController::fallbackPopupPa
   return m_editor->fallbackPopupParentContext();
 }
 
+void DesktopWidgetsController::writeWidgetSetting(
+    const std::string& id, const std::string& key, WidgetSettingValue value
+) {
+  if (m_layout.readOnly()) {
+    return;
+  }
+  const auto& widgets = m_layout.widgets();
+  const auto it = std::ranges::find(widgets, id, &GridWidgetState::id);
+  if (it == widgets.end()) {
+    return;
+  }
+  auto settings = it->settings;
+  settings.insert_or_assign(key, std::move(value));
+  if (m_layout.update(id, it->type, it->enabled, std::move(settings))) {
+    saveLayout(true, m_requested.grid);
+    if (m_host != nullptr && !isEditing()) {
+      m_host->rebuild(m_layout.shown());
+    }
+  }
+}
+
+bool DesktopWidgetsController::dropFilesAt(
+    wl_output* output, float x, float y, const std::vector<std::filesystem::path>& paths
+) {
+  if (isEditing() || m_host == nullptr) {
+    return false;
+  }
+  return m_host->dropFilesAt(output, x, y, paths);
+}
+
 bool DesktopWidgetsController::onPointerEvent(const PointerEvent& event) {
   if (isEditing() && m_editor != nullptr) {
     return m_editor->onPointerEvent(event);
@@ -496,6 +538,42 @@ void DesktopWidgetsController::saveLayout(bool userEdit, const DesktopWidgetsGri
   m_requested = next;
   // A refused save is reported by the config service; the layout stays in memory.
   (void)m_config->setDesktopWidgetsState(next);
+}
+
+std::vector<std::string> DesktopWidgetsController::depthWallpapers() const {
+  return m_host != nullptr ? m_host->depthWallpapers() : std::vector<std::string>{};
+}
+
+void DesktopWidgetsController::setDepthWallpapersChanged(std::function<void()> callback) {
+  if (m_host != nullptr) {
+    m_host->setDepthWallpapersChanged(std::move(callback));
+  }
+}
+
+void DesktopWidgetsController::onDepthMasksChanged() {
+  if (m_host != nullptr) {
+    m_host->onDepthMasksChanged();
+  }
+}
+
+std::optional<desktop_widgets::GridSpan> DesktopWidgetsController::clockSpan(
+    GridWidgetState& widget, const desktop_widgets::LayoutScreen& screen, const desktop_widgets::WidgetBox& box
+) const {
+  if (widget.type != "clock" || !desktop_clock::drawsClock(widget.settings) || m_renderContext == nullptr) {
+    return std::nullopt;
+  }
+  if (!widget.settings.contains("size")) {
+    widget.settings.insert_or_assign(
+        "size", static_cast<double>(std::round(desktop_clock::sizeFromBox(box.width, box.height, screen.grid.scale)))
+    );
+  }
+  const WaylandOutput* output =
+      m_wayland != nullptr ? desktop_widgets::findOutputByKey(*m_wayland, screen.key) : nullptr;
+  ScaledRenderer renderer(*m_renderContext, output != nullptr ? output->configuredScale() : 1.0F);
+  return clockFootprint(
+      renderer, desktop_clock::settingsFrom(widget.settings),
+      m_config == nullptr || formatIs24Hour(m_config->config().shell.timeFormat), screen.grid
+  );
 }
 
 float DesktopWidgetsController::uiScale() const {

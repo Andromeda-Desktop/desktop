@@ -201,8 +201,11 @@ void Application::initIpc() {
     );
     return "ok\n";
   });
-  m_ipcService.bind(noctalia::cli::msg::airplaneToggle, [](const std::string&) -> std::string {
+  m_ipcService.bind(noctalia::cli::msg::airplaneToggle, [this](const std::string&) -> std::string {
     const RfkillSwitchResult result = setAllRadiosSoftBlocked(!areAllRadiosSoftBlocked());
+    if (result.success) {
+      m_desktopWidgetsController.requestUpdate();
+    }
     return result.success ? "ok\n" : "error: " + result.detail + "\n";
   });
   m_ipcService.bind(noctalia::cli::msg::globalShortcuts, [this](const std::string&) -> std::string {

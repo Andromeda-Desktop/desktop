@@ -285,6 +285,9 @@ Application::Application()
       });
     }
   }
+  m_focusTimerSaved = m_focusTimer.changed().connect([this] {
+    (void)m_configService.setStateString("focus", "timer", focus_timer::store(m_focusTimer.state()));
+  });
   m_notificationManager.restoreMutes(m_configService.stateString("notifications", "muted").value_or(""));
   m_notificationManager.setMutesChangedCallback([this] {
     (void)m_configService.setStateString("notifications", "muted", m_notificationManager.storeMutes());
@@ -321,6 +324,7 @@ Application::Application()
       m_andromedaShellService->notificationStateChanged();
     }
     scheduleNotificationShellRefresh();
+    m_desktopWidgetsController.requestUpdate();
   });
 }
 

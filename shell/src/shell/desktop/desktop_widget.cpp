@@ -172,6 +172,20 @@ void DesktopWidget::setBackgroundStyle(const ColorSpec& color, float radius, flo
   m_bgPadding = padding;
 }
 
+DesktopWidget::BackgroundRect DesktopWidget::backgroundRect() const noexcept {
+  if (m_bgBox == nullptr) {
+    return {0.0F, 0.0F, intrinsicWidth(), intrinsicHeight()};
+  }
+  return {m_bgBox->x(), m_bgBox->y(), m_bgBox->width(), m_bgBox->height()};
+}
+
+std::optional<Color> DesktopWidget::paintedBackground() const noexcept {
+  if (m_glassDrawn) {
+    return std::nullopt;
+  }
+  return m_bgEnabled ? resolveColorSpec(m_bgColor) : Color{0.0F, 0.0F, 0.0F, 0.0F};
+}
+
 void DesktopWidget::setGlassDrawn(bool drawn) {
   if (drawn == m_glassDrawn) {
     return;

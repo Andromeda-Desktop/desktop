@@ -106,8 +106,8 @@ struct UPowerChargeLimitState {
 // Level-aware battery icon (battery-0..4 / charging / plugged), shared by the bar widget and Power tab.
 [[nodiscard]] const char* batteryGlyphName(double percentage, BatteryState state);
 
-// Icon for a non-laptop battery device (peripherals) keyed on its UPower device type.
-[[nodiscard]] const char* batteryDeviceGlyphName(UPowerDeviceType type);
+// Icon for a non-laptop battery device (peripherals) keyed on its UPower device type; `name` tells earbuds apart.
+[[nodiscard]] const char* batteryDeviceGlyphName(UPowerDeviceType type, std::string_view name = {});
 
 struct UPowerState {
   double percentage = 0.0;

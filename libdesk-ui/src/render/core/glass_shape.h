@@ -29,8 +29,8 @@ struct GlassShape {
   float thickness = 0.0F;
 };
 
-// Clear surface px a coverage needs around its shape: the glass draws a line just outside the outline.
-inline constexpr int kGlassShapeMargin = 2;
+// Clear surface px a coverage needs around its shape: the glass casts a soft shadow outside the outline.
+inline constexpr int kGlassShapeMargin = 12;
 
 // Empty for a coverage that is empty or clear. Needs no renderer, so a worker can run it.
 [[nodiscard]] GlassShape glassShape(const GlassCoverage& coverage);

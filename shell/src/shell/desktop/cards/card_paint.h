@@ -1,5 +1,7 @@
 #pragma once
 
+#include "render/core/color.h"
+#include "shell/desktop/cards/battery_card_model.h"
 #include "shell/desktop/cards/weather_card_model.h"
 #include "shell/desktop/widget_grid.h"
 
@@ -77,5 +79,32 @@ namespace desktop_cards {
 
   // A media control symbol of the mockup, `units` square: white fading downwards, or dark on the white button.
   [[nodiscard]] Raster paintMediaGlyph(MediaGlyph glyph, float units, float pixelsPerUnit, bool onWhite);
+
+  // Where the day's timeline lies on a medium card: its hours from left to right, and its marks.
+  inline constexpr float kTimelineX = 28.0F;
+  inline constexpr float kTimelineWidth = 280.0F;
+  inline constexpr float kTimelineY = 88.0F;
+  inline constexpr float kTimelineHeight = 36.0F;
+
+  struct TimelineBar {
+    float from = 0.0F;
+    float to = 0.0F;
+    Color color;
+  };
+
+  // The ground of a medium "Your day" card: the ruler over `hours` hours and the events on it.
+  [[nodiscard]] Raster paintDayTimeline(const std::vector<TimelineBar>& bars, int hours, float pixelsPerUnit);
+
+  // Where the day curve lies on a large battery card, `height` units down from its top.
+  inline constexpr float kChargeX = 20.0F;
+  inline constexpr float kChargeY = 92.0F;
+  inline constexpr float kChargeWidth = 296.0F;
+  inline constexpr float kChargeHeight = 72.0F;
+
+  // The ground of a large battery card: the level over the past, where it leads, and now.
+  [[nodiscard]] Raster paintBatteryCurve(const BatteryCurve& curve, float height, float pixelsPerUnit);
+
+  // The Focus card's amber glow around its tick `tick` of 60, the whole card square at half a pixel per unit.
+  [[nodiscard]] Raster paintFocusGlow(int tick);
 
 } // namespace desktop_cards

@@ -12,6 +12,8 @@ class HttpClient;
 class LocationService;
 class CalendarService;
 class CompositorPlatform;
+class DirectoryWatcher;
+class FocusTimer;
 class MprisService;
 class SystemMonitorService;
 class PipeWireService;
@@ -29,7 +31,7 @@ public:
   // The desktop's card for a type the new set draws; null for every other type, which create() makes.
   [[nodiscard]] std::unique_ptr<DesktopWidget> createCard(
       const std::string& type, const std::unordered_map<std::string, WidgetSettingValue>& settings, float contentScale,
-      desktop_widgets::WidgetSize size
+      desktop_widgets::GridSpan size
   ) const;
 
 private:
@@ -42,5 +44,10 @@ private:
   MprisService* m_mpris = nullptr;
   HttpClient* m_httpClient = nullptr;
   SystemMonitorService* m_sysmon = nullptr;
+  UPowerService* m_upower = nullptr;
+  const LinkPhoneState* m_link = nullptr;
+  FocusTimer* m_focusTimer = nullptr;
+  const ShortcutServices* m_shortcuts = nullptr;
+  DirectoryWatcher* m_dirWatcher = nullptr;
   DesktopWidgetScriptDeps m_scriptDeps;
 };

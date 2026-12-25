@@ -9,6 +9,7 @@
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "render/text/glyph_registry.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/glyph.h"
@@ -18,8 +19,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <linux/input-event-codes.h>
 #include <utility>
+#include <wayland-client-protocol.h>
 
 namespace desktop_cards {
 
@@ -29,6 +32,8 @@ namespace desktop_cards {
 
     // The tint of the desktop widgets' glass.
     constexpr float kTint = 0.8F;
+    // The black over the glass while the picture behind it is unknown: it holds 4.5:1 over white.
+    constexpr float kUnknownDim = 0.48F;
     constexpr float kButtonFill = 0.18F;
     // What a control's fill gains under the pointer.
     constexpr float kHoverFill = 0.10F;
@@ -65,6 +70,12 @@ namespace desktop_cards {
         return {17.0F, 20.0F, FontWeight::Medium, -0.2F / 17.0F, false};
       case CardText::TrackLarge:
         return fromToken(Tokens::typeTitle2, FontWeight::SemiBold);
+      case CardText::Lead:
+        return {20.0F, 24.0F, FontWeight::Medium, -0.3F / 20.0F, false};
+      case CardText::Timer:
+        return {32.0F, 36.0F, FontWeight::Light, -1.0F / 32.0F, true};
+      case CardText::TimerHours:
+        return {24.0F, 28.0F, FontWeight::Light, -0.5F / 24.0F, true};
       }
       return fromToken(Tokens::typeBody, FontWeight::Medium);
     }
@@ -130,10 +141,15 @@ namespace desktop_cards {
     );
   }
 
-  void WidgetCard::Button::setOnClick(std::function<void()> onClick) {
-    m_area->setOnClick([onClick](const InputArea::PointerData& data) {
+  void WidgetCard::Button::setOnClick(std::function<void()> onClick, std::function<void()> onSecondary) {
+    m_area->setAcceptedButtons(
+        onSecondary ? InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}) : InputArea::buttonMask(BTN_LEFT)
+    );
+    m_area->setOnClick([onClick, onSecondary = std::move(onSecondary)](const InputArea::PointerData& data) {
       if (data.button == BTN_LEFT && onClick) {
         onClick();
+      } else if (data.button == BTN_RIGHT && onSecondary) {
+        onSecondary();
       }
     });
     m_area->setOnKeyDown([onClick = std::move(onClick)](const InputArea::KeyData& key) {
@@ -151,16 +167,102 @@ namespace desktop_cards {
 
   float WidgetCard::radiusScale() const noexcept { return m_radiusScale; }
 
+  float WidgetCard::cornerRadius() const { return Style::scaledRadius(Tokens::radiusR24, m_unit); }
+
+  float WidgetCard::groundRadius() const { return std::max(0.0F, cornerRadius() - groundInset()); }
+
+  void WidgetCard::setGlassEnabled(bool enabled) {
+    if (m_bgEnabled == enabled) {
+      return;
+    }
+    m_bgEnabled = enabled;
+    if (m_bgBox != nullptr) {
+      m_bgBox->setVisible(enabled);
+      if (!enabled) {
+        m_bgBox->setFill(clearColorSpec());
+      }
+    }
+  }
+
   void WidgetCard::create() {
     auto root = ui::node({});
     m_content = root.get();
     m_ground = root->addChild(ui::node({}));
     m_body = root->addChild(ui::node({}));
     setRoot(std::move(root));
+    // Before any painted ground, so it stays under it.
+    m_dim = static_cast<Box*>(m_ground->addChild(ui::box({})));
+    m_dim->setHitTestVisible(false);
+    m_dim->setVisible(false);
+    m_glassChanged = Style::glassChanged().connect([this] { requestLayout(); });
     m_cardButton = makeButton(*m_body, {});
     // The card itself shows no hover, and its ring stays inside the surface.
     m_cardButton->m_hoverShown = false;
     build(*m_body);
+  }
+
+  void WidgetCard::setGlassInks(std::vector<CardInk> inks) { m_glassInks = std::move(inks); }
+
+  float WidgetCard::glassInk(float preferred) const {
+    if (!m_backdrop.has_value()) {
+      return std::max(preferred, kInkDimmed);
+    }
+    return cardInkAlpha(preferred, *m_backdrop, cardDim(*m_backdrop, m_glassInks));
+  }
+
+  void WidgetCard::setBackdrop(
+      Renderer& renderer, const LumaGrid& screen, float sw, float sh, const desktop_widgets::WidgetBox& box
+  ) {
+    CardGround ground;
+    if (const std::optional<Color> own = paintedBackground(); own.has_value()) {
+      ground.fill = *own;
+    } else {
+      ground.glass = glass::recipe(glass::Role::Module, Style::glassRoleSettings()).white;
+    }
+    const std::optional<Color> backdrop =
+        cardBackdrop(screen, {box.x, box.y, box.width, box.height}, sw, sh, ground);
+    if (m_placed && backdrop == m_backdrop) {
+      return;
+    }
+    m_backdrop = backdrop;
+    if (!m_shown) {
+      return;
+    }
+    UiPhaseScope layoutPhase(UiPhase::Layout);
+    refresh(renderer);
+    m_placed = true;
+  }
+
+  void WidgetCard::applyDim() {
+    const bool notice = m_notice != nullptr && m_notice->node->visible();
+    const std::vector<CardInk>& inks = notice ? m_noticeInks : m_glassInks;
+    float dim = 0.0F;
+    if (!inks.empty()) {
+      dim = m_backdrop.has_value() ? cardDim(*m_backdrop, inks) : kUnknownDim;
+    }
+    if (dim == m_dimTarget) {
+      return;
+    }
+    m_dimTarget = dim;
+    if (m_dimFade != 0 && m_animations != nullptr) {
+      m_animations->cancel(m_dimFade);
+      m_dimFade = 0;
+    }
+    if (!m_placed || !m_shown || m_animations == nullptr) {
+      setDim(dim);
+      return;
+    }
+    m_dimFade = m_animations->animateSpring(
+        m_dimShown, dim, Style::spring(Tokens::springFade),
+        [this](float value) { setDim(std::clamp(value, 0.0F, 1.0F)); }, [this] { m_dimFade = 0; }, this
+    );
+    requestRedraw();
+  }
+
+  void WidgetCard::setDim(float alpha) {
+    m_dimShown = alpha;
+    m_dim->setVisible(alpha > 0.0F);
+    m_dim->setFill(Color{0.0F, 0.0F, 0.0F, alpha});
   }
 
   std::unique_ptr<WidgetCard::Button> WidgetCard::makeButton(Node& parent, std::function<void()> onClick) {
@@ -187,9 +289,26 @@ namespace desktop_cards {
     return button;
   }
 
-  void WidgetCard::setCardAction(std::string name, std::function<void()> onClick) {
-    m_cardButton->setOnClick(std::move(onClick));
+  void WidgetCard::setCardAction(
+      std::string name, std::function<void()> onClick, std::function<void()> onSecondary,
+      std::function<void(float)> onScroll
+  ) {
+    m_cardButton->setOnClick(std::move(onClick), std::move(onSecondary));
     m_cardButton->setName(std::move(name));
+    if (!onScroll) {
+      m_cardButton->m_area->setOnAxisHandler({});
+      return;
+    }
+    m_cardButton->m_area->setOnAxisHandler([onScroll = std::move(onScroll)](const InputArea::PointerData& data) {
+      if (data.axis != WL_POINTER_AXIS_VERTICAL_SCROLL) {
+        return false;
+      }
+      // One press per turn of the wheel, however many detents it runs through.
+      if (data.scrollSteps() != 0.0F && data.scrollStepStartsGesture()) {
+        onScroll(data.scrollSteps());
+      }
+      return true;
+    });
   }
 
   Label* WidgetCard::addText(Node& parent) {
@@ -243,6 +362,12 @@ namespace desktop_cards {
     }
   }
 
+  void WidgetCard::setOutlineGlyph(Glyph& glyph, std::string_view name) {
+    // A name we draw solid has its outline beside it; the others are outlines as they are.
+    const std::string outline = std::format("andromeda-outline-{}", name);
+    glyph.setGlyph(GlyphRegistry::contains(outline) ? std::string_view(outline) : name);
+  }
+
   void WidgetCard::showNotice(Renderer& renderer, const CardNotice& notice, std::function<void()> onClick) {
     if (notice.title.empty()) {
       if (m_notice != nullptr) {
@@ -270,13 +395,20 @@ namespace desktop_cards {
     view.node->setVisible(true);
 
     const bool small = m_size == WidgetSize::Small;
+    m_noticeInks = {{.ink = white(kInk)}};
+    if (!small && !notice.line.empty()) {
+      m_noticeInks.push_back({.ink = white(kInkSecondary)});
+    }
+    if (!notice.button.empty()) {
+      m_noticeInks.push_back({.ink = white(kInk), .fill = white(kButtonFill)});
+    }
     const CardUnits units = cardUnits(m_size);
     // The large card holds the medium notice in its middle.
     const float top = m_size == WidgetSize::Large ? (units.height - 160.0F) * 0.5F : 0.0F;
     const float left = small ? 16.0F : 20.0F;
     const float width = units.width - 2.0F * left;
 
-    view.symbol->setGlyph(notice.symbol);
+    setOutlineGlyph(*view.symbol, notice.symbol);
     view.symbol->setGlyphSize(px(24.0F));
     view.symbol->setColor(white(0.9F));
     view.symbol->measure(renderer);
@@ -290,13 +422,19 @@ namespace desktop_cards {
     } else {
       text(*view.title, renderer, CardText::Title, notice.title, left, top + 56.0F, width);
       text(*view.line, renderer, CardText::Footnote, notice.line, left, top + 78.0F, width, kInkSecondary);
+      // A long reason runs on to a second line, above the button.
+      view.line->setMaxLines(2);
+      view.line->measure(renderer);
     }
 
     view.button->setVisible(!notice.button.empty());
     if (notice.button.empty()) {
       return;
     }
-    text(*view.buttonText, renderer, CardText::Button, notice.button, 0.0F, 8.0F, width - 24.0F);
+    text(
+        *view.buttonText, renderer, CardText::Button, notice.button, 0.0F, 8.0F,
+        small ? width - 8.0F : width - 24.0F
+    );
     const float wanted = small ? width : std::min(width, std::max(104.0F, view.buttonText->width() / m_unit + 40.0F));
     view.button->place(m_unit, left, top + 112.0F, wanted, 32.0F, 16.0F);
     view.button->setFill(kButtonFill);
@@ -343,6 +481,8 @@ namespace desktop_cards {
           // The scale changed while it was painted: this one shows until the sharp one is there.
           if (std::abs(pixelsPerUnit - m_pixelsPerUnit) > 0.001F) {
             paintGround();
+          } else {
+            groundReady(m_raster == nullptr || m_raster->empty());
           }
           requestLayout();
         }
@@ -354,11 +494,12 @@ namespace desktop_cards {
       return;
     }
     const CardUnits units = cardUnits(m_size);
-    const float inset = px(kGroundInset);
+    const float inset = px(groundInset());
+    const float radius = groundRadius();
     const auto size = [&](Image& image) {
       image.setPosition(inset, inset);
       image.setSize(px(units.width) - inset * 2.0F, px(units.height) - inset * 2.0F);
-      image.setRadius(std::max(0.0F, Style::scaledRadius(Tokens::radiusR24, m_unit) - inset));
+      image.setRadius(radius);
     };
     // A ground that arrives while one is fading in waits for it, so a whole ground always lies on the glass.
     if (m_rasterShown || m_fade != 0) {
@@ -445,6 +586,13 @@ namespace desktop_cards {
     m_shown = shown;
     if (!shown) {
       m_timer.stop();
+      // Shown again, the card stands on the picture of then at once.
+      m_placed = false;
+      if (m_dimFade != 0 && m_animations != nullptr) {
+        m_animations->cancel(m_dimFade);
+        m_dimFade = 0;
+        setDim(m_dimTarget);
+      }
       // Freed while nobody sees it; the pixels of a finished painting stay for the next showing.
       if (m_renderer != nullptr) {
         dropGround(*m_renderer);
@@ -453,8 +601,10 @@ namespace desktop_cards {
         ++m_request;
         m_painting = false;
       }
+      onShownChanged(false);
       return;
     }
+    onShownChanged(true);
     requestLayout();
   }
 
@@ -467,10 +617,14 @@ namespace desktop_cards {
   void WidgetCard::measureUnit(Renderer& renderer) {
     const CardUnits units = cardUnits(m_size);
     m_unit = m_boxWidth > 0.0F ? m_boxWidth / units.width : m_baseScale;
+    // A square design stays inside a box that is not.
+    if (units.width == units.height && m_boxHeight > 0.0F) {
+      m_unit = std::min(m_unit, m_boxHeight / units.height);
+    }
     m_radiusScale = Style::scaledRadius(1.0F);
     m_textFit = std::min(1.0F, 1.15F / std::max(renderer.textScale(), 0.01F));
     // The glass under the card takes the same corner.
-    m_bgRadius = Style::scaledRadius(Tokens::radiusR24) * m_unit / std::max(m_baseScale, 0.01F);
+    m_bgRadius = cornerRadius() / std::max(m_baseScale, 0.01F);
     const float pixelsPerUnit = m_unit * renderer.renderScale();
     if (std::abs(pixelsPerUnit - m_pixelsPerUnit) > 0.001F) {
       m_pixelsPerUnit = pixelsPerUnit;
@@ -485,6 +639,7 @@ namespace desktop_cards {
     // The ground goes up first: what present() lays out may follow it.
     showRaster(renderer);
     present(renderer);
+    applyDim();
     if (m_painter && m_raster == nullptr) {
       paintGround();
     }
@@ -506,6 +661,11 @@ namespace desktop_cards {
     m_inLayout = true;
     doLayout(renderer);
     applyBackground();
+    // The glass is the card's own shape, also where the box is wider or taller than that.
+    if (m_bgBox != nullptr) {
+      m_bgBox->setPosition(m_content->x(), m_content->y());
+      m_bgBox->setSize(m_content->width(), m_content->height());
+    }
     m_inLayout = false;
   }
 
@@ -521,12 +681,25 @@ namespace desktop_cards {
     // The card's own focus ring sits inside the surface, which ends at the card's edge.
     m_cardButton->m_ringInset = px(Tokens::spaceP4);
     m_cardButton->place(m_unit, 0.0F, 0.0F, units.width, units.height, Tokens::radiusR24);
+    // Its ring takes the card's own corner.
+    m_cardButton->m_radius = cornerRadius();
+    m_cardButton->m_fill->setRadius(m_cardButton->m_radius);
+    m_cardButton->syncRing();
+    // Inside the edge light, as a painted ground is.
+    const float inset = px(kGroundInset);
+    m_dim->setPosition(inset, inset);
+    m_dim->setSize(width - inset * 2.0F, height - inset * 2.0F);
+    m_dim->setRadius(std::max(0.0F, cornerRadius() - inset));
     (void)sync();
     refresh(renderer);
   }
 
   void WidgetCard::doUpdate(Renderer& renderer) {
     m_renderer = &renderer;
+    // A card nobody sees draws nothing: being shown again lays it out from the data of then.
+    if (!m_shown) {
+      return;
+    }
     if (sync()) {
       refresh(renderer);
       return;

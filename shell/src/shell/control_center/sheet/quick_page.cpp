@@ -1798,7 +1798,7 @@ void QuickPage::syncExtras() {
       // Which focus runs, by its own symbol and name.
       const auto* focus = m_services.notifications != nullptr ? &m_services.notifications->focus() : nullptr;
       const auto* mode = focus != nullptr && focus->active().has_value() ? focus->find(focus->active()->focusId) : nullptr;
-      row.glyph = mode != nullptr && !mode->glyph.empty() ? mode->glyph : "moon";
+      row.glyph = shortcut->displayIcon();
       subtitle = mode == nullptr      ? i18n::tr(shortcut->active() ? "control-center.quick.on" : "control-center.quick.off")
           : mode->id == "dnd" ? i18n::tr("control-center.detail.focus.dnd")
                               : mode->name;

@@ -444,6 +444,11 @@ column = 164.0       # (360 - 24 - 8) / 2
 open_drag = 240.0    # drag distance that opens the sheet fully from its island
 detail_header = 48.0 # 9.16 detail page header
 
+[component.desktop_clock]  # the glass clock on the desktop: the height of its digits
+size = 212.0         # the desktop-widgets mockup
+size_min = 40.0
+size_max = 320.0
+
 [component.share_qr]  # a Wi-Fi join code on its white card (Share network, Hotspot)
 size = 216.0         # Share: the code
 padding = 20.0

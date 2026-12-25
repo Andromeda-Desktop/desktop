@@ -322,13 +322,22 @@ void DesktopIcons::onDropTarget(float x, float y, std::uint32_t action, const st
     endSystemDrag(true);
     return;
   }
+  const std::vector<std::filesystem::path> dropped = urisToPaths(data);
+  if (m_fileDropHandler && m_surface != nullptr
+      && m_fileDropHandler(
+          m_output, x + static_cast<float>(m_surface->marginLeft()), y + static_cast<float>(m_surface->marginTop()),
+          dropped
+      )) {
+    done(true);
+    return;
+  }
   if (folder.has_value()) {
     kLog.debug("desktop drop {} into {}", move ? "moves" : "copies", m_cells[*folder].info->name);
-    transferIn(urisToPaths(data), pathOf(*m_cells[*folder].info), move, std::nullopt, false, done);
+    transferIn(dropped, pathOf(*m_cells[*folder].info), move, std::nullopt, false, done);
   } else {
     const Slot slot = slotAt(x, y);
     kLog.debug("desktop drop {} in at {},{}", move ? "moves" : "copies", slot.column, slot.row);
-    transferIn(urisToPaths(data), m_dir, move, std::pair{x, y}, false, done);
+    transferIn(dropped, m_dir, move, std::pair{x, y}, false, done);
   }
 }
 

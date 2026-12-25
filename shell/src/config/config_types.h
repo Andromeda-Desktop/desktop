@@ -735,7 +735,7 @@ struct OldPlace {
 };
 
 struct GridSpot {
-  desktop_widgets::WidgetSize size = desktop_widgets::WidgetSize::Small;
+  desktop_widgets::GridSpan size;
   desktop_widgets::GridPlace place;
   // Where the user put a widget that a smaller screen had to relocate.
   std::optional<desktop_widgets::GridPlace> home = std::nullopt;
