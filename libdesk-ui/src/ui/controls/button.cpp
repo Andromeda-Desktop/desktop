@@ -63,14 +63,16 @@ namespace {
       };
     }
     case ButtonVariant::Primary:
+    case ButtonVariant::Good:
     case ButtonVariant::Destructive: {
       // Hover (and input focus, which draws as hover) washes the colour, never swaps it for grey (rulebook 6).
       const bool danger = variant == ButtonVariant::Destructive;
-      const ColorSpec fill = colorSpecFromRole(danger ? ColorRole::Danger : ColorRole::Accent);
+      const bool good = variant == ButtonVariant::Good;
+      const ColorSpec fill = colorSpecFromRole(danger ? ColorRole::Danger : good ? ColorRole::Success : ColorRole::Accent);
       const ColorSpec ink = colorSpecFromRole(ColorRole::OnAccent);
-      const auto normal = makeState(fill, danger ? stroke : clearColorSpec(), ink);
+      const auto normal = makeState(fill, danger || good ? stroke : clearColorSpec(), ink);
       return Button::ButtonPalette{
-          .borderWidth = danger ? Style::borderWidth : 0.0F,
+          .borderWidth = danger || good ? Style::borderWidth : 0.0F,
           .normal = normal,
           .hover = makeState(fill, clearColorSpec(), ink, kWash),
           .pressed = makeState(fill, clearColorSpec(), ink, -kWash),

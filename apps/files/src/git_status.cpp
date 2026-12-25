@@ -280,8 +280,10 @@ void GitWatch::refresh() {
         return;
       }
       if (status.has_value()) {
-        kLog.debug("status {}: branch {} new {} changed {} conflicts {}{}", folder.string(), status->branch, status->added,
-                   status->changed, status->conflicts, status->untracked ? " untracked" : "");
+        kLog.debug("status {}: branch {} new {} changed {} conflicts {}{}",
+                   folder.string(), Private{status->branch}, status->added,
+                   status->changed, status->conflicts,
+                   status->untracked ? " untracked" : "");
         watch(status->gitDir);
       }
       m_changed(status.has_value() ? &*status : nullptr);

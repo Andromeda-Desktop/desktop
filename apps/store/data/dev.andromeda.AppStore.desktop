@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=App Store
+Comment=Find, compare and install apps
+Exec=andromeda-app-store %U
+DBusActivatable=true
+Icon=dev.andromeda.AppStore
+Terminal=false
+Categories=System;PackageManager;
+Keywords=apps;install;software;flathub;flatpak;download;store;
+MimeType=x-scheme-handler/appstream;
+StartupNotify=true
+StartupWMClass=dev.andromeda.AppStore

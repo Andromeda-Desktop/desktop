@@ -771,7 +771,7 @@ namespace andromeda {
       // The earlier lookup found another member. Preserve a valid layout if a
       // future detach path ever removes more than the joining view.
       scrolling->insertView(view, std::clamp(previousColumn, 0, static_cast<int>(scrolling->columns().size())));
-      kLog.error("named scrolling column '{}' disappeared while moving a view", name);
+      kLog.error("named scrolling column '{}' disappeared while moving a view", Private{name});
     } else {
       joinNamedScrollingColumn(*scrolling, view, *placement);
     }
@@ -3888,7 +3888,7 @@ namespace andromeda {
     }
     // A workspace on the other side leaves the slide. One still on screen stays until it has moved off.
     slidePrune(slide, lane);
-    kLog.debug("slide workspace {} → {} on {}", slide.base->name(), target->name(), m_output->wlr()->name);
+    kLog.debug("slide workspace {} → {} on {}", Private{slide.base->name()}, Private{target->name()}, m_output->wlr()->name);
     const auto& animation = config().animation;
     const auto& workspaces = animation.workspaces;
     m_slideAnim.snap(slide.progress);
@@ -4029,7 +4029,7 @@ namespace andromeda {
       }
       m_active = workspace;
       m_active->setActive(true);
-      kLog.debug("activate workspace {} on {}", m_active->name(), m_output->wlr()->name);
+      kLog.debug("activate workspace {} on {}", Private{m_active->name()}, m_output->wlr()->name);
       if (overviewActive) {
         overview->onWorkspaceActivated(this);
       }
