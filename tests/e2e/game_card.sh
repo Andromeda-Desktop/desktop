@@ -34,7 +34,7 @@ with_noctalia '
   says() { msg stats | grep -qE "$1"; }
   says "^[0-9]+%" || fail "the pill without a game: $(msg stats)"
 
-  # The card shows the limit of a rule and saves nothing: only a press is the user's choice.
+  # The card shows the limit of a rule and saves nothing: only a press is a choice.
   sed -i "s/^game = true$/&\nframe_limit = 45/" "$RUNTIME/andromeda.toml"
   "$ANDROMEDA" msg config-reload > /dev/null
   play
