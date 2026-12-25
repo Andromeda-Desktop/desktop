@@ -115,7 +115,7 @@ namespace settings {
       [[nodiscard]] std::string value(std::string_view key) const { return m_ctx.input->value(key); }
       [[nodiscard]] bool on(std::string_view key) const { return value(key) == "true"; }
       [[nodiscard]] bool has(InputDeviceKind kind) const {
-        return std::ranges::contains(m_ctx.input->devices(), kind, &InputDevice::kind);
+        return m_ctx.input->has(kind);
       }
 
       [[nodiscard]] std::unique_ptr<Node> toggle(std::string_view key) const {
@@ -440,20 +440,24 @@ namespace settings {
       content.addChild(pieces::note(text("touchpad.left-handed-subtitle"), scale));
     }
 
-    void addTabletAndTouch(Flex& content, const SettingsInputContext& ctx, const Keys& keys) {
-      const bool tablet = keys.has(InputDeviceKind::Tablet);
-      const bool touch = keys.has(InputDeviceKind::Touch);
-      if (tablet) {
-        auto group = pieces::pairs(ctx.scale);
-        keys.toggleLine(*group, "tablet.enabled", "input.tablet.enabled");
-        keys.toggleLine(*group, "touchpad.left-handed", "input.tablet.left_handed");
-        addGroup(content, text("tablet"), std::move(group), ctx.scale);
+    void addTouchscreen(Flex& content, const SettingsInputContext& ctx, const Keys& keys) {
+      if (!ctx.input->canTurnTouchOff()) {
+        // Touch is the only way in: nothing to switch, and the note says what it takes.
+        content.addChild(pieces::heading(text("touchscreen"), ctx.scale));
+        content.addChild(pieces::note(text("touchscreen-stays-on"), ctx.scale));
+        return;
       }
-      if (touch) {
-        auto group = pieces::pairs(ctx.scale);
-        keys.toggleLine(*group, "touchscreen.enabled", "input.touch.enabled");
-        addGroup(content, text("touchscreen"), std::move(group), ctx.scale);
-      }
+      content.addChild(pieces::heading(text("touchscreen"), ctx.scale, keys.toggle("input.touch.enabled")));
+      content.addChild(
+          pieces::note(i18n::tr("settings.schema.andromeda.input-touch-enabled.description"), ctx.scale)
+      );
+    }
+
+    void addTablet(Flex& content, const SettingsInputContext& ctx, const Keys& keys) {
+      auto group = pieces::pairs(ctx.scale);
+      keys.toggleLine(*group, "tablet.enabled", "input.tablet.enabled");
+      keys.toggleLine(*group, "touchpad.left-handed", "input.tablet.left_handed");
+      addGroup(content, text("tablet"), std::move(group), ctx.scale);
     }
 
     std::unique_ptr<Flex> layoutsPiece(const SettingsInputContext& ctx, const std::vector<std::string>& sources) {
@@ -627,8 +631,13 @@ namespace settings {
     if (keys.has(InputDeviceKind::Touchpad)) {
       addTouchpad(content, ctx, keys);
     }
+    if (keys.has(InputDeviceKind::Touch)) {
+      addTouchscreen(content, ctx, keys);
+    }
     addPointer(content, ctx, keys);
-    addTabletAndTouch(content, ctx, keys);
+    if (keys.has(InputDeviceKind::Tablet)) {
+      addTablet(content, ctx, keys);
+    }
   }
 
 } // namespace settings

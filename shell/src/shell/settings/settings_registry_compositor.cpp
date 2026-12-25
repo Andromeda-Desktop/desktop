@@ -137,6 +137,9 @@ namespace settings {
         slider(Appearance, "window-glass", "appearance.window_glass_blur", 0.0, 1.0, 0.025, false,
                "window glass blur backdrop soft strong frost");
       }
+      if (compositor.canTurnTouchOff()) {
+        toggle(Input, "touchscreen", "input.touch.enabled", "touch finger disable turn off");
+      }
       toggle(Motion, "motion", "appearance.reduce_motion", "accessibility reduce motion animations");
       // Captioned as the shell rows they replace: the compositor runs every animation on the desktop.
       entries.push_back(makeEntry(

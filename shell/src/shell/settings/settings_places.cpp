@@ -92,7 +92,6 @@ namespace settings {
         {"mouse", "settings.input.touchpad.left-handed", "mouse swap buttons"},
         {"mouse", "settings.input.accel-profile", "mouse touchpad flat adaptive profile"},
         {"mouse", "settings.input.tablet", "pen stylus wacom drawing"},
-        {"mouse", "settings.input.touchscreen", "touch finger"},
         {"shortcuts", {}, "keybinds hotkeys keyboard keys"},
         {"printers", {}, "print scanner cups"},
         {"printers", "settings.printers.nearby", "add new print address"},

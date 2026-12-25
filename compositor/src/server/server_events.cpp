@@ -122,9 +122,7 @@ namespace andromeda {
       for (const auto& tablet : m_tabletDevices) {
         applyTabletConfig(*tablet);
       }
-      for (const auto& touch : m_touchDevices) {
-        applyTouchConfig(*touch);
-      }
+      applyTouchConfigs();
       for (const auto& pad : m_tabletPads) {
         applyTabletPadConfig(*pad);
       }
@@ -875,6 +873,7 @@ namespace andromeda {
     std::erase_if(server->m_pointers, [watch](const std::unique_ptr<PointerDevice>& pointer) {
       return pointer.get() == watch;
     });
+    server->applyTouchConfigs();
     server->inputDevicesChanged();
   }
 
