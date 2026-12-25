@@ -11,9 +11,10 @@
 // What the user has selected on the capture overlay. transition() is pure: all coordinates are global and logical.
 namespace capture_selection {
 
+  // A pointer position, with its fraction: an area holds every logical pixel that a drag touches.
   struct Point {
-    int x = 0;
-    int y = 0;
+    double x = 0.0;
+    double y = 0.0;
     bool operator==(const Point&) const = default;
   };
 

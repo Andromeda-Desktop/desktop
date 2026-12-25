@@ -709,6 +709,23 @@ bool Dock::visibleOn(wl_output* output) const {
   });
 }
 
+float Dock::bottomReach(wl_output* output) const {
+  float reach = 0.0F;
+  for (const auto& inst : m_instances) {
+    if (inst->output != output || !inst->surface || inst->config.position != DockEdge::Bottom
+        || inst->hideOpacity <= 0.02F) {
+      continue;
+    }
+    // Before its first frame a dock that hides itself has not shown.
+    if (!shell::chromeReservesEdge(inst->config.hide) && inst->restPanel.panelW <= 0.0F) {
+      continue;
+    }
+    const shell::ChromeRect panel = shell::dock::dockRestPanelRect(*inst, m_config->config().shell.shadow);
+    reach = std::max(reach, static_cast<float>(inst->outputLogicalHeight) - panel.y);
+  }
+  return reach;
+}
+
 void Dock::shelfChanged() {
   for (auto& inst : m_instances) {
     if (!inst->config.showStacks) continue;

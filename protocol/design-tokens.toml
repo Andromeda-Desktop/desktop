@@ -484,6 +484,44 @@ hit_fill = "#ffffffe6"
 hit_ink = "#16161cff"
 hit_sub = "#55555cff"
 
+[component.capture]  # the screenshot selection and its bar (mockup capture.html, scene c1)
+dim = "#04060e75"            # outside the selection, over the still picture; the same in every theme
+line = "#ffffffff"           # outline, handles, loupe rim and framed pixel
+line_shade = "#0000004d"     # edge of a handle, seen on a white picture
+pixel_shade = "#00000080"    # outer edge of the loupe's framed pixel
+pixel_frame = 1.5            # the white edge of that pixel
+loupe_ground = "#000000ff"   # the loupe past the end of the picture
+outline = 1.0
+handle = 8.0
+screen_ring = 2.0            # around the screen that is lit
+pill_height = 24.0           # size and position
+pill_radius = 12.0
+pill_padding = "= space.p8"
+pill_gap = "= space.p12"     # to the area or the loupe
+loupe = 112.0
+loupe_rim = 2.0
+loupe_offset = 20.0          # from the pointer
+loupe_zoom = 12.0            # loupe px for one pixel of the picture
+edge = "= space.p8"          # the least room to a side of the screen
+button = 40.0
+bar_padding = "= space.p8"
+bar_gap = "= space.p4"
+bar_bottom = 40.0            # bar and countdown to the lower end of the screen
+dock_gap = "= space.p12"     # ... and to the dock, where one shows there
+separator_width = 9.0
+separator_height = 24.0
+take_spacer = 36.0           # Options to the Capture button
+take_padding = "= space.p20"  # inside the Capture button
+menu_width = 240.0
+menu_radius = 20.0
+menu_padding = "= space.p12"
+menu_gap = "= space.p16"     # to the bar
+menu_inset = "= space.p12"   # the menu's edge past the Options label
+countdown = 80.0
+countdown_ring = 64.0
+countdown_stroke = 4.0
+countdown_text = 19.5
+
 [component.tile]
 height = 56.0
 radius = "= component.sheet.radius - component.sheet.padding"

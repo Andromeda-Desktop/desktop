@@ -358,38 +358,39 @@ namespace {
 
   // The places that Options offers for saving: the usual folders that exist, and the one in use.
   [[nodiscard]] std::vector<capture::FolderChoice> saveFolders(const std::string& current) {
-    const std::filesystem::path pictures = FileUtils::defaultPicturesDirectory();
-    const auto label = [](const std::filesystem::path& path) {
-      const std::string name = path.filename().string();
-      return name.empty() ? path.parent_path().filename().string() : name;
+    // One spelling for each folder, however the setting writes it.
+    const auto plain = [](const std::filesystem::path& path) {
+      const std::filesystem::path clean = path.lexically_normal();
+      return clean.has_filename() ? clean : clean.parent_path();
     };
-    std::vector<capture::FolderChoice> folders{{.label = label(pictures), .path = {}}};
+    const std::filesystem::path pictures = plain(FileUtils::defaultPicturesDirectory());
+    const std::filesystem::path used = current.empty() ? pictures : plain(FileUtils::expandUserPath(current));
     std::vector<std::filesystem::path> offered{pictures / "Screenshots"};
     for (const GUserDirectory kind : {G_USER_DIRECTORY_DESKTOP, G_USER_DIRECTORY_DOCUMENTS, G_USER_DIRECTORY_DOWNLOAD}) {
       if (const char* dir = g_get_user_special_dir(kind); dir != nullptr) {
-        offered.emplace_back(dir);
+        offered.push_back(plain(dir));
       }
     }
+    if (std::ranges::find(offered, used) == offered.end()) {
+      offered.insert(offered.begin(), used);
+    }
+    // The folder in use keeps the words that the setting has, so that it shows as the chosen one.
+    const auto choice = [&](const std::filesystem::path& path, std::string otherwise) {
+      return capture::FolderChoice{
+          .label = path.has_filename() ? path.filename().string() : path.string(),
+          .path = path == used ? current : std::move(otherwise)
+      };
+    };
+    std::vector<capture::FolderChoice> folders{choice(pictures, {})};
     std::vector<std::filesystem::path> listed{pictures};
-    if (!current.empty()) {
-      const std::filesystem::path path = FileUtils::expandUserPath(current);
-      const auto found = std::ranges::find(offered, path);
-      if (found == offered.end()) {
-        offered.insert(offered.begin(), path);
-      } else {
-        // Kept under the words that the setting has, so that it shows as the chosen one.
-        folders.push_back({.label = label(path), .path = current});
-        listed.push_back(path);
-      }
-    }
     for (const std::filesystem::path& path : offered) {
       std::error_code ec;
-      const bool inUse = !current.empty() && path == FileUtils::expandUserPath(current);
-      if (std::ranges::find(listed, path) != listed.end() || (!inUse && !std::filesystem::is_directory(path, ec))) {
+      if (std::ranges::find(listed, path) != listed.end()
+          || (path != used && !std::filesystem::is_directory(path, ec))) {
         continue;
       }
       listed.push_back(path);
-      folders.push_back({.label = label(path), .path = inUse ? current : path.string()});
+      folders.push_back(choice(path, path.string()));
     }
     return folders;
   }
@@ -1083,6 +1084,7 @@ void ScreenshotService::openOverlay(
     capture::HeldView view, capture::CaptureOverlay::Setup setup, capture::CaptureOverlay::Callbacks callbacks
 ) {
   setup.uiScale = m_configService.config().accessibility.uiScale;
+  setup.bottomTaken = m_bottomTaken;
   m_overlay = std::make_unique<capture::CaptureOverlay>(
       m_wayland, *m_renderContext, std::move(view), std::move(setup), std::move(callbacks)
   );
@@ -1181,7 +1183,7 @@ void ScreenshotService::countDown(capture_session::SessionId session, std::uint8
     return;
   }
   m_countdown = std::make_unique<capture::CaptureCountdown>(
-      m_wayland, *m_renderContext, output, seconds, m_configService.config().accessibility.uiScale,
+      m_wayland, *m_renderContext, output, seconds, m_configService.config().accessibility.uiScale, m_bottomTaken,
       capture::CaptureCountdown::Callbacks{
           .done =
               [this, session] {

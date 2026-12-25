@@ -43,20 +43,6 @@ namespace capture {
         Entry{Choice::Photo, Group::Kind, "camera", "capture.photo"},
     };
 
-    constexpr float kButton = 40.0F;
-    constexpr float kBarPadding = 8.0F;
-    constexpr float kBarGap = 4.0F;
-    constexpr float kBarBottom = 40.0F;
-    constexpr float kSeparatorWidth = 9.0F;
-    constexpr float kSeparatorHeight = 24.0F;
-    constexpr float kCaptureSpacer = 36.0F;
-    constexpr float kMenuWidth = 240.0F;
-    constexpr float kMenuRadius = 20.0F;
-    constexpr float kMenuPadding = 12.0F;
-    constexpr float kMenuGap = 16.0F;
-    constexpr float kMenuTextInset = 12.0F;
-    constexpr float kScreenMargin = 8.0F;
-
     std::optional<Mode> modeOf(Choice choice) {
       switch (choice) {
       case Choice::Area:
@@ -85,12 +71,14 @@ namespace capture {
     }
 
     std::unique_ptr<Node> separator(float s) {
-      auto holder = ui::node({.width = kSeparatorWidth * s, .height = kSeparatorHeight * s});
+      const float width = Tokens::componentCaptureSeparatorWidth * s;
+      const float height = Tokens::componentCaptureSeparatorHeight * s;
+      auto holder = ui::node({.width = width, .height = height});
       holder->addChild(ui::box({
           .fill = colorSpecFromRole(ColorRole::Separator),
-          .width = 1.0F,
-          .height = kSeparatorHeight * s,
-          .configure = [s](Box& box) { box.setPosition(std::floor(kSeparatorWidth * s * 0.5F), 0.0F); },
+          .width = Style::borderWidth,
+          .height = height,
+          .configure = [width](Box& box) { box.setPosition(std::floor(width * 0.5F), 0.0F); },
       }));
       return holder;
     }
@@ -108,6 +96,11 @@ namespace capture {
     std::string onOff(bool on) { return i18n::tr(on ? "common.states.on" : "common.states.off"); }
 
   } // namespace
+
+  float barBottom(float taken, float uiScale) {
+    return taken > 0.0F ? taken + Tokens::componentCaptureDockGap * uiScale
+                        : Tokens::componentCaptureBarBottom * uiScale;
+  }
 
   CaptureBar::CaptureBar(Actions actions) : m_actions(std::move(actions)) {}
 
@@ -189,9 +182,9 @@ namespace capture {
     const float s = m_uiScale * m_fit;
     auto bar = ui::row({
         .align = FlexAlign::Center,
-        .gap = kBarGap * s,
-        .padding = kBarPadding * s,
-        .radius = Style::scaledRadius((kButton * 0.5F + kBarPadding) * s),
+        .gap = Tokens::componentCaptureBarGap * s,
+        .padding = Tokens::componentCaptureBarPadding * s,
+        .radius = Style::scaledRadius((Tokens::componentCaptureButton * 0.5F + Tokens::componentCaptureBarPadding) * s),
     });
     bar->setAccessible({.role = AccessibleRole::Panel, .name = i18n::tr("capture.name")});
 
@@ -211,17 +204,17 @@ namespace capture {
       auto button = ui::button({
           .glyph = entry.glyph,
           .glyphSize = Tokens::sizeSymbol * s,
-          .controlHeight = kButton * s,
+          .controlHeight = Tokens::componentCaptureButton * s,
           .selected = chosen,
           .variant = ButtonVariant::Ghost,
           .customPalette = modePalette(),
           .tooltip = i18n::tr(entry.label),
-          .minWidth = kButton * s,
-          .minHeight = kButton * s,
+          .minWidth = Tokens::componentCaptureButton * s,
+          .minHeight = Tokens::componentCaptureButton * s,
           .padding = 0.0F,
-          .radius = Style::scaledRadius(kButton * 0.5F * s),
-          .width = kButton * s,
-          .height = kButton * s,
+          .radius = Style::scaledRadius(Tokens::componentCaptureButton * 0.5F * s),
+          .width = Tokens::componentCaptureButton * s,
+          .height = Tokens::componentCaptureButton * s,
           .onClick =
               [this, mode] {
                 if (mode) {
@@ -242,15 +235,15 @@ namespace capture {
         .glyph = m_labels ? "chevron-down" : "adjustments-horizontal",
         .fontSize = Tokens::typeHeadline.size * s,
         .glyphSize = (m_labels ? Tokens::sizeSymbolInline : Tokens::sizeSymbol) * s,
-        .controlHeight = kButton * s,
+        .controlHeight = Tokens::componentCaptureButton * s,
         .variant = ButtonVariant::Ghost,
         .tooltip = m_labels ? std::nullopt : std::optional(i18n::tr("capture.options")),
-        .minWidth = kButton * s,
-        .minHeight = kButton * s,
+        .minWidth = Tokens::componentCaptureButton * s,
+        .minHeight = Tokens::componentCaptureButton * s,
         .paddingH = m_labels ? Tokens::spaceP12 * s : 0.0F,
-        .gap = kBarGap * s,
-        .radius = Style::scaledRadius(kButton * 0.5F * s),
-        .height = kButton * s,
+        .gap = Tokens::componentCaptureBarGap * s,
+        .radius = Style::scaledRadius(Tokens::componentCaptureButton * 0.5F * s),
+        .height = Tokens::componentCaptureButton * s,
         .onClick = [this] { act([this] { open(m_page == Page::Closed ? Page::Main : Page::Closed); }); },
     });
     if (m_labels) {
@@ -258,22 +251,22 @@ namespace capture {
       options->label()->setFontWeight(FontWeight::SemiBold);
     }
     bar->addChild(std::move(options));
-    bar->addChild(ui::node({.width = (m_labels ? kCaptureSpacer : 0.0F) * s, .height = 1.0F}));
+    bar->addChild(ui::node({.width = (m_labels ? Tokens::componentCaptureTakeSpacer : 0.0F) * s, .height = 1.0F}));
 
     auto capture = ui::button({
         .text = m_labels ? std::optional(i18n::tr("capture.capture")) : std::nullopt,
         .glyph = m_labels ? std::nullopt : std::optional<std::string>("camera"),
         .fontSize = Tokens::typeHeadline.size * s,
         .glyphSize = Tokens::sizeSymbol * s,
-        .controlHeight = kButton * s,
+        .controlHeight = Tokens::componentCaptureButton * s,
         .enabled = m_view.canCapture,
         .variant = ButtonVariant::Primary,
         .tooltip = m_labels ? std::nullopt : std::optional(i18n::tr("capture.capture")),
-        .minWidth = kButton * s,
-        .minHeight = kButton * s,
-        .paddingH = m_labels ? 20.0F * s : 0.0F,
-        .radius = Style::scaledRadius(kButton * 0.5F * s),
-        .height = kButton * s,
+        .minWidth = Tokens::componentCaptureButton * s,
+        .minHeight = Tokens::componentCaptureButton * s,
+        .paddingH = m_labels ? Tokens::componentCaptureTakePadding * s : 0.0F,
+        .radius = Style::scaledRadius(Tokens::componentCaptureButton * 0.5F * s),
+        .height = Tokens::componentCaptureButton * s,
         .onClick = [this] { act([this] { m_actions.capture(); }); },
     });
     if (m_labels) {
@@ -324,9 +317,9 @@ namespace capture {
     const float s = m_uiScale * m_fit;
     auto menu = ui::column({
         .align = FlexAlign::Stretch,
-        .padding = kMenuPadding * s,
-        .radius = Style::scaledRadius(kMenuRadius * s),
-        .minWidth = kMenuWidth * s,
+        .padding = Tokens::componentCaptureMenuPadding * s,
+        .radius = Style::scaledRadius(Tokens::componentCaptureMenuRadius, s),
+        .minWidth = Tokens::componentCaptureMenuWidth * s,
     });
     menu->setAccessible({.role = AccessibleRole::Menu, .name = i18n::tr("capture.options")});
 
@@ -337,15 +330,15 @@ namespace capture {
           .glyph = glyph != nullptr ? std::optional<std::string>(glyph) : std::nullopt,
           .fontSize = Tokens::typeBody.size * s,
           .glyphSize = Tokens::sizeSymbol * s,
-          .controlHeight = kButton * s,
+          .controlHeight = Tokens::componentCaptureButton * s,
           .contentAlign = ButtonContentAlign::Start,
           .variant = ButtonVariant::Ghost,
-          .minWidth = (kMenuWidth - 2.0F * kMenuPadding) * s,
-          .minHeight = kButton * s,
+          .minWidth = (Tokens::componentCaptureMenuWidth - 2.0F * Tokens::componentCaptureMenuPadding) * s,
+          .minHeight = Tokens::componentCaptureButton * s,
           .paddingH = Tokens::spaceP8 * s,
           .gap = Tokens::spaceP8 * s,
           .radius = Style::scaledRadius(Tokens::radiusR8, s),
-          .height = kButton * s,
+          .height = Tokens::componentCaptureButton * s,
           .onClick = [this, onClick = std::move(onClick)] { act(onClick); },
       });
       if (!value.empty()) {
@@ -420,7 +413,7 @@ namespace capture {
     m_menu = static_cast<Flex*>(m_parent->addChild(std::move(menu)));
   }
 
-  void CaptureBar::layout(Renderer& renderer, float width, float height) {
+  void CaptureBar::layout(Renderer& renderer, float width, float height, float bottom) {
     if (m_parent == nullptr) {
       return;
     }
@@ -429,7 +422,7 @@ namespace capture {
       m_barStale = true;
     }
     if (m_barStale) {
-      const float room = width - 2.0F * kScreenMargin;
+      const float room = width - 2.0F * Tokens::componentCaptureEdge;
       m_fit = 1.0F;
       m_labels = true;
       buildBar();
@@ -447,9 +440,7 @@ namespace capture {
     }
     m_bar->layout(renderer);
     const float s = m_uiScale * m_fit;
-    m_bar->setPosition(
-        std::round((width - m_bar->width()) * 0.5F), std::round(height - kBarBottom * m_uiScale - m_bar->height())
-    );
+    m_bar->setPosition(std::round((width - m_bar->width()) * 0.5F), std::round(height - bottom - m_bar->height()));
 
     if (m_menuStale) {
       buildMenu();
@@ -460,11 +451,12 @@ namespace capture {
     m_menu->layout(renderer);
     // Under the Options label, on the side that the text starts from.
     const float optionsX = m_bar->x() + m_options->x();
-    const float x = Style::rtl() ? optionsX + m_options->width() - kMenuTextInset * s - m_menu->width()
-                                 : optionsX + kMenuTextInset * s;
+    const float inset = Tokens::componentCaptureMenuInset * s;
+    const float edge = Tokens::componentCaptureEdge;
+    const float x = Style::rtl() ? optionsX + m_options->width() - inset - m_menu->width() : optionsX + inset;
     m_menu->setPosition(
-        std::round(std::clamp(x, kScreenMargin, std::max(kScreenMargin, width - kScreenMargin - m_menu->width()))),
-        std::round(std::max(kScreenMargin, m_bar->y() - kMenuGap * s - m_menu->height()))
+        std::round(std::clamp(x, edge, std::max(edge, width - edge - m_menu->width()))),
+        std::round(std::max(edge, m_bar->y() - Tokens::componentCaptureMenuGap * s - m_menu->height()))
     );
   }
 
@@ -504,8 +496,9 @@ namespace capture {
           .inkRoot = node,
       });
     };
-    card(m_bar, Style::scaledRadius((kButton * 0.5F + kBarPadding) * s), glass::Role::Panel);
-    card(m_menu, Style::scaledRadius(kMenuRadius * s), glass::Role::Menu);
+    const float round = Tokens::componentCaptureButton * 0.5F + Tokens::componentCaptureBarPadding;
+    card(m_bar, Style::scaledRadius(round * s), glass::Role::Panel);
+    card(m_menu, Style::scaledRadius(Tokens::componentCaptureMenuRadius, s), glass::Role::Menu);
   }
 
 } // namespace capture

@@ -21,16 +21,13 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <utility>
 
 namespace capture {
   namespace {
 
     constexpr Logger kLog("capture-countdown");
-    constexpr float kSize = 80.0F;
-    constexpr float kRing = 64.0F;
-    constexpr float kRingWidth = 4.0F;
-    constexpr float kBottom = 40.0F;
     constexpr auto kSecond = std::chrono::milliseconds(1000);
     // A screen that is off presents nothing: the picture is then taken without waiting for it.
     constexpr auto kPresentLimit = std::chrono::milliseconds(250);
@@ -39,10 +36,10 @@ namespace capture {
 
   CaptureCountdown::CaptureCountdown(
       WaylandConnection& wayland, RenderContext& renderContext, wl_output* output, std::uint8_t seconds, float uiScale,
-      Callbacks callbacks
+      BottomTaken bottomTaken, Callbacks callbacks
   )
       : m_wayland(wayland), m_renderContext(renderContext), m_callbacks(std::move(callbacks)), m_seconds(seconds),
-        m_left(seconds), m_uiScale(uiScale) {
+        m_left(seconds), m_uiScale(uiScale), m_bottomTaken(std::move(bottomTaken)) {
     createSurface(output);
     m_timer.startRepeating(kSecond, [this] { tick(); });
   }
@@ -52,9 +49,14 @@ namespace capture {
     m_animations.cancelAll();
   }
 
+  std::int32_t CaptureCountdown::bottomMargin() const {
+    const float taken = m_bottomTaken ? m_bottomTaken(m_output) : 0.0F;
+    return static_cast<std::int32_t>(std::lround(barBottom(taken, m_uiScale)));
+  }
+
   void CaptureCountdown::createSurface(wl_output* output) {
     m_output = output;
-    const auto side = static_cast<std::uint32_t>(kSize * m_uiScale);
+    const auto side = static_cast<std::uint32_t>(Tokens::componentCaptureCountdown * m_uiScale);
     m_surface = std::make_unique<LayerSurface>(
         m_wayland,
         LayerSurfaceConfig{
@@ -64,7 +66,7 @@ namespace capture {
             .width = side,
             .height = side,
             .exclusiveZone = -1,
-            .marginBottom = static_cast<std::int32_t>(kBottom * m_uiScale),
+            .marginBottom = bottomMargin(),
             // It takes the keys when it appears, for Escape, and lets go when the user works elsewhere.
             .keyboard = LayerShellKeyboard::OnDemand,
             .defaultWidth = side,
@@ -99,12 +101,13 @@ namespace capture {
       });
       area->setOnClick([this](const InputArea::PointerData&) { cancel(); });
       auto ring = std::make_unique<CountdownRing>();
-      ring->setRingSize(kRing * s);
-      ring->setThickness(kRingWidth * s);
-      ring->setFontSize(Tokens::typeHeadline.size * 1.5F * s);
+      const float size = Tokens::componentCaptureCountdownRing * s;
+      ring->setRingSize(size);
+      ring->setThickness(Tokens::componentCaptureCountdownStroke * s);
+      ring->setFontSize(Tokens::componentCaptureCountdownText * s);
       // The number has the ring's colour, and it is read on glass.
       ring->setColor(colorSpecFromRole(ColorRole::Label1));
-      ring->setPosition((width - kRing * s) * 0.5F, (height - kRing * s) * 0.5F);
+      ring->setPosition((width - size) * 0.5F, (height - size) * 0.5F);
       m_ring = static_cast<CountdownRing*>(area->addChild(std::move(ring)));
       m_root->addChild(std::move(area));
       m_input.setSceneRoot(m_root.get());
@@ -139,6 +142,8 @@ namespace capture {
     if (m_done) {
       return;
     }
+    // The dock may have come or gone over the live screen since the last second.
+    m_surface->setMargins(0, 0, bottomMargin(), 0);
     if (m_left > 1) {
       --m_left;
       m_surface->requestLayout();
@@ -214,8 +219,11 @@ namespace capture {
 
   void CaptureCountdown::onOutputChange() {
     const auto& outputs = m_wayland.outputs();
-    if (outputs.empty()
-        || std::ranges::any_of(outputs, [this](const auto& output) { return output.output == m_output; })) {
+    if (outputs.empty()) {
+      return;
+    }
+    if (std::ranges::any_of(outputs, [this](const auto& output) { return output.output == m_output; })) {
+      m_surface->setMargins(0, 0, bottomMargin(), 0);
       return;
     }
     m_input.setSceneRoot(nullptr);

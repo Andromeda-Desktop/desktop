@@ -46,24 +46,6 @@ namespace capture {
 
     constexpr Logger kLog("capture-overlay");
 
-    // Over the held picture, not over themed surfaces: the same in every theme.
-    constexpr Color kShade{4.0F / 255.0F, 6.0F / 255.0F, 14.0F / 255.0F, 0.46F};
-    constexpr Color kLine{1.0F, 1.0F, 1.0F, 1.0F};
-    constexpr Color kLineShade{0.0F, 0.0F, 0.0F, 0.3F};
-
-    constexpr float kHandle = 8.0F;
-    constexpr float kScreenRing = 2.0F;
-    constexpr float kPillHeight = 24.0F;
-    constexpr float kPillRadius = 12.0F;
-    constexpr float kPillPadding = 8.0F;
-    constexpr float kPillGap = 12.0F;
-    constexpr float kLoupe = 112.0F;
-    constexpr float kLoupeOffset = 20.0F;
-    constexpr float kLoupeRing = 2.0F;
-    // Logical pixels of the loupe for one pixel of the picture.
-    constexpr float kLoupeZoom = 12.0F;
-    constexpr float kEdgeMargin = 8.0F;
-
     constexpr std::uint32_t kDoubleClickMs = 400;
     constexpr int kDoubleClickReach = 4;
 
@@ -186,6 +168,8 @@ namespace capture {
       });
     }
 
+    Color lineColor() { return rgbaHex(Tokens::componentCaptureLine); }
+
     // Two numbers keep their order in a right-to-left language: an isolate (U+2066, U+2069) around them.
     std::string leftToRight(const std::string& text) { return "\u2066" + text + "\u2069"; }
 
@@ -193,9 +177,9 @@ namespace capture {
       auto row = ui::row({
           .align = FlexAlign::Center,
           .justify = FlexJustify::Center,
-          .paddingH = kPillPadding * s,
-          .radius = Style::scaledRadius(kPillRadius * s),
-          .height = kPillHeight * s,
+          .paddingH = Tokens::componentCapturePillPadding * s,
+          .radius = Style::scaledRadius(Tokens::componentCapturePillRadius, s),
+          .height = Tokens::componentCapturePillHeight * s,
           .visible = false,
       });
       row->addChild(ui::label({
@@ -215,6 +199,8 @@ namespace capture {
     wl_output* output = nullptr;
     std::string name;
     LogicalRect logical;
+    // From the lower end of the screen to the lower edge of the bar.
+    float barBottom = 0.0F;
     // Of the held picture, or of the output's mode when there is none.
     HeldView::Screen held;
 
@@ -251,7 +237,9 @@ namespace capture {
   )
       : m_wayland(wayland), m_renderContext(renderContext), m_view(std::move(view)), m_callbacks(std::move(callbacks)),
         m_hasBar(setup.bar), m_takeOnDraw(setup.takeOnDraw), m_uiScale(setup.uiScale),
-        m_settings(std::move(setup.settings)), m_state{.mode = setup.mode, .selection = {}}, m_lastArea(setup.lastArea) {
+        m_bottomTaken(std::move(setup.bottomTaken)), m_settings(std::move(setup.settings)),
+        m_state{.mode = setup.mode, .selection = {}},
+        m_earlierArea(setup.lastArea) {
     std::ranges::stable_sort(m_view.windows, {}, &HeldView::Window::stacking);
     rebuildDesktop();
 
@@ -270,11 +258,11 @@ namespace capture {
                 if (m_done) {
                   return;
                 }
-                const bool preselect = next.sameArea && !m_settings.sameArea && m_lastArea
+                const bool preselect = next.sameArea && !m_settings.sameArea && m_earlierArea
                     && !capture_selection::areaOf(m_state.selection);
                 m_settings = next;
                 if (preselect) {
-                  (void)feed(capture_selection::Place{*m_lastArea});
+                  (void)feed(capture_selection::Place{*m_earlierArea});
                 }
                 m_callbacks.change(next);
                 refresh();
@@ -295,8 +283,8 @@ namespace capture {
           .relayout = [this] { refresh(); },
       });
     }
-    if (m_settings.sameArea && m_lastArea) {
-      (void)feed(capture_selection::Place{*m_lastArea});
+    if (m_settings.sameArea && m_earlierArea) {
+      (void)feed(capture_selection::Place{*m_earlierArea});
     }
     createSurfaces();
   }
@@ -324,6 +312,19 @@ namespace capture {
     }
   }
 
+  float CaptureOverlay::takenOf(const Screen& screen) {
+    auto known = std::ranges::find(m_taken, screen.name, &Taken::output);
+    if (known == m_taken.end()) {
+      known = m_taken.insert(known, {.output = screen.name});
+    }
+    if (known->width != screen.logical.width || known->height != screen.logical.height) {
+      known->width = screen.logical.width;
+      known->height = screen.logical.height;
+      known->bottom = m_bottomTaken ? m_bottomTaken(screen.output) : 0.0F;
+    }
+    return known->bottom;
+  }
+
   void CaptureOverlay::createSurfaces() {
     for (const auto& output : m_wayland.outputs()) {
       if (output.output == nullptr || !output.hasUsableGeometry()) {
@@ -338,6 +339,7 @@ namespace capture {
           .width = output.effectiveLogicalWidth(),
           .height = output.effectiveLogicalHeight(),
       };
+      screen->barBottom = barBottom(takenOf(*screen), m_uiScale);
       const auto held = std::ranges::find(m_view.screens, output.connectorName, &HeldView::Screen::output);
       if (held != m_view.screens.end()) {
         screen->held = *held;
@@ -400,6 +402,10 @@ namespace capture {
   }
 
   void CaptureOverlay::destroySurfaces() {
+    // The bar's nodes go with their hud; a key can arrive before the next one is built.
+    if (m_bar != nullptr) {
+      m_bar->detach();
+    }
     for (auto& screen : m_screens) {
       screen->input.setSceneRoot(nullptr);
       screen->animations.cancelAll();
@@ -485,7 +491,7 @@ namespace capture {
     auto next = capture_selection::transition(m_state, event, m_desktop);
     m_state = std::move(next.state);
     if (const auto* placed = std::get_if<capture_selection::Placed>(&m_state.selection)) {
-      m_lastArea = placed->area;
+      m_sessionArea = placed->area;
     }
     refresh();
     return next.action;
@@ -546,14 +552,16 @@ namespace capture {
       return;
     }
     (void)feed(capture_selection::SetMode{mode});
-    if (mode == Mode::Area && m_lastArea && !capture_selection::areaOf(m_state.selection)) {
-      (void)feed(capture_selection::Place{*m_lastArea});
+    // The area that another mode put away comes back; an earlier screenshot's only where the setting asks for it.
+    const auto back = m_sessionArea ? m_sessionArea : (m_settings.sameArea ? m_earlierArea : std::nullopt);
+    if (mode == Mode::Area && back && !capture_selection::areaOf(m_state.selection)) {
+      (void)feed(capture_selection::Place{*back});
     }
     // The screen with the bar is lit at once, so that Capture has something to take.
     if (const Screen* screen = barScreen(); mode == Mode::Screen && screen != nullptr
         && !std::holds_alternative<capture_selection::LitScreen>(m_state.selection)) {
       (void)feed(capture_selection::Motion{
-          {screen->logical.x + screen->logical.width / 2, screen->logical.y + screen->logical.height / 2}
+          {screen->logical.x + screen->logical.width * 0.5, screen->logical.y + screen->logical.height * 0.5}
       });
     }
   }
@@ -660,10 +668,7 @@ namespace capture {
     }
 
     const auto at = [&] {
-      return Point{
-          screen->logical.x + static_cast<int>(std::floor(event.sx)),
-          screen->logical.y + static_cast<int>(std::floor(event.sy)),
-      };
+      return Point{screen->logical.x + event.sx, screen->logical.y + event.sy};
     };
     switch (event.type) {
     case PointerEvent::Type::Enter:
@@ -954,7 +959,8 @@ namespace capture {
     }
 
     RoundedRectStyle style;
-    style.fill = kShade;
+    // Over the held picture, not over themed surfaces: the same in every theme.
+    style.fill = rgbaHex(Tokens::componentCaptureDim);
     Box node{0.0F, 0.0F, width, height};
     if (hole) {
       // Round corners must not be cut at the edge of the screen: the dim then reaches past it.
@@ -974,8 +980,8 @@ namespace capture {
           .bottom = std::max(0.0F, node.y + node.height - hole->y - hole->height),
       };
       style.radius = radius;
-      style.border = kLine;
-      style.borderWidth = 1.0F;
+      style.border = lineColor();
+      style.borderWidth = Tokens::componentCaptureOutline;
       style.borderRoundHole = true;
     }
     const bool samePlace = screen.dim->visible() && screen.dim->x() == node.x && screen.dim->y() == node.y
@@ -984,7 +990,7 @@ namespace capture {
     place(*screen.dim, node);
     if (samePlace && radius == 0.0F && screen.drawnRadius == 0.0F) {
       // Negative insets are clamped, so the hole is compared as the screen shows it.
-      const auto changed = changedBetween(screen.drawnHole, hole, (kHandle + 4.0F) * s);
+      const auto changed = changedBetween(screen.drawnHole, hole, (Tokens::componentCaptureHandle + 4.0F) * s);
       screen.dim->setStyle(style, changed);
     } else {
       screen.dim->setStyle(style);
@@ -995,7 +1001,7 @@ namespace capture {
     screen.ring->setVisible(ringed);
     if (ringed) {
       place(*screen.ring, {0.0F, 0.0F, width, height});
-      screen.ring->setStyle(circle(clearColor(), 0.0F, kLine, kScreenRing * s));
+      screen.ring->setStyle(circle(clearColor(), 0.0F, lineColor(), Tokens::componentCaptureScreenRing * s));
     }
 
     for (std::size_t i = 0; i < screen.handles.size(); ++i) {
@@ -1009,13 +1015,15 @@ namespace capture {
           {{0.0F, 0.0F}, {0.5F, 0.0F}, {1.0F, 0.0F}, {1.0F, 0.5F},
            {1.0F, 1.0F}, {0.5F, 1.0F}, {0.0F, 1.0F}, {0.0F, 0.5F}}
       };
-      const float size = kHandle * s;
+      const float size = Tokens::componentCaptureHandle * s;
       place(
           handle,
           {std::round(handles->x + handles->width * kAt[i].first - size * 0.5F),
            std::round(handles->y + handles->height * kAt[i].second - size * 0.5F), size, size}
       );
-      handle.setStyle(circle(kLine, size * 0.5F, kLineShade, 1.0F));
+      handle.setStyle(circle(
+          lineColor(), size * 0.5F, rgbaHex(Tokens::componentCaptureLineShade), Tokens::componentCaptureOutline
+      ));
     }
   }
 
@@ -1058,8 +1066,8 @@ namespace capture {
     screen.size = static_cast<Flex*>(screen.hudRoot->addChild(pill(&screen.sizeLabel, s)));
 
     // The white ring lies around the circle, so the node is that much larger than it.
-    const float side = kLoupe * s;
-    const float ring = kLoupeRing * s;
+    const float side = Tokens::componentCaptureLoupe * s;
+    const float ring = Tokens::componentCaptureLoupeRim * s;
     const float outside = side + 2.0F * ring;
     auto loupe = ui::node({.width = outside, .height = outside, .visible = false});
     screen.loupe = loupe.get();
@@ -1073,25 +1081,30 @@ namespace capture {
     RectNode* backing = addRect(*loupe);
     backing->setVisible(true);
     place(*backing, {ring, ring, side, side});
-    backing->setStyle(circle(rgba(0.0F, 0.0F, 0.0F, 1.0F), side * 0.5F));
+    backing->setStyle(circle(rgbaHex(Tokens::componentCaptureLoupeGround), side * 0.5F));
     screen.loupeImage = addImage(*loupe);
     place(*screen.loupeImage, {ring, ring, side, side});
     screen.loupeImage->setRadius(side * 0.5F);
     RectNode* rim = addRect(*loupe);
     rim->setVisible(true);
     place(*rim, {0.0F, 0.0F, outside, outside});
-    rim->setStyle(circle(clearColor(), outside * 0.5F, kLine, ring));
+    rim->setStyle(circle(clearColor(), outside * 0.5F, lineColor(), ring));
     // The pixel under the pointer: one picture pixel, edged in black and white to show on any colour.
-    const float pixel = kLoupeZoom * s;
+    const float pixel = Tokens::componentCaptureLoupeZoom * s;
     const float corner = (outside - pixel) * 0.5F;
+    // Each stroke lies outside the one that it goes around.
+    const float white = Tokens::componentCapturePixelFrame;
+    const float black = white + Tokens::componentCaptureOutline;
     RectNode* outer = addRect(*loupe);
     outer->setVisible(true);
-    place(*outer, {corner - 2.5F, corner - 2.5F, pixel + 5.0F, pixel + 5.0F});
-    outer->setStyle(circle(clearColor(), 0.0F, rgba(0.0F, 0.0F, 0.0F, 0.5F), 1.0F));
+    place(*outer, {corner - black, corner - black, pixel + 2.0F * black, pixel + 2.0F * black});
+    outer->setStyle(circle(
+        clearColor(), 0.0F, rgbaHex(Tokens::componentCapturePixelShade), Tokens::componentCaptureOutline
+    ));
     RectNode* frame = addRect(*loupe);
     frame->setVisible(true);
-    place(*frame, {corner - 1.5F, corner - 1.5F, pixel + 3.0F, pixel + 3.0F});
-    frame->setStyle(circle(clearColor(), 0.0F, kLine, 1.5F));
+    place(*frame, {corner - white, corner - white, pixel + 2.0F * white, pixel + 2.0F * white});
+    frame->setStyle(circle(clearColor(), 0.0F, lineColor(), white));
     screen.hudRoot->addChild(std::move(loupe));
 
     screen.position = static_cast<Flex*>(screen.hudRoot->addChild(pill(&screen.positionLabel, s)));
@@ -1103,7 +1116,7 @@ namespace capture {
   }
 
   const CaptureOverlay::Screen* CaptureOverlay::sizePillScreen(const LogicalRect& area) const noexcept {
-    const Point under{area.x + area.width / 2, area.y + area.height - 1};
+    const Point under{area.x + area.width * 0.5, area.y + area.height - 1.0};
     const Screen* best = nullptr;
     long long most = 0;
     for (const auto& screen : m_screens) {
@@ -1153,21 +1166,23 @@ namespace capture {
     const float width = screen.hudRoot->width();
     const float height = screen.hudRoot->height();
     const Box box = localTo(*area, screen.logical);
+    // The pill may come closer to a side than the loupe: half as close.
+    const float edge = Tokens::componentCaptureEdge * 0.5F;
+    const float gap = Tokens::componentCapturePillGap * s;
     const float x = std::clamp(
-        box.x + (box.width - screen.size->width()) * 0.5F, kEdgeMargin * 0.5F,
-        std::max(kEdgeMargin * 0.5F, width - screen.size->width() - kEdgeMargin * 0.5F)
+        box.x + (box.width - screen.size->width()) * 0.5F, edge, std::max(edge, width - screen.size->width() - edge)
     );
     const float tall = screen.size->height();
     // Below the area; else inside it above its lower edge; else above it: the first that is on the screen and clear of
     // the bar and its menu.
     const std::array<float, 3> places{
-        box.y + box.height + kPillGap * s,
-        std::min(box.y + box.height, height) - kPillGap * s - tall,
-        box.y - kPillGap * s - tall,
+        box.y + box.height + gap,
+        std::min(box.y + box.height, height) - gap - tall,
+        box.y - gap - tall,
     };
     for (const float y : places) {
       const Box at{std::round(x), std::round(y), screen.size->width(), tall};
-      const bool onScreen = at.y >= kEdgeMargin * 0.5F && at.y + tall <= height - kEdgeMargin * 0.5F;
+      const bool onScreen = at.y >= edge && at.y + tall <= height - edge;
       if (onScreen && (m_bar == nullptr || screen.name != m_barOutput || !covers(*m_bar, at))) {
         screen.size->setPosition(at.x, at.y);
         return;
@@ -1215,7 +1230,7 @@ namespace capture {
         m_renderContext.textureManager().setFilter(held.texture, TextureFilter::Nearest);
       }
       // Half as many picture pixels either side of the middle of the one under the pointer as the circle shows.
-      const double reach = kLoupe / kLoupeZoom * 0.5;
+      const double reach = Tokens::componentCaptureLoupe / Tokens::componentCaptureLoupeZoom * 0.5;
       const double u0 = (pixelX + 0.5 - reach) / uprightWidth;
       const double u1 = (pixelX + 0.5 + reach) / uprightWidth;
       const double v0 = (pixelY + 0.5 - reach) / uprightHeight;
@@ -1236,27 +1251,27 @@ namespace capture {
     }
 
     const float s = m_uiScale;
-    const float side = kLoupe * s;
+    const float side = Tokens::componentCaptureLoupe * s;
+    const float gap = Tokens::componentCapturePillGap * s;
+    const float offset = Tokens::componentCaptureLoupeOffset * s;
+    const float ring = Tokens::componentCaptureLoupeRim * s;
+    const float edge = Tokens::componentCaptureEdge;
     const float width = screen.hudRoot->width();
     const float height = screen.hudRoot->height();
     screen.positionLabel->setText(leftToRight(std::to_string(pixelX) + ", " + std::to_string(pixelY)));
     screen.position->layout(renderer);
-    const float below = screen.position->height() + kPillGap * s;
+    const float below = screen.position->height() + gap;
     const float total = (picture ? side + below : screen.position->height());
     const float wide = picture ? side : screen.position->width();
     // Beside the pointer, never over it: to the right, or to the left where the screen ends.
-    float x = static_cast<float>(local.x) + kLoupeOffset * s;
-    if (x + wide > width - kEdgeMargin) {
-      x = static_cast<float>(local.x) - kLoupeOffset * s - wide;
+    float x = static_cast<float>(local.x) + offset;
+    if (x + wide > width - edge) {
+      x = static_cast<float>(local.x) - offset - wide;
     }
-    const float y = std::clamp(
-        static_cast<float>(local.y) - kLoupeOffset * s, kEdgeMargin,
-        std::max(kEdgeMargin, height - total - kEdgeMargin)
-    );
-    screen.loupe->setPosition(std::round(x - kLoupeRing * s), std::round(y - kLoupeRing * s));
+    const float y = std::clamp(static_cast<float>(local.y) - offset, edge, std::max(edge, height - total - edge));
+    screen.loupe->setPosition(std::round(x - ring), std::round(y - ring));
     screen.position->setPosition(
-        std::round(x + (wide - screen.position->width()) * 0.5F),
-        std::round(picture ? y + side + kPillGap * s : y)
+        std::round(x + (wide - screen.position->width()) * 0.5F), std::round(picture ? y + side + gap : y)
     );
   }
 
@@ -1279,7 +1294,7 @@ namespace capture {
     // A menu that is made anew keeps the focused row.
     const auto focus = screen.input.captureTabFocus();
     const bool hadFocus = screen.input.focusedArea() != nullptr;
-    m_bar->layout(renderer, screen.hudRoot->width(), screen.hudRoot->height());
+    m_bar->layout(renderer, screen.hudRoot->width(), screen.hudRoot->height(), screen.barBottom);
     screen.input.forgetDetached();
     // The bar steps aside while the loupe is where it is.
     m_bar->setVisible(true);
@@ -1316,7 +1331,8 @@ namespace capture {
       }
       cards.push_back(GlassCard{
           .rect = {node->x(), node->y(), node->width(), node->height()},
-          .radius = std::min(Style::scaledRadius(kPillRadius * m_uiScale), node->height() * 0.5F),
+          .radius =
+              std::min(Style::scaledRadius(Tokens::componentCapturePillRadius, m_uiScale), node->height() * 0.5F),
           .material = Style::islandGlass(),
           .node = node,
           .role = glass::Role::Tip,

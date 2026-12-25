@@ -13,6 +13,7 @@ class Flex;
 class Node;
 class Renderer;
 struct GlassCard;
+struct wl_output;
 
 namespace capture {
 
@@ -37,6 +38,12 @@ namespace capture {
   };
 
   inline constexpr std::uint8_t kTimerSeconds[] = {0, 3, 5, 10};
+
+  // How much of a screen's height, from its lower end, the shell's own dock and bars take; in logical pixels.
+  using BottomTaken = std::function<float(wl_output*)>;
+
+  // How far the lower edges of the bar and the countdown stand from the lower end of a screen.
+  [[nodiscard]] float barBottom(float taken, float uiScale);
 
   struct BarRect {
     float x = 0.0F;
@@ -78,8 +85,9 @@ namespace capture {
     // Before that parent is destroyed, when another one will follow.
     void detach();
     void setView(const View& view);
-    // Centred above the bottom of a surface of this size; labels go and then everything shrinks when it is too narrow.
-    void layout(Renderer& renderer, float width, float height);
+    // Centred, `bottom` above the lower edge of a surface of this size; labels go and then everything shrinks when it
+    // is too narrow.
+    void layout(Renderer& renderer, float width, float height, float bottom);
     void setVisible(bool visible);
 
     [[nodiscard]] BarRect barRect() const;

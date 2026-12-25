@@ -115,6 +115,8 @@ public:
   void setSessionBus(SessionBus* bus);
   // Whether the session is locked: no screenshot starts then.
   void setLockedProbe(std::function<bool()> locked) { m_locked = std::move(locked); }
+  // What the shell's dock and bars take of a screen's lower end: the capture bar and the countdown stand above it.
+  void setBottomTakenProbe(capture::BottomTaken taken) { m_bottomTaken = std::move(taken); }
   [[nodiscard]] PollSource& pollSource() noexcept { return m_stillPort.fences(); }
 
 private:
@@ -222,6 +224,7 @@ private:
   std::map<capture_session::SessionId, std::uint64_t> m_imageOffers;
   SoundPlayer* m_soundPlayer = nullptr;
   std::function<bool()> m_locked;
+  capture::BottomTaken m_bottomTaken;
   capture::ScreenStillPort m_stillPort;
   // After everything that its ports use: it ends its session first.
   capture::CaptureSession m_capture;

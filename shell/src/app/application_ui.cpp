@@ -1430,6 +1430,10 @@ void Application::initNotificationAndOsd() {
   m_audioOsd.setSoundPlayer(m_soundPlayer.get());
   m_screenshotService.setSoundPlayer(m_soundPlayer.get());
   m_screenshotService.setLockedProbe([this] { return m_lockScreen.isActive(); });
+  // A bottom dock stands on what a bottom bar reserves.
+  m_screenshotService.setBottomTakenProbe([this](wl_output* output) {
+    return m_bar.bottomReserved(output) + m_dock.bottomReach(output);
+  });
   m_brightnessOsd.bindOverlay(m_osdOverlay);
   if (m_brightnessService != nullptr) {
     m_brightnessOsd.primeFromService(*m_brightnessService);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "capture/capture_bar.h"
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
@@ -33,7 +34,7 @@ namespace capture {
 
     CaptureCountdown(
         WaylandConnection& wayland, RenderContext& renderContext, wl_output* output, std::uint8_t seconds,
-        float uiScale, Callbacks callbacks
+        float uiScale, BottomTaken bottomTaken, Callbacks callbacks
     );
     ~CaptureCountdown();
     CaptureCountdown(const CaptureCountdown&) = delete;
@@ -47,6 +48,7 @@ namespace capture {
 
   private:
     void createSurface(wl_output* output);
+    [[nodiscard]] std::int32_t bottomMargin() const;
     void prepare();
     void tick();
     void cancel();
@@ -58,6 +60,7 @@ namespace capture {
     std::uint8_t m_seconds = 0;
     std::uint8_t m_left = 0;
     float m_uiScale = 1.0F;
+    BottomTaken m_bottomTaken;
 
     std::unique_ptr<LayerSurface> m_surface;
     AnimationManager m_animations;

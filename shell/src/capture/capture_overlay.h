@@ -36,6 +36,7 @@ namespace capture {
       std::optional<LogicalRect> lastArea;
       BarSettings settings;
       float uiScale = 1.0F;
+      BottomTaken bottomTaken;
     };
     // Each runs after the input event that asked for it, so it may destroy the overlay.
     struct Callbacks {
@@ -68,6 +69,7 @@ namespace capture {
     struct Screen;
 
     void rebuildDesktop();
+    [[nodiscard]] float takenOf(const Screen& screen);
     void createSurfaces();
     void destroySurfaces();
     void preparePicture(Screen& screen);
@@ -104,6 +106,16 @@ namespace capture {
     bool m_hasBar = false;
     bool m_takeOnDraw = false;
     float m_uiScale = 1.0F;
+    BottomTaken m_bottomTaken;
+    // What the dock and bars took when a screen's picture first showed. An auto-hide dock goes away under the overlay
+    // and stays on the picture.
+    struct Taken {
+      std::string output;
+      int width = 0;
+      int height = 0;
+      float bottom = 0.0F;
+    };
+    std::vector<Taken> m_taken;
     BarSettings m_settings;
 
     capture_selection::State m_state;
@@ -114,7 +126,9 @@ namespace capture {
     std::string m_barOutput;
     // The pointer has entered a surface of the overlay, and the bar is on that screen.
     bool m_barSettled = false;
-    std::optional<LogicalRect> m_lastArea;
+    // The area of the last screenshot before this one, and the last that was placed on this screen.
+    std::optional<LogicalRect> m_earlierArea;
+    std::optional<LogicalRect> m_sessionArea;
     capture_selection::Point m_pointer;
     // The button went down on a picture and is not up yet.
     bool m_pressed = false;
