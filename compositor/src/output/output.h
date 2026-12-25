@@ -81,6 +81,9 @@ namespace andromeda {
     [[nodiscard]] FrameSample sampleLastFrame(fx_backdrop_probe* probe, const wlr_box& box) const;
     // Polls every backdrop sample of this output again in `ms`, or sooner when something asked for that.
     void pollBackdropsIn(int ms);
+    // Re-resolves what lies under a still pointer when the scene's hit serial moved since this output last did. A
+    // check the cursor defers (a grab, a held button, moving content) stays owed to a later call.
+    void refreshPointerOnHitChange();
     // Frees the frame-log GPU timers; call before their renderer is destroyed.
     void dropFrameTimers();
     [[nodiscard]] OutputIdentity identity() const;

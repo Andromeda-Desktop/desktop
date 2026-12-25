@@ -202,6 +202,9 @@ struct wlr_scene {
     // A buffer node gained its first output or lost its last one: opaque nodes above now cover all of it, it left
     // every output, or it shows again. Data: the wlr_scene_buffer.
     struct wl_signal buffer_visibility;
+    // A surface took a new input region: what lies at a point changed, and no frame follows from that alone.
+    // Data: the wlr_surface.
+    struct wl_signal input_region;
   } events;
 };
 

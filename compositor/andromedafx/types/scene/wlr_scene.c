@@ -750,6 +750,7 @@ struct wlr_scene* wlr_scene_create(void) {
   wl_list_init(&scene->outputs);
   wl_list_init(&scene->blur_sources);
   wl_signal_init(&scene->events.buffer_visibility);
+  wl_signal_init(&scene->events.input_region);
   wl_list_init(&scene->linux_dmabuf_v1_destroy.link);
   wl_list_init(&scene->gamma_control_manager_v1_destroy.link);
   wl_list_init(&scene->gamma_control_manager_v1_set_gamma.link);
