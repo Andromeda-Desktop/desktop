@@ -1,0 +1,566 @@
+use andromeda_preview_helper::proto::{
+    self, ERR_RANGE, Msg, OP_ANNOT_ADD, OP_ANNOT_COLOR, OP_ANNOT_REMOVE, OP_COPY_CROP, OP_COPY_HIDDEN, OP_COPY_HIDE, OP_COPY_INFO, OP_COPY_MADE, OP_COPY_MAKE, OP_COPY_OPEN, OP_COPY_PICTURE, OP_COPY_SAVE, OP_EDIT_REPLY, OP_FIELD_SET, OP_FIELDS, OP_HIDE_FIND, OP_HIDE_FOUND, OP_MARKS, OP_MARKS_REPLY, OP_BLOCK_OPEN, OP_BLOCK_REMOVE, OP_BLOCK_REPLY, OP_BLOCK_WRITE, OP_BLOCKS, OP_BLOCKS_REPLY, OP_PICTURE_ADD, OP_PICTURE_PLACE,
+    OP_REDO, OP_SAVE, OP_SAVED, OP_UNDO,
+};
+use command_fds::{CommandFdExt, FdMapping};
+use rustix::fd::{AsFd, OwnedFd};
+use rustix::net::{AddressFamily, SocketFlags, SocketType};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::process::{Child, Command};
+
+const ANNOT_HIGHLIGHT: u32 = andromeda_pdf::marks::Kind::Highlight as u32;
+const ANNOT_NOTE: u32 = andromeda_pdf::marks::Kind::Note as u32;
+const ANNOT_INK: u32 = andromeda_pdf::marks::Kind::Ink as u32;
+const ANNOT_STAMP: u32 = andromeda_pdf::marks::Kind::Stamp as u32;
+
+struct Helper {
+    sock: OwnedFd,
+    child: Child,
+}
+
+impl Helper {
+    fn start(path: &std::path::Path) -> Self {
+        Self::of_kind("pdf", path)
+    }
+
+    fn of_kind(kind: &str, path: &std::path::Path) -> Self {
+        let (ours, theirs) =
+            rustix::net::socketpair(AddressFamily::UNIX, SocketType::SEQPACKET, SocketFlags::CLOEXEC, None).unwrap();
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_andromeda-preview-helper"));
+        cmd.arg(kind).arg(path).env_clear();
+        cmd.fd_mappings(vec![FdMapping { parent_fd: theirs, child_fd: 3 }]).unwrap();
+        Self { sock: ours, child: cmd.spawn().unwrap() }
+    }
+
+    fn ask(&self, msg: Msg, fd: Option<OwnedFd>) -> Msg {
+        self.ask_data(msg, fd).0
+    }
+
+    fn ask_data(&self, msg: Msg, fd: Option<OwnedFd>) -> (Msg, Option<OwnedFd>) {
+        self.ask_with(msg, &[], fd)
+    }
+
+    fn ask_with(&self, msg: Msg, payload: &[u8], fd: Option<OwnedFd>) -> (Msg, Option<OwnedFd>) {
+        let fds: Vec<_> = fd.iter().map(AsFd::as_fd).collect();
+        proto::send_with(self.sock.as_fd(), &msg, payload, &fds).unwrap();
+        proto::recv(self.sock.as_fd()).unwrap().expect("helper closed the socket")
+    }
+
+    /// The marks of page 1: box, id, kind and colour.
+    fn marks(&self) -> Vec<([f32; 4], u32, u32, u32)> {
+        let (reply, fd) = self.ask_data(Msg::new(OP_MARKS, 0, 0, 0, 0), None);
+        assert_eq!(reply.op, OP_MARKS_REPLY, "error code {}", reply.a);
+        let mut bytes = Vec::new();
+        if let Some(fd) = fd {
+            let mut file = std::fs::File::from(fd);
+            file.seek(SeekFrom::Start(0)).unwrap();
+            file.read_to_end(&mut bytes).unwrap();
+        }
+        assert_eq!(bytes.len(), reply.b as usize * 28);
+        let word = |r: &[u8], i: usize| u32::from_le_bytes(r[i * 4..i * 4 + 4].try_into().unwrap());
+        bytes
+            .chunks_exact(28)
+            .map(|r| ([0, 1, 2, 3].map(|i| f32::from_bits(word(r, i))), word(r, 4), word(r, 5), word(r, 6)))
+            .collect()
+    }
+
+    fn save(&self) -> tempfile::NamedTempFile {
+        let out = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
+        let target = std::fs::OpenOptions::new().write(true).open(out.path()).unwrap();
+        assert_eq!(self.ask(Msg::new(OP_SAVE, 0, 0, 0, 0), Some(OwnedFd::from(target))).op, OP_SAVED);
+        out
+    }
+}
+
+impl Drop for Helper {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn body(bytes: &[u8]) -> OwnedFd {
+    let mut f = tempfile::tempfile().unwrap();
+    f.write_all(bytes).unwrap();
+    OwnedFd::from(f)
+}
+
+fn f32s(values: &[f32]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+fn one_page_pdf() -> tempfile::NamedTempFile {
+    let file = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
+    let surface = cairo::PdfSurface::new(300.0, 200.0, file.path()).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    cr.set_font_size(20.0);
+    cr.move_to(20.0, 50.0);
+    cr.show_text("Sign here").unwrap();
+    drop(cr);
+    surface.finish();
+    file
+}
+
+/// The annotations on page 1 of the saved file, read back through poppler: the type, and whether paper shows it.
+fn saved_marks(path: &std::path::Path) -> Vec<(poppler::AnnotType, bool)> {
+    let doc = poppler::Document::from_file(&glib::filename_to_uri(path, None).unwrap(), None).unwrap();
+    doc.page(0)
+        .unwrap()
+        .annot_mapping()
+        .iter()
+        .map(|m| {
+            use glib::translate::{FromGlib, ToGlibPtr};
+            // poppler-rs has no accessor for PopplerAnnotMapping.annot; the mapping owns it while `m` lives.
+            #[allow(unsafe_code)]
+            unsafe {
+                let raw: *const poppler::ffi::PopplerAnnotMapping = m.to_glib_none().0;
+                let flags = poppler::ffi::poppler_annot_get_flags((*raw).annot);
+                (
+                    poppler::AnnotType::from_glib(poppler::ffi::poppler_annot_get_annot_type((*raw).annot)),
+                    flags & poppler::ffi::POPPLER_ANNOT_FLAG_PRINT != 0,
+                )
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn annotations_survive_a_save_and_a_removed_one_does_not() {
+    let file = one_page_pdf();
+    let helper = Helper::start(file.path());
+
+    let mut highlight = 1u32.to_le_bytes().to_vec();
+    highlight.extend(f32s(&[20.0, 30.0, 120.0, 55.0]));
+    let added = helper.ask(Msg::new(OP_ANNOT_ADD, 0, ANNOT_HIGHLIGHT, 0xffd400, 0), Some(body(&highlight)));
+    assert_eq!(added.op, OP_EDIT_REPLY, "error code {}", added.a);
+
+    let mut note = f32s(&[200.0, 40.0]);
+    note.extend_from_slice("Check the date".as_bytes());
+    let note_id = helper.ask(Msg::new(OP_ANNOT_ADD, 0, ANNOT_NOTE, 0xffd400, 0), Some(body(&note))).b;
+    let (reply, fd) = helper.ask_data(Msg::new(proto::OP_ANNOT_TEXT, 0, note_id, 0, 0), None);
+    assert_eq!((reply.op, reply.a), (proto::OP_ANNOT_TEXT_REPLY, 14));
+    let mut said = String::new();
+    let mut file = std::fs::File::from(fd.unwrap());
+    file.seek(SeekFrom::Start(0)).unwrap();
+    file.read_to_string(&mut said).unwrap();
+    assert_eq!(&said[..14], "Check the date");
+    let (reply, _) = helper.ask_data(Msg::new(proto::OP_ANNOT_TEXT, 0, added.b, 0, 0), None);
+    assert_eq!((reply.op, reply.a), (proto::OP_ANNOT_TEXT_REPLY, 0), "a highlight says nothing by itself");
+    assert_eq!(helper.ask(Msg::new(proto::OP_ANNOT_TEXT, 0, 99, 0, 0), None).op, proto::OP_ERROR);
+
+    let mut ink = 1u32.to_le_bytes().to_vec();
+    ink.extend(3u32.to_le_bytes());
+    ink.extend(f32s(&[20.0, 150.0, 60.0, 120.0, 100.0, 160.0]));
+    assert_eq!(helper.ask(Msg::new(OP_ANNOT_ADD, 0, ANNOT_INK, 0x0000ff, 0), Some(body(&ink))).op, OP_EDIT_REPLY);
+
+    let mut stamp = f32s(&[150.0, 120.0, 270.0, 180.0]);
+    stamp.extend(2u32.to_le_bytes());
+    stamp.extend(2u32.to_le_bytes());
+    stamp.extend([0u8, 0, 0, 255].repeat(4));
+    assert_eq!(helper.ask(Msg::new(OP_ANNOT_ADD, 0, ANNOT_STAMP, 0, 0), Some(body(&stamp))).op, OP_EDIT_REPLY);
+
+    assert_eq!(helper.ask(Msg::new(OP_ANNOT_REMOVE, 0, note_id, 0, 0), None).op, OP_EDIT_REPLY);
+
+    let out = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
+    let target = std::fs::OpenOptions::new().write(true).open(out.path()).unwrap();
+    assert_eq!(helper.ask(Msg::new(OP_SAVE, 0, 0, 0, 0), Some(OwnedFd::from(target))).op, OP_SAVED);
+
+    let saved = saved_marks(out.path());
+    for kind in [poppler::AnnotType::Highlight, poppler::AnnotType::Ink, poppler::AnnotType::Stamp] {
+        assert!(saved.contains(&(kind, true)), "{kind:?} missing, or off the paper, in: {saved:?}");
+    }
+    assert!(!saved.iter().any(|(kind, _)| *kind == poppler::AnnotType::Text), "the removed note was saved: {saved:?}");
+}
+
+#[test]
+fn malformed_body_is_refused_and_the_helper_keeps_serving() {
+    let file = one_page_pdf();
+    let helper = Helper::start(file.path());
+    // Says 5 rects, carries one.
+    let mut bad = 5u32.to_le_bytes().to_vec();
+    bad.extend(f32s(&[0.0, 0.0, 1.0, 1.0]));
+    let reply = helper.ask(Msg::new(OP_ANNOT_ADD, 0, ANNOT_HIGHLIGHT, 0, 0), Some(body(&bad)));
+    assert_eq!(reply.op, proto::OP_ERROR);
+    let mut good = 1u32.to_le_bytes().to_vec();
+    good.extend(f32s(&[0.0, 0.0, 10.0, 10.0]));
+    assert_eq!(helper.ask(Msg::new(OP_ANNOT_ADD, 0, ANNOT_HIGHLIGHT, 0, 0), Some(body(&good))).op, OP_EDIT_REPLY);
+}
+
+#[test]
+fn a_mark_already_in_the_file_changes_colour_goes_and_comes_back() {
+    let file = one_page_pdf();
+    let first = Helper::start(file.path());
+    let mut highlight = 1u32.to_le_bytes().to_vec();
+    highlight.extend(f32s(&[20.0, 30.0, 120.0, 55.0]));
+    // Twice over the same words: two marks with the same box.
+    for rgb in [0x00ff_d400, 0x0000_ff00] {
+        let added = first.ask(Msg::new(OP_ANNOT_ADD, 0, ANNOT_HIGHLIGHT, rgb, 0), Some(body(&highlight)));
+        assert_eq!(added.op, OP_EDIT_REPLY);
+    }
+    let marked = first.save();
+
+    // Another session, which made none of them.
+    let helper = Helper::start(marked.path());
+    let marks = helper.marks();
+    assert_eq!(marks.len(), 2, "{marks:?}");
+    let (area, id, kind, rgb) = marks[0];
+    assert_eq!((kind, rgb), (ANNOT_HIGHLIGHT, 0x00ff_d400));
+    for (got, want) in area.iter().zip([20.0, 30.0, 120.0, 55.0]) {
+        assert!((got - want).abs() < 1.0, "{area:?}");
+    }
+    assert_ne!(id, marks[1].1);
+    assert_eq!(helper.marks(), marks, "the ids stay");
+
+    assert_eq!(helper.ask(Msg::new(OP_ANNOT_COLOR, 0, id, 0x0012_3456, 0), None).b, id);
+    assert_eq!(helper.marks()[0].3, 0x0012_3456);
+
+    assert_eq!(helper.ask(Msg::new(OP_ANNOT_REMOVE, 0, id, 0, 0), None).op, OP_EDIT_REPLY);
+    assert_eq!(helper.marks().iter().map(|m| m.1).collect::<Vec<_>>(), [marks[1].1]);
+    assert_eq!(helper.ask(Msg::new(OP_UNDO, 0, 0, 0, 0), None).c, 1);
+    assert_eq!(helper.marks().len(), 2);
+    assert_eq!(helper.ask(Msg::new(OP_REDO, 0, 0, 0, 0), None).c, 2);
+    assert_eq!(helper.ask(Msg::new(OP_REDO, 0, 0, 0, 0), None).op, proto::OP_ERROR);
+    assert_eq!(saved_marks(helper.save().path()), [(poppler::AnnotType::Highlight, true)]);
+    // A save ends nothing: the change before it can still go back.
+    assert_eq!(helper.ask(Msg::new(OP_UNDO, 0, 0, 0, 0), None).op, OP_EDIT_REPLY);
+    assert_eq!(helper.marks().len(), 2);
+}
+
+/// One text field, with the letters of every script this computer has.
+#[test]
+fn a_field_fills_in_inside_the_sandbox() {
+    use andromeda_pdf::object::{Dict, Obj, numbers};
+    let file = one_page_pdf();
+    let mut doc = andromeda_pdf::Doc::open(std::fs::read(file.path()).unwrap(), b"").unwrap();
+    let page = doc.pages()[0].id;
+    let field = doc.add(
+        Dict::new().with("Subtype", "Widget").with("FT", "Tx").with("T", Obj::text("name")).with("Rect", numbers(&[20.0, 20.0, 280.0, 60.0])),
+    );
+    doc.change(page, |d| d.set("Annots", vec![Obj::Ref(field)]));
+    let root = doc.root_id();
+    doc.change(root, |d| d.set("AcroForm", Dict::new().with("Fields", vec![Obj::Ref(field)])));
+    doc.commit(vec![0]);
+    std::fs::write(file.path(), doc.current().as_ref()).unwrap();
+
+    let helper = Helper::start(file.path());
+    let fields = || {
+        let (reply, fd) = helper.ask_data(Msg::new(OP_FIELDS, 0, 0, 0, 0), None);
+        assert_eq!((reply.op, reply.b), (proto::OP_FIELDS_REPLY, 1), "{reply:?}");
+        let mut bytes = Vec::new();
+        let mut file = std::fs::File::from(fd.unwrap());
+        file.seek(SeekFrom::Start(0)).unwrap();
+        file.read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let first = fields();
+    let id = u32::from_le_bytes(first[20..24].try_into().unwrap());
+    assert_eq!(id, field.0);
+    for value in ["Asha Rai", "क्षेत्र, काठमाडौं", "عربي 漢字", "Żółć"] {
+        let reply = helper.ask(Msg::new(OP_FIELD_SET, 0, id, 0, 0), Some(body(value.as_bytes())));
+        assert_eq!((reply.op, reply.a), (OP_EDIT_REPLY, 1), "{value}: {reply:?}");
+        assert!(String::from_utf8_lossy(&fields()).contains(value));
+        let (page, _) = helper.ask_data(Msg::new(proto::OP_RENDER, 0, 600, 600, 0), None);
+        assert_eq!(page.op, proto::OP_PAGE);
+    }
+    // Its letters come from a font of this computer, not the boxes that stand for one that did not open: with no path
+    // outside the sandbox allowed, cairo has to find it all the same.
+    let saved = helper.save();
+    let saved = poppler::Document::from_file(&glib::filename_to_uri(saved.path(), None).unwrap(), None).unwrap();
+    let fonts = poppler::FontInfo::new(&saved);
+    let mut names = Vec::new();
+    if let Some(mut font) = fonts.scan(1) {
+        loop {
+            names.push(font.full_name().unwrap_or_default().to_string());
+            if !font.next() {
+                break;
+            }
+        }
+    }
+    assert!(names.len() > 1, "{names:?}");
+    assert_eq!(helper.ask(Msg::new(OP_FIELD_SET, 0, 9999, 0, 0), None).a, proto::ERR_RANGE);
+}
+
+#[test]
+fn a_copy_locks_and_pages_leave_as_pictures() {
+    let file = one_page_pdf();
+    let helper = Helper::of_kind("copy", std::path::Path::new("-"));
+    let source = OwnedFd::from(std::fs::File::open(file.path()).unwrap());
+    let info = helper.ask(Msg::new(OP_COPY_OPEN, 0, 0, 0, 0), Some(source));
+    assert_eq!((info.op, info.c, info.d), (OP_COPY_INFO, 1, 0));
+    assert_eq!(u64::from(info.a), file.as_file().metadata().unwrap().len());
+
+    let make = |payload: &[u8]| helper.ask_with(Msg::new(OP_COPY_MAKE, 0, 0, 0, 0), payload, None).0;
+    let same = make(&[andromeda_preview_helper::copy::KEEP, 0]);
+    assert_eq!((same.op, same.a), (OP_COPY_MADE, info.a));
+    let crop = helper.ask(Msg::new(OP_COPY_CROP, 0, 100, 80, 100), None);
+    assert_eq!((crop.op, crop.a), (proto::OP_ERROR, ERR_RANGE), "there is no picture to compare");
+
+    assert_eq!(make(b"\x28\x01open me").op, OP_COPY_MADE);
+    let out = tempfile::NamedTempFile::new().unwrap();
+    let target = || Some(OwnedFd::from(std::fs::OpenOptions::new().write(true).truncate(true).open(out.path()).unwrap()));
+    assert_eq!(helper.ask(Msg::new(OP_COPY_SAVE, 0, 0, 0, 0), target()).op, OP_SAVED);
+    let uri = glib::filename_to_uri(out.path(), None).unwrap();
+    assert!(poppler::Document::from_file(&uri, None).is_err());
+    assert_eq!(poppler::Document::from_file(&uri, Some("open me")).unwrap().n_pages(), 1);
+
+    assert_eq!(helper.ask(Msg::new(OP_COPY_PICTURE, 0, 600, 0, 0), target()).op, OP_SAVED);
+    let png = cairo::ImageSurface::create_from_png(&mut std::fs::File::open(out.path()).unwrap()).unwrap();
+    assert_eq!((png.width(), png.height()), (600, 400));
+    assert_eq!(helper.ask(Msg::new(OP_COPY_PICTURE, 0, 600, 1, 0), target()).op, OP_SAVED);
+    assert!(std::fs::read(out.path()).unwrap().starts_with(&[0xff, 0xd8]));
+}
+
+fn pages_pdf(names: &[&str]) -> tempfile::NamedTempFile {
+    let file = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
+    let surface = cairo::PdfSurface::new(300.0, 200.0, file.path()).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    cr.set_font_size(20.0);
+    for name in names {
+        cr.move_to(20.0, 50.0);
+        cr.show_text(name).unwrap();
+        cr.show_page().unwrap();
+    }
+    drop(cr);
+    surface.finish();
+    file
+}
+
+fn u32s(values: &[u32]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+/// What each page of a saved file says.
+fn said(path: &std::path::Path) -> Vec<String> {
+    let doc = poppler::Document::from_file(&glib::filename_to_uri(path, None).unwrap(), None).unwrap();
+    (0..doc.n_pages()).map(|i| doc.page(i).unwrap().text().unwrap().trim().to_owned()).collect()
+}
+
+/// The answer to an edit: the pages it changed, where each was, and how many changes the document holds.
+fn edited(reply: &(Msg, Option<OwnedFd>)) -> (Vec<u32>, Vec<u32>, u32) {
+    assert_eq!(reply.0.op, OP_EDIT_REPLY, "error code {}", reply.0.a);
+    let mut bytes = Vec::new();
+    if let Some(fd) = &reply.1 {
+        let mut file = std::fs::File::from(fd.try_clone().unwrap());
+        file.seek(SeekFrom::Start(0)).unwrap();
+        file.read_to_end(&mut bytes).unwrap();
+    }
+    let all: Vec<u32> = bytes.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
+    assert_eq!(all.len(), (reply.0.a + reply.0.d) as usize);
+    let (changed, was) = all.split_at(reply.0.a as usize);
+    (changed.to_vec(), was.to_vec(), reply.0.c)
+}
+
+#[test]
+fn pages_move_turn_and_come_from_another_file() {
+    const NEW: u32 = u32::MAX;
+    let file = pages_pdf(&["one", "two", "three"]);
+    let helper = Helper::start(file.path());
+    let list = |op: u32, a: u32, pages: &[u32]| edited(&helper.ask_data(Msg::new(op, a, 0, 0, 0), Some(body(&u32s(pages)))));
+    assert_eq!(list(proto::OP_PAGES_ARRANGE, 0, &[2, 0]), (vec![0, 1], vec![2, 0], 1));
+    assert_eq!(said(helper.save().path()), ["three", "one"]);
+    assert_eq!(edited(&helper.ask_data(Msg::new(OP_UNDO, 0, 0, 0, 0), None)), (vec![0, 1, 2], vec![1, NEW, 0], 0));
+    assert_eq!(list(proto::OP_PAGES_ARRANGE, 0, &[0, 1, 2]), (vec![], vec![], 0), "the order it has is no change");
+    assert_eq!(list(proto::OP_PAGES_TURN, 1, &[1]), (vec![1], vec![0, 1, 2], 1));
+    assert_eq!(edited(&helper.ask_data(Msg::new(proto::OP_PAGES_BLANK, 3, 0, 0, 0), None)).1, [0, 1, 2, NEW]);
+
+    // Two pages of another file go before the second page.
+    let other = pages_pdf(&["a", "b", "c"]);
+    let from = Helper::start(other.path());
+    assert_eq!(from.ask(Msg::new(proto::OP_PAGES_PICK, 0, 0, 0, 0), Some(body(&u32s(&[2, 0])))).op, OP_SAVED);
+    let part = tempfile::NamedTempFile::new().unwrap();
+    let target = std::fs::OpenOptions::new().write(true).open(part.path()).unwrap();
+    assert_eq!(from.ask(Msg::new(proto::OP_PAGES_OUT, 0, 0, 0, 0), Some(OwnedFd::from(target))).op, OP_SAVED);
+    let into = Some(OwnedFd::from(std::fs::File::open(part.path()).unwrap()));
+    let reply = helper.ask_data(Msg::new(proto::OP_PAGES_IN, 1, 0, 0, 0), into);
+    assert_eq!((reply.0.b, edited(&reply).1), (2, vec![0, NEW, NEW, 1, 2, 3]));
+    assert_eq!(said(helper.save().path()), ["one", "c", "a", "two", "three", ""]);
+
+    // A photo is a page in its own colours.
+    let red: Vec<u8> = [200, 40, 20, 255].repeat(6);
+    assert_eq!(helper.ask_data(Msg::new(proto::OP_PAGES_IN, 0, 3, 2, 0), Some(body(&red))).0.b, 1);
+    let saved = helper.save();
+    let document = poppler::Document::from_file(&format!("file://{}", saved.path().display()), None).unwrap();
+    let surface = cairo::ImageSurface::create(cairo::Format::Rgb24, 200, 200).unwrap();
+    document.page(0).unwrap().render(&cairo::Context::new(&surface).unwrap());
+    let (stride, mut surface) = (surface.stride() as usize, surface);
+    let at = 30 * stride + 30 * 4;
+    assert_eq!(surface.data().unwrap()[at..at + 3], [20, 40, 200]);
+    helper.ask_data(Msg::new(OP_UNDO, 0, 0, 0, 0), None);
+    assert_eq!(helper.ask(Msg::new(proto::OP_PAGES_ARRANGE, 0, 0, 0, 0), Some(body(&u32s(&[9])))).a, ERR_RANGE);
+}
+
+#[test]
+fn page_numbers_and_a_watermark_are_read_back() {
+    let file = pages_pdf(&["one", "two"]);
+    let helper = Helper::start(file.path());
+    let numbers = [&4_u32.to_le_bytes()[..], &10_f32.to_le_bytes(), &5_i32.to_le_bytes(), &u32s(&[u32::from('०'), 3]), b"{n}"].concat();
+    let mark = [&0xcc_0000_u32.to_le_bytes()[..], &0.25_f32.to_le_bytes(), &u32s(&[0, 5]), b"Draft"].concat();
+    let all = u32s(&[0, 1]);
+    let put = |op: u32, what: &[u8]| edited(&helper.ask_data(Msg::new(op, 0, 0, 0, 0), Some(body(&[what, &all].concat())))).2;
+    assert_eq!((put(proto::OP_PAGES_NUMBER, &numbers), put(proto::OP_PAGES_WATERMARK, &mark)), (1, 2));
+    let (reply, fd) = helper.ask_data(Msg::new(proto::OP_STAMPS, 0, 0, 0, 0), None);
+    let mut bytes = Vec::new();
+    let mut read = std::fs::File::from(fd.unwrap());
+    read.seek(SeekFrom::Start(0)).unwrap();
+    read.read_to_end(&mut bytes).unwrap();
+    assert_eq!((reply.op, reply.a as usize, bytes), (proto::OP_STAMPS_REPLY, numbers.len(), [numbers, mark].concat()));
+    let text = said(helper.save().path());
+    assert!(text[1].contains('६') && text[1].contains("Draft"), "{text:?}");
+}
+
+#[test]
+fn words_are_found_and_hidden_in_a_copy() {
+    let bytes = |fd: Option<OwnedFd>| {
+        let mut out = Vec::new();
+        if let Some(fd) = fd {
+            let mut file = std::fs::File::from(fd);
+            file.seek(SeekFrom::Start(0)).unwrap();
+            file.read_to_end(&mut out).unwrap();
+        }
+        out
+    };
+    let word = |all: &[u8], i: usize| u32::from_le_bytes(all[i * 4..i * 4 + 4].try_into().unwrap());
+    let file = pages_pdf(&["Asha Rai, 9841234567", "Dear Asha Rai", "nobody"]);
+    let helper = Helper::start(file.path());
+    let find = |page: u32, words: &str| {
+        let (reply, fd) = helper.ask_with(Msg::new(OP_HIDE_FIND, page, 0, 0, 0), words.as_bytes(), None);
+        assert_eq!((reply.op, reply.a, reply.c), (OP_HIDE_FOUND, page, 0), "error code {}", reply.a);
+        (reply.b, bytes(fd))
+    };
+    let (count, kinds) = find(0, "");
+    assert!(count >= 1 && kinds.ends_with(b"9841234567"));
+    assert_eq!(find(2, "Asha Rai").0, 0);
+    // The same name in the other script, in the second place of what was asked.
+    let (count, other) = find(0, "nobody\n\u{906}\u{936}\u{93e} \u{930}\u{93e}\u{908}");
+    assert_eq!((count, word(&other, 0)), (1, 0x1_0000 + 257));
+
+    let mut body = u32s(&[0]);
+    for page in [0, 1] {
+        let (count, found) = find(page, "asha rai");
+        assert_eq!((count, word(&found, 0), word(&found, 1)), (1, 256, 1));
+        body.extend(u32s(&[page, 1]));
+        body.extend_from_slice(&found[12..28]);
+    }
+    let copy = Helper::of_kind("copy", std::path::Path::new("-"));
+    assert_eq!(copy.ask(Msg::new(OP_COPY_OPEN, 0, 0, 0, 0), Some(OwnedFd::from(std::fs::File::open(file.path()).unwrap()))).op, OP_COPY_INFO);
+    let mut places = tempfile::tempfile().unwrap();
+    places.write_all(&body).unwrap();
+    places.seek(SeekFrom::Start(0)).unwrap();
+    let told = copy.ask(Msg::new(OP_COPY_HIDE, 0, 0, 0, 0), Some(places.into()));
+    assert_eq!((told.op, told.a, told.b, told.c, told.d), (OP_COPY_HIDDEN, 2, 0, 0, 0));
+    let out = tempfile::NamedTempFile::new().unwrap();
+    let target = OwnedFd::from(std::fs::OpenOptions::new().write(true).open(out.path()).unwrap());
+    assert_eq!(copy.ask(Msg::new(OP_COPY_SAVE, 0, 0, 0, 0), Some(target)).op, OP_SAVED);
+    let said = said(out.path());
+    assert!(said[0].contains("9841234567") && said[1].starts_with("Dear") && said[2] == "nobody", "{said:?}");
+    assert!(said.iter().all(|page| !page.contains("Asha")), "{said:?}");
+}
+
+fn data(fd: Option<OwnedFd>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    if let Some(fd) = fd {
+        let mut file = std::fs::File::from(fd);
+        file.seek(SeekFrom::Start(0)).unwrap();
+        file.read_to_end(&mut bytes).unwrap();
+    }
+    bytes
+}
+
+fn word(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+
+/// A page with two lines of text and a picture.
+fn page_with_words() -> tempfile::NamedTempFile {
+    let out = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
+    let surface = cairo::PdfSurface::new(400.0, 300.0, out.path()).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    cr.select_font_face("Liberation Serif", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+    cr.set_font_size(14.0);
+    for (y, words) in [(50.0, "The first line of it"), (100.0, "Another one")] {
+        cr.move_to(40.0, y);
+        cr.show_text(words).unwrap();
+    }
+    let mut photo = cairo::ImageSurface::create(cairo::Format::ARgb32, 40, 30).unwrap();
+    photo.data().unwrap().fill(200);
+    cr.set_source_surface(&photo, 200.0, 200.0).unwrap();
+    cr.paint().unwrap();
+    drop(cr);
+    surface.finish();
+    out
+}
+
+/// Everything after the caret places of a block reply that begins at `at`: where that is.
+fn after_places(b: &[u8], at: usize) -> usize {
+    at + 40 + word(b, at + 36) as usize * 20
+}
+
+#[test]
+fn the_words_of_a_page_are_changed_key_by_key_and_undone_in_one_step() {
+    let file = page_with_words();
+    let helper = Helper::start(file.path());
+    let (reply, fd) = helper.ask_data(Msg::new(OP_BLOCKS, 0, 0, 0, 0), None);
+    assert_eq!((reply.op, reply.b, reply.c, reply.d), (OP_BLOCKS_REPLY, 3, 0, 1));
+    let blocks = data(fd);
+    assert_eq!((0..3).map(|i| word(&blocks, i * 24 + 16)).collect::<Vec<_>>(), [0, 0, 4]);
+
+    let (reply, fd) = helper.ask_data(Msg::new(OP_BLOCK_OPEN, 0, 1, 0, 0), None);
+    assert_eq!(reply.op, OP_BLOCK_REPLY);
+    let open = data(fd);
+    // As many places for the caret as letters, and one more.
+    assert_eq!(word(&open, 36), 12);
+    let tail = after_places(&open, 0);
+    assert_eq!((word(&open, tail), word(&open, tail + 4)), (0, 1));
+    let text = open.windows(11).position(|w| w == b"Another one").unwrap();
+    assert!(open[text + 11..].ends_with(b"Liberation Serif"));
+
+    let mut look = open[tail + 8..text - 4].to_vec();
+    let write = |text: &str| {
+        let mut bytes = u32::MAX.to_le_bytes().to_vec();
+        bytes.extend(1_u32.to_le_bytes());
+        bytes.extend(&look);
+        bytes.extend(u32::try_from(text.len()).unwrap().to_le_bytes());
+        bytes.extend(text.as_bytes());
+        helper.ask_data(Msg::new(OP_BLOCK_WRITE, 0, 0, 0, 0), Some(self::body(&bytes)))
+    };
+    for text in ["Another onew", "Another onewo", "Another two"] {
+        let (reply, fd) = write(text);
+        assert_eq!((reply.op, reply.a, reply.c), (OP_EDIT_REPLY, 1, 1), "{text}");
+        let bytes = data(fd);
+        assert_eq!((word(&bytes, 0), word(&bytes, 40) as usize), (0, text.chars().count() + 1));
+    }
+    // The words that were there are no change.
+    assert_eq!(write("Another one").0.c, 0);
+    assert_eq!(write("Another two").0.c, 1);
+    let saved = helper.save();
+    let doc = poppler::Document::from_file(&format!("file://{}", saved.path().display()), None).unwrap();
+    assert!(doc.page(0).unwrap().text().unwrap().contains("Another two"));
+
+    assert_eq!(helper.ask(Msg::new(OP_UNDO, 0, 0, 0, 0), None).c, 0);
+    // What the block was is no longer so.
+    look.clear();
+    let (reply, _) = helper.ask_data(Msg::new(OP_BLOCK_REMOVE, 0, 1, 7, 0), None);
+    assert_eq!((reply.op, reply.a), (proto::OP_ERROR, ERR_RANGE));
+    assert_eq!(helper.ask(Msg::new(OP_BLOCK_REMOVE, 0, 1, 0, 0), None).c, 1);
+    let (reply, fd) = helper.ask_data(Msg::new(OP_BLOCKS, 0, 0, 0, 0), None);
+    assert_eq!((reply.b, reply.c), (2, 1));
+    let place: Vec<u8> = [100.0_f32, 100.0, 180.0, 160.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    drop(fd);
+    let (reply, _) = helper.ask_with(Msg::new(OP_PICTURE_PLACE, 0, 1, 1, 0), &place, None);
+    assert_eq!((reply.op, reply.c), (OP_EDIT_REPLY, 2));
+    let blocks = data(helper.ask_data(Msg::new(OP_BLOCKS, 0, 0, 0, 0), None).1);
+    let at = |i: usize| f32::from_bits(word(&blocks, 24 + i * 4));
+    assert!((at(0) - 100.0).abs() < 0.1 && (at(3) - 160.0).abs() < 0.1, "{:?}", [0, 1, 2, 3].map(at));
+
+    // Two pixels beside each other, into a square: as wide as it, half as high, in its middle.
+    let mut pixels = f32s(&[20.0, 200.0, 60.0, 240.0]);
+    pixels.extend(u32s(&[2, 1]));
+    pixels.extend([255, 0, 0, 255, 0, 0, 255, 255]);
+    let (reply, _) = helper.ask_data(Msg::new(OP_PICTURE_ADD, 0, 0, 2, 0), Some(self::body(&pixels)));
+    assert_eq!((reply.op, reply.c), (OP_EDIT_REPLY, 3));
+    let (reply, fd) = helper.ask_data(Msg::new(OP_BLOCKS, 0, 0, 0, 0), None);
+    assert_eq!(reply.b, 3);
+    let blocks = data(fd);
+    let at = [0, 1, 2, 3].map(|i| f32::from_bits(word(&blocks, 48 + i * 4)));
+    assert!(at.iter().zip([20.0, 210.0, 60.0, 230.0]).all(|(a, b)| (a - b).abs() < 0.1), "{at:?}");
+}

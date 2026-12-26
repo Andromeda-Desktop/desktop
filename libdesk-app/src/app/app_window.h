@@ -384,6 +384,8 @@ public:
   [[nodiscard]] float uiScale() const noexcept { return m_uiScale; }
   // The desktop's ui scale; the caller rebuilds the window after a change.
   void setUiScale(float scale) noexcept { m_uiScale = scale; }
+  // Device px per logical px of the screen it is on; 1 before it shows. A picture drawn for the scene needs that many.
+  [[nodiscard]] float pixelScale() const;
   [[nodiscard]] InputDispatcher& input() noexcept { return m_input; }
   [[nodiscard]] Toplevel* surface() noexcept { return m_surface.get(); }
   // Content ticks (clocks, elapsed times) start through ShownTimer on this, so they stop while the window is not shown.

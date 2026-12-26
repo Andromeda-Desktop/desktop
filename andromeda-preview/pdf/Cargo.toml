@@ -1,0 +1,31 @@
+[package]
+name = "andromeda-pdf"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+publish = false
+build = "build.rs"
+
+[dependencies]
+glib = "0.22"
+cairo-rs = { version = "0.22", default-features = false, features = ["pdf", "v1_16"] }
+pango = { version = "0.22", features = ["v1_50"] }
+pangocairo = "0.22"
+freetype-rs = "0.38"
+fast_image_resize = "5"
+flate2 = "1"
+jpeg-decoder = { version = "0.3", default-features = false }
+jpeg-encoder = "0.6"
+libc = "0.2"
+unicode-segmentation = "1"
+
+[build-dependencies]
+cc = "1"
+pkg-config = "0.3"
+
+[dev-dependencies]
+poppler-rs = { version = "0.26", features = ["v25_6"] }
+
+[lints.rust]
+unsafe_code = "deny"

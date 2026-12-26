@@ -5,9 +5,12 @@ use crate::proto::{
     OP_PAGE, OP_SELECT_REPLY, OP_SIZES_REPLY, OP_TEXT_REPLY, MAX_SIZES, SELECT_GLYPH, SELECT_LINE, SELECT_WORD,
 };
 use crate::paper::Paper;
+use crate::old::Old;
+use crate::select::{Area, Letters, Unit};
 use crate::turn::Turn;
 use rustix::fd::OwnedFd;
 use rustix::fs::{MemfdFlags, SealFlags};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, Write};
@@ -29,7 +32,7 @@ const SCAN: f64 = 0.85;
 const PROBE_SCALE: f64 = 0.5;
 
 /// Draws the `w` x `h` part at (`x`, `y`) of the turned `page` at `scale` pixels per point, on white.
-fn paint(page: &poppler::Page, turn: Turn, scale: f64, x: u32, y: u32, w: u32, h: u32) -> Result<cairo::ImageSurface, u32> {
+pub(crate) fn paint(page: &poppler::Page, turn: Turn, scale: f64, x: u32, y: u32, w: u32, h: u32) -> Result<cairo::ImageSurface, u32> {
     let wi = i32::try_from(w).map_err(|_| ERR_TOO_LARGE)?;
     let hi = i32::try_from(h).map_err(|_| ERR_TOO_LARGE)?;
     let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, wi, hi).map_err(|_| ERR_DECODE)?;
@@ -158,11 +161,30 @@ pub fn text_reply(file: &mut File) -> Result<(Msg, OwnedFd), u32> {
 
 pub struct Pdf {
     doc: poppler::Document,
-    /// Annotations added in this session, by id - 1; None once removed.
-    annots: Vec<Option<(u32, poppler::Annot)>>,
+    /// The file and what opened it, until the first change; then the engine holds the document (`edit.rs`).
+    file: File,
+    password: Vec<u8>,
+    engine: Option<andromeda_pdf::Doc>,
+    /// The pages the window knows: what they are and how they show.
+    pub(crate) known: Vec<andromeda_pdf::doc::Page>,
+    /// For `OP_PAGES_OUT`.
+    pub(crate) picked: Vec<usize>,
+    /// The page that Edit works on.
+    pub(crate) open: Option<crate::page_edit::Open>,
     paper: Paper,
     /// The photos of the pages drawn on another paper than white, by page.
-    photos: HashMap<u32, Vec<[f64; 4]>>,
+    pub(crate) photos: HashMap<u32, Vec<[f64; 4]>>,
+    /// Of the page a selection was last asked for; none in it when poppler cannot say.
+    letters: RefCell<Option<(u32, Option<Letters>)>>,
+    /// Which of its fonts store Nepali as Latin letters.
+    pub(crate) old: RefCell<Old>,
+}
+
+impl Drop for Pdf {
+    fn drop(&mut self) {
+        self.password.fill(0);
+        std::hint::black_box(&self.password);
+    }
 }
 
 fn centi_points(v: f64) -> u32 {
@@ -266,64 +288,76 @@ pub(crate) fn push_rect(out: &mut Vec<u8>, x0: f64, y0: f64, x1: f64, y1: f64) {
     }
 }
 
-/// The box of each selected line, in points from the top left. Poppler's newer call joins lines of one length to a
-/// single box, and a highlight over such a box is one tall mark with bulging ends.
+/// The page's letters in reading order, and whether they are read from an old Nepali font.
 #[allow(unsafe_code)]
-fn selected_lines(page: &poppler::Page, style: poppler::SelectionStyle, selection: &mut poppler::Rectangle) -> Vec<[f64; 4]> {
-    use glib::translate::{IntoGlib, ToGlibPtr, ToGlibPtrMut};
+pub(crate) fn letters(page: &poppler::Page, old: &mut Old) -> Option<(Letters, bool)> {
+    use glib::translate::ToGlibPtr;
     use poppler::ffi;
-    // The boxes come in whole device pixels at this scale; 10 keeps a tenth of a point.
-    const SCALE: f64 = 10.0;
-    let mut lines: Vec<[f64; 4]> = Vec::new();
-    // SAFETY: page and selection are alive; every element of the list is a PopplerRectangle, and the list is freed once.
-    unsafe {
-        let list = ffi::poppler_page_get_selection_region(
-            page.to_glib_none().0, SCALE, style.into_glib(), selection.to_glib_none_mut().0,
-        );
-        let mut at = list;
-        while let Some(link) = at.as_ref() {
-            let r = &*link.data.cast::<ffi::PopplerRectangle>();
-            let line = [r.x1.min(r.x2), r.y1.min(r.y2), r.x1.max(r.x2), r.y1.max(r.y2)].map(|v| v / SCALE);
-            if line[2] > line[0] && line[3] > line[1] {
-                lines.push(line);
-            }
-            at = link.next;
+    let text = page.text()?;
+    let mut list = std::ptr::null_mut();
+    let mut count = 0;
+    // SAFETY: page is alive; on success the list holds `count` rectangles and is ours to free.
+    let boxes: Vec<Area> = unsafe {
+        if ffi::poppler_page_get_text_layout(page.to_glib_none().0, &raw mut list, &raw mut count) == 0 || list.is_null() {
+            return None;
         }
-        ffi::poppler_page_selection_region_free(list);
+        let boxes = std::slice::from_raw_parts(list, count as usize)
+            .iter()
+            .map(|r| [r.x1.min(r.x2), r.y1.min(r.y2), r.x1.max(r.x2), r.y1.max(r.y2)])
+            .collect();
+        glib::ffi::g_free(list.cast());
+        boxes
+    };
+    let codes: Vec<char> = text.chars().collect();
+    if codes.len() == boxes.len()
+        && let Some(shown) = old.read(&codes, &boxes, &runs(page, codes.len()))
+    {
+        return Some((Letters::new(&shown.text, shown.boxes)?.joined(shown.starts), true));
     }
-    // The boxes of close lines overlap, and marked twice the strip between them is darker: they meet halfway.
-    for i in 1..lines.len() {
-        let ([ax0, ay0, ax1, ay1], [bx0, by0, bx1, by1]) = (lines[i - 1], lines[i]);
-        if ax0 < bx1 && bx0 < ax1 && ay0 < by0 && by0 < ay1 && ay1 < by1 {
-            let meet = f64::midpoint(ay1, by0);
-            lines[i - 1][3] = meet;
-            lines[i][1] = meet;
-        }
-    }
-    lines
+    Some((Letters::new(&text, boxes)?, false))
+}
+
+/// The font's name for each run of the page's letters, without the mark of one whose unused letters were left out.
+#[allow(unsafe_code)]
+fn runs(page: &poppler::Page, letters: usize) -> Vec<(String, std::ops::Range<usize>)> {
+    use glib::translate::{Stash, ToGlibPtr};
+    let run = |part: poppler::TextAttributes| {
+        let held: Stash<*mut poppler::ffi::PopplerTextAttributes, _> = part.to_glib_none();
+        // SAFETY: `held` keeps the record alive, and its name is null or a string that it owns.
+        let (name, from, last) = unsafe {
+            let raw = &*held.0;
+            let name = (!raw.font_name.is_null()).then(|| std::ffi::CStr::from_ptr(raw.font_name).to_string_lossy().into_owned());
+            (name?, usize::try_from(raw.start_index).ok()?, usize::try_from(raw.end_index).ok()?)
+        };
+        let to = (last + 1).min(letters);
+        (from < to).then(|| (name.rsplit('+').next().unwrap_or(&name).to_owned(), from..to))
+    };
+    page.text_attributes().into_iter().filter_map(run).collect()
 }
 
 impl Pdf {
-    pub(crate) fn doc(&self) -> &poppler::Document {
-        &self.doc
+    /// The engine, opened on first use.
+    pub(crate) fn engine(&mut self) -> Result<&mut andromeda_pdf::Doc, u32> {
+        if self.engine.is_none() {
+            let engine = crate::edit::open_engine(&self.file, &self.password, self.doc.n_pages())?;
+            self.known = engine.pages().to_vec();
+            self.engine = Some(engine);
+        }
+        self.engine.as_mut().ok_or(ERR_DECODE)
     }
 
-    pub(crate) fn keep_annot(&mut self, page: u32, annot: poppler::Annot) -> u32 {
-        self.annots.push(Some((page, annot)));
-        u32::try_from(self.annots.len()).unwrap_or(u32::MAX)
+    /// poppler opens what the engine holds now.
+    pub(crate) fn reload(&mut self) -> Result<(), u32> {
+        let bytes = glib::Bytes::from_owned(self.engine()?.current());
+        self.doc = poppler::Document::from_bytes(&bytes, None).map_err(|_| ERR_DECODE)?;
+        self.letters.take();
+        self.open = None;
+        Ok(())
     }
 
-    pub(crate) fn take_annot(&mut self, id: u32) -> Option<(u32, poppler::Annot)> {
-        self.annots.get_mut(usize::try_from(id).ok()?.checked_sub(1)?)?.take()
-    }
-
-    pub(crate) fn annot(&self, id: u32) -> Option<&(u32, poppler::Annot)> {
-        self.annots.get(usize::try_from(id).ok()?.checked_sub(1)?)?.as_ref()
-    }
-
-    /// The annotations this session knows, with their ids.
-    pub(crate) fn kept_annots(&self) -> impl Iterator<Item = (u32, &(u32, poppler::Annot))> {
-        (1u32..).zip(&self.annots).filter_map(|(id, kept)| Some((id, kept.as_ref()?)))
+    /// Whether any page has something to fill in.
+    pub(crate) fn has_form(&self) -> bool {
+        self.engine.is_some() || (0..self.doc.n_pages()).filter_map(|i| self.doc.page(i)).any(|p| !p.form_field_mapping().is_empty())
     }
 
     pub(crate) fn page(&self, index: u32) -> Result<poppler::Page, u32> {
@@ -431,6 +465,16 @@ impl Pdf {
         let query = std::str::from_utf8(query).ok().filter(|q| !q.trim().is_empty()).ok_or(ERR_BAD_REQUEST)?;
         let page = self.page(index)?;
         let (_, height) = page.size();
+        // Poppler looks for the codes that an old Nepali font stores, not for what the page shows.
+        if let Some((letters, true)) = letters(&page, &mut self.old.borrow_mut()) {
+            let mut rects = Vec::new();
+            for [x0, y0, x1, y1] in letters.find(query).into_iter().take(MAX_RECTS) {
+                push_rect(&mut rects, x0, y0, x1, y1);
+            }
+            let count = u32::try_from(rects.len() / 16).unwrap_or(0);
+            let fd = if count > 0 { Some(sealed("preview-find", &rects)?) } else { None };
+            return Ok((Msg::new(OP_FIND_REPLY, index, count, 0, 0), fd));
+        }
         let hits = page.find_text_with_options(
             query,
             poppler::FindFlags::DEFAULT | poppler::FindFlags::IGNORE_DIACRITICS | poppler::FindFlags::MULTILINE,
@@ -450,10 +494,10 @@ impl Pdf {
     /// # Errors
     /// `ERR_RANGE` for a page past the end, `ERR_BAD_REQUEST` for a bad area or unit.
     pub fn select(&self, index: u32, unit: u32, area: &[u8]) -> Result<(Msg, Option<OwnedFd>), u32> {
-        let style = match unit {
-            SELECT_GLYPH => poppler::SelectionStyle::Glyph,
-            SELECT_WORD => poppler::SelectionStyle::Word,
-            SELECT_LINE => poppler::SelectionStyle::Line,
+        let unit = match unit {
+            SELECT_GLYPH => Unit::Letter,
+            SELECT_WORD => Unit::Word,
+            SELECT_LINE => Unit::Line,
             _ => return Err(ERR_BAD_REQUEST),
         };
         let v: Vec<f64> = area
@@ -466,13 +510,18 @@ impl Pdf {
             return Err(ERR_BAD_REQUEST);
         }
         let page = self.page(index)?;
-        let mut rect = poppler::Rectangle::new();
-        rect.set_x1(v[0]);
-        rect.set_y1(v[1]);
-        rect.set_x2(v[2]);
-        rect.set_y2(v[3]);
-        let text = page.selected_text(style, &mut rect).map(|t| t.to_string()).unwrap_or_default();
-        let mut lines = selected_lines(&page, style, &mut rect);
+        // A drag asks for the same page at every step.
+        let mut held = self.letters.borrow_mut();
+        if held.as_ref().is_none_or(|(at, _)| *at != index) {
+            *held = Some((index, letters(&page, &mut self.old.borrow_mut()).map(|(letters, _)| letters)));
+        }
+        let (text, mut lines) = match held.as_ref() {
+            Some((_, Some(page))) => {
+                let taken = page.between((v[0], v[1]), (v[2], v[3]), unit);
+                (page.text(taken.clone()), page.areas(taken))
+            }
+            _ => (String::new(), Vec::new()),
+        };
         lines.truncate(MAX_RECTS);
         let count = lines.len();
         let mut out = Vec::new();
@@ -500,6 +549,7 @@ impl Pdf {
             _ if bytes.contains(&0) => return Err((ERR_BAD_REQUEST, String::new())),
             _ => Some(std::str::from_utf8(bytes).map_err(|_| (ERR_BAD_REQUEST, String::new()))?),
         };
+        let kept = file.try_clone().map_err(|_| (ERR_DECODE, String::new()))?;
         let doc = poppler::Document::from_fd(file.into_raw_fd(), password).map_err(|err| {
             let detail = err.message();
             let lower = detail.to_ascii_lowercase();
@@ -524,7 +574,7 @@ impl Pdf {
             };
             (code, safe)
         })?;
-        Ok(Self { doc, annots: Vec::new(), paper: Paper::White, photos: HashMap::new() })
+        Ok(Self { doc, file: kept, password: bytes.to_vec(), engine: None, known: Vec::new(), picked: Vec::new(), open: None, paper: Paper::White, photos: HashMap::new(), letters: RefCell::default(), old: RefCell::default() })
     }
 
     #[must_use]
