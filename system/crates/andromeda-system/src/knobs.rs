@@ -98,15 +98,7 @@ impl Knobs {
         polkit::check(conn, &header, action(knob)?).await?;
         let value = to_toml(value).ok_or_else(|| Error::InvalidArgs("value is s, b, a number or as".into()))?;
         let owner = sender(&header)?;
-        let mut policy = self.policy.lock().await;
-        if knob == CHARGE_LIMIT && policy.engine.knob(knob).is_some_and(|k| k.baseline == Baseline::Unknown) {
-            let on = battery::charge_limit_enabled(conn).await.map_err(|e| failed(&e))?;
-            policy.engine.init_baseline(knob, KnobValue::Bool(on));
-        }
-        let (id, changes) =
-            policy.engine.hold(knob, &owner, reason, &value, policy::now_ms()).map_err(Error::InvalidArgs)?;
-        policy.commit(conn, changes, None).await.map_err(|e| failed(&e))?;
-        Ok(id.to_string())
+        Ok(place(conn, &self.policy, knob, &owner, reason, &value).await?.to_string())
     }
 
     /// Ends one of the caller's holds.
@@ -145,6 +137,25 @@ impl Knobs {
             })
             .collect()
     }
+}
+
+/// Holds `knob` for `owner` and applies it; returns the hold id.
+async fn place(
+    conn: &Connection,
+    policy: &Shared,
+    knob: &str,
+    owner: &str,
+    reason: &str,
+    value: &toml::Value,
+) -> Result<u64> {
+    let mut policy = policy.lock().await;
+    if knob == CHARGE_LIMIT && policy.engine.knob(knob).is_some_and(|k| k.baseline == Baseline::Unknown) {
+        let on = battery::charge_limit_enabled(conn).await.map_err(|e| failed(&e))?;
+        policy.engine.init_baseline(knob, KnobValue::Bool(on));
+    }
+    let (id, changes) = policy.engine.hold(knob, owner, reason, value, policy::now_ms()).map_err(Error::InvalidArgs)?;
+    policy.commit(conn, changes, None).await.map_err(|e| failed(&e))?;
+    Ok(id)
 }
 
 /// The user's choice for `knob`: it ends the automatic episodes and client holds on it, then applies.
@@ -189,4 +200,117 @@ pub async fn release_on_exit(conn: Connection, policy: Shared) -> zbus::Result<(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::unused_self)] // D-Bus signatures
+mod tests {
+    use std::path::Path;
+    use std::sync::{Arc, Mutex};
+
+    use zbus::{OwnedObjectPath, connection};
+
+    use super::*;
+    use crate::bus::tests::private_bus;
+
+    const DEVICE: &str = "/org/freedesktop/UPower/devices/battery_BAT0";
+    const SESSION: &str = ":1.99";
+
+    struct UPower;
+
+    #[interface(name = "org.freedesktop.UPower")]
+    impl UPower {
+        fn enumerate_devices(&self) -> Vec<OwnedObjectPath> {
+            vec![DEVICE.try_into().unwrap()]
+        }
+    }
+
+    /// The charge limit UPower keeps.
+    struct Battery(Arc<Mutex<bool>>);
+
+    #[interface(name = "org.freedesktop.UPower.Device")]
+    impl Battery {
+        fn enable_charge_threshold(&self, enabled: bool) {
+            *self.0.lock().unwrap() = enabled;
+        }
+        #[zbus(property)]
+        fn charge_threshold_supported(&self) -> bool {
+            true
+        }
+        #[zbus(property)]
+        fn charge_threshold_enabled(&self) -> bool {
+            *self.0.lock().unwrap()
+        }
+    }
+
+    async fn upower(bus: &str, limit: &Arc<Mutex<bool>>) -> Connection {
+        let bus = connection::Builder::address(bus).name(battery::UPOWER).serve_at("/org/freedesktop/UPower", UPower);
+        bus.serve_at(DEVICE, Battery(limit.clone())).build().await.unwrap()
+    }
+
+    fn started(dir: &Path) -> Shared {
+        policy::new(dir.join("explain.jsonl"), dir.join("knobs.toml"), dir.join("before-holds.toml"))
+    }
+
+    fn state_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("andromeda-knobs-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    async fn end(conn: &Connection, policy: &Shared) {
+        let mut policy = policy.lock().await;
+        let changes = policy.engine.release(SESSION, None);
+        policy.commit(conn, changes, None).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_charge_limit_goes_back_after_a_restart_in_a_hold() {
+        let (_bus, address) = private_bus();
+        let limit = Arc::new(Mutex::new(false));
+        let _upower = upower(&address, &limit).await;
+        let conn = connection::Builder::address(address.as_str()).build().await.unwrap();
+        let dir = state_dir("limit");
+        let hold = async |policy: &Shared| {
+            place(&conn, policy, CHARGE_LIMIT, SESSION, "battery.optimized_charging", &true.into()).await.unwrap();
+        };
+        let on = || *limit.lock().unwrap();
+
+        // The hold is placed again after the restart, and ends.
+        hold(&started(&dir)).await;
+        assert!(on());
+        let policy = started(&dir);
+        hold(&policy).await;
+        assert!(on());
+        end(&conn, &policy).await;
+        assert!(!on(), "the limit of our own hold passed for the value from before it");
+
+        // Nobody places the hold again: UPower's battery comes, and gets its value back.
+        hold(&policy).await;
+        let policy = started(&dir);
+        policy.lock().await.restore_charge_limit(&conn).await.unwrap();
+        assert!(!on());
+
+        // UPower comes back during a hold: the hold stays.
+        hold(&policy).await;
+        policy.lock().await.restore_charge_limit(&conn).await.unwrap();
+        assert!(on());
+        end(&conn, &policy).await;
+        assert!(!on());
+
+        // Without a hold of ours, what UPower has is somebody's choice.
+        *limit.lock().unwrap() = true;
+        started(&dir).lock().await.restore_charge_limit(&conn).await.unwrap();
+        assert!(on());
+
+        // A choice of the user in a hold is what counts after a restart.
+        *limit.lock().unwrap() = false;
+        let policy = started(&dir);
+        hold(&policy).await;
+        set_user(&conn, &policy, CHARGE_LIMIT, KnobValue::Bool(true)).await.unwrap();
+        started(&dir).lock().await.restore_charge_limit(&conn).await.unwrap();
+        assert!(on());
+        tokio::fs::remove_dir_all(dir).await.unwrap();
+    }
 }
