@@ -539,6 +539,7 @@ void Application::initLockScreenAndSession() {
     m_lockScreen.onOutputPowerChanged();
     syncLockStreamPause();
     syncBarUnseen();
+    syncAmbientPause();
     const bool screenOn = !m_compositorPlatform.allOutputsOff();
     applyPresence(m_presenceWatch.setScreenOn(screenOn));
     m_screenOffLock.setScreenOn(screenOn);
