@@ -100,12 +100,33 @@ namespace andromeda::os {
 
   void syncToDisk(std::FILE* file) { (void)::fsync(::fileno(file)); }
 
+  namespace {
+    bool syncFd(int fd) {
+      while (::fsync(fd) != 0) {
+        if (errno != EINTR) {
+          return errno == EINVAL || errno == ENOSYS || errno == ENOTSUP;
+        }
+      }
+      return true;
+    }
+  } // namespace
+
+  bool syncPath(const std::filesystem::path& path) {
+    const int fd = ::open(path.empty() ? "." : path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+      return errno == EACCES; // a folder can be writable and not readable
+    }
+    const bool ok = syncFd(fd);
+    ::close(fd);
+    return ok;
+  }
+
   bool makeDirectory(const std::filesystem::path& dir, unsigned mode) {
     return ::mkdir(dir.c_str(), static_cast<mode_t>(mode)) == 0 || errno == EEXIST;
   }
 
   bool writeAndReplace(const std::filesystem::path& temporary, const std::filesystem::path& path,
-                       std::initializer_list<std::string_view> parts, unsigned fileMode) {
+                       std::initializer_list<std::string_view> parts, unsigned fileMode, bool synced) {
     const int fd = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW,
                           static_cast<mode_t>(fileMode));
     if (fd < 0) {
@@ -113,14 +134,16 @@ namespace andromeda::os {
     }
     // Held until close: removeIfUnheld in another process leaves a locked temporary alone.
     ::flock(fd, LOCK_EX);
+    const bool fresh = synced && ::access(path.c_str(), F_OK) != 0;
     // rename is atomic: a crash mid-write keeps the previous file.
     const bool ok = std::ranges::all_of(parts, [fd](std::string_view part) { return writeAll(fd, part); }) &&
-                    ::rename(temporary.c_str(), path.c_str()) == 0;
+                    (!synced || syncFd(fd)) && ::rename(temporary.c_str(), path.c_str()) == 0;
     if (!ok) {
       ::unlink(temporary.c_str());
     }
     ::close(fd);
-    return ok;
+    // Power loss after a replacing rename leaves one of two whole files; a new name can go missing.
+    return ok && (!fresh || syncPath(path.parent_path()));
   }
 
   bool exchangeExisting(const std::filesystem::path& a, const std::filesystem::path& b) {
