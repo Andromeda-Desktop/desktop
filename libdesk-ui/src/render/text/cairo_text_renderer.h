@@ -225,6 +225,7 @@ private:
   struct QuadRun {
     bool color = false;      // from the colour atlas
     std::uint32_t ink = 0;   // 0xRRGGBBAA; 0 = the draw colour
+    std::uint16_t page = 0;
     std::vector<float> positions;
     std::vector<float> texcoords;
   };
