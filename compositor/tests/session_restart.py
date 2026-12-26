@@ -6,12 +6,14 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import queue
 import signal
 import socket
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HELPER = r'''#!PYTHON
@@ -66,14 +68,26 @@ def await_callback(sock, timeout):
             offset += word >> 16
 
 
-def await_notify(notify, want, timeout):
+def read_notify(notify):
+    """Reads the notify socket all the time, as systemd does: a container's network namespace queues only 10 datagrams,
+    and the compositor's next watchdog ping would block it."""
+    messages = queue.Queue()
+
+    def read():
+        while True:
+            messages.put(notify.recv(128))
+
+    threading.Thread(target=read, daemon=True).start()
+    return messages
+
+
+def await_notify(messages, want, timeout):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        notify.settimeout(max(0.01, deadline - time.monotonic()))
         try:
-            if notify.recv(128) == want:
+            if messages.get(timeout=max(0.01, deadline - time.monotonic())) == want:
                 return
-        except socket.timeout:
+        except queue.Empty:
             break
     raise AssertionError(f"no {want!r} within {timeout} s")
 
@@ -102,8 +116,9 @@ def main(binary, mode):
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         listener.bind(str(root / "wayland-andromeda"))
         listener.listen(16)
-        notify = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-        notify.bind(str(root / "notify"))
+        notify_socket = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        notify_socket.bind(str(root / "notify"))
+        notify = read_notify(notify_socket)
 
         environment = {k: v for k, v in os.environ.items()
                        if k not in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "ANDROMEDA_SOCKET",
@@ -133,7 +148,8 @@ def main(binary, mode):
         # Above 3, so the shell redirect "3<&fd fd<&-" never closes the socket it just moved.
         # The test crashes the compositor on purpose: no core dump (about 1 s each for the debug binary).
         fd = fcntl.fcntl(listener.fileno(), fcntl.F_DUPFD_CLOEXEC, 10)
-        command = ["/bin/sh", "-c",
+        # Bash: dash (Ubuntu's /bin/sh) takes only one digit in a redirect.
+        command = ["bash", "-c",
                    f'ulimit -c 0; export SYSTEMD_EXEC_PID=$$ LISTEN_PID=$$ WATCHDOG_PID=$$; exec "$@" 3<&{fd} {fd}<&-',
                    "session-restart", str(binary), "-c", str(config),
                    "--trust-binary", str(Path(os.environ["ANDROMEDA_LOCK_CLIENT"]).resolve().parent) + "/"]
