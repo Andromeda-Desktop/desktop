@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstdio>
+#include <cstdlib>
 #include <chrono>
 #include <vector>
 #include <cmath>
@@ -815,6 +817,7 @@ std::optional<RenderLayer> GlesRenderBackend::beginLayer(std::uint32_t width, st
       return std::nullopt;
     }
     m_layer = std::move(layer);
+    if(std::getenv("ANDROMEDA_RENDER_INVENTORY")!=nullptr) std::fprintf(stderr,"TEXMEM role gen=%llu id=%u role=layer w=%u h=%u\n",static_cast<unsigned long long>(m_textureManager.generation()),static_cast<unsigned>(m_layer->colorTexture().value()),m_layer->width(),m_layer->height());
   }
   LayerReturn back;
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &back.framebuffer);
