@@ -102,8 +102,9 @@ int main() {
       readList.size() == 1 ? readList[0].name + clock({}, whole.from + readList[0].sleeps * kMinute) : "?",
       "New York22:00"
   );
-  TimeData::read("not toml [", readHome, readList);
-  same(std::to_string(readList.size()), "0");
+  // A file that is not TOML leaves the cities as they were.
+  same(TimeData::read("not toml [", readHome, readList) == TimeData::Read::None ? "none" : "?", "none");
+  same(std::to_string(readList.size()), "1");
 
   same(
       TimeData::guessSign("Work") + " " + TimeData::guessSign("Nepal holidays") + " " + TimeData::guessSign("Anything"),
