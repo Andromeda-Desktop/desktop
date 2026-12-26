@@ -2662,6 +2662,15 @@
     "sign-in": "Sign In",
     "unlock": "Unlock"
   },
+  "photo-grid": {
+    "count": "{count} selected",
+    "count-plural": "{count} selected",
+    "delete": "Delete",
+    "done": "Clear selection",
+    "send": "Send",
+    "star": "Star",
+    "video": "Video"
+  },
   "plugins": {
     "auto-disabled": {
       "body-errors": "{plugin} hit too many errors and was disabled. Reload it after fixing the issue.",

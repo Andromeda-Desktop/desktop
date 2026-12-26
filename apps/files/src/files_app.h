@@ -104,6 +104,7 @@ public:
                  std::filesystem::path start = {}); // start: the folder it opens at; empty = the usual one
   // A pane's typed search below `folder` (empty = This PC); it replaces that pane's one before.
   void search(const void* pane, const std::filesystem::path& folder, const std::string& text, std::string_view kind);
+  void showFromFileManager(FileManager1::Show show, const std::vector<std::string>& uris, const std::string& startupId);
 
 protected:
   void startup() override;
@@ -171,7 +172,6 @@ private:
   std::map<std::uint64_t, std::function<void(std::vector<std::filesystem::path>)>> m_localPicks;
   std::map<std::uint64_t, std::function<void(std::optional<pdfSave::Target>)>> m_localSavePicks;
   std::uint64_t m_nextLocalPick = std::uint64_t{1} << 62;
-  void showFromFileManager(FileManager1::Show show, const std::vector<std::string>& uris, const std::string& startupId);
   struct Dialog { // an Open With or Access window and its portal request
     std::uint64_t id = 0;
     std::unique_ptr<AppChooserSheet> chooser;

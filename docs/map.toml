@@ -1742,6 +1742,15 @@ test = "tests/e2e/files_photo_edit.sh"
 build = "shell"
 
 [[feature]]
+name = "apps: Photos, photo library"
+keywords = ["all photos", "photos by day", "timeline", "photo places", "starred photos", "videos", "search photos", "photo grid", "years", "pick photos", "live photo", "date taken", "find photos", "photos in downloads", "what is a photo"]
+module = "shell"
+entry = ["apps/files/src/photos_page.cpp", "apps/files/src/photo_library.cpp", "apps/files/src/photo_rule.cpp", "apps/files/src/media_facts.cpp", "libdesk-ui/src/ui/files/photo_grid.cpp", "libdesk-ui/src/ui/files/photo_rows.cpp"]
+test = "tests/e2e/photos_library.sh"
+build = "shell"
+notes = "Photos outside Pictures come from the file index (libdesk-system/src/system/index_files.h) and count when photo_rule.cpp says so: tests/e2e/photos_finds.sh."
+
+[[feature]]
 name = "apps: Files tabs and Open In"
 keywords = ["tabs", "tab bar", "reopen tab", "open in", "new tab", "other pane"]
 module = "shell"

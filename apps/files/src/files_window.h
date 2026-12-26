@@ -116,9 +116,10 @@ public:
   void editSmartFolder();
   void removeSmartFolder();
   void goSmart(const std::string& name);
-  // Photos (dev.andromeda.Photos.desktop): every image under Pictures, subfolders included, newest first, in the
-  // Gallery view; a search kept as a listing (not saved as a sidebar place).
+  // Photos (dev.andromeda.Photos.desktop): every photo and video under Pictures, subfolders included, the one
+  // taken last first, in the Gallery view.
   void showPhotos();
+  [[nodiscard]] bool inPhotos() const;
   [[nodiscard]] bool inSmartFolder() const;
   [[nodiscard]] bool canSaveSearch() const;
   [[nodiscard]] class SmartFolderSheet* smartSheet() const;
@@ -255,13 +256,14 @@ public:
   void phoneImport(bool all);
   void shareByEmail();
   // The Share rows as a menu at a scene point (the details pane Share button).
-  void showShareMenu(float sceneX, float sceneY);
+  void showShareMenu(float sceneX, float sceneY, AppWindow::ContextMenuOrigin origin = AppWindow::ContextMenuOrigin::Button);
   // The Always Open With rows for `file` under a button; `changed` runs after a pick wrote the default.
   void showAlwaysOpenWithMenu(const std::filesystem::path& file, float sceneX, float sceneY, std::function<void()> changed);
   void setDefaultApp(const std::filesystem::path& file, const std::string& id, std::function<void()> changed);
   // The Open With sheet; `alwaysUse` presets its "Always use" switch.
   void presentOpenWith(std::vector<std::filesystem::path> paths, bool alwaysUse);
-  void galleryAction(std::string_view action, float sceneX, float sceneY); // the Gallery actions capsule
+  void galleryAction(std::string_view action, float sceneX, float sceneY);
+  void photosAction(std::string_view action, float sceneX, float sceneY); // what the library's bar does with the picked ones // the Gallery actions capsule
   // Photo edits in the Gallery (files_window_photo.cpp).
   // `left`: an edit people left unsaved, to go on with.
   [[nodiscard]] bool canEditPhoto(const std::filesystem::path& photo) const;
@@ -574,6 +576,7 @@ private:
   WindowToast m_toast;
   void syncToast();
   void refreshSearches();
+  std::unique_ptr<class PhotosPage> m_photosPage; // the Photos window
   Timer m_searchTimer;
   Timer m_toastTimer;
   // Copy Text: the job runs under its progress notice; the decoder first, the job uses it.

@@ -409,6 +409,8 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/files/file_columns.cpp',
   'src/ui/files/file_gallery.cpp',
   'src/ui/files/photo_edit.cpp',
+  'src/ui/files/photo_grid.cpp',
+  'src/ui/files/photo_rows.cpp',
   'src/ui/files/photo_dial.cpp',
   'src/ui/files/photo_editor.cpp',
   'src/ui/files/photo_editor_parts.cpp',
@@ -527,6 +529,7 @@ if is_wayland and not meson.is_subproject()
   test('text_document', executable('text_document_test', 'tests/text_document_test.cpp', dependencies: desk_ui_dep))
   test('file_name_wrap', executable('file_name_wrap_test', 'tests/file_name_wrap_test.cpp', dependencies: desk_ui_dep))
   test('photo_edit', executable('photo_edit_test', 'tests/photo_edit_test.cpp', dependencies: desk_ui_dep))
+  test('photo_rows', executable('photo_rows_test', 'tests/photo_rows_test.cpp', dependencies: desk_ui_dep))
   test('photo_marks', executable('photo_marks_test', 'tests/photo_marks_test.cpp', dependencies: desk_ui_dep))
   test('photo_parts', executable('photo_parts_test', 'tests/photo_parts_test.cpp', dependencies: desk_ui_dep))
   test('photo_fill', executable('photo_fill_test', 'tests/photo_fill_test.cpp', dependencies: desk_ui_dep))

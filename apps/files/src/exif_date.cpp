@@ -365,14 +365,29 @@ namespace {
     }
     return true;
   }
+
+  // A turned photo keeps its place among the others: a second later, as an edit does, so thumbnails notice the change.
+  void keepTime(const std::filesystem::path& file, const struct stat& before) {
+    std::array<timespec, 2> times{timespec{.tv_sec = 0, .tv_nsec = UTIME_OMIT}, before.st_mtim};
+    times[1].tv_sec += 1;
+    ::utimensat(AT_FDCWD, file.c_str(), times.data(), 0);
+  }
 } // namespace
 
 bool rotateJpegClockwise(const std::filesystem::path& file) {
+  struct stat before{};
+  if (::stat(file.c_str(), &before) != 0) {
+    return false;
+  }
   const std::string head = readHead(file);
   const auto at = jpegOrientationOffset(head);
   if (!at && !jpegTiff(head) && head.size() >= 4 && static_cast<std::uint8_t>(head[0]) == 0xff &&
       static_cast<std::uint8_t>(head[1]) == 0xd8) {
-    return addOrientation(file, head, 6);
+    const bool ok = addOrientation(file, head, 6);
+    if (ok) {
+      keepTime(file, before);
+    }
+    return ok;
   }
   if (!at) {
     return false; // EXIF without an Orientation entry: adding one means rewriting its IFD
@@ -392,7 +407,11 @@ bool rotateJpegClockwise(const std::filesystem::path& file) {
   }
   io.seekp(static_cast<std::streamoff>(*at));
   io.write(out.data(), out.size());
-  return static_cast<bool>(io.flush());
+  if (!io.flush()) {
+    return false;
+  }
+  keepTime(file, before);
+  return true;
 }
 
 std::optional<std::chrono::system_clock::time_point> readDateTaken(const std::filesystem::path& file) {
