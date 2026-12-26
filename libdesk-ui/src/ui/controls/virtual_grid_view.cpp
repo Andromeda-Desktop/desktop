@@ -1543,8 +1543,11 @@ void VirtualGridView::doLayout(Renderer& renderer) {
   // Step 5: position the input overlay across the entire virtual canvas.
   m_inputArea->setPosition(0.0F, 0.0F);
   m_inputArea->setFrameSize(virtualWidth, m_canvasHeight);
-  m_proofRangeValid=!paged&&!strip&&!hasLead()&&m_sectionWanted.size()==1&&m_sectionHeaderH==0.0F&&!reflows&&!glides&&visibleRowCount>0&&m_pool.size()>=desiredPoolSize;
-  m_proofFirstRow=firstRow;m_proofLastRow=lastRow;m_proofViewportW=viewportW;m_proofViewportH=viewportH;
+  m_proofRangeValid=proofGridFast&&!paged&&!strip&&!hasLead()&&m_sectionWanted.size()==1&&m_sectionHeaderH==0.0F&&!reflows&&!glides&&visibleRowCount>0&&m_pool.size()>=desiredPoolSize
+      &&m_leaving.empty()&&std::ranges::all_of(m_items,[](const auto& item){return item&&item->atRest();});
+  if(m_proofRangeValid){
+    m_proofFirstRow=firstRow;m_proofLastRow=lastRow;m_proofViewportW=viewportW;m_proofViewportH=viewportH;
+  }
   notifyPageChanged();
 }
 
@@ -1595,7 +1598,7 @@ void VirtualGridView::onScrollChanged(float /*offset*/) {
   bool sameRange=false;
   if(proofGridFast&&m_proofRangeValid&&!hadPointerState&&!m_stateChanged&&!m_itemsChanged&&!m_glides
       &&!m_pendingScrollToIndex&&!m_pendingPage&&!m_strip&&m_pageRows==0&&!hasLead()
-      &&m_sectionWanted.size()==1&&m_sectionHeaderH==0.0F&&m_adapter&&m_scroll&&m_rowCount>0
+      &&m_sectionWanted.size()==1&&m_sectionHeaderH==0.0F&&m_leaving.empty()&&m_adapter&&m_scroll&&m_rowCount>0
       &&m_adapter->itemCount()==m_itemCount&&m_cellHeightResolved+m_rowGap>0.0F){
     const float w=std::max(0.0F,width()-m_scroll->viewportPaddingLeft()-m_scroll->viewportPaddingRight());
     const float h=std::max(0.0F,height()-2.0F*m_scroll->viewportPaddingV());
