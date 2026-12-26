@@ -2,6 +2,7 @@
 #include "shell/desktop/desktop_icons.h"
 #include "core/input/cursor_shape.h"
 
+#include "a11y/a11y_roots.h"
 #include "config/atomic_file.h"
 #include "config/config_service.h"
 #include "dbus/session_bus.h"
@@ -1618,6 +1619,8 @@ void DesktopIcons::syncPlain() {
     m_plain = true;
     m_plainSize = size;
     m_surface->holdRender(true);
+    // The held surface never renders, and a render is what tells assistive technology of the emptied tree.
+    a11y::markDirty();
   }
 }
 
