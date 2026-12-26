@@ -971,6 +971,8 @@ static bool warm_tex(void* shader) { return ensure_tex_program(shader); }
 static bool warm_glass(void* shader) { return ensure_glass_program(shader); }
 static bool warm_composite(void* shader) { return ensure_blur2_composite_program(shader); }
 static bool warm_probe(void* shader) { return ensure_probe_program(shader); }
+static bool fill_glass(void* shader) { return fill_glass_program(shader); }
+static bool fill_composite(void* shader) { return fill_blur2_composite_program(shader); }
 
 const struct wlr_drm_format_set* fx_renderer_get_render_formats(struct wlr_renderer* wlr_renderer) {
   return fx_get_render_formats(wlr_renderer);
@@ -1025,6 +1027,15 @@ bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_pro
     jobs[count++] = (struct program_job){warm_probe, &renderer->shaders.probe_cell};
     jobs[count++] = (struct program_job){warm_tex, &renderer->shaders.tex_content_rgbx};
     jobs[count++] = (struct program_job){warm_tex, &renderer->shaders.tex_content_effects_rgbx};
+  }
+  if (glass_programs && program_cache_usable()) {
+    for (int source = GLASS_TONED; source >= GLASS_FINISHED; --source) {
+      jobs[count++] = (struct program_job){fill_glass, &renderer->shaders.glass[source][GLASS_FLARED]};
+      jobs[count++] = (struct program_job){fill_glass, &renderer->shaders.glass[source][GLASS_SHAPED]};
+      jobs[count++] = (struct program_job){fill_glass, &renderer->shaders.glass[source][GLASS_FRONTED]};
+    }
+    jobs[count++] = (struct program_job){fill_composite, &renderer->shaders.blur2_glass_composite_flares};
+    jobs[count++] = (struct program_job){fill_composite, &renderer->shaders.blur2_with_effects_glass_composite_flares};
   }
   assert(count <= sizeof(jobs) / sizeof(jobs[0]));
   renderer->warmup = program_warmup_start(renderer->egl, jobs, count);

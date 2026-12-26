@@ -140,7 +140,12 @@ struct program_warmup* program_warmup_start(struct wlr_egl* egl, const struct pr
 
 void program_warmup_add(struct program_warmup* warmup, const struct program_job* jobs, size_t count) {
   pthread_mutex_lock(&warmup->lock);
+  const size_t pending = warmup->count - warmup->next;
   if (append_jobs(warmup, jobs, count)) {
+    // These are for glass about to be drawn, so they go before the jobs still waiting.
+    struct program_job* first = warmup->jobs + warmup->next;
+    memmove(first + count, first, pending * sizeof(*jobs));
+    memcpy(first, jobs, count * sizeof(*jobs));
     start_threads(warmup);
   } else {
     wlr_log(WLR_ERROR, "Could not queue programs to link; they link on first draw");
