@@ -1,4 +1,5 @@
 #include "async_file_wait.h"
+#include "calendar/calendar_commands.h"
 #include "calendar/calendar_service.h"
 #include "calendar/local_events.h"
 #include "config/config_service.h"
@@ -9,12 +10,15 @@
 #include "security/storage_key_provider.h"
 #include "test_check.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <poll.h>
 #include <sstream>
@@ -212,6 +216,24 @@ int main() {
     );
     TEST_CHECK(std::filesystem::is_empty(other));
 
+    // Another program can write a file that is not UTF-8: its events are listed with the others.
+    const auto oldFile = folder / "old.ics";
+    std::ofstream(oldFile, std::ios::binary) << std::format(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//"
+        "EN\r\nBEGIN:VEVENT\r\nUID:old\r\nDTSTART:{0:%Y%m%dT%H%M%S}\r\n"
+        "DTEND:{1:%Y%m%dT%H%M%S}\r\nSUMMARY:caf\xE9\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+        start, start + 1h
+    );
+    TEST_CHECK(
+        result(service, [&](const auto& done) { service.addEvent(weekly, folder, done); }).status == EditStatus::Done
+    );
+    TEST_CHECK(service.snapshot().events.size() == 11);
+    const auto listed = nlohmann::json::parse(calendar_commands::events(service, "", ""));
+    TEST_CHECK(std::any_of(listed.begin(), listed.end(), [](const nlohmann::json& event) {
+      return event.at("title").get<std::string>().starts_with("caf");
+    }));
+    std::filesystem::remove(oldFile);
+
     // A calendar whose folder refuses the write leaves nothing half done.
     const auto work = root / "data" / "calendars" / "work";
     TEST_CHECK(calendar::makeCalendarFolder(work, "Work", "#336699"));
@@ -225,7 +247,7 @@ int main() {
         result(service, [&](const auto& done) { service.addEvent(weekly, work, done); }).status
         == EditStatus::FileError
     );
-    TEST_CHECK(service.snapshot().events.size() == 10);
+    TEST_CHECK(service.snapshot().events.size() == 15);
   }
   removeTree(root);
   return 0;

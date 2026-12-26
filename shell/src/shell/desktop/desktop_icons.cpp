@@ -38,6 +38,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/file_utils.h"
+#include "util/json_text.h"
 #include "wayland/drag_and_drop.h"
 #include "wayland/drag_icon_surface.h"
 #include "wayland/dsk_surface_client.h"
@@ -1110,7 +1111,7 @@ void DesktopIcons::saveSlots() const {
     output[name] = free != m_freeAt.end() ? nlohmann::json{slot.column, slot.row, free->second.first, free->second.second}
                                           : nlohmann::json{slot.column, slot.row};
   }
-  writeTextFileAtomicAsync(file, json.dump(2) + '\n');
+  writeTextFileAtomicAsync(file, jsonText(json, 2) + '\n');
 }
 
 void DesktopIcons::onCellMotion(float sceneX, float sceneY) {

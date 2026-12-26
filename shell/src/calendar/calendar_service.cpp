@@ -22,6 +22,7 @@
 #include "protocols/xdg_dirs.h"
 #include "security/secret_store.h"
 #include "time/time_format.h"
+#include "util/json_text.h"
 #include "util/secure_wipe.h"
 
 #include <algorithm>
@@ -1910,7 +1911,7 @@ void CalendarService::saveCache() {
   // The write encrypts the whole cache: it runs on SharedWorker, whose one thread keeps cache jobs in order.
   SharedWorker::instance().post<std::optional<bool>>(
       m_alive,
-      [path = cacheFilePath(), contents = nlohmann::json{{"events", std::move(events)}}.dump(), key = m_cacheKey,
+      [path = cacheFilePath(), contents = jsonText(nlohmann::json{{"events", std::move(events)}}), key = m_cacheKey,
        gate = m_cacheWriteGate, generation = m_cacheWriteGate->generation.load()]() -> std::optional<bool> {
         if (gate->generation != generation) {
           return std::nullopt;

@@ -8,6 +8,7 @@
 #include "ipc/ipc_service.h"
 #include "notification/notification_manager.h"
 #include "time/time_format.h"
+#include "util/json_text.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -307,6 +308,6 @@ void CountdownService::registerIpc(IpcService& ipc) {
           {"left", std::chrono::ceil<std::chrono::seconds>(countdown::left(timer, at)).count()},
       });
     }
-    return out.dump() + "\n";
+    return jsonText(out) + "\n";
   });
 }
