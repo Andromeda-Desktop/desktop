@@ -2154,9 +2154,9 @@ void PlayerWindow::chooseSubtitle() {
     if (m_window == nullptr || m_chooser == nullptr || !mpv().state().media.current(ticket)) {
       return;
     }
-    m_choosingSubtitle = true;
+    ++m_choosingSubtitle;
     m_chooser->openFile(parent, i18n::tr("player.tracks.add"), [this, ticket](std::optional<std::filesystem::path> path) {
-      m_choosingSubtitle = false;
+      --m_choosingSubtitle;
       if (m_window != nullptr && m_window == videoHost()) {
         showControls();
       }
@@ -2182,7 +2182,7 @@ void PlayerWindow::forgetControls(AppWindow& window) {
     clearTransport();
     m_sidebar = nullptr;
     mpv().setSubtitleCeiling();
-    m_choosingSubtitle = false;
+    m_choosingSubtitle = 0;
     m_chooser.reset();
   }
 }
@@ -2333,7 +2333,7 @@ void PlayerWindow::showControls() {
     if (host != videoHost() || mpv().state().paused || mpv().state().idle || (host != m_pip && !host->fullscreen() && !videoShown())) {
       return;
     }
-    if (host == m_window && (m_choosingSubtitle || (m_seek != nullptr && m_seek->dragging()))) {
+    if (host == m_window && (m_choosingSubtitle > 0 || (m_seek != nullptr && m_seek->dragging()))) {
       return;
     }
     const auto overControls = [bar = host == m_pip ? m_pipControls : m_controlsBar, top = m_videoTop](const Node* node) {
