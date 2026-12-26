@@ -47,7 +47,9 @@ namespace andromeda::index {
     void sweep();
     // The same sweep in slices, so queries are answered between them: beginSweep moves Idle to Running (no-op when
     // Running); sweepSlice marks changed folders dirty for up to budget and returns true when the sweep is done.
-    void beginSweep();
+    // A file written in place leaves its folder's time as it was, so each sweep also marks the unwatched ones among
+    // the next `reread` folders dirty, wherever the last one stopped; opened drives are left alone.
+    void beginSweep(std::size_t reread = 0);
     bool sweepSlice(std::chrono::milliseconds budget);
     [[nodiscard]] bool sweeping() const { return m_sweep == SweepState::Running; }
     [[nodiscard]] bool dirty() const { return !m_dirty.empty(); }
@@ -76,6 +78,8 @@ namespace andromeda::index {
     void markChanged();
     // The longest root that holds path.
     [[nodiscard]] const Root* rootOf(const std::string& path) const;
+    // The running sweep reads the folder at this position again whatever its time says.
+    [[nodiscard]] bool rereads(std::size_t position) const;
     void rescan(std::int64_t id, const Dirty& folder);
 
     IndexDb& m_db;
@@ -88,6 +92,8 @@ namespace andromeda::index {
     SweepState m_sweep = SweepState::Idle;
     std::vector<Folder> m_sweepFolders; // Running: the folders at beginSweep; m_sweepNext is the next to compare
     std::size_t m_sweepNext = 0;
+    std::size_t m_rereadFrom; // the folders at [m_rereadFrom, m_rereadEnd) are read again by this sweep
+    std::size_t m_rereadEnd = 0;
     bool m_writeFailed = false;
   };
 

@@ -67,6 +67,11 @@ namespace {
     live.flush();
   }
 
+  std::int64_t sizeOf(const IndexDb& db, const std::string& name) {
+    const auto rows = db.queryNames(name, 1);
+    return rows.empty() ? -1 : rows.front().size;
+  }
+
   void makeOld(const fs::path& p) {
     const timespec old[2] = {{.tv_sec = 1'000'000'000, .tv_nsec = 0}, {.tv_sec = 1'000'000'000, .tv_nsec = 0}};
     utimensat(AT_FDCWD, p.c_str(), old, 0);
@@ -123,6 +128,17 @@ int main() {
   live.sweep();
   check(found(db, "late-file", "late-file.txt"), "sweep finds a change in an unwatched folder");
 
+  // A file written in place leaves its folder's time as it was.
+  std::ofstream(root / "Archive/2001/old-notes.txt") << "more text";
+  live.sweep();
+  check(sizeOf(db, "old-notes.txt") == 1, "a file written in place in an unwatched folder is not seen by folder times");
+  live.beginSweep(1000); // from wherever the last one stopped to the end
+  live.sweepSlice(std::chrono::milliseconds::max());
+  live.beginSweep(1000);
+  live.sweepSlice(std::chrono::milliseconds::max());
+  live.flush();
+  check(sizeOf(db, "old-notes.txt") == 9, "a sweep that reads folders again finds it");
+
   // A file added while its folder is read: the folder's stored time must not hide it from the next sweep.
   for (int i = 0; i < 3000; ++i) {
     std::ofstream(root / "Archive/2001" / ("filler-" + std::to_string(i))) << "x";
@@ -153,6 +169,20 @@ int main() {
   setrlimit(RLIMIT_FSIZE, &before);
   live.flush();
   check(!live.writeFailed() && !live.dirty() && found(db, "while-full", "while-full.txt"), "and is written later");
+
+  // More events than the kernel keeps: the ones it dropped may be of any watched folder.
+  write(root / "Downloads/in-place.txt");
+  write(root / "Documents/noise-a.txt");
+  write(root / "Documents/noise-b.txt");
+  settle(live, fd);
+  int queued = 16384;
+  std::ifstream("/proc/sys/fs/inotify/max_queued_events") >> queued;
+  for (int i = 0; i <= queued; ++i) {
+    close(open((root / (i % 2 == 0 ? "Documents/noise-a.txt" : "Documents/noise-b.txt")).c_str(), O_WRONLY | O_CLOEXEC));
+  }
+  std::ofstream(root / "Downloads/in-place.txt") << "more text";
+  settle(live, fd);
+  check(sizeOf(db, "in-place.txt") == 9, "a file written in place while events were dropped is read again");
 
   fs::create_directories(root / "Documents/repo");
   write(root / "Documents/repo/code-file.c");

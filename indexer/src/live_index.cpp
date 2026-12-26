@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <ctime>
+#include <random>
 #include <unordered_map>
 #include <vector>
 
@@ -37,7 +38,9 @@ namespace andromeda::index {
     }
   } // namespace
 
-  LiveIndex::LiveIndex(IndexDb& db, const std::vector<std::filesystem::path>& roots) : m_db(db) {
+  // Not the first folder: a program that never runs long would read the same ones again each time.
+  LiveIndex::LiveIndex(IndexDb& db, const std::vector<std::filesystem::path>& roots)
+      : m_db(db), m_rereadFrom(std::random_device{}()) {
     for (const std::filesystem::path& root : roots) {
       addRoot(root, false);
     }
@@ -171,6 +174,10 @@ namespace andromeda::index {
         offset += static_cast<ssize_t>(sizeof(inotify_event) + event->len);
         if ((event->mask & IN_Q_OVERFLOW) != 0) {
           markChanged();
+          // A file written in place does not change its folder's time.
+          for (const auto& [wd, folder] : m_byWatch) {
+            markDirty(folder.id, folder.path);
+          }
           continue;
         }
         const auto it = m_byWatch.find(event->wd);
@@ -233,13 +240,15 @@ namespace andromeda::index {
     }
   }
 
-  void LiveIndex::beginSweep() {
+  void LiveIndex::beginSweep(std::size_t reread) {
     if (m_sweep == SweepState::Running) {
       return;
     }
     m_sweepFolders = m_db.folders();
     m_sweepNext = 0;
     m_sweep = SweepState::Running;
+    m_rereadFrom = m_sweepFolders.empty() ? 0 : m_rereadFrom % m_sweepFolders.size();
+    m_rereadEnd = std::min(m_rereadFrom + reread, m_sweepFolders.size());
   }
 
   bool LiveIndex::sweepSlice(std::chrono::milliseconds budget) {
@@ -254,13 +263,23 @@ namespace andromeda::index {
       }
       const Folder& folder = m_sweepFolders[m_sweepNext];
       // A flush between slices may have removed this folder and handed its id to a new row: check it still is ours.
-      if (mtimeOf(folder.path) != folder.mtime && m_db.idOf(folder.path) == folder.id) {
+      if ((mtimeOf(folder.path) != folder.mtime || rereads(m_sweepNext)) && m_db.idOf(folder.path) == folder.id) {
         markDirty(folder.id, folder.path);
       }
     }
+    m_rereadFrom = m_rereadEnd;
     m_sweepFolders = {};
     m_sweep = SweepState::Idle;
     return true;
+  }
+
+  bool LiveIndex::rereads(std::size_t position) const {
+    const Folder& folder = m_sweepFolders[position];
+    if (position < m_rereadFrom || position >= m_rereadEnd || m_watchOf.contains(folder.id)) {
+      return false;
+    }
+    const Root* root = rootOf(folder.path);
+    return root != nullptr && !root->opened;
   }
 
   void LiveIndex::rescan(std::int64_t id, const Dirty& folder) {

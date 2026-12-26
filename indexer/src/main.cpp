@@ -95,6 +95,9 @@ namespace {
     // of this many times its length.
     constexpr int kDriveRest = 5;
     constexpr int kRetryMs = 60 * 1000; // after a write that failed, as on a full disk
+    // Unwatched folders a sweep reads again for files written in place: about 5 ms of work with a warm cache and no
+    // write to disk, and not at all on battery. A home of 10,000 folders is gone through in 17 hours.
+    constexpr std::size_t kRereadFolders = 100;
     IndexDb db(dbPath());
     if (!db.ok()) {
       return db.damaged() ? End::Damaged : End::Failed;
@@ -119,7 +122,8 @@ namespace {
     // Changes made while no watcher ran are found by a sweep at start; it runs in slices, so queries are answered
     // from the first loop pass (a cold start sweep of 30k folders took 1.2 s).
     auto sweepStart = Clock::now();
-    live.beginSweep();
+    const auto beginSweep = [&] { live.beginSweep(batteryLow(100) ? 0 : kRereadFolders); };
+    beginSweep();
     std::fprintf(stderr, "watching %zu folders\n", live.watchCount());
     auto nextSweep = Clock::now() + std::chrono::milliseconds(kSweepMs);
     auto quietAt = Clock::now();
@@ -187,7 +191,7 @@ namespace {
           rootsSet = live.setRoots(mounts >= 0 ? searchRoots(xdg::home()) : roots);
         }
         sweepStart = now;
-        live.beginSweep();
+        beginSweep();
       }
       if (!live.dirty()) {
         burstStart.reset();

@@ -499,7 +499,7 @@ namespace andromeda::index {
 
   void IndexDb::update(std::int64_t id, std::int64_t mtime, std::int64_t size) {
     sqlite3_stmt* stmt = nullptr;
-    sqlite3_prepare_v2(m_db, "UPDATE files SET mtime = ?2, size = ?3 WHERE id = ?1", -1, &stmt, nullptr);
+    sqlite3_prepare_v2(m_db, "UPDATE files SET mtime = ?2, size = ?3 WHERE id = ?1 AND (mtime != ?2 OR size != ?3)", -1, &stmt, nullptr);
     sqlite3_bind_int64(stmt, 1, id);
     sqlite3_bind_int64(stmt, 2, mtime);
     sqlite3_bind_int64(stmt, 3, size);
