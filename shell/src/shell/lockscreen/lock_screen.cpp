@@ -372,6 +372,8 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
   wl_display_flush(m_wayland->display());
   kLog.info("session lock requested");
   const auto lockRequest = m_lockRequest.begin();
+  // Making a surface can also throw, out of this function.
+  armSurfaceCheck();
 
   if (!primed && shouldCaptureDesktop()) {
     // Dispatches events, so the answer to the request can come in here.
@@ -392,14 +394,18 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
   chooseTransition();
 
   if (!hasUsableOutput(*m_wayland)) {
-    // The session locks all the same: while this user is away on another VT there is no output, and the desktop must not
-    // show when the outputs return. onOutputChange() adds the surfaces then.
+    // The session locks all the same: while this user is away on another VT there is no output, and the desktop must
+    // not show when the outputs return. onOutputChange() adds the surfaces then.
     suppressEntryTransition();
     kLog.info("no output for the lock screen; locking without one");
     return true;
   }
   syncInstances();
   if (m_instances.empty()) {
+    if (m_lifecycle.relockMode()) {
+      kLog.error("no surface for the lock screen; the session stays locked behind the blank");
+      return true;
+    }
     // The compositor still answers this request; endLock() fires the abort hook then.
     kLog.warn("no outputs available for lock screen");
     abortLockStart();
@@ -481,6 +487,7 @@ void LockScreen::endLock(LockLifecycle::Event event) {
   }
 
   m_unlockTransitionTimer.stop();
+  m_surfaceCheckTimer.stop();
   m_unlockFinishQueued = false;
   m_lockRequest.cancel();
   releaseLockObject(step.wire);
@@ -559,7 +566,9 @@ void LockScreen::onOutputChange() {
   if (remote() || !isActive()) {
     return;
   }
+  armSurfaceCheck();
   syncInstances();
+  updatePromptOnSurfaces();
   applyWallpaperStyleToSurfaces();
   handleSleepReady();
   if (m_lifecycle.locked() && !allSurfacesReady()) {
@@ -1542,6 +1551,33 @@ void LockScreen::syncInstances() {
   }
 
   applyOutputRestriction();
+}
+
+void LockScreen::armSurfaceCheck() {
+  m_surfaceCheckTimer.start(std::chrono::seconds(1), [this] { checkSurfaces(); });
+}
+
+void LockScreen::checkSurfaces() {
+  constexpr int kTries = 3;
+  if (!m_lifecycle.active() || m_lifecycle.tearingDown() || !m_instances.empty() || !hasUsableOutput(*m_wayland)) {
+    m_failedSurfaceChecks = 0;
+    return;
+  }
+  try {
+    syncInstances();
+  } catch (const std::exception& e) {
+    kLog.error("cannot make a lock surface: {}", e.what());
+  }
+  if (!m_instances.empty()) {
+    m_failedSurfaceChecks = 0;
+    updatePromptOnSurfaces();
+    return;
+  }
+  if (++m_failedSurfaceChecks == kTries && m_onNoSurface) {
+    m_onNoSurface();
+    return;
+  }
+  armSurfaceCheck();
 }
 
 bool LockScreen::shouldCaptureDesktop() const {

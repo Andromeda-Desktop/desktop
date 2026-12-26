@@ -62,8 +62,7 @@ namespace {
         }
         const auto queued = machine.queuedRelock();
         const auto reasonBefore = machine.reason();
-        result = event == Event::Start ? machine.on(event, static_cast<Relock>(1 + (rng() % 3)))
-                                                                : machine.on(event);
+        result = event == Event::Start ? machine.on(event, static_cast<Relock>(1 + (rng() % 3))) : machine.on(event);
         // A running lock never weakens: a phone lock stays password-only until it ends.
         if (machine.phase() != Phase::Idle) {
           TEST_CHECK(machine.reason() >= reasonBefore && machine.reason() != Relock::None);
@@ -106,6 +105,23 @@ namespace {
     TEST_CHECK(machine.phase() == Phase::Cancelling);
     TEST_CHECK(machine.on(Event::Locked).wire == Wire::UnlockAndDestroy);
     TEST_CHECK(machine.phase() == Phase::Idle);
+  }
+
+  // The lock process died while locked and the new one cannot make a surface: the session stays locked. A first lock
+  // that fails the same way gives the session back.
+  void testFailedRelockNeverUnlocks() {
+    LockLifecycle relock;
+    (void)relock.begin(Event::Start, {.reason = Relock::Plain, .relock = true}, 1000);
+    (void)relock.on(Event::Requested);
+    TEST_CHECK(relock.on(Event::Fail).wire == Wire::None);
+    TEST_CHECK(relock.on(Event::Locked).wire == Wire::None);
+    TEST_CHECK(relock.phase() == Phase::Locked);
+
+    LockLifecycle first;
+    (void)first.begin(Event::Start, {.reason = Relock::Plain}, 1000);
+    (void)first.on(Event::Requested);
+    (void)first.on(Event::Fail);
+    TEST_CHECK(first.on(Event::Locked).wire == Wire::UnlockAndDestroy);
   }
 
   void testRelockQueuedDuringUnlockSurvivesFinished() {
@@ -223,6 +239,7 @@ namespace {
 int main() {
   testRandomSequencesKeepProtocolLegal();
   testUnlockWhilePendingWaitsForTheAnswer();
+  testFailedRelockNeverUnlocks();
   testRelockQueuedDuringUnlockSurvivesFinished();
   testStrongerRelockReplacesQueuedPlain();
   testQueuedRelockKeepsItsModeWhenAStrongerRequestJoins();
