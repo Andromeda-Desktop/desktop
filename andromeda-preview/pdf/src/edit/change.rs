@@ -165,6 +165,8 @@ struct Mark {
     /// How far it starts before the first word and ends behind the last.
     before: f64,
     over: f64,
+    /// The first and last letter over a line that is under a part of one word, like the number of a note.
+    bit: Option<(usize, usize)>,
 }
 
 /// Lines and boxes that go with words: under, through or behind them.
@@ -196,7 +198,17 @@ impl Marks {
                             p[2].min(z) - p[0].max(a) > 0.55 * (z - a)
                         })
                         .collect();
-                    let (Some(&a), Some(&z)) = (covered.first(), covered.last()) else { continue };
+                    let (Some(&a), Some(&z)) = (covered.first(), covered.last()) else {
+                        let bit = |(w, word): (usize, &Word)| {
+                            let on = |l: &&crate::edit::layout::Letter| p[2].min(l.x1) - p[0].max(l.x0) > 0.55 * (l.x1 - l.x0);
+                            Some((w, word.letters.iter().position(|l| on(&l))?, word.letters.iter().rposition(|l| on(&l))?))
+                        };
+                        let Some((w, first, last)) = line.words.iter().enumerate().find_map(bit).filter(|_| thin) else { continue };
+                        let letters = &line.words[w].letters;
+                        let (before, over) = (letters[first].x0 - p[0], p[2] - letters[last].x1);
+                        out.all.push(Mark { shape: si, part: pi, words: HashSet::from([(li, w)]), thin, low, high, before, over, bit: Some((first, last)) });
+                        break;
+                    };
                     let ends = [line.words[a].x0(), line.words[z].x0()].into_iter().fold(f64::MAX, f64::min) - p[0];
                     let over = p[2] - [line.words[a].x1(), line.words[z].x1()].into_iter().fold(f64::MIN, f64::max);
                     // In the colour of what is all around it, it is a part of that.
@@ -207,7 +219,7 @@ impl Marks {
                     if thin {
                         out.thin.extend(covered.iter().map(|&w| (li, w)));
                     }
-                    out.all.push(Mark { shape: si, part: pi, words: covered.into_iter().map(|w| (li, w)).collect(), thin, low, high, before: ends, over });
+                    out.all.push(Mark { shape: si, part: pi, words: covered.into_iter().map(|w| (li, w)).collect(), thin, low, high, before: ends, over, bit: None });
                     break;
                 }
             }
@@ -1466,6 +1478,23 @@ impl Setter<'_> {
         self.tokens[token].parts.iter().find_map(|p| if let Part::Old(l, w, _) = p { Some((*l, *w)) } else { None })
     }
 
+    /// Where some letters of a word of the page stand now, as far as they are still there.
+    fn bit(&self, rows: &[Row], word: (usize, usize), letters: std::ops::RangeInclusive<usize>, placed: &HashMap<(usize, usize), (f64, f64, f64)>) -> Option<(f64, f64, f64)> {
+        let was = &self.block.lines[word.0].words[word.1];
+        if let Some((x, _, y)) = placed.get(&word) {
+            let by = x - was.x0();
+            return Some((was.letters[*letters.start()].x0 + by, was.letters[*letters.end()].x1 + by, *y));
+        }
+        rows.iter().find_map(|row| {
+            row.words.iter().find_map(|(j, x)| {
+                let on = |p: &&Laid| matches!(p.part, LaidPart::Old(l, w, i) if (l, w) == word && letters.contains(&i));
+                let end = |p: &Laid| if let LaidPart::Old(l, w, i) = p.part { let l = self.letter((l, w, i)); p.x + l.x1 - l.x0 } else { p.x };
+                let parts = &self.done[*j].parts;
+                Some((x + parts.iter().find(on)?.x, x + end(parts.iter().rfind(on)?), row.y))
+            })
+        })
+    }
+
     /// Lines under words and boxes behind them follow their words. The shapes that are taken care of.
     fn marks(&self, rows: &[Row], first: usize, sync: Option<usize>, grow: f64, placed: &HashMap<(usize, usize), (f64, f64, f64)>, changes: &mut Changes) -> HashSet<usize> {
         let block = self.block;
@@ -1474,11 +1503,13 @@ impl Setter<'_> {
         let moves = |l: usize| l >= first && (sync.is_none_or(|s| l < s) || grow != 0.0);
         let now = self.now(rows, placed);
         let lined = self.lines_under(rows);
-        for Mark { shape, part, words, thin, low, high, before, over } in &marks.all {
+        for Mark { shape, part, words, thin, low, high, before, over, bit } in &marks.all {
             if !words.iter().any(|(l, _)| moves(*l)) {
                 continue;
             }
-            let whole: Vec<(f64, f64, f64)> = if *thin {
+            let whole: Vec<(f64, f64, f64)> = if let Some((from, to)) = *bit {
+                words.iter().filter_map(|w| self.bit(rows, *w, from..=to, placed)).collect()
+            } else if *thin {
                 // On the lines that only went down it is as it was.
                 let kept = words.iter().filter(|w| placed.contains_key(w)).copied().collect();
                 let mut whole: Vec<(f64, f64, f64)> = runs(&kept, &now).into_values().collect();
