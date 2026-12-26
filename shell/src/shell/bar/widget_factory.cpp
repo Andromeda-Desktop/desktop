@@ -20,7 +20,6 @@
 #include "shell/bar/widgets/phone_widget.h"
 #ifndef NDEBUG
 #include "shell/bar/widgets/debug_indicator_widget.h"
-#include "shell/bar/widgets/safe_mode_widget.h"
 #endif
 #include "capture/screenshot_service.h"
 #include "scripting/plugin_manifest.h"
@@ -48,6 +47,7 @@
 #include "shell/bar/widgets/power_profile_widget.h"
 #include "shell/bar/widgets/privacy_widget.h"
 #include "shell/bar/widgets/privacy_widget_definition.h"
+#include "shell/bar/widgets/safe_mode_widget.h"
 #include "shell/bar/widgets/screenshot_widget.h"
 #include "shell/bar/widgets/window_menu_widget.h"
 #include "shell/bar/widgets/screenshot_widget_definition.h"
