@@ -1,9 +1,10 @@
 //! Per-file decoder for `andromeda-preview` (docs/search.md §5). It parses untrusted files, so it runs
 //! confined (see [`sandbox`]) and talks to the window only through the socket on fd 3.
 
-pub mod annotate;
 mod card;
+pub mod copy;
 pub mod decode;
+mod edit;
 pub mod font;
 pub mod media;
 pub mod paper;
@@ -13,13 +14,16 @@ pub mod system_fonts;
 pub use andromeda_sandbox as sandbox;
 
 use proto::{
-    ERR_BAD_REQUEST, KIND_TEXT, Msg, OP_ANNOT_ADD, OP_AUDIO, OP_COVER, OP_TAGS, OP_ANNOT_REMOVE, OP_FIND, OP_SAVE, OP_FRAME, OP_INFO, OP_INFO_REPLY, OP_LINKS, OP_OUTLINE, OP_RELEASE, OP_RENDER, OP_RENDER_TILE, OP_SELECT, OP_TEXT,
+    ERR_BAD_REQUEST, KIND_TEXT, Msg, OP_AUDIO, OP_COVER, OP_FIND, OP_FRAME, OP_INFO, OP_INFO_REPLY, OP_LINKS, OP_OUTLINE, OP_RELEASE, OP_RENDER,
+    OP_RENDER_TILE, OP_SELECT, OP_TAGS, OP_TEXT,
 };
 use rustix::fd::{AsFd, BorrowedFd};
 use std::fs::File;
 
 pub enum Source {
     Text(File),
+    /// "Save a copy", before the window sends the document and after.
+    Copy(Option<copy::Copying>),
     OpeningPdf(File),
     Pdf(decode::Pdf),
     Media(media::Media),
@@ -82,6 +86,29 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
             }
             continue;
         }
+        if let Source::Copy(copying) = &mut source {
+            let reply = match (copying.as_mut(), req.op) {
+                (_, proto::OP_COPY_OPEN) => copy::Copying::open(req_fd).map(|(opened, msg, fd)| {
+                    *copying = Some(opened);
+                    (msg, fd)
+                }),
+                (Some(c), proto::OP_COPY_MAKE) => {
+                    let made = c.make(&payload).map(|m| (m, None));
+                    payload.fill(0);
+                    std::hint::black_box(&payload);
+                    made
+                }
+                (Some(c), proto::OP_COPY_CROP) => c.crop(req.a == 1, req.b, req.c, req.d).map(|(m, fd)| (m, Some(fd))),
+                (Some(c), proto::OP_COPY_SAVE) => c.save(req_fd).map(|m| (m, None)),
+                (Some(c), proto::OP_COPY_PICTURE) => c.picture(req.a, req.b, req.c == 1, req_fd).map(|m| (m, None)),
+                _ => Err(ERR_BAD_REQUEST),
+            };
+            match reply {
+                Ok((msg, fd)) => proto::send(sock, &msg, fd.as_ref().map(AsFd::as_fd))?,
+                Err(code) => proto::send(sock, &Msg::error(code), None)?,
+            }
+            continue;
+        }
         let reply = match (&mut source, req.op) {
             (Source::Text(_), OP_INFO) => Ok((Msg::new(OP_INFO_REPLY, KIND_TEXT, 1, 0, 0), None)),
             (Source::Text(file), proto::OP_CARD) => card::reply(file, req.a).map(|(m, fd)| (m, Some(fd))),
@@ -96,14 +123,18 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
             (Source::Pdf(pdf), OP_LINKS) => pdf.links(req.a),
             (Source::Pdf(pdf), OP_OUTLINE) => pdf.outline(),
             (Source::Pdf(pdf), OP_SELECT) => pdf.select(req.a, req.b, &payload),
-            (Source::Pdf(pdf), OP_ANNOT_ADD) => pdf.annotate(req.a, req.b, req.c, req_fd).map(|m| (m, None)),
-            (Source::Pdf(pdf), OP_ANNOT_REMOVE) => pdf.remove_annot(req.b).map(|m| (m, None)),
+            (Source::Pdf(pdf), proto::OP_ANNOT_ADD) => pdf.annotate(req.a, req.b, req.c, req_fd),
+            (Source::Pdf(pdf), proto::OP_ANNOT_REMOVE) => pdf.remove_annot(req.b),
             (Source::Pdf(pdf), proto::OP_MARKS) => pdf.marks(req.a),
-            (Source::Pdf(pdf), proto::OP_ANNOT_SHOW) => pdf.show_annot(req.b, req.c != 0).map(|m| (m, None)),
+            (Source::Pdf(pdf), proto::OP_ANNOT_PLACE) => pdf.place_annot(req.b, &payload),
             (Source::Pdf(pdf), proto::OP_ANNOT_TEXT) => pdf.annot_text(req.b),
-            (Source::Pdf(pdf), proto::OP_ANNOT_COLOR) => pdf.color_annot(req.b, req.c).map(|m| (m, None)),
+            (Source::Pdf(pdf), proto::OP_ANNOT_COLOR) => pdf.color_annot(req.b, req.c),
+            (Source::Pdf(pdf), proto::OP_FIELDS) => pdf.fields(),
+            (Source::Pdf(pdf), proto::OP_FIELD_SET) => pdf.fill(req.b, req_fd),
+            (Source::Pdf(pdf), proto::OP_FORM_CLEAR) => pdf.clear_form(),
+            (Source::Pdf(pdf), proto::OP_UNDO | proto::OP_REDO) => pdf.step(req.op == proto::OP_UNDO),
             (Source::Font(font), OP_RENDER) => font.specimen(req.b, req.c, req.d, req.e).map(|(m, fd)| (m, Some(fd))),
-            (Source::Pdf(pdf), OP_SAVE) => pdf.save(req.a == 1, req_fd).map(|m| (m, None)),
+            (Source::Pdf(pdf), proto::OP_SAVE) => pdf.save(req.a == 1, req_fd).map(|m| (m, None)),
             _ => Err(ERR_BAD_REQUEST),
         };
         match reply {

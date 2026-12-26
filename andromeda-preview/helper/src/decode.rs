@@ -29,7 +29,7 @@ const SCAN: f64 = 0.85;
 const PROBE_SCALE: f64 = 0.5;
 
 /// Draws the `w` x `h` part at (`x`, `y`) of the turned `page` at `scale` pixels per point, on white.
-fn paint(page: &poppler::Page, turn: Turn, scale: f64, x: u32, y: u32, w: u32, h: u32) -> Result<cairo::ImageSurface, u32> {
+pub(crate) fn paint(page: &poppler::Page, turn: Turn, scale: f64, x: u32, y: u32, w: u32, h: u32) -> Result<cairo::ImageSurface, u32> {
     let wi = i32::try_from(w).map_err(|_| ERR_TOO_LARGE)?;
     let hi = i32::try_from(h).map_err(|_| ERR_TOO_LARGE)?;
     let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, wi, hi).map_err(|_| ERR_DECODE)?;
@@ -158,11 +158,20 @@ pub fn text_reply(file: &mut File) -> Result<(Msg, OwnedFd), u32> {
 
 pub struct Pdf {
     doc: poppler::Document,
-    /// Annotations added in this session, by id - 1; None once removed.
-    annots: Vec<Option<(u32, poppler::Annot)>>,
+    /// The file and what opened it, until the first change; then the engine holds the document (`edit.rs`).
+    file: File,
+    password: Vec<u8>,
+    engine: Option<andromeda_pdf::Doc>,
     paper: Paper,
     /// The photos of the pages drawn on another paper than white, by page.
-    photos: HashMap<u32, Vec<[f64; 4]>>,
+    pub(crate) photos: HashMap<u32, Vec<[f64; 4]>>,
+}
+
+impl Drop for Pdf {
+    fn drop(&mut self) {
+        self.password.fill(0);
+        std::hint::black_box(&self.password);
+    }
 }
 
 fn centi_points(v: f64) -> u32 {
@@ -304,26 +313,24 @@ fn selected_lines(page: &poppler::Page, style: poppler::SelectionStyle, selectio
 }
 
 impl Pdf {
-    pub(crate) fn doc(&self) -> &poppler::Document {
-        &self.doc
+    /// The engine, opened on first use.
+    pub(crate) fn engine(&mut self) -> Result<&mut andromeda_pdf::Doc, u32> {
+        if self.engine.is_none() {
+            self.engine = Some(crate::edit::open_engine(&self.file, &self.password, self.doc.n_pages())?);
+        }
+        self.engine.as_mut().ok_or(ERR_DECODE)
     }
 
-    pub(crate) fn keep_annot(&mut self, page: u32, annot: poppler::Annot) -> u32 {
-        self.annots.push(Some((page, annot)));
-        u32::try_from(self.annots.len()).unwrap_or(u32::MAX)
+    /// poppler opens what the engine holds now.
+    pub(crate) fn reload(&mut self) -> Result<(), u32> {
+        let bytes = glib::Bytes::from_owned(self.engine()?.current());
+        self.doc = poppler::Document::from_bytes(&bytes, None).map_err(|_| ERR_DECODE)?;
+        Ok(())
     }
 
-    pub(crate) fn take_annot(&mut self, id: u32) -> Option<(u32, poppler::Annot)> {
-        self.annots.get_mut(usize::try_from(id).ok()?.checked_sub(1)?)?.take()
-    }
-
-    pub(crate) fn annot(&self, id: u32) -> Option<&(u32, poppler::Annot)> {
-        self.annots.get(usize::try_from(id).ok()?.checked_sub(1)?)?.as_ref()
-    }
-
-    /// The annotations this session knows, with their ids.
-    pub(crate) fn kept_annots(&self) -> impl Iterator<Item = (u32, &(u32, poppler::Annot))> {
-        (1u32..).zip(&self.annots).filter_map(|(id, kept)| Some((id, kept.as_ref()?)))
+    /// Whether any page has something to fill in.
+    pub(crate) fn has_form(&self) -> bool {
+        self.engine.is_some() || (0..self.doc.n_pages()).filter_map(|i| self.doc.page(i)).any(|p| !p.form_field_mapping().is_empty())
     }
 
     pub(crate) fn page(&self, index: u32) -> Result<poppler::Page, u32> {
@@ -500,6 +507,7 @@ impl Pdf {
             _ if bytes.contains(&0) => return Err((ERR_BAD_REQUEST, String::new())),
             _ => Some(std::str::from_utf8(bytes).map_err(|_| (ERR_BAD_REQUEST, String::new()))?),
         };
+        let kept = file.try_clone().map_err(|_| (ERR_DECODE, String::new()))?;
         let doc = poppler::Document::from_fd(file.into_raw_fd(), password).map_err(|err| {
             let detail = err.message();
             let lower = detail.to_ascii_lowercase();
@@ -524,7 +532,7 @@ impl Pdf {
             };
             (code, safe)
         })?;
-        Ok(Self { doc, annots: Vec::new(), paper: Paper::White, photos: HashMap::new() })
+        Ok(Self { doc, file: kept, password: bytes.to_vec(), engine: None, paper: Paper::White, photos: HashMap::new() })
     }
 
     #[must_use]

@@ -27,12 +27,13 @@ pub const OP_FIND: u32 = 6;
 /// a = page index, b = `SELECT_*` unit; payload = 4 f32 (x0, y0, x1, y1) in points, origin top left.
 /// Reply `OP_SELECT_REPLY`.
 pub const OP_SELECT: u32 = 7;
-/// a = page, b = `annotate::ANNOT_*`, c = 0xRRGGBB; fd = sealed memfd with the body. Reply `OP_ANNOT_REPLY`.
+/// a = page, b = the kind of mark (`andromeda_pdf::marks::Kind`), c = 0xRRGGBB; fd = sealed memfd with the body
+/// (`Pdf::annotate`). Reply `OP_EDIT_REPLY`, as for every change to the document.
 pub const OP_ANNOT_ADD: u32 = 8;
-/// b = annotation id. Reply `OP_ANNOT_REPLY`.
+/// b = the mark's id. Reply `OP_EDIT_REPLY`.
 pub const OP_ANNOT_REMOVE: u32 = 9;
-/// fd = a file open for writing: the document with its annotations goes there. Reply `OP_SAVED`.
-/// a = 1: annotations hidden with `OP_ANNOT_SHOW` leave the document for good first.
+/// fd = a file open for writing: the document with its changes goes there. Reply `OP_SAVED`.
+/// a = 1: without the lock it came with, for a helper that makes a copy.
 pub const OP_SAVE: u32 = 10;
 /// fd = the write end of a pipe: interleaved F32LE PCM goes there until the end of the stream. Reply `OP_AUDIO_REPLY`.
 pub const OP_AUDIO: u32 = 11;
@@ -51,14 +52,36 @@ pub const OP_OUTLINE: u32 = 17;
 pub const OP_PAPER: u32 = 19;
 /// a = page index: the marks a person made there, the ones already in the file included. Reply `OP_MARKS_REPLY`.
 pub const OP_MARKS: u32 = 20;
-/// b = annotation id, c = 1 to show it or 0 to hide it. Reply `OP_ANNOT_REPLY`.
-pub const OP_ANNOT_SHOW: u32 = 21;
-/// b = annotation id, c = 0xRRGGBB. Reply `OP_ANNOT_REPLY`.
+/// b = the mark's id; payload = its new box, 4 f32 in points. Reply `OP_EDIT_REPLY`.
+pub const OP_ANNOT_PLACE: u32 = 21;
+/// b = the mark's id, c = 0xRRGGBB. Reply `OP_EDIT_REPLY`.
 pub const OP_ANNOT_COLOR: u32 = 22;
 /// b = annotation id. Reply `OP_ANNOT_TEXT_REPLY`.
 pub const OP_ANNOT_TEXT: u32 = 23;
 /// a = page index: the sizes of that page and the ones after it. Reply `OP_SIZES_REPLY`.
 pub const OP_SIZES: u32 = 24;
+/// What can be filled in on every page. Reply `OP_FIELDS_REPLY`.
+pub const OP_FIELDS: u32 = 25;
+/// b = the field's id; fd = sealed memfd with its new value in UTF-8 (none: empty). Reply `OP_EDIT_REPLY`, or
+/// `ERR_READ_ONLY` or `ERR_VALUE`.
+pub const OP_FIELD_SET: u32 = 26;
+/// Empties the form. Reply `OP_EDIT_REPLY`.
+pub const OP_FORM_CLEAR: u32 = 27;
+/// Takes the last change back, or does it again. Reply `OP_EDIT_REPLY`, or `ERR_RANGE` when there is none.
+pub const OP_UNDO: u32 = 28;
+pub const OP_REDO: u32 = 29;
+/// A helper of the kind "copy" takes these. fd = the document, not locked. Reply `OP_COPY_INFO`.
+pub const OP_COPY_OPEN: u32 = 30;
+/// Payload: u8 place on the slider (0 smaller to 100 sharper, `copy::KEEP`: pictures as they are), u8 flags
+/// (`copy::CLEAN`), then the password for the copy in UTF-8. Reply `OP_COPY_MADE`.
+pub const OP_COPY_MAKE: u32 = 31;
+/// A part of the largest picture: a = 0 as it is, 1 as the copy has it, b and c = its size in pixels, d = the screen's
+/// scale in hundredths. Reply `OP_PAGE`.
+pub const OP_COPY_CROP: u32 = 32;
+/// fd = a file open for writing: the copy goes there. Reply `OP_SAVED`.
+pub const OP_COPY_SAVE: u32 = 33;
+/// a = page index, b = width in pixels, c = 1 for JPEG, 0 for PNG; fd = a file open for writing. Reply `OP_SAVED`.
+pub const OP_COPY_PICTURE: u32 = 34;
 pub const PAPER_WHITE: u32 = 0;
 pub const PAPER_CREAM: u32 = 1;
 pub const PAPER_DARK: u32 = 2;
@@ -84,8 +107,9 @@ pub const OP_END: u32 = 0x85;
 pub const OP_FIND_REPLY: u32 = 0x86;
 /// a = text length in bytes, b = rect count; fd (when a or b > 0) = b rects of 4 f32 in points (origin top left), then the UTF-8 text.
 pub const OP_SELECT_REPLY: u32 = 0x87;
-/// a = page, b = annotation id.
-pub const OP_ANNOT_REPLY: u32 = 0x88;
+/// a = how many pages changed, b = the mark or field, c = how many changes the document holds; fd (a > 0) = the page
+/// indices, u32 each.
+pub const OP_EDIT_REPLY: u32 = 0x88;
 pub const OP_SAVED: u32 = 0x89;
 /// a = rate, b = channels (always 48000 and 2).
 pub const OP_AUDIO_REPLY: u32 = 0x8a;
@@ -100,13 +124,24 @@ pub const OP_LINKS_REPLY: u32 = 0x8d;
 /// (`u32::MAX` for none), u32 title byte length; then the UTF-8 titles in order.
 pub const OP_OUTLINE_REPLY: u32 = 0x8e;
 /// a = page, b = marks; the fd (b > 0) holds b records, bottom mark first: 4 f32 in points (origin top left), then
-/// u32 annotation id, u32 `ANNOT_*` kind and u32 0xRRGGBB.
+/// u32 id, u32 kind (`andromeda_pdf::marks::Kind`) and u32 0xRRGGBB.
 pub const OP_MARKS_REPLY: u32 = 0x90;
 /// a = byte length of what the mark says, b = byte length of who made it; fd (when a or b > 0) = both, UTF-8.
 pub const OP_ANNOT_TEXT_REPLY: u32 = 0x91;
 /// a = page index, b = page count (at most `MAX_SIZES`; fewer than asked for only at the end); fd = b sizes of 2 f32
 /// (width, height) in points, page rotation applied.
 pub const OP_SIZES_REPLY: u32 = 0x92;
+/// b = fields; fd (b > 0) = per field 4 f32 box in points, f32 letter size, then u32: id, group (the buttons of one
+/// question share it), page, kind (`andromeda_pdf::form::Kind`), flags (its constants), 0xRRGGBB, align (0 left,
+/// 1 center, 2 right), face (kind | bold << 8 | italic << 9), longest value or 0, and the byte lengths of its value,
+/// label and options; then those texts, field by field. Options and the picked ones of a list are one to a line.
+pub const OP_FIELDS_REPLY: u32 = 0x93;
+/// a, b = the document's bytes, low half first; c = pages, d = 1 when it has a picture that can get smaller, e = what it
+/// says beside its pages: 1 who made it, 2 with what and when, 4 older versions, 8 where photos were taken, 16 files
+/// inside, 32 scripts; fd (e & 1) = the name of who made it.
+pub const OP_COPY_INFO: u32 = 0x94;
+/// a, b = the copy's bytes, low half first.
+pub const OP_COPY_MADE: u32 = 0x95;
 pub const MAX_SIZES: u32 = 4096;
 /// a = ERR_*.
 pub const OP_ERROR: u32 = 0xff;
@@ -134,6 +169,10 @@ pub const ERR_DAMAGED: u32 = 9;
 pub const ERR_ENCRYPTION: u32 = 10;
 pub const ERR_PERMISSION: u32 = 11;
 pub const ERR_MISSING: u32 = 12;
+/// The form does not let this field change.
+pub const ERR_READ_ONLY: u32 = 13;
+/// The form wants another kind of value there.
+pub const ERR_VALUE: u32 = 14;
 
 pub const WORDS: usize = 6;
 pub const SIZE: usize = WORDS * 4;
