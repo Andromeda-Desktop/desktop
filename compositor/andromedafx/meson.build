@@ -264,6 +264,7 @@ if build_tests
     'shm-slot-pixels',
     'shm-slot-pool',
     'scanout-released-buffer',
+    'format-view-late-look',
     'implicit-srgb-target',
     'scene-picture-stays',
     'scene-unset-primaries',
