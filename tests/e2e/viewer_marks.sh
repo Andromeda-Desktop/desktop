@@ -4,7 +4,8 @@
 #   - "Highlight" in the menu of a selection makes no mark,
 #   - a colour in the menu of a highlight does not change it,
 #   - "Remove Highlight" does not take it away, or undo does not bring it back,
-#   - the saved file does not hold the highlight, or still holds one that was removed before the save.
+#   - the saved file does not hold the highlight, or still holds one that was removed before the save,
+#   - a save ends undo, or a document that is back as it was saved asks to be saved again.
 # Writes viewer-*.log and the pictures 1-selection.png, 2-mark.png, 3-colors.png and 4-dark-paper.png to $OUT
 # (default ./artifacts/viewer-marks).
 set -euo pipefail
@@ -92,9 +93,10 @@ action edit.redo
 wait_for "redo did not remove it again" newest second 0
 action file.save
 wait_for "the file was not saved without it" logged second "saved "
-action edit.undo # a mark that a save dropped is gone: nothing to take back
-sleep 0.5
-newest second 0 || fail "undo after the save did something"
+action edit.undo # also past a save
+wait_for "undo after the save did not bring the highlight back" newest second 1
+action edit.redo # as saved: closing asks nothing
+wait_for "redo after the save did not remove it again" newest second 0
 action window.close
 wait_for "the window did not close" unmapped
 

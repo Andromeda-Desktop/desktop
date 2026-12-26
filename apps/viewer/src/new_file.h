@@ -1,0 +1,34 @@
+#pragma once
+
+#include "helper_client.h"
+
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <string>
+
+namespace viewer {
+
+  // A file that takes its name once it is whole.
+  class NewFile {
+  public:
+    // Null when none can be made there.
+    static std::shared_ptr<NewFile> at(const std::filesystem::path& target);
+    [[nodiscard]] int fd() const noexcept { return m_fd.get(); }
+    // `written`: all of it is there. `done` runs on the loop thread.
+    static void finish(std::shared_ptr<NewFile> file, bool written, std::function<void(bool ok)> done);
+
+    NewFile(int fd, std::string temp, std::filesystem::path target) : m_fd(fd), m_temp(std::move(temp)), m_target(std::move(target)) {}
+
+  private:
+    preview::SharedFd m_fd;
+    std::string m_temp;
+    std::filesystem::path m_target;
+  };
+
+  // A name nothing has yet: "Trail guide", "Trail guide 2".
+  [[nodiscard]] std::filesystem::path freeName(const std::filesystem::path& wanted);
+  // Opens the folder of a file with the file picked out.
+  void showInFiles(const std::filesystem::path& path);
+
+} // namespace viewer

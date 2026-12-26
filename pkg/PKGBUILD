@@ -40,7 +40,7 @@ license=(GPL-3.0-or-later MIT Apache-2.0)
 # The debug packages hold every binary's symbols, several times the desktop's size: only a release build
 # (ANDROMEDA_SYMBOLS=1) makes them, from the binaries it ships; tools/symbols-pack.sh keeps them out of the repository.
 if [[ -n ${ANDROMEDA_SYMBOLS:-} ]]; then options=(debug); else options=(!debug); fi
-makedepends=(git python meson ninja wayland-protocols xorg-xwayland poppler-glib libcups nlohmann-json stb
+makedepends=(git python meson ninja wayland-protocols xorg-xwayland poppler-glib qpdf libcups nlohmann-json stb
   wlroots0.20 wayland libinput libei libxkbcommon libdrm pixman mesa cairo pango lcms2 jemalloc tomlplusplus
   curl fontconfig freetype2 glib2 harfbuzz libglvnd libical libjxl libpipewire libqalculate librsvg
   libsndfile libsodium libwebp libwireplumber libxml2 md4c pam polkit qrencode sdbus-cpp xdg-desktop-portal gtk4 cargo protobuf
@@ -315,8 +315,8 @@ _app_libs=(cairo pango fontconfig freetype2 glib2 harfbuzz libglvnd libjxl librs
 
 package_andromeda-preview-git() {
   pkgdesc='Andromeda Quick Look: previews, thumbnailers and the sandboxed media helper used by Files and Viewer'
-  depends=("${_app_libs[@]}" glycin gstreamer gst-plugin-va gst-libav libpulse poppler-glib mpv
-    ffmpeg)
+  depends=("${_app_libs[@]}" glycin gstreamer gst-plugin-va gst-libav libpulse poppler-glib qpdf mpv
+    ffmpeg gsfonts)
   optdepends=('libreoffice-fresh: Quick Look for Office documents')
   # Quick Look serves org.gnome.NautilusPreviewer, the bus name sushi owns.
   conflicts=(sushi)

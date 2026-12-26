@@ -37,14 +37,5 @@ int main() {
   check("the helper's records", read.size() == 3 && read[1].id == 2 && read[1].kind == 2 && read[1].area.x1 == 20);
   check("a short reply gives none", readMarks(bytes, marks.size() + 1).empty());
 
-  using enum Edit::Change;
-  const auto edit = [](std::uint32_t id, Edit::Change change) { return Edit{.id = id, .change = change}; };
-  // Mark 7 was in the file, 8 and 9 are new; 7 and 8 went away before the save, 9 while it ran.
-  std::vector<Edit> edits{edit(8, Add), edit(7, Color), edit(9, Add), edit(8, Remove), edit(7, Remove), edit(9, Remove)};
-  check("one of the saved edits stays", forgetRemoved(edits, 5) == 1);
-  check("the removal made during the save can be undone",
-        edits.size() == 2 && edits[0].id == 9 && edits[0].change == Add && edits[1].id == 9 && edits[1].change == Remove);
-  std::vector<Edit> plain{edit(1, Add), edit(1, Color)};
-  check("nothing removed, nothing forgotten", forgetRemoved(plain, 2) == 2 && plain.size() == 2);
   return failures == 0 ? 0 : 1;
 }
