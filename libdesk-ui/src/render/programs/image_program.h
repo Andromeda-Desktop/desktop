@@ -41,8 +41,7 @@ private:
     Premultiplied, Fade, FadeAxis, Sampler, Count
   };
 
-  // Only values owned by this linked program. Texture and clipping state are
-  // still bound on every draw; shader recreation or context loss clears this.
+  // Values belong to this linked program; texture and clip state remain per draw.
   struct UniformCache {
     static constexpr auto kCount = static_cast<std::size_t>(Uniform::Count);
     std::array<std::array<std::uint32_t, 9>, kCount> values{};
