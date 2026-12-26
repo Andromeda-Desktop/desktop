@@ -7,6 +7,7 @@
 #include "output/output.h"
 #include "overview/overview.h"
 #include "overview/overview_internal.h"
+#include "scene/buffer_copy.h"
 #include "scene/effect_draw.h"
 #include "scene/effect_registry.h"
 #include "scene/ssd_frame.h"
@@ -233,7 +234,16 @@ namespace andromeda {
     if (m_sceneTree == nullptr) {
       return;
     }
-    if (!wlr_scene_node_set_surface_opacity(&m_contentTree->node, effectiveOpacity())) {
+    if (m_heldFrame) {
+      for (const HeldFrame::Buffer& buffer : m_heldFrame->buffers) {
+        wlr_scene_buffer_set_opacity(buffer.node, buffer.opacity * effectiveOpacity());
+      }
+    }
+    // Popups hang beside the window's own surfaces, so a held frame hides only the latter.
+    wlr_scene_node* surfaces = toplevelSurfaceTreeNode(m_contentTree, rootSurface());
+    const bool hidden = m_heldFrame && m_heldFrame->until != HeldFrame::Until::Beside;
+    if (!wlr_scene_node_set_surface_opacity(&m_contentTree->node, effectiveOpacity())
+        || (surfaces != nullptr && !wlr_scene_node_set_surface_opacity(surfaces, hidden ? 0.0F : 1.0F))) {
       kLog.error("failed to store compositor surface opacity");
       wl_resource_post_no_memory(rootSurface()->resource);
     }
@@ -437,12 +447,18 @@ namespace andromeda {
     if (crops) {
       // Drawn 1:1 whatever size the client has reached: a larger buffer is cropped, a smaller one repeats its edge
       // pixels up to the box. Under the pointer the content stays on the top-left corner, where clients lay it out from.
+      // A frame held beside the content fills the rest of the box instead.
+      const bool extend = !m_heldFrame || m_heldFrame->until != HeldFrame::Until::Beside;
       const bool moving = m_layoutMotion || m_layoutPresentationHeld;
       const MotionAnchor anchor = moving && !sizeGrabTracksPointer() ? m_layoutMotionAnchor : MotionAnchor{};
       m_presentation.applyCrop(
           m_contentTree, rootSurface(), geometry, geometry, surfaceClip,
-          anchor.right ? content.width - geometry.width : 0, anchor.bottom ? content.height - geometry.height : 0, true
+          anchor.right ? content.width - geometry.width : 0, anchor.bottom ? content.height - geometry.height : 0, extend
       );
+      if (!extend) {
+        // The corner box is relative to the buffers, which the crop has just moved inside the box.
+        applyCornerRadius();
+      }
     } else {
       m_presentation.applyCrop(
           m_contentTree, rootSurface(), geometry, content, surfaceClip, m_aside ? surfaceClip.x - geometry.x : 0,
@@ -865,6 +881,7 @@ namespace andromeda {
     placePresentedBox(box);
     applyPresentedSize();
     if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
+      releaseHeldFrame();
       overview->onViewPresentationChanged(this);
     }
     syncAnimationEffects();
@@ -961,6 +978,7 @@ namespace andromeda {
 
   void View::stopLayoutMotion() {
     m_layoutMotion = false;
+    releaseHeldFrame();
     if (std::exchange(m_arriving, false)) {
       m_server->scheduleSuspensionSync();
     }
@@ -987,7 +1005,245 @@ namespace andromeda {
         .baseBuffer = surface != nullptr
             ? ClientSize{.width = surface->current.width, .height = surface->current.height}
             : ClientSize{},
+        // Mid-slide the geometry and the content can be apart, so an unanswered request passes its surface on. One that
+        // outlived its slide has the wrong surface.
+        .contentSurface = m_tiledSizeRequest && !m_layoutPresentationHeld ? m_tiledSizeRequest->contentSurface
+                                                                          : contentCover(nullptr).surface,
     };
+  }
+
+  View::ContentCover View::contentCover(const wlr_surface* of) const {
+    struct Search {
+      const wlr_surface* root;
+      const wlr_surface* of;
+      wlr_box geometry;
+      ContentCover found;
+      long area = 0;
+    } search{.root = rootSurface(), .of = of, .geometry = geometryBox(), .found = {}};
+    if (search.root == nullptr) {
+      return {};
+    }
+    wlr_surface_for_each_surface(
+        rootSurface(),
+        [](wlr_surface* surface, int sx, int sy, void* data) {
+          auto& search = *static_cast<Search*>(data);
+          if (surface == search.root || (search.of != nullptr && surface != search.of)) {
+            return;
+          }
+          constexpr int kRoundingPx = 1;
+          const wlr_box& geometry = search.geometry;
+          const bool covers = sx <= geometry.x + kRoundingPx
+              && sy <= geometry.y + kRoundingPx
+              && sx + surface->current.width >= geometry.x + geometry.width - kRoundingPx
+              && sy + surface->current.height >= geometry.y + geometry.height - kRoundingPx;
+          const long area = static_cast<long>(surface->current.width) * surface->current.height;
+          if (search.of != nullptr || (covers && area > search.area)) {
+            search.found = {.surface = surface, .covers = covers};
+            search.area = area;
+          }
+        },
+        &search
+    );
+    return search.found;
+  }
+
+  void View::captureFrame(HeldFrame::Until until) {
+    releaseHeldFrame();
+    wlr_scene_node* surfaces = toplevelSurfaceTreeNode(m_contentTree, rootSurface());
+    if (m_sceneTree == nullptr || surfaces == nullptr || surfaces->type != WLR_SCENE_NODE_TREE) {
+      return;
+    }
+    wlr_scene_tree* tree = wlr_scene_tree_create(m_contentTree);
+    if (tree == nullptr) {
+      return;
+    }
+    // The copies carry the opacity last applied, which can lag the one their own share is taken from.
+    applyEffectiveOpacity();
+    const std::vector<wlr_scene_buffer*> copies =
+        copyShownBuffers(wlr_scene_tree_from_node(surfaces), tree, m_server->dskSurfaces());
+    if (copies.empty()) {
+      wlr_scene_node_destroy(&tree->node);
+      return;
+    }
+    if (m_effects.needsSurface()) {
+      wlr_scene_node_copy_animations_for_snapshot(&tree->node, surfaces);
+    }
+    wlr_scene_node_place_above(&tree->node, surfaces);
+    HeldFrame frame{
+        .tree = tree,
+        .buffers = {},
+        .size = {.width = m_presentedBox.width, .height = m_presentedBox.height},
+        .offsetX = surfaces->x,
+        .offsetY = surfaces->y,
+    };
+    const float opacity = effectiveOpacity();
+    for (wlr_scene_buffer* copy : copies) {
+      frame.buffers.push_back({.node = copy, .opacity = opacity > 0.0F ? std::min(copy->opacity / opacity, 1.0F) : 1.0F});
+    }
+    m_heldFrame = std::move(frame);
+    if (const wlr_box content = committedContentBox();
+        content.width < m_presentedBox.width || content.height < m_presentedBox.height) {
+      addHeldBackdrop();
+    }
+    setHeldUntil(until);
+  }
+
+  void View::addHeldBackdrop() {
+    HeldFrame& frame = *m_heldFrame;
+    if (frame.backdrop != nullptr) {
+      return;
+    }
+    frame.backdrop = wlr_scene_rect_create(frame.tree, 0, 0, config().colors.backdrop.data());
+    if (frame.backdrop != nullptr) {
+      wlr_scene_node_lower_to_bottom(&frame.backdrop->node);
+    }
+  }
+
+  void View::setHeldUntil(HeldFrame::Until until) {
+    HeldFrame& frame = *m_heldFrame;
+    frame.until = until;
+    switch (until) {
+    case HeldFrame::Until::SlideStart:
+    case HeldFrame::Until::SlideEnd:
+      break;
+    case HeldFrame::Until::Beside:
+      if (wlr_scene_node* surfaces = toplevelSurfaceTreeNode(m_contentTree, rootSurface())) {
+        wlr_scene_node_place_below(&frame.tree->node, surfaces);
+      }
+      addHeldBackdrop();
+      break;
+    case HeldFrame::Until::Redraw:
+      addHeldBackdrop();
+      break;
+    }
+    applyEffectiveOpacity();
+    syncHeldFrame();
+  }
+
+  void View::revealRedraw() {
+    const wlr_box content = committedContentBox();
+    if (content.width < m_heldFrame->size.width || content.height < m_heldFrame->size.height) {
+      setHeldUntil(HeldFrame::Until::Beside);
+    } else {
+      releaseHeldFrame();
+    }
+  }
+
+  void View::syncHeldFrame() {
+    if (!m_heldFrame) {
+      return;
+    }
+    const HeldFrame& frame = *m_heldFrame;
+    const int left = frame.offsetX + (m_layoutMotionAnchor.right ? m_presentedBox.width - frame.size.width : 0);
+    const int top = frame.offsetY + (m_layoutMotionAnchor.bottom ? m_presentedBox.height - frame.size.height : 0);
+    wlr_scene_node_set_position(&frame.tree->node, left, top);
+    const wlr_box clip{-left, -top, m_presentedBox.width, m_presentedBox.height};
+    wlr_box shown = clip;
+    if (frame.until == HeldFrame::Until::Beside) {
+      // Only the strip the redrawn content leaves free, so a translucent window never shows both.
+      const wlr_box content = committedContentBox();
+      if (content.height < clip.height) {
+        shown.y += m_layoutMotionAnchor.bottom ? 0 : content.height;
+        shown.height -= content.height;
+      } else {
+        shown.x += m_layoutMotionAnchor.right ? 0 : content.width;
+        shown.width -= content.width;
+      }
+    }
+    const bool visible = shown.width > 0 && shown.height > 0;
+    wlr_scene_node_set_enabled(&frame.tree->node, visible);
+    if (visible) {
+      wlr_scene_tree_set_clip(frame.tree, &shown);
+    }
+    const int radius = surfaceRadius();
+    const fx_corner_radii corners =
+        titleBarHeight() > 0 ? corner_radii_new(0, 0, radius, radius) : corner_radii_all(radius);
+    for (const HeldFrame::Buffer& buffer : frame.buffers) {
+      const wlr_box cornerBox{
+          clip.x - buffer.node->node.x, clip.y - buffer.node->node.y, clip.width, clip.height
+      };
+      wlr_scene_buffer_set_corner_radii(buffer.node, corners);
+      wlr_scene_buffer_set_corner_box(buffer.node, radius > 0 ? &cornerBox : nullptr);
+    }
+    if (frame.backdrop != nullptr) {
+      wlr_scene_node_set_position(&frame.backdrop->node, clip.x, clip.y);
+      wlr_scene_rect_set_size(frame.backdrop, clip.width, clip.height);
+      wlr_scene_rect_set_corner_radii(frame.backdrop, corners);
+    }
+  }
+
+  void View::holdFrameForResize(const wlr_box& from, const wlr_box& to, bool waits) {
+    const auto covers = [](const ClientSize& size, const wlr_box& box) {
+      return size.width >= box.width && size.height >= box.height;
+    };
+    const Overview* overview = m_server->overview();
+    // While windows_in runs the surfaces show scaled into its inset, which is no frame at the box's size.
+    if (!mapped()
+        || presentationSuppressed()
+        || !m_onActiveWorkspace
+        || tiledOpeningActive()
+        || (overview != nullptr && overview->active())) {
+      releaseHeldFrame();
+      return;
+    }
+    const ClientSize held =
+        m_heldFrame ? m_heldFrame->size : ClientSize{.width = from.width, .height = from.height};
+    const HeldFrame::Until until = covers(held, from) && covers(held, to) ? HeldFrame::Until::SlideEnd
+        : waits                                                           ? HeldFrame::Until::SlideStart
+                                                                          : HeldFrame::Until::Redraw;
+    if (!m_heldFrame) {
+      captureFrame(until);
+    } else if (m_heldFrame->until != HeldFrame::Until::Beside) {
+      // The held frame is what the screen shows; the live surfaces may already hold another size.
+      setHeldUntil(until);
+    }
+  }
+
+  void View::startResizeSlide() {
+    if (!m_heldFrame || m_heldFrame->until != HeldFrame::Until::SlideStart) {
+      return;
+    }
+    if (tiledSizeRequestPending()) {
+      setHeldUntil(HeldFrame::Until::Redraw);
+    } else {
+      revealRedraw();
+    }
+  }
+
+  void View::handOverHeldFrame(const wlr_box& box, const wlr_box& target) {
+    constexpr int kAtRestPx = 2;
+    if (m_heldFrame
+        && m_heldFrame->until == HeldFrame::Until::SlideEnd
+        && !tiledSizeRequestPending()
+        && std::abs(box.width - target.width) <= kAtRestPx
+        && std::abs(box.height - target.height) <= kAtRestPx) {
+      // A window at its minimum size overflows its tile, which shows its top-left part at rest.
+      const wlr_box content = committedContentBox();
+      m_layoutMotionAnchor.right = m_layoutMotionAnchor.right && content.width <= target.width;
+      m_layoutMotionAnchor.bottom = m_layoutMotionAnchor.bottom && content.height <= target.height;
+      releaseHeldFrame();
+    }
+  }
+
+  void View::releaseHeldFrame() {
+    if (!m_heldFrame) {
+      return;
+    }
+    wlr_scene_node_destroy(&m_heldFrame->tree->node);
+    m_heldFrame.reset();
+    applyEffectiveOpacity();
+  }
+
+  void View::paceBehindHeldFrame(timespec* now) const {
+    if (!m_heldFrame || suspended()) {
+      return;
+    }
+    forEachSurface(
+        [](wlr_surface* surface, int /*sx*/, int /*sy*/, void* data) {
+          wlr_surface_send_frame_done(surface, static_cast<timespec*>(data));
+        },
+        now
+    );
   }
 
   bool View::settleTiledSizeRequest() {
@@ -1012,7 +1268,17 @@ namespace andromeda {
     if (!redrawn || (!exact && !changed)) {
       return false;
     }
+    if (request.contentSurface != nullptr && !unchanged) {
+      // The content's own surface can commit apart from the geometry, before or after it.
+      const ContentCover cover = contentCover(request.contentSurface);
+      if (cover.surface != nullptr && !cover.covers) {
+        return false;
+      }
+    }
     m_tiledSizeRequest.reset();
+    if (m_heldFrame && m_heldFrame->until == HeldFrame::Until::Redraw) {
+      revealRedraw();
+    }
     if (m_layoutPresentationHeld) {
       m_layoutPresentationHeld = false;
       resetPresentedSurface();
@@ -1493,6 +1759,8 @@ namespace andromeda {
   }
 
   CloseSnapshotId View::captureSnapshot(bool held) {
+    // A held frame hides the surfaces the snapshot copies.
+    releaseHeldFrame();
 
     Output* output =
         m_workspace != nullptr && m_workspace->group() != nullptr ? m_workspace->group()->output() : currentOutput();
@@ -1734,6 +2002,10 @@ namespace andromeda {
   }
 
   void View::refreshSubsurfaceCrop() {
+    const bool held = m_layoutPresentationHeld;
+    if (m_tiledSizeRequest && settleTiledSizeRequest() && held) {
+      syncOwnedPresentation();
+    }
     if (programsPresentedBuffers()) {
       applyPresentedCrop(m_presentedBox, presentedSurfaceClip(m_presentedBox));
     }
@@ -1769,6 +2041,7 @@ namespace andromeda {
       // node positioned at the visible box origin.
       applyPresentedCrop(content, surfaceClip);
     }
+    syncHeldFrame();
     updateBorderGeometry(content.width, content.height);
     updateShadow();
     updateBlur(content.width, content.height);

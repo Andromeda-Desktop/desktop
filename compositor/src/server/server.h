@@ -801,7 +801,9 @@ namespace andromeda {
     void presentCloseSnapshot(CloseSnapshotId id, int canvasX, int canvasY, bool visible);
     // False once the snapshot has been reaped.
     [[nodiscard]] bool closeSnapshotAlive(CloseSnapshotId id) const;
-    // End a held snapshot; it is reaped at the end of the current animation tick.
+    // Show a snapshot unchanged until releaseCloseSnapshot or kMaxCloseHoldMs; its lifecycle runs from there.
+    void holdCloseSnapshot(CloseSnapshotId id);
+    // Let a held snapshot go on; one captured held has no lifecycle and is reaped at the end of the current tick.
     void releaseCloseSnapshot(CloseSnapshotId id);
     // Ends a snapshot for an owner whose scene tree goes first. During an animation tick it is hidden, moved off the
     // owner's tree and reaped at the end of that tick; outside one it is freed at once.
@@ -1308,6 +1310,7 @@ namespace andromeda {
       ~CloseSnapshot() override;
 
       [[nodiscard]] CloseSnapshotId id() const { return m_id; }
+      void hold() { m_hold = Hold::Armed; }
       void release() { m_hold = Hold::None; }
       // Ends the snapshot: hidden and moved under `parking`, so its owner's tree can go. It is reaped as a settled one.
       void drop(wlr_scene_tree* parking);
