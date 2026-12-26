@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <cstdio>
+#include <cstdlib>
 
 namespace {
+  bool inventory() { static const bool enabled=std::getenv("ANDROMEDA_RENDER_INVENTORY")!=nullptr; return enabled; }
   constexpr int kPad = 1; // empty texels around each glyph, so linear filtering never reads a neighbour
 } // namespace
 
@@ -62,6 +65,7 @@ bool TextGlyphAtlas::place(int width, int height, int& x, int& y) {
   x = best->x;
   y = best->y;
   best->x += width;
+  if(inventory()) std::fprintf(stderr,"TEXMEM atlas_place gen=%llu id=%u page=%llu x=%d y=%d w=%d h=%d\n",static_cast<unsigned long long>(m_texture.generation),static_cast<unsigned>(m_texture.id.value()),static_cast<unsigned long long>(m_generation),x,y,width,height);
   return true;
 }
 
@@ -81,6 +85,7 @@ TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::
     if (m_texture.id == 0) {
       return nullptr;
     }
+    if(inventory()) std::fprintf(stderr,"TEXMEM role gen=%llu id=%u role=text_atlas page=%llu size=%d bpp=%d\n",static_cast<unsigned long long>(m_texture.generation),static_cast<unsigned>(m_texture.id.value()),static_cast<unsigned long long>(m_generation),m_size,static_cast<int>(bytesPerTexel()));
   }
 
   const double shift = static_cast<double>(phase) / kSubpixelSteps;
