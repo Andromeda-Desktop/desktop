@@ -1309,12 +1309,12 @@ void ConfigService::refreshIncludeWatches() {
 
 void ConfigService::loadOverridesFromFile() {
   m_overridesTable = toml::table{};
-  m_defaultWallpaperPath.clear();
-  m_lastWallpaperPath.clear();
-  m_monitorWallpaperPaths.clear();
   m_overridesParseError = {};
 
   if (m_overridesPath.empty() || !configFileExists(m_overridesPath)) {
+    m_defaultWallpaperPath.clear();
+    m_lastWallpaperPath.clear();
+    m_monitorWallpaperPaths.clear();
     m_persistedOverridesTable = toml::table{};
     m_appliedOverridesContent.reset();
     return;
@@ -1330,6 +1330,7 @@ void ConfigService::loadOverridesFromFile() {
     kLog.warn("{}", origin.prefixed(e.description()));
     m_overridesParseError = ConfigProblem{std::move(origin), std::string(e.description())};
     m_overridesTable = toml::table{};
+    // The wallpaper paths stay, as loadAll() keeps the last good config.
     return;
   }
   extractWallpaperFromOverrides();
@@ -1651,7 +1652,10 @@ void ConfigService::loadConfigFiles() {
     merged = safe_layer::layer().apply(merged);
   }
 
-  if (m_includeLoadedFiles.empty() && m_overridesTable.empty() && !safe_layer::active()) {
+  if (m_includeLoadedFiles.empty()
+      && m_overridesTable.empty()
+      && m_overridesParseError.empty()
+      && !safe_layer::active()) {
     kLog.info("no config files found, using defaults");
     m_lastChange = ConfigChangeSet{};
     m_config = makeDefaultConfig();
@@ -1663,7 +1667,7 @@ void ConfigService::loadConfigFiles() {
     m_lastWallpaperPath.clear();
     m_monitorWallpaperPaths.clear();
     updateLegacyConfigIssues({});
-    setConfigParseError(m_overridesParseError);
+    setConfigParseError({});
     m_configTable = std::make_shared<const toml::table>(config_export::serialize(m_config));
     refreshIncludeWatches();
     return;
