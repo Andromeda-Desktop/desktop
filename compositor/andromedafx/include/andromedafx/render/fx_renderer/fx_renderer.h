@@ -16,6 +16,8 @@ struct wlr_renderer* fx_renderer_create_with_drm_fd(int drm_fd);
 /* Creates through GBM without enumerating EGL devices. */
 struct wlr_renderer* fx_renderer_create_with_drm_fd_gbm(int drm_fd);
 struct wlr_renderer* fx_renderer_create(struct wlr_backend* backend);
+// The dmabuf formats and modifiers a render pass can draw into.
+const struct wlr_drm_format_set* fx_renderer_get_render_formats(struct wlr_renderer* renderer);
 
 struct wl_event_loop;
 // Moves every GL flush and fence of `renderer` to its own thread, completing on `loop`. False when the thread cannot

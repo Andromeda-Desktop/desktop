@@ -55,6 +55,10 @@ static const struct wlr_addon_interface format_view_addon_impl = {
 
 static void format_view_handle_release(struct wl_listener* listener, void* data) {
   struct format_view* view = wl_container_of(listener, view, release);
+  // A plain lock taken after the last holder left, as a look at the frame on screen takes, never locked the source.
+  if (!view->source_locked) {
+    return;
+  }
   if (view->source->dropped && view->source->n_locks == 1) {
     // This unlock would destroy the source, and with it this view under wlr_buffer_unlock. Dropped, the view goes when
     // that call returns to wlroots, and unlocks the source last.

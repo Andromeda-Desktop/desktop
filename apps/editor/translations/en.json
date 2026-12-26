@@ -86,19 +86,22 @@
     "symbol-line": "Line {line}"
   },
   "find": {
+    "title": "Find",
+    "close": "Close  Escape",
+    "match": "1 match",
+    "matches": "{count} matches",
+    "position": "{current} of {total}",
+    "over": "Over {count} matches",
+    "too-complex": "Pattern too complex",
     "match-case": "Match case",
     "whole-word": "Whole word",
     "regex": "Regular expression",
-    "previous": "Previous",
-    "next": "Next",
+    "previous": "Previous match  Shift+Enter",
+    "next": "Next match  Enter",
     "replace-with": "Replace with",
     "replace-all": "Replace all",
     "invalid": "Invalid regular expression",
-    "not-valid": "Not valid",
     "none": "No matches",
-    "position": "{current} of {total}",
-    "count": "{total} match",
-    "count-plural": "{total} matches",
     "limit": "Search exceeded its limit",
     "too-many": "Replace exceeded 10,000 edits. Narrow the search."
   },
@@ -154,15 +157,14 @@
     "replace": "Replace…"
   },
   "status": {
-    "saving": "Saving…",
     "save-to-accept": "Save to accept",
     "draft-failed": "Draft not saved",
     "read-only": "Read-only",
     "paused": "Autosave paused",
-    "new-draft": "New draft",
-    "saved": "Saved",
-    "draft-saved": "Draft saved",
-    "saving-draft": "Saving draft…"
+    "changed": "Changed on disk",
+    "deleted": "Deleted on disk",
+    "not-saved": "Not saved",
+    "unsaved-draft": "Unsaved draft"
   },
   "notice": {
     "deleted": "File deleted on disk. Your edits are still here.",
@@ -215,14 +217,15 @@
       "summary": "{indent}, from {source}"
     },
     "scheme": {
-      "title": "Colour scheme",
-      "keywords": "theme",
-      "footer": "Andromeda and Tidepool follow the desktop’s light and dark mode. Terminal uses the same schemes.",
-      "add": "Add scheme"
+      "title": "Theme",
+      "keywords": "colour scheme",
+      "footer": "Andromeda and Tidepool follow the desktop’s light and dark mode. Terminal uses the same themes.",
+      "add": "Add theme"
     },
     "text": {
       "title": "Text",
       "font": "Font",
+      "font-default": "Default ({name})",
       "font-missing": "{font} (not installed)",
       "size": "Size",
       "size-detail": "Also Ctrl +, Ctrl − and Ctrl 0",

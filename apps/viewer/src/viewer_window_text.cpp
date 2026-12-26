@@ -37,23 +37,6 @@ namespace viewer {
     constexpr float kSelectedOverFoundOpacity = 1.0F - (1.0F - kSelectedOpacity) / (1.0F - kFoundOpacity);
     constexpr float kDragSlop = 2.0F; // points of a page, logical px on a photo: a press that stays is no drag
 
-    // The box and the turn of an outline given clockwise from its top left corner.
-    struct Turned {
-      float x = 0.0F;
-      float y = 0.0F;
-      float width = 0.0F;
-      float height = 0.0F;
-      float radians = 0.0F;
-    };
-
-    Turned turned(const picture_text::Quad& q, float scale) {
-      const float width = std::hypot(q[1].x - q[0].x, q[1].y - q[0].y) * scale;
-      const float height = std::hypot(q[3].x - q[0].x, q[3].y - q[0].y) * scale;
-      const float cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4.0F * scale;
-      const float cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4.0F * scale;
-      return {cx - width / 2.0F, cy - height / 2.0F, width, height, std::atan2(q[1].y - q[0].y, q[1].x - q[0].x)};
-    }
-
     bool hasText(const PageResult* result) {
       return result != nullptr
           && std::ranges::any_of(result->lines, [](const picture_text::Line& line) { return !line.text.empty(); });
@@ -66,7 +49,7 @@ namespace viewer {
   void ViewerWindow::markQuad(
       Node& layer, const picture_text::Quad& quad, float scale, float opacity, float radius
   ) {
-    const Turned t = turned(quad, scale);
+    const picture_text::Turned t = picture_text::turned(quad, scale);
     auto box = ui::box({.fill = colorSpecFromRole(ColorRole::Accent), .radius = radius, .width = t.width,
                         .height = t.height, .opacity = opacity});
     box->setParticipatesInLayout(false);
@@ -416,7 +399,8 @@ namespace viewer {
       const bool selectable = i < count && !result->lines[i].words.empty();
       area->setVisible(selectable);
       if (selectable) {
-        const Turned t = turned(result->lines[i].quad, m_photoNode->width() / static_cast<float>(result->width));
+        const picture_text::Turned t =
+            picture_text::turned(result->lines[i].quad, m_photoNode->width() / static_cast<float>(result->width));
         area->setPosition(t.x, t.y);
         area->setFrameSize(t.width, t.height);
         area->setRotation(t.radians);

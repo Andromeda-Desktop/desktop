@@ -154,7 +154,7 @@ grace_period_seconds    = 0           # passwordless unlock on any keypress or m
 blurred_desktop         = false       # use a desktop snapshot as the lock screen background (requires wlr-screencopy)
 transition              = ["fade", "wipe", "disc", "stripes", "zoom", "honeycomb", "vortex", "pixel", "diamond", "golden", "melt"] # empty disables lock/unlock animation
 blur_intensity          = 0.5         # lock screen background blur (0.0 = none, 1.0 = maximum)
-tint_intensity          = 0.3         # surface-color tint over the lock screen background
+tint_intensity          = 0.2         # surface-color tint over the lock screen background
 # wallpaper             = ""          # optional image path for the lock screen; empty uses the desktop wallpaper
 
 # ── Calendar ──────────────────────────────────────────────────────────────────
@@ -168,6 +168,9 @@ dedupe_events               = false         # merge an event that appears in mor
 [calendar.reminders]
 enabled              = true
 default_lead_minutes = 10       # used for events with no reminder of their own; 0 = at event start
+
+[notes]
+reminders = true                # notify at the day and time written on a line of a note
 
 # Calendar tab of the control center.
 

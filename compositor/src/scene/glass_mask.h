@@ -17,12 +17,16 @@ namespace andromeda {
   // a dark backdrop and dark over a bright one.
   class GlassMask {
   public:
-    // Matches the surface's committed mask and its front (`state`: its dsk_surface_v1 state, may be null); `tree` holds
-    // the surface tree, and the blur goes on top of it. A front added to a shown mask fades in: animating() then.
+    // Matches the surface's committed mask, its front and its opacity (`state`: its dsk_surface_v1 state, may be null);
+    // `tree` holds the surface tree, and the blur goes on top of it. A front added to a shown mask fades in and one
+    // removed from it fades out: animating() then.
     void update(wlr_scene_tree* tree, wlr_surface* surface, const DskSurfaceManager::State* state);
     void hide();
     // The fade of the surface (SurfaceBlur::setAlpha).
-    void setAlpha(float alpha) { m_blur.setAlpha(alpha); }
+    void setAlpha(float alpha) {
+      m_surfaceAlpha = alpha;
+      applyAlpha();
+    }
 
     // Picks the glass from a finished backdrop sample and tells the client of `surface`. The ms until it needs another
     // look, 0 for none; the owner requests a frame when animating() after it.
@@ -32,8 +36,10 @@ namespace andromeda {
     [[nodiscard]] bool animating() const { return m_tone.animating() || m_frontStrength.animating(); }
 
   private:
+    void applyAlpha() { m_blur.setAlpha(m_surfaceAlpha * m_opacity); }
     void applyLook();
     void applyFront();
+    void leaveFront(bool maskShown);
     void updateFront(wlr_scene_tree* tree, const DskSurfaceManager::State& state, bool maskShown);
     void dropFront();
 
@@ -43,6 +49,10 @@ namespace andromeda {
     wlr_scene_buffer* m_front = nullptr;
     uint32_t m_frontSerial = 0;
     AnimatedValue m_frontStrength{1.0};
+    // Removed by the client and fading out; destroyed once gone.
+    bool m_frontLeaving = false;
+    float m_surfaceAlpha = 1.0F;
+    float m_opacity = 1.0F; // dsk_surface_v1.set_glass_mask_opacity
     SurfaceBlur m_blur;
     GlassLook m_look;
     glass::Ink m_glass = glass::Ink::Black;

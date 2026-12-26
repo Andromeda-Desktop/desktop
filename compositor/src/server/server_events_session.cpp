@@ -40,6 +40,7 @@
 #include "server/ipc.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
+#include "server/still_capture.h"
 #include "server/server_events_internal.h"
 #include "view/popup.h"
 #include "view/view.h"
@@ -247,6 +248,14 @@ namespace andromeda {
       return true;
     }
     invalidateUtilityShortcut();
+    // Before the lock surfaces show: a held still is above them.
+    if (m_stillCapture != nullptr) {
+      if (sleeping(next)) {
+        m_stillCapture->sessionSleeping();
+      } else if (locked(next)) {
+        m_stillCapture->sessionLocked();
+      }
+    }
     m_sessionActivityEpoch.advance();
     if (m_restartLockEscape != nullptr) {
       wl_event_source_remove(m_restartLockEscape);
@@ -461,6 +470,9 @@ namespace andromeda {
   void Server::raiseScreenCorners() {
     if (m_screenCornersTree != nullptr) {
       wlr_scene_node_raise_to_top(&m_screenCornersTree->node);
+    }
+    if (m_stillTree != nullptr) {
+      wlr_scene_node_raise_to_top(&m_stillTree->node);
     }
   }
 

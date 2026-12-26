@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -111,7 +112,7 @@ namespace andromeda {
         return parsed;
       }();
       return std::ranges::any_of(retired, [&](const auto& entry) {
-        return entry.second == action && sameChord(entry.first, binding);
+        return entry.second == action && sameSpelling(entry.first, binding);
       });
     }
 
@@ -128,7 +129,7 @@ namespace andromeda {
         return false;
       }
       Keybind shipped;
-      if (!parseChord("Mod+I", shipped) || !sameChord(shipped, binding)
+      if (!parseChord("Mod+I", shipped) || !sameSpelling(shipped, binding)
           || !parseAction("shell:settings-open", shipped)) {
         return false;
       }
@@ -140,6 +141,7 @@ namespace andromeda {
       std::vector<Keybind> configured;
       // Shipped defaults copied into the user's file before they were retired; one log line names them all.
       std::string retired;
+      const std::uint32_t mod = modMask(loaded.general.modKey);
       for (const auto& [key, entry] : section.table()) {
         const std::string chord(key.str());
         KeybindOptions options;
@@ -199,8 +201,8 @@ namespace andromeda {
         }
         // "none" removes whatever an earlier file or the built-in set binds to this chord.
         if (options.action && *options.action == kUnboundAction) {
-          std::erase_if(configured, [&](const Keybind& existing) { return sameChord(existing, binding); });
-          std::erase_if(loaded.keybinds, [&](const Keybind& existing) { return sameChord(existing, binding); });
+          std::erase_if(configured, [&](const Keybind& existing) { return sameSpelling(existing, binding); });
+          std::erase_if(loaded.keybinds, [&](const Keybind& existing) { return sameChord(existing, binding, mod); });
           continue;
         }
         if (configStore().layeredKeybinds() && key.source().path != nullptr
@@ -237,14 +239,17 @@ namespace andromeda {
           continue;
         }
 
-        if (std::ranges::any_of(configured, [&](const Keybind& existing) { return sameChord(existing, binding); })) {
+        if (std::ranges::any_of(configured, [&](const Keybind& existing) { return sameSpelling(existing, binding); })) {
           warnAt(key.source(), "duplicate keybind {}", chord);
         }
-        std::erase_if(configured, [&](const Keybind& existing) { return sameChord(existing, binding); });
-        configured.push_back(binding);
-        std::erase_if(loaded.keybinds, [&](const Keybind& existing) { return sameChord(existing, binding); });
-        loaded.keybinds.push_back(std::move(binding));
+        std::erase_if(configured, [&](const Keybind& existing) { return sameSpelling(existing, binding); });
+        configured.push_back(std::move(binding));
       }
+      // `loaded` holds only the layers under this table, and any spelling of the same keys replaces theirs.
+      std::erase_if(loaded.keybinds, [&](const Keybind& existing) {
+        return std::ranges::any_of(configured, [&](const Keybind& own) { return sameChord(existing, own, mod); });
+      });
+      std::ranges::move(configured, std::back_inserter(loaded.keybinds));
       if (!retired.empty()) {
         kLog.info(
             "ignoring retired default keybinds in {} (shipped bindings apply; these lines can be deleted): {}",

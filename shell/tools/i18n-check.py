@@ -60,6 +60,7 @@ MODULES = {
     "time": (REPO / "apps" / "time" / "src", REPO / "apps" / "time" / "translations" / "en.json"),
     "store": (REPO / "apps" / "store" / "src", REPO / "apps" / "store" / "translations" / "en.json"),
     "calculator": (REPO / "apps" / "calculator" / "src", REPO / "apps" / "calculator" / "translations" / "en.json"),
+    "notes": (REPO / "apps" / "notes" / "src", REPO / "apps" / "notes" / "translations" / "en.json"),
     "link": (REPO / "link" / "window" / "src", REPO / "link" / "window" / "translations" / "en.json"),
     "terminal": (REPO / "apps" / "terminal" / "src", REPO / "apps" / "terminal" / "translations" / "en.json"),
     "preview": (REPO / "andromeda-preview" / "src", REPO / "andromeda-preview" / "translations" / "en.json"),

@@ -117,6 +117,8 @@ namespace {
       return p.lensEdge;
     case ColorRole::Warning:
       return p.warning;
+    case ColorRole::WarningText:
+      return p.warningText;
     case ColorRole::Success:
       return p.success;
     case ColorRole::SliderFill:
@@ -359,6 +361,7 @@ Palette lerpPalette(const Palette& a, const Palette& b, float t) {
       .lens = lerpColor(a.lens, b.lens, t),
       .lensEdge = lerpColor(a.lensEdge, b.lensEdge, t),
       .warning = lerpColor(a.warning, b.warning, t),
+      .warningText = lerpColor(a.warningText, b.warningText, t),
       .success = lerpColor(a.success, b.success, t),
       .sliderFill = lerpColor(a.sliderFill, b.sliderFill, t),
       .onSliderFill = lerpColor(a.onSliderFill, b.onSliderFill, t),
@@ -422,6 +425,7 @@ Palette tokenPalette(bool light) noexcept {
       .lens = tokenColor(s.lens),
       .lensEdge = tokenColor(s.lensEdge),
       .warning = tokenColor(s.warning),
+      .warningText = tokenColor(s.warningText),
       .success = tokenColor(s.success),
       .sliderFill = tokenColor(s.sliderFill),
       .onSliderFill = tokenColor(s.onSliderFill),

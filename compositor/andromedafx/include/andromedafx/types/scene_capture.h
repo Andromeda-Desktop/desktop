@@ -36,4 +36,15 @@ bool andromedafx_scene_capture_source_init_render(
  */
 void andromedafx_scene_capture_source_destroy(struct wlr_ext_image_capture_source_v1* source);
 
+/**
+ * Draw the node's subtree once, at `scale`, into a new `format` buffer with a
+ * transparent ground. `extents` gets the box the buffer shows, relative to the
+ * node, in logical px. Returns a locked buffer that carries the draw's fence,
+ * or NULL.
+ */
+struct wlr_buffer* andromedafx_scene_node_render(
+    struct wlr_scene_node* node, float scale, uint32_t format, struct wl_event_loop* event_loop,
+    struct wlr_allocator* allocator, struct wlr_renderer* renderer, struct wlr_box* extents
+);
+
 #endif

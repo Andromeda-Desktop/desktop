@@ -1,3 +1,4 @@
+#include "notes/attach.h"
 #include "notes/index.h"
 #include "notes/merge.h"
 #include "notes/note.h"
@@ -291,6 +292,78 @@ namespace {
     TEST_CHECK(folder.hidden().empty());
   }
 
+  void checkAttach() {
+    Folder folder("attach");
+    const fs::path& root = folder.root;
+    spit(folder.base / "from/a b.png", "one");
+    spit(folder.base / "from/other/a b.png", "two");
+    const auto from = [&](const char* name) { return Attachment{folder.base / "from" / name, {}, {}}; };
+
+    TEST_CHECK(longestPath(from("a b.png")) == fs::path(".files/a b 10000.png"));
+    TEST_CHECK(longestPath({{}, "../../.hidden", "four"}) == fs::path(".files/hidden 10000"));
+    TEST_CHECK(attach(root, from("a b.png")) == fs::path(".files/a b.png"));
+    TEST_CHECK(slurp(root / ".files/a b.png") == "one");
+    // Equal bytes are used again; other bytes of the same name get a number.
+    TEST_CHECK(attach(root, from("a b.png")) == fs::path(".files/a b.png"));
+    TEST_CHECK(attach(root, from("other/a b.png")) == fs::path(".files/a b 2.png"));
+    TEST_CHECK(attach(root, from("other/a b.png")) == fs::path(".files/a b 2.png"));
+    TEST_CHECK(slurp(root / ".files/a b.png") == "one" && slurp(root / ".files/a b 2.png") == "two");
+    TEST_CHECK(attach(root, {{}, "Picture.png", "three"}) == fs::path(".files/Picture.png"));
+    TEST_CHECK(attach(root, {{}, "../../.hidden", "four"}) == fs::path(".files/hidden"));
+    const std::string big(700 * 1024, 'x');
+    spit(folder.base / "from/big.bin", big);
+    TEST_CHECK(attach(root, from("big.bin")) == fs::path(".files/big.bin") && slurp(root / ".files/big.bin") == big);
+    TEST_CHECK(attach(root, from("big.bin")) == fs::path(".files/big.bin"));
+
+    // A file inside the Notes folder stays where it is, also when it is reached from outside.
+    spit(root / "Work/in.pdf", "in");
+    TEST_CHECK(attach(root, {root / "Work/in.pdf", {}, {}}) == fs::path("Work/in.pdf"));
+    fs::create_symlink(root / "Work/in.pdf", folder.base / "from/link.pdf");
+    TEST_CHECK(attach(root, from("link.pdf")) == fs::path("Work/in.pdf"));
+
+    TEST_CHECK(attach(root, from("missing")).error() == Failure::Missing);
+    TEST_CHECK(attach(root, from("other")).error() == Failure::Refused);
+    TEST_CHECK(folder.hidden().empty());
+
+    // No symlink below the Notes folder is followed: not the files folder, not a name in it.
+    spit(folder.base / "secret/s", "secret");
+    fs::create_symlink(folder.base / "secret/s", root / ".files/new.txt");
+    spit(folder.base / "from/new.txt", "secret");
+    TEST_CHECK(attach(root, from("new.txt")) == fs::path(".files/new 2.txt"));
+    TEST_CHECK(slurp(folder.base / "secret/s") == "secret");
+    fs::remove_all(root / ".files");
+    fs::create_directory_symlink(folder.base / "secret", root / ".files");
+    TEST_CHECK(attach(root, from("a b.png")).error() == Failure::Outside);
+    TEST_CHECK(std::distance(fs::directory_iterator(folder.base / "secret"), fs::directory_iterator()) == 1);
+
+    // The files folder is no notebook.
+    TEST_CHECK(!folder.store.load(".files/new.md"));
+  }
+
+  void checkTargetsMove() {
+    Folder folder("targets");
+    Store& store = folder.store;
+    const std::string body = "![p](../.files/a%20b.png)\nsee [s](side.txt) and `[c](side.txt)` https://e.org/x\n";
+    const auto made = store.create("Work", "# N\n" + body);
+    TEST_CHECK(made && made->path == "Work/N.md");
+    const std::string first = made->text;
+
+    TEST_CHECK(store.move("Work/N.md", "Home") == fs::path("Home/N.md"));
+    TEST_CHECK(folder.text("Home/N.md").find("[s](../Work/side.txt) and `[c](side.txt)`") != std::string::npos);
+    TEST_CHECK(folder.text("Home/N.md").find("![p](../.files/a%20b.png)") != std::string::npos);
+    TEST_CHECK(store.move("Home/N.md", "") == fs::path("N.md"));
+    TEST_CHECK(folder.text("N.md").find("![p](.files/a%20b.png)") != std::string::npos);
+    TEST_CHECK(folder.text("N.md").find("[s](Work/side.txt)") != std::string::npos);
+    TEST_CHECK(store.move("N.md", "Work") == fs::path("Work/N.md"));
+    TEST_CHECK(folder.text("Work/N.md") == first);
+
+    const auto removed = store.remove("Work/N.md");
+    TEST_CHECK(removed == fs::path(".deleted/N.md"));
+    TEST_CHECK(folder.text(*removed).find("[s](../Work/side.txt)") != std::string::npos);
+    TEST_CHECK(store.restore(*removed) == fs::path("Work/N.md"));
+    TEST_CHECK(folder.text("Work/N.md") == first);
+  }
+
   void checkOutsideTheFolder() {
     Folder folder("outside");
     Store& store = folder.store;
@@ -308,6 +381,12 @@ namespace {
       TEST_CHECK(!store.remove(path));
       TEST_CHECK(!store.followTitle(path));
     }
+    // A path another program sends is judged by its name alone, before any file is looked at.
+    for (const char* path : {"../secret/s.md", "Work/../../secret/s.md", "/etc/x.md", "a/b/c.md", "Work/n.txt",
+                             ".deleted/n.md", ""}) {
+      TEST_CHECK(!isNotePath(path));
+    }
+    TEST_CHECK(isNotePath("n.md") && isNotePath("Work/n.md"));
     TEST_CHECK(store.create("Link", "# n\n").error() == Failure::Outside);
     TEST_CHECK(store.move("Work/n.md", "Link").error() == Failure::Outside);
     TEST_CHECK(!store.remove("Work/n.md"));
@@ -382,9 +461,9 @@ namespace {
 
   void checkIndex() {
     Folder folder("index");
-    spit(folder.root / "Work/a.md", "---\nid: 1\ndesktop: cream\n---\n# Website launch\n![hero](pics/a (1).png)\n"
+    spit(folder.root / "Work/a.md", "---\nid: 1\ndesktop: cream\n---\n# Website launch\n![hero](<pics/a (1).png> \"Hero\")\n"
                                     "Page ==opens== fast #key\n- [x] ship @2026-12-24 #key\n");
-    spit(folder.root / "b.md", "# Groceries\nRice, website notes, \xc3\x89" "COLE\n");
+    spit(folder.root / "b.md", "# Groceries\nRice, website notes, \xc3\x89" "COLE\ncall @2026-12-30 10:00\n");
     spit(folder.root / ".deleted/c.md", "---\ndeleted: \"2026-12-23T00:00:00Z Home\"\n---\n# Old website\n");
     spit(folder.root / "Work/deeper/d.md", "not listed\n");
     spit(folder.root / "Work/notes.txt", "not listed\n");
@@ -408,9 +487,20 @@ namespace {
     TEST_CHECK(rows[2].path == "latin.md" && !rows[2].editable && rows[2].title == "caf\xef\xbf\xbd");
     TEST_CHECK(index.deleted().size() == 1 && index.deleted()[0].notebook == "Home");
 
-    const auto points = index.keyPoints();
-    TEST_CHECK(points.size() == 2 && points[0].text == "Page opens fast" && !points[0].check);
-    TEST_CHECK(points[1].check && points[1].done && points[1].when && points[1].content.starts_with("- [x] ship"));
+    // The key points, and every other line with a day.
+    const Listing listing = index.listing();
+    const std::vector<ListedLine>& lines = listing.lines;
+    TEST_CHECK(lines.size() == 3 && lines[0].text == "Page opens fast" && lines[0].key && !lines[0].check);
+    TEST_CHECK(lines[1].check && lines[1].done && lines[1].when && lines[1].content.starts_with("- [x] ship"));
+    TEST_CHECK(lines[2].text == "call" && !lines[2].key);
+    TEST_CHECK(listing.rows == index.rows() && listing.notes == (std::vector<ListedNote>{{0, 0, 2}, {1, 2, 1}}));
+    TEST_CHECK(listing.rows[1].path == "b.md" && listing.rows[1].title == "Groceries");
+    TEST_CHECK(index.keyPoints("Work/a.md") == std::vector<ListedLine>(lines.begin(), lines.begin() + 2));
+    TEST_CHECK(index.keyPoints("b.md").empty());
+    Index marks(folder.root, folder.base / "marks", Index::Holds::Marks);
+    marks.refresh(kGo);
+    TEST_CHECK(marks.listing().lines.empty() && marks.listing().notes.empty());
+    TEST_CHECK(marks.keyPoints("Work/a.md") == index.keyPoints("Work/a.md"));
 
     const auto paths = [&](std::string_view query) {
       std::vector<std::string> out;
@@ -443,20 +533,44 @@ namespace {
     const fs::path cache = folder.base / "cache" / "index";
     TEST_CHECK(fs::status(cache).permissions() == (fs::perms::owner_read | fs::perms::owner_write));
     Index warm(folder.root, cache);
-    TEST_CHECK(warm.load() && warm.rows() == index.rows() && warm.keyPoints() == index.keyPoints());
+    TEST_CHECK(warm.load() && warm.rows() == index.rows() && warm.listing() == index.listing());
     TEST_CHECK(warm.deleted() == index.deleted() && !warm.refresh(kGo));
     TEST_CHECK(*warm.search("website", kGo) == *index.search("website", kGo));
 
     const std::string good = slurp(cache);
-    std::string flipped = good;
-    flipped[good.size() / 2] = static_cast<char>(flipped[good.size() / 2] ^ 1);
-    for (const std::string& damaged : {std::string(), good.substr(0, 12), good.substr(0, good.size() - 3), flipped,
+    const auto flippedAt = [&good](std::size_t at) {
+      std::string flipped = good;
+      flipped[at] = static_cast<char>(flipped[at] ^ 1);
+      return flipped;
+    };
+    // The folder's name comes first in the list part; the texts end the file.
+    const std::size_t listed = good.find(folder.root.string());
+    for (const std::string& damaged : {std::string(), good.substr(0, 12), good.substr(0, good.size() - 3),
+                                       flippedAt(listed), flippedAt(listed + folder.root.string().size() + 20),
                                        std::string("not an index at all, just text")}) {
       spit(cache, damaged);
       Index rebuilt(folder.root, cache);
       TEST_CHECK(!rebuilt.load() && rebuilt.rows().empty());
       TEST_CHECK(rebuilt.refresh(kGo) && rebuilt.rows() == index.rows());
     }
+    // Damage in the texts leaves the lists, and refresh() reads the notes again.
+    spit(cache, flippedAt(good.size() - 1));
+    Index mended(folder.root, cache);
+    TEST_CHECK(mended.load() && mended.rows() == index.rows() && mended.listing() == index.listing());
+    TEST_CHECK(mended.refresh(kGo) && *mended.search("rice website", kGo) == *index.search("rice website", kGo));
+    spit(cache, good);
+    // The texts are there for a search and a save before any refresh(), and an older one never replaces a newer.
+    Index early(folder.root, cache);
+    TEST_CHECK(early.load() && *early.search("rice website", kGo) == *index.search("rice website", kGo));
+    Index saved(folder.root, cache);
+    TEST_CHECK(saved.load() && saved.save() && slurp(cache).size() == good.size());
+    Index newer(folder.root, cache);
+    TEST_CHECK(newer.load());
+    const std::string before = slurp(folder.root / "b.md");
+    spit(folder.root / "b.md", "# Website\n\npasta\n");
+    TEST_CHECK(newer.update("b.md"));
+    TEST_CHECK(newer.search("pasta", kGo)->size() == 1 && newer.search("rice website", kGo)->empty());
+    spit(folder.root / "b.md", before);
     spit(cache, good);
     TEST_CHECK(!Index(folder.base, cache).load());
 
@@ -473,6 +587,8 @@ int main() {
   checkMerge();
   checkNames();
   checkFiles();
+  checkAttach();
+  checkTargetsMove();
   checkOutsideTheFolder();
   checkWriters();
   checkCopies();

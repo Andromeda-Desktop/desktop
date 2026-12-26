@@ -31,7 +31,7 @@ namespace {
   constexpr std::uint32_t kExtSessionLockManagerVersion = 1;
   constexpr std::uint32_t kVirtualKeyboardManagerVersion = 1;
   constexpr std::uint32_t kGammaControlManagerVersion = 1;
-  constexpr std::uint32_t kDesktopShellVersion = 17;
+  constexpr std::uint32_t kDesktopShellVersion = 18;
   constexpr std::uint32_t kScreencopyManagerVersion = 3;
   constexpr std::uint32_t kImageCopyCaptureManagerVersion = 1;
   constexpr std::uint32_t kOutputImageCaptureSourceManagerVersion = 1;
@@ -469,6 +469,23 @@ void ShellWaylandConnection::thawFrame(std::uint32_t serial) {
   if (m_desktopShell != nullptr && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_THAW_FRAME_SINCE_VERSION) {
     dsk_shell_v1_thaw_frame(m_desktopShell, serial);
   }
+}
+
+std::unique_ptr<StillRequest> ShellWaylandConnection::captureStill(
+    capture_session::SessionId session, bool pointer, bool sharedMemory, StillRequest::Callback onResult
+) {
+  if (m_desktopShell == nullptr || dsk_shell_v1_get_version(m_desktopShell) < DSK_SHELL_V1_CAPTURE_STILL_SINCE_VERSION) {
+    return nullptr;
+  }
+  const std::uint32_t options = (pointer ? DSK_SHELL_V1_STILL_OPTION_POINTER : 0U)
+      | (sharedMemory ? DSK_SHELL_V1_STILL_OPTION_SHARED_MEMORY : 0U);
+  return std::make_unique<StillRequest>(
+      dsk_shell_v1_capture_still(m_desktopShell, options), session, std::move(onResult)
+  );
+}
+
+std::string ShellWaylandConnection::identifierForExtHandle(ext_foreign_toplevel_handle_v1* handle) const {
+  return m_extForeignToplevels.identifierForExtHandle(handle);
 }
 
 bool ShellWaylandConnection::peekWindow(const std::string& identifier) {

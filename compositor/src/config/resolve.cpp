@@ -324,6 +324,10 @@ namespace andromeda {
     if (appId == "dev.andromeda.Calculator") {
       resolved.defaultFloating = true;
     }
+    // Built-in rule: Notes' "On top" window opens pinned.
+    if (appId == "dev.andromeda.Notes" && xdgTag == "on-top") {
+      resolved.defaultPinned = true;
+    }
     if (appId) {
       resolved.qos = builtInQos(*appId);
     }

@@ -3,6 +3,7 @@
 #include "render/core/image_decoder.h"
 #include "render/core/image_encoder.h"
 #include "render/core/image_orientation.h"
+#include "render/core/picture_compose.h"
 
 #include <array>
 #include <cstdint>
@@ -99,6 +100,31 @@ namespace {
              "screencopy orientation applied y-invert after the output transform"
          )
         && ok;
+    return ok;
+  }
+
+  // A screencopied buffer and a held screen of one output must come out the same way up.
+  bool checkScreencopyMatchesPictureCompose() {
+    bool ok = true;
+    for (std::int32_t transform = WL_OUTPUT_TRANSFORM_NORMAL; transform <= WL_OUTPUT_TRANSFORM_FLIPPED_270;
+         ++transform) {
+      const int width = (transform & 1) != 0 ? 2 : 3;
+      const int height = (transform & 1) != 0 ? 3 : 2;
+      std::vector<std::uint8_t> expected;
+      for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+          const auto [u, v] = picture::bufferPosition(transform, (x + 0.5) / width, (y + 0.5) / height);
+          expected.push_back(static_cast<std::uint8_t>(static_cast<int>(u * 3) + (10 * static_cast<int>(v * 2))));
+        }
+      }
+      ScreencopyImage image{.width = 3, .height = 2, .yInvert = false, .rgba = sourceImage()};
+      screencopy::orientCaptureForTransform(image, transform);
+      ok = check(
+               image.width == width && image.height == height && redChannel(image.rgba) == expected,
+               "screencopy orientation differs from the composed picture for transform " + std::to_string(transform)
+           )
+          && ok;
+    }
     return ok;
   }
 
@@ -235,6 +261,7 @@ namespace {
 int main() {
   bool ok = checkTransforms();
   ok = checkScreencopyOrientation() && ok;
+  ok = checkScreencopyMatchesPictureCompose() && ok;
   ok = checkPngDecode() && ok;
   ok = checkMalformed() && ok;
   return ok ? 0 : 1;

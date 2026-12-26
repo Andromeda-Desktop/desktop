@@ -15,6 +15,7 @@
 #include "protocols/xdg_dirs.h"
 #include "text-input-unstable-v3-client-protocol.h"
 #include "util/string_utils.h"
+#include "single-pixel-buffer-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
 #include "presentation-time-client-protocol.h"
 #include "wayland/drag_and_drop.h"
@@ -36,6 +37,7 @@
 #include "xdg-foreign-unstable-v2-client-protocol.h"
 #include "xdg-output-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
+#include "xdg-toplevel-tag-v1-client-protocol.h"
 
 #include <algorithm>
 #include <array>
@@ -1706,6 +1708,13 @@ void WaylandConnection::bindGlobal(
     return;
   }
 
+  if (interfaceName == xdg_toplevel_tag_manager_v1_interface.name) {
+    m_toplevelTagManager = static_cast<xdg_toplevel_tag_manager_v1*>(
+        wl_registry_bind(registry, name, &xdg_toplevel_tag_manager_v1_interface, 1)
+    );
+    return;
+  }
+
   if (interfaceName == xdg_activation_v1_interface.name) {
     const auto bindVersion = std::min(version, kXdgActivationVersion);
     m_xdgActivation =
@@ -1756,7 +1765,7 @@ void WaylandConnection::bindGlobal(
   }
   if (interfaceName == dsk_surface_manager_v1_interface.name) {
     m_dskSurfaceManager = static_cast<dsk_surface_manager_v1*>(
-        wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 36U))
+        wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 37U))
     );
     return;
   }
@@ -1798,6 +1807,13 @@ void WaylandConnection::bindGlobal(
   if (interfaceName == wp_viewporter_interface.name) {
     const auto bindVersion = std::min(version, kViewporterVersion);
     m_viewporter = static_cast<wp_viewporter*>(wl_registry_bind(registry, name, &wp_viewporter_interface, bindVersion));
+    return;
+  }
+
+  if (interfaceName == wp_single_pixel_buffer_manager_v1_interface.name) {
+    m_singlePixelBuffers = static_cast<wp_single_pixel_buffer_manager_v1*>(
+        wl_registry_bind(registry, name, &wp_single_pixel_buffer_manager_v1_interface, 1)
+    );
     return;
   }
 
@@ -1917,6 +1933,10 @@ void WaylandConnection::cleanup() {
     xdg_system_bell_v1_destroy(m_systemBell);
     m_systemBell = nullptr;
   }
+  if (m_toplevelTagManager != nullptr) {
+    xdg_toplevel_tag_manager_v1_destroy(m_toplevelTagManager);
+    m_toplevelTagManager = nullptr;
+  }
 
   if (m_idleNotifier != nullptr) {
     ext_idle_notifier_v1_destroy(m_idleNotifier);
@@ -1993,6 +2013,11 @@ void WaylandConnection::cleanup() {
   if (m_viewporter != nullptr) {
     wp_viewporter_destroy(m_viewporter);
     m_viewporter = nullptr;
+  }
+
+  if (m_singlePixelBuffers != nullptr) {
+    wp_single_pixel_buffer_manager_v1_destroy(m_singlePixelBuffers);
+    m_singlePixelBuffers = nullptr;
   }
 
   if (m_textInputManager != nullptr) {
@@ -2108,6 +2133,11 @@ void WaylandConnection::setClipboardChangedCallback(std::function<void()> change
     dnd->setSelectionChanged(std::move(changed));
   }
   (void)primarySelection(); // its device must exist to hear selections before the first middle click
+}
+
+std::vector<std::string> WaylandConnection::clipboardTypes() {
+  DragAndDrop* dnd = dragAndDrop();
+  return dnd != nullptr ? dnd->selectionTypes() : std::vector<std::string>{};
 }
 
 void WaylandConnection::readClipboard(

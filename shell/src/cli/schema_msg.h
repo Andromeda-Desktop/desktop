@@ -41,7 +41,9 @@ namespace noctalia::cli {
   inline constexpr std::array<std::string_view, 3> kMsgBarHideSetModeChoices{"never", "covered", "always"};
   inline constexpr std::array<std::string_view, 3> kMsgBarLayerSetLayerChoices{"top", "overlay", "auto"};
   inline constexpr std::array<std::string_view, 2> kMsgEffectsProfileSetKindChoices{"output", "input"};
-  inline constexpr std::array<std::string_view, 4> kMsgDesktopLayoutSetPresetChoices{"andromeda", "macos", "windows", "tiling"};
+  inline constexpr std::array<std::string_view, 4> kMsgDesktopLayoutSetPresetChoices{
+      "andromeda", "macos", "windows", "tiling"
+  };
   inline constexpr std::array<std::string_view, 4> kMsgLogLevelSetLevelChoices{"debug", "info", "warn", "error"};
   inline constexpr std::array<std::string_view, 11> kMsgMediaActionChoices{
       "next",        "previous",        "toggle",    "play",        "pause",     "stop",
@@ -53,14 +55,15 @@ namespace noctalia::cli {
   inline constexpr std::array<std::string_view, 8> kMsgSessionActionChoices{
       "lock", "lock-down", "suspend", "lock-and-suspend", "logout", "reboot", "reboot-uefi", "shutdown"
   };
-  inline constexpr std::array<std::string_view, 5> kMsgDefaultAppChoices{"terminal", "files", "browser", "mail",
-                                                                          "editor"};
+  inline constexpr std::array<std::string_view, 5> kMsgDefaultAppChoices{
+      "terminal", "files", "browser", "mail", "editor"
+  };
   inline constexpr std::array<std::string_view, 2> kMsgTaskbarCycleDirectionChoices{"next", "prev"};
   inline constexpr std::array<std::string_view, 3> kMsgThemeModeSetModeChoices{"dark", "light", "auto"};
   inline constexpr std::array<std::string_view, 2> kMsgWorkspaceSwitchDirectionChoices{"next", "prev"};
 
   inline constexpr std::array kMsgAnnotatePositionals{
-      Positional{"path", "Image file to annotate instead of the live screen", {}, false, false, true},
+      Positional{"path", "Image file to open instead of the screen", {}, false, false, true},
   };
   inline constexpr std::array kMsgBarHideSetPositionals{
       Positional{"mode", {}, kMsgBarHideSetModeChoices, true, false, false},
@@ -188,7 +191,14 @@ namespace noctalia::cli {
   };
   inline constexpr std::array kMsgOsdShowPositionals{
       Positional{"icon", {}, {}, true, false, false},
-      Positional{"value", "Text shown next to the icon; NN% or a decimal 0.0 to 1.0 also draws the level bar", {}, false, false, true},
+      Positional{
+          "value",
+          "Text shown next to the icon; NN% or a decimal 0.0 to 1.0 also draws the level bar",
+          {},
+          false,
+          false,
+          true
+      },
   };
   inline constexpr std::array kMsgToastShowPositionals{
       Positional{"text", "Notice text next to a check glyph", {}, true, false, true},
@@ -325,9 +335,9 @@ namespace noctalia::cli {
       Positional{"connector", {}, {}, false, false, false},
       Positional{"path", {}, {}, true, false, false},
   };
-  inline constexpr std::array<std::string_view, 8> kMsgWindowSwitcherActionChoices{
-      "close", "hide", "hold", "open-next", "open-prev", "next", "prev", "commit"
-  };
+  inline constexpr std::array<std::string_view, 8> kMsgWindowSwitcherActionChoices{"close",     "hide",      "hold",
+                                                                                   "open-next", "open-prev", "next",
+                                                                                   "prev",      "commit"};
   inline constexpr std::array<std::string_view, 4> kMsgWindowSwitcherScopeChoices{
       "all", "output", "workspace", "current"
   };
@@ -355,8 +365,8 @@ namespace noctalia::cli {
       Flag{"--no-copy-to-clipboard", {}, {}, "Set copy_to_clipboard = false for this call", {}, {}, false, false},
       Flag{"--pipe-to-command", {}, {}, "Set pipe_to_command = true for this call", {}, {}, false, false},
       Flag{"--no-pipe-to-command", {}, {}, "Set pipe_to_command = false for this call", {}, {}, false, false},
-      Flag{"--freeze-screen", {}, {}, "Set freeze_screen = true for this call", {}, {}, false, false},
-      Flag{"--no-freeze-screen", {}, {}, "Set freeze_screen = false for this call", {}, {}, false, false},
+      Flag{"--freeze-screen", {}, {}, "Does nothing: the screen always holds still", {}, {}, false, false},
+      Flag{"--no-freeze-screen", {}, {}, "Does nothing: the screen always holds still", {}, {}, false, false},
       Flag{"--confirm-region", {}, {}, "Set confirm_region = true for this call", {}, {}, false, false},
       Flag{"--no-confirm-region", {}, {}, "Set confirm_region = false for this call", {}, {}, false, false},
       Flag{"--remember-last-region", {}, {}, "Set remember_last_region = true for this call", {}, {}, false, false},
@@ -385,12 +395,13 @@ namespace noctalia::cli {
           false,
           false
       },
-      Flag{"--close-on-copy", {}, {}, "Set close_on_copy = true for this call", {}, {}, false, false},
-      Flag{"--no-close-on-copy", {}, {}, "Set close_on_copy = false for this call", {}, {}, false, false},
-      Flag{"--close-on-save", {}, {}, "Set close_on_save = true for this call", {}, {}, false, false},
-      Flag{"--no-close-on-save", {}, {}, "Set close_on_save = false for this call", {}, {}, false, false},
-      Flag{"--copy-on-close", {}, {}, "Set copy_on_close = true for this call", {}, {}, false, false},
-      Flag{"--no-copy-on-close", {}, {}, "Set copy_on_close = false for this call", {}, {}, false, false},
+      // From before the mark-up window: key bindings that still name them keep working.
+      Flag{"--close-on-copy", {}, {}, "No longer does anything", {}, {}, false, false},
+      Flag{"--no-close-on-copy", {}, {}, "No longer does anything", {}, {}, false, false},
+      Flag{"--close-on-save", {}, {}, "No longer does anything", {}, {}, false, false},
+      Flag{"--no-close-on-save", {}, {}, "No longer does anything", {}, {}, false, false},
+      Flag{"--copy-on-close", {}, {}, "No longer does anything", {}, {}, false, false},
+      Flag{"--no-copy-on-close", {}, {}, "No longer does anything", {}, {}, false, false},
       Flag{"--append-mode-suffix", {}, {}, "Set append_mode_suffix = true for this call", {}, {}, false, false},
       Flag{"--no-append-mode-suffix", {}, {}, "Set append_mode_suffix = false for this call", {}, {}, false, false},
       Flag{"--pipe-command", {}, "<command>", "Set pipe_command for this call", {}, {}, false, false},
@@ -414,28 +425,45 @@ namespace noctalia::cli {
         "activity-check", "Run the background-activity check now and post any new warnings", {}, {}, {}, {}, {}, false
     };
     inline constexpr Command activityOpen{
-        "activity-open", "Open the Activity window, optionally with a row (app ID or unit name) selected", {}, {}, {},
-        kMsgActivityOpenPositionals, {}, false
+        "activity-open",
+        "Open the Activity window, optionally with a row (app ID or unit name) selected",
+        {},
+        {},
+        {},
+        kMsgActivityOpenPositionals,
+        {},
+        false
     };
     inline constexpr Command appLaunch{
-        "app-launch", "Launch an app by desktop ID, as the launcher does (a running app opens a window)", {}, {}, {},
-        kMsgAppLaunchPositionals, {}, false
+        "app-launch", "Launch an app by desktop ID, as the launcher does (a running app opens a window)",
+        {},           {},
+        {},           kMsgAppLaunchPositionals,
+        {},           false
     };
-    inline constexpr Command launcherRun{
-        "launcher-run", "Run a launcher result by provider and id, as its key does", {}, {}, {},
-        kMsgLauncherRunPositionals, {}, false
-    };
+    inline constexpr Command launcherRun{"launcher-run",
+                                         "Run a launcher result by provider and id, as its key does",
+                                         {},
+                                         {},
+                                         {},
+                                         kMsgLauncherRunPositionals,
+                                         {},
+                                         false};
     inline constexpr Command defaultAppOpen{
-        "default-app-open", "Open the default app for a category, as set in Settings > Default Apps", {}, {}, {},
-        kMsgDefaultAppOpenPositionals, {}, false
+        "default-app-open",
+        "Open the default app for a category, as set in Settings > Default Apps",
+        {},
+        {},
+        {},
+        kMsgDefaultAppOpenPositionals,
+        {},
+        false
     };
     inline constexpr Command activityDump{
         "activity-dump", "Print Activity rows as JSON and keep sampling for 10 s", {}, {}, {}, {}, {}, false
     };
     inline constexpr Command annotate{
         "annotate",
-        "Draw on the screen over running apps, or annotate an image file; press Z or the Freeze button to capture the "
-        "background",
+        "Open an image file in the mark-up window, or the screen as it is now",
         {},
         {},
         kMsgScreenshotFlags,
@@ -583,8 +611,14 @@ namespace noctalia::cli {
     inline constexpr Command configSet{"config-set", "Set a config value",     {}, {},
                                        {},           kMsgConfigSetPositionals, {}, false};
     inline constexpr Command configUnset{
-        "config-unset", "Drop a value set by Settings or config-set: the config file or default applies again", {}, {},
-        {}, kMsgConfigUnsetPositionals, {}, false
+        "config-unset",
+        "Drop a value set by Settings or config-set: the config file or default applies again",
+        {},
+        {},
+        {},
+        kMsgConfigUnsetPositionals,
+        {},
+        false
     };
     inline constexpr Command configReload{"config-reload", "Reload the config file", {}, {}, {}, {}, {}, false};
     inline constexpr Command desktopWidgetsEdit{
@@ -636,8 +670,14 @@ namespace noctalia::cli {
     inline constexpr Command dpmsOff{"dpms-off", "Turn monitors off", {}, {}, {}, {}, {}, false};
     inline constexpr Command dpmsOn{"dpms-on", "Turn monitors on", {}, {}, {}, {}, {}, false};
     inline constexpr Command desktopLayoutSet{
-        "desktop-layout-set", "Apply a Desktop Layout preset, as the Settings gallery does", {}, {}, {},
-        kMsgDesktopLayoutSetPositionals, {}, false
+        "desktop-layout-set",
+        "Apply a Desktop Layout preset, as the Settings gallery does",
+        {},
+        {},
+        {},
+        kMsgDesktopLayoutSetPositionals,
+        {},
+        false
     };
     inline constexpr Command effectsProfileSet{
         "effects-profile-set",
@@ -651,7 +691,7 @@ namespace noctalia::cli {
     };
     // The reply waits for staging (wallpaper copies), which a loaded disk slows.
     inline constexpr Command greeterSync{
-        "greeter-sync", "Sync wallpaper, colors, and monitor layout to the greeter", {}, {}, {}, {}, {}, false,
+        "greeter-sync",          "Sync wallpaper, colors, and monitor layout to the greeter", {}, {}, {}, {}, {}, false,
         std::chrono::seconds(60)
     };
     inline constexpr Command keyboardBacklightDown{
@@ -815,7 +855,14 @@ namespace noctalia::cli {
         false
     };
     inline constexpr Command liveActivityStatus{
-        "live-activity", "Print the center island live activity: title, subtitle and its buttons, or none", {}, {}, {}, {}, {}, false
+        "live-activity",
+        "Print the center island live activity: title, subtitle and its buttons, or none",
+        {},
+        {},
+        {},
+        {},
+        {},
+        false
     };
     inline constexpr Command livePlacesStatus{
         "live-places", "Print the taskbar's live places, one per line: title, subtitle and its button, or -", {}, {}, {}, {}, {}, false
@@ -886,6 +933,9 @@ namespace noctalia::cli {
     inline constexpr Command dictateToggle{
         "dictate-toggle", "Start or stop voice typing into the focused text field", {}, {}, {}, {}, {}, false
     };
+    inline constexpr Command copyText{
+        "copy-text", "Copy the text of a part of the screen", {}, {}, {}, {}, {}, false
+    };
     inline constexpr Command toastShow{"toast-show", "Show a short notice above the bottom edge", {}, {},
                                        {},           kMsgToastShowPositionals,                    {}, false};
     inline constexpr Command panelClose{
@@ -908,7 +958,10 @@ namespace noctalia::cli {
         "panel-state", "Print the open panel id and its page, or none", {}, {}, {}, {}, {}, false
     };
     inline constexpr Command panelRect{
-        "panel-rect", "Print the open panel card as x y width height and the island top, in output pixels, or none", {}, {}, {}, {}, {}, false
+        "panel-rect", "Print the open panel card as x y width height and the island top, in output pixels, or none",
+        {},           {},
+        {},           {},
+        {},           false
     };
     inline constexpr Command panelToggle{
         "panel-toggle",
@@ -949,9 +1002,19 @@ namespace noctalia::cli {
         {},          kMsgPowerSetPositionals,
         {},          false
     };
+    inline constexpr Command screenshot{
+        "screenshot",
+        "Open the screenshot bar to take an area, a window or a screen",
+        {},
+        {},
+        kMsgScreenshotFlags,
+        {},
+        {},
+        false
+    };
     inline constexpr Command screenshotAnnotate{
         "screenshot-annotate",
-        "Freeze the screen and annotate it, then copy or save",
+        "Take a picture of the screen and open it in the mark-up window",
         {},
         {},
         kMsgScreenshotFlags,
@@ -997,7 +1060,8 @@ namespace noctalia::cli {
     };
     inline constexpr Command settingsOpen{
         "settings-open",
-        "Open Settings; an existing window moves only for a user click, not for this command; optionally open a section",
+        "Open Settings; an existing window moves only for a user click, not for this command; optionally open a "
+        "section",
         {},
         {},
         {},
@@ -1143,14 +1207,9 @@ namespace noctalia::cli {
     inline constexpr Command airplaneToggle{
         "airplane-toggle", "Toggle airplane mode (every radio)", {}, {}, {}, {}, {}, false
     };
-    inline constexpr Command globalShortcuts{"global-shortcuts",
-                                             "List shortcuts apps bound through the GlobalShortcuts portal",
-                                             {},
-                                             {},
-                                             {},
-                                             {},
-                                             {},
-                                             false};
+    inline constexpr Command globalShortcuts{
+        "global-shortcuts", "List shortcuts apps bound through the GlobalShortcuts portal", {}, {}, {}, {}, {}, false
+    };
     inline constexpr Command screenRecordStatus{
         "screen-record-status", "Print whether a screen recording is running", {}, {}, {}, {}, {}, false
     };
@@ -1197,7 +1256,8 @@ namespace noctalia::cli {
     };
     inline constexpr Command quickShareNearby{
         "quickshare-nearby",
-        "Print nearby Quick Share receivers (id and name), or start or stop looking with on or off; on looks for 2 minutes, so repeat it to keep looking",
+        "Print nearby Quick Share receivers (id and name), or start or stop looking with on or off; on looks for 2 "
+        "minutes, so repeat it to keep looking",
         {},
         {},
         {},
@@ -1436,6 +1496,7 @@ namespace noctalia::cli {
       msg::readAloud,
       msg::captionsToggle,
       msg::dictateToggle,
+      msg::copyText,
       msg::toastShow,
       msg::panelClose,
       msg::panelOpen,
@@ -1449,6 +1510,7 @@ namespace noctalia::cli {
       msg::screenRecordStatus,
       msg::screenRecordRegion,
       msg::screenRecordToggle,
+      msg::screenshot,
       msg::screenshotAnnotate,
       msg::screenshotFullscreen,
       msg::screenshotRegion,

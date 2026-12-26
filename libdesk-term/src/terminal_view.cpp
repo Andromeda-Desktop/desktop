@@ -314,9 +314,11 @@ namespace term {
   bool TerminalView::start(std::vector<std::string> argv, std::string cwd, const std::vector<std::string>& extraEnv) {
     std::vector<std::string> env = terminalEnv();
     env.insert(env.end(), extraEnv.begin(), extraEnv.end());
+    std::string program = argv.empty() ? std::string() : std::filesystem::path(argv.front()).filename().string();
     if (!m_session.spawn({.argv = std::move(argv), .cwd = std::move(cwd), .env = std::move(env)})) {
       return false;
     }
+    m_program = std::move(program);
     applyTerminalSettings();
     return true;
   }
@@ -325,6 +327,7 @@ namespace term {
     if (!m_session.attach(heldId, 80, 24, 8, 16)) {
       return false;
     }
+    m_program = m_session.leaderName();
     applyTerminalSettings();
     return true;
   }
@@ -435,13 +438,6 @@ namespace term {
     }
   }
 
-  Color TerminalView::themed(ColorRole role) const {
-    if (const auto* builtin = std::get_if<themes::Theme>(&m_theme)) {
-      return themes::themeColor(*builtin, role);
-    }
-    return colorForRole(role, tokenPalette(isResolvedLightTheme()));
-  }
-
   void TerminalView::applyPalette() {
     const ThemePalette derived = themes::themePalette(m_theme);
     m_background = over(derived.view, 0);
@@ -450,8 +446,8 @@ namespace term {
     m_selection = over(derived.selection, 0);
     m_cursorColor = over(derived.accent, 0);
     m_bandInks = {.path = derived.ansi[4], .label1 = derived.label1, .label2 = derived.label2, .accent = derived.accent};
-    m_findHit = themed(ColorRole::TermFindHit);
-    m_findHitCurrent = themed(ColorRole::TermFindHitCurrent);
+    m_findHit = themes::roleColor(m_theme, ColorRole::TermFindHit);
+    m_findHitCurrent = themes::roleColor(m_theme, ColorRole::TermFindHitCurrent);
     m_session.withTerminal([&](GhosttyTerminal t) {
       if (t == nullptr) {
         return;
@@ -1415,7 +1411,7 @@ namespace term {
       animations->cancel(m_bellAnim);
     }
     // D-SPEC comfort rule: a 1 px label_2 underline of the title band for one fade cycle, never a flash.
-    m_bellFlash->setStyle(RoundedRectStyle{.fill = themed(ColorRole::Label2)});
+    m_bellFlash->setStyle(RoundedRectStyle{.fill = themes::roleColor(m_theme, ColorRole::Label2)});
     m_bellFlash->setPosition(0.0F, 0.0F);
     m_bellFlash->setFrameSize(m_width, Style::borderWidth * m_uiScale);
     m_bellFlash->setVisible(true);
@@ -2384,6 +2380,18 @@ namespace term {
     }
     m_session.withTerminal([&](GhosttyTerminal) { find->step(older); });
     scheduleRedraw(Redraw::All);
+  }
+
+  TerminalView::FindStatus TerminalView::findStatus() {
+    FindStatus status;
+    if (const auto* find = std::get_if<TerminalFind>(&m_find); find != nullptr) {
+      m_session.withTerminal([&](GhosttyTerminal) {
+        status = {.total = find->total(),
+                  .current = find->index() ? std::optional<std::size_t>(*find->index() + 1) : std::nullopt,
+                  .error = find->error()};
+      });
+    }
+    return status;
   }
 
   void TerminalView::closeFind() {

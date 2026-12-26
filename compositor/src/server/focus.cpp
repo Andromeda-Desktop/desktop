@@ -136,8 +136,10 @@ namespace andromeda {
     const bool overviewActive = m_server.overview() != nullptr && m_server.overview()->active();
     if (LayerSurface* layer = exclusiveKeyboardLayer()) {
       layer->focus();
+      m_layerReturn = view;
     } else {
       seatTarget->applySeatFocus(!overviewActive, raise);
+      m_layerReturn.reset();
     }
     Workspace* workspace = view->workspace();
     if (workspace != nullptr && (!view->pinned() || workspace->active())) {
@@ -308,6 +310,11 @@ namespace andromeda {
     if (retainCurrentKeyboardFocus()) {
       return;
     }
+    // Before the pointer's choice: a layer surface that closed did not move the user to another window.
+    if (View* view = m_layerReturn.get(); view != nullptr && canTakeBack(*view)) {
+      focusView(view, FocusReason::Startup);
+      return;
+    }
     if (ScratchpadManager* pad = m_server.scratchpadManager();
         pad != nullptr && pad->refocusActive(m_server.outputFromWlr(m_server.preferredOutput()))) {
       return;
@@ -321,6 +328,22 @@ namespace andromeda {
       }
     }
     refocusFallback(nullptr);
+  }
+
+  void FocusManager::layerTakesSeat() {
+    wlr_surface* focused = m_server.seat()->wlr()->keyboard_state.focused_surface;
+    if (View* view = View::fromSurface(focused)) {
+      m_layerReturn = view;
+    } else if (focused == nullptr) {
+      m_layerReturn.reset();
+    }
+  }
+
+  bool FocusManager::canTakeBack(View& view) {
+    return view.mapped()
+        && !view.minimized()
+        && (view.onActiveWorkspace() || view.pinned())
+        && view.inputDelegate()->acceptsKeyboardFocus();
   }
 
   void FocusManager::refocusAfterUnplug() {
@@ -370,10 +393,16 @@ namespace andromeda {
     if (pad != nullptr && pad->refocusActive(scratchpadOutput)) {
       return;
     }
-    refocusExplicit(preferred);
+    selectOn(preferred);
   }
 
   void FocusManager::refocusExplicit(Output* preferred) {
+    // The user chose a place: a layer surface that closes later does not take them back.
+    m_layerReturn.reset();
+    selectOn(preferred);
+  }
+
+  void FocusManager::selectOn(Output* preferred) {
     if (m_server.sessionLocked()) {
       return;
     }
@@ -450,6 +479,7 @@ namespace andromeda {
   }
 
   void FocusManager::clearKeyboardFocus() {
+    m_layerReturn.reset();
     deactivateViews(nullptr);
     wlr_seat* seat = m_server.seat()->wlr();
     // Overview and other compositor-owned states must not leave an xdg popup

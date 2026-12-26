@@ -210,6 +210,8 @@ public:
   void setResolutionScale(float scale);
   // While held, the surface commits no buffer, so it stays unmapped; releasing it draws the next frame.
   void holdRender(bool held);
+  // Makes the native target before the configure, for a size that is known ahead. It waits for the display server.
+  void reserve(std::uint32_t width, std::uint32_t height);
   // By default the first frame waits up to 50 ms for pending content (image decodes), so the surface maps
   // complete. A surface that must show at once (the lock screen) skips the wait.
   void skipFirstFrameHold();

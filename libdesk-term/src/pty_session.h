@@ -57,6 +57,8 @@ public:
   [[nodiscard]] std::optional<pid_t> sessionId() const;
   // The working directory of the foreground job's leader (the shell when none runs); empty when unreadable.
   [[nodiscard]] std::string foregroundCwd() const;
+  // The command name of the session's leader, the program the pty started; empty when unreadable.
+  [[nodiscard]] std::string leaderName() const;
   using MarkFn = std::function<void(const CommandMark&)>;
   // IO thread, under the terminal lock; once until bellHandled(), so a burst of BEL rings once.
   using BellFn = std::function<void()>;

@@ -16,9 +16,9 @@ namespace {
   // A tap this far outside the outermost keys still counts for them.
   constexpr float kReach = 8.0F;
 
-  constexpr float kDeckUnit = 64.0F;
-  constexpr float kDeckPad = 12.0F;
-  constexpr float kDeckWidth = 15.0F * kDeckUnit - 4.0F + 2.0F * kDeckPad;
+  constexpr const float& kDeckUnit = Tokens::componentOskDeckUnit;
+  constexpr const float& kDeckPad = Tokens::componentOskDeckPadding;
+  constexpr const float& kDeckWidth = Tokens::componentOskDeckWidth;
   // Pocket's row of shortcuts on Backlit.
   constexpr float kChipTop = 10.0F;
   constexpr float kChipH = 32.0F;
@@ -126,8 +126,8 @@ namespace {
   }
 
   OskBoard deck(const OskBoardInput& in) {
-    constexpr float kUnit = kDeckUnit;
-    constexpr float kPad = kDeckPad;
+    constexpr const float& kUnit = kDeckUnit;
+    constexpr const float& kPad = kDeckPad;
     constexpr float kFnH = 32.0F;
     constexpr const float& kFnRadius = Tokens::componentOskKeyRadius;
     constexpr const float& kRadius = Tokens::componentOskKeyRadiusSoft;

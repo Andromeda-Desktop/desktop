@@ -417,7 +417,7 @@ namespace settings {
         if (owner != rows.end()) {
           form->addChild(makeLabel(
               i18n::tr("settings.shortcuts.replaces", "name", owner->title), Style::fontSizeCaption * scale,
-              colorSpecFromRole(ColorRole::Warning)
+              colorSpecFromRole(ColorRole::WarningText)
           ));
         }
       }

@@ -365,7 +365,8 @@ void Application::syncLiveActivity() {
   if (m_pictureText) {
     add("picture-text-download", m_pictureText->download(), false);
   }
-  if (m_screenRecorder != nullptr && m_screenRecorder->active()) {
+  // The recording's own controls say the same.
+  if (m_screenRecorder != nullptr && m_screenRecorder->active() && !m_recordingInterface.controlsShown()) {
     items.push_back(LiveActivity{
         .key = "recording",
         .glyph = "video",
@@ -1208,6 +1209,8 @@ void Application::initStyleThemeAndWayland() {
       const auto& config = m_configService.config();
       m_settingsPortal->setScales(config.accessibility.uiScale, config.accessibility.textScale, config.shell.cornerRadiusScale);
       m_settingsPortal->setLanguage(config.shell.lang);
+      m_settingsPortal->setClock(formatIs24Hour(config.shell.timeFormat));
+      m_settingsPortal->setNoteReminders(config.notes.reminders);
       m_settingsPortal->setPictureText(config.shell.pictureText.keepLineBreaks, config.shell.pictureText.selectInViewer);
       m_settingsPortal->publish();
     };
@@ -1363,7 +1366,6 @@ void Application::syncWallpaperDepth() {
       && lock.clockMaterial == "glass"
       && clock != ClockLayout::Analog
       && clock != ClockLayout::Orbit
-      && lock.blurIntensity <= 0.0F
       && !Style::reduceTransparency()) {
     for (const auto& output : m_wayland.outputs()) {
       std::string path = m_lockScreen.wallpaperPathForOutput(output.connectorName);
@@ -1401,6 +1403,7 @@ void Application::reconcileOutputSurfaces() {
   m_screenFlash.onOutputChange();
   m_idleInhibitor.onOutputChange();
   m_screenshotService.onOutputChange();
+  m_recordingInterface.onOutputChange();
   m_liveActivity.onOutputChange();
   m_windowSwitcher.onOutputChange();
   m_powerOverlay.onOutputChange();
@@ -1452,6 +1455,7 @@ void Application::initWaylandCallbacks() {
     m_dock.onWorkspaceChanged();
     m_bar.refresh();
     m_windowSwitcher.onToplevelChange();
+    m_recordingInterface.onWindowsChanged();
     m_powerOverlay.onToplevelChange();
   });
   m_compositorPlatform.setKeyboardLayoutChangeCallback([this] {
@@ -1490,6 +1494,7 @@ void Application::initWaylandCallbacks() {
     m_bar.refresh();
     m_dock.refresh();
     m_windowSwitcher.onToplevelChange();
+    m_recordingInterface.onWindowsChanged();
     m_powerOverlay.onToplevelChange();
     syncFullscreenOutputs();
     applyFocusTriggers();
@@ -2255,6 +2260,9 @@ void Application::initBrightnessAndPipewire() {
       m_soundPlayer->setEventEnabled(SoundPlayer::kEventPowerPlug, true);
       m_soundPlayer->setEventEnabled(SoundPlayer::kEventPowerUnplug, true);
       m_soundPlayer->setEventEnabled(SoundPlayer::kEventScreenCapture, audio.enableScreenshotSounds);
+      // The first screenshot plays the shutter and its notification's sound; decoding them then would hold it back.
+      m_soundPlayer->preload(SoundPlayer::kEventScreenCapture);
+      m_soundPlayer->preload(SoundPlayer::kEventNotification);
     };
     applySoundConfig();
     m_configService.addReloadCallback(
@@ -2963,8 +2971,12 @@ void Application::initSessionBusServices() {
           }
       );
       m_globalShortcutsPortal = std::make_unique<GlobalShortcutsPortal>(*m_bus, m_wayland);
-      m_screenRecorder = std::make_unique<ScreenRecorder>(*m_bus, m_notificationManager);
-      m_screenRecorder->setActiveCallback([this]() { syncLiveActivity(); });
+      m_screenRecorder = std::make_unique<ScreenRecorder>(*m_bus, m_notificationManager, m_compositorPlatform);
+      m_recordingInterface.setControlsVisibilityCallback([this] { syncLiveActivity(); });
+      m_screenRecorder->setActiveCallback([this]() {
+        m_recordingInterface.sync();
+        syncLiveActivity();
+      });
       if (m_systemBus != nullptr) {
         m_hotspot = std::make_unique<NmHotspot>(*m_systemBus);
         m_hotspot->setChangeCallback([this, shouldRefreshControlCenter] {
@@ -3156,6 +3168,16 @@ void Application::initSessionBusServices() {
     sleepAfterTimers();
   });
   wakeForAlarms();
+
+  m_noteReminders.initialize();
+  m_configService.addReloadCallback(
+      [this] {
+        if (m_configService.lastChange().notes) {
+          m_noteReminders.onConfigReload();
+        }
+      },
+      "note-reminders"
+  );
 
   // LocationService is the single source of "where am I": push its resolved coordinates to the
   // weather service, night light, and theme auto mode. Fixed

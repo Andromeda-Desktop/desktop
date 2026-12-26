@@ -201,6 +201,9 @@ std::vector<std::string> PrefsInspector::monoFamilies() {
 
 PrefsInspector::PrefsInspector(AppWindow& window, Config config) : m_window(window), m_config(std::move(config)) {
   m_window.setContentFollowsSize(true); // the column and the preview are laid out at fixed widths
+  if (m_config.previewInset > 0.0F) {
+    m_window.setTitleInset(Tokens::componentWindowCardGap + m_config.previewInset);
+  }
   m_window.setFirstKeyHandler([this](const KeyboardEvent& event) {
     if (m_config.firstKey && m_config.firstKey(event)) {
       return true;
@@ -241,7 +244,6 @@ PrefsInspector::PrefsInspector(AppWindow& window, Config config) : m_window(wind
     auto search = ui::searchCapsule({
         .out = &m_search,
         .placeholder = m_config.searchPlaceholder,
-        .height = Tokens::sizeControlL,
         .scale = s,
         .value = m_query,
         .clearButton = true,
@@ -253,7 +255,7 @@ PrefsInspector::PrefsInspector(AppWindow& window, Config config) : m_window(wind
     searchRow->setPadding(ringRoom, padH, Tokens::spaceP8 * s, padH);
     column->addChild(std::move(searchRow));
     m_slotWidth = columnW;
-    m_slotHeight = std::max(0.0F, height - (Tokens::sizeControlL + Tokens::spaceP8) * s - ringRoom);
+    m_slotHeight = std::max(0.0F, height - (Tokens::sizeControlM + Tokens::spaceP8) * s - ringRoom);
     auto slot = slideSlot(m_slotWidth, m_slotHeight);
     m_slot = slot.get();
     slot->addChild(buildColumn(m_slotWidth, m_slotHeight));
@@ -790,6 +792,51 @@ std::unique_ptr<Node> PrefsInspector::addTile(std::string_view name, float s, fl
                                    .glyphSize = Tokens::sizeSymbolInline * s,
                                    .color = colorSpecFromRole(ColorRole::Label2)}));
   return tile(std::move(add), name, false, s, tileW, tileH, false, std::move(pick));
+}
+
+std::unique_ptr<Node> PrefsInspector::themeGrid(const ThemeGrid& themes, float s, float width) {
+  const std::size_t perRow = width / s >= Tokens::componentPrefsColumnWide - Tokens::spaceP32 ? 4 : 3;
+  const float gap = Tokens::spaceP8 * s;
+  const float tileW = std::floor((width - gap * static_cast<float>(perRow - 1)) / static_cast<float>(perRow));
+  const float tileH = std::round(tileW * Tokens::componentTerminalThemeTileAspect);
+  auto grid = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP12 * s, .width = width});
+  auto row = ui::row({.gap = gap, .width = width});
+  std::optional<std::size_t> selected;
+  for (std::size_t i = 0; i < themes.choices.size(); ++i) {
+    if (i > 0 && i % perRow == 0) {
+      grid->addChild(std::exchange(row, ui::row({.gap = gap, .width = width})));
+    }
+    const desk::themes::ThemeChoice& choice = themes.choices[i];
+    const bool on = choice.id == themes.selected;
+    if (on) {
+      selected = i;
+    }
+    const ThemePalette colors = desk::themes::themePalette(choice.spec);
+    auto swatch = ui::column({.align = FlexAlign::Start,
+                              .gap = Tokens::spaceP2 * s,
+                              .padding = Tokens::spaceP8 * s,
+                              .fill = fixedColorSpec(colors.view),
+                              .radius = Style::scaledRadiusSm(s),
+                              .width = tileW,
+                              .height = tileH});
+    themes.draw(*swatch, colors, tileW - 2.0F * Tokens::spaceP8 * s, tileH - 2.0F * Tokens::spaceP8 * s);
+    row->addChild(tile(std::move(swatch), choice.name, on, s, tileW, tileH, false,
+                       [pick = themes.pick, id = choice.id](const InputArea::PointerData&) { pick(id); }));
+  }
+  if (row->children().size() == perRow) {
+    grid->addChild(std::exchange(row, ui::row({.gap = gap, .width = width})));
+  }
+  row->addChild(addTile(themes.addName, s, tileW, tileH, themes.add));
+  grid->addChild(std::move(row));
+  return withSelectionRing(std::move(grid),
+                           {.width = width,
+                            .tileW = tileW,
+                            .tileH = tileH,
+                            .perRow = perRow,
+                            .rows = (themes.choices.size() + perRow) / perRow, // the Add tile included
+                            .gap = gap,
+                            .rowGap = Tokens::spaceP12 * s},
+                           selected, s);
 }
 
 std::unique_ptr<Node> PrefsInspector::withSelectionRing(std::unique_ptr<Node> grid, const TileGrid& layout,

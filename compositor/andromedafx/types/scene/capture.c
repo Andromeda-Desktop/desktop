@@ -8,6 +8,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <wlr/backend/interface.h>
 #include <wlr/interfaces/wlr_ext_image_capture_source_v1.h>
 #include <wlr/interfaces/wlr_output.h>
@@ -441,4 +442,60 @@ void andromedafx_scene_capture_source_destroy(struct wlr_ext_image_capture_sourc
   assert(base->impl == &source_impl);
   struct scene_node_source* source = wl_container_of(base, source, base);
   source_destroy(source);
+}
+
+struct node_render {
+  struct wl_listener frame;
+  struct wlr_buffer* buffer;
+};
+
+static void node_render_handle_frame(struct wl_listener* listener, void* data) {
+  struct node_render* render = wl_container_of(listener, render, frame);
+  struct wlr_ext_image_capture_source_v1_frame_event* base_event = data;
+  struct scene_node_source_frame_event* event = wl_container_of(base_event, event, base);
+  render->buffer = wlr_buffer_lock(event->buffer);
+}
+
+struct wlr_buffer* andromedafx_scene_node_render(
+    struct wlr_scene_node* node, float scale, uint32_t format, struct wl_event_loop* event_loop,
+    struct wlr_allocator* allocator, struct wlr_renderer* renderer, struct wlr_box* extents
+) {
+  struct wlr_ext_image_capture_source_v1* base =
+      wlr_ext_image_capture_source_v1_create_with_scene_node(node, event_loop, allocator, renderer);
+  if (base == NULL) {
+    return NULL;
+  }
+  struct scene_node_source* source = wl_container_of(base, source, base);
+  source->scale = scale;
+  source->output.render_format = format;
+  // A scanned-out client buffer would be handed out as the picture, and the client goes on drawing into it.
+  wlr_scene_output_set_direct_scanout_enabled(source->scene_output, false);
+
+  struct node_render render = {.frame.notify = node_render_handle_frame};
+  wl_signal_add(&base->events.frame, &render.frame);
+
+  struct wlr_scene* scene = scene_node_get_root(node);
+  float ground[4];
+  memcpy(ground, scene->background_color, sizeof(ground));
+  wlr_scene_set_background_color(scene, (const float[4]){0});
+  source_render(source);
+  wlr_scene_set_background_color(scene, ground);
+
+  get_scene_node_extents(node, extents);
+  int x = 0, y = 0;
+  wlr_scene_node_coords(node, &x, &y);
+  extents->x -= x;
+  extents->y -= y;
+  wl_list_remove(&render.frame.link);
+  source_destroy(source);
+
+  if (render.buffer != NULL) {
+    // An output pass attaches no fence; an empty buffer pass does, for the process that reads the buffer.
+    struct wlr_render_pass* fence = wlr_renderer_begin_buffer_pass(renderer, render.buffer, NULL);
+    if (fence == NULL || !wlr_render_pass_submit(fence)) {
+      wlr_buffer_unlock(render.buffer);
+      render.buffer = NULL;
+    }
+  }
+  return render.buffer;
 }

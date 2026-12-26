@@ -209,8 +209,8 @@ struct wlr_scene {
     // Bumped when what lies at a point may have changed; new content alone leaves it (wlr_scene_hit_serial).
     uint64_t hit_serial;
     struct wl_list blur_sources; // optimized_blur_source.link
-    // Layout area where an optimized blur finished re-rendering. Visibility there was computed with nothing culled
-    // below the blur (it had to capture those nodes); the next frame recomputes it so they are culled again.
+    // Layout area where an optimized blur finished re-rendering. Its node was kept visible there for that; the next
+    // frame recomputes it, so an opaque window above culls the blur again.
     pixman_region32_t blur_visibility_stale;
     // wlr_scene_update_batch_begin nesting depth, and the regions its node updates defer to the outermost end.
     int update_batch_depth;
@@ -350,6 +350,10 @@ struct wlr_scene_blur {
   bool backdrop_sampling;
   bool probe_only; // see wlr_scene_blur_set_probe_only
   struct fx_backdrop_probe* backdrop_probe; // created on the first render with sampling on
+
+  // Layout part of the node that no opaque node above covers; node.visible also has what the node itself keeps drawn.
+  pixman_region32_t uncovered;
+  bool keeps_backdrop; // the nodes under it stay visible for it to sample
 };
 
 /** A scene-graph node telling SceneFX to render the optimized blur */
@@ -1635,6 +1639,10 @@ bool wlr_scene_output_set_sdr_transfer_function(
     struct wlr_scene_output* scene_output, enum wlr_color_transfer_function transfer_function
 );
 
+/** The curve the PQ frames of this output are rendered with. */
+enum wlr_color_transfer_function
+wlr_scene_output_get_sdr_transfer_function(const struct wlr_scene_output* scene_output);
+
 /**
  * Set the HDR display white point from normalized sRGB-encoded RGB values.
  * The neutral value is {1, 1, 1}. Only PQ outputs are adjusted. The adjustment
@@ -1693,6 +1701,14 @@ struct wlr_scene_output_state_options {
   // Render locks taken only to keep animated outputs off direct scanout. An overlay frame still renders every node
   // above the plane buffer, so these locks do not block it.
   int animation_render_locks;
+
+  /**
+   * Receives a copy of the composed frame as the display encodes it, without output effects and software cursors.
+   * With `hide_capture_excluded` it leaves the excluded nodes out, and is not written when that fails.
+   * Redraws the whole frame and keeps it off planes. Its size is that of the frame. `still_written` must be set.
+   */
+  struct wlr_buffer* still;
+  bool* still_written;
 };
 
 /**

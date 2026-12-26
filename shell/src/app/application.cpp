@@ -344,6 +344,8 @@ Application::Application()
 Application::~Application() {
   ipc_events::setSink(nullptr);
   AtspiBridge::instance().stop();
+  // A held screen's pictures are textures, and its text is read through m_pictureText.
+  m_screenshotService.shutdown();
   m_pictureText.reset();
   // Gives lowered volumes back and drops the captions while PipeWire and the renderer live.
   m_speech.reset();
@@ -454,7 +456,10 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
   // After login settles: the notification island has no surface during startup and drops banners.
   m_speakerOfferTimer.start(std::chrono::seconds(10), [this] { offerWindowsSpeakerTuning(); });
   // After the first frame and the bar settle, before the launcher's icon prefetch at 3 s.
-  m_panelPrewarmTimer.start(std::chrono::seconds(2), [this] { m_panelManager.prewarmPanels({"launcher", "control-center"}); });
+  m_panelPrewarmTimer.start(std::chrono::seconds(2), [this] {
+    m_panelManager.prewarmPanels({"launcher", "control-center"});
+    m_screenshotService.prepare();
+  });
 
   m_mainLoop = std::make_unique<MainLoop>(
       m_wayland, [this] { return currentPollSources(); }, [this] { m_bar.closeAllInstances(); }

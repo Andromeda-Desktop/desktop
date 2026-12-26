@@ -80,3 +80,4 @@ jobs:
           useradd -m tester
           chown -R tester: .
           su tester -c 'cd compositor && just test'
+          su tester -c 'just test markup'

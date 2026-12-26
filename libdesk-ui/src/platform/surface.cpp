@@ -339,6 +339,16 @@ void Surface::attachRenderTarget() {
   }
 }
 
+void Surface::reserve(std::uint32_t width, std::uint32_t height) {
+  if (m_configured || !hasNativeSurface()) {
+    return;
+  }
+  m_width = width;
+  m_height = height;
+  m_renderTarget.setContentScale(effectiveBufferScale());
+  resizeRenderTarget();
+}
+
 void Surface::onConfigure(std::uint32_t width, std::uint32_t height) {
   if (width != m_width || height != m_height) {
     m_awaitsLanding = false;

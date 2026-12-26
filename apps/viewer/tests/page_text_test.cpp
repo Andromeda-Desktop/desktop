@@ -34,6 +34,7 @@ namespace {
       stopped.push_back(id);
       live.erase(id);
     }
+    void finish(ReadId) override {}
     void models(picture_text::Models) override {}
     void download(const std::string&, std::function<void(std::optional<picture_text::Error>)>) override {}
     void remove(const std::string&, std::function<void(std::optional<picture_text::Error>)>) override {}

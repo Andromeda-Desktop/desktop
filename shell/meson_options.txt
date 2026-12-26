@@ -6,3 +6,4 @@ option(
   value: false,
   description: 'Optimize for the build machine CPU; output may not be portable',
 )
+option('codes', type: 'feature', value: 'auto', description: 'Read QR codes and bar codes in pictures (ZXing-C++)')

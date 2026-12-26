@@ -86,6 +86,9 @@ public:
   bool visibleOn(wl_output*) const;
   // The room a dock keeps free at the bottom of an output; 0 without one there.
   [[nodiscard]] int reservedBottom(wl_output* output) const;
+  // How far up from the output's lower or right end a shown dock reaches, without what other surfaces reserve there.
+  [[nodiscard]] float bottomReach(wl_output* output) const;
+  [[nodiscard]] float rightReach(wl_output* output) const;
   void setFileOps(DesktopFileOps* ops, DirectoryWatcher* watcher);
   void setLiveActivities(const LiveActivities* activities) { m_activities = activities; }
   // The Trash for the bar's symbol, which stands in for the dock's cell while the dock lives in the panel.

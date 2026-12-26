@@ -1,4 +1,6 @@
 #include "check.h"
+#include "config/fields.h"
+#include "config/keybind_parse.h"
 #include "config/managed_settings.h"
 #include "config/overrides.h"
 #include "config/resolve.h"
@@ -3963,6 +3965,126 @@ lid_open = "notify-send awake"
   CHECK_EQ(store.config().events.lidClose, std::string{"systemctl suspend"});
   CHECK_EQ(store.config().events.lidOpen, std::string{"notify-send awake"});
   CHECK(store.diagnostics().empty());
+}
+
+// `Mod+J` and `Super+J` are one chord where Mod is Super, in whichever layer either is written.
+ANDROMEDA_TEST(aUsersChordWinsUnderEitherSpellingOfTheModKey) {
+  using andromeda::ModifierKey;
+  const auto commandsOnJ = [](std::string_view shipped, std::string_view user, ModifierKey mod) {
+    andromeda::Config config;
+    config.general.modKey = mod;
+    andromeda::readShippedKeybinds(toml::parse(shipped), config);
+    andromeda::readShippedKeybinds(toml::parse(user), config);
+    std::string commands;
+    for (const auto& bind : config.keybinds) {
+      const auto* spawn = andromeda::payloadIf<andromeda::SpawnArg>(bind);
+      if (bind.keysym == XKB_KEY_j && spawn != nullptr) {
+        commands += spawn->command + ";";
+      }
+    }
+    return commands;
+  };
+  constexpr std::string_view kMod = "[keybinds]\n'Mod+J' = 'spawn:shipped'\n";
+  constexpr std::string_view kSuper = "[keybinds]\n'Super+J' = 'spawn:shipped'\n";
+
+  CHECK_EQ(commandsOnJ(kMod, "[keybinds]\n'Super+J' = 'spawn:user'\n", ModifierKey::Super), "user;");
+  CHECK_EQ(commandsOnJ(kSuper, "[keybinds]\n'Mod+J' = 'spawn:user'\n", ModifierKey::Super), "user;");
+  CHECK_EQ(commandsOnJ(kMod, "[keybinds]\n'Super+J' = 'none'\n", ModifierKey::Super), "");
+  CHECK_EQ(commandsOnJ(kMod, "[keybinds]\n'Alt+J' = 'spawn:user'\n", ModifierKey::Super), "shipped;user;");
+  CHECK_EQ(commandsOnJ(kMod, "[keybinds]\n'Alt+J' = 'spawn:user'\n", ModifierKey::Alt), "user;");
+  CHECK_EQ(commandsOnJ(kMod, "[keybinds]\n'Super+J' = 'spawn:user'\n", ModifierKey::Alt), "shipped;user;");
+}
+
+// The include merge and the settings overlay read `general.mod_key` before the config is parsed.
+ANDROMEDA_TEST(aLaterFilesChordReplacesOneSpelledWithTheModKey) {
+  const TempConfig file;
+  const auto settingsPath = andromeda::managedSettingsFile(file.path());
+  ConfigStore& store = andromeda::configStore();
+  store.setRootPath(file.path(), true);
+  const auto spawns = [&](std::string_view command) {
+    return std::ranges::any_of(store.config().keybinds, [command](const auto& bind) {
+      const auto* spawn = andromeda::payloadIf<andromeda::SpawnArg>(bind);
+      return spawn != nullptr && spawn->command == command;
+    });
+  };
+
+  file.writeInclude("[keybinds]\n\"Mod+J\" = \"spawn:included\"\n");
+  file.write(
+      "[include]\nfiles = [\"" + file.includeName() + "\"]\n[general]\nmod_key = \"Alt\"\n"
+      "[keybinds]\n\"Alt+J\" = \"spawn:own\"\n\"Super+T\" = \"spawn:old-terminal\"\n"
+  );
+  CHECK(store.reload().success);
+  CHECK(spawns("own"));
+  CHECK(!spawns("included"));
+
+  std::ofstream(settingsPath) << "[keybinds]\n'Alt+j' = 'spawn:saved'\n'Super+t' = 'spawn:new-terminal'\n";
+  const bool saved = store.reload().success;
+  std::ofstream(settingsPath) << "[keybinds]\n'Mod+j' = 'spawn:saved-mod'\n";
+  const bool respelled = saved && spawns("saved") && spawns("new-terminal") && !spawns("old-terminal")
+      && store.reload().success;
+  std::filesystem::remove(settingsPath);
+  CHECK(respelled);
+  CHECK(spawns("saved-mod"));
+  CHECK(!spawns("own"));
+  CHECK(!containsDiagnostic(store, "duplicate keybind"));
+}
+
+// The starter file wrote its lines as `Mod+…`, so only that spelling is a copy of one.
+ANDROMEDA_TEST(aRetiredLineSpelledWithSuperIsTheUsersOwn) {
+  const TempConfig file;
+  ConfigStore& store = andromeda::configStore();
+  store.setRootPath(file.path(), true);
+  store.setLayeredKeybinds(true);
+  const auto actionsOnJ = [&](std::string_view line) {
+    andromeda::Config config;
+    config.general.modKey = andromeda::ModifierKey::Super;
+    andromeda::readShippedKeybinds(toml::parse("[keybinds]\n'Mod+J' = 'spawn:shipped'\n"), config);
+    file.write(std::format("[keybinds]\n{}\n", line));
+    andromeda::readShippedKeybinds(toml::parse_file(file.path().string()), config);
+    std::string actions;
+    for (const auto& bind : config.keybinds) {
+      actions += andromeda::formatAction(bind) + ";";
+    }
+    return actions;
+  };
+  const std::string copied = actionsOnJ("'Mod+J' = 'window-focus-down'");
+  const std::string own = actionsOnJ("'Super+J' = 'window-focus-down'");
+  store.setLayeredKeybinds(false);
+
+  CHECK_EQ(copied, "spawn:shipped;");
+  CHECK_EQ(own, "window-focus-down;");
+}
+
+// The packaged shortcut takes the built-in Mod+J, and a user's own binding of those keys takes it back.
+ANDROMEDA_TEST(aUsersModJWinsOverThePackagedQuickCapture) {
+  ConfigStore& store = andromeda::configStore();
+  const auto shellCommandOfModJ = [&store]() -> std::string {
+    for (const auto& bind : store.config().keybinds) {
+      if (bind.useMod && bind.modifiers == 0 && bind.keysym == XKB_KEY_j) {
+        const auto* command = andromeda::payloadIf<andromeda::SpawnArg>(bind);
+        return command != nullptr ? command->command : "a window action";
+      }
+    }
+    return {};
+  };
+  store.setRootPath(ANDROMEDA_EXAMPLE_CONFIG, true);
+  CHECK(store.reload().success);
+  CHECK_EQ(shellCommandOfModJ(), "panel-toggle quick-capture");
+
+  const TempConfig file;
+  store.setRootPath(file.path(), true);
+  file.write(std::format(
+      "[include]\nfiles = [\"{}\"]\n[keybinds]\n\"Mod+J\" = \"spawn:my-jot\"\n", ANDROMEDA_EXAMPLE_CONFIG
+  ));
+  CHECK(store.reload().success);
+  CHECK_EQ(shellCommandOfModJ(), "my-jot");
+  CHECK_EQ(
+      std::ranges::count_if(
+          store.config().keybinds,
+          [](const auto& bind) { return bind.useMod && bind.modifiers == 0 && bind.keysym == XKB_KEY_j; }
+      ),
+      1
+  );
 }
 
 ANDROMEDA_TEST(packagedAnimationDefaultsMatchCompiledDefaults) {

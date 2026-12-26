@@ -1,6 +1,7 @@
 #include "app/file_chooser.h"
 
 #import <AppKit/AppKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #include <cstdlib>
 #include <string_view>
@@ -91,6 +92,13 @@ namespace desk {
   void FileChooser::openFiles(const std::string& parentWindow, const std::string& title,
                               std::function<void(std::vector<std::filesystem::path>)> picked) {
     m_impl->run(Impl::openPanel(false, true), parentWindow, title, std::move(picked));
+  }
+
+  void FileChooser::openImages(const std::string& parentWindow, const std::string& title, const std::string& /*filterName*/,
+                               std::function<void(std::vector<std::filesystem::path>)> picked) {
+    NSOpenPanel* panel = Impl::openPanel(false, true);
+    panel.allowedContentTypes = @[ UTTypeImage ];
+    m_impl->run(panel, parentWindow, title, std::move(picked));
   }
 
   void FileChooser::saveFile(const std::string& parentWindow, const std::string& title, const std::string& currentName,

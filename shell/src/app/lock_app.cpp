@@ -148,6 +148,8 @@ namespace {
       m_lock.setLoginBoxServices(&m_sessionActions, m_mpris.get(), &m_weather, &m_http);
       m_lock.setPhoneServices(m_link.get());
       m_lock.setPeople(m_people.get());
+      // Nothing tells this process that a depth mask was made.
+      m_lock.setFileWatcher(&m_files);
       if (m_notices != nullptr) {
         m_lock.setNoticeProvider([this] { return m_notices->groups(); });
         m_lock.setTimers(m_notices->timers());

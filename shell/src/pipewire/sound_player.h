@@ -36,6 +36,8 @@ public:
   SoundPlayer& operator=(const SoundPlayer&) = delete;
 
   void play(std::string_view name);
+  // Decodes the event's sound on a worker, so that its first play() has nothing to load.
+  void preload(std::string_view event);
   // Plays at full volume whatever the UI-sound setting, for alerts that must be heard (a timer that ended, a phone
   // looking for this desktop), or at `gain` of it (an alarm that gets louder). False when no theme has the sound.
   bool playAlert(const std::string& name, float gain = 1.0F);
@@ -79,6 +81,8 @@ private:
   };
 
   [[nodiscard]] static std::optional<std::string> decode(const std::filesystem::path& path, SoundBuffer& out);
+  [[nodiscard]] static std::shared_ptr<const SoundBuffer>
+  loadThemeSound(const std::string& event, const std::string& theme);
   // Decodes on first use; the UI-sound setting is the caller's to check.
   [[nodiscard]] std::shared_ptr<const SoundBuffer> themeSound(std::string_view event);
   void playBuffer(const std::string& name, const std::shared_ptr<const SoundBuffer>& buffer, float gain);
@@ -104,4 +108,5 @@ private:
   std::unordered_map<std::uint64_t, std::unordered_map<std::string, std::shared_ptr<const SoundBuffer>>>
       m_pluginBuffers;
   std::vector<std::unique_ptr<ActiveStream>> m_active;
+  std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

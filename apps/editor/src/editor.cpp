@@ -18,7 +18,7 @@
 #include "system/launch_context.h"
 #include "ui/builders.h"
 #include "ui/controls/alert.h"
-#include "ui/controls/label.h"
+#include "ui/controls/find_bar.h"
 #include "ui/controls/markdown_view.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -315,11 +315,17 @@ namespace editor {
       if (recent.size()>10) recent.resize(10);
       state().set("/recent",recent);
     }
-    if (t) m_window->setCaption({.symbol=t->readOnly ? "lock" : t->failed || t->paused(m_settings.autosave) ? "alert-circle" : t->modified ? (t->persisted==t->sequence ? "shield-check" : "clock") : "check",
-                                 .state=t->status(m_settings.autosave), .danger=t->failed});
-    else m_window->setCaption({});
+    const auto attention=t ? t->attention(m_settings.autosave) : std::string{};
+    if (!attention.empty()) {
+      const bool alert=t->failed || t->paused(m_settings.autosave) || !t->conflictPath.empty() || t->autosave==Autosave::Failed;
+      m_window->setCaption({.symbol=t->readOnly ? "lock" : alert ? "alert-circle" : t->modified ? (t->persisted==t->sequence ? "shield-check" : "clock") : "",
+                            .state=attention, .danger=t->failed});
+    } else {
+      m_window->setCaption({});
+    }
     if (m_prefs) m_prefs->documentChanged();
-    const auto status=t ? t->status(m_settings.autosave) : std::string{};
+    // What the sidebar rows show of the active document.
+    const auto status=t ? attention+'\n'+t->path.string()+(t->modified ? '*' : ' ') : std::string{};
     if (m_lastStatus != status) {
       m_lastStatus=status;
       scheduleSync();
@@ -591,12 +597,17 @@ namespace editor {
     }
     remember();
     const auto spec=pattern();
-    if (!spec) { page->notice = i18n::tr("editor.find.invalid"); redraw(); return; }
+    if (!spec) {
+      // An open find bar says it where the count stands.
+      if (!finding()) { page->notice = i18n::tr("editor.find.invalid"); redraw(); }
+      return;
+    }
     struct Outcome { Found state = Found::None; Selection hit; std::vector<Selection> matches; };
     constexpr std::size_t kMaxEdits=10000;
     const auto token=std::make_shared<int>(0);
     m_search=token;
-    m_markDelay.stop();
+    // Marks still waited for come without moving the caret: this search moves it.
+    if (m_markDelay.active()) markMatches(false);
     const auto selected=page->activeView();
     const auto revision=page->buffer->revision();
     BlockingPool::instance().run<Outcome>(token,
@@ -619,15 +630,11 @@ namespace editor {
           m_search.reset();
           if (!m_window || !m_primary || m_session->active()!=page || page->buffer->revision()!=revision ||
               page->activeView()!=selected || out.state==Found::Stopped) return;
-          if (out.state==Found::None) {
+          if (out.state!=Found::Hit) {
             // The bar says so.
             if (finding()) markMatches(false);
-            else show(Panel::Find,m_findText);
-            return;
-          }
-          if (out.state!=Found::Hit) {
-            page->notice = i18n::tr("editor.find.limit");
-            redraw();
+            else if (out.state==Found::None) show(Panel::Find,m_findText);
+            else { page->notice = i18n::tr("editor.find.limit"); redraw(); }
             return;
           }
           auto& focused=page->activeView();
@@ -699,8 +706,8 @@ namespace editor {
               page->activeViewport().reset();
               showView(m_second && page->secondary);
             }
-            number(false);
-            number(true);
+            number(false,false);
+            number(true,false);
             showCount();
             m_window->invalidate();
           });
@@ -711,8 +718,8 @@ namespace editor {
     m_markDelay.stop();
     m_marking.reset();
     if (std::exchange(m_marks,std::nullopt) && m_window) {
-      number(false);
-      number(true);
+      number(false,false);
+      number(true,false);
       m_window->invalidate();
     }
     showCount();
@@ -743,17 +750,19 @@ namespace editor {
 
   void Editor::showCount() {
     showScrollMarks();
-    if (!m_count) return;
-    std::string text;
-    if (!m_findText.empty() && !pattern()) text=i18n::tr("editor.find.not-valid");
-    else if (m_marks && m_marks->state==Found::None) text=i18n::tr("editor.find.none");
-    else if (m_marks && !m_marks->ranges.empty() && m_built && m_built->buffer==m_marks->buffer) {
-      const auto total=std::to_string(m_marks->ranges.size())+(m_marks->more ? "+" : "");
+    if (!m_findBar) return;
+    std::optional<ui::FindCount> count;
+    if (!m_findText.empty() && !pattern()) count=ui::FindCount{.problem=ui::FindCount::Problem::InvalidPattern};
+    // Another document's marks, or marks an edit dropped, count nothing here.
+    else if (m_marks && m_built && m_built->buffer==m_marks->buffer &&
+             (!m_marks->ranges.empty() || m_marks->state!=Found::Hit)) {
       const auto place=ordinal(m_marks->ranges,m_built->activeView());
-      text=place ? i18n::tr("editor.find.position","current",place,"total",total)
-                 : i18n::trp("editor.find.count",static_cast<long>(m_marks->ranges.size()),"total",total);
+      count=ui::FindCount{.total=m_marks->ranges.size(),
+          .current=place ? std::optional(place) : std::nullopt,
+          .more=m_marks->more,
+          .problem=m_marks->state==Found::Limit ? ui::FindCount::Problem::TooComplex : ui::FindCount::Problem::None};
     }
-    m_count->setText(text);
+    m_findBar->setCount(count);
   }
 
   std::optional<std::size_t> Editor::lineTarget(const Tab& t) const {

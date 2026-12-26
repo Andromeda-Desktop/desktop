@@ -13,6 +13,7 @@
 struct fx_animation_history;
 struct fx_gles_render_pass;
 struct fx_renderer;
+struct wlr_buffer;
 struct wlr_output;
 
 #define FX_EFFECT_UNIFORM_CACHE 48
@@ -128,5 +129,9 @@ void fx_render_pass_effect_in_place(struct fx_gles_render_pass* pass, const stru
 // into the output buffer's effect capture. Imports read the copy once the pass
 // submits. The target stays bound.
 bool fx_render_pass_save_effect_capture(struct fx_gles_render_pass* pass);
+
+// Copies the target as the output encodes it, without the gamma ramp, into `destination`, which has the output
+// buffer's size and carries the frame's fence. The target stays bound.
+bool fx_render_pass_copy_out(struct fx_gles_render_pass* pass, struct wlr_buffer* destination);
 
 #endif

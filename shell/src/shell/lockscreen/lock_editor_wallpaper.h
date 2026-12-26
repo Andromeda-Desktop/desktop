@@ -1,5 +1,6 @@
 #pragma once
 
+#include "design_tokens.h"
 #include "shell/auth/auth_layout.h"
 
 #include "render/core/color.h"
@@ -49,7 +50,7 @@ public:
     std::string picked;
     // lockscreen.blur_intensity and tint_intensity, 0..1; the Dim slider spans 0..kMaxDim.
     float blur = 0.5F;
-    float dim = 0.3F;
+    float dim = Tokens::componentLockDim;
     int scrollRow = 0;
     // Shown when the tab has no items.
     std::string emptyText;

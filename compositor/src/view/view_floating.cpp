@@ -161,6 +161,34 @@ namespace andromeda {
     }
   }
 
+  void View::keepGrownFloatInside(const ClientSize& before, const ClientSize& after, bool animate) {
+    const Cursor* cursor = m_server->cursor();
+    const wlr_box usable = floatingUsableArea();
+    if (attached()
+        || snapSpot()
+        || sizeGrabActive()
+        || (cursor != nullptr && cursor->isDraggingView(this))
+        || before.width <= 0
+        || before.height <= 0
+        || usable.width <= 0
+        || usable.height <= 0) {
+      return;
+    }
+    const FloatingPoint origin{.x = layoutTargetX(), .y = layoutTargetY()};
+    const FloatingPoint kept = floatingOriginAfterGrowth(
+        origin, {before.width, before.height}, {after.width, after.height}, titleBarHeight(), usable
+    );
+    if (kept.x == origin.x && kept.y == origin.y) {
+      return;
+    }
+    if (animate || m_posX.animating() || m_posY.animating()) {
+      animateTo(kept.x, kept.y);
+    } else {
+      setPosition(kept.x, kept.y);
+    }
+    rememberFloatingPosition();
+  }
+
   void View::rememberFloatingPosition() {
     if (tiled()) {
       return;
@@ -798,6 +826,7 @@ namespace andromeda {
     if (scheduledSize().width != geo.width || scheduledSize().height != geo.height) {
       // Once the latest compositor size request is committed, a floating
       // client owns its size. Direct assignment avoids an echo configure.
+      const ClientSize before = scheduledSize();
       adoptScheduledSize(geo.width, geo.height);
       const wlr_box usable = floatingUsableArea();
       if (placeNew) {
@@ -809,13 +838,16 @@ namespace andromeda {
           && !m_floating.restoredOrigin(usable)
           && transientParent() == nullptr) {
         placeInUsableArea();
-      } else if (openingSize) {
-        if (const auto clamped =
-                floatingClampTarget({layoutTargetX(), layoutTargetY()}, geo.width, geo.height, false)) {
+      } else {
+        if (!anchor) {
+          keepGrownFloatInside(before, {.width = geo.width, .height = geo.height}, requested || openingSize);
+        }
+        if (!openingSize) {
+          clampFloatingPosition();
+        } else if (const auto clamped =
+                       floatingClampTarget({layoutTargetX(), layoutTargetY()}, geo.width, geo.height, false)) {
           animateTo(clamped->x, clamped->y);
         }
-      } else {
-        clampFloatingPosition();
       }
     } else if (placeNew) {
       placeInUsableArea(m_initialRules.defaultPosition);

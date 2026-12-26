@@ -23,6 +23,7 @@ public:
   }
   void focus(ReadId, const picture_text::Area&) override {}
   void stop(ReadId) override {}
+  void finish(ReadId) override {}
 
   void models(picture_text::Models done) override {
     calls.emplace_back("models");

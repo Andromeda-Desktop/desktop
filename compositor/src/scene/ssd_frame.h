@@ -57,6 +57,8 @@ namespace andromeda {
     // The buttons to show, from the title outward.
     void setButtons(std::span<const TitleBarButton> buttons);
     void setMaximized(bool maximized);
+    // For a bar drawn into a picture of its own: with nothing behind it, glass takes its solid tone.
+    void setSolid();
     // `fade` false snaps the wash: the window moved under a still pointer, so nothing reads as a hover.
     void setHovered(SsdFramePart part, bool fade = true);
     void setPressed(SsdFramePart part);
@@ -117,6 +119,7 @@ namespace andromeda {
     bool m_maximizeEnabled = true;
     bool m_maximized = false;
     bool m_preview = false;
+    bool m_solid = false;
     float m_alpha = 1.0F;
     float m_blurAlpha = 1.0F;
     SsdFramePart m_hovered = SsdFramePart::None;

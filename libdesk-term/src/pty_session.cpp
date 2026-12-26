@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <fstream>
 #include <poll.h>
 #include <sys/ioctl.h>
 #include <sys/wait.h>
@@ -888,6 +889,17 @@ std::optional<pid_t> PtySession::sessionId() const {
   }
   const pid_t session = ::tcgetsid(m_master);
   return session > 0 ? std::optional<pid_t>(session) : std::nullopt;
+}
+
+std::string PtySession::leaderName() const {
+  const std::optional<pid_t> leader = sessionId();
+  if (!leader) {
+    return {};
+  }
+  std::ifstream in("/proc/" + std::to_string(*leader) + "/comm");
+  std::string name;
+  std::getline(in, name);
+  return name;
 }
 
 std::string PtySession::foregroundCwd() const {

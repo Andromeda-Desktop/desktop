@@ -154,7 +154,7 @@ std::unique_ptr<Node> ConflictSheet::buildMerge(float s) {
                          .fill = colorSpecFromRole(ColorRole::GlassCard), .radius = Style::scaledRadius(Tokens::radiusR12, s), .flexGrow = 1.0F});
     c->addChild(ui::label({.text = std::to_string(n), .fontSize = Tokens::typeTitle2.size * s,
                            .fontWeight = FontWeight::SemiBold,
-                           .color = colorSpecFromRole(warn && n > 0 ? ColorRole::Warning : ColorRole::Label1)}));
+                           .color = colorSpecFromRole(warn && n > 0 ? ColorRole::WarningText : ColorRole::Label1)}));
     c->addChild(ui::label({.text = std::string(what), .fontSize = Style::fontSizeCaption * s,
                            .fontWeight = FontWeight::Medium, .color = colorSpecFromRole(ColorRole::Label2)}));
     counts->addChild(std::move(c));

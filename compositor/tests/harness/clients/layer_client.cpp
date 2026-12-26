@@ -564,7 +564,7 @@ namespace {
       }
       dsk_surface_v1_set_secure(state.dskSurface, secure);
     } else if (action == "dsk-exclude") {
-      // dsk-exclude <label> <0|1>: needs LAYER_DSK_VERSION=35.
+      // dsk-exclude <label> <0|1>: needs LAYER_DSK_VERSION=36.
       uint32_t excluded = 0;
       command >> excluded;
       if (state.dskManager == nullptr || command.fail()) {
@@ -576,10 +576,10 @@ namespace {
         dsk_surface_v1_add_listener(state.dskSurface, &kDskSurfaceListener, nullptr);
       }
       dsk_surface_v1_set_capture_excluded(state.dskSurface, excluded);
-    } else if (action == "dsk-glass-mask" || action == "dsk-glass-front") {
+    } else if (action == "dsk-glass-mask" || action == "dsk-glass-front" || action == "dsk-glass-opacity") {
       // dsk-glass-mask <label> <x> <y> <w> <h>: glass in the shape of that box inset by 4 px; a zero size removes it.
       // dsk-glass-front <label> <alpha>: a front over the left half of the mask's box; -1 removes it.
-      // Both need LAYER_DSK_VERSION=34.
+      // dsk-glass-opacity <label> <percent>: needs LAYER_DSK_VERSION=37, the others 35.
       if (state.dskManager == nullptr) {
         state.failed = state.closed = true;
         return;
@@ -588,11 +588,17 @@ namespace {
         state.dskSurface = dsk_surface_manager_v1_get_surface(state.dskManager, state.surface);
         dsk_surface_v1_add_listener(state.dskSurface, &kDskSurfaceListener, nullptr);
       }
-      if (dsk_surface_v1_get_version(state.dskSurface) < DSK_SURFACE_V1_SET_GLASS_MASK_FRONT_SINCE_VERSION) {
+      const uint32_t neededVersion = action == "dsk-glass-opacity" ? DSK_SURFACE_V1_SET_GLASS_MASK_OPACITY_SINCE_VERSION
+                                                                   : DSK_SURFACE_V1_SET_GLASS_MASK_FRONT_SINCE_VERSION;
+      if (dsk_surface_v1_get_version(state.dskSurface) < neededVersion) {
         state.failed = state.closed = true;
         return;
       }
-      if (action == "dsk-glass-front") {
+      if (action == "dsk-glass-opacity") {
+        int percent = 100;
+        command >> percent;
+        dsk_surface_v1_set_glass_mask_opacity(state.dskSurface, wl_fixed_from_double(percent / 100.0));
+      } else if (action == "dsk-glass-front") {
         int alpha = 0;
         command >> alpha;
         wl_buffer* front = nullptr;

@@ -104,6 +104,9 @@ public:
   void setCenterIslandHidden(wl_output* output, bool hidden);
   // Nullopt unless this output has a top or bottom islands bar that has been laid out.
   [[nodiscard]] std::optional<CenterIslandSpace> centerIslandSpace(wl_output* output) const;
+  // What shown bars reserve at the lower and right ends of this output.
+  [[nodiscard]] float bottomReserved(wl_output* output) const;
+  [[nodiscard]] float rightReserved(wl_output* output) const;
   // IPC: the live places of the first bar that has any, one per line, or "none".
   [[nodiscard]] std::string describeLivePlaces() const;
   // True while bars on this output arrive or leave after a look change.

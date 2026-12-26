@@ -66,6 +66,7 @@ public:
   struct Config {
     std::string appId;
     std::string title;
+    std::string tag; // names this window among its app's, for compositor window rules; empty: none
     std::string stateKey = "main";
     std::uint32_t width = 960; // logical px before ui scale, used when no state is saved
     std::uint32_t height = 640;
@@ -94,6 +95,8 @@ public:
     float headerTopInset = 0.0F; // extra logical space above the header row
     FirstSizeAxis firstWidth;
     FirstSizeAxis firstHeight;
+    bool sidebarRail = true; // a narrow window shrinks the sidebar to an icon rail
+    float floatingSidebarInset = 0.0F; // header: false, logical px: a floating sidebar leaves the content's caption free
   };
 
   // Builds the content under the header; called on open, on requestRebuild(), when the scale changes and, with
@@ -130,9 +133,12 @@ public:
   }
   // floor: the accessory never folds below it; past it the title ellipsizes instead. keep: the accessory keeps this
   // while the title ellipsizes down to its minimum; above it the accessory only gets room the full title leaves.
+  // line: the accessory's parts need this much in one piece; where the header or a pane's caption has less, the
+  // accessory takes its own line under it, at full width.
   struct HeaderAccessoryWidths {
     float floor = 0.0F;
     float keep = 0.0F;
+    float line = 0.0F;
   };
   void setHeaderAccessoryWidths(std::function<HeaderAccessoryWidths(Renderer&)> widths) {
     m_headerAccessoryWidths = std::move(widths);
@@ -282,7 +288,12 @@ public:
   void deferClose(std::function<void()> callback) { m_deferredClose.post(m_alive, std::move(callback)); }
   // Runs when the compositor activates or deactivates the window (xdg_toplevel activated state).
   void setActiveCallback(std::function<void(bool active)> callback) { m_onActive = std::move(callback); }
+  // A text field's owner pastes more than text: whether the field's menu offers Paste with no text to paste.
+  void setPasteElse(std::function<bool(const Input&)> offers) { m_pasteElse = std::move(offers); }
   void setTitle(std::string title);
+  // Where the title starts, unscaled px from the window's left edge, while nothing stands before it in the header.
+  // Set before the first build.
+  void setTitleInset(float inset) { m_titleInset = inset; }
   // contentCard: the caption's status symbol and state footnote beside the title; empty parts hide.
   struct Caption {
     std::string symbol;
@@ -303,6 +314,13 @@ public:
   // The sidebar button (config sidebarToggle); nullptr when the window has none.
   [[nodiscard]] std::unique_ptr<Node> buildSidebarToggle();
   [[nodiscard]] std::unique_ptr<Node> buildHeaderAccessory() { return m_headerAccessory ? m_headerAccessory() : nullptr; }
+  [[nodiscard]] HeaderAccessoryWidths headerAccessoryWidths(Renderer& renderer) const {
+    return m_headerAccessoryWidths ? m_headerAccessoryWidths(renderer) : HeaderAccessoryWidths{};
+  }
+  // The "more" button of a header or a caption: three small points in a round button. `open` gets the scene point
+  // below it.
+  [[nodiscard]] std::unique_ptr<Button> buildMoreButton(std::string tooltip,
+                                                        std::function<void(float sceneX, float sceneY)> open);
   // A verified update waits: the header (and the top-right split caption) shows Restart to Update; onRestart runs on
   // click. Rebuilds the window.
   void setUpdateReady(std::string version, std::function<void()> onRestart);
@@ -382,8 +400,8 @@ public:
   // This window's surface or its open menu popup: the app routes that surface's events here.
   [[nodiscard]] bool ownsSurface(const Surface* surface) const noexcept;
   [[nodiscard]] float uiScale() const noexcept { return m_uiScale; }
-  // The desktop's ui scale; the caller rebuilds the window after a change.
-  void setUiScale(float scale) noexcept { m_uiScale = scale; }
+  // The desktop's ui scale: a fixed-size window takes its new size at once; the caller rebuilds after a change.
+  void setUiScale(float scale);
   [[nodiscard]] InputDispatcher& input() noexcept { return m_input; }
   [[nodiscard]] Toplevel* surface() noexcept { return m_surface.get(); }
   // Content ticks (clocks, elapsed times) start through ShownTimer on this, so they stop while the window is not shown.
@@ -399,6 +417,7 @@ public:
   void prepareFirstFrame() { prepareFrame(true); }
 
 private:
+  [[nodiscard]] std::uint32_t scaled(std::uint32_t logical) const noexcept;
   void dispatchPointerEvent(const PointerEvent& event);
   void attachSheet(Renderer& renderer, float width, float height, float margin);
   void detachSheet();
@@ -411,6 +430,9 @@ private:
   void swapPart(const std::function<std::unique_ptr<Node>()>& swap);
   bool m_hoverStale = false;
   void updateHeaderInset(float sidebarWidth);
+  // The header accessory takes its own line under the header where the header, `width` px wide, cannot hold
+  // HeaderAccessoryWidths::line. Returns how much the line's height changed.
+  float fitHeaderLine(Renderer& renderer, float width);
   void saveGeometry();
   // xdg_toplevel resize edges under the pointer, 0 outside the band or while maximized.
   [[nodiscard]] std::uint32_t resizeEdgesAt(float x, float y) const;
@@ -418,6 +440,8 @@ private:
   [[nodiscard]] std::string key(const char* field) const;
   void openMoreMenu();
   void applyHeaderSearchMode();
+  // Searching with the accessory in the header: the title and the other controls make room for it.
+  [[nodiscard]] bool searchTakesHeader() const noexcept { return m_headerSearch && m_headerLineHeight <= 0.0F; }
   void wireTitleArea(InputArea& area); // the title click, and a drag that moves the window
 
   AppLoop& m_loop;
@@ -435,6 +459,7 @@ private:
   std::function<bool(const KeyboardEvent&)> m_keyHandler;
   std::function<bool(const KeyboardEvent&)> m_firstKeyHandler;
   std::function<void(bool)> m_onActive;
+  std::function<bool(const Input&)> m_pasteElse;
   enum class SheetKind : std::uint8_t { Dialog, Alert }; // Dialog: the window wraps the builder's node in its card
   void presentSheetOf(SheetKind kind, std::function<std::unique_ptr<Node>(float)> builder, std::function<void()> onCancel);
   SheetKind m_sheetKind = SheetKind::Dialog;
@@ -531,7 +556,10 @@ private:
   float m_sceneTextTint = 1.0F;
   bool m_sceneContentBacked = false;
   Flex* m_headerNode = nullptr;
+  Flex* m_headerLine = nullptr; // under the header, for an accessory the header cannot hold
+  float m_headerLineHeight = 0.0F;
   float m_nativeControlsInset = 0.0F;
+  float m_titleInset = 0.0F;
   Flex* m_cardFrame = nullptr; // the plane under a content card, null without one
   void measureScene();
   void applySceneFills();

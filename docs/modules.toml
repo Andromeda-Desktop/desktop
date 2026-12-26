@@ -8,10 +8,11 @@ protocol = { deps = [] }
 motion = { deps = [] }
 libdesk-ui = { deps = ["protocol", "motion"] }
 libdesk-system = { deps = ["libdesk-ui", "protocol"] }
+libdesk-markup = { deps = [] }
 libdesk-app = { deps = ["libdesk-ui", "libdesk-system"] }
 andromeda-preview = { deps = ["libdesk-app", "libdesk-ui", "libdesk-system", "system", "protocol"] }
 libdesk-term = { deps = ["libdesk-ui"] }
-apps = { deps = ["libdesk-app", "libdesk-ui", "libdesk-system", "libdesk-term", "andromeda-preview"] }
+apps = { deps = ["libdesk-app", "libdesk-ui", "libdesk-system", "libdesk-term", "libdesk-markup", "andromeda-preview"] }
 shell = { deps = ["libdesk-ui", "libdesk-system", "protocol", "motion"] }
 # tools: the action IDL generator (tools/idl/gen.py).
 compositor = { deps = ["protocol", "motion", "tools"] }

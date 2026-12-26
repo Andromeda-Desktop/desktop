@@ -45,10 +45,16 @@ namespace {
     std::vector<std::uint64_t> revisions;
     std::vector<float> heights;
     std::size_t measured = 0;
+    bool shareHeight = false;
+    mutable std::size_t asked = 0;
 
     explicit Rows(std::size_t count) : revisions(count, 1), heights(count, 30.0F) {}
     [[nodiscard]] std::size_t itemCount() const override { return revisions.size(); }
-    [[nodiscard]] std::uint64_t itemRevision(std::size_t index) const override { return revisions[index]; }
+    [[nodiscard]] std::uint64_t itemRevision(std::size_t index) const override {
+      ++asked;
+      return revisions[index];
+    }
+    [[nodiscard]] bool itemsShareHeight() const override { return shareHeight; }
     [[nodiscard]] float measureItem(Renderer&, std::size_t index, float) override {
       ++measured;
       return heights[index];
@@ -99,6 +105,28 @@ namespace {
     expect(bench.list.scrollView().maxScrollOffset() == before + 60.0F, "the content must take the item's new height");
   }
 
+  void itemsOfOneHeightAreAskedOnlyInView() {
+    Bench measured(5000);
+    measured.list.setItemGap(4.0F);
+    measured.relayout();
+    Bench shared(5000);
+    shared.rows.shareHeight = true;
+    shared.list.setItemGap(4.0F);
+    shared.relayout();
+    expect(shared.list.scrollView().maxScrollOffset() == measured.list.scrollView().maxScrollOffset(),
+           "the content must be as high as when every item is measured");
+    shared.rows.asked = 0;
+    (void)shared.rows.takeMeasured();
+    shared.list.scrollView().setScrollOffset(90'000.0F);
+    shared.list.layoutLocalPending(shared.renderer);
+    shared.relayout();
+    expect(shared.rows.asked > 0 && shared.rows.asked < 100, "a layout may ask for the items in view only");
+    expect(shared.rows.takeMeasured() <= 2, "a layout may measure one item");
+    shared.rows.revisions.clear();
+    shared.relayout();
+    expect(shared.list.scrollView().maxScrollOffset() == 0.0F, "an empty list must not scroll");
+  }
+
   void aScrollbarTakesNoRoom() {
     Bench bench(5);
     const float wide = bench.list.scrollView().content()->width();
@@ -114,6 +142,7 @@ namespace {
 int main() {
   scrollingMeasuresNothing();
   onlyChangedItemsAreMeasured();
+  itemsOfOneHeightAreAskedOnlyInView();
   aScrollbarTakesNoRoom();
   return gFailures == 0 ? 0 : 1;
 }

@@ -27,54 +27,13 @@
     }
   },
   "bar": {
-    "annotate": {
-      "capture-new-region": "Chọn vùng chụp mới (hủy bỏ chỉnh sửa hiện tại)",
-      "close": "Đóng mà không chụp (Esc)",
-      "color-black": "Đen",
-      "color-blue": "Xanh dương",
-      "color-green": "Xanh lục",
-      "color-orange": "Cam",
-      "color-purple": "Tím",
-      "color-red": "Đỏ",
-      "color-white": "Trắng",
-      "color-yellow": "Vàng",
-      "copy": "Sao chép hình ảnh đã được ghi chú (Ctrl+C)",
-      "cursor": "Hiển thị con trỏ chụp cùng với màn hình (p)",
-      "cursor-capture-failed": "Không thể bật/tắt con trỏ: trình quản lý hiển thị không tìm thấy hình ảnh con trỏ riêng biệt",
-      "cursor-live": "Dừng màn hình trước để thay đổi con trỏ bị chụp (F)",
-      "cursor-not-captured": "Không thể bật/tắt con trỏ: trình quản lý hiển thị không hỗ trợ chụp con trỏ riêng biệt",
-      "done": "Áp dụng cài đặt chụp màn hình (Enter)",
-      "fill-off": "Lấp đầy hình khối: tắt (f)",
-      "fill-opaque": "Lấp đầy hình khối: đục (f)",
-      "fill-semi": "Lấp đầy hình khối: bán trong suốt (f)",
-      "freeze": "Dừng màn hình dưới nét vẽ (f)",
-      "move-toolbar": "Kéo để di chuyển thanh công cụ",
-      "redo": "Làm lại (Ctrl+Shift+Z)",
-      "save": "Lưu hình ảnh đã được ghi chú (Ctrl+S)",
-      "size-decrease": "Mỏng hơn ([)",
-      "size-increase": "Dày hơn (])",
-      "size-large": "Lớn",
-      "size-medium": "Vừa",
-      "size-small": "Nhỏ",
-      "tool-arrow": "Mũi tên (a) · nhấn giữ Shift để cố định góc",
-      "tool-blur": "Làm mờ một vùng (u)",
-      "tool-brush": "Cọ (b)",
-      "tool-circle": "Ellipse (o) · nhấn giữ Shift để tạo hình tròn",
-      "tool-crop": "Cắt vùng xuất (c)",
-      "tool-eraser": "Tẩy (e)",
-      "tool-highlighter": "Bút dạ quang (h)",
-      "tool-line": "Đường thẳng (l) · nhấn giữ Shift để cố định góc",
-      "tool-move": "Di chuyển ghi chú (m)",
-      "tool-numbering": "Đánh số (n)",
-      "tool-rectangle": "Hình chữ nhật (s) · nhấn giữ Shift để tạo hình vuông",
-      "tool-text": "Văn bản (t)",
-      "undo": "Hoàn tác (Ctrl+Z)"
-    },
     "screenshot": {
-      "annotate-export-failed": "Dựng hình ảnh được ghi chú thất bại",
-      "choose-display": "Chọn màn hình",
-      "confirm-region": "{copy} để sao chép · {save} để lưu · Enter hoặc Space để dùng mặc định · {cancel} để hủy · Kéo để chọn lại",
       "fullscreen": "Toàn màn hình",
+      "markup-failed": "Cửa sổ chú thích không mở được",
+      "markup-failed-body": "Ảnh chụp màn hình đã được gửi đi nguyên trạng.",
+      "markup-reopen": "Mở lại",
+      "markup-stopped": "Cửa sổ chú thích đã dừng",
+      "markup-stopped-body": "Các dấu của bạn đã bị mất nên không có gì được sao chép hay lưu.",
       "overlay-alloc-failed": "Không thể hiển thị lớp phủ chụp màn hình (GPU có thể đã hết bộ nhớ video?)",
       "region": "Chọn khu vực"
     },
@@ -181,6 +140,48 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Tất cả màn hình",
+    "area": "Khu vực",
+    "capture": "Chụp",
+    "copy": "Sao chép ngay",
+    "hidden": "Ẩn",
+    "name": "Chụp màn hình",
+    "options": "Tùy chọn",
+    "other-folder": "Khác trong Cài đặt…",
+    "photo": "Ảnh",
+    "pointer": "Con trỏ",
+    "preview": {
+      "close": "Đóng",
+      "copied": "Đã sao chép",
+      "copy": "Sao chép",
+      "copying": "Đang sao chép…",
+      "lock": "Khóa",
+      "mark-up": "Chú thích",
+      "not-copied": "Chưa sao chép",
+      "not-saved": "Chưa lưu: {reason}",
+      "not-saved-short": "Chưa lưu",
+      "pin": "Ghim lên màn hình",
+      "pin-title": "Ảnh chụp màn hình đã ghim",
+      "saved-in": "Đã lưu trong {folder}",
+      "saving": "Đang lưu…",
+      "title": "Xem trước ảnh chụp màn hình",
+      "unlock": "Mở khóa"
+    },
+    "same-area": "Cùng khu vực lần trước",
+    "save-in": "Lưu vào",
+    "screen": "Màn hình",
+    "seconds": "{seconds} giây",
+    "selection": {
+      "area": "Khu vực đã chọn, {size} pixel",
+      "screen": "Màn hình đã chọn {screen}",
+      "window": "Cửa sổ đã chọn, {size} pixel"
+    },
+    "shown": "Hiện",
+    "stop-timer": "Dừng hẹn giờ, còn {seconds} giây",
+    "timer": "Hẹn giờ",
+    "window": "Cửa sổ"
   },
   "clipboard": {
     "actions": {
@@ -1025,6 +1026,23 @@
       "power-saver": "Tiết kiệm pin"
     }
   },
+  "recording": {
+    "disk-full": "Ổ đĩa gần đầy.",
+    "export-failed": "Không thể lưu phần đã cắt",
+    "failed": "Quay thất bại",
+    "leave-out-unavailable": "Chưa thể loại trừ cửa sổ.",
+    "outside-screen": "Khu vực không nằm trên màn hình.",
+    "saved": "Đã lưu bản quay",
+    "saved-opus": "{file}\nÂm thanh là Opus. Một số trình phát không phát được định dạng này trong MP4.",
+    "source-gone": "Cửa sổ hoặc màn hình không còn.",
+    "stop": "Dừng",
+    "trim": {
+      "gif": "GIF",
+      "save": "Lưu",
+      "title": "Cắt",
+      "video": "Video"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Tùy chỉnh",
@@ -1574,12 +1592,11 @@
         "top-right": "Trên cùng bên phải"
       },
       "screenshot": {
-        "region-modifier": {
-          "alt": "Alt",
-          "ctrl": "Ctrl",
-          "none": "Không",
-          "shift": "Shift",
-          "super": "Super"
+        "timer": {
+          "10": "10 giây",
+          "3": "3 giây",
+          "5": "5 giây",
+          "off": "Tắt"
         }
       },
       "shell": {
@@ -3011,9 +3028,6 @@
           "description": "Xóa lịch sử sử dụng ứng dụng ở trạng thái đang chạy nền trước đã lưu",
           "label": "Đặt lại dữ liệu thời gian sử dụng"
         },
-        "screenshot-confirm-region": {
-          "label": "Xác nhận khu vực"
-        },
         "screenshot-copy-to-clipboard": {
           "description": "Sao chép ảnh PNG đã chụp vào khay nhớ tạm.",
           "label": "Sao chép vào bảng tạm"
@@ -3026,10 +3040,6 @@
         "screenshot-filename-pattern": {
           "description": "Mẫu strftime không có phần mở rộng (.png sẽ được thêm vào); sử dụng %s cho unix epoch",
           "label": "Mẫu tên tệp"
-        },
-        "screenshot-freeze-screen": {
-          "description": "Chụp màn hình nền trước khi chọn vùng để nội dung đang di chuyển được giữ nguyên",
-          "label": "Đóng băng màn hình"
         },
         "screenshot-pipe-command": {
           "label": "Lệnh đường ống",
@@ -3045,6 +3055,14 @@
         },
         "screenshot-show-cursor": {
           "description": "Bao gồm con trỏ chuột trong màn hình chụp"
+        },
+        "screenshot-show-preview": {
+          "description": "Hiện thẻ xem trước sau khi chụp màn hình thay cho thông báo đã lưu",
+          "label": "Hiện xem trước"
+        },
+        "screenshot-timer": {
+          "description": "Chờ khoảng thời gian này, khi màn hình vẫn hoạt động, trước khi thanh chụp màn hình chụp ảnh",
+          "label": "Hẹn giờ"
         },
         "show-location": {
           "description": "Hiển thị tên vị trí trong widget thời tiết",
@@ -3201,6 +3219,10 @@
       "actions": {
         "command-placeholder": "Câu lệnh",
         "commands": {
+          "screenshot": {
+            "description": "Chọn khu vực, cửa sổ hoặc màn hình trong thanh chụp màn hình",
+            "label": "Thanh chụp màn hình"
+          },
           "nightlight-disable": {
             "description": "Tắt lập lịch ánh sáng đêm",
             "label": "Tắt ánh sáng đêm"

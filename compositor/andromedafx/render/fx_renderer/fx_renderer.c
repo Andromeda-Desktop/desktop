@@ -972,6 +972,10 @@ static bool warm_glass(void* shader) { return ensure_glass_program(shader); }
 static bool warm_composite(void* shader) { return ensure_blur2_composite_program(shader); }
 static bool warm_probe(void* shader) { return ensure_probe_program(shader); }
 
+const struct wlr_drm_format_set* fx_renderer_get_render_formats(struct wlr_renderer* wlr_renderer) {
+  return fx_get_render_formats(wlr_renderer);
+}
+
 bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_programs) {
   if (!wlr_renderer_is_fx(wlr_renderer)) {
     return false;
