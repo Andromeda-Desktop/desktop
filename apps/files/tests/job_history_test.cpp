@@ -29,7 +29,7 @@ int main() {
   {
     JobHistory h;
     expect(h.ended(job("/1")) && h.ended(job("/2")) && h.ended(job("/3")), "an undoable job cannot be undone");
-    expect(!h.ended(job("/4", "failed")) && !h.ended(job("/5", "done", false)), "a job without an undo is listed");
+    expect(!h.ended(job("/4", "failed", false)) && !h.ended(job("/5", "done", false)), "a job without an undo is listed");
 
     const auto third = h.take(Step::Undo);
     expect(third.has_value() && third->job == "/3", "Undo does not take the newest job");
@@ -73,6 +73,27 @@ int main() {
     h.ended(job("/4"));
     h.ended(job("/5"));
     expect(h.jobs(Step::Redo).empty() && h.jobs(Step::Undo) == List{"/5"}, "a new job does not end the redo history");
+  }
+  {
+    // Cancelled or out of space, with files changed by then: Undo must mean this job, not the one before.
+    JobHistory h;
+    h.ended(job("/rename"));
+    expect(h.ended(job("/copy", "cancelled")), "a job that stopped half way cannot be undone");
+    expect(h.take(Step::Undo)->job == "/copy", "Undo takes the job before the one that stopped");
+
+    // The undo of the rename stops half way: the rest of it stays in Undo, and what it did can be redone.
+    h.accepted(*h.take(Step::Undo), "/undo");
+    expect(!h.ended(job("/undo", "failed")), "half an undo offers Undo");
+    expect(h.jobs(Step::Undo) == List{"/rename"} && h.jobs(Step::Redo) == List{"/undo"}, "an undo that stopped cannot go on");
+
+    // The daemon ended: its jobs are gone, and the next one may do anything under other names.
+    h.dropped("/undo");
+    h.dropped("/unknown");
+    expect(h.jobs(Step::Redo).empty(), "a job of a daemon that ended stays listed");
+    h.accepted(*h.take(Step::Undo), "/again");
+    h.dropped("/rename");
+    h.ended(job("/again", "failed", false));
+    expect(h.jobs(Step::Undo).empty(), "a job of a daemon that ended comes back");
   }
   if (failures == 0) {
     std::println("job_history_test: all passed");

@@ -51,6 +51,9 @@ int main() {
   expect(cancelled == std::set<std::string>{"/new"}, "a job that asks nobody goes on");
   cancelled.clear();
   expect(jobs.changed(job("/new", "conflict"), cancel) == Change::None && cancelled.empty(), "a job is cancelled twice");
+  expect(jobs.changed(job("/new", "cancelled"), cancel) == Change::Ended, "what a stopped job had changed cannot be undone");
+  expect(jobs.changed(job("/asks", "cancelled"), cancel) == Change::Ended, "a job that waited is lost for Undo");
+  expect(jobs.changed(job("/new", "cancelled"), cancel) == Change::None, "a stopped job ends twice");
 
   leave("/next", "running");
   expect(jobs.take() == std::set<std::string>{"/next"} && jobs.take().empty(), "the next window does not get the job");

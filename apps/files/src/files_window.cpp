@@ -6302,8 +6302,8 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
     done(job.state == "done" ? std::string() : job.error.empty() ? i18n::tr("files.window.name-not-changed") : job.error);
   }
   kLog.debug("job {} {}{}", job.kind, job.state, job.undoable ? " undoable" : "");
+  refreshCommandBar();
   if (job.state == "done") {
-    refreshCommandBar();
     showToast(jobResultText(job), undoable);
   } else if (job.state == "failed" && job.kind == "extract" && m_extracts.contains(job.path) &&
              (job.error.ends_with("password needed") || job.error.ends_with("wrong password"))) {
@@ -6311,7 +6311,7 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
                                                            ? ExtractSheet::State::WrongPassword
                                                            : ExtractSheet::State::PasswordNeeded);
   } else if (job.state == "failed") {
-    showToast(jobResultText(job), false);
+    showToast(jobResultText(job), undoable);
   }
   // A finished, failed or cancelled extract leaves the map; only a done one runs its follow-up.
   if (const auto extract = m_extracts.find(job.path);
@@ -6325,6 +6325,11 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
       m_browser->jump(done.request.destination);
     }
   }
+}
+
+void FilesWindow::onJobRemoved(const std::string& job) {
+  m_trashReloaded.erase(job);
+  refreshCommandBar();
 }
 
 void FilesWindow::showOperationError(const std::string& reason, std::function<void()> retry) {

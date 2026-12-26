@@ -567,9 +567,16 @@ fn totals(request: &Request) -> (u64, u64, u64) {
     (files, bytes, conflicts)
 }
 
+/// Job numbers start elsewhere in each run: an app that kept a job of the last run must not reach a new one with it.
+/// The low bits of the time in ms, as no run starts a job each ms.
+fn first_number() -> u32 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    u32::try_from(now.as_millis() & u128::from(u32::MAX)).unwrap_or_default()
+}
+
 impl Manager {
     pub fn new(activity: Activity, shutdown: Arc<AtomicBool>) -> Self {
-        Self { jobs: Vec::new(), next: AtomicU32::new(0), activity, shutdown }
+        Self { jobs: Vec::new(), next: AtomicU32::new(first_number()), activity, shutdown }
     }
 
     async fn start(
@@ -1107,6 +1114,14 @@ mod tests {
         thread.join().expect("join");
         assert_eq!(lock(&job.status).state, State::Running);
         assert!(job.resume().is_err(), "a running job cannot resume");
+    }
+
+    #[test]
+    fn a_new_run_does_not_use_the_job_numbers_of_the_last_one() {
+        let run = || Manager::new(Activity::default(), Arc::default()).next.load(Ordering::Relaxed);
+        let first = run();
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(run().wrapping_sub(first) >= 20);
     }
 
     #[test]
