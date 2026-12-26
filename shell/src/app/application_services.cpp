@@ -737,11 +737,25 @@ void Application::syncAuthPanel() {
       m_panelManager.close();
     }
     syncVpnPrompt();
+    returnSetupWizard();
   } else if (!open) {
-    wl_output* output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
-    m_panelManager.openPanel("polkit", PanelOpenRequest{.output = output});
+    openPromptPanel("polkit");
   } else {
     m_panelManager.refresh();
+  }
+}
+
+void Application::openPromptPanel(const char* panelId) {
+  if (m_setupWizard != nullptr && m_panelManager.isOpenPanel("setup-wizard") && !m_panelManager.isClosing()) {
+    m_setupWizard->onPromptShown();
+  }
+  wl_output* output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
+  m_panelManager.openPanel(panelId, PanelOpenRequest{.output = output});
+}
+
+void Application::returnSetupWizard() {
+  if (m_setupWizard != nullptr && m_authDialog.mode() == AuthDialogMode::Closed && !m_panelManager.isOpen()) {
+    m_setupWizard->onPromptGone();
   }
 }
 
@@ -755,8 +769,7 @@ void Application::syncVpnPrompt() {
     }
   } else if (request != nullptr && m_authDialog.mode() == AuthDialogMode::Closed) {
     // An open administrator prompt goes first; syncAuthPanel comes back here when it closes.
-    wl_output* output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
-    m_panelManager.openPanel(VpnPromptPanel::kPanelId, PanelOpenRequest{.output = output});
+    openPromptPanel(VpnPromptPanel::kPanelId);
   }
 }
 

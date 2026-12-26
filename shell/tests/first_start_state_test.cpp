@@ -23,18 +23,32 @@ namespace {
       Row{State::Shown, Event::CardOpened, State::Shown, Action::None},
       Row{State::Shown, Event::AccessibilityPressed, State::Aside, Action::OpenSettings},
       Row{State::Shown, Event::SettingsGone, State::Shown, Action::None},
+      Row{State::Shown, Event::PromptShown, State::Prompted, Action::None},
+      Row{State::Shown, Event::PromptGone, State::Shown, Action::None},
       Row{State::Shown, Event::Finished, State::Done, Action::RecordFinished},
       Row{State::Shown, Event::CardClosed, State::Done, Action::RecordFinished},
 
       Row{State::Aside, Event::CardOpened, State::Shown, Action::None},
       Row{State::Aside, Event::AccessibilityPressed, State::Aside, Action::None},
       Row{State::Aside, Event::SettingsGone, State::Aside, Action::ShowCard},
+      Row{State::Aside, Event::PromptShown, State::Aside, Action::None},
+      Row{State::Aside, Event::PromptGone, State::Aside, Action::None},
       Row{State::Aside, Event::Finished, State::Done, Action::RecordFinished},
       Row{State::Aside, Event::CardClosed, State::Aside, Action::None},
+
+      Row{State::Prompted, Event::CardOpened, State::Shown, Action::None},
+      Row{State::Prompted, Event::AccessibilityPressed, State::Prompted, Action::None},
+      Row{State::Prompted, Event::SettingsGone, State::Prompted, Action::None},
+      Row{State::Prompted, Event::PromptShown, State::Prompted, Action::None},
+      Row{State::Prompted, Event::PromptGone, State::Prompted, Action::ShowCard},
+      Row{State::Prompted, Event::Finished, State::Done, Action::RecordFinished},
+      Row{State::Prompted, Event::CardClosed, State::Prompted, Action::None},
 
       Row{State::Done, Event::CardOpened, State::Shown, Action::None},
       Row{State::Done, Event::AccessibilityPressed, State::Done, Action::None},
       Row{State::Done, Event::SettingsGone, State::Done, Action::None},
+      Row{State::Done, Event::PromptShown, State::Done, Action::None},
+      Row{State::Done, Event::PromptGone, State::Done, Action::None},
       Row{State::Done, Event::Finished, State::Done, Action::None},
       Row{State::Done, Event::CardClosed, State::Done, Action::None},
   };
@@ -47,7 +61,7 @@ namespace {
       TEST_CHECK(step.state == row.to);
       TEST_CHECK(step.action == row.action);
     }
-    TEST_CHECK(seen.size() == 3 * 5);
+    TEST_CHECK(seen.size() == 4 * 7);
   }
 
 } // namespace

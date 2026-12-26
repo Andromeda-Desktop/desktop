@@ -1593,6 +1593,8 @@ void Application::initPanelManagerAndPanels() {
     // Widgets that stay visible while their panel is open re-evaluate on the next update.
     m_bar.refresh();
     m_shellFocus->panelClosed();
+    // Deferred: the panel that took this one's place is open by then.
+    DeferredCall::callLaterIfAlive(m_alive, [this] { returnSetupWizard(); });
   });
   m_wallpaperWindow.initialize(
       m_wayland, &m_configService, &m_renderContext,
