@@ -1653,6 +1653,7 @@ if build_tests
     'input_readline_shortcuts',
     'multi_click',
     'dmenu_exec',
+    'dmenu_ipc',
     'emoji_provider',
     'ipc_service',
     'askpass_request',
