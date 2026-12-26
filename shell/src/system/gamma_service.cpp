@@ -139,7 +139,8 @@ bool GammaService::active() const {
 }
 
 void GammaService::onOutputsChanged() {
-  if (!effectiveEnabled()) {
+  // The adaptive white point tints the displays with night light off too.
+  if (!effectiveEnabled() && target().kelvin < 0) {
     return;
   }
   apply();
