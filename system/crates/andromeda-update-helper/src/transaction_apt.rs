@@ -282,7 +282,8 @@ fn repair_with(dpkg: &str, apt: &str, accepted: &[String]) -> Result<Vec<String>
         .status()
         .context("dpkg --configure -a")?;
     if !configure.success() {
-        bail!("dpkg --configure -a: {configure}");
+        // Also when a package waits for one that was not unpacked yet: apt brings that one and configures both.
+        log::warn!("dpkg --configure -a: {configure}");
     }
     let sim = apt_get_at(apt).args(["-s", "-f", "install"]).output().context("apt-get -s -f install")?;
     if !sim.status.success() {
@@ -515,6 +516,15 @@ mod tests {
         assert!(!ran());
         assert!(repair_with(&dpkg, &apt, &["remove app".to_owned()]).unwrap().is_empty());
         assert!(ran());
+    }
+
+    #[test]
+    fn a_package_that_waits_for_another_does_not_end_the_repair() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, apt) = stand_ins(dir.path(), "Inst lib [1] (2 Ubuntu:26.04 [amd64])\n");
+        assert!(repair_with("false", &apt, &[]).unwrap().is_empty());
+        assert!(std::fs::read_to_string(dir.path().join("calls")).unwrap().contains("-f install"));
+        assert!(repair_with("false", "false", &[]).is_err(), "nothing helped");
     }
 
     #[test]
