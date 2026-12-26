@@ -2,6 +2,7 @@
 // phone, and the notifications whose buttons would ask a daemon that no longer knows them.
 #include "clipboard/clipboard_service.h"
 #include "dbus/link/link_service.h"
+#include "dbus/link/quickshare_service.h"
 #include "dbus/session_bus.h"
 #include "notification/notification_manager.h"
 #include "security/secret_store.h"
@@ -25,10 +26,13 @@ namespace {
   const sdbus::ServiceName kName{"org.andromeda.Link1"};
   const sdbus::ObjectPath kPath{"/org/andromeda/Link1"};
   const sdbus::InterfaceName kInterface{"org.andromeda.Link1"};
+  const sdbus::InterfaceName kQuickShare{"org.andromeda.Link1.QuickShare"};
 
   using Device = sdbus::Struct<std::string, std::string, bool>;
   using Status = sdbus::Struct<std::uint32_t, bool, std::string, std::int32_t>;
   using OfferedFile = sdbus::Struct<std::string, std::uint64_t>;
+  using SharedFile = sdbus::Struct<std::string, std::int64_t>;
+  using SharedText = sdbus::Struct<std::string, std::string>;
 
   // The bus side of andromeda-linkd: two paired phones, "a" and "b".
   struct Daemon {
@@ -66,6 +70,17 @@ namespace {
               sdbus::registerSignal("HotspotRequested").withParameters<std::string, std::string>()
           )
           .forInterface(kInterface);
+      object
+          ->addVTable(
+              sdbus::registerProperty("Visible").withGetter([] { return true; }),
+              sdbus::registerSignal("Offer")
+                  .withParameters<std::uint64_t, std::string, std::string, std::vector<SharedFile>,
+                                  std::vector<std::string>>(),
+              sdbus::registerSignal("Finished")
+                  .withParameters<std::uint64_t, std::string, std::vector<std::string>, std::vector<SharedText>,
+                                  std::string>()
+          )
+          .forInterface(kQuickShare);
       bus->requestName(kName);
     }
 
@@ -105,6 +120,7 @@ int main() {
   security::StorageKeyProvider keys(secrets);
   ClipboardService clipboard(keys);
   LinkService link(bus, notifications, clipboard, {});
+  QuickShareService quickShare(bus, notifications, clipboard);
 
   const auto pump = [&](auto ready) {
     const auto end = std::chrono::steady_clock::now() + 5s;
@@ -121,7 +137,7 @@ int main() {
     return link.devices().size() == 2 && link.devices()[device].connected
         && link.status(link.devices()[device].id) != nullptr;
   };
-  pump([&] { return link.available() && isConnected(0) && isConnected(1); });
+  pump([&] { return link.available() && quickShare.available() && isConnected(0) && isConnected(1); });
 
   // A ringing call as a notification: another phone's end leaves it, its own phone's end closes it.
   daemon.call("a", "ringing");
@@ -186,5 +202,25 @@ int main() {
   pump([&] { return !link.available(); });
   TEST_CHECK(!link.activeCall().has_value() && !link.activeTransfer().has_value() && !link.phoneRinging("a"));
   TEST_CHECK(shown() == 1 && notifications.all().front().body == "kept words");
+  notifications.close(notifications.all().front().id);
+  daemon.bus->requestName(kName);
+  pump([&] { return link.available() && quickShare.available(); });
+
+  // A Quick Share offer whose sender leaves takes its Accept button along; the other offer keeps its own.
+  const auto offer = [&](std::uint64_t id, const std::string& sender) {
+    daemon.object->emitSignal("Offer").onInterface(kQuickShare).withArguments(
+        id, sender, std::string("1234"), std::vector<SharedFile>{{"photo.jpg", 4}}, std::vector<std::string>{}
+    );
+  };
+  offer(7, "First");
+  pump([&] { return shown() == 1; });
+  const std::uint32_t first = notifications.all().front().id;
+  offer(8, "Second");
+  pump([&] { return shown() == 2; });
+  daemon.object->emitSignal("Finished").onInterface(kQuickShare).withArguments(
+      std::uint64_t{7}, std::string("cancelled"), std::vector<std::string>{}, std::vector<SharedText>{}, std::string()
+  );
+  pump([&] { return shown() == 1; });
+  TEST_CHECK(notifications.all().front().id != first);
   return 0;
 }
