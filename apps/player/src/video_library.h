@@ -1,5 +1,6 @@
 #pragma once
 
+#include "found_media.h"
 #include "library_search.h"
 #include "render/core/thumbnail_pipeline.h"
 
@@ -13,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 struct VideoFile {
@@ -30,7 +32,7 @@ struct VideoGroup {
   bool operator==(const VideoGroup&) const = default;
 };
 
-// The files in the Videos folder and the folders under it. A scan reads names and dates alone; the length of a video is
+// The files in the Videos folder and the folders under it, and those that the file index found elsewhere. A scan reads names and dates alone; the length of a video is
 // read when somebody looks at it, and kept in the cache file until the file changes.
 class VideoLibrary {
 public:
@@ -44,6 +46,11 @@ public:
   // before that after every scan, with folders() new.
   void scan(std::function<void()> done, std::function<void()> finished = {});
   [[nodiscard]] bool scanning() const noexcept { return m_scanning; }
+  [[nodiscard]] bool scanned() const noexcept { return m_scanned; }
+  // Not only in its own folder, but on the whole computer.
+  [[nodiscard]] bool looksEverywhere() const noexcept { return !m_found->roots.empty(); }
+  // For the next scan.
+  void setFound(FoundMedia found) { m_found = std::make_shared<const FoundMedia>(std::move(found)); }
 
   [[nodiscard]] const std::vector<VideoGroup>& groups() const noexcept { return m_groups; }
   [[nodiscard]] std::size_t count() const noexcept { return m_count; }
@@ -56,8 +63,15 @@ public:
   [[nodiscard]] std::optional<double> length(const VideoFile& video);
   void setLengthsRead(std::function<void()> read) { m_lengthsRead = std::move(read); }
 
+  // Where the folders of videos begin: a title starts below the longest one, "Dark / S01" in Videos as in Downloads.
+  struct Places {
+    std::filesystem::path root;               // the Videos folder: its own videos are loose, as are the home folder's
+    std::filesystem::path home;
+    std::vector<std::filesystem::path> named; // Downloads and the like, and the drives
+  };
+  [[nodiscard]] Places places() const;
   // The loose videos first, then the folders, the one with the newest video first.
-  [[nodiscard]] static std::vector<VideoGroup> group(std::vector<VideoFile> videos, const std::filesystem::path& root);
+  [[nodiscard]] static std::vector<VideoGroup> group(std::vector<VideoFile> videos, const Places& places);
   [[nodiscard]] static double readLength(const std::filesystem::path& path);
   // A frame of the video that fits `targetPx`: from the pictures that Files keeps, else made and kept. Blocking.
   [[nodiscard]] static std::optional<thumbnail_pipeline::Pixels> picture(const std::string& path, int targetPx);
@@ -79,6 +93,7 @@ private:
 
   std::filesystem::path m_root;
   std::filesystem::path m_cacheFile;
+  std::shared_ptr<const FoundMedia> m_found = std::make_shared<const FoundMedia>();
   std::vector<VideoGroup> m_groups;
   std::size_t m_count = 0;
   std::vector<std::filesystem::path> m_folders;

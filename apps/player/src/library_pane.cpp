@@ -844,7 +844,8 @@ LibraryPane::LibraryPane(
     buildList();
   }
   // A running scan replaces the page when it ends: until then nothing is known to be missing.
-  if (m_rows.empty() && m_heading->cards.empty() && !(showsVideos() ? m_media.videos.scanning() : m_library.scanning())) {
+  const auto known = [](const auto& library) { return library.scanned() && !library.scanning(); };
+  if (m_rows.empty() && m_heading->cards.empty() && (showsVideos() ? known(m_media.videos) : known(m_library))) {
     buildEmpty();
   }
 }
@@ -854,7 +855,7 @@ LibraryPane::~LibraryPane() = default;
 void LibraryPane::buildEmpty() {
   const char* glyph = "music";
   const char* title = "player.library.empty.music";
-  const char* hint = "player.library.empty.music-hint";
+  const char* hint = m_library.looksEverywhere() ? "player.library.empty.music-hint" : "player.library.empty.music-folder-hint";
   if (m_page.kind == LibraryPage::Kind::Search) {
     m_empty = addChild(ui::emptyState({.glyph = "search", .title = i18n::tr("player.search.nothing"),
                                        .body = i18n::tr("player.search.nothing-hint", "query", m_page.key), .scale = m_scale}));
@@ -863,7 +864,9 @@ void LibraryPane::buildEmpty() {
   if (showsVideos()) {
     glyph = "movie";
     title = "player.library.empty.videos";
-    hint = m_page.kind == LibraryPage::Kind::Videos ? "player.library.empty.videos-hint" : "player.library.empty.watching-hint";
+    hint = m_page.kind != LibraryPage::Kind::Videos ? "player.library.empty.watching-hint"
+        : m_media.videos.looksEverywhere()         ? "player.library.empty.videos-hint"
+                                                   : "player.library.empty.videos-folder-hint";
   } else if (m_page.kind == LibraryPage::Kind::Playlists) {
     glyph = "playlist";
     title = "player.library.empty.playlists";

@@ -336,7 +336,7 @@ void PlayerApp::startup() {
   m_musicWatch.emplace(m_watcher, [this] { scanLibrary(); }, [this] { return m_library->scanning(); });
   m_musicWatch->start(root);
   startVideos();
-  scanLibrary();
+  startLibrary();
   const auto available = [this] { return !focused().m_pendingOpen; };
   // The plain arrows and letters belong to a library page while it is shown; the alternates work there too.
   commands().add({.id = "player.play-pause", .label = i18n::tr("player.commands.player-play-pause"), .group = "Playback",

@@ -19,6 +19,8 @@ public:
   void start(const std::filesystem::path& root);
   // The folders under the root, as the last scan found them.
   void follow(const std::vector<std::filesystem::path>& folders);
+  // As if a file had changed.
+  void changed() { event(DirectoryWatcher::Event::Overflow); }
 
 private:
   void event(DirectoryWatcher::Event event);

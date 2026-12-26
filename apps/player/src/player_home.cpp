@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <glib.h>
 #include <system_error>
 #include <utility>
@@ -52,8 +53,46 @@ void PlayerApp::startVideos() {
   });
   m_videoWatch.emplace(m_watcher, [this] { scanVideos(); }, [this] { return m_videos->scanning(); });
   m_videoWatch->start(m_videos->root());
-  scanVideos();
   refreshWatching();
+}
+
+void PlayerApp::startLibrary() {
+#if !defined(__APPLE__)
+  // The songs and videos in other places come from the file index. It answers in a moment; when it does not, the two
+  // folders do not wait for it.
+  constexpr std::chrono::milliseconds kPatience{250};
+  const auto media = [](IndexFiles::Found found) {
+    FoundMedia out{.files = {}, .roots = std::move(found.roots)};
+    out.files.reserve(found.files.size());
+    for (IndexFiles::File& file : found.files) {
+      out.files.push_back({.path = std::move(file.path), .mtimeNs = file.mtimeNs, .size = file.size});
+    }
+    return out;
+  };
+  m_songFiles.emplace("audio", [this, media](IndexFiles::Found found) {
+    m_library->setFound(media(std::move(found)));
+    m_library->scanning() ? m_musicWatch->changed() : scanLibrary();
+  });
+  m_videoFiles.emplace("video", [this, media](IndexFiles::Found found) {
+    m_videos->setFound(media(std::move(found)));
+    m_videos->scanning() ? m_videoWatch->changed() : scanVideos();
+  });
+  for (IndexFiles* files : {&*m_songFiles, &*m_videoFiles}) {
+    loop().addSource(files);
+    files->start();
+  }
+  m_firstScan.start(kPatience, [this] {
+    if (!m_library->scanned() && !m_library->scanning()) {
+      scanLibrary();
+    }
+    if (!m_videos->scanned() && !m_videos->scanning()) {
+      scanVideos();
+    }
+  });
+#else
+  scanLibrary();
+  scanVideos();
+#endif
 }
 
 void PlayerApp::scanVideos() {
@@ -103,8 +142,9 @@ void PlayerApp::refreshWatching() {
     return;
   }
   // Folders of no one series: what comes after a clip there is just another clip.
-  std::vector<std::filesystem::path> plain{m_videos->root(), g_get_home_dir(), userFolder(G_USER_DIRECTORY_DOWNLOAD, "Downloads"),
-                                           userFolder(G_USER_DIRECTORY_DESKTOP, "Desktop")};
+  const VideoLibrary::Places places = m_videos->places();
+  std::vector<std::filesystem::path> plain = places.named;
+  plain.insert(plain.end(), {places.root, places.home});
   BlockingPool::instance().run<std::vector<WatchCard>>(
       m_openLifetime,
       [entries = m_watched.entries(), plain = std::move(plain)] { return watchCards(entries, plain, VideoLibrary::readLength); },

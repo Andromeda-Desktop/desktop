@@ -67,7 +67,8 @@
     "paused": "Paused",
     "empty": {
       "music": "No music",
-      "music-hint": "Songs in your Music folder appear here",
+      "music-hint": "Songs on this computer appear here by themselves",
+      "music-folder-hint": "Songs in your Music folder appear here",
       "albums": "No albums",
       "artists": "No artists",
       "untagged-hint": "Songs without album details are in Songs",
@@ -75,7 +76,8 @@
       "playlists": "No playlists",
       "playlists-hint": "Press + on a song to start one",
       "videos": "No videos",
-      "videos-hint": "Videos in your Videos folder appear here",
+      "videos-hint": "Videos on this computer appear here by themselves",
+      "videos-folder-hint": "Videos in your Videos folder appear here",
       "watching-hint": "A video that you stop before its end appears here"
     },
     "videos": "Videos",

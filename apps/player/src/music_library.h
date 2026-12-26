@@ -1,5 +1,7 @@
 #pragma once
 
+#include "found_media.h"
+
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
@@ -11,6 +13,7 @@
 #include <string_view>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 struct MusicTrack {
@@ -26,6 +29,7 @@ struct MusicTrack {
   std::int64_t mtimeNs = 0;
   std::int64_t addedNs = 0; // when the file came to this disk, as the first scan that saw it found
   bool hasArt = false; // an embedded cover picture
+  bool song = true;    // false: a sound outside of the Music folder, or a file that cannot be read; kept to not read it again
 };
 
 struct MusicAlbum {
@@ -48,7 +52,8 @@ struct MusicPlaylist {
 };
 
 // The music library: tags read with libavformat on a worker thread (no decoding), cached by path + mtime so a restart
-// rescans only changed files. Playlists are the .m3u8 files in <music>/Playlists.
+// rescans only changed files. Its songs are all of the Music folder, and those that the file index found elsewhere
+// (setFound). Playlists are the .m3u8 files in <music>/Playlists.
 class MusicLibrary {
 public:
   explicit MusicLibrary(std::filesystem::path root, std::filesystem::path cacheFile);
@@ -62,6 +67,11 @@ public:
   // `finished` runs before that after every scan, with folders() new.
   void scan(std::function<void()> done, std::function<void()> finished = {});
   [[nodiscard]] bool scanning() const noexcept { return m_scanning; }
+  [[nodiscard]] bool scanned() const noexcept { return m_scanned; }
+  // Not only in its own folder, but on the whole computer.
+  [[nodiscard]] bool looksEverywhere() const noexcept { return !m_found->roots.empty(); }
+  // For the next scan.
+  void setFound(FoundMedia found) { m_found = std::make_shared<const FoundMedia>(std::move(found)); }
 
   [[nodiscard]] const std::vector<MusicTrack>& tracks() const noexcept { return m_tracks; }
   [[nodiscard]] const std::vector<MusicAlbum>& albums() const noexcept { return m_albums; }
@@ -92,9 +102,10 @@ public:
   // Conservative, filename-only test used when video output is unavailable.
   [[nodiscard]] static bool hasAudioExtension(const std::filesystem::path& path);
 
-  // Reads the tags of one file (headers only); false when it is not audio. `stop` interrupts a stuck read.
+  // Reads the tags of one file (headers only); false when it is not audio. `stop` interrupts a stuck read. `channels`
+  // gets their number for a song without an artist and an album, which may take the first frames.
   [[nodiscard]] static bool readTags(const std::filesystem::path& path, MusicTrack& out,
-                                     const std::stop_token* stop = nullptr);
+                                     const std::stop_token* stop = nullptr, int* channels = nullptr);
   // Sorts names as the user's language does, with numbers by value: "Vol. 2" before "Vol. 10".
   [[nodiscard]] static std::string orderKey(const std::string& name);
   // In the order of the artist, then the title.
@@ -112,12 +123,14 @@ private:
   [[nodiscard]] static std::vector<MusicPlaylist> readPlaylists(const std::filesystem::path& folder);
   [[nodiscard]] std::filesystem::path playlistFolder() const { return m_root / "Playlists"; }
   void reloadPlaylists();
-  void writeCache(const std::vector<MusicTrack>& tracks) const;
+  void writeCache(const std::vector<MusicTrack>& tracks, const std::vector<MusicTrack>& unshown) const;
   bool writeEntries(const std::filesystem::path& file, std::string text, const std::vector<std::filesystem::path>& songs);
 
   std::filesystem::path m_root;
   std::filesystem::path m_cacheFile;
+  std::shared_ptr<const FoundMedia> m_found = std::make_shared<const FoundMedia>();
   std::vector<MusicTrack> m_tracks;
+  std::vector<MusicTrack> m_unshown; // no songs, and songs on a drive that is not there: known when it comes back
   std::vector<MusicAlbum> m_albums;
   std::vector<std::size_t> m_songs;
   std::vector<MusicPlaylist> m_playlists;

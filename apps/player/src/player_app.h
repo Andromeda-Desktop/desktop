@@ -19,6 +19,9 @@
 #include "playing_bar.h"
 #include "queue_pane.h"
 #include "transport_progress.h"
+#if !defined(__APPLE__)
+#include "system/index_files.h"
+#endif
 #include "up_next_panel.h"
 #include "video_library.h"
 #include "watch_history.h"
@@ -138,6 +141,7 @@ private:
   std::optional<FolderWatch> m_musicWatch;
   // Films and clips (player_home.cpp).
   void startVideos();
+  void startLibrary(); // the first scans
   void scanVideos();
   [[nodiscard]] LibraryMedia media() const;
   void noteWatched(WatchHistory::Entry entry);
@@ -146,6 +150,11 @@ private:
   // Looks again at which videos to go on with are on disk, after the history, the disk or the time changed.
   void refreshWatching();
   std::unique_ptr<VideoLibrary> m_videos;
+#if !defined(__APPLE__)
+  std::optional<IndexFiles> m_songFiles;
+  std::optional<IndexFiles> m_videoFiles;
+  Timer m_firstScan;
+#endif
   std::optional<FolderWatch> m_videoWatch;
   std::unique_ptr<ThumbnailService> m_pictures;
   std::unique_ptr<StateStore> m_watchedStore;

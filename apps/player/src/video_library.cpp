@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <glib.h>
 #include <iterator>
 #include <map>
 #include <nlohmann/json.hpp>
@@ -30,23 +31,51 @@ namespace {
 
 VideoLibrary::VideoLibrary(fs::path root, fs::path cacheFile) : m_root(std::move(root)), m_cacheFile(std::move(cacheFile)) {}
 
-std::vector<VideoGroup> VideoLibrary::group(std::vector<VideoFile> videos, const fs::path& root) {
+VideoLibrary::Places VideoLibrary::places() const {
+  Places out{.root = m_root, .home = g_get_home_dir(), .named = {}};
+  // Downloads, Desktop, Documents and the like, by their names here.
+  for (int i = 0; i < G_USER_N_DIRECTORIES; ++i) {
+    if (const char* folder = g_get_user_special_dir(static_cast<GUserDirectory>(i)); folder != nullptr) {
+      out.named.emplace_back(folder);
+    }
+  }
+  std::ranges::copy_if(m_found->roots, std::back_inserter(out.named), [&](const fs::path& root) { return root != out.home; });
+  return out;
+}
+
+std::vector<VideoGroup> VideoLibrary::group(std::vector<VideoFile> videos, const Places& places) {
   std::map<fs::path, std::vector<VideoFile>> byFolder;
   for (VideoFile& video : videos) {
     fs::path folder = video.path.parent_path();
     byFolder[std::move(folder)].push_back(std::move(video));
   }
   const auto newest = [](const VideoGroup& group) { return std::ranges::max(group.videos, {}, &VideoFile::mtimeNs).mtimeNs; };
+  // "Dark / S01": a season's folder alone does not say of what.
+  const auto titleOf = [&](const fs::path& folder) {
+    const fs::path* start = nullptr;
+    const auto offer = [&](const fs::path& place) {
+      const bool holds = std::ranges::mismatch(place, folder).in1 == place.end();
+      if (!place.empty() && holds && (start == nullptr || place.native().size() > start->native().size())) {
+        start = &place;
+      }
+    };
+    offer(places.root);
+    offer(places.home);
+    std::ranges::for_each(places.named, offer);
+    if (start == nullptr || *start == folder) {
+      return folder.filename().string();
+    }
+    const fs::path inside = folder.lexically_relative(*start);
+    const fs::path above = inside.parent_path().filename();
+    return above.empty() ? inside.filename().string() : above.string() + " / " + inside.filename().string();
+  };
   VideoGroup loose;
   std::vector<VideoGroup> out;
   for (auto& [folder, files] : byFolder) {
-    if (folder == root || files.size() < 2) {
+    if (folder == places.root || folder == places.home || files.size() < 2) {
       std::ranges::move(files, std::back_inserter(loose.videos));
       continue;
     }
-    // "Dark / S01": a season's folder alone does not say of what.
-    const fs::path inside = folder.lexically_relative(root);
-    const fs::path above = inside.parent_path().filename();
     std::vector<std::pair<std::string, VideoFile>> named;
     named.reserve(files.size());
     for (VideoFile& file : files) {
@@ -55,7 +84,7 @@ std::vector<VideoGroup> VideoLibrary::group(std::vector<VideoFile> videos, const
     }
     std::ranges::sort(named, {}, [](const auto& one) -> const std::string& { return one.first; });
     VideoGroup& group = out.emplace_back();
-    group.title = above.empty() ? inside.filename().string() : above.string() + " / " + inside.filename().string();
+    group.title = titleOf(folder);
     for (auto& [key, file] : named) {
       group.videos.push_back(std::move(file));
     }
@@ -108,12 +137,13 @@ void VideoLibrary::scan(std::function<void()> done, std::function<void()> finish
   }
   BlockingPool::instance().run<Result>(
       m_alive,
-      [root = m_root, cacheFile = m_scanned ? fs::path() : m_cacheFile, alive = m_alive] {
+      [root = m_root, found = m_found, places = places(), cacheFile = m_scanned ? fs::path() : m_cacheFile, alive = m_alive] {
         Result out;
         if (!cacheFile.empty()) {
           out.lengths = std::make_unique<Lengths>(readCache(cacheFile));
         }
         std::vector<VideoFile> videos;
+        SeenFiles seen;
         std::vector<fs::path> pending{root};
         // Own walk: a folder that fails to read is skipped, not the rest.
         while (!pending.empty() && *alive) {
@@ -136,6 +166,7 @@ void VideoLibrary::scan(std::function<void()> done, std::function<void()> finish
             }
             struct stat st {};
             if (FolderQueue::hasVideoExtension(path) && ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode)) {
+              seen.add(path, st.st_size);
               videos.push_back({.path = path, .name = path.stem().string(), .mtimeNs = sys::mtimeNs(st)});
             }
           }
@@ -143,7 +174,13 @@ void VideoLibrary::scan(std::function<void()> done, std::function<void()> finish
             kLog.warn("skipped a folder: {}", ec.message());
           }
         }
-        out.groups = group(std::move(videos), root);
+        for (const FoundFile& file : found_media::outside(*found, root)) {
+          if (FolderQueue::hasVideoExtension(file.path) && !found_media::isSample(file.path) && !found_media::isOfPhoto(file.path)
+              && seen.add(file.path, file.size)) {
+            videos.push_back({.path = file.path, .name = file.path.stem().string(), .mtimeNs = file.mtimeNs});
+          }
+        }
+        out.groups = group(std::move(videos), places);
         return out;
       },
       [this, done = std::move(done), finished = std::move(finished)](Result result) {
