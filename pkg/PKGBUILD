@@ -294,7 +294,7 @@ _app_libs=(cairo pango fontconfig freetype2 glib2 harfbuzz libglvnd libjxl librs
 package_andromeda-preview-git() {
   pkgdesc='Andromeda Quick Look: previews, thumbnailers and the sandboxed media helper used by Files and Viewer'
   depends=("${_app_libs[@]}" glycin gstreamer gst-plugin-va gst-libav libpulse poppler-glib mpv
-    ffmpeg)
+    ffmpeg gsfonts)
   optdepends=('libreoffice-fresh: Quick Look for Office documents')
   # Quick Look serves org.gnome.NautilusPreviewer, the bus name sushi owns.
   conflicts=(sushi)
