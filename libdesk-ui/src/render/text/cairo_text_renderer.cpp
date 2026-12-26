@@ -15,6 +15,10 @@
 #include <climits>
 #include <cmath>
 #include <cstring>
+#include <cstdio>
+#include <cstdlib>
+#include <set>
+#include <tuple>
 #include <fontconfig/fontconfig.h>
 #include <format>
 #include <fstream>
@@ -34,6 +38,66 @@ namespace {
 PangoFontMap* g_preloadedFontMap = nullptr; // adopted by the next initialize()
 std::filesystem::path g_recordFontsFile;
 constexpr std::size_t kMaxRecordedFonts = 48;
+
+// Diagnostic only: never log a whole layout, its offsets, or the sequence of its text.
+void traceFontFamilies(PangoLayout* layout) {
+  static const bool enabled = std::getenv("ANDROMEDA_FONT_INVENTORY") != nullptr;
+  if (!enabled) return;
+  const PangoFontDescription* desc=pango_layout_get_font_description(layout);
+  if(desc==nullptr)desc=pango_context_get_font_description(pango_layout_get_context(layout));
+  const char* requested=desc?pango_font_description_get_family(desc):nullptr;
+  const auto safe=[](const char* family){
+    std::string result=family?family:"(unknown)";
+    for(char& ch:result)if(ch=='\n'||ch=='\r'||ch=='\t'||ch=='"')ch=' ';
+    return result;
+  };
+  const std::string base=safe(requested);
+  const char* text=pango_layout_get_text(layout);
+  const std::size_t length=std::strlen(text);
+  PangoAttrList* attrs=pango_layout_get_attributes(layout);
+  static thread_local std::set<std::tuple<std::string,std::string,unsigned,bool>> seen;
+  const auto record=[&](const std::string& actual,unsigned cp,bool styled) {
+    if(seen.size()>=1024)return;
+    if(seen.emplace(base,actual,cp,styled).second)
+      std::fprintf(stderr,"FONTMEM requested=\"%s\" actual=\"%s\" symbol=U+%04X explicit_family=%d\n",base.c_str(),actual.c_str(),cp,static_cast<int>(styled));
+  };
+  for(GSList* lines=pango_layout_get_lines_readonly(layout);lines!=nullptr;lines=lines->next){
+    for(GSList* runs=static_cast<PangoLayoutLine*>(lines->data)->runs;runs!=nullptr;runs=runs->next){
+      const auto* run=static_cast<const PangoGlyphItem*>(runs->data);
+      if(run==nullptr||run->item==nullptr||run->item->analysis.font==nullptr)continue;
+      PangoFontDescription* resolved=pango_font_describe(run->item->analysis.font);
+      const std::string actual=safe(resolved?pango_font_description_get_family(resolved):nullptr);
+      if(resolved)pango_font_description_free(resolved);
+      if(g_ascii_strcasecmp(base.c_str(),actual.c_str())==0)continue;
+      const int off=run->item->offset, len=run->item->length;
+      if(off<0||len<0||static_cast<std::size_t>(off)>length||static_cast<std::size_t>(len)>length-static_cast<std::size_t>(off))continue;
+      bool styled=false;
+      if(attrs!=nullptr){
+        PangoAttrIterator* iter=pango_attr_list_get_iterator(attrs);
+        do{
+          int start=0,end=0;pango_attr_iterator_range(iter,&start,&end);
+          if(off>=start&&off<end){
+            styled=pango_attr_iterator_get(iter,PANGO_ATTR_FAMILY)!=nullptr||pango_attr_iterator_get(iter,PANGO_ATTR_FONT_DESC)!=nullptr;
+            break;
+          }
+        }while(pango_attr_iterator_next(iter));
+        pango_attr_iterator_destroy(iter);
+      }
+      const char* end=text+off+len;
+      for(const char* p=text+off;p<end;){
+        const gunichar cp=g_utf8_get_char_validated(p,end-p);
+        if(cp==static_cast<gunichar>(-1)||cp==static_cast<gunichar>(-2))break;
+        const GUnicodeType type=g_unichar_type(cp);
+        const bool symbol=cp>=0x80&&(type==G_UNICODE_MATH_SYMBOL||type==G_UNICODE_OTHER_SYMBOL||
+            type==G_UNICODE_MODIFIER_SYMBOL||type==G_UNICODE_CURRENCY_SYMBOL||g_unichar_ispunct(cp));
+        // U+0000 indicates some non-symbol run exists; its text is deliberately not recorded.
+        record(actual,symbol?static_cast<unsigned>(cp):0U,styled);
+        p=g_utf8_next_char(p);
+      }
+    }
+  }
+}
+
 
 // Force grayscale AA only. The tinted fast path rasterizes to A8 coverage and
 // tints in the shader (u_tint), which cannot carry per-channel subpixel/LCD
@@ -1103,6 +1167,7 @@ PangoLayout* CairoTextRenderer::buildLayout(
     g_object_set_data(G_OBJECT(layout), kCutParagraphsKey, GINT_TO_POINTER(1));
   }
 
+  traceFontFamilies(layout);
   return layout;
 }
 
