@@ -51,6 +51,7 @@ unit_tests = [
   ['xwayland-outputs', ['unit/xwayland_outputs.cpp'], [andromeda_core_dep]],
   ['xwayland-xsettings', ['unit/xwayland_xsettings.cpp'], []],
   ['presentation', ['unit/presentation.cpp'], [andromeda_core_dep]],
+  ['text-buffer', ['unit/text_buffer.cpp'], [andromeda_core_dep]],
   ['animation', ['unit/animation.cpp'], [andromeda_core_dep]],
   ['grow-motion', ['unit/grow_motion.cpp'], [andromeda_core_dep]],
   ['surface-motion', ['unit/surface_motion.cpp'], [andromeda_core_dep]],

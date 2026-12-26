@@ -197,7 +197,10 @@ namespace andromeda {
 
     // An ellipsized line keeps the measuring width: shaping it to its own measured width can round into a second cut.
     PangoLayout* layout = makeLayout(cr, params.ellipsize ? maxWidth : textW);
-    cairo_move_to(cr, device(params.padding), device(params.padding));
+    // A right-to-left line sits at the far side of the layout's width, outside a buffer as wide as the text.
+    PangoRectangle placed;
+    pango_layout_get_pixel_extents(layout, nullptr, &placed);
+    cairo_move_to(cr, device(params.padding) - placed.x, device(params.padding));
     pango_cairo_show_layout(cr, layout);
 
     g_object_unref(layout);
