@@ -2216,6 +2216,24 @@ if build_tests
       ],
       depends: polkit_queue_exe,
     )
+    foreach name : [
+      'bluetooth_agent',
+    ]
+      _system_test_exe = executable(name + '_integration_test',
+        sources: files('tests/' + name + '_integration_test.cpp'),
+        include_directories: include_directories('.'),
+        dependencies: desk_system_dep,
+        override_options: ['b_ndebug=false'],
+      )
+      test(name + '_integration', dbus_run_session,
+        args: [
+          '--', 'sh', '-c',
+          'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+          'sh', _system_test_exe.full_path(),
+        ],
+        depends: _system_test_exe,
+      )
+    endforeach
     name_owner_watch_integration_exe = executable('name_owner_watch_integration_test',
       sources: files('tests/name_owner_watch_integration_test.cpp'),
       dependencies: noctalia_core_dep,

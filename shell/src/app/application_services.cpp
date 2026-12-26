@@ -2080,14 +2080,23 @@ void Application::initSystemBusServices() {
                       m_panelManager.refresh();
                     }
                   };
+                  if (request.kind == BluetoothPairingKind::None) {
+                    show();
+                    return;
+                  }
                   kLog.info(
                       "bluetooth pairing request: kind {} for {}", static_cast<int>(request.kind), request.devicePath
                   );
                   // A phone that reported this code over its Link session is confirmed without asking.
                   if (request.kind == BluetoothPairingKind::Confirm && m_linkService != nullptr) {
-                    m_linkService->confirmBluetoothPairing(request.passkey, [this, show](bool confirmed) {
-                      if (confirmed && bluetoothAgent() != nullptr) {
-                        bluetoothAgent()->acceptConfirm();
+                    const std::uint64_t id = request.id;
+                    m_linkService->confirmBluetoothPairing(request.passkey, [this, show, id](bool confirmed) {
+                      // The question may have ended, and another one come, while the phone was asked.
+                      if (bluetoothAgent() == nullptr || bluetoothAgent()->pendingRequest().id != id) {
+                        return;
+                      }
+                      if (confirmed) {
+                        bluetoothAgent()->acceptConfirm(id);
                       } else {
                         show();
                       }

@@ -19,6 +19,7 @@ enum class BluetoothPairingKind : std::uint8_t {
 };
 
 struct BluetoothPairingRequest {
+  std::uint64_t id = 0; // one per question; an answer names the question it is for
   BluetoothPairingKind kind = BluetoothPairingKind::None;
   std::string devicePath;
   std::string deviceAlias; // filled in by the service/UI if known; agent leaves empty
@@ -29,7 +30,8 @@ struct BluetoothPairingRequest {
 };
 
 // Registers an org.bluez.Agent1 on the system bus and forwards pairing
-// interactions to the UI through a single-slot callback.
+// interactions to the UI through a single-slot callback. The callback gets an
+// empty request once a request has ended.
 //
 // Only one request is in flight at a time. Additional requests while another
 // is pending are rejected with org.bluez.Error.Rejected so BlueZ falls back
@@ -46,12 +48,12 @@ public:
 
   void setRequestCallback(RequestCallback callback);
 
-  // Reply paths — safe no-ops if nothing is pending.
-  void acceptConfirm(); // Confirm / Authorize / AuthorizeService / DisplayPinCode / DisplayPasskey
-  void rejectConfirm();
-  void submitPin(const std::string& pin);    // PinCode kind
-  void submitPasskey(std::uint32_t passkey); // Passkey kind
-  void cancelPending();
+  // Reply paths — safe no-ops unless request `id` is the pending one, so a
+  // late answer never reaches the next request.
+  void acceptConfirm(std::uint64_t id); // Confirm / Authorize / AuthorizeService / DisplayPinCode / DisplayPasskey
+  void submitPin(std::uint64_t id, const std::string& pin);    // PinCode kind
+  void submitPasskey(std::uint64_t id, std::uint32_t passkey); // Passkey kind
+  void cancel(std::uint64_t id);
 
   [[nodiscard]] bool hasPendingRequest() const noexcept;
   [[nodiscard]] BluetoothPairingRequest pendingRequest() const;
