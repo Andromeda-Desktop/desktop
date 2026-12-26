@@ -244,6 +244,13 @@ void FilesApp::startup() {
   if (bus() != nullptr) {
     m_fileOps = std::make_unique<FileOpsClient>(*bus());
     m_fileOps->setJobChangedCallback([this](const FileOpsClient::Job& job) { onJobChanged(job); });
+    m_fileOps->setJobRemovedCallback([this](const std::string& job) {
+      m_history.dropped(job);
+      m_movesApplied.erase(job);
+      for (auto& [appWindow, window] : m_windows) {
+        window->onJobRemoved(job);
+      }
+    });
     m_notifier = std::make_unique<AppNotifier>(*this);
   } else {
     kLog.warn("no session bus: file operations are off");

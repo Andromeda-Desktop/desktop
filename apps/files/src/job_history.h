@@ -45,31 +45,45 @@ public:
   // The daemon runs it as `job`; a Retry can come after refused().
   void accepted(const Taken& taken, const std::string& job) {
     std::erase(jobs(taken.step), taken.job);
-    m_running[job] = taken.step;
+    m_running[job] = taken;
   }
-  // A job is done, once each: an undo feeds Redo; a redo or any new job feeds Undo, and a new job ends the redo history.
-  // True: Undo takes it back.
+  // A job ended, once each: an undo feeds Redo; a redo or any new job feeds Undo, and a new job ends the redo history.
+  // One that failed or was cancelled can have changed files too: it is undoable as far as it got, and what an undo did
+  // not finish waits in the job it came from. True: Undo takes it back.
   bool ended(const FileOpsClient::Job& job) {
-    std::optional<Step> step;
-    if (const auto node = m_running.extract(job.path)) {
-      step = node.mapped();
+    std::optional<Taken> source;
+    if (auto node = m_running.extract(job.path)) {
+      source = std::move(node.mapped());
     }
-    if (job.state != "done" || !job.undoable) {
+    if (source.has_value() && job.state != "done" && !source->job.empty()) {
+      jobs(source->step).push_back(source->job);
+    }
+    if (!job.undoable) {
       return false;
     }
-    if (step == Step::Undo) {
+    if (source.has_value() && source->step == Step::Undo) {
       m_redo.push_back(job.path);
       return false;
     }
     m_undo.push_back(job.path);
-    if (!step.has_value()) {
+    if (!source.has_value()) {
       m_redo.clear();
     }
     return true;
+  }
+  // The daemon no longer has the job (it ends when idle), so nothing can reverse it.
+  void dropped(const std::string& job) {
+    std::erase(m_undo, job);
+    std::erase(m_redo, job);
+    for (auto& [running, source] : m_running) {
+      if (source.job == job) {
+        source.job.clear();
+      }
+    }
   }
 
 private:
   std::vector<std::string> m_undo;
   std::vector<std::string> m_redo;
-  std::map<std::string, Step> m_running; // undo jobs of the daemon, and which list they came from
+  std::map<std::string, Taken> m_running; // undo jobs of the daemon, and the job each one reverses
 };
