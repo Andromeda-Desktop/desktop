@@ -102,8 +102,9 @@ namespace photo_parts {
   [[nodiscard]] Mask turned(const Mask& mask, int turns, bool mirror);
 
   // What the finder's model says about each cell of its grid, above 0 = in the thing, as a mask. The photo fills the
-  // grid from its top left corner, its longer side the whole of it. Specks and pinholes are left out.
-  [[nodiscard]] Mask fromScores(std::span<const std::int8_t> scores, int side, photo_edit::Size mask);
+  // grid from its top left corner, its longer side the whole of it. Where the model hardly knows, the colours of `photo`
+  // (guidePicture()) decide; specks and pinholes are left out.
+  [[nodiscard]] Mask fromScores(std::span<const std::int8_t> scores, int side, const photo_edit::Picture& photo);
 
   // What one touch of the brush takes: from its middle outwards, up to an edge in the photo. x, y and radius in mask pixels.
   void dab(Mask& mask, const photo_edit::Picture& guide, float x, float y, float radius);

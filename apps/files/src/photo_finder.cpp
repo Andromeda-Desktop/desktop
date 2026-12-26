@@ -171,7 +171,6 @@ void PhotoFinder::serve(const std::shared_ptr<Line>& line, const std::shared_ptr
     return;
   }
   tell(self, [](PhotoFinder& finder) { finder.set(State::Ready); });
-  const photo_edit::Size size{.width = picture.width, .height = picture.height};
   std::vector<std::int8_t> scores(static_cast<std::size_t>(kGrid) * static_cast<std::size_t>(kGrid));
   while (true) {
     std::optional<Question> question;
@@ -190,7 +189,7 @@ void PhotoFinder::serve(const std::shared_ptr<Line>& line, const std::shared_ptr
     }
     photo_parts::MaskPtr found;
     if (ok == 1) {
-      auto mask = std::make_shared<photo_edit::Mask>(photo->found(photo_parts::fromScores(scores, kGrid, size)));
+      auto mask = std::make_shared<photo_edit::Mask>(photo->found(photo_parts::fromScores(scores, kGrid, picture)));
       if (!photo_parts::empty(*mask)) {
         found = std::move(mask);
       }

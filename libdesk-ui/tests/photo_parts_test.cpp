@@ -155,13 +155,41 @@ namespace {
     }
     scores[(130 * kSide) + 200] = 40; // a speck
     scores[(50 * kSide) + 100] = -40; // a pinhole
-    const Mask m = photo_parts::fromScores(scores, kSide, {.width = 1024, .height = 600});
+    // One grey: the colours say nothing.
+    const auto grey = [](int width, int height) {
+      return Picture{.rgba = std::vector<std::uint8_t>(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4, 128), .width = width, .height = height};
+    };
+    Picture photo = grey(1024, 600);
+    const Mask m = photo_parts::fromScores(scores, kSide, photo);
     const auto cover = [&](int x, int y) { return m.cover[(static_cast<std::size_t>(y) * 1024) + static_cast<std::size_t>(x)]; };
     check(cover(400, 240) == 255 && cover(402, 202) == 255 && cover(100, 100) == 0 && cover(802, 522) == 0, "specks and pinholes are left out");
     const auto b = photo_parts::boundsOf(m);
     check(std::abs(b.left - (60.0F / 256.0F)) < 0.004F && std::abs(b.bottom - (400.0F / 600.0F)) < 0.006F, "the grid lies on the photo from its top left");
-    check(photo_parts::empty(photo_parts::fromScores({}, kSide, {.width = 10, .height = 10})), "no answer is no mask");
-    check(photo_parts::fromScores(scores, kSide, {.width = 1, .height = 1024}).cover.size() == 1024, "a very narrow photo");
+    // Beside the thing the model wavers over a whole surface: just under the edge, with a few cells just over it.
+    for (int y = 20; y < 100; ++y) {
+      for (int x = 180; x < 240; ++x) {
+        scores[static_cast<std::size_t>((y * kSide) + x)] = y >= 50 && y < 55 && x >= 200 && x < 205 ? 12 : -4;
+      }
+    }
+    const Mask still = photo_parts::fromScores(scores, kSide, photo);
+    check(photo_parts::share(still) == photo_parts::share(m) && still.cover[(static_cast<std::size_t>(210) * 1024) + 810] == 0,
+          "what the model wavers over is not half taken");
+    // It wavers just over the edge instead, and the surface has a colour of its own, as what is not the thing has.
+    for (int y = 20; y < 100; ++y) {
+      for (int x = 160; x < 240; ++x) {
+        scores[static_cast<std::size_t>((y * kSide) + x)] = 6;
+      }
+    }
+    for (int y = 0; y < 600; ++y) {
+      for (int x = 0; x < 1024; ++x) {
+        const bool thing = x >= 240 && x < 640 && y >= 80 && y < 400;
+        photo.rgba[((static_cast<std::size_t>(y) * 1024) + static_cast<std::size_t>(x)) * 4] = thing ? 230 : 40;
+      }
+    }
+    const Mask told = photo_parts::fromScores(scores, kSide, photo);
+    check(std::abs(photo_parts::share(told) - photo_parts::share(m)) < 0.01, "where the model hardly knows, the colours decide");
+    check(photo_parts::empty(photo_parts::fromScores({}, kSide, grey(10, 10))), "no answer is no mask");
+    check(photo_parts::fromScores(scores, kSide, grey(1, 1024)).cover.size() == 1024, "a very narrow photo");
   }
 
   void theBrushStopsAtAnEdge() {

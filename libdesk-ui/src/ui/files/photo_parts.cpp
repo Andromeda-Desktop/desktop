@@ -23,6 +23,12 @@ namespace photo_parts {
     constexpr float kEven = 5.0F;       // times less varied than the other
     constexpr float kSmooth = 0.0013F; // and no more than this
     constexpr int kTile = 16;
+    constexpr float kSpeck = 12.0F; // cells of the model's grid
+    constexpr float kDoubt = 3.0F;   // a score below this one says little
+    constexpr float kColours = 1.0F; // what the colours count beside a score of nothing
+    constexpr float kAlike = 0.02F;  // the square of how far apart two colours of one kind are at most
+    constexpr float kUnlike = 0.02F; // of the sure cells: as few as these alike say nothing
+    constexpr float kSmall = 48.0F; // and of a thing that it has to be twice as sure of
 
     std::size_t at(int width, int x, int y) { return (static_cast<std::size_t>(y) * static_cast<std::size_t>(width)) + static_cast<std::size_t>(x); }
     std::uint8_t byte(float v) { return static_cast<std::uint8_t>(std::clamp((v * 255.0F) + 0.5F, 0.0F, 255.0F)); }
@@ -81,7 +87,7 @@ namespace photo_parts {
     }
 
     // Turns over the groups of joined cells of one kind that are small, or that the model is hardly sure of. The largest stays.
-    void dropSpecks(std::vector<float>& grid, int width, int height, bool inside, std::size_t least, float sure) {
+    void dropSpecks(std::vector<float>& grid, int width, int height, bool inside, float sure) {
       std::vector<char> seen(grid.size());
       std::vector<std::size_t> group;
       std::vector<std::vector<std::size_t>> doubtful;
@@ -111,7 +117,8 @@ namespace photo_parts {
         for (const std::size_t cell : group) {
           sum += std::abs(grid[cell]);
         }
-        if (group.size() < least || sum < sure * static_cast<float>(group.size())) {
+        const float cells = static_cast<float>(group.size());
+        if (cells < kSpeck || sum < cells * (cells < kSmall ? 2.0F * sure : sure)) {
           doubtful.push_back(group);
         }
       }
@@ -119,6 +126,69 @@ namespace photo_parts {
         for (const std::size_t cell : cells) {
           if (cells.size() < largest) {
             grid[cell] = inside ? -2.0F : 2.0F;
+          }
+        }
+      }
+    }
+
+    // Where the model hardly leans either way, the colours do: whether a cell looks more like the cells that it is sure
+    // belong to the thing, or like those that it is sure do not.
+    void askColours(std::vector<float>& grid, const std::vector<std::array<float, 3>>& colours, int width, int height) {
+      std::array<std::vector<std::array<float, 3>>, 2> kinds; // outside, inside
+      for (std::size_t i = 0; i < grid.size(); ++i) {
+        if (std::abs(grid[i]) > kDoubt) {
+          kinds[grid[i] > 0.0F ? 1 : 0].push_back(colours[i]);
+        }
+      }
+      for (auto& kind : kinds) {
+        if (kind.size() < 8) {
+          return;
+        }
+        constexpr std::size_t kMost = 256;
+        for (std::size_t i = 0; i < std::min(kMost, kind.size()); ++i) {
+          kind[i] = kind[i * kind.size() / std::min(kMost, kind.size())];
+        }
+        kind.resize(std::min(kMost, kind.size()));
+      }
+      std::vector<std::array<float, 1>> leans(grid.size());
+      for (std::size_t i = 0; i < grid.size(); ++i) {
+        if (std::abs(grid[i]) > kDoubt) {
+          continue;
+        }
+        const auto density = [&](const std::vector<std::array<float, 3>>& kind) {
+          float sum = 0.0F;
+          for (const auto& k : kind) {
+            const float r = k[0] - colours[i][0];
+            const float g = k[1] - colours[i][1];
+            const float b = k[2] - colours[i][2];
+            sum += std::max(0.0F, 1.0F - (((r * r) + (g * g) + (b * b)) / kAlike));
+          }
+          return (sum / static_cast<float>(kind.size())) + kUnlike;
+        };
+        leans[i][0] = std::log(density(kinds[1]) / density(kinds[0]));
+      }
+      leans = mean(leans, width, height, 1); // what is sure around it does not lean
+      for (std::size_t i = 0; i < grid.size(); ++i) {
+        // The surer the model is, the less they count.
+        grid[i] += leans[i][0] * std::max(0.0F, 1.0F - (std::abs(grid[i]) / kDoubt)) * kColours;
+      }
+    }
+
+    // Where the model wavers all over a surface, a cell among cells of its own kind is of that kind and not half of it.
+    void settle(std::vector<float>& grid, int width, int height) {
+      const std::vector<float> said = grid;
+      for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+          const bool in = said[at(width, x, y)] > 0.0F;
+          bool alone = false;
+          for (int ny = std::max(0, y - 1); ny <= std::min(height - 1, y + 1); ++ny) {
+            for (int nx = std::max(0, x - 1); nx <= std::min(width - 1, x + 1); ++nx) {
+              alone = alone || (said[at(width, nx, ny)] > 0.0F) != in;
+            }
+          }
+          float& cell = grid[at(width, x, y)];
+          if (!alone) {
+            cell = in ? std::max(cell, 2.0F) : std::min(cell, -2.0F);
           }
         }
       }
@@ -418,7 +488,8 @@ namespace photo_parts {
     return out;
   }
 
-  Mask fromScores(std::span<const std::int8_t> scores, int side, Size size) {
+  Mask fromScores(std::span<const std::int8_t> scores, int side, const Picture& photo) {
+    const Size size{.width = photo.width, .height = photo.height};
     Mask out{.width = size.width, .height = size.height, .cover = {}};
     out.cover.resize(static_cast<std::size_t>(std::max(0, size.width)) * static_cast<std::size_t>(std::max(0, size.height)));
     if (side <= 0 || scores.size() != static_cast<std::size_t>(side) * static_cast<std::size_t>(side) || out.cover.empty()) {
@@ -429,13 +500,19 @@ namespace photo_parts {
     const int width = part(size.width);
     const int height = part(size.height);
     std::vector<float> grid(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
+    std::vector<std::array<float, 3>> colours(grid.size());
     for (int y = 0; y < height; ++y) {
       for (int x = 0; x < width; ++x) {
+        const auto middle = [cells](int v, int last) { return std::min(last - 1, static_cast<int>((static_cast<float>(v) + 0.5F) / cells)); };
+        const std::uint8_t* p = photo.rgba.data() + (at(size.width, middle(x, size.width), middle(y, size.height)) * 4);
+        colours[at(width, x, y)] = {static_cast<float>(p[0]) / 255.0F, static_cast<float>(p[1]) / 255.0F, static_cast<float>(p[2]) / 255.0F};
         grid[at(width, x, y)] = static_cast<float>(scores[at(side, x, y)]) / 8.0F;
       }
     }
-    dropSpecks(grid, width, height, true, 12, 1.2F);
-    dropSpecks(grid, width, height, false, 12, 0.5F);
+    askColours(grid, colours, width, height);
+    dropSpecks(grid, width, height, true, 1.2F);
+    dropSpecks(grid, width, height, false, 0.5F);
+    settle(grid, width, height);
     for (int y = 0; y < size.height; ++y) {
       const float gy = std::clamp(((static_cast<float>(y) + 0.5F) * cells) - 0.5F, 0.0F, static_cast<float>(height - 1));
       const int y0 = static_cast<int>(gy);

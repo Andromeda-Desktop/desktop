@@ -4,7 +4,7 @@
 //! answers each press (`next_press`) with a byte 1 and the grid of scores, or a byte 0 for no thing there.
 
 use andromeda_models::State;
-use andromeda_photo_parts::{ANSWERS, GRID, INPUT, Photo, meant, next_press, scores};
+use andromeda_photo_parts::{ANSWERS, GRID, INPUT, Photo, STEADY, meant, next_press, scores, steadiness, surest};
 use anyhow::{Context, Result, bail, ensure};
 use rten::{Model, RunOptions, ThreadPool, Value};
 use rten_tensor::prelude::*;
@@ -99,12 +99,15 @@ fn serve() -> Result<()> {
     let mut presses = std::io::stdin().lock();
     out.write_all(&[1])?;
     out.flush()?;
-    while let Some((u, v)) = next_press(&mut presses)? {
-        // The model wants a second, empty point beside a single press.
-        let [x, y] = photo.point(u, v);
-        let press = NdTensor::from_data([1, 2, 2], vec![x, y, 0.0, 0.0]);
-        let kinds = NdTensor::from_data([1, 2], vec![1.0_f32, -1.0]);
-        let given = vec![(features, seen.view().into()), (points, press.view().into()), (labels, kinds.view().into())];
+    let ask = |places: &[(f32, f32)]| -> Result<(Vec<f32>, Vec<f32>)> {
+        // The model wants one more, empty point after the presses.
+        let mut at: Vec<f32> = places.iter().flat_map(|&(u, v)| photo.point(u, v)).collect();
+        at.extend([0.0, 0.0]);
+        let mut kinds = vec![1.0_f32; places.len()];
+        kinds.push(-1.0);
+        let at = NdTensor::from_data([1, kinds.len(), 2], at);
+        let kinds = NdTensor::from_data([1, kinds.len()], kinds);
+        let given = vec![(features, seen.view().into()), (points, at.view().into()), (labels, kinds.view().into())];
         let mut said = find.run(given, &answers, options())?.into_iter();
         let mut next = || -> Result<Vec<f32>> {
             let value: Value = said.next().context("no answer")?;
@@ -112,7 +115,23 @@ fn serve() -> Result<()> {
         };
         let (masks, sure) = (next()?, next()?);
         ensure!(masks.len() == ANSWERS * GRID * GRID && sure.len() == ANSWERS, "the model answered in another shape");
-        match meant(&masks, &sure, &photo) {
+        Ok((masks, sure))
+    };
+    while let Some(press) = next_press(&mut presses)? {
+        let (mut masks, sure) = ask(&[press])?;
+        let mut answer = meant(&masks, &sure, &photo);
+        if let Some(first) = answer {
+            let steady = steadiness(&masks, first, &photo);
+            if steady < STEADY {
+                let (again, surer) = ask(&[press, surest(&masks, first, &photo)])?;
+                let better = meant(&again, &surer, &photo)
+                    .filter(|&i| surer[i] > sure[first] && steadiness(&again, i, &photo) > steady);
+                if better.is_some() {
+                    (masks, answer) = (again, better);
+                }
+            }
+        }
+        match answer {
             Some(answer) => {
                 out.write_all(&[1])?;
                 out.write_all(&scores(&masks, answer))?;

@@ -1,22 +1,6 @@
 # The model andromeda-photo-parts finds a thing in a photo with, installed as /usr/share/andromeda/photo-parts/models.toml.
-# The package's signature covers this list, and every download must match its size and sha256. It is MobileSAM's own
-# weights (https://github.com/ChaoningZhang/MobileSAM), exported to ONNX in two halves: the first looks at the photo once,
-# the second answers each press. tools/photo-parts-model.py makes both files.
+# The package's signature covers this list, and every download must match its size and sha256. The list is empty until there
+# is a model whose makers could give it away with everything it learned from: Photos then offers no download, and a part of
+# a photo is brushed.
 
-[[model]]
-name = "things"
-title = "Things in photos"
-licence = "Apache-2.0"
-author = "Chaoning Zhang and others (MobileSAM), Meta (Segment Anything)"
-
-[[model.file]]
-file = "look.onnx"
-size = 27976330
-sha256 = "47538f47206e8126a29973aaabc35dfddefdfb2dbadbbfd6bd0fc327cf183113"
-url = "https://github.com/Andromeda-Desktop/desktop/releases/download/photo-models-v1/things-look.onnx"
-
-[[model.file]]
-file = "find.onnx"
-size = 20626554
-sha256 = "6591433c2ac0b5e5e5842261f8739976bfd40dfb87434178d838bd49651674d1"
-url = "https://github.com/Andromeda-Desktop/desktop/releases/download/photo-models-v1/things-find.onnx"
+model = []

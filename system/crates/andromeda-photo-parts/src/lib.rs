@@ -126,6 +126,43 @@ pub fn meant(masks: &[f32], sure: &[f32], photo: &Photo) -> Option<usize> {
         .map(|(_, i)| i)
 }
 
+/// How little an answer changes when its edge is drawn a little further in or out, 0 to 1. A press close to something else
+/// often gets an answer that wavers.
+pub fn steadiness(masks: &[f32], answer: usize, photo: &Photo) -> f32 {
+    let (across, down) = photo.cells();
+    let mask = &masks[answer * GRID * GRID..][..GRID * GRID];
+    let over = |least: f32| {
+        mask.chunks(GRID).take(down).map(|row| row[..across].iter().filter(|&&v| v > least).count()).sum::<usize>()
+    };
+    over(1.0) as f32 / over(-1.0).max(1) as f32
+}
+
+/// From this steadiness on an answer stands; below it the model is asked again, with a second point.
+pub const STEADY: f32 = 0.9;
+
+/// The point of the photo, 0 to 1 each way, that an answer is surest of together with what lies around it.
+pub fn surest(masks: &[f32], answer: usize, photo: &Photo) -> (f32, f32) {
+    const AROUND: usize = 2;
+    let (across, down) = photo.cells();
+    let mask = &masks[answer * GRID * GRID..][..GRID * GRID];
+    let sum = |x: usize, y: usize| {
+        let (left, right) = (x.saturating_sub(AROUND), (x + AROUND).min(across - 1));
+        let (top, bottom) = (y.saturating_sub(AROUND), (y + AROUND).min(down - 1));
+        let cells = ((right - left + 1) * (bottom - top + 1)) as f32;
+        (top..=bottom).map(|row| mask[row * GRID + left..=row * GRID + right].iter().sum::<f32>()).sum::<f32>() / cells
+    };
+    let (mut best, mut at) = (f32::NEG_INFINITY, (0, 0));
+    for y in 0..down {
+        for x in 0..across {
+            let here = sum(x, y);
+            if here > best {
+                (best, at) = (here, (x, y));
+            }
+        }
+    }
+    ((at.0 as f32 + 0.5) / across as f32, (at.1 as f32 + 0.5) / down as f32)
+}
+
 /// The scores of one answer as bytes, above 0 = in the thing.
 pub fn scores(masks: &[f32], answer: usize) -> Vec<u8> {
     masks[answer * GRID * GRID..][..GRID * GRID]
@@ -185,6 +222,30 @@ mod tests {
         assert_eq!(next_press(&mut input).unwrap(), Some((0.25, 0.75)));
         assert_eq!(next_press(&mut input).unwrap(), None);
         assert!(next_press(&mut [f32::NAN.to_le_bytes(), f32::NAN.to_le_bytes()].concat().as_slice()).is_err());
+    }
+
+    #[test]
+    fn an_answer_that_wavers_is_told_from_a_steady_one() {
+        let photo = photo(1024, 512);
+        let mut masks = vec![-4.0; ANSWERS * GRID * GRID];
+        for (row, cells) in masks[GRID * GRID..][..GRID * GRID].chunks_mut(GRID).enumerate() {
+            cells.fill(if row < 20 {
+                4.0
+            } else if row < 40 {
+                0.5
+            } else {
+                -4.0
+            });
+        }
+        masks[2 * GRID * GRID..][..20 * GRID].fill(4.0);
+        // What lies below the photo in the square is no part of it.
+        masks[2 * GRID * GRID + 200 * GRID..][..GRID].fill(0.0);
+        assert!((steadiness(&masks, 1, &photo) - 0.5).abs() < 1e-6);
+        assert!((steadiness(&masks, 2, &photo) - 1.0).abs() < 1e-6);
+        assert!(steadiness(&masks, 3, &photo).abs() < f32::EPSILON);
+        masks[2 * GRID * GRID + 10 * GRID + 100..][..3].fill(20.0);
+        let (u, v) = surest(&masks, 2, &photo);
+        assert!((u - 101.5 / 256.0).abs() < 0.01 && (v - 10.5 / 128.0).abs() < 0.03, "{u} {v}");
     }
 
     #[test]
