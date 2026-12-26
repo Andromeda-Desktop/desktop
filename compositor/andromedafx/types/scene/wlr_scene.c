@@ -693,6 +693,14 @@ void wlr_scene_node_destroy(struct wlr_scene_node* node) {
       }
     }
 
+    // The late latch reads the last frame's scanout buffer at the next frame's start, before a build replaces it.
+    struct wlr_scene_output* scanout_output;
+    wl_list_for_each(scanout_output, &scene->outputs, link) {
+      if (scanout_output->direct_scanout_buffer == scene_buffer) {
+        scanout_output->direct_scanout_buffer = NULL;
+      }
+    }
+
     scene_buffer_set_buffer(scene_buffer, NULL);
     scene_buffer_set_texture(scene_buffer, NULL);
     pixman_region32_fini(&scene_buffer->opaque_region);

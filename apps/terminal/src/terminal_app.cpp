@@ -408,7 +408,9 @@ namespace term {
       const holder::Workspaces& table = m_workspaces.awaitTable();
       for (const std::uint64_t id : orphans) {
         const auto it = std::ranges::find(table.sessions, id, &holder::SessionInfo::id);
-        groups[it != table.sessions.end() ? it->workspace : 0].emplace_back(Reattach{id});
+        groups[it != table.sessions.end() ? it->workspace : 0].emplace_back(
+            Reattach{it != table.sessions.end() ? *it : holder::SessionInfo{.id = id}}
+        );
       }
     }
     const nlohmann::json names = state().get("/terminal/window_names", nlohmann::json::object());

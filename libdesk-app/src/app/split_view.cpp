@@ -60,11 +60,11 @@ void SplitView::reset() {
   m_cards.clear();
   m_single = nullptr;
   m_dividers.clear();
-  cancelPaneDrag();
-  m_drag = std::monostate{};
   m_dropPreview = nullptr;
   m_dropReasonChip = nullptr;
   m_dropReason = nullptr;
+  cancelPaneDrag(); // after the preview: the app's Cancel hides it, and it left with the slot
+  m_drag = std::monostate{};
   m_ringPane = 0;
 }
 

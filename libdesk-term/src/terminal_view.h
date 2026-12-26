@@ -139,6 +139,9 @@ namespace term {
     bool start(std::vector<std::string> argv, std::string cwd, const std::vector<std::string>& extraEnv = {});
     // Takes over a session whose terminal process died; false when the holder no longer has it.
     bool reattach(std::uint64_t heldId);
+    // After reattach, once the host knows the session: the folder and the running command as the holder has them. The
+    // replayed output has their marks only when the stored snapshot does not cover them; marks it has come later and win.
+    void restoreContext(const holder::SessionInfo& held);
 
     // uiScale: logical px per design px; deviceScale: buffer px per logical px. The GL context is current.
     std::unique_ptr<Node> build(Renderer& renderer, float uiScale, float deviceScale, float width, float height) override;
@@ -273,6 +276,7 @@ namespace term {
     void armQuiet(std::chrono::milliseconds delay);
     void onBell();
     void updateCwd();
+    void setCwd(const std::string& path);
     void setRemote(std::optional<Remote> remote);
     [[nodiscard]] GhosttyPointCoordinate cellAt(float localX, float localY) const;
     void pointerButton(std::uint32_t button, float localX, float localY, bool pressed, std::uint32_t time);
