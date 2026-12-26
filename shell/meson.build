@@ -2513,6 +2513,19 @@ if build_tests
     )
   endif
 
+  link_service_state_integration_exe = executable('link_service_state_integration_test',
+    sources: files('tests/link_service_state_integration_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  if dbus_run_session.found()
+    test('link_service_state_integration',
+      dbus_run_session,
+      args: ['--', link_service_state_integration_exe.full_path()],
+      depends: link_service_state_integration_exe,
+    )
+  endif
+
   screensaver_uninhibit_integration_exe = executable('screensaver_uninhibit_integration_test',
     sources: files('tests/screensaver_uninhibit_integration_test.cpp'),
     dependencies: noctalia_core_dep,
