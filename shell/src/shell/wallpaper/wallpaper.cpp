@@ -31,6 +31,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
@@ -38,6 +39,8 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+
+#include <sys/stat.h>
 #include <vector>
 
 using Random::randomFloat;
@@ -95,6 +98,9 @@ namespace {
 
   // The wallpaper this output ends on when nothing else is picked.
   [[nodiscard]] const std::string& headingPath(const WallpaperInstance& instance) {
+    if (!instance.resumePath.empty()) {
+      return instance.resumePath;
+    }
     if (!instance.loadingPath.empty()) {
       return instance.loadingPath;
     }
@@ -338,10 +344,10 @@ const WallpaperInstance* Wallpaper::currentInstance() const {
   const WallpaperInstance* firstAvailable = nullptr;
   for (const auto& inst : m_instances) {
     const TextureHandle texture = inst->currentImage.texture();
-    if (!texture.valid() || inst->currentPath.empty()) {
+    if ((!texture.valid() && !inst->sourceReleased) || inst->currentPath.empty()) {
       continue;
     }
-    if (texture.sourceWidth > texture.sourceHeight) {
+    if (inst->sourceReleased ? inst->releasedLandscape : texture.sourceWidth > texture.sourceHeight) {
       return inst.get();
     }
     if (firstAvailable == nullptr) {
@@ -1367,6 +1373,7 @@ void Wallpaper::createInstance(const WaylandOutput& output) {
   instance->surface->setAnimationManager(&instance->animations);
 
   instance->surface->setUpdateCallback([this, inst] { updateRendererState(*inst); });
+  instance->surface->renderTarget().setIdleCallback([inst] { releaseIdleSource(*inst); });
 
   // Until the first image is decoded the surface would show an empty, black frame; at login that frame ends the
   // compositor's held greeter frame. The compositor drops its held frame after 3 s anyway.
@@ -1388,6 +1395,58 @@ void Wallpaper::releaseInstanceTextures(WallpaperInstance& inst) {
   inst.nextImage.reset();
   cancelLoading(inst);
   releaseFrozenFrame(inst);
+  inst.sourceReleased = false;
+  inst.shownFile.reset();
+  if (std::exchange(inst.sourceReturning, false) && inst.surface != nullptr) {
+    inst.surface->holdRender(false);
+  }
+}
+
+void Wallpaper::releaseIdleSource(WallpaperInstance& instance) {
+  const TextureHandle texture = instance.currentImage.texture();
+  if (instance.transitioning
+      || instance.frozenFrame != nullptr
+      || !instance.loadingImage.empty()
+      || !instance.nextImage.empty()
+      || instance.currentSourceKind != WallpaperSourceKind::Image
+      || !texture.valid()) {
+    return;
+  }
+  if (instance.shownFile == nullptr) {
+    instance.shownFile.reset(std::fopen(instance.currentPath.c_str(), "rbe"));
+  }
+  if (instance.shownFile == nullptr) {
+    // Nothing to load it from again.
+    return;
+  }
+  instance.releasedLandscape = texture.sourceWidth > texture.sourceHeight;
+  instance.sourceReleased = true;
+  instance.currentImage.reset();
+}
+
+void Wallpaper::returnSource(WallpaperInstance& instance) {
+  if (!std::exchange(instance.sourceReleased, false)) {
+    return;
+  }
+  std::string source = instance.currentPath;
+  struct stat held {};
+  struct stat named {};
+  const int heldFd = instance.shownFile != nullptr ? ::fileno(instance.shownFile.get()) : -1;
+  if (heldFd >= 0
+      && ::fstat(heldFd, &held) == 0
+      && (::stat(source.c_str(), &named) != 0 || named.st_dev != held.st_dev || named.st_ino != held.st_ino)) {
+    // The path was deleted or now names another file: what is on screen comes from the file held open.
+    source = "/proc/self/fd/" + std::to_string(heldFd);
+  }
+  instance.currentImage = leaseImage(instance, source);
+  if (instance.currentImage.empty() || instance.currentImage.failed()) {
+    kLog.warn("failed to load {} again", instance.currentPath);
+    return;
+  }
+  if (!instance.currentImage.texture().valid()) {
+    instance.sourceReturning = true;
+    instance.surface->holdRender(true);
+  }
 }
 
 void Wallpaper::releaseFirstFrame(WallpaperInstance& instance) {
@@ -1398,6 +1457,18 @@ void Wallpaper::releaseFirstFrame(WallpaperInstance& instance) {
 void Wallpaper::cancelLoading(WallpaperInstance& instance) {
   instance.loadingImage.reset();
   instance.loadingPath.clear();
+  instance.resumePath.clear();
+}
+
+SharedTextureCache::Lease Wallpaper::leaseImage(WallpaperInstance& instance, const std::string& path) {
+  if (m_textureCache == nullptr) {
+    return {};
+  }
+  return m_textureCache->acquire(
+      SharedTextureRequest{.path = path, .coverage = textureCoverage(instance)},
+      m_renderContext != nullptr ? &m_renderContext->backend() : nullptr,
+      [this, inst = &instance] { onImageChanged(*inst); }
+  );
 }
 
 TextureCoverage Wallpaper::textureCoverage(const WallpaperInstance& instance) const {
@@ -1425,6 +1496,13 @@ void Wallpaper::loadWallpaper(WallpaperInstance& instance, const std::string& pa
     return;
   }
 
+  returnSource(instance);
+  if (instance.sourceReturning) {
+    // The change starts from the shown image: onImageChanged() comes back here once it is loaded again.
+    instance.resumePath = path;
+    return;
+  }
+
   Color color = rgba(0.0F, 0.0F, 0.0F, 1.0F);
   if (parseColorWallpaperPath(path, color)) {
     cancelLoading(instance);
@@ -1432,14 +1510,7 @@ void Wallpaper::loadWallpaper(WallpaperInstance& instance, const std::string& pa
     return;
   }
 
-  SharedTextureCache::Lease image;
-  if (m_textureCache != nullptr) {
-    image = m_textureCache->acquire(
-        SharedTextureRequest{.path = path, .coverage = textureCoverage(instance)},
-        m_renderContext != nullptr ? &m_renderContext->backend() : nullptr,
-        [this, inst = &instance] { onImageChanged(*inst); }
-    );
-  }
+  SharedTextureCache::Lease image = leaseImage(instance, path);
   if (image.empty() || image.failed()) {
     kLog.warn("failed to load {}", path);
     releaseFirstFrame(instance);
@@ -1457,6 +1528,21 @@ void Wallpaper::loadWallpaper(WallpaperInstance& instance, const std::string& pa
 }
 
 void Wallpaper::onImageChanged(WallpaperInstance& instance) {
+  if (instance.sourceReturning) {
+    if (!instance.currentImage.failed() && !instance.currentImage.texture().valid()) {
+      return;
+    }
+    if (instance.currentImage.failed()) {
+      kLog.warn("failed to load {} again", instance.currentPath);
+    }
+    instance.sourceReturning = false;
+    updateRendererState(instance);
+    instance.surface->holdRender(false);
+    if (!instance.resumePath.empty()) {
+      loadWallpaper(instance, std::exchange(instance.resumePath, std::string{}));
+    }
+    return;
+  }
   if (!instance.loadingImage.empty()) {
     if (instance.loadingImage.failed()) {
       kLog.warn("failed to load {}", instance.loadingPath);
@@ -1480,6 +1566,7 @@ void Wallpaper::beginWallpaperChange(
     const Color& color
 ) {
   releaseFirstFrame(instance);
+  instance.shownFile.reset();
   if (instance.transitioning) {
     freezeTransition(instance);
   } else if (instance.currentPath.empty()) {
@@ -1656,6 +1743,11 @@ void Wallpaper::discardPendingWallpaper(WallpaperInstance& instance) {
 void Wallpaper::updateRendererState(WallpaperInstance& instance) {
   auto* wallpaperNode = instance.wallpaperNode;
   if (wallpaperNode == nullptr) {
+    return;
+  }
+  // Every redraw comes through here first: a released image is asked for again, and nothing draws until it is back.
+  returnSource(instance);
+  if (instance.sourceReturning) {
     return;
   }
 

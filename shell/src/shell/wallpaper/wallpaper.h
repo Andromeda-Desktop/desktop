@@ -131,6 +131,9 @@ private:
       const Color& color
   );
   void onImageChanged(WallpaperInstance& instance);
+  [[nodiscard]] SharedTextureCache::Lease leaseImage(WallpaperInstance& instance, const std::string& path);
+  static void releaseIdleSource(WallpaperInstance& instance);
+  void returnSource(WallpaperInstance& instance);
   static void cancelLoading(WallpaperInstance& instance);
   static void releaseFirstFrame(WallpaperInstance& instance);
   [[nodiscard]] TextureCoverage textureCoverage(const WallpaperInstance& instance) const;

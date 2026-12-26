@@ -12,6 +12,7 @@
 #include "wayland/layer_surface.h"
 
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <string>
 
@@ -49,6 +50,16 @@ struct WallpaperInstance {
   std::string loadingPath;
   // Releases the held first frame if the first image never arrives.
   Timer firstFrameTimeout;
+  // While the surface is idle the compositor holds its last frame and the shown image's texture is released; the
+  // next redraw or change loads it again first.
+  bool sourceReleased = false;
+  bool releasedLandscape = false;
+  // The released image's file, held open: the same picture loads again after the path is deleted or replaced.
+  std::unique_ptr<std::FILE, int (*)(std::FILE*)> shownFile{nullptr, &std::fclose};
+  // The surface draws nothing until the released image is back.
+  bool sourceReturning = false;
+  // A change asked for while the image was released; it starts from the image once that is back.
+  std::string resumePath;
 
   // Transition state
   float transitionTime = 0.0F;
