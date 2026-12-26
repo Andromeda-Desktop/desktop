@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks the outcome line and exit code of tools/verify.sh for a feature whose test passes, fails, is not part of the
-# module's suite, or is not named at all. quiet.sh and the feature map are stand-ins; the paths are real repo files.
+# Checks the outcome line and exit code of tools/verify.sh for a feature whose test passes, fails, cannot run on this
+# machine, is not part of the module's suite, or is not named at all. quiet.sh and the feature map are stand-ins; the paths are real repo files.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -28,6 +28,14 @@ test = "tools/tests"
 name = "nothing named"
 build = "shell"
 test = ""
+EOF
+# An E2E script is named by its path under tests/e2e; this one lives in the temporary folder.
+printf '#!/usr/bin/env bash\necho "no test device here"\nexit 77\n' > "$tmp/skip.sh"
+cat >> "$tmp/map.toml" << EOF
+[[feature]]
+name = "cannot run here"
+build = "shell"
+test = "tests/e2e/$(realpath --relative-to="$root/tests/e2e" "$tmp")/skip.sh"
 EOF
 cat > "$tmp/meson-info/intro-tests.json" << EOF
 [{"name": "where-check", "cmd": ["/usr/bin/bash", "$root/tools/where.sh"], "depends": []},
@@ -66,4 +74,5 @@ expect "failing test" 1 "verify failing test: FAIL test shell bad: test shell: 0
 expect "script no test calls" 3 "verify script no test calls: NOT RUN (build shell, no test of the shell suite runs tools/tests/map_test.sh)"
 expect "folder of another module" 3 "verify folder of another module: NOT RUN (build shell, tools/tests is not part of the shell module)"
 expect "nothing named" 4 "verify nothing named: NO TEST (build shell)"
+expect "cannot run here" 77 "verify cannot run here: SKIPPED (build shell, e2e skip: no test device here)"
 exit "$fail"
