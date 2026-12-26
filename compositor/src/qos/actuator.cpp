@@ -50,20 +50,21 @@ namespace andromeda::qos {
       applied.id = ++m_nextId;
     }
     applied.cgroupDir = cgroupDir;
+    const bool all = fresh || std::exchange(applied.resend, false);
     SystemdUnits::Properties properties;
-    if (fresh || applied.cpuWeight != settings.cpuWeight) {
+    if (all || applied.cpuWeight != settings.cpuWeight) {
       properties.cpuWeight = settings.cpuWeight;
     }
-    if (fresh || applied.ioWeight != settings.ioWeight) {
+    if (all || applied.ioWeight != settings.ioWeight) {
       properties.ioWeight = settings.ioWeight;
     }
-    if (fresh || applied.allowedCpus != settings.allowedCpus) {
+    if (all || applied.allowedCpus != settings.allowedCpus) {
       properties.allowedCpus = settings.allowedCpus;
     }
-    if (fresh || applied.memoryMin != settings.memoryMin) {
+    if (all || applied.memoryMin != settings.memoryMin) {
       properties.memoryMin = settings.memoryMin;
     }
-    if (fresh || applied.memoryLow != settings.memoryLow) {
+    if (all || applied.memoryLow != settings.memoryLow) {
       properties.memoryLow = settings.memoryLow;
     }
     applied.cpuWeight = settings.cpuWeight;
@@ -187,6 +188,12 @@ namespace andromeda::qos {
   void Actuator::invalidateCpuWeight(const std::string& unit) {
     if (auto it = m_applied.find(unit); it != m_applied.end()) {
       it->second.cpuWeight.reset();
+    }
+  }
+
+  void Actuator::resendProperties() {
+    for (auto& [unit, applied] : m_applied) {
+      applied.resend = true;
     }
   }
 
