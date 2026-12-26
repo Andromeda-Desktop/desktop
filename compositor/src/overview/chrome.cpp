@@ -97,6 +97,18 @@ namespace andromeda::ov {
       return std::format("<span foreground='{}' weight='{}'>{}</span>", rgbaHex(color), weight, escapeMarkup(text));
     }
 
+    // The rename caret and the chip's chevron use glyphs the UI font has: "▏" and "▾" each load a fallback font.
+    std::string caret(const std::array<float, 4>& color) {
+      return std::format("<span background='{}'>&#x2006;</span><span size='83%'>&#x2003;</span>", rgbaHex(color));
+    }
+
+    std::string chevron(const std::array<float, 4>& color, double fontPx) {
+      return std::format(
+          "<span foreground='{}' weight='500' size='46%' rise='{:.2f}pt'>&#x2009;▼&#x2009;</span>", rgbaHex(color),
+          0.17 * fontPx
+      );
+    }
+
     // Tabler "search" and "circle-x" on their 24-unit grid.
     void drawSearch(cairo_t* cr) {
       cairo_arc(cr, 10.0, 10.0, 7.0, 0.0, 2.0 * M_PI);
@@ -543,11 +555,12 @@ namespace andromeda::ov {
       const bool renaming = frame.renaming.has_value() && index == frame.current;
       const bool chip = !deck && workspace.kind != CardKind::Thumb && !workspace.arrangement.empty() && !renaming;
       const bool receded = deck && index != frame.current;
-      std::string markup = renaming ? span(l1, "600", *frame.renaming) + span(colors.accentPrimary, "normal", "▏")
+      std::string markup = renaming ? span(l1, "600", *frame.renaming) + caret(colors.accentPrimary)
           : receded                 ? span(l2, "normal", workspace.name)
                                     : span(l1, "600", workspace.name);
       if (chip) {
-        markup += span(l2, "500", std::format("  ·  {}  ▾", workspace.arrangement));
+        markup += span(l2, "500", std::format("  ·  {}  ", workspace.arrangement))
+            + chevron(l2, Tokens::typeBody.size * m_ui);
       }
       const bool capsule = chip || renaming;
       setLabel(
