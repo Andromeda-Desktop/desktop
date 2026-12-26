@@ -211,6 +211,8 @@ void Widget::setAnimationManager(AnimationManager* mgr) noexcept { m_animations 
 
 void Widget::setUpdateCallback(UpdateCallback callback) { m_updateCallback = std::move(callback); }
 
+void Widget::setLayoutCallback(UpdateCallback callback) { m_layoutCallback = std::move(callback); }
+
 void Widget::setRedrawCallback(RedrawCallback callback) { m_redrawCallback = std::move(callback); }
 
 void Widget::setFrameTickRequestCallback(FrameTickRequestCallback callback) {
@@ -222,6 +224,14 @@ void Widget::setPanelToggleCallback(PanelToggleCallback callback) { m_panelToggl
 void Widget::requestUpdate() {
   if (m_updateCallback) {
     m_updateCallback();
+  }
+}
+
+void Widget::requestLayout() {
+  if (m_layoutCallback) {
+    m_layoutCallback();
+  } else {
+    requestUpdate();
   }
 }
 

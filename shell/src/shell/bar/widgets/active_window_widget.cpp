@@ -286,12 +286,17 @@ void ActiveWindowWidget::morphWidth(float fromExtent, float toExtent) {
   m_targetWidth = toExtent;
   m_widthAnimId = m_animations->drive(
       m_widthAnimId, fromExtent, toExtent, Style::spring(Tokens::springFollow),
-      [this](float w) {
+      [this, first = true](float w) mutable {
         m_shownWidth = std::max(0.0F, w);
         if (Node* bounds = layoutBoundsNode(); bounds != nullptr) {
           bounds->markLayoutDirty();
         }
-        requestUpdate();
+        if (first) {
+          first = false;
+          requestUpdate();
+        } else {
+          requestLayout();
+        }
       },
       [this] { finishMorph(); }, this, 0.0F, Unit::Px
   );

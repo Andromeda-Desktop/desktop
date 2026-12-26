@@ -113,6 +113,7 @@ public:
 
   void setAnimationManager(AnimationManager* mgr) noexcept;
   void setUpdateCallback(UpdateCallback callback);
+  void setLayoutCallback(UpdateCallback callback);
   void setRedrawCallback(RedrawCallback callback);
   void setFrameTickRequestCallback(FrameTickRequestCallback callback);
   void setPanelToggleCallback(PanelToggleCallback callback);
@@ -175,6 +176,7 @@ public:
 
 protected:
   void requestUpdate();
+  void requestLayout();
   void requestRedraw();
   void requestFrameTick();
   void requestPanelToggle(
@@ -210,6 +212,7 @@ protected:
   bool m_showTooltip = true;
   AnimationManager* m_animations = nullptr;
   UpdateCallback m_updateCallback;
+  UpdateCallback m_layoutCallback;
   RedrawCallback m_redrawCallback;
   FrameTickRequestCallback m_frameTickRequestCallback;
   PanelToggleCallback m_panelToggleCallback;

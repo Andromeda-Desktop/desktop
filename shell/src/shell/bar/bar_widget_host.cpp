@@ -516,6 +516,11 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
           surface->requestUpdate();
         }
       });
+      widget->setLayoutCallback([surface = instance.surface.get()] {
+        if (surface != nullptr) {
+          surface->requestLayout();
+        }
+      });
       widget->setRedrawCallback([surface = instance.surface.get()] {
         if (surface != nullptr) {
           surface->requestRedraw();
