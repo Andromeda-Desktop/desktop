@@ -255,13 +255,28 @@ fn a_field_fills_in_inside_the_sandbox() {
     let first = fields();
     let id = u32::from_le_bytes(first[20..24].try_into().unwrap());
     assert_eq!(id, field.0);
-    for value in ["Asha Rai", "क्षेत्र, काठमाडौं", "عربي 漢字"] {
+    for value in ["Asha Rai", "क्षेत्र, काठमाडौं", "عربي 漢字", "Żółć"] {
         let reply = helper.ask(Msg::new(OP_FIELD_SET, 0, id, 0, 0), Some(body(value.as_bytes())));
         assert_eq!((reply.op, reply.a), (OP_EDIT_REPLY, 1), "{value}: {reply:?}");
         assert!(String::from_utf8_lossy(&fields()).contains(value));
         let (page, _) = helper.ask_data(Msg::new(proto::OP_RENDER, 0, 600, 600, 0), None);
         assert_eq!(page.op, proto::OP_PAGE);
     }
+    // Its letters come from a font of this computer, not the boxes that stand for one that did not open: with no path
+    // outside the sandbox allowed, cairo has to find it all the same.
+    let saved = helper.save();
+    let saved = poppler::Document::from_file(&glib::filename_to_uri(saved.path(), None).unwrap(), None).unwrap();
+    let fonts = poppler::FontInfo::new(&saved);
+    let mut names = Vec::new();
+    if let Some(mut font) = fonts.scan(1) {
+        loop {
+            names.push(font.full_name().unwrap_or_default().to_string());
+            if !font.next() {
+                break;
+            }
+        }
+    }
+    assert!(names.len() > 1, "{names:?}");
     assert_eq!(helper.ask(Msg::new(OP_FIELD_SET, 0, 9999, 0, 0), None).a, proto::ERR_RANGE);
 }
 

@@ -70,6 +70,8 @@ pub const OP_FORM_CLEAR: u32 = 27;
 /// Takes the last change back, or does it again. Reply `OP_EDIT_REPLY`, or `ERR_RANGE` when there is none.
 pub const OP_UNDO: u32 = 28;
 pub const OP_REDO: u32 = 29;
+/// b = the id of a note or typed words; fd = sealed memfd with what it says from now on, UTF-8. Reply `OP_EDIT_REPLY`.
+pub const OP_ANNOT_REWRITE: u32 = 35;
 /// A helper of the kind "copy" takes these. fd = the document, not locked. Reply `OP_COPY_INFO`.
 pub const OP_COPY_OPEN: u32 = 30;
 /// Payload: u8 place on the slider (0 smaller to 100 sharper, `copy::KEEP`: pictures as they are), u8 flags
@@ -126,7 +128,7 @@ pub const OP_OUTLINE_REPLY: u32 = 0x8e;
 /// a = page, b = marks; the fd (b > 0) holds b records, bottom mark first: 4 f32 in points (origin top left), then
 /// u32 id, u32 kind (`andromeda_pdf::marks::Kind`) and u32 0xRRGGBB.
 pub const OP_MARKS_REPLY: u32 = 0x90;
-/// a = byte length of what the mark says, b = byte length of who made it; fd (when a or b > 0) = both, UTF-8.
+/// a = byte length of what the mark says, b = byte length of who made it, c = the size of typed words in 1/100 pt; fd (when a or b > 0) = both, UTF-8.
 pub const OP_ANNOT_TEXT_REPLY: u32 = 0x91;
 /// a = page index, b = page count (at most `MAX_SIZES`; fewer than asked for only at the end); fd = b sizes of 2 f32
 /// (width, height) in points, page rotation applied.

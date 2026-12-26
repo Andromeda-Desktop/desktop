@@ -229,16 +229,11 @@ fn put_mark(doc: &mut Doc, index: u32, new: &New<'_>, rgb: u32) -> Result<Id, St
         }
         New::Text((x, y), text, size) => {
             let (look, w, h) = text_look(doc, &page, text, *size, color)?;
-            let mut da = Vec::new();
-            put(&mut da, &color, "rg");
-            put(&mut da, &[], "/Helv");
-            put(&mut da, &[*size], "Tf");
-            da.retain(|b| *b != b'\n');
             mark.set("Subtype", "FreeText");
             mark.set("IT", "FreeTextTypeWriter");
             mark.set("Rect", numbers(&page.rect_to_page([*x, *y, x + w, y + h])));
             mark.set("Contents", Obj::text(text));
-            mark.set("DA", Obj::Str(da));
+            mark.set("DA", Obj::Str(typed_look(&color, *size)));
             mark.set("BS", Dict::new().with("W", 0));
             mark.set("AP", Dict::new().with("N", look));
         }
@@ -283,7 +278,8 @@ fn kind_of(dict: &Dict) -> Option<Kind> {
 }
 
 fn rgb_of(doc: &Doc, dict: &Dict) -> u32 {
-    let c = doc.numbers_at(dict, "C");
+    // The colour of typed words is with their size; /C is what is behind them.
+    let c = if kind_of(dict) == Some(Kind::Text) { ink_of(doc, dict) } else { doc.numbers_at(dict, "C") };
     let rgb = match c.as_slice() {
         [v] => [*v; 3],
         [r, g, b] => [*r, *g, *b],
@@ -331,6 +327,64 @@ fn find(doc: &Doc, id: u32) -> Option<(u32, Page, Id)> {
 
 /// Takes a mark away, with the window some programs give its words. Returns its page.
 pub fn remove(doc: &mut Doc, id: u32) -> Option<u32> {
+    let index = take_out(doc, id)?;
+    doc.commit(vec![index]);
+    Some(index)
+}
+
+/// The size of typed words in points, as the page shows them: a mark that was stretched has larger ones than it says.
+#[must_use]
+pub fn letter_size(doc: &Doc, id: u32) -> Option<f64> {
+    let (.., id) = find(doc, id)?;
+    let object = doc.get(id);
+    let dict = object.dict().filter(|d| kind_of(d) == Some(Kind::Text))?;
+    let size = text_size(doc, dict);
+    let short = |a: &[f64]| if a.len() == 4 { (a[3] - a[1]).abs().min((a[2] - a[0]).abs()) } else { 0.0 };
+    let look = doc.at(&doc.dict_at(dict, "AP"), "N");
+    let (now, own) = (short(&doc.numbers_at(dict, "Rect")), look.dict().map_or(0.0, |d| short(&doc.numbers_at(d, "BBox"))));
+    Some(if now > 0.0 && own > 0.0 { size * now / own } else { size })
+}
+
+/// Gives a note or typed words another text, as one edit. Returns the page and the mark's id, a new one for typed words.
+///
+/// # Errors
+/// When there is no such mark, or it says nothing.
+pub fn rewrite(doc: &mut Doc, id: u32, text: &str) -> Result<(u32, u32), String> {
+    let result = say(doc, id, text);
+    if let Ok((index, _)) = &result {
+        doc.commit(vec![*index]);
+    } else {
+        doc.rollback();
+    }
+    result
+}
+
+fn say(doc: &mut Doc, id: u32, text: &str) -> Result<(u32, u32), String> {
+    let (index, page, at) = find(doc, id).ok_or("no such mark")?;
+    let object = doc.get(at);
+    let dict = object.dict().ok_or("no such mark")?;
+    match kind_of(dict) {
+        Some(Kind::Note) => {
+            doc.change(at, |d| {
+                d.set("Contents", Obj::text(text));
+                d.set("M", now());
+                d.remove("RC");
+            });
+            Ok((index, id))
+        }
+        Some(Kind::Text) => {
+            let size = letter_size(doc, id).filter(|s| (1.0..=400.0).contains(s)).unwrap_or(12.0);
+            let area = page.rect_to_shown(<[f64; 4]>::try_from(doc.numbers_at(dict, "Rect")).map_err(|_| "no place")?);
+            let rgb = rgb_of(doc, dict);
+            take_out(doc, id);
+            let new = put_mark(doc, index, &New::Text((area[0], area[1]), text, size), rgb)?;
+            Ok((index, new.0))
+        }
+        _ => Err("it has no words".into()),
+    }
+}
+
+fn take_out(doc: &mut Doc, id: u32) -> Option<u32> {
     let (index, page, id) = find(doc, id)?;
     let popup = doc.get(id).dict().and_then(|d| d.get("Popup").and_then(Obj::id));
     settle_list(doc, page.id);
@@ -339,7 +393,6 @@ pub fn remove(doc: &mut Doc, id: u32) -> Option<u32> {
     if let Some(popup) = popup {
         doc.free(popup);
     }
-    doc.commit(vec![index]);
     Some(index)
 }
 
@@ -389,8 +442,12 @@ pub fn recolor(doc: &mut Doc, id: u32, rgb: u32) -> Result<u32, String> {
         // Programs draw a note's icon and the rest from their colour when there is no look.
         _ => None,
     };
+    let typed = (kind_of(&dict) == Some(Kind::Text)).then(|| typed_look(&color, text_size(doc, &dict)));
     doc.change(id, |d| {
-        d.set("C", numbers(&color));
+        match typed {
+            Some(typed) => d.set("DA", Obj::Str(typed)),
+            None => d.set("C", numbers(&color)),
+        }
         d.set("M", now());
         match look {
             Some(look) => d.set("AP", Dict::new().with("N", look)),
@@ -399,6 +456,28 @@ pub fn recolor(doc: &mut Doc, id: u32, rgb: u32) -> Result<u32, String> {
     });
     doc.commit(vec![index]);
     Ok(index)
+}
+
+/// The colour and size of typed words as a form's text has them.
+fn typed_look(color: &[f64; 3], size: f64) -> Vec<u8> {
+    let mut da = Vec::new();
+    put(&mut da, color, "rg");
+    put(&mut da, &[], "/Helv");
+    put(&mut da, &[size], "Tf");
+    da.iter_mut().filter(|b| **b == b'\n').for_each(|b| *b = b' ');
+    da
+}
+
+/// The colour in that text: gray, RGB or CMYK numbers.
+fn ink_of(doc: &Doc, dict: &Dict) -> Vec<f64> {
+    let da = doc.at(dict, "DA").string().map(<[u8]>::to_vec).unwrap_or_default();
+    let words: Vec<String> = String::from_utf8_lossy(&da).split_whitespace().map(str::to_owned).collect();
+    for (op, n) in [("rg", 3), ("g", 1), ("k", 4)] {
+        if let Some(at) = words.iter().position(|w| w == op).filter(|at| *at >= n) {
+            return words[at - n..at].iter().filter_map(|w| w.parse().ok()).collect();
+        }
+    }
+    Vec::new()
 }
 
 /// The size of typed words.

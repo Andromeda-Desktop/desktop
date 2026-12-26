@@ -390,6 +390,25 @@ void AppPopover::clearMotion() {
   m_cardGlass.reset();
 }
 
+namespace {
+  InputArea* focusArea(Node* node) {
+    if (node == nullptr || !node->visible()) {
+      return nullptr;
+    }
+    if (auto* area = dynamic_cast<InputArea*>(node); area != nullptr && area->tabFocusKey() == AppPopover::kFocusKey) {
+      return area;
+    }
+    for (const auto& child : node->children()) {
+      if (InputArea* found = focusArea(child.get())) {
+        return found;
+      }
+    }
+    return nullptr;
+  }
+} // namespace
+
+InputArea* AppPopover::initialFocusArea() { return focusArea(m_body); }
+
 void AppPopover::refresh() {
   if (!isOpen() || m_parent == nullptr) {
     return;
@@ -404,6 +423,9 @@ void AppPopover::refresh() {
     m_body->setTransformOrigin(0.0F, 0.0F);
     m_body->setOpacity(0.0F);
     m_body->setScale(kFaceScale);
+  }
+  if (InputArea* area = initialFocusArea()) {
+    m_inputDispatcher.setFocus(area);
   }
   requestLayout();
 }

@@ -127,6 +127,7 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
             (Source::Pdf(pdf), proto::OP_ANNOT_REMOVE) => pdf.remove_annot(req.b),
             (Source::Pdf(pdf), proto::OP_MARKS) => pdf.marks(req.a),
             (Source::Pdf(pdf), proto::OP_ANNOT_PLACE) => pdf.place_annot(req.b, &payload),
+            (Source::Pdf(pdf), proto::OP_ANNOT_REWRITE) => pdf.rewrite_annot(req.b, req_fd),
             (Source::Pdf(pdf), proto::OP_ANNOT_TEXT) => pdf.annot_text(req.b),
             (Source::Pdf(pdf), proto::OP_ANNOT_COLOR) => pdf.color_annot(req.b, req.c),
             (Source::Pdf(pdf), proto::OP_FIELDS) => pdf.fields(),

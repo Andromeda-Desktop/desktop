@@ -213,6 +213,19 @@ fn marks_change_and_go() {
     let typed = marks::add(&mut doc, 0, &New::Text((20.0, 100.0), "Paid", 12.0), 0).unwrap();
     assert!(read(doc.current().as_ref()).contains("Hello"));
     assert_eq!(marks::list(&mut doc, 0).len(), 3);
+    // Typed words keep their place, their size on the page and their colour when they change.
+    marks::recolor(&mut doc, typed, 0x0012_3456).unwrap();
+    let area = marks::list(&mut doc, 0)[2].area;
+    let twice = [area[0], area[1], area[0] + 2.0 * (area[2] - area[0]), area[1] + 2.0 * (area[3] - area[1])];
+    marks::place(&mut doc, typed, twice);
+    let before = doc.edits();
+    let (_, typed) = marks::rewrite(&mut doc, typed, "Not paid").unwrap();
+    assert_eq!(doc.edits(), before + 1);
+    let now = marks::list(&mut doc, 0)[2].clone();
+    assert_eq!((now.id, now.rgb, now.area[0].round(), now.area[1].round()), (typed, 0x0012_3456, area[0].round(), area[1].round()));
+    assert!((marks::letter_size(&doc, typed).unwrap() - 24.0).abs() < 0.1);
+    assert_eq!(marks::rewrite(&mut doc, note, "भोलि").unwrap(), (0, note));
+    assert_eq!(marks::words(&doc, note).unwrap().0, "भोलि");
     assert_eq!(marks::remove(&mut doc, note), Some(0));
     assert_eq!(marks::remove(&mut doc, note), None);
     assert_eq!(marks::list(&mut doc, 0).iter().map(|m| m.id).collect::<Vec<_>>(), [id, typed]);

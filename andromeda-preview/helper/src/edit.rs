@@ -197,6 +197,17 @@ impl Pdf {
         self.edited(&[page], id)
     }
 
+    /// Gives a note or typed words the UTF-8 text of the body; the reply's b is the mark's id from then on.
+    ///
+    /// # Errors
+    /// `ERR_BAD_REQUEST` without words, `ERR_RANGE` for a mark that has none.
+    pub fn rewrite_annot(&mut self, id: u32, fd: Option<OwnedFd>) -> Result<(Msg, Option<OwnedFd>), u32> {
+        let body = read_body(fd)?;
+        let text = std::str::from_utf8(&body).ok().filter(|t| !t.trim().is_empty()).ok_or(ERR_BAD_REQUEST)?;
+        let (page, id) = marks::rewrite(self.engine()?, id, text).map_err(|_| ERR_RANGE)?;
+        self.edited(&[page], id)
+    }
+
     /// Moves a mark to the box in `area` (4 f32).
     ///
     /// # Errors
@@ -238,7 +249,9 @@ impl Pdf {
     pub fn annot_text(&mut self, id: u32) -> Result<(Msg, Option<OwnedFd>), u32> {
         let (text, author) = marks::words(self.engine()?, id).ok_or(ERR_RANGE)?;
         let (text, author) = (cut(text, MAX_TEXT), cut(author, MAX_AUTHOR));
-        let reply = Msg::new(OP_ANNOT_TEXT_REPLY, len(&text), len(&author), 0, 0);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let size = (marks::letter_size(self.engine()?, id).unwrap_or(0.0) * 100.0) as u32;
+        let reply = Msg::new(OP_ANNOT_TEXT_REPLY, len(&text), len(&author), size, 0);
         let both = text + &author;
         let fd = if both.is_empty() { None } else { Some(sealed("preview-annot-text", both.as_bytes())?) };
         Ok((reply, fd))
