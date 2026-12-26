@@ -1516,6 +1516,7 @@ if build_tests
     'calendar_cache_permissions',
     'calendar_credential_store',
     'calendar_discovery_state',
+    'calendar_late_cache',
     'calendar_local_edit',
     'calendar_stale_refresh',
     'calendar_reminder_monitor',
