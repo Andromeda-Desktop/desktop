@@ -6,6 +6,7 @@
 #include "andromedafx/render/pass.h"
 #include "render/fx_renderer/backdrop_probe.h"
 #include "render/fx_renderer/effect.h"
+#include "render/fx_renderer/fx_render_thread.h"
 #include "render/pass.h"
 #include "render_fixture.h"
 #include "types/format_view.h"
@@ -2574,6 +2575,43 @@ static bool test_backdrop_probe(struct fixture* fixture) {
     }
   }
   fx_backdrop_probe_destroy(probe);
+  return ok;
+}
+
+// A driver without native fences (software drawing): the plain fence still brings the samples, submitted by this thread
+// and by the render thread. A driver with no fence at all has no probes, and its passes still submit.
+static bool test_backdrop_probe_no_native_fence(struct fixture* fixture) {
+  struct fx_renderer* renderer = fx_get_renderer(fixture->renderer);
+  struct wlr_egl* egl = renderer->egl;
+  egl->procs.eglDupNativeFenceFDANDROID = NULL;
+  bool ok = check(test_backdrop_probe(fixture), "samples without native fences");
+  struct wl_event_loop* loop = wl_event_loop_create();
+  ok = ok
+      && check(fx_renderer_start_render_thread(fixture->renderer, loop), "start the render thread")
+      && check(test_backdrop_probe(fixture), "samples from the render thread without native fences");
+
+  egl->procs.eglCreateSyncKHR = NULL;
+  egl->procs.eglDestroySyncKHR = NULL;
+  egl->eglClientWaitSyncKHR = NULL;
+  ok = ok && check(fx_backdrop_probe_create(fixture->renderer) == NULL, "no probe without fences");
+  for (int threaded = 1; ok && threaded >= 0; threaded--) {
+    struct wlr_buffer* target = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, TEST_WIDTH, TEST_HEIGHT);
+    struct wlr_render_pass* pass =
+        target != NULL ? wlr_renderer_begin_buffer_pass(fixture->renderer, target, NULL) : NULL;
+    ok = check(pass != NULL && wlr_render_pass_submit(pass), "a pass submits without fences");
+    if (target != NULL) {
+      wlr_buffer_drop(target);
+    }
+    if (threaded) {
+      fx_render_thread_destroy(renderer->render_thread);
+      renderer->render_thread = NULL;
+    }
+  }
+  if (renderer->render_thread != NULL) {
+    fx_render_thread_destroy(renderer->render_thread);
+    renderer->render_thread = NULL;
+  }
+  wl_event_loop_destroy(loop);
   return ok;
 }
 
@@ -6595,6 +6633,8 @@ int main(int argc, char* argv[]) {
     ok = test_in_place_shape(&fixture);
   } else if (strcmp(argv[1], "backdrop-probe") == 0) {
     ok = test_backdrop_probe(&fixture);
+  } else if (strcmp(argv[1], "backdrop-probe-no-native-fence") == 0) {
+    ok = test_backdrop_probe_no_native_fence(&fixture);
   } else if (strcmp(argv[1], "backdrop-probe-frame") == 0) {
     ok = test_backdrop_probe_frame(&fixture);
   } else if (strcmp(argv[1], "backdrop-probe-batch") == 0) {
