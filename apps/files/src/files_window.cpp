@@ -5804,31 +5804,42 @@ void FilesWindow::restoreSelection() {
   startJob("restore", items.size(), [&](FileOpsClient& ops, auto done) { ops.restore(items, done); });
 }
 
-void FilesWindow::undo() { pasteIsLast() ? undoPaste() : runHistory(HistoryStep::Undo); }
-void FilesWindow::redo() { runHistory(HistoryStep::Redo); }
+void FilesWindow::undo() { pasteIsLast() ? undoPaste() : runHistory(JobHistory::Step::Undo); }
+void FilesWindow::redo() { runHistory(JobHistory::Step::Redo); }
 
-void FilesWindow::runHistory(HistoryStep step) {
+void FilesWindow::runHistory(JobHistory::Step step) {
   FileOpsClient* ops = m_app.fileOps();
-  auto& stack = step == HistoryStep::Undo ? m_app.undoStack() : m_app.redoStack();
-  if (ops == nullptr || stack.empty()) {
+  const auto taken = ops != nullptr ? m_app.history().take(step) : std::nullopt;
+  if (!taken.has_value()) {
     return;
   }
-  const std::string job = stack.back();
-  stack.pop_back();
-  kLog.debug("{} {}", step == HistoryStep::Undo ? "undo" : "redo", job);
+  const std::string& job = taken->job;
+  kLog.debug("{} {}", step == JobHistory::Step::Undo ? "undo" : "redo", job);
   // Redo is the undo of an undo job: the daemon keeps each undo's own inverse.
-  startJob(step == HistoryStep::Undo ? "undo" : "redo", 1, [&](FileOpsClient& c, auto done) { c.undo(job, done); },
-           [this, step, tagJob = m_app.tags().ownsJob(job)](const std::string& undoJob) {
-             m_historyJobs[undoJob] = step;
+  startJob(step == JobHistory::Step::Undo ? "undo" : "redo", 1,
+           [&](FileOpsClient& c, auto done) {
+             c.undo(job, [app = &m_app, ops, taken = *taken, done](const std::string& undoJob, const std::string& error) {
+               if (undoJob.empty()) {
+                 app->history().refused(taken, ops->job(taken.job));
+               } else {
+                 app->history().accepted(taken, undoJob);
+               }
+               done(undoJob, error);
+             });
+           },
+           [this, tagJob = m_app.tags().ownsJob(job)](const std::string& undoJob) {
              if (tagJob) {
                m_renameDone[undoJob] = [this](const std::string&) { m_app.tags().refresh(true); };
              }
-           });
+           },
+           [this] { refreshCommandBar(); });
 }
 
 // An admin tab hides Undo: its changes have no undo, and undoing another tab's change from here confuses.
-bool FilesWindow::canUndo() const noexcept { return adminHere() == nullptr && (pasteIsLast() || !m_app.undoStack().empty()); }
-bool FilesWindow::canRedo() const noexcept { return adminHere() == nullptr && !m_app.redoStack().empty(); }
+bool FilesWindow::canUndo() const noexcept {
+  return adminHere() == nullptr && (pasteIsLast() || !m_app.history().jobs(JobHistory::Step::Undo).empty());
+}
+bool FilesWindow::canRedo() const noexcept { return adminHere() == nullptr && !m_app.history().jobs(JobHistory::Step::Redo).empty(); }
 
 void FilesWindow::showConflict(const FileOpsClient::Job& job) {
   const auto& [source, target] = *job.conflict;
@@ -6252,10 +6263,7 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
   }
   m_jobs.erase(job.path);
   m_conflictClosed.erase(job.path);
-  std::optional<HistoryStep> history;
-  if (auto node = m_historyJobs.extract(job.path)) {
-    history = node.mapped();
-  }
+  const bool undoable = m_app.history().ended(job);
   if (auto it = m_renameDone.find(job.path); it != m_renameDone.end()) {
     auto done = std::move(it->second);
     m_renameDone.erase(it);
@@ -6263,16 +6271,6 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
   }
   kLog.debug("job {} {}{}", job.kind, job.state, job.undoable ? " undoable" : "");
   if (job.state == "done") {
-    // An undo feeds Redo; a redo or any new job feeds Undo, and a new job ends the redo history.
-    const bool undoable = job.undoable && history != HistoryStep::Undo;
-    if (job.undoable && history == HistoryStep::Undo) {
-      m_app.redoStack().push_back(job.path);
-    } else if (undoable) {
-      m_app.undoStack().push_back(job.path);
-      if (!history.has_value()) {
-        m_app.redoStack().clear();
-      }
-    }
     refreshCommandBar();
     showToast(jobResultText(job), undoable);
   } else if (job.state == "failed" && job.kind == "extract" && m_extracts.contains(job.path) &&

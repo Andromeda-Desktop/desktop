@@ -18,6 +18,7 @@
 #include "extract_sheet.h"
 #include "admin_view.h"
 #include "get_info_sheet.h"
+#include "job_history.h"
 #include "job_pill.h"
 #include "share/link_share.h"
 #include "git_status.h"
@@ -493,9 +494,7 @@ private:
   std::map<FileBrowser*, std::unique_ptr<GitWatch>> m_git; // [view] git_marks
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // D-Bus replies skip a closed window
   std::set<std::string> m_jobs; // started by this window, not finished
-  enum class HistoryStep : std::uint8_t { Undo, Redo };
-  std::map<std::string, HistoryStep> m_historyJobs; // running undo jobs and the stack each one feeds when done
-  void runHistory(HistoryStep step);
+  void runHistory(JobHistory::Step step);
   void fillCommandBar(Flex& row, float scale);
   [[nodiscard]] std::uint32_t commandBarKey() const;
   void refreshCommandBar();
