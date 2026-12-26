@@ -146,6 +146,10 @@ struct fx_frame_stats fx_frame_stats_take(void) {
   return taken;
 }
 
+void fx_frame_stats_add_shm_copy(uint64_t px) {
+  frame_stats.shm_copy_px += px;
+}
+
 void fx_frame_stats_add_card_bake(uint64_t px) {
   frame_stats.card_bakes++;
   frame_stats.card_bake_px += px;

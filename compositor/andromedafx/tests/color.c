@@ -5,6 +5,7 @@
 #include "util/time.h"
 
 #include <andromedafx/render/color_profile.h>
+#include <andromedafx/render/frame_stats.h>
 
 #include <drm/vgem_drm.h>
 #include <fcntl.h>
@@ -991,6 +992,7 @@ static bool draw_texture(struct fixture* fixture, struct wlr_texture* texture, s
 struct shm_test_buffer {
   struct wlr_buffer base;
   uint32_t format; // 0: XRGB8888
+  bool unreadable; // its client took the memory away
   uint32_t pixels[SLOT_TEST_SIZE * SLOT_TEST_SIZE];
 };
 
@@ -1005,6 +1007,9 @@ shm_test_buffer_begin_access(struct wlr_buffer* base, uint32_t flags, void** dat
     return false;
   }
   struct shm_test_buffer* buffer = wl_container_of(base, buffer, base);
+  if (buffer->unreadable) {
+    return false;
+  }
   *data = buffer->pixels;
   *format = buffer->format != 0 ? buffer->format : DRM_FORMAT_XRGB8888;
   *stride = SLOT_TEST_SIZE * 4;
@@ -1219,6 +1224,257 @@ static long minor_faults(void) {
   struct rusage usage;
   getrusage(RUSAGE_SELF, &usage);
   return usage.ru_minflt;
+}
+
+static void deferred_job_done(void* data, bool ok) {
+  (void)ok;
+  *(bool*)data = true;
+}
+
+// A client that commits frames of noise to one slot texture while the render thread can hold the context.
+struct deferred_test {
+  struct fixture* fixture;
+  struct fx_renderer* renderer;
+  struct wl_event_loop* loop;
+  struct shm_test_buffer* frames[3];
+  struct wlr_texture* texture;
+  struct fx_texture* fx;
+  uint32_t noise;
+  bool job_done;
+};
+
+enum { DEFERRED_RECT = 24 };
+
+// Frame `to` becomes frame `from` with new noise in a DEFERRED_RECT square at x, y, committed with that damage.
+static bool deferred_commit(struct deferred_test* test, int to, int from, int x, int y) {
+  struct shm_test_buffer* frame = test->frames[to];
+  if (to != from) {
+    memcpy(frame->pixels, test->frames[from]->pixels, sizeof(frame->pixels));
+  }
+  for (int row = y; row < y + DEFERRED_RECT; ++row) {
+    for (int column = x; column < x + DEFERRED_RECT; ++column) {
+      frame->pixels[row * SLOT_TEST_SIZE + column] = test->noise = test->noise * 1664525 + 1013904223;
+    }
+  }
+  pixman_region32_t damage;
+  pixman_region32_init_rect(&damage, x, y, DEFERRED_RECT, DEFERRED_RECT);
+  const bool taken = wlr_texture_update_from_buffer(test->texture, &frame->base, &damage);
+  pixman_region32_fini(&damage);
+  return taken;
+}
+
+// 77 where the renderer does not stage shm buffers in slots; else the texture ends with every slot it is going to use.
+static int deferred_test_start(struct deferred_test* test, struct fixture* fixture) {
+  *test = (struct deferred_test){.fixture = fixture, .renderer = fx_get_renderer(fixture->renderer), .noise = 7};
+  test->loop = wl_event_loop_create();
+  for (int i = 0; i < 3; ++i) {
+    test->frames[i] = calloc(1, sizeof(*test->frames[i]));
+    wlr_buffer_init(&test->frames[i]->base, &shm_test_buffer_impl, SLOT_TEST_SIZE, SLOT_TEST_SIZE);
+  }
+  for (size_t i = 0; i < SLOT_TEST_SIZE * SLOT_TEST_SIZE; ++i) {
+    test->frames[0]->pixels[i] = test->noise = test->noise * 1664525 + 1013904223;
+  }
+  test->texture = wlr_texture_from_buffer(fixture->renderer, &test->frames[0]->base);
+  test->fx = test->texture != NULL ? wl_container_of(test->texture, test->fx, wlr_texture) : NULL;
+  if (test->loop == NULL || test->fx == NULL || test->fx->slots[0] == NULL) {
+    fprintf(stderr, "SKIP: the renderer does not stage shm buffers in slots\n");
+    return 77;
+  }
+  bool ok = true;
+  for (int round = 0; ok && round < 4; ++round) {
+    ok = check(deferred_commit(test, (round + 1) % 2, round % 2, 8 + round * 40, 300), "update with the context home");
+  }
+  ok = ok && check(fx_renderer_start_render_thread(fixture->renderer, test->loop), "start the render thread");
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+static bool deferred_lent(struct deferred_test* test) {
+  return fx_render_thread_location(test->renderer->render_thread) == FX_CONTEXT_AWAY;
+}
+
+// The render thread takes the context and keeps it for 300 ms.
+static bool deferred_lend(struct deferred_test* test) {
+  test->job_done = false;
+  fx_renderer_inject_submit_stall(test->fixture->renderer, 300);
+  fx_render_thread_queue(test->renderer->render_thread, &(struct fx_submit_op){.kind = FX_SUBMIT_FLUSH});
+  fx_render_thread_kick(test->renderer->render_thread, deferred_job_done, &test->job_done);
+  return check(deferred_lent(test), "the render thread has the context");
+}
+
+static void deferred_return(struct deferred_test* test) {
+  while (!test->job_done || deferred_lent(test)) {
+    wl_event_loop_dispatch(test->loop, -1);
+  }
+}
+
+// Whether every pixel of the texture is that of frame `index`.
+static bool deferred_shows(struct deferred_test* test, int index, const char* message) {
+  static uint32_t shown[SLOT_TEST_SIZE][SLOT_TEST_SIZE];
+  struct wlr_texture_read_pixels_options read = {.data = shown, .format = DRM_FORMAT_XRGB8888, .stride = sizeof(shown[0])};
+  if (!check(wlr_texture_read_pixels(test->texture, &read), "read the texture")) {
+    return false;
+  }
+  for (int i = 0; i < SLOT_TEST_SIZE * SLOT_TEST_SIZE; ++i) {
+    const uint32_t got = shown[i / SLOT_TEST_SIZE][i % SLOT_TEST_SIZE] & 0xffffff;
+    const uint32_t expected = test->frames[index]->pixels[i] & 0xffffff;
+    if (got != expected) {
+      fprintf(stderr, "pixel %d,%d: %06x, expected %06x\n", i % SLOT_TEST_SIZE, i / SLOT_TEST_SIZE, got, expected);
+      return check(false, message);
+    }
+  }
+  return true;
+}
+
+static void deferred_test_finish(struct deferred_test* test) {
+  if (test->texture != NULL) {
+    wlr_texture_destroy(test->texture);
+  }
+  if (test->renderer->render_thread != NULL) {
+    fx_render_thread_destroy(test->renderer->render_thread);
+    test->renderer->render_thread = NULL;
+  }
+  if (test->loop != NULL) {
+    wl_event_loop_destroy(test->loop);
+  }
+  for (int i = 0; i < 3; ++i) {
+    wlr_buffer_drop(&test->frames[i]->base);
+  }
+}
+
+// Frames that arrive while the context is lent are all taken, copied by their damage, shown, and given back.
+static int test_shm_slot_deferred(struct fixture* fixture) {
+  struct deferred_test test;
+  const int started = deferred_test_start(&test, fixture);
+  if (started != EXIT_SUCCESS) {
+    deferred_test_finish(&test);
+    return started;
+  }
+  struct shm_test_buffer** frames = test.frames;
+  (void)fx_frame_stats_take();
+  bool ok = deferred_lend(&test);
+  ok = ok && check(deferred_commit(&test, 1, 0, 40, 40), "a frame is taken while the context is lent")
+      && check(frames[1]->base.n_locks == 1, "the frame stays with the texture");
+  ok = ok && check(deferred_commit(&test, 2, 1, 200, 120), "a second frame is taken")
+      && check(frames[1]->base.n_locks == 0, "the first frame went back");
+  // The client draws over the frame it got back.
+  memset(frames[1]->pixels, 0x5a, sizeof(frames[1]->pixels));
+  ok = ok && check(deferred_commit(&test, 0, 2, 52, 52), "a third frame, over the first one's pixels, is taken")
+      && check(frames[2]->base.n_locks == 0 && frames[0]->base.n_locks == 1, "only the newest frame is kept")
+      && check(deferred_lent(&test), "all of it while lent");
+  if (ok) {
+    deferred_return(&test);
+    const uint64_t copied = fx_frame_stats_take().shm_copy_px;
+    fprintf(stderr, "copied %llu pixels for 3 squares of %d, the frame has %d\n", (unsigned long long)copied,
+            DEFERRED_RECT * DEFERRED_RECT, SLOT_TEST_SIZE * SLOT_TEST_SIZE);
+    ok = check(frames[0]->base.n_locks == 0, "the client gets the last frame back")
+        && check(copied > 0 && copied * 8 < SLOT_TEST_SIZE * SLOT_TEST_SIZE, "the copy is about the changed pixels")
+        && deferred_shows(&test, 0, "the texture shows the last frame");
+  }
+  // The slot that was not written missed all three frames.
+  ok = ok && check(deferred_commit(&test, 1, 0, 300, 40), "a frame at home is taken")
+      && deferred_shows(&test, 1, "the other slot catches up with every frame it missed");
+  deferred_test_finish(&test);
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+// While a frame waits: the display scans the current slot out, the client's memory goes away, the texture dies.
+static int test_shm_slot_deferred_edges(struct fixture* fixture) {
+  struct deferred_test test;
+  const int started = deferred_test_start(&test, fixture);
+  if (started != EXIT_SUCCESS) {
+    deferred_test_finish(&test);
+    return started;
+  }
+  struct shm_test_buffer** frames = test.frames;
+  const int scanned = test.fx->slot;
+  struct wlr_buffer* scanout = wlr_buffer_lock(test.fx->slots[scanned]);
+  bool ok = deferred_lend(&test) && check(deferred_commit(&test, 1, 0, 40, 40), "a frame is taken while lent");
+  if (ok) {
+    deferred_return(&test);
+    ok = check(test.fx->slot != scanned, "the slot on the display is not written")
+        && deferred_shows(&test, 1, "the texture shows the frame from another slot");
+  }
+  wlr_buffer_unlock(scanout);
+
+  ok = ok && deferred_lend(&test) && check(deferred_commit(&test, 2, 1, 200, 120), "a frame is taken while lent");
+  if (ok) {
+    frames[2]->unreadable = true;
+    deferred_return(&test);
+    ok = check(frames[2]->base.n_locks == 0, "a frame that cannot be read goes back to its client")
+        && deferred_shows(&test, 1, "the picture before stays");
+    frames[2]->unreadable = false;
+  }
+  ok = ok && check(deferred_commit(&test, 0, 2, 60, 300), "the next frame is taken")
+      && deferred_shows(&test, 0, "the next frame brings the pixels of the lost one");
+
+  ok = ok && deferred_lend(&test) && check(deferred_commit(&test, 1, 0, 90, 90), "a frame is taken while lent")
+      && check(frames[1]->base.n_locks == 1, "the frame stays with the texture");
+  if (ok) {
+    wlr_texture_destroy(test.texture);
+    test.texture = NULL;
+    ok = check(frames[1]->base.n_locks == 0, "a destroyed texture gives its frame back");
+    deferred_return(&test);
+  }
+  deferred_test_finish(&test);
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+// Every slot is still read by the GPU when the context returns: the texture becomes a new one for the frame.
+static int test_shm_slot_deferred_busy(struct fixture* fixture) {
+  const int vgem = open_vgem();
+  if (vgem < 0) {
+    fprintf(stderr, "SKIP: no vgem render node (modprobe vgem)\n");
+    return 77;
+  }
+  struct deferred_test test;
+  const int started = deferred_test_start(&test, fixture);
+  if (started != EXIT_SUCCESS) {
+    deferred_test_finish(&test);
+    close(vgem);
+    return started;
+  }
+  bool ok = true;
+  int last = 0;
+  // A locked slot is scanned out, so an update adds a slot until the texture has them all.
+  for (int round = 0; ok && round < FX_SHM_SLOTS && test.fx->slots[FX_SHM_SLOTS - 1] == NULL; ++round) {
+    int count = 0;
+    while (test.fx->slots[count] != NULL) {
+      wlr_buffer_lock(test.fx->slots[count++]);
+    }
+    ok = check(deferred_commit(&test, !last, last, 8 + round * 30, 400), "update into a new slot");
+    last = !last;
+    for (int i = 0; i < count; ++i) {
+      wlr_buffer_unlock(test.fx->slots[i]);
+    }
+  }
+  ok = ok && check(test.fx->slots[FX_SHM_SLOTS - 1] != NULL, "the texture has every slot");
+  uint32_t fences[FX_SHM_SLOTS] = {0};
+  for (int i = 0; ok && i < FX_SHM_SLOTS; ++i) {
+    struct wlr_dmabuf_attributes dmabuf;
+    uint32_t handle = 0;
+    ok = check(wlr_buffer_get_dmabuf(test.fx->slots[i], &dmabuf), "slot dmabuf")
+        && check(drmPrimeFDToHandle(vgem, dmabuf.fd[0], &handle) == 0, "import the slot into vgem");
+    struct drm_vgem_fence_attach attach = {.handle = handle, .flags = VGEM_FENCE_WRITE};
+    ok = ok && check(drmIoctl(vgem, DRM_IOCTL_VGEM_FENCE_ATTACH, &attach) == 0, "attach a GPU fence to the slot");
+    fences[i] = attach.out_fence;
+  }
+  struct wlr_buffer* old_slot = ok ? test.fx->slots[test.fx->slot] : NULL;
+  ok = ok && deferred_lend(&test) && check(deferred_commit(&test, 2, last, 200, 120), "a frame is taken while lent");
+  if (ok) {
+    deferred_return(&test);
+    ok = check(test.frames[2]->base.n_locks == 0, "the client gets the frame back")
+        && check(test.fx->slots[0] != old_slot && test.fx->slots[1] == NULL, "the texture has one fresh slot")
+        && deferred_shows(&test, 2, "the texture shows the frame");
+  }
+  for (int i = 0; i < FX_SHM_SLOTS; ++i) {
+    if (fences[i] != 0) {
+      struct drm_vgem_fence_signal signal = {.fence = fences[i]};
+      drmIoctl(vgem, DRM_IOCTL_VGEM_FENCE_SIGNAL, &signal);
+    }
+  }
+  deferred_test_finish(&test);
+  close(vgem);
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 // A new shm texture of a size just freed stages into warm memory, so its first copy faults no fresh pages, and it
@@ -4417,6 +4673,21 @@ int main(int argc, char* argv[]) {
   }
   if (strcmp(argv[1], "wlroots-renderer-import") == 0) {
     const int result = test_wlroots_renderer_import(&fixture);
+    fixture_finish(&fixture);
+    return result;
+  }
+  if (strcmp(argv[1], "shm-slot-deferred") == 0) {
+    const int result = test_shm_slot_deferred(&fixture);
+    fixture_finish(&fixture);
+    return result;
+  }
+  if (strcmp(argv[1], "shm-slot-deferred-edges") == 0) {
+    const int result = test_shm_slot_deferred_edges(&fixture);
+    fixture_finish(&fixture);
+    return result;
+  }
+  if (strcmp(argv[1], "shm-slot-deferred-busy") == 0) {
+    const int result = test_shm_slot_deferred_busy(&fixture);
     fixture_finish(&fixture);
     return result;
   }
