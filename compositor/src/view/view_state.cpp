@@ -164,6 +164,22 @@ namespace andromeda {
       cancelSizeAnimation();
     }
     const bool wasMaximized = scheduledMaximized();
+    if (scheduledFullscreen()) {
+      // Fullscreen covers the change. The window keeps the screen's size, and only the box it returns to moves on.
+      if (maximized && !wasMaximized) {
+        m_maximizeRestore =
+            m_fullscreenRestoreBox ? std::optional<FloatRestore>{*m_fullscreenRestoreBox} : std::nullopt;
+        m_floatingMaximizedBox = floatingMaximizedBox(maximizedUsableArea());
+        m_fullscreenRestoreBox = m_floatingMaximizedBox;
+      } else if (!maximized && wasMaximized) {
+        const std::optional<FloatRestore> restore = std::exchange(m_maximizeRestore, std::nullopt);
+        const wlr_box* box = restore ? std::get_if<wlr_box>(&*restore) : nullptr;
+        m_fullscreenRestoreBox = box != nullptr ? std::optional{*box} : std::nullopt;
+      }
+      setMaximizedState(maximized);
+      updateForeignState();
+      return;
+    }
     if (maximized && !wasMaximized) {
       // Capture where the float is heading, not where it currently sits.
       // Dropping fullscreen queues a configure and starts a move, so
@@ -473,6 +489,31 @@ namespace andromeda {
   void View::toggleMaximized() { setMaximized(tiled() ? !scheduledMaximized() : !floatingMaximized()); }
 
   void View::setMaximizedLikeClientRequest(bool maximized) {
+    if (scheduledFullscreen()) {
+      // Under fullscreen the request changes only the state the window returns to (xdg_toplevel.set_maximized). A float's
+      // plain maximize and a scrolling column's width keep that by themselves; the edges are a state of the placement.
+      const bool returnsToEdges = restoresEdges(m_placement.restoreTo);
+      const bool followsWorkspace =
+          m_workspace != nullptr && (tiled() || m_workspace->layoutMode() == LayoutMode::Floating);
+      const bool edges = returnsToEdges
+          || (maximized
+              && followsWorkspace
+              && (m_workspace->layoutConfig().clientMaximize == ClientMaximize::Edges
+                  || (tiled() && m_workspace->layoutMode() != LayoutMode::Scrolling)));
+      if (edges) {
+        transitionPlacement({
+            .event = maximized ? PlacementEvent::EnterFullscreen : PlacementEvent::DropEdgeRestore,
+            .flag = maximized,
+        });
+        // The client gets the configure its request asks for.
+        setMaximizedState(scheduledMaximized());
+        return;
+      }
+      if (tiled() && m_workspace != nullptr && m_workspace->layoutMode() != LayoutMode::Scrolling) {
+        setMaximizedState(scheduledMaximized());
+        return;
+      }
+    }
     if (!maximized && maximizedToEdges()) {
       setMaximizedToEdges(false);
       return;
