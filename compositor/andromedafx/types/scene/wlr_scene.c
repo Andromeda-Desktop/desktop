@@ -9362,6 +9362,11 @@ static bool should_blur_node_extend_damage(
     if (!optimized_blur_needs_render(optimized_node)) {
       return false;
     }
+    // The cache draws nothing on the output and renders its source anew, except inside an animated layer.
+    if (!data->transient_effects && !data->persistent_visible) {
+      fx_pass->has_blur = true;
+      return false;
+    }
     break;
   default:
     return false;
