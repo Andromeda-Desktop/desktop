@@ -128,6 +128,9 @@ namespace xdpu {
         std::unique_ptr<PipeWireStream> stream, const CaptureConstraints& constraints, const Selection& selection,
         CaptureCursorMode cursorMode, uint32_t maxFps, DynamicMode dynamicMode, ClosedHandler backendClosedHandler
     );
+    // Runs `ready` once PipeWire gave every stream its node: at once, or later when it is busy. Never when the streams
+    // end first.
+    void whenNodesKnown(std::function<void()> ready);
     std::vector<StreamResult> streamResults() const;
     void setDynamicTarget(const std::optional<Selection>& target);
     void setDynamicMode(DynamicMode mode);
