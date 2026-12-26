@@ -192,13 +192,17 @@ namespace andromeda::index {
             break;
           }
           if (read == Read::NotStored) {
-            goOn = false; // most likely a full disk: no use in reading more now
+            goOn = false; // a full disk or a damaged index: no use in reading more now
             break;
           }
           done += read == Read::Done ? 1 : 0;
         }
       }
       extractor.reset();
+      if (db.damaged()) {
+        m_damaged = true;
+        return;
+      }
       if (done > 0) {
         db.releaseMemory();
         heap::releaseFree();

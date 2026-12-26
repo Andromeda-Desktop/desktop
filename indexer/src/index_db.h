@@ -66,6 +66,8 @@ namespace andromeda::index {
     IndexDb& operator=(const IndexDb&) = delete;
 
     [[nodiscard]] bool ok() const { return m_db != nullptr; }
+    // SQLite found the file malformed: only building it again helps. A full disk or a lock is not that.
+    [[nodiscard]] bool damaged() const { return m_damaged; }
 
     void begin();
     // Keeps all writes since begin(), or none of them (false) when one failed.
@@ -185,6 +187,7 @@ namespace andromeda::index {
     [[nodiscard]] bool belowProgram(std::size_t position) const;
 
     sqlite3* m_db = nullptr;
+    mutable bool m_damaged = false;
     mutable bool m_lost = false;   // something was not written since the file was opened
     mutable bool m_failed = false; // in the transaction that is open now
     bool m_writing = false;        // between begin() and commit()

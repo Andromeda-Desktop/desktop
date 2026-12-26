@@ -526,9 +526,9 @@ int main() {
     check(db.needsContent(id, 6), "but it is after a change");
   }
 
-  // A transaction that fails, behind a lock or on a full disk, says so and leaves nothing.
+  // A page overwritten in the middle is damage; a lock or a full disk is not.
   {
-    const fs::path file = root / "state/failing.db";
+    const fs::path file = root / "state/damaged.db";
     {
       IndexDb bulk(file, true);
       const std::int64_t home = bulk.add(0, "/home", 0, 0, EntryType::Folder);
@@ -557,8 +557,18 @@ int main() {
       db.add(1, "not-kept.txt", 1, 1, EntryType::File);
       check(!db.commit(), "a write to a full disk says that it failed");
       setrlimit(RLIMIT_FSIZE, &before);
-      check(!found(db, "not-kept", "not-kept.txt"), "nothing of it is kept");
+      check(!db.damaged() && !found(db, "not-kept", "not-kept.txt"), "neither is damage, and nothing is half kept");
     }
+    {
+      const auto size = fs::file_size(file);
+      std::fstream raw(file, std::ios::in | std::ios::out | std::ios::binary);
+      raw.seekp(static_cast<std::streamoff>(size / 2));
+      raw << std::string(8192, '\xff');
+    }
+    check(indexIsCurrent(file, "/home"), "the first pages look fine");
+    const IndexDb db(file);
+    db.loadNames();
+    check(db.damaged(), "damage is noticed");
   }
 
   // The content worker pauses only for a discharging battery under the limit.
