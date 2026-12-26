@@ -15,7 +15,7 @@ Use this short description for package metadata:
 | Name             | `andromeda`                                                         |
 | Homepage         | <https://github.com/noctalia-dev/andromeda>                         |
 | Documentation    | <https://docs.noctalia.dev/andromeda/>                              |
-| License          | MIT ([LICENSE](LICENSE))                                          |
+| License          | GPL-3.0-or-later. Ship [LICENSE](LICENSE) (it holds the Noctalia MIT notice) and [NOTICE](../NOTICE) |
 | Version          | Meson `project(... version: ...)` in [`meson.build`](meson.build) |
 | Binary           | `andromeda`                                                         |
 | Session launcher | `start-andromeda`                                                   |
