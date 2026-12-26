@@ -1197,8 +1197,9 @@ void Wallpaper::runAutomation(std::int64_t secondStamp) {
     return;
   }
 
-  if (m_lastAutomationSwitchSecond >= 0
-      && (secondStamp - m_lastAutomationSwitchSecond) < static_cast<std::int64_t>(automation.intervalSeconds)) {
+  if (!wallpaper::rotationDue(
+          m_lastAutomationSwitchSecond, secondStamp, static_cast<std::int64_t>(automation.intervalSeconds)
+      )) {
     return;
   }
 
