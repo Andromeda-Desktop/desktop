@@ -172,6 +172,8 @@ run "$ROOT/compositor/build-debug/tests/pointer-client" "${POINTER_SIZE[@]}" mov
   move $((fx - 30)) "$fy" pause 200 move $(((fx + tx) / 2)) $(((fy + ty) / 2)) pause 200 move "$tx" "$ty" pause 400 release 272 pause 300 > /dev/null
 wait_for "a dropped .lrc file does not give the words" logged "lyrics: words, 3 lines"
 mark
+action seek "[<'0'>]" # past its first seconds, Previous goes to the start of the same song
+sleep 0.5
 player Player.Previous
 wait_for "the song before did not come" logged "lyrics: missing"
 mark
