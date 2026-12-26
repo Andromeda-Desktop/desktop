@@ -1747,6 +1747,11 @@ void BrightnessService::fadeBrightness(const std::string& displayId, float value
 
 bool BrightnessService::fading(const std::string& displayId) const { return m_impl->fades.contains(displayId); }
 
+float BrightnessService::settledBrightness(const BrightnessDisplay& display) const {
+  const auto fade = m_impl->fades.find(display.id);
+  return fade != m_impl->fades.end() ? fade->second.to : display.brightness;
+}
+
 void BrightnessService::requestDdcRefresh() { m_impl->queueDdcRefreshes(); }
 
 void BrightnessService::requestDdcRescan() { m_impl->scheduleDdcDetect(); }
