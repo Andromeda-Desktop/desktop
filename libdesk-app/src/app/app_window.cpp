@@ -831,7 +831,7 @@ void AppWindow::openContextMenu(std::vector<ContextMenuControlEntry> entries, fl
   TooltipManager::instance().onHoverChange(nullptr, nullptr, OutputId::None);
   const auto x = static_cast<std::int32_t>(sceneX - margin);
   const auto y = static_cast<std::int32_t>(sceneY - margin);
-  const bool pointer = origin != ContextMenuOrigin::Button;
+  const bool pointer = origin == ContextMenuOrigin::Pointer || origin == ContextMenuOrigin::PopupButton;
   m_menu->open(ContextMenuPopupRequest{
       .entries = std::move(entries),
       .minMenuWidth = kContextMenuMinWidth * m_uiScale,
@@ -840,6 +840,7 @@ void AppWindow::openContextMenu(std::vector<ContextMenuControlEntry> entries, fl
       .anchor = pointer ? ContextMenuPopup::pointerAnchor(x, y) : PopupAnchorRect{.x = x, .y = y},
       .parent = PopupParent{.surface = m_surface.get()},
       .placement = origin == ContextMenuOrigin::PopupButton ? std::optional{ContextMenuPopup::popupButtonPlacement()}
+          : origin == ContextMenuOrigin::Above ? std::optional{ContextMenuPopup::edgePlacement("bottom", static_cast<std::int32_t>(Tokens::spaceP8 * m_uiScale))}
           : pointer                                          ? std::optional{ContextMenuPopup::pointerPlacement()}
                                                              : std::nullopt,
   });

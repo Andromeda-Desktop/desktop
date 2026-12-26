@@ -38,7 +38,7 @@ namespace {
   constexpr float kEditAmbientOpacity = 0.16F; // behind an edit the wash steps back: the crop is judged against it
   constexpr int kAmbientPx = 64; // DESIGN.md: the cached 64 px thumbnail, scaled up
   constexpr int kFilmPx = 96;
-  constexpr int kPhotoMaxPx = 2048;
+  constexpr int kPhotoMaxPx = 4096;
   constexpr std::size_t kFilmSide = 7; // neighbours shown on each side of the current photo
   constexpr auto kChromeIdle = std::chrono::seconds(2);
 
@@ -149,7 +149,7 @@ namespace {
 
   // Fixed decode sizes: a live resize must not start a decode (and a disk cache file) per frame.
   int photoBucket(float px) {
-    for (const int bucket : {512, 1024, kPhotoMaxPx}) {
+    for (const int bucket : {512, 1024, 2048, kPhotoMaxPx}) {
       if (px <= static_cast<float>(bucket)) {
         return bucket;
       }
@@ -1102,7 +1102,7 @@ void FileGallery::doLayout(Renderer& renderer) {
   // Textures: the photo at the stage size, its 64 px wash, the filmstrip crops; the old holds go after the new ones.
   std::vector<Held> next;
   const std::string current = m_items[m_current].string();
-  const int photoPx = photoBucket(std::ceil(std::max(w, h) * s));
+  const int photoPx = photoBucket(std::ceil(std::max(w, h) * renderer.renderScale()));
   hold(current, photoPx, next, true);
   if (enlarged) {
     hold(current, kZoomPx, next, true); // full resolution while zoomed; the stage-size one shows until it is ready

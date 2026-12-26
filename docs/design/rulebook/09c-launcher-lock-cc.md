@@ -294,3 +294,29 @@ Rules:
 - Under 760 the groups take a row of their own below the title. A bar without the room first leaves out Turn left, then
   makes its tiles 44 wide, then stands in two rows, broken where another kind of control begins. A group with fewer rows
   stands in the middle of the bar. The title keeps only its X when its words don't fit.
+
+### 9.20 Photo library
+
+- Photos opens on the library: every photo and video below Pictures, by the day it was taken, the newest first. The day
+  is the file's own date, then the date in its name, then the file's time. A file that comes, goes or changes shows by
+  itself, and the photo at the top of the view stays where it is.
+- The header is one row: the title, the tabs All, Starred, Videos and Places in the middle of the window, and the search
+  at the end, 212 wide and not under 120. The title gives way first. Under it there are only photos: no sidebar, no
+  toolbar.
+- Photos keep their own shapes, from 9:16 to 2.4:1, in rows about 144 high with 4 between them, 24 from the edge. A full
+  row is as wide as the page; the last row of a day keeps the usual height and ends early.
+- A day's heading is 32 high: the day in semibold, up to two places after it in label_2. Today and Yesterday have their
+  word; a year shows only when it is not this one.
+- The years stand in the last 72 of the page: the year, and a mark for each month with photos, the current one in accent.
+  A press or a drag there goes to that month, and a chip beside the pointer names it.
+- A click opens a photo; Escape or its back button comes back to it. A video plays where it is.
+- The round mark in a photo's corner picks it, and a drag from there picks a run. Once one is picked every mark shows, a
+  click picks more, and a bar 48 high stands 20 above the bottom: the count, Send, Star, Delete, and X to let go. Its
+  menu opens above it, and a message stands over it, never on it.
+- Places shows the five newest photos of each place with their count; its heading opens the place. A place is the photo's
+  own position looked up in the bundled list: nothing leaves the computer.
+- The search looks for every word in the month, the year, the place, the camera, the folder and the name. Typing starts
+  it, Escape clears it.
+- Keys: arrows move, Shift extends, Space picks, Enter opens, Ctrl+A picks all, Delete moves to Trash.
+- The menu of a photo holds what people do with photos. The rest of what Files has for a file is under More.
+- An empty page names what is missing and how it gets there (9.13).

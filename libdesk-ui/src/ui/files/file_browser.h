@@ -118,6 +118,8 @@ public:
     // Per-folder views (FILES-UI-SPEC §16): the view a folder opens with (nullopt = keep the current one), and the
     // view to keep after the user changes it there. Folders only: listings (Trash, Recents, search) never ask.
     std::function<std::optional<struct FileBrowserViewState>(const std::filesystem::path&)> viewFor;
+    // Set and returning true: the host shows something else in place of the view the Gallery was opened from.
+    std::function<bool()> leaveGallery;
     std::function<void(const std::filesystem::path&, const struct FileBrowserViewState&)> viewSaved;
     std::function<void(const std::filesystem::path&)> copyPath; // set: a path part's menu offers Copy Path
     // Set: a path part's menu has the host's "Open In" submenu for the folder, with entry ids from `firstId`; openIn
@@ -181,10 +183,15 @@ public:
     std::filesystem::path dropFolder;
     // Set: the listing draws this page instead of rows (This PC); built again on each content build.
     std::function<std::unique_ptr<Node>(float scale)> page;
+    // The page shows the listing's rows itself (the photo library): it stays when they change, its host keeps the
+    // selection with setSelection(), and the Gallery shows the rows one by one as for any listing.
+    bool pageOfRows = false;
     // Set: activating a row runs this first (folders inside an archive); true = handled.
     std::function<bool(const FileInfo&)> open;
     // Set: a bar above the rows (the archive Extract bar); built again on each content build.
     std::function<std::unique_ptr<Node>(float scale)> banner;
+    // Set: the order this listing opens in; a refresh under the same id keeps the order chosen since.
+    std::optional<FileSort> sort;
   };
 
   // The user's choices for the whole app (Files Settings); the defaults are what pickers and Photos do.
@@ -365,6 +372,8 @@ public:
   [[nodiscard]] std::size_t selectionCount() const noexcept { return m_selected.size(); }
   [[nodiscard]] std::filesystem::path pathOf(const FileInfo& info) const;
   void selectNames(const std::vector<std::string>& names);
+  void leaveGallery(); // back to the view it was opened from, or where Host::leaveGallery goes
+  void setSelection(std::set<std::string> names); // row names, all in the listing (Listing::pageOfRows)
   // FileManager1: exact siblings, including dotfiles only while selected in this folder view.
   void revealNames(const std::vector<std::string>& names);
   // Opens the file's folder with the file selected (Go to Folder on a file path, Show in Folder).
@@ -515,8 +524,8 @@ private:
   void syncGallery();
   void galleryStep(int delta);
   void galleryAction(std::string_view action, float sceneX, float sceneY);
-  void leaveGallery(); // Esc or the back button: the view the Gallery was opened from
   void syncCustomPage(Page& page);
+  [[nodiscard]] bool ownPageShown() const; // the listing's page, not hidden behind the Gallery
   void logGeometry();
   void springLoad();
   void placeRenameField();

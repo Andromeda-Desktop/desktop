@@ -41,7 +41,7 @@ _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic'
 
 _files_lib = static_library('files_core',
   sources: files('src/trash.cpp', 'src/archive_listing.cpp', 'src/permission_access.cpp', 'src/server_url.cpp',
-    'src/tags.cpp', 'src/exif_date.cpp', 'src/state_file.cpp', 'src/admin_session.cpp', 'src/pdf_save.cpp',
+    'src/tags.cpp', 'src/exif_date.cpp', 'src/media_facts.cpp', 'src/state_file.cpp', 'src/admin_session.cpp', 'src/pdf_save.cpp',
     'src/files_settings.cpp', 'src/photo_meta.cpp', 'src/photo_save.cpp'),
   dependencies: _desk_app_dep.partial_dependency(compile_args: true, includes: true, sources: true),
   cpp_args: _warnings,
@@ -59,7 +59,7 @@ _files_app = shared_library('andromeda-files',
     'src/select_pattern_sheet.cpp',
     'src/settings_window.cpp',
     'src/folder_compare.cpp',
-    'src/smart_folders.cpp',
+    'src/smart_folders.cpp', 'src/photo_library.cpp', 'src/photos_page.cpp',
     'src/smart_folder_sheet.cpp',
     'src/compress_sheet.cpp',
     'src/extract_sheet.cpp',
@@ -130,6 +130,10 @@ test('server_url', executable('server_url_test', 'tests/server_url_test.cpp', li
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('exif_date', executable('exif_date_test', 'tests/exif_date_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('media_facts', executable('media_facts_test', 'tests/media_facts_test.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('photo_library', executable('photo_library_test', 'tests/photo_library_test.cpp', 'src/photo_library.cpp', 'src/offline_map.cpp',
+  link_with: _files_lib, dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('pdf_save', executable('pdf_save_test', 'tests/pdf_save_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('photo_save', executable('photo_save_test', 'tests/photo_save_test.cpp', link_with: _files_lib,
