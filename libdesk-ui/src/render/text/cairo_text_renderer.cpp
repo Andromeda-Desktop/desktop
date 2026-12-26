@@ -2459,6 +2459,8 @@ bool CairoTextRenderer::buildAtlasQuads(
       entry.ink = CacheEntry::Ink::Runs;
       entry.atlasGeneration = coverageGeneration;
       entry.colorGeneration = colorGeneration;
+      entry.atlasContentGeneration=m_atlas.contentGeneration();entry.colorContentGeneration=m_colorAtlas.contentGeneration();
+      entry.atlasPageSize=m_atlas.size();entry.colorPageSize=m_colorAtlas.size();
       entry.bytes = 0;
       for (const QuadRun& run : runs) {
         entry.bytes += (run.positions.size() + run.texcoords.size()) * sizeof(float);
@@ -2469,6 +2471,7 @@ bool CairoTextRenderer::buildAtlasQuads(
     if (atlas.generation() == generation) {
       entry.ink = &atlas == &m_colorAtlas ? CacheEntry::Ink::ColorAtlas : CacheEntry::Ink::Atlas;
       entry.atlasGeneration = generation;
+      entry.atlasContentGeneration=atlas.contentGeneration();entry.atlasPageSize=atlas.size();
       entry.quadPositions = runs.empty() ? std::vector<float>{} : std::move(runs.front().positions);
       entry.quadTexcoords = runs.empty() ? std::vector<float>{} : std::move(runs.front().texcoords);
       entry.bytes = (entry.quadPositions.size() + entry.quadTexcoords.size()) * sizeof(float);
@@ -2595,6 +2598,30 @@ CairoTextRenderer::CacheEntry* CairoTextRenderer::lookupOrRasterize(
             && hit->atlasGeneration != atlasOf(*hit).generation();
     if (!stale) {
       return hit;
+    }
+    // A preserved growth keeps glyph pixels/positions; adjust normalized UVs without reshaping.
+    const auto remap=[](std::vector<float>& uv,int oldSize,int newSize){
+      if(oldSize==newSize)return;
+      const float factor=static_cast<float>(oldSize)/static_cast<float>(newSize);
+      for(float& v:uv)v*=factor;
+    };
+    if(hit->ink==CacheEntry::Ink::Runs
+        &&hit->atlasContentGeneration==m_atlas.contentGeneration()
+        &&hit->colorContentGeneration==m_colorAtlas.contentGeneration()
+        &&hit->atlasPageSize>0&&hit->colorPageSize>0){
+      for(auto& run:hit->runs)remap(run.texcoords,run.color?hit->colorPageSize:hit->atlasPageSize,
+                                             run.color?m_colorAtlas.size():m_atlas.size());
+      hit->atlasGeneration=m_atlas.generation();hit->colorGeneration=m_colorAtlas.generation();
+      hit->atlasPageSize=m_atlas.size();hit->colorPageSize=m_colorAtlas.size();
+      return hit;
+    }
+    if(hit->ink==CacheEntry::Ink::Atlas||hit->ink==CacheEntry::Ink::ColorAtlas){
+      const auto& atlas=atlasOf(*hit);
+      if(hit->atlasContentGeneration==atlas.contentGeneration()&&hit->atlasPageSize>0&&atlas.texture()!=0){
+        remap(hit->quadTexcoords,hit->atlasPageSize,atlas.size());
+        hit->atlasGeneration=atlas.generation();hit->atlasPageSize=atlas.size();
+        return hit;
+      }
     }
     m_cache.erase(key);
   }
