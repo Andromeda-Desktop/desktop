@@ -1,0 +1,34 @@
+# Temporary, for this branch alone: the update helper's tests with its Arch backend. Publishes nothing.
+name: scratch-update-helper-arch
+on:
+  push:
+    branches: [scratch/update-helper-arch-tests]
+permissions:
+  contents: read
+jobs:
+  helper:
+    runs-on: ubuntu-latest
+    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: tests
+            run: cargo test --locked -p andromeda-update-helper -p andromeda-update
+          - name: clippy
+            run: cargo clippy --locked -p andromeda-update-helper --all-targets -- -D warnings
+          - name: format
+            run: cargo fmt -p andromeda-update-helper --check
+    name: ${{ matrix.name }}
+    steps:
+      - run: pacman -Syu --noconfirm --needed git rust clang dbus
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # As a normal user, as on a developer's machine: the tests use a private root and database in a temporary folder.
+      - run: |
+          pacman -Q pacman rust
+          useradd -m tester
+          chown -R tester: .
+          su tester -c 'cd system && ${{ matrix.run }}'
