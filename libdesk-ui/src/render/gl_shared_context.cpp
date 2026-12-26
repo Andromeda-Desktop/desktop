@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <dlfcn.h>
 #include <format>
 #include <iterator>
@@ -282,6 +284,7 @@ void GlSharedContext::recreateRootContext() {
     throw std::runtime_error("cannot recreate EGL root context before initialization");
   }
 
+  if(std::getenv("ANDROMEDA_RENDER_INVENTORY")!=nullptr) std::fputs("PROGMEM group_reset reason=root_recreate\n",stderr);
   eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
   if (m_rootContext != EGL_NO_CONTEXT) {
     eglDestroyContext(m_display, m_rootContext);
