@@ -1,5 +1,5 @@
-// Queued surfaces that a callback of an earlier one destroys (run it with the address sanitizer to see a use after
-// free).
+// A surface's scale while its window touches monitors of different scales, and queued surfaces that a callback of an
+// earlier one destroys (run it with the address sanitizer to see a use after free).
 
 #include "platform/surface.h"
 #include "render/backend/native_egl_window.h"
@@ -76,6 +76,25 @@ namespace {
 } // namespace
 
 int main() {
+  {
+    FakeSurface surface(true);
+    surface.initialize();
+    surface.enterOutput(2);
+    surface.preferScale(240);
+    surface.enterOutput(1); // overlaps a second monitor and comes back: the compositor's scale never changed
+    expect(surface.effectiveBufferScale() == 2.0F, "touching a monitor of a lower scale dropped the compositor's scale");
+    surface.preferScale(120);
+    expect(surface.effectiveBufferScale() == 1.0F, "a new scale from the compositor was not taken");
+  }
+  {
+    FakeSurface surface(false);
+    surface.initialize();
+    surface.enterOutput(2);
+    expect(surface.effectiveBufferScale() == 2.0F, "without a compositor scale the monitor's counts");
+    surface.enterOutput(1);
+    expect(surface.effectiveBufferScale() == 1.0F, "without a compositor scale the last monitor entered counts");
+  }
+  drain();
   {
     int renders = 0;
     auto first = std::make_unique<FakeSurface>();
