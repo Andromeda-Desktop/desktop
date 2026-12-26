@@ -10,6 +10,7 @@
 #   - the next edit does not go on from the original, or a save with everything back at rest is not the original again,
 #     byte for byte,
 #   - Escape does not leave the editor with the file as it was, or Save a Copy replaces a file.
+#   - closing the window with an unsaved edit does not ask, or Save there does not save the photo and close it.
 # Shots go to $OUT (default ./artifacts/files-photo-edit).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-photo-edit}
@@ -198,4 +199,30 @@ wait_log "$m" "photo edit saved B_tower \(edited\).jpg" 10 || fail "Save a Copy 
 [[ $(sha256sum < "$SRC/B_tower.jpg") == "$before" ]] || fail "Save a Copy changed the photo"
 IFS='|' read -r width height _ _ turn <<< "$(facts "$SRC/B_tower (edited).jpg")"
 [[ $width == 1600 && $height == 2400 && $turn == 1 ]] || fail "the copy is $width x $height, Orientation $turn"
+
+# Closing the window asks about the edit: Escape keeps both, Enter (Save) saves the photo and then closes.
+close_window() {
+  local id
+  id=$(run "$ANDROMEDA" windows --json | jq -r '[.. | objects | select(.app_id? == "dev.andromeda.Files")][0].id')
+  run "$ANDROMEDA" msg "window-close:$id" > /dev/null
+}
+gone() { [[ $(run "$ANDROMEDA" windows --json | jq '[.. | objects | select(.app_id? == "dev.andromeda.Files")] | length') == 0 ]]; }
+m=$(mark); keys tap 105                       # Left
+wait_log "$m" "gallery 1 of" || fail "Left did not go to the first photo"
+m=$(mark); keys tap 18
+wait_log "$m" "photo edit ready" 10 || fail "the first photo did not open for the last edit"
+m=$(mark); keys tap 19                        # R
+wait_log "$m" "photo edit turns 1" || fail "R did not turn the first photo"
+m=$(mark); close_window
+wait_log "$m" "photo edit asks before the window closes" || fail "closing the window did not ask about the edit"
+m=$(mark); keys tap 1                         # Escape
+wait_log "$m" "photo edit stays" || fail "Escape did not take the question away"
+run "$ANDROMEDA" settle > /dev/null
+gone && fail "Escape closed the window with its edit"
+m=$(mark); close_window
+wait_log "$m" "photo edit asks before the window closes" || fail "closing the window a second time did not ask"
+run "$ANDROMEDA" settle > /dev/null
+m=$(mark); keys tap 28                        # Enter
+wait_log "$m" "photo edit saved A_lake.jpg" 10 || fail "Save in the question did not save the photo"
+poll_for 10 gone || fail "the window did not close after the save"
 echo "pass files_photo_edit"

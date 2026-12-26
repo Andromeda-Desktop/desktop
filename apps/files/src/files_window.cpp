@@ -671,6 +671,13 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
       m_terminal->setWidth(width);
     }
   });
+  m_window.setCloseGuard([this] {
+    if (unsavedPhoto() == nullptr) {
+      return true;
+    }
+    closeAfterPhotos();
+    return false;
+  });
   m_window.setLayoutCallback([this] {
     showPanes();
     if (std::exchange(m_hoverStale, false)) {

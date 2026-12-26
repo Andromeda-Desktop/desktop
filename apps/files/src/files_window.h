@@ -304,6 +304,10 @@ public:
   void photoToOriginal(const std::filesystem::path& photo);
   void undoPhotoSave(const std::filesystem::path& photo, const photo_save::Undo& undo);
   void photoChanged(const std::filesystem::path& photo);
+  // The pane whose edit would go with the window: it has changes, or is being saved.
+  [[nodiscard]] FileBrowser* unsavedPhoto() const;
+  void closeAfterPhotos(); // asks about each such edit, then closes the window
+  bool m_closeOnceSaved = false;
   void showPhotoProblem(photo_save::Problem problem, const std::filesystem::path& photo);
   // Send to <phone> in the Gallery: the connected paired phone, else the first paired one.
   [[nodiscard]] std::optional<LinkShare::Device> galleryPhone() const;
