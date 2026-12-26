@@ -1777,6 +1777,7 @@ if build_tests
     'wayland_output_scale',
     'wayland_toplevels_identity',
     'webp_decoder',
+    'color_profile',
     'widget_action',
     'widget_definition',
     'widget_settings_schema',
