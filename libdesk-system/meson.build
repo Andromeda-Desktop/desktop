@@ -191,6 +191,9 @@ if _dbus_run_session.found()
   test('secret_agents', _dbus_run_session, args: ['--',
     executable('secret_agents_test', 'tests/secret_agents_test.cpp', link_with: desk_system_lib,
       dependencies: _deps, include_directories: _inc)])
+  test('network_manager', _dbus_run_session, args: ['--',
+    executable('network_manager_test', 'tests/network_manager_test.cpp', link_with: desk_system_lib,
+      dependencies: _deps, include_directories: _inc)])
 endif
 
 if not get_option('calculator').disabled()
