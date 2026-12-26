@@ -287,8 +287,10 @@ void ImageProgram::abandon() noexcept {
 
 namespace {
   thread_local std::uint64_t proofDirectDraws = 0;
+  thread_local int proofOverrideMode = -1;
 }
 std::uint64_t imageStateProofDrawCount() noexcept { return proofDirectDraws; }
+void imageStateProofSetMode(int mode) noexcept { proofOverrideMode = mode; }
 
 void ImageProgram::draw(
     TextureId texture, float surfaceWidth, float surfaceHeight, float width, float height, const Color& tint,
@@ -321,7 +323,12 @@ void ImageProgram::draw(
     std::fprintf(stderr, "image-state-proof renderer=%s\n", renderer != nullptr ? renderer : "unknown");
     return disabled;
   }();
-  if (baseline) {
+  const int proofMode = proofOverrideMode >= 0 ? proofOverrideMode : (baseline ? 0 : 1);
+  if (m_proofLastMode != proofMode) {
+    m_uniforms.reset(); // the baseline arm bypasses the cache; never reuse its stale assumptions
+    m_proofLastMode = proofMode;
+  }
+  if (proofMode == 0) {
     glUniform2f(m_surfaceSizeLocation, surfaceWidth, surfaceHeight);
     glUniform2f(m_rectLocation, width, height);
     glUniform4f(m_tintLocation, tint.r, tint.g, tint.b, tint.a);
@@ -356,23 +363,34 @@ void ImageProgram::draw(
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture.value()));
     glUniform1i(m_samplerLocation, 0);
   } else {
+    // Third arm keeps geometry/link constants cached, uploads every active material value directly.
+    // This probes whether material comparison costs are responsible for the heavily changing style case.
+    const auto directMaterial = [&](Uniform key) {
+      if (proofMode != 2) return false;
+      switch (key) {
+      case Uniform::SurfaceSize: case Uniform::Rect: case Uniform::TexSize:
+      case Uniform::UvRect: case Uniform::Transform: case Uniform::Sampler:
+        return false;
+      default: return true;
+      }
+    };
     const auto uniform1i = [&](Uniform key, GLint location, GLint value) {
-      if (m_uniforms.changed(key, std::array{value})) {
+      if (directMaterial(key) || m_uniforms.changed(key, std::array{value})) {
         glUniform1i(location, value);
       }
     };
     const auto uniform1f = [&](Uniform key, GLint location, GLfloat value) {
-      if (m_uniforms.changed(key, std::array{value})) {
+      if (directMaterial(key) || m_uniforms.changed(key, std::array{value})) {
         glUniform1f(location, value);
       }
     };
     const auto uniform2f = [&](Uniform key, GLint location, GLfloat x, GLfloat y) {
-      if (m_uniforms.changed(key, std::array{x, y})) {
+      if (directMaterial(key) || m_uniforms.changed(key, std::array{x, y})) {
         glUniform2f(location, x, y);
       }
     };
     const auto uniform4f = [&](Uniform key, GLint location, GLfloat x, GLfloat y, GLfloat z, GLfloat w) {
-      if (m_uniforms.changed(key, std::array{x, y, z, w})) {
+      if (directMaterial(key) || m_uniforms.changed(key, std::array{x, y, z, w})) {
         glUniform4f(location, x, y, z, w);
       }
     };

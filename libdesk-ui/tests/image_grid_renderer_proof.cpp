@@ -24,10 +24,17 @@
 #include <string>
 #include <string_view>
 #include <time.h>
+#include <cerrno>
+#include <cstring>
+#include <linux/perf_event.h>
+#include <sys/ioctl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #include <vector>
 
 // Diagnostic-only symbol from the paired ImageProgram build; no production interface.
 std::uint64_t imageStateProofDrawCount() noexcept;
+void imageStateProofSetMode(int mode) noexcept;
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -221,6 +228,85 @@ struct Scene {
     for (auto& texture : textures) context.textureManager().unload(texture);
   }
 };
+
+struct OwnPmu {
+  int leader=-1, member=-1;
+  static int open(std::uint64_t config,int group) {
+    perf_event_attr a{};
+    a.type=PERF_TYPE_HARDWARE; a.size=sizeof(a); a.config=config;
+    a.disabled=group<0; a.exclude_kernel=1; a.exclude_hv=1;
+    a.read_format=PERF_FORMAT_GROUP|PERF_FORMAT_TOTAL_TIME_ENABLED|PERF_FORMAT_TOTAL_TIME_RUNNING;
+    // Own current thread only, no host or other-process inspection; permission failure stays a missing counter.
+    return static_cast<int>(syscall(SYS_perf_event_open,&a,0,-1,group,PERF_FLAG_FD_CLOEXEC));
+  }
+  OwnPmu(){
+    leader=open(PERF_COUNT_HW_INSTRUCTIONS,-1);
+    if(leader>=0)member=open(PERF_COUNT_HW_CPU_CYCLES,leader);
+    if(leader<0||member<0){std::fprintf(stderr,"own PMU unavailable: %s\n",std::strerror(errno));closeAll();}
+  }
+  void closeAll(){if(member>=0)close(member);if(leader>=0)close(leader);member=leader=-1;}
+  ~OwnPmu(){closeAll();}
+  void start(){if(leader>=0&&(ioctl(leader,PERF_EVENT_IOC_RESET,PERF_IOC_FLAG_GROUP)!=0||ioctl(leader,PERF_EVENT_IOC_ENABLE,PERF_IOC_FLAG_GROUP)!=0))closeAll();}
+  std::array<double,2> stop(){
+    if(leader<0)return {-1,-1};
+    if(ioctl(leader,PERF_EVENT_IOC_DISABLE,PERF_IOC_FLAG_GROUP)!=0){closeAll();return {-1,-1};}
+    std::array<std::uint64_t,5> v{};
+    if(read(leader,v.data(),sizeof(v))!=static_cast<ssize_t>(sizeof(v))||v[0]!=2||v[1]==0||v[1]!=v[2]||v[3]==0||v[4]==0){closeAll();return {-1,-1};}
+    return {static_cast<double>(v[3]),static_cast<double>(v[4])};
+  }
+};
+void runPaired(RenderContext& context,float scale,int height,const char* onlyScene) {
+  TimerQuery query;
+  OwnPmu pmu;
+  const std::array<const char*,3> names{"old","cache","lite"};
+  for(int icon:{48,64,128})for(std::string_view kind:{"scroll","churn","full"}){
+    if(kind!="scroll"&&icon!=64)continue;
+    if(onlyScene&&kind!=std::string_view(onlyScene))continue;
+    std::array<std::unique_ptr<RenderTarget>,3> targets;
+    std::array<std::unique_ptr<Scene>,3> scenes;
+    for(int arm=0;arm<3;++arm){
+      auto k=static_cast<std::size_t>(arm);
+      targets[k]=std::make_unique<RenderTarget>();auto& t=*targets[k];
+      t.createOffscreen(context);t.setContentScale(scale);t.setLogicalSize(1920,static_cast<std::uint32_t>(height));
+      t.resize(static_cast<std::uint32_t>(std::lround(1920.0F*scale)),static_cast<std::uint32_t>(std::lround(static_cast<float>(height)*scale)));
+      require(t.isReady()&&context.makeCurrent(t),"paired target");
+      scenes[k]=std::make_unique<Scene>(context,icon,scale,height,kind);
+      t.forgetPixels();scenes[k]->root.layout(t.renderer());imageStateProofSetMode(arm);
+      require(context.renderScene(t,&scenes[k]->root),"paired initial frame");scenes[k]->root.clearDirty();glFinish();
+    }
+    std::array<std::vector<double>,3> cpu,finish,gpu,instructions,cycles;
+    std::array<std::vector<double>,2> pairedRatio;
+    for(int f=0;f<48;++f){
+      std::array<double,3> c{};
+      for(int j=0;j<3;++j){
+        int arm=(f+j)%3;auto k=static_cast<std::size_t>(arm);
+        auto& t=*targets[k];auto& scene=*scenes[k];scene.step(f+1);scene.root.layout(t.renderer());
+        if(kind=="full")t.forgetPixels();
+        require(context.makeCurrent(t),"paired bind");glFinish();imageStateProofSetMode(arm);
+        query.start();pmu.start();const auto w0=wallMs(),cpuStart=threadMs();
+        bool drawn=context.renderScene(t,&scene.root);
+        auto submit=threadMs()-cpuStart;auto work=pmu.stop();auto elapsed=query.stop();auto end=wallMs()-w0;
+        require(drawn,"paired render missed update");scene.root.clearDirty();
+        if(f>=12){cpu[k].push_back(submit);finish[k].push_back(end);gpu[k].push_back(elapsed);if(work[0]>0){instructions[k].push_back(work[0]);cycles[k].push_back(work[1]);}c[k]=submit;}
+      }
+      if(f>=12){require(c[0]>0,"invalid CPU sample");for(int arm=1;arm<3;++arm)pairedRatio[static_cast<std::size_t>(arm-1)].push_back(c[static_cast<std::size_t>(arm)]/c[0]);}
+      if(f==5||f==47){
+        std::array<std::vector<std::uint8_t>,3> pixels;
+        for(std::size_t k=0;k<3;++k){auto&t=*targets[k];pixels[k].resize(static_cast<std::size_t>(t.bufferWidth())*t.bufferHeight()*4);require(context.readPixels(t,pixels[k]),"paired full pixels");}
+        require(pixels[0]==pixels[1]&&pixels[0]==pixels[2],"paired mode switching pixel mismatch");
+      }
+    }
+    for(std::size_t k=0;k<3;++k){
+      const bool valid= instructions[k].size()==cpu[k].size();
+      std::printf("paired scale=%.1f icon=%d scene=%.*s arm=%s n=%zu cpu=%.4f/%.4f finish=%.4f/%.4f gpu=%.4f/%.4f instructions=%.0f cycles=%.0f ratio=%.3f/%.3f\n",
+       scale,icon,static_cast<int>(kind.size()),kind.data(),names[k],cpu[k].size(),percentile(cpu[k],.5),percentile(cpu[k],.95),percentile(finish[k],.5),percentile(finish[k],.95),percentile(gpu[k],.5),percentile(gpu[k],.95),
+       valid?percentile(instructions[k],.5):-1.0,valid?percentile(cycles[k],.5):-1.0,k?percentile(pairedRatio[k-1],.5):1.0,k?percentile(pairedRatio[k-1],.95):1.0);
+      require(context.makeCurrent(*targets[k]),"paired teardown");scenes[k]->unload(context);
+    }
+    imageStateProofSetMode(-1);
+    std::printf("PAIRED SAME-PROCESS EXACT PIXEL PASS scale=%.1f icon=%d scene=%.*s\n",scale,icon,static_cast<int>(kind.size()),kind.data());
+  }
+}
 } // namespace
 
 int main() {
@@ -260,6 +346,10 @@ int main() {
       const std::string_view gpu(renderer);
       require(gpu.find("Intel") != gpu.npos && (gpu.find("520") != gpu.npos || gpu.find("SKL") != gpu.npos), "HD520 not selected");
       std::printf("renderer=%s pixels=%ux%u\n", renderer, target.bufferWidth(), target.bufferHeight());
+      if (std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_PAIRED") != nullptr) {
+        runPaired(context,scale,height,onlyScene);
+        continue;
+      }
       const bool timed = !count && !dump.is_open();
       // Do not let unsupported or disjoint timer queries prevent a separate pixel/count receipt.
       auto query = timed ? std::make_unique<TimerQuery>() : nullptr;

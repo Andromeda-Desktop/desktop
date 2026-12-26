@@ -68,6 +68,7 @@ private:
 
   ShaderProgram m_program;
   mutable UniformCache m_uniforms;
+  mutable int m_proofLastMode = -1; // diagnostic only for same-process arms
   GLint m_positionLocation = -1;
   GLint m_texCoordLocation = -1;
   GLint m_surfaceSizeLocation = -1;
