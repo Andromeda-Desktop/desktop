@@ -164,6 +164,20 @@ int main() {
     TEST_CHECK(planned() == 3);
     TEST_CHECK(!service.canRedoEdit());
 
+    // The disk refuses: the step stays, and works once the file can be read again.
+    const auto laterFile = folder / (split.id + ".ics");
+    const auto aside = root / "aside.ics";
+    std::filesystem::rename(laterFile, aside);
+    std::filesystem::create_symlink(laterFile, laterFile);
+    TEST_CHECK(result(service, [&](const auto& done) { service.undoEdit(done); }).status == EditStatus::FileError);
+    TEST_CHECK(!service.canRedoEdit());
+    std::filesystem::remove(laterFile);
+    std::filesystem::rename(aside, laterFile);
+    TEST_CHECK(result(service, [&](const auto& done) { service.undoEdit(done); }).status == EditStatus::Done);
+    TEST_CHECK(planned() == 0);
+    TEST_CHECK(result(service, [&](const auto& done) { service.redoEdit(done); }).status == EditStatus::Done);
+    TEST_CHECK(planned() == 3);
+
     // Another program changed the file since: undo leaves its change alone.
     const auto file = folder / (added.id + ".ics");
     const std::string changed = contents(file) + "\r\n";
