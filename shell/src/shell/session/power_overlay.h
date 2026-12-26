@@ -126,7 +126,8 @@ private:
   void setMode(Mode mode);
   // Drops the surface but keeps the session-end state, so windows behind it take input.
   void hideSurface();
-  // Countdown and Blockers survive a lost surface: the sheet comes back, or the action goes on without an output.
+  // Countdown and Blockers survive a lost surface: the sheet comes back. Without an output the countdown's action goes
+  // on, and the blocker sheet waits for one: apps are still open.
   void onSurfaceLost();
   void restoreSheet();
   void startCountdown();
@@ -196,6 +197,7 @@ private:
   bool m_countPaused = false;
   Label* m_countLabel = nullptr;
   Node* m_level = nullptr;
+  // The windows that were open at the last check of a session end.
   std::vector<ToplevelInfo> m_blockers;
   wl_output* m_output = nullptr;
   std::unique_ptr<LayerSurface> m_surface;
@@ -236,7 +238,7 @@ private:
 
   std::optional<Waiting> m_waiting;
   std::function<void()> m_waitingChanged;
-  // The app that Show put the sheet aside for.
+  // The app that Show put the sheet aside for; empty while the sheet shows or waits for a screen.
   std::string m_shownApp;
   // The blocker sheet: its list changes in place, so a scroll, the pointer and the focus stay where they are.
   std::vector<BlockerRow> m_blockerRows;
