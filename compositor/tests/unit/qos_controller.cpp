@@ -3,6 +3,7 @@
 #include "qos/holds.h"
 
 #include "check.h"
+#include "private_bus.h"
 
 #include <wayland-server-core.h>
 
@@ -15,6 +16,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -23,6 +25,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/stat.h>
+#include <systemd/sd-bus.h>
 #include <unistd.h>
 
 using andromeda::SystemdUnits;
@@ -242,6 +245,49 @@ namespace {
 
   private:
     const char* m_name;
+  };
+
+  // org.freedesktop.systemd1 on a private bus. It notes every call with the unit it names, and answers each one
+  // unless `silent`.
+  class FakeManager {
+  public:
+    explicit FakeManager(const std::string& address) {
+      if (sd_bus_new(&m_bus) < 0
+          || sd_bus_set_address(m_bus, address.c_str()) < 0
+          || sd_bus_set_bus_client(m_bus, 1) < 0
+          || sd_bus_start(m_bus) < 0
+          || sd_bus_add_filter(m_bus, nullptr, onMessage, this) < 0
+          || sd_bus_request_name(m_bus, "org.freedesktop.systemd1", 0) < 0) {
+        std::perror("fake systemd");
+        std::exit(2);
+      }
+    }
+    ~FakeManager() { sd_bus_flush_close_unref(m_bus); }
+    FakeManager(const FakeManager&) = delete;
+    FakeManager& operator=(const FakeManager&) = delete;
+
+    void process() {
+      while (sd_bus_process(m_bus, nullptr) > 0) {
+      }
+    }
+    [[nodiscard]] bool saw(const std::string& call) const { return std::ranges::contains(calls, call); }
+
+    std::vector<std::string> calls; // "<method> <unit>"
+    bool silent = false;
+
+  private:
+    static int onMessage(sd_bus_message* message, void* data, sd_bus_error* /*error*/) {
+      auto* self = static_cast<FakeManager*>(data);
+      const char* unit = nullptr;
+      if (sd_bus_message_is_method_call(message, "org.freedesktop.systemd1.Manager", nullptr) <= 0
+          || sd_bus_message_read(message, "s", &unit) < 0) {
+        return 0;
+      }
+      self->calls.push_back(std::format("{} {}", sd_bus_message_get_member(message), unit));
+      return self->silent ? 1 : sd_bus_reply_method_return(message, "");
+    }
+
+    sd_bus* m_bus = nullptr;
   };
 
   // Runs until the file has text or 3 s pass.
@@ -528,6 +574,52 @@ ANDROMEDA_TEST(aFreezeHoldEndsWhileTheAppIsOpenedOrVisible) {
   snapshot.opensUnknown = true;
   CHECK(!frozenWith());
   registry().holds.releaseOwner(":1.5");
+}
+
+// The bus goes while systemd still owes the answer to a freeze, and the app comes back to the front meanwhile.
+ANDROMEDA_TEST(anAppFollowsItsTierAgainAfterTheBusCameBack) {
+  Fixture fixture;
+  PrivateBus daemon{.address = "unix:path=" + (fixture.root / "bus").string()};
+  daemon.start();
+  setenv("DBUS_SESSION_BUS_ADDRESS", daemon.address.c_str(), 1);
+  auto manager = std::make_unique<FakeManager>(daemon.address);
+  manager->silent = true;
+  SystemdUnits units(fixture.loop);
+  Snapshot snapshot;
+  snapshot.windows = {window(300, true)};
+  registry().freezeHidden = true;
+  const std::string freeze = std::format("FreezeUnit {}", kEditor);
+  const std::string properties = std::format("SetUnitProperties {}", kEditor);
+  const auto sees = [&](const std::string& call) {
+    return fixture.runUntil([&] {
+      manager->process();
+      return manager->saw(call);
+    });
+  };
+  {
+    Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
+    controller.schedule();
+    CHECK(sees(freeze));
+
+    daemon.stop();
+    CHECK(fixture.runUntil([&units] { return !units.active(); }));
+    snapshot.windows = {window(300, false)};
+    controller.focus(300);
+    fixture.run(10);
+    CHECK(registry().apps.at(kEditor).tier == Tier::Focus);
+
+    std::filesystem::remove(fixture.root / "bus");
+    daemon.start();
+    manager = std::make_unique<FakeManager>(daemon.address);
+    CHECK(sees(properties));
+
+    snapshot.windows = {window(300, true)};
+    controller.schedule();
+    CHECK(sees(freeze));
+  }
+  registry().freezeHidden = false;
+  manager.reset();
+  daemon.stop();
 }
 
 int main() { return RUN_TESTS(); }
