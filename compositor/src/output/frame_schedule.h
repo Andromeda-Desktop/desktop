@@ -88,6 +88,20 @@ namespace andromeda {
     return apart >= refreshNs / 2;
   }
 
+  // The rounds of frame callbacks an output sent. A frame that asks to tear always sends, and its round counts for its
+  // refresh whether or not its flip then tears.
+  struct FrameDoneRounds {
+    uint64_t lastVblankNs = 0;
+
+    [[nodiscard]] bool send(uint64_t vblankNs, uint64_t refreshNs, bool tearing) {
+      if (!tearing && !frameDoneRoundDue(vblankNs, lastVblankNs, refreshNs)) {
+        return false;
+      }
+      lastVblankNs = vblankNs;
+      return true;
+    }
+  };
+
   // How far a motion that starts from rest moves in the first frame drawn, ms: one refresh of `refreshNs`, or of the
   // mode's `refreshMhz` while the output's own cadence is unknown, as under variable refresh. 0 when neither is known.
   [[nodiscard]] inline double firstFrameStepMs(uint64_t refreshNs, int refreshMhz) {

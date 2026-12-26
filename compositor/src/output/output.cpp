@@ -2392,13 +2392,8 @@ namespace andromeda {
     }
   }
 
-  bool Output::frameDoneRoundDue(uint64_t nowNs) {
-    const uint64_t vblankNs = latestVblankNs(nowNs, m_lastPresentNs, m_refreshNs);
-    if (!andromeda::frameDoneRoundDue(vblankNs, m_frameDoneVblankNs, m_refreshNs)) {
-      return false;
-    }
-    m_frameDoneVblankNs = vblankNs;
-    return true;
+  bool Output::frameDoneRoundDue(uint64_t nowNs, bool tearing) {
+    return m_frameDoneRounds.send(latestVblankNs(nowNs, m_lastPresentNs, m_refreshNs), m_refreshNs, tearing);
   }
 
   void Output::runFrame() {
@@ -3652,7 +3647,7 @@ namespace andromeda {
       // callbacks they ask for meanwhile a few milliseconds after these, in the same refresh. A frame that a commit
       // starts in a refresh whose callbacks already went out sends none either: the next refresh's frame event does.
       // A tearing frame is shown when it is ready, so each one has its own round.
-      if (requestTearing || frameDoneRoundDue(nowNs)) {
+      if (frameDoneRoundDue(nowNs, requestTearing)) {
         const FrameLimit::SkipHeld skipHeld;
         wlr_scene_output_send_frame_done(m_sceneOutput, &now);
       } else {
@@ -3971,8 +3966,9 @@ namespace andromeda {
     // frame in one refresh leaves the callbacks to the next refresh's frame event, which the tick brings when nothing
     // else does. A game with a frame limit gets its callback from the limit's own timer.
     if (!frame.frameDoneSettled) {
-      if (frame.requestTearing
-          || frameDoneRoundDue(static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec))) {
+      if (frameDoneRoundDue(
+              static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec), frame.requestTearing
+          )) {
         const FrameLimit::SkipHeld skipHeld;
         wlr_scene_output_send_frame_done(m_sceneOutput, &now);
       } else {

@@ -368,8 +368,9 @@ namespace andromeda {
     // (late_latch.h). False: draw now.
     bool holdForLateLatch();
     // Whether a round of frame callbacks may go out now: one per refresh, so a client that draws a frame per callback
-    // draws one per refresh. Counts the round as sent. Always true without a fixed refresh rate.
-    bool frameDoneRoundDue(uint64_t nowNs);
+    // draws one per refresh, and one for each frame that asks to tear. Counts the round as sent. Always true without a
+    // fixed refresh rate.
+    bool frameDoneRoundDue(uint64_t nowNs, bool tearing);
     static void onLateLatch(void* data);
     // Sets the timer to an absolute CLOCK_MONOTONIC instant, 0 to disarm.
     void armLateLatch(uint64_t untilNs);
@@ -612,8 +613,7 @@ namespace andromeda {
     // unknown, including under adaptive sync, whose refresh varies.
     uint64_t m_lastPresentNs = 0;
     uint64_t m_refreshNs = 0;
-    // The vblank that began the refresh in which the last round of frame callbacks went out.
-    uint64_t m_frameDoneVblankNs = 0;
+    FrameDoneRounds m_frameDoneRounds;
     uint64_t m_lastPresentSeq = 0;
     uint64_t m_lastPresentHandledNs = 0;
     bool m_appliedConfiguredScale = false;
