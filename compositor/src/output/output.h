@@ -556,9 +556,9 @@ namespace andromeda {
       bool gammaPending = false;
       bool commitFailed = false;
       bool busyRetry = false;
-      // The frame callbacks went out before the render; a second round after the commit would answer the callbacks
-      // clients asked for meanwhile within the same refresh.
-      bool frameDoneSent = false;
+      // The frame's round of callbacks is settled before the render: sent, or left to the next refresh. A round after
+      // the commit would answer the callbacks clients asked for meanwhile within the same refresh.
+      bool frameDoneSettled = false;
       // A mirror frame: completeMirrorFrame commits it.
       bool mirror = false;
       wlr_output_state state{};

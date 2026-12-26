@@ -2394,7 +2394,7 @@ namespace andromeda {
 
   bool Output::frameDoneRoundDue(uint64_t nowNs) {
     const uint64_t vblankNs = latestVblankNs(nowNs, m_lastPresentNs, m_refreshNs);
-    if (vblankNs != 0 && vblankNs == m_frameDoneVblankNs) {
+    if (!andromeda::frameDoneRoundDue(vblankNs, m_frameDoneVblankNs, m_refreshNs)) {
       return false;
     }
     m_frameDoneVblankNs = vblankNs;
@@ -3650,12 +3650,14 @@ namespace andromeda {
       // Before the render, so clients draw their next frame while we composite (1-3 ms more per period). The render
       // thread runs while clients are served, so the call at the bottom is skipped for this frame: it would answer the
       // callbacks they ask for meanwhile a few milliseconds after these, in the same refresh. A frame that a commit
-      // starts in a refresh whose callbacks already went out sends none either: the frame event after its flip does.
+      // starts in a refresh whose callbacks already went out sends none either: the next refresh's frame event does.
       if (frameDoneRoundDue(nowNs)) {
         const FrameLimit::SkipHeld skipHeld;
         wlr_scene_output_send_frame_done(m_sceneOutput, &now);
+      } else {
+        m_tickWanted = true;
       }
-      frame.frameDoneSent = true;
+      frame.frameDoneSettled = true;
       bool& built = frame.built;
       {
         ANDROMEDA_ZONE("Output::buildState");
@@ -3964,12 +3966,16 @@ namespace andromeda {
 
     pollBackdrops();
 
-    // Once per frame whatever became of it: see comment above. Never gate this on commit success. A game with a frame
-    // limit gets its callback from the limit's own timer.
-    if (!frame.frameDoneSent) {
-      (void)frameDoneRoundDue(static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec));
-      const FrameLimit::SkipHeld skipHeld;
-      wlr_scene_output_send_frame_done(m_sceneOutput, &now);
+    // Once per refresh whatever became of the frame: see comment above. Never gate this on commit success. A second
+    // frame in one refresh leaves the callbacks to the next refresh's frame event, which the tick brings when nothing
+    // else does. A game with a frame limit gets its callback from the limit's own timer.
+    if (!frame.frameDoneSettled) {
+      if (frameDoneRoundDue(static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec))) {
+        const FrameLimit::SkipHeld skipHeld;
+        wlr_scene_output_send_frame_done(m_sceneOutput, &now);
+      } else {
+        m_tickWanted = true;
+      }
     }
     if (m_workspaceGroup != nullptr) {
       m_workspaceGroup->sendSlideFrameDone(&now);
