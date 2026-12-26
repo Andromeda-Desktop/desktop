@@ -72,6 +72,8 @@ namespace {
   constexpr std::int64_t kSaveEvery = 5;  // seconds of playback between saves
   constexpr std::size_t kMostClips = 60;  // frames kept for the Up next strip, 230 KB each
   constexpr int kFrameSecond = 5;         // where the strip's frame comes from when a length is unknown
+  constexpr std::chrono::milliseconds kRescanQuiet{1000};  // without a change in the music folders before they are read
+  constexpr std::chrono::milliseconds kRescanLatest{8000}; // while songs keep coming
   constexpr auto kLoadHold = std::chrono::milliseconds(300);
 
   std::string pathFromUri(const std::string& uri) {
@@ -320,13 +322,9 @@ void PlayerApp::startup() {
   const char* music = g_get_user_special_dir(G_USER_DIRECTORY_MUSIC);
   const std::filesystem::path root = music != nullptr ? music : std::filesystem::path(g_get_home_dir()) / "Music";
   m_library = std::make_unique<MusicLibrary>(root, std::filesystem::path(g_get_user_cache_dir()) / "andromeda/player/library.json");
-  m_library->scan([this] {
-    for (const auto& view : m_sessions) {
-      if (!view->m_pendingOpen) {
-        view->libraryChanged();
-      }
-    }
-  });
+  m_watcher.watch(root, [this](DirectoryWatcher::Event event, const std::string&, const std::string&) { musicEvent(event); },
+                  DirectoryWatcher::Follow::Path);
+  scanLibrary();
   const auto available = [this] { return !focused().m_pendingOpen; };
   // The plain arrows and letters belong to a library page while it is shown; the alternates work there too.
   commands().add({.id = "player.play-pause", .label = i18n::tr("player.commands.player-play-pause"), .group = "Playback",
@@ -386,6 +384,70 @@ void PlayerApp::startup() {
                   .shortcut = KeyChord{.sym = XKB_KEY_m, .modifiers = 0}, .enabled = available,
                   .run = [this] { focused().mpv().toggleMute(); },
                   .alternate = KeyChord{.sym = XKB_KEY_m, .modifiers = KeyMod::Ctrl | KeyMod::Shift}});
+}
+
+void PlayerApp::scanLibrary() {
+  m_library->scan([this, before = m_library->playlists()] {
+    const bool lists = m_library->playlists() != before;
+    for (const auto& view : m_sessions) {
+      if (!view->m_pendingOpen) {
+        view->libraryChanged();
+        if (lists && view->m_window != nullptr && view->m_sidebar != nullptr) {
+          view->m_window->rebuildSidebar();
+        }
+      }
+    }
+  }, [this] { watchFolders(); });
+}
+
+void PlayerApp::watchFolders() {
+#if !defined(__APPLE__) // kqueue holds a file open for each folder, and an app there may open 256: the root alone is watched
+  std::erase_if(m_musicWatches, [this](const auto& watch) {
+    const bool gone = !std::ranges::contains(m_library->folders(), watch.first);
+    if (gone) {
+      m_watcher.unwatch(watch.second);
+    }
+    return gone;
+  });
+  for (const auto& folder : m_library->folders()) {
+    if (m_musicWatches.contains(folder)) {
+      continue;
+    }
+    const auto id = m_watcher.watch(folder, [this, folder](DirectoryWatcher::Event event, const std::string&, const std::string&) {
+      if (event == DirectoryWatcher::Event::Gone) {
+        m_musicWatches.erase(folder); // one with the same name may come back
+      }
+      musicEvent(event);
+    });
+    if (id < 0) {
+      kLog.warn("{} music folders are not watched", m_library->folders().size() - m_musicWatches.size());
+      break;
+    }
+    m_musicWatches.emplace(folder, id);
+    // What went into a new folder before its watch.
+    musicEvent(DirectoryWatcher::Event::Overflow);
+  }
+#endif
+}
+
+void PlayerApp::musicEvent(DirectoryWatcher::Event event) {
+  const bool waiting = m_rescan.active();
+  // The end of a write follows; until then it only puts a scan off, so that a song is not read half copied.
+  if (event == DirectoryWatcher::Event::Changed && !waiting) {
+    return;
+  }
+  const auto now = std::chrono::steady_clock::now();
+  if (!waiting) {
+    m_rescanBy = now + kRescanLatest;
+  }
+  const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(m_rescanBy - now);
+  m_rescan.start(std::clamp(left, std::chrono::milliseconds(0), kRescanQuiet), [this] {
+    if (m_library->scanning()) {
+      musicEvent(DirectoryWatcher::Event::Overflow);
+    } else {
+      scanLibrary();
+    }
+  });
 }
 
 void PlayerApp::playlistsChanged(std::function<void()> then) {

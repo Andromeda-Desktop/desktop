@@ -80,13 +80,16 @@ struct MusicLibrary::Result {
   std::vector<MusicAlbum> albums;
   std::vector<std::size_t> songs;
   std::vector<MusicPlaylist> playlists;
+  std::vector<fs::path> folders;
   std::unique_ptr<LibrarySearch> search;
+  bool sameTracks = false; // no file new, gone or changed since the scan before
 };
 
 bool MusicLibrary::hasAudioExtension(const fs::path& path) {
   std::string ext = path.extension().string();
   std::ranges::transform(ext, ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-  static constexpr std::string_view kExts[] = {".flac", ".mp3", ".ogg", ".opus", ".m4a", ".aac", ".wav", ".wv", ".ape", ".alac", ".aiff"};
+  static constexpr std::string_view kExts[] = {".flac", ".mp3", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".wav", ".wv", ".ape", ".alac",
+                                               ".aiff", ".aif", ".aifc", ".wma", ".mka", ".mpc", ".tta", ".dsf"};
   return std::ranges::find(kExts, ext) != std::end(kExts);
 }
 
@@ -521,13 +524,25 @@ LibraryHits MusicLibrary::search(std::string_view query) const {
   return hits;
 }
 
-void MusicLibrary::scan(std::function<void()> done) {
+void MusicLibrary::writeCache(const std::vector<MusicTrack>& tracks) const {
+  nlohmann::json cache{{"version", kCacheVersion}, {"tracks", nlohmann::json::array()}};
+  for (const MusicTrack& t : tracks) {
+    cache["tracks"].push_back(toJson(t));
+  }
+  // A path that is not UTF-8 is stored damaged, so its file is read again next time.
+  if (!andromeda::writeFileReplacing(m_cacheFile,
+                                     cache.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace))) {
+    kLog.warn("cannot write {}", m_cacheFile.string());
+  }
+}
+
+void MusicLibrary::scan(std::function<void()> done, std::function<void()> finished) {
   if (m_scanning.exchange(true)) {
     return;
   }
   // Start from the previous result (or the cache) so unchanged files are not opened again.
   std::vector<MusicTrack> previous = m_tracks;
-  m_worker = std::jthread([this, previous = std::move(previous), done = std::move(done), edits = m_playlistEdits,
+  m_worker = std::jthread([this, previous = std::move(previous), done = std::move(done), finished = std::move(finished), edits = m_playlistEdits,
                            alive = std::weak_ptr<bool>(m_alive)](std::stop_token stop) mutable {
     std::unordered_map<std::string, MusicTrack> known;
     if (previous.empty()) {
@@ -554,6 +569,7 @@ void MusicLibrary::scan(std::function<void()> done) {
 
     auto result = std::make_shared<Result>();
     std::size_t opened = 0;
+    std::size_t kept = 0;
     std::error_code ec;
     // Own walk: a folder that fails to read (EIO on a network mount) is skipped, not the rest of the library.
     std::vector<fs::path> pending{m_root};
@@ -566,6 +582,7 @@ void MusicLibrary::scan(std::function<void()> done) {
         std::error_code typeError;
         if (it->is_directory(typeError) && !it->is_symlink(typeError)) {
           pending.push_back(path);
+          result->folders.push_back(path);
           continue;
         }
         if (!it->is_regular_file(typeError) || !hasAudioExtension(path)) {
@@ -574,6 +591,7 @@ void MusicLibrary::scan(std::function<void()> done) {
         const std::int64_t mtime = mtimeOf(path);
         if (const auto k = known.find(path.string()); k != known.end() && k->second.mtimeNs == mtime) {
           result->tracks.push_back(k->second);
+          ++kept;
           continue;
         }
         MusicTrack track;
@@ -591,6 +609,7 @@ void MusicLibrary::scan(std::function<void()> done) {
     if (stop.stop_requested()) {
       return;
     }
+    result->sameTracks = kept == known.size() && kept == result->tracks.size();
     std::ranges::sort(result->tracks, {}, &MusicTrack::path);
     result->albums = groupAlbums(result->tracks);
     result->songs = songOrder(result->tracks, result->albums);
@@ -603,19 +622,22 @@ void MusicLibrary::scan(std::function<void()> done) {
     result->playlists = readPlaylists(m_root / "Playlists");
     result->search = std::make_unique<LibrarySearch>(result->tracks, result->albums, result->songs, result->playlists);
 
-    nlohmann::json cache{{"version", kCacheVersion}, {"tracks", nlohmann::json::array()}};
-    for (const MusicTrack& t : result->tracks) {
-      cache["tracks"].push_back(toJson(t));
-    }
-    // A path that is not UTF-8 is stored damaged, so its file is read again next time.
-    if (!andromeda::writeFileReplacing(m_cacheFile,
-                                       cache.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace))) {
-      kLog.warn("cannot write {}", m_cacheFile.string());
+    if (!result->sameTracks) {
+      writeCache(result->tracks);
     }
     kLog.debug("scan read {} files", opened);
 
-    DeferredCall::callLater([this, alive, result, edits, done = std::move(done)] {
+    DeferredCall::callLater([this, alive, result, edits, done = std::move(done), finished = std::move(finished)] {
       if (alive.expired()) {
+        return;
+      }
+      m_folders = std::move(result->folders);
+      m_scanning = false;
+      if (finished) {
+        finished();
+      }
+      if (std::exchange(m_scanned, true) && result->sameTracks && result->playlists == m_playlists
+          && std::ranges::equal(result->albums, m_albums, {}, &MusicAlbum::art, &MusicAlbum::art)) {
         return;
       }
       m_tracks = std::move(result->tracks);
@@ -626,7 +648,6 @@ void MusicLibrary::scan(std::function<void()> done) {
       if (edits != m_playlistEdits) {
         reloadPlaylists();
       }
-      m_scanning = false;
       kLog.info("library: {} albums, {} tracks, {} playlists", m_albums.size(), m_tracks.size(), m_playlists.size());
       if (done) {
         done();

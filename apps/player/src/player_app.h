@@ -117,6 +117,14 @@ private:
   std::optional<PlayerSettingsFile> m_settings; // from startup(), once the state is loaded
   Signal<const PlayerSettings&>::ScopedConnection m_settingsEdited;
   std::unique_ptr<MusicLibrary> m_library;
+  void scanLibrary();
+  // Songs, covers and playlists that come, go or change while the Player runs: a while after the last event the music
+  // folders are scanned again.
+  void watchFolders();
+  void musicEvent(DirectoryWatcher::Event event);
+  std::map<std::filesystem::path, DirectoryWatcher::WatchId> m_musicWatches;
+  Timer m_rescan;
+  std::chrono::steady_clock::time_point m_rescanBy; // while m_rescan runs: it is not put off beyond this
   std::vector<std::unique_ptr<PlayerWindow>> m_sessions;
   PlayerWindow* m_selected = nullptr;
   // A window that started playing while an open was pending; it becomes selected if that open fails.
