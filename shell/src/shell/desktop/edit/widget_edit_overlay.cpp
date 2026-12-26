@@ -11,6 +11,7 @@
 #include "i18n/i18n.h"
 #include "notification/notification_manager.h"
 #include "notification/notifications.h"
+#include "render/animation/motion_service.h"
 #include "render/backend/render_backend.h"
 #include "render/render_context.h"
 #include "render/render_target.h"
@@ -223,6 +224,7 @@ struct WidgetEditOverlay::OverlaySurface {
   Box* dropFill = nullptr;
   Node* galleryGroup = nullptr;
   Node* galleryContent = nullptr;
+  Node* pillGroup = nullptr;
   Input* search = nullptr;
   Node* barGroup = nullptr;
   Node* popoverGroup = nullptr;
@@ -231,6 +233,20 @@ struct WidgetEditOverlay::OverlaySurface {
   desktop_edit::View view;
   // Set until everything on it is drawn anew.
   bool stale = true;
+  // Rest rects of the last drawn gallery / pill so glass and content slide together.
+  std::optional<WidgetBox> openGalleryRect;
+  std::vector<std::pair<WidgetBox, float>> openTileGlass;
+  std::optional<WidgetBox> pillRect;
+  float galleryOffset = 0.0F;
+  float galleryTravel = 0.0F;
+  AnimationManager::Id galleryAnim = 0;
+  bool galleryTargetShown = true;
+  float pillOffset = 0.0F;
+  float pillTravel = 0.0F;
+  AnimationManager::Id pillAnim = 0;
+  bool pillTargetShown = false;
+  bool motionInitialized = false;
+  std::vector<Node*> glassFallbackNodes;
   // Each close button, by its widget: a drag shows and hides them.
   std::vector<std::pair<std::string, Node*>> closes;
   std::vector<float> chipWidths;
@@ -286,6 +302,7 @@ void WidgetEditOverlay::enter(std::vector<Screen> screens) {
   m_query.clear();
   m_scroll = 0.0F;
   m_chipScroll = 0.0F;
+  m_galleryFolded = false;
   m_focus.reset();
   m_hover.reset();
   m_keyboardFocus = false;
@@ -347,6 +364,9 @@ void WidgetEditOverlay::dispatch(const desktop_edit::Event& event) {
   }
   if (m_services.layout.widgets() != before) {
     m_services.host.rebuild(m_services.layout.shown());
+  }
+  if (std::holds_alternative<desktop_edit::Dragging>(m_state.mode) && typingSurface() != nullptr) {
+    setSearchFocus(nullptr);
   }
   if (!std::holds_alternative<desktop_edit::Dragging>(m_state.mode)) {
     m_services.host.endLift(
@@ -916,6 +936,7 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
       refresh();
     });
     surface.search = static_cast<Input*>(surface.galleryGroup->addChild(std::move(search)));
+    surface.pillGroup = surface.root->addChild(ui::node({}));
     surface.barGroup = surface.root->addChild(ui::node({}));
     surface.popoverGroup = surface.root->addChild(ui::node({}));
     surface.ringGroup = surface.root->addChild(ui::node({}));
@@ -925,7 +946,9 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
     ghost->setVisible(false);
     surface.ghost = static_cast<ImageNode*>(surface.root->addChild(std::move(ghost)));
     // The dispatcher serves the search field only: nothing drawn above the gallery takes its presses.
-    for (Node* above : {surface.barGroup, surface.popoverGroup, surface.ringGroup, static_cast<Node*>(surface.ghost)}) {
+    for (Node* above :
+         {surface.pillGroup, surface.barGroup, surface.popoverGroup, surface.ringGroup,
+          static_cast<Node*>(surface.ghost)}) {
       above->setHitTestVisible(false);
     }
     surface.dispatcher.setSceneRoot(surface.root.get());
@@ -936,14 +959,32 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
   const auto height = static_cast<float>(surface.surface->height());
   surface.root->setSize(width, height);
   for (Node* group :
-       {surface.under, surface.galleryGroup, surface.galleryContent, surface.barGroup, surface.popoverGroup,
-        surface.ringGroup}) {
+       {surface.under, surface.galleryGroup, surface.galleryContent, surface.pillGroup, surface.barGroup,
+        surface.popoverGroup, surface.ringGroup}) {
     group->setSize(width, height);
   }
 
+  const desktop_edit::GalleryState desired = currentGalleryState();
+  auto pillProbe = ui::label({
+      .text = i18n::tr("desktop-widgets.edit.widgets"),
+      .fontSize = Tokens::typeBody.size * scale,
+      .fontWeight = FontWeight::SemiBold,
+      .maxLines = 1,
+  });
+  pillProbe->measure(renderer);
+  const float pillWidth = std::ceil(pillProbe->width())
+      + Tokens::sizeSymbol * scale
+      + Tokens::spaceP8 * scale
+      + 2.0F * Tokens::spaceP16 * scale;
   desktop_edit::ViewInput input{
-      .screenWidth = screen->width, .screenHeight = screen->height, .usable = screen->usable, .scroll = m_scroll,
-      .chipScroll = m_chipScroll, .rtl = Style::rtl()
+      .screenWidth = screen->width,
+      .screenHeight = screen->height,
+      .usable = screen->usable,
+      .scroll = m_scroll,
+      .chipScroll = m_chipScroll,
+      .gallery = desired,
+      .pillWidth = pillWidth,
+      .rtl = Style::rtl(),
   };
   const float cardRadius = Style::scaledRadius(Tokens::radiusR24, scale);
   for (const auto& placed : m_services.layout.shown()) {
@@ -992,11 +1033,20 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
   if (std::exchange(surface.stale, false)) {
     input.held.reset();
     drawWidgets(surface, *surface.under, desktop_edit::buildView(input, metrics));
-    drawGallery(surface, *surface.galleryContent);
+    switch (desired) {
+    case desktop_edit::GalleryState::Open:
+      drawGallery(surface, *surface.galleryContent);
+      break;
+    case desktop_edit::GalleryState::Folded:
+      drawPill(surface, *surface.pillGroup);
+      break;
+    case desktop_edit::GalleryState::Away:
+      break;
+    }
     drawBar(surface, *surface.barGroup);
     drawPopover(surface, *surface.popoverGroup);
     drawFocusRing(surface, *surface.ringGroup);
-    updateGlass(surface);
+    syncGalleryMotion(surface, desired);
   }
   placeDrag(surface);
   surface.dispatcher.syncPointerHover();
@@ -1061,6 +1111,7 @@ void WidgetEditOverlay::placeDrag(OverlaySurface& surface) {
 }
 
 void WidgetEditOverlay::drawWidgets(OverlaySurface& surface, Node& parent, const desktop_edit::View& all) {
+  surface.glassFallbackNodes.clear();
   clearChildren(parent);
   surface.closes.clear();
   Renderer& renderer = surface.surface->renderTarget().renderer();
@@ -1068,14 +1119,18 @@ void WidgetEditOverlay::drawWidgets(OverlaySurface& surface, Node& parent, const
   const std::optional<std::string> selected = selectedId();
   const float cardRadius = Style::scaledRadius(Tokens::radiusR24, scale);
   const std::string key = surface.key;
-  // A widget under the gallery lies under its glass, and its outline with it.
-  auto above = ui::node({});
-  above->setSize(parent.width(), parent.height());
+  // A widget under the gallery (or under the folded pill) lies under its glass, and its outline with it.
+  std::optional<WidgetBox> galleryRect;
+  std::optional<WidgetBox> pillRect;
   for (const ViewItem& item : surface.view.items) {
     if (item.part == Part::Gallery) {
-      above->setSize(parent.width(), item.rect.y);
+      galleryRect = item.rect;
+    } else if (item.part == Part::ShowGallery) {
+      pillRect = item.rect;
     }
   }
+  auto above = ui::node({});
+  above->setSize(parent.width(), galleryRect ? galleryRect->y : parent.height());
   above->setClipChildren(true);
   Node& outlines = *parent.addChild(std::move(above));
 
@@ -1089,8 +1144,18 @@ void WidgetEditOverlay::drawWidgets(OverlaySurface& surface, Node& parent, const
         const WidgetBox ring{
             item.rect.x - gap, item.rect.y - gap, item.rect.width + 2.0F * gap, item.rect.height + 2.0F * gap
         };
+        Node* ringParent = &outlines;
+        if (pillRect
+            && ring.x < pillRect->x + pillRect->width
+            && pillRect->x < ring.x + ring.width
+            && ring.y + ring.height > pillRect->y) {
+          auto pillClip = ui::node({});
+          pillClip->setSize(parent.width(), pillRect->y);
+          pillClip->setClipChildren(true);
+          ringParent = outlines.addChild(std::move(pillClip));
+        }
         const float radius = m_services.host.cornerRadiusOf(item.id).value_or(cardRadius) + gap;
-        Box* box = addBox(outlines, ring, std::min(radius, ring.height * 0.5F), clearColorSpec());
+        Box* box = addBox(*ringParent, ring, std::min(radius, ring.height * 0.5F), clearColorSpec());
         box->setBorder(fixedColorSpec(Color{1.0F, 1.0F, 1.0F, 0.95F}), Tokens::componentDesktopEditRing * scale);
       }
     }
@@ -1128,6 +1193,8 @@ void WidgetEditOverlay::drawWidgets(OverlaySurface& surface, Node& parent, const
 
 void WidgetEditOverlay::drawGallery(OverlaySurface& surface, Node& parent) {
   clearChildren(parent);
+  surface.openGalleryRect.reset();
+  surface.openTileGlass.clear();
   Renderer& renderer = surface.surface->renderTarget().renderer();
   const float scale = uiScale();
   const std::string key = surface.key;
@@ -1139,7 +1206,12 @@ void WidgetEditOverlay::drawGallery(OverlaySurface& surface, Node& parent) {
 
   for (const ViewItem& item : surface.view.items) {
     const bool hovered = m_hover && m_hover->part == item.part && m_hover->index == item.index;
-    if (item.part == Part::Search) {
+    if (item.part == Part::Gallery) {
+      surface.openGalleryRect = item.rect;
+      const auto screen = std::ranges::find(m_screens, key, &Screen::key);
+      surface.galleryTravel =
+          screen != m_screens.end() ? std::max(0.0F, screen->height - item.rect.y + Tokens::spaceP32 * scale) : 0.0F;
+    } else if (item.part == Part::Search) {
       addBox(parent, item.rect, item.rect.height * 0.5F, colorSpecFromRole(ColorRole::Fill1));
       const float inset = Tokens::spaceP12 * scale;
       Glyph* glass = addGlyph(
@@ -1187,6 +1259,16 @@ void WidgetEditOverlay::drawGallery(OverlaySurface& surface, Node& parent) {
       addAccessible(*chips, rect, name, [this, index = item.index, key] {
         click({.part = Part::Chip, .index = index}, key);
       });
+    } else if (item.part == Part::HideGallery) {
+      addBox(
+          parent, item.rect, item.rect.height * 0.5F, colorSpecFromRole(hovered ? ColorRole::Fill2 : ColorRole::Fill1)
+      );
+      Glyph* chevron =
+          addGlyph(parent, renderer, "chevron-down", Tokens::sizeSymbol * scale, colorSpecFromRole(ColorRole::Label1));
+      centre(*chevron, item.rect);
+      addAccessible(parent, item.rect, i18n::tr("desktop-widgets.edit.hide-widgets"), [this, key] {
+        click({.part = Part::HideGallery}, key);
+      });
     } else if (item.part == Part::Tile && static_cast<std::size_t>(item.index) < m_offers.size()) {
       if (strip == nullptr) {
         auto node = ui::node({});
@@ -1202,6 +1284,15 @@ void WidgetEditOverlay::drawGallery(OverlaySurface& surface, Node& parent) {
       const auto preview = m_previews.find(offer.type);
       if (offer.entry != nullptr && preview == m_previews.end()) {
         missing = true;
+      }
+      if (preview != m_previews.end() && preview->second->radius > 0.0F) {
+        WidgetBox tileBody = preview->second->body;
+        tileBody.x += item.rect.x;
+        tileBody.y += item.rect.y;
+        const WidgetBox& stripBox = surface.view.strip;
+        if (tileBody.x >= stripBox.x && tileBody.x + tileBody.width <= stripBox.x + stripBox.width) {
+          surface.openTileGlass.emplace_back(tileBody, preview->second->radius);
+        }
       }
       if (preview != m_previews.end() && preview->second->texture) {
         auto image = std::make_unique<ImageNode>();
@@ -1244,6 +1335,54 @@ void WidgetEditOverlay::drawGallery(OverlaySurface& surface, Node& parent) {
   if (missing) {
     schedulePreviews();
   }
+}
+
+void WidgetEditOverlay::drawPill(OverlaySurface& surface, Node& parent) {
+  clearChildren(parent);
+  const auto it = std::ranges::find(surface.view.items, Part::ShowGallery, &ViewItem::part);
+  if (it == surface.view.items.end()) {
+    return;
+  }
+  Renderer& renderer = surface.surface->renderTarget().renderer();
+  const float scale = uiScale();
+  const std::string key = surface.key;
+  const WidgetBox& rect = it->rect;
+  surface.pillRect = rect;
+  const auto screen = std::ranges::find(m_screens, key, &Screen::key);
+  surface.pillTravel =
+      screen != m_screens.end() ? std::max(0.0F, screen->height - rect.y + Tokens::spaceP32 * scale) : 0.0F;
+  const bool hovered = m_hover && m_hover->part == Part::ShowGallery;
+  if (hovered) {
+    addBox(parent, rect, rect.height * 0.5F, colorSpecFromRole(ColorRole::Fill1));
+  }
+  const float padX = Tokens::spaceP16 * scale;
+  const float gap = Tokens::spaceP8 * scale;
+  const float iconSize = Tokens::sizeSymbol * scale;
+  const std::string text = i18n::tr("desktop-widgets.edit.widgets");
+  Glyph* chevron = addGlyph(parent, renderer, "chevron-up", iconSize, colorSpecFromRole(ColorRole::Label1));
+  const float maxTextWidth = std::max(0.0F, rect.width - 2.0F * padX - iconSize - gap);
+  Label* label = addLabel(
+      parent, renderer,
+      {.text = text,
+       .size = Tokens::typeBody.size * scale,
+       .color = ColorRole::Label1,
+       .weight = FontWeight::SemiBold,
+       .maxWidth = maxTextWidth}
+  );
+  const float contentWidth = iconSize + gap + label->width();
+  const float startX = std::round(rect.x + (rect.width - contentWidth) * 0.5F);
+  const float iconY = std::round(rect.y + (rect.height - chevron->height()) * 0.5F);
+  const float labelY = std::round(rect.y + (rect.height - label->height()) * 0.5F);
+  if (Style::rtl()) {
+    label->setPosition(startX, labelY);
+    chevron->setPosition(startX + label->width() + gap, iconY);
+  } else {
+    chevron->setPosition(startX, iconY);
+    label->setPosition(startX + iconSize + gap, labelY);
+  }
+  addAccessible(parent, rect, i18n::tr("desktop-widgets.edit.show-widgets"), [this, key] {
+    click({.part = Part::ShowGallery}, key);
+  });
 }
 
 void WidgetEditOverlay::drawBar(OverlaySurface& surface, Node& parent) {
@@ -1351,10 +1490,132 @@ void WidgetEditOverlay::drawFocusRing(OverlaySurface& surface, Node& parent) {
     }
     const float radius = item.part == Part::Tile ? Style::scaledRadius(Tokens::radiusR24, uiScale())
                                                  : item.rect.height * 0.5F;
+    float y = item.rect.y;
+    if (item.part == Part::ShowGallery) {
+      y += surface.pillOffset;
+    } else if (
+        item.part == Part::Search
+        || item.part == Part::Chip
+        || item.part == Part::HideGallery
+        || item.part == Part::Tile
+    ) {
+      y += surface.galleryOffset;
+    }
     FocusRing ring;
-    ring.sync(parent, true, {item.rect.x, item.rect.y, item.rect.width, item.rect.height, radius});
+    ring.sync(parent, true, {item.rect.x, y, item.rect.width, item.rect.height, radius});
     break;
   }
+}
+
+desktop_edit::GalleryState WidgetEditOverlay::currentGalleryState() const noexcept {
+  return desktop_edit::galleryState(std::holds_alternative<desktop_edit::Dragging>(m_state.mode), m_galleryFolded);
+}
+
+void WidgetEditOverlay::foldGallery(bool folded) {
+  if (m_galleryFolded == folded) {
+    return;
+  }
+  m_galleryFolded = folded;
+  if (folded) {
+    setSearchFocus(nullptr);
+    m_focus = FocusStop{Part::ShowGallery, {}, 0};
+    announce(i18n::tr("desktop-widgets.edit.show-widgets"));
+  } else {
+    m_focus = FocusStop{Part::HideGallery, {}, 0};
+    announce(i18n::tr("desktop-widgets.edit.hide-widgets"));
+  }
+  m_hover.reset();
+  refresh();
+}
+
+void WidgetEditOverlay::syncGalleryMotion(OverlaySurface& surface, desktop_edit::GalleryState desired) {
+  const bool wantOpen = desired == desktop_edit::GalleryState::Open;
+  const bool wantPill = desired == desktop_edit::GalleryState::Folded;
+  if (!surface.motionInitialized) {
+    surface.motionInitialized = true;
+    surface.galleryTargetShown = wantOpen;
+    surface.pillTargetShown = wantPill;
+    surface.galleryOffset = wantOpen ? 0.0F : surface.galleryTravel;
+    surface.pillOffset = wantPill ? 0.0F : surface.pillTravel;
+    applyGalleryOffsets(surface);
+    return;
+  }
+  const auto drivePanel = [this, &surface](
+                              bool want, bool& targetShown, float& offset, const float& travel,
+                              AnimationManager::Id& anim, Node* group
+                          ) {
+    const float target = want ? 0.0F : travel;
+    const bool changed = want != targetShown;
+    targetShown = want;
+    if (!changed) {
+      if (anim == 0) {
+        offset = target;
+      }
+      return;
+    }
+    const bool instant = !MotionService::instance().enabled() || MotionService::instance().reduced();
+    if (instant || travel <= 0.0F) {
+      if (anim != 0) {
+        surface.animations.cancel(anim);
+        anim = 0;
+      }
+      offset = target;
+      return;
+    }
+    if (want && anim == 0) {
+      offset = travel;
+    }
+    group->setVisible(true);
+    const auto& spring = want ? Tokens::springOpen : Tokens::springClose;
+    anim = surface.animations.drive(
+        anim, offset, target, Style::spring(spring),
+        [this, s = &surface, &offset](float v) {
+          offset = v;
+          applyGalleryOffsets(*s);
+          s->surface->requestRedraw();
+        },
+        [this, s = &surface, &anim, &offset, &targetShown, &travel] {
+          anim = 0;
+          offset = targetShown ? 0.0F : travel;
+          applyGalleryOffsets(*s);
+          s->surface->requestRedraw();
+        },
+        group, 0.0F, Unit::Px, true
+    );
+    if (anim == 0) {
+      offset = target;
+    }
+  };
+  drivePanel(
+      wantOpen, surface.galleryTargetShown, surface.galleryOffset, surface.galleryTravel, surface.galleryAnim,
+      surface.galleryGroup
+  );
+  drivePanel(
+      wantPill, surface.pillTargetShown, surface.pillOffset, surface.pillTravel, surface.pillAnim, surface.pillGroup
+  );
+  applyGalleryOffsets(surface);
+}
+
+void WidgetEditOverlay::applyGalleryOffsets(OverlaySurface& surface) {
+  const bool showOpen = surface.openGalleryRect.has_value()
+      && (surface.galleryTargetShown || surface.galleryAnim != 0 || surface.galleryOffset < surface.galleryTravel);
+  const bool showPill = surface.pillRect.has_value()
+      && (surface.pillTargetShown || surface.pillAnim != 0 || surface.pillOffset < surface.pillTravel);
+  surface.galleryGroup->setVisible(showOpen);
+  surface.galleryGroup->setTranslation(0.0F, surface.galleryOffset);
+  surface.pillGroup->setVisible(showPill);
+  surface.pillGroup->setTranslation(0.0F, surface.pillOffset);
+  if (m_keyboardFocus
+      && m_focus
+      && m_activeScreen == surface.key
+      && (m_focus->part == Part::Search
+          || m_focus->part == Part::Chip
+          || m_focus->part == Part::HideGallery
+          || m_focus->part == Part::Tile
+          || m_focus->part == Part::ShowGallery)) {
+    drawFocusRing(surface, *surface.ringGroup);
+  }
+  updateGlass(surface);
 }
 
 void WidgetEditOverlay::updateGlass(OverlaySurface& surface) {
@@ -1375,30 +1636,23 @@ void WidgetEditOverlay::updateGlass(OverlaySurface& surface) {
     );
   };
   // Shapes draw in this order, the first lowest.
-  for (const ViewItem& item : surface.view.items) {
-    if (item.part == Part::Gallery) {
-      card(
-          item.rect, Style::scaledRadius(Tokens::componentDesktopEditGalleryRadius, scale), glass::Role::Panel,
-          surface.galleryGroup, true
-      );
+  if (surface.galleryGroup->visible() && surface.openGalleryRect) {
+    WidgetBox rect = *surface.openGalleryRect;
+    rect.y += surface.galleryOffset;
+    card(
+        rect, Style::scaledRadius(Tokens::componentDesktopEditGalleryRadius, scale), glass::Role::Panel,
+        surface.galleryGroup, true
+    );
+    for (const auto& [tileBody, tileRadius] : surface.openTileGlass) {
+      WidgetBox body = tileBody;
+      body.y += surface.galleryOffset;
+      card(body, tileRadius, glass::Role::Module, surface.galleryGroup, false);
     }
   }
-  const WidgetBox& strip = surface.view.strip;
-  for (const ViewItem& item : surface.view.items) {
-    if (item.part != Part::Tile || static_cast<std::size_t>(item.index) >= m_offers.size()) {
-      continue;
-    }
-    const auto preview = m_previews.find(m_offers[static_cast<std::size_t>(item.index)].type);
-    if (preview == m_previews.end() || preview->second->radius <= 0.0F) {
-      continue;
-    }
-    WidgetBox body = preview->second->body;
-    body.x += item.rect.x;
-    body.y += item.rect.y;
-    // Glass is not clipped: a tile cut by the strip goes without.
-    if (body.x >= strip.x && body.x + body.width <= strip.x + strip.width) {
-      card(body, preview->second->radius, glass::Role::Module, surface.galleryGroup, false);
-    }
+  if (surface.pillGroup->visible() && surface.pillRect) {
+    WidgetBox rect = *surface.pillRect;
+    rect.y += surface.pillOffset;
+    card(rect, rect.height * 0.5F, glass::Role::Notice, surface.pillGroup, true);
   }
   for (const ViewItem& item : surface.view.items) {
     if (item.part == Part::Bar) {
@@ -1407,6 +1661,10 @@ void WidgetEditOverlay::updateGlass(OverlaySurface& surface) {
       card(item.rect, item.rect.height * 0.5F, glass::Role::Menu, surface.popoverGroup, true);
     }
   }
+  for (Node* old : surface.glassFallbackNodes) {
+    (void)surface.under->removeChild(old);
+  }
+  surface.glassFallbackNodes.clear();
   if (!surface.surface->setGlassCards(cards)) {
     // No compositor tint: each piece paints its own ground.
     std::size_t at = 0;
@@ -1414,10 +1672,13 @@ void WidgetEditOverlay::updateGlass(OverlaySurface& surface) {
       auto ground = ui::box({});
       ground->setPosition(each.rect.x, each.rect.y);
       ground->setSize(each.rect.width, each.rect.height);
-      ground->setRadius(each.rect.height * 0.5F);
+      const auto* radius = std::get_if<float>(&each.radius);
+      ground->setRadius(radius != nullptr ? *radius : each.rect.height * 0.5F);
       ground->setFill(colorSpecFromRole(materialRole(), material.tint));
       ground->setHitTestVisible(false);
+      Node* raw = ground.get();
       (void)surface.under->insertChildAt(at++, std::move(ground));
+      surface.glassFallbackNodes.push_back(raw);
     }
   }
   surface.glass.apply(*surface.surface, GlassSurface::Kind::Shape);
@@ -1668,6 +1929,12 @@ void WidgetEditOverlay::click(const ViewItem& item, const std::string& screen) {
       refresh();
     }
     break;
+  case Part::HideGallery:
+    foldGallery(true);
+    break;
+  case Part::ShowGallery:
+    foldGallery(false);
+    break;
   case Part::Tile:
   case Part::Search:
   case Part::Gallery:
@@ -1716,10 +1983,17 @@ void WidgetEditOverlay::addOffer(int index, const std::string& screen) {
   GridWidgetState widget;
   widget.type = offer.type;
   closePopover();
-  // The free place nearest to the middle of the room above the gallery.
+  // The free place nearest to the middle of the room above what is shown at the bottom.
+  float roomHeight = found->usable.height;
+  if (const OverlaySurface* surface = surfaceFor(screen)) {
+    for (const ViewItem& item : surface->view.items) {
+      if (item.part == Part::Gallery || item.part == Part::ShowGallery) {
+        roomHeight = std::min(roomHeight, std::max(0.0F, item.rect.y - found->usable.y));
+      }
+    }
+  }
   const float x = found->usable.x + found->usable.width * 0.5F;
-  const float y = found->usable.y
-      + std::max(0.0F, found->usable.height - Tokens::componentDesktopEditGalleryHeight * uiScale()) * 0.5F;
+  const float y = found->usable.y + roomHeight * 0.5F;
   m_ghostType = offer.type;
   dispatch(
       desktop_edit::BeginDragNew{
@@ -1840,6 +2114,10 @@ void WidgetEditOverlay::moveFocus(bool backwards) {
     announce(i18n::tr(desktop_edit::filterNameKey(m_filters[index])));
   } else if (next.part == Part::Tile && index < m_offers.size()) {
     announce(i18n::tr("desktop-widgets.edit.add", "name", m_offers[index].name));
+  } else if (next.part == Part::HideGallery) {
+    announce(i18n::tr("desktop-widgets.edit.hide-widgets"));
+  } else if (next.part == Part::ShowGallery) {
+    announce(i18n::tr("desktop-widgets.edit.show-widgets"));
   }
   refresh();
 }

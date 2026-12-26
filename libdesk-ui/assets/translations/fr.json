@@ -535,6 +535,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "Cacher les widgets",
+      "show-widgets": "Afficher les widgets",
+      "widgets": "Widgets"
+    },
     "editor": {
       "actions": {
         "add": "Ajouter",

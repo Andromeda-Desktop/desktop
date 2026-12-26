@@ -541,6 +541,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "隐藏小组件",
+      "show-widgets": "显示小组件",
+      "widgets": "小组件"
+    },
     "editor": {
       "actions": {
         "add": "添加",

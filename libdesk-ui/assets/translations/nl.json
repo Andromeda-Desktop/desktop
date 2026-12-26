@@ -474,6 +474,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "Widgets verbergen",
+      "show-widgets": "Widgets tonen",
+      "widgets": "Widgets"
+    },
     "editor": {
       "actions": {
         "add": "Toevoegen",

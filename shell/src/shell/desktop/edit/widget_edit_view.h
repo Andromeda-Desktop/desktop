@@ -41,7 +41,31 @@ namespace desktop_edit {
     [[nodiscard]] static EditMetrics at(float scale);
   };
 
-  enum class Part : std::uint8_t { Widget, Close, Gallery, Search, Chip, Tile, Bar, Undo, Tidy, Done, Popover, Size };
+  enum class GalleryState : std::uint8_t { Open, Folded, Away };
+
+  [[nodiscard]] constexpr GalleryState galleryState(bool dragging, bool folded) noexcept {
+    if (dragging) {
+      return GalleryState::Away;
+    }
+    return folded ? GalleryState::Folded : GalleryState::Open;
+  }
+
+  enum class Part : std::uint8_t {
+    Widget,
+    Close,
+    Gallery,
+    Search,
+    Chip,
+    HideGallery,
+    Tile,
+    ShowGallery,
+    Bar,
+    Undo,
+    Tidy,
+    Done,
+    Popover,
+    Size,
+  };
 
   struct ViewItem {
     Part part = Part::Widget;
@@ -77,6 +101,9 @@ namespace desktop_edit {
     std::vector<float> tileWidths = {};
     float scroll = 0.0F;
     float chipScroll = 0.0F;
+    GalleryState gallery = GalleryState::Open;
+    // Measured width of the folded "Widgets" pill (icon + gap + label + padding).
+    float pillWidth = 0.0F;
     // Panels and what is in them lie the other way round; the widgets stay where they are.
     bool rtl = false;
   };

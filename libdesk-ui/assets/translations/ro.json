@@ -545,6 +545,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "Ascunde widgeturile",
+      "show-widgets": "Afișează widgeturile",
+      "widgets": "Widgeturi"
+    },
     "editor": {
       "actions": {
         "add": "Adaugă",

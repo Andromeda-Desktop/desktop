@@ -1507,6 +1507,7 @@
       "add": "Add {name}",
       "done": "Done",
       "for-you": "For you",
+      "hide-widgets": "Hide Widgets",
       "letter-large": "L",
       "letter-medium": "M",
       "letter-small": "S",
@@ -1531,12 +1532,14 @@
       "save-failed-body": "The widgets on screen may differ after the next restart.",
       "save-failed-title": "Widget changes were not saved",
       "search": "Search widgets",
+      "show-widgets": "Show Widgets",
       "size-large": "Large",
       "size-medium": "Medium",
       "size-small": "Small",
       "tidied": "Widgets tidied",
       "tidy-up": "Tidy Up",
-      "undo": "Undo"
+      "undo": "Undo",
+      "widgets": "Widgets"
     },
     "editor": {
       "actions": {

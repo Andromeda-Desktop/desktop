@@ -485,6 +485,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "Amaga els widgets",
+      "show-widgets": "Mostra els widgets",
+      "widgets": "Widgets"
+    },
     "editor": {
       "actions": {
         "add": "Afegeix",

@@ -10,6 +10,7 @@ namespace {
 
   using desktop_edit::EditMetrics;
   using desktop_edit::GalleryFilter;
+  using desktop_edit::GalleryState;
   using desktop_edit::Part;
   using desktop_edit::View;
   using desktop_edit::ViewInput;
@@ -120,6 +121,9 @@ namespace {
     };
     TEST_CHECK(inside(find(view, Part::Search)->rect));
     TEST_CHECK(inside(view.chips));
+    const ViewItem* hide = find(view, Part::HideGallery);
+    TEST_CHECK(hide != nullptr && inside(hide->rect) && hitCentre(view, *hide) == hide);
+    TEST_CHECK(view.chips.x + view.chips.width <= hide->rect.x - m.chipGap + 0.01F);
     TEST_CHECK(view.chipScrollMax > 0.0F);
     const ViewItem* last = find(view, Part::Chip, {}, 7);
     TEST_CHECK(!inside(last->rect));
@@ -151,6 +155,11 @@ namespace {
     TEST_CHECK(x(Part::Done) < x(Part::Tidy) && x(Part::Tidy) < x(Part::Undo));
     TEST_CHECK(x(Part::Chip, {}, 1) < x(Part::Chip, {}, 0));
     TEST_CHECK(x(Part::Chip, {}, 0) < x(Part::Search));
+    const ViewItem* hide = find(view, Part::HideGallery);
+    const ViewItem* gallery = find(view, Part::Gallery);
+    TEST_CHECK(hide != nullptr && hide->rect.x < x(Part::Chip, {}, 1));
+    TEST_CHECK(hide->rect.x == gallery->rect.x + EditMetrics::at(1.0F).galleryPadding);
+    TEST_CHECK(hitCentre(view, *hide) == hide);
     TEST_CHECK(x(Part::Tile, {}, 1) < x(Part::Tile, {}, 0));
     const ViewItem* first = find(view, Part::Tile, {}, 0);
     TEST_CHECK(first->rect.x + first->rect.width == view.strip.x + view.strip.width);
@@ -204,7 +213,7 @@ namespace {
         (parts
          == std::vector<Part>{
              Part::Widget, Part::Widget, Part::Widget, Part::Size, Part::Size, Part::Undo, Part::Tidy, Part::Done,
-             Part::Search, Part::Chip, Part::Chip, Part::Tile
+             Part::Search, Part::Chip, Part::Chip, Part::HideGallery, Part::Tile
          })
     );
     TEST_CHECK(order.front().id == "round" && order[2].id == "elsewhere");
@@ -247,6 +256,121 @@ namespace {
     TEST_CHECK(!std::ranges::contains(desktop_edit::galleryFilters(available, {}), GalleryFilter::Plugins));
   }
 
+  void testGalleryStateDerivation() {
+    TEST_CHECK(desktop_edit::galleryState(false, false) == GalleryState::Open);
+    TEST_CHECK(desktop_edit::galleryState(false, true) == GalleryState::Folded);
+    TEST_CHECK(desktop_edit::galleryState(true, false) == GalleryState::Away);
+    TEST_CHECK(desktop_edit::galleryState(true, true) == GalleryState::Away);
+  }
+
+  void testFoldedAndAwayGalleryStates() {
+    const EditMetrics m = EditMetrics::at(1.0F);
+    ViewInput input = screen();
+    input.pillWidth = 120.0F;
+    input.widgets = {
+        {"lowLeft", {100.0F, 600.0F, 160.0F, 160.0F}, 24.0F}, {"lowMid", {640.0F, 600.0F, 160.0F, 160.0F}, 24.0F}
+    };
+
+    // Open: gallery covers both low widgets' close buttons and forces popover above.
+    input.gallery = GalleryState::Open;
+    input.popover = {"lowLeft", {WidgetSize::Small, WidgetSize::Medium}};
+    View open = desktop_edit::buildView(input, m);
+    TEST_CHECK(find(open, Part::Gallery) != nullptr);
+    TEST_CHECK(find(open, Part::HideGallery) != nullptr);
+    TEST_CHECK(find(open, Part::ShowGallery) == nullptr);
+    TEST_CHECK(find(open, Part::Close, "lowLeft") == nullptr);
+    TEST_CHECK(find(open, Part::Popover, "lowLeft")->rect.y < 600.0F);
+
+    // Folded: only the pill shows, low-left close button returns and popover sits below it.
+    input.gallery = GalleryState::Folded;
+    View folded = desktop_edit::buildView(input, m);
+    for (const Part gone : {Part::Gallery, Part::Search, Part::Chip, Part::HideGallery, Part::Tile}) {
+      TEST_CHECK(find(folded, gone) == nullptr);
+    }
+    const ViewItem* pill = find(folded, Part::ShowGallery);
+    TEST_CHECK(pill != nullptr && hitCentre(folded, *pill) == pill);
+    TEST_CHECK(pill->rect.width == 120.0F && pill->rect.height == m.panelHeight);
+    TEST_CHECK(pill->rect.y + pill->rect.height == input.usable.y + input.usable.height - m.edge);
+    TEST_CHECK(desktop_edit::hitTest(folded, 300.0F, 700.0F) == nullptr);
+    TEST_CHECK(find(folded, Part::Close, "lowLeft") != nullptr);
+    TEST_CHECK(find(folded, Part::Popover, "lowLeft")->rect.y > 760.0F);
+
+    // A widget directly above the pill puts its popover above the pill.
+    input.popover = {"lowMid", {WidgetSize::Small, WidgetSize::Medium}};
+    const View midFolded = desktop_edit::buildView(input, m);
+    TEST_CHECK(find(midFolded, Part::Popover, "lowMid")->rect.y + m.panelHeight <= 600.0F);
+
+    // A close button directly under the pill is hidden.
+    input.popover.reset();
+    input.widgets.push_back({"underPill", {660.0F, pill->rect.y + 4.0F, 160.0F, 160.0F}, 24.0F});
+    const View pillCover = desktop_edit::buildView(input, m);
+    TEST_CHECK(find(pillCover, Part::Close, "underPill") == nullptr);
+
+    // Focus order in Folded includes Bar and ShowGallery only.
+    const std::vector<std::string> orderIds{"lowLeft", "lowMid"};
+    std::vector<Part> foldedParts;
+    for (const auto& stop : desktop_edit::focusOrder(folded, orderIds)) {
+      foldedParts.push_back(stop.part);
+    }
+    TEST_CHECK(
+        (foldedParts
+         == std::vector<Part>{
+             Part::Widget, Part::Widget, Part::Size, Part::Size, Part::Undo, Part::Tidy, Part::Done, Part::ShowGallery
+         })
+    );
+
+    // Away: no gallery, no pill, close button under pill area returns, popover goes below lowMid.
+    input.gallery = GalleryState::Away;
+    TEST_CHECK(find(desktop_edit::buildView(input, m), Part::Close, "underPill") != nullptr);
+    input.popover = {"lowMid", {WidgetSize::Small, WidgetSize::Medium}};
+    const View away = desktop_edit::buildView(input, m);
+    for (const Part gone :
+         {Part::Gallery, Part::Search, Part::Chip, Part::HideGallery, Part::Tile, Part::ShowGallery}) {
+      TEST_CHECK(find(away, gone) == nullptr);
+    }
+    TEST_CHECK(find(away, Part::Popover, "lowMid")->rect.y > 760.0F);
+    TEST_CHECK(desktop_edit::hitTest(away, pill->rect.x + 10.0F, pill->rect.y + 10.0F) != nullptr);
+    TEST_CHECK(desktop_edit::hitTest(away, 300.0F, 700.0F) == nullptr);
+    std::vector<Part> awayParts;
+    for (const auto& stop : desktop_edit::focusOrder(away, orderIds)) {
+      awayParts.push_back(stop.part);
+    }
+    TEST_CHECK(
+        (awayParts
+         == std::vector<Part>{Part::Widget, Part::Widget, Part::Size, Part::Size, Part::Undo, Part::Tidy, Part::Done})
+    );
+
+    // Narrow screen in Open and Folded, LTR and RTL: Search and HideGallery never overlap, pill stays inside usable.
+    for (const bool rtl : {false, true}) {
+      ViewInput narrow = screen();
+      narrow.screenWidth = 320.0F;
+      narrow.screenHeight = 640.0F;
+      narrow.usable = {16.0F, 32.0F, 288.0F, 580.0F};
+      narrow.rtl = rtl;
+      narrow.gallery = GalleryState::Open;
+      const View nOpen = desktop_edit::buildView(narrow, m);
+      const ViewItem* nSearch = find(nOpen, Part::Search);
+      const ViewItem* nHide = find(nOpen, Part::HideGallery);
+      const ViewItem* nGallery = find(nOpen, Part::Gallery);
+      TEST_CHECK(nSearch != nullptr && nHide != nullptr && nGallery != nullptr);
+      TEST_CHECK(nSearch->rect.x >= nGallery->rect.x && nHide->rect.x >= nGallery->rect.x);
+      TEST_CHECK(nSearch->rect.x + nSearch->rect.width <= nGallery->rect.x + nGallery->rect.width);
+      TEST_CHECK(nHide->rect.x + nHide->rect.width <= nGallery->rect.x + nGallery->rect.width);
+      const bool apart = nSearch->rect.x + nSearch->rect.width <= nHide->rect.x
+          || nHide->rect.x + nHide->rect.width <= nSearch->rect.x;
+      TEST_CHECK(apart);
+      TEST_CHECK(hitCentre(nOpen, *nHide) == nHide);
+
+      narrow.gallery = GalleryState::Folded;
+      narrow.pillWidth = 400.0F;
+      const View nFolded = desktop_edit::buildView(narrow, m);
+      const ViewItem* nPill = find(nFolded, Part::ShowGallery);
+      TEST_CHECK(nPill != nullptr && nPill->rect.x >= narrow.usable.x);
+      TEST_CHECK(nPill->rect.x + nPill->rect.width <= narrow.usable.x + narrow.usable.width);
+      TEST_CHECK(hitCentre(nFolded, *nPill) == nPill);
+    }
+  }
+
 } // namespace
 
 int main() {
@@ -262,5 +386,7 @@ int main() {
   testPopoverStaysBesideItsWidget();
   testFocusWalksWidgetsThenControlsAndWraps();
   testGalleryFilterAndSearch();
+  testGalleryStateDerivation();
+  testFoldedAndAwayGalleryStates();
   return 0;
 }

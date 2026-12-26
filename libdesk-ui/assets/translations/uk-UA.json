@@ -541,6 +541,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "Приховати віджети",
+      "show-widgets": "Показати віджети",
+      "widgets": "Віджети"
+    },
     "editor": {
       "actions": {
         "add": "Додати",

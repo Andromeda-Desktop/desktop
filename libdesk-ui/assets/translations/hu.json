@@ -492,6 +492,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "Widgetek elrejtése",
+      "show-widgets": "Widgetek megjelenítése",
+      "widgets": "Widgetek"
+    },
     "editor": {
       "actions": {
         "add": "Hozzáadás",

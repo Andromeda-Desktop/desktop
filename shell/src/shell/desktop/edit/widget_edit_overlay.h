@@ -123,10 +123,15 @@ private:
   void placeDrag(OverlaySurface& surface);
   [[nodiscard]] std::vector<std::string> dragScreens() const;
   void drawGallery(OverlaySurface& surface, Node& parent);
+  void drawPill(OverlaySurface& surface, Node& parent);
   void drawBar(OverlaySurface& surface, Node& parent);
   void drawPopover(OverlaySurface& surface, Node& parent);
   void drawFocusRing(OverlaySurface& surface, Node& parent);
+  void syncGalleryMotion(OverlaySurface& surface, desktop_edit::GalleryState desired);
+  void applyGalleryOffsets(OverlaySurface& surface);
   void updateGlass(OverlaySurface& surface);
+  [[nodiscard]] desktop_edit::GalleryState currentGalleryState() const noexcept;
+  void foldGallery(bool folded);
 
   void openGallery();
   void updateOffers();
@@ -192,6 +197,7 @@ private:
   std::string m_query;
   float m_scroll = 0.0F;
   float m_chipScroll = 0.0F;
+  bool m_galleryFolded = false;
   std::vector<desktop_edit::PluginKind> m_plugins;
   std::vector<std::string> m_available;
   std::vector<desktop_edit::GalleryFilter> m_filters;
