@@ -1785,6 +1785,8 @@
       "drive-mounted": "{label} तयार छ",
       "drive-open": "खोल्नुहोस्",
       "drive-eject": "निकाल्नुहोस्",
+      "drive-ejected": "अब {label} निकाल्न सकिन्छ",
+      "drive-mount-failed": "{label} खोल्न सकिएन",
       "drive-unmount-failed": "ड्राइभ अनमाउन्ट गर्न सकिएन",
       "drive-power-off-failed": "भोल्युम अनमाउन्ट भयो, तर ड्राइभको पावर बन्द गर्न सकिएन",
       "drive-busy": "ड्राइभमा खुला फाइल बन्द गरेर फेरि प्रयास गर्नुहोस्।",
