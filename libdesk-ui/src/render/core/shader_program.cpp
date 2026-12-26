@@ -18,6 +18,7 @@
 #include <fstream>
 #include <iterator>
 #include <mutex>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -109,9 +110,33 @@ void main() {
 
   // Held by preloadCached() while it loads; create() takes it before it reads the preloaded programs.
   std::mutex g_preloadMutex;
-  std::string g_preloadAppId;
-  std::unordered_map<std::string, GLuint> g_preloaded; // binary file name -> loaded program
-  std::vector<std::string> g_used; // binary file names created up to the first frame of the preloadCached() app
+  struct PreloadGroup {
+    std::string appId;
+    std::unordered_map<std::string, GLuint> programs;
+    std::vector<std::string> used;
+  };
+  struct PreloadContext {
+    EGLDisplay display;
+    EGLContext context;
+    std::shared_ptr<PreloadGroup> group;
+  };
+  // Registration ties GL names to a share-group lifetime, not a reusable EGL handle.
+  std::mutex g_contextMutex;
+  std::vector<PreloadContext> g_contexts;
+
+  auto findContext(EGLDisplay display, EGLContext context) {
+    return std::ranges::find_if(g_contexts, [&](const auto& c) {
+      return c.display == display && c.context == context;
+    });
+  }
+
+  std::shared_ptr<PreloadGroup> currentPreloadGroup() {
+    const EGLDisplay display = eglGetCurrentDisplay();
+    const EGLContext context = eglGetCurrentContext();
+    const std::lock_guard lock(g_contextMutex);
+    const auto it = findContext(display, context);
+    return it == g_contexts.end() ? nullptr : it->group;
+  }
 
   std::filesystem::path preloadListPath(const std::filesystem::path& dir, const std::string& appId) {
     return dir / ("preload-" + appId);
@@ -271,23 +296,26 @@ void ShaderProgram::create(const char* vertexSource, const char* source, Clips c
   const std::string clipped = m_takesClips ? clippedFragment(source) : std::string{};
   const char* const fragmentSource = m_takesClips ? clipped.c_str() : source;
   const auto buildStart = std::chrono::steady_clock::now();
+  const auto group = currentPreloadGroup();
   const std::lock_guard lock(g_preloadMutex);
   const std::optional<BinaryCache>& cache = binaryCache();
   std::filesystem::path cached;
   if (cache.has_value()) {
     cached = binaryPath(*cache, vertexSource, fragmentSource);
     std::string name = cached.filename().string();
-    if (const auto it = g_preloaded.find(name); it != g_preloaded.end()) {
-      m_program = it->second;
-      g_preloaded.erase(it);
-      if (!g_preloadAppId.empty()) {
-        g_used.push_back(std::move(name));
+    if (group) {
+      if (const auto it = group->programs.find(name); it != group->programs.end()) {
+        m_program = it->second;
+        group->programs.erase(it);
+        if (!group->appId.empty()) {
+          group->used.push_back(std::move(name));
+        }
+        startup_metrics::recordProgramPreloaded();
+        return;
       }
-      startup_metrics::recordProgramPreloaded();
-      return;
-    }
-    if (!g_preloadAppId.empty()) {
-      g_used.push_back(std::move(name));
+      if (!group->appId.empty()) {
+        group->used.push_back(std::move(name));
+      }
     }
     m_program = glCreateProgram();
     if (m_program != 0 && loadBinary(m_program, cached)) {
@@ -347,22 +375,62 @@ void ShaderProgram::create(const char* vertexSource, const char* source, Clips c
   );
 }
 
+void ShaderProgram::registerPreloadContext(EGLDisplay display, EGLContext context, EGLContext share) {
+  if (display == EGL_NO_DISPLAY || context == EGL_NO_CONTEXT) {
+    return;
+  }
+  const std::lock_guard lock(g_contextMutex);
+  const auto existing = findContext(display, context);
+  if (existing != g_contexts.end()) {
+    g_contexts.erase(existing);
+  }
+  std::shared_ptr<PreloadGroup> group;
+  if (share != EGL_NO_CONTEXT) {
+    const auto parent = findContext(display, share);
+    if (parent == g_contexts.end()) {
+      return;
+    }
+    group = parent->group;
+  } else {
+    group = std::make_shared<PreloadGroup>();
+  }
+  g_contexts.push_back({display, context, std::move(group)});
+}
+
+void ShaderProgram::unregisterPreloadContext(EGLDisplay display, EGLContext context, bool retireGroup) {
+  const std::lock_guard lock(g_contextMutex);
+  const auto it = findContext(display, context);
+  if (it == g_contexts.end()) {
+    return;
+  }
+  if (retireGroup) {
+    const auto group = it->group;
+    std::erase_if(g_contexts, [&](const auto& c) { return c.group == group; });
+  } else {
+    g_contexts.erase(it);
+  }
+}
+
 void ShaderProgram::preloadCached(const std::string& appId, const std::function<void()>& started) {
+  const auto group = currentPreloadGroup();
   const std::lock_guard lock(g_preloadMutex);
   started();
+  if (!group) {
+    return;
+  }
   const std::optional<BinaryCache>& cache = binaryCache();
   if (!cache.has_value()) {
     return;
   }
-  g_preloadAppId = appId;
+  group->appId = appId;
   std::ifstream list(preloadListPath(cache->dir, appId));
   for (std::string name; std::getline(list, name);) {
-    if (name.empty() || name.find('/') != std::string::npos || g_preloaded.contains(name)) {
+    if (name.empty() || name.find('/') != std::string::npos || group->programs.contains(name)) {
       continue;
     }
     const GLuint program = glCreateProgram();
     if (program != 0 && loadBinary(program, cache->dir / name)) {
-      g_preloaded.emplace(std::move(name), program);
+      group->programs.emplace(std::move(name), program);
     } else if (program != 0) {
       glDeleteProgram(program);
     }
@@ -372,28 +440,37 @@ void ShaderProgram::preloadCached(const std::string& appId, const std::function<
 }
 
 std::vector<GLuint> shaderProofPendingPrograms() {
+  const auto group = currentPreloadGroup();
   const std::lock_guard lock(g_preloadMutex);
   std::vector<GLuint> ids;
-  for(const auto& [name,id]:g_preloaded) ids.push_back(id);
+  if (group) {
+    for (const auto& [name, id] : group->programs) {
+      ids.push_back(id);
+    }
+  }
   return ids;
 }
 
 void ShaderProgram::saveUsedForPreload() {
+  const auto group = currentPreloadGroup();
   const std::lock_guard lock(g_preloadMutex);
   // Checked before binaryCache(): its first call needs a current context, which a process that never preloads may
   // not have here.
-  if (g_preloadAppId.empty() || !binaryCache().has_value()) {
+  if (!group || group->appId.empty() || !binaryCache().has_value()) {
     return;
   }
-  const std::filesystem::path path = preloadListPath(binaryCache()->dir, g_preloadAppId);
+  const std::filesystem::path path = preloadListPath(binaryCache()->dir, group->appId);
   std::string content;
-  for (const std::string& name : g_used) {
+  for (const std::string& name : group->used) {
     content += name + '\n';
   }
-  g_preloadAppId.clear();
-  g_used.clear();
-  // Programs no window took stay in the root context until it goes; a graphics reset must never hand them out.
-  g_preloaded.clear();
+  group->appId.clear();
+  group->used.clear();
+  // The current EGL context belongs to this live share group, so unused programs can be deleted here.
+  for (const auto& [name, program] : group->programs) {
+    glDeleteProgram(program);
+  }
+  group->programs.clear();
   std::ifstream current(path);
   if (std::string(std::istreambuf_iterator<char>(current), std::istreambuf_iterator<char>()) == content) {
     return;
