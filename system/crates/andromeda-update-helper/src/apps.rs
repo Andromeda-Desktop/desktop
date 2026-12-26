@@ -78,7 +78,7 @@ struct Task {
     work: Work,
 }
 
-type Commit<'a> = &'a mut dyn FnMut(&[String]) -> Result<()>;
+type Commit<'a> = &'a mut dyn FnMut(&[String]) -> Result<guard::Journal>;
 type Work = Box<dyn FnOnce(&Path, &Report, Commit) -> Result<()> + Send>;
 
 /// Gives the turn back also when the call is dropped.
