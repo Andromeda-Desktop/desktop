@@ -7,6 +7,8 @@
 #include "folder_queue.h"
 #include "guarded_map_order.h"
 #include "library_pane.h"
+#include "music_library.h"
+#include "now_playing.h"
 #include "player_session.h"
 #include "player_settings.h"
 #include "transport_progress.h"
@@ -208,7 +210,10 @@ private:
   void chooseFiles();
   [[nodiscard]] const MusicTrack* playingTrack() const;
   void syncNowPlaying(Renderer& renderer);
-  [[nodiscard]] std::filesystem::path looseArt(const std::string& path);
+  // What is known about the playing file: from the library, else from its own tags once a worker has read them.
+  [[nodiscard]] const NowPlaying& nowPlaying();
+  void nowPlayingChanged();
+  void readLoose(const std::string& path);
   // Up, Down, Enter and typed letters belong to the library while no other control has the focus.
   bool libraryKey(const KeyboardEvent& event);
   [[nodiscard]] AppWindow* videoHost() const;
@@ -262,8 +267,20 @@ private:
 #if defined(__APPLE__)
   bool m_keepAwake = false;
 #endif
-  std::string m_looseArtPath;
-  std::filesystem::path m_looseArt;
+  struct Loose {
+    MusicTrack track;
+    std::filesystem::path art;
+  };
+  std::string m_loosePath;
+  Loose m_loose;
+  struct NowFor {
+    std::string path;
+    std::string title;
+    bool music = false;
+  };
+  NowFor m_nowFor; // the state m_now was made from
+  NowPlaying m_now;
+  bool m_nowStale = true;
   AppWindow* m_window = nullptr;
   LibraryPane* m_libraryPane = nullptr;
   LibrarySidebar* m_sidebar = nullptr;
@@ -278,8 +295,7 @@ private:
   CoverArt* m_nowArt = nullptr;
   Label* m_nowTitle = nullptr;
   Label* m_nowDetail = nullptr;
-  std::string m_shownPath; // the track and mpv title on the Now Playing page
-  std::string m_shownTitle;
+  NowPlaying m_shownNow; // what the Now Playing page shows
   std::vector<LibraryLevel> m_levels = std::vector<LibraryLevel>(1); // a section and what was opened from it; never empty
   std::vector<LibraryLevel> m_forward; // levels Back left, newest last
   LibraryLevel m_idleLevel;

@@ -313,6 +313,7 @@ void PlayerApp::startup() {
               cancelOpen();
               m_selected->play(std::array{pathFromUri(uri)});
             },
+            .nowPlaying = [this]() -> const NowPlaying& { return m_selected->nowPlaying(); },
         }
     );
   }
@@ -1319,8 +1320,8 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
     m_bufferPixel = -1;
     m_shownProgress.reset();
   }
-  // mpv's media-title can arrive after the path.
-  if (m_nowTitle != nullptr && !s.idle && (s.path != m_shownPath || s.title != m_shownTitle)) {
+  // The title, the tags and the cover can arrive after the path.
+  if (m_nowTitle != nullptr && !s.idle && nowPlaying() != m_shownNow) {
     m_window->updateInPlace([this](Renderer& renderer) { syncNowPlaying(renderer); });
   }
   syncPlayingRow();
@@ -2143,6 +2144,7 @@ void PlayerWindow::libraryChanged() {
   };
   std::erase_if(m_levels, lost);
   std::erase_if(m_forward, lost);
+  nowPlayingChanged();
   if (m_window == nullptr) {
     return;
   }
@@ -2812,40 +2814,86 @@ const MusicTrack* PlayerWindow::playingTrack() const {
   return it != tracks.end() ? &*it : nullptr;
 }
 
-std::filesystem::path PlayerWindow::looseArt(const std::string& path) {
+void PlayerWindow::readLoose(const std::string& path) {
   std::error_code localError;
-  // A local file outside the library: its cover is looked up once per file (headers only) on a worker, since it reads
-  // tags and writes the cover cache. A URL never is: an http read has no timeout.
-  if (!path.starts_with('/') || !std::filesystem::is_regular_file(path, localError)) {
-    return {};
+  // A local file outside the library: its tags and its cover are looked up once per file (headers only) on a worker,
+  // since that writes the cover cache. A URL never is: an http read has no timeout.
+  if (m_loosePath == path || !path.starts_with('/') || !std::filesystem::is_regular_file(path, localError)) {
+    return;
   }
-  if (m_looseArtPath != path) {
-    m_looseArtPath = path;
-    m_looseArt.clear();
-    BlockingPool::instance().run<std::filesystem::path>(
-        m_alive,
-        [path, cache = std::filesystem::path(g_get_user_cache_dir()) / "andromeda/player/art"] {
-          MusicTrack track;
-          if (!MusicLibrary::readTags(path, track)) {
-            return std::filesystem::path{};
-          }
-          MusicAlbum single{.title = track.album, .artist = track.artist, .tracks = {0}};
-          const std::vector<MusicTrack> one{track};
-          MusicLibrary::findArt(single, one, cache);
-          return single.art;
-        },
-        [this, path](std::filesystem::path found) {
-          if (m_looseArtPath != path || found.empty()) {
-            return;
-          }
-          m_looseArt = std::move(found);
-          if (m_nowArt != nullptr) {
-            m_window->updateInPlace([this](Renderer& renderer) { syncNowPlaying(renderer); });
-          }
+  m_loosePath = path;
+  m_loose = {};
+  BlockingPool::instance().run<Loose>(
+      m_alive,
+      [path, cache = std::filesystem::path(g_get_user_cache_dir()) / "andromeda/player/art"] {
+        Loose found;
+        if (MusicLibrary::readTags(path, found.track)) {
+          MusicAlbum single{.title = found.track.album, .artist = found.track.artist, .tracks = {0}};
+          MusicLibrary::findArt(single, {found.track}, cache);
+          found.art = single.art;
         }
-    );
+        return found;
+      },
+      [this, path](Loose found) {
+        if (m_loosePath != path) {
+          return;
+        }
+        m_loose = std::move(found);
+        nowPlayingChanged();
+      }
+  );
+}
+
+// Tags or a cover arrived after the file started, or the library was read again.
+void PlayerWindow::nowPlayingChanged() {
+  m_nowStale = true;
+  if (m_nowArt != nullptr) {
+    m_window->updateInPlace([this](Renderer& renderer) { syncNowPlaying(renderer); });
   }
-  return m_looseArt;
+#if !defined(__APPLE__)
+  if (m_app.m_selected == this && m_app.m_mpris != nullptr) {
+    m_app.m_mpris->update(false);
+  }
+#endif
+}
+
+const NowPlaying& PlayerWindow::nowPlaying() {
+  const MpvPlayer::State& st = mpv().state();
+  // The kind of file is known with its length: a video outside the library is not searched for music tags.
+  const bool music = !st.idle && !st.hasVideo && st.duration > 0.0;
+  if (!m_nowStale && st.path == m_nowFor.path && st.title == m_nowFor.title && music == m_nowFor.music) {
+    return m_now;
+  }
+  m_nowStale = false;
+  m_nowFor = {.path = st.path, .title = st.title, .music = music};
+  m_now = {.title = st.title};
+  if (const MusicTrack* track = playingTrack()) {
+    // mpv's media-title arrives after the path: the tag title is known already.
+    m_now.title = !track->title.empty() ? track->title : st.title;
+    m_now.artist = track->artist;
+    m_now.album = track->album;
+    m_now.track = track->track;
+    // By track index: a compilation's album artist is "Various Artists", not the track's artist.
+    const auto index = static_cast<std::size_t>(track - m_app.m_library->tracks().data());
+    for (const MusicAlbum& album : m_app.m_library->albums()) {
+      if (std::ranges::contains(album.tracks, index)) {
+        m_now.art = album.art;
+        break;
+      }
+    }
+  }
+  if (music && m_now.art.empty()) {
+    readLoose(st.path);
+    if (m_loosePath == st.path) {
+      m_now.art = m_loose.art;
+      if (m_now.artist.empty() && m_now.album.empty()) {
+        m_now.artist = m_loose.track.artist;
+        m_now.album = m_loose.track.album;
+        m_now.track = m_loose.track.track;
+      }
+    }
+  }
+  return m_now;
 }
 
 std::unique_ptr<Node> PlayerWindow::buildNowPlaying(Renderer& renderer, float s) {
@@ -2862,30 +2910,11 @@ std::unique_ptr<Node> PlayerWindow::buildNowPlaying(Renderer& renderer, float s)
 }
 
 void PlayerWindow::syncNowPlaying(Renderer& renderer) {
-  const MpvPlayer::State& st = mpv().state();
-  m_shownPath = st.path;
-  m_shownTitle = st.title;
-  std::string title = st.title;
-  std::string detail;
-  std::filesystem::path art;
-  if (const MusicTrack* track = playingTrack()) {
-    // mpv's media-title arrives after the path: the tag title is known already.
-    title = !track->title.empty() ? track->title : title;
-    detail = track->artist + (track->artist.empty() || track->album.empty() ? "" : " — ") + track->album;
-    // By track index: a compilation's album artist is "Various Artists", not the track's artist.
-    const auto index = static_cast<std::size_t>(track - m_app.m_library->tracks().data());
-    for (const MusicAlbum& album : m_app.m_library->albums()) {
-      if (std::ranges::contains(album.tracks, index)) {
-        art = album.art;
-        break;
-      }
-    }
-  }
-  if (art.empty()) {
-    art = looseArt(st.path);
-  }
-  m_nowArt->show(renderer, art, kNowPlayingArt * m_window->uiScale());
-  m_nowTitle->setText(title);
+  const NowPlaying& now = nowPlaying();
+  m_shownNow = now;
+  const std::string detail = now.artist + (now.artist.empty() || now.album.empty() ? "" : " — ") + now.album;
+  m_nowArt->show(renderer, now.art, kNowPlayingArt * m_window->uiScale());
+  m_nowTitle->setText(now.title);
   m_nowDetail->setText(detail);
   m_nowDetail->setVisible(!detail.empty());
   m_nowDetail->setParticipatesInLayout(!detail.empty());
