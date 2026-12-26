@@ -246,16 +246,29 @@ int main(int argc, char** argv) {
       Scene p(texture), f(texture);
       std::vector<std::uint8_t> a(static_cast<std::size_t>(partial.bufferWidth()) * partial.bufferHeight() * 4);
       std::vector<std::uint8_t> b(a.size());
+      unsigned smallDamageFrames = 0;
       for (int frame = 0; frame < 46; ++frame) {
         p.step(frame);
         f.step(frame);
         p.root.layout(partial.renderer());
         f.root.layout(full.renderer());
+        if (frame > 0) {
+          require(context.backend().bufferAge(partial) == 1, "offscreen history must retain the previous frame");
+        }
+        const bool drawn = context.renderScene(partial, &p.root);
         if (frame == 0) {
-          require(context.renderScene(partial, &p.root), "first partial frame not drawn");
-        } else {
-          // A clear partial target must retain the prior pixels if a no-op mutation draws nothing.
-          (void)context.renderScene(partial, &p.root);
+          require(drawn, "first partial frame not drawn");
+        }
+        if (drawn && frame > 0) {
+          const auto latest = partial.damageHistory().regionFor(2, DamageRegion{});
+          require(latest.has_value(), "partial history missing its latest damage");
+          float area = 0.0F;
+          for (const auto& damage : latest->rects()) {
+            area += damage.area();
+          }
+          if (area > 0.0F && area < 117.0F * 89.0F) {
+            ++smallDamageFrames;
+          }
         }
         require(context.readPixels(partial, a), "partial readback failed");
         full.forgetPixels();
@@ -267,8 +280,14 @@ int main(int argc, char** argv) {
                        scale, frame, at, static_cast<unsigned>(a[at]), static_cast<unsigned>(b[at]));
           return 1;
         }
+        // RenderContext records painted bounds; the surface normally clears Node dirtiness after a frame.
+        // Without this, the root remains self-dirty forever and the fixture silently repaints the whole scene.
+        p.root.clearDirty();
+        f.root.clearDirty();
         ++frames;
       }
+      require(smallDamageFrames >= 8, "fixture did not exercise enough genuinely partial damage frames");
+      std::printf("scale %.2f: %u non-full damage frames\n", scale, smallDamageFrames);
     }
     context.textureManager().unload(texture);
     std::printf("PASS %d full-vs-partial framebuffer comparisons at three scales\n", frames);
