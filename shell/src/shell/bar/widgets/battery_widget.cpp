@@ -443,7 +443,7 @@ void BatteryWidget::syncState(Renderer& renderer) {
     const ColorSpec labelColor = widgetForegroundOr(colorSpecFromRole(ColorRole::Label1));
 
     if (m_glyph != nullptr) {
-      m_glyph->setGlyph(batteryGlyphName(s.percentage, s.state));
+      m_glyph->setGlyph(batteryGlyphName(s.percentage, s.state, s.powerSupply));
       m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
       m_glyph->setColor(iconColor);
       m_glyph->measure(renderer);
