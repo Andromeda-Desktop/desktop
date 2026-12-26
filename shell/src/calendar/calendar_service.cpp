@@ -1088,7 +1088,7 @@ void CalendarService::keepFolder(const std::string& accountId, FolderRead& read)
     );
   } else if (read.failure == calendar::SyncFailure::NoCalendars) {
     // The folder was read and holds nothing: events kept from before are gone from it.
-    m_eventsByAccount.erase(accountId);
+    m_eventsByAccount[accountId].clear();
   }
   m_localCalendars[accountId] = std::move(read.calendars);
   m_discoveredVdirPathsByAccount[accountId] = std::move(read.watchedPaths);
@@ -1717,10 +1717,13 @@ void CalendarService::loadCache() {
         if (!load.has_value() || m_cacheKey != key || m_cacheWriteGate->generation != generation) {
           return;
         }
-        if (load->events.has_value()) {
-          m_eventsByAccount = std::move(*load->events);
-          if (!m_eventsByAccount.empty()) {
+        if (load->events.has_value() && m_activeConfig.enabled) {
+          // An account read since the start is newer than the cache; only the others come from it.
+          const std::size_t known = m_eventsByAccount.size();
+          m_eventsByAccount.merge(*load->events);
+          if (m_eventsByAccount.size() > known) {
             rebuildSnapshot();
+            notifyChanged();
           }
         }
         if (load->encryptedWritten) {
