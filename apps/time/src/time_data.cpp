@@ -4,6 +4,7 @@
 #include "core/log.h"
 #include "core/sys/sys.h"
 #include "dbus/session_bus.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/toml.h"
 #include "quick_event.h"
 
@@ -471,13 +472,37 @@ void TimeData::setCities(std::vector<City> cities) {
 }
 
 void TimeData::saveCities() {
-  m_file.write(write(m_home, m_cities));
   m_changed();
+  if (!m_leftOut) {
+    m_file.write(write(m_home, m_cities));
+    return;
+  }
+  // The file replaces what the user typed there: that is kept beside it first, or nothing is written.
+  andromeda::writeFileAsync(
+      m_file.path().string() + ".bad", m_file.text(), {},
+      [this, kept = m_file.text(), alive = std::weak_ptr<int>(m_alive)](bool ok) {
+        if (alive.expired()) {
+          return;
+        }
+        if (!ok) {
+          kLog.warn("time.toml is not written: its text cannot be kept as time.toml.bad");
+          return;
+        }
+        if (m_file.text() == kept) {
+          m_leftOut = false;
+        }
+        saveCities();
+      }
+  );
 }
 
 void TimeData::readCities() {
-  m_home = homeByZone();
-  read(m_file.text(), m_home, m_cities);
+  City home = homeByZone();
+  const Read got = read(m_file.text(), home, m_cities);
+  if (got != Read::None) {
+    m_home = std::move(home);
+  }
+  m_leftOut = got != Read::All;
 }
 
 std::vector<City> TimeData::everyone() const {
@@ -534,15 +559,16 @@ std::string TimeData::write(const City& home, const std::vector<City>& cities) {
   return out.str();
 }
 
-void TimeData::read(const std::string& text, City& home, std::vector<City>& cities) {
-  cities.clear();
+TimeData::Read TimeData::read(const std::string& text, City& home, std::vector<City>& cities) {
   toml::table root;
   try {
     root = toml::parse(text);
   } catch (const toml::parse_error& e) {
     kLog.warn("time.toml: {}", e.description());
-    return;
+    return Read::None;
   }
+  cities.clear();
+  Read got = Read::All;
   const auto hours = [](const toml::table& table, City& city) {
     city.wakes = minutesOf(table["wakes"].value_or(std::string_view()), city.wakes);
     city.sleeps = minutesOf(table["sleeps"].value_or(std::string_view()), city.sleeps);
@@ -550,10 +576,15 @@ void TimeData::read(const std::string& text, City& home, std::vector<City>& citi
   if (const toml::table* own = root["home"].as_table()) {
     hours(*own, home);
   }
-  if (const toml::array* list = root["city"].as_array()) {
+  const toml::array* list = root["city"].as_array();
+  if (list == nullptr && root.contains("city")) {
+    got = Read::Part;
+  }
+  if (list != nullptr) {
     for (const toml::node& node : *list) {
       const toml::table* table = node.as_table();
       if (table == nullptr) {
+        got = Read::Part;
         continue;
       }
       City city{
@@ -563,6 +594,7 @@ void TimeData::read(const std::string& text, City& home, std::vector<City>& citi
       };
       if (city.zone.empty() || !sys::zoneAt(city.zone, clockNow()).has_value()) {
         kLog.warn("time.toml: no time zone \"{}\"", city.zone);
+        got = Read::Part;
         continue;
       }
       if (city.name.empty()) {
@@ -573,4 +605,5 @@ void TimeData::read(const std::string& text, City& home, std::vector<City>& citi
       cities.push_back(std::move(city));
     }
   }
+  return got;
 }
