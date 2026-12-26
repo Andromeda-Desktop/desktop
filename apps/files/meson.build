@@ -167,6 +167,9 @@ if _dbus_run_session.found()
   _print_portal_dbus_exe = executable('print_portal_dbus_test', 'tests/print_portal_dbus_test.cpp',
     'src/print_portal.cpp', 'src/print_jobs.cpp', link_with: _files_lib,
     dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings)
+  _drives_dbus_exe = executable('drives_dbus_test', 'tests/drives_dbus_test.cpp', 'src/drives.cpp', link_with: _files_lib,
+    dependencies: [_desk_app_dep, _gio_unix_dep], include_directories: include_directories('src'), cpp_args: _warnings)
+  test('drives_dbus', _dbus_run_session, args: ['--', _drives_dbus_exe.full_path()], depends: _drives_dbus_exe)
   test('print_portal_dbus', _dbus_run_session, args: ['--', _print_portal_dbus_exe.full_path()],
     depends: _print_portal_dbus_exe)
 endif

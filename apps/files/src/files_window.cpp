@@ -4712,8 +4712,14 @@ void FilesWindow::askFormat() {
     showToast(i18n::tr("files.toast.no-format-tools"), false);
     return;
   }
+  const std::optional<Drives::Identity> drive = Drives::identify(device);
+  if (!drive.has_value()) {
+    showToast(i18n::tr("files.drive.unknown"), false);
+    return;
+  }
   m_formatName = location().filename().string();
   m_formatDevice = device;
+  m_formatDrive = *drive;
   m_formatTypes = types;
   m_formatType = 0;
   m_formatError.clear();
@@ -4755,7 +4761,7 @@ void FilesWindow::askFormat() {
         // The sheet stays until the erase ends, so its completion closes this sheet and no other.
         footer->addChild(ui::button({.text = std::string(i18n::tr("common.actions.cancel")), .enabled = !m_formatBusy,
                                      .variant = ButtonVariant::Default,
-                                     .onClick = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { m_window.dismissSheet(); }); }}));
+                                     .onClick = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { closeFormatSheet(); }); }}));
         footer->addChild(ui::button({.text = i18n::tr(m_formatBusy ? "files.erase.erasing" : "files.erase.erase"), .enabled = !m_formatBusy,
                                      .variant = ButtonVariant::Destructive, .onClick = [this] { eraseDrive(); }}));
         sheet->addChild(std::move(footer));
@@ -4763,29 +4769,56 @@ void FilesWindow::askFormat() {
       },
       [this] {
         if (!m_formatBusy) {
-          m_window.dismissSheet();
+          closeFormatSheet();
         }
       });
 }
 
+void FilesWindow::closeFormatSheet() {
+  m_formatDevice.clear();
+  // The leaving sheet keeps its builder for a moment: forget it, so nothing takes it for an open one.
+  if (!std::exchange(m_formatSheet, {}).expired()) {
+    m_window.dismissSheet();
+  }
+}
+
+void FilesWindow::checkFormatDrive() {
+  // After a failed erase the sheet stays with its error; the next press compares again.
+  if (m_formatDevice.empty() || m_formatSheet.expired() || m_formatBusy || !m_formatError.empty()) {
+    return;
+  }
+  BlockingPool::instance().run([this, device = m_formatDevice, wanted = m_formatDrive, sheet = m_formatSheet,
+                                alive = std::weak_ptr<bool>(m_alive)] {
+    if (Drives::identify(device) == wanted) {
+      return;
+    }
+    DeferredCall::callLaterIfAlive(alive, [this, sheet] {
+      if (!m_formatBusy && !sheet.expired() && sheet.lock() == m_formatSheet.lock()) {
+        closeFormatSheet();
+        showToast(i18n::tr("files.erase.changed"), false);
+      }
+    });
+  });
+}
+
 void FilesWindow::eraseDrive() {
-  if (m_formatBusy || m_formatDevice.empty() || m_formatTypes.empty()) {
+  if (m_formatBusy || m_formatDevice.empty() || m_formatSheet.expired() || m_formatTypes.empty()) {
     return;
   }
   m_formatBusy = true;
   m_window.requestRebuild();
   go(g_get_home_dir()); // the window's own folder watch would keep the drive busy
-  Drives::format(m_formatDevice, m_formatTypes[std::min(m_formatType, m_formatTypes.size() - 1)], m_formatName,
-                 [this, alive = std::weak_ptr<bool>(m_alive)](const std::string& error) {
+  Drives::format(m_formatDevice, m_formatDrive, m_formatTypes[std::min(m_formatType, m_formatTypes.size() - 1)],
+                 m_formatName, [this, alive = std::weak_ptr<bool>(m_alive)](const std::string& error, bool changed) {
                    if (alive.expired()) {
                      return;
                    }
                    m_formatBusy = false;
-                   if (error.empty()) {
-                     m_formatDevice.clear();
-                     if (!m_formatSheet.expired()) {
-                       m_window.dismissSheet();
-                     }
+                   if (changed) {
+                     closeFormatSheet();
+                     showToast(i18n::tr("files.erase.changed"), false);
+                   } else if (error.empty()) {
+                     closeFormatSheet();
                      showToast(i18n::tr("files.erase.done", "name", m_formatName), false);
                      refreshPlaces();
                    } else if (m_formatSheet.expired()) {
