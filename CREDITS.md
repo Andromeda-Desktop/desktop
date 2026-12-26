@@ -49,6 +49,7 @@ and, on Arch, [alpm.rs](https://github.com/archlinux/alpm.rs) (GPL-3.0).
 | [Riyan Resdian on Noun Project](https://thenounproject.com/creator/yaicon/) | The plug icon, as Noctalia credits it | See the Noun Project |
 | [Outfit](https://github.com/Outfitio/Outfit-Fonts) | The wordmark | OFL-1.1 |
 | Amita, Baloo 2, Bebas Neue, Bricolage Grotesque, Cormorant Garamond, Dancing Script, Doto, DSEG7, Fraunces, Great Vibes, Instrument Serif, JetBrains Mono, Kalam, Kaushan Script, Mukta, Nunito, Ranga, Recursive, Sacramento, Space Grotesk, Tillana, Tiro Devanagari Hindi, Unbounded | The clocks of the lock screen and the greetings, by the authors named in [each font's licence](libdesk-ui/assets/fonts/lock) | OFL-1.1 |
+| [Noto Serif Devanagari](https://github.com/notofonts/devanagari) by Google | The letters that stand in for Preeti and other old Nepali fonts | OFL-1.1 |
 | [Unicode and CLDR](https://home.unicode.org) | Emoji, characters and their names | Unicode License v3 |
 | [Adobe Glyph List](https://github.com/adobe-type-tools/agl-aglfn) by Adobe | Which letter a glyph of a PDF is | BSD-3-Clause |
 | [GeoNames](https://www.geonames.org/) | Cities on the map and in the world clock | CC BY 4.0 |

@@ -45,6 +45,8 @@ Data and fonts:
   BSD-3-Clause, Copyright 2002-2019 Adobe (licenses/adobe-glyph-list.txt). Changed by Andromeda: only the separators.
 - libdesk-ui/assets/fonts: Outfit and the clock fonts in lock/ are under the SIL Open Font License 1.1, each with its text
   beside it. noctalia-tabler.ttf is made from Tabler Icons, MIT, Copyright (c) 2020-2025 Paweł Kuna.
+- andromeda-preview/fonts: made from Noto Serif Devanagari (https://github.com/notofonts/devanagari), SIL Open Font License
+  1.1, Copyright 2019 Google Inc., with its text beside them. Changed by Andromeda: other widths, keys and names.
 
 licenses/ holds the licence texts that stand in no other folder. A package lists the Rust crates it links, with their
 licences, in rust-crates.txt (tools/rust-notices.py). CREDITS.md names every project Andromeda builds on.

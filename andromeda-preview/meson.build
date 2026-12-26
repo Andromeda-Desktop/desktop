@@ -97,6 +97,21 @@ executable('andromeda-preview',
 )
 install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'preview', strip_directory: true)
 
+# Stand-ins for Preeti and the other Nepali fonts from before Unicode, for every program that asks for one that is not
+# installed. fonts/make.py makes them.
+_old_nepali = '30-andromeda-old-nepali.conf'
+install_data(
+  'fonts/AndromedaPreetiKeys-Regular.ttf', 'fonts/AndromedaPreetiKeys-Bold.ttf',
+  'fonts/AndromedaHimaliKeys-Regular.ttf', 'fonts/AndromedaHimaliKeys-Bold.ttf',
+  'fonts/AndromedaBishallKeys-Regular.ttf', 'fonts/AndromedaBishallKeys-Bold.ttf', 'fonts/OFL.txt',
+  install_dir: get_option('datadir') / 'fonts' / 'andromeda',
+)
+install_data('fonts' / _old_nepali, install_dir: get_option('datadir') / 'fontconfig' / 'conf.avail')
+install_symlink(_old_nepali,
+  install_dir: get_option('sysconfdir') / 'fonts' / 'conf.d',
+  pointing_to: get_option('prefix') / get_option('datadir') / 'fontconfig' / 'conf.avail' / _old_nepali,
+)
+
 configure_file(
   input: 'data/org.gnome.NautilusPreviewer.service.in',
   output: 'org.gnome.NautilusPreviewer.service',

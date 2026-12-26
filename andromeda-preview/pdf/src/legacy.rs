@@ -579,6 +579,36 @@ mod tests {
         assert_eq!(write("ट", PREETI, |c| c != '6'), None);
     }
 
+    /// What ../fonts draws where one of these fonts is missing is what is read here.
+    #[test]
+    fn the_stand_ins_draw_what_is_read() {
+        let mut checked = 0;
+        for line in include_str!("../../fonts/letters.txt").lines().filter(|line| !line.starts_with('#')) {
+            let parts: Vec<&str> = line.split(" | ").collect();
+            if !matches!(parts[0], "letter" | "alone" | "sign") {
+                continue;
+            }
+            let shown = parts[1].replace('~', "\u{200d}");
+            for (codes, keys) in [(parts[2], PREETI), (parts[3], HIMALI)] {
+                for code in codes.split(',').filter(|code| *code != "-") {
+                    let code = u32::from_str_radix(code, 16).ok().and_then(char::from_u32).unwrap();
+                    // A sign stands on a letter; the one of breath is read as a colon behind most words.
+                    let (typed, want) = if parts[0] == "sign" { (format!("s{code}"), format!("क{shown}")) } else { (code.to_string(), shown.clone()) };
+                    if shown != "ः" {
+                        assert_eq!(read(&typed, keys), want, "{code}");
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert!(checked > 250, "{checked}");
+        for line in include_str!("../../fonts/30-andromeda-old-nepali.conf").lines().filter(|line| line.contains("<alias")) {
+            let names: Vec<&str> = line.split("<family>").skip(1).filter_map(|name| name.split('<').next()).collect();
+            let [missing, instead] = names[..] else { panic!("{line}") };
+            assert!(named(missing).is_some() && named(missing) == named(instead), "{line}");
+        }
+    }
+
     #[test]
     fn the_keys_show_in_the_words() {
         // The short u and the long one the wrong way round.
