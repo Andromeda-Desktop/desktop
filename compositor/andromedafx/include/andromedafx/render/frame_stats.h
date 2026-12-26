@@ -21,9 +21,13 @@ struct fx_frame_stats {
   uint64_t rect_px;
   uint32_t card_bakes;   // offscreen card bakes rendered
   uint64_t card_bake_px; // render-target pixels of those bakes
+  uint64_t shm_copy_px;  // client pixels copied from shm buffers into staging slots
 };
 
 struct fx_frame_stats fx_frame_stats_take(void);
+
+// Counts `px` client pixels copied into a staging slot.
+void fx_frame_stats_add_shm_copy(uint64_t px);
 
 // Counts one card bake render of `px` render-target pixels.
 void fx_frame_stats_add_card_bake(uint64_t px);
