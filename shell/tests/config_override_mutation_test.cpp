@@ -173,6 +173,28 @@ int main() {
     expect(config.config().shell.panelAnchorBar.empty(), "deleting the anchor bar cleared panel_anchor_bar");
   }
 
+  // A reload callback may add others, as a service that is built when its setting turns on does.
+  {
+    ConfigService config;
+    std::string calls;
+    config.addReloadCallback([&] {
+      calls += 'a';
+      if (calls == "a") {
+        for (int i = 0; i < 100; ++i) {
+          config.addReloadCallback([&calls] { calls += 'n'; });
+        }
+      }
+    });
+    config.addReloadCallback([&calls] { calls += 'b'; });
+    config.forceReload();
+    expect(calls == "ab", "the callbacks present at the reload ran once, the added ones not yet");
+    calls.clear();
+    config.forceReload();
+    expect(
+        calls.starts_with("ab") && std::ranges::count(calls, 'n') == 100, "the added callbacks run at the next reload"
+    );
+  }
+
   // The writer runs its work in order: past this operation nothing writes under `root` any more.
   std::promise<void> written;
   andromeda::runFileOpAsync([&written] {

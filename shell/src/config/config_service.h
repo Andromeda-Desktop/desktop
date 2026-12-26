@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -488,6 +489,6 @@ private:
     ReloadCallback callback;
     std::string label;
   };
-  std::vector<ReloadSubscriber> m_reloadCallbacks;
+  std::deque<ReloadSubscriber> m_reloadCallbacks; // a deque: a callback may add another while it runs
   TokenSource m_tokenSource;
 };
