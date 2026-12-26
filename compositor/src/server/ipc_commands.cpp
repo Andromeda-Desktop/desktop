@@ -1776,10 +1776,14 @@ namespace andromeda {
   nlohmann::json
   IpcCommands::outputFailNextCommit([[maybe_unused]] Server& server, [[maybe_unused]] std::string_view arg) {
 #ifdef ANDROMEDA_TEST_IPC
+    if (arg == "configured") {
+      server.failNextConfiguredCommit();
+      return nlohmann::json{{"ok", nullptr}};
+    }
     int ms = 0;
     std::from_chars(arg.data(), arg.data() + arg.size(), ms);
     if (ms <= 0) {
-      return nlohmann::json{{"error", "output-fail-next-commit needs a stall in ms"}};
+      return nlohmann::json{{"error", "output-fail-next-commit needs a stall in ms, or configured"}};
     }
     server.failNextOutputCommit(ms);
 #endif
@@ -2275,8 +2279,9 @@ namespace andromeda {
        IpcCommandGroup::Harness, false, &IpcCommands::settle, nullptr, 35},
       {"stall-frame", "<ms> [kernel]", "block the main thread for <ms> in the next frame, asleep or in the kernel",
        IpcCommandGroup::Harness, true, &IpcCommands::stallFrame, nullptr},
-      {"output-fail-next-commit", "<ms>",
-       "fail the next output-management commit and stall the GPU submit after it <ms> (rollback check)",
+      {"output-fail-next-commit", "<ms|configured>",
+       "fail the next output-management commit and stall the GPU submit after it <ms>, or fail an output's next "
+       "configured state, as a power-on (rollback check)",
        IpcCommandGroup::Harness, true, &IpcCommands::outputFailNextCommit, nullptr},
       {"stall-submit", "<ms>", "make the next render-thread GPU submit sleep <ms> (render thread check)",
        IpcCommandGroup::Harness, true, &IpcCommands::stallSubmit, nullptr},

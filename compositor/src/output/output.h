@@ -478,7 +478,7 @@ namespace andromeda {
     [[nodiscard]] PowerState powerState() const { return {.desktopEnabled = m_desktopEnabled, .dpmsOff = m_dpmsOff}; }
     [[nodiscard]] bool configuredPowered() const;
     // Commits a power change from `previous` and refreshes what follows the panel's power.
-    [[nodiscard]] bool applyPowerChange(PowerState previous, bool lidDarkBefore);
+    [[nodiscard]] bool applyPowerChange(PowerState previous);
     [[nodiscard]] bool autoHdrEligible(const View* view) const;
     [[nodiscard]] View* findAutoHdrCandidate() const;
     [[nodiscard]] bool configuredVrrEnabled() const;
