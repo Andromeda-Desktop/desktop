@@ -14,9 +14,12 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <format>
+#include <string_view>
 
 // The words in the caption and the bars that float over the lower edge of the pages.
 namespace viewer {
@@ -70,8 +73,29 @@ namespace viewer {
     }
   } // namespace
 
+  bool editShown() {
+    static const bool shown = [] {
+      const char* on = std::getenv("ANDROMEDA_VIEWER_EDIT");
+      return on != nullptr && std::string_view(on) == "1";
+    }();
+    return shown;
+  }
+
+  std::span<const ViewerWindow::Word> captionWords() {
+    using enum ViewerWindow::Word;
+    static constexpr std::array kAll{Read, Edit, Mark, Sign, Hide, Pages};
+    static constexpr std::array kReady{Read, Mark, Sign, Hide, Pages};
+    return editShown() ? std::span<const ViewerWindow::Word>(kAll) : std::span<const ViewerWindow::Word>(kReady);
+  }
+
+  std::size_t captionIndex(ViewerWindow::Word word) {
+    const auto words = captionWords();
+    return static_cast<std::size_t>(std::ranges::find(words, word) - words.begin());
+  }
+
   std::string wordName(ViewerWindow::Word word) {
     switch (word) {
+    case ViewerWindow::Word::Edit: return i18n::tr("viewer.words.edit");
     case ViewerWindow::Word::Read: return i18n::tr("viewer.words.read");
     case ViewerWindow::Word::Mark: return i18n::tr("viewer.words.mark");
     case ViewerWindow::Word::Sign: return i18n::tr("viewer.words.sign");
@@ -83,16 +107,17 @@ namespace viewer {
 
   void ViewerWindow::wordMenu() {
     std::vector<ContextMenuControlEntry> entries;
-    for (std::size_t i = 0; i < kWords.size(); ++i) {
-      entries.push_back({.id = static_cast<std::int32_t>(i), .label = wordName(kWords[i]), .radio = true,
-                         .toggleState = kWords[i] == wordOf(m_tool) ? 1 : 0});
+    const auto words = captionWords();
+    for (std::size_t i = 0; i < words.size(); ++i) {
+      entries.push_back({.id = static_cast<std::int32_t>(i), .label = wordName(words[i]), .radio = true,
+                         .toggleState = words[i] == wordOf(m_tool) ? 1 : 0});
     }
     float x = 0.0F;
     float y = 0.0F;
     Node::mapToScene(m_wordButton, 0.0F, m_wordButton->height(), x, y);
     m_window.openContextMenu(std::move(entries), x, y, [this, alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
       if (!alive.expired()) {
-        setWord(kWords[static_cast<std::size_t>(id)]);
+        setWord(captionWords()[static_cast<std::size_t>(id)]);
       }
     }, AppWindow::ContextMenuOrigin::PopupButton);
   }
@@ -200,6 +225,14 @@ namespace viewer {
       bar->addChild(ui::button({.text = i18n::tr("viewer.commands.save-copy"), .variant = ButtonVariant::Primary,
                                 .radius = Tokens::sizeControlM * s / 2.0F, .height = Tokens::sizeControlM * s,
                                 .onClick = [this] { m_window.commands().run("file.save-copy"); }}));
+      return bar;
+    }
+    if (m_tool == Tool::Edit && m_edit) {
+      m_toolSwitch = nullptr;
+      m_filledLabel = nullptr;
+      m_saveButton = nullptr;
+      m_highlighterRings = {};
+      m_edit->addTools(*bar, wide);
       return bar;
     }
     const auto& tools = sign ? kSignTools : kMarkTools;

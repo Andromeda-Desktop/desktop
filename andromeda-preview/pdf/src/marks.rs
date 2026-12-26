@@ -30,6 +30,36 @@ pub struct Picture {
     pub alpha: Vec<u8>,
 }
 
+impl Picture {
+    /// Makes it an object of the file.
+    pub(crate) fn add(&self, doc: &mut Doc) -> Id {
+        let image = |bits: &str| {
+            Dict::new()
+                .with("Type", "XObject")
+                .with("Subtype", "Image")
+                .with("Width", self.width)
+                .with("Height", self.height)
+                .with("ColorSpace", bits)
+                .with("BitsPerComponent", 8)
+        };
+        let rgb = image("DeviceRGB");
+        if self.alpha.iter().all(|a| *a == 255) {
+            let whole = crate::doc::packed(rgb.clone(), self.rgb.clone());
+            // A photo is far smaller as a JPEG; drawings and pictures of a screen stay exact.
+            let mut small = Vec::new();
+            if let (Ok(w), Ok(h)) = (u16::try_from(self.width), u16::try_from(self.height))
+                && jpeg_encoder::Encoder::new(&mut small, 90).encode(&self.rgb, w, h, jpeg_encoder::ColorType::Rgb).is_ok()
+                && whole.data.as_ref().is_some_and(|d| d.len() > 4 * small.len() && d.len() > 60_000)
+            {
+                return doc.add_stream(rgb.with("Filter", "DCTDecode"), small);
+            }
+            return doc.add(whole);
+        }
+        let cover = doc.add_stream(image("DeviceGray"), self.alpha.clone());
+        doc.add_stream(rgb.with("SMask", cover), self.rgb.clone())
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum New<'a> {
     /// One box for each line of words.
@@ -94,7 +124,7 @@ fn look(area: [f64; 4], resources: Dict) -> Dict {
 }
 
 /// The look of a highlight over quads in the page's own space: it multiplies, so black words stay black.
-fn highlight_look(doc: &mut Doc, area: [f64; 4], quads: &[f64], rgb: [f64; 3]) -> Id {
+pub(crate) fn highlight_look(doc: &mut Doc, area: [f64; 4], quads: &[f64], rgb: [f64; 3], opaque: f64) -> Id {
     let mut out = Vec::new();
     out.extend_from_slice(b"/Multiply gs\n");
     put(&mut out, &rgb, "rg");
@@ -106,7 +136,7 @@ fn highlight_look(doc: &mut Doc, area: [f64; 4], quads: &[f64], rgb: [f64; 3]) -
         put(&mut out, &q[4..6], "l");
         out.extend_from_slice(b"h f\n");
     }
-    let state = Dict::new().with("Multiply", Dict::new().with("Type", "ExtGState").with("BM", "Multiply"));
+    let state = Dict::new().with("Multiply", Dict::new().with("Type", "ExtGState").with("BM", "Multiply").with("ca", opaque));
     let mut form = look(area, Dict::new().with("ExtGState", state));
     // Without a group of its own the blend stays inside the form in some programs.
     form.set("Group", Dict::new().with("S", "Transparency").with("Type", "Group"));
@@ -236,7 +266,7 @@ fn put_mark(doc: &mut Doc, index: u32, new: &New<'_>, rgb: u32) -> Result<Id, St
             mark.set("Rect", numbers(&area));
             mark.set("QuadPoints", numbers(&quads));
             mark.set("C", numbers(&color));
-            let look = highlight_look(doc, area, &quads, color);
+            let look = highlight_look(doc, area, &quads, color, 1.0);
             mark.set("AP", Dict::new().with("N", look));
         }
         New::Note((x, y), text) => {
@@ -263,17 +293,7 @@ fn put_mark(doc: &mut Doc, index: u32, new: &New<'_>, rgb: u32) -> Result<Id, St
         }
         New::Stamp(area, picture) => {
             let (w, h) = (area[2] - area[0], area[3] - area[1]);
-            let image = |bits: &str| {
-                Dict::new()
-                    .with("Type", "XObject")
-                    .with("Subtype", "Image")
-                    .with("Width", picture.width)
-                    .with("Height", picture.height)
-                    .with("ColorSpace", bits)
-                    .with("BitsPerComponent", 8)
-            };
-            let cover = doc.add_stream(image("DeviceGray"), picture.alpha.clone());
-            let image = doc.add_stream(image("DeviceRGB").with("SMask", cover), picture.rgb.clone());
+            let image = picture.add(doc);
             let resources = Dict::new().with("XObject", Dict::new().with("Picture", image));
             let mut out = Vec::new();
             put(&mut out, &[w, 0.0, 0.0, h, 0.0, 0.0], "cm /Picture Do");
@@ -476,7 +496,7 @@ pub fn recolor(doc: &mut Doc, id: u32, rgb: u32) -> Result<u32, String> {
     let look = match kind_of(&dict) {
         Some(Kind::Highlight) if quads.len() >= 8 => {
             let area = around(quads.chunks_exact(2).map(|p| (p[0], p[1])));
-            Some(highlight_look(doc, area, &quads, color))
+            Some(highlight_look(doc, area, &quads, color, 1.0))
         }
         Some(Kind::Ink) => {
             let strokes: Vec<Vec<(f64, f64)>> = doc

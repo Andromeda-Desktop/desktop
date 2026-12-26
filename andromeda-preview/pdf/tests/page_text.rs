@@ -1,0 +1,433 @@
+//! Changes to the text and pictures that a page came with, on pages of our own: what another reader sees after them.
+
+use andromeda_pdf::Page;
+use andromeda_pdf::doc::Doc;
+use andromeda_pdf::edit::change::{Done, Piece, Refused, change, pieces, remove};
+use andromeda_pdf::edit::layout::{Align, Kind, Layout, read};
+use andromeda_pdf::edit::pictures;
+use andromeda_pdf::edit::trace::trace;
+use andromeda_pdf::marks::Picture;
+use andromeda_pdf::object::{Dict, numbers};
+use andromeda_pdf::qpdf::Write;
+
+const LONG: &str = "The library opens at nine and closes at six on every day of the week but one, and the reading room upstairs \
+    stays open until ten for those who asked for a seat before noon, which many of them forget to do in the first weeks.";
+
+/// A page of 400 x 500 points with what `draw` puts there.
+fn page(draw: impl Fn(&cairo::Context)) -> Doc {
+    let surface = cairo::PdfSurface::for_stream(400.0, 500.0, Vec::<u8>::new()).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    draw(&cr);
+    drop(cr);
+    let bytes = *surface.finish_output_stream().unwrap().downcast::<Vec<u8>>().unwrap();
+    Doc::open(bytes, b"").unwrap()
+}
+
+fn text(cr: &cairo::Context, (x, y): (f64, f64), wide: f64, words: &str, justify: bool) {
+    let layout = pangocairo::functions::create_layout(cr);
+    layout.set_font_description(Some(&pango::FontDescription::from_string("Liberation Serif, Noto Serif Devanagari 11")));
+    layout.set_width((wide * f64::from(pango::SCALE)) as i32);
+    layout.set_justify(justify);
+    layout.set_text(words);
+    cr.move_to(x, y);
+    pangocairo::functions::show_layout(cr, &layout);
+}
+
+fn first(doc: &Doc) -> (Page, Layout) {
+    let page = doc.pages()[0];
+    (page, read(doc, &page))
+}
+
+fn at(layout: &Layout, words: &str) -> usize {
+    layout.blocks.iter().position(|b| pieces(layout, b).iter().any(|p| p.text.contains(words))).unwrap_or_else(|| panic!("{words} is not in {:?}", layout.blocks.iter().map(|b| pieces(layout, b)).collect::<Vec<_>>()))
+}
+
+/// Gives the block with `old` in it `new` there.
+fn put(doc: &mut Doc, old: &str, new: &str) -> Result<Done, Refused> {
+    let (_, layout) = first(doc);
+    let i = at(&layout, old);
+    let mut all = pieces(&layout, &layout.blocks[i]);
+    let piece = all.iter_mut().find(|p| p.text.contains(old)).unwrap();
+    piece.text = piece.text.replacen(old, new, 1);
+    let done = change(doc, &layout, i, &all);
+    if done.is_ok() {
+        assert!(doc.commit(vec![0]) || old == new);
+    } else {
+        doc.rollback();
+    }
+    done
+}
+
+/// What poppler reads, one space between words.
+fn reads(doc: &Doc) -> String {
+    let bytes = doc.save(&Write::default()).unwrap();
+    let file = poppler::Document::from_bytes(&glib::Bytes::from(&bytes), None).unwrap();
+    let text = file.page(0).unwrap().text().unwrap().to_string();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The page at a pixel to the point, in grey.
+fn looks(doc: &Doc) -> Vec<u8> {
+    let bytes = doc.save(&Write::default()).unwrap();
+    let file = poppler::Document::from_bytes(&glib::Bytes::from(&bytes), None).unwrap();
+    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 400, 500).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    cr.set_source_rgb(1.0, 1.0, 1.0);
+    cr.paint().unwrap();
+    file.page(0).unwrap().render(&cr);
+    drop(cr);
+    let data = surface.data().unwrap();
+    data.chunks_exact(4).map(|p| ((u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2])) / 3) as u8).collect()
+}
+
+/// How many pixels between two heights differ.
+fn differs(a: &[u8], b: &[u8], from: usize, to: usize) -> usize {
+    a[from * 400..to * 400].iter().zip(&b[from * 400..to * 400]).filter(|(a, b)| a.abs_diff(**b) > 24).count()
+}
+
+#[test]
+fn a_paragraph_is_set_again_and_the_rest_makes_room() {
+    let mut doc = page(|cr| {
+        text(cr, (50.0, 40.0), 300.0, "A line above", false);
+        text(cr, (50.0, 80.0), 300.0, LONG, true);
+        text(cr, (50.0, 180.0), 300.0, "The line under it stays its own.", false);
+    });
+    let (_, layout) = first(&doc);
+    let block = &layout.blocks[at(&layout, "library")];
+    assert_eq!((block.kind, block.align, block.lines.len()), (Kind::Paragraph, Align::Both, 5));
+    let before = looks(&doc);
+    let done = put(&mut doc, "a seat before noon", "a warm seat by the window at the front desk before noon on the same day").unwrap();
+    let after = looks(&doc);
+    // The first three lines are the same dots; the last ones are not.
+    assert_eq!(differs(&before, &after, 0, 116), 0);
+    assert!(differs(&before, &after, 116, 180) > 100);
+    let read = reads(&doc);
+    assert!(read.contains("a warm seat by the window at the front desk before noon on the same day, which many"), "{read}");
+    assert!(read.contains("The line under it stays its own."));
+    assert!(!done.stand_in);
+    let (_, layout) = first(&doc);
+    let new = &layout.blocks[at(&layout, "library")];
+    assert_eq!((new.align, new.lines.len()), (Align::Both, 6));
+    // Undo leaves the bytes that were there.
+    doc.undo();
+    assert_eq!(looks(&doc), before);
+}
+
+#[test]
+fn the_same_text_changes_nothing() {
+    let mut doc = page(|cr| text(cr, (50.0, 80.0), 300.0, LONG, true));
+    let before = looks(&doc);
+    put(&mut doc, "library", "library").unwrap();
+    assert_eq!(looks(&doc), before);
+}
+
+#[test]
+fn a_changed_paragraph_can_be_changed_again() {
+    let mut doc = page(|cr| text(cr, (50.0, 80.0), 300.0, LONG, true));
+    let words = |doc: &Doc| -> Vec<(String, f64, f64)> {
+        let (_, layout) = first(doc);
+        layout.blocks[0].lines.iter().flat_map(|l| l.words.iter().map(|w| (w.text(), w.x0(), l.y))).collect()
+    };
+    let before = words(&doc);
+    put(&mut doc, "nine", "half past nine").unwrap();
+    assert_eq!(reads(&doc), LONG.replace("nine", "half past nine"));
+    put(&mut doc, "half past nine", "nine").unwrap();
+    assert_eq!(reads(&doc), LONG);
+    // Every word is back where it was, but for how the spaces of a line are shared.
+    for (a, b) in before.iter().zip(&words(&doc)) {
+        assert!(a.0 == b.0 && (a.1 - b.1).abs() < 1.0 && (a.2 - b.2).abs() < 0.05, "{a:?} {b:?}");
+    }
+}
+
+#[test]
+fn letters_the_file_lacks_come_from_this_computer() {
+    let mut doc = page(|cr| text(cr, (50.0, 80.0), 300.0, "Open every day", false));
+    let done = put(&mut doc, "every", "Quick jazz").unwrap();
+    assert!(done.stand_in);
+    assert_eq!(reads(&doc), "Open Quick jazz day");
+}
+
+#[test]
+fn nepali_and_hindi_are_typed_as_syllables() {
+    let mut doc = page(|cr| text(cr, (50.0, 80.0), 300.0, "पुस्तकालय बिहान नौ बजे खुल्छ र साँझ छ बजे बन्द हुन्छ।", false));
+    put(&mut doc, "नौ बजे", "साढे नौ बजे क्षेत्रीय").unwrap();
+    let read = reads(&doc);
+    assert!(read.contains("साढे नौ बजे") && read.contains("क्षेत्रीय"), "{read}");
+    put(&mut doc, "साँझ", "शाम को विद्यार्थी").unwrap();
+    assert!(reads(&doc).contains("विद्यार्थी"));
+}
+
+#[test]
+fn a_table_row_grows_with_its_text() {
+    let row = |cr: &cairo::Context, y: f64, a: &str, b: &str| {
+        text(cr, (54.0, y + 4.0), 90.0, a, false);
+        text(cr, (154.0, y + 4.0), 190.0, b, false);
+    };
+    let mut doc = page(|cr| {
+        for y in [40.0, 64.0, 88.0, 112.0] {
+            cr.move_to(50.0, y);
+            cr.line_to(350.0, y);
+        }
+        for x in [50.0, 150.0, 350.0] {
+            cr.move_to(x, 40.0);
+            cr.line_to(x, 112.0);
+        }
+        cr.set_line_width(0.7);
+        cr.stroke().unwrap();
+        row(cr, 40.0, "Name", "What it is");
+        row(cr, 64.0, "Paper", "White, for the printer");
+        row(cr, 88.0, "Pens", "Blue and black");
+    });
+    let (_, layout) = first(&doc);
+    assert_eq!(layout.blocks[at(&layout, "Paper")].kind, Kind::Cell);
+    let foot = |doc: &Doc| {
+        let (_, layout) = first(doc);
+        let b = &layout.blocks[at(&layout, "Pens")];
+        (b.area()[1], b.cell.unwrap())
+    };
+    let (y, cell) = foot(&doc);
+    put(&mut doc, "for the printer", "for the large printer in the room at the end of the hall").unwrap();
+    let (y2, cell2) = foot(&doc);
+    let by = y - y2;
+    assert!(by > 8.0 && by < 20.0, "{by}");
+    assert!((cell[1] - cell2[1] - by).abs() < 0.1 && (cell[3] - cell2[3] - by).abs() < 0.1, "{cell:?} {cell2:?}");
+}
+
+#[test]
+fn without_room_the_page_stays_as_it_was() {
+    let mut doc = page(|cr| {
+        for i in 0..32 {
+            text(cr, (50.0, 14.0 + 15.0 * f64::from(i)), 300.0, &format!("Line {i} of a page that is full from its top to its foot"), false);
+        }
+    });
+    let before = looks(&doc);
+    let more = format!("full {LONG}");
+    assert_eq!(put(&mut doc, "full", &more).unwrap_err(), Refused::Room);
+    assert_eq!(looks(&doc), before);
+}
+
+#[test]
+fn a_block_goes_with_all_its_letters() {
+    let mut doc = page(|cr| {
+        text(cr, (50.0, 80.0), 300.0, LONG, true);
+        text(cr, (50.0, 200.0), 300.0, "What stays", false);
+    });
+    let (_, layout) = first(&doc);
+    remove(&mut doc, &layout, at(&layout, "library")).unwrap();
+    doc.commit(vec![0]);
+    assert_eq!(reads(&doc), "What stays");
+}
+
+/// A page with a grey picture of 100 x 60 points at 50, 300, inside a clip of its own size.
+fn with_picture() -> Doc {
+    let mut doc = page(|cr| text(cr, (50.0, 80.0), 300.0, "Words", false));
+    let image = Dict::new().with("Subtype", "Image").with("Width", 1).with("Height", 1).with("BitsPerComponent", 8).with("ColorSpace", "DeviceGray");
+    let image = doc.add_stream(image, vec![100]);
+    let draw = doc.add_stream(Dict::new(), b"q 50 300 100 60 re W n q 100 0 0 60 50 300 cm /Im Do Q Q".to_vec());
+    let page = doc.pages()[0].id;
+    doc.change(page, |d| {
+        d.set("Contents", draw);
+        d.set("Resources", Dict::new().with("XObject", Dict::new().with("Im", image)));
+        d.set("MediaBox", numbers(&[0.0, 0.0, 400.0, 500.0]));
+    });
+    doc.commit(vec![0]);
+    doc
+}
+
+/// The box of the pixels that are this dark, from the top.
+fn dark(doc: &Doc, level: u8) -> [usize; 4] {
+    let mut out = [usize::MAX, usize::MAX, 0, 0];
+    for (i, _) in looks(doc).iter().enumerate().filter(|(_, p)| p.abs_diff(level) < 6) {
+        let (x, y) = (i % 400, i / 400);
+        out = [out[0].min(x), out[1].min(y), out[2].max(x + 1), out[3].max(y + 1)];
+    }
+    out
+}
+
+#[test]
+fn pictures_move_and_grow_out_of_their_clip() {
+    let mut doc = with_picture();
+    assert_eq!(dark(&doc, 100), [50, 140, 150, 200]);
+    let page = doc.pages()[0];
+    let t = trace(&doc, &page);
+    let all = pictures::pictures(&t);
+    assert_eq!((all.len(), all[0].area, all[0].ground), (1, [50.0, 300.0, 150.0, 360.0], false));
+    pictures::place(&mut doc, &t, &all[0], [200.0, 100.0, 350.0, 190.0]).unwrap();
+    doc.commit(vec![0]);
+    assert_eq!(dark(&doc, 100), [200, 310, 350, 400]);
+    let t = trace(&doc, &page);
+    pictures::remove(&mut doc, &t, &pictures::pictures(&t)[0]).unwrap();
+    doc.commit(vec![0]);
+    assert!(looks(&doc).iter().all(|p| *p == 255));
+}
+
+#[test]
+fn another_picture_keeps_its_own_shape() {
+    let mut doc = with_picture();
+    let page = doc.pages()[0];
+    let t = trace(&doc, &page);
+    let square = Picture { width: 2, height: 2, rgb: vec![40; 12], alpha: vec![255; 4] };
+    let area = pictures::replace(&mut doc, &t, &pictures::pictures(&t)[0], &square).unwrap();
+    doc.commit(vec![0]);
+    assert_eq!(area.map(f64::round), [70.0, 300.0, 130.0, 360.0]);
+    assert_eq!(dark(&doc, 40), [70, 140, 130, 200]);
+}
+
+#[test]
+fn another_alignment_sets_every_line_again() {
+    let mut doc = page(|cr| {
+        text(cr, (50.0, 80.0), 300.0, LONG, false);
+        text(cr, (50.0, 180.0), 300.0, "The line under it stays its own.", false);
+    });
+    let (_, mut layout) = first(&doc);
+    let i = at(&layout, "library");
+    let all = pieces(&layout, &layout.blocks[i]);
+    let before = layout.blocks[i].lines.len();
+    (layout.blocks[i].align, layout.blocks[i].again) = (Align::Right, true);
+    change(&mut doc, &layout, i, &all).unwrap();
+    doc.commit(vec![0]);
+    let (_, layout) = first(&doc);
+    let new = &layout.blocks[at(&layout, "library")];
+    assert_eq!((new.align, new.lines.len()), (Align::Right, before));
+    assert!(reads(&doc).starts_with(LONG));
+}
+
+#[test]
+fn larger_letters_push_the_lines_under_them_down() {
+    let mut doc = page(|cr| text(cr, (50.0, 80.0), 300.0, LONG, false));
+    let (_, layout) = first(&doc);
+    let i = at(&layout, "library");
+    let was: Vec<f64> = layout.blocks[i].lines.iter().map(|l| l.y).collect();
+    let mut all = pieces(&layout, &layout.blocks[i]);
+    for p in &mut all {
+        p.look.size *= 1.5;
+    }
+    change(&mut doc, &layout, i, &all).unwrap();
+    doc.commit(vec![0]);
+    let (_, layout) = first(&doc);
+    let now: Vec<f64> = layout.blocks[0].lines.iter().map(|l| l.y).collect();
+    assert!(now.len() > was.len());
+    assert!(((now[0] - now[1]) - 1.5 * (was[0] - was[1])).abs() < 0.1, "{was:?} {now:?}");
+    assert_eq!(reads(&doc), LONG);
+}
+
+#[test]
+fn a_caret_has_a_place_at_every_letter_and_space() {
+    for new in ["The end of it all.\n\nAnd a new line ", "\nThe end of it all.", "", "The  end   of it all.\n"] {
+        let mut doc = page(|cr| text(cr, (50.0, 80.0), 300.0, "The end of it all.", false));
+        let (_, layout) = first(&doc);
+        let mut all = pieces(&layout, &layout.blocks[0]);
+        all.truncate(1);
+        all[0].text = new.into();
+        let done = change(&mut doc, &layout, 0, &all).unwrap();
+        let places: Vec<usize> = done.carets.iter().map(|c| c.0).collect();
+        assert_eq!(places, (0..=new.chars().count()).collect::<Vec<_>>(), "{new:?}");
+        let y = |at: usize| done.carets[at].1[1];
+        match new.find('\n') {
+            Some(0) => assert!(y(0) > y(1) + 5.0, "{:?}", done.carets),
+            Some(at) => assert!(y(at) > y(at + 1) + 5.0 && (y(0) - y(at)).abs() < 0.01, "{:?}", done.carets),
+            None => {}
+        }
+    }
+}
+
+#[test]
+fn a_new_line_in_a_list_is_its_next_item() {
+    let list = |signs: [&'static str; 3]| {
+        page(move |cr| {
+            text(cr, (50.0, 20.0), 300.0, "What to bring on the first day", false);
+            for (i, (sign, said)) in signs.iter().zip(["A letter from the bank", "Two photographs", "The receipt"]).enumerate() {
+                let y = 50.0 + 18.0 * i as f64;
+                text(cr, (60.0, y), 30.0, sign, false);
+                text(cr, (80.0, y), 270.0, said, false);
+            }
+            text(cr, (50.0, 120.0), 300.0, "Come early.", false);
+        })
+    };
+    let signs = |doc: &Doc| -> Vec<String> { first(doc).1.blocks.iter().filter(|b| b.kind == Kind::Item).map(|b| format!("{} {}", b.sign, b.text())).collect() };
+    let mut doc = list(["1.", "2.", "3."]);
+    put(&mut doc, "Two photographs", "Two photographs\nA pen\nPaper").unwrap();
+    assert_eq!(signs(&doc), ["1. A letter from the bank", "2. Two photographs", "3. A pen", "4. Paper", "5. The receipt"]);
+    let (_, layout) = first(&doc);
+    let y: Vec<f64> = layout.blocks.iter().filter(|b| b.kind == Kind::Item).map(|b| b.lines[0].y).collect();
+    assert!(y.windows(2).all(|w| (w[0] - w[1] - 18.0).abs() < 0.1), "{y:?}");
+    let mut doc = list(["•", "•", "•"]);
+    put(&mut doc, "photographs", "photographs\nA pen").unwrap();
+    assert_eq!(signs(&doc), ["• A letter from the bank", "• Two photographs", "• A pen", "• The receipt"]);
+    // The bullet is there before the first letter, and what is below has gone down.
+    let mut doc = list(["•", "•", "•"]);
+    let (_, layout) = first(&doc);
+    let low = layout.blocks[at(&layout, "Come")].lines[0].y;
+    put(&mut doc, "photographs", "photographs\n").unwrap();
+    let (_, layout) = first(&doc);
+    assert_eq!(layout.trace.glyphs.iter().filter(|g| layout.trace.fonts[g.font].font.says(g.code).is_some_and(|s| s == "•")).count(), 4);
+    assert!((low - layout.blocks[at(&layout, "Come")].lines[0].y - 18.0).abs() < 0.1);
+    // A line of the same item gets no sign.
+    put(&mut doc, "The receipt", "The receipt\u{2028}and a copy").unwrap();
+    assert_eq!(signs(&doc).len(), 3);
+}
+
+#[test]
+fn letters_lean_where_their_font_has_no_italic() {
+    let mut doc = page(|cr| text(cr, (50.0, 80.0), 300.0, "नेपाल सुन्दर छ र सबैलाई स्वागत छ", false));
+    let leans = |doc: &Doc| first(doc).1.trace.glyphs.iter().filter(|g| g.lean() > 0.1).count();
+    let mut turn = |on: bool| {
+        let (_, layout) = first(&doc);
+        let all: Vec<_> = pieces(&layout, &layout.blocks[0]).into_iter().map(|mut p| { p.look.italic = on; p }).collect();
+        change(&mut doc, &layout, 0, &all).unwrap();
+        doc.commit(vec![0]);
+        let (_, layout) = first(&doc);
+        assert!(pieces(&layout, &layout.blocks[0]).iter().all(|p| p.look.italic == on));
+        leans(&doc)
+    };
+    assert!(turn(true) > 10);
+    assert_eq!(turn(false), 0);
+}
+
+#[test]
+fn a_line_under_words_comes_and_goes() {
+    let mut doc = page(|cr| text(cr, (50.0, 80.0), 300.0, "Read this before the meeting", false));
+    let under = |doc: &mut Doc, words: &[&str]| {
+        let (_, layout) = first(doc);
+        let was = pieces(&layout, &layout.blocks[0]);
+        let said: String = was.iter().map(|p| p.text.as_str()).collect();
+        let all: Vec<_> = said.split_inclusive(' ').map(|w| Piece { text: w.into(), look: was[0].look.clone(), under: words.contains(&w.trim()) }).collect();
+        change(doc, &layout, 0, &all).unwrap();
+        doc.commit(vec![0]);
+        let (_, layout) = first(doc);
+        let lined: Vec<String> = pieces(&layout, &layout.blocks[0]).iter().filter(|p| p.under).map(|p| p.text.trim().to_owned()).collect();
+        let long: f64 = layout.trace.shapes.iter().flat_map(|s| &s.parts).map(|p| p[2] - p[0]).sum();
+        (lined, long)
+    };
+    let (lined, one) = under(&mut doc, &["before", "the"]);
+    assert_eq!(lined, ["before the"]);
+    let (lined, more) = under(&mut doc, &["this", "before", "the"]);
+    assert_eq!(lined, ["this before the"]);
+    assert!(more > one + 15.0);
+    let (lined, _) = under(&mut doc, &["this", "the"]);
+    assert_eq!(lined, ["this", "the"]);
+    let (lined, none) = under(&mut doc, &[]);
+    assert!(lined.is_empty() && none < 0.1, "{none}");
+}
+
+#[test]
+fn words_that_run_the_other_way_keep_their_order() {
+    let mixed = "The word for library is مكتبة عامة كبيرة in Arabic and the street is شارع الحرية on every map of the town that I have seen so far.";
+    let mut doc = page(|cr| text(cr, (50.0, 80.0), 300.0, mixed, false));
+    put(&mut doc, "word", "nicest word").unwrap();
+    assert_eq!(first(&doc).1.blocks[0].text(), mixed.replace("word", "nicest word"));
+    let gaps = |doc: &Doc| {
+        let (_, layout) = first(doc);
+        layout.blocks[0].lines.iter().flat_map(|l| {
+            let mut at: Vec<(f64, f64)> = l.words.iter().map(|w| (w.x0(), w.x1())).collect();
+            at.sort_by(|a, b| a.0.total_cmp(&b.0));
+            at.windows(2).map(|w| w[1].0 - w[0].1).collect::<Vec<_>>()
+        }).fold(0.0, f64::max)
+    };
+    assert!(gaps(&doc) < 6.0, "{}", gaps(&doc));
+    let back = "سيعقد الاجتماع في فندق Grand Hotel Plaza يوم الأحد مع فريق Andromeda Desktop الجديد الساعة 10 صباحا بحضور الجميع في المدينة.";
+    let mut doc = page(|cr| text(cr, (50.0, 80.0), 300.0, back, false));
+    put(&mut doc, "Hotel", "Old Hotel").unwrap();
+    assert_eq!(first(&doc).1.blocks[0].text(), back.replace("Hotel", "Old Hotel"));
+    assert!(gaps(&doc) < 6.0, "{}", gaps(&doc));
+}

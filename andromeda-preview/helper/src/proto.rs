@@ -119,6 +119,21 @@ pub const OP_COPY_HIDE: u32 = 48;
 /// What a page says that people hide: a = page; payload = words to look for, one to a line, or none for phone numbers, mail
 /// addresses and the like (`andromeda_pdf::finds::Kind`). Reply `OP_HIDE_FOUND`.
 pub const OP_HIDE_FIND: u32 = 47;
+/// The text and pictures a page came with (`page_edit.rs`). a = page index. Reply `OP_BLOCKS_REPLY`.
+pub const OP_BLOCKS: u32 = 49;
+/// a = page index, b = a block of text, c = how many changes the document held when it was told. Reply `OP_BLOCK_REPLY`.
+pub const OP_BLOCK_OPEN: u32 = 50;
+/// fd = the words of the open block from now on (`Pdf::write_block`). Reply `OP_EDIT_REPLY`; behind the page index in its
+/// fd comes what `OP_BLOCK_REPLY` begins with.
+pub const OP_BLOCK_WRITE: u32 = 51;
+/// a = page index, b = a block or picture, c = how many changes the document held when it was told, or `u32::MAX` for
+/// the open block. Reply `OP_EDIT_REPLY`,
+/// as for the two after it.
+pub const OP_BLOCK_REMOVE: u32 = 52;
+/// a, b, c as for `OP_BLOCK_REMOVE`; payload = its new box, 4 f32 in points.
+pub const OP_PICTURE_PLACE: u32 = 53;
+/// a, b, c as for `OP_BLOCK_REMOVE`; fd = u32 width, u32 height, then the pixels, premultiplied BGRA.
+pub const OP_PICTURE_SWAP: u32 = 54;
 pub const PAPER_WHITE: u32 = 0;
 pub const PAPER_CREAM: u32 = 1;
 pub const PAPER_DARK: u32 = 2;
@@ -197,6 +212,15 @@ pub const OP_TYPE_REPLY: u32 = 0x96;
 /// byte length of the pattern and the pattern ("{n} / {all}"). Watermark: u32 0xRRGGBB, f32 strength, u32 1 for slanted,
 /// u32 byte length of the words and the words.
 pub const OP_STAMPS_REPLY: u32 = 0x97;
+/// a = page, b = blocks and pictures, c = how many changes the document holds; fd (b > 0) = b records of 4 f32 box in
+/// points, u32 kind (0 line, 1 paragraph, 2 item of a list, 3 cell, 4 picture), u32 1 for lines at an angle, 2 for a
+/// picture that fills the page.
+pub const OP_BLOCKS_REPLY: u32 = 0x9A;
+/// a = page, b = the block; fd = 4 f32 box, 4 f32 the part of the page that changed, u32 1 when letters are not the file's own, u32 carets, for each u32 place in
+/// the text (in letters of Unicode), 2 f32 its foot and 2 f32 its head; then u32 alignment (0 left, 1 center, 2 right,
+/// 3 both), u32 pieces, for each a type as in `OP_TYPE_REPLY`, u32 1 when underlined, u32 byte length and the text; then
+/// u32 fonts of the file, for each u32 id, u32 byte length and its name.
+pub const OP_BLOCK_REPLY: u32 = 0x9B;
 pub const MAX_SIZES: u32 = 4096;
 /// a = ERR_*.
 pub const OP_ERROR: u32 = 0xff;
@@ -228,6 +252,10 @@ pub const ERR_MISSING: u32 = 12;
 pub const ERR_READ_ONLY: u32 = 13;
 /// The form wants another kind of value there.
 pub const ERR_VALUE: u32 = 14;
+/// The text needs more room than the page has there.
+pub const ERR_ROOM: u32 = 15;
+/// No font has these letters.
+pub const ERR_LETTERS: u32 = 16;
 
 pub const WORDS: usize = 6;
 pub const SIZE: usize = WORDS * 4;

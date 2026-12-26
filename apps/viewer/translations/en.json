@@ -86,8 +86,26 @@
     "previous": "Previous photo",
     "next": "Next photo"
   },
+  "edit": {
+    "hint": "Click some text or a picture to change it",
+    "italic": "Italic",
+    "underline": "Underline",
+    "align": "Alignment",
+    "align-left": "Left",
+    "align-center": "Centered",
+    "align-right": "Right",
+    "align-both": "Both sides",
+    "remove-text": "Remove this text",
+    "remove-picture": "Remove this picture",
+    "replace": "Replace…",
+    "no-room": "There is no more room for text here",
+    "no-letters": "No font on this computer has some of these letters",
+    "no-picture": "That file could not be read as a picture",
+    "refused": "The page can't take that change, so it stays as it was"
+  },
   "words": {
     "read": "Read",
+    "edit": "Edit",
     "mark": "Mark",
     "sign": "Sign",
     "hide": "Hide",
@@ -135,7 +153,9 @@
     "black": "Black",
     "blue": "Blue",
     "red": "Red",
-    "green": "Green"
+    "green": "Green",
+    "gray": "Gray",
+    "white": "White"
   },
   "copy": {
     "title": "Save a copy as",

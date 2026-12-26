@@ -70,7 +70,8 @@ namespace viewer {
       return {.weight = look.bold ? FontWeight::Bold : FontWeight::Normal, .family = look.family};
     }
 
-    const std::vector<std::string>& families() {
+    const std::vector<std::string>& families() { return typeFamilies(); }
+    const std::vector<std::string>& listFamilies() {
       static const std::vector<std::string> all = [] {
         std::vector<std::string> out;
         PangoFontFamily** list = nullptr;
@@ -116,6 +117,8 @@ namespace viewer {
       return {box.x0 + pad, box.y0 + pad, box.x1 - pad, box.y1 - pad};
     }
   } // namespace
+
+  const std::vector<std::string>& typeFamilies() { return listFamilies(); }
 
   // Boxes of the form.
 

@@ -307,10 +307,17 @@ impl Font {
         self.coding.as_ref().map_or_else(|| bytes.iter().map(|b| (u32::from(*b), 1)).collect(), |c| c.split(bytes))
     }
 
+    /// The bytes of a code in a string.
+    #[must_use]
+    pub fn bytes(&self, code: u32) -> Vec<u8> {
+        let long = self.coding.as_ref().map_or(1, |c| c.spaces.iter().filter(|(_, from, to)| (*from..=*to).contains(&code)).map(|s| s.0).min().unwrap_or(2));
+        code.to_be_bytes()[4 - long.clamp(1, 4)..].to_vec()
+    }
+
     /// Whether word spacing goes to this code.
     #[must_use]
-    pub const fn spaces(&self, code: u32) -> bool {
-        code == 32 && self.coding.is_none()
+    pub fn spaces(&self, code: u32) -> bool {
+        code == 32 && self.bytes(code).len() == 1
     }
 
     /// The number a font of many letters has for a code.
@@ -338,6 +345,12 @@ impl Font {
             other => other,
         };
         self.codes.get(&c).or_else(|| self.codes.get(&plain)).copied()
+    }
+
+    /// The code that writes `c`.
+    #[must_use]
+    pub fn code_of(&self, c: char) -> Option<u32> {
+        self.code(c)
     }
 
     /// It writes its signs without room as well. Their place is right only behind the letters its maker drew them for, so
@@ -385,7 +398,8 @@ impl Font {
     #[must_use]
     pub fn told(&self) -> HashMap<char, f64> {
         let mut out = HashMap::new();
-        for (code, text) in &self.says {
+        // A part of a font can name more letters than it tells the widths of.
+        for (code, text) in self.says.iter().filter(|(c, _)| self.coding.is_some() || self.widths.contains_key(c)) {
             let mut all = text.chars();
             if let (Some(c), None, Some(w)) = (all.next(), all.next(), Some(self.wide(*code)).filter(|w| *w > 0.0)) {
                 out.insert(c, w);

@@ -125,6 +125,19 @@ namespace preview {
     // What a page says that people hide: a = page, payload = words to look for, one to a line, or none for the kinds it
     // knows (the Viewer's hide_list.h) -> HideFound.
     inline constexpr std::uint32_t HideFind = 47;
+    // The text and pictures a page came with (andromeda-preview/helper/src/page_edit.rs). a = page -> BlocksReply.
+    inline constexpr std::uint32_t Blocks = 49;
+    // a = page, b = a block of text, c = the changes the document held in the BlocksReply -> BlockReply.
+    inline constexpr std::uint32_t BlockOpen = 50;
+    // fd = PageWords::body() (apps/viewer/src/page_words.h): what the open block says from now on -> EditReply, with what
+    // readPlaces() there reads behind the page; or kRoom or kLetters, and the page is as before.
+    inline constexpr std::uint32_t BlockWrite = 51;
+    // a, b, c as for BlockOpen, b may be a picture; c = UINT32_MAX for the open block -> EditReply.
+    inline constexpr std::uint32_t BlockRemove = 52;
+    // a, b, c as for BlockOpen, b a picture; payload = its new box, 4 f32 in points -> EditReply.
+    inline constexpr std::uint32_t PicturePlace = 53;
+    // a, b, c as for PicturePlace; fd = u32 width and height, then the pixels, premultiplied BGRA -> EditReply.
+    inline constexpr std::uint32_t PictureSwap = 54;
     inline constexpr std::uint32_t InfoReply = 0x81;
     inline constexpr std::uint32_t Page = 0x82;
     inline constexpr std::uint32_t TextReply = 0x83;
@@ -166,6 +179,12 @@ namespace preview {
     // the top, 3..5 at the bottom), f32 letter size, i32 first number, u32 the digit zero, u32 bytes of the pattern, the
     // pattern ("{n} / {all}"). Watermark: u32 0xRRGGBB, f32 strength, u32 1 for slanted, u32 bytes of the words, the words.
     inline constexpr std::uint32_t StampsReply = 0x97;
+    // a = page, b = blocks and pictures, c = the changes the document holds; data (b > 0) = b records of 4 f32 in points,
+    // u32 kBlock*, u32 1 for text that runs another way than the page, 2 for a picture that fills the page.
+    inline constexpr std::uint32_t BlocksReply = 0x9A;
+    // a = page, b = the block; data = what readPlaces() reads, u32 alignment, u32 pieces, then for each how it looks as
+    // in TypeReply, u32 1 when underlined, u32 bytes, the text; then u32 fonts, for each its id, u32 bytes, its name.
+    inline constexpr std::uint32_t BlockReply = 0x9B;
     // a, b = the document's bytes, low half first; c = pages, d = 1 with a picture that can get smaller, e = kHidden*;
     // data (e & kHiddenAuthor) = who made it.
     inline constexpr std::uint32_t CopyInfo = 0x94;
@@ -189,6 +208,9 @@ namespace preview {
   inline constexpr std::uint32_t kMissing = 12;
   inline constexpr std::uint32_t kReadOnly = 13;
   inline constexpr std::uint32_t kValue = 14;
+  inline constexpr std::uint32_t kRoom = 15;    // the page has no room for the words
+  inline constexpr std::uint32_t kLetters = 16; // no font has the letters
+  inline constexpr std::uint32_t kBlockPicture = 4; // the kinds before it are text: a line, a paragraph, a list item, a cell
   inline constexpr std::size_t kMaxPayload = 256;
   inline constexpr std::uint32_t kSelectGlyph = 0;
   inline constexpr std::uint32_t kSelectWord = 1;

@@ -4,6 +4,7 @@
 
 pub mod copy;
 pub mod doc;
+pub mod edit;
 pub mod encoding;
 pub mod faces;
 pub mod fonts;

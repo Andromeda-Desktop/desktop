@@ -169,6 +169,8 @@ pub struct Pdf {
     pub(crate) known: Vec<andromeda_pdf::doc::Page>,
     /// For `OP_PAGES_OUT`.
     pub(crate) picked: Vec<usize>,
+    /// The page that Edit works on.
+    pub(crate) open: Option<crate::page_edit::Open>,
     paper: Paper,
     /// The photos of the pages drawn on another paper than white, by page.
     pub(crate) photos: HashMap<u32, Vec<[f64; 4]>>,
@@ -349,6 +351,7 @@ impl Pdf {
         let bytes = glib::Bytes::from_owned(self.engine()?.current());
         self.doc = poppler::Document::from_bytes(&bytes, None).map_err(|_| ERR_DECODE)?;
         self.letters.take();
+        self.open = None;
         Ok(())
     }
 
@@ -571,7 +574,7 @@ impl Pdf {
             };
             (code, safe)
         })?;
-        Ok(Self { doc, file: kept, password: bytes.to_vec(), engine: None, known: Vec::new(), picked: Vec::new(), paper: Paper::White, photos: HashMap::new(), letters: RefCell::default(), old: RefCell::default() })
+        Ok(Self { doc, file: kept, password: bytes.to_vec(), engine: None, known: Vec::new(), picked: Vec::new(), open: None, paper: Paper::White, photos: HashMap::new(), letters: RefCell::default(), old: RefCell::default() })
     }
 
     #[must_use]

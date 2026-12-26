@@ -46,7 +46,7 @@ impl Reader<'_> {
     }
 
     /// Two corners, in any order.
-    fn area(&mut self) -> Result<[f64; 4], u32> {
+    pub(crate) fn area(&mut self) -> Result<[f64; 4], u32> {
         let (x0, y0, x1, y1) = (self.f64()?, self.f64()?, self.f64()?, self.f64()?);
         Ok([x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)])
     }
@@ -61,7 +61,7 @@ impl Reader<'_> {
     }
 
     /// How words look, as `write_type` puts it.
-    fn look(&mut self) -> Result<Type, u32> {
+    pub(crate) fn look(&mut self) -> Result<Type, u32> {
         let size = self.f64()?;
         let (rgb, font, flags) = (self.u32()?, self.u32()?, self.u32()?);
         let long = self.u32()? as usize;
@@ -95,6 +95,11 @@ pub(crate) fn read_body(fd: Option<OwnedFd>) -> Result<Vec<u8>, u32> {
     read_all(&std::fs::File::from(fd.ok_or(ERR_BAD_REQUEST)?), MAX_BODY)
 }
 
+/// A body that holds a photo.
+pub(crate) fn read_large(fd: Option<OwnedFd>) -> Result<Vec<u8>, u32> {
+    read_all(&std::fs::File::from(fd.ok_or(ERR_BAD_REQUEST)?), 72 << 20)
+}
+
 /// A premultiplied BGRA picture (cairo's) as the engine takes it.
 pub(crate) fn picture(width: u32, height: u32, pixels: &[u8]) -> Picture {
     let mut out = Picture { width, height, rgb: Vec::with_capacity(pixels.len() / 4 * 3), alpha: Vec::with_capacity(pixels.len() / 4) };
@@ -112,7 +117,7 @@ fn cut(mut s: String, most: usize) -> String {
     s
 }
 
-fn write_type(out: &mut Vec<u8>, kind: &Type) {
+pub(crate) fn write_type(out: &mut Vec<u8>, kind: &Type) {
     let family = cut(kind.family.clone(), MAX_FAMILY);
     #[allow(clippy::cast_possible_truncation)]
     out.extend_from_slice(&(kind.size as f32).to_le_bytes());
