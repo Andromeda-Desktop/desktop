@@ -1097,11 +1097,13 @@ void GlesRenderBackend::queueRect(
   const float sx = static_cast<float>(m_viewportWidth) / surfaceWidth;
   const float sy = static_cast<float>(m_viewportHeight) / surfaceHeight;
   const DamageRect box = placed(transform, 0.0F, 0.0F, width, height);
-  const bool bare = RectProgram::isBare(style) && wholePixels(box, sx, sy);
+  // Diagnostic only: determine whether the flat-fill versus rect-shader split contributes to partial/full disagreement.
+  const bool noRectInterior = std::getenv("ANDROMEDA_TEST_NO_RECT_INTERIOR") != nullptr;
+  const bool bare = !noRectInterior && RectProgram::isBare(style) && wholePixels(box, sx, sy);
   std::optional<DamageRect> flat;
   if (bare) {
     flat = box;
-  } else if (const std::optional<DamageRect> inner = RectProgram::interior(width, height, style)) {
+  } else if (const std::optional<DamageRect> inner = noRectInterior ? std::nullopt : RectProgram::interior(width, height, style)) {
     const DamageRect p = placed(transform, inner->x0, inner->y0, inner->x1, inner->y1);
     flat = DamageRect{
         std::ceil(p.x0 * sx) / sx, std::ceil(p.y0 * sy) / sy, std::floor(p.x1 * sx) / sx, std::floor(p.y1 * sy) / sy
@@ -1141,10 +1143,20 @@ void GlesRenderBackend::queueRect(
       return;
     }
   }
+  // Diagnostic only: use the same uncut primitive geometry under a scissor, as the rotated-rect path already does.
+  // Flush pending fill/other geometry first, and the isolated rect immediately under the original damage scissor.
+  const bool preserveGeometry = inside.has_value() && std::getenv("ANDROMEDA_TEST_UNCROPPED_RECT_BATCH") != nullptr;
+  if (preserveGeometry) {
+    flushBatches();
+    inside.reset();
+  }
   RectProgram::appendBatched(
       queue(DrawBatches::Kind::Rects, {}, area), clipSpace(surfaceWidth, surfaceHeight), width, height, style,
       transform, without, inside
   );
+  if (preserveGeometry) {
+    flushFirst(1, m_scissor);
+  }
 }
 
 bool GlesRenderBackend::isPlainCopy(const RenderImageDraw& draw, const DamageRect& area) const {
