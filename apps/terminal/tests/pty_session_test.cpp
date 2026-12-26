@@ -451,7 +451,22 @@ void secretEndsWithoutOutput() {
   }
 }
 
+// A program that let go of its tty and runs on keeps the session, and closing the tab does not wait for it.
+void closesWhileTheProgramRunsWithoutItsTty() {
+  Waker w;
+  std::optional<PtySession> s;
+  s.emplace([&] { w.wake(); });
+  CHECK(s->spawn({.argv = {"/bin/bash", "-c", "printf gone; exec sleep 20 <&- >&- 2>&-"}}));
+  CHECK(w.waitFor(*s, [&] { return screenText(*s).find("gone") != std::string::npos; }));
+  ::usleep(300'000); // the sleep has the pty no more
+  CHECK(s->state() == SessionState::Running);
+  const auto closed = std::chrono::steady_clock::now();
+  s.reset();
+  CHECK(std::chrono::steady_clock::now() - closed < std::chrono::seconds(2));
+}
+
 void runSessionTests() {
+  closesWhileTheProgramRunsWithoutItsTty();
   secretEndsWithoutOutput();
   reportsShellExitWhileAJobHoldsThePty();
   shellBranchReachesThePrompt();
