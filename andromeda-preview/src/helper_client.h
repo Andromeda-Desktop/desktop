@@ -41,11 +41,12 @@ namespace preview {
     inline constexpr std::uint32_t Find = 6;
     // a = page, b = kSelect*; payload = 4 f32 area in points, origin top left.
     inline constexpr std::uint32_t Select = 7;
-    // a = page, b = kAnnot*, c = 0xRRGGBB; fd = body memfd (see helper/src/annotate.rs).
+    // a = page, b = kAnnot*, c = 0xRRGGBB; fd = body memfd (Pdf::annotate in helper/src/edit.rs) -> EditReply, as for
+    // every change to the document.
     inline constexpr std::uint32_t AnnotAdd = 8;
-    // b = annotation id.
+    // b = the mark's id -> EditReply.
     inline constexpr std::uint32_t AnnotRemove = 9;
-    // fd = a file open for writing; a = 1: hidden annotations leave the document for good first.
+    // fd = a file open for writing; a = 1: without the lock the document came with.
     inline constexpr std::uint32_t Save = 10;
     // fd = the write end of a pipe; the helper writes F32LE 48 kHz stereo PCM until the pipe closes.
     inline constexpr std::uint32_t Audio = 11;
@@ -63,14 +64,40 @@ namespace preview {
     inline constexpr std::uint32_t Paper = 19;
     // a = page -> MarksReply: the marks a person made there, the ones already in the file included.
     inline constexpr std::uint32_t Marks = 20;
-    // b = annotation id, c = 1 shown or 0 hidden -> AnnotReply. A hidden one leaves the file with the next Save, a = 1.
-    inline constexpr std::uint32_t AnnotShow = 21;
-    // b = annotation id, c = 0xRRGGBB -> AnnotReply.
+    // b = the mark's id; payload = its new box, 4 f32 in points -> EditReply.
+    inline constexpr std::uint32_t AnnotPlace = 21;
+    // b = the mark's id, c = 0xRRGGBB -> EditReply.
     inline constexpr std::uint32_t AnnotColor = 22;
     // b = annotation id -> AnnotTextReply.
     inline constexpr std::uint32_t AnnotText = 23;
     // a = page -> SizesReply: the sizes of that page and the ones after it.
     inline constexpr std::uint32_t Sizes = 24;
+    // -> FieldsReply: what can be filled in, on every page.
+    inline constexpr std::uint32_t Fields = 25;
+    // b = the field's id; fd = memfd with its new value in UTF-8, none for empty -> EditReply, or kReadOnly or kValue.
+    inline constexpr std::uint32_t FieldSet = 26;
+    // Empties the form -> EditReply.
+    inline constexpr std::uint32_t FormClear = 27;
+    // The last change back, or again -> EditReply.
+    inline constexpr std::uint32_t Undo = 28;
+    inline constexpr std::uint32_t Redo = 29;
+    // A Copy helper takes these. fd = the document, not locked -> CopyInfo.
+    inline constexpr std::uint32_t CopyOpen = 30;
+    // payload = u8 place on the slider (0 smaller to 100 sharper, kCopyKeep: pictures as they are), u8 flags
+    // (kCopyClean), then the password in UTF-8 -> CopyMade.
+    inline constexpr std::uint32_t CopyMake = 31;
+    // A part of the largest picture: a = 0 now, 1 in the copy, b and c = its size in px, d = the scale in hundredths
+    // -> Page.
+    inline constexpr std::uint32_t CopyCrop = 32;
+    // fd = a file open for writing -> Saved.
+    inline constexpr std::uint32_t CopySave = 33;
+    // a = page, b = width in px, c = 1 for JPEG, 0 for PNG; fd = a file open for writing -> Saved.
+    inline constexpr std::uint32_t CopyPicture = 34;
+    // b = the id of a note or typed words; fd = memfd with what it says from now on -> EditReply.
+    // c = 1: after how the words look from now on, as TypeReply has it.
+    inline constexpr std::uint32_t AnnotRewrite = 35;
+    // a = page; payload = 2 f32 in points -> TypeReply: how words typed there are to look, from the text around it.
+    inline constexpr std::uint32_t TypeAt = 36;
     inline constexpr std::uint32_t InfoReply = 0x81;
     inline constexpr std::uint32_t Page = 0x82;
     inline constexpr std::uint32_t TextReply = 0x83;
@@ -82,8 +109,8 @@ namespace preview {
     inline constexpr std::uint32_t FindReply = 0x86;
     // a = text bytes, b = rects; data (a or b > 0) = b rects of 4 f32, then the text.
     inline constexpr std::uint32_t SelectReply = 0x87;
-    // a = page, b = annotation id.
-    inline constexpr std::uint32_t AnnotReply = 0x88;
+    // a = pages changed, b = the mark or field, c = changes the document holds; data (a > 0) = the page indices.
+    inline constexpr std::uint32_t EditReply = 0x88;
     inline constexpr std::uint32_t Saved = 0x89;
     // a = sample rate, b = channels.
     inline constexpr std::uint32_t AudioReply = 0x8a;
@@ -97,10 +124,20 @@ namespace preview {
     // a = page, b = marks; data (b > 0) = b records of 4 f32 in points, u32 annotation id, u32 kAnnot*, u32 0xRRGGBB;
     // the bottom mark first.
     inline constexpr std::uint32_t MarksReply = 0x90;
-    // a = bytes of what the mark says, b = bytes of who made it; data (a or b > 0) = both.
+    // a = bytes of what the mark says, b = bytes of who made it, c = bytes of how typed words look; data (any > 0)
+    // = the first two, then that as in TypeReply.
     inline constexpr std::uint32_t AnnotTextReply = 0x91;
     // a = page, b = pages (at most 4096, the next ask goes on from there); data = b records of 2 f32 in points.
     inline constexpr std::uint32_t SizesReply = 0x92;
+    // b = fields; data (b > 0) = the records readFields in apps/viewer/src/form_fields.h reads.
+    inline constexpr std::uint32_t FieldsReply = 0x93;
+    // data = what annot::readLook in apps/viewer/src/annotations.h reads.
+    inline constexpr std::uint32_t TypeReply = 0x96;
+    // a, b = the document's bytes, low half first; c = pages, d = 1 with a picture that can get smaller, e = kHidden*;
+    // data (e & kHiddenAuthor) = who made it.
+    inline constexpr std::uint32_t CopyInfo = 0x94;
+    // a, b = the copy's bytes, low half first.
+    inline constexpr std::uint32_t CopyMade = 0x95;
     inline constexpr std::uint32_t Error = 0xff;
   } // namespace op
 
@@ -110,6 +147,8 @@ namespace preview {
   inline constexpr std::uint32_t kEncryption = 10;
   inline constexpr std::uint32_t kPermission = 11;
   inline constexpr std::uint32_t kMissing = 12;
+  inline constexpr std::uint32_t kReadOnly = 13;
+  inline constexpr std::uint32_t kValue = 14;
   inline constexpr std::size_t kMaxPayload = 256;
   inline constexpr std::uint32_t kSelectGlyph = 0;
   inline constexpr std::uint32_t kSelectWord = 1;
@@ -125,8 +164,18 @@ namespace preview {
   inline constexpr std::uint32_t kAnnotInk = 3;
   inline constexpr std::uint32_t kAnnotStamp = 4;
   inline constexpr std::uint32_t kAnnotOther = 5; // made in another app: a line, a shape, text under a line
+  inline constexpr std::uint32_t kAnnotText = 6;  // words typed on the page
+  inline constexpr std::uint8_t kCopyKeep = 255;
+  inline constexpr std::uint8_t kCopyClean = 1;
+  // What a document says beside its pages.
+  inline constexpr std::uint32_t kHiddenAuthor = 1;
+  inline constexpr std::uint32_t kHiddenDetails = 2; // with what it was made and when
+  inline constexpr std::uint32_t kHiddenVersions = 4;
+  inline constexpr std::uint32_t kHiddenPlaces = 8; // where photos were taken
+  inline constexpr std::uint32_t kHiddenFiles = 16;
+  inline constexpr std::uint32_t kHiddenScripts = 32;
 
-  enum class HelperKind : std::uint8_t { Text, Pdf, Media, MediaSoftware, Font };
+  enum class HelperKind : std::uint8_t { Text, Pdf, Media, MediaSoftware, Font, Copy };
 
   // Closes the fd when the last copy goes away.
   class SharedFd {
@@ -177,8 +226,12 @@ namespace preview {
     HelperClient(const HelperClient&) = delete;
     HelperClient& operator=(const HelperClient&) = delete;
 
-    // Starts the helper on `path`; nullptr when it cannot start.
-    static std::unique_ptr<HelperClient> start(HelperKind kind, const std::string& path);
+    // A request that takes longer kills the helper (a decoder loop on a hostile file).
+    static constexpr std::chrono::seconds kRequestTimeout{10};
+
+    // Starts the helper on `path` (Copy: "-"); nullptr when it cannot start.
+    static std::unique_ptr<HelperClient> start(HelperKind kind, const std::string& path,
+                                               std::chrono::seconds timeout = kRequestTimeout);
 
     void request(const HelperMsg& msg, ReplyCallback callback);
     // With a payload after the header (at most 256 bytes; longer ends the helper).
@@ -195,19 +248,17 @@ namespace preview {
     [[nodiscard]] int pollTimeoutMs() const override;
     void dispatch(const std::vector<pollfd>& fds, std::size_t startIdx) override;
 
-    // A request that takes longer kills the helper (a decoder loop on a hostile file).
-    static constexpr std::chrono::seconds kRequestTimeout{10};
-
   protected:
     void doAddPollFds(std::vector<pollfd>& fds) override;
 
   private:
-    HelperClient(int fd, pid_t pid) : m_fd(fd), m_pid(pid) {}
+    HelperClient(int fd, pid_t pid, std::chrono::seconds timeout) : m_fd(fd), m_pid(pid), m_timeout(timeout) {}
     void readOne();
     void fail();
 
     int m_fd;
     pid_t m_pid;
+    std::chrono::seconds m_timeout;
     std::deque<ReplyCallback> m_pending;
     std::chrono::steady_clock::time_point m_deadline{};
   };

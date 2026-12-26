@@ -39,6 +39,7 @@ namespace viewer {
     [[nodiscard]] ViewerWindow* active() const;
     [[nodiscard]] ViewerTabs* activeTabs() const;
     void chooseFile();
+    [[nodiscard]] desk::FileChooser* chooser(); // null without a session bus
     bool openPaths(AppWindow* target, const std::vector<std::filesystem::path>& paths, const std::string& token);
 
     std::unique_ptr<desk::FileChooser> m_chooser;

@@ -284,7 +284,7 @@ namespace viewer {
       if (it == m_docs.end()) {
         continue;
       }
-      if (it->second->unsaved()) {
+      if (it->second->losesWork()) {
         it->second->askSaveBeforeClose([this, id, rows = std::move(rows), alive = std::weak_ptr<bool>(m_alive)] {
           if (alive.expired() || !m_docs.contains(id)) {
             return;
@@ -307,7 +307,7 @@ namespace viewer {
 
   std::optional<std::uint64_t> ViewerTabs::firstUnsaved() const {
     const auto& tabs = m_set.tabs();
-    const auto it = std::ranges::find_if(tabs, [this](std::uint64_t id) { return m_docs.at(id)->unsaved(); });
+    const auto it = std::ranges::find_if(tabs, [this](std::uint64_t id) { return m_docs.at(id)->losesWork(); });
     return it != tabs.end() ? std::optional(*it) : std::nullopt;
   }
 
@@ -671,6 +671,7 @@ namespace viewer {
   }
 
   void ViewerTabs::showToast(std::string text, std::string actionLabel, std::function<void()> action) {
+    m_toast.setBottom(active() != nullptr ? active()->barSpace() : 0.0F);
     m_toast.show(std::move(text), std::move(actionLabel), std::move(action));
     m_toastTimer.start(kToastTime, [this] { m_toast.hide(); });
     syncToast();
