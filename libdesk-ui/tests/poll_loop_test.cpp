@@ -157,6 +157,65 @@ namespace {
 } // namespace
 
 int main() {
+  // Count actual callbacks and empty dispatches in the existing reporting window, not timer requests.
+  {
+    auto& timers = TimerManager::instance();
+    using namespace std::chrono_literals;
+    timers.setIdleProfiling(true);
+    timers.tick();
+    const auto pending = timers.start(0, 60s, [] {});
+    timers.tick();
+    check(timers.cancel(pending), "cancel pending timer", 0);
+    int calls = 0;
+    auto sameType = [&] { ++calls; };
+    timers.start(0, 0ms, sameType);
+    timers.start(0, 0ms, sameType);
+    timers.tick();
+    auto profile = timers.takeIdleProfile();
+    check(calls == 2 && profile.dispatches == 3 && profile.emptyDispatches == 2 &&
+              profile.callbacks.size() == 1 && profile.callbacks.front().calls == 2,
+          "timer profile grouped actual callbacks and counted empty dispatches", 0);
+    profile = timers.takeIdleProfile();
+    check(profile.dispatches == 0 && profile.callbacks.empty(), "profile snapshot resets", 0);
+    TimerManager::TimerId a = 0, b = 0;
+    a = timers.start(0, 0ms, [&] { ++calls; timers.cancel(b); });
+    b = timers.start(0, 0ms, [&] { ++calls; timers.cancel(a); });
+    timers.tick();
+    profile = timers.takeIdleProfile();
+    check(calls == 3 && profile.dispatches == 1 && profile.emptyDispatches == 0 &&
+              profile.callbacks.size() == 1 && profile.callbacks.front().calls == 1,
+          "in-flight cancellation does not count an uncalled timer", 0);
+    TimerManager::TimerId repeat = 0;
+    repeat = timers.start(0, 0ms, [&] {
+      if (++calls == 5) {
+        timers.cancel(repeat);
+      }
+    }, true);
+    timers.tick();
+    timers.tick();
+    profile = timers.takeIdleProfile();
+    check(calls == 5 && !timers.active(repeat) && profile.dispatches == 2 &&
+              profile.callbacks.size() == 1 && profile.callbacks.front().calls == 2 &&
+              !profile.callbacks.front().callback.empty() &&
+              profile.callbacks.front().totalMs >= profile.callbacks.front().maxMs,
+          "repeating callback counted per dispatch and stopped in flight", 0);
+    timers.start(0, 0ms, [&] {
+      ++calls;
+      timers.start(0, 0ms, sameType);
+    });
+    timers.tick();
+    check(calls == 6, "nested timer waits for the next dispatch", 0);
+    timers.tick();
+    profile = timers.takeIdleProfile();
+    check(calls == 7 && profile.dispatches == 2 && profile.callbacks.size() == 2,
+          "nested timers have distinct callback types", 0);
+    timers.setIdleProfiling(false);
+    timers.start(0, 0ms, sameType);
+    timers.tick();
+    profile = timers.takeIdleProfile();
+    check(calls == 8 && profile.dispatches == 0 && profile.callbacks.empty(),
+          "disabled timer profile has no samples and preserves delivery", 0);
+  }
   for (unsigned seed = 1; seed <= 200; ++seed) {
     runSeed(seed);
   }

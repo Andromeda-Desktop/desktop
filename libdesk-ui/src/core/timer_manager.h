@@ -3,6 +3,8 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <string>
+#include <vector>
 
 class TimerManager {
 public:
@@ -16,6 +18,21 @@ public:
   [[nodiscard]] bool active(TimerId id) const noexcept;
   [[nodiscard]] int pollTimeoutMs() const;
   void tick();
+
+  // Diagnostic-only counts, reset by the caller's existing idle-profile report.
+  struct IdleProfileEntry {
+    std::string callback;
+    std::uint64_t calls = 0;
+    double totalMs = 0.0;
+    double maxMs = 0.0;
+  };
+  struct IdleProfile {
+    std::uint64_t dispatches = 0;
+    std::uint64_t emptyDispatches = 0;
+    std::vector<IdleProfileEntry> callbacks;
+  };
+  void setIdleProfiling(bool enabled);
+  [[nodiscard]] IdleProfile takeIdleProfile();
 
 private:
   TimerManager() = default;

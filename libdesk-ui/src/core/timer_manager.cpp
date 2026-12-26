@@ -11,6 +11,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -26,6 +27,11 @@ namespace {
     std::function<void()> callback;
     bool repeating = false;
   };
+
+  bool gIdleProfiling = false;
+  std::uint64_t gIdleDispatches = 0;
+  std::uint64_t gIdleEmptyDispatches = 0;
+  std::unordered_map<std::string, TimerManager::IdleProfileEntry> gIdleCallbacks;
 
   std::unordered_map<TimerManager::TimerId, TimerEntry>& timerEntries() {
     static std::unordered_map<TimerManager::TimerId, TimerEntry> entries;
@@ -131,8 +137,36 @@ int TimerManager::pollTimeoutMs() const {
   return static_cast<int>(std::min<std::int64_t>(remaining, std::numeric_limits<int>::max()));
 }
 
+void TimerManager::setIdleProfiling(bool enabled) {
+  gIdleProfiling = enabled;
+  gIdleDispatches = 0;
+  gIdleEmptyDispatches = 0;
+  gIdleCallbacks.clear();
+}
+
+TimerManager::IdleProfile TimerManager::takeIdleProfile() {
+  IdleProfile result;
+  result.dispatches = std::exchange(gIdleDispatches, 0);
+  result.emptyDispatches = std::exchange(gIdleEmptyDispatches, 0);
+  result.callbacks.reserve(gIdleCallbacks.size());
+  for (auto& [type, entry] : gIdleCallbacks) {
+    entry.callback = demangleTypeName(type.c_str());
+    result.callbacks.push_back(std::move(entry));
+  }
+  gIdleCallbacks.clear();
+  return result;
+}
+
 void TimerManager::tick() {
+  const bool profile = gIdleProfiling;
+  bool invoked = false;
+  if (profile) {
+    ++gIdleDispatches;
+  }
   if (timerEntries().empty()) {
+    if (profile) {
+      ++gIdleEmptyDispatches;
+    }
     return;
   }
 
@@ -163,6 +197,13 @@ void TimerManager::tick() {
       entry.callback();
       const float callbackMs =
           std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - callbackStart).count();
+      if (profile) {
+        invoked = true;
+        auto& stats = gIdleCallbacks[entry.callback.target_type().name()];
+        ++stats.calls;
+        stats.totalMs += callbackMs;
+        stats.maxMs = std::max(stats.maxMs, static_cast<double>(callbackMs));
+      }
       if (callbackMs >= kSlowTimerCallbackWarnMs) {
         const auto callbackType = demangleTypeName(entry.callback.target_type().name());
         kLog.warn("timer callback {} id={} took {:.1F}ms", callbackType, entry.id, callbackMs);
@@ -180,6 +221,9 @@ void TimerManager::tick() {
 
     canceledTimerIds().erase(entry.id);
     inFlightTimerIds().erase(entry.id);
+  }
+  if (profile && !invoked) {
+    ++gIdleEmptyDispatches;
   }
 }
 

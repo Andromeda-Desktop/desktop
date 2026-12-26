@@ -2,6 +2,7 @@
 
 #include "app/application.h"
 #include "core/poll_source.h"
+#include "core/timer_manager.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "wayland/surface.h"
@@ -203,6 +204,28 @@ namespace {
       );
     }
 
+    auto timerProfile = TimerManager::instance().takeIdleProfile();
+    std::ranges::sort(timerProfile.callbacks, [](const auto& lhs, const auto& rhs) {
+      if (lhs.calls != rhs.calls) {
+        return lhs.calls > rhs.calls;
+      }
+      return lhs.totalMs > rhs.totalMs;
+    });
+    std::uint64_t timerCalls = 0;
+    for (const auto& entry : timerProfile.callbacks) {
+      timerCalls += entry.calls;
+    }
+    kLog.info(
+        "idle profile timers: dispatches={} empty={} callbacks={} types={}", timerProfile.dispatches,
+        timerProfile.emptyDispatches, timerCalls, timerProfile.callbacks.size()
+    );
+    for (const auto& entry : timerProfile.callbacks) {
+      kLog.info(
+          "idle profile timer {}: calls={} time={:.3F}ms max={:.3F}ms",
+          entry.callback, entry.calls, entry.totalMs, entry.maxMs
+      );
+    }
+
     const auto& total = surfaceSnapshot.total;
     kLog.info(
         "idle profile surfaces: requests(update/updateOnly/layout/redraw)={}/{}/{}/{} queued(frame/render)={}/{} "
@@ -324,6 +347,7 @@ void MainLoop::run() {
         "ANDROMEDA_IDLE_PROFILE enabled; logging idle wake/render profile every {}s",
         std::chrono::duration_cast<std::chrono::seconds>(kIdleProfileReportInterval).count()
     );
+    TimerManager::instance().setIdleProfiling(true);
     resetIdleProfile(idleProfile(), std::chrono::steady_clock::now());
   }
 
