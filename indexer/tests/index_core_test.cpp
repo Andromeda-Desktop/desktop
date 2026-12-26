@@ -53,6 +53,76 @@ namespace {
     return false;
   }
 
+  // What Player and Photos show of the whole computer: the user's own files, none of a program or a project.
+  void ownFilesOfAKind(const fs::path& root) {
+    const fs::path home = root / "own";
+    const fs::path drive = root / "drive";
+    for (const char* name : {"Downloads/film.mp4", "Downloads/setup.dll", "Downloads/Dark/e1.mkv", "loose.webm", "Films/a.vob",
+                             "Clips/scan.ts", // a TypeScript file more often than a recording
+                             "Games/Quest/quest.pak", "Games/Quest/videos/intro.webm", "code/app/package.json",
+                             "code/app/public/hero.mp4", "code/repo/.git/HEAD", "code/repo/demo.mp4", "phone/WhatsApp Voice Notes/v.mp4",
+                             "phone/WhatsApp Video/VID-1.mp4", ".hidden/x.mp4", "Edit/cut.kdenlive", "Edit/raw.mov"}) {
+      touch(home / name);
+    }
+    std::ofstream(home / "empty.mp4").flush();
+    touch(drive / "Movies/b.mkv");
+    touch(drive / "steamapps/common/Game/end.mp4");
+    std::ofstream(root / "user-dirs.dirs") << "# comment\nXDG_DOWNLOAD_DIR=\"$HOME/Hentede filer/\"\nXDG_MUSIC_DIR=\"/mnt/music\"\n";
+    const std::vector<std::string> own = ownFolders(home, root);
+    check(std::ranges::contains(own, (home / "Hentede filer").string()) && std::ranges::contains(own, "/mnt/music"),
+          "the user's folders by their names here");
+
+    IndexDb db(root / "own.db", true);
+    crawl(db, {home, drive});
+    db.finishBulk();
+    db.loadNames();
+    db.setOwnFolders(own);
+    const auto all = [&](FileKind kind, std::size_t bytes) {
+      std::vector<std::string> out;
+      std::int64_t after = 0;
+      do {
+        const FilePage page = db.filesOf(kind, after, bytes);
+        for (const FileRow& row : page.rows) {
+          out.push_back(fs::path(row.path).lexically_relative(root).string());
+        }
+        after = page.next;
+      } while (after != 0);
+      std::ranges::sort(out);
+      return out;
+    };
+    const std::vector<std::string> expected{"drive/Movies/b.mkv", "own/Downloads/Dark/e1.mkv", "own/Downloads/film.mp4", "own/Films/a.vob",
+                                            "own/loose.webm", "own/phone/WhatsApp Video/VID-1.mp4"};
+    check(all(FileKind::Video, 1 << 20) == expected, "every video that is the user's own");
+    check(all(FileKind::Video, 1) == expected, "the same in pages of one");
+
+    // Each change that can give another answer has another number, a change of another kind has not.
+    const auto films = *db.idOf((home / "Films").string());
+    auto seen = db.changes(FileKind::Video);
+    db.add(films, "notes.txt", 1, 1, EntryType::File);
+    check(db.changes(FileKind::Video) == seen, "a text file is no news about videos");
+    const std::int64_t added = db.add(films, "new.mp4", 1, 1, EntryType::File);
+    check(db.changes(FileKind::Video) != std::exchange(seen, db.changes(FileKind::Video)), "a new video is");
+    db.update(added, 2, 3);
+    check(db.changes(FileKind::Video) != std::exchange(seen, db.changes(FileKind::Video)), "a video that grew is");
+    const std::int64_t library = db.add(films, "libgame.so.2", 1, 1, EntryType::File);
+    check(db.changes(FileKind::Video) != std::exchange(seen, db.changes(FileKind::Video)) && all(FileKind::Video, 1 << 20).size() == 5,
+          "a library makes its folder one of a program");
+    db.removeTree(library);
+    check(db.changes(FileKind::Video) != std::exchange(seen, db.changes(FileKind::Video)) && all(FileKind::Video, 1 << 20).size() == 7,
+          "without it the folder is the user's again");
+    db.removeTree(added);
+    check(db.changes(FileKind::Video) != std::exchange(seen, db.changes(FileKind::Video)) && all(FileKind::Video, 1 << 20) == expected,
+          "a video that is gone");
+    db.setType(films, EntryType::Repo);
+    check(db.changes(FileKind::Video) != std::exchange(seen, db.changes(FileKind::Video)) && all(FileKind::Video, 1 << 20).size() == 5,
+          "a folder that became a repository");
+    db.setRoots({home, drive, root / "empty"});
+    check(db.changes(FileKind::Video) != std::exchange(seen, db.changes(FileKind::Video)), "a drive that came, also without a video");
+    db.setRoots({home});
+    check(db.changes(FileKind::Video) != seen && all(FileKind::Video, 1 << 20).size() == 4, "drives that are gone");
+    check(db.filesOf(FileKind::Image, 0, 1).rows.empty(), "no pictures here");
+  }
+
   // The files to read, against a model: whatever order files come, change, go and are read in, and however often the
   // index is opened again, the list holds the readable files whose text is not stored for their present time.
   void contentTasksFollowTheFiles(const fs::path& file) {
@@ -466,6 +536,8 @@ int main() {
   check(passage(std::string(500, 'x') + "é budget", "budget").ends_with("budget"), "a line with no space to cut at");
   const std::string solid = passage("budget" + std::string(100, 'x') + std::string(300, '\xC3') , "budg");
   check(solid.starts_with("budget"), "a line that is one word");
+
+  ownFilesOfAKind(root / "ownFiles");
 
   fs::remove_all(root);
   std::printf(g_failures == 0 ? "PASS\n" : "%d failures\n", g_failures);

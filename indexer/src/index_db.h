@@ -2,6 +2,8 @@
 
 #include "file_kind.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -34,6 +36,12 @@ namespace andromeda::index {
     std::int64_t id = 0;
     std::int64_t mtime = 0;
     std::string path;
+  };
+
+  // Part of the answer of IndexDb::filesOf.
+  struct FilePage {
+    std::vector<FileRow> rows;
+    std::int64_t next = 0; // the id to ask on from; 0: that was all
   };
 
   struct Folder {
@@ -98,6 +106,15 @@ namespace andromeda::index {
     void loadNames() const;
     [[nodiscard]] std::int64_t count() const;
 
+    // Every file of a kind that is the user's own, in pages of about maxBytes of paths, by id from the one behind
+    // `after`. Left out: empty files, and all below a repository or a folder of a program or a project
+    // (programFile, programFolder). A folder set with setOwnFolders() is never one of a program.
+    [[nodiscard]] FilePage filesOf(FileKind kind, std::int64_t after, std::size_t maxBytes) const;
+    // Folders where the user drops anything, such as Downloads: one library in them says nothing about the rest.
+    void setOwnFolders(std::vector<std::string> folders);
+    // Another number whenever filesOf(kind) may have another answer, and in each run of the program.
+    [[nodiscard]] std::uint64_t changes(FileKind kind) const { return m_changes.at(static_cast<std::size_t>(kind)); }
+
     // Content index (FTS5, unicode61 without diacritics): words in file text, prefix match on the last word.
     // Files whose text is missing or older than the file, extractable by name and at most kMaxContentFile bytes;
     // newest first, at most limit, only files changed at or after minMtime (nanoseconds), from the one behind `after`.
@@ -151,6 +168,9 @@ namespace andromeda::index {
     [[nodiscard]] NameEntry* entryOf(std::int64_t id) const;
     void appendName(std::int64_t id, std::int64_t parent, std::string_view name, std::int64_t mtime, EntryType type) const;
     [[nodiscard]] bool belowRepo(std::size_t position) const;
+    void changed(std::size_t position); // for changes()
+    void findProgramFolders() const;
+    [[nodiscard]] bool belowProgram(std::size_t position) const;
 
     sqlite3* m_db = nullptr;
     sqlite3_stmt* m_insert = nullptr;
@@ -165,6 +185,10 @@ namespace andromeda::index {
     mutable std::vector<NameMasks> m_masks;
     mutable std::size_t m_removed = 0;
     mutable bool m_loaded = false;
+    std::array<std::uint64_t, static_cast<std::size_t>(FileKind::Other) + 1> m_changes{};
+    std::vector<std::string> m_ownFolders;
+    mutable std::vector<bool> m_programs; // by position: a folder of a program; found when it is asked for
+    mutable bool m_programsKnown = false;
   };
 
 } // namespace andromeda::index

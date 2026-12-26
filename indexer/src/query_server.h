@@ -6,7 +6,9 @@
 
 #include <poll.h>
 
+#include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -26,6 +28,13 @@ namespace andromeda::index {
   //   passage <words>\t<absolute path>\n
   // answers with the line of the file that has the words (see passage.h), then the empty line; only the empty line when
   // there is none or the text of the file is not in the index. It may take as long as a PDF takes to read, and the requests after it on the same connection wait.
+  //   every <kind> <after>\n
+  // lists all files of a kind that are the user's own (IndexDb::filesOf), in pages: ask with 0 first, then with the
+  // number of the page's row "more <number>" until one has none. The first row is "at <number>", which stands for the
+  // state of these files; with 0 the rows "root <path>" follow, home first, then the drives. Then the files.
+  //   changes <kind> <number>\n
+  // answers with a row "at <number>" once the state is another than that number: at once, or when files come, go or
+  // change. The requests after it on the same connection wait.
   // An unknown request gets the empty line only. Limit is clamped to 1..kMaxLimit.
   class QueryServer {
   public:
@@ -46,6 +55,8 @@ namespace andromeda::index {
     static int listenSocket(const std::filesystem::path& path);
     // The answer to one request line, final empty line included.
     [[nodiscard]] std::string answer(std::string_view line) const;
+    // Answers the changes requests whose files changed, after the index was written.
+    void tellChanges();
 
   private:
     void accept();
@@ -54,12 +65,21 @@ namespace andromeda::index {
     void sendPassages();
     // Hands a passage request for an indexed file to the reader; false when the line is not one.
     bool askPassage(int fd, std::string_view line);
+    // Keeps a changes request until tellChanges(); false when the line is not one.
+    bool askChanges(int fd, std::string_view line);
+    [[nodiscard]] std::string answerEvery(std::string_view request) const;
 
     struct Client {
       ipc::Fd conn;
       ipc::LineReader reader;
       ipc::ClientSlots::Slot slot;
       LatestRequest::Ticket waiting; // for its passage; the default = none
+      struct Changes {
+        FileKind kind;
+        std::uint64_t seen;
+      };
+      std::optional<Changes> changes; // it waits for these
+      [[nodiscard]] bool waits() const { return waiting != LatestRequest::Ticket{} || changes.has_value(); }
     };
 
     const IndexDb& m_db;
