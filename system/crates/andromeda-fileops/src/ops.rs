@@ -7,12 +7,18 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{CWD, RenameFlags, Timespec, Timestamps, copy_file_range, futimens, ioctl_ficlone, renameat_with};
+use rustix::fs::{
+    CWD, RenameFlags, Timespec, Timestamps, copy_file_range, futimens, ioctl_ficlone, renameat_with, syncfs,
+};
 use rustix::io::Errno;
 
 use crate::trash::{self, Trashed};
 
 const CHUNK: usize = 8 << 20;
+
+/// A move to another drive waits for the drive each time this much was written, so the bar stays near what is really
+/// there, a cancel is answered soon and originals do not stay behind for long.
+const DRIVE_STEP: u64 = 64 << 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Resolution {
@@ -261,11 +267,35 @@ struct Run<'a> {
     bytes: u64,
     apply_all: Option<Resolution>,
     undo: Vec<UndoStep>,
+    across: Option<Across>,
+    /// Folders a merging move went through, inner ones first: removed when nothing is left in them.
+    merged: Vec<PathBuf>,
+}
+
+/// A move to another drive: copies whose originals stay until the drive holds the copies.
+struct Across {
+    dev: u64,
+    /// A folder on that drive, opened before the first copy: `syncfs` reports the write errors since then.
+    folder: File,
+    /// Bytes written since the last wait for the drive.
+    unsynced: u64,
+    /// Bytes whose originals are still there.
+    unsettled: u64,
+    /// The drive reported an error, which it does only once: from then on no original is removed.
+    failed: bool,
+    copied: Vec<Copied>,
+}
+
+struct Copied {
+    source: PathBuf,
+    target: PathBuf,
+    /// Its `Created` step in `Run::undo`, which becomes `Moved` once the original is gone.
+    step: usize,
 }
 
 impl<'a> Run<'a> {
     fn new(ctl: &'a dyn Control) -> Self {
-        Self { ctl, files: 0, bytes: 0, apply_all: None, undo: Vec::new() }
+        Self { ctl, files: 0, bytes: 0, apply_all: None, undo: Vec::new(), across: None, merged: Vec::new() }
     }
 
     fn check(&self) -> OpResult<()> {
@@ -418,7 +448,7 @@ impl<'a> Run<'a> {
             self.check()?;
             match copy_file_range(input, None, output, None, CHUNK) {
                 Ok(0) => return Ok(()),
-                Ok(n) => self.tick(0, n as u64, source),
+                Ok(n) => self.wrote(n as u64, source)?,
                 Err(Errno::XDEV | Errno::NOSYS | Errno::INVAL | Errno::OPNOTSUPP) => {
                     return self.copy_plain(input, output, source);
                 }
@@ -448,7 +478,7 @@ impl<'a> Run<'a> {
                 }
                 output.write_all_at(&buffer[..n], at).map_err(io_at(source))?;
                 at += n as u64;
-                self.tick(0, n as u64, source);
+                self.wrote(n as u64, source)?;
             }
             pos = hole.max(at);
         }
@@ -464,8 +494,76 @@ impl<'a> Run<'a> {
                 return Ok(());
             }
             io::Write::write_all(&mut output, &buffer[..n]).map_err(io_at(source))?;
-            self.tick(0, n as u64, source);
+            self.wrote(n as u64, source)?;
         }
+    }
+
+    fn wrote(&mut self, bytes: u64, source: &Path) -> OpResult<()> {
+        if let Some(across) = &mut self.across {
+            across.unsynced += bytes;
+            across.unsettled += bytes;
+            if across.unsynced >= DRIVE_STEP {
+                across.sync().map_err(io_at(source))?;
+            }
+        }
+        self.tick(0, bytes, source);
+        Ok(())
+    }
+
+    /// Copies `source` to `target` on another drive. The original goes in `settle`.
+    fn move_across(&mut self, source: &Path, target: &Path) -> OpResult<()> {
+        let folder = target.parent().unwrap_or(Path::new("/"));
+        let dev = fs::metadata(folder).map_err(io_at(folder))?.dev();
+        if self.across.as_ref().is_some_and(|across| across.dev != dev) {
+            self.settle()?;
+        }
+        if self.across.is_none() {
+            let folder = File::open(folder).map_err(io_at(folder))?;
+            self.across = Some(Across { dev, folder, unsynced: 0, unsettled: 0, failed: false, copied: Vec::new() });
+        }
+        let step = self.undo.len();
+        self.copy_to(source, target, false, true)?;
+        if let Some(across) = &mut self.across {
+            across.copied.push(Copied { source: source.to_path_buf(), target: target.to_path_buf(), step });
+            if across.unsettled >= DRIVE_STEP {
+                return self.settle();
+            }
+        }
+        Ok(())
+    }
+
+    /// Waits until the drive holds the copies made so far, then removes their originals. When it does not hold them,
+    /// the originals stay and undo removes the copies.
+    fn settle(&mut self) -> OpResult<()> {
+        let mut result = Ok(());
+        if let Some(mut across) = self.across.take_if(|across| !across.failed) {
+            if !across.copied.is_empty()
+                && let Err(e) = across.sync()
+            {
+                let at = across.copied[0].target.clone();
+                self.across = Some(across);
+                return Err(OpError::Io(at, e));
+            }
+            let mut kept = Vec::new();
+            for Copied { source, target, step } in across.copied {
+                match remove_all(&source).map_err(io_at(&source)) {
+                    // Undo of a cross-device move is a move back, not removal of what the copy created.
+                    Ok(()) => self.undo[step] = UndoStep::Moved { from: source, to: target },
+                    // When the source is only partly removed, the target is the one whole copy: nothing to undo.
+                    Err(e) => {
+                        kept.push(step);
+                        result = result.and(Err(e));
+                    }
+                }
+            }
+            for step in kept.into_iter().rev() {
+                self.undo.remove(step);
+            }
+        }
+        for folder in self.merged.drain(..) {
+            let _ = fs::remove_dir(folder);
+        }
+        result
     }
 
     fn move_into(&mut self, source: &Path, dir: &Path) -> OpResult<()> {
@@ -479,7 +577,7 @@ impl<'a> Run<'a> {
             for entry in fs::read_dir(source).map_err(io_at(source))? {
                 self.move_into(&entry.map_err(io_at(source))?.path(), &target)?;
             }
-            let _ = fs::remove_dir(source);
+            self.merged.push(source.to_path_buf());
             return Ok(());
         }
         let (files, bytes) = measure(&[source.to_path_buf()]);
@@ -489,19 +587,18 @@ impl<'a> Run<'a> {
                 self.tick(files, bytes, source);
                 Ok(())
             }
-            Err(Errno::XDEV) => {
-                let mark = self.undo.len();
-                self.copy_to(source, &target, false, true)?;
-                // Undo of a cross-device move is a move back, not removal of what the copy created. When the
-                // source is only partly removed, the target is the one whole copy: nothing to undo for this item.
-                let removed = remove_all(source).map_err(io_at(source));
-                self.undo.truncate(mark);
-                removed?;
-                self.undo.push(UndoStep::Moved { from: source.to_path_buf(), to: target });
-                Ok(())
-            }
+            Err(Errno::XDEV) => self.move_across(source, &target),
             Err(e) => Err(OpError::Io(source.into(), e.into())),
         }
+    }
+}
+
+impl Across {
+    fn sync(&mut self) -> io::Result<()> {
+        self.unsynced = 0;
+        let result = syncfs(&self.folder);
+        self.failed |= result.is_err();
+        Ok(result?)
     }
 }
 
@@ -555,7 +652,9 @@ pub fn copy(sources: &[PathBuf], dir: &Path, ctl: &dyn Control) -> (Vec<UndoStep
 pub fn move_to(sources: &[PathBuf], dir: &Path, ctl: &dyn Control) -> (Vec<UndoStep>, OpResult<()>) {
     let mut run = Run::new(ctl);
     let result = sources.iter().try_for_each(|source| run.move_into(source, dir));
-    (run.undo, result)
+    // Also after an error or a cancel: what was copied whole by then is moved.
+    let settled = run.settle();
+    (run.undo, result.and(settled))
 }
 
 pub fn trash_all(paths: &[PathBuf], ctl: &dyn Control) -> (Vec<UndoStep>, OpResult<()>) {
@@ -719,6 +818,10 @@ pub fn undo(steps: &[UndoStep], ctl: &dyn Control) -> (Vec<UndoStep>, OpResult<(
     let mut left = steps.len();
     let result = steps.iter().rev().try_for_each(|step| {
         run.check()?;
+        // The other steps count on moved items being gone from where they were.
+        if !matches!(step, UndoStep::Moved { .. }) {
+            run.settle()?;
+        }
         match step {
             UndoStep::Created(path) => {
                 // Only the outermost created path is trashed; paths inside it went with it.
@@ -760,7 +863,8 @@ pub fn undo(steps: &[UndoStep], ctl: &dyn Control) -> (Vec<UndoStep>, OpResult<(
         left -= 1;
         Ok(())
     });
-    (run.undo, result, steps[..left].to_vec())
+    let settled = run.settle();
+    (run.undo, result.and(settled), steps[..left].to_vec())
 }
 
 impl Run<'_> {
@@ -768,17 +872,13 @@ impl Run<'_> {
     fn move_back(&mut self, source: &Path, target: &Path) -> OpResult<()> {
         let target = if fs::symlink_metadata(target).is_ok() { free_name(target) } else { target.to_path_buf() };
         match renameat_with(CWD, source, CWD, &target, RenameFlags::NOREPLACE) {
-            Ok(()) => {}
-            Err(Errno::XDEV) => {
-                let mark = self.undo.len();
-                self.copy_to(source, &target, false, true)?;
-                remove_all(source).map_err(io_at(source))?;
-                self.undo.truncate(mark);
+            Ok(()) => {
+                self.undo.push(UndoStep::Moved { from: source.to_path_buf(), to: target });
+                Ok(())
             }
-            Err(e) => return Err(OpError::Io(source.into(), e.into())),
+            Err(Errno::XDEV) => self.move_across(source, &target),
+            Err(e) => Err(OpError::Io(source.into(), e.into())),
         }
-        self.undo.push(UndoStep::Moved { from: source.to_path_buf(), to: target });
-        Ok(())
     }
 }
 
@@ -923,6 +1023,51 @@ mod tests {
         assert!(undone.is_ok());
         assert_eq!(read(&other.path().join("m/a.txt")), "a", "undo keeps the only whole copy");
         assert_eq!(read(&other.path().join("m/locked/b.txt")), "b");
+    }
+
+    #[test]
+    fn cross_device_move_merges_replaces_and_undoes() {
+        let root = tempfile::tempdir().expect("tmp");
+        let other = tempfile::tempdir_in("/dev/shm").expect("shm");
+        let (src, dst) = (root.path().join("src"), other.path().join("dst"));
+        write(&src.join("d/new"), "new");
+        write(&src.join("d/in/clash"), "mine");
+        write(&src.join("e"), "e");
+        write(&dst.join("d/in/clash"), "theirs");
+        let ctl = Answers::new(&[(Resolution::Merge, false), (Resolution::Merge, false), (Resolution::Replace, false)]);
+        let (steps, result) = move_to(&[src.join("d"), src.join("e")], &dst, &ctl);
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(fs::read_dir(&src).expect("src").count(), 0, "nothing is left behind, merged folders included");
+        assert_eq!(
+            [read(&dst.join("d/new")), read(&dst.join("d/in/clash")), read(&dst.join("e"))],
+            ["new", "mine", "e"]
+        );
+        let (_, undone, left) = undo(&steps, &ctl);
+        assert!(undone.is_ok() && left.is_empty(), "{undone:?}");
+        assert_eq!(
+            [read(&src.join("d/new")), read(&src.join("d/in/clash")), read(&src.join("e"))],
+            ["new", "mine", "e"]
+        );
+        assert_eq!(read(&dst.join("d/in/clash")), "theirs");
+        assert!(!dst.join("e").exists() && !dst.join("d/new").exists());
+    }
+
+    #[test]
+    fn a_drive_that_loses_the_copy_keeps_the_original() {
+        let root = tempfile::tempdir().expect("tmp");
+        let other = tempfile::tempdir_in("/dev/shm").expect("shm");
+        let file = root.path().join("f");
+        write(&file, "f");
+        let ctl = Answers::new(&[]);
+        let mut run = Run::new(&ctl);
+        run.move_into(&file, other.path()).expect("copied");
+        assert!(file.exists(), "the original waits for the drive");
+        run.across.as_mut().expect("across").failed = true;
+        assert!(run.settle().is_ok());
+        assert!(file.exists());
+        let (_, undone, _) = undo(&run.undo, &ctl);
+        assert!(undone.is_ok());
+        assert!(file.exists() && !other.path().join("f").exists());
     }
 
     #[test]
