@@ -184,6 +184,8 @@ test('job_history', executable('job_history_test', 'tests/job_history_test.cpp',
   include_directories: include_directories('src'), cpp_args: _warnings))
 test('admin_session', executable('admin_session_test', 'tests/admin_session_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('state_file', executable('state_file_test', 'tests/state_file_test.cpp', 'src/starred.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('trash', executable('trash_test', 'tests/trash_test.cpp', link_with: _files_lib, dependencies: _desk_app_dep,
   include_directories: include_directories('src'), cpp_args: _warnings))
 test('vaults', executable('vaults_test', 'tests/vaults_test.cpp', 'src/vaults.cpp', link_with: _files_lib,

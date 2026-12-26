@@ -139,7 +139,7 @@ void NetworkPage::saveServer(const Server& server) {
   for (const Server& s : all) {
     doc.push_back({{"name", s.name}, {"uri", s.uri}, {"reconnect", s.reconnect}});
   }
-  writeStateFile(serversPath(), doc.dump(2) + '\n');
+  writeStateJson(serversPath(), doc, 2);
 }
 
 void NetworkPage::start() {

@@ -122,7 +122,7 @@ bool saveTagConfig(const std::vector<TagDef>& tags) {
   for (const auto& t : tags) {
     doc.push_back({{"name", t.name}, {"color", hexOf(t.rgb)}, {"sidebar", t.sidebar}});
   }
-  return writeStateFile(tagConfigPath(), doc.dump(2) + '\n');
+  return writeStateJson(tagConfigPath(), doc, 2);
 }
 
 TagIndex::TagIndex(std::function<void()> changed, fs::path root)
