@@ -7385,6 +7385,8 @@ static void scene_output_handle_commit(struct wl_listener* listener, void* data)
     wlr_buffer_unlock(scene_output->shown_picture);
     scene_output->shown_picture = NULL;
     scene_output_set_picture(scene_output, NULL);
+    // The next frame may be long in coming, and the client may show this buffer on another output until then.
+    scene_output_unlock_layer_buffers(scene_output);
   }
   if (state->committed & (WLR_OUTPUT_STATE_ENABLED | WLR_OUTPUT_STATE_MODE)) {
     scene_output->overlay_video_block = 0;
