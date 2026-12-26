@@ -2,6 +2,7 @@
 //! libqpdf ([`qpdf`]), edits are revisions over them ([`doc`]), and the modules on top make marks, fill forms and
 //! write copies.
 
+pub mod akruti;
 pub mod cms;
 pub mod copy;
 pub mod differ;

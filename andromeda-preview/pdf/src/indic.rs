@@ -3,6 +3,7 @@
 //! says "ममलाइ"). But a font's own tables tell from which letters each of its glyphs is made. Where they were left out,
 //! the order of the glyphs in the usual fonts tells it. The words are then read back from what is drawn.
 
+use crate::akruti::{self, Layout};
 use crate::doc::Doc;
 use crate::legacy::{self, Keys};
 use crate::letters::{Letter, Letters};
@@ -504,11 +505,21 @@ fn brackets(read: &mut [Syllable]) {
     }
 }
 
+fn word_part(drawn: &str) -> bool {
+    drawn.starts_with(|c| part(c) || matches!(c, '-' | '<' | '>'))
+}
+
 /// The words of a page in Devanagari, as far as their fonts tell what they draw or are from before Unicode, in the order
 /// the page draws them.
 #[must_use]
 pub fn words(doc: &Doc, page: &Letters) -> Words {
     let old: Vec<Option<Keys>> = page.fonts.iter().map(|f| f.resource.id().and_then(|id| doc.old_font(id))).collect();
+    let hindi: Vec<Option<&Layout>> = akruti::layouts(doc, page);
+    // What a letter draws, by its font's own tables or its layout.
+    let drawing = |l: &Letter| match hindi[l.font] {
+        Some(layout) => layout.draws(page.says(l).chars().next()?),
+        None => page.draws(l),
+    };
     let mut out = Vec::new();
     let mut whole = true;
     let mut run = Run { held: Vec::new(), way: (1.0, 0.0), end: 0.0, line: 0.0, apart: false };
@@ -522,8 +533,10 @@ pub fn words(doc: &Doc, page: &Letters) -> Words {
             legacy::syllables(codes, keys, |text, glyphs| read.push(Syllable { text: text.to_owned(), glyphs: glyphs.collect() }));
             read.retain(|s| !s.glyphs.is_empty());
             brackets(&mut read);
-        } else if let Some(text) = page.draws(first).filter(|t| !t.starts_with(part)) {
+        } else if let Some(text) = drawing(first).filter(|t| !word_part(t)) {
             read.push(Syllable { text: text.to_owned(), glyphs: vec![0] });
+        } else if let Some(layout) = hindi[first.font] {
+            read = layout.read(run.held.iter().filter_map(|i| page.says(&page.all[*i]).chars().next()));
         } else {
             read = self::read(run.held.iter().filter_map(|i| page.draws(&page.all[*i])));
         }
@@ -539,7 +552,7 @@ pub fn words(doc: &Doc, page: &Letters) -> Words {
             }
             (!blank, true)
         } else {
-            page.draws(l).map_or((false, false), |t| (true, t.starts_with(part)))
+            drawing(l).map_or((false, false), |t| (true, word_part(t)))
         };
         if known {
             // Drawn twice, to look bold.
@@ -549,7 +562,11 @@ pub fn words(doc: &Doc, page: &Letters) -> Words {
             }
             places.push((l.x, l.y));
         }
-        let same = run.held.last().is_none_or(|k| old[page.all[*k].font].is_some() == is_old && (!is_old || page.all[*k].font == l.font));
+        let same = run.held.last().is_none_or(|k| {
+            let k = page.all[*k].font;
+            // Some programs part the letters of one font over two.
+            old[k] == old[l.font] && hindi[k].map(std::ptr::from_ref) == hindi[l.font].map(std::ptr::from_ref)
+        });
         if !(known && word && same && run.goes_on(l)) {
             close(&mut run, &mut out);
         }

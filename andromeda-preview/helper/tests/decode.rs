@@ -456,6 +456,30 @@ fn nepali_that_the_file_names_wrongly_is_read_from_its_font() {
 }
 
 #[test]
+fn hindi_of_an_old_font_is_found_and_copied_as_it_shows() {
+    // "भारतीय बैंक", with letters named by their numbers and the font parted in two.
+    let page = "BT 20 50 Td /F1 20 Tf (\\001\\002\\002) Tj /F2 20 Tf (\\001) Tj /F1 20 Tf (\\003\\002\\004\\005\\002) Tj /F2 20 Tf (\\002) Tj /F1 20 Tf \
+                (\\006\\002) Tj /F2 20 Tf (\\003\\004\\005) Tj ET";
+    let font = |names: &str| format!("<</Type/Font/Subtype/Type1/BaseFont/AkrutiOfficePriyaNormal/FirstChar 1/LastChar 6/Widths[500 500 500 500 500 500]/Encoding<</Differences[1{names}]>>>>");
+    let file = written(&[
+        b"<</Type/Catalog/Pages 2 0 R>>".to_vec(),
+        b"<</Type/Pages/Kids[3 0 R]/Count 1>>".to_vec(),
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 100]/Contents 4 0 R/Resources<</Font<</F1 5 0 R/F2 6 0 R>>>>>>".to_vec(),
+        stream(page.as_bytes()).into_bytes(),
+        font("/G158/G184/G247/G250/G161/G164").into_bytes(),
+        font("/G163/G32/G255/G136/G197").into_bytes(),
+    ]);
+    let helper = Helper::start("pdf", file.path());
+    let area: Vec<u8> = [0.0_f32, 0.0, 300.0, 100.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    let (reply, fd) = helper.ask_with(Msg::new(OP_SELECT, 0, SELECT_WORD, 0, 0), &area);
+    let bytes = read_fd(fd.unwrap());
+    let text = std::str::from_utf8(&bytes[reply.b as usize * 16..][..reply.a as usize]).unwrap();
+    assert_eq!(text.trim(), "भारतीय बैंक");
+    let (reply, _) = helper.ask_with(Msg::new(OP_FIND, 0, 0, 0, 0), "बैंक".as_bytes());
+    assert_eq!((reply.op, reply.b), (OP_FIND_REPLY, 1));
+}
+
+#[test]
 fn lines_of_one_length_stay_apart_in_a_selection() {
     let file = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
     let surface = cairo::PdfSurface::new(300.0, 200.0, file.path()).unwrap();

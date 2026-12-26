@@ -322,9 +322,11 @@ pub(crate) fn letters(page: &poppler::Page, old: &mut Old, words: impl FnOnce() 
     if codes.len() != boxes.len() {
         return None;
     }
-    let keys = old.keys(&codes, &runs(page, codes.len()));
+    let runs = runs(page, codes.len());
+    let keys = old.keys(&codes, &runs);
+    let hindi = || runs.iter().any(|(font, run)| andromeda_pdf::akruti::may_be(font, &codes[run.clone()]));
     let is_old = keys.is_some();
-    let words = if is_old || codes.iter().any(|c| ('\u{900}'..'\u{980}').contains(c)) { words() } else { Words::default() };
+    let words = if is_old || hindi() || codes.iter().any(|c| ('\u{900}'..'\u{980}').contains(c)) { words() } else { Words::default() };
     let read = crate::words::place(&codes, &boxes, &words);
     // The engine has the letters in the order they are drawn; what it does not know of is read from poppler's.
     let shown = match keys {

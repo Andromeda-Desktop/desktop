@@ -203,12 +203,15 @@ impl Font {
         let mut names: HashMap<u32, String> = HashMap::new();
         if let Some(d) = encoding.dict() {
             let mut at = 0;
-            for item in doc.at(d, "Differences").array().unwrap_or_default() {
+            let differences = doc.at(d, "Differences");
+            let differences = differences.array().unwrap_or_default();
+            let numbered = numbered(differences);
+            for item in differences {
                 match item {
                     Obj::Int(n) => at = u32::try_from(*n).unwrap_or(256),
                     Obj::Name(n) => {
                         let name = String::from_utf8_lossy(n).into_owned();
-                        let text = glyph_text(&name).or_else(|| program.as_ref()?.told(&name, &letters));
+                        let text = glyph_text(&name).or_else(|| program.as_ref()?.told(&name, &letters)).or_else(|| numbered.get(&name).cloned());
                         // A name of the maker's own says nothing: then the code is most often the letter.
                         if let Some(text) = text {
                             says.insert(at, text);
@@ -483,6 +486,20 @@ impl Font {
         }
         out
     }
+}
+
+/// The letters of names like "G88" or "G136", the number that each has in Windows, as its old printer drivers wrote
+/// them. Only where every name is one: others count their glyphs that way.
+fn numbered(differences: &[Obj]) -> HashMap<String, String> {
+    let names: Vec<&str> = differences.iter().filter_map(|d| std::str::from_utf8(d.name()?).ok()).filter(|n| *n != ".notdef").collect();
+    let digits = |n: &str| n.strip_prefix('G').filter(|d| (2..=3).contains(&d.len())).map(str::to_owned);
+    let Some(all) = names.iter().map(|n| digits(n)).collect::<Option<Vec<_>>>() else { return HashMap::new() };
+    let base = if all.iter().any(|d| d.len() == 3) { 10 } else { 16 };
+    let numbers: Option<Vec<u8>> = all.iter().map(|d| u8::from_str_radix(d, base).ok().filter(|n| *n >= 0x20)).collect();
+    let says = letters(&WIN);
+    // Windows itself has five free places, which PDF fills with dots.
+    let free = |code: u8| matches!(code, 0x81 | 0x8d | 0x8f | 0x90 | 0x9d).then(|| char::from(code).to_string());
+    names.iter().zip(numbers.unwrap_or_default()).filter_map(|(n, code)| Some(((*n).to_owned(), free(code).or_else(|| says.get(&u32::from(code)).cloned())?))).collect()
 }
 
 fn letters(table: &[u16; 256]) -> HashMap<u32, String> {
@@ -814,6 +831,19 @@ mod tests {
         let turned: HashMap<u32, String> = (b'a'..=b'z').map(|c| (u32::from(c), char::from(b'a' + (c - b'a' + 7) % 26).to_string())).collect();
         font.says = turned;
         assert!(font.lies());
+    }
+
+    #[test]
+    fn letters_that_are_named_by_their_numbers() {
+        let names = |all: &[&str]| all.iter().map(|n| Obj::Name(n.as_bytes().to_vec())).collect::<Vec<_>>();
+        let hex = numbered(&names(&["GA2", "G88", "G20"]));
+        assert_eq!((hex["GA2"].as_str(), hex["G88"].as_str(), hex["G20"].as_str()), ("¢", "ˆ", " "));
+        let tens = numbered(&names(&["G162", "G32", "G136", "G129"]));
+        assert_eq!((tens["G162"].as_str(), tens["G136"].as_str(), tens["G32"].as_str()), ("¢", "ˆ", " "));
+        assert_eq!(tens["G129"], "\u{81}");
+        // Counted glyphs, and a font with names of other kinds too.
+        assert!(numbered(&names(&["G01", "G02", "G41"])).is_empty());
+        assert!(numbered(&names(&["G41", "a"])).is_empty());
     }
 
     #[test]

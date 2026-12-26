@@ -6,7 +6,7 @@
 //! sign aa: so a syllable is gathered piece by piece and written in Unicode's order.
 
 use crate::doc::Doc;
-use crate::letters::letters;
+use crate::letters::{Letters, letters};
 use crate::object::{Id, Obj};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -464,34 +464,47 @@ pub(crate) fn of(doc: &Doc, id: Id) -> Option<Keys> {
     let object = doc.get(id);
     let name = object.dict()?.get("BaseFont").and_then(Obj::name).map(|n| String::from_utf8_lossy(n).into_owned()).unwrap_or_default();
     let named = named(&name);
-    let texts = doc.said_by_font();
-    let own = texts.get(&Some(id)).map_or("", String::as_str);
+    let said = doc.said();
+    let own = said.by_font.get(&Some(id)).map_or("", String::as_str);
     let found = keys(own, named);
     if found.sure() {
         return Some(found.keys);
     }
-    let beside = || texts.values().any(|text| keys(text, None).sure());
+    let beside = || said.by_font.values().any(|text| keys(text, None).sure());
     named.or_else(|| (odd(own) * 3 >= found.words.max(1) && beside()).then_some(found.keys))
 }
 
-/// What the first pages say in each font, as its codes tell it.
-pub(crate) fn said_by_font(doc: &Doc) -> HashMap<Option<Id>, String> {
+/// What the first pages say, as the codes tell it: in each font, and altogether.
+#[derive(Default)]
+pub(crate) struct Said {
+    pub by_font: HashMap<Option<Id>, String>,
+    pub all: String,
+}
+
+/// Reads the first pages.
+pub(crate) fn said(doc: &Doc) -> Said {
     const PAGES: usize = 12;
-    let mut texts: HashMap<Option<Id>, String> = HashMap::new();
+    let mut out = Said::default();
     for page in doc.pages().iter().take(PAGES) {
-        let all = letters(doc, page);
-        let mut line = f64::MIN;
-        let mut end = 0.0;
-        for letter in &all.all {
-            let text = texts.entry(all.fonts[letter.font].resource.id()).or_default();
-            if (letter.y - line).abs() > 1.0 || letter.x > end + 0.12 * letter.size {
-                text.push(' ');
-            }
-            text.push_str(all.says(letter));
-            (line, end) = (letter.y, letter.x + letter.dx);
-        }
+        let page = letters(doc, page);
+        spoken(&page, |font, text| {
+            out.by_font.entry(page.fonts[font].resource.id()).or_default().push_str(text);
+            out.all.push_str(text);
+        });
     }
-    texts
+    out
+}
+
+/// Tells the letters of a page with the font of each, and a space where one stands apart.
+pub(crate) fn spoken(page: &Letters, mut tell: impl FnMut(usize, &str)) {
+    let (mut line, mut end) = (f64::MIN, 0.0);
+    for l in &page.all {
+        if (l.y - line).abs() > 1.0 || l.x > end + 0.12 * l.size {
+            tell(l.font, " ");
+        }
+        tell(l.font, page.says(l));
+        (line, end) = (l.y, l.x + l.dx);
+    }
 }
 
 /// The keys of a font by its name. The six letters and the plus of one whose unused letters were left out don't count.
