@@ -60,4 +60,12 @@ if get_option('buildtype') != 'release'
     include_directories: include_directories('src'),
     cpp_args: _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"'],
     override_options: ['b_ndebug=false']))
+  _dbus_run_session = find_program('dbus-run-session', required: false)
+  if _dbus_run_session.found()
+    _store_state_exe = executable('store_state_dbus_test',
+      sources: files('tests/store_state_dbus_test.cpp', 'src/store_data.cpp', 'src/desktop_file.cpp', 'src/store_words.cpp'),
+      dependencies: _desk_app_sp.get_variable('desk_app_shared_dep'),
+      include_directories: include_directories('src'), cpp_args: _warnings)
+    test('store_state_dbus', _dbus_run_session, args: ['--', _store_state_exe.full_path()], depends: _store_state_exe)
+  endif
 endif
