@@ -54,8 +54,6 @@ private:
   [[nodiscard]] const LinkShare::Device* device() const { return m_link.device(m_deviceId); }
   [[nodiscard]] bool imported(const std::string& path) const { return m_imported.contains(path); }
   [[nodiscard]] std::size_t pendingCount() const;
-  void loadImported();
-  void saveImported() const;
   void later(std::function<void()> fn);
   void openPhoto(const LinkShare::Photo& photo);
   [[nodiscard]] std::filesystem::path importFolder() const; // the chosen folder, else Pictures/<phone>/<date>
