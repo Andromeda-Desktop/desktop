@@ -369,6 +369,7 @@ private:
   void queueRender();
   void cancelQueuedRender();
   void renderQueuedFrame();
+  void retryRender();
   void cancelQueuedStateCommit();
   void commitQueuedState();
   bool ensureRenderTargetReady();

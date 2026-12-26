@@ -1222,6 +1222,13 @@ bool Surface::holdFirstFrame() {
   return now < m_firstFrameDeadline;
 }
 
+void Surface::retryRender() {
+  // The driver refused the frame or its target, as it does when memory is short; nothing else asks for it again.
+  constexpr std::chrono::milliseconds kLongestRetryDelay{5000};
+  m_retryTimer.start(m_retryDelay, [this] { requestRedraw(); });
+  m_retryDelay = std::min(m_retryDelay * 2, kLongestRetryDelay);
+}
+
 void Surface::render() {
   if (m_awaitsLanding) {
     // The acked configure still applies: it commits without a buffer.
@@ -1230,8 +1237,13 @@ void Surface::render() {
     }
     return;
   }
-  if (m_renderHeld || !hasNativeSurface() || m_renderContext == nullptr
-      || (!m_renderTarget.isReady() && !ensureRenderTargetReady())) {
+  if (m_renderHeld || !hasNativeSurface() || m_renderContext == nullptr) {
+    return;
+  }
+  if (!m_renderTarget.isReady() && !ensureRenderTargetReady()) {
+    if (m_width > 0 && m_height > 0) {
+      retryRender();
+    }
     return;
   }
   if (holdFirstFrame()) {
@@ -1303,10 +1315,7 @@ void Surface::render() {
       setSuspended(true);
     }
   } else if (refused) {
-    // The driver refused the frame, as it does when memory is short; nothing else asks for this one again.
-    constexpr std::chrono::milliseconds kLongestRetryDelay{5000};
-    m_retryTimer.start(m_retryDelay, [this] { requestRedraw(); });
-    m_retryDelay = std::min(m_retryDelay * 2, kLongestRetryDelay);
+    retryRender();
   }
   if (presented && !m_presentedOnce) {
     m_presentedOnce = true;
