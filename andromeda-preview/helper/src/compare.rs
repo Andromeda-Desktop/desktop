@@ -1084,8 +1084,9 @@ fn alike(this: &Grey, part: [usize; 4], other: &Grey, way: &Way, last: &mut (f64
         return if (was.0 - is.0).abs() < 70.0 { 1.0 } else { 0.0 };
     }
     if (part[2] - part[0]).max(part[3] - part[1]) < DOT {
-        let darkest = here.iter().map(|([x, y], _)| other.between(*x, *y)).fold(255.0, f64::min);
-        return if darkest < was.0.max(150.0) - 12.0 { 1.0 } else { 0.0 };
+        let there = here.iter().map(|([x, y], _)| other.between(*x, *y)).fold(255.0, f64::min);
+        let dot = here.iter().map(|h| h.1).fold(255.0, f64::min);
+        return if there < dot + 45.0 || there < was.0 - 12.0 { 1.0 } else { 0.0 };
     }
     let like = |dx: f64, dy: f64| {
         let (mut sum, mut squares, mut both) = (0.0, 0.0, 0.0);
@@ -1120,6 +1121,10 @@ fn alike(this: &Grey, part: [usize; 4], other: &Grey, way: &Way, last: &mut (f64
 /// other too, letter by letter.
 #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 fn scans(before: &Grey, now: &Grey, way: &Way) -> Vec<[Area; 2]> {
+    const ENOUGH: usize = 3000;
+    if before.w == now.w && before.data == now.data {
+        return Vec::new();
+    }
     // Measured with every digit in place of every other, 9 to 12 points large, scanned roughly: the same digit is 0.85
     // alike or more, another one less. Lines and pictures keep less of themselves.
     let same = |square: bool| if square { 0.75 } else { 0.855 };
@@ -1134,19 +1139,25 @@ fn scans(before: &Grey, now: &Grey, way: &Way) -> Vec<[Area; 2]> {
             off[y * now.w..][within(x0, now.w)..within(x1, now.w).max(within(x0, now.w))].fill(true);
         }
     };
+    let mut wrong = 0;
     let mut last = (0.0, 0.0);
     for (part, square) in now.shapes() {
-        if alike(&new, part, &old, &way, &mut last) < same(square) {
+        if wrong <= ENOUGH && alike(&new, part, &old, &way, &mut last) < same(square) {
             mark(part.map(|v| v as f64));
+            wrong += 1;
         }
     }
     let mut last = (0.0, 0.0);
     for (part, square) in before.shapes() {
-        if alike(&old, part, &new, &back, &mut last) < same(square) {
+        if wrong <= ENOUGH && alike(&old, part, &new, &back, &mut last) < same(square) {
             let [x0, y0, x1, y1] = part.map(|v| v as f64);
             let ([a, b], [c, d]) = (back.at(x0, y0), back.at(x1, y1));
             mark([a, b, c, d]);
+            wrong += 1;
         }
+    }
+    if wrong > ENOUGH {
+        mark([0.0, 0.0, now.w as f64, now.h as f64]); // another page
     }
     gathered(&off, (now.w, now.h), FINE, 12, &way)
 }
