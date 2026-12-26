@@ -75,6 +75,17 @@ SoftwareUpdateService::SoftwareUpdateService(SessionBus& session, SystemBus* sys
           load();
         }
       });
+  m_updateOwner = NameOwnerWatch::changes(
+      m_session.connection(), kUpdateName,
+      [this](const std::string& /*name*/, const std::string& oldOwner, const std::string& /*newOwner*/) {
+        // Check has answered long ago, so nothing else says that the check ended with its service.
+        if (!oldOwner.empty() && m_checking) {
+          checkFailed(
+              sdbus::Error{sdbus::Error::Name{"org.freedesktop.DBus.Error.NoReply"}, "the update service stopped"}
+          );
+        }
+      }
+  );
   if (m_system != nullptr) {
     m_helper = sdbus::createProxy(m_system->connection(), kHelperService, kHelperPath);
     m_helperOwner = NameOwnerWatch::changes(

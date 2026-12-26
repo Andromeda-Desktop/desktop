@@ -188,6 +188,7 @@ private:
   std::unique_ptr<sdbus::IProxy> m_update;
   std::unique_ptr<sdbus::IProxy> m_helper;
   NameOwnerWatch m_helperOwner;
+  NameOwnerWatch m_updateOwner;
   std::shared_ptr<int> m_lifetimeToken = std::make_shared<int>(0);
   std::function<void()> m_changeCallback;
 

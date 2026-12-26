@@ -2223,6 +2223,7 @@ if build_tests
       'bluetooth_agent',
       'inhibit_portal',
       'screensaver_inhibit',
+      'software_update_check',
     ]
       _system_test_exe = executable(name + '_integration_test',
         sources: files('tests/' + name + '_integration_test.cpp'),
