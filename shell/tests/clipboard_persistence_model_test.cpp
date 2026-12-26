@@ -1,6 +1,7 @@
 // Model test for clipboard persistence: random captures, pins, removals, clears, retention toggles, key re-syncs and
 // recovery resets, with storage jobs delivered at random points. After the jobs settle, memory and disk agree: the
-// manifest decrypts and lists the history in order, every payload file is listed and decrypts to its entry.
+// manifest decrypts and lists the history in order, every payload file is listed and decrypts to its entry. A clear
+// reaches the entries that were saved before the store opened.
 
 #include "security/encrypted_file_store.h"
 #include "security/storage_key_provider.h"
@@ -246,6 +247,92 @@ namespace {
     gFake = nullptr;
   }
 
+  // A clear from before the saved history is in memory takes it too: this session and the next one show only what the
+  // clear spares and what was copied after it.
+  void runClearBeforeOpen(const fs::path& root, const fs::path& keyFile) {
+    enum class When { Locked, Opening, NotKept };
+    FakeCompositor fake;
+    gFake = &fake;
+    unsigned run = 0;
+    for (const When when : {When::Locked, When::Opening, When::NotKept}) {
+      for (const bool all : {false, true}) {
+        for (const bool copies : {false, true}) {
+          const fs::path stateHome = root / ("clear-" + std::to_string(++run));
+          ::setenv("ANDROMEDA_STATE_HOME", stateHome.c_str(), 1);
+          int offers[4] = {};
+          const auto copy = [&offers](ClipboardService& clipboard, int offer, std::string_view text) {
+            simulateCopy(clipboard, &offers[offer], "text/plain;charset=utf-8", {text.begin(), text.end()});
+          };
+          const auto session = [&](auto&& body) {
+            security::SecretStore store{std::make_unique<UnavailableSecretBackend>()};
+            security::StorageKeyProvider keys{store};
+            ClipboardService clipboard{keys};
+            keys.setChangeCallback([&clipboard] { clipboard.syncPersistence(); });
+            (void)clipboard.bind(&gManager, &fakeOps(), gSeat);
+            const auto open = [&keys, &keyFile] { keys.configure(StorageKeySource::File, keyFile.string(), false); };
+            body(clipboard, open);
+            checkInvariants(clipboard, keys, stateHome, run);
+            std::vector<std::string> texts;
+            for (const auto& entry : clipboard.history()) {
+              texts.push_back(entry.textPreview);
+            }
+            return texts;
+          };
+          const auto settle = [](const ClipboardService& clipboard) {
+            (void)runDeferredUntil([&clipboard] { return !clipboard.persistenceBusy(); });
+          };
+
+          const auto saved = session([&](ClipboardService& clipboard, const auto& open) {
+            open();
+            settle(clipboard);
+            copy(clipboard, 0, "pinned");
+            copy(clipboard, 1, "plain");
+            (void)clipboard.setEntryPinned(1, true);
+          });
+          expect(saved == std::vector<std::string>{"pinned", "plain"}, "the history to clear was not saved", run);
+
+          std::vector<std::string> left;
+          if (!all) {
+            left.emplace_back("pinned");
+          }
+          if (copies) {
+            left.emplace_back("after");
+          }
+          const auto cleared = session([&](ClipboardService& clipboard, const auto& open) {
+            if (when != When::Locked) {
+              open();
+            }
+            if (when == When::NotKept) {
+              settle(clipboard);
+              clipboard.setHistoryRetentionEnabled(false);
+            }
+            if (copies) {
+              copy(clipboard, 2, "before");
+            }
+            if (all) {
+              clipboard.clearHistory();
+            } else {
+              clipboard.clearUnpinnedHistory();
+            }
+            if (copies) {
+              copy(clipboard, 3, "after");
+            }
+            if (when == When::Locked) {
+              open();
+            } else if (when == When::NotKept) {
+              settle(clipboard);
+              clipboard.setHistoryRetentionEnabled(true);
+            }
+          });
+          expect(cleared == left, "a cleared entry came back when the store opened", run);
+          const auto next = session([](ClipboardService&, const auto& open) { open(); });
+          expect(next == left, "a cleared entry was still saved", run);
+        }
+      }
+    }
+    gFake = nullptr;
+  }
+
 } // namespace
 
 int main() {
@@ -263,6 +350,7 @@ int main() {
     runSeed(seed, root, keyFile);
   }
   runNotUtf8(root, keyFile);
+  runClearBeforeOpen(root, keyFile);
   ::unsetenv("ANDROMEDA_STATE_HOME");
   fs::remove_all(root);
   return gFailures == 0 ? 0 : 1;
