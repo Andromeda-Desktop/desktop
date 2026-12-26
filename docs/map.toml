@@ -1368,6 +1368,15 @@ build = "compositor"
 notes = "Reports go to ~/.local/state/andromeda/crashes and /var/lib/andromeda-system/crashes, for andromeda debug crashes. Unit tests: run-record, stall-watch; system/tests/boot_report_bus.sh."
 
 [[feature]]
+name = "a frozen shell or lock screen starts again"
+keywords = ["frozen", "freeze", "hang", "hung", "not responding", "shell restart", "watchdog"]
+module = "shell"
+entry = ["shell/src/app/frozen_end.cpp", "protocol/loop_state.h", "protocol/stall_watch.h", "shell/src/app/main_loop.cpp"]
+test = "tests/e2e/frozen_restart.sh"
+build = "shell"
+notes = "loop_state.h tells a hang from a wait for the kernel, memory or a debugger, for the compositor's hang_watch.cpp too. Unit tests: frozen_end_test, stall-watch, hang-watch."
+
+[[feature]]
 name = "sleep and wake"
 keywords = ["sleep", "suspend", "resume", "wake", "stuck wake", "sleep report", "secondary card"]
 module = "system"

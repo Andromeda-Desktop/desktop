@@ -1,5 +1,6 @@
 #include "core/sys/sys.h"
 #include "app/application.h"
+#include "app/main_loop.h"
 #include "app/single_instance_lock.h"
 #include "auth/pam_authenticator.h"
 #include "app/lock_app.h"
@@ -16,6 +17,7 @@
 #include "core/process/process_fds.h"
 #include "ipc/cli.h"
 #include "launcher/dmenu_cli.h"
+#include "protocols/crash_capture.h"
 #include "scripting/plugin_lint.h"
 
 #include <librsvg/rsvg.h>
@@ -254,6 +256,9 @@ namespace {
     }
     capRsvgThreadPool();
     raiseMainThreadPriority();
+    // Before the constructor: it reads the settings.
+    andromeda::crash::install("andromeda-shell", noctalia::build_info::displayVersion());
+    MainLoop::watchStart();
     try {
       Application app;
       app.run([] { completeDaemonStartup(0); });

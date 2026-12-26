@@ -44,6 +44,10 @@ Daemon mode returns after the shell has initialized. The optional polkit authent
 
 ---
 
+### When the desktop freezes
+
+A shell or a lock screen started by its service that gives no answer for about 15 seconds ends itself and starts again; a start that hangs does so after 30 seconds. A locked session stays locked meanwhile. The freeze is on the list of `andromeda debug crashes`. While something else holds it up, such as a slow disk, the graphics driver, a machine out of memory or a sleep, it is left alone.
+
 ### Manual Launch for Debugging
 
 The most direct way to run Andromeda for testing or debugging. Open a terminal and execute:

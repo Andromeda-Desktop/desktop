@@ -4,14 +4,10 @@
 #include "core/process.h"
 
 #include <cerrno>
-#include <charconv>
 #include <csignal>
 #include <ctime>
-#include <fcntl.h>
 #include <format>
 #include <pthread.h>
-#include <string_view>
-#include <sys/syscall.h>
 #include <sys/timerfd.h>
 #include <unistd.h>
 
@@ -21,46 +17,13 @@ namespace andromeda {
 
     constexpr Logger kLog("hang");
 
-    // A machine is out of memory when all work on it waited for memory for 1/20 of the time.
-    constexpr std::uint64_t kMemoryShare = 20;
-
     std::uint64_t monotonicNs() {
       timespec now{};
       clock_gettime(CLOCK_MONOTONIC, &now);
       return static_cast<std::uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<std::uint64_t>(now.tv_nsec);
     }
 
-    std::string readSmallFile(const std::string& path) {
-      const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
-      if (fd < 0) {
-        return {};
-      }
-      char text[1024];
-      const ssize_t n = read(fd, text, sizeof(text));
-      close(fd);
-      return {text, n > 0 ? static_cast<std::size_t>(n) : 0};
-    }
-
-    std::int64_t parseInt(std::string_view text, std::int64_t fallback) {
-      std::int64_t value = fallback;
-      std::from_chars(text.data(), text.data() + text.size(), value);
-      return value;
-    }
-
   } // namespace
-
-  std::int64_t memoryWaitUs() {
-    const std::string pressure = readSmallFile("/proc/pressure/memory");
-    const std::size_t line = pressure.find("full ");
-    const std::size_t total = line != std::string::npos ? pressure.find("total=", line) : std::string::npos;
-    return total != std::string::npos ? parseInt(std::string_view(pressure).substr(total + 6), -1) : -1;
-  }
-
-  bool outOfMemory(std::int64_t beforeUs, std::int64_t afterUs, std::uint64_t tookNs) {
-    return beforeUs >= 0
-        && afterUs > beforeUs
-        && static_cast<std::uint64_t>(afterUs - beforeUs) * 1000 * kMemoryShare >= tookNs;
-  }
 
   bool SubmitWatch::look(std::uint64_t sinceNs, std::uint64_t nowNs, std::int64_t memoryWaitUs) {
     const bool same = sinceNs != 0 && sinceNs == m_sinceNs;
@@ -74,24 +37,6 @@ namespace andromeda {
     m_lookedNs = nowNs;
     m_memoryWaitUs = memoryWaitUs;
     return same && (m_busyNs >= kStuckNs || nowNs - sinceNs >= kLongestNs);
-  }
-
-  LoopVerdict judgeLoop(const LoopSample& before, const LoopSample& after) {
-    const std::uint64_t took = after.atNs - before.atNs;
-    if (outOfMemory(before.memoryWaitUs, after.memoryWaitUs, took)) {
-      return LoopVerdict::Waiting;
-    }
-    // /proc gave no answer: only systemd's own limit can end this silence.
-    if (before.state == '?' || after.state == '?' || (after.state == 'S' && after.syscall < 0)) {
-      return LoopVerdict::Waiting;
-    }
-    if (after.state == 'D' || after.syscall == SYS_ioctl) {
-      return LoopVerdict::Waiting;
-    }
-    if (after.state == 'R') {
-      return (after.userNs - before.userNs) * 2 >= took ? LoopVerdict::Hung : LoopVerdict::Waiting;
-    }
-    return LoopVerdict::Hung;
   }
 
   HangWatch::HangWatch(std::string notifySocket)
@@ -135,27 +80,6 @@ namespace andromeda {
     timerfd_settime(m_timer, TFD_TIMER_ABSTIME, &spec, nullptr);
   }
 
-  LoopSample HangWatch::look() const {
-    LoopSample sample{.atNs = monotonicNs()};
-    const std::string stat = readSmallFile(m_task + "stat");
-    if (const std::size_t name = stat.rfind(')'); name != std::string::npos && name + 2 < stat.size()) {
-      sample.state = stat[name + 2];
-      // Field 14, utime, in clock ticks; the state is field 3.
-      std::size_t pos = name + 2;
-      for (int field = 3; field < 14 && pos != std::string::npos; ++field) {
-        pos = stat.find(' ', pos + 1);
-      }
-      if (pos != std::string::npos) {
-        const std::int64_t ticks = parseInt(std::string_view(stat).substr(pos + 1), 0);
-        sample.userNs =
-            static_cast<std::uint64_t>(ticks) * 1'000'000'000 / static_cast<std::uint64_t>(sysconf(_SC_CLK_TCK));
-      }
-    }
-    sample.syscall = parseInt(readSmallFile(m_task + "syscall"), -1);
-    sample.memoryWaitUs = memoryWaitUs();
-    return sample;
-  }
-
   void HangWatch::watch() {
     pthread_setname_np(pthread_self(), "andromeda-hang");
     std::uint64_t silentSince = 0;
@@ -180,9 +104,9 @@ namespace andromeda {
         silentSince = alive;
         hungLooks = 0;
         waitLogged = false;
-        before = look();
+        before = lookAtLoop(m_task);
       } else {
-        const LoopSample after = look();
+        const LoopSample after = lookAtLoop(m_task);
         if (judgeLoop(before, after) == LoopVerdict::Waiting) {
           hungLooks = 0;
           if (!std::exchange(waitLogged, true)) {
