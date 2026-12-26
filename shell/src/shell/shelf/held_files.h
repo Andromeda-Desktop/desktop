@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -23,6 +24,7 @@ namespace shelf {
     std::filesystem::path path;
     Time parked;
     Id id;
+    std::filesystem::path drive = {}; // the mount point that held it when last seen; empty on the root file system
   };
   struct Capture {
     std::filesystem::path path;
@@ -54,6 +56,7 @@ namespace shelf {
     Paths park(const Paths&, Time);
     bool renamed(const std::filesystem::path&, const std::filesystem::path&);
     Undo remove(const std::vector<Id>&, Time);
+    bool onDrives(const std::vector<std::pair<Id, std::filesystem::path>>&); // Presence::drives; true when one is new
     std::size_t restore(const Undo&);
     void keep(Capture, Time);
     std::optional<Time> nextExpiry() const;
@@ -68,6 +71,18 @@ namespace shelf {
     std::vector<Capture> m_captures;
     Id m_next = 1;
   };
+
+  // Which held files are there, looked up on a worker thread.
+  struct Presence {
+    std::vector<Id> gone;                                     // deleted or moved
+    std::set<std::filesystem::path> away;                     // on a drive that is not mounted now
+    std::vector<std::pair<Id, std::filesystem::path>> drives; // there, on another drive than recorded
+  };
+  Presence look(const std::vector<Held>&);
+  // The mount point that holds a path, empty on the root file system; nullopt when the path cannot be read. A share of
+  // gvfs counts as a drive.
+  std::optional<std::filesystem::path> driveOf(const std::filesystem::path&);
+  bool mounted(const std::filesystem::path& drive);
 
   struct Transfer {
     std::vector<Id> ids;
