@@ -10,6 +10,7 @@
 #include "render/core/image_file_loader.h"
 #include "render/core/image_source_log.h"
 #include "render/core/texture_manager.h"
+#include "render/core/texture_retry_budget.h"
 #include "render/gl_shared_context.h"
 #include "render/programs/wallpaper_sampling_glsl.h"
 
@@ -729,16 +730,15 @@ bool SharedTextureCache::deferContextRetry(DecodedImage&& image) {
   if (const auto it = m_contextRetries.find(request); it != m_contextRetries.end()) {
     return true;
   }
-  std::size_t bytes = image.pixels.size();
-  if (bytes > kBudget) {
+  std::size_t bytes = 0;
+  if (!texture_retry_budget::charge(bytes, image.pixels, kBudget)) {
     return false;
   }
   for (const auto& [key, retry] : m_contextRetries) {
     (void)key;
-    if (retry.image.pixels.size() > kBudget - bytes) {
+    if (!texture_retry_budget::charge(bytes, retry.image.pixels, kBudget)) {
       return false;
     }
-    bytes += retry.image.pixels.size();
   }
   m_contextRetries.emplace(
       request, ContextRetry{.image = std::move(image), .next = now + std::chrono::milliseconds(25),

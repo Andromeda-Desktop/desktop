@@ -1,4 +1,5 @@
 #include "render/core/shared_texture_cache.h"
+#include "render/core/texture_retry_budget.h"
 #include "render/gl_shared_context.h"
 
 #include <EGL/egl.h>
@@ -78,6 +79,20 @@ void checkPixel(GlSharedContext& gl, const TextureHandle& texture, std::array<un
 
 int main() {
   try {
+    // A small allocation-only control uses the exact admission helper without allocating large images.
+    std::vector<std::uint8_t> first(64), second(64);
+    first.resize(4);
+    second.resize(4);
+    std::vector<std::uint8_t> retained = std::move(first);
+    const std::size_t budget = retained.capacity() + second.capacity() - 1;
+    std::size_t used = 0;
+    require(texture_retry_budget::charge(used, retained, budget) && used == retained.capacity(), "shrunk vector charges retained capacity");
+    require(!texture_retry_budget::charge(used, second, budget) && used == retained.capacity(), "over-budget retained allocation rejected");
+    std::vector<std::uint8_t>{}.swap(retained);
+    used = 0;
+    require(texture_retry_budget::charge(used, retained, budget) && texture_retry_budget::charge(used, second, budget)
+            && used == second.capacity(), "released allocation makes budget reusable");
+    std::cout << "CACHE_RETRY_CAPACITY_BUDGET_PASS\n";
     TempPicture image;
     GlSharedContext gl;
     gl.initializeSurfaceless();
