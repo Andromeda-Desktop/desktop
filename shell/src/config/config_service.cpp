@@ -756,9 +756,11 @@ void ConfigService::reloadAllSections() {
 }
 
 void ConfigService::fireReloadCallbacks() {
+  // One added during this walk has read the new config already.
+  const std::size_t subscribers = m_reloadCallbacks.size();
   if (!noctalia::profiling::enabled()) {
-    for (const auto& sub : m_reloadCallbacks) {
-      sub.callback();
+    for (std::size_t i = 0; i < subscribers; ++i) {
+      m_reloadCallbacks[i].callback();
     }
     return;
   }
@@ -802,7 +804,7 @@ void ConfigService::fireReloadCallbacks() {
   }
 
   noctalia::profiling::StopWatch total;
-  for (std::size_t i = 0; i < m_reloadCallbacks.size(); ++i) {
+  for (std::size_t i = 0; i < subscribers; ++i) {
     const auto& sub = m_reloadCallbacks[i];
     noctalia::profiling::StopWatch one;
     sub.callback();
