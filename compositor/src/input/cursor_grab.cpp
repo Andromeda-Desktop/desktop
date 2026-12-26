@@ -201,7 +201,7 @@ namespace andromeda {
       grab->view->endDragPhysics();
     }
     const auto* tiledResize = std::get_if<TiledResizeGrab>(&m_grab);
-    Workspace* resizedWorkspace = tiledResize != nullptr ? tiledResize->workspace : nullptr;
+    Workspace* resizedWorkspace = tiledResize != nullptr ? tiledResize->workspace.get() : nullptr;
     const bool restoreResizePresentation = std::holds_alternative<FloatingResizeGrab>(m_grab);
     if (std::holds_alternative<FloatingResizeGrab>(m_grab) && view != nullptr) {
       view->finishFloatingResize();
