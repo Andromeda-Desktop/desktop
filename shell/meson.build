@@ -1502,6 +1502,7 @@ if build_tests
     'battery_tone',
     'brightness_schedule',
     'idle_dim',
+    'dimmed_levels',
     'idle_times',
     'battery_health',
     'battery_hook_state',

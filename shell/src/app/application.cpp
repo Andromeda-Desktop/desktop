@@ -485,6 +485,7 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
     }
   });
   m_mainLoop->run();
+  giveBackLevelsAtExit();
   if (s_displayLost) {
     writeShellHandoff();
   }

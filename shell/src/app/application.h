@@ -100,6 +100,7 @@
 #include "dbus/name_owner_watch.h"
 #include "system/activity_actions.h"
 #include "system/ambient_brightness.h"
+#include "system/dimmed_levels.h"
 #include "system/activity_monitor.h"
 #include "system/background_activity_monitor.h"
 #include "system/window_rules_service.h"
@@ -558,6 +559,14 @@ private:
   // Who holds the idle dim and how far. It holds even when no display was above the floor (m_idleDimmed empty).
   idle_dim::Sources m_idleDimSources;
   idle_dim::Level m_idleDimLevel = idle_dim::Level::None;
+  // Owed to displays that were gone when their dim ended, or left by the shell before this one.
+  DimmedLevels m_owedLevels;
+  std::string m_savedDimmedLevels;
+  // Everything the displays are owed, the dims held now included; saved for a shell that starts after a crash.
+  [[nodiscard]] DimmedLevels dimmedLevels() const;
+  void saveDimmedLevels(const DimmedLevels& levels);
+  void giveBackOwedLevels();
+  void giveBackLevelsAtExit();
   [[nodiscard]] bool idleDimHeld() const noexcept { return m_idleDimLevel != idle_dim::Level::None; }
   // One source (the idle manager's Dim action, or presence finding nobody at the screen) takes or releases its hold;
   // the displays move to the deeper of the two holds.
