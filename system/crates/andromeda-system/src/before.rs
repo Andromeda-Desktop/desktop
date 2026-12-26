@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::sleep_report::boot_id;
+use crate::store;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
@@ -78,11 +79,9 @@ impl Before {
         if self.stored == old {
             return;
         }
-        let tmp = self.path.with_extension("tmp");
         let written = toml::to_string(&self.stored)
             .map_err(std::io::Error::other)
-            .and_then(|text| std::fs::write(&tmp, text))
-            .and_then(|()| std::fs::rename(&tmp, &self.path));
+            .and_then(|text| store::replace(&self.path, &text));
         if let Err(e) = written {
             log::warn!("{}: {e}", self.path.display());
         }

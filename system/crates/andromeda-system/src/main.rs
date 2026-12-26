@@ -44,6 +44,7 @@ mod sleep_stats;
 mod startup;
 mod state;
 mod storage;
+mod store;
 mod thermal;
 mod units;
 mod wake;
@@ -88,7 +89,7 @@ async fn serve(shutdown: andromeda_rt::Shutdown) -> Result<()> {
     // systemd sets STATE_DIRECTORY from StateDirectory=; tests point it at a temp dir.
     let state = std::env::var_os("STATE_DIRECTORY").map_or_else(|| STATE.into(), PathBuf::from);
     let policy = policy::new(state.join("explain.jsonl"), state.join("knobs.toml"), state.join("before-holds.toml"));
-    plugs::init(state.join("plugs.jsonl"), policy::now_ms() / 1000);
+    plugs::init(state.join("plugs.jsonl"));
     sleep_stats::forget(&sleep_stats::phases_path());
     let (sleep_tx, sleep_rx) = tokio::sync::mpsc::unbounded_channel();
     let network = network::Network::new(state.join("hotspot-interfaces"));

@@ -3,7 +3,7 @@
 //! org.freedesktop.Notifications, and serves the merged explain log on the session bus.
 
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -23,7 +23,8 @@ use crate::rules::RuleValues;
 use crate::rules::{self, Alert, Scope};
 use crate::state::{AppRow, AppValues, Fields, InstanceRow, InstanceValues, Snapshot};
 use crate::{
-    NAME, closed, crashes, guard, jobs, knobs, memory, network, nm, power, procs, startup, storage, thermal, units,
+    NAME, closed, crashes, guard, jobs, knobs, memory, network, nm, power, procs, startup, storage, store, thermal,
+    units,
 };
 use andromeda_rt::logged::Logged;
 use andromeda_rt::notify;
@@ -831,25 +832,25 @@ impl RulesObject {
                 Value::Str(_) => None,
             };
         }
-        save_setting(id, entry).map_err(|e| zbus::fdo::Error::Failed(format!("{e:#}")))?;
+        let saved = settings_path().context("no XDG_CONFIG_HOME or HOME").and_then(|p| save_setting(&p, id, entry));
         inner.commit(&self.system, session, changes).await;
         inner.wake.notify_one();
-        Ok(())
+        saved.map_err(|e| zbus::fdo::Error::Failed(format!("not saved: {e:#}")))
     }
 }
 
-fn save_setting(id: &str, entry: toml::Table) -> Result<()> {
-    let path = settings_path().context("no XDG_CONFIG_HOME or HOME")?;
-    let mut table: toml::Table =
-        std::fs::read_to_string(&path).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default();
+/// Changes one rule's entry in the settings file. A file that does not read stays as it is, with the other entries.
+fn save_setting(path: &Path, id: &str, entry: toml::Table) -> Result<()> {
+    let mut table = match std::fs::read_to_string(path) {
+        Ok(text) => toml::from_str::<toml::Table>(&text).with_context(|| path.display().to_string())?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
+        Err(e) => return Err(e).with_context(|| path.display().to_string()),
+    };
     table.insert(id.to_owned(), toml::Value::Table(entry));
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, toml::to_string(&table)?)?;
-    std::fs::rename(tmp, path)?;
-    Ok(())
+    Ok(store::replace(path, &toml::to_string(&table)?)?)
 }
 
 pub async fn run(shutdown: andromeda_rt::Shutdown) -> Result<()> {
@@ -2080,4 +2081,28 @@ async fn follow_startup(system: Connection, session: Connection, shared: Shared,
     inner.state.set_num("startup.boot_median_s", t.boot_median_s);
     inner.state.set_num("startup.login_median_s", t.login_median_s);
     inner.wake.notify_one();
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_settings_file_that_does_not_read_is_not_replaced() {
+        let dir = std::env::temp_dir().join(format!("andromeda-rule-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("system-rules.toml");
+        let off = || toml::Table::from_iter([("enabled".to_owned(), false.into())]);
+        let both = "[\"a.rule\"]\nenabled = false\n\n[\"b.rule\"]\nenabled = false\n";
+        save_setting(&path, "a.rule", off()).unwrap();
+        save_setting(&path, "b.rule", off()).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), both);
+
+        let broken = format!("{both}[c.rule\n");
+        std::fs::write(&path, &broken).unwrap();
+        save_setting(&path, "a.rule", off()).unwrap_err();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
