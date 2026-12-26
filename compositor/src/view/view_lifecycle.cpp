@@ -371,6 +371,7 @@ namespace andromeda {
       kLog.error("failed to register opening maximize idle source");
       m_acceptClientMaximizeRequests = true;
     }
+    m_server->cursor()->windowOpened(*this);
     m_server->scheduleIpcWindowsEvent();
     // The workspace listing counts mapped windows.
     m_server->scheduleIpcWorkspacesEvent();

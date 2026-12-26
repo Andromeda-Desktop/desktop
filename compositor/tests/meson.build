@@ -23,6 +23,7 @@ unit_tests = [
   ['presence', ['unit/presence.cpp'], []],
   ['game-identity', ['unit/game_identity.cpp'], []],
   ['client-trust', ['unit/client_trust.cpp'], []],
+  ['chromium-scroll', ['unit/chromium_scroll.cpp'], []],
   ['session-activity', ['unit/session_activity.cpp'], []],
   [
     'lock-presentation-deadline',
@@ -651,20 +652,27 @@ color_feedback_client = executable(
 )
 
 # Harness helper that logs the seat input events a window receives, for input state checks.
+seat_log_sources = [
+  'harness/clients/seat_log_client.cpp',
+  constraint_client_protocols,
+  xdg_shell_client_h,
+  xdg_shell_client_c,
+  xdg_foreign_client_h,
+  xdg_foreign_client_c,
+  keyboard_shortcuts_inhibit_client_h,
+  keyboard_shortcuts_inhibit_client_c,
+  text_input_client_h,
+  text_input_client_c,
+]
 seat_log_client = executable(
   'seat-log-client',
-  [
-    'harness/clients/seat_log_client.cpp',
-    constraint_client_protocols,
-    xdg_shell_client_h,
-    xdg_shell_client_c,
-    xdg_foreign_client_h,
-    xdg_foreign_client_c,
-    keyboard_shortcuts_inhibit_client_h,
-    keyboard_shortcuts_inhibit_client_c,
-    text_input_client_h,
-    text_input_client_c,
-  ],
+  seat_log_sources,
+  dependencies: [wayland_client_dep, xkbcommon_dep],
+)
+# The same client with a Chromium's marks in its program file, for input/chromium_finger_scroll.
+chromium_log_client = executable(
+  'chromium-log-client',
+  [seat_log_sources, 'harness/clients/chromium_stand_in.cpp'],
   dependencies: [wayland_client_dep, xkbcommon_dep],
 )
 
@@ -870,6 +878,7 @@ harness_client_targets = [
   lock_client,
   security_context_client,
   seat_log_client,
+  chromium_log_client,
   xwayland_focus_client,
   xwayland_association_client,
   xwayland_dialog_client,

@@ -173,6 +173,14 @@ scroll_factor = { horizontal = 2.0, vertical = 1.5 }
 
 This factor changes continuous two-finger application scrolling. Overview navigation uses the factors documented in [Workspaces Overview](workspaces-overview.md#settings-and-behavior).
 
+Chrome, Brave, Edge and Electron apps make almost five times the distance of a touchpad movement that other apps make. Andromeda sends them less, so a page there moves as far as one in Files. A version whose own fix is on gets the full distance. The wheel of a mouse is not touched. To give one of them the speed it has on other desktops, set its window rule, here by its app id as `andromeda windows` lists it:
+
+```toml
+[[window_rule]]
+match.app_id = "^google-chrome$"
+touchpad_scroll_factor = 1.0
+```
+
 #### Gestures
 
 Swipes of three and four fingers and a four-finger pinch each have a use, which `[gestures]` can change, as can Settings under Keyboard and mouse:
