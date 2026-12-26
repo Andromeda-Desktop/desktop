@@ -282,6 +282,24 @@ fn broken_pdf_is_an_error_and_ends_the_helper() {
 }
 
 /// One 300 x 100 pt page with "Hello Quick Look" on a baseline 50 pt from the top.
+fn stream(data: &[u8]) -> String {
+    let hex: String = data.iter().map(|b| format!("{b:02x}")).collect();
+    format!("<</Length {}/Filter/ASCIIHexDecode>>\nstream\n{hex}\nendstream", hex.len())
+}
+
+/// A PDF of these objects, the first of them its catalog.
+fn written(objects: &[Vec<u8>]) -> tempfile::NamedTempFile {
+    let mut pdf = b"%PDF-1.4\n".to_vec();
+    let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
+    for (i, object) in objects.iter().enumerate() {
+        table += &format!("{:010} 00000 n \n", pdf.len());
+        pdf.extend([format!("{} 0 obj\n", i + 1).as_bytes(), object, b"\nendobj\n"].concat());
+    }
+    let start = pdf.len();
+    pdf.extend(format!("{table}trailer\n<</Size {}/Root 1 0 R>>\nstartxref\n{start}\n%%EOF\n", objects.len() + 1).bytes());
+    temp_with(&pdf)
+}
+
 /// The file says "Helvetica" and holds no font, as many forms and older files do.
 #[test]
 fn a_font_the_file_only_names_shows_its_words() {
@@ -291,17 +309,9 @@ fn a_font_the_file_only_names_shows_its_words() {
         "<</Type/Pages/Kids[3 0 R]/Count 1>>".to_owned(),
         "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 5 0 R/Resources<</Font<</F1 4 0 R>>>>>>".to_owned(),
         "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>".to_owned(),
-        format!("<</Length {}>>\nstream\n{}\nendstream", words.len(), String::from_utf8_lossy(words)),
+        stream(words),
     ];
-    let mut pdf = b"%PDF-1.4\n".to_vec();
-    let mut table = String::from("xref\n0 6\n0000000000 65535 f \n");
-    for (i, object) in objects.iter().enumerate() {
-        table += &format!("{:010} 00000 n \n", pdf.len());
-        pdf.extend(format!("{} 0 obj\n{object}\nendobj\n", i + 1).bytes());
-    }
-    let start = pdf.len();
-    pdf.extend(format!("{table}trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n{start}\n%%EOF\n").bytes());
-    let file = temp_with(&pdf);
+    let file = written(&objects.map(Into::into));
     let helper = Helper::start("pdf", file.path());
     let (page, fd) = helper.ask(Msg::new(OP_RENDER, 0, 200, 200, 0));
     assert_eq!(page.op, OP_PAGE, "error code {}", page.a);
@@ -382,6 +392,67 @@ fn nepali_of_an_old_font_is_found_and_copied_as_it_shows() {
     let bytes = read_fd(fd.unwrap());
     let text = std::str::from_utf8(&bytes[reply.b as usize * 16..][..reply.a as usize]).unwrap();
     assert_eq!(text.trim(), "नेपाल सरकार शिक्षा विभाग");
+}
+
+/// The tables of a font with nothing in it but which letters its glyphs are: the plain ones by its own list, glyph 10 as
+/// the r over a letter (6 and 7), glyph 12 as another shape of the sign i (4).
+fn letters_of_a_font() -> Vec<u8> {
+    let words = |all: &[u16]| all.iter().flat_map(|w| w.to_be_bytes()).collect::<Vec<u8>>();
+    let letters = [(1, 'क'), (2, 'म'), (3, 'ल'), (4, 'ि'), (5, 'ा'), (6, 'र'), (7, '्'), (8, 'छ'), (9, 'प'), (13, ' ')];
+    let mut cmap = words(&[0, 1, 3, 10, 0, 12, 12, 0, 0, 16 + 12 * 10, 0, 0, 0, 10]);
+    for (glyph, letter) in letters {
+        cmap.extend([u32::from(letter), u32::from(letter), glyph].iter().flat_map(|w| w.to_be_bytes()));
+    }
+    // The version, and where the scripts (none), the features and the lookups are.
+    let mut gsub = words(&[1, 0, 10, 12, 38]);
+    gsub.extend(words(&[0, 2]));
+    gsub.extend([b"rphf", &[0, 14][..], b"pres", &[0, 20]].concat());
+    gsub.extend(words(&[0, 1, 0, 0, 1, 1]));
+    gsub.extend(words(&[2, 6, 38]));
+    // Two glyphs that become one, and one that becomes another.
+    gsub.extend(words(&[4, 0, 1, 8, /**/ 1, 8, 1, 14, /**/ 1, 1, 6, /**/ 1, 4, /**/ 10, 2, 7]));
+    gsub.extend(words(&[1, 0, 1, 8, /**/ 2, 8, 1, 12, /**/ 1, 1, 4]));
+    let mut font = [&[0, 1, 0, 0][..], &words(&[2, 0, 0, 0])].concat();
+    let mut at = 12 + 2 * 16;
+    for (name, table) in [(b"GSUB", &gsub), (b"cmap", &cmap)] {
+        font.extend(name);
+        font.extend([0, at, table.len() as u32].iter().flat_map(|w| w.to_be_bytes()));
+        at += table.len() as u32;
+    }
+    [font, gsub, cmap].concat()
+}
+
+/// Word names the glyphs of a syllable one by one after its letters, though they are drawn in another order.
+#[test]
+fn nepali_that_the_file_names_wrongly_is_read_from_its_font() {
+    let says: String = [(12, 'म'), (2, 'ि'), (3, 'ल'), (5, 'ा'), (9, 'प'), (8, 'र'), (10, 'छ'), (13, ' ')]
+        .iter()
+        .map(|(glyph, letter)| format!("<{glyph:04x}> <{:04x}>\n", u32::from(*letter)))
+        .collect();
+    let says = format!("begincmap\n1 begincodespacerange\n<0000> <ffff>\nendcodespacerange\n8 beginbfchar\n{says}endbfchar\nendcmap");
+    let file = written(&[
+        b"<</Type/Catalog/Pages 2 0 R>>".to_vec(),
+        b"<</Type/Pages/Kids[3 0 R]/Count 1>>".to_vec(),
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>".to_vec(),
+        stream(b"BT /F1 20 Tf 20 50 Td <000c000200030005 0009 000d 00090008000a> Tj ET").into_bytes(),
+        b"<</Type/Font/Subtype/Type0/BaseFont/AAAAAA+Own/Encoding/Identity-H/DescendantFonts[6 0 R]/ToUnicode 7 0 R>>".to_vec(),
+        b"<</Type/Font/Subtype/CIDFontType2/BaseFont/AAAAAA+Own/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>\
+          /DW 500/W[10[0]]/CIDToGIDMap/Identity/FontDescriptor 8 0 R>>".to_vec(),
+        stream(says.as_bytes()).into_bytes(),
+        b"<</Type/FontDescriptor/FontName/AAAAAA+Own/Flags 4/FontBBox[0 -200 1000 800]/ItalicAngle 0/Ascent 800/Descent -200/CapHeight 700\
+          /StemV 80/FontFile2 9 0 R>>".to_vec(),
+        stream(&letters_of_a_font()).into_bytes(),
+    ]);
+    let helper = Helper::start("pdf", file.path());
+    let area: Vec<u8> = [0.0_f32, 0.0, 200.0, 100.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    let (reply, fd) = helper.ask_with(Msg::new(OP_SELECT, 0, SELECT_WORD, 0, 0), &area);
+    let bytes = read_fd(fd.unwrap());
+    let text = std::str::from_utf8(&bytes[reply.b as usize * 16..][..reply.a as usize]).unwrap();
+    assert_eq!(text.trim(), "मिलाप पर्छ");
+    let (reply, fd) = helper.ask_with(Msg::new(OP_FIND, 0, 0, 0, 0), "पर्छ".as_bytes());
+    assert_eq!((reply.op, reply.b), (OP_FIND_REPLY, 1));
+    let [x0, _, x1, _] = rects(&read_fd(fd.unwrap()), 1)[0];
+    assert!((79.0..81.0).contains(&x0) && (99.0..101.0).contains(&x1), "x {x0}..{x1}");
 }
 
 #[test]

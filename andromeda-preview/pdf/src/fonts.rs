@@ -115,6 +115,19 @@ fn named(bytes: &[u8]) -> String {
     )
 }
 
+/// [`crate::indic::drawn`] for a font that is said to be in Devanagari. `glyphs`: its codes with the glyph of each.
+fn drawn_words(doc: &Doc, dict: &Dict, base: &str, descriptor: &Dict, says: &HashMap<u32, String>, glyphs: impl FnOnce() -> HashMap<u32, u32>) -> HashMap<u32, String> {
+    if !says.values().any(|t| t.contains(|c| ('\u{900}'..'\u{980}').contains(&c))) {
+        return HashMap::new();
+    }
+    let list = dict.get("ToUnicode").and_then(Obj::id).and_then(|id| doc.data(id, Decode::General));
+    if list.is_some_and(|l| l.windows(crate::indic::TOLD.len()).take(200).any(|w| w == crate::indic::TOLD.as_bytes())) {
+        return says.iter().map(|(c, t)| (*c, crate::indic::again(t))).collect();
+    }
+    let font = descriptor.get("FontFile2").and_then(Obj::id).and_then(|id| doc.data(id, Decode::General));
+    font.map(|font| crate::indic::drawn(base, &font, &glyphs(), says)).unwrap_or_default()
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Font {
     pub face: Face,
@@ -126,6 +139,8 @@ pub struct Font {
     /// Its lines run down the page.
     pub down: bool,
     says: HashMap<u32, String>,
+    /// For Devanagari, what its codes draw, in the order it is drawn ([`crate::indic`]); empty when that isn't known.
+    draws: HashMap<u32, String>,
     /// The code for each letter it has a shape for.
     codes: HashMap<char, u32>,
     /// The same for signs that are drawn over the letter before them and take no room.
@@ -143,7 +158,7 @@ impl Font {
         let says = letters(&WIN);
         let codes = by_letter(&says);
         let widths = (0u32..).zip(0..256usize).map(|(c, i)| (c, table.map_or(600.0, |w| f64::from(w[i])))).collect();
-        Self { face: face.clone(), em: 1.0, says, codes, widths, ..Self::default() }
+        Self { face: face.clone(), em: 1.0, says, draws: HashMap::new(), codes, widths, ..Self::default() }
     }
 
     /// One the file does not have: fonts of this computer write all of it.
@@ -257,7 +272,9 @@ impl Font {
                 signs = by_letter(&still);
             }
         }
-        Self { face, coding: None, em, down: false, says, codes, signs, widths, other: doc.at(&descriptor, "MissingWidth").number().unwrap_or(0.0) }
+        let place = |c: &u32| program.as_ref().filter(|_| kind == b"TrueType").and_then(|p| p.symbol(*c)).unwrap_or(0);
+        let draws = drawn_words(doc, dict, base, &descriptor, &says, || says.keys().map(|c| (*c, place(c))).collect());
+        Self { face, coding: None, em, down: false, says, draws, codes, signs, widths, other: doc.at(&descriptor, "MissingWidth").number().unwrap_or(0.0) }
     }
 
     fn composite(doc: &Doc, dict: &Dict, base: &str) -> Self {
@@ -317,7 +334,10 @@ impl Font {
                 there.map(|(c, t)| (*c, t.clone())).partition(|(c, _)| widths.get(c).copied().unwrap_or(other) > 0.0);
             (codes, signs) = (by_letter(&wide), by_letter(&still));
         }
-        Self { face, coding: Some(coding), em: 1.0, down: encoding.ends_with("-V") || encoding == "V", says, codes, signs, widths, other: doc.at(&kid, "DW").number().unwrap_or(1000.0) }
+        // Some of its codes stand for nothing in the file's own list, but they are drawn.
+        let all = || widths.keys().chain(says.keys()).filter_map(|c| Some((*c, glyph(coding.number(*c))?))).collect();
+        let draws = drawn_words(doc, dict, base, &descriptor, &says, all);
+        Self { face, coding: Some(coding), em: 1.0, down: encoding.ends_with("-V") || encoding == "V", says, draws, codes, signs, widths, other: doc.at(&kid, "DW").number().unwrap_or(1000.0) }
     }
 
     /// The codes of a string.
@@ -348,6 +368,18 @@ impl Font {
     /// The number a font of many letters has for a code.
     pub(crate) fn number_of(&self, code: u32) -> Option<u32> {
         self.coding.as_ref().map(|c| c.number(code))
+    }
+
+    /// The letters and signs of a Devanagari word that the code draws.
+    #[must_use]
+    pub fn draws(&self, code: u32) -> Option<&str> {
+        self.draws.get(&code).map(String::as_str)
+    }
+
+    /// Whether [`Font::draws`] tells anything.
+    #[must_use]
+    pub fn draws_words(&self) -> bool {
+        !self.draws.is_empty()
     }
 
     #[must_use]
@@ -703,14 +735,18 @@ impl Program {
         let by_name = || name.and_then(|n| self.face.get_name_index(n)).filter(|g| *g != 0);
         if truetype {
             let unicode = || self.map(3, 1).then(|| self.glyph(letter)).flatten();
-            let symbol = || self.map(3, 0).then(|| self.glyph(0xf000 + code).or_else(|| self.glyph(code))).flatten();
-            let mac = || self.map(1, 0).then(|| self.glyph(code)).flatten();
-            unicode().or_else(symbol).or_else(mac).or_else(by_name)
+            unicode().or_else(|| self.symbol(code)).or_else(by_name)
         } else {
             let letter = || self.map(3, 1).then(|| self.glyph(letter)).flatten();
             let own = || self.map(7, 2).then(|| self.glyph(code)).flatten();
             by_name().or_else(letter).or_else(own)
         }
+    }
+
+    /// The glyph for a code in a font that lists its glyphs by code, not by letter.
+    fn symbol(&self, code: u32) -> Option<u32> {
+        let symbol = || self.map(3, 0).then(|| self.glyph(0xf000 + code).or_else(|| self.glyph(code))).flatten();
+        symbol().or_else(|| self.map(1, 0).then(|| self.glyph(code)).flatten())
     }
 
     fn has(&self, truetype: bool, code: u32, name: Option<&str>, text: &str) -> bool {

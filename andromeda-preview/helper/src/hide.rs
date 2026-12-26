@@ -2,7 +2,7 @@
 //! shares no code with it, reads the copy to see that they are gone.
 
 use crate::copy::{CLEAN, Copying, drawn};
-use crate::decode::{Pdf, letters, paint, push_rect, sealed};
+use crate::decode::{Pdf, letters, paint, push_rect, sealed, words};
 use crate::edit::{Reader, len, read_body};
 use crate::old::Old;
 use crate::proto::{ERR_BAD_REQUEST, ERR_DECODE, ERR_RANGE, Msg, OP_COPY_HIDDEN, OP_HIDE_FOUND};
@@ -75,7 +75,7 @@ impl Pdf {
         let words = std::str::from_utf8(words).map_err(|_| ERR_BAD_REQUEST)?.trim();
         let asked = || words.lines().zip(ASKED..);
         let page = self.page(index)?;
-        let own = letters(&page, &mut self.old.borrow_mut()).map(|(letters, _)| letters);
+        let own = self.letters(index)?.map(|(letters, _)| letters);
         let marked = if page.annot_mapping().is_empty() { None } else { over(self.engine()?, index as usize) };
         // Words in a picture of a page are not found.
         let silent = own.iter().chain(&marked).all(|l| l.chars().iter().all(|c| c.is_whitespace()));
@@ -141,7 +141,7 @@ impl Read {
         let mut out = Self { old: Old::default(), pages: BTreeMap::new() };
         for index in 0..now.n_pages() {
             let (Some(page), Ok(i)) = (now.page(index), usize::try_from(index)) else { continue };
-            let own = letters(&page, &mut out.old).map(|(letters, _)| letters);
+            let own = letters(&page, &mut out.old, || words(engine, index.unsigned_abs())).map(|(letters, _)| letters);
             let marked = if page.annot_mapping().is_empty() { None } else { over(engine, i) };
             out.pages.insert(i, own.into_iter().chain(marked).collect());
         }

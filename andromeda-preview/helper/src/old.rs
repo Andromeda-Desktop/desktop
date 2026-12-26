@@ -42,8 +42,8 @@ fn join(a: Area, b: Area) -> Area {
 
 impl Old {
     /// Learns from a page's `text` which of the fonts of its `runs` (their names and letters) are old ones, and gives
-    /// the text as the page shows it, or none when it is as it says.
-    pub fn read(&mut self, text: &[char], boxes: &[Area], runs: &[(String, std::ops::Range<usize>)]) -> Option<Shown> {
+    /// how each letter is stored; none when no font is one.
+    pub fn keys(&mut self, text: &[char], runs: &[(String, std::ops::Range<usize>)]) -> Option<Vec<Option<Keys>>> {
         let mut here: HashMap<&str, String> = HashMap::new();
         for (font, run) in runs {
             if self.fonts.get(font.as_str()).is_none_or(|seen| seen.words < ENOUGH) {
@@ -80,31 +80,35 @@ impl Old {
         for (font, run) in runs {
             keys[run.clone()].fill(self.fonts.get(font.as_str()).and_then(|seen| seen.keys));
         }
-        if keys.iter().all(Option::is_none) {
-            return None;
-        }
-        let mut out = Shown { text: String::new(), boxes: Vec::new(), starts: Vec::new() };
-        let mut from = 0;
-        while from < text.len() {
-            let to = (from..text.len()).find(|&i| keys[i] != keys[from]).unwrap_or(text.len());
-            if let Some(keys) = keys[from] {
-                legacy::syllables(text[from..to].iter().copied(), keys, |shown, codes| {
-                    let area = boxes[from + codes.start..from + codes.end].iter().copied().reduce(join).unwrap_or_default();
-                    for (i, c) in shown.chars().enumerate() {
-                        out.text.push(c);
-                        out.boxes.push(area);
-                        out.starts.push(i == 0);
-                    }
-                });
-            } else {
-                out.text.extend(&text[from..to]);
-                out.boxes.extend(&boxes[from..to]);
-                out.starts.extend((from..to).map(|_| true));
-            }
-            from = to;
-        }
-        Some(out)
+        keys.iter().any(Option::is_some).then_some(keys)
     }
+}
+
+/// The letters as the page shows them, when `keys` says how each is stored.
+pub fn read(page: &Shown, keys: &[Option<Keys>]) -> Shown {
+    let text: Vec<char> = page.text.chars().collect();
+    let Shown { boxes, starts, .. } = page;
+    let mut out = Shown { text: String::new(), boxes: Vec::new(), starts: Vec::new() };
+    let mut from = 0;
+    while from < text.len() {
+        let to = (from..text.len()).find(|&i| keys[i] != keys[from]).unwrap_or(text.len());
+        if let Some(keys) = keys[from] {
+            legacy::syllables(text[from..to].iter().copied(), keys, |shown, codes| {
+                let area = boxes[from + codes.start..from + codes.end].iter().copied().reduce(join).unwrap_or_default();
+                for (i, c) in shown.chars().enumerate() {
+                    out.text.push(c);
+                    out.boxes.push(area);
+                    out.starts.push(i == 0);
+                }
+            });
+        } else {
+            out.text.extend(&text[from..to]);
+            out.boxes.extend(&boxes[from..to]);
+            out.starts.extend(&starts[from..to]);
+        }
+        from = to;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -120,7 +124,8 @@ mod tests {
             placed.push(((*font).to_owned(), from..text.len()));
         }
         let boxes: Vec<Area> = (0_u8..).take(text.len()).map(|i| [f64::from(i), 0.0, f64::from(i) + 1.0, 1.0]).collect();
-        old.read(&text, &boxes, &placed)
+        let keys = old.keys(&text, &placed)?;
+        Some(read(&Shown { text: text.iter().collect(), starts: vec![true; text.len()], boxes }, &keys))
     }
 
     #[test]

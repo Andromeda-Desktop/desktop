@@ -48,6 +48,12 @@ impl Letters {
     pub fn says(&self, letter: &Letter) -> &str {
         self.fonts[letter.font].font.says(letter.code).unwrap_or("\u{fffd}")
     }
+
+    /// [`Font::draws`] of a letter.
+    #[must_use]
+    pub fn draws(&self, letter: &Letter) -> Option<&str> {
+        self.fonts[letter.font].font.draws(letter.code)
+    }
 }
 
 const SAME: Matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];

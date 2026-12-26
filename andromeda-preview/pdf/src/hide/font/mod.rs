@@ -6,6 +6,7 @@ mod sfnt;
 mod type1;
 
 use crate::doc::{Doc, packed};
+use crate::indic;
 use crate::fonts::{Font, glyphs, usual};
 use crate::object::{Dict, Id, Obj, Parser, Token, numbers};
 use crate::placed::inherited;
@@ -297,9 +298,9 @@ fn is_part(doc: &Doc, font: &Dict) -> bool {
 }
 
 /// What a font says with these letters only, in their new order.
-fn cmap(says: &BTreeMap<u32, String>, bytes: usize) -> Vec<u8> {
+fn cmap(name: &str, says: &BTreeMap<u32, String>, bytes: usize) -> Vec<u8> {
     use std::fmt::Write as _;
-    let mut out = String::from("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n");
+    let mut out = format!("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /{name} def\n/CMapType 2 def\n1 begincodespacerange\n");
     let wide = bytes * 2;
     _ = writeln!(out, "<{:0wide$x}> <{}>\nendcodespacerange", 0, "ff".repeat(bytes));
     let all: Vec<(&u32, &String)> = says.iter().collect();
@@ -439,11 +440,13 @@ fn apart(text: &str) -> String {
     text.chars().map(one).collect()
 }
 
+/// The font keeps none of the tables that told what its Devanagari glyphs draw: its list says it from now on.
 fn set_says(doc: &mut Doc, dict: &mut Dict, font: &Font, codes: &Codes, bytes: usize) {
-    let says: BTreeMap<u32, String> = codes.iter().filter_map(|(old, new)| Some((*new, apart(font.says(*old)?)))).collect();
+    let says: BTreeMap<u32, String> = codes.iter().filter_map(|(old, new)| Some((*new, font.draws(*old).map_or_else(|| font.says(*old).map(apart), |t| Some(indic::listed(t)))?))).collect();
     dict.remove("ToUnicode");
     if !says.is_empty() {
-        let says = doc.add(packed(Dict::new(), cmap(&says, bytes)));
+        let name = if font.draws_words() { indic::TOLD } else { "Adobe-Identity-UCS" };
+        let says = doc.add(packed(Dict::new(), cmap(name, &says, bytes)));
         dict.set("ToUnicode", Obj::Ref(says));
     }
 }

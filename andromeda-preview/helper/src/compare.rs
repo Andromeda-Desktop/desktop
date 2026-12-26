@@ -137,13 +137,13 @@ impl Side {
         let count = usize::try_from(doc.n_pages()).map_err(|_| ERR_DECODE)?;
         // An old font is known only once enough of it was read, so what the first pages say is read again.
         for i in 0..count.min(8) {
-            _ = doc.page(i32::try_from(i).map_err(|_| ERR_RANGE)?).and_then(|p| letters(&p, &mut old));
+            _ = doc.page(i32::try_from(i).map_err(|_| ERR_RANGE)?).and_then(|p| letters(&p, &mut old, Default::default));
         }
         let mut sizes = Vec::with_capacity(count);
         for i in 0..count {
             let page = doc.page(i32::try_from(i).map_err(|_| ERR_RANGE)?).ok_or(ERR_DECODE)?;
             sizes.push(page.size());
-            if let Some((read, _)) = letters(&page, &mut old) {
+            if let Some((read, _)) = letters(&page, &mut old, || engine.as_ref().map(|e| crate::decode::words(e, u32::try_from(i).unwrap_or(u32::MAX))).unwrap_or_default()) {
                 words(&read, i, &mut all, &mut lines);
             }
             if !page.annot_mapping().is_empty() && let Some(read) = engine.as_ref().and_then(|e| over(e, i)) {

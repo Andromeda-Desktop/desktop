@@ -8,6 +8,8 @@ use crate::paper::Paper;
 use crate::old::Old;
 use crate::select::{Area, Letters, Unit};
 use crate::turn::Turn;
+use crate::words::indic;
+use andromeda_pdf::indic::Words;
 use rustix::fd::OwnedFd;
 use rustix::fs::{MemfdFlags, SealFlags};
 use std::cell::RefCell;
@@ -183,6 +185,8 @@ pub struct Pdf {
     letters: RefCell<Option<(u32, Option<Letters>)>>,
     /// Which of its fonts store Nepali as Latin letters.
     pub(crate) old: RefCell<Old>,
+    /// The engine for reading words, while there is no other: none in it when it can't open the file.
+    reader: RefCell<Option<Option<andromeda_pdf::Doc>>>,
 }
 
 impl Drop for Pdf {
@@ -293,9 +297,10 @@ pub(crate) fn push_rect(out: &mut Vec<u8>, x0: f64, y0: f64, x1: f64, y1: f64) {
     }
 }
 
-/// The page's letters in reading order, and whether they are read from an old Nepali font.
+/// The page's letters in reading order, and whether they are read from an old Nepali font. `words` gives the engine's
+/// words on it, asked for only when it has any in Devanagari or in an old font.
 #[allow(unsafe_code)]
-pub(crate) fn letters(page: &poppler::Page, old: &mut Old) -> Option<(Letters, bool)> {
+pub(crate) fn letters(page: &poppler::Page, old: &mut Old, words: impl FnOnce() -> Words) -> Option<(Letters, bool)> {
     use glib::translate::ToGlibPtr;
     use poppler::ffi;
     let text = page.text()?;
@@ -314,37 +319,25 @@ pub(crate) fn letters(page: &poppler::Page, old: &mut Old) -> Option<(Letters, b
         boxes
     };
     let codes: Vec<char> = text.chars().collect();
-    if codes.len() == boxes.len()
-        && let Some(shown) = old.read(&codes, &boxes, &runs(page, codes.len()))
-    {
-        return Some((Letters::new(&shown.text, shown.boxes)?.joined(shown.starts), true));
+    if codes.len() != boxes.len() {
+        return None;
     }
-    let (codes, boxes) = whole_words(codes, boxes);
-    Some((Letters::new(&codes.iter().collect::<String>(), boxes)?, false))
-}
-
-/// The scripts of India and Nepal.
-fn indic(c: char) -> bool {
-    ('\u{900}'..'\u{e00}').contains(&c)
-}
-
-/// Whether it stands on, under or beside a letter of theirs.
-fn sign(c: char) -> bool {
-    indic(c) && matches!(u32::from(c) % 0x80, 0x00..=0x03 | 0x3a..=0x3c | 0x3e..=0x4f | 0x55..=0x57 | 0x62 | 0x63)
-}
-
-/// Takes out the spaces that poppler reads into words: most vowel signs have no width of their own, so the letter after one
-/// seems to begin a new word ("हरे क"). A real space is about twice as wide as the widest of these.
-fn whole_words(codes: Vec<char>, boxes: Vec<Area>) -> (Vec<char>, Vec<Area>) {
-    const NARROW: f64 = 0.105; // of the line's height: up to 0.08 inside words, from 0.13 on between them
-    if codes.len() != boxes.len() || !codes.iter().any(|c| sign(*c)) {
-        return (codes, boxes);
-    }
-    let false_space = |i: usize| {
-        let [x0, y0, x1, y1] = boxes[i];
-        codes[i] == ' ' && i > 0 && codes.get(i + 1).is_some_and(|c| indic(*c)) && indic(codes[i - 1]) && y1 > y0 && x1 - x0 < NARROW * (y1 - y0)
+    let keys = old.keys(&codes, &runs(page, codes.len()));
+    let is_old = keys.is_some();
+    let words = if is_old || codes.iter().any(|c| ('\u{900}'..'\u{980}').contains(c)) { words() } else { Words::default() };
+    let read = crate::words::place(&codes, &boxes, &words);
+    // The engine has the letters in the order they are drawn; what it does not know of is read from poppler's.
+    let shown = match keys {
+        Some(keys) => crate::old::read(&read.shown, &read.was.iter().map(|at| at.and_then(|at| keys[at])).collect::<Vec<_>>()),
+        None => read.shown,
     };
-    (0..codes.len()).filter(|i| !false_space(*i)).map(|i| (codes[i], boxes[i])).unzip()
+    Some((Letters::new(&shown.text, shown.boxes)?.joined(shown.starts), is_old))
+}
+
+/// The words in Devanagari on a page, as the engine reads them.
+pub(crate) fn words(engine: &andromeda_pdf::Doc, index: u32) -> Words {
+    let page = usize::try_from(index).ok().and_then(|i| engine.pages().get(i).copied());
+    page.map(|p| andromeda_pdf::indic::words(engine, &andromeda_pdf::letters::letters(engine, &p))).unwrap_or_default()
 }
 
 /// The font's name for each run of the page's letters, without the mark of one whose unused letters were left out.
@@ -371,9 +364,25 @@ impl Pdf {
         if self.engine.is_none() {
             let engine = crate::edit::open_engine(&self.file, &self.password, self.doc.n_pages())?;
             self.known = engine.pages().to_vec();
+            self.reader.take();
             self.engine = Some(engine);
         }
         self.engine.as_mut().ok_or(ERR_DECODE)
+    }
+
+    /// The words in Devanagari on a page, as the engine reads them.
+    fn words(&self, index: u32) -> Words {
+        if let Some(engine) = &self.engine {
+            return words(engine, index);
+        }
+        let mut reader = self.reader.borrow_mut();
+        let reader = reader.get_or_insert_with(|| crate::edit::open_engine(&self.file, &self.password, self.doc.n_pages()).ok());
+        reader.as_ref().map(|engine| words(engine, index)).unwrap_or_default()
+    }
+
+    /// [`letters`] of one of its pages.
+    pub(crate) fn letters(&self, index: u32) -> Result<Option<(Letters, bool)>, u32> {
+        Ok(letters(&self.page(index)?, &mut self.old.borrow_mut(), || self.words(index)))
     }
 
     /// poppler opens what the engine holds now.
@@ -497,7 +506,7 @@ impl Pdf {
         let (_, height) = page.size();
         // Poppler looks for the codes that an old Nepali font stores, not for what the page shows, and it reads spaces into
         // the words of these scripts.
-        if let Some((letters, old)) = letters(&page, &mut self.old.borrow_mut())
+        if let Some((letters, old)) = self.letters(index)?
             && (old || query.chars().any(indic))
         {
             let mut rects = Vec::new();
@@ -542,11 +551,10 @@ impl Pdf {
         if area.len() != 16 || v.iter().any(|x| !x.is_finite()) {
             return Err(ERR_BAD_REQUEST);
         }
-        let page = self.page(index)?;
         // A drag asks for the same page at every step.
         let mut held = self.letters.borrow_mut();
         if held.as_ref().is_none_or(|(at, _)| *at != index) {
-            *held = Some((index, letters(&page, &mut self.old.borrow_mut()).map(|(letters, _)| letters)));
+            *held = Some((index, self.letters(index)?.map(|(letters, _)| letters)));
         }
         let (text, mut lines) = match held.as_ref() {
             Some((_, Some(page))) => {
@@ -607,7 +615,7 @@ impl Pdf {
             };
             (code, safe)
         })?;
-        Ok(Self { doc, file: kept, password: bytes.to_vec(), engine: None, known: Vec::new(), picked: Vec::new(), seals: Vec::new(), scans: crate::scans::Scans::default(), look: None, open: None, paper: Paper::White, photos: HashMap::new(), letters: RefCell::default(), old: RefCell::default() })
+        Ok(Self { doc, file: kept, password: bytes.to_vec(), engine: None, known: Vec::new(), picked: Vec::new(), seals: Vec::new(), scans: crate::scans::Scans::default(), look: None, open: None, paper: Paper::White, photos: HashMap::new(), letters: RefCell::default(), old: RefCell::default(), reader: RefCell::default() })
     }
 
     #[must_use]
@@ -700,32 +708,5 @@ impl Pdf {
             page.render(&cr);
         }
         surface.write_to_png(out).map_err(|_| ERR_DECODE)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::whole_words;
-
-    #[test]
-    fn narrow_spaces_inside_words_go() {
-        // As poppler gives a line of 9 pt: the letters end to end, the spaces with the gap they stand for.
-        let read = |line: &[(&str, f64)]| {
-            let (mut codes, mut boxes, mut x) = (Vec::new(), Vec::new(), 50.0);
-            for (text, space) in line {
-                for c in text.chars() {
-                    boxes.push([x, 100.0, x + 6.0, 118.7]);
-                    codes.push(c);
-                    x += 6.0;
-                }
-                boxes.push([x, 100.0, x + space, 118.7]);
-                codes.push(' ');
-                x += space;
-            }
-            whole_words(codes, boxes).0.into_iter().collect::<String>()
-        };
-        assert_eq!(read(&[("भाडा", 2.5), ("हरे", 1.0), ("क", 2.6), ("कु", 0.5), ("रा", 2.6), ("क्", 0.5), ("ता", 3.0)]).trim_end(), "भाडा हरेक कुरा क्ता");
-        // Nothing changes in other scripts, nor beside them.
-        assert_eq!(read(&[("re", 1.0), ("ad", 3.0), ("के", 1.0), ("ok", 3.0)]).trim_end(), "re ad के ok");
     }
 }

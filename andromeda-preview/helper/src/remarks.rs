@@ -1,6 +1,6 @@
 //! What people say to each other on an open PDF: the list of its marks with their words, answers, and what is done.
 
-use crate::decode::{Pdf, letters, sealed};
+use crate::decode::{Pdf, sealed};
 use crate::edit::{Reader, len, pen, read_body};
 use crate::proto::{ERR_BAD_REQUEST, ERR_RANGE, Msg, OP_REMARKS_REPLY};
 use crate::select::Letters;
@@ -61,8 +61,7 @@ impl Pdf {
         let mut words: Option<(u32, Option<Letters>)> = None;
         for r in &all {
             if r.kind.on_words() && words.as_ref().is_none_or(|w| w.0 != r.page) {
-                let page = self.page(r.page)?;
-                words = Some((r.page, letters(&page, &mut self.old.borrow_mut()).map(|l| l.0)));
+                words = Some((r.page, self.letters(r.page)?.map(|l| l.0)));
             }
             let on = match &words {
                 Some((_, Some(page))) if r.kind.on_words() => quote(page, &r.lines),

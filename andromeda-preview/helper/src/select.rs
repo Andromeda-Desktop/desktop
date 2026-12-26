@@ -31,7 +31,7 @@ pub enum Unit {
     Line,
 }
 
-fn join(a: Area, b: Area) -> Area {
+pub(crate) fn join(a: Area, b: Area) -> Area {
     [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
 }
 
@@ -323,7 +323,7 @@ fn alike(c: char) -> Vec<char> {
         c if c.is_whitespace() => vec![' '],
         '०'..='९' => char::from_digit(u32::from(c) - u32::from('०'), 10).into_iter().collect(),
         'ँ' => vec!['ं'],
-        '\u{900}'..='\u{97f}' => vec![c],
+        '\u{900}'..='\u{97f}' => c.fully_decompose(DecompositionKind::Canonical),
         c => c.fully_decompose(DecompositionKind::Canonical).into_iter().filter(|part| !('\u{300}'..='\u{36f}').contains(part)).flat_map(|part| part.to_lowercase()).collect(),
     }
 }

@@ -19,6 +19,7 @@ pub mod scans;
 mod seal;
 pub mod select;
 pub mod turn;
+pub mod words;
 pub mod system_fonts;
 pub use andromeda_sandbox as sandbox;
 
