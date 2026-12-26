@@ -157,6 +157,10 @@ int main() {
         break;
       case 2:
         standaloneOnBus = !standaloneOnBus;
+        if (standaloneOnBus) {
+          backend.standaloneAppeared();
+          TEST_CHECK(backend.active() != NetworkBackend::Active::None);
+        }
         break;
       case 3:
         nm->emitChange();
