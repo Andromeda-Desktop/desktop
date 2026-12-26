@@ -93,6 +93,9 @@ namespace viewer {
           m_hideView->start();
         }
       }
+      if (m_scans && !was.empty()) {
+        m_scans->pagesMoved(was);
+      }
       if (!was.empty()) {
         pagesMoved(was, pages);
       } else {

@@ -61,6 +61,11 @@ test('page_text', executable('page_text_test', 'tests/page_text_test.cpp', 'src/
   dependencies: _desk_app_sp.get_variable('desk_app_shared_dep').partial_dependency(compile_args: true, includes: true),
   cpp_args: _warnings))
 
+test('scan_words', executable('scan_words_test', 'tests/scan_words_test.cpp', 'src/scan_words.cpp',
+  include_directories: include_directories('src'),
+  dependencies: _desk_app_sp.get_variable('desk_app_shared_dep').partial_dependency(compile_args: true, includes: true),
+  cpp_args: _warnings))
+
 test('seals', executable('seals_test', 'tests/seals_test.cpp', 'src/seal_keys.cpp', link_with: _model,
   include_directories: include_directories('src'),
   dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _gnutls, dependency('glib-2.0')], cpp_args: _warnings))
@@ -73,6 +78,7 @@ _viewer_app = shared_library('andromeda-viewer',
   'src/hide_view.cpp',
   'src/keep_reading.cpp',
   'src/new_file.cpp',
+  'src/new_scans.cpp',
   'src/page_edit.cpp',
   'src/page_extras.cpp',
   'src/page_grid.cpp',
@@ -82,6 +88,8 @@ _viewer_app = shared_library('andromeda-viewer',
   'src/page_words.cpp',
   'src/pages_view.cpp',
   'src/save_copy.cpp',
+  'src/scan_pages.cpp',
+  'src/scan_words.cpp',
   'src/seal_keys.cpp',
   'src/seal_view.cpp',
   'src/viewer_app.cpp',

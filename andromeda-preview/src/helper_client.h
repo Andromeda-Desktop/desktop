@@ -110,13 +110,26 @@ namespace preview {
     // fd = a file open for writing: a document of the picked pages, not locked -> Saved.
     inline constexpr std::uint32_t PagesOut = 41;
     // a = the index its first page gets; fd = another document, not locked, or a JPEG photo; b, c > 0: the b x c pixels of
-    // a picture, RGBA with straight alpha -> EditReply, b = how many pages came.
+    // a picture, RGBA with straight alpha; d = 1: a scan, whose page is as large as itself, 3: and more follow, which spares
+    // the pages being drawn -> EditReply, b = how many pages came.
     inline constexpr std::uint32_t PagesIn = 42;
     // fd = 4 f32, the part to keep as fractions of a page's sides, then the pages; a = 1: all of them again -> EditReply.
     inline constexpr std::uint32_t PagesCrop = 43;
     // fd = page numbers or a watermark as StampsReply has them, then the pages; a = 1: none -> EditReply.
     inline constexpr std::uint32_t PagesNumber = 44;
     inline constexpr std::uint32_t PagesWatermark = 45;
+    // Scans (andromeda-preview/helper/src/scans.rs). a = page: what it becomes, sheet cut out, straight, upright, evenly
+    // lit; nothing changes yet, and another helper of the same document can do it -> ScanMade.
+    inline constexpr std::uint32_t ScanMake = 67;
+    // The pixels of the page last made, once -> ScanPixelsReply.
+    inline constexpr std::uint32_t ScanPixels = 68;
+    // a = page; fd = the data of ScanMade, then u32 words, for each 8 f32 (its corners in pixels, clockwise from the top
+    // left), u32 bytes and UTF-8 -> Saved. The page waits for ScanGo.
+    inline constexpr std::uint32_t ScanKeep = 69;
+    // All that wait go in as one change; a = 1: none of them -> EditReply.
+    inline constexpr std::uint32_t ScanGo = 70;
+    // -> Saved, a = how many of the first pages are scans.
+    inline constexpr std::uint32_t ScanAny = 71;
     // -> StampsReply: the page numbers and the watermark the document has.
     inline constexpr std::uint32_t Stamps = 46;
     // fd = u32 flags (kCopyClean), then per place u32 page, u32 1 for words or 0 for a part of the page, 4 f32 in points
@@ -216,6 +229,10 @@ namespace preview {
     inline constexpr std::uint32_t Compared = 0xa2;
     // a = the pair, b = places; fd = per place its box on the older and on the newer page.
     inline constexpr std::uint32_t CompareLooked = 0xa3;
+    // a = page, b = kScan*, c, d = its size in pixels; data unless kScanNone.
+    inline constexpr std::uint32_t ScanMade = 0xa4;
+    // a, b = width and height, c = bytes in a row, d = bytes of a pixel: 1 gray, 3 red, green, blue; data = the pixels.
+    inline constexpr std::uint32_t ScanPixelsReply = 0xa5;
     // a = page, b = finds, c = 1 for a page that is a picture, whose words are not found; data = per find u32 kind, u32 areas, u32 bytes of its text; then the areas, 4 f32 each; then
     // the texts, UTF-8.
     inline constexpr std::uint32_t HideFound = 0x99;
@@ -227,6 +244,13 @@ namespace preview {
     inline constexpr std::uint32_t Error = 0xff;
   } // namespace op
 
+  // What ScanMade did.
+  inline constexpr std::uint32_t kScanCut = 1;
+  inline constexpr std::uint32_t kScanStraight = 2;
+  inline constexpr std::uint32_t kScanTurned = 4;
+  inline constexpr std::uint32_t kScanLit = 8;
+  inline constexpr std::uint32_t kScanNone = 16;  // no scan
+  inline constexpr std::uint32_t kScanWords = 32; // its data ends with the words the page had, as ScanKeep takes them
   inline constexpr std::uint32_t kPasswordRequired = 7;
   inline constexpr std::uint32_t kNotPdf = 8;
   inline constexpr std::uint32_t kDamaged = 9;

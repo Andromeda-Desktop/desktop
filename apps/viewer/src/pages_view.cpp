@@ -1,5 +1,7 @@
 #include "pages_view.h"
 
+#include "new_scans.h"
+
 #include "app/app_loop.h"
 #include "app/app_window.h"
 #include "app/file_chooser.h"
@@ -19,6 +21,7 @@
 #include "ui/style.h"
 
 #include <algorithm>
+#include <numeric>
 #include <array>
 #include <cerrno>
 #include <cstring>
@@ -94,25 +97,41 @@ namespace viewer {
     m_grid.reveal(page);
   }
 
-  std::unique_ptr<Node> PagesView::build(float width, float height, float below) {
+  std::unique_ptr<Node> PagesView::build(Renderer& renderer, float width, float height, float below) {
     const float s = m_host.window->uiScale();
     const float high = Tokens::sizeControlM * s;
     const float top = Tokens::spaceP8 * s;
     auto root = ui::column({.align = FlexAlign::Stretch, .width = width, .height = height});
-    auto row = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Tokens::spaceP8 * s, .paddingV = top, .width = width});
-    const auto add = [&](const char* glyph, const char* key, std::function<void(const Button*)> run) {
-      Button* made = nullptr;
-      auto button = ui::button({.out = &made, .text = i18n::tr(key), .glyph = std::string(glyph), .glyphSize = Tokens::sizeSymbolInline * s,
-                                .variant = ButtonVariant::Tonal, .radius = high / 2.0F, .height = high});
-      made->setOnClick([made, run = std::move(run)] { run(made); });
-      row->addChild(std::move(button));
-      return made;
-    };
-    add("hash", "viewer.pages.numbers", [this](const Button* b) { m_extras.open(PageExtras::What::Numbers, b); });
-    add("rubber-stamp", "viewer.pages.watermark", [this](const Button* b) { m_extras.open(PageExtras::What::Watermark, b); });
-    add("crop", "viewer.pages.crop", [this](const Button* b) { m_extras.open(PageExtras::What::Crop, b); });
-    add("file-plus", "viewer.pages.blank", [this](const Button*) { blank(); });
-    m_splitButton = add("arrows-split-2", "viewer.pages.split", [this](const Button* b) { m_split.open(b); });
+    std::unique_ptr<Flex> row;
+    // With glyph and name, then the names alone, then the glyphs alone.
+    for (int fit = 0; fit < 3; ++fit) {
+      row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .paddingV = top, .paddingH = top});
+      const auto add = [&](const char* glyph, const char* key, std::function<void(const Button*)> run) {
+        Button* made = nullptr;
+        auto button = ui::button({.out = &made, .text = fit < 2 ? std::optional(i18n::tr(key)) : std::nullopt,
+                                  .glyph = fit == 1 ? std::nullopt : std::optional(std::string(glyph)),
+                                  .glyphSize = (fit < 2 ? Tokens::sizeSymbolInline : Tokens::sizeSymbol) * s, .variant = ButtonVariant::Tonal,
+                                  .tooltip = fit < 2 ? std::nullopt : std::optional(i18n::tr(key)), .radius = high / 2.0F,
+                                  .width = fit < 2 ? std::nullopt : std::optional(high), .height = high});
+        made->setOnClick([made, run = std::move(run)] { run(made); });
+        row->addChild(std::move(button));
+        return made;
+      };
+      if (m_scans) {
+        add("wand", "viewer.scans.clean", [this](const Button*) { clean(); });
+      }
+      add("hash", "viewer.pages.numbers", [this](const Button* b) { m_extras.open(PageExtras::What::Numbers, b); });
+      add("rubber-stamp", "viewer.pages.watermark", [this](const Button* b) { m_extras.open(PageExtras::What::Watermark, b); });
+      add("crop", "viewer.pages.crop", [this](const Button* b) { m_extras.open(PageExtras::What::Crop, b); });
+      add("file-plus", "viewer.pages.blank", [this](const Button*) { blank(); });
+      m_splitButton = add("arrows-split-2", "viewer.pages.split", [this](const Button* b) { m_split.open(b); });
+      row->layout(renderer);
+      if (row->width() <= width) {
+        break;
+      }
+    }
+    row->setJustify(FlexJustify::Center);
+    row->setMinWidth(width);
     root->addChild(std::move(row));
     auto grid = m_grid.build(width, height - high - 2.0F * top, below);
     grid->setFlexGrow(1.0F);
@@ -134,6 +153,18 @@ namespace viewer {
     });
   }
 
+  void PagesView::clean() {
+    if (!m_host.cleaning().empty()) {
+      return;
+    }
+    std::vector<std::size_t> pages = m_grid.chosen();
+    if (pages.empty()) {
+      pages.resize(m_grid.count());
+      std::iota(pages.begin(), pages.end(), std::size_t{0});
+    }
+    m_host.clean(std::move(pages));
+  }
+
   void PagesView::forgetSidebar() {
     m_other.forget();
     m_addButton = m_sourceButton = nullptr;
@@ -144,6 +175,14 @@ namespace viewer {
   void PagesView::addTools(Flex& bar, bool wide) {
     const float s = m_host.window->uiScale();
     const std::size_t chosen = m_grid.chosenCount();
+    if (std::string cleaning = m_host.cleaning(); !cleaning.empty()) {
+      bar.addChild(ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP8 * s},
+                           ui::label({.text = std::move(cleaning), .fontSize = Style::fontSizeBody * s,
+                                      .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1})));
+      bar.addChild(ui::button({.text = i18n::tr("viewer.scans.stop"), .variant = ButtonVariant::Ghost, .radius = Tokens::sizeControlM * s / 2.0F,
+                               .height = Tokens::sizeControlM * s, .onClick = [this] { m_host.clean({}); }}));
+      return;
+    }
     auto count = ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP8 * s},
                          ui::label({.text = chosen == 0 ? countOf("viewer.pages.count-one", "viewer.pages.count", m_grid.count())
                                                         : i18n::tr("viewer.pages.chosen", "count", chosen),
@@ -407,7 +446,17 @@ namespace viewer {
     m_filesAt = gap;
     m_filesIn = 0;
     m_filesBefore = m_grid.count();
-    m_files.assign(paths.rbegin(), paths.rend()); // the next one is at the back
+    m_files.clear();
+    for (const std::filesystem::path& path : paths) {
+      std::error_code ec;
+      if (std::filesystem::is_directory(path, ec)) {
+        const auto pictures = NewScans::picturesIn(path);
+        m_files.insert(m_files.end(), pictures.begin(), pictures.end());
+      } else {
+        m_files.push_back(path);
+      }
+    }
+    std::ranges::reverse(m_files); // the next one is at the back
     putNext();
   }
 

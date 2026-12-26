@@ -2,7 +2,10 @@
 
 #include "app/app_loop.h"
 #include "app/app_window.h"
+#include "core/deferred_call.h"
 #include "core/log.h"
+#include "i18n/i18n.h"
+#include "new_file.h"
 
 #include <algorithm>
 #include <cstring>
@@ -49,7 +52,104 @@ namespace viewer {
               }
             },
         .others = [this] { return m_otherPdfs ? m_otherPdfs() : std::vector<OpenPdf>{}; },
-        .chooser = [this] { return m_chooser ? m_chooser() : nullptr; }, .chapters = [this] { return chapters(); }, .path = m_path});
+        .chooser = [this] { return m_chooser ? m_chooser() : nullptr; }, .chapters = [this] { return chapters(); },
+        .clean = [this](std::vector<std::size_t> pages) { pages.empty() ? stopCleaning() : cleanPages(std::move(pages)); },
+        .cleaning =
+            [this] {
+              return m_scans ? i18n::tr("viewer.scans.working", "done", std::min(m_scans->done() + 1, m_scans->total()), "all", m_scans->total()) : std::string{};
+            },
+        .path = m_path});
+    askScans();
+  }
+
+  // The button for them is there once the document has scans.
+  void ViewerWindow::askScans() {
+    if (!m_helper) {
+      return;
+    }
+    m_helper->request({.op = preview::op::ScanAny}, [this, generation = m_generation](const preview::HelperReply& reply) {
+      if (generation == m_generation && m_pagesView && reply.msg.op == preview::op::Saved && m_pagesView->setScans(reply.msg.a > 0)
+          && arranging()) {
+        rebuild(kPages);
+      }
+    });
+  }
+
+  void ViewerWindow::cleanScans() {
+    if (m_mode == Mode::Pdf) {
+      arrange();
+      if (arranging()) {
+        m_pagesView->clean();
+      }
+    }
+  }
+
+  void ViewerWindow::stopCleaning() {
+    if (m_scans) {
+      m_scans.reset();
+      m_helper->request({.op = preview::op::ScanGo, .a = 1}, [](const preview::HelperReply&) {}); // what waits is dropped
+      std::exchange(m_cleanNew, false);
+      refreshBars();
+    }
+  }
+
+  void ViewerWindow::cleanPages(std::vector<std::size_t> pages) {
+    if (m_scans || !m_helper || pages.empty()) {
+      return;
+    }
+    m_scans = std::make_unique<ScanPages>(ScanPages::Host{
+        .loop = &m_loop, .helper = [this] { return m_helper.get(); },
+        .copy = [this](std::function<void(std::shared_ptr<preview::SharedFd>)> ready) { openCopy(std::move(ready)); },
+        .text = m_text.settings.selectInViewer ? m_text.client : nullptr,
+        .change =
+            [this](preview::HelperMsg msg, std::function<void()> done, std::function<void()> refused) {
+              change({.msg = msg}, [done = std::move(done)](std::uint32_t) { done(); }, [refused = std::move(refused)](std::uint32_t) { refused(); });
+            },
+        .moved = [this] { refreshBars(); }, .ended = [this](const ScanPages::Result& result) { cleaned(result); }});
+    m_scans->start(pages);
+    refreshBars();
+  }
+
+  void ViewerWindow::cleaned(const ScanPages::Result& result) {
+    // It is what called this.
+    DeferredCall::callLater([old = std::shared_ptr<ScanPages>(std::move(m_scans))] {});
+    refreshBars();
+    const bool fresh = std::exchange(m_cleanNew, false);
+    const auto say = [this, result, fresh] {
+      if (!m_toast) {
+        return;
+      }
+      if (fresh) {
+        m_toast(i18n::tr("viewer.scans.made", "name", m_path.filename().string(), "folder", m_path.parent_path().filename().string()),
+                i18n::tr("viewer.scans.show"), [path = m_path] { showInFiles(path); });
+        return;
+      }
+      if (result.changed + result.words == 0) {
+        m_toast(i18n::tr(result.scans == 0 ? "viewer.scans.none" : "viewer.scans.clean-already"), {}, {});
+        return;
+      }
+      std::string text = result.changed == 1 ? i18n::tr("viewer.scans.done-one")
+          : result.changed > 0               ? i18n::tr("viewer.scans.done", "count", result.changed)
+                                             : i18n::tr("viewer.scans.read");
+      if (result.changed > 0 && result.words > 0) {
+        text = i18n::tr("viewer.scans.and-read", "done", text);
+      }
+      m_toast(std::move(text), i18n::tr("viewer.commands.undo"), [this, alive = std::weak_ptr<bool>(m_alive)] {
+        if (!alive.expired()) {
+          undo();
+        }
+      });
+    };
+    // A new file is saved as it became, so nothing is left to do.
+    if (fresh && result.changed + result.words > 0) {
+      DeferredCall::callLater([this, say, alive = std::weak_ptr<bool>(m_alive)] {
+        if (!alive.expired()) {
+          saveThen(say);
+        }
+      });
+      return;
+    }
+    say();
   }
 
   // The outline's first level that has more than one entry: a book often stands under its own title.

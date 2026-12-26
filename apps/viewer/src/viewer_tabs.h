@@ -27,6 +27,7 @@ namespace viewer {
 
   class Comparison;
   class KeepReading;
+  class NewScans;
 
   class ViewerWindow;
 
@@ -59,6 +60,9 @@ namespace viewer {
     // Shows where the active document and another differ: the one beside it, or one that is chosen.
     void compareWith();
     [[nodiscard]] bool comparing() const { return m_comparison != nullptr; }
+    // A PDF with a page for each, cleaned if they are scans, in a new tab. `folder`: all there is in one.
+    void newFromScans(const std::vector<std::filesystem::path>& pictures, bool folder);
+    void say(std::string text) { showToast(std::move(text), {}, {}); }
     void nextChange() { stepChange(1); }
     void previousChange() { stepChange(-1); }
     void endCompare();
@@ -129,6 +133,7 @@ namespace viewer {
     std::vector<std::unique_ptr<ViewerWindow>> m_closed; // the scene still holds their nodes, which call into them
     std::unique_ptr<Comparison> m_comparison; // of two of them, and it goes before they do
     std::optional<std::pair<std::uint64_t, std::uint64_t>> m_toCompare; // the older and the newer, until both show pages
+    std::unique_ptr<NewScans> m_newScans; // while the file is put together
     std::uint64_t m_nextId = 1;
     SplitView m_split;
     WindowToast m_toast; // over the documents, in the slot

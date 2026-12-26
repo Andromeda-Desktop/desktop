@@ -15,6 +15,7 @@
 #include "page_text.h"
 #include "page_edit.h"
 #include "pages_view.h"
+#include "scan_pages.h"
 #include "seal_view.h"
 #include "seals.h"
 #include "render/animation/animation_manager.h"
@@ -137,6 +138,10 @@ namespace viewer {
     void sign() { setWord(Word::Sign); }
     void hide() { setWord(Word::Hide); }
     void arrange() { setWord(Word::Pages); }
+    void cleanScans(); // in Pages: the chosen ones, or all
+    // Its pages are scans, just put together: they are cleaned once it shows, and the file saved.
+    void cleanWhenOpen() { m_cleanNew = true; }
+    void makePdf(); // of the photo
     void addPages(); // from other files, which the system's dialog asks for
     void splitPages(); // into several files
     void hideForGood();
@@ -190,6 +195,7 @@ namespace viewer {
     // Opens an older version of this document beside it and shows where they differ.
     void setCompareWith(std::function<void(const std::filesystem::path& older)> compare) { m_compareWith = std::move(compare); }
     // The document's pages are there.
+    void setMakePdf(std::function<void(const DocumentGroup&)> make) { m_makePdf = std::move(make); }
     void setOpened(std::function<void()> opened) { m_opened = std::move(opened); }
     // This document is one side of a comparison, or no longer (viewer_window_compare.cpp). comparisonChanged() draws it.
     void setComparison(Comparison* comparison, std::size_t side);
@@ -441,6 +447,10 @@ namespace viewer {
     [[nodiscard]] PageSize fileSize(std::size_t page) const; // before the turn it is read with
     [[nodiscard]] std::vector<PageSplit::Chapter> chapters() const;
     std::unique_ptr<PagesView> m_pagesView;
+    std::unique_ptr<ScanPages> m_scans; // while they are cleaned
+    bool m_cleanNew = false;
+    Button* m_makePdfButton = nullptr;
+    std::function<void(const DocumentGroup&)> m_makePdf;
     // Hide (viewer_window_hide.cpp).
     [[nodiscard]] bool hiding() const { return m_mode == Mode::Pdf && m_tool == Tool::Hide && m_hideView; }
     void enterHide();
@@ -544,6 +554,10 @@ namespace viewer {
     void forgetSidebar();
     // `then` runs once the file on disk holds every edit.
     void saveThen(std::function<void()> then);
+    void askScans();
+    void cleanPages(std::vector<std::size_t> pages);
+    void stopCleaning();
+    void cleaned(const ScanPages::Result& result);
     // `ready` gets the document with every edit and without a lock, open for reading, or null when that failed.
     void openCopy(std::function<void(std::shared_ptr<preview::SharedFd> copy)> ready);
     void tellPrintFailed(const char* reason);

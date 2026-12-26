@@ -352,6 +352,8 @@ namespace viewer {
     m_seals.clear();
     m_sealsAsked = m_sealsStale = false;
     m_saveCopy.reset();
+    m_scans.reset();
+    m_cleanNew = false;
     m_pagesView.reset();
     m_hideView.reset();
     m_hideDrag.reset();
@@ -526,6 +528,9 @@ namespace viewer {
     rebuild();
     if (m_opened) {
       m_opened();
+    }
+    if (m_cleanNew) {
+      cleanScans();
     }
   }
 
@@ -2663,6 +2668,7 @@ namespace viewer {
   }
 
   void ViewerWindow::forgetCaption() {
+    m_makePdfButton = nullptr;
     if (m_mode == Mode::Image) {
       m_zoomLabel = m_zoomOut = m_zoomIn = nullptr;
     }
@@ -2735,7 +2741,7 @@ namespace viewer {
       root->addChild(buildPhoto(renderer));
       break;
     case Mode::Pdf:
-      root->addChild(arranging() ? m_pagesView->build(width, height, barSpace()) : buildPages(renderer));
+      root->addChild(arranging() ? m_pagesView->build(renderer, width, height, barSpace()) : buildPages(renderer));
       break;
     }
     m_onScreen = true;
@@ -2991,6 +2997,29 @@ namespace viewer {
     }
   } // namespace
 
+  // Of the picture that shows, or of all it was opened with or lies beside.
+  void ViewerWindow::makePdf() {
+    if (m_mode != Mode::Image || !m_makePdf) {
+      return;
+    }
+    if (m_folder.size() < 2 || m_makePdfButton == nullptr) {
+      m_makePdf(m_folder.size() < 2 ? DocumentGroup{m_path} : m_folder);
+      return;
+    }
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::mapToScene(m_makePdfButton, 0.0F, m_makePdfButton->height(), x, y);
+    m_window.openContextMenu({{.id = 1, .label = i18n::tr("viewer.scans.make-one")},
+                              {.id = 2, .label = i18n::tr("viewer.scans.make-all", "count", m_folder.size())}},
+                             x, y,
+                             [this, alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
+                               if (!alive.expired()) {
+                                 m_makePdf(id == 1 ? DocumentGroup{m_path} : m_folder);
+                               }
+                             },
+                             AppWindow::ContextMenuOrigin::Button);
+  }
+
   std::unique_ptr<Node> ViewerWindow::buildCaption() {
     forgetCaption();
     const float s = m_window.uiScale();
@@ -3014,6 +3043,10 @@ namespace viewer {
     }
     if (m_mode == Mode::Image) {
       bar->addChild(buildZoom(true));
+      bar->addChild(ui::button({.out = &m_makePdfButton, .glyph = std::string("file-type-pdf"), .glyphSize = Tokens::sizeSymbol * s,
+                                .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.scans.make"),
+                                .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = Tokens::sizeControlM * s,
+                                .height = Tokens::sizeControlM * s, .onClick = [this] { makePdf(); }}));
       addShare();
       return bar;
     }

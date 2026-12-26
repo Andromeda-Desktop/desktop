@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class AppLoop;
@@ -59,6 +60,8 @@ namespace viewer {
       std::function<std::vector<OpenPdf>()> others;
       std::function<desk::FileChooser*()> chooser;
       std::function<std::vector<PageSplit::Chapter>()> chapters;
+      std::function<void(std::vector<std::size_t> pages)> clean; // makes clean pages of scans; empty: stops that
+      std::function<std::string()> cleaning;                     // how far that is, or nothing
       std::filesystem::path path;
     };
     explicit PagesView(Host host);
@@ -67,7 +70,7 @@ namespace viewer {
     PagesView& operator=(const PagesView&) = delete;
 
     void start(std::size_t count, std::size_t page); // `page`: in view until now
-    [[nodiscard]] std::unique_ptr<Node> build(float width, float height, float below);
+    [[nodiscard]] std::unique_ptr<Node> build(Renderer& renderer, float width, float height, float below);
     [[nodiscard]] std::unique_ptr<Node> buildSidebar(float width);
     void forget();
     void forgetSidebar();
@@ -88,6 +91,9 @@ namespace viewer {
     void ownFile();
     void pickSource();
     void split(); // opens the popover for that
+    void clean(); // the chosen pages, or all of them
+    // Scans are among the pages. True when that is news.
+    bool setScans(bool some) { return std::exchange(m_scans, some) != some; }
     // Files from another app over the pages, or dropped there: the whole of each goes in. False: not over them.
     bool aimFiles(float sceneX, float sceneY);
     bool dropFiles(const std::vector<std::filesystem::path>& paths, float sceneX, float sceneY);
@@ -139,6 +145,7 @@ namespace viewer {
     std::size_t m_filesAt = 0;
     std::size_t m_filesIn = 0;     // pages of them that are in
     std::size_t m_filesBefore = 0; // pages of the document without them
+    bool m_scans = false;
     Button* m_splitButton = nullptr;
     Timer m_splitTimer;
     Button* m_sourceButton = nullptr;

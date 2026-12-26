@@ -24,6 +24,8 @@
     "compare": "Compare With…",
     "split-pages": "Split into Files…",
     "add-pages": "Add Pages…",
+    "clean-scans": "Clean up scans",
+    "from-scans": "PDF from a folder of scans…",
     "clear-form": "Empty the Form",
     "toggle-sidebar": "Show Sidebar",
     "close-tab": "Close Tab",
@@ -81,7 +83,7 @@
   },
   "empty": {
     "title": "Open a document or image",
-    "caption": "or drop a file here"
+    "caption": "or drop a file or a folder of scans here"
   },
   "photo": {
     "position": "{current} of {total}",
@@ -436,6 +438,28 @@
     "split-saving": "Saving {count} files",
     "split-done": "{count} files are in {name}",
     "split-failed": "The files could not be saved"
+  },
+  "scans": {
+    "clean": "Clean up scans",
+    "working": "Cleaning page {done} of {all}",
+    "stop": "Stop",
+    "done-one": "1 page is straight and clean",
+    "done": "{count} pages are straight and clean",
+    "read": "The words of these pages can be searched now",
+    "and-read": "{done}, and the words can be searched",
+    "none": "There are no scans among these pages",
+    "clean-already": "These scans are straight and clean already",
+    "make": "Make a PDF",
+    "make-one": "PDF of this picture",
+    "make-all": "PDF of all {count} pictures",
+    "making": "Putting {count} pictures in a PDF",
+    "made": "{name} is in {folder}",
+    "show": "Show in Files",
+    "failed": "The PDF could not be made",
+    "left-one": "1 picture could not be read",
+    "left": "{count} pictures could not be read",
+    "no-pictures": "There are no pictures in {name}",
+    "choose": "Choose a folder of scans"
   },
   "hide": {
     "found": "Found in this file",

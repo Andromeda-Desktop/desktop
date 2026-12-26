@@ -4,7 +4,7 @@
 use crate::decode::{Pdf, sealed};
 use andromeda_pdf::marks::Picture;
 use crate::edit::{Reader, len, read_body, read_other};
-use crate::proto::{ERR_BAD_REQUEST, ERR_DECODE, ERR_RANGE, Msg, OP_SAVED, OP_STAMPS_REPLY};
+use crate::proto::{ERR_BAD_REQUEST, ERR_DECODE, ERR_RANGE, Msg, OP_EDIT_REPLY, OP_SAVED, OP_STAMPS_REPLY};
 use andromeda_pdf::doc::Doc;
 use andromeda_pdf::pages;
 use andromeda_pdf::photo::{self, Photo};
@@ -110,25 +110,28 @@ impl Pdf {
 
     /// # Errors
     /// `ERR_DECODE` for something that is neither a document nor a picture, `ERR_RANGE` past the end.
-    pub fn pages_in(&mut self, at: u32, width: u32, height: u32, fd: Option<OwnedFd>) -> Reply {
+    pub fn pages_in(&mut self, at: u32, (width, height): (u32, u32), how: u32, fd: Option<OwnedFd>) -> Reply {
         let bytes = read_other(fd)?;
-        if width > 0 && height > 0 {
+        let page = if how & 1 != 0 { photo::scan } else { photo::page };
+        let (taken, count) = if width > 0 && height > 0 {
             if u64::from(width) * u64::from(height) * 4 != bytes.len() as u64 {
                 return Err(ERR_BAD_REQUEST);
             }
             let pixels = bytes.as_chunks::<4>().0;
             let photo = Picture { width, height, rgb: pixels.iter().flat_map(|p| [p[0], p[1], p[2]]).collect(), alpha: pixels.iter().map(|p| p[3]).collect() };
-            let taken = photo::page(self.engine()?, at as usize, &Photo::Plain(&photo));
-            return self.paged(taken, 1);
+            (page(self.engine()?, at as usize, &Photo::Plain(&photo)), 1)
+        } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+            (page(self.engine()?, at as usize, &Photo::Jpeg(&bytes)), 1)
+        } else {
+            let from = Doc::open(bytes, b"").map_err(|_| ERR_DECODE)?;
+            let all: Vec<usize> = (0..from.pages().len()).collect();
+            (pages::insert(self.engine()?, &from, &all, at as usize), u32::try_from(all.len()).unwrap_or(0))
+        };
+        if taken && how & 2 != 0 {
+            let depth = u32::try_from(self.engine()?.edits()).unwrap_or(u32::MAX);
+            return Ok((Msg::new(OP_EDIT_REPLY, 0, count, depth, 0), None));
         }
-        if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
-            let taken = photo::page(self.engine()?, at as usize, &Photo::Jpeg(&bytes));
-            return self.paged(taken, 1);
-        }
-        let from = Doc::open(bytes, b"").map_err(|_| ERR_DECODE)?;
-        let all: Vec<usize> = (0..from.pages().len()).collect();
-        let taken = pages::insert(self.engine()?, &from, &all, at as usize);
-        self.paged(taken, u32::try_from(all.len()).unwrap_or(0))
+        self.paged(taken, count)
     }
 
     /// # Errors

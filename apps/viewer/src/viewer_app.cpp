@@ -1,4 +1,5 @@
 #include "viewer_app.h"
+#include "new_scans.h"
 
 #include "protocols/uri.h"
 #include "core/input/key_modifiers.h"
@@ -106,6 +107,10 @@ namespace viewer {
     add("hide.go", i18n::tr("viewer.hide.go"), "Tools", 0, 0, &ViewerWindow::hideForGood);
     add("tool.edit", i18n::tr("viewer.words.edit"), "Tools", XKB_KEY_6, KeyMod::Alt, &ViewerWindow::edit);
     add("pages.add", i18n::tr("viewer.commands.add-pages"), "Tools", 0, 0, &ViewerWindow::addPages);
+    add("pages.clean", i18n::tr("viewer.commands.clean-scans"), "Tools", 0, 0, &ViewerWindow::cleanScans);
+    add("file.make-pdf", i18n::tr("viewer.scans.make"), "File", 0, 0, &ViewerWindow::makePdf);
+    commands().add({.id = "file.from-scans", .label = i18n::tr("viewer.commands.from-scans"), .group = "File",
+                    .enabled = [this] { return activeTabs() != nullptr; }, .run = [this] { chooseScans(); }});
     add("pages.split", i18n::tr("viewer.commands.split-pages"), "Tools", 0, 0, &ViewerWindow::splitPages);
     add("sign.seal", i18n::tr("viewer.seal.title"), "Tools", 0, 0, &ViewerWindow::sealDocument);
     add("form.clear", i18n::tr("viewer.commands.clear-form"), "Tools", 0, 0, &ViewerWindow::clearForm);
@@ -246,6 +251,20 @@ namespace viewer {
     });
   }
 
+  void ViewerApp::chooseScans() {
+    AppWindow* window = activeWindow();
+    if (window == nullptr || chooser() == nullptr) {
+      return;
+    }
+    window->exportHandle([this, window](const std::string& parent) {
+      m_chooser->chooseFolder(parent, i18n::tr("viewer.scans.choose"), [this, window](std::optional<std::filesystem::path> path) {
+        if (path && m_windows.contains(window)) {
+          openPaths(window, {*path}, {});
+        }
+      });
+    });
+  }
+
   AppWindow& ViewerApp::createWindow() {
     AppWindow& window = addWindow({.appId = info().id, .title = info().name, .width = 1100, .height = 760,
                                        // The caption's page field, zoom and tools fit beside a shown sidebar from this
@@ -286,9 +305,30 @@ namespace viewer {
     if (activation.empty() && target != nullptr && target->wlSurface() != nullptr) {
       activation = loop().wayland().requestActivationToken(target->wlSurface(), info().id);
     }
+    // A folder of scans becomes one PDF.
+    std::vector<std::filesystem::path> files;
+    AppWindow* scans = nullptr;
+    for (const auto& path : paths) {
+      std::error_code ec;
+      if (!std::filesystem::is_directory(path, ec)) {
+        files.push_back(path);
+        continue;
+      }
+      const bool fresh = target == nullptr;
+      if (fresh) {
+        target = &createWindow();
+        target->open();
+      }
+      if (const auto pictures = NewScans::picturesIn(path); pictures.empty()) {
+        m_windows.at(target)->say(i18n::tr("viewer.scans.no-pictures", "name", path.filename().string()));
+      } else {
+        m_windows.at(target)->newFromScans(pictures, true);
+      }
+      scans = target;
+    }
     AppWindow* first = nullptr;
     std::uint64_t firstTab = 0;
-    const auto groups = groupPaths(paths, [](const auto& file) { return DirectoryScanner::isImagePath(file); });
+    const auto groups = groupPaths(files, [](const auto& file) { return DirectoryScanner::isImagePath(file); });
     for (const auto& group : groups) {
       const auto& path = group.front();
       const auto file = FileId::read(path);
@@ -330,8 +370,10 @@ namespace viewer {
     if (first) {
       m_windows.at(first)->select(firstTab);
       first->activate(activation);
+    } else if (scans) {
+      scans->activate(activation);
     }
-    return first != nullptr;
+    return first != nullptr || scans != nullptr;
   }
 
   void ViewerApp::action(const std::string& name, const std::vector<std::string>& parameter, const std::string& token) {

@@ -170,6 +170,8 @@ pub struct Pdf {
     /// For `OP_PAGES_OUT`.
     pub(crate) picked: Vec<usize>,
     pub(crate) seals: Vec<andromeda_pdf::seal::Seal>,
+    /// The scans that are being made and those that wait.
+    pub(crate) scans: crate::scans::Scans,
     /// For `OP_SEAL_OUT`.
     pub(crate) look: Option<crate::seal::Look>,
     /// The page that Edit works on.
@@ -577,7 +579,7 @@ impl Pdf {
             };
             (code, safe)
         })?;
-        Ok(Self { doc, file: kept, password: bytes.to_vec(), engine: None, known: Vec::new(), picked: Vec::new(), seals: Vec::new(), look: None, open: None, paper: Paper::White, photos: HashMap::new(), letters: RefCell::default(), old: RefCell::default() })
+        Ok(Self { doc, file: kept, password: bytes.to_vec(), engine: None, known: Vec::new(), picked: Vec::new(), seals: Vec::new(), scans: crate::scans::Scans::default(), look: None, open: None, paper: Paper::White, photos: HashMap::new(), letters: RefCell::default(), old: RefCell::default() })
     }
 
     #[must_use]

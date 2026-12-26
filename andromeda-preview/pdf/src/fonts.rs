@@ -632,7 +632,7 @@ impl Program {
         use freetype::face::LoadFlag;
         use freetype::outline::Curve;
         self.face.load_glyph(glyph, LoadFlag::NO_SCALE | LoadFlag::NO_HINTING | LoadFlag::NO_BITMAP).ok()?;
-        let outline = self.face.glyph().outline().filter(|o| !o.points().is_empty())?;
+        let outline = self.face.glyph().outline().filter(|_| self.inked())?;
         let em = f64::from(self.face.em_size()).max(1.0);
         #[allow(clippy::cast_precision_loss)]
         let at = |v: &freetype::Vector| (v.x as f64 / em, v.y as f64 / em);
@@ -663,12 +663,17 @@ impl Program {
         Some(Self { face: library.new_memory_face(Rc::new(data), 0).ok()? })
     }
 
+    /// The glyph last loaded has points. An outline without any has no list of them that Rust may look at.
+    fn inked(&self) -> bool {
+        self.face.glyph().raw().outline.n_points > 0
+    }
+
     /// Glyph `glyph` draws something; a space need not.
     fn drawn(&self, glyph: u32, text: &str) -> bool {
         use freetype::face::LoadFlag;
         glyph != 0
             && self.face.load_glyph(glyph, LoadFlag::NO_SCALE | LoadFlag::NO_HINTING | LoadFlag::NO_BITMAP).is_ok()
-            && (text.trim().is_empty() || self.face.glyph().outline().is_some_and(|o| !o.points().is_empty()))
+            && (text.trim().is_empty() || self.inked())
     }
 
     fn map(&self, platform: u16, encoding: u16) -> bool {

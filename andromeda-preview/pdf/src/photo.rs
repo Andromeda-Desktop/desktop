@@ -40,12 +40,38 @@ fn image(width: u32, height: u32, space: &str) -> Dict {
 /// Puts a page with this picture on it before page `at`. The page has the size of the one beside it, turned the way the
 /// picture is; the picture is as large as fits. False when it is no picture or `at` is past the end.
 pub fn page(doc: &mut Doc, at: usize, photo: &Photo<'_>) -> bool {
+    placed(doc, at, photo, false)
+}
+
+/// The same for a scan: its page is as large as the scanner says, or fits on A4.
+pub fn scan(doc: &mut Doc, at: usize, photo: &Photo<'_>) -> bool {
+    placed(doc, at, photo, true)
+}
+
+/// The size of a scan in points, when its file tells one that a scanner would: 100 to 1200 dots to an inch.
+fn scanned(data: &[u8], (width, height): (f64, f64)) -> Option<(f64, f64)> {
+    let at = data.windows(5).take(256).position(|w| w == b"JFIF\0")?;
+    let [unit, x0, x1, y0, y1] = *data.get(at + 7..at + 12)?.first_chunk::<5>()?;
+    let inch = match unit {
+        1 => 1.0,
+        2 => 2.54,
+        _ => return None,
+    };
+    let dots = [[x0, x1], [y0, y1]].map(|b| f64::from(u16::from_be_bytes(b)) * inch);
+    let size = (width / dots[0] * 72.0, height / dots[1] * 72.0);
+    let page = |v: f64| (100.0..3000.0).contains(&v);
+    (dots.iter().all(|d| (100.0..=1200.0).contains(d)) && page(size.0) && page(size.1)).then_some(size)
+}
+
+fn placed(doc: &mut Doc, at: usize, photo: &Photo<'_>, own: bool) -> bool {
     const LEAST_QUALITY: u8 = 92;
+    const A4: (f64, f64) = (595.276, 841.89);
     let pages = doc.pages();
     if at > pages.len() {
         return false;
     }
-    let Some(near) = pages.get(at.saturating_sub(1)) else { return false };
+    let near = pages.get(at.saturating_sub(1)).filter(|_| !own).map_or(A4, crate::doc::Page::size);
+    let mut size = None;
     let (width, height, up, object) = match photo {
         Photo::Jpeg(data) => {
             let mut decoder = jpeg_decoder::Decoder::new(*data);
@@ -60,6 +86,9 @@ pub fn page(doc: &mut Doc, at: usize, photo: &Photo<'_>) -> bool {
                 jpeg_decoder::PixelFormat::L16 => return false,
             };
             let up = decoder.exif_data().map_or(1, orientation);
+            if own && up == 1 {
+                size = scanned(data, (f64::from(info.width), f64::from(info.height)));
+            }
             let mut dict = image(u32::from(info.width), u32::from(info.height), space).with("Filter", "DCTDecode");
             if space == "DeviceCMYK" && data.windows(5).take(4096).any(|w| w == b"Adobe") {
                 // Adobe's apps write ink upside down and leave this name to say so.
@@ -90,10 +119,14 @@ pub fn page(doc: &mut Doc, at: usize, photo: &Photo<'_>) -> bool {
     };
     let (shown_w, shown_h) = if up >= 5 { (height, width) } else { (width, height) };
     let (short, long) = {
-        let (w, h) = near.size();
+        let (w, h) = near;
         (w.min(h), w.max(h))
     };
-    let (w, h) = if shown_w > shown_h { (long, short) } else { (short, long) };
+    let (mut w, mut h) = if shown_w > shown_h { (long, short) } else { (short, long) };
+    if own {
+        let scale = (w / shown_w).min(h / shown_h);
+        (w, h) = size.unwrap_or((shown_w * scale, shown_h * scale));
+    }
     let scale = (w / shown_w).min(h / shown_h);
     let (iw, ih) = (shown_w * scale, shown_h * scale);
     let (x, y) = ((w - iw) / 2.0, (h - ih) / 2.0);

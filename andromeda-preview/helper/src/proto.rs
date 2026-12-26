@@ -88,7 +88,8 @@ pub const OP_PAGES_PICK: u32 = 40;
 /// fd = a file open for writing: a document of the picked pages goes there, not locked. Reply `OP_SAVED`.
 pub const OP_PAGES_OUT: u32 = 41;
 /// a = the index its first page gets; fd = another document, not locked, whose pages go in, or a JPEG photo that gets a
-/// page. b, c > 0: the fd holds the b x c pixels of a picture, RGBA with straight alpha. Reply `OP_EDIT_REPLY` with b = how
+/// page; d = 1: a scan, whose page has a size of its own; d = 3: and more
+/// follow, so the pages are not drawn yet. b, c > 0: the fd holds the b x c pixels of a picture, RGBA with straight alpha. Reply `OP_EDIT_REPLY` with b = how
 /// many pages.
 pub const OP_PAGES_IN: u32 = 42;
 /// fd = 4 f32, the part of the page to keep as fractions of its sides, then the pages; a = 1: all of the page again.
@@ -99,6 +100,19 @@ pub const OP_PAGES_CROP: u32 = 43;
 pub const OP_PAGES_NUMBER: u32 = 44;
 /// The same for a watermark.
 pub const OP_PAGES_WATERMARK: u32 = 45;
+/// What page a becomes when it is a scan: its sheet cut out, straight, upright and evenly lit. Nothing changes yet, and
+/// another helper of the same document can do it. Reply `OP_SCAN_MADE`.
+pub const OP_SCAN_MAKE: u32 = 67;
+/// The pixels of the page last made, for reading its words. Reply `OP_SCAN_PIXELS_REPLY`.
+pub const OP_SCAN_PIXELS: u32 = 68;
+/// a = page; fd = what `OP_SCAN_MADE` came with, then u32 words and for each 8 f32, its corners in pixels clockwise from
+/// the top left, u32 bytes and UTF-8. The page waits for `OP_SCAN_GO`. Reply `OP_SAVED`.
+pub const OP_SCAN_KEEP: u32 = 69;
+/// The pages that wait become what was made of them, in one step; a = 1: they do not, and wait no longer. Reply
+/// `OP_EDIT_REPLY`.
+pub const OP_SCAN_GO: u32 = 70;
+/// How many of the first pages are scans that `OP_SCAN_MAKE` would take. Reply `OP_SAVED` with a = that.
+pub const OP_SCAN_ANY: u32 = 71;
 /// The page numbers and the watermark the document has. Reply `OP_STAMPS_REPLY`.
 pub const OP_STAMPS: u32 = 46;
 /// A helper of the kind "copy" takes these. fd = the document, not locked. Reply `OP_COPY_INFO`.
@@ -261,6 +275,12 @@ pub const OP_COMPARED: u32 = 0xa2;
 /// a = the pair, b = places; fd (b > 0) = per place 4 f32 on the older and 4 f32 on the newer page, zeros where it is on
 /// one side only.
 pub const OP_COMPARE_LOOKED: u32 = 0xa3;
+/// a = page, b = what was done (`scans.rs`: 1 cut out, 2 straightened, 4 turned, 8 lit, 16 no scan), c and d = its size in
+/// pixels; fd, unless it is no scan = 6 f32 (width, height, left and top in points, two of 0), u32 pixels across and down,
+/// u32 kind of its picture (0: the one it has stays), u32 bytes and the picture.
+pub const OP_SCAN_MADE: u32 = 0xa4;
+/// a, b = width and height, c = bytes in a row, d = bytes of a pixel (1 gray, 3 red, green and blue); fd = the pixels.
+pub const OP_SCAN_PIXELS_REPLY: u32 = 0xa5;
 pub const MAX_SIZES: u32 = 4096;
 /// a = ERR_*.
 pub const OP_ERROR: u32 = 0xff;

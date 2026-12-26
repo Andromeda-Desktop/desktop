@@ -14,6 +14,7 @@ mod page_edit;
 mod pages;
 pub mod paper;
 pub mod proto;
+pub mod scans;
 mod seal;
 pub mod select;
 pub mod turn;
@@ -171,10 +172,15 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
             (Source::Pdf(pdf), proto::OP_PAGES_BLANK) => pdf.blank_page(req.a),
             (Source::Pdf(pdf), proto::OP_PAGES_PICK) => pdf.pick_pages(req_fd).map(|m| (m, None)),
             (Source::Pdf(pdf), proto::OP_PAGES_OUT) => pdf.pages_out(req_fd).map(|m| (m, None)),
-            (Source::Pdf(pdf), proto::OP_PAGES_IN) => pdf.pages_in(req.a, req.b, req.c, req_fd),
+            (Source::Pdf(pdf), proto::OP_PAGES_IN) => pdf.pages_in(req.a, (req.b, req.c), req.d, req_fd),
             (Source::Pdf(pdf), proto::OP_PAGES_CROP) => pdf.crop_pages(req.a == 1, req_fd),
             (Source::Pdf(pdf), proto::OP_PAGES_NUMBER) => pdf.number_pages(req.a == 1, req_fd),
             (Source::Pdf(pdf), proto::OP_PAGES_WATERMARK) => pdf.watermark_pages(req.a == 1, req_fd),
+            (Source::Pdf(pdf), proto::OP_SCAN_MAKE) => pdf.scan_make(req.a),
+            (Source::Pdf(pdf), proto::OP_SCAN_ANY) => pdf.scan_any().map(|m| (m, None)),
+            (Source::Pdf(pdf), proto::OP_SCAN_PIXELS) => pdf.scan_pixels().map(|(m, fd)| (m, Some(fd))),
+            (Source::Pdf(pdf), proto::OP_SCAN_KEEP) => pdf.scan_keep(req.a, req_fd).map(|m| (m, None)),
+            (Source::Pdf(pdf), proto::OP_SCAN_GO) => pdf.scan_go(req.a == 1),
             (Source::Pdf(pdf), proto::OP_STAMPS) => pdf.stamps(),
             (Source::Pdf(pdf), proto::OP_SEALS) => pdf.seals(req_fd),
             (Source::Pdf(pdf), proto::OP_SEAL_LOOK) => pdf.seal_look(req_fd).map(|m| (m, None)),

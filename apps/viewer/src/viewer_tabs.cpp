@@ -1,6 +1,7 @@
 #include "viewer_tabs.h"
 #include "comparison.h"
 #include "keep_reading.h"
+#include "new_scans.h"
 
 #include "protocols/uri.h"
 #include "app/app_loop.h"
@@ -243,6 +244,7 @@ namespace viewer {
         compare(tabFor(older), id);
       }
     });
+    tab->setMakePdf([this](const DocumentGroup& pictures) { newFromScans(pictures, false); });
     tab->setOpened([this, id] {
       if (m_comparison && (&m_comparison->side(0) == m_docs.at(id).get() || &m_comparison->side(1) == m_docs.at(id).get())) {
         m_comparison->again();
@@ -503,6 +505,29 @@ namespace viewer {
     const auto file = FileId::read(path);
     const auto open = file ? reuse(path, *file, {path}) : std::nullopt;
     return open ? *open : add(path, file, {path});
+  }
+
+  void ViewerTabs::newFromScans(const std::vector<std::filesystem::path>& pictures, bool folder) {
+    if (m_newScans || pictures.empty()) {
+      return;
+    }
+    if (pictures.size() > 1) {
+      showToast(i18n::tr("viewer.scans.making", "count", pictures.size()), {}, {});
+    }
+    m_newScans = std::make_unique<NewScans>(m_loop, pictures, NewScans::place(pictures, folder), [this](const std::filesystem::path& path, std::size_t left) {
+      DeferredCall::callLater([old = std::shared_ptr<NewScans>(std::move(m_newScans))] {}); // it is what called this
+      if (path.empty()) {
+        showToast(i18n::tr("viewer.scans.failed"), {}, {});
+        return;
+      }
+      const std::uint64_t id = add(path, FileId::read(path), {path});
+      m_docs.at(id)->cleanWhenOpen();
+      select(id);
+      if (left > 0) {
+        showToast(i18n::tr(left == 1 ? "viewer.scans.left-one" : "viewer.scans.left", "count", left), {}, {});
+      }
+    });
+    m_newScans->start();
   }
 
   void ViewerTabs::compareByTime(std::uint64_t a, std::uint64_t b) {
@@ -915,8 +940,13 @@ namespace viewer {
     auto head = ui::row({.align = FlexAlign::Center});
     head->setPadding(0.0F, Tokens::spaceP8 * s);
     const ColorSpec footnote = colorSpecFromRole(ColorRole::Label2);
-    head->addChild(ui::label({.text = i18n::tr("viewer.tabs.documents"), .fontSize = Tokens::typeFootnote.size * s,
-                              .fontWeight = FontWeight::SemiBold, .color = footnote, .flexGrow = 1.0F}));
+    // Among glyphs alone there is no room for a name.
+    const bool named = width >= 100.0F * s;
+    head->setJustify(FlexJustify::Center);
+    if (named) {
+      head->addChild(ui::label({.text = i18n::tr("viewer.tabs.documents"), .fontSize = Tokens::typeFootnote.size * s,
+                                .fontWeight = FontWeight::SemiBold, .color = footnote, .maxLines = 1, .flexGrow = 1.0F}));
+    }
     head->addChild(ui::label({.text = std::to_string(tabs.size()), .fontSize = Tokens::typeFootnote.size * s,
                               .fontWeight = FontWeight::Medium, .color = footnote}));
     group->addChild(std::move(head));
