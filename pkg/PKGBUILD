@@ -466,6 +466,7 @@ package_andromeda-compositor-git() {
     "$pkgdir/usr/lib/systemd/user/session.slice.d/andromeda-ui-memory.conf"
   install -Dm644 desktop/session/memory/user-app.slice.conf \
     "$pkgdir/usr/lib/systemd/user/app.slice.d/andromeda-qos.conf"
+  install -Dm644 desktop/session/memory/user-scope.conf "$pkgdir/usr/lib/systemd/user/scope.d/andromeda-memory.conf"
   install -Dm644 desktop/session/memory/user-service.conf \
     "$pkgdir/usr/lib/systemd/system/user@.service.d/andromeda-ui-memory.conf"
   install -Dm644 desktop/session/memory/user-delegate.conf \

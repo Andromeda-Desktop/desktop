@@ -15,6 +15,8 @@ Before=andromeda-session.target graphical-session.target
 [Service]
 Type=notify
 Slice=session.slice
+# Apps run at 200: when memory runs out, the kernel ends one of them before the desktop (protocol/oom_score.h).
+OOMScoreAdjust=100
 # Finishes a setup import or undo that a power cut stopped, before anything reads the settings.
 ExecStartPre=-/usr/lib/andromeda/andromeda-setup recover
 ExecStart=@ANDROMEDA_EXECUTABLE@
