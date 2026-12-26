@@ -13,7 +13,14 @@ case "$1" in
     udevadm trigger --action=add --subsystem-match=pci --attr-match='class=0x03*' 2> /dev/null || true
     ;;
   triggered)
-    case " $2 " in *" /usr/share/andromeda/migrations "*) /usr/lib/andromeda/andromeda-update-helper --run-migrations ;; esac
+    # A failed script must not leave the package half configured, which stops apt for every other package. The next
+    # update runs it again and tells.
+    case " $2 " in
+      *" /usr/share/andromeda/migrations "*)
+        /usr/lib/andromeda/andromeda-update-helper --run-migrations ||
+          echo "andromeda-system: a migration failed; the next update tries it again" >&2
+        ;;
+    esac
     case " $2 " in *" /usr/bin "* | *" /usr/lib/andromeda "* | *" /usr/lib/xdg-desktop-portal-andromeda "*)
       /usr/lib/andromeda/andromeda-restart-replaced
       ;;
