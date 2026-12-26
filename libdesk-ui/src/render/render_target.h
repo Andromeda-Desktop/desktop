@@ -7,6 +7,7 @@
 #include "render/core/renderer.h"
 #include "render/core/wallpaper_types.h"
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -149,7 +150,18 @@ public:
     m_logicalHeight = h;
   }
 
+  // RenderContext records each frame here and, in its idle sweep, asks for the buffers of a target that drew none since
+  // `before`: the compositor keeps the last frame, and the next one makes new buffers and repaints everything.
+  void noteDrawn(RenderContext& context, std::chrono::steady_clock::time_point at);
+  void releaseIdleBuffers(std::chrono::steady_clock::time_point before);
+  // The surface the user works in keeps its buffers however long it is still.
+  void setKeepsBuffers(bool keeps);
+  void forgetIdleOwner() noexcept { m_idleOwner = nullptr; }
+
 private:
+  RenderContext* m_idleOwner = nullptr;
+  std::chrono::steady_clock::time_point m_lastDraw;
+  bool m_keepsBuffers = false;
   std::unique_ptr<RenderSurfaceTarget> m_surfaceTarget;
   ScaledRenderer m_renderer;
   float m_contentScale = 1.0F;

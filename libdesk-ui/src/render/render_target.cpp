@@ -144,7 +144,31 @@ void RenderTarget::resize(std::uint32_t bufferWidth, std::uint32_t bufferHeight)
 
 bool RenderTarget::isReady() const noexcept { return m_surfaceTarget != nullptr && m_surfaceTarget->isReady(); }
 
+void RenderTarget::noteDrawn(RenderContext& context, std::chrono::steady_clock::time_point at) {
+  m_lastDraw = at;
+  if (m_idleOwner == nullptr) {
+    m_idleOwner = &context;
+    context.trackIdleTarget(*this);
+  }
+}
+
+void RenderTarget::releaseIdleBuffers(std::chrono::steady_clock::time_point before) {
+  if (!m_keepsBuffers && m_lastDraw < before && isReady() && m_surfaceTarget->releaseBuffers()) {
+    forgetPixels();
+  }
+}
+
+void RenderTarget::setKeepsBuffers(bool keeps) {
+  if (std::exchange(m_keepsBuffers, keeps) && !keeps && m_idleOwner != nullptr) {
+    m_idleOwner->scheduleIdleSweep();
+  }
+}
+
 void RenderTarget::destroy() {
+  if (m_idleOwner != nullptr) {
+    m_idleOwner->untrackIdleTarget(*this);
+    m_idleOwner = nullptr;
+  }
   if (m_surfaceTarget != nullptr) {
     m_surfaceTarget->destroy();
     m_surfaceTarget.reset();

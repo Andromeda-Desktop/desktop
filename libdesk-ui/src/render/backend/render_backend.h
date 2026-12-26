@@ -140,6 +140,8 @@ public:
 
   virtual void resize(std::uint32_t bufferWidth, std::uint32_t bufferHeight) = 0;
   virtual void destroy() = 0;
+  // Frees a window's buffers and keeps the window: isReady() is false until the next resize(). False: nothing to free.
+  virtual bool releaseBuffers() { return false; }
 
   [[nodiscard]] virtual bool isReady() const noexcept = 0;
 };
