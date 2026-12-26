@@ -1448,6 +1448,7 @@ mod tests {
     fn zip_times_are_local_and_survive_another_time_zone() {
         // The zone is read from the environment, so the body runs in a child with one of its own: Nepal, UTC+5:45.
         const ZONE: &str = "<+0545>-5:45";
+        const SAVED: u64 = 1_700_000_001; // 2023-11-14 22:13:21 UTC, 03:58:21 the next day in Nepal
         if std::env::var("TZ").as_deref() != Ok(ZONE) {
             let status = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "archive::tests::zip_times_are_local_and_survive_another_time_zone"])
@@ -1457,7 +1458,6 @@ mod tests {
             assert!(status.success());
             return;
         }
-        const SAVED: u64 = 1_700_000_001; // 2023-11-14 22:13:21 UTC, 03:58:21 the next day in Nepal
         let root = tempfile::tempdir().unwrap();
         let mtime = |path: &Path| unix_seconds(fs::metadata(path).unwrap().modified().unwrap());
 
