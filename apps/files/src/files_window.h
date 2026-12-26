@@ -224,7 +224,8 @@ public:
 
   void copySelection(bool cut);
   void paste();
-  void pasteInternal();
+  // Into `folder`, the one shown when the user asked; `admin`: through the administrator view, while that still shows.
+  void pasteInternal(const std::filesystem::path& folder, bool admin);
   void trashSelection();
   void restoreSelection();
   void undo();

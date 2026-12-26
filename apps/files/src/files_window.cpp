@@ -5681,6 +5681,9 @@ void FilesWindow::paste() {
   if (!canAddHere()) {
     return;
   }
+  // The clipboard's owner may answer late, when the window shows another folder.
+  const AdminView* admin = adminHere();
+  const fs::path into = admin != nullptr ? admin->dir() : location();
   // Files another app copied come from the system clipboard; our own copy stays in m_app.clipboard().
   DragAndDrop* dnd = m_app.loop().wayland().dragAndDrop();
   if (dnd != nullptr && !dnd->ownsSelection() && !dnd->selectionTypes().empty()) {
@@ -5701,7 +5704,8 @@ void FilesWindow::paste() {
       }
     }
     dnd->readSelection({"x-special/gnome-copied-files", uri::kUriListMime},
-                       [this, alive = std::weak_ptr<bool>(m_alive)](const std::string& mime, std::string bytes) {
+                       [this, into, asAdmin = admin != nullptr,
+                        alive = std::weak_ptr<bool>(m_alive)](const std::string& mime, std::string bytes) {
                          if (alive.expired() || mime.empty()) {
                            return;
                          }
@@ -5729,32 +5733,34 @@ void FilesWindow::paste() {
                            return;
                          }
                          m_app.clipboard() = {.paths = std::move(paths), .cut = cut};
-                         pasteInternal();
+                         pasteInternal(into, asAdmin);
                        });
     return;
   }
-  pasteInternal();
+  pasteInternal(into, admin != nullptr);
 }
 
-void FilesWindow::pasteInternal() {
+void FilesWindow::pasteInternal(const fs::path& folder, bool admin) {
   auto clip = m_app.clipboard();
   if (clip.paths.empty()) {
     return;
   }
-  if (AdminView* admin = adminHere()) {
-    if (clip.cut) {
-      m_app.clipboard() = {};
-      refreshCommandBar();
+  if (admin) {
+    if (AdminView* view = adminHere()) {
+      if (clip.cut) {
+        m_app.clipboard() = {};
+        refreshCommandBar();
+      }
+      view->transfer(clip.paths, folder, clip.cut);
     }
-    admin->transfer(clip.paths, admin->dir(), clip.cut);
     return;
   }
   if (clip.cut) {
     m_app.clipboard() = {};
     refreshCommandBar();
-    startJob("move", clip.paths.size(), [&](FileOpsClient& ops, auto done) { ops.move(clip.paths, location(), done); });
+    startJob("move", clip.paths.size(), [&](FileOpsClient& ops, auto done) { ops.move(clip.paths, folder, done); });
   } else {
-    startJob("copy", clip.paths.size(), [&](FileOpsClient& ops, auto done) { ops.copy(clip.paths, location(), done); });
+    startJob("copy", clip.paths.size(), [&](FileOpsClient& ops, auto done) { ops.copy(clip.paths, folder, done); });
   }
 }
 
