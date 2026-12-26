@@ -2296,7 +2296,7 @@ bool LuauHost::ensureDiskPathRetained(const std::string& path) {
 
 LuauHost::~LuauHost() {
   auto unloadPluginSounds = m_api.unloadPluginSoundsHook();
-  auto clearWallpaperMasks = m_api.clearWallpaperMasksHook();
+  auto releaseWallpaper = m_api.releaseWallpaperHook();
   auto releaseIdleWatches = m_api.releaseIdleWatchesHook();
   // Terminate any long-lived stream subprocesses and HTTP streams before tearing
   // down the state.
@@ -2367,9 +2367,9 @@ LuauHost::~LuauHost() {
       unloadPluginSounds(hostId);
     });
   }
-  if (clearWallpaperMasks) {
-    DeferredCall::callLater([clearWallpaperMasks = std::move(clearWallpaperMasks), hostId = m_hostId] mutable {
-      clearWallpaperMasks(hostId);
+  if (releaseWallpaper) {
+    DeferredCall::callLater([releaseWallpaper = std::move(releaseWallpaper), hostId = m_hostId] mutable {
+      releaseWallpaper(hostId);
     });
   }
   if (releaseIdleWatches) {
@@ -3170,6 +3170,7 @@ void LuauHost::scriptSetWallpaperEnabled(std::string connector, bool enabled) {
         {.kind = scripting::ScriptSideEffectKind::SetWallpaperEnabled,
          .title = std::move(connector),
          .body = {},
+         .hostId = m_hostId,
          .flag = enabled}
     );
   }
