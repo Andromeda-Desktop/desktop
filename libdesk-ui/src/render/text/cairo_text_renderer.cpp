@@ -2672,7 +2672,7 @@ CairoTextRenderer::CacheEntry* CairoTextRenderer::lookupOrRasterize(
       && (!useMarkup || paintsOnlyGlyphs(shaped));
   // A spanned text has several inks and may hold emoji: the atlases still take it, a run per ink.
   const bool perGlyph = drawable && !useMarkup && font.spans && font.gradientFrom == 0 && font.gradientTo == 0;
-  const bool atlas = perGlyph || (drawable && ink != LayoutInk::Mixed);
+  const bool atlas = std::getenv("ANDROMEDA_TEST_ATLAS_FORCE_RASTER")==nullptr && (perGlyph || (drawable && ink != LayoutInk::Mixed));
   rasterizeLayout(
       contentScale, shaped, rasterColor, tinted, font.stroke * fontSize * contentScale, font, entry, atlas, blurPx,
       perGlyph
