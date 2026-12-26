@@ -415,6 +415,30 @@ async fn pause_holds_the_reading_and_skip_moves_by_sentences() {
 }
 
 #[tokio::test]
+async fn a_text_ends_at_once_while_its_voice_loads() {
+    let world = world(Setup::default()).await;
+    let mut caller = Caller::new(&world).await;
+    let loading = world.dir.path().join("loading");
+    std::fs::write(&loading, "").unwrap();
+    let ended = |id, reason: &str| vec![Signal::Ended(id, reason.into())];
+
+    let stopped = caller.speak(&long_text()).await;
+    caller.call::<_, ()>("Stop", &stopped).await.unwrap();
+    assert_eq!(caller.ended(stopped).await, ended(stopped, "stopped"));
+    let replaced = caller.speak(&long_text()).await;
+    let last = caller.speak("One. Two. Three.").await;
+    assert_eq!(caller.ended(replaced).await, ended(replaced, "replaced"));
+
+    // What was told while the voice loaded counts, and the voice that loaded all along is used.
+    caller.call::<_, ()>("Skip", &(last, 2_i32)).await.unwrap();
+    std::fs::remove_file(loading).unwrap();
+    let told = caller.ended(last).await;
+    assert_eq!(told.last(), Some(&Signal::Ended(last, "done".into())));
+    assert!(!told.contains(&Signal::Word(last, 5, 8)), "the second sentence was read: {told:?}");
+    assert_eq!(std::fs::read_to_string(world.dir.path().join("started")).unwrap(), "voice\n");
+}
+
+#[tokio::test]
 async fn a_caller_that_leaves_ends_its_ids_and_then_the_service_goes() {
     let mut world = world(Setup { idle: 1, ..Setup::default() }).await;
     let mut caller = Caller::new(&world).await;
