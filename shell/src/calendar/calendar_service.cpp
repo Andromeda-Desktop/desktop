@@ -1291,9 +1291,17 @@ void CalendarService::replayEdit(
   }
   auto changes = calendar::reversed(std::move(from.back()));
   from.pop_back();
+  // Out of `from` while the disk works, so that a second undo takes the step before this one.
+  const std::size_t position = from.size();
   SharedWorker::instance().post<calendar::EditStatus>(
       m_alive, [changes] { return calendar::applyChanges(changes); },
-      [this, &to, changes, done = std::move(done)](calendar::EditStatus status) mutable {
+      [this, &from, &to, position, changes, done = std::move(done)](calendar::EditStatus status) mutable {
+        if (status == calendar::EditStatus::FileError) {
+          // Nothing was written and the disk may take it later. A changed file never matches the step again: that one
+          // goes, or it would stand in the way of every older one.
+          const auto at = from.begin() + static_cast<std::ptrdiff_t>(std::min(position, from.size()));
+          from.insert(at, calendar::reversed(changes));
+        }
         if (status != calendar::EditStatus::Done) {
           done({.status = status});
           return;

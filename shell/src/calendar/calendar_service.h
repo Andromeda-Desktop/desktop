@@ -102,7 +102,8 @@ public:
   readLocalEvent(const calendar::EventEdit& edit, std::function<void(std::optional<calendar::EventDraft> draft)> done);
   // Changes or removes localEvent(), as `edit` says.
   void editEvent(calendar::EventEdit edit, EditCallback done);
-  // Take back the last edit, or make it again. Refused when another program wrote the file since.
+  // Take back the last edit, or make it again. Refused when another program wrote the file since; a step the disk
+  // refused can be tried again.
   void undoEdit(EditCallback done);
   void redoEdit(EditCallback done);
   [[nodiscard]] bool canUndoEdit() const noexcept { return !m_undo.empty(); }
