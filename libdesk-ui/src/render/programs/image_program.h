@@ -1,12 +1,14 @@
 #pragma once
 
-#include <array>
 #include "render/core/color.h"
 #include "render/core/mat3.h"
 #include "render/core/render_styles.h"
 #include "render/core/shader_program.h"
 
 #include <GLES2/gl2.h>
+#include <array>
+#include <cstdint>
+#include <cstring>
 
 class TextureId;
 
@@ -32,7 +34,40 @@ public:
   ) const;
 
 private:
+  enum class Uniform : std::uint8_t {
+    SurfaceSize, Rect, Tint, Monochrome, AlphaMask, Opacity, Radius,
+    BorderColor, BorderWidth, TexSize, FitMode, UvRect, Transform, ScrimEnabled,
+    ScrimDirection, ScrimStops, ScrimColor0, ScrimColor1, ScrimColor2, ScrimColor3,
+    Premultiplied, Fade, FadeAxis, Sampler, Count
+  };
+
+  // Only values owned by this linked program. Texture and clipping state are
+  // still bound on every draw; shader recreation or context loss clears this.
+  struct UniformCache {
+    static constexpr auto kCount = static_cast<std::size_t>(Uniform::Count);
+    std::array<std::array<std::uint32_t, 9>, kCount> values{};
+    std::array<bool, kCount> valid{};
+
+    template <typename T, std::size_t N>
+    bool changed(Uniform key, const std::array<T, N>& value) {
+      static_assert(sizeof(T) == sizeof(std::uint32_t) && N <= 9);
+      const auto index = static_cast<std::size_t>(key);
+      auto& previous = values[index];
+      // Preserve the precise uploaded representation (including signed zero).
+      constexpr auto bytes = N * sizeof(T);
+      if (valid[index] && std::memcmp(previous.data(), value.data(), bytes) == 0) {
+        return false;
+      }
+      std::memcpy(previous.data(), value.data(), bytes);
+      valid[index] = true;
+      return true;
+    }
+
+    void reset() noexcept { valid.fill(false); }
+  };
+
   ShaderProgram m_program;
+  mutable UniformCache m_uniforms;
   GLint m_positionLocation = -1;
   GLint m_texCoordLocation = -1;
   GLint m_surfaceSizeLocation = -1;
