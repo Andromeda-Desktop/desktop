@@ -11,6 +11,7 @@
 #include "file_manager1.h"
 #include "open_folders.h"
 #include "files_settings.h"
+#include "job_history.h"
 #include "photo_copy.h"
 #include "system/index_search.h"
 #include "share/link_share.h"
@@ -61,10 +62,8 @@ public:
   [[nodiscard]] FileOpsClient* fileOps() noexcept { return m_fileOps.get(); }
   [[nodiscard]] Clipboard& clipboard() noexcept { return m_clipboard; }
   [[nodiscard]] ThumbnailService& thumbnails() noexcept { return m_thumbnails; }
-  // One undo stack for the app (D10): finished undoable jobs of every window, newest last.
-  [[nodiscard]] std::vector<std::string>& undoStack() noexcept { return m_undo; }
-  // Finished undo jobs, newest last: Redo undoes one. A new undoable job clears it.
-  [[nodiscard]] std::vector<std::string>& redoStack() noexcept { return m_redo; }
+  // One undo history for the app (D10): the undoable jobs of every window.
+  [[nodiscard]] JobHistory& history() noexcept { return m_history; }
 
   // The user's choices (Files Settings, files.toml); loaded before any window.
   [[nodiscard]] const FilesSettings& settings() const noexcept { return m_settings->settings(); }
@@ -165,8 +164,7 @@ private:
   std::unique_ptr<FileOpsClient> m_fileOps;
   std::unique_ptr<AppNotifier> m_notifier;
   Clipboard m_clipboard;
-  std::vector<std::string> m_undo;
-  std::vector<std::string> m_redo;
+  JobHistory m_history;
   // Before the windows, whose jobs use them.
   std::unique_ptr<picture_text::Client> m_textClient;
   std::unique_ptr<picture_text::SettingsFollower> m_textSettings;

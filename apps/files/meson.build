@@ -177,6 +177,9 @@ test('copy_text_job', executable('copy_text_job_test', 'tests/copy_text_job_test
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('drop_job_handoff',executable('drop_job_handoff_test', 'tests/drop_job_handoff_test.cpp',
   include_directories: include_directories('src')))
+test('job_history', executable('job_history_test', 'tests/job_history_test.cpp',
+  dependencies: _desk_app_dep.partial_dependency(compile_args: true, includes: true, sources: true),
+  include_directories: include_directories('src'), cpp_args: _warnings))
 test('admin_session', executable('admin_session_test', 'tests/admin_session_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('trash', executable('trash_test', 'tests/trash_test.cpp', link_with: _files_lib, dependencies: _desk_app_dep,
