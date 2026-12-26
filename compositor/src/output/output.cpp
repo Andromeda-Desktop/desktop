@@ -1976,7 +1976,8 @@ namespace andromeda {
   // (fx_frame_stats): blurs blur_px lens lens_px backdrop_rebuilds backdrop_px fp16_passes, cpu and GPU-exec ns, rects
   // rect_px, then the damage: pixel count, x y width height of its extents; then the last presentation before the
   // build: monotonic ns (0 on a variable refresh rate), vblank sequence, and monotonic ns when its event was handled;
-  // then the card bakes rendered for the frame: count and render-target pixels.
+  // then the card bakes rendered for the frame: count and render-target pixels; then the client pixels copied from shm
+  // buffers into staging slots since the frame before.
   struct Output::FrameTimers {
     static constexpr std::size_t kDepth = 3;
     std::array<wlr_scene_timer, kDepth> timers{};
@@ -2029,7 +2030,7 @@ namespace andromeda {
           std::snprintf(
               line, sizeof(line),
               "%lld %s %lld %lld %u %llu %u %llu %u %llu %u %lld %lld %u %llu %lld %lld %lld %lld %lld %llu %llu %llu "
-              "%u %llu\n",
+              "%u %llu %llu\n",
               static_cast<long long>(startNs[next]), output, static_cast<long long>(timer->pre_render_duration),
               total >= 0 ? static_cast<long long>(total - timer->pre_render_duration) : -1LL, st.blurs,
               static_cast<unsigned long long>(st.blur_px), st.lens, static_cast<unsigned long long>(st.lens_px),
@@ -2039,7 +2040,8 @@ namespace andromeda {
               static_cast<long long>(dmg[1]), static_cast<long long>(dmg[2]), static_cast<long long>(dmg[3]),
               static_cast<long long>(dmg[4]), static_cast<unsigned long long>(present[next][0]),
               static_cast<unsigned long long>(present[next][1]), static_cast<unsigned long long>(present[next][2]),
-              st.card_bakes, static_cast<unsigned long long>(st.card_bake_px)
+              st.card_bakes, static_cast<unsigned long long>(st.card_bake_px),
+              static_cast<unsigned long long>(st.shm_copy_px)
           );
           logLine(line);
         }
@@ -2390,6 +2392,10 @@ namespace andromeda {
     if (!self->holdForLateLatch()) {
       self->runFrame();
     }
+  }
+
+  bool Output::frameDoneRoundDue(uint64_t nowNs, bool tearing) {
+    return m_frameDoneRounds.send(latestVblankNs(nowNs, m_lastPresentNs, m_refreshNs), m_refreshNs, tearing);
   }
 
   void Output::runFrame() {
@@ -3563,8 +3569,8 @@ namespace andromeda {
       return;
     }
 
-    // Render + commit only if the scene actually changed or a gamma upload is pending. All exit paths below MUST reach
-    // the unconditional wlr_scene_output_send_frame_done call at the bottom: mailbox/FIFO clients (games via DXVK,
+    // Render + commit only if the scene actually changed or a gamma upload is pending. All exit paths below MUST send
+    // the frame's wlr_scene_output_send_frame_done, before the render or at the bottom: mailbox/FIFO clients (games via DXVK,
     // video players) block on wl_surface.frame before submitting their next buffer. If we skip frame_done on the
     // "nothing to render" path, they never commit again, damage stays clean, and the output stops producing frames.
     PendingFrame& frame = m_pendingFrame.emplace();
@@ -3638,12 +3644,22 @@ namespace andromeda {
         }
         sceneOptions.timer = m_frameTimers->take(m_output->name, {m_lastPresentNs, m_lastPresentSeq, m_lastPresentHandledNs});
       }
-      // Before the render, so clients draw their next frame while we composite (1-3 ms more per period). No client
-      // request runs until this handler returns, so the call at the bottom then finds no new callbacks.
-      {
-        const FrameLimit::SkipHeld skipHeld;
-        wlr_scene_output_send_frame_done(m_sceneOutput, &now);
+      // Before the render, so clients draw their next frame while we composite (1-3 ms more per period). The render
+      // thread runs while clients are served, so the call at the bottom is skipped for this frame: it would answer the
+      // callbacks they ask for meanwhile a few milliseconds after these, in the same refresh. A frame that a commit
+      // starts in a refresh whose callbacks already went out sends none either: the next refresh's frame event does.
+      // A tearing frame is shown when it is ready, so each one has its own round.
+      if (frameDoneRoundDue(nowNs, requestTearing)) {
+        {
+          const FrameLimit::SkipHeld skipHeld;
+          wlr_scene_output_send_frame_done(m_sceneOutput, &now);
+        }
+        // Sent now, not when this handler returns 1 to 2 ms later: a video player waits only 1.05 refreshes for it.
+        wl_display_flush_clients(m_server->display());
+      } else {
+        m_tickWanted = true;
       }
+      frame.frameDoneSettled = true;
       bool& built = frame.built;
       {
         ANDROMEDA_ZONE("Output::buildState");
@@ -3952,11 +3968,18 @@ namespace andromeda {
 
     pollBackdrops();
 
-    // Unconditional: see comment above. Never gate this on commit success. A game with a frame limit gets its callback
-    // from the limit's own timer.
-    {
-      const FrameLimit::SkipHeld skipHeld;
-      wlr_scene_output_send_frame_done(m_sceneOutput, &now);
+    // Once per refresh whatever became of the frame: see comment above. Never gate this on commit success. A second
+    // frame in one refresh leaves the callbacks to the next refresh's frame event, which the tick brings when nothing
+    // else does. A game with a frame limit gets its callback from the limit's own timer.
+    if (!frame.frameDoneSettled) {
+      if (frameDoneRoundDue(
+              static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec), frame.requestTearing
+          )) {
+        const FrameLimit::SkipHeld skipHeld;
+        wlr_scene_output_send_frame_done(m_sceneOutput, &now);
+      } else {
+        m_tickWanted = true;
+      }
     }
     if (m_workspaceGroup != nullptr) {
       m_workspaceGroup->sendSlideFrameDone(&now);

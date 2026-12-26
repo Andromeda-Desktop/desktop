@@ -76,6 +76,32 @@ namespace andromeda {
     return due > nowNs ? due - nowNs : 0;
   }
 
+  // Whether a round of frame callbacks may go out in the refresh that began at `vblankNs`, when the last round went out
+  // in the one that began at `lastRoundVblankNs`: one round per refresh, so a client that draws a frame per callback
+  // draws one per refresh. A refresh's start is predicted until its flip reports it, and the report is a little off the
+  // prediction, so two starts less than half a refresh apart are one refresh. Without a known start every frame sends.
+  [[nodiscard]] inline bool frameDoneRoundDue(uint64_t vblankNs, uint64_t lastRoundVblankNs, uint64_t refreshNs) {
+    if (vblankNs == 0 || lastRoundVblankNs == 0 || refreshNs == 0) {
+      return true;
+    }
+    const uint64_t apart = vblankNs > lastRoundVblankNs ? vblankNs - lastRoundVblankNs : lastRoundVblankNs - vblankNs;
+    return apart >= refreshNs / 2;
+  }
+
+  // The rounds of frame callbacks an output sent. A frame that asks to tear always sends, and its round counts for its
+  // refresh whether or not its flip then tears.
+  struct FrameDoneRounds {
+    uint64_t lastVblankNs = 0;
+
+    [[nodiscard]] bool send(uint64_t vblankNs, uint64_t refreshNs, bool tearing) {
+      if (!tearing && !frameDoneRoundDue(vblankNs, lastVblankNs, refreshNs)) {
+        return false;
+      }
+      lastVblankNs = vblankNs;
+      return true;
+    }
+  };
+
   // How far a motion that starts from rest moves in the first frame drawn, ms: one refresh of `refreshNs`, or of the
   // mode's `refreshMhz` while the output's own cadence is unknown, as under variable refresh. 0 when neither is known.
   [[nodiscard]] inline double firstFrameStepMs(uint64_t refreshNs, int refreshMhz) {
