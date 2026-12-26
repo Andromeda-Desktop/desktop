@@ -41,7 +41,7 @@ public:
   // Lock Before Sleep decides whether the session locks first, as for every sleep the session does not start.
   void requestSuspend(std::function<void()> failed = {}) const;
   // For an idle rule with lock_before_suspend = false, the one sleep that goes past Lock Before Sleep.
-  void requestSuspendWithoutLock() const;
+  void requestSuspendWithoutLock(std::function<void()> failed = {}) const;
   void requestReboot(std::function<void()> failed = {}) const;
   void requestShutdown(std::function<void()> failed = {}) const;
   void requestHibernate(std::function<void()> failed = {}) const;
@@ -52,7 +52,7 @@ public:
   // Asks for what a later reboot or shutdown needs: a password where the computer's own rules want one.
   // `granted` runs on the main loop; a dismissed prompt runs nothing.
   void authorizeEnd(std::string_view action, std::function<void()> granted) const;
-  void lockThenSuspend() const;
+  void lockThenSuspend(std::function<void()> failed = {}) const;
 
 private:
   struct PowerCall {

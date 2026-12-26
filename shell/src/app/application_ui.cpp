@@ -1911,6 +1911,7 @@ void Application::initNotificationAndOsd() {
   m_idleManager.setLiveIdleChangeCallback([this] {
     if (m_idleManager.liveIdleSeconds() == 0) {
       m_sleepAfterTimers.reset();
+      m_refusedSleep.drop();
       m_screenOnForAlarm = false;
       applyPresence(m_presenceWatch.activity());
     }
@@ -2593,6 +2594,11 @@ void Application::refreshSleepInhibitors() {
         if (pids != m_sleepInhibitorPids) {
           m_sleepInhibitorPids = std::move(pids);
           syncAppActivity();
+        }
+        if (const auto sleep = m_refusedSleep.onBlocked(!m_sleepInhibitorPids.empty());
+            sleep.has_value() && m_idleManager.liveIdleSeconds() > 0) {
+          kLog.info("nothing blocks the idle sleep any more, and nobody came");
+          (void)runIdleAction(*sleep);
         }
       });
 }

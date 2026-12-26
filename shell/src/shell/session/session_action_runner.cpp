@@ -524,10 +524,10 @@ void SessionActionRunner::requestSuspend(std::function<void()> failed) const {
   runQueued({}, powerCall("suspend"), "suspend", std::move(failed));
 }
 
-void SessionActionRunner::requestSuspendWithoutLock() const {
+void SessionActionRunner::requestSuspendWithoutLock(std::function<void()> failed) const {
   PowerCall power = powerCall("suspend");
   power.skipsLock = true;
-  runQueued({}, std::move(power), "suspend", {});
+  runQueued({}, std::move(power), "suspend", std::move(failed));
 }
 
 void SessionActionRunner::requestReboot(std::function<void()> failed) const {
@@ -588,7 +588,7 @@ void SessionActionRunner::requestPowerSkippingInhibitors(std::string_view action
   runQueued({}, std::move(call), action, std::move(failed));
 }
 
-void SessionActionRunner::lockThenSuspend() const {
-  m_lockScreen.runAfterSessionLocked([this] { requestSuspend(); });
+void SessionActionRunner::lockThenSuspend(std::function<void()> failed) const {
+  m_lockScreen.runAfterSessionLocked([this, failed = std::move(failed)] { requestSuspend(failed); });
   m_lockScreen.prepareForSleep();
 }
