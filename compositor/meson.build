@@ -139,7 +139,7 @@ if is_glibc
   endif
 endif
 
-xkbcommon_dep = dependency('xkbcommon', version: '>=1.10.0')
+xkbcommon_dep = dependency('xkbcommon', version: '>=1.11.0')
 libinput_dep = dependency('libinput', version: '>=1.29')
 libeis_dep = dependency('libeis-1.0', version: '>=1.3')
 pixman_dep = dependency('pixman-1', version: '>=0.43.0')
@@ -967,6 +967,7 @@ pure_sources = files(
   'src/input/lid_state.cpp',
   'src/input/orientation_watch.cpp',
   'src/input/modifier_tap.cpp',
+  'src/input/caps_lock.cpp',
   'src/input/key_assist.cpp',
   'src/input/hover_click.cpp',
   'src/input/large_text.cpp',
