@@ -166,6 +166,20 @@ int main() {
   expect(pump(watcher, [&] { return model->status() == FileModel::Status::Missing; }), "a deleted folder reads as missing");
   expect(model->entries().empty(), "a missing folder has no entries");
 
+  // The desktop holds one model of its folder for the whole session: the folder comes back in it.
+  fs::create_directories(dir);
+  write(dir / "again.txt", 3);
+  expect(pump(watcher, [&] { return model->status() == FileModel::Status::Ready; }) && sizeIs("again.txt", 3),
+         "a folder made again is listed again");
+  write(dir / "later.txt", 4);
+  expect(sizeIs("later.txt", 4), "a folder made again is watched again");
+  fs::rename(dir, root / "moved-away");
+  expect(pump(watcher, [&] { return model->status() == FileModel::Status::Missing; }), "a folder moved away is missing");
+  fs::rename(root / "moved-away", dir);
+  expect(sizeIs("later.txt", 4), "a folder moved back is listed again");
+  fs::remove_all(dir);
+  expect(pump(watcher, [&] { return model->status() == FileModel::Status::Missing; }), "it can go again");
+
   auto missing = FileModel::open(root / "nope", watcher);
   expect(pump(watcher, [&] { return missing->status() == FileModel::Status::Missing; }), "a folder that never existed is missing");
 
