@@ -630,8 +630,10 @@ struct wlr_scene_output {
     // it.
     pixman_region32_t plane_content;
     bool plane_content_backdrop;
-    // The output buffer drawn last while a window is on a plane: locked, since the next frames may show it again.
+    // The output buffer drawn last while a window is on a plane: locked, since the next frames may show it again. The
+    // in_timeline point ends its drawing.
     struct wlr_buffer* plane_picture;
+    uint64_t plane_picture_point;
     // This frame shows plane_picture again: nothing it draws changed, so nothing renders.
     bool plane_picture_reused;
     // A box (buffer px) someone reads from the output's buffer until then (wlr_scene_output_picture_holds).

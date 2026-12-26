@@ -8864,6 +8864,15 @@ static void picture_changes(
   pixman_region32_fini(&content);
 }
 
+// Whether the drawing of the picture is done. A frame that shows it again may have only the window's fence to wait for,
+// and a picture whose commit was refused as busy has not been waited for yet.
+static bool picture_finished(const struct wlr_scene_output* scene_output) {
+  bool signalled = false;
+  return scene_output->in_timeline == NULL
+      || (wlr_drm_syncobj_timeline_check(scene_output->in_timeline, scene_output->plane_picture_point, 0, &signalled)
+          && signalled);
+}
+
 // Whether the last drawn picture still shows everything this frame's picture would.
 static bool picture_reusable(const struct wlr_scene_output* scene_output, const struct plane_frame* planes) {
   const struct wlr_buffer* picture = scene_output->plane_picture;
@@ -8879,7 +8888,7 @@ static bool picture_reusable(const struct wlr_scene_output* scene_output, const 
   picture_changes(scene_output, planes, &changed);
   const bool same = pixman_region32_empty(&changed);
   pixman_region32_fini(&changed);
-  return same;
+  return same && picture_finished(scene_output);
 }
 
 // Records what the buffer this frame draws holds (NULL: everything), and damages where that differs from the last one.
@@ -10355,6 +10364,7 @@ static bool scene_output_build_state(
   wlr_damage_ring_rotate_buffer(&scene_output->damage_ring, aged_buffer, &render_data.damage);
   wlr_damage_ring_rotate_buffer(&scene_output->backdrop_damage_ring, aged_buffer, &backdrop);
   scene_output_set_picture(scene_output, planes.picture);
+  scene_output->plane_picture_point = scene_output->in_point;
   // What the effects and a full redraw add below counts as backdrop.
   pixman_region32_t recorded;
   pixman_region32_init(&recorded);
