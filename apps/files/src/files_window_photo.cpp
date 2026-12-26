@@ -8,6 +8,7 @@
 #include "photo_codec.h"
 #include "photo_finder.h"
 #include "photo_save.h"
+#include "render/core/color_profile.h"
 #include "render/core/thumbnail_service.h"
 
 #include <glib.h>
@@ -79,6 +80,8 @@ void FilesWindow::editPhoto(const fs::path& photo, std::shared_ptr<const PhotoEd
       return {.photo = std::unexpected(opened.error()), .preview = {}};
     }
     auto preview = photo_edit::preview(opened->photo.rgba.data(), opened->size(), PhotoEditor::kPreviewPx);
+    // The photo keeps the colours of its own range, and the saved file its profile; the screen gets them as sRGB.
+    convertToSrgb(reinterpret_cast<const std::uint8_t*>(opened->bytes.data()), opened->bytes.size(), preview.rgba, 4);
     return {.photo = std::make_shared<const photo_save::Opened>(std::move(*opened)), .preview = std::move(preview)};
   }, [this, session, photo, left = std::move(left)](Read& read) {
     if (!read.photo) {

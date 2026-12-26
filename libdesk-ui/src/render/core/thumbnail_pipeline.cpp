@@ -1,4 +1,5 @@
 #include "render/core/thumbnail_pipeline.h"
+#include "render/core/color_profile.h"
 
 #include "core/files/directory_scanner.h"
 #include "core/freedesktop_thumbnails.h"
@@ -28,7 +29,7 @@ namespace thumbnail_pipeline {
 
     constexpr float kThumbnailWebPQuality = 82.0F;
     constexpr int kMaxCachedPx = 512;
-    constexpr std::string_view kThumbnailCacheVersion = "thumbnail-service-v3";
+    constexpr std::string_view kThumbnailCacheVersion = "thumbnail-service-v4";
     constexpr float kCopyWebPQuality = 92.0F;
     constexpr std::string_view kCopyCacheVersion = "small-copy-v1";
     constexpr Logger kLog("thumbnail");
@@ -154,6 +155,7 @@ namespace thumbnail_pipeline {
       if (!resizeThumbnail(rgb, width, height, targetPx)) {
         return std::nullopt;
       }
+      convertToSrgb(bytes.data(), bytes.size(), rgb, 3); // small by now, so it costs next to nothing
       return rgb;
     }
 

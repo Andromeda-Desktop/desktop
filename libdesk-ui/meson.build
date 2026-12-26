@@ -278,6 +278,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/render/backend/render_backend.cpp',
   'src/render/core/async_texture_cache.cpp',
   'src/render/core/color.cpp',
+  'src/render/core/color_profile.cpp',
   'src/render/core/damage_region.cpp',
   'src/render/core/glass_shape.cpp',
   'src/render/core/heif_library.cpp',
