@@ -135,7 +135,14 @@ kill -9 "$CLIENT_PID"
 eventually 'a share ends with its frontend' nodes 0
 eventually 'its window is no longer captured' seen compositor 'capture of win-a ended'
 
+rm "$RUNTIME/choice"
+client picking
+eventually 'the picker opens' seen picker '' 2
+picker=$(tail -n 1 "$RUNTIME/picker.log")
+kill -9 "$CLIENT_PID"
+picker_gone() { ! kill -0 "$picker" 2>/dev/null; }
+eventually 'an open picker closes with its frontend' picker_gone
 portal_runs
 
 SUCCESS=1
-echo 'shares end with their frontend'
+echo 'shares end with their frontend, and so does an open picker'
