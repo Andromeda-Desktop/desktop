@@ -2121,6 +2121,11 @@ if build_tests
     dependencies: noctalia_core_dep,
     override_options: ['b_ndebug=false'],
   )
+  biometric_enrollment_integration_exe = executable('biometric_enrollment_integration_test',
+    sources: files('tests/biometric_enrollment_integration_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
   dbus_run_session = find_program('dbus-run-session', required: false)
   if dbus_run_session.found()
     manual_hibernate_exe = executable('manual_hibernate_integration_test',
@@ -2287,6 +2292,15 @@ if build_tests
         'sh', fingerprint_integration_exe.full_path(),
       ],
       depends: fingerprint_integration_exe,
+    )
+    test('biometric_enrollment_integration',
+      dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', biometric_enrollment_integration_exe.full_path(),
+      ],
+      depends: biometric_enrollment_integration_exe,
     )
     gtk_menu_reload_integration_exe = executable('gtk_menu_reload_integration_test',
       sources: files('tests/gtk_menu_reload_integration_test.cpp'),
