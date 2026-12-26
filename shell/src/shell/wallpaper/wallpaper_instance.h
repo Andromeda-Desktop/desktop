@@ -63,9 +63,14 @@ struct WallpaperInstance {
   // The surface draws nothing until the released image is back.
   bool sourceReturning = false;
   bool returningFromCopy = false;
+  // Neither the file nor the copy gave the picture: the next redraw or pick asks again.
+  bool returnFailed = false;
+  // Ends a return the texture cache never reports on.
+  Timer returnDeadline;
   // The private copy of the current picture's file, and the file it was made from.
   std::string copyFile;
   std::optional<WallpaperFileId> copyOf;
+  std::optional<WallpaperFileId> copyFailedFor;
   bool copying = false;
   // Expires with the instance, for a copy job that outlives it.
   std::shared_ptr<void> copyToken = std::make_shared<int>(0);

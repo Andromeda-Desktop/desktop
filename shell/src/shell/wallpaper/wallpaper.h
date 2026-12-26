@@ -138,6 +138,7 @@ private:
   void returnSource(WallpaperInstance& instance);
   void leaseReleasedSource(WallpaperInstance& instance, bool fromCopy);
   void failReturn(WallpaperInstance& instance);
+  void abandonReturn(WallpaperInstance& instance);
   void finishReturn(WallpaperInstance& instance);
   static void cancelLoading(WallpaperInstance& instance);
   static void releaseFirstFrame(WallpaperInstance& instance);
