@@ -1,6 +1,7 @@
 #include <format>
 #include "holder_client.h"
 #include "pty_session.h"
+#include "window_workspaces.h"
 #include "workspace_watcher.h"
 
 #include <cstdlib>
@@ -19,6 +20,8 @@
 #include <functional>
 #include <random>
 #include <mutex>
+#include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -506,7 +509,7 @@ void windowActsTakeTheSizeBack() {
 
 void watcherFollowsWorkspaceTable() {
   int changes = 0;
-  WorkspaceWatcher watcher([&] { ++changes; });
+  WorkspaceWatcher watcher({.changed = [&] { ++changes; }, .disconnected = {}, .reconnected = [](const auto&) {}});
   CHECK(watcher.connect());
   auto pumpOn = [](WorkspaceWatcher& w, auto pred) {
     const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -548,12 +551,28 @@ void watcherFollowsWorkspaceTable() {
   }));
 
   // A new connection closes the workspaces left with no shell ("web") and keeps those with one ("api").
-  WorkspaceWatcher second([] {});
+  std::optional<std::set<std::uint64_t>> kept;
+  WorkspaceWatcher second({.changed = [] {}, .disconnected = {}, .reconnected = [&](const auto& ids) { kept = ids; }});
   CHECK(second.connect());
   auto count = [&](const std::string& name) {
     return std::ranges::count(second.workspaces().workspaces, name, &holder::WorkspaceInfo::name);
   };
   CHECK(pumpOn(second, [&] { return count("web") == 0 && count("api") == 1; }));
+  CHECK(kept == std::set{*made});
+
+  // A put that opens the connection: its workspace has no shell yet and stays.
+  std::optional<std::uint64_t> fresh;
+  bool listed = false;
+  WorkspaceWatcher third({.changed = [&] { listed = true; }, .disconnected = {}, .reconnected = [](const auto&) {}});
+  CHECK(third.put({.name = "fresh", .root = "/srv"}, [&](std::uint32_t, std::optional<std::uint64_t> id) { fresh = id; }));
+  CHECK(pumpOn(third, [&] { return fresh.has_value() && listed; }));
+  CHECK(pump([&] { return std::ranges::contains(watcher.workspaces().workspaces, "fresh", &holder::WorkspaceInfo::name); }));
+  std::optional<std::uint64_t> next; // its table comes after whatever `third` sent
+  (void)third.put({.name = "next", .root = "/srv"}, [&](std::uint32_t, std::optional<std::uint64_t> id) { next = id; });
+  CHECK(pumpOn(third, [&] {
+    return next && std::ranges::contains(third.workspaces().workspaces, *next, &holder::WorkspaceInfo::id);
+  }));
+  CHECK(std::ranges::contains(third.workspaces().workspaces, "fresh", &holder::WorkspaceInfo::name));
 }
 
 } // namespace
@@ -607,6 +626,87 @@ void windowResizeReachesViewers() {
   ::close(viewer);
 }
 
+pid_t startHolder(const char* ptyd, const std::string& sock, const char* snapshotAt) {
+  const pid_t pid = ::fork();
+  if (pid == 0) {
+    ::execl(ptyd, ptyd, "--socket", sock.c_str(), "--snapshot-at", snapshotAt, nullptr);
+    _exit(127);
+  }
+  for (int i = 0; i < 500 && !std::filesystem::exists(sock); ++i) ::usleep(10'000);
+  CHECK(std::filesystem::exists(sock));
+  return pid;
+}
+
+void stopHolder(pid_t pid) {
+  ::kill(pid, SIGKILL);
+  ::waitpid(pid, nullptr, 0);
+}
+
+// A window that outlives its holder closes without ending the shells a newer window has in the next one.
+void windowOutlivesItsHolder(const char* ptyd, const std::string& sock) {
+  pid_t holderPid = startHolder(ptyd, sock, "1000000");
+  std::optional<WindowWorkspaces> windows;
+  std::optional<WorkspaceWatcher> watcher;
+  int disconnects = 0;
+  watcher.emplace(WorkspaceWatcher::Port{
+      .changed = [] {},
+      .disconnected = [&] { ++disconnects; windows->disconnected(); },
+      .reconnected = [&](const auto& ids) { windows->reconnected(ids); }});
+  windows.emplace(WindowWorkspaces::Port{
+      .put = [&](const std::string& name, const std::string& root) {
+        return watcher->put({.name = name, .root = root}, [&](std::uint32_t req, std::optional<std::uint64_t> id) {
+          if (id) windows->answered(req, *id);
+          else windows->lost(req);
+        });
+      },
+      .setSession = [&](std::uint64_t held, std::uint64_t id) { watcher->setSession(held, id); },
+      .close = [&](std::uint64_t id) { watcher->close(id); }});
+  const auto pump = [&](auto pred) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!pred() && std::chrono::steady_clock::now() < end) {
+      std::vector<pollfd> fds;
+      const std::size_t start = watcher->addPollFds(fds);
+      if (::poll(fds.data(), fds.size(), 20) > 0) watcher->dispatch(fds, start);
+    }
+    return pred();
+  };
+  const int oldWindow = 0, newWindow = 0;
+  Waker w;
+  PtySession before([&] { w.wake(); });
+  CHECK(watcher->connect() && before.spawn({.argv = {"/bin/sleep", "60"}}) && before.heldId().has_value());
+  if (!before.heldId()) return;
+  windows->opened(&oldWindow, std::nullopt);
+  windows->sessionStarted(&oldWindow, *before.heldId(), "/srv");
+  CHECK(pump([&] { return windows->workspaceOf(&oldWindow).has_value(); }));
+  const auto id = windows->workspaceOf(&oldWindow);
+
+  stopHolder(holderPid);
+  std::filesystem::remove(sock);
+  CHECK(pump([&] { return disconnects == 1; }));
+  holderPid = startHolder(ptyd, sock, "1000000");
+  PtySession after([&] { w.wake(); });
+  CHECK(after.spawn({.argv = {"/bin/sleep", "60"}}) && after.heldId().has_value());
+  if (!after.heldId()) return;
+  windows->opened(&newWindow, std::nullopt);
+  windows->sessionStarted(&newWindow, *after.heldId(), "/srv");
+  CHECK(pump([&] { return windows->workspaceOf(&newWindow).has_value(); }));
+  CHECK(windows->workspaceOf(&newWindow) == id); // the new holder counts from the start again
+  CHECK(!windows->workspaceOf(&oldWindow));
+
+  const auto listed = [&] {
+    return std::ranges::any_of(watcher->workspaces().sessions, [&](const holder::SessionInfo& s) { return s.id == *after.heldId(); });
+  };
+  CHECK(pump(listed));
+  windows->closed(&oldWindow);
+  bool answered = false; // a later answer: the holder has read whatever the close sent
+  (void)watcher->put({.name = "later", .root = "/srv"}, [&](std::uint32_t, std::optional<std::uint64_t>) { answered = true; });
+  CHECK(pump([&] { return answered; }));
+  ::usleep(200'000);
+  CHECK(after.state() == SessionState::Running);
+  watcher.reset();
+  stopHolder(holderPid);
+}
+
 int main(int argc, char** argv) {
   transitionsKeepInvariants();
   ::setenv("ANDROMEDA_PTYD_SOCKET", "/nonexistent/ptyd.sock", 1);
@@ -621,14 +721,8 @@ int main(int argc, char** argv) {
   CHECK(::mkdtemp(dir) != nullptr);
   for (const bool snapshotted : {true, false}) {
     const std::string sock = std::string(dir) + (snapshotted ? "/snap.sock" : "/tail.sock");
-    const pid_t holderPid = ::fork();
-    if (holderPid == 0) {
-      ::execl(argv[1], argv[1], "--socket", sock.c_str(), "--snapshot-at", snapshotted ? "1" : "1000000", nullptr);
-      _exit(127);
-    }
+    const pid_t holderPid = startHolder(argv[1], sock, snapshotted ? "1" : "1000000");
     ::setenv("ANDROMEDA_PTYD_SOCKET", sock.c_str(), 1);
-    for (int i = 0; i < 500 && !std::filesystem::exists(sock); ++i) ::usleep(10'000);
-    CHECK(std::filesystem::exists(sock));
     if (snapshotted) {
       runSessionTests();
       Waker w;
@@ -644,6 +738,9 @@ int main(int argc, char** argv) {
     ::kill(holderPid, SIGTERM);
     ::waitpid(holderPid, nullptr, 0);
   }
+  const std::string restarted = std::string(dir) + "/restart.sock";
+  ::setenv("ANDROMEDA_PTYD_SOCKET", restarted.c_str(), 1);
+  windowOutlivesItsHolder(argv[1], restarted);
   std::filesystem::remove_all(dir);
   if (failures == 0) std::puts("pty_session: all passed");
   return failures == 0 ? 0 : 1;
