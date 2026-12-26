@@ -3121,6 +3121,7 @@ void AppWindow::dispatchPointerEvent(const PointerEvent& event) {
   }
   if (m_inResizeBand && event.type == PointerEvent::Type::Motion) {
     m_inResizeBand = false;
+    m_pointerInside = true; // an Enter in the band stopped there
     m_loop.display().setCursorShape(event.serial, std::to_underlying(CursorShape::Default));
     m_input.pointerEnter(x, y, event.serial);
   }
