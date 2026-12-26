@@ -624,7 +624,7 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
         m_passes[m_passCount++] = {.scissor = scissor, .logical = logical};
         bounds = uniteRects(bounds, logical);
       }
-      if (sceneRoot != nullptr) {
+      if (sceneRoot != nullptr && std::getenv("ANDROMEDA_TEST_DISABLE_OCCLUDER") == nullptr) {
         findOccluders(sceneRoot, Mat3::identity(), 1.0F, bounds, 0);
       }
       // An occluder paints every pixel of its pass opaque; a pass whose occluder does not draw is cleared below.
@@ -1053,6 +1053,9 @@ void RenderContext::renderNode(
   const std::optional<Radii>& roundClip = node->childClip();
   // Where no repaint pass reaches outside a corner arc, the scissor already gives the rounded clip.
   const auto passesReachCorners = [&] {
+    if (std::getenv("ANDROMEDA_TEST_ALL_ROUNDED_CLIPS") != nullptr) {
+      return true;
+    }
     const Mat3& m = worldTransform;
     if (m_passCount == 0 || m.m[1] != 0.0F || m.m[3] != 0.0F || m.m[0] <= 0.0F || m.m[4] <= 0.0F) {
       return true;
@@ -1113,6 +1116,13 @@ template <typename Draw>
 void RenderContext::drawClipped(
     const RenderScissor& scissor, const DamageRect& area, bool splitRows, float sw, float sh, float bh, const Draw& draw
 ) {
+  // Diagnostic only: preserve all ancestor rounded clip shaders regardless of pass/row geometry.
+  if (std::getenv("ANDROMEDA_TEST_ALL_ROUNDED_CLIPS") != nullptr) {
+    m_backend->setScissor(scissor);
+    useOpenClips(~0U, sw, sh);
+    draw();
+    return;
+  }
   struct Band {
     std::int32_t y0 = 0; // GL rows
     std::int32_t y1 = 0;
@@ -1643,3 +1653,4 @@ void RenderContext::cleanup() {
   m_glAttach = {};
   m_glState = GlState::None;
 }
+

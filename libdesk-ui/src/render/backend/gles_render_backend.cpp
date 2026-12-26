@@ -13,6 +13,7 @@
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
 #include <algorithm>
+#include <cstdlib>
 #include <array>
 #include <charconv>
 #include <chrono>
@@ -1052,7 +1053,7 @@ void GlesRenderBackend::drawRect(
     float surfaceWidth, float surfaceHeight, float width, float height, const RoundedRectStyle& style,
     const Mat3& transform
 ) {
-  if (RectProgram::batchable(style)) {
+  if (RectProgram::batchable(style) && std::getenv("ANDROMEDA_TEST_DIRECT_RECTS") == nullptr) {
     if (RectProgram::paints(width, height, style)) {
       queueRect(surfaceWidth, surfaceHeight, width, height, style, transform);
     }
@@ -1622,3 +1623,4 @@ void GlesRenderBackend::cleanup() {
   m_context = EGL_NO_CONTEXT;
   m_maxTextureSize = 0;
 }
+
