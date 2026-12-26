@@ -10,6 +10,9 @@ use std::path::Path;
 /// In the daemon's `RuntimeDirectory=`; the hook runs outside the unit, so it knows only this default.
 const PHASES: &str = "/run/andromeda-system/sleep-phases";
 const STATS: &str = "/sys/power/suspend_stats";
+/// Intel's counter of time in S0ix (ACPI LPIT), in microseconds; it wraps after days. `intel_pmc_core` cuts each sleep
+/// to 32 bits of microseconds before it adds it to `total_hw_sleep`, so there a sleep past 71.6 min counts too little.
+const INTEL_RESIDENCY: &str = "/sys/devices/system/cpu/cpuidle/low_power_idle_system_residency_us";
 /// Shorter sleeps give no rate: a few minutes of resume work would dominate it.
 const MIN_SLEEP_S: f64 = 300.0;
 
@@ -23,7 +26,7 @@ pub struct Sample {
     pub mode: String,
     pub boot_ns: u64,
     pub mono_ns: u64,
-    /// `total_hw_sleep`; only S0ix platforms (FADT low-power S0 flag) have it.
+    /// [`INTEL_RESIDENCY`], else `total_hw_sleep`; only S0ix platforms have them.
     pub hw_sleep_us: Option<u64>,
     /// Sum over the system's batteries.
     pub energy_uwh: Option<u64>,
@@ -151,7 +154,7 @@ pub fn take(path: &Path) -> Option<Record> {
     if let Err(e) = std::fs::remove_file(path) {
         log::warn!("{}: {e}", path.display());
     }
-    record(&text, read_u64(&format!("{STATS}/max_hw_sleep")))
+    record(&text, read_u64(format!("{STATS}/max_hw_sleep")))
 }
 
 /// Drops lines from sleeps the daemon did not see end (it was stopped).
@@ -183,7 +186,7 @@ pub fn hook(phase: &str, action: &str) -> anyhow::Result<()> {
         mode,
         boot_ns: ns(rustix::time::ClockId::Boottime),
         mono_ns: ns(rustix::time::ClockId::Monotonic),
-        hw_sleep_us: read_u64(&format!("{STATS}/total_hw_sleep")),
+        hw_sleep_us: hw_sleep_us(Path::new(INTEL_RESIDENCY), &Path::new(STATS).join("total_hw_sleep")),
         energy_uwh,
         on_battery,
     };
@@ -226,7 +229,12 @@ fn supplies(root: &Path) -> (Option<u64>, bool) {
     (energy.filter(|_| batteries > 0), batteries > 0 && !online)
 }
 
-fn read_u64(path: &str) -> Option<u64> {
+/// Time spent in hardware sleep since boot or longer: only the difference across a sleep means something.
+fn hw_sleep_us(intel: &Path, total: &Path) -> Option<u64> {
+    read_u64(intel).or_else(|| read_u64(total))
+}
+
+fn read_u64(path: impl AsRef<Path>) -> Option<u64> {
     std::fs::read_to_string(path).ok()?.trim().parse().ok()
 }
 
@@ -296,6 +304,19 @@ mod tests {
         let text = sample(false, "suspend", 0, 0, Some(0), 50) + &sample(true, "suspend", 1000, 0, Some(1000), 49);
         assert_eq!(record(&text, Some(500_000_000)).unwrap().hw_sleep_pct, None);
         assert!(record(&text, Some(2_000_000_000)).unwrap().hw_sleep_pct.is_some());
+    }
+
+    #[test]
+    fn intel_residency_goes_before_the_total_that_wraps() {
+        let root = std::env::temp_dir().join(format!("hw-sleep-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let (intel, total) = (root.join("intel"), root.join("total"));
+        assert_eq!(hw_sleep_us(&intel, &total), None);
+        std::fs::write(&total, "7\n").unwrap();
+        assert_eq!(hw_sleep_us(&intel, &total), Some(7));
+        std::fs::write(&intel, "5000000000\n").unwrap();
+        assert_eq!(hw_sleep_us(&intel, &total), Some(5_000_000_000));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

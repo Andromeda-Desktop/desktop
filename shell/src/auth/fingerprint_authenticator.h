@@ -40,9 +40,9 @@ public:
   [[nodiscard]] bool available() const noexcept { return m_machine.available(); }
   // Too many misses: off until resetAttempts(), whatever stop(), start(), sleep or fprintd do meanwhile.
   [[nodiscard]] bool lockedOut() const noexcept { return m_machine.lockedOut(); }
-  // Another program holds the reader (fprintd refused the Claim as AlreadyInUse): fingerprint waits for wake or the
-  // next lock.
-  [[nodiscard]] bool busy() const noexcept { return m_busy && m_machine.phase() == fingerprint_auth::Phase::Idle; }
+  // Another program holds the reader (fprintd refused the Claim as AlreadyInUse): it is asked for again after a
+  // cooldown.
+  [[nodiscard]] bool busy() const noexcept { return m_busy && m_machine.active(); }
   [[nodiscard]] bool paused() const noexcept { return m_machine.paused(); }
 
   // Does nothing after too many misses, until resetAttempts().
@@ -65,8 +65,8 @@ private:
   bool createDeviceProxy(const std::string& path);
   void claimDevice(std::uint64_t attempt);
   void startVerify(std::uint64_t attempt);
-  void stopVerify();
-  void releaseDevice();
+  // VerifyStop or Release.
+  void callStop(const char* method);
   void handleVerifyStatus(const std::string& result, bool done);
   void handleFingerPresent(bool present);
   void emitStatus(const std::string& message, bool isError);

@@ -10,6 +10,7 @@
 #include <cstring>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 #include <wayland-client.h>
 
@@ -110,6 +111,35 @@ int main() {
   check(result == OutputApplyResult::Succeeded, "revert to original configuration");
   h = head(om, target);
   check(h != nullptr && h->enabled && std::abs(h->scale - original[1].scale) < 0.001, "original state restored");
+
+  // A revert goes back to a custom mode, which every mode of a headless output is, after the display left it.
+  std::vector<OutputHeadConfig> saved;
+  for (const OutputHead& each : om.heads()) {
+    saved.push_back(OutputManagement::savedConfig(each));
+  }
+  const auto size = [&] {
+    std::pair<int, int> current{};
+    if (const OutputHead* now = head(om, target)) {
+      for (const OutputMode& mode : now->modes) {
+        if (mode.handle == now->currentMode) {
+          current = {mode.width, mode.height};
+        }
+      }
+    }
+    return current;
+  };
+  const std::pair<int, int> before = size();
+  OutputHeadConfig other = saved[1];
+  check(other.mode == nullptr && other.savedMode.has_value(), "a saved configuration holds no mode handle");
+  if (!other.savedMode.has_value()) {
+    return 1;
+  }
+  other.savedMode->width = 1024;
+  other.savedMode->height = 768;
+  result = applyAndWait(om, {other});
+  check(result == OutputApplyResult::Succeeded && size() == std::pair{1024, 768}, "another mode on " + target);
+  result = applyAndWait(om, saved);
+  check(result == OutputApplyResult::Succeeded && size() == before, "revert to the custom mode it had");
 
   std::printf("%d failure(s)\n", g_failures);
   return g_failures == 0 ? 0 : 1;

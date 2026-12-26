@@ -390,6 +390,8 @@ void PowerOverlay::hideSurface() {
 void PowerOverlay::onOutputChange() {
   if (m_wayland != nullptr && isActive() && findOutput(*m_wayland, m_output) == nullptr) {
     onSurfaceLost();
+  } else if (m_mode == Mode::Blockers && !isActive() && m_shownApp.empty()) {
+    restoreSheet(); // it waited for a screen
   }
 }
 
@@ -404,14 +406,21 @@ void PowerOverlay::onSurfaceLost() {
 void PowerOverlay::restoreSheet() {
   const Mode mode = m_mode;
   hideSurface();
+  m_shownApp.clear();
   m_countPaused = false;
   show(nullptr);
   if (!isActive() && (mode == Mode::Others || mode == Mode::Call)) {
     hide(); // a question nobody can answer is a no
     return;
   }
+  if (!isActive() && mode == Mode::Blockers) {
+    // Apps are still open and only a click on the sheet may end them: it waits for a screen. The action still goes on
+    // by itself once the apps are closed.
+    syncWaiting();
+    return;
+  }
   if (!isActive()) {
-    // No output to show it on: nobody can answer, so the chosen action goes on.
+    // No output to show the countdown on: every app is closed, so the chosen action goes on.
     finishEnd();
     return;
   }
@@ -859,6 +868,14 @@ std::vector<ToplevelInfo> PowerOverlay::openWindows() const {
   for (ToplevelInfo& window : m_platform->windowsWithoutAppId()) {
     windows.push_back(std::move(window));
   }
+  // Without a screen no window has a workspace, and the lists above leave it out. A window seen before is closed only
+  // once the compositor, which gives each of its windows a minimize state, does not list it.
+  for (const ToplevelInfo& window : m_blockers) {
+    if (!std::ranges::contains(windows, window.identifier, &ToplevelInfo::identifier)
+        && m_platform->windowMinimizeState(window).has_value()) {
+      windows.push_back(window);
+    }
+  }
   return windows;
 }
 
@@ -919,7 +936,7 @@ void PowerOverlay::beginEnd(const std::string& action, bool authorized) {
   watchGuard(true);
   // Taken before the windows close, so the next login can open the same apps again.
   m_reopenApps = m_platform != nullptr ? m_platform->runningAppIds() : std::vector<std::string>{};
-  m_blockers.clear();
+  m_blockers = openWindows();
   m_tickTimer.stop();
   // Apps that watch the session (Inhibit portal monitors) save now; ones that must not end yet hold a logout inhibitor.
   m_mode = Mode::Closing;
@@ -948,16 +965,16 @@ void PowerOverlay::closeWindows() {
   if (m_mode != Mode::Closing) {
     return;
   }
-  const std::vector<ToplevelInfo> windows = openWindows();
+  m_blockers = openWindows();
   m_appBlockers = appBlockers();
-  if (windows.empty() && m_appBlockers.empty()) {
+  if (m_blockers.empty() && m_appBlockers.empty()) {
     startCountdown();
     return;
   }
   // Nothing covers the windows while they close, so a "Save changes?" dialog they raise takes input.
   hideSurface();
   syncWaiting();
-  for (const ToplevelInfo& window : windows) {
+  for (const ToplevelInfo& window : m_blockers) {
     m_platform->closeToplevelInfo(window);
   }
   m_closeTimer.start(kCloseWait, [this] {
@@ -1006,13 +1023,13 @@ void PowerOverlay::checkWindows() {
   if ((m_mode != Mode::Closing && m_mode != Mode::Blockers) || m_queryTimer.active()) {
     return;
   }
-  std::vector<ToplevelInfo> windows = openWindows();
-  std::vector<std::pair<std::string, std::string>> apps = appBlockers();
-  if (windows.empty() && !apps.empty() && m_mode == Mode::Closing) {
+  m_blockers = openWindows();
+  m_appBlockers = appBlockers();
+  if (m_blockers.empty() && !m_appBlockers.empty() && m_mode == Mode::Closing) {
     // The windows are gone but an app still holds the logout: the close wait shows it as a blocker.
     return;
   }
-  if (windows.empty() && apps.empty()) {
+  if (m_blockers.empty() && m_appBlockers.empty()) {
     m_closeTimer.stop();
     if (m_mode == Mode::Closing) {
       // Every window closed in time: the calm countdown (section 2).
@@ -1026,8 +1043,6 @@ void PowerOverlay::checkWindows() {
   if (m_mode != Mode::Blockers) {
     return;
   }
-  m_blockers = std::move(windows);
-  m_appBlockers = std::move(apps);
   if (isActive()) {
     // The next frame compares the list with the one it shows.
     m_surface->requestUpdate();

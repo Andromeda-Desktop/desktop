@@ -78,7 +78,7 @@ namespace term {
   };
   // A session in andromeda-ptyd that lost its terminal process.
   struct Reattach {
-    std::uint64_t heldId;
+    holder::SessionInfo held; // as the holder's table has it; only the id when the table lacks it
   };
   // An agent session (ACP) in cwd; empty starts in $HOME.
   struct NewAgent {
