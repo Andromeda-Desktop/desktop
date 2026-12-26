@@ -429,6 +429,7 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
           changed = true;
         } else if (m_seekPhase == SeekPhase::Requested) {
           m_seekPhase = SeekPhase::Restart;
+          m_seekRuns = false;
         } else if (m_seekPhase == SeekPhase::CacheRequested) {
           m_seekPhase = SeekPhase::CacheAccepted;
           changed = true;
@@ -440,13 +441,15 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       if (m_seekPhase == SeekPhase::CacheAccepted) {
         m_seekPhase = SeekPhase::Restart;
       }
+      m_seekRuns = true;
       break;
     case MPV_EVENT_PLAYBACK_RESTART:
       checkSound(); // the outputs are open by now
       if (m_handoff == Handoff::Loaded) {
         m_handoff = Handoff::Ready;
       }
-      if (m_seekPhase == SeekPhase::Restart) {
+      // A seek asked for while the file opens: the first restart is that of the opening, unless the seek began before it.
+      if (const bool opened = std::exchange(m_opens, false); m_seekPhase == SeekPhase::Restart && (!opened || m_seekRuns)) {
         m_seekPhase = SeekPhase::Idle;
         seeked = true;
         double pos = 0.0;
@@ -469,6 +472,7 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       break;
     case MPV_EVENT_START_FILE:
       clearSeekState();
+      m_opens = true;
       m_state.media.advance();
       changed = true;
       break;

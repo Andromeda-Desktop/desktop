@@ -186,6 +186,8 @@ public:
   [[nodiscard]] static std::vector<std::uint8_t> preview(const std::string& path, int second, int width, int height);
 
   [[nodiscard]] const State& state() const noexcept { return m_state; }
+  // Of the newest video whose picture is known.
+  [[nodiscard]] const VideoShape& shape() const noexcept { return m_shape; }
   // After any property change; `seeked` is true for a seek the user or MPRIS made (MPRIS Seeked).
   void setChangedCallback(std::function<void(bool seeked)> callback) { m_onChanged = std::move(callback); }
 
@@ -243,6 +245,8 @@ private:
   bool m_soundRetry = false; // Play waits for the output it asked for
   LatestRequest m_seekRequest;
   SeekPhase m_seekPhase = SeekPhase::Idle;
+  bool m_opens = false;    // the file has not played from its start place yet
+  bool m_seekRuns = false; // mpv began the seek it accepted
   State m_state;
   std::function<void(bool)> m_onChanged;
   std::function<double(const std::string&)> m_startOf;
