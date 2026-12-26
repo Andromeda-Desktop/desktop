@@ -1641,6 +1641,7 @@ if build_tests
     'input_bidi',
     'input_dispatcher',
     'input_password_mode',
+    'input_late_paste',
     'large_text',
     'shell_focus',
     'input_readline_shortcuts',
