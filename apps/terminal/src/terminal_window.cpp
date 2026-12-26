@@ -2875,10 +2875,32 @@ fi)", {path, prompt})});
     m_sessionOffer = false;
     m_dragIcon.reset();
     m_dragImage.reset();
+    // The scene is freed, and sessions still report (output, titles) before the next build sets these again.
+    m_rows.clear();
+    m_groups.clear();
+    m_unheldRows.clear();
+    m_barWindows.clear();
+    m_captionLeads.clear();
+    m_builtPanes.clear();
+    m_rowList = nullptr;
+    m_dropLine = nullptr;
+    m_search = nullptr;
+    m_newButton = nullptr;
+    m_prefsButton = nullptr;
+    m_footTrack = nullptr;
+    m_footBar = nullptr;
+    m_agentBar = nullptr;
     m_bandStatus = nullptr;
+    m_backToPanes = nullptr;
+    m_contentSlot = nullptr;
+    m_bannerText = nullptr;
     for (Session& session : m_views) {
       session.view->sceneDestroyed();
     }
+    // After the views let go of their grids: closing a theme preview applies the settings to them.
+    closePalette(true);
+    closeBrowse(true);
+    m_split.reset();
   }
 
   void TerminalWindow::openUri(const std::string& uri) {
