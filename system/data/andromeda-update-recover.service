@@ -2,6 +2,8 @@
 Description=Andromeda: repair a system update that was cut off
 ConditionPathExists=|/var/lib/andromeda-update/interrupted
 ConditionPathExists=|/var/lib/andromeda-update/interrupted.new
+# Cut off while it synced or planned: pacman's lock is still there.
+ConditionPathExists=|/var/lib/pacman/andromeda-update
 After=local-fs.target
 
 [Service]
