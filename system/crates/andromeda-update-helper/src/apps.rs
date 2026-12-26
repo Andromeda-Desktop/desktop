@@ -108,6 +108,7 @@ impl Apps {
         conn: &Connection,
         emitter: &SignalEmitter<'_>,
     ) -> Result<(), CallError> {
+        let _call = self.helper.call();
         self.free()?;
         let package = {
             let wanted = id.to_owned();
@@ -133,7 +134,6 @@ impl Apps {
 
     /// Before the password too, so that nobody types it for nothing.
     fn free(&self) -> Result<(), CallError> {
-        self.helper.touch();
         if self.helper.running.load(Ordering::SeqCst) { Err(failed(&busy())) } else { Ok(()) }
     }
 
@@ -199,7 +199,6 @@ impl Apps {
                 }
             }
         };
-        self.helper.touch();
         let answer = answer.unwrap_or_else(|e| Err(e.into()));
         log::info!("{}: {}", task.message, answer.as_ref().map_or_else(|e| format!("{e:#}"), |()| "done".to_owned()));
         answer.map_err(|e| failed(&e))
@@ -245,6 +244,7 @@ impl Apps {
         #[zbus(connection)] conn: &Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), CallError> {
+        let _call = self.helper.call();
         self.free()?;
         let hash = sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit());
         if !hash || accepted.len() > 256 || accepted.iter().any(|a| a.len() > 256) {
@@ -267,7 +267,7 @@ impl Apps {
     /// everything is as before.
     #[allow(clippy::needless_pass_by_value)] // zbus hands the header by value
     fn cancel_file(&self, #[zbus(header)] header: Header<'_>) {
-        self.helper.touch();
+        let _call = self.helper.call();
         if header.sender().is_some_and(|sender| *self.asked_by() == sender.as_str()) {
             self.stop.store(true, Ordering::SeqCst);
         }
@@ -281,6 +281,7 @@ impl Apps {
         #[zbus(connection)] conn: &Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), CallError> {
+        let _call = self.helper.call();
         self.free()?;
         let folder = self.helper.state_dir.join("files");
         if andromeda_packages::files::Record::get(&folder, package).is_none() {
