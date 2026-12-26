@@ -3,7 +3,7 @@
 #include "render/render_target.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
-#include "render/scene/text_node.h"
+#include "ui/controls/label.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -58,15 +58,16 @@ namespace {
     background->setSize(w,h);
     background->setStyle({.fill={0.12F,0.16F,0.22F,1}});
     root.addChild(std::move(background));
-    std::vector<TextNode*> rows;
+    std::vector<Label*> rows;
     const char* labels[]={"Calculator 123 + 456","Menu ▾  ▏  ✓  ⌘  ⏻","नेपाली  العربية  Ελληνικά","Synthetic emoji 🙂 ✨","File 01 – café – résumé"};
     for(int i=0;i<(heavy?20:5);++i){
-      auto text=std::make_unique<TextNode>();
+      auto text=std::make_unique<Label>();
       text->setPosition(20+(i%3)*0.25F,20+i*(heavy?33.0F:54.0F));
       text->setFontSize(heavy?23.0F+(i%3)*2:16.0F+i*2);
-      text->setColor({0.95F,0.92F,0.89F,1});
+      text->setColor(Color{0.95F,0.92F,0.89F,1});
+      text->setMaxWidth(static_cast<float>(w-40));
       text->setText(heavy?cjk(i*36,36):std::string(labels[i]));
-      rows.push_back(static_cast<TextNode*>(root.addChild(std::move(text))));
+      rows.push_back(static_cast<Label*>(root.addChild(std::move(text))));
     }
     Result result;
     for(int frame=0;frame<4;++frame){
@@ -78,6 +79,7 @@ namespace {
       }else if(frame==3){
         target.forgetPixels();
       }
+      for(auto* row:rows)row->measure(target.renderer());
       root.layout(target.renderer());
       check(context.renderScene(target,&root),"render frame");
       auto& pixels=result.frames.emplace_back(static_cast<std::size_t>(bw)*bh*4);
