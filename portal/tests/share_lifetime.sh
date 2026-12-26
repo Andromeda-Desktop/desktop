@@ -144,5 +144,28 @@ picker_gone() { ! kill -0 "$picker" 2>/dev/null; }
 eventually 'an open picker closes with its frontend' picker_gone
 portal_runs
 
+# --- the shared window closes ---------------------------------------------------
+
+# pw-cat needs no session manager when it brings its own port configuration.
+readonly PORTS='{ adapter.auto-port-config = { mode = dsp } }'
+mkdir -p "$RUNTIME/call/pipewire/client.conf.d"
+echo 'context.properties = { module.rt = false, pipewire.access.portal.app_id = "org.andromeda.Call" }' \
+  >"$RUNTIME/call/pipewire/client.conf.d/app.conf"
+background player pw-cat --playback --raw -P "$PORTS" /dev/zero
+background microphone env XDG_CONFIG_HOME="$RUNTIME/call" pw-cat --record --raw -P "$PORTS" /dev/null
+sound() { [[ $(pw-link --links | grep -c -- '|-> pw-cat:input') == "$1" ]]; }
+choose win-a true
+share call
+eventually 'Share Sound links the player to the call' sound 2
+compositor 'close win-a'
+eventually 'the sound ends with the shared window' sound 0
+nodes 1 || fail 'the share itself ended'
+compositor 'screencast "kind":"window","identifier":"win-b"'
+eventually 'another window brings the sound back' sound 2
+compositor 'screencast "kind":"clear"'
+eventually 'clearing the target ends the sound' sound 0
+kill "$CLIENT_PID"
+eventually 'the call ends' nodes 0
+
 SUCCESS=1
-echo 'shares end with their frontend, and so does an open picker'
+echo 'shares end with their frontend, and their sound with their window'
