@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <chrono>
 #include <cstring>
+#include <deque>
 #include <exception>
 #include <fstream>
 #include <map>
@@ -445,6 +446,8 @@ struct PolkitAgent::Impl {
   Registration registration = Registration::Idle;
   bool m_nextInternal = false;
   std::unique_ptr<PendingAuth> pending;
+  // Requests that came while another one is shown, oldest first. Each gets its own helper when its turn comes.
+  std::deque<std::unique_ptr<PendingAuth>> waiting;
   std::unique_ptr<HelperConversation> conversation;
   // Bumped per conversation, so a line handler can tell that the one it reads from has ended.
   std::uint64_t conversationSerial = 0;
@@ -468,6 +471,7 @@ struct PolkitAgent::Impl {
   explicit Impl(SystemBus& systemBus) : bus(systemBus) {}
 
   ~Impl() {
+    cancelWaiting("PolkitAgent is being destroyed");
     finishPending(kErrorCancelled, "PolkitAgent is being destroyed");
     if (registration != Registration::Idle && authority != nullptr) {
       try {
@@ -529,6 +533,7 @@ struct PolkitAgent::Impl {
               registration = Registration::Idle;
               ++registerCall;
               if (!oldOwner.empty()) {
+                cancelWaiting("polkitd restarted");
                 clearPending(kErrorCancelled, "polkitd restarted");
               }
               if (!newOwner.empty()) {
@@ -618,23 +623,50 @@ struct PolkitAgent::Impl {
   void finishPending(const char* errorName, const std::string& reason) {
     stopConversation();
     if (pending != nullptr) {
-      try {
-        if (errorName == nullptr) {
-          pending->result.returnResults();
-        } else {
-          pending->result.returnError(sdbus::Error{sdbus::Error::Name{errorName}, reason});
-        }
-      } catch (const sdbus::Error& e) {
-        kLog.warn("BeginAuthentication reply failed: {}", e.what());
-      }
+      reply(*pending, errorName, reason);
     }
     pending.reset();
     clearConversationState();
   }
 
+  static void reply(PendingAuth& request, const char* errorName, const std::string& reason) {
+    try {
+      if (errorName == nullptr) {
+        request.result.returnResults();
+      } else {
+        request.result.returnError(sdbus::Error{sdbus::Error::Name{errorName}, reason});
+      }
+    } catch (const sdbus::Error& e) {
+      kLog.warn("BeginAuthentication reply failed: {}", e.what());
+    }
+  }
+
+  void cancelWaiting(const std::string& reason) {
+    for (const auto& request : waiting) {
+      reply(*request, kErrorCancelled, reason);
+    }
+    waiting.clear();
+  }
+
+  // The end of one request is always reported before the next one starts, so the dialog drops what was typed for it.
   void clearPending(const char* errorName, const std::string& reason) {
     finishPending(errorName, reason);
     emitStateChanged();
+    startNext();
+  }
+
+  void startNext() {
+    while (pending == nullptr && !waiting.empty()) {
+      pending = std::move(waiting.front());
+      waiting.pop_front();
+      kLog.info("authentication request for \"{}\"", pending->actionId);
+      clearConversationState();
+      if (!startConversation()) {
+        kLog.warn("polkit session startup failed for action \"{}\"", pending->actionId);
+        finishPending(kErrorFailed, "Failed to start authentication session");
+      }
+      emitStateChanged();
+    }
   }
 
   void beginAuthentication(
@@ -646,9 +678,6 @@ struct PolkitAgent::Impl {
       kLog.warn("BeginAuthentication from a peer that is not polkitd; refused");
       result.returnError(sdbus::Error{sdbus::Error::Name{kErrorFailed}, "only polkitd may begin authentication"});
       return;
-    }
-    if (pending != nullptr) {
-      finishPending(kErrorCancelled, "Replaced by a newer authentication request");
     }
     auto request = std::make_unique<PendingAuth>(PendingAuth{
         .actionId = actionId,
@@ -668,15 +697,8 @@ struct PolkitAgent::Impl {
       request->result.returnError(sdbus::Error{sdbus::Error::Name{kErrorFailed}, "no identities to authenticate"});
       return;
     }
-    pending = std::move(request);
-    kLog.info("authentication request for \"{}\"", pending->actionId);
-    clearConversationState();
-    if (!startConversation()) {
-      kLog.warn("polkit session startup failed for action \"{}\"", pending->actionId);
-      clearPending(kErrorFailed, "Failed to start authentication session");
-      return;
-    }
-    emitStateChanged();
+    waiting.push_back(std::move(request));
+    startNext();
   }
 
   bool startConversation() {
@@ -871,10 +893,18 @@ struct PolkitAgent::Impl {
   }
 
   void cancelFromAuthority(const std::string& cookie) {
-    if (!fromAuthority() || pending == nullptr || pending->cookie != cookie) {
+    if (!fromAuthority()) {
       return;
     }
-    clearPending(kErrorCancelled, "Authentication request cancelled by polkit");
+    if (pending != nullptr && pending->cookie == cookie) {
+      clearPending(kErrorCancelled, "Authentication request cancelled by polkit");
+      return;
+    }
+    const auto it = std::ranges::find(waiting, cookie, [](const auto& request) { return request->cookie; });
+    if (it != waiting.end()) {
+      reply(**it, kErrorCancelled, "Authentication request cancelled by polkit");
+      waiting.erase(it);
+    }
   }
 
   void submitResponse(const std::string& response) {
