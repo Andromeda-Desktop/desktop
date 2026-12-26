@@ -1,5 +1,7 @@
 #include "ui/files/photo_edit.h"
 
+#include "ui/files/photo_parts.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -161,17 +163,35 @@ namespace photo_edit {
     return marks;
   }
 
+  Recipe worn(Recipe r) {
+    std::erase_if(r.parts, [](const Part& part) { return part.grade == Grade{}; });
+    return r;
+  }
+
   Recipe cleaned(Recipe r, Size photo) {
     const auto within = [](float v, float low, float high, float fallback) {
       return std::isfinite(v) ? std::clamp(v, low, high) : fallback;
     };
+    const auto cleanedGrade = [&within](Grade g) {
+      for (const GradeValue& v : kGradeValues) {
+        g.*v.at = within(g.*v.at, -1.0F, 1.0F, 0.0F);
+      }
+      g.look = g.look > 0 && g.look < static_cast<int>(kLooks.size()) ? g.look : 0;
+      g.strength = g.look == 0 ? 1.0F : within(g.strength, 0.0F, 1.0F, 1.0F);
+      return g;
+    };
     r.turns &= 3;
     r.degrees = within(r.degrees, -kMaxDegrees, kMaxDegrees, 0.0F);
-    for (const GradeValue& v : kGradeValues) {
-      r.grade.*v.at = within(r.grade.*v.at, -1.0F, 1.0F, 0.0F);
+    r.grade = cleanedGrade(r.grade);
+    const Size mask = photo_parts::maskSize(photo);
+    std::erase_if(r.parts, [&mask](const Part& part) {
+      return !part.mask || part.mask->width != mask.width || part.mask->height != mask.height ||
+          part.mask->cover.size() != static_cast<std::size_t>(mask.width) * static_cast<std::size_t>(mask.height);
+    });
+    r.parts.resize(std::min(r.parts.size(), kMostParts));
+    for (Part& part : r.parts) {
+      part.grade = cleanedGrade(part.grade);
     }
-    r.grade.look = r.grade.look > 0 && r.grade.look < static_cast<int>(kLooks.size()) ? r.grade.look : 0;
-    r.grade.strength = r.grade.look == 0 ? 1.0F : within(r.grade.strength, 0.0F, 1.0F, 1.0F);
     r.marks = cleanedMarks(std::move(r.marks));
     r.cw = within(r.cw, 1e-3F, 1.0F, 1.0F);
     r.ch = within(r.ch, 1e-3F, 1.0F, 1.0F);
@@ -299,49 +319,89 @@ namespace photo_edit {
     return fitted(out, photo);
   }
 
-  Light light(const Grade& people) {
-    // The look under people's own values. Colour is a share of a share, so a black and white look stays that.
-    const Look& look = kLooks[static_cast<std::size_t>(people.look)];
-    const float strength = people.strength;
-    Grade g = people;
-    for (const GradeValue& v : kGradeValues) {
-      g.*v.at = v.at == &Grade::color ? ((1.0F + (people.*v.at)) * (1.0F + (look.grade.*v.at * strength))) - 1.0F
-                                      : std::clamp((people.*v.at) + (look.grade.*v.at * strength), -1.0F, 1.0F);
-    }
-    const float fade = look.fade * strength;
-    // Brightness bends the middle of the range; warmth moves red and blue against each other, tint green against both.
-    const float middle = std::exp2(-1.1F * g.brightness);
-    const std::array<float, 3> power{middle * (1.0F - (0.25F * g.warmth) - (0.06F * g.tint)), middle * (1.0F - (0.03F * g.warmth) + (0.16F * g.tint)),
-                                     middle * (1.0F + (0.3F * g.warmth) - (0.06F * g.tint))};
-    // Shadows and highlights each pull their own end of the range. Towards the middle they go further than away from it:
-    // that way darker stays darker.
-    const auto pulled = [](float v, float by) {
-      const float rest = 1.0F - v;
-      return v + ((by > 0.0F ? 2.2F : 1.0F) * by * v * rest * rest * rest);
-    };
-    // Contrast bends the two halves apart or flattens them.
-    const auto contrasted = [&](float v) {
-      if (g.contrast > 0.0F) {
-        const float bend = 4.0F * g.contrast;
-        return (std::tanh(bend * (v - 0.5F)) / std::tanh(bend / 2.0F) + 1.0F) / 2.0F;
+  namespace {
+    // The light of one channel as a function, and how far each colour goes from its grey.
+    struct Curve {
+      std::array<float, 3> power{};
+      Grade g;
+      float fade = 0.0F;
+
+      explicit Curve(const Grade& people) {
+        // The look under people's own values. Colour is a share of a share, so a black and white look stays that.
+        const Look& look = kLooks[static_cast<std::size_t>(people.look)];
+        const float strength = people.strength;
+        g = people;
+        for (const GradeValue& v : kGradeValues) {
+          g.*v.at = v.at == &Grade::color ? ((1.0F + (people.*v.at)) * (1.0F + (look.grade.*v.at * strength))) - 1.0F
+                                          : std::clamp((people.*v.at) + (look.grade.*v.at * strength), -1.0F, 1.0F);
+        }
+        fade = look.fade * strength;
+        // Brightness bends the middle of the range; warmth moves red and blue against each other, tint green against both.
+        const float middle = std::exp2(-1.1F * g.brightness);
+        power = {middle * (1.0F - (0.25F * g.warmth) - (0.06F * g.tint)), middle * (1.0F - (0.03F * g.warmth) + (0.16F * g.tint)),
+                 middle * (1.0F + (0.3F * g.warmth) - (0.06F * g.tint))};
       }
-      return 0.5F + ((v - 0.5F) * (1.0F + (0.5F * g.contrast)));
-    };
-    Light out;
-    out.color = 1.0F + g.color;
-    for (std::size_t c = 0; c < out.table.size(); ++c) {
-      for (std::size_t i = 0; i < 256; ++i) {
-        float v = static_cast<float>(i) / 255.0F;
-        v = power[c] == 1.0F ? v : std::pow(v, power[c]);
+      // Shadows and highlights each pull their own end of the range. Towards the middle they go further than away from it:
+      // that way darker stays darker.
+      static float pulled(float v, float by) {
+        const float rest = 1.0F - v;
+        return v + ((by > 0.0F ? 2.2F : 1.0F) * by * v * rest * rest * rest);
+      }
+      // Contrast bends the two halves apart or flattens them.
+      [[nodiscard]] float contrasted(float v) const {
+        if (g.contrast > 0.0F) {
+          const float bend = 4.0F * g.contrast;
+          return (std::tanh(bend * (v - 0.5F)) / std::tanh(bend / 2.0F) + 1.0F) / 2.0F;
+        }
+        return 0.5F + ((v - 0.5F) * (1.0F + (0.5F * g.contrast)));
+      }
+      [[nodiscard]] float at(std::size_t channel, float v) const {
+        v = power[channel] == 1.0F ? v : std::pow(v, power[channel]);
         v = pulled(v, g.shadows);
         v = 1.0F - pulled(1.0F - v, -g.highlights);
         v = g.contrast == 0.0F ? v : contrasted(v);
-        v = fade + (v * (1.0F - fade));
+        return fade + (v * (1.0F - fade));
+      }
+    };
+  } // namespace
+
+  Light light(const Grade& people) {
+    const Curve curve(people);
+    Light out;
+    out.color = 1.0F + curve.g.color;
+    for (std::size_t c = 0; c < out.table.size(); ++c) {
+      for (std::size_t i = 0; i < 256; ++i) {
+        const float v = curve.at(c, static_cast<float>(i) / 255.0F);
         out.exact[c][i] = v * 255.0F;
         out.table[c][i] = toByte(v);
       }
     }
     return out;
+  }
+
+  namespace {
+    constexpr std::size_t kFine = 4096;
+  }
+  FineLight::FineLight(const Grade& grade) {
+    const Curve curve(grade);
+    m_color = 1.0F + curve.g.color;
+    for (std::size_t c = 0; c < m_table.size(); ++c) {
+      m_table[c].resize(kFine + 1);
+      for (std::size_t i = 0; i <= kFine; ++i) {
+        m_table[c][i] = curve.at(c, static_cast<float>(i) / static_cast<float>(kFine));
+      }
+    }
+  }
+  std::array<float, 3> FineLight::operator()(const std::array<float, 3>& colour) const {
+    std::array<float, 3> v{};
+    for (std::size_t c = 0; c < v.size(); ++c) {
+      v[c] = m_table[c][static_cast<std::size_t>((std::clamp(colour[c], 0.0F, 1.0F) * static_cast<float>(kFine)) + 0.5F)];
+    }
+    const float grey = (0.299F * v[0]) + (0.587F * v[1]) + (0.114F * v[2]);
+    for (float& c : v) {
+      c = std::clamp(grey + ((c - grey) * m_color), 0.0F, 1.0F);
+    }
+    return v;
   }
 
   void applyLight(const std::uint8_t* in, std::uint8_t* out, std::size_t pixels, const Light& light) {
@@ -426,9 +486,72 @@ namespace photo_edit {
     const auto pixel = [&](std::ptrdiff_t x, std::ptrdiff_t y) { return rgba + ((at.base + (x * at.dx) + (y * at.dy)) * 4); };
     const std::size_t rowBytes = static_cast<std::size_t>(size.width) * 4;
 
-    const auto finishRow = [&](std::uint8_t* row) {
-      if (lit) {
-        applyLight(row, row, static_cast<std::size_t>(size.width), tables);
+    // The parts' light, each pixel worked out in one go from the photo's own, so nothing is rounded twice.
+    struct Lit {
+      photo_parts::Cover cover;
+      FineLight light;
+    };
+    std::vector<Lit> parts;
+    if (const Recipe used = worn(recipe); !used.parts.empty()) {
+      const photo_parts::Guide guide(photo_parts::guidePicture(rgba, photo), photo_parts::kEnlarge);
+      for (const Part& part : used.parts) {
+        parts.push_back({.cover = photo_parts::Cover(guide, *part.mask), .light = FineLight(part.grade)});
+      }
+    }
+    const FineLight whole(parts.empty() ? Grade{} : recipe.grade);
+    // Where a pixel of the turned photo lies on the untouched one, 0 to 1, from its strides.
+    const auto photoW = static_cast<float>(photo.width);
+    const auto photoH = static_cast<float>(photo.height);
+    const auto across = [&](std::ptrdiff_t stride) { return std::abs(stride) == 1 && photo.width > 1 ? static_cast<float>(stride) : 0.0F; };
+    const auto down = [&](std::ptrdiff_t stride) { return std::abs(stride) == 1 && photo.width > 1 ? 0.0F : static_cast<float>(stride > 0 ? 1 : -1); };
+    const float baseX = static_cast<float>(at.base % photo.width) + 0.5F;
+    const float baseY = static_cast<float>(at.base / photo.width) + 0.5F;
+
+    // `x`, `y` is the row's first pixel on the turned photo, `dx`, `dy` the way to its next.
+    const auto finishRow = [&](std::uint8_t* row, float x, float y, float dx, float dy) {
+      const auto n = static_cast<std::size_t>(size.width);
+      if (parts.empty()) {
+        if (lit) {
+          applyLight(row, row, n, tables);
+        }
+        return;
+      }
+      const float u = (baseX + (x * across(at.dx)) + (y * across(at.dy))) / photoW;
+      const float v = (baseY + (x * down(at.dx)) + (y * down(at.dy))) / photoH;
+      const float du = ((dx * across(at.dx)) + (dy * across(at.dy))) / photoW;
+      const float dv = ((dx * down(at.dx)) + (dy * down(at.dy))) / photoH;
+      static thread_local std::vector<float> covers;
+      covers.resize(n * parts.size());
+      std::array<bool, kMostParts> any{};
+      bool some = false;
+      for (std::size_t p = 0; p < parts.size() && p < any.size(); ++p) {
+        any[p] = parts[p].cover.row(row, n, u, v, du, dv, covers.data() + (p * n));
+        some = some || any[p];
+      }
+      if (!some) {
+        if (lit) {
+          applyLight(row, row, n, tables);
+        }
+        return;
+      }
+      for (std::size_t i = 0; i < n; ++i) {
+        std::uint8_t* o = row + (i * 4);
+        std::array<float, 3> colour{static_cast<float>(o[0]) / 255.0F, static_cast<float>(o[1]) / 255.0F, static_cast<float>(o[2]) / 255.0F};
+        if (lit) {
+          colour = whole(colour);
+        }
+        for (std::size_t p = 0; p < parts.size(); ++p) {
+          const float cover = any[p] ? covers[(p * n) + i] : 0.0F;
+          if (cover > 0.0F) {
+            const auto with = parts[p].light(colour);
+            for (std::size_t c = 0; c < 3; ++c) {
+              colour[c] += (with[c] - colour[c]) * cover;
+            }
+          }
+        }
+        for (std::size_t c = 0; c < 3; ++c) {
+          o[c] = static_cast<std::uint8_t>(std::clamp((colour[c] * 255.0F) + 0.5F, 0.0F, 255.0F));
+        }
       }
     };
     const auto straightRow = [&](int y, int left, int top) {
@@ -441,7 +564,7 @@ namespace photo_edit {
           std::memcpy(row + (static_cast<std::size_t>(x) * 4), p, 4);
         }
       }
-      finishRow(row);
+      finishRow(row, static_cast<float>(left), static_cast<float>(top + y), 1.0F, 0.0F);
     };
     const float cosine = std::cos(radians(recipe.degrees));
     const float sine = std::sin(radians(recipe.degrees));
@@ -479,7 +602,8 @@ namespace photo_edit {
         }
         o[3] = static_cast<std::uint8_t>(alpha + 0.5F);
       }
-      finishRow(row);
+      finishRow(row, (px0 * cosine) + (py * sine) + (static_cast<float>(turned.width) / 2.0F) - 0.5F,
+                (py * cosine) - (px0 * sine) + (static_cast<float>(turned.height) / 2.0F) - 0.5F, cosine, -sine);
     };
 
     const Frame f = frameOf(recipe, turned);
@@ -497,15 +621,15 @@ namespace photo_edit {
     if (threads == 0) {
       threads = std::clamp(std::thread::hardware_concurrency(), 1U, 8U);
     }
-    // A thread per part only pays for itself on a photo, not on a thumbnail.
+    // A thread per share only pays for itself on a photo, not on a thumbnail.
     constexpr std::size_t kPixelsPerThread = 256 * 1024;
     const std::size_t pixels = out.rgba.size() / 4;
-    const int parts = static_cast<int>(std::clamp<std::size_t>(pixels / kPixelsPerThread, 1, threads));
+    const int shares = static_cast<int>(std::clamp<std::size_t>(pixels / kPixelsPerThread, 1, threads));
     std::vector<std::jthread> workers;
-    for (int i = 1; i < parts; ++i) {
-      workers.emplace_back(rows, size.height * i / parts, size.height * (i + 1) / parts);
+    for (int i = 1; i < shares; ++i) {
+      workers.emplace_back(rows, size.height * i / shares, size.height * (i + 1) / shares);
     }
-    rows(0, size.height / parts);
+    rows(0, size.height / shares);
     workers.clear(); // joins
     return out;
   }

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -76,8 +77,24 @@ namespace photo_edit {
   };
   inline constexpr std::array<const char*, 7> kMarkNames{"pen", "marker", "arrow", "box", "text", "blur", "solid"};
 
+  // Which pixels of the untouched photo belong to a part of it, 255 = all of the pixel.
+  struct Mask {
+    int width = 0;
+    int height = 0;
+    std::vector<std::uint8_t> cover;
+    bool operator==(const Mask&) const = default;
+  };
+  inline constexpr int kMaskPx = 1024; // its longer side at most
+  // A part of the photo with a light of its own, over the whole photo's. photo_parts.h finds and brushes its mask.
+  struct Part {
+    std::shared_ptr<const Mask> mask; // never null in a recipe
+    Grade grade;
+    bool operator==(const Part& other) const { return grade == other.grade && (mask == other.mask || (mask && other.mask && *mask == *other.mask)); }
+  };
+  inline constexpr std::size_t kMostParts = 8;
+
   // What people changed, always counted from the untouched photo. Applied in this order: quarter turns, mirror,
-  // straighten, crop, light.
+  // straighten, crop, light, the parts' light.
   struct Recipe {
     int turns = 0;       // quarter turns clockwise, 0 to 3
     bool mirror = false; // left and right swapped, after the turns
@@ -88,6 +105,7 @@ namespace photo_edit {
     float cw = 1.0F;
     float ch = 1.0F;
     Grade grade;
+    std::vector<Part> parts; // each over the ones before it
     std::vector<Mark> marks; // the later ones on top, and all of them over the light
 
     bool operator==(const Recipe&) const = default;
@@ -95,6 +113,9 @@ namespace photo_edit {
     // Only quarter turns and a mirror: a file format with an orientation tag needs no new pixels for these.
     [[nodiscard]] bool onlyTurned() const;
   };
+
+  // The recipe without the parts that change nothing: one just pressed has no light yet.
+  [[nodiscard]] Recipe worn(Recipe recipe);
 
   inline constexpr float kMaxDegrees = 45.0F;
 
@@ -146,6 +167,16 @@ namespace photo_edit {
   [[nodiscard]] Light light(const Grade& grade);
   // `out` may be `in`. Alpha is copied.
   void applyLight(const std::uint8_t* in, std::uint8_t* out, std::size_t pixels, const Light& light);
+  // The same for one colour of any fineness, 0 to 1 each.
+  class FineLight {
+  public:
+    explicit FineLight(const Grade& grade);
+    [[nodiscard]] std::array<float, 3> operator()(const std::array<float, 3>& colour) const;
+
+  private:
+    std::array<std::vector<float>, 3> m_table;
+    float m_color = 1.0F;
+  };
 
   // Brightness and contrast that suit the photo, read from a sample of its pixels. The rest of the recipe is kept.
   [[nodiscard]] Recipe automatic(Recipe recipe, const std::uint8_t* rgba, Size size);

@@ -1,11 +1,15 @@
 #pragma once
 
 #include "render/core/texture_handle.h"
+#include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "ui/controls/context_menu.h"
+#include "ui/controls/zoom_pan.h"
 #include "ui/files/photo_dial.h"
 #include "ui/files/photo_edit.h"
 #include "ui/files/photo_ink.h"
+#include "ui/files/photo_parts.h"
+#include "ui/files/photo_parts_bar.h"
 
 #include <array>
 #include <chrono>
@@ -22,7 +26,6 @@ class Box;
 class Button;
 class Flex;
 class Image;
-class InputArea;
 class Label;
 class Renderer;
 class TextureShaderNode;
@@ -70,12 +73,21 @@ public:
     PhotoInk::Brush brush;
     std::vector<Step> undo;
     std::vector<Step> redo;
+    // The whole photo's own pixels, for what a zoom shows; the host's `source` holds them.
+    const std::uint8_t* pixels = nullptr;
     std::shared_ptr<const void> source; // the host's own
+    // What Light, Color and Looks act on: one of now.recipe.parts, -1 = the whole photo.
+    int part = -1;
+    PhotoPartsBar::Picking picking = PhotoPartsBar::Picking::None;
+    std::shared_ptr<const photo_parts::Edges> edges; // made when a part is first wanted
+    std::shared_ptr<photo_parts::Finder> finder;     // the host's; none = parts are brushed
+    ZoomPan::Place zoom{.fits = true};
 
-    [[nodiscard]] bool changed() const { return now.recipe != opened; }
+    [[nodiscard]] bool changed() const { return photo_edit::worn(now.recipe) != photo_edit::worn(opened); }
   };
 
   static constexpr int kPreviewPx = 2048;
+  static constexpr float kBrush = 22.0F; // half the brush for a part, on screen: a zoom makes it finer
 
   struct Host {
     std::function<void()> invalidate;
@@ -115,6 +127,7 @@ private:
   void buildSave();
   void buildPicker();
   void buildControls();
+  void buildParts();
   PhotoDial* addDial(PhotoDial::Look look, std::function<Step(Step, float)> with);
   PhotoTile* addTile(PhotoTile::Look look, std::function<void()> onPress);
 
@@ -135,6 +148,44 @@ private:
   void pressShape(Shape shape, bool upright);
   void show(Group group);
   void syncInk();
+
+  // The parts.
+  using Picking = PhotoPartsBar::Picking;
+  using MaskPtr = photo_parts::MaskPtr;
+  [[nodiscard]] bool grading() const { return !marking() && m_session->group != Group::Crop; } // Light, Color or Looks
+  [[nodiscard]] photo_edit::Grade& gradeOf(photo_edit::Recipe& recipe) const; // the light that the sliders act on
+  [[nodiscard]] photo_edit::Grade gradeNow() const { return gradeOf(m_session->now.recipe); }
+  [[nodiscard]] const photo_edit::Part* partNow() const;
+  void choosePart(int part);
+  void pick(Picking picking);
+  void withEdges(std::function<void()> then);
+  void everythingElse();
+  void removePart();
+  void hoverPart(float x, float y);
+  void askThing(); // for what lies under the pointer
+  void pressPart(float x, float y);
+  void brush(float x, float y);
+  void endBrush();
+  // Takes what was pressed or brushed into the parts as the present picking says.
+  void take(std::function<photo_edit::Mask()> found);
+  void syncParts();
+  void syncMarked();
+  void paintParts(Renderer& renderer, bool fresh);
+  void paintThumbs(Renderer& renderer);
+  [[nodiscard]] std::shared_ptr<const photo_parts::Cover> coverOf(const MaskPtr& mask);
+  [[nodiscard]] photo_edit::Point toUntouched(float x, float y) const; // 0 to 1 each way; from this node
+  [[nodiscard]] bool onPhoto(float x, float y) const;
+
+  // The zoom.
+  void wireZoom(InputArea& area);
+  bool pan(const InputArea::PointerData& data);           // true when the press or the release moves the photo
+  bool doubleClicked(const InputArea::PointerData& data); // which then went between the whole photo and its own size
+  [[nodiscard]] bool handled() const; // the crop's handles show and can be taken
+  [[nodiscard]] bool zoomed() const { return !m_zoom.fits() && m_zoom.target() > m_zoom.fitScale() * 1.001F; }
+  [[nodiscard]] bool canZoom() const { return m_session->ready && m_session->group != Group::Crop && m_photoRect.width > 0.0F; }
+  void zoomTo(float scale, float x, float y);
+  void zoomBy(float steps); // about the middle
+  void sharpen(Renderer& renderer);
   [[nodiscard]] bool marking() const { return m_session->group == Group::Draw || m_session->group == Group::Hide; }
   void saveMenu();
   void ask(Ask what);
@@ -145,6 +196,7 @@ private:
   void showValues();
 
   [[nodiscard]] bool live() const;
+  [[nodiscard]] std::vector<TextureHandle*> ownTextures();
   [[nodiscard]] static bool changedIn(Group group, const photo_edit::Recipe& recipe);
   [[nodiscard]] photo_edit::Grade autoGrade();
   [[nodiscard]] float ratio(const Step& step) const;
@@ -166,10 +218,63 @@ private:
   std::optional<std::pair<int, bool>> m_turnedFor;
   TextureHandle m_small{}; // the same photo for the strips and tiles
   TextureHandle m_hazy{};  // and blurred, for Blur
+  TextureHandle m_ofPart{}; // the chosen part under the whole photo's light, for the strips and tiles
+  std::array<TextureHandle, 2> m_covers{}; // of the parts, four in each
+  TextureHandle m_marked{}; // what is being chosen
+  std::array<TextureHandle, photo_edit::kMostParts> m_thumbs{};
   int m_turnedCount = 0; // its changes
   TextureHandle m_texture{};
   bool m_painted = false; // the texture holds m_turned
-  std::optional<photo_edit::Grade> m_autoLight; // what Auto gives this photo
+  std::optional<photo_edit::Grade> m_autoLight; // what Auto gives this photo, or its chosen part
+  std::pair<MaskPtr, photo_edit::Grade> m_autoFor; // the part and the light under it
+
+  ZoomPan m_zoom;
+  bool m_panning = false;
+  bool m_pinching = false;
+  float m_panX = 0.0F;
+  float m_panY = 0.0F;
+  std::chrono::steady_clock::time_point m_clickedAt{};
+  // The photo's own pixels over what a zoom shows; the texture under it is only kPreviewPx long.
+  struct Sharp {
+    photo_parts::Bounds region; // of the turned photo
+    int turns = 0;
+    bool mirror = false;
+    float scale = 0.0F; // screen pixels per photo pixel it was made for
+    photo_edit::Picture picture;
+  };
+  std::shared_ptr<Sharp> m_sharp;
+  bool m_sharpening = false;
+  bool m_sharpPainted = false;
+  TextureHandle m_sharpTexture{};
+  std::array<TextureHandle, 2> m_sharpCovers{};
+  TextureShaderNode* m_sharpNode = nullptr;
+
+  // Choosing a part.
+  std::vector<std::pair<MaskPtr, std::shared_ptr<const photo_parts::Cover>>> m_known; // the covers of the masks in use
+  std::vector<MaskPtr> m_coversFor;
+  MaskPtr m_thing;      // under the pointer
+  float m_thingX = 0.0F; // where it was asked for
+  float m_thingY = 0.0F;
+  bool m_asking = false;
+  bool m_taking = false; // a press or a stroke is being worked out
+  bool m_waiting = false; // a press for the finder
+  float m_pointerX = 0.0F;
+  float m_pointerY = 0.0F;
+  bool m_pointerIn = false;
+  std::shared_ptr<photo_edit::Mask> m_stroke; // under the brush now
+  bool m_pressed = false;
+  int m_pointed = -1; // the part whose picture the pointer is on
+  std::vector<std::function<void()>> m_onEdges;
+  bool m_makingEdges = false;
+  bool m_markedDirty = true;
+  std::vector<std::pair<MaskPtr, photo_edit::Grade>> m_thumbsFor; // the strips' part first, then every part
+  std::pair<int, bool> m_thumbsTurn;
+  Box* m_brushRing = nullptr;
+  Box* m_brushDark = nullptr;
+  PhotoPartsBar* m_partsBar = nullptr;
+  float m_capsuleAlpha = 0.0F;
+  Flex* m_zoomBar = nullptr;
+  Button* m_zoomText = nullptr;
   bool m_before = false; // held: the photo without its light and its tilt
 
   Node* m_photoClip = nullptr; // the stage; a tilted photo is wider than it

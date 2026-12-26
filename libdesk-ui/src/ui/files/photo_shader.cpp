@@ -3,7 +3,9 @@
 #include "render/programs/smooth_corner_glsl.h"
 #include "render/scene/texture_shader_node.h"
 
+#include <algorithm>
 #include <array>
+#include <format>
 #include <string>
 
 using photo_edit::Grade;
@@ -36,6 +38,7 @@ uniform float u_look_tint;
 uniform float u_look_color;
 uniform float u_look_fade;
 uniform float u_strength;
+// @parts_uniforms
 varying vec2 v_texcoord;
 
 // @smooth_corner
@@ -95,10 +98,65 @@ void main() {
                       mixed(swept(4.0, u_shadows, at), u_look_shadows * strength), mixed(swept(5.0, u_warmth, at), u_look_warmth * strength),
                       mixed(swept(6.0, u_tint, at), u_look_tint * strength),
                       (1.0 + swept(7.0, u_color, at)) * (1.0 + u_look_color * strength) - 1.0, u_look_fade * strength);
+  // @parts
   float a = photo.a * u_opacity * cover;
   gl_FragColor = vec4(color * a, a);
 }
 )";
+
+  constexpr std::size_t kValues = 8; // of a part's light, in the order of graded()
+  static_assert(photo_edit::kMostParts == 8);
+
+  // The photo's own shader: kFragment with a layer for every part.
+  std::string photoFragment() {
+    std::string text = smooth_corner::fragment(kFragment);
+    const auto put = [&text](std::string_view mark, const std::string& with) { text.replace(text.find(mark), mark.size(), with); };
+    put("// @parts_uniforms", std::format(R"(
+uniform sampler2D u_covers0;
+uniform sampler2D u_covers1;
+uniform sampler2D u_marked;
+uniform float u_part[{}];
+uniform float u_count;
+uniform float u_mark;
+uniform float u_mark_red;
+uniform float u_mark_green;
+uniform float u_mark_blue;
+uniform float u_mark_left;
+uniform float u_mark_top;
+uniform float u_mark_width;
+uniform float u_mark_height;)", photo_edit::kMostParts * kValues));
+    std::string layers = "vec4 covers = vec4(0.0);\n  if (u_count > 0.5) covers = texture2D(u_covers0, v_texcoord);\n";
+    for (std::size_t i = 0; i < photo_edit::kMostParts; ++i) {
+      if (i == 4) {
+        layers += "  if (u_count > 4.5) covers = texture2D(u_covers1, v_texcoord);\n";
+      }
+      std::string values;
+      for (std::size_t v = 0; v < kValues; ++v) {
+        values += std::format(", u_part[{}]", (i * kValues) + v);
+      }
+      layers += std::format("  if (u_count > {0}.5 && covers.{1} > 0.0) color = mix(color, graded(color{2}), covers.{1});\n", i, "rgba"[i % 4], values);
+    }
+    put("// @parts", layers + R"(
+  if (u_mark > 0.0) {
+    float marked = texture2D(u_marked, vec2(u_mark_left, u_mark_top) + v_texcoord * vec2(u_mark_width, u_mark_height)).a;
+    float grey = dot(color, vec3(0.299, 0.587, 0.114));
+    color = mix(color, vec3(u_mark_red, u_mark_green, u_mark_blue) * (0.55 + 0.6 * grey), 0.55 * marked);
+    float line = clamp(1.6 - abs(marked - 0.5) / max(fwidth(marked), 2e-2), 0.0, 1.0);
+    color = mix(color, vec3(1.0), 0.9 * line);
+  })");
+    return text;
+  }
+  // "u_part[0]" and so on: a uniform's name must outlive every draw.
+  const std::string& partName(std::size_t i) {
+    static const auto names = [] {
+      std::array<std::string, photo_edit::kMostParts * kValues> out;
+      for (std::size_t n = 0; n < out.size(); ++n) {
+        out[n] = std::format("u_part[{}]", n);
+      }
+      return out;
+    }();
+    return names[i];
+  }
 
   constexpr std::array<std::string_view, 7> kNames{"u_brightness", "u_contrast", "u_highlights", "u_shadows", "u_warmth", "u_tint", "u_color"};
   constexpr std::array<std::string_view, 7> kLookNames{"u_look_brightness", "u_look_contrast", "u_look_highlights", "u_look_shadows",
@@ -112,6 +170,42 @@ namespace photo_shader {
     static const std::string source = smooth_corner::fragment(kFragment);
     node.setFragment(source);
     node.setUniform("u_aspect", aspect);
+  }
+
+  void setUpPhoto(TextureShaderNode& node) {
+    static const std::string source = photoFragment();
+    node.setFragment(source);
+    node.setUniform("u_aspect", 0.0F);
+  }
+
+  void setParts(TextureShaderNode& node, std::span<const photo_edit::Part> parts, TextureId first, TextureId second) {
+    const std::size_t count = std::min(parts.size(), photo_edit::kMostParts);
+    node.setUniform("u_count", static_cast<float>(count));
+    node.setTexture("u_covers0", first);
+    node.setTexture("u_covers1", second);
+    for (std::size_t i = 0; i < count; ++i) {
+      const Grade& g = parts[i].grade;
+      const auto& look = photo_edit::kLooks[static_cast<std::size_t>(g.look)];
+      for (std::size_t v = 0; v < kNames.size(); ++v) {
+        const auto at = photo_edit::kGradeValues[v].at;
+        const float value = at == &Grade::color ? ((1.0F + (g.*at)) * (1.0F + (look.grade.*at * g.strength))) - 1.0F
+                                                : std::clamp((g.*at) + (look.grade.*at * g.strength), -1.0F, 1.0F);
+        node.setUniform(partName((i * kValues) + v), value);
+      }
+      node.setUniform(partName((i * kValues) + kNames.size()), look.fade * g.strength);
+    }
+  }
+
+  void setMarked(TextureShaderNode& node, TextureId area, const Color& tint, const photo_parts::Bounds& region) {
+    node.setTexture("u_marked", area);
+    node.setUniform("u_mark", area != 0 ? 1.0F : 0.0F);
+    node.setUniform("u_mark_red", tint.r);
+    node.setUniform("u_mark_green", tint.g);
+    node.setUniform("u_mark_blue", tint.b);
+    node.setUniform("u_mark_left", region.left);
+    node.setUniform("u_mark_top", region.top);
+    node.setUniform("u_mark_width", region.right - region.left);
+    node.setUniform("u_mark_height", region.bottom - region.top);
   }
 
   void setShape(TextureShaderNode& node, float radius) {

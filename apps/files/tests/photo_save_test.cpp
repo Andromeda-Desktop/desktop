@@ -2,6 +2,8 @@
 // replace a file, and every save can be taken back.
 #include "photo_save.h"
 
+#include "ui/files/photo_parts.h"
+
 #include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
@@ -185,6 +187,44 @@ int main() {
       CHECK(marks[2].points.size() == static_cast<std::size_t>(length) && std::abs(marks[2].points.back().x - line.points.back().x) < 1e-4F);
     }
     CHECK(third && photo_save::undo(lake, third->undo, kCodec).has_value());
+    CHECK(read(lake) == before);
+  }
+
+  // Parts with a light of their own come back with their masks to the byte, and a broken note loses them, not the photo.
+  {
+    const auto mask = [](int width, int height, auto cover) {
+      photo_edit::Mask m{.width = width, .height = height, .cover = {}};
+      for (int i = 0; i < width * height; ++i) {
+        m.cover.push_back(static_cast<std::uint8_t>(cover(i)));
+      }
+      return std::make_shared<const photo_edit::Mask>(std::move(m));
+    };
+    const auto size = photo_parts::maskSize({.width = 40, .height = 32});
+    Recipe lit = crop;
+    lit.parts = {{.mask = mask(size.width, size.height, [](int i) { return i % 7 == 0 ? 255 : i % 251; }), .grade = {.brightness = -0.5F}},
+                 {.mask = mask(size.width, size.height, [](int i) { return i < 300 ? 255 : 0; }), .grade = {.warmth = 0.25F, .look = 2, .strength = 0.5F}}};
+    const std::string before = read(lake);
+    const auto saved = opened ? photo_save::save(*opened, lit, false, pictures, kCodec) : std::unexpected(photo_save::Problem::Failed);
+    CHECK(saved.has_value());
+    CHECK(pixels(lake) != *std::optional(decode(lake, before)->rgba));
+    auto again = photo_save::open(lake, kCodec);
+    CHECK(again && again->kept && again->recipe.parts == lit.parts);
+    CHECK(again && again->recipe.grade.look == 4);
+    for (const auto& note : fs::directory_iterator(photo_save::originalsFolder() / "edits")) {
+      const std::string text = read(note.path());
+      const auto at = text.find("\"mask\":\"");
+      if (at != std::string::npos) {
+        std::string bent = text;
+        bent[at + 20] = bent[at + 20] == 'A' ? 'B' : 'A';
+        write(note.path(), bent);
+        again = photo_save::open(lake, kCodec);
+        CHECK(again && again->kept && again->recipe.parts.size() < 2);
+        write(note.path(), text);
+      }
+    }
+    lit.parts[0].mask = mask(3, 3, [](int) { return 255; }); // of another photo
+    CHECK(opened && !photo_save::save(*opened, lit, false, pictures, kCodec));
+    CHECK(saved && photo_save::undo(lake, saved->undo, kCodec).has_value());
     CHECK(read(lake) == before);
   }
 

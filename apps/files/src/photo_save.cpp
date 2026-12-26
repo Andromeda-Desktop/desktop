@@ -15,8 +15,10 @@
 #include <fcntl.h>
 #include <format>
 #include <fstream>
+#include <gio/gio.h>
 #include <glib.h>
 #include <iterator>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <ranges>
 #include <stdio.h>
@@ -24,6 +26,7 @@
 #include <sys/xattr.h>
 #include <unistd.h>
 #include <utility>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -226,17 +229,86 @@ namespace photo_save {
       return {};
     }
 
+    // A part's mask in the note: deflated, in base64. Mostly even areas, so 1024 by 768 comes to some 20 to 60 KB.
+    std::string packed(const std::vector<std::uint8_t>& cover) {
+      GConverter* converter = G_CONVERTER(g_zlib_compressor_new(G_ZLIB_COMPRESSOR_FORMAT_ZLIB, 6));
+      std::vector<std::uint8_t> out(cover.size() + (cover.size() / 100) + 64);
+      std::size_t in = 0;
+      std::size_t have = 0;
+      GConverterResult result = G_CONVERTER_CONVERTED;
+      while (result == G_CONVERTER_CONVERTED && have < out.size()) {
+        gsize read = 0;
+        gsize written = 0;
+        result = g_converter_convert(converter, cover.data() + in, cover.size() - in, out.data() + have, out.size() - have,
+                                     G_CONVERTER_INPUT_AT_END, &read, &written, nullptr);
+        in += read;
+        have += written;
+      }
+      g_object_unref(converter);
+      if (result != G_CONVERTER_FINISHED) {
+        return {};
+      }
+      gchar* text = g_base64_encode(out.data(), have);
+      std::string base64 = text;
+      g_free(text);
+      return base64;
+    }
+    // Exactly `size` bytes, or none: the note says how large the mask is, and nothing larger is unpacked.
+    std::vector<std::uint8_t> unpacked(const std::string& base64, std::size_t size) {
+      gsize length = 0;
+      guchar* bytes = g_base64_decode(base64.c_str(), &length);
+      GConverter* converter = G_CONVERTER(g_zlib_decompressor_new(G_ZLIB_COMPRESSOR_FORMAT_ZLIB));
+      std::vector<std::uint8_t> out(size + 1); // one more: a longer one does not end in it
+      std::size_t in = 0;
+      std::size_t have = 0;
+      GConverterResult result = G_CONVERTER_CONVERTED;
+      while (result == G_CONVERTER_CONVERTED && have < out.size()) {
+        gsize read = 0;
+        gsize written = 0;
+        result = g_converter_convert(converter, bytes + in, length - in, out.data() + have, out.size() - have, G_CONVERTER_INPUT_AT_END,
+                                     &read, &written, nullptr);
+        in += read;
+        have += written;
+      }
+      g_object_unref(converter);
+      g_free(bytes);
+      out.resize(result == G_CONVERTER_FINISHED && have == size ? size : 0);
+      return out;
+    }
+
+    void addGrade(nlohmann::json& j, const photo_edit::Grade& grade) {
+      for (const auto& v : photo_edit::kGradeValues) {
+        j[v.name] = grade.*v.at;
+      }
+      if (grade.look != 0) {
+        j["look"] = photo_edit::kLooks[static_cast<std::size_t>(grade.look)].name;
+        j["strength"] = grade.strength;
+      }
+    }
+    photo_edit::Grade gradeOf(const nlohmann::json& j) {
+      const auto number = [&j](const char* key) { return j.contains(key) && j[key].is_number() ? j[key].get<float>() : 0.0F; };
+      photo_edit::Grade out;
+      for (const auto& v : photo_edit::kGradeValues) {
+        out.*v.at = number(v.name);
+      }
+      const std::string name = j.contains("look") && j["look"].is_string() ? j["look"].get<std::string>() : std::string();
+      if (const auto look = std::ranges::find(photo_edit::kLooks, name, &photo_edit::Look::name); look != photo_edit::kLooks.end()) {
+        out.look = static_cast<int>(look - photo_edit::kLooks.begin());
+        out.strength = number("strength");
+      }
+      return out;
+    }
+
     std::string toJson(const Kept& k, const std::string& check) {
       const photo_edit::Recipe& r = k.recipe;
       nlohmann::json j{{"version", 1}, {"photo", check}, {"original", k.original}, {"base", k.base}, {"extension", k.extension},
                        {"mtime", k.mtimeNs}, {"turns", r.turns}, {"mirror", r.mirror}, {"degrees", r.degrees},
                        {"crop", {r.cx, r.cy, r.cw, r.ch}}};
-      for (const auto& v : photo_edit::kGradeValues) {
-        j[v.name] = r.grade.*v.at;
-      }
-      if (r.grade.look != 0) {
-        j["look"] = photo_edit::kLooks[static_cast<std::size_t>(r.grade.look)].name;
-        j["strength"] = r.grade.strength;
+      addGrade(j, r.grade);
+      for (const photo_edit::Part& part : r.parts) {
+        nlohmann::json p{{"width", part.mask->width}, {"height", part.mask->height}, {"mask", packed(part.mask->cover)}};
+        addGrade(p, part.grade);
+        j["parts"].push_back(std::move(p));
       }
       for (const photo_edit::Mark& mark : r.marks) {
         nlohmann::json points = nlohmann::json::array();
@@ -249,14 +321,16 @@ namespace photo_save {
       }
       return j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     }
-    // What fits in the photo's own attribute. Drawings can be long: then it names the original alone, for no photo in
+    // What fits in the photo's own attribute. Drawings can be long and parts always are: then it names the original alone, for no photo in
     // particular, and the recipe comes from the note.
     std::string attributeOf(Kept k, const std::string& check) {
-      std::string all = toJson(k, check);
-      if (all.size() <= kAttributeMost) {
-        return all;
+      if (k.recipe.parts.empty()) {
+        if (std::string all = toJson(k, check); all.size() <= kAttributeMost) {
+          return all;
+        }
       }
       k.recipe.marks.clear();
+      k.recipe.parts.clear();
       return toJson(k, {});
     }
 
@@ -290,12 +364,20 @@ namespace photo_save {
       r.turns = static_cast<int>(std::clamp(number("turns"), 0.0F, 3.0F));
       r.mirror = j.contains("mirror") && j["mirror"].is_boolean() && j["mirror"].get<bool>();
       r.degrees = number("degrees");
-      for (const auto& v : photo_edit::kGradeValues) {
-        r.grade.*v.at = number(v.name);
-      }
-      if (const auto look = std::ranges::find(photo_edit::kLooks, word("look"), &photo_edit::Look::name); look != photo_edit::kLooks.end()) {
-        r.grade.look = static_cast<int>(look - photo_edit::kLooks.begin());
-        r.grade.strength = number("strength");
+      r.grade = gradeOf(j);
+      if (j.contains("parts") && j["parts"].is_array()) {
+        for (const auto& p : j["parts"]) {
+          const auto side = [&p](const char* key) { return p.contains(key) && p[key].is_number_unsigned() ? p[key].template get<std::uint64_t>() : 0; };
+          if (!p.is_object() || r.parts.size() == photo_edit::kMostParts || !p.contains("mask") || !p["mask"].is_string() ||
+              side("width") < 1 || side("width") > photo_edit::kMaskPx || side("height") < 1 || side("height") > photo_edit::kMaskPx) {
+            continue;
+          }
+          photo_edit::Mask mask{.width = static_cast<int>(side("width")), .height = static_cast<int>(side("height")),
+                                .cover = unpacked(p["mask"].template get<std::string>(), side("width") * side("height"))};
+          if (!mask.cover.empty()) {
+            r.parts.push_back({.mask = std::make_shared<const photo_edit::Mask>(std::move(mask)), .grade = gradeOf(p)});
+          }
+        }
       }
       if (j.contains("marks") && j["marks"].is_array()) {
         for (const auto& m : j["marks"]) {
@@ -450,8 +532,8 @@ namespace photo_save {
 
   std::expected<Saved, Problem> save(const Opened& photo, const photo_edit::Recipe& wanted, bool copy, const fs::path& pictures, const Codec& codec) {
     const photo_edit::Recipe recipe = photo_edit::cleaned(wanted, photo.size());
-    if (recipe.marks.size() != wanted.marks.size()) {
-      return std::unexpected(Problem::Failed); // never a file without something that hides a part of it
+    if (recipe.marks.size() != wanted.marks.size() || recipe.parts.size() != wanted.parts.size()) {
+      return std::unexpected(Problem::Failed); // never a file without something that hides a part of it, or without an edit
     }
     Undo undo{.check = {}, .kept = photo.kept, .turn = photo_meta::orientationOf(photo.bytes), .mtimeNs = 0};
     if (undo.kept && undo.kept->base.empty()) {

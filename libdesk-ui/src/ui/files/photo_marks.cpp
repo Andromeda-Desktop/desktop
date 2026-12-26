@@ -452,6 +452,49 @@ namespace photo_marks {
     return smoothed(grid);
   }
 
+  void lightBlurred(Picture& blurred, const Recipe& recipe, const Mark& mark) {
+    const auto light = photo_edit::light(recipe.grade);
+    std::vector<std::pair<photo_edit::FineLight, float>> parts;
+    for (const photo_edit::Part& part : recipe.parts) {
+      if (part.grade == photo_edit::Grade{} || part.mask == nullptr || part.mask->cover.empty()) {
+        continue;
+      }
+      const Size untouched{.width = part.mask->width, .height = part.mask->height};
+      const Size whole = photo_edit::turnedSize(untouched, recipe.turns);
+      const auto longer = static_cast<float>(std::max(whole.width, whole.height));
+      constexpr int kSamples = 16;
+      float sum = 0.0F;
+      for (int i = 0; i < kSamples * kSamples; ++i) {
+        const auto along = [](int n) { return ((static_cast<float>(n) + 0.5F) * 2.0F / static_cast<float>(kSamples)) - 1.0F; };
+        const Point in = turned({.x = along(i % kSamples) * mark.points[1].x, .y = along(i / kSamples) * mark.points[1].y}, mark.degrees);
+        const auto cell = [&](float v, int side) { return std::clamp(static_cast<int>((v * longer) + (static_cast<float>(side) / 2.0F)), 0, side - 1); };
+        sum += part.mask->cover[photo_edit::pixelAt(untouched, recipe, cell(mark.points[0].x + in.x, whole.width), cell(mark.points[0].y + in.y, whole.height))];
+      }
+      parts.emplace_back(photo_edit::FineLight(part.grade), sum / static_cast<float>(kSamples * kSamples * 255));
+    }
+    if (parts.empty()) {
+      photo_edit::applyLight(blurred.rgba.data(), blurred.rgba.data(), blurred.rgba.size() / 4, light);
+      return;
+    }
+    const photo_edit::FineLight whole(recipe.grade);
+    for (std::size_t i = 0; i + 3 < blurred.rgba.size(); i += 4) {
+      std::array<float, 3> colour{};
+      for (std::size_t c = 0; c < 3; ++c) {
+        colour[c] = static_cast<float>(blurred.rgba[i + c]) / 255.0F;
+      }
+      colour = whole(colour);
+      for (const auto& [with, cover] : parts) {
+        const auto lit = with(colour);
+        for (std::size_t c = 0; c < 3; ++c) {
+          colour[c] += (lit[c] - colour[c]) * cover;
+        }
+      }
+      for (std::size_t c = 0; c < 3; ++c) {
+        blurred.rgba[i + c] = static_cast<std::uint8_t>(std::clamp((colour[c] * 255.0F) + 0.5F, 0.0F, 255.0F));
+      }
+    }
+  }
+
   Picture finished(const std::uint8_t* rgba, Size photo, const Recipe& recipe) {
     Picture out = photo_edit::render(rgba, photo, recipe);
     if (recipe.marks.empty() || out.rgba.empty()) {
@@ -462,7 +505,6 @@ namespace photo_marks {
     // The photo's middle in the cropped picture.
     const int middleX = static_cast<int>(std::lround((static_cast<float>(out.width) / 2.0F) - (recipe.cx * static_cast<float>(whole.width))));
     const int middleY = static_cast<int>(std::lround((static_cast<float>(out.height) / 2.0F) - (recipe.cy * static_cast<float>(whole.height))));
-    const auto light = photo_edit::light(recipe.grade);
     // Blurs first: they are part of the photo, everything else lies on it.
     for (const bool blurs : {true, false}) {
       for (const Mark& mark : recipe.marks) {
@@ -482,7 +524,7 @@ namespace photo_marks {
         };
         if (blurs) {
           Picture small = blurred(rgba, photo, recipe, mark);
-          photo_edit::applyLight(small.rgba.data(), small.rgba.data(), small.rgba.size() / 4, light);
+          lightBlurred(small, recipe, mark);
           const Point middle = turned(mark.points[0], recipe.degrees);
           const Point half{.x = mark.points[1].x * view.scale, .y = mark.points[1].y * view.scale};
           const float corner = std::min({kCorner * view.scale, half.x, half.y});

@@ -6,6 +6,7 @@
 #include "files_app.h"
 #include "i18n/i18n.h"
 #include "photo_codec.h"
+#include "photo_finder.h"
 #include "photo_save.h"
 #include "render/core/thumbnail_service.h"
 
@@ -64,6 +65,7 @@ void FilesWindow::editPhoto(const fs::path& photo, std::shared_ptr<const PhotoEd
   }
   const Session session = std::make_shared<PhotoEditor::Session>();
   session->path = photo;
+  session->finder = std::make_shared<PhotoFinder>();
   if (!m_browser->editPhoto(session)) {
     return;
   }
@@ -100,6 +102,7 @@ void FilesWindow::editPhoto(const fs::path& photo, std::shared_ptr<const PhotoEd
                     : opened.place == photo_save::Place::Beside ? PhotoEditor::Goes::Beside
                                                                 : PhotoEditor::Goes::Pictures;
     session->source = *read.photo;
+    session->pixels = opened.photo.rgba.data();
     session->ready = true;
     kLog.debug("photo edit ready {}x{} edited {}", session->size.width, session->size.height, opened.kept ? 1 : 0); // tests/e2e/files_photo_edit.sh
     m_browser->syncPhotoEdit();

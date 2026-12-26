@@ -243,7 +243,7 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
 |---|---|
 | photo | contained in the stage: 80 from the top, 48 from the sides, 16 above the ruler; what the crop leaves out shows at 32 %. The stage's wash drops from 56 % to 16 %, so the crop stands out |
 | crop | in every group but Draw and Hide, where the photo stands alone, cropped: a 1 px white line, corner arms 24 x 4 and side bars 24 x 4 outside it, each with a dark edge; a side is caught within 16. Thirds and a size chip (24 high, r 12) only while a drag runs |
-| straighten | in the same groups: a capsule 320 x 32, 12 above the bar, with its name, a ruler and the angle. The ruler slides under a fixed 3 px accent mark: a tick a degree, 9 px apart, taller at 5; stops at 0 |
+| straighten | in the same groups, while the whole photo is chosen: a capsule 320 x 32, 12 above the bar, with its name, a ruler and the angle. The ruler slides under a fixed 3 px accent mark: a tick a degree, 9 px apart, taller at 5; stops at 0 |
 | top left | capsule 40: X, the file name (body, semibold), where a save goes (caption): "The original is kept", "Saves as a new photo", "Saves to Pictures" |
 | top middle | capsule 40, the groups: Crop, Light, Color, Looks, Draw, Hide, each a symbol and its name; the open one has the lens, a 6 px accent dot marks one that changed the photo. Light is open first |
 | top right | capsule 40: undo, redo, hold to see it before; then an accent capsule 40: Save, a 1 x 16 line, a menu with Save a Copy and the way back to the original; "Save a Copy" alone where the photo cannot be written |
@@ -252,6 +252,8 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
 | tile | r 8, 64 wide (Auto and No color 72, a look 80, a drawing tool 56, a cover 96), 8 apart: a small photo, a shape's outline or a symbol. The chosen one has a 2 px accent ring, 2 outside it |
 | ink | a 32 round in the middle of its tile, a hairline around it; the chosen one has a 2 px accent ring, 2 outside it. "Ink" stands over the first |
 | size | a strip whose track is the line itself, thin to thick; for a text the track runs from a small A to a large one |
+| parts | in Light, Color and Looks, a capsule 40, 12 above the bar, at the start: Whole photo, a 28 round picture of each part, and "+ Part". The one the sliders change has the lens |
+| part in hand | in the ruler's place, a capsule 40: what a press does now, then Add, Take away, Everything else, Remove and Done, each a symbol with its name in the tip |
 | chosen mark | a 1 px white frame with a dark edge, 10 round handles on its corners (an arrow: on its two ends), and a 24 round X outside its upper right |
 
 | Group | Controls |
@@ -270,6 +272,17 @@ Rules:
 - Auto and No color pressed again bring the photo back as it was taken.
 - A look lies under the values of Light and Color, so they keep working on top of it. It starts at full strength. A saved
   edit holds the look's name: a look that has shipped keeps its mix, and a better one gets a new name.
+- A part is a thing in the photo or what was brushed, with a light of its own on top of the whole photo's. "+ Part" (P),
+  then a press on the thing: the pointer shows beforehand what a press would take, as a wash with a white line around it.
+  After that the same sliders, looks and Auto change only the part; the photo's other groups stay as they were. A second
+  press adds, "Take away" takes out, a drag is a brush that stops at edges. Up to 8 parts, the later one on top.
+- A part's edge follows the photo's own edges: hair, branches and wires stay on their side (`photo_parts::Edges`). Its mask
+  belongs to the untouched photo, so it turns, tilts and crops with it, and the next edit can still change it.
+- What finds things is a model that runs on this computer, in a process without files or network. It comes as a download,
+  offered with its size where it is needed, and never by itself. Without it, the brush does all of the above.
+- The photo zooms while it is edited: the wheel and a pinch at the pointer, Ctrl + and Ctrl -, Ctrl 0 back to all of it, a
+  double click between all of it and its own pixels. A drag or two fingers move it; while a part is being picked the drag is
+  the brush, and two fingers or the middle button move it.
 - Drawing starts with the first drag, with no button before it. Pen and Marker keep drawing; an arrow, a box and a cover
   are chosen as soon as they are drawn, a text once it is typed (a press on the photo starts one). A press on a mark
   chooses it, a drag moves it, a handle changes its size, and the inks and the strip then change that mark. Each drag is
@@ -286,7 +299,7 @@ Rules:
   "are you sure".
 - Date, place, camera and captions stay in the file, and the photo keeps its place among the others.
 - Keys: Escape leaves, Enter or Ctrl+S saves, Ctrl+Shift+S saves a copy, Ctrl+Z / Ctrl+Shift+Z step,
-  Ctrl+Backspace goes back to the original, 1 to 6 open the groups, R and Shift+R turn, M mirrors, A is Auto. Tab
+  Ctrl+Backspace goes back to the original, 1 to 6 open the groups, P starts a part, R and Shift+R turn, M mirrors, A is Auto. Tab
   reaches each control: arrows move it one step, Page Up / Down ten, Delete brings it back to rest. On the crop, arrows
   move it and Shift + arrows change its size. On a chosen mark, arrows move it, Delete removes it and Escape lets go of it.
 - A message stands 12 above the filmstrip or the ruler, never on them. The menu hangs from its button and slides when

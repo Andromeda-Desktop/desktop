@@ -59,6 +59,7 @@ public:
   PhotoInk(float scale, Host host, Brush& brush);
   ~PhotoInk() override;
 
+  [[nodiscard]] InputArea& area() { return *m_area; }
   void setMode(Mode mode);
   void setTool(Kind kind);
   void setInk(std::uint32_t ink);
@@ -89,6 +90,7 @@ private:
     photo_marks::View view;
     int photo = 0;
     photo_edit::Recipe from; // of a blur
+    photo_edit::Recipe light; // that is in a blur's pixels
     TextureHandle texture{};
     TextureShaderNode* node = nullptr;
     photo_marks::Area area;
@@ -127,7 +129,7 @@ private:
   Mode m_mode = Mode::Off;
   Place m_place;
   std::vector<Mark> m_marks;
-  photo_edit::Grade m_grade;
+  photo_edit::Recipe m_light; // the light of the whole photo and of its parts, and the turns the parts go by
   photo_edit::Recipe m_shows; // the crop, the tilt and the hidden parts: a blur is made from what these leave
   const photo_edit::Picture* m_photo = nullptr;
   int m_photoVersion = 0;
