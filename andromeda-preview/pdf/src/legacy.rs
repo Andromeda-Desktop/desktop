@@ -429,7 +429,8 @@ impl Found {
 pub fn keys(text: &str, named: Option<Keys>) -> Found {
     // One letter alone reads as a word in English text too.
     let known: HashSet<&str> = WORDS.split_whitespace().filter(|word| word.chars().count() > 2).collect();
-    let words: Vec<&str> = text.split_whitespace().collect();
+    // What is Nepali already says nothing about the Latin letters and digits beside it.
+    let words: Vec<&str> = text.split_whitespace().filter(|word| !word.contains(|c| matches!(c, '\u{900}'..='\u{97f}'))).collect();
     let start = named.unwrap_or(PREETI);
     let mut best: Option<Found> = None;
     for (digits, u) in [(false, false), (true, false), (false, true), (true, true)] {
@@ -512,6 +513,14 @@ pub fn named(name: &str) -> Option<Keys> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_font_that_says_nepali_itself_is_no_old_one() {
+        let text = "नेपाल सरकार र काठमाडौं को शिक्षा 2083 12,000 नेपाल सरकार विद्यालय 15 3";
+        let found = keys(text, None);
+        assert!(!found.sure(), "{found:?}");
+        assert!(keys("g]kfn ;/sf/ / sf7df8f}+ sf] lzIff @)*# ljBfno", None).sure());
+    }
 
     #[test]
     fn words_read_as_they_are_drawn() {
