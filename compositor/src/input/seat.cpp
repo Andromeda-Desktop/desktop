@@ -308,8 +308,11 @@ namespace andromeda {
       return;
     }
     wlr_keyboard* keyboard = wlr_seat_get_keyboard(m_seat);
+    // wlroots sends the keyboard-focused client its modifiers, except during a drag, when it drops them all.
+    const bool alreadySent =
+        client == m_seat->keyboard_state.focused_client && (clear || pointerDrag(m_seat) == nullptr);
     if (client == nullptr
-        || client == m_seat->keyboard_state.focused_client
+        || alreadySent
         || (!clear && (keyboard == nullptr || keyboard->keymap == nullptr))) {
       return;
     }
