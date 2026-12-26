@@ -8,12 +8,24 @@ public:
   RectNode() : Node(NodeType::Rect) {}
 
   [[nodiscard]] const RoundedRectStyle& style() const noexcept { return m_style; }
+  // Keep this predicate identical to the static material conditions in coversOpaque.
+  [[nodiscard]] static bool materialMayCoverOpaque(const RoundedRectStyle& style) noexcept {
+    return style.fillMode == FillMode::Solid && !(style.fill.a < 1.0F) && !style.invertFill
+        && style.outerShadow == OuterShadow::None && !style.shadowExclusion
+        && style.logicalInset == RectInsets{} && style.corners == CornerShapes{};
+  }
+  [[nodiscard]] bool materialMayCoverOpaque() const noexcept { return materialMayCoverOpaque(m_style); }
+
 
   void setStyle(const RoundedRectStyle& style) {
     if (m_style == style) {
       return;
     }
+    const bool eligibilityChanged = materialMayCoverOpaque() != materialMayCoverOpaque(style);
     m_style = style;
+    if (eligibilityChanged) {
+      invalidateOccluderSummary();
+    }
     markPaintDirty();
   }
 

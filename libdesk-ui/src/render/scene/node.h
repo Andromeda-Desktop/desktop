@@ -152,6 +152,9 @@ public:
   [[nodiscard]] const std::vector<std::unique_ptr<Node>>& children() const noexcept { return m_children; }
   // Children by z-index, stable in storage order; rebuilt only after a child list or child z-index change.
   [[nodiscard]] const std::vector<Node*>& childrenInPaintOrder() const;
+  // Conservative membership only; geometry, visibility, opacity and clips remain per-pass checks.
+  [[nodiscard]] bool subtreeMayCoverOpaque() const;
+
   // True while this node waits for content it will draw soon (an image decode); the first frame of its surface waits.
   [[nodiscard]] virtual bool hasPendingContent() const { return false; }
   // What assistive technology sees for this node; null = not exposed (children join the nearest exposed ancestor).
@@ -310,6 +313,7 @@ protected:
   [[nodiscard]] virtual bool containsLocalPoint(float localX, float localY, bool includeHitOutset) const;
   // The effective palette tone changed: re-resolve colour roles.
   virtual void onPaletteToneChanged() {}
+  void invalidateOccluderSummary() noexcept;
 
 private:
   static bool
@@ -382,6 +386,8 @@ private:
   std::vector<std::unique_ptr<Node>> m_children;
   mutable std::vector<Node*> m_paintOrder;
   mutable bool m_paintOrderValid = false;
+  mutable bool m_occluderSummaryDirty = true;
+  mutable bool m_occluderSummary = false;
   std::unique_ptr<Accessible> m_accessible;
   std::optional<PaletteTone> m_paletteTone;
   std::optional<PaletteToneFade> m_paletteToneFade;

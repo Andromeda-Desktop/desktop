@@ -1,6 +1,7 @@
 #include "render/scene/node.h"
 
 #include "render/scene/accessible.h"
+#include "render/scene/rect_node.h"
 
 #include "core/ui_phase.h"
 #include "render/animation/animation_manager.h"
@@ -502,6 +503,22 @@ const std::vector<Node*>& Node::childrenInPaintOrder() const {
   return m_paintOrder;
 }
 
+bool Node::subtreeMayCoverOpaque() const {
+  if (m_occluderSummaryDirty) {
+    m_occluderSummary = m_type == NodeType::TerminalGrid
+        || (m_type == NodeType::Rect && static_cast<const RectNode*>(this)->materialMayCoverOpaque())
+        || std::ranges::any_of(m_children, [](const auto& child) { return child->subtreeMayCoverOpaque(); });
+    m_occluderSummaryDirty = false;
+  }
+  return m_occluderSummary;
+}
+
+void Node::invalidateOccluderSummary() noexcept {
+  for (Node* n = this; n != nullptr && !n->m_occluderSummaryDirty; n = n->m_parent) {
+    n->m_occluderSummaryDirty = true;
+  }
+}
+
 void Node::setExcludeSubtreeFromTabOrder(bool exclude) noexcept { m_excludeSubtreeFromTabOrder = exclude; }
 
 void Node::setAnimationManager(AnimationManager* mgr) {
@@ -677,6 +694,7 @@ Node* Node::addChild(std::unique_ptr<Node> child) {
   attachChild(raw);
   m_children.push_back(std::move(child));
   m_paintOrderValid = false;
+  invalidateOccluderSummary();
   markLayoutDirty();
   raw->markPaintDirty();
   return raw;
@@ -693,6 +711,7 @@ Node* Node::insertChildAt(std::size_t index, std::unique_ptr<Node> child) {
     m_children.insert(m_children.begin() + static_cast<std::ptrdiff_t>(index), std::move(child));
   }
   m_paintOrderValid = false;
+  invalidateOccluderSummary();
   markLayoutDirty();
   raw->markPaintDirty();
   return raw;
@@ -718,6 +737,7 @@ std::unique_ptr<Node> Node::removeChild(Node* child) {
   takePaintedBounds(removed.get(), *root->m_pendingDamage);
   m_children.erase(it);
   m_paintOrderValid = false;
+  invalidateOccluderSummary();
   removed->m_detachedTone = removed->paletteTone();
   removed->m_parent = nullptr;
   markLayoutDirty();
