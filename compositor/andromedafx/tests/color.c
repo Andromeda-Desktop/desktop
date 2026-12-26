@@ -1635,6 +1635,108 @@ static bool test_scanout_released_buffer(struct fixture* fixture) {
   return ok;
 }
 
+// A client's commit of `memory`: a buffer of its own over the same dmabuf, shown by `node`.
+static struct client_view_buffer*
+commit_client_buffer(struct fixture* fixture, struct wlr_scene_buffer* node, struct wlr_buffer* memory) {
+  struct client_view_buffer* view = calloc(1, sizeof(*view));
+  if (view == NULL) {
+    return NULL;
+  }
+  view->source = memory;
+  wlr_buffer_init(&view->base, &client_view_impl, TEST_WIDTH, TEST_HEIGHT);
+  struct wlr_client_buffer* client = wlr_client_buffer_create(&view->base, fixture->renderer);
+  if (client == NULL) {
+    wlr_buffer_drop(&view->base);
+    return NULL;
+  }
+  wlr_scene_buffer_set_buffer(node, &client->base);
+  wlr_buffer_unlock(&client->base);
+  return view;
+}
+
+// A covering window with alpha keeps changing over an opaque one whose buffer the client got back while it was idle.
+static bool test_scanout_released_under_video(struct fixture* fixture) {
+  enum { CHANGING_FRAMES = 3, RELEASED_FRAMES = 2 };
+  struct wlr_output_state enable;
+  wlr_output_state_init(&enable);
+  wlr_output_state_set_enabled(&enable, true);
+  wlr_output_state_set_custom_mode(&enable, TEST_WIDTH, TEST_HEIGHT, 0);
+  bool ok = check(wlr_output_commit_state(fixture->output, &enable), "enable the output");
+  wlr_output_state_finish(&enable);
+  struct wlr_buffer* memory = create_output_buffer(fixture, DRM_FORMAT_XRGB8888, TEST_WIDTH, TEST_HEIGHT);
+  struct wlr_buffer* video[2] = {
+      create_output_buffer(fixture, DRM_FORMAT_ARGB8888, TEST_WIDTH, TEST_HEIGHT),
+      create_output_buffer(fixture, DRM_FORMAT_ARGB8888, TEST_WIDTH, TEST_HEIGHT),
+  };
+  struct client_view_buffer* views[1 + 2 * (CHANGING_FRAMES + RELEASED_FRAMES)] = {0};
+  size_t commits = 0;
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* scene_output = wlr_scene_output_create(scene, fixture->output);
+  ok = ok
+      && check(memory != NULL && video[0] != NULL && video[1] != NULL && scene_output != NULL, "create the scene")
+      && check(fill_red(fixture, memory), "draw the window")
+      && check(fill_color(fixture, video[0], (struct wlr_render_color){.g = 0.5f, .a = 0.5f}), "draw a video frame")
+      && check(fill_color(fixture, video[1], (struct wlr_render_color){.b = 0.5f, .a = 0.5f}), "draw a video frame");
+  struct wlr_scene_buffer* window = ok ? wlr_scene_buffer_create(&scene->tree, NULL) : NULL;
+  struct wlr_scene_buffer* cover = ok ? wlr_scene_buffer_create(&scene->tree, NULL) : NULL;
+  if (ok) {
+    wlr_scene_output_set_planes_for_test(scene_output, true);
+    wlr_scene_output_set_overlay_planes_enabled(scene_output, true);
+    views[commits] = commit_client_buffer(fixture, window, memory);
+    ok = check(views[commits++] != NULL, "commit the window");
+  }
+
+  struct fx_renderer* renderer = fx_get_renderer(fixture->renderer);
+  for (int frame = 0; ok && frame < CHANGING_FRAMES + RELEASED_FRAMES; frame++) {
+    const bool released = frame >= CHANGING_FRAMES;
+    if (frame == CHANGING_FRAMES) {
+      const int64_t idle = get_current_time_msec() + 100 * FX_CLIENT_IMPORT_IDLE_MS;
+      fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+      fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+      ok = check(views[0]->base.n_locks == 0, "the client gets the covered buffer back")
+          && check(fill_color(fixture, memory, (struct wlr_render_color){.r = 1, .g = 1, .b = 1, .a = 1}),
+                   "draw the next picture");
+    }
+    // Two commits back to back: the cover counts as a window that keeps changing.
+    for (int commit = 0; ok && commit < 2; commit++) {
+      views[commits] = commit_client_buffer(fixture, cover, video[(frame + commit) % 2]);
+      ok = check(views[commits++] != NULL, "commit a video frame");
+    }
+    struct wlr_output_state state;
+    wlr_output_state_init(&state);
+    ok = ok && check(wlr_scene_output_build_state(scene_output, &state, NULL) && state.buffer != NULL, "build a frame");
+    if (ok && !released) {
+      ok = check(strcmp(scene_output->overlay_refusal, "active, video layer") == 0, "the cover takes the video layer");
+    } else if (ok) {
+      // Half green and half blue, each over the red the client committed.
+      const uint8_t expected[2][4] = {{0, 128, 128, 255}, {128, 0, 128, 255}}; // B G R A
+      uint8_t shown[4] = {0};
+      ok = check(!wlr_scene_output_planes_active(scene_output), "a window without a buffer to show takes no plane")
+          && check(strcmp(scene_output->overlay_refusal, "no dmabuf") == 0, "the frame composites")
+          && check(fixture_read_pixel(fixture, state.buffer, TEST_WIDTH / 2, TEST_HEIGHT / 2, shown), "read the frame")
+          && check(codes_close(shown, expected[(frame + 1) % 2], 2), "the frame shows what both committed");
+    }
+    ok = ok && check(wlr_output_commit_state(fixture->output, &state), "commit a frame");
+    wlr_output_state_finish(&state);
+  }
+
+  wlr_scene_node_destroy(&scene->tree.node);
+  for (size_t i = 0; i < commits; i++) {
+    if (views[i] != NULL) {
+      wlr_buffer_drop(&views[i]->base);
+    }
+  }
+  for (size_t i = 0; i < 2; i++) {
+    if (video[i] != NULL) {
+      wlr_buffer_drop(video[i]);
+    }
+  }
+  if (memory != NULL) {
+    wlr_buffer_drop(memory);
+  }
+  return ok;
+}
+
 // A machine short of memory can hold the copy's allocation for seconds, so only the render thread makes it.
 static bool test_client_import_thread(struct fixture* fixture) {
   struct fx_renderer* renderer = fx_get_renderer(fixture->renderer);
@@ -4441,6 +4543,8 @@ int main(int argc, char* argv[]) {
     ok = test_client_import_trim(&fixture);
   } else if (strcmp(argv[1], "scanout-released-buffer") == 0) {
     ok = test_scanout_released_buffer(&fixture);
+  } else if (strcmp(argv[1], "scanout-released-under-video") == 0) {
+    ok = test_scanout_released_under_video(&fixture);
   } else if (strcmp(argv[1], "client-import-thread") == 0) {
     ok = test_client_import_thread(&fixture);
   } else if (strcmp(argv[1], "implicit-srgb-target") == 0) {

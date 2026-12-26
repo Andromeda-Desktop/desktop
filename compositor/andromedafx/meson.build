@@ -250,6 +250,7 @@ if build_tests
     'shm-slot-pixels',
     'shm-slot-pool',
     'scanout-released-buffer',
+    'scanout-released-under-video',
     'implicit-srgb-target',
     'scene-picture-stays',
     'scene-unset-primaries',
