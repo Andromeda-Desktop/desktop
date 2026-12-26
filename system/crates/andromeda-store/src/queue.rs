@@ -109,6 +109,13 @@ pub struct Job {
 /// (number, kind, app id, state, bytes done, bytes to download, reason of a failure, the tool's own message, source)
 pub type Row = (u32, String, String, String, u64, u64, String, String, String);
 
+impl Job {
+    /// The system's package manager finishes what it began. It takes back only the install of a downloaded file.
+    fn cannot_stop(&self) -> bool {
+        self.source == Source::System || (self.source == Source::File && matches!(self.kind, Kind::Remove { .. }))
+    }
+}
+
 impl From<&Job> for Row {
     fn from(job: &Job) -> Self {
         let (reason, message) = match &job.state {
@@ -127,6 +134,8 @@ pub enum Cancel {
     Dropped,
     /// It runs: the caller stops the work, which then ends the job.
     Stop,
+    /// It runs and nothing can stop it: the system's package manager finishes what it began.
+    Refused,
     /// It ended before, or there is no such job.
     Nothing,
 }
@@ -279,11 +288,13 @@ impl Queue {
     }
 
     pub fn cancel(&mut self, number: u32) -> Cancel {
-        match self.jobs.iter().find(|j| j.number == number).map(|j| &j.state) {
+        let job = self.jobs.iter().find(|j| j.number == number);
+        match job.map(|j| &j.state) {
             Some(State::Waiting) => {
                 self.end(number, State::Cancelled);
                 Cancel::Dropped
             }
+            Some(State::Running) if job.is_some_and(Job::cannot_stop) => Cancel::Refused,
             Some(State::Running) => Cancel::Stop,
             _ => Cancel::Nothing,
         }
@@ -400,6 +411,12 @@ mod tests {
         assert_eq!(queue.cancel(b), Cancel::Dropped);
         assert_eq!(queue.cancel(b), Cancel::Nothing);
         assert_eq!(queue.cancel(99), Cancel::Nothing);
+        queue.end(a, State::Cancelled);
+        let system = queue.add_from(Source::System, Kind::Install, "org.a.A", "");
+        assert_eq!(queue.start().map(|j| j.number), Some(system));
+        assert_eq!(queue.cancel(system), Cancel::Refused);
+        let waits = queue.add_from(Source::System, Kind::Install, "org.b.B", "");
+        assert_eq!(queue.cancel(waits), Cancel::Dropped);
     }
 
     #[test]

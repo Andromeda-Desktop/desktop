@@ -1320,8 +1320,9 @@ impl Store {
         blocking(move || Ok(ids.iter().map(|id| data::size(&apps, id)).collect())).await.map_err(|e| failed(&e))
     }
 
-    /// Takes a waiting job out of the line or stops the running one. A job that ended stays as it is.
-    async fn cancel(&self, job: u32, #[zbus(connection)] conn: &Connection) {
+    /// Takes a waiting job out of the line or stops the running one. A job that ended stays as it is. A running change of
+    /// the distribution's packages cannot be stopped: "Failed", and it goes on.
+    async fn cancel(&self, job: u32, #[zbus(connection)] conn: &Connection) -> Result<(), Error> {
         self.used();
         {
             let cancel = lock(&self.0.cancel);
@@ -1329,6 +1330,9 @@ impl Store {
             match found {
                 Cancel::Stop => cancel.cancel(),
                 Cancel::Dropped => drop(lock(&self.0.installing).remove(&job)),
+                Cancel::Refused => {
+                    return Err(Error::Failed("other: a change of the system's packages cannot be stopped".into()));
+                }
                 Cancel::Nothing => {}
             }
         }
