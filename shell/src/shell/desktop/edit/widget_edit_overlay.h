@@ -130,6 +130,8 @@ private:
   void syncGalleryMotion(OverlaySurface& surface, desktop_edit::GalleryState desired);
   void applyGalleryOffsets(OverlaySurface& surface);
   void updateGlass(OverlaySurface& surface);
+  // Glass above the editor (bar, dock) keeps its stored backdrop where the editor draws nothing.
+  void updateContentRegion(OverlaySurface& surface);
   [[nodiscard]] desktop_edit::GalleryState currentGalleryState() const noexcept;
   void foldGallery(bool folded);
 

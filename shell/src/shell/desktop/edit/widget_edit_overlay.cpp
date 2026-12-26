@@ -41,6 +41,7 @@
 #include "ui/controls/label.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "wayland/dsk_surface_client.h"
 #include "wayland/glass_surface.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
@@ -247,6 +248,8 @@ struct WidgetEditOverlay::OverlaySurface {
   bool pillTargetShown = false;
   bool motionInitialized = false;
   std::vector<Node*> glassFallbackNodes;
+  // The content area last sent.
+  std::vector<InputRect> contentRects;
   // Each close button, by its widget: a drag shows and hides them.
   std::vector<std::pair<std::string, Node*>> closes;
   std::vector<float> chipWidths;
@@ -1049,6 +1052,7 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
     syncGalleryMotion(surface, desired);
   }
   placeDrag(surface);
+  updateContentRegion(surface);
   surface.dispatcher.syncPointerHover();
 }
 
@@ -1682,6 +1686,39 @@ void WidgetEditOverlay::updateGlass(OverlaySurface& surface) {
     }
   }
   surface.glass.apply(*surface.surface, GlassSurface::Kind::Shape);
+  updateContentRegion(surface);
+}
+
+void WidgetEditOverlay::updateContentRegion(OverlaySurface& surface) {
+  DskSurfaceClient* dsk = surface.surface->dsk();
+  if (dsk == nullptr) {
+    return;
+  }
+  // The selection's outline, a focus ring and a button's shadow lie outside their item.
+  const float pad = std::ceil(8.0F * uiScale());
+  std::vector<InputRect> rects;
+  const auto add = [&](const WidgetBox& box, float dy) {
+    rects.push_back(inputRect({box.x - pad, box.y + dy - pad, box.width + 2.0F * pad, box.height + 2.0F * pad}));
+  };
+  if (surface.galleryGroup->visible() && surface.openGalleryRect) {
+    add(*surface.openGalleryRect, surface.galleryOffset);
+  }
+  if (surface.pillGroup->visible() && surface.pillRect) {
+    add(*surface.pillRect, surface.pillOffset);
+  }
+  for (const ViewItem& item : surface.view.items) {
+    if (item.part == Part::Widget || item.part == Part::Close || item.part == Part::Bar || item.part == Part::Popover) {
+      add(item.rect, 0.0F);
+    }
+  }
+  for (const Node* node : {static_cast<const Node*>(surface.drop), static_cast<const Node*>(surface.ghost)}) {
+    if (node->visible()) {
+      add({node->x(), node->y(), node->width(), node->height()}, 0.0F);
+    }
+  }
+  if (rects != surface.contentRects && dsk->setContentRegion(m_services.wayland.compositor(), rects)) {
+    surface.contentRects = std::move(rects);
+  }
 }
 
 bool WidgetEditOverlay::onPointerEvent(const PointerEvent& event) {
