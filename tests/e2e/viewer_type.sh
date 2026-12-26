@@ -7,6 +7,7 @@
 #   - they are not in the saved file.
 # Writes viewer-*.log and the pictures 1-typing.png and 2-typed.png to $OUT (default ./artifacts/viewer-type).
 set -euo pipefail
+export LC_ALL=C.UTF-8 # wtype reads its words in this charset
 OUT=${OUT:-$(pwd)/artifacts/viewer-type}
 source "$(dirname "$0")/lib.sh"
 VIEWER=${VIEWER:-$ROOT/apps/viewer/build/andromeda-viewer}
