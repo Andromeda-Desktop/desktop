@@ -3728,6 +3728,7 @@ namespace andromeda {
     bool& busyRetry = frame.busyRetry;
     if (frame.rendered) {
       wlr_output_state& state = frame.state;
+      const bool drawn = submitted;
       // A capture that began while the frame was drawn would copy effects it must not show: draw the frame again.
       if ((!m_effectCaptureBuilt && effectCapturePending(captureRenderLocks(externalRenderLocks())))
           || (!m_exclusion && captureExclusionWanted())) {
@@ -3871,7 +3872,8 @@ namespace andromeda {
 
       wlr_output_state_finish(&state);
       if (discard) {
-        wlr_scene_output_discard_frame(m_sceneOutput);
+        // A frame that was drawn and only needs another picture for a capture says nothing against its planes.
+        wlr_scene_output_discard_frame(m_sceneOutput, submitted || !drawn);
       }
       commitFailed = !commitOk;
     }
