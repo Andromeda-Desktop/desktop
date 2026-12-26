@@ -6,12 +6,12 @@ use crate::edit::layout::{Layout, right_to_left, syllabic};
 use crate::edit::trace::{Used, trace};
 use crate::edit::write::Pen;
 use crate::encoding::{Face, Kind};
-use crate::faces::{StandIn, stand_in};
+use crate::faces::{StandIn, Twin, stand_in, twin};
 use crate::fonts::Font;
 use crate::legacy::{self, Keys};
 use crate::near::Type;
 use crate::object::{Id, Obj};
-use pango::prelude::FontMapExt;
+use pango::glib::translate::IntoGlib;
 use std::collections::HashMap;
 use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
@@ -41,6 +41,20 @@ pub struct Made {
 }
 
 impl Made {
+    /// Sets the letters of a run `by` further apart, when each has its own sign.
+    pub fn spread(&mut self, by: f64) {
+        if by.abs() < 1e-3 || self.says.is_some() || self.signs.len() + 1 != self.stops.len() {
+            return;
+        }
+        let mut more = 0.0;
+        for (sign, stop) in self.signs.iter_mut().zip(self.stops.iter_mut().skip(1)) {
+            sign.x += more;
+            *stop += more;
+            more += by;
+        }
+        self.wide += more - by;
+    }
+
     fn sized(&self, by: f64) -> Self {
         let mut out = self.clone();
         for sign in &mut out.signs {
@@ -68,6 +82,10 @@ pub struct Case<'a> {
     /// Made with a font of this computer; a part for each font when it takes several, all from the same start.
     set: HashMap<(String, Family), Vec<Made>>,
     fits: HashMap<(usize, Family), f64>,
+    /// What looks most like each font of the page, for Nepali and for the rest.
+    twins: HashMap<(usize, bool), Option<Twin>>,
+    /// Fonts whose codes say other letters than they draw.
+    lies: Vec<bool>,
     /// Fonts as dark as a bold one, whatever their name says.
     heavy: Vec<bool>,
 }
@@ -77,7 +95,8 @@ pub struct Case<'a> {
 struct Family {
     name: String,
     kind: Kind,
-    bold: bool,
+    weight: i32,
+    stretch: pango::Stretch,
     italic: bool,
 }
 
@@ -90,11 +109,18 @@ impl Family {
             Kind::Mono => "monospace",
         };
         out.set_family(&format!("{},{generic}", self.name));
-        out.set_weight(if self.bold { pango::Weight::Bold } else { pango::Weight::Normal });
+        out.set_weight(weight(self.weight));
+        out.set_stretch(self.stretch);
         out.set_style(if self.italic { pango::Style::Italic } else { pango::Style::Normal });
         out.set_absolute_size(LARGE * f64::from(pango::SCALE));
         out
     }
+}
+
+fn weight(number: i32) -> pango::Weight {
+    use pango::Weight as W;
+    let all = [W::Thin, W::Ultralight, W::Light, W::Semilight, W::Book, W::Normal, W::Medium, W::Semibold, W::Bold, W::Ultrabold, W::Heavy, W::Ultraheavy];
+    all.into_iter().find(|w| w.into_glib() == number).unwrap_or(W::Normal)
 }
 
 pub(crate) fn plain_name(doc: &Doc, resource: &Obj) -> String {
@@ -143,7 +169,7 @@ impl<'a> Case<'a> {
             let wide = (letter.x1 - letter.x0) / size;
             shown.insert(key, Made { pen: Pen::Page(first.font), signs, wide, says, stops: vec![0.0, wide], stand_in: false });
         }
-        Self { layout, others: HashMap::new(), shown, set: HashMap::new(), fits: HashMap::new(), heavy: layout.trace.fonts.iter().map(|f| heavy(doc, &f.resource)).collect() }
+        Self { layout, others: HashMap::new(), shown, set: HashMap::new(), fits: HashMap::new(), twins: HashMap::new(), lies: (0..layout.trace.fonts.len()).map(|f| layout.old[f].is_none() && layout.trace.fonts[f].font.lies()).collect(), heavy: layout.trace.fonts.iter().map(|f| heavy(doc, &f.resource)).collect() }
     }
 
     /// The same font as `index` in its other parts: a file that was put together has several.
@@ -200,6 +226,9 @@ impl<'a> Case<'a> {
 
     /// One syllable or sign in the font of the file.
     fn own(&mut self, doc: &Doc, index: usize, text: &str) -> Option<Made> {
+        if self.lies[index] {
+            return None;
+        }
         let keys = self.layout.old[index];
         let font = Rc::clone(&self.layout.trace.fonts[index].font);
         if let Some(made) = self.shown.get(&(index, text.to_owned())).filter(|_| !text.chars().any(right_to_left)) {
@@ -254,7 +283,7 @@ impl<'a> Case<'a> {
         for (text, ink) in words {
             for part in self.parts(doc, text, ink) {
                 if let Err(text) = part {
-                    let family = self.family(ink);
+                    let family = self.family(doc, ink, &text);
                     if !self.set.contains_key(&(text.clone(), family.clone())) && !wanted.iter().any(|w| w.0 == text && w.1 == family) {
                         wanted.push((text, family));
                     }
@@ -276,13 +305,13 @@ impl<'a> Case<'a> {
     /// The letters that no font has.
     pub fn make(&mut self, doc: &mut Doc, text: &str, ink: &Ink) -> Result<Vec<Made>, String> {
         self.prepare(doc, &[(text.to_owned(), ink.clone())])?;
-        let family = self.family(ink);
         let mut out = Vec::new();
         for part in self.parts(doc, text, ink) {
             match part {
                 Ok(made) => out.push(made),
                 Err(text) => {
-                    let fit = self.fit(ink, &family);
+                    let family = self.family(doc, ink, &text);
+                    let fit = self.fit(ink, &family, &text);
                     let made = self.set.get(&(text.clone(), family.clone())).ok_or(text)?;
                     out.extend(made.iter().map(|m| m.sized(fit)));
                 }
@@ -292,8 +321,11 @@ impl<'a> Case<'a> {
     }
 
     /// How much larger or smaller a font of this computer has to be to look as large as the file's.
-    fn fit(&mut self, ink: &Ink, family: &Family) -> f64 {
+    fn fit(&mut self, ink: &Ink, family: &Family, text: &str) -> f64 {
         let Some(index) = ink.font else { return 1.0 };
+        if let Some(Some(twin)) = self.twins.get(&(index, nepali(text))).filter(|_| looks(text)) {
+            return twin.fit;
+        }
         if let Some(known) = self.fits.get(&(index, family.clone())) {
             return *known;
         }
@@ -303,7 +335,7 @@ impl<'a> Case<'a> {
         // Widths that are all the same are a file's way of not telling them, but for a typewriter's.
         let alike = told.iter().all(|t| (t.1 - told[0].1).abs() < 1e-6) && family.kind != Kind::Mono;
         if told.len() >= 8 && !alike {
-            let layout = pango::Layout::new(&pangocairo::FontMap::default().create_context());
+            let layout = pango::Layout::new(&crate::faces::unfitted());
             layout.set_font_description(Some(&family.description()));
             layout.set_text(&told.iter().map(|t| t.0).collect::<String>());
             let own: f64 = told.iter().map(|t| t.1).sum::<f64>() / used.scale;
@@ -315,8 +347,22 @@ impl<'a> Case<'a> {
         fit
     }
 
-    /// The fonts of this computer that come nearest.
-    fn family(&self, ink: &Ink) -> Family {
+    /// The fonts of this computer that come nearest, for `text`.
+    fn family(&mut self, doc: &Doc, ink: &Ink, text: &str) -> Family {
+        let bold = ink.look.bold || ink.font.is_some_and(|f| self.heavy[f]);
+        let heavy = if bold { pango::Weight::Bold } else { pango::Weight::Normal }.into_glib();
+        let nepali = nepali(text);
+        if let Some(f) = ink.font.filter(|f| looks(text) && (nepali || self.layout.old[*f].is_none())) {
+            let used = &self.layout.trace.fonts[f];
+            let keys = self.layout.old[f];
+            if let Some(twin) = self.twins.entry((f, nepali)).or_insert_with(|| twin(doc, &used.font, &used.resource, keys, nepali)) {
+                let kind = used.font.face.kind();
+                // Made bold or light by hand, it is no longer the look of the file.
+                let weight = if ink.look.bold == used.font.face.bold { twin.weight.into_glib() } else { heavy };
+                let name = if nepali { twin.family.clone() } else { crate::text::with_nepali(&twin.family, "", kind) };
+                return Family { name, kind, weight, stretch: twin.stretch, italic: ink.look.italic || (twin.italic && !used.font.face.italic) };
+            }
+        }
         let font = ink.font.map(|f| &self.layout.trace.fonts[f].font);
         let name = match font.map(|f| (f, stand_in(f))) {
             Some((_, StandIn::Installed(name))) => name,
@@ -324,8 +370,17 @@ impl<'a> Case<'a> {
             None => ink.look.family.clone(),
         };
         let kind = font.map_or_else(|| Face { family: name.clone(), ..Face::default() }.kind(), |f| f.face.kind());
-        Family { name: crate::text::with_nepali(&name, "", kind), kind, bold: ink.look.bold || ink.font.is_some_and(|f| self.heavy[f]), italic: ink.look.italic }
+        Family { name: crate::text::with_nepali(&name, "", kind), kind, weight: heavy, stretch: pango::Stretch::Normal, italic: ink.look.italic }
     }
+}
+
+fn nepali(text: &str) -> bool {
+    text.chars().any(|c| matches!(c, '\u{904}'..='\u{97f}'))
+}
+
+/// Letters whose look tells which font to take.
+fn looks(text: &str) -> bool {
+    nepali(text) || !text.chars().any(|c| syllabic(c) || right_to_left(c))
 }
 
 const LARGE: f64 = 100.0;

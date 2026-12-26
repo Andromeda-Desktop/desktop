@@ -119,6 +119,83 @@ pub struct Block {
     pub again: bool,
 }
 
+/// A sentence that runs from one line into the next.
+fn goes_on(line: &Line, next: &Line) -> bool {
+    let small = |w: &Word| w.text().chars().next().is_some_and(char::is_lowercase);
+    small(&next.words[0]) && !line.words.last().is_some_and(|w| w.text().ends_with(['.', ':', '!', '?', ';', ',']))
+}
+
+fn site(l: &Line) -> bool {
+    let first = l.words[0].text();
+    l.words.len() < 4 && (first.starts_with("www.") || first.contains("://") || l.words.last().is_some_and(|w| w.text().contains('@')))
+}
+
+/// "44600 Kathmandu", alone in a line.
+fn place(l: &Line) -> bool {
+    let first = l.words[0].text();
+    (4..=6).contains(&first.len()) && first.chars().all(|c| c.is_ascii_digit()) && (2..5).contains(&l.words.len()) && l.words[1].text().chars().next().is_some_and(char::is_uppercase)
+}
+
+/// "Phone: …", "x = …": a name and what it stands for.
+fn named(l: &Line) -> bool {
+    let first = l.words[0].text();
+    (first.ends_with(':') && first.chars().next().is_some_and(|c| !c.is_lowercase())) || l.words.get(1).is_some_and(|w| matches!(w.text().as_str(), "=" | ":" | "\u{2190}"))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Stack {
+    No,
+    /// When there was room for the next word, somebody ended the line.
+    Likely,
+    /// Whatever room there was.
+    Sure,
+}
+
+/// Lines that each begin anew, like the parts of an address or a few short remarks.
+fn stacked(lines: &[Line]) -> Stack {
+    if lines.len() < 2 {
+        return Stack::No;
+    }
+    let begins = |l: &Line| {
+        let text = l.words[0].text();
+        site(l) || text.chars().next().is_some_and(|c| c.is_uppercase() || c.is_ascii_digit() || matches!(c, '(' | '[' | '{' | '"' | '\u{201c}'))
+    };
+    if !lines[1..].iter().all(begins) {
+        return Stack::No;
+    }
+    // What a word is for the look of a line.
+    let sort = |w: &Word| {
+        let text = w.text();
+        let mut all = text.chars().filter(|c| c.is_alphanumeric());
+        match all.next() {
+            Some(c) if c.is_numeric() => 'n',
+            Some(c) if c.is_uppercase() && all.clone().next().is_some() && all.all(|c| !c.is_lowercase()) => 'A',
+            Some(c) if c.is_uppercase() => 'U',
+            Some(_) => 'l',
+            None => '-',
+        }
+    };
+    let sorts: Vec<String> = lines.iter().map(|l| l.words.iter().map(sort).collect()).collect();
+    if lines[1..].iter().all(named) || lines[1..].iter().all(site) {
+        return Stack::Likely;
+    }
+    // "Oct. 24 …" under "Oct. 31 …", "2020 estimate" under "2021 estimate".
+    let same = sorts.iter().all(|s| *s == sorts[0]) && sorts[0].len() > 1 && sorts[0].contains('n');
+    if same || sorts.iter().all(|s| s.starts_with("Un-") || s.starts_with("n-")) {
+        return Stack::Sure;
+    }
+    // In a title every word begins large, so there it tells nothing.
+    let count = |c: char| sorts.iter().map(|s| s.matches(c).count()).sum::<usize>();
+    let (large, all) = (count('U') + count('A'), count('U') + count('A') + count('l'));
+    if large * 10 <= all * 6 && count('l') > 0 {
+        return Stack::Likely;
+    }
+    // A line that ends early by the others' width is one that somebody ended.
+    let widest = lines.iter().map(|l| l.x1 - l.x0).fold(0.0, f64::max);
+    let early = lines.len() > 2 && count('A') * 2 < all && lines.windows(2).any(|p| widest - (p[0].x1 - p[0].x0) > p[1].words[0].x1() - p[1].words[0].x0() + 0.9 * p[0].size);
+    if early { Stack::Likely } else { Stack::No }
+}
+
 /// A line that ends although the next word had room on it: a person ended it, or a program that lists things.
 pub(crate) fn ended(block: &Block, l: usize) -> bool {
     let (Some(line), Some(next)) = (block.lines.get(l), block.lines.get(l + 1)) else { return false };
@@ -128,12 +205,27 @@ pub(crate) fn ended(block: &Block, l: usize) -> bool {
     }
     // The word after a sentence's end is often long; a line is short only by more than what sets lines apart.
     let wide = first.x1() - first.x0() + 0.3 * line.size;
+    // Signs that must not begin or end a line take one or two of them along.
+    let wide = if first.text().chars().next().is_some_and(ideograph) { wide + 1.7 * line.size } else { wide };
     let room = match block.align {
         Align::Center => (block.right - block.left) - (line.x1 - line.x0),
         _ if block.back => line.x0 - block.lines.iter().map(|l| l.x0).fold(f64::MAX, f64::min).max(block.left),
         Align::Right => line.x0 - block.left,
         _ => block.lines.iter().map(|l| l.x1).fold(f64::MIN, f64::max).min(block.right) - line.x1,
     };
+    let far = if block.align == Align::Left && !block.back { block.right - line.x1 } else { room };
+    // An address of mail or the web, "Phone: …": those have a line of their own.
+    if site(next) || place(next) || (named(next) && far > wide + 0.6 * line.size) {
+        return true;
+    }
+    match stacked(&block.lines) {
+        Stack::Sure => return true,
+        Stack::Likely if far > wide + 0.6 * line.size => return true,
+        _ => {}
+    }
+    if !block.back && room > wide + 0.6 * line.size && matches!(block.align, Align::Right | Align::Center) && goes_on(line, next) {
+        return false;
+    }
     let widest = block.lines.iter().map(|l| l.x1 - l.x0).fold(0.0, f64::max);
     // Centred lines that all stay well inside of their room, like an address, end where a person ended them.
     if block.align == Align::Center && widest < 0.85 * (block.right - block.left) && room > wide + 0.6 * line.size {
@@ -508,10 +600,26 @@ impl Rules {
             let a = s.area;
             s.fill.is_some() && s.stroke.is_none() && s.parts.len() == 1 && painted.iter().any(|(fill, o)| *fill == s.fill && o[0] < a[0] - 1.0 && o[1] < a[1] - 1.0 && o[2] > a[2] + 1.0 && o[3] > a[3] + 1.0)
         };
-        for shape in trace.shapes.iter().filter(|s| !s.curved && !hidden(s)) {
+        // A colour behind the words of a line is no box that they stand in.
+        let mut letters: Vec<(f64, f64, f64, f64)> = trace.glyphs.iter().map(|g| { let (x, y) = turned(turn, g.m[4], g.m[5]); (y, x, x + g.wide, g.size()) }).collect();
+        letters.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let behind = |s: &crate::edit::trace::Shape, p: &Area| {
+            let high = p[3] - p[1];
+            if s.fill.is_none() || s.stroke.is_some() || !(5.0..60.0).contains(&high) {
+                return false;
+            }
+            let from = letters.partition_point(|l| l.0 < p[1]);
+            let mine = letters[from..].iter().take_while(|l| l.0 < p[3]).filter(|l| l.1 > p[0] - 1.0 && l.2 < p[2] + 1.0 && (0.95..1.6).contains(&(high / l.3)));
+            let (x0, x1, size) = mine.fold((f64::MAX, f64::MIN, 0.0_f64), |n, l| (n.0.min(l.1), n.1.max(l.2), n.2.max(l.3)));
+            x0 - p[0] < 0.7 && p[2] - x1 < 0.4 * size
+        };
+        for shape in trace.shapes.iter().filter(|s| (!s.curved || s.round) && !hidden(s)) {
             for part in &shape.parts {
                 let p = page_box((turn.0, -turn.1), *part);
                 let (w, h) = (p[2] - p[0], p[3] - p[1]);
+                if behind(shape, &p) {
+                    continue;
+                }
                 if h <= THIN && w > 8.0 {
                     out.flat.push((p[0], p[2], f64::midpoint(p[1], p[3])));
                 } else if w <= THIN && h > 5.0 {
@@ -921,10 +1029,13 @@ fn led(line: &Line) -> bool {
     line.text().replace('\u{2026}', "...").replace(' ', "").contains("......")
 }
 
-fn key(trace: &Trace, line: &Line) -> Option<(bool, u32)> {
+/// Bold or not, the colour, and the kind of letters.
+type Look = (bool, u32, Option<crate::encoding::Kind>);
+
+fn key(trace: &Trace, line: &Line) -> Option<Look> {
     let mut keys = line.letters().map(|l| {
         let g = &trace.glyphs[l.glyphs[0]];
-        (trace.fonts[g.font].font.face.bold || trace.shows[g.show].thick(), trace.shows[g.show].ink.rgb)
+        (trace.fonts[g.font].font.face.bold || trace.shows[g.show].thick(), trace.shows[g.show].ink.rgb, trace.fonts[g.font].font.face.known())
     });
     let first = keys.next()?;
     keys.all(|k| k == first).then_some(first)
@@ -965,7 +1076,7 @@ fn blocks(trace: &Trace, mut lines: Vec<Line>, rules: &Rules, owners: &Owners, t
     let lines: Vec<(Line, Option<Before>)> =
         lines.into_iter().enumerate().filter(|(i, _)| !gone.contains(i)).map(|(i, l)| (l, markers.remove(&i))).collect();
     let owner: Vec<Option<Id>> = lines.iter().map(|(l, _)| owners.line(trace, l)).collect();
-    let keys: Vec<Option<(bool, u32)>> = lines.iter().map(|(l, _)| key(trace, l)).collect();
+    let keys: Vec<Option<Look>> = lines.iter().map(|(l, _)| key(trace, l)).collect();
     let leads: Vec<Option<&Obj>> = lines.iter().map(|(l, _)| owners.leads(turn, l)).collect();
     // The next line down is as far again, so the space between them is the text's own.
     let regular = |now: &Line, next: &Line| {
@@ -1010,6 +1121,9 @@ fn blocks(trace: &Trace, mut lines: Vec<Line>, rules: &Rules, owners: &Owners, t
             })
         })
     };
+    // The field of a form in the row of a line.
+    let fields: Vec<Area> = trace.fields.iter().map(|a| page_box((turn.0, -turn.1), *a)).collect();
+    let asks = |l: &Line| fields.iter().position(|f| f[3] - f[1] < 3.0 * l.size && l.y > f[1] - 0.2 * l.size && l.y < f[3] - 0.2 * l.size && (l.x1 - f[0]).abs().min((l.x0 - f[2]).abs()) < 15.0 * l.size);
     let mut used = vec![false; lines.len()];
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for i in 0..lines.len() {
@@ -1054,6 +1168,13 @@ fn blocks(trace: &Trace, mut lines: Vec<Line>, rules: &Rules, owners: &Owners, t
             if !same && rows(now, next) {
                 break;
             }
+            // Each says what goes into the field beside it.
+            if !same
+                && let (Some(a), Some(b)) = (asks(now), asks(next))
+                && a != b
+            {
+                break;
+            }
             // Links to two places are two lines.
             if let (Some(a), Some(b)) = (leads[group[group.len() - 1]], leads[j])
                 && a != b
@@ -1087,7 +1208,7 @@ fn blocks(trace: &Trace, mut lines: Vec<Line>, rules: &Rules, owners: &Owners, t
                 }
             }
             if let (Some(a), Some(b)) = (keys[group[group.len() - 1]], keys[j])
-                && a != b && !same
+                && ((a.0, a.1) != (b.0, b.1) || (a.2.is_some() && b.2.is_some() && a.2 != b.2)) && !same
             {
                 break;
             }
@@ -1163,6 +1284,17 @@ fn blocks(trace: &Trace, mut lines: Vec<Line>, rules: &Rules, owners: &Owners, t
         }
     }
     widen(trace, &mut out, turn);
+    for b in &mut out {
+        for l in 1..b.lines.len() {
+            // Chinese and Japanese go on in the next line without a space.
+            let before = b.lines[l - 1].words.last().and_then(|w| w.text().chars().next_back());
+            let after = b.lines[l].words[0].text().chars().next();
+            let joins = before.is_some_and(|c| ideograph(c) || matches!(u32::from(c), 0x3000..=0x303f | 0xff00..=0xffef)) && after.is_some_and(ideograph);
+            if joins && !ended(b, l - 1) {
+                b.lines[l].words[0].close = true;
+            }
+        }
+    }
     out
 }
 
@@ -1226,7 +1358,7 @@ fn block(mut lines: Vec<Line>, (marker, sign): (Vec<usize>, String), rules: &Rul
     let ragged_left = lines[usize::from(n > 1)..].iter().map(|l| l.x0 - left).fold(0.0, f64::max);
     let full = lines[..n - 1].iter().filter(|l| right - l.x1 < 0.08 * size && l.words.len() > 1).count();
     let cell = rules.around(lines.iter().map(|l| [l.x0, l.y - 0.2 * l.size, l.x1, l.y + 0.7 * l.size]).reduce(joined).unwrap_or([0.0; 4]));
-    let mut align = if n > 2 && full * 5 >= (n - 1) * 4 && ragged_left < 1.0 {
+    let mut align = if n > 2 && full * 5 >= (n - 1) * 4 && ragged_left < 1.0 && (n > 6 || stacked(&lines) == Stack::No) {
         Align::Both
     } else if n > 1 && spread < 1.5 && lines.iter().any(|l| right - l.x1 > 3.0) {
         Align::Center
@@ -1265,8 +1397,17 @@ fn block(mut lines: Vec<Line>, (marker, sign): (Vec<usize>, String), rules: &Rul
 /// Gives each block the room its column or cell has: lines that end early don't show how far they may go.
 fn widen(trace: &Trace, blocks: &mut [Block], turn: (f64, f64)) {
     let frames: Vec<Area> = blocks.iter().map(Block::frame).collect();
+    // With what stands before them.
+    let marked: Vec<Area> = blocks
+        .iter()
+        .zip(&frames)
+        .map(|(b, f)| b.marker.iter().map(|g| turned(turn, trace.glyphs[*g].m[4], trace.glyphs[*g].m[5]).0).fold(*f, |f, x| [f[0].min(x), f[1], f[2], f[3]]))
+        .collect();
     let whole = page_box((turn.0, -turn.1), trace.page.area);
     let pictures: Vec<Area> = trace.drawn.iter().filter(|d| d.picture).map(|d| page_box((turn.0, -turn.1), d.area)).collect();
+    // Words may come closer to a form's field than to other words.
+    let fields = trace.fields.iter().map(|a| page_box((turn.0, -turn.1), *a)).map(|a| if a[2] - a[0] > 14.0 { [a[0] + 5.0, a[1], a[2] - 5.0, a[3]] } else { a });
+    let pictures: Vec<Area> = pictures.into_iter().chain(fields).collect();
     // Two lines show too little by themselves: the first one ends where the full lines of the page do.
     let rights: Vec<f64> = blocks.iter().filter(|b| b.lines.len() > 1).flat_map(|b| b.lines[..b.lines.len() - 1].iter().map(|l| l.x1)).collect();
     for b in blocks.iter_mut().filter(|b| b.lines.len() == 2 && b.align == Align::Left && !b.back) {
@@ -1278,6 +1419,8 @@ fn widen(trace: &Trace, blocks: &mut [Block], turn: (f64, f64)) {
             b.align = Align::Both;
         }
     }
+    // Only single lines tell nothing about how far they may go.
+    let full = blocks.iter().any(|b| b.lines.len() > 1);
     let outer = (frames.iter().map(|f| f[0]).fold(f64::MAX, f64::min), frames.iter().map(|f| f[2]).fold(f64::MIN, f64::max));
     for i in 0..blocks.len() {
         let b = &blocks[i];
@@ -1286,7 +1429,7 @@ fn widen(trace: &Trace, blocks: &mut [Block], turn: (f64, f64)) {
         let gap = 0.8 * size;
         // The next thing beside it.
         let beside = |o: &&Area| o[1] < f[3] - 0.1 * size && o[3] > f[1] + 0.1 * size;
-        let others = || frames.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, o)| o).chain(&pictures);
+        let others = || marked.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, o)| o).chain(&pictures);
         let after = others().filter(beside).map(|o| o[0]).filter(|x| *x > f[2] - 0.2 * size).fold(whole[2], f64::min);
         let before = others().filter(beside).map(|o| o[2]).filter(|x| *x < f[0] + 0.2 * size).fold(whole[0], f64::max);
         let (mut from, mut to) = (before + gap, after - gap);
@@ -1304,18 +1447,32 @@ fn widen(trace: &Trace, blocks: &mut [Block], turn: (f64, f64)) {
             if b.align == Align::Center && (f64::midpoint(outer.0, outer.1) - centre).abs() < 1.5 {
                 reach = reach.max(outer.1);
             }
-            let one = blocks[i].lines.len() == 1;
+            let one = blocks[i].lines.len() == 1 || (b.align == Align::Left && !b.back && b.marker.is_empty() && stacked(&b.lines) > Stack::No);
             let alone = one && reach - b.left < 0.35 * (outer.1 - outer.0);
             // Nothing on the page goes further: then as far as its margin on the other side.
             let quarter = turn.0.abs() < 0.01 || turn.1.abs() < 0.01;
             let margin = if quarter { whole[2] - (b.left - whole[0]).min(72.0).max(0.03 * (whole[2] - whole[0])) } else { f[2] + 2.0 * (f[2] - f[0]) };
-            to = to.min(if one && reach <= f[2] + 0.5 { margin.max(f[2]) } else if alone { outer.1 } else { reach });
+            to = to.min(if one && (reach <= f[2] + 0.5 || !full) { margin.max(f[2]) } else if alone { outer.1 } else { reach });
             from = from.max(outer.0);
             // A line in the middle of the text's width is set there.
             let middle = f64::midpoint(outer.0, outer.1);
-            if one && b.align == Align::Left && f[0] > outer.0 + 1.5 * size && (f64::midpoint(f[0], f[2]) - middle).abs() < 0.12 * size.max(10.0) && b.marker.is_empty() {
+            let single = b.lines.len() == 1 && b.align == Align::Left && !b.back && b.marker.is_empty();
+            let slack = (0.25 * size).max(1.0);
+            // The same words again elsewhere tell nothing about where they are set.
+            let other = |j: usize| j != i && blocks[j].cell.is_none() && !((frames[j][0] - f[0]).abs() < 1.0 && (frames[j][2] - f[2]).abs() < 1.0);
+            let shares = |at: fn(&Area) -> f64| (0..blocks.len()).filter(|j| other(*j) && (at(&frames[*j]) - at(&f)).abs() < 1.0).count();
+            // It starts where the text of its column does.
+            let headed = (0..blocks.len()).any(|j| j != i && blocks[j].lines.len() > 1 && blocks[j].align != Align::Center && (blocks[j].left - f[0]).abs() < 1.0);
+            let begins = (0..blocks.len()).any(|j| j != i && blocks[j].cell.is_none() && (frames[j][0] - f[0]).abs() < 1.0);
+            let (lefts, rights, centres) = (shares(|a| a[0]), shares(|a| a[2]), shares(|a| f64::midpoint(a[0], a[2])));
+            let set_right = (0..blocks.len()).filter(|j| *j != i && blocks[*j].align == Align::Right && (blocks[*j].right - f[2]).abs() < slack).count();
+            if single && !headed && f[0] > outer.0 + 1.5 * size && ((f64::midpoint(f[0], f[2]) - middle).abs() < 0.12 * size.max(10.0) || (centres > 1 && lefts == 0 && rights == 0)) {
                 blocks[i].align = Align::Center;
                 to = to.max(outer.1.min(after - gap));
+            } else if single && !headed && !begins && ((set_right > 1 && f[0] > outer.0 + 0.5) || ((f[2] - outer.1).abs() < slack && f[0] - outer.0 > 0.5 * (outer.1 - outer.0))) {
+                // At the right margin, and nothing else begins where it does.
+                blocks[i].align = Align::Right;
+                to = f[2];
             }
         }
         let b = &mut blocks[i];

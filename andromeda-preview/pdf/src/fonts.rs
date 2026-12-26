@@ -1,8 +1,9 @@
 //! The fonts of a file: what their codes say, how wide they are, and which letters they can still write. A font in a
 //! file often holds only the letters already in use, so every letter is looked up in the font itself.
 
+use crate::cut::{Shape, Shapes};
 use crate::doc::Doc;
-use crate::encoding::{Face, glyph_text};
+use crate::encoding::{Face, Kind, glyph_text};
 use crate::object::{Dict, Id, Obj, Parser, Token};
 use crate::qpdf::Decode;
 use crate::tables::{MAC, PDF_DOC, STANDARD, WIN};
@@ -101,6 +102,19 @@ fn code(bytes: &[u8]) -> Option<u32> {
     (bytes.len() <= 4).then(|| bytes.iter().fold(0, |n, b| n << 8 | u32::from(*b)))
 }
 
+/// A font's name; those of old Chinese Windows are in its own bytes.
+fn named(bytes: &[u8]) -> String {
+    const OLD: [(&[u8], &str); 5] = [
+        (b"\xcb\xce\xcc\xe5", "SimSun"), (b"\xba\xda\xcc\xe5", "SimHei"), (b"\xbf\xac\xcc\xe5", "KaiTi"), (b"\xb7\xc2\xcb\xce", "FangSong"),
+        (b"\xc1\xa5\xca\xe9", "LiSu"),
+    ];
+    let found = OLD.iter().find_map(|(old, name)| Some((bytes.windows(old.len()).position(|w| w == *old)?, old.len(), name)));
+    found.map_or_else(
+        || String::from_utf8_lossy(bytes).into_owned(),
+        |(at, len, name)| format!("{}{name}{}", String::from_utf8_lossy(&bytes[..at]), String::from_utf8_lossy(&bytes[at + len..])),
+    )
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Font {
     pub face: Face,
@@ -140,7 +154,7 @@ impl Font {
 
     #[must_use]
     pub fn read(doc: &Doc, dict: &Dict) -> Self {
-        let base = doc.at(dict, "BaseFont").name().map(|n| String::from_utf8_lossy(n).into_owned()).unwrap_or_default();
+        let base = doc.at(dict, "BaseFont").name().map(named).unwrap_or_default();
         if dict.is("Subtype", "Type0") { Self::composite(doc, dict, &base) } else { Self::simple(doc, dict, &base) }
     }
 
@@ -209,6 +223,17 @@ impl Font {
             // A drawn font has a scale of its own.
             let scale = if drawn { doc.numbers_at(dict, "FontMatrix").first().map_or(1.0, |v| v * 1000.0) } else { 1.0 };
             widths.extend((first..).zip(listed.iter().map(|w| w * scale)));
+        }
+        let mut face = face;
+        if drawn && base.is_empty() && face.like.is_none() {
+            // Letters of dots without a name come from TeX, whose fonts have feet, or from a typewriter.
+            let mut all = says.iter().filter(|(_, t)| t.chars().all(char::is_alphanumeric)).filter_map(|(c, _)| widths.get(c)).filter(|w| **w > 0.0);
+            let first = all.next().copied().unwrap_or(0.0);
+            let (many, same) = all.fold((1, true), |(n, same), w| (n + 1, same && (w - first).abs() < 1.0));
+            face.like = if many > 5 && same { Some(Kind::Mono) } else { of_dots(doc, dict).then(|| by_widths(&says, &widths)) };
+            if face.like.is_some() {
+                face.family = "Unnamed".into();
+            }
         }
         let inside = ["FontFile", "FontFile2", "FontFile3"].iter().any(|k| descriptor.has(k));
         let em = if drawn {
@@ -366,6 +391,22 @@ impl Font {
     #[must_use]
     pub fn has(&self, c: char) -> bool {
         self.code(c).is_some()
+    }
+
+    /// Its letters are not as wide as what it calls them: a file can keep its codes to itself.
+    #[must_use]
+    pub fn lies(&self) -> bool {
+        let usual = Self::standard(&Face { family: "Helvetica".into(), ..Face::default() });
+        let both: Vec<(f64, f64)> = self.told().into_iter().filter(|(c, _)| c.is_ascii_lowercase()).filter_map(|(c, w)| Some((w, usual.width(c)?))).collect();
+        if both.len() < 14 {
+            return false;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let many = both.len() as f64;
+        let (a, b) = both.iter().fold((0.0, 0.0), |n, w| (n.0 + w.0 / many, n.1 + w.1 / many));
+        let (aa, bb, ab) = both.iter().fold((0.0, 0.0, 0.0), |n, w| (n.0 + (w.0 - a).powi(2), n.1 + (w.1 - b).powi(2), n.2 + (w.0 - a) * (w.1 - b)));
+        // Letters of one width tell nothing.
+        aa / many > 0.05 * 0.05 && ab < 0.3 * (aa * bb).sqrt()
     }
 
     /// The bytes that write `text`; `None` when a letter is missing.
@@ -540,7 +581,81 @@ pub(crate) fn glyphs(doc: &Doc, dict: &Dict, font: &Font) -> Glyphs {
     out
 }
 
+/// The letters of a drawn font are small pictures.
+fn of_dots(doc: &Doc, dict: &Dict) -> bool {
+    let all = doc.dict_at(dict, "CharProcs");
+    let mut some = all.0.iter().filter_map(|(_, p)| p.id()).take(3).filter_map(|id| doc.data(id, Decode::General)).peekable();
+    some.peek().is_some() && some.all(|d| d.windows(3).any(|w| w == b"BI " || w == b"BI\n" || w == b"BI\r"))
+}
+
+/// Sans when the letters are as wide as those of Helvetica rather than those of Times.
+fn by_widths(says: &HashMap<u32, String>, widths: &HashMap<u32, f64>) -> Kind {
+    let off = |family: &str| {
+        let standard = Font::standard(&Face { family: family.into(), ..Face::default() });
+        let both: Vec<(f64, f64)> = says
+            .iter()
+            .filter_map(|(c, t)| Some((*widths.get(c).filter(|w| **w > 0.0)?, t.chars().next().filter(|t| t.is_ascii_alphanumeric())?)))
+            .filter_map(|(w, t)| Some((w, standard.width(t)?)))
+            .collect();
+        let (own, other) = both.iter().fold((0.0, 0.0), |n, w| (n.0 + w.0, n.1 + w.1));
+        both.iter().map(|w| (w.0 / own - w.1 / other).abs()).sum::<f64>()
+    };
+    if off("Helvetica") < 0.8 * off("Times") { Kind::Sans } else { Kind::Serif }
+}
+
+/// How the file draws `letters`, as far as the font is in it.
+pub(crate) fn shapes(doc: &Doc, dict: &Dict, font: &Font, letters: impl Iterator<Item = char>) -> Shapes {
+    let kids = doc.at(dict, "DescendantFonts");
+    let kid = kids.array().and_then(|k| k.first()).map(|k| doc.resolve(k)).and_then(|k| k.dict().cloned());
+    let Some(program) = Program::open(doc, &doc.dict_at(kid.as_ref().unwrap_or(dict), "FontDescriptor")) else { return Shapes::new() };
+    let map = kid.as_ref().and_then(|k| k.get("CIDToGIDMap")).and_then(Obj::id).and_then(|id| doc.data(id, Decode::General));
+    let numbers = if kid.is_none() { glyphs(doc, dict, font).numbers } else { HashMap::new() };
+    letters
+        .filter_map(|c| {
+            let code = font.code_of(c)?;
+            let glyph = match (&kid, &map) {
+                (None, _) => *numbers.get(&code)?,
+                (_, None) => code,
+                (_, Some(m)) => {
+                    let at = usize::try_from(code).ok()? * 2;
+                    u32::from(*m.get(at)?) << 8 | u32::from(*m.get(at + 1)?)
+                }
+            };
+            Some((c, Shape { wide: font.wide(code), rounds: program.rounds(glyph)? }))
+        })
+        .collect()
+}
+
 impl Program {
+    /// The outline of a glyph at size 1.
+    fn rounds(&self, glyph: u32) -> Option<Vec<Vec<(f64, f64)>>> {
+        use freetype::face::LoadFlag;
+        use freetype::outline::Curve;
+        self.face.load_glyph(glyph, LoadFlag::NO_SCALE | LoadFlag::NO_HINTING | LoadFlag::NO_BITMAP).ok()?;
+        let outline = self.face.glyph().outline().filter(|o| !o.points().is_empty())?;
+        let em = f64::from(self.face.em_size()).max(1.0);
+        #[allow(clippy::cast_precision_loss)]
+        let at = |v: &freetype::Vector| (v.x as f64 / em, v.y as f64 / em);
+        let mut out = Vec::new();
+        for contour in outline.contours_iter() {
+            let mut round = vec![at(contour.start())];
+            for curve in contour {
+                let from = *round.last()?;
+                match curve {
+                    Curve::Line(to) => round.push(at(&to)),
+                    Curve::Bezier2(by, to) => {
+                        let (by, to) = (at(&by), at(&to));
+                        let near = |p: (f64, f64)| (p.0 + 2.0 / 3.0 * (by.0 - p.0), p.1 + 2.0 / 3.0 * (by.1 - p.1));
+                        Shape::curve(&mut round, near(from), near(to), to);
+                    }
+                    Curve::Bezier3(a, b, to) => Shape::curve(&mut round, at(&a), at(&b), at(&to)),
+                }
+            }
+            out.push(round);
+        }
+        Some(out)
+    }
+
     fn open(doc: &Doc, descriptor: &Dict) -> Option<Self> {
         let id: Id = ["FontFile", "FontFile2", "FontFile3"].iter().find_map(|k| descriptor.get(k).and_then(Obj::id))?;
         let data = doc.data(id, Decode::General)?;
@@ -645,5 +760,21 @@ mod tests {
         assert!((font.measure("AWi é") - 2.667).abs() < 0.001);
         assert_eq!(font.encode("é€"), Some(vec![0xe9, 0x80]));
         assert_eq!(font.encode("न"), None);
+    }
+
+    #[test]
+    fn letters_that_are_not_what_they_are_called() {
+        let mut font = Font::standard(&Face::from_name("Helv"));
+        assert!(!font.lies());
+        // Each code says the letter seven further on.
+        let turned: HashMap<u32, String> = (b'a'..=b'z').map(|c| (u32::from(c), char::from(b'a' + (c - b'a' + 7) % 26).to_string())).collect();
+        font.says = turned;
+        assert!(font.lies());
+    }
+
+    #[test]
+    fn names_from_old_windows() {
+        assert_eq!(named(b"ABCDEF+\xba\xda\xcc\xe5,Bold"), "ABCDEF+SimHei,Bold");
+        assert_eq!(named(b"Arial"), "Arial");
     }
 }

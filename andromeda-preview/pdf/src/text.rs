@@ -9,7 +9,6 @@ use crate::fonts::Font;
 use crate::legacy::{self, Keys};
 use crate::object::{Dict, Id, Obj, write_real};
 use crate::qpdf::Decode;
-use pango::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -149,7 +148,7 @@ impl Setter {
             }
         }
         let family = with_nepali(&family, &style.nepali, style.font.face.kind());
-        let context = pangocairo::FontMap::default().create_context();
+        let context = crate::faces::unfitted();
         let setter = Self { pen, old: style.old, face: style.font.face.clone(), family, layout: pango::Layout::new(&context), known: RefCell::default() };
         setter.dress(&setter.layout, MEASURED, false);
         setter

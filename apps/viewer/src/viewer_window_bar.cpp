@@ -17,9 +17,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
-#include <cstdlib>
 #include <format>
-#include <string_view>
 
 // The words in the caption and the bars that float over the lower edge of the pages.
 namespace viewer {
@@ -73,19 +71,10 @@ namespace viewer {
     }
   } // namespace
 
-  bool editShown() {
-    static const bool shown = [] {
-      const char* on = std::getenv("ANDROMEDA_VIEWER_EDIT");
-      return on != nullptr && std::string_view(on) == "1";
-    }();
-    return shown;
-  }
-
   std::span<const ViewerWindow::Word> captionWords() {
     using enum ViewerWindow::Word;
-    static constexpr std::array kAll{Read, Edit, Mark, Sign, Hide, Pages};
-    static constexpr std::array kReady{Read, Mark, Sign, Hide, Pages};
-    return editShown() ? std::span<const ViewerWindow::Word>(kAll) : std::span<const ViewerWindow::Word>(kReady);
+    static constexpr std::array kWords{Read, Edit, Mark, Sign, Hide, Pages};
+    return kWords;
   }
 
   std::size_t captionIndex(ViewerWindow::Word word) {

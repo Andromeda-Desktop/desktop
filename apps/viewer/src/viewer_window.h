@@ -890,8 +890,6 @@ namespace viewer {
     std::unique_ptr<PageReader> m_reader; // null without a session bus; after what its hooks use
   };
 
-  // Changing the text of a page stays out of a release until it holds up on enough files: ANDROMEDA_VIEWER_EDIT=1 shows it.
-  [[nodiscard]] bool editShown();
   // The words in the caption that work today, in ViewerWindow::Word's order.
   [[nodiscard]] std::span<const ViewerWindow::Word> captionWords();
   [[nodiscard]] std::size_t captionIndex(ViewerWindow::Word word); // in those

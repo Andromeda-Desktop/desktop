@@ -3,7 +3,7 @@
 
 use crate::doc::Doc;
 use crate::edit::count;
-use crate::edit::layout::{Align, Block, Kind, Layout, Letter, Rules, Word, ended, ideograph, page_box, right_to_left};
+use crate::edit::layout::{Align, Block, Kind, Layout, Letter, Rules, Word, ended, ideograph, page_box, right_to_left, syllabic};
 use crate::edit::pen::{Case, Ink, Made};
 use crate::edit::trace::{Area, Glyph, Trace, at, joined, trace};
 use crate::edit::write::{Bars, Changes, Gap, Pen, Put, Set, share, write};
@@ -188,8 +188,10 @@ impl Marks {
                     let thin = high - low < 0.2 * size && low > -0.4 * size && high < 0.6 * size;
                     let behind = shape.fill.is_some() && shape.stroke.is_none() && low > -0.7 * size && low < 0.05 * size && high > 0.5 * size && high < 1.5 * size
                         // The whole width of the block or more is its background and no highlight.
-                        && (p[0] > line.x0 + 0.6 * size || p[2] < line.x1 - 0.6 * size || (p[0] > line.x0 - 0.25 * size && p[2] < line.x1 + 0.25 * size));
-                    if !(thin || behind) || p[0] < line.x0 - 0.35 * size || p[2] > line.x1 + 0.35 * size || p[2] - p[0] < 0.3 * size {
+                        && (p[0] > line.x0 + 0.6 * size || p[2] < line.x1 - 0.6 * size || (p[0] > line.x0 - 0.25 * size && p[2] < line.x1 + 0.6 * size));
+                    // A space at the end has the colour behind it too.
+                    let end = if thin { 0.35 } else { 0.6 };
+                    if !(thin || behind) || p[0] < line.x0 - 0.35 * size || p[2] > line.x1 + end * size || p[2] - p[0] < 0.3 * size {
                         continue;
                     }
                     let covered: Vec<usize> = (0..line.words.len())
@@ -301,6 +303,7 @@ pub fn change(doc: &mut Doc, layout: &Layout, index: usize, new: &[Piece]) -> Re
     let mut setter = Setter { layout, block, inks: Vec::new(), tokens: Vec::new(), done: Vec::new(), thin: Marks::of(layout, block).thin, blanks: Vec::new(), tail: Vec::new(), numbers: Vec::new(), below: Vec::new() };
     setter.read(new);
     setter.make(doc)?;
+    setter.leaders();
     setter.set(doc)
 }
 
@@ -556,7 +559,12 @@ impl Setter<'_> {
                         let size = self.inks[*ink].look.size;
                         let track = self.track(*ink);
                         let mut start = x;
-                        for m in made {
+                        let whole = made.len() == 1;
+                        for mut m in made {
+                            let track = if m.stand_in { track.max(-0.05 * size) } else { track };
+                            if whole && m.stand_in {
+                                m.spread(track / size);
+                            }
                             let wide = m.wide * size;
                             // The letters of a word that needs two fonts all count from where it starts.
                             start = if m.stand_in && wide == 0.0 { start } else { x };
@@ -582,10 +590,55 @@ impl Setter<'_> {
         self.count(doc, &mut case)
     }
 
+    /// A row of dots that leads to a number gives way to new words, so that the number stays where it is.
+    fn leaders(&mut self) {
+        const LEAST: usize = 3;
+        let dots = |t: &Token| !t.text.is_empty() && t.text.chars().all(|c| matches!(c, '.' | '\u{2026}' | '_' | '\u{b7}'));
+        let [line] = self.block.lines.as_slice() else { return };
+        let many: usize = self.tokens.iter().filter(|t| dots(t)).map(|t| t.parts.len()).sum();
+        if many < 2 * LEAST || self.tokens.iter().any(|t| t.fresh > 0) || self.tokens.iter().all(|t| t.same.is_some()) {
+            return;
+        }
+        let space = self.space(0);
+        let full = |me: &Self| (0..me.tokens.len()).map(|j| me.done[j].wide + if j > 0 { me.gap(j, space) } else { 0.0 }).sum::<f64>();
+        let room = line.x1 - line.x0;
+        for _ in LEAST..many {
+            if full(self) <= room {
+                break;
+            }
+            let Some(j) = self.tokens.iter().rposition(dots) else { break };
+            if self.done[j].parts.len() > 1 {
+                if let Some(last) = self.done[j].parts.pop() {
+                    self.done[j].wide = last.x;
+                    self.tokens[j].parts.pop();
+                    self.tokens[j].same = None;
+                }
+            } else {
+                self.tokens.remove(j);
+                self.done.remove(j);
+            }
+        }
+        let over = full(self) - room;
+        if let Some(j) = self.tokens.iter().rposition(dots).filter(|j| j + 1 < self.tokens.len() && over < 0.0) {
+            self.done[j].wide -= over;
+        }
+    }
+
     /// The space that letters of an ink are set apart by.
     fn track(&self, ink: usize) -> f64 {
         let t = &self.layout.trace;
         let look = &self.inks[ink].look;
+        let mine = |g: usize| t.fonts[t.glyphs[g].font].resource.id().is_some_and(|id| id.0 == look.font);
+        // What the page shows between them counts, however it is written.
+        let pairs = self.block.lines.iter().flat_map(|l| &l.words).flat_map(|w| w.letters.windows(2));
+        let mut gaps: Vec<f64> = pairs
+            .filter(|p| p.iter().all(|l| l.glyphs.len() == 1 && mine(l.glyphs[0]) && l.text.chars().all(|c| c.is_alphabetic() && !syllabic(c) && !right_to_left(c))))
+            .map(|p| p[1].x0 - p[0].x1)
+            .collect();
+        if gaps.len() > 3 {
+            gaps.sort_by(f64::total_cmp);
+            return gaps[gaps.len() / 2];
+        }
         let letters = self.block.lines.iter().flat_map(|l| &l.words).flat_map(|w| &w.letters);
         let mut all: Vec<f64> = letters
             .map(|l| &t.glyphs[l.glyphs[0]])
@@ -1391,9 +1444,11 @@ impl Setter<'_> {
                 let start = covered.iter().map(|&(l, w)| block.lines[l].words[w].x0()).fold(f64::MAX, f64::min);
                 let end = covered.iter().map(|&(l, w)| block.lines[l].words[w].x1()).fold(f64::MIN, f64::max);
                 let most = 0.35 * line.size;
+                // It can begin inside of a word: behind the number that is written with it.
+                let inside = covered.iter().map(|&(l, w)| &block.lines[l].words[w]).find(|w| (w.x0() - start).abs() < 0.01).map_or(most, |w| (0.6 * (w.x1() - w.x0())).max(most));
                 // Over the bullet or number too.
                 let marked = li == 0 && !block.marker.is_empty() && block.marker.iter().all(|g| page_box(turn, at_glyph(&self.layout.trace.glyphs[*g]))[0] > a[0] - most);
-                let before = if marked { start - a[0] } else { (start - a[0]).clamp(-most, most) };
+                let before = if marked { start - a[0] } else { (start - a[0]).clamp(-inside, most) };
                 let over = (a[2] - end).clamp(-most, most);
                 for (x0, x1, y) in self.spread(rows, &covered, &now) {
                     let new = [x0 - before, y + a[1] - line.y, x1 + over, y + a[3] - line.y];
@@ -1541,6 +1596,21 @@ impl Setter<'_> {
             changes.bars.push(Bars { shape, areas });
             out.insert(shape);
         }
+        // The colour behind one line must not go over words that moved up or down to it from another.
+        let t = &self.layout.trace;
+        let mut behind: Vec<usize> = (0..changes.bars.len()).filter(|i| t.shapes[changes.bars[*i].shape].fill.is_some() && changes.bars[*i].areas.iter().any(|a| (a[3] - a[1]).min(a[2] - a[0]) > 0.5 * block.lines[0].size)).collect();
+        behind.sort_by_key(|i| t.shapes[changes.bars[*i].shape].range.start);
+        for k in 1..behind.len() {
+            let me = &t.shapes[changes.bars[behind[k]].shape];
+            let fits = |s: &crate::edit::trace::Shape| {
+                let within = |a: &Area| a[0] > s.clip[0] - 1.0 && a[1] > s.clip[1] - 1.0 && a[2] < s.clip[2] + 1.0 && a[3] < s.clip[3] + 1.0;
+                s.scope == me.scope && s.fill == me.fill && s.stroke == me.stroke && changes.bars[behind[k]].areas.iter().all(within)
+            };
+            if let Some(host) = behind[..k].iter().copied().find(|h| fits(&t.shapes[changes.bars[*h].shape])) {
+                let areas = std::mem::take(&mut changes.bars[behind[k]].areas);
+                changes.bars[host].areas.extend(areas);
+            }
+        }
         // Words that were given a line of their own.
         let mut under: Vec<(usize, Area, u32)> = Vec::new();
         let show = self.layout.trace.glyphs[block.lines[0].words[0].letters[0].glyphs[0]].show;
@@ -1582,6 +1652,7 @@ impl Setter<'_> {
             Text(&'a Block),
             Shape(usize),
             Picture(usize),
+            Field(Area),
         }
         let block = self.block;
         let t = &self.layout.trace;
@@ -1615,6 +1686,9 @@ impl Setter<'_> {
             if !backdrop(&a) {
                 items.push((a, What::Picture(i)));
             }
+        }
+        for a in t.fields.iter().map(|a| page_box(back, *a)).filter(|a| !backdrop(a)) {
+            items.push((a, What::Field(a)));
         }
         // The box it stands in ends where that says; under it goes what is past the box.
         let rules = Rules::of(t, block.turn);
@@ -1672,7 +1746,7 @@ impl Setter<'_> {
                     continue;
                 }
                 // Lines set close reach into each other.
-                let above = if matches!(what, What::Text(_)) { a[3] > line + 0.5 * size } else { a[3] >= line - 0.01 };
+                let above = if matches!(what, What::Text(_) | What::Field(_)) { a[3] > line + 0.5 * size } else { a[3] >= line - 0.01 };
                 if above {
                     // It starts above: a box around grows, a picture beside stays.
                     if a[1] < line - 0.5 {
@@ -1689,6 +1763,11 @@ impl Setter<'_> {
                                 }
                             }
                             What::Text(_) => {}
+                            What::Field(_) => {
+                                if a[2].min(me[2]) - a[0].max(me[0]) > 2.0 && a[3] < me[3] {
+                                    return Err(Refused::Room);
+                                }
+                            }
                         }
                     }
                     continue;
@@ -1717,11 +1796,21 @@ impl Setter<'_> {
                 low = low.min(a[1]);
                 span = (span.0.min(a[0]), span.1.max(a[2]));
             }
+            // The words beside a field of a form say what goes there.
+            let asks = |b: &Block, f: &Area| b.lines.len() < 3 && b.lines[0].y > f[1] - 0.2 * size && b.lines[0].y < f[3] && {
+                let me = b.frame();
+                (me[2] - f[0]).abs().min((me[0] - f[2]).abs()) < 15.0 * size
+            };
             // What stands in a row with something short that goes down belongs to it.
             let row = |a: &Block, b: &Block| a.lines.len() < 3 && b.lines.len() < 3 && a.lines.iter().any(|m| b.lines.iter().any(|n| (m.y - n.y).abs() < 0.1 * m.size));
             let left = items.iter().enumerate().find_map(|(k, (a, what))| {
                 let mate = |g: &usize| match (what, &items[*g].1) {
                     (What::Text(b), What::Text(o)) => row(o, b),
+                    (What::Field(f), What::Text(o)) => asks(o, f),
+                    (What::Text(b), What::Field(f)) => asks(b, f),
+                    (What::Field(f), What::Field(o)) => (f[1] - o[1]).abs() < 2.0 && (f[3] - o[3]).abs() < 2.0,
+                    // The line drawn around a field.
+                    (What::Shape(_), What::Field(f)) => a.iter().zip(f).all(|(a, f)| (a - f).abs() < 4.0),
                     // A number that is drawn, before the words it counts.
                     (What::Picture(_), What::Text(o)) => o.lines.iter().any(|l| in_line(a, l.y, l.size) && a[2] > l.x0 - 5.0 * l.size && a[0] < l.x1 + 1.5 * l.size),
                     _ => false,
@@ -1738,6 +1827,7 @@ impl Setter<'_> {
         let bottom = low;
         let gap = Gap { turn: block.turn, from: span.0 - 2.5, to: span.1 + 2.5, past: line, by };
         let hole = Hole { gap, bottom, cuts };
+        let mut fields: Vec<(Area, (f64, f64))> = Vec::new();
         let spaces: Vec<usize> = blanks(t).collect();
         for k in goes {
             let by = hole.down(items[k].0[3]);
@@ -1750,6 +1840,7 @@ impl Setter<'_> {
                 }
                 What::Shape(i) => changes.stretched.push((*i, Gap { from: f64::MIN, to: f64::MAX, past: gap.past.max(items[k].0[3] + 1.0), by, ..gap })),
                 What::Picture(i) => changes.pictures.push((*i, Some([1.0, 0.0, 0.0, 1.0, shift.0, shift.1]))),
+                What::Field(a) => fields.push((*a, shift)),
             }
         }
         for k in spans {
@@ -1759,12 +1850,21 @@ impl Setter<'_> {
                 // A box around all of it grows as one.
                 let all = a[0] <= span.0 + 1.0 && a[2] >= span.1 - 1.0;
                 let by = hole.down(a[1]);
-                changes.stretched.push((*i, if all { Gap { from: f64::MIN, to: f64::MAX, by, ..gap } } else { Gap { by, ..gap } }));
+                // One that is cut off right there can't be seen to grow.
+                let clip = page_box(back, t.shapes[*i].clip);
+                if by > 1.0 && a[1] - by < clip[1] - 1.0 && clip[1] > whole[1] + 1.0 && a[1] < was + 0.5 * size && a[0] < me[0] + 1.0 && a[2] > me[2] - 1.0 {
+                    return Err(Refused::Room);
+                }
+                // Round corners go as they are.
+                let past = if t.shapes[*i].round { f64::midpoint(a[1], a[3]) } else { gap.past };
+                changes.stretched.push((*i, if all { Gap { from: f64::MIN, to: f64::MAX, past, by, ..gap } } else { Gap { past, by, ..gap } }));
             }
         }
         for (id, d) in annotations(doc, t).into_iter().filter(|(id, _)| !noted.contains(id)) {
             let Ok(r) = Area::try_from(doc.numbers_at(&d, "Rect")) else { continue };
-            let Some(shift) = hole.takes(ordered(r)) else { continue };
+            let me = page_box(back, ordered(r));
+            let field = d.is("Subtype", "Widget").then(|| fields.iter().find(|f| f.0.iter().zip(&me).all(|(a, b)| (a - b).abs() < 0.01)).map(|f| f.1));
+            let Some(shift) = field.unwrap_or_else(|| hole.takes(ordered(r))) else { continue };
             let quads = doc.numbers_at(&d, "QuadPoints");
             doc.change(id, |d| {
                 d.set("Rect", numbers(&[r[0] + shift.0, r[1] + shift.1, r[2] + shift.0, r[3] + shift.1]));

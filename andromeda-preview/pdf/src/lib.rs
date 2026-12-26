@@ -3,6 +3,7 @@
 //! write copies.
 
 pub mod copy;
+mod cut;
 pub mod doc;
 pub mod edit;
 pub mod encoding;
