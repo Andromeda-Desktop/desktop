@@ -81,10 +81,19 @@ namespace andromeda {
     // The display showed a frame at `whenNs`.
     void presented(uint64_t whenNs) {
       const uint64_t expected = std::exchange(m_expected, 0);
-      if (expected == 0 || whenNs <= expected + m_refreshNs / 2) {
+      if (expected == 0) {
+        return;
+      }
+      if (whenNs <= expected + m_refreshNs / 2) {
+        m_lateRun = 0;
         return;
       }
       ++m_missed;
+      // One late frame can be the client's, a buffer it was still drawing: only two in a row are the display's.
+      if (++m_lateRun < 2) {
+        return;
+      }
+      m_lateRun = 0;
       if (m_margin >= std::min(kMarginMax, m_refreshNs / 2)) {
         m_pausedUntil = whenNs + kPause;
         m_margin = startMargin(m_refreshNs);
@@ -124,6 +133,7 @@ namespace andromeda {
     uint64_t m_expected = 0; // the vblank a held, committed frame should show at
     uint64_t m_pausedUntil = 0;
     uint64_t m_missed = 0;
+    unsigned m_lateRun = 0; // held frames in a row that showed late
     bool m_engaged = false;
   };
 

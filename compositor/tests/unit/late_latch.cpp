@@ -164,12 +164,12 @@ ANDROMEDA_TEST(aLateDisplayWidensTheMarginThenStops) {
   const uint64_t refresh = kSecond / 60;
   // Hardware that needs 3.5 ms never misses.
   CHECK_EQ(simulate(refresh, kSecond / 300, true, 3'500'000).missed, uint64_t{0});
-  // The hardware needs 4.7 ms: two misses, then every frame makes it.
+  // The hardware needs 4.7 ms: two steps of two misses each, then every frame makes it.
   const Run slow = simulate(refresh, kSecond / 300, true, 4'700'000);
-  CHECK_EQ(slow.missed, uint64_t{2});
+  CHECK_EQ(slow.missed, uint64_t{4});
   // It never makes it: the margin runs out and the display draws as before for the rest of the run.
   const Run never = simulate(refresh, kSecond / 300, true, 8 * kMs);
-  CHECK_EQ(never.missed, uint64_t{5});
+  CHECK_EQ(never.missed, uint64_t{10});
 }
 
 ANDROMEDA_TEST(aNewClientKeepsTheMarginTheDisplayNeeded) {
@@ -198,14 +198,41 @@ ANDROMEDA_TEST(aNewClientKeepsTheMarginTheDisplayNeeded) {
   const int first = 0;
   const int second = 0;
   play(&first);
-  CHECK_EQ(late.missed(), uint64_t{2});
+  CHECK_EQ(late.missed(), uint64_t{4});
   // The first client leaves the screen and another takes it: the display has not changed.
   late.reset();
   play(&second);
-  CHECK_EQ(late.missed(), uint64_t{2});
+  CHECK_EQ(late.missed(), uint64_t{4});
   // Another refresh rate starts from its own default again.
   late.observe(&second, 0, vblank, refresh / 2);
   CHECK_EQ(late.margin(), LateLatch::startMargin(refresh / 2));
+}
+
+ANDROMEDA_TEST(oneLateFrameLeavesTheMargin) {
+  const uint64_t refresh = kSecond / 60;
+  LateLatch late;
+  const int source = 0;
+  late.observe(&source, 0, kSecond, refresh);
+  late.observe(&source, 200, 2 * kSecond, refresh);
+  uint64_t vblank = 2 * kSecond;
+  // A held frame that shows `refreshes` after the vblank it was held from.
+  const auto frame = [&](uint64_t refreshes) {
+    CHECK(late.holdUntil(vblank + 100'000, vblank) != 0);
+    late.committed();
+    vblank += refreshes * refresh;
+    late.presented(vblank);
+  };
+  // A buffer the client was still drawing misses once; the display is not slower for it.
+  frame(2);
+  frame(1);
+  frame(2);
+  frame(1);
+  CHECK_EQ(late.missed(), uint64_t{2});
+  CHECK_EQ(late.margin(), LateLatch::startMargin(refresh));
+  // Two in a row are the display's.
+  frame(2);
+  frame(2);
+  CHECK_EQ(late.margin(), LateLatch::startMargin(refresh) + LateLatch::kMarginStep);
 }
 
 ANDROMEDA_TEST(noHoldWithoutAKnownVblank) {
