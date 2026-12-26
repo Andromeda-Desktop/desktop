@@ -19,6 +19,7 @@ pub fn glyph_text(name: &str) -> Option<String> {
     let list = LIST.get_or_init(|| {
         include_str!("../data/glyphs.txt")
             .lines()
+            .filter(|line| !line.starts_with('#'))
             .filter_map(|line| {
                 let mut words = line.split(' ');
                 let name = words.next()?;
