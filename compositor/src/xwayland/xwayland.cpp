@@ -5,6 +5,7 @@
 #include "input/cursor.h"
 #include "input/seat.h"
 #include "server/server.h"
+#include "view/view.h"
 #include "wlr.h"
 #include "xwayland/shape.h"
 #include "xwayland/window.h"
@@ -336,7 +337,25 @@ namespace andromeda {
   }
 
   bool Xwayland::onXEvent(wlr_xwayland* xwayland, xcb_generic_event_t* event) {
-    return static_cast<Xwayland*>(xwayland->data)->m_shapes->handleEvent(event);
+    auto* self = static_cast<Xwayland*>(xwayland->data);
+    self->notePong(event);
+    return self->m_shapes->handleEvent(event);
+  }
+
+  // wlroots drops a pong that comes after its timeout, and a window with nothing to draw does not commit either.
+  void Xwayland::notePong(const xcb_generic_event_t* event) {
+    if ((event->response_type & 0x7f) != XCB_CLIENT_MESSAGE || m_netWmPing == XCB_ATOM_NONE) {
+      return;
+    }
+    const auto* message = reinterpret_cast<const xcb_client_message_event_t*>(event);
+    if (message->format != 32 || message->data.data32[0] != m_netWmPing) {
+      return;
+    }
+    for (const auto& view : m_server.registry().all()) {
+      if (view->xwaylandSurface() != nullptr && view->xwaylandSurface()->window_id == message->data.data32[2]) {
+        view->setNotResponding(false);
+      }
+    }
   }
 
   void Xwayland::onReady(wl_listener* listener, void* /*data*/) {

@@ -872,6 +872,8 @@ namespace andromeda {
 
     static void
     onProtocolMessage(void* data, wl_protocol_logger_type direction, const wl_protocol_logger_message* message);
+    // Every window of `client` answers again.
+    void clientResponds(const wl_client* client);
     static void onNewOutput(wl_listener* listener, void* data);
     static void onNewInput(wl_listener* listener, void* data);
     static void onNewXdgToplevel(wl_listener* listener, void* data);
