@@ -93,7 +93,7 @@ daemon_sources = files(
   'protocols/ipc_channel.cpp',
 )
 
-executable(
+portal_daemon = executable(
   'xdg-desktop-portal-andromeda',
   daemon_sources + protocol_sources + [defaults_h, release_h],
   include_directories: [include_directories('src'), include_directories('.')],
@@ -136,10 +136,33 @@ if get_option('tests')
     include_directories: include_directories('src'),
   ))
 
-  executable(
+  screencast_test_client = executable(
     'screencast-test-client',
     'tests/screencast_test_client.cpp',
     dependencies: [sdbus_dep, pipewire_dep],
+  )
+
+  fake_compositor_sources = ['tests/fake_compositor.cpp']
+  foreach name : ['ext-foreign-toplevel-list-v1', 'ext-image-capture-source-v1', 'ext-image-copy-capture-v1']
+    fake_compositor_sources += custom_target(
+      name + '-server-protocol.h',
+      input: protocols[name],
+      output: name + '-server-protocol.h',
+      command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'],
+    )
+    fake_compositor_sources += custom_target(
+      'server-' + name + '-protocol.c',
+      input: protocols[name],
+      output: 'server-' + name + '-protocol.c',
+      command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
+    )
+  endforeach
+  fake_compositor = executable('fake-compositor', fake_compositor_sources, dependencies: dependency('wayland-server'))
+
+  # Needs dbus-daemon and pipewire; skipped without them.
+  test('share-lifetime', find_program('tests/share_lifetime.sh'),
+    args: [portal_daemon, fake_compositor, screencast_test_client],
+    timeout: 120,
   )
 
   buffer_params_test = executable(
