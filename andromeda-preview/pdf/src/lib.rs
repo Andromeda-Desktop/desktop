@@ -9,6 +9,7 @@ pub mod faces;
 pub mod fonts;
 pub mod form;
 pub mod format;
+pub mod legacy;
 pub mod letters;
 pub mod marks;
 pub mod near;

@@ -7,6 +7,7 @@ pub mod decode;
 mod edit;
 pub mod font;
 pub mod media;
+mod old;
 pub mod paper;
 pub mod proto;
 pub mod select;

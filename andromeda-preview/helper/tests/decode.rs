@@ -361,6 +361,29 @@ fn select_over_the_line_returns_its_text_and_rects() {
     assert!(rects(&bytes, count).iter().all(|[x0, y0, x1, y1]| x1 > x0 && y1 > y0 && *y0 < 50.0));
 }
 
+/// Nepali as the fonts from before Unicode store it: "g]kfn" shows as "नेपाल" in them.
+#[test]
+fn nepali_of_an_old_font_is_found_and_copied_as_it_shows() {
+    let file = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
+    let surface = cairo::PdfSurface::new(300.0, 100.0, file.path()).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    cr.set_font_size(12.0);
+    cr.move_to(20.0, 50.0);
+    cr.show_text("g]kfn ;/sf/ lzIff ljefu").unwrap();
+    drop(cr);
+    surface.finish();
+    let helper = Helper::start("pdf", file.path());
+    let (reply, fd) = helper.ask_with(Msg::new(OP_FIND, 0, 0, 0, 0), "शिक्षा".as_bytes());
+    assert_eq!((reply.op, reply.b), (OP_FIND_REPLY, 1));
+    let [x0, _, x1, _] = rects(&read_fd(fd.unwrap()), 1)[0];
+    assert!(x0 > 60.0 && x1 < 140.0, "x {x0}..{x1}");
+    let area: Vec<u8> = [0.0_f32, 0.0, 300.0, 100.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    let (reply, fd) = helper.ask_with(Msg::new(OP_SELECT, 0, SELECT_WORD, 0, 0), &area);
+    let bytes = read_fd(fd.unwrap());
+    let text = std::str::from_utf8(&bytes[reply.b as usize * 16..][..reply.a as usize]).unwrap();
+    assert_eq!(text.trim(), "नेपाल सरकार शिक्षा विभाग");
+}
+
 #[test]
 fn lines_of_one_length_stay_apart_in_a_selection() {
     let file = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();

@@ -5,7 +5,8 @@ use crate::proto::{
     OP_PAGE, OP_SELECT_REPLY, OP_SIZES_REPLY, OP_TEXT_REPLY, MAX_SIZES, SELECT_GLYPH, SELECT_LINE, SELECT_WORD,
 };
 use crate::paper::Paper;
-use crate::select::{Letters, Unit};
+use crate::old::Old;
+use crate::select::{Area, Letters, Unit};
 use crate::turn::Turn;
 use rustix::fd::OwnedFd;
 use rustix::fs::{MemfdFlags, SealFlags};
@@ -169,6 +170,8 @@ pub struct Pdf {
     pub(crate) photos: HashMap<u32, Vec<[f64; 4]>>,
     /// Of the page a selection was last asked for; none in it when poppler cannot say.
     letters: RefCell<Option<(u32, Option<Letters>)>>,
+    /// Which of its fonts store Nepali as Latin letters.
+    old: RefCell<Old>,
 }
 
 impl Drop for Pdf {
@@ -279,16 +282,16 @@ pub(crate) fn push_rect(out: &mut Vec<u8>, x0: f64, y0: f64, x1: f64, y1: f64) {
     }
 }
 
-/// The page's letters in reading order.
+/// The page's letters in reading order, and whether they are read from an old Nepali font.
 #[allow(unsafe_code)]
-fn letters(page: &poppler::Page) -> Option<Letters> {
+fn letters(page: &poppler::Page, old: &mut Old) -> Option<(Letters, bool)> {
     use glib::translate::ToGlibPtr;
     use poppler::ffi;
     let text = page.text()?;
     let mut list = std::ptr::null_mut();
     let mut count = 0;
     // SAFETY: page is alive; on success the list holds `count` rectangles and is ours to free.
-    let boxes = unsafe {
+    let boxes: Vec<Area> = unsafe {
         if ffi::poppler_page_get_text_layout(page.to_glib_none().0, &raw mut list, &raw mut count) == 0 || list.is_null() {
             return None;
         }
@@ -299,7 +302,31 @@ fn letters(page: &poppler::Page) -> Option<Letters> {
         glib::ffi::g_free(list.cast());
         boxes
     };
-    Letters::new(&text, boxes)
+    let codes: Vec<char> = text.chars().collect();
+    if codes.len() == boxes.len()
+        && let Some(shown) = old.read(&codes, &boxes, &runs(page, codes.len()))
+    {
+        return Some((Letters::new(&shown.text, shown.boxes)?.joined(shown.starts), true));
+    }
+    Some((Letters::new(&text, boxes)?, false))
+}
+
+/// The font's name for each run of the page's letters, without the mark of one whose unused letters were left out.
+#[allow(unsafe_code)]
+fn runs(page: &poppler::Page, letters: usize) -> Vec<(String, std::ops::Range<usize>)> {
+    use glib::translate::{Stash, ToGlibPtr};
+    let run = |part: poppler::TextAttributes| {
+        let held: Stash<*mut poppler::ffi::PopplerTextAttributes, _> = part.to_glib_none();
+        // SAFETY: `held` keeps the record alive, and its name is null or a string that it owns.
+        let (name, from, last) = unsafe {
+            let raw = &*held.0;
+            let name = (!raw.font_name.is_null()).then(|| std::ffi::CStr::from_ptr(raw.font_name).to_string_lossy().into_owned());
+            (name?, usize::try_from(raw.start_index).ok()?, usize::try_from(raw.end_index).ok()?)
+        };
+        let to = (last + 1).min(letters);
+        (from < to).then(|| (name.rsplit('+').next().unwrap_or(&name).to_owned(), from..to))
+    };
+    page.text_attributes().into_iter().filter_map(run).collect()
 }
 
 impl Pdf {
@@ -429,6 +456,16 @@ impl Pdf {
         let query = std::str::from_utf8(query).ok().filter(|q| !q.trim().is_empty()).ok_or(ERR_BAD_REQUEST)?;
         let page = self.page(index)?;
         let (_, height) = page.size();
+        // Poppler looks for the codes that an old Nepali font stores, not for what the page shows.
+        if let Some((letters, true)) = letters(&page, &mut self.old.borrow_mut()) {
+            let mut rects = Vec::new();
+            for [x0, y0, x1, y1] in letters.find(query).into_iter().take(MAX_RECTS) {
+                push_rect(&mut rects, x0, y0, x1, y1);
+            }
+            let count = u32::try_from(rects.len() / 16).unwrap_or(0);
+            let fd = if count > 0 { Some(sealed("preview-find", &rects)?) } else { None };
+            return Ok((Msg::new(OP_FIND_REPLY, index, count, 0, 0), fd));
+        }
         let hits = page.find_text_with_options(
             query,
             poppler::FindFlags::DEFAULT | poppler::FindFlags::IGNORE_DIACRITICS | poppler::FindFlags::MULTILINE,
@@ -467,7 +504,7 @@ impl Pdf {
         // A drag asks for the same page at every step.
         let mut held = self.letters.borrow_mut();
         if held.as_ref().is_none_or(|(at, _)| *at != index) {
-            *held = Some((index, letters(&page)));
+            *held = Some((index, letters(&page, &mut self.old.borrow_mut()).map(|(letters, _)| letters)));
         }
         let (text, mut lines) = match held.as_ref() {
             Some((_, Some(page))) => {
@@ -528,7 +565,7 @@ impl Pdf {
             };
             (code, safe)
         })?;
-        Ok(Self { doc, file: kept, password: bytes.to_vec(), engine: None, paper: Paper::White, photos: HashMap::new(), letters: RefCell::default() })
+        Ok(Self { doc, file: kept, password: bytes.to_vec(), engine: None, paper: Paper::White, photos: HashMap::new(), letters: RefCell::default(), old: RefCell::default() })
     }
 
     #[must_use]

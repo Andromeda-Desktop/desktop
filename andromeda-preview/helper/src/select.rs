@@ -8,6 +8,8 @@ pub type Area = [f64; 4];
 pub struct Letters {
     text: Vec<char>,
     boxes: Vec<Area>,
+    /// Where one ends in the middle of a syllable no caret stands; empty when they are all letters of their own.
+    starts: Vec<bool>,
     lines: Vec<Line>,
     /// The lines of each block: one below the other in one column, about one size.
     blocks: Vec<(Area, std::ops::Range<usize>)>,
@@ -76,7 +78,44 @@ impl Letters {
             }
             blocks.push((line.area, i..i + 1));
         }
-        Some(Self { text, boxes, lines, blocks })
+        Some(Self { text, boxes, starts: Vec::new(), lines, blocks })
+    }
+
+    /// `starts` says of each letter whether it can be parted from the one before it.
+    #[must_use]
+    pub fn joined(mut self, starts: Vec<bool>) -> Self {
+        if starts.len() == self.text.len() {
+            self.starts = starts;
+        }
+        self
+    }
+
+    /// The places of `query`, a box for each line of each: capitals, accents and the kind of digits don't count, and a
+    /// new line is a space.
+    #[must_use]
+    pub fn find(&self, query: &str) -> Vec<Area> {
+        let mut said: Vec<(char, usize)> = Vec::with_capacity(self.text.len());
+        for (i, &c) in self.text.iter().enumerate() {
+            for c in alike(c) {
+                if c != ' ' || said.last().is_some_and(|(last, _)| *last != ' ') {
+                    said.push((c, i));
+                }
+            }
+        }
+        let mut wanted: Vec<char> = query.trim().chars().flat_map(alike).collect();
+        wanted.dedup_by(|a, b| *a == ' ' && *b == ' ');
+        let mut out = Vec::new();
+        let mut at = 0;
+        while !wanted.is_empty() && at + wanted.len() <= said.len() {
+            if said[at..].iter().zip(&wanted).all(|((c, _), want)| c == want) {
+                let (first, last) = (said[at].1, said[at + wanted.len() - 1].1);
+                out.extend(self.areas(first..last + 1));
+                at += wanted.len();
+            } else {
+                at += 1;
+            }
+        }
+        out
     }
 
     /// The line a point means: one of the block it is in, else one beside it, else the nearest.
@@ -98,8 +137,14 @@ impl Letters {
         })
     }
 
-    /// Between which letters a point is: the number of letters before it.
+    /// Between which letters a point is: the number of letters before it, never inside a syllable.
     fn caret(&self, x: f64, y: f64) -> usize {
+        let at = self.beside(x, y);
+        // The letters of a syllable share a box, so that past its first one is past them all.
+        (at..self.text.len()).find(|&i| self.starts.get(i).is_none_or(|start| *start)).unwrap_or(self.text.len())
+    }
+
+    fn beside(&self, x: f64, y: f64) -> usize {
         // Over or under all there is: from its start, to its end.
         if self.lines.iter().all(|l| y < l.area[1]) {
             return 0;
@@ -217,6 +262,19 @@ impl Letters {
     }
 }
 
+/// What `c` is compared as in a search: nothing for a sign that only joins or parts letters.
+fn alike(c: char) -> Vec<char> {
+    use glib::{DecompositionKind, Unichar};
+    match c {
+        '\u{200b}'..='\u{200d}' | '\u{ad}' | '\u{feff}' => Vec::new(),
+        c if c.is_whitespace() => vec![' '],
+        '०'..='९' => char::from_digit(u32::from(c) - u32::from('०'), 10).into_iter().collect(),
+        'ँ' => vec!['ं'],
+        '\u{900}'..='\u{97f}' => vec![c],
+        c => c.fully_decompose(DecompositionKind::Canonical).into_iter().filter(|part| !('\u{300}'..='\u{36f}').contains(part)).flat_map(|part| part.to_lowercase()).collect(),
+    }
+}
+
 /// Punctuation past Latin that ends a word: the danda, CJK stops and brackets, quotes and dashes.
 fn stop(c: char) -> bool {
     matches!(u32::from(c), 0x0964 | 0x0965 | 0x060c | 0x061b | 0x061f | 0x06d4 | 0x2000..=0x200b | 0x200e..=0x206f | 0x3000..=0x303f | 0xff00..=0xff0f | 0xff1a..=0xff20)
@@ -311,6 +369,26 @@ mod tests {
     fn cells_far_apart_get_a_box_each() {
         let p = page(&[("First          Last", 0.0, 0.0, 10.0)]);
         assert_eq!(p.areas(0..p.text.len()), [[0.0, 0.0, 25.0, 10.0], [75.0, 0.0, 95.0, 10.0]]);
+    }
+
+    #[test]
+    fn words_are_found_across_lines_and_with_other_digits() {
+        let p = page(&[("Résumé of the", 0.0, 0.0, 10.0), ("year २०८३", 0.0, 12.0, 10.0)]);
+        assert_eq!(p.find("resume"), [[0.0, 0.0, 30.0, 10.0]]);
+        assert_eq!(p.find("The  year").len(), 2);
+        assert_eq!(p.find("2083"), [[25.0, 12.0, 45.0, 22.0]]);
+        assert!(p.find("month").is_empty());
+        assert!(p.find(" ").is_empty());
+    }
+
+    #[test]
+    fn a_syllable_is_taken_whole() {
+        let mut p = page(&[("किताब", 0.0, 0.0, 10.0)]);
+        p.boxes = vec![[0.0, 0.0, 10.0, 10.0], [0.0, 0.0, 10.0, 10.0], [10.0, 0.0, 20.0, 10.0], [10.0, 0.0, 20.0, 10.0], [20.0, 0.0, 25.0, 10.0]];
+        let p = p.joined(vec![true, false, true, false, true]);
+        assert_eq!(drag(&p, (1.0, 5.0), (8.0, 5.0), Unit::Letter), "कि");
+        assert_eq!(drag(&p, (1.0, 5.0), (17.0, 5.0), Unit::Letter), "किता");
+        assert_eq!(drag(&p, (15.0, 5.0), (15.0, 5.0), Unit::Word), "किताब");
     }
 
     #[test]
