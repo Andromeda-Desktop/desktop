@@ -1771,6 +1771,7 @@ void Application::onSessionSleep(bool sleeping) {
     m_lockScreen.onSystemResumed();
   }
   m_weatherService.requestRefresh();
+  m_calendarService.requestRefresh();
   m_gammaService.reevaluateSchedule();
   m_notificationManager.onSystemResumed();
   m_countdownService.onSystemResumed();

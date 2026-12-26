@@ -10,6 +10,7 @@
 #include "calendar/vdir_reader.h"
 #include "config/config_types.h"
 #include "core/files/directory_watcher.h"
+#include "protocols/backoff.h"
 #include "security/storage_key_provider.h"
 
 #include <atomic>
@@ -179,6 +180,8 @@ private:
   void setSyncPhase(const std::string& accountId, AccountStatus::Phase phase);
   void rebuildSnapshot();
   void scheduleNextRefresh();
+  // A server that could not be reached is tried again sooner: the network is often not back yet after a resume.
+  void retrySoonIfUnreachable();
 
   void fetchCalDav(const CalendarConfig::Account& account);
   void lookupCalDavPassword(
@@ -273,7 +276,9 @@ private:
 
   CalendarSnapshot m_snapshot;
   EventsByAccount m_eventsByAccount;
+  static constexpr auto kRefreshInterval = std::chrono::minutes(15);
   std::chrono::steady_clock::time_point m_nextRefreshAt;
+  retry::Backoff m_retry{std::chrono::seconds(30), kRefreshInterval};
   // Superseded: the config changed during the refresh; its replies drain without writing.
   enum class RefreshState : std::uint8_t { Idle, Running, Superseded };
   RefreshState m_refreshState = RefreshState::Idle;
