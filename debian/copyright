@@ -48,7 +48,7 @@ Copyright: 2017 Red Hat, Inc.
            2017 David Edmundson
 License: LGPL-2.1+
 
-Files: libdesk-ui/assets/andromeda-wallpaper.png
+Files: andromeda-ui/assets/andromeda-wallpaper.png
 Copyright: Adam Evans
 License: CC-BY-2.0
 Comment: Made from "Andromeda Galaxy (with h-alpha)", rebuilt in 3D with drawn stars. Original:
