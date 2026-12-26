@@ -352,6 +352,10 @@ private:
   float m_virtualWidth = 0.0F;
   float m_virtualHeight = 0.0F;
   std::size_t m_visibleStartIndex = 0;
+  // Review proof: last completed ordinary-grid visible range.
+  bool m_proofRangeValid=false;
+  std::size_t m_proofFirstRow=0,m_proofLastRow=0;
+  float m_proofViewportW=0,m_proofViewportH=0;
   std::size_t m_itemCount = 0;
   bool m_pendingScrollToIndex = false;
   std::size_t m_pendingScrollIndex = 0;
