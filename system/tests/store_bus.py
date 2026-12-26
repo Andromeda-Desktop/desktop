@@ -442,6 +442,17 @@ def main():
             check("a version that wants more than was allowed does not come",
                   refused[6] == "permissions" and installed()["org.test.Photos"][2] == "1.2")
         check("and it stays kept back as it was", masks() == before and updates()["org.test.Photos"]["kept"])
+        server.slow = 20
+        call("Update", "(sas)", "org.test.Photos", updates()["org.test.Photos"]["wants"])
+        until("it may move for its update", lambda: masks() != before)
+        daemon.kill()
+        daemon.wait(10)
+        server.slow = False
+        check("a killed store leaves it free", masks() != before)
+        daemon = subprocess.Popen([BIN], env=env, stderr=log.open("a"))
+        until("the name", owned)
+        check("the next one keeps it back again", masks() == before and updates()["org.test.Photos"]["kept"]
+              and installed()["org.test.Photos"][2] == "1.2")
         ended(call("Update", "(sas)", "org.test.Photos", updates()["org.test.Photos"]["wants"]), "done")
         check("asking for a version kept back brings it", installed()["org.test.Photos"][2] == "2.0")
         run("flatpak", "mask", "--user", "--remove", f"app/org.test.Paint/{ARCH}/stable", env=env)
