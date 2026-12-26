@@ -24,7 +24,8 @@ public:
     std::function<void()> answered;
     // A saved VPN is connected, whoever connected it.
     std::function<void(const std::string& profilePath)> cameUp;
-    // It is no longer; nullopt when the user turned it off.
+    // It is no longer, or an attempt ended without a failure; nullopt when the user turned it off, here or in another
+    // program, or removed the profile.
     std::function<void(const std::string& profilePath, std::optional<VpnFailureKind> kind)> ended;
   };
 
