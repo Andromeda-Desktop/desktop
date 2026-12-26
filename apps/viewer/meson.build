@@ -18,7 +18,7 @@ endif
 
 _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 
-_model = static_library('viewer_model', 'src/document_model.cpp', 'src/marks.cpp', 'src/reading_list.cpp', 'src/tab_set.cpp', cpp_args: _warnings)
+_model = static_library('viewer_model', 'src/document_model.cpp', 'src/form_fields.cpp', 'src/hide_list.cpp', 'src/marks.cpp', 'src/page_order.cpp', 'src/reading_list.cpp', 'src/seals.cpp', 'src/tab_set.cpp', cpp_args: _warnings)
 
 test('document_model', executable('document_model_test', 'tests/document_model_test.cpp', link_with: _model,
   include_directories: include_directories('src'), cpp_args: _warnings))
@@ -31,9 +31,24 @@ test('reading_list', executable('reading_list_test', 'tests/reading_list_test.cp
 test('marks', executable('marks_test', 'tests/marks_test.cpp', link_with: _model,
   include_directories: include_directories('src'), cpp_args: _warnings))
 
-test('signature', executable('signature_test', 'tests/signature_test.cpp', 'src/annotations.cpp',
-  include_directories: include_directories('src'), dependencies: [dependency('cairo'), dependency('glib-2.0')],
+test('page_order', executable('page_order_test', 'tests/page_order_test.cpp', link_with: _model,
+  include_directories: include_directories('src'), cpp_args: _warnings))
+
+test('hide_list', executable('hide_list_test', 'tests/hide_list_test.cpp', link_with: _model,
+  include_directories: include_directories('src'), cpp_args: _warnings))
+
+test('form_fields', executable('form_fields_test', 'tests/form_fields_test.cpp', link_with: _model,
+  include_directories: include_directories('src'), cpp_args: _warnings))
+
+test('page_words', executable('page_words_test', 'tests/page_words_test.cpp', 'src/page_words.cpp', 'src/annotations.cpp',
+  include_directories: include_directories('src'), dependencies: [dependency('pangocairo'), dependency('glib-2.0')],
   cpp_args: _warnings))
+
+test('signature', executable('signature_test', 'tests/signature_test.cpp', 'src/annotations.cpp',
+  include_directories: include_directories('src'), dependencies: [dependency('pangocairo'), dependency('glib-2.0')],
+  cpp_args: _warnings))
+
+_gnutls = dependency('gnutls', version: '>=3.7')
 
 _desk_app_sp = subproject('libdesk-app', default_options: ['shared_app_lib=true'])
 _preview_dep = subproject('andromeda-preview').get_variable('preview_client_dep')
@@ -43,19 +58,41 @@ test('page_text', executable('page_text_test', 'tests/page_text_test.cpp', 'src/
   dependencies: _desk_app_sp.get_variable('desk_app_shared_dep').partial_dependency(compile_args: true, includes: true),
   cpp_args: _warnings))
 
+test('seals', executable('seals_test', 'tests/seals_test.cpp', 'src/seal_keys.cpp', link_with: _model,
+  include_directories: include_directories('src'),
+  dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _gnutls, dependency('glib-2.0')], cpp_args: _warnings))
+
 _app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
 # The app is a library (desk_app_main) so andromeda-appd can load it in a forked child; the executable only calls it.
 _viewer_app = shared_library('andromeda-viewer',
   'src/annotations.cpp',
   'src/app_main.cpp',
+  'src/hide_view.cpp',
   'src/keep_reading.cpp',
+  'src/new_file.cpp',
+  'src/page_edit.cpp',
+  'src/page_extras.cpp',
+  'src/page_grid.cpp',
+  'src/page_pictures.cpp',
+  'src/page_split.cpp',
   'src/page_text.cpp',
+  'src/page_words.cpp',
+  'src/pages_view.cpp',
+  'src/save_copy.cpp',
+  'src/seal_keys.cpp',
+  'src/seal_view.cpp',
   'src/viewer_app.cpp',
   'src/viewer_tabs.cpp',
   'src/viewer_window.cpp',
+  'src/viewer_window_bar.cpp',
+  'src/viewer_window_edit.cpp',
+  'src/viewer_window_hide.cpp',
+  'src/viewer_window_pages.cpp',
+  'src/viewer_window_seal.cpp',
+  'src/viewer_window_sign.cpp',
   'src/viewer_window_text.cpp',
   link_with: _model,
-  dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _preview_dep, dependency('wayland-client')],
+  dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _preview_dep, _gnutls, dependency('pangocairo'), dependency('wayland-client')],
   cpp_args: _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"'],
   install: true,
   install_dir: _app_dir,

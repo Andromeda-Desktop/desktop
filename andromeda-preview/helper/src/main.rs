@@ -1,4 +1,4 @@
-//! `andromeda-preview-helper <pdf|text|font|media|media-sw> <path>`, started by `andromeda-preview` with a `SOCK_SEQPACKET` socket
+//! `andromeda-preview-helper <pdf|copy|text|font|media|media-sw> <path>`, started by `andromeda-preview` with a `SOCK_SEQPACKET` socket
 //! on fd 3, an empty environment apart from HOME and `XDG_CACHE_HOME`, and no other fds.
 //! `andromeda-preview-helper thumbnail[-video|-font] <size> <input> <output.png>`: freedesktop thumbnailers for PDFs,
 //! videos (a frame at 10 %) and fonts (data/andromeda-{pdf,video,font}.thumbnailer), sandboxed the same way once both
@@ -43,6 +43,9 @@ fn thumbnail(kind: Thumb, size: &str, input: &str, output: &str) -> ExitCode {
     } else {
         None
     };
+    if kind == Thumb::Pdf {
+        andromeda_preview_helper::system_fonts::load();
+    }
     // create_new: never write through a file or link already at the output path.
     let mut out = match std::fs::OpenOptions::new().write(true).create_new(true).open(output) {
         Ok(out) => std::io::BufWriter::new(out),
@@ -90,7 +93,7 @@ fn main() -> ExitCode {
         }
     }
     let [_, kind, path] = args.as_slice() else {
-        eprintln!("usage: andromeda-preview-helper <pdf|text|font|media|media-sw> <path>");
+        eprintln!("usage: andromeda-preview-helper <pdf|copy|text|font|media|media-sw> <path>");
         return ExitCode::from(2);
     };
     let sock = socket();
@@ -99,6 +102,21 @@ fn main() -> ExitCode {
         std::mem::forget(sock);
         eprintln!("andromeda-preview-helper: no socket on fd 3");
         return ExitCode::from(2);
+    }
+    if kind == "copy" {
+        // The document comes over the socket, not by its path.
+        andromeda_preview_helper::system_fonts::load();
+        if let Err(e) = sandbox::enter(sandbox::Profile::Document) {
+            eprintln!("andromeda-preview-helper: sandbox: {e}");
+            return ExitCode::from(1);
+        }
+        return match serve(rustix::fd::AsFd::as_fd(&sock), Source::Copy(None)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("andromeda-preview-helper: {e}");
+                ExitCode::from(1)
+            }
+        };
     }
     let mut file = match std::fs::File::open(path) {
         Ok(file) => file,
@@ -121,6 +139,9 @@ fn main() -> ExitCode {
     };
     // A font is read whole before the sandbox; FreeType parses it after.
     let font_bytes = if kind == "font" { andromeda_preview_helper::font::Font::read(&mut file).ok() } else { None };
+    if kind == "pdf" {
+        andromeda_preview_helper::system_fonts::load();
+    }
     let profile = if kind == "media" || kind == "media-sw" { sandbox::Profile::Media } else { sandbox::Profile::Document };
     let mut pipeline = None;
     if profile == sandbox::Profile::Media {
