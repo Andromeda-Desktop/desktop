@@ -10,6 +10,7 @@
 #include <sdbus-c++/IConnection.h>
 #include <sdbus-c++/IProxy.h>
 #include <sdbus-c++/Types.h>
+#include <utility>
 
 namespace {
 
@@ -93,7 +94,23 @@ namespace {
 
 } // namespace
 
-BiometricEnrollment::BiometricEnrollment(SystemBus* bus, std::string user) : m_bus(bus), m_user(std::move(user)) {}
+BiometricEnrollment::BiometricEnrollment(SystemBus* bus, std::string user) : m_bus(bus), m_user(std::move(user)) {
+  if (m_bus == nullptr) {
+    return;
+  }
+  const auto watch = [this](const sdbus::ServiceName& name, Method method) {
+    return NameOwnerWatch::changes(
+        m_bus->connection(), name,
+        [this, method](const std::string& /*name*/, const std::string& /*oldOwner*/, const std::string& newOwner) {
+          if (newOwner.empty()) {
+            serviceGone(method);
+          }
+        }
+    );
+  };
+  m_gazeOwner = watch(kGazeBusName, Method::Face);
+  m_fprintOwner = watch(kFprintBusName, Method::Finger);
+}
 
 BiometricEnrollment::~BiometricEnrollment() {
   *m_alive = false;
@@ -382,6 +399,17 @@ void BiometricEnrollment::stop() {
   m_enrolling = Method::None;
   releaseFace();
   releaseFinger();
+}
+
+void BiometricEnrollment::serviceGone(Method method) {
+  // The claim ended with the daemon, so there is nothing to release. Without one, a Claim on its way gets its own
+  // answer: an idle daemon may leave just as the next one starts for it.
+  const bool claimed = std::exchange(method == Method::Face ? m_faceClaimed : m_fingerClaimed, false);
+  if (!claimed || m_enrolling != method) {
+    return;
+  }
+  kLog.warn("{} left the bus during an enrollment", method == Method::Face ? "gazed" : "fprintd");
+  finish(false);
 }
 
 void BiometricEnrollment::finish(bool ok) {
