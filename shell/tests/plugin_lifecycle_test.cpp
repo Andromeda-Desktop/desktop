@@ -218,6 +218,52 @@ int main() {
         && ok;
   }
 
+  // Both runtimes below are busy in a call when the reload comes, so it waits in the queue.
+  const std::string busyCall = "function busy()\n"
+                               "  andromeda.state.set('busy', true)\n"
+                               "  local finish = os.clock() + 0.015\n"
+                               "  while os.clock() < finish do end\n"
+                               "end\n"
+                               "andromeda.state.set('loaded', true)\n";
+
+  {
+    scripting::ScriptRuntime runtime("test/reload-full:service", {}, api, {});
+    runtime.start("=before-full-reload", busyCall, {});
+    ok = expect(waitForState("test/reload-full", "loaded"), "busy service did not load") && ok;
+    (void)runtime.enqueueCall("busy", {});
+    ok = expect(waitForState("test/reload-full", "busy"), "busy service was not called") && ok;
+    for (int calls = 0; calls < 1000 && runtime.enqueueCall("absent", {}); ++calls) {
+    }
+    runtime.reload("=after-full-reload", "andromeda.state.set('reloaded', true)\n", {});
+    ok = expect(waitForState("test/reload-full", "reloaded"), "a full queue refused a reload") && ok;
+  }
+
+  {
+    scripting::ScriptRuntime runtime("test/reload-watch:service", {}, api, {});
+    runtime.start("=before-watch-reload", "andromeda.state.watch('before', function() end)\n" + busyCall, {});
+    ok = expect(waitForState("test/reload-watch", "loaded"), "watching service did not load") && ok;
+    (void)runtime.enqueueCall("busy", {});
+    ok = expect(waitForState("test/reload-watch", "busy"), "watching service was not called") && ok;
+    runtime.reload(
+        "=after-watch-reload",
+        "andromeda.state.watch('after', function()\n"
+        "  andromeda.state.set('crossed', true)\n"
+        "end)\n"
+        "function mark()\n"
+        "  andromeda.state.set('marked', true)\n"
+        "end\n",
+        {}
+    );
+    scripting::PluginStateStore::instance().set("test/reload-watch", "before", "1");
+    ok = expect(runtime.enqueueCall("mark", {}), "could not call the reloaded watching service") && ok;
+    ok = expect(waitForState("test/reload-watch", "marked"), "watching service did not reload") && ok;
+    ok = expect(
+             !scripting::PluginStateStore::instance().get("test/reload-watch", "crossed").has_value(),
+             "a change watched before the reload called another callback after it"
+         )
+        && ok;
+  }
+
   {
     scripting::ScriptRuntime runtime("test/shutdown:service", {}, api, {});
     runtime.start(
