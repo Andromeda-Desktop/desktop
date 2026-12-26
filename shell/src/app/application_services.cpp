@@ -2672,6 +2672,7 @@ void Application::syncAmbientLight() {
       }
       m_gammaService.setAmbientKelvin(kelvin);
     });
+    syncAmbientPause();
   } catch (const std::exception& e) {
     kLog.warn("automatic brightness disabled: {}", e.what());
   }
@@ -2837,9 +2838,13 @@ void Application::applyIdleDim(IdleDimSource source, bool dim) {
   if (next == idle_dim::Level::None) {
     m_idleDimmed.clear();
   }
-  // applyAmbientLight ignores readings while dimmed, so the sensor sleeps too.
+  syncAmbientPause();
+}
+
+// applyAmbientLight ignores readings while dimmed, and nobody sees a screen that is off, so the sensor sleeps too.
+void Application::syncAmbientPause() {
   if (m_ambientLight != nullptr) {
-    m_ambientLight->setPaused(next != idle_dim::Level::None);
+    m_ambientLight->setPaused(idleDimHeld() || m_compositorPlatform.allOutputsOff());
   }
 }
 
