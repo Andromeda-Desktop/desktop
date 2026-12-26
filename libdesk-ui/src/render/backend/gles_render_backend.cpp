@@ -1320,7 +1320,64 @@ void GlesRenderBackend::flushFirst(std::size_t count, const std::optional<Render
   count = m_batches.cutHidden(count);
   using Kind = DrawBatches::Kind;
   using Source = QuadProgram::Source;
-  for (const DrawBatches::Batch& batch : m_batches.batches().first(count)) {
+  const auto batches = m_batches.batches().first(count);
+  // Opt-in for native parity/performance trials. Ordinary frames keep the original path.
+  static const bool multiTexture = [] {
+    const char* value = std::getenv("ANDROMEDA_MULTI_TEXTURE_BATCH");
+    return value != nullptr && std::string_view(value) == "1";
+  }();
+  for (std::size_t i = 0; i < batches.size(); ++i) {
+    const DrawBatches::Batch& batch = batches[i];
+    if (multiTexture && !ShaderProgram::hasClips()
+        && batch.kind == Kind::Coverage) {
+      constexpr std::size_t maxVertices = 16384;
+      std::array<TextureId, 8> slots{};
+      std::size_t used = 0;
+      std::size_t vertices = 0;
+      std::size_t j = i;
+      for (; j < batches.size(); ++j) {
+        const auto& next = batches[j];
+        if (next.kind != batch.kind || next.vertices.empty() || next.vertices.size() % 8 != 0
+            || vertices + next.vertices.size() / 8 > maxVertices) {
+          break;
+        }
+        const auto p = std::find(slots.begin(), slots.begin() + used, next.texture);
+        if (p == slots.begin() + used) {
+          if (used == slots.size()) {
+            break;
+          }
+          slots[used++] = next.texture;
+        }
+        vertices += next.vertices.size() / 8;
+      }
+      if (used > 1) {
+        m_multiTextureVertices.clear();
+        m_multiTextureVertices.reserve(vertices * 9);
+        for (std::size_t k = i; k < j; ++k) {
+          const auto& next = batches[k];
+          const float slot = static_cast<float>(
+              std::find(slots.begin(), slots.begin() + used, next.texture) - slots.begin());
+          for (std::size_t v = 0; v < next.vertices.size(); v += 8) {
+            m_multiTextureVertices.insert(m_multiTextureVertices.end(), next.vertices.begin() + v,
+                                         next.vertices.begin() + v + 8);
+            m_multiTextureVertices.push_back(slot);
+          }
+        }
+        const Source source = batch.kind == Kind::Coverage ? Source::Coverage
+            : batch.kind == Kind::Premultiplied ? Source::Premultiplied : Source::Straight;
+        gpuMark(batch.kind == Kind::Straight ? GpuSplitTimer::kImage : GpuSplitTimer::kGlyph);
+        if (m_quadProgram.drawMulti({slots.data(), used}, m_multiTextureVertices, source)) {
+          ++m_batchStats.draws;
+          for (std::size_t k = i; k < j; ++k) {
+            for (const DrawBatches::Area& area : batches[k].areas) {
+              m_batchStats.painted += area.box.area() - area.hole.area();
+            }
+          }
+          i = j - 1;
+          continue;
+        }
+      }
+    }
     ++m_batchStats.draws;
     for (const DrawBatches::Area& area : batch.areas) {
       m_batchStats.painted += area.box.area() - area.hole.area();
