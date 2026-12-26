@@ -3159,6 +3159,7 @@ std::unique_ptr<Node> PlayerWindow::buildLibrary(float s) {
           playPlaylistAt(item, index);
         }
       },
+      .playAlbum = [this](const LibraryPage& album) { playAlbumOf(album); },
       .shuffle = [this, kind = page.kind, item] {
         if (kind == LibraryPage::Kind::Playlist) {
           playPlaylistAt(item, 0, true);

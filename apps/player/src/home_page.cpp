@@ -117,6 +117,24 @@ void HomePage::addAlbum(Shelf& shelf, std::size_t index) {
   Tile& tile = shelf.tiles.back();
   tile.album = index;
   tile.art = static_cast<CoverArt*>(column.addChild(std::make_unique<CoverArt>(m_scale)));
+  auto area = ui::inputArea({});
+  area->setParticipatesInLayout(false);
+  auto* play = static_cast<CoverPlay*>(area->addChild(std::make_unique<CoverPlay>(m_scale)));
+  area->setSize(play->width(), play->height());
+  area->setCursorShape(CursorShape::Pointer);
+  area->setTooltip(i18n::tr("player.library.play"));
+  const auto over = [play, root = tile.root](bool on) {
+    play->show(on, on);
+    root->setHoveredVisual(on); // the pointer is still on the tile
+  };
+  area->setOnEnter([over](const InputArea::PointerData&) { over(true); });
+  area->setOnLeave([over] { over(false); });
+  area->setOnClick([this, page = albumPage(m_media.music, album)](const InputArea::PointerData&) { m_host.playAlbum(page); });
+  tile.root->setOnEnter([play] { play->show(true, false); });
+  tile.root->setOnLeave([play] { play->show(false, false); });
+  tile.play = play;
+  area->setZIndex(2); // over the button's own area
+  tile.playArea = static_cast<InputArea*>(tile.root->addChild(std::move(area)));
   tile.text.emplace(column, m_scale);
   tile.root->accessibleState().name = album.title;
   tile.root->accessibleState().description = album.artist;
@@ -164,6 +182,9 @@ void HomePage::fit(Renderer& renderer, Shelf& shelf, float room) {
     } else {
       const MusicAlbum& album = m_media.music.albums()[tile.album];
       tile.art->show(renderer, album.art, inner);
+      const LayoutRect play = CoverPlay::placeOn(inner, m_scale);
+      tile.playArea->setPosition(kTilePadding * m_scale + play.x, kTilePadding * m_scale + play.y);
+      tile.play->layout(renderer);
       tile.text->show(album.title, album.artist, inner);
     }
   }
@@ -284,6 +305,16 @@ bool HomePage::onKey(const KeyboardEvent& event) {
   }
   if (KeySymbol::isEnd(event.sym)) {
     return go({.shelf = m_shelves.size() - 1, .tile = m_shelves.back()->shown - 1});
+  }
+  if (KeySymbol::isEnter(event.sym) && (event.modifiers & KeyMod::Shift) != 0 && here.has_value()) {
+    const Tile& tile = m_shelves[here->shelf]->tiles[here->tile];
+    if (tile.art == nullptr) {
+      return false;
+    }
+    if (!event.repeat) {
+      m_host.playAlbum(albumPage(m_media.music, m_media.music.albums()[tile.album]));
+    }
+    return true;
   }
   if (event.sym == XKB_KEY_Menu && here.has_value()) {
     const Tile& tile = m_shelves[here->shelf]->tiles[here->tile];

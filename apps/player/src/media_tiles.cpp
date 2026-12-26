@@ -24,6 +24,8 @@ namespace {
   constexpr float kVideoWidth = 200.0F; // of a video's picture, at least
   constexpr float kLineHeight = 4.0F;   // of the part that was watched
   constexpr float kOnPictureAlpha = 0.6F;
+  constexpr float kPressedAlpha = 0.85F;
+  constexpr float kPlaySide = 36.0F;
 
   const float& kTilePadding = Tokens::spaceP8; // two tiles side by side leave 16 between their pictures
   const float& kTextGap = Tokens::spaceP4;
@@ -89,7 +91,44 @@ namespace {
   }
 } // namespace
 
-AlbumTile::AlbumTile(float scale) : m_scale(scale), m_art(addArt(*this, scale)), m_text(*this, scale) {}
+CoverPlay::CoverPlay(float scale) {
+  const float side = std::round(kPlaySide * scale);
+  setSize(side, side);
+  setParticipatesInLayout(false);
+  m_circle = static_cast<Box*>(addChild(ui::box({.radius = side / 2.0F, .width = side, .height = side})));
+  m_glyph = static_cast<Glyph*>(addChild(ui::glyph({.glyph = std::string("player-play-filled"), .glyphSize = Tokens::sizeSymbol * scale,
+                                                    .color = fixedColorSpec(rgba(1.0F, 1.0F, 1.0F, 1.0F))})));
+  show(false, false);
+}
+
+LayoutRect CoverPlay::placeOn(float art, float scale) {
+  const float side = std::round(kPlaySide * scale);
+  const float inset = Tokens::spaceP8 * scale;
+  return {.x = Style::rtl() ? inset : std::round(art - inset - side), .y = std::round(art - inset - side), .width = side, .height = side};
+}
+
+// Hidden it stays where it is: a node that comes and goes under the pointer would take the hover away and bring it back.
+void CoverPlay::show(bool shown, bool over) {
+  setOpacity(shown ? 1.0F : 0.0F);
+  m_circle->setFill(fixedColorSpec(rgba(0.0F, 0.0F, 0.0F, over ? kPressedAlpha : kOnPictureAlpha)));
+}
+
+void CoverPlay::doLayout(Renderer& renderer) {
+  Node::doLayout(renderer);
+  m_glyph->setPosition(std::round((width() - m_glyph->width()) / 2.0F), std::round((height() - m_glyph->height()) / 2.0F));
+}
+
+AlbumTile::AlbumTile(float scale) : m_scale(scale), m_art(addArt(*this, scale)), m_text(*this, scale) {
+  m_play = static_cast<CoverPlay*>(m_art->addChild(std::make_unique<CoverPlay>(scale)));
+}
+
+bool AlbumTile::onPlay(float x, float y, float scale) {
+  const LayoutRect play = CoverPlay::placeOn(kTileArt * scale, scale);
+  const float inset = kTilePadding * scale;
+  return x >= inset + play.x && x < inset + play.x + play.width && y >= inset + play.y && y < inset + play.y + play.height;
+}
+
+void AlbumTile::hoverPlay(bool over) { m_play->show(m_hovered || over, over); }
 
 float AlbumTile::cellWidth(float scale) { return (kTileArt + 2.0F * kTilePadding) * scale; }
 
@@ -103,6 +142,11 @@ void AlbumTile::bind(Renderer& renderer, const MusicAlbum& album, const CellStat
   accessibleState().description = album.artist;
   pressTile(*this, pressScale);
   m_art->show(renderer, album.art, kTileArt * m_scale);
+  const LayoutRect play = CoverPlay::placeOn(kTileArt * m_scale, m_scale);
+  m_play->setPosition(play.x, play.y);
+  if (std::exchange(m_hovered, state.hovered) != state.hovered) {
+    m_play->show(state.hovered, false);
+  }
   m_text.show(album.title, album.artist, kTileArt * m_scale);
 }
 

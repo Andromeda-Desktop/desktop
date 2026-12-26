@@ -95,6 +95,7 @@ public:
   struct Host {
     std::function<void(LibraryPage page)> open;
     std::function<void(std::size_t index)> play; // the track at this place of the page
+    std::function<void(const LibraryPage& album)> playAlbum;
     std::function<void()> shuffle;
     std::function<void(const std::filesystem::path& video)> watch;
     // The menu of a song, a video or a playlist, for a secondary click at a scene position.
@@ -180,6 +181,7 @@ private:
   void reveal(std::size_t index);
   void press(std::optional<std::size_t> index);
   void activate(std::size_t index);
+  void playAlbum(std::size_t index);
   // A song dragged by its handle: a line shows where it would go.
   void grab(std::size_t index, float sceneY);
   void drag(float sceneY);

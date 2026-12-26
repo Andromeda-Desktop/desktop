@@ -237,6 +237,7 @@ std::unique_ptr<Node> PlayerWindow::buildHome(float s) {
   auto home = std::make_unique<HomePage>(m_app.media(), shownLevel().place,
                                          HomePage::Host{
                                              .open = [this](LibraryPage page) { openLevel(std::move(page)); },
+                                             .playAlbum = [this](const LibraryPage& album) { playAlbumOf(album); },
                                              .watch = [this](const std::filesystem::path& video) { watch(video); },
                                              .menu = [this](const std::filesystem::path& video, float x, float y) { videoMenu(video, x, y); },
                                          },
@@ -244,6 +245,12 @@ std::unique_ptr<Node> PlayerWindow::buildHome(float s) {
   home->setFlexGrow(1.0F);
   m_libraryPage = home.get();
   return home;
+}
+
+void PlayerWindow::playAlbumOf(const LibraryPage& album) {
+  if (const auto index = pageIndex(*m_app.m_library, album)) {
+    playAlbumAt(*index, 0);
+  }
 }
 
 void PlayerWindow::picturesChanged() {

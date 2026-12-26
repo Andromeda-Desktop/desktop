@@ -72,9 +72,28 @@ private:
   Label* m_length = nullptr;
 };
 
+// Play in the corner of an album's cover. It comes with the pointer.
+class CoverPlay final : public Node {
+public:
+  explicit CoverPlay(float scale);
+  // Its place on a cover of this size.
+  [[nodiscard]] static LayoutRect placeOn(float art, float scale);
+  void show(bool shown, bool over);
+
+protected:
+  void doLayout(Renderer& renderer) override;
+
+private:
+  Box* m_circle = nullptr;
+  Glyph* m_glyph = nullptr;
+};
+
 class AlbumTile final : public Flex {
 public:
   explicit AlbumTile(float scale);
+  // Whether a point of a cell, counted from its corner, is on Play.
+  [[nodiscard]] static bool onPlay(float x, float y, float scale);
+  void hoverPlay(bool over);
   [[nodiscard]] static float cellWidth(float scale);
   [[nodiscard]] static float cellHeight(const Renderer& renderer, float scale);
   void bind(Renderer& renderer, const MusicAlbum& album, const CellState& state, float pressScale);
@@ -82,7 +101,9 @@ public:
 private:
   float m_scale;
   CoverArt* m_art = nullptr;
+  CoverPlay* m_play = nullptr;
   TileText m_text;
+  bool m_hovered = false;
 };
 
 class VideoTile final : public Flex {

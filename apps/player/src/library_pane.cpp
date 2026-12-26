@@ -793,8 +793,18 @@ public:
       m_pane.m_host.menu(index, x, y);
     }
   }
-  bool onPointerPress(std::size_t index, float, float, float, float) override {
+  bool overlayHitTest(std::size_t index, float x, float y, float, float) const override {
+    return index < m_pane.m_rows.size() && !m_pane.m_rows[index].video.has_value() && AlbumTile::onPlay(x, y, m_pane.m_scale);
+  }
+  void applyOverlayHover(Node& tile, bool hovered) override {
+    if (!m_pane.showsVideos()) {
+      static_cast<AlbumTile&>(tile).hoverPlay(hovered);
+    }
+  }
+  [[nodiscard]] std::string overlayTooltip(std::size_t) const override { return i18n::tr("player.library.play"); }
+  bool onPointerPress(std::size_t index, float x, float y, float width, float height) override {
     m_press = index;
+    m_playPressed = overlayHitTest(index, x, y, width, height);
     m_pane.setCursor(index, false);
     m_pane.press(index);
     return true;
@@ -812,9 +822,16 @@ public:
   }
   void onPointerCancel() override {
     m_press.reset();
+    m_playPressed = false;
     m_pane.press(std::nullopt);
   }
-  void onActivate(std::size_t index) override { m_pane.activate(index); }
+  void onActivate(std::size_t index) override {
+    if (std::exchange(m_playPressed, false)) {
+      m_pane.playAlbum(index);
+    } else {
+      m_pane.activate(index);
+    }
+  }
   [[nodiscard]] std::unique_ptr<Node> createSectionHeader() override {
     return std::make_unique<HeadingNode>(m_pane, kTilePadding * m_pane.m_scale);
   }
@@ -827,6 +844,7 @@ public:
 private:
   LibraryPane& m_pane;
   std::optional<std::size_t> m_press;
+  bool m_playPressed = false;
 };
 
 LibraryPane::LibraryPane(
@@ -1510,7 +1528,11 @@ bool LibraryPane::onKey(const KeyboardEvent& event) {
       return false;
     }
     if (!event.repeat) {
-      activate(*cursor);
+      if ((event.modifiers & KeyMod::Shift) != 0 && showsAlbums()) {
+        playAlbum(*cursor);
+      } else {
+        activate(*cursor);
+      }
     }
     return true;
   }
@@ -1624,6 +1646,12 @@ void LibraryPane::endDrag() {
   if (m_dropLine != nullptr) {
     m_dropLine->setVisible(false);
     markPaintDirty();
+  }
+}
+
+void LibraryPane::playAlbum(std::size_t index) {
+  if (index < m_rows.size()) {
+    m_host.playAlbum({.kind = LibraryPage::Kind::Album, .key = keyOf(m_rows[index])});
   }
 }
 

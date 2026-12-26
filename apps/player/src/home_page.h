@@ -19,6 +19,7 @@ class HomePage final : public LibraryPageNode {
 public:
   struct Host {
     std::function<void(LibraryPage page)> open;
+    std::function<void(const LibraryPage& album)> playAlbum;
     std::function<void(const std::filesystem::path& video)> watch;
     std::function<void(const std::filesystem::path& video, float sceneX, float sceneY)> menu;
   };
@@ -44,6 +45,8 @@ private:
     Button* root = nullptr;
     VideoPicture* picture = nullptr; // of a video
     CoverArt* art = nullptr;         // of an album
+    InputArea* playArea = nullptr;   // on the cover, with `play` in it
+    CoverPlay* play = nullptr;
     std::optional<TileText> text;
     VideoCard card;
     std::optional<VideoFile> file; // where the length of the video comes from, once it is read

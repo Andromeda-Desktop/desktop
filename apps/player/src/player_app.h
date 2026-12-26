@@ -259,6 +259,7 @@ private:
   // Opens an album, a playlist or an artist from the page on screen.
   void openLevel(LibraryPage page);
   void playAlbumAt(std::size_t album, std::size_t index);
+  void playAlbumOf(const LibraryPage& album);
   void playSongsAt(std::size_t index);
   void playAlbumShuffled(std::size_t album);
   // `source` is the name of the album or list, for Up next. Shuffled starts with any of the songs.
