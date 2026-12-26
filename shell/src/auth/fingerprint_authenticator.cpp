@@ -54,10 +54,25 @@ namespace {
     return it == kResults.end() ? MatchResult::Invalid : it->second;
   }
 
-  bool isRecoverableVerifyStartError(const sdbus::Error& error) {
-    // Suspend/resume can drop the claim while the proxy survives; only that case is worth
-    // recreating+reclaiming. Other VerifyStart failures are permanent for this lock attempt.
-    return error.getName() == sdbus::Error::Name{"net.reactivated.Fprint.Error.ClaimDevice"};
+  const sdbus::Error::Name kAlreadyInUse{"net.reactivated.Fprint.Error.AlreadyInUse"};
+
+  fingerprint_auth::Reply replyOf(const std::optional<sdbus::Error>& error) {
+    using fingerprint_auth::Reply;
+    if (!error.has_value()) {
+      return Reply::Ok;
+    }
+    const auto& name = error->getName();
+    // Suspend/resume can drop the claim while the proxy survives.
+    if (name == sdbus::Error::Name{"net.reactivated.Fprint.Error.ClaimDevice"}) {
+      return Reply::ClaimLost;
+    }
+    // A reader that comes back after a sleep gets a new device object, and the old one is gone.
+    if (name == kAlreadyInUse
+        || name == sdbus::Error::Name{"org.freedesktop.DBus.Error.UnknownObject"}
+        || name == sdbus::Error::Name{"org.freedesktop.DBus.Error.UnknownMethod"}) {
+      return Reply::Transient;
+    }
+    return Reply::Failed;
   }
 } // namespace
 
@@ -111,10 +126,11 @@ void FingerprintAuthenticator::run(fingerprint_auth::Commands commands) {
 void FingerprintAuthenticator::runCommands(fingerprint_auth::Commands commands) {
   const std::uint64_t attempt = m_machine.attempt();
   if ((commands & fingerprint_auth::VerifyStop) != 0) {
-    stopVerify();
+    callStop("VerifyStop");
   }
   if ((commands & fingerprint_auth::Release) != 0) {
-    releaseDevice();
+    callStop("Release");
+    kLog.info("releasing fingerprint device");
   }
   if ((commands & fingerprint_auth::RequestDevice) != 0) {
     requestDevice(attempt);
@@ -147,6 +163,7 @@ void FingerprintAuthenticator::requestDevice(std::uint64_t attempt) {
           }
           if (e.has_value()) {
             kLog.info("no fprintd device available: {}", e->what());
+            m_busy = false;
           }
           const bool ok = !e.has_value() && createDeviceProxy(path);
           run(m_machine.deviceReply(attempt, ok));
@@ -212,8 +229,8 @@ void FingerprintAuthenticator::claimDevice(std::uint64_t attempt) {
           } else {
             kLog.info("claimed fingerprint device");
           }
-          m_busy = e.has_value() && e->getName() == sdbus::Error::Name{"net.reactivated.Fprint.Error.AlreadyInUse"};
-          run(m_machine.claimReply(!e.has_value()));
+          m_busy = e.has_value() && e->getName() == kAlreadyInUse;
+          run(m_machine.claimReply(replyOf(e)));
         });
   } catch (const sdbus::Error& e) {
     kLog.info("could not claim fingerprint device: {}", e.what());
@@ -231,13 +248,10 @@ void FingerprintAuthenticator::startVerify(std::uint64_t attempt) {
           if (!m_machine.current(attempt, Phase::StartingVerify)) {
             return;
           }
-          // A claim dropped across suspend/resume makes VerifyStart fail with ClaimDevice; the machine then
-          // requests and claims the device once more.
-          const bool claimLost = e.has_value() && isRecoverableVerifyStartError(*e);
           if (e.has_value()) {
             kLog.info("could not start fingerprint verification: {}", e->what());
           }
-          run(m_machine.verifyStartReply(attempt, !e.has_value(), claimLost));
+          run(m_machine.verifyStartReply(attempt, replyOf(e)));
           if (m_machine.phase() == Phase::Verifying) {
             kLog.debug("fingerprint verification started");
             // The prompt already says to touch the sensor. A miss stays on screen through the re-arm that follows it.
@@ -267,34 +281,27 @@ void FingerprintAuthenticator::notifyAvailability() {
   }
 }
 
-void FingerprintAuthenticator::stopVerify() {
+// The machine waits for the answer before the next attempt; an error is one too. Async: fprintd can take seconds while
+// the sensor is busy, and the lock screen must not wait for it. The proxy stays until the next device reply replaces
+// it: this can run inside one of its own reply handlers.
+void FingerprintAuthenticator::callStop(const char* method) {
+  const std::uint64_t service = m_machine.service();
   if (m_device == nullptr) {
+    run(m_machine.settled(service));
     return;
   }
-  // Async: fprintd can take seconds while the sensor is busy, and the lock screen must not wait for it.
   try {
-    m_device->callMethodAsync("VerifyStop")
+    m_device->callMethodAsync(method)
         .onInterface(kDeviceInterface)
-        .uponReplyInvoke([](std::optional<sdbus::Error> e) {
-          if (e) {
-            kLog.debug("could not stop fingerprint verification: {}", e->what());
+        .uponReplyInvoke([this, service, method](std::optional<sdbus::Error> e) {
+          if (e.has_value()) {
+            kLog.debug("fprintd's {} failed: {}", method, e->what());
           }
+          run(m_machine.settled(service));
         });
   } catch (const sdbus::Error& e) {
-    kLog.debug("could not stop fingerprint verification: {}", e.what());
-  }
-}
-
-// The proxy stays until the next device reply replaces it: this can run inside one of its own reply handlers.
-void FingerprintAuthenticator::releaseDevice() {
-  if (m_device == nullptr) {
-    return;
-  }
-  try {
-    m_device->callMethodAsync("Release").onInterface(kDeviceInterface).uponReplyInvoke(logReply(kLog, "Release", ReplyFailure::Debug));
-    kLog.info("released fingerprint device");
-  } catch (const sdbus::Error& e) {
-    kLog.debug("could not release fingerprint device: {}", e.what());
+    kLog.debug("could not call fprintd's {}: {}", method, e.what());
+    run(m_machine.settled(service));
   }
 }
 

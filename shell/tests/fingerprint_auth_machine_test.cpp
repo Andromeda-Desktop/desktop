@@ -1,8 +1,9 @@
 #include "auth/fingerprint_auth_machine.h"
 #include "tests/test_check.h"
 
-#include <cstddef>
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <random>
@@ -11,11 +12,12 @@ using fingerprint_auth::Command;
 using fingerprint_auth::Commands;
 using fingerprint_auth::Machine;
 using fingerprint_auth::Phase;
+using fingerprint_auth::Reply;
 using fingerprint_auth::Status;
 
 namespace {
 
-  enum class Kind : std::uint8_t { Device, Claim, VerifyStart, VerifyStatus };
+  enum class Kind : std::uint8_t { Device, Claim, VerifyStart, VerifyStatus, Settled };
 
   struct Message {
     Kind kind;
@@ -40,21 +42,32 @@ namespace {
            {fingerprint_auth::VerifyStop, fingerprint_auth::Release, fingerprint_auth::RequestDevice,
             fingerprint_auth::Claim, fingerprint_auth::VerifyStart}) {
         if ((commands & command) != 0) {
-          calls.emplace_back(command, machine.attempt());
+          const bool stop = command == fingerprint_auth::VerifyStop || command == fingerprint_auth::Release;
+          calls.emplace_back(command, stop ? machine.service() : machine.attempt());
         }
       }
+    }
+
+    // fprintd still works on a VerifyStop or Release until its reply is through.
+    [[nodiscard]] bool stopping() const {
+      return std::ranges::contains(replies, Kind::Settled, &Message::kind);
     }
 
     void serveCall() {
       const auto [command, attempt] = calls.front();
       calls.pop_front();
+      if (command == fingerprint_auth::Claim || command == fingerprint_auth::VerifyStart) {
+        TEST_CHECK(!stopping()); // refused as AlreadyInUse
+      }
       switch (command) {
       case fingerprint_auth::VerifyStop:
         verifying = false;
+        replies.push_back({Kind::Settled, attempt});
         break;
       case fingerprint_auth::Release:
         claimed = false;
         verifying = false;
+        replies.push_back({Kind::Settled, attempt});
         break;
       case fingerprint_auth::RequestDevice:
         replies.push_back({Kind::Device, attempt, true});
@@ -92,10 +105,13 @@ namespace {
         send(machine.deviceReply(message.attempt, message.ok));
         break;
       case Kind::Claim:
-        send(machine.claimReply(message.ok));
+        send(machine.claimReply(message.ok ? Reply::Ok : Reply::Failed));
         break;
       case Kind::VerifyStart:
-        send(machine.verifyStartReply(message.attempt, message.ok, false));
+        send(machine.verifyStartReply(message.attempt, message.ok ? Reply::Ok : Reply::Failed));
+        break;
+      case Kind::Settled:
+        send(machine.settled(message.attempt));
         break;
       case Kind::VerifyStatus:
         send(machine.verifyStatus(message.status, message.done));
@@ -114,14 +130,15 @@ namespace {
       if (machine.lockedOut()) {
         TEST_CHECK(machine.phase() == Phase::Off || machine.phase() == Phase::Idle);
       }
-      TEST_CHECK(machine.cooldownDelay() >= fingerprint_auth::kFirstCooldown);
+      TEST_CHECK(machine.cooldownDelay() >= fingerprint_auth::kWakeCooldown);
       TEST_CHECK(machine.cooldownDelay() <= fingerprint_auth::kMaxCooldown);
       if (machine.phase() == Phase::Sleeping) {
         TEST_CHECK(asleep);
       }
       if (asleep) {
         TEST_CHECK(
-            machine.phase() != Phase::RequestingDevice && machine.phase() != Phase::Claiming
+            machine.phase() != Phase::Settling
+            && machine.phase() != Phase::RequestingDevice && machine.phase() != Phase::Claiming
             && machine.phase() != Phase::StartingVerify && machine.phase() != Phase::Verifying
         );
       }
@@ -145,9 +162,11 @@ namespace {
         if (command == fingerprint_auth::RequestDevice) {
           send(machine.deviceReply(attempt, false));
         } else if (command == fingerprint_auth::Claim) {
-          send(machine.claimReply(false));
+          send(machine.claimReply(Reply::Failed));
         } else if (command == fingerprint_auth::VerifyStart) {
-          send(machine.verifyStartReply(attempt, false, false));
+          send(machine.verifyStartReply(attempt, Reply::Failed));
+        } else {
+          send(machine.settled(attempt));
         }
       }
       const Phase before = machine.phase();
@@ -235,6 +254,9 @@ namespace {
     world.checkSettled();
   }
 
+  // fprintd answers the VerifyStop or Release sent last.
+  Commands answerStop(Machine& machine) { return machine.settled(machine.service()); }
+
   // stop() while Claim waits for polkit: the late claim is given back, and a VerifyStart reply from the stopped
   // attempt does not show the sensor as ready.
   void lateRepliesAfterStop() {
@@ -242,28 +264,34 @@ namespace {
     TEST_CHECK(machine.start() == fingerprint_auth::RequestDevice);
     TEST_CHECK(machine.deviceReply(machine.attempt(), true) == fingerprint_auth::Claim);
     TEST_CHECK(machine.stop() == fingerprint_auth::None);
-    TEST_CHECK(machine.claimReply(true) == fingerprint_auth::Release);
+    TEST_CHECK(machine.claimReply(Reply::Ok) == fingerprint_auth::Release);
     TEST_CHECK(!machine.claimed());
 
-    TEST_CHECK(machine.start() == fingerprint_auth::RequestDevice);
+    // The next attempt waits for that Release.
+    TEST_CHECK(machine.start() == fingerprint_auth::None);
+    TEST_CHECK(machine.phase() == Phase::Settling);
+    TEST_CHECK(answerStop(machine) == fingerprint_auth::RequestDevice);
     TEST_CHECK(machine.deviceReply(machine.attempt(), true) == fingerprint_auth::Claim);
-    TEST_CHECK(machine.claimReply(true) == fingerprint_auth::VerifyStart);
+    TEST_CHECK(machine.claimReply(Reply::Ok) == fingerprint_auth::VerifyStart);
     const std::uint64_t stale = machine.attempt();
     TEST_CHECK(machine.stop() == fingerprint_auth::Release);
-    TEST_CHECK(machine.verifyStartReply(stale, true, false) == fingerprint_auth::None);
+    TEST_CHECK(machine.verifyStartReply(stale, Reply::Ok) == fingerprint_auth::None);
     TEST_CHECK(machine.phase() == Phase::Off);
   }
 
   // Runs start() or the retry through to a listening sensor.
   void listen(Machine& machine, Commands commands) {
+    while (machine.phase() == Phase::Settling) {
+      commands = answerStop(machine);
+    }
     if ((commands & fingerprint_auth::RequestDevice) != 0) {
       commands = machine.deviceReply(machine.attempt(), true);
     }
     if ((commands & fingerprint_auth::Claim) != 0) {
-      commands = machine.claimReply(true);
+      commands = machine.claimReply(Reply::Ok);
     }
     TEST_CHECK((commands & fingerprint_auth::VerifyStart) != 0);
-    machine.verifyStartReply(machine.attempt(), true, false);
+    machine.verifyStartReply(machine.attempt(), Reply::Ok);
     TEST_CHECK(machine.phase() == Phase::Verifying);
   }
 
@@ -275,8 +303,8 @@ namespace {
       Commands commands = machine.verifyStatus(miss, true);
       TEST_CHECK((commands & fingerprint_auth::VerifyStop) != 0);
       TEST_CHECK(machine.misses() == count);
+      TEST_CHECK(commands == fingerprint_auth::VerifyStop);
       if (machine.phase() == Phase::RetryWait) {
-        TEST_CHECK(commands == fingerprint_auth::VerifyStop);
         commands = machine.retryDue();
       }
       listen(machine, commands);
@@ -307,8 +335,8 @@ namespace {
 
   void verifyUntilListening(Machine& machine) {
     machine.deviceReply(machine.attempt(), true);
-    TEST_CHECK(machine.claimReply(true) == fingerprint_auth::VerifyStart);
-    machine.verifyStartReply(machine.attempt(), true, false);
+    TEST_CHECK(machine.claimReply(Reply::Ok) == fingerprint_auth::VerifyStart);
+    machine.verifyStartReply(machine.attempt(), Reply::Ok);
     TEST_CHECK(machine.phase() == Phase::Verifying);
   }
 
@@ -331,8 +359,11 @@ namespace {
       TEST_CHECK(!machine.lockedOut());
       TEST_CHECK(machine.misses() == 0);
       TEST_CHECK(machine.cooldownDelay() == delay);
-      TEST_CHECK(machine.retryDue() == (fingerprint_auth::Release | fingerprint_auth::RequestDevice));
+      TEST_CHECK(answerStop(machine) == fingerprint_auth::None);
+      TEST_CHECK(machine.retryDue() == fingerprint_auth::Release);
       TEST_CHECK(!machine.claimed());
+      TEST_CHECK(machine.phase() == Phase::Settling);
+      TEST_CHECK(answerStop(machine) == fingerprint_auth::RequestDevice);
       verifyUntilListening(machine);
     }
 
@@ -350,13 +381,80 @@ namespace {
     TEST_CHECK(!machine.paused());
 
     // Sleep during a cooldown: wake verifies again on the claim it still holds.
-    TEST_CHECK(machine.start() == fingerprint_auth::RequestDevice);
-    verifyUntilListening(machine);
+    listen(machine, machine.start());
     TEST_CHECK(machine.verifyStatus(failure, true) == fingerprint_auth::VerifyStop);
+    TEST_CHECK(answerStop(machine) == fingerprint_auth::None);
     TEST_CHECK(machine.sleep() == fingerprint_auth::None);
     TEST_CHECK(machine.phase() == Phase::Sleeping);
     TEST_CHECK(machine.retryDue() == fingerprint_auth::None);
-    TEST_CHECK(machine.wake() == (fingerprint_auth::VerifyStop | fingerprint_auth::VerifyStart));
+    TEST_CHECK(machine.wake() == fingerprint_auth::VerifyStop);
+    TEST_CHECK(answerStop(machine) == fingerprint_auth::VerifyStart);
+  }
+
+  // After a sleep the reader can be back under another object, or not yet back: the first retry comes soon, and the
+  // device is asked for again. A reader that worked in this run is not given up on the first failed call.
+  void wakeRetriesSoon() {
+    Machine machine;
+    listen(machine, machine.start());
+    machine.sleep();
+    TEST_CHECK(machine.wake() == fingerprint_auth::VerifyStop);
+    TEST_CHECK(answerStop(machine) == fingerprint_auth::VerifyStart);
+    TEST_CHECK(machine.verifyStartReply(machine.attempt(), Reply::Transient) == fingerprint_auth::None);
+    TEST_CHECK(machine.phase() == Phase::Cooldown);
+    TEST_CHECK(machine.cooldownDelay() == fingerprint_auth::kWakeCooldown);
+    TEST_CHECK(machine.retryDue() == fingerprint_auth::Release);
+    TEST_CHECK(answerStop(machine) == fingerprint_auth::RequestDevice);
+    machine.deviceReply(machine.attempt(), false);
+    TEST_CHECK(machine.phase() == Phase::Cooldown);
+    TEST_CHECK(machine.cooldownDelay() == fingerprint_auth::kFirstCooldown);
+    TEST_CHECK(machine.retryDue() == fingerprint_auth::RequestDevice);
+    machine.deviceReply(machine.attempt(), false);
+    TEST_CHECK(machine.phase() == Phase::Cooldown);
+    machine.retryDue();
+    machine.deviceReply(machine.attempt(), false);
+    TEST_CHECK(machine.phase() == Phase::Idle); // the reader is gone
+    TEST_CHECK(machine.misses() == 0);
+  }
+
+  // A computer without a reader, or a user without a finger enrolled, asks fprintd once. A reader that another program
+  // holds is asked for until it is free.
+  void onlyBusyReadersAreRetriedAtFirst() {
+    Machine machine;
+    machine.start();
+    machine.deviceReply(machine.attempt(), false);
+    TEST_CHECK(machine.phase() == Phase::Idle);
+    machine.stop();
+
+    machine.start();
+    machine.deviceReply(machine.attempt(), true);
+    machine.claimReply(Reply::Ok);
+    machine.verifyStartReply(machine.attempt(), Reply::Failed);
+    TEST_CHECK(machine.phase() == Phase::Idle);
+    machine.stop();
+    answerStop(machine);
+
+    TEST_CHECK(machine.start() == fingerprint_auth::RequestDevice);
+    for (int count = 0; count < 10; ++count) {
+      TEST_CHECK(machine.deviceReply(machine.attempt(), true) == fingerprint_auth::Claim);
+      TEST_CHECK(machine.claimReply(Reply::Transient) == fingerprint_auth::None);
+      TEST_CHECK(machine.phase() == Phase::Cooldown);
+      TEST_CHECK(!machine.available());
+      TEST_CHECK(machine.retryDue() == fingerprint_auth::RequestDevice);
+    }
+  }
+
+  // The answer of an fprintd that left the bus is not one of its successor.
+  void oldServiceAnswersNothing() {
+    Machine machine;
+    listen(machine, machine.start());
+    const std::uint64_t old = machine.service();
+    machine.verifyStatus(Status::NoMatch, true);
+    listen(machine, machine.serviceLost());
+    machine.verifyStatus(Status::NoMatch, true);
+    TEST_CHECK(machine.retryDue() == fingerprint_auth::None);
+    TEST_CHECK(machine.settled(old) == fingerprint_auth::None);
+    TEST_CHECK(machine.phase() == Phase::Settling);
+    TEST_CHECK(answerStop(machine) == fingerprint_auth::VerifyStart);
   }
 
   // A wrong password stops and starts the sensor: the misses of this lock stay.
@@ -400,6 +498,9 @@ int main() {
   exhaustedStaysOff();
   readerFailureCoolsDownAndRearms(Status::Disconnected);
   readerFailureCoolsDownAndRearms(Status::Error);
+  wakeRetriesSoon();
+  onlyBusyReadersAreRetriedAtFirst();
+  oldServiceAnswersNothing();
   for (std::uint32_t seed = 1; seed <= 5000; ++seed) {
     runSequence(seed);
   }
