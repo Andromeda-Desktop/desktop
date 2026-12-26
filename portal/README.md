@@ -114,8 +114,8 @@ on that stream. Applications can restore the selected source without reopening t
 single-source stream remains changeable. Immediate follow-up sessions from the same application reuse the mode and
 target from the completed request,
 including when that short-lived request closes during handoff. The grant expires after two seconds and is invalidated
-when the target changes or clears. Another application or an unrelated later share still requires a fresh picker
-choice.
+when the target changes or clears. Another application, an unrelated later share, or a follow-up whose source has
+closed still requires a fresh picker choice, also while an earlier share of the same application runs.
 
 ## License
 

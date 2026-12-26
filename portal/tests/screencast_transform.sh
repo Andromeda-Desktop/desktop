@@ -156,10 +156,13 @@ configure() {
 }
 configure normal
 
-cat >"$RUNTIME/choose" <<'CHOOSER'
+printf '%s\n' '{"selections":[{"kind":"monitor","output":"HEADLESS-1"}]}' >"$RUNTIME/choice"
+: >"$RUNTIME/chooser.log"
+cat >"$RUNTIME/choose" <<CHOOSER
 #!/usr/bin/env bash
 cat >/dev/null
-printf '%s\n' '{"selections":[{"kind":"monitor","output":"HEADLESS-1"}]}'
+echo asked >>"$RUNTIME/chooser.log"
+cat "$RUNTIME/choice"
 CHOOSER
 chmod +x "$RUNTIME/choose"
 cat >"$XDG_CONFIG_HOME/xdg-desktop-portal-andromeda/config.toml" <<CONFIG
@@ -254,7 +257,36 @@ arm return-output "$WIDTH" "$HEIGHT" "$LEFT" "$RIGHT" 0000ff ffffff
 repaint
 matched return-output
 
+# Consent belongs to one app and one moment. The first share above still runs throughout.
+# share NAME APP TYPE PICKERS: a new share of APP gets a source of TYPE (1 a screen, 2 a window); PICKERS opened so far.
+share() {
+  local log=$RUNTIME/share-$1.log asked
+  mkfifo "$RUNTIME/share-$1.fifo"
+  exec {window_fd}<>"$RUNTIME/share-$1.fifo"
+  APP_ID=$2 "$CLIENT" <&"$window_fd" >"$log" 2>&1 &
+  PIDS+=("$!")
+  wait_log "$log" 'ready node='
+  grep -qx "source type=$3" "$log" || {
+    echo "Share $1 got another source than type $3"
+    cat "$log"
+    exit 1
+  }
+  asked=$(wc -l <"$RUNTIME/chooser.log")
+  [[ $asked == "$4" ]] || {
+    echo "Share $1: the picker opened $asked times so far, not $4"
+    exit 1
+  }
+}
+share later org.andromeda.TransformTest 1 2
+printf '{"selections":[{"kind":"window","identifier":"%s"}]}\n' "${WINDOW_IDS[0]}" >"$RUNTIME/choice"
+share other org.andromeda.OtherTest 2 3
+# Within two seconds of its own share the first app continues it, and does not get the other app's window.
+share follow-up org.andromeda.TransformTest 1 3
+sleep 2.2 # real time: the grant of a share lasts two seconds
+share unrelated org.andromeda.TransformTest 2 4
+
 printf 'quit\n' >&"$CLIENT_FD"
 wait "$CLIENT_PID"
 SUCCESS=1
-echo 'ScreenCast pixels, dimensions, live transforms and output/window switches verified on one PipeWire node'
+echo 'ScreenCast pixels, dimensions, live transforms and output/window switches verified on one PipeWire node;'
+echo 'a follow-up keeps its own app'"'"'s source, and a later share opens the picker'
