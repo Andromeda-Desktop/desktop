@@ -2,6 +2,8 @@
 //! `org.andromeda.UpdateHelper1`, D-Bus activated through systemd; exits after 5 idle minutes.
 
 mod apps;
+#[cfg(feature = "arch")]
+mod databases;
 mod guard;
 mod helper;
 mod migrations;

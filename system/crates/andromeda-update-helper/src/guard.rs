@@ -56,6 +56,15 @@ fn unmounted(points: &[String], mountinfo: &str) -> Vec<String> {
 pub struct Journal(PathBuf);
 
 impl Journal {
+    /// The commit took pacman's lock after `begin`. `recover` takes only an older lock for the commit's own.
+    #[cfg(feature = "arch")]
+    pub fn locked(&self) -> Result<()> {
+        let file = File::options().write(true).open(self.0.join(PENDING))?;
+        file.set_modified(std::time::SystemTime::now())?;
+        file.sync_all()?;
+        Ok(())
+    }
+
     /// Called right before the first change, durable before it returns.
     pub fn start(&self) -> Result<()> {
         fs::rename(self.0.join(PENDING), self.0.join(JOURNAL))?;
@@ -99,7 +108,7 @@ pub fn targets(state_dir: &Path) -> std::io::Result<Vec<String>> {
 /// Repairs a commit the helper did not see end; a failed repair keeps the journal for the next run. So does one that
 /// stops at questions the user has not `accepted` yet: it returns them.
 pub fn recover(state_dir: &Path, accepted: &[String]) -> Result<Vec<String>> {
-    // A commit cut off before its first change left at most libalpm's lock.
+    // A commit cut off before its first change left at most libalpm's lock and its copy of the databases.
     #[cfg(feature = "arch")]
     {
         let pending = state_dir.join(PENDING);
@@ -110,7 +119,11 @@ pub fn recover(state_dir: &Path, accepted: &[String]) -> Result<Vec<String>> {
         }
     }
     let targets = match targets(state_dir) {
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            #[cfg(feature = "arch")]
+            crate::transaction::clear_cut_off()?;
+            return Ok(Vec::new());
+        }
         targets => targets?,
     };
     let since = fs::metadata(state_dir.join(JOURNAL))?.modified()?;
