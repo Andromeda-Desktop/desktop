@@ -189,6 +189,7 @@ void VirtualGridView::setAdapter(VirtualGridAdapter* adapter) {
     m_adapter->onPointerCancel();
   }
   m_adapter = adapter;
+  m_scrollRangeValid = false;
   m_adapterPointerCapture = false;
   // Drop the existing pool — tiles were built by the previous adapter's createTile().
   for (Node* tile : m_pool) {
@@ -784,6 +785,18 @@ std::size_t VirtualGridView::rowAtY(float y) const noexcept {
   return std::min(std::max(row, m_sectionFirstRow[lo]), last);
 }
 
+std::pair<std::size_t, std::size_t> VirtualGridView::visibleScrollRows(float offset, float viewportH) const noexcept {
+  if (m_rowCount == 0 || m_cellHeightResolved + m_rowGap <= 0.0F) {
+    return {0, 0};
+  }
+  const auto top = static_cast<long>(rowAtY(std::max(0.0F, offset)));
+  const auto bottom = static_cast<long>(rowAtY(std::max(0.0F, offset + viewportH)));
+  return {
+      static_cast<std::size_t>(std::max<long>(0, top - static_cast<long>(m_overscanRows))),
+      static_cast<std::size_t>(std::min<long>(bottom + static_cast<long>(m_overscanRows), static_cast<long>(m_rowCount) - 1))
+  };
+}
+
 std::pair<std::size_t, std::size_t> VirtualGridView::rowColOf(std::size_t index) const noexcept {
   const auto it = std::ranges::upper_bound(m_sectionStarts, index);
   const std::size_t k = it == m_sectionStarts.begin() ? 0 : static_cast<std::size_t>(it - m_sectionStarts.begin()) - 1;
@@ -1083,6 +1096,7 @@ std::size_t VirtualGridView::pageItemStride() const noexcept {
 }
 
 void VirtualGridView::doLayout(Renderer& renderer) {
+  m_scrollRangeValid = false;
   if (m_adapter == nullptr || m_scroll == nullptr || m_canvas == nullptr || m_inputArea == nullptr) {
     Flex::doLayout(renderer);
     return;
@@ -1268,7 +1282,6 @@ void VirtualGridView::doLayout(Renderer& renderer) {
   }
 
   // Step 2: determine the visible row range from the resolved scroll offset, with overscan.
-  const float rowStride = cellH + m_rowGap;
   const float scrollY = m_scroll->scrollOffset();
   std::size_t firstRow = 0;
   std::size_t lastRow = 0;
@@ -1288,12 +1301,10 @@ void VirtualGridView::doLayout(Renderer& renderer) {
     const auto last = static_cast<std::size_t>(std::floor((lead + viewportW) / stride));
     firstRow = first - std::min(first, m_overscanRows);
     lastRow = std::min(last + m_overscanRows, rowCount - 1);
-  } else if (!paged && rowStride > 0.0F && rowCount > 0) {
-    const auto top = static_cast<long>(rowAtY(std::max(0.0F, scrollY)));
-    const auto bottom = static_cast<long>(rowAtY(std::max(0.0F, scrollY + viewportH)));
-    firstRow = static_cast<std::size_t>(std::max<long>(0, top - static_cast<long>(m_overscanRows)));
-    lastRow = static_cast<std::size_t>(
-        std::min<long>(bottom + static_cast<long>(m_overscanRows), static_cast<long>(rowCount) - 1));
+  } else if (!paged) {
+    const auto [first, last] = visibleScrollRows(scrollY, viewportH);
+    firstRow = first;
+    lastRow = last;
   }
   const std::size_t visibleRowCount = (rowCount == 0 || lastRow < firstRow) ? 0 : (lastRow - firstRow + 1);
   std::size_t desiredPoolSize = visibleRowCount * columns;
@@ -1534,6 +1545,15 @@ void VirtualGridView::doLayout(Renderer& renderer) {
   // Step 5: position the input overlay across the entire virtual canvas.
   m_inputArea->setPosition(0.0F, 0.0F);
   m_inputArea->setFrameSize(virtualWidth, m_canvasHeight);
+  m_scrollRangeValid = !paged && !strip && !hasLead() && m_sectionWanted.size() == 1 && m_sectionHeaderH == 0.0F
+      && !reflows && !glides && visibleRowCount > 0 && m_pool.size() >= desiredPoolSize
+      && m_leaving.empty() && std::ranges::all_of(m_items, [](const auto& item) { return item && item->atRest(); });
+  if (m_scrollRangeValid) {
+    m_scrollFirstRow = firstRow;
+    m_scrollLastRow = lastRow;
+    m_scrollViewportW = viewportW;
+    m_scrollViewportH = viewportH;
+  }
   notifyPageChanged();
 }
 
@@ -1565,6 +1585,7 @@ LayoutSize VirtualGridView::doMeasure(Renderer& /*renderer*/, const LayoutConstr
 void VirtualGridView::doArrange(Renderer& renderer, const LayoutRect& rect) { arrangeByLayout(renderer, rect); }
 
 void VirtualGridView::onScrollChanged(float /*offset*/) {
+  const bool hadPointerState = m_hoveredIndex.has_value() || m_hoveredOverlayIndex.has_value() || m_adapterPointerCapture;
   if (m_hoveredIndex) {
     for (auto* area : m_poolTooltipAreas) {
       forgetItemHover(area);
@@ -1579,8 +1600,22 @@ void VirtualGridView::onScrollChanged(float /*offset*/) {
   }
   m_hoveredIndex.reset();
   m_hoveredOverlayIndex.reset();
-  // Rows entering the view need binding; the rest of the window keeps its layout.
-  markLocalLayoutDirty();
+  // The ScrollView has already moved the canvas; unchanged flat-grid rows need no new layout.
+  bool sameRange = false;
+  if (m_scrollRangeValid && !hadPointerState && !m_stateChanged && !m_itemsChanged && !m_glides
+      && !m_pendingScrollToIndex && !m_pendingPage && !m_strip && m_pageRows == 0 && !hasLead()
+      && m_sectionWanted.size() == 1 && m_sectionHeaderH == 0.0F && m_leaving.empty() && m_adapter && m_scroll
+      && m_rowCount > 0 && m_adapter->itemCount() == m_itemCount && m_cellHeightResolved + m_rowGap > 0.0F) {
+    const float w = std::max(0.0F, width() - m_scroll->viewportPaddingLeft() - m_scroll->viewportPaddingRight());
+    const float h = std::max(0.0F, height() - 2.0F * m_scroll->viewportPaddingV());
+    if (w == m_scrollViewportW && h == m_scrollViewportH) {
+      const auto [first, last] = visibleScrollRows(m_scroll->scrollOffset(), h);
+      sameRange = first == m_scrollFirstRow && last == m_scrollLastRow;
+    }
+  }
+  if (!sameRange) {
+    markLocalLayoutDirty();
+  }
   notifyPageChanged();
 }
 
