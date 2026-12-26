@@ -255,16 +255,12 @@ void DesktopIcons::open() {
     if (m_surface == nullptr || m_surface->width() == 0 || m_surface->height() == 0) {
       return;
     }
-    // A desktop without icons draws nothing: a small buffer the compositor stretches shows the same.
-    constexpr float kEmptyDesktopScale = 1.0F / 16.0F;
-    const bool band = m_banding && (m_bandX0 != m_bandX1 || m_bandY0 != m_bandY1);
-    const bool empty = m_cells.empty() && !band && !m_dragging && !m_systemDrag;
-    m_surface->setResolutionScale(empty ? kEmptyDesktopScale : 1.0F);
     m_renderContext->makeCurrent(m_surface->renderTarget());
     if (m_sceneRoot == nullptr || needsLayout || m_dirty) {
       build();
     }
     syncContentRegion();
+    syncPlain();
   });
   if (!m_surface->initialize(m_output)) {
     kLog.warn("desktop icons: no surface on the first output");
@@ -1602,6 +1598,26 @@ void DesktopIcons::updateBand(float x, float y) {
     }
   }
   syncBand();
+}
+
+void DesktopIcons::syncPlain() {
+  const bool band = m_banding && (m_bandX0 != m_bandX1 || m_bandY0 != m_bandY1);
+  const bool empty = m_cells.empty() && !band && !m_dragging && !m_systemDrag;
+  if (!empty) {
+    if (std::exchange(m_plain, false)) {
+      m_surface->holdRender(false);
+    }
+    return;
+  }
+  const std::pair size{m_surface->width(), m_surface->height()};
+  if (m_plain && m_plainSize == size) {
+    return;
+  }
+  if (m_surface->showPlain(rgba(0.0F, 0.0F, 0.0F, 0.0F))) {
+    m_plain = true;
+    m_plainSize = size;
+    m_surface->holdRender(true);
+  }
 }
 
 void DesktopIcons::syncContentRegion() {

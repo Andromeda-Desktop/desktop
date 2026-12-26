@@ -258,17 +258,14 @@ void Surface::setResolutionScale(float scale) {
 void Surface::setDebugName(std::string name) { m_debugName = std::move(name); }
 
 float Surface::effectiveBufferScale() const noexcept {
-  return scalesByViewport() ? outputScale() * m_resolutionScale : outputScale();
-}
-
-float Surface::outputScale() const noexcept {
   if (scalesByViewport()) {
     if (m_preferredScaleNumerator > 0) {
-      return std::max(1.0F, static_cast<float>(m_preferredScaleNumerator) / 120.0F);
+      return std::max(1.0F, static_cast<float>(m_preferredScaleNumerator) / 120.0F) * m_resolutionScale;
     }
     if (m_configuredScaleNumerator > 0) {
-      return std::max(1.0F, static_cast<float>(m_configuredScaleNumerator) / 120.0F);
+      return std::max(1.0F, static_cast<float>(m_configuredScaleNumerator) / 120.0F) * m_resolutionScale;
     }
+    return static_cast<float>(std::max(1, m_bufferScale)) * m_resolutionScale;
   }
   return static_cast<float>(std::max(1, m_bufferScale));
 }

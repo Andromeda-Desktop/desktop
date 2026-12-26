@@ -111,7 +111,7 @@ bool PopupSurface::initialize(const PopupParent& parent, PopupSurfaceConfig conf
   }
   if (config.inert) {
     // The compositor's scale for this surface arrives after the first frame, which shows at once.
-    setPreferredScaleNumerator(static_cast<std::uint32_t>(std::lround(waylandParent->outputScale() * 120.0F)));
+    setPreferredScaleNumerator(static_cast<std::uint32_t>(std::lround(waylandParent->effectiveBufferScale() * 120.0F)));
   }
   wl_output* output = m_connection.wlOutput(parent.output);
   if (auto* layer = waylandParent->layerSurface(); layer != nullptr) {
