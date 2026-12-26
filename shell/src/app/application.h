@@ -586,6 +586,7 @@ private:
   std::unique_ptr<NmHotspot> m_hotspot;
   std::unique_ptr<LinkService> m_linkService;
   std::unique_ptr<LockClient> m_lockClient;
+  Timer m_relockTimer; // a crashed lock process has this long to come back
   std::unique_ptr<QuickShareService> m_quickShareService;
   std::unique_ptr<ScreenRecorder> m_screenRecorder;
   std::map<std::uint32_t, std::pair<std::string, std::string>> m_driveNotifications;

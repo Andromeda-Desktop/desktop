@@ -605,10 +605,16 @@ namespace andromeda::crash {
     slot.seq.store(index + 1, std::memory_order_release);
   }
 
-  // The first writable of <XDG_STATE_HOME>/andromeda/crashes, ~/.local/state/andromeda/crashes and, for the greeter
-  // user whose home is /, /var/lib/andromeda-greeter/crashes (session/greetd/andromeda-greeter.tmpfiles). Creates it;
-  // empty when none is writable.
+  // The first writable of <XDG_STATE_HOME>/andromeda/crashes,
+  // ~/.local/state/andromeda/crashes and, for the greeter user whose home is /,
+  // /var/lib/andromeda-greeter/crashes
+  // (session/greetd/andromeda-greeter.tmpfiles). Creates it; empty when none is
+  // writable. Once install() has chosen one, that stays the directory of this
+  // process, whatever its environment says later.
   inline std::string crashDirectory() {
+    if (detail::gDir[0] != '\0') {
+      return detail::gDir;
+    }
     std::string candidates[2];
     // HOME=/ is a system user (the greeter): it uses the greeter directory.
     if (const std::string state = xdg::stateHome(); !state.empty() && xdg::home() != "/") {

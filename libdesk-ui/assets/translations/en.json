@@ -2350,6 +2350,10 @@
     "wrong-password-forgotten": "Wrong password. Forgot it? Another administrator of this computer can set a new one.",
     "wrong-password-or-sensor": "Wrong password — try again or touch the sensor",
     "waiting": "Waiting for lock confirmation…",
+    "plain": {
+      "body": "Yours kept closing. Same password.",
+      "title": "Simple lock screen"
+    },
     "phone-lock": {
       "body": "Face unlock is off until you type your password",
       "title": "Locked from your phone"
@@ -2568,6 +2572,9 @@
       "screen-time-reset": "Screen Time",
       "screen-time-reset-success": "Usage history cleared.",
       "session-bus-unavailable": "Session bus unavailable",
+      "lock-plain": "Your lock screen kept closing",
+      "lock-plain-again": "Use mine again",
+      "lock-plain-body": "It opened in a simple form this time. Your settings are safe.",
       "shell-restarted": "The desktop shell restarted",
       "shell-restarted-body": "It stopped unexpectedly. Your windows were not affected.",
       "desktop-restarted": "The desktop restarted after a problem",

@@ -480,7 +480,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     m_card->setPosition(cardX, cardY);
     m_card->setSize(cardW, cardH);
     m_card->setStyle(RoundedRectStyle{.fill = lock_ink::glassThick(), .border = lock_ink::edge(), .radius = Style::scaledRadius(Tokens::radiusR24, s), .borderWidth = 0.5F * s});
-    m_cardGlyph->setGlyph("device-mobile");
+    m_cardGlyph->setGlyph(m_state.reasonGlyph);
     m_cardGlyph->setGlyphSize(24.0F * s);
     m_cardGlyph->setColor(lock_ink::ink1());
     m_cardGlyph->measure(renderer);
