@@ -29,6 +29,8 @@ pub struct Copying {
     /// The picture the two crops show, in points from the top left of its page.
     look: Option<(u32, [f64; 4])>,
     pub(crate) made: Vec<u8>,
+    /// Where the window reads how far an Office file is.
+    pub(crate) far: Option<std::fs::File>,
 }
 
 fn halves(v: usize) -> (u32, u32) {
@@ -64,7 +66,7 @@ impl Copying {
         let pages = u32::try_from(now.n_pages()).unwrap_or(0);
         let (low, high) = halves(bytes.len());
         let info = Msg { op: OP_COPY_INFO, a: low, b: high, c: pages, d: u32::from(look.is_some()), e: bits };
-        Ok((Self { bytes, now, then: None, look, made: Vec::new() }, info, fd))
+        Ok((Self { bytes, now, then: None, look, made: Vec::new(), far: None }, info, fd))
     }
 
     /// Makes the copy: the payload is the slider's place, the flags and the new password in UTF-8.

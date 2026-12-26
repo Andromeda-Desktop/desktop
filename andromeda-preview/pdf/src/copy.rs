@@ -55,7 +55,7 @@ pub fn shrink(doc: &mut Doc, how: Shrink) -> usize {
     // A few at a time: opened, a large photo takes a hundred megabytes.
     for some in ids.chunks(threads) {
         let jobs: Vec<(Id, Job)> = some.iter().filter_map(|(id, size)| Some((*id, Job::read(doc, *id, *size)?))).collect();
-        let made: Vec<(Id, Option<(Dict, Vec<u8>)>)> = std::thread::scope(|s| {
+        let made: Vec<(Id, _)> = std::thread::scope(|s| {
             let running: Vec<_> = jobs.into_iter().map(|(id, job)| (id, s.spawn(move || job.run(how)))).collect();
             running.into_iter().map(|(id, thread)| (id, thread.join().unwrap_or(None))).collect()
         });

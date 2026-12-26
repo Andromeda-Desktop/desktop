@@ -1,6 +1,7 @@
 //! A page as its contents make it: every letter, shape and picture with the bytes that draw it, so that a change can go
 //! to just those bytes and leave the rest of the page as it is.
 
+use crate::color;
 use crate::doc::{Doc, Page};
 use crate::fonts::Font;
 use crate::object::{Dict, Id, Obj, Parser, Token, decode_text};
@@ -145,6 +146,8 @@ pub struct Shape {
     /// Nothing of it shows outside of this.
     pub clip: Area,
     pub curved: bool,
+    /// Some of its straight lines run neither level nor upright.
+    pub slanted: bool,
     /// A box with round corners.
     pub round: bool,
     /// Such boxes, one or more.
@@ -289,15 +292,6 @@ fn pack(rgb: [f64; 3]) -> u32 {
     rgb.iter().fold(0, |out, v| out << 8 | (v.clamp(0.0, 1.0) * 255.0).round() as u32)
 }
 
-fn mixed(n: &[f64]) -> Option<[f64; 3]> {
-    Some(match n {
-        [v] => [*v; 3],
-        [r, g, b] => [*r, *g, *b],
-        [c, m, y, k] => [c, m, y].map(|v| (1.0 - v) * (1.0 - k)),
-        _ => return None,
-    })
-}
-
 /// Follows the contents of `page`, forms included; marks and fields are no part of it.
 #[must_use]
 pub fn trace(doc: &Doc, page: &Page) -> Trace {
@@ -366,14 +360,7 @@ impl Walk<'_> {
 
     /// The colour that `n` is in the space called `space`: near enough to show and to compare.
     fn tint(&self, resources: &Dict, space: &[u8], n: &[f64]) -> [f64; 3] {
-        let named = self.doc.at(&self.doc.dict_at(resources, "ColorSpace"), &String::from_utf8_lossy(space));
-        let kind = named.array().and_then(|a| a.first()).and_then(Obj::name).unwrap_or(space).to_vec();
-        match (kind.as_slice(), n) {
-            (b"Separation" | b"DeviceN", [t, ..]) => [1.0 - t; 3],
-            (b"Lab", [l, ..]) => [l / 100.0; 3],
-            (b"Indexed" | b"Pattern", _) => [0.0; 3],
-            _ => mixed(n).unwrap_or([0.0; 3]),
-        }
+        color::rgb(self.doc, resources, space, n)
     }
 
     fn show(&mut self, s: &[u8], part: usize, now: &State, (text, along): (&mut Matrix, &mut f64), tag: Option<usize>) {
@@ -418,6 +405,8 @@ struct Path {
     parts: Vec<Area>,
     open: Option<Area>,
     curved: bool,
+    slanted: bool,
+    last: Option<(f64, f64)>,
     /// Where its lines and curves go.
     points: Vec<(f64, f64)>,
     /// Whether each part is a box with round corners.
@@ -430,6 +419,7 @@ impl Path {
         if self.points.len() < 64 {
             self.points.push((x, y));
         }
+        self.last = Some((x, y));
         self.open = Some(self.open.map_or(here, |a| joined(a, here)));
     }
 
@@ -564,6 +554,7 @@ impl Run<'_, '_> {
             stroke: strokes.then_some(self.now.stroke),
             clip: self.now.clip,
             curved: path.curved,
+            slanted: path.slanted,
             round: soft && path.rounds.len() == 1,
             soft,
         });
@@ -576,6 +567,7 @@ impl Run<'_, '_> {
         if matches!(op, b"m" | b"re") && self.path.parts.is_empty() && self.path.open.is_none() {
             self.path.from = range.start;
             self.path.curved = false;
+            self.path.slanted = false;
             self.path.points.clear();
             self.path.rounds.clear();
         }
@@ -628,7 +620,7 @@ impl Run<'_, '_> {
             (b"g" | b"rg" | b"k", _) => {
                 let fill = written();
                 self.now.space = Default::default();
-                self.ink(|i| (i.fill, i.rgb) = (fill, mixed(&n).map_or(i.rgb, pack)));
+                self.ink(|i| (i.fill, i.rgb) = (fill, color::plain(&n).map_or(i.rgb, pack)));
             }
             (b"cs", _) => {
                 let fill = written();
@@ -643,7 +635,7 @@ impl Run<'_, '_> {
             }
             (b"G" | b"RG" | b"K", _) => {
                 self.now.strokes = Vec::new();
-                self.now.stroke = mixed(&n).map_or(self.now.stroke, pack);
+                self.now.stroke = color::plain(&n).map_or(self.now.stroke, pack);
             }
             (b"CS", _) => {
                 self.now.strokes = held.first().and_then(Obj::name).unwrap_or_default().to_vec();
@@ -670,7 +662,11 @@ impl Run<'_, '_> {
                 self.path.close();
                 self.path.point(at(self.now.at, *x, *y));
             }
-            (b"l", [x, y]) => self.path.point(at(self.now.at, *x, *y)),
+            (b"l", [x, y]) => {
+                let to = at(self.now.at, *x, *y);
+                self.path.slanted |= self.path.last.is_some_and(|l| (l.0 - to.0).abs() > 0.8 && (l.1 - to.1).abs() > 0.8);
+                self.path.point(to);
+            }
             (b"c" | b"v" | b"y", _) => {
                 self.path.curved = true;
                 for p in n.chunks_exact(2) {

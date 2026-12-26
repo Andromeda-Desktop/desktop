@@ -4,6 +4,7 @@
 use crate::cut::{Shape, Shapes};
 use crate::doc::Doc;
 use crate::encoding::{Face, Kind, glyph_text};
+use crate::signs;
 use crate::object::{Dict, Id, Obj, Parser, Token};
 use crate::qpdf::Decode;
 use crate::tables::{MAC, PDF_DOC, STANDARD, WIN};
@@ -139,6 +140,8 @@ pub struct Font {
     /// Its lines run down the page.
     pub down: bool,
     says: HashMap<u32, String>,
+    /// Its glyphs are known by their number, whatever the file says of them.
+    pub(crate) sure: bool,
     /// For Devanagari, what its codes draw, in the order it is drawn ([`crate::indic`]); empty when that isn't known.
     draws: HashMap<u32, String>,
     /// The code for each letter it has a shape for.
@@ -191,7 +194,7 @@ impl Font {
             _ if kind == b"TrueType" => &WIN,
             _ => &STANDARD,
         };
-        let mut says = if symbols { HashMap::new() } else { letters(table) };
+        let mut says = if base.contains("Symbol") { signs::symbol() } else if symbols { HashMap::new() } else { letters(table) };
         if own && let Some(p) = &program {
             // The font's own order, where it has one.
             let known = p.own();
@@ -223,8 +226,27 @@ impl Font {
                 }
             }
         }
-        let given = to_unicode(doc, dict);
+        if drawn {
+            signs::tex(&mut says, &names);
+        }
+        let mut given = to_unicode(doc, dict);
+        if named.name().is_some() || !names.is_empty() {
+            // Small capitals told as small letters, and an "fi" told as an "i": what is drawn has the right name.
+            given.retain(|c, t| {
+                let Some(name) = says.get(c).filter(|n| *n != t && (*c < 128 || names.contains_key(c))) else { return true };
+                let capital = name.len() == 1 && name.as_bytes()[0].is_ascii_uppercase() && name.eq_ignore_ascii_case(t);
+                let joined = name.len() > 1 && name.bytes().all(|b| b.is_ascii_alphabetic()) && (name.starts_with(t.as_str()) || name.ends_with(t.as_str()));
+                let whole = (joined || matches!(name.as_str(), "\u{fb01}" | "\u{fb02}")) && t.len() == 1 && t.is_ascii();
+                !capital && !whole
+            });
+        }
         says.extend(given);
+        signs::mend(&mut says, base);
+        if crate::mangal::nepali_digits(base) {
+            for (c, d) in (0x30..).zip('०'..='९') {
+                says.insert(c, d.to_string());
+            }
+        }
         says.retain(|c, t| *c < 256 && !t.is_empty());
 
         let mut widths = HashMap::new();
@@ -277,7 +299,7 @@ impl Font {
         }
         let place = |c: &u32| program.as_ref().filter(|_| kind == b"TrueType").and_then(|p| p.symbol(*c)).unwrap_or(0);
         let draws = drawn_words(doc, dict, base, &descriptor, &says, || says.keys().map(|c| (*c, place(c))).collect());
-        Self { face, coding: None, em, down: false, says, draws, codes, signs, widths, other: doc.at(&descriptor, "MissingWidth").number().unwrap_or(0.0) }
+        Self { face, coding: None, em, down: false, sure: false, says, draws, codes, signs, widths, other: doc.at(&descriptor, "MissingWidth").number().unwrap_or(0.0) }
     }
 
     fn composite(doc: &Doc, dict: &Dict, base: &str) -> Self {
@@ -309,6 +331,10 @@ impl Font {
             }
         }
         let mut says = to_unicode(doc, dict);
+        if encoding.starts_with("Identity") {
+            ligatures(&mut says, &widths);
+        }
+        signs::mend(&mut says, base);
         if says.is_empty() && encoding.starts_with("Uni") {
             says = (0x20..0xd800).filter_map(|c| Some((c, char::from_u32(c)?.to_string()))).collect();
             widths.clear(); // they are by glyph, which this encoding does not tell
@@ -327,6 +353,11 @@ impl Font {
             let known = p.letters();
             says = widths.keys().filter_map(|c| Some((*c, known.get(&glyph(*c)?)?.clone()))).collect();
         }
+        let mut sure = false;
+        if let Some(p) = program.as_ref().filter(|_| encoding.starts_with("Identity") && map.is_none()) {
+            let other = doc.at(&kid, "DW").number().unwrap_or(1000.0);
+            sure = crate::mangal::mend(&mut says, usize::try_from(p.face.num_glyphs()).unwrap_or(0), |g| widths.get(&g).copied().unwrap_or(other));
+        }
         if encoding == "Identity-H"
             && let Some(p) = &program
         {
@@ -340,7 +371,7 @@ impl Font {
         // Some of its codes stand for nothing in the file's own list, but they are drawn.
         let all = || widths.keys().chain(says.keys()).filter_map(|c| Some((*c, glyph(coding.number(*c))?))).collect();
         let draws = drawn_words(doc, dict, base, &descriptor, &says, all);
-        Self { face, coding: Some(coding), em: 1.0, down: encoding.ends_with("-V") || encoding == "V", says, draws, codes, signs, widths, other: doc.at(&kid, "DW").number().unwrap_or(1000.0) }
+        Self { face, coding: Some(coding), em: 1.0, down: encoding.ends_with("-V") || encoding == "V", sure, says, draws, codes, signs, widths, other: doc.at(&kid, "DW").number().unwrap_or(1000.0) }
     }
 
     /// The codes of a string.
@@ -816,6 +847,31 @@ impl Program {
     }
 }
 
+/// Some programs tell only the last letter of letters that are drawn as one: "f" for "ff", "h" for "Th". Such a glyph is
+/// as wide as all of them, and another one has the letter for itself.
+fn ligatures(says: &mut HashMap<u32, String>, widths: &HashMap<u32, f64>) {
+    let mut own: HashMap<char, (u32, f64)> = HashMap::new();
+    for (code, text) in says.iter() {
+        let (Some(c), Some(w)) = (text.chars().next().filter(|_| text.len() == 1), widths.get(code)) else { continue };
+        if own.get(&c).is_none_or(|o| (o.1, o.0) > (*w, *code)) {
+            own.insert(c, (*code, *w));
+        }
+    }
+    let wide = |c: char| own.get(&c).map(|o| o.1);
+    for (code, text) in says.iter_mut() {
+        let Some(last) = text.chars().next().filter(|_| text.len() == 1) else { continue };
+        let (Some((first, one)), Some(w)) = (own.get(&last), widths.get(code)) else { continue };
+        if first == code || *w < 1.25 * one {
+            continue;
+        }
+        let ways: &[&str] = match last { 'f' => &["ff"], 'i' => &["fi", "ffi"], 'l' => &["fl", "ffl"], 'h' => &["Th"], _ => continue };
+        let far = |way: &&&str| way.chars().map(wide).sum::<Option<f64>>().map_or(f64::MAX, |sum| (sum / w - 1.0).abs());
+        if let Some(way) = ways.iter().min_by(|a, b| far(a).total_cmp(&far(b))).filter(|w| far(w) < 0.2) {
+            *text = (*way).to_owned();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -856,5 +912,13 @@ mod tests {
     fn names_from_old_windows() {
         assert_eq!(named(b"ABCDEF+\xba\xda\xcc\xe5,Bold"), "ABCDEF+SimHei,Bold");
         assert_eq!(named(b"Arial"), "Arial");
+    }
+
+    #[test]
+    fn joined_letters_told_as_one_are_whole_again() {
+        let told = [(1, "f", 300.0), (2, "i", 250.0), (3, "T", 600.0), (4, "h", 500.0), (5, "f", 600.0), (6, "i", 540.0), (7, "h", 1080.0), (8, "i", 830.0), (9, "h", 505.0), (10, "T", 900.0)];
+        let mut says: HashMap<u32, String> = told.iter().map(|t| (t.0, t.1.to_owned())).collect();
+        ligatures(&mut says, &told.iter().map(|t| (t.0, t.2)).collect());
+        assert_eq!((1..=10).map(|c| says[&c].as_str()).collect::<Vec<_>>(), ["f", "i", "T", "h", "ff", "fi", "Th", "ffi", "h", "T"]);
     }
 }

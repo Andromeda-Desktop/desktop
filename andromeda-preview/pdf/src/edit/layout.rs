@@ -2,11 +2,13 @@
 //! A PDF holds none of it. It is read from where the letters stand, the rules between them, and the document's own
 //! structure when it has one.
 
+use crate::akruti;
 use crate::doc::{Doc, Page};
 use crate::edit::trace::{Area, Trace, at, joined, trace};
 use crate::legacy::{self, Keys};
 use crate::object::{Dict, Id, Obj};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// The least a caret can stand beside: a letter, a syllable, or two letters drawn as one.
@@ -313,9 +315,18 @@ pub struct Layout {
     pub blocks: Vec<Block>,
     /// How the page's fonts store Nepali, for the ones from before Unicode.
     pub old: Vec<Option<Keys>>,
+    /// The signs that those fonts have in their own places.
+    signs: Vec<Rc<str>>,
+    /// What the fonts for Hindi from before Unicode draw.
+    hindi: Vec<Option<&'static akruti::Layout>>,
 }
 
 impl Layout {
+    /// Whether a font for Hindi from before Unicode is one that can be read.
+    pub(crate) fn reads(&self, font: usize) -> bool {
+        self.hindi[font].is_some()
+    }
+
     /// The name of the file's font `id` as a person knows it: "Times New Roman" of "ABCDEF+TimesNewRomanPS-BoldMT".
     #[must_use]
     pub fn font_name(&self, doc: &Doc, id: u32) -> Option<String> {
@@ -367,12 +378,29 @@ fn mark(c: char) -> bool {
     matches!(c.unicode_type(), UnicodeType::NonSpacingMark | UnicodeType::SpacingMark)
 }
 
+/// Which fonts of the page are for Hindi from before Unicode, and what they draw.
+fn hindi(doc: &Doc, page: &Page, trace: &Trace) -> Vec<Option<&'static akruti::Layout>> {
+    let said: Vec<char> = trace.glyphs.iter().filter_map(|g| trace.fonts[g.font].font.says(g.code)?.chars().next()).collect();
+    let named = trace.fonts.iter().any(|f| akruti::may_be(&f.font.face.family, &['a']));
+    if !named && !akruti::may_be("", &said) {
+        return vec![None; trace.fonts.len()];
+    }
+    let letters = crate::letters::letters(doc, page);
+    let known = akruti::layouts(doc, &letters);
+    trace.fonts.iter().map(|f| {
+        let id = f.resource.id()?;
+        letters.fonts.iter().zip(&known).find(|(l, _)| l.resource.id() == Some(id)).and_then(|(_, known)| *known)
+    }).collect()
+}
+
 /// Reads the page.
 #[must_use]
 pub fn read(doc: &Doc, page: &Page) -> Layout {
     let trace = trace(doc, page);
     let old: Vec<Option<Keys>> = trace.fonts.iter().map(|f| f.resource.id().and_then(|id| doc.old_font(id))).collect();
-    let mut out = Layout { trace, blocks: Vec::new(), old };
+    let signs = trace.fonts.iter().zip(&old).map(|(f, old)| f.resource.id().filter(|_| old.is_some()).map(|id| doc.old_signs(id)).unwrap_or_default()).collect();
+    let hindi = hindi(doc, page, &trace);
+    let mut out = Layout { trace, blocks: Vec::new(), old, signs, hindi };
     let letters = out.letters();
     let owners = Owners::read(doc, page, &out.trace);
     let mut turns: Vec<((f64, f64), Vec<Letter>)> = Vec::new();
@@ -417,9 +445,26 @@ impl Layout {
                 x > c[0] - slack && x < c[2] + slack && y > c[1] - slack && y < c[3] + slack
             }
         };
+        // A space that is taken back before the next letter parts nothing.
+        let void = |i: usize| {
+            let g = &t.glyphs[i];
+            g.wide > 0.0 && t.fonts[g.font].font.says(g.code).is_some_and(|s| !s.is_empty() && s.trim().is_empty())
+                && t.glyphs.get(i + 1).is_some_and(|n| (n.m[4] - g.m[4]).hypot(n.m[5] - g.m[5]) < 0.15 * g.wide)
+        };
+        // A letter drawn once more right beside itself, for a shadow or for weight, is none of its own.
+        let again = |i: usize| {
+            let Some((a, b)) = i.checked_sub(1).map(|j| (&t.glyphs[j], &t.glyphs[i])) else { return false };
+            a.font == b.font && a.code == b.code && b.wide > 0.0 && (a.size() - b.size()).abs() < 0.01 * a.size()
+                && (a.m[4] - b.m[4]).abs() < (0.12 * a.size()).min(0.5 * b.wide) && (a.m[5] - b.m[5]).abs() < 0.12 * a.size()
+        };
+        let mut skipped: Vec<usize> = Vec::new();
         let mut i = 0;
         while i < t.glyphs.len() {
             let g = &t.glyphs[i];
+            if void(i) {
+                i += 1;
+                continue;
+            }
             let Some(turn) = Self::upright(&g.m).filter(|_| shows(g)) else {
                 i += 1;
                 continue;
@@ -437,28 +482,80 @@ impl Layout {
                 let unsaid = (i..end).any(|j| t.fonts[t.glyphs[j].font].font.says(t.glyphs[j].code).is_none());
                 let one = says.graphemes(true).count() == 1 || unsaid || says.chars().any(|c| syllabic(c) || right_to_left(c));
                 let flat = (i..end).all(|j| (place(j).1 - place(i).1).abs() < 1.2 * g.size() && Self::upright(&t.glyphs[j].m) == Some(turn));
-                if one && flat && !says.is_empty() && !says.trim().contains(char::is_whitespace) && end - i <= 24 {
+                // Some files say of the first glyph what the whole syllable is, and the rest again.
+                let sure = (i..end).all(|j| t.fonts[t.glyphs[j].font].font.sure);
+                // Codes of a font from before Unicode, told once more as they are.
+                let coded = (self.old[g.font].is_some() || self.hindi[g.font].is_some()) && !says.chars().any(syllabic);
+                if one && flat && !sure && !coded && !says.is_empty() && !says.trim().contains(char::is_whitespace) && end - i <= 24 {
                     out.push((turn, letter(says.trim().to_owned(), i..end)));
                     i = end;
                     continue;
                 }
             }
+            // The letter that a glyph of such a font stands for on a keyboard.
+            let key = |j: usize| t.fonts[t.glyphs[j].font].font.says(t.glyphs[j].code).and_then(|s| s.chars().next());
+            if let Some(hindi) = self.hindi[g.font]
+                && key(i).is_some_and(|c| hindi.draws(c).is_some())
+            {
+                let mut end = i + 1;
+                let mut held = vec![i];
+                while end < t.glyphs.len() && self.hindi[t.glyphs[end].font].is_some_and(|h| std::ptr::eq(h, hindi)) && Self::upright(&t.glyphs[end].m) == Some(turn) {
+                    if void(end) || again(end) {
+                        if again(end) { skipped.push(end); }
+                        end += 1;
+                        continue;
+                    }
+                    let last = held[held.len() - 1];
+                    let (a, b) = (place(last), place(end));
+                    let near = (a.1 - b.1).abs() < 0.05 * g.size() && b.0 - (a.0 + t.glyphs[last].wide) < 0.12 * g.size() && b.0 > a.0 - g.size();
+                    if !near || key(end).is_none_or(|c| hindi.draws(c).is_none()) {
+                        break;
+                    }
+                    held.push(end);
+                    end += 1;
+                }
+                let read = hindi.read(held.iter().filter_map(|&j| key(j)));
+                let mut taken: HashSet<usize> = HashSet::new();
+                for (n, one) in read.iter().enumerate() {
+                    let glyphs: Vec<usize> = one.glyphs.iter().map(|k| held[*k]).collect();
+                    let (Some(first), Some(last)) = (glyphs.iter().min(), glyphs.iter().max()) else { continue };
+                    taken.extend(&glyphs);
+                    let mut one = letter(one.text.clone(), *first..last + 1);
+                    one.glyphs = glyphs;
+                    one.glyphs.sort_unstable();
+                    // Codes that draw nothing that can be read go with the last.
+                    if n + 1 == read.len() {
+                        one.glyphs.extend(held.iter().filter(|j| !taken.contains(j)));
+                    }
+                    out.push((turn, one));
+                }
+                i = end;
+                continue;
+            }
             if let Some(keys) = self.old[g.font] {
                 // Codes in a row are read together.
                 let font = &t.fonts[g.font].font;
                 let mut end = i + 1;
+                let mut held = vec![i];
                 while end < t.glyphs.len() && t.glyphs[end].font == g.font && Self::upright(&t.glyphs[end].m) == Some(turn) {
-                    let (a, b) = (place(end - 1), place(end));
-                    if (a.1 - b.1).abs() > 0.05 * g.size() || b.0 - (a.0 + t.glyphs[end - 1].wide) > 0.12 * g.size() || b.0 < a.0 - g.size() {
+                    if void(end) || again(end) {
+                        if again(end) { skipped.push(end); }
+                        end += 1;
+                        continue;
+                    }
+                    let last = held[held.len() - 1];
+                    let (a, b) = (place(last), place(end));
+                    if (a.1 - b.1).abs() > 0.05 * g.size() || b.0 - (a.0 + t.glyphs[last].wide) > 0.12 * g.size() || b.0 < a.0 - g.size() {
                         break;
                     }
+                    held.push(end);
                     end += 1;
                 }
                 // One letter to a code, whatever the file says it is.
-                let codes = (i..end).map(|j| font.says(t.glyphs[j].code).and_then(|s| s.chars().next()).unwrap_or('\u{fffd}'));
-                legacy::syllables(codes, keys, |shown, range| {
+                let codes: Vec<char> = held.iter().map(|&j| font.says(t.glyphs[j].code).and_then(|s| s.chars().next()).unwrap_or('\u{fffd}')).collect();
+                legacy::parted(&codes, keys, &self.signs[g.font], |shown, range| {
                     if !range.is_empty() {
-                        out.push((turn, letter(shown.to_owned(), i + range.start..i + range.end)));
+                        out.push((turn, letter(shown.to_owned(), held[range.start]..held[range.end - 1] + 1)));
                     }
                 });
                 i = end;
@@ -472,6 +569,17 @@ impl Layout {
             };
             out.push((turn, letter(says, i..i + 1)));
             i += 1;
+        }
+        if !skipped.is_empty() {
+            // Whoever takes a letter away takes its shadow too.
+            let mut of: HashMap<usize, usize> = out.iter().enumerate().flat_map(|(n, (_, l))| l.glyphs.iter().map(move |g| (*g, n))).collect();
+            for g in skipped {
+                if let Some(n) = of.get(&(g - 1)).copied()
+                    && of.insert(g, n) != Some(n)
+                {
+                    out[n].1.glyphs.push(g);
+                }
+            }
         }
         out
     }
@@ -726,6 +834,30 @@ fn twins(letters: Vec<Letter>) -> Vec<Letter> {
     out
 }
 
+/// A letter in a circle of its own is one sign.
+fn circled(letters: Vec<Letter>) -> Vec<Letter> {
+    let round = |l: &Letter| matches!(l.text.as_str(), "◯" | "○");
+    let sign = |l: &Letter| match l.text.as_str() { "c" | "C" => "©", "r" | "R" => "®", "p" | "P" => "℗", _ => "" };
+    let mut out: Vec<Letter> = Vec::with_capacity(letters.len());
+    for l in letters {
+        let Some(o) = out.last_mut() else {
+            out.push(l);
+            continue;
+        };
+        let (circle, inner) = if round(&l) { (&l, &*o) } else { (&*o, &l) };
+        let near = 0.1 * circle.size;
+        let held = round(circle) && circle.x0 <= inner.x0 + near && circle.x1 >= inner.x1 - near && (circle.y - inner.y).abs() < 0.5 * circle.size;
+        if held && !sign(inner).is_empty() {
+            let glyphs = [inner.glyphs.as_slice(), &circle.glyphs].concat();
+            // As large as the circle is, on the line of the letter.
+            *o = Letter { text: sign(inner).into(), glyphs, x0: circle.x0, x1: circle.x1, y: inner.y, size: inner.size };
+        } else {
+            out.push(l);
+        }
+    }
+    out
+}
+
 /// A row of letters with one baseline, left to right.
 type Row = Vec<Letter>;
 
@@ -739,7 +871,7 @@ fn to(row: &Row) -> f64 {
 
 #[allow(clippy::too_many_lines)] // one pass after the other over the same rows
 fn lines(trace: &Trace, letters: Vec<Letter>, rules: &Rules, owners: &Owners) -> Vec<Line> {
-    let mut letters = twins(letters);
+    let mut letters = circled(twins(letters));
     letters.sort_by(|a, b| b.y.total_cmp(&a.y));
     let mut rows: Vec<Row> = Vec::new();
     for l in letters {
@@ -751,6 +883,7 @@ fn lines(trace: &Trace, letters: Vec<Letter>, rules: &Rules, owners: &Owners) ->
     for row in &mut rows {
         // A sign without room of its own stays behind its letter.
         row.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+        settle(row);
     }
     // By height, to look at the lines above and below a gap.
     let mut bands: HashMap<i64, Vec<(f64, f64, f64, f64)>> = HashMap::new();
@@ -891,9 +1024,30 @@ fn small(rows: Vec<Row>) -> Vec<Row> {
         {
             host.extend(letters);
             host.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+            settle(host);
         }
     }
     out.into_iter().flatten().collect()
+}
+
+/// Signs without a width of their own stand right where the next letter begins, or a hair behind that: each goes after
+/// the letter that was drawn just before it.
+fn settle(row: &mut Row) {
+    let still = |l: &Letter| l.x1 - l.x0 < 0.05 * l.size && (l.text.chars().all(mark) || l.text.starts_with("र्")) && !l.text.is_empty();
+    let mut signs: Vec<usize> = row.iter().filter(|l| still(l)).filter_map(|l| l.glyphs.first().copied()).collect();
+    signs.sort_unstable();
+    for g in signs {
+        let Some(at) = row.iter().position(|l| l.glyphs.first() == Some(&g)) else { continue };
+        let before = g.checked_sub(1);
+        if at > 0 && row[at - 1].glyphs.last().copied() == before {
+            continue;
+        }
+        let Some(host) = row.iter().position(|l| l.glyphs.last().copied() == before) else { continue };
+        if (row[host].x1 - row[at].x0).abs() < 0.4 * row[at].size {
+            let sign = row.remove(at);
+            row.insert(if at < host { host } else { host + 1 }, sign);
+        }
+    }
 }
 
 /// Parts a row into words, in the order they are read.
@@ -914,8 +1068,19 @@ fn line(row: Row) -> Line {
     };
     let mut words: Vec<Word> = Vec::new();
     let mut now = Word::default();
+    // Spaces that fill a cell up run on under the words of the next one: letters that were set one after the other
+    // and touch are not parted by those.
+    let under: HashSet<usize> = row.iter().enumerate().filter(|(_, l)| blank(l)).filter_map(|(i, l)| {
+        let last = row[..i].iter().rev().find(|l| !blank(l))?;
+        let next = row[i + 1..].iter().find(|l| !blank(l))?;
+        let (a, b, own) = (*last.glyphs.last()?, *next.glyphs.first()?, *l.glyphs.first()?);
+        (a + 1 == b && !(a..=b).contains(&own) && next.x0 - last.x1 < 0.12 * next.size).then_some(own)
+    }).collect();
     for l in row {
         if blank(&l) {
+            if l.glyphs.first().is_some_and(|g| under.contains(g)) {
+                continue;
+            }
             // One under a letter, as in lines that run the other way, parts nothing.
             if now.letters.last().is_some_and(|_| l.x1 < now.x1() + 0.2 * (l.x1 - l.x0)) {
                 continue;
@@ -958,9 +1123,16 @@ fn syllables(word: &mut Word) {
     let mut waiting = String::new();
     for l in std::mem::take(&mut word.letters) {
         let first = l.text.chars().next().unwrap_or(' ');
+        // A sign that is drawn over itself for weight is one sign.
+        if let Some(o) = out.last_mut().filter(|o| waiting.is_empty() && mark(first) && o.text.ends_with(&l.text)) {
+            o.glyphs.extend(l.glyphs);
+            continue;
+        }
         let open = out.last().is_some_and(|o| !waiting.is_empty() || o.text.chars().next_back().is_some_and(halant));
         let over = out.last().is_some_and(|o| l.x0 < o.x1 - 0.02 * l.size);
-        let reph = l.text == "र्" && over && waiting.is_empty() && !open;
+        // The r on top, by itself or in one with signs that stand there too.
+        let over = over || l.x1 - l.x0 < 0.05 * l.size;
+        let reph = l.text.strip_prefix("र्").is_some_and(|rest| rest.chars().all(|c| mark(c) && !halant(c))) && (over || l.text.chars().count() > 2) && waiting.is_empty() && !open;
         if l.text.chars().count() == 1 && drawn_first(first) && !open {
             waiting = l.text.clone();
             out.push(Letter { text: String::new(), ..l });
@@ -972,7 +1144,8 @@ fn syllables(word: &mut Word) {
         }
         if let Some(o) = out.last_mut() {
             if reph {
-                o.text.insert_str(0, &l.text);
+                o.text.insert_str(0, "र्");
+                o.text.push_str(&l.text["र्".len()..]);
             } else {
                 o.text.push_str(&l.text);
             }
@@ -1051,6 +1224,11 @@ fn bullet(text: &str, font: &str) -> bool {
     ended && (number || roman || letter)
 }
 
+/// "(405) 680-3701" is a telephone's number and no point of a list.
+fn dialled(sign: &str, next: &str) -> bool {
+    sign.starts_with('(') && sign.chars().filter(char::is_ascii_digit).count() == 3 && next.chars().filter(char::is_ascii_digit).count() > 2 && next.starts_with(|c: char| c.is_ascii_digit())
+}
+
 fn led(line: &Line) -> bool {
     line.text().replace('\u{2026}', "...").replace(' ', "").contains("......")
 }
@@ -1083,7 +1261,7 @@ fn blocks(trace: &Trace, mut lines: Vec<Line>, rules: &Rules, owners: &Owners, t
         let next = (0..lines.len())
             .filter(|&j| j != i && (lines[j].y - me.y).abs() < 0.35 * lines[j].size && lines[j].x0 > me.x0)
             .min_by(|&a, &b| lines[a].x0.total_cmp(&lines[b].x0));
-        if let Some(j) = next.filter(|&j| lines[j].x0 - me.x1 < 4.5 * lines[j].size && !rules.parts(me.x1, lines[j].x0, me.y, me.size)) {
+        if let Some(j) = next.filter(|&j| !dialled(&me.words[0].text(), &lines[j].words[0].text()) && lines[j].x0 - me.x1 < 4.5 * lines[j].size && !rules.parts(me.x1, lines[j].x0, me.y, me.size)) {
             markers.insert(j, (me.letters().flat_map(|l| l.glyphs.clone()).collect(), me.x0, me.words[0].text()));
             gone.insert(i);
         }
@@ -1093,7 +1271,7 @@ fn blocks(trace: &Trace, mut lines: Vec<Line>, rules: &Rules, owners: &Owners, t
             continue;
         }
         let (first, next) = (&line.words[0], &line.words[1]);
-        if bullet(&first.text(), &font(&first.letters[0])) && !first.letters.iter().any(|l| l.text.chars().any(right_to_left)) && next.x0() > first.x1() {
+        if bullet(&first.text(), &font(&first.letters[0])) && !dialled(&first.text(), &next.text()) && !first.letters.iter().any(|l| l.text.chars().any(right_to_left)) && next.x0() > first.x1() {
             let first = line.words.remove(0);
             markers.insert(i, (first.letters.iter().flat_map(|l| l.glyphs.clone()).collect(), first.x0(), first.text()));
             line.x0 = line.words.iter().map(Word::x0).fold(f64::MAX, f64::min);
@@ -1124,7 +1302,9 @@ fn blocks(trace: &Trace, mut lines: Vec<Line>, rules: &Rules, owners: &Owners, t
     let figure = |l: &Line| l.words.len() == 1 && l.text().chars().filter(char::is_ascii_digit).count() > 3;
     let columned = |of: &Line| lines.iter().map(|l| &l.0).filter(|l| numeric(l) && (l.x1 - of.x1).abs() < 1.0 && (l.size - of.size).abs() < 0.05 * of.size).filter_map(|l| l.text().trim().replace(',', "").parse::<f64>().ok()).collect::<Vec<_>>();
     let rows = |now: &Line, next: &Line| {
-        if figure(now) && figure(next) {
+        // A line of dashes parts what stands over it from what stands under it.
+        let dashes = |l: &Line| { let t = l.text(); t.len() > 9 && t.chars().all(|c| matches!(c, '-' | '=' | '_' | ' ')) };
+        if figure(now) && figure(next) || dashes(now) != dashes(next) {
             return true;
         }
         // A number of a column beside the second line alone.
@@ -1137,6 +1317,13 @@ fn blocks(trace: &Trace, mut lines: Vec<Line>, rules: &Rules, owners: &Owners, t
             if all.len() > 3 && steps * 2 < all.len() {
                 return true;
             }
+        }
+        // The heads of columns, and the first row under them.
+        let year = |l: &Line| l.text().trim().parse::<u32>().is_ok_and(|n| (1900..2100).contains(&n));
+        let under = |a: &Line, b: &Line| (a.x1 - b.x1).abs() < 1.0 || (a.x0 - b.x0).abs() < 1.0;
+        let first = |b: &Line| numeric(b) && !year(b) && lines.iter().any(|(l, _)| l.y < b.y - 0.8 * b.size && l.y > b.y - 3.0 * b.size && numeric(l) && !year(l) && under(l, b));
+        if level(now).count() > 1 && level(next).any(|b| first(b) && level(now).any(|a| under(a, b) && !numeric(a) && a.words.len() < 5)) {
+            return true;
         }
         // Names, with what they stand for beside them.
         let few = |l: &Line| l.words.len() < 5 && l.text().chars().any(|c| c.is_ascii_digit());

@@ -4,6 +4,7 @@
 
 pub mod akruti;
 pub mod cms;
+pub mod color;
 pub mod copy;
 pub mod differ;
 mod cut;
@@ -19,8 +20,10 @@ pub mod hide;
 pub mod indic;
 pub mod legacy;
 pub mod letters;
+mod mangal;
 pub mod marks;
 pub mod near;
+pub mod office;
 pub mod object;
 pub mod pages;
 pub mod photo;
@@ -29,6 +32,7 @@ pub mod qpdf;
 pub mod remarks;
 pub mod scan;
 pub mod scanned;
+mod signs;
 pub mod seal;
 pub mod spell;
 pub mod stamp;
