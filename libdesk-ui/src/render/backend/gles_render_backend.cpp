@@ -1351,16 +1351,16 @@ void GlesRenderBackend::flushFirst(std::size_t count, const std::optional<Render
         vertices += next.vertices.size() / 8;
       }
       if (used > 1) {
-        m_multiTextureVertices.clear();
-        m_multiTextureVertices.reserve(vertices * 9);
+        m_multiTextureVertices.resize(vertices * 9);
+        float* output=m_multiTextureVertices.data();
         for (std::size_t k = i; k < j; ++k) {
           const auto& next = batches[k];
           const float slot = static_cast<float>(
               std::find(slots.begin(), slots.begin() + used, next.texture) - slots.begin());
           for (std::size_t v = 0; v < next.vertices.size(); v += 8) {
-            m_multiTextureVertices.insert(m_multiTextureVertices.end(), next.vertices.begin() + v,
-                                         next.vertices.begin() + v + 8);
-            m_multiTextureVertices.push_back(slot);
+            std::copy_n(next.vertices.data()+v,8,output);
+            output[8]=slot;
+            output+=9;
           }
         }
         const Source source = batch.kind == Kind::Coverage ? Source::Coverage
