@@ -166,7 +166,10 @@ impl Apps {
         let work = tokio::task::spawn_blocking(move || -> Result<()> {
             // Held here: the change goes on when the caller is gone.
             let _held = (turn, inhibitor);
-            guard::recover(&state_dir)?;
+            let questions = guard::recover(&state_dir, &[])?;
+            if !questions.is_empty() {
+                return Err(Stop::error("update-first", format!("the last update asks: {}", questions.join("; "))));
+            }
             let mut begin = |targets: &[String]| {
                 guard::boot_mounted()?;
                 guard::begin(&state_dir, targets)

@@ -242,9 +242,9 @@ fn open() -> Result<(pacmanconf::Config, Alpm)> {
 
 /// Reinstalls the journalled targets (`name version`; `-name` removals are skipped) from the synced databases, so
 /// every package of a cut-off commit is complete and its hooks run. The packages come from the cache the commit
-/// filled. An "update-first" error: only a full update can finish them.
-pub fn repair(targets: &[String], journal_time: std::time::SystemTime) -> Result<()> {
-    repair_on(open()?.1, targets, journal_time)
+/// filled. An "update-first" error: only a full update can finish them. It asks nothing.
+pub fn repair(targets: &[String], journal_time: std::time::SystemTime, _accepted: &[String]) -> Result<Vec<String>> {
+    repair_on(open()?.1, targets, journal_time).map(|()| Vec::new())
 }
 
 /// Removes the lock of a commit that was cut off before its first change.

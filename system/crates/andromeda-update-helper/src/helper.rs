@@ -313,7 +313,14 @@ impl Helper {
             // The pre snapshot is taken only once the transaction is sure to commit.
             let mut pre = None;
             if !dry_run {
-                add.extend(taken_over(guard::recover(&state_dir), scope, &state_dir)?);
+                match guard::recover(&state_dir, &accepted) {
+                    Ok(questions) if questions.is_empty() => {}
+                    Ok(questions) => {
+                        let asks = transaction::Outcome { targets: Vec::new(), questions, committed: false };
+                        return Ok((asks, Ok(Vec::new())));
+                    }
+                    Err(e) => add.extend(taken_over(Err(e), scope, &state_dir)?),
+                }
             }
             let outcome = transaction::upgrade(scope, &add, dry_run, &accepted, &tx, &mut |targets| {
                 guard::boot_mounted()?;
