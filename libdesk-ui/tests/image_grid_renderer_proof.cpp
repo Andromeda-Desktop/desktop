@@ -420,7 +420,15 @@ void runPaired(RenderContext& context,float scale,int height,const char* onlySce
         require(context.makeCurrent(t),"paired layout bind");
         virtualGridProofSetMode(gridFast&&arm==1);
         const auto beforeLayouts=virtualGridProofLayouts(),beforeSkips=virtualGridProofSkipped();
-        pmu.start();const double layout0=threadMs();scene.step(f+1);scene.root.layout(t.renderer());const double layout=threadMs()-layout0;
+        pmu.start();const double layout0=threadMs();scene.step(f+1);
+        if(gridFast){
+          // Match Surface::preparePendingFrame rather than forcing a full root layout every frame.
+          const bool needsRootLayout=scene.root.layoutDirty();
+          if(needsRootLayout)scene.root.layout(t.renderer());
+          if(scene.root.localLayoutPending())scene.root.layoutLocalPending(t.renderer());
+          if(needsRootLayout)scene.root.clearLayoutDirty();
+        }else scene.root.layout(t.renderer());
+        const double layout=threadMs()-layout0;
         const auto layoutWork=pmu.stop();
         gridLayouts[k]+=virtualGridProofLayouts()-beforeLayouts;gridSkips[k]+=virtualGridProofSkipped()-beforeSkips;
         if(kind=="full")t.forgetPixels();
