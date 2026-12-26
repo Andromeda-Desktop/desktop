@@ -448,9 +448,10 @@ static const char kContentDefine[] = "#define CONTENT\n";
 
 // `flares`: corners may be negative (concave flares, corner_alpha.frag CORNER_FLARES).
 // `content`: a second texture lies over the first (tex.frag CONTENT).
+// `curve`: the colour conversion is only the fitted BT.1886 to sRGB curve (tex.frag CURVE).
 static bool link_tex_program(
     struct tex_shader* shader, enum fx_tex_shader_source source, bool effects, bool sample_clamp, bool flares,
-    enum fx_tex_perspective perspective, bool content
+    enum fx_tex_perspective perspective, bool content, bool curve
 ) {
   const bool projected = perspective != FX_TEX_FLAT;
   const bool card = perspective == FX_TEX_PERSPECTIVE_CARD;
@@ -461,7 +462,7 @@ static bool link_tex_program(
   GLchar frag_src_part[sizeof(tex_frag_src)];
   GLchar frag_src[sizeof(frag_src_part) + sizeof(kFlaresDefine) + sizeof(corner_alpha_frag_src) + 3];
   // The body of a card is a plain texture: only its vertices are projected.
-  snprintf(frag_src_part, sizeof(frag_src_part), tex_frag_src, source, effects, sample_clamp, card, content);
+  snprintf(frag_src_part, sizeof(frag_src_part), tex_frag_src, source, effects, sample_clamp, card, content, curve);
   snprintf(
       frag_src, sizeof(frag_src), "%s\n%s%s\n", frag_src_part, effects && flares ? kFlaresDefine : "",
       (effects || card) ? corner_alpha_frag_src : ""
@@ -494,6 +495,9 @@ static bool link_tex_program(
   shader->primaries_matrix = glGetUniformLocation(prog, "primaries_matrix");
   shader->lum_multiplier = glGetUniformLocation(prog, "lum_multiplier");
   shader->source_luminances = glGetUniformLocation(prog, "source_luminances");
+  shader->curve_line = glGetUniformLocation(prog, "curve_line");
+  shader->curve_toe = glGetUniformLocation(prog, "curve_toe");
+  shader->curve_knee = glGetUniformLocation(prog, "curve_knee");
   shader->target_tf = glGetUniformLocation(prog, "target_tf");
   shader->map_hdr_to_sdr = glGetUniformLocation(prog, "map_hdr_to_sdr");
   shader->tint_mix = glGetUniformLocation(prog, "tint_mix");
@@ -858,12 +862,13 @@ bool ensure_glass_program(struct glass_shader* shader) {
 bool ensure_tex_program(struct tex_shader* shader) {
   struct tex_shader_variant* v = &shader->variant;
   if (program_claim(&v->state)) {
-    const bool linked =
-        link_tex_program(shader, v->source, v->effects, v->sample_clamp, v->flares, v->perspective, v->content);
+    const bool linked = link_tex_program(
+        shader, v->source, v->effects, v->sample_clamp, v->flares, v->perspective, v->content, v->curve
+    );
     if (!linked) {
       wlr_log(
-          WLR_ERROR, "Could not link tex shader (source %d effects %d clamp %d flares %d persp %d content %d)",
-          v->source, v->effects, v->sample_clamp, v->flares, v->perspective, v->content
+          WLR_ERROR, "Could not link tex shader (source %d effects %d clamp %d flares %d persp %d content %d curve %d)",
+          v->source, v->effects, v->sample_clamp, v->flares, v->perspective, v->content, v->curve
       );
     }
     program_settle(&v->state, linked);

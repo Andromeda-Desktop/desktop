@@ -23,6 +23,8 @@ struct wl_event_loop;
 // Moves every GL flush and fence of `renderer` to its own thread, completing on `loop`. False when the thread cannot
 // start; the renderer then submits on the calling thread.
 bool fx_renderer_start_render_thread(struct wlr_renderer* renderer, struct wl_event_loop* loop);
+// The loop of the thread that draws: work a draw can put off runs on its idles. Without one it runs in the draw.
+void fx_renderer_set_event_loop(struct wlr_renderer* renderer, struct wl_event_loop* loop);
 
 // Runs the flushes and fences queued so far, then `done` on the event loop (ok false when one failed). Without a render
 // thread they already ran and `done` runs now. Never blocks.

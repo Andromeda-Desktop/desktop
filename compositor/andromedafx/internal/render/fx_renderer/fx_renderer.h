@@ -319,6 +319,8 @@ struct fx_renderer {
 
   // Null until fx_renderer_start_render_thread; submits then flush on the calling thread.
   struct fx_render_thread* render_thread;
+  // Null until fx_renderer_set_event_loop or a render thread: the drawing thread's loop.
+  struct wl_event_loop* loop;
   // Null until fx_renderer_warm_programs.
   struct program_warmup* warmup;
   // Sum of the shadow_bytes of buffers and textures, at most FX_SHADOW_BUDGET_BYTES.
@@ -385,6 +387,10 @@ struct fx_renderer {
     struct tex_shader tex_rgba;
     struct tex_shader tex_rgbx;
     struct tex_shader tex_ext;
+    // CURVE variants: the plain draw of a BT.1886 buffer shown as sRGB.
+    struct tex_shader tex_rgba_curve;
+    struct tex_shader tex_rgbx_curve;
+    struct tex_shader tex_ext_curve;
     struct tex_shader tex_effects_rgba;
     struct tex_shader tex_effects_rgbx;
     struct tex_shader tex_effects_ext;
@@ -462,6 +468,15 @@ struct fx_renderer {
   struct wl_list backdrop_probes;   // fx_backdrop_probe.link
   struct wl_list offscreen_buffers; // fx_offscreen_buffers.link
   struct wl_list output_luts;       // fx_output_lut.link
+  struct fx_color_curve {
+    bool used;    // false: an empty slot, which holds no inputs
+    bool valid;   // false: draws with these inputs run the whole conversion
+    bool pending; // the inputs wait for their fit on the event loop
+    int64_t asked_ms; // when a draw last asked for these inputs
+    float lum_multiplier, min_luminance, max_luminance;
+    float line[4], toe[4], knee; // tex.frag's curve_line, curve_toe and curve_knee
+  } color_curves[8];
+  struct wl_event_source* color_curve_idle; // queued after a draw asked for a waiting slot, else NULL
 
   TRACY_FN(struct tracy_data* tracy_data;)
 };
@@ -475,5 +490,8 @@ struct fx_output_lut {
 };
 
 void fx_output_lut_destroy(struct fx_output_lut* lut);
+
+// Fits the curve of a BT.1886 buffer that states no luminances, so that its first frame takes it.
+void fx_renderer_fit_default_color_curve(struct fx_renderer* renderer);
 
 #endif

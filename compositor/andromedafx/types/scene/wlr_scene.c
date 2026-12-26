@@ -8143,6 +8143,9 @@ static struct wlr_buffer* scene_buffer_scanout_buffer(const struct wlr_scene_buf
 // The same, locked, and without an alpha channel when what the plane shows of it is opaque.
 static struct wlr_buffer* scene_buffer_lock_for_plane(struct wlr_scene_buffer* scene_buffer, bool opaque) {
   struct wlr_buffer* buffer = scene_buffer_scanout_buffer(scene_buffer);
+  if (buffer == NULL) {
+    return NULL;
+  }
   struct wlr_buffer* view = opaque ? format_view_lock(buffer, false) : NULL;
   return view != NULL ? view : wlr_buffer_lock(buffer);
 }
@@ -9103,7 +9106,7 @@ static bool scene_output_try_planes(
   struct wlr_buffer* shown =
       scene_buffer_lock_for_plane(wlr_scene_buffer_from_node(planes->primary->node), !over || planes->opaque);
   struct wlr_dmabuf_attributes dmabuf;
-  const bool has_dmabuf = wlr_buffer_get_dmabuf(shown, &dmabuf);
+  const bool has_dmabuf = shown != NULL && wlr_buffer_get_dmabuf(shown, &dmabuf);
   wlr_buffer_unlock(shown);
   if (!has_dmabuf) {
     scene_output->overlay_refusal = "no dmabuf";
