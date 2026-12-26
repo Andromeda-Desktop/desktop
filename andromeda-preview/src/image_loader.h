@@ -13,7 +13,7 @@
 
 namespace preview {
 
-  // Decoded pixels: straight-alpha RGBA8 for images (libdesk-ui blends straight alpha).
+  // Decoded pixels: straight-alpha RGBA8 for images (andromeda-ui blends straight alpha).
   struct Pixels {
     std::uint32_t width = 0;
     std::uint32_t height = 0;

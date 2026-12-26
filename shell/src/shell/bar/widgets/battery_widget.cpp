@@ -42,7 +42,7 @@ namespace {
   // lands just short of a full minute from pushing the refresh out to two.
   constexpr auto kTooltipForceRefreshInterval = std::chrono::seconds(59);
 
-  // The battery drawings of libdesk-ui/data/symbols.toml; a state mark's body adds the mark's name.
+  // The battery drawings of andromeda-ui/data/symbols.toml; a state mark's body adds the mark's name.
   constexpr const char* kBatteryBody = "andromeda-battery-body";
   // The graphic body has room for about four narrow characters, so durations of an hour or more use a clock-style
   // "2:54" instead of "2h 54m"; shorter ones keep the compact "53m" form.

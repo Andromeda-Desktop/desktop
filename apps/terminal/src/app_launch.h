@@ -1,7 +1,7 @@
 #pragma once
 
-// app_launch::openUri for the terminal on every platform. On Linux it is libdesk-system's, which mints the activation
-// token for the app it opens and hands it to D-Bus-activated apps too. libdesk-system (D-Bus, systemd) is not built
+// app_launch::openUri for the terminal on every platform. On Linux it is andromeda-services's, which mints the activation
+// token for the app it opens and hands it to D-Bus-activated apps too. andromeda-services (D-Bus, systemd) is not built
 // for macOS, and there an opened app has no activation token to take: a plain GIO launch.
 #if defined(__APPLE__)
 #include <gio/gio.h>

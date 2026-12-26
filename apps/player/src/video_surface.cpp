@@ -19,7 +19,7 @@ namespace {
 
   void* procAddress(void* /*ctx*/, const char* name) { return reinterpret_cast<void*>(eglGetProcAddress(name)); }
 
-  // libdesk-ui code assumes a current context belongs to its share group: put the previous one back.
+  // andromeda-ui code assumes a current context belongs to its share group: put the previous one back.
   class CurrentContextScope {
   public:
     explicit CurrentContextScope(EGLDisplay display)

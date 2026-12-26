@@ -3,7 +3,7 @@
 # EXE (optional): an executable target of that build dir; its objects and main() join the link.
 # Further arguments: prebuilt archives outside the build dir (libghostty-vt).
 set -euo pipefail
-build=${1:-libdesk-app/build-macos}
+build=${1:-andromeda-app-kit/build-macos}
 exe=${2:-}
 shift $(( $# < 2 ? $# : 2 ))
 extra=("$@")

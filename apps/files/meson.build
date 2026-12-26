@@ -8,7 +8,7 @@ project('andromeda-files', ['cpp'],
   ],
 )
 
-# Files (docs/apps.md §3, .agent/DESIGN.md "Files app P2"): a libdesk-app client.
+# Files (docs/apps.md §3, .agent/DESIGN.md "Files app P2"): a andromeda-app-kit client.
 cpp = meson.get_compiler('cpp')
 is_libcxx = cpp.get_define('_LIBCPP_VERSION', prefix: '#include <version>') != ''
 if is_libcxx
@@ -23,9 +23,9 @@ if get_option('buildtype') != 'release'
   endif
 endif
 
-_desk_app_sp = subproject('libdesk-app', default_options: ['shared_app_lib=true'])
+_desk_app_sp = subproject('andromeda-app-kit', default_options: ['shared_app_lib=true'])
 # The terminal pane hosts the same TerminalView as Andromeda Terminal.
-_desk_term_dep = subproject('libdesk-term').get_variable('desk_term_dep')
+_desk_term_dep = subproject('andromeda-term').get_variable('desk_term_dep')
 _desk_app_dep = _desk_app_sp.get_variable('desk_app_dep')
 # Gallery video in place: the preview's subsurface player and sandboxed media helper (audio loads lazily).
 _preview_media_dep = subproject('andromeda-preview').get_variable('preview_media_dep')

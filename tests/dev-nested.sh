@@ -34,7 +34,7 @@ TERMINAL=${NESTED_TERMINAL:-$([[ -x $DEV_TERMINAL ]] && echo "$DEV_TERMINAL" || 
 mkdir -p "$RUNTIME/bin" "$RUNTIME/share/applications"
 ln -s "$NOCTALIA" "$RUNTIME/bin/andromeda-shell"
 ln -s "$NOCTALIA" "$RUNTIME/bin/noctalia"
-ln -s "$ROOT"/libdesk-ui/assets/*.desktop "$RUNTIME/share/applications/"
+ln -s "$ROOT"/andromeda-ui/assets/*.desktop "$RUNTIME/share/applications/"
 # The user's compositor config without its autostart (the shell starts below). The compositor reads settings.toml
 # beside its -c config, so the glass style and sliders need a copy there too.
 # With no config of the user's, the packaged default (the one the session compositor falls back to).

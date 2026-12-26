@@ -11,7 +11,7 @@ boot_headless 1
 SRC=$ROOT/shell
 BUILD=$SRC/build-debug
 gcc -c -o "$RUNTIME/dsk-proto.o" "$BUILD/desktop-unstable-v1-client-protocol.c"
-g++ -std=c++23 -I"$SRC/src" -I"$ROOT/libdesk-ui/src" -I"$BUILD" -o "$RUNTIME/settings-set" \
+g++ -std=c++23 -I"$SRC/src" -I"$ROOT/andromeda-ui/src" -I"$BUILD" -o "$RUNTIME/settings-set" \
   "$(dirname "$0")/settings_set.cpp" "$SRC/src/compositors/settings_control.cpp" "$RUNTIME/dsk-proto.o" -lwayland-client
 
 before=""

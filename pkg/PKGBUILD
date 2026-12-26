@@ -15,7 +15,7 @@ if [[ -n ${ANDROMEDA_APP:-} ]]; then
     *) _app_units=("$ANDROMEDA_APP") pkgname=(andromeda-$ANDROMEDA_APP-git) ;;
   esac
 fi
-# libghostty-vt has no Arch package: libdesk-term (Terminal, the Files pane) links the pinned build statically.
+# libghostty-vt has no Arch package: andromeda-term (Terminal, the Files pane) links the pinned build statically.
 _needs_libghostty() { [[ -z ${ANDROMEDA_APP:-} || " ${_app_units[*]} " == *" files "* || " ${_app_units[*]} " == *" terminal "* ]]; }
 # ANDROMEDA_CORE=1 (core release CI): no app packages; the apps release on their own tags (release-apps).
 if [[ -n ${ANDROMEDA_CORE:-} ]]; then
@@ -97,7 +97,7 @@ build() {
   if [[ -n ${ANDROMEDA_APP:-} ]]; then
     local app
     for app in "${_app_units[@]}"; do
-      arch-meson "desktop/apps/$app" "build-$app" -Dcpp_std=c++23 -Db_lto=true -Dlibdesk-ui:dev_tokens=false $(_app_wrap "$app")
+      arch-meson "desktop/apps/$app" "build-$app" -Dcpp_std=c++23 -Db_lto=true -Dandromeda-ui:dev_tokens=false $(_app_wrap "$app")
       _compile "build-$app"
     done
     return
@@ -110,13 +110,13 @@ build() {
     --wrap-mode=default --force-fallback-for=wlroots-0.20,libliftoff \
     -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=shared -Dlibliftoff:werror=false -Dwlroots:renderers=gles2
   # A greeter-only release builds only the greeter's apply helper from the shell tree.
-  { _want shell || _want greeter; } && arch-meson desktop/shell build-shell -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dlibdesk-ui:dev_tokens=false
+  { _want shell || _want greeter; } && arch-meson desktop/shell build-shell -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dandromeda-ui:dev_tokens=false
   _want portal && arch-meson desktop/portal build-portal -Dcpp_std=c++23
-  _want preview && arch-meson desktop/andromeda-preview build-preview -Dcpp_std=c++23 -Db_lto=true -Dlibdesk-ui:dev_tokens=false
+  _want preview && arch-meson desktop/andromeda-preview build-preview -Dcpp_std=c++23 -Db_lto=true -Dandromeda-ui:dev_tokens=false
   # The indexer ships in the meta package, which only a full release builds.
   [[ -n ${ANDROMEDA_ONLY:-} ]] || arch-meson desktop/indexer build-indexer -Db_lto=true
   for app in "${_apps[@]}"; do
-    arch-meson desktop/apps/$app build-$app -Dcpp_std=c++23 -Db_lto=true -Dlibdesk-ui:dev_tokens=false $(_app_wrap "$app")
+    arch-meson desktop/apps/$app build-$app -Dcpp_std=c++23 -Db_lto=true -Dandromeda-ui:dev_tokens=false $(_app_wrap "$app")
   done
   for part in compositor shell portal preview; do _want $part && _compile build-$part; done
   _want shell || ! _want greeter || _compile build-shell tools/greeter-apply-appearance/andromeda-greeter-apply-appearance
@@ -332,7 +332,7 @@ package_andromeda-preview-git() {
 # hash the clone in $startdir/src (deb-build.sh links $srcdir/desktop first), else the checkout around pkg/.
 _libdesk_abi=unknown
 for _tree in "${srcdir:-/nonexistent}/desktop" "${startdir:-/nonexistent}/src/desktop" "${startdir:-/nonexistent}/.."; do
-  [[ -d $_tree/libdesk-app ]] || continue
+  [[ -d $_tree/andromeda-app-kit ]] || continue
   _libdesk_abi=$("$_tree/tools/libdesk-abi.sh" "$_tree") || _libdesk_abi=unknown
   break
 done
@@ -364,7 +364,7 @@ package_andromeda-files-git() {
               'dosfstools: Files Erase Drive as FAT32'
               'ntfs-3g: Files Erase Drive as NTFS')
   meson install --no-rebuild -C build-files --destdir "$pkgdir" --skip-subprojects
-  install -Dm644 desktop/libdesk-term/libghostty-vt/prefix/LICENSE \
+  install -Dm644 desktop/andromeda-term/libghostty-vt/prefix/LICENSE \
     "$pkgdir/usr/share/licenses/$pkgname/libghostty-vt-LICENSE"
   install -d "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants"
   ln -s ../andromeda-files-reconnect.service \
@@ -450,7 +450,7 @@ package_andromeda-terminal-git() {
   pkgdesc='Andromeda Terminal: terminal emulator on libghostty-vt'
   depends=("${_app_libs[@]}" "andromeda-libdesk-abi=$_libdesk_abi" ttf-fira-code) # the mono token font (design-tokens.toml font.mono)
   meson install --no-rebuild -C build-terminal --destdir "$pkgdir" --skip-subprojects
-  install -Dm644 desktop/libdesk-term/libghostty-vt/prefix/LICENSE \
+  install -Dm644 desktop/andromeda-term/libghostty-vt/prefix/LICENSE \
     "$pkgdir/usr/share/licenses/$pkgname/libghostty-vt-LICENSE"
   _pin_depends
 }

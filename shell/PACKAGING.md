@@ -28,7 +28,7 @@ Only the latest release is maintained. Package tagged releases, unless you maint
 ## Build
 
 - Build system: [Meson](https://mesonbuild.com/) and Ninja, with a C++23 compiler. The [`justfile`](justfile) is convenience only; packaging can call Meson directly.
-- Build from the whole repository: `libdesk-ui` and `libdesk-system` are subprojects that live beside `shell/`.
+- Build from the whole repository: `andromeda-ui` and `andromeda-services` are subprojects that live beside `shell/`.
 - Recommended: `meson setup build --buildtype=release`, then compile and install.
 - Do **not** enable `-Dnative_optimizations=true` for distribution packages: the output is tied to the build machine's CPU.
 - Tests: `-Dtests=disabled` (or leave `auto`, which skips tests for release).
@@ -94,7 +94,7 @@ The canonical list is the `dependency(...)` and header checks in [`meson.build`]
 
 ### Vendored
 
-Luau and Material Color Utilities are in `third_party/`; fzy and Wuffs are in `../libdesk-ui/third_party/`. Each carries its own license file.
+Luau and Material Color Utilities are in `third_party/`; fzy and Wuffs are in `../andromeda-ui/third_party/`. Each carries its own license file.
 
 ### Runtime
 

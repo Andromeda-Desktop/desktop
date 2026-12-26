@@ -2,14 +2,14 @@
 
 # Pull translations from Noctalia Translate API
 # Usage: ./i18n-pull.sh <project-slug> <output-dir>
-# Example: ./i18n-pull.sh noctalia ../libdesk-ui/assets/translations
+# Example: ./i18n-pull.sh noctalia ../andromeda-ui/assets/translations
 
 set -e
 
 # Configuration
 API_BASE="${I18N_API_BASE:-https://i18n.noctalia.dev}"
 PROJECT_SLUG="${1:-noctalia}"
-OUTPUT_DIR="${2:-../libdesk-ui/assets/translations}"
+OUTPUT_DIR="${2:-../andromeda-ui/assets/translations}"
 
 # Colors for output
 RED='\033[0;31m'

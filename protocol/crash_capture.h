@@ -1,6 +1,6 @@
 #pragma once
 
-// Crash capture shared by the compositor and the shell (through libdesk-ui's logger): a fixed ring of the last log
+// Crash capture shared by the compositor and the shell (through andromeda-ui's logger): a fixed ring of the last log
 // lines and a fatal-signal handler. The handler writes <XDG_STATE_HOME>/andromeda/crashes/<component>-<UTC time>-<pid>.txt
 // (format read by `andromeda debug crashes`), prints its path to stderr, and re-raises so systemd-coredump still gets
 // the core. Header-only: each binary or dlopen module that includes it owns one ring and one handler.

@@ -8,10 +8,10 @@ OUT=${OUT:-$(pwd)/artifacts/native-spawns}
 source "$(dirname "$0")/lib.sh"
 
 SRC=$ROOT/shell/src
-g++ -std=c++23 -I"$SRC" -I"$ROOT/libdesk-system/src" -I"$ROOT/libdesk-ui/src" -I"$ROOT/libdesk-ui" \
+g++ -std=c++23 -I"$SRC" -I"$ROOT/andromeda-services/src" -I"$ROOT/andromeda-ui/src" -I"$ROOT/andromeda-ui" \
   $(pkg-config --cflags gio-unix-2.0) -o "$RUNTIME/url-open-test" \
-  "$(dirname "$0")/url_open_main.cpp" "$SRC/net/url_open.cpp" "$ROOT/libdesk-system/src/system/launch_context.cpp" \
-  "$ROOT/libdesk-system/src/system/app_graphics.cpp" \
+  "$(dirname "$0")/url_open_main.cpp" "$SRC/net/url_open.cpp" "$ROOT/andromeda-services/src/system/launch_context.cpp" \
+  "$ROOT/andromeda-services/src/system/app_graphics.cpp" \
   "$ROOT/protocol/log.cpp" "$ROOT/protocol/os_posix.cpp" "$ROOT/tests/e2e/log_platform_none.cpp" \
   $(pkg-config --libs gio-unix-2.0)
 

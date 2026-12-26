@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# libdesk-app P1: an app restores its window after a kill (docs/apps.md §8).
+# andromeda-app-kit P1: an app restores its window after a kill (docs/apps.md §8).
 # desk-app-sample runs in a floating layout. Fails when:
 #   - a corner drag in the app's resize band does not resize the window or does not reach its state.json,
 #   - after `kill -9` and a relaunch the window does not come back at the dragged size,
@@ -9,7 +9,7 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/app-state-restore}
 source "$(dirname "$0")/lib.sh"
-SAMPLE=${SAMPLE:-$ROOT/libdesk-app/build/desk-app-sample}
+SAMPLE=${SAMPLE:-$ROOT/andromeda-app-kit/build/desk-app-sample}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 APP=dev.andromeda.AppSample
 STATE=$RUNTIME/home/.local/state/andromeda/$APP/state.json

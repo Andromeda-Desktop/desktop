@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetches arm64 macOS Homebrew bottles of the libdesk-ui and terminal dependencies, with their runtime dependencies,
+"""Fetches arm64 macOS Homebrew bottles of the andromeda-ui and terminal dependencies, with their runtime dependencies,
 into a sysroot for cross-builds: headers, dylibs and pkg-config files under PREFIX (default ~/.cache/andromeda-mac/deps).
 Also writes PREFIX/../cross.ini, the meson cross file for arm64-apple-macos26 with the xtool Darwin SDK (DARWIN_SDK).
 Cairo is built from source instead: its bottle links X11 and xcb, which a Mac app never uses.

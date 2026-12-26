@@ -18,8 +18,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREFERRED = {
     "compositor": ["compositor/build-debug"],
     "shell": ["shell/build-f7"],
-    "libdesk-ui": ["shell/build-f7"],
-    "libdesk-system": ["shell/build-f7"],
+    "andromeda-ui": ["shell/build-f7"],
+    "andromeda-services": ["shell/build-f7"],
     "protocol": ["compositor/build-debug", "shell/build-f7"],
     "portal": ["portal/build-debug"],
 }

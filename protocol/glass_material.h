@@ -1,7 +1,7 @@
 #pragma once
 
 // The Glass slider mapping (CLAUDE.md Decisions "Glass slider", "One glass system"), shared so the shell
-// (through libdesk-ui Style::glassMaterial) and the compositor use the same values. No other code maps them. The
+// (through andromeda-ui Style::glassMaterial) and the compositor use the same values. No other code maps them. The
 // tuning values and the functions that read them live in glass_material.cpp, so a tuning change rebuilds one file.
 
 #include <algorithm>

@@ -238,7 +238,7 @@ ANDROMEDA_TEST(cgroupParsingFindsTheInnermostOwningUnit) {
   CHECK_EQ(systemdUnitFromCgroup("12:devices:/user.slice\n11:memory:/\n"), "");
 }
 
-// The same cases as libdesk-system's appIdFromUnit test (shell/tests/systemd_unit_name_test.cpp), plus the Terminal's
+// The same cases as andromeda-services's appIdFromUnit test (shell/tests/systemd_unit_name_test.cpp), plus the Terminal's
 // window and tab units.
 ANDROMEDA_TEST(unitNamesCarryTheirAppId) {
   CHECK_EQ(

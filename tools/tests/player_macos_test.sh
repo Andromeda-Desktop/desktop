@@ -42,7 +42,7 @@ if [ ! -d "$app/Contents/Resources/assets" ]; then
   exit 1
 fi
 for asset in fonts/noctalia-tabler.ttf fonts/lock/JetBrainsMono-Variable.ttf translations/en.json andromeda.svg; do
-  cmp "$root/libdesk-ui/assets/$asset" "$app/Contents/Resources/assets/$asset"
+  cmp "$root/andromeda-ui/assets/$asset" "$app/Contents/Resources/assets/$asset"
 done
 test ! -e "$app/Contents/Resources/assets/andromeda-wallpaper.png"
 test ! -e "$app/Contents/MacOS/andromeda-app-updater"

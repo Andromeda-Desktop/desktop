@@ -8,7 +8,7 @@ project('andromeda-viewer', ['c', 'cpp'],
   ],
 )
 
-# Viewer (docs/apps.md §4, .agent/DESIGN-viewer.md): a libdesk-app client. PDFs decode in andromeda-preview's
+# Viewer (docs/apps.md §4, .agent/DESIGN-viewer.md): a andromeda-app-kit client. PDFs decode in andromeda-preview's
 # sandboxed helper; images through glycin, as in Quick Look.
 cpp = meson.get_compiler('cpp')
 if cpp.get_define('_LIBCPP_VERSION', prefix: '#include <version>') != ''
@@ -35,7 +35,7 @@ test('signature', executable('signature_test', 'tests/signature_test.cpp', 'src/
   include_directories: include_directories('src'), dependencies: [dependency('cairo'), dependency('glib-2.0')],
   cpp_args: _warnings))
 
-_desk_app_sp = subproject('libdesk-app', default_options: ['shared_app_lib=true'])
+_desk_app_sp = subproject('andromeda-app-kit', default_options: ['shared_app_lib=true'])
 _preview_dep = subproject('andromeda-preview').get_variable('preview_client_dep')
 
 test('page_text', executable('page_text_test', 'tests/page_text_test.cpp', 'src/page_text.cpp',

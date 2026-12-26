@@ -1,6 +1,6 @@
 # rule | path glob | line substring | reason (required)
-S1 | libdesk-ui/src/ui/style.h | | token header: sizes are defined here
-S1 | libdesk-ui/src/ui/shadow_style.h | | token header: shadow sizes are defined here
+S1 | andromeda-ui/src/ui/style.h | | token header: sizes are defined here
+S1 | andromeda-ui/src/ui/shadow_style.h | | token header: shadow sizes are defined here
 D1 | shell/src/shell/wallpaper/wallpaper.cpp | kWallpaperTransitionEasing | wallpaper crossfade is a fixed-duration effect (animateTimer)
 S1 | shell/src/shell/wallpaper/depth_front.cpp | kRadiusInModelPixels = | pixels of the depth model's input, not of the screen
 S1 | shell/src/shell/bar/widget_factory.cpp | kIslandDotActiveWidth = | workspace dots: user choice 2026-11-02, see deviations.md
@@ -78,9 +78,9 @@ S1 | shell/src/shell/auth/auth_layout.cpp | kClockWidthPerSize = | a ratio (cloc
 S1 | shell/src/shell/auth/flip_clock.cpp | kDigitFontSize = | flip clock digit 40 on its card (clock styles, Lock screen v2)
 S1 | shell/src/shell/auth/logo_mark.cpp | kArtSize = | the logo's own 512-unit artwork, scaled to its box
 S1 | shell/src/shell/auth/logo_motion.cpp | kHalfHeight = | the logo's own 512-unit artwork, scaled to its box
-S1 | libdesk-ui/src/ui/controls/button.cpp | kBadgeSize = | button count badge 20: a symbol_l-sized circle
-S1 | libdesk-ui/src/ui/controls/button.cpp | width() + 2.0F * out | the ring offset on both sides, not a size
-S1 | libdesk-ui/src/ui/controls/fingerprint.cpp | kDefaultSize = | fingerprint illustration default 160; callers set their own size
+S1 | andromeda-ui/src/ui/controls/button.cpp | kBadgeSize = | button count badge 20: a symbol_l-sized circle
+S1 | andromeda-ui/src/ui/controls/button.cpp | width() + 2.0F * out | the ring offset on both sides, not a size
+S1 | andromeda-ui/src/ui/controls/fingerprint.cpp | kDefaultSize = | fingerprint illustration default 160; callers set their own size
 S1 | shell/src/shell/settings/settings_content_shortcuts.cpp | kRailWidth = | Shortcuts category rail width (direction B, .agent/DESIGN.md): fits "Media and Hardware" plus its count at body size
 S1 | shell/src/shell/settings/settings_content_shortcuts.cpp | kModeSwitchWidth = | Search | Press Keys segmented control width at body size; the search field takes the rest of the row
 S1 | shell/src/shell/bar/widgets/battery_widget.cpp | 15.0F * s * fraction | island battery fill width in the 26 x 24 reference symbol's units (body 21.8 less two 3.4 insets)
@@ -99,10 +99,10 @@ S1 | shell/src/shell/wallpaper/wallpaper_window.cpp | kWindowWidth = | Wallpaper
 S1 | shell/src/shell/wallpaper/wallpaper_window.cpp | kWindowHeight = | Wallpaper window frame 980 x 700
 S1 | shell/src/shell/wallpaper/wallpaper_window.cpp | kWindowMinWidth = | Wallpaper window minimum: preview card + 2 grid columns fit
 S1 | shell/src/shell/wallpaper/wallpaper_window.cpp | kWindowMinHeight = | Wallpaper window minimum: header, preview card and one grid row fit
-S1 | libdesk-ui/src/ui/tooltip/tooltip_manager.cpp | kMaxContentWidth = | tooltip text wraps at 280 (rulebook tooltip; moved from shell/src/shell/tooltip)
-S1 | libdesk-ui/src/ui/tooltip/tooltip_manager.cpp | kTableMinPeerColumnWidth = | tooltip key table column minimum (moved from shell/src/shell/tooltip)
-S1 | libdesk-ui/src/ui/files/file_browser.cpp | 4.0F * Tokens::componentFilesViewItemWidth | a count (4 cells, 5 paddings), not a size
-S1 | libdesk-ui/src/ui/files/file_gallery.cpp | 2.0F * Tokens::spaceP16 | a count (padding on both sides), not a size
+S1 | andromeda-ui/src/ui/tooltip/tooltip_manager.cpp | kMaxContentWidth = | tooltip text wraps at 280 (rulebook tooltip; moved from shell/src/shell/tooltip)
+S1 | andromeda-ui/src/ui/tooltip/tooltip_manager.cpp | kTableMinPeerColumnWidth = | tooltip key table column minimum (moved from shell/src/shell/tooltip)
+S1 | andromeda-ui/src/ui/files/file_browser.cpp | 4.0F * Tokens::componentFilesViewItemWidth | a count (4 cells, 5 paddings), not a size
+S1 | andromeda-ui/src/ui/files/file_gallery.cpp | 2.0F * Tokens::spaceP16 | a count (padding on both sides), not a size
 S1 | shell/src/shell/settings/settings_content_datetime.cpp | kSelectWidth = | Date and Time wide select 240 (D6 page; the Workspaces wide select width)
 S1 | shell/src/shell/settings/settings_content_language.cpp | kSelectWidth = | Language and Region wide select 240 (D6 page; the Workspaces wide select width)
 S1 | shell/src/shell/settings/settings_window_automation.cpp | .width = 240.0F * scale | Automation rule editor "When" select 240 (the Workspaces wide select width)

@@ -25,7 +25,7 @@ CACHE = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / "
 UNITS = ("files", "terminal", "player", "viewer", "calculator", "editor")
 FRAME = re.compile(r"#(\d+) (?:0x[0-9a-f]+ )?(\S+)\+(0x[0-9a-f]+)(?: (\S+))?$")
 OURS = re.compile(r"andromeda|/xdg-desktop-portal-andromeda")
-SOURCE = re.compile(r".*?/((?:compositor|shell|apps|libdesk[\w-]*|protocol|system|portal|indexer|andromeda-preview)/.*)")
+SOURCE = re.compile(r".*?/((?:compositor|shell|apps|andromeda-ui|andromeda-app-kit|andromeda-services|andromeda-term|libdesk[\w-]*|protocol|system|portal|indexer|andromeda-preview)/.*)")
 
 
 def reports(path):

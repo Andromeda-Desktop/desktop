@@ -11,7 +11,7 @@
 
 // Hands free heap pages back to the OS (C12), on Linux. Under jemalloc (linked by the compositor, preloaded by the
 // shell launcher) it purges every arena; mallctl is looked up because a preloaded jemalloc's static TLS cannot load
-// through dlopen. Else glibc malloc_trim. libdesk-ui code calls sys::releaseFreeHeap, which uses this.
+// through dlopen. Else glibc malloc_trim. andromeda-ui code calls sys::releaseFreeHeap, which uses this.
 namespace heap {
 
   // Returns 0 or the jemalloc purge error.

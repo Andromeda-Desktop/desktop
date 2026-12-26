@@ -3,8 +3,8 @@
    Models: apps/files/src/get_info_sheet.cpp (dtor clears m_alive and stops the count worker; updateSize writes m_size),
            apps/files/src/files_window.cpp m_info (replaced on the next Get Info, kept after dismiss),
            apps/files/src/compress_sheet.cpp (same shape),
-           libdesk-app/src/app/app_window.cpp presentSheet/dismissSheet (frees the sheet's nodes),
-           libdesk-ui/src/core/deferred_call.h callLaterIfAlive (alive checked on the main thread at dispatch),
+           andromeda-app-kit/src/app/app_window.cpp presentSheet/dismissSheet (frees the sheet's nodes),
+           andromeda-ui/src/core/deferred_call.h callLaterIfAlive (alive checked on the main thread at dispatch),
            BlockingPool worker (checks its stop flag between items: one post can follow a stop request).
    Owner = "Window": the shipped code (must fail). Owner = "Sheet": the sheet owns the controller and releases it
    when it detaches, which clears alive before the nodes die (the fix). *)

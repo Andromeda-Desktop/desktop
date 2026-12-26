@@ -32,9 +32,9 @@ git -C "$ROOT" ls-files -co --exclude-standard -z | grep -zv '^link/' |
 # Kept between runs: compiled objects, Rust crates and libghostty (tools/ci-cache.sh keeps them for CI).
 CACHE=$OUT/cache
 mkdir -p "$CACHE"/{ccache,cargo,target,libghostty-vt} "$OUT/src/system/target"
-[[ -f $OUT/src/libdesk-term/libghostty-vt/.version ]] || cp -a "$CACHE/libghostty-vt" "$OUT/src/libdesk-term/"
+[[ -f $OUT/src/andromeda-term/libghostty-vt/.version ]] || cp -a "$CACHE/libghostty-vt" "$OUT/src/andromeda-term/"
 # The same switches as in tools/ubuntu-build.sh: mold, and no debug info (same code and checks). Without debug info an
-# object does not name its build directory, so ccache serves the libdesk-ui of one app to every other.
+# object does not name its build directory, so ccache serves the andromeda-ui of one app to every other.
 build_env=()
 [[ -z ${UBUNTU_BUILD_LINKER:-} ]] || build_env=(-e "CC_LD=$UBUNTU_BUILD_LINKER" -e "CXX_LD=$UBUNTU_BUILD_LINKER")
 [[ ${UBUNTU_BUILD_DEBUG_INFO:-1} != 0 ]] || build_env+=(-e CFLAGS=-g0 -e CXXFLAGS=-g0 -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_INCREMENTAL=0)
@@ -92,7 +92,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
     setup indexer build & setups+=($!)
     setup andromeda-preview build-debug --buildtype=debug & setups+=($!)
     # files_layout and files_actions time frames, so Files is optimized, as in a release.
-    for dir in apps/files:debugoptimized apps/terminal:debug apps/viewer:debug apps/markup:debug apps/player:debug apps/editor:debug apps/time:debug apps/store:debug libdesk-app:debug; do
+    for dir in apps/files:debugoptimized apps/terminal:debug apps/viewer:debug apps/markup:debug apps/player:debug apps/editor:debug apps/time:debug apps/store:debug andromeda-app-kit:debug; do
       setup "${dir%:*}" build --buildtype="${dir#*:}" & setups+=($!)
     done
     for pid in "${setups[@]}"; do wait "$pid" || exit 10; done
@@ -103,7 +103,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
       meson compile -C shell/build-debug --ninja-args=-k0 &&
       ninja -C shell/build-debug meson-test-prereq && step shell >&3 && # what only a test needs, such as the fake NVIDIA library
       meson compile -C indexer/build &&
-      for dir in apps/files apps/terminal apps/viewer apps/markup apps/player apps/editor apps/time apps/store libdesk-app; do meson compile -C $dir/build --ninja-args=-k0 || exit 10; done &&
+      for dir in apps/files apps/terminal apps/viewer apps/markup apps/player apps/editor apps/time apps/store andromeda-app-kit; do meson compile -C $dir/build --ninja-args=-k0 || exit 10; done &&
       meson compile -C andromeda-preview/build-debug && step apps >&3 && wait "$cargo" && step system >&3
   } 3>&1 > /src/build.log 2>&1 || exit 10
   # Only the first shard: the suites do not depend on the scripts.
@@ -161,7 +161,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   [ ! -s /src/e2e-failed.txt ] || exit 12
 ' || status=$?
 ccache_misses "$IMAGE" "$CACHE/ccache" > "$OUT/ccache-misses"
-[[ ! -f $OUT/src/libdesk-term/libghostty-vt/.version ]] || rsync -a --delete "$OUT/src/libdesk-term/libghostty-vt/" "$CACHE/libghostty-vt/"
+[[ ! -f $OUT/src/andromeda-term/libghostty-vt/.version ]] || rsync -a --delete "$OUT/src/andromeda-term/libghostty-vt/" "$CACHE/libghostty-vt/"
 # What failed and its last words, so the job log on GitHub answers without the artifact.
 if [[ $status == 1[12] ]]; then
   grep -E "^ *[0-9]+/[0-9]+ .*(FAIL|TIMEOUT|ERROR)|check failed|_test: FAIL" "$OUT/src/unit.log" | head -n 40 || true
