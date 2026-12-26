@@ -118,6 +118,11 @@ pub async fn check(db: &Path) -> Result<(Vec<Update>, Vec<Update>)> {
     if !update.status.success() {
         bail!("apt-get update: {}", String::from_utf8_lossy(&update.stderr).trim());
     }
+    relist(db).await
+}
+
+/// What is left of the last check's list after packages changed, from its lists in `db`; nothing is downloaded.
+pub async fn relist(db: &Path) -> Result<(Vec<Update>, Vec<Update>)> {
     let sim = apt_get(db, &["-s", "dist-upgrade"]).await?;
     if !sim.status.success() {
         bail!("apt-get -s dist-upgrade: {}", String::from_utf8_lossy(&sim.stderr).trim());
