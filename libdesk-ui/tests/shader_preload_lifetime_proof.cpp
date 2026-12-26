@@ -1,7 +1,7 @@
 #include "render/core/shader_program.h"
 #include "render/gl_shared_context.h"
 
-#include <GLES2/gl2.h>
+#include <GLES3/gl3.h>
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
