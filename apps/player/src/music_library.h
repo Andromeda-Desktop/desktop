@@ -40,6 +40,7 @@ struct MusicPlaylist {
   std::string name; // file stem
   std::filesystem::path file;
   std::vector<std::filesystem::path> entries; // absolute paths, in file order
+  bool operator==(const MusicPlaylist&) const = default;
 };
 
 // The music library: tags read with libavformat on a worker thread (no decoding), cached by path + mtime so a restart
@@ -52,12 +53,16 @@ public:
   MusicLibrary(const MusicLibrary&) = delete;
   MusicLibrary& operator=(const MusicLibrary&) = delete;
 
-  // Starts a scan; `done` runs on the loop thread when the model is replaced.
-  void scan(std::function<void()> done);
+  // Starts a scan; `done` runs on the loop thread when the model is replaced: always for the first scan, later only
+  // when songs, covers or playlists changed.
+  // `finished` runs before that after every scan, with folders() new.
+  void scan(std::function<void()> done, std::function<void()> finished = {});
   [[nodiscard]] bool scanning() const noexcept { return m_scanning; }
 
   [[nodiscard]] const std::vector<MusicTrack>& tracks() const noexcept { return m_tracks; }
   [[nodiscard]] const std::vector<MusicAlbum>& albums() const noexcept { return m_albums; }
+  // The folders of the last scan, without the root: what a change of their files can come from.
+  [[nodiscard]] const std::vector<std::filesystem::path>& folders() const noexcept { return m_folders; }
   // Every track once, as the Songs page lists and plays them (songOrder).
   [[nodiscard]] const std::vector<std::size_t>& songs() const noexcept { return m_songs; }
   [[nodiscard]] const std::vector<MusicPlaylist>& playlists() const noexcept { return m_playlists; }
@@ -101,6 +106,7 @@ private:
   [[nodiscard]] static std::vector<MusicPlaylist> readPlaylists(const std::filesystem::path& folder);
   [[nodiscard]] std::filesystem::path playlistFolder() const { return m_root / "Playlists"; }
   void reloadPlaylists();
+  void writeCache(const std::vector<MusicTrack>& tracks) const;
   bool writeEntries(const std::filesystem::path& file, std::string text, const std::vector<std::filesystem::path>& songs);
 
   std::filesystem::path m_root;
@@ -109,6 +115,8 @@ private:
   std::vector<MusicAlbum> m_albums;
   std::vector<std::size_t> m_songs;
   std::vector<MusicPlaylist> m_playlists;
+  std::vector<std::filesystem::path> m_folders;
+  bool m_scanned = false;
   std::unique_ptr<LibrarySearch> m_search;
   std::uint64_t m_playlistEdits = 0; // a scan that began before the last one read the old files
   std::atomic<bool> m_scanning = false;
