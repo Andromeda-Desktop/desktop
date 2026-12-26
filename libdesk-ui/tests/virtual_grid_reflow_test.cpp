@@ -5,6 +5,8 @@
 #include "render/animation/motion_service.h"
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
+#include "render/scene/input_area.h"
+#include "core/input/input_codes.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/virtual_grid_view.h"
 
@@ -63,6 +65,10 @@ namespace {
     std::vector<Row> rows;
     std::vector<Row> before;
     int binds = 0;
+    int cancels=0;
+    bool captureOnPress=false;
+    bool onPointerPress(std::size_t,float,float,float,float) override {return captureOnPress;}
+    void onPointerCancel() override {++cancels;}
 
     [[nodiscard]] std::size_t itemCount() const override { return rows.size(); }
     [[nodiscard]] std::unique_ptr<Node> createTile() override { return std::make_unique<Tile>(); }
@@ -87,6 +93,13 @@ namespace {
     }
   };
 
+  class CountGrid final : public VirtualGridView {
+  public:
+    std::size_t layouts=0;
+  protected:
+    void doLayout(Renderer& renderer) override {++layouts;VirtualGridView::doLayout(renderer);}
+  };
+
   constexpr float kRow = 20.0F;
 
   // Ten rows fit; one column.
@@ -95,7 +108,7 @@ namespace {
     AnimationManager frames;
     std::chrono::steady_clock::time_point time = std::chrono::steady_clock::now();
     Adapter adapter;
-    VirtualGridView grid;
+    CountGrid grid;
 
     explicit Bench(std::size_t count) {
       for (std::size_t i = 0; i < count; ++i) {
@@ -147,6 +160,62 @@ namespace {
       grid.layout(renderer);
     }
   };
+
+  void prepare(Bench& bench) {
+    const bool root=bench.grid.layoutDirty();
+    if(root)bench.grid.layout(bench.renderer);
+    if(bench.grid.localLayoutPending())bench.grid.layoutLocalPending(bench.renderer);
+    if(root)bench.grid.clearLayoutDirty();
+    bench.grid.clearDirty();
+  }
+
+  void stableRangeAndSafetyControls() {
+    Bench bench(200);
+    bench.grid.clearDirty();
+    const auto first=bench.grid.layouts;
+    bench.grid.scrollView().setScrollOffset(1.0F);
+    prepare(bench);
+    expect(bench.grid.layouts==first,
+           "ordinary grid same-range scroll moves canvas without laying out tiles");
+    expect(bench.adapter.binds==0,"same-range keeps bound tiles");
+
+    const auto beforeBoundary=bench.grid.layouts;
+    bench.grid.scrollView().setScrollOffset(20.0F*kRow);prepare(bench);
+    expect(bench.grid.layouts>beforeBoundary&&bench.tile(21)!=nullptr,
+           "new rows still bind at a scroll boundary");
+
+    const auto beforeSelection=bench.grid.layouts;
+    bench.grid.setSelectedIndex(21,false);prepare(bench);
+    expect(bench.grid.layouts>beforeSelection,"selection retains normal pending layout");
+
+    bench.grid.setSize(180.0F,10.0F*kRow);
+    bench.grid.scrollView().setScrollOffset(20.0F*kRow+1.0F);
+    const auto beforeResize=bench.grid.layouts;
+    prepare(bench);
+    expect(bench.grid.layouts>beforeResize,"resize still lays out the grid");
+
+    bench.grid.setSections({0,30},10.0F);prepare(bench);
+    const auto beforeGrouped=bench.grid.layouts;
+    bench.grid.scrollView().setScrollOffset(20.0F*kRow+2.0F);prepare(bench);
+    expect(bench.grid.layouts>beforeGrouped,
+           "sectioned grid never takes flat-range bypass");
+
+    Bench pointer(200);pointer.grid.clearDirty();
+    pointer.grid.focusArea()->dispatchEnter(2.0F,2.0F);prepare(pointer);
+    const auto beforeHover=pointer.grid.layouts;
+    pointer.grid.scrollView().setScrollOffset(1.0F);prepare(pointer);
+    expect(pointer.grid.layouts>beforeHover,
+           "scroll that clears hover retains original layout path");
+
+    Bench capture(200);capture.grid.clearDirty();
+    capture.adapter.captureOnPress=true;
+    capture.grid.focusArea()->dispatchPress(2.0F,2.0F,BTN_LEFT,true);
+    prepare(capture);
+    const auto beforeCapture=capture.grid.layouts;
+    capture.grid.scrollView().setScrollOffset(1.0F);prepare(capture);
+    expect(capture.adapter.cancels==1&&capture.grid.layouts>beforeCapture,
+           "captured pointer is cancelled and not bypassed during scroll");
+  }
 
   void unchangedRowsStayBound() {
     Bench bench(200);
@@ -286,5 +355,6 @@ int main() {
   unchangedRowsStayBound();
   secondChangeGoesOnFromTheFirst();
   reducedMotionDoesNotTravel();
+  stableRangeAndSafetyControls();
   return gFailures == 0 ? 0 : 1;
 }
