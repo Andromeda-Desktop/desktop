@@ -42,6 +42,9 @@
 // Diagnostic-only symbol from the paired ImageProgram build; no production interface.
 std::uint64_t imageStateProofDrawCount() noexcept;
 void imageStateProofSetMode(int mode) noexcept;
+void virtualGridProofSetMode(bool enabled) noexcept;
+std::uint64_t virtualGridProofLayouts() noexcept;
+std::uint64_t virtualGridProofSkipped() noexcept;
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -311,7 +314,7 @@ struct Scene {
     }
     if(grid){
       grid->scrollView().setScrollOffset(static_cast<float>(frame%28)*42.0F);
-      grid->setSelectedIndex(static_cast<std::size_t>(frame%totalImages),false);
+      if(!std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_GRID_SCROLL_ONLY")) grid->setSelectedIndex(static_cast<std::size_t>(frame%totalImages),false);
       return;
     }
     content->setTranslation(0, -static_cast<float>(frame % 28) * 2.0F);
@@ -385,6 +388,7 @@ void runPaired(RenderContext& context,float scale,int height,const char* onlySce
   OwnPmu pmu;
   const std::array<const char*,3> names{"old","cache","lite"};
   const bool realCells=std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_FILE_CELLS")!=nullptr;
+  const bool gridFast=std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_GRID_FAST")!=nullptr;
   const bool countDraws=std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_COUNT")!=nullptr;
   for(int icon:{48,64,128})for(std::string_view kind:{"scroll","churn","small","full"}){
     if(kind!="scroll"&&icon!=64)continue;
@@ -398,32 +402,39 @@ void runPaired(RenderContext& context,float scale,int height,const char* onlySce
       t.createOffscreen(context);t.setContentScale(scale);t.setLogicalSize(1920,static_cast<std::uint32_t>(height));
       t.resize(static_cast<std::uint32_t>(std::lround(1920.0F*scale)),static_cast<std::uint32_t>(std::lround(static_cast<float>(height)*scale)));
       require(t.isReady()&&context.makeCurrent(t),"paired target");
+      virtualGridProofSetMode(gridFast&&arm==1);
       scenes[k]=std::make_unique<Scene>(context,icon,scale,height,kind,realCells?&t.renderer():nullptr);
-      t.forgetPixels();scenes[k]->root.layout(t.renderer());imageStateProofSetMode(arm);
+      t.forgetPixels();scenes[k]->root.layout(t.renderer());imageStateProofSetMode(gridFast?1:arm);
       require(context.renderScene(t,&scenes[k]->root),"paired initial frame");scenes[k]->root.clearDirty();glFinish();
     }
-    std::array<std::vector<double>,3> cpu,layoutCpu,totalCpu,finish,gpu,instructions,cycles;
+    std::array<std::vector<double>,3> cpu,layoutCpu,totalCpu,layoutInstructions,fullInstructions,finish,gpu,instructions,cycles;
+    std::array<std::uint64_t,3> gridLayouts{},gridSkips{};
+    std::array<std::vector<double>,2> pairedTotalRatio;
     std::array<std::uint64_t,3> draws{};
     std::array<std::vector<double>,2> pairedRatio;
     for(int f=0;f<48;++f){
-      std::array<double,3> c{};
+      std::array<double,3> c{},total{};
       for(int j=0;j<3;++j){
         int arm=(f+j)%3;auto k=static_cast<std::size_t>(arm);
         auto& t=*targets[k];auto& scene=*scenes[k];
         require(context.makeCurrent(t),"paired layout bind");
-        const double layout0=threadMs();scene.step(f+1);scene.root.layout(t.renderer());const double layout=threadMs()-layout0;
+        virtualGridProofSetMode(gridFast&&arm==1);
+        const auto beforeLayouts=virtualGridProofLayouts(),beforeSkips=virtualGridProofSkipped();
+        pmu.start();const double layout0=threadMs();scene.step(f+1);scene.root.layout(t.renderer());const double layout=threadMs()-layout0;
+        const auto layoutWork=pmu.stop();
+        gridLayouts[k]+=virtualGridProofLayouts()-beforeLayouts;gridSkips[k]+=virtualGridProofSkipped()-beforeSkips;
         if(kind=="full")t.forgetPixels();
-        require(context.makeCurrent(t),"paired bind");glFinish();imageStateProofSetMode(arm);
+        require(context.makeCurrent(t),"paired bind");glFinish();imageStateProofSetMode(gridFast?1:arm);
         const auto startDraws=imageStateProofDrawCount();
         query.start();pmu.start();const auto w0=wallMs(),cpuStart=threadMs();
         bool drawn=context.renderScene(t,&scene.root);
         auto submit=threadMs()-cpuStart;auto work=pmu.stop();auto elapsed=query.stop();auto end=wallMs()-w0;
         require(drawn,"paired render missed update");scene.root.clearDirty();
         if(f>=12)draws[k]+=imageStateProofDrawCount()-startDraws;
-        if(f>=12){cpu[k].push_back(submit);layoutCpu[k].push_back(layout);totalCpu[k].push_back(layout+submit);finish[k].push_back(end);gpu[k].push_back(elapsed);if(work[0]>0){instructions[k].push_back(work[0]);cycles[k].push_back(work[1]);}c[k]=submit;}
+        if(f>=12){cpu[k].push_back(submit);layoutCpu[k].push_back(layout);totalCpu[k].push_back(layout+submit);finish[k].push_back(end);gpu[k].push_back(elapsed);if(work[0]>0){instructions[k].push_back(work[0]);cycles[k].push_back(work[1]);if(layoutWork[0]>0){layoutInstructions[k].push_back(layoutWork[0]);fullInstructions[k].push_back(layoutWork[0]+work[0]);}}c[k]=submit;total[k]=layout+submit;}
       }
-      if(f>=12){require(c[0]>0,"invalid CPU sample");for(int arm=1;arm<3;++arm)pairedRatio[static_cast<std::size_t>(arm-1)].push_back(c[static_cast<std::size_t>(arm)]/c[0]);}
-      if(f==5||f==47){
+      if(f>=12){require(c[0]>0,"invalid CPU sample");for(int arm=1;arm<3;++arm){pairedRatio[static_cast<std::size_t>(arm-1)].push_back(c[static_cast<std::size_t>(arm)]/c[0]);pairedTotalRatio[static_cast<std::size_t>(arm-1)].push_back(total[static_cast<std::size_t>(arm)]/total[0]);}}
+      if((gridFast&&countDraws)||f==5||f==47){
         std::array<std::vector<std::uint8_t>,3> pixels;
         for(std::size_t k=0;k<3;++k){auto&t=*targets[k];pixels[k].resize(static_cast<std::size_t>(t.bufferWidth())*t.bufferHeight()*4);require(context.readPixels(t,pixels[k]),"paired full pixels");}
         require(pixels[0]==pixels[1]&&pixels[0]==pixels[2],"paired mode switching pixel mismatch");
@@ -434,15 +445,17 @@ void runPaired(RenderContext& context,float scale,int height,const char* onlySce
       std::printf("paired scale=%.1f icon=%d scene=%.*s arm=%s n=%zu cpu=%.4f/%.4f finish=%.4f/%.4f gpu=%.4f/%.4f instructions=%.0f cycles=%.0f ratio=%.3f/%.3f\n",
        scale,icon,static_cast<int>(kind.size()),kind.data(),names[k],cpu[k].size(),percentile(cpu[k],.5),percentile(cpu[k],.95),percentile(finish[k],.5),percentile(finish[k],.95),percentile(gpu[k],.5),percentile(gpu[k],.95),
        valid?percentile(instructions[k],.5):-1.0,valid?percentile(cycles[k],.5):-1.0,k?percentile(pairedRatio[k-1],.5):1.0,k?percentile(pairedRatio[k-1],.95):1.0);
-      std::printf("paired layout/full-cpu scale=%.1f arm=%s layout=%.4f/%.4f total=%.4f/%.4f\n",scale,names[k],percentile(layoutCpu[k],.5),percentile(layoutCpu[k],.95),percentile(totalCpu[k],.5),percentile(totalCpu[k],.95));
+      std::printf("paired layout/full-cpu scale=%.1f arm=%s layout=%.4f/%.4f total=%.4f/%.4f ratio=%.3f/%.3f layout-instructions=%.0f full-instructions=%.0f grid-layouts=%llu skips=%llu\n",scale,names[k],percentile(layoutCpu[k],.5),percentile(layoutCpu[k],.95),percentile(totalCpu[k],.5),percentile(totalCpu[k],.95),k?percentile(pairedTotalRatio[k-1],.5):1.0,k?percentile(pairedTotalRatio[k-1],.95):1.0,layoutInstructions[k].size()==cpu[k].size()?percentile(layoutInstructions[k],.5):-1.0,fullInstructions[k].size()==cpu[k].size()?percentile(fullInstructions[k],.5):-1.0,static_cast<unsigned long long>(gridLayouts[k]),static_cast<unsigned long long>(gridSkips[k]));
       require(context.makeCurrent(*targets[k]),"paired teardown");scenes[k]->unload(context);
     }
     if(countDraws){
-      require(draws[0]==draws[1]&&draws[0]==draws[2],"direct draw incidence changed");
+      if(!gridFast)require(draws[0]==draws[1]&&draws[0]==draws[2],"direct draw incidence changed");
       if(kind!="small")require(draws[0]>0,"no direct image draw incidence");
       std::printf("DIRECT IMAGE DRAWS old=%llu cache=%llu lite=%llu\n",
         static_cast<unsigned long long>(draws[0]),static_cast<unsigned long long>(draws[1]),static_cast<unsigned long long>(draws[2]));
     }
+    virtualGridProofSetMode(false);
+    if(gridFast&&std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_GRID_SCROLL_ONLY")) require(gridSkips[1]>0&&gridSkips[0]==0&&gridSkips[2]==0,"same-range bypass not exercised");
     imageStateProofSetMode(-1);
     std::printf("PAIRED SAME-PROCESS EXACT PIXEL PASS scale=%.1f icon=%d scene=%.*s\n",scale,icon,static_cast<int>(kind.size()),kind.data());
   }
