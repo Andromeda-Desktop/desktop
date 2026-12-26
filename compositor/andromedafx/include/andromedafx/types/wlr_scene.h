@@ -771,6 +771,14 @@ void wlr_scene_node_for_each_buffer(
     struct wlr_scene_node* node, wlr_scene_buffer_iterator_func_t iterator, void* user_data
 );
 /**
+ * Import what client buffers show under `node`, disabled nodes included, into
+ * `renderer`. Call it when a new renderer takes over, before the old one is
+ * destroyed: the client only sends its buffer again when it draws, and the old
+ * renderer's textures are what keeps a dma-buf from being reused. A buffer the
+ * client has destroyed stays without a texture until the next commit.
+ */
+void wlr_scene_node_import_client_buffers(struct wlr_scene_node* node, struct wlr_renderer* renderer);
+/**
  * Find the topmost node in this scene-graph that contains the point at the
  * given layout-local coordinates. (For surface nodes, this means accepting
  * input events at that point.) Returns the node and coordinates relative to the

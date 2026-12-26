@@ -821,6 +821,8 @@ namespace andromeda {
     // Point the compositor at the new renderer so clients' shm/dma-buf textures get
     // re-imported on next attach.
     wlr_compositor_set_renderer(m_compositor, newRenderer);
+    // A window that is not drawing sends no buffer again, so what it shows comes along now.
+    wlr_scene_node_import_client_buffers(&m_scene->tree.node, newRenderer);
 
     // Re-init every output's render pipeline with the new renderer/allocator, and force
     // a fresh frame so damage tracking rebuilds from scratch.
@@ -828,7 +830,8 @@ namespace andromeda {
       output->dropFrameTimers();
       wlr_output* wlrOutput = output->wlr();
       wlr_output_init_render(wlrOutput, newAllocator, newRenderer);
-      output->requestFrame();
+      // All of it: a reset can take what is on screen too, and an idle desktop has no damage of its own.
+      output->scheduleFullFrame();
     }
     for (const auto& view : m_registry.all()) {
       if (view->m_captureSource != nullptr

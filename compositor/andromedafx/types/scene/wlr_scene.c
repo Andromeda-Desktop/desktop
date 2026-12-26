@@ -4636,6 +4636,32 @@ void wlr_scene_node_for_each_buffer(
   scene_node_for_each_scene_buffer(node, 0, 0, user_iterator, user_data);
 }
 
+void wlr_scene_node_import_client_buffers(struct wlr_scene_node* node, struct wlr_renderer* renderer) {
+  if (node->type == WLR_SCENE_NODE_TREE) {
+    struct wlr_scene_node* child;
+    wl_list_for_each(child, &wlr_scene_tree_from_node(node)->children, link) {
+      wlr_scene_node_import_client_buffers(child, renderer);
+    }
+    return;
+  }
+  if (node->type != WLR_SCENE_NODE_BUFFER) {
+    return;
+  }
+  struct wlr_buffer* buffer = wlr_scene_buffer_from_node(node)->buffer;
+  struct wlr_client_buffer* client = buffer != NULL ? wlr_client_buffer_get(buffer) : NULL;
+  if (client == NULL || client->source == NULL || (client->texture != NULL && client->texture->renderer == renderer)) {
+    return;
+  }
+  struct wlr_texture* texture = wlr_texture_from_buffer(renderer, client->source);
+  if (texture == NULL) {
+    return;
+  }
+  // The old texture goes with its renderer, whose context may be lost.
+  client->texture = texture;
+  wl_list_remove(&client->renderer_destroy.link);
+  wl_signal_add(&renderer->events.destroy, &client->renderer_destroy);
+}
+
 struct node_at_data {
   const struct wlr_scene_node* excluded;
   double lx, ly;
@@ -5225,7 +5251,11 @@ static void scene_entry_render_joined(
         scene_entry_render(glass, data);
       }
       fx_pass->animation_failed = true;
-      scene_output_damage(data->output, &render_region);
+      // Try again only what a later frame can import. A client's buffer gets its texture with a commit and a released
+      // buffer never again, and either damages the output when it is replaced.
+      if (scene_buffer->buffer != NULL && wlr_client_buffer_get(scene_buffer->buffer) == NULL) {
+        scene_output_damage(data->output, &render_region);
+      }
       break;
     }
 
