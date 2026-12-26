@@ -6,20 +6,22 @@
 
 namespace andromeda {
 
-  // When to take a fullscreen game's newest frame on a fixed refresh rate.
+  // When to take a scanned-out fullscreen client's newest frame on a fixed refresh rate.
   //
-  // A game without a frame limit draws several frames per refresh. Committing at the start of a refresh shows the frame
-  // that was newest then, a whole refresh before it is visible; the newer ones the game draws meanwhile are never seen
-  // in time. This holds the commit until just before the next vblank. A game that follows frame callbacks draws one
-  // frame per refresh and never gets a hold: it would only lose time.
+  // Committing at the start of a refresh shows the frame that was newest then, a whole refresh before it is visible. A
+  // game without a frame limit draws newer ones meanwhile that are never seen in time. A client that follows frame
+  // callbacks gets its callback at that commit, so its next frame waits almost two refreshes. This holds the commit
+  // until just before the next vblank: the uncapped game shows its newest frame, and the callback comes later while the
+  // frame it starts still shows at the same vblank. A client slower than the display never gets a hold: the commit that
+  // shows its frame already follows it at once.
   //
   // Pure: times are CLOCK_MONOTONIC in nanoseconds and the caller owns the timer.
   class LateLatch {
   public:
-    // Frames counted over this many refreshes decide whether the game outruns the display.
+    // Frames counted over this many refreshes decide whether the client fills every refresh.
     static constexpr uint64_t kWindow = 32;
-    static constexpr double kEngageRate = 1.2;
-    static constexpr double kReleaseRate = 1.05;
+    static constexpr double kEngageRate = 0.9;
+    static constexpr double kReleaseRate = 0.8;
     // How long before the vblank the commit goes out. It has to reach the hardware before the vblank starts. gamescope
     // and KWin begin at about the same distance. Each missed vblank widens it.
     static constexpr uint64_t kMargin = 1'500'000;
@@ -30,7 +32,7 @@ namespace andromeda {
     // The vblank prediction drifts with the age of the last one.
     static constexpr uint64_t kStale = 100'000'000;
 
-    // Counts the game's frames: `frames` is a running total for `source`. A new source starts over.
+    // Counts the client's frames: `frames` is a running total for `source`. A new source starts over.
     void observe(const void* source, uint64_t frames, uint64_t nowNs, uint64_t refreshNs) {
       if (source != m_source || refreshNs != m_refreshNs || frames < m_windowFrames) {
         m_source = source;

@@ -59,6 +59,58 @@ namespace {
     return run;
   }
 
+  // One display and one client that starts a frame at each frame callback and commits it `drawNs` later. The compositor
+  // sends the callback when it commits.
+  Run simulatePaced(uint64_t refreshNs, uint64_t drawNs, bool latch, uint64_t kernelNs = kMs) {
+    LateLatch late;
+    const int source = 0;
+    Run run;
+    double ageNs = 0.0;
+    uint64_t vblank = kSecond;
+    const uint64_t end = vblank + 10 * kSecond;
+    uint64_t frames = 0;
+    uint64_t drawStart = vblank;
+    uint64_t drawEnd = vblank + drawNs; // 0: the client waits for a callback
+    uint64_t newestStart = 0;           // when the newest committed, unshown frame sampled its input
+    const auto arrive = [&](uint64_t now) {
+      if (drawEnd != 0 && drawEnd <= now) {
+        ++frames;
+        newestStart = drawStart;
+        drawEnd = 0;
+      }
+    };
+    while (vblank < end) {
+      const uint64_t now = vblank + 100'000;
+      arrive(now);
+      late.observe(&source, frames, now, refreshNs);
+      const uint64_t until = latch ? late.holdUntil(now, vblank) : 0;
+      const uint64_t commit = until != 0 ? until : now;
+      arrive(commit);
+      if (until != 0) {
+        late.committed();
+      }
+      uint64_t show = vblank + refreshNs;
+      while (show < commit + kernelNs) {
+        show += refreshNs;
+      }
+      if (newestStart != 0) {
+        ageNs += static_cast<double>(show - newestStart);
+        ++run.shown;
+        newestStart = 0;
+      }
+      if (drawEnd == 0) {
+        drawStart = commit;
+        drawEnd = commit + drawNs;
+      }
+      late.presented(show);
+      vblank = show;
+    }
+    run.meanAgeMs = ageNs / static_cast<double>(run.shown) / 1e6;
+    run.missed = late.missed();
+    run.engaged = late.engaged();
+    return run;
+  }
+
 } // namespace
 
 ANDROMEDA_TEST(anUncappedGameIsShownFresher) {
@@ -81,11 +133,31 @@ ANDROMEDA_TEST(anUncappedGameIsShownFresher) {
   }
 }
 
-ANDROMEDA_TEST(aGameAtTheRefreshRateIsNeverHeld) {
+ANDROMEDA_TEST(aClientThatFollowsTheDisplayIsShownSooner) {
+  for (const uint64_t hz : {uint64_t{60}, uint64_t{144}}) {
+    const uint64_t refresh = kSecond / hz;
+    for (const uint64_t draw : {refresh / 8, refresh / 2}) {
+      const Run off = simulatePaced(refresh, draw, false);
+      const Run on = simulatePaced(refresh, draw, true);
+      std::printf("%3d Hz, drawn in %.1f ms: input to screen %.1f ms, latched %.1f ms\n", static_cast<int>(hz),
+                  static_cast<double>(draw) / 1e6, off.meanAgeMs, on.meanAgeMs);
+      CHECK(on.engaged);
+      CHECK_EQ(on.missed, uint64_t{0});
+      CHECK(on.shown + 2 >= off.shown);
+      // The callback comes a refresh less the margin later, and the frame still shows at the same vblank. The mean
+      // includes the first window, which runs unheld.
+      CHECK(off.meanAgeMs - on.meanAgeMs > 0.8 * static_cast<double>(refresh) / 1e6 - 1.5);
+    }
+  }
+}
+
+ANDROMEDA_TEST(aSourceSlowerThanTheDisplayIsNeverHeld) {
   const uint64_t refresh = kSecond / 60;
-  for (const uint64_t frame : {refresh, refresh * 2, refresh - refresh / 20}) {
+  // 30 and 45 frames per second, and a client that needs more than a refresh per frame.
+  for (const uint64_t frame : {refresh * 2, refresh * 4 / 3}) {
     CHECK(!simulate(refresh, frame, true).engaged);
   }
+  CHECK(!simulatePaced(refresh, refresh + refresh / 4, true).engaged);
 }
 
 ANDROMEDA_TEST(aLateDisplayWidensTheMarginThenStops) {

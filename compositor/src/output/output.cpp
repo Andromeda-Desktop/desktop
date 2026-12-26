@@ -2412,7 +2412,8 @@ namespace andromeda {
       const char* value = std::getenv("ANDROMEDA_LATE_LATCH");
       return value != nullptr && std::string_view(value) == "0";
     }();
-    // Only a frame that is the game's buffer alone, unrendered: a composited frame needs its own time before the vblank.
+    // Only a frame that is a fullscreen client's buffer alone, unrendered: a composited frame needs its own time before
+    // the vblank.
     // m_refreshNs is 0 under variable refresh, where a frame shows as soon as it is ready.
     wlr_surface* surface = !kOff && m_refreshNs != 0 && m_builtScanout->active ? scannedOutSurface() : nullptr;
     const View* view = surface != nullptr ? tearingCandidate() : nullptr;

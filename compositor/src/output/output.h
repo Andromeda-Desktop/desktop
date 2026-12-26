@@ -364,8 +364,8 @@ namespace andromeda {
     static void onFrame(Output* self, void* data);
     // Runs handleFrame and reports a stall.
     void runFrame();
-    // Holds this frame event until just before the next vblank, for a game that draws faster than the display
-    // (late_latch.h). False: draw now.
+    // Holds this frame event until just before the next vblank, for a scanned-out fullscreen client that fills every
+    // refresh (late_latch.h). False: draw now.
     bool holdForLateLatch();
     static void onLateLatch(void* data);
     // Sets the timer to an absolute CLOCK_MONOTONIC instant, 0 to disarm.
