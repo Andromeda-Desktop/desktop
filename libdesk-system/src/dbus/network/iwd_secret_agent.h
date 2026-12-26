@@ -22,7 +22,7 @@ class SystemBus;
 class IwdSecretAgent {
 public:
   struct SecretRequest {
-    std::string ssid;
+    std::string networkPath;
   };
 
   using RequestCallback = std::function<void(const SecretRequest&)>;

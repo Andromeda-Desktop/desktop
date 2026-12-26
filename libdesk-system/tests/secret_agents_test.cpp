@@ -1,5 +1,6 @@
 // The agents that give NetworkManager and iwd a password, against fakes of both on a private bus (dbus-run-session): an
-// agent is registered again after a failure and after a restart of its service.
+// agent is registered again after a failure and after a restart of its service, and a Wi-Fi password only goes to the
+// network it was typed for.
 #include "core/timer_manager.h"
 #include "dbus/network/iwd_secret_agent.h"
 #include "dbus/network/iwd_service.h"
@@ -40,6 +41,7 @@ namespace {
   const sdbus::ObjectPath kStation{"/net/connman/iwd/0/3"};
   const sdbus::ObjectPath kHome{"/net/connman/iwd/0/3/686f6d65_psk"};
   const sdbus::ObjectPath kCafe{"/net/connman/iwd/0/3/63616665_psk"};
+  const sdbus::ObjectPath kHidden{"/net/connman/iwd/0/3/686964_psk"};
 
   // One run of iwd: it owns the name until it is destroyed.
   struct FakeIwd {
@@ -78,7 +80,11 @@ namespace {
               sdbus::registerProperty("State").withGetter([] { return std::string{"disconnected"}; }),
               sdbus::registerMethod("GetOrderedNetworks").implementedAs([] {
                 return std::vector<OrderedNetwork>{{kHome, std::int16_t{-5000}}, {kCafe, std::int16_t{-6000}}};
-              })
+              }),
+              sdbus::registerMethod("ConnectHiddenNetwork")
+                  .implementedAs([this](sdbus::Result<>&& result, const std::string& /*ssid*/) {
+                    connects.push_back(std::move(result));
+                  })
           )
           .forInterface("net.connman.iwd.Station");
       objects.push_back(std::move(station));
@@ -181,17 +187,44 @@ int main() {
   run(bus, iwd.get(), [&] { return !iwd->agent.empty() && service.accessPoints().size() == 2; });
   CHECK(iwd->registrations == 2 && !iwd->agent.empty());
   CHECK(service.accessPoints().size() == 2);
+  AccessPointInfo home;
+  AccessPointInfo cafe;
+  for (const AccessPointInfo& ap : service.accessPoints()) {
+    (ap.ssid == "home" ? home : cafe) = ap;
+  }
+  const auto joined = [&](std::size_t count) { return [&, count] { return iwd->connects.size() == count; }; };
+
+  CHECK(service.activateAccessPoint(home, "for-home"));
+  run(bus, iwd.get(), joined(1));
+  CHECK(ask(bus, *iwd, kCafe) == "refused");
+  CHECK(ask(bus, *iwd, kHome) == "for-home");
+  CHECK(ask(bus, *iwd, kHome) == "refused");
+
+  // Another network is picked before iwd asked for the first one's password.
+  CHECK(service.activateAccessPoint(home, "for-home"));
+  CHECK(service.activateAccessPoint(cafe));
+  run(bus, iwd.get(), joined(3));
+  CHECK(ask(bus, *iwd, kCafe) == "refused");
+  CHECK(ask(bus, *iwd, kHome) == "refused");
+
+  // A hidden network has no object until iwd joins it.
+  CHECK(service.joinHiddenNetwork("hid", INetworkService::HiddenSecurity::Password, "for-hidden"));
+  run(bus, iwd.get(), joined(4));
+  CHECK(ask(bus, *iwd, kCafe) == "refused");
+  CHECK(ask(bus, *iwd, kHidden) == "for-hidden");
+  CHECK(service.joinHiddenNetwork("hid", INetworkService::HiddenSecurity::Password, "for-hidden"));
+  CHECK(service.joinHiddenNetwork("open", INetworkService::HiddenSecurity::Open, ""));
+  run(bus, iwd.get(), joined(6));
+  CHECK(ask(bus, *iwd, kHidden) == "refused");
+
   iwd.reset();
   run<FakeIwd>(bus, nullptr, [&] { return service.accessPoints().empty(); });
   iwd = std::make_unique<FakeIwd>(0);
   run(bus, iwd.get(), [&] { return !iwd->agent.empty() && service.accessPoints().size() == 2; });
   CHECK(iwd->registrations == 1);
   if (!iwd->agent.empty()) {
-    AccessPointInfo cafe;
-    cafe.path = kCafe;
-    cafe.ssid = "cafe";
     CHECK(service.activateAccessPoint(cafe, "for-cafe"));
-    run(bus, iwd.get(), [&] { return iwd->connects.size() == 1; });
+    run(bus, iwd.get(), joined(1));
     CHECK(ask(bus, *iwd, kCafe) == "for-cafe");
   }
 

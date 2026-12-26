@@ -49,10 +49,8 @@ struct IwdSecretAgent::Impl {
       return;
     }
 
-    // Extract SSID from the network path if possible (format: /net/connman/iwd/station0/OrderedNetwork/X/Network/Y)
-    SecretRequest request;
-    request.ssid = std::string(networkPath);
-    kLog.info("RequestPassphrase path={}", Private{request.ssid});
+    const SecretRequest request{.networkPath = std::string(networkPath)};
+    kLog.info("RequestPassphrase path={}", Private{request.networkPath});
 
     pendingResult = std::move(result);
 
