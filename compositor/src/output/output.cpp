@@ -2392,6 +2392,15 @@ namespace andromeda {
     }
   }
 
+  bool Output::frameDoneRoundDue(uint64_t nowNs) {
+    const uint64_t vblankNs = latestVblankNs(nowNs, m_lastPresentNs, m_refreshNs);
+    if (vblankNs != 0 && vblankNs == m_frameDoneVblankNs) {
+      return false;
+    }
+    m_frameDoneVblankNs = vblankNs;
+    return true;
+  }
+
   void Output::runFrame() {
     m_stallProbe.frameStart();
     handleFrame();
@@ -3563,8 +3572,8 @@ namespace andromeda {
       return;
     }
 
-    // Render + commit only if the scene actually changed or a gamma upload is pending. All exit paths below MUST reach
-    // the unconditional wlr_scene_output_send_frame_done call at the bottom: mailbox/FIFO clients (games via DXVK,
+    // Render + commit only if the scene actually changed or a gamma upload is pending. All exit paths below MUST send
+    // the frame's wlr_scene_output_send_frame_done, before the render or at the bottom: mailbox/FIFO clients (games via DXVK,
     // video players) block on wl_surface.frame before submitting their next buffer. If we skip frame_done on the
     // "nothing to render" path, they never commit again, damage stays clean, and the output stops producing frames.
     PendingFrame& frame = m_pendingFrame.emplace();
@@ -3638,12 +3647,15 @@ namespace andromeda {
         }
         sceneOptions.timer = m_frameTimers->take(m_output->name, {m_lastPresentNs, m_lastPresentSeq, m_lastPresentHandledNs});
       }
-      // Before the render, so clients draw their next frame while we composite (1-3 ms more per period). No client
-      // request runs until this handler returns, so the call at the bottom then finds no new callbacks.
-      {
+      // Before the render, so clients draw their next frame while we composite (1-3 ms more per period). The render
+      // thread runs while clients are served, so the call at the bottom is skipped for this frame: it would answer the
+      // callbacks they ask for meanwhile a few milliseconds after these, in the same refresh. A frame that a commit
+      // starts in a refresh whose callbacks already went out sends none either: the frame event after its flip does.
+      if (frameDoneRoundDue(nowNs)) {
         const FrameLimit::SkipHeld skipHeld;
         wlr_scene_output_send_frame_done(m_sceneOutput, &now);
       }
+      frame.frameDoneSent = true;
       bool& built = frame.built;
       {
         ANDROMEDA_ZONE("Output::buildState");
@@ -3952,9 +3964,10 @@ namespace andromeda {
 
     pollBackdrops();
 
-    // Unconditional: see comment above. Never gate this on commit success. A game with a frame limit gets its callback
-    // from the limit's own timer.
-    {
+    // Once per frame whatever became of it: see comment above. Never gate this on commit success. A game with a frame
+    // limit gets its callback from the limit's own timer.
+    if (!frame.frameDoneSent) {
+      (void)frameDoneRoundDue(static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec));
       const FrameLimit::SkipHeld skipHeld;
       wlr_scene_output_send_frame_done(m_sceneOutput, &now);
     }

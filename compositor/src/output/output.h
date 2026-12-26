@@ -367,6 +367,9 @@ namespace andromeda {
     // Holds this frame event until just before the next vblank, for a game that draws faster than the display
     // (late_latch.h). False: draw now.
     bool holdForLateLatch();
+    // Whether a round of frame callbacks may go out now: one per refresh, so a client that draws a frame per callback
+    // draws one per refresh. Counts the round as sent. Always true without a fixed refresh rate.
+    bool frameDoneRoundDue(uint64_t nowNs);
     static void onLateLatch(void* data);
     // Sets the timer to an absolute CLOCK_MONOTONIC instant, 0 to disarm.
     void armLateLatch(uint64_t untilNs);
@@ -553,6 +556,9 @@ namespace andromeda {
       bool gammaPending = false;
       bool commitFailed = false;
       bool busyRetry = false;
+      // The frame callbacks went out before the render; a second round after the commit would answer the callbacks
+      // clients asked for meanwhile within the same refresh.
+      bool frameDoneSent = false;
       // A mirror frame: completeMirrorFrame commits it.
       bool mirror = false;
       wlr_output_state state{};
@@ -606,6 +612,8 @@ namespace andromeda {
     // unknown, including under adaptive sync, whose refresh varies.
     uint64_t m_lastPresentNs = 0;
     uint64_t m_refreshNs = 0;
+    // The vblank that began the refresh in which the last round of frame callbacks went out.
+    uint64_t m_frameDoneVblankNs = 0;
     uint64_t m_lastPresentSeq = 0;
     uint64_t m_lastPresentHandledNs = 0;
     bool m_appliedConfiguredScale = false;
