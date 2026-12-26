@@ -73,9 +73,11 @@ namespace {
       return {};
     }
 
-    std::optional<std::filesystem::path> fileFor(const std::string& path, TextureCoverage coverage) {
+    std::optional<std::filesystem::path> fileFor(const std::string& path, TextureCoverage coverage,
+                                                 const std::optional<ImageFileGeneration>& generation) {
       struct stat info {};
-      if (path.empty() || path.front() != '/' || coverage.empty() || ::stat(path.c_str(), &info) != 0) {
+      if (path.empty() || path.front() != '/' || coverage.empty()
+          || (!generation && ::stat(path.c_str(), &info) != 0)) {
         return std::nullopt;
       }
       const std::filesystem::path dir = directory();
@@ -89,12 +91,22 @@ namespace {
         }
       };
       mix(path.data(), path.size());
-      const std::int64_t fields[] = {
-          // ctime and the inode change on every write or replacement, even when a copy keeps the old mtime.
-          static_cast<std::int64_t>(info.st_dev), static_cast<std::int64_t>(info.st_ino), info.st_size,
-          sys::ctimeNs(info), coverage.width, coverage.height, coverage.centerCrop ? 1 : 0,
-      };
-      mix(fields, sizeof(fields));
+      if (generation) {
+        // Separate verified entries from older files labelled by a post-decode path stat.
+        constexpr char version[] = "verified-v1";
+        mix(version, sizeof(version));
+        const std::int64_t fields[] = {
+            generation->device, generation->inode, generation->size, generation->mtimeNs, generation->ctimeNs,
+            coverage.width, coverage.height, coverage.centerCrop ? 1 : 0,
+        };
+        mix(fields, sizeof(fields));
+      } else {
+        const std::int64_t fields[] = {
+            static_cast<std::int64_t>(info.st_dev), static_cast<std::int64_t>(info.st_ino), info.st_size,
+            sys::ctimeNs(info), coverage.width, coverage.height, coverage.centerCrop ? 1 : 0,
+        };
+        mix(fields, sizeof(fields));
+      }
       return dir / std::format("{:016x}.rgba", hash);
     }
 
@@ -374,6 +386,19 @@ bool SharedTextureCache::Lease::failed() const {
   const SharedTextureCache* cache = liveCache();
   const Entry* entry = cache != nullptr ? cache->findLeaseEntry(m_id) : nullptr;
   return entry != nullptr && entry->state == EntryState::Failed;
+}
+
+std::optional<ImageFileGeneration> SharedTextureCache::Lease::sourceGeneration() const {
+  const SharedTextureCache* cache = liveCache();
+  if (cache == nullptr) {
+    return std::nullopt;
+  }
+  const Entry* entry = cache->findLeaseEntry(m_id);
+  const auto lease = cache->m_leases.find(m_id);
+  if (entry == nullptr || entry->state != EntryState::Ready || lease == cache->m_leases.end()) {
+    return std::nullopt;
+  }
+  return lease->second.key.request.generation;
 }
 
 void SharedTextureCache::Lease::setCoverage(TextureCoverage coverage) {
@@ -759,7 +784,8 @@ void SharedTextureCache::workerLoop(std::size_t slot) {
       batch.push_back(std::move(m_jobQueue.front()));
       m_jobQueue.pop_front();
       for (auto it = m_jobQueue.begin(); it != m_jobQueue.end();) {
-        if (it->path == batch.front().path && it->kind == batch.front().kind) {
+        if (it->path == batch.front().path && it->kind == batch.front().kind
+            && it->generation == batch.front().generation) {
           batch.push_back(std::move(*it));
           it = m_jobQueue.erase(it);
         } else {
@@ -770,6 +796,7 @@ void SharedTextureCache::workerLoop(std::size_t slot) {
 
     // A copy: reduce() moves each request out of the batch before store() needs the path.
     const std::string path = batch.front().path;
+    const auto generation = batch.front().generation;
     const bool alphaMask = batch.front().kind == SharedTextureKind::AlphaMask;
     const auto blur = [alphaMask](DecodedImage& image) {
       if (!alphaMask && !image.request.screen.empty()) {
@@ -797,14 +824,19 @@ void SharedTextureCache::workerLoop(std::size_t slot) {
 
     if (!alphaMask) {
       std::vector<DecodedImage> cached;
+      std::vector<SharedTextureRequest> misses;
       for (const SharedTextureRequest& request : batch) {
         // A blurred request is never cropped, so it must not read the cropped file of the same coverage.
         const bool croppedFile = request.coverage.centerCrop && request.blur > 0.0F;
-        const auto file = croppedFile ? std::nullopt : pixel_cache::fileFor(path, request.coverage);
+        const auto file = croppedFile ? std::nullopt : pixel_cache::fileFor(path, request.coverage, generation);
         DecodedImage image{.request = request};
         pixel_cache::Header header;
         if (!file || !pixel_cache::read(*file, header, image.pixels)) {
-          break;
+          if (!generation) {
+            break;
+          }
+          misses.push_back(request);
+          continue;
         }
         image.width = header.width;
         image.height = header.height;
@@ -813,16 +845,20 @@ void SharedTextureCache::workerLoop(std::size_t slot) {
         image.opaque = header.opaque != 0;
         cached.push_back(std::move(image));
       }
-      if (cached.size() == batch.size()) {
+      if (generation || cached.size() == batch.size()) {
         for (DecodedImage& image : cached) {
           blur(image);
           pushResult(std::move(image));
         }
-        continue;
+        if (!generation || misses.empty()) {
+          continue;
+        }
+        // A verified cache hit remains valid even when another coverage of the old file is unavailable.
+        batch = std::move(misses);
       }
     }
 
-    auto loaded = loadImageFile(path);
+    auto loaded = generation ? loadVerifiedImageFile(path, *generation) : loadImageFile(path);
     if (!loaded) {
       kLog.warn("failed to decode {} ({})", ImageSourceLog::describe(path), loaded.error());
       for (SharedTextureRequest& request : batch) {
@@ -895,7 +931,7 @@ void SharedTextureCache::workerLoop(std::size_t slot) {
       if (alphaMask) {
         return;
       }
-      if (const auto file = pixel_cache::fileFor(path, coverage)) {
+      if (const auto file = pixel_cache::fileFor(path, coverage, generation)) {
         pixel_cache::write(
             *file,
             {.width = storedWidth,
@@ -954,7 +990,14 @@ void SharedTextureCache::signalMain() {
 }
 
 std::size_t SharedTextureCache::RequestHash::operator()(const SharedTextureRequest& request) const noexcept {
-  return std::hash<std::string>{}(request.path) ^ (static_cast<std::size_t>(request.kind) << 1U);
+  std::size_t hash = std::hash<std::string>{}(request.path) ^ (static_cast<std::size_t>(request.kind) << 1U);
+  if (request.generation) {
+    const auto& g = *request.generation;
+    for (const std::int64_t value : {g.device, g.inode, g.size, g.mtimeNs, g.ctimeNs}) {
+      hash ^= std::hash<std::int64_t>{}(value) + std::size_t{0x9e3779b9U} + (hash << 6U) + (hash >> 2U);
+    }
+  }
+  return hash;
 }
 
 std::size_t SharedTextureCache::EntryKeyHash::operator()(const EntryKey& key) const noexcept {

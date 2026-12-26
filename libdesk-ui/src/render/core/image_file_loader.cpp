@@ -1,6 +1,7 @@
 #include "render/core/image_file_loader.h"
 
 #include "core/log.h"
+#include "core/sys/sys.h"
 #include "protocols/uri.h"
 #include "render/core/icon_color_scheme.h"
 #include "render/core/image_decoder.h"
@@ -11,10 +12,15 @@
 #include <algorithm>
 #include <array>
 #include <cairo.h>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <expected>
+#include <fcntl.h>
+#include <limits>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <stb/stb_image_resize2.h>
 #include <string_view>
 #pragma GCC diagnostic push
@@ -490,6 +496,66 @@ loadImageFile(const std::string& path, int targetSize, bool centerSquareCrop) {
   const auto stylesheet = icon_color_scheme::stylesheetFor(path, fileData);
   return loadImageBytes(
       fileData, path.ends_with(".svg") || path.ends_with(".SVG"), targetSize, centerSquareCrop, stylesheet.get()
+  );
+}
+
+namespace {
+  std::optional<ImageFileGeneration> generationOf(const struct stat& info) {
+    if (!S_ISREG(info.st_mode) || info.st_size < 0) {
+      return std::nullopt;
+    }
+    return ImageFileGeneration{
+        .device = static_cast<std::int64_t>(info.st_dev),
+        .inode = static_cast<std::int64_t>(info.st_ino),
+        .size = static_cast<std::int64_t>(info.st_size),
+        .mtimeNs = sys::mtimeNs(info),
+        .ctimeNs = sys::ctimeNs(info),
+    };
+  }
+}
+
+std::optional<ImageFileGeneration> imageFileGeneration(const std::string& path) {
+  struct stat info {};
+  return ::stat(path.c_str(), &info) == 0 ? generationOf(info) : std::nullopt;
+}
+
+std::expected<LoadedImageFile, std::string>
+loadVerifiedImageFile(const std::string& path, const ImageFileGeneration& generation,
+                      int targetSize, bool centerSquareCrop) {
+  // O_NONBLOCK avoids waiting on a FIFO substituted between the caller's stat and this open.
+  struct File {
+    int fd = -1;
+    ~File() { if (fd >= 0) { ::close(fd); } }
+  } file{::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK)};
+  if (file.fd < 0) {
+    return std::unexpected("verified image could not be opened");
+  }
+  struct stat before {};
+  if (::fstat(file.fd, &before) != 0 || generationOf(before) != generation || generation.size <= 0
+      || static_cast<std::uint64_t>(generation.size) > std::numeric_limits<std::size_t>::max()) {
+    return std::unexpected("image generation changed before read");
+  }
+  std::vector<std::uint8_t> data(static_cast<std::size_t>(generation.size));
+  std::size_t offset = 0;
+  while (offset < data.size()) {
+    const ssize_t count = ::read(file.fd, data.data() + offset, std::min(data.size() - offset, std::size_t{1U << 20U}));
+    if (count < 0 && errno == EINTR) {
+      continue;
+    }
+    if (count <= 0) {
+      return std::unexpected("verified image read failed");
+    }
+    offset += static_cast<std::size_t>(count);
+  }
+  struct stat after {};
+  if (::fstat(file.fd, &after) != 0 || generationOf(after) != generation) {
+    return std::unexpected("image generation changed during read");
+  }
+  ::close(file.fd);
+  file.fd = -1;
+  const auto stylesheet = icon_color_scheme::stylesheetFor(path, data);
+  return loadImageBytes(
+      data, path.ends_with(".svg") || path.ends_with(".SVG"), targetSize, centerSquareCrop, stylesheet.get()
   );
 }
 

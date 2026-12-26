@@ -521,6 +521,7 @@ if not meson.is_subproject()
 endif
 
 if is_wayland and not meson.is_subproject()
+  executable('cache_file_generation_proof', 'tests/cache_file_generation_proof.cpp', dependencies: desk_ui_dep, build_by_default: false)
   test('freedesktop_thumbnails', executable('freedesktop_thumbnails_test', 'tests/freedesktop_thumbnails_test.cpp',
     dependencies: desk_ui_dep))
   test('draw_batches', executable('draw_batches_test', 'tests/draw_batches_test.cpp', dependencies: desk_ui_dep))

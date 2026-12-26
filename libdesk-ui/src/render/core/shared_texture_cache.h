@@ -71,6 +71,8 @@ struct SharedTextureRequest {
   // Not empty (and blur 0): the texture is what this screen shows, blurred, as small as the blur allows. It is drawn
   // as a WallpaperSourceKind::Frame.
   SharedTextureScreen screen;
+  // Opt-in snapshot identity; legacy path-only requests retain their existing behaviour.
+  std::optional<ImageFileGeneration> generation;
 
   bool operator==(const SharedTextureRequest&) const = default;
 };
@@ -105,6 +107,7 @@ public:
     // The brightness of what texture() holds, per place; empty while there is none.
     [[nodiscard]] const LumaGrid& luma() const;
     [[nodiscard]] bool failed() const;
+    [[nodiscard]] std::optional<ImageFileGeneration> sourceGeneration() const;
     // Re-targets the lease at another coverage. The current texture stays valid until the new one is uploaded, then
     // onChange fires; like every texture() change this happens from dispatch(), never inside this call.
     void setCoverage(TextureCoverage coverage);
