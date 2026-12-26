@@ -403,7 +403,9 @@ namespace scripting {
           lastUpdateAccepted = now;
         }
 
-        if (queue.size() >= kMaxQueuedEvents && event.kind != ScriptEventKind::SoundLoadResult) {
+        // A load empties the queue below, so a full one never refuses it.
+        const bool loads = event.kind == ScriptEventKind::Load || event.kind == ScriptEventKind::Reload;
+        if (queue.size() >= kMaxQueuedEvents && !loads && event.kind != ScriptEventKind::SoundLoadResult) {
           if (event.kind == ScriptEventKind::Update) {
             // The refused Update never runs, so it must not throttle the next one.
             updateQueued = false;
@@ -426,7 +428,7 @@ namespace scripting {
           }
         }
 
-        if (event.kind == ScriptEventKind::Load || event.kind == ScriptEventKind::Reload) {
+        if (loads) {
           ++generation;
           event.generation = generation;
           queue.clear();
@@ -525,9 +527,10 @@ namespace scripting {
       (void)enqueue(std::move(event));
     }
 
-    void enqueueStateWatchResult(int callbackRef, std::string json) {
+    void enqueueStateWatchResult(std::uint64_t hostId, int callbackRef, std::string json) {
       ScriptEvent event;
       event.kind = ScriptEventKind::StateWatchResult;
+      event.hostId = hostId;
       event.callbackRef = callbackRef;
       event.stateJson = std::move(json);
       event.budget = kCallBudget;
@@ -685,7 +688,7 @@ namespace scripting {
       }
 
       if (event.kind == ScriptEventKind::StateWatchResult) {
-        if (!host->hasStateWatchCallback(event.callbackRef)) {
+        if (event.hostId != host->hostId() || !host->hasStateWatchCallback(event.callbackRef)) {
           return std::nullopt;
         }
         bindingContext.beginCall(event.snapshot);
@@ -793,12 +796,15 @@ namespace scripting {
       std::weak_ptr<State> weak = shared_from_this();
       const std::string pluginId = runtimeName.substr(0, runtimeName.find(':'));
       const std::uint64_t token = stateToken;
-      host->setStateWatchHandler([weak, pluginId, token](const std::string& key, int callbackRef) {
-        PluginStateStore::instance().watch(pluginId, key, token, [weak, callbackRef](const std::string& json) {
-          if (auto state = weak.lock()) {
-            state->enqueueStateWatchResult(callbackRef, json);
-          }
-        });
+      const std::uint64_t watchingHost = host->hostId();
+      host->setStateWatchHandler([weak, pluginId, token, watchingHost](const std::string& key, int callbackRef) {
+        PluginStateStore::instance().watch(
+            pluginId, key, token, [weak, watchingHost, callbackRef](const std::string& json) {
+              if (auto state = weak.lock()) {
+                state->enqueueStateWatchResult(watchingHost, callbackRef, json);
+              }
+            }
+        );
       });
       host->setAsyncCommandResultHandler([weak](std::uint64_t hostId, int callbackRef, process::RunResult result) {
         if (auto state = weak.lock()) {
