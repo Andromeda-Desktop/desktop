@@ -27,6 +27,7 @@ public:
     std::function<void()> lyrics;
     std::function<void()> upNext;
     std::function<void()> mute;
+    std::function<void()> smallWindow;
     std::function<void(double)> volume; // percent
     std::function<void()> showSong;     // the song at the left was pressed
   };
@@ -39,6 +40,7 @@ public:
     bool upNextOpen = false;
     bool muted = false;
     double volume = 100.0;
+    bool smallOpen = false;
     bool operator==(const State&) const = default;
   };
 
@@ -85,4 +87,5 @@ private:
   Button* m_upNext = nullptr;
   Button* m_mute = nullptr;
   Slider* m_volume = nullptr;
+  Button* m_small = nullptr;
 };

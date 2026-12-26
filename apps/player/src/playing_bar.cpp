@@ -123,6 +123,8 @@ PlayingBar::PlayingBar(float scale, std::unique_ptr<Slider> seek, Actions action
   if (InputArea* area = m_volume->inputArea()) {
     area->accessibleState().name = i18n::tr("player.bar.volume");
   }
+  m_small = add("picture-in-picture", Tokens::sizeSymbolL, side, i18n::tr("player.mini.open"), [this] { m_actions.smallWindow(); });
+  m_small->setCustomPalette(togglePalette(false));
 }
 
 bool PlayingBar::setState(const State& state) {
@@ -145,6 +147,8 @@ bool PlayingBar::setState(const State& state) {
   m_lyrics->accessibleState().checked = state.lyricsOpen;
   m_upNext->setCustomPalette(togglePalette(state.upNextOpen));
   m_upNext->accessibleState().checked = state.upNextOpen;
+  m_small->setCustomPalette(togglePalette(state.smallOpen));
+  m_small->accessibleState().checked = state.smallOpen;
   m_mute->setGlyph(state.muted || state.volume <= 0.0 ? "volume-off" : state.volume < 50.0 ? "volume-2" : "volume");
   if (!m_volume->dragging()) {
     m_volume->setValue(std::min(state.volume, 100.0));
@@ -188,7 +192,7 @@ void PlayingBar::doLayout(Renderer& renderer) {
   const float trackLine = Tokens::spaceP16 * s;
   const float side = Tokens::sizeControlM * s;
   const float play = kPlay * s;
-  for (Button* button : {m_shuffle, m_repeat, m_mute}) {
+  for (Button* button : {m_shuffle, m_repeat, m_mute, m_small}) {
     show(*button, !narrow);
   }
   show(*m_volume, withVolume);
@@ -202,7 +206,7 @@ void PlayingBar::doLayout(Renderer& renderer) {
   const float times = kTimeWidth * s + Tokens::spaceP8 * s;
   // The controls sit in the middle, and move right in a small window where the song's name needs the room.
   const float half = seekWidth / 2.0F + times + gap;
-  const float buttons = edge + 3.0F * side + 2.0F * gap + (withVolume ? (kVolumeWidth + Tokens::spaceP4) * s + gap : 0.0F);
+  const float buttons = edge + 4.0F * side + 3.0F * gap + (withVolume ? (kVolumeWidth + Tokens::spaceP4) * s + gap : 0.0F);
   const float middle = std::round(std::clamp(edge + art + kSongText * s + half, w / 2.0F, std::max(w / 2.0F, w - buttons - half)));
   float songEnd = 0.0F;
   m_seek->setSize(seekWidth, trackLine);
@@ -243,7 +247,9 @@ void PlayingBar::doLayout(Renderer& renderer) {
     songEnd = middle - seekWidth / 2.0F - times - gap;
 
     const float center = height() / 2.0F;
-    float x = w - edge;
+    float x = w - edge - side;
+    place(*m_small, x, center - side / 2.0F);
+    x -= gap;
     if (withVolume) {
       x -= kVolumeWidth * s + Tokens::spaceP4 * s;
       m_volume->setSize(kVolumeWidth * s, side);

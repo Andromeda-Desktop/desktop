@@ -6,6 +6,7 @@
 #include "core/log.h"
 #include "i18n/i18n.h"
 #include "lyrics_source.h"
+#include "mini_player.h"
 #include "music_library.h"
 #include "now_playing_page.h"
 #include "platform/display.h"
@@ -90,21 +91,29 @@ std::unique_ptr<Node> PlayerWindow::buildNowPlaying(float s) {
   auto page = std::make_unique<NowPlayingPage>(s);
   m_nowPage = page.get();
   if (m_app.state().get<bool>(kLyricsOpen, false)) {
-    page->setLyrics(std::make_unique<LyricsView>(LyricsView::Host{
-        .seek = [this](double seconds) { mpv().seekTo(seconds); },
-        // A press here may take the button away that was pressed.
-        .lookUp = [this](bool always) { DeferredCall::callLaterIfAlive(m_alive, [this, always] {
-          if (always) {
-            m_app.state().set(kAlwaysOnline, true);
-          }
-          lookUpLyrics();
-        }); },
-        .shift = [this](double shift) { shiftLyrics(shift); },
-        .menu = [this](float x, float y) { lyricsMenu(x, y); },
-    }, s));
+    page->setLyrics(std::make_unique<LyricsView>(lyricsHost(), s));
   }
   syncNowPlaying();
   return page;
+}
+
+LyricsView::Host PlayerWindow::lyricsHost() {
+  return {
+      .seek = [this](double seconds) { mpv().seekTo(seconds); },
+      // A press here may take the button away that was pressed.
+      .lookUp = [this](bool always) { DeferredCall::callLaterIfAlive(m_alive, [this, always] {
+        if (always) {
+          m_app.state().set(kAlwaysOnline, true);
+        }
+        lookUpLyrics();
+      }); },
+      .shift = [this](double shift) { shiftLyrics(shift); },
+      .menu = [this](float x, float y) { lyricsMenu(x, y); },
+  };
+}
+
+std::array<std::pair<LyricsView*, AppWindow*>, 2> PlayerWindow::lyricsViews() const {
+  return {{{m_nowPage != nullptr ? m_nowPage->lyrics() : nullptr, m_window}, {m_mini != nullptr && m_miniView != nullptr ? m_miniView->lyrics() : nullptr, m_mini}}};
 }
 
 void PlayerWindow::syncNowPlaying() {
@@ -113,11 +122,12 @@ void PlayerWindow::syncNowPlaying() {
 }
 
 void PlayerWindow::syncLyrics() {
-  if (m_nowPage == nullptr || m_nowPage->lyrics() == nullptr) {
+  const auto views = lyricsViews();
+  if (std::ranges::all_of(views, [](const auto& view) { return view.first == nullptr; })) {
     return;
   }
   const MpvPlayer::State& st = mpv().state();
-  if (st.idle || st.duration <= 0.0) {
+  if (st.idle || st.hasVideo || st.duration <= 0.0) {
     return;
   }
   const NowPlaying& now = nowPlaying();
@@ -127,15 +137,19 @@ void PlayerWindow::syncLyrics() {
     loadLyrics();
   }
   showLyrics();
-  if (m_nowPage->lyrics()->setTime(st.position, !st.paused && !st.eof)) {
-    kLog.debug("lyrics: at {:.1f} s", st.position);
-    m_window->updateInPlace([](Renderer&) {});
+  for (const auto& [view, window] : views) {
+    if (view != nullptr && view->setTime(st.position, !st.paused && !st.eof)) {
+      kLog.debug("lyrics: at {:.1f} s", st.position);
+      window->updateInPlace([](Renderer&) {});
+    }
   }
 }
 
 void PlayerWindow::showLyrics() {
-  if (m_nowPage != nullptr && m_nowPage->lyrics() != nullptr) {
-    m_nowPage->lyrics()->show(m_lyrics.content);
+  for (const auto& [view, window] : lyricsViews()) {
+    if (view != nullptr) {
+      view->show(m_lyrics.content);
+    }
   }
 }
 
@@ -143,8 +157,14 @@ void PlayerWindow::setLyrics(LyricsView::Phase phase, Lyrics lyrics, std::string
   m_lyrics.content = {.phase = phase, .lyrics = std::move(lyrics), .source = std::move(source),
                       .shift = m_app.state().get<double>(lyricsKey(), 0.0)};
   kLog.debug("lyrics: {}, {} lines", kPhaseNames[static_cast<std::size_t>(phase)], m_lyrics.content.lyrics.lines.size());
-  if (m_nowPage != nullptr && m_window != nullptr) {
-    m_window->updateInPlace([this](Renderer&) { showLyrics(); });
+  updateLyrics();
+}
+
+void PlayerWindow::updateLyrics() {
+  for (const auto& [view, window] : lyricsViews()) {
+    if (view != nullptr && window != nullptr) {
+      window->updateInPlace([this, view](Renderer&) { view->show(m_lyrics.content); });
+    }
   }
 }
 
@@ -214,7 +234,7 @@ void PlayerWindow::lookUpLyrics() {
 void PlayerWindow::shiftLyrics(double shift) {
   m_app.state().set(lyricsKey(), std::abs(shift) < 0.05 ? nlohmann::json(nullptr) : nlohmann::json(shift));
   m_lyrics.content.shift = shift;
-  m_window->updateInPlace([this](Renderer&) { showLyrics(); });
+  updateLyrics();
 }
 
 void PlayerWindow::lyricsMenu(float sceneX, float sceneY) {

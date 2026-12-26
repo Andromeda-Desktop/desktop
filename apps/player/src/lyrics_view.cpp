@@ -27,6 +27,8 @@ namespace {
   constexpr float kFooter = 44.0F;
   constexpr float kMessage = 340.0F;
   constexpr float kFade = 72.0F;
+  constexpr float kSmallPlace = 0.36F;
+  constexpr float kSmallFade = 28.0F;
   constexpr auto kComeBack = std::chrono::seconds(4);
 
   void reveal(Node& node, bool shown) {
@@ -74,13 +76,19 @@ public:
     m_label = static_cast<Label*>(addChild(ui::label({.text = line.text.empty() ? std::string("•  •  •") : line.text,
                                                       .textAlign = m_fromRight ? TextAlign::End : TextAlign::Start})));
     if (!m_timed) {
-      m_label->setFontSize(Tokens::typeReading.size * view.m_scale);
+      m_label->setFontSize((view.m_small ? Tokens::typeBody.size : Tokens::typeReading.size) * view.m_scale);
       m_label->setVisible(!line.text.empty()); // plain words: an empty line stands between two verses
       return;
     }
-    m_label->setFontWeight(FontWeight::SemiBold);
+    m_label->setFontWeight(view.m_small ? FontWeight::Medium : FontWeight::SemiBold);
     setCursorShape(CursorShape::Pointer);
-    setOnEnter([this](const PointerData&) { m_over = true; paint(); });
+    setOnEnter([this](const PointerData&) {
+      m_over = true;
+      paint();
+      if (m_view.m_host.over) {
+        m_view.m_host.over();
+      }
+    });
     setOnLeave([this] { m_over = false; paint(); });
     setOnClick([this](const PointerData&) { m_view.press(m_index); });
     accessibleState().role = AccessibleRole::ListItem;
@@ -94,6 +102,9 @@ public:
     }
     const bool sung = m_view.m_sung == m_index;
     m_label->setFontSize(fontSize(sung));
+    if (m_view.m_small) {
+      m_label->setFontWeight(sung ? FontWeight::Bold : FontWeight::Medium);
+    }
     m_label->setColor(solidText(sung ? ColorRole::Label1 : m_over || m_view.m_free ? ColorRole::Label2 : ColorRole::Label3));
     accessibleState().selected = sung;
     const bool ring = FocusRing::wanted(m_view.m_focus) && m_view.m_cursor == m_index;
@@ -128,7 +139,12 @@ protected:
   }
 
 private:
-  [[nodiscard]] float fontSize(bool sung) const { return (sung ? Tokens::typeTitle1.size : Tokens::typeTitle2.size) * m_view.m_scale; }
+  [[nodiscard]] float fontSize(bool sung) const {
+    if (m_view.m_small) {
+      return (sung ? Tokens::typeTitle2.size : Tokens::typeReading.size) * m_view.m_scale;
+    }
+    return (sung ? Tokens::typeTitle1.size : Tokens::typeTitle2.size) * m_view.m_scale;
+  }
 
   LyricsView& m_view;
   std::size_t m_index;
@@ -141,7 +157,7 @@ private:
   FocusRing m_ring;
 };
 
-LyricsView::LyricsView(Host host, float scale) : m_host(std::move(host)), m_scale(scale) {
+LyricsView::LyricsView(Host host, float scale, Size size) : m_host(std::move(host)), m_scale(scale), m_small(size == Size::Small) {
   const float s = scale;
   auto scroll = std::make_unique<ScrollView>();
   scroll->setContentScale(s);
@@ -151,7 +167,7 @@ LyricsView::LyricsView(Host host, float scale) : m_host(std::move(host)), m_scal
   scroll->clearBorder();
   scroll->setRadius(0.0F);
   scroll->setScrollbarVisible(false);
-  scroll->setEdgeFade(kFade * s);
+  scroll->setEdgeFade((m_small ? kSmallFade : kFade) * s);
   scroll->content()->setAlign(FlexAlign::Stretch);
   scroll->setOnScrollChanged([this](float) {
     if (!m_moving && !m_lines.empty() && std::abs(m_scroll->scrollTarget() - m_aim) > 1.0F) {
@@ -204,6 +220,9 @@ LyricsView::LyricsView(Host host, float scale) : m_host(std::move(host)), m_scal
     ((*focus).*hook)([this] { paint(); });
   }
   focus->setOnFocusVisibleChange([this] { paint(); });
+  if (m_host.over) {
+    focus->setOnEnter([this](const InputArea::PointerData&) { m_host.over(); });
+  }
   focus->accessibleState().role = AccessibleRole::List;
   focus->accessibleState().name = i18n::tr("player.lyrics.title");
   m_focus = static_cast<InputArea*>(addChild(std::move(focus)));
@@ -258,16 +277,19 @@ void LyricsView::buildMessage() {
     m_message->removeChild(m_message->children().back().get());
   }
   const auto title = [&](const char* key) {
-    m_message->addChild(ui::label({.text = i18n::tr(key), .fontSize = Tokens::typeTitle2.size * s, .fontWeight = FontWeight::SemiBold,
+    m_message->addChild(ui::label({.text = i18n::tr(key), .fontSize = (m_small ? Tokens::typeBody.size : Tokens::typeTitle2.size) * s, .fontWeight = FontWeight::SemiBold,
                                    .color = colorSpecFromRole(ColorRole::Label1), .maxWidth = kMessage * s}));
   };
   const auto body = [&](const char* key, ColorRole role = ColorRole::Label2) {
-    m_message->addChild(ui::label({.text = i18n::tr(key), .fontSize = Tokens::typeParagraph.size * s, .color = colorSpecFromRole(role),
+    if (m_small && role == ColorRole::Label3) {
+      return; // a hint; the page has it
+    }
+    m_message->addChild(ui::label({.text = i18n::tr(key), .fontSize = (m_small ? Tokens::typeFootnote.size : Tokens::typeParagraph.size) * s, .color = colorSpecFromRole(role),
                                    .maxWidth = kMessage * s,
                                    .configure = [](Label& label) { label.setLineSpacing(1.15F); }}));
   };
   const auto buttons = [&](std::initializer_list<std::pair<const char*, bool>> which) {
-    auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .paddingV = Tokens::spaceP8 * s});
+    auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .paddingV = (m_small ? Tokens::spaceP2 : Tokens::spaceP8) * s});
     bool first = true;
     for (const auto& [key, always] : which) {
       row->addChild(ui::button({.text = i18n::tr(key), .variant = first ? ButtonVariant::Primary : ButtonVariant::Secondary,
@@ -323,12 +345,12 @@ void LyricsView::syncTiming() {
   reveal(*m_scroll, words);
   reveal(*m_message, !words);
   m_source->setText(m_content.source);
-  reveal(*m_source, words && !m_timing);
-  reveal(*m_offTime, timed && !m_timing);
+  reveal(*m_source, words && !m_timing && !m_small);
+  reveal(*m_offTime, timed && !m_timing && !m_small);
   m_offTime->setText(std::abs(m_content.shift) < kShiftStep / 2.0 ? i18n::tr("player.lyrics.off-time") : shiftText(m_content.shift));
   reveal(*m_timingRow, timed && m_timing);
   m_shift->setText(shiftText(m_content.shift));
-  reveal(*m_more, m_content.phase != Phase::Loading && m_content.phase != Phase::Looking && !m_timing);
+  reveal(*m_more, m_content.phase != Phase::Loading && m_content.phase != Phase::Looking && !m_timing && !m_small);
   markLayoutDirty();
 }
 
@@ -364,7 +386,7 @@ void LyricsView::press(std::size_t line) {
 
 float LyricsView::place(std::size_t line) const {
   const Line& node = *m_lines[line];
-  return std::clamp(node.y() + node.height() / 2.0F - m_scroll->height() * kPlace, 0.0F, m_scroll->maxScrollOffset());
+  return std::clamp(node.y() + node.height() / 2.0F - m_scroll->height() * (m_small ? kSmallPlace : kPlace), 0.0F, m_scroll->maxScrollOffset());
 }
 
 void LyricsView::follow(bool glide) {
@@ -407,15 +429,17 @@ LayoutSize LyricsView::doMeasure(Renderer& /*renderer*/, const LayoutConstraints
 void LyricsView::doLayout(Renderer& renderer) {
   const float s = m_scale;
   const float w = width();
-  const float footer = kFooter * s;
+  const float footer = m_small ? 0.0F : kFooter * s;
   const float inset = Tokens::spaceP8 * s; // the lines stand this far in
   const float list = std::max(0.0F, height() - footer);
   Flex* content = m_scroll->content();
   if (m_content.lyrics.timed) {
     // The first and the last line reach the place of the sung one.
-    content->setPadding(std::round(list * kPlace), 0.0F, std::round(list * (1.0F - kPlace)), 0.0F);
+    const float place = m_small ? kSmallPlace : kPlace;
+    content->setPadding(std::round(list * place), 0.0F, std::round(list * (1.0F - place)), 0.0F);
   } else {
-    content->setPadding(kFade * s / 2.0F, 0.0F, kFade * s / 2.0F, 0.0F);
+    const float fade = (m_small ? kSmallFade : kFade) * s / 2.0F;
+    content->setPadding(fade, 0.0F, fade, 0.0F);
   }
   const bool resized = w != m_laidOutWidth || height() != m_laidOutHeight;
   const float before = m_scroll->scrollOffset();
@@ -437,9 +461,9 @@ void LyricsView::doLayout(Renderer& renderer) {
   if (m_message->visible()) {
     LayoutConstraints room;
     room.hasMaxWidth = true;
-    room.maxWidth = std::max(1.0F, w - inset);
+    room.maxWidth = std::max(1.0F, w - (m_small ? 2.0F : 1.0F) * inset);
     const LayoutSize size = m_message->measure(renderer, room);
-    m_message->arrange(renderer, {.x = inset, .y = std::round(std::max(0.0F, (height() - size.height) * 0.45F)), .width = size.width,
+    m_message->arrange(renderer, {.x = inset, .y = std::round(std::max(0.0F, (height() - size.height) * (m_small ? 0.0F : 0.45F))), .width = size.width,
                                   .height = size.height});
   }
   const auto arrange = [&](Node& node, float right) {

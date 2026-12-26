@@ -237,7 +237,7 @@ std::unique_ptr<Node> PlayerWindow::buildCut(Renderer& renderer, float width, fl
   content->setFlexGrow(1.0F);
   auto area = ui::inputArea({});
   area->setSize(width, height);
-  letMove(*area, *m_window, s, [this] { m_window->toggleFullscreen(); });
+  letMove(*area, *m_window, s, videoMoves([this] { m_window->toggleFullscreen(); }));
   auto panel = buildCutPanel(s, width);
   m_cut->panel = panel.get();
   m_controlsBar = panel.get();

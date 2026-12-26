@@ -105,6 +105,14 @@
     "close": "Pause and Close Picture in Picture",
     "playing": "Playing in Picture in Picture"
   },
+  "mini": {
+    "title": "Small Player",
+    "open": "Small Window",
+    "close": "Pause and Close",
+    "place": "Place in the song",
+    "show-lyrics": "Show Lyrics",
+    "hide-lyrics": "Hide Lyrics"
+  },
   "empty": {
     "title": "No video",
     "hint": "Open a video from Files",

@@ -135,7 +135,7 @@ PlayerWindow& PlayerApp::addSession() {
 PlayerWindow* PlayerApp::owner(AppWindow* window) const {
   if (window != nullptr) {
     for (const auto& view : m_sessions) {
-      if (view->m_window == window || view->m_pip == window) {
+      if (view->m_window == window || view->m_pip == window || view->m_mini == window) {
         return view.get();
       }
     }
@@ -202,6 +202,14 @@ void PlayerApp::shutdown() {
 
 void PlayerApp::activate(const std::string& activationToken) {
   m_selected->restoreQueue();
+  if (m_selected->m_mini != nullptr) { // asked for by name it is the player, not the small window on top of it
+    if (m_selected->m_window != nullptr) {
+      m_selected->m_window->activate(activationToken);
+    } else {
+      m_selected->leaveMini(activationToken);
+    }
+    return;
+  }
   DeskApp::activate(activationToken);
 }
 
@@ -221,12 +229,12 @@ void PlayerApp::windowClosed(AppWindow& window) {
     cancelOpen();
   }
   view->windowClosed(window);
-  if (view->videoHost() != nullptr || m_sessions.size() == 1) {
+  if (view->anyWindow() != nullptr || m_sessions.size() == 1) {
     return;
   }
   if (m_selected == view) {
     const auto candidate = [view](const auto& session) {
-      return session.get() != view && !session->m_pendingOpen && session->videoHost() != nullptr;
+      return session.get() != view && !session->m_pendingOpen && session->anyWindow() != nullptr;
     };
     auto it = std::ranges::find_if(m_sessions, [&candidate](const auto& session) {
       const auto& s = session->mpv().state();
@@ -280,6 +288,10 @@ void PlayerApp::startup() {
         *bus(), m_selected->mpv(),
         MprisServer::Actions{
             .raise = [this] {
+              if (m_selected->m_window == nullptr && m_selected->m_mini != nullptr) {
+                m_selected->leaveMini();
+                return;
+              }
               if (auto* window = m_selected->m_window) {
                 window->activate(window->activationToken());
               }
@@ -290,7 +302,7 @@ void PlayerApp::startup() {
               }
               // The playing surface is PiP while it hosts video. Fall back
               // only to this session's main window if PiP is not yet presented.
-              auto* host = m_selected->videoHost();
+              auto* host = m_selected->anyWindow();
               auto* main = m_selected->m_window;
               const auto live = [](AppWindow* window) {
                 return window != nullptr && window->isOpen() && window->surface()->hasPresented();
@@ -371,7 +383,14 @@ void PlayerApp::startup() {
   commands().add({.id = "view.lyrics", .label = i18n::tr("player.lyrics.title"), .group = "View",
                   .shortcut = KeyChord{.sym = XKB_KEY_l, .modifiers = 0},
                   .enabled = [this] { return focused().ready() && !focused().mpv().state().idle && !focused().mpv().state().hasVideo; },
-                  .run = [this] { focused().toggleLyrics(); },
+                  .run = [this] {
+                    PlayerWindow& view = focused();
+                    if (view.m_mini != nullptr && activeWindow() == view.m_mini) {
+                      view.toggleMiniLyrics();
+                    } else {
+                      view.toggleLyrics();
+                    }
+                  },
                   .alternate = KeyChord{.sym = XKB_KEY_l, .modifiers = KeyMod::Ctrl}});
   commands().add({.id = "player.shuffle", .label = i18n::tr("player.commands.player-shuffle"), .group = "Playback",
                   .shortcut = KeyChord{.sym = XKB_KEY_s, .modifiers = 0},
@@ -472,7 +491,7 @@ PlayerApp::Hosts PlayerApp::committedHosts() const {
   Hosts hosts;
   for (const auto& view : m_sessions) {
     if (!view->m_pendingOpen) {
-      for (auto* host : {view->m_window, view->m_pip}) {
+      for (auto* host : {view->m_window, view->m_pip, view->m_mini}) {
         if (host == nullptr) {
           continue;
         }
@@ -521,10 +540,10 @@ document_open_bus::Callbacks PlayerApp::documentOpenCallbacks() {
   return {
       .registration = [this] {
         auto hosts = committedHosts();
-        if (quitting() || m_selected == nullptr || hosts.empty() || m_selected->videoHost() == nullptr) {
+        if (quitting() || m_selected == nullptr || hosts.empty() || m_selected->anyWindow() == nullptr) {
           return std::string{};
         }
-        auto* native = WaylandSurface::fromWl(m_selected->videoHost()->wlSurface());
+        auto* native = WaylandSurface::fromWl(m_selected->anyWindow()->wlSurface());
         auto* dsk = native != nullptr ? native->dsk() : nullptr;
         auto* display = loop().wayland().display();
         auto registration = std::make_shared<std::string>();
@@ -539,7 +558,7 @@ document_open_bus::Callbacks PlayerApp::documentOpenCallbacks() {
                          const std::vector<std::string>& uris, const std::string& token, std::function<void(bool)> terminal
                        ) {
         auto hosts = committedHosts();
-        if (quitting() || uris.empty() || token.empty() || m_selected == nullptr || hosts.empty() || m_selected->videoHost() == nullptr) {
+        if (quitting() || uris.empty() || token.empty() || m_selected == nullptr || hosts.empty() || m_selected->anyWindow() == nullptr) {
           terminal(false);
           return;
         }
@@ -675,7 +694,7 @@ void PlayerApp::confirmLocal(std::size_t slot, const std::vector<std::string>& p
     auto* view = owner(host);
     // Only a pristine, selected main can be reused without a second handoff.
     // Never guess another slot or displace a live queue.
-    if (view != nullptr && view == m_selected && view->m_window == host && view->m_pip == nullptr
+    if (view != nullptr && view == m_selected && view->m_window == host && view->m_pip == nullptr && view->m_mini == nullptr
         && !view->mpv().ready() && view->play(paths) && host->isOpen()) {
       host->activate(token);
     }
@@ -686,11 +705,11 @@ void PlayerApp::prepare(std::span<const std::string> paths, const std::string& t
   // For this prerequisite, only one committed session can be the predecessor.
   // An active MPRIS selection alone cannot choose among independent sessions.
   const auto hasOtherSession = std::ranges::any_of(m_sessions, [this](const auto& session) {
-    if (session.get() == m_selected || session->m_pendingOpen || session->videoHost() == nullptr) return false;
+    if (session.get() == m_selected || session->m_pendingOpen || session->anyWindow() == nullptr) return false;
     // Use the live pause property rather than an asynchronous property cache.
     return !m_request->observeMap || !session->mpv().parkedForHandoff();
   });
-  if (paths.empty() || hasOtherSession || !m_selected->videoHost() || !m_selected->videoHost()->isOpen()) {
+  if (paths.empty() || hasOtherSession || !m_selected->anyWindow() || !m_selected->anyWindow()->isOpen()) {
     cancelOpen();
     return;
   }
@@ -741,14 +760,14 @@ void PlayerApp::onPrepared(PlayerWindow& target) {
 
 bool PlayerApp::otherSessionsParked() const {
   return std::ranges::all_of(m_sessions, [this](const auto& session) {
-    return session.get() == m_selected || session->m_pendingOpen || session->videoHost() == nullptr
+    return session.get() == m_selected || session->m_pendingOpen || session->anyWindow() == nullptr
         || session->mpv().parkedForHandoff();
   });
 }
 
 bool PlayerApp::currentPrepared(const OpenRequest& request, const PlayerWindow& target) const {
   return m_request.get() == &request && m_preparing == &target && !quitting()
-      && m_selected != nullptr && request.predecessor == m_selected && m_selected->videoHost() && m_selected->videoHost()->isOpen()
+      && m_selected != nullptr && request.predecessor == m_selected && m_selected->anyWindow() && m_selected->anyWindow()->isOpen()
       && m_selected->mpv().state().media.current(request.predecessorMedia)
       && request.hosts == committedHosts() && target.mpv().handoff() == MpvPlayer::Handoff::Ready
       && (request.stage != OpenRequest::Stage::AwaitingMap || otherSessionsParked());
@@ -1000,6 +1019,10 @@ void PlayerWindow::syncToast() {
 }
 
 void PlayerWindow::windowClosed(AppWindow& window) {
+  if (&window == m_mini) {
+    miniClosed();
+    return;
+  }
   if (&window != m_window && &window != m_pip) {
     return;
   }
@@ -1040,6 +1063,10 @@ void PlayerWindow::windowClosed(AppWindow& window) {
 // The inhibitor and the video subsurface are Wayland objects that die with the connection: drop them while it lives.
 // A reconnect creates them again on the next frame.
 void PlayerWindow::windowSurfaceLost(AppWindow& window) {
+  if (&window == m_mini) {
+    m_miniView = nullptr;
+    return;
+  }
   forgetControls(window);
   if (&window == videoHost()) {
     releaseInhibitor();
@@ -1051,6 +1078,8 @@ void PlayerWindow::windowSurfaceLost(AppWindow& window) {
 }
 
 AppWindow* PlayerWindow::videoHost() const { return m_pip != nullptr ? m_pip : m_window; }
+
+AppWindow* PlayerWindow::anyWindow() const { return videoHost() != nullptr ? videoHost() : m_mini; }
 
 void PlayerWindow::releaseInhibitor() {
 #if defined(__APPLE__)
@@ -1081,6 +1110,14 @@ void PlayerWindow::togglePip() {
     }
 #endif
     m_app.closeWindow(*m_pip);
+    return;
+  }
+  if (m_mini != nullptr) {
+    leaveMini();
+    return;
+  }
+  if (!mpv().state().idle && !mpv().state().hasVideo) {
+    openMini();
     return;
   }
   if (m_session.video() == nullptr || mpv().state().idle) {
@@ -1133,8 +1170,7 @@ void PlayerWindow::togglePip() {
   updateInhibit();
 }
 
-// A video is its window: dragging it moves the window, a click plays or pauses, a double click runs `twice`.
-void PlayerWindow::letMove(InputArea& area, AppWindow& window, float scale, std::function<void()> twice) {
+void PlayerWindow::letMove(InputArea& area, AppWindow& window, float scale, Moves moves) {
   struct Press {
     std::uint32_t serial = 0;
     float x = 0.0F;
@@ -1148,27 +1184,21 @@ void PlayerWindow::letMove(InputArea& area, AppWindow& window, float scale, std:
     }
   });
   area.setOnCancel([press] { *press = {}; });
-  area.setOnMotion([this, press, scale, input = &area, host = &window](const InputArea::PointerData& data) {
+  area.setOnMotion([press, scale, input = &area, host = &window, motion = std::move(moves.motion)](const InputArea::PointerData& data) {
     if (input->pressed() && !press->moved && press->serial != 0
         && std::hypot(data.localX - press->x, data.localY - press->y) > Tokens::spaceP4 * scale) {
       press->moved = true;
       host->beginMove(press->serial);
       return;
     }
-    showControls();
+    motion();
   });
-  area.setOnClick([this, press, twice = std::move(twice), last = std::uint32_t{0}](const InputArea::PointerData& data) mutable {
+  area.setOnClick([press, click = std::move(moves.click), twice = std::move(moves.twice),
+                   last = std::uint32_t{0}](const InputArea::PointerData& data) mutable {
     if (data.button != BTN_LEFT || press->moved) {
       return;
     }
-    const auto play = [this] {
-      if (m_cut != nullptr) {
-        toggleCutPlay();
-      } else {
-        mpv().togglePause();
-      }
-    };
-    play(); // the second click of two undoes the first
+    click();
     if (last != 0 && data.time - last < kDoubleClickMs) {
       last = 0;
       twice();
@@ -1178,12 +1208,25 @@ void PlayerWindow::letMove(InputArea& area, AppWindow& window, float scale, std:
   });
 }
 
+// A video is its window: a click plays or pauses, and the second click of two undoes the first.
+PlayerWindow::Moves PlayerWindow::videoMoves(std::function<void()> twice) {
+  return {.click = [this] {
+            if (m_cut != nullptr) {
+              toggleCutPlay();
+            } else {
+              mpv().togglePause();
+            }
+          },
+          .twice = std::move(twice),
+          .motion = [this] { showControls(); }};
+}
+
 std::unique_ptr<Node> PlayerWindow::buildPipContent(float width, float height) {
   const auto& st = mpv().state();
   const float s = std::min({m_pip->uiScale(), width / (Tokens::sizeControlL * 3.0F + Tokens::spaceP8 * 4.0F),
                             height / (Tokens::sizeControlL + Tokens::sizeControlM + Tokens::spaceP8 * 3.0F + Tokens::spaceP12)});
   auto area = ui::inputArea({.width = width, .height = height});
-  letMove(*area, *m_pip, s, [this] { requestPip(); });
+  letMove(*area, *m_pip, s, videoMoves([this] { requestPip(); }));
   area->setOnEnter([this](const auto&) { showControls(); });
 
   auto controls = ui::node({.out = &m_pipControls, .width = width, .height = height,
@@ -1451,6 +1494,7 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
   }
   syncPlayingRow();
   syncQueue();
+  syncMini(seeked);
   syncLyrics();
   joinFolder();
   syncUpNext();
@@ -2955,21 +2999,25 @@ void PlayerWindow::swapPage() {
   });
 }
 
+bool PlayerWindow::heldSwitch(const KeyboardEvent& event) const {
+  if (!event.pressed || !event.repeat) {
+    return false;
+  }
+  constexpr std::array kGoesOn{std::string_view("player.back"), std::string_view("player.forward"), std::string_view("player.volume-up"),
+                               std::string_view("player.volume-down")};
+  const AppCommand* command = m_app.commands().holder({.sym = event.sym, .modifiers = event.modifiers});
+  return command != nullptr && !std::ranges::contains(kGoesOn, std::string_view(command->id));
+}
+
 bool PlayerWindow::libraryKey(const KeyboardEvent& event) {
   if (m_cut != nullptr) {
     return cutKey(event);
   }
   const InputArea* focus = m_window->input().focusedArea();
   bool taken = false;
-  // A held key goes on for these; the others switch something, and would switch it back and forth.
-  constexpr std::array kGoesOn{std::string_view("player.back"), std::string_view("player.forward"), std::string_view("player.volume-up"),
-                               std::string_view("player.volume-down")};
   const bool typing = focus != nullptr && focus->textInputClient() != nullptr && (event.modifiers & KeyMod::Ctrl) == 0;
-  if (event.pressed && event.repeat && !typing) {
-    const AppCommand* command = m_app.commands().holder({.sym = event.sym, .modifiers = event.modifiers});
-    if (command != nullptr && !std::ranges::contains(kGoesOn, std::string_view(command->id))) {
-      return true;
-    }
+  if (!typing && heldSwitch(event)) {
+    return true;
   }
   if (LyricsView* lyrics = m_nowPage != nullptr ? m_nowPage->lyrics() : nullptr; lyrics != nullptr && focus == lyrics->focusArea()) {
     taken = lyrics->onKey(event);
@@ -3646,7 +3694,7 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
   auto area = ui::inputArea({});
   area->setSize(width, paneHeight);
   if (videoShown()) {
-    letMove(*area, *m_window, s, [this] { m_window->toggleFullscreen(); });
+    letMove(*area, *m_window, s, videoMoves([this] { m_window->toggleFullscreen(); }));
     area->setOnEnter([this](const InputArea::PointerData&) { showControls(); });
   } else {
     area->setOnPress([this, last = std::uint32_t{0}](const InputArea::PointerData& data) mutable {

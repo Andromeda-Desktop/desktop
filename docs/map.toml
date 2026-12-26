@@ -1792,12 +1792,12 @@ build = "shell"
 
 [[feature]]
 name = "apps: Player"
-keywords = ["player", "video", "music", "media player", "player library", "up next", "video queue", "search music", "playlist", "playing bar", "queue", "play next", "play last", "shuffle", "repeat", "lyrics", "lrc", "karaoke", "keep watching", "watch history", "videos page", "home page", "cut a video", "trim", "split a video", "join clips"]
+keywords = ["player", "video", "music", "media player", "player library", "up next", "video queue", "search music", "playlist", "playing bar", "queue", "play next", "play last", "shuffle", "repeat", "lyrics", "lrc", "karaoke", "keep watching", "watch history", "videos page", "home page", "cut a video", "trim", "split a video", "join clips", "mini player", "small window", "subtitle timing", "subtitle delay"]
 module = "shell"
 entry = ["apps/player/src", "apps/player/meson.build"]
 test = "tests/e2e/player_library.sh"
 build = "shell"
-notes = "Entry is a directory. Own meson tree (apps/player/meson.build). Without a sound server: tests/e2e/player_no_sound_server.sh. Up next and the playing bar: tests/e2e/player_queue.sh. Lyrics: tests/e2e/player_lyrics.sh. The window of a video (its shape, Back and the buttons on it): tests/e2e/player_video_window.sh. Home, Videos and Keep watching: src/player_home.cpp, tests/e2e/player_home.sh. Songs and videos from the whole computer: src/found_media.cpp, tests/e2e/player_finds.sh. Cutting and joining videos: src/video_cut.cpp writes, src/player_cut.cpp and src/cut_panel.cpp show, tests/e2e/player_cut.sh, tests/video_cut.sh."
+notes = "Entry is a directory. Own meson tree (apps/player/meson.build). Without a sound server: tests/e2e/player_no_sound_server.sh. Up next and the playing bar: tests/e2e/player_queue.sh. Lyrics: tests/e2e/player_lyrics.sh. The window of a video (its shape, Back and the buttons on it): tests/e2e/player_video_window.sh. Home, Videos and Keep watching: src/player_home.cpp, tests/e2e/player_home.sh. Songs and videos from the whole computer: src/found_media.cpp, tests/e2e/player_finds.sh. Cutting and joining videos: src/video_cut.cpp writes, src/player_cut.cpp and src/cut_panel.cpp show, tests/e2e/player_cut.sh, tests/video_cut.sh. The small window for music: src/player_mini.cpp and src/mini_player.cpp, tests/e2e/player_small_window.sh. When the subtitles show: src/subtitle_timing.cpp, tests/e2e/player_subtitles.sh."
 
 [[feature]]
 name = "apps: Viewer"

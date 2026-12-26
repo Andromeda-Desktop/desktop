@@ -90,7 +90,8 @@ PlayingBar::State PlayerWindow::barState() const {
           .lyricsOpen = lyricsShown(),
           .upNextOpen = m_app.state().get<bool>(kQueueOpen, false),
           .muted = st.muted,
-          .volume = st.volume};
+          .volume = st.volume,
+          .smallOpen = m_mini != nullptr && !m_miniLeaving};
 }
 
 std::unique_ptr<PlayingBar> PlayerWindow::buildPlayingBar(float scale) {
@@ -103,6 +104,7 @@ std::unique_ptr<PlayingBar> PlayerWindow::buildPlayingBar(float scale) {
       .lyrics = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { toggleLyrics(); }); },
       .upNext = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { toggleQueue(); }); },
       .mute = [this] { mpv().toggleMute(); },
+      .smallWindow = [this] { requestPip(); },
       .volume = [this](double volume) {
         if (mpv().state().muted) {
           mpv().toggleMute();

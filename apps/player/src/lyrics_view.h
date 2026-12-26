@@ -47,9 +47,12 @@ public:
     std::function<void(bool always)> lookUp;
     std::function<void(double shift)> shift;
     std::function<void(float sceneX, float sceneY)> menu;
+    std::function<void()> over = {}; // the pointer came to a line
   };
 
-  LyricsView(Host host, float scale);
+  // Small: a few plain lines, without the row under them (the small window).
+  enum class Size : std::uint8_t { Page, Small };
+  LyricsView(Host host, float scale, Size size = Size::Page);
 
   void show(Content content);
   // Where the song is; true when another line is sung now.
@@ -77,6 +80,7 @@ private:
 
   Host m_host;
   float m_scale;
+  bool m_small;
   Content m_content;
   double m_seconds = 0.0;
   bool m_playing = false;

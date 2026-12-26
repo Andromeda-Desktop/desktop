@@ -27,6 +27,8 @@
 #include "video_library.h"
 #include "watch_history.h"
 
+#include <array>
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -36,6 +38,7 @@
 #include <random>
 #include <span>
 #include <string>
+#include <utility>
 
 namespace desk { class FileChooser; }
 class Box;
@@ -50,6 +53,7 @@ class NowPlayingPage;
 class Toplevel;
 class LibrarySidebar;
 class MediaSessionMacos;
+class MiniPlayer;
 class MprisServer;
 class MusicLibrary;
 class ProgressBar;
@@ -277,6 +281,23 @@ private:
   void toggleLyrics();
   void syncLyrics(); // after a change of the player
   void showLyrics();
+  void updateLyrics(); // showLyrics() outside a frame
+  [[nodiscard]] LyricsView::Host lyricsHost();
+  // The page's words and the small window's, each with its window; nullptr where none show.
+  [[nodiscard]] std::array<std::pair<LyricsView*, AppWindow*>, 2> lyricsViews() const;
+  // The small window for music (player_mini.cpp).
+  void openMini();
+  void closeMini(); // and the music goes on in the main window
+  void leaveMini(const std::string& activationToken = {}); // back to the main window
+  void showMiniState();
+  void miniClosed();
+  void syncMini(bool seeked); // after a change of the player
+  void toggleMiniLyrics();
+  void showMiniTools(std::chrono::milliseconds hold);
+  void fadeMiniTools(bool in);
+  [[nodiscard]] std::unique_ptr<Node> buildMini(float width, float height);
+  // Any window of this session that is open, the one with the video first.
+  [[nodiscard]] AppWindow* anyWindow() const;
   void setLyrics(LyricsView::Phase phase, Lyrics lyrics = {}, std::string source = {});
   void loadLyrics();
   void lookUpLyrics();
@@ -312,6 +333,8 @@ private:
   void readLoose(const std::string& path);
   // Up, Down, Enter and typed letters belong to the library while no other control has the focus.
   bool libraryKey(const KeyboardEvent& event);
+  // A held key that would switch something back and forth.
+  [[nodiscard]] bool heldSwitch(const KeyboardEvent& event) const;
   [[nodiscard]] AppWindow* videoHost() const;
   void releaseInhibitor();
   [[nodiscard]] std::unique_ptr<Node> buildPipContent(float width, float height);
@@ -373,7 +396,14 @@ private:
   [[nodiscard]] std::unique_ptr<Node> buildCapsule(float scale, float width, float height);
   [[nodiscard]] std::unique_ptr<Slider> buildSeek(float scale, bool compact);
   void clearTransport();
-  void letMove(InputArea& area, AppWindow& window, float scale, std::function<void()> twice);
+  // A drag on the area moves its window. `click` runs for each click, `twice` after the second of a double click.
+  struct Moves {
+    std::function<void()> click;
+    std::function<void()> twice;
+    std::function<void()> motion;
+  };
+  static void letMove(InputArea& area, AppWindow& window, float scale, Moves moves);
+  [[nodiscard]] Moves videoMoves(std::function<void()> twice);
   void syncVideoWindow();
   [[nodiscard]] bool videoShown() const; // in the main window
   struct VideoTop {
@@ -516,6 +546,14 @@ private:
   void refitPane(AppWindow& host);
   bool m_paneReservesBar = true;
   AppWindow* m_pip = nullptr; // the picture-in-picture window while the video is in it
+  AppWindow* m_mini = nullptr;
+  MiniPlayer* m_miniView = nullptr;
+  bool m_miniLeaving = false; // it closes for the main window, not by hand
+  bool m_miniTools = false;
+  float m_miniToolsMix = 0.0F;
+  AnimationManager::Id m_miniToolsAnim = 0;
+  Timer m_hideMiniTools;
+  Timer m_miniIdle;
 #if !defined(__APPLE__)
   zwp_idle_inhibitor_v1* m_inhibitor = nullptr;
 #endif
