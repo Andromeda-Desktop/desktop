@@ -181,6 +181,7 @@ private:
   RectProgram m_rectProgram;
   // Vertices of RectProgram::appendBatched and QuadProgram::append.
   DrawBatches m_batches;
+  std::vector<float> m_multiTextureVertices; // bounded experimental flush scratch
   std::vector<float> m_cutPositions; // scratch of queueQuads()
   std::vector<float> m_cutTexcoords;
   BatchStats m_batchStats;
