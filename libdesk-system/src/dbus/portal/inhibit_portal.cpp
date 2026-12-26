@@ -5,6 +5,7 @@
 #include "dbus/caller.h"
 #include "dbus/session_bus.h"
 #include "dbus/logind/logind_service.h"
+#include "protocols/bus_names.h"
 
 #include <algorithm>
 #include <utility>
@@ -25,6 +26,15 @@ namespace {
 } // namespace
 
 InhibitPortal::InhibitPortal(SessionBus& bus, LogindService* logind) : m_bus(bus), m_logind(logind) {
+  m_frontendWatch = NameOwnerWatch::changes(
+      m_bus.connection(), busname::kPortalFrontend,
+      [this](const std::string& /*name*/, const std::string& oldOwner, const std::string& /*newOwner*/) {
+        // Only the frontend that made a request can close it.
+        if (!oldOwner.empty()) {
+          closeAll();
+        }
+      }
+  );
   m_object = sdbus::createObject(m_bus.connection(), kObjectPath);
   m_object
       ->addVTable(
@@ -217,4 +227,18 @@ void InhibitPortal::close(const std::string& handle) {
       m_answeredCallback();
     }
   });
+}
+
+void InhibitPortal::closeAll() {
+  if (m_handles.empty()) {
+    return;
+  }
+  const bool awaited = awaitingAnswers();
+  m_handles.clear();
+  if (m_changeCallback) {
+    m_changeCallback();
+  }
+  if (awaited && m_answeredCallback) {
+    m_answeredCallback();
+  }
 }

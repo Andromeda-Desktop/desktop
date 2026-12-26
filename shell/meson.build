@@ -2218,6 +2218,7 @@ if build_tests
     foreach name : [
       'bluetooth_adapter',
       'bluetooth_agent',
+      'inhibit_portal',
     ]
       _system_test_exe = executable(name + '_integration_test',
         sources: files('tests/' + name + '_integration_test.cpp'),
