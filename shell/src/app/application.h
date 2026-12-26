@@ -426,6 +426,7 @@ private:
   NotificationManager m_notificationManager;
   std::optional<std::uint32_t> m_configNotice; // the notice for the compositor's configuration problems
   std::string m_configNoticeText; // the problem list that notice shows
+  std::optional<std::uint32_t> m_plainStartNotice; // while the compositor runs plain after crashes
   CalendarService m_calendarService;
   CalendarReminderMonitor m_calendarReminderMonitor{m_configService, m_notificationManager};
   CountdownService m_countdownService{m_configService, m_notificationManager};
@@ -752,6 +753,7 @@ private:
   RuleDnd m_ruleDnd = RuleDnd::Off;
   void endAutomaticFocus();
   Timer m_speakerOfferTimer;
+  Timer m_plainStartTimer;
   Timer m_panelPrewarmTimer;
   Timer m_handoffTimer;
   Timer m_serviceReadyFallbackTimer;

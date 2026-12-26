@@ -1342,6 +1342,15 @@ build = "compositor"
 notes = "Every release carries andromeda-symbols-TAG[-ubuntu|-debian]-x86_64.tar and fails without it. tools/trace-report.py REPORT names functions and lines."
 
 [[feature]]
+name = "plain start of the compositor after repeated crashes"
+keywords = ["plain start", "compositor crash", "crash loop", "start limit", "session ends", "without effects"]
+module = "compositor"
+entry = ["compositor/src/config/plain_start.cpp", "compositor/data/andromeda.service.in", "protocol/crash_times.h", "shell/src/app/application_ipc.cpp"]
+test = "tests/e2e/plain_start.sh"
+build = "compositor"
+notes = "Unit test: plain-start; harness check: session/restart_plain. The config-reload action ends it. Notes in compositor/docs/design/configuration-reload.md."
+
+[[feature]]
 name = "one report file"
 keywords = ["report", "save a report", "report-save", "problems", "debug report", "bug report"]
 module = "shell"

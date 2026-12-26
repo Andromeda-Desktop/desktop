@@ -20,6 +20,7 @@
 #include "config/config_diag.h"
 #include "config/config_watcher.h"
 #include "config/resolve.h"
+#include "config/store.h"
 #include "core/application_scope.h"
 #include "core/fdlimit.h"
 #include "core/log.h"
@@ -2836,6 +2837,25 @@ namespace andromeda {
       spawn(command.c_str());
     }
     return true;
+  }
+
+  void Server::reloadUserConfig() {
+    const bool plain = configStore().plain();
+    configStore().setPlain(false);
+    const ConfigReloadResult result = reloadConfig();
+    // Settings that do not load leave the plain ones in place.
+    configStore().setPlain(plain && !result.success);
+    handleConfigReload(result);
+    if (!plain || !result.success) {
+      return;
+    }
+    kLog.info("the user's settings are back after a plain start");
+    if (m_desktopShell != nullptr) {
+      (void)m_desktopShell->sendAction("plain-start off", KeybindSource::Program);
+    }
+    for (const std::string& command : config().general.autostart) {
+      spawn(command.c_str());
+    }
   }
 
   void Server::showConfigDiagnostics() {

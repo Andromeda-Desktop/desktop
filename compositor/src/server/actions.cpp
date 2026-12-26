@@ -615,8 +615,7 @@ namespace andromeda {
     }
 
     bool actionConfigReload(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
-      const ConfigReloadResult result = reloadConfig();
-      server.handleConfigReload(result);
+      server.reloadUserConfig();
       return true;
     }
 
