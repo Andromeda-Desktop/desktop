@@ -149,6 +149,9 @@ namespace andromeda {
       return;
     }
 
+    // The lock screen's clock is glass in the shape of digits: its programs link while the lock client starts drawing.
+    fx_renderer_warm_glass_part(m_renderer, FX_GLASS_SHAPED);
+    fx_renderer_warm_glass_part(m_renderer, FX_GLASS_FRONTED);
     m_sessionLock = std::make_unique<SessionLock>(*this, lock);
     m_sessionLock->start();
     if (m_inputCapture != nullptr) {
