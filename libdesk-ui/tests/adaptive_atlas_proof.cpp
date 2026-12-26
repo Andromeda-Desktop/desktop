@@ -5,7 +5,17 @@
 #include "render/scene/rect_node.h"
 #include "ui/controls/label.h"
 
+#include <GLES2/gl2.h>
 #include <algorithm>
+#include <array>
+#include <chrono>
+#include <cerrno>
+#include <cstring>
+#include <linux/perf_event.h>
+#include <sys/ioctl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include <time.h>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -19,6 +29,35 @@ std::uint64_t textAtlasProofGrowths() noexcept;
 
 namespace {
   void check(bool ok,const char* what){if(!ok)throw std::runtime_error(what);}
+  double cpuMs(){timespec ts{};clock_gettime(CLOCK_THREAD_CPUTIME_ID,&ts);return static_cast<double>(ts.tv_sec)*1000+static_cast<double>(ts.tv_nsec)*1e-6;}
+  double wallMs(){return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();}
+struct OwnPmu {
+  int leader=-1, member=-1;
+  static int open(std::uint64_t config,int group) {
+    perf_event_attr a{};
+    a.type=PERF_TYPE_HARDWARE; a.size=sizeof(a); a.config=config;
+    a.disabled=group<0; a.exclude_kernel=1; a.exclude_hv=1;
+    a.read_format=PERF_FORMAT_GROUP|PERF_FORMAT_TOTAL_TIME_ENABLED|PERF_FORMAT_TOTAL_TIME_RUNNING;
+    // Own current thread only, no host or other-process inspection; permission failure stays a missing counter.
+    return static_cast<int>(syscall(SYS_perf_event_open,&a,0,-1,group,PERF_FLAG_FD_CLOEXEC));
+  }
+  OwnPmu(){
+    leader=open(PERF_COUNT_HW_INSTRUCTIONS,-1);
+    if(leader>=0)member=open(PERF_COUNT_HW_CPU_CYCLES,leader);
+    if(leader<0||member<0){std::fprintf(stderr,"own PMU unavailable: %s\n",std::strerror(errno));closeAll();}
+  }
+  void closeAll(){if(member>=0)close(member);if(leader>=0)close(leader);member=leader=-1;}
+  ~OwnPmu(){closeAll();}
+  void start(){if(leader>=0&&(ioctl(leader,PERF_EVENT_IOC_RESET,PERF_IOC_FLAG_GROUP)!=0||ioctl(leader,PERF_EVENT_IOC_ENABLE,PERF_IOC_FLAG_GROUP)!=0))closeAll();}
+  std::array<double,2> stop(){
+    if(leader<0)return {-1,-1};
+    if(ioctl(leader,PERF_EVENT_IOC_DISABLE,PERF_IOC_FLAG_GROUP)!=0){closeAll();return {-1,-1};}
+    std::array<std::uint64_t,5> v{};
+    if(read(leader,v.data(),sizeof(v))!=static_cast<ssize_t>(sizeof(v))||v[0]!=2||v[1]==0||v[1]!=v[2]||v[3]==0||v[4]==0){closeAll();return {-1,-1};}
+    return {static_cast<double>(v[3]),static_cast<double>(v[4])};
+  }
+};
+
 
   std::string cjk(int first,int count){
     std::string out;
@@ -39,6 +78,7 @@ namespace {
   Result render(int initial,float scale,bool heavy){
     const auto mode=std::to_string(initial);
     check(setenv("ANDROMEDA_TEST_ATLAS_INITIAL",mode.c_str(),1)==0,"proof env");
+    const bool interaction=std::getenv("ANDROMEDA_TEST_ATLAS_INTERACTION")!=nullptr;
     const int w=heavy?1280:640,h=heavy?720:360;
     const int bw=static_cast<int>(w*scale),bh=static_cast<int>(h*scale);
     const auto before=textAtlasProofGrowths();
@@ -66,13 +106,28 @@ namespace {
       text->setFontSize(heavy?23.0F+(i%3)*2:16.0F+i*2);
       text->setColor(Color{0.95F,0.92F,0.89F,1});
       text->setMaxWidth(static_cast<float>(w-40));
-      text->setText(heavy?cjk(i*36,36):std::string(labels[i]));
+      text->setText(heavy?(interaction?"Warm label "+std::to_string(i):cjk(i*36,36)):std::string(labels[i]));
       rows.push_back(static_cast<Label*>(root.addChild(std::move(text))));
     }
     Result result;
+    if(interaction){
+      for(int warm=0;warm<5;++warm){
+        rows[0]->setText("Warm label "+std::to_string(warm));
+        for(auto* row:rows)row->measure(target.renderer());
+        root.layout(target.renderer());
+        check(context.renderScene(target,&root),"warm frame");root.clearDirty();glFinish();
+      }
+    }
+    auto pmu=interaction?std::make_unique<OwnPmu>():nullptr;
     for(int frame=0;frame<4;++frame){
+      if(interaction)glFinish();
+      const auto growth0=textAtlasProofGrowths();
+      if(pmu)pmu->start();
+      const auto w0=wallMs(),c0=cpuMs();
+      if(interaction&&frame==0)rows[0]->setText("Warm label ready");
       if(frame==1){
-        rows[0]->setText(heavy?cjk(900,36):"Calculator 124 + 457");
+        if(interaction&&heavy){for(int i=0;i<static_cast<int>(rows.size());++i)rows[static_cast<std::size_t>(i)]->setText(cjk(i*36,36));}
+        else rows[0]->setText(heavy?cjk(900,36):"Calculator 124 + 457");
       }else if(frame==2){
         rows.back()->setText(heavy?cjk(1300,36):"File 02 – café – résumé");
         rows[1]->setPosition(21.5F,heavy?53.3F:74.3F);
@@ -81,7 +136,13 @@ namespace {
       }
       for(auto* row:rows)row->measure(target.renderer());
       root.layout(target.renderer());
+      const auto layout=cpuMs()-c0;
       check(context.renderScene(target,&root),"render frame");
+      const auto submit=cpuMs()-c0;
+      if(interaction){
+        glFinish();const auto finish=wallMs()-w0;const auto work=pmu->stop();
+        std::printf("ATLASPERF initial=%d scale=%.1f frame=%d growth=%llu layout_ms=%.4f cpu_ms=%.4f finish_ms=%.4f instructions=%.0f cycles=%.0f\n",initial,scale,frame,static_cast<unsigned long long>(textAtlasProofGrowths()-growth0),layout,submit,finish,work[0],work[1]);
+      }
       auto& pixels=result.frames.emplace_back(static_cast<std::size_t>(bw)*bh*4);
       check(context.readPixels(target,pixels),"read frame");
       root.clearDirty();
@@ -101,6 +162,21 @@ int main(){
   try{
     bool exact=true;
     unsigned comparisons=0;
+    if(std::getenv("ANDROMEDA_TEST_ATLAS_INTERACTION")!=nullptr){
+      for(float scale:{1.0F,1.5F}){
+        // Rotate baseline/candidate order across two ABBA rounds within one process.
+        std::vector<std::vector<std::uint8_t>> reference;
+        for(int initial:{0,512,512,0,512,0,0,512}){
+          auto sample=render(initial,scale,true);
+          if(reference.empty())reference=sample.frames;
+          else {check(reference.size()==sample.frames.size(),"frame count");for(std::size_t i=0;i<reference.size();++i){++comparisons;exact=exact&&reference[i]==sample.frames[i];}}
+          if(initial==512)check(sample.growths>0,"interaction did not grow candidate");
+          else check(sample.growths==0,"fixed page grew");
+        }
+      }
+      std::printf("ATLASPERF complete comparisons=%u exact=%d\n",comparisons,static_cast<int>(exact));
+      return exact?0:1;
+    }
     for(float scale:{1.0F,1.5F})for(bool heavy:{false,true}){
       const auto old=render(0,scale,heavy);
       check(old.growths==0,"old fixed atlas unexpectedly grew");
