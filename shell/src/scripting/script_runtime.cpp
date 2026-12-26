@@ -166,7 +166,7 @@ namespace scripting {
           }
           break;
         case ScriptSideEffectKind::SetWallpaperEnabled:
-          api.invokeWallpaperEnabled(effect.title, effect.flag);
+          api.invokeWallpaperEnabled(effect.hostId, effect.title, effect.flag);
           break;
         case ScriptSideEffectKind::SetWallpaper:
           api.invokeSetWallpaper(effect.title, effect.body);

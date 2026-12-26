@@ -1844,6 +1844,7 @@ if build_tests
     'virtual_list_view',
     'wallpaper_scan_symlink',
     'wallpaper_day',
+    'wallpaper_external_outputs',
     'wallpaper_shuffle_state',
     'wayland_output_scale',
     'wayland_toplevels_identity',

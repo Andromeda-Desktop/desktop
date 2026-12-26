@@ -1106,8 +1106,8 @@ void Application::initStyleThemeAndWayland() {
   m_syncScriptApiOutputs();
 
   // Let a plugin (e.g. mpvpaper) take over an output's wallpaper surface.
-  m_scriptApi.setWallpaperEnabledHook([this](const std::string& connector, bool enabled) {
-    m_wallpaper.setOutputExternallyManaged(connector, !enabled);
+  m_scriptApi.setWallpaperEnabledHook([this](std::uint64_t ownerId, const std::string& connector, bool enabled) {
+    m_wallpaper.setOutputExternallyManaged(ownerId, connector, !enabled);
   });
 
   // Let a plugin apply a wallpaper image (e.g. wallhaven)
@@ -1130,8 +1130,9 @@ void Application::initStyleThemeAndWayland() {
         ownerId, outputName, OutputWallpaperMask{.ownerId = ownerId, .path = path, .wallpaperPath = wallpaperPath}
     );
   });
-  m_scriptApi.setClearWallpaperMasksHook([this](std::uint64_t ownerId) {
+  m_scriptApi.setReleaseWallpaperHook([this](std::uint64_t ownerId) {
     m_desktopWidgetsController.clearWallpaperMasks(ownerId);
+    m_wallpaper.releaseExternallyManagedOutputs(ownerId);
   });
 
   // Let a plugin toggle one of its own panels.

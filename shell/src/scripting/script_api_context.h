@@ -53,7 +53,8 @@ namespace scripting {
     using UnloadPluginSoundsHook = std::function<void(std::uint64_t)>;
     using SetWallpaperMaskHook =
         std::function<void(std::uint64_t, const std::string&, const std::string&, const std::string&)>;
-    using ClearWallpaperMasksHook = std::function<void(std::uint64_t)>;
+    using WallpaperEnabledHook = std::function<void(std::uint64_t, const std::string&, bool)>;
+    using ReleaseWallpaperHook = std::function<void(std::uint64_t)>;
     using IdleWatchDelivery = std::function<void(bool idle)>;
     using IdleWatchHook = std::function<void(
         std::uint64_t hostId, int watchId, std::uint32_t timeoutMs, bool ignoreInhibitors, IdleWatchDelivery delivery
@@ -162,13 +163,11 @@ namespace scripting {
 
     // Toggles the host wallpaper surface on an output. Wired to Wallpaper in Application;
     // invoked only on the main thread (from dispatchSideEffects).
-    void setWallpaperEnabledHook(std::function<void(const std::string&, bool)> hook) {
-      m_wallpaperEnabledHook = std::move(hook);
-    }
+    void setWallpaperEnabledHook(WallpaperEnabledHook hook) { m_wallpaperEnabledHook = std::move(hook); }
 
-    void invokeWallpaperEnabled(const std::string& connector, bool enabled) const {
+    void invokeWallpaperEnabled(std::uint64_t ownerId, const std::string& connector, bool enabled) const {
       if (m_wallpaperEnabledHook) {
-        m_wallpaperEnabledHook(connector, enabled);
+        m_wallpaperEnabledHook(ownerId, connector, enabled);
       }
     }
 
@@ -194,9 +193,10 @@ namespace scripting {
       }
     }
 
-    void setClearWallpaperMasksHook(ClearWallpaperMasksHook hook) { m_clearWallpaperMasksHook = std::move(hook); }
+    // Ends the wallpaper masks of a host that is gone, and gives back the outputs it had disabled.
+    void setReleaseWallpaperHook(ReleaseWallpaperHook hook) { m_releaseWallpaperHook = std::move(hook); }
 
-    [[nodiscard]] ClearWallpaperMasksHook clearWallpaperMasksHook() const { return m_clearWallpaperMasksHook; }
+    [[nodiscard]] ReleaseWallpaperHook releaseWallpaperHook() const { return m_releaseWallpaperHook; }
 
     // The live system monitor, or nullptr when it is unavailable. Unlike the hooks around it this
     // is read straight from a script worker thread: SystemMonitorService::latest() is mutex-guarded
@@ -311,10 +311,10 @@ namespace scripting {
     std::unordered_map<std::string, std::string> m_wallpaperPaths;
     std::optional<std::string> m_clipboardText;
     std::shared_ptr<const std::vector<ScriptCalendarEvent>> m_calendarEvents;
-    std::function<void(const std::string&, bool)> m_wallpaperEnabledHook;
+    WallpaperEnabledHook m_wallpaperEnabledHook;
     std::function<void(const std::string&, const std::string&)> m_wallpaperHook;
     SetWallpaperMaskHook m_wallpaperMaskHook;
-    ClearWallpaperMasksHook m_clearWallpaperMasksHook;
+    ReleaseWallpaperHook m_releaseWallpaperHook;
     std::function<void(const std::string&)> m_togglePanelHook;
     std::function<void(const std::string&)> m_openPluginSettingsHook;
     LoadSoundHook m_loadSoundHook;

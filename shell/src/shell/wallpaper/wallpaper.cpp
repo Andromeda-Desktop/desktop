@@ -989,13 +989,19 @@ void Wallpaper::syncInstances() {
   }
 }
 
-void Wallpaper::setOutputExternallyManaged(const std::string& connector, bool managed) {
+void Wallpaper::setOutputExternallyManaged(std::uint64_t ownerId, const std::string& connector, bool managed) {
   if (connector.empty()) {
     return;
   }
-  const bool changed =
-      managed ? m_externallyManagedOutputs.insert(connector).second : (m_externallyManagedOutputs.erase(connector) > 0);
+  const bool changed = managed ? m_externallyManagedOutputs.claim(ownerId, connector)
+                               : m_externallyManagedOutputs.giveBack(connector);
   if (changed && m_wallpaperEnabled && m_wayland != nullptr) {
+    syncInstances();
+  }
+}
+
+void Wallpaper::releaseExternallyManagedOutputs(std::uint64_t ownerId) {
+  if (m_externallyManagedOutputs.release(ownerId) && m_wallpaperEnabled && m_wayland != nullptr) {
     syncInstances();
   }
 }
