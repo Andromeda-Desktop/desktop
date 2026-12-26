@@ -8,6 +8,14 @@
 
 namespace {
   bool inventory() { static const bool enabled=std::getenv("ANDROMEDA_RENDER_INVENTORY")!=nullptr; return enabled; }
+  int initialSize(int maximum) {
+    const char* raw=std::getenv("ANDROMEDA_TEST_ATLAS_INITIAL");
+    if(!raw)return maximum;
+    const int size=std::atoi(raw);
+    return size==256||size==512||size==1024?std::min(size,maximum):maximum;
+  }
+  thread_local std::uint64_t proofGrowths=0;
+
   constexpr int kPad = 1; // empty texels around each glyph, so linear filtering never reads a neighbour
 } // namespace
 
@@ -17,6 +25,10 @@ std::size_t TextGlyphAtlas::KeyHash::operator()(const Key& k) const noexcept {
        + (h >> 2U);
   return h;
 }
+
+std::uint64_t textAtlasProofGrowths() noexcept { return proofGrowths; }
+
+TextGlyphAtlas::TextGlyphAtlas(TextureDataFormat format,int size):m_format(format),m_size(initialSize(size)),m_maxSize(size) {}
 
 TextGlyphAtlas::~TextGlyphAtlas() { forgetGlyphs(); }
 
@@ -101,6 +113,11 @@ TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::
     int x = 0;
     int y = 0;
     if (!place(width + kPad, height + kPad, x, y)) {
+      // Proof arm grows directly to the original page maximum; existing generation invalidation rebuilds quads.
+      if(m_size<m_maxSize){
+        std::fprintf(stderr,"ATLASPROOF grow old=%d new=%d format=%d\n",m_size,m_maxSize,static_cast<int>(m_format));
+        m_size=m_maxSize;++proofGrowths;
+      }
       // Full: start over. Entries that hold quads of the old page see the new generation and rebuild.
       clear(&textures);
       return glyph(textures, font, glyphIndex, phase);
