@@ -15,6 +15,7 @@
 #include "shell/lockscreen/lockscreen_transition.h"
 #include "shell/lockscreen/password_requirement.h"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -191,7 +192,8 @@ private:
   };
 
   void syncInstances();
-  [[nodiscard]] bool captureDesktopSnapshots();
+  // The outputs not captured within the timeout get no entry transition.
+  [[nodiscard]] bool captureDesktopSnapshots(std::chrono::milliseconds timeout);
   void invalidateDesktopCaptures();
   [[nodiscard]] bool shouldCaptureDesktop() const;
   [[nodiscard]] bool allSurfacesReady() const;
@@ -323,6 +325,8 @@ private:
   LockLifecycle m_lifecycle;
   bool m_desktopCapturesPrimed = false;
   RequestEpoch m_desktopCaptureEpoch;
+  // The lock that runs: superseded by the next one, cancelled when it ends.
+  LatestRequest m_lockRequest;
   bool m_transitionSuppressed = false;
   bool m_unlockFinishQueued = false;
   std::optional<LockscreenTransition> m_activeTransition;

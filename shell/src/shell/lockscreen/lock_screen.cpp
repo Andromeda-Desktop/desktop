@@ -55,6 +55,10 @@ namespace {
 
   constexpr Logger kLog("lockscreen");
 
+  // For the desktop capture of a requested lock: with the first frame it must fit in the 350 ms that the compositor
+  // waits for the lock surfaces (kSurfaceDeadlineMs in its session_lock.cpp).
+  constexpr std::chrono::milliseconds kPendingCaptureTimeout{150};
+
   // CLOCK_BOOTTIME counts suspend time but is monotonic, so realtime adjustments
   // can never push an expired grace deadline back into the future.
   std::int64_t bootTimeMillis() {
@@ -351,30 +355,13 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
     kLog.debug("lock requested, grace starts at {}", *graceFrom);
   }
 
-  if (m_desktopCapturesPrimed) {
-    m_desktopCapturesPrimed = false;
-  } else {
+  const bool primed = std::exchange(m_desktopCapturesPrimed, false);
+  if (!primed) {
     invalidateDesktopCaptures();
-    if (shouldCaptureDesktop()) {
-      (void)captureDesktopSnapshots();
-    }
   }
 
-  if (!hasUsableOutput(*m_wayland)) {
-    (void)m_lifecycle.on(LockLifecycle::Event::Defer, reason);
-    kLog.warn("outputs disappeared while preparing lock screen; lock deferred until an output is connected");
-    dispatchPendingAfterLocked();
-    flushPendingOutputPowerOff();
-    return true;
-  }
-
-  if (!m_transitionSuppressed
-      && m_compositorPlatform != nullptr
-      && m_compositorPlatform->shouldSuppressLockTransition()) {
-    suppressEntryTransition();
-  }
-  chooseTransition();
-
+  // The request goes first: from then on the compositor gives key presses to no window. The desktop stays on screen,
+  // and in captures, until the lock surfaces are ready.
   m_lock = ext_session_lock_manager_v1_lock(m_wayland->sessionLockManager());
   if (m_lock == nullptr) {
     kLog.warn("failed to create session lock object");
@@ -396,6 +383,33 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
   m_status = i18n::tr("lockscreen.waiting");
   m_statusKind = StatusKind::Info;
   m_keyNotice.clear();
+  wl_display_flush(m_wayland->display());
+  kLog.info("session lock requested");
+  const auto lockRequest = m_lockRequest.begin();
+
+  if (!primed && shouldCaptureDesktop()) {
+    // Dispatches events, so the answer to the request can come in here.
+    (void)captureDesktopSnapshots(kPendingCaptureTimeout);
+    if (!m_lockRequest.current(lockRequest)) {
+      kLog.info("session lock ended while capturing the desktop");
+      return isActive();
+    }
+    if (m_lifecycle.tearingDown()) {
+      return true;
+    }
+  }
+  // Locked already: the screen is blank, and the transition would show the desktop again.
+  if (m_lifecycle.locked()
+      || (m_compositorPlatform != nullptr && m_compositorPlatform->shouldSuppressLockTransition())) {
+    suppressEntryTransition();
+  }
+  chooseTransition();
+
+  if (!hasUsableOutput(*m_wayland)) {
+    // onOutputChange() adds the surfaces when an output comes back.
+    kLog.warn("outputs disappeared while preparing lock screen; locking without them");
+    return true;
+  }
   syncInstances();
   if (m_instances.empty()) {
     // The compositor still answers this request; endLock() fires the abort hook then.
@@ -405,7 +419,6 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
     return false;
   }
   wl_display_flush(m_wayland->display());
-  kLog.info("session lock requested");
   return true;
 }
 
@@ -484,6 +497,7 @@ void LockScreen::endLock(LockLifecycle::Event event) {
 
   m_unlockTransitionTimer.stop();
   m_unlockFinishQueued = false;
+  m_lockRequest.cancel();
   releaseLockObject(step.wire);
   // A post-lock action (e.g. suspend) belongs to this attempt; only a queued relock carries it on.
   if (!m_lifecycle.lockAhead()) {
@@ -1580,7 +1594,7 @@ void LockScreen::primeDesktopCaptures() {
     return;
   }
   const auto epoch = m_desktopCaptureEpoch.ticket();
-  if (captureDesktopSnapshots() && m_desktopCaptureEpoch.current(epoch)) {
+  if (captureDesktopSnapshots(screencopy::kBlockingCaptureTimeout) && m_desktopCaptureEpoch.current(epoch)) {
     m_desktopCapturesPrimed = true;
   }
 }
@@ -1599,7 +1613,7 @@ void LockScreen::invalidateDesktopCaptures() {
   m_desktopCaptures.clear();
 }
 
-bool LockScreen::captureDesktopSnapshots() {
+bool LockScreen::captureDesktopSnapshots(std::chrono::milliseconds timeout) {
   if (m_wayland == nullptr) {
     return false;
   }
@@ -1618,10 +1632,10 @@ bool LockScreen::captureDesktopSnapshots() {
     return true;
   }
 
-  const auto firstCaptureDeadline = std::chrono::steady_clock::now() + screencopy::kBlockingCaptureTimeout;
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
   ShellWaylandConnection captureWayland(ShellWaylandConnection::Purpose::Screencopy);
   std::string setupError;
-  if (!captureWayland.connectUntil(firstCaptureDeadline, m_wayland, setupError)) {
+  if (!captureWayland.connectUntil(deadline, m_wayland, setupError)) {
     kLog.warn("lockscreen desktop capture setup failed: {}", setupError);
     return true;
   }
@@ -1632,7 +1646,6 @@ bool LockScreen::captureDesktopSnapshots() {
     return true;
   }
 
-  bool firstCapture = true;
   for (const auto& target : targets) {
     if (!m_desktopCaptureEpoch.current(epoch)) {
       return false;
@@ -1650,9 +1663,6 @@ bool LockScreen::captureDesktopSnapshots() {
 
     ScreencopyImage image;
     std::string error;
-    const auto deadline =
-        firstCapture ? std::optional<std::chrono::steady_clock::time_point>(firstCaptureDeadline) : std::nullopt;
-    firstCapture = false;
     const screencopy::CaptureOutputStatus captureStatus = screencopy::captureOutputBlocking(
         capture, captureWayland, captureIt->output, image, error, false, m_wayland, deadline
     );

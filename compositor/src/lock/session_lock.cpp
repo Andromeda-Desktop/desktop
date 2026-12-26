@@ -18,9 +18,9 @@ namespace andromeda {
 
   namespace {
     constexpr Logger kLog("lock");
-    // The desktop stays visible while the lock client draws its first frame, normally within 70 ms; a slower one starts
-    // behind the blank.
-    constexpr int kSurfaceDeadlineMs = 250;
+    // The desktop stays visible while the lock client captures it for its transition (150 ms at most) and draws its
+    // first frame, normally within 130 ms together; a slower one starts behind the blank.
+    constexpr int kSurfaceDeadlineMs = 350;
     // An output whose commits keep failing never presents; past this the lock stops waiting for it.
     constexpr int kPresentDeadlineMs = 3000;
     // An animating lock client commits at every vblank of every output (344 lines/s on a 144 Hz and a 200 Hz output in
