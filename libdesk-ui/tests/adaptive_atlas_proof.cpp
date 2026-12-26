@@ -107,6 +107,8 @@ struct OwnPmu {
       text->setColor(Color{0.95F,0.92F,0.89F,1});
       text->setMaxWidth(static_cast<float>(w-40));
       const bool mixed=std::getenv("ANDROMEDA_TEST_ATLAS_MIXED")!=nullptr;
+      if (mixed&&heavy) text->setSpans(std::make_shared<TextSpans>(TextSpans{
+          {.first=0,.last=3,.ink=0xE090C0A0U}, {.first=3,.last=6,.ink=0x70D0F0FFU}}));
       text->setText(heavy?(interaction?"Warm label "+std::to_string(i):cjk(i*36,36)+(mixed?" العربية 🙂 ✨ café":"")):std::string(labels[i]));
       rows.push_back(static_cast<Label*>(root.addChild(std::move(text))));
     }
