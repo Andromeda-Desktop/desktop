@@ -67,7 +67,7 @@ void image(RenderBackend& b,TextureId texture,float x,float y,bool direct){
 Sample draw(RenderContext& context,RenderTarget& target,TextureId texture,float scale,int scene,int seed,int mode,bool readback,TimerQuery& query){
   unsetenv("ANDROMEDA_TEST_UNCROPPED_RECT_BATCH");unsetenv("ANDROMEDA_TEST_SCISSOR_BATCH_RECTS");
   if(mode)require(setenv(mode==2?"ANDROMEDA_TEST_SCISSOR_BATCH_RECTS":"ANDROMEDA_TEST_UNCROPPED_RECT_BATCH","1",1)==0,"mode");
-  auto& b=context.backend();glFinish();query.start();const auto w0=wallMs(),c0=threadMs();
+  auto& b=context.backend();glFinish();query.start();const auto w0=wallMs(),cpuStart=threadMs();
   require(b.beginFrame(target),"begin offscreen frame");
   b.disableScissor();b.setRoundedClips(sw,sh,{});b.setBlendMode(RenderBlendMode::PremultipliedAlpha);
   (void)b.takeBatchStats();b.clear(rgba(0.07F,0.13F,0.21F,1.0F));
@@ -126,7 +126,7 @@ Sample draw(RenderContext& context,RenderTarget& target,TextureId texture,float 
   }
   b.disableScissor();b.setRoundedClips(sw,sh,{});
   require(b.endFrame(target),"end offscreen frame");
-  const auto cpu=threadMs()-c0;auto stats=b.takeBatchStats();const auto gpu=query.stop(),finish=wallMs()-w0;
+  const auto cpu=threadMs()-cpuStart;auto stats=b.takeBatchStats();const auto gpu=query.stop(),finish=wallMs()-w0;
   std::vector<std::uint8_t> out;
   if(readback){out.resize(static_cast<std::size_t>(target.bufferWidth())*target.bufferHeight()*4);require(context.readPixels(target,out),"read full frame");}
   return {std::move(out),stats,cpu,finish,gpu};
