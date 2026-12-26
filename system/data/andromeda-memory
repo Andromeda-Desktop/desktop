@@ -65,9 +65,10 @@ zram_start() {
   for name in $algorithms; do
     grep -qE "(^|[ [])$name([] ]|\$)" "$sys/comp_algorithm" && break
   done
-  # As much as the memory: pages shrink to about a third, so a full one takes a third of it. 8 GiB at most: more only
-  # gives a program that runs away more room before it is closed.
-  size=$(meminfo MemTotal)
+  # Twice the memory: pages shrink to about a third, so a full one takes two thirds of it. With once the memory a
+  # 2 GB computer had swap full of old pages while there was room to pack more. 8 GiB at most: more only gives a
+  # program that runs away more room before it is closed.
+  size=$(($(meminfo MemTotal) * 2))
   [ "$size" -le 8388608 ] || size=8388608
   if echo "$name" >"$sys/comp_algorithm" && echo "${size}K" >"$sys/disksize" && mkswap "$dev" >/dev/null \
     && swapon --priority 100 "$dev"; then

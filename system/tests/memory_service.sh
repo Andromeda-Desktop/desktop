@@ -38,7 +38,7 @@ computer no-swap
 BEFORE=$(snapshot)
 "$SCRIPT" start >"$OUT/log"
 grep -q "^/dev/zram0 partition .* 100$" "$R/proc/swaps" || fail "no swap: $(cat "$R/proc/swaps" "$OUT/log")"
-is sys/block/zram0/disksize 4003464K
+is sys/block/zram0/disksize 8006928K
 is sys/block/zram0/comp_algorithm zstd
 is proc/sys/vm/page-cluster 0
 is sys/module/zswap/parameters/enabled N
