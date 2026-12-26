@@ -2217,6 +2217,7 @@ if build_tests
       depends: polkit_queue_exe,
     )
     foreach name : [
+      'bluetooth_adapter',
       'bluetooth_agent',
     ]
       _system_test_exe = executable(name + '_integration_test',

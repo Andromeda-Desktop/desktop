@@ -346,6 +346,7 @@ struct BluetoothService::Impl {
   }
 
   void onInterfacesRemoved(const sdbus::ObjectPath& path, const std::vector<std::string>& interfaces) {
+    bool adapterGone = false;
     bool stateDirty = false;
     bool devicesDirty = false;
     for (const auto& iface : interfaces) {
@@ -353,6 +354,7 @@ struct BluetoothService::Impl {
         adapter.reset();
         adapterPath.clear();
         self.m_state = BluetoothState{};
+        adapterGone = true;
         stateDirty = true;
         dropObjectProxy(path);
       } else if (iface == kDeviceInterface) {
@@ -381,6 +383,10 @@ struct BluetoothService::Impl {
     }
     if (devicesDirty) {
       self.emitDevices();
+    }
+    if (adapterGone) {
+      // Another adapter was announced long ago, so only a new snapshot finds it.
+      self.refresh();
     }
   }
 
@@ -505,7 +511,8 @@ struct BluetoothService::Impl {
     self.m_hasStateSnapshot = true;
     self.emitState(origin);
     self.emitDevices();
-    // Startup, resume and a BlueZ restart are the only callers; a pass that is already queued or running is kept.
+    // Startup, resume, a BlueZ restart and a lost adapter are the only callers; a pass that is already queued or
+    // running is kept.
     if (self.m_state.powered) {
       self.requestConnectPass();
     } else {
