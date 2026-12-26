@@ -72,8 +72,9 @@ fail=0
 # expect <feature> <exit code> <start of the line>
 expect() {
   local got rc
-  got=$(VERIFY_MAP=$tmp/map.toml VERIFY_QUIET=$tmp/quiet.sh "$root/tools/verify.sh" "$1" | head -n 1)
-  rc=${PIPESTATUS[0]}
+  got=$(VERIFY_MAP=$tmp/map.toml VERIFY_QUIET=$tmp/quiet.sh "$root/tools/verify.sh" "$1")
+  rc=$?
+  got=${got%%$'\n'*}
   if [ "$rc" = "$2" ] && [[ $got == "$3"* ]]; then
     echo "pass $1"
   else
