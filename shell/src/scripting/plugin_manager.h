@@ -163,6 +163,8 @@ namespace scripting {
     void removeSource(std::string sourceName);
 
   private:
+    // Forgets a running enable(): its export may still land on disk, but the plugin stays off.
+    void cancelEnable(std::string_view pluginId);
     [[nodiscard]] std::optional<PluginSourceConfig> findSource(std::string_view name) const;
     // The work behind update(name), on the exact configured source. Callers that
     // already hold the matched PluginSourceConfig must use this directly rather
@@ -193,9 +195,10 @@ namespace scripting {
     std::function<void()> m_onEnablingChanged;
     std::function<void(const std::string& sourceName)> m_onSourceUpdated;
     std::function<void(std::string_view pluginId)> m_onEnabled;
-    // Git-source plugins whose runtime export is running on a worker thread. Touched
-    // only on the main thread (enable() inserts, the DeferredCall completion erases).
-    std::unordered_set<std::string> m_enabling;
+    // Git-source plugins whose runtime export is running on a worker thread, with the enable() call each belongs to.
+    // Touched only on the main thread: enable() inserts, the DeferredCall completion and cancelEnable() erase.
+    std::unordered_map<std::string, std::uint64_t> m_enabling;
+    std::uint64_t m_nextEnableRequest = 1;
     PluginsConfig m_lastApplied;
     // Applied runtime snapshot; only updated on the main thread, including
     // deferred completions of const source-materialization operations.

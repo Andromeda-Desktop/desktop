@@ -518,7 +518,8 @@ namespace scripting {
     // worker so the UI thread never blocks; isEnabling(id) drives the row spinner until
     // it lands, then persist + refresh on the main thread. Path / local-dev plugins go
     // through the same worker (fast, no network).
-    if (!m_enabling.insert(id).second) {
+    const std::uint64_t request = m_nextEnableRequest++;
+    if (!m_enabling.try_emplace(id, request).second) {
       return {.ok = true, .error = {}}; // already in flight
     }
     if (m_onEnablingChanged) {
@@ -526,7 +527,8 @@ namespace scripting {
     }
 
     auto sources = m_config.config().plugins.sources;
-    BlockingPool::instance().run([alive = std::weak_ptr<void>(m_aliveGuard), this, id, subdir = *subdir, sources = std::move(sources)] mutable {
+    BlockingPool::instance().run([alive = std::weak_ptr<void>(m_aliveGuard), this, id, request, subdir = *subdir,
+                                  sources = std::move(sources)] mutable {
       nameThisThread("dsk-plugin-scan");
       const auto started = std::chrono::steady_clock::now();
       // Highest precedence wins; skip disabled sources — the registry never scans them.
@@ -590,13 +592,23 @@ namespace scripting {
       const double elapsedMs =
           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
 
-      DeferredCall::callLater([alive, this, id, ok, incompatible, timedOut, elapsedMs, pluginApiVersion,
-                               error = std::move(error)] mutable {
+      std::optional<PluginSourceConfig> source;
+      if (offering.has_value()) {
+        source = std::move(offering->source);
+      }
+      DeferredCall::callLater([alive, this, id, request, source = std::move(source), ok, incompatible, timedOut,
+                               elapsedMs, pluginApiVersion, error = std::move(error)] mutable {
         if (alive.expired()) {
           return;
         }
-        m_enabling.erase(id);
-        if (ok) {
+        const auto wanted = m_enabling.find(id);
+        if (wanted == m_enabling.end() || wanted->second != request) {
+          return; // disabled or removed meanwhile, or asked for again since
+        }
+        m_enabling.erase(wanted);
+        if (source.has_value() && !std::ranges::contains(m_config.config().plugins.sources, *source)) {
+          kLog.info("not enabling '{}': its source '{}' was removed or changed meanwhile", id, source->name);
+        } else if (ok) {
           kLog.info("enabling plugin '{}' (resolved + exported in {:.0F}ms)", id, elapsedMs);
           const bool wasEnabled = std::ranges::contains(m_config.config().plugins.enabled, id);
           m_config.setPluginEnabled(id, true);
@@ -660,8 +672,15 @@ namespace scripting {
     return hasManifest(plugin_paths::localSourceRoot());
   }
 
+  void PluginManager::cancelEnable(std::string_view pluginId) {
+    if (m_enabling.erase(std::string(pluginId)) > 0 && m_onEnablingChanged) {
+      m_onEnablingChanged();
+    }
+  }
+
   void PluginManager::disable(std::string_view pluginId) {
     kLog.info("disabling plugin '{}'", pluginId);
+    cancelEnable(pluginId);
     const bool wasEnabled = std::ranges::contains(m_config.config().plugins.enabled, pluginId);
     const auto* manifest = wasEnabled ? PluginRegistry::instance().findManifest(pluginId) : nullptr;
     std::optional<PluginExitReasonScope> exitScope;
@@ -678,6 +697,7 @@ namespace scripting {
       return;
     }
     kLog.info("removing plugin '{}'", pluginId);
+    cancelEnable(pluginId);
     const bool wasEnabled = std::ranges::contains(m_config.config().plugins.enabled, pluginId);
     const auto* manifest = wasEnabled ? PluginRegistry::instance().findManifest(pluginId) : nullptr;
     std::optional<PluginExitReasonScope> exitScope;

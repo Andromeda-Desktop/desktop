@@ -918,12 +918,13 @@ int main() {
 
   {
     ConfigService config;
-    config.addPluginSource(
-        {.kind = PluginSourceKind::Path,
-         .name = "lifecycle-test",
-         .location = (root / "path-plugins").string(),
-         .enabled = true}
-    );
+    const PluginSourceConfig lifecycleSource{
+        .kind = PluginSourceKind::Path,
+        .name = "lifecycle-test",
+        .location = (root / "path-plugins").string(),
+        .enabled = true
+    };
+    config.addPluginSource(lifecycleSource);
     scripting::PluginManager manager(config);
     manager.refresh();
     // The plugin store reads install state straight off disk, so a plugin whose files
@@ -957,6 +958,24 @@ int main() {
            )
           && ok;
     });
+
+    // Enabling reads the source in the background: what the user does meanwhile wins.
+    const auto isEnabled = [&] { return std::ranges::contains(config.config().plugins.enabled, "test/plugin"); };
+    const auto settle = [] {
+      const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
+      (void)drainUntil([&] { return std::chrono::steady_clock::now() >= until; });
+    };
+    ok = expect(manager.enable("test/plugin").ok, "enable request before a disable failed") && ok;
+    manager.disable("test/plugin");
+    ok = expect(!manager.isEnabling("test/plugin"), "a disabled plugin is still being enabled") && ok;
+    settle();
+    ok = expect(!isEnabled() && enables.empty(), "a plugin disabled while it was being enabled came on") && ok;
+    ok = expect(manager.enable("test/plugin").ok, "enable request before a source removal failed") && ok;
+    config.removePluginSource("lifecycle-test");
+    settle();
+    ok = expect(!isEnabled() && enables.empty(), "a plugin came on after its source was removed") && ok;
+    ok = expect(!manager.isEnabling("test/plugin"), "an enable without its source never ended") && ok;
+    config.addPluginSource(lifecycleSource);
 
     const auto firstEnable = manager.enable("test/plugin");
     ok = expect(firstEnable.ok, "first enable request failed") && ok;
