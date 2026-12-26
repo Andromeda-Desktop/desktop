@@ -18,9 +18,8 @@ with_noctalia '
   # The stats pill draws once a second. A test has no graphics card, so each of its frames wakes the software renderer'"'"'s
   # threads (llvmpipe) some ten times: they are left out, they do not exist on a computer with a card.
   wakeups() { cat /proc/"$pid"/task/*/status | awk "/^Name:/ {n = \$2} /^voluntary_ctxt_switches/ && n !~ /^llvmpipe/ {s += \$2} END {print s}"; }
-  # Startup work ends with the panel prewarm, which waits for the launcher to close, and the launcher text warm-up, which starts 3 s after startup.
+  # Startup work ends with the panel prewarm, which waits for the launcher to close.
   WAIT_S=15 wait_for "the panel prewarm did not finish" grep -q "panel prewarm done" "$OUT/noctalia.log"
-  WAIT_S=20 wait_for "the launcher text warm-up did not finish" grep -q "text warm-up done" "$OUT/noctalia.log"
   before=$(wakeups)
   sleep 5 # real time: idle measurement window
   idle=$(( ($(wakeups) - before) / 5 ))
