@@ -105,6 +105,9 @@ struct Status {
 
 type Answer = Option<(Resolution, bool)>;
 
+/// The kinds that reach `Control::pause_point`; another one would say "paused" and go on.
+const PAUSES: [&str; 6] = ["copy", "move", "link", "trash", "restore", "undo"];
+
 struct Shared {
     kind: &'static str,
     /// The folder a copy, move, link or extract writes into; empty for other jobs.
@@ -135,6 +138,9 @@ impl Shared {
         let mut status = lock(&self.status);
         if status.state != State::Running {
             return Err(format!("a {} job cannot pause", status.state.name()));
+        }
+        if !PAUSES.contains(&self.kind) {
+            return Err(format!("a {} job has no place to pause", self.kind));
         }
         self.paused.store(true, Ordering::Relaxed);
         status.state = State::Paused;
@@ -1114,6 +1120,14 @@ mod tests {
         thread.join().expect("join");
         assert_eq!(lock(&job.status).state, State::Running);
         assert!(job.resume().is_err(), "a running job cannot resume");
+    }
+
+    #[test]
+    fn only_a_job_with_pause_points_pauses() {
+        let mut job = shared(0);
+        Arc::get_mut(&mut job).expect("sole owner").kind = "extract";
+        assert!(job.pause().is_err());
+        assert_eq!(lock(&job.status).state, State::Running);
     }
 
     #[test]
