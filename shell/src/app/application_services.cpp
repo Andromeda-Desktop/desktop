@@ -2411,10 +2411,10 @@ void Application::applyBrightnessStep() {
         continue;
       }
       m_dimmedFrom[d.id] = current;
-      target = DimmedLevels::lowPower(current);
+      target = lowPowerLevel(current);
     } else {
       const auto it = m_dimmedFrom.find(d.id);
-      if (it == m_dimmedFrom.end() || !DimmedLevels::untouched(current, DimmedLevels::lowPower(it->second))) {
+      if (it == m_dimmedFrom.end() || !DimmedLevels::untouched(current, lowPowerLevel(it->second))) {
         continue;
       }
       target = it->second;
@@ -2429,7 +2429,7 @@ void Application::applyBrightnessStep() {
   if (!dim) {
     for (const auto& [id, from] : m_dimmedFrom) {
       if (!brightnessReachable(*m_brightnessService, id)) {
-        m_owedLevels.add(id, {.from = from, .to = DimmedLevels::lowPower(from)});
+        m_owedLevels.add(id, {.from = from, .to = lowPowerLevel(from)});
       }
     }
     m_dimmedFrom.clear();
@@ -2438,13 +2438,17 @@ void Application::applyBrightnessStep() {
   saveDimmedLevels(dimmedLevels());
 }
 
+float Application::lowPowerLevel(float from) const {
+  return DimmedLevels::lowPower(from, m_configService.config().brightness.minimumBrightness);
+}
+
 DimmedLevels Application::dimmedLevels() const {
   DimmedLevels levels = m_owedLevels;
   for (const auto& [id, dim] : m_idleDimmed) {
     levels.add(id, {.from = dim.from, .to = dim.to});
   }
   for (const auto& [id, from] : m_dimmedFrom) {
-    levels.add(id, {.from = from, .to = DimmedLevels::lowPower(from)});
+    levels.add(id, {.from = from, .to = lowPowerLevel(from)});
   }
   return levels;
 }
@@ -2836,7 +2840,7 @@ void Application::applyAmbientLight(double lux) {
       m_dimmedFrom[d.id] = target;
     }
     m_brightnessService->fadeBrightness(
-        d.id, stepped ? DimmedLevels::lowPower(target) : target, std::chrono::milliseconds(2000)
+        d.id, stepped ? lowPowerLevel(target) : target, std::chrono::milliseconds(2000)
     );
   }
   m_ambientLux = lux;
@@ -2946,12 +2950,13 @@ void Application::applyIdleDim(IdleDimSource source, bool dim) {
   }
   const idle_dim::Level previous = std::exchange(m_idleDimLevel, next);
   constexpr auto kDimFade = std::chrono::milliseconds(1500);
+  const float minimum = m_configService.config().brightness.minimumBrightness;
   m_brightnessOsd.suppressFor(std::chrono::seconds(2));
   for (const auto& d : m_brightnessService->displays()) {
     if (previous == idle_dim::Level::None) {
       const float from = m_brightnessService->settledBrightness(d);
       if (d.controllable && from > idle_dim::kFloor) {
-        const float to = idle_dim::target(next, from);
+        const float to = idle_dim::target(next, from, minimum);
         m_idleDimmed[d.id] = {.from = from, .to = to};
         m_brightnessService->fadeBrightness(d.id, to, kDimFade);
       }
@@ -2963,7 +2968,7 @@ void Application::applyIdleDim(IdleDimSource source, bool dim) {
         || !(m_brightnessService->fading(d.id) || std::abs(d.brightness - it->second.to) < 0.02F)) {
       continue;
     }
-    it->second.to = idle_dim::target(next, it->second.from);
+    it->second.to = idle_dim::target(next, it->second.from, minimum);
     const bool deeper = next == idle_dim::Level::Deep;
     m_brightnessService->fadeBrightness(d.id, it->second.to, deeper ? kDimFade : kUndimFade);
   }
