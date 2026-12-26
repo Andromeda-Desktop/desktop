@@ -901,6 +901,7 @@ void DesktopIcons::close() {
   m_sceneRoot.reset();
   m_dsk = nullptr;
   m_surface.reset();
+  m_plain = false;
   m_band = nullptr;
   m_cells.clear();
   m_output = nullptr;
