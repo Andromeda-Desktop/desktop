@@ -14,13 +14,14 @@
 #include <string>
 #include <vector>
 
+class FileWindow;
 class Input;
 class SoftwareUpdateService;
 class StoreSidebar;
 class SystemBus;
 class SystemBusPollSource;
 
-// The app store: one window over the store's service.
+// The app store: one window over the store's service, and a small one for each downloaded app file that is opened.
 class StoreWindow final : public DeskApp {
 public:
   static constexpr const char* kAppId = "dev.andromeda.AppStore";
@@ -30,11 +31,15 @@ public:
 
 private:
   void startup() override;
+  void activate(const std::string& activationToken) override;
   AppWindow& createWindow() override;
   void windowClosed(AppWindow& window) override;
   void open(const std::vector<std::string>& uris, const std::string& activationToken) override;
   void action(const std::string& name, const std::vector<std::string>& parameter, const std::string& activationToken) override;
 
+  // What the store's own window is made from; a file that is opened needs none of it.
+  void prepare();
+  void openFile(const std::string& path, const std::string& activationToken);
   [[nodiscard]] StoreVisit& visit() { return *m_visits[m_at]; }
   void go(StoreRoute route);
   void step(int by);
@@ -44,6 +49,8 @@ private:
   void focusSearch();
   void rebuild();
   void launch(const std::string& id);
+  // Starts the app of a desktop file from `from`.
+  bool start(const std::string& launch, AppWindow& from);
   void remove(const std::vector<std::string>& ids, bool ownFiles);
   void saveApps();
   void bringApps();
@@ -76,6 +83,7 @@ private:
   std::vector<std::unique_ptr<StoreVisit>> m_visits;
   std::size_t m_at = 0;
   AppWindow* m_window = nullptr;
+  std::vector<std::unique_ptr<FileWindow>> m_files;
   Input* m_field = nullptr;
   StoreSidebar* m_sidebar = nullptr;
   std::string m_typed;
