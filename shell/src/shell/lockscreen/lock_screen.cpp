@@ -1143,6 +1143,11 @@ void LockScreen::dropAuthentication() {
   if (!m_lifecycle.locked() || unlocking()) {
     return;
   }
+  if (m_authenticating) {
+    // "Checking" goes with the check; both callers redraw the prompt next.
+    m_status.clear();
+    m_statusKind = StatusKind::Info;
+  }
   invalidatePendingAuthentication();
   m_password.clear();
 }
