@@ -18,6 +18,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 class GlSharedContext;
 class Node;
@@ -53,6 +54,10 @@ public:
   // Repaints what changed since the last frame; false when nothing was presented: nothing changed, or the frame failed
   // (RenderTarget::pixelsForgotten()).
   bool renderScene(RenderTarget& target, Node* sceneRoot, const WallpaperMaskDrawParams* wallpaperMask = nullptr);
+  // The targets the idle sweep visits (RenderTarget::noteDrawn, destroy), and a sweep one idle period from now.
+  void trackIdleTarget(RenderTarget& target) { m_idleTargets.push_back(&target); }
+  void untrackIdleTarget(RenderTarget& target) { std::erase(m_idleTargets, &target); }
+  void scheduleIdleSweep();
   // Returns false if the surface could not be made current (e.g. teardown);
   // best-effort callers may ignore it, render paths must skip the frame.
   bool makeCurrent(RenderTarget& target);
@@ -177,9 +182,11 @@ private:
   // ANDROMEDA_PROFILE frame stats: nodes drawn and culled in the current renderScene.
   std::uint32_t m_statDrawn = 0;
   std::uint32_t m_statCulled = 0;
-  // Frees text and icon textures of a shell that stopped drawing (step 5 runs only inside frames).
+  // Frees text and icon textures of a shell that stopped drawing (step 5 runs only inside frames), and the window
+  // buffers of each target that did.
   void expireIdleCaches();
   Timer m_cacheExpiryTimer;
+  std::vector<RenderTarget*> m_idleTargets;
   std::chrono::steady_clock::time_point m_lastSceneDraw;
   // Repaint rects of a damage frame, drawn in one scene walk. They do not overlap in buffer pixels, so a node drawn
   // once per rect blends each pixel once. Empty in a full repaint.

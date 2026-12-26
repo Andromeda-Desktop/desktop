@@ -250,6 +250,8 @@ struct fx_texture {
   // Created while the render thread held the context: the buffer stays locked (a shm client gets its release only
   // after the upload) and is uploaded when the context returns, before any pass can sample it.
   struct wlr_buffer* pending_upload;
+  // The client's newest frame, locked while its update waits for the context; never set with pending_upload.
+  struct wlr_buffer* pending_update;
   struct wl_list pending_link; // fx_renderer.pending_textures
 };
 

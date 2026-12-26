@@ -130,4 +130,39 @@ ANDROMEDA_TEST(anOutputThatDrewNothingGetsOneFrameEventPerRefresh) {
   CHECK_EQ(andromeda::tickDelayNs(frame + 1'000'000, frame, 0, kRefresh), kRefresh - 1'000'000);
 }
 
+ANDROMEDA_TEST(frameCallbacksGoOutOncePerRefresh) {
+  constexpr uint64_t kRefresh = 16'671'112;
+  constexpr uint64_t kVblank = 1'000'000'000;
+  // The first round, and the round of the next refresh.
+  CHECK(andromeda::frameDoneRoundDue(kVblank, 0, kRefresh));
+  CHECK(andromeda::frameDoneRoundDue(kVblank + kRefresh, kVblank, kRefresh));
+  // A second frame in the same refresh.
+  CHECK(!andromeda::frameDoneRoundDue(kVblank, kVblank, kRefresh));
+  // A round went out for a predicted start, then the flip reports the same refresh 100 us later, or a little earlier.
+  CHECK(!andromeda::frameDoneRoundDue(kVblank + 100'000, kVblank, kRefresh));
+  CHECK(!andromeda::frameDoneRoundDue(kVblank - 100'000, kVblank, kRefresh));
+  // A mode with half the refresh: its next refresh is a new one.
+  CHECK(andromeda::frameDoneRoundDue(kVblank + kRefresh / 2, kVblank, kRefresh / 2));
+  // After a pause, and without a fixed refresh rate, every frame sends.
+  CHECK(andromeda::frameDoneRoundDue(kVblank + 600 * kRefresh, kVblank, kRefresh));
+  CHECK(andromeda::frameDoneRoundDue(0, kVblank, 0));
+  CHECK(andromeda::frameDoneRoundDue(kVblank, kVblank, 0));
+}
+
+ANDROMEDA_TEST(aTearingFrameSendsItsRoundAndCountsForItsRefresh) {
+  constexpr uint64_t kRefresh = 16'671'112;
+  constexpr uint64_t kVblank = 1'000'000'000;
+  andromeda::FrameDoneRounds rounds;
+  CHECK(rounds.send(kVblank, kRefresh, false));
+  // Flips that tear move the last presentation a few milliseconds each: every such frame sends.
+  CHECK(rounds.send(kVblank + 5'000'000, kRefresh, true));
+  CHECK(rounds.send(kVblank + 10'000'000, kRefresh, true));
+  // The flip of the last one did not tear after all, or the next frame is a regular one in the same refresh.
+  CHECK(!rounds.send(kVblank + 10'000'000, kRefresh, false));
+  CHECK(!rounds.send(kVblank + 12'000'000, kRefresh, false));
+  CHECK(rounds.send(kVblank + 10'000'000 + kRefresh, kRefresh, false));
+  // A regular frame's round, then a frame that asks to tear in the same refresh.
+  CHECK(rounds.send(kVblank + 10'000'000 + kRefresh, kRefresh, true));
+}
+
 int main() { return RUN_TESTS(); }
