@@ -1,6 +1,5 @@
 [Unit]
 Description=Andromeda daily software update check
-ConditionACPower=true
 
 [Service]
 Type=oneshot
