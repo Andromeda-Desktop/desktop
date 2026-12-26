@@ -286,7 +286,9 @@ Rules:
   photo, the hint says so and leads to the brush.
 - Remove takes out what is pressed or brushed as soon as the finger lifts, and fills the place from the rest of the photo
   (`photo_fill`): pieces of it are matched from coarse to fine, then the seams are evened out. No model draws anything, so
-  nothing appears that the photo doesn't hold, and it works without a download. Strokes line up while a place is being
+  nothing appears that the photo doesn't hold, and it works without a download. Thin things
+  that hang from what goes before a plain sky, wall or water, like a wire, go with it, and so does the soft rim of something out
+  of focus; a line that goes on and what stands beside it stay. Strokes line up while a place is being
   filled, and Save waits for them. Try again shows the next best filling, Bring back returns that place alone; a press on
   a place chooses it, otherwise both mean the last one. Light, looks, parts, marks and the crop all see the photo without
   the thing. Up to 100 places. Where hardly anything is left to fill from, the hint says so.

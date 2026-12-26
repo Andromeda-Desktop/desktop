@@ -77,6 +77,55 @@ namespace {
     check(edge.x == 0 && edge.y == 0 && edge.width == photo.width && edge.in.front() == 1, "up to the photo's edge");
   }
 
+  // Before a plain sky with grain: a dark disc of 60 in the middle, with whatever `more` says is dark too.
+  template <typename More> Picture sky(Size size, More more) {
+    Picture out{.rgba = std::vector<std::uint8_t>(at(size.width, 0, size.height)), .width = size.width, .height = size.height};
+    for (int y = 0; y < size.height; ++y) {
+      for (int x = 0; x < size.width; ++x) {
+        std::uint8_t* p = out.rgba.data() + at(size.width, x, y);
+        const double dark = std::hypot(static_cast<double>(x - (size.width / 2)), static_cast<double>(y - (size.height / 2))) < 60.0 ? 1.0 : more(x - (size.width / 2), y - (size.height / 2));
+        const int grain = ((x * 7) + (y * 13)) % 3;
+        p[0] = static_cast<std::uint8_t>(std::lround(std::lerp(20.0, 30.0, dark)) + grain);
+        p[1] = static_cast<std::uint8_t>(std::lround(std::lerp(110.0, 30.0, dark)) + grain);
+        p[2] = static_cast<std::uint8_t>(std::lround(std::lerp(180.0, 30.0, dark)) + grain);
+        p[3] = 255;
+      }
+    }
+    return out;
+  }
+  bool in(const photo_fill::Hole& hole, int x, int y) {
+    return x >= hole.x && y >= hole.y && x < hole.x + hole.width && y < hole.y + hole.height &&
+        hole.in[(static_cast<std::size_t>(y - hole.y) * static_cast<std::size_t>(hole.width)) + static_cast<std::size_t>(x - hole.x)] != 0;
+  }
+
+  void whatHangsFromItGoesToo() {
+    constexpr Size kSize{.width = 1000, .height = 700};
+    const auto outline = [&](double radius) { return photo_fill::holeOf(middle(kSize, radius), kSize); };
+    const auto with = [&](const Picture& photo, const photo_fill::Hole& hole) { return photo_fill::withLooseEnds(hole, photo.rgba.data(), kSize, {}); };
+    const auto count = [](const photo_fill::Hole& hole) { return std::ranges::count(hole.in, std::uint8_t{1}); };
+    const auto hole = outline(60.0);
+
+    const auto wire = with(sky(kSize, [](int x, int y) { return x >= 55 && x < 84 && std::abs(y - (x / 3)) <= 1 ? 1.0 : 0.0; }), hole);
+    check(in(wire, 500 + 80, 350 + 26) && in(wire, 500 + 70, 350 + 23) && !in(wire, 500 + 80, 350 - 26) && in(wire, 500, 350), "a wire that ends close by");
+    check(count(with(sky(kSize, [](int, int) { return 0.0; }), hole)) == count(hole), "nothing hangs from it, nothing more goes");
+    check(count(with(sky(kSize, [](int x, int y) { return x > 0 && std::abs(y) <= 1 ? 1.0 : 0.0; }), hole)) == count(hole), "a line that goes on stays");
+    check(count(with(sky(kSize, [](int x, int y) { return x > 62 && x < 100 && y > -20 ? 1.0 : 0.0; }), hole)) == count(hole), "what stands beside it stays");
+
+    // Out of focus: the outline is where it is half gone.
+    const auto fades = [](int x, int y) { return std::clamp((90.0 - std::hypot(static_cast<double>(x), static_cast<double>(y))) / 30.0, 0.0, 1.0); };
+    const auto rim = with(sky(kSize, fades), outline(75.0));
+    check(in(rim, 500 + 84, 350) && in(rim, 500 - 84, 350) && !in(rim, 500 + 100, 350), "the rim of a blurred thing");
+
+    // At the photo's edge, and in one that is smaller than what is looked at.
+    constexpr Size kTiny{.width = 40, .height = 30};
+    Mask all = middle(kTiny, 9.0);
+    std::ranges::fill_n(all.cover.begin(), 40, std::uint8_t{255});
+    const Picture tiny = striped(kTiny, true);
+    const auto small = photo_fill::withLooseEnds(photo_fill::holeOf(all, kTiny), tiny.rgba.data(), kTiny, {});
+    check(small.x >= 0 && small.y == 0 && small.x + small.width <= 40 && small.y + small.height <= 30, "stays on the photo");
+    check(photo_fill::withLooseEnds({}, tiny.rgba.data(), kTiny, {}).in.empty(), "no hole");
+  }
+
   void theThingIsGone(Size size, const char* what) {
     const Picture photo = striped(size, true);
     const Picture without = striped(size, false);
@@ -163,6 +212,7 @@ namespace {
 
 int main() {
   theHoleHoldsTheMask();
+  whatHangsFromItGoesToo();
   theThingIsGone({.width = 480, .height = 320}, "a small photo");
   theThingIsGone({.width = 4000, .height = 2600}, "a large photo, worked on at half its size");
   thePreviewFollows();

@@ -197,7 +197,7 @@ void PhotoEditor::fillNext() {
   BlockingPool::instance().run<PatchPtr>(
       m_alive,
       [source = m_session->source, pixels = m_session->pixels, size = m_session->size, with = std::move(with), mask = going.mask, again = going.again] {
-        const auto hole = again != nullptr ? photo_fill::holeOf(*again) : photo_fill::holeOf(*mask, size);
+        const auto hole = again != nullptr ? photo_fill::holeOf(*again) : photo_fill::withLooseEnds(photo_fill::holeOf(*mask, size), pixels, size, with);
         return photo_fill::fill(pixels, size, with, hole, again != nullptr ? again->attempt + 1 : 0);
       },
       [this, id = going.id, again = going.again](const PatchPtr& patch) {

@@ -23,6 +23,9 @@ namespace photo_fill {
   };
   // What a mask covers, and a little around it, so that nothing of its rim stays.
   [[nodiscard]] Hole holeOf(const photo_edit::Mask& mask, photo_edit::Size photo);
+  // The hole with what still hangs from it before a plain ground, like a wire or a blurred rim: an outline misses these, and
+  // they would stay in the sky. Only what ends close by, so no line that goes on and nothing that stands beside it.
+  [[nodiscard]] Hole withLooseEnds(Hole hole, const std::uint8_t* rgba, photo_edit::Size photo, std::span<const photo_edit::PatchPtr> patches);
   // The same place again, for another try.
   [[nodiscard]] Hole holeOf(const photo_edit::Patch& patch);
 

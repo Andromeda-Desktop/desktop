@@ -672,22 +672,6 @@ void FilesApp::tagWhenWritten(const fs::path& file, std::vector<std::string> tag
   });
 }
 
-void FilesApp::setCopiedEdit(CopiedEdit edit) {
-  m_copiedEdit = std::move(edit);
-  for (const auto& [surface, window] : m_windows) {
-    window->copiedEditChanged();
-  }
-}
-
-photo_copy::Want FilesApp::sendAs() {
-  return {.smaller = state().get<bool>("/photos/send_smaller", false), .place = state().get<bool>("/photos/send_place", true)};
-}
-
-void FilesApp::setSendAs(photo_copy::Want want) {
-  state().set("/photos/send_smaller", want.smaller);
-  state().set("/photos/send_place", want.place);
-}
-
 void FilesApp::refreshPlaces() {
   for (auto& [window, files] : m_windows) {
     files->refreshPlaces();
@@ -704,6 +688,22 @@ void FilesApp::unmounted(const std::filesystem::path& mount, const std::string& 
   for (auto& [window, files] : m_windows) {
     files->unmounted(mount, error);
   }
+}
+
+void FilesApp::setCopiedEdit(CopiedEdit edit) {
+  m_copiedEdit = std::move(edit);
+  for (const auto& [surface, window] : m_windows) {
+    window->copiedEditChanged();
+  }
+}
+
+photo_copy::Want FilesApp::sendAs() {
+  return {.smaller = state().get<bool>("/photos/send_smaller", false), .place = state().get<bool>("/photos/send_place", true)};
+}
+
+void FilesApp::setSendAs(photo_copy::Want want) {
+  state().set("/photos/send_smaller", want.smaller);
+  state().set("/photos/send_place", want.place);
 }
 
 AppWindow& FilesApp::createWindow() {

@@ -479,6 +479,28 @@ namespace photo_fill {
           }
         }
       });
+      // Where the photo differs far more than along most of the rim, something else begins there: that is no light to spread, or
+      // it would lie as a shade on the sky beside it.
+      std::vector<float> apart;
+      const auto most3 = [&value](std::size_t at) { return std::max({std::abs(value[at * 3]), std::abs(value[(at * 3) + 1]), std::abs(value[(at * 3) + 2])}); };
+      for (std::size_t at = 0; at < n; ++at) {
+        if (kind[at] == Rim) {
+          apart.push_back(most3(at));
+        }
+      }
+      if (!apart.empty()) {
+        constexpr float kLight = 40.0F;
+        constexpr float kTimes = 4.0F;
+        const auto middle = apart.begin() + static_cast<std::ptrdiff_t>(apart.size() / 2);
+        std::ranges::nth_element(apart, middle);
+        const float limit = std::max(kLight, kTimes * *middle);
+        for (std::size_t at = 0; at < n; ++at) {
+          if (kind[at] == Rim && most3(at) > limit) {
+            open[at] = 1;
+            std::fill_n(value.begin() + static_cast<std::ptrdiff_t>(at * 3), 3, 0.0F);
+          }
+        }
+      }
       rows([&](int x, int y, std::size_t at) {
         if (kind[at] != In) {
           return;
@@ -512,6 +534,229 @@ namespace photo_fill {
           put(x + box.left, y + box.top, colour);
         }
       });
+    }
+
+    template <typename Each> void neighbours(const Scene& scene, Spot s, Each each) {
+      for (int y = std::max(0, s.y - 1); y <= std::min(scene.height - 1, s.y + 1); ++y) {
+        for (int x = std::max(0, s.x - 1); x <= std::min(scene.width - 1, s.x + 1); ++x) {
+          each(Spot{.x = x, .y = y});
+        }
+      }
+    }
+    template <typename Each> void everywhere(const Scene& scene, Each each) {
+      for (int y = 0; y < scene.height; ++y) {
+        for (int x = 0; x < scene.width; ++x) {
+          each(Spot{.x = x, .y = y}, cell(scene.width, x, y));
+        }
+      }
+    }
+
+    // Steps from where `gone` is `from`, up to `reach` of them; beyond it, one more.
+    std::vector<int> stepsFrom(const Scene& scene, std::uint8_t from, int reach) {
+      std::vector<int> steps(scene.gone.size(), reach + 1);
+      std::vector<Spot> edge;
+      everywhere(scene, [&](Spot s, std::size_t at) {
+        if (scene.gone[at] == from) {
+          steps[at] = 0;
+          edge.push_back(s);
+        }
+      });
+      for (std::size_t i = 0; i < edge.size(); ++i) {
+        const int next = steps[cell(scene.width, edge[i].x, edge[i].y)] + 1;
+        if (next > reach) {
+          break;
+        }
+        neighbours(scene, edge[i], [&](Spot s) {
+          if (int& now = steps[cell(scene.width, s.x, s.y)]; now > next) {
+            now = next;
+            edge.push_back(s);
+          }
+        });
+      }
+      return steps;
+    }
+
+    // The ground around each pixel: its mean colour, found without the hole and without what stands out from it.
+    struct Ground {
+      std::vector<std::uint8_t> known;
+      std::vector<float> off;    // how far the pixel is from its ground
+      std::vector<float> strays; // how far the ground is from itself
+    };
+    // The sum of `value(i)` over the square of `around` pixels about each one.
+    template <typename Value> auto summed(const Scene& scene, int around, Value value) {
+      const int w = scene.width;
+      const int h = scene.height;
+      std::vector<std::array<double, 4>> sums(cell(w + 1, 0, h + 1));
+      for (int y = 0; y < h; ++y) {
+        std::array<double, 4> row{};
+        for (int x = 0; x < w; ++x) {
+          const std::array<float, 4> v = value(cell(w, x, y));
+          for (std::size_t c = 0; c < 4; ++c) {
+            row[c] += static_cast<double>(v[c]);
+            sums[cell(w + 1, x + 1, y + 1)][c] = sums[cell(w + 1, x + 1, y)][c] + row[c];
+          }
+        }
+      }
+      return [sums = std::move(sums), w, h, around](Spot s) {
+        const int x0 = std::max(0, s.x - around);
+        const int y0 = std::max(0, s.y - around);
+        const int x1 = std::min(w, s.x + around + 1);
+        const int y1 = std::min(h, s.y + around + 1);
+        std::array<double, 4> out{};
+        for (std::size_t c = 0; c < 4; ++c) {
+          out[c] = sums[cell(w + 1, x1, y1)][c] - sums[cell(w + 1, x0, y1)][c] - sums[cell(w + 1, x1, y0)][c] + sums[cell(w + 1, x0, y0)][c];
+        }
+        return out;
+      };
+    }
+    Ground groundOf(const Scene& scene, int around) {
+      const std::size_t n = scene.gone.size();
+      const double least = 0.05 * static_cast<double>(((2 * around) + 1) * ((2 * around) + 1));
+      Ground out{.known = std::vector<std::uint8_t>(n), .off = std::vector<float>(n), .strays = std::vector<float>(n)};
+      std::vector<float> weight(n);
+      std::ranges::transform(scene.gone, weight.begin(), [](std::uint8_t gone) { return gone != 0 ? 0.0F : 1.0F; });
+      for (int round = 0; round < 3; ++round) {
+        const auto colours = summed(scene, around, [&](std::size_t i) {
+          const float* p = scene.rgb.data() + (i * 3);
+          return std::array{p[0] * weight[i], p[1] * weight[i], p[2] * weight[i], weight[i]};
+        });
+        everywhere(scene, [&](Spot s, std::size_t i) {
+          const auto sum = colours(s);
+          out.known[i] = sum[3] > least ? 1 : 0;
+          out.off[i] = 0.0F;
+          for (std::size_t c = 0; c < 3 && out.known[i] != 0; ++c) {
+            out.off[i] = std::max(out.off[i], std::abs(scene.rgb[(i * 3) + c] - static_cast<float>(sum[c] / sum[3])));
+          }
+        });
+        const auto offs = summed(scene, around, [&](std::size_t i) { return std::array{out.off[i] * weight[i], weight[i], 0.0F, 0.0F}; });
+        everywhere(scene, [&](Spot s, std::size_t i) {
+          const auto sum = offs(s);
+          out.strays[i] = sum[1] > 0.0 ? static_cast<float>(sum[0] / sum[1]) : 0.0F;
+        });
+        for (std::size_t i = 0; i < n; ++i) {
+          weight[i] = scene.gone[i] == 0 && out.off[i] <= std::max(4.0F, 2.5F * out.strays[i]) ? 1.0F : 0.0F;
+        }
+      }
+      return out;
+    }
+
+    enum Kind : std::uint8_t { Plain, Odd, Else }; // Else: stands out where the ground is not plain, so it may be anything
+    constexpr std::size_t kLeastThing = 4;         // pixels; fewer are grain
+
+    // Things before a plain ground that touch the hole and end near it, a gap of a pixel or two included.
+    void addHanging(const Scene& scene, const std::vector<int>& steps, const std::vector<std::uint8_t>& kind, int reach, std::vector<Spot>& more) {
+      const auto at = [&](Spot s) { return cell(scene.width, s.x, s.y); };
+      std::vector<std::uint8_t> open(kind.size());
+      everywhere(scene, [&](Spot s, std::size_t i) {
+        if (kind[i] == Odd) {
+          neighbours(scene, s, [&](Spot b) { open[at(b)] = scene.gone[at(b)] == 0 ? 1 : 0; });
+        }
+      });
+      everywhere(scene, [&](Spot first, std::size_t i) {
+        if (std::exchange(open[i], std::uint8_t{0}) == 0) {
+          return;
+        }
+        std::vector<Spot> thing{first};
+        std::size_t odd = 0;
+        bool hangs = false;
+        bool ends = true;
+        for (std::size_t k = 0; k < thing.size(); ++k) {
+          const std::size_t here = at(thing[k]);
+          odd += kind[here] == Odd ? 1 : 0;
+          hangs = hangs || steps[here] <= 2;
+          ends = ends && steps[here] < reach;
+          neighbours(scene, thing[k], [&](Spot s) {
+            ends = ends && kind[at(s)] != Else;
+            if (std::exchange(open[at(s)], std::uint8_t{0}) != 0) {
+              thing.push_back(s);
+            }
+          });
+        }
+        if (hangs && ends && odd >= kLeastThing) {
+          more.insert(more.end(), thing.begin(), thing.end());
+        }
+      });
+    }
+
+    // Whether what goes is out of focus: no step near its outline is large beside the difference between it and the rest.
+    bool blurred(const Scene& whole, const std::vector<int>& steps) {
+      constexpr int kNear = 8;
+      constexpr float kSharp = 0.2F;
+      const std::vector<int> inside = stepsFrom(whole, 0, kNear);
+      std::vector<float> edges;
+      std::array<std::vector<float>, 3> colours;
+      everywhere(whole, [&](Spot s, std::size_t i) {
+        if (steps[i] > kNear || inside[i] > kNear || s.x == 0 || s.y == 0) {
+          return;
+        }
+        float edge = 0.0F;
+        for (std::size_t c = 0; c < 3; ++c) {
+          const float v = whole.at(s.x, s.y)[c];
+          edge = std::max({edge, std::abs(v - whole.at(s.x - 1, s.y)[c]), std::abs(v - whole.at(s.x, s.y - 1)[c])});
+          colours[c].push_back(v);
+        }
+        edges.push_back(edge);
+      });
+      if (edges.empty()) {
+        return false;
+      }
+      const auto share = [](std::vector<float>& values, std::size_t percent) {
+        const auto it = values.begin() + static_cast<std::ptrdiff_t>((values.size() - 1) * percent / 100);
+        std::ranges::nth_element(values, it);
+        return *it;
+      };
+      float apart = 0.0F;
+      for (auto& values : colours) {
+        apart = std::max(apart, share(values, 95) - share(values, 5));
+      }
+      return share(edges, 95) < kSharp * apart;
+    }
+
+    // The rim of a blurred thing, which fades into its ground: from the ground towards the hole, always further from the ground,
+    // with no step on the way.
+    void addFading(const Scene& scene, const std::vector<int>& steps, const std::vector<std::uint8_t>& kind, const Ground& ground, int reach, std::vector<Spot>& more) {
+      constexpr float kSoft = 7.0F;
+      const auto at = [&](Spot s) { return cell(scene.width, s.x, s.y); };
+      std::vector<std::uint8_t> fades(kind.size());
+      std::vector<Spot> way;
+      everywhere(scene, [&](Spot s, std::size_t i) {
+        if (scene.gone[i] == 0 && steps[i] <= reach && kind[i] == Plain) {
+          way.push_back(s);
+        }
+      });
+      for (std::size_t k = 0; k < way.size(); ++k) {
+        const std::size_t from = at(way[k]);
+        neighbours(scene, way[k], [&](Spot s) {
+          const std::size_t to = at(s);
+          if (scene.gone[to] != 0 || kind[to] == Plain || fades[to] != 0 || ground.known[to] == 0 || steps[to] > steps[from] || ground.off[to] < ground.off[from]) {
+            return;
+          }
+          for (std::size_t c = 0; c < 3; ++c) {
+            if (std::abs(scene.rgb[(to * 3) + c] - scene.rgb[(from * 3) + c]) > kSoft) {
+              return;
+            }
+          }
+          fades[to] = 1;
+          way.push_back(s);
+        });
+      }
+      std::vector<Spot> rim;
+      const auto take = [&](Spot s) {
+        if (std::exchange(fades[at(s)], std::uint8_t{0}) != 0) {
+          rim.push_back(s);
+        }
+      };
+      everywhere(scene, [&](Spot s, std::size_t i) {
+        if (steps[i] == 1) {
+          take(s);
+        }
+      });
+      for (std::size_t k = 0; k < rim.size(); ++k) {
+        neighbours(scene, rim[k], take);
+      }
+      if (rim.size() >= kLeastThing) {
+        more.insert(more.end(), rim.begin(), rim.end());
+      }
     }
   } // namespace
 
@@ -567,6 +812,74 @@ namespace photo_fill {
         const float in = std::lerp(std::lerp(grown[cell(mask.width, x0, y0)], grown[cell(mask.width, x1, y0)], fx),
                                    std::lerp(grown[cell(mask.width, x0, y1)], grown[cell(mask.width, x1, y1)], fx), my - static_cast<float>(y0));
         out.in[cell(out.width, x, y)] = in >= 0.5F ? 1 : 0;
+      }
+    }
+    return out;
+  }
+
+  Hole withLooseEnds(Hole hole, const std::uint8_t* rgba, Size photo, std::span<const PatchPtr> patches) {
+    if (rgba == nullptr || hole.in.empty() || hole.in.size() != cell(hole.width, 0, hole.height)) {
+      return hole;
+    }
+    constexpr int kWorked = 1024; // pixels of the photo's longer side: more only shows its grain
+    constexpr float kReachShare = 0.035F;
+    constexpr float kPlainGround = 5.0F; // how far a plain ground may stray from its own mean
+    constexpr float kStandsOut = 3.0F;   // times what it strays
+    const int longer = std::max(photo.width, photo.height);
+    const int step = std::max(1, (longer + (kWorked / 2)) / kWorked);
+    const int reach = std::max(8, static_cast<int>(std::lround(static_cast<float>(longer) * kReachShare / static_cast<float>(step))));
+    const int left = std::max(0, hole.x - (2 * reach * step));
+    const int top = std::max(0, hole.y - (2 * reach * step));
+    const Size size{.width = std::min(photo.width, hole.x + hole.width + (2 * reach * step)) - left,
+                    .height = std::min(photo.height, hole.y + hole.height + (2 * reach * step)) - top};
+    std::vector<std::uint8_t> near(cell(size.width, 0, size.height) * 4);
+    for (int y = 0; y < size.height; ++y) {
+      std::copy_n(rgba + (cell(photo.width, left, top + y) * 4), static_cast<std::size_t>(size.width) * 4, near.data() + (cell(size.width, 0, y) * 4));
+    }
+    photo_edit::mend(near.data(), size, left, top, patches);
+    const Scene scene = reduced(size.width, size.height, step, [&](int x, int y) {
+      const int hx = x + left - hole.x;
+      const int hy = y + top - hole.y;
+      const bool in = hx >= 0 && hy >= 0 && hx < hole.width && hy < hole.height && hole.in[cell(hole.width, hx, hy)] != 0;
+      return std::pair{near.data() + (cell(size.width, x, y) * 4), !in};
+    });
+    Scene whole = reduced(size.width, size.height, step, [&](int x, int y) { return std::pair{near.data() + (cell(size.width, x, y) * 4), true}; });
+    whole.gone = scene.gone;
+
+    const Ground ground = groundOf(scene, reach / 2);
+    const std::vector<int> steps = stepsFrom(scene, 1, reach);
+    std::vector<std::uint8_t> kind(scene.gone.size(), Plain);
+    for (std::size_t i = 0; i < kind.size(); ++i) {
+      if (scene.gone[i] == 0 && steps[i] <= reach &&
+          (ground.known[i] == 0 || ground.off[i] > std::max(kPlainGround, kStandsOut * std::min(ground.strays[i], kPlainGround)))) {
+        kind[i] = ground.known[i] != 0 && ground.strays[i] < kPlainGround ? Odd : Else;
+      }
+    }
+    std::vector<Spot> more;
+    addHanging(scene, steps, kind, reach, more);
+    if (blurred(whole, steps)) {
+      addFading(scene, steps, kind, ground, reach, more);
+    }
+    if (more.empty()) {
+      return hole;
+    }
+
+    // One pixel more on each side, as an outline gets.
+    const auto [leftmost, rightmost] = std::ranges::minmax(more, {}, &Spot::x);
+    const auto [highest, lowest] = std::ranges::minmax(more, {}, &Spot::y);
+    const int x0 = std::min(hole.x, std::max(0, left + ((leftmost.x - 1) * step)));
+    const int y0 = std::min(hole.y, std::max(0, top + ((highest.y - 1) * step)));
+    const int x1 = std::max(hole.x + hole.width, std::min(photo.width, left + ((rightmost.x + 2) * step)));
+    const int y1 = std::max(hole.y + hole.height, std::min(photo.height, top + ((lowest.y + 2) * step)));
+    Hole out{.x = x0, .y = y0, .width = x1 - x0, .height = y1 - y0, .in = std::vector<std::uint8_t>(cell(x1 - x0, 0, y1 - y0))};
+    for (int y = 0; y < hole.height; ++y) {
+      std::copy_n(hole.in.data() + cell(hole.width, 0, y), hole.width, out.in.data() + cell(out.width, hole.x - x0, hole.y - y0 + y));
+    }
+    for (const Spot& s : more) {
+      for (int y = std::max(y0, top + ((s.y - 1) * step)); y < std::min(y1, top + ((s.y + 2) * step)); ++y) {
+        for (int x = std::max(x0, left + ((s.x - 1) * step)); x < std::min(x1, left + ((s.x + 2) * step)); ++x) {
+          out.in[cell(out.width, x - x0, y - y0)] = 1;
+        }
       }
     }
     return out;
