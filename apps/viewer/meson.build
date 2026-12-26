@@ -40,6 +40,10 @@ test('hide_list', executable('hide_list_test', 'tests/hide_list_test.cpp', link_
 test('form_fields', executable('form_fields_test', 'tests/form_fields_test.cpp', link_with: _model,
   include_directories: include_directories('src'), cpp_args: _warnings))
 
+test('page_words', executable('page_words_test', 'tests/page_words_test.cpp', 'src/page_words.cpp', 'src/annotations.cpp',
+  include_directories: include_directories('src'), dependencies: [dependency('pangocairo'), dependency('glib-2.0')],
+  cpp_args: _warnings))
+
 test('signature', executable('signature_test', 'tests/signature_test.cpp', 'src/annotations.cpp',
   include_directories: include_directories('src'), dependencies: [dependency('pangocairo'), dependency('glib-2.0')],
   cpp_args: _warnings))
@@ -66,11 +70,13 @@ _viewer_app = shared_library('andromeda-viewer',
   'src/hide_view.cpp',
   'src/keep_reading.cpp',
   'src/new_file.cpp',
+  'src/page_edit.cpp',
   'src/page_extras.cpp',
   'src/page_grid.cpp',
   'src/page_pictures.cpp',
   'src/page_split.cpp',
   'src/page_text.cpp',
+  'src/page_words.cpp',
   'src/pages_view.cpp',
   'src/save_copy.cpp',
   'src/seal_keys.cpp',

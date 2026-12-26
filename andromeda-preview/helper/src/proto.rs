@@ -130,6 +130,24 @@ pub const OP_SEAL_LOOK: u32 = 61;
 pub const OP_SEAL_OUT: u32 = 62;
 /// a = a seal of the last `OP_SEALS`; fd = a file open for writing: the document as it was sealed. Reply `OP_SAVED`.
 pub const OP_SEAL_BEFORE: u32 = 63;
+/// The text and pictures a page came with (`page_edit.rs`). a = page index. Reply `OP_BLOCKS_REPLY`.
+pub const OP_BLOCKS: u32 = 49;
+/// a = page index, b = a block of text, c = how many changes the document held when it was told. Reply `OP_BLOCK_REPLY`.
+pub const OP_BLOCK_OPEN: u32 = 50;
+/// fd = the words of the open block from now on (`Pdf::write_block`). Reply `OP_EDIT_REPLY`; behind the page index in its
+/// fd comes what `OP_BLOCK_REPLY` begins with.
+pub const OP_BLOCK_WRITE: u32 = 51;
+/// a = page index, b = a block or picture, c = how many changes the document held when it was told, or `u32::MAX` for
+/// the open block. Reply `OP_EDIT_REPLY`,
+/// as for the two after it.
+pub const OP_BLOCK_REMOVE: u32 = 52;
+/// a, b, c as for `OP_BLOCK_REMOVE`; payload = its new box, 4 f32 in points.
+pub const OP_PICTURE_PLACE: u32 = 53;
+/// a, b, c as for `OP_BLOCK_REMOVE`; fd = u32 width, u32 height, then the pixels, premultiplied BGRA.
+pub const OP_PICTURE_SWAP: u32 = 54;
+/// a = page index, c as for `OP_BLOCK_REMOVE`; fd = the box it goes into, 4 f32 in points, then as for `OP_PICTURE_SWAP`.
+/// Reply `OP_EDIT_REPLY`.
+pub const OP_PICTURE_ADD: u32 = 55;
 pub const PAPER_WHITE: u32 = 0;
 pub const PAPER_CREAM: u32 = 1;
 pub const PAPER_DARK: u32 = 2;
@@ -218,6 +236,15 @@ pub const OP_SEALS_REPLY: u32 = 0xa0;
 /// a, b = where the hex digits of the signature go in the file, low half first; c = how many fit. It is one of every byte
 /// of the file but those and the bracket on each side.
 pub const OP_SEAL_OPEN: u32 = 0xa1;
+/// a = page, b = blocks and pictures, c = how many changes the document holds; fd (b + d > 0) = b records of 4 f32 box in
+/// points, u32 kind (0 line, 1 paragraph, 2 item of a list, 3 cell, 4 picture), u32 1 for lines at an angle, 2 for a
+/// picture that fills the page, 4 for text that a picture hides some of, 8 for a picture that hides all under it; then d colours of the page, 0xRRGGBB, those most used first.
+pub const OP_BLOCKS_REPLY: u32 = 0x9A;
+/// a = page, b = the block; fd = 4 f32 box, 4 f32 the part of the page that changed, u32 1 when letters are not the file's own, u32 carets, for each u32 place in
+/// the text (in letters of Unicode), 2 f32 its foot and 2 f32 its head; then u32 alignment (0 left, 1 center, 2 right,
+/// 3 both), u32 pieces, for each a type as in `OP_TYPE_REPLY`, u32 1 when underlined, u32 byte length and the text; then
+/// u32 fonts of the file, for each u32 id, u32 byte length and its name.
+pub const OP_BLOCK_REPLY: u32 = 0x9B;
 pub const MAX_SIZES: u32 = 4096;
 /// a = ERR_*.
 pub const OP_ERROR: u32 = 0xff;
@@ -249,6 +276,10 @@ pub const ERR_MISSING: u32 = 12;
 pub const ERR_READ_ONLY: u32 = 13;
 /// The form wants another kind of value there.
 pub const ERR_VALUE: u32 = 14;
+/// The text needs more room than the page has there.
+pub const ERR_ROOM: u32 = 15;
+/// No font has these letters.
+pub const ERR_LETTERS: u32 = 16;
 
 pub const WORDS: usize = 6;
 pub const SIZE: usize = WORDS * 4;

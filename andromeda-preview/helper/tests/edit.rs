@@ -1,5 +1,5 @@
 use andromeda_preview_helper::proto::{
-    self, ERR_RANGE, Msg, OP_ANNOT_ADD, OP_ANNOT_COLOR, OP_ANNOT_REMOVE, OP_COPY_CROP, OP_COPY_HIDDEN, OP_COPY_HIDE, OP_COPY_INFO, OP_COPY_MADE, OP_COPY_MAKE, OP_COPY_OPEN, OP_COPY_PICTURE, OP_COPY_SAVE, OP_EDIT_REPLY, OP_FIELD_SET, OP_FIELDS, OP_HIDE_FIND, OP_HIDE_FOUND, OP_MARKS, OP_MARKS_REPLY,
+    self, ERR_RANGE, Msg, OP_ANNOT_ADD, OP_ANNOT_COLOR, OP_ANNOT_REMOVE, OP_COPY_CROP, OP_COPY_HIDDEN, OP_COPY_HIDE, OP_COPY_INFO, OP_COPY_MADE, OP_COPY_MAKE, OP_COPY_OPEN, OP_COPY_PICTURE, OP_COPY_SAVE, OP_EDIT_REPLY, OP_FIELD_SET, OP_FIELDS, OP_HIDE_FIND, OP_HIDE_FOUND, OP_MARKS, OP_MARKS_REPLY, OP_BLOCK_OPEN, OP_BLOCK_REMOVE, OP_BLOCK_REPLY, OP_BLOCK_WRITE, OP_BLOCKS, OP_BLOCKS_REPLY, OP_PICTURE_ADD, OP_PICTURE_PLACE,
     OP_REDO, OP_SAVE, OP_SAVED, OP_SEAL_BEFORE, OP_SEAL_LOOK, OP_SEAL_OPEN, OP_SEAL_OUT, OP_SEALS, OP_SEALS_REPLY, OP_UNDO,
 };
 use command_fds::{CommandFdExt, FdMapping};
@@ -503,4 +503,113 @@ fn a_document_is_sealed_and_says_who_did_it() {
     assert_eq!(helper.ask(Msg::new(OP_SEAL_BEFORE, 0, 0, 0, 0), write("before.pdf")).op, OP_SAVED);
     assert_eq!(std::fs::read(at("before.pdf")).unwrap(), bytes);
     assert_eq!(helper.ask(Msg::new(OP_SEAL_BEFORE, 1, 0, 0, 0), write("none")).a, ERR_RANGE);
+}
+
+fn data(fd: Option<OwnedFd>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    if let Some(fd) = fd {
+        let mut file = std::fs::File::from(fd);
+        file.seek(SeekFrom::Start(0)).unwrap();
+        file.read_to_end(&mut bytes).unwrap();
+    }
+    bytes
+}
+
+fn word(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+
+/// A page with two lines of text and a picture.
+fn page_with_words() -> tempfile::NamedTempFile {
+    let out = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
+    let surface = cairo::PdfSurface::new(400.0, 300.0, out.path()).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    cr.select_font_face("Liberation Serif", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+    cr.set_font_size(14.0);
+    for (y, words) in [(50.0, "The first line of it"), (100.0, "Another one")] {
+        cr.move_to(40.0, y);
+        cr.show_text(words).unwrap();
+    }
+    let mut photo = cairo::ImageSurface::create(cairo::Format::ARgb32, 40, 30).unwrap();
+    photo.data().unwrap().fill(200);
+    cr.set_source_surface(&photo, 200.0, 200.0).unwrap();
+    cr.paint().unwrap();
+    drop(cr);
+    surface.finish();
+    out
+}
+
+/// Everything after the caret places of a block reply that begins at `at`: where that is.
+fn after_places(b: &[u8], at: usize) -> usize {
+    at + 40 + word(b, at + 36) as usize * 20
+}
+
+#[test]
+fn the_words_of_a_page_are_changed_key_by_key_and_undone_in_one_step() {
+    let file = page_with_words();
+    let helper = Helper::start(file.path());
+    let (reply, fd) = helper.ask_data(Msg::new(OP_BLOCKS, 0, 0, 0, 0), None);
+    assert_eq!((reply.op, reply.b, reply.c, reply.d), (OP_BLOCKS_REPLY, 3, 0, 1));
+    let blocks = data(fd);
+    assert_eq!((0..3).map(|i| word(&blocks, i * 24 + 16)).collect::<Vec<_>>(), [0, 0, 4]);
+
+    let (reply, fd) = helper.ask_data(Msg::new(OP_BLOCK_OPEN, 0, 1, 0, 0), None);
+    assert_eq!(reply.op, OP_BLOCK_REPLY);
+    let open = data(fd);
+    // As many places for the caret as letters, and one more.
+    assert_eq!(word(&open, 36), 12);
+    let tail = after_places(&open, 0);
+    assert_eq!((word(&open, tail), word(&open, tail + 4)), (0, 1));
+    let text = open.windows(11).position(|w| w == b"Another one").unwrap();
+    assert!(open[text + 11..].ends_with(b"Liberation Serif"));
+
+    let mut look = open[tail + 8..text - 4].to_vec();
+    let write = |text: &str| {
+        let mut bytes = u32::MAX.to_le_bytes().to_vec();
+        bytes.extend(1_u32.to_le_bytes());
+        bytes.extend(&look);
+        bytes.extend(u32::try_from(text.len()).unwrap().to_le_bytes());
+        bytes.extend(text.as_bytes());
+        helper.ask_data(Msg::new(OP_BLOCK_WRITE, 0, 0, 0, 0), Some(self::body(&bytes)))
+    };
+    for text in ["Another onew", "Another onewo", "Another two"] {
+        let (reply, fd) = write(text);
+        assert_eq!((reply.op, reply.a, reply.c), (OP_EDIT_REPLY, 1, 1), "{text}");
+        let bytes = data(fd);
+        assert_eq!((word(&bytes, 0), word(&bytes, 40) as usize), (0, text.chars().count() + 1));
+    }
+    // The words that were there are no change.
+    assert_eq!(write("Another one").0.c, 0);
+    assert_eq!(write("Another two").0.c, 1);
+    let saved = helper.save();
+    let doc = poppler::Document::from_file(&format!("file://{}", saved.path().display()), None).unwrap();
+    assert!(doc.page(0).unwrap().text().unwrap().contains("Another two"));
+
+    assert_eq!(helper.ask(Msg::new(OP_UNDO, 0, 0, 0, 0), None).c, 0);
+    // What the block was is no longer so.
+    look.clear();
+    let (reply, _) = helper.ask_data(Msg::new(OP_BLOCK_REMOVE, 0, 1, 7, 0), None);
+    assert_eq!((reply.op, reply.a), (proto::OP_ERROR, ERR_RANGE));
+    assert_eq!(helper.ask(Msg::new(OP_BLOCK_REMOVE, 0, 1, 0, 0), None).c, 1);
+    let (reply, fd) = helper.ask_data(Msg::new(OP_BLOCKS, 0, 0, 0, 0), None);
+    assert_eq!((reply.b, reply.c), (2, 1));
+    let place: Vec<u8> = [100.0_f32, 100.0, 180.0, 160.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    drop(fd);
+    let (reply, _) = helper.ask_with(Msg::new(OP_PICTURE_PLACE, 0, 1, 1, 0), &place, None);
+    assert_eq!((reply.op, reply.c), (OP_EDIT_REPLY, 2));
+    let blocks = data(helper.ask_data(Msg::new(OP_BLOCKS, 0, 0, 0, 0), None).1);
+    let at = |i: usize| f32::from_bits(word(&blocks, 24 + i * 4));
+    assert!((at(0) - 100.0).abs() < 0.1 && (at(3) - 160.0).abs() < 0.1, "{:?}", [0, 1, 2, 3].map(at));
+
+    // Two pixels beside each other, into a square: as wide as it, half as high, in its middle.
+    let mut pixels = f32s(&[20.0, 200.0, 60.0, 240.0]);
+    pixels.extend(u32s(&[2, 1]));
+    pixels.extend([255, 0, 0, 255, 0, 0, 255, 255]);
+    let (reply, _) = helper.ask_data(Msg::new(OP_PICTURE_ADD, 0, 0, 2, 0), Some(self::body(&pixels)));
+    assert_eq!((reply.op, reply.c), (OP_EDIT_REPLY, 3));
+    let (reply, fd) = helper.ask_data(Msg::new(OP_BLOCKS, 0, 0, 0, 0), None);
+    assert_eq!(reply.b, 3);
+    let blocks = data(fd);
+    let at = [0, 1, 2, 3].map(|i| f32::from_bits(word(&blocks, 48 + i * 4)));
+    assert!(at.iter().zip([20.0, 210.0, 60.0, 230.0]).all(|(a, b)| (a - b).abs() < 0.1), "{at:?}");
 }

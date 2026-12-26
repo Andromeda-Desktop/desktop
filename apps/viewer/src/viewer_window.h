@@ -12,6 +12,7 @@
 #include "helper_client.h"
 #include "image_loader.h"
 #include "page_text.h"
+#include "page_edit.h"
 #include "pages_view.h"
 #include "seal_view.h"
 #include "seals.h"
@@ -64,9 +65,9 @@ namespace viewer {
   class ViewerWindow {
   public:
     // What a press on a page does.
-    enum class Tool : std::uint8_t { Select, Highlight, Note, Draw, Type, Tick, Sign, Hide, Arrange };
+    enum class Tool : std::uint8_t { Select, Edit, Highlight, Note, Draw, Type, Tick, Sign, Hide, Arrange };
     // The words in the caption: each brings its own tools to the bar at the bottom.
-    enum class Word : std::uint8_t { Read, Mark, Sign, Hide, Pages };
+    enum class Word : std::uint8_t { Read, Edit, Mark, Sign, Hide, Pages };
 
     // Helper jobs in flight across every document of one window; `released` runs when one ends.
     struct RenderBudget {
@@ -124,11 +125,12 @@ namespace viewer {
     void print(desk::PrintDialog& dialog);
     void setTool(Tool tool);
     [[nodiscard]] static constexpr Word wordOf(Tool tool) {
-      return tool == Tool::Select ? Word::Read : tool <= Tool::Draw ? Word::Mark : tool <= Tool::Sign ? Word::Sign : tool == Tool::Hide ? Word::Hide : Word::Pages;
+      return tool == Tool::Select ? Word::Read : tool == Tool::Edit ? Word::Edit : tool <= Tool::Draw ? Word::Mark : tool <= Tool::Sign ? Word::Sign : tool == Tool::Hide ? Word::Hide : Word::Pages;
     }
     // Takes up the tool that was last in hand under this word.
     void setWord(Word word);
     void read() { setWord(Word::Read); }
+    void edit() { setWord(Word::Edit); }
     void mark() { setWord(Word::Mark); }
     void sign() { setWord(Word::Sign); }
     void hide() { setWord(Word::Hide); }
@@ -405,10 +407,15 @@ namespace viewer {
       std::vector<std::uint8_t> body;      // goes along in a memfd when it holds something
       std::optional<RectF> box = std::nullopt; // AnnotPlace: as the file has it
       std::shared_ptr<preview::SharedFd> fd = nullptr; // in place of a body: another document
+      // Gets what the reply says behind the pages, and draws them; without it they are drawn again here.
+      std::function<void(std::span<const std::uint8_t> rest)> made = nullptr;
     };
     // `done` gets the id of the mark or field, `refused` the helper's error.
     void change(const Change& change, std::function<void(std::uint32_t id)> done = {},
                 std::function<void(std::uint32_t error)> refused = {});
+    // Edit: the text and pictures of the pages (viewer_window_edit.cpp).
+    void enterEdit();
+    std::unique_ptr<PageEdit> m_edit;
     // The Pages view (viewer_window_pages.cpp).
     [[nodiscard]] bool arranging() const { return m_mode == Mode::Pdf && m_tool == Tool::Arrange && m_pagesView; }
     void enterPages();
@@ -902,9 +909,11 @@ namespace viewer {
     std::unique_ptr<PageReader> m_reader; // null without a session bus; after what its hooks use
   };
 
+  // Changing the text of a page stays out of a release until it holds up on enough files: ANDROMEDA_VIEWER_EDIT=1 shows it.
+  [[nodiscard]] bool editShown();
   // The words in the caption that work today, in ViewerWindow::Word's order.
-  inline constexpr std::array kWords{ViewerWindow::Word::Read, ViewerWindow::Word::Mark, ViewerWindow::Word::Sign, ViewerWindow::Word::Hide,
-                                     ViewerWindow::Word::Pages};
+  [[nodiscard]] std::span<const ViewerWindow::Word> captionWords();
+  [[nodiscard]] std::size_t captionIndex(ViewerWindow::Word word); // in those
   [[nodiscard]] std::string wordName(ViewerWindow::Word word);
 
   // The colour of a page, and of what is written on it.

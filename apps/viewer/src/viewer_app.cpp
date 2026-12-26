@@ -104,6 +104,9 @@ namespace viewer {
     add("tool.hide", i18n::tr("viewer.words.hide"), "Tools", XKB_KEY_4, KeyMod::Alt, &ViewerWindow::hide);
     add("tool.pages", i18n::tr("viewer.words.pages"), "Tools", XKB_KEY_5, KeyMod::Alt, &ViewerWindow::arrange);
     add("hide.go", i18n::tr("viewer.hide.go"), "Tools", 0, 0, &ViewerWindow::hideForGood);
+    if (editShown()) {
+      add("tool.edit", i18n::tr("viewer.words.edit"), "Tools", XKB_KEY_6, KeyMod::Alt, &ViewerWindow::edit);
+    }
     add("pages.add", i18n::tr("viewer.commands.add-pages"), "Tools", 0, 0, &ViewerWindow::addPages);
     add("pages.split", i18n::tr("viewer.commands.split-pages"), "Tools", 0, 0, &ViewerWindow::splitPages);
     add("sign.seal", i18n::tr("viewer.seal.title"), "Tools", 0, 0, &ViewerWindow::sealDocument);

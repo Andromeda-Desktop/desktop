@@ -459,7 +459,15 @@ fn middle(height: f64, size: f64) -> f64 {
 pub fn with_nepali(family: &str, nepali: &str, kind: Kind) -> String {
     let usual = if kind == Kind::Serif { "Noto Serif Devanagari" } else { "Noto Sans Devanagari" };
     let nepali = if nepali.is_empty() { usual } else { nepali };
-    if family == nepali { family.to_owned() } else { format!("{family},{nepali}") }
+    // A standard name stands for a font with its measures. Named here, that font comes before the Nepali one, which has
+    // Latin letters of its own.
+    let alike = match family {
+        "Times" => ",Times New Roman,Liberation Serif,Tinos,Nimbus Roman",
+        "Helvetica" => ",Arial,Liberation Sans,Arimo,Nimbus Sans",
+        "Courier" => ",Courier New,Liberation Mono,Cousine,Nimbus Mono PS",
+        _ => "",
+    };
+    if family == nepali { family.to_owned() } else { format!("{family}{alike},{nepali}") }
 }
 
 fn description(face: &Face, family: &str, size: f64) -> pango::FontDescription {

@@ -460,12 +460,22 @@ pub fn odd(text: &str) -> usize {
 
 /// The keys of the font `id` of a document, by what is written with it on the pages at its start.
 pub(crate) fn of(doc: &Doc, id: Id) -> Option<Keys> {
-    /// Pages looked at, and words that are enough to tell.
-    const PAGES: usize = 12;
-    const ENOUGH: usize = 200;
     let object = doc.get(id);
     let name = object.dict()?.get("BaseFont").and_then(Obj::name).map(|n| String::from_utf8_lossy(n).into_owned()).unwrap_or_default();
     let named = named(&name);
+    let texts = doc.said_by_font();
+    let own = texts.get(&Some(id)).map_or("", String::as_str);
+    let found = keys(own, named);
+    if found.sure() {
+        return Some(found.keys);
+    }
+    let beside = || texts.values().any(|text| keys(text, None).sure());
+    named.or_else(|| (odd(own) * 3 >= found.words.max(1) && beside()).then_some(found.keys))
+}
+
+/// What the first pages say in each font, as its codes tell it.
+pub(crate) fn said_by_font(doc: &Doc) -> HashMap<Option<Id>, String> {
+    const PAGES: usize = 12;
     let mut texts: HashMap<Option<Id>, String> = HashMap::new();
     for page in doc.pages().iter().take(PAGES) {
         let all = letters(doc, page);
@@ -479,17 +489,8 @@ pub(crate) fn of(doc: &Doc, id: Id) -> Option<Keys> {
             text.push_str(all.says(letter));
             (line, end) = (letter.y, letter.x + letter.dx);
         }
-        if texts.get(&Some(id)).is_some_and(|text| text.split_whitespace().take(ENOUGH).count() == ENOUGH) {
-            break;
-        }
     }
-    let own = texts.get(&Some(id)).map_or("", String::as_str);
-    let found = keys(own, named);
-    if found.sure() {
-        return Some(found.keys);
-    }
-    let beside = || texts.values().any(|text| keys(text, None).sure());
-    named.or_else(|| (odd(own) * 3 >= found.words.max(1) && beside()).then_some(found.keys))
+    texts
 }
 
 /// The keys of a font by its name. The six letters and the plus of one whose unused letters were left out don't count.

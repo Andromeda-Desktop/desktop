@@ -8,7 +8,7 @@
 use crate::cms::{self, Signer, State};
 use crate::doc::{Doc, Snapshot, packed};
 use crate::form::change_form;
-use crate::marks::{Picture, change_list, now, picture_of, put, style_of, upright};
+use crate::marks::{Picture, change_list, now, put, style_of, upright};
 use crate::near::Type;
 use crate::object::{Dict, Id, Obj, decode_text, numbers};
 use crate::qpdf::{Decode, Error, Qpdf, Write};
@@ -636,7 +636,7 @@ fn look(doc: &mut Doc, page: &crate::doc::Page, w: f64, h: f64, new: &New<'_>) -
         } else if let Some(p) = picture {
             let (pw, ph) = (f64::from(p.width), f64::from(p.height));
             let scale = (wide / pw).min(above / ph);
-            place("Picture", picture_of(doc, p), [pw * scale, 0.0, 0.0, ph * scale, side, under + side / 2.0]);
+            place("Picture", p.add(doc), [pw * scale, 0.0, 0.0, ph * scale, side, under + side / 2.0]);
         } else if !new.name.is_empty() {
             place("Name", line(doc, new.name, (above * 0.6).min(16.0), wide, above)?, at(under + side / 2.0));
         }

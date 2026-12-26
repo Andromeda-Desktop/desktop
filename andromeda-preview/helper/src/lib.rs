@@ -9,6 +9,7 @@ pub mod font;
 mod hide;
 pub mod media;
 mod old;
+mod page_edit;
 mod pages;
 pub mod paper;
 pub mod proto;
@@ -136,6 +137,13 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
             (Source::Pdf(pdf), proto::OP_ANNOT_PLACE) => pdf.place_annot(req.b, &payload),
             (Source::Pdf(pdf), proto::OP_ANNOT_REWRITE) => pdf.rewrite_annot(req.b, req.c == 1, req_fd),
             (Source::Pdf(pdf), proto::OP_TYPE_AT) => pdf.type_at(req.a, &payload),
+            (Source::Pdf(pdf), proto::OP_BLOCKS) => pdf.blocks(req.a),
+            (Source::Pdf(pdf), proto::OP_BLOCK_OPEN) => pdf.open_block(req.a, req.b, req.c),
+            (Source::Pdf(pdf), proto::OP_BLOCK_WRITE) => pdf.write_block(req_fd),
+            (Source::Pdf(pdf), proto::OP_BLOCK_REMOVE) => pdf.remove_block(req.a, req.b, req.c),
+            (Source::Pdf(pdf), proto::OP_PICTURE_PLACE) => pdf.place_picture(req.a, req.b, req.c, &payload),
+            (Source::Pdf(pdf), proto::OP_PICTURE_SWAP) => pdf.swap_picture(req.a, req.b, req.c, req_fd),
+            (Source::Pdf(pdf), proto::OP_PICTURE_ADD) => pdf.add_picture(req.a, req.c, req_fd),
             (Source::Pdf(pdf), proto::OP_ANNOT_TEXT) => pdf.annot_text(req.b),
             (Source::Pdf(pdf), proto::OP_ANNOT_COLOR) => pdf.color_annot(req.b, req.c),
             (Source::Pdf(pdf), proto::OP_FIELDS) => pdf.fields(),

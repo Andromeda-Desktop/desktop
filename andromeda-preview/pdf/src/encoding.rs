@@ -75,8 +75,8 @@ impl Face {
         };
         Self {
             family: family.to_owned(),
-            bold: has(&["bold", "black", "heavy", "cmbx", "sfbx", "hebo", "tibo", "tibi", "cobo"]),
-            italic: has(&["italic", "oblique", "tiit", "tibi", "slanted"]),
+            bold: has(&["bold", "black", "heavy", "cmbx", "sfbx", "hebo", "tibo", "tibi", "cobo"]) || (lower.contains("-medi") && !lower.contains("medium")),
+            italic: has(&["italic", "oblique", "tiit", "tibi", "slanted", "-mediital", "-reguital"]),
             like: None,
         }
     }
@@ -107,7 +107,7 @@ impl Face {
             Kind::Sans
         } else if has(&[
             "times", "serif", "georgia", "garamond", "minion", "palatino", "pagella", "palladio", "cambria", "caladea", "bookman",
-            "roman", "termes", "nimbusrom", "p052", "c059", "bookman", "lucidabright", "utopia", "warnock", "libertin", "stix", "bodoni", "baskerville", "caslon", "century", "charter", "didot", "antiqua", "cmr", "cmbx", "cmmi", "cmti", "cmsy", "cmcsc", "sfrm", "sfbx", "sfti", "slab", "mincho",
+            "roman", "termes", "nimbusrom", "p052", "c059", "bookman", "lucidabright", "utopia", "warnock", "libertin", "stix", "bodoni", "baskerville", "caslon", "century", "charter", "didot", "antiqua", "cmr", "cmbx", "cmmi", "cmti", "cmsy", "cmcsc", "sfrm", "sfbx", "sfti", "slab", "mincho", "constantia", "latinmodernroman", "merriweather", "playfair", "crimson",
             "ming", "song", "kozmin", "batang",
         ]) {
             Kind::Serif

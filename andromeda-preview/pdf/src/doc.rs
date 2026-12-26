@@ -122,6 +122,8 @@ pub struct Doc {
     pages: RefCell<Option<Rc<Vec<Page>>>>,
     /// How the fonts asked for so far store Nepali.
     old: RefCell<HashMap<Id, Option<Keys>>>,
+    /// What its first pages say in each font, once a font was asked for.
+    said: RefCell<Option<Rc<HashMap<Option<Id>, String>>>>,
 }
 
 const MAX_PAGES: usize = 200_000;
@@ -175,6 +177,7 @@ impl Doc {
             cache: RefCell::default(),
             pages: RefCell::default(),
             old: RefCell::default(),
+            said: RefCell::default(),
         })
     }
 
@@ -187,6 +190,16 @@ impl Doc {
         let found = legacy::of(self, id);
         self.old.borrow_mut().insert(id, found);
         found
+    }
+
+    /// What its first pages say in each font. Read once: every font of a page asks for it.
+    pub(crate) fn said_by_font(&self) -> Rc<HashMap<Option<Id>, String>> {
+        let known = self.said.borrow().clone();
+        known.unwrap_or_else(|| {
+            let said = Rc::new(legacy::said_by_font(self));
+            *self.said.borrow_mut() = Some(Rc::clone(&said));
+            said
+        })
     }
 
     #[must_use]

@@ -3,6 +3,8 @@
 #include "app/app_window.h"
 #include "core/log.h"
 #include "ui/controls/button.h"
+#include "ui/controls/scroll_view.h"
+#include "ui/style.h"
 
 #include <algorithm>
 #include <cstring>
@@ -20,7 +22,7 @@ namespace viewer {
       return;
     }
     const std::uint32_t op = change.msg.op;
-    auto answered = [this, op, page = change.msg.a, kind = change.msg.b, done = std::move(done), refused = std::move(refused),
+    auto answered = [this, op, made = change.made, page = change.msg.a, kind = change.msg.b, done = std::move(done), refused = std::move(refused),
                      generation = m_generation](const preview::HelperReply& reply) {
       if (generation != m_generation) {
         return;
@@ -61,6 +63,18 @@ namespace viewer {
             pages.push_back(page);
           }
         }
+      }
+      if (made) {
+        const auto bytes = reply.data != nullptr ? reply.data->bytes() : std::span<const std::uint8_t>{};
+        if (m_undoButton != nullptr) {
+          m_undoButton->setEnabled(m_depth > 0);
+        }
+        made(bytes.subspan(std::min<std::size_t>(bytes.size(), static_cast<std::size_t>(reply.msg.a) * 4)));
+        updateTitle();
+        return;
+      }
+      if (m_edit) {
+        m_edit->changed();
       }
       kLog.info("change {} on {} pages, {} in the document", op, pages.size(), depth);
       if (op == preview::op::AnnotAdd) {
@@ -156,19 +170,71 @@ namespace viewer {
       fillMarks(page);
     }
     cancelTyping();
+    if (m_edit) {
+      m_edit->finish();
+    }
     change({.msg = {.op = op}});
   }
 
   void ViewerWindow::undo() {
+    if (m_edit && m_edit->undo()) {
+      return;
+    }
     if (m_depth > 0 || m_changing > 0) {
       history(preview::op::Undo);
     }
   }
 
   void ViewerWindow::redo() {
+    if (m_edit && m_edit->redo()) {
+      return;
+    }
     if (m_mode == Mode::Pdf) {
       history(preview::op::Redo);
     }
+  }
+
+  void ViewerWindow::enterEdit() {
+    m_edit = std::make_unique<PageEdit>(PageEdit::Host{
+        .window = &m_window, .helper = [this] { return m_helper.get(); },
+        .sheet = [this](std::size_t page) { return page < m_markLayers.size() && m_markLayers[page] != nullptr ? m_markLayers[page]->parent() : nullptr; },
+        .size = [this](std::size_t page) { return m_model.pageSize(page); }, .zoom = [this] { return m_model.zoom(); },
+        .renderPage = [this](std::size_t page) { return renderPage(page); },
+        .fromFile = [this](std::size_t page, const RectF& area) { return fromFile(page, area); },
+        .toFile = [this](std::size_t page, const RectF& area) { return toFile(page, area); },
+        .visible =
+            [this] {
+              const float top = m_scroll != nullptr ? m_scroll->scrollOffset() : m_scrollOffset;
+              return m_model.visiblePages(top, top + (m_scroll != nullptr ? m_scroll->height() : m_areaHeight));
+            },
+        .change =
+            [this](preview::HelperMsg msg, std::vector<std::uint8_t> body, std::optional<RectF> box,
+                   std::function<void(std::span<const std::uint8_t>)> made, std::function<void(std::uint32_t)> refused) {
+              change({.msg = msg, .body = std::move(body), .box = box, .made = std::move(made)}, {}, std::move(refused));
+            },
+        .reveal =
+            [this](std::size_t page, const RectF& area) {
+              // Only as far as it takes: the page is not to jump under who writes on it.
+              if (m_scroll == nullptr) {
+                return;
+              }
+              const float margin = Tokens::spaceP24 * m_window.uiScale();
+              const float top = m_model.pageBox(page).y0 + area.y0 * m_model.zoom() - margin;
+              const float bottom = m_model.pageBox(page).y0 + area.y1 * m_model.zoom() + margin;
+              const float view = m_scroll->height() - barSpace();
+              if (const float at = m_scroll->scrollTarget(); bottom - top < view && (top < at || bottom > at + view)) {
+                m_scroll->glideTo(std::max(0.0F, top < at ? top : bottom - view));
+              }
+            },
+        .draw = [this](std::size_t page) { rerenderPage(page); }, .drop = [this](TextureHandle texture) { m_dropped.push_back(texture); },
+        .changing = [this] { return m_changing > 0; }, .bars = [this] { refreshBars(); },
+        .toast =
+            [this](std::string text) {
+              if (m_toast) {
+                m_toast(std::move(text), {}, {});
+              }
+            },
+        .chooser = [this] { return m_chooser ? m_chooser() : nullptr; }});
   }
 
   std::uint64_t ViewerWindow::keepInk(PendingInk ink) {
