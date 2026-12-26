@@ -364,7 +364,10 @@ namespace andromeda::index {
     if (kind == SQLITE_OK || kind == SQLITE_ROW || kind == SQLITE_DONE || kind == SQLITE_CONSTRAINT) {
       return result;
     }
-    std::fprintf(stderr, "andromeda-index: %s\n", sqlite3_errmsg(m_db));
+    if (!m_damaged) { // then nearly every call fails
+      std::fprintf(stderr, "andromeda-index: %s\n", sqlite3_errmsg(m_db));
+    }
+    m_damaged = m_damaged || kind == SQLITE_CORRUPT || kind == SQLITE_NOTADB;
     m_lost = true;
     m_failed = m_writing;
     return result;
