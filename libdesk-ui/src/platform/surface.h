@@ -283,6 +283,8 @@ public:
   [[nodiscard]] std::uint32_t height() const noexcept { return m_height; }
   [[nodiscard]] std::int32_t bufferScale() const noexcept { return m_bufferScale; }
   [[nodiscard]] float effectiveBufferScale() const noexcept;
+  // The scale its content shows at on the output, whatever resolution the buffer renders at: what a child sizes by.
+  [[nodiscard]] float outputScale() const noexcept;
   [[nodiscard]] std::uint32_t bufferWidthFor(std::uint32_t logicalWidth) const noexcept;
   [[nodiscard]] std::uint32_t bufferHeightFor(std::uint32_t logicalHeight) const noexcept;
 

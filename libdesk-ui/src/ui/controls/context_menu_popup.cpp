@@ -118,7 +118,7 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
   // Text measures at the scale it draws at: the parent's. An app window does not know its output, so the
   // output's scale is only the fallback.
   if (request.parent.surface != nullptr) {
-    m_sizing.textScale = request.parent.surface->effectiveBufferScale();
+    m_sizing.textScale = request.parent.surface->outputScale();
   } else if (const auto out = m_display.outputInfo(request.parent.output); out.has_value()) {
     m_sizing.textScale = out->scale;
   }
