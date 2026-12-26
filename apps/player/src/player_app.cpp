@@ -1200,6 +1200,9 @@ bool PlayerWindow::play(std::span<const std::string> paths, MpvPlayer::LoadMode 
     placeVideo();
   }
 #endif
+  if (std::ranges::all_of(paths, [](const std::string& item) { return MusicLibrary::hasAudioExtension(item); })) {
+    mpv().resetModes();
+  }
   if (m_app.quitting() || !m_session.openDocuments(paths, start, mode)) {
     return false;
   }

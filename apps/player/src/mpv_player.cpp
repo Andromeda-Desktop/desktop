@@ -817,6 +817,11 @@ void MpvPlayer::setRepeat(Repeat repeat) {
   }
 }
 
+void MpvPlayer::resetModes() {
+  setSpeed(1.0);
+  setRepeat(Repeat::Off);
+}
+
 void MpvPlayer::setAutoAdvance(bool advance) {
   if (m_mpv != nullptr && advance != m_autoAdvance
       && command({"set", "keep-open", advance ? "yes" : "always"})) {
@@ -1014,6 +1019,7 @@ void MpvPlayer::loadList(const std::vector<std::string>& paths, bool albumGain, 
   m_state.eof = false;
   m_state.shuffled = false;
   setAutoAdvance(true);
+  resetModes();
   m_lib->setPropertyString(m_mpv, "replaygain", albumGain ? "album" : "track");
   // The whole list goes in, so Previous reaches the tracks before `start`.
   m_lib->setPropertyString(m_mpv, kPlaylistStart, start < paths.size() ? std::to_string(start).c_str() : "auto");
