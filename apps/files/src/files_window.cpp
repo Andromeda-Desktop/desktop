@@ -303,6 +303,7 @@ namespace {
 namespace {
   constexpr Logger kLog("files");
   constexpr auto kToastTime = std::chrono::seconds(5);
+  constexpr auto kDoubleClick = std::chrono::milliseconds(400); // as in FileBrowser
   constexpr auto kIndexCatchUp = std::chrono::seconds(1); // the index reads a change 200 ms after the last one
 
   std::string uriFor(const fs::path& path) {
@@ -692,8 +693,8 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
         m_app.commands().handleKey(event.sym, event.modifiers)) {
       return true;
     }
-    if (event.pressed && !event.preedit && event.sym == XKB_KEY_Escape && m_detailsOverlay) {
-      m_detailsOverlay = false;
+    if (event.pressed && !event.preedit && event.sym == XKB_KEY_Escape && m_detailsAsked && !m_detailsFits) {
+      m_detailsAsked = false;
       syncDetails();
       return true;
     }
@@ -1293,10 +1294,7 @@ std::unique_ptr<Node> FilesWindow::buildContent(Renderer& renderer, float width,
     pane->setScale(s);
   }
   auto content = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
-  m_detailsFits = width - DetailsPane::kPaneWidth * s >= Tokens::componentFilesDetailsMinBrowseWidth * s;
-  if (m_detailsFits) {
-    m_detailsOverlay = false;
-  }
+  measureDetails(width);
   syncPaneButtons(); // the header was built with the old fit
   const bool showDetails = detailsShown();
   if (canShowDetails()) {
@@ -1516,6 +1514,7 @@ void FilesWindow::onBrowserChanged() {
   if (m_compareOn && (m_panes[1] == nullptr || m_comparedDirs != std::pair{m_panes[0]->location(), m_panes[1]->location()})) {
     refreshCompare();
   }
+  followSelection();
   if (m_details != nullptr && m_stack != nullptr && m_stack->details() != nullptr) {
     m_details->update(location(), selectedPaths(), m_browser->showHidden());
     m_window.invalidate();
@@ -1625,16 +1624,65 @@ void FilesWindow::reopenPlace(const std::string& place) {
   }
 }
 
+// What a content area this wide leaves the files beside the pane.
+void FilesWindow::measureDetails(float width) {
+  const float s = m_window.uiScale();
+  const float files = width - DetailsPane::kPaneWidth * s;
+  m_detailsFits = files >= Tokens::componentFilesDetailsMinBrowseWidth * s;
+  const float panes = m_panes[1] != nullptr ? 2.0F : 1.0F;
+  if (std::exchange(m_detailsAuto, files >= Tokens::componentFilesDetailsAutoBrowseWidth * s * panes)
+      != m_detailsAuto) {
+    m_detailsAsked = false; // it was asked for in the other room
+  }
+}
+
 void FilesWindow::toggleDetails() {
-  if (!m_detailsFits) {
-    m_detailsOverlay = !m_detailsOverlay;
-  } else {
-    m_detailsOpen = !m_detailsOpen;
+  const bool show = !detailsShown();
+  // Where a selection opens the pane, this is the preference; elsewhere, and with nothing selected, only a look.
+  if (m_detailsAuto && (show || m_detailsPicked) && m_detailsOpen != show) {
+    m_detailsOpen = show;
     m_app.changeSettings([this](FilesSettings& settings) {
       (m_picker.has_value() ? settings.pickerDetails : settings.details) = m_detailsOpen;
     });
   }
+  m_detailsAsked = false;
+  m_detailsAsked = show && !detailsShown();
   syncDetails();
+}
+
+// The pane comes with a selection and goes with it. It changes the files' room, so it waits until a second click would
+// no longer be a double-click: that click still finds its item where it was. A new folder changes what lies there
+// anyway.
+void FilesWindow::followSelection() {
+  const bool moved = std::exchange(m_detailsFolder, location()) != location();
+  if (m_browser->selectionPicked() == m_detailsPicked) {
+    m_detailsTimer.stop();
+    return;
+  }
+  if (moved) {
+    settleSelection(true);
+    return;
+  }
+  // Another item starts the wait again; a listing that only refreshes does not.
+  auto cursor = m_browser->cursorPath();
+  if (!m_detailsTimer.active() || std::exchange(m_detailsCursor, cursor) != cursor) {
+    m_detailsCursor = std::move(cursor);
+    m_detailsTimer.start(kDoubleClick, [this] { settleSelection(false); });
+  }
+}
+
+void FilesWindow::settleSelection(bool now) {
+  m_detailsTimer.stop();
+  // A held item, a drag and a selection box need the files to stay where they are.
+  if (!now && (m_window.input().pointerCaptured() || !m_browser->draggedPaths().empty())) {
+    m_detailsTimer.start(kDoubleClick, [this] { settleSelection(false); });
+    return;
+  }
+  const bool wasShown = detailsShown();
+  m_detailsPicked = m_browser->selectionPicked();
+  if (m_stack != nullptr && detailsShown() != wasShown) {
+    syncDetails();
+  }
 }
 
 bool FilesWindow::detailsPreference(const FilesSettings& settings) const {
@@ -1648,6 +1696,7 @@ void FilesWindow::applySettings(const FilesSettings& before) {
   }
   const bool wasShown = detailsShown();
   m_detailsOpen = preference;
+  m_detailsAsked = m_detailsAsked && preference;
   // Before the first build there is no pane to move: the build reads m_detailsOpen.
   if (m_stack != nullptr && detailsShown() != wasShown) {
     syncDetails();
@@ -1662,6 +1711,7 @@ void FilesWindow::syncDetails() {
              !show ? "hidden" : m_detailsFits ? "docked" : "overlay", m_detailsOpen);
   if (m_stack != nullptr && m_detailsFits && m_stack->detailsDocked() != show) {
     beginPaneSlide();
+    m_browser->keepCursorInView(); // fewer columns push the item that was just clicked down
   }
   if (show) {
     m_window.updateInPlace([this](Renderer& /*renderer*/) {
@@ -2008,6 +2058,13 @@ void FilesWindow::dropClosedPane() {
 
 // target: FilePanes::show.
 void FilesWindow::animateSplit(float target) {
+  // Two panes need more room beside the details, one needs less.
+  if (const bool wasShown = detailsShown(); m_stack != nullptr) {
+    measureDetails(m_window.contentSize().first);
+    if (detailsShown() != wasShown) {
+      syncDetails();
+    }
+  }
   // A turn keeps its speed and may pass the place it left, but not the place at rest.
   const float low = std::min(target, m_splitAway) < 0.0F ? -1.0F : 0.0F;
   const float high = std::max(target, m_splitAway) > 0.0F ? 1.0F : 0.0F;

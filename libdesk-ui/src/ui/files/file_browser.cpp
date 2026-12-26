@@ -3191,7 +3191,8 @@ void FileBrowser::navigate(HistoryEntry target, Motion motion, std::vector<std::
   m_selected.clear();
   m_anchor.reset();
   m_cursor.reset();
-  m_pendingSelect = {std::move(select)};
+  m_openedSelection.clear();
+  m_pendingSelect = {.names = std::move(select), .opened = true};
   m_typeAhead.reset();
   m_pendingMotion = motion;
   m_skeletonTimer.stop();
@@ -3741,6 +3742,9 @@ void FileBrowser::refreshRows() {
   }
   if (!m_pendingSelect.names.empty() && st != FileModel::Status::Loading) {
     const auto pending = std::exchange(m_pendingSelect, {});
+    if (pending.opened) {
+      m_openedSelection = {pending.names.begin(), pending.names.end()};
+    }
     selectMatching(pending.names, pending.exact);
     if (const auto photo = std::exchange(m_pendingGallery, {}); !photo.empty()) {
       (void)openInGallery(m_location / photo);
@@ -5133,6 +5137,7 @@ void FileBrowser::select(std::size_t index, std::uint32_t modifiers) {
   if (index >= m_rows.size() || !rowEnabled(*m_rows[index])) {
     return;
   }
+  m_openedSelection.clear();
   const std::string& name = m_rows[index]->name;
   const std::optional<std::size_t> anchor = m_anchor.has_value() ? indexOf(*m_anchor) : std::nullopt;
   if ((modifiers & KeyMod::Shift) != 0 && anchor.has_value()) {
@@ -5158,6 +5163,22 @@ void FileBrowser::select(std::size_t index, std::uint32_t modifiers) {
   kLog.debug("cursor {} selected {}", Private{name}, m_selected.size());
   refreshChrome();
   notifyChanged();
+}
+
+void FileBrowser::keepCursorInView() {
+  VirtualGridView* grid = activeGrid();
+  const std::optional<std::size_t> index = m_cursor.has_value() ? indexOf(*m_cursor) : std::nullopt;
+  float x = 0.0F;
+  float y = 0.0F;
+  if (grid == nullptr || !index.has_value() || !grid->absoluteAnchorForIndex(*index, x, y)) {
+    return;
+  }
+  float left = 0.0F;
+  float top = 0.0F;
+  Node::absolutePosition(grid, left, top);
+  if (y >= top && y < top + grid->height()) {
+    grid->scrollToIndex(*index);
+  }
 }
 
 void FileBrowser::setCursor(std::size_t index, bool scroll) {
@@ -5198,7 +5219,7 @@ void FileBrowser::selectNames(const std::vector<std::string>& names) { selectMat
 
 void FileBrowser::selectMatching(const std::vector<std::string>& names, bool exact) {
   if (status() == FileModel::Status::Loading || m_waiting) {
-    m_pendingSelect = {names, exact};
+    m_pendingSelect = {.names = names, .exact = exact};
     return;
   }
   m_selected.clear();
@@ -6610,7 +6631,7 @@ void FileBrowser::commitRename(bool next) {
   m_rename->busy = true;
   if (!next) {
     // The renamed item stays selected once the listing has it; listing rows are named by their path.
-    m_pendingSelect = {{m_listing.has_value() ? renamed.string() : value}};
+    m_pendingSelect = {.names = {m_listing.has_value() ? renamed.string() : value}};
   }
   m_host.rename(pathOf(info), value, [this, alive = std::weak_ptr<bool>(m_alive), advance, showError](const std::string& error) {
     if (alive.expired()) {

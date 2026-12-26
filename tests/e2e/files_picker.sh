@@ -4,6 +4,7 @@
 #   - the picker window does not map for OpenFile, or the app does not get back the chosen file,
 #   - the "*.txt" filter shows note.png, or the picker does not let the app pick note.txt,
 #   - SaveFile does not return <folder>/<typed name>, or Cancel does not end the dialog as cancelled,
+#   - the details pane shows before a file is selected, or a selected file does not bring it,
 #   - Space on note.txt does not send ShowFile to the previewer (a windowless mock), or a second Space does not toggle it.
 # Writes the picker, portal and client logs to $OUT (default ./artifacts/files-picker).
 set -euo pipefail
@@ -100,8 +101,10 @@ fi
 
 client open open "$DOCS"
 wait_for "the primary button does not read Open" grep -Fq "picker primary [Open]" "$OUT/picker.log"
+! grep -q "details pane on" "$OUT/picker.log" || fail "the details pane shows with nothing selected"
 # note.txt first: a count of 1 proves the listing is in, so the 0 for note.png comes from the filter.
 select_names 1 "['note.txt']"
+wait_for "the selection did not bring the details pane" grep -q "details pane on mode docked" "$OUT/picker.log"
 select_names 0 "['note.png']"
 select_names 1 "['note.txt']"
 # Space toggles Quick Look. The windowless previewer sees two ShowFile(toggle=true)
