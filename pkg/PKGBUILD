@@ -262,6 +262,10 @@ package_andromeda-system-git() {
   install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
   ln -s ../andromeda-update-recover.service \
     "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/andromeda-update-recover.service"
+  install -Dm755 desktop/system/data/andromeda-memory "$pkgdir/usr/lib/andromeda/andromeda-memory"
+  install -Dm644 desktop/system/data/andromeda-memory.service \
+    "$pkgdir/usr/lib/systemd/system/andromeda-memory.service"
+  ln -s ../andromeda-memory.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/andromeda-memory.service"
   install -Dm644 desktop/system/data/andromeda-update-tonight.service \
     "$pkgdir/usr/lib/systemd/system/andromeda-update-tonight.service"
   install -Dm644 desktop/system/data/andromeda-update-tonight.timer \

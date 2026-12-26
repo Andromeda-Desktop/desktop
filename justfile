@@ -31,6 +31,7 @@ system:
     system/tests/sleep_report_bus.sh
     system/tests/boot_report_bus.sh
     system/tests/people_bus.sh
+    system/tests/memory_service.sh
 
 # Known faults (RustSec) and withdrawn versions in the crates of every Cargo.lock here (deny.toml).
 rust-advisories:
