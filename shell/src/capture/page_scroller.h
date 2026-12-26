@@ -83,7 +83,7 @@ namespace page_scroller {
       int notchRows = 0;
       // Notches of a lost step that can still be taken back.
       int owed = 0;
-      // Lost pictures after single notches since the view last reached new ground.
+      // Lost steps since the view last reached new ground, counted from the first of a single notch.
       int lostAtOne = 0;
       int farthest = 0;
     };

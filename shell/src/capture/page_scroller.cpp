@@ -117,11 +117,11 @@ namespace page_scroller {
       if (m_lost) {
         return back();
       }
-      return run.lostAtOne >= 2 ? end(Reason::Lost) : forward();
+      return run.lostAtOne >= 3 ? end(Reason::Lost) : forward();
     }
     if (m_lost) {
       run.cap = std::max(1, flight.notches / 2);
-      if (flight.notches == 1) {
+      if (flight.notches == 1 || run.lostAtOne > 0) {
         ++run.lostAtOne;
       }
       run.owed = flight.again ? 2 * flight.notches : flight.notches;
@@ -146,8 +146,11 @@ namespace page_scroller {
 
   std::vector<Action> PageScroller::forward() {
     Run& run = *m_run;
-    const int notches =
-        run.notchRows > 0 ? std::clamp(m_areaRows * kMaxStepPercent / 100 / run.notchRows, 1, run.cap) : 1;
+    int notches = run.notchRows > 0 ? std::clamp(m_areaRows * kMaxStepPercent / 100 / run.notchRows, 1, run.cap) : 1;
+    // The same notch would show the same picture, so a loss at one notch is followed by a step of two.
+    if (run.lostAtOne == 1) {
+      notches = 2;
+    }
     run.flight = {.notches = notches, .startTop = m_top};
     return {Step{notches}, WaitQuiet{kSettle}};
   }

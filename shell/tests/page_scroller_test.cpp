@@ -155,12 +155,22 @@ namespace {
 
     g_where = "lost at one notch";
     PageScroller jumpy = started();
-    for (int round = 0; round < 2; ++round) {
+    for (int round = 0; round < 3; ++round) {
       expect(jumpy, Picture{Lost{}, 500}, rearm(), "lost");
       expect(jumpy, Quiet{}, step(-1), "back");
       expect(jumpy, Picture{Seen{0}, 500}, rearm(), "found");
-      expect(jumpy, Quiet{}, round == 0 ? step(1) : end(Reason::Lost), "after round " + std::to_string(round));
+      const auto next = round == 0 ? step(2) : round == 1 ? step(1) : end(Reason::Lost);
+      expect(jumpy, Quiet{}, next, "after round " + std::to_string(round));
     }
+
+    g_where = "lost at one notch, joined at two";
+    PageScroller past = started();
+    expect(past, Picture{Lost{}, 500}, rearm(), "lost");
+    expect(past, Quiet{}, step(-1), "back");
+    expect(past, Picture{Same{}, 500}, rearm(), "the view of the last placed picture");
+    expect(past, Quiet{}, step(2), "not the step that was lost");
+    expect(past, Picture{Grew{300, Edge::End}, 800}, rearm(), "joined");
+    expect(past, Quiet{}, step(1), "on by single notches");
   }
 
   void theOtherEnds() {
@@ -272,6 +282,9 @@ namespace {
     Actions actions = scroller.handle(page_scroller::Started{});
     bool armed = false;
     int longest = kMaxNotches;
+    int lostStep = 0; // the notches of the last lost step, until the view reaches new ground
+    int farthest = 0;
+    int start = 0; // where the view was placed when the step was sent
     int sent = 0;
     bool moved = false;
     int steps = 0;
@@ -284,10 +297,11 @@ namespace {
         if (const auto* next = std::get_if<Step>(&action)) {
           ++steps;
           check(!armed, "a step while the one before is in flight");
-          check(
-              next->notches == -1 || (next->notches >= 1 && next->notches <= longest), "step of " + describe(actions)
-          );
+          // No step is longer than a lost one, but for two notches after a loss at one.
+          const int most = lostStep == 1 ? 2 : longest;
+          check(next->notches == -1 || (next->notches >= 1 && next->notches <= most), "step of " + describe(actions));
           sent = next->notches;
+          start = world.placed;
           const int from = world.top;
           world.turn(sent);
           moved = world.top != from;
@@ -327,6 +341,10 @@ namespace {
       }
       if (lost && sent > 0) {
         longest = std::min(longest, sent);
+        lostStep = sent;
+      } else if (sent > 0 && world.placed > std::max(start, farthest)) {
+        farthest = world.placed;
+        lostStep = 0;
       }
       armed = false;
       actions = scroller.handle(Quiet{});
