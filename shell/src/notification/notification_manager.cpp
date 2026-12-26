@@ -500,7 +500,10 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
         removeHistoryEntry(n.id);
       }
 
-      if (changed && dispatch.showToast) {
+      // Held or muted until now (a battery warning that turns critical): to the banner it is a new notification.
+      if (!n.announced && dispatch.showToast && !held) {
+        announce(n, dispatch.playSound && !request.suppressSound);
+      } else if (changed && dispatch.showToast) {
         for (auto& [token, cb] : m_eventCallbacks) {
           cb(n, NotificationEvent::Updated);
         }
@@ -565,7 +568,7 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
   );
   m_idToIndex.emplace(id, m_notifications.size() - 1);
 
-  const auto& n = m_notifications.back();
+  auto& n = m_notifications.back();
   logNotification(n, held ? "held" : "added");
   if (held) {
     ++m_held[n.appName];
@@ -577,15 +580,20 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
   }
 
   if (dispatch.showToast && !held) {
-    for (auto& [token, cb] : m_eventCallbacks) {
-      cb(n, NotificationEvent::Added);
-    }
-  }
-  if (!held && m_soundPlayer != nullptr && dispatch.playSound && !request.suppressSound) {
-    m_soundPlayer->play(SoundPlayer::kEventNotification);
+    announce(n, dispatch.playSound && !request.suppressSound);
   }
 
   return n.id;
+}
+
+void NotificationManager::announce(Notification& notification, bool sound) {
+  notification.announced = true;
+  for (auto& [token, cb] : m_eventCallbacks) {
+    cb(notification, NotificationEvent::Added);
+  }
+  if (sound && m_soundPlayer != nullptr) {
+    m_soundPlayer->play(SoundPlayer::kEventNotification);
+  }
 }
 
 uint32_t NotificationManager::adoptExternal(uint32_t id, NotificationRequest request) {
