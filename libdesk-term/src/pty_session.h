@@ -164,6 +164,8 @@ private:
   // Returns at EOF with the holder's wait status (held), or nullopt (local).
   std::optional<int> readHeld(const HeldSession& held);
   std::optional<int> readLocal(const LocalChild& local);
+  // After the last read: a program can close its tty and run on. False when the session closes first.
+  bool awaitExit(const LocalChild& local);
   void parse(std::span<const std::uint8_t> output);
   void finish(std::optional<int> heldStatus);
   int renderHoldPollTimeout() const;

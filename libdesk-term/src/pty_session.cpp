@@ -573,6 +573,16 @@ std::optional<int> PtySession::readLocal(const LocalChild& local) {
   }
 }
 
+bool PtySession::awaitExit(const LocalChild& local) {
+  while (!m_stopping && local.exitFd >= 0) {
+    pollfd fds[2] = {{local.exitFd, POLLIN, 0}, {m_ioWake.pollFd(), POLLIN, 0}};
+    ::poll(fds, 2, -1);
+    if (fds[1].revents & POLLIN) m_ioWake.drain();
+    if (fds[0].revents != 0) return true;
+  }
+  return !m_stopping;
+}
+
 bool PtySession::sendSnapshot(const HeldSession& held) {
   std::uint8_t* blob = nullptr;
   std::size_t len = 0;
@@ -685,8 +695,9 @@ void PtySession::ioLoop() {
   } else {
     readLocal(std::get<LocalChild>(m_link));
   }
+  if (!m_stopping) setSecret(false); // no prompt is left to read one
+  if (const auto* local = std::get_if<LocalChild>(&m_link); local != nullptr && !awaitExit(*local)) return;
   if (!m_stopping) {
-    setSecret(false); // no prompt is left to read one
     finish(heldStatus);
     keepExitedPacked();
   }
