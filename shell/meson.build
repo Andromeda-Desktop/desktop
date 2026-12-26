@@ -1531,6 +1531,8 @@ if build_tests
     'surface_presence',
     'service_readiness',
     'surface_state_commit',
+    'surface_scale_drain',
+    'signal',
     'chrome_hiding',
     'chrome_transition',
     'clipboard_persistence_model',

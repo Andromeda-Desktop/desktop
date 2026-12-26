@@ -49,6 +49,32 @@ namespace {
     return queue;
   }
 
+  // The lists being drained: a callback may destroy a surface that is still to come in one.
+  std::vector<std::vector<Surface*>*>& activeDrains() {
+    static std::vector<std::vector<Surface*>*> lists;
+    return lists;
+  }
+
+  struct ActiveDrain {
+    explicit ActiveDrain(std::vector<Surface*>& list) { activeDrains().push_back(&list); }
+    ~ActiveDrain() { activeDrains().pop_back(); }
+    ActiveDrain(const ActiveDrain&) = delete;
+    ActiveDrain& operator=(const ActiveDrain&) = delete;
+  };
+
+  template <typename Run> void drainQueue(std::vector<Surface*>& queue, Run run) {
+    std::vector<Surface*> pending = std::exchange(queue, {});
+    if (pending.empty()) {
+      return;
+    }
+    const ActiveDrain active(pending);
+    for (std::size_t i = 0; i < pending.size(); ++i) {
+      if (pending[i] != nullptr) {
+        run(*pending[i]);
+      }
+    }
+  }
+
   std::vector<Surface*>& pendingFrameWorkQueue() {
     static std::vector<Surface*> queue;
     return queue;
@@ -227,6 +253,9 @@ namespace {
 } // namespace
 
 Surface::~Surface() {
+  for (auto* list : activeDrains()) {
+    std::ranges::replace(*list, this, nullptr);
+  }
   cancelQueuedFrameWork();
   cancelQueuedRender();
   cancelQueuedStateCommit();
@@ -1656,41 +1685,23 @@ SurfaceIdleProfileSnapshot Surface::takeIdleProfileSnapshot(bool reset) {
 }
 
 void Surface::drainPendingFrameWork() {
-  auto& queue = pendingFrameWorkQueue();
-  if (queue.empty()) {
-    return;
-  }
-
-  auto pending = std::move(queue);
-  queue.clear();
-  for (auto* surface : pending) {
-    if (surface == nullptr || !surface->m_frameWorkQueued) {
-      continue;
+  drainQueue(pendingFrameWorkQueue(), [](Surface& surface) {
+    if (surface.m_frameWorkQueued) {
+      surface.processQueuedFrameWork();
     }
-    surface->processQueuedFrameWork();
-  }
+  });
 }
 
 void Surface::drainPendingRenders() {
-  auto& queue = pendingRenderQueue();
-  if (!queue.empty()) {
-    auto pending = std::move(queue);
-    queue.clear();
-    for (auto* surface : pending) {
-      if (surface == nullptr || !surface->m_renderQueued) {
-        continue;
-      }
-      surface->renderQueuedFrame();
+  drainQueue(pendingRenderQueue(), [](Surface& surface) {
+    if (surface.m_renderQueued) {
+      surface.renderQueuedFrame();
     }
-  }
-
+  });
   // After the renders: a frame's commit already carried its surface's state, and a present callback may queue more.
-  auto& commits = pendingStateCommitQueue();
-  auto pendingCommits = std::move(commits);
-  commits.clear();
-  for (auto* surface : pendingCommits) {
-    if (surface != nullptr && surface->m_stateCommitQueued) {
-      surface->commitQueuedState();
+  drainQueue(pendingStateCommitQueue(), [](Surface& surface) {
+    if (surface.m_stateCommitQueued) {
+      surface.commitQueuedState();
     }
-  }
+  });
 }
