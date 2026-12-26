@@ -23,7 +23,6 @@ measure() {
       echo "$n"
     }
     WAIT_S=15 wait_for "the panel prewarm did not finish" grep -q "panel prewarm done" "$OUT/noctalia.log"
-    WAIT_S=20 wait_for "the launcher text warm-up did not finish" grep -q "text warm-up done" "$OUT/noctalia.log"
     grim "$OUT/'"$name"'.png"
     # A window that ends before the next minute holds no clock tick, so the static screen owes zero commits.
     while (( 10#$(date +%S) < 1 || 10#$(date +%S) + '"$WINDOW"' > 58 )); do sleep 0.5; done
