@@ -28,6 +28,9 @@ public:
   );
   // Draws appended quads with the current GL state.
   void draw(TextureId texture, const std::vector<float>& vertices, Source source);
+  // Experimental texture-switch batch: nine floats per vertex, final float is sampler slot.
+  // False means no pixels were drawn; caller can replay its existing batches.
+  bool drawMulti(std::span<const TextureId> textures, const std::vector<float>& vertices, Source source);
   void destroy();
   void abandon() noexcept;
 
@@ -42,4 +45,8 @@ private:
   };
   // Without a texture and with one, each without rounded clips and with them.
   std::array<Variant, 4> m_variants;
+  Variant m_multi;
+  GLint m_multiSlot = -1;
+  std::array<GLint, 8> m_multiSamplers{};
+  bool m_multiFailed = false;
 };
