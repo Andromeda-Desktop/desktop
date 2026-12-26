@@ -1,11 +1,13 @@
 #pragma once
 
+#include "mpv_player.h"
+#include "now_playing.h"
+
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
 
-class MpvPlayer;
 class SessionBus;
 
 namespace sdbus {
@@ -22,6 +24,7 @@ public:
     std::function<void(const std::string& token)> present;
     std::function<void()> quit;
     std::function<void(const std::string& uri)> openUri;
+    std::function<const NowPlaying&()> nowPlaying;
   };
 
   [[nodiscard]] static std::unique_ptr<MprisServer> tryCreate(SessionBus& bus, MpvPlayer& player, Actions actions);
@@ -45,7 +48,9 @@ private:
   std::unique_ptr<sdbus::IObject> m_object;
   std::string m_lastStatus;
   std::string m_lastPath;
-  std::string m_lastTitle;
+  NowPlaying m_lastNow;
+  bool m_lastShuffled = false;
+  MpvPlayer::Repeat m_lastRepeat = MpvPlayer::Repeat::Off;
   double m_lastDuration = 0.0;
   double m_lastVolume = -1.0;
   double m_lastRate = 1.0;
