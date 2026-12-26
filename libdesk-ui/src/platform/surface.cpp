@@ -317,7 +317,11 @@ void Surface::updateOutputScale(std::int32_t bufferScale, std::uint32_t configur
   const float previousScale = effectiveBufferScale();
   m_bufferScale = nextBufferScale;
   m_configuredScaleNumerator = nextConfiguredScaleNumerator;
-  m_preferredScaleNumerator = 0;
+  // A compositor that sends the scale itself does so only when it changes: a window that touches a second monitor and
+  // comes back gets no new one.
+  if (!scalesByViewport()) {
+    m_preferredScaleNumerator = 0;
+  }
   m_renderTarget.setContentScale(effectiveBufferScale());
 
   if (m_configured && std::abs(effectiveBufferScale() - previousScale) > 0.0001F) {
