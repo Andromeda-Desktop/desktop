@@ -2421,12 +2421,16 @@ static bool liquid_outline_clips(
       && (frac[0] != 0.0f || frac[1] != 0.0f || frac[2] != 0.0f || frac[3] != 0.0f));
 }
 
+// `use_curve`: only for a flat draw without effects, sample clamp or content.
 static struct tex_shader* select_tex_shader(
     struct fx_renderer* renderer, const struct fx_texture* texture, bool has_alpha, bool use_effects, bool use_clamp,
-    bool use_perspective
+    bool use_perspective, bool use_curve
 ) {
   switch (texture->target) {
   case GL_TEXTURE_2D:
+    if (use_curve) {
+      return has_alpha ? &renderer->shaders.tex_rgba_curve : &renderer->shaders.tex_rgbx_curve;
+    }
     if (use_perspective) {
       return has_alpha ? &renderer->shaders.tex_persp_rgba : &renderer->shaders.tex_persp_rgbx;
     }
@@ -2438,6 +2442,9 @@ static struct tex_shader* select_tex_shader(
                      : (use_effects ? &renderer->shaders.tex_effects_rgbx : &renderer->shaders.tex_rgbx);
   case GL_TEXTURE_EXTERNAL_OES:
     assert(renderer->exts.OES_egl_image_external);
+    if (use_curve) {
+      return &renderer->shaders.tex_ext_curve;
+    }
     if (use_perspective) {
       return &renderer->shaders.tex_persp_ext;
     }
@@ -2481,7 +2488,11 @@ struct tex_common_state {
   float discard_transparent;
   bool use_clamp;
   bool map_hdr_to_sdr;
+  const struct fx_color_curve* curve; // NULL unless the draw uses a CURVE program
 };
+
+// The luminances of a draw that states none.
+static const struct wlr_color_luminances kDefaultLuminances = {.min = 0.01f, .max = 100.0f};
 
 // The options' texture, imported with their YUV matrix and range.
 static struct fx_texture* texture_to_draw(const struct wlr_render_texture_options* options) {
@@ -2490,6 +2501,244 @@ static struct fx_texture* texture_to_draw(const struct wlr_render_texture_option
     fx_framebuffer_set_yuv(texture->buffer, options->color_encoding, options->color_range);
   }
   return fx_get_texture(options->texture);
+}
+
+#define CURVE_SAMPLES 1024
+#define CURVE_CHECKS 4096
+#define CURVE_MAX_ERROR (0.25 / 1023.0)
+#define CURVE_LIVE_MS 2000 // a slot asked for within this long is in use and keeps its inputs
+
+// What the exact curve of one slot keeps for every input.
+struct bt1886_curve {
+  double lum_multiplier, min, max, a, b;
+};
+
+// What tex.frag's BT.1886 decode, multiplier and sRGB encode give for one channel, in double.
+static double bt1886_to_srgb(const struct bt1886_curve* exact, double electrical) {
+  const double linear = fmax(
+      exact->lum_multiplier * (exact->a * pow(electrical + exact->b, 2.4) - exact->min) / (exact->max - exact->min), 0.0
+  );
+  return linear > 0.0031308 ? 1.055 * pow(linear, 1.0 / 2.4) - 0.055 : 12.92 * linear;
+}
+
+// The least squares cubic through the curve on [0, knee], highest power first.
+static void fit_curve_toe(const struct bt1886_curve* exact, double knee, float toe[static 4]) {
+  double normal[4][5] = {{0.0}};
+  for (int i = 0; i < CURVE_SAMPLES; i++) {
+    // Fitted against x / knee, which keeps the normal equations well conditioned.
+    const double t = (double)i / (CURVE_SAMPLES - 1);
+    const double basis[4] = {t * t * t, t * t, t, 1.0};
+    const double value = bt1886_to_srgb(exact, t * knee);
+    for (int row = 0; row < 4; row++) {
+      for (int col = 0; col < 4; col++) {
+        normal[row][col] += basis[row] * basis[col];
+      }
+      normal[row][4] += basis[row] * value;
+    }
+  }
+  for (int col = 0; col < 4; col++) {
+    int pivot = col;
+    for (int row = col + 1; row < 4; row++) {
+      if (fabs(normal[row][col]) > fabs(normal[pivot][col])) {
+        pivot = row;
+      }
+    }
+    for (int i = col; i < 5; i++) {
+      const double swapped = normal[col][i];
+      normal[col][i] = normal[pivot][i];
+      normal[pivot][i] = swapped;
+    }
+    for (int row = col + 1; row < 4; row++) {
+      const double factor = normal[row][col] / normal[col][col];
+      for (int i = col; i < 5; i++) {
+        normal[row][i] -= factor * normal[col][i];
+      }
+    }
+  }
+  double solved[4];
+  for (int row = 3; row >= 0; row--) {
+    double rest = normal[row][4];
+    for (int col = row + 1; col < 4; col++) {
+      rest -= normal[row][col] * solved[col];
+    }
+    solved[row] = rest / normal[row][row];
+  }
+  for (int i = 0; i < 4; i++) {
+    toe[i] = (float)(solved[i] / pow(knee, 3 - i));
+  }
+}
+
+// Fills the slot's coefficients for its inputs; false when the closed form, in float as tex.frag runs it, is not exact.
+static bool fit_color_curve(struct fx_color_curve* curve) {
+  const double min = curve->min_luminance, max = curve->max_luminance;
+  if (!(min >= 0.0 && max > min)) {
+    return false;
+  }
+  const double lb = pow(min, 1.0 / 2.4);
+  const double lw = pow(max, 1.0 / 2.4);
+  const double b = lb / (lw - lb);
+  const struct bt1886_curve exact = {
+      .lum_multiplier = curve->lum_multiplier, .min = min, .max = max, .a = pow(lw - lb, 2.4), .b = b,
+  };
+  const double k = curve->lum_multiplier * exact.a / (max - min);
+  const double eps = curve->lum_multiplier * min / (max - min);
+  const double slope = 1.055 * pow(k, 1.0 / 2.4);
+  const double offset = slope * b - 0.055;
+  const double knee = pow((0.0031308 + eps) / k, 1.0 / 2.4) - b;
+  if (!((float)knee > 0.0f && (float)knee < 1.0f)) {
+    return false;
+  }
+
+  double x[CURVE_SAMPLES], gap[CURVE_SAMPLES];
+  for (int i = 0; i < CURVE_SAMPLES; i++) {
+    x[i] = knee + (1.0 - knee) * i / (CURVE_SAMPLES - 1);
+    gap[i] = slope * x[i] + offset - bt1886_to_srgb(&exact, x[i]);
+  }
+  double best_error = INFINITY, best_q = 0.0, best_d = 0.0;
+  // From the first step on: at d = 0 the term is 0 / 0 for a black pixel.
+  for (int step = 1; step <= 80; step++) {
+    const double d = 0.2 * step / 80.0;
+    double square[CURVE_SAMPLES];
+    double dot = 0.0, norm = 0.0;
+    for (int i = 0; i < CURVE_SAMPLES; i++) {
+      square[i] = (x[i] + d) * (x[i] + d);
+      const double g = 1.0 / square[i];
+      dot += gap[i] * g;
+      norm += g * g;
+    }
+    const double q = dot / norm;
+    double error = 0.0;
+    for (int i = 0; i < CURVE_SAMPLES; i++) {
+      error = fmax(error, fabs(gap[i] - q / square[i]));
+    }
+    if (error < best_error) {
+      best_error = error;
+      best_q = q;
+      best_d = d;
+    }
+  }
+
+  curve->line[0] = (float)slope;
+  curve->line[1] = (float)offset;
+  curve->line[2] = (float)best_q;
+  curve->line[3] = (float)best_d;
+  curve->knee = (float)knee;
+  fit_curve_toe(&exact, knee, curve->toe);
+
+  for (int i = 0; i <= CURVE_CHECKS; i++) {
+    const float electrical = (float)i / (float)CURVE_CHECKS;
+    const float shifted = electrical + curve->line[3];
+    const float hi = curve->line[0] * electrical + curve->line[1] - curve->line[2] / (shifted * shifted);
+    const float lo = ((curve->toe[0] * electrical + curve->toe[1]) * electrical + curve->toe[2]) * electrical
+        + curve->toe[3];
+    const float side = electrical < curve->knee ? 0.0f : 1.0f;
+    // mix() of the shader: a coefficient or a branch that is not finite shows here on either side of the knee.
+    const float encoded = lo * (1.0f - side) + hi * side;
+    if (!isfinite(encoded)
+        || !(fabs(fminf(fmaxf(encoded, 0.0f), 1.0f) - bt1886_to_srgb(&exact, electrical)) <= CURVE_MAX_ERROR)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static void fit_color_curve_slot(struct fx_color_curve* curve) {
+  curve->valid = fit_color_curve(curve);
+  curve->pending = false;
+}
+
+// One fit per idle, the waiting slot asked for last: a draw of another that still waits queues the idle again.
+static void fit_pending_color_curve(void* data) {
+  struct fx_renderer* renderer = data;
+  renderer->color_curve_idle = NULL;
+  struct fx_color_curve* latest = NULL;
+  for (size_t i = 0; i < sizeof(renderer->color_curves) / sizeof(renderer->color_curves[0]); i++) {
+    struct fx_color_curve* curve = &renderer->color_curves[i];
+    if (curve->pending && (latest == NULL || curve->asked_ms > latest->asked_ms)) {
+      latest = curve;
+    }
+  }
+  if (latest != NULL) {
+    fit_color_curve_slot(latest);
+  }
+}
+
+void fx_renderer_fit_default_color_curve(struct fx_renderer* renderer) {
+  struct fx_color_curve* curve = &renderer->color_curves[0];
+  *curve = (struct fx_color_curve){
+      .used = true,
+      .lum_multiplier = 1.0f,
+      .min_luminance = kDefaultLuminances.min,
+      .max_luminance = kDefaultLuminances.max,
+      .asked_ms = get_current_time_msec(),
+  };
+  fit_color_curve_slot(curve);
+}
+
+// The closed form tex.frag uses for BT.1886 shown as sRGB, fitted once per inputs; NULL when not exact or not yet fitted.
+static const struct fx_color_curve*
+color_curve(struct fx_renderer* renderer, float lum_multiplier, float min_luminance, float max_luminance) {
+  const int64_t now = get_current_time_msec();
+  struct fx_color_curve* curve = NULL;
+  // The slot a new key would take: an empty one, else the one asked for longest ago. Slot 0 stays the default's.
+  struct fx_color_curve* spare = &renderer->color_curves[1];
+  for (size_t i = 0; i < sizeof(renderer->color_curves) / sizeof(renderer->color_curves[0]); i++) {
+    struct fx_color_curve* slot = &renderer->color_curves[i];
+    if (slot->used
+        && slot->lum_multiplier == lum_multiplier
+        && slot->min_luminance == min_luminance
+        && slot->max_luminance == max_luminance) {
+      curve = slot;
+      break;
+    }
+    if (i > 0 && spare->used && (!slot->used || slot->asked_ms < spare->asked_ms)) {
+      spare = slot;
+    }
+  }
+  if (curve == NULL) {
+    // Eight inputs in use leave no room: this one converts in full, without a fit.
+    if (spare->used && now - spare->asked_ms <= CURVE_LIVE_MS) {
+      return NULL;
+    }
+    curve = spare;
+    *curve = (struct fx_color_curve){
+        .used = true,
+        .pending = true,
+        .lum_multiplier = lum_multiplier,
+        .min_luminance = min_luminance,
+        .max_luminance = max_luminance,
+    };
+  }
+  curve->asked_ms = now;
+  // With an event loop the fit waits for an idle; this draw and the ones before the fit convert in full.
+  if (curve->pending && renderer->loop == NULL) {
+    fit_color_curve_slot(curve);
+  } else if (curve->pending && renderer->color_curve_idle == NULL) {
+    renderer->color_curve_idle = wl_event_loop_add_idle(renderer->loop, fit_pending_color_curve, renderer);
+  }
+  return curve->valid ? curve : NULL;
+}
+
+// The closed form for a draw of these options, whose channels then convert on their own; NULL for any other draw.
+static const struct fx_color_curve*
+draw_color_curve(const struct fx_gles_render_pass* pass, const struct fx_render_texture_options* fx_options) {
+  const struct wlr_render_texture_options* options = &fx_options->base;
+  const float lum_multiplier = options->luminance_multiplier != NULL ? *options->luminance_multiplier : 1.0f;
+  struct wlr_color_primaries srgb;
+  wlr_color_primaries_from_named(&srgb, WLR_COLOR_NAMED_PRIMARIES_SRGB);
+  // A multiplier above 1 takes channels past 1 before alpha premultiplies them, which the clamped curve cannot follow.
+  const bool per_channel = options->transfer_function == WLR_COLOR_TRANSFER_FUNCTION_BT1886
+      && !pass->has_color_transform
+      && pass->sdr_tf == WLR_COLOR_TRANSFER_FUNCTION_SRGB
+      && (options->primaries == NULL || color_primaries_equal(options->primaries, &srgb))
+      && !fx_options->map_hdr_to_sdr
+      && lum_multiplier <= 1.0f;
+  if (!per_channel) {
+    return NULL;
+  }
+  const struct wlr_color_luminances* luminances =
+      fx_options->luminances != NULL ? fx_options->luminances : &kDefaultLuminances;
+  return color_curve(pass->buffer->renderer, lum_multiplier, luminances->min, luminances->max);
 }
 
 static bool bind_tex_common(
@@ -2539,13 +2788,18 @@ static bool bind_tex_common(
     color_primaries_transform_relative_colorimetric(options->primaries, &primaries_srgb, matrix);
     transpose_color_matrix(primaries_matrix, matrix);
   }
+  // A CURVE program has none of the conversion uniforms below: their location -1 makes each call a no-op.
+  if (common->curve != NULL) {
+    glUniform4fv(shader->curve_line, 1, common->curve->line);
+    glUniform4fv(shader->curve_toe, 1, common->curve->toe);
+    glUniform1f(shader->curve_knee, common->curve->knee);
+  }
+  const struct wlr_color_luminances* luminances =
+      common->luminances != NULL ? common->luminances : &kDefaultLuminances;
   glUniform1i(shader->source_tf, color_passthrough ? 0 : source_tf);
   glUniformMatrix3fv(shader->primaries_matrix, 1, GL_FALSE, primaries_matrix);
   glUniform1f(shader->lum_multiplier, lum_multiplier);
-  glUniform2f(
-      shader->source_luminances, common->luminances != NULL ? common->luminances->min : 0.01f,
-      common->luminances != NULL ? common->luminances->max : 100.0f
-  );
+  glUniform2f(shader->source_luminances, luminances->min, luminances->max);
   glUniform1i(shader->target_tf, color_passthrough ? 0 : target_tf);
   glUniform1i(shader->map_hdr_to_sdr, common->map_hdr_to_sdr);
 
@@ -2670,7 +2924,15 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   // The external shaders have no variant without alpha.
   const bool texture_alpha =
       texture->has_alpha && !(fx_options->ignore_alpha && texture->target == GL_TEXTURE_2D);
-  struct tex_shader* shader = select_tex_shader(renderer, texture, texture_alpha, use_effects, use_clamp, false);
+  // The curve programs exist only for the plain draw: any other converts in full.
+  const struct fx_color_curve* curve =
+      use_effects || use_clamp || content != NULL ? NULL : draw_color_curve(pass, fx_options);
+  struct tex_shader* shader =
+      select_tex_shader(renderer, texture, texture_alpha, use_effects, use_clamp, false, curve != NULL);
+  if (curve != NULL && !ensure_tex_program(shader)) {
+    curve = NULL;
+    shader = select_tex_shader(renderer, texture, texture_alpha, use_effects, use_clamp, false, false);
+  }
   // Glass of a joined shape: a blur texture has no sample box; the strength and optimized blur buffers are RGBX.
   if (corners_flared(&fx_options->corners)) {
     if (shader == &renderer->shaders.tex_effects_rgba) {
@@ -2718,7 +2980,8 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   TRACY_ZONE_TEXT_f("src_box (WxH, X, Y): %lfx%lf, %lf, %lf", src_fbox.width, src_fbox.height, src_fbox.x, src_fbox.y);
   TRACY_ZONE_TEXT_f(
       "Shader Type: %s",
-      use_effects ? (shader == &renderer->shaders.tex_effects_rgba       ? "Effects RGBA"
+      curve != NULL ? "Curve"
+      : use_effects ? (shader == &renderer->shaders.tex_effects_rgba       ? "Effects RGBA"
                          : shader == &renderer->shaders.tex_effects_rgbx ? "Effects RGBX"
                                                                          : "Effects EXT")
                   : (shader == &renderer->shaders.tex_rgba       ? "RGBA"
@@ -2762,6 +3025,7 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
       .discard_transparent = fx_options->discard_transparent,
       .use_clamp = use_clamp,
       .map_hdr_to_sdr = fx_options->map_hdr_to_sdr,
+      .curve = curve,
   };
   const bool source = bind_tex_common(pass, shader, texture, options, alpha, &common);
   if (content != NULL) {
@@ -3112,7 +3376,7 @@ void fx_render_pass_add_perspective_texture(
   const struct wlr_render_texture_options* base = &options->base;
   struct fx_renderer* renderer = pass->buffer->renderer;
   struct fx_texture* texture = texture_to_draw(base);
-  struct tex_shader* shader = select_tex_shader(renderer, texture, texture->has_alpha, false, true, true);
+  struct tex_shader* shader = select_tex_shader(renderer, texture, texture->has_alpha, false, true, true, false);
   if (!ensure_tex_program(shader)) {
     return;
   }

@@ -290,6 +290,18 @@ bool pixel_format_info_check_stride(const struct wlr_pixel_format_info* fmt, int
 }
 
 bool pixel_format_has_alpha(uint32_t fmt) {
+  switch (fmt) {
+  case DRM_FORMAT_AYUV:
+  case DRM_FORMAT_Y410:
+  case DRM_FORMAT_Y412:
+  case DRM_FORMAT_Y416:
+  case DRM_FORMAT_Y0L0:
+  case DRM_FORMAT_Y0L2:
+    return true;
+  }
+  if (pixel_format_is_ycbcr(fmt)) {
+    return false;
+  }
   for (size_t i = 0; i < opaque_pixel_formats_size; i++) {
     if (fmt == opaque_pixel_formats[i]) {
       return false;

@@ -96,6 +96,9 @@ static inline void free_shaders(struct fx_renderer* renderer) {
   glDeleteProgram(renderer->shaders.tex_rgba.program);
   glDeleteProgram(renderer->shaders.tex_rgbx.program);
   glDeleteProgram(renderer->shaders.tex_ext.program);
+  glDeleteProgram(renderer->shaders.tex_rgba_curve.program);
+  glDeleteProgram(renderer->shaders.tex_rgbx_curve.program);
+  glDeleteProgram(renderer->shaders.tex_ext_curve.program);
   glDeleteProgram(renderer->shaders.tex_effects_rgba.program);
   glDeleteProgram(renderer->shaders.tex_effects_rgbx.program);
   glDeleteProgram(renderer->shaders.tex_effects_ext.program);
@@ -147,6 +150,9 @@ static void fx_renderer_destroy(struct wlr_renderer* wlr_renderer) {
   program_warmup_destroy(renderer->warmup);
   fx_render_thread_destroy(renderer->render_thread);
   renderer->render_thread = NULL;
+  if (renderer->color_curve_idle != NULL) {
+    wl_event_source_remove(renderer->color_curve_idle);
+  }
   fx_renderer_collect_gl_garbage(renderer);
   fx_effect_shader_unref(renderer->animation_shadow_horizontal);
   fx_effect_shader_unref(renderer->animation_shadow_vertical);
@@ -507,8 +513,18 @@ struct wlr_renderer* fx_renderer_create_with_drm_fd_gbm(int drm_fd) {
 
 struct wlr_renderer* fx_renderer_create(struct wlr_backend* backend) { return renderer_autocreate(backend, -1, false); }
 
+void fx_renderer_set_event_loop(struct wlr_renderer* wlr_renderer, struct wl_event_loop* loop) {
+  struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
+  if (renderer->color_curve_idle != NULL && loop != renderer->loop) {
+    wl_event_source_remove(renderer->color_curve_idle);
+    renderer->color_curve_idle = NULL;
+  }
+  renderer->loop = loop;
+}
+
 bool fx_renderer_start_render_thread(struct wlr_renderer* wlr_renderer, struct wl_event_loop* loop) {
   struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
+  fx_renderer_set_event_loop(wlr_renderer, loop);
   if (renderer->render_thread == NULL) {
     renderer->render_thread = fx_render_thread_create(renderer, loop);
   }
@@ -686,6 +702,9 @@ static bool link_shaders(struct fx_renderer* renderer) {
   }
   renderer->shaders.tex_rgbx.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBX, false, false, false};
   renderer->shaders.tex_ext.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_EXTERNAL, false, false, false};
+  renderer->shaders.tex_rgba_curve.variant = (struct tex_shader_variant){.source = SHADER_SOURCE_TEXTURE_RGBA, .curve = true};
+  renderer->shaders.tex_rgbx_curve.variant = (struct tex_shader_variant){.source = SHADER_SOURCE_TEXTURE_RGBX, .curve = true};
+  renderer->shaders.tex_ext_curve.variant = (struct tex_shader_variant){.source = SHADER_SOURCE_TEXTURE_EXTERNAL, .curve = true};
 
   // Effects fragment shaders
   renderer->shaders.tex_effects_rgba.variant = (struct tex_shader_variant){SHADER_SOURCE_TEXTURE_RGBA, true, false, false};
@@ -916,6 +935,7 @@ struct wlr_renderer* fx_renderer_create_egl(struct wlr_egl* egl) {
   pop_fx_debug(renderer);
 
   wlr_log(WLR_INFO, "FX RENDERER: Shaders Initialized Successfully");
+  fx_renderer_fit_default_color_curve(renderer);
 
   wlr_egl_unset_current(renderer->egl);
 
