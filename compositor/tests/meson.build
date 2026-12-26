@@ -12,6 +12,7 @@ unit_tests = [
   ['qos-reclaim-plan', ['unit/qos_reclaim_plan.cpp'], []],
   ['qos-controller', ['unit/qos_controller.cpp'], [andromeda_core_dep]],
   ['loop-bus', ['unit/loop_bus.cpp'], [andromeda_core_dep]],
+  ['apps-bus', ['unit/apps_bus.cpp'], [andromeda_core_dep]],
   ['overview-arrange', ['unit/overview_arrange.cpp'], []],
   ['overview-navigation', ['unit/overview_navigation.cpp'], []],
   ['overview-interact', ['unit/overview_interact.cpp'], []],
