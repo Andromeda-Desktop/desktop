@@ -390,15 +390,22 @@ void GlSharedContext::preloadPrograms(const std::string& appId, const std::funct
 }
 
 bool GlSharedContext::makeCurrentSurfaceless() const {
+  EGLint error = EGL_SUCCESS;
+  return makeCurrentSurfaceless(error);
+}
+
+bool GlSharedContext::makeCurrentSurfaceless(EGLint& error) const {
+  error = EGL_SUCCESS;
   if (m_display == EGL_NO_DISPLAY || m_rootContext == EGL_NO_CONTEXT) {
     return true;
   }
   if (eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, m_rootContext) != EGL_TRUE) {
     // Genuine context loss (e.g. NVIDIA video-memory purge on resume) makes this fail. Skip the
     // GPU work rather than throwing across the C ABI; graphicsResetStatus() drives the rebuild.
+    error = eglGetError();
     kLog.warn(
         "eglMakeCurrent (root, surfaceless) failed (EGL error 0x{:04x}); skipping GPU work",
-        static_cast<unsigned>(eglGetError())
+        static_cast<unsigned>(error)
     );
     return false;
   }

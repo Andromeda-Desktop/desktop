@@ -52,6 +52,7 @@ public:
   // Bind the root context surfacelessly. No-op (returns true) when shared context is disabled.
   // Returns false if eglMakeCurrent failed (e.g. context lost on resume); callers skip GPU work.
   bool makeCurrentSurfaceless() const;
+  bool makeCurrentSurfaceless(EGLint& error) const;
 
   // Single sink for resets seen on any context of this display (root, RenderContext).
   // Drivers report resets per hardware context, so every owner polls its own context and reports here.

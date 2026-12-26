@@ -8,6 +8,7 @@
 #include "render/core/wallpaper_types.h"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -139,7 +140,7 @@ public:
   // Queues a fresh decode for every entry that lost its texture in a GPU reset.
   void reloadResidentTextures();
 
-  [[nodiscard]] int pollTimeoutMs() const override { return -1; }
+  [[nodiscard]] int pollTimeoutMs() const override;
   void dispatch(const std::vector<pollfd>& fds, std::size_t startIdx) override;
 
 protected:
@@ -173,6 +174,7 @@ private:
     LumaGrid luma;
     int refCount = 0;
     EntryState state = EntryState::Loading;
+    bool contextRetryFailed = false;
   };
 
   struct LeaseRecord {
@@ -206,12 +208,15 @@ private:
   void requestDecode(const SharedTextureRequest& request);
   void cancelDecodeIfUnused(const SharedTextureRequest& request);
   [[nodiscard]] bool hasLoadingEntry(const SharedTextureRequest& request) const;
-  void upload(const EntryKey& key, Entry& entry, const DecodedImage& image);
+  // True only when a temporary root-context conflict prevents upload.
+  bool upload(const EntryKey& key, Entry& entry, const DecodedImage& image);
   void unloadEntry(const EntryKey& key, Entry& entry);
   [[nodiscard]] TextureManager* textureManagerFor(const EntryKey& key) const;
   // Binds a context that can reach `key`'s textures. False while the context is lost; the next
   // reloadResidentTextures() requeues whatever could not be uploaded.
-  [[nodiscard]] bool makeCurrentFor(const EntryKey& key);
+  [[nodiscard]] bool makeCurrentFor(const EntryKey& key, bool* busy = nullptr);
+  bool deferContextRetry(DecodedImage&& image);
+  void retryBusyContexts(std::vector<EntryKey>& changed);
 
   void workerLoop(std::size_t slot);
   void pushResult(DecodedImage image);
@@ -233,6 +238,13 @@ private:
   // Main thread only state.
   // Requests queued or decoding; a result clears its request even when no entry wants it anymore.
   std::unordered_set<SharedTextureRequest, RequestHash> m_pendingDecodes;
+  struct ContextRetry {
+    DecodedImage image;
+    std::chrono::steady_clock::time_point next;
+    std::chrono::steady_clock::time_point deadline;
+    std::chrono::milliseconds delay{25};
+  };
+  std::unordered_map<SharedTextureRequest, ContextRetry, RequestHash> m_contextRetries;
   std::unordered_map<EntryKey, Entry, EntryKeyHash> m_entries;
   std::unordered_map<std::uint64_t, LeaseRecord> m_leases;
   // Leases whose pending coverage was already resident when set; dispatch() switches them.

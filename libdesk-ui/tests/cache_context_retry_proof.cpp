@@ -60,7 +60,7 @@ bool dispatchOnce(SharedTextureCache& cache, int timeoutMs) {
   return false;
 }
 
-void checkRed(GlSharedContext& gl, const TextureHandle& texture) {
+void checkPixel(GlSharedContext& gl, const TextureHandle& texture, std::array<unsigned char, 4> expected) {
   require(gl.makeCurrentSurfaceless() && texture.valid(), "valid texture and current context");
   require(texture.width == 16 && texture.height == 16, "correct requested image dimensions");
   GLuint fbo = 0;
@@ -70,7 +70,7 @@ void checkRed(GlSharedContext& gl, const TextureHandle& texture) {
   require(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE, "texture FBO complete");
   std::array<unsigned char, 4> pixel{};
   glReadPixels(8, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel.data());
-  require(pixel == std::array<unsigned char, 4>{255, 0, 0, 255}, "decoded red pixel");
+  require(pixel == expected, "decoded pixel");
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
   glDeleteFramebuffers(1, &fbo);
 }
@@ -110,6 +110,23 @@ int main() {
     require(!lease.empty(), "cache lease acquired");
     require(dispatchOnce(cache, 3000), "decode completion wake");
     require(!lease.texture().valid() && !lease.failed() && callbacks == 0, "not committed during denied bind");
+    const auto busyDeadline = std::chrono::steady_clock::now() + 200ms;
+    while (std::chrono::steady_clock::now() < busyDeadline) {
+      (void)dispatchOnce(cache, 30);
+      require(!lease.texture().valid() && !lease.failed() && callbacks == 0, "busy retries do not deliver pixels");
+    }
+    const bool expectRetry = std::getenv("ANDROMEDA_EXPECT_RETRY") != nullptr;
+    if (expectRetry) {
+      // The return must use the already decoded red pixels even if the source has since changed.
+      cairo_surface_t* imageSurface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 16, 16);
+      cairo_t* cr = cairo_create(imageSurface);
+      cairo_set_source_rgb(cr, 0., 0., 1.);
+      cairo_paint(cr);
+      const auto status = cairo_surface_write_to_png(imageSurface, (image.dir / "red.png").c_str());
+      cairo_destroy(cr);
+      cairo_surface_destroy(imageSurface);
+      require(status == CAIRO_STATUS_SUCCESS, "replace source with blue");
+    }
     release.set_value();
     owner.join();
     require(gl.makeCurrentSurfaceless(), "root binds again after worker releases");
@@ -119,6 +136,9 @@ int main() {
     }
     const bool automatic = lease.texture().valid();
     std::cout << "CACHE_AUTOMATIC_RETURN " << automatic << " FAILED " << lease.failed() << " CALLBACKS " << callbacks << '\n';
+    if (expectRetry) {
+      require(automatic, "transient context conflict must recover without explicit reload");
+    }
     if (!automatic) {
       require(!lease.failed(), "temporary failure should not become a permanent decode failure");
       // A deliberate recovery control, not an inferred natural retry.
@@ -128,10 +148,58 @@ int main() {
         (void)dispatchOnce(cache, 100);
       }
     }
-    checkRed(gl, lease.texture());
+    checkPixel(gl, lease.texture(), {255, 0, 0, 255});
     require(callbacks == 1, "exactly one successful delivery");
     std::cout << "CACHE_EXPLICIT_RELOAD_CONTROL " << !automatic << " PIXEL_EXACT 1 CALLBACKS " << callbacks << '\n';
     lease.reset();
+    if (expectRetry) {
+      for (const bool cancel : {true, false}) {
+        require(eglMakeCurrent(gl.display(), EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) == EGL_TRUE, "unbind");
+        std::promise<bool> secondBound;
+        auto secondBoundFuture = secondBound.get_future();
+        std::promise<void> secondRelease;
+        auto secondReleaseFuture = secondRelease.get_future();
+        std::jthread secondOwner([&] {
+          const bool ok = eglBindAPI(EGL_OPENGL_ES_API) == EGL_TRUE
+              && eglMakeCurrent(gl.display(), EGL_NO_SURFACE, EGL_NO_SURFACE, gl.rootContext()) == EGL_TRUE;
+          secondBound.set_value(ok);
+          if (ok) {
+            (void)secondReleaseFuture.wait_for(8s);
+            (void)eglMakeCurrent(gl.display(), EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+          }
+        });
+        require(secondBoundFuture.wait_for(2s) == std::future_status::ready && secondBoundFuture.get(), "second worker owns root");
+        int delivered = 0;
+        auto pending = cache.acquire(request, nullptr, [&] { ++delivered; });
+        require(dispatchOnce(cache, 3000), "second decode wake");
+        require(!pending.texture().valid() && !pending.failed() && delivered == 0, "second busy load");
+        if (cancel) {
+          pending.reset();
+          require(cache.pollTimeoutMs() == -1 && delivered == 0, "cancel drops retry and stops timer");
+        } else {
+          const auto limit = std::chrono::steady_clock::now() + 6s;
+          while (!pending.failed() && std::chrono::steady_clock::now() < limit) {
+            (void)dispatchOnce(cache, 100);
+          }
+          require(pending.failed() && !pending.texture().valid() && delivered == 1, "persistent busy becomes explicit failure");
+          require(cache.pollTimeoutMs() == -1, "persistent failure stops timer");
+        }
+        secondRelease.set_value();
+        secondOwner.join();
+        require(gl.makeCurrentSurfaceless(), "bind after second release");
+        if (!cancel) {
+          cache.reloadResidentTextures();
+          const auto limit = std::chrono::steady_clock::now() + 3s;
+          while (!pending.texture().valid() && !pending.failed() && std::chrono::steady_clock::now() < limit) {
+            (void)dispatchOnce(cache, 100);
+          }
+          checkPixel(gl, pending.texture(), {0, 0, 255, 255});
+          require(delivered == 2, "explicit recovery after bounded failure");
+          pending.reset();
+        }
+      }
+      std::cout << "CACHE_RETRY_CANCEL_AND_TIMEOUT_RECOVERY_PASS\n";
+    }
     return 0;
   } catch (const std::exception& e) {
     std::fprintf(stderr, "proof: %s\n", e.what());
