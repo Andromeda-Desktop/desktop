@@ -164,6 +164,7 @@ struct tex_shader_variant {
   bool flares;
   enum fx_tex_perspective perspective;
   bool content;
+  bool curve;
   _Atomic(enum program_state) state;
 };
 
@@ -179,6 +180,9 @@ struct tex_shader {
   GLint primaries_matrix;
   GLint lum_multiplier;
   GLint source_luminances;
+  GLint curve_line;
+  GLint curve_toe;
+  GLint curve_knee;
   GLint target_tf;
   GLint map_hdr_to_sdr;
   GLint tint_mix;
