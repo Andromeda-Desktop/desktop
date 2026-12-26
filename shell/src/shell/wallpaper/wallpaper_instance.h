@@ -11,8 +11,9 @@
 #include "render/scene/wallpaper_node.h"
 #include "wayland/layer_surface.h"
 
+#include <array>
 #include <cstdint>
-#include <cstdio>
+#include <map>
 #include <memory>
 #include <string>
 
@@ -50,12 +51,11 @@ struct WallpaperInstance {
   std::string loadingPath;
   // Releases the held first frame if the first image never arrives.
   Timer firstFrameTimeout;
-  // While the surface is idle the compositor holds its last frame and the shown image's texture is released; the
-  // next redraw or change loads it again first.
+  // The shown image's texture is released and the surface held: the compositor shows its last frame.
   bool sourceReleased = false;
   bool releasedLandscape = false;
-  // The released image's file, held open: the same picture loads again after the path is deleted or replaced.
-  std::unique_ptr<std::FILE, int (*)(std::FILE*)> shownFile{nullptr, &std::fclose};
+  // Device, inode, mtime and size of each image file when it was leased: only an unchanged file is released.
+  std::map<std::string, std::array<std::int64_t, 4>> leasedFiles;
   // The surface draws nothing until the released image is back.
   bool sourceReturning = false;
   // A change asked for while the image was released; it starts from the image once that is back.
