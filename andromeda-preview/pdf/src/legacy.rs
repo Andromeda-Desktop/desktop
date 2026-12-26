@@ -90,7 +90,7 @@ fn piece(code: char, keys: Keys) -> Option<Piece> {
         '?' => Letter("रु"), '~' => Letter("ञ्"), '`' => Letter("ञ"),
         'f' => Stem, 'l' => Before, '{' => Reph, 'm' => Arm,
         ']' => Sign('े'), '}' => Sign('ै'), '[' => Sign('ृ'), '\'' => Sign('ु'), '"' => Sign('ू'), 'L' => Sign('ी'),
-        '+' => Sign('ं'), 'F' => Sign('ँ'), 'M' => Sign('ः'),
+        '+' => Sign('ं'), 'F' | '“' => Sign('ँ'), 'M' => Sign('ः'),
         '|' | '«' => Joined("्र"), 'Ø' => Joined("्य"), '\\' => Joined("्"), '¥' => Letter("र्\u{200d}"),
         '.' => Alone("।"), ',' => Alone(","), '-' => Alone("("), '_' => Alone(")"), '=' => Alone("."),
         '<' => Alone("?"), '÷' => Alone("/"), 'æ' => Alone("“"), 'Æ' => Alone("”"), '±' => Alone("+"),
@@ -101,7 +101,7 @@ fn piece(code: char, keys: Keys) -> Option<Piece> {
         'Ý' => Letter("ट्ठ"), 'ª' => Letter("ङ"), 'Í' => Letter("ङ्क"), 'Î' => Letter("ङ्ख"), 'Ë' => Letter("ङ्ग"),
         '‹' => Letter("ङ्घ"), '°' => Letter("ङ्ढ"), 'Ì' => Letter("न्न"), '¡' => Letter("ज्ञ्"), '¿' => Letter("रू"),
         '„' => Letter("ध्र"), 'ˆ' => Letter("फ्"), 'Å' => Letter("हृ"), '©' => Letter("र"), 'ø' => Letter("य्"),
-        'Œ' => Letter("त्त्"), 'œ' => Letter("त्र्"), 'Ô' => Letter("क्ष"),
+        'Œ' => Letter("त्त्"), 'œ' => Letter("त्र्"), 'Ô' => Letter("क्ष"), 'È' => Letter("ष"),
         _ => return None,
     })
 }
@@ -518,6 +518,11 @@ pub fn named(name: &str) -> Option<Keys> {
     if SHIFTED.iter().any(|known| name.contains(known)) {
         return Some(PREETI);
     }
+    // Himalb, Himall and Jagahimali have their digits elsewhere than Himali, whose names theirs are like.
+    let like_himali = name.contains("himal") && (name.contains("jagahimal") || !name.contains("himali"));
+    if like_himali || name.contains("himchuli") || name.contains("amritkuruti") {
+        return Some(PREETI);
+    }
     if name.contains("bishall") {
         return Some(Keys { plain_digits: true, long_u_first: true });
     }
@@ -626,6 +631,8 @@ mod tests {
         assert_eq!(named("ABCDEF+Preeti"), Some(PREETI));
         assert_eq!(named("FONTASY_HIMALI_TT"), Some(HIMALI));
         assert_eq!(named("PCS NEPALI"), Some(HIMALI));
+        assert_eq!(named("ABCDEF+JagahimalBold"), Some(PREETI));
+        assert_eq!(named("Himalb"), Some(PREETI));
         assert_eq!(named("ABCDEF+Arial"), None);
     }
 }
