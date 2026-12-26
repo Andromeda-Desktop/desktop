@@ -10,6 +10,7 @@ use zbus::{Connection, OwnedVariant, Variant, interface};
 use crate::holds::{Baseline, KnobValue, Merge};
 use crate::policy::{self, CHARGE_LIMIT, PROFILE, Shared, WIFI_POWER_SAVE};
 use crate::{battery, polkit};
+use andromeda_rt::logged::Logged;
 
 pub const PATH: &str = "/org/andromeda/System1/Knobs";
 
@@ -139,7 +140,7 @@ impl Knobs {
     }
 }
 
-/// Holds `knob` for `owner` and applies it; returns the hold id.
+/// Holds `knob` for `owner` and applies it; returns the hold id. A hold that fails is not kept.
 async fn place(
     conn: &Connection,
     policy: &Shared,
@@ -154,7 +155,12 @@ async fn place(
         policy.engine.init_baseline(knob, KnobValue::Bool(on));
     }
     let (id, changes) = policy.engine.hold(knob, owner, reason, value, policy::now_ms()).map_err(Error::InvalidArgs)?;
-    policy.commit(conn, changes, None).await.map_err(|e| failed(&e))?;
+    if let Err(e) = policy.commit(conn, changes, None).await {
+        // The caller never learns the id, so nobody could end this hold.
+        let changes = policy.engine.release(owner, Some(id));
+        policy.commit(conn, changes, None).await.logged("undo a hold that failed");
+        return Err(failed(&e));
+    }
     Ok(id)
 }
 
@@ -203,15 +209,17 @@ pub async fn release_on_exit(conn: Connection, policy: Shared) -> zbus::Result<(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::unused_self)] // D-Bus signatures
+#[allow(clippy::unwrap_used, clippy::unused_self, clippy::used_underscore_binding)] // D-Bus signatures
 mod tests {
     use std::path::Path;
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     use zbus::{OwnedObjectPath, connection};
 
     use super::*;
     use crate::bus::tests::private_bus;
+    use crate::{manager, power};
 
     const DEVICE: &str = "/org/freedesktop/UPower/devices/battery_BAT0";
     const SESSION: &str = ":1.99";
@@ -243,9 +251,47 @@ mod tests {
         }
     }
 
+    /// The holds power-profiles-daemon has, and whether it refuses new ones.
+    #[derive(Default)]
+    struct Profiles {
+        holds: Vec<(u32, String)>,
+        refuse: bool,
+    }
+
+    struct Ppd(Arc<Mutex<Profiles>>);
+
+    #[interface(name = "org.freedesktop.UPower.PowerProfiles")]
+    impl Ppd {
+        fn hold_profile(&self, profile: String, _reason: &str, _app: &str) -> Result<u32> {
+            let mut profiles = self.0.lock().unwrap();
+            if profiles.refuse {
+                return Err(Error::Failed("busy".into()));
+            }
+            let cookie = u32::try_from(profiles.holds.len()).unwrap() + 1;
+            profiles.holds.push((cookie, profile));
+            Ok(cookie)
+        }
+        fn release_profile(&self, cookie: u32) -> Result<()> {
+            let mut profiles = self.0.lock().unwrap();
+            let at = profiles.holds.iter().position(|(c, _)| *c == cookie);
+            profiles.holds.remove(at.ok_or_else(|| Error::Failed("no hold".into()))?);
+            Ok(())
+        }
+        #[zbus(property)]
+        fn active_profile(&self) -> &'static str {
+            "balanced"
+        }
+    }
+
     async fn upower(bus: &str, limit: &Arc<Mutex<bool>>) -> Connection {
         let bus = connection::Builder::address(bus).name(battery::UPOWER).serve_at("/org/freedesktop/UPower", UPower);
         bus.serve_at(DEVICE, Battery(limit.clone())).build().await.unwrap()
+    }
+
+    async fn ppd(bus: &str, profiles: &Arc<Mutex<Profiles>>) -> Connection {
+        let path = "/org/freedesktop/UPower/PowerProfiles";
+        let bus = connection::Builder::address(bus).name(power::PPD).serve_at(path, Ppd(profiles.clone()));
+        bus.build().await.unwrap()
     }
 
     fn started(dir: &Path) -> Shared {
@@ -311,6 +357,70 @@ mod tests {
         set_user(&conn, &policy, CHARGE_LIMIT, KnobValue::Bool(true)).await.unwrap();
         started(&dir).lock().await.restore_charge_limit(&conn).await.unwrap();
         assert!(on());
+        tokio::fs::remove_dir_all(dir).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_hold_that_fails_is_not_kept() {
+        let (_bus, address) = private_bus();
+        let profiles = Arc::new(Mutex::new(Profiles { refuse: true, ..Profiles::default() }));
+        let _ppd = ppd(&address, &profiles).await;
+        let conn = connection::Builder::address(address.as_str()).build().await.unwrap();
+        let dir = state_dir("fails");
+        let policy = started(&dir);
+        let hold =
+            || async { place(&conn, &policy, PROFILE, SESSION, "power.low_power_plan", &"power-saver".into()).await };
+
+        hold().await.unwrap_err();
+        assert!(policy.lock().await.engine.knob(PROFILE).unwrap().holds.is_empty());
+        profiles.lock().unwrap().refuse = false;
+        hold().await.unwrap();
+        assert_eq!(profiles.lock().unwrap().holds, [(1, "power-saver".to_owned())]);
+        tokio::fs::remove_dir_all(dir).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_profile_hold_outlives_a_restart_of_its_daemon() {
+        let (_bus, address) = private_bus();
+        let conn = connection::Builder::address(address.as_str())
+            .serve_at(manager::PATH, manager::Manager::default())
+            .serve_at(power::PATH, power::Power::default())
+            .build()
+            .await
+            .unwrap();
+        let limit = Arc::new(Mutex::new(false));
+        let _upower = upower(&address, &limit).await;
+        let dir = state_dir("restart");
+        let policy = started(&dir);
+        tokio::spawn(power::run(conn.clone(), policy.clone()));
+        let saver = |cookie| (cookie, "power-saver".to_owned());
+        let takes = async |daemon: &Arc<Mutex<Profiles>>, holds: &[(u32, String)]| {
+            for _ in 0..500 {
+                if daemon.lock().unwrap().holds == holds {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert_eq!(daemon.lock().unwrap().holds, holds);
+        };
+
+        // It is away when the hold comes, and takes it when it starts.
+        place(&conn, &policy, PROFILE, SESSION, "power.low_power_plan", &"power-saver".into()).await.unwrap();
+        let first = Arc::new(Mutex::new(Profiles::default()));
+        let daemon = ppd(&address, &first).await;
+        takes(&first, &[saver(1)]).await;
+
+        // A new one, which another program held first: the old cookie would name that hold.
+        daemon.close().await.unwrap();
+        let second = Arc::new(Mutex::new(Profiles { holds: vec![(1, "performance".into())], refuse: false }));
+        let _daemon = ppd(&address, &second).await;
+        takes(&second, &[(1, "performance".to_owned()), saver(2)]).await;
+
+        // Our hold is gone there; its end still ends the other holds.
+        place(&conn, &policy, CHARGE_LIMIT, SESSION, "battery.optimized_charging", &true.into()).await.unwrap();
+        second.lock().unwrap().holds.pop();
+        end(&conn, &policy).await;
+        assert!(!*limit.lock().unwrap());
         tokio::fs::remove_dir_all(dir).await.unwrap();
     }
 }

@@ -14,7 +14,7 @@ use crate::before::Before;
 use crate::engine::{Changes, Engine};
 use crate::explain::{self, Log};
 use crate::holds::{Knob, KnobValue, Merge, Source, UserChoice};
-use crate::{battery, power, wifi};
+use crate::{battery, bus, power, wifi};
 use andromeda_rt::logged::Logged;
 
 pub const PROFILE: &str = "power.profile";
@@ -28,8 +28,8 @@ pub struct Policy {
     /// The user's choices of `Kept` knobs, stored across restarts (TOML: knob name = value).
     choices: PathBuf,
     before: Before,
-    /// Our power-profiles-daemon hold: cookie and profile.
-    ppd_hold: Option<(u32, String)>,
+    /// Our power-profiles-daemon hold.
+    ppd_hold: Option<power::ProfileHold>,
 }
 
 pub type Shared = Arc<Mutex<Policy>>;
@@ -99,28 +99,32 @@ impl Policy {
 
     /// Writes the entries, then applies each moved knob. `user_profile` is set when the user picked a profile: it
     /// becomes `ActiveProfile` first (power-profiles-daemon drops every hold then), and our hold is placed again.
+    /// A knob that fails does not stop the others; the first error is returned.
     pub async fn commit(&mut self, conn: &Connection, changes: Changes, user_profile: Option<&str>) -> Result<()> {
+        let mut done = Ok(());
         for entry in &changes.entries {
             if let Err(e) = self.log.append(entry) {
                 log::warn!("explain log: {e}");
             }
-            let emitter = SignalEmitter::new(conn, explain::PATH)?;
-            explain::Explain::entry(&emitter, entry.to_dict()).await?;
+            done = done.and(emit(conn, entry).await);
         }
         if let Some(profile) = user_profile {
-            power::set_profile(conn, profile).await?;
-            self.ppd_hold = None;
+            let set = power::set_profile(conn, profile).await;
+            if set.is_ok() {
+                self.ppd_hold = None;
+            }
+            done = done.and(set);
         }
         if user_profile.is_some() || changes.apply.iter().any(|(k, _)| *k == PROFILE) {
-            self.apply_profile(conn).await?;
+            done = done.and(self.apply_profile(conn).await);
         }
         if let Some((_, Some(KnobValue::Bool(on)))) = changes.apply.iter().find(|(k, _)| *k == CHARGE_LIMIT) {
-            self.apply_charge_limit(conn, *on).await?;
+            done = done.and(self.apply_charge_limit(conn, *on).await);
         }
         if let Some((_, value)) = changes.apply.iter().find(|(k, _)| *k == WIFI_POWER_SAVE) {
-            self.apply_wifi_power_save(value.as_ref())?;
+            done = done.and(self.apply_wifi_power_save(value.as_ref()));
         }
-        Ok(())
+        done
     }
 
     async fn apply_charge_limit(&mut self, conn: &Connection, on: bool) -> Result<()> {
@@ -162,6 +166,19 @@ impl Policy {
         Ok(())
     }
 
+    /// power-profiles-daemon started, perhaps again: a new one knows no hold, so ours is placed anew.
+    pub async fn profiles_back(&mut self, conn: &Connection) -> Result<()> {
+        self.release_profile(conn).await;
+        self.apply_profile(conn).await
+    }
+
+    async fn release_profile(&mut self, conn: &Connection) {
+        if let Some(hold) = self.ppd_hold.take() {
+            // It fails for a hold that is over already: the daemon restarted, or another program set `ActiveProfile`.
+            power::release_profile(conn, &hold).await.expected("release the power profile hold");
+        }
+    }
+
     async fn apply_profile(&mut self, conn: &Connection) -> Result<()> {
         let Some(knob) = self.engine.knob(PROFILE) else { return Ok(()) };
         let (value, source) = knob.effective();
@@ -169,21 +186,27 @@ impl Policy {
             (Some(KnobValue::Str(p)), Source::Holds(..)) if Some(&p) != knob_baseline(knob).as_ref() => Some(p),
             _ => None,
         };
-        if self.ppd_hold.as_ref().map(|(_, p)| p) == wanted.as_ref() {
+        if self.ppd_hold.as_ref().map(|h| &h.profile) == wanted.as_ref() {
             return Ok(());
         }
-        if let Some((cookie, _)) = self.ppd_hold.take() {
-            power::release_profile(conn, cookie).await?;
+        self.release_profile(conn).await;
+        let Some(profile) = wanted else { return Ok(()) };
+        if profile == "balanced" {
+            return Err(anyhow!("power-profiles-daemon cannot hold balanced"));
         }
-        if let Some(profile) = wanted {
-            if profile == "balanced" {
-                return Err(anyhow!("power-profiles-daemon cannot hold balanced"));
-            }
-            let cookie = power::hold_profile(conn, &profile, "andromeda-system rule").await?;
-            self.ppd_hold = Some((cookie, profile));
+        match power::hold_profile(conn, profile, "andromeda-system rule").await {
+            Ok(hold) => self.ppd_hold = Some(hold),
+            Err(e) if bus::has_owner(conn, power::PPD).await? => return Err(e),
+            // `profiles_back` places it.
+            Err(e) => log::info!("the power profile hold waits for {}: {e:#}", power::PPD),
         }
         Ok(())
     }
+}
+
+async fn emit(conn: &Connection, entry: &explain::Entry) -> Result<()> {
+    let emitter = SignalEmitter::new(conn, explain::PATH)?;
+    Ok(explain::Explain::entry(&emitter, entry.to_dict()).await?)
 }
 
 fn knob_baseline(knob: &Knob) -> Option<String> {

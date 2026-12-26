@@ -143,6 +143,10 @@ where
     }
 }
 
+pub async fn has_owner(conn: &Connection, name: &str) -> Result<bool> {
+    Ok(DBusProxy::new(conn).await?.name_has_owner(BusName::try_from(name)?).await?)
+}
+
 /// Resolves when `name` loses its owner.
 pub async fn vanished(conn: &Connection, name: &str) -> Result<()> {
     let dbus = DBusProxy::new(conn).await?;
