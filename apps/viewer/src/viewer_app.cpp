@@ -87,9 +87,30 @@ namespace viewer {
                     .enabled = [this] { return active() != nullptr && !active()->path().empty(); },
                     .run = [this] {
                       if (ViewerWindow* w = active(); w != nullptr) {
-                        w->showShareMenu(m_linkShare.get());
+                        w->isPdf() ? w->showSaveCopy(chooser(), m_linkShare.get()) : w->showShareMenu(m_linkShare.get());
                       }
                     }});
+    commands().add({.id = "file.save-copy", .label = i18n::tr("viewer.commands.save-copy"), .group = "File",
+                    .shortcut = KeyChord{XKB_KEY_s, KeyMod::Ctrl | KeyMod::Shift},
+                    .enabled = [this] { return active() != nullptr && active()->isPdf(); },
+                    .run = [this] {
+                      if (ViewerWindow* w = active(); w != nullptr) {
+                        w->showSaveCopy(chooser(), m_linkShare.get());
+                      }
+                    }});
+    add("tool.read", i18n::tr("viewer.words.read"), "Tools", XKB_KEY_1, KeyMod::Alt, &ViewerWindow::read);
+    add("tool.mark", i18n::tr("viewer.words.mark"), "Tools", XKB_KEY_2, KeyMod::Alt, &ViewerWindow::mark);
+    add("tool.sign", i18n::tr("viewer.words.sign"), "Tools", XKB_KEY_3, KeyMod::Alt, &ViewerWindow::sign);
+    add("tool.hide", i18n::tr("viewer.words.hide"), "Tools", XKB_KEY_4, KeyMod::Alt, &ViewerWindow::hide);
+    add("tool.pages", i18n::tr("viewer.words.pages"), "Tools", XKB_KEY_5, KeyMod::Alt, &ViewerWindow::arrange);
+    add("hide.go", i18n::tr("viewer.hide.go"), "Tools", 0, 0, &ViewerWindow::hideForGood);
+    if (editShown()) {
+      add("tool.edit", i18n::tr("viewer.words.edit"), "Tools", XKB_KEY_6, KeyMod::Alt, &ViewerWindow::edit);
+    }
+    add("pages.add", i18n::tr("viewer.commands.add-pages"), "Tools", 0, 0, &ViewerWindow::addPages);
+    add("pages.split", i18n::tr("viewer.commands.split-pages"), "Tools", 0, 0, &ViewerWindow::splitPages);
+    add("sign.seal", i18n::tr("viewer.seal.title"), "Tools", 0, 0, &ViewerWindow::sealDocument);
+    add("form.clear", i18n::tr("viewer.commands.clear-form"), "Tools", 0, 0, &ViewerWindow::clearForm);
     if (desk::PrintDialog::supported()) {
       m_printDialog = std::make_unique<desk::PrintDialog>(bus());
       commands().add({.id = "file.print", .label = i18n::tr("viewer.commands.print"), .group = "File",
@@ -137,6 +158,20 @@ namespace viewer {
                       }
                     }});
     tabs("window.close-tab", i18n::tr("viewer.commands.close-tab"), KeyChord{XKB_KEY_w, KeyMod::Ctrl}, &ViewerTabs::closeActive);
+    const auto comparing = [this](const char* id, const std::string& label, const char* group, std::optional<KeyChord> key, bool begun,
+                                  void (ViewerTabs::*run)()) {
+      commands().add({.id = id, .label = label, .group = group, .shortcut = key,
+                      .enabled = [this, begun] { return begun ? activeTabs() != nullptr && activeTabs()->comparing() : active() != nullptr && active()->isPdf(); },
+                      .run = [this, run] {
+                        if (ViewerTabs* t = activeTabs(); t != nullptr) {
+                          (t->*run)();
+                        }
+                      }});
+    };
+    comparing("compare.with", i18n::tr("viewer.commands.compare"), "Tools", std::nullopt, false, &ViewerTabs::compareWith);
+    comparing("compare.next", i18n::tr("viewer.compare.next"), "Tools", KeyChord{XKB_KEY_Down, KeyMod::Alt}, true, &ViewerTabs::nextChange);
+    comparing("compare.previous", i18n::tr("viewer.compare.previous"), "Tools", KeyChord{XKB_KEY_Up, KeyMod::Alt}, true, &ViewerTabs::previousChange);
+    comparing("compare.end", i18n::tr("viewer.compare.end"), "Tools", std::nullopt, true, &ViewerTabs::endCompare);
     tabs("view.next-tab", i18n::tr("viewer.commands.next-tab"), KeyChord{XKB_KEY_Tab, KeyMod::Ctrl}, &ViewerTabs::next);
     tabs("view.previous-tab", i18n::tr("viewer.commands.previous-tab"), KeyChord{XKB_KEY_ISO_Left_Tab, KeyMod::Ctrl | KeyMod::Shift},
          &ViewerTabs::previous, KeyChord{XKB_KEY_Tab, KeyMod::Ctrl | KeyMod::Shift});
@@ -191,13 +226,17 @@ namespace viewer {
     return tabs != nullptr ? tabs->active() : nullptr;
   }
 
+  desk::FileChooser* ViewerApp::chooser() {
+    if (m_chooser == nullptr && bus() != nullptr) {
+      m_chooser = std::make_unique<desk::FileChooser>(bus());
+    }
+    return m_chooser.get();
+  }
+
   void ViewerApp::chooseFile() {
     AppWindow* window = activeWindow();
-    if (window == nullptr || bus() == nullptr) {
+    if (window == nullptr || chooser() == nullptr) {
       return;
-    }
-    if (m_chooser == nullptr) {
-      m_chooser = std::make_unique<desk::FileChooser>(bus());
     }
     window->exportHandle([this, window](const std::string& parent) {
       m_chooser->openFile(parent, i18n::tr("viewer.commands.open-title"), [this, window](std::optional<std::filesystem::path> path) {
@@ -223,6 +262,7 @@ namespace viewer {
     m_windows.at(&window)->openDropped = [this, target = &window](const auto& paths) {
       return openPaths(target, paths, {});
     };
+    m_windows.at(&window)->chooser = [this] { return chooser(); };
     return window;
   }
 
