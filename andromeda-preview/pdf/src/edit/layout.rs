@@ -72,7 +72,7 @@ impl Line {
         out
     }
 
-    fn letters(&self) -> impl Iterator<Item = &Letter> {
+    pub(crate) fn letters(&self) -> impl Iterator<Item = &Letter> {
         self.words.iter().flat_map(|w| &w.letters)
     }
 }
@@ -134,6 +134,14 @@ fn site(l: &Line) -> bool {
 fn place(l: &Line) -> bool {
     let first = l.words[0].text();
     (4..=6).contains(&first.len()) && first.chars().all(|c| c.is_ascii_digit()) && (2..5).contains(&l.words.len()) && l.words[1].text().chars().next().is_some_and(char::is_uppercase)
+}
+
+/// "Marineville NY 12123" and then one word more: the lines of an address.
+fn coded(line: &Line, next: &Line) -> bool {
+    let code = line.words.last().map(Word::text).unwrap_or_default();
+    let code = code.trim_end_matches(',');
+    let long = (4..=6).contains(&code.len()) && code.chars().all(|c| c.is_ascii_digit());
+    long && (2..6).contains(&line.words.len()) && next.words.len() < 3 && [line, next].iter().all(|l| l.words[0].text().chars().next().is_some_and(char::is_uppercase))
 }
 
 /// "Phone: …", "x = …": a name and what it stands for.
@@ -215,7 +223,8 @@ pub(crate) fn ended(block: &Block, l: usize) -> bool {
     };
     let far = if block.align == Align::Left && !block.back { block.right - line.x1 } else { room };
     // An address of mail or the web, "Phone: …": those have a line of their own.
-    if site(next) || place(next) || (named(next) && far > wide + 0.6 * line.size) {
+    let certain = named(next) && next.text().chars().any(|c| c.is_ascii_digit()) && line.words.len() < 8 && far > line.size;
+    if site(next) || place(next) || coded(line, next) || certain || (named(next) && far > wide + 0.6 * line.size) {
         return true;
     }
     match stacked(&block.lines) {
@@ -582,6 +591,8 @@ pub(crate) struct Rules {
     /// from, to, at.
     pub flat: Vec<(f64, f64, f64)>,
     pub upright: Vec<(f64, f64, f64)>,
+    /// The upright ones that are lines of their own, and no edges of boxes.
+    drawn: Vec<(f64, f64, f64)>,
 }
 
 impl Rules {
@@ -624,6 +635,7 @@ impl Rules {
                     out.flat.push((p[0], p[2], f64::midpoint(p[1], p[3])));
                 } else if w <= THIN && h > 5.0 {
                     out.upright.push((p[1], p[3], f64::midpoint(p[0], p[2])));
+                    out.drawn.push((p[1], p[3], f64::midpoint(p[0], p[2])));
                 } else if w > 8.0 && h > 5.0 && (w < 0.92 * (whole[2] - whole[0]) || h < 0.92 * (whole[3] - whole[1])) {
                     // The edges of a box, painted or drawn.
                     out.flat.extend([(p[0], p[2], p[1]), (p[0], p[2], p[3])]);
@@ -649,6 +661,16 @@ impl Rules {
             let covers = *from < x0 + 1.0 && *to > x1 - 1.0;
             let under = above.y - at < 0.3 * above.size && *from > above.x0 - 2.0 && *to < above.x1 + 2.0;
             between && covers && !under
+        })
+    }
+
+    /// Between the two lines one upright line of a table ends and the next begins: a program draws them row by row.
+    fn steps(&self, above: &Line, below: &Line) -> bool {
+        let size = above.size;
+        let near = |r: &&(f64, f64, f64)| r.2 > above.x0.min(below.x0) - 6.0 * size && r.2 < above.x1.max(below.x1) + 6.0 * size;
+        let between = |y: f64| y < above.y - 0.02 * size && y > below.y + 0.55 * size;
+        self.drawn.iter().filter(near).filter(|r| between(r.0) && r.1 > above.y + 0.4 * size && r.1 < above.y + 2.0 * size).any(|r| {
+            self.drawn.iter().filter(near).any(|o| (o.2 - r.2).abs() < 0.3 && (o.1 - r.0).abs() < 1.0 && o.0 < below.y + 0.1 * size)
         })
     }
 
@@ -744,7 +766,7 @@ fn lines(trace: &Trace, letters: Vec<Letter>, rules: &Rules, owners: &Owners) ->
         for b in -1..=1 {
             for (a, z, at, s) in bands.get(&(band(y) + b)).into_iter().flatten() {
                 let away = (at - y).abs();
-                if *a < middle && middle < *z && away > 0.5 * size && away < 3.4 * size && *s > 0.8 * size && *s < 1.25 * size {
+                if *a < middle - 0.05 * size && middle + 0.05 * size < *z && away > 0.5 * size && away < 3.4 * size && *s > 0.8 * size && *s < 1.25 * size {
                     #[allow(clippy::cast_possible_truncation)]
                     over.insert(at.round() as i64);
                 }
@@ -894,6 +916,10 @@ fn line(row: Row) -> Line {
     let mut now = Word::default();
     for l in row {
         if blank(&l) {
+            // One under a letter, as in lines that run the other way, parts nothing.
+            if now.letters.last().is_some_and(|_| l.x1 < now.x1() + 0.2 * (l.x1 - l.x0)) {
+                continue;
+            }
             if !now.letters.is_empty() {
                 words.push(std::mem::take(&mut now));
             }
@@ -1112,6 +1138,16 @@ fn blocks(trace: &Trace, mut lines: Vec<Line>, rules: &Rules, owners: &Owners, t
                 return true;
             }
         }
+        // Names, with what they stand for beside them.
+        let few = |l: &Line| l.words.len() < 5 && l.text().chars().any(|c| c.is_ascii_digit());
+        let value = |of: &Line| level(of).filter(|l| l.x0 > now.x1.max(next.x1) && l.x0 - of.x1 < 12.0 * of.size).min_by(|a, b| a.x0.total_cmp(&b.x0));
+        let name = |l: &Line| l.words.len() < 4 && !l.text().chars().any(|c| c.is_ascii_digit());
+        if name(now) && name(next)
+            && let (Some(a), Some(b)) = (value(now), value(next))
+            && few(a) && few(b) && (a.x0 - b.x0).abs() < 1.0
+        {
+            return true;
+        }
         let beside = |l: &Line| (l.x0 > now.x1.max(next.x1) || l.x1 < now.x0.min(next.x0)) && numeric(l);
         level(now).filter(|l| beside(l)).any(|a| {
             level(next).filter(|l| beside(l)).any(|b| {
@@ -1161,7 +1197,7 @@ fn blocks(trace: &Trace, mut lines: Vec<Line>, rules: &Rules, owners: &Owners, t
             let next = &lines[j].0;
             let same = owner[j].is_some() && owner[j] == owner[group[0]];
             let told = owner[j].is_some() && owner[group[0]].is_some();
-            if (told && !same) || rules.ends(now, next) {
+            if (told && !same) || rules.ends(now, next) || rules.steps(now, next) {
                 break;
             }
             // Two rows of a table, by the numbers beside them.
@@ -1208,7 +1244,7 @@ fn blocks(trace: &Trace, mut lines: Vec<Line>, rules: &Rules, owners: &Owners, t
                 }
             }
             if let (Some(a), Some(b)) = (keys[group[group.len() - 1]], keys[j])
-                && ((a.0, a.1) != (b.0, b.1) || (a.2.is_some() && b.2.is_some() && a.2 != b.2)) && !same
+                && ((a.0, a.1) != (b.0, b.1) || (a.2 != b.2 && ((a.2.is_some() && b.2.is_some()) || [a.2, b.2].contains(&Some(crate::encoding::Kind::Mono))))) && !same
             {
                 break;
             }
@@ -1355,8 +1391,16 @@ fn block(mut lines: Vec<Line>, (marker, sign): (Vec<usize>, String), rules: &Rul
     let middle: Vec<f64> = lines.iter().map(|l| f64::midpoint(l.x0, l.x1)).collect();
     let spread = middle.iter().fold(f64::MIN, |a, b| a.max(*b)) - middle.iter().fold(f64::MAX, |a, b| a.min(*b));
     let ragged_right = lines[..n - 1].iter().map(|l| right - l.x1).fold(0.0, f64::max);
+    // A sign at the end of a line may hang over the margin a little.
+    let right = {
+        let mut ends: Vec<f64> = lines[..n - 1].iter().map(|l| l.x1).collect();
+        ends.sort_by(f64::total_cmp);
+        let usual = ends.get(ends.len() / 2).copied().unwrap_or(right);
+        let near = ends.iter().filter(|x| (**x - usual).abs() < 0.15 * size).count();
+        if n > 6 && near * 5 >= (n - 1) * 4 && right - usual < 0.4 * size { usual } else { right }
+    };
     let ragged_left = lines[usize::from(n > 1)..].iter().map(|l| l.x0 - left).fold(0.0, f64::max);
-    let full = lines[..n - 1].iter().filter(|l| right - l.x1 < 0.08 * size && l.words.len() > 1).count();
+    let full = lines[..n - 1].iter().filter(|l| (right - l.x1).abs() < if n > 6 { 0.15 } else { 0.08 } * size && l.words.len() > 1).count();
     let cell = rules.around(lines.iter().map(|l| [l.x0, l.y - 0.2 * l.size, l.x1, l.y + 0.7 * l.size]).reduce(joined).unwrap_or([0.0; 4]));
     let mut align = if n > 2 && full * 5 >= (n - 1) * 4 && ragged_left < 1.0 && (n > 6 || stacked(&lines) == Stack::No) {
         Align::Both

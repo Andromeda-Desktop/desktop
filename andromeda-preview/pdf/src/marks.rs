@@ -322,7 +322,7 @@ fn put_mark(doc: &mut Doc, index: u32, new: &New<'_>, rgb: u32) -> Result<Id, St
 }
 
 /// Changes a page's list of marks, wherever the file keeps it.
-fn change_list(doc: &mut Doc, page: Id, f: impl FnOnce(&mut Vec<Obj>)) {
+pub(crate) fn change_list(doc: &mut Doc, page: Id, f: impl FnOnce(&mut Vec<Obj>)) {
     let object = doc.get(page);
     let Some(dict) = object.dict() else { return };
     let mut list = doc.at(dict, "Annots").array().unwrap_or_default().to_vec();
@@ -334,7 +334,7 @@ fn change_list(doc: &mut Doc, page: Id, f: impl FnOnce(&mut Vec<Obj>)) {
 }
 
 /// Marks some programs keep inside the page's list get objects of their own, so that each has an id.
-fn settle_list(doc: &mut Doc, page: Id) {
+pub(crate) fn settle_list(doc: &mut Doc, page: Id) {
     let list = doc.get(page).dict().map(|d| doc.at(d, "Annots")).and_then(|a| a.array().map(<[Obj]>::to_vec)).unwrap_or_default();
     if !list.iter().any(|v| matches!(v, Obj::Dict(_))) {
         return;

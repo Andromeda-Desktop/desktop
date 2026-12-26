@@ -71,6 +71,8 @@ impl Made {
 pub struct Ink {
     pub look: Type,
     pub font: Option<usize>,
+    /// Written with a font of this computer even where the file's has the letters.
+    pub other: bool,
 }
 
 pub struct Case<'a> {
@@ -251,7 +253,7 @@ impl<'a> Case<'a> {
         let parts: Vec<&str> = text.graphemes(true).collect();
         let joined = text.chars().any(right_to_left);
         let mut own: Vec<Option<Made>> = match ink.font {
-            Some(font) if !joined => parts.iter().map(|p| self.own(doc, font, p)).collect(),
+            Some(font) if !joined && !ink.other => parts.iter().map(|p| self.own(doc, font, p)).collect(),
             _ => vec![None; parts.len()],
         };
         // A word of two fonts looks patched; a sign behind it does not.
@@ -275,6 +277,11 @@ impl<'a> Case<'a> {
             }
         }
         out
+    }
+
+    /// Whether the file lacks letters of this word.
+    pub fn lacks(&mut self, doc: &Doc, text: &str, ink: &Ink) -> bool {
+        self.parts(doc, text, ink).iter().any(|p| p.as_ref().is_err_and(|t| t.chars().any(char::is_alphanumeric)))
     }
 
     /// Makes what the file has no letters for in these words, all at once: they share their fonts.
@@ -320,6 +327,26 @@ impl<'a> Case<'a> {
         Ok(out)
     }
 
+    /// How far a letter of this computer moves the line on beside those of the file, at size 1.
+    pub fn moves(&mut self, doc: &Doc, ink: &Ink, letters: &str) -> Vec<(char, f64)> {
+        let family = self.family(doc, ink, letters);
+        let fit = self.fit(ink, &family, letters);
+        let layout = pango::Layout::new(&crate::faces::unfitted());
+        layout.set_font_description(Some(&family.description()));
+        let units = f64::from(pango::SCALE) * LARGE;
+        let mut wide = |c: char| {
+            layout.set_text(c.encode_utf8(&mut [0; 4]));
+            (layout.unknown_glyphs_count() == 0).then(|| (c, fit * f64::from(layout.extents().1.width()) / units))
+        };
+        letters.chars().filter_map(&mut wide).collect()
+    }
+
+    /// The space that letters of this computer need between them beside those of the file, at size 1.
+    pub fn apart(&self, ink: &Ink, text: &str) -> f64 {
+        let twin = ink.font.and_then(|f| self.twins.get(&(f, nepali(text))));
+        twin.and_then(Option::as_ref).filter(|_| looks(text)).map_or(0.0, |t| t.apart)
+    }
+
     /// How much larger or smaller a font of this computer has to be to look as large as the file's.
     fn fit(&mut self, ink: &Ink, family: &Family, text: &str) -> f64 {
         let Some(index) = ink.font else { return 1.0 };
@@ -330,7 +357,8 @@ impl<'a> Case<'a> {
             return *known;
         }
         let used = &self.layout.trace.fonts[index];
-        let told: Vec<(char, f64)> = used.font.told().into_iter().filter(|(c, w)| c.is_ascii_alphanumeric() && *w > 0.0).collect();
+        let mut told: Vec<(char, f64)> = used.font.told().into_iter().filter(|(c, w)| c.is_ascii_alphanumeric() && *w > 0.0).collect();
+        told.sort_by_key(|t| t.0);
         let mut fit = 1.0;
         // Widths that are all the same are a file's way of not telling them, but for a typewriter's.
         let alike = told.iter().all(|t| (t.1 - told[0].1).abs() < 1e-6) && family.kind != Kind::Mono;

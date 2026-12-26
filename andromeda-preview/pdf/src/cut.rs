@@ -78,16 +78,19 @@ pub(crate) type Shapes = HashMap<char, Shape>;
 pub(crate) struct Match {
     /// How much larger it has to be set.
     pub fit: f64,
+    /// The space it needs between its letters, where the other font sets them far apart by itself.
+    pub apart: f64,
     /// 0 for the same look.
     pub off: f64,
 }
 
 /// How well `other` stands in for `own`, by the letters both have.
 pub(crate) fn compare(own: &Shapes, other: &Shapes) -> Option<Match> {
-    let both: Vec<(char, &Shape, &Shape)> = own.iter().filter_map(|(c, s)| Some((*c, s, other.get(c)?))).filter(|(_, a, b)| !a.rounds.is_empty() && !b.rounds.is_empty()).collect();
+    let mut both: Vec<(char, &Shape, &Shape)> = own.iter().filter_map(|(c, s)| Some((*c, s, other.get(c)?))).filter(|(_, a, b)| !a.rounds.is_empty() && !b.rounds.is_empty()).collect();
     if both.len() < 3 {
         return None;
     }
+    both.sort_by_key(|b| b.0); // so that it always comes to the same
     let low = |c: char| LOW.contains(c);
     // Small letters are what a line looks as high as.
     let some = both.iter().filter(|b| low(b.0)).count() >= 2;
@@ -99,7 +102,11 @@ pub(crate) fn compare(own: &Shapes, other: &Shapes) -> Option<Match> {
     let fit = a / b;
     #[allow(clippy::cast_precision_loss)]
     let many = both.len() as f64;
-    let wide = both.iter().map(|(_, a, b)| (a.wide - fit * b.wide).abs()).sum::<f64>() / many;
+    // The white between two letters.
+    let white = |s: &Shape| { let (from, to) = s.aside().reach(); s.wide - (to - from) };
+    let (own_white, white) = both.iter().fold((0.0, 0.0), |n, (_, a, b)| (n.0 + white(a) / many, n.1 + fit * white(b) / many));
+    let apart = if own_white > 0.25 { (own_white - white).max(0.0) } else { 0.0 };
+    let wide = both.iter().map(|(_, a, b)| (a.wide - apart - fit * b.wide).abs()).sum::<f64>() / many;
     let (a, b) = both.iter().fold((0.0, 0.0), |n, (_, a, b)| (n.0 + a.area(), n.1 + b.area() * fit * fit));
     if a <= 0.0 || b <= 0.0 {
         return None;
@@ -108,7 +115,7 @@ pub(crate) fn compare(own: &Shapes, other: &Shapes) -> Option<Match> {
     let thin = if thin > 0.0 && other_thin > 0.0 { (thin / other_thin).ln().abs() / 0.25 } else { 0.0 };
     // A foot more or less shows at once.
     let feet = if matches!((feet(own), feet(other)), (Some(a), Some(b)) if a != b) { 4.0 } else { 0.0 };
-    Some(Match { fit, off: wide / 0.02 + (a / b).ln().abs() / 0.05 + thin + feet })
+    Some(Match { fit, apart, off: wide / 0.02 + (a / b).ln().abs() / 0.05 + thin + feet })
 }
 
 /// Its letters stand on feet; `None` when none of them can tell.

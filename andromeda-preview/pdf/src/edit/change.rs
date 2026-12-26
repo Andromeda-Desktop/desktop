@@ -179,13 +179,13 @@ impl Marks {
     fn of(layout: &Layout, block: &Block) -> Self {
         let turn = (block.turn.0, -block.turn.1);
         let mut out = Self { all: Vec::new(), thin: HashSet::new() };
-        for (si, shape) in layout.trace.shapes.iter().enumerate().filter(|(_, s)| !s.curved) {
+        for (si, shape) in layout.trace.shapes.iter().enumerate().filter(|(_, s)| !s.curved || s.soft) {
             for (pi, part) in shape.parts.iter().enumerate() {
                 let p = page_box(turn, *part);
                 for (li, line) in block.lines.iter().enumerate() {
                     let size = line.size;
                     let (low, high) = (p[1] - line.y, p[3] - line.y);
-                    let thin = high - low < 0.2 * size && low > -0.4 * size && high < 0.6 * size;
+                    let thin = !shape.curved && high - low < 0.2 * size && low > -0.4 * size && high < 0.6 * size;
                     let behind = shape.fill.is_some() && shape.stroke.is_none() && low > -0.7 * size && low < 0.05 * size && high > 0.5 * size && high < 1.5 * size
                         // The whole width of the block or more is its background and no highlight.
                         && (p[0] > line.x0 + 0.6 * size || p[2] < line.x1 - 0.6 * size || (p[0] > line.x0 - 0.25 * size && p[2] < line.x1 + 0.6 * size));
@@ -355,7 +355,7 @@ impl Setter<'_> {
                 font = t.fonts.iter().position(like).or(font.filter(|_| fakes));
             }
         }
-        self.inks.push(Ink { look: look.clone(), font });
+        self.inks.push(Ink { look: look.clone(), font, other: false });
         self.inks.len() - 1
     }
 
@@ -444,9 +444,16 @@ impl Setter<'_> {
         // Between two kept words, one that was changed starts from the one it was.
         let mut last = (0usize, 0usize);
         let mut near: HashMap<usize, usize> = HashMap::new();
+        let mut rest: HashMap<usize, usize> = HashMap::new();
+        // How many of a word's letters have a place.
+        let mut used: HashMap<usize, usize> = HashMap::new();
         for (i, j) in pairs.iter().copied().chain([(old.len(), tokens.len())]) {
             for k in 0..(i - last.0).min(j - last.1) {
                 near.insert(last.1 + k, last.0 + k);
+            }
+            // The words after them may be what follows in the last one, taken apart.
+            if i > last.0 {
+                rest.extend((last.1 + (i - last.0)..j).map(|k| (k, i - 1)));
             }
             last = (i + 1, j + 1);
         }
@@ -470,8 +477,8 @@ impl Setter<'_> {
             let joins = tokens[j].text.chars().any(right_to_left);
             let (mut head, mut tail) = (Vec::new(), Vec::new());
             let (mut a, mut z) = (0, wanted.len());
-            if let Some(&i) = near.get(&j).filter(|_| !joins) {
-                let parts = &old[i].1;
+            if let Some(&of) = near.get(&j).or_else(|| rest.get(&j)).filter(|_| !joins) {
+                let parts = &old[of].1;
                 // Its letters from one end on, as many as make up the same syllables.
                 let fits = |some: &[Part], k: usize, back: bool| {
                     let letters: Vec<&Letter> = some.iter().map(letter).collect::<Option<_>>()?;
@@ -484,7 +491,7 @@ impl Setter<'_> {
                     (same && there.iter().all(|w| w.1 == own) && there.iter().map(|w| w.0.as_str()).collect::<String>() == text).then_some(range)
                 };
                 const MOST: usize = 4;
-                let mut i = 0;
+                let mut i = used.get(&of).copied().unwrap_or(0);
                 while let Some((n, range)) = (1..=MOST.min(parts.len() - i)).find_map(|n| Some((n, fits(&parts[i..i + n], a, false)?))) {
                     a = range.end;
                     head.extend_from_slice(&parts[i..i + n]);
@@ -495,6 +502,11 @@ impl Setter<'_> {
                     z = range.start;
                     tail.extend(parts[e - n..e].iter().rev().cloned());
                     e -= n;
+                }
+                if near.contains_key(&j) || a >= z {
+                    used.insert(of, if tail.is_empty() { i } else { parts.len() });
+                } else {
+                    (head, tail, a, z) = (Vec::new(), Vec::new(), 0, wanted.len());
                 }
             }
             head.extend(make(a..z));
@@ -530,9 +542,101 @@ impl Setter<'_> {
         out
     }
 
+    /// Text in another script than the letters it was typed beside comes from the font that the page has for that script.
+    fn kindred(&mut self) {
+        let layout = self.layout;
+        let t = &layout.trace;
+        let script = |c: char| match c {
+            _ if ideograph(c) => 1,
+            '\u{ac00}'..='\u{d7a3}' => 2,
+            '\u{900}'..='\u{97f}' => 3,
+            _ if right_to_left(c) => 4,
+            _ if c.is_ascii_alphabetic() => 5,
+            _ => 0,
+        };
+        let of = |text: &str| text.chars().map(script).find(|s| *s > 0);
+        let mut new: Vec<(usize, u8)> = Vec::new();
+        for part in self.tokens.iter().flat_map(|t| &t.parts) {
+            if let Part::New { text, ink } = part
+                && let Some(s) = of(text)
+                && !new.contains(&(*ink, s))
+            {
+                new.push((*ink, s));
+            }
+        }
+        for (ink, s) in new {
+            let look = self.inks[ink].look.clone();
+            let Some(font) = self.inks[ink].font else { continue };
+            let letters = |blocks: &[Block]| -> Vec<(usize, f64)> { blocks.iter().flat_map(|b| &b.lines).flat_map(|l| l.letters()).filter(|l| of(&l.text) == Some(s)).map(|l| (l.glyphs[0], l.size)).collect() };
+            let mut all = letters(std::slice::from_ref(self.block));
+            let here = all.len() > 3;
+            if !here {
+                all = letters(&layout.blocks);
+            }
+            if all.is_empty() || all.iter().any(|(g, _)| t.glyphs[*g].font == font) {
+                continue;
+            }
+            let mut many: HashMap<usize, usize> = HashMap::new();
+            for (g, _) in all.iter().filter(|(g, _)| t.fonts[t.glyphs[*g].font].font.face.bold == look.bold) {
+                *many.entry(t.glyphs[*g].font).or_default() += 1;
+            }
+            let Some((best, _)) = many.into_iter().max_by_key(|m| (m.1, std::cmp::Reverse(m.0))) else { continue };
+            let Some((g, size)) = all.iter().find(|(g, _)| t.glyphs[*g].font == best) else { continue };
+            // Fonts of two scripts look alike at different sizes: as large as the page sets the one beside the other.
+            let usual = |font: usize| {
+                let mut all: Vec<f64> = layout.blocks.iter().flat_map(|b| &b.lines).flat_map(|l| l.letters()).filter(|l| t.glyphs[l.glyphs[0]].font == font).map(|l| l.size).collect();
+                all.sort_by(f64::total_cmp);
+                all.get(all.len() / 2).copied()
+            };
+            let scale = if let (Some(a), Some(b)) = (usual(best), usual(font)) { (a / b).clamp(0.6, 1.6) } else { 1.0 };
+            let other = Type { rgb: look.rgb, size: if here { *size } else { (look.size * scale * 100.0).round() / 100.0 }, ..looks(layout, *g, *size) };
+            let other = self.ink(&other);
+            for part in self.tokens.iter_mut().flat_map(|t| &mut t.parts) {
+                if let Part::New { text, ink: mine } = part
+                    && *mine == ink && of(text) == Some(s)
+                {
+                    *mine = other;
+                }
+            }
+        }
+    }
+
+    /// Words typed one after the other look like one font: when the file has no letters for some of them, all of them come
+    /// from this computer. In a long text a rare letter changes its own word alone.
+    fn alike(&mut self, doc: &Doc, case: &mut Case) {
+        const FEW: usize = 12;
+        let new = |t: &Token| match t.parts.as_slice() {
+            [Part::New { ink, .. }] => Some(*ink),
+            _ => None,
+        };
+        let mut from = 0;
+        while from < self.tokens.len() {
+            let Some(ink) = new(&self.tokens[from]) else {
+                from += 1;
+                continue;
+            };
+            let to = from + self.tokens[from..].iter().take_while(|t| new(t) == Some(ink)).count();
+            let look = self.inks[ink].clone();
+            let short = self.tokens[from..to].iter().filter(|t| case.lacks(doc, &t.text, &look)).count();
+            if short > 0 && short < to - from && (to - from <= FEW || short * 4 >= to - from) {
+                self.inks.push(Ink { other: true, ..look });
+                let other = self.inks.len() - 1;
+                for part in self.tokens[from..to].iter_mut().filter(|t| t.text.chars().any(char::is_alphanumeric)).flat_map(|t| &mut t.parts) {
+                    if let Part::New { ink, .. } = part {
+                        *ink = other;
+                    }
+                }
+            }
+            from = to;
+        }
+    }
+
     /// Lays each word out from its own start.
     fn make(&mut self, doc: &mut Doc) -> Result<(), Refused> {
         let mut case = Case::new(doc, self.layout);
+        self.kindred();
+        self.alike(doc, &mut case);
+        let mut tracks: HashMap<usize, f64> = HashMap::new();
         let words: Vec<(String, Ink)> = self.tokens.iter().flat_map(|t| &t.parts).filter_map(|p| if let Part::New { text, ink } = p { Some((text.clone(), self.inks[*ink].clone())) } else { None }).collect();
         case.prepare(doc, &words).map_err(Refused::Letters)?;
         for token in &self.tokens {
@@ -561,7 +665,12 @@ impl Setter<'_> {
                         let mut start = x;
                         let whole = made.len() == 1;
                         for mut m in made {
-                            let track = if m.stand_in { track.max(-0.05 * size) } else { track };
+                            let track = if m.stand_in {
+                                let wanted = track + case.apart(&self.inks[*ink], text) * size;
+                                tracks.entry(*ink).or_insert_with(|| self.beside(doc, &mut case, *ink, wanted)).max(-0.05 * size)
+                            } else {
+                                track
+                            };
                             if whole && m.stand_in {
                                 m.spread(track / size);
                             }
@@ -648,9 +757,48 @@ impl Setter<'_> {
                 let unit = if s.size.abs() > 0.0 { g.size() / s.size.abs() } else { 0.0 };
                 s.letter * unit
             })
+            // More than that is a way to go to the next place.
+            .map(|t| if t.abs() < 0.4 * look.size { t } else { 0.0 })
             .collect();
         all.sort_by(f64::total_cmp);
         all.get(all.len() / 2).copied().unwrap_or(0.0)
+    }
+
+    /// The space between letters of this computer that makes them move the line on as those of the page do, `track` when
+    /// that is about it. Some files say other widths than they use.
+    fn beside(&self, doc: &Doc, case: &mut Case, ink: usize, track: f64) -> f64 {
+        let t = &self.layout.trace;
+        let ink = &self.inks[ink];
+        let mine = |l: &Letter| ink.font.is_some_and(|f| l.glyphs.iter().all(|g| t.glyphs[*g].font == f)) && (l.size - ink.look.size).abs() < 0.05 * l.size;
+        let mut all: Vec<(char, f64)> = Vec::new();
+        let mut gaps: Vec<f64> = Vec::new();
+        for pair in self.block.lines.iter().flat_map(|l| &l.words).flat_map(|w| w.letters.windows(2)) {
+            let mut text = pair[0].text.chars();
+            if let (Some(c), None) = (text.next(), text.next())
+                && c.is_ascii_alphabetic() && pair.iter().all(mine)
+            {
+                all.push((c, (pair[1].x0 - pair[0].x0) / pair[0].size));
+                gaps.push((pair[1].x0 - pair[0].x1) / pair[0].size);
+            }
+        }
+        if all.len() < 4 {
+            return track;
+        }
+        // Where the widths are true, all letters stand the same space apart.
+        let middle = |of: &mut Vec<f64>| {
+            of.sort_by(f64::total_cmp);
+            of[of.len() / 2]
+        };
+        let usual = middle(&mut gaps);
+        if middle(&mut gaps.iter().map(|g| (g - usual).abs()).collect()) < 0.03 {
+            return track;
+        }
+        let mut letters: Vec<char> = all.iter().map(|a| a.0).collect();
+        letters.sort_unstable();
+        letters.dedup();
+        let moves: HashMap<char, f64> = case.moves(doc, ink, &letters.into_iter().collect::<String>()).into_iter().collect();
+        let mut off: Vec<f64> = all.iter().filter_map(|(c, w)| Some(w - moves.get(c)?)).collect();
+        if off.is_empty() { track } else { middle(&mut off) * ink.look.size }
     }
 
     /// The gaps between the words of a line of the page, from left to right.
@@ -671,6 +819,15 @@ impl Setter<'_> {
             font.width(' ').filter(|w| *w > 0.0).map(|w| w * size)
         };
         // Lines set to both sides have spaces of their own; the last one shows the usual.
+        // A typewriter's space is as wide as its letters.
+        let face = &self.layout.trace.fonts[self.layout.trace.glyphs[self.block.lines[line].words[0].letters[0].glyphs[0]].font].font;
+        if !both && face.face.kind() == crate::encoding::Kind::Mono
+            && let Some(step) = self.block.lines[line].words.iter().find(|w| w.letters.len() > 2).map(|w| w.letters[1].x0 - w.letters[0].x0)
+            && (0.4..0.8).contains(&(step / size))
+            && self.block.lines[line].words.iter().flat_map(|w| w.letters.windows(2)).all(|l| (l[1].x0 - l[0].x0 - step).abs() < 0.02 * size)
+        {
+            return step;
+        }
         let mut all: Vec<f64> = if both { self.gaps(last) } else { (0..=last).flat_map(|l| self.gaps(l)).collect() };
         if both && let Some(font) = font {
             return font.clamp(0.16 * size, 0.45 * size);
@@ -1274,6 +1431,9 @@ impl Setter<'_> {
         }
         let shapes = self.marks(&rows, first, sync, grow, &placed, &mut changes);
         self.drawn_letters(&rows, &placed, &mut changes);
+        if !(changes.gone.is_empty() && changes.moved.is_empty() && changes.sets.is_empty()) {
+            crate::marks::settle_list(doc, self.layout.trace.page.id);
+        }
         let own = self.noted(doc, &rows, first, sync, grow, &placed);
         let lowest = frame[1];
         let was = block.frame()[1];
@@ -1289,7 +1449,7 @@ impl Setter<'_> {
             self.signs(made, marker[0], by, &mut changes);
         }
         self.clear(&rows, &changes)?;
-        remark(doc, own, hole.as_ref());
+        remark(doc, self.layout.trace.page.id, own, hole.as_ref());
         write(doc, &self.layout.trace, &changes).map_err(Refused::Failed)?;
         sound(doc, &self.layout.trace, &changes)?;
         done.area = page_box(block.turn, frame);
@@ -1382,15 +1542,19 @@ impl Setter<'_> {
         now
     }
 
-    /// Where a set of words stands now, a run for each row, with the words that were put between two of them.
+    /// Where a set of words stands now, a run for each row, with the words that were put between two of them or in the
+    /// place of some.
     fn spread(&self, rows: &[Row], words: &HashSet<(usize, usize)>, now: &HashMap<(usize, usize), (usize, f64, f64, f64)>) -> Vec<(f64, f64, f64)> {
         let mut out = runs(words, now);
-        let known = |t: &Token| t.parts.iter().find_map(|p| if let Part::Old(l, w, _) = p { Some((*l, *w)) } else { None });
         for (r, row) in rows.iter().enumerate() {
-            for (j, x) in row.words.iter().filter(|(j, _)| known(&self.tokens[*j]).is_none()) {
-                let before = self.tokens[..*j].iter().rev().find_map(known);
-                let after = self.tokens[*j..].iter().find_map(known);
-                if before.is_some_and(|w| words.contains(&w)) && after.is_some_and(|w| words.contains(&w)) {
+            for (j, x) in &row.words {
+                let before = (0..*j).rev().find_map(|i| self.known(i));
+                let after = (*j..self.tokens.len()).find_map(|i| self.known(i));
+                // Or it is a part of one that was taken apart.
+                let own = self.known(*j);
+                let between = own.map_or_else(|| before.is_some_and(|w| words.contains(&w)) && after.is_some_and(|w| words.contains(&w)), |w| words.contains(&w));
+                let instead = own.is_none() && words.iter().any(|w| before.is_none_or(|b| *w > b) && after.is_none_or(|a| *w < a));
+                if between || instead {
                     let end = x + self.done[*j].wide;
                     let run = out.entry(r).or_insert((*x, end, row.y));
                     *run = (run.0.min(*x), run.1.max(end), row.y);
@@ -1419,7 +1583,7 @@ impl Setter<'_> {
             } else {
                 vec![ordered(rect)]
             };
-            let (mut done, mut rest): (Vec<Area>, Vec<Area>) = (Vec::new(), Vec::new());
+            let (mut done, mut rest, mut held): (Vec<Area>, Vec<Area>, bool) = (Vec::new(), Vec::new(), false);
             for area in boxes {
                 let a = page_box(turn, area);
                 let hit = block.lines.iter().enumerate().find(|(_, l)| {
@@ -1437,9 +1601,21 @@ impl Setter<'_> {
                     })
                     .map(|w| (li, w))
                     .collect();
-                if covered.is_empty() {
+                // On a part of a word.
+                let on = |l: &&crate::edit::layout::Letter| a[2].min(l.x1) - a[0].max(l.x0) > 0.4 * (l.x1 - l.x0);
+                let part = line.words.iter().enumerate().find_map(|(w, word)| Some((w, word.letters.iter().position(|l| on(&l))?, word.letters.iter().rposition(|l| on(&l))?)));
+                if covered.is_empty() && part.is_none() {
                     rest.push(area);
                     continue;
+                }
+                held = true;
+                if let Some((w, from, to)) = part.filter(|p| covered.is_empty() || (covered.len() == 1 && p.2 - p.1 + 1 < line.words[p.0].letters.len())) {
+                    let (before, over) = (line.words[w].letters[from].x0 - a[0], a[2] - line.words[w].letters[to].x1);
+                    let now = self.bit(rows, (li, w), from..=to, placed).map(|(x0, x1, y)| [x0 - before, y + a[1] - line.y, x1 + over, y + a[3] - line.y]);
+                    if now.is_some() || covered.is_empty() {
+                        done.extend(now);
+                        continue;
+                    }
                 }
                 let start = covered.iter().map(|&(l, w)| block.lines[l].words[w].x0()).fold(f64::MAX, f64::min);
                 let end = covered.iter().map(|&(l, w)| block.lines[l].words[w].x1()).fold(f64::MIN, f64::max);
@@ -1459,7 +1635,7 @@ impl Setter<'_> {
                     }
                 }
             }
-            if !done.is_empty() {
+            if held {
                 let done = done.into_iter().map(|a| page_box(block.turn, a)).collect();
                 out.push(Noted { id, kind, many: !quads.is_empty(), done, rest });
             }
@@ -1592,7 +1768,14 @@ impl Setter<'_> {
         for (shape, parts) in touched {
             let gone: HashSet<usize> = parts.iter().map(|p| p.0).collect();
             let mut areas: Vec<Area> = self.layout.trace.shapes[shape].parts.iter().enumerate().filter(|(i, _)| !gone.contains(i)).map(|(_, a)| *a).collect();
-            areas.extend(parts.into_iter().flat_map(|p| p.1));
+            for area in parts.into_iter().flat_map(|p| p.1) {
+                // Two parts of one colour that meet in a row are one.
+                let meet = |a: &Area| (a[1] - area[1]).abs() < 0.6 && (a[3] - area[3]).abs() < 0.6 && area[3] - area[1] > 0.5 * block.lines[0].size && area[0] - a[2] < 0.6 * block.lines[0].size && a[0] - area[2] < 0.6 * block.lines[0].size;
+                match areas.iter_mut().find(|a| meet(a)) {
+                    Some(a) => *a = joined(*a, area),
+                    None => areas.push(area),
+                }
+            }
             changes.bars.push(Bars { shape, areas });
             out.insert(shape);
         }
@@ -1959,14 +2142,19 @@ fn annotations(doc: &Doc, trace: &Trace) -> Vec<(Id, Dict)> {
 }
 
 /// Gives links and marks the boxes that their words have now.
-fn remark(doc: &mut Doc, noted: Vec<Noted>, hole: Option<&Hole>) {
+fn remark(doc: &mut Doc, page: Id, noted: Vec<Noted>, hole: Option<&Hole>) {
     for n in noted {
         let mut areas = n.done;
         for a in n.rest {
             let by = hole.and_then(|h| h.takes(a)).unwrap_or_default();
             areas.push([a[0] + by.0, a[1] + by.1, a[2] + by.0, a[3] + by.1]);
         }
-        let Some(all) = areas.iter().copied().reduce(joined) else { continue };
+        let Some(all) = areas.iter().copied().reduce(joined) else {
+            // None of its words is left.
+            let popup = doc.get(n.id).dict().and_then(|d| d.get("Popup").and_then(Obj::id));
+            crate::marks::change_list(doc, page, |list| list.retain(|v| v.id() != Some(n.id) && (popup.is_none() || v.id() != popup)));
+            continue;
+        };
         let corners: Vec<f64> = areas.iter().flat_map(|a| [a[0], a[3], a[2], a[3], a[0], a[1], a[2], a[1]]).collect();
         let mark = doc.get(n.id);
         let look = mark.dict().filter(|_| n.kind == b"Highlight").map(|d| {

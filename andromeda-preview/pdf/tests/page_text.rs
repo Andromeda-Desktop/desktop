@@ -670,3 +670,142 @@ fn a_colour_behind_each_line_hides_no_words() {
     put(&mut doc, "down", "down and down and down").unwrap();
     assert!(reads(&doc).contains("down and down and down to the sea and lakes stay"));
 }
+
+/// The boxes of the marks of a page, by kind.
+fn marks(doc: &Doc) -> Vec<(String, Vec<f64>)> {
+    let page = doc.get(doc.pages()[0].id);
+    let list = doc.at(page.dict().unwrap(), "Annots");
+    let kind = |d: &Dict| String::from_utf8_lossy(d.get("Subtype").and_then(andromeda_pdf::object::Obj::name).unwrap_or_default()).into_owned();
+    let one = |v: &andromeda_pdf::object::Obj| doc.resolve(v).dict().map(|d| (kind(d), doc.numbers_at(d, "QuadPoints")));
+    list.array().unwrap_or_default().iter().filter_map(one).collect()
+}
+
+#[test]
+fn marks_follow_what_is_typed_over_them() {
+    // Marks that stand in the page's own list, as some programs write them.
+    let marked = || {
+        let mut doc = page(|cr| lines(cr, "Liberation Sans", &[(50.0, 80.0, "Rivers run down to lakes")]));
+        let (page, layout) = first(&doc);
+        let words = &layout.blocks[0].lines[0].words;
+        let over = |a: f64, z: f64| numbers(&[a, 419.0, z, 419.0, a, 403.0, z, 403.0]);
+        let (down, lakes) = (&words[2], &words[4]);
+        let mark = |kind: &str, a: f64, z: f64| Dict::new().with("Type", "Annot").with("Subtype", kind).with("Rect", numbers(&[a, 403.0, z, 419.0])).with("QuadPoints", over(a, z));
+        let list = [mark("Highlight", down.x0(), down.x1()), mark("Underline", lakes.letters[0].x0, lakes.letters[2].x1)];
+        doc.change(page.id, |d| d.set("Annots", list.map(andromeda_pdf::object::Obj::from).to_vec()));
+        doc.commit(vec![0]);
+        doc
+    };
+    let word = |doc: &Doc, word: &str| {
+        let (_, layout) = first(doc);
+        let found = layout.blocks[0].lines[0].words.iter().find(|w| w.text() == word).unwrap().clone();
+        (found.x0(), found.x1(), found.letters[2].x1)
+    };
+    let near = |quads: &[f64], a: f64, z: f64| (quads[0] - a).abs() < 0.6 && (quads[2] - z).abs() < 0.6;
+    // Moved, with the part of a word too.
+    let mut doc = marked();
+    put(&mut doc, "Rivers", "The rivers").unwrap();
+    doc.commit(vec![0]);
+    let (now, down, lakes) = (marks(&doc), word(&doc, "down"), word(&doc, "lakes"));
+    assert!(near(&now[0].1, down.0, down.1) && near(&now[1].1, lakes.0, lakes.2), "{now:?} {down:?} {lakes:?}");
+    // Typed over.
+    let mut doc = marked();
+    put(&mut doc, "down", "away").unwrap();
+    doc.commit(vec![0]);
+    let (now, away) = (marks(&doc), word(&doc, "away"));
+    assert!(near(&now[0].1, away.0, away.1), "{now:?} {away:?}");
+    // Taken out.
+    let mut doc = marked();
+    put(&mut doc, " down", "").unwrap();
+    doc.commit(vec![0]);
+    assert_eq!(marks(&doc).into_iter().map(|m| m.0).collect::<Vec<_>>(), ["Underline"]);
+}
+
+#[test]
+fn a_phrase_is_typed_in_one_font() {
+    let mut doc = page(|cr| lines(cr, "Liberation Serif", &[(50.0, 80.0, "Mill rain stirs all this hill land")]));
+    let ids: Vec<_> = trace(&doc, &doc.pages()[0]).fonts.iter().filter_map(|f| f.resource.id()).collect();
+    for id in ids {
+        doc.change(id, |d| d.set("BaseFont", "Unheard"));
+    }
+    doc.commit(vec![0]);
+    // The file has the letters of "that" and "hill", and lacks some of the others.
+    put(&mut doc, "all", "all that every hill you").unwrap();
+    doc.commit(vec![0]);
+    let all = trace(&doc, &doc.pages()[0]);
+    let (_, layout) = first(&doc);
+    let words = &layout.blocks[0].lines[0].words;
+    let font = |w: &str| all.glyphs[words.iter().find(|x| x.text() == w).unwrap().letters[0].glyphs[0]].font;
+    assert!(["every", "you"].iter().all(|w| font(w) == font("that")) && font("rain") != font("that"));
+}
+
+#[test]
+fn rows_without_a_line_between_them_stay_apart() {
+    // By their upright lines.
+    let mut doc = page(|cr| {
+        cr.set_line_width(0.4);
+        for (i, names) in [["Mill road", "Old bridge"], ["Hill top", "New bridge"]].iter().enumerate() {
+            let y = if i == 0 { 80.0 } else { 96.0 };
+            for x in [40.0, 130.0, 220.0] {
+                cr.move_to(x, y);
+                cr.line_to(x, y + 16.0);
+                cr.stroke().unwrap();
+            }
+            lines(cr, "Liberation Sans", &[(46.0, y, names[0]), (136.0, y, names[1])]);
+        }
+    });
+    put(&mut doc, "Mill road", "Mill").unwrap();
+    doc.commit(vec![0]);
+    assert!(texts(&doc).contains(&"Mill".to_owned()) && texts(&doc).contains(&"Hill top".to_owned()));
+    // By what stands beside them.
+    let mut doc = page(|cr| lines(cr, "Liberation Sans", &[(50.0, 80.0, "Amount due"), (160.0, 80.0, "273.13"), (50.0, 95.0, "Date"), (160.0, 95.0, "Jun 3, 2013")]));
+    let (_, layout) = first(&doc);
+    assert_ne!(at(&layout, "Amount"), at(&layout, "Date"));
+    put(&mut doc, "Amount due", "Amount still due").unwrap();
+}
+
+#[test]
+fn another_script_takes_the_font_the_page_has_for_it() {
+    let mut doc = page(|cr| {
+        lines(cr, "Liberation Serif", &[(50.0, 80.0, "Office of the mayor")]);
+        lines(cr, "Noto Sans Devanagari", &[(50.0, 110.0, "\u{928}\u{92a}\u{93e}\u{932} \u{915}\u{93e} \u{928}\u{926}\u{940}")]);
+    });
+    put(&mut doc, "Office", "\u{928}\u{92a} Office").unwrap();
+    doc.commit(vec![0]);
+    let all = trace(&doc, &doc.pages()[0]);
+    let (_, layout) = first(&doc);
+    let new = &layout.blocks[at(&layout, "Office")].lines[0].words[0].letters[0];
+    let own = &layout.blocks[at(&layout, "\u{928}\u{926}\u{940}")].lines[0].words[0].letters[0];
+    assert_eq!(all.fonts[all.glyphs[new.glyphs[0]].font].font.face.family, all.fonts[all.glyphs[own.glyphs[0]].font].font.face.family);
+}
+
+#[test]
+fn a_space_under_a_letter_parts_no_word() {
+    // Where a text from right to left ends, its last space can stand under the last letter.
+    let doc = page(|cr| lines(cr, "Liberation Sans", &[(50.0, 80.0, "Mill"), (50.5, 80.0, " "), (75.0, 80.0, "road")]));
+    let all = trace(&doc, &doc.pages()[0]);
+    assert!(all.glyphs.iter().filter(|g| (g.m[4] - 50.5).abs() < 0.1).count() == 1);
+    assert_eq!(texts(&doc), ["Mill road"]);
+}
+
+#[test]
+fn a_line_under_the_end_of_a_word_stays_when_the_word_is_taken_apart() {
+    let mut doc = page(|cr| {
+        lines(cr, "Liberation Sans", &[(50.0, 80.0, "Rivers downhill")]);
+        cr.set_line_width(0.6);
+        cr.move_to(136.0, 94.0);
+        cr.line_to(152.0, 94.0);
+        cr.stroke().unwrap();
+    });
+    let under = |doc: &Doc| {
+        let all = trace(doc, &doc.pages()[0]);
+        let line = all.shapes.iter().map(|s| s.area).find(|a| a[3] - a[1] < 1.0 && a[2] - a[0] > 5.0).unwrap_or_default();
+        let (_, layout) = first(doc);
+        let over = |l: &andromeda_pdf::edit::layout::Letter| line[2].min(l.x1) - line[0].max(l.x0) > 0.5 * (l.x1 - l.x0);
+        layout.blocks[0].lines[0].words.iter().flat_map(|w| &w.letters).filter(|l| over(l)).map(|l| l.text.clone()).collect::<String>()
+    };
+    let was = under(&doc);
+    assert!(was.len() > 2 && "downhill".ends_with(&was), "{was}");
+    put(&mut doc, "downhill", "slowly down hill").unwrap();
+    doc.commit(vec![0]);
+    assert_eq!(under(&doc), was);
+}
