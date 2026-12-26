@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -39,11 +40,21 @@ struct Icon {
   std::vector<std::uint8_t> data;
 };
 
-void configure() {
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+void configure(bool mipmap) {
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mipmap ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+}
+
+std::size_t layerBytes(int width, int height, bool mipmap) {
+  std::size_t bytes = 0;
+  for (;;) {
+    bytes += static_cast<std::size_t>(width) * height * 4U;
+    if (!mipmap || (width == 1 && height == 1)) return bytes;
+    width = std::max(1, width / 2);
+    height = std::max(1, height / 2);
+  }
 }
 
 void inventory(const char* phase) {
@@ -82,6 +93,7 @@ int main(int argc, char** argv) {
   check(mode == 0 || mode == 1 || mode == 3 || mode == 4, "unexpected mode");
   const bool views = mode == 1 || mode == 3;
   const bool uniform = std::getenv("ANDROMEDA_ICON_VIEW_SQUARE48") != nullptr;
+  const bool mipmap = std::getenv("ANDROMEDA_ICON_VIEW_MIPMAP") != nullptr;
   std::ofstream out(argv[2], std::ios::binary);
   check(static_cast<bool>(out), "open output");
 
@@ -139,13 +151,17 @@ int main(int argc, char** argv) {
   }
 
   std::vector<GLuint> backing;
+  std::size_t storageBytes = 0;
   if (!views) {
     for (auto& icon : icons) {
       glGenTextures(1, &icon.id);
       glBindTexture(GL_TEXTURE_2D, icon.id);
-      configure();
+      configure(mipmap);
       glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, icon.width, icon.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, icon.data.data());
       check(glGetError() == GL_NO_ERROR, "standalone upload");
+      if (mipmap) glGenerateMipmap(GL_TEXTURE_2D);
+      check(glGetError() == GL_NO_ERROR, "standalone mipmap");
+      storageBytes += layerBytes(icon.width, icon.height, mipmap);
     }
   } else {
     check(oes || ext, "texture view extension unavailable");
@@ -167,7 +183,10 @@ int main(int argc, char** argv) {
         GLuint parent = 0;
         glGenTextures(1, &parent);
         glBindTexture(GL_TEXTURE_2D_ARRAY, parent);
-        glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, GL_RGBA8, extent.first, extent.second, static_cast<GLsizei>(step));
+        const unsigned levels = mipmap ? std::bit_width(static_cast<unsigned>(std::max(extent.first, extent.second))) : 1U;
+        glTexStorage3D(GL_TEXTURE_2D_ARRAY, static_cast<GLsizei>(levels), GL_RGBA8, extent.first, extent.second,
+                       static_cast<GLsizei>(step));
+        storageBytes += step * layerBytes(extent.first, extent.second, mipmap);
         check(glGetError() == GL_NO_ERROR, "array storage");
         backing.push_back(parent);
         for (std::size_t j = start; j < end; ++j) {
@@ -178,16 +197,19 @@ int main(int argc, char** argv) {
                           GL_RGBA, GL_UNSIGNED_BYTE, icon.data.data());
           check(glGetError() == GL_NO_ERROR, "layer upload");
           glGenTextures(1, &icon.id);
-          view(icon.id, GL_TEXTURE_2D, parent, GL_RGBA8, 0, 1, static_cast<GLuint>(layer), 1);
+          view(icon.id, GL_TEXTURE_2D, parent, GL_RGBA8, 0, levels, static_cast<GLuint>(layer), 1);
           check(glGetError() == GL_NO_ERROR, "texture view");
           glBindTexture(GL_TEXTURE_2D, icon.id);
-          configure();
+          configure(mipmap);
           check(glGetError() == GL_NO_ERROR, "view configure");
+          if (mipmap) glGenerateMipmap(GL_TEXTURE_2D);
+          check(glGetError() == GL_NO_ERROR, "view mipmap");
         }
       }
     }
   }
-  std::printf("VIEW_ALLOC mode=%d uniform=%d raw_bytes=%zu parent_arrays=%zu\n", mode, uniform, rawBytes, backing.size());
+  std::printf("VIEW_ALLOC mode=%d uniform=%d mipmap=%d raw_bytes=%zu storage_bytes=%zu parent_arrays=%zu\n",
+              mode, uniform, mipmap, rawBytes, storageBytes, backing.size());
   inventory("uploaded");
   if (std::getenv("ANDROMEDA_ICON_VIEW_DROP_PARENT")) {
     for (auto id : backing) glDeleteTextures(1, &id);
@@ -220,7 +242,8 @@ int main(int argc, char** argv) {
       scrim.direction = i % 2 ? GradientDirection::Vertical : GradientDirection::Horizontal;
       for (int j = 0; j < 4; ++j) scrim.stops[j] = {j/3.F, Color{.1F*j,.15F*(f%3),.3F,.2F+j*.1F}};
       ImageFade fade{{5.F,10.F,25.F,31.F}, i % 3 == 1};
-      program.draw(TextureId(icon.id), kWidth, kHeight, 43.F+(f%3)*5.2F, 61.F,
+      program.draw(TextureId(icon.id), kWidth, kHeight, mipmap ? 17.F+(f%3)*14.2F : 43.F+(f%3)*5.2F,
+                   mipmap ? 19.F+(f%4)*12.1F : 61.F,
                    {.88F,.6F+(i%4)*.06F,.9F,.95F}, i%3==0, i%3==1, .8F-(f%4)*.1F,
                    f%3==0?0.F:6.F+(i%3), {.2F,.3F,.9F,.7F}, float(i%3), f%3, icon.width, icon.height,
                    transform, scrim, uv, icon.premultiplied, fade);
