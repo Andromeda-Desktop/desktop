@@ -3650,8 +3650,12 @@ namespace andromeda {
       // starts in a refresh whose callbacks already went out sends none either: the next refresh's frame event does.
       // A tearing frame is shown when it is ready, so each one has its own round.
       if (frameDoneRoundDue(nowNs, requestTearing)) {
-        const FrameLimit::SkipHeld skipHeld;
-        wlr_scene_output_send_frame_done(m_sceneOutput, &now);
+        {
+          const FrameLimit::SkipHeld skipHeld;
+          wlr_scene_output_send_frame_done(m_sceneOutput, &now);
+        }
+        // Sent now, not when this handler returns 1 to 2 ms later: a video player waits only 1.05 refreshes for it.
+        wl_display_flush_clients(m_server->display());
       } else {
         m_tickWanted = true;
       }
