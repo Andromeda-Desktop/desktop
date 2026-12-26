@@ -16,9 +16,9 @@ namespace {
 
   namespace fs = std::filesystem;
 
-  void writeEntry(const fs::path& path, std::string_view name) {
+  void writeEntry(const fs::path& path, std::string_view name, std::string_view more = {}) {
     std::ofstream entry(path);
-    entry << "[Desktop Entry]\nType=Application\nName=" << name << "\nExec=true\n";
+    entry << "[Desktop Entry]\nType=Application\nName=" << name << "\nExec=true\n" << more;
   }
 
   std::size_t countId(const std::vector<DesktopEntry>& entries, std::string_view id) {
@@ -78,6 +78,11 @@ int main() {
   writeEntry(applications / "dev.andromeda.Settings.desktop", "Settings");
   writeEntry(applications / "dev.noctalia.Noctalia.Annotator.desktop", "Annotator");
 
+  writeEntry(applications / "tryexec-probe-path.desktop", "Path Probe", "TryExec=/bin/sh\n");
+  writeEntry(applications / "tryexec-probe-name.desktop", "Name Probe", "TryExec=sh\n");
+  writeEntry(applications / "tryexec-probe-gone.desktop", "Gone Probe", "TryExec=/nonexistent/program\n");
+  writeEntry(applications / "tryexec-probe-unknown.desktop", "Unknown Probe", "TryExec=no-such-program-here\n");
+
   fs::create_directory_symlink(elsewhere, applications / "linked");
   fs::create_directory_symlink(elsewhere, applications / "linked-again");
   fs::create_directory_symlink(applications, applications / "cycle");
@@ -91,6 +96,11 @@ int main() {
   TEST_CHECK(countId(entries, "symlink-probe-plain") == 1);
   TEST_CHECK(countId(entries, "symlink-probe-nested") == 1);
   TEST_CHECK(countId(entries, "symlink-probe-linked") == 1);
+  // An entry whose program is not installed cannot open anything, so it is not listed.
+  TEST_CHECK(countId(entries, "tryexec-probe-path") == 1);
+  TEST_CHECK(countId(entries, "tryexec-probe-name") == 1);
+  TEST_CHECK(countId(entries, "tryexec-probe-gone") == 0);
+  TEST_CHECK(countId(entries, "tryexec-probe-unknown") == 0);
   // A renamed entry gives way to its new name, and stays while that one is not installed.
   TEST_CHECK(countId(entries, "dev.andromeda.Settings") == 1);
   TEST_CHECK(countId(entries, "dev.noctalia.Noctalia") == 0);

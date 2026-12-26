@@ -6,6 +6,7 @@
 #include "core/shared_worker.h"
 #include "i18n/language_tag.h"
 #include "protocols/xdg_dirs.h"
+#include "system/xdg_autostart.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
 
@@ -260,6 +261,7 @@ namespace {
     LocalizedValues localizedComments;
     LocalizedValues localizedKeywords;
     std::string type;
+    std::string tryExec;
     bool hasAppImageVersion = false;
     bool appImageIntegrationDisabled = false;
     std::vector<std::string> onlyShowIn;
@@ -295,6 +297,8 @@ namespace {
         entry.comment = std::string(value);
       } else if (key == "Exec") {
         entry.exec = std::string(value);
+      } else if (key == "TryExec") {
+        tryExec = std::string(value);
       } else if (key == "Icon") {
         entry.icon = std::string(value);
       } else if (key == "Categories") {
@@ -333,7 +337,9 @@ namespace {
     if (type != "Application"
         || entry.hidden
         || entry.name.empty()
-        || !shouldShowOnCurrentDesktop(onlyShowIn, notShowIn)) {
+        || !shouldShowOnCurrentDesktop(onlyShowIn, notShowIn)
+        // The entry stayed behind and its program is gone: opening it could only fail.
+        || (!tryExec.empty() && !executableExists(tryExec))) {
       return;
     }
 
