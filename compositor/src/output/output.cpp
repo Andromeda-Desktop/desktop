@@ -2430,8 +2430,11 @@ namespace andromeda {
         || m_mirrorSource != nullptr || m_hdrTransition.pending(m_output->enabled, hdrRequested())
         || m_server->animationsActiveFor(this) || externalRenderLocks() > 0 || tearingRequested()
         || !outputFrameAllowed(m_server->stopping(), m_server->session());
-    // A scene that changed its layout since the scanned-out frame may need drawing: that frame cannot wait.
-    const bool samePlainScanout = m_plainScanoutSerial == wlr_scene_hit_serial(m_server->scene());
+    // A scene that changed its layout since the scanned-out frame, or a buffer of another kind, may need drawing: that
+    // frame cannot wait.
+    const wlr_scene_buffer* scanned = wlr_scene_output_direct_scanout_buffer(m_sceneOutput);
+    const bool samePlainScanout =
+        m_plainScanout.has_value() && scanned != nullptr && m_plainScanout == plainScanoutOf(scanned->buffer);
     armLateLatch(m_lateLatch.holdUntil(nowNs, busy || !samePlainScanout ? 0 : m_lastPresentNs));
     return m_lateLatchTimer.at() != 0;
   }
@@ -2862,7 +2865,26 @@ namespace andromeda {
     // the scene, and avoid attributing a later cursor or metadata commit to an earlier failed scene build.
     m_buffer = state.buffer;
     m_state = output.builtDirectScanout();
+    if (wlr_scene_output_direct_scanout_status(output.m_sceneOutput) == WLR_SCENE_DIRECT_SCANOUT_ACTIVE) {
+      m_plain = output.plainScanoutOf(state.buffer);
+    }
+    // Unknown until the backend takes this frame.
+    output.m_plainScanout.reset();
     m_commit.connect(&output.m_output->events.commit, this, onCommit);
+  }
+
+  std::optional<Output::PlainScanout> Output::plainScanoutOf(wlr_buffer* buffer) const {
+    wlr_dmabuf_attributes dmabuf{};
+    if (buffer == nullptr || !wlr_buffer_get_dmabuf(buffer, &dmabuf)) {
+      return std::nullopt;
+    }
+    return PlainScanout{
+        .sceneSerial = wlr_scene_hit_serial(m_server->scene()),
+        .format = dmabuf.format,
+        .modifier = dmabuf.modifier,
+        .width = dmabuf.width,
+        .height = dmabuf.height,
+    };
   }
 
   Output::SceneCommit::~SceneCommit() = default;
@@ -2877,6 +2899,7 @@ namespace andromeda {
       return;
     }
     self->m_output.recordDirectScanout(*self->m_state, event->output->commit_seq);
+    self->m_output.m_plainScanout = self->m_plain;
     self->m_counted = true;
     if (self->m_grouped) {
       return;
@@ -3138,9 +3161,6 @@ namespace andromeda {
     const wlr_scene_direct_scanout_status status = wlr_scene_output_direct_scanout_status(m_sceneOutput);
     // On an overlay plane the window still reaches the display uncopied; only the surfaces above it composite.
     const bool active = status == WLR_SCENE_DIRECT_SCANOUT_ACTIVE || status == WLR_SCENE_DIRECT_SCANOUT_OVERLAY;
-    m_plainScanoutSerial = status == WLR_SCENE_DIRECT_SCANOUT_ACTIVE
-        ? std::optional<uint64_t>(wlr_scene_hit_serial(m_server->scene()))
-        : std::nullopt;
     const std::string_view reason = directScanoutReason(status);
     const View* view = nullptr;
     if (wlr_scene_buffer* buffer = wlr_scene_output_direct_scanout_buffer(m_sceneOutput)) {
@@ -3826,7 +3846,8 @@ namespace andromeda {
           SceneCommit observation(*this, state, false, zoom);
           errno = 0;
           commitOk = wlr_output_commit_state(m_output, &state);
-          if (commitOk) {
+          // A held frame that had to be drawn after all says nothing about the margin.
+          if (commitOk && observation.plainScanout()) {
             m_lateLatch.committed();
           }
           m_stallProbe.mark(StallProbe::Mark::CommitEnd);

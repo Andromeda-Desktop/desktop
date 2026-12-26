@@ -277,6 +277,15 @@ namespace andromeda {
     };
     // Observe only the scene state submitted by this attempt. Commit events also cover successful child commits
     // when a grouped output transaction later fails on another backend.
+    // What made a frame a client buffer alone on the primary plane: the scene's layout and the kind of buffer.
+    struct PlainScanout {
+      uint64_t sceneSerial = 0;
+      uint32_t format = 0;
+      uint64_t modifier = 0;
+      int width = 0;
+      int height = 0;
+      bool operator==(const PlainScanout&) const = default;
+    };
     class SceneCommit {
     public:
       // `grouped`: stay connected for the whole wlr_backend_commit; its later events for this buffer are not commits.
@@ -286,11 +295,14 @@ namespace andromeda {
       ~SceneCommit();
       SceneCommit(const SceneCommit&) = delete;
       SceneCommit& operator=(const SceneCommit&) = delete;
+      // The built frame is a client buffer alone on the primary plane.
+      [[nodiscard]] bool plainScanout() const { return m_plain.has_value(); }
 
     private:
       static void onCommit(SceneCommit* self, void* data);
       Output& m_output;
       wlr_buffer* m_buffer = nullptr;
+      std::optional<PlainScanout> m_plain;
       CaptureRedaction m_redaction;
       bool m_grouped = false;
       bool m_counted = false;
@@ -713,8 +725,10 @@ namespace andromeda {
 #endif
     TearingCommitRecovery m_tearingRecovery;
     std::shared_ptr<const DirectScanoutState> m_builtScanout = std::make_shared<const DirectScanoutState>();
-    // The scene's hit serial when the last built frame was a client buffer alone on the primary plane; unset otherwise.
-    std::optional<uint64_t> m_plainScanoutSerial;
+    // `buffer` as a plain scanout in the scene as it is now; unset for a buffer no plane can take.
+    [[nodiscard]] std::optional<PlainScanout> plainScanoutOf(wlr_buffer* buffer) const;
+    // Of the last frame the backend accepted; unset when that frame was drawn or sits on an overlay plane.
+    std::optional<PlainScanout> m_plainScanout;
     // Buffer layout of the last passed async page-flip test, reused while the layout stays the same.
     struct TearingTest {
       uint32_t format = 0;
