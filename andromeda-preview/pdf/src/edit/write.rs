@@ -627,15 +627,38 @@ impl Writer<'_> {
         for b in &self.changes.bars {
             let s = &t.shapes[b.shape];
             let Some(m) = back(s.at) else { continue };
+            // A line under words that left the clip around it is drawn behind that.
+            let cut = |clip: &Area, a: &Area| a[0] < clip[0] - 1.0 || a[1] < clip[1] - 1.0 || a[2] > clip[2] + 1.0 || a[3] > clip[3] + 1.0;
+            let ink = s.fill.or(s.stroke).filter(|_| !s.soft);
+            let (away, areas): (Vec<Area>, Vec<Area>) = b.areas.iter().partition(|a| ink.is_some() && (a[2] - a[0]).min(a[3] - a[1]) < 2.0 && cut(&s.clip, a));
+            for area in away {
+                let mut level = s.level;
+                while let Some(above) = t.levels[level].above.filter(|_| cut(&t.levels[level].clip, &area)) {
+                    level = above;
+                }
+                let place = &t.levels[level];
+                let (Some(m), Some(rgb)) = (back(place.at), ink) else { continue };
+                let mut out = b" q ".to_vec();
+                color(rgb, "rg", &mut out);
+                for v in rect(m, area) {
+                    number(v, &mut out);
+                }
+                out.extend_from_slice(b"re f Q ");
+                self.patches[place.scope].after.entry(place.range.end).or_default().extend(out);
+            }
             let mut out = Vec::new();
-            for area in &b.areas {
+            for area in &areas {
+                if s.soft {
+                    round(m, *area, &mut out);
+                    continue;
+                }
                 for v in rect(m, *area) {
                     number(v, &mut out);
                 }
                 out.extend_from_slice(b"re ");
             }
             // In the colour it had: a line drawn with a pen becomes a thin box in the pen's colour.
-            if b.areas.is_empty() {
+            if areas.is_empty() {
                 out.extend_from_slice(b"n");
             } else if let (None, Some(stroke)) = (s.fill, s.stroke) {
                 let mut inked = b"q ".to_vec();
@@ -872,4 +895,28 @@ pub fn share(inner: Area, outer: Area) -> f64 {
     let c = common(inner, outer);
     let size = |a: Area| (a[2] - a[0]).max(0.0) * (a[3] - a[1]).max(0.0);
     if size(inner) > 0.0 { size(c) / size(inner) } else { 0.0 }
+}
+
+/// A box with round corners, as `m` takes it into the space of the content.
+fn round(m: Matrix, a: Area, out: &mut Vec<u8>) {
+    /// How far the handles of a curve stand off its corner.
+    const HANDLE: f64 = 0.448;
+    let r = 0.2 * (a[2] - a[0]).min(a[3] - a[1]);
+    let mut put = |points: &[(f64, f64)], sign: &[u8]| {
+        for (x, y) in points {
+            let p = at(m, *x, *y);
+            number(p.0, out);
+            number(p.1, out);
+        }
+        out.extend_from_slice(sign);
+    };
+    put(&[(a[0] + r, a[1])], b"m ");
+    // Each side, and the corner at its end.
+    for ((x, y), (dx, dy), (ex, ey)) in [((a[2], a[1]), (1.0, 0.0), (0.0, 1.0)), ((a[2], a[3]), (0.0, 1.0), (-1.0, 0.0)), ((a[0], a[3]), (-1.0, 0.0), (0.0, -1.0)), ((a[0], a[1]), (0.0, -1.0), (1.0, 0.0))] {
+        let near = |k: f64| (x - k * r * dx, y - k * r * dy);
+        let past = |k: f64| (x + k * r * ex, y + k * r * ey);
+        put(&[near(1.0)], b"l ");
+        put(&[near(HANDLE), past(HANDLE), past(1.0)], b"c ");
+    }
+    put(&[], b"h ");
 }

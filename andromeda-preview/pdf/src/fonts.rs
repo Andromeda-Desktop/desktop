@@ -440,7 +440,10 @@ impl Font {
     pub fn told(&self) -> HashMap<char, f64> {
         let mut out = HashMap::new();
         // A part of a font can name more letters than it tells the widths of.
-        for (code, text) in self.says.iter().filter(|(c, _)| self.coding.is_some() || self.widths.contains_key(c)) {
+        let mut says: Vec<_> = self.says.iter().filter(|(c, _)| self.coding.is_some() || self.widths.contains_key(c)).collect();
+        // The lowest code wins here too.
+        says.sort_by_key(|s| std::cmp::Reverse(s.0));
+        for (code, text) in says {
             let mut all = text.chars();
             if let (Some(c), None, Some(w)) = (all.next(), all.next(), Some(self.wide(*code)).filter(|w| *w > 0.0)) {
                 out.insert(c, w);

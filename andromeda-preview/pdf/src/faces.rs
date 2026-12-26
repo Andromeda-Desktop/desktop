@@ -60,6 +60,8 @@ fn general(name: &str) -> bool {
 /// A face of this computer to write with beside a font of a file.
 #[derive(Clone, Debug)]
 pub(crate) struct Twin {
+    /// The space between its letters, at size 1.
+    pub apart: f64,
     pub family: String,
     pub weight: pango::Weight,
     pub stretch: pango::Stretch,
@@ -273,7 +275,7 @@ impl Here {
             for description in self.styles(name, italic) {
                 let Some(found) = cut::compare(own, &outlines(&self.context, &description, own.keys().copied(), alone)) else { continue };
                 if best.as_ref().is_none_or(|b| found.off < b.0.off) {
-                    best = Some((found, Twin { family: name.clone(), weight: description.weight(), stretch: description.stretch(), italic, fit: found.fit }));
+                    best = Some((found, Twin { family: name.clone(), weight: description.weight(), stretch: description.stretch(), italic, fit: found.fit, apart: found.apart }));
                 }
             }
         }

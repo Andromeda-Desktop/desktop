@@ -82,7 +82,7 @@ impl Face {
         Self {
             family: family.to_owned(),
             bold: has(&["bold", "black", "heavy", "cmbx", "sfbx", "hebo", "tibo", "tibi", "cobo"]) || (lower.contains("-medi") && !lower.contains("medium")),
-            italic: has(&["italic", "oblique", "tiit", "tibi", "slanted", "-mediital", "-reguital"]),
+            italic: has(&["italic", "oblique", "tiit", "tibi", "slanted", "cmti", "cmbxti", "sfti", "sfbi", "sfsl", "cmsl", "-mediital", "-reguital"]),
             like: None,
         }
     }
@@ -113,7 +113,7 @@ impl Face {
     pub fn known(&self) -> Option<Kind> {
         let lower = self.family.to_lowercase();
         let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
-        if has(&["courier", "mono", "consol", "typewriter", "cmtt", "nimbusmon", "menlo"]) {
+        if has(&["courier", "mono", "consol", "typewriter", "cmtt", "nimbusmon", "menlo", "ocra", "ocrb"]) {
             Some(Kind::Mono)
         } else if lower.contains("sans") || has(&["gothic", "helvetica", "arial", "verdana", "tahoma", "calibri", "segoe", "roboto"]) {
             Some(Kind::Sans)

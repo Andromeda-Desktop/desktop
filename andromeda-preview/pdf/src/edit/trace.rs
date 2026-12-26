@@ -147,6 +147,8 @@ pub struct Shape {
     pub curved: bool,
     /// A box with round corners.
     pub round: bool,
+    /// Such boxes, one or more.
+    pub soft: bool,
 }
 
 /// A picture, or a shading.
@@ -318,11 +320,12 @@ pub fn trace(doc: &Doc, page: &Page) -> Trace {
     walk.out
 }
 
-/// Whether all points of a path lie in the corners of its box.
+/// Whether all points of a path lie in the corners of its box, or at the two ends of a long one.
 fn corners(points: &[(f64, f64)], a: &Area) -> bool {
     let (w, h) = (a[2] - a[0], a[3] - a[1]);
     let near = 0.4 * w.min(h);
-    points.len() < 64 && w > 8.0 && h > 5.0 && points.iter().all(|(x, y)| (x - a[0]).min(a[2] - x) < near && (y - a[1]).min(a[3] - y) < near)
+    let end = |x: f64| (x - a[0]).min(a[2] - x) < near;
+    points.len() < 64 && w > 8.0 && h > 5.0 && points.iter().all(|(x, y)| end(*x) && (w > 2.0 * h || (y - a[1]).min(a[3] - y) < near))
 }
 
 fn fields(doc: &Doc, page: &Dict) -> Vec<Area> {
@@ -417,6 +420,8 @@ struct Path {
     curved: bool,
     /// Where its lines and curves go.
     points: Vec<(f64, f64)>,
+    /// Whether each part is a box with round corners.
+    rounds: Vec<bool>,
 }
 
 impl Path {
@@ -429,7 +434,11 @@ impl Path {
     }
 
     fn close(&mut self) {
-        self.parts.extend(self.open.take());
+        if let Some(area) = self.open.take() {
+            self.parts.push(area);
+            self.rounds.push(corners(&self.points, &area));
+        }
+        self.points.clear();
     }
 }
 
@@ -543,7 +552,7 @@ impl Run<'_, '_> {
             }
         }
         let area = path.parts.iter().copied().reduce(joined).unwrap_or([0.0; 4]);
-        let round = path.curved && path.parts.len() == 1;
+        let soft = path.curved && !path.rounds.is_empty() && path.rounds.iter().all(|r| *r);
         self.walk.out.shapes.push(Shape {
             scope: self.scope,
             range: path.from..range.end,
@@ -555,7 +564,8 @@ impl Run<'_, '_> {
             stroke: strokes.then_some(self.now.stroke),
             clip: self.now.clip,
             curved: path.curved,
-            round: round && corners(&path.points, &area),
+            round: soft && path.rounds.len() == 1,
+            soft,
         });
     }
 
@@ -567,6 +577,7 @@ impl Run<'_, '_> {
             self.path.from = range.start;
             self.path.curved = false;
             self.path.points.clear();
+            self.path.rounds.clear();
         }
         match (op, n.as_slice()) {
             (b"q", _) if self.kept.len() < 512 => {
