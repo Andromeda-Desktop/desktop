@@ -70,6 +70,8 @@ namespace andromeda {
     // surfaces: it takes the whole screen.
     enum class Stacking : std::uint8_t { Normal, Status, Cover };
     [[nodiscard]] Stacking stacking() const;
+    // The tree of `out` this surface is drawn in on `layer`.
+    [[nodiscard]] wlr_scene_tree* homeTree(const Output& out, uint32_t layer) const;
     [[nodiscard]] bool statusSurface() const { return stacking() == Stacking::Status; }
     // The lowest node raised so far in each tree.
     using RaisedStack = std::unordered_map<const wlr_scene_tree*, wlr_scene_node*>;
