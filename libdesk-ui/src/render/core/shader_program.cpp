@@ -29,6 +29,10 @@
 
 namespace {
 
+  bool inventory() { static const bool enabled=std::getenv("ANDROMEDA_RENDER_INVENTORY")!=nullptr; return enabled; }
+  void programEvent(const char* action, GLuint id, const char* kind, double ms=0) {
+    if(inventory()) std::fprintf(stderr,"PROGMEM %s id=%u kind=%s ms=%.3f\n",action,id,kind,ms);
+  }
   constexpr std::string_view kClipGlsl = R"(
 uniform int u_clip_count;
 uniform vec4 u_clip_axes[3];
@@ -284,6 +288,7 @@ void ShaderProgram::create(const char* vertexSource, const char* source, Clips c
         g_used.push_back(std::move(name));
       }
       startup_metrics::recordProgramPreloaded();
+      programEvent("adopt",m_program,"preloaded",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-buildStart).count());
       return;
     }
     if (!g_preloadAppId.empty()) {
@@ -294,6 +299,7 @@ void ShaderProgram::create(const char* vertexSource, const char* source, Clips c
       startup_metrics::recordProgramBuild(
           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - buildStart).count()
       );
+      programEvent("alloc",m_program,"binary",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-buildStart).count());
       return;
     }
     destroy();
@@ -345,6 +351,7 @@ void ShaderProgram::create(const char* vertexSource, const char* source, Clips c
   startup_metrics::recordProgramBuild(
       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - buildStart).count()
   );
+  programEvent("alloc",m_program,"source",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-buildStart).count());
 }
 
 void ShaderProgram::preloadCached(const std::string& appId, const std::function<void()>& started) {
@@ -360,9 +367,11 @@ void ShaderProgram::preloadCached(const std::string& appId, const std::function<
     if (name.empty() || name.find('/') != std::string::npos || g_preloaded.contains(name)) {
       continue;
     }
+    const auto startedAt=std::chrono::steady_clock::now();
     const GLuint program = glCreateProgram();
     if (program != 0 && loadBinary(program, cache->dir / name)) {
       g_preloaded.emplace(std::move(name), program);
+      programEvent("alloc",program,"preload",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-startedAt).count());
     } else if (program != 0) {
       glDeleteProgram(program);
     }
@@ -386,6 +395,7 @@ void ShaderProgram::saveUsedForPreload() {
   g_preloadAppId.clear();
   g_used.clear();
   // Programs no window took stay in the root context until it goes; a graphics reset must never hand them out.
+  if(inventory()) for(const auto& entry:g_preloaded) programEvent("orphan",entry.second,"unused_preload");
   g_preloaded.clear();
   std::ifstream current(path);
   if (std::string(std::istreambuf_iterator<char>(current), std::istreambuf_iterator<char>()) == content) {
@@ -397,11 +407,13 @@ void ShaderProgram::saveUsedForPreload() {
 void ShaderProgram::destroy() {
   if (m_program != 0) {
     glDeleteProgram(m_program);
+    programEvent("delete",m_program,"owned");
     abandon();
   }
 }
 
 void ShaderProgram::abandon() noexcept {
+  if(m_program!=0) programEvent("forget",m_program,"owned");
   m_program = 0;
   m_clips = {};
 }
