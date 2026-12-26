@@ -1969,7 +1969,7 @@ if build_tests
   page_stitcher_test_exe = executable('page_stitcher_test',
     sources: files('tests/page_stitcher_test.cpp', 'src/capture/page_stitcher.cpp'),
     include_directories: include_directories('src'),
-    override_options: ['b_ndebug=false'],
+    override_options: ['b_ndebug=false', 'optimization=2'],
   )
   test('page_stitcher', page_stitcher_test_exe)
 
