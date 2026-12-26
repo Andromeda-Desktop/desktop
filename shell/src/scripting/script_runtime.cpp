@@ -48,6 +48,9 @@ namespace scripting {
     constexpr std::size_t kMaxTimeoutsPerWindow = 5;
     constexpr auto kCrashWindow = std::chrono::seconds(60);
     constexpr std::size_t kMaxHardErrorsPerWindow = 5;
+    // A host call that blocks (a pipe, a dead network mount) is outside every CPU budget. The main thread waits this
+    // long for a script to stop, then leaves it to end on its own.
+    constexpr auto kStopWait = std::chrono::seconds(2);
     std::mutex g_pluginExitReasonsMutex;
     std::unordered_map<std::string, ScriptExitReason> g_pluginExitReasons;
 
@@ -256,6 +259,8 @@ namespace scripting {
     bool scheduled = false;
     bool stopping = false;
     bool stopped = false;
+    // stop() gave up waiting; the worker still ends the script.
+    bool abandoned = false;
     bool updateQueued = false;
     bool updateRunning = false;
     bool hasOnIpc = false;
@@ -324,7 +329,7 @@ namespace scripting {
       bool shouldSchedule = false;
       {
         std::scoped_lock lock(mutex);
-        if (stopped) {
+        if (stopped || abandoned) {
           return;
         }
         if (!stopping) {
@@ -352,7 +357,16 @@ namespace scripting {
       }
 
       std::unique_lock lock(mutex);
-      stopCv.wait(lock, [this] { return stopped; });
+      const auto finished = [this] { return stopped; };
+      if (exitReason == ScriptExitReason::Shutdown) {
+        // The services a running call may still use go away next.
+        stopCv.wait(lock, finished);
+        return;
+      }
+      if (!stopCv.wait_for(lock, kStopWait, finished)) {
+        abandoned = true;
+        kLog.warn("'{}' is still in a call and did not stop in time; it ends when the call returns", runtimeName);
+      }
     }
 
     bool enqueue(ScriptEvent event) {
@@ -1026,7 +1040,7 @@ namespace scripting {
       std::vector<ScriptResultCallback> callbacks;
       {
         std::scoped_lock lock(mutex);
-        if (result.generation != generation || stopped) {
+        if (result.generation != generation || stopped || stopping) {
           return;
         }
 

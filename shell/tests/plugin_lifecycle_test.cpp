@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -25,6 +26,7 @@
 #include <string_view>
 #include <thread>
 #include <poll.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -364,6 +366,37 @@ int main() {
   std::error_code moduleDirEc;
   const auto canonicalModuleDir = std::filesystem::canonical(modulePluginDir, moduleDirEc);
   ok = expect(!moduleDirEc, "failed to canonicalize the module fixture directory") && ok;
+
+  {
+    // A script blocked in a host call does not hold the caller of stop(), and still ends once the call returns.
+    const auto pipe = modulePluginDir / "pipe";
+    TEST_CHECK(::mkfifo(pipe.c_str(), 0600) == 0);
+    {
+      scripting::ScriptRuntime runtime("test/blocked:service", {}, api, modulePluginDir);
+      runtime.start(
+          "=blocked",
+          "function onExit(_signal, reason)\n"
+          "  andromeda.state.set('exit_reason', reason)\n"
+          "end\n"
+          "andromeda.state.set('reading', true)\n"
+          "andromeda.readFile('pipe')\n",
+          {}
+      );
+      ok = expect(waitForState("test/blocked", "reading"), "blocked service did not load") && ok;
+      runtime.stop(scripting::ScriptExitReason::Disable);
+    }
+    ok = expect(
+             !scripting::PluginStateStore::instance().get("test/blocked", "exit_reason").has_value(),
+             "the blocked service ended before its call returned"
+         )
+        && ok;
+    const int writer = ::open(pipe.c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+    ok = expect(writer >= 0, "the blocked service was not reading its pipe") && ok;
+    if (writer >= 0) {
+      ::close(writer);
+    }
+    ok = expect(waitForState("test/blocked", "exit_reason"), "the blocked service never ran onExit") && ok;
+  }
 
   {
     std::vector<std::filesystem::path> modulePaths;
