@@ -204,63 +204,12 @@ void LauncherPanel::prefetchAppIcons() {
       },
       [this, size, key](Prefetch prefetch) {
         m_iconPrefetching = false;
-        const bool first = m_iconPrefetchKey == 0;
         m_iconPrefetchKey = key;
         for (auto& [name, path] : prefetch.paths) {
           m_iconResolver.prime(name, size, std::move(path), prefetch.generation);
         }
-        if (first) {
-          warmModeText();
-        }
       }
   );
-}
-
-void LauncherPanel::warmModeText() {
-  const float scale = shell::panel_surface::contentScale(m_config);
-  const auto firstPage = [this](std::string_view id) {
-    const auto provider = std::ranges::find(m_providers, id, [](const auto& p) { return p->id(); });
-    return provider != m_providers.end() ? (*provider)->query("") : std::vector<LauncherResult>{};
-  };
-  constexpr std::size_t kRows = 8;
-  const auto emoji = firstPage("Emoji");
-  for (std::size_t i = 0; i < std::min(emoji.size(), kRows * kEmojiColumns); ++i) {
-    m_textWarmup.emplace_back(emoji[i].badge, Tokens::componentLauncherEmoji * scale);
-  }
-  const auto symbols = firstPage("Symbols");
-  for (std::size_t i = 0; i < std::min<std::size_t>(symbols.size(), 3 * kRows); ++i) {
-    m_textWarmup.emplace_back(symbols[i].title, Style::fontSizeCaption * scale);
-    m_textWarmup.emplace_back(symbols[i].title, Style::fontSizeBody * scale);
-  }
-  struct Progress {
-    std::size_t items = 0;
-    std::size_t waited = 0;
-    noctalia::profiling::StopWatch watch;
-  };
-  const auto step = [this, progress = std::make_shared<Progress>(Progress{.items = m_textWarmup.size()})](
-                        const auto& self
-                    ) -> void {
-    RenderContext* context = PanelManager::instance().renderContext();
-    if (m_textWarmup.empty() || context == nullptr) {
-      kLog.info(
-          "text warm-up done: {} layouts in {:.0f} ms, {} ticks waited for a frame", progress->items,
-          progress->watch.elapsedMs(), progress->waited
-      );
-      m_textWarmup.clear();
-      return;
-    }
-    // One layout per tick, and none while a frame waits: a fallback-font layout takes 5-11 ms and cannot be split.
-    if (!Surface::hasPendingFrameWork() && !Surface::hasPendingRenders()) {
-      ScaledRenderer renderer(*context, 1.0F);
-      const auto [text, size] = std::move(m_textWarmup.back());
-      m_textWarmup.pop_back();
-      (void)renderer.measureText(text, size);
-    } else {
-      ++progress->waited;
-    }
-    m_textWarmupTimer.start(std::chrono::milliseconds(16), [self] { self(self); });
-  };
-  step(step);
 }
 
 void LauncherPanel::clearDynamicProviders() {
