@@ -47,6 +47,8 @@ pub struct Frame {
     pub lines: bool,
     /// One letter to each of this many equal cells.
     pub cells: Option<usize>,
+    /// Words that need more room than there is get smaller, where they would be cut off otherwise.
+    pub shrink: bool,
 }
 
 /// What a box shows: the operators and the resources they use.
@@ -315,16 +317,20 @@ fn spacing(text: &str) -> f64 {
 
 /// The size for a box that leaves it open: the largest that fits.
 fn fit(style: &Style, frame: &Frame, needs: impl Fn(f64) -> (f64, f64)) -> f64 {
-    if style.size > 0.0 {
+    let (w, h) = (frame.width - 2.0 * frame.pad, frame.height);
+    if style.size > 0.0 && (!frame.shrink || frame.cells.is_some()) {
         return style.size;
     }
-    let (w, h) = (frame.width - 2.0 * frame.pad, frame.height);
     if frame.lines {
-        let mut size = MULTILINE_AUTO;
+        let mut size = if style.size > 0.0 { style.size } else { MULTILINE_AUTO };
         while size > SMALLEST && needs(size).1 > h - 2.0 * frame.pad {
             size -= 0.5;
         }
         return size;
+    }
+    if style.size > 0.0 {
+        let wide = needs(1.0).0;
+        return if wide * style.size > w { (w / wide * 10.0).floor().max(SMALLEST * 10.0) / 10.0 } else { style.size };
     }
     let high = h / 1.35;
     let wide = needs(1.0).0;

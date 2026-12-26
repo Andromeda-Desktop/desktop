@@ -3,6 +3,7 @@
 //! write copies.
 
 pub mod akruti;
+pub mod blanks;
 pub mod cms;
 pub mod copy;
 pub mod differ;
@@ -19,6 +20,7 @@ pub mod hide;
 pub mod indic;
 pub mod legacy;
 pub mod letters;
+pub mod making;
 pub mod marks;
 pub mod near;
 pub mod object;

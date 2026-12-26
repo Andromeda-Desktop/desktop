@@ -408,7 +408,7 @@ pub(crate) fn style_of(doc: &Doc, kind: &Type) -> Style {
 fn text_look(doc: &mut Doc, page: &Page, text: &str, kind: &Type) -> Result<(Id, f64, f64), String> {
     let style = style_of(doc, kind);
     let (w, h) = crate::text::measure(text, &style);
-    let frame = Frame { width: w + 2.0 * PAD, height: h + 2.0 * PAD, pad: PAD, lines: true, cells: None };
+    let frame = Frame { width: w + 2.0 * PAD, height: h + 2.0 * PAD, pad: PAD, lines: true, cells: None, shrink: false };
     let shown = draw(doc, text, &style, &frame)?;
     Ok((doc.add(packed(upright(page, frame.width, frame.height, shown.resources), shown.content)), frame.width, frame.height))
 }

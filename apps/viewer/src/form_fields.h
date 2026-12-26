@@ -45,7 +45,33 @@ namespace viewer {
     // A person fills it in.
     [[nodiscard]] bool open() const noexcept { return !has(kReadOnly | kComputed) && kind != Kind::Button; }
     [[nodiscard]] bool button() const noexcept { return kind == Kind::Check || kind == Kind::Radio; }
+    // Ids from here on are places of a page that wait to be filled in: they become fields when they are.
+    static constexpr std::uint32_t kPlace = 1U << 24; // andromeda-preview/pdf/src/making.rs NEW
+    [[nodiscard]] bool place() const noexcept { return id >= kPlace; }
   };
+
+  // A field to make, or what one that is there becomes.
+  struct Making {
+    enum class Edge : std::uint32_t { None, Line, Open }; // Open: a line round it where the page has none
+    RectF box;            // points of the file
+    std::uint32_t id = 0; // 0: a new one
+    std::size_t page = 0;
+    Field::Kind kind = Field::Kind::Text;
+    std::uint32_t flags = 0;
+    std::uint32_t longest = 0;
+    std::uint32_t group = 0;
+    Edge edge = Edge::None;
+    std::string label;
+    std::vector<std::string> options;
+    std::optional<std::string> value; // unset: as it is
+  };
+  // The body of FieldsMake.
+  [[nodiscard]] std::vector<std::uint8_t> makingBytes(std::span<const Making> all);
+  // `field` as it is, its box in points of the file.
+  [[nodiscard]] Making makingOf(const Field& field, const RectF& box);
+
+  // Page by page, row by row, each from the left.
+  void sortAsRead(std::vector<Field>& fields);
 
   // Empty when the bytes are not `count` whole records.
   [[nodiscard]] std::vector<Field> readFields(std::span<const std::uint8_t> bytes, std::size_t count);

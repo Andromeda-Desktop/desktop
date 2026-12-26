@@ -346,43 +346,10 @@ impl Pdf {
     /// # Errors
     /// `ERR_DECODE` when the reply cannot be written.
     pub fn fields(&mut self) -> Result<(Msg, Option<OwnedFd>), u32> {
-        let none = || Ok((Msg::new(OP_FIELDS_REPLY, 0, 0, 0, 0), None));
         if !self.has_form() {
-            return none();
+            return listed(&[], 0);
         }
-        let fields = form::fields(self.engine()?);
-        if fields.is_empty() {
-            return none();
-        }
-        let mut out = Vec::new();
-        let mut texts = Vec::new();
-        for f in &fields {
-            let [x0, y0, x1, y1] = f.area;
-            push_rect(&mut out, x0, y0, x1, y1);
-            #[allow(clippy::cast_possible_truncation)]
-            out.extend_from_slice(&(f.size as f32).to_le_bytes());
-            let align = match f.align {
-                Align::Left => 0,
-                Align::Center => 1,
-                Align::Right => 2,
-            };
-            let face = f.face.kind() as u32 | u32::from(f.face.bold) << 8 | u32::from(f.face.italic) << 9;
-            let (value, label) = (cut(f.value.clone(), MAX_TEXT), cut(f.label.clone(), MAX_AUTHOR));
-            let options = f.options.join("\n");
-            let family = cut(f.family.clone(), MAX_FAMILY);
-            for v in [
-                f.id, f.group, f.page, f.kind as u32, f.flags, f.rgb, align, face, f.longest, len(&value), len(&label), len(&options),
-                len(&family),
-            ] {
-                out.extend_from_slice(&v.to_le_bytes());
-            }
-            for t in [&value, &label, &options, &family] {
-                texts.extend_from_slice(t.as_bytes());
-            }
-        }
-        out.extend(texts);
-        let count = u32::try_from(fields.len()).unwrap_or(0);
-        Ok((Msg::new(OP_FIELDS_REPLY, 0, count, 0, 0), Some(sealed("preview-fields", &out)?)))
+        listed(&form::fields(self.engine()?), 0)
     }
 
     /// Fills in the box `id` with the UTF-8 text of the body.
@@ -433,6 +400,42 @@ impl Pdf {
     }
 }
 
+/// Fields in the layout of `OP_FIELDS_REPLY`, `about` its c.
+pub(crate) fn listed(fields: &[form::Field], about: u32) -> Result<(Msg, Option<OwnedFd>), u32> {
+    if fields.is_empty() {
+        return Ok((Msg::new(OP_FIELDS_REPLY, 0, 0, about, 0), None));
+    }
+    let mut out = Vec::new();
+        let mut texts = Vec::new();
+        for f in fields {
+            let [x0, y0, x1, y1] = f.area;
+            push_rect(&mut out, x0, y0, x1, y1);
+            #[allow(clippy::cast_possible_truncation)]
+            out.extend_from_slice(&(f.size as f32).to_le_bytes());
+            let align = match f.align {
+                Align::Left => 0,
+                Align::Center => 1,
+                Align::Right => 2,
+            };
+            let face = f.face.kind() as u32 | u32::from(f.face.bold) << 8 | u32::from(f.face.italic) << 9;
+            let (value, label) = (cut(f.value.clone(), MAX_TEXT), cut(f.label.clone(), MAX_AUTHOR));
+            let options = f.options.join("\n");
+            let family = cut(f.family.clone(), MAX_FAMILY);
+            for v in [
+                f.id, f.group, f.page, f.kind as u32, f.flags, f.rgb, align, face, f.longest, len(&value), len(&label), len(&options),
+                len(&family),
+            ] {
+                out.extend_from_slice(&v.to_le_bytes());
+            }
+            for t in [&value, &label, &options, &family] {
+                texts.extend_from_slice(t.as_bytes());
+            }
+        }
+        out.extend(texts);
+        let count = u32::try_from(fields.len()).unwrap_or(0);
+        Ok((Msg::new(OP_FIELDS_REPLY, 0, count, about, 0), Some(sealed("preview-fields", &out)?)))
+    }
+
 /// A mark, and not a link, a form field or the window of another mark's words.
 #[allow(unsafe_code)]
 fn marked(mapping: &poppler::AnnotMapping) -> bool {
@@ -449,7 +452,7 @@ pub(crate) fn pen(r: &mut Reader<'_>) -> Result<f64, u32> {
     if (0.1..=MAX_PEN).contains(&wide) { Ok(wide) } else { Err(ERR_BAD_REQUEST) }
 }
 
-fn refused(e: &Refused) -> u32 {
+pub(crate) fn refused(e: &Refused) -> u32 {
     match e {
         Refused::Unknown => ERR_RANGE,
         Refused::ReadOnly => ERR_READ_ONLY,

@@ -50,6 +50,52 @@ namespace viewer {
     return out;
   }
 
+  std::vector<std::uint8_t> makingBytes(std::span<const Making> all) {
+    std::vector<std::uint8_t> out;
+    const auto put = [&](const auto& v) {
+      static_assert(sizeof(v) == 4);
+      std::uint8_t raw[4];
+      std::memcpy(raw, &v, 4);
+      out.insert(out.end(), raw, raw + 4);
+    };
+    std::string texts;
+    put(static_cast<std::uint32_t>(all.size()));
+    for (const Making& m : all) {
+      for (const float v : {m.box.x0, m.box.y0, m.box.x1, m.box.y1}) {
+        put(v);
+      }
+      std::string options;
+      for (const std::string& o : m.options) {
+        options += (options.empty() ? "" : "\n") + o;
+      }
+      for (const std::size_t v : {std::size_t{m.id}, m.page, static_cast<std::size_t>(m.kind), std::size_t{m.flags}, std::size_t{m.longest},
+                                  std::size_t{m.group}, static_cast<std::size_t>(m.edge), m.label.size(), options.size(),
+                                  m.value ? m.value->size() + 1 : 0}) {
+        put(static_cast<std::uint32_t>(v));
+      }
+      texts += m.label + options + m.value.value_or("");
+    }
+    out.insert(out.end(), texts.begin(), texts.end());
+    return out;
+  }
+
+  Making makingOf(const Field& f, const RectF& box) {
+    return {.box = box, .id = f.place() ? 0 : f.id, .page = f.page, .kind = f.kind, .flags = f.flags, .longest = f.longest, .group = f.group,
+            .label = f.label, .options = f.options};
+  }
+
+  void sortAsRead(std::vector<Field>& fields) {
+    std::ranges::stable_sort(fields, [](const Field& a, const Field& b) { return a.page != b.page ? a.page < b.page : a.box.y1 < b.box.y1; });
+    for (auto row = fields.begin(); row != fields.end();) {
+      const float high = row->box.y1 - row->box.y0;
+      const auto end = std::find_if(row + 1, fields.end(), [&](const Field& f) {
+        return f.page != row->page || f.box.y1 - row->box.y1 >= std::max(2.0F, 0.5F * std::min(high, f.box.y1 - f.box.y0));
+      });
+      std::stable_sort(row, end, [](const Field& a, const Field& b) { return a.box.x0 < b.box.x0; });
+      row = end;
+    }
+  }
+
   const Field* fieldAt(const std::vector<Field>& fields, std::size_t page, float x, float y) {
     constexpr float kReach = 14.0F; // points: a box to tick is often smaller than a fingertip
     const auto size = [](const Field& f) { return (f.box.x1 - f.box.x0) * (f.box.y1 - f.box.y0); };

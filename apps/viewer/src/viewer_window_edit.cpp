@@ -118,8 +118,14 @@ namespace viewer {
           goToPage(pages.front());
         }
       }
-      if (!m_fields.empty()) {
+      if (!m_fields.empty() || history || op == preview::op::FieldsMake) {
         requestFields();
+      }
+      if (was.empty()) {
+        placesChanged(pages);
+      } else {
+        forgetPlaces();
+        lookForPlaces();
       }
       if (!m_seals.empty()) {
         requestSeals();

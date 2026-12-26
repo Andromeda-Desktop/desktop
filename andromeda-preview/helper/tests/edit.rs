@@ -284,6 +284,58 @@ fn a_field_fills_in_inside_the_sandbox() {
 }
 
 #[test]
+fn places_become_fields_and_go() {
+    use andromeda_pdf::object::{Dict, Stream};
+    let file = one_page_pdf();
+    let mut doc = andromeda_pdf::Doc::open(std::fs::read(file.path()).unwrap(), b"").unwrap();
+    let page = doc.pages()[0].id;
+    let line = b"q 1 0 0 1 0 0 cm 0.8 w 40 40 m 260 40 l S 40 60 10 10 re S Q".to_vec();
+    let line = doc.add(Stream { dict: Dict::new(), data: Some(std::sync::Arc::new(line)) });
+    doc.change(page, |d| d.set("Contents", line));
+    doc.commit(vec![0]);
+    std::fs::write(file.path(), doc.current().as_ref()).unwrap();
+
+    let helper = Helper::start(file.path());
+    let places = helper.ask(Msg::new(proto::OP_PLACES, 0, 0, 0, 0), None);
+    assert_eq!((places.op, places.c & 2), (proto::OP_FIELDS_REPLY, 2), "{places:?}");
+    assert_eq!(helper.ask(Msg::new(proto::OP_PLACES, 7, 0, 0, 0), None).a, ERR_RANGE);
+
+    let field = |id: u32, area: [f32; 4], label: &str, value: Option<&str>| {
+        let mut out = Vec::new();
+        out.extend(area.iter().flat_map(|v| v.to_le_bytes()));
+        let value_long = value.map_or(0, |v| v.len() + 1);
+        for v in [id, 0, 1, 0, 0, 0, 0, u32::try_from(label.len()).unwrap(), 0, u32::try_from(value_long).unwrap()] {
+            out.extend(v.to_le_bytes());
+        }
+        (out, [label, value.unwrap_or_default()].concat())
+    };
+    let all = |fields: &[(Vec<u8>, String)]| {
+        let mut out = u32::try_from(fields.len()).unwrap().to_le_bytes().to_vec();
+        out.extend(fields.iter().flat_map(|f| f.0.clone()));
+        out.extend(fields.iter().flat_map(|f| f.1.bytes()));
+        out
+    };
+    let two = all(&[field(0, [20.0, 20.0, 200.0, 40.0], "Name", Some("Asha आशा")), field(0, [20.0, 60.0, 200.0, 80.0], "Place", None)]);
+    let made = helper.ask(Msg::new(proto::OP_FIELDS_MAKE, 0, 0, 1, 0), Some(body(&two)));
+    assert_eq!((made.op, made.a, made.c), (OP_EDIT_REPLY, 1, 1), "{made:?}");
+    let count = || helper.ask(Msg::new(OP_FIELDS, 0, 0, 0, 0), None).b;
+    assert_eq!(count(), 2);
+    let moved = all(&[field(made.b, [40.0, 20.0, 220.0, 40.0], "Full name", None)]);
+    assert_eq!(helper.ask(Msg::new(proto::OP_FIELDS_MAKE, 0, 0, 0, 0), Some(body(&moved))).b, made.b);
+    assert_eq!(helper.ask(Msg::new(proto::OP_PLACES, 0, 0, 0, 0), None).c & 2, 0, "it is a form now");
+    assert_eq!(helper.ask(Msg::new(proto::OP_FIELDS_DROP, 0, 0, 0, 0), Some(body(&made.b.to_le_bytes()))).op, OP_EDIT_REPLY);
+    assert_eq!(count(), 1);
+    assert_eq!(helper.ask(Msg::new(proto::OP_FIELDS_DROP, 0, 0, 0, 0), Some(body(&made.b.to_le_bytes()))).a, ERR_RANGE);
+    // A body that is cut, one that promises too much, and a kind that is none.
+    let mut odd = two.clone();
+    odd[28] = 99;
+    for bad in [&two[..two.len() - 1], &[255; 8][..], &[][..], &odd[..]] {
+        assert_eq!(helper.ask(Msg::new(proto::OP_FIELDS_MAKE, 0, 0, 0, 0), Some(body(bad))).a, proto::ERR_BAD_REQUEST);
+    }
+    assert_eq!(count(), 1);
+}
+
+#[test]
 fn a_copy_locks_and_pages_leave_as_pictures() {
     let file = one_page_pdf();
     let helper = Helper::of_kind("copy", std::path::Path::new("-"));

@@ -414,7 +414,12 @@ namespace viewer {
     SealLook look;
     const Field* box = m_sealField ? fieldById(*m_sealField) : nullptr;
     if (box != nullptr && box->kind == Field::Kind::Signature && box->value.empty()) {
-      look.field = box->id;
+      if (box->place()) {
+        look.page = box->page;
+        look.box = toFile(box->page, box->box);
+      } else {
+        look.field = box->id;
+      }
       look.alone = signedAt(*box);
       if (!look.alone) {
         if (const auto saved = annot::signatures(); !saved.empty()) {

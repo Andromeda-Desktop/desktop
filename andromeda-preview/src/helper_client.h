@@ -88,6 +88,14 @@ namespace preview {
     inline constexpr std::uint32_t FieldSet = 26;
     // Empties the form -> EditReply.
     inline constexpr std::uint32_t FormClear = 27;
+    // a = page -> FieldsReply: what waits there to be filled in without a field; c = 1 when it looks like a form
+    // + 2 when the document has no form of its own.
+    inline constexpr std::uint32_t Places = 56;
+    // fd = makingBytes() (apps/viewer/src/form_fields.h); c = 1: to fill in a page that has no form -> EditReply, b the id
+    // of the first field.
+    inline constexpr std::uint32_t FieldsMake = 57;
+    // fd = u32 ids -> EditReply.
+    inline constexpr std::uint32_t FieldsDrop = 58;
     // The last change back, or again -> EditReply.
     inline constexpr std::uint32_t Undo = 28;
     inline constexpr std::uint32_t Redo = 29;

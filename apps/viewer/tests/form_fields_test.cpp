@@ -68,5 +68,37 @@ int main() {
   check("Tab passes a computed box", nextField(form, 2, true)->id == 4);
   check("Tab leaves a question", nextField(form, 5, true)->id == 7 && nextField(form, 6, false)->id == 4);
   check("the ends", nextField(form, 7, true) == nullptr && nextField(form, 1, false) == nullptr);
+  // A field to make, as the helper reads it.
+  const Making making{.box = {1, 2, 3, 4}, .id = 9, .page = 2, .kind = Choice, .flags = Field::kRequired, .group = 7, .edge = Making::Edge::Open,
+                      .label = "Color", .options = {"Red", "Blue"}, .value = std::string("Red")};
+  const std::vector<std::uint8_t> made = makingBytes({&making, 1});
+  const auto word = [&](std::size_t i) {
+    std::uint32_t v = 0;
+    std::memcpy(&v, made.data() + i * 4, 4);
+    return v;
+  };
+  check("one field, its texts behind it", made.size() == 4 + 14 * 4 + 5 + 8 + 3 && word(0) == 1 && word(5) == 9 && word(6) == 2 && word(7) == 4
+                                              && word(10) == 7 && word(11) == 2 && word(12) == 5 && word(13) == 8 && word(14) == 4);
+  check("a value that is empty is one", [&] {
+    Making empty = making;
+    empty.value = "";
+    Making none = making;
+    none.value.reset();
+    return makingBytes({&empty, 1})[14 * 4] == 1 && makingBytes({&none, 1})[14 * 4] == 0;
+  }());
+  Field place = field(Field::kPlace + 3, Text, {0, 0, 10, 10});
+  check("a place becomes a new field", place.place() && makingOf(place, place.box).id == 0 && makingOf(form[0], form[0].box).id == 1);
+
+  // Rows from the top, each from the left, though their boxes are not quite level.
+  std::vector<Field> mixed{field(1, Text, {200, 41, 300, 60}), field(2, Text, {0, 100, 100, 120}), field(3, Text, {0, 40, 100, 61}), field(4, Check, {110, 48, 118, 56})};
+  Field later = field(5, Text, {0, 0, 10, 10});
+  later.page = 1;
+  mixed.insert(mixed.begin(), later);
+  sortAsRead(mixed);
+  std::string order;
+  for (const Field& f : mixed) {
+    order += std::to_string(f.id);
+  }
+  check("as a page is read", order == "43125" || order == "34125");
   return failures == 0 ? 0 : 1;
 }

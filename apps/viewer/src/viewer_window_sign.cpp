@@ -150,12 +150,19 @@ namespace viewer {
         kLog.info("a form with {} boxes", fields.size());
       }
       m_fields = std::move(fields);
+      showPlaces();
+      if (m_formMaker) {
+        m_formMaker->fieldsRead();
+      }
       refreshMarks();
       refreshFilled();
     });
   }
 
   void ViewerWindow::refreshFilled() {
+    if (lookingForPlaces()) {
+      return; // the count is not to run
+    }
     const Filled filled = countFilled(m_fields, [this](const Field& f) { return signedAt(f); });
     if (filled != m_filled) {
       m_filled = filled;
@@ -185,6 +192,10 @@ namespace viewer {
   }
 
   void ViewerWindow::addFieldMarks(Node& layer, std::size_t page) {
+    if (m_tool == Tool::Form && m_formMaker) {
+      m_formMaker->build(layer, page);
+      return;
+    }
     if (m_tool != Tool::Select && wordOf(m_tool) != Word::Sign) {
       return;
     }
@@ -234,6 +245,14 @@ namespace viewer {
         layer.addChild(std::move(words));
       }});
     }
+    if (field.place()) {
+      const std::size_t page = field.page;
+      fillPlace(field, value, kept);
+      if (kept != 0) {
+        fillMarks(page);
+      }
+      return;
+    }
     const std::uint32_t id = field.id;
     change({.msg = {.op = preview::op::FieldSet, .b = id}, .body = {value.begin(), value.end()}},
            [this, kept](std::uint32_t) { inkTaken(kept); },
@@ -261,6 +280,9 @@ namespace viewer {
   void ViewerWindow::pressField(const Field& field) {
     if (std::exchange(m_fieldFocus, field.kind == Field::Kind::Text ? 0 : field.id) != m_fieldFocus) {
       refreshMarks();
+    }
+    if (field.place() && beingMade(field)) {
+      return; // on its way
     }
     switch (field.kind) {
     case Field::Kind::Text: beginTyping(field); break;

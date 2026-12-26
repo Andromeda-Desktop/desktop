@@ -353,6 +353,7 @@ namespace viewer {
     }
     m_typing.reset();
     m_fields.clear();
+    m_places = {};
     m_filled = {};
     m_fieldFocus = 0;
     m_signatures.reset();
@@ -366,7 +367,11 @@ namespace viewer {
     m_hideView.reset();
     m_hideDrag.reset();
     m_edit.reset();
-    if (m_tool == Tool::Arrange || m_tool == Tool::Hide || m_tool == Tool::Edit) {
+    m_formMaker.reset();
+    if (m_tool == Tool::Form) {
+      m_signTool = Tool::Type;
+    }
+    if (m_tool == Tool::Arrange || m_tool == Tool::Hide || m_tool == Tool::Edit || m_tool == Tool::Form) {
       m_tool = Tool::Select;
     }
     m_drawing = false;
@@ -1206,6 +1211,7 @@ namespace viewer {
     saveViewState();
     requestVisiblePages();
     refreshLabels();
+    lookForPlaces();
     textMoved();
     updateTextShown();
     if (m_comparison != nullptr && m_guidedTo != m_scroll->scrollTarget()) {
@@ -2144,6 +2150,10 @@ namespace viewer {
       m_pagesView->chooseAll();
       return;
     }
+    if (m_tool == Tool::Form && m_formMaker) {
+      m_formMaker->takeAll(currentPage());
+      return;
+    }
     if (m_mode != Mode::Image && (m_mode != Mode::Pdf || m_model.pageCount() == 0)) {
       return;
     }
@@ -2528,7 +2538,10 @@ namespace viewer {
     if (m_edit && m_edit->onKey(event)) {
       return true;
     }
-    if (fieldKey(event)) {
+    if (m_tool == Tool::Form && m_formMaker && m_formMaker->onKey(event)) {
+      return true;
+    }
+    if (m_tool != Tool::Form && fieldKey(event)) {
       return true;
     }
     switch (event.sym) {
@@ -3254,6 +3267,11 @@ namespace viewer {
         const bool onLink = m_tool == Tool::Select && !m_selecting && linkAt(i, d.localX / zoom, d.localY / zoom) != nullptr;
         const Mark* mark = m_tool == Tool::Select && !m_selecting ? markAt(i, d.localX / zoom, d.localY / zoom) : nullptr;
         const bool onNote = mark != nullptr && mark->kind == preview::kAnnotNote;
+        if (m_tool == Tool::Form && m_formMaker) {
+          sheetArea->setCursorShape(m_formMaker->cursor(i, {d.localX / zoom, d.localY / zoom}));
+          m_formMaker->motion(i, {d.localX / zoom, d.localY / zoom});
+          return;
+        }
         const Field* field = m_tool == Tool::Select || wordOf(m_tool) == Word::Sign ? fieldAt(m_fields, i, d.localX / zoom, d.localY / zoom)
                                                                                     : nullptr;
         const bool onButton = field != nullptr && field->kind != Field::Kind::Text;
@@ -3735,7 +3753,10 @@ namespace viewer {
   void ViewerWindow::setTool(Tool tool) {
     const Word before = wordOf(m_tool);
     const std::size_t shown = currentPage();
-    m_tool = tool;
+    const Tool last = std::exchange(m_tool, tool);
+    if (last == Tool::Form && tool != last && m_formMaker) {
+      m_formMaker->stop();
+    }
     const Word word = wordOf(tool);
     if (word == Word::Pages && before != word) {
       if (!m_pagesView) {
@@ -3764,7 +3785,7 @@ namespace viewer {
       if (isShape(markKind(tool))) {
         m_shapeTool = tool;
       }
-    } else if (word == Word::Sign) {
+    } else if (word == Word::Sign && tool != Tool::Form) { // a form is made once, and filled in after that
       m_signTool = tool;
     }
     if (m_wordSwitch != nullptr) {
@@ -3784,6 +3805,11 @@ namespace viewer {
     }
     if (std::exchange(m_fieldFocus, 0) != 0 || (word != before && !m_fields.empty())) {
       refreshMarks();
+    }
+    if ((word != before && (word == Word::Sign || before == Word::Sign)) || (tool != last && (tool == Tool::Form || last == Tool::Form))) {
+      showPlaces();
+      lookForPlaces();
+      refreshFilled();
     }
     if (word != Word::Sign && m_stamp) {
       const std::size_t page = m_stamp->page;
@@ -3812,6 +3838,13 @@ namespace viewer {
         }
       }
       m_edit->start();
+    }
+    if (tool == Tool::Form && last != tool) {
+      if (!m_formMaker) {
+        enterForm();
+      }
+      refreshMarks();
+      m_formMaker->start();
     }
     refreshBars();
     if (tool == Tool::Sign) {
@@ -3845,6 +3878,9 @@ namespace viewer {
     switch (m_tool) {
     case Tool::Edit:
       m_edit->press(page, {x, y}, pressed, time);
+      break;
+    case Tool::Form:
+      m_formMaker->press(page, {x, y}, pressed, (m_window.keyboardModifiers() & KeyMod::Shift) != 0);
       break;
     case Tool::Arrange:
       break; // the pages do not show

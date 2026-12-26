@@ -40,7 +40,7 @@ namespace viewer {
     constexpr std::array kShapeTools{ToolLook{Arrow, "arrow-up-right", "viewer.tools.arrow"}, ToolLook{Line, "line", "viewer.tools.line"},
                                      ToolLook{Square, "square", "viewer.tools.square"}, ToolLook{Circle, "circle", "viewer.tools.circle"}};
     constexpr std::array kSignTools{ToolLook{Type, "typography", "viewer.tools.type"}, ToolLook{Tick, "check", "viewer.tools.tick"},
-                                    ToolLook{Sign, "signature", "viewer.tools.signature"}};
+                                    ToolLook{Sign, "signature", "viewer.tools.signature"}, ToolLook{Form, "forms", "viewer.tools.form"}};
 
     // The capsule with its shadow, laid out at its own size.
     std::unique_ptr<Node> floating(Renderer& renderer, std::unique_ptr<Flex> card, float s) {
@@ -141,6 +141,9 @@ namespace viewer {
     m_filledLabel = nullptr;
     m_saveButton = nullptr;
     m_colorRings.clear();
+    if (m_formMaker) {
+      m_formMaker->forgetBar();
+    }
   }
 
   void ViewerWindow::fillBars(Renderer& renderer) {
@@ -239,6 +242,10 @@ namespace viewer {
     }
     if (m_tool == Tool::Edit && m_edit) {
       m_edit->addTools(*bar, wide);
+      return bar;
+    }
+    if (m_tool == Tool::Form && m_formMaker) {
+      m_formMaker->addTools(*bar, wide);
       return bar;
     }
     const std::span<const ToolLook> tools = sign ? std::span<const ToolLook>(kSignTools) : kMarkTools;

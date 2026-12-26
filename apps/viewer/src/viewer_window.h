@@ -6,6 +6,7 @@
 #include "compare_list.h"
 #include "document_model.h"
 #include "form_fields.h"
+#include "form_maker.h"
 #include "hide_view.h"
 #include "marks.h"
 #include "tab_set.h"
@@ -69,7 +70,7 @@ namespace viewer {
   class ViewerWindow {
   public:
     // What a press on a page does.
-    enum class Tool : std::uint8_t { Select, Edit, Highlight, Underline, Strike, Note, Draw, Arrow, Line, Square, Circle, Type, Tick, Sign, Hide, Arrange };
+    enum class Tool : std::uint8_t { Select, Edit, Highlight, Underline, Strike, Note, Draw, Arrow, Line, Square, Circle, Type, Tick, Sign, Form, Hide, Arrange };
     // The words in the caption: each brings its own tools to the bar at the bottom.
     enum class Word : std::uint8_t { Read, Edit, Mark, Sign, Hide, Pages };
 
@@ -129,7 +130,7 @@ namespace viewer {
     void print(desk::PrintDialog& dialog);
     void setTool(Tool tool);
     [[nodiscard]] static constexpr Word wordOf(Tool tool) {
-      return tool == Tool::Select ? Word::Read : tool == Tool::Edit ? Word::Edit : tool <= Tool::Circle ? Word::Mark : tool <= Tool::Sign ? Word::Sign : tool == Tool::Hide ? Word::Hide : Word::Pages;
+      return tool == Tool::Select ? Word::Read : tool == Tool::Edit ? Word::Edit : tool <= Tool::Circle ? Word::Mark : tool <= Tool::Form ? Word::Sign : tool == Tool::Hide ? Word::Hide : Word::Pages;
     }
     // Takes up the tool that was last in hand under this word.
     void setWord(Word word);
@@ -147,6 +148,7 @@ namespace viewer {
     void splitPages(); // into several files
     void hideForGood();
     void clearForm();
+    void makeForm(); // draws and changes its boxes
     void sealDocument(); // with a certificate
     // Save a copy (smaller, locked, without its details, as pictures) and where to send it, under the share button.
     void showSaveCopy(desk::FileChooser* chooser, LinkShare* link);
@@ -537,6 +539,17 @@ namespace viewer {
     // Forms, words typed on the page and signatures (viewer_window_sign.cpp).
     void requestFields();
     void refreshFilled(); // counts the questions that have an answer
+    // Places without a field (viewer_window_form.cpp).
+    void lookForPlaces(); // page after page, those in view first
+    [[nodiscard]] bool lookingForPlaces() const;
+    [[nodiscard]] std::optional<std::size_t> nextPlacePage() const;
+    void showPlaces(); // among the boxes of the form while Sign is in hand
+    void placesChanged(const std::vector<std::size_t>& pages);
+    void forgetPlaces();
+    void enterForm();
+    [[nodiscard]] bool beingMade(const Field& place) const;
+    void formLooked(); // no page is left to be looked at
+    void fillPlace(const Field& field, const std::string& value, std::uint64_t kept);
     void addFieldMarks(Node& layer, std::size_t page); // the boxes to fill in, tinted, and the one in hand
     [[nodiscard]] const Field* fieldById(std::uint32_t id) const;
     [[nodiscard]] bool signedAt(const Field& field) const; // a signature or a drawing lies on it
@@ -846,6 +859,26 @@ namespace viewer {
     std::vector<Field> m_fields; // empty: no form
     bool m_fieldsAsked = false;
     bool m_fieldsStale = false; // a change came after the ask
+    struct Places {
+      struct Page {
+        bool known = false;
+        bool form = false;         // it looks like one of a form
+        std::vector<Field> found; // boxes in points of the file
+      };
+      std::vector<Page> pages;
+      bool asked = false;
+      bool own = false;   // the file has a form of its own
+      bool whole = false; // every page is to be looked at
+      std::uint64_t age = 0;
+      struct Made {
+        std::uint32_t id = 0;
+        std::size_t page = 0;
+        RectF box;
+      };
+      std::vector<Made> making; // those that are being made fields
+    };
+    Places m_places;
+    std::unique_ptr<FormMaker> m_formMaker; // since its tool was first taken up
     Filled m_filled;
     std::uint32_t m_fieldFocus = 0; // the box that takes the keys without being typed in
     // Words being typed: into a box of the form, or anywhere on a page.

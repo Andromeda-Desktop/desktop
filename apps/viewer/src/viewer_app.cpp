@@ -134,6 +134,7 @@ namespace viewer {
                         }
                       }});
     }
+    add("form.make", i18n::tr("viewer.commands.make-form"), "Tools", 0, 0, &ViewerWindow::makeForm);
     add("form.clear", i18n::tr("viewer.commands.clear-form"), "Tools", 0, 0, &ViewerWindow::clearForm);
     if (desk::PrintDialog::supported()) {
       m_printDialog = std::make_unique<desk::PrintDialog>(bus());

@@ -8,6 +8,7 @@ pub mod decode;
 mod edit;
 pub mod font;
 mod hide;
+mod making;
 pub mod media;
 mod old;
 mod page_edit;
@@ -172,6 +173,9 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
             (Source::Pdf(pdf), proto::OP_FIELDS) => pdf.fields(),
             (Source::Pdf(pdf), proto::OP_FIELD_SET) => pdf.fill(req.b, req_fd),
             (Source::Pdf(pdf), proto::OP_FORM_CLEAR) => pdf.clear_form(),
+            (Source::Pdf(pdf), proto::OP_PLACES) => pdf.places(req.a),
+            (Source::Pdf(pdf), proto::OP_FIELDS_MAKE) => pdf.make_fields(req.c == 0, req_fd),
+            (Source::Pdf(pdf), proto::OP_FIELDS_DROP) => pdf.drop_fields(req_fd),
             (Source::Pdf(pdf), proto::OP_UNDO | proto::OP_REDO) => pdf.step(req.op == proto::OP_UNDO),
             (Source::Pdf(pdf), proto::OP_PAGES_ARRANGE) => pdf.arrange_pages(req_fd),
             (Source::Pdf(pdf), proto::OP_PAGES_TURN) => pdf.turn_pages(req.a, req_fd),

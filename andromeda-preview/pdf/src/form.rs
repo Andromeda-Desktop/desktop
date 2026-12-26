@@ -64,13 +64,13 @@ pub struct Field {
     pub family: String,
 }
 
-struct Node {
-    id: Id,
+pub(crate) struct Node {
+    pub id: Id,
     /// The dictionary with what it has from the fields above it.
-    dict: Dict,
+    pub dict: Dict,
     /// The field that holds the value: the box itself, or the one above it.
-    field: Id,
-    name: String,
+    pub field: Id,
+    pub name: String,
 }
 
 /// The keys a field has from those above it.
@@ -120,7 +120,7 @@ fn collect(doc: &Doc, id: Id, above: &Dict, above_id: Option<Id>, name: &str, se
     }
 }
 
-fn form_dict(doc: &Doc) -> Option<Dict> {
+pub(crate) fn form_dict(doc: &Doc) -> Option<Dict> {
     doc.at(&doc.root(), "AcroForm").dict().cloned()
 }
 
@@ -129,7 +129,7 @@ pub(crate) fn sealed(doc: &Doc) -> bool {
     form_dict(doc).is_some_and(|f| doc.at(&f, "SigFlags").int().unwrap_or(0) & 1 != 0)
 }
 
-fn nodes(doc: &Doc) -> Vec<Node> {
+pub(crate) fn nodes(doc: &Doc) -> Vec<Node> {
     let mut out = Vec::new();
     let Some(form) = form_dict(doc) else { return out };
     let mut seen = HashSet::new();
@@ -160,7 +160,7 @@ pub(crate) fn names(doc: &Doc) -> HashSet<String> {
 }
 
 /// The page of each box, by object number.
-fn places(doc: &Doc) -> HashMap<u32, u32> {
+pub(crate) fn places(doc: &Doc) -> HashMap<u32, u32> {
     let mut out = HashMap::new();
     for (i, page) in (0u32..).zip(doc.pages().iter()) {
         if let Some(dict) = doc.get(page.id).dict() {
@@ -172,7 +172,7 @@ fn places(doc: &Doc) -> HashMap<u32, u32> {
     out
 }
 
-fn kind_of(doc: &Doc, dict: &Dict) -> Option<Kind> {
+pub(crate) fn kind_of(doc: &Doc, dict: &Dict) -> Option<Kind> {
     let flags = doc.at(dict, "Ff").int().unwrap_or(0);
     Some(match doc.at(dict, "FT").name()? {
         b"Tx" => Kind::Text,
@@ -186,7 +186,7 @@ fn kind_of(doc: &Doc, dict: &Dict) -> Option<Kind> {
     })
 }
 
-fn flags_of(doc: &Doc, dict: &Dict, kind: Kind) -> u32 {
+pub(crate) fn flags_of(doc: &Doc, dict: &Dict, kind: Kind) -> u32 {
     let ff = doc.at(dict, "Ff").int().unwrap_or(0);
     let has = |bit: u32| ff & (1 << bit) != 0;
     let mut out = 0;
@@ -227,13 +227,13 @@ fn calculation(doc: &Doc, dict: &Dict) -> Option<Calculation> {
 }
 
 /// The states of a check box or radio button that are on, by its looks: all but "Off".
-fn on_state(doc: &Doc, dict: &Dict) -> Option<Vec<u8>> {
+pub(crate) fn on_state(doc: &Doc, dict: &Dict) -> Option<Vec<u8>> {
     let looks = doc.dict_at(&doc.dict_at(dict, "AP"), "N");
     looks.0.iter().map(|(k, _)| k).find(|k| k.as_slice() != b"Off").cloned()
 }
 
 /// The options of a choice: what the file keeps and what shows.
-fn options(doc: &Doc, dict: &Dict) -> Vec<(String, String)> {
+pub(crate) fn options(doc: &Doc, dict: &Dict) -> Vec<(String, String)> {
     let one = |v: &Obj| match doc.resolve(v) {
         Obj::Str(s) => {
             let text = decode_text(&s);
@@ -250,7 +250,7 @@ fn options(doc: &Doc, dict: &Dict) -> Vec<(String, String)> {
 }
 
 /// The values a field holds: one, or a list's several.
-fn values(doc: &Doc, dict: &Dict) -> Vec<String> {
+pub(crate) fn values(doc: &Doc, dict: &Dict) -> Vec<String> {
     let one = |v: &Obj| match v {
         Obj::Str(s) => Some(decode_text(s)),
         Obj::Name(n) => Some(String::from_utf8_lossy(n).into_owned()),
@@ -645,7 +645,7 @@ fn calculate(doc: &mut Doc, pages: &mut BTreeSet<u32>) -> Result<(), Refused> {
 }
 
 /// Draws every box of a field again.
-fn redraw(doc: &mut Doc, field: Id, pages: &mut BTreeSet<u32>) -> Result<(), Refused> {
+pub(crate) fn redraw(doc: &mut Doc, field: Id, pages: &mut BTreeSet<u32>) -> Result<(), Refused> {
     let Some(form) = form_dict(doc) else { return Ok(()) };
     let places = places(doc);
     for node in nodes(doc).into_iter().filter(|n| n.field == field) {
@@ -781,7 +781,7 @@ fn draw_box(doc: &mut Doc, form: &Dict, node: &Node) -> Result<(), String> {
         }
         if !text.is_empty() {
             let cells = (flags & CELLS != 0).then(|| doc.at(&node.dict, "MaxLen").int().and_then(|v| usize::try_from(v).ok())).flatten();
-            let frame = Frame { width: w, height: h, pad: edge.max(1.0) * 2.0, lines: flags & LINES != 0, cells };
+            let frame = Frame { width: w, height: h, pad: edge.max(1.0) * 2.0, lines: flags & LINES != 0, cells, shrink: true };
             let drawn = draw(doc, &text, &style, &frame)?;
             content.extend_from_slice(b"/Tx BMC ");
             content.extend(drawn.content);
@@ -841,9 +841,9 @@ fn draw_list(
 }
 
 /// A box that never had a look: a tick or a dot of our own, on and off.
-fn draw_tick(doc: &mut Doc, node: &Node, kind: Kind) {
+pub(crate) fn draw_tick(doc: &mut Doc, node: &Node, kind: Kind) {
     let (w, h, turns, line) = measure(doc, &node.dict);
-    let off = background(doc, &node.dict, w, h, line);
+    let off = if kind == Kind::Radio { ring(doc, &node.dict, w, h, line) } else { background(doc, &node.dict, w, h, line) };
     let mut on = off.clone();
     on.extend(tick(w, h, kind == Kind::Radio));
     let state = doc.at(&node.dict, "AS").name().filter(|n| *n != b"Off").map_or_else(|| b"Yes".to_vec(), <[u8]>::to_vec);
@@ -852,6 +852,32 @@ fn draw_tick(doc: &mut Doc, node: &Node, kind: Kind) {
     let mut looks = Dict::new().with("Off", off);
     looks.set(&String::from_utf8_lossy(&state), on);
     doc.change(node.id, |d| d.set("AP", Dict::new().with("N", looks)));
+}
+
+/// The same for a radio button, which is round.
+fn ring(doc: &Doc, dict: &Dict, w: f64, h: f64, line: f64) -> Vec<u8> {
+    let looks = doc.dict_at(dict, "MK");
+    let (fill, edge) = (color_op(&doc.numbers_at(&looks, "BG"), false), color_op(&doc.numbers_at(&looks, "BC"), true));
+    let (paint, line): (&[u8], f64) = match (fill.is_empty(), edge.is_empty() || line <= 0.0) {
+        (true, true) => return Vec::new(),
+        (true, false) => (b"S", line),
+        (false, true) => (b"f", 0.0),
+        (false, false) => (b"B", line),
+    };
+    let (cx, cy, r) = (w / 2.0, h / 2.0, (w.min(h) - line) / 2.0);
+    let k = r * 0.5523;
+    let mut out = b"q ".to_vec();
+    out.extend(fill);
+    out.extend(edge);
+    out.extend_from_slice(format!(
+        "{line:.2} w {:.2} {cy:.2} m {:.2} {:.2} {:.2} {:.2} {cx:.2} {:.2} c {:.2} {:.2} {:.2} {:.2} {:.2} {cy:.2} c \
+         {:.2} {:.2} {:.2} {:.2} {cx:.2} {:.2} c {:.2} {:.2} {:.2} {:.2} {:.2} {cy:.2} c h ",
+        cx + r, cx + r, cy + k, cx + k, cy + r, cy + r, cx - k, cy + r, cx - r, cy + k, cx - r, cx - r, cy - k, cx - k,
+        cy - r, cy - r, cx + k, cy - r, cx + r, cy - k, cx + r,
+    ).as_bytes());
+    out.extend_from_slice(paint);
+    out.extend_from_slice(b" Q\n");
+    out
 }
 
 /// The operators of a tick, or of a radio button's dot, in the middle of a box.

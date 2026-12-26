@@ -78,6 +78,18 @@ pub const OP_FIELDS: u32 = 25;
 pub const OP_FIELD_SET: u32 = 26;
 /// Empties the form. Reply `OP_EDIT_REPLY`.
 pub const OP_FORM_CLEAR: u32 = 27;
+/// a = page index: the places there that wait to be filled in, though the file has no fields for them. Reply
+/// `OP_FIELDS_REPLY`, its c 1 when the page looks like one of a form + 2 when the document has no form of its own.
+pub const OP_PLACES: u32 = 56;
+/// Makes fields and changes them, all in one step. c = 1 for places of a page that somebody fills in, whose others still
+/// wait; 0 for a form somebody makes. fd = u32 count, then per field: 4 f32 box in points, u32 its id (0 for a new one),
+/// page, kind, flags, longest value or 0, group (the buttons of a new question share a number from
+/// `andromeda_pdf::making::NEW` up), 1 for a line round it or 2 for one where the page has none, and the byte lengths of its
+/// label, its options (one to a line) and its value + 1 (0: as it is); then those texts, field by field. Reply
+/// `OP_EDIT_REPLY`, its b the id of the first.
+pub const OP_FIELDS_MAKE: u32 = 57;
+/// fd = u32 ids of the fields to take away. Reply `OP_EDIT_REPLY`.
+pub const OP_FIELDS_DROP: u32 = 58;
 /// Takes the last change back, or does it again. Reply `OP_EDIT_REPLY`, or `ERR_RANGE` when there is none.
 pub const OP_UNDO: u32 = 28;
 pub const OP_REDO: u32 = 29;

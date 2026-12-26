@@ -126,7 +126,7 @@ impl Letters {
             return Ok(known);
         }
         let (w, _) = measure(text, &self.style);
-        let frame = Frame { width: w + 4.0, height: self.high, pad: 2.0, lines: false, cells: None };
+        let frame = Frame { width: w + 4.0, height: self.high, pad: 2.0, lines: false, cells: None, shrink: false };
         let shown = draw(doc, text, &self.style, &frame)?;
         let form = Dict::new()
             .with("Type", "XObject")
@@ -229,7 +229,7 @@ fn write_watermark(doc: &mut Doc, pages: &[Page], which: &[usize], how: &Waterma
     let style = style_of(doc, &Type { bold: true, size: SIZE, rgb: how.rgb, ..Type::default() });
     let text = how.text.trim();
     let (w, h) = measure(text, &style);
-    let frame = Frame { width: w + 4.0, height: h + 8.0, pad: 2.0, lines: true, cells: None };
+    let frame = Frame { width: w + 4.0, height: h + 8.0, pad: 2.0, lines: true, cells: None, shrink: false };
     let shown = draw(doc, text, &style, &frame)?;
     // As one group, so that letters that touch are not darker where they do.
     let form = Dict::new()

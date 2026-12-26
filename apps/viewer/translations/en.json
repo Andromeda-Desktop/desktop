@@ -27,6 +27,7 @@
     "clean-scans": "Clean up scans",
     "change-all": "Change all open PDFs",
     "from-scans": "PDF from a folder of scans…",
+    "make-form": "Make a Form…",
     "clear-form": "Empty the Form",
     "toggle-sidebar": "Show Sidebar",
     "close-tab": "Close Tab",
@@ -177,7 +178,29 @@
     "circle": "Circle",
     "type": "Type anywhere",
     "tick": "Tick",
-    "signature": "Signature"
+    "signature": "Signature",
+    "form": "Make a form"
+  },
+  "form": {
+    "text": "Text",
+    "check": "Box to tick",
+    "radio": "One of several answers",
+    "choice": "Choice from a list",
+    "signature": "Signature",
+    "looking": "Looking for places to fill in…",
+    "draw": "Draw a box where an answer goes",
+    "box": "1 box",
+    "boxes": "{count} boxes",
+    "taken": "{count} chosen",
+    "name": "Name",
+    "required": "Has to be filled in",
+    "options": "What can be picked",
+    "options-about": "One choice to a line",
+    "option": "Choice {number}",
+    "several": "Several can be picked",
+    "remove": "Remove",
+    "done": "Done",
+    "failed": "That could not be changed in the form"
   },
   "marks": {
     "color": "Color",
