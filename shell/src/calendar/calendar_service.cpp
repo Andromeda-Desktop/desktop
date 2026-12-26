@@ -591,22 +591,32 @@ void CalendarService::onVdirEvent(const std::filesystem::path& path, DirectoryWa
   m_vdirDebounceUntil = std::chrono::steady_clock::now() + std::chrono::milliseconds{300};
 }
 
-void CalendarService::scheduleNextRefresh() {
-  constexpr int kCalendarRefreshMinutes = 15;
-  m_nextRefreshAt = std::chrono::steady_clock::now() + std::chrono::minutes{kCalendarRefreshMinutes};
+void CalendarService::scheduleNextRefresh() { m_nextRefreshAt = std::chrono::steady_clock::now() + kRefreshInterval; }
+
+void CalendarService::retrySoonIfUnreachable() {
+  const bool unreachable = std::ranges::any_of(m_lastFailures, [](const auto& entry) {
+    return entry.second == calendar::SyncFailure::Network || entry.second == calendar::SyncFailure::Timeout;
+  });
+  if (!unreachable) {
+    m_retry.reset();
+    return;
+  }
+  m_nextRefreshAt = std::min(m_nextRefreshAt, std::chrono::steady_clock::now() + m_retry.nextDelay());
 }
 
 void CalendarService::requestRefresh() {
   if (!m_activeConfig.enabled) {
     return;
   }
+  m_retry.reset();
   m_nextRefreshAt = std::chrono::steady_clock::now();
   notifyChanged();
 }
 
 void CalendarService::startRefresh() {
+  // Scheduled before the work starts: a refresh asked for meanwhile moves it to right after this one.
+  scheduleNextRefresh();
   if (m_activeConfig.accounts.empty()) {
-    scheduleNextRefresh();
     return;
   }
   m_refreshState = RefreshState::Running;
@@ -676,7 +686,7 @@ void CalendarService::accountDone(
     m_refreshState = RefreshState::Idle;
     rebuildSnapshot();
     saveCache();
-    scheduleNextRefresh();
+    retrySoonIfUnreachable();
   }
   // Each account's status changes when it finishes, not only when the last one does.
   notifyChanged();
