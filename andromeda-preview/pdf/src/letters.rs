@@ -39,6 +39,8 @@ pub struct Letter {
 pub struct Letters {
     pub fonts: Vec<Used>,
     pub all: Vec<Letter>,
+    /// Where the letters of each box or typed word begin in `all`.
+    pub marks: Vec<usize>,
 }
 
 impl Letters {
@@ -88,6 +90,7 @@ pub fn letters(doc: &Doc, page: &Page) -> Letters {
         }
         let (sx, sy) = ((rect[2] - rect[0]).abs() / (x1 - x0), (rect[3] - rect[1]).abs() / (y1 - y0));
         let place = [sx, 0.0, 0.0, sy, rect[0].min(rect[2]) - x0 * sx, rect[1].min(rect[3]) - y0 * sy];
+        walk.out.marks.push(walk.out.all.len());
         walk.form(id, &State::new(place), &resources, 0);
     }
     walk.out
@@ -186,7 +189,7 @@ impl Walk<'_> {
             let (x, y) = self.page.to_shown(at[4] + left, at[5] + below);
             let after = [0.0, 0.0, 0.0, 0.0, after[4] + left, after[5] + below];
             let (nx, ny) = self.page.to_shown(after[4], after[5]);
-            let size = at[2].hypot(at[3]);
+            let size = at[2].hypot(at[3]) * font.em.abs();
             if !(x.is_finite() && y.is_finite() && nx.is_finite() && ny.is_finite() && size.is_finite()) {
                 continue;
             }

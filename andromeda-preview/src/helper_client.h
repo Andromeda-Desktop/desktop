@@ -119,6 +119,12 @@ namespace preview {
     inline constexpr std::uint32_t PagesWatermark = 45;
     // -> StampsReply: the page numbers and the watermark the document has.
     inline constexpr std::uint32_t Stamps = 46;
+    // fd = u32 flags (kCopyClean), then per place u32 page, u32 1 for words or 0 for a part of the page, 4 f32 in points
+    // -> CopyHidden.
+    inline constexpr std::uint32_t CopyHide = 48;
+    // What a page says that people hide: a = page, payload = words to look for, one to a line, or none for the kinds it
+    // knows (the Viewer's hide_list.h) -> HideFound.
+    inline constexpr std::uint32_t HideFind = 47;
     inline constexpr std::uint32_t InfoReply = 0x81;
     inline constexpr std::uint32_t Page = 0x82;
     inline constexpr std::uint32_t TextReply = 0x83;
@@ -165,6 +171,13 @@ namespace preview {
     inline constexpr std::uint32_t CopyInfo = 0x94;
     // a, b = the copy's bytes, low half first.
     inline constexpr std::uint32_t CopyMade = 0x95;
+    // a = boxes, b = likely other spellings of the words that are still on its pages, c = what is still in the file
+    // (then no copy was made), d = how often the same words still show elsewhere, e = fonts that still have letters only
+    // the hidden words were written with.
+    inline constexpr std::uint32_t CopyHidden = 0x98;
+    // a = page, b = finds, c = 1 for a page that is a picture, whose words are not found; data = per find u32 kind, u32 areas, u32 bytes of its text; then the areas, 4 f32 each; then
+    // the texts, UTF-8.
+    inline constexpr std::uint32_t HideFound = 0x99;
     inline constexpr std::uint32_t Error = 0xff;
   } // namespace op
 

@@ -80,6 +80,13 @@ fn saved(doc: &Doc) -> Vec<u8> {
     doc.save(&Write::default()).unwrap()
 }
 
+/// Without the number of the file at its end, which is made from the time.
+fn unnumbered(mut bytes: Vec<u8>) -> Vec<u8> {
+    let end = bytes.windows(4).rposition(|w| w == b"/ID ").unwrap_or(bytes.len());
+    bytes.truncate(end);
+    bytes
+}
+
 /// The titles of the bookmarks, by the document's own objects.
 fn titles(doc: &Doc) -> Vec<String> {
     let mut out = Vec::new();
@@ -95,13 +102,13 @@ fn titles(doc: &Doc) -> Vec<String> {
 #[test]
 fn pages_change_places_and_come_back() {
     let mut doc = book(&["one", "two", "three", "four"]);
-    let before = saved(&doc);
+    let before = unnumbered(saved(&doc));
     assert!(pages::arrange(&mut doc, &[3, 0, 1, 2]));
     assert_eq!(words(&read(doc.current().as_ref())), ["four", "one", "two", "three"]);
     assert_eq!(words(&read(&saved(&doc))), ["four", "one", "two", "three"]);
     assert_eq!(titles(&doc).len(), 4);
     assert_eq!(doc.undo(), Some(vec![0, 1, 2, 3]));
-    assert_eq!(saved(&doc), before);
+    assert!(unnumbered(saved(&doc)) == before, "undo is not exact");
     assert!(!pages::arrange(&mut doc, &[]));
     assert!(!pages::arrange(&mut doc, &[4]));
     assert_eq!(doc.edits(), 0);

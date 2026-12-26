@@ -1,5 +1,5 @@
 use andromeda_preview_helper::proto::{
-    self, ERR_RANGE, Msg, OP_ANNOT_ADD, OP_ANNOT_COLOR, OP_ANNOT_REMOVE, OP_COPY_CROP, OP_COPY_INFO, OP_COPY_MADE, OP_COPY_MAKE, OP_COPY_OPEN, OP_COPY_PICTURE, OP_COPY_SAVE, OP_EDIT_REPLY, OP_FIELD_SET, OP_FIELDS, OP_MARKS, OP_MARKS_REPLY,
+    self, ERR_RANGE, Msg, OP_ANNOT_ADD, OP_ANNOT_COLOR, OP_ANNOT_REMOVE, OP_COPY_CROP, OP_COPY_HIDDEN, OP_COPY_HIDE, OP_COPY_INFO, OP_COPY_MADE, OP_COPY_MAKE, OP_COPY_OPEN, OP_COPY_PICTURE, OP_COPY_SAVE, OP_EDIT_REPLY, OP_FIELD_SET, OP_FIELDS, OP_HIDE_FIND, OP_HIDE_FOUND, OP_MARKS, OP_MARKS_REPLY,
     OP_REDO, OP_SAVE, OP_SAVED, OP_UNDO,
 };
 use command_fds::{CommandFdExt, FdMapping};
@@ -406,4 +406,52 @@ fn page_numbers_and_a_watermark_are_read_back() {
     assert_eq!((reply.op, reply.a as usize, bytes), (proto::OP_STAMPS_REPLY, numbers.len(), [numbers, mark].concat()));
     let text = said(helper.save().path());
     assert!(text[1].contains('६') && text[1].contains("Draft"), "{text:?}");
+}
+
+#[test]
+fn words_are_found_and_hidden_in_a_copy() {
+    let bytes = |fd: Option<OwnedFd>| {
+        let mut out = Vec::new();
+        if let Some(fd) = fd {
+            let mut file = std::fs::File::from(fd);
+            file.seek(SeekFrom::Start(0)).unwrap();
+            file.read_to_end(&mut out).unwrap();
+        }
+        out
+    };
+    let word = |all: &[u8], i: usize| u32::from_le_bytes(all[i * 4..i * 4 + 4].try_into().unwrap());
+    let file = pages_pdf(&["Asha Rai, 9841234567", "Dear Asha Rai", "nobody"]);
+    let helper = Helper::start(file.path());
+    let find = |page: u32, words: &str| {
+        let (reply, fd) = helper.ask_with(Msg::new(OP_HIDE_FIND, page, 0, 0, 0), words.as_bytes(), None);
+        assert_eq!((reply.op, reply.a, reply.c), (OP_HIDE_FOUND, page, 0), "error code {}", reply.a);
+        (reply.b, bytes(fd))
+    };
+    let (count, kinds) = find(0, "");
+    assert!(count >= 1 && kinds.ends_with(b"9841234567"));
+    assert_eq!(find(2, "Asha Rai").0, 0);
+    // The same name in the other script, in the second place of what was asked.
+    let (count, other) = find(0, "nobody\n\u{906}\u{936}\u{93e} \u{930}\u{93e}\u{908}");
+    assert_eq!((count, word(&other, 0)), (1, 0x1_0000 + 257));
+
+    let mut body = u32s(&[0]);
+    for page in [0, 1] {
+        let (count, found) = find(page, "asha rai");
+        assert_eq!((count, word(&found, 0), word(&found, 1)), (1, 256, 1));
+        body.extend(u32s(&[page, 1]));
+        body.extend_from_slice(&found[12..28]);
+    }
+    let copy = Helper::of_kind("copy", std::path::Path::new("-"));
+    assert_eq!(copy.ask(Msg::new(OP_COPY_OPEN, 0, 0, 0, 0), Some(OwnedFd::from(std::fs::File::open(file.path()).unwrap()))).op, OP_COPY_INFO);
+    let mut places = tempfile::tempfile().unwrap();
+    places.write_all(&body).unwrap();
+    places.seek(SeekFrom::Start(0)).unwrap();
+    let told = copy.ask(Msg::new(OP_COPY_HIDE, 0, 0, 0, 0), Some(places.into()));
+    assert_eq!((told.op, told.a, told.b, told.c, told.d), (OP_COPY_HIDDEN, 2, 0, 0, 0));
+    let out = tempfile::NamedTempFile::new().unwrap();
+    let target = OwnedFd::from(std::fs::OpenOptions::new().write(true).open(out.path()).unwrap());
+    assert_eq!(copy.ask(Msg::new(OP_COPY_SAVE, 0, 0, 0, 0), Some(target)).op, OP_SAVED);
+    let said = said(out.path());
+    assert!(said[0].contains("9841234567") && said[1].starts_with("Dear") && said[2] == "nobody", "{said:?}");
+    assert!(said.iter().all(|page| !page.contains("Asha")), "{said:?}");
 }

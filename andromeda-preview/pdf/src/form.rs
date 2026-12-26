@@ -437,7 +437,7 @@ pub fn clear(doc: &mut Doc) -> Result<Vec<u32>, Refused> {
     Ok(pages)
 }
 
-fn put(doc: &mut Doc, id: u32, value: &str) -> Result<BTreeSet<u32>, Refused> {
+pub(crate) fn put(doc: &mut Doc, id: u32, value: &str) -> Result<BTreeSet<u32>, Refused> {
     let all = nodes(doc);
     let node = all.iter().find(|n| n.id.0 == id).ok_or(Refused::Unknown)?;
     let kind = kind_of(doc, &node.dict).ok_or(Refused::Unknown)?;

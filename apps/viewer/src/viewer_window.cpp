@@ -66,6 +66,8 @@ namespace viewer {
     constexpr Logger kLog("viewer");
     constexpr std::size_t kMaxResultRows = 200;
     constexpr float kThumbWidth = 104.0F;
+    constexpr float kAllWords = 640.0F;  // logical px: narrower, the title has no room beside the five words
+    constexpr float kFieldLeast = 120.0F; // logical px: a narrower search field shows only its symbol
     constexpr std::uint32_t kMaxRenderWidth = 8192;
     // Device px: a whole page renders at most this wide; past it, kTile x kTile tiles show the part in view.
     constexpr std::uint32_t kBaseWidth = 2048;
@@ -345,7 +347,9 @@ namespace viewer {
     m_signatures.reset();
     m_saveCopy.reset();
     m_pagesView.reset();
-    if (m_tool == Tool::Arrange) {
+    m_hideView.reset();
+    m_hideDrag.reset();
+    if (m_tool == Tool::Arrange || m_tool == Tool::Hide) {
       m_tool = Tool::Select;
     }
     m_drawing = false;
@@ -1618,6 +1622,9 @@ namespace viewer {
       }
     }
     markReadPage(*layer, i);
+    if (hiding()) {
+      drawHide(*layer, i);
+    }
     addFieldMarks(*layer, i);
     for (const PendingInk& ink : m_pendingInk) {
       if (ink.page == i && ink.words) {
@@ -1800,6 +1807,10 @@ namespace viewer {
 
   void ViewerWindow::search(const std::string& query) {
     const bool wasOpen = !m_searchText.empty();
+    if (hiding()) {
+      m_hideView->type(query); // it looks for them to hide
+      return;
+    }
     if (arranging() && !query.empty()) {
       setWord(Word::Read); // where the results show
     }
@@ -1957,8 +1968,13 @@ namespace viewer {
             fillMarks(m_selection->page);
             m_window.invalidate();
           }
+          if (m_hideDrag && m_hideDrag->kind == HideDrag::Kind::Unknown) {
+            hideSettle();
+          }
           if (m_selectDirty) {
             requestSelect();
+          } else if (m_hideDrag) {
+            hideSettle();
           } else if (m_highlightOnSelect && !m_selecting && m_selection) {
             m_highlightOnSelect = false;
             highlightSelection();
@@ -2636,6 +2652,10 @@ namespace viewer {
     if (m_pagesView) {
       m_pagesView->forgetSidebar();
     }
+    m_hideSide = nullptr;
+    if (m_hideView) {
+      m_hideView->forgetSidebar();
+    }
     forgetLists();
   }
 
@@ -2922,6 +2942,12 @@ namespace viewer {
     }, AppWindow::ContextMenuOrigin::Button);
   }
 
+  void ViewerWindow::fitWords(float width) {
+    if (m_mode == Mode::Pdf && m_wordsFolded != (width < kAllWords * m_window.uiScale())) {
+      rebuild(kCaption);
+    }
+  }
+
   std::unique_ptr<Node> ViewerWindow::buildCaption() {
     forgetCaption();
     const float s = m_window.uiScale();
@@ -2949,8 +2975,9 @@ namespace viewer {
       return bar;
     }
     bar->addChild(ui::row({.flexGrow = 1.0F}));
-    // A split pane has room for one button: it says the word in hand and opens the others as a menu.
-    if (m_window.contentCards()) {
+    // A split pane and a narrow window have room for one button: it says the word in hand and opens the others as a menu.
+    m_wordsFolded = m_window.contentSize().first < kAllWords * s;
+    if (m_window.contentCards() || m_wordsFolded) {
       bar->addChild(ui::button({.out = &m_wordButton, .text = wordName(wordOf(m_tool)), .glyph = std::string("chevron-down"),
                                 .glyphSize = Tokens::sizeSymbolInline * s, .variant = ButtonVariant::Ghost,
                                 .radius = Style::scaledRadius(Tokens::radiusR8, s), .height = Tokens::sizeControlM * s,
@@ -3238,7 +3265,9 @@ namespace viewer {
         const Field* field = m_tool == Tool::Select || wordOf(m_tool) == Word::Sign ? fieldAt(m_fields, i, d.localX / zoom, d.localY / zoom)
                                                                                     : nullptr;
         const bool onButton = field != nullptr && field->kind != Field::Kind::Text;
-        sheetArea->setCursorShape(onLink || onNote || onButton ? ::CursorShape::Pointer : ::CursorShape::Text);
+        const annot::Point at = toFile(i, annot::Point{d.localX / zoom, d.localY / zoom});
+        const bool onPlace = hiding() && !m_hideDrag && m_hideView->over(i, at.x, at.y);
+        sheetArea->setCursorShape(onPlace || onLink || onNote || onButton ? ::CursorShape::Pointer : ::CursorShape::Text);
         hoverPage(i, d.localX / zoom, d.localY / zoom);
         onPageMotion(d.localX / zoom, d.localY / zoom);
       });
@@ -3286,7 +3315,7 @@ namespace viewer {
     return scroll;
   }
 
-  std::unique_ptr<Node> ViewerWindow::buildSearch() {
+  std::unique_ptr<Node> ViewerWindow::buildSearch(float width) {
     forgetSidebar();
     if (m_mode != Mode::Pdf) {
       return nullptr;
@@ -3299,19 +3328,26 @@ namespace viewer {
                                    .glyphSize = Tokens::sizeSymbolInline * s, .variant = ButtonVariant::Ghost,
                                    .tooltip = i18n::tr(forward ? "viewer.search.next" : "viewer.search.previous"),
                                    .radius = Tokens::sizeControlS * s / 2.0F, .width = Tokens::sizeControlS * s,
-                                   .height = Tokens::sizeControlS * s, .visible = !m_searchText.empty(),
+                                   .height = Tokens::sizeControlS * s, .visible = !hiding() && !m_searchText.empty(),
                                    .onClick = [this, forward] { moveHit(forward); }}));
     }
     auto capsule = ui::searchCapsule({
         .out = &m_searchInput,
-        .placeholder = i18n::tr("viewer.search.placeholder"),
+        .placeholder = width < kFieldLeast * s ? std::string{} : i18n::tr(hiding() ? "viewer.hide.type" : "viewer.search.placeholder"),
         .height = Tokens::sizeControlL,
         .scale = m_window.uiScale(),
-        .value = m_searchText,
+        .value = hiding() ? std::string{} : m_searchText,
         .onChange = [this](const std::string& text) { search(text); },
-        .onSubmit = [this](const std::string&) { moveHit((m_loop.wayland().keyboardModifiers() & KeyMod::Shift) == 0); },
+        .onSubmit = [this](const std::string& text) {
+          if (hiding()) {
+            m_hideView->take(text);
+            m_searchInput->setValue("");
+            return;
+          }
+          moveHit((m_loop.wayland().keyboardModifiers() & KeyMod::Shift) == 0);
+        },
         .onKeyEvent = [this](std::uint32_t sym, std::uint32_t) {
-          if (sym != XKB_KEY_Escape || m_searchText.empty()) {
+          if (sym != XKB_KEY_Escape || (hiding() ? m_searchInput->value().empty() : m_searchText.empty())) {
             return false;
           }
           m_searchInput->setValue("");
@@ -3344,6 +3380,12 @@ namespace viewer {
     }
     if (arranging()) {
       return m_pagesView->buildSidebar(width);
+    }
+    if (hiding()) {
+      m_sidebarWidth = width;
+      auto side = ui::column({.out = &m_hideSide, .align = FlexAlign::Stretch, .flexGrow = 1.0F});
+      side->addChild(m_hideView->buildSidebar(width));
+      return side;
     }
     auto column = ui::column({.out = &m_sidebarColumn, .align = FlexAlign::Stretch,
                               .gap = Tokens::spaceP8 * m_window.uiScale(), .flexGrow = 1.0F});
@@ -3690,6 +3732,19 @@ namespace viewer {
       }
       m_pagesView->start(m_model.pageCount(), shown);
     }
+    if (word == Word::Hide && before != word) {
+      if (!m_searchText.empty()) { // the results are of reading
+        m_tool = Tool::Select;
+        search({});
+        m_tool = tool;
+      }
+      if (!m_hideView) {
+        enterHide();
+      }
+    } else if (before == Word::Hide && word != before && m_hideView) {
+      m_hideDrag.reset();
+      m_hideView->stop();
+    }
     if (word == Word::Mark) {
       m_markTool = tool;
     } else if (word == Word::Sign) {
@@ -3719,6 +3774,12 @@ namespace viewer {
         m_restorePage = shown;
       }
       rebuild(kPages | kSidebar);
+    } else if (word != before && (word == Word::Hide || before == Word::Hide)) {
+      refreshMarks();
+      rebuild(kSidebar);
+    }
+    if (word == Word::Hide && before != word) {
+      m_hideView->start();
     }
     refreshBars();
     if (tool == Tool::Sign) {
@@ -3734,7 +3795,7 @@ namespace viewer {
 
   void ViewerWindow::setWord(Word word) {
     if (m_mode == Mode::Pdf && word != wordOf(m_tool)) {
-      setTool(word == Word::Read ? Tool::Select : word == Word::Mark ? m_markTool : word == Word::Sign ? m_signTool : Tool::Arrange);
+      setTool(word == Word::Read ? Tool::Select : word == Word::Mark ? m_markTool : word == Word::Sign ? m_signTool : word == Word::Hide ? Tool::Hide : Tool::Arrange);
     }
   }
 
@@ -3752,6 +3813,11 @@ namespace viewer {
     switch (m_tool) {
     case Tool::Arrange:
       break; // the pages do not show
+    case Tool::Hide:
+      if (m_hideView) {
+        hidePress(page, x, y, pressed);
+      }
+      break;
     case Tool::Select:
     case Tool::Highlight:
       if (pressed) {
@@ -3868,6 +3934,8 @@ namespace viewer {
         }
         m_window.invalidate();
       }
+    } else if (m_tool == Tool::Hide) {
+      hideMotion(x, y);
     } else if (m_selecting) {
       updateSelect(x, y);
     }

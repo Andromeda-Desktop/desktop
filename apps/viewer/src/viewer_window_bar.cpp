@@ -75,6 +75,7 @@ namespace viewer {
     case ViewerWindow::Word::Read: return i18n::tr("viewer.words.read");
     case ViewerWindow::Word::Mark: return i18n::tr("viewer.words.mark");
     case ViewerWindow::Word::Sign: return i18n::tr("viewer.words.sign");
+    case ViewerWindow::Word::Hide: return i18n::tr("viewer.words.hide");
     case ViewerWindow::Word::Pages: return i18n::tr("viewer.words.pages");
     }
     return {};
@@ -100,8 +101,18 @@ namespace viewer {
     return m_mode == Mode::Pdf ? (kBarHeight + barInset()) * m_window.uiScale() : 0.0F;
   }
 
+  float ViewerWindow::barBottom() const { return barInset() * m_window.uiScale(); }
+
+  void ViewerWindow::coverBars(bool covered) {
+    if (std::exchange(m_barsCovered, covered) != covered && m_bars != nullptr) {
+      m_bars->setVisible(!covered);
+      m_window.invalidate();
+    }
+  }
+
   void ViewerWindow::addBars(Renderer& renderer) {
     m_bars = m_root->addChild(ui::node({.zIndex = 20, .participatesInLayout = false}));
+    m_bars->setVisible(!m_barsCovered);
     fillBars(renderer);
   }
 
@@ -167,6 +178,15 @@ namespace viewer {
     const float s = m_window.uiScale();
     const bool sign = wordOf(m_tool) == Word::Sign;
     auto bar = capsule(s);
+    if (hiding()) {
+      m_undoButton = nullptr;
+      m_toolSwitch = nullptr;
+      m_filledLabel = nullptr;
+      m_saveButton = nullptr;
+      m_highlighterRings = {};
+      m_hideView->addTools(*bar, wide);
+      return bar;
+    }
     bar->addChild(ui::button({.out = &m_undoButton, .glyph = std::string("arrow-back-up"), .glyphSize = Tokens::sizeSymbol * s,
                               .enabled = m_depth > 0, .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.commands.undo"),
                               .radius = Tokens::sizeControlM * s / 2.0F, .width = Tokens::sizeControlM * s,

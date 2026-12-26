@@ -18,7 +18,7 @@ endif
 
 _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 
-_model = static_library('viewer_model', 'src/document_model.cpp', 'src/form_fields.cpp', 'src/marks.cpp', 'src/page_order.cpp', 'src/reading_list.cpp', 'src/tab_set.cpp', cpp_args: _warnings)
+_model = static_library('viewer_model', 'src/document_model.cpp', 'src/form_fields.cpp', 'src/hide_list.cpp', 'src/marks.cpp', 'src/page_order.cpp', 'src/reading_list.cpp', 'src/tab_set.cpp', cpp_args: _warnings)
 
 test('document_model', executable('document_model_test', 'tests/document_model_test.cpp', link_with: _model,
   include_directories: include_directories('src'), cpp_args: _warnings))
@@ -32,6 +32,9 @@ test('marks', executable('marks_test', 'tests/marks_test.cpp', link_with: _model
   include_directories: include_directories('src'), cpp_args: _warnings))
 
 test('page_order', executable('page_order_test', 'tests/page_order_test.cpp', link_with: _model,
+  include_directories: include_directories('src'), cpp_args: _warnings))
+
+test('hide_list', executable('hide_list_test', 'tests/hide_list_test.cpp', link_with: _model,
   include_directories: include_directories('src'), cpp_args: _warnings))
 
 test('form_fields', executable('form_fields_test', 'tests/form_fields_test.cpp', link_with: _model,
@@ -54,6 +57,7 @@ _app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
 _viewer_app = shared_library('andromeda-viewer',
   'src/annotations.cpp',
   'src/app_main.cpp',
+  'src/hide_view.cpp',
   'src/keep_reading.cpp',
   'src/new_file.cpp',
   'src/page_extras.cpp',
@@ -68,6 +72,7 @@ _viewer_app = shared_library('andromeda-viewer',
   'src/viewer_window.cpp',
   'src/viewer_window_bar.cpp',
   'src/viewer_window_edit.cpp',
+  'src/viewer_window_hide.cpp',
   'src/viewer_window_pages.cpp',
   'src/viewer_window_sign.cpp',
   'src/viewer_window_text.cpp',

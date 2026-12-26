@@ -417,7 +417,8 @@ pub fn rewrite(doc: &mut Doc, id: u32, text: &str, other: Option<&Type>) -> Resu
     result
 }
 
-fn say(doc: &mut Doc, id: u32, text: &str, other: Option<&Type>) -> Result<(u32, u32), String> {
+/// `rewrite`, as a part of the edit under way.
+pub(crate) fn say(doc: &mut Doc, id: u32, text: &str, other: Option<&Type>) -> Result<(u32, u32), String> {
     let (index, page, at) = find(doc, id).ok_or("no such mark")?;
     let object = doc.get(at);
     let dict = object.dict().ok_or("no such mark")?;

@@ -5,6 +5,7 @@
 #include "core/timer_manager.h"
 #include "document_model.h"
 #include "form_fields.h"
+#include "hide_view.h"
 #include "marks.h"
 #include "tab_set.h"
 #include "file_kind.h"
@@ -61,9 +62,9 @@ namespace viewer {
   class ViewerWindow {
   public:
     // What a press on a page does.
-    enum class Tool : std::uint8_t { Select, Highlight, Note, Draw, Type, Tick, Sign, Arrange };
+    enum class Tool : std::uint8_t { Select, Highlight, Note, Draw, Type, Tick, Sign, Hide, Arrange };
     // The words in the caption: each brings its own tools to the bar at the bottom.
-    enum class Word : std::uint8_t { Read, Mark, Sign, Pages };
+    enum class Word : std::uint8_t { Read, Mark, Sign, Hide, Pages };
 
     // Helper jobs in flight across every document of one window; `released` runs when one ends.
     struct RenderBudget {
@@ -121,16 +122,18 @@ namespace viewer {
     void print(desk::PrintDialog& dialog);
     void setTool(Tool tool);
     [[nodiscard]] static constexpr Word wordOf(Tool tool) {
-      return tool == Tool::Select ? Word::Read : tool <= Tool::Draw ? Word::Mark : tool <= Tool::Sign ? Word::Sign : Word::Pages;
+      return tool == Tool::Select ? Word::Read : tool <= Tool::Draw ? Word::Mark : tool <= Tool::Sign ? Word::Sign : tool == Tool::Hide ? Word::Hide : Word::Pages;
     }
     // Takes up the tool that was last in hand under this word.
     void setWord(Word word);
     void read() { setWord(Word::Read); }
     void mark() { setWord(Word::Mark); }
     void sign() { setWord(Word::Sign); }
+    void hide() { setWord(Word::Hide); }
     void arrange() { setWord(Word::Pages); }
     void addPages(); // from other files, which the system's dialog asks for
     void splitPages(); // into several files
+    void hideForGood();
     void clearForm();
     // Save a copy (smaller, locked, without its details, as pictures) and where to send it, under the share button.
     void showSaveCopy(desk::FileChooser* chooser, LinkShare* link);
@@ -145,9 +148,11 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> buildCaption();
     void fitCaption(Renderer& renderer, Node& caption, float available);
     // The sidebar's search capsule; null when the document cannot be searched.
-    [[nodiscard]] std::unique_ptr<Node> buildSearch();
+    [[nodiscard]] std::unique_ptr<Node> buildSearch(float width);
     [[nodiscard]] bool isPdf() const noexcept { return m_mode == Mode::Pdf; }
     [[nodiscard]] bool failed() const noexcept { return m_mode == Mode::Error; }
+    void fitWords(float width); // the pages have this width now
+    [[nodiscard]] bool loading() const noexcept { return m_mode == Mode::Loading; }
     // The sidebar's switch (Pages, Outline, Results) and its list; null when there is no page list.
     [[nodiscard]] std::unique_ptr<Node> buildSidebarList(Renderer& renderer, float width);
     [[nodiscard]] bool onKey(const KeyboardEvent& event);
@@ -173,6 +178,8 @@ namespace viewer {
       m_otherPdfs = std::move(others);
       m_chooser = std::move(chooser);
     }
+    // Opens a file in a tab beside this one.
+    void setOpenBeside(std::function<void(const std::filesystem::path&)> open) { m_openBeside = std::move(open); }
     // This document for another one that takes pages of it.
     [[nodiscard]] OpenPdf asOpenPdf();
     // Files dragged over the pages while they are arranged, or dropped there; false: not there.
@@ -187,6 +194,8 @@ namespace viewer {
     }
     // px at the lower edge that the floating bars take.
     [[nodiscard]] float barSpace() const;
+    [[nodiscard]] float barBottom() const; // from the bars to the lower edge
+    void coverBars(bool covered);          // a message stands in their place
     // The caption shows a find button while the sidebar is hidden.
     void syncFindButton();
     // The pages lay out for the built width; an image only fits the node it shows in.
@@ -406,6 +415,31 @@ namespace viewer {
     [[nodiscard]] PageSize fileSize(std::size_t page) const; // before the turn it is read with
     [[nodiscard]] std::vector<PageSplit::Chapter> chapters() const;
     std::unique_ptr<PagesView> m_pagesView;
+    // Hide (viewer_window_hide.cpp).
+    [[nodiscard]] bool hiding() const { return m_mode == Mode::Pdf && m_tool == Tool::Hide && m_hideView; }
+    void enterHide();
+    void hidePress(std::size_t page, float x, float y, bool pressed);
+    void hideMotion(float x, float y);
+    void hideSettle();
+    void drawHide(Node& layer, std::size_t page);
+    void refreshHideList();
+    // A press on a page while it hides, in points of the page as it shows: over words it takes them, else a part of the page.
+    struct HideDrag {
+      enum class Kind : std::uint8_t { Unknown, Words, Part };
+      std::size_t page = 0;
+      float x0 = 0.0F;
+      float y0 = 0.0F;
+      float x1 = 0.0F;
+      float y1 = 0.0F;
+      Kind kind = Kind::Unknown;
+      bool over = false; // the button is up
+      [[nodiscard]] bool still() const;
+    };
+    std::unique_ptr<HideView> m_hideView;
+    std::optional<HideDrag> m_hideDrag;
+    Flex* m_hideSide = nullptr; // holds its list in the sidebar
+    bool m_hideDue = false;
+    std::function<void(const std::filesystem::path&)> m_openBeside;
     std::function<std::vector<OpenPdf>()> m_otherPdfs;
     std::function<desk::FileChooser*()> m_chooser;
     std::uint64_t m_shape = 0; // goes up when pages move: renders asked for before are of other pages
@@ -620,9 +654,11 @@ namespace viewer {
     Button* m_zoomIn = nullptr;
     Button* m_findButton = nullptr;
     Segmented* m_wordSwitch = nullptr; // the words of a caption with room for them; null in a split pane
+    bool m_wordsFolded = false; // into one button
     Button* m_wordButton = nullptr;    // the word in hand in a split pane's caption
     Node* m_root = nullptr;            // what build() made
     Node* m_bars = nullptr;            // over the pages
+    bool m_barsCovered = false;
     bool m_barsDue = false;            // a refresh waits for the end of the event
     Segmented* m_toolSwitch = nullptr; // the tools of the word in hand
     Button* m_filledLabel = nullptr;
@@ -848,7 +884,8 @@ namespace viewer {
   };
 
   // The words in the caption that work today, in ViewerWindow::Word's order.
-  inline constexpr std::array kWords{ViewerWindow::Word::Read, ViewerWindow::Word::Mark, ViewerWindow::Word::Sign, ViewerWindow::Word::Pages};
+  inline constexpr std::array kWords{ViewerWindow::Word::Read, ViewerWindow::Word::Mark, ViewerWindow::Word::Sign, ViewerWindow::Word::Hide,
+                                     ViewerWindow::Word::Pages};
   [[nodiscard]] std::string wordName(ViewerWindow::Word word);
 
   // The colour of a page, and of what is written on it.

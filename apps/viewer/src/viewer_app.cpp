@@ -101,7 +101,9 @@ namespace viewer {
     add("tool.read", i18n::tr("viewer.words.read"), "Tools", XKB_KEY_1, KeyMod::Alt, &ViewerWindow::read);
     add("tool.mark", i18n::tr("viewer.words.mark"), "Tools", XKB_KEY_2, KeyMod::Alt, &ViewerWindow::mark);
     add("tool.sign", i18n::tr("viewer.words.sign"), "Tools", XKB_KEY_3, KeyMod::Alt, &ViewerWindow::sign);
-    add("tool.pages", i18n::tr("viewer.words.pages"), "Tools", XKB_KEY_4, KeyMod::Alt, &ViewerWindow::arrange);
+    add("tool.hide", i18n::tr("viewer.words.hide"), "Tools", XKB_KEY_4, KeyMod::Alt, &ViewerWindow::hide);
+    add("tool.pages", i18n::tr("viewer.words.pages"), "Tools", XKB_KEY_5, KeyMod::Alt, &ViewerWindow::arrange);
+    add("hide.go", i18n::tr("viewer.hide.go"), "Tools", 0, 0, &ViewerWindow::hideForGood);
     add("pages.add", i18n::tr("viewer.commands.add-pages"), "Tools", 0, 0, &ViewerWindow::addPages);
     add("pages.split", i18n::tr("viewer.commands.split-pages"), "Tools", 0, 0, &ViewerWindow::splitPages);
     add("form.clear", i18n::tr("viewer.commands.clear-form"), "Tools", 0, 0, &ViewerWindow::clearForm);

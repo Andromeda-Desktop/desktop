@@ -34,7 +34,11 @@ pub fn glyph_text(name: &str) -> Option<String> {
     if let Some(digits) = stem.strip_prefix("uni").filter(|d| d.len() >= 4 && d.is_ascii()) {
         return code(&digits[..4]);
     }
-    stem.strip_prefix('u').filter(|d| (4..=6).contains(&d.len())).and_then(code)
+    if let Some(letter) = stem.strip_prefix('u').filter(|d| (4..=6).contains(&d.len())).and_then(code) {
+        return Some(letter);
+    }
+    // Letters drawn as one: "T_h".
+    if stem.contains('_') { stem.split('_').map(|part| if part.is_empty() { None } else { glyph_text(part) }).collect() } else { None }
 }
 
 /// The style of a font as its name tells it.

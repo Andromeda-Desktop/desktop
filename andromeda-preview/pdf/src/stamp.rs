@@ -309,10 +309,7 @@ fn put_on(doc: &mut Doc, page: &Page, name: &str, asked: Dict, look: Look, at: [
     let mark = doc.add_stream(Dict::new().with(name, asked), format!("\n/Artifact <</Type /Pagination>> BDC q /{name} Do Q EMC\n").into_bytes());
     let mut parts = parts(doc, page.id);
     if !parts.iter().any(|o| flagged(doc, o, APART).is_some()) {
-        let before = doc.add_stream(Dict::new().with(APART, Obj::Int(0)), b"q\n".to_vec());
-        let after = doc.add_stream(Dict::new().with(APART, Obj::Int(1)), b"\nQ\n".to_vec());
-        parts.insert(0, Obj::Ref(before));
-        parts.push(Obj::Ref(after));
+        parts = set_apart(doc, parts);
     }
     parts.push(Obj::Ref(mark));
     let mut dict = crate::pages::on_its_own(doc, page.id);
@@ -333,6 +330,29 @@ fn parts(doc: &Doc, page: Id) -> Vec<Obj> {
         Obj::Null => Vec::new(),
         _ => vec![own],
     }
+}
+
+fn set_apart(doc: &mut Doc, mut parts: Vec<Obj>) -> Vec<Obj> {
+    let before = doc.add_stream(Dict::new().with(APART, Obj::Int(0)), b"q\n".to_vec());
+    let after = doc.add_stream(Dict::new().with(APART, Obj::Int(1)), b"\nQ\n".to_vec());
+    parts.insert(0, Obj::Ref(before));
+    parts.push(Obj::Ref(after));
+    parts
+}
+
+/// The parts of a page whose own are now `own`, with `ours` over it as before.
+pub(crate) fn apart(doc: &mut Doc, own: Id, ours: &[Obj]) -> Vec<Obj> {
+    let mut parts = set_apart(doc, vec![Obj::Ref(own)]);
+    parts.extend_from_slice(ours);
+    parts
+}
+
+/// What the page itself draws, and what of ours is drawn over it.
+pub(crate) fn own_parts(doc: &Doc, page: Id) -> (Vec<Obj>, Vec<Obj>) {
+    parts(doc, page)
+        .into_iter()
+        .filter(|p| flagged(doc, p, APART).is_none())
+        .partition(|p| ![NUMBERS, WATERMARK].iter().any(|n| flagged(doc, p, n).is_some()))
 }
 
 fn flagged(doc: &Doc, part: &Obj, name: &str) -> Option<Obj> {

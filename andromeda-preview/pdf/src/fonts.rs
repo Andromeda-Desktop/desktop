@@ -69,7 +69,8 @@ impl Coding {
         out
     }
 
-    fn split(&self, bytes: &[u8]) -> Vec<u32> {
+    /// The codes and how many bytes each takes.
+    fn split(&self, bytes: &[u8]) -> Vec<(u32, usize)> {
         let mut out = Vec::new();
         let mut at = 0;
         while at < bytes.len() {
@@ -82,7 +83,7 @@ impl Coding {
                 }
             }
             step = step.clamp(1, bytes.len() - at);
-            out.push(code(&bytes[at..at + step]).unwrap_or(0));
+            out.push((code(&bytes[at..at + step]).unwrap_or(0), step));
             at += step;
         }
         out
@@ -105,6 +106,9 @@ pub struct Font {
     pub face: Face,
     /// For a font of many letters; the others have a byte to a code.
     coding: Option<Coding>,
+    /// How high its letters are to the size they are set at: a font that is drawn has a scale of its own. Below zero
+    /// when they are drawn head down, for a page that is turned over.
+    pub em: f64,
     /// Its lines run down the page.
     pub down: bool,
     says: HashMap<u32, String>,
@@ -125,13 +129,13 @@ impl Font {
         let says = letters(&WIN);
         let codes = by_letter(&says);
         let widths = (0u32..).zip(0..256usize).map(|(c, i)| (c, table.map_or(600.0, |w| f64::from(w[i])))).collect();
-        Self { face: face.clone(), says, codes, widths, ..Self::default() }
+        Self { face: face.clone(), em: 1.0, says, codes, widths, ..Self::default() }
     }
 
     /// One the file does not have: fonts of this computer write all of it.
     #[must_use]
     pub fn missing(face: Face) -> Self {
-        Self { face, ..Self::default() }
+        Self { face, em: 1.0, ..Self::default() }
     }
 
     #[must_use]
@@ -207,6 +211,15 @@ impl Font {
             widths.extend((first..).zip(listed.iter().map(|w| w * scale)));
         }
         let inside = ["FontFile", "FontFile2", "FontFile3"].iter().any(|k| descriptor.has(k));
+        let em = if drawn {
+            // Letters are half as wide as they are high, more or less.
+            #[allow(clippy::cast_precision_loss)]
+            let wide = widths.values().filter(|w| **w > 0.0).sum::<f64>() / widths.values().filter(|w| **w > 0.0).count().max(1) as f64 / 500.0;
+            let wide = if (0.5..2.0).contains(&wide) || wide <= 0.0 { 1.0 } else { wide };
+            if doc.numbers_at(dict, "FontMatrix").get(3).is_some_and(|v| *v < 0.0) { -wide } else { wide }
+        } else {
+            1.0
+        };
         let (mut codes, mut signs) = (HashMap::new(), HashMap::new());
         if !drawn && !symbols && (program.is_some() || !inside) {
             let there = says.iter().filter(|(c, t)| {
@@ -219,7 +232,7 @@ impl Font {
                 signs = by_letter(&still);
             }
         }
-        Self { face, coding: None, down: false, says, codes, signs, widths, other: doc.at(&descriptor, "MissingWidth").number().unwrap_or(0.0) }
+        Self { face, coding: None, em, down: false, says, codes, signs, widths, other: doc.at(&descriptor, "MissingWidth").number().unwrap_or(0.0) }
     }
 
     fn composite(doc: &Doc, dict: &Dict, base: &str) -> Self {
@@ -279,19 +292,30 @@ impl Font {
                 there.map(|(c, t)| (*c, t.clone())).partition(|(c, _)| widths.get(c).copied().unwrap_or(other) > 0.0);
             (codes, signs) = (by_letter(&wide), by_letter(&still));
         }
-        Self { face, coding: Some(coding), down: encoding.ends_with("-V") || encoding == "V", says, codes, signs, widths, other: doc.at(&kid, "DW").number().unwrap_or(1000.0) }
+        Self { face, coding: Some(coding), em: 1.0, down: encoding.ends_with("-V") || encoding == "V", says, codes, signs, widths, other: doc.at(&kid, "DW").number().unwrap_or(1000.0) }
     }
 
     /// The codes of a string.
     #[must_use]
     pub fn split(&self, bytes: &[u8]) -> Vec<u32> {
-        self.coding.as_ref().map_or_else(|| bytes.iter().map(|b| u32::from(*b)).collect(), |c| c.split(bytes))
+        self.parts(bytes).into_iter().map(|(code, _)| code).collect()
+    }
+
+    /// The codes of a string, each with the number of bytes it takes.
+    #[must_use]
+    pub fn parts(&self, bytes: &[u8]) -> Vec<(u32, usize)> {
+        self.coding.as_ref().map_or_else(|| bytes.iter().map(|b| (u32::from(*b), 1)).collect(), |c| c.split(bytes))
     }
 
     /// Whether word spacing goes to this code.
     #[must_use]
     pub const fn spaces(&self, code: u32) -> bool {
         code == 32 && self.coding.is_none()
+    }
+
+    /// The number a font of many letters has for a code.
+    pub(crate) fn number_of(&self, code: u32) -> Option<u32> {
+        self.coding.as_ref().map(|c| c.number(code))
     }
 
     #[must_use]
@@ -451,6 +475,57 @@ struct Program {
     face: freetype::Face,
 }
 
+/// Which glyph each code of a simple font draws: by its name in the file's list, and by its number in the font.
+#[derive(Default)]
+pub(crate) struct Glyphs {
+    pub names: HashMap<u32, String>,
+    pub numbers: HashMap<u32, u32>,
+}
+
+/// The letter most programs mean by a byte.
+pub(crate) fn usual(code: u32) -> Vec<String> {
+    [&WIN, &MAC, &STANDARD].iter().filter_map(|t| letters(t).remove(&code)).collect()
+}
+
+/// The letter of a code in Adobe's standard order.
+pub(crate) fn standard(code: u32) -> Option<String> {
+    letters(&STANDARD).remove(&code)
+}
+
+pub(crate) fn glyphs(doc: &Doc, dict: &Dict, font: &Font) -> Glyphs {
+    let mut out = Glyphs::default();
+    let mut at = 0;
+    for item in doc.at(&doc.dict_at(dict, "Encoding"), "Differences").array().unwrap_or_default() {
+        match item {
+            Obj::Int(n) => at = u32::try_from(*n).unwrap_or(256),
+            Obj::Name(n) => {
+                out.names.insert(at, String::from_utf8_lossy(n).into_owned());
+                at += 1;
+            }
+            _ => {}
+        }
+    }
+    if let Some(program) = Program::open(doc, &doc.dict_at(dict, "FontDescriptor")) {
+        let truetype = dict.is("Subtype", "TrueType");
+        // The letter a code draws need not be the one the file says it stands for.
+        let encoding = doc.at(dict, "Encoding");
+        let base = encoding.dict().map_or_else(|| encoding.clone(), |d| doc.at(d, "BaseEncoding"));
+        let table = match base.name() {
+            Some(b"WinAnsiEncoding") => Some(letters(&WIN)),
+            Some(b"MacRomanEncoding") => Some(letters(&MAC)),
+            _ => None,
+        };
+        let one = |c: u32| {
+            let name = out.names.get(&c).map(String::as_str);
+            let known = name.and_then(glyph_text).or_else(|| table.as_ref()?.get(&c).cloned());
+            let text = known.as_deref().or_else(|| font.says(c)).unwrap_or_default();
+            program.number(truetype, c, name, text).filter(|g| *g != 0).or_else(|| program.anywhere(c)).filter(|g| *g != 0)
+        };
+        out.numbers = (0..256).filter_map(|c| Some((c, one(c)?))).collect();
+    }
+    out
+}
+
 impl Program {
     fn open(doc: &Doc, descriptor: &Dict) -> Option<Self> {
         let id: Id = ["FontFile", "FontFile2", "FontFile3"].iter().find_map(|k| descriptor.get(k).and_then(Obj::id))?;
@@ -478,10 +553,18 @@ impl Program {
         self.face.get_char_index(code as usize)
     }
 
-    fn has(&self, truetype: bool, code: u32, name: Option<&str>, text: &str) -> bool {
+    /// The glyph any of its lists has for the code itself.
+    fn anywhere(&self, code: u32) -> Option<u32> {
+        (0..self.face.num_charmaps() as isize).find_map(|i| {
+            self.face.set_charmap(&self.face.get_charmap(i)).ok()?;
+            self.glyph(code).or_else(|| self.glyph(0xf000 + code))
+        })
+    }
+
+    fn number(&self, truetype: bool, code: u32, name: Option<&str>, text: &str) -> Option<u32> {
         let letter = text.chars().next().map_or(0, u32::from);
         let by_name = || name.and_then(|n| self.face.get_name_index(n)).filter(|g| *g != 0);
-        let glyph = if truetype {
+        if truetype {
             let unicode = || self.map(3, 1).then(|| self.glyph(letter)).flatten();
             let symbol = || self.map(3, 0).then(|| self.glyph(0xf000 + code).or_else(|| self.glyph(code))).flatten();
             let mac = || self.map(1, 0).then(|| self.glyph(code)).flatten();
@@ -490,8 +573,11 @@ impl Program {
             let letter = || self.map(3, 1).then(|| self.glyph(letter)).flatten();
             let own = || self.map(7, 2).then(|| self.glyph(code)).flatten();
             by_name().or_else(letter).or_else(own)
-        };
-        glyph.is_some_and(|g| self.drawn(g, text))
+        }
+    }
+
+    fn has(&self, truetype: bool, code: u32, name: Option<&str>, text: &str) -> bool {
+        self.number(truetype, code, name, text).is_some_and(|g| self.drawn(g, text))
     }
 
     /// The letter a glyph with a name of the maker's own stands for: "g36" is number 36.

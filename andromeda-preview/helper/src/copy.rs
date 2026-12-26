@@ -23,12 +23,12 @@ pub const CLEAN: u8 = 1;
 const CLOSE: f64 = 2.0;
 
 pub struct Copying {
-    bytes: Vec<u8>,
-    now: poppler::Document,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) now: poppler::Document,
     then: Option<poppler::Document>,
     /// The picture the two crops show, in points from the top left of its page.
     look: Option<(u32, [f64; 4])>,
-    made: Vec<u8>,
+    pub(crate) made: Vec<u8>,
 }
 
 fn halves(v: usize) -> (u32, u32) {
@@ -37,7 +37,7 @@ fn halves(v: usize) -> (u32, u32) {
     (v as u32, (v >> 32) as u32)
 }
 
-fn drawn(bytes: &[u8], password: Option<&str>) -> Result<poppler::Document, u32> {
+pub(crate) fn drawn(bytes: &[u8], password: Option<&str>) -> Result<poppler::Document, u32> {
     poppler::Document::from_bytes(&glib::Bytes::from(bytes), password).map_err(|_| ERR_DECODE)
 }
 

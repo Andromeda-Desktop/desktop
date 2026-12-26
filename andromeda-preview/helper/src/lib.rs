@@ -6,6 +6,7 @@ pub mod copy;
 pub mod decode;
 mod edit;
 pub mod font;
+mod hide;
 pub mod media;
 mod old;
 mod pages;
@@ -101,6 +102,7 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
                     std::hint::black_box(&payload);
                     made
                 }
+                (Some(c), proto::OP_COPY_HIDE) => c.hide(req_fd).map(|m| (m, None)),
                 (Some(c), proto::OP_COPY_CROP) => c.crop(req.a == 1, req.b, req.c, req.d).map(|(m, fd)| (m, Some(fd))),
                 (Some(c), proto::OP_COPY_SAVE) => c.save(req_fd).map(|m| (m, None)),
                 (Some(c), proto::OP_COPY_PICTURE) => c.picture(req.a, req.b, req.c == 1, req_fd).map(|m| (m, None)),
@@ -123,6 +125,7 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
                 pdf.render_tile(req.a, req.b, req.c, req.d, req.e >> 16, req.e & 0xFFFF).map(|(m, fd)| (m, Some(fd)))
             }
             (Source::Pdf(pdf), OP_FIND) => pdf.find(req.a, &payload),
+            (Source::Pdf(pdf), proto::OP_HIDE_FIND) => pdf.finds(req.a, &payload),
             (Source::Pdf(pdf), OP_LINKS) => pdf.links(req.a),
             (Source::Pdf(pdf), OP_OUTLINE) => pdf.outline(),
             (Source::Pdf(pdf), OP_SELECT) => pdf.select(req.a, req.b, &payload),

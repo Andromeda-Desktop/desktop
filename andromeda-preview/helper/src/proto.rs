@@ -113,6 +113,12 @@ pub const OP_COPY_CROP: u32 = 32;
 pub const OP_COPY_SAVE: u32 = 33;
 /// a = page index, b = width in pixels, c = 1 for JPEG, 0 for PNG; fd = a file open for writing. Reply `OP_SAVED`.
 pub const OP_COPY_PICTURE: u32 = 34;
+/// Makes a copy with these places gone for good, and reads it back. fd = u32 flags (`copy::CLEAN`), then per place u32
+/// page, u32 1 for words or 0 for a part of the page, 4 f32 in points (origin top left). Reply `OP_COPY_HIDDEN`.
+pub const OP_COPY_HIDE: u32 = 48;
+/// What a page says that people hide: a = page; payload = words to look for, one to a line, or none for phone numbers, mail
+/// addresses and the like (`andromeda_pdf::finds::Kind`). Reply `OP_HIDE_FOUND`.
+pub const OP_HIDE_FIND: u32 = 47;
 pub const PAPER_WHITE: u32 = 0;
 pub const PAPER_CREAM: u32 = 1;
 pub const PAPER_DARK: u32 = 2;
@@ -175,6 +181,14 @@ pub const OP_FIELDS_REPLY: u32 = 0x93;
 pub const OP_COPY_INFO: u32 = 0x94;
 /// a, b = the copy's bytes, low half first.
 pub const OP_COPY_MADE: u32 = 0x95;
+/// a = boxes, b = likely other spellings of the words that are still on its pages, c = what is still in the file though it was to go (then no copy was
+/// made), d = how many times the same words still show elsewhere on the pages, e = fonts that still have letters only the hidden words were written with.
+pub const OP_COPY_HIDDEN: u32 = 0x98;
+/// a = page, b = finds, c = 1 for a page that is a picture, whose words are not found; fd (b > 0) = per find u32 kind (from
+/// 256 on: the first of the words asked for, the second, ...; + 0x10000: another spelling of them, + 0x20000: one that may
+/// be another name), u32 count of its areas (one per line),
+/// u32 byte length of what it says; then all areas, 4 f32 each; then what they say, UTF-8.
+pub const OP_HIDE_FOUND: u32 = 0x99;
 /// fd = f32 baseline of the line there (NaN: none), then a type: f32 size, u32 0xRRGGBB, u32 the file's font or 0,
 /// u32 1 for bold and 2 for italic, u32 byte length of the family and the family.
 pub const OP_TYPE_REPLY: u32 = 0x96;

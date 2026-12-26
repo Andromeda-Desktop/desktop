@@ -1,6 +1,8 @@
 //! Which letters a drag over a page takes: from the letter nearest to where it began to the letter nearest to where it
 //! is, in reading order. Poppler's own selection jumps to other lines once the pointer is past the end of one.
 
+use andromeda_pdf::spell::{Like, likes};
+
 /// A box in points from the top left: x0, y0, x1, y1.
 pub type Area = [f64; 4];
 
@@ -94,28 +96,74 @@ impl Letters {
     /// new line is a space.
     #[must_use]
     pub fn find(&self, query: &str) -> Vec<Area> {
+        self.places(query, false).into_iter().flat_map(|letters| self.areas(letters)).collect()
+    }
+
+    #[must_use]
+    pub fn chars(&self) -> &[char] {
+        &self.text
+    }
+
+    #[must_use]
+    pub fn area(&self, letter: usize) -> Area {
+        self.boxes[letter]
+    }
+
+    /// Which letters say `query`, compared as [`Letters::find`] does; with `whole` not as a part of another word, but for
+    /// the endings that Nepali and Hindi write onto a name, and also as "asha.rai" in an address.
+    #[must_use]
+    pub fn places(&self, query: &str, whole: bool) -> Vec<std::ops::Range<usize>> {
         let mut said: Vec<(char, usize)> = Vec::with_capacity(self.text.len());
+        let part = |c: char| if whole && matches!(c, '.' | '_' | '-') { ' ' } else { c };
         for (i, &c) in self.text.iter().enumerate() {
-            for c in alike(c) {
+            for c in alike(part(c)) {
                 if c != ' ' || said.last().is_some_and(|(last, _)| *last != ' ') {
                     said.push((c, i));
                 }
             }
         }
-        let mut wanted: Vec<char> = query.trim().chars().flat_map(alike).collect();
+        let mut wanted: Vec<char> = query.trim().chars().map(part).flat_map(alike).collect();
         wanted.dedup_by(|a, b| *a == ' ' && *b == ' ');
         let mut out = Vec::new();
         let mut at = 0;
         while !wanted.is_empty() && at + wanted.len() <= said.len() {
             if said[at..].iter().zip(&wanted).all(|((c, _), want)| c == want) {
                 let (first, last) = (said[at].1, said[at + wanted.len() - 1].1);
-                out.extend(self.areas(first..last + 1));
+                let goes_on = |i: usize| self.text[i].is_alphanumeric() && self.text[i + 1].is_alphanumeric() && self.close(i);
+                let starts = first == 0 || !goes_on(first - 1);
+                let ends = !wanted[wanted.len() - 1].is_ascii_alphanumeric() || last + 1 == self.text.len() || !goes_on(last);
+                if whole && !(starts && ends) {
+                    at += 1;
+                    continue;
+                }
+                out.push(first..last + 1);
                 at += wanted.len();
             } else {
                 at += 1;
             }
         }
         out
+    }
+
+    /// Which letters are likely another spelling of `query`, and whether that is sure: the same name in the other script.
+    #[must_use]
+    pub fn likes(&self, query: &str) -> Vec<Like> {
+        likes(&self.text, query, &|i| i + 1 < self.text.len() && !self.close(i))
+    }
+
+    /// The next letter stands right beside this one: cells of a table follow each other without a space.
+    fn close(&self, i: usize) -> bool {
+        let (a, b) = (&self.boxes[i], &self.boxes[i + 1]);
+        let tall = (a[3] - a[1]).max(b[3] - b[1]);
+        !drawn(a) || !drawn(b) || (outside(b[0], a[0], a[2]).min(outside(a[0], b[0], b[2])) < 0.3 * tall && outside(b[1], a[1], a[3]).min(outside(a[1], b[1], b[3])) < 0.3 * tall)
+    }
+
+    /// The box of the letters themselves, for each line that has some of them.
+    #[must_use]
+    pub fn tight(&self, letters: std::ops::Range<usize>) -> Vec<Area> {
+        let part = |line: &Line| line.letters.start.max(letters.start)..line.letters.end.min(letters.end);
+        let ink = |i: &usize| drawn(&self.boxes[*i]) && !self.text[*i].is_whitespace();
+        self.lines.iter().filter_map(|l| part(l).filter(ink).map(|i| self.boxes[i]).reduce(join)).collect()
     }
 
     /// The line a point means: one of the block it is in, else one beside it, else the nearest.
@@ -378,6 +426,12 @@ mod tests {
         assert_eq!(p.find("The  year").len(), 2);
         assert_eq!(p.find("2083"), [[25.0, 12.0, 45.0, 22.0]]);
         assert!(p.find("month").is_empty());
+        let p = page(&[("Rain, Asha Rai's: asha.rai@x.np", 0.0, 0.0, 10.0), ("आशा राईले", 0.0, 12.0, 10.0)]);
+        assert_eq!(p.places("Rai", true), [11..14, 23..26]);
+        assert_eq!(p.places("asha rai", true), [6..14, 18..26]);
+        assert_eq!(p.places("आशा राई", true).len(), 1);
+        assert_eq!(p.places("Rai", false).len(), 3);
+        let p = page(&[("", 0.0, 0.0, 10.0)]);
         assert!(p.find(" ").is_empty());
     }
 

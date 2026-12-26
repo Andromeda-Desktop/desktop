@@ -175,7 +175,7 @@ pub struct Pdf {
     /// Of the page a selection was last asked for; none in it when poppler cannot say.
     letters: RefCell<Option<(u32, Option<Letters>)>>,
     /// Which of its fonts store Nepali as Latin letters.
-    old: RefCell<Old>,
+    pub(crate) old: RefCell<Old>,
 }
 
 impl Drop for Pdf {
@@ -288,7 +288,7 @@ pub(crate) fn push_rect(out: &mut Vec<u8>, x0: f64, y0: f64, x1: f64, y1: f64) {
 
 /// The page's letters in reading order, and whether they are read from an old Nepali font.
 #[allow(unsafe_code)]
-fn letters(page: &poppler::Page, old: &mut Old) -> Option<(Letters, bool)> {
+pub(crate) fn letters(page: &poppler::Page, old: &mut Old) -> Option<(Letters, bool)> {
     use glib::translate::ToGlibPtr;
     use poppler::ffi;
     let text = page.text()?;

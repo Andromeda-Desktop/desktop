@@ -911,6 +911,14 @@ namespace viewer {
   }
 
   void ViewerWindow::hoverPage(std::size_t page, float x, float y) {
+    if (hiding()) {
+      const annot::Point at = toFile(page, annot::Point{x, y});
+      if (m_hideDrag) {
+        m_hideView->leave();
+      } else {
+        m_hideView->hover(page, at.x, at.y);
+      }
+    }
     if (m_tool != Tool::Sign || !m_signature || m_stamp || page >= m_markLayers.size() || m_markLayers[page] == nullptr) {
       hideGhost();
       return;

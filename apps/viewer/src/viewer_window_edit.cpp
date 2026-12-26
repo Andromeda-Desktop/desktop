@@ -72,6 +72,12 @@ namespace viewer {
       if (done) {
         done(reply.msg.b); // before the pages are asked for: what it keeps drawn goes with their next picture
       }
+      if (m_hideView) {
+        m_hideView->changed();
+        if (hiding()) {
+          m_hideView->start();
+        }
+      }
       if (!was.empty()) {
         pagesMoved(was, pages);
       } else {

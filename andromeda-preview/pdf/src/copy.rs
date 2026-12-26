@@ -32,12 +32,12 @@ const SMALL: usize = 4 << 10;
 /// The most pixels a picture may have to be opened.
 const MOST: usize = 160_000_000;
 
-struct Pixels {
-    width: usize,
-    height: usize,
+pub(crate) struct Pixels {
+    pub width: usize,
+    pub height: usize,
     /// Channels: 1, 3 or 4, 8 bits each.
-    channels: usize,
-    data: Vec<u8>,
+    pub channels: usize,
+    pub data: Vec<u8>,
 }
 
 /// Makes the document's pictures smaller, as one edit. Returns how many changed.
@@ -87,7 +87,7 @@ pub fn largest(doc: &Doc) -> Option<placed::Place> {
 }
 
 /// The filters of a stream, by name.
-fn filters(doc: &Doc, dict: &Dict) -> Vec<Vec<u8>> {
+pub(crate) fn filters(doc: &Doc, dict: &Dict) -> Vec<Vec<u8>> {
     match doc.at(dict, "Filter") {
         Obj::Name(n) => vec![n],
         Obj::Array(items) => items.iter().filter_map(|v| doc.resolve(v).name().map(<[u8]>::to_vec)).collect(),
@@ -96,7 +96,7 @@ fn filters(doc: &Doc, dict: &Dict) -> Vec<Vec<u8>> {
 }
 
 /// How many channels a colour space has, when each is a plain amount of ink or light.
-fn channels(doc: &Doc, space: &Obj) -> Option<usize> {
+pub(crate) fn channels(doc: &Doc, space: &Obj) -> Option<usize> {
     let space = doc.resolve(space);
     let name = match &space {
         Obj::Name(n) => n.clone(),
@@ -193,7 +193,7 @@ impl Job {
     }
 }
 
-fn open_jpeg(data: &[u8], channels: usize) -> Option<Pixels> {
+pub(crate) fn open_jpeg(data: &[u8], channels: usize) -> Option<Pixels> {
     let mut decoder = jpeg_decoder::Decoder::new(data);
     let pixels = decoder.decode().ok()?;
     let info = decoder.info()?;
@@ -238,7 +238,7 @@ pub fn jpeg(width: usize, height: usize, rgb: Vec<u8>, quality: u8) -> Option<Ve
     save_jpeg(&Pixels { width, height, channels: 3, data: rgb }, quality)
 }
 
-fn save_jpeg(p: &Pixels, quality: u8) -> Option<Vec<u8>> {
+pub(crate) fn save_jpeg(p: &Pixels, quality: u8) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut encoder = jpeg_encoder::Encoder::new(&mut out, quality);
     encoder.set_progressive(true);
@@ -255,6 +255,14 @@ fn save_jpeg(p: &Pixels, quality: u8) -> Option<Vec<u8>> {
 
 pub(crate) fn many_colors_in(width: usize, height: usize, rgb: &[u8]) -> bool {
     width * height > 0 && many_colors(&Pixels { width, height, channels: 3, data: rgb.to_vec() })
+}
+
+pub(crate) fn looks_like_photo(p: &Pixels) -> bool {
+    match p.channels {
+        1 => is_photo_gray(p),
+        3 => many_colors(p),
+        _ => false,
+    }
 }
 
 /// A photo has a new colour nearly everywhere one looks.

@@ -108,6 +108,7 @@ namespace viewer {
     m_window.setContentSizeCallback([this](float width, float height) {
       if (ViewerWindow* tab = active()) {
         tab->syncFindButton();
+        tab->fitWords(width);
       }
       m_split.resize(width, height);
       m_toast.resize(width, height);
@@ -228,6 +229,11 @@ namespace viewer {
       showToast(std::move(text), std::move(actionLabel), std::move(action));
     });
     tab->setPagesFrom([this, id] { return pdfsBeside(id); }, chooser);
+    tab->setOpenBeside([this, alive = std::weak_ptr<bool>(m_alive)](const std::filesystem::path& beside) {
+      if (!alive.expired() && openDropped) {
+        openDropped({beside});
+      }
+    });
     tab->open(path, file, group);
     if (ViewerWindow* old = active() != nullptr ? active() : m_blank.get()) {
       old->detach();
@@ -699,9 +705,21 @@ namespace viewer {
       m_toast.hide();
       return;
     }
-    m_toast.setBottom(active() != nullptr ? active()->barSpace() : 0.0F);
+    ViewerWindow* tab = active();
+    // About a document that only just opens: its text is worth more now than the bar over it.
+    const bool opens = tab != nullptr && tab->loading();
+    if (opens) {
+      tab->coverBars(true);
+    }
+    m_toast.setBottom(tab != nullptr ? tab->barSpace() : 0.0F);
+    m_toast.setInstead(opens ? tab->barBottom() : 0.0F);
     m_toast.show(std::move(text), std::move(actionLabel), std::move(action));
-    m_toastTimer.start(kToastTime, [this] { m_toast.hide(); });
+    m_toastTimer.start(kToastTime, [this] {
+      m_toast.hide();
+      for (const auto& [id, one] : m_docs) {
+        one->coverBars(false);
+      }
+    });
     syncToast();
   }
 
@@ -725,7 +743,7 @@ namespace viewer {
     if (tab == nullptr) {
       return side;
     }
-    if (auto search = tab->buildSearch()) {
+    if (auto search = tab->buildSearch(width)) {
       side->addChild(std::move(search));
     }
     if (m_set.tabs().size() >= 2 || !tab->isPdf()) {

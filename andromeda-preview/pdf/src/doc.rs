@@ -280,6 +280,22 @@ impl Doc {
         (1..self.now.next_id).map(|n| (n, 0))
     }
 
+    /// Every object the document still uses.
+    #[must_use]
+    pub fn reachable(&self) -> Vec<Id> {
+        let mut seen: HashSet<Id> = HashSet::new();
+        let mut out = Vec::new();
+        let mut waiting = Vec::new();
+        Obj::Dict(self.trailer.clone()).each_ref(&mut |id| waiting.push(*id));
+        while let Some(id) = waiting.pop() {
+            if seen.insert(id) {
+                out.push(id);
+                self.get(id).each_ref(&mut |id| waiting.push(*id));
+            }
+        }
+        out
+    }
+
     /// How many times the file was saved over: each time left the older version inside.
     #[must_use]
     pub fn older_versions(&self) -> usize {
