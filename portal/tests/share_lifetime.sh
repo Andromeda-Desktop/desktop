@@ -197,5 +197,31 @@ eventually 'a share without PipeWire fails' seen never 'Start failed'
 kill -CONT "$PIPEWIRE_PID"
 eventually 'only the working share has a node' nodes 1
 
+# --- the compositor drops the IPC connection ------------------------------------
+
+subscriptions=$(count compositor 'ipc subscribed')
+sharing=$(count compositor 'ipc sharing=true')
+compositor ipc-down
+compositor ipc-up
+eventually 'the portal subscribes again' seen compositor 'ipc subscribed' $((subscriptions + 1))
+eventually 'it reports the running share again' seen compositor 'ipc sharing=true' $((sharing + 1))
+
+# A portal that found no compositor socket at its start joins later. The last command is then from before its shares.
+compositor 'screencast "kind":"window","identifier":"win-b"'
+compositor ipc-down
+kill "$PORTAL_PID"
+wait "$PORTAL_PID" || true
+background portal2 "$PORTAL"
+printf '{"selections":[{"kind":"monitor","output":"FAKE-1"}]}\n' >"$RUNTIME/choice"
+eventually 'the second portal starts' on_bus
+share late
+captures=$(count compositor 'capture of win-b started')
+sharing=$(count compositor 'ipc sharing=true')
+compositor ipc-up
+eventually 'the late portal reports its share' seen compositor 'ipc sharing=true' $((sharing + 1))
+compositor 'screencast "kind":"window","identifier":"win-b"'
+eventually 'a new command changes the source' seen compositor 'capture of win-b started' $((captures + 1))
+[[ $(count compositor 'capture of win-b started') == $((captures + 1)) ]] || fail 'an old command moved a new share'
+
 SUCCESS=1
-echo 'shares end with their frontend, their sound with their window, and wait for PipeWire'
+echo 'shares end with their frontend, their sound with their window; they wait for PipeWire and outlive the IPC socket'

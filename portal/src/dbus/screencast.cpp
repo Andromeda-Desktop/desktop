@@ -371,6 +371,7 @@ namespace xdpu {
     ShareSound shareSound;
     std::map<std::string, DynamicGrant> dynamicGrants;
     ScreenCastCommand screenCastCommand;
+    bool knowsCommand = false;
     std::optional<std::string> focusedWindow;
     std::optional<std::string> focusedOutput;
     std::function<void(bool)> activeChangedHandler;
@@ -1068,6 +1069,11 @@ namespace xdpu {
     }
 
     void setScreenCastCommand(const ScreenCastCommand& command) {
+      if (!std::exchange(knowsCommand, true)) {
+        // What the compositor did last before this portal joined it, maybe for a share of long ago.
+        screenCastCommand = command;
+        return;
+      }
       if (command.serial <= screenCastCommand.serial) {
         return;
       }
