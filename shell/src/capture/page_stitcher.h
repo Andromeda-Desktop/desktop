@@ -139,6 +139,8 @@ namespace page_stitcher {
     int m_lastTop = 0;
     // Unused rows before body row 0 in the first block.
     int m_frontGap = 0;
+    // The picture before found no place, so where its view lay is not known.
+    bool m_lost = false;
     // View rows at the ends under something that showed up after the first picture.
     int m_barTop = 0;
     int m_barBottom = 0;

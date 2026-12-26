@@ -1414,6 +1414,82 @@ namespace {
     }
   }
 
+  // The row of `source` at which the page lies as one piece, leaving out the columns that drawElements draws in; -1
+  // when it is no piece of the source.
+  int rowInSource(const PageStitcher& s, const Canvas& source) {
+    const std::vector<std::uint8_t> page = snapshotPage(s);
+    const int w = source.width;
+    const std::array<std::pair<int, int>, 4> compared{{
+        {0, w * 2 / 5},
+        {w * 2 / 5 + 2, w / 2},
+        {w / 2 + 40, w * 3 / 5},
+        {w * 3 / 5 + 2, w - 30},
+    }};
+    const std::size_t rowBytes = static_cast<std::size_t>(w) * 4U;
+    for (int at = 0; at + s.height() <= source.height; ++at) {
+      const auto row = [&](int y) {
+        const std::size_t mine = static_cast<std::size_t>(y) * rowBytes;
+        const std::size_t theirs = static_cast<std::size_t>(at + y) * rowBytes;
+        return std::ranges::all_of(compared, [&](const auto& columns) {
+          const auto from = static_cast<std::size_t>(columns.first) * 4U;
+          const auto size = static_cast<std::size_t>(columns.second - columns.first) * 4U;
+          return std::memcmp(page.data() + mine + from, source.rgba.data() + theirs + from, size) == 0;
+        });
+      };
+      int y = 0;
+      while (y < s.height() && row(y)) {
+        ++y;
+      }
+      if (y == s.height()) {
+        return at;
+      }
+    }
+    return -1;
+  }
+
+  // Ruled tables whose lines differ in one column of numbers, scrolled by whole lines and otherwise, with things that
+  // change in place. A seed draws the page and the path; these paths lose the view and once joined wrongly after.
+  void testNumberPages() {
+    for (const unsigned seed : {769U, 857U, 2008U, 7912U, 8566U, 15067U}) {
+      std::mt19937 rng(seed * 2246822519U);
+      const auto pick = [&](int low, int high) { return std::uniform_int_distribution<int>(low, high)(rng); };
+      const int width = pick(0, 2) == 0 ? 1600 : 600;
+      const int viewH = pick(120, 600);
+      const int lineH = std::array{18, 20, 24, 32}[static_cast<std::size_t>(pick(0, 3))];
+      const int wide = pick(1, 2);
+      const int numbering = pick(0, 4); // below 2 consecutive, above scattered
+      const int first = pick(0, 8000);
+      const Canvas page = columnTable(width, viewH + pick(250, 900), lineH, 4, wide, [&](int i) {
+        return numbering < 2 ? first + i : (first + i) * 7919;
+      });
+      const unsigned elements = pick(0, 1) == 0 ? 0U : static_cast<unsigned>(pick(1, 31));
+
+      const int maxY = page.height - viewH;
+      int y = pick(0, maxY);
+      PageStitcher s;
+      for (int step = 0; step < 24; ++step) {
+        if (step > 0) {
+          const int roll = pick(0, 9);
+          const int lines = pick(1, std::max(1, (viewH - 50) / lineH)) * lineH;
+          const int rows = roll <= 3 ? lines : roll <= 7 ? pick(1, viewH - 50) : roll == 8 ? viewH + pick(1, 200) : 0;
+          y = std::clamp(y + (pick(0, 3) == 0 ? -rows : rows), 0, maxY);
+        }
+        g_where = std::format("number page {}, picture {}", seed, step);
+        ScreencopyImage frame = page.crop(y, viewH);
+        const int phase = pick(0, 99);
+        drawElements(frame, elements == 0 ? 0U : elements & static_cast<unsigned>(pick(0, 31)), phase);
+        const Outcome out = s.add(frame);
+        const int at = rowInSource(s, page);
+        const auto* seen = std::get_if<Seen>(&out);
+        const bool right = at >= 0 && (seen == nullptr || y == at + seen->offset);
+        check(right, "the page is a piece of the table, and the view is where it says");
+        if (!right) {
+          break;
+        }
+      }
+    }
+  }
+
   void testEqualRows() {
     constexpr int W = 600;
     constexpr int viewH = 400;
@@ -1600,6 +1676,7 @@ int main(int argc, char** argv) {
   testNarrowNumberColumn();
   testChangedInPlace();
   testChangesOverEqualRows();
+  testNumberPages();
   testRandomRuns(runs);
 
   if (g_failures != 0) {

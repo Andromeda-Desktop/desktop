@@ -328,6 +328,7 @@ namespace page_stitcher {
       Rows body;
       Signatures bodySignatures;
       int lastTop = 0;
+      int viewRows = 0; // of the whole scrolling view, the rows under bars included
     };
 
     // Looks for the one shift that places a picture's scrolling view on the page body.
@@ -335,7 +336,8 @@ namespace page_stitcher {
     public:
       Matcher(Rows view, Signatures signatures, const Reference& reference, int width)
           : m_view(view), m_signatures(signatures), m_body(reference.body), m_bodySignatures(reference.bodySignatures),
-            m_lastTop(reference.lastTop), m_width(width), m_rows(static_cast<int>(view.size())), m_narrow(width / 20),
+            m_lastTop(reference.lastTop), m_width(width), m_rows(static_cast<int>(view.size())),
+            m_viewRows(reference.viewRows), m_narrow(width / 20),
             m_minOverlap(std::min(m_rows - 1, std::clamp(m_rows / 8, kMinOverlapFloor, kMinOverlapCap))),
             m_margin(std::clamp(width / 2, 16, kCursorPixels)), m_blockWidth(blockWidthFor(width)),
             m_blocks((width + m_blockWidth - 1) / m_blockWidth), m_rowBytes(static_cast<std::size_t>(width) * 4U),
@@ -1103,9 +1105,10 @@ namespace page_stitcher {
         fit.missed = misses->pixels;
         fit.dropped = std::move(misses->dropped);
         fit.places = misses->places;
-        // A shift that has something to forgive needs half of the view; it can still speak against others.
-        const bool forgiving = mode == Mode::Resampled || fit.missed > 0;
-        const bool bounded = (!forgiving || rows * 2 >= m_rows)
+        // A shift that has something to forgive needs half of the view; it can still speak against others. A narrow
+        // column left out with misses away from the sides is forgiven too, as it may be what tells lines apart.
+        const bool forgiving = mode == Mode::Resampled || fit.missed > 0 || fit.places > 0;
+        const bool bounded = (!forgiving || rows * 2 >= m_viewRows)
             && static_cast<std::int64_t>(fit.missed) * kPatchPart <= static_cast<std::int64_t>(rows) * m_width;
 
         const auto from = static_cast<std::size_t>(fit.from);
@@ -1317,6 +1320,7 @@ namespace page_stitcher {
       int m_lastTop; // body row that held view row 0 of the last placed picture; may lie outside the body
       int m_width;
       int m_rows;
+      int m_viewRows; // m_rows and the rows under bars
       int m_narrow;
       int m_minOverlap;
       int m_margin; // pixels that an in-place change may account for
@@ -1472,9 +1476,9 @@ namespace page_stitcher {
   Outcome PageStitcher::place(const Picture& picture, const Placement& placement) {
     const int viewTop = m_headRows + placement.skipTop;
     // Rows that stay in place become the head or the foot when the last picture reached that end of the body, which
-    // therefore holds them. Otherwise they are only left out.
-    const bool atStart = m_barTop == 0 && m_lastTop == 0;
-    const bool atEnd = m_barBottom == 0 && m_lastTop + (m_height - m_headRows - m_footRows) == m_bodyRows;
+    // therefore holds them. Otherwise they are only left out, as after a loss, when nothing says that they stayed.
+    const bool atStart = !m_lost && m_barTop == 0 && m_lastTop == 0;
+    const bool atEnd = !m_lost && m_barBottom == 0 && m_lastTop + (m_height - m_headRows - m_footRows) == m_bodyRows;
     const int headMoved = atStart ? placement.fixedTop : 0;
     const int footMoved = atEnd ? placement.fixedBottom : 0;
     const int rows = placement.rows - placement.fixedTop - placement.fixedBottom;
@@ -1571,8 +1575,17 @@ namespace page_stitcher {
     if (viewRows < 2) {
       return Lost{};
     }
+    const int barTop = m_barTop;
+    const int barBottom = m_barBottom;
     findBars(picture);
-    return match(picture);
+    const Outcome outcome = match(picture);
+    m_lost = std::holds_alternative<Lost>(outcome);
+    // A view that found no place teaches no bar.
+    if (m_lost) {
+      m_barTop = barTop;
+      m_barBottom = barBottom;
+    }
+    return outcome;
   }
 
   bool PageStitcher::movedWithPage(const Picture& picture, int from, int count, int shift) noexcept {
@@ -1619,6 +1632,7 @@ namespace page_stitcher {
         .body = body,
         .bodySignatures = bodySignatures,
         .lastTop = m_lastTop - placement.dropStart + m_barTop,
+        .viewRows = viewRows,
     };
     Matcher matcher(Rows(picture.rows).subspan(viewTop, signatures.size()), signatures, reference, m_width);
     // Changed only when the view differs from the picture before, not merely from the page.
