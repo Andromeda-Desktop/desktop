@@ -125,7 +125,8 @@ namespace glass {
     }
     r.blur *= slider(settings.blur);
     r.bend *= settings.lens <= 0.0F ? 0.0F : slider(settings.lens);
-    r.rim *= std::clamp(settings.edgeLight, 0.0F, 1.0F);
+    // The rim is what tells the clock's thin strokes from the backdrop: it is whole at the setting's default.
+    r.rim *= std::clamp(settings.edgeLight * (role == Role::Clock ? 2.0F : 1.0F), 0.0F, 1.0F);
     if (settings.increaseContrast) {
       tighten(r.white, Ink::White);
       tighten(r.black, Ink::Black);

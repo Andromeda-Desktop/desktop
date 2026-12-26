@@ -168,4 +168,12 @@ ANDROMEDA_TEST(clockGlassStandsOutFromAnyBackdrop) {
   }
 }
 
+ANDROMEDA_TEST(clockKeepsItsWholeRimAtTheDefaultEdgeLight) {
+  const float whole = recipe(Role::Clock, {.edgeLight = 1.0F}).rim;
+  CHECK(whole > 0.0F);
+  CHECK(recipe(Role::Clock, {}).rim == whole);
+  CHECK(recipe(Role::Clock, {.edgeLight = 0.25F}).rim < whole);
+  CHECK(recipe(Role::Clock, {.edgeLight = 0.0F}).rim == 0.0F);
+}
+
 int main() { return RUN_TESTS(); }
