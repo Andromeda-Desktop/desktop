@@ -10,6 +10,7 @@ import argparse
 from collections import Counter, defaultdict
 import io
 import json
+import re
 import sys
 
 
@@ -27,10 +28,18 @@ def summarize(lines, through=None):
     builds = defaultdict(list)
     errors = []
     orphan_events = 0
+    fonts = set()
     owned = peak = 0
     for line_no, line in enumerate(lines, 1):
         if through is not None and line_no > through:
             break
+        if line.startswith("FONTMEM "):
+            match = re.fullmatch(r'FONTMEM requested="([^"]*)" actual="([^"]*)" symbol=(U\+[0-9A-F]+) explicit_family=([01])', line.rstrip("\n"))
+            if match:
+                fonts.add(match.groups())
+            else:
+                errors.append(f"line {line_no}: malformed font record")
+            continue
         if not (line.startswith("TEXMEM ") or line.startswith("PROGMEM ")):
             continue
         typ, action, *fields = line.split()
@@ -123,6 +132,8 @@ def summarize(lines, through=None):
             "program_link_events": {k: {"count": len(v), "sum_ms": round(sum(v), 3), "max_ms": max(v)}
                                     for k, v in builds.items()},
             "unused_preload_orphan_events": orphan_events,
+            "font_family_diffs": [{"requested": a, "actual": b, "symbol": cp, "explicit_family": styled == "1"}
+                                  for a, b, cp, styled in sorted(fonts)],
             "accounting_errors": errors}
 
 
@@ -156,6 +167,10 @@ TEXMEM free gen=1 id=3
     assert not end["accounting_errors"] and end["logical_owned_texture_bytes"] == 0
     assert not end["live_program_counts"]
     assert summarize(io.StringIO(log + tail), through=16) == result
+    font = 'FONTMEM requested="Inter" actual="Noto Sans CJK" symbol=U+2713 explicit_family=0\n'
+    f = summarize(io.StringIO(font + font))
+    assert not f["accounting_errors"] and len(f["font_family_diffs"]) == 1
+    assert f["font_family_diffs"][0]["symbol"] == "U+2713"
     print("renderer inventory accounting self-test passed")
 
 
