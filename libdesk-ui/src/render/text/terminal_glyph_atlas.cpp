@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cstdio>
+#include <cstdlib>
 #include <format>
 #include <new>
 #include <optional>
@@ -530,6 +532,7 @@ bool TerminalGlyphAtlas::commit(TextureManager& textures) {
     m_uploadFailed = true;
     return false;
   }
+  if(renew&&std::getenv("ANDROMEDA_RENDER_INVENTORY")!=nullptr) std::fprintf(stderr,"TEXMEM role gen=%llu id=%u role=terminal_atlas w=%d h=%d bpp=%d cpu_bytes=%llu\n",static_cast<unsigned long long>(m_texture.generation),static_cast<unsigned>(m_texture.id.value()),kWidth,m_height,static_cast<int>(kBytesPerPixel),static_cast<unsigned long long>(kWidth)*m_height*kBytesPerPixel);
   m_dirtyTop = m_height;
   m_dirtyBottom = 0;
   m_uploadFailed = false;
