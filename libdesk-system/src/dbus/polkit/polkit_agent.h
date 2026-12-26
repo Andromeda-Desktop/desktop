@@ -29,7 +29,6 @@ struct PolkitRequest {
   std::string cookie;
   // The command a pkexec request runs (details "command_line", else "program"); empty for other callers.
   std::string commandLine;
-  bool isInternal = false;
   std::vector<PolkitRequestIdentity> identities;
   // The unix-user whose password the helper asks for.
   std::optional<std::uint32_t> activeUid;
@@ -62,8 +61,6 @@ public:
   // Answers pam_gaze's confirmation request after a face match.
   void confirmFace();
   void cancelRequest();
-
-  void markNextRequestInternal();
 
   void addPollFds(std::vector<pollfd>& fds) const;
   [[nodiscard]] int pollTimeoutMs() const;

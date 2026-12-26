@@ -423,7 +423,6 @@ namespace {
     std::string iconName;
     std::string cookie;
     std::string commandLine;
-    bool isInternal = false;
     std::vector<PolkitRequestIdentity> identities;
     // Set by the first conversation (or the user's choice) and kept for retries.
     std::optional<std::uint32_t> activeUid;
@@ -444,7 +443,6 @@ struct PolkitAgent::Impl {
   NameOwnerWatch busWatch;
   Subject subject;
   Registration registration = Registration::Idle;
-  bool m_nextInternal = false;
   std::unique_ptr<PendingAuth> pending;
   // Requests that came while another one is shown, oldest first. Each gets its own helper when its turn comes.
   std::deque<std::unique_ptr<PendingAuth>> waiting;
@@ -687,11 +685,9 @@ struct PolkitAgent::Impl {
         .commandLine = details.contains("command_line") ? details.at("command_line")
                        : details.contains("program")    ? details.at("program")
                                                         : std::string{},
-        .isInternal = m_nextInternal,
         .identities = parseIdentities(identities),
         .result = std::move(result),
     });
-    m_nextInternal = false;
     if (request->identities.empty()) {
       kLog.warn("polkit request \"{}\" has no identities", request->actionId);
       request->result.returnError(sdbus::Error{sdbus::Error::Name{kErrorFailed}, "no identities to authenticate"});
@@ -975,7 +971,6 @@ struct PolkitAgent::Impl {
         .iconName = pending->iconName,
         .cookie = pending->cookie,
         .commandLine = pending->commandLine,
-        .isInternal = pending->isInternal,
         .identities = pending->identities,
         .activeUid = pending->activeUid,
     };
@@ -1050,8 +1045,6 @@ void PolkitAgent::selectIdentity(std::uint32_t uid) { m_impl->selectIdentity(uid
 void PolkitAgent::confirmFace() { m_impl->confirmFace(); }
 
 void PolkitAgent::cancelRequest() { m_impl->cancelRequest(); }
-
-void PolkitAgent::markNextRequestInternal() { m_impl->m_nextInternal = true; }
 
 void PolkitAgent::addPollFds(std::vector<pollfd>& fds) const { m_impl->addPollFds(fds); }
 

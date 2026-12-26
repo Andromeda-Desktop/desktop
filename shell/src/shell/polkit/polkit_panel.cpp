@@ -2,7 +2,6 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
-#include "core/files/resource_paths.h"
 #include "core/input/key_modifiers.h"
 #include "core/input/keybind_matcher.h"
 #include "design_tokens.h"
@@ -567,15 +566,6 @@ void PolkitPanel::resolveIcon(Renderer& renderer, const PolkitRequest& request) 
   const float iconSize = scaled(40.0F); // concept C .o-shield: 40 accent circle
   if (m_iconContainer != nullptr) {
     m_iconContainer->setSize(iconSize, iconSize);
-  }
-
-  if (request.isInternal) {
-    const auto logoPath = paths::assetPath("andromeda.svg");
-    m_fallbackIcon->setVisible(false);
-    m_icon->setSize(iconSize, iconSize);
-    m_icon->load(renderer, logoPath.string(), {.targetSize = static_cast<int>(std::round(iconSize)), .mipmap = true});
-    m_icon->setVisible(true);
-    return;
   }
 
   if (!request.iconName.empty()) {
