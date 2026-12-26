@@ -58,12 +58,15 @@ read -r x y <<< "$(seg "$A/beta")"; read -r px _ <<< "$(seg "$A")"
 half=$(tail -n +"$((m + 1))" "$LOG" | grep -oE "geometry header-row .*" | tail -n 1 | grep -oE "title:[0-9]+:[0-9]+") || fail "no header geometry"
 m=$(mark); run "$POINTER" 1280 720 move $(at "chevron $A") click 272 > /dev/null
 wait_log "$m" "path menu $A 2\$" || fail "the chevron after alpha did not list beta and delta"
+settle
 run grim "$OUT/1-menu.png"
 keys tap 1
+settle
 m=$(mark); run "$POINTER" 1280 720 move "$px" "$y" click 272 > /dev/null
 wait_log "$m" "location $A\$" || fail "a click on alpha did not go there"
 keys mod alt tap 105 mod none
 wait_log "$m" "location $A/beta\$" || fail "Alt+Left did not come back to beta"
+settle
 m=$(mark); run "$POINTER" 1280 720 move $(seg "$A") click 274 > /dev/null
 wait_log "$m" "tab new 2 of 2" || fail "a middle click on alpha opened no tab"
 wait_log "$m" "location $A\$" || fail "the new tab is not on alpha"
