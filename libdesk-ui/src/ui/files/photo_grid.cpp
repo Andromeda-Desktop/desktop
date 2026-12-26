@@ -26,12 +26,13 @@
 namespace {
   constexpr Logger kLog("photo-grid");
   constexpr float kRowHeight = 144.0F;
-  constexpr float kHeaderHeight = 32.0F;
   constexpr float kRailWidth = 72.0F;
   constexpr float kDragStart = 6.0F;
-  constexpr float kYearHeight = 24.0F;
   constexpr float kTickStep = 11.0F;    // between two months, where there is room
   constexpr float kTickStepMin = 3.0F;
+  constexpr float kTickNow = 3.0F; // the mark of the month in view
+  const float& kHeaderHeight = Tokens::sizeControlM;
+  const float& kYearHeight = Tokens::spaceP24;
   const float& kEdge = Tokens::spaceP24;
   const float& kMark = Tokens::spaceP20;
   const float& kMarkInset = Tokens::spaceP8;
@@ -238,7 +239,7 @@ PhotoGrid::PhotoGrid(float scale, ThumbnailService* thumbnails, AnimationManager
 
   // The years down the side: a mark for each month, a press or a drag goes there.
   m_rail = addChild(std::make_unique<Node>());
-  m_railNow = static_cast<Box*>(m_rail->addChild(ui::box({.fill = role(ColorRole::AccentText), .radius = 1.5F * s})));
+  m_railNow = static_cast<Box*>(m_rail->addChild(ui::box({.fill = role(ColorRole::AccentText), .radius = kTickNow * s / 2.0F})));
   auto railInput = ui::inputArea({.zIndex = 2});
   railInput->setOnEnter([this](const InputArea::PointerData& data) {
     m_railHover = monthAt(data.localY);
@@ -674,11 +675,11 @@ void PhotoGrid::layoutRail(Renderer& renderer) {
     const float tickW = Tokens::spaceP8 * s;
     tick.setVisible(y >= labelEnd);
     tick.setPosition(Style::rtl() ? edge : w - edge - tickW, std::round(y));
-    tick.setSize(tickW, 2.0F * s);
+    tick.setSize(tickW, Tokens::spaceP2 * s);
     if (i == current) {
       const float nowW = Tokens::spaceP20 * s;
       m_railNow->setPosition(Style::rtl() ? edge : w - edge - nowW, std::round(y - 0.5F * s));
-      m_railNow->setSize(nowW, 3.0F * s);
+      m_railNow->setSize(nowW, kTickNow * s);
       tick.setVisible(false);
     }
     y += step * squeeze;
