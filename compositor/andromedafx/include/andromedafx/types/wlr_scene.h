@@ -371,6 +371,8 @@ struct wlr_scene_optimized_blur {
   pixman_region32_t consumers;
   uint64_t consumers_serial;
   bool consumers_valid;
+  // Parts the next frame renders with those the blur nodes sample.
+  pixman_region32_t ahead;
 };
 
 struct wlr_scene_outputs_update_event {
