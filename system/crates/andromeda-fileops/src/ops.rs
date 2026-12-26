@@ -412,14 +412,26 @@ impl<'a> Run<'a> {
         Ok(())
     }
 
+    /// After the item that was to replace `target` failed or was cancelled with nothing at `target`: what
+    /// `set_aside` took away since `mark` comes back. In every other case the undo step keeps it within reach.
+    fn put_back(&mut self, mark: usize, target: &Path) {
+        if let [UndoStep::Trashed(old)] = &self.undo[mark.min(self.undo.len())..]
+            && fs::symlink_metadata(target).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+            && trash::restore(old).is_ok()
+        {
+            self.undo.pop();
+        }
+    }
+
     fn copy_into(&mut self, source: &Path, dir: &Path) -> OpResult<()> {
         self.check()?;
+        let mark = self.undo.len();
         let Some((target, merge)) = self.target_for(source, dir, true)? else {
             let (files, bytes) = measure(&[source.to_path_buf()]);
             self.tick(files, bytes, source);
             return Ok(());
         };
-        self.copy_to(source, &target, merge, true)
+        self.copy_to(source, &target, merge, true).inspect_err(|_| self.put_back(mark, &target))
     }
 
     /// `record`: push an undo step for `target`; false inside a folder this run created (undo takes the folder).
@@ -650,6 +662,7 @@ impl<'a> Run<'a> {
 
     fn move_into(&mut self, source: &Path, dir: &Path) -> OpResult<()> {
         self.check()?;
+        let mark = self.undo.len();
         let Some((target, merge)) = self.target_for(source, dir, false)? else {
             let (files, bytes) = measure(&[source.to_path_buf()]);
             self.tick(files, bytes, source);
@@ -665,13 +678,14 @@ impl<'a> Run<'a> {
         let (files, bytes) = measure(&[source.to_path_buf()]);
         match renameat_with(CWD, source, CWD, &target, RenameFlags::NOREPLACE) {
             Ok(()) => {
-                self.undo.push(UndoStep::Moved { from: source.to_path_buf(), to: target });
+                self.undo.push(UndoStep::Moved { from: source.to_path_buf(), to: target.clone() });
                 self.tick(files, bytes, source);
                 Ok(())
             }
             Err(Errno::XDEV) => self.move_across(source, &target, false),
             Err(e) => Err(OpError::Io(source.into(), e.into())),
         }
+        .inspect_err(|_| self.put_back(mark, &target))
     }
 }
 
@@ -1299,6 +1313,41 @@ mod tests {
         assert_eq!(read(&file), "newer");
         assert!(undo(&steps, &Answers::new(&[])).1.is_ok());
         assert!(file.exists() && !other.path().join("f").exists());
+    }
+
+    /// Cancels when the old file is away and the new one has begun.
+    struct StopReplace<'a>(&'a Path);
+
+    impl Control for StopReplace<'_> {
+        fn cancelled(&self) -> bool {
+            fs::metadata(self.0).is_ok_and(|meta| meta.len() > 3)
+        }
+        fn progress(&self, _: u64, _: u64, _: &Path) {}
+        fn conflict(&self, _: &Path, _: &Path) -> Option<(Resolution, bool)> {
+            Some((Resolution::Replace, false))
+        }
+    }
+
+    #[test]
+    fn a_replace_that_is_cancelled_brings_the_old_file_back() {
+        for across in [false, true] {
+            let root = tempfile::tempdir().expect("tmp");
+            let other = tempfile::tempdir_in("/dev/shm").expect("shm");
+            let (src, dst) = (root.path().join("src"), other.path().join("dst"));
+            fs::create_dir_all(&src).expect("mkdir");
+            fs::write(src.join("film"), vec![1u8; 3 << 20]).expect("write");
+            write(&dst.join("film"), "old");
+            let film = dst.join("film");
+            let (steps, result) = if across {
+                move_to(&[src.join("film")], &dst, &StopReplace(&film))
+            } else {
+                copy(&[src.join("film")], &dst, &StopReplace(&film))
+            };
+            assert!(matches!(result, Err(OpError::Cancelled)));
+            assert_eq!(read(&film), "old");
+            assert!(src.join("film").exists());
+            assert!(steps.is_empty(), "nothing is left to undo: {steps:?}");
+        }
     }
 
     /// Cancels once a folder has two entries.
