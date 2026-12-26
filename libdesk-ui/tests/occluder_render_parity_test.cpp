@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <fstream>
 #include <iterator>
 #include <memory>
 #include <stdexcept>
@@ -239,6 +240,12 @@ int main(int argc, char** argv) {
     auto texture = context.textureManager().loadFromRgba(rgba.data(), 16, 16);
     require(texture.valid(), "texture creation failed");
     int frames = 0;
+    unsigned mismatches = 0;
+    std::ofstream dump;
+    if (const char* path = std::getenv("ANDROMEDA_TEST_OCCLUSION_DUMP"); path != nullptr) {
+      dump.open(path, std::ios::binary | std::ios::trunc);
+      require(dump.is_open(), "diagnostic raw framebuffer dump could not be opened");
+    }
     for (float scale : {1.0F, 1.25F, 1.5F}) {
       RenderTarget partial, full;
       setupTarget(partial, context, scale);
@@ -274,11 +281,24 @@ int main(int argc, char** argv) {
         full.forgetPixels();
         require(context.renderScene(full, &f.root), "full reference not drawn");
         require(context.readPixels(full, b), "full reference readback failed");
+        if (dump.is_open()) {
+          dump.write(reinterpret_cast<const char*>(a.data()), static_cast<std::streamsize>(a.size()));
+          dump.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
+          require(dump.good(), "diagnostic raw framebuffer dump failed");
+        }
         if (a != b) {
+          ++mismatches;
           const auto at = static_cast<std::size_t>(std::distance(a.begin(), std::mismatch(a.begin(), a.end(), b.begin()).first));
-          std::fprintf(stderr, "FAIL framebuffer scale=%f frame=%d byte=%zu partial=%u full=%u\n",
-                       scale, frame, at, static_cast<unsigned>(a[at]), static_cast<unsigned>(b[at]));
-          return 1;
+          std::size_t different = 0;
+          unsigned maxDelta = 0;
+          for (std::size_t i = 0; i < a.size(); ++i) {
+            if (a[i] != b[i]) {
+              ++different;
+              maxDelta = std::max(maxDelta, static_cast<unsigned>(std::abs(static_cast<int>(a[i]) - static_cast<int>(b[i]))));
+            }
+          }
+          std::fprintf(stderr, "FAIL framebuffer scale=%f frame=%d byte=%zu partial=%u full=%u differing=%zu max=%u\n",
+                       scale, frame, at, static_cast<unsigned>(a[at]), static_cast<unsigned>(b[at]), different, maxDelta);
         }
         // RenderContext records painted bounds; the surface normally clears Node dirtiness after a frame.
         // Without this, the root remains self-dirty forever and the fixture silently repaints the whole scene.
@@ -290,6 +310,14 @@ int main(int argc, char** argv) {
       std::printf("scale %.2f: %u non-full damage frames\n", scale, smallDamageFrames);
     }
     context.textureManager().unload(texture);
+    if (dump.is_open()) {
+      dump.close();
+      require(!dump.fail(), "diagnostic framebuffer dump close failed");
+    }
+    if (mismatches != 0) {
+      std::fprintf(stderr, "FAIL %u of %d full-vs-partial framebuffer comparisons\n", mismatches, frames);
+      return 1;
+    }
     std::printf("PASS %d full-vs-partial framebuffer comparisons at three scales\n", frames);
   } catch (const std::exception& e) {
     std::fprintf(stderr, "FAIL: %s\n", e.what());
