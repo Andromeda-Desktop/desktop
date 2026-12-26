@@ -249,6 +249,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "andromeda-raw"
+version = "0.1.0"
+dependencies = [
+ "andromeda-sandbox",
+ "anyhow",
+ "env_logger",
+ "libc",
+ "log",
+ "png",
+]
+
+[[package]]
 name = "andromeda-rt"
 version = "0.1.0"
 dependencies = [

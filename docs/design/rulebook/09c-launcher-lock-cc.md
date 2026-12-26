@@ -304,6 +304,13 @@ Rules:
   is hidden give the same file. Previews, the camera's own note and unknown text inside the file go too
   (`photo_marks::blurred`, `photo_meta.cpp`), and a photo is not saved when one of its marks cannot be. A blur lies under every other mark, and Draw and Hide each choose only their own. Blur and Solid are for the next part: one that is
   covered stays covered the way it is.
+- A camera's raw file opens like any photo, at once, on the picture the camera keeps inside it (`raw_preview`). While that is
+  already being edited, a process without files or network makes the photo from the raw data (LibRaw, `andromeda-raw`) and
+  matches it to the camera's picture, so nothing jumps when it takes its place, with every change made so far. From then on
+  Highlights, Shadows, Brightness and Auto reach light and detail that the camera's picture has lost; at rest the photo looks
+  as the camera showed it. A raw file is never written to: "Raw, stays as it is" stands under its name, and Save as Photo, which
+  works without a change too, puts a JPEG beside it with its date, place and camera. A save made early waits for the raw data.
+  The next edit goes on from the last one. Where the raw data can't be used, the camera's picture is what is edited.
 - A save never loses anything. The untouched file is kept apart before the photo changes, the next edit starts from it,
   and the Info card shows it with the way back. A save, a way back and leaving with changes each offer Undo; nothing asks
   "are you sure".

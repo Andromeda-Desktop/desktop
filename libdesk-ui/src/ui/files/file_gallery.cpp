@@ -314,6 +314,14 @@ FileGallery::FileGallery(float scale, ThumbnailService* thumbnails, AnimationMan
   title->addChild(std::move(text));
   m_title = static_cast<Flex*>(addChild(std::move(title)));
 
+  auto unshown = std::make_unique<Flex>();
+  unshown->setDirection(FlexDirection::Vertical);
+  unshown->setAlign(FlexAlign::Center);
+  unshown->setGap(Tokens::spaceP12 * s);
+  unshown->addChild(ui::glyph({.glyph = "photo", .glyphSize = Tokens::spaceP48 * s, .color = role(ColorRole::Label3)}));
+  unshown->addChild(ui::label({.text = i18n::tr("desk.photo.unshown"), .fontSize = Style::fontSizeBody * s, .color = role(ColorRole::Label2)}));
+  m_unshown = static_cast<Flex*>(addChild(std::move(unshown)));
+
   const auto step = [this](int delta) {
     if (m_items.empty()) {
       return;
@@ -1095,6 +1103,7 @@ void FileGallery::doLayout(Renderer& renderer) {
     m_photo->setVisible(false);
     m_photoShadow->setVisible(false);
     m_ambient->setVisible(false);
+    m_unshown->setVisible(false);
     releaseAll(m_held);
     return;
   }
@@ -1229,6 +1238,17 @@ void FileGallery::doLayout(Renderer& renderer) {
   m_free = {.x = side, .y = top, .width = availW, .height = availH};
   if (photo.id == 0) {
     placeVideo();
+  }
+  const bool unread = photo.id == 0 && !video && !editing && m_thumbs != nullptr &&
+      std::ranges::none_of(std::array{photoPx, static_cast<int>(kAmbientPx), static_cast<int>(kFilmPx)}, [&](int px) { return m_thumbs->pending(current, px); });
+  if (unread && !m_unshown->visible()) {
+    kLog.debug("gallery photo cannot be shown"); // tests/e2e/files_photo_raw.sh
+  }
+  m_unshown->setVisible(unread);
+  if (unread) {
+    const LayoutSize size = m_unshown->measure(renderer, LayoutConstraints::available(availW, availH));
+    m_unshown->arrange(renderer, LayoutRect{.x = std::round(side + ((availW - size.width) / 2.0F)), .y = std::round(top + ((availH - size.height) / 2.0F)),
+                                            .width = size.width, .height = size.height});
   }
   if (photo.id != 0) {
     const float aspect = static_cast<float>(photo.width) / static_cast<float>(std::max(1, photo.height));

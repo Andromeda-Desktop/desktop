@@ -71,6 +71,7 @@ public:
     bool ready = false; // the pixels are here; until then the Gallery's own picture shows
     bool busy = false;  // being saved
     Goes goes = Goes::Here;
+    bool raw = false; // a camera's raw file, never written to: a photo is made from it, changed or not
     photo_edit::Size size;       // of the whole upright photo
     photo_edit::Picture preview; // the same, untouched, at most kPreviewPx on its longer side
     photo_edit::Recipe opened;   // what the file on disk holds
@@ -79,8 +80,12 @@ public:
     PhotoInk::Brush brush;
     std::vector<Step> undo;
     std::vector<Step> redo;
+    photo_edit::Picture beyond;  // of a raw photo: what `photo_edit::Beyond` says of the preview; empty for any other
+    float top = 1.0F;
+    bool developing = false; // the camera's own picture stands in: a save waits for the photo itself
     // The whole photo's own pixels, for what a zoom shows; the host's `source` holds them.
     const std::uint8_t* pixels = nullptr;
+    const std::uint8_t* pixelsBeyond = nullptr;
     std::shared_ptr<const void> source; // the host's own
     // What Light, Color and Looks act on: one of now.recipe.parts, -1 = the whole photo.
     int part = -1;
@@ -91,6 +96,7 @@ public:
     float eraser = kEraser; // half the brush, on screen
     int patch = -1;         // the place that Try again and Bring back are for, -1 = the last one
     std::shared_ptr<const photo_edit::Picture> mended; // the preview with the patches below on it
+    std::shared_ptr<const photo_edit::Picture> mendedBeyond;
     std::vector<photo_edit::PatchPtr> mendedWith;
     ZoomPan::Place zoom{.fits = true};
 
@@ -190,6 +196,7 @@ private:
   using PatchPtr = photo_edit::PatchPtr;
   [[nodiscard]] bool removing() const { return m_session->group == Group::Remove; }
   [[nodiscard]] const photo_edit::Picture& picture(); // the preview as it is now, with what stands in place of what went
+  const photo_edit::Picture& beyond(); // the same of the session's `beyond`
   [[nodiscard]] float brushNow() const { return removing() ? m_session->eraser : kBrush; }
   [[nodiscard]] int patchAt(photo_edit::Point at) const; // 0 to 1 each way; -1 = none there
   [[nodiscard]] int patchNow() const;                    // what Try again and Bring back are for; -1 = nothing went
@@ -243,6 +250,7 @@ private:
   // The untouched photo in one texture under both pictures. Its light is worked out as it is drawn (photo_shader.h), so
   // a step of a control sends no pixels.
   photo_edit::Picture m_turned; // the preview after its turns and mirror
+  photo_edit::Picture m_turnedBeyond;
   std::optional<std::pair<int, bool>> m_turnedFor;
   std::vector<PatchPtr> m_turnedWith;
   TextureHandle m_small{}; // the same photo for the strips and tiles
@@ -253,6 +261,8 @@ private:
   std::array<TextureHandle, photo_edit::kMostParts> m_thumbs{};
   int m_turnedCount = 0; // its changes
   TextureHandle m_texture{};
+  TextureHandle m_beyond{};      // a raw photo's values past the ones in m_texture
+  TextureHandle m_smallBeyond{}; // and in m_small
   bool m_painted = false; // the texture holds m_turned
   std::optional<photo_edit::Grade> m_autoLight; // what Auto gives this photo, or its chosen part
   std::pair<MaskPtr, photo_edit::Grade> m_autoFor; // the part and the light under it
@@ -270,12 +280,15 @@ private:
     bool mirror = false;
     float scale = 0.0F; // screen pixels per photo pixel it was made for
     std::vector<PatchPtr> patches;
+    const std::uint8_t* pixels = nullptr; // it was made from
     photo_edit::Picture picture;
+    photo_edit::Picture beyond;
   };
   std::shared_ptr<Sharp> m_sharp;
   bool m_sharpening = false;
   bool m_sharpPainted = false;
   TextureHandle m_sharpTexture{};
+  TextureHandle m_sharpBeyond{};
   std::array<TextureHandle, 2> m_sharpCovers{};
   TextureShaderNode* m_sharpNode = nullptr;
 
@@ -309,7 +322,7 @@ private:
   bool m_filling = false;
   bool m_unfilled = false; // the last place had too little around it
   std::vector<std::pair<PatchPtr, PatchPtr>> m_filled; // done while something else was being changed
-  std::optional<Ask> m_askLater;                       // Save was pressed before the last place was done
+  std::optional<Ask> m_askLater;                       // Save was pressed before the last place, or the raw file, was done
   std::vector<PatchPtr> m_patchesFor;
   bool m_makingEdges = false;
   bool m_markedDirty = true;

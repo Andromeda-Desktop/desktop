@@ -1,6 +1,7 @@
 #pragma once
 
 #include "photo_meta.h"
+#include "photo_raw.h"
 #include "ui/files/photo_edit.h"
 
 #include <cstdint>
@@ -36,6 +37,8 @@ namespace photo_save {
     // The upright pixels of a file; `bytes` is its content.
     std::function<std::optional<photo_edit::Picture>(const std::filesystem::path& file, std::string_view bytes)> decode;
     std::function<std::string(const photo_edit::Picture& picture, photo_meta::Format format, bool lossless)> encode;
+    // photo_raw::developed; none: raw photos keep the camera's own picture.
+    std::function<std::optional<photo_raw::Photo>(std::string_view bytes, const photo_edit::Picture& camera)> develop;
   };
 
   enum class Place : std::uint8_t {
@@ -58,6 +61,10 @@ namespace photo_save {
     std::string check;     // what the file on disk is known by
     std::string bytes;     // the file the recipe starts from
     photo_edit::Picture photo; // its upright pixels
+    photo_edit::Picture beyond; // photo_edit::Beyond of a raw photo; empty for any other
+    float top = 1.0F;
+    bool raw = false;        // never written to: its edit becomes a new photo
+    bool developing = false; // `photo` is the camera's own picture; `developed` has the photo itself
     photo_edit::Recipe recipe; // the edit so far
     std::optional<Kept> kept;
     Place place = Place::Here;
@@ -79,10 +86,13 @@ namespace photo_save {
     Undo undo;             // for a photo saved Here
   };
 
-  // By name alone, for the Edit button: a still picture that Photos can decode.
+  // By name alone, for the Edit button: a still picture that Photos can decode, a raw file too.
   [[nodiscard]] bool editable(const std::filesystem::path& file);
 
   [[nodiscard]] std::expected<Opened, Problem> open(const std::filesystem::path& file, const Codec& codec);
+  // A raw photo opens on the camera's own picture, which is there at once. This takes seconds and gives the photo made from
+  // the raw data in its place; none when that cannot be done.
+  [[nodiscard]] std::optional<Opened> developed(const Opened& photo, const Codec& codec);
   // `copy`: a new file even where the edit could take the photo's place. `pictures`: where a copy goes when the photo's
   // folder takes no files.
   [[nodiscard]] std::expected<Saved, Problem> save(const Opened& photo, const photo_edit::Recipe& recipe, bool copy,

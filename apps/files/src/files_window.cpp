@@ -41,6 +41,7 @@
 
 #include "core/files/volumes.h"
 #include "render/core/color.h"
+#include "render/core/raw_preview.h"
 
 #include "app/app_loop.h"
 #include "app/app_window.h"
@@ -172,8 +173,15 @@ namespace {
     if (!ext.empty()) {
       ext.erase(0, 1);
     }
-    const bool exifType = ext == "JPG" || ext == "JPEG" || ext == "TIF" || ext == "TIFF";
-    const PhotoExif exif = exifType ? readPhotoExif(path) : PhotoExif{};
+    const bool exifType = ext == "JPG" || ext == "JPEG" || ext == "TIF" || ext == "TIFF" || raw_preview::isRaw(ext);
+    PhotoExif exif = exifType ? readPhotoExif(path) : PhotoExif{};
+    if (exif.width == 0 && raw_preview::isRaw(ext)) {
+      if (const auto camera = raw_preview::read(path)) {
+        const bool lies = camera->orientation >= ImageOrientation::Transpose;
+        exif.width = lies ? camera->height : camera->width;
+        exif.height = lies ? camera->width : camera->height;
+      }
+    }
     std::error_code ec;
     const auto bytes = fs::file_size(path, ec);
     info.kind = ext == "JPG" ? std::string("JPEG") : ext;

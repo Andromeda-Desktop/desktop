@@ -17,6 +17,8 @@ namespace photo_shader {
   void setUp(TextureShaderNode& node, float aspect);
   // The same for the photo itself, stretched over its node, with the light of its parts and a marked area on it.
   void setUpPhoto(TextureShaderNode& node);
+  // The photo's `photo_edit::Beyond` as a texture, laid like the photo; none = it has none.
+  void setBeyond(TextureShaderNode& node, TextureId beyond, float top);
   // The parts' light. Their covers are textures: parts 0 to 3 in the red, green, blue and alpha of `first`, the others
   // in `second`.
   void setParts(TextureShaderNode& node, std::span<const photo_edit::Part> parts, TextureId first, TextureId second);

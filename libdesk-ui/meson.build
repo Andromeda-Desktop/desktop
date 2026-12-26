@@ -282,6 +282,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/render/core/damage_region.cpp',
   'src/render/core/glass_shape.cpp',
   'src/render/core/heif_library.cpp',
+  'src/render/core/raw_preview.cpp',
   'src/render/core/image_decoder.cpp',
   'src/render/core/image_encoder.cpp',
   'src/render/core/icon_color_scheme.cpp',
@@ -530,6 +531,7 @@ if is_wayland and not meson.is_subproject()
   test('text_document', executable('text_document_test', 'tests/text_document_test.cpp', dependencies: desk_ui_dep))
   test('file_name_wrap', executable('file_name_wrap_test', 'tests/file_name_wrap_test.cpp', dependencies: desk_ui_dep))
   test('photo_edit', executable('photo_edit_test', 'tests/photo_edit_test.cpp', dependencies: desk_ui_dep))
+  test('raw_preview', executable('raw_preview_test', 'tests/raw_preview_test.cpp', dependencies: desk_ui_dep))
   test('photo_rows', executable('photo_rows_test', 'tests/photo_rows_test.cpp', dependencies: desk_ui_dep))
   test('photo_marks', executable('photo_marks_test', 'tests/photo_marks_test.cpp', dependencies: desk_ui_dep))
   test('photo_parts', executable('photo_parts_test', 'tests/photo_parts_test.cpp', dependencies: desk_ui_dep))

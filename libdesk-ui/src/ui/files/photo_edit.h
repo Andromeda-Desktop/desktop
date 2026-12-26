@@ -98,9 +98,21 @@ namespace photo_edit {
     int width = 0;
     int height = 0;
   };
-  // Lays the patches on the rgba of a rectangle of the photo that begins at left, top.
-  void mend(std::uint8_t* rgba, Size size, int left, int top, std::span<const PatchPtr> patches);
+  // Lays the patches on the rgba of a rectangle of the photo that begins at left, top. `clear`: only leaves nothing there.
+  void mend(std::uint8_t* rgba, Size size, int left, int top, std::span<const PatchPtr> patches, bool clear = false);
   inline constexpr std::size_t kMostPatches = 100;
+
+  // What a camera's raw file holds past the photo made from it: a second picture of the same size with the same values on
+  // a scale that goes on past white and is fine in the dark (andromeda_raw::far has it). Its alpha is 0 where it says
+  // nothing. The photo itself stays what shows until a light asks for more.
+  struct Beyond {
+    const std::uint8_t* rgba = nullptr;
+    float top = 1.0F; // the lightest value there is, 1 = white
+    [[nodiscard]] explicit operator bool() const { return rgba != nullptr; }
+  };
+  [[nodiscard]] float topOf(const std::uint8_t* beyond, Size size);
+  // How much of what lies past white a light brings back, 0 to 1.
+  [[nodiscard]] float recovered(const Grade& grade);
 
   // Which pixels of the untouched photo belong to a part of it, 255 = all of the pixel.
   struct Mask {
@@ -201,20 +213,23 @@ namespace photo_edit {
   };
 
   // Brightness and contrast that suit the photo, read from a sample of its pixels. The rest of the recipe is kept.
-  [[nodiscard]] Recipe automatic(Recipe recipe, const std::uint8_t* rgba, Size size);
+  // With `beyond`, highlights that the photo lost come back too.
+  [[nodiscard]] Recipe automatic(Recipe recipe, const std::uint8_t* rgba, Size size, Beyond beyond = {});
 
   // Where the pixel x, y of the turned photo stands in the untouched one, counted in pixels.
   [[nodiscard]] std::size_t pixelAt(Size photo, const Recipe& recipe, int x, int y);
 
   // The finished picture without its marks. Without straightening every pixel is a pixel of the photo; with it they are resampled
-  // (Catmull-Rom). Uses up to `threads` threads; 0 = by core count.
-  [[nodiscard]] Picture render(const std::uint8_t* rgba, Size photo, const Recipe& recipe, unsigned threads = 0);
+  // (Catmull-Rom). Uses up to `threads` threads; 0 = by core count. `clear`: `rgba` is a `Beyond` itself, which says
+  // nothing of a patch.
+  [[nodiscard]] Picture render(const std::uint8_t* rgba, Size photo, const Recipe& recipe, unsigned threads = 0, Beyond beyond = {},
+                               bool clear = false);
 
   // The whole picture at a smaller size, each pixel the average of the ones it covers.
   [[nodiscard]] Picture shrunk(const std::uint8_t* rgba, Size size, int width, int height);
   // At most `longest` pixels on its longer side; a smaller picture stays as it is.
   [[nodiscard]] Picture preview(const std::uint8_t* rgba, Size size, int longest);
   // That preview of a photo with the patches on it.
-  [[nodiscard]] Picture mended(Picture preview, const std::uint8_t* rgba, Size size, std::span<const PatchPtr> patches);
+  [[nodiscard]] Picture mended(Picture preview, const std::uint8_t* rgba, Size size, std::span<const PatchPtr> patches, bool clear = false);
 
 } // namespace photo_edit

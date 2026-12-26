@@ -865,7 +865,9 @@ photo_edit::Grade PhotoEditor::autoGrade() {
     m_autoFor = on;
     const auto& preview = picture();
     if (part == nullptr || m_session->edges == nullptr) {
-      m_autoLight = photo_edit::automatic({}, preview.rgba.data(), {.width = preview.width, .height = preview.height}).grade;
+      const auto& past = beyond();
+      m_autoLight = photo_edit::automatic({}, preview.rgba.data(), {.width = preview.width, .height = preview.height},
+                                          {.rgba = past.rgba.empty() ? nullptr : past.rgba.data(), .top = m_session->top}).grade;
     } else {
       // Only the part counts, as the whole photo's light leaves it.
       const auto& small = m_session->edges->picture.rgba;
@@ -882,6 +884,9 @@ photo_edit::Grade PhotoEditor::autoGrade() {
   photo_edit::Grade g = gradeNow();
   g.brightness = m_autoLight->brightness;
   g.contrast = m_autoLight->contrast;
+  if (m_autoLight->highlights != 0.0F) {
+    g.highlights = m_autoLight->highlights;
+  }
   return g;
 }
 
@@ -1134,8 +1139,9 @@ bool PhotoEditor::onKey(const KeyboardEvent& event) {
 
 void PhotoEditor::ask(Ask what) {
   m_ink->finishText(); // a text being typed belongs to what is saved
-  if (what != Ask::Cancel && !m_going.empty()) {
+  if (what != Ask::Cancel && (!m_going.empty() || m_session->developing)) {
     m_askLater = what; // and so does what is just going
+    syncControls();
     return;
   }
   m_host.ask(what);
@@ -1156,6 +1162,9 @@ void PhotoEditor::sync() {
   patchesChanged();
   show(m_session->group); // the pointer draws only on a photo that is here
   syncControls();
+  if (m_askLater && !m_session->developing && m_going.empty()) {
+    ask(*std::exchange(m_askLater, std::nullopt));
+  }
 }
 
 void PhotoEditor::syncControls() {
@@ -1191,17 +1200,20 @@ void PhotoEditor::syncControls() {
   m_cancel->setEnabled(!at.busy);
   m_area->setEnabled(true); // it also keeps presses from what lies below
   m_name->setText(at.path.filename().string());
-  m_note->setText(i18n::tr(at.goes == Goes::Here     ? "desk.photo.note-kept"
+  m_note->setText(i18n::tr(at.developing             ? "desk.photo.note-raw-reading"
+                           : at.raw                  ? "desk.photo.note-raw"
+                           : at.goes == Goes::Here   ? "desk.photo.note-kept"
                            : at.goes == Goes::Beside ? "desk.photo.note-new"
                                                      : "desk.photo.note-pictures"));
-  const bool saves = on && at.changed();
+  const bool saves = on && !m_askLater && (at.raw || at.changed());
+  const bool saving = at.busy || m_askLater;
   const bool only = at.goes != Goes::Here; // there is nothing to choose from
-  m_save->setText(i18n::tr(at.busy ? "desk.photo.saving" : only ? "desk.photo.save-copy" : "desk.photo.save"));
+  m_save->setText(i18n::tr(saving ? "desk.photo.saving" : at.raw ? "desk.photo.save-photo" : only ? "desk.photo.save-copy" : "desk.photo.save"));
   m_save->setEnabled(saves);
   m_saveMore->setEnabled(on);
   m_saveMore->setVisible(!only);
   m_saveLine->setVisible(!only);
-  m_saveBar->setOpacity(saves || at.busy ? 1.0F : Style::enabledOpacity(false));
+  m_saveBar->setOpacity(saves || saving ? 1.0F : Style::enabledOpacity(false));
   syncParts();
 }
 
@@ -1284,6 +1296,7 @@ void PhotoEditor::doInvalidateGpuResources(Renderer& renderer) {
   for (TextureShaderNode* picture : {m_outside, m_inside, m_sharpNode}) {
     picture->setTexture({});
     photo_shader::setParts(*picture, {}, {}, {});
+    photo_shader::setBeyond(*picture, {}, 1.0F);
     photo_shader::setMarked(*picture, {}, {}, {});
   }
 }
@@ -1308,6 +1321,8 @@ void PhotoEditor::paint(Renderer& renderer) {
     const Recipe only{.turns = r.turns, .mirror = r.mirror};
     const photo_edit::Picture& photo = with.empty() ? at.preview : picture();
     m_turned = photo_edit::render(photo.rgba.data(), {.width = photo.width, .height = photo.height}, only);
+    const photo_edit::Picture& past = with.empty() ? at.beyond : beyond();
+    m_turnedBeyond = past.rgba.empty() ? photo_edit::Picture{} : photo_edit::render(past.rgba.data(), {.width = past.width, .height = past.height}, only);
     m_turnedFor = turned;
     m_turnedWith = with;
     m_thumbsFor.clear();
@@ -1324,6 +1339,19 @@ void PhotoEditor::paint(Renderer& renderer) {
     return textures.replace(texture, p.rgba.data(), p.width, p.height, TextureDataFormat::Rgba, TextureFilter::Linear, true);
   };
   m_painted = load(m_texture, m_turned) && load(m_small, small);
+  if (!m_turnedBeyond.rgba.empty()) {
+    load(m_beyond, m_turnedBeyond);
+    load(m_smallBeyond, photo_edit::preview(m_turnedBeyond.rgba.data(), {.width = m_turnedBeyond.width, .height = m_turnedBeyond.height}, kSmallPx));
+  } else {
+    for (TextureHandle* t : {&m_beyond, &m_smallBeyond}) {
+      if (t->id != 0) {
+        textures.unload(*t);
+        *t = {};
+      }
+    }
+  }
+  photo_shader::setBeyond(*m_outside, m_beyond.id, at.top);
+  photo_shader::setBeyond(*m_inside, m_beyond.id, at.top);
   m_outside->setTexture(m_texture.id);
   m_inside->setTexture(m_texture.id);
   m_size->setPicture(m_small);

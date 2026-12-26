@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
+#include "render/core/raw_preview.h"
 #include "state_file.h"
 #include "ui/files/photo_marks.h"
 
@@ -494,6 +495,13 @@ namespace photo_save {
       return own->kept;
     }
 
+    // The last edit of a raw file, which has nothing kept beside it: it is its own untouched original.
+    photo_edit::Recipe rawRecipe(const std::string& check) {
+      const auto text = readAll(noteFor(check));
+      const auto note = text ? fromJson(*text) : std::nullopt;
+      return note && note->check == check && note->kept.base == check ? note->kept.recipe : photo_edit::Recipe{};
+    }
+
     // Copies the untouched file away and makes sure it is on the disk.
     std::expected<std::string, Problem> keep(std::string_view bytes, const std::string& extension) {
       const std::string sum = sha256(bytes);
@@ -543,7 +551,7 @@ namespace photo_save {
 
   bool editable(const fs::path& file) {
     constexpr std::array kStill{".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".webp", ".heic", ".heif", ".avif", ".jxl", ".tif", ".tiff", ".bmp"};
-    return std::ranges::contains(kStill, lowerExtension(file));
+    return std::ranges::contains(kStill, lowerExtension(file)) || raw_preview::isRaw(file.native());
   }
 
   std::expected<Opened, Problem> open(const fs::path& file, const Codec& codec) {
@@ -561,8 +569,13 @@ namespace photo_save {
       return std::unexpected(Problem::Animated);
     }
     out.check = checkOf(*bytes);
-    out.kept = noteOf(out.path, out.check);
     out.bytes = std::move(*bytes);
+    out.raw = raw_preview::isRaw(out.path.native());
+    if (out.raw) {
+      out.recipe = rawRecipe(out.check);
+    } else {
+      out.kept = noteOf(out.path, out.check);
+    }
     if (out.kept && !out.kept->base.empty()) {
       auto base = readAll(storedAs(out.kept->base, out.kept->extension));
       if (base && sha256(*base) == out.kept->base) {
@@ -576,19 +589,46 @@ namespace photo_save {
     // the edited photo's, the edit would be made on top of itself.
     const bool again = out.kept && !out.kept->base.empty();
     auto photo = codec.decode(again ? storedAs(out.kept->base, out.kept->extension) : out.path, out.bytes);
+    if (out.raw && codec.develop) {
+      // Some cameras keep only a small picture: an edit of that would end up on another one.
+      constexpr int kLarge = 2600;
+      out.developing = photo && std::max(photo->width, photo->height) >= kLarge;
+      if (!out.developing) {
+        if (auto made = codec.develop(out.bytes, photo ? *photo : photo_edit::Picture{})) {
+          photo = std::move(made->shown);
+          out.beyond = std::move(made->beyond);
+        }
+      }
+    }
     if (!photo || photo->width <= 0 || photo->height <= 0 ||
         photo->rgba.size() != static_cast<std::size_t>(photo->width) * static_cast<std::size_t>(photo->height) * 4) {
       return std::unexpected(Problem::Unreadable);
     }
     out.photo = std::move(*photo);
+    out.top = out.beyond.rgba.empty() ? 1.0F : photo_edit::topOf(out.beyond.rgba.data(), out.size());
     out.recipe = photo_edit::cleaned(out.recipe, out.size());
     if (!takesFiles(out.path.parent_path())) {
       out.place = Place::Pictures;
-    } else if (photo_meta::formatOf(out.bytes) == photo_meta::Format::Other) {
+    } else if (out.raw || photo_meta::formatOf(out.bytes) == photo_meta::Format::Other) {
       out.place = Place::Beside;
     } else if (::access(out.path.c_str(), W_OK) != 0) {
       out.place = Place::Beside; // a file marked read-only is left as it is
     }
+    return out;
+  }
+
+  std::optional<Opened> developed(const Opened& photo, const Codec& codec) {
+    if (!photo.raw || !codec.develop) {
+      return std::nullopt;
+    }
+    auto made = codec.develop(photo.bytes, photo.photo);
+    // An edit made meanwhile counts in the pixels of the first picture.
+    if (!made || made->shown.width != photo.photo.width || made->shown.height != photo.photo.height) {
+      return std::nullopt;
+    }
+    Opened out{.path = photo.path, .check = photo.check, .bytes = photo.bytes, .photo = std::move(made->shown), .beyond = std::move(made->beyond),
+               .raw = true, .recipe = photo.recipe, .kept = photo.kept, .place = photo.place};
+    out.top = photo_edit::topOf(out.beyond.rgba.data(), out.size());
     return out;
   }
 
@@ -620,7 +660,7 @@ namespace photo_save {
     }
 
     photo_meta::Format format = photo_meta::formatOf(photo.bytes);
-    const bool foreign = format == photo_meta::Format::Other;
+    const bool foreign = photo.raw || format == photo_meta::Format::Other;
     std::string file;
     // Turned by its tag, the pixels stay as they are, and turning back gives the same file: nothing has to be kept beside
     // it. With something kept, the turn belongs to the recipe alone: in the tag too, the next edit would count it twice.
@@ -628,14 +668,15 @@ namespace photo_save {
     const bool original = photo.kept.has_value();
     const bool byTag = place != Place::Here || (st.st_nlink == 1 && (!original || photo.kept->base == photo.kept->original));
     bool stored = false; // the pixels are still the ones of the base file
-    if (format == photo_meta::Format::Jpeg && recipe.onlyTurned() && byTag) {
+    if (!foreign && format == photo_meta::Format::Jpeg && recipe.onlyTurned() && byTag) {
       if (auto turned = photo_meta::turnedJpeg(photo.bytes, recipe.turns, recipe.mirror)) {
         file = std::move(*turned);
         stored = true;
       }
     }
     if (file.empty()) {
-      const photo_edit::Picture picture = photo_marks::finished(photo.photo.rgba.data(), photo.size(), recipe);
+      const photo_edit::Picture picture = photo_marks::finished(photo.photo.rgba.data(), photo.size(), recipe,
+                                                                 {.rgba = photo.beyond.rgba.empty() ? nullptr : photo.beyond.rgba.data(), .top = photo.top});
       if (picture.rgba.empty()) {
         return std::unexpected(Problem::Failed);
       }
@@ -671,6 +712,12 @@ namespace photo_save {
         const auto written = writeFile(target, {.bytes = file, .mtimeNs = time, .from = &photo.path});
         if (written) {
           kLog.info("photo copy saved, {} bytes", file.size());
+          if (photo.raw) {
+            // The next edit of the raw file goes on from here.
+            const Kept kept{.original = photo.check, .base = photo.check, .extension = lowerExtension(photo.path), .recipe = recipe};
+            fs::create_directories(noteFor(photo.check).parent_path(), ec);
+            (void)writeStateFile(noteFor(photo.check), toJson(kept, photo.check));
+          }
           return Saved{.path = target, .place = place};
         }
         if (!fs::exists(target, ec)) {

@@ -1,8 +1,10 @@
 #include "photo_codec.h"
 
 #include "core/log.h"
+#include "render/core/color_profile.h"
 #include "render/core/image_decoder.h"
 #include "render/core/image_encoder.h"
+#include "render/core/raw_preview.h"
 
 #include <cstring>
 #include <dlfcn.h>
@@ -102,6 +104,16 @@ namespace {
 
   std::optional<photo_edit::Picture> decode(const fs::path& file, std::string_view bytes) {
     const auto* data = reinterpret_cast<const std::uint8_t*>(bytes.data());
+    if (raw_preview::isRaw(file.native())) {
+      const auto found = raw_preview::find({data, bytes.size()});
+      auto camera = found ? decodeWuffsImage(found->jpeg.data(), found->jpeg.size()) : std::unexpected(std::string());
+      if (!camera) {
+        return std::nullopt;
+      }
+      applyImageOrientation(camera->pixels, camera->width, camera->height, found->orientation);
+      convertToSrgb(found->jpeg.data(), found->jpeg.size(), camera->pixels, 4);
+      return photo_edit::Picture{.rgba = std::move(camera->pixels), .width = camera->width, .height = camera->height};
+    }
     auto image = photo_meta::formatOf(bytes) == photo_meta::Format::Webp ? decodeWebPImage(data, bytes.size()) : decodeWuffsImage(data, bytes.size());
     if (image) {
       return photo_edit::Picture{.rgba = std::move(image->pixels), .width = image->width, .height = image->height};
@@ -127,6 +139,6 @@ namespace {
 } // namespace
 
 const photo_save::Codec& photoCodec() {
-  static const photo_save::Codec codec{.decode = decode, .encode = encode};
+  static const photo_save::Codec codec{.decode = decode, .encode = encode, .develop = photo_raw::developed};
   return codec;
 }

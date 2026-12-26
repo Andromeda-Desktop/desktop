@@ -196,6 +196,7 @@ private:
   Flex* m_title = nullptr;
   Label* m_name = nullptr;
   Label* m_position = nullptr;
+  Flex* m_unshown = nullptr; // stands in for a photo that nothing here can read
   Flex* m_prev = nullptr;
   Flex* m_next = nullptr;
   Flex* m_actions = nullptr;

@@ -57,6 +57,7 @@ namespace photo_marks {
   [[nodiscard]] photo_edit::Picture softened(const photo_edit::Picture& photo);
 
   // photo_edit::render with the marks on it. Empty when a mark cannot be drawn: never a picture without it.
-  [[nodiscard]] photo_edit::Picture finished(const std::uint8_t* rgba, photo_edit::Size photo, const photo_edit::Recipe& recipe);
+  [[nodiscard]] photo_edit::Picture finished(const std::uint8_t* rgba, photo_edit::Size photo, const photo_edit::Recipe& recipe,
+                                             photo_edit::Beyond beyond = {});
 
 } // namespace photo_marks

@@ -69,6 +69,7 @@ void PhotoEditor::syncRemove() {
 }
 
 const Picture& PhotoEditor::picture() { return m_session->mended != nullptr ? *m_session->mended : m_session->preview; }
+const Picture& PhotoEditor::beyond() { return m_session->mendedBeyond != nullptr ? *m_session->mendedBeyond : m_session->beyond; }
 
 // The preview and everything read from it follow what was taken out.
 void PhotoEditor::patchesChanged() {
@@ -79,6 +80,9 @@ void PhotoEditor::patchesChanged() {
   }
   at.mendedWith = now;
   at.mended = now.empty() || at.pixels == nullptr ? nullptr : std::make_shared<const Picture>(photo_edit::mended(at.preview, at.pixels, at.size, now));
+  at.mendedBeyond = now.empty() || at.pixelsBeyond == nullptr
+      ? nullptr
+      : std::make_shared<const Picture>(photo_edit::mended(at.beyond, at.pixelsBeyond, at.size, now, true));
   at.edges = nullptr;
   at.patch = at.patch < static_cast<int>(now.size()) ? at.patch : -1;
   m_known.clear();

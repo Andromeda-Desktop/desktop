@@ -1,5 +1,7 @@
 #include "exif_date.h"
 
+#include "render/core/raw_preview.h"
+
 #include <array>
 #include <cerrno>
 #include <cmath>
@@ -456,7 +458,9 @@ namespace {
     }
     const std::string make = tiff.ascii(*ifd0, kTagMake);
     const std::string model = tiff.ascii(*ifd0, kTagModel);
-    out.camera = make.empty() || model.starts_with(make) ? model : model.empty() ? make : make + " " + model;
+    // "NIKON CORPORATION" and "NIKON D4" is one name; "SONY" and "ILCE-7M3" are two.
+    const std::string maker = make.substr(0, make.find(' '));
+    out.camera = make.empty() || model.starts_with(maker) ? model : model.empty() ? make : make + " " + model;
     out.taken = fromTiff(data);
     if (const auto exif = tiff.entry(*ifd0, kTagExifIfd); exif && exif->type == 4) {
       if (const auto ifd = tiff.u32(exif->at)) {
@@ -496,6 +500,9 @@ namespace {
 PhotoExif parsePhotoExif(std::string_view bytes) {
   if (bytes.starts_with("II*") || bytes.starts_with("MM")) {
     return photoFromTiff(bytes);
+  }
+  if (const std::string raw = raw_preview::exif({reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()}); !raw.empty()) {
+    return photoFromTiff(raw);
   }
   const auto tiff = jpegTiff(bytes);
   return tiff ? photoFromTiff(bytes.substr(tiff->first, tiff->second)) : PhotoExif{};

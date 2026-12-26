@@ -124,6 +124,51 @@ int main() {
   const Recipe crop{.cx = 0.1F, .cy = 0.0F, .cw = 0.5F, .ch = 0.5F, .grade = {.brightness = 0.3F, .shadows = 0.4F, .look = 4, .strength = 0.6F}};
   constexpr time_t kTaken = 1'600'000'000;
 
+  {
+    // A raw file is never written to: its edit is a new photo, and the next edit goes on from the last one. The small picture
+    // that this camera kept is not what is edited.
+    const fs::path aurora = photos / "Aurora.NEF";
+    const std::string raw = "II*" + std::string(200, '\0') + "raw data";
+    write(aurora, raw);
+    date(aurora, kTaken);
+    int seen = 0;
+    photo_save::Codec codec{.decode = [](const fs::path&, std::string_view) { return std::optional(picture(16, 12)); }, .encode = kCodec.encode,
+                            .develop = [&seen](std::string_view bytes, const Picture& camera) -> std::optional<photo_raw::Photo> {
+                              ++seen;
+                              CHECK(bytes.ends_with("raw data") && camera.width == 16);
+                              return photo_raw::Photo{.shown = picture(40, 32), .beyond = Picture{.rgba = std::vector<std::uint8_t>(40 * 32 * 4, 200), .width = 40, .height = 32}};
+                            }};
+    auto first = photo_save::open(aurora, codec);
+    CHECK(first && first->raw && !first->developing && first->size().width == 40 && first->place == Place::Beside && first->top > 1.0F && seen == 1);
+    auto saved = first ? photo_save::save(*first, crop, false, pictures, codec) : std::unexpected(Problem::Failed);
+    CHECK(saved && saved->path == photos / "Aurora.jpg" && saved->place == Place::Beside && !saved->original);
+    CHECK(read(aurora) == raw && seconds(aurora) == kTaken && seconds(photos / "Aurora.jpg") == kTaken + 1);
+    CHECK(filesIn(photos) == 2 && !photo_save::keptOf(aurora) && !photo_save::backToOriginal(aurora));
+    auto again = photo_save::open(aurora, codec);
+    CHECK(again && again->recipe == photo_edit::cleaned(crop, again->size()));
+    saved = again ? photo_save::save(*again, {}, false, pictures, codec) : std::unexpected(Problem::Failed);
+    CHECK(saved && saved->path == photos / "Aurora (edited).jpg"); // unchanged it is a photo too
+    // A large picture of the camera's is there at once, and the one from the raw data takes its place.
+    codec.decode = [](const fs::path&, std::string_view) { return std::optional(picture(2600, 2)); };
+    codec.develop = [](std::string_view, const Picture& camera) { return std::optional(photo_raw::Photo{.shown = camera, .beyond = camera}); };
+    first = photo_save::open(aurora, codec);
+    CHECK(first && first->developing && first->beyond.rgba.empty());
+    const auto developed = first ? photo_save::developed(*first, codec) : std::nullopt;
+    CHECK(developed && !developed->developing && !developed->beyond.rgba.empty() && developed->check == first->check);
+    // One of another size cannot: the edit counts in its pixels.
+    codec.develop = [](std::string_view, const Picture&) { return std::optional(photo_raw::Photo{.shown = picture(8, 6), .beyond = picture(8, 6)}); };
+    CHECK(first && !photo_save::developed(*first, codec));
+    // Without LibRaw the camera's picture is what there is; with neither there is no photo.
+    codec.develop = [](std::string_view, const Picture&) { return std::optional<photo_raw::Photo>(); };
+    codec.decode = [](const fs::path&, std::string_view) { return std::optional(picture(16, 12)); };
+    first = photo_save::open(aurora, codec);
+    CHECK(first && first->size().width == 16 && first->top == 1.0F);
+    codec.decode = [](const fs::path&, std::string_view) { return std::optional<Picture>(); };
+    CHECK(photo_save::open(aurora, codec).error_or(Problem::Failed) == Problem::Unreadable);
+    fs::remove_all(photos);
+    fs::create_directories(photos);
+  }
+
   // An edit takes the photo's place; its original, tags and place in the order stay.
   const fs::path lake = photos / "Lake.jpg";
   const std::string untouched = jpeg(picture(40, 32));

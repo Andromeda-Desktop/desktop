@@ -9329,6 +9329,8 @@
       "note-kept": "The original is kept",
       "note-new": "Saves as a new photo",
       "note-pictures": "Saves to Pictures",
+      "note-raw": "Raw, stays as it is",
+      "note-raw-reading": "Reading the raw file…",
       "original-kept": "Original kept",
       "parts": {
         "add": "Part",
@@ -9368,6 +9370,7 @@
       "save-copy-note": "A new photo beside this one",
       "save-more": "More ways to save",
       "save-note": "Replaces the photo, keeps the original",
+      "save-photo": "Save as Photo",
       "save-tip": "Save (Ctrl+S)",
       "saving": "Saving…",
       "shadows": "Shadows",
@@ -9409,6 +9412,7 @@
       "turn-tip": "Turn right (R)",
       "undo": "Undo (Ctrl+Z)",
       "warmth": "Warmth",
+      "unshown": "This photo can’t be shown",
       "zoom-fit": "Show the whole photo (Ctrl+0)"
     },
     "edit": {

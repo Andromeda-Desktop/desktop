@@ -136,7 +136,7 @@ void PhotoEditor::buildParts() {
 }
 
 std::vector<TextureHandle*> PhotoEditor::ownTextures() {
-  std::vector<TextureHandle*> all{&m_texture, &m_small, &m_hazy, &m_ofPart, &m_marked, &m_sharpTexture};
+  std::vector<TextureHandle*> all{&m_texture, &m_small, &m_hazy, &m_ofPart, &m_marked, &m_sharpTexture, &m_sharpBeyond, &m_beyond, &m_smallBeyond};
   for (TextureHandle& t : m_covers) {
     all.push_back(&t);
   }
@@ -278,16 +278,16 @@ void PhotoEditor::sharpen(Renderer& renderer) {
     view = {.left = std::min(view.left, u), .top = std::min(view.top, v), .right = std::max(view.right, u), .bottom = std::max(view.bottom, v)};
   }
   const auto holds = [&](const Sharp& s) {
-    return s.turns == r.turns && s.mirror == r.mirror && s.region.left <= view.left && s.region.top <= view.top && s.region.right >= view.right &&
+    return s.pixels == at.pixels && s.turns == r.turns && s.mirror == r.mirror && s.region.left <= view.left && s.region.top <= view.top && s.region.right >= view.right &&
         s.patches == r.patches && s.region.bottom >= view.bottom && s.scale >= std::min(1.0F, scale) * 0.9F && s.scale <= std::max(have, std::min(1.0F, scale)) * 2.5F;
   };
   const bool fresh = m_sharp != nullptr && holds(*m_sharp);
   if (!fresh && !m_sharpening) {
     m_sharpening = true;
-    auto next = std::make_shared<Sharp>(Sharp{.region = grown(view, 0.2F), .turns = r.turns, .mirror = r.mirror, .scale = std::min(1.0F, scale), .patches = r.patches, .picture = {}});
+    auto next = std::make_shared<Sharp>(Sharp{.region = grown(view, 0.2F), .turns = r.turns, .mirror = r.mirror, .scale = std::min(1.0F, scale), .patches = r.patches, .pixels = at.pixels, .picture = {}, .beyond = {}});
     BlockingPool::instance().run<std::shared_ptr<Sharp>>(
         m_alive,
-        [next, source = at.source, pixels = at.pixels, size = at.size, photo] {
+        [next, source = at.source, pixels = at.pixels, beyond = at.pixelsBeyond, size = at.size, photo] {
           Bounds& b = next->region;
           // On whole pixels, so that it lies exactly over the photo.
           const auto w = static_cast<float>(photo.width);
@@ -295,14 +295,16 @@ void PhotoEditor::sharpen(Renderer& renderer) {
           b = {.left = std::floor(b.left * w) / w, .top = std::floor(b.top * h) / h, .right = std::ceil(b.right * w) / w, .bottom = std::ceil(b.bottom * h) / h};
           const Recipe part{.patches = next->patches, .turns = next->turns, .mirror = next->mirror, .cx = ((b.left + b.right) / 2.0F) - 0.5F, .cy = ((b.top + b.bottom) / 2.0F) - 0.5F,
                             .cw = b.right - b.left, .ch = b.bottom - b.top, .grade = {}, .parts = {}, .marks = {}};
-          Picture whole = photo_edit::render(pixels, size, part);
-          if (next->scale < 0.8F) {
-            whole = photo_edit::shrunk(whole.rgba.data(), sizeOf(whole), static_cast<int>(std::ceil(static_cast<float>(whole.width) * next->scale)),
-                                       static_cast<int>(std::ceil(static_cast<float>(whole.height) * next->scale)));
-          } else {
-            next->scale = 1.0F;
+          next->scale = next->scale < 0.8F ? next->scale : 1.0F;
+          const auto cut = [&](const std::uint8_t* from, bool clear) {
+            const Picture whole = photo_edit::render(from, size, part, 0, {}, clear);
+            return photo_edit::shrunk(whole.rgba.data(), sizeOf(whole), static_cast<int>(std::ceil(static_cast<float>(whole.width) * next->scale)),
+                                      static_cast<int>(std::ceil(static_cast<float>(whole.height) * next->scale)));
+          };
+          next->picture = cut(pixels, false);
+          if (beyond != nullptr) {
+            next->beyond = cut(beyond, true);
           }
-          next->picture = std::move(whole);
           return next;
         },
         [this](std::shared_ptr<Sharp> done) {
@@ -312,7 +314,7 @@ void PhotoEditor::sharpen(Renderer& renderer) {
           refresh();
         });
   }
-  if (m_sharp == nullptr || m_sharp->turns != r.turns || m_sharp->mirror != r.mirror || m_sharp->patches != r.patches || m_sharp->picture.rgba.empty()) {
+  if (m_sharp == nullptr || m_sharp->pixels != at.pixels || m_sharp->turns != r.turns || m_sharp->mirror != r.mirror || m_sharp->patches != r.patches || m_sharp->picture.rgba.empty()) {
     m_sharpNode->setVisible(false);
     return;
   }
@@ -321,6 +323,10 @@ void PhotoEditor::sharpen(Renderer& renderer) {
     const Picture& p = m_sharp->picture;
     m_sharpPainted = textures.replace(m_sharpTexture, p.rgba.data(), p.width, p.height, TextureDataFormat::Rgba, TextureFilter::Linear, true);
     m_sharpNode->setTexture(m_sharpTexture.id);
+    const Picture& past = m_sharp->beyond;
+    const bool deep = !past.rgba.empty() &&
+        textures.replace(m_sharpBeyond, past.rgba.data(), past.width, past.height, TextureDataFormat::Rgba, TextureFilter::Linear, true);
+    photo_shader::setBeyond(*m_sharpNode, deep ? m_sharpBeyond.id : TextureId{}, at.top);
     paintParts(renderer, false);
     std::vector<const Cover*> covers;
     for (const auto& part : r.parts) {
@@ -862,7 +868,7 @@ void PhotoEditor::paintThumbs(Renderer& renderer) {
   if (turnedOver || m_thumbsFor.empty() || wanted[0] != m_thumbsFor[0]) {
     const bool own = part != nullptr && load(m_ofPart, lit(*part->mask, kStripPx, nullptr, false));
     for (PhotoDial* dial : m_dials) {
-      dial->setPicture(own ? m_ofPart : m_small);
+      dial->setPicture(own ? m_ofPart : m_small, own ? TextureId{} : m_smallBeyond.id, m_session->top);
     }
     for (PhotoTile* tile : m_tiles) {
       if (std::ranges::none_of(m_drawTools, [tile](const ToolTile& t) { return t.tile == tile; })) {

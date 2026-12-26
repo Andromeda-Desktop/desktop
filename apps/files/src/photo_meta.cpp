@@ -1,6 +1,7 @@
 #include "photo_meta.h"
 
 #include "exif_date.h"
+#include "render/core/raw_preview.h"
 
 #include <algorithm>
 #include <array>
@@ -818,9 +819,11 @@ namespace photo_meta {
       return afterOffset(boxBody(boxesOf(file), "Exif"));
     }
     if (file.size() >= 12 && file.substr(4, 4) == "ftyp") {
-      return heifExif(file);
+      if (std::string exif = heifExif(file); !exif.empty()) {
+        return exif;
+      }
     }
-    return {};
+    return raw_preview::exif({reinterpret_cast<const std::uint8_t*>(file.data()), file.size()});
   }
 
   std::string jpegWithExif(std::string_view jpeg, std::string exif, photo_edit::Size size) {

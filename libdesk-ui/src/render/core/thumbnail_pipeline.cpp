@@ -9,6 +9,7 @@
 #include "protocols/xdg_dirs.h"
 #include "render/core/codec_libraries.h"
 #include "render/core/image_decoder.h"
+#include "render/core/raw_preview.h"
 #include "util/file_utils.h"
 
 #include <algorithm>
@@ -140,7 +141,8 @@ namespace thumbnail_pipeline {
     using Decoder = std::expected<DecodedRasterImage, std::string> (*)(const std::uint8_t*, std::size_t);
 
     std::optional<std::vector<std::uint8_t>> decodeFitted(
-        const std::vector<std::uint8_t>& bytes, int targetPx, int& width, int& height, Decoder decode = decodeWuffsImage
+        const std::vector<std::uint8_t>& bytes, int targetPx, int& width, int& height, Decoder decode = decodeWuffsImage,
+        ImageOrientation still = ImageOrientation::Normal
     ) {
       if (bytes.empty()) {
         return std::nullopt;
@@ -149,6 +151,7 @@ namespace thumbnail_pipeline {
       if (!decoded) {
         return std::nullopt;
       }
+      applyImageOrientation(decoded->pixels, decoded->width, decoded->height, still);
       width = decoded->width;
       height = decoded->height;
       auto rgb = rgbaToRgb(decoded->pixels);
@@ -211,6 +214,10 @@ namespace thumbnail_pipeline {
     std::optional<std::vector<std::uint8_t>> rgb;
     if (decodesInProcess(path)) {
       rgb = decodeFitted(FileUtils::readBinaryFile(path), targetPx, out.width, out.height);
+    } else if (raw_preview::isRaw(path)) {
+      if (const auto taken = raw_preview::read(path)) {
+        rgb = decodeFitted(taken->jpeg, targetPx, out.width, out.height, decodeWuffsImage, taken->orientation);
+      }
     }
     if (!rgb) {
       if (thumbnailer && thumbnailer(path, targetPx)) {

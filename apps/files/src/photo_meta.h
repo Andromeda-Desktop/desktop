@@ -26,7 +26,7 @@ namespace photo_meta {
   // away or hidden stays in the file. `encoded` alone when the original cannot be read.
   [[nodiscard]] std::string carriedOver(std::string_view original, std::string_view encoded, photo_edit::Size size);
 
-  // The EXIF block (from its TIFF header) of any photo Photos opens: JPEG, PNG, WebP, HEIF, AVIF and JPEG XL. Empty
+  // The EXIF block (from its TIFF header) of any photo Photos opens: JPEG, PNG, WebP, HEIF, AVIF, JPEG XL, TIFF and raw. Empty
   // when it has none.
   [[nodiscard]] std::string exifOf(std::string_view file);
   // A JPEG with this EXIF block, cleaned as in carriedOver. The JPEG as it came when the block is empty or too large.

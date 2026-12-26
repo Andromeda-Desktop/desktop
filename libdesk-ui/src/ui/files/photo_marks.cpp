@@ -495,8 +495,8 @@ namespace photo_marks {
     }
   }
 
-  Picture finished(const std::uint8_t* rgba, Size photo, const Recipe& recipe) {
-    Picture out = photo_edit::render(rgba, photo, recipe);
+  Picture finished(const std::uint8_t* rgba, Size photo, const Recipe& recipe, photo_edit::Beyond beyond) {
+    Picture out = photo_edit::render(rgba, photo, recipe, 0, beyond);
     if (recipe.marks.empty() || out.rgba.empty()) {
       return out;
     }
