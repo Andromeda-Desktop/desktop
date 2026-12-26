@@ -21,6 +21,9 @@ struct SessionActionHooks {
   // Before every "reboot", "reboot_uefi" and "shutdown", whoever asked for it. True: it is held back, as somebody else
   // is still logged in and the user is being asked.
   std::function<bool(std::string_view action)> onHold;
+  // Before the hooks above. `done(true)`: `run` is not to go on now, as the system updates; it ends here as a failed
+  // request, and whoever answered starts it again.
+  std::function<void(const SessionPanelActionConfig& run, std::function<void(bool held)> done)> onWait;
 };
 
 class SessionActionRunner {
@@ -75,6 +78,13 @@ private:
   ) const;
   [[nodiscard]] SessionActionHooks::AsyncHook hookFor(std::string_view action) const;
   [[nodiscard]] bool held(std::string_view action, const std::function<void()>& failed) const;
+  // Asks onWait before a request that has a hook; `go` or `drop` runs once.
+  void afterWait(
+      const SessionActionHooks::AsyncHook& hook, const SessionPanelActionConfig& run, std::function<void()> go,
+      std::function<void()> drop
+  ) const;
+  // A shell command in place of the built-in action.
+  void runCommand(const SessionPanelActionConfig& run, std::string command, std::function<void()> failed) const;
 
   CompositorPlatform& m_platform;
   LockScreen& m_lockScreen;
