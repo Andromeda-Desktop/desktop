@@ -26,6 +26,7 @@
 #include <vector>
 
 std::uint64_t textAtlasProofGrowths() noexcept;
+std::uint64_t textAtlasMultiProofDraws() noexcept;
 
 namespace {
   void check(bool ok,const char* what){if(!ok)throw std::runtime_error(what);}
@@ -79,6 +80,7 @@ struct OwnPmu {
   struct Result {
     std::vector<std::vector<std::uint8_t>> frames;
     std::uint64_t growths=0;
+    std::uint64_t multi=0;
   };
 
   Result render(int initial,float scale,bool heavy){
@@ -88,6 +90,7 @@ struct OwnPmu {
     const int w=heavy?1280:640,h=heavy?720:360;
     const int bw=static_cast<int>(w*scale),bh=static_cast<int>(h*scale);
     const auto before=textAtlasProofGrowths();
+    const auto multiBefore=textAtlasMultiProofDraws();
     GlSharedContext shared;
     shared.initializeSurfaceless();
     RenderContext context;
@@ -131,6 +134,7 @@ struct OwnPmu {
     for(int frame=0;frame<4;++frame){
       if(interaction)glFinish();
       const auto growth0=textAtlasProofGrowths();
+      const auto multi0=textAtlasMultiProofDraws();
       if(pmu)pmu->start();
       const auto w0=wallMs(),c0=cpuMs();
       if(interaction&&frame==0)rows[0]->setText("Warm label ready");
@@ -154,6 +158,7 @@ struct OwnPmu {
       const auto submit=cpuMs()-c0;
       if(interaction){
         glFinish();const auto finish=wallMs()-w0;const auto work=pmu->stop();
+        std::printf("ATLASMULTI initial=%d scale=%.1f frame=%d multi=%llu\n",initial,scale,frame,static_cast<unsigned long long>(textAtlasMultiProofDraws()-multi0));
         std::printf("ATLASPERF initial=%d scale=%.1f frame=%d growth=%llu layout_ms=%.4f cpu_ms=%.4f finish_ms=%.4f instructions=%.0f cycles=%.0f\n",initial,scale,frame,static_cast<unsigned long long>(textAtlasProofGrowths()-growth0),layout,submit,finish,work[0],work[1]);
       }
       auto& pixels=result.frames.emplace_back(static_cast<std::size_t>(bw)*bh*4);
@@ -171,6 +176,7 @@ struct OwnPmu {
       std::printf("ATLASPROOF reset exact initial=%d scale=%.1f heavy=%d\n",initial,scale,static_cast<int>(heavy));
     }
     result.growths=textAtlasProofGrowths()-before;
+    result.multi=textAtlasMultiProofDraws()-multiBefore;
     std::printf("ATLASPROOF summary initial=%d scale=%.1f heavy=%d growths=%llu complete_frames=%zu\n",
         initial,scale,static_cast<int>(heavy),static_cast<unsigned long long>(result.growths),result.frames.size());
     target.destroy();
@@ -192,7 +198,11 @@ int main(){
           auto sample=render(initial,scale,true);
           if(reference.empty())reference=sample.frames;
           else {check(reference.size()==sample.frames.size(),"frame count");for(std::size_t i=0;i<reference.size();++i){++comparisons;exact=exact&&reference[i]==sample.frames[i];}}
-          if(initial==512)check(sample.growths>0,"interaction did not grow candidate");
+          if(initial==512) {
+            check(sample.growths>0,"interaction did not grow candidate");
+            if(std::getenv("ANDROMEDA_MULTI_TEXTURE_BATCH")&&std::getenv("ANDROMEDA_TEST_ATLAS_SHUFFLE"))
+              check(sample.multi>0,"multitexture shader did not draw");
+          }
           else check(sample.growths==0,"fixed page grew");
         }
       }
