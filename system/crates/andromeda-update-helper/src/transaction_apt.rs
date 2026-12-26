@@ -48,7 +48,11 @@ pub struct Outcome {
 }
 
 pub(super) fn apt_get() -> Command {
-    let mut cmd = Command::new("apt-get");
+    apt_get_at("apt-get")
+}
+
+fn apt_get_at(program: &str) -> Command {
+    let mut cmd = Command::new(program);
     cmd.env("LC_ALL", "C").env("DEBIAN_FRONTEND", "noninteractive");
     // unattended-upgrades stays on (Ubuntu's daily security default); wait for its dpkg lock instead of failing.
     cmd.args(["-o", "DPkg::Lock::Timeout=600"]);
@@ -263,9 +267,14 @@ fn snap_targets(text: &str) -> Vec<String> {
 }
 
 /// Finishes a cut-off dpkg run: configures the unpacked packages, then completes what apt left half done. dpkg's
-/// own lock dies with its process, so there is no stale lock.
-pub fn repair(_targets: &[String], _journal_time: std::time::SystemTime) -> Result<()> {
-    let configure = Command::new("dpkg")
+/// own lock dies with its process, so there is no stale lock. A package that apt would remove for it is a question, as in
+/// an upgrade: while one is not in `accepted` nothing is removed, and the questions are returned.
+pub fn repair(_targets: &[String], _journal_time: std::time::SystemTime, accepted: &[String]) -> Result<Vec<String>> {
+    repair_with("dpkg", "apt-get", accepted)
+}
+
+fn repair_with(dpkg: &str, apt: &str, accepted: &[String]) -> Result<Vec<String>> {
+    let configure = Command::new(dpkg)
         .env("LC_ALL", "C")
         .env("DEBIAN_FRONTEND", "noninteractive")
         .args(["--force-confdef", "--force-confold", "--configure", "-a"])
@@ -275,8 +284,18 @@ pub fn repair(_targets: &[String], _journal_time: std::time::SystemTime) -> Resu
     if !configure.success() {
         bail!("dpkg --configure -a: {configure}");
     }
-    let fix = apt_get()
+    let sim = apt_get_at(apt).args(["-s", "-f", "install"]).output().context("apt-get -s -f install")?;
+    if !sim.status.success() {
+        bail!("apt-get -s -f install: {}", String::from_utf8_lossy(&sim.stderr).trim());
+    }
+    let (_, removed) = plan(&String::from_utf8_lossy(&sim.stdout));
+    let questions: Vec<String> = removed.iter().map(|name| format!("remove {name}")).collect();
+    if !crate::helper::consented(&questions, accepted) {
+        return Ok(questions);
+    }
+    let fix = apt_get_at(apt)
         .args(["-y", "-q", "-f", "install"])
+        .args(if removed.is_empty() { &["--no-remove"][..] } else { &[][..] })
         .args(["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"])
         .stdin(Stdio::null())
         .status()
@@ -284,7 +303,7 @@ pub fn repair(_targets: &[String], _journal_time: std::time::SystemTime) -> Resu
     if !fix.success() {
         bail!("apt-get -f install: {fix}");
     }
-    Ok(())
+    Ok(Vec::new())
 }
 
 /// Installs one package with what it needs. A plan that removes something stops it: nobody was asked about that.
@@ -466,6 +485,45 @@ mod tests {
         let (targets, removed) = plan(text);
         assert_eq!(targets, ["apt 3.2.1ubuntu0.1"]);
         assert_eq!(removed, ["oldpkg"]);
+    }
+
+    /// Stand-ins for dpkg and apt-get that write down how they are called. The plan of `-s` is `plan`.
+    fn stand_ins(dir: &std::path::Path, plan: &str) -> (String, String) {
+        use std::os::unix::fs::PermissionsExt;
+        let calls = dir.join("calls").display().to_string();
+        std::fs::write(dir.join("plan"), plan).unwrap();
+        let tool = |name: &str, body: &str| {
+            let file = dir.join(name);
+            std::fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            file.display().to_string()
+        };
+        let apt = format!(
+            "case \" $* \" in *' -s '*) cat {} ;; *) echo \"apt $*\" >> {calls} ;; esac",
+            dir.join("plan").display()
+        );
+        (tool("dpkg", &format!("echo \"dpkg $*\" >> {calls}")), tool("apt-get", &apt))
+    }
+
+    #[test]
+    fn a_repair_asks_before_it_removes_a_package() {
+        let dir = tempfile::tempdir().unwrap();
+        let ran = || std::fs::read_to_string(dir.path().join("calls")).unwrap_or_default().contains("apt ");
+        let (dpkg, apt) = stand_ins(dir.path(), "Inst lib [1] (2 Ubuntu:26.04 [amd64])\nRemv app [2]\n");
+        assert_eq!(repair_with(&dpkg, &apt, &[]).unwrap(), ["remove app"]);
+        assert_eq!(repair_with(&dpkg, &apt, &["remove other".to_owned()]).unwrap(), ["remove app"]);
+        assert!(!ran());
+        assert!(repair_with(&dpkg, &apt, &["remove app".to_owned()]).unwrap().is_empty());
+        assert!(ran());
+    }
+
+    #[test]
+    fn a_repair_without_removals_stays_without_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let (dpkg, apt) = stand_ins(dir.path(), "Inst lib [1] (2 Ubuntu:26.04 [amd64])\n");
+        assert!(repair_with(&dpkg, &apt, &[]).unwrap().is_empty());
+        let calls = std::fs::read_to_string(dir.path().join("calls")).unwrap();
+        assert!(calls.lines().any(|call| call.starts_with("apt ") && call.contains(" --no-remove ")), "{calls}");
     }
 
     #[test]

@@ -33,12 +33,11 @@ fn main() -> Result<()> {
         Some("--run-migrations") => migrations::run(migrations_dir, &state_dir, true).map(|_| ()),
         // andromeda-update-recover.service at boot. SIGTERM only cancels the token, which recover ignores: a stop
         // waits.
-        Some("--recover") => {
-            andromeda_rt::run(
-                1,
-                |_| async move { tokio::task::spawn_blocking(move || guard::recover(&state_dir)).await? },
-            )
-        }
+        Some("--recover") => andromeda_rt::run(1, |_| async move {
+            let questions = tokio::task::spawn_blocking(move || guard::recover(&state_dir, &[])).await??;
+            anyhow::ensure!(questions.is_empty(), "the next update asks first: {}", questions.join("; "));
+            Ok(())
+        }),
         _ => andromeda_rt::run(andromeda_rt::BLOCKING_THREADS, |shutdown| serve(shutdown, state_dir)),
     }
 }
