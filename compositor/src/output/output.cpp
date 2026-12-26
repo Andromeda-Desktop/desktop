@@ -2430,7 +2430,9 @@ namespace andromeda {
         || m_mirrorSource != nullptr || m_hdrTransition.pending(m_output->enabled, hdrRequested())
         || m_server->animationsActiveFor(this) || externalRenderLocks() > 0 || tearingRequested()
         || !outputFrameAllowed(m_server->stopping(), m_server->session());
-    armLateLatch(m_lateLatch.holdUntil(nowNs, busy ? 0 : m_lastPresentNs));
+    // A scene that changed its layout since the scanned-out frame may need drawing: that frame cannot wait.
+    const bool samePlainScanout = m_plainScanoutSerial == wlr_scene_hit_serial(m_server->scene());
+    armLateLatch(m_lateLatch.holdUntil(nowNs, busy || !samePlainScanout ? 0 : m_lastPresentNs));
     return m_lateLatchTimer.at() != 0;
   }
 
@@ -3136,6 +3138,9 @@ namespace andromeda {
     const wlr_scene_direct_scanout_status status = wlr_scene_output_direct_scanout_status(m_sceneOutput);
     // On an overlay plane the window still reaches the display uncopied; only the surfaces above it composite.
     const bool active = status == WLR_SCENE_DIRECT_SCANOUT_ACTIVE || status == WLR_SCENE_DIRECT_SCANOUT_OVERLAY;
+    m_plainScanoutSerial = status == WLR_SCENE_DIRECT_SCANOUT_ACTIVE
+        ? std::optional<uint64_t>(wlr_scene_hit_serial(m_server->scene()))
+        : std::nullopt;
     const std::string_view reason = directScanoutReason(status);
     const View* view = nullptr;
     if (wlr_scene_buffer* buffer = wlr_scene_output_direct_scanout_buffer(m_sceneOutput)) {

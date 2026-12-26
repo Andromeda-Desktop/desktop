@@ -713,6 +713,8 @@ namespace andromeda {
 #endif
     TearingCommitRecovery m_tearingRecovery;
     std::shared_ptr<const DirectScanoutState> m_builtScanout = std::make_shared<const DirectScanoutState>();
+    // The scene's hit serial when the last built frame was a client buffer alone on the primary plane; unset otherwise.
+    std::optional<uint64_t> m_plainScanoutSerial;
     // Buffer layout of the last passed async page-flip test, reused while the layout stays the same.
     struct TearingTest {
       uint32_t format = 0;
