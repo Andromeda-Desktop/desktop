@@ -1394,6 +1394,7 @@ if build_tests
   _cpp_test_names = [
     'async_file_writer',
     'desktop_theme',
+    'frozen_end',
     'theme_switch_model',
     'theme_package',
     'theme_resolve',
@@ -1778,7 +1779,6 @@ if build_tests
     'wayland_output_scale',
     'wayland_toplevels_identity',
     'webp_decoder',
-    'frozen_end',
     'widget_action',
     'widget_definition',
     'widget_settings_schema',
