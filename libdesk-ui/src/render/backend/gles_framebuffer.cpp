@@ -3,6 +3,8 @@
 #include "render/core/texture_manager.h"
 
 #include <utility>
+#include <cstdio>
+#include <cstdlib>
 
 GlesFramebuffer::~GlesFramebuffer() { destroy(); }
 
@@ -59,6 +61,7 @@ bool GlesFramebuffer::create(TextureManager& textures, std::uint32_t width, std:
 
   m_width = width;
   m_height = height;
+  if(std::getenv("ANDROMEDA_RENDER_INVENTORY")!=nullptr) std::fprintf(stderr,"TEXMEM role gen=%llu id=%u role=framebuffer w=%u h=%u\n",static_cast<unsigned long long>(m_color.generation),static_cast<unsigned>(m_color.id.value()),width,height);
   return true;
 }
 
