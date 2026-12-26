@@ -144,7 +144,7 @@ public:
   void addInternalActionCallback(ActionInvokeCallback callback);
   void setCloseCallback(CloseCallback callback);
   // In-process observers of the moment a notification is gone for the user, with the same reason and timing as
-  // the D-Bus NotificationClosed: an expired one with actions reports only once dismissed from history.
+  // the D-Bus NotificationClosed: an expired one with actions in the history reports only once dismissed from it.
   void addCloseObserver(CloseCallback callback);
   // The user copied the login code notification `id` brought, so whatever else offers it lets it go.
   void codeCopied(uint32_t id) const {
@@ -341,7 +341,8 @@ private:
   AppMutes m_mutes;
   OneAlert m_oneAlert;
   std::function<void()> m_mutesChangedCallback;
-  /// Expired notifications with actions: NotificationClosed deferred until dismiss, action, or history removal.
+  /// Expired notifications with actions and a history entry: NotificationClosed deferred until dismiss, action, or
+  /// history removal.
   /// The deferred signal still reaches the notification's sender, and its owner can still close it.
   struct PendingClose {
     NotificationOwner owner;
