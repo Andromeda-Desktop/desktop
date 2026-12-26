@@ -521,6 +521,10 @@ if not meson.is_subproject()
 endif
 
 if is_wayland and not meson.is_subproject()
+  executable('shader_preload_lifetime_proof', 'tests/shader_preload_lifetime_proof.cpp', dependencies: desk_ui_dep, build_by_default: false)
+  executable('cache_context_retry_proof', 'tests/cache_context_retry_proof.cpp', dependencies: desk_ui_dep, build_by_default: false)
+  executable('cache_file_generation_proof', 'tests/cache_file_generation_proof.cpp', dependencies: desk_ui_dep, build_by_default: false)
+  test('image_uniform_cache', executable('image_uniform_cache_test', 'tests/image_uniform_cache_test.cpp', dependencies: desk_ui_dep))
   test('freedesktop_thumbnails', executable('freedesktop_thumbnails_test', 'tests/freedesktop_thumbnails_test.cpp',
     dependencies: desk_ui_dep))
   test('draw_batches', executable('draw_batches_test', 'tests/draw_batches_test.cpp', dependencies: desk_ui_dep))

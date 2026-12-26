@@ -9,8 +9,11 @@
 #include <cerrno>
 #include <chrono>
 #include <clocale>
+#include <cstdlib>
+#include <string_view>
 #include <exception>
 #include <optional>
+#include <stdexcept>
 #include <thread>
 #include <poll.h>
 
@@ -35,6 +38,8 @@ AppLoop::~AppLoop() = default;
 
 bool AppLoop::initialize(bool sharedGl, const std::string& appId) {
   m_sharedGl = sharedGl;
+  const char* spareExperiment = std::getenv("ANDROMEDA_TEST_SPARE_PRELOAD");
+  const bool preloadSpare = !sharedGl && spareExperiment != nullptr && std::string_view(spareExperiment) == "1";
   sys::ignoreSigpipe();
   // Name order, dates and Compose follow the user's locale; parsed numbers (JSON, mpv, SVG) keep the point.
   std::setlocale(LC_ALL, "");
@@ -48,14 +53,14 @@ bool AppLoop::initialize(bool sharedGl, const std::string& appId) {
   // GL attach waits only for EGL; the program preload goes on after it, and a program create waits for the preload.
   auto ready = std::make_shared<std::promise<void>>();
   m_eglReady = ready->get_future();
-  m_egl = std::async(std::launch::async, [this, sharedGl, appId, ready] {
+  m_egl = std::async(std::launch::async, [this, sharedGl, appId, ready, preloadSpare] {
     try {
       m_gl.initialize(display(), sharedGl);
     } catch (...) {
       ready->set_exception(std::current_exception());
       return;
     }
-    m_gl.preloadPrograms(appId, [&ready] { ready->set_value(); });
+    m_gl.preloadPrograms(appId, [&ready] { ready->set_value(); }, preloadSpare);
   });
   try {
     m_render.initializeText();
@@ -63,9 +68,13 @@ bool AppLoop::initialize(bool sharedGl, const std::string& appId) {
     kLog.error("text setup failed: {}", e.what());
     return false;
   }
-  m_render.attachGlLater([this] {
+  m_render.attachGlLater([this, preloadSpare] {
     const auto waitStart = std::chrono::steady_clock::now();
     m_eglReady.get();
+    // The unshared spare is the render context itself, so its worker must have exited.
+    if (preloadSpare) {
+      m_egl.wait();
+    }
     startup_metrics::recordEglWait(
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - waitStart).count()
     );
@@ -95,6 +104,10 @@ void AppLoop::quit(int code) {
 }
 
 void AppLoop::recoverGraphics() {
+  // Retry through GraphicsRecovery instead of tearing down a root still current on the startup worker.
+  if (m_egl.valid() && m_egl.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+    throw std::runtime_error("GL startup worker is still active");
+  }
   m_textures.abandonGpuResources();
   m_render.prepareForGraphicsReset();
   m_gl.recreateRootContext();

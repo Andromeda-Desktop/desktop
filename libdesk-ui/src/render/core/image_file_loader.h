@@ -5,10 +5,23 @@
 
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <string>
 #include <vector>
 
 class TextureManager;
+
+// A regular file's generation, separate from the logical image path.
+struct ImageFileGeneration {
+  std::int64_t device = 0;
+  std::int64_t inode = 0;
+  std::int64_t size = 0;
+  std::int64_t mtimeNs = 0;
+  std::int64_t ctimeNs = 0;
+  bool operator==(const ImageFileGeneration&) const = default;
+};
+
+[[nodiscard]] std::optional<ImageFileGeneration> imageFileGeneration(const std::string& path);
 
 struct LoadedImageFile {
   std::vector<std::uint8_t> rgba;
@@ -21,6 +34,11 @@ struct LoadedImageFile {
 
 [[nodiscard]] std::expected<LoadedImageFile, std::string>
 loadImageFile(const std::string& path, int targetSize = 0, bool centerSquareCrop = false);
+
+// Reads one open regular file, checking its generation before and after the read.
+[[nodiscard]] std::expected<LoadedImageFile, std::string>
+loadVerifiedImageFile(const std::string& path, const ImageFileGeneration& generation,
+                      int targetSize = 0, bool centerSquareCrop = false);
 
 // Decodes encoded image bytes (raster or SVG) held in memory, without a path or data URI.
 [[nodiscard]] std::expected<LoadedImageFile, std::string>

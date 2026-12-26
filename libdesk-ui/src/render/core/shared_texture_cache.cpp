@@ -10,6 +10,7 @@
 #include "render/core/image_file_loader.h"
 #include "render/core/image_source_log.h"
 #include "render/core/texture_manager.h"
+#include "render/core/texture_retry_budget.h"
 #include "render/gl_shared_context.h"
 #include "render/programs/wallpaper_sampling_glsl.h"
 
@@ -17,6 +18,7 @@
 #include <array>
 #include <cerrno>
 #include <cmath>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -73,9 +75,11 @@ namespace {
       return {};
     }
 
-    std::optional<std::filesystem::path> fileFor(const std::string& path, TextureCoverage coverage) {
+    std::optional<std::filesystem::path> fileFor(const std::string& path, TextureCoverage coverage,
+                                                 const std::optional<ImageFileGeneration>& generation) {
       struct stat info {};
-      if (path.empty() || path.front() != '/' || coverage.empty() || ::stat(path.c_str(), &info) != 0) {
+      if (path.empty() || path.front() != '/' || coverage.empty()
+          || (!generation && ::stat(path.c_str(), &info) != 0)) {
         return std::nullopt;
       }
       const std::filesystem::path dir = directory();
@@ -89,12 +93,22 @@ namespace {
         }
       };
       mix(path.data(), path.size());
-      const std::int64_t fields[] = {
-          // ctime and the inode change on every write or replacement, even when a copy keeps the old mtime.
-          static_cast<std::int64_t>(info.st_dev), static_cast<std::int64_t>(info.st_ino), info.st_size,
-          sys::ctimeNs(info), coverage.width, coverage.height, coverage.centerCrop ? 1 : 0,
-      };
-      mix(fields, sizeof(fields));
+      if (generation) {
+        // Separate verified entries from older files labelled by a post-decode path stat.
+        constexpr char version[] = "verified-v1";
+        mix(version, sizeof(version));
+        const std::int64_t fields[] = {
+            generation->device, generation->inode, generation->size, generation->mtimeNs, generation->ctimeNs,
+            coverage.width, coverage.height, coverage.centerCrop ? 1 : 0,
+        };
+        mix(fields, sizeof(fields));
+      } else {
+        const std::int64_t fields[] = {
+            static_cast<std::int64_t>(info.st_dev), static_cast<std::int64_t>(info.st_ino), info.st_size,
+            sys::ctimeNs(info), coverage.width, coverage.height, coverage.centerCrop ? 1 : 0,
+        };
+        mix(fields, sizeof(fields));
+      }
       return dir / std::format("{:016x}.rgba", hash);
     }
 
@@ -376,6 +390,19 @@ bool SharedTextureCache::Lease::failed() const {
   return entry != nullptr && entry->state == EntryState::Failed;
 }
 
+std::optional<ImageFileGeneration> SharedTextureCache::Lease::sourceGeneration() const {
+  const SharedTextureCache* cache = liveCache();
+  if (cache == nullptr) {
+    return std::nullopt;
+  }
+  const Entry* entry = cache->findLeaseEntry(m_id);
+  const auto lease = cache->m_leases.find(m_id);
+  if (entry == nullptr || entry->state != EntryState::Ready || lease == cache->m_leases.end()) {
+    return std::nullopt;
+  }
+  return lease->second.key.request.generation;
+}
+
 void SharedTextureCache::Lease::setCoverage(TextureCoverage coverage) {
   if (SharedTextureCache* cache = liveCache(); cache != nullptr) {
     cache->setLeaseCoverage(m_id, coverage);
@@ -457,7 +484,12 @@ void SharedTextureCache::abandonGpuResources() noexcept {
 }
 
 void SharedTextureCache::reloadResidentTextures() {
-  for (const auto& [key, entry] : m_entries) {
+  m_contextRetries.clear();
+  for (auto& [key, entry] : m_entries) {
+    if (entry.contextRetryFailed) {
+      entry.contextRetryFailed = false;
+      entry.state = EntryState::Loading;
+    }
     if (entry.state == EntryState::Loading) {
       requestDecode(key.request);
     }
@@ -471,23 +503,36 @@ void SharedTextureCache::doAddPollFds(std::vector<pollfd>& fds) {
   fds.push_back({.fd = m_wake.pollFd(), .events = POLLIN, .revents = 0});
 }
 
+int SharedTextureCache::pollTimeoutMs() const {
+  const auto now = std::chrono::steady_clock::now();
+  int timeout = -1;
+  for (const auto& [request, retry] : m_contextRetries) {
+    (void)request;
+    const auto ms = std::chrono::ceil<std::chrono::milliseconds>(retry.next - now).count();
+    const int wait = static_cast<int>(std::max<std::int64_t>(0, ms));
+    timeout = timeout < 0 ? wait : std::min(timeout, wait);
+  }
+  return timeout;
+}
+
 void SharedTextureCache::dispatch(const std::vector<pollfd>& fds, std::size_t startIdx) {
-  if (!m_wake.valid() || startIdx >= fds.size() || (fds[startIdx].revents & POLLIN) == 0) {
+  const bool woke = m_wake.valid() && startIdx < fds.size() && (fds[startIdx].revents & POLLIN) != 0;
+  if (!woke && pollTimeoutMs() != 0) {
     return;
   }
 
-  m_wake.drain();
-
   std::deque<DecodedImage> results;
-  {
+  if (woke) {
+    m_wake.drain();
     std::scoped_lock lock(m_resultMutex);
     results = std::move(m_results);
     m_results.clear();
   }
 
   std::vector<EntryKey> changed;
-  for (const DecodedImage& image : results) {
+  for (DecodedImage& image : results) {
     m_pendingDecodes.erase(image.request);
+    bool busy = false;
     for (auto& [key, entry] : m_entries) {
       if (key.request != image.request || entry.state != EntryState::Loading) {
         continue;
@@ -495,13 +540,28 @@ void SharedTextureCache::dispatch(const std::vector<pollfd>& fds, std::size_t st
       if (image.failed) {
         entry.state = EntryState::Failed;
       } else {
-        upload(key, entry, image);
+        busy = upload(key, entry, image) || busy;
       }
       if (entry.state != EntryState::Loading) {
         changed.push_back(key);
       }
     }
+    if (busy) {
+      if (!deferContextRetry(std::move(image))) {
+        for (auto& [key, entry] : m_entries) {
+          if (key.request == image.request && entry.state == EntryState::Loading) {
+            entry.state = EntryState::Failed;
+            entry.contextRetryFailed = true;
+            changed.push_back(key);
+          }
+        }
+        kLog.warn("texture upload retry exceeds its decoded-pixel budget");
+      }
+    } else {
+      m_contextRetries.erase(image.request);
+    }
   }
+  retryBusyContexts(changed);
 
   std::vector<std::uint64_t> notify;
   for (auto& [id, record] : m_leases) {
@@ -647,7 +707,7 @@ TextureCoverage SharedTextureCache::effectiveCoverage(TextureCoverage coverage) 
 }
 
 void SharedTextureCache::requestDecode(const SharedTextureRequest& request) {
-  if (!m_pendingDecodes.insert(request).second) {
+  if (m_contextRetries.contains(request) || !m_pendingDecodes.insert(request).second) {
     return;
   }
   {
@@ -660,7 +720,11 @@ void SharedTextureCache::requestDecode(const SharedTextureRequest& request) {
 }
 
 void SharedTextureCache::cancelDecodeIfUnused(const SharedTextureRequest& request) {
-  if (!m_pendingDecodes.contains(request) || hasLoadingEntry(request)) {
+  if (hasLoadingEntry(request)) {
+    return;
+  }
+  m_contextRetries.erase(request);
+  if (!m_pendingDecodes.contains(request)) {
     return;
   }
   // A decode already running finishes and its result is dropped in dispatch(); only queued work can be skipped.
@@ -683,9 +747,82 @@ bool SharedTextureCache::hasLoadingEntry(const SharedTextureRequest& request) co
   });
 }
 
-void SharedTextureCache::upload(const EntryKey& key, Entry& entry, const DecodedImage& image) {
-  if (!makeCurrentFor(key)) {
-    return;
+bool SharedTextureCache::deferContextRetry(DecodedImage&& image) {
+  // A temporary bind conflict must not create an unbounded decoded-image backlog.
+  constexpr std::size_t kBudget = 128U * 1024U * 1024U;
+  const auto now = std::chrono::steady_clock::now();
+  const SharedTextureRequest request = image.request;
+  if (const auto it = m_contextRetries.find(request); it != m_contextRetries.end()) {
+    return true;
+  }
+  std::size_t bytes = 0;
+  if (!texture_retry_budget::charge(bytes, image.pixels, kBudget)) {
+    return false;
+  }
+  for (const auto& [key, retry] : m_contextRetries) {
+    (void)key;
+    if (!texture_retry_budget::charge(bytes, retry.image.pixels, kBudget)) {
+      return false;
+    }
+  }
+  m_contextRetries.emplace(
+      request, ContextRetry{.image = std::move(image), .next = now + std::chrono::milliseconds(25),
+                            .deadline = now + std::chrono::seconds(5)}
+  );
+  return true;
+}
+
+void SharedTextureCache::retryBusyContexts(std::vector<EntryKey>& changed) {
+  const auto now = std::chrono::steady_clock::now();
+  for (auto it = m_contextRetries.begin(); it != m_contextRetries.end();) {
+    const auto& request = it->first;
+    auto& retry = it->second;
+    if (!hasLoadingEntry(request)) {
+      it = m_contextRetries.erase(it);
+      continue;
+    }
+    if (now < retry.next) {
+      ++it;
+      continue;
+    }
+    if (now >= retry.deadline) {
+      // Stop polling a persistently busy root; explicit GPU recovery may reload these entries.
+      for (auto& [key, entry] : m_entries) {
+        if (key.request == request && entry.state == EntryState::Loading) {
+          entry.state = EntryState::Failed;
+          entry.contextRetryFailed = true;
+          changed.push_back(key);
+        }
+      }
+      kLog.warn("texture upload context remained busy; giving up this retry");
+      it = m_contextRetries.erase(it);
+      continue;
+    }
+    bool busy = false;
+    for (auto& [key, entry] : m_entries) {
+      if (key.request == request && entry.state == EntryState::Loading) {
+        // Keep the actual decoded pixels, not a later read from a potentially replaced file.
+        busy = upload(key, entry, retry.image) || busy;
+        if (entry.state != EntryState::Loading) {
+          changed.push_back(key);
+        }
+      }
+    }
+    if (busy) {
+      retry.delay = std::min(retry.delay * 2, std::chrono::milliseconds(250));
+      retry.next = std::min(now + retry.delay, retry.deadline);
+      ++it;
+    } else {
+      // A non-busy bind failure follows the existing graphics-reset recovery path.
+      it = m_contextRetries.erase(it);
+    }
+  }
+}
+
+bool SharedTextureCache::upload(const EntryKey& key, Entry& entry, const DecodedImage& image) {
+  bool busy = false;
+  if (!makeCurrentFor(key, &busy)) {
+    return busy;
   }
   TextureManager* manager = textureManagerFor(key);
   TextureHandle handle = key.request.kind == SharedTextureKind::AlphaMask
@@ -696,7 +833,7 @@ void SharedTextureCache::upload(const EntryKey& key, Entry& entry, const Decoded
   if (!handle.valid()) {
     kLog.warn("failed to upload {} ({}x{})", key.request.path, image.width, image.height);
     entry.state = EntryState::Failed;
-    return;
+    return false;
   }
   handle.sourceWidth = image.sourceWidth;
   handle.sourceHeight = image.sourceHeight;
@@ -708,6 +845,7 @@ void SharedTextureCache::upload(const EntryKey& key, Entry& entry, const Decoded
       "uploaded {} ({}x{} from {}x{})", key.request.path, image.width, image.height, image.sourceWidth,
       image.sourceHeight
   );
+  return false;
 }
 
 void SharedTextureCache::unloadEntry(const EntryKey& key, Entry& entry) {
@@ -725,7 +863,10 @@ TextureManager* SharedTextureCache::textureManagerFor(const EntryKey& key) const
   return key.backend != nullptr ? &key.backend->textureManager() : m_textureManager.get();
 }
 
-bool SharedTextureCache::makeCurrentFor(const EntryKey& key) {
+bool SharedTextureCache::makeCurrentFor(const EntryKey& key, bool* busy) {
+  if (busy != nullptr) {
+    *busy = false;
+  }
   if (key.backend != nullptr) {
     return key.backend->makeCurrentNoSurface();
   }
@@ -738,7 +879,12 @@ bool SharedTextureCache::makeCurrentFor(const EntryKey& key) {
   if (eglGetCurrentContext() != EGL_NO_CONTEXT) {
     return true;
   }
-  return m_sharedGl->makeCurrentSurfaceless();
+  EGLint error = EGL_SUCCESS;
+  const bool ready = m_sharedGl->makeCurrentSurfaceless(error);
+  if (busy != nullptr) {
+    *busy = !ready && error == EGL_BAD_ACCESS;
+  }
+  return ready;
 }
 
 void SharedTextureCache::workerLoop(std::size_t slot) {
@@ -759,7 +905,8 @@ void SharedTextureCache::workerLoop(std::size_t slot) {
       batch.push_back(std::move(m_jobQueue.front()));
       m_jobQueue.pop_front();
       for (auto it = m_jobQueue.begin(); it != m_jobQueue.end();) {
-        if (it->path == batch.front().path && it->kind == batch.front().kind) {
+        if (it->path == batch.front().path && it->kind == batch.front().kind
+            && it->generation == batch.front().generation) {
           batch.push_back(std::move(*it));
           it = m_jobQueue.erase(it);
         } else {
@@ -770,6 +917,7 @@ void SharedTextureCache::workerLoop(std::size_t slot) {
 
     // A copy: reduce() moves each request out of the batch before store() needs the path.
     const std::string path = batch.front().path;
+    const auto generation = batch.front().generation;
     const bool alphaMask = batch.front().kind == SharedTextureKind::AlphaMask;
     const auto blur = [alphaMask](DecodedImage& image) {
       if (!alphaMask && !image.request.screen.empty()) {
@@ -797,14 +945,19 @@ void SharedTextureCache::workerLoop(std::size_t slot) {
 
     if (!alphaMask) {
       std::vector<DecodedImage> cached;
+      std::vector<SharedTextureRequest> misses;
       for (const SharedTextureRequest& request : batch) {
         // A blurred request is never cropped, so it must not read the cropped file of the same coverage.
         const bool croppedFile = request.coverage.centerCrop && request.blur > 0.0F;
-        const auto file = croppedFile ? std::nullopt : pixel_cache::fileFor(path, request.coverage);
+        const auto file = croppedFile ? std::nullopt : pixel_cache::fileFor(path, request.coverage, generation);
         DecodedImage image{.request = request};
         pixel_cache::Header header;
         if (!file || !pixel_cache::read(*file, header, image.pixels)) {
-          break;
+          if (!generation) {
+            break;
+          }
+          misses.push_back(request);
+          continue;
         }
         image.width = header.width;
         image.height = header.height;
@@ -813,16 +966,20 @@ void SharedTextureCache::workerLoop(std::size_t slot) {
         image.opaque = header.opaque != 0;
         cached.push_back(std::move(image));
       }
-      if (cached.size() == batch.size()) {
+      if (generation || cached.size() == batch.size()) {
         for (DecodedImage& image : cached) {
           blur(image);
           pushResult(std::move(image));
         }
-        continue;
+        if (!generation || misses.empty()) {
+          continue;
+        }
+        // A verified cache hit remains valid even when another coverage of the old file is unavailable.
+        batch = std::move(misses);
       }
     }
 
-    auto loaded = loadImageFile(path);
+    auto loaded = generation ? loadVerifiedImageFile(path, *generation) : loadImageFile(path);
     if (!loaded) {
       kLog.warn("failed to decode {} ({})", ImageSourceLog::describe(path), loaded.error());
       for (SharedTextureRequest& request : batch) {
@@ -895,7 +1052,7 @@ void SharedTextureCache::workerLoop(std::size_t slot) {
       if (alphaMask) {
         return;
       }
-      if (const auto file = pixel_cache::fileFor(path, coverage)) {
+      if (const auto file = pixel_cache::fileFor(path, coverage, generation)) {
         pixel_cache::write(
             *file,
             {.width = storedWidth,
@@ -954,7 +1111,14 @@ void SharedTextureCache::signalMain() {
 }
 
 std::size_t SharedTextureCache::RequestHash::operator()(const SharedTextureRequest& request) const noexcept {
-  return std::hash<std::string>{}(request.path) ^ (static_cast<std::size_t>(request.kind) << 1U);
+  std::size_t hash = std::hash<std::string>{}(request.path) ^ (static_cast<std::size_t>(request.kind) << 1U);
+  if (request.generation) {
+    const auto& g = *request.generation;
+    for (const std::int64_t value : {g.device, g.inode, g.size, g.mtimeNs, g.ctimeNs}) {
+      hash ^= std::hash<std::int64_t>{}(value) + std::size_t{0x9e3779b9U} + (hash << 6U) + (hash >> 2U);
+    }
+  }
+  return hash;
 }
 
 std::size_t SharedTextureCache::EntryKeyHash::operator()(const EntryKey& key) const noexcept {
