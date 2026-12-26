@@ -66,7 +66,13 @@ impl Face {
         let name = name.split_once('+').filter(|(tag, _)| tag.len() == 6).map_or(name, |(_, rest)| rest);
         let lower = name.to_lowercase();
         let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
-        let family = name.split(['-', ',']).next().unwrap_or(name);
+        // "Book-Antiqua" is one name; what follows a dash is most often a style.
+        let whole = name.split(',').next().unwrap_or(name);
+        let styled = ["bold", "ital", "obli", "reg", "rom", "medi", "light", "black", "heavy", "thin", "book", "cond", "semi", "demi", "extra", "ultra", "narrow", "normal", "sc", "caps"];
+        let family = match whole.split_once('-') {
+            Some((_, rest)) if rest.len() > 4 && rest.chars().all(|c| c.is_ascii_alphabetic()) && !styled.iter().any(|w| rest.to_lowercase().contains(w)) => whole,
+            _ => name.split(['-', ',']).next().unwrap_or(name),
+        };
         let family = match family.trim_end_matches("MT").trim_end_matches("PS") {
             "" | "Helv" | "HeBo" => "Helvetica",
             "TiRo" | "TiBo" | "TiIt" | "TiBI" | "TimesNewRoman" => "Times",
@@ -99,20 +105,26 @@ impl Face {
 
     #[must_use]
     pub fn kind(&self) -> Kind {
+        self.known().or(self.like).unwrap_or(Kind::Sans)
+    }
+
+    /// The kind, when the name tells it.
+    #[must_use]
+    pub fn known(&self) -> Option<Kind> {
         let lower = self.family.to_lowercase();
         let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
         if has(&["courier", "mono", "consol", "typewriter", "cmtt", "nimbusmon", "menlo"]) {
-            Kind::Mono
+            Some(Kind::Mono)
         } else if lower.contains("sans") || has(&["gothic", "helvetica", "arial", "verdana", "tahoma", "calibri", "segoe", "roboto"]) {
-            Kind::Sans
+            Some(Kind::Sans)
         } else if has(&[
             "times", "serif", "georgia", "garamond", "minion", "palatino", "pagella", "palladio", "cambria", "caladea", "bookman",
-            "roman", "termes", "nimbusrom", "p052", "c059", "bookman", "lucidabright", "utopia", "warnock", "libertin", "stix", "bodoni", "baskerville", "caslon", "century", "charter", "didot", "antiqua", "cmr", "cmbx", "cmmi", "cmti", "cmsy", "cmcsc", "sfrm", "sfbx", "sfti", "slab", "mincho", "constantia", "latinmodernroman", "merriweather", "playfair", "crimson",
-            "ming", "song", "kozmin", "batang",
+            "roman", "termes", "nimbusrom", "p052", "c059", "bookman", "lucidabright", "utopia", "warnock", "libertin", "stix", "bodoni", "baskerville", "caslon", "century", "charter", "didot", "antiqua", "cmr", "cmbx", "cmmi", "cmti", "cmsy", "cmcsc", "sfrm", "sfbx", "sfti", "slab", "mincho", "constantia", "latinmodernroman", "latinmodernmath", "lmmath", "lmroman", "merriweather", "playfair", "crimson",
+            "ming", "song", "kozmin", "batang", "simsun", "kaiti", "lisu",
         ]) {
-            Kind::Serif
+            Some(Kind::Serif)
         } else {
-            self.like.unwrap_or(Kind::Sans)
+            None
         }
     }
 

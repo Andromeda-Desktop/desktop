@@ -142,7 +142,11 @@ pub struct Shape {
     pub area: Area,
     pub fill: Option<u32>,
     pub stroke: Option<u32>,
+    /// Nothing of it shows outside of this.
+    pub clip: Area,
     pub curved: bool,
+    /// A box with round corners.
+    pub round: bool,
 }
 
 /// A picture, or a shading.
@@ -174,6 +178,8 @@ pub struct Trace {
     pub shapes: Vec<Shape>,
     pub drawn: Vec<Drawn>,
     pub tags: Vec<Tag>,
+    /// The boxes of a form's fields.
+    pub fields: Vec<Area>,
 }
 
 /// A font the page uses, and what a resource list needs to use it too.
@@ -298,7 +304,7 @@ pub fn trace(doc: &Doc, page: &Page) -> Trace {
     let dict = object.dict().unwrap_or(&none);
     let out = Trace {
         page: *page, fonts: Vec::new(), scopes: Vec::new(), levels: Vec::new(), shows: Vec::new(), glyphs: Vec::new(), shapes: Vec::new(),
-        drawn: Vec::new(), tags: Vec::new(),
+        drawn: Vec::new(), tags: Vec::new(), fields: fields(doc, dict),
     };
     let mut walk = Walk { doc, out, known: HashMap::new(), forms: HashMap::new(), left: 3_000_000 };
     let data = Rc::new(contents(doc, dict));
@@ -310,6 +316,25 @@ pub fn trace(doc: &Doc, page: &Page) -> Trace {
     walk.out.scopes.push(Scope { data, resources: opened(doc, inherited(doc, dict, "Resources")), form: None, level: 0 });
     walk.scope(0, state, None, 0);
     walk.out
+}
+
+/// Whether all points of a path lie in the corners of its box.
+fn corners(points: &[(f64, f64)], a: &Area) -> bool {
+    let (w, h) = (a[2] - a[0], a[3] - a[1]);
+    let near = 0.4 * w.min(h);
+    points.len() < 64 && w > 8.0 && h > 5.0 && points.iter().all(|(x, y)| (x - a[0]).min(a[2] - x) < near && (y - a[1]).min(a[3] - y) < near)
+}
+
+fn fields(doc: &Doc, page: &Dict) -> Vec<Area> {
+    const UNSEEN: i64 = 1 | 2 | 32;
+    let all = doc.at(page, "Annots");
+    let all = all.array().unwrap_or_default().iter().map(|a| doc.resolve(a));
+    all.filter_map(|a| {
+        let d = a.dict().filter(|d| d.is("Subtype", "Widget") && doc.at(d, "F").int().unwrap_or(0) & UNSEEN == 0)?;
+        let r = Area::try_from(doc.numbers_at(d, "Rect")).ok()?;
+        Some([r[0].min(r[2]), r[1].min(r[3]), r[0].max(r[2]), r[1].max(r[3])]).filter(|r| r[2] - r[0] > 1.0 && r[3] - r[1] > 1.0)
+    })
+    .collect()
 }
 
 /// Resources whose lists stand in them and not elsewhere in the file: they can be added to.
@@ -390,11 +415,16 @@ struct Path {
     parts: Vec<Area>,
     open: Option<Area>,
     curved: bool,
+    /// Where its lines and curves go.
+    points: Vec<(f64, f64)>,
 }
 
 impl Path {
     fn point(&mut self, (x, y): (f64, f64)) {
         let here = [x, y, x, y];
+        if self.points.len() < 64 {
+            self.points.push((x, y));
+        }
         self.open = Some(self.open.map_or(here, |a| joined(a, here)));
     }
 
@@ -513,6 +543,7 @@ impl Run<'_, '_> {
             }
         }
         let area = path.parts.iter().copied().reduce(joined).unwrap_or([0.0; 4]);
+        let round = path.curved && path.parts.len() == 1;
         self.walk.out.shapes.push(Shape {
             scope: self.scope,
             range: path.from..range.end,
@@ -522,7 +553,9 @@ impl Run<'_, '_> {
             parts: path.parts.into_iter().map(|p| common(p, self.now.clip)).collect(),
             fill: fills.then_some(self.now.ink.rgb),
             stroke: strokes.then_some(self.now.stroke),
+            clip: self.now.clip,
             curved: path.curved,
+            round: round && corners(&path.points, &area),
         });
     }
 
@@ -533,6 +566,7 @@ impl Run<'_, '_> {
         if matches!(op, b"m" | b"re") && self.path.parts.is_empty() && self.path.open.is_none() {
             self.path.from = range.start;
             self.path.curved = false;
+            self.path.points.clear();
         }
         match (op, n.as_slice()) {
             (b"q", _) if self.kept.len() < 512 => {

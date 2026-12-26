@@ -1,5 +1,7 @@
 //! Changes to the text and pictures that a page came with, on pages of our own: what another reader sees after them.
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 use andromeda_pdf::Page;
 use andromeda_pdf::doc::Doc;
 use andromeda_pdf::edit::change::{Done, Piece, Refused, change, pieces, remove};
@@ -13,8 +15,14 @@ use andromeda_pdf::qpdf::Write;
 const LONG: &str = "The library opens at nine and closes at six on every day of the week but one, and the reading room upstairs \
     stays open until ten for those who asked for a seat before noon, which many of them forget to do in the first weeks.";
 
+/// Cairo closes the font files it has no place for even where another thread just began to use one, and looking for
+/// a face opens many. The Viewer has one thread for this; here each test waits for the one before.
+static ONE: Mutex<()> = Mutex::new(());
+thread_local!(static TURN: MutexGuard<'static, ()> = ONE.lock().unwrap_or_else(PoisonError::into_inner));
+
 /// A page of 400 x 500 points with what `draw` puts there.
 fn page(draw: impl Fn(&cairo::Context)) -> Doc {
+    TURN.with(|_| ());
     let surface = cairo::PdfSurface::for_stream(400.0, 500.0, Vec::<u8>::new()).unwrap();
     let cr = cairo::Context::new(&surface).unwrap();
     draw(&cr);
@@ -536,4 +544,129 @@ fn a_word_from_two_fonts_stands_together() {
     let (_, layout) = first(&doc);
     let word = &layout.blocks[0].lines[0].words[1];
     assert_eq!((word.text().as_str(), layout.blocks[0].lines[0].words.len()), ("early\u{2611}xyz", 5));
+}
+
+/// Pieces of text at places, 11 points high.
+fn lines(cr: &cairo::Context, family: &str, all: &[(f64, f64, &str)]) {
+    for (x, y, line) in all {
+        let layout = pangocairo::functions::create_layout(cr);
+        layout.set_font_description(Some(&pango::FontDescription::from_string(&format!("{family} 11"))));
+        layout.set_text(line);
+        cr.move_to(*x, *y);
+        pangocairo::functions::show_layout(cr, &layout);
+    }
+}
+
+fn texts(doc: &Doc) -> Vec<String> {
+    let (_, layout) = first(doc);
+    layout.blocks.iter().flat_map(|b| &b.lines).map(andromeda_pdf::edit::layout::Line::text).collect()
+}
+
+#[test]
+fn letters_of_this_computer_look_like_those_around_them() {
+    for (family, bold, size) in [("Liberation Serif Bold", true, 1.0), ("Liberation Serif", false, 1.0), ("Liberation Sans", false, 1.0)] {
+        let mut doc = page(|cr| lines(cr, family, &[(50.0, 80.0, "Mill rain stirs all this hill land")]));
+        // A name that tells nothing.
+        let ids: Vec<_> = trace(&doc, &doc.pages()[0]).fonts.iter().filter_map(|f| f.resource.id()).collect();
+        for id in ids {
+            doc.change(id, |d| d.set("BaseFont", "Unheard"));
+        }
+        doc.commit(vec![0]);
+        put(&mut doc, "all", "you").unwrap();
+        doc.commit(vec![0]);
+        let all = trace(&doc, &doc.pages()[0]);
+        let new = all.glyphs.iter().find(|g| all.fonts[g.font].font.says(g.code) == Some("y")).unwrap();
+        let face = &all.fonts[new.font].font.face;
+        let serif = family.contains("Serif");
+        assert_eq!((face.bold, face.kind() == andromeda_pdf::encoding::Kind::Serif), (bold, serif), "{face:?}");
+        assert!((new.size() / 11.0 / (96.0 / 72.0) - size).abs() < 0.12, "{}", new.size());
+    }
+}
+
+#[test]
+fn words_stay_out_of_the_fields_of_a_form() {
+    let mut doc = page(|cr| lines(cr, "Liberation Sans", &[(40.0, 80.0, "Family name"), (40.0, 100.0, "Street")]));
+    let page = doc.pages()[0].id;
+    let field = |doc: &mut Doc, y: f64| doc.add(Dict::new().with("Type", "Annot").with("Subtype", "Widget").with("F", 4).with("Rect", numbers(&[130.0, y, 300.0, y + 14.0])));
+    let fields = [field(&mut doc, 403.0), field(&mut doc, 383.0)];
+    doc.change(page, |d| d.set("Annots", fields.map(andromeda_pdf::object::Obj::from).to_vec()));
+    doc.commit(vec![0]);
+    put(&mut doc, "Family name", "Family name of the child").unwrap();
+    doc.commit(vec![0]);
+    assert_eq!(texts(&doc), ["Family name", "of the child", "Street"]);
+    let top = |id| doc.numbers_at(doc.get(id).dict().unwrap(), "Rect")[3];
+    // The first one stands beside, the second goes down with its own words.
+    assert!((top(fields[0]) - 417.0).abs() < 0.01 && top(fields[1]) < 390.0, "{} {}", top(fields[0]), top(fields[1]));
+}
+
+#[test]
+fn dots_before_a_page_number_give_way() {
+    let dots = ".".repeat(40);
+    let mut doc = page(|cr| lines(cr, "Liberation Serif", &[(50.0, 80.0, &format!("The mill {dots} 12")), (50.0, 100.0, &format!("The river {dots} 31"))]));
+    let (_, layout) = first(&doc);
+    let end = layout.blocks[at(&layout, "12")].lines[0].x1;
+    put(&mut doc, "The mill", "The mill by the river").unwrap();
+    doc.commit(vec![0]);
+    let (_, layout) = first(&doc);
+    let block = &layout.blocks[at(&layout, "12")];
+    assert_eq!(block.lines.len(), 1);
+    assert!((block.lines[0].x1 - end).abs() < 0.5);
+    assert!(block.lines[0].text().matches('.').count() < 40);
+}
+
+#[test]
+fn lines_that_begin_anew_stay_apart() {
+    for (all, old, new) in [
+        (["Room 1 - not taken yet", "Room 2 - taken"], "Room 2", "Room and garden 2"),
+        (["Mill on the river bank", "Phone: 01 445 667"], "river", "wide and slow river"),
+        (["Harbor of the old town", "44600 Kathmandu"], "old", "very old and quiet"),
+    ] {
+        let mut doc = page(|cr| lines(cr, "Liberation Sans", &[(50.0, 80.0, all[0]), (50.0, 93.0, all[1])]));
+        put(&mut doc, old, new).unwrap();
+        doc.commit(vec![0]);
+        let want: Vec<String> = all.iter().map(|l| l.replacen(old, new, 1)).collect();
+        assert_eq!(texts(&doc), want);
+    }
+}
+
+#[test]
+fn a_line_at_the_right_margin_keeps_its_end() {
+    let mut doc = page(|cr| {
+        lines(cr, "Liberation Sans", &[(330.0, 40.0, "Page 7")]);
+        text(cr, (50.0, 80.0), 314.0, LONG, true);
+    });
+    let edge = |doc: &Doc| {
+        let (_, layout) = first(doc);
+        let block = &layout.blocks[at(&layout, " 7")];
+        (block.align, block.lines.len(), block.lines[0].x1)
+    };
+    let was = edge(&doc);
+    assert_eq!(was.0, Align::Right);
+    put(&mut doc, "Page 7", "This is page 7").unwrap();
+    doc.commit(vec![0]);
+    let now = edge(&doc);
+    assert!(now.1 == 1 && (now.2 - was.2).abs() < 0.5);
+}
+
+#[test]
+fn a_colour_behind_each_line_hides_no_words() {
+    let all = ["Rivers run down to the sea and", "lakes stay where they are for", "as long as it rains now and then"];
+    let mut doc = page(|cr| {
+        for (i, line) in (0u8..).zip(all) {
+            let y = 80.0 + 15.0 * f64::from(i);
+            let layout = pangocairo::functions::create_layout(cr);
+            layout.set_font_description(Some(&pango::FontDescription::from_string("Liberation Serif 11")));
+            layout.set_text(line);
+            cr.set_source_rgb(1.0, 0.9, 0.5);
+            cr.rectangle(50.0, y, f64::from(layout.pixel_size().0) + 1.0, 15.0);
+            cr.fill().unwrap();
+            cr.set_source_rgb(0.0, 0.0, 0.0);
+            cr.move_to(50.0, y);
+            pangocairo::functions::show_layout(cr, &layout);
+        }
+    });
+    let (_, layout) = first(&doc);
+    assert_eq!(layout.blocks.len(), 1);
+    put(&mut doc, "down", "down and down and down").unwrap();
+    assert!(reads(&doc).contains("down and down and down to the sea and lakes stay"));
 }

@@ -5,6 +5,7 @@
 pub mod cms;
 pub mod copy;
 pub mod differ;
+mod cut;
 pub mod doc;
 pub mod edit;
 pub mod encoding;
