@@ -5,6 +5,8 @@
 #include "render/animation/motion_service.h"
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
+#include "render/scene/input_area.h"
+#include "core/input/input_codes.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/virtual_grid_view.h"
 
@@ -16,6 +18,10 @@
 #include <print>
 #include <string_view>
 #include <vector>
+
+void virtualGridProofSetMode(bool enabled) noexcept;
+std::uint64_t virtualGridProofLayouts() noexcept;
+std::uint64_t virtualGridProofSkipped() noexcept;
 
 namespace {
 
@@ -63,6 +69,10 @@ namespace {
     std::vector<Row> rows;
     std::vector<Row> before;
     int binds = 0;
+    int cancels=0;
+    bool captureOnPress=false;
+    bool onPointerPress(std::size_t,float,float,float,float) override {return captureOnPress;}
+    void onPointerCancel() override {++cancels;}
 
     [[nodiscard]] std::size_t itemCount() const override { return rows.size(); }
     [[nodiscard]] std::unique_ptr<Node> createTile() override { return std::make_unique<Tile>(); }
@@ -147,6 +157,64 @@ namespace {
       grid.layout(renderer);
     }
   };
+
+  void prepare( Bench& bench) {
+    const bool root=bench.grid.layoutDirty();
+    if(root)bench.grid.layout(bench.renderer);
+    if(bench.grid.localLayoutPending())bench.grid.layoutLocalPending(bench.renderer);
+    if(root)bench.grid.clearLayoutDirty();
+    bench.grid.clearDirty();
+  }
+
+  void stableRangeAndSafetyControls() {
+    virtualGridProofSetMode(true);
+    Bench bench(200);
+    bench.grid.clearDirty();
+    const auto first=virtualGridProofLayouts(),skips=virtualGridProofSkipped();
+    bench.grid.scrollView().setScrollOffset(1.0F);
+    prepare(bench);
+    expect(virtualGridProofLayouts()==first&&virtualGridProofSkipped()>skips,
+           "ordinary grid same-range scroll moves canvas without laying out tiles");
+    expect(bench.adapter.binds==0,"same-range keeps bound tiles");
+
+    const auto beforeBoundary=virtualGridProofLayouts();
+    bench.grid.scrollView().setScrollOffset(20.0F*kRow);prepare(bench);
+    expect(virtualGridProofLayouts()>beforeBoundary&&bench.tile(21)!=nullptr,
+           "new rows still bind at a scroll boundary");
+
+    const auto beforeSelection=virtualGridProofLayouts();
+    bench.grid.setSelectedIndex(21,false);prepare(bench);
+    expect(virtualGridProofLayouts()>beforeSelection,"selection retains normal pending layout");
+
+    bench.grid.setSize(180.0F,10.0F*kRow);
+    bench.grid.scrollView().setScrollOffset(20.0F*kRow+1.0F);
+    const auto beforeResize=virtualGridProofLayouts();
+    prepare(bench);
+    expect(virtualGridProofLayouts()>beforeResize,"resize still lays out the grid");
+
+    bench.grid.setSections({0,30},10.0F);prepare(bench);
+    const auto beforeGrouped=virtualGridProofLayouts(),groupSkips=virtualGridProofSkipped();
+    bench.grid.scrollView().setScrollOffset(20.0F*kRow+2.0F);prepare(bench);
+    expect(virtualGridProofLayouts()>beforeGrouped&&virtualGridProofSkipped()==groupSkips,
+           "sectioned grid never takes flat-range bypass");
+
+    Bench pointer(200);pointer.grid.clearDirty();
+    pointer.grid.focusArea()->dispatchEnter(2.0F,2.0F);prepare(pointer);
+    const auto beforeHover=virtualGridProofLayouts(),hoverSkips=virtualGridProofSkipped();
+    pointer.grid.scrollView().setScrollOffset(1.0F);prepare(pointer);
+    expect(virtualGridProofLayouts()>beforeHover&&virtualGridProofSkipped()==hoverSkips,
+           "scroll that clears hover retains original layout path");
+
+    Bench capture(200);capture.grid.clearDirty();
+    capture.adapter.captureOnPress=true;
+    capture.grid.focusArea()->dispatchPress(2.0F,2.0F,BTN_LEFT,true);
+    prepare(capture);
+    const auto beforeCapture=virtualGridProofLayouts(),captureSkips=virtualGridProofSkipped();
+    capture.grid.scrollView().setScrollOffset(1.0F);prepare(capture);
+    expect(capture.adapter.cancels==1&&virtualGridProofLayouts()>beforeCapture&&virtualGridProofSkipped()==captureSkips,
+           "captured pointer is cancelled and not bypassed during scroll");
+    virtualGridProofSetMode(false);
+  }
 
   void unchangedRowsStayBound() {
     Bench bench(200);
@@ -279,6 +347,8 @@ namespace {
 } // namespace
 
 int main() {
+  for(bool fast:{false,true}){
+  virtualGridProofSetMode(fast);
   firstItemStandsAloneAboveTheRest();
   tilesGlideToOtherColumnsOnceWhenAsked();
   resizeDoesNotGlide();
@@ -286,5 +356,7 @@ int main() {
   unchangedRowsStayBound();
   secondChangeGoesOnFromTheFirst();
   reducedMotionDoesNotTravel();
+  }
+  stableRangeAndSafetyControls();
   return gFailures == 0 ? 0 : 1;
 }
