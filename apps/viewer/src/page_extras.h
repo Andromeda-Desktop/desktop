@@ -22,6 +22,25 @@ namespace viewer {
 
   class PictureNode;
 
+  // How page numbers are written: "3", "3 / 12", "Page 3", "३", "३ / १२", "पृष्ठ ३".
+  inline constexpr std::size_t kNumberPatterns = 6;
+  [[nodiscard]] std::string numberExample(std::size_t pattern, long n, long all);
+  // What PagesNumber and PagesWatermark take: the place is 0 to 2 at the top, 3 to 5 at the bottom.
+  struct PageNumbers {
+    std::size_t pattern = 0;
+    std::uint32_t place = 4;
+    float size = 10.0F;
+    int first = 1;
+  };
+  struct PageWatermark {
+    std::string words;
+    std::uint32_t rgb = 0x7a7a82;
+    float strong = 0.25F;
+    bool slanted = true;
+  };
+  [[nodiscard]] std::vector<std::uint8_t> body(const PageNumbers& numbers, const std::vector<std::size_t>& pages);
+  [[nodiscard]] std::vector<std::uint8_t> body(const PageWatermark& mark, const std::vector<std::size_t>& pages);
+
   // The popovers for what goes on every page (numbers, a watermark) and for cropping. Each shows a page of the document as
   // it will be; the document changes with the button at the end.
   class PageExtras {

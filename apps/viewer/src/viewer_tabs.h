@@ -27,6 +27,7 @@ namespace viewer {
 
   class Comparison;
   class KeepReading;
+  class ManyCopies;
   class NewScans;
 
   class ViewerWindow;
@@ -45,7 +46,8 @@ namespace viewer {
     ViewerTabs& operator=(const ViewerTabs&) = delete;
 
     // Opens `path` in a new tab after the active one and shows it.
-    std::uint64_t add(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group);
+    // `later`: the file itself opens when its tab is first shown.
+    std::uint64_t add(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group, bool later = false);
     // The tab already showing `file`, reloaded when it failed or the file changed and it holds no unsaved edits.
     [[nodiscard]] std::optional<std::uint64_t> reuse(const std::filesystem::path& path, FileId file,
                                                      const DocumentGroup& group);
@@ -63,6 +65,9 @@ namespace viewer {
     // A PDF with a page for each, cleaned if they are scans, in a new tab. `folder`: all there is in one.
     void newFromScans(const std::vector<std::filesystem::path>& pictures, bool folder);
     void say(std::string text) { showToast(std::move(text), {}, {}); }
+    // One job for all of its PDFs.
+    [[nodiscard]] bool canChangeAll() const; // more than one PDF is open
+    void changeAll();
     void nextChange() { stepChange(1); }
     void previousChange() { stepChange(-1); }
     void endCompare();
@@ -134,6 +139,8 @@ namespace viewer {
     std::unique_ptr<Comparison> m_comparison; // of two of them, and it goes before they do
     std::optional<std::pair<std::uint64_t, std::uint64_t>> m_toCompare; // the older and the newer, until both show pages
     std::unique_ptr<NewScans> m_newScans; // while the file is put together
+    std::unique_ptr<ManyCopies> m_manyCopies;
+    Node* m_manyRow = nullptr; // in the sidebar
     std::uint64_t m_nextId = 1;
     SplitView m_split;
     WindowToast m_toast; // over the documents, in the slot

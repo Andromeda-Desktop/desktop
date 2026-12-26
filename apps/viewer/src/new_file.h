@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace viewer {
 
@@ -30,6 +31,8 @@ namespace viewer {
   [[nodiscard]] std::filesystem::path freeName(const std::filesystem::path& wanted);
   // A place for a new file beside others: their folder, or Documents where nobody may write in that.
   [[nodiscard]] std::filesystem::path writableFolder(const std::filesystem::path& folder);
+  // The files in a folder that `keep` takes, as a person would count them.
+  [[nodiscard]] std::vector<std::filesystem::path> filesIn(const std::filesystem::path& folder, const std::function<bool(const std::filesystem::path&)>& keep);
   // Opens the folder of a file with the file picked out.
   void showInFiles(const std::filesystem::path& path);
 

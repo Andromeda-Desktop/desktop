@@ -3,7 +3,7 @@
 use andromeda_pdf::copy::{Shrink, clean, details, largest, shrink};
 use andromeda_pdf::doc::Doc;
 use andromeda_pdf::object::{Dict, Obj, numbers};
-use andromeda_pdf::qpdf::{Protect, Write};
+use andromeda_pdf::qpdf::{Decode, Protect, Write};
 
 /// A page with a photo of 1200 x 900 pixels, shown at 300 x 225 points, and one who made it.
 fn with_photo() -> Vec<u8> {
@@ -74,6 +74,59 @@ fn photos_get_smaller_and_look_the_same() {
     assert!(small.len() < sharp.len() && sharp.len() < now.len(), "{} {} {}", small.len(), sharp.len(), now.len());
     assert!(apart(&now, &small) < 8.0, "{}", apart(&now, &small));
     assert!(apart(&now, &sharp) < 3.0, "{}", apart(&now, &sharp));
+}
+
+/// As plain letters, which some programs write every stream in.
+fn as_letters(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (line, four) in data.chunks(4).enumerate() {
+        let mut bytes = [0; 4];
+        bytes[..four.len()].copy_from_slice(four);
+        let mut value = u32::from_be_bytes(bytes);
+        let mut five = [0; 5];
+        for digit in five.iter_mut().rev() {
+            *digit = b'!' + (value % 85) as u8;
+            value /= 85;
+        }
+        if four.len() == 4 && five == *b"!!!!!" { out.push(b'z') } else { out.extend(&five[..=four.len()]) }
+        if line % 15 == 14 {
+            out.push(b'\n');
+        }
+    }
+    out.extend(b"~>");
+    out
+}
+
+#[test]
+fn a_photo_written_in_letters_is_one_too() {
+    let doc = Doc::open(made(&with_photo(), 100), b"").unwrap();
+    let is_photo = |doc: &Doc, id| doc.get(id).dict().is_some_and(|d| d.is("Subtype", "Image"));
+    let id = doc.ids().find(|id| is_photo(&doc, *id)).unwrap();
+    let mut jpeg = doc.data(id, Decode::None).unwrap();
+    // Where it was taken, as a camera writes it.
+    jpeg.splice(2..2, b"\xff\xe1\x00\x10Exif\0\0here it is".iter().copied().take(18));
+    for (filters, data) in [
+        (vec!["ASCII85Decode", "DCTDecode"], as_letters(&jpeg)),
+        (vec!["ASCIIHexDecode", "DCTDecode"], jpeg.iter().flat_map(|b| format!("{b:02x}").into_bytes()).chain(*b">").collect()),
+    ] {
+        let mut now = Doc::open(doc.save(&Write::default()).unwrap(), b"").unwrap();
+        let id = now.ids().find(|id| is_photo(&now, *id)).unwrap();
+        let Obj::Stream(mut stream) = now.get(id) else { panic!() };
+        stream.dict.set("Filter", filters.into_iter().map(Obj::from).collect::<Vec<_>>());
+        stream.data = Some(std::sync::Arc::new(data));
+        now.set(id, stream);
+        now.commit(vec![0]);
+        let written = now.save(&Write::default()).unwrap();
+        let small = made(&written, 0);
+        assert!(small.len() * 3 < written.len(), "{} {}", small.len(), written.len());
+        assert!(apart(&written, &small) < 8.0);
+        let mut told = Doc::open(written, b"").unwrap();
+        assert_eq!(details(&told).photos, 1);
+        clean(&mut told);
+        let clean = told.save(&Write::default()).unwrap();
+        assert!(!clean.windows(4).any(|w| w == b"Exif"));
+        assert_eq!(details(&Doc::open(clean, b"").unwrap()).photos, 0);
+    }
 }
 
 #[test]

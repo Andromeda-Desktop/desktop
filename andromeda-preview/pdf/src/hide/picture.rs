@@ -2,7 +2,7 @@
 
 use super::Draw;
 use super::follow::{boxed, inverse, on};
-use crate::copy::{Pixels, channels, filters, open_jpeg, save_jpeg};
+use crate::copy::{Pixels, as_jpeg, channels, filters, open_jpeg, save_jpeg};
 use crate::doc::{Doc, packed};
 use crate::object::{Dict, Id, Obj, Stream, numbers};
 use crate::placed::Matrix;
@@ -120,13 +120,7 @@ fn own(doc: &Doc, object: &Obj, dict: &Dict, width: usize, height: usize) -> Opt
     let id = object.id()?;
     let kinds = filters(doc, dict);
     if kinds.last().is_some_and(|k| k == b"DCTDecode") {
-        let raw = doc.data(id, Decode::None)?;
-        let raw = match kinds.as_slice() {
-            [_] => raw,
-            [first, _] if first == b"FlateDecode" => crate::doc::inflate(&raw)?,
-            _ => return None,
-        };
-        let pixels = open_jpeg(&raw, count)?;
+        let pixels = open_jpeg(&as_jpeg(doc, id, dict)?, count)?;
         return (pixels.width == width && pixels.height == height).then_some((pixels, true));
     }
     if !kinds.iter().all(|k| matches!(k.as_slice(), b"FlateDecode" | b"LZWDecode" | b"ASCII85Decode" | b"ASCIIHexDecode" | b"RunLengthDecode")) {

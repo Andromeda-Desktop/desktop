@@ -48,15 +48,7 @@ namespace viewer {
   }
 
   std::vector<std::filesystem::path> NewScans::picturesIn(const std::filesystem::path& folder) {
-    std::vector<std::filesystem::path> out;
-    std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(folder, ec)) {
-      if (entry.is_regular_file(ec) && !entry.path().filename().string().starts_with('.') && DirectoryScanner::isImagePath(entry.path())) {
-        out.push_back(entry.path());
-      }
-    }
-    std::ranges::sort(out, [](const auto& a, const auto& b) { return StringUtils::naturalCaseInsensitiveLess(a.filename().string(), b.filename().string()); });
-    return out;
+    return filesIn(folder, [](const std::filesystem::path& path) { return DirectoryScanner::isImagePath(path); });
   }
 
   std::filesystem::path NewScans::place(const std::vector<std::filesystem::path>& pictures, bool wholeFolder) {

@@ -47,7 +47,7 @@ namespace viewer {
       const char* text;
       char32_t zero;
     };
-    constexpr std::array kPatterns{Pattern{"", "{n}", U'0'}, Pattern{"", "{n} / {all}", U'0'}, Pattern{"viewer.pages.word", "{n}", U'0'},
+    constexpr std::array<Pattern, kNumberPatterns> kPatterns{Pattern{"", "{n}", U'0'}, Pattern{"", "{n} / {all}", U'0'}, Pattern{"viewer.pages.word", "{n}", U'0'},
                                    Pattern{"", "{n}", U'०'}, Pattern{"", "{n} / {all}", U'०'}, Pattern{"पृष्ठ", "{n}", U'०'}};
     constexpr std::array<std::uint32_t, 4> kInks{0x7a7a82, 0xc8322b, 0x2f5fd0, 0x2f8f4e};
 
@@ -91,6 +91,12 @@ namespace viewer {
       out.insert(out.end(), text.begin(), text.end());
     }
 
+    void putPages(std::vector<std::uint8_t>& out, const std::vector<std::size_t>& pages) {
+      for (const std::size_t page : pages) {
+        put(out, static_cast<std::uint32_t>(page));
+      }
+    }
+
     Node* place(Node& on, std::unique_ptr<Node> what, float x, float y) {
       what->setParticipatesInLayout(false);
       what->setPosition(x, y);
@@ -101,6 +107,29 @@ namespace viewer {
       return ui::label({.text = std::move(text), .fontSize = Tokens::typeBody.size * s, .fontWeight = weight, .color = colorSpecFromRole(role), .maxLines = 1});
     }
   } // namespace
+
+  std::string numberExample(std::size_t pattern, long n, long all) { return written(patternOf(kPatterns[pattern]), kPatterns[pattern].zero, n, all); }
+
+  std::vector<std::uint8_t> body(const PageNumbers& numbers, const std::vector<std::size_t>& pages) {
+    std::vector<std::uint8_t> out;
+    put(out, numbers.place);
+    put(out, numbers.size);
+    put(out, static_cast<std::int32_t>(numbers.first));
+    put(out, static_cast<std::uint32_t>(kPatterns[numbers.pattern].zero));
+    put(out, patternOf(kPatterns[numbers.pattern]));
+    putPages(out, pages);
+    return out;
+  }
+
+  std::vector<std::uint8_t> body(const PageWatermark& mark, const std::vector<std::size_t>& pages) {
+    std::vector<std::uint8_t> out;
+    put(out, mark.rgb);
+    put(out, mark.strong);
+    put(out, std::uint32_t{mark.slanted ? 1U : 0U});
+    put(out, mark.words);
+    putPages(out, pages);
+    return out;
+  }
 
   PageExtras::PageExtras(Host host) : m_host(std::move(host)) { m_words = i18n::tr("viewer.pages.draft"); }
 
@@ -616,31 +645,22 @@ namespace viewer {
     switch (m_what) {
     case What::Numbers:
       msg.op = preview::op::PagesNumber;
-      put(body, m_place);
-      put(body, m_size);
-      put(body, static_cast<std::int32_t>(m_first));
-      put(body, static_cast<std::uint32_t>(kPatterns[m_pattern].zero));
-      put(body, patternOf(kPatterns[m_pattern]));
+      body = viewer::body(PageNumbers{.pattern = m_pattern, .place = m_place, .size = m_size, .first = m_first}, pages());
       break;
     case What::Watermark:
       if (m_words.empty()) {
         return;
       }
       msg.op = preview::op::PagesWatermark;
-      put(body, m_rgb);
-      put(body, m_strong);
-      put(body, std::uint32_t{m_slanted ? 1U : 0U});
-      put(body, m_words);
+      body = viewer::body(PageWatermark{.words = m_words, .rgb = m_rgb, .strong = m_strong, .slanted = m_slanted}, pages());
       break;
     case What::Crop:
       msg.op = preview::op::PagesCrop;
       for (const float v : {m_crop.x0, m_crop.y0, m_crop.x1, m_crop.y1}) {
         put(body, v);
       }
+      putPages(body, pages());
       break;
-    }
-    for (const std::size_t page : pages()) {
-      put(body, static_cast<std::uint32_t>(page));
     }
     m_host.window->closePopover();
     if (m_what != What::Crop || m_crop.x0 > 0.0F || m_crop.y0 > 0.0F || m_crop.x1 < 1.0F || m_crop.y1 < 1.0F) {
@@ -656,9 +676,7 @@ namespace viewer {
       for (const float v : {0.0F, 0.0F, 1.0F, 1.0F}) {
         put(body, v);
       }
-      for (const std::size_t page : pages()) {
-        put(body, static_cast<std::uint32_t>(page));
-      }
+      putPages(body, pages());
     } else if (m_what == What::Numbers) {
       msg.op = preview::op::PagesNumber;
       put(body, m_place);

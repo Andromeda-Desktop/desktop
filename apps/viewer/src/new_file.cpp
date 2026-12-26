@@ -2,7 +2,9 @@
 
 #include "protocols/async_file_writer.h"
 #include "protocols/uri.h"
+#include "util/string_utils.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdlib>
 #include <fcntl.h>
@@ -58,6 +60,18 @@ namespace viewer {
     }
     const char* documents = g_get_user_special_dir(G_USER_DIRECTORY_DOCUMENTS);
     return documents != nullptr ? documents : g_get_home_dir();
+  }
+
+  std::vector<std::filesystem::path> filesIn(const std::filesystem::path& folder, const std::function<bool(const std::filesystem::path&)>& keep) {
+    std::vector<std::filesystem::path> out;
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(folder, ec)) {
+      if (entry.is_regular_file(ec) && !entry.path().filename().string().starts_with('.') && keep(entry.path())) {
+        out.push_back(entry.path());
+      }
+    }
+    std::ranges::sort(out, [](const auto& a, const auto& b) { return StringUtils::naturalCaseInsensitiveLess(a.filename().string(), b.filename().string()); });
+    return out;
   }
 
   // Opens the folder of a file with the file picked out.

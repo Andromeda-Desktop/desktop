@@ -326,6 +326,7 @@ namespace viewer {
   }
 
   void ViewerWindow::open(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group) {
+    m_asleep.reset();
     m_identity = file;
     ++m_generation;
     m_decoder.cancel();
@@ -400,6 +401,7 @@ namespace viewer {
     m_making = false;
     m_noOffice = false;
     m_lockedOffice = false;
+    m_unlocked = false;
     updateTitle();
     std::string failure;
     const auto kind = preview::kindForContentType(contentTypeOf(path, failure));
@@ -416,6 +418,25 @@ namespace viewer {
       fail(i18n::tr("viewer.errors.unsupported"));
     }
     rebuild();
+  }
+
+  void ViewerWindow::openLater(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group) {
+    m_identity = file;
+    m_path = path;
+    m_mode = Mode::Loading;
+    m_asleep = group;
+    updateTitle();
+  }
+
+  void ViewerWindow::wake() {
+    if (m_asleep) {
+      const DocumentGroup group = *m_asleep;
+      open(std::filesystem::path(m_path), m_identity, group);
+    }
+  }
+
+  bool ViewerWindow::holdsPdf() const {
+    return isPdf() || (m_mode == Mode::Locked && !m_lockedOffice) || (m_asleep && g_ascii_strcasecmp(m_path.extension().c_str(), ".pdf") == 0);
   }
 
   void ViewerWindow::fail(std::string reason) {
@@ -477,6 +498,7 @@ namespace viewer {
         }
         return;
       }
+      m_unlocked = withPassword;
       m_error.clear();
       m_encrypted = withPassword;
       m_model.reset(std::min<std::uint32_t>(reply.msg.b, 100000), static_cast<float>(reply.msg.c) / 100.0F,

@@ -95,6 +95,68 @@ pub(crate) fn filters(doc: &Doc, dict: &Dict) -> Vec<Vec<u8>> {
     }
 }
 
+/// A picture stored as a JPEG, out of the codings round it: some programs write every stream as plain letters.
+pub(crate) fn as_jpeg(doc: &Doc, id: Id, dict: &Dict) -> Option<Vec<u8>> {
+    let kinds = filters(doc, dict);
+    let (last, round) = kinds.split_last()?;
+    if last != b"DCTDecode" {
+        return None;
+    }
+    let mut data = doc.data(id, Decode::None)?;
+    for kind in round {
+        data = match kind.as_slice() {
+            b"FlateDecode" => crate::doc::inflate(&data)?,
+            b"ASCII85Decode" => letters_85(&data)?,
+            b"ASCIIHexDecode" => letters_16(&data)?,
+            _ => return None,
+        };
+    }
+    data.starts_with(&[0xff, 0xd8]).then_some(data)
+}
+
+fn letters_85(text: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 5 * 4);
+    let mut group = [0_u32; 5];
+    let mut full = 0;
+    let mut put = |group: &[u32; 5], bytes: usize| -> Option<()> {
+        let mut value = 0_u32;
+        for digit in group {
+            value = value.checked_mul(85)?.checked_add(*digit)?;
+        }
+        out.extend_from_slice(&value.to_be_bytes()[..bytes]);
+        Some(())
+    };
+    for byte in text.strip_prefix(b"<~").unwrap_or(text) {
+        match byte {
+            b'~' => break,
+            b'z' if full == 0 => put(&[0; 5], 4)?,
+            b'!'..=b'u' => {
+                group[full] = u32::from(byte - b'!');
+                full += 1;
+                if full == 5 {
+                    put(&group, 4)?;
+                    full = 0;
+                }
+            }
+            0 | b'\t' | b'\n' | 0x0c | b'\r' | b' ' => {}
+            _ => return None,
+        }
+    }
+    if full > 1 {
+        group[full..].fill(84);
+        put(&group, full - 1)?;
+    }
+    Some(out)
+}
+
+fn letters_16(text: &[u8]) -> Option<Vec<u8>> {
+    let mut digits = Vec::with_capacity(text.len());
+    for byte in text.iter().take_while(|byte| **byte != b'>').filter(|byte| !byte.is_ascii_whitespace() && **byte != 0) {
+        digits.push(u8::try_from(char::from(*byte).to_digit(16)?).ok()?);
+    }
+    Some(digits.chunks(2).map(|pair| pair[0] << 4 | pair.get(1).copied().unwrap_or(0)).collect())
+}
+
 /// How many channels a colour space has, when each is a plain amount of ink or light.
 pub(crate) fn channels(doc: &Doc, space: &Obj) -> Option<usize> {
     let space = doc.resolve(space);
@@ -148,11 +210,7 @@ impl Job {
         let photo = kinds.last().is_some_and(|k| k == b"DCTDecode");
         let general = |k: &Vec<u8>| matches!(k.as_slice(), b"FlateDecode" | b"LZWDecode" | b"ASCII85Decode" | b"ASCIIHexDecode");
         let plain = if photo {
-            match kinds.as_slice() {
-                [_] => raw,
-                [first, _] if first == b"FlateDecode" => crate::doc::inflate(&raw)?,
-                _ => return None,
-            }
+            as_jpeg(doc, id, dict)?
         } else if kinds.iter().all(general) {
             doc.data(id, Decode::General).filter(|d| d.len() >= side.0 * side.1 * channels)?
         } else {
@@ -330,8 +388,7 @@ pub fn details(doc: &Doc) -> Details {
             out.attached += 1;
         }
         if matches!(object, Obj::Stream(_))
-            && filters(doc, dict) == [b"DCTDecode"]
-            && doc.data(id, Decode::None).is_some_and(|d| plain_jpeg(&d).is_some_and(|(_, told)| told))
+            && as_jpeg(doc, id, dict).is_some_and(|d| plain_jpeg(&d).is_some_and(|(_, told)| told))
         {
             out.photos += 1;
         }
@@ -422,10 +479,19 @@ pub fn clean(doc: &mut Doc) {
             doc.change(id, |d| drop(d.remove("EF")));
         }
         if matches!(object, Obj::Stream(_))
-            && filters(doc, dict) == [b"DCTDecode"]
-            && let Some((data, _)) = doc.data(id, Decode::None).and_then(|d| plain_jpeg(&d))
+            && let Some((data, _)) = as_jpeg(doc, id, dict).and_then(|d| plain_jpeg(&d))
             && let Obj::Stream(mut stream) = doc.get(id)
         {
+            if filters(doc, dict).len() > 1 {
+                stream.dict.set("Filter", "DCTDecode");
+                // What is left is about the JPEG alone.
+                match doc.at(dict, "DecodeParms") {
+                    Obj::Array(each) if each.last().is_some_and(|last| doc.resolve(last).dict().is_some()) => {
+                        stream.dict.set("DecodeParms", each.last().cloned().unwrap_or_default());
+                    }
+                    _ => drop(stream.dict.remove("DecodeParms")),
+                }
+            }
             stream.data = Some(Arc::new(data));
             doc.set(id, stream);
         }

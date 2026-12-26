@@ -163,6 +163,13 @@ namespace viewer {
     // The sidebar's search capsule; null when the document cannot be searched.
     [[nodiscard]] std::unique_ptr<Node> buildSearch(float width);
     [[nodiscard]] bool isPdf() const noexcept { return m_mode == Mode::Pdf; }
+    // Its file is a PDF, whether its pages are there yet or not.
+    [[nodiscard]] bool holdsPdf() const;
+    // The file opens when it is first shown: one of many must not cost what an open one does.
+    void openLater(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group);
+    void wake();
+    [[nodiscard]] bool sealed() const noexcept { return !m_seals.empty(); }
+    [[nodiscard]] bool unlocked() const noexcept { return m_unlocked; }
     [[nodiscard]] bool failed() const noexcept { return m_mode == Mode::Error; }
     void fitWords(float width); // the pages have this width now
     [[nodiscard]] bool loading() const noexcept { return m_mode == Mode::Loading; }
@@ -466,9 +473,11 @@ namespace viewer {
     std::unique_ptr<PagesView> m_pagesView;
     std::unique_ptr<ScanPages> m_scans; // while they are cleaned
     bool m_cleanNew = false;
+    std::optional<DocumentGroup> m_asleep; // openLater
     bool m_making = false;   // a PDF of the Office file at m_path
     bool m_noOffice = false; // what makes one is not here
     bool m_makeAgain = false; // though there is one
+    bool m_unlocked = false;     // opened with a password
     bool m_lockedOffice = false; // the password is for the Office file
     Button* m_makePdfButton = nullptr;
     std::function<void(const DocumentGroup&)> m_makePdf;

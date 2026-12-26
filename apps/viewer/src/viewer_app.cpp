@@ -1,4 +1,5 @@
 #include "viewer_app.h"
+#include "new_file.h"
 #include "new_scans.h"
 
 #include "protocols/uri.h"
@@ -25,6 +26,9 @@ namespace viewer {
 
   namespace {
     constexpr Logger kLog("viewer");
+    constexpr std::size_t kAtOnce = 6; // files that all open; of more, each opens when it is shown
+
+    bool isPdfPath(const std::filesystem::path& path) { return g_ascii_strcasecmp(path.extension().c_str(), ".pdf") == 0; }
 
     std::filesystem::path pathFromUri(const std::string& uri) {
       if (uri.find("://") == std::string::npos) {
@@ -112,6 +116,8 @@ namespace viewer {
     add("file.make-pdf", i18n::tr("viewer.scans.make"), "File", 0, 0, &ViewerWindow::makePdf);
     commands().add({.id = "file.from-scans", .label = i18n::tr("viewer.commands.from-scans"), .group = "File",
                     .enabled = [this] { return activeTabs() != nullptr; }, .run = [this] { chooseScans(); }});
+    commands().add({.id = "file.change-all", .label = i18n::tr("viewer.commands.change-all"), .group = "File",
+                    .enabled = [this] { return activeTabs() != nullptr && activeTabs()->canChangeAll(); }, .run = [this] { activeTabs()->changeAll(); }});
     add("pages.split", i18n::tr("viewer.commands.split-pages"), "Tools", 0, 0, &ViewerWindow::splitPages);
     add("sign.seal", i18n::tr("viewer.seal.title"), "Tools", 0, 0, &ViewerWindow::sealDocument);
     using Tool = ViewerWindow::Tool;
@@ -320,7 +326,7 @@ namespace viewer {
     if (activation.empty() && target != nullptr && target->wlSurface() != nullptr) {
       activation = loop().wayland().requestActivationToken(target->wlSurface(), info().id);
     }
-    // A folder of scans becomes one PDF.
+    // A folder of scans becomes one PDF, and one of PDFs opens them.
     std::vector<std::filesystem::path> files;
     AppWindow* scans = nullptr;
     for (const auto& path : paths) {
@@ -334,7 +340,12 @@ namespace viewer {
         target = &createWindow();
         target->open();
       }
-      if (const auto pictures = NewScans::picturesIn(path); pictures.empty()) {
+      const auto pictures = NewScans::picturesIn(path);
+      if (auto pdfs = filesIn(path, isPdfPath); !pdfs.empty() && pdfs.size() >= pictures.size()) {
+        files.insert(files.end(), std::make_move_iterator(pdfs.begin()), std::make_move_iterator(pdfs.end()));
+        continue;
+      }
+      if (pictures.empty()) {
         m_windows.at(target)->say(i18n::tr("viewer.scans.no-pictures", "name", path.filename().string()));
       } else {
         m_windows.at(target)->newFromScans(pictures, true);
@@ -371,7 +382,7 @@ namespace viewer {
       if (fresh) {
         target = &createWindow();
       }
-      const auto id = m_windows.at(target)->add(path, file, group);
+      const auto id = m_windows.at(target)->add(path, file, group, first != nullptr && groups.size() > kAtOnce);
       if (!first) {
         first = target;
         firstTab = id;
