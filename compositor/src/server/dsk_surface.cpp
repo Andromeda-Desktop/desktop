@@ -1085,7 +1085,8 @@ namespace andromeda {
         shape->committed.emplace_back(seq, std::exchange(shape->pending, {}));
       }
     }
-    // Secure applies at once and fails safe; clearing waits until this commit's buffer is the one on screen.
+    // Secure and left out of captures apply at once and fail safe; clearing one waits until this commit's buffer is the
+    // one on screen.
     if (state->pendingSecure == true) {
       state->secureClearSeq.reset();
       setSecure(state, true);
@@ -1093,9 +1094,13 @@ namespace andromeda {
       state->secureClearSeq = seq;
     }
     state->pendingSecure.reset();
-    if (state->pendingCaptureExcluded.has_value()) {
-      setCaptureExcluded(state, *std::exchange(state->pendingCaptureExcluded, std::nullopt));
+    if (state->pendingCaptureExcluded == true) {
+      state->captureClearSeq.reset();
+      setCaptureExcluded(state, true);
+    } else if (state->pendingCaptureExcluded == false && state->current.captureExcluded) {
+      state->captureClearSeq = seq;
     }
+    state->pendingCaptureExcluded.reset();
     if (state->pendingProbe.has_value()) {
       state->current.probe = *std::exchange(state->pendingProbe, std::nullopt);
     }
@@ -1178,6 +1183,10 @@ namespace andromeda {
     if (state->secureClearSeq && applied(*state->secureClearSeq)) {
       state->secureClearSeq.reset();
       setSecure(state, false);
+    }
+    if (state->captureClearSeq && applied(*state->captureClearSeq)) {
+      state->captureClearSeq.reset();
+      setCaptureExcluded(state, false);
     }
     timespec now{};
     clock_gettime(CLOCK_MONOTONIC, &now);

@@ -50,6 +50,11 @@ unit_tests = [
   ['scene-batch', ['unit/scene_batch.cpp'], [wayland_server_dep]],
   ['scene-scanout', ['unit/scene_scanout.cpp'], [wayland_server_dep]],
   [
+    'queued-unmap',
+    ['unit/queued_unmap.cpp', xdg_shell_client_h, xdg_shell_client_c],
+    [andromeda_core_dep, wayland_client_dep],
+  ],
+  [
     'background-effect',
     [
       'unit/background_effect.cpp',
@@ -58,11 +63,6 @@ unit_tests = [
       background_effect_client_h,
       background_effect_client_c,
     ],
-    [andromeda_core_dep, wayland_client_dep],
-  ],
-  [
-    'queued-unmap',
-    ['unit/queued_unmap.cpp', xdg_shell_client_h, xdg_shell_client_c],
     [andromeda_core_dep, wayland_client_dep],
   ],
   ['crash-capture', ['unit/crash_capture.cpp'], [], ['-I' + meson.project_source_root()]],
@@ -341,6 +341,33 @@ drag_client = executable(
   dependencies: [wayland_client_dep],
 )
 
+# Staging protocols the surface-protocols and layer clients speak.
+staging_client_sources = []
+foreach name : [
+  'single-pixel-buffer',
+  'alpha-modifier',
+  'xdg-dialog',
+  'xdg-toplevel-icon',
+  'xdg-system-bell',
+  'fifo',
+  'commit-timing',
+  'xdg-toplevel-drag',
+]
+  xml = wayland_protocols_dep.get_variable(pkgconfig: 'pkgdatadir') / 'staging' / name / name + '-v1.xml'
+  staging_client_sources += custom_target(
+    name + '-v1-client-protocol.h',
+    input: xml,
+    output: name + '-v1-client-protocol.h',
+    command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
+  )
+  staging_client_sources += custom_target(
+    name + '-v1-client-protocol.c',
+    input: xml,
+    output: name + '-v1-client-protocol.c',
+    command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
+  )
+endforeach
+
 # Harness helper that reserves an exclusive zone on a named output. Output
 # restoration checks use it to reproduce a panel returning after windows do.
 layer_client = executable(
@@ -357,7 +384,7 @@ layer_client = executable(
     dsk_surface_client_c,
     xdg_activation_client_h,
     xdg_activation_client_c,
-  ],
+  ] + staging_client_sources,
   dependencies: [wayland_client_dep],
 )
 
@@ -567,33 +594,6 @@ background_client = executable(
   ],
   dependencies: [wayland_client_dep],
 )
-
-# Staging protocols only the surface-protocols client speaks.
-staging_client_sources = []
-foreach name : [
-  'single-pixel-buffer',
-  'alpha-modifier',
-  'xdg-dialog',
-  'xdg-toplevel-icon',
-  'xdg-system-bell',
-  'fifo',
-  'commit-timing',
-  'xdg-toplevel-drag',
-]
-  xml = wayland_protocols_dep.get_variable(pkgconfig: 'pkgdatadir') / 'staging' / name / name + '-v1.xml'
-  staging_client_sources += custom_target(
-    name + '-v1-client-protocol.h',
-    input: xml,
-    output: name + '-v1-client-protocol.h',
-    command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
-  )
-  staging_client_sources += custom_target(
-    name + '-v1-client-protocol.c',
-    input: xml,
-    output: name + '-v1-client-protocol.c',
-    command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
-  )
-endforeach
 
 surface_protocols_client = executable(
   'surface-protocols-client',

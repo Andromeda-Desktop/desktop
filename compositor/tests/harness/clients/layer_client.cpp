@@ -22,6 +22,7 @@
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #undef namespace
 
+#include "commit-timing-v1-client-protocol.h"
 #include "xdg-activation-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 
@@ -31,6 +32,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <memory>
 #include <optional>
 #include <poll.h>
@@ -151,6 +153,8 @@ namespace {
     dsk_surface_manager_v1* dskManager = nullptr;
     dsk_surface_v1* dskSurface = nullptr;
     dsk_tracker_v1* dskTracker = nullptr;
+    wp_commit_timing_manager_v1* timingManager = nullptr;
+    wp_commit_timer_v1* commitTimer = nullptr;
     dsk_shape_v1* dskShape = nullptr;
     wl_surface* popupSurface = nullptr;
     xdg_surface* popupXdgSurface = nullptr;
@@ -283,6 +287,20 @@ namespace {
   }
 
   extern const zwlr_layer_surface_v1_listener kSourceLayerListener;
+
+  // The compositor holds the next commit for that long, as it holds one that waits for a fence.
+  void holdNextCommit(State& state, uint32_t seconds) {
+    if (state.commitTimer == nullptr) {
+      state.commitTimer = wp_commit_timing_manager_v1_get_timer(state.timingManager, state.surface);
+    }
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    const uint64_t target = static_cast<uint64_t>(now.tv_sec) + seconds;
+    wp_commit_timer_v1_set_timestamp(
+        state.commitTimer, static_cast<uint32_t>(target >> 32U), static_cast<uint32_t>(target & 0xFFFFFFFFU),
+        static_cast<uint32_t>(now.tv_nsec)
+    );
+  }
 
   void handleCommand(State& state, const std::string& line) {
     std::istringstream command(line);
@@ -564,9 +582,14 @@ namespace {
       }
       dsk_surface_v1_set_secure(state.dskSurface, secure);
     } else if (action == "dsk-exclude") {
-      // dsk-exclude <label> <0|1>: needs LAYER_DSK_VERSION=36.
+      // dsk-exclude <label> <0|1> [hold-seconds]: needs LAYER_DSK_VERSION=36.
       uint32_t excluded = 0;
       command >> excluded;
+      if (!command.eof()) {
+        uint32_t seconds = 0;
+        command >> seconds;
+        holdNextCommit(state, seconds);
+      }
       if (state.dskManager == nullptr || command.fail()) {
         state.failed = state.closed = true;
         return;
@@ -1084,6 +1107,10 @@ namespace {
       const auto bound = std::min(version, requested != nullptr ? static_cast<uint32_t>(std::atoi(requested)) : 4U);
       state.dskManager = static_cast<dsk_surface_manager_v1*>(
           wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, bound)
+      );
+    } else if (std::strcmp(interface, wp_commit_timing_manager_v1_interface.name) == 0) {
+      state.timingManager = static_cast<wp_commit_timing_manager_v1*>(
+          wl_registry_bind(registry, name, &wp_commit_timing_manager_v1_interface, 1)
       );
     } else if (std::strcmp(interface, ext_background_effect_manager_v1_interface.name) == 0) {
       state.blurManager = static_cast<ext_background_effect_manager_v1*>(
