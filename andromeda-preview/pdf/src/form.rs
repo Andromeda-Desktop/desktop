@@ -149,6 +149,11 @@ fn nodes(doc: &Doc) -> Vec<Node> {
     out
 }
 
+/// The names its fields have.
+pub(crate) fn names(doc: &Doc) -> HashSet<String> {
+    nodes(doc).into_iter().map(|n| n.name).collect()
+}
+
 /// The page of each box, by object number.
 fn places(doc: &Doc) -> HashMap<u32, u32> {
     let mut out = HashMap::new();

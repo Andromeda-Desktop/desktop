@@ -2,7 +2,9 @@
 //! libqpdf ([`qpdf`]), edits are revisions over them ([`doc`]), and the modules on top make marks, fill forms and
 //! write copies.
 
+pub mod cms;
 pub mod copy;
+pub mod differ;
 mod cut;
 pub mod doc;
 pub mod edit;
@@ -22,6 +24,7 @@ pub mod pages;
 pub mod photo;
 pub mod placed;
 pub mod qpdf;
+pub mod seal;
 pub mod spell;
 pub mod stamp;
 mod tables;

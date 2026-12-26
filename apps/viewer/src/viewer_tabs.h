@@ -3,10 +3,11 @@
 #include <cstddef>
 #include <filesystem>
 #include <functional>
-#include <vector>
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "app/split_view.h"
 #include "app/window_toast.h"
@@ -24,6 +25,7 @@ class StateStore;
 
 namespace viewer {
 
+  class Comparison;
   class KeepReading;
 
   class ViewerWindow;
@@ -54,6 +56,12 @@ namespace viewer {
     void previous() { step(-1); }
     // Focus moves to the split pane nearest in direction (dx, dy).
     void focusPane(float dx, float dy);
+    // Shows where the active document and another differ: the one beside it, or one that is chosen.
+    void compareWith();
+    [[nodiscard]] bool comparing() const { return m_comparison != nullptr; }
+    void nextChange() { stepChange(1); }
+    void previousChange() { stepChange(-1); }
+    void endCompare();
     // Asks first when the tab has unsaved edits; the last tab closes the window.
     void closeActive();
 
@@ -96,6 +104,18 @@ namespace viewer {
     void openRowMenu(std::uint64_t id, float sceneX, float sceneY);
     [[nodiscard]] SplitView::Callbacks splitCallbacks();
     [[nodiscard]] std::vector<OpenPdf> pdfsBeside(std::uint64_t id) const;
+    void stepChange(int by);
+    // The comparison goes, and with it what it drew.
+    void dropComparison();
+    // The two stand side by side, the older one first, and show where they differ.
+    void compare(std::uint64_t older, std::uint64_t newer);
+    // compare(), older first by the time of the files.
+    void compareByTime(std::uint64_t a, std::uint64_t b);
+    // `path` in a tab of this window, not shown.
+    [[nodiscard]] std::uint64_t tabFor(const std::filesystem::path& path);
+    // Starts a comparison that waits for its documents, ends one whose documents went apart, and offers one.
+    void syncCompare();
+    void syncCompareLater();
     // Files dropped on the window open as tabs, or go into the document whose pages are being arranged.
     void registerDropTarget();
 
@@ -107,6 +127,8 @@ namespace viewer {
     TabSet m_set;
     std::unordered_map<std::uint64_t, std::unique_ptr<ViewerWindow>> m_docs;
     std::vector<std::unique_ptr<ViewerWindow>> m_closed; // the scene still holds their nodes, which call into them
+    std::unique_ptr<Comparison> m_comparison; // of two of them, and it goes before they do
+    std::optional<std::pair<std::uint64_t, std::uint64_t>> m_toCompare; // the older and the newer, until both show pages
     std::uint64_t m_nextId = 1;
     SplitView m_split;
     WindowToast m_toast; // over the documents, in the slot

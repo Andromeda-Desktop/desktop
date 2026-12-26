@@ -92,7 +92,7 @@ fn unit(rgb: u32) -> [f64; 3] {
     [16, 8, 0].map(|s| f64::from((rgb >> s) & 0xff) / 255.0)
 }
 
-fn put(out: &mut Vec<u8>, values: &[f64], op: &str) {
+pub(crate) fn put(out: &mut Vec<u8>, values: &[f64], op: &str) {
     for v in values {
         write_real(*v, out);
         out.push(b' ');
@@ -110,7 +110,7 @@ fn around(points: impl Iterator<Item = (f64, f64)>) -> [f64; 4] {
 }
 
 /// Now, as a PDF date.
-fn now() -> Obj {
+pub(crate) fn now() -> Obj {
     let text = glib::DateTime::now_utc().and_then(|t| t.format("D:%Y%m%d%H%M%SZ")).map(|t| t.to_string()).unwrap_or_default();
     Obj::text(&text)
 }
@@ -160,7 +160,7 @@ fn ink_look(doc: &mut Doc, area: [f64; 4], strokes: &[Vec<(f64, f64)>], width: f
 }
 
 /// A form `w` x `h` as the reader sees it, that stays upright on a turned page.
-fn upright(page: &Page, w: f64, h: f64, resources: Dict) -> Dict {
+pub(crate) fn upright(page: &Page, w: f64, h: f64, resources: Dict) -> Dict {
     look([0.0, 0.0, w, h], resources).with("Matrix", numbers(&page.upright(w, h)))
 }
 

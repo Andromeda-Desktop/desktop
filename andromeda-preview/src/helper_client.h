@@ -125,6 +125,14 @@ namespace preview {
     // What a page says that people hide: a = page, payload = words to look for, one to a line, or none for the kinds it
     // knows (the Viewer's hide_list.h) -> HideFound.
     inline constexpr std::uint32_t HideFind = 47;
+    // Who sealed the document and what changed since: fd = the PEM certificates of those who vouch for others -> SealsReply.
+    inline constexpr std::uint32_t Seals = 60;
+    // fd = memfd with what the next seal shows (the Viewer's seals.h) -> Saved.
+    inline constexpr std::uint32_t SealLook = 61;
+    // fd = a file open for reading and writing: the document with a place for that seal's signature -> SealOpen.
+    inline constexpr std::uint32_t SealOut = 62;
+    // a = a seal of the last Seals; fd = a file open for writing: the document as it was sealed -> Saved.
+    inline constexpr std::uint32_t SealBefore = 63;
     // The text and pictures a page came with (andromeda-preview/helper/src/page_edit.rs). a = page -> BlocksReply.
     inline constexpr std::uint32_t Blocks = 49;
     // a = page, b = a block of text, c = the changes the document held in the BlocksReply -> BlockReply.
@@ -140,6 +148,12 @@ namespace preview {
     inline constexpr std::uint32_t PictureSwap = 54;
     // a, c as for BlockOpen; fd = the box it goes into, 4 f32 in points, then as for PictureSwap -> EditReply.
     inline constexpr std::uint32_t PictureAdd = 55;
+    // A Compare helper takes these. fd = a document, not locked, the older version first -> Saved.
+    inline constexpr std::uint32_t CompareOpen = 64;
+    // Where the words of the two differ -> Compared (the Viewer's compare_list.h).
+    inline constexpr std::uint32_t Compare = 65;
+    // a = a pair of pages of Compared: what else looks different on them -> CompareLooked.
+    inline constexpr std::uint32_t CompareLook = 66;
     inline constexpr std::uint32_t InfoReply = 0x81;
     inline constexpr std::uint32_t Page = 0x82;
     inline constexpr std::uint32_t TextReply = 0x83;
@@ -198,9 +212,18 @@ namespace preview {
     // (then no copy was made), d = how often the same words still show elsewhere, e = fonts that still have letters only
     // the hidden words were written with.
     inline constexpr std::uint32_t CopyHidden = 0x98;
+    // a = changes, b = lines both have, c = pairs of pages; fd = what CompareList::read() takes.
+    inline constexpr std::uint32_t Compared = 0xa2;
+    // a = the pair, b = places; fd = per place its box on the older and on the newer page.
+    inline constexpr std::uint32_t CompareLooked = 0xa3;
     // a = page, b = finds, c = 1 for a page that is a picture, whose words are not found; data = per find u32 kind, u32 areas, u32 bytes of its text; then the areas, 4 f32 each; then
     // the texts, UTF-8.
     inline constexpr std::uint32_t HideFound = 0x99;
+    // b = seals; data (b > 0) = what readSeals in apps/viewer/src/seals.h reads.
+    inline constexpr std::uint32_t SealsReply = 0xa0;
+    // a, b = where the hex digits of the signature go in the file, low half first; c = how many fit. It is one of every
+    // byte of the file but those and the bracket on each side.
+    inline constexpr std::uint32_t SealOpen = 0xa1;
     inline constexpr std::uint32_t Error = 0xff;
   } // namespace op
 
@@ -241,7 +264,7 @@ namespace preview {
   inline constexpr std::uint32_t kHiddenFiles = 16;
   inline constexpr std::uint32_t kHiddenScripts = 32;
 
-  enum class HelperKind : std::uint8_t { Text, Pdf, Media, MediaSoftware, Font, Copy };
+  enum class HelperKind : std::uint8_t { Text, Pdf, Media, MediaSoftware, Font, Copy, Compare };
 
   // Closes the fd when the last copy goes away.
   class SharedFd {
@@ -295,7 +318,7 @@ namespace preview {
     // A request that takes longer kills the helper (a decoder loop on a hostile file).
     static constexpr std::chrono::seconds kRequestTimeout{10};
 
-    // Starts the helper on `path` (Copy: "-"); nullptr when it cannot start.
+    // Starts the helper on `path` (Copy and Compare: "-"); nullptr when it cannot start.
     static std::unique_ptr<HelperClient> start(HelperKind kind, const std::string& path,
                                                std::chrono::seconds timeout = kRequestTimeout);
 

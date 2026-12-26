@@ -2,6 +2,7 @@
 //! confined (see [`sandbox`]) and talks to the window only through the socket on fd 3.
 
 mod card;
+pub mod compare;
 pub mod copy;
 pub mod decode;
 mod edit;
@@ -13,6 +14,7 @@ mod page_edit;
 mod pages;
 pub mod paper;
 pub mod proto;
+mod seal;
 pub mod select;
 pub mod turn;
 pub mod system_fonts;
@@ -29,6 +31,8 @@ pub enum Source {
     Text(File),
     /// "Save a copy", before the window sends the document and after.
     Copy(Option<copy::Copying>),
+    /// Two versions of a document, as they come.
+    Compare(Option<compare::Opening>),
     OpeningPdf(File),
     Pdf(decode::Pdf),
     Media(media::Media),
@@ -88,6 +92,19 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
                     Err(code) => proto::send(sock, &Msg::error(code), None)?,
                 },
                 _ => proto::send(sock, &Msg::error(ERR_BAD_REQUEST), None)?,
+            }
+            continue;
+        }
+        if let Source::Compare(held) = &mut source {
+            let reply = match (held.as_mut(), req.op) {
+                (_, proto::OP_COMPARE_OPEN) => compare::Comparing::open(held, req_fd).map(|m| (m, None)),
+                (Some(compare::Opening::Both(c)), proto::OP_COMPARE) => c.reply(None),
+                (Some(compare::Opening::Both(c)), proto::OP_COMPARE_LOOK) => c.reply(Some(req.a)),
+                _ => Err(ERR_BAD_REQUEST),
+            };
+            match reply {
+                Ok((msg, fd)) => proto::send(sock, &msg, fd.as_ref().map(AsFd::as_fd))?,
+                Err(code) => proto::send(sock, &Msg::error(code), None)?,
             }
             continue;
         }
@@ -159,6 +176,10 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
             (Source::Pdf(pdf), proto::OP_PAGES_NUMBER) => pdf.number_pages(req.a == 1, req_fd),
             (Source::Pdf(pdf), proto::OP_PAGES_WATERMARK) => pdf.watermark_pages(req.a == 1, req_fd),
             (Source::Pdf(pdf), proto::OP_STAMPS) => pdf.stamps(),
+            (Source::Pdf(pdf), proto::OP_SEALS) => pdf.seals(req_fd),
+            (Source::Pdf(pdf), proto::OP_SEAL_LOOK) => pdf.seal_look(req_fd).map(|m| (m, None)),
+            (Source::Pdf(pdf), proto::OP_SEAL_OUT) => pdf.seal_open(req_fd).map(|m| (m, None)),
+            (Source::Pdf(pdf), proto::OP_SEAL_BEFORE) => pdf.as_sealed(req.a, req_fd).map(|m| (m, None)),
             (Source::Font(font), OP_RENDER) => font.specimen(req.b, req.c, req.d, req.e).map(|(m, fd)| (m, Some(fd))),
             (Source::Pdf(pdf), proto::OP_SAVE) => pdf.save(req.a == 1, req_fd).map(|m| (m, None)),
             _ => Err(ERR_BAD_REQUEST),

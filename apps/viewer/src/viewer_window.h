@@ -3,6 +3,7 @@
 #include "core/latest_request.h"
 #include "annotations.h"
 #include "core/timer_manager.h"
+#include "compare_list.h"
 #include "document_model.h"
 #include "form_fields.h"
 #include "hide_view.h"
@@ -14,6 +15,8 @@
 #include "page_text.h"
 #include "page_edit.h"
 #include "pages_view.h"
+#include "seal_view.h"
+#include "seals.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/texture_handle.h"
 #include "render/scene/input_area.h"
@@ -57,6 +60,7 @@ namespace viewer {
 
 
   class SaveCopy;
+  class Comparison;
 
   // One Viewer window (.agent/DESIGN-viewer.md): a PDF with thumbnails, search and text selection, or an image with
   // its folder neighbours.
@@ -137,6 +141,7 @@ namespace viewer {
     void splitPages(); // into several files
     void hideForGood();
     void clearForm();
+    void sealDocument(); // with a certificate
     // Save a copy (smaller, locked, without its details, as pictures) and where to send it, under the share button.
     void showSaveCopy(desk::FileChooser* chooser, LinkShare* link);
     // TextShared::settings changed.
@@ -182,6 +187,20 @@ namespace viewer {
     }
     // Opens a file in a tab beside this one.
     void setOpenBeside(std::function<void(const std::filesystem::path&)> open) { m_openBeside = std::move(open); }
+    // Opens an older version of this document beside it and shows where they differ.
+    void setCompareWith(std::function<void(const std::filesystem::path& older)> compare) { m_compareWith = std::move(compare); }
+    // The document's pages are there.
+    void setOpened(std::function<void()> opened) { m_opened = std::move(opened); }
+    // This document is one side of a comparison, or no longer (viewer_window_compare.cpp). comparisonChanged() draws it.
+    void setComparison(Comparison* comparison, std::size_t side);
+    // Two PDFs stand side by side: the bar offers to show where they differ. Empty: it does not.
+    void setCompareOffer(std::function<void()> offer);
+    void comparisonChanged();
+    void copyFor(std::function<void(std::shared_ptr<preview::SharedFd> copy)> ready);
+    // The place at the height where both versions keep the same words, and the way there.
+    [[nodiscard]] std::optional<ComparePlace> lookingAt() const;
+    void follow(std::size_t page, float y);
+    void lookAt(const ComparePlace& place);
     // This document for another one that takes pages of it.
     [[nodiscard]] OpenPdf asOpenPdf();
     // Files dragged over the pages while they are arranged, or dropped there; false: not there.
@@ -447,6 +466,13 @@ namespace viewer {
     Flex* m_hideSide = nullptr; // holds its list in the sidebar
     bool m_hideDue = false;
     std::function<void(const std::filesystem::path&)> m_openBeside;
+    std::function<void(const std::filesystem::path&)> m_compareWith;
+    std::function<void()> m_opened;
+    Comparison* m_comparison = nullptr;
+    std::size_t m_compareSide = 0; // 0: the older version
+    std::function<void()> m_compareOffer;
+    std::optional<float> m_guidedTo; // lookAt() scrolls there: the other version does not follow
+    void drawComparison(Node& layer, std::size_t page) const;
     std::function<std::vector<OpenPdf>()> m_otherPdfs;
     std::function<desk::FileChooser*()> m_chooser;
     std::uint64_t m_shape = 0; // goes up when pages move: renders asked for before are of other pages
@@ -504,7 +530,7 @@ namespace viewer {
     void addSignature(std::size_t page, const RectF& box, bool grab);
     void armSignature();
     void hideGhost();
-    void openSignatures(std::optional<std::uint32_t> field);
+    void openSignatures(std::optional<std::uint32_t> field, bool sealing = false);
     [[nodiscard]] std::unique_ptr<Node> buildSignatures(float scale);
     void pickSignature(const std::filesystem::path& path);
     void dropSignature(const std::filesystem::path& path);
@@ -671,6 +697,7 @@ namespace viewer {
     Button* m_filledLabel = nullptr;
     Button* m_saveButton = nullptr;
     Button* m_undoButton = nullptr;
+    void forgetTools(); // the bar that held them is going
     std::array<Node*, kHighlightColors.size()> m_highlighterRings{};
     void zoomMenu();
     Label* m_countLabel = nullptr;
@@ -808,7 +835,7 @@ namespace viewer {
     std::optional<Ghost> m_ghost;
     // The popover to pick or make a signature.
     struct Signatures {
-      enum class Page : std::uint8_t { Choose, Draw, Type };
+      enum class Page : std::uint8_t { Choose, Draw, Type, Seal };
       Page page = Page::Choose;
       std::optional<std::uint32_t> field; // the box of the form it is for
       std::vector<std::filesystem::path> saved;
@@ -820,6 +847,22 @@ namespace viewer {
     };
     std::optional<Signatures> m_signatures;
     std::unique_ptr<SaveCopy> m_saveCopy;
+    // Seals (viewer_window_seal.cpp): what the document has, and the steps to a new one, in the signatures' popover.
+    std::vector<Seal> m_seals; // the newest last
+    bool m_sealsAsked = false;
+    bool m_sealsStale = false;
+    std::unique_ptr<SealView> m_sealView;
+    std::optional<std::uint32_t> m_sealField; // the box of the form it goes in
+    Button* m_sealButton = nullptr;
+    void requestSeals();
+    void beginSeal(std::optional<std::uint32_t> field);
+    [[nodiscard]] SealLook sealLook();
+    [[nodiscard]] const Seal* sealAt(std::size_t page, float x, float y) const;
+    void openSeals(const Node* anchor, std::optional<LayoutRect> at = {});
+    void showSealAt(std::size_t page, const RectF& box);
+    [[nodiscard]] std::unique_ptr<Node> buildSeals(float s);
+    [[nodiscard]] float sealsHeight() const;
+    void openAsSealed(std::size_t index);
     // The mark the user can move (drag inside) or resize (drag the corner handle); points.
     struct StampFocus {
       enum class Drag : std::uint8_t { None, Move, Resize };

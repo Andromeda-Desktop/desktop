@@ -38,6 +38,7 @@ namespace viewer {
       std::filesystem::path path;
       std::size_t page = 0;             // in view
       std::vector<float> widths;        // of the pages, in points
+      bool sealed = false;              // a copy that is written anew loses its seal
       // Gives the document with all its changes, not locked; null when that failed.
       std::function<void(std::function<void(std::shared_ptr<preview::SharedFd>)>)> document;
       std::function<const Node*()> anchor;

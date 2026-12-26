@@ -119,6 +119,17 @@ pub const OP_COPY_HIDE: u32 = 48;
 /// What a page says that people hide: a = page; payload = words to look for, one to a line, or none for phone numbers, mail
 /// addresses and the like (`andromeda_pdf::finds::Kind`). Reply `OP_HIDE_FOUND`.
 pub const OP_HIDE_FIND: u32 = 47;
+/// Who sealed the document and what changed since. fd = the certificates, PEM, of those who vouch for others, or none.
+/// Reply `OP_SEALS_REPLY`.
+pub const OP_SEALS: u32 = 60;
+/// fd = sealed memfd with what the next seal shows: u32 the field it goes in or 0, u32 page or `u32::MAX` and 4 f32 in
+/// points (its place without a field), u32 width and height of a picture or 0, u32 1 for the line alone, then u32 bytes and UTF-8 of the name, the
+/// line under it and the reason; then the picture, cairo's ARGB32. Reply `OP_SAVED`.
+pub const OP_SEAL_LOOK: u32 = 61;
+/// fd = a file open for writing: the document with a place for that seal's signature goes there. Reply `OP_SEAL_OPEN`.
+pub const OP_SEAL_OUT: u32 = 62;
+/// a = a seal of the last `OP_SEALS`; fd = a file open for writing: the document as it was sealed. Reply `OP_SAVED`.
+pub const OP_SEAL_BEFORE: u32 = 63;
 /// The text and pictures a page came with (`page_edit.rs`). a = page index. Reply `OP_BLOCKS_REPLY`.
 pub const OP_BLOCKS: u32 = 49;
 /// a = page index, b = a block of text, c = how many changes the document held when it was told. Reply `OP_BLOCK_REPLY`.
@@ -137,6 +148,13 @@ pub const OP_PICTURE_SWAP: u32 = 54;
 /// a = page index, c as for `OP_BLOCK_REMOVE`; fd = the box it goes into, 4 f32 in points, then as for `OP_PICTURE_SWAP`.
 /// Reply `OP_EDIT_REPLY`.
 pub const OP_PICTURE_ADD: u32 = 55;
+/// A helper of the kind "compare" takes these. fd = a document, not locked: the older version, then the newer. Reply
+/// `OP_SAVED`.
+pub const OP_COMPARE_OPEN: u32 = 64;
+/// Where the words of the two differ. Reply `OP_COMPARED`.
+pub const OP_COMPARE: u32 = 65;
+/// a = a pair of pages of `OP_COMPARED`: what else looks different on them. Reply `OP_COMPARE_LOOKED`.
+pub const OP_COMPARE_LOOK: u32 = 66;
 pub const PAPER_WHITE: u32 = 0;
 pub const PAPER_CREAM: u32 = 1;
 pub const PAPER_DARK: u32 = 2;
@@ -215,6 +233,16 @@ pub const OP_TYPE_REPLY: u32 = 0x96;
 /// byte length of the pattern and the pattern ("{n} / {all}"). Watermark: u32 0xRRGGBB, f32 strength, u32 1 for slanted,
 /// u32 byte length of the words and the words.
 pub const OP_STAMPS_REPLY: u32 = 0x97;
+/// b = seals, the newest last; fd (b > 0) = per seal u32 state and trust (`andromeda_pdf::cms`), u32 flags (1 the
+/// certificate was in force, 2 a time service vouches for the time, 4 altered since, 8 only a time service's), u32 page or
+/// `u32::MAX`, 4 f32 its box there in points, i64 when it was made and i64 when the certificate ends in seconds, 32 bytes
+/// SHA-256 of the certificate, u32 changes; u32 bytes and UTF-8 of the name, the company, who vouches and the reason; then
+/// per change u32 kind (1 a page, 2 the pages, 3 taken off a page, 4 something else, 5 a field, 6 a mark, 7 another seal), u32 page or
+/// `u32::MAX`, u32 bytes and UTF-8 of the field's name.
+pub const OP_SEALS_REPLY: u32 = 0xa0;
+/// a, b = where the hex digits of the signature go in the file, low half first; c = how many fit. It is one of every byte
+/// of the file but those and the bracket on each side.
+pub const OP_SEAL_OPEN: u32 = 0xa1;
 /// a = page, b = blocks and pictures, c = how many changes the document holds; fd (b + d > 0) = b records of 4 f32 box in
 /// points, u32 kind (0 line, 1 paragraph, 2 item of a list, 3 cell, 4 picture), u32 1 for lines at an angle, 2 for a
 /// picture that fills the page, 4 for text that a picture hides some of, 8 for a picture that hides all under it; then d colours of the page, 0xRRGGBB, those most used first.
@@ -224,6 +252,15 @@ pub const OP_BLOCKS_REPLY: u32 = 0x9A;
 /// 3 both), u32 pieces, for each a type as in `OP_TYPE_REPLY`, u32 1 when underlined, u32 byte length and the text; then
 /// u32 fonts of the file, for each u32 id, u32 byte length and its name.
 pub const OP_BLOCK_REPLY: u32 = 0x9B;
+/// a = changes, b = lines that both have, c = pairs of pages; fd (when there is any) = per change u32 kind (0 other words, 1 the same
+/// words moved), then for the older and the newer version u32 boxes, u32 byte length of the words, per box u32 page and
+/// 4 f32 in points (without a width: the place where nothing stands) and the words in UTF-8. Then per line u32 page and
+/// f32 its top in points on the older and on the newer side, both rising; then per pair u32 page of the older and of the
+/// newer version, `u32::MAX` where it has none.
+pub const OP_COMPARED: u32 = 0xa2;
+/// a = the pair, b = places; fd (b > 0) = per place 4 f32 on the older and 4 f32 on the newer page, zeros where it is on
+/// one side only.
+pub const OP_COMPARE_LOOKED: u32 = 0xa3;
 pub const MAX_SIZES: u32 = 4096;
 /// a = ERR_*.
 pub const OP_ERROR: u32 = 0xff;
