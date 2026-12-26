@@ -4,7 +4,7 @@
 //! interfaces this service made (network.rs creates them through `wpa_supplicant`).
 
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -645,7 +645,19 @@ pub fn power_save() -> Result<Option<bool>> {
     Ok(Some(any))
 }
 
-/// Sets power save on every Wi-Fi interface.
+/// Radios that fail with power save on, so it stays as the driver set it. Intel's Wi-Fi 7 cards (driver `iwlmld`): a
+/// BE211 froze the whole machine every 15 to 90 minutes. Qualcomm QCC2072: stops sending after about an hour.
+/// Both measured by Omarchy (github.com/omacom/omarchy, #24397 and #24370, December 2026).
+fn fails_with_power_save(sys: &Path, interface: &str) -> bool {
+    let device = sys.join("class/net").join(interface).join("device");
+    let read = |name: &str| std::fs::read_to_string(device.join(name)).unwrap_or_default().trim().to_owned();
+    let driver = std::fs::read_link(device.join("driver")).unwrap_or_default();
+    // iwlwifi loads iwlmld only for a card that needs it.
+    let intel_wifi7 = driver.ends_with("iwlwifi") && sys.join("module/iwlmld").exists();
+    intel_wifi7 || (read("vendor") == "0x17cb" && read("device") == "0x1112")
+}
+
+/// Sets power save on every Wi-Fi interface, except to turn it on for a radio that fails with it.
 pub fn set_power_save(on: bool) -> Result<()> {
     let interfaces = interfaces();
     if interfaces.is_empty() {
@@ -653,6 +665,10 @@ pub fn set_power_save(on: bool) -> Result<()> {
     }
     let nl = Nl80211::open()?;
     for (name, index) in interfaces {
+        if on && fails_with_power_save(Path::new("/sys"), &name) {
+            log::info!("{name}: power save stays off, this radio fails with it");
+            continue;
+        }
         nl.set_power_save(index, on).with_context(|| format!("{name}: set power save"))?;
     }
     Ok(())
@@ -662,6 +678,30 @@ pub fn set_power_save(on: bool) -> Result<()> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn power_save_stays_off_on_radios_that_fail_with_it() {
+        let sys = std::env::temp_dir().join(format!("andromeda-wifi-radios-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&sys);
+        let card = |name: &str, driver: &str, vendor: &str, id: &str| {
+            let device = sys.join("class/net").join(name).join("device");
+            std::fs::create_dir_all(&device).unwrap();
+            std::os::unix::fs::symlink(format!("../../../bus/pci/drivers/{driver}"), device.join("driver")).unwrap();
+            std::fs::write(device.join("vendor"), format!("{vendor}\n")).unwrap();
+            std::fs::write(device.join("device"), format!("{id}\n")).unwrap();
+        };
+        card("wlan0", "iwlwifi", "0x8086", "0x2725");
+        card("wlan1", "ath12k_wifi7_pci", "0x17cb", "0x1112");
+        card("wlan2", "ath11k_pci", "0x17cb", "0x1103");
+        assert!(!fails_with_power_save(&sys, "wlan0"), "Wi-Fi 6E, driver iwlmvm");
+        assert!(fails_with_power_save(&sys, "wlan1"));
+        assert!(!fails_with_power_save(&sys, "wlan2"));
+        assert!(!fails_with_power_save(&sys, "missing"));
+        std::fs::create_dir_all(sys.join("module/iwlmld")).unwrap();
+        assert!(fails_with_power_save(&sys, "wlan0"), "the same driver with a Wi-Fi 7 card");
+        assert!(!fails_with_power_save(&sys, "wlan2"));
+        let _ = std::fs::remove_dir_all(&sys);
+    }
 
     // Payloads of NL80211_ATTR_INTERFACE_COMBINATIONS, little-endian, built by hand from the attribute layout of
     // nl80211_put_iface_combinations() (net/wireless/nl80211.c) because `iw` prints no bytes. Each combination is a
