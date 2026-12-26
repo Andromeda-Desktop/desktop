@@ -778,6 +778,11 @@ esac
         error.write_text("org.freedesktop.DBus.Error.Failed|update-first: paint needs newer lib")
         lost = ended(call("InstallFrom", "(ss)", "org.test.Paint", "system"), "failed")
         check("no password is a change of mind, and a refusal says why", lost[6] == "update-first" and lost[8] == "system")
+        number = call("InstallFrom", "(ss)", "org.test.Paint", "system")
+        until("it runs", lambda: job(number)[3] == "running")
+        call("Cancel", "(u)", number, error="Failed")
+        ended(number, "done")
+        print("ok: a change of the system's packages goes on, and a cancel says so")
         done = ended(call("InstallFrom", "(ss)", "org.test.Paint", "system"), "done")
         check("an install from the packages counts its bytes", done[4:6] == (100, 100))
         rows = {row["id"]: row for row in call("Yours")}
