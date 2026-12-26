@@ -2260,7 +2260,7 @@ if build_tests
       args: ['--', name_owner_watch_integration_exe.full_path()],
       depends: name_owner_watch_integration_exe,
     )
-    foreach mode : ['registration', 'discovery', 'vanished', 'connections']
+    foreach mode : ['registration', 'discovery', 'vanished', 'connections', 'takeover']
       test('tray_' + mode + '_integration',
         dbus_run_session,
         args: ['--', tray_registration_integration_exe.full_path(), mode],
