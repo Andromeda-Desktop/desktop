@@ -22,6 +22,7 @@ public:
     std::uint16_t height = 0;
     std::int16_t left = 0;
     std::int16_t top = 0;
+    std::uint16_t page = 0;
   };
 
   explicit TextGlyphAtlas(TextureDataFormat format, int size);
@@ -30,8 +31,10 @@ public:
   TextGlyphAtlas& operator=(const TextGlyphAtlas&) = delete;
 
   // Rasterizes and uploads on first use. Null for a glyph without ink, or when the page cannot be made.
-  const Glyph* glyph(TextureManager& textures, cairo_scaled_font_t* font, std::uint32_t glyphIndex, int phase);
-  [[nodiscard]] TextureId texture() const noexcept { return m_texture.id; }
+  const Glyph* glyph(TextureManager& textures, cairo_scaled_font_t* font, std::uint32_t glyphIndex, int phase, bool* failed = nullptr);
+  [[nodiscard]] TextureId texture(std::uint16_t page = 0) const noexcept {
+    return page == 0 ? m_texture.id : page <= m_extraPages.size() ? m_extraPages[page - 1].texture.id : TextureId{};
+  }
   [[nodiscard]] std::uint64_t generation() const noexcept { return m_generation; }
   [[nodiscard]] std::uint64_t contentGeneration() const noexcept { return m_contentGeneration; }
   [[nodiscard]] int size() const noexcept { return m_size; }
@@ -54,6 +57,11 @@ private:
     int height = 0;
     int x = 0;
   };
+  struct ExtraPage {
+    TextureHandle texture;
+    std::vector<Shelf> shelves;
+    int nextShelfY = 0;
+  };
   struct Slot {
     Glyph glyph;
     bool ink = false;
@@ -62,6 +70,9 @@ private:
   [[nodiscard]] int bytesPerTexel() const noexcept { return m_format == TextureDataFormat::Rgba ? 4 : 1; }
   // False when the page is full.
   bool place(int width, int height, int& x, int& y);
+  bool placeIn(std::vector<Shelf>& shelves, int& nextY, int width, int height, int& x, int& y);
+  bool placePaged(TextureManager& textures, int width, int height, int& x, int& y, std::uint16_t& page);
+  bool paged() const noexcept;
   void forgetGlyphs();
   bool growPreserving(TextureManager& textures);
 
@@ -71,6 +82,7 @@ private:
   TextureHandle m_texture;
   std::unordered_map<Key, Slot, KeyHash> m_glyphs; // each key holds a reference on its scaled font
   std::vector<Shelf> m_shelves;
+  std::vector<ExtraPage> m_extraPages;
   int m_nextShelfY = 0;
   std::uint64_t m_generation = 1;
   std::uint64_t m_contentGeneration = 1;
