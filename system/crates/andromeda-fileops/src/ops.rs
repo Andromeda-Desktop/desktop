@@ -6,19 +6,25 @@ use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use rustix::fs::{
     CWD, RenameFlags, Timespec, Timestamps, copy_file_range, futimens, ioctl_ficlone, renameat_with, syncfs,
 };
 use rustix::io::Errno;
 
+use crate::drive;
 use crate::trash::{self, Trashed};
 
 const CHUNK: usize = 8 << 20;
 
-/// A move to another drive waits for the drive each time this much was written, so the bar stays near what is really
-/// there, a cancel is answered soon and originals do not stay behind for long.
+/// The longest a move to another drive, or a copy to one that can be pulled out, writes before it waits for the drive,
+/// so the bar stays near what is really there, a cancel is answered soon and originals do not stay behind for long.
 const DRIVE_STEP: u64 = 64 << 20;
+/// Steps start here and follow the drive: halved when one takes over `SLOW_STEP`, doubled when it takes a quarter of it.
+const FIRST_STEP: u64 = 8 << 20;
+const SHORTEST_STEP: u64 = 2 << 20;
+const SLOW_STEP: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Resolution {
@@ -272,13 +278,15 @@ struct Run<'a> {
     merged: Vec<PathBuf>,
 }
 
-/// A move to another drive: copies whose originals stay until the drive holds the copies.
+/// Writes to a drive that the job waits for: a move to another drive, whose originals stay until the drive holds the
+/// copies, or a copy to a drive that can be pulled out, which leaves `copied` empty.
 struct Across {
     dev: u64,
     /// A folder on that drive, opened before the first copy: `syncfs` reports the write errors since then.
     folder: File,
-    /// Bytes written since the last wait for the drive.
+    /// Bytes written since the last wait for the drive, and how many may be.
     unsynced: u64,
+    step: u64,
     /// Bytes whose originals are still there.
     unsettled: u64,
     /// The drive reported an error, which it does only once: from then on no original is removed.
@@ -502,8 +510,10 @@ impl<'a> Run<'a> {
         if let Some(across) = &mut self.across {
             across.unsynced += bytes;
             across.unsettled += bytes;
-            if across.unsynced >= DRIVE_STEP {
+            if across.unsynced >= across.step {
+                let began = Instant::now();
                 across.sync().map_err(io_at(source))?;
+                across.step = next_step(across.step, began.elapsed());
             }
         }
         self.tick(0, bytes, source);
@@ -518,8 +528,7 @@ impl<'a> Run<'a> {
             self.settle()?;
         }
         if self.across.is_none() {
-            let folder = File::open(folder).map_err(io_at(folder))?;
-            self.across = Some(Across { dev, folder, unsynced: 0, unsettled: 0, failed: false, copied: Vec::new() });
+            self.across = Some(Across::open(folder, dev).map_err(io_at(folder))?);
         }
         let step = self.undo.len();
         self.copy_to(source, target, false, true)?;
@@ -593,7 +602,22 @@ impl<'a> Run<'a> {
     }
 }
 
+fn next_step(step: u64, took: Duration) -> u64 {
+    if took > SLOW_STEP {
+        (step / 2).max(SHORTEST_STEP)
+    } else if took < SLOW_STEP / 4 {
+        (step * 2).min(DRIVE_STEP)
+    } else {
+        step
+    }
+}
+
 impl Across {
+    fn open(folder: &Path, dev: u64) -> io::Result<Self> {
+        let folder = File::open(folder)?;
+        Ok(Self { dev, folder, unsynced: 0, step: FIRST_STEP, unsettled: 0, failed: false, copied: Vec::new() })
+    }
+
     fn sync(&mut self) -> io::Result<()> {
         self.unsynced = 0;
         let result = syncfs(&self.folder);
@@ -641,10 +665,24 @@ fn remove_all(path: &Path) -> io::Result<()> {
     if fs::symlink_metadata(path)?.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) }
 }
 
-/// Copies `sources` into the folder `dir`. On error or cancel, the undo steps so far are returned with it.
+/// Copies `sources` into the folder `dir`. On error or cancel, the undo steps so far are returned with it. On a drive
+/// that can be pulled out, it is done when the drive holds the copies.
 pub fn copy(sources: &[PathBuf], dir: &Path, ctl: &dyn Control) -> (Vec<UndoStep>, OpResult<()>) {
+    copy_waiting(sources, dir, ctl, drive::can_be_pulled(dir))
+}
+
+fn copy_waiting(sources: &[PathBuf], dir: &Path, ctl: &dyn Control, wait: bool) -> (Vec<UndoStep>, OpResult<()>) {
     let mut run = Run::new(ctl);
-    let result = sources.iter().try_for_each(|source| run.copy_into(source, dir));
+    if wait {
+        match fs::metadata(dir).and_then(|meta| Across::open(dir, meta.dev())) {
+            Ok(across) => run.across = Some(across),
+            Err(e) => return (Vec::new(), Err(OpError::Io(dir.into(), e))),
+        }
+    }
+    let mut result = sources.iter().try_for_each(|source| run.copy_into(source, dir));
+    if let Some(across) = run.across.as_mut().filter(|_| result.is_ok()) {
+        result = across.sync().map_err(io_at(dir));
+    }
     (run.undo, result)
 }
 
@@ -1068,6 +1106,45 @@ mod tests {
         let (_, undone, _) = undo(&run.undo, &ctl);
         assert!(undone.is_ok());
         assert!(file.exists() && !other.path().join("f").exists());
+    }
+
+    #[test]
+    fn a_copy_that_waits_for_its_drive_copies_all_of_it() {
+        struct Watch(RefCell<Vec<u64>>);
+        impl Control for Watch {
+            fn cancelled(&self) -> bool {
+                false
+            }
+            fn progress(&self, _: u64, bytes: u64, _: &Path) {
+                self.0.borrow_mut().push(bytes);
+            }
+            fn conflict(&self, _: &Path, _: &Path) -> Option<(Resolution, bool)> {
+                None
+            }
+        }
+        let root = tempfile::tempdir().expect("tmp");
+        let (src, dst) = (root.path().join("src"), root.path().join("dst"));
+        let big = vec![7u8; usize::try_from(3 * FIRST_STEP).expect("size") + 5];
+        write(&src.join("d/small"), "s");
+        fs::write(src.join("d/big"), &big).expect("write");
+        fs::create_dir_all(&dst).expect("mkdir");
+        let ctl = Watch(RefCell::default());
+        let (steps, result) = copy_waiting(&[src.join("d")], &dst, &ctl, true);
+        assert!(result.is_ok(), "{result:?}");
+        assert!(fs::read(dst.join("d/big")).expect("read") == big);
+        assert_eq!(read(&dst.join("d/small")), "s");
+        assert_eq!(ctl.0.borrow().last(), Some(&(big.len() as u64 + 1)));
+        assert!(matches!(&steps[..], [UndoStep::Created(p)] if *p == dst.join("d")));
+    }
+
+    #[test]
+    fn a_step_follows_the_speed_of_the_drive() {
+        let (slow, fast, fine) = (Duration::from_secs(3), Duration::from_millis(20), Duration::from_millis(600));
+        assert_eq!(next_step(FIRST_STEP, slow), FIRST_STEP / 2);
+        assert_eq!(next_step(SHORTEST_STEP, slow), SHORTEST_STEP);
+        assert_eq!(next_step(FIRST_STEP, fast), FIRST_STEP * 2);
+        assert_eq!(next_step(DRIVE_STEP, fast), DRIVE_STEP);
+        assert_eq!(next_step(FIRST_STEP, fine), FIRST_STEP);
     }
 
     #[test]
