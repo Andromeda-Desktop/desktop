@@ -1,5 +1,7 @@
 #include "viewer_window.h"
 
+#include "comparison.h"
+
 #include "photo_button.h"
 #include "save_copy.h"
 #include "util/secure_wipe.h"
@@ -522,6 +524,9 @@ namespace viewer {
     requestSeals();
     kLog.info("opened pdf {} pages", m_model.pageCount());
     rebuild();
+    if (m_opened) {
+      m_opened();
+    }
   }
 
   void ViewerWindow::setPhotoSet(const DocumentGroup& photos) {
@@ -1146,6 +1151,10 @@ namespace viewer {
     refreshLabels();
     textMoved();
     updateTextShown();
+    if (m_comparison != nullptr && m_guidedTo != m_scroll->scrollTarget()) {
+      m_guidedTo.reset();
+      m_comparison->scrolled(m_compareSide);
+    }
   }
 
   void ViewerWindow::requestLinks(std::size_t page) {
@@ -1642,6 +1651,7 @@ namespace viewer {
       drawHide(*layer, i);
     }
     addFieldMarks(*layer, i);
+    drawComparison(*layer, i);
     for (const PendingInk& ink : m_pendingInk) {
       if (ink.page == i && ink.words) {
         ink.words(*layer, zoom);
@@ -2625,10 +2635,7 @@ namespace viewer {
     m_ghost.reset();
     m_root = nullptr;
     m_bars = nullptr;
-    m_toolSwitch = nullptr;
-    m_filledLabel = nullptr;
-    m_saveButton = nullptr;
-    m_highlighterRings = {};
+    forgetTools();
     if (m_mode != Mode::Image) { // a photo has them in the caption
       m_pageInput = nullptr;
       m_viewButton = nullptr;
@@ -3818,6 +3825,9 @@ namespace viewer {
     clearSelection();
     endNote();
     closeComment();
+    if (word == Word::Read && before != word && m_comparison != nullptr && m_comparison->list() == nullptr) {
+      m_comparison->again();
+    }
     if (std::exchange(m_fieldFocus, 0) != 0 || (word != before && !m_fields.empty())) {
       refreshMarks();
     }

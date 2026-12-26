@@ -2,6 +2,7 @@
 
 #include "app/app_window.h"
 #include "app/command_table.h"
+#include "comparison.h"
 #include "core/deferred_call.h"
 #include "i18n/i18n.h"
 #include "ui/builders.h"
@@ -141,6 +142,14 @@ namespace viewer {
     fillBars(renderer);
   }
 
+  void ViewerWindow::forgetTools() {
+    m_undoButton = nullptr;
+    m_toolSwitch = nullptr;
+    m_filledLabel = nullptr;
+    m_saveButton = nullptr;
+    m_highlighterRings = {};
+  }
+
   void ViewerWindow::fillBars(Renderer& renderer) {
     const float s = m_window.uiScale();
     const float gap = Tokens::spaceP8 * s;
@@ -149,6 +158,7 @@ namespace viewer {
     // Wide, then without what the menus and keys have too, then the tools alone.
     for (int fit = 0; fit < 3; ++fit) {
       bars.clear();
+      forgetTools(); // Read has none of them
       float width = 0.0F;
       const auto add = [&](std::unique_ptr<Flex> card) {
         auto bar = floating(renderer, std::move(card), s);
@@ -157,6 +167,15 @@ namespace viewer {
       };
       if (wordOf(m_tool) != Word::Read) {
         add(buildToolBar(fit == 0));
+      } else if (m_comparison != nullptr && m_compareSide == 1) {
+        auto tools = capsule(s);
+        m_comparison->addTools(*tools, fit == 0, s);
+        add(std::move(tools));
+      } else if (m_comparison == nullptr && m_compareOffer) {
+        auto offer = capsule(s);
+        offer->addChild(ui::button({.text = i18n::tr("viewer.compare.offer"), .variant = ButtonVariant::Ghost, .radius = Tokens::sizeControlM * s / 2.0F,
+                                    .height = Tokens::sizeControlM * s, .onClick = [this] { m_compareOffer(); }}));
+        add(std::move(offer));
       }
       if (fit < 2 || bars.empty()) {
         add(buildPageBar(fit == 0));
@@ -204,11 +223,6 @@ namespace viewer {
     const bool sign = wordOf(m_tool) == Word::Sign;
     auto bar = capsule(s);
     if (hiding()) {
-      m_undoButton = nullptr;
-      m_toolSwitch = nullptr;
-      m_filledLabel = nullptr;
-      m_saveButton = nullptr;
-      m_highlighterRings = {};
       m_hideView->addTools(*bar, wide);
       return bar;
     }
@@ -217,10 +231,6 @@ namespace viewer {
                               .radius = Tokens::sizeControlM * s / 2.0F, .width = Tokens::sizeControlM * s,
                               .height = Tokens::sizeControlM * s, .onClick = [this] { undo(); }}));
     if (arranging()) {
-      m_toolSwitch = nullptr;
-      m_filledLabel = nullptr;
-      m_saveButton = nullptr;
-      m_highlighterRings = {};
       m_pagesView->addTools(*bar, wide);
       bar->addChild(ui::button({.text = i18n::tr("viewer.commands.save-copy"), .variant = ButtonVariant::Primary,
                                 .radius = Tokens::sizeControlM * s / 2.0F, .height = Tokens::sizeControlM * s,
@@ -228,10 +238,6 @@ namespace viewer {
       return bar;
     }
     if (m_tool == Tool::Edit && m_edit) {
-      m_toolSwitch = nullptr;
-      m_filledLabel = nullptr;
-      m_saveButton = nullptr;
-      m_highlighterRings = {};
       m_edit->addTools(*bar, wide);
       return bar;
     }
@@ -244,9 +250,6 @@ namespace viewer {
     }
     bar->addChild(ui::segmented({.out = &m_toolSwitch, .options = std::move(options), .selectedIndex = now, .scale = s, .compact = true,
                                  .onChange = [this, &tools](std::size_t i) { setTool(tools[i].tool); }}));
-    m_filledLabel = nullptr;
-    m_saveButton = nullptr;
-    m_highlighterRings = {};
     if (m_tool == Tool::Highlight) {
       bar->addChild(buildHighlighters());
     }

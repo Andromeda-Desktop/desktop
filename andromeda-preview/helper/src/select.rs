@@ -83,6 +83,11 @@ impl Letters {
         Some(Self { text, boxes, starts: Vec::new(), lines, blocks })
     }
 
+    /// The letters of each line, in reading order. Cells of a table far apart are lines of their own.
+    pub fn rows(&self) -> impl Iterator<Item = std::ops::Range<usize>> {
+        self.lines.iter().map(|l| l.letters.clone())
+    }
+
     /// `starts` says of each letter whether it can be parted from the one before it.
     #[must_use]
     pub fn joined(mut self, starts: Vec<bool>) -> Self {

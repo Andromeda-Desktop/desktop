@@ -148,6 +148,13 @@ pub const OP_PICTURE_SWAP: u32 = 54;
 /// a = page index, c as for `OP_BLOCK_REMOVE`; fd = the box it goes into, 4 f32 in points, then as for `OP_PICTURE_SWAP`.
 /// Reply `OP_EDIT_REPLY`.
 pub const OP_PICTURE_ADD: u32 = 55;
+/// A helper of the kind "compare" takes these. fd = a document, not locked: the older version, then the newer. Reply
+/// `OP_SAVED`.
+pub const OP_COMPARE_OPEN: u32 = 64;
+/// Where the words of the two differ. Reply `OP_COMPARED`.
+pub const OP_COMPARE: u32 = 65;
+/// a = a pair of pages of `OP_COMPARED`: what else looks different on them. Reply `OP_COMPARE_LOOKED`.
+pub const OP_COMPARE_LOOK: u32 = 66;
 pub const PAPER_WHITE: u32 = 0;
 pub const PAPER_CREAM: u32 = 1;
 pub const PAPER_DARK: u32 = 2;
@@ -245,6 +252,15 @@ pub const OP_BLOCKS_REPLY: u32 = 0x9A;
 /// 3 both), u32 pieces, for each a type as in `OP_TYPE_REPLY`, u32 1 when underlined, u32 byte length and the text; then
 /// u32 fonts of the file, for each u32 id, u32 byte length and its name.
 pub const OP_BLOCK_REPLY: u32 = 0x9B;
+/// a = changes, b = lines that both have, c = pairs of pages; fd (when there is any) = per change u32 kind (0 other words, 1 the same
+/// words moved), then for the older and the newer version u32 boxes, u32 byte length of the words, per box u32 page and
+/// 4 f32 in points (without a width: the place where nothing stands) and the words in UTF-8. Then per line u32 page and
+/// f32 its top in points on the older and on the newer side, both rising; then per pair u32 page of the older and of the
+/// newer version, `u32::MAX` where it has none.
+pub const OP_COMPARED: u32 = 0xa2;
+/// a = the pair, b = places; fd (b > 0) = per place 4 f32 on the older and 4 f32 on the newer page, zeros where it is on
+/// one side only.
+pub const OP_COMPARE_LOOKED: u32 = 0xa3;
 pub const MAX_SIZES: u32 = 4096;
 /// a = ERR_*.
 pub const OP_ERROR: u32 = 0xff;

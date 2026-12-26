@@ -21,6 +21,7 @@
     "redo": "Redo",
     "save": "Save",
     "save-copy": "Save a copy",
+    "compare": "Compare With…",
     "split-pages": "Split into Files…",
     "add-pages": "Add Pages…",
     "clear-form": "Empty the Form",
@@ -41,6 +42,7 @@
     "close": "Close",
     "close-others": "Close Others",
     "split": "Split with current",
+    "compare": "Compare with current",
     "leave-split": "Leave split",
     "split-full": "A split holds {count} panes at most",
     "edited": "Edited",
@@ -310,6 +312,21 @@
       "no-more": "This file is locked and sealed already, so it takes no second seal"
     }
   },
+  "compare": {
+    "offer": "Show changes",
+    "choose": "Compare with",
+    "busy": "Comparing…",
+    "none": "No changes",
+    "one": "1 change",
+    "many": "{count} changes",
+    "at": "{at} of {all}",
+    "next": "Next Change",
+    "previous": "Previous Change",
+    "done": "Done",
+    "end": "Stop Comparing",
+    "failed": "Cannot compare these files",
+    "itself": "That is the same file"
+  },
   "seals": {
     "by": "Sealed by {name}",
     "someone": "someone without a name",
@@ -333,8 +350,8 @@
     "show": "Show",
     "know": "I know this one",
     "know-about": "Shows it as known from now on",
-    "before": "As it was sealed",
-    "before-about": "Opens the file as it was then, in a tab beside this one",
+    "before": "Show changes",
+    "before-about": "Opens the file as it was then beside this one",
     "before-name": "{name} as sealed",
     "page": "page {page} shows something else",
     "pages": "{count} pages show something else",

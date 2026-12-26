@@ -97,6 +97,7 @@ namespace preview {
     const std::string kindArg = kind == HelperKind::Pdf ? "pdf" : kind == HelperKind::Media ? "media"
         : kind == HelperKind::MediaSoftware                         ? "media-sw"
         : kind == HelperKind::Font                                  ? "font"
+        : kind == HelperKind::Compare                               ? "compare"
         : kind == HelperKind::Copy                                  ? "copy"
                                                                     : "text";
     std::vector<process::EnvOverride> env;

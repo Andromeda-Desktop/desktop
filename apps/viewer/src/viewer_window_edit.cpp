@@ -1,6 +1,7 @@
 #include "viewer_window.h"
 
 #include "app/app_window.h"
+#include "comparison.h"
 #include "core/log.h"
 #include "ui/controls/button.h"
 #include "ui/controls/scroll_view.h"
@@ -115,6 +116,9 @@ namespace viewer {
       }
       if (!m_seals.empty()) {
         requestSeals();
+      }
+      if (m_comparison != nullptr) {
+        wordOf(m_tool) == Word::Read ? m_comparison->again() : m_comparison->changed();
       }
       if (m_undoButton != nullptr) {
         m_undoButton->setEnabled(m_depth > 0);

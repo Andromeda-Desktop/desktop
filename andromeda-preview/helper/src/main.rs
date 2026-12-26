@@ -1,4 +1,4 @@
-//! `andromeda-preview-helper <pdf|copy|text|font|media|media-sw> <path>`, started by `andromeda-preview` with a `SOCK_SEQPACKET` socket
+//! `andromeda-preview-helper <pdf|copy|compare|text|font|media|media-sw> <path>`, started by `andromeda-preview` with a `SOCK_SEQPACKET` socket
 //! on fd 3, an empty environment apart from HOME and `XDG_CACHE_HOME`, and no other fds.
 //! `andromeda-preview-helper thumbnail[-video|-font] <size> <input> <output.png>`: freedesktop thumbnailers for PDFs,
 //! videos (a frame at 10 %) and fonts (data/andromeda-{pdf,video,font}.thumbnailer), sandboxed the same way once both
@@ -93,7 +93,7 @@ fn main() -> ExitCode {
         }
     }
     let [_, kind, path] = args.as_slice() else {
-        eprintln!("usage: andromeda-preview-helper <pdf|copy|text|font|media|media-sw> <path>");
+        eprintln!("usage: andromeda-preview-helper <pdf|copy|compare|text|font|media|media-sw> <path>");
         return ExitCode::from(2);
     };
     let sock = socket();
@@ -103,14 +103,14 @@ fn main() -> ExitCode {
         eprintln!("andromeda-preview-helper: no socket on fd 3");
         return ExitCode::from(2);
     }
-    if kind == "copy" {
+    if kind == "copy" || kind == "compare" {
         // The document comes over the socket, not by its path.
         andromeda_preview_helper::system_fonts::load();
         if let Err(e) = sandbox::enter(sandbox::Profile::Document) {
             eprintln!("andromeda-preview-helper: sandbox: {e}");
             return ExitCode::from(1);
         }
-        return match serve(rustix::fd::AsFd::as_fd(&sock), Source::Copy(None)) {
+        return match serve(rustix::fd::AsFd::as_fd(&sock), if kind == "copy" { Source::Copy(None) } else { Source::Compare(None) }) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("andromeda-preview-helper: {e}");

@@ -3,6 +3,7 @@
 #include "core/latest_request.h"
 #include "annotations.h"
 #include "core/timer_manager.h"
+#include "compare_list.h"
 #include "document_model.h"
 #include "form_fields.h"
 #include "hide_view.h"
@@ -59,6 +60,7 @@ namespace viewer {
 
 
   class SaveCopy;
+  class Comparison;
 
   // One Viewer window (.agent/DESIGN-viewer.md): a PDF with thumbnails, search and text selection, or an image with
   // its folder neighbours.
@@ -185,6 +187,20 @@ namespace viewer {
     }
     // Opens a file in a tab beside this one.
     void setOpenBeside(std::function<void(const std::filesystem::path&)> open) { m_openBeside = std::move(open); }
+    // Opens an older version of this document beside it and shows where they differ.
+    void setCompareWith(std::function<void(const std::filesystem::path& older)> compare) { m_compareWith = std::move(compare); }
+    // The document's pages are there.
+    void setOpened(std::function<void()> opened) { m_opened = std::move(opened); }
+    // This document is one side of a comparison, or no longer (viewer_window_compare.cpp). comparisonChanged() draws it.
+    void setComparison(Comparison* comparison, std::size_t side);
+    // Two PDFs stand side by side: the bar offers to show where they differ. Empty: it does not.
+    void setCompareOffer(std::function<void()> offer);
+    void comparisonChanged();
+    void copyFor(std::function<void(std::shared_ptr<preview::SharedFd> copy)> ready);
+    // The place at the height where both versions keep the same words, and the way there.
+    [[nodiscard]] std::optional<ComparePlace> lookingAt() const;
+    void follow(std::size_t page, float y);
+    void lookAt(const ComparePlace& place);
     // This document for another one that takes pages of it.
     [[nodiscard]] OpenPdf asOpenPdf();
     // Files dragged over the pages while they are arranged, or dropped there; false: not there.
@@ -450,6 +466,13 @@ namespace viewer {
     Flex* m_hideSide = nullptr; // holds its list in the sidebar
     bool m_hideDue = false;
     std::function<void(const std::filesystem::path&)> m_openBeside;
+    std::function<void(const std::filesystem::path&)> m_compareWith;
+    std::function<void()> m_opened;
+    Comparison* m_comparison = nullptr;
+    std::size_t m_compareSide = 0; // 0: the older version
+    std::function<void()> m_compareOffer;
+    std::optional<float> m_guidedTo; // lookAt() scrolls there: the other version does not follow
+    void drawComparison(Node& layer, std::size_t page) const;
     std::function<std::vector<OpenPdf>()> m_otherPdfs;
     std::function<desk::FileChooser*()> m_chooser;
     std::uint64_t m_shape = 0; // goes up when pages move: renders asked for before are of other pages
@@ -674,6 +697,7 @@ namespace viewer {
     Button* m_filledLabel = nullptr;
     Button* m_saveButton = nullptr;
     Button* m_undoButton = nullptr;
+    void forgetTools(); // the bar that held them is going
     std::array<Node*, kHighlightColors.size()> m_highlighterRings{};
     void zoomMenu();
     Label* m_countLabel = nullptr;

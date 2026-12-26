@@ -158,6 +158,20 @@ namespace viewer {
                       }
                     }});
     tabs("window.close-tab", i18n::tr("viewer.commands.close-tab"), KeyChord{XKB_KEY_w, KeyMod::Ctrl}, &ViewerTabs::closeActive);
+    const auto comparing = [this](const char* id, const std::string& label, const char* group, std::optional<KeyChord> key, bool begun,
+                                  void (ViewerTabs::*run)()) {
+      commands().add({.id = id, .label = label, .group = group, .shortcut = key,
+                      .enabled = [this, begun] { return begun ? activeTabs() != nullptr && activeTabs()->comparing() : active() != nullptr && active()->isPdf(); },
+                      .run = [this, run] {
+                        if (ViewerTabs* t = activeTabs(); t != nullptr) {
+                          (t->*run)();
+                        }
+                      }});
+    };
+    comparing("compare.with", i18n::tr("viewer.commands.compare"), "Tools", std::nullopt, false, &ViewerTabs::compareWith);
+    comparing("compare.next", i18n::tr("viewer.compare.next"), "Tools", KeyChord{XKB_KEY_Down, KeyMod::Alt}, true, &ViewerTabs::nextChange);
+    comparing("compare.previous", i18n::tr("viewer.compare.previous"), "Tools", KeyChord{XKB_KEY_Up, KeyMod::Alt}, true, &ViewerTabs::previousChange);
+    comparing("compare.end", i18n::tr("viewer.compare.end"), "Tools", std::nullopt, true, &ViewerTabs::endCompare);
     tabs("view.next-tab", i18n::tr("viewer.commands.next-tab"), KeyChord{XKB_KEY_Tab, KeyMod::Ctrl}, &ViewerTabs::next);
     tabs("view.previous-tab", i18n::tr("viewer.commands.previous-tab"), KeyChord{XKB_KEY_ISO_Left_Tab, KeyMod::Ctrl | KeyMod::Shift},
          &ViewerTabs::previous, KeyChord{XKB_KEY_Tab, KeyMod::Ctrl | KeyMod::Shift});

@@ -26,7 +26,7 @@ const SPELLED: u32 = 0x1_0000;
 const MAYBE: u32 = 0x2_0000;
 
 /// The words in the boxes of a form and those typed onto the page: poppler reads only the page.
-fn over(doc: &Doc, index: usize) -> Option<Letters> {
+pub(crate) fn over(doc: &Doc, index: usize) -> Option<Letters> {
     let page = *doc.pages().get(index)?;
     let all = andromeda_pdf::letters::letters(doc, &page);
     let from = *all.marks.first()?;

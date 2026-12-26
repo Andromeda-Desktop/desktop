@@ -337,8 +337,8 @@ namespace viewer {
     m_helper->request({.op = preview::op::SealBefore, .a = static_cast<std::uint32_t>(index)}, file->fd(),
                       [this, file, target, alive = std::weak_ptr<bool>(m_alive)](const preview::HelperReply& reply) {
                         NewFile::finish(file, reply.msg.op == preview::op::Saved, [this, target, alive](bool ok) {
-                          if (!alive.expired() && ok && m_openBeside) {
-                            m_openBeside(target);
+                          if (!alive.expired() && ok && m_compareWith) {
+                            m_compareWith(target);
                           }
                         });
                       });
