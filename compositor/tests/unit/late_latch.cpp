@@ -128,8 +128,8 @@ ANDROMEDA_TEST(anUncappedGameIsShownFresher) {
     CHECK_EQ(on.missed, uint64_t{0});
     // No frame is lost, and each is fresher by a refresh less the margin, give or take one of the game's frames.
     CHECK(on.shown + 2 >= off.shown);
-    const double refreshMs = static_cast<double>(refresh) / 1e6;
-    CHECK(off.meanAgeMs - on.meanAgeMs > refreshMs - 1.5 - 1000.0 / static_cast<double>(c.fps));
+    const double heldMs = static_cast<double>(refresh - LateLatch::startMargin(refresh)) / 1e6;
+    CHECK(off.meanAgeMs - on.meanAgeMs > heldMs - 1000.0 / static_cast<double>(c.fps));
   }
 }
 
@@ -146,7 +146,7 @@ ANDROMEDA_TEST(aClientThatFollowsTheDisplayIsShownSooner) {
       CHECK(on.shown + 2 >= off.shown);
       // The callback comes a refresh less the margin later, and the frame still shows at the same vblank. The mean
       // includes the first window, which runs unheld.
-      CHECK(off.meanAgeMs - on.meanAgeMs > 0.8 * static_cast<double>(refresh) / 1e6 - 1.5);
+      CHECK(off.meanAgeMs - on.meanAgeMs > 0.8 * static_cast<double>(refresh - LateLatch::startMargin(refresh)) / 1e6);
     }
   }
 }
@@ -162,19 +162,21 @@ ANDROMEDA_TEST(aSourceSlowerThanTheDisplayIsNeverHeld) {
 
 ANDROMEDA_TEST(aLateDisplayWidensTheMarginThenStops) {
   const uint64_t refresh = kSecond / 60;
-  // The hardware needs 2.7 ms: three misses, then every frame makes it.
-  const Run slow = simulate(refresh, kSecond / 300, true, 2'700'000);
-  CHECK_EQ(slow.missed, uint64_t{3});
+  // Hardware that needs 3.5 ms never misses.
+  CHECK_EQ(simulate(refresh, kSecond / 300, true, 3'500'000).missed, uint64_t{0});
+  // The hardware needs 4.7 ms: two misses, then every frame makes it.
+  const Run slow = simulate(refresh, kSecond / 300, true, 4'700'000);
+  CHECK_EQ(slow.missed, uint64_t{2});
   // It never makes it: the margin runs out and the display draws as before for the rest of the run.
-  const Run never = simulate(refresh, kSecond / 300, true, 6 * kMs);
-  CHECK_EQ(never.missed, uint64_t{6});
+  const Run never = simulate(refresh, kSecond / 300, true, 8 * kMs);
+  CHECK_EQ(never.missed, uint64_t{5});
 }
 
 ANDROMEDA_TEST(aNewClientKeepsTheMarginTheDisplayNeeded) {
   const uint64_t refresh = kSecond / 60;
   LateLatch late;
   uint64_t vblank = kSecond;
-  // An uncapped client on hardware that needs 2.7 ms.
+  // An uncapped client on hardware that needs 4.7 ms.
   const auto play = [&](const void* source) {
     uint64_t frames = 0;
     for (int i = 0; i < 300; ++i) {
@@ -186,7 +188,7 @@ ANDROMEDA_TEST(aNewClientKeepsTheMarginTheDisplayNeeded) {
         late.committed();
       }
       uint64_t show = vblank + refresh;
-      while (show < (until != 0 ? until : now) + 2'700'000) {
+      while (show < (until != 0 ? until : now) + 4'700'000) {
         show += refresh;
       }
       late.presented(show);
@@ -196,14 +198,14 @@ ANDROMEDA_TEST(aNewClientKeepsTheMarginTheDisplayNeeded) {
   const int first = 0;
   const int second = 0;
   play(&first);
-  CHECK_EQ(late.missed(), uint64_t{3});
+  CHECK_EQ(late.missed(), uint64_t{2});
   // The first client leaves the screen and another takes it: the display has not changed.
   late.reset();
   play(&second);
-  CHECK_EQ(late.missed(), uint64_t{3});
-  // Another refresh rate starts from the default again.
+  CHECK_EQ(late.missed(), uint64_t{2});
+  // Another refresh rate starts from its own default again.
   late.observe(&second, 0, vblank, refresh / 2);
-  CHECK_EQ(late.margin(), LateLatch::kMargin);
+  CHECK_EQ(late.margin(), LateLatch::startMargin(refresh / 2));
 }
 
 ANDROMEDA_TEST(noHoldWithoutAKnownVblank) {

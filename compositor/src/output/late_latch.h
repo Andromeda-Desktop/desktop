@@ -22,11 +22,15 @@ namespace andromeda {
     static constexpr uint64_t kWindow = 32;
     static constexpr double kEngageRate = 0.9;
     static constexpr double kReleaseRate = 0.8;
-    // How long before the vblank the commit goes out. It has to reach the hardware before the vblank starts. gamescope
-    // and KWin begin at about the same distance. Each missed vblank widens it.
-    static constexpr uint64_t kMargin = 1'500'000;
+    // How long before the vblank the commit goes out. It has to reach the hardware before the vblank starts: an HD 520
+    // needs 3.5 ms, and a late frame is seen where 2 ms more of delay is not. A short refresh gets a quarter of itself.
+    // Each missed vblank widens it.
+    static constexpr uint64_t kMargin = 4'000'000;
     static constexpr uint64_t kMarginStep = 500'000;
-    static constexpr uint64_t kMarginMax = 4'000'000;
+    static constexpr uint64_t kMarginMax = 6'000'000;
+    [[nodiscard]] static constexpr uint64_t startMargin(uint64_t refreshNs) {
+      return refreshNs == 0 ? kMargin : std::min(kMargin, refreshNs / 4);
+    }
     // A display that still misses at the widest margin draws as before for this long.
     static constexpr uint64_t kPause = 30'000'000'000;
     // The vblank prediction drifts with the age of the last one.
@@ -37,7 +41,7 @@ namespace andromeda {
       if (source != m_source || refreshNs != m_refreshNs || frames < m_windowFrames) {
         // The margin is what the display needs, whoever draws: only another refresh rate starts it over.
         if (refreshNs != m_refreshNs) {
-          m_margin = kMargin;
+          m_margin = startMargin(refreshNs);
         }
         m_source = source;
         m_refreshNs = refreshNs;
@@ -83,7 +87,7 @@ namespace andromeda {
       ++m_missed;
       if (m_margin >= std::min(kMarginMax, m_refreshNs / 2)) {
         m_pausedUntil = whenNs + kPause;
-        m_margin = kMargin;
+        m_margin = startMargin(m_refreshNs);
       } else {
         m_margin += kMarginStep;
       }
