@@ -331,6 +331,8 @@ namespace term {
       }
     });
     m_window.setHeaderAccessoryBuilder([this]() -> std::unique_ptr<Node> {
+      const float s = m_window.uiScale();
+      const float button = Tokens::spaceP24 * s;
       auto slot = ui::row({.align = FlexAlign::Center, .flexGrow = 1.0F});
       const auto step = [this](bool older) {
         if (TerminalView* view = shownTerminal(); view != nullptr) {
