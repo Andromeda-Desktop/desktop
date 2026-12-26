@@ -12,7 +12,9 @@ mkdir -p "$OUT"
 rm -rf "$OUT/src"
 CACHE=$OUT/cache
 mkdir -p "$OUT/src" "$CACHE/ccache" "$CACHE/cargo" "$CACHE/target"
-git -C "$ROOT" archive HEAD | tar -x -C "$OUT/src"
+# Cargo rebuilds what is newer than its last output. An archive carries the commit's date, which can be older than a cache
+# that another branch left, and cargo would then link that branch's code: -m dates every file now.
+git -C "$ROOT" archive HEAD | tar -x -m -C "$OUT/src"
 for f in "$@"; do
   mkdir -p "$OUT/src/$(dirname "$f")"
   cp "$ROOT/$f" "$OUT/src/$f"
