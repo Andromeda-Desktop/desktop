@@ -35,6 +35,13 @@ unit_tests = [
     [],
     ['-Wl,--wrap=wl_event_source_timer_update', '-Wl,--wrap=wl_event_loop_add_fd'],
   ],
+  [
+    'screen-activity-recorder',
+    ['unit/screen_activity_recorder.cpp'],
+    [andromeda_core_dep],
+    [],
+    ['-Wl,--wrap=clock_gettime', '-Wl,--wrap=wl_event_source_timer_update'],
+  ],
   ['screencast-consent', ['unit/screencast_consent.cpp'], []],
   ['configure-state', ['unit/configure_state.cpp'], []],
   ['placement-state', ['unit/placement_state.cpp'], []],
