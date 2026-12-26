@@ -562,6 +562,8 @@ private:
   // Owed to displays that were gone when their dim ended, or left by the shell before this one.
   DimmedLevels m_owedLevels;
   std::string m_savedDimmedLevels;
+  // Where the low-power step leaves a display that was at `from`.
+  [[nodiscard]] float lowPowerLevel(float from) const;
   // Everything the displays are owed, the dims held now included; saved for a shell that starts after a crash.
   [[nodiscard]] DimmedLevels dimmedLevels() const;
   void saveDimmedLevels(const DimmedLevels& levels);

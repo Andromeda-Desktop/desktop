@@ -25,7 +25,7 @@ int main() {
   // The idle dim (to half) over the low-power step: one level to go back to, the user's own.
   DimmedLevels levels;
   levels.add("eDP-1", {.from = 0.7F, .to = 0.35F});
-  levels.add("eDP-1", {.from = 0.8F, .to = DimmedLevels::lowPower(0.8F)});
+  levels.add("eDP-1", {.from = 0.8F, .to = DimmedLevels::lowPower(0.8F, 0.0F)});
   levels.add("DP-1", {.from = 1.0F, .to = 0.5F});
 
   DimmedLevels next = restarted(levels);
@@ -61,6 +61,7 @@ int main() {
   next.read("8000 3500\n-1 2 eDP-1\n8000 20000 eDP-1\nx y eDP-1\n\n8000 3500 ");
   TEST_CHECK(next.empty());
 
-  TEST_CHECK(std::abs(DimmedLevels::lowPower(0.15F) - 0.1F) < 0.001F);
+  TEST_CHECK(std::abs(DimmedLevels::lowPower(0.15F, 0.0F) - 0.1F) < 0.001F);
+  TEST_CHECK(std::abs(DimmedLevels::lowPower(0.35F, 0.3F) - 0.3F) < 0.001F);
   return 0;
 }

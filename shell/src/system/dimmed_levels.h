@@ -21,7 +21,10 @@ public:
   };
 
   static constexpr float kLowPowerStep = 0.1F;
-  [[nodiscard]] static constexpr float lowPower(float from) { return std::max(kLowPowerStep, from - kLowPowerStep); }
+  // Neither it nor the idle dim goes below the user's minimum brightness.
+  [[nodiscard]] static constexpr float lowPower(float from, float minimum) {
+    return std::max({kLowPowerStep, minimum, from - kLowPowerStep});
+  }
 
   // Whether a display at `level` is still where the shell left it, at `left`.
   [[nodiscard]] static bool untouched(float level, float left) { return std::abs(level - left) < 0.02F; }
