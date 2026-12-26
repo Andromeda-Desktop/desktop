@@ -95,6 +95,24 @@ fn a_font_that_lost_letters_writes_only_what_it_has() {
 }
 
 #[test]
+fn a_font_whose_letters_were_only_counted_writes_none_of_them() {
+    use andromeda_pdf::fonts::Font;
+    let doc = page("");
+    let font = |from: i32| {
+        // c1, c2 and so on: the names say nothing, and code 48 need not be a zero.
+        let mut names = vec![Obj::from(i64::from(from))];
+        names.extend((from..60).map(|n| Obj::from(format!("c{n}").as_str())));
+        let widths: Vec<Obj> = (from..60).map(|_| Obj::Int(500)).collect();
+        let font = Dict::new().with("Type", "Font").with("Subtype", "Type1").with("BaseFont", "ABCDEF+T1163").with("FirstChar", i64::from(from))
+            .with("Widths", widths).with("Encoding", Dict::new().with("Differences", names));
+        Font::read(&doc, &font)
+    };
+    assert_eq!(font(1).encode("120"), None);
+    // Codes that begin where letters do are most often what they look like.
+    assert_eq!(font(33).encode("120"), Some(b"120".to_vec()));
+}
+
+#[test]
 fn nepali_beside_an_old_font_is_written_in_that_font() {
     let mut doc = page("BT /F3 12 Tf 20 200 Td (g]kfn ;/sf/ ljefu ljj/0f) Tj ET");
     let at = doc.pages()[0];

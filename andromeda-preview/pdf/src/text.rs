@@ -448,6 +448,12 @@ pub fn measure(text: &str, style: &Style) -> (f64, f64) {
     (wide * style.size + 0.5, text.split('\n').count() as f64 * style.size * spacing(text))
 }
 
+/// How far one line of words goes on: what follows it starts there.
+#[must_use]
+pub fn advance(text: &str, style: &Style) -> f64 {
+    Setter::new(text, style).wide(text) * style.size
+}
+
 /// From the top of lines of words to the baseline of the first.
 #[must_use]
 pub fn first_baseline(text: &str, size: f64) -> f64 {

@@ -146,6 +146,8 @@ namespace viewer {
     void makePdf(); // of the photo
     void addPages(); // from other files, which the system's dialog asks for
     void splitPages(); // into several files
+    void numberPages();
+    void watermarkPages();
     void hideForGood();
     void clearForm();
     void makeForm(); // draws and changes its boxes

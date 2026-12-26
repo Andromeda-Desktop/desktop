@@ -20,11 +20,13 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <linux/input-event-codes.h>
 #include <numeric>
+#include <utility>
+#include <xkbcommon/xkbcommon-keysyms.h>
 
 namespace viewer {
 
@@ -33,6 +35,9 @@ namespace viewer {
     constexpr float kSide = 232.0F;     // the choices beside the picture
     constexpr float kPicture = 168.0F;  // the widest a page shows
     constexpr float kTall = 238.0F;     // and the highest
+    constexpr float kLinesSide = 264.0F; // the same for what stands at the edges of the pages
+    constexpr float kLinesPicture = 264.0F;
+    constexpr float kLinesTall = 372.0F;
     constexpr float kCropPicture = 300.0F;
     constexpr float kCropTall = 380.0F;
     constexpr float kCorner = 12.0F;    // a handle of the crop frame
@@ -42,43 +47,13 @@ namespace viewer {
     const float& gap() { return Tokens::spaceP12; }
     const float& control() { return Tokens::sizeControlM; }
 
-    struct Pattern {
-      const char* before; // "" or the key of a word in front
-      const char* text;
-      char32_t zero;
-    };
-    constexpr std::array<Pattern, kNumberPatterns> kPatterns{Pattern{"", "{n}", U'0'}, Pattern{"", "{n} / {all}", U'0'}, Pattern{"viewer.pages.word", "{n}", U'0'},
-                                   Pattern{"", "{n}", U'०'}, Pattern{"", "{n} / {all}", U'०'}, Pattern{"पृष्ठ", "{n}", U'०'}};
+    // Where each kind goes at first, and where when that is taken.
+    constexpr std::array<std::uint32_t, 4> kUsual{4, 0, 2, 1};
+    constexpr std::array<std::uint32_t, kPlaces> kFree{0, 2, 1, 3, 5, 4};
+    constexpr std::array<const char*, kPlaces> kPlaceNames{"viewer.pages.top-left",    "viewer.pages.top-middle",    "viewer.pages.top-right",
+                                                           "viewer.pages.bottom-left", "viewer.pages.bottom-middle", "viewer.pages.bottom-right"};
+    constexpr std::array<float, 9> kSizes{6.0F, 7.0F, 8.0F, 9.0F, 10.0F, 11.0F, 12.0F, 14.0F, 18.0F};
     constexpr std::array<std::uint32_t, 4> kInks{0x7a7a82, 0xc8322b, 0x2f5fd0, 0x2f8f4e};
-
-    std::string patternOf(const Pattern& p) {
-      const std::string_view before = p.before;
-      return before.empty() ? p.text : (before.starts_with("viewer.") ? i18n::tr(p.before) : std::string(before)) + " " + p.text;
-    }
-
-    std::string utf8(char32_t c) {
-      if (c < 0x80) {
-        return {static_cast<char>(c)};
-      }
-      return {static_cast<char>(0xE0 | (c >> 12U)), static_cast<char>(0x80 | ((c >> 6U) & 0x3FU)), static_cast<char>(0x80 | (c & 0x3FU))};
-    }
-
-    std::string digits(long n, char32_t zero) {
-      std::string out;
-      for (const char c : std::to_string(n)) {
-        out += c >= '0' && c <= '9' ? utf8(zero + static_cast<char32_t>(c - '0')) : std::string(1, c);
-      }
-      return out;
-    }
-
-    std::string written(std::string pattern, char32_t zero, long n, long all) {
-      for (const auto& [key, value] : {std::pair<std::string_view, long>{"{n}", n}, {"{all}", all}}) {
-        if (const auto at = pattern.find(key); at != std::string::npos) {
-          pattern.replace(at, key.size(), digits(value, zero));
-        }
-      }
-      return pattern;
-    }
 
     template <typename T> void put(std::vector<std::uint8_t>& out, T value) {
       static_assert(sizeof(T) == 4);
@@ -108,15 +83,8 @@ namespace viewer {
     }
   } // namespace
 
-  std::string numberExample(std::size_t pattern, long n, long all) { return written(patternOf(kPatterns[pattern]), kPatterns[pattern].zero, n, all); }
-
-  std::vector<std::uint8_t> body(const PageNumbers& numbers, const std::vector<std::size_t>& pages) {
-    std::vector<std::uint8_t> out;
-    put(out, numbers.place);
-    put(out, numbers.size);
-    put(out, static_cast<std::int32_t>(numbers.first));
-    put(out, static_cast<std::uint32_t>(kPatterns[numbers.pattern].zero));
-    put(out, patternOf(kPatterns[numbers.pattern]));
+  std::vector<std::uint8_t> body(const PageNumbers& numbers, std::string_view name, const std::vector<std::size_t>& pages) {
+    std::vector<std::uint8_t> out = bytesOf(numbers, name, i18n::tr("viewer.pages.word"));
     putPages(out, pages);
     return out;
   }
@@ -142,7 +110,9 @@ namespace viewer {
     m_hold.reset();
     m_shown.reset();
     m_picture = {};
-    m_host.window->openPopover(anchor, 2.0F * pad() + (what == What::Crop ? kCropPicture : kPicture + pad() + kSide), height(),
+    m_focus = "do";
+    const float wide = what == What::Crop ? kCropPicture : what == What::Numbers ? kLinesPicture + pad() + kLinesSide : kPicture + pad() + kSide;
+    m_host.window->openPopover(anchor, 2.0F * pad() + wide, height(),
                                [this](float s) { return build(s); }, AppPopover::Side::Below, [this, alive = std::weak_ptr<bool>(m_alive)](bool shown) {
                                  if (!alive.expired() && !shown) {
                                    m_sheet = m_layer = nullptr;
@@ -170,19 +140,11 @@ namespace viewer {
       m_hasNumbers = reply.msg.a > 0;
       m_hasWatermark = reply.msg.b > 0;
       const auto bytes = reply.data != nullptr ? reply.data->bytes() : std::span<const std::uint8_t>{};
-      constexpr std::size_t kNumbers = 20;
       constexpr std::size_t kWatermark = 16;
       const std::size_t numbers = reply.msg.a;
-      if (m_hasNumbers && numbers >= kNumbers && bytes.size() >= numbers) {
-        std::uint32_t zero = 0;
-        std::memcpy(&m_place, bytes.data(), 4);
-        std::memcpy(&m_size, bytes.data() + 4, 4);
-        std::memcpy(&m_first, bytes.data() + 8, 4);
-        std::memcpy(&zero, bytes.data() + 12, 4);
-        const std::string pattern(reinterpret_cast<const char*>(bytes.data()) + kNumbers, numbers - kNumbers);
-        const auto known = std::ranges::find_if(kPatterns, [&](const Pattern& p) { return p.zero == zero && patternOf(p) == pattern; });
-        m_pattern = known != kPatterns.end() ? static_cast<std::size_t>(known - kPatterns.begin()) : 0;
-        m_place = std::min(m_place, 5U);
+      if (m_hasNumbers && bytes.size() >= numbers) {
+        m_numbers = numbersFrom(bytes.first(numbers), i18n::tr("viewer.pages.word"));
+        m_picked = 0;
       }
       if (m_hasWatermark && reply.msg.b >= kWatermark && bytes.size() >= numbers + reply.msg.b) {
         const std::uint8_t* at = bytes.data() + numbers;
@@ -218,8 +180,8 @@ namespace viewer {
 
   float PageExtras::previewWidth() const {
     const PageSize size = m_host.size(shownPage());
-    const float w = m_what == What::Crop ? kCropPicture : kPicture;
-    const float h = m_what == What::Crop ? kCropTall : kTall;
+    const float w = m_what == What::Crop ? kCropPicture : m_what == What::Numbers ? kLinesPicture : kPicture;
+    const float h = m_what == What::Crop ? kCropTall : m_what == What::Numbers ? kLinesTall : kTall;
     return std::min(w, h * size.width / std::max(1.0F, size.height));
   }
 
@@ -236,6 +198,10 @@ namespace viewer {
     }
     const std::size_t chosen = m_host.chosen().size();
     const float which = chosen > 0 && chosen < m_host.count() ? control() + gap() : 0.0F;
+    if (m_what == What::Numbers) {
+      // The kinds, the place, three rows for the one that is picked, two for all of them, which pages, and the buttons.
+      return 2.0F * pad() + title + std::max(kLinesTall, 8.0F * control() + 7.0F * gap() + which);
+    }
     // Beside the picture: four rows for numbers or a watermark, which pages, and the buttons.
     return 2.0F * pad() + title + std::max(kTall, 5.0F * control() + 4.0F * gap() + which);
   }
@@ -279,7 +245,7 @@ namespace viewer {
 
   std::unique_ptr<Node> PageExtras::build(float s) {
     auto panel = ui::column({.align = FlexAlign::Start, .gap = gap() * s, .padding = pad() * s, .fillWidth = true, .fillHeight = true});
-    panel->addChild(words(i18n::tr(m_what == What::Numbers       ? "viewer.pages.numbers"
+    panel->addChild(words(i18n::tr(m_what == What::Numbers       ? "viewer.pages.lines"
                                    : m_what == What::Watermark ? "viewer.pages.watermark"
                                                                : "viewer.pages.crop"),
                           ColorRole::Label1, s, FontWeight::SemiBold));
@@ -291,17 +257,19 @@ namespace viewer {
       return panel;
     }
     auto both = ui::row({.align = FlexAlign::Start, .gap = pad() * s, .flexGrow = 1.0F});
-    auto left = ui::row({.align = FlexAlign::Start, .justify = FlexJustify::Center, .width = kPicture * s});
+    const bool lines = m_what == What::Numbers;
+    const float wide = (lines ? kLinesSide : kSide) * s;
+    auto left = ui::row({.align = FlexAlign::Start, .justify = FlexJustify::Center, .width = (lines ? kLinesPicture : kPicture) * s});
     left->addChild(buildPreview(s));
     both->addChild(std::move(left));
-    auto side = ui::column({.align = FlexAlign::Start, .gap = gap() * s, .width = kSide * s});
-    if (m_what == What::Numbers) {
-      addNumbers(*side, s, kSide * s);
+    auto side = ui::column({.align = FlexAlign::Start, .gap = gap() * s, .width = wide});
+    if (lines) {
+      addNumbers(*side, s, wide);
     } else {
-      addWatermark(*side, s, kSide * s);
+      addWatermark(*side, s, wide);
     }
-    addPages(*side, s, kSide * s);
-    addButtons(*side, s, kSide * s);
+    addPages(*side, s, wide);
+    addButtons(*side, s, wide);
     both->addChild(std::move(side));
     panel->addChild(std::move(both));
     return panel;
@@ -322,12 +290,23 @@ namespace viewer {
     m_layer = place(*sheet, ui::node({.width = w, .height = h, .hitTestVisible = false, .clipChildren = true}), 0.0F, 0.0F);
     m_sheet = sheet.get();
     if (m_what == What::Numbers) {
-      // The third of the page that is pressed is where the number goes.
+      // The third of the page that is pressed is where it goes; the arrows do the same.
       sheet->setCursorShape(::CursorShape::Pointer);
       sheet->setOnClick([this, w, h](const InputArea::PointerData& d) {
-        m_place = static_cast<std::uint32_t>(std::clamp(d.localX / w * 3.0F, 0.0F, 2.0F)) + (d.localY > h / 2.0F ? 3U : 0U);
-        overlay();
+        pressPlace(shownAt(static_cast<std::uint32_t>(std::clamp(d.localX / w * 3.0F, 0.0F, 2.0F)) + (d.localY > h / 2.0F ? 3U : 0U)));
       });
+      sheet->setFocusable(true);
+      sheet->setOnKeyDown([this](const InputArea::KeyData& key) {
+        switch (key.pressed ? key.sym : 0) {
+        case XKB_KEY_Left: movePicked(-1, 0); break;
+        case XKB_KEY_Right: movePicked(1, 0); break;
+        case XKB_KEY_Up: movePicked(0, -1); break;
+        case XKB_KEY_Down: movePicked(0, 1); break;
+        case XKB_KEY_Return: apply(); break;
+        default: break;
+        }
+      });
+      keepFocus(sheet.get(), "picture");
     } else if (m_what == What::Crop) {
       sheet->setOnPress([this, s, w, h](const InputArea::PointerData& d) {
         if (d.button != BTN_LEFT) {
@@ -376,11 +355,96 @@ namespace viewer {
     return sheet;
   }
 
-  std::string PageExtras::number(std::size_t page) const {
-    const Pattern& p = kPatterns[m_pattern];
-    const std::vector<std::size_t> all = pages();
-    const auto at = std::ranges::find(all, page) - all.begin();
-    return written(patternOf(p), p.zero, m_first + static_cast<long>(at), m_first + static_cast<long>(all.size()) - 1);
+  std::uint32_t PageExtras::shownAt(std::uint32_t place) const {
+    // The second page of a sheet has left and right the other way round.
+    return m_numbers.sheets && shownPage() % 2 == 1 ? place / 3U * 3U + (2U - place % 3U) : place;
+  }
+
+  PageLine* PageExtras::picked() { return m_picked < m_numbers.lines.size() ? &m_numbers.lines[m_picked] : nullptr; }
+
+  bool PageExtras::ready() const {
+    if (m_what == What::Watermark) {
+      return !m_words.empty();
+    }
+    return m_what == What::Crop || std::ranges::any_of(m_numbers.lines, [](const PageLine& line) {
+             return line.kind != LineKind::Words || line.text.find_first_not_of(' ') != std::string::npos;
+           });
+  }
+
+  void PageExtras::keepFocus(InputArea* area, std::string_view name) {
+    if (area != nullptr && m_focus == name) {
+      area->setTabFocusKey(AppPopover::kFocusKey);
+    }
+  }
+
+  void PageExtras::pick(LineKind kind) {
+    auto& lines = m_numbers.lines;
+    const auto empty = [](const PageLine& line) { return line.text.find_first_not_of(' ') == std::string::npos; };
+    // Of words there can be several: the next press makes others, once these say something.
+    const PageLine* now = picked();
+    const bool more = kind == LineKind::Words && now != nullptr && now->kind == kind && !empty(*now) && lines.size() < kPlaces;
+    const auto known = std::ranges::find_if(lines, [&](const PageLine& line) { return line.kind == kind && (!more || empty(line)); });
+    if (known != lines.end()) {
+      m_picked = static_cast<std::size_t>(known - lines.begin());
+    } else if (lines.size() < kPlaces) {
+      const auto taken = [&](std::uint32_t place) { return std::ranges::contains(lines, place, &PageLine::place); };
+      std::uint32_t place = kUsual[static_cast<std::size_t>(kind)];
+      if (taken(place)) {
+        place = *std::ranges::find_if_not(kFree, taken);
+      }
+      lines.push_back({.kind = kind, .place = place, .text = kind == LineKind::Date ? dateText(0, today()) : std::string()});
+      m_picked = lines.size() - 1;
+    }
+    // Words are typed next.
+    m_focus = kind == LineKind::Words && empty(lines[m_picked]) ? "words" : std::format("kind-{}", static_cast<int>(kind));
+    rebuild();
+  }
+
+  void PageExtras::pressPlace(std::uint32_t place) {
+    const auto there = std::ranges::find(m_numbers.lines, place, &PageLine::place);
+    if (there != m_numbers.lines.end()) {
+      m_picked = static_cast<std::size_t>(there - m_numbers.lines.begin());
+    } else if (PageLine* line = picked()) {
+      line->place = place;
+    } else {
+      m_numbers.lines.push_back({.place = place});
+      m_picked = m_numbers.lines.size() - 1;
+    }
+    rebuild();
+  }
+
+  // To the next free place that way.
+  void PageExtras::movePicked(int x, int y) {
+    PageLine* line = picked();
+    if (line == nullptr) {
+      return;
+    }
+    const std::uint32_t from = shownAt(line->place);
+    int column = static_cast<int>(from % 3U);
+    int row = static_cast<int>(from / 3U);
+    while (true) {
+      column += x;
+      row += y;
+      if (column < 0 || column > 2 || row < 0 || row > 1) {
+        return;
+      }
+      const std::uint32_t to = shownAt(static_cast<std::uint32_t>(row * 3 + column));
+      if (!std::ranges::contains(m_numbers.lines, to, &PageLine::place)) {
+        line->place = to;
+        m_focus = "picture";
+        rebuild();
+        return;
+      }
+    }
+  }
+
+  void PageExtras::removePicked() {
+    if (picked() != nullptr) {
+      m_numbers.lines.erase(m_numbers.lines.begin() + static_cast<std::ptrdiff_t>(m_picked));
+      m_picked = 0;
+      m_focus = "picture"; // the button is off when nothing is left
+      rebuild();
+    }
   }
 
   void PageExtras::overlay() {
@@ -398,25 +462,56 @@ namespace viewer {
     if (m_what == What::Numbers) {
       const float high = 18.0F * s;
       const float margin = kMargin * scale;
-      // The six places; the number stands in the one that is picked, larger than it will be, to be read.
-      for (std::uint32_t i = 0; i < 6; ++i) {
-        const float x = i % 3 == 0 ? margin : i % 3 == 1 ? w / 2.0F : w - margin;
-        const float y = std::clamp(i < 3 ? margin : h - margin, 0.6F * high, h - 0.6F * high);
-        if (i != m_place) {
-          const float dot = 6.0F * s;
-          place(*m_layer, ui::box({.fill = colorSpecFromRole(ColorRole::Accent, 0.35F), .radius = dot / 2.0F, .width = dot, .height = dot}), x - (i % 3 == 0 ? 0.0F : i % 3 == 1 ? dot / 2.0F : dot), y - dot / 2.0F);
-          continue;
+      const float edge = margin / 2.0F;
+      const std::vector<std::size_t> all = pages();
+      const long last = m_numbers.first + static_cast<long>(all.size()) - 1;
+      const std::string name = m_host.name();
+      const float free = w - 2.0F * edge;
+      const float sides = 3.0F * Tokens::spaceP4 * s;
+      const float apart = Tokens::spaceP4 * s;
+      // The six places; what stands in one is larger there than it will be, to be read.
+      for (std::uint32_t row = 0; row < 2; ++row) {
+        const float y = std::clamp(row == 0 ? margin : h - margin, 0.6F * high, h - 0.6F * high);
+        std::array<std::unique_ptr<Label>, 3> labels;
+        std::array<float, 3> wide{};
+        std::array<bool, 3> on{};
+        for (std::uint32_t i = 0; i < 3; ++i) {
+          const auto line = std::ranges::find(m_numbers.lines, shownAt(row * 3 + i), &PageLine::place);
+          if (line == m_numbers.lines.end()) {
+            const float dot = 6.0F * s;
+            const float x = i == 0 ? margin : i == 1 ? (w - dot) / 2.0F : w - margin - dot;
+            place(*m_layer, ui::box({.fill = colorSpecFromRole(ColorRole::Accent, 0.35F), .radius = dot / 2.0F, .width = dot, .height = dot}), x, y - dot / 2.0F);
+            continue;
+          }
+          on[i] = static_cast<std::size_t>(line - m_numbers.lines.begin()) == m_picked;
+          std::string text = said(*line, m_numbers, m_numbers.first, last, name, i18n::tr("viewer.pages.word"));
+          if (text.find_first_not_of(' ') == std::string::npos) {
+            text = i18n::tr("viewer.pages.words");
+          }
+          labels[i] = ui::label({.text = std::move(text), .fontSize = Tokens::typeCaption.size * s, .fontWeight = FontWeight::SemiBold,
+                                 .color = on[i] ? colorSpecFromRole(ColorRole::OnAccent) : fixedColorSpec(rgbHex(0x3a3a44)), .maxLines = 1});
+          m_host.window->updateInPlace([&](Renderer& renderer) { labels[i]->layout(renderer); });
+          wide[i] = labels[i]->width() + sides;
         }
-        auto tag = ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP8 * s, .fill = colorSpecFromRole(ColorRole::Accent), .radius = high / 2.0F, .height = high},
-                           ui::label({.text = number(shownPage()), .fontSize = Tokens::typeCaption.size * s, .fontWeight = FontWeight::SemiBold,
-                                      .color = colorSpecFromRole(ColorRole::OnAccent), .maxLines = 1}));
-        // Its place follows from its width, known once it is laid out: a row as wide as the page does that.
-        auto line = ui::row({.align = FlexAlign::Center, .justify = i % 3 == 0 ? FlexJustify::Start : i % 3 == 1 ? FlexJustify::Center : FlexJustify::End,
-                             .width = w - margin, .height = high});
-        line->addChild(std::move(tag));
-        m_layer->addChild(std::move(line));
-        Node* put = m_layer->children().back().get();
-        put->setPosition(margin / 2.0F, y - high / 2.0F);
+        // Long ones are cut where they would meet; the middle one stays in the middle.
+        if (labels[1]) {
+          wide[1] = std::min(wide[1], std::max(free - 2.0F * (std::max(wide[0], wide[2]) + (labels[0] || labels[2] ? apart : 0.0F)), free / 3.0F));
+          wide[0] = std::min(wide[0], (free - wide[1]) / 2.0F - apart);
+          wide[2] = std::min(wide[2], (free - wide[1]) / 2.0F - apart);
+        } else {
+          const std::array<float, 2> own{wide[0], wide[2]};
+          wide[0] = std::min(own[0], std::max(free - own[1] - apart, free / 2.0F - apart));
+          wide[2] = std::min(own[1], std::max(free - own[0] - apart, free / 2.0F - apart));
+        }
+        for (std::size_t i = 0; i < 3; ++i) {
+          if (labels[i]) {
+            labels[i]->setMaxWidth(wide[i] - sides);
+            auto tag = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .fill = on[i] ? colorSpecFromRole(ColorRole::Accent) : fixedColorSpec(rgbHex(0xe4e4ec)),
+                                .radius = high / 2.0F, .width = wide[i], .height = high});
+            tag->addChild(std::move(labels[i]));
+            place(*m_layer, std::move(tag), i == 0 ? edge : i == 1 ? (w - wide[1]) / 2.0F : w - edge - wide[2], y - high / 2.0F);
+          }
+        }
       }
     } else if (m_what == What::Watermark && !m_words.empty()) {
       // As the helper draws it: 72% of the diagonal, or 80% of the width.
@@ -503,42 +598,144 @@ namespace viewer {
   }
 
   void PageExtras::addNumbers(Node& column, float s, float width) {
-    const float g = Tokens::spaceP8 * s;
-    for (std::size_t line = 0; line < 2; ++line) {
-      auto r = ui::row({.align = FlexAlign::Center, .gap = g, .width = width});
-      for (std::size_t i = line * 3; i < line * 3 + 3; ++i) {
-        const Pattern& p = kPatterns[i];
-        r->addChild(ui::button({.text = written(patternOf(p), p.zero, 1, static_cast<long>(m_host.count())), .fontSize = Tokens::typeFootnote.size * s,
-                                .selected = i == m_pattern, .variant = ButtonVariant::Tonal, .padding = 0.0F, .radius = Style::scaledRadius(Tokens::radiusR8, s),
-                                .width = (width - 2.0F * g) / 3.0F, .height = control() * s, .onClick = [this, i] {
-                                  m_pattern = i;
-                                  rebuild();
-                                }}));
-      }
-      column.addChild(std::move(r));
+    const float g = Tokens::spaceP4 * s;
+    // The kinds; the one that is picked is the one the rows below are for.
+    auto kinds = ui::row({.align = FlexAlign::Center, .gap = g, .width = width});
+    const PageLine* now = picked();
+    for (const auto& [kind, key] : {std::pair{LineKind::Number, "viewer.pages.number"}, {LineKind::Name, "viewer.pages.file-name"},
+                                    {LineKind::Date, "viewer.pages.date"}, {LineKind::Words, "viewer.pages.words"}}) {
+      const bool there = std::ranges::contains(m_numbers.lines, kind, &PageLine::kind);
+      kinds->addChild(ui::button({.text = i18n::tr(key), .fontSize = Tokens::typeFootnote.size * s, .selected = now != nullptr && now->kind == kind,
+                                  .variant = there ? ButtonVariant::Tonal : ButtonVariant::Outline, .padding = 0.0F, .radius = Style::scaledRadius(Tokens::radiusR8, s),
+                                  .width = (width - 3.0F * g) / 4.0F, .height = control() * s, .onClick = [this, kind] { pick(kind); }}));
+      keepFocus(static_cast<Button*>(kinds->children().back().get())->inputArea(), std::format("kind-{}", static_cast<int>(kind)));
     }
-    auto from = ui::row({.align = FlexAlign::Center, .width = width, .height = control() * s});
-    from->addChild(words(i18n::tr("viewer.pages.start-at"), ColorRole::Label1, s));
-    from->addChild(ui::row({.flexGrow = 1.0F}));
-    from->addChild(ui::input({.value = std::to_string(m_first), .fontSize = Tokens::typeBody.size * s, .controlHeight = control() * s,
-                              .minLayoutWidth = 0.0F, .textAlign = TextAlign::End, .width = 64.0F * s, .onChange = [this](const std::string& text) {
-                                int value = 0;
-                                const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-                                if (ec == std::errc{} && end == text.data() + text.size() && value >= 0 && value < 1000000) {
-                                  m_first = value;
-                                  overlay();
-                                }
-                              }}));
-    column.addChild(std::move(from));
-    auto cover = ui::row({.align = FlexAlign::Center, .width = width, .height = control() * s});
-    cover->addChild(words(i18n::tr("viewer.pages.skip-first"), m_all ? ColorRole::Label1 : ColorRole::Label3, s));
-    cover->addChild(ui::row({.flexGrow = 1.0F}));
-    cover->addChild(ui::toggle({.checkedImmediate = m_skipCover && m_all, .enabled = m_all && m_host.count() > 1, .scale = s, .onChange = [this](bool on) {
+    column.addChild(std::move(kinds));
+
+    auto where = ui::row({.align = FlexAlign::Center, .gap = g, .width = width, .height = control() * s});
+    where->addChild(words(i18n::tr(now != nullptr ? kPlaceNames[now->place] : "viewer.pages.nothing"), now != nullptr ? ColorRole::Label1 : ColorRole::Label2, s));
+    where->addChild(ui::row({.flexGrow = 1.0F}));
+    const float cell = Tokens::sizeControlS * s;
+    const auto tool = [&](const char* glyph, const char* key, bool can, std::function<void()> run) {
+      where->addChild(ui::button({.glyph = std::string(glyph), .glyphSize = Tokens::sizeSymbolInline * s, .enabled = can, .variant = ButtonVariant::Ghost,
+                                  .tooltip = i18n::tr(key), .radius = cell / 2.0F, .width = cell, .height = cell, .onClick = [this, key, run = std::move(run)] {
+        m_focus = key;
+        run();
+      }}));
+      keepFocus(static_cast<Button*>(where->children().back().get())->inputArea(), key);
+    };
+    const auto at = std::ranges::lower_bound(kSizes, m_numbers.size);
+    tool("minus", "viewer.pages.letters-smaller", at != kSizes.begin(), [this, at] {
+      m_numbers.size = *(at - 1);
+      rebuild();
+    });
+    where->addChild(ui::label({.text = i18n::tr("viewer.pages.points", "size", static_cast<int>(std::lround(m_numbers.size))), .fontSize = Tokens::typeFootnote.size * s,
+                               .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1}));
+    tool("plus", "viewer.pages.letters-larger", at != kSizes.end() && at + 1 != kSizes.end(), [this, at] {
+      m_numbers.size = *(at + 1);
+      rebuild();
+    });
+    tool("trash", "viewer.pages.remove", now != nullptr, [this] { removePicked(); });
+    column.addChild(std::move(where));
+
+    // As high for each kind, so that nothing below it moves.
+    auto choices = ui::column({.align = FlexAlign::Start, .gap = gap() * s, .width = width, .height = (3.0F * control() + 2.0F * gap()) * s});
+    addLine(*choices, s, width);
+    column.addChild(std::move(choices));
+
+    const auto toggle = [&](const char* key, bool can, bool on, std::function<void(bool)> run) {
+      auto row = ui::row({.align = FlexAlign::Center, .width = width, .height = control() * s});
+      row->addChild(words(i18n::tr(key), can ? ColorRole::Label1 : ColorRole::Label3, s));
+      row->addChild(ui::row({.flexGrow = 1.0F}));
+      row->addChild(ui::toggle({.checkedImmediate = on && can, .enabled = can, .scale = s, .onChange = [this, key, run = std::move(run)](bool now) {
+        m_focus = key;
+        run(now);
+      }}));
+      keepFocus(static_cast<Toggle*>(row->children().back().get())->focusArea(), key);
+      column.addChild(std::move(row));
+    };
+    toggle("viewer.pages.skip-first", m_all && m_host.count() > 1, m_skipCover, [this](bool on) {
       m_skipCover = on;
       askPicture();
       rebuild();
-    }}));
-    column.addChild(std::move(cover));
+    });
+    const bool sides = std::ranges::any_of(m_numbers.lines, [](const PageLine& line) { return line.place % 3 != 1; });
+    toggle("viewer.pages.sheets", sides && m_host.count() > 1, m_numbers.sheets, [this](bool on) {
+      m_numbers.sheets = on;
+      rebuild();
+    });
+  }
+
+  void PageExtras::addLine(Node& column, float s, float width) {
+    PageLine* line = picked();
+    if (line == nullptr) {
+      return;
+    }
+    const float g = Tokens::spaceP8 * s;
+    // Ready ways to write it, in rows.
+    const auto ways = [&](std::size_t count, std::size_t across, const std::function<std::string(std::size_t)>& text, const std::function<void(std::size_t)>& take) {
+      for (std::size_t from = 0; from < count; from += across) {
+        auto r = ui::row({.align = FlexAlign::Center, .gap = g, .width = width});
+        for (std::size_t i = from; i < std::min(count, from + across); ++i) {
+          r->addChild(ui::button({.text = text(i), .fontSize = Tokens::typeFootnote.size * s, .selected = i == line->how, .variant = ButtonVariant::Tonal,
+                                  .padding = 0.0F, .radius = Style::scaledRadius(Tokens::radiusR8, s),
+                                  .width = (width - static_cast<float>(across - 1) * g) / static_cast<float>(across), .height = control() * s,
+                                  .onClick = [this, i, take] {
+                                    take(i);
+                                    m_focus = std::format("way-{}", i);
+                                    rebuild();
+                                  }}));
+          keepFocus(static_cast<Button*>(r->children().back().get())->inputArea(), std::format("way-{}", i));
+        }
+        column.addChild(std::move(r));
+      }
+    };
+    switch (line->kind) {
+    case LineKind::Number:
+      ways(kNumberPatterns, 3, [this](std::size_t i) { return numberExample(i, 1, static_cast<long>(m_host.count()), i18n::tr("viewer.pages.word")); },
+           [this](std::size_t i) { picked()->how = i; });
+      addStart(column, s, width);
+      break;
+    case LineKind::Date:
+      ways(kDatePatterns, 2, [](std::size_t i) { return dateText(i, today()); }, [this](std::size_t i) {
+        picked()->how = i;
+        picked()->text = dateText(i, today());
+      });
+      break;
+    case LineKind::Name:
+      column.addChild(ui::label({.text = m_host.name(), .fontSize = Tokens::typeFootnote.size * s, .color = colorSpecFromRole(ColorRole::Label2), .maxWidth = width, .maxLines = 3}));
+      break;
+    case LineKind::Words: {
+      auto input = ui::input({.value = line->text, .placeholder = i18n::tr("viewer.pages.words"), .fontSize = Tokens::typeBody.size * s,
+                              .controlHeight = control() * s, .width = width,
+                              .onChange = [this](const std::string& text) {
+                                if (PageLine* now = picked(); now != nullptr && now->kind == LineKind::Words) {
+                                  now->text = text.substr(0, 200);
+                                  if (m_do != nullptr) {
+                                    m_do->setEnabled(ready());
+                                  }
+                                  overlay();
+                                }
+                              },
+                              .onSubmit = [this](const std::string&) { apply(); }, .submitOnFocusLoss = false});
+      keepFocus(input->inputArea(), "words");
+      column.addChild(std::move(input));
+      break;
+    }
+    }
+  }
+
+  void PageExtras::addStart(Node& column, float s, float width) {
+    auto from = ui::row({.align = FlexAlign::Center, .width = width, .height = control() * s});
+    from->addChild(words(i18n::tr("viewer.pages.start-at"), ColorRole::Label1, s));
+    from->addChild(ui::row({.flexGrow = 1.0F}));
+    from->addChild(ui::input({.value = startText(m_numbers), .placeholder = "AB-0001", .fontSize = Tokens::typeBody.size * s, .controlHeight = control() * s,
+                              .minLayoutWidth = 0.0F, .textAlign = TextAlign::End, .width = 136.0F * s, .onChange = [this](const std::string& text) {
+                                setStart(m_numbers, text);
+                                overlay();
+                              },
+                              .onSubmit = [this](const std::string&) { apply(); }, .submitOnFocusLoss = false}));
+    column.addChild(std::move(from));
   }
 
   void PageExtras::addWatermark(Node& column, float s, float width) {
@@ -635,22 +832,23 @@ namespace viewer {
       add(nullptr, "viewer.pages.take-off", ButtonVariant::Tonal, [this] { takeOff(); });
     }
     add(&m_do, m_what == What::Crop ? "viewer.pages.crop" : has ? "viewer.pages.change" : "viewer.pages.add", ButtonVariant::Primary, [this] { apply(); });
-    m_do->setEnabled(m_what != What::Watermark || !m_words.empty());
+    m_do->setEnabled(ready());
+    keepFocus(m_do->inputArea(), "do");
     column.addChild(std::move(row));
   }
 
   void PageExtras::apply() {
+    if (!ready()) {
+      return;
+    }
     std::vector<std::uint8_t> body;
     preview::HelperMsg msg;
     switch (m_what) {
     case What::Numbers:
       msg.op = preview::op::PagesNumber;
-      body = viewer::body(PageNumbers{.pattern = m_pattern, .place = m_place, .size = m_size, .first = m_first}, pages());
+      body = viewer::body(m_numbers, m_host.name(), pages());
       break;
     case What::Watermark:
-      if (m_words.empty()) {
-        return;
-      }
       msg.op = preview::op::PagesWatermark;
       body = viewer::body(PageWatermark{.words = m_words, .rgb = m_rgb, .strong = m_strong, .slanted = m_slanted}, pages());
       break;
@@ -679,11 +877,7 @@ namespace viewer {
       putPages(body, pages());
     } else if (m_what == What::Numbers) {
       msg.op = preview::op::PagesNumber;
-      put(body, m_place);
-      put(body, m_size);
-      put(body, static_cast<std::int32_t>(m_first));
-      put(body, std::uint32_t{'0'});
-      put(body, std::string("{n}"));
+      body = viewer::body(PageNumbers{}, {}, {});
     } else {
       msg.op = preview::op::PagesWatermark;
       put(body, m_rgb);

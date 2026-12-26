@@ -2,6 +2,7 @@
 
 #include "document_model.h"
 #include "helper_client.h"
+#include "page_lines.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -9,12 +10,14 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class AppLoop;
 class AppWindow;
 class Box;
 class Button;
+class InputArea;
 class Label;
 class Node;
 
@@ -22,26 +25,17 @@ namespace viewer {
 
   class PictureNode;
 
-  // How page numbers are written: "3", "3 / 12", "Page 3", "३", "३ / १२", "पृष्ठ ३".
-  inline constexpr std::size_t kNumberPatterns = 6;
-  [[nodiscard]] std::string numberExample(std::size_t pattern, long n, long all);
-  // What PagesNumber and PagesWatermark take: the place is 0 to 2 at the top, 3 to 5 at the bottom.
-  struct PageNumbers {
-    std::size_t pattern = 0;
-    std::uint32_t place = 4;
-    float size = 10.0F;
-    int first = 1;
-  };
+  // What PagesNumber and PagesWatermark take.
   struct PageWatermark {
     std::string words;
     std::uint32_t rgb = 0x7a7a82;
     float strong = 0.25F;
     bool slanted = true;
   };
-  [[nodiscard]] std::vector<std::uint8_t> body(const PageNumbers& numbers, const std::vector<std::size_t>& pages);
+  [[nodiscard]] std::vector<std::uint8_t> body(const PageNumbers& numbers, std::string_view name, const std::vector<std::size_t>& pages);
   [[nodiscard]] std::vector<std::uint8_t> body(const PageWatermark& mark, const std::vector<std::size_t>& pages);
 
-  // The popovers for what goes on every page (numbers, a watermark) and for cropping. Each shows a page of the document as
+  // The popovers for what goes on every page (numbers with a header and footer, a watermark) and for cropping. Each shows a page of the document as
   // it will be; the document changes with the button at the end.
   class PageExtras {
   public:
@@ -52,6 +46,7 @@ namespace viewer {
       std::function<PageSize(std::size_t page)> size; // in points
       std::function<std::size_t()> count;
       std::function<std::vector<std::size_t>()> chosen;
+      std::function<std::string()> name; // of the file, without its ending
       std::function<void(preview::HelperMsg msg, std::vector<std::uint8_t> body)> change;
     };
     explicit PageExtras(Host host);
@@ -68,6 +63,14 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> build(float s);
     [[nodiscard]] std::unique_ptr<Node> buildPreview(float s);
     void addNumbers(Node& column, float s, float width);
+    void addLine(Node& column, float s, float width); // the choices of the one that is picked
+    void addStart(Node& column, float s, float width);
+    void pick(LineKind kind);          // the line of this kind; made when there is none
+    void pressPlace(std::uint32_t place);
+    void movePicked(int x, int y);
+    void removePicked();
+    [[nodiscard]] std::uint32_t shownAt(std::uint32_t place) const; // on the page that shows; and back
+    [[nodiscard]] PageLine* picked();
     void addWatermark(Node& column, float s, float width);
     void addCrop(Node& column, float s, float width);
     void addPages(Node& column, float s, float width);
@@ -80,7 +83,8 @@ namespace viewer {
     void fitToWords();
     [[nodiscard]] std::vector<std::size_t> pages() const; // that it is for
     [[nodiscard]] std::size_t shownPage() const;
-    [[nodiscard]] std::string number(std::size_t page) const;
+    [[nodiscard]] bool ready() const;
+    void keepFocus(InputArea* area, std::string_view name); // here after the next rebuild, if this was used last
     void apply();
     void takeOff();
     [[nodiscard]] float previewWidth() const;
@@ -96,11 +100,10 @@ namespace viewer {
     bool m_hasNumbers = false; // the document, now
     bool m_hasWatermark = false;
 
-    std::size_t m_pattern = 0;
-    std::uint32_t m_place = 4;
-    float m_size = 10.0F;
-    int m_first = 1;
+    PageNumbers m_numbers;
+    std::size_t m_picked = 0; // of its lines
     bool m_skipCover = false;
+    std::string m_focus; // what was used last
 
     std::string m_words;
     std::uint32_t m_rgb = 0x7a7a82;

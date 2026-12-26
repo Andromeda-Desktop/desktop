@@ -84,7 +84,7 @@ namespace viewer {
                  .open = [this](std::size_t) { addFromSource(afterChosen()); }, .menu = nullptr,
                  .drag = [this](PageGrid::Drag phase, float x, float y) { drag(phase, x, y, false); }}),
         m_extras({.loop = m_host.loop, .window = m_host.window, .helper = m_host.helper, .size = m_host.size, .count = [this] { return m_grid.count(); },
-                  .chosen = [this] { return m_grid.chosen(); },
+                  .chosen = [this] { return m_grid.chosen(); }, .name = [this] { return m_host.path.stem().string(); },
                   .change = [this](preview::HelperMsg msg, std::vector<std::uint8_t> body) { m_host.change(msg, std::move(body), nullptr, {}, {}); }}),
         m_split({.window = m_host.window, .helper = m_host.helper, .count = [this] { return m_grid.count(); }, .chosen = [this] { return m_grid.chosen(); },
                  .chapters = m_host.chapters, .chooser = m_host.chooser, .toast = m_host.toast, .path = m_host.path}) {
@@ -122,8 +122,8 @@ namespace viewer {
       if (m_scans) {
         add("wand", "viewer.scans.clean", [this](const Button*) { clean(); });
       }
-      add("hash", "viewer.pages.numbers", [this](const Button* b) { m_extras.open(PageExtras::What::Numbers, b); });
-      add("rubber-stamp", "viewer.pages.watermark", [this](const Button* b) { m_extras.open(PageExtras::What::Watermark, b); });
+      m_numbersButton = add("hash", "viewer.pages.numbers", [this](const Button* b) { m_extras.open(PageExtras::What::Numbers, b); });
+      m_watermarkButton = add("rubber-stamp", "viewer.pages.watermark", [this](const Button* b) { m_extras.open(PageExtras::What::Watermark, b); });
       add("crop", "viewer.pages.crop", [this](const Button* b) { m_extras.open(PageExtras::What::Crop, b); });
       add("file-plus", "viewer.pages.blank", [this](const Button*) { blank(); });
       m_splitButton = add("arrows-split-2", "viewer.pages.split", [this](const Button* b) { m_split.open(b); });
@@ -143,14 +143,30 @@ namespace viewer {
 
   void PagesView::forget() {
     m_grid.forget();
-    m_splitButton = nullptr;
+    m_splitButton = m_numbersButton = m_watermarkButton = nullptr;
   }
 
   void PagesView::split() {
     // The view may have been asked for just now: its button is there after the next frame.
-    m_splitTimer.start(kFrame, [this] {
+    m_openTimer.start(kFrame, [this] {
       if (m_splitButton != nullptr) {
         m_split.open(m_splitButton);
+      }
+    });
+  }
+
+  void PagesView::numbers() {
+    m_openTimer.start(kFrame, [this] {
+      if (m_numbersButton != nullptr) {
+        m_extras.open(PageExtras::What::Numbers, m_numbersButton);
+      }
+    });
+  }
+
+  void PagesView::watermark() {
+    m_openTimer.start(kFrame, [this] {
+      if (m_watermarkButton != nullptr) {
+        m_extras.open(PageExtras::What::Watermark, m_watermarkButton);
       }
     });
   }

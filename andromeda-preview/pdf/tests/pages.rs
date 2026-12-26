@@ -236,7 +236,8 @@ fn many_pages_are_found_in_a_tree() {
 
 #[test]
 fn numbers_follow_their_pages() {
-    let how = stamp::Numbers { pattern: "{n} / {all}".into(), zero: '0', place: 4, size: 10.0, first: 1 };
+    let line = |place: u8, text: &str| stamp::Line { place, kind: 0, how: 1, text: text.into() };
+    let how = stamp::Numbers { lines: vec![line(4, "{n} / {all}")], zero: '0', size: 10.0, first: 1, least: 1, sheets: false };
     let mut doc = book(&["one", "two", "three"]);
     pages::turn(&mut doc, &[2], 1);
     let plain = words(&read(&saved(&doc)));
@@ -250,13 +251,60 @@ fn numbers_follow_their_pages() {
     pages::arrange(&mut doc, &[1, 2]);
     assert_eq!(on(&doc), ["one", "two1/1"]);
     doc.undo();
-    let nepali = stamp::Numbers { pattern: "पृष्ठ {n}".into(), zero: '०', first: 12, ..how };
+    let nepali = stamp::Numbers { lines: vec![line(4, "पृष्ठ {n}")], zero: '०', first: 12, ..how };
     assert!(stamp::number(&mut doc, &[0, 1, 2], Some(&nepali)));
     assert!(on(&doc)[2].contains("१४"), "{:?}", on(&doc));
     assert!(stamp::number(&mut doc, &[], None));
     pages::arrange(&mut doc, &[1, 2, 0]);
     assert_eq!(words(&read(&saved(&doc))), plain);
     assert_eq!(stamp::numbers_on(&doc), None);
+}
+
+#[test]
+fn words_stand_at_the_edges_beside_the_numbers() {
+    let line = |place: u8, kind: u8, text: &str| stamp::Line { place, kind, how: 0, text: text.into() };
+    let how = stamp::Numbers {
+        lines: vec![line(0, 1, "Yearly report"), line(2, 2, "११ पुस २०८३"), line(5, 0, "AB-{n}")],
+        zero: '0',
+        size: 8.0,
+        first: 41,
+        least: 6,
+        sheets: true,
+    };
+    let mut doc = book(&["one", "two", "three"]);
+    assert!(stamp::number(&mut doc, &[0, 1, 2], Some(&how)));
+    assert_eq!(stamp::numbers_on(&doc), Some(how.clone()));
+    // Where a word starts and ends, and how far from the top, of a page of 300 by 200.
+    let at = |doc: &Doc, page: i32, word: &str| {
+        let r = read(&saved(doc)).page(page).unwrap().find_text(word).first().cloned().unwrap_or_else(|| panic!("no {word} on {page}"));
+        [r.x1(), r.x2(), 200.0 - r.y2()]
+    };
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 2.0, "{a} is not {b}");
+    let (front, back) = (at(&doc, 0, "Yearly report"), at(&doc, 1, "Yearly report"));
+    near(front[0], 28.0);
+    near(back[1], 272.0);
+    assert!(front[2] < 40.0, "{front:?}");
+    let number = at(&doc, 0, "AB-000041");
+    near(number[1], 272.0);
+    assert!(number[2] > 160.0, "{number:?}");
+    near(at(&doc, 1, "AB-000042")[0], 28.0);
+    near(at(&doc, 2, "AB-000043")[1], 272.0);
+    // A page that moved to the back of a sheet has its words on the other side.
+    pages::arrange(&mut doc, &[1, 0, 2]);
+    near(at(&doc, 0, "AB-000041")[1], 272.0);
+    near(at(&doc, 1, "AB-000042")[0], 28.0);
+
+    // Long ones get smaller, and stay apart and on the page.
+    let long = "The long name of a file that says all that is in it, and then says some more of it";
+    let how = stamp::Numbers { lines: vec![line(0, 1, long), line(1, 0, "{n} / {all}"), line(2, 3, "Asha Rai")], sheets: false, least: 1, ..how };
+    assert!(stamp::number(&mut doc, &[0], Some(&how)));
+    let (name, right) = (at(&doc, 0, long), at(&doc, 0, "Asha Rai"));
+    near(name[0], 28.0);
+    assert!(name[1] < 130.0, "{name:?}");
+    near(right[1], 272.0);
+    assert!(stamp::number(&mut doc, &[0], Some(&stamp::Numbers { lines: vec![line(0, 1, long), line(2, 3, "Asha Rai")], ..how })));
+    let (name, right) = (at(&doc, 0, long), at(&doc, 0, "Asha Rai"));
+    assert!(name[1] > 200.0 && name[1] < right[0] - 8.0, "{name:?} {right:?}");
 }
 
 #[test]

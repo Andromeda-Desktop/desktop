@@ -448,7 +448,17 @@ fn pages_move_turn_and_come_from_another_file() {
 fn page_numbers_and_a_watermark_are_read_back() {
     let file = pages_pdf(&["one", "two"]);
     let helper = Helper::start(file.path());
-    let numbers = [&4_u32.to_le_bytes()[..], &10_f32.to_le_bytes(), &5_i32.to_le_bytes(), &u32s(&[u32::from('०'), 3]), b"{n}"].concat();
+    // Letter size, first number, zero, digits, sheets, lines; then place, kind, way and words of each.
+    let numbers = [
+        &10_f32.to_le_bytes()[..],
+        &5_i32.to_le_bytes(),
+        &u32s(&[u32::from('०'), 1, 1, 2]),
+        &u32s(&[4, 0, 3, 3]),
+        b"{n}",
+        &u32s(&[0, 1, 0, 6]),
+        b"Report",
+    ]
+    .concat();
     let mark = [&0xcc_0000_u32.to_le_bytes()[..], &0.25_f32.to_le_bytes(), &u32s(&[0, 5]), b"Draft"].concat();
     let all = u32s(&[0, 1]);
     let put = |op: u32, what: &[u8]| edited(&helper.ask_data(Msg::new(op, 0, 0, 0, 0), Some(body(&[what, &all].concat())))).2;

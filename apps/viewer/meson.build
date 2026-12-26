@@ -64,6 +64,11 @@ test('page_text', executable('page_text_test', 'tests/page_text_test.cpp', 'src/
   dependencies: _desk_app_sp.get_variable('desk_app_shared_dep').partial_dependency(compile_args: true, includes: true),
   cpp_args: _warnings))
 
+# With the Nepali calendar of libdesk-ui.
+test('page_lines', executable('page_lines_test', 'tests/page_lines_test.cpp', 'src/page_lines.cpp',
+  include_directories: include_directories('src'), dependencies: _desk_app_sp.get_variable('desk_app_shared_dep'),
+  cpp_args: _warnings))
+
 test('scan_words', executable('scan_words_test', 'tests/scan_words_test.cpp', 'src/scan_words.cpp',
   include_directories: include_directories('src'),
   dependencies: _desk_app_sp.get_variable('desk_app_shared_dep').partial_dependency(compile_args: true, includes: true),
@@ -87,6 +92,7 @@ _viewer_app = shared_library('andromeda-viewer',
   'src/notes_view.cpp',
   'src/page_edit.cpp',
   'src/page_extras.cpp',
+  'src/page_lines.cpp',
   'src/page_grid.cpp',
   'src/page_pictures.cpp',
   'src/page_split.cpp',

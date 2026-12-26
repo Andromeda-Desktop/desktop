@@ -224,9 +224,10 @@ namespace preview {
     inline constexpr std::uint32_t FieldsReply = 0x93;
     // data = what annot::readLook in apps/viewer/src/annotations.h reads.
     inline constexpr std::uint32_t TypeReply = 0x96;
-    // a = bytes of the page numbers, b = of the watermark, 0 for none; data (any > 0) = both. Numbers: u32 place (0..2 at
-    // the top, 3..5 at the bottom), f32 letter size, i32 first number, u32 the digit zero, u32 bytes of the pattern, the
-    // pattern ("{n} / {all}"). Watermark: u32 0xRRGGBB, f32 strength, u32 1 for slanted, u32 bytes of the words, the words.
+    // a = bytes of the page numbers, b = of the watermark, 0 for none; data (any > 0) = both. Numbers: f32 letter
+    // size, i32 first number, u32 the digit zero, u32 fewest digits, u32 1 when left and right change places on every second
+    // page, u32 count of up to 6 lines; per line u32 place (0..2 at the top, 3..5 at the bottom), u32 kind (0 the number),
+    // u32 way it is written, both given back as they came, u32 bytes of the text, the text ("{n} / {all}"). Watermark: u32 0xRRGGBB, f32 strength, u32 1 for slanted, u32 bytes of the words, the words.
     inline constexpr std::uint32_t StampsReply = 0x97;
     // a = page, b = blocks and pictures, c = the changes the document holds; data (b + d > 0) = b records of 4 f32 in
     // points, u32 kBlock*, u32 1 for text that runs another way than the page, 2 for a picture that fills the page,

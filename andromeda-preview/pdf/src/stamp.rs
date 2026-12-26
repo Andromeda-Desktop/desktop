@@ -1,11 +1,11 @@
-//! What goes on every page: page numbers, which follow their pages when those move, and a watermark. Both are parts of
-//! the page of their own, so they change and go again without a trace.
+//! What goes on every page: page numbers, which follow their pages when those move, with words beside them, and a
+//! watermark. Both are parts of the page of their own, so they change and go again without a trace.
 
 use crate::doc::{Doc, Page, packed};
 use crate::marks::style_of;
 use crate::near::{Type, body};
 use crate::object::{Dict, Id, Obj, numbers, write_real};
-use crate::text::{Frame, Style, draw, measure};
+use crate::text::{Frame, Style, advance, draw, measure};
 use std::collections::HashMap;
 
 const NUMBERS: &str = "AndromedaNumbers";
@@ -14,18 +14,34 @@ const WATERMARK: &str = "AndromedaWatermark";
 const APART: &str = "AndromedaApart";
 /// Points between a number and the edges of the page.
 const MARGIN: f64 = 28.0;
+const MOST_DIGITS: u8 = 12;
 
+/// One thing in one of the six places at the edge of a page.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Numbers {
-    /// `{n}` is the number and `{all}` the last one: "{n}", "{n} / {all}", "Page {n}".
-    pub pattern: String,
-    /// The zero of the digits it is written with: '0', '०' and the like.
-    pub zero: char,
+pub struct Line {
     /// 0 to 2: top left, middle and right; 3 to 5: the same at the bottom.
     pub place: u8,
+    /// 0 is the page number, in whose text `{n}` is the number and `{all}` the last one: "{n} / {all}", "Page {n}". Any
+    /// other says the same on every page, and what it means is up to who asked for it.
+    pub kind: u8,
+    /// Which way of writing it was picked, for who asked.
+    pub how: u8,
+    pub text: String,
+}
+
+/// What stands at the edges of the pages: their numbers, and words that are the same on all of them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Numbers {
+    pub lines: Vec<Line>,
+    /// The zero of the digits numbers are written with: '0', '०' and the like.
+    pub zero: char,
     pub size: f64,
     /// The number of the first page that has one.
     pub first: i64,
+    /// Numbers with fewer digits get zeros in front: 0007.
+    pub least: u8,
+    /// Every second page of the document is the back of a sheet: left and right change places there.
+    pub sheets: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -51,11 +67,11 @@ pub fn number(doc: &mut Doc, which: &[usize], new: Option<&Numbers>) -> bool {
         take_off(doc, pages[i].id, NUMBERS);
     }
     let mut touched = had;
-    if let Some(new) = new {
+    if let Some(new) = new.filter(|n| !n.lines.is_empty()) {
         let mut on = which.to_vec();
         on.sort_unstable();
         on.dedup();
-        let on: Vec<Page> = on.iter().map(|&i| pages[i]).collect();
+        let on: Vec<(usize, Page)> = on.iter().map(|&i| (i, pages[i])).collect();
         if write_numbers(doc, &on, new).is_err() {
             doc.rollback();
             return false;
@@ -75,36 +91,41 @@ fn finish(doc: &mut Doc, mut touched: Vec<usize>) -> bool {
 /// The numbers the document has, as they were asked for.
 #[must_use]
 pub fn numbers_on(doc: &Doc) -> Option<Numbers> {
-    let how = doc.pages().iter().find_map(|p| part(doc, p.id, NUMBERS))?;
-    Some(Numbers {
-        pattern: doc.text_at(&how, "Pattern")?,
-        zero: doc.text_at(&how, "Zero").and_then(|z| z.chars().next()).unwrap_or('0'),
-        place: u8::try_from(doc.at(&how, "Place").int()?).unwrap_or(4).min(5),
-        size: doc.at(&how, "Size").number().unwrap_or(10.0),
-        first: doc.at(&how, "First").int().unwrap_or(1),
-    })
+    doc.pages().iter().find_map(|p| part(doc, p.id, NUMBERS)).map(|how| asked(doc, &how))
+}
+
+fn asked(doc: &Doc, how: &Dict) -> Numbers {
+    let small = |d: &Dict, key: &str, most: u8| doc.at(d, key).int().and_then(|v| u8::try_from(v).ok()).unwrap_or(0).min(most);
+    let lines = doc.at(how, "Lines");
+    let lines = lines.array().unwrap_or_default().iter().take(6).filter_map(|line| {
+        let line = doc.resolve(line).dict()?.clone();
+        Some(Line { place: small(&line, "Place", 5), kind: small(&line, "Kind", 255), how: small(&line, "How", 255), text: doc.text_at(&line, "Text")? })
+    });
+    Numbers {
+        lines: lines.collect(),
+        zero: doc.text_at(how, "Zero").and_then(|z| z.chars().next()).unwrap_or('0'),
+        size: doc.at(how, "Size").number().unwrap_or(10.0),
+        first: doc.at(how, "First").int().unwrap_or(1),
+        least: small(how, "Least", MOST_DIGITS),
+        sheets: matches!(doc.at(how, "Sheets"), Obj::Bool(true)),
+    }
 }
 
 /// After pages moved: each says its number again. Part of the edit under way.
 pub(crate) fn renumber(doc: &mut Doc, order: &[Id]) {
     let Some(how) = order.iter().find_map(|&id| part(doc, id, NUMBERS)) else { return };
-    let read = Numbers {
-        pattern: doc.text_at(&how, "Pattern").unwrap_or_else(|| "{n}".into()),
-        zero: doc.text_at(&how, "Zero").and_then(|z| z.chars().next()).unwrap_or('0'),
-        place: u8::try_from(doc.at(&how, "Place").int().unwrap_or(4)).unwrap_or(4).min(5),
-        size: doc.at(&how, "Size").number().unwrap_or(10.0),
-        first: doc.at(&how, "First").int().unwrap_or(1),
-    };
+    let how = asked(doc, &how);
     // The tree the pages stand in is new and not committed yet, so they are read by their objects.
-    let numbered: Vec<Page> = order
+    let numbered: Vec<(usize, Page)> = order
         .iter()
-        .filter(|&&id| part(doc, id, NUMBERS).is_some())
-        .filter_map(|&id| doc.page_of(id))
+        .enumerate()
+        .filter(|(_, id)| part(doc, **id, NUMBERS).is_some())
+        .filter_map(|(i, &id)| Some((i, doc.page_of(id)?)))
         .collect();
-    for page in &numbered {
+    for (_, page) in &numbered {
         take_off(doc, page.id, NUMBERS);
     }
-    let _ = write_numbers(doc, &numbered, &read);
+    let _ = write_numbers(doc, &numbered, &how);
 }
 
 /// Letters drawn once and used on every page.
@@ -125,8 +146,8 @@ impl Letters {
         if let Some(&known) = self.done.get(text) {
             return Ok(known);
         }
-        let (w, _) = measure(text, &self.style);
-        let frame = Frame { width: w + 4.0, height: self.high, pad: 2.0, lines: false, cells: None, shrink: false };
+        let w = advance(text, &self.style);
+        let frame = Frame { width: w + 5.0, height: self.high, pad: 2.0, lines: false, cells: None, shrink: false };
         let shown = draw(doc, text, &self.style, &frame)?;
         let form = Dict::new()
             .with("Type", "XObject")
@@ -139,56 +160,117 @@ impl Letters {
     }
 }
 
-fn digits(n: i64, zero: char) -> String {
-    n.to_string().chars().map(|c| c.to_digit(10).and_then(|d| char::from_u32(u32::from(zero) + d)).unwrap_or(c)).collect()
+fn digits(n: i64, how: &Numbers) -> String {
+    let least = usize::from(how.least.min(MOST_DIGITS));
+    format!("{n:0least$}").chars().map(|c| c.to_digit(10).and_then(|d| char::from_u32(u32::from(how.zero) + d)).unwrap_or(c)).collect()
 }
 
-fn write_numbers(doc: &mut Doc, pages: &[Page], how: &Numbers) -> Result<(), String> {
-    let Some(first) = pages.first() else { return Ok(()) };
+/// What a line says on page `n` of up to `last`, in the parts it is drawn in: digits one by one, what is between them
+/// whole, since its letters may join.
+fn said(line: &Line, how: &Numbers, n: i64, last: i64) -> Vec<String> {
+    if line.kind != 0 {
+        return vec![line.text.clone()];
+    }
+    let mut parts: Vec<String> = Vec::new();
+    let mut rest = line.text.as_str();
+    while !rest.is_empty() {
+        let next = ["{n}", "{all}"].iter().filter_map(|k| rest.find(k).map(|at| (at, *k))).min();
+        let (at, key) = next.unwrap_or((rest.len(), ""));
+        if at > 0 {
+            parts.push(rest[..at].to_owned());
+        }
+        if !key.is_empty() {
+            parts.extend(digits(if key == "{n}" { n } else { last }, how).chars().map(String::from));
+        }
+        rest = &rest[at + key.len()..];
+    }
+    parts
+}
+
+/// How much each of three lines beside one another has to shrink to stand apart, by their widths; 0 is none there.
+fn fit(wide: [f64; 3], room: f64) -> [f64; 3] {
+    const APART: f64 = 12.0;
+    let least = |w: f64, room: f64| if w > room { room / w } else { 1.0 };
+    let [left, middle, right] = wide;
+    if middle == 0.0 {
+        // The shorter one keeps its size where the longer one alone has to give way.
+        if left == 0.0 || right == 0.0 || left + right + APART <= room {
+            return wide.map(|w| least(w, room));
+        }
+        let half = (room - APART) / 2.0;
+        let most = |other: f64| half.max(room - APART - other);
+        return [least(left, most(right)), 1.0, least(right, most(left))];
+    }
+    let beside = left.max(right);
+    if beside == 0.0 {
+        return [1.0, least(middle, room), 1.0];
+    }
+    // The middle one stays in the middle, so both sides have what the longer of them needs.
+    let most = (room - 2.0 * (beside + APART)).max(room / 3.0 - APART);
+    let middle = least(middle, most);
+    let side = (room - wide[1] * middle) / 2.0 - APART;
+    [least(left, side), middle, least(right, side)]
+}
+
+fn write_numbers(doc: &mut Doc, pages: &[(usize, Page)], how: &Numbers) -> Result<(), String> {
+    let Some((_, first)) = pages.first() else { return Ok(()) };
     let mut letters = Letters::new(doc, first, how.size.clamp(4.0, 72.0));
     let last = how.first + i64::try_from(pages.len()).unwrap_or(0) - 1;
-    for (n, page) in (how.first..).zip(pages) {
-        // Digits one by one, what is between them whole: its letters may join.
-        let mut parts: Vec<String> = Vec::new();
-        let mut rest = how.pattern.as_str();
-        while !rest.is_empty() {
-            let next = ["{n}", "{all}"].iter().filter_map(|k| rest.find(k).map(|at| (at, *k))).min();
-            let (at, key) = next.unwrap_or((rest.len(), ""));
-            if at > 0 {
-                parts.push(rest[..at].to_owned());
-            }
-            if !key.is_empty() {
-                parts.extend(digits(if key == "{n}" { n } else { last }, how.zero).chars().map(String::from));
-            }
-            rest = &rest[at + key.len()..];
-        }
+    let state = Dict::new()
+        .with(
+            "Lines",
+            Obj::Array(
+                how.lines
+                    .iter()
+                    .map(|l| {
+                        let line = Dict::new().with("Place", i64::from(l.place)).with("Kind", i64::from(l.kind)).with("How", i64::from(l.how));
+                        Obj::Dict(line.with("Text", Obj::text(&l.text)))
+                    })
+                    .collect(),
+            ),
+        )
+        .with("Zero", Obj::text(&how.zero.to_string()))
+        .with("Size", Obj::Real(how.size))
+        .with("First", how.first)
+        .with("Least", i64::from(how.least))
+        .with("Sheets", Obj::Bool(how.sheets));
+    for (n, (at, page)) in (how.first..).zip(pages) {
+        let (w, h) = page.size();
         let mut content = Vec::new();
         let mut used = Dict::new();
-        let mut x = 0.0;
-        for text in &parts {
-            let (id, w) = letters.get(doc, text)?;
-            let name = format!("L{}", id.0);
-            used.set(&name, Obj::Ref(id));
-            content.extend_from_slice(b"q ");
-            put(&mut content, &[1.0, 0.0, 0.0, 1.0, x - 2.0, 0.0], "cm");
-            content.extend_from_slice(format!("/{name} Do Q\n").as_bytes());
-            x += w;
+        for bottom in [false, true] {
+            let mut row: [Vec<(Id, f64)>; 3] = Default::default();
+            for line in how.lines.iter().filter(|l| (l.place >= 3) == bottom) {
+                let mut side = usize::from(line.place % 3);
+                if how.sheets && at % 2 == 1 {
+                    side = 2 - side;
+                }
+                // The last one asked for has the place.
+                row[side] = said(line, how, n, last).iter().map(|text| letters.get(doc, text)).collect::<Result<_, _>>()?;
+            }
+            let wide: [f64; 3] = std::array::from_fn(|i| row[i].iter().map(|p| p.1).sum());
+            let scale = fit(wide, (w - 2.0 * MARGIN).max(1.0));
+            let y = if bottom { MARGIN - letters.high * 0.25 } else { h - MARGIN - letters.high * 0.75 };
+            for (side, parts) in row.iter().enumerate() {
+                let k = scale[side];
+                let mut x = match side {
+                    0 => MARGIN,
+                    1 => (w - wide[1] * k) / 2.0,
+                    _ => w - MARGIN - wide[2] * k,
+                };
+                for (id, own) in parts {
+                    let name = format!("L{}", id.0);
+                    used.set(&name, Obj::Ref(*id));
+                    content.extend_from_slice(b"q ");
+                    // On one line with the others, also when it is smaller.
+                    put(&mut content, &[k, 0.0, 0.0, k, x - 2.0 * k, y + letters.high * 0.35 * (1.0 - k)], "cm");
+                    content.extend_from_slice(format!("/{name} Do Q\n").as_bytes());
+                    x += own * k;
+                }
+            }
         }
-        let (w, h) = page.size();
-        let left = match how.place % 3 {
-            0 => MARGIN,
-            1 => (w - x) / 2.0,
-            _ => w - MARGIN - x,
-        };
-        let top = if how.place < 3 { MARGIN - letters.high / 4.0 } else { h - MARGIN - letters.high * 0.75 };
-        let asked = Dict::new()
-            .with("Pattern", Obj::text(&how.pattern))
-            .with("Zero", Obj::text(&how.zero.to_string()))
-            .with("Place", i64::from(how.place))
-            .with("Size", Obj::Real(how.size))
-            .with("First", how.first);
-        let look = Look { content, resources: Dict::new().with("XObject", used), width: x, height: letters.high };
-        put_on(doc, page, NUMBERS, asked, look, [left, top], 0.0);
+        let look = Look { content, resources: Dict::new().with("XObject", used), width: w, height: h };
+        put_on(doc, page, NUMBERS, state.clone(), look, [0.0, 0.0], 0.0);
     }
     Ok(())
 }

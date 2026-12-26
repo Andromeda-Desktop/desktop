@@ -54,8 +54,10 @@ namespace viewer {
       bool smaller = false;
       int sharp = 50;
       bool number = false;
-      std::size_t pattern = 0;
+      PageNumbers numbers; // its one line is the number
       bool goOn = false; // the next file goes on where the last one ended
+      bool name = false; // the file's, at the top
+      bool date = false; // beside it
       bool mark = false;
       std::string words;
       bool lock = false;
@@ -68,6 +70,7 @@ namespace viewer {
     };
     class Run;
 
+    [[nodiscard]] bool details(bool Choices::* what) const; // whether those of this one show
     [[nodiscard]] bool ready() const; // something is chosen, and nothing is missing
     [[nodiscard]] std::unique_ptr<Node> build(float s);
     [[nodiscard]] std::unique_ptr<Node> buildChoices(float s);
@@ -86,6 +89,7 @@ namespace viewer {
     std::size_t m_sealed = 0;
     std::size_t m_unlocked = 0;
     Choices m_choices;
+    bool Choices::* m_opened = nullptr; // whose details show: one at a time, so that all of it fits on a small screen
     std::unique_ptr<Run> m_run;
     std::vector<Left> m_left; // of the last run: what it could not copy
     std::size_t m_made = 0;

@@ -88,18 +88,24 @@ wait_for "the first file does not show" logged "shown pdf page 1"
 sleep 0.7
 
 panel
-choose 5 # smaller
-choose 4 # page numbers
-choose 3 # a watermark
+forward() { for _ in $(seq "$1"); do run wtype -s 60 -k Tab; done; }
+choose 6 # smaller
+choose 5 # page numbers
 choose 5 # from file to file, which keeps the focus
+run wtype -s 60 -M shift -k Tab -m shift # to the first number
+run wtype -s 60 -M ctrl -k a -m ctrl "AB-0009"
+sleep 0.3
+run grim "$OUT/0-numbers.png"
+forward 6
+choose 4 # the file's name
+choose 3 # a watermark
 run grim "$OUT/1-choices.png"
-for _ in 1 2 3 4 5; do run wtype -s 60 -k Tab; done
 run wtype -s 200 -k Return
 wait_for "the copies were not made" logged "3 copies made, 1 left out"
 sleep 0.7
 run grim "$OUT/2-left.png"
 [[ $(ls "$DOCS/Copies" | tr '\n' ' ') == "April.pdf June.pdf May.pdf " ]] || fail "among the copies are: $(ls "$DOCS/Copies")"
-for want in "April:1 2 Draft" "June:3 4 Draft" "May:5 Draft"; do
+for want in "April:0 1 9 AB- April Draft" "June:0 1 2 AB- Draft June" "May:0 1 3 AB- Draft May"; do
   has=$(written "$DOCS/Copies/${want%%:*}.pdf")
   [[ $has == "${want#*:}" ]] || fail "on ${want%%:*} is written: $has"
 done

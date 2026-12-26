@@ -1041,7 +1041,6 @@ _noctalia_source_paths = [
   'src/system/weather_service.cpp',
   'src/system/xdg_autostart.cpp',
   'src/time/time_service.cpp',
-  'src/calendar/bikram_sambat.cpp',
   'src/calendar/calendar_view.cpp',
   'src/scripting/pixel_stream_view.cpp',
   'src/shell/settings/keybind_recorder.cpp',

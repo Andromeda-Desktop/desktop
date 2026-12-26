@@ -193,6 +193,24 @@ namespace viewer {
     }
   }
 
+  void ViewerWindow::numberPages() {
+    if (m_mode == Mode::Pdf) {
+      arrange();
+      if (arranging()) {
+        m_pagesView->numbers();
+      }
+    }
+  }
+
+  void ViewerWindow::watermarkPages() {
+    if (m_mode == Mode::Pdf) {
+      arrange();
+      if (arranging()) {
+        m_pagesView->watermark();
+      }
+    }
+  }
+
   void ViewerWindow::turnPageLeft() {
     if (arranging()) {
       m_pagesView->turn(-1);

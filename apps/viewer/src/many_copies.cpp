@@ -70,7 +70,7 @@ namespace viewer {
 
   namespace {
     // "3 / 12" counts the pages of one file.
-    bool counts(std::size_t pattern) { return numberExample(pattern, 1, 2) != numberExample(pattern, 1, 3); }
+    bool counts(std::size_t pattern) { return numberExample(pattern, 1, 2, {}) != numberExample(pattern, 1, 3, {}); }
   } // namespace
 
   // The files in turn, a few at a time. A file goes through the helper that changes its pages, when they change, then
@@ -166,7 +166,7 @@ namespace viewer {
         job->document = std::move(document);
         if (!job->document) {
           end(job, false, false);
-        } else if (m_choices.number || m_choices.mark) {
+        } else if (m_choices.number || m_choices.name || m_choices.mark) {
           pages(job);
         } else {
           copy(job);
@@ -193,10 +193,23 @@ namespace viewer {
         }
         std::vector<std::size_t> pages(reply.msg.b);
         std::iota(pages.begin(), pages.end(), std::size_t{0});
-        if (m_choices.number) {
-          const int first = m_choices.goOn ? m_number : 1;
+        if (m_choices.number || m_choices.name) {
+          PageNumbers edges = m_choices.numbers;
+          const std::size_t how = edges.lines.front().how;
+          if (!m_choices.number) {
+            edges.lines.clear();
+          } else if (m_choices.goOn) {
+            edges.first = m_number;
+          }
           m_number += static_cast<int>(pages.size());
-          change(*job, preview::op::PagesNumber, body(PageNumbers{.pattern = m_choices.pattern, .first = first}, pages));
+          if (m_choices.name) {
+            edges.lines.push_back({.kind = LineKind::Name, .place = 0});
+            if (m_choices.date) {
+              const std::size_t date = m_choices.number && numberIsNepali(how) ? 2 : 0; // written as the numbers are
+              edges.lines.push_back({.kind = LineKind::Date, .place = 2, .how = date, .text = dateText(date, today())});
+            }
+          }
+          change(*job, preview::op::PagesNumber, body(edges, job->item->path.stem().string(), pages));
         }
         if (m_choices.mark) {
           change(*job, preview::op::PagesWatermark, body(PageWatermark{.words = m_choices.words}, pages));
@@ -299,7 +312,7 @@ namespace viewer {
     std::set<const Job*> m_refused; // a change of their pages
     std::size_t m_at = 0;
     std::size_t m_done = 0;
-    int m_number = 1;
+    int m_number = m_choices.numbers.first;
     bool m_stopped = false;
     Made m_made;
     std::vector<Left> m_left;
@@ -316,9 +329,14 @@ namespace viewer {
     m_choices.lock = false;
   }
 
+  bool ManyCopies::details(bool Choices::* what) const {
+    const bool missing = (what == &Choices::mark && m_choices.words.empty()) || (what == &Choices::lock && m_choices.password.empty());
+    return m_choices.*what && (m_opened == what || missing);
+  }
+
   bool ManyCopies::ready() const {
     const Choices& c = m_choices;
-    return (c.smaller || c.number || c.mark || c.lock || c.clean) && !(c.mark && c.words.empty()) && !(c.lock && c.password.empty());
+    return (c.smaller || c.number || c.name || c.mark || c.lock || c.clean) && !(c.mark && c.words.empty()) && !(c.lock && c.password.empty());
   }
 
   void ManyCopies::open() {
@@ -368,11 +386,12 @@ namespace viewer {
       const std::size_t named = std::min(m_left.size(), kNamed);
       return head + (small() + gap()) * static_cast<float>(1 + named + (m_left.size() > named ? 1 : 0)) + Tokens::sizeControlL + pad();
     }
-    float h = head + small() + gap() + 5.0F * (kRow + gap());
-    h += m_choices.smaller ? Tokens::sizeControlS + gap() : 0.0F;
-    h += m_choices.number ? 2.0F * control() + Tokens::spaceP8 + gap() + control() + gap() : 0.0F;
-    h += m_choices.mark ? control() + gap() : 0.0F;
-    h += m_choices.lock ? control() + gap() : 0.0F;
+    float h = head + small() + gap() + 6.0F * (kRow + gap());
+    h += details(&Choices::smaller) ? Tokens::sizeControlS + gap() : 0.0F;
+    h += details(&Choices::number) ? 2.0F * control() + Tokens::spaceP8 + gap() + 2.0F * (control() + gap()) : 0.0F;
+    h += details(&Choices::name) ? control() + gap() : 0.0F;
+    h += details(&Choices::mark) ? control() + gap() : 0.0F;
+    h += details(&Choices::lock) ? control() + gap() : 0.0F;
     h += m_sealed > 0 ? small() + gap() : 0.0F;
     h += m_unlocked > 0 && !m_choices.lock ? small() + gap() : 0.0F;
     return h + Tokens::sizeControlL + pad();
@@ -392,15 +411,27 @@ namespace viewer {
     panel->addChild(footnote(i18n::tr("viewer.many.about"), s));
     const auto choice = [&](const char* glyph, const char* name, const char* about, bool Choices::* what) {
       auto r = ui::row({.align = FlexAlign::Center, .gap = gap() * s, .width = width, .height = kRow * s});
+      const bool folded = what != &Choices::clean && m_choices.*what && !details(what);
       r->addChild(ui::glyph({.glyph = std::string(glyph), .glyphSize = Tokens::sizeSymbol * s, .color = colorSpecFromRole(ColorRole::Label2)}));
       r->addChild(ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F}, words(i18n::tr(name), ColorRole::Label1, s),
-                             footnote(i18n::tr(about), s, kInner - Tokens::sizeSymbol - 2.0F * gap() - 48.0F)));
+                             footnote(i18n::tr(about), s, kInner - Tokens::sizeSymbol - 2.0F * gap() - 48.0F - (folded ? gap() + Tokens::sizeControlS : 0.0F))));
+      if (folded) {
+        const float cell = Tokens::sizeControlS * s;
+        r->addChild(ui::button({.glyph = std::string("chevron-down"), .glyphSize = Tokens::sizeSymbolInline * s, .variant = ButtonVariant::Ghost,
+                                .tooltip = i18n::tr("viewer.many.details"), .radius = cell / 2.0F, .width = cell, .height = cell, .onClick = [this, what] {
+                                  m_opened = what;
+                                  rebuild();
+                                }}));
+      }
       r->addChild(ui::toggle({.checkedImmediate = m_choices.*what, .scale = s, .onChange = [this, what](bool on) {
         m_choices.*what = on;
+        if (on && what != &Choices::clean) {
+          m_opened = what;
+        }
         rebuild();
       }}));
       panel->addChild(std::move(r));
-      return m_choices.*what;
+      return details(what);
     };
     const auto field = [&](std::string value, const char* hint, std::size_t longest, std::string Choices::* what) {
       const bool secret = what == &Choices::password;
@@ -435,22 +466,36 @@ namespace viewer {
       for (std::size_t row = 0; row < 2; ++row) {
         auto r = ui::row({.align = FlexAlign::Center, .gap = g, .width = width});
         for (std::size_t i = row * 3; i < row * 3 + 3; ++i) {
-          r->addChild(ui::button({.text = numberExample(i, 1, 12), .fontSize = Tokens::typeFootnote.size * s, .selected = i == m_choices.pattern,
+          r->addChild(ui::button({.text = numberExample(i, 1, 12, i18n::tr("viewer.pages.word")), .fontSize = Tokens::typeFootnote.size * s, .selected = i == m_choices.numbers.lines.front().how,
                                   .variant = ButtonVariant::Tonal, .padding = 0.0F, .radius = Style::scaledRadius(Tokens::radiusR8, s),
                                   .width = (width - 2.0F * g) / 3.0F, .height = control() * s, .onClick = [this, i] {
-                                    m_choices.pattern = i;
+                                    m_choices.numbers.lines.front().how = i;
                                     rebuild();
                                   }}));
         }
         both->addChild(std::move(r));
       }
       panel->addChild(std::move(both));
+      auto from = ui::row({.align = FlexAlign::Center, .width = width, .height = control() * s});
+      from->addChild(words(i18n::tr("viewer.pages.start-at"), ColorRole::Label1, s));
+      from->addChild(ui::row({.flexGrow = 1.0F}));
+      from->addChild(ui::input({.value = startText(m_choices.numbers), .placeholder = "AB-0001", .fontSize = Tokens::typeBody.size * s,
+                                .controlHeight = control() * s, .minLayoutWidth = 0.0F, .textAlign = TextAlign::End, .width = 136.0F * s,
+                                .onChange = [this](const std::string& text) { setStart(m_choices.numbers, text); }, .submitOnFocusLoss = false}));
+      panel->addChild(std::move(from));
       auto on = ui::row({.align = FlexAlign::Center, .width = width, .height = control() * s});
-      const bool can = !counts(m_choices.pattern);
+      const bool can = !counts(m_choices.numbers.lines.front().how);
       on->addChild(words(i18n::tr("viewer.many.go-on"), can ? ColorRole::Label1 : ColorRole::Label3, s));
       on->addChild(ui::row({.flexGrow = 1.0F}));
       on->addChild(ui::toggle({.checkedImmediate = can && m_choices.goOn, .enabled = can, .scale = s, .onChange = [this](bool on) { m_choices.goOn = on; }}));
       panel->addChild(std::move(on));
+    }
+    if (choice("file-text", "viewer.many.name", "viewer.many.name-about", &Choices::name)) {
+      auto date = ui::row({.align = FlexAlign::Center, .width = width, .height = control() * s});
+      date->addChild(words(i18n::tr("viewer.many.name-date"), ColorRole::Label1, s));
+      date->addChild(ui::row({.flexGrow = 1.0F}));
+      date->addChild(ui::toggle({.checkedImmediate = m_choices.date, .scale = s, .onChange = [this](bool on) { m_choices.date = on; }}));
+      panel->addChild(std::move(date));
     }
     if (choice("droplet", "viewer.many.watermark", "viewer.many.watermark-about", &Choices::mark)) {
       field(m_choices.words, "viewer.pages.words", 200, &Choices::words);
@@ -539,7 +584,7 @@ namespace viewer {
     kLog.info("copies of {} files", m_items.size());
     m_left.clear();
     Choices choices = m_choices;
-    choices.goOn = choices.goOn && !counts(choices.pattern);
+    choices.goOn = choices.goOn && !counts(choices.numbers.lines.front().how);
     m_run = std::make_unique<Run>(*m_host.loop, m_items, std::move(choices), m_folder, [this] {
       if (m_run->over()) {
         ended();

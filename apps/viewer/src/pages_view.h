@@ -91,6 +91,8 @@ namespace viewer {
     void ownFile();
     void pickSource();
     void split(); // opens the popover for that
+    void numbers();   // and those of the bar above: what stands at the edges of the pages
+    void watermark();
     void clean(); // the chosen pages, or all of them
     // Scans are among the pages. True when that is news.
     bool setScans(bool some) { return std::exchange(m_scans, some) != some; }
@@ -148,7 +150,9 @@ namespace viewer {
     std::size_t m_filesBefore = 0; // pages of the document without them
     bool m_scans = false;
     Button* m_splitButton = nullptr;
-    Timer m_splitTimer;
+    Button* m_numbersButton = nullptr;
+    Button* m_watermarkButton = nullptr;
+    Timer m_openTimer;
     Button* m_sourceButton = nullptr;
     Button* m_addButton = nullptr;
     Input* m_password = nullptr;

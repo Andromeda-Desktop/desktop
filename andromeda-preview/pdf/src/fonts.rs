@@ -7,7 +7,7 @@ use crate::encoding::{Face, Kind, glyph_text};
 use crate::object::{Dict, Id, Obj, Parser, Token};
 use crate::qpdf::Decode;
 use crate::tables::{MAC, PDF_DOC, STANDARD, WIN};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// How the bytes of a string part into codes, and which glyph number each code stands for.
@@ -201,6 +201,7 @@ impl Font {
         }
         let letters = program.as_ref().map(Program::letters).unwrap_or_default();
         let mut names: HashMap<u32, String> = HashMap::new();
+        let mut guessed: HashSet<u32> = HashSet::new();
         if let Some(d) = encoding.dict() {
             let mut at = 0;
             let differences = doc.at(d, "Differences");
@@ -215,6 +216,8 @@ impl Font {
                         // A name of the maker's own says nothing: then the code is most often the letter.
                         if let Some(text) = text {
                             says.insert(at, text);
+                        } else {
+                            guessed.insert(at);
                         }
                         names.insert(at, name);
                         at += 1;
@@ -263,10 +266,19 @@ impl Font {
         } else {
             1.0
         };
+        // Names of the maker's own from the first code on: they were counted, and no code is its letter. Such a font still
+        // reads as well as it can, but "0" written with it could show as "N".
+        if guessed.iter().any(|c| *c < 0x20) {
+            let given = to_unicode(doc, dict);
+            guessed.retain(|c| !given.contains_key(c));
+        }
+        if !guessed.iter().any(|c| *c < 0x20) {
+            guessed.clear();
+        }
         let (mut codes, mut signs) = (HashMap::new(), HashMap::new());
         if !drawn && !symbols && (program.is_some() || !inside) {
             let there = says.iter().filter(|(c, t)| {
-                widths.contains_key(c) && program.as_ref().is_none_or(|p| p.has(kind == b"TrueType", **c, names.get(c).map(String::as_str), t))
+                widths.contains_key(c) && !guessed.contains(c) && program.as_ref().is_none_or(|p| p.has(kind == b"TrueType", **c, names.get(c).map(String::as_str), t))
             });
             let (wide, still): (HashMap<u32, String>, HashMap<u32, String>) =
                 there.map(|(c, t)| (*c, t.clone())).partition(|(c, _)| widths.get(c).is_some_and(|w| *w > 0.0));

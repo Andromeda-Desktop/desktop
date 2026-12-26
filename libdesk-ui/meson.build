@@ -44,6 +44,7 @@ _warning_args = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedan
 _loop_sources = files(
   'protocols/async_file_writer.cpp',
   'protocols/log.cpp',
+  'src/calendar/bikram_sambat.cpp',
   'src/core/deferred_call.cpp',
   'src/core/fd_watch.cpp',
   'src/core/log_platform.cpp',

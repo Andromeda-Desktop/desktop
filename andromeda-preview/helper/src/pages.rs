@@ -8,7 +8,7 @@ use crate::proto::{ERR_BAD_REQUEST, ERR_DECODE, ERR_RANGE, Msg, OP_EDIT_REPLY, O
 use andromeda_pdf::doc::Doc;
 use andromeda_pdf::pages;
 use andromeda_pdf::photo::{self, Photo};
-use andromeda_pdf::stamp::{self, Numbers, Watermark};
+use andromeda_pdf::stamp::{self, Line, Numbers, Watermark};
 use rustix::fd::OwnedFd;
 use std::io::Write;
 
@@ -151,11 +151,22 @@ impl Pdf {
     pub fn number_pages(&mut self, none: bool, fd: Option<OwnedFd>) -> Reply {
         let body = read_body(fd)?;
         let mut r = Reader { bytes: &body };
-        let place = u8::try_from(r.u32()?).ok().filter(|p| *p < 6).ok_or(ERR_BAD_REQUEST)?;
         let size = r.f64()?;
         let first = i64::from(r.u32()?.cast_signed());
         let zero = char::from_u32(r.u32()?).ok_or(ERR_BAD_REQUEST)?;
-        let new = Numbers { pattern: words(&mut r)?, zero, place, size, first };
+        let small = |v: u32| u8::try_from(v).map_err(|_| ERR_BAD_REQUEST);
+        let least = small(r.u32()?)?;
+        let sheets = r.u32()? == 1;
+        let count = r.u32()?;
+        if count > 6 {
+            return Err(ERR_BAD_REQUEST);
+        }
+        let mut lines = Vec::new();
+        for _ in 0..count {
+            let place = small(r.u32()?).ok().filter(|p| *p < 6).ok_or(ERR_BAD_REQUEST)?;
+            lines.push(Line { place, kind: small(r.u32()?)?, how: small(r.u32()?)?, text: words(&mut r)? });
+        }
+        let new = Numbers { lines, zero, size, first, least, sheets };
         let which = list(&r)?;
         let taken = stamp::number(self.engine()?, &which, (!none).then_some(&new));
         self.paged(taken, 0)
@@ -177,15 +188,21 @@ impl Pdf {
     /// `ERR_DECODE` when the reply cannot be written.
     #[allow(clippy::cast_possible_truncation)]
     pub fn stamps(&mut self) -> Reply {
+        let size = |n: usize| u32::try_from(n).map_err(|_| ERR_DECODE);
         let doc = self.engine()?;
         let mut out = Vec::new();
         if let Some(n) = stamp::numbers_on(doc) {
-            out.extend_from_slice(&u32::from(n.place).to_le_bytes());
             out.extend_from_slice(&(n.size as f32).to_le_bytes());
             out.extend_from_slice(&i32::try_from(n.first).unwrap_or(1).to_le_bytes());
-            out.extend_from_slice(&u32::from(n.zero).to_le_bytes());
-            out.extend_from_slice(&len(&n.pattern).to_le_bytes());
-            out.extend_from_slice(n.pattern.as_bytes());
+            for v in [u32::from(n.zero), u32::from(n.least), u32::from(n.sheets), size(n.lines.len())?] {
+                out.extend_from_slice(&v.to_le_bytes());
+            }
+            for line in &n.lines {
+                for v in [u32::from(line.place), u32::from(line.kind), u32::from(line.how), len(&line.text)] {
+                    out.extend_from_slice(&v.to_le_bytes());
+                }
+                out.extend_from_slice(line.text.as_bytes());
+            }
         }
         let numbers = out.len();
         if let Some(w) = stamp::watermark_on(doc) {
@@ -195,7 +212,6 @@ impl Pdf {
             out.extend_from_slice(&len(&w.text).to_le_bytes());
             out.extend_from_slice(w.text.as_bytes());
         }
-        let size = |n: usize| u32::try_from(n).map_err(|_| ERR_DECODE);
         let reply = Msg::new(OP_STAMPS_REPLY, size(numbers)?, size(out.len() - numbers)?, 0, 0);
         Ok((reply, if out.is_empty() { None } else { Some(sealed("preview-stamps", &out)?) }))
     }

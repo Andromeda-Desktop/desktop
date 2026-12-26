@@ -119,6 +119,8 @@ namespace viewer {
     commands().add({.id = "file.change-all", .label = i18n::tr("viewer.commands.change-all"), .group = "File",
                     .enabled = [this] { return activeTabs() != nullptr && activeTabs()->canChangeAll(); }, .run = [this] { activeTabs()->changeAll(); }});
     add("pages.split", i18n::tr("viewer.commands.split-pages"), "Tools", 0, 0, &ViewerWindow::splitPages);
+    add("pages.numbers", i18n::tr("viewer.commands.page-numbers"), "Tools", 0, 0, &ViewerWindow::numberPages);
+    add("pages.watermark", i18n::tr("viewer.commands.watermark"), "Tools", 0, 0, &ViewerWindow::watermarkPages);
     add("sign.seal", i18n::tr("viewer.seal.title"), "Tools", 0, 0, &ViewerWindow::sealDocument);
     using Tool = ViewerWindow::Tool;
     for (const auto& [id, label, tool] : {std::tuple{"mark.highlight", "viewer.tools.highlight", Tool::Highlight},

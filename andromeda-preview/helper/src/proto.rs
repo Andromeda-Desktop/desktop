@@ -271,9 +271,11 @@ pub const OP_HIDE_FOUND: u32 = 0x99;
 /// fd = f32 baseline of the line there (NaN: none), then a type: f32 size, u32 0xRRGGBB, u32 the file's font or 0,
 /// u32 1 for bold and 2 for italic, u32 byte length of the family and the family.
 pub const OP_TYPE_REPLY: u32 = 0x96;
-/// a = bytes of the page numbers, b = bytes of the watermark, 0 for none; fd (when any > 0) = both. Numbers: u32 place
-/// (0 to 2 at the top, 3 to 5 at the bottom, from the left), f32 letter size, i32 first number, u32 the digit zero, u32
-/// byte length of the pattern and the pattern ("{n} / {all}"). Watermark: u32 0xRRGGBB, f32 strength, u32 1 for slanted,
+/// a = bytes of the page numbers, b = bytes of the watermark, 0 for none; fd (when any > 0) = both. Numbers: f32 letter
+/// size, i32 first number, u32 the digit zero, u32 the fewest digits, u32 1 when left and right change places on every
+/// second page, u32 count of up to 6 lines; per line u32 place (0 to 2 at the top, 3 to 5 at the bottom, from the left),
+/// u32 kind (0 the number, others as the asker wants), u32 way it is written (the asker's), u32 byte length of its text
+/// and the text ("{n} / {all}"). Watermark: u32 0xRRGGBB, f32 strength, u32 1 for slanted,
 /// u32 byte length of the words and the words.
 pub const OP_STAMPS_REPLY: u32 = 0x97;
 /// b = seals, the newest last; fd (b > 0) = per seal u32 state and trust (`andromeda_pdf::cms`), u32 flags (1 the
