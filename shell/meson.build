@@ -2077,7 +2077,7 @@ if build_tests
 
   speaker_auto_mute_exe = executable('speaker_auto_mute_test',
     sources: files('tests/speaker_auto_mute_test.cpp', 'src/pipewire/speaker_auto_mute.cpp'),
-    include_directories: include_directories('src'),
+    include_directories: include_directories('.', 'src'),
     link_args: ['-Wl,--wrap=open,--wrap=open64,--wrap=ioctl,--wrap=close'],
     override_options: ['b_ndebug=false'],
   )
