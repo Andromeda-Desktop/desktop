@@ -116,8 +116,9 @@ namespace xdpu {
 
     bool shareSound() const;
     void setShareSound(bool shareSound);
-    // Kept until the streams end (ShareSound::hold).
-    void setSoundHold(std::shared_ptr<void> hold);
+    // `hold` starts the sound, which plays until its result is released (ShareSound::hold). The session keeps it only
+    // while a stream has a source: a closed window or a cleared target ends the sound with the picture.
+    void setSound(std::function<std::shared_ptr<void>()> hold);
 
     void setSelections(std::vector<Selection> selections);
     const std::vector<Selection>& selections() const;

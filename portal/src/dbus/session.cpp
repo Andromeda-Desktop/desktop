@@ -45,6 +45,7 @@ namespace xdpu {
       CaptureConstraints constraints;
       Selection selection;
       ClosedHandler backendClosedHandler;
+      std::function<void()> sourceChanged;
       uint32_t maxFps = 0;
       CaptureCursorMode cursorMode = CaptureCursorMode::Hidden;
       Timer fpsTimer; // active while a frame is scheduled
@@ -88,6 +89,7 @@ namespace xdpu {
           return;
         }
         stopped = true;
+        sourceChanged = nullptr;
         fpsTimer.stop();
         // Destroy the pending frame first because its proxy must be gone before
         // the capture session or stream buffers it references.
@@ -107,12 +109,7 @@ namespace xdpu {
           return;
         }
         if (dynamicMode != DynamicMode::Static) {
-          cancelFrame();
-          waitingForConstraints = false;
-          constraintsDirty = false;
-          if (stream) {
-            stream->setActive(false);
-          }
+          clearSource();
           return;
         }
         endByBackend();
@@ -351,22 +348,34 @@ namespace xdpu {
         };
       }
 
-      void setDynamicTarget(const std::optional<Selection>& target) {
-        if (dynamicMode == DynamicMode::Static || stopped) {
-          return;
-        }
+      void dropCapture() {
         cancelFrame();
         capture.reset();
         waitingForConstraints = false;
         constraintsDirty = false;
         reconfiguring = false;
+      }
 
-        if (!target) {
-          if (stream) {
-            stream->setActive(false);
-          }
+      // The stream stays, without a picture, until it gets another source.
+      void clearSource() {
+        dropCapture();
+        if (stream) {
+          stream->setActive(false);
+        }
+        if (sourceChanged) {
+          sourceChanged();
+        }
+      }
+
+      void setDynamicTarget(const std::optional<Selection>& target) {
+        if (dynamicMode == DynamicMode::Static || stopped) {
           return;
         }
+        if (!target) {
+          clearSource();
+          return;
+        }
+        dropCapture();
 
         std::weak_ptr<StreamState> weak = shared_from_this();
         ConstraintsCallback callback = [weak](const CaptureConstraints& newConstraints) {
@@ -378,9 +387,7 @@ namespace xdpu {
             ? wayland->createOutputCapture(target->output, cursorMode, std::move(callback))
             : wayland->createToplevelCapture(target->identifier, cursorMode, std::move(callback));
         if (!capture) {
-          if (stream) {
-            stream->setActive(false);
-          }
+          clearSource();
           return;
         }
         selection = *target;
@@ -388,6 +395,9 @@ namespace xdpu {
         attachCaptureCallbacks();
         if (stream) {
           stream->setActive(true);
+        }
+        if (sourceChanged) {
+          sourceChanged();
         }
       }
     };
@@ -406,6 +416,7 @@ namespace xdpu {
     std::vector<Selection> restore;
     Choices restoreChoices;
     bool shareSound = false;
+    std::function<std::shared_ptr<void>()> holdSound;
     std::shared_ptr<void> soundHold;
     std::vector<Selection> currentSelections;
     std::vector<std::shared_ptr<StreamState>> streams;
@@ -452,7 +463,17 @@ namespace xdpu {
       }
     }
 
+    void updateSound() {
+      const bool showing = std::ranges::any_of(streams, [](const auto& stream) { return stream->capture != nullptr; });
+      if (!showing) {
+        soundHold.reset();
+      } else if (!soundHold && holdSound) {
+        soundHold = holdSound();
+      }
+    }
+
     void clearStreams() {
+      holdSound = nullptr;
       soundHold.reset();
       for (auto& stream : streams) {
         if (stream) {
@@ -513,7 +534,10 @@ namespace xdpu {
 
   void Session::setShareSound(bool shareSound) { m_impl->shareSound = shareSound; }
 
-  void Session::setSoundHold(std::shared_ptr<void> hold) { m_impl->soundHold = std::move(hold); }
+  void Session::setSound(std::function<std::shared_ptr<void>()> hold) {
+    m_impl->holdSound = std::move(hold);
+    m_impl->updateSound();
+  }
 
   bool Session::sourcesSelected() const { return m_impl->sourcesSelected; }
 
@@ -554,6 +578,7 @@ namespace xdpu {
     state->maxFps = maxFps;
     state->dynamicMode = dynamicMode;
     state->backendClosedHandler = std::move(backendClosedHandler);
+    state->sourceChanged = [impl = m_impl.get()]() { impl->updateSound(); };
 
     std::weak_ptr<Impl::StreamState> weak = state;
     state->attachCaptureCallbacks();

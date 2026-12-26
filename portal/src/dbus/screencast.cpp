@@ -969,7 +969,7 @@ namespace xdpu {
         portal.pipewire.processPending();
         portal.reportActive();
         if (session->shareSound()) {
-          session->setSoundHold(portal.shareSound.hold(session->appId()));
+          session->setSound([&sound = portal.shareSound, appId = session->appId()]() { return sound.hold(appId); });
         }
         if (saveShare && !session->appId().empty()) {
           portal.shareGrants.save(session->appId(), session->restoreDataVariant());
