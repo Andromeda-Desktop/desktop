@@ -100,7 +100,10 @@ namespace term {
     // Before the window's sessions open: each one joins the window's workspace.
     m_windowWorkspaces.opened(&window, std::exchange(m_nextWorkspace, std::nullopt));
     m_windows[&window] = std::make_unique<TerminalWindow>(loop(), window, *m_notifier, [this](agent::Kind kind) -> agent::Host& { return agentHost(kind); }, m_thumbnails, m_settings, std::exchange(m_nextOrigins, std::vector<WindowOrigin>{NewShell{}}),
-                                                          [this, &window] { closeWindow(window); },
+                                                          [this, &window](LayoutSave save) {
+                                                            if (save == LayoutSave::Unsaved) m_saved.killed(&window);
+                                                            closeWindow(window);
+                                                          },
                                                           [this](LayoutSave save) { sessionsChanged(save); },
                                                           [this](const std::string& token, std::vector<WindowOrigin> origins) {
                                                             m_nextOrigins = std::move(origins);
@@ -222,13 +225,11 @@ namespace term {
     if (m_layoutWrites == LayoutWrites::Kept) {
       return;
     }
-    std::vector<SavedWindow> windows;
+    std::vector<std::pair<SavedWindows::Window, SavedWindow>> open;
     for (const auto& [window, terminal] : m_windows) {
-      if (SavedWindow saved = terminal->layout(); !saved.sessions.empty()) {
-        windows.push_back(std::move(saved));
-      }
+      open.emplace_back(window, terminal->layout());
     }
-    state().set("/terminal/windows", toJson(windows));
+    state().set("/terminal/windows", toJson(m_saved.save(open)));
     nlohmann::json names = nlohmann::json::object();
     for (const auto& [window, terminal] : m_windows) {
       if (const auto id = m_windowWorkspaces.workspaceOf(window); id && terminal->userName()) {
@@ -236,6 +237,15 @@ namespace term {
       }
     }
     state().set("/terminal/window_names", std::move(names));
+  }
+
+  std::vector<SavedWindow> TerminalApp::restorable() {
+    if (!m_settings.settings().restoreSessions) return {};
+    return windowsFromJson(state().get("/terminal/windows", nlohmann::json::array()));
+  }
+
+  void TerminalApp::keepSavedWindows() {
+    if (m_windows.empty()) m_saved.wait(restorable());
   }
 
   void TerminalApp::windowSurfaceLost(AppWindow& window) {
@@ -326,6 +336,7 @@ namespace term {
         continue;
       }
       m_nextOrigins = {NewShell{path}};
+      keepSavedWindows();
       AppWindow& window = createWindow();
       if (window.open()) {
         window.activate(activationToken);
@@ -348,6 +359,7 @@ namespace term {
       return;
     }
     m_nextOrigins = {NewShell{.cwd = parameter.front(), .argv = {parameter.begin() + 1, parameter.end()}}};
+    keepSavedWindows();
     if (AppWindow& window = createWindow(); window.open()) {
       window.activate(activationToken);
     }
@@ -391,6 +403,7 @@ namespace term {
   }
 
   void TerminalApp::openWindow(const std::string& activationToken) {
+    keepSavedWindows();
     AppWindow& window = createWindow();
     if (window.open()) {
       window.activate(activationToken);
@@ -415,6 +428,8 @@ namespace term {
         );
       }
     }
+    // The live shells are what was saved: with some, nothing else is restored.
+    m_saved.wait(groups.empty() ? restorable() : std::vector<SavedWindow>{});
     const nlohmann::json names = state().get("/terminal/window_names", nlohmann::json::object());
     for (auto& [workspace, origins] : groups) {
       m_nextOrigins = std::move(origins);
@@ -429,15 +444,14 @@ namespace term {
         reattached = true;
       }
     }
-    if (groups.empty() && m_settings.settings().restoreSessions) {
-      for (const SavedWindow& saved : windowsFromJson(state().get("/terminal/windows", nlohmann::json::array()))) {
-        m_nextOrigins.clear();
-        AppWindow& window = createWindow();
-        m_windows.at(&window)->restore(saved);
-        if (window.open()) {
-          window.activate(activationToken);
-          reattached = true;
-        }
+    // Each window that is not open yet still waits, so the saves meanwhile keep it.
+    while (const auto saved = m_saved.next()) {
+      m_nextOrigins.clear();
+      AppWindow& window = createWindow();
+      m_windows.at(&window)->restore(*saved);
+      if (window.open()) {
+        window.activate(activationToken);
+        reattached = true;
       }
     }
     if (!reattached) {

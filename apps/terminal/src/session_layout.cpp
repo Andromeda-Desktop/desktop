@@ -283,4 +283,30 @@ namespace term {
     return steps;
   }
 
+  std::vector<SavedWindow> SavedWindows::save(const std::vector<std::pair<Window, SavedWindow>>& open) {
+    m_open.clear();
+    std::vector<SavedWindow> out;
+    for (const auto& [window, layout] : open) {
+      if (layout.sessions.empty()) continue;
+      m_open.emplace_back(window, layout);
+      out.push_back(layout);
+    }
+    out.insert(out.end(), m_waiting.begin(), m_waiting.end());
+    return out;
+  }
+
+  void SavedWindows::killed(Window window) {
+    const auto it = std::ranges::find(m_open, window, &std::pair<Window, SavedWindow>::first);
+    if (it == m_open.end()) return;
+    m_waiting.push_back(std::move(it->second));
+    m_open.erase(it);
+  }
+
+  std::optional<SavedWindow> SavedWindows::next() {
+    if (m_waiting.empty()) return std::nullopt;
+    SavedWindow window = std::move(m_waiting.front());
+    m_waiting.erase(m_waiting.begin());
+    return window;
+  }
+
 } // namespace term
