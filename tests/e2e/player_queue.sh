@@ -3,7 +3,7 @@
 # Fails when:
 #   - Play Next and Play Last do not put a song behind the playing one and behind the songs added before,
 #   - shuffle does not keep the playing song and the added ones, or off does not bring the album's order back,
-#   - Delete, Alt+Down or Clear in Up next do not change what plays,
+#   - Delete, Alt+Down or Clear in Up next do not change what plays, or a held Ctrl+U opens and closes it repeatedly,
 #   - the queue, its place, the second in the song or "Repeat: All" are gone after a restart, or it starts to play by itself.
 # Writes the logs, queue.json and the pictures 1-bar.png, 2-up-next.png, 3-narrow.png and 4-restart.png to $OUT
 # (default ./artifacts/player-queue).
@@ -106,8 +106,11 @@ wait_for "the album's order did not come back: $(order)" queue_is "$M/01 [Low li
 echo "PASS shuffle on and off while an added song plays"
 
 run wtype -k Escape
-run wtype -M ctrl -k u -m ctrl
+REBUILDS=$(clean_log | grep -c 'rebuild')
+# Held for a while, as after a slow frame: it opens once.
+run wtype -M ctrl -P u -s 1300 -p u -m ctrl
 sleep 1
+[[ $(clean_log | grep -c 'rebuild') -lt $((REBUILDS + 6)) ]] || fail "a held key opened and closed Up next again and again"
 run grim "$OUT/2-up-next.png"
 w=$(win)
 # The second song under the heading of the album's rest.

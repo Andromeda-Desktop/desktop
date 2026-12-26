@@ -2707,6 +2707,16 @@ void PlayerWindow::swapPage() {
 bool PlayerWindow::libraryKey(const KeyboardEvent& event) {
   const InputArea* focus = m_window->input().focusedArea();
   bool taken = false;
+  // A held key goes on for these; the others switch something, and would switch it back and forth.
+  constexpr std::array kGoesOn{std::string_view("player.back"), std::string_view("player.forward"), std::string_view("player.volume-up"),
+                               std::string_view("player.volume-down")};
+  const bool typing = focus != nullptr && focus->textInputClient() != nullptr && (event.modifiers & KeyMod::Ctrl) == 0;
+  if (event.pressed && event.repeat && !typing) {
+    const AppCommand* command = m_app.commands().holder({.sym = event.sym, .modifiers = event.modifiers});
+    if (command != nullptr && !std::ranges::contains(kGoesOn, std::string_view(command->id))) {
+      return true;
+    }
+  }
   if (m_queuePane != nullptr && focus == m_queuePane->focusArea()) {
     taken = m_queuePane->onKey(event);
     if (taken) {
