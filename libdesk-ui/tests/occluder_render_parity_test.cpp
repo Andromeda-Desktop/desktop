@@ -217,7 +217,9 @@ int main(int argc, char** argv) {
   try {
     RenderContext context;
     context.initialize(shared);
-    require(context.makeCurrentNoSurface(), "could not make rendering context current");
+    RenderTarget probe;
+    setupTarget(probe, context, 1.0F);
+    require(context.makeCurrent(probe), "could not make offscreen rendering context current");
     const auto* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
     require(renderer != nullptr, "no GL renderer information");
     std::printf("GL renderer: %s\n", renderer);
