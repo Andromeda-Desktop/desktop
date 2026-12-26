@@ -139,6 +139,13 @@ pub(crate) fn ended(block: &Block, l: usize) -> bool {
     if block.align == Align::Center && widest < 0.85 * (block.right - block.left) && room > wide + 0.6 * line.size {
         return true;
     }
+    // Nor does text that is set to a width leave its longest line for the end.
+    let last = block.lines.last().map_or(0.0, |l| l.x1 - l.x0);
+    // In a cell its width is known.
+    let whole = if block.cell.is_some() { widest < 0.78 * (block.right - block.left) } else { widest < 0.6 * (block.right - block.left) && last >= widest };
+    if block.align == Align::Left && !block.back && whole && block.right - line.x1 > wide + 0.6 * line.size {
+        return true;
+    }
     let room = if matches!(block.align, Align::Center | Align::Right) { room.min(widest - (line.x1 - line.x0)) } else { room };
     room > wide + 0.6 * line.size
 }

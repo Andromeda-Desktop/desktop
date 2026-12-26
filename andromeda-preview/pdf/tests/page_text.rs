@@ -310,6 +310,45 @@ fn centered_lines_grow_to_both_sides_and_end_where_they_did() {
 }
 
 #[test]
+fn the_line_under_a_part_of_a_word_goes_with_it() {
+    let mut doc = page(|cr| {
+        text(cr, (50.0, 80.0), 300.0, "Rivers run down,[10] and lakes stay where they are.", false);
+        let layout = pangocairo::functions::create_layout(cr);
+        layout.set_font_description(Some(&pango::FontDescription::from_string("Liberation Serif 11")));
+        layout.set_text("Rivers run down,[10] and lakes stay where they are.");
+        let x = |i: i32| 50.0 + f64::from(layout.index_to_pos(i).x()) / f64::from(pango::SCALE);
+        cr.rectangle(x(16), 95.0, x(20) - x(16), 0.7);
+        cr.fill().unwrap();
+    });
+    let line = |doc: &Doc| trace(doc, &doc.pages()[0]).shapes.iter().map(|s| s.area).find(|a| a[3] - a[1] < 1.0).unwrap();
+    let was = line(&doc);
+    put(&mut doc, "run", "often run").unwrap();
+    doc.commit(vec![0]);
+    let now = line(&doc);
+    let (_, layout) = first(&doc);
+    let word = layout.blocks[0].lines[0].words.iter().find(|w| w.text() == "down,[10]").unwrap();
+    assert!((now[0] - word.letters[5].x0).abs() < 0.5 && (now[2] - word.letters[8].x1).abs() < 0.5, "{was:?} {now:?}");
+    assert!(now[0] > was[0] + 10.0);
+}
+
+#[test]
+fn short_lines_end_where_a_person_ended_them() {
+    let mut doc = page(|cr| {
+        cr.set_line_width(0.5);
+        for x in [20.0, 200.0] {
+            cr.rectangle(x, 80.0, 180.0, 40.0);
+            cr.stroke().unwrap();
+            text(cr, (x + 5.0, 85.0), 170.0, "Harbor 15\nSeptember 29", false);
+        }
+    });
+    put(&mut doc, "15", "5").unwrap();
+    doc.commit(vec![0]);
+    let (_, layout) = first(&doc);
+    let lines: Vec<String> = layout.blocks.iter().flat_map(|b| &b.lines).map(|l| l.text()).collect();
+    assert_eq!(lines, ["Harbor 5", "September 29", "Harbor 15", "September 29"]);
+}
+
+#[test]
 fn a_picture_over_words_hides_them() {
     let mut doc = page(|cr| text(cr, (50.0, 80.0), 300.0, "Under it", false));
     let page = doc.pages()[0];
