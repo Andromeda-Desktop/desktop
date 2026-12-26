@@ -264,6 +264,8 @@ namespace andromeda::index {
       return;
     }
     const bool isRoot = path == root->path;
+    // Taken before the folder is read: a change while it is read gives it a newer time, and the next sweep sees that.
+    const std::int64_t mtime = mtimeOf(path);
     std::vector<DiskEntry> entries;
     const FolderRead read = readFolder(path, isRoot, root->device, entries);
     if (read == FolderRead::Missing) {
@@ -311,8 +313,6 @@ namespace andromeda::index {
       }
       m_db.removeTree(child.id);
     }
-    // The folder's own time is recorded after its rows match the disk, so sweep() sees it as settled.
-    const std::int64_t mtime = mtimeOf(path);
     m_db.update(id, mtime, 0);
     if (folder.added && mtime < recentSince()) {
       unwatch(id);
