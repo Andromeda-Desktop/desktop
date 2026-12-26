@@ -430,6 +430,7 @@ private:
   bool m_cursorBlinkVisible = true;
   bool m_caretShown = true;
   Timer m_cursorBlinkTimer;
+  std::chrono::steady_clock::time_point m_cursorBlinkSince; // the last key, click or focus gain
 
   std::function<void(const std::string&)> m_onChange;
   std::function<void(const std::string&)> m_onSubmit;
