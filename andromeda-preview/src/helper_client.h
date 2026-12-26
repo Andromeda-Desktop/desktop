@@ -98,6 +98,27 @@ namespace preview {
     inline constexpr std::uint32_t AnnotRewrite = 35;
     // a = page; payload = 2 f32 in points -> TypeReply: how words typed there are to look, from the text around it.
     inline constexpr std::uint32_t TypeAt = 36;
+    // Whole pages (andromeda-preview/helper/src/pages.rs). fd = memfd of u32 page indices: the document's pages from now
+    // on, in order; one left out is gone, one listed twice is there twice -> EditReply.
+    inline constexpr std::uint32_t PagesArrange = 37;
+    // a = quarters clockwise; fd = the pages -> EditReply.
+    inline constexpr std::uint32_t PagesTurn = 38;
+    // a = the index an empty page gets -> EditReply.
+    inline constexpr std::uint32_t PagesBlank = 39;
+    // fd = the pages PagesOut writes next -> Saved.
+    inline constexpr std::uint32_t PagesPick = 40;
+    // fd = a file open for writing: a document of the picked pages, not locked -> Saved.
+    inline constexpr std::uint32_t PagesOut = 41;
+    // a = the index its first page gets; fd = another document, not locked, or a JPEG photo; b, c > 0: the b x c pixels of
+    // a picture, RGBA with straight alpha -> EditReply, b = how many pages came.
+    inline constexpr std::uint32_t PagesIn = 42;
+    // fd = 4 f32, the part to keep as fractions of a page's sides, then the pages; a = 1: all of them again -> EditReply.
+    inline constexpr std::uint32_t PagesCrop = 43;
+    // fd = page numbers or a watermark as StampsReply has them, then the pages; a = 1: none -> EditReply.
+    inline constexpr std::uint32_t PagesNumber = 44;
+    inline constexpr std::uint32_t PagesWatermark = 45;
+    // -> StampsReply: the page numbers and the watermark the document has.
+    inline constexpr std::uint32_t Stamps = 46;
     inline constexpr std::uint32_t InfoReply = 0x81;
     inline constexpr std::uint32_t Page = 0x82;
     inline constexpr std::uint32_t TextReply = 0x83;
@@ -109,7 +130,9 @@ namespace preview {
     inline constexpr std::uint32_t FindReply = 0x86;
     // a = text bytes, b = rects; data (a or b > 0) = b rects of 4 f32, then the text.
     inline constexpr std::uint32_t SelectReply = 0x87;
-    // a = pages changed, b = the mark or field, c = changes the document holds; data (a > 0) = the page indices.
+    // a = pages changed, b = the mark or field, c = changes the document holds, d = the page count when pages came, went,
+    // moved or have another size, else 0; data (a or d > 0) = the indices of the changed ones, then for each page where it
+    // was, UINT32_MAX for a new one. One with another size is among the changed.
     inline constexpr std::uint32_t EditReply = 0x88;
     inline constexpr std::uint32_t Saved = 0x89;
     // a = sample rate, b = channels.
@@ -133,6 +156,10 @@ namespace preview {
     inline constexpr std::uint32_t FieldsReply = 0x93;
     // data = what annot::readLook in apps/viewer/src/annotations.h reads.
     inline constexpr std::uint32_t TypeReply = 0x96;
+    // a = bytes of the page numbers, b = of the watermark, 0 for none; data (any > 0) = both. Numbers: u32 place (0..2 at
+    // the top, 3..5 at the bottom), f32 letter size, i32 first number, u32 the digit zero, u32 bytes of the pattern, the
+    // pattern ("{n} / {all}"). Watermark: u32 0xRRGGBB, f32 strength, u32 1 for slanted, u32 bytes of the words, the words.
+    inline constexpr std::uint32_t StampsReply = 0x97;
     // a, b = the document's bytes, low half first; c = pages, d = 1 with a picture that can get smaller, e = kHidden*;
     // data (e & kHiddenAuthor) = who made it.
     inline constexpr std::uint32_t CopyInfo = 0x94;

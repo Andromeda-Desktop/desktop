@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Owns org.freedesktop.portal.Desktop on the bus in DBUS_SESSION_BUS_ADDRESS with only the FileChooser's SaveFile. Picks
-argv[1]/<the name it was offered>, and prints "SaveFile <name>"."""
+"""Owns org.freedesktop.portal.Desktop on the bus in DBUS_SESSION_BUS_ADDRESS with only the FileChooser. SaveFile picks
+argv[1]/<the name it was offered> and prints "SaveFile <name>"; OpenFile picks the files argv[2:]."""
 import sys
 
 import dbus
@@ -14,10 +14,17 @@ class Chooser(dbus.service.Object):
     def SaveFile(self, parent, title, options, sender=None):
         name = str(options["current_name"])
         print("SaveFile", name, flush=True)
+        return self.pick([f"{sys.argv[1]}/{name}"], options, sender)
+
+    @dbus.service.method("org.freedesktop.portal.FileChooser", in_signature="ssa{sv}", out_signature="o", sender_keyword="sender")
+    def OpenFile(self, parent, title, options, sender=None):
+        return self.pick(sys.argv[2:], options, sender)
+
+    def pick(self, files, options, sender):
         path = f"/org/freedesktop/portal/desktop/request/{sender[1:].replace('.', '_')}/{options['handle_token']}"
-        uri = GLib.filename_to_uri(f"{sys.argv[1]}/{name}", None)
+        uris = dbus.Array([GLib.filename_to_uri(file, None) for file in files], signature="s")
         request = Request(self.connection, path)
-        GLib.timeout_add(50, lambda: request.Response(0, dbus.Dictionary({"uris": dbus.Array([uri], signature="s")}, signature="sv")))
+        GLib.timeout_add(50, lambda: request.Response(0, dbus.Dictionary({"uris": uris}, signature="sv")))
         return path
 
 

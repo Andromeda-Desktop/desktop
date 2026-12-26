@@ -46,12 +46,18 @@ namespace viewer {
       }
       m_depth = depth;
       std::vector<std::size_t> pages;
+      std::vector<std::uint32_t> was;
       if (reply.data != nullptr) {
         const auto bytes = reply.data->bytes();
+        if (reply.msg.d > 0 && bytes.size() / 4 >= static_cast<std::size_t>(reply.msg.a) + reply.msg.d) {
+          was.resize(reply.msg.d);
+          std::memcpy(was.data(), bytes.data() + static_cast<std::size_t>(reply.msg.a) * 4, was.size() * 4);
+        }
+        const std::size_t all = was.empty() ? m_pages.size() : was.size();
         for (std::size_t i = 0; i < std::min<std::size_t>(reply.msg.a, bytes.size() / 4); ++i) {
           std::uint32_t page = 0;
           std::memcpy(&page, bytes.data() + i * 4, 4);
-          if (page < m_pages.size()) {
+          if (page < all) {
             pages.push_back(page);
           }
         }
@@ -66,8 +72,15 @@ namespace viewer {
       if (done) {
         done(reply.msg.b); // before the pages are asked for: what it keeps drawn goes with their next picture
       }
-      for (const std::size_t page : pages) {
-        rerenderPage(page);
+      if (!was.empty()) {
+        pagesMoved(was, pages);
+      } else {
+        for (const std::size_t page : pages) {
+          rerenderPage(page);
+        }
+        if (arranging()) {
+          m_pagesView->moved({}, pages, {});
+        }
       }
       if (history && !pages.empty() && m_scroll != nullptr) {
         // Undo shows what it changed.
@@ -90,6 +103,10 @@ namespace viewer {
       std::vector<std::uint8_t> box(sizeof(RectF));
       std::memcpy(box.data(), &*change.box, sizeof(RectF));
       m_helper->request(change.msg, box, std::move(answered));
+      return;
+    }
+    if (change.fd) {
+      m_helper->request(change.msg, change.fd->get(), std::move(answered));
       return;
     }
     if (change.body.empty()) {

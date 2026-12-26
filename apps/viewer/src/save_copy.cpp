@@ -6,6 +6,7 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
+#include "new_file.h"
 #include "picture_node.h"
 #include "protocols/async_file_writer.h"
 #include "share/link_share.h"
@@ -83,25 +84,6 @@ namespace viewer {
 
     std::uint64_t sizeOf(const preview::HelperMsg& msg) { return msg.a | static_cast<std::uint64_t>(msg.b) << 32; }
 
-    // Opens the folder of a file with the file picked out.
-    void showInFiles(const std::filesystem::path& path) {
-      andromeda::runFileOpAsync([path] {
-        GDBusConnection* bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
-        if (bus != nullptr) {
-          const std::string file = uri::fileUri(path.string());
-          const char* uris[] = {file.c_str(), nullptr};
-          GVariant* reply = g_dbus_connection_call_sync(bus, "org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
-                                                        "org.freedesktop.FileManager1", "ShowItems", g_variant_new("(^ass)", uris, ""),
-                                                        nullptr, G_DBUS_CALL_FLAGS_NONE, 10000, nullptr, nullptr);
-          if (reply != nullptr) {
-            g_variant_unref(reply);
-          }
-        }
-        g_clear_object(&bus);
-        return true;
-      });
-    }
-
     // Clear over the tile's own fill; what is picked shows in the ring round it.
     Button::ButtonPalette tilePalette() {
       const ColorSpec clear = clearColorSpec();
@@ -110,16 +92,6 @@ namespace viewer {
       p.hover.bg = colorSpecFromRole(ColorRole::Fill1);
       p.pressed.bg = colorSpecFromRole(ColorRole::Fill2);
       return p;
-    }
-
-    // A name nothing has yet: "Trail guide", "Trail guide 2".
-    std::filesystem::path freeName(const std::filesystem::path& wanted) {
-      std::error_code ec;
-      std::filesystem::path path = wanted;
-      for (int i = 2; std::filesystem::exists(path, ec); ++i) {
-        path = wanted.parent_path() / std::format("{} {}{}", wanted.stem().string(), i, wanted.extension().string());
-      }
-      return path;
     }
   } // namespace
 
@@ -247,7 +219,7 @@ namespace viewer {
   }
 
   void SaveCopy::requestCrop(bool then) {
-    const float s = m_host.window->uiScale();
+    const float s = m_host.window->uiScale() * m_host.window->pixelScale();
     const auto w = static_cast<std::uint32_t>(std::lround((kInner - Tokens::spaceP8) / 2.0F * s));
     const auto h = static_cast<std::uint32_t>(std::lround(kCropHeight * s));
     m_helper->request({.op = preview::op::CopyCrop, .a = then ? 1U : 0U, .b = w, .c = h, .d = static_cast<std::uint32_t>(std::lround(s * 100.0F))},
@@ -541,38 +513,21 @@ namespace viewer {
     }
     m_writing = true;
     sendMake(m_lock ? m_password : std::string{}, [this, target, done = std::move(done)](std::optional<std::uint64_t> made) {
-      std::string tmp = (target.parent_path() / ("." + target.filename().string() + ".XXXXXX")).string();
-      const int fd = made ? mkostemp(tmp.data(), O_CLOEXEC) : -1;
-      if (fd < 0) {
+      const auto file = made ? NewFile::at(target) : nullptr;
+      if (!file) {
         kLog.warn("cannot write a copy: {}", made ? std::strerror(errno) : "it could not be made");
         m_writing = false;
         done(false);
         return;
       }
-      const mode_t mask = umask(0);
-      umask(mask);
-      (void)fchmod(fd, 0666 & ~mask); // mkostemp makes it for the owner alone
-      auto keep = std::make_shared<preview::SharedFd>(fd);
-      m_helper->request({.op = preview::op::CopySave}, fd, [this, keep, tmp, target, done, generation = m_generation](const preview::HelperReply& reply) {
-        const bool written = generation == m_generation && reply.msg.op == preview::op::Saved;
-        andromeda::runFileOpAsync(
-            [keep, tmp, target, written] {
-              std::error_code ec;
-              if (written && fsync(keep->get()) == 0) {
-                std::filesystem::rename(tmp, target, ec);
-                if (!ec) {
-                  return true;
-                }
-              }
-              std::filesystem::remove(tmp, ec);
-              return false;
-            },
-            [this, done, alive = std::weak_ptr<bool>(m_alive)](bool ok) {
-              if (!alive.expired()) {
-                m_writing = false;
-                done(ok);
-              }
-            });
+      m_helper->request({.op = preview::op::CopySave}, file->fd(), [this, file, done, generation = m_generation](const preview::HelperReply& reply) {
+        NewFile::finish(file, generation == m_generation && reply.msg.op == preview::op::Saved,
+                        [this, done, alive = std::weak_ptr<bool>(m_alive)](bool ok) {
+                          if (!alive.expired()) {
+                            m_writing = false;
+                            done(ok);
+                          }
+                        });
       });
     });
     forgetPassword();

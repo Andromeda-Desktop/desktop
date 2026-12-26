@@ -76,6 +76,31 @@ pub const OP_ANNOT_REWRITE: u32 = 35;
 /// a = page index; payload = 2 f32 in points: how words typed there are to look, from the text around it. Reply
 /// `OP_TYPE_REPLY`.
 pub const OP_TYPE_AT: u32 = 36;
+/// fd = sealed memfd with the document's pages from now on, u32 indices as they are now, in order: one left out is gone,
+/// one listed twice is there twice. Reply `OP_EDIT_REPLY`.
+pub const OP_PAGES_ARRANGE: u32 = 37;
+/// a = quarters clockwise (1 to 3); fd = the pages, as for the next ones: u32 indices. Reply `OP_EDIT_REPLY`.
+pub const OP_PAGES_TURN: u32 = 38;
+/// a = the index an empty page gets. Reply `OP_EDIT_REPLY`.
+pub const OP_PAGES_BLANK: u32 = 39;
+/// fd = the pages that `OP_PAGES_OUT` writes next, in that order. Reply `OP_SAVED`.
+pub const OP_PAGES_PICK: u32 = 40;
+/// fd = a file open for writing: a document of the picked pages goes there, not locked. Reply `OP_SAVED`.
+pub const OP_PAGES_OUT: u32 = 41;
+/// a = the index its first page gets; fd = another document, not locked, whose pages go in, or a JPEG photo that gets a
+/// page. b, c > 0: the fd holds the b x c pixels of a picture, RGBA with straight alpha. Reply `OP_EDIT_REPLY` with b = how
+/// many pages.
+pub const OP_PAGES_IN: u32 = 42;
+/// fd = 4 f32, the part of the page to keep as fractions of its sides, then the pages; a = 1: all of the page again.
+/// Reply `OP_EDIT_REPLY`.
+pub const OP_PAGES_CROP: u32 = 43;
+/// fd = page numbers as `OP_STAMPS_REPLY` has them, then the pages that get them, in place of any there; a = 1: none.
+/// Reply `OP_EDIT_REPLY`.
+pub const OP_PAGES_NUMBER: u32 = 44;
+/// The same for a watermark.
+pub const OP_PAGES_WATERMARK: u32 = 45;
+/// The page numbers and the watermark the document has. Reply `OP_STAMPS_REPLY`.
+pub const OP_STAMPS: u32 = 46;
 /// A helper of the kind "copy" takes these. fd = the document, not locked. Reply `OP_COPY_INFO`.
 pub const OP_COPY_OPEN: u32 = 30;
 /// Payload: u8 place on the slider (0 smaller to 100 sharper, `copy::KEEP`: pictures as they are), u8 flags
@@ -113,8 +138,9 @@ pub const OP_END: u32 = 0x85;
 pub const OP_FIND_REPLY: u32 = 0x86;
 /// a = text length in bytes, b = rect count; fd (when a or b > 0) = b rects of 4 f32 in points (origin top left), then the UTF-8 text.
 pub const OP_SELECT_REPLY: u32 = 0x87;
-/// a = how many pages changed, b = the mark or field, c = how many changes the document holds; fd (a > 0) = the page
-/// indices, u32 each.
+/// a = how many pages changed, b = the mark or field, c = how many changes the document holds, d = the page count when
+/// pages came, went, moved or have another size, else 0; fd (a or d > 0) = the indices of the changed ones, then for
+/// each page of the d where it was, `u32::MAX` for a new one. One with another size is among the changed.
 pub const OP_EDIT_REPLY: u32 = 0x88;
 pub const OP_SAVED: u32 = 0x89;
 /// a = rate, b = channels (always 48000 and 2).
@@ -152,6 +178,11 @@ pub const OP_COPY_MADE: u32 = 0x95;
 /// fd = f32 baseline of the line there (NaN: none), then a type: f32 size, u32 0xRRGGBB, u32 the file's font or 0,
 /// u32 1 for bold and 2 for italic, u32 byte length of the family and the family.
 pub const OP_TYPE_REPLY: u32 = 0x96;
+/// a = bytes of the page numbers, b = bytes of the watermark, 0 for none; fd (when any > 0) = both. Numbers: u32 place
+/// (0 to 2 at the top, 3 to 5 at the bottom, from the left), f32 letter size, i32 first number, u32 the digit zero, u32
+/// byte length of the pattern and the pattern ("{n} / {all}"). Watermark: u32 0xRRGGBB, f32 strength, u32 1 for slanted,
+/// u32 byte length of the words and the words.
+pub const OP_STAMPS_REPLY: u32 = 0x97;
 pub const MAX_SIZES: u32 = 4096;
 /// a = ERR_*.
 pub const OP_ERROR: u32 = 0xff;

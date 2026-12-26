@@ -512,6 +512,27 @@ fn put(doc: &mut Doc, id: u32, value: &str) -> Result<BTreeSet<u32>, Refused> {
     Ok(pages)
 }
 
+/// Gives each box that has no look of its own the one its form means, before it leaves that form. True when one had none.
+pub(crate) fn dress(doc: &mut Doc) -> bool {
+    let Some(form) = form_dict(doc) else { return false };
+    let all = matches!(doc.at(&form, "NeedAppearances"), Obj::Bool(true));
+    let bare: BTreeSet<Id> = nodes(doc)
+        .iter()
+        .filter(|n| {
+            matches!(kind_of(doc, &n.dict), Some(Kind::Text | Kind::Choice | Kind::List | Kind::Check | Kind::Radio))
+                && (all || !doc.dict_at(&n.dict, "AP").has("N"))
+        })
+        .map(|n| n.field)
+        .collect();
+    let mut pages = BTreeSet::new();
+    for &field in &bare {
+        // One that cannot be drawn stays as it is.
+        let _ = redraw(doc, field, &mut pages);
+    }
+    doc.commit(Vec::new());
+    !bare.is_empty()
+}
+
 /// Takes out what would make another program show something else than the boxes do.
 fn settle_form(doc: &mut Doc, pages: &mut BTreeSet<u32>) -> Result<(), Refused> {
     let Some(form) = form_dict(doc) else { return Ok(()) };
@@ -544,7 +565,7 @@ fn settle_form(doc: &mut Doc, pages: &mut BTreeSet<u32>) -> Result<(), Refused> 
 }
 
 /// Changes the form's own dictionary, wherever it is; nothing is written when it stays the same.
-fn change_form(doc: &mut Doc, f: impl FnOnce(&mut Dict)) {
+pub(crate) fn change_form(doc: &mut Doc, f: impl FnOnce(&mut Dict)) {
     let root = doc.root_id();
     let holder = doc.root().get("AcroForm").and_then(Obj::id).unwrap_or(root);
     let mut object = doc.get(holder);

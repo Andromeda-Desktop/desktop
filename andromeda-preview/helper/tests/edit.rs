@@ -309,3 +309,101 @@ fn a_copy_locks_and_pages_leave_as_pictures() {
     assert_eq!(helper.ask(Msg::new(OP_COPY_PICTURE, 0, 600, 1, 0), target()).op, OP_SAVED);
     assert!(std::fs::read(out.path()).unwrap().starts_with(&[0xff, 0xd8]));
 }
+
+fn pages_pdf(names: &[&str]) -> tempfile::NamedTempFile {
+    let file = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
+    let surface = cairo::PdfSurface::new(300.0, 200.0, file.path()).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    cr.set_font_size(20.0);
+    for name in names {
+        cr.move_to(20.0, 50.0);
+        cr.show_text(name).unwrap();
+        cr.show_page().unwrap();
+    }
+    drop(cr);
+    surface.finish();
+    file
+}
+
+fn u32s(values: &[u32]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+/// What each page of a saved file says.
+fn said(path: &std::path::Path) -> Vec<String> {
+    let doc = poppler::Document::from_file(&glib::filename_to_uri(path, None).unwrap(), None).unwrap();
+    (0..doc.n_pages()).map(|i| doc.page(i).unwrap().text().unwrap().trim().to_owned()).collect()
+}
+
+/// The answer to an edit: the pages it changed, where each was, and how many changes the document holds.
+fn edited(reply: &(Msg, Option<OwnedFd>)) -> (Vec<u32>, Vec<u32>, u32) {
+    assert_eq!(reply.0.op, OP_EDIT_REPLY, "error code {}", reply.0.a);
+    let mut bytes = Vec::new();
+    if let Some(fd) = &reply.1 {
+        let mut file = std::fs::File::from(fd.try_clone().unwrap());
+        file.seek(SeekFrom::Start(0)).unwrap();
+        file.read_to_end(&mut bytes).unwrap();
+    }
+    let all: Vec<u32> = bytes.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
+    assert_eq!(all.len(), (reply.0.a + reply.0.d) as usize);
+    let (changed, was) = all.split_at(reply.0.a as usize);
+    (changed.to_vec(), was.to_vec(), reply.0.c)
+}
+
+#[test]
+fn pages_move_turn_and_come_from_another_file() {
+    const NEW: u32 = u32::MAX;
+    let file = pages_pdf(&["one", "two", "three"]);
+    let helper = Helper::start(file.path());
+    let list = |op: u32, a: u32, pages: &[u32]| edited(&helper.ask_data(Msg::new(op, a, 0, 0, 0), Some(body(&u32s(pages)))));
+    assert_eq!(list(proto::OP_PAGES_ARRANGE, 0, &[2, 0]), (vec![0, 1], vec![2, 0], 1));
+    assert_eq!(said(helper.save().path()), ["three", "one"]);
+    assert_eq!(edited(&helper.ask_data(Msg::new(OP_UNDO, 0, 0, 0, 0), None)), (vec![0, 1, 2], vec![1, NEW, 0], 0));
+    assert_eq!(list(proto::OP_PAGES_ARRANGE, 0, &[0, 1, 2]), (vec![], vec![], 0), "the order it has is no change");
+    assert_eq!(list(proto::OP_PAGES_TURN, 1, &[1]), (vec![1], vec![0, 1, 2], 1));
+    assert_eq!(edited(&helper.ask_data(Msg::new(proto::OP_PAGES_BLANK, 3, 0, 0, 0), None)).1, [0, 1, 2, NEW]);
+
+    // Two pages of another file go before the second page.
+    let other = pages_pdf(&["a", "b", "c"]);
+    let from = Helper::start(other.path());
+    assert_eq!(from.ask(Msg::new(proto::OP_PAGES_PICK, 0, 0, 0, 0), Some(body(&u32s(&[2, 0])))).op, OP_SAVED);
+    let part = tempfile::NamedTempFile::new().unwrap();
+    let target = std::fs::OpenOptions::new().write(true).open(part.path()).unwrap();
+    assert_eq!(from.ask(Msg::new(proto::OP_PAGES_OUT, 0, 0, 0, 0), Some(OwnedFd::from(target))).op, OP_SAVED);
+    let into = Some(OwnedFd::from(std::fs::File::open(part.path()).unwrap()));
+    let reply = helper.ask_data(Msg::new(proto::OP_PAGES_IN, 1, 0, 0, 0), into);
+    assert_eq!((reply.0.b, edited(&reply).1), (2, vec![0, NEW, NEW, 1, 2, 3]));
+    assert_eq!(said(helper.save().path()), ["one", "c", "a", "two", "three", ""]);
+
+    // A photo is a page in its own colours.
+    let red: Vec<u8> = [200, 40, 20, 255].repeat(6);
+    assert_eq!(helper.ask_data(Msg::new(proto::OP_PAGES_IN, 0, 3, 2, 0), Some(body(&red))).0.b, 1);
+    let saved = helper.save();
+    let document = poppler::Document::from_file(&format!("file://{}", saved.path().display()), None).unwrap();
+    let surface = cairo::ImageSurface::create(cairo::Format::Rgb24, 200, 200).unwrap();
+    document.page(0).unwrap().render(&cairo::Context::new(&surface).unwrap());
+    let (stride, mut surface) = (surface.stride() as usize, surface);
+    let at = 30 * stride + 30 * 4;
+    assert_eq!(surface.data().unwrap()[at..at + 3], [20, 40, 200]);
+    helper.ask_data(Msg::new(OP_UNDO, 0, 0, 0, 0), None);
+    assert_eq!(helper.ask(Msg::new(proto::OP_PAGES_ARRANGE, 0, 0, 0, 0), Some(body(&u32s(&[9])))).a, ERR_RANGE);
+}
+
+#[test]
+fn page_numbers_and_a_watermark_are_read_back() {
+    let file = pages_pdf(&["one", "two"]);
+    let helper = Helper::start(file.path());
+    let numbers = [&4_u32.to_le_bytes()[..], &10_f32.to_le_bytes(), &5_i32.to_le_bytes(), &u32s(&[u32::from('०'), 3]), b"{n}"].concat();
+    let mark = [&0xcc_0000_u32.to_le_bytes()[..], &0.25_f32.to_le_bytes(), &u32s(&[0, 5]), b"Draft"].concat();
+    let all = u32s(&[0, 1]);
+    let put = |op: u32, what: &[u8]| edited(&helper.ask_data(Msg::new(op, 0, 0, 0, 0), Some(body(&[what, &all].concat())))).2;
+    assert_eq!((put(proto::OP_PAGES_NUMBER, &numbers), put(proto::OP_PAGES_WATERMARK, &mark)), (1, 2));
+    let (reply, fd) = helper.ask_data(Msg::new(proto::OP_STAMPS, 0, 0, 0, 0), None);
+    let mut bytes = Vec::new();
+    let mut read = std::fs::File::from(fd.unwrap());
+    read.seek(SeekFrom::Start(0)).unwrap();
+    read.read_to_end(&mut bytes).unwrap();
+    assert_eq!((reply.op, reply.a as usize, bytes), (proto::OP_STAMPS_REPLY, numbers.len(), [numbers, mark].concat()));
+    let text = said(helper.save().path());
+    assert!(text[1].contains('६') && text[1].contains("Draft"), "{text:?}");
+}

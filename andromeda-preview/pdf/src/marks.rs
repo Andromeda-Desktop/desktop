@@ -137,7 +137,7 @@ fn upright(page: &Page, w: f64, h: f64, resources: Dict) -> Dict {
 /// Free on each side of typed words, in points.
 pub const PAD: f64 = 2.0;
 
-fn style_of(doc: &Doc, kind: &Type) -> Style {
+pub(crate) fn style_of(doc: &Doc, kind: &Type) -> Style {
     let rgb = unit(kind.rgb);
     let mut ink = Vec::new();
     put(&mut ink, &rgb, "rg");

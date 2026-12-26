@@ -29,18 +29,18 @@ const MAX_TEXT: usize = 1 << 16;
 const MAX_AUTHOR: usize = 256;
 const MAX_FAMILY: usize = 512;
 
-struct Reader<'a> {
-    bytes: &'a [u8],
+pub(crate) struct Reader<'a> {
+    pub(crate) bytes: &'a [u8],
 }
 
 impl Reader<'_> {
-    fn u32(&mut self) -> Result<u32, u32> {
+    pub(crate) fn u32(&mut self) -> Result<u32, u32> {
         let (head, rest) = self.bytes.split_first_chunk::<4>().ok_or(ERR_BAD_REQUEST)?;
         self.bytes = rest;
         Ok(u32::from_le_bytes(*head))
     }
 
-    fn f64(&mut self) -> Result<f64, u32> {
+    pub(crate) fn f64(&mut self) -> Result<f64, u32> {
         let v = f64::from(f32::from_bits(self.u32()?));
         if v.is_finite() { Ok(v) } else { Err(ERR_BAD_REQUEST) }
     }
@@ -51,7 +51,7 @@ impl Reader<'_> {
         Ok([x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)])
     }
 
-    fn take(&mut self, n: usize) -> Result<&[u8], u32> {
+    pub(crate) fn take(&mut self, n: usize) -> Result<&[u8], u32> {
         if n > self.bytes.len() {
             return Err(ERR_BAD_REQUEST);
         }
@@ -91,12 +91,12 @@ pub(crate) fn read_all(file: &std::fs::File, most: u64) -> Result<Vec<u8>, u32> 
     Ok(out)
 }
 
-fn read_body(fd: Option<OwnedFd>) -> Result<Vec<u8>, u32> {
+pub(crate) fn read_body(fd: Option<OwnedFd>) -> Result<Vec<u8>, u32> {
     read_all(&std::fs::File::from(fd.ok_or(ERR_BAD_REQUEST)?), MAX_BODY)
 }
 
 /// A premultiplied BGRA picture (cairo's) as the engine takes it.
-fn picture(width: u32, height: u32, pixels: &[u8]) -> Picture {
+pub(crate) fn picture(width: u32, height: u32, pixels: &[u8]) -> Picture {
     let mut out = Picture { width, height, rgb: Vec::with_capacity(pixels.len() / 4 * 3), alpha: Vec::with_capacity(pixels.len() / 4) };
     for p in pixels.as_chunks::<4>().0 {
         let a = u32::from(p[3]);
@@ -122,26 +122,27 @@ fn write_type(out: &mut Vec<u8>, kind: &Type) {
     out.extend_from_slice(family.as_bytes());
 }
 
-fn len(s: &str) -> u32 {
+pub(crate) fn len(s: &str) -> u32 {
     u32::try_from(s.len()).unwrap_or(0)
 }
 
 impl Pdf {
     /// Draws from what the engine holds now, and says what an edit did: `pages` changed, and the mark or field `id`.
-    fn edited(&mut self, pages: &[u32], id: u32) -> Result<(Msg, Option<OwnedFd>), u32> {
+    pub(crate) fn edited(&mut self, pages: &[u32], id: u32) -> Result<(Msg, Option<OwnedFd>), u32> {
         self.reload()?;
-        for page in pages {
-            self.photos.remove(page);
+        let was = self.moved()?;
+        if was.is_empty() {
+            for page in pages {
+                self.photos.remove(page);
+            }
+        } else {
+            self.photos.clear();
         }
         let depth = u32::try_from(self.engine()?.edits()).unwrap_or(u32::MAX);
-        let count = u32::try_from(pages.len()).unwrap_or(0);
-        let fd = if pages.is_empty() {
-            None
-        } else {
-            let bytes: Vec<u8> = pages.iter().flat_map(|p| p.to_le_bytes()).collect();
-            Some(sealed("preview-edit", &bytes)?)
-        };
-        Ok((Msg::new(OP_EDIT_REPLY, count, id, depth, 0), fd))
+        let (count, all) = (u32::try_from(pages.len()).unwrap_or(0), u32::try_from(was.len()).unwrap_or(0));
+        let bytes: Vec<u8> = pages.iter().chain(&was).flat_map(|p| p.to_le_bytes()).collect();
+        let fd = if bytes.is_empty() { None } else { Some(sealed("preview-edit", &bytes)?) };
+        Ok((Msg::new(OP_EDIT_REPLY, count, id, depth, all), fd))
     }
 
     /// Adds one mark to page `index`; the reply's b is its id.
@@ -373,7 +374,12 @@ impl Pdf {
     /// `ERR_RANGE` when there is none.
     pub fn step(&mut self, back: bool) -> Result<(Msg, Option<OwnedFd>), u32> {
         let doc = self.engine()?;
-        let pages = if back { doc.undo() } else { doc.redo() }.ok_or(ERR_RANGE)?;
+        let mut pages = if back { doc.undo() } else { doc.redo() }.ok_or(ERR_RANGE)?;
+        let count = u32::try_from(doc.pages().len()).unwrap_or(0);
+        if self.known.len() != count as usize {
+            // The edit named the pages of the other state: from the first of them on all may have moved.
+            pages = (pages.iter().min().copied().unwrap_or(0)..count).collect();
+        }
         self.edited(&pages, 0)
     }
 
@@ -410,11 +416,17 @@ fn refused(e: &Refused) -> u32 {
     }
 }
 
+/// Past this the engine and poppler do not fit in the sandbox's memory.
+const MOST: u64 = 640 << 20;
+
+/// All of a file that pages come from.
+pub(crate) fn read_other(fd: Option<OwnedFd>) -> Result<Vec<u8>, u32> {
+    read_all(&std::fs::File::from(fd.ok_or(ERR_BAD_REQUEST)?), MOST)
+}
+
 /// The document behind a file, for the first change to it. It must have the pages poppler sees, or a mark would land on
 /// another one.
 pub(crate) fn open_engine(file: &std::fs::File, password: &[u8], pages: i32) -> Result<Doc, u32> {
-    /// Past this the engine and poppler do not fit in the sandbox's memory.
-    const MOST: u64 = 640 << 20;
     let doc = Doc::open(read_all(file, MOST)?, password).map_err(|_| ERR_DECODE)?;
     if usize::try_from(pages).ok() == Some(doc.pages().len()) { Ok(doc) } else { Err(ERR_DECODE) }
 }

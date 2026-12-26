@@ -93,6 +93,33 @@ fn light(rgb: u32) -> f64 {
     part(16, 0.299) + part(8, 0.587) + part(0, 0.114)
 }
 
+/// What most of a page is written in.
+#[must_use]
+pub fn body(doc: &Doc, page: &Page) -> Type {
+    let all = letters(doc, page);
+    let runs = runs(&all);
+    let Some(run) = common(&runs) else { return Type::default() };
+    let used = &all.fonts[run.font];
+    Type {
+        font: if let Obj::Ref(id) = used.resource { id.0 } else { 0 },
+        family: family(&used.font),
+        bold: used.font.face.bold,
+        italic: used.font.face.italic,
+        size: run.size,
+        rgb: run.rgb,
+    }
+}
+
+fn common(runs: &[Run]) -> Option<&Run> {
+    let mut count: HashMap<(usize, i64, u32), (usize, &Run)> = HashMap::new();
+    for run in runs.iter().filter(|r| !r.hidden && r.letters > 0) {
+        #[allow(clippy::cast_possible_truncation)]
+        let held = count.entry((run.font, (run.size * 10.0).round() as i64, run.rgb)).or_insert((0, run));
+        held.0 += run.letters;
+    }
+    count.values().max_by(|a, b| a.0.cmp(&b.0).then(b.1.y.total_cmp(&a.1.y))).map(|c| c.1)
+}
+
 /// How to write at (`x`, `y`) of a page as it shows, and the baseline of the line there, when there is one.
 #[must_use]
 pub fn near(doc: &Doc, page: &Page, x: f64, y: f64) -> (Type, Option<f64>) {
@@ -100,13 +127,7 @@ pub fn near(doc: &Doc, page: &Page, x: f64, y: f64) -> (Type, Option<f64>) {
     let runs = runs(&all);
     let shown = || runs.iter().filter(|r| !r.hidden && r.letters > 0);
     // What most of the page is written in.
-    let mut count: HashMap<(usize, i64, u32), (usize, &Run)> = HashMap::new();
-    for run in shown() {
-        #[allow(clippy::cast_possible_truncation)]
-        let held = count.entry((run.font, (run.size * 10.0).round() as i64, run.rgb)).or_insert((0, run));
-        held.0 += run.letters;
-    }
-    let common = count.values().max_by(|a, b| a.0.cmp(&b.0).then(b.1.y.total_cmp(&a.1.y))).map(|c| c.1);
+    let common = common(&runs);
 
     // On the line itself: the baseline a press on the letters or the rule under them means.
     let on_line = runs

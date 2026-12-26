@@ -2,6 +2,7 @@
 
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
+#include "render/core/texture_manager.h"
 #include "ui/builders.h"
 #include "ui/controls/image.h"
 

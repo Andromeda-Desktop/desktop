@@ -253,6 +253,10 @@ fn save_jpeg(p: &Pixels, quality: u8) -> Option<Vec<u8>> {
     Some(out)
 }
 
+pub(crate) fn many_colors_in(width: usize, height: usize, rgb: &[u8]) -> bool {
+    width * height > 0 && many_colors(&Pixels { width, height, channels: 3, data: rgb.to_vec() })
+}
+
 /// A photo has a new colour nearly everywhere one looks.
 fn many_colors(p: &Pixels) -> bool {
     let count = p.width * p.height;
@@ -328,7 +332,7 @@ pub fn details(doc: &Doc) -> Details {
 }
 
 /// A JPEG without what cameras and programs wrote into it, and whether that said anything: `None` when nothing was there.
-fn plain_jpeg(data: &[u8]) -> Option<(Vec<u8>, bool)> {
+pub(crate) fn plain_jpeg(data: &[u8]) -> Option<(Vec<u8>, bool)> {
     if !data.starts_with(&[0xff, 0xd8]) {
         return None;
     }

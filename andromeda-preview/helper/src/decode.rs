@@ -165,6 +165,10 @@ pub struct Pdf {
     file: File,
     password: Vec<u8>,
     engine: Option<andromeda_pdf::Doc>,
+    /// The pages the window knows: what they are and how they show.
+    pub(crate) known: Vec<andromeda_pdf::doc::Page>,
+    /// For `OP_PAGES_OUT`.
+    pub(crate) picked: Vec<usize>,
     paper: Paper,
     /// The photos of the pages drawn on another paper than white, by page.
     pub(crate) photos: HashMap<u32, Vec<[f64; 4]>>,
@@ -333,7 +337,9 @@ impl Pdf {
     /// The engine, opened on first use.
     pub(crate) fn engine(&mut self) -> Result<&mut andromeda_pdf::Doc, u32> {
         if self.engine.is_none() {
-            self.engine = Some(crate::edit::open_engine(&self.file, &self.password, self.doc.n_pages())?);
+            let engine = crate::edit::open_engine(&self.file, &self.password, self.doc.n_pages())?;
+            self.known = engine.pages().to_vec();
+            self.engine = Some(engine);
         }
         self.engine.as_mut().ok_or(ERR_DECODE)
     }
@@ -565,7 +571,7 @@ impl Pdf {
             };
             (code, safe)
         })?;
-        Ok(Self { doc, file: kept, password: bytes.to_vec(), engine: None, paper: Paper::White, photos: HashMap::new(), letters: RefCell::default(), old: RefCell::default() })
+        Ok(Self { doc, file: kept, password: bytes.to_vec(), engine: None, known: Vec::new(), picked: Vec::new(), paper: Paper::White, photos: HashMap::new(), letters: RefCell::default(), old: RefCell::default() })
     }
 
     #[must_use]

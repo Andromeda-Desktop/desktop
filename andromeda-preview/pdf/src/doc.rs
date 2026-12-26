@@ -31,6 +31,8 @@ struct Revision {
     objects: BTreeMap<u32, (u16, Option<Obj>)>,
     pages: Vec<u32>,
     next_id: u32,
+    /// It took something out that must not be left in a saved file, signed or not.
+    whole: bool,
 }
 
 /// A page as the reader sees it: its object, its box in the page's own space and its quarter turns clockwise.
@@ -322,6 +324,15 @@ impl Doc {
         out
     }
 
+    /// A page by its object alone, one the tree does not have yet included.
+    pub(crate) fn page_of(&self, id: Id) -> Option<Page> {
+        let mut out = Vec::new();
+        let page = Obj::Dict(crate::pages::on_its_own(self, id));
+        let above = ["MediaBox", "CropBox", "Rotate"].map(|k| page.dict().map(|d| self.at(d, k)).filter(|v| !v.is_null()));
+        self.walk_pages(id, above, &mut HashSet::new(), &mut out, 0);
+        out.pop()
+    }
+
     fn walk_pages(&self, id: Id, mut above: [Option<Obj>; 3], seen: &mut HashSet<Id>, out: &mut Vec<Page>, depth: usize) {
         if depth > 64 || out.len() >= MAX_PAGES || !seen.insert(id) {
             return;
@@ -435,6 +446,20 @@ impl Doc {
         self.now.next_id = next_id;
         *self.pages.borrow_mut() = None;
         true
+    }
+
+    /// `commit`, of an edit that took something out for good: a save after it writes the file anew, even one that was signed.
+    pub fn commit_whole(&mut self, pages: Vec<u32>) -> bool {
+        self.now.whole = true;
+        let done = self.commit(pages);
+        self.now.whole = false;
+        done
+    }
+
+    /// The pages that show the last edit.
+    #[must_use]
+    pub fn touched(&self) -> Vec<u32> {
+        self.done.last().map(|r| r.pages.clone()).unwrap_or_default()
     }
 
     /// Drops the edit under way.
@@ -590,10 +615,18 @@ impl Doc {
     /// What libqpdf says.
     pub fn save(&self, how: &Write<'_>) -> Result<Vec<u8>, Error> {
         let now = self.current();
-        if self.signed() && how.protect == Protect::Keep {
+        if self.signed() && how.protect == Protect::Keep && !self.done.iter().any(|r| r.whole) {
             return Ok(now.as_ref().to_vec());
         }
-        Qpdf::open(now, b"")?.write(how, self.locked.as_ref())
+        self.save_whole(how)
+    }
+
+    /// The document written anew, whatever signatures that ends.
+    ///
+    /// # Errors
+    /// What libqpdf says.
+    pub fn save_whole(&self, how: &Write<'_>) -> Result<Vec<u8>, Error> {
+        Qpdf::open(self.current(), b"")?.write(how, self.locked.as_ref())
     }
 }
 

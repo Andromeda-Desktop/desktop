@@ -101,6 +101,8 @@ namespace viewer {
     add("tool.read", i18n::tr("viewer.words.read"), "Tools", XKB_KEY_1, KeyMod::Alt, &ViewerWindow::read);
     add("tool.mark", i18n::tr("viewer.words.mark"), "Tools", XKB_KEY_2, KeyMod::Alt, &ViewerWindow::mark);
     add("tool.sign", i18n::tr("viewer.words.sign"), "Tools", XKB_KEY_3, KeyMod::Alt, &ViewerWindow::sign);
+    add("tool.pages", i18n::tr("viewer.words.pages"), "Tools", XKB_KEY_4, KeyMod::Alt, &ViewerWindow::arrange);
+    add("pages.add", i18n::tr("viewer.commands.add-pages"), "Tools", 0, 0, &ViewerWindow::addPages);
     add("form.clear", i18n::tr("viewer.commands.clear-form"), "Tools", 0, 0, &ViewerWindow::clearForm);
     if (desk::PrintDialog::supported()) {
       m_printDialog = std::make_unique<desk::PrintDialog>(bus());
@@ -239,6 +241,7 @@ namespace viewer {
     m_windows.at(&window)->openDropped = [this, target = &window](const auto& paths) {
       return openPaths(target, paths, {});
     };
+    m_windows.at(&window)->chooser = [this] { return chooser(); };
     return window;
   }
 

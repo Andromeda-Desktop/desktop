@@ -344,6 +344,10 @@ namespace viewer {
     m_fieldFocus = 0;
     m_signatures.reset();
     m_saveCopy.reset();
+    m_pagesView.reset();
+    if (m_tool == Tool::Arrange) {
+      m_tool = Tool::Select;
+    }
     m_drawing = false;
     m_path = path;
     for (Page& page : m_pages) {
@@ -1107,11 +1111,13 @@ namespace viewer {
   }
 
   std::size_t ViewerWindow::currentPage() const {
-    return m_scroll != nullptr ? m_model.pageAt(m_scroll->scrollOffset() + 1.0F) : 0;
+    return arranging()          ? m_pagesView->current()
+        : m_scroll != nullptr ? m_model.pageAt(m_scroll->scrollOffset() + 1.0F)
+                              : 0;
   }
 
   std::size_t ViewerWindow::targetPage() const {
-    return m_scroll != nullptr ? m_model.pageAt(m_scroll->scrollTarget() + 1.0F) : 0;
+    return m_scroll != nullptr ? m_model.pageAt(m_scroll->scrollTarget() + 1.0F) : currentPage();
   }
 
   void ViewerWindow::onScroll() {
@@ -1505,11 +1511,14 @@ namespace viewer {
     takeJob();
     preview::HelperMsg msg{.op = preview::op::RenderTile, .a = renderPage(job.page), .b = job.width,
                            .c = job.x, .d = job.y, .e = job.w << 16U | job.h};
-    m_helper->request(msg, [this, job, turn = m_model.turns().of(job.page), generation = m_generation](const preview::HelperReply& reply) {
+    m_helper->request(msg, [this, job, turn = m_model.turns().of(job.page), shape = m_shape, generation = m_generation](const preview::HelperReply& reply) {
       if (generation != m_generation) {
         return;
       }
       endJob();
+      if (shape != m_shape) {
+        return;
+      }
       const auto it = m_tiles.find(job.key);
       const auto& m = reply.msg;
       const bool valid = m.op == preview::op::Page && reply.data != nullptr && m.b == job.w && m.c == job.h
@@ -1747,7 +1756,7 @@ namespace viewer {
     const std::uint64_t seq = ++m_renderOrdinal;
     m_helper->request(
         {.op = preview::op::Render, .a = renderPage(page), .b = width, .c = kMaxPageHeight},
-        [this, &cache, page, width, seq, turn = m_model.turns().of(page), generation = m_generation](const preview::HelperReply& reply) {
+        [this, &cache, page, width, seq, turn = m_model.turns().of(page), shape = m_shape, generation = m_generation](const preview::HelperReply& reply) {
           if (generation != m_generation) {
             return;
           }
@@ -1759,7 +1768,7 @@ namespace viewer {
             }
           });
           // A newer request for this page (a zoom, an edit, a turn) replaces this reply.
-          if (page >= cache.size() || cache[page].requestedWidth != width || m_model.turns().of(page) != turn) {
+          if (shape != m_shape || page >= cache.size() || cache[page].requestedWidth != width || m_model.turns().of(page) != turn) {
             return;
           }
           const auto& m = reply.msg;
@@ -1791,6 +1800,9 @@ namespace viewer {
 
   void ViewerWindow::search(const std::string& query) {
     const bool wasOpen = !m_searchText.empty();
+    if (arranging() && !query.empty()) {
+      setWord(Word::Read); // where the results show
+    }
     m_searchText = capQuery(query);
     // The old query's rows go in place; the list refills as the scan runs.
     for (const ResultRow& r : m_resultRows) {
@@ -2113,6 +2125,10 @@ namespace viewer {
   }
 
   void ViewerWindow::selectAll() {
+    if (arranging()) {
+      m_pagesView->chooseAll();
+      return;
+    }
     if (m_mode != Mode::Image && (m_mode != Mode::Pdf || m_model.pageCount() == 0)) {
       return;
     }
@@ -2238,6 +2254,10 @@ namespace viewer {
   }
 
   void ViewerWindow::zoomIn() {
+    if (arranging()) {
+      m_pagesView->resize(1);
+      return;
+    }
     if (m_mode == Mode::Image) {
       if (m_photoCanvas != nullptr) {
         m_photoCanvas->zoomBy(1.25F);
@@ -2248,6 +2268,10 @@ namespace viewer {
   }
 
   void ViewerWindow::zoomOut() {
+    if (arranging()) {
+      m_pagesView->resize(-1);
+      return;
+    }
     if (m_mode == Mode::Image) {
       if (m_photoCanvas != nullptr) {
         m_photoCanvas->zoomBy(0.8F);
@@ -2478,6 +2502,9 @@ namespace viewer {
       return false;
     }
     const bool shift = (event.modifiers & KeyMod::Shift) != 0;
+    if (arranging() && m_pagesView->onKey(event)) {
+      return true;
+    }
     if (fieldKey(event)) {
       return true;
     }
@@ -2553,6 +2580,9 @@ namespace viewer {
       m_typing->other = nullptr;
       m_typing->focus = true;
     }
+    if (m_pagesView) {
+      m_pagesView->forget();
+    }
     m_ghost.reset();
     m_root = nullptr;
     m_bars = nullptr;
@@ -2603,6 +2633,9 @@ namespace viewer {
     m_sidebarColumn = nullptr;
     m_viewSwitch = nullptr;
     m_listNode = nullptr;
+    if (m_pagesView) {
+      m_pagesView->forgetSidebar();
+    }
     forgetLists();
   }
 
@@ -2651,7 +2684,7 @@ namespace viewer {
       root->addChild(buildPhoto(renderer));
       break;
     case Mode::Pdf:
-      root->addChild(buildPages(renderer));
+      root->addChild(arranging() ? m_pagesView->build(width, height, barSpace()) : buildPages(renderer));
       break;
     }
     m_onScreen = true;
@@ -3309,6 +3342,9 @@ namespace viewer {
     if (m_mode != Mode::Pdf) {
       return nullptr;
     }
+    if (arranging()) {
+      return m_pagesView->buildSidebar(width);
+    }
     auto column = ui::column({.out = &m_sidebarColumn, .align = FlexAlign::Stretch,
                               .gap = Tokens::spaceP8 * m_window.uiScale(), .flexGrow = 1.0F});
     m_sidebarWidth = width;
@@ -3645,8 +3681,15 @@ namespace viewer {
 
   void ViewerWindow::setTool(Tool tool) {
     const Word before = wordOf(m_tool);
+    const std::size_t shown = currentPage();
     m_tool = tool;
     const Word word = wordOf(tool);
+    if (word == Word::Pages && before != word) {
+      if (!m_pagesView) {
+        enterPages();
+      }
+      m_pagesView->start(m_model.pageCount(), shown);
+    }
     if (word == Word::Mark) {
       m_markTool = tool;
     } else if (word == Word::Sign) {
@@ -3671,6 +3714,12 @@ namespace viewer {
       m_stamp.reset();
       fillMarks(page);
     }
+    if (word != before && (word == Word::Pages || before == Word::Pages)) {
+      if (before == Word::Pages) {
+        m_restorePage = shown;
+      }
+      rebuild(kPages | kSidebar);
+    }
     refreshBars();
     if (tool == Tool::Sign) {
       // The bar that the popover stands on is built first.
@@ -3685,7 +3734,7 @@ namespace viewer {
 
   void ViewerWindow::setWord(Word word) {
     if (m_mode == Mode::Pdf && word != wordOf(m_tool)) {
-      setTool(word == Word::Read ? Tool::Select : word == Word::Mark ? m_markTool : m_signTool);
+      setTool(word == Word::Read ? Tool::Select : word == Word::Mark ? m_markTool : word == Word::Sign ? m_signTool : Tool::Arrange);
     }
   }
 
@@ -3701,6 +3750,8 @@ namespace viewer {
       return;
     }
     switch (m_tool) {
+    case Tool::Arrange:
+      break; // the pages do not show
     case Tool::Select:
     case Tool::Highlight:
       if (pressed) {

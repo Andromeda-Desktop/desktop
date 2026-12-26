@@ -11,6 +11,7 @@
 #include "helper_client.h"
 #include "image_loader.h"
 #include "page_text.h"
+#include "pages_view.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/texture_handle.h"
 #include "render/scene/input_area.h"
@@ -60,9 +61,9 @@ namespace viewer {
   class ViewerWindow {
   public:
     // What a press on a page does.
-    enum class Tool : std::uint8_t { Select, Highlight, Note, Draw, Type, Tick, Sign };
+    enum class Tool : std::uint8_t { Select, Highlight, Note, Draw, Type, Tick, Sign, Arrange };
     // The words in the caption: each brings its own tools to the bar at the bottom.
-    enum class Word : std::uint8_t { Read, Mark, Sign };
+    enum class Word : std::uint8_t { Read, Mark, Sign, Pages };
 
     // Helper jobs in flight across every document of one window; `released` runs when one ends.
     struct RenderBudget {
@@ -107,8 +108,9 @@ namespace viewer {
     void toggleSpreads() { setSpreads(!m_model.spreads()); }
     // Turns a page, or all of them, by quarters clockwise to read them; kept for the document, not in the file.
     void turnPage(std::size_t page, int quarters);
-    void turnPageLeft() { turnPage(currentPage(), -1); }
-    void turnPageRight() { turnPage(currentPage(), 1); }
+    // Among the pages: the chosen ones, in the file.
+    void turnPageLeft();
+    void turnPageRight();
     void turnAll(int quarters);
     void turnAllLeft() { turnAll(-1); }
     void turnAllRight() { turnAll(1); }
@@ -119,13 +121,15 @@ namespace viewer {
     void print(desk::PrintDialog& dialog);
     void setTool(Tool tool);
     [[nodiscard]] static constexpr Word wordOf(Tool tool) {
-      return tool == Tool::Select ? Word::Read : tool <= Tool::Draw ? Word::Mark : Word::Sign;
+      return tool == Tool::Select ? Word::Read : tool <= Tool::Draw ? Word::Mark : tool <= Tool::Sign ? Word::Sign : Word::Pages;
     }
     // Takes up the tool that was last in hand under this word.
     void setWord(Word word);
     void read() { setWord(Word::Read); }
     void mark() { setWord(Word::Mark); }
     void sign() { setWord(Word::Sign); }
+    void arrange() { setWord(Word::Pages); }
+    void addPages(); // from other files, which the system's dialog asks for
     void clearForm();
     // Save a copy (smaller, locked, without its details, as pictures) and where to send it, under the share button.
     void showSaveCopy(desk::FileChooser* chooser, LinkShare* link);
@@ -160,9 +164,26 @@ namespace viewer {
     enum Part : std::uint8_t { kPages = 1, kCaption = 2, kSidebar = 4, kAllParts = 7 };
     // Builds these parts again in place, after the event that asked; unset: the whole window rebuilds.
     void setRebuild(std::function<void(unsigned parts)> rebuild) { m_rebuild = std::move(rebuild); }
-    // The window's short message, with an optional button.
+    // The window's short message, with an optional button; an empty one takes it away.
     using Toast = std::function<void(std::string text, std::string actionLabel, std::function<void()> action)>;
     void setToast(Toast toast) { m_toast = std::move(toast); }
+    // The other PDFs that are open, and the system's file dialog; for pages that come in or go out.
+    void setPagesFrom(std::function<std::vector<OpenPdf>()> others, std::function<desk::FileChooser*()> chooser) {
+      m_otherPdfs = std::move(others);
+      m_chooser = std::move(chooser);
+    }
+    // This document for another one that takes pages of it.
+    [[nodiscard]] OpenPdf asOpenPdf();
+    // Files dragged over the pages while they are arranged, or dropped there; false: not there.
+    bool aimFiles(float sceneX, float sceneY) { return arranging() && m_pagesView->aimFiles(sceneX, sceneY); }
+    bool dropFiles(const std::vector<std::filesystem::path>& paths, float sceneX, float sceneY) {
+      return arranging() && m_pagesView->dropFiles(paths, sceneX, sceneY);
+    }
+    void endAim() {
+      if (m_pagesView) {
+        m_pagesView->endAim();
+      }
+    }
     // px at the lower edge that the floating bars take.
     [[nodiscard]] float barSpace() const;
     // The caption shows a find button while the sidebar is hidden.
@@ -370,10 +391,22 @@ namespace viewer {
       preview::HelperMsg msg;
       std::vector<std::uint8_t> body;      // goes along in a memfd when it holds something
       std::optional<RectF> box = std::nullopt; // AnnotPlace: as the file has it
+      std::shared_ptr<preview::SharedFd> fd = nullptr; // in place of a body: another document
     };
     // `done` gets the id of the mark or field, `refused` the helper's error.
     void change(const Change& change, std::function<void(std::uint32_t id)> done = {},
                 std::function<void(std::uint32_t error)> refused = {});
+    // The Pages view (viewer_window_pages.cpp).
+    [[nodiscard]] bool arranging() const { return m_mode == Mode::Pdf && m_tool == Tool::Arrange && m_pagesView; }
+    void enterPages();
+    // Pages came, went or moved: page i is the one that was at was[i], UINT32_MAX for a new one. `changed` look different.
+    void pagesMoved(const std::vector<std::uint32_t>& was, const std::vector<std::size_t>& changed);
+    void applyMoved(const std::vector<std::uint32_t>& was, const std::vector<std::size_t>& changed, const std::vector<PageSize>& sizes);
+    [[nodiscard]] PageSize fileSize(std::size_t page) const; // before the turn it is read with
+    std::unique_ptr<PagesView> m_pagesView;
+    std::function<std::vector<OpenPdf>()> m_otherPdfs;
+    std::function<desk::FileChooser*()> m_chooser;
+    std::uint64_t m_shape = 0; // goes up when pages move: renders asked for before are of other pages
     void addMark(std::size_t page, std::uint32_t kind, std::uint32_t rgb, std::vector<std::uint8_t> body,
                  std::function<void(std::uint32_t id)> done = {});
     void removeMark(std::uint32_t id);
@@ -813,7 +846,7 @@ namespace viewer {
   };
 
   // The words in the caption that work today, in ViewerWindow::Word's order.
-  inline constexpr std::array kWords{ViewerWindow::Word::Read, ViewerWindow::Word::Mark, ViewerWindow::Word::Sign};
+  inline constexpr std::array kWords{ViewerWindow::Word::Read, ViewerWindow::Word::Mark, ViewerWindow::Word::Sign, ViewerWindow::Word::Pages};
   [[nodiscard]] std::string wordName(ViewerWindow::Word word);
 
   // The colour of a page, and of what is written on it.

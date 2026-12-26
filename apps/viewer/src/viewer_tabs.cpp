@@ -156,10 +156,19 @@ namespace viewer {
     dnd->setAcceptedTypes({uri::kUriListMime});
     dnd->setTarget(surface, {
         .enter = [](const std::vector<std::string>&) { return true; },
-        .motion = [](float, float) -> std::uint32_t { return DragAndDrop::Copy; },
-        .leave = [] {},
+        .motion = [this](float x, float y) -> std::uint32_t {
+          if (ViewerWindow* tab = active()) {
+            (void)tab->aimFiles(x, y);
+          }
+          return DragAndDrop::Copy;
+        },
+        .leave = [this] {
+          if (ViewerWindow* tab = active()) {
+            tab->endAim();
+          }
+        },
         .drop =
-            [this](float, float, std::uint32_t, const std::string& mime, std::string data, DropTarget::Done done) {
+            [this](float x, float y, std::uint32_t, const std::string& mime, std::string data, DropTarget::Done done) {
               if (mime != uri::kUriListMime) return done(false);
               std::istringstream lines(data);
               std::vector<std::filesystem::path> paths;
@@ -175,9 +184,23 @@ namespace viewer {
                 }
               }
               if (paths.empty() || !openDropped) return done(false);
+              if (ViewerWindow* tab = active(); tab != nullptr && tab->dropFiles(paths, x, y)) {
+                if (done.take()) done(true);
+                return;
+              }
               if (done.take()) done(openDropped(paths));
             },
     });
+  }
+
+  std::vector<OpenPdf> ViewerTabs::pdfsBeside(std::uint64_t id) const {
+    std::vector<OpenPdf> out;
+    for (const std::uint64_t other : m_set.tabs()) {
+      if (other != id && m_docs.at(other)->isPdf()) {
+        out.push_back(m_docs.at(other)->asOpenPdf());
+      }
+    }
+    return out;
   }
 
   std::optional<std::uint64_t> ViewerTabs::reuse(const std::filesystem::path& path, FileId file,
@@ -204,6 +227,7 @@ namespace viewer {
     tab->setToast([this](std::string text, std::string actionLabel, std::function<void()> action) {
       showToast(std::move(text), std::move(actionLabel), std::move(action));
     });
+    tab->setPagesFrom([this, id] { return pdfsBeside(id); }, chooser);
     tab->open(path, file, group);
     if (ViewerWindow* old = active() != nullptr ? active() : m_blank.get()) {
       old->detach();
@@ -671,6 +695,10 @@ namespace viewer {
   }
 
   void ViewerTabs::showToast(std::string text, std::string actionLabel, std::function<void()> action) {
+    if (text.empty()) { // what it offered is out of date
+      m_toast.hide();
+      return;
+    }
     m_toast.setBottom(active() != nullptr ? active()->barSpace() : 0.0F);
     m_toast.show(std::move(text), std::move(actionLabel), std::move(action));
     m_toastTimer.start(kToastTime, [this] { m_toast.hide(); });

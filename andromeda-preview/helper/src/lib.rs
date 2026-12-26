@@ -8,6 +8,7 @@ mod edit;
 pub mod font;
 pub mod media;
 mod old;
+mod pages;
 pub mod paper;
 pub mod proto;
 pub mod select;
@@ -137,6 +138,16 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
             (Source::Pdf(pdf), proto::OP_FIELD_SET) => pdf.fill(req.b, req_fd),
             (Source::Pdf(pdf), proto::OP_FORM_CLEAR) => pdf.clear_form(),
             (Source::Pdf(pdf), proto::OP_UNDO | proto::OP_REDO) => pdf.step(req.op == proto::OP_UNDO),
+            (Source::Pdf(pdf), proto::OP_PAGES_ARRANGE) => pdf.arrange_pages(req_fd),
+            (Source::Pdf(pdf), proto::OP_PAGES_TURN) => pdf.turn_pages(req.a, req_fd),
+            (Source::Pdf(pdf), proto::OP_PAGES_BLANK) => pdf.blank_page(req.a),
+            (Source::Pdf(pdf), proto::OP_PAGES_PICK) => pdf.pick_pages(req_fd).map(|m| (m, None)),
+            (Source::Pdf(pdf), proto::OP_PAGES_OUT) => pdf.pages_out(req_fd).map(|m| (m, None)),
+            (Source::Pdf(pdf), proto::OP_PAGES_IN) => pdf.pages_in(req.a, req.b, req.c, req_fd),
+            (Source::Pdf(pdf), proto::OP_PAGES_CROP) => pdf.crop_pages(req.a == 1, req_fd),
+            (Source::Pdf(pdf), proto::OP_PAGES_NUMBER) => pdf.number_pages(req.a == 1, req_fd),
+            (Source::Pdf(pdf), proto::OP_PAGES_WATERMARK) => pdf.watermark_pages(req.a == 1, req_fd),
+            (Source::Pdf(pdf), proto::OP_STAMPS) => pdf.stamps(),
             (Source::Font(font), OP_RENDER) => font.specimen(req.b, req.c, req.d, req.e).map(|(m, fd)| (m, Some(fd))),
             (Source::Pdf(pdf), proto::OP_SAVE) => pdf.save(req.a == 1, req_fd).map(|m| (m, None)),
             _ => Err(ERR_BAD_REQUEST),

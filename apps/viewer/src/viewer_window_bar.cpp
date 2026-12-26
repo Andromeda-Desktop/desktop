@@ -75,6 +75,7 @@ namespace viewer {
     case ViewerWindow::Word::Read: return i18n::tr("viewer.words.read");
     case ViewerWindow::Word::Mark: return i18n::tr("viewer.words.mark");
     case ViewerWindow::Word::Sign: return i18n::tr("viewer.words.sign");
+    case ViewerWindow::Word::Pages: return i18n::tr("viewer.words.pages");
     }
     return {};
   }
@@ -170,6 +171,17 @@ namespace viewer {
                               .enabled = m_depth > 0, .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.commands.undo"),
                               .radius = Tokens::sizeControlM * s / 2.0F, .width = Tokens::sizeControlM * s,
                               .height = Tokens::sizeControlM * s, .onClick = [this] { undo(); }}));
+    if (arranging()) {
+      m_toolSwitch = nullptr;
+      m_filledLabel = nullptr;
+      m_saveButton = nullptr;
+      m_highlighterRings = {};
+      m_pagesView->addTools(*bar, wide);
+      bar->addChild(ui::button({.text = i18n::tr("viewer.commands.save-copy"), .variant = ButtonVariant::Primary,
+                                .radius = Tokens::sizeControlM * s / 2.0F, .height = Tokens::sizeControlM * s,
+                                .onClick = [this] { m_window.commands().run("file.save-copy"); }}));
+      return bar;
+    }
     const auto& tools = sign ? kSignTools : kMarkTools;
     std::vector<ui::SegmentedOption> options;
     std::size_t now = 0;
@@ -235,6 +247,13 @@ namespace viewer {
   std::unique_ptr<Flex> ViewerWindow::buildPageBar(bool wide) {
     const float s = m_window.uiScale();
     auto bar = capsule(s);
+    if (arranging()) {
+      m_pageInput = nullptr;
+      m_viewButton = nullptr;
+      m_zoomLabel = m_zoomOut = m_zoomIn = nullptr;
+      m_pagesView->addSizes(*bar);
+      return bar;
+    }
     const std::string count = std::to_string(m_model.pageCount());
     const float digit = Style::fontSizeBody * 0.62F * s;
     auto page = ui::input({

@@ -14,8 +14,11 @@ pub mod letters;
 pub mod marks;
 pub mod near;
 pub mod object;
+pub mod pages;
+pub mod photo;
 pub mod placed;
 pub mod qpdf;
+pub mod stamp;
 mod tables;
 pub mod text;
 
