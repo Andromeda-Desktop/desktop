@@ -96,6 +96,7 @@ public:
     std::int64_t width = 0; // video size in pixels
     std::int64_t height = 0;
     double volume = 100.0;
+    double subtitleDelay = 0.0;
     bool muted = false;
     bool eof = false;
     std::int64_t queuePos = -1; // index in mpv's playlist
@@ -170,6 +171,9 @@ public:
   void stop();
   // Off -> each subtitle track -> off.
   void cycleSubtitles();
+  // Seconds the subtitles come later than they say.
+  void setSubtitleDelay(double seconds);
+  [[nodiscard]] double timeNow() const; // of the picture on screen, not that of the last event
   void selectTrack(TrackKind kind, std::int64_t id);
   void addSubtitle(const std::string& path);
   void toggleMute();

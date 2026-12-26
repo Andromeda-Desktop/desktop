@@ -390,6 +390,9 @@ private:
   void syncCapsuleGlass(bool moving = false);
   void syncCaptionPosition();
   void chooseSubtitle();
+  void delaySubtitles(double delay);
+  void nudgeSubtitles(double by);
+  [[nodiscard]] std::string subtitleKey() const;
   void forgetControls(AppWindow& window);
   void resetControls();
   void showControls();

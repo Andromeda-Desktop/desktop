@@ -389,6 +389,12 @@ void PlayerApp::startup() {
   commands().add({.id = "player.subtitles", .label = i18n::tr("player.commands.player-subtitles"), .group = "Playback",
                   .shortcut = KeyChord{.sym = XKB_KEY_c, .modifiers = 0}, .enabled = ready,
                   .run = [this] { focused().mpv().cycleSubtitles(); }});
+  commands().add({.id = "player.subtitles-earlier", .label = i18n::tr("player.commands.player-subtitles-earlier"), .group = "Playback",
+                  .shortcut = KeyChord{.sym = XKB_KEY_z, .modifiers = 0}, .enabled = ready,
+                  .run = [this] { focused().nudgeSubtitles(-SubtitleTiming::kStep); }});
+  commands().add({.id = "player.subtitles-later", .label = i18n::tr("player.commands.player-subtitles-later"), .group = "Playback",
+                  .shortcut = KeyChord{.sym = XKB_KEY_z, .modifiers = KeyMod::Shift}, .enabled = ready,
+                  .run = [this] { focused().nudgeSubtitles(SubtitleTiming::kStep); }});
   commands().add({.id = "view.fullscreen", .label = i18n::tr("player.commands.view-fullscreen"), .group = "View",
                   .shortcut = KeyChord{.sym = XKB_KEY_f, .modifiers = 0}, .enabled = available,
                   .run = [this] { focused().toggleFullscreen(); }});
@@ -1430,6 +1436,7 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
   }
   if (!s.idle && s.path != m_nowPlayingPath) {
     m_nowPlayingPath = s.path;
+    mpv().setSubtitleDelay(m_app.state().get<double>(subtitleKey(), 0.0));
     // mpv reports the new path before its media-title: the library knows the title already.
     const MusicTrack* track = playingTrack();
     kLog.info("now playing {}", Private{track != nullptr && !track->title.empty() ? track->title : s.path});
@@ -1984,23 +1991,34 @@ void PlayerWindow::openTracks() {
   lists.subtitles.push_back({.id = kOff, .label = i18n::tr("player.subtitles-off"), .checkmark = true,
                              .toggleState = subOn ? 0 : 1});
   append(lists.subtitles, Kind::Subtitle);
+  lists.timing = subOn;
   std::vector<ContextMenuControlEntry> audio;
   append(audio, Kind::Audio);
   if (m_window == videoHost()) {
     showControls();
   }
-  // The menu stands 8 over the controls with its end on theirs.
-  const auto anchor = [this] { return controlsRect(); };
+  // The menu stands 8 over the controls with its end on theirs, and over the subtitles too where their timing can be
+  // set and the window has the room: they are what one looks at then.
   const float s = m_window->uiScale();
   const LayoutRect content = m_window->contentRect();
+  const auto anchor = [this, s, content, timing = subOn, lift = std::make_shared<float>(0.0F)](std::optional<float> height = std::nullopt) {
+    LayoutRect rect = controlsRect();
+    if (height.has_value() && timing) {
+      constexpr float kTwoLines = 0.16F; // of the picture
+      const float room = rect.y - content.y - (*height + 2.0F * Tokens::spaceP8) * s;
+      *lift = std::clamp(kTwoLines * content.height, 0.0F, std::max(0.0F, room));
+    }
+    rect.y -= *lift;
+    return rect;
+  };
   lists.layout = TrackPanel::layoutFor(audio.size(), content.width / s);
   if (lists.layout != TrackPanel::Layout::SubtitlesOnly) {
     lists.audio = std::move(audio);
   }
-  const LayoutRect bar = anchor();
-  TrackPanel::fit(lists, (bar.y - content.y) / s - 2.0F * Tokens::spaceP8);
+  TrackPanel::fit(lists, (anchor().y - content.y) / s - 2.0F * Tokens::spaceP8);
   const float width = TrackPanel::panelWidth(lists.layout, TrackPanel::Page::Tracks);
   const float height = TrackPanel::panelHeight(lists, TrackPanel::Page::Tracks);
+  const LayoutRect bar = anchor(height);
   const auto ticket = state.media.ticket();
   auto page = std::make_shared<TrackPanel::Page>(TrackPanel::Page::Tracks);
   auto direction = std::make_shared<int>(0);
@@ -2048,13 +2066,40 @@ void PlayerWindow::openTracks() {
   m_window->openPopover(bar, width, height,
       [this, page, direction, lists = std::move(lists), pick, apply](float scale) {
         return std::make_unique<TrackPanel>(scale, *page, std::exchange(*direction, 0), lists, mpv().subtitleStyle(),
-                                            mpv().subtitleBoxSupported(), pick, apply);
+                                            mpv().subtitleBoxSupported(), pick, apply,
+                                            SubtitleTiming::Host{.delay = [this] { return mpv().state().subtitleDelay; },
+                                                                 .set = [this](double delay) { delaySubtitles(delay); },
+                                                                 .now = [this] { return mpv().timeNow(); },
+                                                                 .changed = [this] { m_window->invalidatePopover(); }});
       },
       AppPopover::Side::Above, [this](bool open) {
         if (m_tracksButton != nullptr) {
           m_tracksButton->setHoveredVisual(open);
         }
       });
+}
+
+std::string PlayerWindow::subtitleKey() const {
+  return "/subtitle-delay" + resumeKey(mpv().state().path).substr(std::string_view("/resume").size());
+}
+
+// The film keeps it, for the next time.
+void PlayerWindow::delaySubtitles(double delay) {
+  if (mpv().state().path.empty()) {
+    return;
+  }
+  mpv().setSubtitleDelay(delay);
+  m_app.state().set(subtitleKey(), delay == 0.0 ? nlohmann::json(nullptr) : nlohmann::json(delay));
+  kLog.debug("subtitles: {:.1f} s later", delay);
+}
+
+void PlayerWindow::nudgeSubtitles(double by) {
+  const MpvPlayer::State& st = mpv().state();
+  if (st.idle || !std::ranges::any_of(st.tracks, [](const auto& t) { return t.kind == MpvPlayer::TrackKind::Subtitle && t.selected; })) {
+    return;
+  }
+  delaySubtitles(SubtitleTiming::fitted(st.subtitleDelay + by));
+  toast(i18n::tr("player.timing.told", "timing", SubtitleTiming::text(st.subtitleDelay)));
 }
 
 void PlayerWindow::chooseSubtitle() {

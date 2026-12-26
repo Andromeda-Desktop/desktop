@@ -12,6 +12,8 @@
     "player-previous": "Previous",
     "view-pip": "Picture in Picture",
     "player-subtitles": "Next Subtitle Track",
+    "player-subtitles-earlier": "Subtitles Earlier",
+    "player-subtitles-later": "Subtitles Later",
     "view-fullscreen": "Full Screen",
     "view-leave-fullscreen": "Leave Full Screen",
     "player-mute": "Mute",
@@ -82,6 +84,20 @@
     },
     "videos": "Videos",
     "video": "Video"
+  },
+  "timing": {
+    "title": "Timing",
+    "on-time": "On time",
+    "later-by": "{seconds} s later",
+    "earlier-by": "{seconds} s earlier",
+    "earlier": "Earlier",
+    "later": "Later",
+    "by-ear": "By ear",
+    "heard": "I hear the line",
+    "seen": "I see the line",
+    "now-see": "Now press when you see it",
+    "now-hear": "Now press when you hear it",
+    "told": "Subtitles: {timing}"
   },
   "pip": {
     "title": "Picture in Picture",

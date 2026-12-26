@@ -643,6 +643,20 @@ void MpvPlayer::cycleSubtitles() {
   }
 }
 
+void MpvPlayer::setSubtitleDelay(double seconds) {
+  if (m_mpv != nullptr && std::exchange(m_state.subtitleDelay, seconds) != seconds) {
+    command({"set", "sub-delay", std::format("{:.3f}", seconds).c_str()});
+  }
+}
+
+double MpvPlayer::timeNow() const {
+  double at = m_state.position;
+  if (m_mpv != nullptr) {
+    (void)m_lib->getProperty(m_mpv, "time-pos", MPV_FORMAT_DOUBLE, &at);
+  }
+  return at;
+}
+
 void MpvPlayer::selectTrack(TrackKind kind, std::int64_t id) {
   if (m_mpv == nullptr || m_state.idle) {
     return;
