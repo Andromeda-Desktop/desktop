@@ -1,0 +1,509 @@
+//! Marks a person makes on a page: highlights, notes, strokes, pictures of a signature and typed words. Each comes
+//! with its own look, so it shows the same in every program. All places are points from the top left of the page as
+//! it shows.
+
+use crate::doc::{Doc, Page, packed};
+use crate::encoding::{Face, SimpleFont};
+use crate::object::{Dict, Id, Obj, numbers, write_real};
+use crate::text::{Align, Frame, Style, draw};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Highlight = 1,
+    Note = 2,
+    Ink = 3,
+    Stamp = 4,
+    /// Another program's: a line, a shape, words under a line.
+    Other = 5,
+    /// Words typed on the page.
+    Text = 6,
+}
+
+/// The picture of a signature or a stamp: straight (not premultiplied) RGB and how much of it covers.
+#[derive(Clone, Debug, Default)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub rgb: Vec<u8>,
+    pub alpha: Vec<u8>,
+}
+
+#[derive(Clone, Debug)]
+pub enum New<'a> {
+    /// One box for each line of words.
+    Highlight(&'a [[f64; 4]]),
+    /// The top left corner of its icon.
+    Note((f64, f64), &'a str),
+    /// Strokes and their width.
+    Ink(&'a [Vec<(f64, f64)>], f64),
+    /// `turns`: quarter turns of the page the picture is upright for, clockwise.
+    Stamp([f64; 4], &'a Picture),
+    /// The top left corner of the words, their size.
+    Text((f64, f64), &'a str, f64),
+}
+
+/// A mark that is on a page.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mark {
+    pub id: u32,
+    pub kind: Kind,
+    pub area: [f64; 4],
+    pub rgb: u32,
+}
+
+/// The side of a note's icon.
+pub const NOTE: f64 = 20.0;
+const PRINT: i64 = 4;
+const MAX_MARKS: usize = 1024;
+
+fn unit(rgb: u32) -> [f64; 3] {
+    [16, 8, 0].map(|s| f64::from((rgb >> s) & 0xff) / 255.0)
+}
+
+fn put(out: &mut Vec<u8>, values: &[f64], op: &str) {
+    for v in values {
+        write_real(*v, out);
+        out.push(b' ');
+    }
+    out.extend_from_slice(op.as_bytes());
+    out.push(b'\n');
+}
+
+fn grow(area: [f64; 4], by: f64) -> [f64; 4] {
+    [area[0] - by, area[1] - by, area[2] + by, area[3] + by]
+}
+
+fn around(points: impl Iterator<Item = (f64, f64)>) -> [f64; 4] {
+    points.fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, (x, y)| [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)])
+}
+
+/// Now, as a PDF date.
+fn now() -> Obj {
+    let text = glib::DateTime::now_utc().and_then(|t| t.format("D:%Y%m%d%H%M%SZ")).map(|t| t.to_string()).unwrap_or_default();
+    Obj::text(&text)
+}
+
+fn look(area: [f64; 4], resources: Dict) -> Dict {
+    Dict::new()
+        .with("Type", "XObject")
+        .with("Subtype", "Form")
+        .with("BBox", numbers(&area))
+        .with("Resources", resources)
+}
+
+/// The look of a highlight over quads in the page's own space: it multiplies, so black words stay black.
+fn highlight_look(doc: &mut Doc, area: [f64; 4], quads: &[f64], rgb: [f64; 3]) -> Id {
+    let mut out = Vec::new();
+    out.extend_from_slice(b"/Multiply gs\n");
+    put(&mut out, &rgb, "rg");
+    for q in quads.chunks_exact(8) {
+        // Corners in the order every program writes them: top left, top right, bottom left, bottom right.
+        put(&mut out, &q[0..2], "m");
+        put(&mut out, &q[2..4], "l");
+        put(&mut out, &q[6..8], "l");
+        put(&mut out, &q[4..6], "l");
+        out.extend_from_slice(b"h f\n");
+    }
+    let state = Dict::new().with("Multiply", Dict::new().with("Type", "ExtGState").with("BM", "Multiply"));
+    let mut form = look(area, Dict::new().with("ExtGState", state));
+    // Without a group of its own the blend stays inside the form in some programs.
+    form.set("Group", Dict::new().with("S", "Transparency").with("Type", "Group"));
+    doc.add(packed(form, out))
+}
+
+fn ink_look(doc: &mut Doc, area: [f64; 4], strokes: &[Vec<(f64, f64)>], width: f64, rgb: [f64; 3]) -> Id {
+    let mut out = Vec::new();
+    put(&mut out, &rgb, "RG");
+    put(&mut out, &[width], "w 1 J 1 j");
+    for stroke in strokes {
+        for (i, (x, y)) in stroke.iter().enumerate() {
+            put(&mut out, &[*x, *y], if i == 0 { "m" } else { "l" });
+        }
+        if let [(x, y)] = stroke.as_slice() {
+            put(&mut out, &[*x, *y], "l"); // a dot
+        }
+        out.extend_from_slice(b"S\n");
+    }
+    doc.add(packed(look(area, Dict::new()), out))
+}
+
+/// A form `w` x `h` as the reader sees it, that stays upright on a turned page.
+fn upright(page: &Page, w: f64, h: f64, resources: Dict) -> Dict {
+    look([0.0, 0.0, w, h], resources).with("Matrix", numbers(&page.upright(w, h)))
+}
+
+fn text_look(doc: &mut Doc, page: &Page, text: &str, size: f64, rgb: [f64; 3]) -> Result<(Id, f64, f64), String> {
+    let face = Face { family: "Helvetica".into(), ..Face::default() };
+    let mut ink = Vec::new();
+    put(&mut ink, &rgb, "rg");
+    let style = Style {
+        font: SimpleFont::standard(&face), name: "Helv".into(), resource: face.standard_dict().into(), size, ink, rgb, align: Align::Left,
+    };
+    let (w, h) = crate::text::measure(text, &style);
+    let frame = Frame { width: w + 4.0, height: h + 4.0, pad: 2.0, lines: true, cells: None };
+    let shown = draw(doc, text, &style, &frame)?;
+    Ok((doc.add(packed(upright(page, frame.width, frame.height, shown.resources), shown.content)), frame.width, frame.height))
+}
+
+/// Puts a mark on page `index`, as an edit of its own. Returns its id.
+///
+/// # Errors
+/// Why it cannot go there.
+pub fn add(doc: &mut Doc, index: u32, new: &New<'_>, rgb: u32) -> Result<u32, String> {
+    let result = put_mark(doc, index, new, rgb);
+    match result {
+        Ok(id) => {
+            doc.commit(vec![index]);
+            Ok(id.0)
+        }
+        Err(e) => {
+            doc.rollback();
+            Err(e)
+        }
+    }
+}
+
+fn put_mark(doc: &mut Doc, index: u32, new: &New<'_>, rgb: u32) -> Result<Id, String> {
+    let page = *doc.pages().get(index as usize).ok_or("no such page")?;
+    let color = unit(rgb);
+    let mut mark = Dict::new().with("Type", "Annot").with("F", PRINT).with("M", now()).with("CreationDate", now()).with("P", page.id);
+    match new {
+        New::Highlight(lines) => {
+            let mut quads = Vec::new();
+            for r in *lines {
+                for (x, y) in [(r[0], r[1]), (r[2], r[1]), (r[0], r[3]), (r[2], r[3])] {
+                    let (x, y) = page.to_page(x, y);
+                    quads.extend([x, y]);
+                }
+            }
+            let area = around(quads.chunks_exact(2).map(|p| (p[0], p[1])));
+            mark.set("Subtype", "Highlight");
+            mark.set("Rect", numbers(&area));
+            mark.set("QuadPoints", numbers(&quads));
+            mark.set("C", numbers(&color));
+            let look = highlight_look(doc, area, &quads, color);
+            mark.set("AP", Dict::new().with("N", look));
+        }
+        New::Note((x, y), text) => {
+            mark.set("Subtype", "Text");
+            mark.set("Name", "Note");
+            // The icon keeps its size and stays upright at every zoom.
+            mark.set("F", PRINT | 8 | 16);
+            mark.set("Rect", numbers(&page.rect_to_page([*x, *y, x + NOTE, y + NOTE])));
+            mark.set("Contents", Obj::text(text));
+            mark.set("C", numbers(&color));
+        }
+        New::Ink(strokes, width) => {
+            let strokes: Vec<Vec<(f64, f64)>> =
+                strokes.iter().map(|s| s.iter().map(|&(x, y)| page.to_page(x, y)).collect()).collect();
+            let area = grow(around(strokes.iter().flatten().copied()), *width);
+            let list = strokes.iter().map(|s| numbers(&s.iter().flat_map(|&(x, y)| [x, y]).collect::<Vec<_>>())).collect::<Vec<_>>();
+            mark.set("Subtype", "Ink");
+            mark.set("Rect", numbers(&area));
+            mark.set("InkList", list);
+            mark.set("C", numbers(&color));
+            mark.set("BS", Dict::new().with("W", *width).with("S", "S"));
+            let look = ink_look(doc, area, &strokes, *width, color);
+            mark.set("AP", Dict::new().with("N", look));
+        }
+        New::Stamp(area, picture) => {
+            let (w, h) = (area[2] - area[0], area[3] - area[1]);
+            let image = |bits: &str| {
+                Dict::new()
+                    .with("Type", "XObject")
+                    .with("Subtype", "Image")
+                    .with("Width", picture.width)
+                    .with("Height", picture.height)
+                    .with("ColorSpace", bits)
+                    .with("BitsPerComponent", 8)
+            };
+            let cover = doc.add_stream(image("DeviceGray"), picture.alpha.clone());
+            let image = doc.add_stream(image("DeviceRGB").with("SMask", cover), picture.rgb.clone());
+            let resources = Dict::new().with("XObject", Dict::new().with("Picture", image));
+            let mut out = Vec::new();
+            put(&mut out, &[w, 0.0, 0.0, h, 0.0, 0.0], "cm /Picture Do");
+            let look = doc.add(packed(upright(&page, w, h, resources), out));
+            mark.set("Subtype", "Stamp");
+            mark.set("Rect", numbers(&page.rect_to_page(*area)));
+            mark.set("AP", Dict::new().with("N", look));
+        }
+        New::Text((x, y), text, size) => {
+            let (look, w, h) = text_look(doc, &page, text, *size, color)?;
+            mark.set("Subtype", "FreeText");
+            mark.set("IT", "FreeTextTypeWriter");
+            mark.set("Rect", numbers(&page.rect_to_page([*x, *y, x + w, y + h])));
+            mark.set("Contents", Obj::text(text));
+            mark.set("DA", Obj::Str(typed_look(&color, *size)));
+            mark.set("BS", Dict::new().with("W", 0));
+            mark.set("AP", Dict::new().with("N", look));
+        }
+    }
+    let id = doc.add(mark);
+    change_list(doc, page.id, |list| list.push(Obj::Ref(id)));
+    Ok(id)
+}
+
+/// Changes a page's list of marks, wherever the file keeps it.
+fn change_list(doc: &mut Doc, page: Id, f: impl FnOnce(&mut Vec<Obj>)) {
+    let object = doc.get(page);
+    let Some(dict) = object.dict() else { return };
+    let mut list = doc.at(dict, "Annots").array().unwrap_or_default().to_vec();
+    f(&mut list);
+    match dict.get("Annots") {
+        Some(Obj::Ref(id)) if doc.get(*id).array().is_some() => doc.set(*id, list),
+        _ => doc.change(page, |d| d.set("Annots", list)),
+    }
+}
+
+/// Marks some programs keep inside the page's list get objects of their own, so that each has an id.
+fn settle_list(doc: &mut Doc, page: Id) {
+    let list = doc.get(page).dict().map(|d| doc.at(d, "Annots")).and_then(|a| a.array().map(<[Obj]>::to_vec)).unwrap_or_default();
+    if !list.iter().any(|v| matches!(v, Obj::Dict(_))) {
+        return;
+    }
+    let list = list.into_iter().map(|v| if let Obj::Dict(d) = v { Obj::Ref(doc.add(d)) } else { v }).collect::<Vec<_>>();
+    change_list(doc, page, |l| *l = list);
+}
+
+fn kind_of(dict: &Dict) -> Option<Kind> {
+    Some(match dict.get("Subtype")?.name()? {
+        b"Highlight" => Kind::Highlight,
+        b"Text" => Kind::Note,
+        b"Ink" => Kind::Ink,
+        b"Stamp" => Kind::Stamp,
+        b"FreeText" => Kind::Text,
+        b"Underline" | b"Squiggly" | b"StrikeOut" | b"Line" | b"Square" | b"Circle" | b"Polygon" | b"PolyLine" | b"Caret" => Kind::Other,
+        _ => return None,
+    })
+}
+
+fn rgb_of(doc: &Doc, dict: &Dict) -> u32 {
+    // The colour of typed words is with their size; /C is what is behind them.
+    let c = if kind_of(dict) == Some(Kind::Text) { ink_of(doc, dict) } else { doc.numbers_at(dict, "C") };
+    let rgb = match c.as_slice() {
+        [v] => [*v; 3],
+        [r, g, b] => [*r, *g, *b],
+        [c, m, y, k] => [c, m, y].map(|v| (1.0 - v) * (1.0 - k)),
+        _ => [0.0; 3],
+    };
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    rgb.iter().fold(0, |out, v| out << 8 | (v.clamp(0.0, 1.0) * 255.0).round() as u32)
+}
+
+/// The marks a person made on a page, the bottom one first; hidden and locked ones are left out.
+pub fn list(doc: &mut Doc, index: u32) -> Vec<Mark> {
+    // Hidden, no view, read only, locked.
+    const LEFT_OUT: i64 = 2 | 32 | 64 | 128;
+    let Some(page) = doc.pages().get(index as usize).copied() else { return Vec::new() };
+    let object = doc.get(page.id);
+    let Some(dict) = object.dict() else { return Vec::new() };
+    let mut out = Vec::new();
+    for item in doc.at(dict, "Annots").array().unwrap_or_default() {
+        let Some(id) = item.id() else { continue };
+        let mark = doc.get(id);
+        let Some(d) = mark.dict() else { continue };
+        let Some(kind) = kind_of(d) else { continue };
+        if doc.at(d, "F").int().unwrap_or(0) & LEFT_OUT != 0 {
+            continue;
+        }
+        let Ok(rect) = <[f64; 4]>::try_from(doc.numbers_at(d, "Rect")) else { continue };
+        out.push(Mark { id: id.0, kind, area: page.rect_to_shown(rect), rgb: rgb_of(doc, d) });
+        if out.len() == MAX_MARKS {
+            break;
+        }
+    }
+    out
+}
+
+/// The page a mark is on and its object.
+fn find(doc: &Doc, id: u32) -> Option<(u32, Page, Id)> {
+    let on = |page: &Page| {
+        let object = doc.get(page.id);
+        doc.at(object.dict()?, "Annots").array()?.iter().filter_map(Obj::id).find(|a| a.0 == id)
+    };
+    let pages = doc.pages();
+    (0u32..).zip(pages.iter()).find_map(|(i, page)| Some((i, *page, on(page)?)))
+}
+
+/// Takes a mark away, with the window some programs give its words. Returns its page.
+pub fn remove(doc: &mut Doc, id: u32) -> Option<u32> {
+    let index = take_out(doc, id)?;
+    doc.commit(vec![index]);
+    Some(index)
+}
+
+/// The size of typed words in points, as the page shows them: a mark that was stretched has larger ones than it says.
+#[must_use]
+pub fn letter_size(doc: &Doc, id: u32) -> Option<f64> {
+    let (.., id) = find(doc, id)?;
+    let object = doc.get(id);
+    let dict = object.dict().filter(|d| kind_of(d) == Some(Kind::Text))?;
+    let size = text_size(doc, dict);
+    let short = |a: &[f64]| if a.len() == 4 { (a[3] - a[1]).abs().min((a[2] - a[0]).abs()) } else { 0.0 };
+    let look = doc.at(&doc.dict_at(dict, "AP"), "N");
+    let (now, own) = (short(&doc.numbers_at(dict, "Rect")), look.dict().map_or(0.0, |d| short(&doc.numbers_at(d, "BBox"))));
+    Some(if now > 0.0 && own > 0.0 { size * now / own } else { size })
+}
+
+/// Gives a note or typed words another text, as one edit. Returns the page and the mark's id, a new one for typed words.
+///
+/// # Errors
+/// When there is no such mark, or it says nothing.
+pub fn rewrite(doc: &mut Doc, id: u32, text: &str) -> Result<(u32, u32), String> {
+    let result = say(doc, id, text);
+    if let Ok((index, _)) = &result {
+        doc.commit(vec![*index]);
+    } else {
+        doc.rollback();
+    }
+    result
+}
+
+fn say(doc: &mut Doc, id: u32, text: &str) -> Result<(u32, u32), String> {
+    let (index, page, at) = find(doc, id).ok_or("no such mark")?;
+    let object = doc.get(at);
+    let dict = object.dict().ok_or("no such mark")?;
+    match kind_of(dict) {
+        Some(Kind::Note) => {
+            doc.change(at, |d| {
+                d.set("Contents", Obj::text(text));
+                d.set("M", now());
+                d.remove("RC");
+            });
+            Ok((index, id))
+        }
+        Some(Kind::Text) => {
+            let size = letter_size(doc, id).filter(|s| (1.0..=400.0).contains(s)).unwrap_or(12.0);
+            let area = page.rect_to_shown(<[f64; 4]>::try_from(doc.numbers_at(dict, "Rect")).map_err(|_| "no place")?);
+            let rgb = rgb_of(doc, dict);
+            take_out(doc, id);
+            let new = put_mark(doc, index, &New::Text((area[0], area[1]), text, size), rgb)?;
+            Ok((index, new.0))
+        }
+        _ => Err("it has no words".into()),
+    }
+}
+
+fn take_out(doc: &mut Doc, id: u32) -> Option<u32> {
+    let (index, page, id) = find(doc, id)?;
+    let popup = doc.get(id).dict().and_then(|d| d.get("Popup").and_then(Obj::id));
+    settle_list(doc, page.id);
+    change_list(doc, page.id, |list| list.retain(|v| v.id() != Some(id) && (popup.is_none() || v.id() != popup)));
+    doc.free(id);
+    if let Some(popup) = popup {
+        doc.free(popup);
+    }
+    Some(index)
+}
+
+/// Gives a mark another colour.
+///
+/// # Errors
+/// When there is no such mark, or its words could not be drawn.
+pub fn recolor(doc: &mut Doc, id: u32, rgb: u32) -> Result<u32, String> {
+    let (index, page, id) = find(doc, id).ok_or("no such mark")?;
+    let color = unit(rgb);
+    let object = doc.get(id);
+    let dict = object.dict().ok_or("no such mark")?.clone();
+    let quads = doc.numbers_at(&dict, "QuadPoints");
+    let look = match kind_of(&dict) {
+        Some(Kind::Highlight) if quads.len() >= 8 => {
+            let area = around(quads.chunks_exact(2).map(|p| (p[0], p[1])));
+            Some(highlight_look(doc, area, &quads, color))
+        }
+        Some(Kind::Ink) => {
+            let strokes: Vec<Vec<(f64, f64)>> = doc
+                .at(&dict, "InkList")
+                .array()
+                .unwrap_or_default()
+                .iter()
+                .map(|s| {
+                    let s = doc.resolve(s);
+                    let n: Vec<f64> = s.array().unwrap_or_default().iter().filter_map(|v| doc.resolve(v).number()).collect();
+                    n.chunks_exact(2).map(|p| (p[0], p[1])).collect()
+                })
+                .collect();
+            let width = doc.at(&doc.dict_at(&dict, "BS"), "W").number().unwrap_or(1.0);
+            let area = <[f64; 4]>::try_from(doc.numbers_at(&dict, "Rect")).map_err(|_| "no place")?;
+            Some(ink_look(doc, area, &strokes, width, color))
+        }
+        Some(Kind::Text) => {
+            let size = text_size(doc, &dict);
+            let text = doc.text_at(&dict, "Contents").unwrap_or_default();
+            let look = match text_look(doc, &page, &text, size, color) {
+                Ok((look, ..)) => look,
+                Err(e) => {
+                    doc.rollback();
+                    return Err(e);
+                }
+            };
+            Some(look)
+        }
+        // Programs draw a note's icon and the rest from their colour when there is no look.
+        _ => None,
+    };
+    let typed = (kind_of(&dict) == Some(Kind::Text)).then(|| typed_look(&color, text_size(doc, &dict)));
+    doc.change(id, |d| {
+        match typed {
+            Some(typed) => d.set("DA", Obj::Str(typed)),
+            None => d.set("C", numbers(&color)),
+        }
+        d.set("M", now());
+        match look {
+            Some(look) => d.set("AP", Dict::new().with("N", look)),
+            None => drop(d.remove("AP")),
+        }
+    });
+    doc.commit(vec![index]);
+    Ok(index)
+}
+
+/// The colour and size of typed words as a form's text has them.
+fn typed_look(color: &[f64; 3], size: f64) -> Vec<u8> {
+    let mut da = Vec::new();
+    put(&mut da, color, "rg");
+    put(&mut da, &[], "/Helv");
+    put(&mut da, &[size], "Tf");
+    da.iter_mut().filter(|b| **b == b'\n').for_each(|b| *b = b' ');
+    da
+}
+
+/// The colour in that text: gray, RGB or CMYK numbers.
+fn ink_of(doc: &Doc, dict: &Dict) -> Vec<f64> {
+    let da = doc.at(dict, "DA").string().map(<[u8]>::to_vec).unwrap_or_default();
+    let words: Vec<String> = String::from_utf8_lossy(&da).split_whitespace().map(str::to_owned).collect();
+    for (op, n) in [("rg", 3), ("g", 1), ("k", 4)] {
+        if let Some(at) = words.iter().position(|w| w == op).filter(|at| *at >= n) {
+            return words[at - n..at].iter().filter_map(|w| w.parse().ok()).collect();
+        }
+    }
+    Vec::new()
+}
+
+/// The size of typed words.
+fn text_size(doc: &Doc, dict: &Dict) -> f64 {
+    let da = doc.at(dict, "DA").string().map(<[u8]>::to_vec).unwrap_or_default();
+    let words: Vec<String> = String::from_utf8_lossy(&da).split_whitespace().map(str::to_owned).collect();
+    words.iter().position(|w| w == "Tf").and_then(|i| words.get(i.checked_sub(1)?)).and_then(|w| w.parse().ok()).unwrap_or(12.0)
+}
+
+/// Puts a mark at another place or size: a picture keeps its own, and the rest moves.
+pub fn place(doc: &mut Doc, id: u32, area: [f64; 4]) -> Option<u32> {
+    let (index, page, id) = find(doc, id)?;
+    // The look stretches with the rectangle; a program that draws strokes itself would use the old points.
+    doc.change(id, |d| {
+        d.set("Rect", numbers(&page.rect_to_page(area)));
+        d.set("M", now());
+    });
+    doc.commit(vec![index]);
+    Some(index)
+}
+
+/// What a mark says and who made it.
+#[must_use]
+pub fn words(doc: &Doc, id: u32) -> Option<(String, String)> {
+    let (.., id) = find(doc, id)?;
+    let object = doc.get(id);
+    let dict = object.dict()?;
+    Some((doc.text_at(dict, "Contents").unwrap_or_default(), doc.text_at(dict, "T").unwrap_or_default()))
+}

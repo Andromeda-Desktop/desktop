@@ -1,0 +1,169 @@
+#include "viewer_window.h"
+
+#include "app/app_window.h"
+#include "core/log.h"
+#include "ui/controls/button.h"
+
+#include <algorithm>
+#include <cstring>
+#include <unistd.h>
+
+// Changes to the open document: the helper makes them and holds the history, this side draws again what changed.
+namespace viewer {
+
+  namespace {
+    constexpr Logger kLog("viewer");
+  }
+
+  void ViewerWindow::change(const Change& change, std::function<void(std::uint32_t)> done, std::function<void(std::uint32_t)> refused) {
+    if (!m_helper) {
+      return;
+    }
+    const std::uint32_t op = change.msg.op;
+    auto answered = [this, op, page = change.msg.a, kind = change.msg.b, done = std::move(done), refused = std::move(refused),
+                     generation = m_generation](const preview::HelperReply& reply) {
+      if (generation != m_generation) {
+        return;
+      }
+      --m_changing;
+      if (reply.msg.op != preview::op::EditReply) {
+        kLog.warn("change {} refused: {}", op, reply.msg.op == preview::op::Error ? reply.msg.a : 0);
+        updateTitle();
+        if (refused) {
+          refused(reply.msg.op == preview::op::Error ? reply.msg.a : 0);
+        }
+        return;
+      }
+      const bool history = op == preview::op::Undo || op == preview::op::Redo;
+      const std::size_t depth = reply.msg.c;
+      if (!history && depth != m_depth) {
+        // What was undone before this is gone, and with it the state a file has when that was further on.
+        for (std::optional<std::size_t>* kept : {&m_savedDepth, &m_copiedDepth}) {
+          if (*kept && **kept >= depth) {
+            kept->reset();
+          }
+        }
+      }
+      m_depth = depth;
+      std::vector<std::size_t> pages;
+      if (reply.data != nullptr) {
+        const auto bytes = reply.data->bytes();
+        for (std::size_t i = 0; i < std::min<std::size_t>(reply.msg.a, bytes.size() / 4); ++i) {
+          std::uint32_t page = 0;
+          std::memcpy(&page, bytes.data() + i * 4, 4);
+          if (page < m_pages.size()) {
+            pages.push_back(page);
+          }
+        }
+      }
+      kLog.info("change {} on {} pages, {} in the document", op, pages.size(), depth);
+      if (op == preview::op::AnnotAdd) {
+        kLog.info("annotated page {} kind {}", page + 1, kind);
+      }
+      if (op == preview::op::AnnotColor) {
+        kLog.info("mark {} has another colour", kind);
+      }
+      if (done) {
+        done(reply.msg.b); // before the pages are asked for: what it keeps drawn goes with their next picture
+      }
+      for (const std::size_t page : pages) {
+        rerenderPage(page);
+      }
+      if (history && !pages.empty() && m_scroll != nullptr) {
+        // Undo shows what it changed.
+        const float top = m_scroll->scrollOffset();
+        const auto [first, last] = m_model.visiblePages(top, top + m_scroll->height());
+        if (std::ranges::none_of(pages, [&](std::size_t page) { return page >= first && page <= last; })) {
+          goToPage(pages.front());
+        }
+      }
+      if (!m_fields.empty()) {
+        requestFields();
+      }
+      if (m_undoButton != nullptr) {
+        m_undoButton->setEnabled(m_depth > 0);
+      }
+      updateTitle();
+    };
+    ++m_changing;
+    if (change.box) {
+      std::vector<std::uint8_t> box(sizeof(RectF));
+      std::memcpy(box.data(), &*change.box, sizeof(RectF));
+      m_helper->request(change.msg, box, std::move(answered));
+      return;
+    }
+    if (change.body.empty()) {
+      m_helper->request(change.msg, std::move(answered));
+      return;
+    }
+    const int fd = annot::sealedMemfd(change.body);
+    m_helper->request(change.msg, fd, std::move(answered)); // answers at once without an fd
+    if (fd >= 0) {
+      close(fd);
+    }
+  }
+
+  void ViewerWindow::addMark(std::size_t page, std::uint32_t kind, std::uint32_t rgb, std::vector<std::uint8_t> body,
+                             std::function<void(std::uint32_t)> done) {
+    change({.msg = {.op = preview::op::AnnotAdd, .a = static_cast<std::uint32_t>(page), .b = kind, .c = rgb}, .body = std::move(body)},
+           std::move(done));
+  }
+
+  void ViewerWindow::removeMark(std::uint32_t id) {
+    if (m_stamp && m_stamp->id == id) {
+      const std::size_t page = m_stamp->page;
+      m_stamp.reset();
+      fillMarks(page);
+    }
+    change({.msg = {.op = preview::op::AnnotRemove, .b = id}});
+  }
+
+  void ViewerWindow::moveStamp(const RectF& box) {
+    m_stamp->at = m_stamp->box = box;
+    change({.msg = {.op = preview::op::AnnotPlace, .b = m_stamp->id}, .box = toFile(m_stamp->page, box)});
+  }
+
+  void ViewerWindow::history(std::uint32_t op) {
+    if (m_stamp) {
+      const std::size_t page = m_stamp->page;
+      m_stamp.reset(); // its mark may go or move
+      fillMarks(page);
+    }
+    cancelTyping();
+    change({.msg = {.op = op}});
+  }
+
+  void ViewerWindow::undo() {
+    if (m_depth > 0 || m_changing > 0) {
+      history(preview::op::Undo);
+    }
+  }
+
+  void ViewerWindow::redo() {
+    if (m_mode == Mode::Pdf) {
+      history(preview::op::Redo);
+    }
+  }
+
+  std::uint64_t ViewerWindow::keepInk(PendingInk ink) {
+    ink.id = m_nextInk++;
+    m_pendingInk.push_back(std::move(ink));
+    return m_pendingInk.back().id;
+  }
+
+  void ViewerWindow::inkTaken(std::uint64_t id) {
+    if (const auto it = std::ranges::find(m_pendingInk, id, &PendingInk::id); it != m_pendingInk.end()) {
+      it->shownAfter = m_renderOrdinal; // a render sent after this one shows it
+    }
+  }
+
+  void ViewerWindow::inkDropped(std::uint64_t id) {
+    if (const auto it = std::ranges::find(m_pendingInk, id, &PendingInk::id); it != m_pendingInk.end()) {
+      const std::size_t page = it->page;
+      m_pendingInk.erase(it);
+      fillMarks(page);
+      m_window.invalidate();
+    }
+  }
+
+} // namespace viewer

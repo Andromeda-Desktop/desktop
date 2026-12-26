@@ -1,0 +1,19 @@
+//! Andromeda's PDF engine: it changes files, and poppler draws them (andromeda-preview/helper). Objects come from
+//! libqpdf ([`qpdf`]), edits are revisions over them ([`doc`]), and the modules on top make marks, fill forms and
+//! write copies.
+
+pub mod copy;
+pub mod doc;
+pub mod encoding;
+pub mod form;
+pub mod format;
+pub mod marks;
+pub mod object;
+pub mod placed;
+pub mod qpdf;
+mod tables;
+pub mod text;
+
+pub use doc::{Doc, Page, Snapshot};
+pub use object::{Dict, Id, Obj};
+pub use qpdf::Error;

@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-// The marks on a page (highlights, notes, drawings, signatures) and the history of changes to them.
+// The marks on a page (highlights, notes, drawings, signatures, typed words).
 namespace viewer {
 
   struct HighlightColor {
@@ -34,19 +34,5 @@ namespace viewer {
   [[nodiscard]] std::vector<Mark> readMarks(std::span<const std::uint8_t> bytes, std::size_t count);
   // The smallest mark at the point, the upper one of two the same size: a note on a highlight stays in reach.
   [[nodiscard]] const Mark* markAt(const std::vector<Mark>& marks, float x, float y);
-
-  struct Edit {
-    enum class Change : std::uint8_t { Add, Remove, Color };
-    std::uint32_t id = 0; // the helper's annotation id
-    std::size_t page = 0;
-    std::uint32_t kind = 0;
-    std::uint32_t rgb = 0;
-    std::vector<std::uint8_t> body; // Add only: what the helper gets
-    Change change = Change::Add;
-    std::uint32_t was = 0; // Color only: 0xRRGGBB before it
-  };
-  // A save dropped the marks that the first `depth` edits took away: every edit of those marks goes, as none can come
-  // back. Returns how many of the first `depth` stay.
-  std::size_t forgetRemoved(std::vector<Edit>& edits, std::size_t depth);
 
 } // namespace viewer

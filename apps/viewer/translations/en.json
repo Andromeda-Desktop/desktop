@@ -20,6 +20,8 @@
     "undo": "Undo",
     "redo": "Redo",
     "save": "Save",
+    "save-copy": "Save a copy",
+    "clear-form": "Empty the Form",
     "toggle-sidebar": "Show Sidebar",
     "close-tab": "Close Tab",
     "next-tab": "Next Tab",
@@ -82,12 +84,18 @@
     "previous": "Previous photo",
     "next": "Next photo"
   },
+  "words": {
+    "read": "Read",
+    "mark": "Mark",
+    "sign": "Sign"
+  },
   "tools": {
-    "select-text": "Select Text",
     "highlight": "Highlight",
     "note": "Note",
     "draw": "Draw",
-    "sign": "Sign"
+    "type": "Type anywhere",
+    "tick": "Tick",
+    "signature": "Signature"
   },
   "marks": {
     "color": "Color",
@@ -99,7 +107,58 @@
     "remove": "Remove Mark",
     "remove-highlight": "Remove Highlight",
     "remove-note": "Remove Note",
-    "remove-drawing": "Remove Drawing"
+    "remove-drawing": "Remove Drawing",
+    "remove-text": "Remove Text",
+    "remove-signature": "Remove Signature"
+  },
+  "sign": {
+    "filled": "{done} of {all} filled in",
+    "all-filled": "All {all} filled in",
+    "next-empty": "Go to the next empty box",
+    "change": "Your signatures",
+    "other": "Something else…",
+    "none": "Leave it empty",
+    "wrong-value": "The form wants something else in this box",
+    "not-filled": "That could not be written on the page"
+  },
+  "copy": {
+    "title": "Save a copy as",
+    "pdf": "PDF",
+    "pictures": "Pictures",
+    "size": "Size",
+    "size-was": "{now}, was {was}",
+    "failed": "The document could not be read",
+    "now": "Now",
+    "then": "Then",
+    "smaller": "Smaller",
+    "sharper": "Sharper",
+    "password": "Password",
+    "password-about": "Asked each time someone opens the copy",
+    "password-type": "Type the password",
+    "clean": "Take out hidden details",
+    "hidden": {
+      "author": "Made by {name}",
+      "dates": "dates",
+      "versions": "older versions",
+      "places": "places of photos",
+      "files": "files inside",
+      "scripts": "scripts"
+    },
+    "all-pages": "All {count} pages",
+    "this-page": "This page",
+    "save": "Save",
+    "email": "Email",
+    "name": "{name} copy",
+    "page-name": "Page {number}",
+    "where": "Save a copy",
+    "where-folder": "Save the pictures in a new folder",
+    "saving": "Saving {name}",
+    "saving-pictures": "Saving {count} pictures",
+    "saved": "Saved {name}",
+    "show": "Show in Files",
+    "not-saved": "The copy could not be saved",
+    "busy": "The last copy is still being saved",
+    "sent": "{name} asks whether to take it"
   },
   "text": {
     "show": "Show Text",
@@ -124,8 +183,9 @@
   },
   "save": {
     "title": "Save changes to “{name}”?",
-    "body": "Your annotations are lost if you close without saving.",
-    "discard": "Don’t Save"
+    "body": "What you changed is lost if you close without saving.",
+    "discard": "Don’t Save",
+    "failed": "The file could not be saved. Save a copy somewhere else."
   },
   "page-view": {
     "pages": "Pages",
@@ -141,12 +201,21 @@
   },
   "print": {
     "failed": "“{name}” was not printed",
-    "locked": "Printing a document that needs a password is not possible yet.",
     "unreadable": "The document could not be read.",
     "unavailable": "The print window did not open."
   },
   "signature": {
     "title": "Draw your signature",
+    "type-title": "Type your name",
+    "yours": "Your signature",
+    "draw-new": "Draw a new one",
+    "type-new": "Type your name",
+    "name": "Your name",
+    "use": "Use",
+    "draw-instead": "Draw it instead",
+    "type-instead": "Type it instead",
+    "remove": "Remove this signature",
+    "removed": "Signature removed",
     "clear": "Clear"
   }
 }
