@@ -292,6 +292,9 @@ void GlesTextureManager::unload(TextureHandle& handle) {
   if (handle.id != 0) {
     const auto it = std::ranges::find(m_textures, handle.id);
     if (handle.generation == m_generation && it != m_textures.end()) {
+      if (m_beforeChange) {
+        m_beforeChange(handle.id);
+      }
       GLuint texture = toGlesTexture(handle.id);
       glDeleteTextures(1, &texture);
       m_textures.erase(it);
@@ -328,10 +331,18 @@ bool GlesTextureManager::updateSubImage(
     return false;
   }
 
+  if (m_beforeChange) {
+    m_beforeChange(handle.id);
+  }
   const GLenum glFormat = toGlesFormat(format);
   glBindTexture(GL_TEXTURE_2D, toGlesTexture(handle.id));
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  clearGlErrors();
   glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, glFormat, GL_UNSIGNED_BYTE, data);
+  if (const GLenum err = glGetError(); err != GL_NO_ERROR) {
+    kLog.warn("glTexSubImage2D failed for {}x{} at {},{} (format=0x{:x}): 0x{:x}", width, height, x, y, glFormat, err);
+    return false;
+  }
   return true;
 }
 

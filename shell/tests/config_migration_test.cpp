@@ -613,6 +613,27 @@ namespace {
     expect(place(std::format("config_version = 31\n{}[dock]\nplace = \"panel\"\n", bottom)) == "panel", "a chosen place changed");
   }
 
+  void checkKeyboardOpenMigration() {
+    const auto migrated = [](std::string_view keys, int version = 28) {
+      toml::table root = toml::parse(std::format("config_version = {}\n[on_screen_keyboard]\n{}", version, keys));
+      noctalia::config::schema::Diagnostics diag;
+      (void)noctalia::config::applyPendingConfigMigrations(root, kNoBase, version, diag);
+      expect(!root["on_screen_keyboard"]["open_on_touch"], "open_on_touch survived the migration");
+      return root["on_screen_keyboard"]["open"].value<std::string>();
+    };
+    expect(migrated("open_on_touch = true\n") == "touch", "a switch that was on did not become touch");
+    expect(migrated("open_on_touch = false\n") == "never", "a switch that was off did not become never");
+    expect(migrated("open_on_touch = false\nopen = \"click\"\n") == "click", "a chosen value was overwritten");
+    expect(!migrated("design = \"pocket\"\n").has_value(), "a file without the switch gained a value");
+    expect(migrated("open_on_touch = false\n", 38) == "never", "a file `next` wrote kept the old switch");
+
+    toml::table handWritten = toml::parse("[on_screen_keyboard]\nopen_on_touch = false\n");
+    noctalia::config::LegacyConfigIssues issues;
+    noctalia::config::normalizeLegacyConfig(handWritten, issues);
+    expect(handWritten["on_screen_keyboard"]["open"].value<std::string>() == "never", "config.toml was not migrated");
+    expect(hasIssuePath(issues, "on_screen_keyboard.open_on_touch"), "config.toml open_on_touch gave no reminder");
+  }
+
   void checkPluginSourcesMigration() {
     const auto migrate = [](std::string_view text, const toml::table& base) {
       toml::table root = toml::parse(text);
@@ -689,8 +710,9 @@ namespace {
       "control_center_button"
   };
   const std::vector<std::string> kDefaultIslandEnd = {
-      "tray",          "shelf",         "clipboard",      "screenshot",    "island_break",         "island_network",
-      "island_bluetooth", "island_volume", "island_battery", "notifications", "control_center_button"
+      "tray",           "shelf",          "clipboard",          "screenshot",      "island_break",       "typing_language",
+      "island_network", "island_bluetooth", "island_volume",    "island_battery",  "notifications",      "on_screen_keyboard",
+      "control_center_button"
   };
 
   BarConfig resolveBar(const BarConfig& base) {
@@ -722,8 +744,11 @@ namespace {
     customStart.startWidgets = {"clock"};
     customStart.endWidgets = kPreviousDefaultEnd;
     const BarConfig resolved = resolveBar(customStart);
-    // It got the volume symbol long before the tools came, and gets nothing more: a rearranged bar stays as it is.
-    expect(resolved.endWidgets == divided.endWidgets, "a bar with a custom start lane got the tools");
+    // It got the volume symbol and the keyboard's button before the tools came, and gets nothing more.
+    const std::vector<std::string> kept{"tray", "island_break", "typing_language", "island_network", "island_bluetooth", "island_volume",
+                                        "island_battery", "notifications", "on_screen_keyboard", "island_divider",
+                                        "control_center_button"};
+    expect(resolved.endWidgets == kept, "a bar with a custom start lane got the tools");
     expect(resolved.startWidgets == std::vector<std::string>{"clock"}, "the upgrade rewrote a custom start lane");
   }
 
@@ -867,7 +892,7 @@ namespace {
         "[shell.session]\nshow_shortcuts = false\n"
         "[idle]\npre_action_fade_seconds = 5.0\n"
         "[notification]\nshow_actions = false\n"
-        "[osd]\norientation = \"vertical\"\nhide_delay_ms = 2000\nmonitors = [\"DP-1\"]\n"
+        "[osd]\norientation = \"vertical\"\nposition = \"top_left\"\nhide_delay_ms = 2000\nmonitors = [\"DP-1\"]\n"
         "[osd.kinds]\nvolume = false\ncustom = false\npower_profile = false\nkeyboard_backlight = false\n"
         "[location]\nlatitude = 1.0\nlongitude = 2.0\n"
     );
@@ -898,6 +923,7 @@ namespace {
     expect(!retiredRest["idle"]["pre_action_fade_seconds"], "idle.pre_action_fade_seconds not erased");
     expect(!retiredRest["notification"]["show_actions"], "notification.show_actions not erased");
     expect(!retiredRest["osd"]["hide_delay_ms"], "osd.hide_delay_ms not erased");
+    expect(!retiredRest["osd"]["position"], "osd.position not erased");
     expect(!retiredRest["osd"]["kinds"], "osd.kinds not erased");
     expect(!retiredRest["system"]["monitor"]["cpu_usage_activity_threshold"], "activity threshold not erased");
     expect(!retiredRest["shell"]["launcher"]["gif_api_key"], "launcher.gif_api_key not erased");
@@ -919,6 +945,7 @@ int main() {
   checkDockPlaceMigration();
   checkStatsMigration();
   checkLockedScreenOffMigration();
+  checkKeyboardOpenMigration();
   checkHiddenCenterWidgetsMigration();
   checkRetiredLookKeysMigration();
   checkDefaultIslandEndLane();

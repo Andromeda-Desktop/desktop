@@ -105,7 +105,7 @@ case ${1:-} in
       declare -A debs=()
       for fn in "${pkgname[@]}"; do debs[$fn]=${fn%-git}; done
     fi
-    [[ -z ${ANDROMEDA_CORE:-} ]] || unset 'debs[andromeda-files-git]' 'debs[andromeda-player-git]' 'debs[andromeda-viewer-git]' 'debs[andromeda-calculator-git]' 'debs[andromeda-editor-git]' 'debs[andromeda-time-git]' 'debs[andromeda-store-git]''debs[andromeda-terminal-git]' 'debs[andromeda-libdesk-git]'
+    [[ -z ${ANDROMEDA_CORE:-} ]] || unset 'debs[andromeda-files-git]' 'debs[andromeda-player-git]' 'debs[andromeda-viewer-git]' 'debs[andromeda-calculator-git]' 'debs[andromeda-editor-git]' 'debs[andromeda-time-git]' 'debs[andromeda-store-git]' 'debs[andromeda-terminal-git]' 'debs[andromeda-libdesk-git]'
     if [[ -n ${ANDROMEDA_ONLY:-} ]]; then
       declare -A wanted=()
       for fn in "${pkgname[@]}"; do wanted[$fn]=${debs[$fn]}; done

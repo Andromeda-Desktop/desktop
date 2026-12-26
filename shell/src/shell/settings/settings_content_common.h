@@ -78,11 +78,16 @@ namespace settings {
 
   [[nodiscard]] bool isBlankInput(std::string_view text);
   [[nodiscard]] std::string formatSliderValue(double value, bool integerValue);
+  // The text beside a slider: the value with its unit, a fraction without one as a percentage.
+  [[nodiscard]] std::string formatSliderText(double value, bool integerValue, const std::string& suffix);
   [[nodiscard]] std::optional<double> parseDoubleInput(std::string_view text);
 
   [[nodiscard]] std::vector<SelectOption> sessionActionKindOptions();
   [[nodiscard]] std::string
   sessionActionRowSummary(const std::vector<SelectOption>& kindOptions, const SessionPanelActionConfig& row);
   [[nodiscard]] std::string sessionActionDisplayTitle(const SessionPanelActionConfig& row);
+
+  // The first shortcut bound to `action`, as its keys are printed; empty when none is.
+  [[nodiscard]] std::string shortcutFor(const SettingsControl& compositor, std::string_view action);
 
 } // namespace settings

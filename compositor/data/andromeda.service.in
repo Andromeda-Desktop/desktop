@@ -15,7 +15,11 @@ Before=andromeda-session.target graphical-session.target
 [Service]
 Type=notify
 Slice=session.slice
+# Finishes a setup import or undo that a power cut stopped, before anything reads the settings.
+ExecStartPre=-/usr/lib/andromeda/andromeda-setup recover
 ExecStart=@ANDROMEDA_EXECUTABLE@
+# The second failure soon after an import brings the settings before it back.
+ExecStopPost=-/usr/lib/andromeda/andromeda-setup session-end compositor
 # A crash or a hung event loop restarts the compositor; andromeda.socket keeps the listening socket, so clients
 # reconnect to the same WAYLAND_DISPLAY.
 Restart=on-failure
@@ -25,7 +29,9 @@ RestartMode=direct
 RestartSec=0
 # The running compositor exports these to the user manager; a restart that inherits them would start nested.
 UnsetEnvironment=WAYLAND_DISPLAY WAYLAND_SOCKET DISPLAY
-WatchdogSec=5
+# The last resort. A machine out of memory holds the compositor for seconds, and a restart then closes every window for
+# nothing, so the compositor itself tells such a wait from a hang and asks for a restart 5 s into a hang (hang_watch.h).
+WatchdogSec=60
 # A clean exit (log out) stops the socket at once, so a client that reconnects in the gap cannot start a second
 # compositor. --no-block: the stop job must not wait for this unit, which is still stopping.
 ExecStopPost=/bin/sh -c '[ "$SERVICE_RESULT" != success ] || systemctl --user --no-block stop andromeda.socket'

@@ -18,6 +18,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace andromeda::index {
 
@@ -132,6 +133,17 @@ namespace andromeda::index {
     m_claimed.erase(id);
   }
 
+  bool ContentWorker::mayWork(Lane& lane) {
+    while (batteryLow(kLowBattery)) {
+      std::unique_lock lock(m_mutex);
+      if (lane.cv.wait_for(lock, kBatteryRecheck, [this] { return m_stop; })) {
+        return false;
+      }
+    }
+    const std::lock_guard lock(m_mutex);
+    return !m_stop;
+  }
+
   void ContentWorker::run(bool live) {
     lowerPriority(live);
     IndexDb db(m_dbFile);
@@ -148,38 +160,41 @@ namespace andromeda::index {
         }
         lane.woken = false;
       }
+      if (!live) {
+        do {
+          if (!mayWork(lane)) {
+            return;
+          }
+        } while (db.completeContentTasks());
+      }
       const auto start = std::chrono::steady_clock::now();
       std::size_t done = 0;
       std::optional<Extractor> extractor;
-      const auto tasks = live ? db.contentTasks(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                                    (std::chrono::system_clock::now() - kLiveWindow).time_since_epoch())
-                                                    .count(),
-                                                kLiveBatch)
-                              : db.contentTasks();
-      for (const ContentTask& task : tasks) {
-        while (batteryLow(kLowBattery)) {
-          std::unique_lock lock(m_mutex);
-          if (lane.cv.wait_for(lock, kBatteryRecheck, [this] { return m_stop; })) {
+      const std::int64_t since = live ? std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                            (std::chrono::system_clock::now() - kLiveWindow).time_since_epoch())
+                                            .count()
+                                      : 0;
+      bool helper = true;
+      // The live lane takes one batch of the newest files, the bulk lane one after another down to the oldest.
+      for (auto tasks = db.contentTasks(live ? kLiveBatch : kBulkBatch, since); helper && !tasks.empty();
+           tasks = live ? std::vector<ContentTask>{} : db.contentTasks(kBulkBatch, since, &tasks.back())) {
+        for (const ContentTask& task : tasks) {
+          if (!mayWork(lane)) {
             return;
           }
-        }
-        {
-          const std::lock_guard lock(m_mutex);
-          if (m_stop) {
-            return;
+          // The other lane may hold the file, or have read it since this list was made.
+          if (!claim(task.id)) {
+            continue;
           }
+          const Read read = db.needsContent(task.id, task.mtime) ? readOne(db, extractor, task) : Read::Skipped;
+          release(task.id);
+          if (read == Read::NoHelper) {
+            std::fprintf(stderr, "content: andromeda-index-extract did not start\n");
+            helper = false;
+            break;
+          }
+          done += read == Read::Done ? 1 : 0;
         }
-        // The other lane may hold the file, or have read it since this list was made.
-        if (!claim(task.id)) {
-          continue;
-        }
-        const Read read = db.needsContent(task.id, task.mtime) ? readOne(db, extractor, task) : Read::Skipped;
-        release(task.id);
-        if (read == Read::NoHelper) {
-          std::fprintf(stderr, "content: andromeda-index-extract did not start\n");
-          break;
-        }
-        done += read == Read::Done ? 1 : 0;
       }
       extractor.reset();
       if (done > 0) {

@@ -359,6 +359,7 @@ namespace ui {
     std::optional<double> minValue = std::nullopt;
     std::optional<double> maxValue = std::nullopt;
     std::optional<double> step = std::nullopt;
+    std::optional<double> stepRatio = std::nullopt;
     std::optional<double> value = std::nullopt;
     std::optional<bool> enabled = std::nullopt;
     std::optional<float> trackHeight = std::nullopt;
@@ -432,7 +433,6 @@ namespace ui {
     std::optional<float> contentScale = std::nullopt;
     std::optional<ScrollOrientation> orientation = std::nullopt;
     std::optional<bool> scrollbarVisible = std::nullopt;
-    std::optional<bool> scrollbarAutoHide = std::nullopt;
     std::optional<float> viewportPaddingH = std::nullopt;
     std::optional<float> maxContentWidth = std::nullopt;
     ScrollView::ContentAlign contentAlign = ScrollView::ContentAlign::Centre;

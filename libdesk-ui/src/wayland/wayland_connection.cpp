@@ -814,6 +814,10 @@ void WaylandConnection::notifyIdleCapabilitiesReady() {
   m_idleCapabilitiesReadyCallback();
 }
 
+void WaylandConnection::setTouchEventCallback(WaylandSeat::TouchEventCallback callback) {
+  m_seatHandler.setTouchEventCallback(std::move(callback));
+}
+
 void WaylandConnection::setPinchEventCallback(WaylandSeat::PinchEventCallback callback) {
   m_seatHandler.setPinchEventCallback(std::move(callback));
 }
@@ -1752,7 +1756,7 @@ void WaylandConnection::bindGlobal(
   }
   if (interfaceName == dsk_surface_manager_v1_interface.name) {
     m_dskSurfaceManager = static_cast<dsk_surface_manager_v1*>(
-        wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 33U))
+        wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 36U))
     );
     return;
   }

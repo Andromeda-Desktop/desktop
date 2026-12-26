@@ -196,6 +196,7 @@ namespace andromeda {
           real("glass_blur", 0.0, 1.0, &A::glassBlur),
           real("glass_lens", 0.0, 1.0, &A::glassLens),
           boolean("edge_reflection", &A::edgeReflection),
+          real("edge_reflection_strength", 0.0, 1.0, &A::edgeReflectionStrength),
           real("window_glass_tint", 0.0, 1.0, &A::windowGlassTint),
           real("window_glass_blur", 0.0, 1.0, &A::windowGlassBlur),
           boolean("reduce_transparency", &A::reduceTransparency),

@@ -24,6 +24,7 @@ namespace settings {
     constexpr std::array<S, 1> kShortcuts{S::Shortcuts};
     constexpr std::array<S, 1> kDevices{S::Devices};
     constexpr std::array<S, 1> kPower{S::Power};
+    constexpr std::array<S, 1> kSetup{S::Setup};
     constexpr std::array<S, 2> kPrivacy{S::Security, S::Location};
     constexpr std::array<S, 2> kDateTime{S::DateTime, S::Calendar};
     constexpr std::array<S, 1> kLanguage{S::Language};
@@ -68,7 +69,7 @@ namespace settings {
         {"changes", kSys, "history", false},
     }};
 
-    constexpr std::array<SettingsPart, 35> kParts{{
+    constexpr std::array<SettingsPart, 36> kParts{{
         {"appearance", "appearance", kAppearance},
         {"wallpaper", "wallpaper", kWallpaper},
         {"desktop-dock", "desktop-dock", kDock},
@@ -103,6 +104,7 @@ namespace settings {
         {"software-update", "updates-about"},
         {"about", "updates-about", kAbout},
         {"problems", "updates-about"},
+        {"your-setup", "updates-about", kSetup},
         {"changes", "changes"},
     }};
 
@@ -111,7 +113,7 @@ namespace settings {
       std::string_view id;
       std::string_view part;
     };
-    constexpr std::array<Alias, 17> kAliases{{
+    constexpr std::array<Alias, 16> kAliases{{
         {"dock", "desktop-dock"},
         {"panels", "bar"},
         {"control-center", "bar"},
@@ -128,7 +130,6 @@ namespace settings {
         {"live-captions", "accessibility"},
         {"voice-typing", "accessibility"},
         {"text-in-pictures", "screenshot"},
-        {"setup", "about"},
     }};
 
     // A path prefix that moves its rows to another part; the first match wins.
@@ -190,6 +191,7 @@ namespace settings {
         {"andromeda.appearance.glass_blur", "glass"},
         {"andromeda.appearance.glass_lens", "glass"},
         {"andromeda.appearance.edge_reflection", "glass"},
+        {"andromeda.appearance.edge_reflection_strength", "glass"},
         {"andromeda.appearance.window_glass_tint", "window-glass"},
         {"andromeda.appearance.window_glass_blur", "window-glass"},
         {"shell.settings_window_translucent", "window-glass"},
@@ -297,7 +299,6 @@ namespace settings {
         {"notification.history_retention_hours", "history"},
         {"notification.filter", "apps"},
         {"osd.enabled", "osd"},
-        {"osd.position", "osd"},
         // Displays
         {"nightlight.enabled", "night-light"},
         {"nightlight.temperature_night", "night-light"},
@@ -415,8 +416,27 @@ namespace settings {
         {"datetime.local_rtc", "clock", true},
         {"weather.enabled", "weather"},
         {"weather.unit", "weather"},
+        // Language
+        {"shell.lang", "~language", true},
         // Problems
         {"andromeda.general.developer_diagnostics", "diagnostics", true},
+        // Accessibility's sub-pages
+        {"andromeda.input.accessibility.sticky_keys", "typing"},
+        {"andromeda.input.accessibility.slow_keys", "typing"},
+        {"andromeda.input.accessibility.bounce_keys", "typing"},
+        {"andromeda.input.accessibility.mouse_keys", "pointer-keys"},
+        {"andromeda.input.accessibility.mouse_keys_speed", "pointer-keys"},
+        {"andromeda.input.accessibility.accessibility_shortcuts", "~shortcuts"},
+        {"andromeda.input.accessibility.hover_click", "~hover-click"},
+        {"andromeda.input.accessibility.hover_click_delay", "~hover-click"},
+        {"andromeda.input.accessibility.zoom", "zoom"},
+        {"andromeda.input.accessibility.zoom_style", "zoom"},
+        {"andromeda.input.accessibility.zoom_level", "zoom"},
+        {"andromeda.input.accessibility.zoom_pointer", "zoom-follow"},
+        {"andromeda.input.accessibility.zoom_follow_caret", "zoom-follow"},
+        {"andromeda.input.accessibility.zoom_follow_focus", "zoom-follow"},
+        {"accessibility.mono_audio", "hearing"},
+        {"accessibility.flash_screen_on_alerts", "hearing"},
     });
     // Rows a part draws by hand: the Date and time part's Formats and Calendar cards, the pictures, the pages of
     // pieces.
@@ -434,6 +454,7 @@ namespace settings {
          "shell.shadow.alpha", "shell.settings_window_translucent", "accessibility.text_scale",
          "accessibility.ui_scale", "andromeda.appearance.glass_tint", "andromeda.appearance.glass_blur",
          "andromeda.appearance.glass_lens", "andromeda.appearance.edge_reflection",
+         "andromeda.appearance.edge_reflection_strength",
          "andromeda.appearance.window_glass_tint", "andromeda.appearance.window_glass_blur",
          "andromeda.appearance.border_width", "andromeda.appearance.shadow.enabled", "andromeda.animation.enabled",
          "andromeda.animation.speed", "andromeda.screen_corners.enabled",
@@ -524,6 +545,9 @@ namespace settings {
 
   std::string settingRowKey(const SettingEntry& entry) {
     if (entry.path.empty()) {
+      if (const auto* link = std::get_if<PageLinkSetting>(&entry.control)) {
+        return link->id;
+      }
       const auto* toggle = std::get_if<ToggleSetting>(&entry.control);
       return toggle != nullptr ? toggle->id : std::string{};
     }
@@ -590,6 +614,7 @@ namespace settings {
     // The calendar's buttons: its accounts, and where the events are kept.
     const bool calendarButton = entry.section == SettingsSection::Calendar && entry.path.empty();
     return entry.section == SettingsSection::Hooks
+        || entry.section == SettingsSection::Setup
         || calendarButton
         // The Lock screen page's two buttons. The one that copies the look to the login screen stands with its switch.
         || (entry.section == SettingsSection::Security
@@ -600,6 +625,8 @@ namespace settings {
         || (entry.path.empty() && settingsPartForEntry(entry).id == "launcher")
         // All of the Accessibility page's.
         || settingsPartForEntry(entry).id == "accessibility"
+        // Text in pictures stands under the screenshots.
+        || entry.section == SettingsSection::TextInPictures
         // All of the Notifications page's, the rows of each focus with them.
         || entry.section == SettingsSection::Notifications
         // The button of the widgets' editor.
@@ -628,12 +655,12 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 27> kOwn{
+    constexpr std::array<std::string_view, 28> kOwn{
         "accessibility", "screenshot", "notifications", "launcher",  "lock-screen",     "bar",      "appearance",
         "wallpaper",     "about",      "wifi",          "bluetooth", "network",         "printers", "sound",
         "mouse",         "users",      "sign-in",       "privacy",   "software-update", "problems", "changes",
         "power",         "windows",    "keyboard",      "shortcuts", "displays",
-        "games",
+        "your-setup",    "games",
     };
     return std::ranges::contains(kOwn, partId);
   }
@@ -665,6 +692,10 @@ namespace settings {
       if (std::ranges::contains(part.sections, section)) {
         return part;
       }
+    }
+    // A page drawn by hand lists no sections: the one with its name is its own.
+    if (const auto* named = std::ranges::find(kParts, settingsSectionId(section), &SettingsPart::id); named != kParts.end()) {
+      return *named;
     }
     if (const auto* alias = std::ranges::find(kAliases, settingsSectionId(section), &Alias::id);
         alias != kAliases.end()) {

@@ -3,7 +3,7 @@
 
 Every Gaze call is appended to argv[1]. The test drives it through dsk.test.Gaze: SetEnrolled(b), SetClaimFails(b),
 Finish(result, rgb, ir, judged) ends the running verify with VerifyStatus, Status(s) sends FaceStatus, Sleep(b) sends
-PrepareForSleep, and Quit() exits as if gazed died. Answers PamInternal like gazed. ListFaces, DeleteFace and
+PrepareForSleep (login1's own sleep calls send it too), and Quit() exits as if gazed died. Answers PamInternal like gazed. ListFaces, DeleteFace and
 RenameFace work on two stored faces.
 """
 import os
@@ -139,6 +139,39 @@ class Login(dbus.service.Object):
     @dbus.service.method(TEST, in_signature="b")
     def Sleep(self, sleeping):
         self.PrepareForSleep(sleeping)
+
+    # A power call sleeps at once, as logind does; the test wakes it with Sleep(false).
+    def sleep_now(self, method, flags):
+        record(f"{method} {flags}")
+        self.PrepareForSleep(True)
+
+    @dbus.service.method(LOGIN, in_signature="t")
+    def SuspendWithFlags(self, flags):
+        self.sleep_now("SuspendWithFlags", flags)
+
+    @dbus.service.method(LOGIN, in_signature="t")
+    def HibernateWithFlags(self, flags):
+        self.sleep_now("HibernateWithFlags", flags)
+
+    @dbus.service.method(LOGIN, in_signature="t")
+    def SuspendThenHibernateWithFlags(self, flags):
+        self.sleep_now("SuspendThenHibernateWithFlags", flags)
+
+    @dbus.service.method(LOGIN, out_signature="a(ssssuu)")
+    def ListInhibitors(self):
+        return []
+
+    @dbus.service.method(LOGIN, out_signature="a(susso)")
+    def ListSessions(self):
+        return []
+
+    @dbus.service.method(LOGIN, out_signature="s")
+    def CanHibernate(self):
+        return "yes"
+
+    @dbus.service.method(LOGIN, out_signature="s")
+    def CanSuspendThenHibernate(self):
+        return "yes"
 
     @dbus.service.method(LOGIN, in_signature="ssss", out_signature="h")
     def Inhibit(self, what, who, why, mode):

@@ -6,7 +6,8 @@
 // at most that version (5 makes a client that cannot be suspended). While the file named by STOP_FILE exists, it
 // requests no further callback and prints "stopped". It binds dsk_surface_v1 and prints "presence <value>" for each
 // dsk_surface_v1.presence event. With CHILDREN=1 it also maps a subsurface and an xdg popup, each with its own
-// dsk_surface_v1, and prints "sub-presence <value>" and "popup-presence <value>" for their presence events.
+// dsk_surface_v1, and prints "sub-presence <value>" and "popup-presence <value>" for their presence events. With
+// CALLBACK_ONLY=1 it draws once and then only asks for the next callback.
 // Usage: background-client [title].
 
 #include "content-type-v1-client-protocol.h"
@@ -45,6 +46,7 @@ namespace {
     int configuredWidth = 0;
     int configuredHeight = 0;
     bool mapped = false;
+    bool drawn = false;
     bool suspended = false;
     bool dskRequested = false;
     wl_surface* popupSurface = nullptr;
@@ -80,8 +82,11 @@ namespace {
 
   void requestFrame(State& state) {
     wl_callback_add_listener(wl_surface_frame(state.surface), &kFrameListener, &state);
-    wl_surface_attach(state.surface, state.buffer, 0, 0);
-    wl_surface_damage_buffer(state.surface, 0, 0, state.width, state.height);
+    if (!state.drawn || std::getenv("CALLBACK_ONLY") == nullptr) {
+      wl_surface_attach(state.surface, state.buffer, 0, 0);
+      wl_surface_damage_buffer(state.surface, 0, 0, state.width, state.height);
+      state.drawn = true;
+    }
     wl_surface_commit(state.surface);
   }
 
@@ -216,6 +221,8 @@ namespace {
       .document_observer = [](void*, dsk_surface_v1*, uint32_t) {},
       .document_placement = [](void*, dsk_surface_v1*, uint32_t) {},
       .ink = [](void*, dsk_surface_v1*, dsk_shape_v1*, uint32_t, uint32_t) {},
+      .moving = [](void*, dsk_surface_v1*, uint32_t) {},
+      .glass_mask_ink = [](void*, dsk_surface_v1*, uint32_t, uint32_t) {},
   };
   void addDskListener(State& state, wl_surface* surface, const char* label) {
     if (state.dskManager != nullptr) {

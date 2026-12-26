@@ -5,6 +5,7 @@
 #include "i18n/i18n.h"
 #include "net/url_open.h"
 #include "notification/notification_filter.h"
+#include "render/scene/input_area.h"
 #include "shell/dock/pinned_apps.h"
 #include "shell/settings/bar_widget_editor.h"
 #include "shell/settings/idle_times.h"
@@ -27,6 +28,7 @@
 #include "ui/controls/toggle.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/string_utils.h"
 
 #include <algorithm>
 #include <array>
@@ -195,6 +197,9 @@ namespace settings {
                 }
               }
               setOverride(path, ordered);
+            },
+            .configure = [&](Checkbox& box) {
+              box.focusArea()->setTabFocusKey(StringUtils::join(path, ".") + "=" + optionValue);
             },
         });
         item->addChild(std::move(checkbox));
@@ -383,7 +388,7 @@ namespace settings {
         it->second = std::min(it->second, place);
       }
     }
-    const auto groupKeyOf = [&](const SettingEntry& entry) {
+    const auto groupKeyOf = [&](const SettingEntry& entry) -> std::string {
       return cardPlace.contains(entry.group) ? entry.group : barSettingContentSectionKey(entry) + '\x1F' + entry.group;
     };
     // Coalesce entries by card so each one renders once even if its entries were declared non-contiguously in the
@@ -477,6 +482,10 @@ namespace settings {
         makeRow(*activeGroupBody, entry, makeSearchPickerButton(entry, *picker));
       } else if (const auto* multi = std::get_if<MultiSelectSetting>(&entry.control)) {
         makeMultiSelectBlock(*activeGroupBody, entry, *multi);
+      } else if (const auto* link = std::get_if<PageLinkSetting>(&entry.control)) {
+        page_rows::addInfoRow(
+            *activeGroupBody, std::string_view{}, entry.title, link->value, scale, link->open
+        );
       } else {
         makeRow(*activeGroupBody, entry, factory.makeEntryControl(entry));
       }

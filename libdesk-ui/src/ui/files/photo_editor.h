@@ -28,7 +28,7 @@ class Renderer;
 class TextureShaderNode;
 struct KeyboardEvent;
 
-// The Gallery's photo edits (rulebook 9.17): the photo keeps its place, the crop's handles and the straighten ruler stay
+// The Gallery's photo edits (rulebook 9.19): the photo keeps its place, the crop's handles and the straighten ruler stay
 // with it, and the bar at the bottom holds the controls of one group. The host reads and writes the files.
 class PhotoEditor final : public Node {
 public:

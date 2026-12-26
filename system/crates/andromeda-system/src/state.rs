@@ -87,7 +87,7 @@ const FIELDS: &[(&str, Type)] = &[
     ("unit.with_desktop", Type::Bool),
 ];
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot(HashMap<&'static str, Value>);
 
 pub struct Fields;

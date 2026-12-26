@@ -6,6 +6,7 @@
 #include "core/log.h"
 #include "protocols/async_file_writer.h"
 #include "andromeda_data_dir.h"
+#include "protocols/setup_layer.h"
 #include "protocols/xdg_dirs.h"
 
 #include <sys/stat.h>
@@ -194,15 +195,21 @@ namespace andromeda {
       configStore().beginLoad(watchPaths);
       const std::filesystem::path settingsFile = managedSettingsFile(rootPath);
       configStore().addWatchPath(settingsFile);
+      // A config named with -c or config-replace is complete as it is; the setup belongs to the user's own config.
+      const std::filesystem::path setupLayer =
+          configStore().isImplicitConfig(rootPath) ? setup_layer::file("compositor") : std::filesystem::path();
+      if (!setupLayer.empty()) {
+        configStore().addWatchPath(setupLayer);
+      }
       const ConfigPathProbe root = probeConfigPath(rootPath);
       std::error_code settingsError;
       if (root.kind == ConfigPathKind::Missing && !std::filesystem::exists(settingsFile, settingsError) &&
-          !pendingFileText(settingsFile)) {
+          !pendingFileText(settingsFile) && !setup_layer::exists(setupLayer)) {
         if (configStore().overrides().empty()) {
           return ConfigParseOutcome::Missing;
         }
-        return parseConfig(out, effective, nullptr) == ConfigParseOutcome::Loaded ? ConfigParseOutcome::Missing
-                                                                                  : ConfigParseOutcome::Failed;
+        return parseConfig(out, effective, nullptr, {}) == ConfigParseOutcome::Loaded ? ConfigParseOutcome::Missing
+                                                                                      : ConfigParseOutcome::Failed;
       }
       if (root.kind == ConfigPathKind::Unavailable) {
         const std::string reason = root.error ? root.error.message() : "not a regular file";
@@ -212,7 +219,7 @@ namespace andromeda {
         );
         return ConfigParseOutcome::Failed;
       }
-      return parseConfig(out, effective, &rootPath);
+      return parseConfig(out, effective, &rootPath, setupLayer);
     }
 
     std::string
@@ -281,6 +288,15 @@ namespace andromeda {
     animation.windowsOut.style = "fade";
     animation.windowsMove.enabled = false;
     animation.windowsResize.enabled = false;
+    animation.windowsDrag.physics = false;
+    // Nothing tells what an event's effect shader moves.
+    for (std::string* effect : {
+             &animation.windowsIn.effect, &animation.windowsOut.effect, &animation.windowsMove.effect,
+             &animation.overview.effect, &animation.border.effect, &animation.dimUnfocused.effect,
+             &animation.layers.effect
+         }) {
+      effect->clear();
+    }
     // A workspace switch crossfades in place instead of sliding (rulebook 7.8): both workspaces stay live while the
     // incoming one fades over the outgoing one.
     constexpr std::string_view kCrossfade = "andromeda-reduce-motion-crossfade";

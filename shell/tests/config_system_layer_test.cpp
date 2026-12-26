@@ -48,6 +48,16 @@ int main() {
   const auto userOnly = noctalia::config::mergeConfigWithIncludes(user.string(), {}).merged;
   ok &= expect(!userOnly["bar"]["height"], "without system dirs only the user files merge");
 
+  ::setenv("ANDROMEDA_SETUP_DIR", (root / "setup").c_str(), 1);
+  write(root / "setup" / "shell.toml", "drop = [[\"bar\", \"height\"]]\n[settings.bar]\nposition = \"right\"\n");
+  const auto withSetup = noctalia::config::mergeConfigWithIncludes(user.string(), dirs).merged;
+  ok &= expect(withSetup["bar"]["position"].value_or(std::string{}) == "right", "the setup in use wins over the user file");
+  ok &= expect(!withSetup["bar"]["height"], "a path the setup replaces is not read from the files under it");
+  ok &= expect(withSetup["bar"]["layer"].value_or(std::string{}) == "top", "a path the setup does not name is kept");
+  write(root / "setup" / "shell.toml", "drop = [");
+  ok &= expect(!noctalia::config::mergeConfigWithIncludes(user.string(), dirs).firstError.empty(), "a damaged setup is an error");
+  ::unsetenv("ANDROMEDA_SETUP_DIR");
+
   ::unsetenv("XDG_CONFIG_DIRS");
   const auto fallback = noctalia::config::systemConfigDirs(user.string());
   ok &= expect(fallback.size() == 1 && fallback[0] == fs::path("/etc/xdg/andromeda/shell"), "unset falls back to /etc/xdg");

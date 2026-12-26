@@ -45,6 +45,8 @@ The packaged starting configuration ([`examples/config.toml`](https://github.com
 | Mod+P                  | Toggle pin for the focused window           |
 | Mod+W                  | Toggle tabs for the focused column          |
 | Mod+O                  | Toggle the overview                         |
+| Mod+Alt+8              | Turn Zoom on or off                         |
+| Mod+Alt+= / Mod+Alt+-  | Zoom in or out                              |
 | Mod+1..9               | Switch workspace on focused monitor         |
 | Mod+Shift+1..9         | Move focused window to workspace and follow |
 

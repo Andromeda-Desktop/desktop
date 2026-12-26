@@ -120,7 +120,7 @@ namespace andromeda {
         .tint = static_cast<float>(a.glassTint),
         .blur = static_cast<float>(a.glassBlur),
         .lens = static_cast<float>(a.glassLens),
-        .edgeLight = a.edgeReflection,
+        .edgeLight = a.edgeReflection ? static_cast<float>(a.edgeReflectionStrength) : 0.0F,
         .reduceTransparency = a.reduceTransparency || !a.blur.enabled,
         .increaseContrast = a.increaseContrast,
     };
@@ -133,6 +133,7 @@ namespace andromeda {
         .blur = static_cast<float>(a.glassBlur),
         .lens = static_cast<float>(a.glassLens),
         .edgeReflection = a.edgeReflection,
+        .edgeReflectionStrength = static_cast<float>(a.edgeReflectionStrength),
         .windowTint = static_cast<float>(a.windowGlassTint),
         .windowBlur = static_cast<float>(a.windowGlassBlur),
         .reduceTransparency = a.reduceTransparency,
@@ -164,9 +165,40 @@ namespace andromeda {
     return wlr_scene_exact_shape_bounds(&box, rotation);
   }
 
+  void SurfaceBlur::setMaskShape(float spread, float thickness) {
+    m_maskSpread = spread;
+    m_maskThickness = thickness;
+  }
+
+  void SurfaceBlur::setFront(wlr_scene_buffer* source, float strength) {
+    if (m_node != nullptr) {
+      wlr_scene_blur_set_front(m_node, source, strength);
+    }
+  }
+
   void SurfaceBlur::setMerge(const std::vector<MergedShape>& shapes, int reach) {
     m_merge = shapes;
     m_mergeReach = reach;
+  }
+
+  bool SurfaceBlur::wanted(
+      const SurfaceBlurOptions& options, float surfaceOpacity, wlr_surface* surface, const wlr_box& surfaceBox
+  ) const {
+    // A compositor opacity below 1 makes even a client-declared opaque surface
+    // reveal the backdrop, so it also requires a blur node. Its opacity does
+    // not attenuate the blur itself: client-provided alpha does not either.
+    // Without blur, role glass still draws its solid tone.
+    return (config().appearance.blur.enabled || m_look)
+        && options.enabled.value_or(false)
+        && (options.always || surfaceOpacity < 1.0F || surfaceTransparent(surface, surfaceBox));
+  }
+
+  bool SurfaceBlur::joinsContent(const SurfaceBlurOptions& options) const {
+    return options.optimized.value_or(config().appearance.blur.optimized)
+        && !m_live
+        && !m_look
+        && !m_fadeFromSource
+        && options.ignoreAlpha <= 0.0F;
   }
 
   void SurfaceBlur::update(
@@ -191,12 +223,7 @@ namespace andromeda {
         return;
       }
     }
-    // A compositor opacity below 1 makes even a client-declared opaque surface
-    // reveal the backdrop, so it also requires a blur node. Its opacity does
-    // not attenuate the blur itself: client-provided alpha does not either.
-    // Without blur, role glass still draws its solid tone.
-    const bool glass = (cfg.enabled || m_look) && options.enabled.value_or(false)
-        && (options.always || surfaceOpacity < 1.0F || surfaceTransparent(surface, surfaceBox));
+    const bool glass = wanted(options, surfaceOpacity, surface, surfaceBox);
     const bool probeOnly = m_probe && !glass;
     const bool want = (glass || probeOnly) && drawBox.width > 0 && drawBox.height > 0;
     if (!want) {
@@ -250,6 +277,7 @@ namespace andromeda {
     if (!fx_corner_radii_eq(m_node->corners, corners)) {
       wlr_scene_blur_set_corner_radii(m_node, corners);
     }
+    wlr_scene_blur_set_shape(m_node, m_maskSpread, m_maskThickness);
     wlr_scene_blur_set_flare_across(m_node, m_flareAcross);
     wlr_scene_blur_set_liquid(m_node, m_liquid);
     wlr_scene_blur_set_rim(m_node, m_rim);
@@ -374,7 +402,7 @@ namespace andromeda {
     return m_node != nullptr && wlr_scene_blur_poll_backdrop(m_node, luminance);
   }
 
-  bool SurfaceBlur::backdropPending() const { return m_node != nullptr && wlr_scene_blur_backdrop_pending(m_node); }
+  int SurfaceBlur::backdropPollMs() const { return m_node != nullptr ? wlr_scene_blur_backdrop_poll_ms(m_node) : 0; }
 
   void SurfaceBlur::setAlpha(float alpha) {
     if (m_alpha == alpha) {

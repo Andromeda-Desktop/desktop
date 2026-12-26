@@ -149,7 +149,7 @@ struct PanelSheet {
   // How the running close returns; a reopen turns the same motion around.
   enum class CloseMotion : std::uint8_t { Fade, Attached, Pieces, Morph, Scale };
   CloseMotion m_closeMotion = CloseMotion::Fade;
-  AnimationManager::Id m_closeEnd = 0; // the shell spring that ends a pieces or scale close
+  AnimationManager::Id m_closeEnd = 0; // the shell spring that ends a pieces close
   AnimationManager::Id m_rootFade = 0;
   struct Hop {
     SheetHop face;
@@ -343,6 +343,8 @@ public:
   // Callback returning every bar wl_surface. Used to seed the focus
   // grab whitelist so bar widgets keep receiving clicks while a panel is open.
   void setFocusGrabBarSurfacesProvider(std::function<std::vector<wl_surface*>()> provider);
+  // True while the on-screen keyboard is open: a floating panel then opens below it, so its field can be typed into.
+  void setBelowKeyboardProvider(std::function<bool()> provider) { m_belowKeyboard = std::move(provider); }
   void setPanelClosedCallback(std::function<void()> callback);
   void setPanelOpenedCallback(std::function<void()> callback);
   // An open card grew or shrank to its content; on each frame of the change.
@@ -383,6 +385,8 @@ public:
 
   // From the surface initialize until it is destroyed, the close animation included.
   [[nodiscard]] bool isOpen() const noexcept;
+  // The open panel animates out; opening it again turns it around.
+  [[nodiscard]] bool isClosing() const noexcept;
   [[nodiscard]] bool isOpenPanel(std::string_view panelId) const noexcept;
   [[nodiscard]] bool targetsAnotherOutput(std::string_view panelId, wl_output* triggerOutput) const;
   [[nodiscard]] bool isPanelTransitionActive() const noexcept;
@@ -532,6 +536,7 @@ private:
   // Closes the panel in hand for another one; true when it is still returning.
   bool closeForSuccessor();
   void dropInput();
+  void closeMenus();
   void endRetiring();
   // `panelId` is still returning on `request`'s output: turns it around. False when it has to open anew.
   bool reopenReturning(std::string_view panelId, const PanelOpenRequest& request);
@@ -546,6 +551,8 @@ private:
   // for its first frame. The panel rect is excluded separately because
   // same-layer stacking order is compositor-defined.
   void activateClickShield(LayerShellLayer layer);
+  // The active panel's layer when it is not attached to a bar.
+  [[nodiscard]] LayerShellLayer floatingLayer() const;
   // Called AFTER the panel surface is mapped so the panel wl_surface is
   // available for the whitelist. No-op when focus-grab is unavailable.
   void activateFocusGrab();
@@ -697,6 +704,7 @@ private:
       m_attachedPanelGeometryCallback;
   std::function<std::vector<InputRect>(wl_output*)> m_clickShieldExcludeRectsProvider;
   std::function<std::vector<wl_surface*>()> m_focusGrabBarSurfacesProvider;
+  std::function<bool()> m_belowKeyboard;
   std::function<void()> m_panelClosedCallback;
   std::function<void()> m_panelOpenedCallback;
   std::function<void()> m_panelResizedCallback;

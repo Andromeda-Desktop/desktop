@@ -3,6 +3,7 @@
 #include <glib.h>
 
 #include "core/files/file_info.h"
+#include "i18n/i18n.h"
 
 #include <array>
 #include <cctype>
@@ -34,16 +35,17 @@ std::string formatFileDate(std::int64_t mtimeNs) {
   ::localtime_r(&t, &local);
   ::localtime_r(&now, &today);
   std::array<char, 64> buf{};
-  const char* fmt = local.tm_year == today.tm_year && local.tm_yday == today.tm_yday ? "Today, %H:%M"
+  const bool isToday = local.tm_year == today.tm_year && local.tm_yday == today.tm_yday;
+  const char* fmt = isToday                                                       ? "%H:%M"
       : local.tm_year == today.tm_year                                             ? "%-d %b, %H:%M"
                                                                                    : "%-d %b %Y";
   std::strftime(buf.data(), buf.size(), fmt, &local);
-  return buf.data();
+  return isToday ? i18n::tr("file-browser.today-at", "time", buf.data()) : std::string(buf.data());
 }
 
 std::string fileKindLabel(const FileInfo& info) {
   if (info.isDir) {
-    return "Folder";
+    return i18n::tr("ui.dialogs.file.entry.folder");
   }
   // g_content_type_get_description reads shared-mime-info; cache per type, it is called per bound row.
   static std::unordered_map<std::string, std::string> cache;

@@ -132,7 +132,6 @@ std::unique_ptr<Node> TrackPanel::list(List& out, std::vector<ContextMenuControl
                                 .viewportPaddingH = 0.0F, .viewportPaddingV = 0.0F, .radius = 0.0F});
   scroll->clearFill();
   scroll->clearBorder();
-  scroll->setReserveScrollbarGutter(false);
   scroll->setSize(columnWidth() * s, listHeight(rows) * s);
   scroll->content()->addChild(std::move(control));
   return scroll;
@@ -433,7 +432,7 @@ void TrackPanel::buildAppearance() {
         ui::stepper({.out = target, .minValue = min, .maxValue = max, .step = increment, .value = value,
                      .scale = s, .valueSuffix = "%", .onValueChanged = std::move(change)}));
   };
-  page->addChild(step("player.appearance.size", &m_size, 70, 160, 10, m_style.size,
+  page->addChild(step("player.appearance.size", &m_size, Caption::kSmallest, Caption::kLargest, 10, m_style.size,
       [this](int size) { auto next = m_style; next.size = size; edit(next); }));
   page->addChild(label("player.appearance.edge"));
   std::vector<ui::SegmentedOption> edges{{i18n::tr("player.appearance.auto")}, {i18n::tr("player.appearance.plain")},

@@ -5,6 +5,7 @@
 #include "async_file_wait.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "tests/async_file_wait.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -38,7 +39,7 @@ namespace {
 int main() {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-lane-override-" + std::to_string(::getpid()));
-  std::filesystem::remove_all(root);
+  removeTree(root);
   writeFile(root / "config" / "andromeda" / "shell" / "config.toml", R"(
 [bar.default]
 start = [ "clock", "weather" ]
@@ -181,7 +182,7 @@ members = [ "battery", "clock" ]
     );
   }
 
-  removeTestDir(root);
+  removeTree(root);
   if (g_failures == 0) {
     std::println("capsule_group_lane_override: OK");
   }

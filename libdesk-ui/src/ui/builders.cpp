@@ -7,6 +7,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace ui {
@@ -364,6 +365,9 @@ namespace ui {
     }
     if (props.minHeight.has_value()) {
       control->setMinHeight(*props.minHeight);
+    } else if (props.height.has_value() && !props.controlHeight.has_value()) {
+      // A height under the button's own minimum wins, or the button hangs out of a low row.
+      control->setMinHeight(std::min(*props.height, Style::controlHeight));
     }
     if (props.maxWidth.has_value()) {
       control->setMaxWidth(*props.maxWidth);
@@ -623,6 +627,10 @@ namespace ui {
 
   std::unique_ptr<Slider> slider(SliderProps props) {
     auto control = std::make_unique<Slider>();
+    // Before the range and the value: both snap to the step they find.
+    if (props.stepRatio.has_value()) {
+      control->setStepRatio(*props.stepRatio);
+    }
     if (props.minValue.has_value() || props.maxValue.has_value()) {
       control->setRange(props.minValue.value_or(control->minValue()), props.maxValue.value_or(control->maxValue()));
     }
@@ -764,9 +772,6 @@ namespace ui {
     }
     if (props.state != nullptr) {
       control->bindState(props.state);
-    }
-    if (props.scrollbarAutoHide.has_value()) {
-      control->setScrollbarAutoHide(*props.scrollbarAutoHide);
     }
     if (props.scrollbarVisible.has_value()) {
       control->setScrollbarVisible(*props.scrollbarVisible);

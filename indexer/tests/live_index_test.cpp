@@ -163,7 +163,7 @@ int main() {
   check(found(db, "photo-one", "photo-one.txt") && found(db, "photo-two", "photo-two.txt"), "files on an opened drive are found");
   check(db.queryNames("photo", 9).front().name == "photo-home.txt", "home comes before the drive");
   const auto toRead = [&](const std::string& name) {
-    return std::ranges::any_of(db.contentTasks(), [&](const ContentTask& task) { return task.path.ends_with(name); });
+    return std::ranges::any_of(db.contentTasks(-1), [&](const ContentTask& task) { return task.path.ends_with(name); });
   };
   check(toRead("photo-home.txt") && !toRead("photo-one.txt"), "files on an opened drive are not read for their text");
   write(stick / "photo-three.txt");

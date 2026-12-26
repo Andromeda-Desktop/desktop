@@ -289,6 +289,9 @@ void ToplevelSurface::handleXdgSurfaceConfigure(void* data, xdg_surface* surface
     self->m_floatingHeight = height;
   }
   const bool stateChanged = next != self->m_state;
+  if (next.suspended != self->m_state.suspended) {
+    self->setSuspended(next.suspended);
+  }
   self->m_state = next;
   self->m_margin = floating ? self->m_resizeMargin : 0;
   self->m_windowWidth = width;

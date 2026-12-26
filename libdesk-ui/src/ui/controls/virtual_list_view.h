@@ -117,7 +117,6 @@ private:
   std::vector<std::size_t> m_markedItems;
   float m_itemGap = 0.0F;
   bool m_anchorBottom = false;
-  bool m_gutter = false; // the last layout left room for the scrollbar
   float m_virtualWidth = 0.0F;
   float m_virtualHeight = 0.0F;
   std::size_t m_overscanItems = 3;

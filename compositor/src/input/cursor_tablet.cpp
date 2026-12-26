@@ -2,8 +2,11 @@
 #include "input/cursor.h"
 #include "input/cursor_internal.h"
 
+#include "input/hover_clicker.h"
 #include "input/input_capture.h"
+#include "input/large_text_reader.h"
 #include "input/seat.h"
+#include "input/text_input.h"
 // clang-format off
 #include <linux/input-event-codes.h>
 // clang-format on
@@ -25,6 +28,9 @@ namespace andromeda {
       // A native stroke ends with the proximity out. While emulating, tipDown means the emulated left button is held,
       // and that was never pressed for this stroke.
       state->tipDown = false;
+      if (m_tapPress == TextFieldTap::kPenId) {
+        endTapPress(false);
+      }
     } else {
       // Emulating → native: the surface must never receive doubled pointer and
       // tablet input for the same stroke.
@@ -34,6 +40,7 @@ namespace andromeda {
   }
 
   void Cursor::handleTabletToolAxis(void* data) {
+    flushMotion();
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr) {
       capture->suspend();
     }
@@ -44,7 +51,9 @@ namespace andromeda {
     const double oldX = m_cursor->x;
     const double oldY = m_cursor->y;
     m_server->remapTablets();
-    if (event->tool->type == WLR_TABLET_TOOL_TYPE_MOUSE || event->tool->type == WLR_TABLET_TOOL_TYPE_LENS) {
+    const bool relative =
+        event->tool->type == WLR_TABLET_TOOL_TYPE_MOUSE || event->tool->type == WLR_TABLET_TOOL_TYPE_LENS;
+    if (relative) {
       wlr_cursor_move(m_cursor, &event->tablet->base, event->dx, event->dy);
     } else {
       if ((event->updated_axes & WLR_TABLET_TOOL_AXIS_X) != 0) {
@@ -55,6 +64,7 @@ namespace andromeda {
       }
       wlr_cursor_warp_absolute(m_cursor, &event->tablet->base, state->x, state->y);
     }
+    hoverMoved(!relative);
     processTabletMotion(event->time_msec, oldX, oldY, state, event->tablet);
     if (state->emulating) {
       return;
@@ -77,6 +87,7 @@ namespace andromeda {
   }
 
   void Cursor::handleTabletToolProximity(void* data) {
+    flushMotion();
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr) {
       capture->suspend();
     }
@@ -88,6 +99,9 @@ namespace andromeda {
       m_server->notifyIdleActivity();
     }
     if (event->state == WLR_TABLET_TOOL_PROXIMITY_IN) {
+      if (InputMethodRelay* relay = m_server->inputMethodRelay()) {
+        relay->penUsed();
+      }
       TabletToolState* state = toolState(event->tool);
       state->inProximity = true;
       state->x = event->x;
@@ -96,6 +110,7 @@ namespace andromeda {
       const double oldY = m_cursor->y;
       m_server->remapTablets();
       wlr_cursor_warp_absolute(m_cursor, &event->tablet->base, event->x, event->y);
+      hoverMoved(true);
       processTabletMotion(event->time_msec, oldX, oldY, state, event->tablet);
       return;
     }
@@ -118,11 +133,15 @@ namespace andromeda {
     if (!state->emulating && state->v2->focused_surface != nullptr) {
       wlr_tablet_v2_tablet_tool_notify_proximity_out(state->v2);
     }
+    if (m_tapPress == TextFieldTap::kPenId) {
+      endTapPress(false);
+    }
     state->tipDown = false;
     state->inProximity = false;
   }
 
   void Cursor::handleTabletToolTip(void* data) {
+    flushMotion();
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr) {
       capture->suspend();
     }
@@ -134,19 +153,27 @@ namespace andromeda {
       m_server->notifyIdleActivity();
     }
     if (event->state == WLR_TABLET_TOOL_TIP_DOWN) {
-      m_server->cancelModifierTap();
+      m_server->otherInputUsed();
     }
     TabletToolState* state = toolState(event->tool);
     const bool down = event->state == WLR_TABLET_TOOL_TIP_DOWN;
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->button(event->tool, BTN_TOUCH, down);
+    }
+    if (LargeTextReader* largeText = m_server->largeText(); largeText != nullptr) {
+      largeText->button(event->tool, BTN_TOUCH, down);
+    }
     if (state->emulating) {
       if (!down && !state->tipDown) {
         // The tip went down natively; the switch to emulation already ended that stroke.
         return;
       }
       state->tipDown = down;
+      m_buttonFromPen = true;
       processButton(
           event->time_msec, BTN_LEFT, down ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED
       );
+      m_buttonFromPen = false;
       wlr_seat_pointer_notify_frame(m_server->seat()->wlr());
       return;
     }
@@ -161,6 +188,8 @@ namespace andromeda {
       if (m_server->focusGrabs() != nullptr) {
         m_server->focusGrabs()->press(surface);
       }
+      // Before the focus moves, which the tap has to see.
+      beginTapPress(surface, true);
       if (layer != nullptr) {
         if (!isXdgPopupSurface(surface)) {
           layer->focus();
@@ -173,10 +202,12 @@ namespace andromeda {
     } else {
       state->tipDown = false;
       wlr_tablet_v2_tablet_tool_notify_up(state->v2);
+      endTapPress(true);
     }
   }
 
   void Cursor::handleTabletToolButton(void* data) {
+    flushMotion();
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr) {
       capture->suspend();
     }
@@ -189,6 +220,12 @@ namespace andromeda {
     }
     TabletToolState* state = toolState(event->tool);
     const bool pressed = event->state == WLR_BUTTON_PRESSED;
+    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+      hover->button(event->tool, event->button, pressed);
+    }
+    if (LargeTextReader* largeText = m_server->largeText(); largeText != nullptr) {
+      largeText->button(event->tool, event->button, pressed);
+    }
     if (!state->emulating) {
       wlr_tablet_v2_tablet_tool_notify_button(
           state->v2, event->button,

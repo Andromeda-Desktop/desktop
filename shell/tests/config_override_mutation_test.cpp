@@ -6,6 +6,7 @@
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "protocols/async_file_writer.h"
+#include "tests/async_file_wait.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -50,7 +51,7 @@ namespace {
 int main() {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-override-mutation-" + std::to_string(::getpid()));
-  std::filesystem::remove_all(root);
+  removeTree(root);
   writeFile(root / "config" / "andromeda" / "shell" / "config.toml", "[dock]\nenabled = true\n");
 
   ::setenv("ANDROMEDA_CONFIG_HOME", (root / "config").c_str(), 1);
@@ -179,7 +180,7 @@ int main() {
     return true;
   });
   written.get_future().wait();
-  std::filesystem::remove_all(root);
+  removeTree(root);
 
   if (g_failures == 0) {
     std::println("config_override_mutation_test passed");

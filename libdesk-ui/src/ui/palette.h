@@ -249,9 +249,6 @@ void applyPureBlack(Palette& p) noexcept;
 // Snapshot accessor safe to call from non-main threads (e.g. plugin script workers).
 [[nodiscard]] Color colorForRoleSnapshot(ColorRole role);
 
-[[nodiscard]] inline ColorSpec scrollbarTrackColor() noexcept {
-  return colorSpecFromRole(ColorRole::Stroke, Style::disabledOutlineAlpha);
-}
 [[nodiscard]] inline ColorSpec scrollbarThumbColor() noexcept {
   return colorSpecFromRole(ColorRole::Label2, 0.5F);
 }

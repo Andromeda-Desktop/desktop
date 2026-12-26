@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The shell's report-save, which Super+Alt+R runs, writes one text file and opens it. Fails when the file:
+# The shell's report-save, which Super+Alt+B runs, writes one text file and opens it. Fails when the file:
 #   - is not written or not opened,
 #   - lacks a crash report of the last hour, with its modules, or the log of the shell, or
 #   - names a file of the user that an older version wrote into the crash report.

@@ -1,5 +1,8 @@
 #pragma once
 
+#include "input/dictation.h"
+#include "input/hover_click.h"
+#include "input/key_assist.h"
 #include "protocols/action_trail.h"
 #include "server/action_grants.h"
 #include "server/utility_shortcut.h"
@@ -7,6 +10,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
@@ -48,8 +52,33 @@ namespace andromeda {
     // False when no bound shell speaks version 2.
     bool sendBell(std::string_view appId);
     void setLockKeys(bool capsLock, bool numLock, bool scrollLock);
+    // latched and locked are accessibility_modifier bits.
+    void setAccessibility(const KeyAssistSettings& settings, uint32_t latched, uint32_t locked);
+    // A key gesture turned a feature on or off.
+    void sendAccessibilityToggled(AssistFeature feature, bool enabled);
+    void setHoverClick(bool enabled, HoverChoice choice, bool sticky, bool paused);
+    // What the screen magnifier wants the shell to report from accessibility.
+    void setZoomFollow(bool caret, bool focus);
+    // Reaches the shell that started the dictation; off ends its ownership.
+    void setDictationState(DictationState state);
+    // Commits `text` to the active text input; without one, types it as key presses.
+    void insertText(std::string_view text);
+    // Where the pointer rests: the client under it, in its window geometry and in output coordinates.
+    struct LargeTextSpot {
+      uint32_t pid = 0;
+      std::string title;
+      int x = 0;
+      int y = 0;
+      std::string output;
+      int outputX = 0;
+      int outputY = 0;
+    };
+    void sendLargeText(uint32_t serial, const LargeTextSpot& spot);
+    void sendLargeTextEnd();
     // Rect is in output coordinates. Shells that bound version 3 get the state on bind and on every change.
     void setTextInputState(bool enabled, uint32_t purpose, uint32_t hint, int x, int y, int width, int height);
+    // Reaches only shells that bound version 14.
+    void sendTextInputTapped();
     // Both reach only shells that bound version 3. sendRecovered does nothing unless sendRelock came before it.
     void sendRelock();
     // The previous compositor crashed: the next shell to bind gets `restarted` once.
@@ -99,6 +128,22 @@ namespace andromeda {
     static void handlePresentWallpaper(wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface);
     static void handlePeek(wl_client* client, wl_resource* resource, const char* identifier);
     static void handleEndPeek(wl_client* client, wl_resource* resource);
+    static void handleFollowTextInput(wl_client* client, wl_resource* resource, uint32_t follow);
+    static void handlePickHoverClick(wl_client* client, wl_resource* resource, uint32_t choice);
+    static void handleSetHoverClickPanel(wl_client* client, wl_resource* resource, wl_resource* surface);
+    static void handleZoomRect(
+        wl_client* client, wl_resource* resource, uint32_t source, int32_t x, int32_t y, int32_t width, int32_t height
+    );
+    static void handleDictateStart(wl_client* client, wl_resource* resource);
+    static void handleDictatePreedit(wl_client* client, wl_resource* resource, const char* text);
+    static void handleDictateCommit(wl_client* client, wl_resource* resource, const char* text);
+    static void handleDictateEnd(wl_client* client, wl_resource* resource);
+    static void handleLargeTextAnswer(wl_client* client, wl_resource* resource, uint32_t serial, uint32_t shown);
+    static void handleSetTextInputTaps(wl_client* client, wl_resource* resource, uint32_t kinds);
+    static void handleSetOnScreenKeyboard(
+        wl_client* client, wl_resource* resource, wl_resource* surface, int32_t x, int32_t y, int32_t width,
+        int32_t height
+    );
     static void handleResourceDestroyed(wl_resource* resource);
     struct UtilityRegistration {
       wl_resource* owner = nullptr;
@@ -113,6 +158,9 @@ namespace andromeda {
 
     void sendLockKeys(wl_resource* resource) const;
     void sendTextInputState(wl_resource* resource) const;
+    void sendAccessibilityState(wl_resource* resource) const;
+    void sendHoverClickState(wl_resource* resource) const;
+    void sendZoomFollow(wl_resource* resource) const;
     // Fades every window out but the peeked ones and the dialogs attached to them; with none peeked, fades all back.
     void applyPeek();
 
@@ -122,6 +170,21 @@ namespace andromeda {
     bool m_capsLock = false;
     bool m_numLock = false;
     bool m_scrollLock = false;
+    struct AccessibilityState {
+      uint32_t features = 0;
+      uint32_t latched = 0;
+      uint32_t locked = 0;
+      bool operator==(const AccessibilityState&) const = default;
+    } m_accessibility;
+    struct HoverClickState {
+      bool enabled = false;
+      HoverChoice choice = HoverChoice::Left;
+      bool sticky = false;
+      bool paused = false;
+      bool operator==(const HoverClickState&) const = default;
+    } m_hoverClick;
+    uint32_t m_zoomFollow = 0; // dsk_shell_v1 zoom_source bits
+    wl_resource* m_dictationOwner = nullptr; // the shell that started the dictation
     bool m_relocked = false;
     bool m_restartPending = false;
     // The shell that sent the freeze_frame not yet answered; nullptr when none waits.
@@ -130,6 +193,14 @@ namespace andromeda {
     // The windows dsk_shell_v1 peek shows alone, and the shell that asked; a Ref nulls itself when its window unmaps.
     std::vector<Ref<View>> m_peeked;
     wl_resource* m_peekOwner = nullptr;
+    // The shell whose on-screen keyboard is open.
+    wl_resource* m_textInputFollower = nullptr;
+    // The shell that asked for taps other than the default.
+    wl_resource* m_tapOwner = nullptr;
+    // The shell that named its on-screen keyboard's surface.
+    wl_resource* m_keyboardOwner = nullptr;
+    // The shell that named the hover to click panel.
+    wl_resource* m_hoverPanelOwner = nullptr;
     struct TextInputState {
       bool enabled = false;
       uint32_t purpose = 0;

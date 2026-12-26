@@ -211,6 +211,6 @@ int main() {
     target.destroy();
   }
   clipboard_test::gFake = nullptr;
-  removeTestDir(dir);
+  removeTree(dir);
   return 0;
 }

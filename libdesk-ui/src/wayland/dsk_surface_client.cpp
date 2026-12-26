@@ -2,9 +2,11 @@
 
 #include "dsk-surface-v1-client-protocol.h"
 #include "platform/surface.h"
+#include "render/core/glass_shape.h"
 #include "render/animation/motion_service.h"
 #include "wayland/surface.h"
 
+#include <algorithm>
 #include <cstring>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -42,6 +44,8 @@ const dsk_surface_v1_listener DskSurfaceClient::kListener = {
     .document_observer = handleDocumentObserver,
     .document_placement = handleDocumentPlacement,
     .ink = handleInk,
+    .moving = handleMoving,
+    .glass_mask_ink = handleGlassMaskInk,
 };
 
 DskSurfaceClient::DskSurfaceClient(dsk_surface_manager_v1* manager, wl_surface* surface)
@@ -163,6 +167,15 @@ bool DskSurfaceClient::setSecure(bool secure) {
   return true;
 }
 
+bool DskSurfaceClient::setCaptureExcluded(bool excluded) {
+  if (dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_SET_CAPTURE_EXCLUDED_SINCE_VERSION) {
+    return false;
+  }
+  dsk_surface_v1_set_capture_excluded(m_surface, excluded ? 1U : 0U);
+  noteUncommitted(m_wlSurface);
+  return true;
+}
+
 bool DskSurfaceClient::setBackdropProbe(bool enabled) {
   if (wl_proxy_get_version(reinterpret_cast<wl_proxy*>(m_surface)) < DSK_SURFACE_V1_SET_BACKDROP_PROBE_SINCE_VERSION) {
     return false;
@@ -221,57 +234,80 @@ namespace {
   const wl_buffer_listener kMaskBufferListener = {
       .release = [](void* /*data*/, wl_buffer* buffer) { wl_buffer_destroy(buffer); },
   };
+
+  // A wl_shm ARGB8888 buffer holding `pixels`, destroyed when the compositor releases it; null when it cannot be made.
+  wl_buffer* maskBuffer(wl_shm* shm, const std::vector<std::uint32_t>& pixels, int width, int height) {
+    if (shm == nullptr) {
+      return nullptr;
+    }
+    const std::size_t size = pixels.size() * sizeof(std::uint32_t);
+    const int fd = memfd_create("desk-glass-mask", MFD_CLOEXEC);
+    if (fd < 0) {
+      return nullptr;
+    }
+    if (ftruncate(fd, static_cast<off_t>(size)) != 0) {
+      close(fd);
+      return nullptr;
+    }
+    void* map = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (map == MAP_FAILED) {
+      close(fd);
+      return nullptr;
+    }
+    std::memcpy(map, pixels.data(), size);
+    munmap(map, size);
+    wl_shm_pool* pool = wl_shm_create_pool(shm, fd, static_cast<std::int32_t>(size));
+    close(fd);
+    wl_buffer* buffer = wl_shm_pool_create_buffer(pool, 0, width, height, width * 4, WL_SHM_FORMAT_ARGB8888);
+    wl_shm_pool_destroy(pool);
+    if (buffer != nullptr) {
+      wl_buffer_add_listener(buffer, &kMaskBufferListener, nullptr);
+    }
+    return buffer;
+  }
 } // namespace
 
-bool DskSurfaceClient::setGlassMask(
-    wl_shm* shm, const std::vector<std::uint8_t>& alpha, int pixelWidth, int pixelHeight, int x, int y, int width,
-    int height
-) {
-  if (wl_proxy_get_version(reinterpret_cast<wl_proxy*>(m_surface)) < DSK_SURFACE_V1_SET_GLASS_MASK_SINCE_VERSION) {
+bool DskSurfaceClient::setGlassMask(wl_shm* shm, const GlassShape& shape) {
+  if (dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_SET_GLASS_MASK_SINCE_VERSION) {
     return false;
   }
-  if (alpha.empty() || pixelWidth <= 0 || pixelHeight <= 0
-      || alpha.size() < static_cast<std::size_t>(pixelWidth) * static_cast<std::size_t>(pixelHeight)) {
+  if (shape.pixels.empty()) {
     dsk_surface_v1_set_glass_mask(m_surface, nullptr, 0, 0, 0, 0);
     noteUncommitted(m_wlSurface);
     return true;
   }
-  if (shm == nullptr) {
-    return false;
-  }
-  const int stride = pixelWidth * 4;
-  const std::size_t size = static_cast<std::size_t>(stride) * static_cast<std::size_t>(pixelHeight);
-  const int fd = memfd_create("desk-glass-mask", MFD_CLOEXEC);
-  if (fd < 0) {
-    return false;
-  }
-  if (ftruncate(fd, static_cast<off_t>(size)) != 0) {
-    close(fd);
-    return false;
-  }
-  void* map = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-  if (map == MAP_FAILED) {
-    close(fd);
-    return false;
-  }
-  // ARGB8888 premultiplied white: only the alpha matters to the compositor's stencil.
-  auto* pixels = static_cast<std::uint32_t*>(map);
-  for (std::size_t i = 0; i < static_cast<std::size_t>(pixelWidth) * static_cast<std::size_t>(pixelHeight); ++i) {
-    const std::uint32_t a = alpha[i];
-    pixels[i] = (a << 24U) | (a << 16U) | (a << 8U) | a;
-  }
-  munmap(map, size);
-  wl_shm_pool* pool = wl_shm_create_pool(shm, fd, static_cast<std::int32_t>(size));
-  close(fd);
-  wl_buffer* buffer = wl_shm_pool_create_buffer(pool, 0, pixelWidth, pixelHeight, stride, WL_SHM_FORMAT_ARGB8888);
-  wl_shm_pool_destroy(pool);
+  wl_buffer* buffer = maskBuffer(shm, shape.pixels, shape.pixelWidth, shape.pixelHeight);
   if (buffer == nullptr) {
     return false;
   }
-  wl_buffer_add_listener(buffer, &kMaskBufferListener, nullptr);
-  dsk_surface_v1_set_glass_mask(m_surface, buffer, x, y, width, height);
+  dsk_surface_v1_set_glass_mask(m_surface, buffer, shape.x, shape.y, shape.width, shape.height);
+  if (shapesGlass()) {
+    dsk_surface_v1_set_glass_mask_shape(m_surface, fixed(shape.spread), fixed(shape.thickness));
+  }
   noteUncommitted(m_wlSurface);
   return true;
+}
+
+bool DskSurfaceClient::setGlassMaskFront(wl_shm* shm, std::span<const std::uint8_t> alpha, int width, int height) {
+  if (dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_SET_GLASS_MASK_FRONT_SINCE_VERSION) {
+    return false;
+  }
+  wl_buffer* buffer = nullptr;
+  if (!alpha.empty()) {
+    std::vector<std::uint32_t> pixels(alpha.size());
+    std::ranges::transform(alpha, pixels.begin(), [](std::uint8_t a) { return std::uint32_t{a} << 24U; });
+    buffer = maskBuffer(shm, pixels, width, height);
+    if (buffer == nullptr) {
+      return false;
+    }
+  }
+  dsk_surface_v1_set_glass_mask_front(m_surface, buffer);
+  noteUncommitted(m_wlSurface);
+  return true;
+}
+
+bool DskSurfaceClient::shapesGlass() const noexcept {
+  return dsk_surface_v1_get_version(m_surface) >= DSK_SURFACE_V1_SET_GLASS_MASK_SHAPE_SINCE_VERSION;
 }
 
 bool DskSurfaceClient::windowIcon(const std::string& identifier, int x, int y, int width, int height) {
@@ -441,6 +477,13 @@ void DskSurfaceClient::handleInk(
   }
 }
 
+void DskSurfaceClient::handleGlassMaskInk(void* data, dsk_surface_v1* /*surface*/, uint32_t ink, uint32_t animate) {
+  auto* self = static_cast<DskSurfaceClient*>(data);
+  if (self->m_onGlassMaskInk) {
+    self->m_onGlassMaskInk(ink == DSK_SURFACE_V1_GLASS_INK_BLACK ? glass::Ink::Black : glass::Ink::White, animate != 0);
+  }
+}
+
 void DskSurfaceClient::setOnInk(std::function<void(glass::Ink ink, bool animate)> callback) {
   m_onInk = std::move(callback);
   if (m_onInk && m_ink) {
@@ -464,6 +507,13 @@ void DskSurfaceClient::handlePresence(void* data, dsk_surface_v1* /*surface*/, u
   auto* self = static_cast<DskSurfaceClient*>(data);
   if (self->m_onPresence) {
     self->m_onPresence(presence);
+  }
+}
+
+void DskSurfaceClient::handleMoving(void* data, dsk_surface_v1* /*surface*/, uint32_t moving) {
+  auto* self = static_cast<DskSurfaceClient*>(data);
+  if (self->m_onMoving) {
+    self->m_onMoving(moving != 0);
   }
 }
 

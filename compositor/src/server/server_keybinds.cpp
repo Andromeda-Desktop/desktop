@@ -90,22 +90,24 @@ namespace andromeda {
     }
   } // namespace
 
+  unsigned Server::vtSwitchTarget(uint32_t keysym, uint32_t modifiers) {
+    if (keysym >= XKB_KEY_XF86Switch_VT_1 && keysym <= XKB_KEY_XF86Switch_VT_12) {
+      return 1 + (keysym - XKB_KEY_XF86Switch_VT_1);
+    }
+    if ((modifiers & (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT)) == (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT)
+        && keysym >= XKB_KEY_F1
+        && keysym <= XKB_KEY_F12) {
+      return 1 + (keysym - XKB_KEY_F1);
+    }
+    return 0;
+  }
+
   bool Server::handleVtSwitch(uint32_t keysym, uint32_t modifiers) {
     if (m_session == nullptr) {
       return false;
     }
 
-    unsigned vt = 0;
-    if (keysym >= XKB_KEY_XF86Switch_VT_1 && keysym <= XKB_KEY_XF86Switch_VT_12) {
-      vt = 1 + (keysym - XKB_KEY_XF86Switch_VT_1);
-    } else if (
-        (modifiers & (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT)) == (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT)
-        && keysym >= XKB_KEY_F1
-        && keysym <= XKB_KEY_F12
-    ) {
-      vt = 1 + (keysym - XKB_KEY_F1);
-    }
-
+    const unsigned vt = vtSwitchTarget(keysym, modifiers);
     if (vt == 0) {
       return false;
     }
@@ -234,18 +236,13 @@ namespace andromeda {
     return true;
   }
 
-  void
-  Server::armModifierTap(const void* source, uint32_t keycode, std::span<const uint32_t> keysyms, uint32_t modifiers) {
-    if (m_modifierTap.cancelForKeyPress()) {
-      return;
-    }
-
+  const Keybind* Server::modifierTapBind(std::span<const uint32_t> keysyms, uint32_t modifiers) const {
     uint32_t pressedModifier = 0;
     for (const uint32_t keysym : keysyms) {
       pressedModifier |= modifierMaskForKeysym(keysym);
     }
     if (pressedModifier == 0) {
-      return;
+      return nullptr;
     }
 
     const std::string_view currentSubmap = m_activeSubmaps.empty() ? std::string_view{} : m_activeSubmaps.back();
@@ -266,9 +263,19 @@ namespace andromeda {
       }
       const uint32_t expected = bind.modifiers | (bind.useMod ? modKey() : 0);
       if (modifierTapPressMatches(modifiers, pressedModifier, expected)) {
-        m_modifierTap.arm(bind, source, keycode);
-        return;
+        return &bind;
       }
+    }
+    return nullptr;
+  }
+
+  void
+  Server::armModifierTap(const void* source, uint32_t keycode, std::span<const uint32_t> keysyms, uint32_t modifiers) {
+    if (m_modifierTap.cancelForKeyPress()) {
+      return;
+    }
+    if (const Keybind* bind = modifierTapBind(keysyms, modifiers); bind != nullptr) {
+      m_modifierTap.arm(*bind, source, keycode);
     }
   }
 
@@ -420,7 +427,7 @@ namespace andromeda {
     if (bind == nullptr) {
       return std::nullopt;
     }
-    m_cursor->flushGrabMotion();
+    m_cursor->flushMotion();
     const Keybind matched = *bind;
     bool cooldownBlocked = false;
     // Match using the normal seat-wide mask. Only a complete chord from this keyboard carries

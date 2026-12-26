@@ -68,6 +68,7 @@ public:
   [[nodiscard]] wl_output* outputForSurface(wl_surface* surface) const noexcept;
   [[nodiscard]] FocusGrabService* focusGrabService() const noexcept;
   [[nodiscard]] bool hasPointerPosition() const noexcept;
+  [[nodiscard]] bool hasTouchScreen() const noexcept;
   [[nodiscard]] wl_surface* lastPointerSurface() const noexcept;
   [[nodiscard]] wl_surface* lastKeyboardSurface() const noexcept;
   [[nodiscard]] double lastPointerX() const noexcept;
@@ -198,6 +199,7 @@ public:
   [[nodiscard]] std::vector<WindowProcess> windowPids() const;
 
   [[nodiscard]] bool cycleKeyboardLayout() const;
+  [[nodiscard]] bool setKeyboardLayout(const std::string& name) const;
   [[nodiscard]] bool hasKeyboardLayoutBackend() const noexcept;
   [[nodiscard]] std::optional<KeyboardLayoutState> keyboardLayoutState() const;
   [[nodiscard]] std::string currentKeyboardLayoutName() const;

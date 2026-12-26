@@ -206,6 +206,8 @@ namespace andromeda {
     case A::SessionQuit:
     case A::Submap:
     case A::KeyboardLayoutNext:
+    case A::KeyboardLayoutNextOrLauncher:
+    case A::KeyboardLayoutSet:
     case A::ShortcutsInhibitToggle:
       return Group::System;
     default:

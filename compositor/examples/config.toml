@@ -163,19 +163,34 @@ numlock_toggle = true
 "Ctrl+Alt+T" = { action = "shell:default-app-open terminal", repeat = false }
 "Mod+E" = { action = "shell:default-app-open files", repeat = false }
 "Mod" = "shell:panel-toggle launcher"
-"Mod+Space" = { action = "shell:panel-toggle launcher", repeat = false }
+# With two or more typing languages (Settings > Keyboard) this switches between them, also on the lock screen.
+"Mod+Space" = { action = "keyboard-layout-next-or-launcher", repeat = false, allow_when_locked = true }
 "Mod+F10" = { action = "shell:app-menu", repeat = false }
 "Mod+Period" = { action = "shell:panel-toggle shelf", repeat = false }
 "Mod+Alt+Period" = { action = "shell:panel-toggle launcher /emo", repeat = false }
 # Something just went wrong: saves what the logs hold about the last minutes in one file and opens it.
-"Mod+Alt+R" = { action = "shell:report-save", repeat = false }
+"Mod+Alt+B" = { action = "shell:report-save", repeat = false }
 "Mod+V" = { action = "shell:panel-toggle clipboard", repeat = false }
 "Mod+A" = { action = "shell:panel-toggle control-center", repeat = false }
 "Mod+N" = { action = "shell:panel-toggle notification-center", repeat = false }
 "Mod+B" = { action = "shell:panel-toggle live", repeat = false }
 "Mod+G" = { action = "shell:game-tools", repeat = false }
 "Mod+I" = { action = "shell:settings-open", repeat = false }
+# Presses Undo on an on-screen message, such as after a Shift gesture turned Sticky Keys on.
+"Mod+Alt+Z" = { action = "shell:osd-undo", repeat = false }
+# Read the selected text aloud, live captions, voice typing.
+"Mod+Alt+R" = { action = "shell:read-aloud", repeat = false }
+"Mod+Alt+L" = { action = "shell:captions-toggle", repeat = false }
+"Mod+Alt+V" = { action = "shell:dictate-toggle", repeat = false }
+# Zoom, also on the lock screen.
+"Mod+Alt+8" = { action = "zoom-toggle", repeat = false, allow_when_locked = true }
+"Mod+Alt+Equal" = { action = "zoom-in", allow_when_locked = true }
+"Mod+Alt+Minus" = { action = "zoom-out", allow_when_locked = true }
+# The screen reader, also on the lock screen.
+"Mod+Alt+S" = { action = "screen-reader-toggle", repeat = false, allow_when_locked = true }
 "Ctrl+Shift+Escape" = { action = "shell:activity-open", repeat = false }
+# Keyboard focus into the bar and dock, and back.
+"Mod+F2" = { action = "shell:focus-shell", repeat = false }
 "Alt+Tab" = "shell:window-switcher"
 "Mod+Tab" = "shell:window-switcher"
 "Mod+L" = { action = "shell:session lock", repeat = false }

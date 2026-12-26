@@ -101,6 +101,10 @@
     "remove-note": "Remove Note",
     "remove-drawing": "Remove Drawing"
   },
+  "text": {
+    "show": "Show Text",
+    "copy-all": "Copy All Text"
+  },
   "note": {
     "hint": "Return adds · Esc cancels"
   },

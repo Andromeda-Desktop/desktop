@@ -17,6 +17,7 @@
 #include "dbus/mpris/mpris_service.h"
 #include "ext-session-lock-v1-client-protocol.h"
 #include "i18n/i18n.h"
+#include "i18n/i18n_service.h"
 #include "render/backend/render_backend.h"
 #include "render/core/render_styles.h"
 #include "render/core/shared_texture_cache.h"
@@ -51,6 +52,7 @@
 #include <cmath>
 #include <ctime>
 #include <format>
+#include <linux/input-event-codes.h>
 #include <memory>
 #include <string_view>
 #include <tuple>
@@ -176,6 +178,10 @@ namespace {
 LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) : WaylandSurface(connection), m_config(config) {
   // The lock must cover the screen at once, even before its wallpaper or avatar decodes.
   skipFirstFrameHold();
+  m_clockDepth.setOnReady([this] {
+    m_clockGlass.depthChanged();
+    requestLayout();
+  });
   {
     auto backgroundLayer = ui::node({});
     backgroundLayer->setZIndex(0);
@@ -621,6 +627,7 @@ LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) :
     m_timerCard.build(m_root);
     m_chrome.build(m_root);
     m_alert.build(m_root);
+    attachKeyboard();
     startAndromedaClock();
   }
   requestUpdate();
@@ -840,6 +847,14 @@ void LockSurface::setKeyboardIndicators(
   requestUpdate();
 }
 
+void LockSurface::setKeyNotice(std::string notice) {
+  if (m_keyNotice == notice) {
+    return;
+  }
+  m_keyNotice = std::move(notice);
+  requestUpdate();
+}
+
 void LockSurface::setOwnWallpaper(bool own) {
   if (m_ownWallpaper == own) {
     return;
@@ -1043,6 +1058,31 @@ void LockSurface::setBackgroundStyle(float blurIntensity, float tintIntensity) {
   requestLayout();
 }
 
+void LockSurface::setLiveWallpaper(bool live) {
+  if (m_liveWallpaper == live) {
+    return;
+  }
+  m_liveWallpaper = live;
+  requestLayout();
+}
+
+void LockSurface::depthMasksChanged() {
+  m_clockDepth.forget();
+  m_clockGlass.depthChanged();
+  requestLayout();
+}
+
+ClockBackdrop LockSurface::clockBackdrop(float screenWidth, float screenHeight) const {
+  // Blurred, the compositor's copy of the wallpaper shows instead of this one, or this one is blurred at load.
+  if (m_blurIntensity > 0.0F || m_liveWallpaper || m_shownWallpaperPath.empty() || Style::reduceTransparency()) {
+    return {};
+  }
+  return {
+      .wallpaper = m_shownWallpaperPath,
+      .view = {.screenWidth = screenWidth, .screenHeight = screenHeight, .fillMode = m_wallpaperFillMode},
+  };
+}
+
 void LockSurface::setBlackout(bool blackout) {
   if (m_blackout == blackout) {
     return;
@@ -1050,6 +1090,7 @@ void LockSurface::setBlackout(bool blackout) {
   invalidateSleepFrame();
   m_blackout = blackout;
   if (m_blackout) {
+    m_keyboard.setOpen(false);
     setPower(PowerIdle{});
     m_inputDispatcher.setFocus(nullptr);
     cancelTransitionAnimation();
@@ -1100,9 +1141,11 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
     m_inputDispatcher.pointerEnter(static_cast<float>(event.sx), static_cast<float>(event.sy), event.serial);
     break;
   case PointerEvent::Type::Leave:
+    m_keyboard.release(OskModel::kMouse);
     m_inputDispatcher.pointerLeave();
     break;
   case PointerEvent::Type::Motion:
+    m_keyboard.move(OskModel::kMouse, static_cast<float>(event.sx), static_cast<float>(event.sy));
     m_inputDispatcher.pointerMotion(static_cast<float>(event.sx), static_cast<float>(event.sy), event.serial);
     if (!m_pointerMoved) {
       m_pointerMoved = true;
@@ -1145,6 +1188,23 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
       break;
     }
     auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
+    if (!pressed) {
+      m_keyboard.release(OskModel::kMouse);
+    } else if (event.button == BTN_LEFT && keyboardPress(OskModel::kMouse, x, y)) {
+      break;
+    }
+    // A finger on the password field needs something to type with; a mouse has a keyboard next to it unless the user
+    // asked for a click to open it too.
+    if (m_locked
+        && pressed
+        && andromeda != nullptr
+        && m_config != nullptr
+        && m_config->config().onScreenKeyboard.enabled
+        && opensOnPress(m_config->config().onScreenKeyboard.open, event.touch)
+        && andromeda->column.capsule().contains(x, y)
+        && !andromeda->column.faceHit(x, y)) {
+      m_keyboard.setOpen(true);
+    }
     if (m_locked && pressed && andromeda != nullptr && handleChromePress(x, y)) {
       requestLayout();
       break;
@@ -1952,25 +2012,11 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     if (typing) {
       andromeda.column.finishIntro();
     }
-    switch (m_authExtras.passwordReason) {
-    case PasswordRequirement::Reason::None:
-      break;
-    case PasswordRequirement::Reason::Phone:
+    // Only a lock from the phone gets the card above the account. Every other reason the readers are off is said
+    // once, on the line under the password field (lock_prompt::offHint).
+    if (m_authExtras.passwordReason == PasswordRequirement::Reason::Phone) {
       state.reasonTitle = i18n::tr("lockscreen.phone-lock.title");
       state.reasonBody = i18n::tr("lockscreen.phone-lock.body");
-      break;
-    case PasswordRequirement::Reason::LockDown:
-      state.reasonTitle = i18n::tr("lockscreen.password-reason.lock-down");
-      state.reasonBody = i18n::tr("lockscreen.password-reason.body");
-      break;
-    case PasswordRequirement::Reason::Attempts:
-      state.reasonTitle = i18n::tr("lockscreen.password-reason.attempts");
-      state.reasonBody = i18n::tr("lockscreen.password-reason.body");
-      break;
-    case PasswordRequirement::Reason::Age:
-      state.reasonTitle = i18n::tr("lockscreen.password-reason.age");
-      state.reasonBody = i18n::tr("lockscreen.password-reason.body");
-      break;
     }
   }
   const bool shake = visible && m_error && m_authExtras.rejected && !andromeda.shownError;
@@ -2054,6 +2100,9 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
       .reasonCard = !state.reasonTitle.empty(),
       .callBlock = call.deviceId.empty() ? m_timerCard.blockHeight() : LockCallCard::kBlockHeight,
   };
+  configureKeyboard();
+  const float keyboardTop = visible ? m_keyboard.top(sw, sh, scale) : 0.0F;
+  input.keyboardTop = keyboardTop;
   if (m_config != nullptr) {
     input.clockSize = clockSizeFor(m_config->config().lockscreen.clockSize);
     input.clockFill = clockFillsSpace(m_config->config().lockscreen.clockSize);
@@ -2063,7 +2112,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   const AuthPlacement place = placeAuth(input);
   andromeda.column.setState(std::move(state));
   andromeda.column.layout(renderer, place, sw, scale);
-  m_clockGlass.sync(m_connection, *this, andromeda.column.clockGlassMask(renderer));
+  m_clockGlass.sync(m_connection, *this, renderer, andromeda.column, clockBackdrop(sw, sh));
   m_cards.layout(renderer, place, scale);
   m_callCard.setState(std::move(call));
   m_callCard.layout(renderer, place.columnCx, place.cardBottom, scale);
@@ -2076,6 +2125,8 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   }
 
   AuthChrome::State chrome;
+  chrome.keyboard = m_config == nullptr || m_config->config().onScreenKeyboard.enabled;
+  chrome.keyboardOpen = m_keyboard.open();
   if (const auto* menu = std::get_if<PowerMenu>(&m_power)) {
     chrome.menu = AuthChrome::Menu::Power;
     chrome.items = {
@@ -2119,7 +2170,8 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   m_alert.setState(std::move(alert));
   m_alert.layout(renderer, sw, sh, scale);
   m_chrome.setState(std::move(chrome));
-  m_chrome.layout(renderer, sw, sh, scale);
+  m_chrome.layout(renderer, sw, sh, scale, keyboardTop, m_keyboard.width(sw, sh, scale));
+  m_keyboard.layout(renderer, sw, sh, scale);
   if (shake) {
     andromeda.column.playRejected();
   }
@@ -2198,6 +2250,78 @@ void LockSurface::runPower(int index, bool skipInhibitors) {
   }
 }
 
+void LockSurface::attachKeyboard() {
+  m_keyboard.attach(
+      m_root, m_animations,
+      {
+          .key =
+              [this](const KeyboardEvent& event) {
+                if (m_onScreenKey) {
+                  m_onScreenKey(event);
+                }
+              },
+          .changed = [this] { requestLayout(); },
+          .seatKeymap = [this] { return m_connection.keymapText(); },
+          .layouts = [] { return oskLayoutsFor(i18n::Service::instance().language()); },
+      }
+  );
+}
+
+void LockSurface::configureKeyboard() {
+  const OnScreenKeyboardConfig& config =
+      m_config != nullptr ? m_config->config().onScreenKeyboard : OnScreenKeyboardConfig{};
+  m_keyboard.configure(oskDesignFromName(config.design), oskLookFromName(config.look), OskPlace::Lock);
+  if (!config.enabled || !m_locked) {
+    m_keyboard.setOpen(false);
+  }
+}
+
+bool LockSurface::keyboardPress(OskModel::Contact contact, float x, float y) {
+  if (!m_locked
+      || m_blackout
+      || m_alert.shown()
+      || m_chrome.hitTest(x, y).target != AuthChrome::Target::None
+      || !m_keyboard.press(contact, x, y)) {
+    return false;
+  }
+  finishIntro();
+  wakeGlance();
+  setPower(PowerIdle{});
+  scheduleKeyboardRepeat();
+  return true;
+}
+
+void LockSurface::scheduleKeyboardRepeat() {
+  const auto next = m_keyboard.repeatAt();
+  if (!next.has_value()) {
+    m_keyboardRepeat.stop();
+    return;
+  }
+  const auto wait = std::chrono::ceil<std::chrono::milliseconds>(*next - OskOverlay::Clock::now());
+  m_keyboardRepeat.start(std::max(wait, std::chrono::milliseconds(1)), [this] {
+    m_keyboard.tick();
+    scheduleKeyboardRepeat();
+  });
+}
+
+bool LockSurface::onTouchEvent(const TouchEvent& event) {
+  const auto x = static_cast<float>(event.sx);
+  const auto y = static_cast<float>(event.sy);
+  switch (event.phase) {
+  case TouchEvent::Phase::Down:
+    return keyboardPress(event.id, x, y);
+  case TouchEvent::Phase::Motion:
+    m_keyboard.move(event.id, x, y);
+    break;
+  case TouchEvent::Phase::Up:
+  case TouchEvent::Phase::Cancel:
+    m_keyboard.release(event.id);
+    scheduleKeyboardRepeat();
+    break;
+  }
+  return true;
+}
+
 void LockSurface::setPeople(PeopleService* people) {
   m_people = people;
   m_others = authPeople(people);
@@ -2256,6 +2380,11 @@ bool LockSurface::handleChromePress(float x, float y) {
     return true;
   }
   case AuthChrome::Target::Menu:
+    return true;
+  case AuthChrome::Target::Keyboard:
+    setPower(PowerIdle{});
+    m_keyboard.toggle();
+    focusPasswordField();
     return true;
   case AuthChrome::Target::Session:
   case AuthChrome::Target::None:
@@ -2796,6 +2925,23 @@ bool LockSurface::isLoginBoxEnabled() const {
   return true;
 }
 
+namespace {
+  lock_prompt::PasswordReason promptPasswordReason(PasswordRequirement::Reason reason) {
+    switch (reason) {
+    case PasswordRequirement::Reason::Attempts:
+      return lock_prompt::PasswordReason::Attempts;
+    case PasswordRequirement::Reason::Age:
+      return lock_prompt::PasswordReason::Age;
+    case PasswordRequirement::Reason::LockDown:
+      return lock_prompt::PasswordReason::LockDown;
+    case PasswordRequirement::Reason::None:
+    case PasswordRequirement::Reason::Phone:
+      break;
+    }
+    return lock_prompt::PasswordReason::None;
+  }
+} // namespace
+
 lock_prompt::Input LockSurface::promptInput() const {
   return {
       .status = m_status,
@@ -2814,6 +2960,8 @@ lock_prompt::Input LockSurface::promptInput() const {
       .fingerprintBusy = m_authExtras.fingerprintBusy,
       .fingerprintPaused = m_authExtras.fingerprintPaused,
       .accountNotice = m_authExtras.accountNotice,
+      .passwordReason = promptPasswordReason(m_authExtras.passwordReason),
+      .keyNotice = m_keyNotice,
   };
 }
 
@@ -2822,7 +2970,9 @@ std::string LockSurface::resolveStatusText(const lockscreen_login_box::LoginBoxS
   // The Andromeda column shows the prompt in the field; here the line carries it.
   if (!m_authExtras.prompt.empty() && !m_authenticating) {
     isError = m_error;
-    return m_status.empty() ? m_authExtras.prompt : std::format("{} {}", m_status, m_authExtras.prompt);
+    const std::string prompt =
+        m_status.empty() ? m_authExtras.prompt : std::format("{} {}", m_status, m_authExtras.prompt);
+    return m_error ? prompt : lock_prompt::withKeyNotice(prompt, m_keyNotice);
   }
   if (!m_powerError.empty()) {
     isError = true;
@@ -2836,19 +2986,24 @@ std::string LockSurface::resolveStatusText(const lockscreen_login_box::LoginBoxS
   }
   if (m_capsLock && style.showCapsLock) {
     isError = true;
-    return i18n::tr("lockscreen.caps-lock-on");
+    return lock_prompt::withKeyNotice(i18n::tr("lockscreen.caps-lock-on"), m_keyNotice);
   }
   // The system's notice on the last refused password stays, typing or not.
   if (!m_authenticating && !m_error && !m_authExtras.accountNotice.empty()) {
     isError = true;
-    return m_authExtras.accountNotice;
+    return lock_prompt::withKeyNotice(m_authExtras.accountNotice, m_keyNotice);
   }
   // A way in that is off until the next lock reads as an error: it shows with the hint hidden too.
   if (!m_authenticating && !m_error && m_password.empty()) {
     if (const lock_prompt::Hint off = lock_prompt::offHint(promptInput(), translateKey); !off.text.empty()) {
       isError = true;
-      return off.text;
+      return lock_prompt::withKeyNotice(off.text, m_keyNotice);
     }
+  }
+  // A key gesture is told with the hint hidden too.
+  if (!m_authenticating && !m_keyNotice.empty()) {
+    const bool ready = m_status.empty() || m_status == i18n::tr("lockscreen.ready");
+    return lock_prompt::withKeyNotice(ready || !style.showUnlockHint ? std::string{} : m_status, m_keyNotice);
   }
   if (!style.showUnlockHint) {
     return {};

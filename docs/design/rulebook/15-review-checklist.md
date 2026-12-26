@@ -8,5 +8,6 @@
 6. The surface opens from and returns to its source.
 7. Reduced motion, reduce transparency, increase contrast, light and dark were captured.
 8. A capture next to `rulebook.html` matches within 1 px at scale 1 and 1.5.
-9. The spec states worst-case data and the §16 budgets, and the change has before and after numbers for them.
+9. An app window follows §9.17: flush columns, one line of controls, one accent job per column, reading type.
+10. The spec states worst-case data and the §16 budgets, and the change has before and after numbers for them.
 

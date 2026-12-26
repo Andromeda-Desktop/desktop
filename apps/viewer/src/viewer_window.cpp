@@ -1,4 +1,6 @@
 #include "viewer_window.h"
+
+#include "photo_button.h"
 #include "util/secure_wipe.h"
 #include "core/input/pointer_axis.h"
 
@@ -75,6 +77,7 @@ namespace viewer {
     constexpr float kInkWidth = 2.0F; // points: the helper's INK_WIDTH
     constexpr std::uint32_t kMaxPageHeight = 16384;
     constexpr std::uint32_t kImageBox = 8192;
+    constexpr std::uint32_t kTextBox = 8000; // a picture for the text reader: at most picture_text::kMaxPixels
     // proto MAX_PAYLOAD: a longer request ends the helper.
     constexpr std::size_t kMaxQuery = 256;
     // Symbol and name of each ViewerWindow::Tool.
@@ -209,8 +212,12 @@ namespace viewer {
     }
   } // namespace
 
-  ViewerWindow::ViewerWindow(AppLoop& loop, AppWindow& window, StateStore& state, RenderBudget& budget)
-      : m_loop(loop), m_window(window), m_state(state), m_budget(budget) {}
+  ViewerWindow::ViewerWindow(
+      AppLoop& loop, AppWindow& window, StateStore& state, RenderBudget& budget, TextShared& text
+  )
+      : m_loop(loop), m_window(window), m_state(state), m_budget(budget), m_text(text) {
+    initText();
+  }
 
   void ViewerWindow::takeJob() {
     ++m_inFlight;
@@ -270,6 +277,7 @@ namespace viewer {
       }
       saveViewState(); // also when the page kept its offset under a new page view
     }
+    updateTextShown();
   }
 
   ViewerWindow::~ViewerWindow() {
@@ -278,6 +286,7 @@ namespace viewer {
     if (unsaved()) {
       kLog.info("unsaved edits dropped: {}", m_path.string());
     }
+    m_reader.reset();
     m_decoder.cancel();
     dropHelper();
     m_budget.inFlight -= m_inFlight;
@@ -316,6 +325,11 @@ namespace viewer {
     ++m_generation;
     m_decoder.cancel();
     m_decoding.clear();
+    if (m_reader) {
+      m_reader->show({}); // before the helper that renders for it goes
+    }
+    m_pageText.clear();
+    m_showText = false;
     dropHelper();
     m_edits.clear();
     m_undone.clear();
@@ -431,6 +445,7 @@ namespace viewer {
       m_thumbs.assign(m_model.pageCount(), {});
       m_links.assign(m_model.pageCount(), {});
       m_marks.assign(m_model.pageCount(), {});
+      m_pageText.assign(m_model.pageCount(), PageText::Unasked);
       m_outline.clear();
       if (m_model.pageCount() > 1) {
         requestSizes(0);
@@ -555,6 +570,9 @@ namespace viewer {
     m_photoPlace = {.fits = true};
     m_mode = Mode::Image;
     kLog.info("opened image {}x{}", m_photo.width, m_photo.height);
+    if (m_reader && m_text.settings.selectInViewer) {
+      m_textPixels = m_photo.pixels; // shares them past the upload
+    }
     rebuild(kPages | kCaption);
     if (m_folder.size() > 1) {
       const auto n = static_cast<long>(m_folder.size());
@@ -572,6 +590,12 @@ namespace viewer {
       m_dropped.push_back(m_photo.texture);
     }
     m_photo = {};
+    m_textPixels = {};
+    m_showText = false;
+    if (m_mode == Mode::Image) {
+      m_selection.reset();
+      m_selecting = false;
+    }
   }
 
   TextureHandle ViewerWindow::photoTexture(Renderer& renderer) {
@@ -607,11 +631,12 @@ namespace viewer {
       m_error.clear();
       updateTitle();
       openImage();
-      rebuild(kPages | kCaption);
+      updateTextShown(); // the picture left behind is not read on
+      rebuild(kAllParts); // the sidebar names the photo too
       return;
     }
     if (m_mode == Mode::Pdf && m_scroll != nullptr) {
-      m_scroll->setScrollOffset(m_model.pageBox(m_model.stepRow(currentPage(), direction)).y0);
+      m_scroll->glideTo(m_model.pageBox(m_model.stepRow(targetPage(), direction)).y0);
       onScroll();
     }
   }
@@ -794,7 +819,8 @@ namespace viewer {
     if (m_mode != Mode::Pdf || m_scroll == nullptr || m_restorePage) {
       return;
     }
-    const ViewState view{.page = currentPage(), .fit = m_model.fit(), .zoom = m_model.zoom(), .spreads = m_model.spreads(),
+    // Where a scroll under way ends: the window may close before it gets there.
+    const ViewState view{.page = targetPage(), .fit = m_model.fit(), .zoom = m_model.zoom(), .spreads = m_model.spreads(),
                          .turns = m_model.turns()};
     if (m_savedView == view) {
       return;
@@ -922,6 +948,9 @@ namespace viewer {
       } else {
         ++it;
       }
+    }
+    if (m_selection && m_selection->words && step(m_selection->page) != 0) {
+      m_selection.reset(); // words of a scan: the page is read again as it stands now
     }
     if (m_selection) {
       RectF drag{m_selection->x0, m_selection->y0, m_selection->x1, m_selection->y1};
@@ -1055,12 +1084,16 @@ namespace viewer {
     if (m_mode != Mode::Pdf || m_scroll == nullptr || m_model.pageCount() == 0) {
       return;
     }
-    m_scroll->setScrollOffset(m_model.pageBox(std::min(page, m_model.pageCount() - 1)).y0);
+    m_scroll->glideTo(m_model.pageBox(std::min(page, m_model.pageCount() - 1)).y0);
     onScroll();
   }
 
   std::size_t ViewerWindow::currentPage() const {
     return m_scroll != nullptr ? m_model.pageAt(m_scroll->scrollOffset() + 1.0F) : 0;
+  }
+
+  std::size_t ViewerWindow::targetPage() const {
+    return m_scroll != nullptr ? m_model.pageAt(m_scroll->scrollTarget() + 1.0F) : 0;
   }
 
   void ViewerWindow::onScroll() {
@@ -1070,6 +1103,8 @@ namespace viewer {
     saveViewState();
     requestVisiblePages();
     refreshLabels();
+    textMoved();
+    updateTextShown();
   }
 
   void ViewerWindow::requestLinks(std::size_t page) {
@@ -1175,6 +1210,81 @@ namespace viewer {
       kLog.warn("open {}: {}", uri, error != nullptr ? error->message : "?");
       g_clear_error(&error);
     }
+  }
+
+  // A page the helper finds no text on is a scan: its text is read from its pixels.
+  void ViewerWindow::askPageText(std::size_t page) {
+    m_pageText[page] = PageText::Asked;
+    const PageSize whole = m_model.pageSize(page);
+    m_helper->request(
+        {.op = preview::op::Select, .a = static_cast<std::uint32_t>(page), .b = preview::kSelectGlyph},
+        areaPayload(toFile(page, {0.0F, 0.0F, whole.width, whole.height})),
+        [this, page, generation = m_generation](const preview::HelperReply& reply) {
+          if (generation != m_generation || page >= m_pageText.size()) {
+            return;
+          }
+          const bool none = reply.msg.op == preview::op::SelectReply && reply.msg.a == 0;
+          m_pageText[page] = none ? PageText::Scanned : PageText::Text;
+          if (none) {
+            updateTextShown();
+          }
+        }
+    );
+  }
+
+  void ViewerWindow::textPixels(
+      const TextKey& key, std::function<void(std::optional<PageReader::Raster>)> done
+  ) {
+    if (m_mode == Mode::Image && key == textKey(0)) {
+      const auto raster = [](const preview::Pixels& px) -> std::optional<PageReader::Raster> {
+        if (px.width == 0) {
+          return std::nullopt;
+        }
+        return PageReader::Raster{.picture = {.pixels = px.bytes, .width = px.width, .height = px.height,
+                                              .stride = px.stride, .format = picture_text::PixelFormat::Rgba},
+                                  .owner = px.owner};
+      };
+      if (m_textPixels.width != 0
+          && std::uint64_t{m_textPixels.width} * m_textPixels.height <= picture_text::kMaxPixels) {
+        done(raster(m_textPixels));
+        return;
+      }
+      if (!m_textDecoder) {
+        m_textDecoder = std::make_unique<preview::ImageDecoder>();
+      }
+      m_textDecoder->request(key.path, kTextBox, kTextBox,
+                             [raster, done = std::move(done)](preview::Pixels px) { done(raster(px)); });
+      return;
+    }
+    if (m_mode != Mode::Pdf || !m_helper || key.page >= m_pages.size() || key.turn != m_model.turns().of(key.page)) {
+      return; // a page no longer shown, or not this way: show() ends the wait
+    }
+    takeJob();
+    m_helper->request(
+        {.op = preview::op::Render, .a = renderPage(key.page), .b = kBaseWidth, .c = kMaxPageHeight},
+        [this, done = std::move(done), generation = m_generation](const preview::HelperReply& reply) {
+          if (generation != m_generation) {
+            return;
+          }
+          endJob();
+          DeferredCall::callLaterIfAlive(m_alive, [this, generation] {
+            if (generation == m_generation) {
+              pump();
+            }
+          });
+          const auto& m = reply.msg;
+          if (m.op != preview::op::Page || reply.data == nullptr || m.b == 0 || m.c == 0 || m.b > kMaxRenderWidth
+              || m.c > kMaxPageHeight || m.b > m.d / 4
+              || static_cast<std::uint64_t>(m.d) * m.c > reply.data->bytes().size()) {
+            done(std::nullopt);
+            return;
+          }
+          done(PageReader::Raster{
+              .picture = {.pixels = reply.data->bytes().first(std::size_t{m.d} * m.c), .width = m.b, .height = m.c,
+                          .stride = m.d, .format = picture_text::PixelFormat::Bgra},
+              .owner = reply.data});
+        }
+    );
   }
 
   void ViewerWindow::requestVisiblePages() {
@@ -1471,11 +1581,12 @@ namespace viewer {
       const bool isCurrent = current && current->page == i && current->index == k;
       mark(hits[k], isCurrent ? ColorRole::TermFindHitCurrent : ColorRole::TermFindHit, 1.0F);
     }
-    if (m_selection && m_selection->page == i) {
+    if (m_selection && !m_selection->words && m_selection->page == i) {
       for (const RectF& r : m_selection->rects) {
         mark(r, ColorRole::Accent, 0.35F);
       }
     }
+    markReadPage(*layer, i);
     for (const PendingInk& ink : m_pendingInk) {
       if (ink.page == i) {
         for (std::size_t k = 1; k < ink.stroke.size(); ++k) {
@@ -1558,6 +1669,7 @@ namespace viewer {
         }
       }
       m_shownPage = page;
+      revealThumb(page);
     }
     if (const auto entry = currentEntry(); entry != m_shownEntry) {
       if (m_outlineList != nullptr) {
@@ -1566,6 +1678,19 @@ namespace viewer {
       m_shownEntry = entry;
     }
     m_window.invalidate();
+  }
+
+  void ViewerWindow::revealThumb(std::size_t page) {
+    if (m_thumbScroll == nullptr || m_thumbScroll->dragging() || page >= m_thumbFrames.size() || m_thumbFrames[page] == nullptr) {
+      return;
+    }
+    const Node& thumb = *m_thumbFrames[page]->parent();
+    const float margin = Style::spaceMd * m_window.uiScale();
+    const float first = thumb.y() - margin;
+    const float last = thumb.y() + thumb.height() + margin - m_thumbScroll->height();
+    if (const float at = m_thumbScroll->scrollTarget(); at > first || at < last) {
+      m_thumbScroll->glideTo(at > first ? first : last);
+    }
   }
 
   TextureHandle ViewerWindow::pageTexture(Renderer& renderer, Page& page) {
@@ -1726,17 +1851,15 @@ namespace viewer {
     const RectF box = m_model.pageBox(hit->page);
     const RectF r = m_model.hits(hit->page)[hit->index];
     const float y = box.y0 + r.y0 * m_model.zoom();
-    const float top = m_scroll->scrollOffset();
+    const float top = m_scroll->scrollTarget();
     if (y < top || y > top + m_scroll->height() - 40.0F) {
-      m_scrollOffset = std::max(0.0F, y - m_scroll->height() / 3.0F);
-      m_scroll->setScrollOffset(m_scrollOffset);
-      requestVisiblePages();
+      m_scroll->glideTo(y - m_scroll->height() / 3.0F);
     }
     kLog.info("shown hit page {}", hit->page + 1);
   }
 
   void ViewerWindow::moveHit(bool forward) {
-    if (forward ? m_model.nextHit(currentPage()) : m_model.previousHit(currentPage())) {
+    if (forward ? m_model.nextHit(targetPage()) : m_model.previousHit(targetPage())) {
       showCurrentHit();
       refreshMarks();
     }
@@ -1757,6 +1880,10 @@ namespace viewer {
   }
 
   void ViewerWindow::requestSelect() {
+    if (m_selection && readsText(m_selection->page)) {
+      selectRead();
+      return;
+    }
     // One select in flight; a newer drag position waits for it and goes next.
     if (m_selectPending) {
       m_selectDirty = true;
@@ -1776,7 +1903,7 @@ namespace viewer {
             return;
           }
           m_selectPending = false;
-          if (m_selection && reply.msg.op == preview::op::SelectReply) {
+          if (m_selection && !readsText(m_selection->page) && reply.msg.op == preview::op::SelectReply) {
             const std::size_t count = reply.msg.b;
             const std::size_t length = reply.msg.a;
             const auto bytes = reply.data != nullptr ? reply.data->bytes() : std::span<const std::uint8_t>{};
@@ -1877,6 +2004,9 @@ namespace viewer {
   }
 
   void ViewerWindow::pageMenu(std::size_t page, const annot::Point& at, float x, float y) {
+    if (selectionMenu(page, x, y)) {
+      return;
+    }
     enum : std::int32_t { kSelectAll = 1, kCopy, kHighlight, kFind, kPrint, kTurnLeft, kTurnRight };
     std::vector<ContextMenuControlEntry> entries;
     const auto add = [&](std::int32_t id, const char* command, std::string label = {}) {
@@ -1941,10 +2071,23 @@ namespace viewer {
   }
 
   void ViewerWindow::selectAll() {
-    if (m_mode != Mode::Pdf || m_model.pageCount() == 0) {
+    if (m_mode != Mode::Image && (m_mode != Mode::Pdf || m_model.pageCount() == 0)) {
       return;
     }
-    const std::size_t page = currentPage();
+    const std::size_t page = m_mode == Mode::Image ? 0 : currentPage();
+    if (readsText(page)) {
+      const PageResult* result = pageText(page);
+      if (result == nullptr) {
+        return;
+      }
+      if (const auto range = picture_text::everything(result->lines)) {
+        m_selecting = false;
+        m_selection = Selection{.page = page};
+        showReadSelection(*result, *range);
+        refreshSelection(page);
+      }
+      return;
+    }
     const RectF box = m_model.pageBox(page);
     const float zoom = m_model.zoom();
     m_selecting = false;
@@ -2182,6 +2325,7 @@ namespace viewer {
     m_column->setScale(m_columnScale);
     m_column->setTranslation(m_columnX.shift, m_columnY.shift);
     m_window.invalidate();
+    textMoved();
   }
 
   void ViewerWindow::resetColumn() {
@@ -2267,7 +2411,7 @@ namespace viewer {
     case XKB_KEY_Home:
     case XKB_KEY_End:
       if (m_mode == Mode::Pdf && m_scroll != nullptr && m_model.pageCount() > 0) {
-        m_scroll->setScrollOffset(event.sym == XKB_KEY_Home ? 0.0F : m_model.pageBox(m_model.pageCount() - 1).y0);
+        m_scroll->glideTo(event.sym == XKB_KEY_Home ? 0.0F : m_model.pageBox(m_model.pageCount() - 1).y0);
         onScroll();
         return true;
       }
@@ -2306,12 +2450,7 @@ namespace viewer {
         search("");
         return true;
       }
-      if (m_selection) {
-        const std::size_t page = m_selection->page;
-        m_selection.reset();
-        fillMarks(page);
-        m_window.invalidate();
-      }
+      clearSelection();
       return true;
     default:
       return false;
@@ -2335,6 +2474,9 @@ namespace viewer {
     m_photoArrows = nullptr;
     m_photoPrev = m_photoNext = nullptr;
     m_photoNode = nullptr;
+    m_photoMarks = m_photoHits = nullptr;
+    m_photoLines.clear();
+    m_textButton = nullptr;
     m_pan.reset();
     for (auto& [key, tile] : m_tiles) {
       tile.node = nullptr;
@@ -2420,13 +2562,16 @@ namespace viewer {
       break;
     }
     }
-    if (m_mode == Mode::Pdf) {
-      DeferredCall::callLaterIfAlive(m_alive, [this, generation = m_generation] {
-        if (generation == m_generation) {
-          requestVisiblePages();
-        }
-      });
+    m_onScreen = true;
+    if (m_mode == Mode::Image || (m_mode == Mode::Pdf && !m_signing)) {
+      addTextButton(renderer, *root);
     }
+    DeferredCall::callLaterIfAlive(m_alive, [this, generation = m_generation] {
+      if (generation == m_generation) {
+        requestVisiblePages();
+        updateTextShown();
+      }
+    });
     return root;
   }
 
@@ -2454,10 +2599,25 @@ namespace viewer {
     if (m_photoNode == nullptr || m_photoCanvas == nullptr) {
       return;
     }
+    const bool moved = m_photoNode->x() != box.x || m_photoNode->y() != box.y || m_photoNode->width() != box.width;
     m_photoNode->setPosition(box.x, box.y);
     m_photoNode->setFrameSize(box.width, box.height);
     m_photoPlace = m_photoCanvas->pan().place();
     refreshZoom();
+    if (moved) {
+      m_photoPanned = true;
+      textMoved();
+    }
+    if (m_photoHits != nullptr) {
+      // A pan only carries the layers along; a new size places each line again.
+      if (m_photoHits->width() != box.width) {
+        placePhotoText();
+        markPhotoText();
+      } else {
+        m_photoMarks->setPosition(box.x, box.y);
+        m_photoHits->setPosition(box.x, box.y);
+      }
+    }
     m_window.invalidate();
   }
 
@@ -2482,7 +2642,6 @@ namespace viewer {
     const float s = m_window.uiScale();
     const float pad = Style::spaceLg * s;
     const float size = Tokens::sizeControlL * s;
-    m_photoArrows->setFrameSize(m_areaWidth, m_areaHeight);
     if (m_photoPrev != nullptr) {
       m_photoPrev->setPosition(pad, (m_areaHeight - size) / 2.0F);
     }
@@ -2499,6 +2658,7 @@ namespace viewer {
     m_areaHeight = height;
     m_photoCanvas->setSize(width, height);
     placePhotoArrows();
+    placeTextButton();
     layoutPhoto();
   }
 
@@ -2510,6 +2670,7 @@ namespace viewer {
       m_areaWidth = width;
       m_photoCanvas->setFrameSize(width, m_areaHeight);
       placePhotoArrows();
+      placeTextButton();
       layoutPhoto();
     }
     return true;
@@ -2531,12 +2692,14 @@ namespace viewer {
     }
     m_photoNode = image.get();
     canvas->addChild(std::move(image));
+    addPhotoText(*canvas);
     layoutPhoto();
+    m_photoPanned = false;
     if (m_folder.size() > 1) {
       const float s = m_window.uiScale();
       const float size = Tokens::sizeControlL * s;
-      auto arrows = ui::node({.width = m_areaWidth, .height = m_areaHeight,
-                              .opacity = 0.0F, .participatesInLayout = false});
+      // No size of its own: a layer over the photo would take the presses meant for its text.
+      auto arrows = ui::node({.opacity = 0.0F, .participatesInLayout = false});
       m_photoArrows = arrows.get();
       for (const int stepBy : {-1, 1}) {
         const bool prev = stepBy < 0;
@@ -2545,6 +2708,7 @@ namespace viewer {
         }
         auto button = ui::button({.glyph = std::string(prev ? "chevron-left" : "chevron-right"),
                                   .glyphSize = Tokens::sizeSymbolL * s, .variant = ButtonVariant::Default,
+                                  .customPalette = photoButtonPalette(),
                                   .tooltip = i18n::tr(prev ? "viewer.photo.previous" : "viewer.photo.next"),
                                   .radius = Style::scaledRadius(Tokens::radiusR20, s), .width = size, .height = size,
                                   .participatesInLayout = false, .onClick = [this, stepBy] { step(stepBy); },
@@ -2671,7 +2835,7 @@ namespace viewer {
                 if (ec == std::errc{} && end == text.data() + text.size() && number > 0) {
                   goToPage(number - 1);
                 }
-                m_pageInput->setValue(std::to_string(currentPage() + 1));
+                m_pageInput->setValue(std::to_string(targetPage() + 1));
               },
           .onFocusLoss =
               [this] {
@@ -3460,7 +3624,7 @@ namespace viewer {
       const float h = w * (box.y1 - box.y0) / std::max(1.0F, box.x1 - box.x0);
       auto thumb = ui::inputArea({.width = w, .height = h, .onClick = [this, i](const InputArea::PointerData&) {
         if (m_scroll != nullptr) {
-          m_scroll->setScrollOffset(m_model.pageBox(i).y0);
+          m_scroll->glideTo(m_model.pageBox(i).y0);
           onScroll();
         }
       }});
@@ -3483,6 +3647,9 @@ namespace viewer {
       scroll->content()->addChild(std::move(thumb));
     }
     scroll->setOnScrollChanged([this](float) { requestThumbs(); });
+    if (current < m_thumbFrames.size()) {
+      scroll->requestScrollIntoView(m_thumbFrames[current]);
+    }
     m_thumbScroll = scroll.get();
     return scroll;
   }
@@ -3500,11 +3667,7 @@ namespace viewer {
     if (m_highlighters != nullptr) {
       m_highlighters->setVisible(tool == Tool::Highlight); // the next layout checks the room
     }
-    if (m_selection) {
-      const std::size_t page = m_selection->page;
-      m_selection.reset();
-      fillMarks(page);
-    }
+    clearSelection();
     endNote();
     closeComment();
     m_window.invalidate();
@@ -3522,15 +3685,7 @@ namespace viewer {
     case Tool::Select:
     case Tool::Highlight:
       if (pressed) {
-        // Presses within 400 ms and 4 points of the last one count up: glyphs, words, lines, then glyphs again.
-        const bool again = m_lastClick.count > 0 && time - m_lastClick.time <= 400 && page == m_lastClick.page &&
-                           std::abs(x - m_lastClick.x) <= 4.0F && std::abs(y - m_lastClick.y) <= 4.0F;
-        m_lastClick = {.time = time, .page = page, .x = x, .y = y, .count = again ? m_lastClick.count % 3 + 1 : 1};
-        beginSelect(page, x, y);
-        if (m_lastClick.count > 1) {
-          m_selection->unit = m_lastClick.count == 2 ? preview::kSelectWord : preview::kSelectLine;
-          requestSelect();
-        }
+        pressSelect(page, x, y, time);
       } else if (m_selecting) {
         m_selecting = false;
         // A click with no drag on a link follows it.
@@ -3785,6 +3940,13 @@ namespace viewer {
     }
     if (page < m_marks.size()) {
       m_marks[page].stale = true;
+    }
+    // The page's picture changed: what was read of it goes.
+    if (m_reader && readsText(page)) {
+      TextKey key = textKey(page);
+      for (key.turn = 0; key.turn < 4; ++key.turn) {
+        m_reader->drop(key);
+      }
     }
     if (page < m_pages.size()) {
       m_pages[page].requestedWidth = 0;
@@ -4070,6 +4232,10 @@ namespace viewer {
   }
 
   void ViewerWindow::detach() {
+    m_onScreen = false;
+    if (m_reader) {
+      m_reader->show({});
+    }
     forgetNodes();
     forgetCaption();
     forgetSidebar();

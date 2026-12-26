@@ -4,6 +4,7 @@
 #include "drop_job_handoff.h"
 #include "core/blocking_pool.h"
 #include "i18n/i18n.h"
+#include "image_loader.h" // the destructor of the text decoder
 #include "photo_save.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
@@ -370,7 +371,7 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
   if (mode == Mode::Picker) {
     m_picker.emplace();
   }
-  m_detailsOpen = m_app.state().get<bool>(m_detailsKey, true);
+  m_detailsOpen = detailsPreference(m_app.settings());
   FileBrowser::Host host{
       .invalidate = [this] { m_window.invalidate(); },
       .rebuild = [this] { m_window.requestRebuild(); },
@@ -628,6 +629,14 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
     return accessory;
   });
   m_window.setContentBuilder([this](Renderer& renderer, float w, float h) { return buildContent(renderer, w, h); });
+  m_window.setContentSlide([this](float shown, float /*far*/) {
+    if (m_stack == nullptr) {
+      return PaneContent::Leading;
+    }
+    m_stack->setShownWidth(shown);
+    showPanes();
+    return PaneContent::Placed;
+  });
   m_window.setContentSizeCallback([this](float width, float /*height*/) {
     // The scene that a resize ends with is built for its size.
     if (m_terminal != nullptr && !m_window.contentSizeMoving()) {
@@ -1621,9 +1630,28 @@ void FilesWindow::toggleDetails() {
     m_detailsOverlay = !m_detailsOverlay;
   } else {
     m_detailsOpen = !m_detailsOpen;
-    m_app.state().set(m_detailsKey, m_detailsOpen);
+    m_app.changeSettings([this](FilesSettings& settings) {
+      (m_picker.has_value() ? settings.pickerDetails : settings.details) = m_detailsOpen;
+    });
   }
   syncDetails();
+}
+
+bool FilesWindow::detailsPreference(const FilesSettings& settings) const {
+  return m_picker.has_value() ? settings.pickerDetails : settings.details;
+}
+
+void FilesWindow::applySettings(const FilesSettings& before) {
+  const bool preference = detailsPreference(m_app.settings());
+  if (preference == detailsPreference(before)) {
+    return;
+  }
+  const bool wasShown = detailsShown();
+  m_detailsOpen = preference;
+  // Before the first build there is no pane to move: the build reads m_detailsOpen.
+  if (m_stack != nullptr && detailsShown() != wasShown) {
+    syncDetails();
+  }
 }
 
 // Slides the details pane to what detailsShown() says.
@@ -1865,6 +1893,7 @@ void FilesWindow::newViewChanged() {
 }
 
 void FilesWindow::toggleSidebar() {
+  beginPaneSlide();
   m_window.toggleSidebar(); // saved for the next window
   m_sidebarWanted = m_window.sidebarVisible();
 }
@@ -2685,6 +2714,7 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY, Ap
         "file-zip");
     add("file.extract-here");
     add("edit.copy", {}, "copy");
+    add("file.copy-text", {}, "text-recognition");
     add("edit.cut", {}, "scissors");
     add("file.duplicate");
     add("file.copy-to", {}, "folder-plus");
@@ -3131,7 +3161,7 @@ void FilesWindow::hidePlace(const FileBrowser::Place& place) {
   kLog.debug("sidebar hides {}", Private{row});
   m_toast.show(i18n::tr("files.toast.place-hidden", "name", row == "tags" ? i18n::tr("files.menu.tags") : place.label),
                i18n::tr("files.window.undo"), [show] { show(true); });
-  m_toastTimer.start(kToastTime, [this] { m_toast.hide(); });
+  startToastTimer();
   syncToast();
 }
 
@@ -6028,19 +6058,32 @@ void FilesWindow::showOperationError(const std::string& reason, std::function<vo
   showToast(i18n::tr("files.job.start-failed", "error", reason), false, std::move(retry));
 }
 
-void FilesWindow::showToast(std::string text, bool undo, std::function<void()> retry) {
+void FilesWindow::showToast(std::string text, bool undo, std::function<void()> retry, std::string actionLabel) {
   if (undo) {
     showActionToast(std::move(text), i18n::tr("files.window.undo"), [this] { this->undo(); });
   } else {
-    showActionToast(std::move(text), i18n::tr("files.getinfo.retry"), std::move(retry));
+    showActionToast(
+        std::move(text), actionLabel.empty() ? i18n::tr("files.getinfo.retry") : std::move(actionLabel), std::move(retry)
+    );
   }
 }
 
 void FilesWindow::showActionToast(std::string text, std::string label, std::function<void()> action) {
   m_toast.setBottom(m_browser->galleryBottom());
   m_toast.show(std::move(text), std::move(label), std::move(action));
-  m_toastTimer.start(kToastTime, [this] { m_toast.hide(); });
+  startToastTimer();
   syncToast();
+}
+
+// A running Copy Text takes the notice back once the one over it is gone.
+void FilesWindow::startToastTimer() {
+  m_toastTimer.start(kToastTime, [this] {
+    if (m_copyText) {
+      showCopyTextProgress();
+    } else {
+      m_toast.hide();
+    }
+  });
 }
 
 // Out of the current event: the button of the message it replaces may be what runs.

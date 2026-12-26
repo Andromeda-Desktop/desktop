@@ -10,6 +10,7 @@
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/label.h"
+#include "ui/controls/select.h"
 #include "ui/style.h"
 
 #include <algorithm>
@@ -35,7 +36,7 @@ namespace settings {
       std::string_view needs = {};  // the switch without which it has nothing to change
       bool plain = false;           // the label alone says what it does
       std::string_view amount = {}; // on, this row stands in the same piece: how long, how fast, how large
-      std::string_view low = {};    // what the ends of that amount mean
+      std::string_view low = {};    // what the ends of that amount, or of its own slider, mean
       std::string_view high = {};
       double most = 0.0; // shortens its range
     };
@@ -52,15 +53,15 @@ namespace settings {
         {.key = ".zoom_pointer", .label = "zoom-pointer", .needs = ".zoom", .plain = true},
         {.key = ".zoom_follow_caret", .label = "zoom-caret", .needs = ".zoom", .plain = true},
         {.key = ".zoom_follow_focus", .label = "zoom-focus", .needs = ".zoom", .plain = true},
-        {.key = ".large_text"},
-        {.key = ".screen_reader"},
+        {.key = ".large_text", .label = "large-text"},
+        {.key = ".screen_reader", .label = "screen-reader"},
         {.key = "accessibility.read_voice", .label = "voice"},
-        {.key = "accessibility.read_rate", .label = "voice-speed"},
+        {.key = "accessibility.read_rate", .label = "voice-speed", .low = "slow", .high = "fast"},
     });
     constexpr auto kHear = std::to_array<Place>({
         {.key = "accessibility.mono_audio", .label = "mono"},
         {.key = "accessibility.flash_screen_on_alerts", .label = "flash"},
-        {.key = kCaptions},
+        {.key = kCaptions, .label = "captions"},
         {.key = "accessibility.captions_source", .label = "captions-source", .needs = kCaptions},
         {.key = "accessibility.captions_size", .label = "captions-size", .needs = kCaptions},
         {.key = "accessibility.captions_in_screenshots", .label = "captions-shots", .needs = kCaptions},
@@ -74,7 +75,7 @@ namespace settings {
         {.key = kScreenKeys, .label = "screen-keys"},
         {.key = "on_screen_keyboard.design", .label = "screen-keys-size", .needs = kScreenKeys, .plain = true},
         {.key = "on_screen_keyboard.look", .label = "screen-keys-look", .needs = kScreenKeys, .plain = true},
-        {.key = "on_screen_keyboard.open_on_touch", .label = "screen-keys-touch", .needs = kScreenKeys, .plain = true},
+        {.key = "on_screen_keyboard.open", .label = "screen-keys-open", .needs = kScreenKeys, .plain = true},
         {.key = "accessibility.dictation_language", .label = "dictation"},
     });
     constexpr auto kPoint = std::to_array<Place>({
@@ -93,23 +94,39 @@ namespace settings {
 
     // The name with its control, and under it what the setting does, since these names say little by themselves. Once
     // it is on, its `amount` takes the place of those words.
-    void addRow(Flex& group, const RowPieces& page, const SettingEntry& row, const Place& place = {}) {
-      std::string title = place.label.empty() ? row.title : text(place.label);
+    void addRow(Flex& group, const RowPieces& page, const SettingEntry& row, const Place& place = {}, std::string title = {}) {
+      if (title.empty()) {
+        title = place.label.empty() ? row.title : text(place.label);
+      }
       const SettingEntry* amount = place.amount.empty() ? nullptr : page.row(fullKey(place.amount));
       const float scale = page.scale();
       const auto beside = [scale](std::unique_ptr<Node> first, std::unique_ptr<Node> last) {
         auto both = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale});
+        // The menu keeps to its words, so that the name finds room beside it.
+        if (auto* menu = dynamic_cast<Select*>(first.get()); menu != nullptr) {
+          menu->setPlain();
+        }
         both->addChild(std::move(first));
         both->addChild(std::move(last));
         return both;
       };
       if (std::holds_alternative<SliderSetting>(row.control)) {
-        page.amount(group, &row, std::move(title));
+        if (place.low.empty()) {
+          page.amount(group, &row, std::move(title));
+        } else {
+          page.amount(
+              group, &row, std::move(title), pieces::amountWord(text(place.low), scale),
+              pieces::amountWord(text(place.high), scale)
+          );
+        }
         return;
       }
       auto control = page.factory().makeEntryControl(row);
       if (control == nullptr) {
         return; // a row that only opens another page: its settings are here
+      }
+      if (row.aside && isOn(&row)) {
+        control = beside(page.factory().makeSelect(row.aside->select, row.aside->path), std::move(control));
       }
       std::unique_ptr<Node> under;
       if (amount != nullptr && isOn(&row)) {
@@ -204,6 +221,15 @@ namespace settings {
     page.line(*look, known("andromeda.appearance.reduce_transparency"), text("solid"));
     page.line(*look, known("andromeda.appearance.reduce_motion"), text("still"));
 
+    // The voices and languages to download serve several groups, so they stand on their own under them.
+    std::vector<const SettingEntry*> downloads;
+    for (const SettingEntry* row : ctx.rows) {
+      if (row->group == "speech-voices" || row->group == "speech-languages") {
+        downloads.push_back(row);
+        shown.push_back(row);
+      }
+    }
+
     const std::array<Group, 4> groups{{
         {"see", kSee, {"zoom", "read-aloud"}},
         {"hear", kHear, {"live-captions"}},
@@ -248,6 +274,21 @@ namespace settings {
       if (!grid->children().empty()) {
         content.addChild(std::move(grid));
       }
+    }
+    if (!downloads.empty()) {
+      content.addChild(pieces::heading(text("speech"), scale));
+      auto grid = pieces::pairs(scale);
+      for (const SettingEntry* row : downloads) {
+        // Each model says how large it is; the row that asks for the list again says only that.
+        const char* named = row->group == "speech-voices" ? "voice-of" : "language-of";
+        addRow(
+            *grid, page, *row, {},
+            row->subtitle.empty() ? row->title
+                                  : i18n::tr("settings.accessibility-page." + std::string(named), "name", row->title)
+        );
+      }
+      content.addChild(std::move(grid));
+      content.addChild(pieces::note(i18n::tr("settings.accessibility.languages-footnote"), scale));
     }
     auto rest = pieces::pairs(scale);
     addOthers(*rest, [](std::string_view) { return true; });

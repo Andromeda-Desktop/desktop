@@ -39,6 +39,14 @@ float LauncherPanel::preferredHeight() const {
   return scaled(usesBrowserLayout() ? std::max(launcherSheetHeight(), launcherListSheetHeight()) : 500.0F);
 }
 
+// The bare search line is a pill; the first row that opens under it turns its corners into the sheet's.
+float LauncherPanel::sheetPieceRadius(float height) const {
+  const float scale = contentScale();
+  const float field = Tokens::componentLauncherSearch * scale;
+  const float open = std::clamp((height - field) / (Tokens::componentLauncherRow * scale), 0.0F, 1.0F);
+  return std::lerp(field * 0.5F, Style::scaledRadius(Tokens::componentLauncherSearchRadius, scale), open);
+}
+
 float LauncherPanel::measureContentHeight(Renderer& /*renderer*/, float /*contentWidth*/) {
   if (usesStartLayout()) {
     return startHomeHeight();
@@ -49,6 +57,9 @@ float LauncherPanel::measureContentHeight(Renderer& /*renderer*/, float /*conten
     return field;
   }
   const float edge = Tokens::componentLauncherResultsPadding * scale;
+  if (askingOverGrid()) {
+    return field + Tokens::componentLauncherActionRow * scale + edge;
+  }
   if (m_browserMode && m_results.empty() && m_ui.emptyState && m_ui.emptyGlyph && m_ui.emptyGlyph->visible()) {
     const float strip = m_ui.emojiStrip && m_ui.emojiStrip->visible() ? Tokens::componentLauncherTabs : 0.0F;
     return field + edge + (Tokens::componentLauncherTabs + strip
@@ -417,10 +428,7 @@ void LauncherPanel::create() {
           .flexGrow = 1.0F,
           .visible = false,
           .participatesInLayout = false,
-          .configure = [pill = m_browserMode](VirtualListView& list) {
-            list.setFillWidth(true);
-            list.scrollView().setReserveScrollbarGutter(!pill);
-          },
+          .configure = [](VirtualListView& list) { list.setFillWidth(true); },
       })
   );
 
@@ -454,7 +462,10 @@ void LauncherPanel::create() {
                   m_selectedIndex = *idx;
                 }
               },
-          .configure = [](VirtualGridView& grid) { grid.setFillWidth(true); },
+          .configure = [](VirtualGridView& grid) {
+            grid.setFillWidth(true);
+            grid.focusArea()->setFocusable(false); // its keys come through the field, which keeps the keyboard
+          },
       })
   );
   m_ui.grid->setOnPageChanged([this](std::size_t page, std::size_t pages) { updatePageDots(page, pages); });
@@ -553,7 +564,7 @@ void LauncherPanel::create() {
         .fillWidth = true,
         .fillHeight = true,
     });
-    styleGlassPiece(*container, Style::scaledRadius(Tokens::componentLauncherSearchRadius, scale), scale, panelCardOpacity());
+    styleGlassPiece(*container, sheetPieceRadius(Tokens::componentLauncherSearch * scale), scale, panelCardOpacity());
     input->setFlexGrow(1.0F);
     // DESIGN.md "Show all" B: fill_1 capsule h 24, footnote label_1, x symbol; a click leaves the scope.
     const auto filesToken = [this, scale] {
@@ -827,6 +838,11 @@ void LauncherPanel::doLayout(Renderer& renderer, float width, float height) {
     m_ui.startFooter->setRadii(Radii{0.0F, 0.0F, body.br, body.bl});
   }
 
+  if (m_browserMode) {
+    const float radius = sheetPieceRadius(height);
+    m_ui.container->setRadius(radius);
+    m_ui.container->setGlassPiece(radius);
+  }
   m_ui.container->setSize(width, height);
   m_ui.container->layout(renderer);
   const float previousRowHeight = m_launcherRowHeight;
@@ -1319,7 +1335,7 @@ void LauncherPanel::applyEmptyState() {
   m_ui.emptyState->setParticipatesInLayout(empty);
   syncEmojiStrip();
   if (m_browserMode && m_ui.body != nullptr && m_ui.results != nullptr) {
-    const bool expanded = pillExpanded();
+    const bool expanded = pillExpanded() && !askingOverGrid();
     m_ui.body->setVisible(expanded);
     m_ui.body->setParticipatesInLayout(expanded);
     m_ui.results->setVisible(expanded);

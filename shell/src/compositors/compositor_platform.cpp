@@ -134,6 +134,7 @@ namespace {
 
     [[nodiscard]] bool isAvailable() const noexcept override { return m_backend.isAvailable(); }
     [[nodiscard]] bool cycleLayout() const override { return m_backend.cycleLayout(); }
+    [[nodiscard]] bool setLayout(const std::string& name) const override { return m_backend.setLayout(name); }
     [[nodiscard]] std::optional<KeyboardLayoutState> layoutState() const override { return m_backend.layoutState(); }
     [[nodiscard]] std::optional<std::string> currentLayoutName() const override {
       return m_backend.currentLayoutName();
@@ -341,6 +342,8 @@ wl_output* CompositorPlatform::outputForSurface(wl_surface* surface) const noexc
 
 FocusGrabService* CompositorPlatform::focusGrabService() const noexcept { return m_wayland.focusGrabService(); }
 
+bool CompositorPlatform::hasTouchScreen() const noexcept { return m_wayland.hasTouchScreen(); }
+
 bool CompositorPlatform::hasPointerPosition() const noexcept { return m_wayland.hasPointerPosition(); }
 
 wl_surface* CompositorPlatform::lastPointerSurface() const noexcept { return m_wayland.lastPointerSurface(); }
@@ -432,7 +435,9 @@ std::vector<std::string> CompositorPlatform::runningAppIds(wl_output* outputFilt
   if (compositors::isAndromeda() && hasExactWindowIdentity()) {
     std::vector<std::string> ids;
     for (const auto& window : m_workspaceMetadataBackend->workspaceWindows(connectorNameForOutput(outputFilter))) {
-      if (!window.appId.empty() && m_wayland.extHandleForIdentifier(window.windowId) != nullptr) {
+      if (!window.appId.empty()
+          && !std::ranges::contains(ids, window.appId)
+          && m_wayland.extHandleForIdentifier(window.windowId) != nullptr) {
         ids.push_back(window.appId);
       }
     }
@@ -1030,6 +1035,10 @@ bool CompositorPlatform::cycleKeyboardLayout() const {
   return m_keyboardLayoutBackend != nullptr && m_keyboardLayoutBackend->cycleLayout();
 }
 
+bool CompositorPlatform::setKeyboardLayout(const std::string& name) const {
+  return m_keyboardLayoutBackend != nullptr && m_keyboardLayoutBackend->setLayout(name);
+}
+
 bool CompositorPlatform::hasKeyboardLayoutBackend() const noexcept {
   return m_keyboardLayoutBackend != nullptr && m_keyboardLayoutBackend->isAvailable();
 }
@@ -1422,7 +1431,8 @@ std::vector<WindowProcess> CompositorPlatform::windowPids() const {
   }
   for (const auto& window : m_workspaceMetadataBackend->workspaceWindows()) {
     if (window.pid > 0) {
-      result.push_back({.pid = window.pid, .appId = window.appId, .notResponding = window.notResponding});
+      result.push_back({.pid = window.pid, .appId = window.appId, .notResponding = window.notResponding,
+                        .windowId = window.windowId});
     }
   }
   return result;

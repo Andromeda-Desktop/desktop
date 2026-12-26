@@ -10,6 +10,9 @@
 #include "viewer_window.h"
 #include "app/file_chooser.h"
 #include "app/print_dialog.h"
+#include "dbus/picture_text/dbus_picture_text_client.h"
+#include "dbus/session_bus.h"
+#include "dbus/shell1/shell_text_client.h"
 #include "share/link_share.h"
 #include "wayland/wayland_connection.h"
 
@@ -38,6 +41,28 @@ namespace viewer {
   void ViewerApp::startup() {
     if (bus() != nullptr) {
       m_linkShare = std::make_unique<LinkShare>(*bus());
+      m_textClient = std::make_unique<picture_text::DbusClient>(bus()->connection());
+      m_text.client = m_textClient.get();
+      m_shell = std::make_unique<shell_text::Client>(bus()->connection());
+      m_text.shell = m_shell.get();
+      // A script that arrived: the pictures that missed it are read again.
+      m_textClient->setModelListener(
+          [this](const std::string& name, ModelState state, std::uint64_t /*loaded*/, std::optional<ModelFailure>) {
+            const auto dropped = state == ModelState::Ready ? m_text.cache.dropMissing(name) : std::vector<TextKey>{};
+            if (dropped.empty()) {
+              return;
+            }
+            for (auto& [window, tabs] : m_windows) {
+              tabs->textDropped(dropped);
+            }
+          }
+      );
+      m_textSettings = std::make_unique<picture_text::SettingsFollower>(bus()->connection(), [this] {
+        m_text.settings = m_textSettings->values();
+        for (auto& [window, tabs] : m_windows) {
+          tabs->textSettingsChanged();
+        }
+      });
     }
     addCommands();
   }
@@ -194,7 +219,7 @@ namespace viewer {
                                        .contentCard = true,
                                        .headerWhenFullscreen = false,
                                        .sidebarToggle = true});
-    m_windows[&window] = std::make_unique<ViewerTabs>(loop(), window, state());
+    m_windows[&window] = std::make_unique<ViewerTabs>(loop(), window, state(), m_text);
     m_windows.at(&window)->openDropped = [this, target = &window](const auto& paths) {
       return openPaths(target, paths, {});
     };

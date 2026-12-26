@@ -4,6 +4,7 @@
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <format>
@@ -64,6 +65,36 @@ struct LiveActivity {
   bool overFullscreen = false;
   // The app it belongs to (its desktop entry id), whose icon in the taskbar and the dock carries the progress.
   std::string appId;
+  // The card itself is what the user needs: speech controls, what became of copied text. It stays by the clock beside
+  // live places too, and no place repeats it.
+  bool card = false;
+  // The subtitle is the user's own text: left out while someone else sees the screen.
+  bool ownText = false;
+  // Read aloud: a second row with the speed and the sentence controls.
+  struct Transport {
+    std::string speed;
+    std::vector<std::string> speeds;
+    std::size_t chosen = 0;
+    std::function<void(std::size_t)> pick;
+    bool paused = false;
+    std::function<void()> back;
+    std::function<void()> toggle;
+    std::function<void()> forward;
+  };
+  std::optional<Transport> transport;
+  // Voice typing: the last loudness values from 0 to 1, oldest first.
+  std::optional<std::array<float, 6>> levels;
+  // A button with words at the card's end, such as Read Aloud; a primary one takes the accent fill.
+  struct TextAction {
+    std::string label;
+    std::function<void()> run;
+    bool primary = false;
+  };
+  std::optional<TextAction> textAction;
+  // The symbol rests without the accent: nothing came of what the card answers.
+  bool quiet = false;
+  // Runs with true while the pointer or the keyboard is on the card, with false when it leaves.
+  std::function<void(bool)> held;
 };
 
 namespace live_activity {

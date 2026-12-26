@@ -417,7 +417,7 @@ namespace andromeda {
   }
 
   bool LayerSurface::hasActiveAnimations() const {
-    if (m_fade.animating() || m_density.animating() || m_inks.animating()) {
+    if (m_fade.animating() || m_density.animating() || m_inks.animating() || m_glassMask.animating()) {
       return true;
     }
     const DskSurfaceManager* dsk = m_server->dskSurfaces();
@@ -473,13 +473,14 @@ namespace andromeda {
     if (inksTicked) {
       applyInks();
     }
+    const bool maskTicked = m_glassMask.tick(nowMsec);
     const bool ticked = m_fade.tick(nowMsec);
     if (m_scene != nullptr) {
       bindAnimationEffect(&m_scene->tree->node, AnimationEvent::Layers, m_fade);
       bindAnimationEffect(&m_popupTree->node, AnimationEvent::Layers, m_fade);
     }
     if (!ticked) {
-      return densityTicked || inksTicked;
+      return densityTicked || inksTicked || maskTicked;
     }
     applyFadeAlpha();
     return true;
@@ -513,6 +514,7 @@ namespace andromeda {
       }
     }
     m_glassAlpha = alpha;
+    m_glassMask.setAlpha(alpha);
     m_blur.setAlpha(alpha * m_blurOpacity);
     for (std::size_t i = 0; i < m_shapeBlurs.size(); ++i) {
       m_shapeBlurs[i].setAlpha(alpha * (i < m_shapeBlurOpacity.size() ? m_shapeBlurOpacity[i] : 1.0F));
@@ -718,6 +720,7 @@ namespace andromeda {
       return;
     }
     wlr_scene_node_set_position(&snap->node, tree->node.x, tree->node.y);
+    wlr_scene_node_set_capture_excluded(&snap->node, wlr_scene_node_capture_excluded(&tree->node));
 
     if (copyShownBuffers(tree, snap, m_server->dskSurfaces()).empty()) {
       wlr_scene_node_destroy(&snap->node);
@@ -750,6 +753,28 @@ namespace andromeda {
     wlr_layer_surface_v1_for_each_popup_surface(m_layerSurface, &Output::notifySurfaceScaleIter, out);
   }
 
+  bool LayerSurface::coveredByWindows() const {
+    const Output* out = output();
+    if (!m_mapped
+        || m_scene == nullptr
+        || out == nullptr
+        || !out->wlr()->enabled
+        || m_layerSurface->current.layer > ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM
+        || m_surfaceAlpha <= 0.0F) {
+      return false;
+    }
+    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_layerSurface->surface) : nullptr;
+    if (state != nullptr
+        && state->visibleRegion
+        && std::ranges::none_of(*state->visibleRegion, [](const pixman_box32_t& box) {
+             return box.x2 > box.x1 && box.y2 > box.y1;
+           })) {
+      return false;
+    }
+    return !drawsOnOutput(&m_scene->tree->node) && (m_popupTree == nullptr || !drawsOnOutput(&m_popupTree->node));
+  }
+
   bool LayerSurface::exclusiveKeyboard() const {
     return acceptsKeyboard()
         && m_layerSurface->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE;
@@ -774,14 +799,13 @@ namespace andromeda {
   }
 
   LayerSurface::Stacking LayerSurface::stacking() const {
-    static constexpr std::array<std::string_view, 3> kStatus = {
-        "andromeda-live-activity", "andromeda-osd", "andromeda-notification"};
+    static constexpr std::array<std::string_view, 2> kStatus = {"andromeda-live-activity", "andromeda-notification"};
     const char* ns = m_layerSurface != nullptr ? m_layerSurface->namespace_ : nullptr;
     if (ns == nullptr) {
       return Stacking::Normal;
     }
     const std::string name = currentLayerNamespace(ns);
-    if (name == "andromeda-screenshot-region") {
+    if (name == "andromeda-screenshot-region" || name == "andromeda-screen-flash") {
       return Stacking::Cover;
     }
     return name.starts_with("andromeda-bar-") || std::ranges::find(kStatus, name) != kStatus.end() ? Stacking::Status
@@ -916,7 +940,10 @@ namespace andromeda {
     }
     m_nodeLuminance.resize(m_shapeBlurs.size() + 1);
     bool sampled = false;
-    bool pending = false;
+    int recheckMs = 0;
+    const auto soonest = [&recheckMs](int ms) {
+      recheckMs = ms > 0 && (recheckMs == 0 || ms < recheckMs) ? ms : recheckMs;
+    };
     for (std::size_t i = 0; i <= m_shapeBlurs.size(); ++i) {
       SurfaceBlur& blur = i == 0 ? m_blur : m_shapeBlurs[i - 1];
       fx_backdrop_luminance sample{};
@@ -924,7 +951,7 @@ namespace andromeda {
         m_nodeLuminance[i] = sample;
         sampled = true;
       }
-      pending = pending || blur.backdropPending();
+      soonest(blur.backdropPollMs());
     }
     double weighted = 0.0;
     double weightedLower = 0.0;
@@ -960,10 +987,13 @@ namespace andromeda {
         densityChanged(m_density.sample(m_glass, darkest, brightest));
       }
     }
-    constexpr int kBackdropRecheckMs = 16;
-    int recheckMs = pending ? kBackdropRecheckMs : 0;
-    for (const int dueMs : {area > 0.0 ? sendLuminance(sampled) : 0, area > 0.0 ? measureInks(sampled) : 0}) {
-      recheckMs = dueMs > 0 && (recheckMs == 0 || dueMs < recheckMs) ? dueMs : recheckMs;
+    soonest(m_glassMask.pollBackdrop(m_server->dskSurfaces(), m_layerSurface->surface));
+    if (Output* out = output(); m_glassMask.animating() && out != nullptr) {
+      out->requestFrame();
+    }
+    if (area > 0.0) {
+      soonest(sendLuminance(sampled));
+      soonest(measureInks(sampled));
     }
     return recheckMs;
   }
@@ -1080,7 +1110,7 @@ namespace andromeda {
       }
     }
     if (Output* out = m_inks.animating() ? output() : nullptr) {
-      out->requestFrame();
+      out->requestTick();
     }
   }
 
@@ -1202,7 +1232,6 @@ namespace andromeda {
       return role && (glass::followsBackdrop(role->from) || glass::followsBackdrop(role->to));
     };
     bool frontInkFollows = inkFollows(m_role);
-    applyDskGlass(m_blur, m_glass, look);
     if (state != nullptr) {
       const auto& c = state->motion.value(SurfaceMotion::Property::Clip);
       const double scale = shownScale(state->motion, m_layerSurface->surface);
@@ -1442,7 +1471,6 @@ namespace andromeda {
       m_glass = first.glass;
       frontInkFollows = inkFollows(first.role);
       look = first.look;
-      applyDskGlass(m_blur, m_glass, look);
     } else if (m_rule.blur.value_or(true) && dskClip
                && (clipGlass || (region != nullptr && dskClipRounded && pixman_region32_not_empty(region)))) {
       // The clip and its corner radius are the exact shape; a client region is a pixel staircase that shows past the
@@ -1531,6 +1559,8 @@ namespace andromeda {
       }
     }
     m_blurOpacity = firstShapeBlur == 1 && !m_shapeMaterials.empty() ? m_shapeMaterials.front().opacity : 1.0F;
+    // Once per update: the scene redraws the glass for each value it gets, also when the last one is the old one again.
+    applyDskGlass(m_blur, m_glass, look);
     m_blur.setAlpha(m_glassAlpha * m_blurOpacity);
     m_blur.setMerge(merges.empty() ? std::vector<SurfaceBlur::MergedShape>{} : merges.front(), mergeReach);
     m_blur.setContentScale(static_cast<float>(motionScale));
@@ -1803,7 +1833,7 @@ namespace andromeda {
       applySurfaceMotion();
       applyFadeAlpha();
       if (Output* out = hasActiveAnimations() ? output() : nullptr) {
-        out->requestFrame();
+        out->requestTick();
       }
     }
     if (m_layerSurface->initial_commit) {

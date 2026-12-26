@@ -1,13 +1,18 @@
 #pragma once
 
+#include "render/core/image_file_loader.h"
+
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 class AsyncTextureCache;
+class Node;
 class TextureManager;
 
 enum class TextAlign : std::uint8_t { Start, Center, End };
@@ -40,6 +45,28 @@ enum class FontWeight : int {
 // nothing extra. The marks are drawn over the text's own layout: advances, carets and wrapping never change.
 enum class ShowWhitespace : std::uint8_t { None, Trailing, All };
 
+// A range of a text drawn differently, in bytes of the text; the text itself keeps its bytes.
+struct TextSpan {
+  std::uint32_t first = 0;
+  std::uint32_t last = 0;
+  // Type of the range in logical px (times the text scale); size 0 keeps the text's size, weight and tracking.
+  float size = 0.0F;
+  FontWeight weight = FontWeight::Normal;
+  float tracking = 0.0F;   // em
+  float lineHeight = 0.0F; // 0 keeps the line's own
+  std::uint32_t ink = 0;   // 0xRRGGBBAA, its alpha times the draw colour's; 0 = the draw colour
+  // For the paragraph that holds `first`: the gap above it and how far its continuation rows start in. Sizes, line
+  // heights and gaps follow the Text Size setting; `hang` and `conceal` do not.
+  float above = 0.0F;
+  float hang = 0.0F;
+  // >= 0: the range draws as one blank this wide (0 hides it) and no caret stops inside it.
+  float conceal = -1.0F;
+  bool caretAfter = false; // a concealed range's one caret stop is `last`, not `first`
+
+  bool operator==(const TextSpan&) const = default;
+};
+using TextSpans = std::vector<TextSpan>;
+
 // Font selection for a run of text. An empty family means the renderer-global
 // family (shell.font_family). `features` is an OpenType feature list in Pango's
 // font-features syntax (e.g. "tnum"); empty applies the font defaults.
@@ -62,6 +89,8 @@ struct TextFont {
   ShowWhitespace showWhitespace = ShowWhitespace::None;
   // Ink of the whitespace marks, packed 0xRRGGBBAA like gradientFrom; 0 = the draw colour at 40% alpha.
   std::uint32_t whitespaceInk = 0;
+  // Ranges drawn differently, in order of `first`. Compared and cached by identity: a new list is a new text.
+  std::shared_ptr<const TextSpans> spans;
 
   bool operator==(const TextFont&) const = default;
 };
@@ -74,6 +103,7 @@ struct TextCursorStop {
   float x = 0.0F;
   float y = 0.0F;
   float height = 0.0F;
+  float caret = 0.0F; // height of the drawn caret, centred in `height`; 0 = all of it
 };
 
 struct TextCharSpan {
@@ -109,12 +139,18 @@ struct TextMetrics {
 // One line of text as 8-bit coverage at the renderer scale (a compositor glass mask). left/top: the bitmap's
 // top-left from the text origin (left edge, baseline), logical px; scale: bitmap pixels per logical px.
 struct TextAlphaRaster {
+  struct Columns {
+    int left = 0;
+    int right = 0;
+  };
   std::vector<std::uint8_t> alpha;
   int width = 0;
   int height = 0;
   float left = 0.0F;
   float top = 0.0F;
   float scale = 1.0F;
+  // The bitmap columns of each letter and digit, right excluded.
+  std::vector<Columns> glyphs;
 };
 
 class Renderer {
@@ -167,6 +203,11 @@ public:
   }
   [[nodiscard]] virtual TextMetrics measureGlyph(char32_t codepoint, float fontSize) = 0;
   [[nodiscard]] virtual TextureManager& textureManager() = 0;
+  // `scene` laid out and drawn once on a transparent width x height px surface at renderScale(), outside any frame.
+  // Empty without a GPU context.
+  [[nodiscard]] virtual std::optional<LoadedImageFile> renderToImage(Node& /*scene*/, int /*width*/, int /*height*/) {
+    return std::nullopt;
+  }
   // Decodes file images off the main loop; null: Image loads decode at once.
   [[nodiscard]] virtual AsyncTextureCache* asyncTextures() noexcept { return nullptr; }
   [[nodiscard]] virtual float renderScale() const noexcept = 0;

@@ -97,6 +97,8 @@ namespace andromeda {
     ScreenCastFollowOutput,
     ScreenCastFollowStop,
     KeyboardLayoutNext,
+    KeyboardLayoutNextOrLauncher,
+    KeyboardLayoutSet,
     ShortcutsInhibitToggle,
     LayoutScrollDrag,
     LayoutScrollLeft,
@@ -218,6 +220,8 @@ namespace andromeda {
     ZoomIn,
     ZoomOut,
     ZoomReset,
+    ZoomToggle,
+    ScreenReaderToggle,
     FocusOrSpawn,
     RotationLockToggle,
     Count,
@@ -259,6 +263,10 @@ namespace andromeda {
   struct OutputArg {
     std::string output; // empty = the focused output
     bool operator==(const OutputArg&) const = default;
+  };
+  struct KeyboardLayoutArg {
+    std::string name; // as XKB names it ("English (US)")
+    bool operator==(const KeyboardLayoutArg&) const = default;
   };
   struct ScratchpadArg {
     std::string name; // empty = the implicit default scratchpad
@@ -340,9 +348,10 @@ namespace andromeda {
   };
 
   using KeybindPayload = std::variant<
-      std::monostate, SpawnArg, SubmapArg, FractionArg, WorkspaceArg, OutputArg, ScratchpadArg, WindowIdArg,
-      LayoutModeArg, ColumnDisplayArg, TabIndexArg, QuitArg, EffectWindowArg, EffectScreenArg, EffectCursorArg,
-      SdrWhiteArg, WindowMoveToArg, WindowMoveByArg, SnapRegionArg, FrameLimitArg, WindowAsideArg>;
+      std::monostate, SpawnArg, SubmapArg, FractionArg, WorkspaceArg, OutputArg, KeyboardLayoutArg, ScratchpadArg,
+      WindowIdArg, LayoutModeArg, ColumnDisplayArg, TabIndexArg, QuitArg, EffectWindowArg, EffectScreenArg,
+      EffectCursorArg, SdrWhiteArg, WindowMoveToArg, WindowMoveByArg, SnapRegionArg, FrameLimitArg,
+      WindowAsideArg>;
 
   struct Keybind {
     // What triggers the bind.
@@ -392,6 +401,7 @@ namespace andromeda {
     WindowWorkspace,
     Output,
     OptionalOutput,
+    KeyboardLayout,
     OptionalScratchpad,
     WindowId,
     OptionalWindowId,
@@ -450,6 +460,9 @@ namespace andromeda {
   // the bind has no textual form (a keysym without a name, an action outside the spec table).
   [[nodiscard]] std::string formatChord(const Keybind& bind);
   [[nodiscard]] std::string formatAction(const Keybind& bind);
+
+  // `chord` as formatChord spells it. A text that is no chord or has no such form stays as it is.
+  [[nodiscard]] std::string canonicalChord(std::string_view chord);
 
   // Parse an action such as "window-close", "spawn:foot", "window-set-primary-extent:0.5", or
   // "workspace-switch:2/DP-1", writing the action and its payload into `output` without touching the trigger fields.

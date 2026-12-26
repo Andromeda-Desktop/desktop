@@ -22,10 +22,10 @@ dupes=$(uniq -d "$OUT/paths.txt")
 
 # Registry sections (the ids `settings-count --list` prints); several now share one sidebar page.
 sections=(appearance wallpaper text-scale motion dock panels launcher control-center notifications desktop overview
-  windows services power security location calendar screenshot system shell hooks devices date-time layout window-style)
+  windows services power security location calendar screenshot system shell hooks devices date-time layout window-style accessibility)
 # Sidebar pages that need no system service; each must paint differently.
 pages=(appearance wallpaper desktop-dock lock-screen notifications launcher windows apps-tools power sound
-  keyboard-mouse wifi network phone-printers users-password privacy date-language updates-about)
+  keyboard-mouse accessibility wifi network phone-printers users-password privacy date-language updates-about)
 for section in $(cut -f1 "$OUT/registry.txt" | sort -u); do
   [[ $section == bar ]] && continue
   [[ " ${sections[*]} " == *" $section "* ]] || { echo "FAIL: entries in unlisted section $section" >&2; exit 1; }

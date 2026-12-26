@@ -4,9 +4,12 @@
 #include "core/poll_source.h"
 #include "core/sys/sys.h"
 #include "transport_progress.h"
+#include "video_scaling.h"
 
+#include <array>
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -36,7 +39,9 @@ public:
     enum class Font { Default, Sans, Serif, Mono };
     enum class Edge { Default, Plain, Outline, Background };
     Font font = Font::Default;
-    int size = 100;
+    int size = 100; // percent of mpv's own size
+    static constexpr int kSmallest = 70;
+    static constexpr int kLargest = 160;
     Edge edge = Edge::Default;
     // Percent of the screen height above (below when negative) the track's own position. mpv keeps about 6% below
     // text subtitles: lower than kLowest would push them off the screen.
@@ -104,6 +109,8 @@ public:
     std::string output;
     double speed = 1.0;
     Repeat repeat = Repeat::Off;
+    bool soundless = false;       // no sound output opened: a song waits, a video runs without sound
+    std::uint64_t soundFails = 0; // counts the tries to open one that failed
   };
 
   MpvPlayer();
@@ -140,6 +147,7 @@ public:
   void setShuffled(bool shuffled);
   // Off: each file of the queue stops on its last frame, as the last one always does.
   void setAutoAdvance(bool advance);
+  bool append(std::span<const std::string> paths);
   // A queue (album, playlist) as mpv's playlist: gapless joins, ReplayGain per album or per track.
   void loadList(const std::vector<std::string>& paths, bool albumGain, std::size_t start = 0);
   void next();
@@ -160,6 +168,8 @@ public:
   void setOutput(const std::string& id);
   // The lowest the bottom of a subtitle may sit, in percent of the video area's height from its top.
   void setSubtitleCeiling(int percent = 150);
+  // The pixels the video is drawn into: mpv resizes the picture with the cheapest filter that keeps its detail there.
+  void setViewSize(int width, int height);
   // A paused, local-only software frame on a worker, independent of the playing handle.
   [[nodiscard]] static std::vector<std::uint8_t> preview(const std::string& path, int second, int width, int height);
 
@@ -207,6 +217,15 @@ private:
   double m_captionBase = -1.0;
   double m_captionMargin = 0.0; // sub-margin-y: mpv's gap under a text subtitle, in 1/720 of the window height
   double m_captionRequested = -1.0;
+  void updateScaling();
+  bool m_ownScaling = true; // false when ANDROMEDA_PLAYER_MPV_OPTIONS names a filter or places the picture
+  VideoShape m_shape;
+  VideoScaling m_scaling = VideoScaling::Standard;
+  int m_viewWidth = 0;
+  int m_viewHeight = 0;
+  std::array<std::string, 6> m_standardScaling; // mpv's own values, in the order of kScalingOptions
+  void checkSound();
+  bool m_soundRetry = false; // Play waits for the output it asked for
   LatestRequest m_seekRequest;
   SeekPhase m_seekPhase = SeekPhase::Idle;
   State m_state;

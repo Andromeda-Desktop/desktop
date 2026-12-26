@@ -51,6 +51,8 @@ struct fx_gles_render_pass {
   // The pass target while the optimized blur source draws into its own buffer, else NULL.
   struct fx_framebuffer* optimized_source_parent;
   bool optimized_source_suppress;
+  // The texture whose pixels are exactly what the optimized blur source drew, else NULL
+  struct fx_texture* optimized_source_copy;
   // Reject the frame instead of displaying a partially applied animation.
   bool require_animation_success;
   bool animation_failed;
@@ -150,6 +152,7 @@ struct fx_render_texture_options {
   struct fx_corner_fradii corners;
   float discard_transparent; // discard pixels with alpha < this; 0.0 discards nothing
   bool ignore_alpha; // draw every texel opaque, as if the format had no alpha
+  bool erase;        // take the shape this would draw out of the target, colour and alpha
   struct clipped_fregion clipped_region;
   // Texels the draw may sample, in buffer coordinates. A source box snapped to
   // whole texels can reach past the region a cropped surface actually owns;
@@ -165,8 +168,11 @@ struct fx_render_texture_options {
   bool map_hdr_to_sdr;
   // Liquid glass strength, 0 to 1; draws with the effects shader. Used for blurred backdrops.
   float liquid;
-  // Specular rim only, 0 to 1 (frosted shapes); the shader draws the larger of rim and liquid.
+  // Specular rim, 0 to 1: the light on the edge, with or without refraction.
   float rim;
+  // Target pixels per texel along each axis, for a half-size stored blur; 0 means 1. Refraction shifts by target
+  // pixels.
+  int texel_size;
   // Lens strength, 0 to 1: the sharp backdrop shows through the rim band (needs lens_texture).
   float lens;
   // Backdrop pre-mix toward the tint colour: rgb, a = amount 0 to 1 (glass density over a same-tone backdrop).
@@ -199,6 +205,10 @@ struct fx_render_texture_options {
   // Merged glass: count >= 2 replaces liquid_box with the smooth union of these shapes (render coords), which also
   // gives the coverage; clip_box is their bounding box.
   struct fx_liquid_merge merge;
+  // A window drawn over this glass in the same draw, so alpha fades both as one picture. Its own alpha counts within
+  // the texture's, corners other than none mean the texture's, and it covers all of the clip. Only
+  // fx_render_pass_add_blur sets it (glass_takes_content).
+  const struct fx_render_texture_options* content;
 };
 
 struct fx_render_rect_options {
@@ -255,6 +265,13 @@ struct fx_backdrop_probe;
 struct fx_render_blur_pass_options {
   // On: glass.frag draws the node, and liquid, rim, lens and tint_mix are ignored.
   struct fx_glass glass;
+  // Role glass whose outline is the base texture, a distance map (glass.frag SHAPE); spread 0 = rounded boxes. Render px:
+  // the distance the map holds each way, and the width of the shape's thickest part.
+  float shape_spread;
+  float shape_thickness;
+  // Shaped glass only: a texture over the same box whose alpha, times shape_front_strength, hides the glass; NULL = none.
+  struct wlr_texture* shape_front;
+  float shape_front_strength;
   // The screen's vertical in render space, for the light at the top and bottom edges; {0, 0} = {0, 1}.
   float glass_up[2];
   struct fx_render_texture_options tex_options;
@@ -282,12 +299,23 @@ struct fx_render_blur_pass_options {
   struct fx_liquid_merge merge; // see fx_render_texture_options.merge
   struct fx_backdrop_probe* backdrop_probe; // optional: sampled from the blurred region, see backdrop_probe.h
   bool probe_only; // samples backdrop_probe and draws nothing
-  // The part of the glass this output shows (buffer coords), which backdrop_probe averages; probe_redrawn: this frame's
-  // damage covers all of it, so the blurred level is fresh there.
+  // The part of the glass this output shows (buffer coords), which backdrop_probe averages. probe_redrawn: this pass
+  // draws all of it, so the blurred level is fresh there; it also draws again what an older buffer misses.
   struct wlr_box probe_box;
   bool probe_redrawn;
+  // What the live backdrop of that part did since the last frame.
+  enum fx_backdrop_change {
+    FX_BACKDROP_SAME,
+    FX_BACKDROP_CHANGED_PARTLY,
+    FX_BACKDROP_CHANGED,
+  } probe_change;
+  const pixman_region32_t* probe_changed; // FX_BACKDROP_CHANGED_PARTLY: which part (buffer coords)
   // An optimized blur under alpha 1 draws opaque: its sharp source mixed with the blur by alpha.
   bool fade_from_source;
+  // The window right over the glass, or NULL. Where both draw, one draw makes them where it can and adds that part to
+  // content_drawn: the caller leaves it out of the window's own draw.
+  const struct fx_render_texture_options* content;
+  pixman_region32_t* content_drawn;
 };
 
 struct fx_gles_render_pass* fx_get_render_pass(struct wlr_render_pass* render_pass);
@@ -449,8 +477,9 @@ bool fx_render_pass_begin_shared_blur(
 void fx_render_pass_end_shared_blur(struct fx_gles_render_pass* pass);
 
 /**
- * Render optimized blur. False when the blur or its copies fail, which leaves
- * the cache stale.
+ * Saves the backdrop that optimized blurs read, for fx_render_pass_add_blur to
+ * blur where glass samples it. False when the copy fails, which leaves the
+ * cache stale.
  */
 bool fx_render_pass_add_optimized_blur(
     struct fx_gles_render_pass* pass, struct fx_render_blur_pass_options* fx_options
@@ -472,8 +501,17 @@ bool fx_render_pass_optimized_blur_stale(const struct fx_gles_render_pass* pass)
 struct fx_framebuffer* fx_render_pass_begin_optimized_source(struct fx_gles_render_pass* pass);
 void fx_render_pass_end_optimized_source(struct fx_gles_render_pass* pass);
 
-/** True when the optimized blur cache holds a valid blur for this pass, so a partial re-render can update it. */
+/** True when the optimized blur cache holds a valid backdrop for this pass, so a partial re-render can update it. */
 bool fx_render_pass_optimized_blur_reusable(const struct fx_gles_render_pass* pass);
+
+/** True when the backdrop a partial re-render keeps is gone: its new buffer was not made, or lacks the old pixels. */
+bool fx_render_pass_optimized_blur_lost(const struct fx_gles_render_pass* pass);
+
+/**
+ * Stores the saved backdrop blurred at full strength over the whole output, so that the first draw of a full-screen
+ * blur (the overview) only copies it.
+ */
+void fx_render_pass_store_full_blur(struct fx_gles_render_pass* pass, const struct blur_data* blur_data);
 
 /**
  * Render from one buffer to another. False when the source cannot be sampled.

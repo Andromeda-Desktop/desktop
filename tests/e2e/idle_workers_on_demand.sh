@@ -63,7 +63,8 @@ with_noctalia '
   msg panel-open wallpaper > /dev/null
   sleep 2 # real time: a new worker rescans the changed directory
   grim "$OUT/wallpaper-rescan.png"
-  tesseract "$OUT/wallpaper-rescan.png" - 2> /dev/null | grep -q "yellow" || fail "no rescan after the worker exited"
+  magick "$OUT/wallpaper-rescan.png" -resize 200% "$OUT/rescan-ocr.png" # at 1x the reader takes "yellow" for "yellon"
+  tesseract "$OUT/rescan-ocr.png" - 2> /dev/null | grep -q "yellow" || fail "no rescan after the worker exited"
 '
 cat "$OUT/threads.txt"
 echo "PASS; artifacts: $OUT"

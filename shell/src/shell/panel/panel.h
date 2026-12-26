@@ -34,6 +34,8 @@ public:
   enum class OutputPolicy { Shared, FollowTrigger, Hold };
   [[nodiscard]] virtual OutputPolicy outputPolicy() const { return OutputPolicy::Shared; }
   virtual void onOpen(std::string_view context) { (void)context; }
+  // The user or the shell dismissed it: it animates out, or comes back when it is opened again before onClose().
+  virtual void onCloseStarted() {}
   virtual void onClose() {}
   // Snapshot interaction state before a same-panel output continuation tears down its scene.
   virtual void beforeOutputRetarget() {}
@@ -87,6 +89,13 @@ public:
   [[nodiscard]] virtual bool hasDecoration() const { return true; }
   // True: the panel draws no sheet; each node marked with Node::setGlassPiece is its own glass shape.
   [[nodiscard]] virtual bool usesGlassPieces() const { return false; }
+  // One piece from edge to edge: its glass shows the sheet's edges, so a change of height moves them.
+  [[nodiscard]] virtual bool pieceIsSheet() const { return false; }
+  // The corner radius of that piece while it is `height` high.
+  [[nodiscard]] virtual float sheetPieceRadius(float height) const {
+    (void)height;
+    return 0.0F;
+  }
   // The role of the panel's glass, sheet and pieces alike (protocol/glass_role.h).
   [[nodiscard]] virtual glass::Role glassRole() const { return glass::Role::Panel; }
   // How glass pieces pour in on open: each piece travels xShare of its x distance to the anchor (the pieces' right

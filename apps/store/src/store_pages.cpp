@@ -55,7 +55,7 @@ std::unique_ptr<Flex> StorePages::build(StoreVisit& visit, float width, float he
   }
   const float padding = Tokens::componentPagePadding * s;
   const float inner = std::min(width - 2.0F * padding, kPageMost * s);
-  auto scroll = ui::scrollView({.state = &visit.scroll, .contentScale = s, .scrollbarAutoHide = true,
+  auto scroll = ui::scrollView({.state = &visit.scroll, .contentScale = s,
                                 .viewportPaddingH = padding, .maxContentWidth = kPageMost * s, .viewportPaddingV = 0.0F,
                                 .height = height, .flexGrow = 1.0F});
   auto page = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP24 * s});

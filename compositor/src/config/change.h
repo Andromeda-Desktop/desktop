@@ -93,6 +93,7 @@ namespace andromeda {
     bool layerEffects = false;
     bool animation = false;
     bool input = false;
+    bool zoom = false;
     // What an open overview does: re-read a new look in place, or close because its presentation is stale.
     enum class Overview : std::uint8_t { None, Look, Close } overview = Overview::None;
     bool effects = false;
@@ -114,6 +115,7 @@ namespace andromeda {
           || layerEffects
           || animation
           || input
+          || zoom
           || overview != Overview::None
           || effects
           || dialogAttachment

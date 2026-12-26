@@ -234,6 +234,6 @@ int main() {
     page.reset();
     target.destroy();
   }
-  removeTestDir(dir);
+  removeTree(dir);
   return 0;
 }

@@ -29,7 +29,7 @@ namespace {
   const andromeda::Config kRunning;
 
   // Values chosen to differ from every default, so a round trip proves the write took effect.
-  constexpr std::array<std::string_view, 25> kSamples = {
+  constexpr std::array<std::string_view, 28> kSamples = {
       "false",       "37",          "3",
       "0.5",         "flat",        "pinned",
       "window",      "clickfinger", "left_middle_right",
@@ -38,7 +38,8 @@ namespace {
       "Alt",         "light",       "#4a80ffff",
       "sticky",      "strip",       "hover",
       "macos",       "negotiated",  "sloppy",
-      "none",
+      "none",        "700",         "lens",
+      "edge",
   };
 
   // The config reader compiles the keymap, so XKB keys need names XKB knows.

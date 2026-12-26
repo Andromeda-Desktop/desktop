@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""A `pw-cat` without a sound server. Playback takes the sound at its own pace, times `FAKE_SPEED` (0: at once), and
+keeps it in `$FAKE_DIR/played`. Recording gives `$FAKE_DIR/record.raw` if there is one, else a constant tone."""
+
+import json
+import os
+import struct
+import sys
+import time
+
+args = sys.argv[1:]
+folder = os.environ["FAKE_DIR"]
+rate = int(args[args.index("--rate") + 1])
+channels = int(args[args.index("--channels") + 1])
+
+if "--playback" in args:
+    speed = float(os.environ.get("FAKE_SPEED", "1"))
+    with open(os.path.join(folder, "played"), "ab") as out:
+        while data := os.read(0, 882):
+            out.write(data)
+            out.flush()
+            if speed:
+                time.sleep(len(data) / (2 * rate * speed))
+else:
+    name = args[args.index("--properties") + 1].split('"')[1]
+    note = os.path.join(folder, f"capture.{os.getpid()}")
+    with open(note, "w") as out:
+        json.dump({"name": name, "channels": channels}, out)
+    os.rename(note, os.path.join(folder, "capture"))
+    piece = rate // 10 * channels * 2
+    try:
+        sound = open(os.path.join(folder, "record.raw"), "rb").read()
+        after = bytes(piece)
+    except FileNotFoundError:
+        sound = b""
+        after = struct.pack("<h", 1000) * (piece // 2)
+    at = 0
+    while True:
+        part = sound[at : at + piece]
+        at += piece
+        os.write(1, part + after[len(part) :])
+        time.sleep(0.1)

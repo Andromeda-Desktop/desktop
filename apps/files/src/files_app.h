@@ -4,13 +4,12 @@
 #include "core/files/directory_watcher.h"
 #include "core/timer_manager.h"
 #include "render/core/thumbnail_service.h"
-#include "app/config_file.h"
 #include "files/file_ops_client.h"
-#include "files_settings.h"
 #include "folder_sizes.h"
 #include "app_chooser_portal.h"
 #include "app_chooser_sheet.h"
 #include "file_manager1.h"
+#include "files_settings.h"
 #include "system/index_search.h"
 #include "share/link_share.h"
 #include "picker_portal.h"
@@ -23,6 +22,8 @@
 #include "print_sheet.h"
 #include "system_portals.h"
 #include "tags.h"
+#include "dbus/picture_text/picture_text_client.h"
+#include "dbus/picture_text/picture_text_settings.h"
 
 #include <chrono>
 #include <filesystem>
@@ -63,8 +64,8 @@ public:
   // Finished undo jobs, newest last: Redo undoes one. A new undoable job clears it.
   [[nodiscard]] std::vector<std::string>& redoStack() noexcept { return m_redo; }
 
-  // The user's choices (Files Settings, files.toml); the picker process keeps the defaults.
-  [[nodiscard]] const FilesSettings& settings() const noexcept { return m_settings; }
+  // The user's choices (Files Settings, files.toml); loaded before any window.
+  [[nodiscard]] const FilesSettings& settings() const noexcept { return m_settings->settings(); }
   void changeSettings(const std::function<void(FilesSettings&)>& edit); // written, and applied to every window
   void openSettings(const std::string& activationToken);
   // The key was a command's default until the user gave the command another one: no window handles it any more.
@@ -92,6 +93,9 @@ public:
   // Search in Home: every window pane gets the answer (FILES-UI-SPEC §15).
   [[nodiscard]] IndexSearch& index() noexcept { return m_index; }
   [[nodiscard]] LinkShare* linkShare() noexcept { return m_linkShare.get(); } // null without a session bus
+  // The reader of text in pictures and its settings, made on first use; null without a session bus.
+  [[nodiscard]] picture_text::Client* pictureText();
+  [[nodiscard]] picture_text::Settings pictureTextSettings() const;
   [[nodiscard]] bool pickerQuitting() const { return quitting(); }
   bool pickerAnswered(std::uint64_t id, const PickerPortal::Answer& answer);
   // An Open picker window of this app (not the portal): done gets the chosen files, empty when cancelled.
@@ -114,7 +118,6 @@ protected:
 
 private:
   void addCommands();
-  void loadSettings();
   void applySettings();
   void applyKeys();
   void openSettingsFile();
@@ -131,10 +134,9 @@ private:
   void scheduleIdleQuit();
 
   DirectoryWatcher m_watcher;
-  std::unique_ptr<ConfigFile> m_config; // null in the picker process; its watch needs m_watcher
-  Signal<>::ScopedConnection m_configChanged;
-  FilesSettings m_settings;
-  std::optional<FilesSettingsError> m_settingsError;
+  std::optional<FilesSettingsFile> m_settings; // set in startup(); its watch needs m_watcher
+  Signal<>::ScopedConnection m_settingsChanged;
+  Signal<const FilesSettings&>::ScopedConnection m_settingsEdited;
   std::set<std::string> m_keyed;      // commands whose shortcut the settings changed
   std::vector<KeyChord> m_freedKeys;  // the default keys those commands gave up
   AppWindow* m_settingsAppWindow = nullptr;
@@ -145,6 +147,9 @@ private:
   Clipboard m_clipboard;
   std::vector<std::string> m_undo;
   std::vector<std::string> m_redo;
+  // Before the windows, whose jobs use them.
+  std::unique_ptr<picture_text::Client> m_textClient;
+  std::unique_ptr<picture_text::SettingsFollower> m_textSettings;
   std::map<AppWindow*, std::unique_ptr<FilesWindow>> m_windows;
   std::filesystem::path m_nextLocation;
   bool m_picker = false;

@@ -18,6 +18,7 @@ namespace andromeda::index {
   public:
     static constexpr int kLowBattery = 20;
     static constexpr int kLiveBatch = 32;
+    static constexpr int kBulkBatch = 256;
     static constexpr auto kLiveWindow = std::chrono::minutes(10);
 
     explicit ContentWorker(std::filesystem::path dbFile);
@@ -36,6 +37,7 @@ namespace andromeda::index {
     };
 
     void run(bool live);
+    bool mayWork(Lane& lane); // waits while the battery is low; false once the worker stops
     void wakeLane(Lane& lane);
     bool claim(std::int64_t id);
     void release(std::int64_t id);

@@ -3,7 +3,9 @@
 #include "core/log.h"
 #include "input/cursor.h"
 #include "input/eis.h"
+#include "input/hover_clicker.h"
 #include "input/input_capture_geometry.h"
+#include "output/magnifier.h"
 #include "output/output.h"
 #include "server/server.h"
 #include "wlr.h"
@@ -1097,6 +1099,10 @@ namespace andromeda {
                 });
                 if (contained) {
                   wlr_cursor_warp_closest(state.owner.server.cursor()->wlr(), nullptr, targetX, targetY);
+                  if (HoverClicker* hover = state.owner.server.hoverClicker(); hover != nullptr) {
+                    hover->pointerWarped();
+                  }
+                  state.owner.server.magnifier().pointerWarped();
                 }
               }
               state.deactivate(false);

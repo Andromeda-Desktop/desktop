@@ -25,13 +25,17 @@ namespace settings {
 
   } // namespace
 
+  void SettingsSheet::setScale(float scale) noexcept { m_scale = std::max(0.1F, scale); }
+
   void SettingsSheet::configure(SettingsSheetRequest request) {
-    m_scale = std::max(0.1F, request.scale);
     m_minWidth = request.minWidth;
     m_maxWidth = request.maxWidth;
     m_parentFraction = request.parentFraction;
     m_fillParentHeight = request.fillParentHeight;
     m_scrollableBody = request.scrollableBody;
+    m_dialog = request.dialog;
+    m_createFooter = std::move(request.createFooter);
+    m_initialFocusArea = std::move(request.initialFocusArea);
     m_onCloseRequested = std::move(request.onCloseRequested);
     m_preDispatchKeyboard = std::move(request.preDispatchKeyboard);
     m_onClosed = std::move(request.onClosed);
@@ -49,8 +53,8 @@ namespace settings {
     m_closeAction = std::move(closeAction);
     m_dismissSelectDropdown = std::move(dismissSelectDropdown);
 
-    const float padding = Style::spaceSm * m_scale;
-    const float gap = Style::spaceSm * m_scale;
+    const float padding = m_dialog ? 0.0F : Style::spaceSm * m_scale;
+    const float gap = (m_dialog ? Tokens::spaceP12 : Style::spaceSm) * m_scale;
     auto root = ui::column({
         .out = &m_root,
         .align = FlexAlign::Stretch,
@@ -61,26 +65,29 @@ namespace settings {
     auto header = ui::row({
         .out = &m_header,
         .align = FlexAlign::Center,
-        .gap = Style::spaceSm * m_scale,
+        .gap = (m_dialog ? Tokens::spaceP4 : Style::spaceSm) * m_scale,
+        .minHeight = m_dialog ? std::optional(Tokens::componentDialogHeader * m_scale) : std::nullopt,
     });
-    if (m_createLeadingAction) {
-      if (auto action = m_createLeadingAction()) {
-        header->addChild(std::move(action));
-      }
+    auto leading = m_createLeadingAction ? m_createLeadingAction(m_scale) : nullptr;
+    if (m_dialog) {
+      // With the header's gap the title starts 12 in, or the back button 4 in.
+      header->addChild(ui::row({.width = leading != nullptr ? 0.0F : Tokens::spaceP8 * m_scale}));
     }
-    header->addChild(
-        ui::label({
-            .out = &m_titleLabel,
-            .text = m_title,
-            .fontSize = Style::fontSizeBody * m_scale,
-            .fontWeight = FontWeight::Bold,
-            .color = colorSpecFromRole(ColorRole::Label1),
-        })
-    );
+    if (leading != nullptr) {
+      header->addChild(std::move(leading));
+    }
+    auto title = ui::label({
+        .out = &m_titleLabel,
+        .text = m_title,
+        .fontSize = (m_dialog ? Tokens::typeTitle3.size : Style::fontSizeBody) * m_scale,
+        .fontWeight = m_dialog ? FontWeight::SemiBold : FontWeight::Bold,
+        .color = colorSpecFromRole(ColorRole::Label1),
+    });
+    header->addChild(std::move(title));
     header->addChild(ui::spacer());
 
     if (m_createHeaderAction) {
-      if (auto action = m_createHeaderAction()) {
+      if (auto action = m_createHeaderAction(m_scale)) {
         header->addChild(std::move(action));
       }
     }
@@ -103,15 +110,16 @@ namespace settings {
       );
     }
     if (Style::closeButtonsEnabled()) {
+      const float side = (m_dialog ? Tokens::sizeControlM : Style::controlHeight) * m_scale;
       header->addChild(
           ui::button({
               .glyph = "close",
-              .glyphSize = Style::fontSizeBody * m_scale,
+              .glyphSize = (m_dialog ? Tokens::sizeSymbol : Style::fontSizeBody) * m_scale,
               .variant = ButtonVariant::Default,
-              .minWidth = Style::controlHeight * m_scale,
-              .minHeight = Style::controlHeight * m_scale,
+              .minWidth = side,
+              .minHeight = side,
               .padding = Style::spaceXs * m_scale,
-              .radius = Style::scaledRadiusMd(m_scale),
+              .radius = m_dialog ? side * 0.5F : Style::scaledRadiusMd(m_scale),
               .onClick = [onCloseRequested = m_onCloseRequested, closeAction = m_closeAction] {
                 // Snapshot the callbacks so the deferred close never depends on
                 // the SettingsSheet still being alive.
@@ -121,6 +129,9 @@ namespace settings {
               },
           })
       );
+    }
+    if (m_dialog) {
+      header->addChild(ui::row({.width = 0.0F})); // the close button sits 4 from the edge
     }
     root->addChild(std::move(header));
     root->addChild(makeSettingsStatusBanner({
@@ -156,22 +167,29 @@ namespace settings {
       m_body = m_scrollView->content();
       m_body->setDirection(FlexDirection::Vertical);
       m_body->setAlign(FlexAlign::Stretch);
-      m_body->setGap(Style::spaceMd * m_scale);
+      m_body->setGap((m_dialog ? Tokens::spaceP12 : Style::spaceMd) * m_scale);
       if (m_populateBody) {
-        m_populateBody(*m_body);
+        m_populateBody(*m_body, m_scale);
       }
+      m_bodyMinHeight = m_body->minHeight();
       root->addChild(std::move(scroll));
     } else {
       auto body = ui::column({
           .out = &m_body,
           .align = FlexAlign::Stretch,
-          .gap = Style::spaceMd * m_scale,
+          .gap = (m_dialog ? Tokens::spaceP12 : Style::spaceMd) * m_scale,
           .flexGrow = 1.0F,
       });
       if (m_populateBody) {
-        m_populateBody(*m_body);
+        m_populateBody(*m_body, m_scale);
       }
+      m_bodyMinHeight = m_body->minHeight();
       root->addChild(std::move(body));
+    }
+    if (m_createFooter) {
+      if (auto footer = m_createFooter(m_scale)) {
+        m_footer = root->addChild(std::move(footer));
+      }
     }
     return root;
   }
@@ -185,6 +203,8 @@ namespace settings {
     m_createLeadingAction = nullptr;
     m_createHeaderAction = nullptr;
     m_populateBody = nullptr;
+    m_createFooter = nullptr;
+    m_initialFocusArea = nullptr;
     m_onCloseRequested = nullptr;
     m_preDispatchKeyboard = nullptr;
     m_onClosed = nullptr;
@@ -225,12 +245,16 @@ namespace settings {
     return m_preDispatchKeyboard && m_preDispatchKeyboard(event);
   }
 
-  float SettingsSheet::naturalHeight(Renderer& renderer, float width) const {
+  InputArea* SettingsSheet::initialFocusArea() const {
+    return m_initialFocusArea ? m_initialFocusArea() : nullptr;
+  }
+
+  float SettingsSheet::naturalHeight(Renderer& renderer, float width, float maxHeight) const {
     if (m_header == nullptr || m_body == nullptr) {
       return 1.0F;
     }
-    const float padding = Style::spaceSm * m_scale;
-    const float gap = Style::spaceSm * m_scale;
+    const float padding = m_dialog ? 0.0F : Style::spaceSm * m_scale;
+    const float gap = (m_dialog ? Tokens::spaceP12 : Style::spaceSm) * m_scale;
     const float innerWidth = std::max(1.0F, width - 2.0F * padding);
     LayoutConstraints constraints;
     constraints.setExactWidth(innerWidth);
@@ -239,8 +263,11 @@ namespace settings {
     if (m_statusBanner != nullptr && m_statusBanner->visible()) {
       statusHeight = m_statusBanner->measure(renderer, constraints).height + gap;
     }
-    const float contentHeight = m_body->measure(renderer, constraints).height;
-    return 2.0F * padding + headerHeight + gap + statusHeight + contentHeight;
+    const float footerHeight = m_footer != nullptr ? m_footer->measure(renderer, constraints).height + gap : 0.0F;
+    const float aroundBody = 2.0F * padding + headerHeight + gap + statusHeight + footerHeight;
+    // A body's minimum height keeps the sheet's size, never past the room the host gives: that would only scroll.
+    m_body->setMinHeight(std::min(m_bodyMinHeight, std::max(0.0F, maxHeight - aroundBody)));
+    return aroundBody + m_body->measure(renderer, constraints).height;
   }
 
   void SettingsSheet::arrange(Renderer& renderer, float width, float height) {
@@ -255,6 +282,7 @@ namespace settings {
     m_root = nullptr;
     m_header = nullptr;
     m_body = nullptr;
+    m_footer = nullptr;
     m_scrollView = nullptr;
     m_titleLabel = nullptr;
     m_statusBanner = nullptr;

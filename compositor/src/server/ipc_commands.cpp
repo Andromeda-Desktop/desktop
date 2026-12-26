@@ -1288,13 +1288,19 @@ namespace andromeda {
 
   nlohmann::json IpcCommands::zoom(Server& server, std::string_view /*arg*/) {
     nlohmann::json outputs = nlohmann::json::array();
+    const auto box = [](const ZoomRect& rect) {
+      return nlohmann::json{{"x", rect.x}, {"y", rect.y}, {"width", rect.width}, {"height", rect.height}};
+    };
     for (const auto& output : server.outputs()) {
-      const wlr_fbox view = output->zoomView();
-      outputs.push_back({
-          {"name", output->wlr()->name},
-          {"factor", output->shownZoom()},
-          {"view", {{"x", view.x}, {"y", view.y}, {"width", view.width}, {"height", view.height}}},
-      });
+      const OutputZoom& magnifier = output->zoom();
+      const ZoomPlacement placement = magnifier.placement();
+      nlohmann::json entry{
+          {"name", output->wlr()->name}, {"factor", magnifier.shown()}, {"view", box(placement.source)}
+      };
+      if (magnifier.lens() && magnifier.magnifies()) {
+        entry["lens"] = box(placement.dest);
+      }
+      outputs.push_back(std::move(entry));
     }
     return nlohmann::json{{"ok", std::move(outputs)}};
   }
@@ -1737,11 +1743,12 @@ namespace andromeda {
   nlohmann::json IpcCommands::stallFrame([[maybe_unused]] Server& server, [[maybe_unused]] std::string_view arg) {
 #ifdef ANDROMEDA_TEST_IPC
     int ms = 0;
-    std::from_chars(arg.data(), arg.data() + arg.size(), ms);
-    if (ms <= 0) {
-      return nlohmann::json{{"error", "stall-frame needs a duration in ms"}};
+    const char* end = std::from_chars(arg.data(), arg.data() + arg.size(), ms).ptr;
+    const std::string_view how(end, static_cast<std::size_t>(arg.data() + arg.size() - end));
+    if (ms <= 0 || (!how.empty() && how != " kernel")) {
+      return nlohmann::json{{"error", "stall-frame needs a duration in ms, then nothing or \"kernel\""}};
     }
-    StallProbe::stallNextFrame(ms);
+    StallProbe::stallNextFrame(ms, !how.empty());
     for (const auto& output : server.outputs()) {
       output->requestFrame();
     }
@@ -1962,6 +1969,15 @@ namespace andromeda {
         return server.tapForTest(x, y) ? nlohmann::json{{"ok", nullptr}}
                                        : nlohmann::json{{"err", "no pretend touchscreen is connected"}};
       }
+    } else if (what == "down" || what == "up") {
+      double x = 0;
+      double y = 0;
+      input >> x >> y;
+      std::string extra;
+      if (!input.fail() && !(input >> extra) && x >= 0 && x <= 1 && y >= 0 && y <= 1) {
+        server.injectTouchForTest(what == "down", x, y);
+        return nlohmann::json{{"ok", nullptr}};
+      }
     } else if (what == "screen" || what == "mouse" || what == "touchpad") {
       std::string state;
       input >> state;
@@ -1973,7 +1989,7 @@ namespace andromeda {
         return nlohmann::json{{"ok", nullptr}};
       }
     }
-    return nlohmann::json{{"err", "expected screen on|off, mouse on|off, touchpad on|off or tap <x> <y>"}};
+    return nlohmann::json{{"err", "expected screen on|off, mouse on|off, touchpad on|off, down|up <x> <y> or tap <x> <y>"}};
   }
 
   nlohmann::json IpcCommands::lidForTest(Server& server, std::string_view arg) {
@@ -2257,7 +2273,7 @@ namespace andromeda {
 #ifdef ANDROMEDA_TEST_IPC
       {"settle", "", "wait until no layout or animation is pending and every output has drawn a frame",
        IpcCommandGroup::Harness, false, &IpcCommands::settle, nullptr, 35},
-      {"stall-frame", "<ms>", "block the main thread for <ms> in the next frame (stall report check)",
+      {"stall-frame", "<ms> [kernel]", "block the main thread for <ms> in the next frame, asleep or in the kernel",
        IpcCommandGroup::Harness, true, &IpcCommands::stallFrame, nullptr},
       {"output-fail-next-commit", "<ms>",
        "fail the next output-management commit and stall the GPU submit after it <ms> (rollback check)",
@@ -2284,14 +2300,15 @@ namespace andromeda {
        "set the lock-key state sent to the shell, as a physical keyboard would (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::lockKeysForTest, nullptr},
       {"seat-key-test", "<press|release|tap> <evdev key code>",
-       "press or release a key on a seat keyboard, as a physical keyboard would and unlike a virtual one (harness only)",
+       "press or release a key on a seat keyboard, as a physical keyboard would and unlike a virtual one (harness "
+       "only)",
        IpcCommandGroup::Harness, true, &IpcCommands::seatKeyForTest, nullptr},
-      {"touch-test", "<screen on|off, mouse on|off, touchpad on|off, tap x y>",
-       "connect or remove a pretend touchscreen, mouse or touchpad, or tap the screen at x y, 0 to 1 (harness only)",
+      {"touch-test", "<screen on|off, mouse on|off, touchpad on|off, down|up x y, tap x y>",
+       "connect or remove a pretend touchscreen, mouse or touchpad, or put a finger on the screen, lift it or tap at x y, 0 to 1 (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::touchForTest, nullptr},
       {"lid-test", "<open|closed|gone|suspend|resume>",
-       "set the lid as a lid switch would, remove it, or remove it in a session suspend and resume (harness only)", IpcCommandGroup::Harness, true,
-       &IpcCommands::lidForTest, nullptr},
+       "set the lid as a lid switch would, remove it, or remove it in a session suspend and resume (harness only)",
+       IpcCommandGroup::Harness, true, &IpcCommands::lidForTest, nullptr},
       {"turn-test", "<tablet|laptop|unknown|top|left|bottom|right>",
        "fold the computer or turn it, as its tablet switch and orientation sensor would (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::turnForTest, nullptr},

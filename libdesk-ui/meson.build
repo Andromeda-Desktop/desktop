@@ -271,6 +271,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/platform/surface.cpp',
   'src/render/animation/animation_manager.cpp',
   'src/render/animation/motion_service.cpp',
+  'src/render/backend/draw_batches.cpp',
   'src/render/backend/gles_framebuffer.cpp',
   'src/render/backend/gles_render_backend.cpp',
   'src/render/backend/gles_texture_manager.cpp',
@@ -278,6 +279,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/render/core/async_texture_cache.cpp',
   'src/render/core/color.cpp',
   'src/render/core/damage_region.cpp',
+  'src/render/core/glass_shape.cpp',
   'src/render/core/heif_library.cpp',
   'src/render/core/image_decoder.cpp',
   'src/render/core/image_encoder.cpp',
@@ -298,10 +300,10 @@ _desk_ui_sources = _loop_sources + files(
   'src/render/programs/effect_program.cpp',
   'src/render/programs/fancy_audio_visualizer_program.cpp',
   'src/render/programs/fingerprint_program.cpp',
-  'src/render/programs/glyph_program.cpp',
   'src/render/programs/graph_program.cpp',
   'src/render/programs/image_program.cpp',
   'src/render/programs/linear_gradient_program.cpp',
+  'src/render/programs/quad_program.cpp',
   'src/render/programs/rect_program.cpp',
   'src/render/programs/screen_corner_program.cpp',
   'src/render/programs/spinner_program.cpp',
@@ -345,6 +347,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/controls/color_swatch_preview.cpp',
   'src/ui/controls/context_menu.cpp',
   'src/ui/controls/context_menu_popup.cpp',
+  'src/ui/controls/control_motion.cpp',
   'src/ui/controls/countdown_ring.cpp',
   'src/ui/controls/drag_source.cpp',
   'src/ui/controls/drop_zone.cpp',
@@ -411,6 +414,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/files/photo_ink.cpp',
   'src/ui/files/photo_marks.cpp',
   'src/ui/files/photo_shader.cpp',
+  'src/ui/files/tab_strip.cpp',
   'src/ui/files/this_pc.cpp',
   'src/ui/files/file_icon.cpp',
   'src/ui/files/type_ahead.cpp',
@@ -514,6 +518,7 @@ endif
 if is_wayland and not meson.is_subproject()
   test('freedesktop_thumbnails', executable('freedesktop_thumbnails_test', 'tests/freedesktop_thumbnails_test.cpp',
     dependencies: desk_ui_dep))
+  test('draw_batches', executable('draw_batches_test', 'tests/draw_batches_test.cpp', dependencies: desk_ui_dep))
   test('text_document', executable('text_document_test', 'tests/text_document_test.cpp', dependencies: desk_ui_dep))
   test('file_name_wrap', executable('file_name_wrap_test', 'tests/file_name_wrap_test.cpp', dependencies: desk_ui_dep))
   test('photo_edit', executable('photo_edit_test', 'tests/photo_edit_test.cpp', dependencies: desk_ui_dep))

@@ -63,6 +63,7 @@ public:
   ) override;
   [[nodiscard]] TextMetrics measureGlyph(char32_t codepoint, float fontSize) override;
   [[nodiscard]] TextureManager& textureManager() override;
+  [[nodiscard]] std::optional<LoadedImageFile> renderToImage(Node& scene, int width, int height) override;
   [[nodiscard]] AsyncTextureCache* asyncTextures() noexcept override;
   [[nodiscard]] float renderScale() const noexcept override;
   [[nodiscard]] std::uint64_t textMetricsGeneration() const noexcept override;
@@ -123,6 +124,7 @@ public:
   // The next frame repaints everything. Whoever replaces the scene root calls it: the old tree's pixels have no nodes
   // left to damage them, and a new root can sit at the freed one's address.
   void forgetPixels() noexcept { m_damageWidth = 0; }
+  [[nodiscard]] bool pixelsForgotten() const noexcept { return m_damageWidth == 0; }
   // True when the wallpaper mask (set, cleared, moved or a new image: WallpaperMaskDrawParams::revision) differs from
   // the last frame's.
   [[nodiscard]] bool takeWallpaperMaskChange(const WallpaperMaskDrawParams* mask) {

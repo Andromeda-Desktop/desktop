@@ -77,9 +77,10 @@ if ((mask == 0 || under_glass != mask)); then
   exit 1
 fi
 for region in "$((240 - SIZE))x120+$((OUTPUT_W - 240))+0" "${SIZE}x$((120 - SIZE))+$((OUTPUT_W - SIZE))+$SIZE"; do
-  n=$(differing "$GLASS_ON" "$GLASS_OFF" "$region")
-  if ((n != 0)); then
-    echo "the glass changed outside the corner's square when corners turned on: $n pixels in $region"
+  # Glass under a corner computes its outline, whole glass reads it from its map: the two may round apart by one step.
+  read -r largest n < <("$ANDROMEDA_PIXEL_PROBE" "$GLASS_ON" diff "$GLASS_OFF" "$region")
+  if ((largest > 1)); then
+    echo "the glass changed outside the corner's square when corners turned on: by $largest on $n pixels in $region"
     exit 1
   fi
 done

@@ -40,10 +40,18 @@ namespace greeter::config {
     std::string greetingAnimation = "write"; // an animation id
     std::string greetingAfter = "stay";      // stay | fade
     bool greetingOnStartup = true;
+    // The on-screen keyboard: its button shows, its design, its look and what opens it by itself.
+    bool keyboard = true;
+    std::string keyboardDesign = "deck";  // deck | pocket
+    std::string keyboardLook = "backlit"; // backlit | clear
+    std::string keyboardOpen = "touch";   // never | touch | click
+    // The shell's language as a catalog tag ("ne", "zh-Hans"); empty = the system language.
+    std::string language;
   };
   // 24 characters of at most 8 bytes each (a base and its marks).
   inline constexpr std::size_t kGreetingTextBytes = 192;
   [[nodiscard]] bool isSafeLockscreenId(std::string_view id);
+  [[nodiscard]] bool isSafeLanguageTag(std::string_view tag);
   [[nodiscard]] bool isValidLockscreen(const GreeterLockscreen& lockscreen);
 
   // A table with a wrong type or out-of-range value is dropped whole (nullopt), so the greeter keeps its defaults.

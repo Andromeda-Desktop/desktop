@@ -374,7 +374,6 @@ void DesktopCalendarWidget::rebuildEventList() {
   }
   calendar_view::rebuildEventList({
       .scroll = *m_eventsScroll,
-      .reserveScrollbarGutter = true,
       .title = m_eventsTitle,
       .snapshot = m_calendar != nullptr ? &m_calendar->snapshot() : nullptr,
       .selected = {.year = m_selectedYear, .month = m_selectedMonth, .day = m_selectedDay},

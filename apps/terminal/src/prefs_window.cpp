@@ -655,7 +655,7 @@ namespace term {
       const auto labelOf = [](Action action) {
         const auto table = actionTable();
         const auto it = std::ranges::find(table, action, &ActionInfo::action);
-        return it == table.end() ? std::string() : std::string(it->label);
+        return it == table.end() ? std::string() : actionLabel(*it);
       };
       Group group{kKeyboardPane, "", {}};
       for (const ActionInfo& info : actionTable()) {
@@ -672,7 +672,7 @@ namespace term {
           prompt = i18n::tr("terminal.prefs.none");
         }
         group.rows.push_back(
-            {.label = std::string(info.label),
+            {.label = actionLabel(info),
              .control = [combo = std::move(combo), prompt = std::move(prompt), active](float s, float w) -> std::unique_ptr<Node> {
                if (!prompt.empty()) {
                  return ui::label({.text = prompt,

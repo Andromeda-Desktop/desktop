@@ -1,13 +1,19 @@
+#define _GNU_SOURCE
 #include "render/fx_renderer/effect.h"
+#include "render/fx_renderer/fx_render_thread.h"
 #include "render_fixture.h"
 #include "util/time.h"
 
 #include <andromedafx/render/color_profile.h>
 
-#include <wlr/interfaces/wlr_buffer.h>
 #include <drm/vgem_drm.h>
 #include <fcntl.h>
+#include <linux/udmabuf.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/resource.h>
+#include <wlr/interfaces/wlr_buffer.h>
+#include <wlr/render/gles2.h>
 #include <xf86drm.h>
 
 static bool submit_solid_frame(struct wlr_render_pass* pass, int width, int height, float red) {
@@ -984,6 +990,7 @@ static bool draw_texture(struct fixture* fixture, struct wlr_texture* texture, s
 
 struct shm_test_buffer {
   struct wlr_buffer base;
+  uint32_t format; // 0: XRGB8888
   uint32_t pixels[SLOT_TEST_SIZE * SLOT_TEST_SIZE];
 };
 
@@ -999,7 +1006,7 @@ shm_test_buffer_begin_access(struct wlr_buffer* base, uint32_t flags, void** dat
   }
   struct shm_test_buffer* buffer = wl_container_of(base, buffer, base);
   *data = buffer->pixels;
-  *format = DRM_FORMAT_XRGB8888;
+  *format = buffer->format != 0 ? buffer->format : DRM_FORMAT_XRGB8888;
   *stride = SLOT_TEST_SIZE * 4;
   return true;
 }
@@ -1139,6 +1146,75 @@ static int test_shm_slot_trim(struct fixture* fixture) {
   return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
+// Damage of any width, at any pixel, of a window narrower than its stride arrives in a staging slot unchanged.
+static int shm_slot_pixels(struct fixture* fixture, uint32_t format) {
+  enum { WIDTH = SLOT_TEST_SIZE - 12 };
+  const uint32_t mask = format == DRM_FORMAT_ARGB8888 ? 0xffffffff : 0xffffff;
+  struct shm_test_buffer* client = calloc(1, sizeof(*client));
+  client->format = format;
+  uint32_t state = 1;
+  for (size_t i = 0; i < SLOT_TEST_SIZE * SLOT_TEST_SIZE; ++i) {
+    client->pixels[i] = state = state * 1664525 + 1013904223;
+  }
+  wlr_buffer_init(&client->base, &shm_test_buffer_impl, WIDTH, SLOT_TEST_SIZE);
+  struct wlr_texture* texture = wlr_texture_from_buffer(fixture->renderer, &client->base);
+  struct fx_texture* fx = texture != NULL ? wl_container_of(texture, fx, wlr_texture) : NULL;
+  if (fx == NULL || fx->slots[0] == NULL) {
+    fprintf(stderr, "SKIP: the renderer does not stage shm buffers in slots\n");
+    if (texture != NULL) {
+      wlr_texture_destroy(texture);
+    }
+    wlr_buffer_drop(&client->base);
+    return 77;
+  }
+  bool ok = true;
+  static uint32_t shown[SLOT_TEST_SIZE][WIDTH];
+  for (int round = 0; ok && round < 24; ++round) {
+    const int x = round * 7 % 61, y = round * 5, width = round % 4 == 0 ? WIDTH - x : 1 + round * 11 % 83;
+    for (int row = y; row < SLOT_TEST_SIZE; ++row) {
+      for (int column = x; column < x + width; ++column) {
+        client->pixels[row * SLOT_TEST_SIZE + column] = state = state * 1664525 + 1013904223;
+      }
+    }
+    pixman_region32_t damage;
+    pixman_region32_init_rect(&damage, x, y, width, SLOT_TEST_SIZE - y);
+    ok = check(wlr_texture_update_from_buffer(texture, &client->base, &damage), "update the texture");
+    pixman_region32_fini(&damage);
+    struct wlr_texture_read_pixels_options read = {.data = shown, .format = format, .stride = sizeof(shown[0])};
+    ok = ok && check(wlr_texture_read_pixels(texture, &read), "read the texture");
+    for (int row = 0; ok && row < SLOT_TEST_SIZE; ++row) {
+      for (int column = 0; ok && column < WIDTH; ++column) {
+        const uint32_t expected = client->pixels[row * SLOT_TEST_SIZE + column];
+        if ((shown[row][column] & mask) != (expected & mask)) {
+          fprintf(
+              stderr, "round %d, pixel %d,%d: %08x, expected %08x\n", round, column, row, shown[row][column] & mask,
+              expected & mask
+          );
+          ok = check(false, "the slot holds the client's pixels");
+        }
+      }
+    }
+  }
+  wlr_texture_destroy(texture);
+  wlr_buffer_drop(&client->base);
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+// Both ways to copy, whatever this machine's cache size would choose.
+static int test_shm_slot_pixels(struct fixture* fixture) {
+  static const size_t stream_from[2] = {1, SIZE_MAX};
+  static const uint32_t formats[2] = {DRM_FORMAT_XRGB8888, DRM_FORMAT_ARGB8888};
+  int result = EXIT_SUCCESS;
+  for (int i = 0; i < 4 && result == EXIT_SUCCESS; ++i) {
+    fx_get_renderer(fixture->renderer)->shm_stream_min_bytes = stream_from[i / 2];
+    result = shm_slot_pixels(fixture, formats[i % 2]);
+    if (result == EXIT_FAILURE) {
+      fprintf(stderr, "  format %d, %s\n", i % 2, i / 2 == 0 ? "past the cache" : "through the cache");
+    }
+  }
+  return result;
+}
+
 static long minor_faults(void) {
   struct rusage usage;
   getrusage(RUSAGE_SELF, &usage);
@@ -1192,6 +1268,189 @@ static int test_shm_slot_pool(struct fixture* fixture) {
   return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
+#define YUV_PATCHES 8
+#define YUV_PATCH 16
+#define YUV_STRIDE 256
+
+struct yuv_test_buffer {
+  struct wlr_buffer base;
+  struct wlr_dmabuf_attributes dmabuf;
+};
+
+static void yuv_test_buffer_destroy(struct wlr_buffer* base) {
+  struct yuv_test_buffer* buffer = wl_container_of(base, buffer, base);
+  close(buffer->dmabuf.fd[0]);
+  free(buffer);
+}
+
+static bool yuv_test_buffer_get_dmabuf(struct wlr_buffer* base, struct wlr_dmabuf_attributes* attribs) {
+  struct yuv_test_buffer* buffer = wl_container_of(base, buffer, base);
+  *attribs = buffer->dmabuf;
+  return true;
+}
+
+static const struct wlr_buffer_impl yuv_test_buffer_impl = {
+    .destroy = yuv_test_buffer_destroy,
+    .get_dmabuf = yuv_test_buffer_get_dmabuf,
+};
+
+// A row of flat NV12 patches in system memory; NULL without /dev/udmabuf.
+static struct wlr_buffer* create_nv12_patches(const uint8_t codes[static YUV_PATCHES][3]) {
+  const size_t size = 4 * 4096;
+  const int dev = open("/dev/udmabuf", O_RDWR | O_CLOEXEC);
+  const int memfd = memfd_create("nv12-patches", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+  int fd = -1;
+  if (dev >= 0 && memfd >= 0 && ftruncate(memfd, size) == 0 && fcntl(memfd, F_ADD_SEALS, F_SEAL_SHRINK) == 0) {
+    uint8_t* map = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, memfd, 0);
+    if (map != MAP_FAILED) {
+      for (int y = 0; y < YUV_PATCH; y++) {
+        for (int x = 0; x < YUV_PATCHES * YUV_PATCH; x++) {
+          map[y * YUV_STRIDE + x] = codes[x / YUV_PATCH][0];
+          map[(YUV_PATCH + y / 2) * YUV_STRIDE + x] = codes[x / YUV_PATCH][1 + x % 2];
+        }
+      }
+      munmap(map, size);
+      struct udmabuf_create create = {.memfd = memfd, .flags = UDMABUF_FLAGS_CLOEXEC, .size = size};
+      fd = ioctl(dev, UDMABUF_CREATE, &create);
+    }
+  }
+  if (memfd >= 0) {
+    close(memfd);
+  }
+  if (dev >= 0) {
+    close(dev);
+  }
+  struct yuv_test_buffer* buffer = fd >= 0 ? calloc(1, sizeof(*buffer)) : NULL;
+  if (buffer == NULL) {
+    return NULL;
+  }
+  wlr_buffer_init(&buffer->base, &yuv_test_buffer_impl, YUV_PATCHES * YUV_PATCH, YUV_PATCH);
+  buffer->dmabuf = (struct wlr_dmabuf_attributes){
+      .width = YUV_PATCHES * YUV_PATCH,
+      .height = YUV_PATCH,
+      .format = DRM_FORMAT_NV12,
+      .modifier = DRM_FORMAT_MOD_LINEAR,
+      .n_planes = 2,
+      .offset = {0, YUV_PATCH * YUV_STRIDE},
+      .stride = {YUV_STRIDE, YUV_STRIDE},
+      .fd = {fd, fd, -1, -1},
+  };
+  return &buffer->base;
+}
+
+// A video frame becomes RGB with the matrix and range its client names, BT.709 and limited without a word, also when
+// the same buffer comes back with another one.
+static int test_yuv_matrices(struct fixture* fixture) {
+  static const uint8_t codes[YUV_PATCHES][3] = {{70, 110, 190}, {150, 80, 70},  {60, 200, 120},  {180, 60, 140},
+                                                {160, 150, 60}, {95, 180, 190}, {126, 128, 128}, {160, 105, 160}};
+  static const struct {
+    const char* name;
+    enum wlr_color_encoding encoding;
+    enum wlr_color_range range;
+    float kr, kb;
+  } cases[] = {
+      {"no word", WLR_COLOR_ENCODING_NONE, WLR_COLOR_RANGE_NONE, 0.2126f, 0.0722f},
+      {"BT.601", WLR_COLOR_ENCODING_BT601, WLR_COLOR_RANGE_LIMITED, 0.299f, 0.114f},
+      {"BT.2020", WLR_COLOR_ENCODING_BT2020, WLR_COLOR_RANGE_LIMITED, 0.2627f, 0.0593f},
+      {"BT.709 full", WLR_COLOR_ENCODING_BT709, WLR_COLOR_RANGE_FULL, 0.2126f, 0.0722f},
+      {"BT.601 full", WLR_COLOR_ENCODING_BT601, WLR_COLOR_RANGE_FULL, 0.299f, 0.114f},
+      {"BT.2020 full", WLR_COLOR_ENCODING_BT2020, WLR_COLOR_RANGE_FULL, 0.2627f, 0.0593f},
+      {"BT.709", WLR_COLOR_ENCODING_BT709, WLR_COLOR_RANGE_LIMITED, 0.2126f, 0.0722f},
+  };
+  const struct wlr_drm_format_set* formats = wlr_renderer_get_texture_formats(fixture->renderer, WLR_BUFFER_CAP_DMABUF);
+  struct wlr_buffer* video = formats != NULL && wlr_drm_format_set_has(formats, DRM_FORMAT_NV12, DRM_FORMAT_MOD_LINEAR)
+      ? create_nv12_patches(codes)
+      : NULL;
+  struct wlr_texture* texture = video != NULL ? wlr_texture_from_buffer(fixture->renderer, video) : NULL;
+  if (texture == NULL) {
+    fprintf(stderr, "SKIP: no linear NV12 import\n");
+    if (video != NULL) {
+      wlr_buffer_drop(video);
+    }
+    return 77;
+  }
+  struct wlr_buffer* output = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, YUV_PATCHES * YUV_PATCH, YUV_PATCH);
+  bool ok = check(output != NULL, "allocate the output");
+  for (size_t i = 0; ok && i < sizeof(cases) / sizeof(cases[0]); i++) {
+    struct wlr_render_pass* pass = wlr_renderer_begin_buffer_pass(fixture->renderer, output, NULL);
+    ok = check(pass != NULL, "begin render pass");
+    if (!ok) {
+      break;
+    }
+    wlr_render_pass_add_texture(
+        pass,
+        &(struct wlr_render_texture_options){
+            .texture = texture,
+            .dst_box = {.width = YUV_PATCHES * YUV_PATCH, .height = YUV_PATCH},
+            .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+            .color_encoding = cases[i].encoding,
+            .color_range = cases[i].range,
+        }
+    );
+    static uint8_t pixels[YUV_PATCH][YUV_PATCHES * YUV_PATCH][4];
+    ok = check(wlr_render_pass_submit(pass), "draw the frame")
+        && check(read_buffer(fixture, output, DRM_FORMAT_ABGR8888, sizeof(pixels[0]), pixels), "read the frame");
+    const bool full = cases[i].range == WLR_COLOR_RANGE_FULL;
+    const float kr = cases[i].kr, kb = cases[i].kb, kg = 1.0f - kr - kb;
+    for (int p = 0; ok && p < YUV_PATCHES; p++) {
+      const float y = full ? codes[p][0] / 255.0f : (codes[p][0] - 16.0f) / 219.0f;
+      const float cb = (codes[p][1] - 128.0f) / (full ? 255.0f : 224.0f);
+      const float cr = (codes[p][2] - 128.0f) / (full ? 255.0f : 224.0f);
+      const float r = y + 2.0f * (1.0f - kr) * cr, b = y + 2.0f * (1.0f - kb) * cb;
+      const uint8_t expected[4] = {to_u8(r), to_u8((y - kr * r - kb * b) / kg), to_u8(b), 255};
+      if (!codes_close(pixels[YUV_PATCH / 2][p * YUV_PATCH + YUV_PATCH / 2], expected, 2)) {
+        fprintf(stderr, "  %s, patch %d\n", cases[i].name, p);
+        ok = false;
+      }
+    }
+  }
+  wlr_texture_destroy(texture);
+  wlr_buffer_drop(video);
+  if (output != NULL) {
+    wlr_buffer_drop(output);
+  }
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+// wlroots draws the frames of a screen on a second GPU with its own renderer, whose calls to the EGL functions land in
+// this library's.
+static int test_wlroots_renderer_import(struct fixture* fixture) {
+  struct wlr_renderer* second = wlr_gles2_renderer_create_with_drm_fd(fixture->drm_fd);
+  struct wlr_buffer* source = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, TEST_WIDTH, TEST_HEIGHT);
+  struct wlr_texture* texture = NULL;
+  bool ok = check(second != NULL, "start wlroots' renderer")
+      && check(source != NULL, "allocate the frame")
+      && check(fill_color(fixture, source, (struct wlr_render_color){.g = 1.0f, .a = 1.0f}), "fill the frame");
+  if (ok) {
+    texture = wlr_texture_from_buffer(second, source);
+    ok = check(texture != NULL, "wlroots' renderer imports the frame");
+  }
+  if (ok) {
+    static uint8_t pixels[TEST_HEIGHT][TEST_WIDTH * 4];
+    const uint8_t green[4] = {0, 255, 0, 255};
+    ok = check(
+             wlr_texture_read_pixels(
+                 texture,
+                 &(struct wlr_texture_read_pixels_options){
+                     .data = pixels, .format = DRM_FORMAT_ABGR8888, .stride = sizeof(pixels[0])
+                 }
+             ),
+             "read the frame"
+         )
+        && check(codes_close(&pixels[TEST_HEIGHT / 2][TEST_WIDTH / 2 * 4], green, 1), "the frame keeps its colour");
+  }
+  if (texture != NULL) {
+    wlr_texture_destroy(texture);
+  }
+  if (source != NULL) {
+    wlr_buffer_drop(source);
+  }
+  if (second != NULL) {
+    wlr_renderer_destroy(second);
+  }
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
 static bool test_client_import_trim(struct fixture* fixture) {
   struct wlr_buffer* source = create_output_buffer(fixture, DRM_FORMAT_ABGR8888, TEST_WIDTH, TEST_HEIGHT);
   struct wlr_buffer* output = create_output_buffer(fixture, DRM_FORMAT_ABGR8888, TEST_WIDTH, TEST_HEIGHT);
@@ -1213,9 +1472,12 @@ static bool test_client_import_trim(struct fixture* fixture) {
     ok = check(framebuffer->import_mode == FX_IMPORT_COPYING && framebuffer->image != EGL_NO_IMAGE_KHR,
              "an idle import is kept while its shadow copy is in flight");
     fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
-    ok = ok && check(framebuffer->import_mode == FX_IMPORT_SHADOW && framebuffer->image == EGL_NO_IMAGE_KHR
-                         && framebuffer->shadow_tex != 0,
-                     "the next trim drops the import and keeps the shadow");
+    ok = ok
+        && check(
+             framebuffer->image == EGL_NO_IMAGE_KHR && renderer->shadow_bytes > 0,
+             "the next trim drops the import and keeps the shadow"
+        )
+        && check(client->base.n_locks == 0, "the client gets its buffer back once the shadow shows it");
   }
   uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4] = {0};
   ok = ok && draw_texture(fixture, texture, output, pixels);
@@ -1234,11 +1496,59 @@ static bool test_client_import_trim(struct fixture* fixture) {
   ok = ok && check(codes_close(&pixels[center], green, 1), "a recommitted buffer shows its new content")
       && check(framebuffer->import_mode == FX_IMPORT_LIVE && framebuffer->shadow_tex == 0,
                "a recommit drops the shadow");
+  if (ok) {
+    const int64_t idle = get_current_time_msec() + 2 * FX_CLIENT_IMPORT_IDLE_MS;
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    ok = check(renderer->shadow_bytes > 0, "a buffer on screen gets a shadow again");
+  }
+  // Two textures show one buffer: they share its shadow and the client does not get it back.
+  struct wlr_texture* pair[2] = {NULL, NULL};
+  for (int i = 0; ok && i < 2; ++i) {
+    pair[i] = wlr_texture_from_buffer(fixture->renderer, &client->base);
+    ok = check(pair[i] != NULL, "import the shared buffer");
+  }
+  if (ok) {
+    const int64_t idle = get_current_time_msec() + 2 * FX_CLIENT_IMPORT_IDLE_MS;
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    ok = check(
+             framebuffer->import_mode == FX_IMPORT_SHADOW && framebuffer->shadow_tex != 0,
+             "a shared buffer keeps its shadow"
+         )
+        && draw_texture(fixture, pair[1], output, pixels)
+        && check(codes_close(&pixels[center], green, 1), "a shared shadow shows the client content");
+  }
+  for (int i = 0; i < 2; ++i) {
+    if (pair[i] != NULL) {
+      wlr_texture_destroy(pair[i]);
+    }
+  }
   if (recommit != NULL) {
     wlr_texture_destroy(recommit);
   }
   if (texture != NULL) {
     wlr_texture_destroy(texture);
+  }
+  ok = ok && check(renderer->shadow_bytes == 0, "the shadow goes with the last texture of its buffer");
+  // The client got this buffer back: it has nothing to show.
+  struct wlr_texture* released = ok ? wlr_texture_from_buffer(fixture->renderer, &client->base) : NULL;
+  if (released != NULL) {
+    wlr_texture_destroy(released);
+    const int64_t idle = get_current_time_msec() + 2 * FX_CLIENT_IMPORT_IDLE_MS;
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    ok = check(
+        renderer->shadow_bytes == 0 && framebuffer->image == EGL_NO_IMAGE_KHR,
+        "a released buffer loses its import without a shadow"
+    );
+    struct wlr_texture* again = wlr_texture_from_buffer(fixture->renderer, &client->base);
+    ok = ok
+        && check(again != NULL, "import the released buffer again")
+        && draw_texture(fixture, again, output, pixels)
+        && check(codes_close(&pixels[center], green, 1), "a released buffer draws after its next commit");
+    if (again != NULL) {
+      wlr_texture_destroy(again);
+    }
   }
   if (client != NULL && client->source != NULL) {
     wlr_buffer_drop(&client->base);
@@ -1250,6 +1560,147 @@ static bool test_client_import_trim(struct fixture* fixture) {
   }
   if (source != NULL) {
     wlr_buffer_drop(source);
+  }
+  return ok;
+}
+
+// wlroots exports it but declares it in a private header.
+struct wlr_client_buffer* wlr_client_buffer_create(struct wlr_buffer* buffer, struct wlr_renderer* renderer);
+
+static bool scanout_or_red(
+    struct fixture* fixture, struct wlr_scene_output* scene_output, bool direct, struct wlr_buffer* expected
+) {
+  wlr_scene_output_set_direct_scanout_enabled(scene_output, direct);
+  wlr_damage_ring_add_whole(&scene_output->damage_ring);
+  struct wlr_output_state state;
+  wlr_output_state_init(&state);
+  uint8_t shown[4] = {0};
+  const uint8_t red[4] = {0, 0, 255, 255}; // B G R A
+  bool ok = check(wlr_scene_output_build_state(scene_output, &state, NULL) && state.buffer != NULL, "build a frame");
+  if (ok && expected != NULL) {
+    ok = check(state.buffer == expected, "the display shows the client's own buffer");
+  } else if (ok) {
+    ok = check(fixture_read_pixel(fixture, state.buffer, TEST_WIDTH / 2, TEST_HEIGHT / 2, shown), "read the frame")
+        && check(codes_close(shown, red, 1), "the frame shows what the client committed");
+  }
+  wlr_output_state_finish(&state);
+  return ok;
+}
+
+// A display plane shows the client's buffer only while the client may not draw in it.
+static bool test_scanout_released_buffer(struct fixture* fixture) {
+  struct wlr_output_state enable;
+  wlr_output_state_init(&enable);
+  wlr_output_state_set_enabled(&enable, true);
+  wlr_output_state_set_custom_mode(&enable, TEST_WIDTH, TEST_HEIGHT, 0);
+  bool ok = check(wlr_output_commit_state(fixture->output, &enable), "enable the output");
+  wlr_output_state_finish(&enable);
+  struct wlr_buffer* memory = create_output_buffer(fixture, DRM_FORMAT_XRGB8888, TEST_WIDTH, TEST_HEIGHT);
+  struct client_view_buffer* view = calloc(1, sizeof(*view));
+  struct wlr_buffer* source = &view->base;
+  view->source = memory;
+  wlr_buffer_init(source, &client_view_impl, TEST_WIDTH, TEST_HEIGHT);
+  ok = ok && check(memory != NULL && fill_red(fixture, memory), "draw the client buffer");
+  struct wlr_client_buffer* client = ok ? wlr_client_buffer_create(source, fixture->renderer) : NULL;
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* scene_output = wlr_scene_output_create(scene, fixture->output);
+  ok = ok && check(client != NULL && scene_output != NULL, "create the scene");
+  if (ok) {
+    wlr_scene_buffer_create(&scene->tree, &client->base);
+    wlr_buffer_unlock(&client->base);
+    struct fx_renderer* renderer = fx_get_renderer(fixture->renderer);
+    const int64_t idle = get_current_time_msec() + 100 * FX_CLIENT_IMPORT_IDLE_MS;
+    ok = scanout_or_red(fixture, scene_output, true, source);
+    // The display holds the buffer it shows.
+    wlr_buffer_lock(source);
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    ok = ok
+        && check(renderer->shadow_bytes == 0, "a buffer on a display plane gets no copy")
+        && scanout_or_red(fixture, scene_output, true, source);
+    wlr_buffer_unlock(source);
+    ok = ok && scanout_or_red(fixture, scene_output, false, NULL);
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+    ok = ok
+        && check(source->n_locks == 0, "the client gets an idle buffer back")
+        && check(fill_color(fixture, memory, (struct wlr_render_color){.g = 1.0f, .a = 1.0f}), "draw the next picture")
+        && scanout_or_red(fixture, scene_output, true, NULL);
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
+  wlr_buffer_drop(source);
+  if (memory != NULL) {
+    wlr_buffer_drop(memory);
+  }
+  return ok;
+}
+
+// A machine short of memory can hold the copy's allocation for seconds, so only the render thread makes it.
+static bool test_client_import_thread(struct fixture* fixture) {
+  struct fx_renderer* renderer = fx_get_renderer(fixture->renderer);
+  struct wl_event_loop* loop = wl_event_loop_create();
+  struct wlr_buffer* source = create_output_buffer(fixture, DRM_FORMAT_ABGR8888, TEST_WIDTH, TEST_HEIGHT);
+  struct wlr_buffer* output = create_output_buffer(fixture, DRM_FORMAT_ABGR8888, TEST_WIDTH, TEST_HEIGHT);
+  struct wlr_texture* texture = NULL;
+  bool ok = check(loop != NULL && source != NULL && output != NULL, "allocate buffers")
+      && check(fill_red(fixture, source), "fill the client buffer");
+  if (ok) {
+    struct client_view_buffer* client = calloc(1, sizeof(*client));
+    client->source = source;
+    wlr_buffer_init(&client->base, &client_view_impl, TEST_WIDTH, TEST_HEIGHT);
+    texture = wlr_texture_from_buffer(fixture->renderer, &client->base);
+    struct fx_framebuffer* framebuffer = fx_framebuffer_get_or_create(renderer, &client->base);
+    ok = check(texture != NULL && framebuffer != NULL, "import the client buffer")
+        && check(fx_renderer_start_render_thread(fixture->renderer, loop), "start the render thread");
+    for (int recommit = 0; ok && recommit < 2; ++recommit) {
+      const int64_t idle = get_current_time_msec() + 2 * FX_CLIENT_IMPORT_IDLE_MS;
+      fx_renderer_inject_submit_stall(fixture->renderer, 300);
+      const int64_t before = get_current_time_msec();
+      fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+      ok = check(get_current_time_msec() - before < 150, "the main thread does not wait for the copy")
+          && check(
+               fx_render_thread_location(renderer->render_thread) == FX_CONTEXT_AWAY && framebuffer->shadow_tex == 0,
+               "the render thread makes the copy"
+          );
+      if (recommit == 0) {
+        fx_framebuffer_drop_shadow(framebuffer);
+      }
+      while (ok && fx_render_thread_location(renderer->render_thread) == FX_CONTEXT_AWAY) {
+        wl_event_loop_dispatch(loop, -1);
+      }
+      ok = ok
+          && (recommit == 0 ? check(
+                                  framebuffer->shadow_tex == 0 && renderer->shadow_bytes == 0,
+                                  "a buffer committed again during the copy drops it"
+                              )
+                            : check(framebuffer->shadow_tex != 0, "the buffer takes the finished copy"));
+    }
+    if (ok) {
+      const int64_t idle = get_current_time_msec() + 2 * FX_CLIENT_IMPORT_IDLE_MS;
+      fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
+      ok = check(client->base.n_locks == 0, "the client gets its buffer back");
+    }
+    fx_render_thread_destroy(renderer->render_thread);
+    renderer->render_thread = NULL;
+    uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4] = {0};
+    const uint8_t red[4] = {255, 0, 0, 255};
+    const int center = (TEST_HEIGHT / 2 * TEST_WIDTH + TEST_WIDTH / 2) * 4;
+    ok = ok
+        && draw_texture(fixture, texture, output, pixels)
+        && check(codes_close(&pixels[center], red, 1), "the copy shows the client content");
+    if (texture != NULL) {
+      wlr_texture_destroy(texture);
+    }
+    wlr_buffer_drop(&client->base);
+  }
+  if (output != NULL) {
+    wlr_buffer_drop(output);
+  }
+  if (source != NULL) {
+    wlr_buffer_drop(source);
+  }
+  if (loop != NULL) {
+    wl_event_loop_destroy(loop);
   }
   return ok;
 }
@@ -1414,6 +1865,77 @@ static bool enable_color_scene_output(struct fixture* fixture) {
   bool ok = wlr_output_commit_state(fixture->output, &state);
   wlr_output_state_finish(&state);
   return check(ok, "enable color scene output");
+}
+
+// Builds the scene's frame and shows it; the buffer comes back locked.
+static struct wlr_buffer* show_scene_frame(
+    struct fixture* fixture, struct wlr_scene_output* scene_output, const struct wlr_scene_output_state_options* options
+) {
+  struct wlr_output_state state;
+  wlr_output_state_init(&state);
+  struct wlr_buffer* buffer = NULL;
+  if (wlr_scene_output_build_state(scene_output, &state, options)
+      && state.buffer != NULL
+      && wlr_output_commit_state(fixture->output, &state)) {
+    buffer = wlr_buffer_lock(state.buffer);
+  }
+  wlr_output_state_finish(&state);
+  return buffer;
+}
+
+// A frame in which nothing changed (the pointer's plane moved, a client asked for a frame) shows the picture that is on
+// screen, without drawing. Everything that needs a new picture gets one.
+static bool test_scene_picture_stays(struct fixture* fixture) {
+  if (!enable_color_scene_output(fixture)) {
+    return false;
+  }
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* scene_output = scene != NULL ? wlr_scene_output_create(scene, fixture->output) : NULL;
+  const float red[4] = {1.0f, 0.0f, 0.0f, 1.0f};
+  const float green[4] = {0.0f, 1.0f, 0.0f, 1.0f};
+  struct wlr_scene_rect* rect =
+      scene_output != NULL ? wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, red) : NULL;
+  if (!check(rect != NULL, "create the scene")) {
+    return false;
+  }
+
+  struct wlr_buffer* first = show_scene_frame(fixture, scene_output, NULL);
+  struct wlr_buffer* still = show_scene_frame(fixture, scene_output, NULL);
+  bool ok = check(first != NULL && still == first, "a frame without a change shows the same picture");
+
+  wlr_scene_rect_set_color(rect, green);
+  struct wlr_buffer* changed = show_scene_frame(fixture, scene_output, NULL);
+  uint8_t shown[4] = {0};
+  ok = check(changed != NULL && changed != first, "a change draws a new picture")
+      && check(
+           fixture_read_display_pixel(fixture, changed, TEST_WIDTH / 2, TEST_HEIGHT / 2, shown)
+               && shown[1] == 255
+               && shown[2] == 0,
+           "the new picture shows the change"
+      )
+      && ok;
+
+  struct wlr_buffer* captured =
+      show_scene_frame(fixture, scene_output, &(struct wlr_scene_output_state_options){.capture_sdr = true});
+  ok = check(captured != NULL && captured != changed, "a capture that needs its own pass draws") && ok;
+
+  // Another picture took the screen (the zoomed one): the scene's own must be drawn again, not `captured`.
+  struct wlr_output_state other;
+  wlr_output_state_init(&other);
+  wlr_output_state_set_buffer(&other, first);
+  ok = check(wlr_output_commit_state(fixture->output, &other), "show another picture") && ok;
+  wlr_output_state_finish(&other);
+  struct wlr_buffer* back = show_scene_frame(fixture, scene_output, NULL);
+  ok = check(back != NULL && back != first && back != captured, "a picture that left the screen is not shown again")
+      && ok;
+
+  wlr_buffer_unlock(first);
+  wlr_buffer_unlock(still);
+  wlr_buffer_unlock(changed);
+  wlr_buffer_unlock(captured);
+  wlr_buffer_unlock(back);
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
 }
 
 // Present each frame to consume damage. Metadata setters must then damage a
@@ -2040,7 +2562,7 @@ static bool test_sdr10_blur_buffer_format(struct fixture* fixture) {
   if (ok) {
     const float opacity = 1.0f;
     struct blur_data blur_data = {
-        .num_passes = 1,
+        .num_passes = 2,
         .radius = 1.0f,
         .brightness = 1.0f,
         .contrast = 1.0f,
@@ -2941,9 +3463,9 @@ static uint32_t prime_optimized_blur_cache(struct fixture* fixture, float backdr
     ok = check(fx_render_pass_add_optimized_blur(fx_pass, &blur_options), "populate optimized-blur cache");
     if (ok) {
       struct fx_offscreen_buffers* fbos = fx_pass->fx_offscreen_buffers;
-      ok = check(fbos != NULL && fbos->optimized_blur_buffer != NULL, "optimized-blur cache exists");
+      ok = check(fbos != NULL && fbos->optimized_no_blur_buffer != NULL, "optimized-blur cache exists");
       if (ok) {
-        cache_format = fbos->optimized_blur_buffer->drm_format;
+        cache_format = fbos->optimized_no_blur_buffer->drm_format;
       }
     }
   }
@@ -3333,8 +3855,6 @@ static bool test_optimized_blur_sdr_curve(struct fixture* fixture) {
   struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(fixture->output);
   ok = check(
            fbos != NULL
-               && fbos->optimized_blur_buffer != NULL
-               && fbos->optimized_blur_buffer->drm_format == DRM_FORMAT_ABGR16161616F
                && fbos->optimized_no_blur_buffer != NULL
                && fbos->optimized_no_blur_buffer->drm_format == DRM_FORMAT_ABGR16161616F,
            "sRGB transform caches FP16 optimized blur"
@@ -3385,8 +3905,8 @@ static bool test_optimized_blur_encoded_cache(struct fixture* fixture) {
       render_cached_blur_frame(fixture, target, 0, true, &stale), "render optimized blur without a color transform"
   );
   struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(fixture->output);
-  ok = check(fbos != NULL && fbos->optimized_blur_buffer != NULL, "encoded optimized-blur cache exists") && ok;
-  if (!ok || fbos->optimized_blur_buffer->drm_format != DRM_FORMAT_ABGR16161616F) {
+  ok = check(fbos != NULL && fbos->optimized_no_blur_buffer != NULL, "encoded optimized-blur cache exists") && ok;
+  if (!ok || fbos->optimized_no_blur_buffer->drm_format != DRM_FORMAT_ABGR16161616F) {
     if (ok) {
       // Without half-float linear filtering the cache is 8-bit and its format
       // alone keeps it from a linear-light pass.
@@ -3477,6 +3997,100 @@ static bool test_optimized_blur_copy_failure(struct fixture* fixture) {
   return ok;
 }
 
+// Renders the optimized blur's source: `texture` over the whole output, and a green rect over `green` pixels of its
+// top.
+static bool render_optimized_source(struct fixture* fixture, struct wlr_texture* texture, int green) {
+  struct wlr_buffer* target = create_output_buffer(fixture, DRM_FORMAT_XBGR8888, TEST_WIDTH, TEST_HEIGHT);
+  struct wlr_render_pass* pass =
+      target != NULL ? wlr_renderer_begin_buffer_pass(fixture->renderer, target, NULL) : NULL;
+  if (!check(pass != NULL, "begin the backdrop pass")) {
+    wlr_buffer_drop(target);
+    return false;
+  }
+  struct fx_gles_render_pass* fx_pass = fx_get_render_pass(pass);
+  struct wlr_box box = {.width = TEST_WIDTH, .height = TEST_HEIGHT};
+  struct blur_data blur_data = {
+      .num_passes = 1, .radius = 1.0f, .brightness = 1.0f, .contrast = 1.0f, .saturation = 1.0f
+  };
+  struct fx_render_blur_pass_options blur_options = {
+      .tex_options = {.base = {.dst_box = box, .blend_mode = WLR_RENDER_BLEND_MODE_NONE}, .clip_box = &box},
+      .blur_data = &blur_data,
+      .blur_strength = 1.0f,
+  };
+  bool ok = check(fx_render_pass_init_offscreen_buffers(pass, fixture->output), "init offscreen buffers");
+  blur_options.current_buffer = ok ? fx_render_pass_begin_optimized_source(fx_pass) : NULL;
+  ok = ok && check(blur_options.current_buffer != NULL, "bind the backdrop");
+  if (ok) {
+    wlr_render_pass_add_texture(
+        pass,
+        &(struct wlr_render_texture_options){
+            .texture = texture,
+            .dst_box = box,
+            .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+        }
+    );
+    if (green > 0) {
+      wlr_render_pass_add_rect(
+          pass,
+          &(struct wlr_render_rect_options){
+              .box = {.width = TEST_WIDTH, .height = green},
+              .color = {.g = 1.0f, .a = 1.0f},
+              .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+          }
+      );
+    }
+    fx_render_pass_end_optimized_source(fx_pass);
+    ok = check(fx_render_pass_add_optimized_blur(fx_pass, &blur_options), "store the backdrop");
+  }
+  ok = check(wlr_render_pass_submit(pass), "submit the backdrop pass") && ok;
+  wlr_buffer_drop(target);
+  return ok;
+}
+
+// A wallpaper that the backdrop holds pixel for pixel gives its client buffer back and samples the backdrop. When the
+// backdrop changes, the wallpaper keeps its own pixels. One that something covers shares nothing.
+static bool test_optimized_blur_shared_source(struct fixture* fixture) {
+  struct fx_renderer* renderer = fx_get_renderer(fixture->renderer);
+  struct wlr_buffer* client = create_output_buffer(fixture, DRM_FORMAT_XBGR8888, TEST_WIDTH, TEST_HEIGHT);
+  struct wlr_buffer* output = create_output_buffer(fixture, DRM_FORMAT_ABGR8888, TEST_WIDTH, TEST_HEIGHT);
+  if (!check(client != NULL && output != NULL, "allocate buffers") || !check(fill_red(fixture, client), "fill")) {
+    return false;
+  }
+  struct wlr_texture* wallpaper = wlr_texture_from_buffer(fixture->renderer, client);
+  if (!check(wallpaper != NULL, "import the wallpaper")) {
+    return false;
+  }
+  bool ok = render_optimized_source(fixture, wallpaper, 1);
+  fx_renderer_share_backdrops(renderer);
+  ok = check(client->n_locks == 1, "a covered wallpaper keeps its client buffer") && ok;
+
+  ok = render_optimized_source(fixture, wallpaper, 0) && ok;
+  fx_renderer_share_backdrops(renderer);
+  ok = check(client->n_locks == 0, "a still wallpaper releases its client buffer") && ok;
+  uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4] = {0};
+  const uint8_t red[4] = {255, 0, 0, 255};
+  const uint8_t green[4] = {0, 255, 0, 255};
+  ok = draw_texture(fixture, wallpaper, output, pixels)
+      && check(codes_close(pixels, red, 1), "the wallpaper draws its pixels from the backdrop")
+      && ok;
+
+  ok = render_optimized_source(fixture, wallpaper, 1) && ok;
+  ok = draw_texture(fixture, wallpaper, output, pixels)
+      && check(codes_close(pixels, red, 1), "the wallpaper keeps its pixels when the backdrop changes")
+      && ok;
+  const struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(fixture->output);
+  ok = check(
+           read_buffer(fixture, fbos->optimized_no_blur_buffer->buffer, DRM_FORMAT_ABGR8888, TEST_WIDTH * 4, pixels)
+               && codes_close(pixels, green, 1),
+           "the backdrop holds the change"
+       )
+      && ok;
+  wlr_texture_destroy(wallpaper);
+  wlr_buffer_drop(client);
+  wlr_buffer_drop(output);
+  return ok;
+}
+
 // A stale-format optimized-blur cache must not be reused after the output's
 // render format changes. The offscreen effect buffers are output-local, so a
 // cache primed while the output was 8-bit SDR can survive into a 10-bit pass
@@ -3506,8 +4120,7 @@ static bool test_optimized_blur_format_cache(struct fixture* fixture) {
   }
 
   struct fx_offscreen_buffers* primed = fx_offscreen_buffers_try_get(fixture->output);
-  if (!check(primed != NULL && primed->output.effects_buffer_swapped == NULL,
-             "one-level SDR8 cache fill does not allocate a second full-size scratch image")) {
+  if (!check(primed != NULL && primed->output.effects_buffer == NULL, "a cache fill allocates no scratch image")) {
     return false;
   }
 
@@ -3554,8 +4167,8 @@ static bool test_optimized_blur_format_cache(struct fixture* fixture) {
     struct fx_offscreen_buffers* fbos = fx_pass->fx_offscreen_buffers;
     ok = check(
              fbos != NULL
-                 && fbos->optimized_blur_buffer != NULL
-                 && fbos->optimized_blur_buffer->drm_format == DRM_FORMAT_XBGR8888,
+                 && fbos->optimized_no_blur_buffer != NULL
+                 && fbos->optimized_no_blur_buffer->drm_format == DRM_FORMAT_XBGR8888,
              "consumer sees the stale 8-bit optimized-blur cache"
          )
         && ok;
@@ -3797,8 +4410,23 @@ int main(int argc, char* argv[]) {
     fixture_finish(&fixture);
     return result;
   }
+  if (strcmp(argv[1], "yuv-matrices") == 0) {
+    const int result = test_yuv_matrices(&fixture);
+    fixture_finish(&fixture);
+    return result;
+  }
+  if (strcmp(argv[1], "wlroots-renderer-import") == 0) {
+    const int result = test_wlroots_renderer_import(&fixture);
+    fixture_finish(&fixture);
+    return result;
+  }
   if (strcmp(argv[1], "shm-slot-pool") == 0) {
     const int result = test_shm_slot_pool(&fixture);
+    fixture_finish(&fixture);
+    return result;
+  }
+  if (strcmp(argv[1], "shm-slot-pixels") == 0) {
+    const int result = test_shm_slot_pixels(&fixture);
     fixture_finish(&fixture);
     return result;
   }
@@ -3811,8 +4439,14 @@ int main(int argc, char* argv[]) {
   bool ok;
   if (strcmp(argv[1], "client-import-trim") == 0) {
     ok = test_client_import_trim(&fixture);
+  } else if (strcmp(argv[1], "scanout-released-buffer") == 0) {
+    ok = test_scanout_released_buffer(&fixture);
+  } else if (strcmp(argv[1], "client-import-thread") == 0) {
+    ok = test_client_import_thread(&fixture);
   } else if (strcmp(argv[1], "implicit-srgb-target") == 0) {
     ok = test_implicit_srgb_target(&fixture);
+  } else if (strcmp(argv[1], "scene-picture-stays") == 0) {
+    ok = test_scene_picture_stays(&fixture);
   } else if (strcmp(argv[1], "scene-unset-primaries") == 0) {
     ok = test_scene_unset_primaries(&fixture);
   } else if (strcmp(argv[1], "scene-custom-color") == 0) {
@@ -3841,6 +4475,8 @@ int main(int argc, char* argv[]) {
     ok = test_optimized_blur_size_change(&fixture);
   } else if (strcmp(argv[1], "optimized-blur-copy-failure") == 0) {
     ok = test_optimized_blur_copy_failure(&fixture);
+  } else if (strcmp(argv[1], "optimized-blur-shared-source") == 0) {
+    ok = test_optimized_blur_shared_source(&fixture);
   } else if (strcmp(argv[1], "gamma22-to-srgb") == 0) {
     ok = test_gamma22_to_srgb(&fixture);
   } else if (strcmp(argv[1], "pq-roundtrip") == 0) {

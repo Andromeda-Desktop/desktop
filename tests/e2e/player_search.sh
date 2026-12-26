@@ -50,6 +50,8 @@ run env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_CONFIG_HOME="$HOME_
   XDG_STATE_HOME="$HOME_DIR/.local/state" XDG_CACHE_HOME="$HOME_DIR/.cache" ANDROMEDA_LOG_LEVEL=debug \
   ANDROMEDA_PLAYER_MPV_OPTIONS="ao=null" "$PLAYER" > "$OUT/player.log" 2>&1 &
 wait_for "the library did not list 4 albums, 8 tracks and 1 playlist" logged "library: 4 albums, 8 tracks, 1 playlists"
+# The library is read before the window is up; a key pressed until then reaches nobody.
+wait_for "the window was not drawn" logged "window first frame"
 sleep 0.5
 run wtype -M ctrl -k f -m ctrl
 sleep 0.3

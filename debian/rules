@@ -10,6 +10,10 @@ else
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 endif
 
+# rten, which runs the speech and picture text models, needs Rust 1.94. Ubuntu 26.04's own is 1.93; its rustc-1.97 and
+# cargo-1.97 stand here, outside PATH. Debian has no such directory.
+export PATH := /usr/lib/rust-1.97/bin:$(PATH)
+
 %:
 	dh $@ --with installsysusers
 

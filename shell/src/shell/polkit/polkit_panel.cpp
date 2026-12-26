@@ -28,6 +28,7 @@
 #include <format>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -284,7 +285,10 @@ void PolkitPanel::create() {
   setRoot(std::move(root));
 }
 
+bool PolkitPanel::isContextActive(std::string_view context) const { return !m_closeTold && context.empty(); }
+
 void PolkitPanel::onOpen(std::string_view /*context*/) {
+  m_closeTold = false;
   m_lastResponseRequired = showsAskpass();
   m_iconResolved = false;
   clearInput();
@@ -299,11 +303,18 @@ void PolkitPanel::clearInput() {
   }
 }
 
-void PolkitPanel::onClose() {
-  // The dialog state decides what a close does to the request it showed.
-  if (m_authEvent) {
+// The dialog state decides what a close does to the request it showed. A request that comes while the panel animates
+// out is not that one.
+void PolkitPanel::tellClosed() {
+  if (!std::exchange(m_closeTold, true) && m_authEvent) {
     m_authEvent(AuthDialogEvent::PanelClosed);
   }
+}
+
+void PolkitPanel::onCloseStarted() { tellClosed(); }
+
+void PolkitPanel::onClose() {
+  tellClosed();
   m_lastResponseRequired = false;
   clearReleasedRoot();
 

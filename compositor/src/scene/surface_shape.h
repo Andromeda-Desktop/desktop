@@ -15,5 +15,7 @@ namespace andromeda {
   void applySurfaceTreeShape(wlr_scene_node* node, wlr_surface* surface, const pixman_region32_t* shape);
   // Marks where copies of this surface draw (dsk content region), for blur source choice only; NULL = everywhere.
   void applySurfaceTreeContent(wlr_scene_node* node, wlr_surface* surface, const pixman_region32_t* content);
+  // False when the scene culls every buffer below `node`: opaque nodes cover them, or they lie off every output.
+  [[nodiscard]] bool drawsOnOutput(wlr_scene_node* node);
 
 } // namespace andromeda

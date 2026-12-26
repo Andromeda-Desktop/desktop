@@ -4,6 +4,7 @@
 #include "cli/help.h"
 #include "cli/parse.h"
 #include "cli/schema_config.h"
+#include "config/config_migrations.h"
 #include "config/config_service.h"
 #include "config/config_validate.h"
 #include "core/log.h"
@@ -392,6 +393,8 @@ namespace noctalia::config {
         return 1;
       }
 
+      // The text is migrated already; the version tells a later release what to migrate from.
+      std::println("{} = {}\n", kConfigVersionKey, currentConfigVersion());
       std::fputs(content.c_str(), stdout);
       return 0;
     }

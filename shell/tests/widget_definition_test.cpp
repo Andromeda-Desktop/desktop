@@ -16,6 +16,7 @@
 #include "shell/bar/widgets/network_widget_definition.h"
 #include "shell/bar/widgets/nightlight_widget_definition.h"
 #include "shell/bar/widgets/notification_widget_definition.h"
+#include "shell/bar/widgets/on_screen_keyboard_widget_definition.h"
 #include "shell/bar/widgets/power_profile_widget_definition.h"
 #include "shell/bar/widgets/privacy_widget_definition.h"
 #include "shell/bar/widgets/screenshot_widget_definition.h"
@@ -121,6 +122,7 @@ int main() {
   checkDefinition("network", networkWidgetDefinition);
   checkDefinition<true>("nightlight", nightlightWidgetDefinition);
   checkDefinition("notifications", notificationWidgetDefinition);
+  checkDefinition("on_screen_keyboard", onScreenKeyboardWidgetDefinition);
   checkDefinition<true>("power_profile", powerProfileWidgetDefinition);
   checkDefinition("privacy", privacyWidgetDefinition);
   checkDefinition("screenshot", screenshotWidgetDefinition);

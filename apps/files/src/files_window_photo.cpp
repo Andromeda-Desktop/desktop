@@ -14,7 +14,7 @@
 
 namespace fs = std::filesystem;
 
-// Photo edits in the Gallery (rulebook 9.17): the editor is PhotoEditor, the files are photo_save's. Reading and writing
+// Photo edits in the Gallery (rulebook 9.19): the editor is PhotoEditor, the files are photo_save's. Reading and writing
 // a large photo takes a second, so both run on the blocking pool.
 namespace {
   constexpr Logger kLog("files-photo");

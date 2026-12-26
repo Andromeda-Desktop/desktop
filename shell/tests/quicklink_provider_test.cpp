@@ -4,6 +4,7 @@
 #include "config/config_service.h"
 #include "i18n/i18n_service.h"
 #include "launcher/quicklink_provider.h"
+#include "tests/async_file_wait.h"
 #include "tests/test_check.h"
 
 #include <algorithm>
@@ -65,6 +66,6 @@ int main() {
     TEST_CHECK(links.runAction(links.query("docs").front(), "remove") == LauncherActionOutcome::Refresh);
     TEST_CHECK(links.query("docs").empty() && !config.hasOverride({"shell", "launcher", "quicklinks", "docs"}));
   }
-  removeTestDir(dir);
+  removeTree(dir);
   return 0;
 }

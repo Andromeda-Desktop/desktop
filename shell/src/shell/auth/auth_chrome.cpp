@@ -49,13 +49,14 @@ namespace {
 void AuthChrome::build(Node& root) {
   m_group = root.addChild(std::make_unique<Node>());
   m_group->setZIndex(7);
-  for (Chip* chip : {&m_session, &m_power}) {
+  for (Chip* chip : {&m_session, &m_power, &m_keyboard}) {
     chip->bg = addRect(*m_group);
     chip->glyph = addGlyph(*m_group);
     chip->label = addLabel(*m_group, FontWeight::Medium);
   }
   m_session.glyph->setGlyph("chevron-up");
   m_power.glyph->setGlyph("power");
+  m_keyboard.glyph->setGlyph("keyboard");
   m_menuBg = addRect(*m_group);
 
   const auto buildRow = [](Node& parent, PersonRow& row) {
@@ -114,12 +115,27 @@ void AuthChrome::layoutChip(Renderer& renderer, Chip& chip, float x, float y, bo
 
 void AuthChrome::setVisible(bool visible) { m_group->setVisible(visible); }
 
-void AuthChrome::layout(Renderer& renderer, float sw, float sh, float scale) {
+void AuthChrome::layout(Renderer& renderer, float sw, float sh, float scale, float keyboardTop, float keyboardW) {
   const float s = std::max(0.1F, scale);
-  const float y = std::round(sh - (kEdge + kControl) * s);
+  float y = std::round(sh - (kEdge + kControl) * s);
+  // The two buttons and their gaps are the room a corner needs beside the keyboard.
+  if (keyboardTop > 0.0F && (sw - keyboardW) * 0.5F < (kEdge + 2.0F * kControl + 2.0F * kGap) * s) {
+    y = std::round(keyboardTop - (kGap + kControl) * s);
+  }
   const float right = std::round(sw - kEdge * s);
 
   layoutChip(renderer, m_power, right, y, true, s);
+  for (auto* node : {static_cast<Node*>(m_keyboard.bg), static_cast<Node*>(m_keyboard.glyph)}) {
+    node->setVisible(m_state.keyboard);
+  }
+  m_keyboard.rect = {};
+  if (m_state.keyboard) {
+    layoutChip(renderer, m_keyboard, m_power.rect.x - kGap * s, y, true, s);
+    if (m_state.keyboardOpen) {
+      m_keyboard.bg->setStyle(RoundedRectStyle{.fill = lock_ink::accent(), .radius = kControl * s * 0.5F});
+      m_keyboard.glyph->setColor(lock_ink::onAccent());
+    }
+  }
   m_session.label->setText(m_state.sessionLabel);
   const bool session = !m_state.sessionLabel.empty();
   for (auto* node : {static_cast<Node*>(m_session.bg), static_cast<Node*>(m_session.glyph),
@@ -127,11 +143,11 @@ void AuthChrome::layout(Renderer& renderer, float sw, float sh, float scale) {
     node->setVisible(session);
   }
   if (session) {
-    layoutChip(renderer, m_session, m_power.rect.x - kGap * s, y, true, s);
+    layoutChip(renderer, m_session, (m_state.keyboard ? m_keyboard : m_power).rect.x - kGap * s, y, true, s);
   } else {
     m_session.rect = {};
   }
-  layoutPeople(renderer, sh, s);
+  layoutPeople(renderer, y + kControl * s, s);
   layoutMenu(renderer, s);
 }
 
@@ -206,7 +222,7 @@ void AuthChrome::layoutMenu(Renderer& renderer, float s) {
   }
 }
 
-void AuthChrome::layoutPeople(Renderer& renderer, float sh, float s) {
+void AuthChrome::layoutPeople(Renderer& renderer, float bottom, float s) {
   const bool shown = !m_state.people.empty();
   const bool more = m_state.people.size() > 1;
   m_pill->setVisible(shown);
@@ -227,7 +243,7 @@ void AuthChrome::layoutPeople(Renderer& renderer, float sh, float s) {
   const AuthPerson& person = m_state.people.front();
   const float x = std::round(kEdge * s);
   const float h = std::round(kPill * s);
-  const float y = std::round(sh - kEdge * s) - h;
+  const float y = std::round(bottom) - h;
   const float pad = Tokens::spaceP8 * s;
   const float avatar = std::round(kPillAvatar * s);
   Label& name = *m_first.name;
@@ -431,6 +447,9 @@ AuthChrome::Hit AuthChrome::hitTest(float x, float y) const {
   }
   if (m_power.rect.contains(x, y)) {
     return {Target::Power, -1};
+  }
+  if (m_state.keyboard && m_keyboard.rect.contains(x, y)) {
+    return {Target::Keyboard, -1};
   }
   if (!m_state.sessionLabel.empty() && m_session.rect.contains(x, y)) {
     return {Target::Session, -1};

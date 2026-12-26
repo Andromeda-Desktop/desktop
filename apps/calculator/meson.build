@@ -42,7 +42,7 @@ executable('andromeda-calculator', 'src/main.cpp',
 )
 
 install_data('data/dev.andromeda.Calculator.desktop', install_dir: get_option('datadir') / 'applications')
-install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'calculator')
+install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'calculator', strip_directory: true)
 configure_file(
   input: 'data/dev.andromeda.Calculator.service.in',
   output: 'dev.andromeda.Calculator.service',

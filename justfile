@@ -26,10 +26,23 @@ system:
     cd system && ../tools/build.sh cargo test
     cd system && ../tools/build.sh cargo build
     dbus-run-session -- system/tests/store_bus.py || [ $? = 77 ]
+    system/tests/gpu_power_rules.py
     system/tests/mock_bus.sh
     system/tests/sleep_report_bus.sh
     system/tests/boot_report_bus.sh
     system/tests/people_bus.sh
+
+# Known faults (RustSec) and withdrawn versions in the crates of every Cargo.lock here (deny.toml).
+rust-advisories:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    failed=()
+    while read -r lock; do
+      dir=$(dirname "$lock")
+      echo "== $dir"
+      cargo deny --manifest-path "$dir/Cargo.toml" --config "$PWD/deny.toml" check advisories --hide-inclusion-graph || failed+=("$dir")
+    done < <(git ls-files '*Cargo.lock')
+    ((${#failed[@]} == 0)) || { echo "rust-advisories: ${failed[*]}" >&2; exit 1; }
 
 [doc('Quiet unit tests of one module, built first: failing tests with their first file:line error, then "N passed, M failed". Log in /tmp/andromeda-test. Reuses the last result when nothing changed; --force reruns. A test listed in tests/known-failing.tsv prints as known and does not fail the run. A failed run prints a baseline line: what differs from the last green commit of the module. No module: build all, then compositor and shell suites.')]
 test module="" filter="" force="":
@@ -134,6 +147,10 @@ modules:
 core-check *flags:
     @tools/core-check.py {{flags}}
 
+# How much of Andromeda each language has; `just translations ne` also lists every text Nepali still needs.
+translations *codes:
+    @shell/tools/i18n-check.py --languages {{codes}}
+
 # Cross-builds and links the portable libdesk-app and libdesk-ui for arm64 macOS: fails when Linux-only code leaves the platform layer.
 macos-check:
     #!/usr/bin/env bash
@@ -192,6 +209,7 @@ package *flags:
       env "$sel" ANDROMEDA_SOURCE="file://$(dirname "$(pwd -P)")#branch=$(git branch --show-current)" flock /tmp/andromeda-package.lock \
         sh -c 'cp PKGBUILD .PKGBUILD.run && ../tools/build.sh makepkg -f -p .PKGBUILD.run "$@"; s=$?; rm -f .PKGBUILD.run; exit $s' sh {{flags}} || exit; \
     done
+    tools/model-packages.sh arch pkg
 
 # The design reference: tokens.css from protocol/design-tokens.toml, then docs/design/reference.png (1600 px wide).
 # Rebuild docs/design/rulebook.html from rulebook.md, deviations.md and rulebook-specimen.html.

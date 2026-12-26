@@ -44,7 +44,6 @@ TimePages::scrolled(std::unique_ptr<Flex> page, ScrollViewState& state, float wi
   auto scroll = ui::scrollView(
       {.state = &state,
        .contentScale = s,
-       .scrollbarAutoHide = true,
        .viewportPaddingH = padding,
        .maxContentWidth = kPageMost * s,
        .viewportPaddingV = 0.0F,

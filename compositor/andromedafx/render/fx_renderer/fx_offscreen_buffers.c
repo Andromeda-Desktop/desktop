@@ -1,10 +1,14 @@
 #include "andromedafx/render/fx_renderer/fx_offscreen_buffers.h"
 
+#include "andromedafx/render/fx_renderer/fx_renderer.h"
 #include "render/egl.h"
 #include "render/fx_renderer/fx_renderer.h"
-#include "andromedafx/render/fx_renderer/fx_renderer.h"
+#include "types/format_view.h"
 
+#include <drm_fourcc.h>
 #include <stdlib.h>
+#include <wlr/render/allocator.h>
+#include <wlr/render/swapchain.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/util/addon.h>
 #include <wlr/util/log.h>
@@ -81,12 +85,12 @@ static void clear_target_buffers(struct fx_target_buffers* buffers) {
   drop_framebuffer(&buffers->lens_source);
   drop_framebuffer(&buffers->effects_buffer);
   drop_framebuffer(&buffers->effects_buffer_swapped);
+  drop_framebuffer(&buffers->finished_blur);
 }
 
 static void clear_effect_buffers(struct fx_offscreen_buffers* fbos) {
   clear_target_buffers(&fbos->output);
   clear_target_buffers(&fbos->group);
-  drop_framebuffer(&fbos->optimized_blur_buffer);
   drop_framebuffer(&fbos->optimized_no_blur_buffer);
   for (size_t i = 0; i < sizeof(fbos->strength_blurs) / sizeof(fbos->strength_blurs[0]); i++) {
     drop_framebuffer(&fbos->strength_blurs[i].buffer);
@@ -96,7 +100,148 @@ static void clear_effect_buffers(struct fx_offscreen_buffers* fbos) {
     drop_framebuffer(&fbos->shadows[i].buffer);
     fbos->shadows[i].filled = false;
   }
+  for (size_t i = 0; i < sizeof(fbos->glass_outlines) / sizeof(fbos->glass_outlines[0]); i++) {
+    drop_framebuffer(&fbos->glass_outlines[i].buffer);
+    fbos->glass_outlines[i].filled = false;
+  }
   drop_framebuffer(&fbos->blur_saved_pixels_buffer);
+  fbos->trimmed_len = 0;
+}
+
+// Drops a buffer unused for `idle_ms` and notes it for fx_renderer_restore_frame_buffer; returns true when it stays.
+static bool
+trim_framebuffer(struct fx_offscreen_buffers* fbos, struct fx_framebuffer** buffer, int64_t now_ms, int64_t idle_ms) {
+  if (*buffer != NULL && now_ms - (*buffer)->used_ms >= idle_ms) {
+    size_t i = 0;
+    while (i < fbos->trimmed_len && fbos->trimmed[i].slot != buffer) {
+      i++;
+    }
+    fbos->trimmed[i] = (struct fx_trimmed_buffer){
+        .slot = buffer,
+        .width = (*buffer)->buffer->width,
+        .height = (*buffer)->buffer->height,
+        .format = (*buffer)->drm_format,
+    };
+    if (i == fbos->trimmed_len) {
+      fbos->trimmed_len++;
+    }
+    drop_framebuffer(buffer);
+  }
+  return *buffer != NULL;
+}
+
+// When a frame last drew into a screen buffer, itself or through its alpha view.
+static int64_t screen_buffer_used_ms(struct fx_renderer* renderer, struct wlr_buffer* screen) {
+  struct wlr_buffer* const sides[] = {screen, format_view_find(screen)};
+  int64_t used_ms = 0;
+  for (size_t i = 0; i < 2; i++) {
+    const struct fx_framebuffer* buffer = sides[i] != NULL ? fx_framebuffer_get_or_create(renderer, sides[i]) : NULL;
+    if (buffer != NULL && buffer->used_ms > used_ms) {
+      used_ms = buffer->used_ms;
+    }
+  }
+  return used_ms;
+}
+
+// One buffer is on screen and the next frame draws into the other. A third serves only a frame that starts before the
+// buffer it follows is shown.
+static bool trim_swapchain(struct fx_offscreen_buffers* fbos, int64_t now_ms, int64_t idle_ms) {
+  struct wlr_swapchain* swapchain = fbos->screen->swapchain;
+  bool free_kept = false;
+  bool busy = false;
+  for (size_t i = 0; i < WLR_SWAPCHAIN_CAP; i++) {
+    struct wlr_swapchain_slot* slot = &swapchain->slots[i];
+    if (slot->buffer == NULL || slot->acquired) {
+      continue;
+    }
+    if (!free_kept) {
+      free_kept = true;
+      continue;
+    }
+    if (now_ms - screen_buffer_used_ms(fbos->renderer, slot->buffer) < idle_ms) {
+      busy = true;
+      continue;
+    }
+    wlr_buffer_drop(slot->buffer);
+    slot->buffer = NULL;
+    fbos->trimmed_screen_buffer = true;
+  }
+  return busy;
+}
+
+// A mode change replaces the swapchain, so the note can be out of date: only a chain that shows frames and has no free
+// buffer beyond the next frame's gets one.
+static bool restore_screen_buffer(struct fx_offscreen_buffers* fbos) {
+  struct wlr_swapchain* swapchain = fbos->screen->swapchain;
+  fbos->trimmed_screen_buffer = false;
+  if (swapchain == NULL || swapchain->allocator == NULL) {
+    return false;
+  }
+  struct wlr_swapchain_slot* empty = NULL;
+  size_t used = 0;
+  for (size_t i = 0; i < WLR_SWAPCHAIN_CAP; i++) {
+    if (swapchain->slots[i].buffer != NULL) {
+      used++;
+    } else if (empty == NULL) {
+      empty = &swapchain->slots[i];
+    }
+  }
+  if (used != 2 || empty == NULL) {
+    return false;
+  }
+  empty->buffer =
+      wlr_allocator_create_buffer(swapchain->allocator, swapchain->width, swapchain->height, &swapchain->format);
+  return empty->buffer != NULL && fx_framebuffer_get_or_create(fbos->renderer, empty->buffer) != NULL;
+}
+
+static bool restore_frame_buffer(struct fx_renderer* renderer) {
+  struct fx_offscreen_buffers* fbos;
+  wl_list_for_each(fbos, &renderer->offscreen_buffers, link) {
+    while (fbos->trimmed_len > 0) {
+      const struct fx_trimmed_buffer* trimmed = &fbos->trimmed[--fbos->trimmed_len];
+      if (*trimmed->slot != NULL) {
+        continue;
+      }
+      bool failed = false;
+      fx_framebuffer_get_or_create_custom(
+          renderer, fbos->allocator, trimmed->width, trimmed->height, trimmed->format, trimmed->slot, &failed
+      );
+      return true;
+    }
+    if (fbos->trimmed_screen_buffer && restore_screen_buffer(fbos)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool fx_renderer_restore_frame_buffer(struct fx_renderer* renderer) {
+  struct wlr_egl_context previous;
+  if (!wlr_egl_make_current(renderer->egl, &previous)) {
+    return false;
+  }
+  const bool restored = restore_frame_buffer(renderer);
+  wlr_egl_restore_context(&previous);
+  return restored;
+}
+
+bool fx_renderer_trim_frame_buffers(struct fx_renderer* renderer, int64_t now_ms, int64_t idle_ms) {
+  bool busy = false;
+  struct fx_offscreen_buffers* fbos;
+  wl_list_for_each(fbos, &renderer->offscreen_buffers, link) {
+    if (fbos->screen->swapchain != NULL) {
+      busy |= trim_swapchain(fbos, now_ms, idle_ms);
+    }
+    struct fx_target_buffers* sets[] = {&fbos->output, &fbos->group};
+    for (size_t i = 0; i < sizeof(sets) / sizeof(sets[0]); i++) {
+      busy |= trim_framebuffer(fbos, &sets[i]->effects_buffer, now_ms, idle_ms);
+      busy |= trim_framebuffer(fbos, &sets[i]->effects_buffer_swapped, now_ms, idle_ms);
+      busy |= trim_framebuffer(fbos, &sets[i]->finished_blur, now_ms, idle_ms);
+      busy |= trim_framebuffer(fbos, &sets[i]->lens_source, now_ms, idle_ms);
+    }
+    busy |= trim_framebuffer(fbos, &fbos->blur_saved_pixels_buffer, now_ms, idle_ms);
+  }
+  return busy;
 }
 
 static void addon_handle_destroy(struct wlr_addon* addon) {
@@ -130,6 +275,7 @@ static const struct wlr_addon_interface fbos_addon_impl = {
 
 static bool fx_offscreen_buffers_assign(struct wlr_output* output, struct fx_offscreen_buffers* fbos) {
   wlr_addon_init(&fbos->addon, &output->addons, output, &fbos_addon_impl);
+  fbos->screen = output;
   return true;
 }
 

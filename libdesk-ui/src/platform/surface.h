@@ -271,6 +271,10 @@ public:
   void setWallpaperMask(std::optional<WallpaperMaskDrawParams> mask);
   [[nodiscard]] RenderContext* renderContext() const noexcept { return m_renderContext; }
   [[nodiscard]] RenderTarget& renderTarget() noexcept { return m_renderTarget; }
+  // Gave up its render target and has drawn nothing since; the next frame that draws makes a new one.
+  [[nodiscard]] bool parked() const noexcept { return m_parked; }
+  // Draws now what waited for the end of a workspace slide; input calls it.
+  void land();
   [[nodiscard]] Node* sceneRoot() const noexcept { return m_sceneRoot; }
   [[nodiscard]] const std::string& debugName() const noexcept { return m_debugName; }
   [[nodiscard]] std::uint32_t width() const noexcept { return m_width; }
@@ -292,6 +296,9 @@ protected:
   void applyGlassDensity(bool instant);
   // The platform layer reports the compositor's value; runs the callback only on a change.
   void setPresence(SurfacePresence presence);
+  // Nothing shows the surface, live or as a preview: its graphics buffers go after a while.
+  void setSuspended(bool suspended);
+  void setMoving(bool moving);
   // Platform hooks.
   [[nodiscard]] virtual bool hasNativeSurface() const noexcept = 0;
   [[nodiscard]] virtual std::unique_ptr<NativeEglWindow> createNativeWindow() = 0;
@@ -361,6 +368,7 @@ private:
   void cancelQueuedStateCommit();
   void commitQueuedState();
   bool ensureRenderTargetReady();
+  void releaseSuspendedBuffers();
   void resizeRenderTarget();
 
   RenderContext* m_renderContext = nullptr;
@@ -394,6 +402,14 @@ private:
   FirstFrameHold m_firstFrameHold = FirstFrameHold::Waiting;
   std::chrono::steady_clock::time_point m_firstFrameDeadline;
   Timer m_firstFrameTimer;
+  static constexpr std::chrono::milliseconds kFirstRetryDelay{100};
+  std::chrono::milliseconds m_retryDelay = kFirstRetryDelay; // doubles with each failed frame on end
+  Timer m_retryTimer;
+  bool m_suspended = false;
+  bool m_parked = false;
+  // A parked surface that moves in with its workspace: a full repaint of new buffers would cost the slide its frames.
+  bool m_awaitsLanding = false;
+  Timer m_suspendedBuffersTimer;
   std::optional<std::chrono::steady_clock::time_point> m_lastFrameAt;
   std::optional<std::chrono::steady_clock::time_point> m_lastPresentAt;
   bool m_updateRequested = false;
