@@ -1,12 +1,14 @@
 # What the Akruti fonts draw in the places of Latin letters, by its number in Windows 1252. R is the hook over a letter
 # for an r before it, - the tail that ends k and makes ph of p and k of v, < and > the bows that make a stem the sign i
-# before or after its letter.
+# before or after its letter, and . a dot beside a letter that nobody reads.
 = AkrutiOffice AkrutiVistaar
 5b ढ
 5c च्
 5d ज्
 5e झ्
 7b ज़्
+7d .
+80 -
 81 ढ
 82 अ
 83 इ
@@ -33,6 +35,7 @@
 9a ध्
 9b न्
 9c प्
+9d ब्
 9e भ्
 9f म्
 a1 य्
@@ -46,6 +49,7 @@ a9 श्
 aa श्र
 ab ष्
 ac स्
+ad ह
 ae क्ष्
 b0 त्र्
 b1 ज्ञ्
@@ -155,6 +159,7 @@ ff ैं
 65 ा
 66 <
 67 ु
+68 प्
 69 ग्
 6a र
 6b क्
@@ -193,6 +198,7 @@ d2 प्र्
 d6 प्र्
 d7 द्ध
 dc द्व
+dd ृ
 de श्र्
 e4 ष्ट
 e6 ़

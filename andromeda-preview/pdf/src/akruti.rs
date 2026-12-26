@@ -78,7 +78,7 @@ impl Layout {
                 rest = after;
             }
             match rest.chars().next() {
-                None => {}
+                None | Some('.') => {}
                 Some(bow @ ('<' | '>')) => {
                     let sign = if bow == '<' { '\u{93f}' } else { '\u{940}' };
                     let text = format!("{sign}{}", &rest[1..]);
@@ -132,8 +132,9 @@ fn letter(c: char) -> bool {
 
 /// Letters and signs that are put together from others are one in Unicode.
 fn whole(text: &str) -> String {
-    const JOINED: [(&str, &str); 10] = [
+    const JOINED: [(&str, &str); 11] = [
         ("ाे", "ो"), ("ाै", "ौ"), ("ाॅ", "ॉ"), ("र्इ", "ई"), ("अा", "आ"), ("अो", "ओ"), ("अौ", "औ"), ("अॉ", "ऑ"), ("एे", "ऐ"), ("एॅ", "ऍ"),
+        ("त्रृ", "ऋ"),
     ];
     JOINED.iter().fold(text.to_owned(), |t, (parts, one)| t.replace(parts, one))
 }

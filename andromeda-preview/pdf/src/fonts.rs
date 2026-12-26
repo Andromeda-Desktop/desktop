@@ -488,18 +488,23 @@ impl Font {
     }
 }
 
-/// The letters of names like "G88" or "G136", the number that each has in Windows, as its old printer drivers wrote
-/// them. Only where every name is one: others count their glyphs that way.
+/// The letters of names like "Char8F", "G88" or "G136", the number that each has in Windows. Old printer drivers wrote
+/// the short ones: they count only where every name is one, since others number their glyphs that way.
 fn numbered(differences: &[Obj]) -> HashMap<String, String> {
     let names: Vec<&str> = differences.iter().filter_map(|d| std::str::from_utf8(d.name()?).ok()).filter(|n| *n != ".notdef").collect();
+    let number = |digits: &str, base| u8::from_str_radix(digits, base).ok().filter(|n| *n >= 0x20);
     let digits = |n: &str| n.strip_prefix('G').filter(|d| (2..=3).contains(&d.len())).map(str::to_owned);
-    let Some(all) = names.iter().map(|n| digits(n)).collect::<Option<Vec<_>>>() else { return HashMap::new() };
-    let base = if all.iter().any(|d| d.len() == 3) { 10 } else { 16 };
-    let numbers: Option<Vec<u8>> = all.iter().map(|d| u8::from_str_radix(d, base).ok().filter(|n| *n >= 0x20)).collect();
+    let base = if names.iter().any(|n| n.len() == 4) { 10 } else { 16 };
+    let short: Option<Vec<u8>> = names.iter().map(|n| number(&digits(n)?, base)).collect();
+    let numbers: Vec<Option<u8>> = match short {
+        Some(all) => all.into_iter().map(Some).collect(),
+        None => names.iter().map(|n| number(n.strip_prefix("Char").filter(|d| d.len() == 2)?, 16)).collect(),
+    };
     let says = letters(&WIN);
     // Windows itself has five free places, which PDF fills with dots.
     let free = |code: u8| matches!(code, 0x81 | 0x8d | 0x8f | 0x90 | 0x9d).then(|| char::from(code).to_string());
-    names.iter().zip(numbers.unwrap_or_default()).filter_map(|(n, code)| Some(((*n).to_owned(), free(code).or_else(|| says.get(&u32::from(code)).cloned())?))).collect()
+    let text = |code: u8| free(code).or_else(|| says.get(&u32::from(code)).cloned());
+    names.iter().zip(numbers).filter_map(|(n, code)| Some(((*n).to_owned(), text(code?)?))).collect()
 }
 
 fn letters(table: &[u16; 256]) -> HashMap<u32, String> {
@@ -844,6 +849,7 @@ mod tests {
         // Counted glyphs, and a font with names of other kinds too.
         assert!(numbered(&names(&["G01", "G02", "G41"])).is_empty());
         assert!(numbered(&names(&["G41", "a"])).is_empty());
+        assert_eq!(numbered(&names(&["Char8F", "space", "CharB8"])), HashMap::from([("Char8F".into(), "\u{8f}".into()), ("CharB8".into(), "¸".into())]));
     }
 
     #[test]

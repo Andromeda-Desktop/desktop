@@ -506,7 +506,7 @@ fn brackets(read: &mut [Syllable]) {
 }
 
 fn word_part(drawn: &str) -> bool {
-    drawn.starts_with(|c| part(c) || matches!(c, '-' | '<' | '>'))
+    drawn.starts_with(|c| part(c) || matches!(c, '-' | '<' | '>' | '.'))
 }
 
 /// The words of a page in Devanagari, as far as their fonts tell what they draw or are from before Unicode, in the order
