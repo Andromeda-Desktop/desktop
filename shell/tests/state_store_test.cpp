@@ -8,6 +8,7 @@
 #include <fstream>
 #include <print>
 #include <string>
+#include <string_view>
 
 namespace {
   bool expect(bool condition, const char* message) {
@@ -243,10 +244,68 @@ namespace {
     std::filesystem::remove_all(dir);
     return ok;
   }
+  void writeText(const std::filesystem::path& path, std::string_view content) {
+    std::ofstream out(path, std::ios::trunc);
+    out << content;
+  }
+
+  void damagedFileIsKeptBesideTheNewOne() {
+    const auto dir = uniqueTestDir();
+    const auto path = dir / "state.toml";
+    const auto kept = dir / "state.toml.broken";
+    std::filesystem::create_directories(dir);
+    const std::string first = "[alarm]\nsaved = \"07:00\"\n[focus\n";
+    const std::string second = "[alarm]\nsaved = \n";
+
+    writeText(path, first);
+    StateStore store(path);
+    store.load();
+    TEST_CHECK(!store.parseError().empty());
+    TEST_CHECK(readText(path) == first); // reading alone moves nothing
+    TEST_CHECK(!std::filesystem::exists(kept));
+
+    TEST_CHECK(store.setBool("wallpaper_panel", "flatten", true));
+    TEST_CHECK(store.parseError().empty());
+    TEST_CHECK(store.setString("wallpaper_panel", "sort", "name"));
+    TEST_CHECK(readText(path).contains("flatten = true"));
+    TEST_CHECK(readText(kept) == first);
+    TEST_CHECK(fileMode(kept) == ownerOnlyMode());
+    TEST_CHECK(!std::filesystem::exists(dir / "state.toml.broken-2")); // once per damaged file, not per write
+
+    writeText(path, second);
+    store.load();
+    TEST_CHECK(store.setBool("wallpaper_panel", "flatten", false));
+    TEST_CHECK(readText(path).contains("flatten = false"));
+    TEST_CHECK(readText(kept) == first);
+    TEST_CHECK(readText(dir / "state.toml.broken-2") == second);
+
+    std::filesystem::remove_all(dir);
+  }
+
+  void damagedFileBehindALinkIsKept() {
+    const auto dir = uniqueTestDir();
+    const auto target = dir / "dotfiles" / "state.toml";
+    const auto link = dir / "state.toml";
+    std::filesystem::create_directories(target.parent_path());
+    writeText(target, "[focus\n");
+    std::filesystem::create_symlink(target, link);
+
+    StateStore store(link);
+    store.load();
+    TEST_CHECK(store.setBool("wallpaper_panel", "flatten", true));
+    TEST_CHECK(waitFileWritten(link));
+    TEST_CHECK(std::filesystem::is_symlink(std::filesystem::symlink_status(link)));
+    TEST_CHECK(readText(target).contains("flatten = true"));
+    TEST_CHECK(readText(target.string() + ".broken") == "[focus\n");
+
+    std::filesystem::remove_all(dir);
+  }
 } // namespace
 
 int main() {
   stringArraysRoundTripAndRejectInvalidState();
+  damagedFileIsKeptBesideTheNewOne();
+  damagedFileBehindALinkIsKept();
   bool ok = true;
   ok = boolStateRoundTrips() && ok;
   ok = stateFileIsOwnerOnlyOnCreate() && ok;
