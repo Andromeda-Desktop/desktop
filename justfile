@@ -62,7 +62,7 @@ wait *args:
 where word:
     @tools/where.sh {{quote(word)}}
 
-# Build, test and scenario of one feature from docs/map.toml: one ok line, or the first failure with its log.
+# Build, test and scenario of one feature from docs/map.toml: one line that starts with PASS, FAIL (with the first failure and its log), SKIPPED, NOT RUN or NO TEST; only PASS exits 0.
 verify +feature:
     @tools/verify.sh {{quote(feature)}}
 

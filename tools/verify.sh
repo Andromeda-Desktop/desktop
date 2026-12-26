@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
 # Usage: tools/verify.sh <feature>. Looks the feature up in docs/map.toml (exact name, else a unique where.sh match),
-# then runs its build module, its test and its scenario. Prints one ok line, or the first failure and its log.
-# Build and unit suites reuse tools/quiet.sh results; E2E scripts, harness checks and scenarios always run.
+# builds its module, then runs the test the map names and its scenario. Prints one line that starts with the outcome:
+#   PASS      the feature's test ran and passed                                                    exit 0
+#   FAIL      the build, the test or the scenario failed (the first error and its log follow)      exit 1
+#   SKIPPED   the test ran and reported that this machine cannot run it                            exit 77
+#   NOT RUN   the map names a test, and no registered test of the module runs it                   exit 3
+#   NO TEST   the map names no test and no scenario                                                exit 4
+# A file or script counts as run only when a registered test of the module compiles or calls it; a directory runs the
+# module's whole suite when it is part of that module. Build and unit suites reuse tools/quiet.sh results; E2E
+# scripts, harness checks and scenarios always run. $VERIFY_MAP and $VERIFY_QUIET replace the map and quiet.sh in
+# tools/tests/verify_test.sh.
 set -uo pipefail
 [ $# -ge 1 ] || { echo "usage: tools/verify.sh <feature>" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
+quiet=${VERIFY_QUIET:-tools/quiet.sh}
 
-found=$(python3 -I - "$root/docs/map.toml" "$*" <<'PY'
+found=$(python3 -I - "${VERIFY_MAP:-$root/docs/map.toml}" "$*" <<'PY'
 import sys
 import tomllib
 
@@ -30,7 +39,7 @@ IFS=$'\t' read -r name build test scenario <<< "$found"
 SECONDS=0
 
 fail() {
-  echo "verify $name: FAILED $1: ${2:-no error line}"
+  echo "verify $name: FAIL $1: ${2:-no error line}"
   [ -z "${3:-}" ] || echo "log: $3"
   exit 1
 }
@@ -44,22 +53,82 @@ first_error() {
     tail -n 1 "$1"
 }
 
-out=$(tools/quiet.sh build "$build" | grep -v ': still running (' | sed 's/^cached: //') ||
+# suite_tests <map test>: how the module's suite runs it, from the build's own record of its tests. Prints "suite"
+# (the whole suite), "test <name>" (one registered test), or "none <why>".
+suite_tests() {
+  python3 -I - "$root" "$build" "$1" "$("$quiet" dir "$build")" <<'PY'
+import json
+import os
+import sys
+
+root, build, test, where = sys.argv[1:5]
+kind, _, place = where.partition(" ")
+path = os.path.join(root, test)
+apps = "files player viewer editor terminal calculator time store notes markup".split()
+src = os.path.join(root, "apps", build) if build in apps else os.path.join(root, build)
+trees = [src]
+subprojects = os.path.join(src, "subprojects")
+if os.path.isdir(subprojects):
+    trees += [os.path.realpath(os.path.join(subprojects, d)) for d in os.listdir(subprojects)]
+inside = any(os.path.realpath(path) == t or os.path.realpath(path).startswith(t + os.sep) for t in trees)
+
+if os.path.isdir(path):
+    print("suite" if inside else f"none {test} is not part of the {build} module")
+    sys.exit()
+if kind == "cargo":
+    if inside and path.endswith(".rs"):
+        print("test " + os.path.splitext(os.path.basename(path))[0])
+    else:
+        print(f"none cargo does not run {test}")
+    sys.exit()
+info = os.path.join(root, place, "meson-info")
+try:
+    with open(os.path.join(info, "intro-tests.json")) as f:
+        tests = json.load(f)
+    with open(os.path.join(info, "intro-targets.json")) as f:
+        targets = json.load(f)
+except OSError:
+    print(f"none {place} has no record of its tests")
+    sys.exit()
+if not os.path.exists(path):
+    names = [t["name"] for t in tests if t["name"] == test]
+elif path.endswith((".sh", ".py")):
+    names = [t["name"] for t in tests if any(os.path.realpath(a) == os.path.realpath(path) for a in t["cmd"])]
+else:
+    real = os.path.realpath(path)
+    built = {t["id"] for t in targets for s in t["target_sources"]
+             if any(os.path.realpath(p) == real for p in s.get("sources", []))}
+    names = [t["name"] for t in tests if built & set(t["depends"])]
+names = sorted(set(names))
+if not names:
+    print(f"none no test of the {build} suite runs {test}")
+elif len(names) == 1:
+    print("test " + names[0])
+else:
+    print("suite")
+PY
+}
+
+out=$("$quiet" build "$build" | grep -v ': still running (' | sed 's/^cached: //') ||
   fail "build $build" "$(head -n 1 <<< "$out")" "$(quiet_log "$out")"
 done_parts=("build $build")
+outcome=PASS
 
 # Shell E2E scripts default to shell/build-debug; verify built shell/build-f7, so point them at that binary.
 [ "$build" = shell ] && export NOCTALIA=$root/shell/build-f7/andromeda-shell
 
 case $test in
-  '') done_parts+=("no test") ;;
+  '') [ -n "$scenario" ] || outcome="NO TEST" ;;
   tests/e2e/*.sh)
     n=$(basename "$test" .sh) log=/tmp/andromeda-e2e/$n.log
     mkdir -p /tmp/andromeda-e2e
     bash "$test" > "$log" 2>&1
     case $? in
       0) done_parts+=("e2e $n") ;;
-      77) done_parts+=("e2e $n skipped: $(tail -n 1 "$log")") ;;
+      77)
+        outcome=SKIPPED
+        done_parts+=("e2e $n: $(tail -n 1 "$log")")
+        ;;
       *) fail "e2e $n" "$(first_error "$log")" "$log" ;;
     esac
     ;;
@@ -75,9 +144,25 @@ case $test in
     done_parts+=("harness ${frag:-all}")
     ;;
   *)
-    out=$(tools/quiet.sh test "$build" | grep -v ': still running (' | sed 's/^cached: //') ||
-      fail "test $build" "$(head -n 1 <<< "$out")" "$(quiet_log "$out")"
-    done_parts+=("test $build: $(grep -m1 -E '[0-9]+ passed' <<< "$out" || echo ok)")
+    read -r how what <<< "$(suite_tests "$test")"
+    case $how in
+      none)
+        outcome="NOT RUN"
+        done_parts+=("$what")
+        ;;
+      *)
+        [ "$how" = test ] || what=
+        out=$("$quiet" test "$build" ${what:+"$what"} | grep -v ': still running (' | sed 's/^cached: //') ||
+          fail "test $build${what:+ $what}" "$(head -n 1 <<< "$out")" "$(quiet_log "$out")"
+        count=$(grep -m1 -oE '[0-9]+ passed' <<< "$out" || echo ok)
+        if [ "$count" = "0 passed" ]; then
+          outcome="NOT RUN"
+          done_parts+=("no test of the $build suite is named $what")
+        else
+          done_parts+=("test $build${what:+ $what}: $count")
+        fi
+        ;;
+    esac
     ;;
 esac
 
@@ -87,4 +172,10 @@ if [ -n "$scenario" ]; then
 fi
 
 joined=$(printf '%s, ' "${done_parts[@]}")
-echo "verify $name: ok (${joined%, }) ${SECONDS}s"
+echo "verify $name: $outcome (${joined%, }) ${SECONDS}s"
+case $outcome in
+  PASS) exit 0 ;;
+  SKIPPED) exit 77 ;;
+  "NOT RUN") exit 3 ;;
+  *) exit 4 ;;
+esac
