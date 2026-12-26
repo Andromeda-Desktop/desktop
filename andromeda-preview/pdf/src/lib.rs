@@ -5,9 +5,13 @@
 pub mod copy;
 pub mod doc;
 pub mod encoding;
+pub mod faces;
+pub mod fonts;
 pub mod form;
 pub mod format;
+pub mod letters;
 pub mod marks;
+pub mod near;
 pub mod object;
 pub mod placed;
 pub mod qpdf;

@@ -70,8 +70,12 @@ pub const OP_FORM_CLEAR: u32 = 27;
 /// Takes the last change back, or does it again. Reply `OP_EDIT_REPLY`, or `ERR_RANGE` when there is none.
 pub const OP_UNDO: u32 = 28;
 pub const OP_REDO: u32 = 29;
-/// b = the id of a note or typed words; fd = sealed memfd with what it says from now on, UTF-8. Reply `OP_EDIT_REPLY`.
+/// b = the id of a note or typed words; fd = sealed memfd with what it says from now on, UTF-8;
+/// c = 1: after a type (`OP_TYPE_REPLY`) that the words get. Reply `OP_EDIT_REPLY`.
 pub const OP_ANNOT_REWRITE: u32 = 35;
+/// a = page index; payload = 2 f32 in points: how words typed there are to look, from the text around it. Reply
+/// `OP_TYPE_REPLY`.
+pub const OP_TYPE_AT: u32 = 36;
 /// A helper of the kind "copy" takes these. fd = the document, not locked. Reply `OP_COPY_INFO`.
 pub const OP_COPY_OPEN: u32 = 30;
 /// Payload: u8 place on the slider (0 smaller to 100 sharper, `copy::KEEP`: pictures as they are), u8 flags
@@ -128,7 +132,8 @@ pub const OP_OUTLINE_REPLY: u32 = 0x8e;
 /// a = page, b = marks; the fd (b > 0) holds b records, bottom mark first: 4 f32 in points (origin top left), then
 /// u32 id, u32 kind (`andromeda_pdf::marks::Kind`) and u32 0xRRGGBB.
 pub const OP_MARKS_REPLY: u32 = 0x90;
-/// a = byte length of what the mark says, b = byte length of who made it, c = the size of typed words in 1/100 pt; fd (when a or b > 0) = both, UTF-8.
+/// a = byte length of what the mark says, b = byte length of who made it, c = the bytes of how typed words
+/// look; fd (when any > 0) = the first two, UTF-8, then f32 the baseline of the first line and a type as in `OP_TYPE_REPLY`.
 pub const OP_ANNOT_TEXT_REPLY: u32 = 0x91;
 /// a = page index, b = page count (at most `MAX_SIZES`; fewer than asked for only at the end); fd = b sizes of 2 f32
 /// (width, height) in points, page rotation applied.
@@ -136,7 +141,7 @@ pub const OP_SIZES_REPLY: u32 = 0x92;
 /// b = fields; fd (b > 0) = per field 4 f32 box in points, f32 letter size, then u32: id, group (the buttons of one
 /// question share it), page, kind (`andromeda_pdf::form::Kind`), flags (its constants), 0xRRGGBB, align (0 left,
 /// 1 center, 2 right), face (kind | bold << 8 | italic << 9), longest value or 0, and the byte lengths of its value,
-/// label and options; then those texts, field by field. Options and the picked ones of a list are one to a line.
+/// label, options and the family that shows how its font looks; then those texts, field by field. Options and the picked ones of a list are one to a line.
 pub const OP_FIELDS_REPLY: u32 = 0x93;
 /// a, b = the document's bytes, low half first; c = pages, d = 1 when it has a picture that can get smaller, e = what it
 /// says beside its pages: 1 who made it, 2 with what and when, 4 older versions, 8 where photos were taken, 16 files
@@ -144,6 +149,9 @@ pub const OP_FIELDS_REPLY: u32 = 0x93;
 pub const OP_COPY_INFO: u32 = 0x94;
 /// a, b = the copy's bytes, low half first.
 pub const OP_COPY_MADE: u32 = 0x95;
+/// fd = f32 baseline of the line there (NaN: none), then a type: f32 size, u32 0xRRGGBB, u32 the file's font or 0,
+/// u32 1 for bold and 2 for italic, u32 byte length of the family and the family.
+pub const OP_TYPE_REPLY: u32 = 0x96;
 pub const MAX_SIZES: u32 = 4096;
 /// a = ERR_*.
 pub const OP_ERROR: u32 = 0xff;

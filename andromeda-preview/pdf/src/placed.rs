@@ -5,9 +5,9 @@ use crate::object::{Dict, Id, Obj, Parser, Token};
 use crate::qpdf::Decode;
 use std::collections::HashMap;
 
-type Matrix = [f64; 6];
+pub(crate) type Matrix = [f64; 6];
 
-fn times(a: Matrix, b: Matrix) -> Matrix {
+pub(crate) fn times(a: Matrix, b: Matrix) -> Matrix {
     [
         a[0] * b[0] + a[1] * b[2],
         a[0] * b[1] + a[1] * b[3],

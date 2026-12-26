@@ -3,9 +3,11 @@
 //! it shows.
 
 use crate::doc::{Doc, Page, packed};
-use crate::encoding::{Face, SimpleFont};
+use crate::encoding::Face;
+use crate::fonts::Font;
 use crate::object::{Dict, Id, Obj, numbers, write_real};
-use crate::text::{Align, Frame, Style, draw};
+use crate::near::Type;
+use crate::text::{Align, Frame, Style, draw, first_baseline};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -38,8 +40,8 @@ pub enum New<'a> {
     Ink(&'a [Vec<(f64, f64)>], f64),
     /// `turns`: quarter turns of the page the picture is upright for, clockwise.
     Stamp([f64; 4], &'a Picture),
-    /// The top left corner of the words, their size.
-    Text((f64, f64), &'a str, f64),
+    /// Where the first line begins on its baseline, and how it is written.
+    Text((f64, f64), &'a str, &'a Type),
 }
 
 /// A mark that is on a page.
@@ -132,17 +134,69 @@ fn upright(page: &Page, w: f64, h: f64, resources: Dict) -> Dict {
     look([0.0, 0.0, w, h], resources).with("Matrix", numbers(&page.upright(w, h)))
 }
 
-fn text_look(doc: &mut Doc, page: &Page, text: &str, size: f64, rgb: [f64; 3]) -> Result<(Id, f64, f64), String> {
-    let face = Face { family: "Helvetica".into(), ..Face::default() };
+/// Free on each side of typed words, in points.
+pub const PAD: f64 = 2.0;
+
+fn style_of(doc: &Doc, kind: &Type) -> Style {
+    let rgb = unit(kind.rgb);
     let mut ink = Vec::new();
     put(&mut ink, &rgb, "rg");
-    let style = Style {
-        font: SimpleFont::standard(&face), name: "Helv".into(), resource: face.standard_dict().into(), size, ink, rgb, align: Align::Left,
-    };
+    let id = (kind.font, 0);
+    let own = doc.get(id);
+    let (family, nepali) = kind.family.split_once(',').unwrap_or((&kind.family, ""));
+    let own = own.dict().filter(|d| kind.font != 0 && d.is("Type", "Font"));
+    let (font, resource) = own.map_or_else(
+        || {
+            let face = Face { bold: kind.bold, italic: kind.italic, ..Face::from_name(family) };
+            let standard = matches!(face.family.as_str(), "Helvetica" | "Times" | "Courier");
+            let resource = Obj::from(face.standard_dict());
+            (if standard { Font::standard(&face) } else { Font::missing(Face { family: family.to_owned(), ..face }) }, resource)
+        },
+        |d| (Font::read(doc, d), Obj::Ref(id)),
+    );
+    Style { font, name: "Typed".into(), resource, nepali: nepali.to_owned(), size: kind.size, ink, rgb, align: Align::Left }
+}
+
+fn text_look(doc: &mut Doc, page: &Page, text: &str, kind: &Type) -> Result<(Id, f64, f64), String> {
+    let style = style_of(doc, kind);
     let (w, h) = crate::text::measure(text, &style);
-    let frame = Frame { width: w + 4.0, height: h + 4.0, pad: 2.0, lines: true, cells: None };
+    let frame = Frame { width: w + 2.0 * PAD, height: h + 2.0 * PAD, pad: PAD, lines: true, cells: None };
     let shown = draw(doc, text, &style, &frame)?;
     Ok((doc.add(packed(upright(page, frame.width, frame.height, shown.resources), shown.content)), frame.width, frame.height))
+}
+
+/// How typed words were written, kept with them.
+fn typed_dict(kind: &Type) -> Dict {
+    let mut out = Dict::new()
+        .with("Family", Obj::text(&kind.family))
+        .with("Bold", Obj::Bool(kind.bold))
+        .with("Italic", Obj::Bool(kind.italic));
+    if kind.font != 0 {
+        out.set("Font", Obj::Ref((kind.font, 0)));
+    }
+    out
+}
+
+/// How the words of a mark are written, and the baseline of their first line.
+#[must_use]
+pub fn typed(doc: &Doc, id: u32) -> Option<(Type, f64)> {
+    let size = letter_size(doc, id)?;
+    let (_, page, at) = find(doc, id)?;
+    let object = doc.get(at);
+    let dict = object.dict()?;
+    let own = doc.dict_at(dict, "AndromedaType");
+    let flag = |key: &str| matches!(doc.at(&own, key), Obj::Bool(true));
+    let kind = Type {
+        font: own.get("Font").and_then(Obj::id).map_or(0, |f| f.0),
+        family: doc.text_at(&own, "Family").unwrap_or_else(|| "Helvetica".into()),
+        bold: flag("Bold"),
+        italic: flag("Italic"),
+        size,
+        rgb: rgb_of(doc, dict),
+    };
+    let area = page.rect_to_shown(<[f64; 4]>::try_from(doc.numbers_at(dict, "Rect")).ok()?);
+    let text = doc.text_at(dict, "Contents").unwrap_or_default();
+    Some((kind, area[1] + PAD * size / text_size(doc, dict).max(1.0) + first_baseline(&text, size)))
 }
 
 /// Puts a mark on page `index`, as an edit of its own. Returns its id.
@@ -227,14 +281,17 @@ fn put_mark(doc: &mut Doc, index: u32, new: &New<'_>, rgb: u32) -> Result<Id, St
             mark.set("Rect", numbers(&page.rect_to_page(*area)));
             mark.set("AP", Dict::new().with("N", look));
         }
-        New::Text((x, y), text, size) => {
-            let (look, w, h) = text_look(doc, &page, text, *size, color)?;
+        New::Text((x, y), text, kind) => {
+            let kind = Type { rgb, ..(*kind).clone() };
+            let (look, w, h) = text_look(doc, &page, text, &kind)?;
+            let (left, top) = (x - PAD, y - first_baseline(text, kind.size) - PAD);
             mark.set("Subtype", "FreeText");
             mark.set("IT", "FreeTextTypeWriter");
-            mark.set("Rect", numbers(&page.rect_to_page([*x, *y, x + w, y + h])));
+            mark.set("Rect", numbers(&page.rect_to_page([left, top, left + w, top + h])));
             mark.set("Contents", Obj::text(text));
-            mark.set("DA", Obj::Str(typed_look(&color, *size)));
+            mark.set("DA", Obj::Str(typed_look(&color, kind.size)));
             mark.set("BS", Dict::new().with("W", 0));
+            mark.set("AndromedaType", typed_dict(&kind));
             mark.set("AP", Dict::new().with("N", look));
         }
     }
@@ -345,12 +402,12 @@ pub fn letter_size(doc: &Doc, id: u32) -> Option<f64> {
     Some(if now > 0.0 && own > 0.0 { size * now / own } else { size })
 }
 
-/// Gives a note or typed words another text, as one edit. Returns the page and the mark's id, a new one for typed words.
+/// Gives a note or typed words another text, and the words another look, as one edit. Returns the page and the mark's id, a new one for typed words.
 ///
 /// # Errors
 /// When there is no such mark, or it says nothing.
-pub fn rewrite(doc: &mut Doc, id: u32, text: &str) -> Result<(u32, u32), String> {
-    let result = say(doc, id, text);
+pub fn rewrite(doc: &mut Doc, id: u32, text: &str, other: Option<&Type>) -> Result<(u32, u32), String> {
+    let result = say(doc, id, text, other);
     if let Ok((index, _)) = &result {
         doc.commit(vec![*index]);
     } else {
@@ -359,7 +416,7 @@ pub fn rewrite(doc: &mut Doc, id: u32, text: &str) -> Result<(u32, u32), String>
     result
 }
 
-fn say(doc: &mut Doc, id: u32, text: &str) -> Result<(u32, u32), String> {
+fn say(doc: &mut Doc, id: u32, text: &str, other: Option<&Type>) -> Result<(u32, u32), String> {
     let (index, page, at) = find(doc, id).ok_or("no such mark")?;
     let object = doc.get(at);
     let dict = object.dict().ok_or("no such mark")?;
@@ -373,11 +430,19 @@ fn say(doc: &mut Doc, id: u32, text: &str) -> Result<(u32, u32), String> {
             Ok((index, id))
         }
         Some(Kind::Text) => {
-            let size = letter_size(doc, id).filter(|s| (1.0..=400.0).contains(s)).unwrap_or(12.0);
+            let (mut kind, baseline) = typed(doc, id).ok_or("no place")?;
+            let pad = PAD * kind.size / text_size(doc, dict).max(1.0);
+            if let Some(other) = other {
+                kind = other.clone();
+            }
+            if !(1.0..=400.0).contains(&kind.size) {
+                kind.size = 12.0;
+            }
+            // The first letter stays where it is.
             let area = page.rect_to_shown(<[f64; 4]>::try_from(doc.numbers_at(dict, "Rect")).map_err(|_| "no place")?);
-            let rgb = rgb_of(doc, dict);
+            let left = area[0] + pad;
             take_out(doc, id);
-            let new = put_mark(doc, index, &New::Text((area[0], area[1]), text, size), rgb)?;
+            let new = put_mark(doc, index, &New::Text((left, baseline), text, &kind), kind.rgb)?;
             Ok((index, new.0))
         }
         _ => Err("it has no words".into()),
@@ -428,9 +493,10 @@ pub fn recolor(doc: &mut Doc, id: u32, rgb: u32) -> Result<u32, String> {
             Some(ink_look(doc, area, &strokes, width, color))
         }
         Some(Kind::Text) => {
-            let size = text_size(doc, &dict);
+            let kind = typed(doc, id.0).map(|t| t.0).unwrap_or_default();
+            let kind = Type { rgb, size: text_size(doc, &dict), ..kind };
             let text = doc.text_at(&dict, "Contents").unwrap_or_default();
-            let look = match text_look(doc, &page, &text, size, color) {
+            let look = match text_look(doc, &page, &text, &kind) {
                 Ok((look, ..)) => look,
                 Err(e) => {
                     doc.rollback();

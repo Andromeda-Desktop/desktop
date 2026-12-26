@@ -2,7 +2,8 @@
 //! every program shows the same, also one that knows nothing of forms.
 
 use crate::doc::{Doc, packed};
-use crate::encoding::{Face, SimpleFont};
+use crate::encoding::Face;
+use crate::fonts::Font;
 use crate::format::{Calculation, Format};
 use crate::object::{Dict, Id, Obj, Parser, Token, decode_text, numbers};
 use crate::text::{Align, Frame, Style, draw};
@@ -59,6 +60,8 @@ pub struct Field {
     pub rgb: u32,
     pub align: Align,
     pub face: Face,
+    /// The family of this computer that shows how its font looks.
+    pub family: String,
 }
 
 struct Node {
@@ -293,14 +296,13 @@ fn style(doc: &Doc, form: &Dict, dict: &Dict) -> Style {
         .iter()
         .find_map(|r| doc.dict_at(r, "Font").get(&name).cloned());
     let given = found.as_ref().map(|f| doc.resolve(f)).and_then(|f| f.dict().cloned());
-    if let (Some(resource), Some(font)) = (&found, given.as_ref().and_then(|d| SimpleFont::read(doc, d))) {
-        return Style { font, name, resource: resource.clone(), size, ink, rgb, align: Align::Left };
+    if let (Some(resource), Some(given)) = (&found, &given) {
+        return Style { font: Font::read(doc, given), name, resource: resource.clone(), nepali: String::new(), size, ink, rgb, align: Align::Left };
     }
     // A standard font of the same kind, under a name no other font in the file has.
-    let base = given.as_ref().and_then(|d| doc.at(d, "BaseFont").name().map(|n| String::from_utf8_lossy(n).into_owned()));
-    let face = Face::from_name(base.as_deref().unwrap_or(&name));
+    let face = Face::from_name(&name);
     let resource = face.standard_dict().into();
-    Style { font: SimpleFont::standard(&face), name: "AndromedaText".into(), resource, size, ink, rgb, align: Align::Left }
+    Style { font: Font::standard(&face), name: "AndromedaText".into(), resource, nepali: String::new(), size, ink, rgb, align: Align::Left }
 }
 
 fn align_of(doc: &Doc, form: &Dict, dict: &Dict) -> Align {
@@ -373,6 +375,7 @@ pub fn fields(doc: &Doc) -> Vec<Field> {
             size,
             rgb: pack_rgb(style.rgb),
             align: align_of(doc, &form, &node.dict),
+            family: crate::near::family(&style.font),
             face: style.font.face,
         });
     }

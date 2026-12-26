@@ -32,20 +32,20 @@ int main() {
     for (const float v : {10.0F, 20.0F, 110.0F, 36.0F, 11.0F}) {
       put(v);
     }
-    for (const std::uint32_t v : {id, id, 1U, kind, 2U, 0x112233U, 2U, 0x101U, 8U, value, label, options}) {
+    for (const std::uint32_t v : {id, id, 1U, kind, 2U, 0x112233U, 2U, 0x101U, 8U, value, label, options, 5U}) {
       put(v);
     }
   };
   record(5, 1, 6, 4, 0);
   record(6, 4, 0, 4, 7);
-  for (const char* text : {"\xe0\xa4\x86\xe0\xa4\xb6", "Name", "City", "Pok\nKtm"}) {
+  for (const char* text : {"\xe0\xa4\x86\xe0\xa4\xb6", "Name", "Carol", "City", "Pok\nKtm", "Inter"}) {
     bytes.insert(bytes.end(), text, text + std::strlen(text));
   }
   const auto read = readFields(bytes, 2);
   check("two fields", read.size() == 2);
   if (read.size() == 2) {
     check("the first", read[0].value == "\xe0\xa4\x86\xe0\xa4\xb6" && read[0].label == "Name" && read[0].page == 1
-                           && read[0].has(Field::kRequired) && read[0].face == Field::Face::Serif && read[0].bold);
+                           && read[0].has(Field::kRequired) && read[0].family == "Carol" && read[0].bold);
     check("the list", read[1].kind == Choice && read[1].options == std::vector<std::string>{"Pok", "Ktm"} && read[1].value.empty());
   }
   bytes.pop_back();

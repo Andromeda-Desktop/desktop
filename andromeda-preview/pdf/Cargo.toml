@@ -12,6 +12,7 @@ glib = "0.22"
 cairo-rs = { version = "0.22", default-features = false, features = ["pdf", "v1_16"] }
 pango = { version = "0.22", features = ["v1_50"] }
 pangocairo = "0.22"
+freetype-rs = "0.38"
 fast_image_resize = "5"
 flate2 = "1"
 jpeg-decoder = { version = "0.3", default-features = false }

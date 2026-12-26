@@ -94,7 +94,10 @@ namespace preview {
     // a = page, b = width in px, c = 1 for JPEG, 0 for PNG; fd = a file open for writing -> Saved.
     inline constexpr std::uint32_t CopyPicture = 34;
     // b = the id of a note or typed words; fd = memfd with what it says from now on -> EditReply.
+    // c = 1: after how the words look from now on, as TypeReply has it.
     inline constexpr std::uint32_t AnnotRewrite = 35;
+    // a = page; payload = 2 f32 in points -> TypeReply: how words typed there are to look, from the text around it.
+    inline constexpr std::uint32_t TypeAt = 36;
     inline constexpr std::uint32_t InfoReply = 0x81;
     inline constexpr std::uint32_t Page = 0x82;
     inline constexpr std::uint32_t TextReply = 0x83;
@@ -121,13 +124,15 @@ namespace preview {
     // a = page, b = marks; data (b > 0) = b records of 4 f32 in points, u32 annotation id, u32 kAnnot*, u32 0xRRGGBB;
     // the bottom mark first.
     inline constexpr std::uint32_t MarksReply = 0x90;
-    // a = bytes of what the mark says, b = bytes of who made it, c = the size of typed words in 1/100 pt; data (a or
-    // b > 0) = both.
+    // a = bytes of what the mark says, b = bytes of who made it, c = bytes of how typed words look; data (any > 0)
+    // = the first two, then that as in TypeReply.
     inline constexpr std::uint32_t AnnotTextReply = 0x91;
     // a = page, b = pages (at most 4096, the next ask goes on from there); data = b records of 2 f32 in points.
     inline constexpr std::uint32_t SizesReply = 0x92;
     // b = fields; data (b > 0) = the records readFields in apps/viewer/src/form_fields.h reads.
     inline constexpr std::uint32_t FieldsReply = 0x93;
+    // data = what annot::readLook in apps/viewer/src/annotations.h reads.
+    inline constexpr std::uint32_t TypeReply = 0x96;
     // a, b = the document's bytes, low half first; c = pages, d = 1 with a picture that can get smaller, e = kHidden*;
     // data (e & kHiddenAuthor) = who made it.
     inline constexpr std::uint32_t CopyInfo = 0x94;

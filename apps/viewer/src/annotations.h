@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -24,8 +25,25 @@ namespace viewer::annot {
   // pixels: premultiplied BGRA (cairo ARGB32), stride width * 4.
   [[nodiscard]] std::vector<std::uint8_t> stampBody(RectF box, std::uint32_t width, std::uint32_t height,
                                                     const std::vector<std::uint8_t>& pixels);
-  // Words typed on the page: their top left corner and size.
-  [[nodiscard]] std::vector<std::uint8_t> textBody(Point at, float size, const std::string& text);
+  // How typed words look.
+  struct Look {
+    float size = 12.0F; // points
+    std::uint32_t rgb = 0;
+    std::uint32_t font = 0; // of the file, which writes the letters it has; 0: none
+    bool bold = false;
+    bool italic = false;
+    std::string family = "Helvetica"; // of this computer, nearest to it
+    bool operator==(const Look&) const = default;
+  };
+  [[nodiscard]] std::vector<std::uint8_t> lookBytes(const Look& look);
+  struct LineLook {
+    Look look;
+    std::optional<float> baseline; // from the top of the page
+  };
+  // The data of a TypeReply; nullopt when it is not whole.
+  [[nodiscard]] std::optional<LineLook> readLook(std::span<const std::uint8_t> bytes);
+  // Words typed on the page: where their first line begins on its baseline.
+  [[nodiscard]] std::vector<std::uint8_t> textBody(Point at, const Look& look, const std::string& text);
   // A sealed memfd holding `bytes`; -1 on failure. The caller closes it.
   [[nodiscard]] int sealedMemfd(const std::vector<std::uint8_t>& bytes);
 

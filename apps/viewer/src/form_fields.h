@@ -24,7 +24,6 @@ namespace viewer {
     static constexpr std::uint32_t kTyped = 1 << 5; // a choice that also takes words of one's own
     static constexpr std::uint32_t kMany = 1 << 6;
     static constexpr std::uint32_t kComputed = 1 << 7; // worked out from other boxes
-    enum class Face : std::uint8_t { Sans, Serif, Mono };
 
     RectF box;          // points, origin top left of the page
     float size = 0.0F;  // of the letters; 0: as large as fits
@@ -35,12 +34,12 @@ namespace viewer {
     std::uint32_t flags = 0;
     std::uint32_t rgb = 0;
     std::uint32_t align = 0; // 0 left, 1 center, 2 right
-    Face face = Face::Sans;
     bool bold = false;
     std::uint32_t longest = 0; // letters; 0: any number
     std::string value;         // not empty: a box that is on; several picked options one to a line
     std::string label;
     std::vector<std::string> options;
+    std::string family; // of this computer, nearest to its font
 
     [[nodiscard]] bool has(std::uint32_t flag) const noexcept { return (flags & flag) != 0; }
     // A person fills it in.

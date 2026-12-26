@@ -121,6 +121,18 @@
     "wrong-value": "The form wants something else in this box",
     "not-filled": "That could not be written on the page"
   },
+  "type": {
+    "look": "Font, size and color",
+    "like-page": "Like the page",
+    "font": "Font",
+    "size": "Size",
+    "color": "Color",
+    "bold": "Bold",
+    "black": "Black",
+    "blue": "Blue",
+    "red": "Red",
+    "green": "Green"
+  },
   "copy": {
     "title": "Save a copy as",
     "pdf": "PDF",

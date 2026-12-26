@@ -16,6 +16,7 @@ dependencies = [
  "cc",
  "fast_image_resize",
  "flate2",
+ "freetype-rs",
  "glib",
  "jpeg-decoder",
  "jpeg-encoder",

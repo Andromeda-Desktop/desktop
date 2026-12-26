@@ -412,12 +412,16 @@ namespace viewer {
     void beginTyping(std::size_t page, const Mark& mark);
     [[nodiscard]] std::unique_ptr<Node> buildTyping();
     void showTyping();
+    void restyle(const annot::Look& look);
+    void typeMenu(); // another font, size or colour for the words being typed
     void layoutTyping(); // typed words take the room they need
     // What is being typed goes into the document, or is dropped.
     void finishTyping();
     void cancelTyping();
     void removeTyping();
-    [[nodiscard]] bool typed() const { return m_typing && m_typing->text != m_typing->was; }
+    [[nodiscard]] bool typed() const { return m_typing && (m_typing->text != m_typing->was || restyled()); }
+    // Words that were there get another look.
+    [[nodiscard]] bool restyled() const { return m_typing && m_typing->mark != 0 && m_typing->look != m_typing->before; }
     void tick(std::size_t page, float x, float y);
     void placeSignature(std::size_t page, float x, float y);
     void placeSignature(const Field& field);
@@ -691,14 +695,30 @@ namespace viewer {
       RectF box;               // points, as the page shows
       std::uint32_t field = 0; // or
       std::uint32_t mark = 0;  // words that were there; both 0: new ones
-      float size = 12.0F;      // points; 0: as large as fits
+      annot::Look look;
+      annot::Look before;    // of words that were there
+      float baseline = 0.0F; // of the first line of typed words, points from the top
       std::string text;
       std::string was;
       Input* input = nullptr; // null until its page is built
       Node* card = nullptr;
+      Button* other = nullptr;   // opens typeMenu()
+      Node* otherBack = nullptr; // what it stands on, so that it shows on every paper
       bool focus = true;
+      bool keep = false; // the words stay as they are when it shows again, not selected
     };
     std::optional<Typing> m_typing;
+    std::uint64_t m_typeAsk = 0; // the last press that words are to go to
+    // A look a person picked, for the words typed from then on; without it they look like the page.
+    struct Picked {
+      std::optional<std::string> family;
+      std::optional<float> size;
+      std::optional<bool> bold;
+      std::optional<std::uint32_t> rgb;
+      [[nodiscard]] bool any() const { return family || size || bold || rgb; }
+      void apply(annot::Look& look) const;
+    };
+    Picked m_picked;
     MultiClick m_signClicks;
     // The signature the next press places, and its picture under the pointer.
     std::optional<annot::Signature> m_signature;

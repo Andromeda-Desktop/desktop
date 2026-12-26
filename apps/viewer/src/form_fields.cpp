@@ -10,9 +10,9 @@ namespace viewer {
     struct Record {
       RectF box;
       float size;
-      std::uint32_t id, group, page, kind, flags, rgb, align, face, longest, value, label, options;
+      std::uint32_t id, group, page, kind, flags, rgb, align, face, longest, value, label, options, family;
     };
-    static_assert(sizeof(Record) == 5 * sizeof(float) + 12 * sizeof(std::uint32_t)); // as the helper writes it
+    static_assert(sizeof(Record) == 5 * sizeof(float) + 13 * sizeof(std::uint32_t)); // as the helper writes it
     if (count > bytes.size() / sizeof(Record)) {
       return {};
     }
@@ -33,13 +33,13 @@ namespace viewer {
       auto value = text(r.value);
       auto label = value ? text(r.label) : std::nullopt;
       const auto options = label ? text(r.options) : std::nullopt;
-      if (!options || r.kind < 1 || r.kind > static_cast<std::uint32_t>(Field::Kind::Signature)) {
+      auto family = options ? text(r.family) : std::nullopt;
+      if (!family || r.kind < 1 || r.kind > static_cast<std::uint32_t>(Field::Kind::Signature)) {
         return {};
       }
       Field f{.box = r.box, .size = r.size, .id = r.id, .group = r.group, .page = r.page,
               .kind = static_cast<Field::Kind>(r.kind), .flags = r.flags, .rgb = r.rgb, .align = r.align,
-              .face = (r.face & 0xff) == 1 ? Field::Face::Serif : (r.face & 0xff) == 2 ? Field::Face::Mono : Field::Face::Sans,
-              .bold = (r.face & 0x100) != 0, .longest = r.longest, .value = std::move(*value), .label = std::move(*label)};
+              .bold = (r.face & 0x100) != 0, .longest = r.longest, .value = std::move(*value), .label = std::move(*label), .family = std::move(*family)};
       for (std::size_t from = 0; from < options->size();) {
         const std::size_t end = std::min(options->find('\n', from), options->size());
         f.options.push_back(options->substr(from, end - from));

@@ -986,6 +986,7 @@ namespace viewer {
     }
     if (m_typing) {
       turn(m_typing->page, m_typing->box);
+      m_typing->baseline = m_typing->box.y0 + m_typing->look.size;
     }
     if (m_stamp) {
       m_stamp->drag = StampFocus::Drag::None;
@@ -2548,6 +2549,7 @@ namespace viewer {
     if (m_typing) {
       m_typing->input = nullptr;
       m_typing->card = nullptr;
+      m_typing->other = nullptr;
       m_typing->focus = true;
     }
     m_ghost.reset();

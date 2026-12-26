@@ -24,15 +24,19 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <linux/input-event-codes.h>
+#include <pango/pangocairo.h>
+#include <strings.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 // The word Sign: forms, words typed anywhere on a page, ticks and signatures.
 namespace viewer {
 
+  using namespace std::string_view_literals;
+
   namespace {
     constexpr Logger kLog("viewer");
-    constexpr float kTypedSize = 12.0F; // points
     constexpr float kTypedPad = 2.0F;   // points the helper keeps free around typed words
     constexpr float kTickSize = 15.0F;
     constexpr const char* kTick = "✓";
@@ -49,9 +53,45 @@ namespace viewer {
     }
     constexpr const char* kSignFamily = "Z003, URW Chancery L, Dancing Script, cursive, serif";
 
-    // Fontconfig has metric twins for these: the same letters the helper draws with.
-    const char* familyOf(Field::Face face) {
-      return face == Field::Face::Serif ? "Times" : face == Field::Face::Mono ? "Courier" : "Helvetica";
+    // Between the baselines of typed words, in their size, as andromeda-preview/pdf/src/text.rs sets them.
+    float lineOf(std::string_view text) {
+      for (std::size_t i = 0; i + 2 < text.size(); ++i) {
+        // U+0590 to U+109F: letters with marks above and below, and Arabic and Hebrew.
+        const auto a = static_cast<unsigned char>(text[i]);
+        const auto b = static_cast<unsigned char>(text[i + 1]);
+        if ((a >= 0xD6 && a <= 0xDF) || a == 0xE0 || (a == 0xE1 && b < 0x82)) {
+          return 1.35F;
+        }
+      }
+      return 1.15F;
+    }
+
+    TextFont fontOf(const annot::Look& look) {
+      return {.weight = look.bold ? FontWeight::Bold : FontWeight::Normal, .family = look.family};
+    }
+
+    const std::vector<std::string>& families() {
+      static const std::vector<std::string> all = [] {
+        std::vector<std::string> out;
+        PangoFontFamily** list = nullptr;
+        int count = 0;
+        pango_font_map_list_families(pango_cairo_font_map_get_default(), &list, &count);
+        for (int i = 0; i < count; ++i) {
+          const std::string_view name = pango_font_family_get_name(list[i]);
+          // One font of each script comes with most systems, and the matching picks it when it is needed.
+          const bool script = name.starts_with("Noto ") && name != "Noto Sans" && name != "Noto Serif" && !name.ends_with(" Devanagari");
+          // Pictures instead of letters, and names that stand for another font.
+          constexpr std::array kNotForWords{"D050000L"sv, "Standard Symbols PS"sv, "Sans"sv, "Serif"sv, "Monospace"sv, "System-ui"sv,
+                                            "Cursive"sv, "Fantasy"sv};
+          if (!script && !name.starts_with('.') && !std::ranges::contains(kNotForWords, name)) {
+            out.emplace_back(name);
+          }
+        }
+        g_free(list);
+        std::ranges::sort(out, [](const std::string& a, const std::string& b) { return strcasecmp(a.c_str(), b.c_str()) < 0; });
+        return out;
+      }();
+      return all;
     }
 
     // The largest size that fits a line of this height, as the helper picks it.
@@ -179,7 +219,7 @@ namespace viewer {
         if (value.empty() || field.has(Field::kPassword | Field::kCells | Field::kLines)) {
           return;
         }
-        auto words = ui::label({.text = value, .fontSize = sizeFor(field) * zoom, .fontFamily = familyOf(field.face),
+        auto words = ui::label({.text = value, .fontSize = sizeFor(field) * zoom, .fontFamily = field.family.c_str(),
                                 .color = m_paper == Paper::White ? fixedColorSpec(rgbHex(field.rgb)) : inkSpec(m_paper),
                                 .width = w - 2.0F * kTypedPad * zoom, .height = h, .maxLines = 1,
                                 .textAlign = static_cast<TextAlign>(field.align)});
@@ -425,37 +465,75 @@ namespace viewer {
   }
 
   void ViewerWindow::tick(std::size_t page, float x, float y) {
-    const RectF at = toFile(page, {x - kTickSize * 0.45F - kTypedPad, y - kTickSize * 0.62F - kTypedPad, x + kTickSize, y + kTickSize});
-    addMark(page, preview::kAnnotText, 0x000000, annot::textBody({at.x0, at.y0}, kTickSize, kTick));
+    const annot::Point at = toFile(page, annot::Point{x - kTickSize * 0.45F, y + kTickSize * 0.31F});
+    addMark(page, preview::kAnnotText, 0x000000, annot::textBody(at, {.size = kTickSize}, kTick));
+  }
+
+  void ViewerWindow::Picked::apply(annot::Look& look) const {
+    if (family) {
+      look.family = *family;
+      look.font = 0;
+    }
+    look.size = size.value_or(look.size);
+    look.rgb = rgb.value_or(look.rgb);
+    if (bold && *bold != look.bold) {
+      look.bold = *bold;
+      look.font = 0; // the file's font has one weight
+    }
   }
 
   void ViewerWindow::beginTyping(const Field& field) {
     finishTyping();
     m_fieldFocus = 0;
-    m_typing = Typing{.page = field.page, .box = field.box, .field = field.id, .size = sizeFor(field), .text = field.value, .was = field.value};
+    m_typing = Typing{.page = field.page, .box = field.box, .field = field.id, .text = field.value, .was = field.value};
+    m_typing->look = {.size = sizeFor(field), .rgb = field.rgb, .bold = field.bold, .family = field.family};
     showTyping();
   }
 
   void ViewerWindow::beginTyping(std::size_t page, const annot::Point& at) {
     finishTyping();
-    // The press is where the middle of the first line comes.
-    const float top = at.y - kTypedSize * 0.6F - kTypedPad;
-    m_typing = Typing{.page = page, .box = {at.x - kTypedPad, top, at.x + 4.0F * kTypedSize, top + kTypedSize * 1.2F + 2.0F * kTypedPad}};
-    showTyping();
+    const annot::Point there = toFile(page, at);
+    std::vector<std::uint8_t> payload(2 * sizeof(float));
+    std::memcpy(payload.data(), &there, payload.size());
+    m_helper->request({.op = preview::op::TypeAt, .a = static_cast<std::uint32_t>(page)}, std::move(payload),
+                      [this, page, at, ask = ++m_typeAsk, generation = m_generation](const preview::HelperReply& reply) {
+                        if (generation != m_generation || ask != m_typeAsk || m_tool != Tool::Type) {
+                          return;
+                        }
+                        std::optional<annot::LineLook> line;
+                        if (reply.msg.op == preview::op::TypeReply && reply.data != nullptr) {
+                          line = annot::readLook(reply.data->bytes());
+                        }
+                        finishTyping();
+                        annot::Look look = line ? line->look : annot::Look{};
+                        m_picked.apply(look);
+                        m_typing = Typing{.page = page, .look = look};
+                        // On the line that is there; else the press is where the middle of the letters comes.
+                        const bool upright = m_model.turns().of(page) == 0;
+                        m_typing->baseline = upright && line && line->baseline ? *line->baseline : at.y + look.size * 0.35F;
+                        m_typing->box = {at.x - kTypedPad, at.y, at.x, at.y};
+                        kLog.debug("words on page {} are {} pt in #{:06x}{}", page + 1, look.size, look.rgb, m_picked.any() ? ", picked" : "");
+                        showTyping();
+                      });
   }
 
   void ViewerWindow::beginTyping(std::size_t page, const Mark& mark) {
     m_helper->request({.op = preview::op::AnnotText, .b = mark.id},
-                      [this, page, mark, generation = m_generation](const preview::HelperReply& reply) {
-                        if (generation != m_generation || reply.msg.op != preview::op::AnnotTextReply || reply.data == nullptr
-                            || reply.msg.a > reply.data->bytes().size()) {
+                      [this, page, mark, ask = ++m_typeAsk, generation = m_generation](const preview::HelperReply& reply) {
+                        if (generation != m_generation || ask != m_typeAsk || reply.msg.op != preview::op::AnnotTextReply
+                            || reply.data == nullptr || std::uint64_t{reply.msg.a} + reply.msg.b > reply.data->bytes().size()) {
                           return;
                         }
                         finishTyping();
                         const auto bytes = reply.data->bytes().first(reply.msg.a);
                         const std::string text(bytes.begin(), bytes.end());
-                        const float size = reply.msg.c > 0 ? static_cast<float>(reply.msg.c) / 100.0F : kTypedSize;
-                        m_typing = Typing{.page = page, .box = mark.area, .mark = mark.id, .size = size, .text = text, .was = text};
+                        const auto line = annot::readLook(reply.data->bytes().subspan(reply.msg.a + reply.msg.b));
+                        const annot::Look look = line ? line->look : annot::Look{};
+                        m_typing = Typing{.page = page, .box = mark.area, .mark = mark.id, .look = look, .before = look,
+                                          .text = text, .was = text};
+                        const bool upright = m_model.turns().of(page) == 0;
+                        m_typing->baseline = upright && line && line->baseline ? *line->baseline
+                                                                             : mark.area.y0 + kTypedPad + look.size * (lineOf(text) - 0.22F);
                         m_stamp.reset();
                         fillMarks(page);
                         showTyping();
@@ -482,12 +560,12 @@ namespace viewer {
     const bool lines = field == nullptr || field->has(Field::kLines);
     auto input = ui::input({
         .value = t.text,
-        .fontSize = t.size * zoom,
+        .fontSize = t.look.size * zoom,
         .controlHeight = h,
         .horizontalPadding = kTypedPad * zoom,
         .passwordMode = field != nullptr && field->has(Field::kPassword),
         .frameVisible = false,
-        .fontWeight = field != nullptr && field->bold ? FontWeight::Bold : FontWeight::Normal,
+        .fontWeight = t.look.bold ? FontWeight::Bold : FontWeight::Normal,
         .minLayoutWidth = 0.0F,
         .textAlign = field != nullptr ? static_cast<TextAlign>(field->align) : TextAlign::Start,
         .onChange =
@@ -535,14 +613,28 @@ namespace viewer {
       input->setLines(field != nullptr ? Input::Lines::Wrap : Input::Lines::NoWrap);
       input->setLineSpacing(1.0F);
     }
-    input->setFontFamily(field != nullptr ? familyOf(field->face) : familyOf(Field::Face::Sans));
-    input->setTextColorOverride(resolveColorSpec(m_paper == Paper::White ? fixedColorSpec(rgbHex(field != nullptr ? field->rgb : 0U)) : inkSpec(m_paper)),
+    input->setFontFamily(t.look.family);
+    input->setTextColorOverride(resolveColorSpec(m_paper == Paper::White ? fixedColorSpec(rgbHex(t.look.rgb)) : inkSpec(m_paper)),
                                 std::nullopt);
     input->inputArea()->setCapturesTab(true); // Tab goes on in the form, not to the window's buttons
     input->setParticipatesInLayout(false);
     placeInput(*input, lines, w, h, zoom);
     t.input = input.get();
     card->addChild(std::move(input));
+    if (field == nullptr) {
+      // Beside the words, on what floats over the page: another font, size or colour.
+      const float side = Tokens::sizeControlS * s;
+      auto under = ui::box({.fill = colorSpecFromRole(ColorRole::Popover), .border = colorSpecFromRole(ColorRole::Separator),
+                            .borderWidth = std::max(1.0F, 0.5F * s), .radius = side / 2.0F, .width = side, .height = side});
+      under->setParticipatesInLayout(false);
+      t.otherBack = card->addChild(std::move(under));
+      auto other = ui::button({.out = &t.other, .text = "Aa", .fontSize = Tokens::typeFootnote.size * s, .variant = ButtonVariant::Ghost,
+                               .tooltip = i18n::tr("viewer.type.look"), .paddingH = 0.0F, .radius = side / 2.0F, .width = side, .height = side,
+                               .onClick = [this] { typeMenu(); }});
+      other->setParticipatesInLayout(false);
+      card->addChild(std::move(other));
+      card->setHitTestOutset({.right = 2.0F * side, .bottom = side});
+    }
     t.card = card.get();
     return card;
   }
@@ -561,7 +653,7 @@ namespace viewer {
         layoutTyping();
       }
       m_window.input().setFocus(m_typing->input->inputArea());
-      if (!m_typing->text.empty()) {
+      if (!m_typing->text.empty() && !std::exchange(m_typing->keep, false)) {
         m_typing->input->selectAll(); // the next letter replaces what is there
       }
       // A press gives the focus to what is under it once this is done.
@@ -581,19 +673,144 @@ namespace viewer {
     Typing& t = *m_typing;
     const float zoom = m_model.zoom();
     m_window.updateInPlace([&](Renderer& renderer) {
-      auto words = ui::label({.text = t.text.empty() ? " " : t.text, .fontSize = t.size * zoom, .fontFamily = familyOf(Field::Face::Sans)});
+      const float s = m_window.uiScale();
+      const float size = t.look.size * zoom;
+      const float line = size * lineOf(t.text);
+      const TextMetrics letters = renderer.measureFont(size, fontOf(t.look));
+      const float spacing = line / std::max(1.0F, letters.bottom - letters.top);
+      auto words = ui::label({.text = t.text.empty() ? "X" : t.text, .fontSize = size, .fontFamily = t.look.family.c_str()});
+      words->setFontWeight(t.look.bold ? FontWeight::Bold : FontWeight::Normal);
+      words->setLineSpacing(spacing);
       words->measure(renderer);
       const auto rows = static_cast<float>(std::ranges::count(t.text, '\n') + 1);
-      const float w = std::max(words->width() + (2.0F * kTypedPad + 0.6F * t.size) * zoom, 3.0F * t.size * zoom);
-      const float h = (rows * t.size * 1.2F + 2.0F * kTypedPad) * zoom;
-      const float ring = 1.5F * m_window.uiScale();
+      const float pad = kTypedPad * zoom;
+      const float w = std::max((t.text.empty() ? 0.0F : words->width()) + 2.0F * pad + 0.6F * size, 3.0F * size);
+      const float h = rows * line + 2.0F * pad;
+      const float ring = 1.5F * s;
+      const float above = line - 0.22F * size + pad; // from the top of the box to the first baseline
       t.box.x1 = t.box.x0 + w / zoom;
+      t.box.y0 = t.baseline - above / zoom;
       t.box.y1 = t.box.y0 + h / zoom;
+      t.card->setPosition(t.box.x0 * zoom, t.box.y0 * zoom);
       t.card->setFrameSize(w, h);
       t.card->children().front()->setSize(w + 2.0F * ring, h + 2.0F * ring);
+      t.input->setLineSpacing(spacing);
       placeInput(*t.input, true, w, h, zoom);
+      // Fonts differ in the room they want: none of it is to scroll.
+      const float room = words->height() + 2.0F * Style::spaceSm + size;
+      t.input->setControlHeight(room);
+      t.input->setSize(t.input->width(), room);
+      // The line of the field stands on the baseline the page gets.
+      t.input->setPosition(t.input->x(), above - words->baselineOffset() - Style::spaceSm);
+      if (t.other != nullptr) {
+        t.other->setPosition(w + ring + Tokens::spaceP8 * s, (std::min(h, line + 2.0F * pad) - t.other->height()) / 2.0F);
+        t.otherBack->setPosition(t.other->x(), t.other->y());
+      }
       t.card->layout(renderer);
     });
+  }
+
+  void ViewerWindow::typeMenu() {
+    if (!m_typing || m_typing->other == nullptr) {
+      return;
+    }
+    enum : std::int32_t { kLikePage = 1, kBold, kSizes = 100, kInks = 200, kFamilies = 1000 };
+    static constexpr std::array kSizeList{8, 9, 10, 11, 12, 14, 16, 18, 24, 36};
+    struct TypedInk {
+      std::uint32_t rgb;
+      const char* name;
+    };
+    static constexpr std::array kInkList{TypedInk{0x000000, "black"}, TypedInk{0x1A3A8F, "blue"}, TypedInk{0xB3261E, "red"},
+                                         TypedInk{0x1E6B3A, "green"}};
+    const annot::Look& now = m_typing->look;
+    const std::string family = now.family.substr(0, now.family.find(','));
+    std::vector<ContextMenuControlEntry> fonts;
+    for (std::size_t i = 0; i < families().size(); ++i) {
+      fonts.push_back({.id = kFamilies + static_cast<std::int32_t>(i), .label = families()[i], .radio = true,
+                       .toggleState = families()[i] == family ? 1 : 0});
+    }
+    std::vector<ContextMenuControlEntry> sizes;
+    for (std::size_t i = 0; i < kSizeList.size(); ++i) {
+      sizes.push_back({.id = kSizes + static_cast<std::int32_t>(i), .label = std::to_string(kSizeList[i]), .radio = true,
+                       .toggleState = std::abs(now.size - static_cast<float>(kSizeList[i])) < 0.3F ? 1 : 0});
+    }
+    std::vector<ContextMenuControlEntry> inks;
+    for (std::size_t i = 0; i < kInkList.size(); ++i) {
+      inks.push_back({.id = kInks + static_cast<std::int32_t>(i), .label = i18n::tr("viewer.type." + std::string(kInkList[i].name)),
+                      .radio = true, .toggleState = now.rgb == kInkList[i].rgb ? 1 : 0});
+    }
+    std::vector<ContextMenuControlEntry> entries;
+    entries.push_back({.id = kLikePage, .label = i18n::tr("viewer.type.like-page"), .checkmark = true, .toggleState = m_picked.any() ? 0 : 1});
+    entries.push_back({.separator = true});
+    entries.push_back({.label = i18n::tr("viewer.type.font"), .hasSubmenu = true, .children = std::move(fonts)});
+    entries.push_back({.label = i18n::tr("viewer.type.size"), .hasSubmenu = true, .children = std::move(sizes)});
+    entries.push_back({.label = i18n::tr("viewer.type.color"), .hasSubmenu = true, .children = std::move(inks)});
+    entries.push_back({.id = kBold, .label = i18n::tr("viewer.type.bold"), .checkmark = true, .toggleState = now.bold ? 1 : 0});
+    float x = 0.0F;
+    float y = 0.0F;
+    Node::mapToScene(m_typing->other, 0.0F, m_typing->other->height(), x, y);
+    m_window.openContextMenu(std::move(entries), x, y,
+                             [this, alive = std::weak_ptr<bool>(m_alive), page = m_typing->page, mark = m_typing->mark](std::int32_t pick) {
+      if (alive.expired() || !m_typing || m_typing->field != 0 || m_typing->page != page || m_typing->mark != mark) {
+        return;
+      }
+      if (m_typing->input != nullptr) {
+        m_typing->text = m_typing->input->value();
+      }
+      const auto from = [&](std::int32_t first, std::size_t count) {
+        return pick >= first && static_cast<std::size_t>(pick - first) < count;
+      };
+      if (pick == kLikePage) {
+        m_picked = {};
+      } else if (pick == kBold) {
+        m_picked.bold = !m_typing->look.bold;
+      } else if (from(kFamilies, families().size())) {
+        m_picked.family = families()[static_cast<std::size_t>(pick - kFamilies)];
+      } else if (from(kSizes, kSizeList.size())) {
+        m_picked.size = static_cast<float>(kSizeList[static_cast<std::size_t>(pick - kSizes)]);
+      } else if (from(kInks, kInkList.size())) {
+        m_picked.rgb = kInkList[static_cast<std::size_t>(pick - kInks)].rgb;
+      } else {
+        return;
+      }
+      if (pick == kLikePage) {
+        // As the page has it at this place.
+        const annot::Point there = toFile(page, annot::Point{m_typing->box.x0 + kTypedPad, m_typing->baseline - m_typing->look.size * 0.35F});
+        std::vector<std::uint8_t> payload(2 * sizeof(float));
+        std::memcpy(payload.data(), &there, payload.size());
+        m_helper->request({.op = preview::op::TypeAt, .a = static_cast<std::uint32_t>(page)}, std::move(payload),
+                          [this, mark, generation = m_generation](const preview::HelperReply& reply) {
+                            const auto line = generation == m_generation && reply.msg.op == preview::op::TypeReply && reply.data != nullptr
+                                ? annot::readLook(reply.data->bytes()) : std::nullopt;
+                            if (line && m_typing && m_typing->field == 0 && m_typing->mark == mark) {
+                              restyle(line->look);
+                            }
+                          });
+        return;
+      }
+      annot::Look look = m_typing->look;
+      m_picked.apply(look);
+      restyle(look);
+    }, AppWindow::ContextMenuOrigin::PopupButton);
+  }
+
+  void ViewerWindow::restyle(const annot::Look& look) {
+    Typing& t = *m_typing;
+    if (t.input != nullptr) {
+      t.text = t.input->value();
+    }
+    t.look = look;
+    if (t.card != nullptr) {
+      std::shared_ptr<Node> old = t.card->parent()->removeChild(t.card);
+      m_window.input().forgetDetached();
+      DeferredCall::callLater([old] {});
+      t.card = nullptr;
+      t.input = nullptr;
+      t.other = nullptr;
+    }
+    t.keep = true;
+    showTyping();
+    updateTitle();
   }
 
   void ViewerWindow::removeTyping() {
@@ -623,9 +840,10 @@ namespace viewer {
       m_typing->text = m_typing->input->value();
     }
     const Typing done{.page = m_typing->page, .box = m_typing->box, .field = m_typing->field, .mark = m_typing->mark,
-                      .size = m_typing->size, .text = m_typing->text, .was = m_typing->was};
+                      .look = m_typing->look, .baseline = m_typing->baseline, .text = m_typing->text, .was = m_typing->was};
+    const bool restyled = this->restyled();
     removeTyping();
-    if (done.text == done.was) {
+    if (done.text == done.was && !restyled) {
       return;
     }
     if (const Field* field = fieldById(done.field)) {
@@ -639,11 +857,22 @@ namespace viewer {
       }
       return;
     }
-    const std::uint64_t kept = keepInk({.page = done.page, .words = [this, done](Node& layer, float zoom) {
-      auto words = ui::label({.text = done.text, .fontSize = done.size * zoom, .fontFamily = familyOf(Field::Face::Sans),
-                              .color = inkSpec(m_paper)});
+    const auto label = [this, done](float zoom) {
+      auto words = ui::label({.text = done.text, .fontSize = done.look.size * zoom, .fontFamily = done.look.family.c_str(),
+                              .color = m_paper == Paper::White ? fixedColorSpec(rgbHex(done.look.rgb)) : inkSpec(m_paper)});
+      words->setFontWeight(done.look.bold ? FontWeight::Bold : FontWeight::Normal);
+      return words;
+    };
+    float above = 0.0F; // from the top of the label to its first baseline, in points
+    m_window.updateInPlace([&](Renderer& renderer) {
+      auto words = label(m_model.zoom());
+      words->measure(renderer);
+      above = words->baselineOffset() / m_model.zoom();
+    });
+    const std::uint64_t kept = keepInk({.page = done.page, .words = [done, label, above](Node& layer, float zoom) {
+      auto words = label(zoom);
       words->setParticipatesInLayout(false);
-      words->setPosition((done.box.x0 + kTypedPad) * zoom, (done.box.y0 + kTypedPad) * zoom);
+      words->setPosition((done.box.x0 + kTypedPad) * zoom, (done.baseline - above) * zoom);
       layer.addChild(std::move(words));
     }});
     fillMarks(done.page);
@@ -655,12 +884,14 @@ namespace viewer {
       }
     };
     if (done.mark != 0) {
-      change({.msg = {.op = preview::op::AnnotRewrite, .b = done.mark}, .body = {done.text.begin(), done.text.end()}}, taken, refused);
+      std::vector<std::uint8_t> body = annot::lookBytes(done.look);
+      body.insert(body.end(), done.text.begin(), done.text.end());
+      change({.msg = {.op = preview::op::AnnotRewrite, .b = done.mark, .c = 1}, .body = std::move(body)}, taken, refused);
       return;
     }
-    const RectF at = toFile(done.page, done.box);
-    change({.msg = {.op = preview::op::AnnotAdd, .a = static_cast<std::uint32_t>(done.page), .b = preview::kAnnotText, .c = 0},
-            .body = annot::textBody({at.x0, at.y0}, done.size, done.text)},
+    const annot::Point at = toFile(done.page, annot::Point{done.box.x0 + kTypedPad, done.baseline});
+    change({.msg = {.op = preview::op::AnnotAdd, .a = static_cast<std::uint32_t>(done.page), .b = preview::kAnnotText, .c = done.look.rgb},
+            .body = annot::textBody(at, done.look, done.text)},
            taken, refused);
   }
 

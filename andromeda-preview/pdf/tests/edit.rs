@@ -3,6 +3,7 @@
 use andromeda_pdf::doc::Doc;
 use andromeda_pdf::form::{self, Kind};
 use andromeda_pdf::marks::{self, New, Picture};
+use andromeda_pdf::near::Type;
 use andromeda_pdf::object::{Dict, Obj, numbers};
 use andromeda_pdf::qpdf::{Protect, Write};
 
@@ -210,7 +211,7 @@ fn marks_change_and_go() {
     assert_eq!(marks::list(&mut doc, 0)[0].rgb, 0x0012_3456);
     let note = marks::add(&mut doc, 0, &New::Note((200.0, 40.0), "मिति हेर"), 0x00ff_d400).unwrap();
     assert_eq!(marks::words(&doc, note).unwrap().0, "मिति हेर");
-    let typed = marks::add(&mut doc, 0, &New::Text((20.0, 100.0), "Paid", 12.0), 0).unwrap();
+    let typed = marks::add(&mut doc, 0, &New::Text((20.0, 110.0), "Paid", &Type::default()), 0).unwrap();
     assert!(read(doc.current().as_ref()).contains("Hello"));
     assert_eq!(marks::list(&mut doc, 0).len(), 3);
     // Typed words keep their place, their size on the page and their colour when they change.
@@ -218,13 +219,16 @@ fn marks_change_and_go() {
     let area = marks::list(&mut doc, 0)[2].area;
     let twice = [area[0], area[1], area[0] + 2.0 * (area[2] - area[0]), area[1] + 2.0 * (area[3] - area[1])];
     marks::place(&mut doc, typed, twice);
+    let baseline = marks::typed(&doc, typed).unwrap().1;
     let before = doc.edits();
-    let (_, typed) = marks::rewrite(&mut doc, typed, "Not paid").unwrap();
+    let (_, typed) = marks::rewrite(&mut doc, typed, "Not paid", None).unwrap();
     assert_eq!(doc.edits(), before + 1);
     let now = marks::list(&mut doc, 0)[2].clone();
-    assert_eq!((now.id, now.rgb, now.area[0].round(), now.area[1].round()), (typed, 0x0012_3456, area[0].round(), area[1].round()));
+    assert_eq!((now.id, now.rgb), (typed, 0x0012_3456));
+    assert!((marks::typed(&doc, typed).unwrap().1 - baseline).abs() < 0.01);
+    assert!((now.area[0] - area[0] - marks::PAD).abs() < 0.01, "the first letter moved");
     assert!((marks::letter_size(&doc, typed).unwrap() - 24.0).abs() < 0.1);
-    assert_eq!(marks::rewrite(&mut doc, note, "भोलि").unwrap(), (0, note));
+    assert_eq!(marks::rewrite(&mut doc, note, "भोलि", None).unwrap(), (0, note));
     assert_eq!(marks::words(&doc, note).unwrap().0, "भोलि");
     assert_eq!(marks::remove(&mut doc, note), Some(0));
     assert_eq!(marks::remove(&mut doc, note), None);
@@ -260,12 +264,12 @@ fn undo_and_redo_are_exact() {
 #[test]
 fn a_locked_file_keeps_its_lock_or_gets_another() {
     let mut doc = Doc::open(page(0), b"").unwrap();
-    marks::add(&mut doc, 0, &New::Text((20.0, 100.0), "Paid", 12.0), 0).unwrap();
+    marks::add(&mut doc, 0, &New::Text((20.0, 100.0), "Paid", &Type::default()), 0).unwrap();
     let locked = doc.save(&Write { pack: true, protect: Protect::Password("गोप्य 1") }).unwrap();
     assert!(matches!(Doc::open(locked.clone(), b""), Err(andromeda_pdf::Error::Password)));
     let mut doc = Doc::open(locked, "गोप्य 1".as_bytes()).unwrap();
     assert!(doc.encrypted());
-    marks::add(&mut doc, 0, &New::Text((20.0, 120.0), "Twice", 12.0), 0).unwrap();
+    marks::add(&mut doc, 0, &New::Text((20.0, 120.0), "Twice", &Type::default()), 0).unwrap();
     let kept = doc.save(&Write::default()).unwrap();
     assert!(matches!(Doc::open(kept.clone(), b"wrong"), Err(andromeda_pdf::Error::Password)));
     assert!(Doc::open(kept, "गोप्य 1".as_bytes()).is_ok());

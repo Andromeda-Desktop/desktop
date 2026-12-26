@@ -5,11 +5,12 @@
 use crate::decode::{Pdf, push_rect, sealed};
 use crate::proto::{
     ERR_BAD_REQUEST, ERR_DECODE, ERR_RANGE, ERR_READ_ONLY, ERR_TOO_LARGE, ERR_VALUE, Msg, OP_ANNOT_TEXT_REPLY,
-    OP_EDIT_REPLY, OP_FIELDS_REPLY, OP_MARKS_REPLY, OP_SAVED,
+    OP_EDIT_REPLY, OP_FIELDS_REPLY, OP_MARKS_REPLY, OP_SAVED, OP_TYPE_REPLY,
 };
 use andromeda_pdf::doc::Doc;
 use andromeda_pdf::form::{self, Refused};
 use andromeda_pdf::marks::{self, Kind, New, Picture};
+use andromeda_pdf::near::{self, Type};
 use andromeda_pdf::qpdf::{Protect, Write as How};
 use andromeda_pdf::text::Align;
 use rustix::fd::OwnedFd;
@@ -26,6 +27,7 @@ const MAX_STAMP_SIDE: u32 = 2048;
 /// What a mark says and who made it are cut at these many bytes.
 const MAX_TEXT: usize = 1 << 16;
 const MAX_AUTHOR: usize = 256;
+const MAX_FAMILY: usize = 512;
 
 struct Reader<'a> {
     bytes: &'a [u8],
@@ -56,6 +58,18 @@ impl Reader<'_> {
         let (head, rest) = self.bytes.split_at(n);
         self.bytes = rest;
         Ok(head)
+    }
+
+    /// How words look, as `write_type` puts it.
+    fn look(&mut self) -> Result<Type, u32> {
+        let size = self.f64()?;
+        let (rgb, font, flags) = (self.u32()?, self.u32()?, self.u32()?);
+        let long = self.u32()? as usize;
+        let family = std::str::from_utf8(self.take(long)?).map_err(|_| ERR_BAD_REQUEST)?.to_owned();
+        if !(1.0..=400.0).contains(&size) || long > MAX_FAMILY {
+            return Err(ERR_BAD_REQUEST);
+        }
+        Ok(Type { font, family, bold: flags & 1 != 0, italic: flags & 2 != 0, size, rgb })
     }
 
     fn text(&self) -> Result<&str, u32> {
@@ -98,6 +112,16 @@ fn cut(mut s: String, most: usize) -> String {
     s
 }
 
+fn write_type(out: &mut Vec<u8>, kind: &Type) {
+    let family = cut(kind.family.clone(), MAX_FAMILY);
+    #[allow(clippy::cast_possible_truncation)]
+    out.extend_from_slice(&(kind.size as f32).to_le_bytes());
+    for v in [kind.rgb, kind.font, u32::from(kind.bold) | u32::from(kind.italic) << 1, len(&family)] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(family.as_bytes());
+}
+
 fn len(s: &str) -> u32 {
     u32::try_from(s.len()).unwrap_or(0)
 }
@@ -129,7 +153,7 @@ impl Pdf {
         self.page(index)?;
         let body = read_body(fd)?;
         let mut r = Reader { bytes: &body };
-        let (lines, strokes, stamp);
+        let (lines, strokes, stamp, look);
         // The whole body is read before the document changes.
         let new = if kind == Kind::Highlight as u32 {
             let n = r.u32()? as usize;
@@ -166,12 +190,12 @@ impl Pdf {
             New::Stamp(area, &stamp)
         } else if kind == Kind::Text as u32 {
             let at = (r.f64()?, r.f64()?);
-            let size = r.f64()?;
+            look = r.look()?;
             let text = r.text()?;
-            if text.trim().is_empty() || !(1.0..=400.0).contains(&size) {
+            if text.trim().is_empty() {
                 return Err(ERR_BAD_REQUEST);
             }
-            New::Text(at, text, size)
+            New::Text(at, text, &look)
         } else {
             return Err(ERR_BAD_REQUEST);
         };
@@ -197,14 +221,32 @@ impl Pdf {
         self.edited(&[page], id)
     }
 
-    /// Gives a note or typed words the UTF-8 text of the body; the reply's b is the mark's id from then on.
+    /// How words typed at the point `at` (2 f32) of page `index` are to look, and the line they stand on.
+    ///
+    /// # Errors
+    /// `ERR_RANGE` for a page past the end, `ERR_BAD_REQUEST` for a malformed point.
+    pub fn type_at(&mut self, index: u32, at: &[u8]) -> Result<(Msg, Option<OwnedFd>), u32> {
+        let mut r = Reader { bytes: at };
+        let (x, y) = (r.f64()?, r.f64()?);
+        let doc = self.engine()?;
+        let page = *doc.pages().get(index as usize).ok_or(ERR_RANGE)?;
+        let (kind, line) = near::near(doc, &page, x, y);
+        #[allow(clippy::cast_possible_truncation)]
+        let mut out = line.map_or(f32::NAN, |y| y as f32).to_le_bytes().to_vec();
+        write_type(&mut out, &kind);
+        Ok((Msg::new(OP_TYPE_REPLY, index, 0, 0, 0), Some(sealed("preview-type", &out)?)))
+    }
+
+    /// Gives a note or typed words the UTF-8 text of the body, after another look when it has one (`typed`); the reply's b is the mark's id from then on.
     ///
     /// # Errors
     /// `ERR_BAD_REQUEST` without words, `ERR_RANGE` for a mark that has none.
-    pub fn rewrite_annot(&mut self, id: u32, fd: Option<OwnedFd>) -> Result<(Msg, Option<OwnedFd>), u32> {
+    pub fn rewrite_annot(&mut self, id: u32, typed: bool, fd: Option<OwnedFd>) -> Result<(Msg, Option<OwnedFd>), u32> {
         let body = read_body(fd)?;
-        let text = std::str::from_utf8(&body).ok().filter(|t| !t.trim().is_empty()).ok_or(ERR_BAD_REQUEST)?;
-        let (page, id) = marks::rewrite(self.engine()?, id, text).map_err(|_| ERR_RANGE)?;
+        let mut r = Reader { bytes: &body };
+        let look = if typed { Some(r.look()?) } else { None };
+        let text = r.text().ok().filter(|t| !t.trim().is_empty()).ok_or(ERR_BAD_REQUEST)?;
+        let (page, id) = marks::rewrite(self.engine()?, id, text, look.as_ref()).map_err(|_| ERR_RANGE)?;
         self.edited(&[page], id)
     }
 
@@ -249,11 +291,15 @@ impl Pdf {
     pub fn annot_text(&mut self, id: u32) -> Result<(Msg, Option<OwnedFd>), u32> {
         let (text, author) = marks::words(self.engine()?, id).ok_or(ERR_RANGE)?;
         let (text, author) = (cut(text, MAX_TEXT), cut(author, MAX_AUTHOR));
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let size = (marks::letter_size(self.engine()?, id).unwrap_or(0.0) * 100.0) as u32;
-        let reply = Msg::new(OP_ANNOT_TEXT_REPLY, len(&text), len(&author), size, 0);
-        let both = text + &author;
-        let fd = if both.is_empty() { None } else { Some(sealed("preview-annot-text", both.as_bytes())?) };
+        let mut look = Vec::new();
+        if let Some((kind, baseline)) = marks::typed(self.engine()?, id) {
+            #[allow(clippy::cast_possible_truncation)]
+            look.extend_from_slice(&(baseline as f32).to_le_bytes());
+            write_type(&mut look, &kind);
+        }
+        let reply = Msg::new(OP_ANNOT_TEXT_REPLY, len(&text), len(&author), u32::try_from(look.len()).unwrap_or(0), 0);
+        let all = [text.as_bytes(), author.as_bytes(), &look].concat();
+        let fd = if all.is_empty() { None } else { Some(sealed("preview-annot-text", &all)?) };
         Ok((reply, fd))
     }
 
@@ -285,10 +331,14 @@ impl Pdf {
             let face = f.face.kind() as u32 | u32::from(f.face.bold) << 8 | u32::from(f.face.italic) << 9;
             let (value, label) = (cut(f.value.clone(), MAX_TEXT), cut(f.label.clone(), MAX_AUTHOR));
             let options = f.options.join("\n");
-            for v in [f.id, f.group, f.page, f.kind as u32, f.flags, f.rgb, align, face, f.longest, len(&value), len(&label), len(&options)] {
+            let family = cut(f.family.clone(), MAX_FAMILY);
+            for v in [
+                f.id, f.group, f.page, f.kind as u32, f.flags, f.rgb, align, face, f.longest, len(&value), len(&label), len(&options),
+                len(&family),
+            ] {
                 out.extend_from_slice(&v.to_le_bytes());
             }
-            for t in [&value, &label, &options] {
+            for t in [&value, &label, &options, &family] {
                 texts.extend_from_slice(t.as_bytes());
             }
         }

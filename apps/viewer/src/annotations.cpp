@@ -60,11 +60,41 @@ namespace viewer::annot {
     return out;
   }
 
-  std::vector<std::uint8_t> textBody(Point at, float size, const std::string& text) {
+  std::vector<std::uint8_t> lookBytes(const Look& look) {
     std::vector<std::uint8_t> out;
-    for (const float v : {at.x, at.y, size}) {
-      putF32(out, v);
+    putF32(out, look.size);
+    for (const std::uint32_t v : {look.rgb, look.font, (look.bold ? 1U : 0U) | (look.italic ? 2U : 0U),
+                                  static_cast<std::uint32_t>(look.family.size())}) {
+      putU32(out, v);
     }
+    out.insert(out.end(), look.family.begin(), look.family.end());
+    return out;
+  }
+
+  std::optional<LineLook> readLook(std::span<const std::uint8_t> bytes) {
+    struct Record {
+      float baseline, size;
+      std::uint32_t rgb, font, flags, family;
+    } r;
+    if (bytes.size() < sizeof(r)) {
+      return std::nullopt;
+    }
+    std::memcpy(&r, bytes.data(), sizeof(r));
+    if (r.family > bytes.size() - sizeof(r) || !(r.size >= 1.0F && r.size <= 400.0F)) {
+      return std::nullopt;
+    }
+    const auto family = bytes.subspan(sizeof(r), r.family);
+    return LineLook{.look = {.size = r.size, .rgb = r.rgb & 0xFFFFFF, .font = r.font, .bold = (r.flags & 1) != 0,
+                             .italic = (r.flags & 2) != 0, .family = {family.begin(), family.end()}},
+                    .baseline = std::isfinite(r.baseline) ? std::optional(r.baseline) : std::nullopt};
+  }
+
+  std::vector<std::uint8_t> textBody(Point at, const Look& look, const std::string& text) {
+    std::vector<std::uint8_t> out;
+    putF32(out, at.x);
+    putF32(out, at.y);
+    const auto how = lookBytes(look);
+    out.insert(out.end(), how.begin(), how.end());
     out.insert(out.end(), text.begin(), text.end());
     return out;
   }
