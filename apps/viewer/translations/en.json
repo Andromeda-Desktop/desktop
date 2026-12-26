@@ -125,7 +125,11 @@
   "save": {
     "title": "Save changes to “{name}”?",
     "body": "Your annotations are lost if you close without saving.",
-    "discard": "Don’t Save"
+    "discard": "Don’t Save",
+    "changed": "“{name}” changed on disk",
+    "changed-body": "This file changed after you opened it. Keep Both saves your version as a copy beside it. Replace removes the other changes.",
+    "keep-both": "Keep Both",
+    "replace": "Replace"
   },
   "page-view": {
     "pages": "Pages",
