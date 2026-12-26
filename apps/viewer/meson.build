@@ -18,7 +18,7 @@ endif
 
 _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 
-_model = static_library('viewer_model', 'src/compare_list.cpp', 'src/document_model.cpp', 'src/form_fields.cpp', 'src/hide_list.cpp', 'src/marks.cpp', 'src/page_order.cpp', 'src/reading_list.cpp', 'src/remarks.cpp', 'src/seals.cpp', 'src/tab_set.cpp', cpp_args: _warnings)
+_model = static_library('viewer_model', 'src/compare_list.cpp', 'src/document_model.cpp', 'src/form_fields.cpp', 'src/hide_list.cpp', 'src/marks.cpp', 'src/office_places.cpp', 'src/page_order.cpp', 'src/reading_list.cpp', 'src/remarks.cpp', 'src/seals.cpp', 'src/tab_set.cpp', cpp_args: _warnings)
 
 test('document_model', executable('document_model_test', 'tests/document_model_test.cpp', link_with: _model,
   include_directories: include_directories('src'), cpp_args: _warnings))
@@ -44,6 +44,9 @@ test('compare_list', executable('compare_list_test', 'tests/compare_list_test.cp
   include_directories: include_directories('src'), cpp_args: _warnings))
 
 test('form_fields', executable('form_fields_test', 'tests/form_fields_test.cpp', link_with: _model,
+  include_directories: include_directories('src'), cpp_args: _warnings))
+
+test('office_places', executable('office_places_test', 'tests/office_places_test.cpp', link_with: _model,
   include_directories: include_directories('src'), cpp_args: _warnings))
 
 test('page_words', executable('page_words_test', 'tests/page_words_test.cpp', 'src/page_words.cpp', 'src/annotations.cpp',
@@ -105,7 +108,7 @@ _viewer_app = shared_library('andromeda-viewer',
   'src/viewer_window_edit.cpp',
   'src/viewer_window_hide.cpp',
   'src/viewer_window_pages.cpp',
-  'src/comparison.cpp', 'src/viewer_window_compare.cpp', 'src/viewer_window_seal.cpp',
+  'src/comparison.cpp', 'src/viewer_window_compare.cpp', 'src/viewer_window_places.cpp', 'src/viewer_window_seal.cpp',
   'src/viewer_window_sign.cpp',
   'src/viewer_window_text.cpp',
   link_with: _model,

@@ -1688,6 +1688,7 @@ namespace viewer {
     }
     addFieldMarks(*layer, i);
     drawComparison(*layer, i);
+    drawPlaces(*layer, i);
     for (const PendingInk& ink : m_pendingInk) {
       if (ink.page == i && ink.words) {
         ink.words(*layer, zoom);
@@ -2222,6 +2223,11 @@ namespace viewer {
             m_toast(std::move(text), std::move(action), std::move(run));
           }
         },
+        .look = [this, depth = m_depth, generation = m_generation](std::vector<OfficePlace> places) {
+          if (generation == m_generation && depth == m_depth) { // the pages are still the ones they are on
+            showPlaces(std::move(places));
+          }
+        },
         .saved = [this, depth = m_depth, generation = m_generation] {
           if (generation == m_generation) {
             m_copiedDepth = depth; // what the person typed is safe in the copy
@@ -2567,6 +2573,7 @@ namespace viewer {
         clearSelection();
         return true;
       }
+      endPlaces();
       setWord(Word::Read);
       return true;
     default:
@@ -2674,6 +2681,9 @@ namespace viewer {
     }
     m_dropped.clear();
     forgetNodes();
+    if (m_window.fullscreen()) {
+      forgetCaption(); // it is gone, and none is built
+    }
     m_areaWidth = width;
     m_areaHeight = height;
     // The caption can precede content, so publish the scale after the pane receives its actual size.

@@ -124,6 +124,9 @@ namespace viewer {
       if (!m_seals.empty()) {
         requestSeals();
       }
+      if (m_unsure && m_unsure->depth != m_depth) {
+        endPlaces();
+      }
       if (m_comparison != nullptr) {
         wordOf(m_tool) == Word::Read ? m_comparison->again() : m_comparison->changed();
       }

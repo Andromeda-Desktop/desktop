@@ -2,6 +2,7 @@
 
 #include "core/timer_manager.h"
 #include "helper_client.h"
+#include "office_places.h"
 
 #include <array>
 #include <cstdint>
@@ -44,6 +45,7 @@ namespace viewer {
       std::function<const Node*()> anchor;
       std::function<void(bool open)> shown;
       std::function<void(std::string text, std::string action, std::function<void()> run)> toast;
+      std::function<void(std::vector<OfficePlace> places)> look; // on the pages
       std::function<void()> saved; // a PDF with all of the document in it was written
     };
 
@@ -58,7 +60,7 @@ namespace viewer {
     [[nodiscard]] bool writing() const noexcept { return m_writing; }
 
   private:
-    enum class As : std::uint8_t { Pdf, Pictures };
+    enum class As : std::uint8_t { Pdf, Word, Excel, Pictures };
     struct Info {
       std::uint64_t bytes = 0;
       bool picture = false; // one can get smaller
@@ -86,6 +88,11 @@ namespace viewer {
     void save();
     // With the password when there is one, into a new file that takes its name once it is whole.
     void writePdf(const std::filesystem::path& target, Written done);
+    [[nodiscard]] bool office() const { return m_as == As::Word || m_as == As::Excel; }
+    void askWords(); // whether the pages have any
+    // A Word or Excel file. `places`: what to look at in it.
+    void writeOffice(const std::filesystem::path& target, std::function<void(bool ok, std::vector<OfficePlace> places)> done);
+    void stopOffice();
     void writePictures(const std::filesystem::path& target);
     void writePicture(std::vector<std::pair<std::size_t, std::filesystem::path>> left, std::size_t count, Written done);
     void ended(bool ok, const std::filesystem::path& shown);
@@ -101,6 +108,12 @@ namespace viewer {
     bool m_again = false;
     bool m_writing = false;
     Timer m_rest;
+
+    enum class Words : std::uint8_t { Yes, Some, None };
+    Words m_words = Words::Yes; // of the pages to be saved
+    Timer m_progress;
+    bool m_noTables = false; // the last Excel file was not made, as there is nothing to put into it
+    std::function<void()> m_stop; // while a Word or Excel file is made
 
     As m_as = As::Pdf;
     int m_sharp = 100; // past 95 the pictures stay as they are

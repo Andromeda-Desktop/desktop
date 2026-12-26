@@ -193,6 +193,8 @@
   "copy": {
     "title": "Save a copy as",
     "pdf": "PDF",
+    "word": "Word",
+    "excel": "Excel",
     "pictures": "Pictures",
     "size": "Size",
     "size-was": "{now}, was {was}",
@@ -222,10 +224,16 @@
     "where": "Save a copy",
     "where-folder": "Save the pictures in a new folder",
     "saving": "Saving {name}",
+    "saving-far": "Saving {name}, {part}%",
+    "stop": "Stop",
+    "scans-one": "This page is a picture. Its words can’t be edited yet.",
+    "scans-all": "The pages are pictures. Their words can’t be edited yet.",
+    "scans-some": "Some pages are pictures. Their words can’t be edited yet.",
     "saving-pictures": "Saving {count} pictures",
     "saved": "Saved {name}",
     "show": "Show in Files",
     "not-saved": "The copy could not be saved",
+    "no-tables": "No tables here, so there is nothing to put into Excel",
     "busy": "The last copy is still being saved",
     "sent": "{name} asks whether to take it",
     "sealed": "A smaller, locked or cleaned copy has no seal"
@@ -246,6 +254,7 @@
     "count-partial": "{current} of {total}+"
   },
   "notes": {
+    "none": "No notes or marks yet",
     "mark": "Mark",
     "comment": "Comment…",
     "done": "Mark as Done",
@@ -363,6 +372,18 @@
     "end": "Stop Comparing",
     "failed": "Cannot compare these files",
     "itself": "That is the same file"
+  },
+  "look": {
+    "one": "1 place to look at",
+    "many": "{count} places to look at",
+    "scan": "This page is a picture: its words can’t be read yet",
+    "scans": "Pages {from} to {to} are pictures: their words can’t be read yet",
+    "letters": "These words stayed a picture",
+    "columns": "Check the columns of this table",
+    "figures": "These figures can be read in two ways, so they stayed text",
+    "lost": "These words could not be read, so the sheet leaves them out",
+    "next": "Next Place",
+    "previous": "Previous Place"
   },
   "seals": {
     "by": "Sealed by {name}",
