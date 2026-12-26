@@ -407,6 +407,10 @@ void runPaired(RenderContext& context,float scale,int height,const char* onlySce
       t.forgetPixels();scenes[k]->root.layout(t.renderer());imageStateProofSetMode(gridFast?1:arm);
       require(context.renderScene(t,&scenes[k]->root),"paired initial frame");scenes[k]->root.clearDirty();glFinish();
     }
+    struct FrameSample { int frame, arm, order; double layout, submit, finish, gpu, layoutInstructions, layoutCycles, renderInstructions, renderCycles; std::uint64_t layouts, skips; };
+    std::vector<FrameSample> frameSamples;
+    const bool traceFrames=std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_FRAME_TRACE")!=nullptr;
+    if(traceFrames)frameSamples.reserve(48*3);
     std::array<std::vector<double>,3> cpu,layoutCpu,totalCpu,layoutInstructions,fullInstructions,finish,gpu,instructions,cycles;
     std::array<std::uint64_t,3> gridLayouts{},gridSkips{};
     std::array<std::vector<double>,2> pairedTotalRatio;
@@ -430,7 +434,8 @@ void runPaired(RenderContext& context,float scale,int height,const char* onlySce
         }else scene.root.layout(t.renderer());
         const double layout=threadMs()-layout0;
         const auto layoutWork=pmu.stop();
-        gridLayouts[k]+=virtualGridProofLayouts()-beforeLayouts;gridSkips[k]+=virtualGridProofSkipped()-beforeSkips;
+        const auto layouts=virtualGridProofLayouts()-beforeLayouts,skips=virtualGridProofSkipped()-beforeSkips;
+        gridLayouts[k]+=layouts;gridSkips[k]+=skips;
         if(kind=="full")t.forgetPixels();
         require(context.makeCurrent(t),"paired bind");glFinish();imageStateProofSetMode(gridFast?1:arm);
         const auto startDraws=imageStateProofDrawCount();
@@ -438,6 +443,7 @@ void runPaired(RenderContext& context,float scale,int height,const char* onlySce
         bool drawn=context.renderScene(t,&scene.root);
         auto submit=threadMs()-cpuStart;auto work=pmu.stop();auto elapsed=query.stop();auto end=wallMs()-w0;
         require(drawn,"paired render missed update");scene.root.clearDirty();
+        if(traceFrames)frameSamples.push_back({f,arm,j,layout,submit,end,elapsed,layoutWork[0],layoutWork[1],work[0],work[1],layouts,skips});
         if(f>=12)draws[k]+=imageStateProofDrawCount()-startDraws;
         if(f>=12){cpu[k].push_back(submit);layoutCpu[k].push_back(layout);totalCpu[k].push_back(layout+submit);finish[k].push_back(end);gpu[k].push_back(elapsed);if(work[0]>0){instructions[k].push_back(work[0]);cycles[k].push_back(work[1]);if(layoutWork[0]>0){layoutInstructions[k].push_back(layoutWork[0]);fullInstructions[k].push_back(layoutWork[0]+work[0]);}}c[k]=submit;total[k]=layout+submit;}
       }
@@ -447,6 +453,9 @@ void runPaired(RenderContext& context,float scale,int height,const char* onlySce
         for(std::size_t k=0;k<3;++k){auto&t=*targets[k];pixels[k].resize(static_cast<std::size_t>(t.bufferWidth())*t.bufferHeight()*4);require(context.readPixels(t,pixels[k]),"paired full pixels");}
         require(pixels[0]==pixels[1]&&pixels[0]==pixels[2],"paired mode switching pixel mismatch");
       }
+    }
+    for(const auto& v:frameSamples){
+      std::printf("GRID_TRACE scale=%.1f frame=%d arm=%s order=%d layout=%.6f submit=%.6f finish=%.6f gpu=%.6f layout_instr=%.0f layout_cycles=%.0f render_instr=%.0f render_cycles=%.0f layouts=%llu skips=%llu\n",scale,v.frame,names[static_cast<std::size_t>(v.arm)],v.order,v.layout,v.submit,v.finish,v.gpu,v.layoutInstructions,v.layoutCycles,v.renderInstructions,v.renderCycles,static_cast<unsigned long long>(v.layouts),static_cast<unsigned long long>(v.skips));
     }
     for(std::size_t k=0;k<3;++k){
       const bool valid= instructions[k].size()==cpu[k].size();
