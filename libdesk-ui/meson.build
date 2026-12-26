@@ -521,6 +521,8 @@ if is_wayland and not meson.is_subproject()
   test('draw_batches', executable('draw_batches_test', 'tests/draw_batches_test.cpp', dependencies: desk_ui_dep))
   test('occluder_summary', executable('occluder_summary_test', 'tests/occluder_summary_test.cpp',
     dependencies: desk_ui_dep))
+  test('occluder_render_parity', executable('occluder_render_parity_test', 'tests/occluder_render_parity_test.cpp',
+    dependencies: desk_ui_dep), timeout: 120)
   test('text_document', executable('text_document_test', 'tests/text_document_test.cpp', dependencies: desk_ui_dep))
   test('file_name_wrap', executable('file_name_wrap_test', 'tests/file_name_wrap_test.cpp', dependencies: desk_ui_dep))
   test('photo_edit', executable('photo_edit_test', 'tests/photo_edit_test.cpp', dependencies: desk_ui_dep))
