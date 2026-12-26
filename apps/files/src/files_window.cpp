@@ -3653,8 +3653,8 @@ void FilesWindow::refreshCompare() {
     return out;
   };
   ++m_compareRun;
+  m_compare = {}; // the old answer is not for these folders, and after a sync not for what they hold
   if (!m_compareOn || !m_panes[0]->listingId().empty() || !m_panes[1]->listingId().empty()) {
-    m_compare = {};
     for (const auto& pane : m_panes) {
       if (pane != nullptr) {
         pane->setRowMarks({});
@@ -3735,37 +3735,38 @@ void FilesWindow::sendToFolder(bool move) {
 }
 
 void FilesWindow::syncCompare() {
-  if (!m_compareOn || m_panes[1] == nullptr) {
+  if (!m_compareOn || m_panes[1] == nullptr || m_syncing) {
     return;
   }
-  // The lists hold paths relative to the folders that were compared; a pane that moved on since must not count.
-  if (m_comparedDirs != std::pair{m_panes[0]->location(), m_panes[1]->location()}) {
-    refreshCompare();
+  // Only what was compared is sent: a pane that moved on since must not count, nor a compare that still runs.
+  const std::pair shown{m_panes[0]->location(), m_panes[1]->location()};
+  if (std::pair{m_compare.leftRoot, m_compare.rightRoot} != shown) {
+    if (m_comparedDirs != shown) {
+      refreshCompare();
+    }
     return;
   }
-  const std::size_t from = m_activePane;
-  const fs::path source = from == 0 ? m_comparedDirs.first : m_comparedDirs.second;
-  const fs::path destination = from == 0 ? m_comparedDirs.second : m_comparedDirs.first;
+  const bool fromLeft = m_activePane == 0;
   // One copy job per destination folder: the daemon copies many sources into one folder.
-  std::map<fs::path, std::vector<fs::path>> byFolder;
-  for (const fs::path& rel : from == 0 ? m_compare.sendLeft : m_compare.sendRight) {
-    byFolder[rel.parent_path()].push_back(source / rel);
-  }
-  kLog.debug("sync {} items in {} folders {} -> {}", (from == 0 ? m_compare.sendLeft : m_compare.sendRight).size(),
-             byFolder.size(), source.string(), destination.string());
+  auto byFolder = folder_compare::syncPlan(m_compare, fromLeft);
+  kLog.debug("sync {} items in {} folders {} -> {}", (fromLeft ? m_compare.sendLeft : m_compare.sendRight).size(),
+             byFolder.size(), (fromLeft ? shown.first : shown.second).string(),
+             (fromLeft ? shown.second : shown.first).string());
   if (byFolder.empty()) {
     showToast(i18n::tr("files.toast.in-sync"), false);
     return;
   }
   // One job at a time: the window shows one conflict sheet, so a second job's question would wait unseen.
   for (auto& [folder, sources] : byFolder) {
-    m_syncQueue.emplace_back(destination / folder, std::move(sources));
+    m_syncQueue.emplace_back(folder, std::move(sources));
   }
+  m_syncing = true;
   runSyncQueue();
 }
 
 void FilesWindow::runSyncQueue() {
   if (m_syncQueue.empty()) {
+    m_syncing = false;
     refreshCompare();
     return;
   }

@@ -20,13 +20,16 @@ namespace folder_compare {
   };
 
   struct Result {
+    // The compared folders: the paths below hold for these only, whatever the panes show by now.
+    std::filesystem::path leftRoot;
+    std::filesystem::path rightRoot;
     std::map<std::string, Mark> left; // top-level names
     std::map<std::string, Mark> right;
     std::size_t same = 0;
     std::size_t differ = 0;
     std::size_t onlyLeft = 0;
     std::size_t onlyRight = 0;
-    // What a sync copies, relative to each root: items missing on the other side (a missing folder as a whole) and
+    // What a sync copies, relative to its root: items missing on the other side (a missing folder as a whole) and
     // newer copies, at any depth.
     std::vector<std::filesystem::path> sendLeft;
     std::vector<std::filesystem::path> sendRight;
@@ -37,5 +40,9 @@ namespace folder_compare {
 
   // Walks both trees: run it off the main thread. Hidden names count only when `hidden` (the panes show them).
   [[nodiscard]] Result compare(const std::filesystem::path& left, const std::filesystem::path& right, bool hidden);
+
+  // What a sync from one side copies: each destination folder with its sources, as absolute paths.
+  [[nodiscard]] std::map<std::filesystem::path, std::vector<std::filesystem::path>> syncPlan(const Result& result,
+                                                                                             bool fromLeft);
 
 } // namespace folder_compare
