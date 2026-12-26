@@ -325,6 +325,8 @@ struct fx_renderer {
   struct wl_event_loop* loop;
   // Null until fx_renderer_warm_programs.
   struct program_warmup* warmup;
+  // Bits of enum fx_glass_variant not yet queued on `warmup`; none unless it warms glass.
+  unsigned deferred_glass;
   // Sum of the shadow_bytes of buffers and textures, at most FX_SHADOW_BUDGET_BYTES.
   size_t shadow_bytes;
   // Set around an output frame's build: its submits wait for fx_renderer_kick. Other passes submit before returning.
