@@ -352,7 +352,8 @@ public:
   [[nodiscard]] bool hasConflict() const noexcept { return m_conflictJob.has_value(); }
 
   void onJobChanged(const FileOpsClient::Job& job);
-  // A closing window hands its running jobs to another one, so their conflicts and undo still have a home.
+  // A closing window hands its running jobs to another one, so their conflicts and undo still have a home. Without one
+  // they go on unattended.
   [[nodiscard]] std::set<std::string> takeJobs();
   void adoptJobs(const std::set<std::string>& jobs);
 
