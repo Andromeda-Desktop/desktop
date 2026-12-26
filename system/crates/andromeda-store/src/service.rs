@@ -412,6 +412,21 @@ impl Store {
         Ok(number)
     }
 
+    /// Puts an install that a person asked for in line. A trial of the app that waits or runs becomes this install: the
+    /// last wish counts.
+    fn enqueue_install(&self, source: Source, app: &str, reference: &str) -> u32 {
+        self.used();
+        let number = {
+            // One lock for both, as in `try_out`: the job must not end as a trial in between.
+            let mut trying = lock(&self.0.trying);
+            let number = lock(&self.0.queue).add_from(source, Kind::Install, app, reference);
+            trying.remove(&number);
+            number
+        };
+        self.0.added.notify_one();
+        number
+    }
+
     fn enqueue(&self, kind: Kind, app: &str, reference: &str) -> u32 {
         self.used();
         let number = lock(&self.0.queue).add(kind, app, reference);
@@ -959,9 +974,7 @@ impl Store {
     /// so without a password.
     async fn install(&self, id: &str, #[zbus(connection)] conn: &Connection) -> Result<u32, Error> {
         let app = self.app(id)?;
-        let number = self.enqueue(Kind::Install, &app.id, &app.reference);
-        // The same install as a trial still waited: the last wish counts.
-        lock(&self.0.trying).remove(&number);
+        let number = self.enqueue_install(Source::Flathub, &app.id, &app.reference);
         self.emit_jobs(conn).await;
         Ok(number)
     }
@@ -1114,9 +1127,7 @@ impl Store {
                 snap_reference(&found.ok_or_else(|| Error::Failed(format!("gone: no snap has {}", app.id)))?)
             }
         };
-        self.used();
-        let number = lock(&self.0.queue).add_from(source, Kind::Install, &app.id, &reference);
-        self.0.added.notify_one();
+        let number = self.enqueue_install(source, &app.id, &reference);
         self.emit_jobs(conn).await;
         Ok(number)
     }
