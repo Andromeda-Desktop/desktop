@@ -284,10 +284,12 @@ void GlSharedContext::recreateRootContext() {
 
   eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
   if (m_rootContext != EGL_NO_CONTEXT) {
+    ShaderProgram::unregisterPreloadContext(m_display, m_rootContext, true);
     eglDestroyContext(m_display, m_rootContext);
     m_rootContext = EGL_NO_CONTEXT;
   }
   if (m_spareContext != EGL_NO_CONTEXT) {
+    ShaderProgram::unregisterPreloadContext(m_display, m_spareContext, true);
     eglDestroyContext(m_display, m_spareContext);
     m_spareContext = EGL_NO_CONTEXT;
   }
@@ -361,6 +363,7 @@ EGLContext GlSharedContext::createContext(EGLContext shareContext, std::string_v
 EGLContext GlSharedContext::createContextWithCurrentAttributes(EGLContext shareContext) const {
   EGLContext context = eglCreateContext(m_display, m_config, shareContext, m_contextAttributes.data());
   if (context != EGL_NO_CONTEXT) {
+    ShaderProgram::registerPreloadContext(m_display, context, shareContext);
     // Mesa submits GL work on its own "gdrv" thread, created with each context. The render thread waits for it, so it
     // shares that thread's real-time policy: at SCHED_OTHER a parallel build delays every frame.
     sys::shareSchedulingWithThreads("gdrv");
@@ -450,8 +453,15 @@ void GlSharedContext::cleanup() {
   eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
 
   if (m_rootContext != EGL_NO_CONTEXT) {
+    ShaderProgram::unregisterPreloadContext(m_display, m_rootContext, true);
     eglDestroyContext(m_display, m_rootContext);
     m_rootContext = EGL_NO_CONTEXT;
+  }
+
+  if (m_spareContext != EGL_NO_CONTEXT) {
+    ShaderProgram::unregisterPreloadContext(m_display, m_spareContext, true);
+    eglDestroyContext(m_display, m_spareContext);
+    m_spareContext = EGL_NO_CONTEXT;
   }
 
   eglTerminate(m_display);
