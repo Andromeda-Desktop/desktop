@@ -1,7 +1,8 @@
 //! `/org/andromeda/System1/Sensors`: the ambient light sensor (kernel iio ALS, e.g. `hid_sensor_als`), read on
 //! request: the caller sets the pace, so nothing polls while no one asks. Human presence (HID usage 0x04B1,
 //! fed by Wi-Fi sensing through the patched iwlmld `wifi_presence`): sensing runs and is read each
-//! second only while a client holds a claim.
+//! second only while a client holds a claim. How the display is held (`orientation.rs`): read only while a client
+//! holds a claim, which the compositor does only while the computer is used as a tablet.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -15,6 +16,7 @@ use zbus::message::Header;
 use zbus::{Connection, interface};
 
 use crate::bus::OwnerWatch;
+use crate::orientation::{Accelerometer, Orientation, Settle};
 use crate::polkit;
 use andromeda_rt::logged::Logged;
 
@@ -23,6 +25,21 @@ const PRESENCE_USAGE: &str = "2004b1";
 
 /// Whether any client claims presence; `run` turns sensing on and off from it.
 static CLAIMED: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::Sender::new(false));
+
+/// Whether any client claims orientation; `run_orientation` reads the accelerometer only then.
+static ORIENTATION_CLAIMED: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::Sender::new(false));
+
+const ORIENTATION_INTERVAL: Duration = Duration::from_millis(400);
+
+/// A sensor hub can register its accelerometer after this service starts: looked for this often, this many times.
+const ACCELEROMETER_WAIT: (Duration, u32) = (Duration::from_secs(5), 12);
+
+/// The filesystem root the sensors are read under; a test bus can name another.
+fn sensor_root() -> PathBuf {
+    std::env::var_os("ANDROMEDA_SYSTEM_TEST_ROOT")
+        .filter(|_| polkit::test_bus())
+        .map_or_else(|| PathBuf::from("/"), PathBuf::from)
+}
 
 /// `Presence` values.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -39,11 +56,24 @@ pub struct Sensors {
     /// Unique bus names that claim presence.
     claims: HashMap<String, OwnerWatch>,
     presence: Presence,
+    /// Unique bus names that claim orientation.
+    orientation_claims: HashMap<String, OwnerWatch>,
+    orientation: Orientation,
+    has_orientation: bool,
 }
 
 impl Default for Sensors {
     fn default() -> Self {
-        Self { root: PathBuf::from("/"), claims: HashMap::new(), presence: Presence::Unknown }
+        let root = sensor_root();
+        let has_orientation = Accelerometer::find(&root).is_ok();
+        Self {
+            root,
+            claims: HashMap::new(),
+            presence: Presence::Unknown,
+            orientation_claims: HashMap::new(),
+            orientation: Orientation::Unknown,
+            has_orientation,
+        }
     }
 }
 
@@ -51,6 +81,11 @@ impl Sensors {
     fn publish_claims(&self) {
         let claimed = !self.claims.is_empty();
         CLAIMED.send_if_modified(|current| std::mem::replace(current, claimed) != claimed);
+    }
+
+    fn publish_orientation_claims(&self) {
+        let claimed = !self.orientation_claims.is_empty();
+        ORIENTATION_CLAIMED.send_if_modified(|current| std::mem::replace(current, claimed) != claimed);
     }
 }
 
@@ -116,6 +151,53 @@ impl Sensors {
             self.publish_claims();
         }
     }
+
+    /// True when the display has an accelerometer that `ClaimOrientation` can read.
+    #[zbus(property)]
+    fn has_orientation(&self) -> bool {
+        self.has_orientation
+    }
+
+    /// The edge of the display that points up: 0 unknown (no claim, no sensor, or lying flat since the claim),
+    /// 1 its own top, 2 left, 3 bottom, 4 right.
+    #[zbus(property)]
+    fn orientation(&self) -> u32 {
+        self.orientation as u32
+    }
+
+    /// Follows how the display is held until `ReleaseOrientation` or until the caller leaves the bus.
+    #[allow(clippy::needless_pass_by_value)] // zbus hands the header by value
+    async fn claim_orientation(
+        &mut self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+    ) -> zbus::fdo::Result<()> {
+        polkit::check(conn, &header, "org.andromeda.system.orientation").await?;
+        Accelerometer::find(&self.root).map_err(|e| Error::NotSupported(format!("{e:#}")))?;
+        let owner = header.sender().ok_or_else(|| Error::Failed("no sender".into()))?.to_string();
+        self.orientation_claims.entry(owner.clone()).or_insert_with(|| {
+            let conn = conn.clone();
+            OwnerWatch::spawn(async move {
+                if crate::bus::vanished(&conn, &owner).await.is_ok()
+                    && let Ok(iface) = conn.object_server().interface::<_, Sensors>(PATH).await
+                {
+                    let mut sensors = iface.get_mut().await;
+                    sensors.orientation_claims.remove(&owner);
+                    sensors.publish_orientation_claims();
+                }
+            })
+        });
+        self.publish_orientation_claims();
+        Ok(())
+    }
+
+    #[allow(clippy::needless_pass_by_value)] // zbus hands the header by value
+    fn release_orientation(&mut self, #[zbus(header)] header: Header<'_>) {
+        if let Some(owner) = header.sender() {
+            self.orientation_claims.remove(owner.as_str());
+            self.publish_orientation_claims();
+        }
+    }
 }
 
 /// Turns presence sensing on while some client claims it, and reads it each second; no timer runs otherwise.
@@ -160,6 +242,96 @@ async fn publish(conn: &Connection, presence: Presence) -> zbus::Result<()> {
         sensors.presence_changed(iface.signal_emitter()).await?;
     }
     Ok(())
+}
+
+/// Follows how the display is held while some client claims it; nothing reads the accelerometer otherwise.
+pub async fn run_orientation(conn: Connection) {
+    let mut claimed = ORIENTATION_CLAIMED.subscribe();
+    find_late_accelerometer(&conn).await;
+    loop {
+        if !*claimed.borrow_and_update() {
+            publish_orientation(&conn, Orientation::Unknown).await;
+            if claimed.changed().await.is_err() {
+                return;
+            }
+            continue;
+        }
+        let root = sensor_root();
+        let sensor = tokio::task::spawn_blocking(move || Accelerometer::find(&root)).await;
+        let Ok(Ok(mut sensor)) = sensor else {
+            // Unplugged since the claim: the next claim looks again.
+            publish_orientation(&conn, Orientation::Unknown).await;
+            if claimed.changed().await.is_err() {
+                return;
+            }
+            continue;
+        };
+        let mut settle = Settle::default();
+        let mut tick = tokio::time::interval(ORIENTATION_INTERVAL);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut failures = 0_u32;
+        while *claimed.borrow_and_update() {
+            tokio::select! {
+                _ = tick.tick() => {}
+                r = claimed.changed() => if r.is_err() { return } else { continue },
+            }
+            // A read wakes the sensor hub and can wait for it: never on the bus loop.
+            let read = tokio::task::spawn_blocking(move || {
+                let accel = sensor.read();
+                (sensor, accel)
+            })
+            .await;
+            let Ok((back, accel)) = read else { return };
+            sensor = back;
+            match accel {
+                Ok(accel) => {
+                    failures = 0;
+                    publish_orientation(&conn, settle.update(accel)).await;
+                }
+                Err(e) => {
+                    failures += 1;
+                    if failures == 1 {
+                        log::warn!("sensors: accelerometer: {e:#}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+async fn find_late_accelerometer(conn: &Connection) {
+    let (interval, tries) = ACCELEROMETER_WAIT;
+    for _ in 0..tries {
+        if let Ok(iface) = conn.object_server().interface::<_, Sensors>(PATH).await {
+            let mut sensors = iface.get_mut().await;
+            if sensors.has_orientation {
+                return;
+            }
+            if Accelerometer::find(&sensors.root).is_ok() {
+                sensors.has_orientation = true;
+                if let Err(e) = sensors.has_orientation_changed(iface.signal_emitter()).await {
+                    log::warn!("sensors: {e}");
+                }
+                return;
+            }
+        }
+        tokio::time::sleep(interval).await;
+    }
+}
+
+async fn publish_orientation(conn: &Connection, orientation: Orientation) {
+    let published = async {
+        let iface = conn.object_server().interface::<_, Sensors>(PATH).await?;
+        let mut sensors = iface.get_mut().await;
+        if sensors.orientation != orientation {
+            sensors.orientation = orientation;
+            sensors.orientation_changed(iface.signal_emitter()).await?;
+        }
+        Ok::<(), zbus::Error>(())
+    };
+    if let Err(e) = published.await {
+        log::warn!("sensors: {e}");
+    }
 }
 
 /// The input field directory of `usage` in a HID custom sensor, e.g. `input-7-2004b1`.

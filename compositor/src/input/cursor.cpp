@@ -73,7 +73,7 @@ namespace andromeda {
 
   } // namespace
 
-  Cursor::Cursor(Server& server) : m_server(&server) {
+  Cursor::Cursor(Server& server) : m_server(&server), m_largePointer(server, [this] { showImage(); }) {
     m_cursor = wlr_cursor_create();
     wlr_cursor_attach_output_layout(m_cursor, m_server->outputLayout());
     const Config::Input::Cursor& configured = config().input.cursor;
@@ -119,6 +119,9 @@ namespace andromeda {
       wl_event_source_remove(m_hideTimer);
     }
     setSceneRefocus(SceneRefocus::Idle);
+    if (m_hitRefreshIdle != nullptr) {
+      wl_event_source_remove(m_hitRefreshIdle);
+    }
     // These listen on m_cursor, which wlr_cursor_destroy frees before the members die.
     for (Listener* listener : {&m_motion, &m_motionAbsolute, &m_button, &m_axis, &m_frame, &m_touchDown, &m_touchUp,
                                &m_touchMotion, &m_touchCancel, &m_touchFrame, &m_tabletToolAxis, &m_tabletToolProximity,
@@ -130,6 +133,10 @@ namespace andromeda {
   }
 
   void Cursor::attachInputDevice(wlr_input_device* device) { wlr_cursor_attach_input_device(m_cursor, device); }
+
+  void Cursor::inputDeviceGone(const wlr_input_device* device) {
+    std::erase_if(m_heldButtons, [device](const HeldButton& held) { return held.device == device; });
+  }
   void Cursor::mapInputToOutput(wlr_input_device* device, wlr_output* output) {
     wlr_cursor_map_input_to_output(m_cursor, device, output);
   }
@@ -255,11 +262,70 @@ namespace andromeda {
       return;
     }
     m_cursorHidden = true;
+    m_shake.reset();
+    m_largePointer.drop();
     forwardEffectPointer();
     wlr_cursor_set_surface(m_cursor, nullptr, 0, 0);
   }
 
+  void Cursor::showImage() {
+    if (m_compositorOwnsCursor) {
+      setXcursor(m_compositorCursorName.c_str());
+    } else {
+      applyClientCursor();
+    }
+  }
+
+  void Cursor::endShake() {
+    m_shake.reset();
+    if (m_largePointer.shown()) {
+      m_largePointer.drop();
+      showImage();
+    }
+  }
+
+  void Cursor::followShake(uint32_t timeMsec) {
+    // A held button is work under way, a constraint is a game's, and an app that hides the cursor may draw its own.
+    const bool clientHides = !m_compositorOwnsCursor
+        && m_clientCursorKnown
+        && m_clientCursorShape.empty()
+        && m_clientCursorSurface == nullptr;
+    if (!config().input.cursor.shakeToFind
+        || clientHides
+        || m_activeConstraint != nullptr
+        || !isPassthrough()
+        || m_server->seat()->wlr()->pointer_state.button_count > 0) {
+      endShake();
+      return;
+    }
+    const bool shaking = m_shake.move(timeMsec, m_cursor->x, m_cursor->y);
+    if (m_shake.restless()) {
+      m_largePointer.prepare(m_xcursorTheme, m_xcursorSize);
+    }
+    if (!shaking) {
+      return;
+    }
+    if (m_largePointer.shown()) {
+      m_largePointer.stay();
+      return;
+    }
+    const Output* output = m_server->outputAt(m_cursor->x, m_cursor->y);
+    const float scale = output != nullptr ? output->wlr()->scale : 1.0F;
+    if (!wlr_xcursor_manager_load(m_xcursorManager, scale)) {
+      return;
+    }
+    const wlr_xcursor* arrow = wlr_xcursor_manager_get_xcursor(m_xcursorManager, "default", scale);
+    if (arrow == nullptr || arrow->image_count == 0) {
+      return;
+    }
+    m_largePointer.show(*arrow->images[0], m_xcursorSize, scale);
+    if (m_largePointer.shown()) {
+      wlr_cursor_set_surface(m_cursor, nullptr, 0, 0);
+    }
+  }
+
   void Cursor::forwardEffectPointer() {
+    m_largePointer.moveTo(m_cursor->x, m_cursor->y);
     if (m_server->effects().cursorEffectActive()) {
       m_server->effects().pointerMoved(m_cursor->x, m_cursor->y, !m_cursorHidden);
     }
@@ -374,7 +440,7 @@ namespace andromeda {
       setXcursor(m_clientCursorShape.c_str());
       return;
     }
-    if (!m_cursorHidden) {
+    if (!imageWithheld()) {
       wlr_cursor_set_surface(m_cursor, surface, hotspotX, hotspotY);
     }
     m_activeXcursorManager = nullptr;
@@ -404,7 +470,7 @@ namespace andromeda {
       setXcursor(m_clientCursorShape.c_str());
       return;
     }
-    if (!m_cursorHidden) {
+    if (!imageWithheld()) {
       wlr_cursor_set_surface(m_cursor, m_clientCursorSurface, m_clientCursorHotspotX, m_clientCursorHotspotY);
     }
     m_activeXcursorManager = nullptr;
@@ -500,15 +566,16 @@ namespace andromeda {
 
     m_clientCursorShape.clear();
     if (!m_compositorOwnsCursor) {
-      if (wasPromoted && !m_cursorHidden) {
+      if (wasPromoted && !imageWithheld()) {
         wlr_cursor_set_surface(m_cursor, m_clientCursorSurface, m_clientCursorHotspotX, m_clientCursorHotspotY);
       }
       m_activeXcursorManager = nullptr;
       m_activeXcursorName.clear();
     }
     // wlroots paces a visible raw surface. When Andromeda has detached it for a
-    // compositor override or cursor hiding, complete Xwayland's callback here.
-    if (m_compositorOwnsCursor || m_cursorHidden) {
+    // compositor override, cursor hiding or the large arrow, complete Xwayland's
+    // callback here.
+    if (m_compositorOwnsCursor || imageWithheld()) {
       finishClientCursorFrame();
     }
   }
@@ -579,13 +646,13 @@ namespace andromeda {
       return;
     }
     m_launchBusy = busy;
-    if (!m_cursorHidden && m_activeXcursorManager != nullptr && m_activeXcursorName == "default") {
+    if (!imageWithheld() && m_activeXcursorManager != nullptr && m_activeXcursorName == "default") {
       wlr_cursor_set_xcursor(m_cursor, m_activeXcursorManager, effectiveXcursor("default"));
     }
   }
 
   void Cursor::setXcursor(const char* name) {
-    if (!m_cursorHidden) {
+    if (!imageWithheld()) {
       wlr_cursor_set_xcursor(m_cursor, m_xcursorManager, effectiveXcursor(name));
     }
     m_activeXcursorManager = m_xcursorManager;
@@ -1028,7 +1095,8 @@ namespace andromeda {
     const double oldY = m_cursor->y;
     wlr_cursor_move(m_cursor, &event->pointer->base, dx, dy);
     hoverMoved();
-    processMotion(event->time_msec, oldX, oldY);
+    queueMotion(event->time_msec, oldX, oldY);
+    followShake(event->time_msec);
   }
 
   void Cursor::handleMotionAbsolute(void* data) {
@@ -1072,11 +1140,17 @@ namespace andromeda {
     wlr_cursor_move(m_cursor, &event->pointer->base, dx, dy);
     // A remote pointer's coordinates refer to the unmagnified picture it sees, so only a local one points at the screen.
     hoverMoved(m_server->physicalInputDevice(&event->pointer->base));
-    processMotion(event->time_msec, oldX, oldY);
+    queueMotion(event->time_msec, oldX, oldY);
+    followShake(event->time_msec);
   }
 
   void Cursor::handleButton(void* data) {
     auto* event = static_cast<wlr_pointer_button_event*>(data);
+    const HeldButton held{.device = &event->pointer->base, .button = event->button};
+    std::erase(m_heldButtons, held);
+    if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
+      m_heldButtons.push_back(held);
+    }
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr && (capture->capabilities() & 2U) != 0) {
       m_server->notifyIdleActivity();
       if (m_server->physicalInputDevice(&event->pointer->base)) {
@@ -1162,7 +1236,8 @@ namespace andromeda {
   }
 
   void Cursor::processButton(uint32_t timeMsec, uint32_t button, wl_pointer_button_state state) {
-    flushGrabMotion();
+    endShake();
+    flushMotion();
     std::optional<Keybind> release;
     if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
       if (const auto it = m_releaseBinds.find(button); it != m_releaseBinds.end()) {
@@ -1548,6 +1623,11 @@ namespace andromeda {
           m_server->focusView(target, FocusReason::PointerPress);
           m_ssdButtonPress = {target, hit->part};
           target->ssdFrame()->setPressed(hit->part);
+        } else if (button == BTN_RIGHT && hit->part != SsdFramePart::Resize) {
+          m_server->focusView(target, FocusReason::PointerPress);
+          if (DesktopShell* shell = m_server->desktopShell()) {
+            shell->showWindowMenu(*target, m_cursor->x, m_cursor->y);
+          }
         }
         m_swallowedButtons.push_back(button);
         return;
@@ -1575,6 +1655,11 @@ namespace andromeda {
           button == BTN_MIDDLE && keyboardFree && home != nullptr && home->layoutConfig().tabs.middleClickCloses
       ) {
         hit->tab->requestClose();
+      } else if (button == BTN_RIGHT && keyboardFree) {
+        m_server->focusView(hit->tab, FocusReason::PointerPress);
+        if (DesktopShell* shell = m_server->desktopShell()) {
+          shell->showWindowMenu(*hit->tab, m_cursor->x, m_cursor->y);
+        }
       }
       m_swallowedButtons.push_back(button);
       return;
@@ -1709,7 +1794,7 @@ namespace andromeda {
   }
 
   void Cursor::handleAxis(void* data) {
-    flushGrabMotion();
+    flushMotion();
     auto* event = static_cast<wlr_pointer_axis_event*>(data);
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr && (capture->capabilities() & 2U) != 0) {
       m_server->notifyIdleActivity();
@@ -1881,7 +1966,65 @@ namespace andromeda {
     if (Overview* overview = m_server->overview()) {
       overview->handleTouchpadFrame();
     }
-    wlr_seat_pointer_notify_frame(m_server->seat()->wlr());
+    // The move this frame event closes is still waiting: its own frame event follows it.
+    if (!m_waitingMotion) {
+      wlr_seat_pointer_notify_frame(m_server->seat()->wlr());
+    }
+  }
+
+  bool Cursor::motionWaits() const {
+    const wlr_seat* seat = m_server->seat()->wlr();
+    if (!isPassthrough()
+        || m_trackerDrag
+        || m_activeConstraint != nullptr
+        || seat->drag != nullptr
+        || !m_heldButtons.empty()) {
+      return false;
+    }
+    wlr_surface* surface = seat->pointer_state.focused_surface;
+    if (surface == nullptr) {
+      return true;
+    }
+    const wl_client* client = wl_resource_get_client(surface->resource);
+    wlr_relative_pointer_v1* relative = nullptr;
+    wl_list_for_each(relative, &m_server->relativePointerManager()->relative_pointers, link) {
+      if (wl_resource_get_client(relative->resource) == client) {
+        return false;
+      }
+    }
+    // Most games say nothing about themselves, but they fill the screen.
+    const View* view = View::fromSurface(surface);
+    return m_server->surfaceContentType(surface) != ContentType::Game
+        && m_server->surfaceContentType(wlr_surface_get_root_surface(surface)) != ContentType::Game
+        && (view == nullptr || !view->currentFullscreen());
+  }
+
+  void Cursor::queueMotion(uint32_t timeMsec, double oldX, double oldY) {
+    if (m_waitingMotion) {
+      oldX = m_waitingMotion->oldX;
+      oldY = m_waitingMotion->oldY;
+    }
+    Output* output = motionWaits() ? m_server->outputAt(m_cursor->x, m_cursor->y) : nullptr;
+    // Headless and nested outputs report no refresh: 60 Hz.
+    const uint64_t refreshMhz = output != nullptr && output->wlr()->refresh > 0 ? output->wlr()->refresh : 60'000;
+    if (output != nullptr
+        && output->wlr()->enabled
+        && (monotonicNsec() - m_motionShownNs) * refreshMhz < 1'000'000'000'000) {
+      m_waitingMotion = {.timeMsec = timeMsec, .oldX = oldX, .oldY = oldY};
+      output->requestFrame();
+      // Its action can turn this output off, which its own frame must not do.
+      updateHotCorner();
+      return;
+    }
+    processMotion(timeMsec, oldX, oldY);
+  }
+
+  void Cursor::flushMotion() {
+    flushGrabMotion();
+    if (const auto waiting = std::exchange(m_waitingMotion, std::nullopt)) {
+      processMotion(waiting->timeMsec, waiting->oldX, waiting->oldY);
+      wlr_seat_pointer_notify_frame(m_server->seat()->wlr());
+    }
   }
 
   void Cursor::deferGrabMotion() {
@@ -1926,6 +2069,8 @@ namespace andromeda {
   }
 
   void Cursor::processMotion(uint32_t timeMsec, double oldX, double oldY, bool allowFocusChange) {
+    m_waitingMotion.reset();
+    m_motionShownNs = monotonicNsec();
     followTapPress();
     if (processTrackerDragMotion(timeMsec, oldX, oldY)) {
       return;
@@ -2219,6 +2364,21 @@ namespace andromeda {
   void Cursor::refocusAfterWorkspaceSwitch() {
     if (config().input.focus.followsMouseEnabled()) {
       setSceneRefocus(SceneRefocus::Queued);
+    }
+  }
+
+  void Cursor::refreshAfterHitChange() {
+    if (m_hitRefreshIdle == nullptr) {
+      m_hitRefreshIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_server->display()), onHitRefreshIdle, this);
+    }
+  }
+
+  void Cursor::onHitRefreshIdle(void* data) {
+    auto* self = static_cast<Cursor*>(data);
+    // wayland frees an idle source after it fires.
+    self->m_hitRefreshIdle = nullptr;
+    if (Output* output = self->m_server->outputAt(self->m_cursor->x, self->m_cursor->y)) {
+      output->refreshPointerOnHitChange();
     }
   }
 
@@ -2831,16 +2991,12 @@ namespace andromeda {
   }
 
   void Cursor::restorePlane() {
-    if (m_cursorHidden) {
+    if (imageWithheld()) {
       return;
     }
     // wlroots tries the hardware plane only for a new image and skips one it already shows.
     wlr_cursor_unset_image(m_cursor);
-    if (m_compositorOwnsCursor) {
-      setXcursor(m_compositorCursorName.c_str());
-    } else {
-      applyClientCursor();
-    }
+    showImage();
   }
 
   bool Cursor::pointerFocusPinned() const {

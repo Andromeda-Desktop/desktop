@@ -1,23 +1,19 @@
 #include "shell/settings/settings_content_default_apps.h"
 
 #include "i18n/i18n.h"
-#include "shell/settings/settings_content.h"
-#include "shell/settings/settings_content_common.h"
-#include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_pieces.h"
 #include "system/default_app_candidates.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
-#include "ui/palette.h"
 #include "ui/style.h"
 
 #include <algorithm>
 #include <optional>
+#include <utility>
 
 namespace settings {
 
   namespace {
-
-    constexpr float kSelectWidth = 260.0F;
 
     std::string_view categoryLabelKey(default_apps::Category category) {
       switch (category) {
@@ -43,7 +39,7 @@ namespace settings {
       return {};
     }
 
-    void addCategoryRow(Flex& body, const SettingsDefaultAppsContext& ctx, default_apps::Category category) {
+    void addCategory(Flex& grid, const SettingsDefaultAppsContext& ctx, default_apps::Category category) {
       const std::vector<const DesktopEntry*> candidates = default_apps::candidatesForCategory(ctx.entries, category);
       if (candidates.empty()) {
         return;
@@ -60,35 +56,36 @@ namespace settings {
         ids.push_back(id);
         labels.push_back(entry->name);
       }
-      body.addChild(SettingsControlFactory::makeRow(
-          i18n::tr(categoryLabelKey(category)),
-          ui::select({
-              .options = std::move(labels),
-              .selectedIndex = selected,
-              // No default yet (or one not installed): the trigger says so instead of showing the first app.
-              .clearSelection = !selected.has_value(),
-              .placeholder = i18n::tr("settings.default-apps.none"),
-              .fontSize = Style::fontSizeBody * ctx.scale,
-              .controlHeight = Style::controlHeight * ctx.scale,
-              .glyphSize = Style::fontSizeBody * ctx.scale,
-              .width = kSelectWidth * ctx.scale,
-              .height = Style::controlHeight * ctx.scale,
-              .onSelectionChanged = [set = ctx.setDefault, category, ids = std::move(ids)](
-                                        std::size_t index, std::string_view
-                                    ) { set(category, ids[index]); },
-          }),
-          ctx.scale
-      ));
+      grid.addChild(
+          pieces::titled(
+              i18n::tr(categoryLabelKey(category)),
+              ui::select({
+                  .options = std::move(labels),
+                  .selectedIndex = selected,
+                  // No default yet (or one not installed): the trigger says so instead of showing the first app.
+                  .clearSelection = !selected.has_value(),
+                  .placeholder = i18n::tr("settings.default-apps.none"),
+                  .fontSize = Style::fontSizeBody * ctx.scale,
+                  .controlHeight = Style::controlHeight * ctx.scale,
+                  .glyphSize = Style::fontSizeBody * ctx.scale,
+                  .height = Style::controlHeight * ctx.scale,
+                  .onSelectionChanged = [set = ctx.setDefault, category, ids = std::move(ids)](
+                                            std::size_t index, std::string_view
+                                        ) { set(category, ids[index]); },
+              }),
+              ctx.scale
+          )
+      );
     }
 
   } // namespace
 
   void addSettingsDefaultApps(Flex& content, const SettingsDefaultAppsContext& ctx) {
-    Flex* body = addSettingsCard(content, {}, ctx.scale);
+    auto grid = pieces::thirds(ctx.scale);
     for (const default_apps::CategorySpec& spec : default_apps::categories()) {
-      addCategoryRow(*body, ctx, spec.category);
+      addCategory(*grid, ctx, spec.category);
     }
-    addSettingsRowSeparators(*body, ctx.scale);
+    content.addChild(std::move(grid));
   }
 
 } // namespace settings

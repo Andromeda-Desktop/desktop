@@ -4,6 +4,8 @@
 #include "dbus/dbus.h"
 #include "dbus/screencast.h"
 #include "pipewire/pipewire.h"
+#include "protocols/crash_capture.h"
+#include "release_version.h"
 #include "andromeda/ipc.h"
 #include "wayland/wayland.h"
 
@@ -17,6 +19,7 @@
 #include <unistd.h>
 
 int main(int argc, char** argv) {
+  andromeda::crash::install("xdg-desktop-portal-andromeda", ANDROMEDA_RELEASE);
   try {
     for (int i = 1; i < argc; i += 2) {
       if (std::strcmp(argv[i], "--trust-shell") != 0 || i + 1 == argc) {

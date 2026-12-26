@@ -107,7 +107,7 @@ void UDisksService::mount(const std::string& blockPath, const std::string& name,
           kLog.warn("mount {} failed: {}", blockPath, err->what());
           return;
         }
-        kLog.info("mounted {} at {}", name, mountPoint);
+        kLog.info("mounted {} at {}", Private{name}, mountPoint);
         if (m_mountedCallback) {
           m_mountedCallback({.blockPath = blockPath, .label = name, .mountPoint = mountPoint});
         }

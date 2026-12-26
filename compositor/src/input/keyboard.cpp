@@ -308,6 +308,8 @@ namespace andromeda {
   }
 
   void Keyboard::handleModifiers() {
+    // A client gets the pointer's move before the key that came after it.
+    m_server->cursor()->flushMotion();
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr && (capture->capabilities() & 1U) != 0) {
       if (!m_syncingLayout && !m_server->syncingKeyboardLocks() && !m_virtual) {
         m_server->rememberKeyboardInputSource(*this);
@@ -368,6 +370,7 @@ namespace andromeda {
 
   void Keyboard::handleKey(void* data) {
     auto* event = static_cast<wlr_keyboard_key_event*>(data);
+    m_server->cursor()->flushMotion();
     // Virtual keyboards are never filtered; what the filter lets through comes back on its own keyboard.
     if (AssistKeyboard* assist = m_server->assistKeyboard();
         assist != nullptr && !m_virtual && !AssistKeyboard::owns(m_keyboard) && assist->filter(*this, *event)) {
@@ -531,10 +534,10 @@ namespace andromeda {
     const TypingPlan plan = planTyping(
         m_keyboard->keymap, xkb_state_serialize_layout(m_keyboard->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE), text, !x11
     );
-    for (const char32_t codepoint : plan.dropped) {
+    if (!plan.dropped.empty()) {
       kLog.debug(
-          "insert_text dropped U+{:04X}: {}", static_cast<uint32_t>(codepoint),
-          x11 ? "not in the keymap, which an X11 window needs" : "no key types it"
+          "insert_text dropped {} characters: {}", plan.dropped.size(),
+          x11 ? "not in the keymap, which an X11 window needs" : "no key types them"
       );
     }
     m_server->notifyInputActivity();

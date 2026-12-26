@@ -75,18 +75,19 @@ with zipfile.ZipFile(sys.argv[1]) as z:
 PY
 }
 ptr() { run "$POINTER" 1280 720 "$@" > /dev/null; }
-drag() { # from to: a drag in steps past the start threshold, a rest on the target, then the drop
+drag() { # from to: a drag in steps past the start threshold, a rest on the target until Files takes it, then the drop
   local from=($1) to=($2)
   ptr move "${from[0]}" "${from[1]}" pause 450 press 272 \
     move $((from[0] + 6)) $((from[1] + 6)) move $((from[0] + 20)) $((from[1] + 20)) \
     move $(((from[0] + to[0]) / 2)) $(((from[1] + to[1]) / 2)) move "${to[0]}" "${to[1]}" \
-    pause 150 move $((to[0] + 1)) "${to[1]}" pause 50 release 272
+    pause 600 move $((to[0] + 1)) "${to[1]}" pause 50 release 272
 }
-# The geometry of a row in the left (smallest x) or right (largest x) pane.
+# The geometry of a row in the left pane (smallest x) or the right one. The right pane slides in from beyond the window's
+# edge and writes its places on the way, so there the last one counts: a drop on an earlier one is a drop on the desktop.
 pane_at() { # left|right, row name
-  local order=-n
-  [[ $1 == right ]] && order=-rn
-  read -r x y <<< "$(tail -n +"${SPLIT_MARK:-1}" "$OUT/files.log" | grep -E "geometry item $2 " | awk '{print $(NF-1), $NF}' | sort $order | head -n 1)"
+  local pick="sort -n"
+  [[ $1 == right ]] && pick=tac
+  read -r x y <<< "$(tail -n +"${SPLIT_MARK:-1}" "$OUT/files.log" | grep -E "geometry item $2 " | awk '{print $(NF-1), $NF}' | $pick | head -n 1)"
   [[ -n ${x:-} ]] || fail "no geometry for $2 in the $1 pane"
   echo "$((WX + x)) $((WY + y))"
 }
@@ -160,7 +161,9 @@ wait_for "Split View did not open" logged "split view on"
 action go "[<'$DEST'>]"
 wait_for "the right pane did not go to Out" logged "location $DEST"
 wait_for "the right pane lists no keep.txt" logged "geometry item keep.txt "
-sleep 0.3 # the pane slide settles before the row positions are read
+# At rest the window writes the place of the split, and with its next frame those of the rows.
+slid() { awk '/geometry split / { f = 1; ok = 0 } f && /geometry item keep.txt / { ok = 1 } END { exit !ok }' "$OUT/files.log"; }
+wait_for "the right pane does not come to rest" slid
 drag "$(pane_at left b.txt)" "$(pane_at right keep.txt)"
 wait_for "the drag did not start from the archive" logged "drag out 1 items from secret.zip"
 wait_for "b.txt did not land in Out" test -f "$DEST/b.txt"

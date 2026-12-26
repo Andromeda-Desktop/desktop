@@ -10,6 +10,8 @@ OUT=${OUT:-$(pwd)/artifacts/thread-idle}
 export ALLOWED=${ALLOWED:-dsk-log}
 source "$(dirname "$0")/lib.sh"
 boot_headless 1
+# The bar without its stats: they read the computer on a thread of their own for as long as they show (stats_pill.sh).
+printf '\n[bar.default]\ncenter = ["clock_room"]\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 
 with_noctalia '
   poll_for 10 "$NOCTALIA" msg debug-threads > /dev/null 2>&1 || true

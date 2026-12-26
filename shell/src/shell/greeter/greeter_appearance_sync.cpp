@@ -19,7 +19,6 @@
 #include "render/core/box_blur.h"
 #include "render/core/image_file_loader.h"
 #include "render/core/shared_texture_cache.h"
-#include "greeter/login_users.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/session/session_action_meta.h"
 #include "shell/auth/auth_layout.h"
@@ -310,9 +309,8 @@ namespace {
     std::string greeterSyncWallpaper;
     std::unordered_set<std::string> bakesInFlight;
     bool inSessionPolkit = false;
-    // Logical output sizes and accounts, as the greeter lays itself out over them.
+    // Logical output sizes, as the greeter lays itself out over them.
     std::vector<std::pair<int, int>> greeterScreens;
-    std::size_t greeterAccounts = 1;
   };
 
   // Fallback single wallpaper when no per-output map is usable.
@@ -389,8 +387,7 @@ namespace {
             {.glassClock = lock.clockMaterial == "glass",
              .greeting = greeting,
              .restHint = true,
-             .status = true,
-             .accounts = snapshot.greeterAccounts},
+             .status = true},
         .screens = snapshot.greeterScreens,
     };
   }
@@ -401,9 +398,9 @@ namespace {
     const auto size = std::filesystem::file_size(source, ec);
     const auto mtime = std::filesystem::last_write_time(source, ec).time_since_epoch().count();
     std::string id = std::format(
-        "{}|{}|{}|{:.3f}|{:.3f}|{:.3f}|{}|{}|{}|{}|{}|{}|{}", source.string(), size, mtime, look.blur, look.dim,
+        "{}|{}|{}|{:.3f}|{:.3f}|{:.3f}|{}|{}|{}|{}|{}|{}", source.string(), size, mtime, look.blur, look.dim,
         kBakedBlur, static_cast<int>(look.input.layout), look.input.clockSize, look.input.clockFill,
-        look.input.clockLines, look.slots.greeting, look.slots.glassClock, look.slots.accounts
+        look.input.clockLines, look.slots.greeting, look.slots.glassClock
     );
     for (const auto& [width, height] : look.screens) {
       id += std::format("|{}x{}", width, height);
@@ -1257,7 +1254,6 @@ namespace {
         .bakesInFlight = g_bakesInFlight,
         .inSessionPolkit = polkit_session::likelySupportsInSessionPolkitAgent(logindOnSystemBus),
         .greeterScreens = {},
-        .greeterAccounts = listUsers().size(),
     };
     if (platform != nullptr) {
       for (const auto& output : platform->outputs()) {

@@ -2,7 +2,7 @@
 
 #include "calendar/calendar_reminders.h"
 #include "calendar/event_link.h"
-#include "core/lazy_library.h"
+#include "calendar/ical_library.h"
 #include "core/log.h"
 #include "render/core/color.h"
 
@@ -11,65 +11,16 @@
 #include <chrono>
 #include <cstdint>
 #include <ctime>
-#include <libical/ical.h>
-#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
-// libical 4 renamed the duration call; Debian and Ubuntu ship libical 3.
-#if ICAL_CHECK_VERSION(4, 0, 0)
-#define LIBICAL_DURATION_SECONDS icaldurationtype_as_utc_seconds
-#else
-#define LIBICAL_DURATION_SECONDS icaldurationtype_as_int
-#endif
-// Expands the name before X stringifies it.
-#define LIBICAL_X_(X, name) X(name)
-// clang-format off
-#define LIBICAL_FUNCTIONS(X) \
-  X(icalcomponent_count_errors) X(icalcomponent_free) X(icalcomponent_get_description) \
-  X(icalcomponent_get_dtend) X(icalcomponent_get_dtstart) X(icalcomponent_get_first_component) \
-  X(icalcomponent_get_first_property) X(icalcomponent_get_location) X(icalcomponent_get_next_component) \
-  X(icalcomponent_get_next_property) X(icalcomponent_get_recurrenceid) X(icalcomponent_get_status) \
-  X(icalcomponent_get_summary) X(icalcomponent_get_uid) X(icalcomponent_isa) X(icalcomponent_new_from_string) \
-  LIBICAL_X_(X, LIBICAL_DURATION_SECONDS) X(icalparameter_get_related) X(icalproperty_get_action) \
-  X(icalproperty_get_color) X(icalproperty_get_first_parameter) X(icalproperty_get_rdate) \
-  X(icalproperty_get_rrule) X(icalproperty_get_trigger) X(icalproperty_get_url) X(icalproperty_get_x) \
-  X(icalproperty_get_x_name) X(icalproperty_recurrence_is_excluded) X(icalrecur_iterator_free) \
-  X(icalrecur_iterator_new) X(icalrecur_iterator_next) X(icalrecur_iterator_set_start) X(icaltime_as_timet) \
-  X(icaltime_as_timet_with_zone) X(icaltime_compare) X(icaltime_convert_to_zone) \
-  X(icaltime_from_timet_with_zone) X(icaltime_get_timezone) X(icaltime_is_date) X(icaltime_is_null_time) \
-  X(icaltime_is_utc) X(icaltime_is_valid_time) X(icaltime_null_date) X(icaltime_null_time) X(icaltime_span_new) \
-  X(icaltimezone_get_utc_timezone) X(icaltriggertype_is_bad_trigger)
-// clang-format on
-LAZY_LIBRARY(LibicalApi, libical, LAZY_SONAME_ICAL, LIBICAL_FUNCTIONS)
-
 namespace calendar {
 
   namespace {
     constexpr Logger kLog("ical-parser");
-
-    struct ICalComponentDeleter {
-      void operator()(icalcomponent* component) const {
-        if (component != nullptr) {
-          libical().icalcomponent_free(component);
-        }
-      }
-    };
-
-    using ICalComponentPtr = std::unique_ptr<icalcomponent, ICalComponentDeleter>;
-
-    struct ICalRecurDeleter {
-      void operator()(icalrecur_iterator* iterator) const {
-        if (iterator != nullptr) {
-          libical().icalrecur_iterator_free(iterator);
-        }
-      }
-    };
-
-    using ICalRecurPtr = std::unique_ptr<icalrecur_iterator, ICalRecurDeleter>;
 
     // Days and weeks count as fixed 24h spans. libical 4's icaldurationtype_as_seconds() returns 0
     // for any duration with days or weeks.
@@ -159,19 +110,23 @@ namespace calendar {
       return localMidnight(t);
     }
 
-    std::chrono::system_clock::time_point timePointFromICal(icaltimetype t) {
-      if (libical().icaltime_is_null_time(t) || !libical().icaltime_is_valid_time(t)) {
-        return {};
-      }
-      if (libical().icaltime_is_date(t)) {
-        return localMidnight(t);
-      }
-      if (isFloatingDateTime(t)) {
-        return localDateTime(t);
-      }
-      const icaltimetype utc = libical().icaltime_convert_to_zone(t, libical().icaltimezone_get_utc_timezone());
-      return fromUnix(libical().icaltime_as_timet(utc));
+  } // namespace
+
+  std::chrono::system_clock::time_point timePointFromICal(icaltimetype t) {
+    if (libical().icaltime_is_null_time(t) || !libical().icaltime_is_valid_time(t)) {
+      return {};
     }
+    if (libical().icaltime_is_date(t)) {
+      return localMidnight(t);
+    }
+    if (isFloatingDateTime(t)) {
+      return localDateTime(t);
+    }
+    const icaltimetype utc = libical().icaltime_convert_to_zone(t, libical().icaltimezone_get_utc_timezone());
+    return fromUnix(libical().icaltime_as_timet(utc));
+  }
+
+  namespace {
 
     icaltimetype utcICalTime(std::chrono::system_clock::time_point t) {
       return libical().icaltime_from_timet_with_zone(toUnix(t), false, libical().icaltimezone_get_utc_timezone());
@@ -230,23 +185,27 @@ namespace calendar {
       return std::ranges::contains(exclusions, occurrence);
     }
 
-    // VALARM ACTION policy: DISPLAY and AUDIO both mean "alert the user on this device" and map onto
-    // a toast. EMAIL is server-side delivery (honoring it would double-notify), PROCEDURE asks us to
-    // run a script, and NONE/X are not actionable. ACTION is mandatory per RFC 5545, but a feed that
-    // omits it still means "alert me".
-    bool alarmActionIsNotifiable(icalcomponent* alarm) {
-      icalproperty* action = libical().icalcomponent_get_first_property(alarm, ICAL_ACTION_PROPERTY);
-      if (action == nullptr) {
-        return true;
-      }
-      switch (libical().icalproperty_get_action(action)) {
-      case ICAL_ACTION_DISPLAY:
-      case ICAL_ACTION_AUDIO:
-        return true;
-      default:
-        return false;
-      }
+  } // namespace
+
+  // VALARM ACTION policy: DISPLAY and AUDIO both mean "alert the user on this device" and map onto
+  // a toast. EMAIL is server-side delivery (honoring it would double-notify), PROCEDURE asks us to
+  // run a script, and NONE/X are not actionable. ACTION is mandatory per RFC 5545, but a feed that
+  // omits it still means "alert me".
+  bool alarmActionIsNotifiable(icalcomponent* alarm) {
+    icalproperty* action = libical().icalcomponent_get_first_property(alarm, ICAL_ACTION_PROPERTY);
+    if (action == nullptr) {
+      return true;
     }
+    switch (libical().icalproperty_get_action(action)) {
+    case ICAL_ACTION_DISPLAY:
+    case ICAL_ACTION_AUDIO:
+      return true;
+    default:
+      return false;
+    }
+  }
+
+  namespace {
 
     // Reminder lead times of `component`, in seconds before DTSTART. REPEAT/DURATION inside a VALARM
     // are deliberately ignored: they describe a snooze ladder ("re-alert N more times"), and without
@@ -305,6 +264,34 @@ namespace calendar {
       calendar::normalizeReminderLeads(leads);
       return leads;
     }
+
+  } // namespace
+
+  bool alarmSaysNone(icalcomponent* alarm) {
+    icalproperty* action = libical().icalcomponent_get_first_property(alarm, ICAL_ACTION_PROPERTY);
+    // libical has no name for this value and keeps its text.
+    char* text = action != nullptr ? libical().icalproperty_get_value_as_string_r(action) : nullptr;
+    const bool none = text != nullptr && std::string_view{text} == "NONE";
+    libical().icalmemory_free_buffer(text);
+    return none;
+  }
+
+  std::optional<std::vector<std::int32_t>>
+  componentReminders(icalcomponent* component, const CalendarEvent& event, bool recurring) {
+    if (auto leads = alarmLeadSeconds(component, event, recurring); !leads.empty()) {
+      return leads;
+    }
+    for (icalcomponent* alarm = libical().icalcomponent_get_first_component(component, ICAL_VALARM_COMPONENT);
+         alarm != nullptr; alarm = libical().icalcomponent_get_next_component(component, ICAL_VALARM_COMPONENT)) {
+      if (alarmSaysNone(alarm)) {
+        return std::vector<std::int32_t>{};
+      }
+    }
+    // A feed without usable alarms says nothing about reminders, so the default lead applies.
+    return std::nullopt;
+  }
+
+  namespace {
 
     std::string extractComponentColor(icalcomponent* component) {
       if (component == nullptr) {
@@ -385,38 +372,65 @@ namespace calendar {
       event.end = timePointFromICal(end);
       event.allDay = libical().icaltime_is_date(start) != 0;
       const bool recurring = hasProperty(component, ICAL_RRULE_PROPERTY) || hasProperty(component, ICAL_RDATE_PROPERTY);
-      // A feed without usable alarms says nothing about reminders, so the default lead applies.
-      if (auto leads = alarmLeadSeconds(component, event, recurring); !leads.empty()) {
-        event.reminderLeadSeconds = std::move(leads);
-      }
+      event.reminderLeadSeconds = componentReminders(component, event, recurring);
       event.colorHex = extractComponentColor(component);
       return event;
     }
 
     std::optional<std::chrono::system_clock::time_point> recurrenceId(icalcomponent* component) {
-      if (!hasProperty(component, ICAL_RECURRENCEID_PROPERTY)) {
-        return std::nullopt;
-      }
-      const icaltimetype id = libical().icalcomponent_get_recurrenceid(component);
-      if (libical().icaltime_is_null_time(id) || !libical().icaltime_is_valid_time(id)) {
-        return std::nullopt;
-      }
-      return timePointFromICal(id);
+      const auto id = recurrenceTime(component);
+      return id != std::chrono::system_clock::time_point{} ? std::optional{id} : std::nullopt;
     }
 
-    void collectVEvents(icalcomponent* component, std::vector<icalcomponent*>& out) {
-      if (component == nullptr) {
-        return;
-      }
-      if (libical().icalcomponent_isa(component) == ICAL_VEVENT_COMPONENT) {
-        out.push_back(component);
-        return;
-      }
-      for (icalcomponent* child = libical().icalcomponent_get_first_component(component, ICAL_ANY_COMPONENT);
-           child != nullptr; child = libical().icalcomponent_get_next_component(component, ICAL_ANY_COMPONENT)) {
-        collectVEvents(child, out);
-      }
+  } // namespace
+
+  std::chrono::system_clock::time_point recurrenceTime(icalcomponent* component) {
+    icalproperty* property = libical().icalcomponent_get_first_property(component, ICAL_RECURRENCEID_PROPERTY);
+    if (property == nullptr) {
+      return {};
     }
+    icaltimetype time = libical().icalcomponent_get_recurrenceid(component);
+    const icalparameter* parameter = libical().icalproperty_get_first_parameter(property, ICAL_TZID_PARAMETER);
+    const char* tzid = parameter != nullptr ? libical().icalparameter_get_tzid(parameter) : nullptr;
+    for (icalcomponent* parent = component; tzid != nullptr && parent != nullptr && isFloatingDateTime(time);
+         parent = libical().icalcomponent_get_parent(parent)) {
+      time.zone = libical().icalcomponent_get_timezone(parent, tzid);
+    }
+    return timePointFromICal(time);
+  }
+
+  ICalRecurPtr newRuleIterator(icalproperty* rule, const icaltimetype& start, bool* unbounded) {
+#if ICAL_CHECK_VERSION(4, 0, 0)
+    icalrecurrencetype* recurrence = libical().icalproperty_get_rrule(rule);
+    if (recurrence == nullptr) {
+      return nullptr;
+    }
+    const int count = recurrence->count;
+#else
+    const icalrecurrencetype recurrence = libical().icalproperty_get_rrule(rule);
+    const int count = recurrence.count;
+#endif
+    if (unbounded != nullptr) {
+      *unbounded = count == 0;
+    }
+    return ICalRecurPtr{libical().icalrecur_iterator_new(recurrence, start)};
+  }
+
+  void collectVEvents(icalcomponent* component, std::vector<icalcomponent*>& out) {
+    if (component == nullptr) {
+      return;
+    }
+    if (libical().icalcomponent_isa(component) == ICAL_VEVENT_COMPONENT) {
+      out.push_back(component);
+      return;
+    }
+    for (icalcomponent* child = libical().icalcomponent_get_first_component(component, ICAL_ANY_COMPONENT);
+         child != nullptr; child = libical().icalcomponent_get_next_component(component, ICAL_ANY_COMPONENT)) {
+      collectVEvents(child, out);
+    }
+  }
+
+  namespace {
 
     struct RecurrenceData {
       CalendarEvent base;
@@ -462,6 +476,7 @@ namespace calendar {
         return;
       }
 
+      event.occurrence = event.start;
       const time_t start = toUnix(event.start);
       if (auto it = data.eventIndexByStart.find(start); it != data.eventIndexByStart.end()) {
         if (preferExplicitDuration) {
@@ -491,18 +506,8 @@ namespace calendar {
 
       for (; ruleProperty != nullptr;
            ruleProperty = libical().icalcomponent_get_next_property(component, ICAL_RRULE_PROPERTY)) {
-#if ICAL_CHECK_VERSION(4, 0, 0)
-        icalrecurrencetype* rule = libical().icalproperty_get_rrule(ruleProperty);
-        if (rule == nullptr) {
-          continue;
-        }
-        ICalRecurPtr iterator{libical().icalrecur_iterator_new(rule, componentStart)};
-        const bool unbounded = rule->count == 0;
-#else
-        const icalrecurrencetype rule = libical().icalproperty_get_rrule(ruleProperty);
-        ICalRecurPtr iterator{libical().icalrecur_iterator_new(rule, componentStart)};
-        const bool unbounded = rule.count == 0;
-#endif
+        bool unbounded = false;
+        const ICalRecurPtr iterator = newRuleIterator(ruleProperty, componentStart, &unbounded);
         if (!iterator) {
           continue;
         }
@@ -624,7 +629,8 @@ namespace calendar {
       const icaltimetype componentStart = libical().icalcomponent_get_dtstart(component);
       CalendarEvent event = baseEventFromComponent(component);
 
-      if (recurrenceId(component).has_value()
+      event.occurrence = recurrenceId(component);
+      if (event.occurrence.has_value()
           || (!hasProperty(component, ICAL_RRULE_PROPERTY) && !hasProperty(component, ICAL_RDATE_PROPERTY))) {
         events.push_back(std::move(event));
         continue;

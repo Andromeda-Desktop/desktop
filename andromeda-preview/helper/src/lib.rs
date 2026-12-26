@@ -6,7 +6,9 @@ mod card;
 pub mod decode;
 pub mod font;
 pub mod media;
+pub mod paper;
 pub mod proto;
+pub mod turn;
 pub use andromeda_sandbox as sandbox;
 
 use proto::{
@@ -46,6 +48,11 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
                 }
             }
         }
+        // No reply: the window asks for its pages again after it.
+        if let (Source::Pdf(pdf), proto::OP_PAPER) = (&mut source, req.op) {
+            pdf.set_paper(paper::Paper::from_wire(req.a));
+            continue;
+        }
         if let Source::Media(m) = &mut source {
             match req.op {
                 OP_AUDIO => match m.start_audio(req_fd) {
@@ -79,6 +86,7 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
             (Source::Text(file), proto::OP_CARD) => card::reply(file, req.a).map(|(m, fd)| (m, Some(fd))),
             (Source::Text(file), OP_TEXT) => decode::text_reply(file).map(|(m, fd)| (m, Some(fd))),
             (Source::Pdf(pdf), OP_INFO) => Ok((pdf.info(), None)),
+            (Source::Pdf(pdf), proto::OP_SIZES) => pdf.sizes(req.a).map(|(m, fd)| (m, Some(fd))),
             (Source::Pdf(pdf), OP_RENDER) => pdf.render(req.a, req.b, req.c).map(|(m, fd)| (m, Some(fd))),
             (Source::Pdf(pdf), OP_RENDER_TILE) => {
                 pdf.render_tile(req.a, req.b, req.c, req.d, req.e >> 16, req.e & 0xFFFF).map(|(m, fd)| (m, Some(fd)))
@@ -89,8 +97,12 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
             (Source::Pdf(pdf), OP_SELECT) => pdf.select(req.a, req.b, &payload),
             (Source::Pdf(pdf), OP_ANNOT_ADD) => pdf.annotate(req.a, req.b, req.c, req_fd).map(|m| (m, None)),
             (Source::Pdf(pdf), OP_ANNOT_REMOVE) => pdf.remove_annot(req.b).map(|m| (m, None)),
+            (Source::Pdf(pdf), proto::OP_MARKS) => pdf.marks(req.a),
+            (Source::Pdf(pdf), proto::OP_ANNOT_SHOW) => pdf.show_annot(req.b, req.c != 0).map(|m| (m, None)),
+            (Source::Pdf(pdf), proto::OP_ANNOT_TEXT) => pdf.annot_text(req.b),
+            (Source::Pdf(pdf), proto::OP_ANNOT_COLOR) => pdf.color_annot(req.b, req.c).map(|m| (m, None)),
             (Source::Font(font), OP_RENDER) => font.specimen(req.b, req.c, req.d, req.e).map(|(m, fd)| (m, Some(fd))),
-            (Source::Pdf(pdf), OP_SAVE) => pdf.save(req_fd).map(|m| (m, None)),
+            (Source::Pdf(pdf), OP_SAVE) => pdf.save(req.a == 1, req_fd).map(|m| (m, None)),
             _ => Err(ERR_BAD_REQUEST),
         };
         match reply {

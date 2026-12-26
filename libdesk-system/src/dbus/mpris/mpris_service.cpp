@@ -2471,14 +2471,32 @@ bool mprisPlayerBlacklisted(const std::vector<std::string>& blacklist, const Mpr
   if (blacklist.empty()) {
     return false;
   }
+  // Every player's bus name starts alike: a part of that start names none of
+  // them ("player" hid them all).
+  constexpr std::string_view kSharedStart = "org.mpris.mediaplayer2.";
   const std::string busName = normalizeFilterToken(player.busName);
+  const auto withoutStart = [kSharedStart](std::string_view name) {
+    return name.starts_with(kSharedStart) ? name.substr(kSharedStart.size())
+                                          : name;
+  };
+  const std::string_view ownName = withoutStart(busName);
   const std::string identity = normalizeFilterToken(player.identity);
   const std::string desktopEntry = normalizeFilterToken(player.desktopEntry);
   return std::ranges::any_of(blacklist, [&](const std::string& raw) {
     const std::string token = normalizeFilterToken(raw);
-    return !token.empty()
-        && (token == busName || token == identity || token == desktopEntry || busName.contains(token));
+    // "org.mpris.MediaPlayer2.chromium" also names "….chromium.instance4711".
+    const std::string_view own = withoutStart(token);
+    return !own.empty() && (token == identity || token == desktopEntry ||
+                            ownName.contains(own));
   });
+}
+
+std::string mprisPlayerBlacklistToken(const MprisPlayerInfo &player) {
+  if (!player.desktopEntry.empty()) {
+    return player.desktopEntry;
+  }
+  return player.identity.empty() ? player.busName
+                                 : normalizeFilterToken(player.identity);
 }
 
 bool MprisService::isBlacklisted(const MprisPlayerInfo& player) const {

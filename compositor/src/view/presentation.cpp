@@ -257,6 +257,11 @@ namespace andromeda {
   }
 
   void ViewPresentation::resetCrop(wlr_scene_tree* tree, wlr_surface* surface) const {
+    // applyCrop cropped the subsurfaces too, and one that commits the same size again would keep that crop.
+    auto endCrop = [](wlr_scene_buffer* /*buffer*/, wlr_scene_surface* sceneSurface) {
+      wlr_scene_surface_end_crop(sceneSurface);
+    };
+    forTreeSurfaceBuffers(&tree->node, surface, endCrop);
     wlr_scene_node_for_each_buffer(
         &tree->node,
         [](wlr_scene_buffer* buffer, int /*sx*/, int /*sy*/, void* data) {

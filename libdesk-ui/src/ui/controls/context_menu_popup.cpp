@@ -615,6 +615,8 @@ void ContextMenuPopup::setOnDismissed(std::function<void()> callback) { m_onDism
 
 void ContextMenuPopup::setOnNavigate(std::function<void(int)> callback) { m_onNavigate = std::move(callback); }
 
+void ContextMenuPopup::setRowForKey(RowForKey row) { m_rowForKey = std::move(row); }
+
 void ContextMenuPopup::setShadowConfig(const ShadowStyle& shadow) {
   if (m_shadowConfig == shadow) {
     return;
@@ -753,6 +755,15 @@ void ContextMenuPopup::onKeyboardEvent(const KeyboardEvent& event) {
   }
 
   if (m_menu == nullptr) {
+    return;
+  }
+
+  if (const auto row = m_rowForKey ? m_rowForKey(sym, modifiers) : std::nullopt;
+      row.has_value() && *row < m_menu->entryCount()) {
+    m_menu->setHighlightedIndex(*row);
+    m_highlightedIndex = m_menu->highlightedIndex();
+    requestVisualUpdate();
+    (void)m_menu->activateHighlighted();
     return;
   }
 

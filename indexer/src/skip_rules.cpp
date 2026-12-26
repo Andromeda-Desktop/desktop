@@ -6,7 +6,10 @@
 namespace andromeda::index {
 
   bool skipFolderName(std::string_view name) {
-    static constexpr std::array<std::string_view, 5> kNames{"node_modules", "__pycache__", "lost+found", "core-dumps", "CVS"};
+    static constexpr std::array<std::string_view, 7> kNames{
+        "node_modules", "__pycache__", "lost+found", "core-dumps", "CVS",
+        "$RECYCLE.BIN", "System Volume Information", // on every drive Windows has used
+    };
     return std::ranges::contains(kNames, name);
   }
 

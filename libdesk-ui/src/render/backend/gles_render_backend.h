@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/backend/draw_batches.h"
 #include "render/backend/gles_framebuffer.h"
 #include "render/backend/gles_picture_reader.h"
 #include "render/backend/gles_texture_manager.h"
@@ -11,15 +12,15 @@
 #include "render/programs/effect_program.h"
 #include "render/programs/fancy_audio_visualizer_program.h"
 #include "render/programs/fingerprint_program.h"
-#include "render/programs/glyph_program.h"
+#include "render/programs/galaxy_program.h"
 #include "render/programs/graph_program.h"
-#include "render/programs/terminal_grid_program.h"
-#include "render/programs/shader_scene_program.h"
 #include "render/programs/image_program.h"
+#include "render/programs/quad_program.h"
 #include "render/programs/rect_program.h"
 #include "render/programs/screen_corner_program.h"
+#include "render/programs/shader_scene_program.h"
 #include "render/programs/spinner_program.h"
-#include "render/programs/galaxy_program.h"
+#include "render/programs/terminal_grid_program.h"
 #include "render/programs/texture_shader_program.h"
 #include "render/programs/wallpaper_mask_program.h"
 #include "render/programs/wallpaper_program.h"
@@ -49,13 +50,13 @@ public:
   bool makeCurrentNoSurface() override;
   bool beginFrame(RenderTarget& target) override;
   [[nodiscard]] int bufferAge(RenderTarget& target) override;
-  void endFrame(RenderTarget& target, std::span<const DamageRect> damage = {}) override;
+  [[nodiscard]] bool endFrame(RenderTarget& target, std::span<const DamageRect> damage = {}) override;
   [[nodiscard]] RenderGraphicsResetStatus graphicsResetStatus() override;
   void invalidateGpuResources() override;
   void abandonAfterGraphicsReset() noexcept override;
 
   [[nodiscard]] std::unique_ptr<RenderSurfaceTarget>
-  createSurfaceTarget(std::unique_ptr<NativeEglWindow> window, bool stencil) override;
+  createSurfaceTarget(std::unique_ptr<NativeEglWindow> window) override;
   [[nodiscard]] std::unique_ptr<RenderSurfaceTarget> createOffscreenTarget() override;
   bool readPixels(RenderTarget& target, std::span<std::uint8_t> rgba) override;
   [[nodiscard]] TextureId finishedOffscreenTexture(RenderTarget& target) override;
@@ -69,18 +70,12 @@ public:
   void forgetLastTarget() override;
   void setViewport(std::uint32_t width, std::uint32_t height) override;
   void clear(Color color) override;
+  void erase(float surfaceWidth, float surfaceHeight) override;
   void setBlendMode(RenderBlendMode mode) override;
   [[nodiscard]] int maxTextureSize() override;
   void setScissor(RenderScissor scissor) override;
   void disableScissor() override;
-  void pushRoundedClip(
-      float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
-      std::span<const RenderScissor> areas, int depth
-  ) override;
-  void popRoundedClip(
-      float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
-      std::span<const RenderScissor> areas, int depth
-  ) override;
+  void setRoundedClips(float surfaceWidth, float surfaceHeight, std::span<const RenderRoundedClip> clips) override;
   void drawRect(
       float surfaceWidth, float surfaceHeight, float width, float height, const RoundedRectStyle& style,
       const Mat3& transform
@@ -142,9 +137,30 @@ public:
   [[nodiscard]] TextureManager& textureManager() override { return m_textureManager; }
 
 private:
-  // Draws the queued batchable rects; every call that draws, changes GL state or ends the frame runs it first.
-  void flushRectBatch();
-  void flushGlyphBatch();
+  // Draws the first `count` queued batches.
+  void flushFirst(std::size_t count, const std::optional<RenderScissor>& scissor = std::nullopt);
+  // Before a draw that is not queued.
+  void startDirectDraw();
+  void applyScissor(const std::optional<RenderScissor>& scissor);
+  [[nodiscard]] ClipSpace clipSpace(float surfaceWidth, float surfaceHeight) const;
+  // m_scissor in surface pixels.
+  [[nodiscard]] std::optional<DamageRect> cut(float surfaceWidth, float surfaceHeight) const;
+  // Quads of 6 vertices (surface pixels, texture coordinates) from one texture.
+  void queueQuads(
+      DrawBatches::Kind kind, TextureId texture, float surfaceWidth, float surfaceHeight,
+      std::span<const float> positions, std::span<const float> texcoords, float opacity, const Color& tint
+  );
+  void queueQuad(
+      DrawBatches::Kind kind, TextureId texture, float surfaceWidth, float surfaceHeight, float width, float height,
+      const std::array<float, 4>& uvRect, float opacity, const Color& tint, const Mat3& transform
+  );
+  void queueRect(
+      float surfaceWidth, float surfaceHeight, float width, float height, const RoundedRectStyle& style,
+      const Mat3& transform
+  );
+  [[nodiscard]] std::vector<float>& queue(DrawBatches::Kind kind, TextureId texture, const DrawBatches::Area& area);
+  // Whether the image shader would only copy texels here: whole pixels, no corner, border, scrim or fade.
+  [[nodiscard]] bool isPlainCopy(const RenderImageDraw& draw, const DamageRect& area) const;
   [[nodiscard]] BatchStats takeBatchStats() override { return std::exchange(m_batchStats, {}); }
   void drawFullscreenQuad(const ShaderProgram& program);
   void ensureFullscreenTextureProgram();
@@ -156,38 +172,30 @@ private:
   bool m_bufferAge = false;
   PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC m_swapWithDamage = nullptr;
   EGLConfig m_config = nullptr;
-  EGLConfig m_configWithoutStencil = nullptr;
-  bool m_windowHasStencil = true; // of the target last made current
-  bool m_missingStencilLogged = false;
   EGLContext m_context = EGL_NO_CONTEXT;
   int m_maxTextureSize = 0;
   bool m_viewportValid = false;
   std::uint32_t m_viewportWidth = 0;
   std::uint32_t m_viewportHeight = 0;
   std::optional<RenderBlendMode> m_blendMode;
-  bool m_scissorEnabled = false;
-  void writeClipStencil(
-      float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
-      RenderScissor area, unsigned op, int ref
-  );
-  bool m_scissorValid = false;
-  RenderScissor m_scissor;
+  // The scissor of the next draws. Queued draws are cut to it when they are queued, so a change ends no batch.
+  std::optional<RenderScissor> m_scissor;
+  std::optional<RenderScissor> m_glScissor; // the one GL has; none: the test is off
+  std::vector<ShaderClip> m_roundedClips;   // of the last setRoundedClips()
+  bool m_deepClipsLogged = false;
   GlesTextureManager m_textureManager;
   GlesPictureReader m_pictureReader{*this};
   RectProgram m_rectProgram;
-  // Vertices of queued batchable rects (RectProgram::appendBatched).
-  std::vector<float> m_rectBatch;
-  // Vertices of queued atlas glyph runs (GlyphProgram::appendTintedRun), all from m_glyphBatchTexture. At most one of
-  // the two batches holds vertices, so draw order stays as issued.
-  std::vector<float> m_glyphBatch;
-  TextureId m_glyphBatchTexture;
-  bool m_glyphBatchColor = false; // RenderGlyphRun::color of m_glyphBatchTexture
+  // Vertices of RectProgram::appendBatched and QuadProgram::append.
+  DrawBatches m_batches;
+  std::vector<float> m_cutPositions; // scratch of queueQuads()
+  std::vector<float> m_cutTexcoords;
   BatchStats m_batchStats;
   // ANDROMEDA_PROFILE only: GPU time per frame split into terminal grid phases and the rest.
   std::unique_ptr<GpuSplitTimer> m_gpuTimer;
   void gpuMark(std::uint8_t kind);
   ImageProgram m_imageProgram;
-  GlyphProgram m_glyphProgram;
+  QuadProgram m_quadProgram;
   SpinnerProgram m_spinnerProgram;
   CountdownRingProgram m_countdownRingProgram;
   FingerprintProgram m_fingerprintProgram;
@@ -211,10 +219,7 @@ private:
     GLint framebuffer = 0;
     std::uint32_t viewportWidth = 0;
     std::uint32_t viewportHeight = 0;
-    bool scissorEnabled = false;
-    RenderScissor scissor;
-    bool stencilTest = false;
-    GLint stencilRef = 0;
+    std::optional<RenderScissor> scissor;
   };
   std::optional<LayerReturn> m_layerReturn;
 };

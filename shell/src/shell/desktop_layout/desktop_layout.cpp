@@ -3,6 +3,7 @@
 #include "compositors/settings_control.h"
 #include "config/config_service.h"
 #include "i18n/i18n.h"
+#include "shell/settings/quick_setting.h"
 #include "protocols/glass_material.h"
 #include "render/core/renderer.h"
 #include "render/scene/rect_node.h"
@@ -106,15 +107,15 @@ namespace desktop_layout {
     // macOS 12 from the leading edge, 16 from the trailing edge and between items.
     const BarRow* rowFor(std::string_view preset) {
       static const BarRow windows{
-          {"weather"}, {"start", "search_pill", "task_view", "windows_taskbar"},
-          {"tray", "island_divider", "typing_language", "group:status", "control_center_button", "island_divider",
-           "windows_clock", "notifications", "show_desktop"},
+          {"stats", "live_places"}, {"start", "search_pill", "task_view", "windows_taskbar"},
+          {"tray", "group:tools", "island_divider", "typing_language", "group:status", "control_center_button",
+           "island_divider", "windows_clock", "notifications", "show_desktop"},
           48, std::nullopt, 12, 0, 4, 40.0 / 48.0, Tokens::radiusR12
       };
       static const BarRow macos{
           {"brand", "macos_app"}, {},
-          {"tray", "typing_language", "group:status", "launcher_button", "control_center_button", "macos_clock",
-           "notifications"},
+          {"stats", "live_capsules", "tray", "group:tools", "typing_language", "group:status", "launcher_button",
+           "control_center_button", "macos_clock", "notifications"},
           32, std::nullopt, 12, 16, 16, 24.0 / 32.0, Tokens::radiusR12, true
       };
       return preset == "windows" ? &windows : preset == "macos" ? &macos : nullptr;
@@ -219,19 +220,41 @@ namespace desktop_layout {
       return group;
     }
 
-    // task_view, search_pill, typing_language and the Windows control_center_button are optional: bars saved before the
-    // row gained them still match.
+    // What the user reaches for, apart from the state of the system: the Shelf, the clipboard history and capture.
+    BarCapsuleGroupStyle toolsGroup() {
+      BarCapsuleGroupStyle group = statusGroup();
+      group.id = "tools";
+      group.members = {"shelf", "clipboard", "screenshot"};
+      group.padding = 0.0F; // one row with the tray before it, and half again as far from the status group
+      return group;
+    }
+
+    // Whether `lane` is the row's lane, with or without each of its optional widgets.
+    bool isLane(std::span<const std::string> lane, std::span<const std::string_view> row, std::span<const std::string_view> optional) {
+      auto at = lane.begin();
+      for (const std::string_view widget : row) {
+        if (at != lane.end() && *at == widget) {
+          ++at;
+        } else if (!std::ranges::contains(optional, widget)) {
+          return false;
+        }
+      }
+      return at == lane.end();
+    }
+
+    // The optional widgets are the ones a saved bar can lack: the row gained them later, and the config migrations add
+    // them only to a bar whose groups are unchanged.
     bool isRow(const BarConfig& bar, const BarRow& row) {
-      auto withoutTaskView = row.center
-          | std::views::filter([](std::string_view w) { return w != "task_view" && w != "search_pill"; });
-      auto withoutLanguage = row.end | std::views::filter([](std::string_view w) { return w != "typing_language"; });
-      auto withoutControlCenter =
-          withoutLanguage | std::views::filter([](std::string_view w) { return w != "control_center_button"; });
-      return std::ranges::equal(bar.startWidgets, row.start)
-          && (std::ranges::equal(bar.centerWidgets, row.center) || std::ranges::equal(bar.centerWidgets, withoutTaskView))
-          && (std::ranges::equal(bar.endWidgets, row.end)
-              || std::ranges::equal(bar.endWidgets, withoutLanguage)
-              || (&row == rowFor("windows") && std::ranges::equal(bar.endWidgets, withoutControlCenter)));
+      static constexpr std::array<std::string_view, 2> kCenter{"task_view", "search_pill"};
+      static constexpr std::array<std::string_view, 3> kWindowsEnd{"group:tools", "typing_language", "control_center_button"};
+      static constexpr std::array<std::string_view, 4> kMacosEnd{"stats", "live_capsules", "group:tools", "typing_language"};
+      static constexpr std::array<std::string_view, 1> kStart{"stats"};
+      return isLane(bar.startWidgets, row.start, kStart)
+          && isLane(bar.centerWidgets, row.center, kCenter)
+          && isLane(
+              bar.endWidgets, row.end,
+              &row == rowFor("windows") ? std::span<const std::string_view>(kWindowsEnd) : std::span<const std::string_view>(kMacosEnd)
+          );
     }
 
     // The preset row the bar is set up as (its v1 row counts), if any.
@@ -274,45 +297,6 @@ namespace desktop_layout {
     }
 
   } // namespace
-
-  namespace {
-    Snapshot& customMix() {
-      static Snapshot mix;
-      return mix;
-    }
-  } // namespace
-
-  void setCustomMix(const Snapshot& now) { customMix() = now; }
-
-  std::string customMixLabel() {
-    const Snapshot& mix = customMix();
-    std::vector<std::string> parts;
-    const auto add = [&parts](std::string part) {
-      if (std::ranges::find(parts, part) == parts.end()) {
-        parts.push_back(std::move(part));
-      }
-    };
-    for (const BarConfig& bar : mix.bars) {
-      const BarRow* row = currentRow(bar);
-      add(i18n::tr(
-          row == rowFor("windows") ? "settings.desktop-layout.mix.taskbar"
-              : row == rowFor("macos") ? "settings.desktop-layout.mix.top-bar"
-              : bar.islands            ? "settings.desktop-layout.mix.islands"
-                                       : "settings.desktop-layout.mix.bar"
-      ));
-    }
-    if (mix.dock) {
-      add(i18n::tr("settings.desktop-layout.mix.dock"));
-    }
-    std::string label;
-    for (const std::string& part : parts) {
-      label += (label.empty() ? "" : " + ") + part;
-    }
-    if (!label.empty()) {
-      label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
-    }
-    return label;
-  }
 
   namespace {
     Color miniatureGlass(bool light) {
@@ -434,24 +418,12 @@ namespace desktop_layout {
       shapes = {{0, 0, 200, 8, 0, Kind::Glass},     {28, 20, 96, 64, 4, Kind::Window}, {84, 40, 88, 56, 4, Kind::Window},
                 {52, 102, 96, 16, 6, Kind::Glass}, {180, 16, 12, 12, 4, Kind::Glass}};
     } else if (preset == "windows") {
-      shapes = {{24, 16, 100, 68, 4, Kind::Window}, {84, 36, 92, 60, 4, Kind::Window}, {0, 112, 200, 12, 0, Kind::Glass},
-                {8, 8, 12, 12, 4, Kind::Glass}};
-    } else if (preset == kCustom) {
-      const Snapshot& mix = customMix();
-      const BarConfig* bar = mix.bars.empty() ? nullptr : &mix.bars.front();
-      const bool bottom = bar != nullptr && bar->position == "bottom";
-      shapes = {{24, 16, 100, 68, 4, Kind::Window}, {84, 36, 92, 60, 4, Kind::Window}};
-      if (bar != nullptr && bar->islands) {
-        const float y = bottom ? 110 : 6;
-        shapes.push_back(island(8, y));
-        shapes.push_back({76, y, 48, 8, 4, Kind::Glass});
-        shapes.push_back(island(156, y));
-      } else if (bar != nullptr) {
-        shapes.push_back(bottom ? Shape{0, 112, 200, 12, 0, Kind::Glass} : Shape{0, 0, 200, 8, 0, Kind::Glass});
-      }
-      if (mix.dock) {
-        shapes.push_back({68, bottom ? 88.0F : 102.0F, 64, 16, 6, Kind::Glass});
-      }
+      shapes = {
+          {24, 16, 100, 68, 4, Kind::Window},
+          {84, 36, 92, 60, 4, Kind::Window},
+          {0, 112, 200, 12, 0, Kind::Glass},
+          {8, 8, 12, 12, 4, Kind::Glass}
+      };
     } else if (preset == "tiling") {
       shapes = {island(8, 6), island(156, 6), {8, 20, 88, 96, 4, Kind::Window}, {104, 20, 88, 44, 4, Kind::Window},
                 {104, 72, 88, 44, 4, Kind::Window}};
@@ -519,7 +491,7 @@ namespace desktop_layout {
   }
 
   Snapshot snapshot(const Config& cfg, const SettingsControl* compositor, bool glassStashed) {
-    Snapshot now{.bars = cfg.bars, .glassStashed = glassStashed, .dock = cfg.dock.enabled};
+    Snapshot now{.bars = cfg.bars, .glassStashed = glassStashed};
     if (compositor != nullptr && compositor->ready()) {
       for (const auto& [key, setting] : compositor->settings()) {
         if (key.starts_with("workspace.") && key.ends_with(".layout.mode") && !compositor->value(key).empty()) {
@@ -554,7 +526,7 @@ namespace desktop_layout {
         out.emplace_back(Path{"bar", first, "start"}, list(row->start));
         out.emplace_back(Path{"bar", first, "center"}, list(row->center));
         out.emplace_back(Path{"bar", first, "end"}, list(row->end));
-        out.emplace_back(Path{"bar", first, "capsule_group"}, std::vector<BarCapsuleGroupStyle>{statusGroup()});
+        out.emplace_back(Path{"bar", first, "capsule_group"}, std::vector<BarCapsuleGroupStyle>{toolsGroup(), statusGroup()});
         out.emplace_back(Path{"bar", first, "capsule_thickness"}, row->capsuleThickness);
         out.emplace_back(Path{"bar", first, "capsule_radius"}, row->capsuleRadius);
         if (row->solidOpacity) {
@@ -752,11 +724,7 @@ namespace desktop_layout {
       return false;
     }
     if (compositor != nullptr) {
-      compositor->commitBatch([&] {
-        for (const auto& [key, value] : compositorWrites) {
-          compositor->set(key, value);
-        }
-      });
+      settings::commitCompositorWrites(*compositor, config, compositorWrites);
     }
     return true;
   }

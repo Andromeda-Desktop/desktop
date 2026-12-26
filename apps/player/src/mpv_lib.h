@@ -20,6 +20,8 @@ struct MpvLib {
   decltype(&mpv_observe_property) observeProperty = nullptr;
   decltype(&mpv_wait_event) waitEvent = nullptr;
   decltype(&mpv_set_wakeup_callback) setWakeupCallback = nullptr;
+  decltype(&mpv_hook_add) hookAdd = nullptr;
+  decltype(&mpv_hook_continue) hookContinue = nullptr;
   decltype(&mpv_error_string) errorString = nullptr;
   decltype(&mpv_free) free = nullptr;
   decltype(&mpv_render_context_create) renderCreate = nullptr;

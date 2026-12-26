@@ -178,7 +178,8 @@ SystemPortals::SystemPortals(SessionBus& bus, Handlers handlers) : m_bus(bus), m
                 pending->request = request;
                 pending->icon = std::move(icon);
                 const std::uint64_t id = track(handle, std::move(pending));
-                kLog.info("launcher \"{}\" from {}", request.name, request.appId);
+                kLog.info("launcher \"{}\" from {}", Private{request.name},
+                          request.appId);
                 m_handlers.ask(id, request);
               }),
           // Only host apps may install without a dialog; a sandboxed caller always gets PrepareInstall's sheet.
@@ -295,7 +296,8 @@ void SystemPortals::answer(std::uint64_t id, std::uint32_t response, const std::
         results["icon"] = *pending->icon;
       }
     }
-    kLog.info("launcher answer {} \"{}\"", response, name.empty() ? r.name : name);
+    kLog.info("launcher answer {} \"{}\"", response,
+              Private{name.empty() ? r.name : name});
     if (pending->withResults) {
       pending->withResults->returnResults(response, results);
     }

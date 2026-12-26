@@ -1,14 +1,18 @@
 #pragma once
 
+#include "render/core/image_file_loader.h"
+
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 class AsyncTextureCache;
+class Node;
 class TextureManager;
 
 enum class TextAlign : std::uint8_t { Start, Center, End };
@@ -194,6 +198,11 @@ public:
   }
   [[nodiscard]] virtual TextMetrics measureGlyph(char32_t codepoint, float fontSize) = 0;
   [[nodiscard]] virtual TextureManager& textureManager() = 0;
+  // `scene` laid out and drawn once on a transparent width x height px surface at renderScale(), outside any frame.
+  // Empty without a GPU context.
+  [[nodiscard]] virtual std::optional<LoadedImageFile> renderToImage(Node& /*scene*/, int /*width*/, int /*height*/) {
+    return std::nullopt;
+  }
   // Decodes file images off the main loop; null: Image loads decode at once.
   [[nodiscard]] virtual AsyncTextureCache* asyncTextures() noexcept { return nullptr; }
   [[nodiscard]] virtual float renderScale() const noexcept = 0;

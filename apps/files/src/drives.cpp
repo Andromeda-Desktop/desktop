@@ -177,7 +177,7 @@ void Drives::mount(const std::string& id, AskPassword ask, Mounted done) {
                    G_CALLBACK(+[](GMountOperation* o, const char* message, const char*, const char*, GAskPasswordFlags,
                                   gpointer data) {
                      auto* c = static_cast<MountCall*>(data);
-                     kLog.debug("drive asks password for {}", c->name);
+                     kLog.debug("drive asks password for {}", Private{c->name});
                      if (!c->ask) {
                        g_mount_operation_reply(o, G_MOUNT_OPERATION_ABORTED);
                        return;
@@ -367,7 +367,7 @@ std::vector<std::string> Drives::formats() {
 
 void Drives::format(const std::string& device, const std::string& type, const std::string& label,
                     std::function<void(const std::string& error)> done) {
-  kLog.debug("drive format {} as {} \"{}\"", device, type, label);
+  kLog.debug("drive format {} as {} \"{}\"", device, type, Private{label});
   // Sync D-Bus calls on a worker. Unmount and lock come first, done here: udisks's tear-down option also edits
   // fstab/crypttab and so asks for the admin password (modify-system-configuration).
   BlockingPool::instance().run([device, type, label, done = std::move(done)] {

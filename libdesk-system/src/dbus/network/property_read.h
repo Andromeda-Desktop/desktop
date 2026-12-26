@@ -46,14 +46,14 @@ namespace network_dbus {
           .withArguments(interface)
           .uponReplyInvoke([proxy, path, done](std::optional<sdbus::Error> err, PropertyMap props) {
             if (err.has_value()) {
-              kLog.debug("GetAll {} failed: {}", path, err->what());
+              kLog.debug("GetAll {} failed: {}", path, PrivateQuotes{err->what()});
               done(std::nullopt);
               return;
             }
             done(std::move(props));
           });
     } catch (const sdbus::Error& e) {
-      kLog.debug("GetAll {} dispatch failed: {}", path, e.what());
+      kLog.debug("GetAll {} dispatch failed: {}", path, PrivateQuotes{e.what()});
       done(std::nullopt);
     }
   }

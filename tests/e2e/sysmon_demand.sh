@@ -13,6 +13,8 @@ run_bar() {
     boot_headless 1
     printf '\n[desktop_widgets]\nenabled = true\nschema_version = 2\nwidget_order = ["w"]\n\n[desktop_widgets.widget.w]\ntype = "%s"\noutput = "HEADLESS-1"\ncx = 400.0\ncy = 300.0\n\n[desktop_widgets.widget.w.settings]\n%s\n' \
       "$type" "$extra" >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
+    # The bar without its stats, which read on their own (stats_pill.sh).
+    printf '\n[bar.default]\ncenter = ["clock_room"]\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
     with_noctalia 'sleep 3' # real time: the widget surface maps and is built
     cp "$OUT/noctalia.log" "$OUT/$name.log"
     echo "$name sampler_started=$(grep -c "detected stats sources" "$OUT/$name.log" || true)" >> "$OUT/result.txt"

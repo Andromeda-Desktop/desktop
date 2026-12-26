@@ -14,6 +14,7 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <andromedafx/render/color_profile.h>
 #include <andromedafx/render/magnified_window.h>
 #include <cmath>
 
@@ -261,7 +262,10 @@ namespace andromeda {
     wlr_texture* texture = fx_texture_from_buffer_as_shown(renderer, plain);
     wlr_texture* captured =
         fx_buffer_has_capture_copy(renderer, plain) ? wlr_texture_from_buffer(renderer, plain) : nullptr;
-    wlr_render_pass* pass = texture != nullptr ? wlr_renderer_begin_buffer_pass(renderer, target, nullptr) : nullptr;
+    wlr_buffer_pass_options options{};
+    // Both read back without the display's color profile, so the magnified frame gets it here.
+    options.color_transform = m_output.displayTransform(m_output.hdrActive());
+    wlr_render_pass* pass = texture != nullptr ? wlr_renderer_begin_buffer_pass(renderer, target, &options) : nullptr;
     if (pass == nullptr) {
       if (texture != nullptr) {
         wlr_texture_destroy(texture);
@@ -271,6 +275,7 @@ namespace andromeda {
       }
       return false;
     }
+    fx_render_pass_capture_untransformed(pass);
     const double scale = output->scale;
     int screenWidth = 0;
     int screenHeight = 0;

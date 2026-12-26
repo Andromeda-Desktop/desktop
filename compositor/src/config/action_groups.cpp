@@ -130,6 +130,8 @@ namespace andromeda {
     case A::WindowClose:
     case A::WindowCloseOrPowerOverlay:
     case A::WindowKill:
+    case A::WindowFrameLimit:
+    case A::WindowSetAside:
     case A::WindowMinimize:
     case A::WindowRestoreMinimized:
     case A::ToggleFloating:
@@ -199,6 +201,7 @@ namespace andromeda {
     case A::OutputDisable:
     case A::OutputEnable:
     case A::OutputToggle:
+    case A::RotationLockToggle:
     case A::OutputSdrWhite:
     case A::SessionQuit:
     case A::Submap:

@@ -15,6 +15,7 @@ use andromeda_update::{history, news};
 use crate::db_watch::Watch;
 use crate::{flatpak, fwupd, packages, snap};
 use andromeda_rt::logged::Logged;
+use andromeda_rt::network::metered;
 use andromeda_rt::notify;
 
 pub const PATH: &str = "/org/andromeda/Update1";
@@ -123,22 +124,6 @@ pub struct Update {
     cache: PathBuf,
     state_dir: PathBuf,
     state: Arc<Mutex<State>>,
-}
-
-/// NetworkManager's Metered: 1 yes, 3 guessed yes. No NetworkManager: not metered.
-async fn metered() -> bool {
-    let Ok(system) = zbus::Connection::system().await else { return false };
-    let Ok(proxy) = zbus::Proxy::new(
-        &system,
-        "org.freedesktop.NetworkManager",
-        "/org/freedesktop/NetworkManager",
-        "org.freedesktop.NetworkManager",
-    )
-    .await
-    else {
-        return false;
-    };
-    matches!(proxy.get_property::<u32>("Metered").await, Ok(1 | 3))
 }
 
 fn now() -> i64 {

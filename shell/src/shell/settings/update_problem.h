@@ -17,7 +17,8 @@ namespace settings {
     Other,
   };
 
-  // `errorName` is the D-Bus error name, empty for what a run or a source reports as text.
+  // `errorName` is the D-Bus error name or the store's reason (StoreJob::reason), empty for what a run or a source reports
+  // as text.
   [[nodiscard]] UpdateProblem updateProblem(std::string_view errorName, std::string_view message);
 
   // Translation keys of the title and of the sentence that says what to do. Other has no title: the page names what

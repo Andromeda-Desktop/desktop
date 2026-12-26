@@ -27,8 +27,15 @@ struct blur_data blur_data_at_scale(const struct blur_data* blur_data, float sca
 // The same kernel without the colour grade: role glass sets its own colour.
 struct blur_data blur_data_ungraded(const struct blur_data* blur_data);
 
+// The blur role glass draws over live content for `applied`, the scene's blur at the glass's strength: without its
+// grade, and never less than the lightest pass.
+struct blur_data blur_data_role_glass_live(const struct blur_data* applied);
+
 // The Gaussian sigma, in buffer px, that this blur looks like.
 float blur_data_sigma(const struct blur_data* blur_data);
+
+// Whether this blur is smooth enough to store at half the width and height and read back with a bilinear filter.
+bool blur_data_fits_half_size(const struct blur_data* blur_data);
 
 // How far, in buffer px, a change under this blur can still be seen in it; 0 when it does not blur.
 int blur_data_reach(const struct blur_data* blur_data);

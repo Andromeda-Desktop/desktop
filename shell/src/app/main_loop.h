@@ -19,7 +19,8 @@ public:
   void run();
 
   // Developer diagnostics: a main-loop pass of 250 ms or more writes a stall report (protocols/stall_watch.h). Off,
-  // the loop arms nothing. Call on the main thread.
+  // only a pass of 3 s or more is reported, for two clock reads and at most one system call per 3 s. Call on the main
+  // thread.
   static void setDeveloperDiagnostics(bool on);
 
 private:

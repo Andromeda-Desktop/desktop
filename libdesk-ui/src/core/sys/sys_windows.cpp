@@ -108,6 +108,8 @@ namespace sys {
   std::uint64_t currentThreadId() { return GetCurrentThreadId(); }
 
   // Windows Error Reporting writes the crash report.
+  void installCrashReports(std::string_view /*component*/) {}
+
   void installCrashThreadStack() {}
 
   void recordCrashBreadcrumb(char /*level*/, const char* /*section*/, std::string_view /*message*/) noexcept {}

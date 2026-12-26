@@ -525,7 +525,7 @@ void CalculatorApp::submit(bool commit) {
     m_openCommit = request.sequence;
   }
   try {
-    m_call = m_proxy->callMethodAsync(wire::kEvaluate).onInterface(wire::kService).withTimeout(kDeadline)
+    m_call = m_proxy->callMethodAsync(wire::kEvaluate).onInterface(wire::kService).withTimeout(kReplyWait)
         .withArguments(wire::encode(request)).uponReplyInvoke(
             [this, request, memory](std::optional<sdbus::Error> error, const wire::Output& reply) {
               const bool timeout = error && (error->getName() == "org.freedesktop.DBus.Error.NoReply"

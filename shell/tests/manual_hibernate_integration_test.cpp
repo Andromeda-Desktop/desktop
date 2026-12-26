@@ -115,8 +115,8 @@ label = "Suspend then hibernate now"
     int arms = 0;
     int aborts = 0;
     SessionActionHooks hooks;
-    hooks.onBeforePlainSuspend = [&] { ++arms; };
-    hooks.onPlainSuspendAborted = [&] { ++aborts; };
+    hooks.onBeforeUnlockedSuspend = [&] { ++arms; };
+    hooks.onUnlockedSuspendAborted = [&] { ++aborts; };
     SessionActionRunner runner(platform, lockScreen, hooks);
     if (!launcherLabel.empty()) {
       SessionProvider launcher(&config, &runner);
@@ -153,10 +153,9 @@ label = "Suspend then hibernate now"
       TEST_CHECK(calls.front().action == verb && !calls.front().skipInhibitors);
       TEST_CHECK(calls.front().interactive == (mode == Mode::Manual));
     }
-    const bool plainSuspend =
-        mode == Mode::Unattended && std::string_view(action) == "suspend_then_hibernate";
-    TEST_CHECK(arms == (plainSuspend ? 1 : 0));
-    TEST_CHECK(aborts == (plainSuspend && (!dispatch || refuse) ? 1 : 0));
+    // Neither sleep skips the lock.
+    TEST_CHECK(arms == 0);
+    TEST_CHECK(aborts == 0);
   };
 
   check("hibernate", "hibernate", "challenge", Mode::Manual, true, false, false, "Hibernate now");

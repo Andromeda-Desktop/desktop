@@ -387,7 +387,11 @@ location = "https://example.invalid/bad"
     c.wallpaper.directory = "/srv/wallpapers"; // absolute: expandUserPath leaves it unchanged
     c.wallpaper.automation.enabled = true;
     c.wallpaper.automation.intervalSeconds = 30;
-    c.wallpaper.automation.order = WallpaperAutomationConfig::Order::Alphabetical;
+    c.wallpaper.automation.order = WallpaperAutomationConfig::Order::TimeOfDay;
+    c.wallpaper.automation.morning = "/pictures/morning.jpg";
+    c.wallpaper.automation.day = "/pictures/day.jpg";
+    c.wallpaper.automation.evening = "/pictures/evening.jpg";
+    c.wallpaper.automation.night = "/pictures/night.jpg";
     c.wallpaper.monitorOverrides = {
         {"DP-1", true, colorSpecFromConfigString("#00ff00"), std::string("/srv/wp1"), std::nullopt, std::nullopt},
     };

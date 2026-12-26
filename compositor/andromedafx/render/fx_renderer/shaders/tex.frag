@@ -2,12 +2,13 @@
 #define EFFECTS % d
 #define SAMPLE_CLAMP % d
 #define PERSPECTIVE % d
+#define CONTENT % d
 
 #define SOURCE_TEXTURE_RGBA 1
 #define SOURCE_TEXTURE_RGBX 2
 #define SOURCE_TEXTURE_EXTERNAL 3
 
-#if !defined(SOURCE) || !defined(EFFECTS) || !defined(SAMPLE_CLAMP) || !defined(PERSPECTIVE)
+#if !defined(SOURCE) || !defined(EFFECTS) || !defined(SAMPLE_CLAMP) || !defined(PERSPECTIVE) || !defined(CONTENT)
 #error "Missing shader preamble"
 #endif
 
@@ -45,6 +46,23 @@ uniform vec4 tint_mix;
 uniform sampler2D source_tex;
 uniform float source_mix;
 
+#if CONTENT
+// The window drawn over this glass, premultiplied. With content_corners it takes the quad's corners. content_solid is 1
+// for a buffer without an alpha channel, whose texels may hold anything there.
+varying vec2 v_content;
+uniform sampler2D content_tex;
+uniform float content_alpha;
+uniform bool content_corners;
+uniform float content_solid;
+
+vec4 under_content(vec4 glass, float corners) {
+  vec4 content = texture2D(content_tex, v_content);
+  content.a = max(content.a, content_solid);
+  content *= content_corners ? content_alpha * corners : content_alpha;
+  return content + glass * (1.0 - content.a);
+}
+#endif
+
 #define TRANSFER_FUNCTION_PASSTHROUGH 0
 #define TRANSFER_FUNCTION_SRGB 1
 #define TRANSFER_FUNCTION_ST2084_PQ 2
@@ -80,9 +98,9 @@ uniform float clip_radius_top_right;
 uniform float clip_radius_bottom_left;
 uniform float clip_radius_bottom_right;
 
-// Liquid glass (0 = off): the backdrop bends toward the centre near the rim and a soft specular rim lights the edge.
+// Liquid glass (0 = off): the backdrop bends toward the centre near the rim.
 uniform float liquid;
-// Specular rim alone (0 = off) for frosted shapes: the rim draws at max(liquid, rim), refraction only with liquid.
+// Specular rim (0 = off): the light on the edge, with or without refraction.
 uniform float rim;
 // Lens (0 = off): the sharp backdrop, displaced by the glass thickness, shows through the rim band over the blur.
 uniform float lens;
@@ -340,8 +358,7 @@ void main() {
   float lens_weight = 0.0;
   vec2 lens_uv = uv;
   vec2 lens_bend = vec2(0.0);
-  float shine = max(liquid, rim);
-  if (shine > 0.0) {
+  if (max(liquid, rim) > 0.0) {
     // t = 1 at the edge, 0 at the band's inner end.
     float band = liquid_band(liquid_size, liquid, liquid_scale);
     vec2 p = gl_FragCoord.xy;
@@ -363,7 +380,7 @@ void main() {
       // (glass_specular), lit from the key lights and the pointer; the coverage mask cuts it outside.
       // The pointer light also bleeds softly into the band, so it reads as light on glass, not a thicker line.
       float near = pointer_near(p, light);
-      specular = glass_specular(shine, d, rim_band(liquid_size, liquid, liquid_scale), liquid_scale, normal, near, liquid);
+      specular = glass_specular(rim, d, rim_band(liquid_size, liquid, liquid_scale), liquid_scale, normal, near, liquid);
       shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, liquid_scale, normal);
     }
   }
@@ -426,7 +443,13 @@ void main() {
   float merged_alpha = liquid_count >= 2 || liquid_rotation.y != 0.0
       ? clamp(0.5 - liquid_distance(liquid_frame(gl_FragCoord.xy)), 0.0, 1.0)
       : 1.0;
+#if CONTENT
+  gl_FragColor = under_content(color * quad_corner_alpha * clip_corner_alpha * merged_alpha, quad_corner_alpha) * alpha;
+#else
   gl_FragColor = color * alpha * quad_corner_alpha * clip_corner_alpha * merged_alpha;
+#endif
+#elif CONTENT
+  gl_FragColor = under_content(color, 1.0) * alpha;
 #else
   gl_FragColor = color * alpha;
 #endif

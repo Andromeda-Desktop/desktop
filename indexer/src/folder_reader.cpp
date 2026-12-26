@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -27,6 +28,24 @@ namespace andromeda::index {
       const ssize_t n = read(fd, text.data(), text.size()); // a folder gives EISDIR
       close(fd);
       return n > 0 && std::string_view(text.data(), static_cast<std::size_t>(n)).contains("/worktrees/");
+    }
+
+    // A drive that holds an operating system (a second system's partition): its programs are not the user's files. The
+    // names below such a root, or empty.
+    std::span<const std::string_view> systemFolders(int root) {
+      static constexpr std::array<std::string_view, 6> kWindows{
+          "Windows", "Program Files", "Program Files (x86)", "ProgramData", "Recovery", "PerfLogs",
+      };
+      static constexpr std::array<std::string_view, 16> kUnix{
+          "bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "opt", "proc", "run", "sbin", "snap", "sys", "tmp", "usr", "var",
+      };
+      if (faccessat(root, "Windows/System32", F_OK, 0) == 0) {
+        return kWindows;
+      }
+      if (faccessat(root, "etc/fstab", F_OK, 0) == 0 && faccessat(root, "usr/bin", F_OK, 0) == 0) {
+        return kUnix;
+      }
+      return {};
     }
 
     bool temporaryFolder(const struct stat& st) {
@@ -81,6 +100,7 @@ namespace andromeda::index {
         names.emplace_back(name);
       }
     }
+    const std::span<const std::string_view> system = isRoot ? systemFolders(fd) : std::span<const std::string_view>{};
     for (std::string& name : names) {
       struct stat st {};
       if (fstatat(fd, name.c_str(), &st, AT_SYMLINK_NOFOLLOW) != 0) {
@@ -91,8 +111,13 @@ namespace andromeda::index {
       if (isDir && name == "mod" && path.ends_with("/pkg") && faccessat(fd, "mod/cache/download", F_OK, 0) == 0) {
         continue;
       }
+      // The programs' own data in a Windows user folder.
+      if (isDir && name == "AppData" && faccessat(fd, "NTUSER.DAT", F_OK, 0) == 0) {
+        continue;
+      }
       // Another filesystem below the root is a mount (phone, network share, removable drive): never crossed.
-      if ((!isDir && !S_ISREG(st.st_mode)) || (isDir && (skipFolderName(name) || st.st_dev != device || temporaryFolder(st)))) {
+      if ((!isDir && !S_ISREG(st.st_mode))
+          || (isDir && (skipFolderName(name) || std::ranges::contains(system, name) || st.st_dev != device || temporaryFolder(st)))) {
         continue;
       }
       out.push_back({std::move(name), nanos(st.st_mtim), isDir ? 0 : static_cast<std::int64_t>(st.st_size), isDir});

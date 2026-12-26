@@ -157,8 +157,7 @@ namespace andromeda {
     if (m_blur.pollBackdrop(&sample)) {
       densityChanged(m_density.sample(m_glass, sample.lower, sample.upper));
     }
-    constexpr int kBackdropRecheckMs = 16;
-    return m_blur.backdropPending() ? kBackdropRecheckMs : 0;
+    return m_blur.backdropPollMs();
   }
 
   void Popup::densityChanged(bool glides) {

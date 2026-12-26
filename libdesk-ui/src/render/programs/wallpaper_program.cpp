@@ -571,7 +571,7 @@ void WallpaperProgram::draw(const WallpaperDrawParams& p) const {
       0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, 1.0F, 0.0F, 1.0F, 1.0F,
   };
 
-  glUseProgram(pd.program.id());
+  pd.program.use();
   glUniform2f(pd.surfaceSizeLoc, p.surfaceWidth, p.surfaceHeight);
   glUniform2f(pd.quadSizeLoc, p.quadWidth, p.quadHeight);
   glUniformMatrix3fv(pd.transformLoc, 1, GL_FALSE, p.transform.m.data());

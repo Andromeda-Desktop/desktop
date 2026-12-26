@@ -455,11 +455,17 @@ struct WallpaperAutomationConfig {
   enum class Order : std::uint8_t {
     Random = 0,
     Alphabetical = 1,
+    TimeOfDay = 2, // the four pictures below, by the sun (docs: wallpaper, "Time of day")
   };
 
   bool enabled = false;
   std::int32_t intervalSeconds = 1800;
   Order order = Order::Random;
+  // A picture for each part of the day; an empty one shows the nearest that is set.
+  std::string morning;
+  std::string day;
+  std::string evening;
+  std::string night;
 
   bool operator==(const WallpaperAutomationConfig&) const = default;
 };
@@ -620,6 +626,20 @@ constexpr EnumOption<DockEdge> kDockEdges[] = {
     {DockEdge::Right, "right", "settings.options.edge.right"},
 };
 
+// Where the dock lives: a pill in the panel, or a dock of its own at `position`. Auto takes the panel when that stands
+// at the bottom, where a second row would only cost room (dock_panel.h).
+enum class DockPlace : std::uint8_t {
+  Auto = 0,
+  Panel = 1,
+  Edge = 2,
+};
+
+constexpr EnumOption<DockPlace> kDockPlaces[] = {
+    {DockPlace::Auto, "auto", "settings.options.dock-place.auto"},
+    {DockPlace::Panel, "panel", "settings.options.dock-place.panel"},
+    {DockPlace::Edge, "edge", "settings.options.dock-place.edge"},
+};
+
 enum class DockLauncherPosition : std::uint8_t {
   None = 0,
   Start = 1,
@@ -643,6 +663,7 @@ struct DockMonitorOverride {
   std::string tableName;
   std::string match;
   std::optional<bool> enabled;
+  std::optional<DockPlace> place;
   std::optional<DockEdge> position;
   std::optional<bool> activeMonitorOnly;
   std::optional<std::int32_t> iconSize;
@@ -665,6 +686,7 @@ struct DockMonitorOverride {
 
 struct DockConfig {
   bool enabled = true;
+  DockPlace place = DockPlace::Auto;
   DockEdge position = DockEdge::Bottom;
   bool activeMonitorOnly = false;    // render only on preferred active output
   std::int32_t iconSize = static_cast<std::int32_t>(Tokens::componentDockIcon);      // icon size in pixels (before ui_scale)
@@ -872,6 +894,7 @@ constexpr EnumOption<WallpaperFillMode> kWallpaperFillModes[] = {
 constexpr EnumOption<WallpaperAutomationConfig::Order> kWallpaperAutomationOrders[] = {
     {WallpaperAutomationConfig::Order::Random, "random", "settings.options.wallpaper.order.random"},
     {WallpaperAutomationConfig::Order::Alphabetical, "alphabetical", "settings.options.wallpaper.order.alphabetical"},
+    {WallpaperAutomationConfig::Order::TimeOfDay, "time-of-day", "settings.options.wallpaper.order.time-of-day"},
 };
 
 constexpr EnumOption<WallpaperTransition> kWallpaperTransitions[] = {
@@ -1020,11 +1043,12 @@ struct ShellConfig {
   };
 
   struct LauncherConfig {
-    static constexpr std::int32_t kDefaultWidth = 760;
+    static constexpr std::int32_t kDefaultWidth = 780; // the sheet of the Full look
 
     LauncherLayout layout = LauncherLayout::Full;
     std::int32_t width = kDefaultWidth;
-    LauncherDefaultView defaultView = LauncherDefaultView::Recent;
+    // Full layout only: what its list of apps shows first.
+    LauncherDefaultView defaultView = LauncherDefaultView::All;
     LauncherStartView startView = LauncherStartView::Category;
     // Simple layout only: show the category chip row under the search field.
     bool categories = true;

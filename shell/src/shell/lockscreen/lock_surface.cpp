@@ -6,6 +6,7 @@
 #include "core/files/resource_paths.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
+#include "dbus/andromeda/people_service.h"
 #include "dbus/link/link_phone_state.h"
 #include "shell/session/power_inhibitors.h"
 
@@ -24,6 +25,7 @@
 #include "render/scene/accessible.h"
 #include "render/scene/wallpaper_node.h"
 #include "render/text/font_registry.h"
+#include "shell/lockscreen/lock_reason_hint.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_session_actions.h"
@@ -626,6 +628,7 @@ LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) :
     });
     m_cards.build(column.glanceLayer());
     m_callCard.build(m_root);
+    m_timerCard.build(m_root);
     m_chrome.build(m_root);
     m_alert.build(m_root);
     attachKeyboard();
@@ -698,6 +701,11 @@ LockSurface::~LockSurface() {
 
 void LockSurface::setNoticeProvider(LockNoticeProvider notices) {
   m_notices = std::move(notices);
+  requestUpdate();
+}
+
+void LockSurface::setTimers(LockTimers timers) {
+  m_timers = std::move(timers);
   requestUpdate();
 }
 
@@ -1170,6 +1178,13 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
       if (hover != menu->hover) {
         setPower(PowerMenu{hover});
       }
+    } else if (m_peopleOpen) {
+      const AuthChrome::Hit hit = m_chrome.hitTest(static_cast<float>(event.sx), static_cast<float>(event.sy));
+      const int hover = hit.target == AuthChrome::Target::Person ? hit.index : -1;
+      if (hover != m_peopleHover) {
+        m_peopleHover = hover;
+        requestLayout();
+      }
     }
     noteInput();
     break;
@@ -1229,6 +1244,16 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
       focusPasswordField();
       requestLayout();
     }
+    if (m_locked && pressed && m_timerCard.shown()) {
+      const LockTimerCard::Hit hit = m_timerCard.hitTest(x, y);
+      const bool alarm = m_timerCard.state().alarm.has_value();
+      const auto& answer = hit == LockTimerCard::Hit::Stop ? (alarm ? m_timers.stopAlarm : m_timers.stop)
+                                                           : (alarm ? m_timers.snoozeAlarm : m_timers.addMinute);
+      if (hit != LockTimerCard::Hit::None && answer) {
+        answer(alarm ? m_timerCard.state().alarm->id : m_timerCard.state().timer->id);
+        focusPasswordField();
+      }
+    }
     if (m_locked && pressed) {
       if (andromeda != nullptr && andromeda->column.capsuleHit(x, y)) {
         startUnlocking();
@@ -1269,6 +1294,11 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
     break;
   }
   case PointerEvent::Type::Axis:
+    if (event.axis == WL_POINTER_AXIS_VERTICAL_SCROLL
+        && m_chrome.scroll(static_cast<float>(event.sx), static_cast<float>(event.sy), static_cast<float>(event.axisValue))) {
+      requestLayout();
+      break;
+    }
     m_inputDispatcher.pointerAxis(
         static_cast<float>(event.sx), static_cast<float>(event.sy), event.axis, event.axisSource, event.axisValue,
         event.axisDiscrete, event.axisValue120, event.axisLines
@@ -1304,6 +1334,10 @@ void LockSurface::onKeyboardEvent(const KeyboardEvent& event) {
   }
   if (m_locked && event.pressed && event.sym == XKB_KEY_Escape && std::holds_alternative<PowerMenu>(m_power)) {
     setPower(PowerIdle{});
+    return;
+  }
+  if (m_locked && event.pressed && event.sym == XKB_KEY_Escape && m_peopleOpen) {
+    closePeople();
     return;
   }
   if (m_locked && event.pressed && !m_powerError.empty()) {
@@ -1936,7 +1970,7 @@ void LockSurface::layoutRyoku(
     for (const auto& cfg : resolveSessionActions()) {
       const std::string label =
           cfg.label.has_value() && !cfg.label->empty() ? *cfg.label : i18n::tr(session_action::labelKey(cfg.action));
-      actions.push_back({label, [this, cfg]() { m_sessionActions->invoke(cfg); }});
+      actions.push_back({label, [this, cfg]() { invokeSessionAction(cfg); }});
     }
   }
   ryoku.scene.setActions(std::move(actions));
@@ -1959,6 +1993,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     const auto& lock = m_config != nullptr ? m_config->config().lockscreen : LockscreenConfig{};
     const bool typing = !m_password.empty();
     state.user = m_user;
+    state.login = m_user;
     state.avatarPath = accountPicturePath(m_user, std::getenv("HOME") != nullptr ? std::getenv("HOME") : "");
     state.passwordLength = m_password.size();
     state.ownerMessage = lock.ownerMessage;
@@ -2027,7 +2062,13 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     fillLockWidgetData(cards, m_config->config().lockscreen, m_weather, m_statusIsland);
   }
   m_cards.setData(std::move(cards));
-  // A ringing phone call (rulebook 9.15 call card); it takes the reason card's place above the account.
+  // What takes the reason card's place above the account leaves the reason on the line under the field.
+  const auto reasonToHint = [this, &state] {
+    lock_prompt::moveReasonToHint(state, !m_password.empty(), [](std::string_view first, std::string_view second) {
+      return i18n::tr("lockscreen.reason-hint", "reason", first, "text", second);
+    });
+  };
+  // A ringing phone call (rulebook 9.15 call card); it takes the reason card's place.
   LockCallCard::State call;
   if (visible && m_link != nullptr) {
     if (const auto active = m_link->activeCall(); active.has_value() && active->ringing) {
@@ -2041,12 +2082,34 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   if (call.deviceId.empty()) {
     m_declinePending.clear();
   } else {
-    state.reasonTitle.clear();
-    state.reasonBody.clear();
     if (call.declinePending && !state.hintError && m_powerError.empty()) {
       state.hint = i18n::tr("lockscreen.call.decline-pending");
     }
+    reasonToHint();
   }
+  // The user's alarms and timers. What rings takes the reason card's place, an alarm first; a timer that counts leaves it.
+  // A call goes before them.
+  LockTimerCard::State timer;
+  if (visible && m_timers.list && call.deviceId.empty()) {
+    if (const auto alarms = m_timers.alarms ? m_timers.alarms() : std::vector<LockAlarm>{}; !alarms.empty()) {
+      timer.alarm = alarms.front();
+      reasonToHint();
+    } else if (const auto timers = m_timers.list(); !timers.empty()) {
+      const bool ended = timers.front().state == countdown::State::Done;
+      if (ended || state.reasonTitle.empty()) {
+        timer.timer = timers.front();
+        timer.more = timers.size() - 1;
+      }
+      if (ended) {
+        reasonToHint();
+      }
+    }
+    if (m_config != nullptr) {
+      timer.showName = m_config->config().lockscreen.notificationContent == "shown";
+      timer.timeFormat = m_config->config().shell.timeFormat;
+    }
+  }
+  m_timerCard.setState(std::move(timer));
   if (visible && !m_powerError.empty()) {
     state.hint = m_powerError;
     state.hintError = true;
@@ -2061,7 +2124,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
       .greeting = !state.greetingText.empty(),
       .logo = state.logo,
       .reasonCard = !state.reasonTitle.empty(),
-      .callBlock = call.deviceId.empty() ? 0.0F : LockCallCard::kBlockHeight,
+      .callBlock = call.deviceId.empty() ? m_timerCard.blockHeight() : LockCallCard::kBlockHeight,
   };
   configureKeyboard();
   const float keyboardTop = visible ? m_keyboard.top(sw, sh, scale) : 0.0F;
@@ -2084,6 +2147,13 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   m_cards.layout(renderer, place, scale);
   m_callCard.setState(std::move(call));
   m_callCard.layout(renderer, place.columnCx, place.cardBottom, scale);
+  const countdown::Clock now = countdown::Clock::now();
+  m_timerCard.layout(renderer, place.columnCx, place.cardBottom, scale, now);
+  if (const auto wait = m_timerCard.nextChange(now); wait.has_value()) {
+    m_timerSecond.start(*wait, [this] { requestLayout(); });
+  } else {
+    m_timerSecond.stop();
+  }
 
   AuthChrome::State chrome;
   chrome.keyboard = m_config == nullptr || m_config->config().onScreenKeyboard.enabled;
@@ -2091,17 +2161,26 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   if (const auto* menu = std::get_if<PowerMenu>(&m_power)) {
     chrome.menu = AuthChrome::Menu::Power;
     chrome.items = {
-        {"moon", i18n::tr("lockscreen.power.sleep"), {}},
-        {"refresh", i18n::tr("lockscreen.power.restart"), {}},
-        {"power", i18n::tr("lockscreen.power.shutdown"), {}},
+        {"moon", i18n::tr("lockscreen.power.sleep")},
+        {"refresh", i18n::tr("lockscreen.power.restart")},
+        {"power", i18n::tr("lockscreen.power.shutdown")},
     };
     chrome.hover = menu->hover;
+  } else if (m_peopleOpen) {
+    chrome.menu = AuthChrome::Menu::People;
+    chrome.hover = m_peopleHover;
+  }
+  if (!m_others.empty()) {
+    chrome.people = m_others;
+    chrome.loggedIn = i18n::tr("lockscreen.people.logged-in");
+    chrome.more = i18n::tr("lockscreen.people.more", "count", m_others.size() - 1);
   }
   const bool chromeShown = visible && place.chrome && m_sessionActions != nullptr;
   if (!chromeShown) {
     if (std::holds_alternative<PowerMenu>(m_power)) {
       m_power = PowerIdle{}; // inside layout: no second layout request
     }
+    m_peopleOpen = false;
     chrome = {};
   }
   m_chrome.setVisible(chromeShown);
@@ -2129,7 +2208,29 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   }
 }
 
+// Anybody can press these on a lock screen, and they would lose what the other people who are logged in have open.
+bool LockSurface::refuseForOthers(std::string_view action) {
+  const bool restart = action == "reboot" || action == "reboot_uefi";
+  const auto in = std::ranges::find(m_others, true, &AuthPerson::loggedIn);
+  if ((!restart && action != "shutdown") || in == m_others.end()) {
+    return false;
+  }
+  m_powerError = i18n::tr(restart ? "lockscreen.people.restart" : "lockscreen.people.shutdown", "name", in->name);
+  requestLayout();
+  return true;
+}
+
+void LockSurface::invokeSessionAction(const SessionPanelActionConfig& cfg) {
+  if (m_sessionActions != nullptr && !refuseForOthers(cfg.action)) {
+    m_sessionActions->invoke(cfg);
+  }
+}
+
 void LockSurface::requestPower(int index) {
+  if (index > 0 && refuseForOthers(index == 1 ? "reboot" : "shutdown")) {
+    setPower(PowerIdle{});
+    return;
+  }
   if (index < 0 || index > 2 || !setPower(PowerChecking{index})) {
     return;
   }
@@ -2215,7 +2316,7 @@ bool LockSurface::keyboardPress(OskModel::Contact contact, float x, float y) {
     return false;
   }
   finishIntro();
-  noteInput();
+  startUnlocking();
   setPower(PowerIdle{});
   scheduleKeyboardRepeat();
   return true;
@@ -2252,10 +2353,53 @@ bool LockSurface::onTouchEvent(const TouchEvent& event) {
   return true;
 }
 
+void LockSurface::setPeople(PeopleService* people) {
+  m_people = people;
+  m_others = authPeople(people);
+  if (m_others.size() < 2) {
+    m_peopleOpen = false;
+  }
+  requestLayout();
+}
+
+void LockSurface::closePeople() {
+  m_peopleOpen = false;
+  m_peopleHover = -1;
+  requestLayout();
+}
+
+void LockSurface::switchTo(int person) {
+  closePeople();
+  if (m_people == nullptr || person < 0 || static_cast<std::size_t>(person) >= m_others.size()) {
+    return;
+  }
+  m_powerError.clear();
+  const AuthPerson& to = m_others[static_cast<std::size_t>(person)];
+  m_people->switchTo(to.login, [this, alive = std::weak_ptr<void>(m_aliveGuard), name = to.name](const std::string&) {
+    if (alive.expired()) {
+      return;
+    }
+    m_powerError = i18n::tr("lockscreen.people.failed", "name", name);
+    requestLayout();
+  });
+}
+
 bool LockSurface::handleChromePress(float x, float y) {
   const AuthChrome::Hit hit = m_chrome.hitTest(x, y);
   switch (hit.target) {
+  case AuthChrome::Target::Person:
+    setPower(PowerIdle{});
+    switchTo(hit.index);
+    return true;
+  case AuthChrome::Target::People: {
+    const bool open = !m_peopleOpen;
+    setPower(PowerIdle{});
+    closePeople();
+    m_peopleOpen = open;
+    return true;
+  }
   case AuthChrome::Target::Power:
+    closePeople();
     setPower(std::holds_alternative<PowerMenu>(m_power) ? PowerState{PowerIdle{}} : PowerState{PowerMenu{}});
     return true;
   case AuthChrome::Target::Item: {
@@ -2274,12 +2418,15 @@ bool LockSurface::handleChromePress(float x, float y) {
     focusPasswordField();
     return true;
   case AuthChrome::Target::Session:
-  case AuthChrome::Target::Users:
   case AuthChrome::Target::None:
     break;
   }
   if (std::holds_alternative<PowerMenu>(m_power)) {
     setPower(PowerIdle{});
+    return true;
+  }
+  if (m_peopleOpen) {
+    closePeople();
     return true;
   }
   return false;
@@ -2665,11 +2812,7 @@ void LockSurface::rebuildSessionButtons() {
         .radius = Style::scaledRadiusMd(),
         .flexGrow = 1.0F,
         .onClick =
-            [this, cfg] {
-              if (m_sessionActions != nullptr) {
-                m_sessionActions->invoke(cfg);
-              }
-            },
+            [this, cfg] { invokeSessionAction(cfg); },
         .configure =
             [hint = badges[i]](Button& control) {
               control.setDirection(FlexDirection::Horizontal);
@@ -2905,6 +3048,10 @@ std::string LockSurface::resolveStatusText(const lockscreen_login_box::LoginBoxS
     const std::string prompt =
         m_status.empty() ? m_authExtras.prompt : std::format("{} {}", m_status, m_authExtras.prompt);
     return m_error ? prompt : lock_prompt::withKeyNotice(prompt, m_keyNotice);
+  }
+  if (!m_powerError.empty()) {
+    isError = true;
+    return m_powerError;
   }
   // Errors always show. Caps Lock has its own toggle. Everything else (idle hint,
   // authenticating, PAM prompts) is gated by showUnlockHint.

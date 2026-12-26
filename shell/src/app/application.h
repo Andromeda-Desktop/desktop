@@ -17,6 +17,7 @@
 #include "capture/screenshot_service.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/mirror_control.h"
+#include "compositors/rotation_lock.h"
 #include "compositors/workspace_alert_service.h"
 #include "config/config_service.h"
 #include "core/files/file_watcher.h"
@@ -24,6 +25,9 @@
 #include "core/timer_manager.h"
 #include "hooks/battery_hook_state.h"
 #include "hooks/hook_manager.h"
+#include "dbus/andromeda/people_service.h"
+#include "idle/away_cameras.h"
+#include "idle/away_watch.h"
 #include "idle/idle_grace_overlay.h"
 #include "idle/idle_inhibitor.h"
 #include "idle/idle_manager.h"
@@ -69,6 +73,8 @@
 #include "shell/osd/media_osd.h"
 #include "shell/osd/osd_overlay.h"
 #include "shell/osd/toast_overlay.h"
+#include "shell/live_activity/came_back.h"
+#include "shell/live_activity/left_behind.h"
 #include "shell/osk/osk_panel.h"
 #include "shell/live_activity/live_activity_island.h"
 #include "shell/osd/privacy_osd.h"
@@ -78,9 +84,11 @@
 #include "shell/session/session_action_runner.h"
 #include "shell/settings/settings_window.h"
 #include "shell/session/power_overlay.h"
+#include "shell/stats/game_view.h"
 #include "shell/session/session_guard.h"
 #include "shell/switcher/window_switcher.h"
 #include "shell/tray/tray_menu.h"
+#include "shell/window_menu/window_menu.h"
 #include "shell/wallpaper/panel/wallpaper_scanner.h"
 #include "shell/wallpaper/wallpaper.h"
 #include "shell/wallpaper/wallpaper_depth.h"
@@ -93,6 +101,7 @@
 #include "system/ambient_brightness.h"
 #include "system/activity_monitor.h"
 #include "system/background_activity_monitor.h"
+#include "system/window_rules_service.h"
 #include "system/background_warning_state.h"
 #include "system/battery_warning_monitor.h"
 #include "system/dependency_service.h"
@@ -100,6 +109,7 @@
 #include "system/idle_dim.h"
 #include "system/location_service.h"
 #include "system/lock_keys_service.h"
+#include "system/app_opened.h"
 #include "system/screen_time_service.h"
 #include "system/weather_service.h"
 #include "theme/desktop_theme.h"
@@ -115,6 +125,9 @@
 #include "wayland/text_input_service.h"
 #include "compositors/virtual_keyboard_service.h"
 #include "compositors/shell_wayland_connection.h"
+#include "countdown/countdown_service.h"
+#include "alarm/alarm_service.h"
+#include "alarm/alarm_wake.h"
 
 #include <atomic>
 #include <cstdint>
@@ -137,15 +150,19 @@ class BluetoothService;
 class BrightnessService;
 class KeyboardBacklightService;
 class DebugService;
+class LauncherEntryWatch;
 class AccessibilityFollow;
 class PictureTextFeatures;
 class SpeechFeatures;
 class SessionActivityWatch;
+class AlarmBusService;
 class AndromedaShellService;
+class CalendarBusService;
 class SystemHealthService;
 class SoftwareUpdateService;
 class SetupWizardPanel;
 class PolkitPanel;
+class VpnPromptPanel;
 namespace setup {
   class Folder;
   class KeepPrompt;
@@ -166,6 +183,7 @@ class PipeWireService;
 class WirePlumberMixer;
 namespace compositors::andromeda {
   class AndromedaAudioProvider;
+  class AndromedaGames;
 }
 class PipeWireSpectrum;
 class PolkitAgent;
@@ -174,6 +192,7 @@ class ScreenSaverService;
 class ClipboardProvider;
 class SettingsProvider;
 class FilesProvider;
+class StoreProvider;
 class SessionBus;
 class SoundPlayer;
 class SystemBus;
@@ -201,6 +220,8 @@ struct BluetoothState;
 struct NetworkState;
 struct PowerProfilesState;
 
+class LivePanel;
+class StatsPanel;
 namespace shelf { class ShelfPanel; }
 
 class Application {
@@ -295,6 +316,8 @@ private:
   // The one way to change what the authentication dialog shows.
   void handleAuthDialog(AuthDialogEvent event);
   void syncAuthPanel();
+  // Shows, refreshes or closes the VPN sign-in to match the network agent's pending request.
+  void syncVpnPrompt();
   void dropPolkitAgent();
   [[nodiscard]] bool likelySupportsInSessionPolkit() const noexcept;
   void syncClipboardService();
@@ -303,6 +326,14 @@ private:
   void refreshWallpaperAccent(bool forSettingsRow = false);
   bool runShellCommandBlocking(const std::string& command);
   bool runIdleAction(const IdleActionRequest& action);
+  // A timer keeps the computer from its idle sleep, but not down to an empty battery. An alarm that rings always does.
+  [[nodiscard]] bool timerHoldsSleep() const;
+  // Runs the idle sleep a timer held back, once nothing holds it and the computer is still idle.
+  void sleepAfterTimers();
+  // Turns a dark screen on while an alarm or a timer that ended rings, and off again if nobody came.
+  void lightScreenForAlarms();
+  // Tells the next alarm to what wakes the computer for it.
+  void wakeForAlarms();
   bool setOutputPower(bool on);
   // lockscreen.lock_after_screen_off.
   void syncScreenOffLock();
@@ -311,6 +342,7 @@ private:
   // The lock clock's depth masks: the service when the helper and its model are installed, and what it makes them for.
   void initWallpaperDepth();
   void syncWallpaperDepth();
+  void syncBarUnseen();
   void onIconThemeChanged();
   // Restyles color-scheme icons (FollowsColorScheme themes) with the current palette; reloads them when it changed.
   void updateIconColorScheme();
@@ -399,6 +431,15 @@ private:
   std::string m_configNoticeText; // the problem list that notice shows
   CalendarService m_calendarService;
   CalendarReminderMonitor m_calendarReminderMonitor{m_configService, m_notificationManager};
+  CountdownService m_countdownService{m_configService, m_notificationManager};
+  // The timer just paused from the bar: it stays there a moment, so a second press goes on with it and not with the next.
+  std::uint32_t m_pausedInBar = 0;
+  Timer m_pausedInBarEnd;
+  AlarmService m_alarmService{m_configService, m_notificationManager};
+  std::optional<IdleActionRequest> m_sleepAfterTimers;
+  std::optional<std::chrono::steady_clock::time_point> m_resumedAt;
+  Timer m_othersRingEnd; // runs while another person's timer or alarm rings here
+  bool m_screenOnForAlarm = false;
   NotesService m_notes{desk::notes::defaultNotesFolder()};
   NoteReminderMonitor m_noteReminders{m_configService, m_notificationManager, m_notes};
   std::unique_ptr<SessionBus> m_bus;
@@ -412,7 +453,23 @@ private:
   std::unique_ptr<SystemBus> m_systemBus;
   // Declared after m_systemBus, so it is destroyed before its bus.
   std::unique_ptr<sdbus::IProxy> m_system1Login;
+  std::unique_ptr<AwayWatch> m_awayWatch;
+  std::unique_ptr<AwayCameras> m_awayCameras;
+  // What stopped when this user left the screen; shown once after the unlock that brings them back.
+  std::optional<LeftScreen> m_leftScreen;
+  std::optional<LiveActivity> m_cameBack;
+  Timer m_cameBackTimer;
+  void showCameBack();
+  // Another person's timer or alarm, by uid: when it last rang here and its notification.
+  struct OthersRing {
+    std::chrono::steady_clock::time_point last;
+    std::uint32_t notification = 0;
+  };
+  std::map<std::uint32_t, OthersRing> m_othersRings;
+  void onOthersRing(std::uint32_t uid, const std::string& name, bool alarm);
+  std::unique_ptr<PeopleService> m_peopleService;
   std::unique_ptr<LogindService> m_logindService;
+  std::unique_ptr<AlarmWake> m_alarmWake;
   std::unique_ptr<PowerConfigService> m_powerConfigService;
   LockBeforeSleep m_lockBeforeSleep{lockBeforeSleepHooks()};
   LatestRequest m_outputPowerRequest;
@@ -422,6 +479,7 @@ private:
   std::unique_ptr<SystemMonitorService> m_systemMonitor;
   // Created on the first Activity request; samples only under a lease.
   std::unique_ptr<ActivityMonitor> m_activityMonitor;
+  std::unique_ptr<WindowRulesService> m_windowRules; // null without a session bus
   std::unique_ptr<ActivityActions> m_activityActions;
   std::unique_ptr<ContainerService> m_containerService;
   std::unique_ptr<BackgroundWarningState> m_backgroundWarningState;
@@ -432,13 +490,17 @@ private:
   ActivityWindow m_activityWindow;
   WallpaperWindow m_wallpaperWindow;
   std::unique_ptr<DebugService> m_debugService;
+  std::unique_ptr<LauncherEntryWatch> m_launcherEntries;
   std::unique_ptr<AndromedaShellService> m_andromedaShellService;
+  std::unique_ptr<AlarmBusService> m_alarmBusService;
+  std::unique_ptr<CalendarBusService> m_calendarBusService;
   std::unique_ptr<SystemHealthService> m_systemHealthService;
   std::unique_ptr<SoftwareUpdateService> m_softwareUpdateService;
   // Owned by m_panelManager; told when m_softwareUpdateService changes.
   SetupWizardPanel* m_setupWizard = nullptr;
   // Owned by m_panelManager.
   PolkitPanel* m_polkitPanel = nullptr;
+  VpnPromptPanel* m_vpnPromptPanel = nullptr;
   SoftwareUpdateService* softwareUpdateService();
   // display.brightness_step: the brightness each display had before a rule dimmed it one step.
   std::map<std::string, float> m_dimmedFrom;
@@ -467,6 +529,10 @@ private:
   void syncAppIdleInhibit();
   // lockscreen.dnd: Do Not Disturb while locked, as a Focus started by "lockscreen" that unlock ends.
   void syncLockScreenDoNotDisturb();
+  // Switch user: somebody else came to the screen, or this user is back.
+  void onAway(bool away);
+  // To another person's session; asks first while an app of this one uses the microphone.
+  void switchUser(const std::string& login, const std::string& name);
   // Reads the trigger inputs, starts or ends the trigger Focus, and arms the timer for the next schedule edge.
   void applyFocusTriggers();
   // Applies the [notification.focus.<id>] filters of the Focus on now, or drops them; the user's settings stay.
@@ -491,6 +557,7 @@ private:
   enum class IdleDimSource : std::uint8_t { Idle, Presence };
   void applyIdleDim(IdleDimSource source, bool dim);
   IdleInhibitor m_idleInhibitor;
+  RotationLock m_rotationLock;
   IdleManager m_idleManager;
   PluginIdleWatches m_pluginIdleWatches;
   IdleGraceOverlay m_idleGraceOverlay;
@@ -553,6 +620,7 @@ private:
   std::shared_ptr<SoundPlayer> m_soundPlayer;
 
   ScreenTimeService m_screenTimeService;
+  AppOpened m_appOpened;
 
   GlSharedContext m_glShared;
   // Pending m_glShared.initialize() on a worker thread; destroyed before m_glShared, so it waits for the worker.
@@ -567,11 +635,24 @@ private:
   PixelStreamService m_pixelStreamService;
   ThumbnailService m_thumbnailService;
   WallpaperScanner m_wallpaperScanner;
+  LiveActivities m_liveActivities; // before every surface that reads it
+  LeftBehind m_leftBehind{[this] {
+    m_bar.refresh();
+    m_panelManager.refreshPanel("live");
+  }};
+  std::unique_ptr<compositors::andromeda::AndromedaGames> m_games; // before the bar, whose stats listen to it
   // Before the bar and dock, which tell it of their layouts until they are gone.
   std::unique_ptr<ShellFocus> m_shellFocus;
   Bar m_bar;
   Dock m_dock;
   shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager
+  LivePanel* m_livePanel = nullptr; // the panel manager owns it
+  // Closes the card of the computer's numbers and does `what` once it is off the screen.
+  void afterStatsCard(std::function<void()> what); // or the view around the game
+  void toggleGameTools();
+  GameView m_gameView;
+  Timer m_afterStatsCard; // what the card asked for, once it is gone
+  StatsPanel* m_statsPanel = nullptr; // the panel manager owns it
   DesktopWidgetsController m_desktopWidgetsController;
   DesktopIcons m_desktopIcons;
   LockScreen m_lockScreen;
@@ -590,6 +671,7 @@ private:
   LauncherPanel* m_launcherPanel = nullptr;
   // Owned by the launcher panel; polled for index daemon answers.
   FilesProvider* m_filesProvider = nullptr;
+  StoreProvider* m_storeProvider = nullptr; // of the launcher panel, like the one above
   // Owned by the launcher panel; warms its thumbnails when the clipboard history changes.
   ClipboardProvider* m_clipboardProvider = nullptr;
   SettingsProvider* m_settingsProvider = nullptr;
@@ -616,8 +698,8 @@ private:
   OsdOverlay m_osdOverlay;
   ToastOverlay m_toastOverlay;
   std::unique_ptr<HoverClickPanel> m_hoverClickPanel;
-  std::unique_ptr<LargeText> m_largeText;
   RecordingInterface m_recordingInterface;
+  std::unique_ptr<LargeText> m_largeText;
   LiveActivityIsland m_liveActivity;
   int m_islandUnreadToken = -1;
   // Read aloud, live captions and voice typing; null without a session bus.
@@ -627,6 +709,7 @@ private:
   HotCorners m_hotCorners{this};
   OskPanel m_onScreenKeyboard;
   TrayMenu m_trayMenu;
+  WindowMenu m_windowMenu;
   Wallpaper m_wallpaper;
   // Null without the helper and its model.
   std::unique_ptr<WallpaperDepth> m_wallpaperDepth;

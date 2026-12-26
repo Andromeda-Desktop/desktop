@@ -4,6 +4,8 @@
 #include "config/config_types.h"
 #include "i18n/i18n.h"
 #include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_pieces.h"
+#include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -11,6 +13,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <format>
 #include <functional>
 #include <memory>
 #include <string>
@@ -31,6 +34,9 @@ namespace settings {
           .color = color,
       });
     }
+
+    // A new bar's name, beside its two buttons in half a page.
+    constexpr float kNewNameWidth = 120.0F;
 
     std::unique_ptr<Button> makeManagementButton(
         std::string text, ButtonVariant variant, float scale, std::function<void()> onClick, std::string glyph = {},
@@ -68,53 +74,125 @@ namespace settings {
       return std::ranges::contains(cfg.bars, name, &BarConfig::name);
     }
 
-    // One row in its own card: the name of the bar or display, then what the caller adds.
+    // One piece: the name of the bar or display, then what the caller adds.
     Flex* makeSection(Flex& content, const std::string& name, float scale) {
-      Flex* card = page_rows::addCard(content, scale);
-      return static_cast<Flex*>(card->addChild(page_rows::labelRow({}, name, scale)));
+      auto actions = ui::row({.align = FlexAlign::Center, .gap = Style::spaceXs * scale});
+      Flex* out = actions.get();
+      content.addChild(pieces::line({}, name, std::move(actions), scale));
+      return out;
     }
 
-    // One bar, many displays: pick which display's settings the page edits instead of listing each override in the
-    // sidebar. Rows a display customises carry a "Monitor" badge; the rest show "Inherited".
-    void addDisplayPicker(Flex& content, SettingsBarManagementContext& ctx) {
-      if (!ctx.searchQuery.empty() || ctx.selectedSection != "bar" || ctx.selectedBar == nullptr) {
-        return;
+    struct Choice {
+      std::string label;
+      std::string key;
+    };
+
+    // One of a few names; more than fit side by side become a list.
+    std::unique_ptr<Node> makePicker(
+        const std::vector<Choice>& choices, std::string_view selected, float scale,
+        std::function<void(std::string)> pick
+    ) {
+      constexpr std::size_t kSideBySide = 3;
+      const auto chosen = std::ranges::find(choices, selected, &Choice::key);
+      const std::size_t index = chosen == choices.end() ? 0 : static_cast<std::size_t>(chosen - choices.begin());
+      std::vector<std::string> keys;
+      for (const auto& choice : choices) {
+        keys.push_back(choice.key);
       }
-      const float scale = ctx.scale;
-      const std::string barName = ctx.selectedBar->name;
-      const std::string_view selected =
-          ctx.selectedMonitorOverride != nullptr ? std::string_view{ctx.selectedMonitorOverride->match} : "";
-      auto row = ui::row({
-          .align = FlexAlign::Center,
-          .gap = Style::spaceSm * scale,
-          .fillWidth = true,
-          .configure = [scale](Flex& container) { container.setPadding(0.0F, Style::spaceLg * scale); },
+      auto onPick = [keys = std::move(keys), pick = std::move(pick)](std::size_t i) { pick(keys[i]); };
+      if (choices.size() <= kSideBySide) {
+        std::vector<ui::SegmentedOption> options;
+        for (const auto& choice : choices) {
+          options.push_back({.label = choice.label});
+        }
+        return ui::segmented(
+            {.options = std::move(options), .selectedIndex = index, .scale = scale, .onChange = std::move(onPick)}
+        );
+      }
+      std::vector<std::string> labels;
+      for (const auto& choice : choices) {
+        labels.push_back(choice.label);
+      }
+      return ui::select({
+          .options = std::move(labels),
+          .selectedIndex = index,
+          .fontSize = Style::fontSizeBody * scale,
+          .controlHeight = Style::controlHeight * scale,
+          .glyphSize = Style::fontSizeBody * scale,
+          .width = metrics::kSelectWidth * scale,
+          .height = Style::controlHeight * scale,
+          .onSelectionChanged = [onPick = std::move(onPick)](std::size_t i, std::string_view) { onPick(i); },
       });
-      row->addChild(makeLabel(
-          i18n::tr("settings.entities.monitor-override.picker"), Style::fontSizeBody * scale,
-          colorSpecFromRole(ColorRole::Label2)
-      ));
-      const auto addChoice = [&](std::string label, std::string match) {
-        const bool active = selected == match;
-        row->addChild(makeManagementButton(
-            std::move(label), active ? ButtonVariant::Primary : ButtonVariant::Default, scale,
-            [select = ctx.selectMonitorOverride, match]() { select(match); }
-        ));
-      };
-      addChoice(i18n::tr("settings.entities.monitor-override.all-displays"), {});
-      for (const auto& monitorOverride : ctx.selectedBar->monitorOverrides) {
-        addChoice(monitorOverride.match, monitorOverride.match);
+    }
+
+    std::string nextAvailableBarName(const Config& cfg) {
+      for (int i = 1;; ++i) {
+        std::string candidate = i == 1 ? "bar" : std::format("bar_{}", i);
+        if (!barNameExists(cfg, candidate)) {
+          return candidate;
+        }
       }
+    }
+
+    // Names and makes another bar.
+    std::unique_ptr<Flex> makeNewBar(const SettingsBarManagementContext& ctx) {
+      const float scale = ctx.scale;
+      auto row = ui::row({.align = FlexAlign::Center, .gap = Style::spaceXs * scale});
+      auto& creating = ctx.creatingBarName;
+      if (creating.empty()) {
+        row->addChild(makeManagementButton(
+            i18n::tr("settings.entities.bar.new"), ButtonVariant::Default, scale,
+            [&creating, next = nextAvailableBarName(ctx.config), requestRebuild = ctx.requestRebuild] {
+              creating = next;
+              requestRebuild();
+            }
+        ));
+        return row;
+      }
+
+      Input* inputPtr = nullptr;
+      row->addChild(
+          ui::input({
+              .out = &inputPtr,
+              .value = creating,
+              .placeholder = i18n::tr("settings.entities.bar.id-placeholder"),
+              .fontSize = Style::fontSizeBody * scale,
+              .controlHeight = Style::controlHeight * scale,
+              .horizontalPadding = Style::spaceSm * scale,
+              .width = kNewNameWidth * scale,
+              .height = Style::controlHeight * scale,
+          })
+      );
+      const auto doCreate = [names = ctx.barNames, create = ctx.createBar, inputPtr](const std::string& rawName) {
+        const std::string name = normalizedConfigId(rawName);
+        if (!isValidConfigId(name) || std::ranges::contains(names, name)) {
+          inputPtr->setInvalid(true);
+          return;
+        }
+        create(name);
+      };
+      inputPtr->setOnChange([&creating, inputPtr](const std::string& value) {
+        creating = value;
+        inputPtr->setInvalid(false);
+      });
+      inputPtr->setOnSubmit(doCreate);
       row->addChild(makeManagementButton(
-          i18n::tr("settings.entities.monitor-override.new"), ButtonVariant::Ghost, scale,
-          [create = ctx.createMonitorOverride, barName]() { create(barName); }, "add"
+          i18n::tr("settings.entities.bar.create"), ButtonVariant::Primary, scale,
+          [doCreate, inputPtr] { doCreate(inputPtr->value()); }
       ));
-      content.addChild(std::move(row));
+      row->addChild(makeManagementButton(
+          i18n::tr("common.actions.cancel"), ButtonVariant::Ghost, scale,
+          [&creating, requestRebuild = ctx.requestRebuild] {
+            creating.clear();
+            requestRebuild();
+          }
+      ));
+      return row;
     }
 
     void addMonitorManagement(Flex& content, SettingsBarManagementContext& ctx) {
       if (ctx.searchQuery.empty()
-          && ctx.selectedSection == "bar"
+          && ctx.part == "bar"
           && ctx.selectedBar != nullptr
           && ctx.selectedMonitorOverride != nullptr
           && ctx.configService != nullptr
@@ -234,7 +312,7 @@ namespace settings {
 
     void addDockMonitorManagement(Flex& content, SettingsBarManagementContext& ctx) {
       if (!ctx.searchQuery.empty()
-          || ctx.selectedSection != "desktop-dock"
+          || ctx.part != "desktop-dock"
           || ctx.selectedDockMonitorOverride == nullptr
           || ctx.configService == nullptr
           || !ctx.configService->isOverrideOnlyDockMonitorOverride(ctx.selectedDockMonitorOverride->tableName)) {
@@ -339,7 +417,7 @@ namespace settings {
 
     void addBarManagement(Flex& content, SettingsBarManagementContext& ctx) {
       if (ctx.searchQuery.empty()
-          && ctx.selectedSection == "bar"
+          && ctx.part == "bar"
           && ctx.selectedBar != nullptr
           && ctx.selectedMonitorOverride == nullptr
           && ctx.configService != nullptr
@@ -457,8 +535,59 @@ namespace settings {
 
   } // namespace
 
+  void addSettingsBarPickers(Flex& content, const SettingsBarManagementContext& ctx) {
+    const float scale = ctx.scale;
+    auto pickers = pieces::pairs(scale);
+    if (ctx.barNames.size() > 1 && ctx.selectedBar != nullptr) {
+      std::vector<Choice> bars;
+      for (const auto& name : ctx.barNames) {
+        bars.push_back({.label = name, .key = name});
+      }
+      pickers->addChild(
+          pieces::line(
+              {}, i18n::tr("settings.bar-page.which"), makePicker(bars, ctx.selectedBar->name, scale, ctx.selectBar),
+              scale
+          )
+      );
+    }
+    if (ctx.selectedBar != nullptr && !ctx.selectedBar->monitorOverrides.empty()) {
+      std::vector<Choice> screens{{.label = i18n::tr("settings.bar-page.all-screens"), .key = {}}};
+      for (const auto& own : ctx.selectedBar->monitorOverrides) {
+        screens.push_back({.label = own.match, .key = own.match});
+      }
+      pickers->addChild(
+          pieces::line(
+              {}, i18n::tr("settings.bar-page.screen"),
+              makePicker(
+                  screens, ctx.selectedMonitorOverride != nullptr ? ctx.selectedMonitorOverride->match : std::string{},
+                  scale, ctx.selectMonitorOverride
+              ),
+              scale
+          )
+      );
+    }
+    if (!pickers->children().empty()) {
+      content.addChild(std::move(pickers));
+    }
+  }
+
+  void addSettingsBarMakers(Flex& group, const SettingsBarManagementContext& ctx) {
+    group.addChild(pieces::line({}, i18n::tr("settings.bar-page.another"), makeNewBar(ctx), ctx.scale));
+    if (ctx.selectedBar != nullptr) {
+      group.addChild(
+          pieces::line(
+              {}, i18n::tr("settings.bar-page.own"),
+              makeManagementButton(
+                  i18n::tr("settings.bar-page.pick-screen"), ButtonVariant::Default, ctx.scale,
+                  [create = ctx.createMonitorOverride, bar = ctx.selectedBar->name] { create(bar); }
+              ),
+              ctx.scale
+          )
+      );
+    }
+  }
+
   void addSettingsBarManagement(Flex& content, SettingsBarManagementContext ctx) {
-    addDisplayPicker(content, ctx);
     addDockMonitorManagement(content, ctx);
     addMonitorManagement(content, ctx);
     addBarManagement(content, ctx);

@@ -93,6 +93,11 @@ public:
   [[nodiscard]] virtual bool usesGlassPieces() const { return false; }
   // One piece from edge to edge: its glass shows the sheet's edges, so a change of height moves them.
   [[nodiscard]] virtual bool pieceIsSheet() const { return false; }
+  // The corner radius of that piece while it is `height` high.
+  [[nodiscard]] virtual float sheetPieceRadius(float height) const {
+    (void)height;
+    return 0.0F;
+  }
   // The role of the panel's glass, sheet and pieces alike (protocol/glass_role.h).
   [[nodiscard]] virtual glass::Role glassRole() const { return glass::Role::Panel; }
   // How glass pieces pour in on open: each piece travels xShare of its x distance to the anchor (the pieces' right

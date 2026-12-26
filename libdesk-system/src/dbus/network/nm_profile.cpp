@@ -158,7 +158,7 @@ namespace nm_profile {
                   .uponReplyInvoke([connection, settings, done](std::optional<sdbus::Error> secretsError,
                                                                 const Settings& secrets) {
                     if (secretsError.has_value()) {
-                      kLog.debug("profile secrets unavailable: {}", secretsError->what());
+                      kLog.debug("profile secrets unavailable: {}", PrivateQuotes{secretsError->what()});
                     }
                     Settings merged = settings;
                     for (const auto& [setting, values] : secrets) {
@@ -169,7 +169,7 @@ namespace nm_profile {
                     done(std::nullopt, std::move(merged));
                   });
             } catch (const sdbus::Error& e) {
-              kLog.debug("profile secrets request failed: {}", e.what());
+              kLog.debug("profile secrets request failed: {}", PrivateQuotes{e.what()});
               done(std::nullopt, settings);
             }
           });

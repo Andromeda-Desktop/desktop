@@ -18,14 +18,20 @@ endif
 
 _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 
-_model = static_library('viewer_model', 'src/document_model.cpp', 'src/tab_set.cpp', cpp_args: _warnings)
+_model = static_library('viewer_model', 'src/document_model.cpp', 'src/marks.cpp', 'src/reading_list.cpp', 'src/tab_set.cpp', cpp_args: _warnings)
 
 test('document_model', executable('document_model_test', 'tests/document_model_test.cpp', link_with: _model,
   include_directories: include_directories('src'), cpp_args: _warnings))
 test('tab_set', executable('tab_set_test', 'tests/tab_set_test.cpp', link_with: _model,
   include_directories: include_directories('src'), cpp_args: _warnings))
 
-test('signature',executable('signature_test', 'tests/signature_test.cpp', 'src/annotations.cpp',
+test('reading_list', executable('reading_list_test', 'tests/reading_list_test.cpp', link_with: _model,
+  include_directories: include_directories('src'), cpp_args: _warnings))
+
+test('marks', executable('marks_test', 'tests/marks_test.cpp', link_with: _model,
+  include_directories: include_directories('src'), cpp_args: _warnings))
+
+test('signature', executable('signature_test', 'tests/signature_test.cpp', 'src/annotations.cpp',
   include_directories: include_directories('src'), dependencies: [dependency('cairo'), dependency('glib-2.0')],
   cpp_args: _warnings))
 
@@ -42,6 +48,7 @@ _app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
 _viewer_app = shared_library('andromeda-viewer',
   'src/annotations.cpp',
   'src/app_main.cpp',
+  'src/keep_reading.cpp',
   'src/page_text.cpp',
   'src/viewer_app.cpp',
   'src/viewer_tabs.cpp',

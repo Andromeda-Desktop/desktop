@@ -56,6 +56,16 @@ namespace andromeda {
     void forget(XwaylandWindow* window);
     // Mapping between layout and X coordinates.
     [[nodiscard]] const XwaylandOutputs& outputs() const { return *m_outputs; }
+    // With `xwayland_native_resolution = "games"`, a game or a game launcher opened a window: from now on X11 clients see
+    // the physical resolution, so a game finds it when it reads the display modes. It stays until Xwayland exits, since
+    // a game may come back to the modes it read.
+    void noteGameWindow();
+    // The X screen is at physical size, and only games that cover their output are drawn that way.
+    [[nodiscard]] bool gamesOnly() const { return m_gamesOnly && m_outputs->nativeResolution(); }
+    // The mapping at an X point for a window that is no game covering its output.
+    [[nodiscard]] XwaylandRegion ordinaryRegionAtX(int x, int y) const;
+    // The mapping for a pointer an X11 client moves in X coordinates: those of the window that has the keyboard.
+    [[nodiscard]] XwaylandRegion pointerRegion(const XwaylandRegion& region) const;
     // X pixels per layout unit in `surface`: the scale its X11 window is drawn at. 1 for every other surface.
     [[nodiscard]] double surfaceScale(wlr_surface* surface) const;
     // Bounding shape in X surface-local coordinates. NULL means unshaped; an empty region cuts all pixels away.
@@ -99,7 +109,7 @@ namespace andromeda {
 
     Server& m_server;
     wlr_xwayland* m_wlr = nullptr;
-    bool m_nativeResolution = false;
+    bool m_gamesOnly = false;
     bool m_xsettingsEnabled = true;
     std::optional<std::string> m_inheritedEiSocket;
     bool m_ownsEiSocketEnvironment = false;

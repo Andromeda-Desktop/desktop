@@ -147,10 +147,16 @@ public:
     std::function<void()> galleryStopVideo;
     std::function<void(const std::filesystem::path& photo, std::function<void(std::filesystem::path)> done)>
         galleryMotionVideo;
+    std::function<bool(const std::filesystem::path&)> galleryEditable;
+    std::function<void(const std::shared_ptr<PhotoEditor::Session>&, PhotoEditor::Ask)> galleryEdit;
     // A menu of checkable rows at a scene point (the list header's column picker); `activated` gets the entry id.
     std::function<void(std::vector<ContextMenuControlEntry> entries, float sceneX, float sceneY,
                        std::function<void(std::int32_t)> activated)>
         contextMenu;
+    // The same for a pop-up button (photo edits): short of room the menu slides instead of flipping over.
+    std::function<void(std::vector<ContextMenuControlEntry> entries, float sceneX, float sceneY,
+                       std::function<void(std::int32_t)> activated)>
+        buttonMenu;
   };
 
   struct Options {
@@ -312,7 +318,14 @@ public:
   // Before first build, hosts that do not accept drops or Paste can omit the empty folder hint.
   void setEmptyDropHintVisible(bool visible);
   // The current Gallery photo changed outside (starred, rotated): draw its state again.
-  void refreshGallery();
+  void refreshGallery(bool info = false); // info: what the Info card says changed too
+  // Photo edits (rulebook 9.19) on the current Gallery photo. False when that photo is not on screen.
+  bool editPhoto(std::shared_ptr<PhotoEditor::Session> session);
+  [[nodiscard]] std::shared_ptr<PhotoEditor::Session> photoEdit() const; // the running one
+  void syncPhotoEdit(); // the session changed: its pixels came, or a save began or failed
+  void endPhotoEdit();
+  bool photoEditKey(const KeyboardEvent& event);
+  [[nodiscard]] float galleryBottom() const; // FileGallery::bottomControl(), 0 in the other views
   // From the host's Gallery video player.
   void galleryVideoProgress(bool playing, float progress, const std::string& time);
   void galleryVideoEnded();

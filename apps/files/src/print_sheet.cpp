@@ -256,7 +256,7 @@ void PrintSheet::startPreview() {
     if (alive.expired())
       return;
     if (r.msg.op != preview::op::InfoReply || r.msg.b == 0) {
-      kLog.info("no preview for \"{}\"", m_request.title);
+      kLog.info("no preview for \"{}\"", Private{m_request.title});
       m_preview = Preview::Failed;
     } else {
       m_pageCount = static_cast<int>(std::min<std::uint32_t>(r.msg.b, 100000));
@@ -281,7 +281,7 @@ void PrintSheet::requestPage(int page, Size size) {
                       m_requested.erase({page, size});
                       auto& done = size == Size::Page ? m_pages : m_thumbs;
                       if (r.msg.op != preview::op::Page || !r.data) {
-                        kLog.info("page {} of \"{}\" did not render", page + 1, m_request.title);
+                        kLog.info("page {} of \"{}\" did not render", page + 1, Private{m_request.title});
                         return;
                       }
                       auto px = std::make_shared<Pixels>();

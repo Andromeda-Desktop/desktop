@@ -13,6 +13,11 @@ namespace {
 
 void LinkService::applyDeviceState(const std::map<std::string, sdbus::Variant>& properties) {
   if (const auto it = properties.find("DeviceInfo"); it != properties.end()) {
+    const auto answers = [this] {
+      const LinkDeviceInfo* phone = m_call.has_value() ? info(m_call->deviceId) : nullptr;
+      return phone != nullptr && phone->callAnswer;
+    };
+    const bool before = answers();
     try {
       m_info.clear();
       for (const auto& [id, fields] : it->second.get<std::map<std::string, std::map<std::string, sdbus::Variant>>>()) {
@@ -32,9 +37,16 @@ void LinkService::applyDeviceState(const std::map<std::string, sdbus::Variant>& 
         if (const auto remote = fields.find("remote_control"); remote != fields.end()) {
           info.remoteControl = remote->second.get<bool>();
         }
+        if (const auto answer = fields.find("call_answer"); answer != fields.end()) {
+          info.callAnswer = answer->second.get<bool>();
+        }
       }
     } catch (const sdbus::Error& e) {
       kLog.warn("malformed DeviceInfo: {}", e.what());
+    }
+    // The call itself comes as a signal of its own, before or after this.
+    if (answers() != before && m_activityCallback) {
+      m_activityCallback();
     }
   }
   if (const auto it = properties.find("DeviceControls"); it != properties.end()) {

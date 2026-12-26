@@ -2,7 +2,10 @@
 
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
-#include "shell/settings/settings_selection_style.h"
+#include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_pieces.h"
+#include "shell/settings/settings_row_pieces.h"
 #include "system/crash_report.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
@@ -11,9 +14,9 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
-
 #include <nlohmann/json.hpp>
 #include <string>
 #include <utility>
@@ -23,7 +26,7 @@ namespace settings {
 
   namespace {
 
-    // Apps shown; each row is one app with its newest crash.
+    // Rows shown; each is one app and one kind of problem, with the newest.
     constexpr std::size_t kMaxRows = 20;
 
     // Units the desktop starts: the session services it ships and the app units it launches (app-*.scope, app-*.service).
@@ -39,6 +42,13 @@ namespace settings {
       }
       if (base == "andromeda-shell" || base == "noctalia") {
         return i18n::tr("settings.problems.shell");
+      }
+      // The system service's reports: a boot that never shut down, a kernel crash, a graphics hang.
+      if (base == "boot" || base == "kernel") {
+        return i18n::tr("settings.problems.pc");
+      }
+      if (base == "devcoredump") {
+        return i18n::tr("settings.problems.graphics");
       }
       return base;
     }
@@ -65,6 +75,17 @@ namespace settings {
       char date[32];
       std::strftime(date, sizeof(date), "%d %b %H:%M", &thenTm);
       return date;
+    }
+
+    // "settings.problems.froze" and, for several, "settings.problems.froze-times".
+    std::string whatText(const CrashRecord& newest, std::size_t times) {
+      const char* what = newest.kind == ProblemKind::Froze ? "froze"
+          : newest.kind == ProblemKind::PowerOff           ? "power-off"
+                                                           : "stopped";
+      const std::string key = std::string("settings.problems.") + what;
+      return times == 1 ? i18n::tr(key, "when", whenText(newest.timeUs))
+                        : i18n::tr(key + "-times", "count", std::to_string(times), "when",
+                                   whenText(newest.timeUs));
     }
 
   } // namespace
@@ -101,79 +122,101 @@ namespace settings {
     return records;
   }
 
-  void addSettingsProblems(
-      Flex& content, float scale, const std::optional<std::vector<CrashRecord>>& records, bool available
-  ) {
-    if (!records.has_value()) {
+  void addReportRecords(std::vector<CrashRecord>& records, std::string_view json) {
+    constexpr std::int64_t kSameCrashUs = 120'000'000;
+    const nlohmann::json list = nlohmann::json::parse(json, nullptr, false);
+    if (!list.is_array()) {
       return;
     }
-    if (!available || records->empty()) {
-      content.addChild(makeLabel(
-          i18n::tr(available ? "settings.problems.empty" : "settings.problems.unavailable"),
-          Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label2)
-      ));
+    for (const auto& entry : list) {
+      // A core dump without a report of ours is in the journal's list, where its unit says whether it counts.
+      if (!entry.is_object() || entry.value("file", std::string()).empty()) {
+        continue;
+      }
+      const std::string signal = entry.value("signal", std::string());
+      const CrashRecord record{
+          .exe = entry.value("component", std::string()),
+          .pid = entry.value("pid", 0),
+          .timeUs = entry.value("epoch", std::int64_t{0}) * 1'000'000,
+          .kind = signal == "freeze" || signal == "devcoredump"  ? ProblemKind::Froze
+              : signal == "power-off" || signal == "kernel-crash" ? ProblemKind::PowerOff
+                                                                  : ProblemKind::Stopped,
+      };
+      const bool known = std::ranges::any_of(records, [&record](const CrashRecord& other) {
+        return other.pid == record.pid && other.kind == record.kind
+            && std::abs(other.timeUs - record.timeUs) <= kSameCrashUs;
+      });
+      if (!known) {
+        records.push_back(record);
+      }
+    }
+    std::ranges::sort(records, std::ranges::greater{}, &CrashRecord::timeUs);
+  }
+
+  void addSettingsProblems(Flex& content, const SettingsProblemsContext& ctx) {
+    const float scale = ctx.scale;
+    if (ctx.records == nullptr) {
+      content.addChild(pieces::note(i18n::tr("settings.services-page.loading"), scale));
+    } else if (!ctx.available || ctx.records->empty()) {
+      content.addChild(
+          pieces::note(i18n::tr(ctx.available ? "settings.problems.empty" : "settings.problems.unavailable"), scale)
+      );
     } else {
-      Flex* list = addSettingsGroupCard(content, {}, scale);
       // Records are newest first: the first record of an app is its newest crash.
       std::vector<std::pair<const CrashRecord*, std::size_t>> apps;
-      for (const CrashRecord& record : *records) {
+      for (const CrashRecord& record : *ctx.records) {
         // By shown name: the shell's binaries share one name.
-        const auto it = std::ranges::find(apps, displayName(record.exe),
-                                          [](const auto& app) { return displayName(app.first->exe); });
+        const auto it = std::ranges::find_if(apps, [&record](const auto& app) {
+          return app.first->kind == record.kind && displayName(app.first->exe) == displayName(record.exe);
+        });
         if (it != apps.end()) {
           ++it->second;
         } else if (apps.size() < kMaxRows) {
           apps.emplace_back(&record, 1);
         }
       }
+      auto tiles = pieces::pairs(scale);
       for (const auto& [newest, times] : apps) {
-        const CrashRecord& record = *newest;
-        const int pid = record.pid;
-        list->addChild(ui::row(
-            {.align = FlexAlign::Center,
-             .gap = Style::spaceMd * scale,
-             .minHeight = metrics::kRowHeightTwoLine * scale,
-             .fillWidth = true},
-            ui::glyph({
-                .glyph = "alert-triangle",
-                .glyphSize = Style::fontSizeTitle * scale,
-                .color = colorSpecFromRole(ColorRole::Label2),
-            }),
-            ui::column(
-                {.align = FlexAlign::Start, .gap = Style::spaceXs * 0.5F * scale, .flexGrow = 1.0F},
-                makeLabel(
-                    displayName(record.exe), Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label1),
-                    FontWeight::Bold
+        tiles->addChild(
+            pieces::app(
+                page_rows::symbol("alert-triangle", Tokens::spaceP20 * scale, ColorRole::Label2),
+                displayName(newest->exe),
+                page_rows::plainButton(
+                    i18n::tr("settings.problems.save-report"), ButtonVariant::Default, scale,
+                    [at = newest->timeUs / 1'000'000] { crash_report::save(at); }
                 ),
-                makeLabel(
-                    times == 1 ? i18n::tr("settings.problems.stopped", "when", whenText(record.timeUs))
-                               : i18n::tr("settings.problems.stopped-times", "count", std::to_string(times), "when",
-                                          whenText(record.timeUs)),
-                    Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2)
-                )
-            ),
-            ui::button({
-                .text = i18n::tr("settings.problems.save-report"),
-                .fontSize = Style::fontSizeBody * scale,
-                .controlHeight = Style::controlHeight * scale,
-                .variant = ButtonVariant::Default,
-                .onClick = [pid]() { crash_report::save(pid); },
-            })
-        ));
+                ui::label({
+                    .text = whatText(*newest, times),
+                    .fontSize = Style::fontSizeCaption * scale,
+                    .color = colorSpecFromRole(ColorRole::Label2),
+                    .maxLines = 1,
+                    .ellipsize = TextEllipsize::End,
+                }),
+                scale
+            )
+        );
       }
-      addSettingsRowSeparators(*list, scale);
+      content.addChild(std::move(tiles));
     }
-    content.addChild(ui::row(
-        {.align = FlexAlign::Center, .fillWidth = true},
-        ui::button({
-            .text = i18n::tr("settings.problems.open-folder"),
-            .glyph = "folder",
-            .fontSize = Style::fontSizeBody * scale,
-            .controlHeight = Style::controlHeight * scale,
-            .variant = ButtonVariant::Default,
-            .onClick = []() { crash_report::openDirectory(); },
-        })
-    ));
+    const RowPieces rows(*ctx.factory, ctx.rows);
+    content.addChild(pieces::heading(i18n::tr("settings.problems.reports"), scale));
+    auto reports = pieces::pairs(scale);
+    reports->addChild(
+        pieces::line(
+            "folder", i18n::tr("settings.problems.saved"),
+            page_rows::plainButton(
+                i18n::tr("settings.problems.open-folder"), ButtonVariant::Default, scale,
+                [] { crash_report::openDirectory(); }
+            ),
+            scale
+        )
+    );
+    const SettingEntry* freezes = rows.row("andromeda.general.developer_diagnostics");
+    rows.line(*reports, freezes, i18n::tr("settings.problems.freezes"), "clock");
+    content.addChild(std::move(reports));
+    if (freezes != nullptr) {
+      content.addChild(pieces::note(i18n::tr("settings.problems.freezes-note"), scale));
+    }
   }
 
 } // namespace settings

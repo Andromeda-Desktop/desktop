@@ -17,14 +17,16 @@ namespace andromeda::qos {
     const bool balancedBattery = power.profile == Profile::Balanced && power.onBattery;
     const bool ruled = inputs.rule == Rule::FreezeWhenHidden;
     // A profile or battery change is an input change and calls update again.
-    if (!saver && !balancedBattery && !ruled) {
+    if (!saver && !balancedBattery && !ruled && !power.game) {
       return {.tier = Tier::Visible};
     }
-    const std::uint64_t hiddenAt = *m_hiddenSinceMs + (balancedBattery && !ruled ? m_delays.balancedHiddenMs : m_delays.hiddenMs);
+    const bool patient = balancedBattery && !ruled && !power.game;
+    const std::uint64_t hiddenAt = *m_hiddenSinceMs + (patient ? m_delays.balancedHiddenMs : m_delays.hiddenMs);
     if (nowMs < hiddenAt) {
       return {.tier = Tier::Visible, .recheckAtMs = hiddenAt};
     }
-    const bool longComes = saver || power.onBattery;
+    // A game alone never takes an app further than T2: work the user started goes on, slower.
+    const bool longComes = saver || balancedBattery || (ruled && power.onBattery);
     const std::uint64_t longAt = hiddenAt + m_delays.hiddenLongMs;
     if (!longComes || nowMs < longAt) {
       return {.tier = Tier::Hidden, .recheckAtMs = longComes ? std::optional(longAt) : std::nullopt};

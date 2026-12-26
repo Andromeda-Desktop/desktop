@@ -34,6 +34,7 @@ enum class ButtonVariant : std::uint8_t {
   Tab,
   TabActive,
   Tonal, // fill-3, no border: an off round icon (docs/design-system.md)
+  Good,  // success fill: answer a call
 };
 
 class Button : public Flex {
@@ -53,6 +54,9 @@ public:
     ButtonStateColors pressed;
     ButtonStateColors disabled;
     std::optional<ButtonStateColors> selected;
+    // The row of a list the keyboard stands on; empty: the accent, which a
+    // row's own children don't follow.
+    std::optional<ButtonStateColors> keyboard = std::nullopt;
   };
 
   Button();

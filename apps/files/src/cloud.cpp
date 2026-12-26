@@ -231,18 +231,19 @@ void Cloud::mount(const std::string& remote, Done done) {
   fs::create_directories(mp, ec);
   fs::create_directories(cacheDir(), ec);
   fs::remove(socketFor(remote), ec);
-  kLog.info("cloud mount {}", remote);
+  kLog.info("cloud mount {}", Private{remote});
   // --daemon: rclone forks once the mount is up, so the exit status is the mount result.
   run({"rclone", "mount", remote + ":", mp.string(), "--daemon", "--vfs-cache-mode", "full", "--vfs-cache-max-age",
        "8760h", "--cache-dir", cacheDir().string(), "--rc", "--rc-addr", "unix://" + socketFor(remote).string(),
        "--rc-no-auth", "--volname", remote},
       [remote, mp, done = std::move(done)](Result r) {
         if (r.status == 0 && isMount(mp)) {
-          kLog.info("cloud mounted {} at {}", remote, mp.string());
+          kLog.info("cloud mounted {} at {}", Private{remote}, mp.string());
           startGuard(mp);
           done({});
         } else {
-          kLog.warn("cloud mount {} failed ({}): {}", remote, r.status, r.err);
+          kLog.warn("cloud mount {} failed ({}): {}", Private{remote}, r.status,
+                    PrivateQuotes{r.err});
           done(r.err.empty() ? i18n::tr("files.cloud.open-failed") : lastLine(r.err));
         }
       });
@@ -251,7 +252,7 @@ void Cloud::mount(const std::string& remote, Done done) {
 void Cloud::unmount(const std::string& remote, Done done) {
   run({"fusermount3", "-u", mountPoint(remote).string()}, [remote, done = std::move(done)](Result r) {
     if (r.status == 0) {
-      kLog.info("cloud unmounted {}", remote);
+      kLog.info("cloud unmounted {}", Private{remote});
       done({});
     } else {
       done(r.err.find("busy") != std::string::npos ? i18n::tr("files.cloud.busy")
@@ -300,7 +301,7 @@ void Cloud::refreshQueue(const std::string& remote, std::function<void()> change
           }
         }
         if (queued != m_queued[remote]) {
-          kLog.debug("cloud {} queue {}", remote, queued.size());
+          kLog.debug("cloud {} queue {}", Private{remote}, queued.size());
           m_queued[remote] = std::move(queued);
           if (changed) {
             changed();
@@ -421,7 +422,7 @@ void Cloud::addAccount(const std::string& name, const std::string& type, const s
     argv.push_back("--obscure"); // pass= is plain text: rclone obscures it in the config
   }
   m_adding = name;
-  kLog.info("cloud add {} ({})", name, type);
+  kLog.info("cloud add {} ({})", Private{name}, type);
   auto finish = std::make_shared<std::function<void(Result)>>();
   *finish = [this, name, ask, done, finish, alive = std::weak_ptr<bool>(m_alive)](Result r) {
     if (alive.expired()) {
@@ -457,10 +458,11 @@ void Cloud::addAccount(const std::string& name, const std::string& type, const s
     m_addPid = 0;
     reload();
     if (r.status == 0 && std::ranges::any_of(m_remotes, [&](const Remote& rem) { return rem.name == name; })) {
-      kLog.info("cloud added {}", name);
+      kLog.info("cloud added {}", Private{name});
       done({});
     } else {
-      kLog.warn("cloud add {} failed ({}): {}", name, r.status, r.err);
+      kLog.warn("cloud add {} failed ({}): {}", Private{name}, r.status,
+                PrivateQuotes{r.err});
       run({"rclone", "config", "delete", name}, [](Result) {});
       done(r.err.empty() ? i18n::tr("files.cloud.add-failed") : lastLine(r.err));
     }
@@ -475,7 +477,7 @@ void Cloud::cancelAdd() {
   if (m_adding.empty()) {
     return;
   }
-  kLog.info("cloud add {} cancelled", m_adding);
+  kLog.info("cloud add {} cancelled", Private{m_adding});
   if (m_addPid > 0) {
     ::kill(m_addPid, SIGTERM);
   }
@@ -491,7 +493,7 @@ void Cloud::removeAccount(const std::string& name, Done done) {
         return;
       }
       reload();
-      kLog.info("cloud removed {}", name);
+      kLog.info("cloud removed {}", Private{name});
       done(r.status == 0 ? std::string() : lastLine(r.err));
     });
   };

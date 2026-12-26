@@ -207,6 +207,7 @@ std::optional<LiveActivity> CopyText::card() {
           .glyph = "copy",
           .title = i18n::tr("live-activity.text-copied"),
           .subtitle = preview(copied.text),
+          .ownText = true,
       };
       if (self.m_hooks.readAloud) {
         activity.textAction = LiveActivity::TextAction{

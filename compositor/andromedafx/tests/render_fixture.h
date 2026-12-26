@@ -193,7 +193,8 @@ fixture_render_scene(struct fixture* fixture, struct wlr_scene_output* scene_out
   if (format == NULL) {
     return NULL;
   }
-  struct wlr_swapchain* swapchain = wlr_swapchain_create(fixture->allocator, TEST_WIDTH, TEST_HEIGHT, format);
+  const struct wlr_output* output = scene_output->output;
+  struct wlr_swapchain* swapchain = wlr_swapchain_create(fixture->allocator, output->width, output->height, format);
   if (swapchain == NULL) {
     return NULL;
   }

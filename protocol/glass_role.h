@@ -66,7 +66,8 @@ namespace glass {
     // 0.5 is each role's own value; 0 halves it, 1 doubles it.
     float blur = 0.5F;
     float lens = 0.5F;
-    bool edgeLight = true;
+    // 0 no light on the edge, 1 the brightest.
+    float edgeLight = 0.5F;
     bool reduceTransparency = false;
     bool increaseContrast = false;
 

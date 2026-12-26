@@ -1,5 +1,7 @@
 #include "render/text/cairo_glyph_renderer.h"
 
+#include "render/text/glyph_ink.h"
+
 #include "render/backend/render_backend.h"
 #include "render/core/box_blur.h"
 #include "render/core/texture_manager.h"
@@ -13,6 +15,7 @@
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -150,6 +153,35 @@ namespace {
   }
 
 } // namespace
+
+std::optional<glyph_ink::Sides> glyph_ink::symbolSides(char32_t codepoint) {
+  const symbol_data::Entry* symbol = findSymbol(codepoint);
+  if (symbol == nullptr) {
+    return std::nullopt;
+  }
+  static std::unordered_map<char32_t, Sides> known;
+  if (const auto it = known.find(codepoint); it != known.end()) {
+    return it->second;
+  }
+  constexpr double kGrid = 64.0;
+  cairo_surface_t* surface = cairo_recording_surface_create(CAIRO_CONTENT_ALPHA, nullptr);
+  cairo_t* cr = cairo_create(surface);
+  cairo_scale(cr, kGrid, kGrid);
+  drawSymbol(cr, *symbol);
+  cairo_destroy(cr);
+  double x = 0.0;
+  double y = 0.0;
+  double width = 0.0;
+  double height = 0.0;
+  cairo_recording_surface_ink_extents(surface, &x, &y, &width, &height);
+  cairo_surface_destroy(surface);
+  const Sides sides{
+      .left = static_cast<float>(std::clamp(x / kGrid, 0.0, 1.0)),
+      .right = static_cast<float>(std::clamp((x + width) / kGrid, 0.0, 1.0)),
+  };
+  known.emplace(codepoint, sides);
+  return sides;
+}
 
 bool CairoGlyphRenderer::CacheKey::operator==(const CacheKey& other) const noexcept {
   return codepoint == other.codepoint && sizeQ == other.sizeQ && scaleQ == other.scaleQ && blurPx == other.blurPx;

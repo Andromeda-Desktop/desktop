@@ -92,6 +92,18 @@ void Graph::applyPalette() {
   m_node->setLineColor3(resolveColorSpec(m_colors[2], this));
 }
 
+std::array<float, 2> Graph::samplePoint(std::size_t index) const {
+  const std::vector<float>& series = m_series[0];
+  if (index >= series.size() || series.size() < 4 || height() <= 0.0F) {
+    return {-1.0F, -1.0F};
+  }
+  // As in the fragment shader: the line runs from sample 2 to the last one, inside graphPadNorm().
+  const float x = (static_cast<float>(index) - 2.0F) / static_cast<float>(series.size() - 3) * width();
+  const float line = (m_lineWidth * 0.5F + m_node->style().aaSize * 2.0F + 1.0F) / std::max(height(), 1.0F);
+  const float pad = std::min(0.18F, std::max(line + 0.04F, 0.06F));
+  return {x, (1.0F - pad - (1.0F - 2.0F * pad) * series[index]) * height()};
+}
+
 void Graph::doLayout(Renderer& renderer) {
   if (m_node == nullptr) {
     return;

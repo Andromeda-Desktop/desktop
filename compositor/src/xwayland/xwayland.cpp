@@ -68,14 +68,15 @@ namespace andromeda {
   }
 
   Xwayland::Xwayland(Server& server)
-      : m_server(server), m_nativeResolution(config().general.xwaylandNativeResolution),
+      : m_server(server), m_gamesOnly(config().general.xwaylandNativeResolution == XwaylandResolution::Games),
         m_xsettingsEnabled(config().general.xwaylandXsettings) {
     m_wlr = wlr_xwayland_create(server.display(), server.compositor(), /*lazy=*/true);
     if (m_wlr == nullptr) {
       kLog.error("failed to create the Xwayland server");
       return;
     }
-    m_outputs = std::make_unique<XwaylandOutputs>(server.display(), server.outputLayout(), m_nativeResolution);
+    m_outputs = std::make_unique<XwaylandOutputs>(server.display(), server.outputLayout(),
+        config().general.xwaylandNativeResolution == XwaylandResolution::On);
     m_shapes = std::make_unique<XwaylandShapes>(server.display());
     m_wlr->data = this;
     m_wlr->user_event_handler = onXEvent;
@@ -228,7 +229,7 @@ namespace andromeda {
   wl_signal* Xwayland::shapeChanged() const { return m_shapes->changed(); }
 
   double Xwayland::surfaceScale(wlr_surface* surface) const {
-    if (!m_nativeResolution || surface == nullptr) {
+    if (!m_outputs->nativeResolution() || surface == nullptr) {
       return 1.0;
     }
     const wlr_xwayland_surface* xsurface = wlr_xwayland_surface_try_from_wlr_surface(surface);
@@ -261,6 +262,28 @@ namespace andromeda {
       window->syncGeometry();
     }
     publishXsettings();
+  }
+
+  void Xwayland::noteGameWindow() {
+    if (!m_gamesOnly || m_outputs->nativeResolution()) {
+      return;
+    }
+    m_outputs->setNativeResolution(true);
+    kLog.info("X11 clients see the physical resolution: a game or a game launcher opened a window");
+    handleOutputLayoutChange();
+  }
+
+  XwaylandRegion Xwayland::ordinaryRegionAtX(int x, int y) const {
+    const XwaylandRegion region = m_outputs->regionAtX(x, y);
+    return gamesOnly() ? region.atLayoutSize() : region;
+  }
+
+  XwaylandRegion Xwayland::pointerRegion(const XwaylandRegion& region) const {
+    if (!gamesOnly()) {
+      return region;
+    }
+    wlr_surface* focused = m_server.seat()->wlr()->keyboard_state.focused_surface;
+    return surfaceScale(focused) == region.scale ? region : region.atLayoutSize();
   }
 
   void Xwayland::activateSurface(wlr_xwayland_surface* xsurface, bool activated) {
@@ -458,7 +481,7 @@ namespace andromeda {
       return;
     }
     const Config::Input::Cursor& cursor = config().input.cursor;
-    XsettingsValues values = xsettingsFor(m_outputs->scale(), cursor.theme, cursor.size);
+    XsettingsValues values = xsettingsFor(gamesOnly() ? 1.0 : m_outputs->scale(), cursor.theme, cursor.size);
     if (m_xsettingsVersion != 0 && values == m_xsettings) {
       return;
     }

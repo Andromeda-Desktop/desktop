@@ -5,6 +5,7 @@
 #include "protocols/tmpfs.h"
 #include "protocols/heap.h"
 #include "protocols/xdg_dirs.h"
+#include "release_version.h"
 
 #include <cerrno>
 #include <chrono>
@@ -111,6 +112,8 @@ namespace sys {
     const long ticksPerSecond = sysconf(_SC_CLK_TCK);
     return ticksPerSecond > 0 ? std::stod(field) * 1000.0 / static_cast<double>(ticksPerSecond) : bootTimeMs();
   }
+
+  void installCrashReports(std::string_view component) { andromeda::crash::install(component, ANDROMEDA_RELEASE); }
 
   void installCrashThreadStack() { andromeda::crash::installThreadStack(); }
 

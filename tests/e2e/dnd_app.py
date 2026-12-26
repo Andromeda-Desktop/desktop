@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # A GTK 4 window for drag and drop tests: the left half drags <file> out as a file list (text/uri-list), the right
-# half takes file drops and prints "dropped <uri>" per file. Usage: dnd_app.py <title> <file>.
+# half takes file drops and prints "dropped <uri>" per file. While a file is dragged out it prints "action <n>": what the
+# place under the pointer does with it, 0 when it takes nothing. Usage: dnd_app.py <title> <file>.
 import sys
 
 import gi
@@ -30,6 +31,11 @@ def on_activate(app):
         files = Gdk.FileList.new_from_list([Gio.File.new_for_path(sys.argv[2])])
         provider = Gdk.ContentProvider.new_for_value(GObject.Value(Gdk.FileList, files))
     drag.connect("prepare", lambda *_: provider)
+
+    def tell_action(dragged, _property=None):
+        print(f"action {int(dragged.get_selected_action())}", flush=True)
+
+    drag.connect("drag-begin", lambda _s, dragged: dragged.connect("notify::selected-action", tell_action))
     drag.connect("drag-end", lambda _s, _d, deleted: print(f"drag ended deleted={deleted}", flush=True))
     source.add_controller(drag)
     if "--clipboard-source" in sys.argv:

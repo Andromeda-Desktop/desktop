@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -16,7 +17,16 @@ namespace andromeda {
   // Who asked for an apply. Client: an output-management client (Settings). Enable: setOutputEnabled (a bind, the lid).
   // Both save displays.toml and the layout of the connected set. Layout: a saved layout restored on hotplug; it saves
   // nothing.
-  enum class OutputApplyOrigin : uint8_t { Client, Enable, Layout, Lid };
+  // Lid and Turn follow the hardware: the closed lid, and a panel that turns with the computer. They save nothing.
+  enum class OutputApplyOrigin : uint8_t { Client, Enable, Layout, Lid, Turn };
+
+  // A panel's turn with the computer; nullopt goes back to the transform its user chose.
+  struct OutputTurn {
+    Output* output = nullptr;
+    std::optional<wl_output_transform> transform;
+
+    bool operator==(const OutputTurn&) const = default;
+  };
 
   // A held panel's enable in a restored layout: the set's choice for when the lid opens, recorded when the apply
   // commits.
@@ -35,6 +45,8 @@ namespace andromeda {
       bool wasMirror = false;
       // The lid held this panel off when the apply started, before any head of it was adopted.
       bool wasLidHeld = false;
+      // What the display showed when the apply started; `live` holds the transform its user chose.
+      wl_output_transform shownTransform = WL_OUTPUT_TRANSFORM_NORMAL;
       SavedOutput live;
     };
     struct BackendSnapshot {
@@ -62,6 +74,7 @@ namespace andromeda {
     bool testOnly = false;
     OutputApplyOrigin origin = OutputApplyOrigin::Client;
     std::vector<HeldOutputEnable> heldEnables;
+    std::optional<OutputTurn> turn;
     wlr_backend_output_state* states = nullptr;
     size_t statesLen = 0;
     std::vector<RequestedHead> requested;

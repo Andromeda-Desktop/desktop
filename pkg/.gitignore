@@ -8,6 +8,7 @@ picture-text-models/*
 !picture-text-models/PKGBUILD
 !andromeda-link.install
 !andromeda-compositor.install
+!andromeda-power.install
 !wallpapers/
 wallpapers/*
 !wallpapers/PKGBUILD

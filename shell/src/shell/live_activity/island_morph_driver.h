@@ -70,6 +70,7 @@ public:
   // A face change on a new driver; the fade holds until startShape and `started` or startFadeNow.
   template <typename Host> typename Morph::Result begin(Host& host, Face face, const Rect& fromRect, const SpringConfig& fade) {
     m_fade = Spring(0.0, 1.0, fade);
+    m_fade.setThreshold(desk::motion::kSpringEndLevel);
     m_fadeSec = 0.0;
     const auto begun = m_morph.apply(typename Morph::Begin{face, fromRect, host.startDriver()});
     host.cancel(begun.cancel);
@@ -80,6 +81,7 @@ public:
   template <typename Host> void startShape(Host& host, const Shape& now, const Shape& to, const SpringConfig& config, bool continueFrom) {
     for (std::size_t i = 0; i < to.size(); ++i) {
       m_shape[i] = continueFrom ? Spring(m_shape[i].value(), to[i], config, m_shape[i].velocity()) : Spring(now[i], to[i], config);
+      m_shape[i].setThreshold(desk::motion::kSpringEndPx);
     }
     m_startMs = host.nowMs();
     m_requestedMs = m_startMs;

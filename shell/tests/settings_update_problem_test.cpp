@@ -23,6 +23,9 @@ namespace {
     TEST_CHECK(is(UpdateProblem::SignInCancelled, "not authorized: org.andromeda.update.upgrade",
                   "org.freedesktop.DBus.Error.AccessDenied"));
     TEST_CHECK(is(UpdateProblem::ServiceUnavailable, "the update service stopped", ""));
+    // The store's own reasons, with whatever the tool said.
+    TEST_CHECK(is(UpdateProblem::NoInternet, "", "network") && is(UpdateProblem::DiskFull, "the disk is full", "space"));
+    TEST_CHECK(is(UpdateProblem::Other, "", "permissions") && is(UpdateProblem::Other, "", "other"));
   }
 
   // What pacman, libalpm, checkupdates and the helper print.
