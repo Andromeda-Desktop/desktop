@@ -713,6 +713,7 @@ void GlesRenderBackend::invalidateGpuResources() {
 
 void GlesRenderBackend::abandonAfterGraphicsReset() noexcept {
   m_batches.clear();
+  m_batchScissor.reset();
   // Every object in the dead share group is already invalid, and by the time the second
   // backend gets here the first one has left no context current. Forget the GL names
   // instead of issuing deletes that would run with no context bound.
@@ -1145,8 +1146,18 @@ void GlesRenderBackend::queueRect(
   }
   // Diagnostic only: use the same uncut primitive geometry under a scissor, as the rotated-rect path already does.
   // Flush pending fill/other geometry first, and the isolated rect immediately under the original damage scissor.
-  const bool preserveGeometry = inside.has_value() && std::getenv("ANDROMEDA_TEST_UNCROPPED_RECT_BATCH") != nullptr;
-  if (preserveGeometry) {
+  const bool scissoredBatch = inside.has_value() && std::getenv("ANDROMEDA_TEST_SCISSOR_BATCH_RECTS") != nullptr;
+  const bool preserveGeometry = !scissoredBatch && inside.has_value()
+      && std::getenv("ANDROMEDA_TEST_UNCROPPED_RECT_BATCH") != nullptr;
+  if (scissoredBatch) {
+    // Only consecutive geometry using this exact scissor may join the segment.
+    // Existing unscissored batches must flush before adopting a hardware scissor.
+    if (!m_batchScissor || m_batchScissor != m_scissor || m_batches.full()) {
+      flushBatches();
+    }
+    m_batchScissor = m_scissor;
+    inside.reset();
+  } else if (preserveGeometry) {
     flushBatches();
     inside.reset();
   }
@@ -1315,7 +1326,8 @@ void GlesRenderBackend::queueQuads(
 }
 
 std::vector<float>& GlesRenderBackend::queue(DrawBatches::Kind kind, TextureId texture, const DrawBatches::Area& area) {
-  if (m_batches.full()) {
+  // A later draw with another clip cannot share the pending canonical-geometry scissor segment.
+  if ((m_batchScissor && m_batchScissor != m_scissor) || m_batches.full()) {
     flushBatches();
   }
   ++m_batchStats.items;
@@ -1326,7 +1338,8 @@ void GlesRenderBackend::flushFirst(std::size_t count, const std::optional<Render
   if (count == 0) {
     return;
   }
-  applyScissor(scissor);
+  // Prefix flushes (e.g. before a direct image) must use the queued segment's scissor, not the current draw's.
+  applyScissor(m_batchScissor ? m_batchScissor : scissor);
   count = m_batches.cutHidden(count);
   using Kind = DrawBatches::Kind;
   using Source = QuadProgram::Source;
@@ -1365,6 +1378,9 @@ void GlesRenderBackend::flushFirst(std::size_t count, const std::optional<Render
     }
   }
   m_batches.drop(count);
+  if (m_batches.batches().empty()) {
+    m_batchScissor.reset();
+  }
 }
 
 void GlesRenderBackend::flushBatches() { flushFirst(m_batches.batches().size()); }
@@ -1555,6 +1571,7 @@ void GlesRenderBackend::ensureFullscreenTintProgram() {
 
 void GlesRenderBackend::destroyGpuObjects() {
   m_batches.clear();
+  m_batchScissor.reset();
   m_layerReturn.reset();
   m_layer.reset();
   if (m_gpuTimer) {
@@ -1586,6 +1603,7 @@ void GlesRenderBackend::destroyGpuObjects() {
 
 void GlesRenderBackend::abandonGpuObjects() noexcept {
   m_batches.clear();
+  m_batchScissor.reset();
   m_layerReturn.reset();
   if (m_layer) {
     m_layer->abandon();
@@ -1616,6 +1634,7 @@ void GlesRenderBackend::abandonGpuObjects() noexcept {
 
 void GlesRenderBackend::cleanup() {
   m_batches.clear();
+  m_batchScissor.reset();
   if (m_display != EGL_NO_DISPLAY && m_context != EGL_NO_CONTEXT) {
     eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, m_context);
   }

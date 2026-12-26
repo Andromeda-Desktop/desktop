@@ -175,6 +175,7 @@ private:
   // The scissor of the next draws. Queued draws are cut to it when they are queued, so a change ends no batch.
   std::optional<RenderScissor> m_scissor;
   std::optional<RenderScissor> m_glScissor; // the one GL has; none: the test is off
+  std::optional<RenderScissor> m_batchScissor; // diagnostic canonical geometry segment, one exact hardware scissor
   std::vector<ShaderClip> m_roundedClips;   // of the last setRoundedClips()
   bool m_deepClipsLogged = false;
   GlesTextureManager m_textureManager;
