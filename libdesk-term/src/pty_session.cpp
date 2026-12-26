@@ -52,6 +52,8 @@ constexpr std::size_t kScrollbackBytes = 10'000'000;
 constexpr auto kPackDelay = std::chrono::seconds(2);
 constexpr auto kPackStep = std::chrono::milliseconds(1);
 constexpr auto kPackPause = std::chrono::milliseconds(5);
+// A prompt can end with no output (`read -s` before a silent command), so its end is looked for while it reads.
+constexpr int kSecretCheckMs = 200;
 // An unfinished escape sequence up to this size survives a holder snapshot.
 constexpr std::size_t kContinuationBytes = 1u << 20;
 // Kitty and sixel images, per screen; libghostty keeps 10 MB, less than one full-window sixel.
@@ -463,6 +465,7 @@ std::optional<int> PtySession::readHeld(const HeldSession& held) {
     }
     releaseExpiredRenderHold();
     packHistory();
+    if (m_secret) checkSecret();
     if (ready == 0) continue;
     if (pfds[2].revents & POLLIN) {
       m_ioWake.drain();
@@ -535,6 +538,7 @@ std::optional<int> PtySession::readLocal(const LocalChild& local) {
     }
     releaseExpiredRenderHold();
     packHistory();
+    if (m_secret) checkSecret();
     if (ready == 0) continue;
     if (fds[1].revents & POLLIN) {
       m_ioWake.drain();
@@ -652,17 +656,21 @@ void PtySession::parse(std::span<const std::uint8_t> output) {
     if (!m_renderHeld.load()) signalWake();
   }
   // A prompt turns echo off before it prints, so a check per output batch sees it without a timer.
-  if (termios mode{}; m_onSecret && m_master >= 0 && ::tcgetattr(m_master, &mode) == 0) {
-    const bool secret = (mode.c_lflag & ICANON) != 0 && (mode.c_lflag & ECHO) == 0;
-    if (secret != m_secret) {
-      m_secret = secret;
-      m_onSecret(secret);
-    }
-  }
+  checkSecret();
   if (const auto* held = std::get_if<HeldSession>(&m_link);
       held && (m_snapshotWanted.exchange(false) || m_snapshotRetry)) {
     m_snapshotRetry = !sendSnapshot(*held);
   }
+}
+
+void PtySession::checkSecret() {
+  termios mode{};
+  if (!m_onSecret || m_master < 0 || ::tcgetattr(m_master, &mode) != 0) return;
+  setSecret((mode.c_lflag & ICANON) != 0 && (mode.c_lflag & ECHO) == 0);
+}
+
+void PtySession::setSecret(bool secret) {
+  if (std::exchange(m_secret, secret) != secret) m_onSecret(secret);
 }
 
 void PtySession::ioLoop() {
@@ -678,6 +686,7 @@ void PtySession::ioLoop() {
     readLocal(std::get<LocalChild>(m_link));
   }
   if (!m_stopping) {
+    setSecret(false); // no prompt is left to read one
     finish(heldStatus);
     keepExitedPacked();
   }
@@ -714,7 +723,8 @@ int PtySession::renderHoldPollTimeout() const {
 }
 
 int PtySession::pollTimeout() {
-  const int hold = renderHoldPollTimeout();
+  int hold = renderHoldPollTimeout();
+  if (m_secret) hold = hold < 0 ? kSecretCheckMs : std::min(hold, kSecretCheckMs);
   if (!m_packAt) {
     if (!m_packWanted) return hold;
     m_packAt = std::chrono::steady_clock::now() + kPackDelay;

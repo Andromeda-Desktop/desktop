@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -429,7 +430,29 @@ void reportsShellExitWhileAJobHoldsThePty() {
   if (!gone) ::kill(job, SIGKILL);
 }
 
+// A prompt that ends and prints nothing: the window leaves its secret mode while the script goes on in silence, and
+// when the program dies at its prompt.
+void secretEndsWithoutOutput() {
+  for (const bool answered : {true, false}) {
+    Waker w;
+    std::atomic<int> secret{-1};
+    PtySession s([&] { w.wake(); }, {}, {}, [&](bool on) { secret = on ? 1 : 0; w.wake(); });
+    const char* script = answered ? "read -rsp 'Password: ' x; exec sleep 60"
+                                  : "stty -echo; printf 'Password: '; sleep 0.3; kill -9 $$";
+    CHECK(s.spawn({.argv = {"/bin/bash", "-c", script}}));
+    CHECK(w.waitFor(s, [&] { return secret == 1; }));
+    if (answered) {
+      const std::string line = "pw\r";
+      s.write({reinterpret_cast<const std::uint8_t*>(line.data()), line.size()});
+      CHECK(w.waitFor(s, [&] { return secret == 0; }) && s.state() == SessionState::Running);
+    } else {
+      CHECK(w.waitFor(s, [&] { return s.state() == SessionState::Exited; }) && secret == 0);
+    }
+  }
+}
+
 void runSessionTests() {
+  secretEndsWithoutOutput();
   reportsShellExitWhileAJobHoldsThePty();
   shellBranchReachesThePrompt();
   kittyNotificationsReachTheApp();
