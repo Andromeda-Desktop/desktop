@@ -2513,6 +2513,19 @@ if build_tests
     )
   endif
 
+  screensaver_uninhibit_integration_exe = executable('screensaver_uninhibit_integration_test',
+    sources: files('tests/screensaver_uninhibit_integration_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  if dbus_run_session.found()
+    test('screensaver_uninhibit_integration',
+      dbus_run_session,
+      args: ['--', screensaver_uninhibit_integration_exe.full_path()],
+      depends: screensaver_uninhibit_integration_exe,
+    )
+  endif
+
   link_pairing_cancel_integration_exe = executable('link_pairing_cancel_integration_test',
     sources: files('tests/link_pairing_cancel_integration_test.cpp'),
     dependencies: noctalia_core_dep,

@@ -244,7 +244,11 @@ std::uint32_t ScreenSaverService::onInhibit(std::string app, std::string reason,
 }
 
 void ScreenSaverService::onUninhibit(std::uint32_t cookie, const char* sender) {
-  const auto it = std::ranges::find(m_cookies, cookie, &InhibitCookie::cookie);
+  // Cookies are plain counters: one kept from before a restart of the shell can now name another app's inhibit.
+  const std::string ownerId = sender != nullptr ? std::string(sender) : std::string{};
+  const auto it = std::ranges::find_if(m_cookies, [&](const InhibitCookie& held) {
+    return held.cookie == cookie && held.ownerId == ownerId;
+  });
   if (it == m_cookies.end()) {
     kLog.warn("screensaver uninhibit: unknown cookie {} from {}", cookie, sender != nullptr ? sender : "?");
     return;
