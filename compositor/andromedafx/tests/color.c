@@ -1455,6 +1455,43 @@ static int test_yuv_matrices(struct fixture* fixture) {
       }
     }
   }
+  // Tagged BT.1886, the frame is shown in the screen's sRGB.
+  struct wlr_render_pass* pass = ok ? wlr_renderer_begin_buffer_pass(fixture->renderer, output, NULL) : NULL;
+  ok = ok && check(pass != NULL, "begin render pass");
+  if (ok) {
+    wlr_render_pass_add_texture(
+        pass,
+        &(struct wlr_render_texture_options){
+            .texture = texture,
+            .dst_box = {.width = YUV_PATCHES * YUV_PATCH, .height = YUV_PATCH},
+            .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+            .color_encoding = WLR_COLOR_ENCODING_BT709,
+            .color_range = WLR_COLOR_RANGE_LIMITED,
+            .transfer_function = WLR_COLOR_TRANSFER_FUNCTION_BT1886,
+        }
+    );
+    static uint8_t pixels[YUV_PATCH][YUV_PATCHES * YUV_PATCH][4];
+    ok = check(wlr_render_pass_submit(pass), "draw the frame")
+        && check(read_buffer(fixture, output, DRM_FORMAT_ABGR8888, sizeof(pixels[0]), pixels), "read the frame");
+    const float kr = 0.2126f, kb = 0.0722f, kg = 1.0f - kr - kb;
+    const float black = powf(0.01f, 1.0f / 2.4f), white = powf(100.0f, 1.0f / 2.4f);
+    for (int p = 0; ok && p < YUV_PATCHES; p++) {
+      const float y = (codes[p][0] - 16.0f) / 219.0f;
+      const float cb = (codes[p][1] - 128.0f) / 224.0f, cr = (codes[p][2] - 128.0f) / 224.0f;
+      const float r = y + 2.0f * (1.0f - kr) * cr, b = y + 2.0f * (1.0f - kb) * cb;
+      const float encoded[3] = {r, (y - kr * r - kb * b) / kg, b};
+      uint8_t expected[4] = {0, 0, 0, 255};
+      for (int channel = 0; channel < 3; channel++) {
+        const float code = fminf(fmaxf(encoded[channel], 0.0f), 1.0f);
+        const float nits = powf(white - black, 2.4f) * powf(code + black / (white - black), 2.4f);
+        expected[channel] = to_u8(linear_to_srgb(fmaxf((nits - 0.01f) / (100.0f - 0.01f), 0.0f)));
+      }
+      if (!codes_close(pixels[YUV_PATCH / 2][p * YUV_PATCH + YUV_PATCH / 2], expected, 2)) {
+        fprintf(stderr, "  BT.1886, patch %d\n", p);
+        ok = false;
+      }
+    }
+  }
   wlr_texture_destroy(texture);
   wlr_buffer_drop(video);
   if (output != NULL) {
@@ -1788,6 +1825,120 @@ static bool test_scanout_released_under_video(struct fixture* fixture) {
   return ok;
 }
 
+// BT.1886 luminances of the curve cache tests, one set per index; index 0 is what a buffer that states none takes.
+static struct wlr_color_luminances curve_inputs(int index) {
+  return (struct wlr_color_luminances){.min = 0.01f + 0.01f * index, .max = 100.0f + 10.0f * index};
+}
+
+// One frame that draws the video once per input set from `first` on, each into its own column, and checks each column.
+static bool draw_curve_inputs(
+    struct fixture* fixture, struct wlr_texture* video, const uint8_t codes[static 4], struct wlr_buffer* output,
+    int first, int count
+) {
+  struct wlr_render_pass* pass = wlr_renderer_begin_buffer_pass(fixture->renderer, output, NULL);
+  if (!check(pass != NULL, "begin render pass")) {
+    return false;
+  }
+  for (int i = 0; i < count; i++) {
+    const struct wlr_color_luminances luminances = curve_inputs(first + i);
+    fx_render_pass_add_texture(
+        fx_get_render_pass(pass),
+        &(struct fx_render_texture_options){
+            .base = {
+                .texture = video,
+                .dst_box = {.x = i, .width = 1, .height = TEST_HEIGHT},
+                .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+                .transfer_function = WLR_COLOR_TRANSFER_FUNCTION_BT1886,
+            },
+            .luminances = &luminances,
+        }
+    );
+  }
+  uint8_t drawn[TEST_WIDTH * TEST_HEIGHT * 4] = {0};
+  bool ok = check(wlr_render_pass_submit(pass), "draw the video")
+      && check(read_buffer(fixture, output, DRM_FORMAT_ABGR8888, TEST_WIDTH * 4, drawn), "read output");
+  for (int i = 0; ok && i < count; i++) {
+    const struct wlr_color_luminances luminances = curve_inputs(first + i);
+    const float black = powf(luminances.min, 1.0f / 2.4f), white = powf(luminances.max, 1.0f / 2.4f);
+    uint8_t expected[4] = {0, 0, 0, 255};
+    for (size_t channel = 0; channel < 3; channel++) {
+      const float nits =
+          powf(white - black, 2.4f) * powf((float)codes[channel] / 255.0f + black / (white - black), 2.4f);
+      const float linear = fmaxf((nits - luminances.min) / (luminances.max - luminances.min), 0.0f);
+      expected[channel] = to_u8(linear_to_srgb(linear));
+    }
+    ok = check(
+        codes_close(&drawn[(TEST_HEIGHT / 2 * TEST_WIDTH + i) * 4], expected, 1),
+        "a video is right with and without its curve"
+    );
+  }
+  return ok;
+}
+
+// The slot that holds input set `index`, NULL when none does.
+static const struct fx_color_curve* curve_slot(const struct fx_renderer* renderer, int index) {
+  const struct wlr_color_luminances luminances = curve_inputs(index);
+  for (size_t i = 0; i < sizeof(renderer->color_curves) / sizeof(renderer->color_curves[0]); i++) {
+    const struct fx_color_curve* slot = &renderer->color_curves[i];
+    if (slot->used && slot->min_luminance == luminances.min && slot->max_luminance == luminances.max) {
+      return slot;
+    }
+  }
+  return NULL;
+}
+
+static int fitted_curves(const struct fx_renderer* renderer) {
+  int fitted = 0;
+  for (size_t i = 0; i < sizeof(renderer->color_curves) / sizeof(renderer->color_curves[0]); i++) {
+    fitted += renderer->color_curves[i].used && renderer->color_curves[i].valid;
+  }
+  return fitted;
+}
+
+// The render thread's loop takes the curve fits off the draws.
+static bool check_curve_cache(struct fixture* fixture, struct wl_event_loop* loop, struct wlr_buffer* output) {
+  struct fx_renderer* renderer = fx_get_renderer(fixture->renderer);
+  const uint8_t codes[4] = {64, 16, 128, 255};
+  struct wlr_texture* video = wlr_texture_from_pixels(fixture->renderer, DRM_FORMAT_ABGR8888, 4, 1, 1, codes);
+  bool ok = check(video != NULL, "create the video texture")
+      && draw_curve_inputs(fixture, video, codes, output, 0, 1)
+      && check(
+          renderer->color_curve_idle == NULL && fitted_curves(renderer) == 1,
+          "a video that states no luminances has its curve from the start"
+      );
+
+  // Five new input sets in one frame: one fit per idle.
+  for (int round = 0; ok && round < 5; round++) {
+    ok = draw_curve_inputs(fixture, video, codes, output, 1, 5);
+    wl_event_loop_dispatch(loop, 0);
+    ok = ok && check(fitted_curves(renderer) == 2 + round, "each idle fits one waiting curve");
+  }
+
+  // Nine input sets on eight slots: those held stay, and the ninth converts in full.
+  struct fx_color_curve held[sizeof(renderer->color_curves) / sizeof(renderer->color_curves[0])];
+  for (int round = 0; ok && round < 60; round++) {
+    ok = draw_curve_inputs(fixture, video, codes, output, 0, 9);
+    wl_event_loop_dispatch(loop, 0);
+    if (round == 8) {
+      memcpy(held, renderer->color_curves, sizeof(held));
+    }
+    for (size_t i = 0; ok && round >= 8 && i < sizeof(held) / sizeof(held[0]); i++) {
+      const struct fx_color_curve* slot = &renderer->color_curves[i];
+      ok = check(
+          slot->used && slot->valid && slot->min_luminance == held[i].min_luminance
+              && slot->max_luminance == held[i].max_luminance,
+          "inputs in use keep their slots"
+      );
+    }
+  }
+  ok = ok && check(curve_slot(renderer, 8) == NULL, "the ninth input set finds no room");
+
+  if (video != NULL) {
+    wlr_texture_destroy(video);
+  }
+  return ok;
+}
+
 // A machine short of memory can hold the copy's allocation for seconds, so only the render thread makes it.
 static bool test_client_import_thread(struct fixture* fixture) {
   struct fx_renderer* renderer = fx_get_renderer(fixture->renderer);
@@ -1833,6 +1984,7 @@ static bool test_client_import_thread(struct fixture* fixture) {
       fx_renderer_trim_client_imports(renderer, idle, FX_CLIENT_IMPORT_IDLE_MS);
       ok = check(client->base.n_locks == 0, "the client gets its buffer back");
     }
+    ok = ok && check_curve_cache(fixture, loop, output);
     fx_render_thread_destroy(renderer->render_thread);
     renderer->render_thread = NULL;
     uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4] = {0};
@@ -1853,6 +2005,7 @@ static bool test_client_import_thread(struct fixture* fixture) {
     wlr_buffer_drop(source);
   }
   if (loop != NULL) {
+    fx_renderer_set_event_loop(fixture->renderer, NULL);
     wl_event_loop_destroy(loop);
   }
   return ok;
@@ -2496,6 +2649,51 @@ static bool test_scene_custom_bt1886(struct fixture* fixture) {
     ok = render_metadata_scene(fixture, output, true, shown) && ok;
     ok = check(memcmp(defaults, shown, sizeof(defaults)) == 0, "clearing custom BT.1886 restores the default curve")
         && ok;
+  }
+  // On an SDR output, encoded as sRGB: the default black and peak, then others whose reference is the peak.
+  const int codes[] = {0, 1, 2, 8, 16, 23, 24, 32, 48, 64, 96, 128, 160, 192, 224, 235, 254, 255};
+  const float alphas[] = {1.0f, 0.5f};
+  const struct wlr_color_luminances raised = {.min = 0.05f, .max = 120.0f, .reference = 120.0f};
+  const struct wlr_color_luminances* settings[] = {NULL, &raised};
+  for (size_t setting = 0; setting < sizeof(settings) / sizeof(settings[0]); setting++) {
+    wlr_scene_buffer_set_luminances(content, settings[setting], false);
+    const float min = settings[setting] != NULL ? settings[setting]->min : 0.01f;
+    const float max = settings[setting] != NULL ? settings[setting]->max : 100.0f;
+    const float black = powf(min, 1.0f / 2.4f), white = powf(max, 1.0f / 2.4f);
+    for (size_t round = 0; round < sizeof(alphas) / sizeof(alphas[0]); round++) {
+      for (size_t first = 0; first < sizeof(codes) / sizeof(codes[0]); first += 2) {
+        float pixels[2][4];
+        for (size_t sample = 0; sample < 2; sample++) {
+          for (size_t channel = 0; channel < 3; channel++) {
+            pixels[sample][channel] = (float)codes[first + sample] / 255.0f * alphas[round];
+          }
+          pixels[sample][3] = alphas[round];
+        }
+        struct wlr_buffer* source = create_linear_buffer(pixels);
+        if (!check(source != NULL, "allocate BT.1886 ramp pixels")) {
+          ok = false;
+          goto out;
+        }
+        wlr_scene_buffer_set_buffer(content, source);
+        wlr_buffer_drop(source);
+        ok = render_metadata_scene(fixture, output, false, shown) && ok;
+        for (size_t sample = 0; sample < 2; sample++) {
+          const float encoded_value = (float)codes[first + sample] / 255.0f;
+          const float nits = powf(white - black, 2.4f) * powf(encoded_value + black / (white - black), 2.4f);
+          const float linear = fmaxf((nits - min) / (max - min), 0.0f);
+          const int expected = to_u8(linear_to_srgb(linear) * alphas[round]);
+          for (size_t channel = 0; channel < 3; channel++) {
+            if (abs((int)shown[sample][channel] - expected) > 1) {
+              fprintf(
+                  stderr, "FAIL: BT.1886 %.2f to %.0f nits code %d alpha %.1f channel %zu: sRGB code %u, expected %d\n",
+                  min, max, codes[first + sample], alphas[round], channel, shown[sample][channel], expected
+              );
+              ok = false;
+            }
+          }
+        }
+      }
+    }
   }
 out:
   if (scene != NULL) {
