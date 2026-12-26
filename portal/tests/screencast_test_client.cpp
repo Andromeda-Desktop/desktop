@@ -1,5 +1,6 @@
 // Receives actual portal PipeWire frames in a private test session. Each armed
 // expectation requires a later frame with the requested dimensions and pixels.
+// With the argument "screenshot" it takes one screenshot instead.
 #include <array>
 #include <cerrno>
 #include <cstdint>
@@ -18,6 +19,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unistd.h>
 #include <vector>
 
@@ -27,11 +29,47 @@ namespace {
   using Dict = std::map<std::string, sdbus::Variant>;
   using Stream = sdbus::Struct<uint32_t, Dict>;
 
+  void require(bool condition, const char* message) {
+    if (!condition)
+      throw std::runtime_error(message);
+  }
+
+  // The impl accepts only the frontend. On the private test bus, the client that calls takes the name, so
+  // shares that overlap can each still close their own session.
+  void ownFrontend(sdbus::IConnection& bus) {
+    auto daemon =
+        sdbus::createProxy(bus, sdbus::ServiceName{"org.freedesktop.DBus"}, sdbus::ObjectPath{"/org/freedesktop/DBus"});
+    std::uint32_t reply = 0;
+    daemon->callMethod("RequestName")
+        .onInterface("org.freedesktop.DBus")
+        .withArguments(std::string{"org.freedesktop.portal.Desktop"}, std::uint32_t{3})
+        .storeResultsTo(reply);
+    require(reply == 1 || reply == 4, "cannot own org.freedesktop.portal.Desktop");
+  }
+
+  int takeScreenshot() {
+    const auto bus = sdbus::createSessionBusConnection();
+    ownFrontend(*bus);
+    auto portal =
+        sdbus::createProxy(*bus, sdbus::ServiceName{kService}, sdbus::ObjectPath{"/org/freedesktop/portal/desktop"});
+    uint32_t response = 2;
+    Dict results;
+    portal->callMethod("Screenshot")
+        .onInterface("org.freedesktop.impl.portal.Screenshot")
+        .withArguments(
+            sdbus::ObjectPath{"/org/freedesktop/portal/desktop/request/transform_test/r" + std::to_string(getpid())},
+            std::string{"org.andromeda.TransformTest"}, std::string{}, Dict{}
+        )
+        .storeResultsTo(response, results);
+    std::println("response={}", response);
+    return 0;
+  }
+
   class Client {
   public:
     Client() {
       m_bus = sdbus::createSessionBusConnection();
-      ownFrontend();
+      ownFrontend(*m_bus);
       const char* appVariable = std::getenv("APP_ID");
       const std::string appId = appVariable != nullptr ? appVariable : "org.andromeda.TransformTest";
       m_portal = sdbus::createProxy(
@@ -124,7 +162,7 @@ namespace {
         pw_main_loop_destroy(m_loop);
       try {
         if (m_bus && !m_session.empty()) {
-          ownFrontend();
+          ownFrontend(*m_bus);
           auto session = sdbus::createProxy(*m_bus, sdbus::ServiceName{kService}, m_session);
           session->callMethod("Close").onInterface("org.freedesktop.impl.portal.Session");
         }
@@ -139,24 +177,6 @@ namespace {
     }
 
   private:
-    // The impl accepts only the frontend. On the private test bus, the client that calls takes the name, so
-    // shares that overlap can each still close their own session.
-    void ownFrontend() {
-      auto daemon = sdbus::createProxy(
-          *m_bus, sdbus::ServiceName{"org.freedesktop.DBus"}, sdbus::ObjectPath{"/org/freedesktop/DBus"}
-      );
-      std::uint32_t reply = 0;
-      daemon->callMethod("RequestName")
-          .onInterface("org.freedesktop.DBus")
-          .withArguments(std::string{"org.freedesktop.portal.Desktop"}, std::uint32_t{3})
-          .storeResultsTo(reply);
-      require(reply == 1 || reply == 4, "cannot own org.freedesktop.portal.Desktop");
-    }
-
-    static void require(bool condition, const char* message) {
-      if (!condition)
-        throw std::runtime_error(message);
-    }
     void fail(const std::string& message) {
       std::println(stderr, "screencast-test-client: {}", message);
       m_failed = true;
@@ -296,9 +316,11 @@ namespace {
   };
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
   setvbuf(stdout, nullptr, _IOLBF, 0);
   try {
+    if (argc > 1 && std::string_view{argv[1]} == "screenshot")
+      return takeScreenshot();
     Client client;
     return client.run();
   } catch (const std::exception& error) {
