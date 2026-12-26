@@ -5,7 +5,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
 
 use andromeda_update::news;
 use zbus::message::Header;
@@ -74,6 +75,8 @@ fn now_secs() -> i64 {
 
 const TONIGHT_MAX_AGE: i64 = 24 * 3600;
 
+/// How often a question for the password looks whether it was taken back.
+const LOOK: Duration = Duration::from_millis(100);
 const MAX_QUESTIONS: usize = 256;
 const MAX_QUESTION: usize = 4096;
 
@@ -193,22 +196,39 @@ impl zbus::DBusError for CallError {
 }
 
 async fn authorize(conn: &Connection, header: &Header<'_>, action: &str) -> Result<(), CallError> {
-    authorize_for(conn, header, action, &HashMap::new()).await
+    authorize_for(conn, header, action, &HashMap::new(), &AtomicBool::new(false)).await
 }
 
 /// With details for polkit: "polkit.message" takes the place of the action's own message.
+///
+/// `stop` takes the question back, off the screen too, when it is set meanwhile.
 pub async fn authorize_for(
     conn: &Connection,
     header: &Header<'_>,
     action: &str,
     details: &HashMap<&str, &str>,
+    stop: &AtomicBool,
 ) -> Result<(), CallError> {
+    /// polkit takes a question back by a name of its asker's own.
+    static QUESTIONS: AtomicU64 = AtomicU64::new(0);
     let subject = Subject::new_for_message_header(header).map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
     let authority = AuthorityProxy::new(conn).await.map_err(zbus::fdo::Error::from)?;
-    let result = authority
-        .check_authorization(&subject, action, details, CheckAuthorizationFlags::ALLOW_USER_INTERACTION, "")
-        .await
-        .map_err(zbus::fdo::Error::from)?;
+    let question = format!("andromeda-{}", QUESTIONS.fetch_add(1, Ordering::Relaxed));
+    let flags = CheckAuthorizationFlags::ALLOW_USER_INTERACTION;
+    let answer = authority.check_authorization(&subject, action, details, flags, &question);
+    tokio::pin!(answer);
+    let mut look = tokio::time::interval(LOOK);
+    let result = loop {
+        tokio::select! {
+            result = &mut answer => break result.map_err(zbus::fdo::Error::from)?,
+            _ = look.tick() => {
+                if stop.load(Ordering::SeqCst) {
+                    authority.cancel_check_authorization(&question).await.logged("take the question back");
+                    return Err(CallError::Cancelled);
+                }
+            }
+        }
+    };
     verdict(result.is_authorized, &result.details, action)
 }
 

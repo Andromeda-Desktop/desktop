@@ -3,6 +3,9 @@
 //! `appstream` is installed). The app store and andromeda-update-helper read the same files, so the helper can take an
 //! app's id from the store and find the package by itself.
 
+pub mod apt;
+pub mod files;
+
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};

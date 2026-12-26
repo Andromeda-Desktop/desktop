@@ -39,6 +39,8 @@ pub enum Source {
     /// The distribution's own packages.
     System,
     Snap,
+    /// A downloaded `AppImage` or Debian package.
+    File,
 }
 
 impl Source {
@@ -47,6 +49,7 @@ impl Source {
             Self::Flathub => "flathub",
             Self::System => "system",
             Self::Snap => "snap",
+            Self::File => "file",
         }
     }
 
@@ -87,10 +90,11 @@ pub struct Job {
     pub kind: Kind,
     pub source: Source,
     pub app: String,
-    /// What the source calls the app: "app/<id>/<arch>/<branch>" for an install from Flathub, the name of a snap.
-    /// Empty where the id is enough.
+    /// What the source calls the app: "app/<id>/<arch>/<branch>" for an install from Flathub, the name of a snap, the
+    /// path of a file. Empty where the id is enough.
     pub reference: String,
-    /// The permission words the person said yes to; an update brings nothing that reaches further.
+    /// The permission words the person said yes to; an update brings nothing that reaches further. For a Debian package
+    /// what goes for it.
     pub accepted: Vec<String>,
     /// A removal that the end of a trial asked for, not a person: it looks again before anything goes.
     pub trial: bool,
@@ -234,6 +238,13 @@ impl Queue {
         let job = self.jobs.iter_mut().find(|j| ready(j))?;
         job.state = State::Running;
         Some(job.clone())
+    }
+
+    /// The running job turned out to be about `app`.
+    pub fn rename(&mut self, number: u32, app: &str) {
+        if let Some(job) = self.jobs.iter_mut().find(|j| j.number == number) {
+            app.clone_into(&mut job.app);
+        }
     }
 
     /// A job for `app` waits or runs.

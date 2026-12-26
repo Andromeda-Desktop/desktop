@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- andromeda-store on the session bus at /org/andromeda/Store1: Flathub's catalogue, the apps on this
-     computer, and one line of installs and removals that every window shows. Apps are named by their Flatpak id.
+     computer, and one line of installs and removals that every window shows. Apps are named by their Flatpak id; an app
+     that came from a downloaded file is "deb/<package>" or "appimage/<name>".
      Errors: org.andromeda.Store1.Error.UnknownApp (not in the catalogue), .NotInstalled, .Failed ("reason: message").
      Reasons, also of a failed job: network, timeout, space, signature, denied, gone, old (a newer Flatpak is needed),
      busy (the system is changed by something else), update-first (the package needs a newer system), conflict (it would
      remove or replace something), needed (other software needs it), permissions (a new version wants more than the user
-     said yes to), other. -->
+     said yes to), and of a file: changed (since LookInside), broken, distribution (made for another one), architecture
+     (for another kind of processor), script (one of the package's own failed; everything is as before), half (and it
+     could not be put back whole); other. -->
 <node>
   <interface name="org.andromeda.Store1">
     <!-- Returns at once; CatalogueState tells the rest. The service does this by itself once a day while it is used,
@@ -179,6 +182,45 @@
       <arg name="source" type="s" direction="in" />
       <arg name="job" type="u" direction="out" />
     </method>
+    <!-- What a downloaded file is, as far as its start tells, at once: the keys of LookInside without an icon, a plan and
+         the store's side. Nothing in the file runs, here or in LookInside. -->
+    <method name="LookAt">
+      <arg name="path" type="s" direction="in" />
+      <arg name="file" type="a{sv}" direction="out" />
+    </method>
+    <!-- Reads the file whole and tells what an install would do on this computer; a second or more for a large one.
+         The file: kind (deb | appimage | page, a web page saved under the app's name | empty | other), size (t), cut (b, a
+         part is missing) and whole (t, its size without the cut, 0 when not known), stamp (for InstallFile and OpenOnce),
+         host and page (where it was downloaded, when the browser noted that).
+         The app: name, summary, version, maker, package, homepage, icon (a file, or empty), no-app (b, it brings nothing
+         to open), updates (b, a package that adds its maker's own source).
+         Here: fits ("" | distribution | architecture), system (the distribution's name), here (the version installed, only
+         when there is one), relation (the file is newer | same | older than that), here-id (for Remove; empty when it came
+         another way), here-launch (the desktop file that opens it, without ".desktop").
+         A package: adds, renews, removes, missing (as, packages; removes has the names of apps), download (t, bytes of
+         what it needs), accept (as, what the person has to agree to: "remove NAME", "downgrade").
+         In the store, only when it has the same app: store (its id), store-version, store-relation (the store's is newer |
+         same | older), store-here (b, installed from there). -->
+    <method name="LookInside">
+      <arg name="path" type="s" direction="in" />
+      <arg name="file" type="a{sv}" direction="out" />
+    </method>
+    <!-- Installs the file that LookInside told about; one that changed since is refused. A package is for everyone on the
+         computer and asks for the administrator's password, an AppImage is for this user. accepted: the accept of
+         LookInside, once the person agreed. Cancelled, or when it fails, everything is as before. -->
+    <method name="InstallFile">
+      <arg name="path" type="s" direction="in" />
+      <arg name="stamp" type="s" direction="in" />
+      <arg name="accepted" type="as" direction="in" />
+      <arg name="job" type="u" direction="out" />
+    </method>
+    <!-- Opens an AppImage from a copy that goes when the app is closed. token: an activation token of the window that asks,
+         or empty. -->
+    <method name="OpenOnce">
+      <arg name="path" type="s" direction="in" />
+      <arg name="stamp" type="s" direction="in" />
+      <arg name="token" type="s" direction="in" />
+    </method>
     <!-- delete_data: also the app's own files (~/.var/app/<id>), for good. A system-wide app asks for the password. -->
     <method name="Remove">
       <arg name="id" type="s" direction="in" />
@@ -236,7 +278,7 @@
          when its day is over; only an app that somebody tries has it).
          Of the distribution's packages and the snaps only the apps that the catalogue knows: their source is system or snap,
          and their permissions are "full" (what the user's account can) or "snap" (what snapd lets it), and launch (s) is
-         the desktop file that starts them, without ".desktop". -->
+         the desktop file that starts them, without ".desktop". An app from a file has the source file, and launch. -->
     <method name="Yours">
       <arg name="apps" type="aa{sv}" direction="out" />
     </method>
@@ -257,7 +299,7 @@
     <property name="CatalogueState" type="(suxss)" access="read" />
     <!-- Every job in line and the last 20 that ended, oldest first: (number, install | remove | update | back | shared,
          app id, "" for shared, waiting | running | done | failed | cancelled, bytes done, bytes to download, reason,
-         message, source: flathub | system | snap). -->
+         message, source: flathub | system | snap | file). -->
     <property name="Jobs" type="a(usssttsss)" access="read" />
   </interface>
 </node>

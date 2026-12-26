@@ -227,6 +227,8 @@ package_andromeda-system-git() {
   install -Dm644 desktop/system/data/org.andromeda.FileOps1.xml \
     "$pkgdir/usr/share/dbus-1/interfaces/org.andromeda.FileOps1.xml"
   install -Dm755 desktop/system/target/release/andromeda-store "$pkgdir/usr/lib/andromeda/andromeda-store"
+  # Reads downloaded app files for the store, shut off from everything else.
+  install -Dm755 desktop/system/target/release/andromeda-app-file "$pkgdir/usr/lib/andromeda/andromeda-app-file"
   install -Dm644 desktop/system/data/org.andromeda.Store1.service \
     "$pkgdir/usr/share/dbus-1/services/org.andromeda.Store1.service"
   install -Dm644 desktop/system/data/andromeda-store.service "$pkgdir/usr/lib/systemd/user/andromeda-store.service"
