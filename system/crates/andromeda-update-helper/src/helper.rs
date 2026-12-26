@@ -289,6 +289,33 @@ fn taken_over(repair: anyhow::Result<()>, scope: Scope, state_dir: &Path) -> any
     Ok(guard::targets(state_dir)?.into_iter().filter(|line| !line.starts_with('-')).collect())
 }
 
+/// What `Finished` says of a run that ended without an error of its own: (ok, message, targets, questions).
+/// `consent`: it had answers to an earlier run's questions.
+fn told(
+    outcome: transaction::Outcome,
+    migrated: anyhow::Result<()>,
+    dry_run: bool,
+    consent: bool,
+) -> (bool, String, Vec<String>, Vec<String>) {
+    let transaction::Outcome { targets, questions, committed } = outcome;
+    if !committed && !questions.is_empty() {
+        // The next run tries the scripts again and tells then.
+        if let Err(e) = migrated {
+            log::warn!("{e:#}");
+        }
+        let message = if consent { "the plan changed: nothing was changed" } else { "needs a choice" };
+        return (false, message.to_owned(), targets, questions);
+    }
+    let (ok, message) = match migrated {
+        Err(e) => (false, format!("updated, but {e:#}")),
+        Ok(()) if committed => (true, "updated".to_owned()),
+        // A preview, or nothing to update.
+        Ok(()) if dry_run || targets.is_empty() => (true, "nothing committed".to_owned()),
+        Ok(()) => (false, "nothing was committed".to_owned()),
+    };
+    (ok, message, targets, Vec::new())
+}
+
 impl Helper {
     pub fn new(state_dir: PathBuf) -> Self {
         Self {
@@ -384,19 +411,7 @@ impl Helper {
                 }
             }
             let (ok, message, targets, questions) = match work.await {
-                Ok(Ok((outcome, Err(e)))) => (false, format!("updated, but {e:#}"), outcome.targets, Vec::new()),
-                Ok(Ok((outcome, Ok(_)))) if outcome.committed => {
-                    (true, "updated".to_owned(), outcome.targets, Vec::new())
-                }
-                Ok(Ok((outcome, Ok(_)))) if !outcome.questions.is_empty() => {
-                    let message = if consent { "the plan changed: nothing was changed" } else { "needs a choice" };
-                    (false, message.to_owned(), outcome.targets, outcome.questions)
-                }
-                // A preview, or nothing to update.
-                Ok(Ok((outcome, Ok(_)))) if dry_run || outcome.targets.is_empty() => {
-                    (true, "nothing committed".to_owned(), outcome.targets, Vec::new())
-                }
-                Ok(Ok((outcome, Ok(_)))) => (false, "nothing was committed".to_owned(), outcome.targets, Vec::new()),
+                Ok(Ok((outcome, migrated))) => told(outcome, migrated.map(drop), dry_run, consent),
                 Ok(Err(e)) => (false, format!("{e:#}"), Vec::new(), Vec::new()),
                 Err(e) => (false, e.to_string(), Vec::new(), Vec::new()),
             };
@@ -716,12 +731,10 @@ mod tests {
 
     use zbus::{DBusError, Message};
 
-    use super::{
-        Duration, Helper, Ordering, accepts, consented, on_battery, package_name, taken_over, verdict,
-    };
+    use super::{Duration, Helper, Ordering, accepts, consented, on_battery, package_name, taken_over, told, verdict};
     use crate::apps::Stop;
     use crate::guard;
-    use crate::transaction::{NEEDS_SYSTEM, Scope};
+    use crate::transaction::{NEEDS_SYSTEM, Outcome, Scope};
 
     #[test]
     fn on_battery_only_while_a_battery_of_the_machine_discharges() {
@@ -811,6 +824,25 @@ mod tests {
         assert!(consented(&strings(&["remove a"]), &seen));
         assert!(consented(&[], &seen));
         assert!(!consented(&seen, &[]));
+    }
+
+    #[test]
+    fn a_failed_migration_does_not_hide_the_questions() {
+        let run = |targets: &[&str], questions: &[&str], committed| Outcome {
+            targets: strings(targets),
+            questions: strings(questions),
+            committed,
+        };
+        let failed = || Err(anyhow::anyhow!("migration 001 failed"));
+        let (ok, message, targets, questions) = told(run(&["a 2"], &["remove b"], false), failed(), false, false);
+        assert_eq!((ok, message.as_str()), (false, "needs a choice"));
+        assert_eq!((targets, questions), (strings(&["a 2"]), strings(&["remove b"])));
+        let (ok, message, _, questions) = told(run(&["a 2"], &["remove b"], true), failed(), false, true);
+        assert_eq!((ok, message.as_str()), (false, "updated, but migration 001 failed"));
+        assert!(questions.is_empty(), "they were accepted");
+        assert!(told(run(&["a 2"], &[], true), Ok(()), false, false).0);
+        assert!(told(run(&[], &[], false), Ok(()), false, false).0, "nothing to update");
+        assert!(!told(run(&["a 2"], &[], false), Ok(()), false, false).0);
     }
 
     #[test]
