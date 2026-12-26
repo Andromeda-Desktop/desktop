@@ -3,6 +3,7 @@
 //! Also the kernel side of the hotspot's access-point interface beside a Wi-Fi client, and the record of the
 //! interfaces this service made (network.rs creates them through `wpa_supplicant`).
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -631,18 +632,35 @@ fn interfaces() -> Vec<(String, u32)> {
         .collect()
 }
 
-/// Whether power save is on for any Wi-Fi interface; `None` without one.
-pub fn power_save() -> Result<Option<bool>> {
-    let interfaces = interfaces();
-    if interfaces.is_empty() {
-        return Ok(None);
+/// Gives each Wi-Fi interface in `before` its own power save value back; one that is gone is skipped.
+pub fn restore_power_save(before: &BTreeMap<String, bool>) -> Result<()> {
+    if before.is_empty() {
+        return Ok(());
     }
     let nl = Nl80211::open()?;
-    let mut any = false;
-    for (name, index) in interfaces {
-        any |= nl.power_save(index).with_context(|| format!("{name}: get power save"))?;
+    let mut done = Ok(());
+    for (name, index) in interfaces() {
+        if let Some(on) = before.get(&name) {
+            done = done.and(nl.set_power_save(index, *on).with_context(|| format!("{name}: restore power save")));
+        }
     }
-    Ok(Some(any))
+    done
+}
+
+/// Whether power save is on, by Wi-Fi interface.
+pub fn power_save() -> Result<BTreeMap<String, bool>> {
+    let interfaces = interfaces();
+    if interfaces.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let nl = Nl80211::open()?;
+    interfaces
+        .into_iter()
+        .map(|(name, index)| {
+            let on = nl.power_save(index).with_context(|| format!("{name}: get power save"))?;
+            Ok((name, on))
+        })
+        .collect()
 }
 
 /// Radios that fail with power save on, so it stays as the driver set it. Intel's Wi-Fi 7 cards (driver `iwlmld`): a

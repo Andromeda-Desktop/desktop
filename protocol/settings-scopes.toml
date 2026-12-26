@@ -1664,6 +1664,7 @@ message = [
   "theme-vocabulary.toml",
   "theme.toml",
   "unicode.json",
+  "var/before-holds.toml",
   "var/knobs.toml",
   "videos.json",
   "weather.json",
