@@ -1809,6 +1809,7 @@ void Application::onSessionSleep(bool sleeping) {
   m_calendarService.requestRefresh();
   m_gammaService.reevaluateSchedule();
   m_notificationManager.onSystemResumed();
+  scheduleFocusUpdate();
   m_countdownService.onSystemResumed();
   m_alarmService.onSystemResumed();
   wakeForAlarms();
@@ -2534,7 +2535,7 @@ void Application::applyFocusTriggers() {
     m_notificationManager.setScreenShared(screencast);
     syncLiveActivity(); // names go before anyone reads them
   }
-  m_focusTriggerTimer.stop();
+  m_focusScheduleTimer.stop();
   if (m_focusTriggers.empty() && !m_focusTriggerState.applied.has_value()) {
     return;
   }
@@ -2563,12 +2564,16 @@ void Application::applyFocusTriggers() {
     endAutomaticFocus();
   }
   if (const auto minutes = focus::minutesToScheduleChange(m_focusTriggers, in); minutes.has_value()) {
-    m_focusTriggerTimer.start(std::chrono::seconds(*minutes * 60 - local.tm_sec), [this] { applyFocusTriggers(); });
+    // The timer does not see a clock that is set, so it looks at the real one at least this often.
+    constexpr std::chrono::seconds kLongestWait = std::chrono::minutes(10);
+    m_focusScheduleTimer.start(std::min(std::chrono::seconds(*minutes * 60 - local.tm_sec), kLongestWait), [this] {
+      scheduleFocusUpdate();
+    });
   }
 }
 
 void Application::scheduleFocusUpdate() {
-  m_focusTriggerTimer.start(std::chrono::milliseconds(0), [this] {
+  m_focusUpdateTimer.start(std::chrono::milliseconds(0), [this] {
     applyFocusTriggers();
     applyFocusFilters();
   });
