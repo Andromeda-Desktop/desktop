@@ -59,6 +59,7 @@
 #include "scene/popup_motion.h"
 #include "scene/quit_confirm.h"
 #include "scene/screen_corners.h"
+#include "scene/shell_notice.h"
 #include "util/private_state_file.h"
 #include "view/snap_assist.h"
 #include "scene/ssd_frame.h"
@@ -2734,6 +2735,10 @@ namespace andromeda {
       watchFiles();
     });
     m_configBanner = std::make_unique<ConfigBanner>(*this, m_bannerTree);
+    m_shellNotice = std::make_unique<ShellNotice>(*this, m_bannerTree);
+    if (m_lockFileManaged && !greeterMode()) {
+      m_shellNotice->shellMissing();
+    }
     m_fpsOverlay = std::make_unique<FpsOverlay>(*this, m_bannerTree);
     m_screenCorners = std::make_unique<ScreenCorners>(*this, m_screenCornersTree);
     watchFiles();
@@ -2888,6 +2893,9 @@ namespace andromeda {
   void Server::relayoutBanner() {
     if (m_configBanner != nullptr) {
       m_configBanner->relayout();
+    }
+    if (m_shellNotice != nullptr) {
+      m_shellNotice->relayout();
     }
   }
 

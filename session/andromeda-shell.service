@@ -19,6 +19,9 @@ RestartForceExitStatus=75
 RestartSec=1
 RestartSteps=5
 RestartMaxDelaySec=30
-ExecStopPost=/bin/sh -c '[ "$SERVICE_RESULT" = success ] || touch "$XDG_RUNTIME_DIR/andromeda-shell-crashed"'
+# One line per crash, with the time after boot: after three of them in five minutes the shell starts in safe mode
+# (shell/src/app/safe_mode.h). A shell killed for memory or by a compositor restart (75) did not crash. An end on
+# purpose (log out, restart, leaving safe mode) forgets them, so what comes next is a normal start.
+ExecStopPost=/bin/sh -c 'd=$XDG_RUNTIME_DIR; case $SERVICE_RESULT in success) [ "$EXIT_STATUS" = 75 ] || rm -f "$d/andromeda-shell-crashes" "$d/andromeda-safe-mode" ;; *) touch "$d/andromeda-shell-crashed" ;; esac; case $SERVICE_RESULT in signal | core-dump | exit-code | watchdog) read -r up idle < /proc/uptime && echo "$up" >> "$d/andromeda-shell-crashes" ;; esac'
 # The second failure soon after a setup import brings the settings before it back.
 ExecStopPost=-/usr/lib/andromeda/andromeda-setup session-end shell

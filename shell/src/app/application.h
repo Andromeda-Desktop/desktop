@@ -275,6 +275,10 @@ private:
   // `activationToken` is one already minted from that input; it replaces the request `userInput` makes.
   void openActivityWindow(const std::string& rowKey, bool userInput, std::string activationToken = {});
   void initNotificationAndOsd();
+  // Safe mode (app/safe_mode.h): its card, and the way back.
+  void initSafeMode();
+  void showSafeModeCard(); // once per shell, not over the lock screen
+  void leaveSafeMode();
   void offerWindowsSpeakerTuning();
   void initBarDockAndLayout();
   void initWidgetControllersAndCallbacks();
@@ -755,6 +759,10 @@ private:
   Timer m_panelPrewarmTimer;
   Timer m_handoffTimer;
   Timer m_serviceReadyFallbackTimer;
+  Timer m_safeModeCardTimer;
+  bool m_safeModeCardDue = false;
+  bool m_safeModeCardShown = false;
+  std::vector<std::string> m_safeModePlugins; // on when safe mode started: what the card lists
   Timer m_polkitIdleCloseTimer;
   GreeterSync m_greeterSync{
       m_configService, m_themeService, m_compositorPlatform,

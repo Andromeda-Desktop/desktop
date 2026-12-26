@@ -1351,6 +1351,15 @@ build = "shell"
 notes = "Super+Alt+B, Settings > Problems and andromeda debug report write the same file. Unit tests: crash_records_test, cli-debug."
 
 [[feature]]
+name = "safe mode (the desktop after repeated crashes)"
+keywords = ["safe mode", "keeps crashing", "crash loop", "plain desktop", "without plugins", "try normal again", "desktop isn't running"]
+module = "shell"
+entry = ["shell/src/app/safe_mode.cpp", "shell/src/app/application_safe_mode.cpp", "shell/src/shell/safe_mode/safe_mode_panel.cpp", "shell/src/shell/bar/widgets/safe_mode_widget.cpp", "session/andromeda-shell.service", "compositor/src/scene/shell_notice.cpp"]
+test = "tests/e2e/safe_mode.sh"
+build = "shell"
+notes = "The unit counts the crashes; config/safe_layer.h is what ConfigService asks. Unit test: safe_mode_test."
+
+[[feature]]
 name = "crash watcher"
 keywords = ["crash", "crashes", "coredump", "crash watcher", "core dump", "segfault"]
 module = "system"

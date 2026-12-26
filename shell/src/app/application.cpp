@@ -105,6 +105,7 @@
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/polkit/polkit_panel.h"
+#include "shell/safe_mode/safe_mode_panel.h"
 #include "shell/setup/setup_folder.h"
 #include "shell/setup/setup_keep_prompt.h"
 #include "shell/setup/setup_steps.h"
@@ -193,7 +194,8 @@ namespace {
 void Application::writeShellHandoff() const {
   const std::filesystem::path path = runtimePath("andromeda/handoff.json");
   const std::string& panel = m_panelManager.activePanelId();
-  if (path.empty() || panel.empty() || m_panelManager.activePanel() == nullptr) {
+  // Only safe mode has its card, and shows it by itself.
+  if (path.empty() || panel.empty() || panel == SafeModePanel::kPanelId || m_panelManager.activePanel() == nullptr) {
     return;
   }
   const nlohmann::json handoff{

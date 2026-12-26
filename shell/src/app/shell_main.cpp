@@ -3,6 +3,7 @@
 #include "app/single_instance_lock.h"
 #include "auth/pam_authenticator.h"
 #include "app/lock_app.h"
+#include "app/safe_mode.h"
 #include "shell/lockscreen/lock_helper.h"
 #include "cli/completions.h"
 #include "cli/help.h"
@@ -255,6 +256,7 @@ namespace {
     capRsvgThreadPool();
     raiseMainThreadPriority();
     try {
+      safe_mode::begin();
       Application app;
       app.run([] { completeDaemonStartup(0); });
       if (Application::s_displayLost) {
