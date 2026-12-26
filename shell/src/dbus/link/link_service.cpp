@@ -241,9 +241,17 @@ void LinkService::refresh() {
 }
 
 void LinkService::apply(const std::map<std::string, sdbus::Variant>& properties) {
-  const std::string callDevice = m_call.has_value() ? m_call->device : std::string();
+  const bool hadCall = m_call.has_value();
+  const std::string callDevice = hadCall ? m_call->device : std::string();
+  const auto statusBefore = m_status;
   applyPhoneProperties(properties);
-  if (m_call.has_value() && m_call->device != callDevice && m_activityCallback) {
+  // The buttons of a ringing call go with its phone's session.
+  for (const std::string& deviceId : m_callNotifications | std::views::keys | std::ranges::to<std::vector>()) {
+    if (statusBefore.contains(deviceId) && !m_status.contains(deviceId)) {
+      closeCallNotification(deviceId);
+    }
+  }
+  if (hadCall && (!m_call.has_value() || m_call->device != callDevice) && m_activityCallback) {
     m_activityCallback();
   }
   if (properties.contains("Devices")) {
@@ -351,9 +359,8 @@ void LinkService::apply(const std::map<std::string, sdbus::Variant>& properties)
 }
 
 void LinkService::detach() {
-  if (!m_available) {
-    return;
-  }
+  // Signals can come before the first properties do, so this runs whether or not the daemon was available yet.
+  const bool activity = m_call.has_value() || !m_transfers.empty();
   m_available = false;
   clearPhoneState();
   m_info.clear();
@@ -364,6 +371,24 @@ void LinkService::detach() {
   m_contactNames.clear();
   m_nearby.clear();
   m_pairing.reset();
+  m_phonesRinging.clear();
+  // Each map is emptied before its notifications close: their close handlers look into it.
+  for (auto& [id, transfer] : std::exchange(m_transfers, {})) {
+    closeTransferNotification(transfer.offerNotification);
+    closeTransferNotification(transfer.progressNotification);
+  }
+  m_callNotifications.clear();
+  for (const auto& [id, deviceId] : std::exchange(m_callDevices, {})) {
+    (void)m_notifications.close(id, CloseReason::ClosedByCall);
+  }
+  for (std::uint32_t* notification : {&m_hotspotNotice, &m_hotspotAsk}) {
+    if (const std::uint32_t shown = std::exchange(*notification, 0); shown != 0) {
+      (void)m_notifications.close(shown, CloseReason::ClosedByCall);
+    }
+  }
+  if (activity && m_activityCallback) {
+    m_activityCallback();
+  }
   notify();
 }
 
@@ -1193,16 +1218,11 @@ void LinkService::onCall(
     }
     return;
   }
-  const auto shown = m_callNotifications.find(deviceId);
   if (state != "ringing") {
-    if (shown != m_callNotifications.end()) {
-      const std::uint32_t id = shown->second;
-      m_callNotifications.erase(shown);
-      m_callDevices.erase(id);
-      (void)m_notifications.close(id, CloseReason::ClosedByCall);
-    }
+    closeCallNotification(deviceId);
     return;
   }
+  const auto shown = m_callNotifications.find(deviceId);
   const std::string caller =
       !name.empty() ? name : (!number.empty() ? number : i18n::tr("notifications.internal.link-call-unknown"));
   NotificationRequest request;
@@ -1223,6 +1243,17 @@ void LinkService::onCall(
     m_callNotifications[deviceId] = id;
     m_callDevices[id] = deviceId;
   }
+}
+
+void LinkService::closeCallNotification(const std::string& deviceId) {
+  const auto shown = m_callNotifications.find(deviceId);
+  if (shown == m_callNotifications.end()) {
+    return;
+  }
+  const std::uint32_t id = shown->second;
+  m_callNotifications.erase(shown);
+  m_callDevices.erase(id);
+  (void)m_notifications.close(id, CloseReason::ClosedByCall);
 }
 
 void LinkService::stopRinging() {

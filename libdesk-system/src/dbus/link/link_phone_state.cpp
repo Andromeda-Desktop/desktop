@@ -54,6 +54,9 @@ void LinkPhoneState::applyPhoneProperties(const std::map<std::string, sdbus::Var
             .signal = status.get<3>(),
         };
       }
+      if (m_call.has_value() && m_status.contains(m_call->deviceId) && !statuses.contains(m_call->deviceId)) {
+        m_call.reset();
+      }
       m_status = std::move(statuses);
     } catch (const sdbus::Error& e) {
       kLog.warn("malformed DeviceStatus: {}", e.what());
@@ -80,6 +83,7 @@ void LinkPhoneState::clearPhoneState() {
   m_status.clear();
   m_grants.clear();
   m_notificationCounts.clear();
+  m_call.reset();
 }
 
 void LinkPhoneState::applyCall(
