@@ -16,3 +16,10 @@ struct wlr_buffer* format_view_source(struct wlr_buffer* buffer);
 
 /** The view format_view_lock made of `source`, or NULL. */
 struct wlr_buffer* format_view_find(struct wlr_buffer* source);
+
+/**
+ * Notes that a frame draws into `target`, a view or a buffer that may have one. True when `target` is a view and its
+ * memory was drawn through the source before: an X format keeps no alpha, so what the view reads there is undefined, and
+ * the frame has to draw every pixel.
+ */
+bool format_view_begin_draw(struct wlr_buffer* target);

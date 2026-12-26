@@ -8,6 +8,7 @@
 #include "render/fx_renderer/effect.h"
 #include "render/pass.h"
 #include "render_fixture.h"
+#include "types/format_view.h"
 #include "util/time.h"
 
 #include <math.h>
@@ -3718,10 +3719,16 @@ static bool plane_model_shown(
     uint8_t* pixels = malloc((size_t)buffer->width * buffer->height * 4);
     const bool read = pixels != NULL
         && check(read_buffer(fixture, buffer, DRM_FORMAT_ARGB8888, buffer->width * 4, pixels), "plane readback");
+    struct wlr_dmabuf_attributes dmabuf;
+    const bool has_alpha = !wlr_buffer_get_dmabuf(buffer, &dmabuf)
+        || (dmabuf.format != DRM_FORMAT_XRGB8888 && dmabuf.format != DRM_FORMAT_XBGR8888);
     for (int y = 0; read && y < dst.height; y++) {
       for (int x = 0; x < dst.width; x++) {
-        const uint8_t* from = &pixels[((y + (int)src.y) * buffer->width + x + (int)src.x) * 4];
+        uint8_t* from = &pixels[((y + (int)src.y) * buffer->width + x + (int)src.x) * 4];
         uint8_t* to = &shown[((y + dst.y) * width + x + dst.x) * 4];
+        if (!has_alpha) {
+          from[3] = 255;
+        }
         for (int c = 0; c < 4; c++) {
           const int value = from[c] + (to[c] * (255 - from[3]) + 127) / 255;
           to[c] = value > 255 ? 255 : value;
@@ -3733,7 +3740,47 @@ static bool plane_model_shown(
       return false;
     }
   }
+  // The desktop covers the whole screen: a pixel that is not opaque in the end is one the picture lost.
+  for (int i = 0; i < width * height; i++) {
+    if (shown[i * 4 + 3] < 252) {
+      fprintf(stderr, "  (%d,%d) has alpha %d\n", i % width, i / width, shown[i * 4 + 3]);
+      return check(false, "the planes cover the screen opaquely");
+    }
+  }
   return true;
+}
+
+// An X format keeps no alpha: clears the alpha bytes of the screen buffer that this frame drew without its alpha view,
+// whatever the driver under test left in them.
+static bool plane_model_lose_alpha(
+    struct fixture* fixture, struct wlr_scene_output* scene_output, const struct wlr_output_state* state
+) {
+  if (scene_output->plane_layout == WLR_SCENE_PLANE_UNDER
+      || wlr_scene_output_direct_scanout_status(scene_output) == WLR_SCENE_DIRECT_SCANOUT_ACTIVE) {
+    return true;
+  }
+  struct wlr_buffer* screen = state->buffer;
+  struct wlr_buffer* view = format_view_lock(screen, true);
+  if (view == NULL || view == screen) {
+    wlr_buffer_unlock(view);
+    return check(view != NULL, "alpha view of the screen buffer");
+  }
+  struct wlr_egl_context previous;
+  bool ok = check(wlr_egl_make_current(fx_get_renderer(fixture->renderer)->egl, &previous), "alpha clears");
+  if (ok) {
+    const GLuint fbo = fx_renderer_get_buffer_fbo(fixture->renderer, view);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+    glClearColor(0, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    ok = check(fbo != 0 && glGetError() == GL_NO_ERROR, "alpha clears");
+    wlr_egl_restore_context(&previous);
+  }
+  wlr_buffer_unlock(view);
+  return ok;
 }
 
 // Model: a window that keeps changing on a plane of its own, under and over the picture of the rest, while the desktop
@@ -3894,6 +3941,7 @@ static bool planes_model_seed(struct fixture* fixture, uint32_t seed, int layout
       ok = ok
           && check(wlr_scene_output_build_state(copy->scene_output, &state, NULL), "scene builds")
           && plane_model_shown(fixture, &state, SIZE, SIZE, pixels[i])
+          && plane_model_lose_alpha(fixture, copy->scene_output, &state)
           && check(wlr_output_commit_state(copy->output, &state), "output commits")
           && check(!wlr_scene_output_needs_frame(copy->scene_output), "a shown frame leaves nothing to draw")
           && check(
@@ -5323,11 +5371,12 @@ static bool test_glass_outline_map(struct fixture* fixture) {
   return ok;
 }
 
-// A window on a plane changes from row `split` down, or all of it (split < 0), six times. Every frame shows what a
+// A clock beside a still window ticks until every screen buffer was composited into. Then the window, on a plane,
+// changes from row `split` down, or all of it (split < 0), six times. Every frame shows what a
 // scene without planes composites; `kept` is whether the last three frames kept the picture, and `layout` the last
 // frame's.
 static bool plane_picture_case(struct fixture* fixture, bool glass_bar, bool panel, int split, bool* kept, int* layout) {
-  enum { SIZE = 64, HEIGHT = 48, BAR = 10, FRAMES = 6 };
+  enum { SIZE = 64, HEIGHT = 48, BAR = 10, STILL = 5, FRAMES = STILL + 6 };
   static const float base[4] = {0.2f, 0.6f, 0.3f, 1}, tint[4] = {0.1f, 0.2f, 0.4f, 0.5f};
   struct wlr_buffer* buffers[2] = {0};
   bool ok = true;
@@ -5367,6 +5416,7 @@ static bool plane_picture_case(struct fixture* fixture, bool glass_bar, bool pan
     struct wlr_scene* scene;
     struct wlr_scene_output* scene_output;
     struct wlr_scene_buffer* window;
+    struct wlr_scene_rect* clock;
   } copies[2] = {0};
   for (int i = 0; i < 2 && ok; i++) {
     struct scene_copy* copy = &copies[i];
@@ -5405,6 +5455,7 @@ static bool plane_picture_case(struct fixture* fixture, bool glass_bar, bool pan
       glass.blur = 1.3f;
       wlr_scene_blur_set_glass(bar, &glass);
     }
+    copy->clock = wlr_scene_rect_create(root, 4, 4, tint);
     if (panel) {
       wlr_scene_node_set_position(&wlr_scene_rect_create(root, SIZE, 4, tint)->node, 0, BAR);
     }
@@ -5417,12 +5468,17 @@ static bool plane_picture_case(struct fixture* fixture, bool glass_bar, bool pan
       struct scene_copy* copy = &copies[i];
       pixman_region32_t changed;
       pixman_region32_init_rect(&changed, 0, split > 0 ? split : 0, SIZE, HEIGHT - (split > 0 ? split : 0));
-      wlr_scene_buffer_set_buffer_with_damage(copy->window, buffers[frame % 2], split < 0 ? NULL : &changed);
+      if (frame < STILL) {
+        wlr_scene_rect_set_color(copy->clock, (float[4]){0.2f * frame, 0.5f, 0.5f, 1});
+      } else {
+        wlr_scene_buffer_set_buffer_with_damage(copy->window, buffers[frame % 2], split < 0 ? NULL : &changed);
+      }
       pixman_region32_fini(&changed);
       struct wlr_output_state state;
       wlr_output_state_init(&state);
       ok = check(wlr_scene_output_build_state(copy->scene_output, &state, NULL), "scene builds")
           && plane_model_shown(fixture, &state, SIZE, SIZE, pixels[i])
+          && plane_model_lose_alpha(fixture, copy->scene_output, &state)
           && check(wlr_output_commit_state(copy->output, &state), "output commits");
       wlr_output_state_finish(&state);
     }

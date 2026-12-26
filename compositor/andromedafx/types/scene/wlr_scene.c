@@ -10330,6 +10330,11 @@ static bool scene_output_build_state(
   pixman_region32_t recorded;
   pixman_region32_init(&recorded);
   pixman_region32_copy(&recorded, &render_data.damage);
+  if (format_view_begin_draw(buffer)) {
+    // A composite drew this buffer without alpha, which the display reads now: beside the window the picture would show
+    // only what is drawn from here on.
+    pixman_region32_union_rect(&render_data.damage, &render_data.damage, 0, 0, buffer->width, buffer->height);
+  }
   expand_damage_to_effects(scene_output, effects, output_effects, &render_data, &render_data.damage, false);
 
   struct fx_gles_render_pass* fx_pass = fx_get_render_pass(render_pass);
