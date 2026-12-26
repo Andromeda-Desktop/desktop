@@ -881,6 +881,36 @@ int main() {
                    "function onEnable()\n"
                    "  andromeda.state.set('enabled', true)\n"
                    "end\n"
+               )
+               && writeText(
+                   root / "path-plugins/settings/plugin.toml",
+                   "id = \"test/settings\"\n"
+                   "name = \"Service with a setting\"\n"
+                   "version = \"1.0.0\"\n"
+                   "plugin_api = 17\n"
+                   "[[setting]]\n"
+                   "key = \"mode\"\n"
+                   "type = \"string\"\n"
+                   "label_key = \"settings.mode.label\"\n"
+                   "default = \"good\"\n"
+                   "[[service]]\n"
+                   "id = \"service\"\n"
+                   "entry = \"service.luau\"\n"
+               )
+               && writeText(
+                   root / "path-plugins/settings/service.luau",
+                   "local failures = 0\n"
+                   "andromeda.state.set('loaded_mode', andromeda.getConfig('mode'))\n"
+                   "function onConfigChanged()\n"
+                   "  andromeda.state.set('changed_mode', andromeda.getConfig('mode'))\n"
+                   "end\n"
+                   "function onOutputsChanged()\n"
+                   "  if andromeda.getConfig('mode') == 'bad' then\n"
+                   "    failures = failures + 1\n"
+                   "    andromeda.state.set('failures', failures)\n"
+                   "    error('deliberate failure')\n"
+                   "  end\n"
+                   "end\n"
                ),
            "failed to create service API fixtures"
        )
@@ -1080,6 +1110,45 @@ int main() {
              "manager enable did not deliver onEnable to the API 17 service after refresh"
          )
         && ok;
+
+    // A wrong setting gets a service stopped for its errors; the right one brings it back.
+    const auto setting = [](std::string_view key) {
+      return scripting::PluginStateStore::instance().get("test/settings", std::string(key));
+    };
+    const auto settingsWith = [](std::string mode) {
+      return scripting::PluginSettingsMap{{"test/settings", {{"mode", std::move(mode)}}}};
+    };
+    ok = expect(manager.enable("test/settings").ok, "settings service enable request failed") && ok;
+    ok = expect(drainUntil([&] { return setting("loaded_mode") == R"("good")"; }), "settings service did not load")
+        && ok;
+    // Known to have onConfigChanged only once the load is over.
+    ok = expect(
+             drainUntil([&] {
+               host.refresh(settingsWith("fine"));
+               host.refresh(settingsWith("bad"));
+               return setting("changed_mode") == R"("bad")";
+             }),
+             "a healthy service did not take a changed setting in place"
+         )
+        && ok;
+    for (int failure = 1; failure <= 5; ++failure) {
+      host.onOutputChange();
+      ok = expect(
+               drainUntil([&] { return setting("failures") == std::to_string(failure); }),
+               "the wrong setting did not make the service fail"
+           )
+          && ok;
+    }
+    // The verdict comes right after the fifth failure.
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    host.onOutputChange();
+    host.refresh(settingsWith("better"));
+    ok = expect(
+             drainUntil([&] { return setting("loaded_mode") == R"("better")"; }),
+             "a stopped service did not start again with the corrected setting"
+         )
+        && ok;
+    ok = expect(setting("failures") == "5", "the service kept running after it was stopped for its errors") && ok;
   }
 
   struct WallpaperMaskRequest {
