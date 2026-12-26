@@ -32,6 +32,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstdio>
 #include <ctime>
 #include <filesystem>
 #include <optional>
@@ -1679,6 +1680,16 @@ void Wallpaper::updateRendererState(WallpaperInstance& instance) {
   }
   const TextureHandle currentTexture = instance.currentImage.texture();
   const TextureHandle nextTexture = instance.nextImage.texture();
+  if (std::getenv("ANDROMEDA_RENDER_INVENTORY") != nullptr) {
+    const auto role = [](const TextureHandle& t, const char* name) {
+      if (t.valid()) {
+        std::fprintf(stderr, "TEXMEM role gen=%llu id=%u role=%s w=%d h=%d\n", static_cast<unsigned long long>(t.generation),
+                     static_cast<unsigned>(t.id.value()), name, t.width, t.height);
+      }
+    };
+    role(currentTexture, "wallpaper-current");
+    role(nextTexture, "wallpaper-next");
+  }
   const bool frozen = instance.frozenFrame != nullptr;
   if (instance.surface != nullptr) {
     const auto coversOpaquely =
