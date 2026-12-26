@@ -259,7 +259,7 @@ void runPaired(RenderContext& context,float scale,int height,const char* onlySce
   TimerQuery query;
   OwnPmu pmu;
   const std::array<const char*,3> names{"old","cache","lite"};
-  for(int icon:{48,64,128})for(std::string_view kind:{"scroll","churn","full"}){
+  for(int icon:{48,64,128})for(std::string_view kind:{"scroll","churn","small","full"}){
     if(kind!="scroll"&&icon!=64)continue;
     if(onlyScene&&kind!=std::string_view(onlyScene))continue;
     std::array<std::unique_ptr<RenderTarget>,3> targets;
