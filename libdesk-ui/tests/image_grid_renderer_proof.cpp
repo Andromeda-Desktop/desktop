@@ -6,6 +6,9 @@
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
 #include "render/scene/text_node.h"
+#include "render/core/thumbnail_service.h"
+#include "ui/files/file_cells.h"
+#include "core/files/file_info.h"
 
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
@@ -18,6 +21,7 @@
 #include <cstdlib>
 #include <exception>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <random>
 #include <stdexcept>
@@ -30,6 +34,7 @@
 #include <sys/ioctl.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include <thread>
 #include <vector>
 
 // Diagnostic-only symbol from the paired ImageProgram build; no production interface.
@@ -106,6 +111,8 @@ RectNode* rect(Node& parent, float x, float y, float w, float h, Color col) {
 }
 
 struct Scene {
+  // Before the root: retained FileIcon cells release their owners before the service dies.
+  std::unique_ptr<ThumbnailService> thumbnailService;
   Node root;
   Node* viewport = nullptr;
   Node* content = nullptr;
@@ -119,7 +126,7 @@ struct Scene {
   int rows = 0;
   int totalImages = 0;
   std::string kind;
-  Scene(RenderContext& context, int icon_, float scale_, int logicalHeight_, std::string_view kind_)
+  Scene(RenderContext& context, int icon_, float scale_, int logicalHeight_, std::string_view kind_, Renderer* realFileRenderer = nullptr)
       : icon(icon_), scale(scale_), logicalHeight(logicalHeight_), kind(kind_) {
     root.setSize(1920, static_cast<float>(logicalHeight));
     rect(root, 0, 0, 1920, static_cast<float>(logicalHeight), {0.10F,0.12F,0.15F,1});
@@ -138,6 +145,60 @@ struct Scene {
     // This is a synthetic retained grid, not Files' actual virtual-grid layout engine.
     c->setPaintContained(true);
     content = viewport->addChild(std::move(c));
+
+    if (realFileRenderer != nullptr) {
+      require(kind != "churn", "real FileIconCell material churn not represented");
+      const float cellW = FileIconCell::cellWidth(static_cast<float>(icon), 1.0F);
+      const float cellH = FileIconCell::cellHeight(static_cast<float>(icon), 1.0F);
+      constexpr float gap = 8.0F;
+      columns = static_cast<int>(std::floor((1600.0F + gap) / (cellW + gap)));
+      rows = static_cast<int>(std::ceil((static_cast<float>(logicalHeight) - 120.0F) / (cellH + gap))) + 3;
+      totalImages = columns * rows;
+      // Inject deterministic decoded pixels via the production service's existing Resolver hook.
+      // No real user files, no codec benchmark, and no change to FileIconCell/FileIcon.
+      thumbnailService = std::make_unique<ThumbnailService>([](const std::string& key, int px) {
+        const auto seed = std::hash<std::string>{}(key);
+        constexpr std::array<float, 6> aspect{1, 4.0F/3, 3.0F/2, 16.0F/9, 3.0F/4, 9.0F/16};
+        const float a = aspect[seed % aspect.size()];
+        const int w = a >= 1 ? px : std::max(1, static_cast<int>(std::lround(px*a)));
+        const int h = a <= 1 ? px : std::max(1, static_cast<int>(std::lround(px/a)));
+        std::mt19937 rng(static_cast<unsigned>(seed));
+        std::vector<std::uint8_t> rgba(static_cast<std::size_t>(w)*h*4);
+        for(std::size_t p=0;p<rgba.size();p+=4){
+          rgba[p]=static_cast<std::uint8_t>(rng());rgba[p+1]=static_cast<std::uint8_t>(rng());
+          rgba[p+2]=static_cast<std::uint8_t>(rng());rgba[p+3]=255;
+        }
+        return std::optional<thumbnail_pipeline::Pixels>(thumbnail_pipeline::Pixels{
+          .rgba=std::move(rgba),.width=w,.height=h});
+      },1);
+      const int targetPx=static_cast<int>(std::ceil(icon*realFileRenderer->renderScale()));
+      std::vector<std::string> keys;
+      for(int i=0;i<totalImages;++i){
+        keys.push_back("synthetic-cell-"+std::to_string(i)+".png");
+        (void)thumbnailService->acquire(keys.back(),targetPx);
+      }
+      const auto deadline=Clock::now()+std::chrono::seconds(8);
+      for(;;){
+        (void)thumbnailService->uploadPending(context.textureManager());
+        if(std::all_of(keys.begin(),keys.end(),[&](const auto& k){return thumbnailService->peek(k,targetPx).valid();}))break;
+        require(Clock::now()<deadline,"production thumbnail service prewarm failed");
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      }
+      for(int i=0;i<totalImages;++i){
+        const auto& key=keys[static_cast<std::size_t>(i)];
+        auto cell=std::make_unique<FileIconCell>(1.0F);
+        FileInfo info; info.name=key; info.contentType="image/png";
+        FileCellState state; state.path=key; state.thumbnails=thumbnailService.get();
+        state.iconSize=static_cast<float>(icon); state.selected=(i%17==0); state.ghost=(i%19==0);
+        cell->bind(*realFileRenderer,info,cellW,cellH,state);
+        cell->setPosition(static_cast<float>(i%columns)*(cellW+gap),static_cast<float>(i/columns)*(cellH+gap));
+        content->addChild(std::move(cell));
+        thumbnailService->release(key,targetPx); // FileIcon owns the remaining acquisition
+      }
+      marker=rect(root,20,52,80,4,{0.45F,0.61F,0.85F,1});
+      std::printf("PRODUCTION FILE CELLS icon=%d total=%d scale=%.1f\n",icon,totalImages,scale);
+      return;
+    }
 
     const float cellW = static_cast<float>(icon + 32);
     const float cellH = static_cast<float>(icon + 48);
@@ -225,6 +286,11 @@ struct Scene {
   }
 
   void unload(RenderContext& context) {
+    if(thumbnailService){
+      (void)root.removeChild(viewport); // destroy cells while their service and current context exist
+      viewport=nullptr;content=nullptr;
+      thumbnailService.reset();
+    }
     for (auto& texture : textures) context.textureManager().unload(texture);
   }
 };
@@ -259,8 +325,11 @@ void runPaired(RenderContext& context,float scale,int height,const char* onlySce
   TimerQuery query;
   OwnPmu pmu;
   const std::array<const char*,3> names{"old","cache","lite"};
+  const bool realCells=std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_FILE_CELLS")!=nullptr;
+  const bool countDraws=std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_COUNT")!=nullptr;
   for(int icon:{48,64,128})for(std::string_view kind:{"scroll","churn","small","full"}){
     if(kind!="scroll"&&icon!=64)continue;
+    if(realCells&&(kind=="churn"||icon!=64))continue;
     if(onlyScene&&kind!=std::string_view(onlyScene))continue;
     std::array<std::unique_ptr<RenderTarget>,3> targets;
     std::array<std::unique_ptr<Scene>,3> scenes;
@@ -270,11 +339,12 @@ void runPaired(RenderContext& context,float scale,int height,const char* onlySce
       t.createOffscreen(context);t.setContentScale(scale);t.setLogicalSize(1920,static_cast<std::uint32_t>(height));
       t.resize(static_cast<std::uint32_t>(std::lround(1920.0F*scale)),static_cast<std::uint32_t>(std::lround(static_cast<float>(height)*scale)));
       require(t.isReady()&&context.makeCurrent(t),"paired target");
-      scenes[k]=std::make_unique<Scene>(context,icon,scale,height,kind);
+      scenes[k]=std::make_unique<Scene>(context,icon,scale,height,kind,realCells?&t.renderer():nullptr);
       t.forgetPixels();scenes[k]->root.layout(t.renderer());imageStateProofSetMode(arm);
       require(context.renderScene(t,&scenes[k]->root),"paired initial frame");scenes[k]->root.clearDirty();glFinish();
     }
     std::array<std::vector<double>,3> cpu,finish,gpu,instructions,cycles;
+    std::array<std::uint64_t,3> draws{};
     std::array<std::vector<double>,2> pairedRatio;
     for(int f=0;f<48;++f){
       std::array<double,3> c{};
@@ -283,10 +353,12 @@ void runPaired(RenderContext& context,float scale,int height,const char* onlySce
         auto& t=*targets[k];auto& scene=*scenes[k];scene.step(f+1);scene.root.layout(t.renderer());
         if(kind=="full")t.forgetPixels();
         require(context.makeCurrent(t),"paired bind");glFinish();imageStateProofSetMode(arm);
+        const auto startDraws=imageStateProofDrawCount();
         query.start();pmu.start();const auto w0=wallMs(),cpuStart=threadMs();
         bool drawn=context.renderScene(t,&scene.root);
         auto submit=threadMs()-cpuStart;auto work=pmu.stop();auto elapsed=query.stop();auto end=wallMs()-w0;
         require(drawn,"paired render missed update");scene.root.clearDirty();
+        if(f>=12)draws[k]+=imageStateProofDrawCount()-startDraws;
         if(f>=12){cpu[k].push_back(submit);finish[k].push_back(end);gpu[k].push_back(elapsed);if(work[0]>0){instructions[k].push_back(work[0]);cycles[k].push_back(work[1]);}c[k]=submit;}
       }
       if(f>=12){require(c[0]>0,"invalid CPU sample");for(int arm=1;arm<3;++arm)pairedRatio[static_cast<std::size_t>(arm-1)].push_back(c[static_cast<std::size_t>(arm)]/c[0]);}
@@ -302,6 +374,12 @@ void runPaired(RenderContext& context,float scale,int height,const char* onlySce
        scale,icon,static_cast<int>(kind.size()),kind.data(),names[k],cpu[k].size(),percentile(cpu[k],.5),percentile(cpu[k],.95),percentile(finish[k],.5),percentile(finish[k],.95),percentile(gpu[k],.5),percentile(gpu[k],.95),
        valid?percentile(instructions[k],.5):-1.0,valid?percentile(cycles[k],.5):-1.0,k?percentile(pairedRatio[k-1],.5):1.0,k?percentile(pairedRatio[k-1],.95):1.0);
       require(context.makeCurrent(*targets[k]),"paired teardown");scenes[k]->unload(context);
+    }
+    if(countDraws){
+      require(draws[0]==draws[1]&&draws[0]==draws[2],"direct draw incidence changed");
+      if(kind!="small")require(draws[0]>0,"no direct image draw incidence");
+      std::printf("DIRECT IMAGE DRAWS old=%llu cache=%llu lite=%llu\n",
+        static_cast<unsigned long long>(draws[0]),static_cast<unsigned long long>(draws[1]),static_cast<unsigned long long>(draws[2]));
     }
     imageStateProofSetMode(-1);
     std::printf("PAIRED SAME-PROCESS EXACT PIXEL PASS scale=%.1f icon=%d scene=%.*s\n",scale,icon,static_cast<int>(kind.size()),kind.data());
