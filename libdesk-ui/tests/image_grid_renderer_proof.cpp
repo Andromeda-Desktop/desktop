@@ -6,6 +6,7 @@
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
 #include "render/scene/text_node.h"
+#include "render/programs/image_program.h"
 #include "render/core/thumbnail_service.h"
 #include "ui/files/file_cells.h"
 #include "core/files/file_info.h"
@@ -385,6 +386,80 @@ void runPaired(RenderContext& context,float scale,int height,const char* onlySce
     std::printf("PAIRED SAME-PROCESS EXACT PIXEL PASS scale=%.1f icon=%d scene=%.*s\n",scale,icon,static_cast<int>(kind.size()),kind.data());
   }
 }
+// Native direct program state regression: cached vs unconditional upload on identical GL inputs.
+// Fresh/relinked program, negative UV, border on/off, fade active/inactive, premult, scrim and texture switches.
+void runDirectUniformTransitions(float scale) {
+  constexpr int w=320,h=240;
+  const int bw=static_cast<int>(w*scale),bh=static_cast<int>(h*scale);
+  glBindBuffer(GL_ARRAY_BUFFER,0);
+  GLuint fbo=0,outTex=0,tex[3]{};
+  glGenFramebuffers(1,&fbo);glGenTextures(1,&outTex);glGenTextures(3,tex);
+  glBindTexture(GL_TEXTURE_2D,outTex);
+  glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,bw,bh,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+  glBindFramebuffer(GL_FRAMEBUFFER,fbo);glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,outTex,0);
+  require(glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE,"direct proof framebuffer");
+  constexpr int tw[3]={9,17,31},th[3]={13,23,11};
+  for(int t=0;t<3;++t){
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(tw[t])*th[t]*4);
+    for(std::size_t i=0;i<pixels.size();i+=4){
+      pixels[i]=static_cast<std::uint8_t>((i*17+t*43)%256);
+      pixels[i+1]=static_cast<std::uint8_t>((i*29+t*31)%256);
+      pixels[i+2]=static_cast<std::uint8_t>((i*11+t*59)%256);
+      pixels[i+3]=static_cast<std::uint8_t>((i*3+t*17)%256);
+    }
+    glBindTexture(GL_TEXTURE_2D,tex[t]);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,tw[t],th[t],0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+  }
+  require(glGetError()==GL_NO_ERROR,"direct proof texture initialization");
+  ImageProgram old,cache;old.ensureInitialized();cache.ensureInitialized();
+  std::array<std::vector<std::uint8_t>,2> images;
+  for(auto& image:images)image.resize(static_cast<std::size_t>(bw)*bh*4);
+  std::vector<std::uint8_t> last;unsigned changes=0;
+  for(int frame=0;frame<64;++frame){
+    // Destroy/recreate independently on both arms; never retain cached values across relink.
+    if(frame==11||frame==37){cache.destroy();cache.ensureInitialized();}
+    if(frame==19||frame==53){old.destroy();old.ensureInitialized();}
+    for(int j=0;j<2;++j){
+      const int arm=(j+frame)%2;auto& program=arm?cache:old;
+      imageStateProofSetMode(arm);
+      glBindFramebuffer(GL_FRAMEBUFFER,fbo);glViewport(0,0,bw,bh);glDisable(GL_SCISSOR_TEST);
+      glEnable(GL_BLEND);glBlendEquation(GL_FUNC_ADD);glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+      glClearColor(0.11F,0.18F,0.27F,1);glClear(GL_COLOR_BUFFER_BIT);
+      for(int n=0;n<24;++n){
+        const int k=(n+frame)%24,t=(n+frame/3)%3;
+        const float f=static_cast<float>((n*13+frame*7)%97)/97.0F;
+        const Color tint{0.2F+f,1.0F-f,0.7F,0.25F+0.75F*f};
+        const Color border{f,0.35F,0.7F,k%7==0?0.0F:0.6F};
+        ImageScrim scrim; scrim.enabled=k%3==1; scrim.direction=k%2?GradientDirection::Vertical:GradientDirection::Horizontal;
+        for(int a=0;a<4;++a)scrim.stops[static_cast<std::size_t>(a)]={static_cast<float>(a)/3,{1-f,f,0.5F,f}};
+        ImageFade fade;fade.horizontal=k%2==0;
+        if(k%4==0)fade.stops={0,13,25,41};
+        else if(k%4==1)fade.stops={0,0,30,45};
+        else if(k%4==2)fade.stops={2,15,0,0};
+        else fade.stops={0,0,0,0};
+        std::array<float,4> uv=k%3==0?std::array<float,4>{0,1,1,-1}:k%3==1?std::array<float,4>{-0.1F,0.2F,1.2F,0.9F}:std::array<float,4>{0,0,1,1};
+        auto transform=Mat3::translation(12.0F+48.0F*(n%6),15.0F+(n/6)*51.0F);
+        if(k%5==0)transform=transform*Mat3::rotation(0.06F+f*0.1F);
+        program.draw(TextureId(tex[t]),w,h,44.0F,45.0F,tint,k%4!=0,k%2!=0,0.7F+f*0.3F,3.0F+f,
+          border,k%3==0?0.0F:0.4F+f,k%3,tw[t],th[t],transform,scrim,uv,k%6==0,fade);
+      }
+      glFinish();glReadPixels(0,0,bw,bh,GL_RGBA,GL_UNSIGNED_BYTE,images[static_cast<std::size_t>(arm)].data());
+      require(glGetError()==GL_NO_ERROR,"direct proof render/readback error");
+    }
+    require(images[0]==images[1],"direct uniform transition differs from unconditional upload");
+    if(!last.empty()&&last!=images[0])++changes;
+    last=images[0];
+  }
+  require(changes>=60,"direct proof content did not change");
+  glUseProgram(0);old.destroy();cache.destroy();
+  glBindFramebuffer(GL_FRAMEBUFFER,0);glBindTexture(GL_TEXTURE_2D,0);glDeleteFramebuffers(1,&fbo);glDeleteTextures(1,&outTex);glDeleteTextures(3,tex);
+  imageStateProofSetMode(-1);
+  std::printf("DIRECT UNIFORM TRANSITIONS PASS scale=%.1f 64 complete frames 1536 draws per arm changes=%u\n",scale,changes);
+}
+
 } // namespace
 
 int main() {
@@ -424,6 +499,10 @@ int main() {
       const std::string_view gpu(renderer);
       require(gpu.find("Intel") != gpu.npos && (gpu.find("520") != gpu.npos || gpu.find("SKL") != gpu.npos), "HD520 not selected");
       std::printf("renderer=%s pixels=%ux%u\n", renderer, target.bufferWidth(), target.bufferHeight());
+      if (std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_DIRECT") != nullptr) {
+        runDirectUniformTransitions(scale);
+        continue;
+      }
       if (std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_PAIRED") != nullptr) {
         runPaired(context,scale,height,onlyScene);
         continue;
