@@ -2676,6 +2676,11 @@ void Application::notifyFailedUnlocks(const std::vector<std::int64_t>& rejectedA
 }
 
 void Application::syncAmbientLight() {
+  if (!m_configService.config().brightness.automatic) {
+    // The schedule or the user moves the panels now; automatic brightness must not learn from that when it is back.
+    m_ambientSet.clear();
+    m_ambientLux = -1.0;
+  }
   const bool want = m_systemBus != nullptr
       && ((m_brightnessService != nullptr && m_configService.config().brightness.automatic)
           || m_configService.config().nightlight.adaptive);
@@ -2690,19 +2695,20 @@ void Application::syncAmbientLight() {
     return;
   }
   try {
-    m_ambientLight = std::make_unique<AmbientLightService>(*m_systemBus, [this](double lux, int kelvin) {
+    const auto onReading = [this](double lux, int kelvin) {
       if (m_configService.config().brightness.automatic) {
         applyAmbientLight(lux);
       }
       m_gammaService.setAmbientKelvin(kelvin);
-    });
+    };
+    m_ambientLight =
+        std::make_unique<AmbientLightService>(*m_systemBus, onReading, [this] { applyBrightnessSchedule(); });
     syncAmbientPause();
   } catch (const std::exception& e) {
     kLog.warn("automatic brightness disabled: {}", e.what());
   }
 }
 
-// Only built-in panels follow the sensor: it sits in the lid, away from an external monitor's room light.
 // While the idle dim holds, the levels stay; the low-power step stays 0.1 below the ambient level.
 void Application::applyAmbientLight(double lux) {
   if (m_brightnessService == nullptr || idleDimHeld()) {
@@ -2712,7 +2718,7 @@ void Application::applyAmbientLight(double lux) {
   const float floor = m_configService.config().brightness.minimumBrightness;
   const std::vector<BrightnessDisplay> displays = m_brightnessService->displays();
   for (const auto& d : displays) {
-    if (!d.controllable || !(d.id.starts_with("eDP") || d.id.starts_with("LVDS") || d.id.starts_with("DSI"))) {
+    if (!d.controllable || !ambientSetsBrightness(d.id, true, true)) {
       continue;
     }
     const bool stepped = m_dimmedFrom.contains(d.id);
@@ -2738,7 +2744,8 @@ void Application::applyAmbientLight(double lux) {
   m_ambientLux = lux;
 }
 
-// Built-in panels stay with the ambient light while it runs, and no level changes under the idle dim or low-power step.
+// Built-in panels stay with the ambient light while it sets their brightness, and no level changes under the idle dim
+// or low-power step.
 void Application::applyBrightnessSchedule() {
   const auto& config = m_configService.config();
   const LocationConfig& location = config.location;
@@ -2754,10 +2761,12 @@ void Application::applyBrightnessSchedule() {
   const auto at = day_night_schedule::evaluate(location, lat, lon);
   auto delay = brightness_schedule::nextDelay(at, config.brightness.scheduledDay, config.brightness.scheduledNight);
   if (!idleDimHeld()) {
+    const bool sensor = m_ambientLight != nullptr && !m_ambientLight->noSensor();
     const std::vector<BrightnessDisplay> displays = m_brightnessService->displays();
     for (const auto& d : displays) {
-      const bool builtIn = d.id.starts_with("eDP") || d.id.starts_with("LVDS") || d.id.starts_with("DSI");
-      if (!d.controllable || (builtIn && m_ambientLight != nullptr) || m_dimmedFrom.contains(d.id)) {
+      if (!d.controllable
+          || ambientSetsBrightness(d.id, sensor, config.brightness.automatic)
+          || m_dimmedFrom.contains(d.id)) {
         continue;
       }
       const auto [day, night] = m_brightnessService->scheduledLevels(d.id);
