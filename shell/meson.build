@@ -2218,6 +2218,7 @@ if build_tests
     foreach name : [
       'bluetooth_adapter',
       'bluetooth_agent',
+      'hibernate_trial',
       'inhibit_portal',
       'screensaver_inhibit',
       'software_update_check',
