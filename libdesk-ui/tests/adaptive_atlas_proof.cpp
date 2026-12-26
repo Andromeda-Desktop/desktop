@@ -26,6 +26,7 @@
 #include <vector>
 
 std::uint64_t textAtlasProofGrowths() noexcept;
+std::uint64_t textAtlasProofFallbacks() noexcept;
 std::uint64_t textAtlasMultiProofDraws() noexcept;
 
 namespace {
@@ -75,6 +76,48 @@ struct OwnPmu {
     std::string out;
     for(int i=0;i<count;++i) out+=cjk(((row*count+i)*137)%720,1);
     return out;
+  }
+
+  std::vector<std::uint8_t> renderCap(float scale,bool reference) {
+    setenv("ANDROMEDA_TEST_ATLAS_INITIAL","512",1);
+    setenv("ANDROMEDA_TEST_ATLAS_CAP","1",1);
+    if(reference)setenv("ANDROMEDA_TEST_ATLAS_FORCE_RASTER","1",1);
+    else unsetenv("ANDROMEDA_TEST_ATLAS_FORCE_RASTER");
+    const auto before=textAtlasProofFallbacks();
+    const auto growthBefore=textAtlasProofGrowths();
+    const int w=1280,h=720,bw=static_cast<int>(w*scale),bh=static_cast<int>(h*scale);
+    GlSharedContext shared;
+    shared.initializeSurfaceless();
+    RenderContext context;context.initialize(shared);
+    RenderTarget target;target.createOffscreen(context);target.setContentScale(scale);target.setLogicalSize(w,h);target.resize(bw,bh);
+    check(target.isReady()&&context.makeCurrent(target),"cap offscreen");
+    Node root;root.setSize(w,h);
+    auto background=std::make_unique<RectNode>();
+    background->setSize(w,h);background->setStyle({.fill={0.12F,0.16F,0.22F,1}});
+    root.addChild(std::move(background));
+    auto label=std::make_unique<Label>();
+    label->setPosition(20,20);label->setFontSize(23);label->setMaxWidth(1240);label->setMaxLines(20);
+    label->setColor(Color{0.95F,0.92F,0.89F,1});
+    std::string text;
+    for(int i=0;i<20;++i){if(i)text+='\n';text+=cjk(i*36,36);}
+    label->setText(text);auto* row=static_cast<Label*>(root.addChild(std::move(label)));
+    row->measure(target.renderer());root.layout(target.renderer());
+    check(context.renderScene(target,&root),"cap frame");
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(bw)*bh*4);
+    check(context.readPixels(target,pixels),"cap read");
+    check(std::count_if(pixels.begin(),pixels.end(),[](std::uint8_t v){return v>200;})>static_cast<std::ptrdiff_t>(bw)*bh,"cap text must draw");
+    root.clearDirty();target.forgetPixels();
+    check(context.renderScene(target,&root),"cap cache frame");
+    std::vector<std::uint8_t> again(pixels.size());check(context.readPixels(target,again),"cap cache read");check(pixels==again,"cap cache changed output");
+    context.invalidateGlyphTexturesNextFrame();target.forgetPixels();
+    check(context.renderScene(target,&root),"cap reset frame");check(context.readPixels(target,again),"cap reset read");check(pixels==again,"cap reset changed output");
+    const auto admitted=textAtlasProofGrowths()-growthBefore,falls=textAtlasProofFallbacks()-before;
+    check(admitted==0,"cap admitted extra page");
+    check(reference?falls==0:falls>0,"cap fallback not exercised");
+    std::printf("ATLASPROOF cap scale=%.1f reference=%d fallback=%llu extra_pages=%llu\n",scale,static_cast<int>(reference),static_cast<unsigned long long>(falls),static_cast<unsigned long long>(admitted));
+    target.destroy();context.cleanup();shared.cleanup();
+    unsetenv("ANDROMEDA_TEST_ATLAS_CAP");unsetenv("ANDROMEDA_TEST_ATLAS_FORCE_RASTER");
+    return pixels;
   }
 
   struct Result {
@@ -190,6 +233,10 @@ int main(){
   try{
     bool exact=true;
     unsigned comparisons=0;
+    if(std::getenv("ANDROMEDA_TEST_ATLAS_CAP_TEST")){
+      for(float scale:{1.0F,1.5F}){const auto reference=renderCap(scale,true);const auto candidate=renderCap(scale,false);check(reference==candidate,"cap fallback differs from forced whole-layout raster");}
+      std::printf("ATLASPROOF cap fallback exact 2 scales\n");return 0;
+    }
     if(std::getenv("ANDROMEDA_TEST_ATLAS_INTERACTION")!=nullptr){
       for(float scale:{1.0F,1.5F}){
         // Rotate baseline/candidate order across two ABBA rounds within one process.
