@@ -594,8 +594,8 @@ struct wlr_scene_output {
     float sdr_white_level;
     bool color_transform_dirty;
     bool direct_scanout_enabled;
-    // The outcome of the latest frame's scanout attempt, and the buffer it scanned out. The buffer is valid only until
-    // the scene changes, so read it right after wlr_scene_output_build_state().
+    // The outcome of the latest frame's scanout attempt, and the buffer it scanned out: NULL without one, and once that
+    // buffer's node is destroyed.
     enum wlr_scene_direct_scanout_status direct_scanout_status;
     struct wlr_scene_buffer* direct_scanout_buffer;
     // A screen or cursor effect is set on this output.

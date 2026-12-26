@@ -16,6 +16,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <functional>
 #include <random>
 #include <mutex>
 #include <string>
@@ -238,9 +239,43 @@ void detachedSessionOutlivesItsWindow() {
   CHECK(std::find(orphans.begin(), orphans.end(), id) == orphans.end());
   Waker w;
   PtySession s([&] { w.wake(); });
-  CHECK(s.attach(id, 80, 24, 8, 16));
+  CHECK(s.attach(id));
   s.write({reinterpret_cast<const std::uint8_t*>("alive\n"), 6});
   CHECK(w.waitFor(s, [&] { return screenText(s).find("alive") != std::string::npos; }));
+}
+
+// A terminal process runs `script` in a held session and dies once `ready` returns true; the session's id.
+std::uint64_t sessionOfACrashedTerminal(const std::string& script, const std::function<bool(PtySession&, Waker&)>& ready) {
+  int ids[2];
+  CHECK(::pipe(ids) == 0);
+  const pid_t crashing = ::fork();
+  if (crashing == 0) {
+    Waker w;
+    auto* s = new PtySession([&] { w.wake(); });
+    if (!s->spawn({.argv = {"/bin/bash", "-c", script}}) || !s->heldId()) _exit(2);
+    if (!ready(*s, w)) _exit(3);
+    const std::uint64_t id = *s->heldId();
+    (void)::write(ids[1], &id, sizeof id);
+    _exit(0);
+  }
+  ::close(ids[1]);
+  std::uint64_t id = 0;
+  CHECK(::read(ids[0], &id, sizeof id) == sizeof id);
+  ::close(ids[0]);
+  int status = 0;
+  ::waitpid(crashing, &status, 0);
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+  return id;
+}
+
+// The holder sees the hang-up of the dead process asynchronously.
+bool attachOrphan(PtySession& s, std::uint64_t id) {
+  for (int i = 0; i < 500; ++i) {
+    const auto orphans = holder::listOrphans();
+    if (std::find(orphans.begin(), orphans.end(), id) != orphans.end() && s.attach(id)) return true;
+    ::usleep(10'000);
+  }
+  return false;
 }
 
 // The terminal process dies while a full-screen program sits mid escape sequence on the alternate screen.
@@ -253,38 +288,14 @@ void reattachRestoresScreenMidEscape(bool snapshotted) {
   const std::string script = "stty -echo; printf '\\033[6n'; IFS= read -rsd R r; "
                              "printf '\\033[?1049h\\033[2J\\033[HTOP\\n\\033[3'; IFS= read -r x; "
                              "printf '1mRED<%q>' \"$x\"; exec cat";
-  int ids[2];
-  CHECK(::pipe(ids) == 0);
-  const pid_t crashing = ::fork();
-  if (crashing == 0) {
-    Waker w;
-    auto* s = new PtySession([&] { w.wake(); });
-    if (!s->spawn({.argv = {"/bin/bash", "-c", script}}) || !s->heldId()) _exit(2);
-    const auto crashPoint = [&] { return (snapshotted ? s->savedOffset() : s->bytesRead()) == before.size(); };
-    if (!w.waitFor(*s, crashPoint)) _exit(3);
-    const std::uint64_t id = *s->heldId();
-    (void)::write(ids[1], &id, sizeof id);
-    _exit(0);
-  }
-  ::close(ids[1]);
-  std::uint64_t id = 0;
-  CHECK(::read(ids[0], &id, sizeof id) == sizeof id);
-  ::close(ids[0]);
-  int status = 0;
-  ::waitpid(crashing, &status, 0);
-  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+  const std::uint64_t id = sessionOfACrashedTerminal(script, [&](PtySession& s, Waker& w) {
+    return w.waitFor(s, [&] { return (snapshotted ? s.savedOffset() : s.bytesRead()) == before.size(); });
+  });
 
   Waker w;
   PtySession s([&] { w.wake(); });
-  bool attached = false;
-  for (int i = 0; i < 500 && !attached; ++i) {
-    // The holder sees the hang-up of the dead process asynchronously.
-    const auto orphans = holder::listOrphans();
-    attached = std::find(orphans.begin(), orphans.end(), id) != orphans.end() && s.attach(id, 80, 24, 8, 16);
-    if (!attached) ::usleep(10'000);
-  }
-  CHECK(attached);
-  if (!attached) return;
+  CHECK(attachOrphan(s, id));
+  if (!s.heldId()) return;
   // Type only after the replay: a reply the replay wrongly sends then lands in this line, where %q shows it.
   CHECK(w.waitFor(s, [&] { return s.bytesRead() == (snapshotted ? 0 : before.size()); }));
   s.write({reinterpret_cast<const std::uint8_t*>("x\n"), 2});
@@ -299,6 +310,30 @@ void reattachRestoresScreenMidEscape(bool snapshotted) {
     CHECK(vtText(t) == vtText(reference));
     return 0;
   });
+  ghostty_terminal_free(reference);
+}
+
+// The program drew for a 120-column window. A replay at any other width wraps its lines over each other, also when the
+// new window asks for its own size before the replay ends.
+void reattachReplaysAtTheProgramsSize(bool snapshotted) {
+  const std::string drawn = "\033[2J\033[1;1H" + std::string(100, 'a') + "\033[3;110Hend";
+  const std::string script = "stty -echo; until [ \"$(stty size)\" = '30 120' ]; do sleep 0.02; done; printf %s '" + drawn
+                           + "'; exec cat";
+  const std::uint64_t id = sessionOfACrashedTerminal(script, [&](PtySession& s, Waker& w) {
+    s.resize(120, 30, 8, 16);
+    return w.waitFor(s, [&] {
+      return screenText(s).find("end") != std::string::npos && (!snapshotted || s.savedOffset() == s.bytesRead());
+    });
+  });
+  GhosttyTerminal reference = nullptr;
+  ghostty_terminal_new(nullptr, &reference, 120, 30);
+  ghostty_terminal_vt_write(reference, reinterpret_cast<const std::uint8_t*>(drawn.data()), drawn.size());
+  ghostty_terminal_resize(reference, 100, 30, 8, 16);
+  Waker w;
+  PtySession s([&] { w.wake(); });
+  CHECK(attachOrphan(s, id));
+  s.resize(100, 30, 8, 16);
+  CHECK(w.waitFor(s, [&] { return s.withTerminal([&](GhosttyTerminal t) { return vtText(t) == vtText(reference); }); }));
   ghostty_terminal_free(reference);
 }
 
@@ -605,6 +640,7 @@ int main(int argc, char** argv) {
       watcherFollowsWorkspaceTable();
     }
     reattachRestoresScreenMidEscape(snapshotted);
+    reattachReplaysAtTheProgramsSize(snapshotted);
     ::kill(holderPid, SIGTERM);
     ::waitpid(holderPid, nullptr, 0);
   }

@@ -693,6 +693,14 @@ void wlr_scene_node_destroy(struct wlr_scene_node* node) {
       }
     }
 
+    // The late latch reads the last frame's scanout buffer at the next frame's start, before a build replaces it.
+    struct wlr_scene_output* scanout_output;
+    wl_list_for_each(scanout_output, &scene->outputs, link) {
+      if (scanout_output->direct_scanout_buffer == scene_buffer) {
+        scanout_output->direct_scanout_buffer = NULL;
+      }
+    }
+
     scene_buffer_set_buffer(scene_buffer, NULL);
     scene_buffer_set_texture(scene_buffer, NULL);
     pixman_region32_fini(&scene_buffer->opaque_region);
@@ -10408,6 +10416,11 @@ static bool scene_output_build_state(
   pixman_region32_t recorded;
   pixman_region32_init(&recorded);
   pixman_region32_copy(&recorded, &render_data.damage);
+  if (format_view_begin_draw(buffer)) {
+    // A composite drew this buffer without alpha, which the display reads now: beside the window the picture would show
+    // only what is drawn from here on.
+    pixman_region32_union_rect(&render_data.damage, &render_data.damage, 0, 0, buffer->width, buffer->height);
+  }
   expand_damage_to_effects(scene_output, effects, output_effects, &render_data, &render_data.damage, false);
 
   struct fx_gles_render_pass* fx_pass = fx_get_render_pass(render_pass);

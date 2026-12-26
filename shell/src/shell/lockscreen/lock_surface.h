@@ -69,6 +69,8 @@ struct SessionPanelActionConfig;
 class LockscreenWidgetsHost;
 
 inline constexpr float kLockTransitionDurationMs = 1500.0F;
+// The way back is short: the user is already let in, and the desktop takes no input until it ends.
+inline constexpr float kUnlockTransitionDurationMs = 200.0F;
 inline constexpr float kLockTransitionEdgeSmoothness = 0.3F;
 
 // How a still wallpaper shows blurred on a screen of width x height logical px at the Blur setting `intensity`.
@@ -252,7 +254,6 @@ private:
     EnterEndpoint,
     Stable,
     Exiting,
-    ExitEndpoint,
     ExitComplete,
   };
 

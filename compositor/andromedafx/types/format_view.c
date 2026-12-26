@@ -14,6 +14,7 @@ struct format_view {
   struct wlr_addon addon;              // on source
   struct wl_listener release;
   bool source_locked;
+  bool drawn; // every pixel of the memory was last drawn through this view
 };
 
 static const struct wlr_buffer_impl format_view_impl;
@@ -77,6 +78,18 @@ struct wlr_buffer* format_view_find(struct wlr_buffer* source) {
 
 struct wlr_buffer* format_view_source(struct wlr_buffer* buffer) {
   return buffer->impl == &format_view_impl ? format_view_from_buffer(buffer)->source : buffer;
+}
+
+bool format_view_begin_draw(struct wlr_buffer* target) {
+  const bool is_view = target->impl == &format_view_impl;
+  struct wlr_buffer* found = is_view ? target : format_view_find(target);
+  if (found == NULL) {
+    return false;
+  }
+  struct format_view* view = format_view_from_buffer(found);
+  const bool stale = is_view && !view->drawn;
+  view->drawn = is_view;
+  return stale;
 }
 
 struct wlr_buffer* format_view_lock(struct wlr_buffer* source, bool alpha) {

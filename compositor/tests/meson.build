@@ -48,6 +48,7 @@ unit_tests = [
   ['scene-batch', ['unit/scene_batch.cpp'], [wayland_server_dep]],
   ['damage-ring', ['unit/damage_ring.cpp'], [wayland_server_dep]],
   ['blur-cache-consumers', ['unit/blur_cache_consumers.cpp'], [wayland_server_dep]],
+  ['scene-scanout', ['unit/scene_scanout.cpp'], [wayland_server_dep]],
   ['crash-capture', ['unit/crash_capture.cpp'], [], ['-I' + meson.project_source_root()]],
   ['run-record', ['unit/run_record.cpp'], [], ['-I' + meson.project_source_root()]],
   ['stall-watch', ['unit/stall_watch.cpp'], [libsystemd_dep], ['-I' + meson.project_source_root()]],

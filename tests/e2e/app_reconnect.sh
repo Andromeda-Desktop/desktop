@@ -3,7 +3,7 @@
 # and a new compositor on the same socket name:
 #   - the Terminal or Files process is gone (a new pid, or no process),
 #   - either window does not map again within 10 s,
-#   - the terminal's shell is a new process, or typed keys do not reach it,
+#   - the terminal's shell is a new process, or typed keys do not reach it (the shell sets titles the whole time),
 #   - with a compositor that accepts but never answers, an app is still running 15 s later (no time limit).
 # Screenshots: $OUT/before.png, $OUT/after.png.
 set -euo pipefail
@@ -28,6 +28,8 @@ cat > "$RUNTIME/test-shell" <<EOF
 #!/bin/sh
 echo \$\$ > "$RUNTIME/shell.pid"
 cd "$RUNTIME"
+# New titles all the time: each one updates the sidebar row, also between the lost scene and the next one.
+(i=0; while printf '\\033]2;title %s\\007' "\$i"; do i=\$((i + 1)); sleep 0.01; done) &
 exec /bin/sh
 EOF
 chmod +x "$RUNTIME/test-shell"

@@ -324,12 +324,22 @@ namespace term {
   }
 
   bool TerminalView::reattach(std::uint64_t heldId) {
-    if (!m_session.attach(heldId, 80, 24, 8, 16)) {
+    if (!m_session.attach(heldId)) {
       return false;
     }
     m_program = m_session.leaderName();
     applyTerminalSettings();
     return true;
+  }
+
+  void TerminalView::restoreContext(const holder::SessionInfo& held) {
+    updateCwd();
+    if (m_cwd.empty() && !m_remote) {
+      setCwd(held.cwd);
+    }
+    if (held.command == holder::CommandState::Running) {
+      onMark({.kind = CommandMark::Kind::OutputStart, .exitCode = std::nullopt, .command = held.program});
+    }
   }
 
   std::string gridFont(const Settings& settings, const themes::ThemeSpec& theme) {
@@ -1757,7 +1767,10 @@ namespace term {
     } else {
       setRemote(std::nullopt);
     }
-    const std::string path = pathFromFileUri(uri);
+    setCwd(pathFromFileUri(uri));
+  }
+
+  void TerminalView::setCwd(const std::string& path) {
     if (path.empty() || path == m_cwd) {
       return;
     }

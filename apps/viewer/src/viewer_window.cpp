@@ -1,6 +1,7 @@
 #include "viewer_window.h"
 
 #include "photo_button.h"
+#include "save_file.h"
 #include "util/secure_wipe.h"
 #include "core/input/pointer_axis.h"
 
@@ -401,6 +402,7 @@ namespace viewer {
     } else {
       ++m_generation;
       dropHelper();
+      m_identity = FileId::read(m_path); // the helper opens the file again
       openPdf(value);
     }
     m_password->setValue("");
@@ -4068,7 +4070,7 @@ namespace viewer {
     };
   } // namespace
 
-  void ViewerWindow::saveThen(std::function<void()> then) {
+  void ViewerWindow::saveTo(const SaveTo& to, std::function<void()> then) {
     if (!unsaved() || m_saving || !m_helper) {
       return;
     }
@@ -4080,6 +4082,12 @@ namespace viewer {
     if (ec || stat(target.c_str(), &st) != 0) {
       kLog.warn("cannot save {}: {}", m_path.string(), ec ? ec.message() : std::strerror(errno));
       return;
+    }
+    if (!to.copy) {
+      if (const auto other = otherVersion(target, to.over)) {
+        askChanged(*other, std::move(then));
+        return;
+      }
     }
     std::string tmp = (target.parent_path() / ("." + target.filename().string() + ".XXXXXX")).string();
     const int fd = mkostemp(tmp.data(), O_CLOEXEC);
@@ -4095,34 +4103,25 @@ namespace viewer {
     m_saving = true;
     m_helper->request(
         {.op = preview::op::Save, .a = 1}, fd,
-        [this, temp, target, depth = m_edits.size(), then = std::move(then), generation = m_generation](const preview::HelperReply& reply) {
+        [this, temp, target, to, depth = m_edits.size(), then = std::move(then), generation = m_generation](const preview::HelperReply& reply) {
           const bool saved = reply.msg.op == preview::op::Saved;
+          auto placed = std::make_shared<Placed>();
           // fsync and rename block for 100s of ms under disk load: they run on the file-op thread.
           andromeda::runFileOpAsync(
-              [temp, target, saved] {
-                std::error_code err;
+              [temp, target, to, placed, saved] {
                 const bool written = saved && temp->keep >= 0 && fsync(temp->keep) == 0;
                 if (temp->keep >= 0) {
                   close(std::exchange(temp->keep, -1));
                 }
-                const std::string part = std::exchange(temp->path, {});
                 if (!written) {
-                  std::filesystem::remove(part, err);
-                  return false;
+                  return false; // `temp` removes its file
                 }
-                std::filesystem::rename(part, target, err);
-                if (err) {
-                  std::filesystem::remove(part, err);
-                  return false;
-                }
-                if (const int dir = ::open(target.parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC); dir >= 0) {
-                  // The rename itself reaches the disk with the directory.
-                  fsync(dir);
-                  close(dir);
-                }
-                return true;
+                const std::string part = std::exchange(temp->path, {});
+                // The helper took a while to write: the file is compared again right before it is replaced.
+                *placed = to.copy ? placeBeside(part, target) : placeOver(part, target, to.over);
+                return placed->ok();
               },
-              [this, alive = std::weak_ptr<bool>(m_alive), depth, then, generation](bool ok) {
+              [this, alive = std::weak_ptr<bool>(m_alive), copy = to.copy, placed, depth, then, generation](bool ok) {
                 if (alive.expired() || generation != m_generation) {
                   return;
                 }
@@ -4133,10 +4132,22 @@ namespace viewer {
                   if (left != depth) {
                     m_savedDepth.reset();
                   }
+                  if (placed->other) {
+                    askChanged(*placed->other, then);
+                    return;
+                  }
                   kLog.warn("saving {} failed", m_path.string());
                   return;
                 }
-                m_identity = FileId::read(m_path);
+                if (copy) {
+                  // The tab goes on with the copy: later saves go there, and the changed file is left alone.
+                  m_path = placed->path;
+                  m_documentKey = documentKey(m_path);
+                  m_savedView.reset();
+                  saveViewState();
+                  rebuild(kAllParts); // the sidebar names the file too
+                }
+                m_identity = placed->file;
                 m_savedDepth = left;
                 kLog.info("saved {}", m_path.string());
                 updateTitle();
@@ -4148,6 +4159,26 @@ namespace viewer {
         }
     );
     close(fd);
+  }
+
+  void ViewerWindow::askChanged(const FileId& other, std::function<void()> then) {
+    kLog.info("not saved, {} changed on disk", m_path.string());
+    m_window.presentAlert(
+        {.title = i18n::tr("viewer.save.changed", "name", m_path.filename().string()),
+         .titleEllipsize = TextEllipsize::Middle,
+         .body = i18n::tr("viewer.save.changed-body"),
+         .buttons = {{.text = i18n::tr("viewer.save.keep-both"), .variant = ButtonVariant::Primary,
+                      .onClick = [this, then] {
+                        m_window.dismissSheet();
+                        saveTo({.copy = true}, then);
+                      }},
+                     {.text = i18n::tr("viewer.save.replace"), .variant = ButtonVariant::Destructive,
+                      .onClick = [this, other, then] {
+                        m_window.dismissSheet();
+                        saveTo({.over = other}, then);
+                      }},
+                     {.text = i18n::tr("common.actions.cancel"), .onClick = [this] { m_window.dismissSheet(); }}}},
+        [this] { m_window.dismissSheet(); });
   }
 
   void ViewerWindow::openCopy(std::function<void(std::shared_ptr<preview::SharedFd>)> ready) {
