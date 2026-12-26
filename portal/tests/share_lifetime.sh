@@ -167,5 +167,18 @@ eventually 'clearing the target ends the sound' sound 0
 kill "$CLIENT_PID"
 eventually 'the call ends' nodes 0
 
+# --- an output changes during a screenshot --------------------------------------
+
+compositor hold
+frames=$(count compositor 'frame of FAKE-1 requested')
+client shot screenshot
+eventually 'the screenshot asks for a frame' seen compositor 'frame of FAKE-1 requested' $((frames + 1))
+compositor 'resize 320 180'
+compositor release
+eventually 'the screenshot is answered' seen shot 'response='
+portal_runs
+client shot2 screenshot
+eventually 'the next screenshot works' seen shot2 'response=0'
+
 SUCCESS=1
-echo 'shares end with their frontend, and their sound with their window'
+echo 'shares end with their frontend, and their sound with their window; screenshots leave them alone'

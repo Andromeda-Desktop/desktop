@@ -418,6 +418,11 @@ namespace xdpu {
               if (!self || self->done || !self->capture) {
                 return;
               }
+              // The output changed while the frame is on its way. A session has one frame at a time, and the answer
+              // is in this one: it still arrives, or it fails and ends the request.
+              if (self->capture->frame) {
+                return;
+              }
               self->capture->constraints = constraints;
               self->onCaptureConstraints(*self->capture, failureResponse, std::move(onComplete));
             }
