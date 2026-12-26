@@ -35,10 +35,13 @@ namespace andromeda {
     // Counts the client's frames: `frames` is a running total for `source`. A new source starts over.
     void observe(const void* source, uint64_t frames, uint64_t nowNs, uint64_t refreshNs) {
       if (source != m_source || refreshNs != m_refreshNs || frames < m_windowFrames) {
+        // The margin is what the display needs, whoever draws: only another refresh rate starts it over.
+        if (refreshNs != m_refreshNs) {
+          m_margin = kMargin;
+        }
         m_source = source;
         m_refreshNs = refreshNs;
         m_engaged = false;
-        m_margin = kMargin;
         m_pausedUntil = 0;
         startWindow(frames, nowNs);
         return;
@@ -86,10 +89,15 @@ namespace andromeda {
       }
     }
 
+    // No client to hold for. What was learned about the display stays.
     void reset() {
       const uint64_t missed = m_missed;
+      const uint64_t margin = m_margin;
+      const uint64_t refreshNs = m_refreshNs;
       *this = {};
       m_missed = missed;
+      m_margin = margin;
+      m_refreshNs = refreshNs;
     }
 
     [[nodiscard]] bool engaged() const { return m_engaged; }

@@ -170,6 +170,42 @@ ANDROMEDA_TEST(aLateDisplayWidensTheMarginThenStops) {
   CHECK_EQ(never.missed, uint64_t{6});
 }
 
+ANDROMEDA_TEST(aNewClientKeepsTheMarginTheDisplayNeeded) {
+  const uint64_t refresh = kSecond / 60;
+  LateLatch late;
+  uint64_t vblank = kSecond;
+  // An uncapped client on hardware that needs 2.7 ms.
+  const auto play = [&](const void* source) {
+    uint64_t frames = 0;
+    for (int i = 0; i < 300; ++i) {
+      const uint64_t now = vblank + 100'000;
+      frames += 5;
+      late.observe(source, frames, now, refresh);
+      const uint64_t until = late.holdUntil(now, vblank);
+      if (until != 0) {
+        late.committed();
+      }
+      uint64_t show = vblank + refresh;
+      while (show < (until != 0 ? until : now) + 2'700'000) {
+        show += refresh;
+      }
+      late.presented(show);
+      vblank = show;
+    }
+  };
+  const int first = 0;
+  const int second = 0;
+  play(&first);
+  CHECK_EQ(late.missed(), uint64_t{3});
+  // The first client leaves the screen and another takes it: the display has not changed.
+  late.reset();
+  play(&second);
+  CHECK_EQ(late.missed(), uint64_t{3});
+  // Another refresh rate starts from the default again.
+  late.observe(&second, 0, vblank, refresh / 2);
+  CHECK_EQ(late.margin(), LateLatch::kMargin);
+}
+
 ANDROMEDA_TEST(noHoldWithoutAKnownVblank) {
   const uint64_t refresh = kSecond / 60;
   LateLatch late;
