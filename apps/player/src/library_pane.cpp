@@ -204,7 +204,7 @@ namespace {
         }
       }
       show(*m_marker, !art && data.marker != nullptr);
-      m_title->setColor(colorSpecFromRole(art && data.marker != nullptr ? ColorRole::AccentText : ColorRole::Label1));
+      m_title->setColor(colorSpecFromRole(data.marker != nullptr ? ColorRole::AccentText : ColorRole::Label1));
       m_number->setText(data.number);
       if (data.marker != nullptr) {
         m_marker->setGlyph(data.marker);

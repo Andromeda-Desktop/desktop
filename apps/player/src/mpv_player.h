@@ -149,7 +149,16 @@ public:
   void setAutoAdvance(bool advance);
   bool append(std::span<const std::string> paths);
   // A queue (album, playlist) as mpv's playlist: gapless joins, ReplayGain per album or per track.
-  void loadList(const std::vector<std::string>& paths, bool albumGain, std::size_t start = 0);
+  void loadList(const std::vector<std::string>& paths, bool albumGain, std::size_t start = 0, bool shuffled = false);
+  // The queue of the last start: it stands at `start`, `seconds` in, and waits for Play.
+  void loadListPaused(const std::vector<std::string>& paths, bool albumGain, std::size_t start, double seconds, bool shuffled);
+  // Another order around the playing file, which goes on undisturbed and is `paths[current]` then.
+  void reorder(const std::vector<std::string>& paths, std::size_t current, bool shuffled);
+  void insert(const std::vector<std::string>& paths, std::size_t at);
+  void moveEntry(std::size_t from, std::size_t to); // before the one at `to`
+  void removeEntry(std::size_t index);
+  // Asked of mpv itself; the state follows a moment later. -1: none.
+  [[nodiscard]] std::int64_t queuePosition() const;
   void next();
   void previous();
   bool setPaused(bool paused);
@@ -192,6 +201,9 @@ private:
   bool command(std::initializer_list<const char*> args, std::uint64_t request = 0);
   bool loadFile(const std::string& path, const char* mode, double startSeconds, std::uint64_t request = 0);
   void leaveEnd();
+  bool startList(const std::vector<std::string>& paths, bool albumGain, std::size_t start);
+  bool syncCommand(std::initializer_list<const char*> args);
+  void askStart(std::function<double(const std::string&)> start);
 
   const MpvLib* m_lib = nullptr;
   mpv_handle* m_mpv = nullptr;

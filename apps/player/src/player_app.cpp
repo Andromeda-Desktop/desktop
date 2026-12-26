@@ -76,6 +76,8 @@ namespace {
   constexpr int kFrameSecond = 5;         // where the strip's frame comes from when a length is unknown
   constexpr std::chrono::milliseconds kRescanQuiet{1000};  // without a change in the music folders before they are read
   constexpr std::chrono::milliseconds kRescanLatest{8000}; // while songs keep coming
+  constexpr float kQueueWidth = 288.0F;
+  constexpr float kQueueBeside = 620.0F; // the least width that holds a page and Up next
   constexpr auto kLoadHold = std::chrono::milliseconds(300);
 
   std::string pathFromUri(const std::string& uri) {
@@ -214,7 +216,13 @@ void PlayerApp::shutdown() {
   cancelOpen();
   for (const auto& view : m_sessions) {
     view->saveResume();
+    view->saveQueue(true);
   }
+}
+
+void PlayerApp::activate(const std::string& activationToken) {
+  m_selected->restoreQueue();
+  DeskApp::activate(activationToken);
 }
 
 AppWindow& PlayerApp::createWindow() {
@@ -282,6 +290,7 @@ void PlayerApp::startup() {
       }
     }
   });
+  m_queueStore = std::make_unique<StateStore>(state().path().parent_path() / "queue.json");
   m_selected = &addSession();
 #if defined(__APPLE__)
   m_media = std::make_unique<MediaSessionMacos>(m_selected->mpv());
@@ -318,6 +327,7 @@ void PlayerApp::startup() {
               m_selected->play(std::array{pathFromUri(uri)});
             },
             .nowPlaying = [this]() -> const NowPlaying& { return m_selected->nowPlaying(); },
+            .shuffle = [this](bool on) { m_selected->toggleShuffle(on); },
         }
     );
   }
@@ -368,8 +378,19 @@ void PlayerApp::startup() {
                   .run = [this] { focused().mpv().previous(); }});
   commands().add({.id = "view.up-next", .label = i18n::tr("player.up-next.title"), .group = "View",
                   .shortcut = KeyChord{.sym = XKB_KEY_u, .modifiers = 0},
+                  .enabled = [this] { return !focused().m_pendingOpen && (focused().queued() || focused().mpv().state().queueCount > 1); },
+                  .run = [this] { focused().toggleUpNext(); },
+                  .alternate = KeyChord{.sym = XKB_KEY_u, .modifiers = KeyMod::Ctrl}});
+  commands().add({.id = "player.shuffle", .label = i18n::tr("player.commands.player-shuffle"), .group = "Playback",
+                  .shortcut = KeyChord{.sym = XKB_KEY_s, .modifiers = 0},
                   .enabled = [this] { return !focused().m_pendingOpen && focused().mpv().state().queueCount > 1; },
-                  .run = [this] { focused().toggleUpNext(); }});
+                  .run = [this] { focused().toggleShuffle(!focused().mpv().state().shuffled); },
+                  .alternate = KeyChord{.sym = XKB_KEY_s, .modifiers = KeyMod::Ctrl}});
+  commands().add({.id = "player.repeat", .label = i18n::tr("player.commands.player-repeat"), .group = "Playback",
+                  .shortcut = KeyChord{.sym = XKB_KEY_r, .modifiers = 0},
+                  .enabled = [this] { return !focused().m_pendingOpen && !focused().mpv().state().idle; },
+                  .run = [this] { focused().cycleRepeat(); },
+                  .alternate = KeyChord{.sym = XKB_KEY_r, .modifiers = KeyMod::Ctrl}});
   commands().add({.id = "view.pip", .label = i18n::tr("player.commands.view-pip"), .group = "View",
                   .shortcut = KeyChord{.sym = XKB_KEY_p, .modifiers = 0}, .enabled = available,
                   .run = [this] { focused().requestPip(); }});
@@ -1267,7 +1288,8 @@ bool PlayerWindow::play(std::span<const std::string> paths, MpvPlayer::LoadMode 
     placeVideo();
   }
 #endif
-  if (std::ranges::all_of(paths, [](const std::string& item) { return MusicLibrary::hasAudioExtension(item); })) {
+  const bool music = std::ranges::all_of(paths, [](const std::string& item) { return MusicLibrary::hasAudioExtension(item); });
+  if (music) {
     mpv().resetModes();
   }
   if (m_app.quitting() || !m_session.openDocuments(paths, start, mode)) {
@@ -1276,6 +1298,14 @@ bool PlayerWindow::play(std::span<const std::string> paths, MpvPlayer::LoadMode 
   if (paths.size() == 1 && mode == MpvPlayer::LoadMode::ReplaceAndPlay && FolderQueue::hasVideoExtension(path)) {
     findFolder(path);
   }
+  if (music) {
+    m_queue.start({paths.begin(), paths.end()}, {});
+    m_queueAt = 0;
+    m_queueAlbumGain = false;
+  } else {
+    m_queue.clear();
+  }
+  queueChanged();
   return true;
 }
 
@@ -1342,17 +1372,15 @@ void PlayerWindow::playPlaylistAt(std::size_t index, std::size_t start, bool shu
   for (const auto& entry : playlists[index].entries) {
     paths.push_back(entry.string());
   }
-  if (shuffled) {
-    std::shuffle(paths.begin(), paths.end(), std::mt19937{std::random_device{}()});
-  }
   // A playlist mixes albums: per-track gain.
-  playQueue(paths, false, start);
+  playQueue(std::move(paths), false, start, playlists[index].name, shuffled);
 }
 
 void PlayerWindow::saveResume() {
   if (m_pendingOpen) {
     return;
   }
+  savePlaceInSong();
   // From the last loaded state: after Stop or an error end mpv is idle and has dropped the path.
   const Resume& r = m_resume;
   if (r.path.empty() || r.duration <= 0.0) {
@@ -1400,6 +1428,7 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
     m_window->updateInPlace([this](Renderer& renderer) { syncNowPlaying(renderer); });
   }
   syncPlayingRow();
+  syncQueue();
   joinFolder();
   syncUpNext();
 #if defined(__APPLE__)
@@ -1731,6 +1760,10 @@ LayoutRect PlayerWindow::controlsRect() const {
 }
 
 void PlayerWindow::toggleUpNext() {
+  if (m_playingBar != nullptr) {
+    toggleQueue();
+    return;
+  }
   if (m_window == nullptr || m_controlsBar == nullptr || !m_immersive || mpv().state().queue.size() < 2) {
     return;
   }
@@ -1758,13 +1791,10 @@ void PlayerWindow::toggleUpNext() {
         });
       },
       .shuffle = [this, later] { later([this] {
-        mpv().setShuffled(!mpv().state().shuffled);
-        syncUpNext();
+        toggleShuffle(!mpv().state().shuffled);
       }); },
       .repeat = [this, later] { later([this] {
-        using Repeat = MpvPlayer::Repeat;
-        const Repeat now = mpv().state().repeat;
-        mpv().setRepeat(now == Repeat::Off ? Repeat::All : now == Repeat::All ? Repeat::One : Repeat::Off);
+        cycleRepeat();
       }); },
       .close = [this, later] { later([this] { m_window->closePopover(); }); },
       .gone = [this, alive = std::weak_ptr(m_alive)](const UpNextPanel* panel) {
@@ -2041,6 +2071,8 @@ void PlayerWindow::clearTransport() {
   m_time = m_remaining = m_volumeText = nullptr;
   m_seek = m_volumeSlider = nullptr;
   m_controlsBar = nullptr;
+  m_playingBar = nullptr;
+  m_queuePane = nullptr;
   m_stage = m_page = nullptr;
   m_pane = nullptr;
   m_libraryPane = nullptr;
@@ -2252,9 +2284,6 @@ void PlayerWindow::updateSidebar() {
     const auto section = [&](LibraryView view, const char* symbol, const char* name) {
       entries.push_back({.id = static_cast<int>(view), .symbol = symbol, .name = i18n::tr(name)});
     };
-    if (!mpv().state().idle) {
-      section(LibraryView::NowPlaying, "player-play", "player.library.now-playing");
-    }
     section(LibraryView::Albums, "disc", "player.library.albums");
     section(LibraryView::Artists, "microphone-2", "player.library.artists");
     section(LibraryView::Songs, "music", "player.library.songs");
@@ -2349,7 +2378,7 @@ PlayerWindow::Songs PlayerWindow::songsOf(std::optional<std::size_t> index) cons
 
 namespace {
   // Menu ids: the rows of a song's or a playlist's own menu, then one per playlist.
-  enum SongMenu : std::int32_t { kPlayNext = 1, kGoToAlbum, kGoToArtist, kTakeOut, kPlay, kShuffle, kRename, kTrash, kNewPlaylist };
+  enum SongMenu : std::int32_t { kPlayNext = 1, kPlayLast, kGoToAlbum, kGoToArtist, kTakeOut, kPlay, kShuffle, kRename, kTrash, kNewPlaylist };
   constexpr std::int32_t kInPlaylist = 100;
 
   bool holdsAll(const MusicPlaylist& list, const std::vector<std::filesystem::path>& songs) {
@@ -2411,6 +2440,7 @@ void PlayerWindow::songMenu(std::size_t index, float sceneX, float sceneY) {
   const LibraryPage page = m_libraryPane->page();
   std::vector<ContextMenuControlEntry> entries;
   entries.push_back({.id = kPlayNext, .label = i18n::tr("player.playlist.play-next"), .enabled = !mpv().state().idle});
+  entries.push_back({.id = kPlayLast, .label = i18n::tr("player.playlist.play-last"), .enabled = queued()});
   entries.push_back({.label = i18n::tr("player.playlist.add-to"), .hasSubmenu = true, .children = playlistEntries(songs)});
   if (page.kind == LibraryPage::Kind::Playlist) {
     entries.push_back({.id = kTakeOut, .label = i18n::tr("player.playlist.remove")});
@@ -2428,7 +2458,9 @@ void PlayerWindow::songMenu(std::size_t index, float sceneX, float sceneY) {
   }
   m_window->openContextMenu(std::move(entries), sceneX, sceneY, [this, songs, index, albumOf, artistOf](std::int32_t id) {
     if (id == kPlayNext) {
-      mpv().playNext({songs.front().string()});
+      enqueue(songs, true);
+    } else if (id == kPlayLast) {
+      enqueue(songs, false);
     } else if (id == kTakeOut) {
       if (songsOf(index) == songs) { // the page may have changed under the menu
         removeFromPlaylist(index);
@@ -2452,6 +2484,8 @@ void PlayerWindow::playlistMenu(std::size_t index, float sceneX, float sceneY) {
   std::vector<ContextMenuControlEntry> entries;
   entries.push_back({.id = kPlay, .label = i18n::tr("player.library.play"), .enabled = any});
   entries.push_back({.id = kShuffle, .label = i18n::tr("player.library.shuffle"), .enabled = any});
+  entries.push_back({.id = kPlayNext, .label = i18n::tr("player.playlist.play-next"), .enabled = any && queued()});
+  entries.push_back({.id = kPlayLast, .label = i18n::tr("player.playlist.play-last"), .enabled = any && queued()});
   entries.push_back({.separator = true});
   if (!m_rail) {
     entries.push_back({.id = kRename, .label = i18n::tr("player.playlist.rename")});
@@ -2465,6 +2499,8 @@ void PlayerWindow::playlistMenu(std::size_t index, float sceneX, float sceneY) {
     }
     if (id == kPlay || id == kShuffle) {
       playPlaylistAt(at, 0, id == kShuffle);
+    } else if (id == kPlayNext || id == kPlayLast) {
+      enqueue(now[at].entries, id == kPlayNext);
     } else if (id == kRename) {
       renamePlaylist(at);
     } else if (id == kTrash && m_app.m_library->trashPlaylist(file)) {
@@ -2609,7 +2645,7 @@ void PlayerWindow::playFound(const std::string& query, std::size_t index) {
   for (const std::size_t i : m_app.m_library->search(query).songs) {
     paths.push_back(m_app.m_library->tracks()[i].path.string());
   }
-  playQueue(paths, false, index);
+  playQueue(std::move(paths), false, index, i18n::tr("player.up-next.search", "query", query));
 }
 
 bool PlayerWindow::libraryBack() {
@@ -2671,6 +2707,15 @@ void PlayerWindow::swapPage() {
 bool PlayerWindow::libraryKey(const KeyboardEvent& event) {
   const InputArea* focus = m_window->input().focusedArea();
   bool taken = false;
+  if (m_queuePane != nullptr && focus == m_queuePane->focusArea()) {
+    taken = m_queuePane->onKey(event);
+    if (taken) {
+      m_window->input().setKeyboardFocus(m_queuePane->focusArea());
+      m_queuePane->syncFocus();
+      m_window->invalidate();
+    }
+    return taken;
+  }
   if (m_sidebar != nullptr && focus == m_sidebar->focusArea()) {
     taken = m_sidebar->onKey(event);
   } else if (m_libraryPane != nullptr && (focus == nullptr || focus == m_libraryPane->focusArea())) {
@@ -2695,10 +2740,10 @@ void PlayerWindow::playAlbumAt(std::size_t album, std::size_t index) {
   for (const std::size_t i : albums[album].tracks) {
     paths.push_back(m_app.m_library->tracks()[i].path.string());
   }
-  playQueue(paths, true, index);
+  playQueue(std::move(paths), true, index, albums[album].title);
 }
 
-void PlayerWindow::playQueue(const std::vector<std::string>& paths, bool albumGain, std::size_t start) {
+void PlayerWindow::playQueue(std::vector<std::string> paths, bool albumGain, std::size_t start, std::string source, bool shuffled) {
   if (paths.empty() || !mpv().initialize()) {
     return;
   }
@@ -2721,15 +2766,21 @@ void PlayerWindow::playQueue(const std::vector<std::string>& paths, bool albumGa
 #else
   placeVideo();
 #endif
-  mpv().loadList(paths, albumGain, start);
-  if (m_levels.back().page.has_value()) {
-    m_levels.push_back({.page = std::nullopt});
+  if (shuffled) {
+    start = std::uniform_int_distribution<std::size_t>(0, paths.size() - 1)(m_random);
   }
-  m_forward.clear();
-  // The first track of an idle player brings the bar and the Now Playing section: the idle change rebuilds the window.
-  if (!mpv().state().idle) {
-    swapPage();
-  } else if (m_libraryPane != nullptr) {
+  m_queue.start(std::move(paths), std::move(source));
+  m_queueAt = shuffled ? m_queue.shuffle(true, start, m_random) : std::min(start, m_queue.items().size() - 1);
+  m_queueAlbumGain = albumGain;
+  // The page stays: the bar says what plays. An idle player's own page is the one that shows now.
+  dropEmptyNowPlaying();
+  mpv().loadList(m_queue.paths(), albumGain, m_queueAt, shuffled);
+  if (m_app.state().get<bool>("/player/repeat-music", false)) {
+    mpv().setRepeat(MpvPlayer::Repeat::All);
+  }
+  queueChanged();
+  // The first track of an idle player brings the bar: the idle change rebuilds the window.
+  if (m_libraryPane != nullptr) {
     m_libraryPane->savePlace();
   }
 }
@@ -2869,8 +2920,7 @@ void PlayerWindow::playAlbumShuffled(std::size_t album) {
   for (const std::size_t i : albums[album].tracks) {
     paths.push_back(m_app.m_library->tracks()[i].path.string());
   }
-  std::shuffle(paths.begin(), paths.end(), std::mt19937{std::random_device{}()});
-  playQueue(paths, true, 0);
+  playQueue(std::move(paths), true, 0, albums[album].title, true);
 }
 
 void PlayerWindow::playSongsAt(std::size_t index) {
@@ -2878,18 +2928,13 @@ void PlayerWindow::playSongsAt(std::size_t index) {
   for (const std::size_t i : m_app.m_library->songs()) {
     paths.push_back(m_app.m_library->tracks()[i].path.string());
   }
-  playQueue(paths, false, index);
+  playQueue(std::move(paths), false, index, i18n::tr("player.library.songs"));
 }
 
 const MusicTrack* PlayerWindow::playingTrack() const { return trackOf(mpv().state().path); }
 
 const MusicTrack* PlayerWindow::trackOf(const std::string& path) const {
-  if (m_app.m_library == nullptr) {
-    return nullptr;
-  }
-  const auto& tracks = m_app.m_library->tracks();
-  const auto it = std::ranges::find_if(tracks, [&](const MusicTrack& t) { return t.path.native() == path; });
-  return it != tracks.end() ? &*it : nullptr;
+  return m_app.m_library != nullptr ? m_app.m_library->findTrack(path) : nullptr;
 }
 
 void PlayerWindow::readLoose(const std::string& path) {
@@ -2951,13 +2996,8 @@ const NowPlaying& PlayerWindow::nowPlaying() {
     m_now.artist = track->artist;
     m_now.album = track->album;
     m_now.track = track->track;
-    // By track index: a compilation's album artist is "Various Artists", not the track's artist.
-    const auto index = static_cast<std::size_t>(track - m_app.m_library->tracks().data());
-    for (const MusicAlbum& album : m_app.m_library->albums()) {
-      if (std::ranges::contains(album.tracks, index)) {
-        m_now.art = album.art;
-        break;
-      }
+    if (const MusicAlbum* album = m_app.m_library->albumOf(*track)) {
+      m_now.art = album->art;
     }
   }
   if (music && m_now.art.empty()) {
@@ -3339,7 +3379,8 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
   m_stage = content.get();
   content->setSize(width, height);
   content->setFlexGrow(1.0F);
-  const float barHeight = Tokens::sizeRowTwo * s;
+  const bool music = !st.idle && !st.hasVideo;
+  const float barHeight = music ? PlayingBar::barHeight(s) : Tokens::sizeRowTwo * s;
   m_paneReservesBar = paneReservesBar();
   const float paneHeight = m_paneReservesBar ? std::max(0.0F, height - barHeight) : height;
 
@@ -3369,12 +3410,19 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
   auto pane = ui::column({.align = FlexAlign::Stretch, .width = width, .height = paneHeight});
   m_pane = pane.get();
   fillPane(renderer);
-  const auto place = [this, &content, area = area.get(), pane = pane.get(), barHeight,
+  const auto place = [this, &content, area = area.get(), pane = pane.get(), barHeight, s,
                       edge = Tokens::spaceP24 * s](Node* controls, bool capsule) {
     content->setPlace([=, this](float w, float h) {
       const float paneH = m_paneReservesBar ? std::max(0.0F, h - barHeight) : h;
-      area->setSize(w, paneH);
-      pane->setSize(w, paneH);
+      // Up next beside the page, or in its place where both have no room.
+      const float queueW = m_queuePane == nullptr ? 0.0F : w < kQueueBeside * s ? w : std::round(kQueueWidth * s);
+      if (m_queuePane != nullptr) {
+        m_queuePane->setPosition(w - queueW, 0.0F);
+        m_queuePane->setSize(queueW, paneH);
+      }
+      const float pageW = queueW < w ? w - queueW : w;
+      area->setSize(pageW, paneH);
+      pane->setSize(pageW, paneH);
       if (controls != nullptr && capsule) {
         controls->setPosition((w - controls->width()) / 2.0F, h - edge - controls->height());
       } else if (controls != nullptr) {
@@ -3400,6 +3448,23 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
   if (m_immersive) {
     content->addChild(buildCapsule(s, width, height));
     place(m_controlsBar, true);
+    return content;
+  }
+  if (music) {
+    if (queueShown()) {
+      content->addChild(buildQueuePane(s));
+    }
+    auto bar = buildPlayingBar(s);
+    m_controlsBar = bar.get();
+    if (m_pip == nullptr) {
+      bar->setOpacity(m_controlsMix);
+      bar->setVisible(m_controlsVisible || m_controlsMix > 0.0F);
+    }
+    place(bar.get(), false);
+    content->addChild(std::move(bar));
+    if (std::exchange(m_focusQueue, false) && m_queuePane != nullptr) {
+      m_window->input().setFocus(m_queuePane->focusArea());
+    }
     return content;
   }
   auto bar = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * s, .paddingH = Style::spaceMd * s,

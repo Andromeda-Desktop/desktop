@@ -14,7 +14,9 @@
     "player-subtitles": "Next Subtitle Track",
     "view-fullscreen": "Full Screen",
     "view-leave-fullscreen": "Leave Full Screen",
-    "player-mute": "Mute"
+    "player-mute": "Mute",
+    "player-shuffle": "Shuffle",
+    "player-repeat": "Repeat"
   },
   "menu": {
     "playback": "Playback"
@@ -42,7 +44,8 @@
     "play-next": "Play Next",
     "go-album": "Go to Album",
     "go-artist": "Go to Artist",
-    "empty-hint": "Press + on a song to put it here"
+    "empty-hint": "Press + on a song to put it here",
+    "play-last": "Play Last"
   },
   "sound": {
     "none": "No sound output. Another app may be using it.",
@@ -119,7 +122,15 @@
     "title": "Up next",
     "videos": "{count} videos",
     "in-folder": "{count} in {folder}",
-    "close": "Close"
+    "close": "Close",
+    "clear": "Clear",
+    "remove": "Remove from Up Next",
+    "then": "Then, from {name}",
+    "from": "From {name}",
+    "rest": "Then",
+    "empty": "Nothing comes next",
+    "empty-hint": "Right-click a song and choose Play Next",
+    "search": "“{query}”"
   },
   "transport": {
     "tracks": "Tracks",
@@ -135,5 +146,13 @@
     "output": "Audio output",
     "default": "System default"
   },
-  "subtitles-off": "Off"
+  "subtitles-off": "Off",
+  "bar": {
+    "shuffle-on": "Shuffle",
+    "shuffle-off": "Shuffle: On",
+    "repeat-off": "Repeat",
+    "repeat-all": "Repeat: All",
+    "repeat-one": "Repeat: This Song",
+    "volume": "Volume"
+  }
 }

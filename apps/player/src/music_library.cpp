@@ -82,6 +82,7 @@ struct MusicLibrary::Result {
   std::vector<MusicPlaylist> playlists;
   std::vector<fs::path> folders;
   std::unique_ptr<LibrarySearch> search;
+  Lookup lookup;
   bool sameTracks = false; // no file new, gone or changed since the scan before
 };
 
@@ -366,6 +367,32 @@ const MusicAlbum* MusicLibrary::findAlbum(std::string_view title, std::string_vi
   return it != m_albums.end() ? &*it : nullptr;
 }
 
+MusicLibrary::Lookup MusicLibrary::lookup(const std::vector<MusicTrack>& tracks, const std::vector<MusicAlbum>& albums) {
+  Lookup out;
+  out.track.reserve(tracks.size());
+  for (std::size_t i = 0; i < tracks.size(); ++i) {
+    out.track.emplace(tracks[i].path.native(), i);
+  }
+  out.album.assign(tracks.size(), albums.size());
+  for (std::size_t a = 0; a < albums.size(); ++a) {
+    for (const std::size_t track : albums[a].tracks) {
+      out.album[track] = a;
+    }
+  }
+  return out;
+}
+
+const MusicTrack* MusicLibrary::findTrack(std::string_view path) const {
+  const auto it = m_lookup.track.find(path);
+  return it != m_lookup.track.end() ? &m_tracks[it->second] : nullptr;
+}
+
+const MusicAlbum* MusicLibrary::albumOf(const MusicTrack& track) const {
+  const auto index = static_cast<std::size_t>(&track - m_tracks.data());
+  const std::size_t album = index < m_lookup.album.size() ? m_lookup.album[index] : m_albums.size();
+  return album < m_albums.size() ? &m_albums[album] : nullptr;
+}
+
 const MusicPlaylist* MusicLibrary::findPlaylist(std::string_view name) const {
   const auto it = std::ranges::find_if(m_playlists, [&](const MusicPlaylist& p) { return p.name == name; });
   return it != m_playlists.end() ? &*it : nullptr;
@@ -619,6 +646,7 @@ void MusicLibrary::scan(std::function<void()> done, std::function<void()> finish
       }
       findArt(album, result->tracks, m_cacheFile.parent_path() / "art", &stop);
     }
+    result->lookup = lookup(result->tracks, result->albums);
     result->playlists = readPlaylists(m_root / "Playlists");
     result->search = std::make_unique<LibrarySearch>(result->tracks, result->albums, result->songs, result->playlists);
 
@@ -640,6 +668,7 @@ void MusicLibrary::scan(std::function<void()> done, std::function<void()> finish
           && std::ranges::equal(result->albums, m_albums, {}, &MusicAlbum::art, &MusicAlbum::art)) {
         return;
       }
+      m_lookup = std::move(result->lookup); // its views stay good: a moved vector keeps its elements where they are
       m_tracks = std::move(result->tracks);
       m_albums = std::move(result->albums);
       m_songs = std::move(result->songs);

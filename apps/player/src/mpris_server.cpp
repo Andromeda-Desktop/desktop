@@ -146,7 +146,7 @@ MprisServer::MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions)
             return st.queuePos >= 0 && (st.queuePos + 1 < st.queueCount || (st.repeat == MpvPlayer::Repeat::All && st.queueCount > 1));
           }),
           sdbus::registerProperty("Shuffle").withGetter([this] { return m_player.get().state().shuffled; }).withSetter([this](bool shuffle) {
-            m_player.get().setShuffled(shuffle);
+            m_actions.shuffle(shuffle);
             update(false); // the order of a queue of one does not change, so mpv reports nothing
           }),
           sdbus::registerProperty("LoopStatus")

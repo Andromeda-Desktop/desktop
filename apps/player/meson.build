@@ -30,7 +30,7 @@ _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic'
 
 # Headers only: libmpv is opened at run time.
 _mpv_headers = dependency('mpv').partial_dependency(compile_args: true, includes: true)
-_common_sources = files('src/app_main.cpp', 'src/cover_art.cpp', 'src/folder_queue.cpp', 'src/library_pane.cpp', 'src/library_search.cpp', 'src/library_sidebar.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp', 'src/player_session.cpp', 'src/player_settings.cpp', 'src/playlist_file.cpp', 'src/track_names.cpp', 'src/track_panel.cpp', 'src/up_next_panel.cpp')
+_common_sources = files('src/app_main.cpp', 'src/cover_art.cpp', 'src/folder_queue.cpp', 'src/library_pane.cpp', 'src/library_search.cpp', 'src/library_sidebar.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp', 'src/player_session.cpp', 'src/player_settings.cpp', 'src/play_queue.cpp', 'src/player_music.cpp', 'src/playing_bar.cpp', 'src/playlist_file.cpp', 'src/queue_pane.cpp', 'src/track_names.cpp', 'src/track_panel.cpp', 'src/up_next_panel.cpp')
 # Language names come from the system's locale data: ICU here, CoreFoundation on macOS.
 _language_names = is_macos ? dependency('appleframeworks', modules: ['CoreFoundation']) : dependency('icu-uc')
 _app_args = _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"']
@@ -47,6 +47,9 @@ test('library_search', executable('library_search_test', 'tests/library_search_t
 
 test('playlist_file', executable('playlist_file_test', 'tests/playlist_file_test.cpp', 'src/playlist_file.cpp',
   include_directories: include_directories('src'), dependencies: dependency('glib-2.0'), cpp_args: _warnings))
+
+test('play_queue', executable('play_queue_test', 'tests/play_queue_test.cpp', 'src/play_queue.cpp',
+  include_directories: include_directories('src'), cpp_args: _warnings, dependencies: dependency('nlohmann_json')))
 
 test('folder_queue', executable('folder_queue_test', 'tests/folder_queue_test.cpp', 'src/folder_queue.cpp',
   include_directories: include_directories('src'), cpp_args: _warnings, dependencies: dependency('glib-2.0')))

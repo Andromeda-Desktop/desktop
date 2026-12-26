@@ -25,6 +25,7 @@ public:
     std::function<void()> quit;
     std::function<void(const std::string& uri)> openUri;
     std::function<const NowPlaying&()> nowPlaying;
+    std::function<void(bool)> shuffle;
   };
 
   [[nodiscard]] static std::unique_ptr<MprisServer> tryCreate(SessionBus& bus, MpvPlayer& player, Actions actions);

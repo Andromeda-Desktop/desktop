@@ -8,7 +8,9 @@
 #include <optional>
 #include <string>
 #include <stop_token>
+#include <string_view>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 struct MusicTrack {
@@ -66,6 +68,8 @@ public:
   // Every track once, as the Songs page lists and plays them (songOrder).
   [[nodiscard]] const std::vector<std::size_t>& songs() const noexcept { return m_songs; }
   [[nodiscard]] const std::vector<MusicPlaylist>& playlists() const noexcept { return m_playlists; }
+  [[nodiscard]] const MusicTrack* findTrack(std::string_view path) const;
+  [[nodiscard]] const MusicAlbum* albumOf(const MusicTrack& track) const; // null for a track without an album tag
   // `artist` empty: the first album with that title.
   [[nodiscard]] const MusicAlbum* findAlbum(std::string_view title, std::string_view artist = {}) const;
   [[nodiscard]] const MusicPlaylist* findPlaylist(std::string_view name) const;
@@ -115,6 +119,12 @@ private:
   std::vector<MusicAlbum> m_albums;
   std::vector<std::size_t> m_songs;
   std::vector<MusicPlaylist> m_playlists;
+  struct Lookup {
+    std::unordered_map<std::string_view, std::size_t> track; // by path, which the tracks hold
+    std::vector<std::size_t> album;                          // by track
+  };
+  [[nodiscard]] static Lookup lookup(const std::vector<MusicTrack>& tracks, const std::vector<MusicAlbum>& albums);
+  Lookup m_lookup;
   std::vector<std::filesystem::path> m_folders;
   bool m_scanned = false;
   std::unique_ptr<LibrarySearch> m_search;

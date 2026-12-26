@@ -9,8 +9,11 @@
 #include "library_pane.h"
 #include "music_library.h"
 #include "now_playing.h"
+#include "play_queue.h"
 #include "player_session.h"
 #include "player_settings.h"
+#include "playing_bar.h"
+#include "queue_pane.h"
 #include "transport_progress.h"
 #include "up_next_panel.h"
 
@@ -20,6 +23,7 @@
 #include <vector>
 #include <memory>
 #include <optional>
+#include <random>
 #include <span>
 #include <string>
 
@@ -74,6 +78,7 @@ protected:
   void windowClosed(AppWindow& window) override;
   void windowSurfaceLost(AppWindow& window) override;
   void shutdown() override;
+  void activate(const std::string& activationToken) override;
 
 private:
   // After a change to the playlist files: every window shows them as they are now, then `then` runs.
@@ -119,6 +124,7 @@ private:
   std::optional<PlayerSettingsFile> m_settings; // from startup(), once the state is loaded
   Signal<const PlayerSettings&>::ScopedConnection m_settingsEdited;
   std::unique_ptr<MusicLibrary> m_library;
+  std::unique_ptr<StateStore> m_queueStore; // the music queue, too long to be written with each change of the state
   void scanLibrary();
   // Songs, covers and playlists that come, go or change while the Player runs: a while after the last event the music
   // folders are scanned again.
@@ -207,7 +213,27 @@ private:
   void playAlbumAt(std::size_t album, std::size_t index);
   void playSongsAt(std::size_t index);
   void playAlbumShuffled(std::size_t album);
-  void playQueue(const std::vector<std::string>& paths, bool albumGain, std::size_t start);
+  // `source` is the name of the album or list, for Up next. Shuffled starts with any of the songs.
+  void playQueue(std::vector<std::string> paths, bool albumGain, std::size_t start, std::string source, bool shuffled = false);
+  // Music has one queue here, and mpv's playlist follows it (player_music.cpp).
+  [[nodiscard]] bool queued() const; // the playing file is in m_queue
+  void syncQueue();                  // after a change of the player: where it stands
+  void queueChanged();               // after a change of the queue: shows and saves it
+  void toggleShuffle(bool on);
+  void cycleRepeat();
+  void enqueue(const Songs& songs, bool next);
+  void queueMenu(std::size_t index, float sceneX, float sceneY);
+  void toggleQueue();
+  [[nodiscard]] bool queueShown() const;
+  void showSong();
+  [[nodiscard]] NowPlaying songAt(const std::string& path) const;
+  [[nodiscard]] PlayingBar::State barState() const;
+  [[nodiscard]] std::unique_ptr<PlayingBar> buildPlayingBar(float scale);
+  [[nodiscard]] std::unique_ptr<QueuePane> buildQueuePane(float scale);
+  void saveQueue(bool now);
+  void savePlaceInSong();
+  // The queue of the last start, paused where it was.
+  void restoreQueue();
   // Puts the page of the current state into the pane; the window's other parts keep their nodes.
   void fillPane(Renderer& renderer);
   void swapPage();
@@ -287,6 +313,14 @@ private:
     std::string title;
     bool music = false;
   };
+  PlayQueue m_queue; // empty while a video or nothing plays
+  std::size_t m_queueAt = 0;
+  bool m_queueAlbumGain = false;
+  bool m_queueRestored = false;
+  bool m_focusQueue = false; // opened with a key: the next build gives it the keyboard
+  std::mt19937 m_random{std::random_device{}()};
+  PlayingBar* m_playingBar = nullptr;
+  QueuePane* m_queuePane = nullptr;
   NowFor m_nowFor; // the state m_now was made from
   NowPlaying m_now;
   bool m_nowStale = true;

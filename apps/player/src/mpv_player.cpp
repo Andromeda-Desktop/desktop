@@ -939,11 +939,7 @@ bool MpvPlayer::append(const std::string& path, double startSeconds) {
   return true;
 }
 
-void MpvPlayer::surround(const std::vector<std::string>& before, const std::vector<std::string>& after,
-                         std::function<double(const std::string&)> start) {
-  if (m_mpv == nullptr) {
-    return;
-  }
+void MpvPlayer::askStart(std::function<double(const std::string&)> start) {
   m_startOf = std::move(start);
   if (!m_startHook) {
     const int err = m_lib->hookAdd(m_mpv, 0, "on_load", 0);
@@ -952,6 +948,14 @@ void MpvPlayer::surround(const std::vector<std::string>& before, const std::vect
       kLog.warn("mpv_hook_add: {}", m_lib->errorString(err));
     }
   }
+}
+
+void MpvPlayer::surround(const std::vector<std::string>& before, const std::vector<std::string>& after,
+                         std::function<double(const std::string&)> start) {
+  if (m_mpv == nullptr) {
+    return;
+  }
+  askStart(std::move(start));
   std::size_t count = 1; // the one playing
   for (const std::string& path : after) {
     count += append(path) ? 1 : 0;
@@ -1011,10 +1015,30 @@ void MpvPlayer::playAt(std::size_t index) {
   }
 }
 
-void MpvPlayer::loadList(const std::vector<std::string>& paths, bool albumGain, std::size_t start) {
-  if (paths.empty() || !initialize()) {
+void MpvPlayer::loadList(const std::vector<std::string>& paths, bool albumGain, std::size_t start, bool shuffled) {
+  if (!paths.empty() && initialize()) {
+    m_startOf = nullptr;
+    if (startList(paths, albumGain, start)) {
+      m_state.shuffled = shuffled;
+      setPaused(false);
+    }
+  }
+}
+
+void MpvPlayer::loadListPaused(const std::vector<std::string>& paths, bool albumGain, std::size_t start, double seconds, bool shuffled) {
+  if (start >= paths.size() || !initialize()) {
     return;
   }
+  askStart([first = paths[start], seconds, asked = false](const std::string& path) mutable {
+    return !std::exchange(asked, true) && path == first ? seconds : 0.0;
+  });
+  setPaused(true);
+  if (startList(paths, albumGain, start)) {
+    m_state.shuffled = shuffled;
+  }
+}
+
+bool MpvPlayer::startList(const std::vector<std::string>& paths, bool albumGain, std::size_t start) {
   clearSeekState();
   m_state.eof = false;
   m_state.shuffled = false;
@@ -1024,11 +1048,70 @@ void MpvPlayer::loadList(const std::vector<std::string>& paths, bool albumGain, 
   // The whole list goes in, so Previous reaches the tracks before `start`.
   m_lib->setPropertyString(m_mpv, kPlaylistStart, start < paths.size() ? std::to_string(start).c_str() : "auto");
   if (!command({"loadlist", playlistText(paths).c_str(), "replace"})) {
-    return;
+    return false;
   }
   m_handoff = Handoff::None;
   m_submittedMedia = true;
-  setPaused(false);
+  return true;
+}
+
+bool MpvPlayer::syncCommand(std::initializer_list<const char*> args) {
+  std::vector<const char*> argv(args);
+  argv.push_back(nullptr);
+  const int err = m_lib->command(m_mpv, argv.data());
+  if (err < 0) {
+    kLog.warn("mpv {}: {}", argv.front(), m_lib->errorString(err));
+  }
+  return err >= 0;
+}
+
+// Three commands whatever the length: mpv holds at most 1000 without a reply. Each waits for the one before it, since
+// loadlist runs on a thread of its own.
+void MpvPlayer::reorder(const std::vector<std::string>& paths, std::size_t current, bool shuffled) {
+  if (m_mpv == nullptr || current >= paths.size()) {
+    return;
+  }
+  m_state.shuffled = shuffled;
+  std::vector<std::string> others(paths);
+  others.erase(others.begin() + static_cast<std::ptrdiff_t>(current));
+  if (!syncCommand({"playlist-clear"}) || others.empty() || !syncCommand({"loadlist", playlistText(others).c_str(), "append"})) {
+    return;
+  }
+  if (current > 0) {
+    syncCommand({"playlist-move", "0", std::to_string(current + 1).c_str()});
+  }
+}
+
+void MpvPlayer::insert(const std::vector<std::string>& paths, std::size_t at) {
+  if (m_mpv == nullptr || paths.empty()) {
+    return;
+  }
+  std::int64_t count = 0;
+  m_lib->getProperty(m_mpv, "playlist-count", MPV_FORMAT_INT64, &count);
+  setAutoAdvance(true);
+  if (!syncCommand({"loadlist", playlistText(paths).c_str(), "append"})) {
+    return;
+  }
+  for (std::size_t i = 0; i < paths.size() && std::cmp_less(at, count); ++i) {
+    syncCommand({"playlist-move", std::to_string(static_cast<std::size_t>(count) + i).c_str(), std::to_string(at + i).c_str()});
+  }
+}
+
+void MpvPlayer::moveEntry(std::size_t from, std::size_t to) {
+  if (m_mpv != nullptr) {
+    command({"playlist-move", std::to_string(from).c_str(), std::to_string(to).c_str()});
+  }
+}
+
+std::int64_t MpvPlayer::queuePosition() const {
+  std::int64_t at = -1;
+  return m_mpv != nullptr && m_lib->getProperty(m_mpv, "playlist-pos", MPV_FORMAT_INT64, &at) >= 0 ? at : -1;
+}
+
+void MpvPlayer::removeEntry(std::size_t index) {
+  if (m_mpv != nullptr) {
+    command({"playlist-remove", std::to_string(index).c_str()});
+  }
 }
 
 void MpvPlayer::next() {
