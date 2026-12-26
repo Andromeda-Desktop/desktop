@@ -1940,11 +1940,6 @@ static void optimized_blur_look_ahead(struct wlr_scene_output* scene_output, str
   pixman_region32_intersect_rect(&blocks, &blocks, shown.x, shown.y, shown.width, shown.height);
   pixman_region32_intersect(&blocks, &blocks, &blur->pending);
   pixman_region32_copy(&blur->ahead, &blocks);
-  pixman_region32_subtract(&blocks, &blocks, &work);
-  if (pixman_region32_not_empty(&blocks)) {
-    scene_update_region(scene_output->scene, &blocks);
-    scene_damage_outputs(scene_output->scene, &blocks);
-  }
   pixman_region32_fini(&blocks);
   pixman_region32_fini(&work);
 }
@@ -3799,8 +3794,20 @@ bool wlr_scene_optimized_blur_settle(struct wlr_scene_optimized_blur* blur_node)
     return false;
   }
   if (pixman_region32_not_empty(&blur_node->pending)) {
+    // The cache renders whole; on the output only the glass that samples it changes.
     blur_node->settling = true;
-    wlr_scene_optimized_blur_mark_dirty(blur_node);
+    blur_node->dirty = true;
+    struct wlr_scene* scene = scene_node_get_root(&blur_node->node);
+    pixman_region32_t samples, whole;
+    pixman_region32_init(&samples);
+    pixman_region32_init(&whole);
+    pixman_region32_copy(&samples, optimized_blur_consumers(blur_node));
+    optimized_blur_work(blur_node, &whole);
+    scene_node_note_update(&blur_node->node);
+    scene_update_region(scene, &whole);
+    scene_damage_outputs(scene, &samples);
+    pixman_region32_fini(&whole);
+    pixman_region32_fini(&samples);
   } else {
     // Storing the blur draws nothing on the output: one pixel of damage brings the frame. An opaque node culls the
     // cache node, so only a pixel where that node shows reaches it.
@@ -5571,6 +5578,14 @@ static void scene_entry_render_joined(
     break;
   case WLR_SCENE_NODE_OPTIMIZED_BLUR:;
     struct wlr_scene_optimized_blur* scene_blur = wlr_scene_optimized_blur_from_node(node);
+    // Inside an animated layer the source is the picture drawn so far (fx_render_pass_begin_optimized_source), which
+    // holds only what this frame repaints.
+    const bool own_source = fx_pass->animation_depth == 0;
+    if (scene_blur->settling && scene_blur->dirty && !own_source) {
+      scene_blur->settling = false;
+      scene_output_damage_whole(data->output);
+      break;
+    }
     // A cache rendered for another format, SDR curve or size holds nothing this frame can reuse.
     if (fx_pass->has_blur && fx_render_pass_optimized_blur_stale(fx_pass)) {
       scene_blur->dirty = true;
@@ -5606,10 +5621,20 @@ static void scene_entry_render_joined(
       if (whole || !fx_render_pass_optimized_blur_stale(fx_pass)) {
         pixman_region32_t clip;
         pixman_region32_init(&clip);
-        // Layout-coordinate parts of `work` that this frame's render region covers.
-        pixman_region32_t rendered;
+        // Layout-coordinate parts of `work` that this frame's render region covers. The blocks ahead of the glass
+        // show nowhere yet: they go into the cache without a repaint of the output.
+        pixman_region32_t rendered, allowed;
         pixman_region32_init(&rendered);
+        pixman_region32_init(&allowed);
         if (!whole) {
+          if (own_source) {
+            pixman_region32_copy(&allowed, &scene_blur->ahead);
+          }
+          pixman_region32_translate(&allowed, -data->logical.x, -data->logical.y);
+          logical_to_buffer_coords(&allowed, data, true);
+          pixman_region32_intersect_rect(&allowed, &allowed, 0, 0, fx_pass->buffer->buffer->width,
+                                         fx_pass->buffer->buffer->height);
+          pixman_region32_union(&allowed, &allowed, &render_region);
           int rects = 0;
           const pixman_box32_t* boxes = pixman_region32_rectangles(&work, &rects);
           for (int i = 0; i < rects; i++) {
@@ -5626,11 +5651,11 @@ static void scene_entry_render_joined(
                                            fx_pass->buffer->buffer->height);
             pixman_region32_t uncovered;
             pixman_region32_init(&uncovered);
-            pixman_region32_subtract(&uncovered, &buffer_part, &render_region);
+            pixman_region32_subtract(&uncovered, &buffer_part, &allowed);
             if (!pixman_region32_not_empty(&uncovered)) {
               pixman_region32_union(&rendered, &rendered, &part);
             }
-            pixman_region32_intersect(&buffer_part, &buffer_part, &render_region);
+            pixman_region32_intersect(&buffer_part, &buffer_part, &allowed);
             pixman_region32_union(&clip, &clip, &buffer_part);
             pixman_region32_fini(&uncovered);
             pixman_region32_fini(&buffer_part);
@@ -5708,6 +5733,7 @@ static void scene_entry_render_joined(
           pixman_region32_union(&scene_root->blur_visibility_stale, &scene_root->blur_visibility_stale, &rendered);
         }
         pixman_region32_fini(&rendered);
+        pixman_region32_fini(&allowed);
         pixman_region32_fini(&clip);
       } else {
         // An invalid cache re-renders whole; the whole-node mark that made it invalid follows.
