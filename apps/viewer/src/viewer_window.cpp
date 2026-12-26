@@ -2918,7 +2918,7 @@ namespace viewer {
       bar->addChild(ui::button({.out = &m_wordButton, .text = wordName(wordOf(m_tool)), .glyph = std::string("chevron-down"),
                                 .glyphSize = Tokens::sizeSymbolInline * s, .variant = ButtonVariant::Ghost,
                                 .radius = Style::scaledRadius(Tokens::radiusR8, s), .height = Tokens::sizeControlM * s,
-                                .onClick = [this] { wordMenu(); }}));
+                                .onClick = [this] { wordMenu(); }, .configure = [](Button& b) { b.setGlyphTrailing(true); }}));
     } else {
       std::vector<ui::SegmentedOption> words;
       for (const Word word : kWords) {
