@@ -133,7 +133,8 @@ def main(binary, mode):
         # Above 3, so the shell redirect "3<&fd fd<&-" never closes the socket it just moved.
         # The test crashes the compositor on purpose: no core dump (about 1 s each for the debug binary).
         fd = fcntl.fcntl(listener.fileno(), fcntl.F_DUPFD_CLOEXEC, 10)
-        command = ["/bin/sh", "-c",
+        # Bash: dash (Ubuntu's /bin/sh) takes only one digit in a redirect.
+        command = ["bash", "-c",
                    f'ulimit -c 0; export SYSTEMD_EXEC_PID=$$ LISTEN_PID=$$ WATCHDOG_PID=$$; exec "$@" 3<&{fd} {fd}<&-',
                    "session-restart", str(binary), "-c", str(config),
                    "--trust-binary", str(Path(os.environ["ANDROMEDA_LOCK_CLIENT"]).resolve().parent) + "/"]

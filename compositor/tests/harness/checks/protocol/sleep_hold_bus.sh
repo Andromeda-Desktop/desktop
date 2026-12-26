@@ -13,7 +13,7 @@ source "$ANDROMEDA_REPO/../tests/headless.sh"
 readonly SHELL_CLIENT=${ANDROMEDA_DESKTOP_CLIENT:-./build-debug/tests/desktop-client}
 readonly LOCK_CLIENT=${ANDROMEDA_LOCK_CLIENT:-./build-debug/tests/lock-client}
 readonly MOCK=${ANDROMEDA_SYSTEM1_MOCK:-./tests/harness/clients/system1_login_mock.py}
-readonly USER_BUS=/run/user/$(id -u)/bus
+readonly USER_BUS=${ANDROMEDA_TEST_USER_BUS:-/run/user/$(id -u)/bus}
 if [[ ! -S $USER_BUS ]]; then
   echo "SKIP: needs the user bus"
   exit 0
