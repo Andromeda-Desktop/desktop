@@ -2454,11 +2454,25 @@ void FilesWindow::eject(const fs::path& mount) {
     FilesApp* app;
     fs::path mount;
     bool eject;
+    GMountOperation* op;
   };
   const bool canEject = g_mount_can_eject(gmount) != 0;
-  auto* ctx = new Ctx{&m_app, mount, canEject};
+  auto* ctx = new Ctx{&m_app, mount, canEject, g_mount_operation_new()};
+  // Comes after a second or two of writing; no bytes left means that it is over, which `done` says too.
+  g_signal_connect(
+      ctx->op, "show-unmount-progress",
+      G_CALLBACK(+[](GMountOperation*, const char* /*message*/, gint64 /*left*/, gint64 bytesLeft, gpointer data) {
+        const auto* c = static_cast<const Ctx*>(data);
+        if (c->eject && bytesLeft != 0) {
+          c->app->ejecting(c->mount);
+        }
+      }),
+      ctx
+  );
   const auto done = [](GObject* source, GAsyncResult* result, gpointer data) {
     std::unique_ptr<Ctx> c(static_cast<Ctx*>(data));
+    g_signal_handlers_disconnect_by_data(c->op, c.get());
+    g_object_unref(c->op);
     GError* error = nullptr;
     const bool ok = c->eject ? g_mount_eject_with_operation_finish(G_MOUNT(source), result, &error) != 0
                              : g_mount_unmount_with_operation_finish(G_MOUNT(source), result, &error) != 0;
@@ -2468,20 +2482,35 @@ void FilesWindow::eject(const fs::path& mount) {
       kLog.warn("eject {}: {}", Private{c->mount.string()}, message);
       g_clear_error(&error);
     }
-    c->app->unmounted(c->mount, message);
+    c->app->unmounted(c->mount, message, c->eject);
   };
   if (canEject) {
-    g_mount_eject_with_operation(gmount, G_MOUNT_UNMOUNT_NONE, nullptr, nullptr, done, ctx);
+    g_mount_eject_with_operation(gmount, G_MOUNT_UNMOUNT_NONE, ctx->op, nullptr, done, ctx);
   } else {
-    g_mount_unmount_with_operation(gmount, G_MOUNT_UNMOUNT_NONE, nullptr, nullptr, done, ctx);
+    g_mount_unmount_with_operation(gmount, G_MOUNT_UNMOUNT_NONE, ctx->op, nullptr, done, ctx);
   }
   g_object_unref(gmount);
 }
 
-void FilesWindow::unmounted(const fs::path& mount, const std::string& error) {
+void FilesWindow::ejecting(const fs::path& mount) {
+  showToast(i18n::tr("files.drive.ejecting", "name", mount.filename().string()), false);
+  m_toastTimer.stop();
+  m_ejectToast = true;
+}
+
+void FilesWindow::unmounted(const fs::path& mount, const std::string& error, bool unplug, bool tell) {
+  if (std::exchange(m_ejectToast, false)) {
+    m_toast.hide();
+    syncToast();
+  }
   if (!error.empty()) {
-    showToast(i18n::tr("files.drive.cant-eject", "name", mount.filename().string(), "error", error), false);
+    if (tell) {
+      showToast(i18n::tr("files.drive.cant-eject", "name", mount.filename().string(), "error", error), false);
+    }
     return;
+  }
+  if (tell && unplug) {
+    showToast(i18n::tr("files.drive.ejected", "name", mount.filename().string()), false);
   }
   // Every pane on the drive leaves it, not only the active one.
   for (FileBrowser* pane : browsers()) {
