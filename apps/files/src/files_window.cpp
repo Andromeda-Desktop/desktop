@@ -3035,7 +3035,8 @@ void FilesWindow::showShareMenu(float sceneX, float sceneY) {
     return;
   }
   std::vector<std::string> ids;
-  m_window.openContextMenu(shareEntry(ids).children, sceneX, sceneY,
+  auto rows = shareEntry(ids).children; // fills ids: before the callback below copies them
+  m_window.openContextMenu(std::move(rows), sceneX, sceneY,
                            [this, ids, paths, alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
                              if (!alive.expired() && id > 0 && static_cast<std::size_t>(id) <= ids.size()) {
                                runMenuCommand(ids[static_cast<std::size_t>(id) - 1], paths);
