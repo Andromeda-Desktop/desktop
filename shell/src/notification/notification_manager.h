@@ -201,6 +201,8 @@ public:
   [[nodiscard]] const std::deque<NotificationHistoryEntry>& history() const noexcept;
   [[nodiscard]] const NotificationHistoryEntry* findHistoryEntry(uint32_t id) const noexcept;
   [[nodiscard]] std::uint64_t changeSerial() const noexcept;
+  // Both leave a live notification alone: its banner and its island activity stay until it closes, and neither the
+  // close nor the next step of a task (a notification with progress) puts it back.
   void removeHistoryEntry(uint32_t id, std::optional<CloseReason> dbusCloseReason = std::nullopt);
   void clearHistory();
   void setFilters(std::vector<NotificationFilterConfig> filters);
@@ -284,7 +286,8 @@ public:
 
 private:
   void cleanupOldHistoryEntries();
-  void upsertHistory(const Notification& notification, bool active, std::optional<CloseReason> closeReason);
+  // Puts a live notification in the newest slot.
+  void upsertHistory(const Notification& notification);
   void markHistoryClosed(uint32_t id, CloseReason reason);
   void rebuildHistoryIndex();
   void schedulePersistHistory();

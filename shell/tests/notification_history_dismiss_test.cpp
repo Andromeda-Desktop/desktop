@@ -3,6 +3,7 @@
 #include "tests/test_check.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -174,6 +175,42 @@ int main() {
   TEST_CHECK(expiryCloses.size() == 1 && expiryCloses.front() == std::pair(transientId, CloseReason::Expired));
   expiryManager.flushPersistedHistory();
   TEST_CHECK(expiryCloses.size() == 2 && expiryCloses.back().first == keptId);
+
+  // Cleared while it is live, a notification stays live and out of the history: its close does not bring it back as
+  // unread, one by one or all at once, and its app still hears of the close.
+  NotificationManager clearManager;
+  int clearCloses = 0;
+  clearManager.setCloseCallback([&clearCloses](uint32_t, CloseReason, const std::string&) { ++clearCloses; });
+  for (const CloseReason reason : {CloseReason::Expired, CloseReason::Dismissed, CloseReason::ClosedByCall}) {
+    const uint32_t oneId = addExternal(clearManager, "one by one");
+    clearManager.removeHistoryEntry(oneId);
+    const uint32_t allId = addExternal(clearManager, "all at once");
+    clearManager.clearHistory();
+    TEST_CHECK(clearManager.all().size() == 2 && clearCloses == 0);
+    TEST_CHECK(clearManager.close(oneId, reason) && clearManager.close(allId, reason));
+    TEST_CHECK(clearManager.history().empty() && !clearManager.hasUnreadNotificationHistory());
+    TEST_CHECK(clearCloses == 2);
+    clearCloses = 0;
+  }
+
+  // The next step of a cleared task stays out too; new words under its id are a new notification.
+  const auto copyStep = [&clearManager](uint32_t replaces, std::string summary, std::optional<float> progress) {
+    return clearManager.addOrReplace(
+        NotificationRequest{
+            .replacesId = replaces,
+            .appName = "history-test",
+            .summary = std::move(summary),
+            .timeout = 0,
+            .progress = progress,
+        }
+    );
+  };
+  const uint32_t copyId = copyStep(0, "Copying", 0.2F);
+  TEST_CHECK(copyStep(copyId, "Copying", 0.4F) == copyId && clearManager.history().size() == 1);
+  clearManager.clearHistory();
+  TEST_CHECK(copyStep(copyId, "Copying", 0.6F) == copyId && clearManager.history().empty());
+  TEST_CHECK(copyStep(copyId, "Copying", 0.8F) == copyId && clearManager.history().empty());
+  TEST_CHECK(copyStep(copyId, "Copied", std::nullopt) == copyId && findEntry(clearManager, copyId) != nullptr);
 
   // The dock counts what is unread for an app by its id, also for one that ends in ".desktop" by itself.
   NotificationManager dockManager;

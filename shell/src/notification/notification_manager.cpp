@@ -162,9 +162,7 @@ void NotificationManager::cleanupOldHistoryEntries() {
   notifyUnreadStateChangedIfNeeded(hadUnreadBefore);
 }
 
-void NotificationManager::upsertHistory(
-    const Notification& notification, bool active, std::optional<CloseReason> closeReason
-) {
+void NotificationManager::upsertHistory(const Notification& notification) {
   bool seen = false;
   if (const auto it = m_historyIndex.find(notification.id); it != m_historyIndex.end()) {
     seen = m_history[it->second].seen;
@@ -174,9 +172,8 @@ void NotificationManager::upsertHistory(
   m_history.push_back(
       NotificationHistoryEntry{
           .notification = notification,
-          .active = active,
-          .seen = seen || closeReason == CloseReason::ClosedByCall,
-          .closeReason = closeReason,
+          .seen = seen,
+          .closeReason = std::nullopt,
           .eventSerial = ++m_changeVersion,
       }
   );
@@ -455,6 +452,11 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
            || n.resident != request.resident
            || n.progress != request.progress);
 
+      // The next step of a task whose entry was cleared does not bring it back; new words do.
+      const bool clearedTask = request.progress.has_value()
+          && !m_historyIndex.contains(n.id)
+          && shouldSaveNotificationToHistory(m_filters, n);
+
       n.origin = origin;
       n.transient = transient;
       n.persistInHistory = persistInHistory;
@@ -490,9 +492,9 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
       }
 
       logNotification(n, "updated");
-      if (dispatch.saveHistory) {
+      if (dispatch.saveHistory && !clearedTask) {
         const bool hadUnreadBefore = computeHasUnreadNotificationHistory();
-        upsertHistory(n, true, std::nullopt);
+        upsertHistory(n);
         notifyUnreadStateChangedIfNeeded(hadUnreadBefore);
       } else {
         removeHistoryEntry(n.id);
@@ -570,7 +572,7 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
   }
   if (dispatch.saveHistory) {
     const bool hadUnreadBefore = computeHasUnreadNotificationHistory();
-    upsertHistory(n, true, std::nullopt);
+    upsertHistory(n);
     notifyUnreadStateChangedIfNeeded(hadUnreadBefore);
   }
 
@@ -819,12 +821,11 @@ bool NotificationManager::close(uint32_t id, CloseReason reason) {
                                                            : "closed";
   kLog.debug("notification {} #{}", reasonStr, id);
   if (saveHistory) {
+    // One whose entry was cleared while it was live stays out of the history.
     if (removeDismissedHistory) {
       removeHistoryEntry(id, reason);
-    } else if (m_historyIndex.contains(id)) {
-      markHistoryClosed(id, reason);
     } else {
-      upsertHistory(closed, false, reason);
+      markHistoryClosed(id, reason);
     }
   }
 
