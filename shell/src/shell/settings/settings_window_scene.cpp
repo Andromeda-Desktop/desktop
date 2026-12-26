@@ -1023,7 +1023,7 @@ void SettingsWindow::releaseHiddenParts() {
   if (!pageHasPart("default-apps") && m_mimeAppsWatchId >= 0) {
     m_fileWatcher->unwatch(std::exchange(m_mimeAppsWatchId, -1));
   }
-  if (!pageHasPart("displays") && !pageHasPart("games") && m_displayConfirmSecondsLeft == 0) {
+  if (!pageHasPart("displays") && !pageHasPart("games") && !displaysInUse()) {
     m_outputManagement.reset();
     m_mirrorControl.reset();
     m_displayEdits.clear();

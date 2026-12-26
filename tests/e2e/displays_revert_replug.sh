@@ -2,6 +2,8 @@
 # Settings > Displays goes back to the old layout after its countdown even when the displays' modes are not the ones it
 # started from. R1: a display that got another mode during the countdown has its old size again after "Go back".
 # R2: a display that reconnects during the countdown neither ends the shell nor keeps the turn that was tried.
+# R3: a display that is away when the countdown ends goes back once it is connected again.
+# R4: when the shell ends during the countdown, the next one goes back.
 # Writes the shell log, outputs-*.json and pictures to $OUT (default ./artifacts/displays-revert-replug).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/displays-revert-replug}
@@ -65,5 +67,22 @@ BEFORE_NOCTALIA='
   alive || fail "R2: the shell ended"
   none_turned || fail "R2: the turn stayed after the countdown"
   echo "R2 pass: a display that reconnected does not break the revert"
+
+  try_turn R3
+  "$ANDROMEDA" output-destroy "$on" > /dev/null || fail "output-destroy failed"
+  sleep 17 # past the 15 s countdown
+  "$ANDROMEDA" output-create "$on" > /dev/null || fail "output-create failed"
+  WAIT_S=3 wait_for "R3: the compositor did not bring $on back as it was tried" any_turned
+  wait_for "R3: the turn stayed on a display that was away when the countdown ended" none_turned
+  alive || fail "R3: the shell ended"
+  echo "R3 pass: a display goes back when it is connected again"
+
+  try_turn R4
+  kill -s KILL "$(pgrep -f -x "$NOCTALIA" | head -n 1)" || fail "R4: no shell to end"
+  any_turned || fail "R4: the turn went without a shell"
+  "$NOCTALIA" > "$OUT/noctalia-2.log" 2>&1 &
+  wait_for "R4: the next shell does not answer" alive
+  wait_for "R4: the turn stayed after the shell ended during the countdown" none_turned
+  echo "R4 pass: the next shell puts back what was never kept"
   echo PASS
 '

@@ -1110,7 +1110,7 @@ namespace settings {
 
   std::vector<OutputHeadConfig> revertedDisplays(
       std::vector<OutputHeadConfig> previous, const std::vector<OutputHeadConfig>& tried,
-      const std::vector<OutputHeadConfig>& current, const std::vector<std::string>& held
+      const std::vector<OutputHeadConfig>& current
   ) {
     const auto turned = [&](const OutputHeadConfig& now) {
       const auto before = std::ranges::find(tried, now.name, &OutputHeadConfig::name);
@@ -1120,10 +1120,6 @@ namespace settings {
     for (OutputHeadConfig& head : previous) {
       const auto now = std::ranges::find(current, head.name, &OutputHeadConfig::name);
       if (now == current.end()) {
-        continue;
-      }
-      if (std::ranges::contains(held, head.name)) {
-        head = *now;
         continue;
       }
       if (turned(*now)) {
