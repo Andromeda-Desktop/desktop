@@ -141,6 +141,25 @@ async fn all_sessions_locked(conn: &Connection) -> bool {
     true
 }
 
+/// The machine runs on its battery, as systemd's `ConditionACPower=` tells it: a battery that is not a mouse's or a
+/// headset's discharges and no supply is online.
+fn on_battery(power_supply: &Path) -> bool {
+    let read = |dir: &Path, name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default().trim().to_owned();
+    let Ok(entries) = std::fs::read_dir(power_supply) else { return false };
+    let mut discharging = false;
+    for dir in entries.flatten().map(|e| e.path()) {
+        if read(&dir, "scope") == "Device" {
+            continue;
+        }
+        if read(&dir, "type") == "Battery" {
+            discharging |= read(&dir, "status") == "Discharging";
+        } else if read(&dir, "online") == "1" {
+            return false;
+        }
+    }
+    discharging
+}
+
 /// A call's failure: a dismissed polkit prompt is `org.freedesktop.PolicyKit1.Error.Cancelled`, which callers tell
 /// apart from a refusal (`AccessDenied`).
 #[derive(Debug)]
@@ -523,8 +542,9 @@ impl Helper {
         self.tonight_token().await.is_some_and(|t| now_secs() - t <= TONIGHT_MAX_AGE)
     }
 
-    /// Called by andromeda-update-tonight.service (root, on AC). Consumes the token; runs only while every graphical
-    /// session is locked, so nobody's open work is interrupted.
+    /// Called by andromeda-update-tonight.service (root). Consumes the token, on battery too: while it is there, the
+    /// timer wakes the machine every night. Runs only on AC and while every graphical session is locked, so nobody's
+    /// open work is interrupted.
     async fn run_tonight(
         &self,
         #[zbus(header)] header: Header<'_>,
@@ -539,12 +559,14 @@ impl Helper {
         self.remove_tonight().await;
         set_tonight_timer(conn, false).await;
         self.tonight_changed(&emitter).await.logged("emit tonight_changed");
-        // A token older than a day was for a night that passed (machine off or on battery then).
+        // A token older than a day was for a night that passed (machine off then).
         if now_secs() - scheduled > TONIGHT_MAX_AGE {
             return Ok(());
         }
         // The token is gone now: every refusal is reported, or the page would only see "Tonight" switch off.
-        let refused = if all_sessions_locked(conn).await {
+        let refused = if on_battery(Path::new("/sys/class/power_supply")) {
+            Some("the computer ran on battery at 02:00".to_owned())
+        } else if all_sessions_locked(conn).await {
             let started = self.start(Scope::All, Vec::new(), false, Vec::new(), conn, emitter.clone()).await;
             started.err().map(|e| e.to_string())
         } else {
@@ -611,7 +633,27 @@ mod tests {
 
     use zbus::{DBusError, Message};
 
-    use super::{accepts, consented, package_name, verdict};
+    use super::{accepts, consented, on_battery, package_name, verdict};
+
+    #[test]
+    fn on_battery_only_while_a_battery_of_the_machine_discharges() {
+        let root = tempfile::tempdir().unwrap();
+        let supply = |name: &str, files: &[(&str, &str)]| {
+            let dir = root.path().join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            for (file, text) in files {
+                std::fs::write(dir.join(file), format!("{text}\n")).unwrap();
+            }
+        };
+        assert!(!on_battery(&root.path().join("missing")));
+        supply("hidpp_battery_0", &[("type", "Battery"), ("scope", "Device"), ("status", "Discharging")]);
+        assert!(!on_battery(root.path()), "a desktop with a wireless mouse");
+        supply("BAT0", &[("type", "Battery"), ("status", "Discharging")]);
+        supply("AC", &[("type", "Mains"), ("online", "0")]);
+        assert!(on_battery(root.path()));
+        supply("ucsi-source-psy-1", &[("type", "USB"), ("online", "1")]);
+        assert!(!on_battery(root.path()), "a charger too weak for the load still counts as AC");
+    }
 
     #[test]
     fn only_plain_package_names_are_taken() {
