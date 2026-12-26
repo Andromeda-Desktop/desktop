@@ -390,6 +390,10 @@ void runPaired(RenderContext& context,float scale,int height,const char* onlySce
   const bool realCells=std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_FILE_CELLS")!=nullptr;
   const bool gridFast=std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_GRID_FAST")!=nullptr;
   const bool countDraws=std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_COUNT")!=nullptr;
+  const char* phaseEnv=std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_ARM_PHASE");
+  const int armPhase=phaseEnv?std::atoi(phaseEnv):0;
+  require(armPhase>=0&&armPhase<3,"paired arm phase must be 0, 1 or 2");
+  std::printf("GRID_ARM_PHASE %d\n",armPhase);
   for(int icon:{48,64,128})for(std::string_view kind:{"scroll","churn","small","full"}){
     if(kind!="scroll"&&icon!=64)continue;
     if(realCells&&(kind=="churn"||icon!=64))continue;
@@ -419,7 +423,7 @@ void runPaired(RenderContext& context,float scale,int height,const char* onlySce
     for(int f=0;f<48;++f){
       std::array<double,3> c{},total{};
       for(int j=0;j<3;++j){
-        int arm=(f+j)%3;auto k=static_cast<std::size_t>(arm);
+        int arm=(f+j+armPhase)%3;auto k=static_cast<std::size_t>(arm);
         auto& t=*targets[k];auto& scene=*scenes[k];
         require(context.makeCurrent(t),"paired layout bind");
         virtualGridProofSetMode(gridFast&&arm==1);
