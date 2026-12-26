@@ -286,6 +286,7 @@ private:
   bool m_lastHasVideo = false;
   std::string m_nowPlayingPath;
   bool m_volumeRestored = false;
+  void restoreVolume();
   Node* m_controlsBar = nullptr;
   Node* m_pipControls = nullptr;
   ProgressBar* m_pipProgress = nullptr;

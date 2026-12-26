@@ -1169,10 +1169,7 @@ bool PlayerWindow::play(std::span<const std::string> paths, MpvPlayer::LoadMode 
     return false;
   }
   restoreSubtitleStyle();
-  if (!m_volumeRestored) {
-    m_volumeRestored = true;
-    mpv().setVolume(std::clamp(m_app.state().get<double>("/player/volume", 100.0), 0.0, 130.0));
-  }
+  restoreVolume();
   saveResume();
   m_resume = {};
   m_clips.clear();
@@ -1210,6 +1207,14 @@ bool PlayerWindow::play(std::span<const std::string> paths, MpvPlayer::LoadMode 
     findFolder(path);
   }
   return true;
+}
+
+// mpv starts at 100. The saved level goes in before the first file, however it was opened; from then on it is saved.
+void PlayerWindow::restoreVolume() {
+  if (!m_volumeRestored) {
+    m_volumeRestored = true;
+    mpv().setVolume(std::clamp(m_app.state().get<double>("/player/volume", 100.0), 0.0, 130.0));
+  }
 }
 
 void PlayerWindow::findFolder(const std::string& path) {
@@ -2626,6 +2631,7 @@ void PlayerWindow::playQueue(const std::vector<std::string>& paths, bool albumGa
     return;
   }
   restoreSubtitleStyle();
+  restoreVolume();
   saveResume();
   m_resume = {};
   m_clips.clear();
