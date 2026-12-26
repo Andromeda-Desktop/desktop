@@ -26,7 +26,9 @@ This requires Xwayland built with libei support. No Steam preload library, devic
 
 ## Input capture
 
-Andromeda and a matching `xdg-desktop-portal-andromeda` support version 2 of `org.freedesktop.portal.InputCapture`. Applications can request capture for keyboard and pointer sharing, then activate it by crossing an approved screen-edge barrier. Actual input events use the standard EI transport.
+**Not available yet.** The compositor's part below is done, but `xdg-desktop-portal-andromeda` does not offer the portal, so applications such as Deskflow cannot use it.
+
+With a matching portal backend, Andromeda supports version 2 of `org.freedesktop.portal.InputCapture`. Applications can request capture for keyboard and pointer sharing, then activate it by crossing an approved screen-edge barrier. Actual input events use the standard EI transport.
 
 | Feature                                                 | Support                                                                   |
 | ------------------------------------------------------- | ------------------------------------------------------------------------- |

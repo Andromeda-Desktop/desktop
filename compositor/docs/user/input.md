@@ -54,7 +54,7 @@ Andromeda supports `xdg-toplevel-drag-v1` for native Wayland applications that i
 
 ### Input capture
 
-The InputCapture portal supports approved keyboard and pointer sharing through `xdg-desktop-portal-andromeda`. It provides screen-edge activation, keyboard events and modifiers, pointer motion, buttons, and scrolling. Press **Ctrl+Alt+Escape** to restore local control. Applications can request optional remembered approval through restore tokens. Clipboard sharing, touch, tablet, and gesture capture are not supported. See [Input capture](security.md#input-capture) for the complete support table and permission behavior.
+**Not available yet:** `xdg-desktop-portal-andromeda` does not offer the InputCapture portal, so applications cannot share the keyboard and pointer this way. Once it does, the portal provides screen-edge activation, keyboard events and modifiers, pointer motion, buttons, and scrolling. Press **Ctrl+Alt+Escape** to restore local control. Applications can request optional remembered approval through restore tokens. Clipboard sharing, touch, tablet, and gesture capture are not supported. See [Input capture](security.md#input-capture) for the complete support table and permission behavior.
 
 ### Keyboard
 
