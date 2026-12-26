@@ -63,6 +63,23 @@ int main(){
     check(starts==1&&shared.makeCurrentSurfaceless(),"preload callback and root");
     const auto pending=shaderProofPendingPrograms();
     check(pending.size()==2,"both cached programs loaded");
+    const EGLContext other=shared.createContext(EGL_NO_CONTEXT,"unrelated proof");
+    check(eglMakeCurrent(shared.display(),EGL_NO_SURFACE,EGL_NO_SURFACE,other),"unrelated current");
+    {
+      ShaderProgram independent;
+      independent.create(kVertex,kRed,ShaderProgram::Clips::Ignore);
+      GLint linked=0;
+      glGetProgramiv(independent.id(),GL_LINK_STATUS,&linked);
+      check(linked&&shaderProofPendingPrograms().empty(),"unrelated context must not adopt from owner");
+      ShaderProgram::saveUsedForPreload();
+      independent.destroy();
+    }
+    check(eglMakeCurrent(shared.display(),EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT),"unrelated unbind");
+    ShaderProgram::unregisterPreloadContext(shared.display(),other,false);
+    check(eglDestroyContext(shared.display(),other),"unrelated destroy");
+    check(shared.makeCurrentSurfaceless()&&shaderProofPendingPrograms().size()==2,"unrelated save preserves owner preload");
+    const EGLContext child=shared.createContext(shared.rootContext(),"shared proof");
+    check(eglMakeCurrent(shared.display(),EGL_NO_SURFACE,EGL_NO_SURFACE,child),"shared current");
     ShaderProgram used;used.create(kVertex,kRed,ShaderProgram::Clips::Ignore);
     check(std::ranges::find(pending,used.id())!=pending.end(),"one preloaded program adopted");
     const GLuint unused=pending[0]==used.id()?pending[1]:pending[0];
@@ -73,11 +90,14 @@ int main(){
     check(glIsProgram(used.id()),"adopted program remains live");
     std::cout<<"SHADERPROOF unadopted_live_after_first_frame="<<unusedAlive<<" adopted_live=1\n";
     used.destroy();
+    check(eglMakeCurrent(shared.display(),EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT),"shared unbind");
+    ShaderProgram::unregisterPreloadContext(shared.display(),child,false);
+    check(eglDestroyContext(shared.display(),child),"shared destroy");
     shared.recreateRootContext();
     check(shared.makeCurrentSurfaceless(),"new root after first frame");
     list(dir,"dot-reset-proof",files);
     shared.preloadPrograms("dot-reset-proof",[&]{++starts;});
-    check(starts==2&&shaderProofPendingPrograms().size()==2,"second preload");
+    check(starts==2&&shared.makeCurrentSurfaceless()&&shaderProofPendingPrograms().size()==2,"second preload");
     shared.recreateRootContext();
     check(shared.makeCurrentSurfaceless(),"root after pre-first-frame recreation");
     const auto staleCount=shaderProofPendingPrograms().size();
@@ -86,11 +106,30 @@ int main(){
     std::cout<<"SHADERPROOF pending_after_root_recreate="<<staleCount<<" next_program_valid="<<valid<<"\n";
     if(valid)after.destroy();else after.abandon();
     ShaderProgram::saveUsedForPreload();
+    shared.recreateRootContext();
+    check(shared.makeCurrentSurfaceless(),"prepare stale-name collision");
+    list(dir,"dot-collision-proof",files);
+    shared.preloadPrograms("dot-collision-proof",[&]{++starts;});
+    check(shared.makeCurrentSurfaceless(),"collision preload current");
+    const auto oldNames=shaderProofPendingPrograms();
+    check(oldNames.size()==2,"collision preload");
+    const GLuint hi=*std::ranges::max_element(oldNames);
+    check(hi<1000,"bounded unrelated allocation");
+    shared.recreateRootContext();
+    check(shared.makeCurrentSurfaceless(),"collision fresh root");
+    std::vector<GLuint> unrelated;
+    for(GLuint i=0;i<hi;++i) unrelated.push_back(glCreateProgram());
+    ShaderProgram collision;
+    collision.create(kVertex,kRed,ShaderProgram::Clips::Ignore);
+    GLint linked=0;
+    glGetProgramiv(collision.id(),GL_LINK_STATUS,&linked);
+    check(linked&&std::ranges::find(unrelated,collision.id())==unrelated.end(),"create must link a fresh program, not adopt an unrelated numeric name");
+    collision.destroy();
+    for(const auto id:unrelated) glDeleteProgram(id);
+    ShaderProgram::saveUsedForPreload();
     shared.cleanup();
-    const bool fixed=std::getenv("ANDROMEDA_SHADER_EXPECT_FIXED")!=nullptr;
-    check(fixed?(!unusedAlive&&staleCount==0&&valid):(unusedAlive&&staleCount==2&&!valid),
-          "expected preloaded-program lifetime observation not reproduced");
-    std::cout<<(fixed?"SHADERPROOF fixed lifetime exact":"SHADERPROOF BASELINE REPRODUCED both lifetime defects")<<'\n';
+    check(!unusedAlive&&staleCount==0&&valid,"fixed group lifetime");
+    std::cout<<"SHADERPROOF fixed live-group lifetime and collision controls\n";
     return 0;
   }catch(const std::exception& e){std::cerr<<"shader proof: "<<e.what()<<'\n';return 1;}
 }
