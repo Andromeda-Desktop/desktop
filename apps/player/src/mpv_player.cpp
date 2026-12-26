@@ -895,10 +895,10 @@ bool MpvPlayer::command(std::initializer_list<const char*> args, std::uint64_t r
 }
 
 bool MpvPlayer::load(const std::string& path, double startSeconds, LoadMode mode) {
-  if (path.empty() || (mode != LoadMode::ReplaceAndPlay && m_submittedMedia) || !initialize()) {
+  if (path.empty() || (mode == LoadMode::PrepareHandoff && m_submittedMedia) || !initialize()) {
     return false;
   }
-  if (mode == LoadMode::PrepareHandoff && !setPaused(true)) {
+  if (mode != LoadMode::ReplaceAndPlay && !setPaused(true)) {
     return false;
   }
   clearSeekState();

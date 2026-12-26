@@ -130,7 +130,7 @@ public:
   [[nodiscard]] const MpvLib* lib() const noexcept { return m_lib; }
 
   // True means mpv accepted the asynchronous command, not that the media decoded.
-  enum class LoadMode { ReplaceAndPlay, PrepareHandoff };
+  enum class LoadMode { ReplaceAndPlay, ReplaceAndHold, PrepareHandoff };
   enum class Handoff { None, Loading, Loaded, Ready, Failed };
   [[nodiscard]] Handoff handoff() const noexcept { return m_handoff; }
   [[nodiscard]] bool finishHandoffFrom(MpvPlayer& previous);

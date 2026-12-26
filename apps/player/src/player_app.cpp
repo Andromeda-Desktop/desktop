@@ -1,6 +1,7 @@
 #include "player_app.h"
 #include "clock_text.h"
 #include "cover_art.h"
+#include "cut_panel.h"
 #include "library_search.h"
 #include "library_sidebar.h"
 #include "track_names.h"
@@ -8,6 +9,7 @@
 
 #include "app/file_chooser.h"
 #include "protocols/uri.h"
+#include "stage.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/files/media_info.h"
@@ -67,6 +69,7 @@ namespace {
   constexpr Logger kLog("player");
   constexpr std::uint32_t kDoubleClickMs = 400;
   constexpr auto kToastTime = std::chrono::seconds(5);
+  constexpr auto kToastTimeToAct = std::chrono::seconds(10);
   constexpr double kResumeMinimum = 10.0; // seconds in before a position is worth keeping
   // Audio up to this long is a song and starts from its beginning; a talk, a book or a mix goes on where it was left.
   constexpr double kSongLongest = 20.0 * 60.0;
@@ -86,27 +89,6 @@ namespace {
 
   // The content: fills what the window gives it and places its children on every layout pass, so the video pane and
   // the controls follow an interactive resize, which only relayouts the scene.
-  class Stage final : public Node {
-  public:
-    using Place = std::function<void(float width, float height)>;
-    void setPlace(Place place) { m_place = std::move(place); }
-
-  protected:
-    LayoutSize doMeasure(Renderer& /*renderer*/, const LayoutConstraints& constraints) override {
-      return constraints.constrain(LayoutSize{.width = constraints.hasMaxWidth ? constraints.maxWidth : width(),
-                                              .height = constraints.hasMaxHeight ? constraints.maxHeight : height()});
-    }
-    void doLayout(Renderer& renderer) override {
-      if (m_place) {
-        m_place(width(), height());
-      }
-      Node::doLayout(renderer);
-    }
-
-  private:
-    Place m_place;
-  };
-
   std::vector<std::string> decodeDocuments(std::span<const std::string> uris) {
     std::vector<std::string> paths;
     paths.reserve(uris.size());
@@ -338,12 +320,14 @@ void PlayerApp::startup() {
   startVideos();
   startLibrary();
   const auto available = [this] { return !focused().m_pendingOpen; };
+  // While a video is cut, its keys are for the pieces.
+  const auto ready = [this] { return focused().ready(); };
   // The plain arrows and letters belong to a library page while it is shown; the alternates work there too.
   commands().add({.id = "player.play-pause", .label = i18n::tr("player.commands.player-play-pause"), .group = "Playback",
-                  .shortcut = KeyChord{.sym = XKB_KEY_space, .modifiers = 0}, .enabled = available,
+                  .shortcut = KeyChord{.sym = XKB_KEY_space, .modifiers = 0}, .enabled = ready,
                   .run = [this] { focused().mpv().togglePause(); }});
   commands().add({.id = "player.forward", .label = i18n::tr("player.commands.player-forward"), .group = "Playback",
-                  .shortcut = KeyChord{.sym = XKB_KEY_Right, .modifiers = 0}, .enabled = available,
+                  .shortcut = KeyChord{.sym = XKB_KEY_Right, .modifiers = 0}, .enabled = ready,
                   .run = [this] { focused().mpv().seekBy(10.0); },
                   .alternate = KeyChord{.sym = XKB_KEY_Right, .modifiers = KeyMod::Ctrl}});
   // mpv volume-max is 130; the level is saved across launches (onPlayerChanged).
@@ -356,7 +340,7 @@ void PlayerApp::startup() {
                   .run = [this] { focused().mpv().setVolume(std::max(0.0, focused().mpv().state().volume - 5.0)); },
                   .alternate = KeyChord{.sym = XKB_KEY_Down, .modifiers = KeyMod::Ctrl}});
   commands().add({.id = "player.back", .label = i18n::tr("player.commands.player-back"), .group = "Playback",
-                  .shortcut = KeyChord{.sym = XKB_KEY_Left, .modifiers = 0}, .enabled = available,
+                  .shortcut = KeyChord{.sym = XKB_KEY_Left, .modifiers = 0}, .enabled = ready,
                   .run = [this] { focused().mpv().seekBy(-10.0); },
                   .alternate = KeyChord{.sym = XKB_KEY_Left, .modifiers = KeyMod::Ctrl}});
   commands().add({.id = "go.back", .label = i18n::tr("player.commands.go-back"), .group = "Go",
@@ -368,42 +352,42 @@ void PlayerApp::startup() {
                   .enabled = [this] { return focused().canGoForward(); }, .run = [this] { focused().libraryForward(); }});
   commands().add({.id = "file.open", .label = i18n::tr("player.commands.file-open"), .group = "File",
                   .shortcut = KeyChord{.sym = XKB_KEY_o, .modifiers = KeyMod::Ctrl},
-                  .enabled = [this] { return focused().m_window != nullptr && !focused().m_pendingOpen; },
+                  .enabled = [this] { return focused().m_window != nullptr && focused().ready(); },
                   .run = [this] { focused().chooseFiles(); }});
   commands().add({.id = "edit.find", .label = i18n::tr("player.commands.edit-find"), .group = "Edit",
                   .shortcut = KeyChord{.sym = XKB_KEY_f, .modifiers = KeyMod::Ctrl},
-                  .enabled = [this] { return focused().m_searchInput != nullptr; }, .run = [this] { focused().focusSearch(); }});
+                  .enabled = [this] { return focused().ready() && focused().m_searchInput != nullptr; }, .run = [this] { focused().focusSearch(); }});
   commands().add({.id = "player.next", .label = i18n::tr("player.commands.player-next"), .group = "Playback",
-                  .shortcut = KeyChord{.sym = XKB_KEY_n, .modifiers = 0}, .enabled = available,
+                  .shortcut = KeyChord{.sym = XKB_KEY_n, .modifiers = 0}, .enabled = ready,
                   .run = [this] { focused().mpv().next(); }});
   commands().add({.id = "player.previous", .label = i18n::tr("player.commands.player-previous"), .group = "Playback",
-                  .shortcut = KeyChord{.sym = XKB_KEY_b, .modifiers = 0}, .enabled = available,
+                  .shortcut = KeyChord{.sym = XKB_KEY_b, .modifiers = 0}, .enabled = ready,
                   .run = [this] { focused().mpv().previous(); }});
   commands().add({.id = "view.up-next", .label = i18n::tr("player.up-next.title"), .group = "View",
                   .shortcut = KeyChord{.sym = XKB_KEY_u, .modifiers = 0},
-                  .enabled = [this] { return !focused().m_pendingOpen && (focused().queued() || focused().mpv().state().queueCount > 1); },
+                  .enabled = [this] { return focused().ready() && (focused().queued() || focused().mpv().state().queueCount > 1); },
                   .run = [this] { focused().toggleUpNext(); },
                   .alternate = KeyChord{.sym = XKB_KEY_u, .modifiers = KeyMod::Ctrl}});
   commands().add({.id = "view.lyrics", .label = i18n::tr("player.lyrics.title"), .group = "View",
                   .shortcut = KeyChord{.sym = XKB_KEY_l, .modifiers = 0},
-                  .enabled = [this] { return !focused().m_pendingOpen && !focused().mpv().state().idle && !focused().mpv().state().hasVideo; },
+                  .enabled = [this] { return focused().ready() && !focused().mpv().state().idle && !focused().mpv().state().hasVideo; },
                   .run = [this] { focused().toggleLyrics(); },
                   .alternate = KeyChord{.sym = XKB_KEY_l, .modifiers = KeyMod::Ctrl}});
   commands().add({.id = "player.shuffle", .label = i18n::tr("player.commands.player-shuffle"), .group = "Playback",
                   .shortcut = KeyChord{.sym = XKB_KEY_s, .modifiers = 0},
-                  .enabled = [this] { return !focused().m_pendingOpen && focused().mpv().state().queueCount > 1; },
+                  .enabled = [this] { return focused().ready() && focused().mpv().state().queueCount > 1; },
                   .run = [this] { focused().toggleShuffle(!focused().mpv().state().shuffled); },
                   .alternate = KeyChord{.sym = XKB_KEY_s, .modifiers = KeyMod::Ctrl}});
   commands().add({.id = "player.repeat", .label = i18n::tr("player.commands.player-repeat"), .group = "Playback",
                   .shortcut = KeyChord{.sym = XKB_KEY_r, .modifiers = 0},
-                  .enabled = [this] { return !focused().m_pendingOpen && !focused().mpv().state().idle; },
+                  .enabled = [this] { return focused().ready() && !focused().mpv().state().idle; },
                   .run = [this] { focused().cycleRepeat(); },
                   .alternate = KeyChord{.sym = XKB_KEY_r, .modifiers = KeyMod::Ctrl}});
   commands().add({.id = "view.pip", .label = i18n::tr("player.commands.view-pip"), .group = "View",
-                  .shortcut = KeyChord{.sym = XKB_KEY_p, .modifiers = 0}, .enabled = available,
+                  .shortcut = KeyChord{.sym = XKB_KEY_p, .modifiers = 0}, .enabled = ready,
                   .run = [this] { focused().requestPip(); }});
   commands().add({.id = "player.subtitles", .label = i18n::tr("player.commands.player-subtitles"), .group = "Playback",
-                  .shortcut = KeyChord{.sym = XKB_KEY_c, .modifiers = 0}, .enabled = available,
+                  .shortcut = KeyChord{.sym = XKB_KEY_c, .modifiers = 0}, .enabled = ready,
                   .run = [this] { focused().mpv().cycleSubtitles(); }});
   commands().add({.id = "view.fullscreen", .label = i18n::tr("player.commands.view-fullscreen"), .group = "View",
                   .shortcut = KeyChord{.sym = XKB_KEY_f, .modifiers = 0}, .enabled = available,
@@ -416,6 +400,10 @@ void PlayerApp::startup() {
                   .shortcut = KeyChord{.sym = XKB_KEY_m, .modifiers = 0}, .enabled = available,
                   .run = [this] { focused().mpv().toggleMute(); },
                   .alternate = KeyChord{.sym = XKB_KEY_m, .modifiers = KeyMod::Ctrl | KeyMod::Shift}});
+  commands().add({.id = "video.cut", .label = i18n::tr("player.cut.title"), .group = "File",
+                  .shortcut = KeyChord{.sym = XKB_KEY_x, .modifiers = 0}, .enabled = [this] { return focused().canCut(); },
+                  .run = [this] { focused().startCut(); },
+                  .alternate = KeyChord{.sym = XKB_KEY_x, .modifiers = KeyMod::Ctrl}});
 }
 
 void PlayerApp::scanLibrary() {
@@ -909,6 +897,10 @@ void PlayerApp::action(const std::string& name, const std::vector<std::string>& 
     view.showSection(parameter.front());
     return;
   }
+  if (name == "video.add-clip" && !parameter.empty()) {
+    view.addClips(parameter);
+    return;
+  }
   if (name == "library.search" && !parameter.empty() && view.libraryShown()) {
     view.searchLibrary(parameter.front());
     view.syncSearch();
@@ -978,11 +970,12 @@ AppWindow& PlayerWindow::createWindow() {
   return window;
 }
 
-void PlayerWindow::toast(std::string text) {
+void PlayerWindow::toast(std::string text, std::string actionLabel, std::function<void()> action) {
   if (m_toast.has_value()) {
     m_soundToast = false;
-    m_toast->show(std::move(text), {}, {});
-    m_toastTimer.start(kToastTime, [this] { m_toast->hide(); });
+    const auto time = action ? kToastTimeToAct : kToastTime;
+    m_toast->show(std::move(text), std::move(actionLabel), std::move(action));
+    m_toastTimer.start(time, [this] { m_toast->hide(); });
     syncToast();
   }
 }
@@ -1009,6 +1002,9 @@ void PlayerWindow::windowClosed(AppWindow& window) {
   const bool wasVideoHost = &window == videoHost();
 #endif
   releaseInhibitor();
+  if (&window == m_window) {
+    dropCut(false);
+  }
   forgetControls(window);
   if (&window == m_pip) {
     m_pip = nullptr;
@@ -1042,6 +1038,9 @@ void PlayerWindow::windowSurfaceLost(AppWindow& window) {
   if (&window == videoHost()) {
     releaseInhibitor();
     m_session.clearVideo();
+    if (m_cut != nullptr) {
+      m_cut->preview.clearVideo();
+    }
   }
 }
 
@@ -1241,6 +1240,7 @@ bool PlayerWindow::play(std::span<const std::string> paths, MpvPlayer::LoadMode 
     kLog.warn("libmpv is not available");
     return false;
   }
+  dropCut(true);
   restoreSubtitleStyle();
   restoreVolume();
   saveResume();
@@ -1401,6 +1401,9 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
     }
   }
   const MpvPlayer::State& s = mpv().state();
+  if (m_cut != nullptr) {
+    cutBesidePlayer();
+  }
   if (!s.idle && !s.path.empty() && s.duration > 0.0) {
     // A file that Stop is taking away reads 0: its place is where it was just before.
     const double position = s.positionKnown || s.path != m_resume.path ? s.position : m_resume.position;
@@ -1502,7 +1505,7 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
       m_pip->invalidate();
     }
   }
-  if (m_immersive) {
+  if (m_immersive && m_cut == nullptr) {
     syncTimeline();
     updateCapsule();
   }
@@ -1558,7 +1561,7 @@ void PlayerWindow::updateTransport() {
 }
 
 void PlayerWindow::updateInhibit() {
-  const MpvPlayer::State& s = mpv().state();
+  const MpvPlayer::State& s = m_cut != nullptr ? m_cut->preview.engine().state() : mpv().state();
   // Video in front only; audio alone never keeps the screen on (docs/apps.md §5).
   AppWindow* host = videoHost();
   const bool want = host != nullptr && s.hasVideo && !s.paused && !s.idle && !s.eof;
@@ -1586,44 +1589,52 @@ void PlayerWindow::updateInhibit() {
 }
 
 bool PlayerWindow::placeVideo() {
+  const bool placed = placeVideo(m_session);
+  if (m_cut != nullptr) {
+    (void)placeVideo(m_cut->preview);
+  }
+  return placed;
+}
+
+bool PlayerWindow::placeVideo(PlayerSession& session) {
   AppWindow* host = videoHost();
 #if defined(__APPLE__)
-  if (host == nullptr || !mpv().ready() || host->surface() == nullptr) {
+  if (host == nullptr || !session.engine().ready() || host->surface() == nullptr) {
     return false;
   }
-  if (m_session.video() == nullptr) {
+  if (session.video() == nullptr) {
     if (!m_app.loop().renderContext().ensureGl()) {
       kLog.warn("macOS video EGL is unavailable");
       return false;
     }
-    m_session.setVideo(std::make_unique<VideoSurface>(m_app.loop().gl(), mpv()));
-    if (!m_session.video()->initialize(*host->surface())) {
+    session.setVideo(std::make_unique<VideoSurface>(m_app.loop().gl(), session.engine()));
+    if (!session.video()->initialize(*host->surface())) {
       kLog.warn("no macOS video output");
-      m_session.clearVideo();
+      session.clearVideo();
       return false;
     }
   }
 #else
-  if (host == nullptr || !mpv().ready() || host->wlSurface() == nullptr) {
+  if (host == nullptr || !session.engine().ready() || host->wlSurface() == nullptr) {
     return false;
   }
-  if (m_session.video() == nullptr) {
-    m_session.setVideo(std::make_unique<VideoSurface>(m_app.loop().wayland(), m_app.loop().gl(), mpv()));
-    if (!m_session.video()->initialize(host->wlSurface())) {
+  if (session.video() == nullptr) {
+    session.setVideo(std::make_unique<VideoSurface>(m_app.loop().wayland(), m_app.loop().gl(), session.engine()));
+    if (!session.video()->initialize(host->wlSurface())) {
       kLog.warn("no video output");
-      m_session.clearVideo();
+      session.clearVideo();
       return false;
     }
   }
 #endif
 #if defined(__APPLE__)
-  if (!m_session.video()->owns(*host->surface())) {
+  if (!session.video()->owns(*host->surface())) {
     return false;
   }
 #endif
   const AppWindow::Rect r = host->contentRect();
   const float scale = host->surface() != nullptr ? host->surface()->effectiveBufferScale() : 1.0F;
-  m_session.video()->setGeometry(static_cast<std::int32_t>(std::lround(r.x)), static_cast<std::int32_t>(std::lround(r.y)),
+  session.video()->setGeometry(static_cast<std::int32_t>(std::lround(r.x)), static_cast<std::int32_t>(std::lround(r.y)),
                        static_cast<std::int32_t>(std::lround(r.width)), static_cast<std::int32_t>(std::lround(r.height)),
                        scale);
   return true;
@@ -2075,6 +2086,9 @@ void PlayerWindow::clearTransport() {
   m_timelineDuration = -1.0;
   m_bufferPixel = -1;
   m_immersive = false;
+  if (m_cut != nullptr) {
+    m_cut->panel = nullptr;
+  }
   m_capsuleFill = nullptr;
 #if defined(__APPLE__)
   m_capsuleContents = nullptr;
@@ -2112,7 +2126,7 @@ void PlayerWindow::showControls() {
   if (!m_controlsVisible) {
     fadeControls(*host, true);
   }
-  if ((host != m_pip && !host->fullscreen() && !m_immersive) || mpv().state().paused || mpv().state().idle) {
+  if ((host != m_pip && !host->fullscreen() && !m_immersive) || m_cut != nullptr || mpv().state().paused || mpv().state().idle) {
     m_hideControls.stop();
     return;
   }
@@ -2246,6 +2260,9 @@ PlayerWindow::LibraryView PlayerWindow::shownView() const {
 }
 
 bool PlayerWindow::canGoBack() const {
+  if (m_cut != nullptr) {
+    return true;
+  }
   if (mpv().state().hasVideo) {
     return m_pip == nullptr && hasLibrary();
   }
@@ -2253,7 +2270,7 @@ bool PlayerWindow::canGoBack() const {
 }
 
 bool PlayerWindow::canGoForward() const {
-  return libraryShown() && !m_forward.empty() && (m_forward.back().page.has_value() || !mpv().state().idle);
+  return m_cut == nullptr && libraryShown() && !m_forward.empty() && (m_forward.back().page.has_value() || !mpv().state().idle);
 }
 
 // Makes the level on screen the newest one before the history changes.
@@ -2719,6 +2736,10 @@ bool PlayerWindow::libraryBack() {
   if (!canGoBack()) {
     return false;
   }
+  if (m_cut != nullptr) {
+    leaveCut();
+    return true;
+  }
   if (mpv().state().hasVideo) {
     leaveVideo();
     return true;
@@ -2776,6 +2797,9 @@ void PlayerWindow::swapPage() {
 }
 
 bool PlayerWindow::libraryKey(const KeyboardEvent& event) {
+  if (m_cut != nullptr) {
+    return cutKey(event);
+  }
   const InputArea* focus = m_window->input().focusedArea();
   bool taken = false;
   // A held key goes on for these; the others switch something, and would switch it back and forth.
@@ -3244,16 +3268,17 @@ void PlayerWindow::requestThumbnail() {
 }
 
 void PlayerWindow::syncCaptionPosition() {
+  MpvPlayer& engine = m_cut != nullptr ? m_cut->preview.engine() : mpv();
   if (m_immersive && m_window != nullptr && m_pip == nullptr && m_controlsBar != nullptr
       && (m_controlsVisible || m_controlsMix > 0.0F)) {
     const float height = m_window->contentRect().height;
     if (height > 0.0F) {
       const float above = m_controlsBar->y() - Tokens::spaceP8 * m_window->uiScale();
-      mpv().setSubtitleCeiling(static_cast<int>(std::floor(100.0F * above / height)));
+      engine.setSubtitleCeiling(static_cast<int>(std::floor(100.0F * above / height)));
       return;
     }
   }
-  mpv().setSubtitleCeiling();
+  engine.setSubtitleCeiling();
 }
 
 void PlayerWindow::syncCapsuleGlass(bool moving) {
@@ -3419,6 +3444,9 @@ std::unique_ptr<Node> PlayerWindow::buildCapsule(float scale, float width, float
   }
   add(&m_chaptersButton, "list", i18n::tr("player.transport.chapters"), [this] { openChapters(); }, {}, st.canSeek() && !st.chapters.empty());
   add(&m_moreButton, "adjustments", i18n::tr("player.transport.more"), [this] { openPlayback(); });
+  if (canCut()) {
+    add(nullptr, "scissors", i18n::tr("player.cut.title"), [this] { startCut(); });
+  }
   add(nullptr, "picture-in-picture", i18n::tr("player.commands.view-pip"), [this] { requestPip(); });
   add(nullptr, m_window->fullscreen() ? "minimize" : "maximize", i18n::tr("player.commands.view-fullscreen"),
       [this] { toggleFullscreen(); });
@@ -3433,6 +3461,9 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
   const float s = m_window->uiScale();
   const MpvPlayer::State& st = mpv().state();
   clearTransport();
+  if (m_cut != nullptr) {
+    return buildCut(renderer, width, height);
+  }
   m_immersive = !st.idle && st.hasVideo && m_pip == nullptr
       && width >= (Tokens::componentPlayerCapsuleWidth + Tokens::spaceP24) * s;
   if (m_pip == nullptr) {
@@ -3593,6 +3624,11 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
       .onClick = [this] { openTracks(); },
   }));
   m_tracksButton->setHoveredVisual(m_window->popoverOpen() && m_upNext == nullptr);
+  const float oneMore = (Tokens::sizeControlL + Style::spaceSm) * s;
+  if (canCut() && width >= (2.0F * Style::spaceMd + buttons + clocks + 2.0F * Tokens::sizeRowTwo) * s + oneMore) {
+    bar->addChild(ui::button({.glyph = std::string("scissors"), .glyphSize = 18.0F * s, .variant = ButtonVariant::Ghost,
+                              .tooltip = i18n::tr("player.cut.title"), .onClick = [this] { startCut(); }}));
+  }
   bar->addChild(ui::button({
       .glyph = std::string(m_pip != nullptr ? "picture-in-picture-off" : "picture-in-picture"),
       .glyphSize = 18.0F * s,

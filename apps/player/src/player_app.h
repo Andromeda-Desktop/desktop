@@ -4,6 +4,7 @@
 #include "app/window_toast.h"
 #include "core/files/directory_watcher.h"
 #include "core/timer_manager.h"
+#include "cut_session.h"
 #include "folder_queue.h"
 #include "folder_watch.h"
 #include "guarded_map_order.h"
@@ -285,7 +286,7 @@ private:
   void useLyricsFile(const std::filesystem::path& file);
   [[nodiscard]] std::string lyricsKey() const;
   void registerDrops();
-  void toast(std::string text);
+  void toast(std::string text, std::string actionLabel = {}, std::function<void()> action = {});
   [[nodiscard]] NowPlaying songAt(const std::string& path) const;
   [[nodiscard]] PlayingBar::State barState() const;
   [[nodiscard]] std::unique_ptr<PlayingBar> buildPlayingBar(float scale);
@@ -318,6 +319,7 @@ private:
   void saveResume();
   void updateInhibit();
   bool placeVideo();
+  bool placeVideo(PlayerSession& session);
   void openTracks();
   // The controls a popover stands on: the capsule, or the bar inside its padding.
   [[nodiscard]] LayoutRect controlsRect() const;
@@ -333,6 +335,40 @@ private:
   bool m_styleRestored = false;
   void showMenu(Button& anchor, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> pick);
   void openChapters();
+  // Cutting the playing video (player_cut.cpp).
+  [[nodiscard]] bool ready() const { return !m_pendingOpen && m_cut == nullptr; }
+  [[nodiscard]] bool canCut() const;
+  void startCut();
+  void openCut(CutList pieces);
+  // Cancel, Back and Escape: a copy that is being written ends, else the cutting.
+  void leaveCut();
+  void dropCut(bool keep); // at once; keep: a message brings the pieces back
+  [[nodiscard]] std::unique_ptr<Node> buildCut(Renderer& renderer, float width, float height);
+  [[nodiscard]] std::unique_ptr<CutPanel> buildCutPanel(float scale, float width);
+  void cutBesidePlayer(); // the window's own player changed: it stays paused, its keys and its volume are the preview's
+  void syncCut();         // the preview changed
+  void cutChanged();      // the pieces changed
+  void showCutState();
+  void playCut(MpvPlayer::LoadMode mode);
+  void seekCut(double time);
+  void flushCutSeek();
+  void toggleCutPlay();
+  // Asks a worker for the time of a picture; `then` runs if the pieces are still the same.
+  bool afterAnswer(std::function<void()> action); // true: a worker is at it, and the action runs behind it
+  void askPicture(std::function<double()> ask, std::function<void(double)> then);
+  void splitCut();
+  void removeCutPiece();
+  void undoCut(bool again);
+  void endCutHere(CutList::End end);
+  void dropCutEnd(std::size_t index, CutList::End end);
+  void stepCut(bool forward);
+  void chooseClips();
+  void addClips(std::vector<std::string> files);
+  void cutMenu(float sceneX, float sceneY);
+  void moveCutPiece(bool later);
+  void saveCut();
+  void cutSaved(const video_cut::Result& result);
+  bool cutKey(const KeyboardEvent& event);
   void openPlayback();
   [[nodiscard]] std::unique_ptr<Node> buildCapsule(float scale, float width, float height);
   [[nodiscard]] std::unique_ptr<Slider> buildSeek(float scale, bool compact);
@@ -420,6 +456,8 @@ private:
   std::optional<TransportProgress::Key> m_shownPipProgress;
   std::unique_ptr<desk::FileChooser> m_chooser;
   bool m_choosingSubtitle = false;
+  std::unique_ptr<CutSession> m_cut;
+  bool m_cutOpening = false;
   bool m_immersive = false;
   Box* m_capsuleFill = nullptr;
 #if defined(__APPLE__)

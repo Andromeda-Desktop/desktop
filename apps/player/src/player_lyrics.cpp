@@ -312,7 +312,10 @@ void PlayerWindow::registerDrops() {
               }
             }
             done(!files.empty());
-            if (files.size() == 1 && files.front().size() > 4 && g_ascii_strcasecmp(files.front().c_str() + files.front().size() - 4, ".lrc") == 0) {
+            if (m_cut != nullptr) {
+              std::ranges::sort(files);
+              addClips(std::move(files));
+            } else if (files.size() == 1 && files.front().size() > 4 && g_ascii_strcasecmp(files.front().c_str() + files.front().size() - 4, ".lrc") == 0) {
               useLyricsFile(files.front());
             } else if (!files.empty()) {
               std::ranges::sort(files);
