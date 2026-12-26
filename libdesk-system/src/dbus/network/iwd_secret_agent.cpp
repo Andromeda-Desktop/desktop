@@ -2,12 +2,14 @@
 
 #include "core/log.h"
 #include "dbus/caller.h"
+#include "dbus/network/agent_registration.h"
 #include "dbus/system_bus.h"
 #include "util/secure_wipe.h"
 
 #include <optional>
 #include <sdbus-c++/IConnection.h>
 #include <sdbus-c++/IObject.h>
+#include <sdbus-c++/IProxy.h>
 #include <sdbus-c++/MethodResult.h>
 #include <sdbus-c++/Types.h>
 #include <sdbus-c++/VTableItems.h>
@@ -34,6 +36,7 @@ struct IwdSecretAgent::Impl {
   std::unique_ptr<sdbus::IObject> object;
   RequestCallback requestCallback;
   std::optional<sdbus::Result<std::string>> pendingResult;
+  std::optional<AgentRegistration> registration;
 
   explicit Impl(SystemBus& b) : bus(b) {}
 
@@ -102,23 +105,28 @@ IwdSecretAgent::IwdSecretAgent(SystemBus& bus) : m_impl(std::make_unique<Impl>(b
       )
       .forInterface(kAgentInterface);
 
-  // Register with iwd's agent manager.
-  try {
-    auto agentManager = sdbus::createProxy(bus.connection(), kIwdBusName, kAgentManagerObjectPath);
-    agentManager->callMethod("RegisterAgent")
-        .onInterface(kAgentManagerInterface)
-        .withArguments(sdbus::ObjectPath{kAgentObjectPath});
-    kLog.info("registered iwd secret agent at {}", std::string(kAgentObjectPath));
-  } catch (const sdbus::Error& e) {
-    kLog.warn("iwd secret agent registration failed: {}", e.what());
-  }
+  m_impl->registration.emplace(
+      bus, kIwdBusName, kAgentManagerObjectPath,
+      [](sdbus::IProxy& manager, AgentRegistration::Done done) {
+        manager.callMethodAsync("RegisterAgent")
+            .onInterface(kAgentManagerInterface)
+            .withArguments(sdbus::ObjectPath{kAgentObjectPath})
+            .uponReplyInvoke(std::move(done));
+      },
+      [this] { m_impl->cancelPending("iwd owner changed"); }
+  );
 }
 
 IwdSecretAgent::~IwdSecretAgent() {
   if (m_impl == nullptr) {
     return;
   }
+  const bool registered = m_impl->registration.has_value() && m_impl->registration->registered();
+  m_impl->registration.reset();
   m_impl->cancelPending("agent shutting down");
+  if (!registered) {
+    return;
+  }
   try {
     auto agentManager = sdbus::createProxy(m_impl->bus.connection(), kIwdBusName, kAgentManagerObjectPath);
     agentManager->callMethod("UnregisterAgent")

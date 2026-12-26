@@ -3,7 +3,7 @@
 #include "core/log.h"
 #include "core/timer_manager.h"
 #include "dbus/caller.h"
-#include "dbus/name_owner_watch.h"
+#include "dbus/network/agent_registration.h"
 #include "dbus/system_bus.h"
 #include "util/secure_wipe.h"
 
@@ -51,10 +51,7 @@ namespace {
 struct NetworkSecretAgent::Impl {
   SystemBus& bus;
   std::unique_ptr<sdbus::IObject> object;
-  NameOwnerWatch nmOwner;
-  // Owns the pending Register call: destroying it cancels the reply.
-  std::unique_ptr<sdbus::IProxy> agentManager;
-  bool registered = false;
+  std::optional<AgentRegistration> registration;
   RequestCallback requestCallback;
   // The one GetSecrets the UI asks about; it ends by an answer, a cancel or the deadline, so NM never waits for good.
   struct Prompt {
@@ -68,28 +65,6 @@ struct NetworkSecretAgent::Impl {
   Timer pendingDeadline;
 
   explicit Impl(SystemBus& b) : bus(b) {}
-
-  void registerAgent() {
-    registered = false;
-    try {
-      agentManager = sdbus::createProxy(bus.connection(), kNmBusName, kAgentManagerObjectPath);
-      // Only with VPN_HINTS on every agent does NetworkManager let a VPN's program ask while it connects: for a code,
-      // or again after a wrong password. Without it such a VPN just fails.
-      agentManager->callMethodAsync("RegisterWithCapabilities")
-          .onInterface(kAgentManagerInterface)
-          .withArguments(std::string(kAgentIdentifier), kNmSecretAgentCapabilityVpnHints)
-          .uponReplyInvoke([this](std::optional<sdbus::Error> error) {
-            registered = !error.has_value();
-            if (error.has_value()) {
-              kLog.warn("secret agent registration failed: {}", error->getMessage());
-              return;
-            }
-            kLog.info("registered NetworkManager secret agent as {}", kAgentIdentifier);
-          });
-    } catch (const sdbus::Error& e) {
-      kLog.warn("secret agent registration failed: {}", e.what());
-    }
-  }
 
   static void refuse(sdbus::Result<SecretsDict>& result, const char* error, std::string reason) {
     kLog.debug("GetSecrets refused: {}", reason);
@@ -216,15 +191,17 @@ NetworkSecretAgent::NetworkSecretAgent(SystemBus& bus) : m_impl(std::make_unique
       )
       .forInterface(kAgentInterface);
 
-  m_impl->nmOwner = NameOwnerWatch::name(
-      bus.connection(), kNmBusName,
-      [this](const std::string& /*name*/, const std::string& /*oldOwner*/, const std::string& newOwner) {
-        m_impl->registered = false;
-        m_impl->cancelPending("NetworkManager owner changed");
-        if (!newOwner.empty()) {
-          m_impl->registerAgent();
-        }
-      }
+  m_impl->registration.emplace(
+      bus, kNmBusName, kAgentManagerObjectPath,
+      [](sdbus::IProxy& manager, AgentRegistration::Done done) {
+        // Only with VPN_HINTS on every agent does NetworkManager let a VPN's program ask while it connects: for a code,
+        // or again after a wrong password. Without it such a VPN just fails.
+        manager.callMethodAsync("RegisterWithCapabilities")
+            .onInterface(kAgentManagerInterface)
+            .withArguments(std::string(kAgentIdentifier), kNmSecretAgentCapabilityVpnHints)
+            .uponReplyInvoke(std::move(done));
+      },
+      [this] { m_impl->cancelPending("NetworkManager owner changed"); }
   );
 }
 
@@ -232,10 +209,11 @@ NetworkSecretAgent::~NetworkSecretAgent() {
   if (m_impl == nullptr) {
     return;
   }
-  m_impl->nmOwner = {};
+  const bool registered = m_impl->registration.has_value() && m_impl->registration->registered();
+  m_impl->registration.reset();
   m_impl->requestCallback = nullptr;
   m_impl->cancelPending("agent shutting down");
-  if (!m_impl->registered) {
+  if (!registered) {
     return;
   }
   try {
