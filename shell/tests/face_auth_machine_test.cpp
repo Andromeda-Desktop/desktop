@@ -216,9 +216,53 @@ namespace {
     world.checkSettled();
   }
 
+  // Three refused faces end the scans of this lock. A settings reload or its user's return starts the reader again and
+  // must not hand out three more.
+  void testMissesLastUntilTheNextLock() {
+    World world;
+    const auto settle = [&world] {
+      while (!world.calls.empty() || !world.replies.empty()) {
+        if (!world.calls.empty()) {
+          world.serveCall();
+        } else {
+          world.deliverReply();
+        }
+      }
+    };
+    const auto miss = [&] {
+      settle();
+      TEST_CHECK(world.verifying);
+      world.verifying = false;
+      world.replies.push_back({Kind::VerifyEnded, 0, true, Verdict::Miss});
+      settle();
+    };
+    world.send(world.machine.start());
+    miss();
+    const int before = world.machine.misses();
+    TEST_CHECK(before == 1);
+    world.send(world.machine.stop());
+    world.send(world.machine.start());
+    settle();
+    TEST_CHECK(world.machine.misses() == before);
+    while (world.machine.phase() != Phase::Exhausted) {
+      TEST_CHECK(world.machine.misses() < face_auth::kMaxMisses);
+      world.send(world.machine.retryDue());
+      miss();
+    }
+    world.send(world.machine.stop());
+    world.send(world.machine.start());
+    settle();
+    TEST_CHECK(world.machine.phase() == Phase::Exhausted && !world.verifying);
+    world.machine.resetAttempts();
+    world.send(world.machine.start());
+    settle();
+    TEST_CHECK(world.machine.phase() == Phase::Verifying && world.machine.misses() == 0);
+  }
+
 } // namespace
 
 int main() {
+  testMissesLastUntilTheNextLock();
   for (std::uint32_t seed = 1; seed <= 5000; ++seed) {
     runSequence(seed);
   }
