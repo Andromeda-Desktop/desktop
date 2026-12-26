@@ -60,6 +60,7 @@
 #include "files_app.h"
 #include "render/core/renderer.h"
 #include "ui/builders.h"
+#include "util/file_utils.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/label.h"
@@ -726,6 +727,8 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
   });
   m_window.setActiveCallback([this](bool active) {
     m_browser->setActive(active);
+    m_active = active;
+    placeUsed();
     if (active && isPicker()) {
       syncPickerDirectory(true);
     }
@@ -1506,6 +1509,7 @@ void FilesWindow::onBrowserChanged() {
   refreshSplitStatus();
   syncGit();
   rememberPlace();
+  placeUsed();
   if (std::exchange(m_sizesFor, location()) != location()) {
     m_app.folderSizes().restart();
   }
@@ -2244,8 +2248,57 @@ void FilesWindow::loadTrash(std::function<void()> then) {
   });
 }
 
+void FilesWindow::placeUsed() {
+  if (isPicker() || m_photos) {
+    return;
+  }
+  if (m_browser->listingId().empty() && (m_active || location() != m_usedPlace)) {
+    m_usedPlace = location();
+    m_app.folderUsed(m_usedPlace);
+  } else {
+    m_app.foldersChanged();
+  }
+}
+
+std::vector<fs::path> FilesWindow::folders() const {
+  std::vector<fs::path> out;
+  for (const FileBrowser* pane : {m_browser, m_panes[m_activePane == 0 ? 1 : 0].get()}) {
+    if (pane == nullptr) {
+      continue;
+    }
+    if (pane->listingId().empty()) {
+      out.push_back(pane->location());
+    }
+    for (const FileBrowser::SavedTab& tab : pane->savedTabs()) {
+      if (!tab.folder.empty()) { // a listing: Recents, the Trash
+        out.push_back(tab.folder);
+      }
+    }
+  }
+  return out;
+}
+
 void FilesWindow::buildPlaces() {
   if (m_picker.has_value()) {
+    // A picker returns files: no Trash, tags or phones. It offers the folders the user has in front of them in Files.
+    std::vector<FileBrowser::Place> open;
+    std::vector<std::string> labels;
+    std::vector<fs::path> folders = m_app.openFolders();
+    folders.resize(std::min(folders.size(), open_folders::kMost));
+    for (const fs::path& folder : folders) {
+      open.push_back(FileBrowser::placeFor(folder));
+      open.back().group = FileBrowser::Place::Group::OpenNow;
+      open.back().tooltip = FileUtils::contractUserPath(folder);
+      labels.push_back(open.back().label);
+    }
+    std::vector<std::string> captions = open_folders::captions(labels, folders);
+    std::string shown;
+    for (std::size_t i = 0; i < open.size(); ++i) {
+      shown += (i == 0 ? "" : ", ") + labels[i] + (captions[i].empty() ? std::string() : " (" + captions[i] + ")");
+      open[i].caption = std::move(captions[i]);
+    }
+    kLog.debug("open now [{}]", Private{shown});
+    m_browser->setExtraPlaces(std::move(open));
     return;
   }
   std::vector<FileBrowser::Place> places{{.label = i18n::tr("files.listing.recents"), .glyph = "clock", .path = {}, .caption = {},
@@ -3139,6 +3192,9 @@ void FilesWindow::showPlaceMenu(const FileBrowser::Place& place, float sceneX, f
 
 // The name in files.toml of the row the sidebar can hide: the user's own rows go by Unpin, a drive when it is ejected.
 std::string FilesWindow::hideableRow(const FileBrowser::Place& place) {
+  if (place.group == FileBrowser::Place::Group::OpenNow) {
+    return {};
+  }
   if (place.id.starts_with("tag:")) {
     return "tags";
   }

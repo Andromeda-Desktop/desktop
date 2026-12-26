@@ -4,6 +4,7 @@
 #   - the picker window does not map for OpenFile, or the app does not get back the chosen file,
 #   - the "*.txt" filter shows note.png, or the picker does not let the app pick note.txt,
 #   - SaveFile does not return <folder>/<typed name>, or Cancel does not end the dialog as cancelled,
+#   - the sidebar does not show the folders open in Files, newest first, or a click on one does not go there,
 #   - Space on note.txt does not send ShowFile to the previewer (a windowless mock), or a second Space does not toggle it.
 # Writes the picker, portal and client logs to $OUT (default ./artifacts/files-picker).
 set -euo pipefail
@@ -197,6 +198,65 @@ client escape save "$DOCS" draft.txt
 keys tap 1
 [[ $(result escape) == CANCELLED* ]] || fail "Escape did not cancel Save from the name input"
 wait_for "the picker stayed open after Escape" unmapped
+
+# "Open now": the folders of Files' windows and tabs, the one used last first, above Favourites; one click goes there.
+WORK=$HOME_DIR/Work
+mkdir -p "$WORK/Invoices" "$WORK/site/src" "$WORK/api/src" "$WORK/Posters"
+FILES_LOG=$OUT/files.log
+files_app() { spawn "${env_all[@]}" ANDROMEDA_LOG_LEVEL=debug "$FILES" "$@" > "$FILES_LOG" 2>&1; FILES_PID=$!; }
+files_action() { # name, gvariant parameter list
+  DBUS_SESSION_BUS_ADDRESS=$BUS gdbus call --session -d dev.andromeda.Files -o /dev/andromeda/Files \
+    -m org.freedesktop.Application.ActivateAction "$1" "@av ${2:-[]}" '@a{sv} {}' > /dev/null
+}
+files_windows() { [[ $(run "$ANDROMEDA" windows --json | jq '[.. | objects | select(.app_id? == "dev.andromeda.Files")] | length') == "$1" ]]; }
+# The labels under "Open now" of the open picker, top first, as the picker logs them.
+open_now() { grep "open now \[" "$LOG" | tail -n 1 | sed 's/.*open now \[\(.*\)\].*/\1/'; }
+shows() { [[ $(open_now) == "$1" ]]; }
+place_row() { grep -E "geometry place $1 [0-9]+ [0-9]+\$" "$LOG" | tail -n 1 | awk '{print $NF}'; }
+# The folder of a locked vault is an ordinary empty one: a file saved there would not be in the vault.
+VAULT=$HOME_DIR/Vaults/Private
+mkdir -p "$VAULT" "$HOME_DIR/.local/share/andromeda/files"
+printf '[{"name": "Private", "cipher": "%s", "mount": "%s"}]' "$HOME_DIR/cipher" "$VAULT" \
+  > "$HOME_DIR/.local/share/andromeda/files/vaults.json"
+files_app "$VAULT" "$WORK/Invoices" "$WORK/site/src"
+wait_for "the three Files windows did not map" files_windows 3
+files_action go "[<'$WORK/api/src'>]"
+wait_for "Files did not go to the third folder" grep -q "location $WORK/api/src\$" "$FILES_LOG"
+keys mod control tap 20 mod none # Ctrl+T: a tab
+wait_for "no second tab" grep -q "tab new 2 of 2" "$FILES_LOG"
+files_action go "[<'$WORK/site/src'>]"
+wait_for "the tab did not go to its folder" grep -q "location $WORK/site/src\$" "$FILES_LOG"
+before=$(wc -l < "$LOG")
+client opennow save "$DOCS" poster.txt
+wait_for "Open now is not the folders of Files, newest first: $(open_now)" shows "src (site), src (api), Invoices"
+wait_log "$before" "geometry place Invoices " || fail "no row for Invoices"
+(($(place_row Invoices) < $(place_row home))) || fail "Open now is not above Favourites"
+shot save-open-now
+# The window follows Files while it is open.
+files_action go "[<'$WORK/Posters'>]"
+wait_for "Open now did not follow Files: $(open_now)" shows "Posters, src, Invoices"
+wait_log "$before" "geometry place Posters " || fail "no row for Posters"
+run "$ANDROMEDA" settle > /dev/null
+w=$(win)
+read -r x y < <(grep "geometry place Posters " "$LOG" | tail -n 1 | awk '{print $(NF-1), $NF}')
+before=$(wc -l < "$LOG")
+run "$POINTER" 1280 720 move "$(($(jq .x <<< "$w") + x))" "$(($(jq .y <<< "$w") + y))" click 272 > /dev/null
+wait_log "$before" "location $WORK/Posters\$" || fail "one click on Posters did not go there"
+action picker.accept
+[[ $(result opennow) == "RESULT $WORK/Posters/poster.txt" ]] || fail "Save after Open now returned: $(result opennow)"
+wait_for "the picker window stayed open after Open now" unmapped
+kill "$FILES_PID"
+wait "$FILES_PID" 2> /dev/null || true
+wait_for "the picker did not notice that Files is gone" bash -c "tail -n +$((before + 1)) '$LOG' | grep -q 'open now: 0 folders'"
+before=$(wc -l < "$LOG")
+client closed save "$DOCS" poster.txt
+wait_log "$before" "open now \\[\\]" || fail "Open now shows folders with Files closed: $(open_now)"
+action picker.cancel
+[[ $(result closed) == CANCELLED* ]] || fail "Cancel returned: $(result closed)"
+wait_for "the picker window stayed open after Cancel" unmapped
+! DBUS_SESSION_BUS_ADDRESS=$BUS gdbus call --session -d org.freedesktop.DBus -o /org/freedesktop/DBus \
+  -m org.freedesktop.DBus.NameHasOwner dev.andromeda.Files | grep -q true || fail "the picker started Files"
+echo "PASS Open now shows the folders of Files and follows them"
 
 client cancel open "$DOCS"
 action picker.cancel

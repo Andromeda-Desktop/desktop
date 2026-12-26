@@ -46,6 +46,13 @@ namespace FileUtils {
 
   [[nodiscard]] inline std::filesystem::path expandUserPath(const std::string& path) { return paths::expandHome(path); }
 
+  // The other way: "~/Documents" for a folder in the home directory, any other path as it is.
+  [[nodiscard]] inline std::string contractUserPath(const std::filesystem::path& path) {
+    const std::string home = expandUserPath("~").string();
+    const std::string text = path.string();
+    return !home.starts_with("/") || (text != home && !text.starts_with(home + "/")) ? text : "~" + text.substr(home.size());
+  }
+
   [[nodiscard]] inline std::string expandEnvVars(std::string_view in) { return paths::expandEnvironment(in); }
 
   // Resolves the user's standard Pictures directory. The environment override is

@@ -70,8 +70,9 @@ public:
     std::string id;             // matches listingId() while that listing shows
     bool dropTrash = false;     // a drop on this row moves to the Trash
     std::string art;            // Files art set name (files-icons/<art>.svg); empty = the glyph
-    // Favourites: above home. Tags: under the caption "Tags". Last: no caption (Trash).
-    enum class Group : std::uint8_t { Favourites, Locations, Tags, Last } group = Group::Locations;
+    // OpenNow: the first group, under the caption "Open now". Favourites: above home. Tags: under the caption "Tags".
+    // Last: no caption (Trash).
+    enum class Group : std::uint8_t { OpenNow, Favourites, Locations, Tags, Last } group = Group::Locations;
     std::optional<Color> dot;   // set: a 12 px round dot in this colour replaces the art (tags)
     std::optional<float> usage; // set: a 40 x 4 usage bar, 0..1 used (This PC)
     bool eject = false;         // an eject button that runs onEject
@@ -79,7 +80,10 @@ public:
     bool dropFiles = false;     // a host place that takes dropped files (a phone): DropTarget::place = id
     // Set: a drag moves this row before or after another row of its group that also sets onReorder.
     std::function<void(const Place& target, bool after)> onReorder;
+    std::string tooltip;
   };
+  // A sidebar row for a folder, with the name and picture it has under Favourites (home, Downloads).
+  [[nodiscard]] static Place placeFor(const std::filesystem::path& folder);
 
   struct Host {
     std::function<void()> invalidate;                           // a node changed in place: relayout + repaint

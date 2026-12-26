@@ -124,7 +124,7 @@ void FilesWindow::setPicker(std::uint64_t id, PickerPortal::Request request) {
   const bool openFiles = picker.request.kind == Kind::Open && !picker.request.directory;
   const bool callerFolder = picker.request.currentFolder.is_absolute() && isDir(picker.request.currentFolder);
   m_picker = std::move(picker);
-  m_browser->setExtraPlaces({}); // a picker returns files, never Trash items
+  buildPlaces();
   m_browser->setEmptyDropHintVisible(false);
   applyPickerFilter();
   // Start: the caller's folder, else where this app was last, else Recents for Open (mockup §6), else home.

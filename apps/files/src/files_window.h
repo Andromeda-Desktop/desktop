@@ -79,6 +79,8 @@ public:
     buildPlaces();
     loadTrash();
   }
+  [[nodiscard]] std::vector<std::filesystem::path> folders() const; // of every tab of both panes, the shown one first
+  void openFoldersChanged() { buildPlaces(); }
   void searchAnswered(const std::filesystem::path& folder, const std::string& text,
                       const std::vector<std::shared_ptr<const FileInfo>>& rows);
   void tagsChanged();
@@ -340,6 +342,7 @@ private:
   // Reads the Trash on a worker, then updates the Trash listing and the sidebar and runs `then`.
   void loadTrash(std::function<void()> then = {});
   void buildPlaces();
+  void placeUsed(); // for the group "Open now" of Open and Save windows
   void presentEmptyTrashSheet();
   void rebuild();
   // A sheet with Cancel and a red button that runs `run`.
@@ -429,6 +432,8 @@ private:
   [[nodiscard]] FileBrowser* paneIn(std::size_t slot) const; // by its side in the scene
   FileBrowser* m_browser = nullptr;
   std::size_t m_activePane = 0;
+  bool m_active = false; // the window has the keyboard
+  std::filesystem::path m_usedPlace;
   FileBrowser::Host m_host; // copied into each pane, with its own `pressed`
   void makePane(std::size_t index);
   void toggleSplit();

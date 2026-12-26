@@ -9,6 +9,7 @@
 #include "app_chooser_portal.h"
 #include "app_chooser_sheet.h"
 #include "file_manager1.h"
+#include "open_folders.h"
 #include "files_settings.h"
 #include "system/index_search.h"
 #include "share/link_share.h"
@@ -80,6 +81,10 @@ public:
   [[nodiscard]] FilesWindow* activeFilesWindow() const;
   [[nodiscard]] bool adoptLateDropJob(const std::string& path);
   void refreshPlaces(); // sidebar drives and Trash count in every window
+  // The folders of every tab of every Files window, the one used last first; in the picker, what Files told.
+  [[nodiscard]] std::vector<std::filesystem::path> openFolders() const;
+  void folderUsed(const std::filesystem::path& folder); // it is in front of the user now
+  void foldersChanged();                                // a window or tab opened, closed or went to another folder
   // A Save picker chose tags: set them once the asking app has written the file (polled up to kTagWaitTime).
   void tagWhenWritten(const std::filesystem::path& file, std::vector<std::string> tags);
   // An eject finished: the active window shows an error; on success every window leaves the drive.
@@ -166,6 +171,9 @@ private:
   std::map<const void*, std::shared_ptr<bool>> m_searchWalks;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   std::unique_ptr<FileManager1> m_fileManager;
+  open_folders::Recency m_folderUse;
+  std::unique_ptr<open_folders::Service> m_openFolders;       // not in the picker
+  std::unique_ptr<open_folders::Client> m_openFoldersOfFiles; // only in the picker
   std::unique_ptr<LinkShare> m_linkShare;
   // pickFiles requests by id; ids start high so they never meet a portal request id.
   std::map<std::uint64_t, std::function<void(std::vector<std::filesystem::path>)>> m_localPicks;
