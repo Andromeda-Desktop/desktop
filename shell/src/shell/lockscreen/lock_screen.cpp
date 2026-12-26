@@ -1253,7 +1253,17 @@ void LockScreen::armOutputPowerOffTimeout() {
   if (m_outputPowerOffTimer.active() || !m_pendingOutputPowerOff) {
     return;
   }
-  m_outputPowerOffTimer.start(std::chrono::seconds(3), [this] {
+  // Longer than the compositor waits before it calls a session locked that has an output without a frame.
+  m_outputPowerOffTimer.start(std::chrono::seconds(4), [this] {
+    // Locked, every screen shows the lock or the compositor's blank: one surface that draws no frame (its output is
+    // off already, or the GPU hangs) must not keep all screens lit.
+    if (m_lifecycle.locked() && !unlocking() && m_pendingOutputPowerOff) {
+      kLog.warn("a lock surface drew no frame before the deadline; the outputs power off without it");
+      m_outputPowerOffEpoch.advance();
+      m_outputPowerOffQueued = false;
+      std::exchange(m_pendingOutputPowerOff, {})(true);
+      return;
+    }
     kLog.warn("output power-off cancelled: safe lock frame was not acknowledged before the deadline");
     cancelOutputPowerOff();
   });
