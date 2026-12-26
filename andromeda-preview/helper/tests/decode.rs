@@ -558,10 +558,22 @@ fn pdf_outline_is_flat_in_reading_order() {
     let (reply, fd) = helper.ask(Msg::new(proto::OP_OUTLINE, 0, 0, 0, 0));
     assert_eq!((reply.op, reply.b), (proto::OP_OUTLINE_REPLY, 3));
     let bytes = read_fd(fd.unwrap());
+    assert_eq!(chapters(&bytes, 3).iter().map(|c| (c.1, c.2, c.4.as_str())).collect::<Vec<_>>(), [(0, 0, "One"), (1, 1, "One a"), (0, 2, "Two")]);
+}
+
+/// id, depth, page, how far down, title.
+type Chapter = (u32, u32, u32, f32, String);
+
+fn chapters(bytes: &[u8], count: usize) -> Vec<Chapter> {
     let u = |i: usize| u32::from_le_bytes(bytes[i * 4..][..4].try_into().unwrap());
-    let rows: Vec<_> = (0..3).map(|r| (u(r * 3), u(r * 3 + 1), u(r * 3 + 2))).collect();
-    assert_eq!(rows, [(0, 0, 3), (1, 1, 5), (0, 2, 3)]);
-    assert_eq!(&bytes[36..], b"OneOne aTwo");
+    let mut text = count * 20;
+    (0..count)
+        .map(|r| {
+            let long = u(r * 5 + 4) as usize;
+            text += long;
+            (u(r * 5), u(r * 5 + 1), u(r * 5 + 2), f32::from_bits(u(r * 5 + 3)), String::from_utf8(bytes[text - long..text].to_vec()).unwrap())
+        })
+        .collect()
 }
 
 #[test]

@@ -24,6 +24,7 @@
     "compare": "Compare With…",
     "split-pages": "Split into Files…",
     "add-pages": "Add Pages…",
+    "find-chapters": "Make Chapters from Headings",
     "page-numbers": "Page Numbers, Header and Footer…",
     "watermark": "Watermark…",
     "clean-scans": "Clean up scans",
@@ -326,9 +327,26 @@
     "reply": "Reply",
     "reply-as": "Reply as {name}"
   },
+  "chapters": {
+    "add": "Add Chapter",
+    "again": "Make Again from Headings",
+    "failed": "The chapters could not be changed",
+    "find": "Find from Headings",
+    "here": "Point to What Is in View",
+    "in": "Move In",
+    "looking": "Looking for headings, page {page} of {pages}",
+    "made": "{count} chapters made from the headings",
+    "made-one": "1 chapter made from the headings",
+    "no-headings": "No headings were found on these pages.",
+    "none": "No chapters yet. They show here and in every PDF reader.",
+    "out": "Move Out",
+    "remove": "Remove",
+    "rename": "Rename",
+    "stop": "Stop"
+  },
   "sidebar": {
     "pages": "Pages",
-    "outline": "Outline",
+    "outline": "Chapters",
     "notes": "Notes",
     "results": "Results",
     "page": "Page {number}"

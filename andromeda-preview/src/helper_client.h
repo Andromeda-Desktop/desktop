@@ -60,6 +60,10 @@ namespace preview {
     inline constexpr std::uint32_t Links = 16;
     // -> OutlineReply.
     inline constexpr std::uint32_t Outline = 17;
+    // fd = chapters::bytes() (apps/viewer/src/chapters.h): the document has these from then on -> EditReply.
+    inline constexpr std::uint32_t OutlineSet = 59;
+    // a = page, 0 first and then what each reply says: looks for headings there for a moment -> HeadingsReply.
+    inline constexpr std::uint32_t Headings = 76;
     // a = kPaper*: pages and tiles asked for after it show on that paper. No reply.
     inline constexpr std::uint32_t Paper = 19;
     // a = page -> MarksReply: the marks a person made there, the ones already in the file included.
@@ -208,8 +212,10 @@ namespace preview {
     // a = page, b = links; data (b > 0) = b records of 4 f32 in points, u32 kLink*, u32 target page or URI bytes;
     // then the URIs in order.
     inline constexpr std::uint32_t LinksReply = 0x8d;
-    // b = entries; data (b > 0) = per entry u32 depth, u32 page (0xffffffff: none), u32 title bytes; then the titles.
+    // b = entries; data (b > 0) = what chapters::read() in apps/viewer/src/chapters.h reads.
     inline constexpr std::uint32_t OutlineReply = 0x8e;
+    // a = the page to ask for next; when that is past the last one, the rest is as in OutlineReply.
+    inline constexpr std::uint32_t HeadingsReply = 0xa7;
     // a = page, b = marks; data (b > 0) = b records of 4 f32 in points, u32 annotation id, u32 kAnnot*, u32 0xRRGGBB and 4
     // f32 from where to where a shape goes, f32 how wide its pen is, zeros for the rest; the bottom mark first.
     inline constexpr std::uint32_t MarksReply = 0x90;

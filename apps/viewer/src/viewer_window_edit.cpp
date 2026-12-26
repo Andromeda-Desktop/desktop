@@ -1,6 +1,7 @@
 #include "viewer_window.h"
 
 #include "app/app_window.h"
+#include "chapters_view.h"
 #include "comparison.h"
 #include "core/log.h"
 #include "notes_view.h"
@@ -90,6 +91,9 @@ namespace viewer {
       }
       if (m_notes) {
         m_notes->changed();
+      }
+      if (m_chapters && history && was.empty()) {
+        m_chapters->ask();
       }
       if (m_hideView) {
         m_hideView->changed();

@@ -48,6 +48,12 @@ pub const OP_PEAKS: u32 = 14;
 pub const OP_LINKS: u32 = 16;
 /// Reply `OP_OUTLINE_REPLY`.
 pub const OP_OUTLINE: u32 = 17;
+/// Puts other chapters in place of those the document has. fd = u32 count, then the entries and the titles as in
+/// `OP_OUTLINE_REPLY`, id 0 for a new one. One that is left out goes. Reply `OP_EDIT_REPLY`.
+pub const OP_OUTLINE_SET: u32 = 59;
+/// a = page index: looks for headings from there on, for a moment. Ask with 0 first, and then with what each reply says.
+/// Reply `OP_HEADINGS_REPLY`.
+pub const OP_HEADINGS: u32 = 76;
 /// a = `PAPER_*`: pages and tiles drawn from here on show on that paper. No reply.
 pub const OP_PAPER: u32 = 19;
 /// a = page index: the marks a person made there, the ones already in the file included. Reply `OP_MARKS_REPLY`.
@@ -231,9 +237,13 @@ pub const OP_PEAKS_REPLY: u32 = 0x8c;
 /// a = page, b = link count; fd (when b > 0) = b records of 4 f32 (x0, y0, x1, y1) in points, origin top left,
 /// u32 `LINK_*`, u32 target page index or URI byte length; then the URIs of the `LINK_URI` records in order.
 pub const OP_LINKS_REPLY: u32 = 0x8d;
-/// b = entry count; fd (when b > 0) = per entry in reading order u32 depth (0 = top), u32 target page index
-/// (`u32::MAX` for none), u32 title byte length; then the UTF-8 titles in order.
+/// b = entry count; fd (when b > 0) = per entry in reading order u32 id, u32 depth (0 = top), u32 target page index
+/// (`u32::MAX` for none), f32 how far down that page in points (-1: it does not say), u32 title byte length; then the
+/// UTF-8 titles in order.
 pub const OP_OUTLINE_REPLY: u32 = 0x8e;
+/// a = the page to ask for next; past the last one, b and the fd are as in `OP_OUTLINE_REPLY`, for chapters that are not
+/// in the document yet.
+pub const OP_HEADINGS_REPLY: u32 = 0xa7;
 /// a = page, b = marks; the fd (b > 0) holds b records, bottom mark first: 4 f32 in points (origin top left), then
 /// u32 id, u32 kind (`andromeda_pdf::marks::Kind`), u32 0xRRGGBB, and 4 f32 from where to where a shape goes and f32 how
 /// wide its pen is, zeros for the rest.

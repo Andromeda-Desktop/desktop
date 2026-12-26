@@ -744,3 +744,79 @@ fn marks_on_words_and_shapes_are_listed_with_what_was_said() {
     assert_eq!((r.text(), r.text()), ("आशा".into(), "Yes, it is".into()));
     assert_eq!([r.u32(), r.u32(), r.u32()], [arrow, 0, 9]);
 }
+
+/// id, depth, page, how far down, title.
+type Chapter = (u32, u32, u32, f32, String);
+
+fn chapters(bytes: &[u8], count: usize) -> Vec<Chapter> {
+    let u = |i: usize| u32::from_le_bytes(bytes[i * 4..][..4].try_into().unwrap());
+    let mut text = count * 20;
+    (0..count)
+        .map(|r| {
+            let long = u(r * 5 + 4) as usize;
+            text += long;
+            (u(r * 5), u(r * 5 + 1), u(r * 5 + 2), f32::from_bits(u(r * 5 + 3)), String::from_utf8(bytes[text - long..text].to_vec()).unwrap())
+        })
+        .collect()
+}
+
+#[test]
+fn a_pdf_gets_the_chapters_its_headings_say_and_loses_them_again() {
+    let file = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
+    let surface = cairo::PdfSurface::new(400.0, 300.0, file.path()).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    for name in ["Opening hours", "Lending books", "Reading room"] {
+        for (size, y, text) in [(20.0, 60.0, name), (10.0, 90.0, "Whoever has a card may take five books home for three weeks."), (10.0, 110.0, "One that comes back late costs a little for each day.")] {
+            cr.set_font_size(size);
+            cr.move_to(30.0, y);
+            cr.show_text(text).unwrap();
+        }
+        cr.show_page().unwrap();
+    }
+    drop(cr);
+    surface.finish();
+    let helper = Helper::start(file.path());
+    assert_eq!(helper.ask(Msg::new(proto::OP_HEADINGS, 2, 0, 0, 0), None).op, proto::OP_ERROR);
+    let mut next = 0;
+    let found = loop {
+        let (reply, fd) = helper.ask_data(Msg::new(proto::OP_HEADINGS, next, 0, 0, 0), None);
+        assert_eq!(reply.op, proto::OP_HEADINGS_REPLY);
+        next = reply.a;
+        if next == 3 {
+            break chapters(&data(fd), reply.b as usize);
+        }
+    };
+    assert_eq!(found.iter().map(|c| (c.0, c.2, c.4.as_str())).collect::<Vec<_>>(), [(0, 0, "Opening hours"), (0, 1, "Lending books"), (0, 2, "Reading room")]);
+    assert!(found.iter().all(|c| (20.0..60.0).contains(&c.3)), "{found:?}");
+
+    let told = |list: &[Chapter]| {
+        let mut out = u32::try_from(list.len()).unwrap().to_le_bytes().to_vec();
+        for c in list {
+            for v in [c.0, c.1, c.2, c.3.to_bits(), u32::try_from(c.4.len()).unwrap()] {
+                out.extend(v.to_le_bytes());
+            }
+        }
+        out.extend(list.iter().flat_map(|c| c.4.bytes()));
+        out
+    };
+    let mut list = found;
+    list[1].1 = 1;
+    list[2].4 = "पढ्ने कोठा".into();
+    let set = |list: &[Chapter]| helper.ask(Msg::new(proto::OP_OUTLINE_SET, 0, 0, 0, 0), Some(body(&told(list))));
+    assert_eq!(set(&list).op, proto::OP_EDIT_REPLY);
+    let now = || {
+        let (reply, fd) = helper.ask_data(Msg::new(proto::OP_OUTLINE, 0, 0, 0, 0), None);
+        fd.map(|fd| chapters(&data(Some(fd)), reply.b as usize)).unwrap_or_default()
+    };
+    let have = now();
+    assert_eq!(have.iter().map(|c| (c.1, c.2, c.4.as_str())).collect::<Vec<_>>(), [(0, 0, "Opening hours"), (1, 1, "Lending books"), (0, 2, "पढ्ने कोठा")]);
+    assert!(have.iter().all(|c| c.0 != 0));
+    // One the document does not have, and a page it does not have.
+    assert_eq!(set(&[(9999, 0, 0, -1.0, "No".into())]).op, proto::OP_ERROR);
+    assert_eq!(set(&[(0, 0, 9, -1.0, "No".into())]).op, proto::OP_ERROR);
+    assert_eq!(now(), have);
+    assert_eq!(set(&[]).op, proto::OP_EDIT_REPLY);
+    assert!(now().is_empty());
+    assert_eq!(helper.ask(Msg::new(proto::OP_UNDO, 0, 0, 0, 0), None).op, proto::OP_EDIT_REPLY);
+    assert_eq!(now().len(), 3);
+}

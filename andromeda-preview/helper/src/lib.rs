@@ -11,6 +11,7 @@ mod hide;
 mod making;
 pub mod media;
 mod old;
+mod outline;
 mod page_edit;
 mod pages;
 pub mod paper;
@@ -150,6 +151,8 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
             (Source::Pdf(pdf), proto::OP_HIDE_FIND) => pdf.finds(req.a, &payload),
             (Source::Pdf(pdf), OP_LINKS) => pdf.links(req.a),
             (Source::Pdf(pdf), OP_OUTLINE) => pdf.outline(),
+            (Source::Pdf(pdf), proto::OP_OUTLINE_SET) => pdf.set_outline(req_fd),
+            (Source::Pdf(pdf), proto::OP_HEADINGS) => pdf.headings(req.a),
             (Source::Pdf(pdf), OP_SELECT) => pdf.select(req.a, req.b, &payload),
             (Source::Pdf(pdf), proto::OP_ANNOT_ADD) => pdf.annotate(req.a, req.b, req.c, req_fd),
             (Source::Pdf(pdf), proto::OP_ANNOT_REMOVE) => pdf.remove_annot(req.b),

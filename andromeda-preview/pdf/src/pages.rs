@@ -216,8 +216,13 @@ fn target(doc: &Doc, dict: &Dict) -> Option<Id> {
     explicit(doc, &dest)?.array()?.first()?.id()
 }
 
+/// The page a bookmark goes to.
+pub(crate) fn goes_to(doc: &Doc, dict: &Dict) -> Option<Id> {
+    target(doc, dict)
+}
+
 /// A place by its name, as the list that says page and view.
-fn explicit(doc: &Doc, dest: &Obj) -> Option<Obj> {
+pub(crate) fn explicit(doc: &Doc, dest: &Obj) -> Option<Obj> {
     let found = match dest {
         Obj::Array(_) => return Some(dest.clone()),
         Obj::Name(name) => {

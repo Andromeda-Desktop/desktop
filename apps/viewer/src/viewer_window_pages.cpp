@@ -2,6 +2,7 @@
 
 #include "app/app_loop.h"
 #include "app/app_window.h"
+#include "chapters_view.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
@@ -157,7 +158,7 @@ namespace viewer {
     std::vector<PageSplit::Chapter> out;
     for (std::uint32_t depth = 0; depth < 3 && out.size() < 2; ++depth) {
       out.clear();
-      for (const OutlineEntry& entry : m_outline) {
+      for (const Chapter& entry : m_chapters ? m_chapters->all() : Chapters{}) {
         if (entry.depth == depth && entry.page) {
           out.push_back({.title = entry.title, .page = *entry.page});
         }
@@ -346,8 +347,9 @@ namespace viewer {
       refreshZoom();
       rebuild(kPages | kSidebar);
     }
-    m_outline.clear();
-    requestOutline();
+    if (m_chapters) {
+      m_chapters->ask();
+    }
     if (!m_searchText.empty()) {
       search(m_searchText);
     }

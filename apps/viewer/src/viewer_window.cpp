@@ -1,5 +1,6 @@
 #include "viewer_window.h"
 
+#include "chapters_view.h"
 #include "comparison.h"
 
 #include "photo_button.h"
@@ -351,6 +352,10 @@ namespace viewer {
       m_notes->forgetList();
       m_notes.reset();
     }
+    if (m_chapters) {
+      m_chapters->forgetList();
+      m_chapters.reset();
+    }
     m_typing.reset();
     m_fields.clear();
     m_places = {};
@@ -513,7 +518,6 @@ namespace viewer {
       m_links.assign(m_model.pageCount(), {});
       m_marks.assign(m_model.pageCount(), {});
       m_pageText.assign(m_model.pageCount(), PageText::Unasked);
-      m_outline.clear();
       if (m_model.pageCount() > 1) {
         requestSizes(0);
       } else {
@@ -565,7 +569,7 @@ namespace viewer {
   void ViewerWindow::showPdf() {
     m_mode = Mode::Pdf;
     restoreViewState();
-    requestOutline();
+    enterChapters();
     requestFields();
     requestSeals();
     enterNotes();
@@ -1803,11 +1807,9 @@ namespace viewer {
       m_shownPage = page;
       revealThumb(page);
     }
-    if (const auto entry = currentEntry(); entry != m_shownEntry) {
-      if (m_outlineList != nullptr) {
-        m_outlineList->setSelected(entry && *entry < m_outlineRows.size() ? m_outlineRows[*entry] : nullptr, true);
-      }
-      m_shownEntry = entry;
+    if (m_chapters) {
+      const auto [at, down] = readingAt();
+      m_chapters->reading(at, down);
     }
     m_window.invalidate();
   }
@@ -2532,6 +2534,9 @@ namespace viewer {
       return false;
     }
     const bool shift = (event.modifiers & KeyMod::Shift) != 0;
+    if (m_chapters && m_chapters->onKey(event)) {
+      return true;
+    }
     if (arranging() && m_pagesView->onKey(event)) {
       return true;
     }
@@ -2561,6 +2566,7 @@ namespace viewer {
         return true;
       }
       return false;
+    case XKB_KEY_F2: return m_chapters && m_sidebarView == SidebarView::Outline && m_chapters->rename();
     case XKB_KEY_F3:
     case XKB_KEY_Return:
       if (!m_searchText.empty()) {
@@ -2569,7 +2575,7 @@ namespace viewer {
       }
       return false;
     case XKB_KEY_Escape:
-      if (m_notes && m_notes->cancel()) {
+      if ((m_notes && m_notes->cancel()) || (m_chapters && m_chapters->cancel())) {
         return true;
       }
       if (m_comment) {
@@ -2693,8 +2699,9 @@ namespace viewer {
       m_notes->forgetList();
     }
     m_thumbScroll = nullptr;
-    m_outlineList = nullptr;
-    m_outlineRows.clear();
+    if (m_chapters) {
+      m_chapters->forgetList();
+    }
     m_thumbImages.assign(m_thumbs.size(), nullptr);
     m_thumbFrames.assign(m_thumbs.size(), nullptr);
     m_resultRows.clear();
@@ -3411,11 +3418,11 @@ namespace viewer {
   }
 
   void ViewerWindow::fillSidebarList(Renderer& renderer) {
-    if ((m_sidebarView == SidebarView::Outline && m_outline.empty()) || (m_sidebarView == SidebarView::Notes && !m_notes)) {
+    if ((m_sidebarView == SidebarView::Outline && !hasChapters()) || (m_sidebarView == SidebarView::Notes && !m_notes)) {
       m_sidebarView = SidebarView::Pages;
     }
     std::vector<SidebarView> views{SidebarView::Pages};
-    if (!m_outline.empty()) {
+    if (hasChapters()) {
       views.push_back(SidebarView::Outline);
     }
     views.push_back(SidebarView::Notes); // from the start: nothing moves when the first mark is made
@@ -3461,7 +3468,7 @@ namespace viewer {
         removed.push_back(m_sidebarColumn->removeChild(std::exchange(m_listNode, nullptr)));
       }
       forgetLists();
-      auto list = m_sidebarView == SidebarView::Outline ? buildOutline(m_sidebarWidth)
+      auto list = m_sidebarView == SidebarView::Outline ? m_chapters->buildList(m_sidebarWidth)
                   : m_sidebarView == SidebarView::Notes ? m_notes->buildList(m_sidebarWidth)
                   : m_sidebarView == SidebarView::Results ? buildResults(m_sidebarWidth)
                                                            : buildThumbs(renderer, m_sidebarWidth);
@@ -3618,90 +3625,6 @@ namespace viewer {
           });
       return;
     }
-  }
-
-  std::optional<std::size_t> ViewerWindow::currentEntry() const {
-    const std::size_t page = currentPage();
-    std::optional<std::size_t> best;
-    for (std::size_t i = 0; i < m_outline.size(); ++i) {
-      const auto& target = m_outline[i].page;
-      if (target && *target <= page && (!best || *target >= *m_outline[*best].page)) {
-        best = i;
-      }
-    }
-    return best;
-  }
-
-  std::unique_ptr<Node> ViewerWindow::buildOutline(float width) {
-    const float s = m_window.uiScale();
-    auto scroll = ui::scrollView({.viewportPaddingH = 0.0F, .viewportPaddingV = 0.0F});
-    const float height = Tokens::componentSidebarRow * s;
-    const auto current = currentEntry();
-    m_shownEntry = current;
-    m_outlineRows.assign(m_outline.size(), nullptr);
-    auto list = std::make_unique<SelectionList>(s);
-    m_outlineList = list.get();
-    for (std::size_t i = 0; i < m_outline.size(); ++i) {
-      const OutlineEntry& entry = m_outline[i];
-      std::function<void()> open;
-      if (entry.page) {
-        open = [this, i] {
-          if (i < m_outline.size() && m_outline[i].page) {
-            goToPage(*m_outline[i].page);
-          }
-        };
-      }
-      auto row = ui::row({.align = FlexAlign::Center,
-                          .radius = Style::scaledRadius(Tokens::componentSidebarRowRadius, s),
-                          .width = width,
-                          .height = height,
-                          .onClick = std::move(open)});
-      // Deeper levels indent up to four steps; past that the title would have no room in the narrow sidebar.
-      const float indent = static_cast<float>(std::min<std::uint32_t>(entry.depth, 4)) * Tokens::spaceP12 * s;
-      row->setPadding(0.0F, Tokens::spaceP8 * s, 0.0F, Tokens::spaceP8 * s + indent);
-      row->addChild(ui::label({.text = entry.title, .fontSize = Style::fontSizeCaption * s,
-                               .color = colorSpecFromRole(entry.page ? ColorRole::Label1 : ColorRole::Label2),
-                               .maxLines = 1, .ellipsize = TextEllipsize::End, .flexGrow = 1.0F}));
-      m_outlineRows[i] = row.get();
-      list->addChild(std::move(row));
-    }
-    if (current && *current < m_outlineRows.size()) {
-      list->setSelected(m_outlineRows[*current], false);
-    }
-    scroll->content()->addChild(std::move(list));
-    return scroll;
-  }
-
-  void ViewerWindow::requestOutline() {
-    m_helper->request({.op = preview::op::Outline}, [this, generation = m_generation](const preview::HelperReply& reply) {
-      if (generation != m_generation || reply.msg.op != preview::op::OutlineReply || reply.data == nullptr) {
-        return;
-      }
-      const auto bytes = reply.data->bytes();
-      constexpr std::size_t kRow = 3 * sizeof(std::uint32_t);
-      const std::size_t count = reply.msg.b;
-      std::size_t text = count * kRow;
-      if (text > bytes.size()) {
-        return;
-      }
-      std::vector<OutlineEntry> outline;
-      outline.reserve(count);
-      for (std::size_t r = 0; r < count; ++r) {
-        std::uint32_t v[3];
-        std::memcpy(v, bytes.data() + r * kRow, sizeof(v));
-        if (v[2] > bytes.size() - text) {
-          return;
-        }
-        OutlineEntry entry{.depth = v[0], .title = std::string(reinterpret_cast<const char*>(bytes.data()) + text, v[2])};
-        if (v[1] < m_model.pageCount()) {
-          entry.page = v[1];
-        }
-        text += v[2];
-        outline.push_back(std::move(entry));
-      }
-      m_outline = std::move(outline);
-      refreshSidebarList();
-    });
   }
 
   std::unique_ptr<Node> ViewerWindow::buildThumbs(Renderer& renderer, float width) {

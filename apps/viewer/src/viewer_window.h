@@ -4,6 +4,7 @@
 #include "annotations.h"
 #include "core/timer_manager.h"
 #include "compare_list.h"
+#include "chapters.h"
 #include "document_model.h"
 #include "form_fields.h"
 #include "form_maker.h"
@@ -61,6 +62,7 @@ namespace desk {
 namespace viewer {
 
 
+  class ChaptersView;
   class NotesView;
   class SaveCopy;
   class Comparison;
@@ -147,6 +149,8 @@ namespace viewer {
     void addPages(); // from other files, which the system's dialog asks for
     void splitPages(); // into several files
     void numberPages();
+    void addChapter();
+    void findChapters();
     void watermarkPages();
     void hideForGood();
     void clearForm();
@@ -329,7 +333,6 @@ namespace viewer {
     [[nodiscard]] float pagesWidth(float paneWidth) const; // without the padding beside the pages
     float m_areaWidth = 0.0F; // the width of the last build: the window's content or this document's pane
     float m_areaHeight = 0.0F;
-    [[nodiscard]] std::unique_ptr<Node> buildOutline(float width);
     [[nodiscard]] std::unique_ptr<Node> buildResults(float width);
     // One SELECT_LINE at a time fills the snippet of the next built result row that has none.
     void requestSnippet();
@@ -337,12 +340,9 @@ namespace viewer {
     void refreshResults();
     // "3 of 17", "No results" or "" (nothing searched yet, or still scanning with no hits).
     [[nodiscard]] std::string countText() const;
-    void requestOutline();
     // Asks for the sizes of the pages from `first` on; the document shows once the first ones are known.
     void requestSizes(std::size_t first);
     void showPdf();
-    // The outline entry the current page belongs to: the last one that starts at or before it.
-    [[nodiscard]] std::optional<std::size_t> currentEntry() const;
     [[nodiscard]] std::unique_ptr<Node> buildMessage(const std::string& title, const std::string& caption);
 
     void openOffice(const std::string& password = {}); // makes a PDF of it, beside it, and opens that
@@ -674,12 +674,6 @@ namespace viewer {
       std::vector<Mark> marks;
     };
     std::vector<PageMarks> m_marks;
-    struct OutlineEntry {
-      std::uint32_t depth = 0;
-      std::optional<std::size_t> page;
-      std::string title;
-    };
-    std::vector<OutlineEntry> m_outline;
     // Results exists only while a search is open (m_searchText non-empty); closing it returns to m_viewBeforeSearch.
     enum class SidebarView : std::uint8_t { Pages, Outline, Notes, Results };
     SidebarView m_sidebarView = SidebarView::Pages;
@@ -711,9 +705,6 @@ namespace viewer {
     std::optional<std::pair<std::size_t, std::size_t>> m_shownHit;
     std::unordered_map<std::uint64_t, std::string> m_snippets; // by page << 32 | index, for m_search
     bool m_snippetPending = false;
-    SelectionList* m_outlineList = nullptr;
-    std::vector<Flex*> m_outlineRows;
-    std::optional<std::size_t> m_shownEntry;
     void requestLinks(std::size_t page);
     [[nodiscard]] const Link* linkAt(std::size_t page, float x, float y) const;
     void follow(const Link& link);
@@ -845,6 +836,13 @@ namespace viewer {
       std::size_t page = 0;
     };
     std::unique_ptr<NotesView> m_notes;
+    // The chapters (viewer_window_chapters.cpp).
+    void enterChapters();
+    void goTo(const Chapter& chapter);
+    void chapterHere(std::function<void(Chapter)> then);
+    [[nodiscard]] std::pair<std::size_t, float> readingAt() const; // a page, and how far down it, as the file has it
+    [[nodiscard]] bool hasChapters() const;
+    std::unique_ptr<ChaptersView> m_chapters;
     void enterNotes();
     std::optional<Comment> m_comment;
     Node* m_commentCard = nullptr;

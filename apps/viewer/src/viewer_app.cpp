@@ -120,6 +120,8 @@ namespace viewer {
                     .enabled = [this] { return activeTabs() != nullptr && activeTabs()->canChangeAll(); }, .run = [this] { activeTabs()->changeAll(); }});
     add("pages.split", i18n::tr("viewer.commands.split-pages"), "Tools", 0, 0, &ViewerWindow::splitPages);
     add("pages.numbers", i18n::tr("viewer.commands.page-numbers"), "Tools", 0, 0, &ViewerWindow::numberPages);
+    add("chapters.add", i18n::tr("viewer.chapters.add"), "Tools", 0, 0, &ViewerWindow::addChapter);
+    add("chapters.find", i18n::tr("viewer.commands.find-chapters"), "Tools", 0, 0, &ViewerWindow::findChapters);
     add("pages.watermark", i18n::tr("viewer.commands.watermark"), "Tools", 0, 0, &ViewerWindow::watermarkPages);
     add("sign.seal", i18n::tr("viewer.seal.title"), "Tools", 0, 0, &ViewerWindow::sealDocument);
     using Tool = ViewerWindow::Tool;

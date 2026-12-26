@@ -34,6 +34,9 @@ test('marks', executable('marks_test', 'tests/marks_test.cpp', link_with: _model
 test('remarks', executable('remarks_test', 'tests/remarks_test.cpp', link_with: _model,
   include_directories: include_directories('src'), cpp_args: _warnings))
 
+test('chapters', executable('chapters_test', 'tests/chapters_test.cpp', 'src/chapters.cpp',
+  include_directories: include_directories('src'), cpp_args: _warnings))
+
 test('page_order', executable('page_order_test', 'tests/page_order_test.cpp', link_with: _model,
   include_directories: include_directories('src'), cpp_args: _warnings))
 
@@ -83,6 +86,8 @@ _app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
 _viewer_app = shared_library('andromeda-viewer',
   'src/annotations.cpp',
   'src/app_main.cpp',
+  'src/chapters.cpp',
+  'src/chapters_view.cpp',
   'src/form_maker.cpp',
   'src/hide_view.cpp',
   'src/keep_reading.cpp',
@@ -108,6 +113,7 @@ _viewer_app = shared_library('andromeda-viewer',
   'src/viewer_tabs.cpp',
   'src/viewer_window.cpp',
   'src/viewer_window_bar.cpp',
+  'src/viewer_window_chapters.cpp',
   'src/viewer_window_marks.cpp',
   'src/viewer_window_office.cpp',
   'src/viewer_window_edit.cpp',
