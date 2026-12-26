@@ -350,8 +350,16 @@ namespace viewer {
     void forgetNodes();
     void forgetCaption();
     void forgetSidebar();
-    // `then` runs once the file on disk holds every edit.
-    void saveThen(std::function<void()> then);
+    // What a save writes to: the file, only while it is the version `over`, or a copy beside it.
+    struct SaveTo {
+      std::optional<FileId> over;
+      bool copy = false;
+    };
+    // `then` runs once a file on disk holds every edit. A file that changed since it was opened stays as it is
+    // until askChanged has an answer.
+    void saveThen(std::function<void()> then) { saveTo({.over = m_identity}, std::move(then)); }
+    void saveTo(const SaveTo& to, std::function<void()> then);
+    void askChanged(const FileId& other, std::function<void()> then);
     // `ready` gets the document with every edit, open for reading, or null when that failed.
     void openCopy(std::function<void(std::shared_ptr<preview::SharedFd> copy)> ready);
     void tellPrintFailed(const char* reason);
