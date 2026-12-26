@@ -31,5 +31,9 @@ recognition, PP-OCRv5 Latin recognition and the PP-LCNet text line orientation c
 andromeda-picture-text-models; PP-OCRv5 recognition of Chinese and Japanese, Devanagari and Cyrillic is downloaded on
 request (system/data/picture-text-models.toml).
 
+libdesk-ui/assets/andromeda-wallpaper.png is made from "Andromeda Galaxy (with h-alpha)" by Adam Evans, CC BY 2.0
+(https://creativecommons.org/licenses/by/2.0/), rebuilt in 3D with drawn stars. Original:
+https://commons.wikimedia.org/wiki/File:Andromeda_Galaxy_(with_h-alpha)_rotated.jpg
+
 Contributions are accepted under GPL-3.0-or-later. Sign off each commit (git commit -s) to certify the Developer
 Certificate of Origin: https://developercertificate.org

@@ -1,0 +1,23 @@
+--- a/backend/drm/drm.c
++++ b/backend/drm/drm.c
+@@ -883,6 +883,20 @@
+ 		return false;
+ 	}
+ 
++	// Only libliftoff puts a layer on a plane, and a secondary GPU only gets the primary buffer: elsewhere the frame
++	// would lack what the layer shows.
++	if ((state->committed & WLR_OUTPUT_STATE_LAYERS) &&
++			(conn->crtc == NULL || conn->crtc->liftoff == NULL ||
++			conn->backend->mgpu_renderer.wlr_rend != NULL)) {
++		for (size_t i = 0; i < state->layers_len; i++) {
++			if (state->layers[i].buffer != NULL) {
++				wlr_drm_conn_log(conn, WLR_DEBUG,
++					"Can't show an output layer without libliftoff");
++				return false;
++			}
++		}
++	}
++
+ 	if (test_only && conn->backend->mgpu_renderer.wlr_rend) {
+ 		// If we're running as a secondary GPU, we can't perform an atomic
+ 		// commit without blitting a buffer.
