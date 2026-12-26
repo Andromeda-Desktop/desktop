@@ -115,8 +115,9 @@ namespace andromeda {
     m_server->cursor()->beginClientResize(this, event->seat, event->serial, event->edges);
   }
 
-  void View::leaveDrag() {
-    if (Cursor* cursor = m_server->cursor(); cursor != nullptr && cursor->isDraggingView(this)) {
+  void View::leaveGrab() {
+    if (Cursor* cursor = m_server->cursor();
+        cursor != nullptr && (cursor->isDraggingView(this) || cursor->isResizingView(this))) {
       cursor->resetMode();
     }
   }
@@ -149,7 +150,7 @@ namespace andromeda {
       return;
     }
     if (maximized) {
-      leaveDrag();
+      leaveGrab();
     }
     // Record the target before cancelSizeAnimation synchronizes the current
     // presentation back through ScratchpadManager.
@@ -429,7 +430,7 @@ namespace andromeda {
       return;
     }
     if (maximized) {
-      leaveDrag();
+      leaveGrab();
     }
     const bool leavingFullscreen = maximized && scheduledFullscreen();
     if (leavingFullscreen) {
@@ -868,6 +869,9 @@ namespace andromeda {
     if (!floating && m_minimized) {
       setMinimized(false);
     }
+    if (const Cursor* cursor = m_server->cursor(); cursor != nullptr && cursor->isResizingView(this)) {
+      leaveGrab();
+    }
     if (!floating) {
       clearSnapState();
     }
@@ -1088,7 +1092,7 @@ namespace andromeda {
   void View::setFullscreen(bool fullscreen, FullscreenExitLayout exitLayout) {
     assert(!attached());
     if (fullscreen) {
-      leaveDrag();
+      leaveGrab();
     }
     dropAside();
     m_deferredUnfullscreen.clear();
