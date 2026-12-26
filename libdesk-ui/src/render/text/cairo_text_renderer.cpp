@@ -2434,7 +2434,8 @@ bool CairoTextRenderer::buildAtlasQuads(
           }
           const bool color = &from == &m_colorAtlas;
           QuadRun& quads = runFor(color, color ? 0U : ink, glyph->page);
-          const auto page = static_cast<float>(from.size());
+          const auto page = static_cast<float>(from.size(glyph->page));
+          const auto pageHeight = static_cast<float>(from.pageHeight(glyph->page));
           const auto x0 = static_cast<float>(lineX + whole + glyph->left);
           const auto y0 = static_cast<float>(
               baseline + std::lround(static_cast<double>(info.geometry.y_offset) / PANGO_SCALE) + glyph->top
@@ -2442,9 +2443,9 @@ bool CairoTextRenderer::buildAtlasQuads(
           const float x1 = x0 + glyph->width;
           const float y1 = y0 + glyph->height;
           const float u0 = glyph->x / page;
-          const float v0 = glyph->y / page;
+          const float v0 = glyph->y / pageHeight;
           const float u1 = (glyph->x + glyph->width) / page;
-          const float v1 = (glyph->y + glyph->height) / page;
+          const float v1 = (glyph->y + glyph->height) / pageHeight;
           quads.positions.insert(quads.positions.end(), {x0, y0, x1, y0, x0, y1, x0, y1, x1, y0, x1, y1});
           quads.texcoords.insert(quads.texcoords.end(), {u0, v0, u1, v0, u0, v1, u0, v1, u1, v0, u1, v1});
         }

@@ -6,6 +6,7 @@
 #include <utility>
 #include <cstdio>
 #include <cstdlib>
+#include <string_view>
 
 namespace {
   bool inventory() { static const bool enabled=std::getenv("ANDROMEDA_RENDER_INVENTORY")!=nullptr; return enabled; }
@@ -63,20 +64,20 @@ void TextGlyphAtlas::abandon() noexcept {
   forgetGlyphs();
 }
 
-bool TextGlyphAtlas::placeIn(std::vector<Shelf>& shelves, int& nextY, int width, int height, int& x, int& y) {
-  if (width > m_size || height > m_size) {
+bool TextGlyphAtlas::placeIn(std::vector<Shelf>& shelves, int& nextY, int pageWidth, int pageHeight, int width, int height, int& x, int& y) {
+  if (width > pageWidth || height > pageHeight) {
     return false;
   }
   // The lowest shelf that fits, wasting at most a quarter of its height.
   Shelf* best = nullptr;
   for (Shelf& shelf : shelves) {
-    if (shelf.height >= height && shelf.height <= height + height / 4 + 2 && shelf.x + width <= m_size
+    if (shelf.height >= height && shelf.height <= height + height / 4 + 2 && shelf.x + width <= pageWidth
         && (best == nullptr || shelf.height < best->height)) {
       best = &shelf;
     }
   }
   if (best == nullptr) {
-    if (nextY + height > m_size) {
+    if (nextY + height > pageHeight) {
       return false;
     }
     best = &shelves.emplace_back(Shelf{.y = nextY, .height = height, .x = 0});
@@ -89,7 +90,7 @@ bool TextGlyphAtlas::placeIn(std::vector<Shelf>& shelves, int& nextY, int width,
 }
 
 bool TextGlyphAtlas::place(int width, int height, int& x, int& y) {
-  if (!placeIn(m_shelves, m_nextShelfY, width, height, x, y)) return false;
+  if (!placeIn(m_shelves, m_nextShelfY, m_size, m_size, width, height, x, y)) return false;
   if(inventory()) std::fprintf(stderr,"TEXMEM atlas_place gen=%llu id=%u page=%llu x=%d y=%d w=%d h=%d\n",static_cast<unsigned long long>(m_texture.generation),static_cast<unsigned>(m_texture.id.value()),static_cast<unsigned long long>(m_generation),x,y,width,height);
   return true;
 }
@@ -100,11 +101,15 @@ bool TextGlyphAtlas::paged() const noexcept {
 }
 
 bool TextGlyphAtlas::placePaged(TextureManager& textures,int width,int height,int& x,int& y,std::uint16_t& page) {
-  if (width > m_size || height > m_size) return false;
+  // Proof-only: a small first coverage page and larger stable later pages; the old pixel budget still holds.
+  static const char* const tieredMode = std::getenv("ANDROMEDA_TEST_ATLAS_TIERED");
+  const bool tiered = tieredMode != nullptr && m_format == TextureDataFormat::Alpha;
+  const bool rectangular = tiered && std::string_view(tieredMode) == "rect";
+  if ((!tiered && (width > m_size || height > m_size)) || width > m_maxSize || height > m_maxSize) return false;
   if (place(width,height,x,y)) return true;
   for (std::size_t i=0;i<m_extraPages.size();++i) {
     auto& p=m_extraPages[i];
-    if (placeIn(p.shelves,p.nextShelfY,width,height,x,y)) {
+    if (placeIn(p.shelves,p.nextShelfY,p.texture.width,p.texture.height,width,height,x,y)) {
       page=static_cast<std::uint16_t>(i+1);
       return true;
     }
@@ -115,19 +120,46 @@ bool TextGlyphAtlas::placePaged(TextureManager& textures,int width,int height,in
     const int requested=std::atoi(limit);
     if(requested>0) cap=std::min(cap,static_cast<std::size_t>(requested));
   }
-  if (m_extraPages.size()+1>=cap) {
+  std::size_t used=static_cast<std::size_t>(m_size)*m_size;
+  for (const auto& p:m_extraPages) used+=static_cast<std::size_t>(p.texture.width)*p.texture.height;
+  const std::size_t budget=static_cast<std::size_t>(m_maxSize)*m_maxSize;
+  if (m_extraPages.size()+1>=cap || used>=budget) {
     ++proofFallbacks;
     return false;
   }
-  const std::vector<std::uint8_t> zeros(static_cast<std::size_t>(m_size)*m_size*bytesPerTexel(),0);
-  TextureHandle next=textures.loadFromPixels(zeros.data(),m_size,m_size,m_format,TextureFilter::Linear);
+  int nextWidth=m_size, nextHeight=m_size;
+  if(rectangular) {
+    // Power-of-two dimensions retain exact binary UV normalisation.
+    auto floorPow2=[](std::size_t limit) {
+      int n=1;
+      while(static_cast<std::size_t>(n)*2<=limit) n*=2;
+      return n;
+    };
+    const auto remain=budget-used;
+    nextWidth=floorPow2(std::min<std::size_t>(m_maxSize,remain));
+    nextHeight=floorPow2(std::min<std::size_t>(m_maxSize/2,remain/nextWidth));
+    if(nextHeight<height) {
+      nextHeight=floorPow2(std::min<std::size_t>(m_maxSize,remain));
+      nextWidth=floorPow2(std::min<std::size_t>(m_maxSize/2,remain/nextHeight));
+    }
+  } else if(tiered) {
+    const int remaining=static_cast<int>(std::sqrt(static_cast<double>(budget-used)));
+    nextWidth=nextHeight=std::min({remaining,m_maxSize,std::max({1280,width,height})});
+  }
+  if (nextWidth<width || nextHeight<height || nextWidth<=0 || nextHeight<=0 ||
+      static_cast<std::size_t>(nextWidth)*nextHeight>budget-used) {
+    ++proofFallbacks;
+    return false;
+  }
+  const std::vector<std::uint8_t> zeros(static_cast<std::size_t>(nextWidth)*nextHeight*bytesPerTexel(),0);
+  TextureHandle next=textures.loadFromPixels(zeros.data(),nextWidth,nextHeight,m_format,TextureFilter::Linear);
   if (next.id==0) return false;
   m_extraPages.push_back({.texture=next});
   auto& p=m_extraPages.back();
   page=static_cast<std::uint16_t>(m_extraPages.size());
   ++proofGrowths;
-  std::fprintf(stderr,"ATLASPROOF page added size=%d index=%u format=%d\n",m_size,static_cast<unsigned>(page),static_cast<int>(m_format));
-  return placeIn(p.shelves,p.nextShelfY,width,height,x,y);
+  std::fprintf(stderr,"ATLASPROOF page added size=%d height=%d index=%u format=%d\n",nextWidth,nextHeight,static_cast<unsigned>(page),static_cast<int>(m_format));
+  return placeIn(p.shelves,p.nextShelfY,nextWidth,nextHeight,width,height,x,y);
 }
 
 bool TextGlyphAtlas::growPreserving(TextureManager& textures) {

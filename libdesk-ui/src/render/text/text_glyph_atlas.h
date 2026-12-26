@@ -37,7 +37,12 @@ public:
   }
   [[nodiscard]] std::uint64_t generation() const noexcept { return m_generation; }
   [[nodiscard]] std::uint64_t contentGeneration() const noexcept { return m_contentGeneration; }
-  [[nodiscard]] int size() const noexcept { return m_size; }
+  [[nodiscard]] int size(std::uint16_t page = 0) const noexcept {
+    return page == 0 ? m_size : page <= m_extraPages.size() ? m_extraPages[page - 1].texture.width : 0;
+  }
+  [[nodiscard]] int pageHeight(std::uint16_t page = 0) const noexcept {
+    return page == 0 ? m_size : page <= m_extraPages.size() ? m_extraPages[page - 1].texture.height : 0;
+  }
   // Frees the page (GPU context current). abandon() forgets it after the context was lost.
   void clear(TextureManager* textures);
   void abandon() noexcept;
@@ -70,7 +75,7 @@ private:
   [[nodiscard]] int bytesPerTexel() const noexcept { return m_format == TextureDataFormat::Rgba ? 4 : 1; }
   // False when the page is full.
   bool place(int width, int height, int& x, int& y);
-  bool placeIn(std::vector<Shelf>& shelves, int& nextY, int width, int height, int& x, int& y);
+  bool placeIn(std::vector<Shelf>& shelves, int& nextY, int pageWidth, int pageHeight, int width, int height, int& x, int& y);
   bool placePaged(TextureManager& textures, int width, int height, int& x, int& y, std::uint16_t& page);
   bool paged() const noexcept;
   void forgetGlyphs();
