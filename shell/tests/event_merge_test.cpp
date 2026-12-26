@@ -109,5 +109,20 @@ int main() {
     ok = expect(merged.size() == 2, "differing titles merged") && ok;
   }
 
+  // A calendar that failed to sync keeps its events; the others show what the sync brought.
+  {
+    const auto of = [](CalendarEvent e, std::string calendarId) {
+      e.calendarId = std::move(calendarId);
+      return e;
+    };
+    const std::vector<CalendarEvent> known{
+        of(event("Calendar", "Old", 60, 90), "work"),
+        of(event("Calendar", "Dentist", 120, 150), "home"),
+        of(event("Calendar", "Match", 180, 210), "removed"),
+    };
+    const auto after = calendar::keepFailedCalendars({of(event("Calendar", "New", 60, 90), "work")}, known, {"home"});
+    ok = expect(titles(after) == std::vector<std::string>{"New", "Dentist"}, "a failed calendar lost its events") && ok;
+  }
+
   return ok ? 0 : 1;
 }
