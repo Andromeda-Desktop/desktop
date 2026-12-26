@@ -165,6 +165,8 @@ public:
   void toggleMute();
   void setSpeed(double speed);
   void setRepeat(Repeat repeat);
+  // Normal speed and no repeat. Both are set from the video controls: music has no button that shows or ends them.
+  void resetModes();
   void setOutput(const std::string& id);
   // The lowest the bottom of a subtitle may sit, in percent of the video area's height from its top.
   void setSubtitleCeiling(int percent = 150);
