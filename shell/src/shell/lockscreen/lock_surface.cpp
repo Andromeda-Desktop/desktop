@@ -958,7 +958,6 @@ void LockSurface::startExitTransition() {
   invalidateSleepFrame();
   m_enterTransitionRequested = false;
   if (m_transitionPhase == TransitionPhase::ExitComplete
-      || m_transitionPhase == TransitionPhase::ExitEndpoint
       || m_transitionPhase == TransitionPhase::Exiting) {
     return;
   }
@@ -986,15 +985,15 @@ void LockSurface::startExitTransition() {
   syncTransitionCover();
   if (m_transitionProgress <= 0.0F) {
     m_transitionProgress = 0.0F;
-    m_transitionPhase = TransitionPhase::ExitEndpoint;
+    m_transitionPhase = TransitionPhase::ExitComplete;
     syncTransitionCover();
-    requestRedraw();
+    notifyTransitionStateChanged();
     return;
   }
 
   m_transitionPhase = TransitionPhase::Exiting;
   syncTransitionCover();
-  const float durationMs = kLockTransitionDurationMs * m_transitionProgress;
+  const float durationMs = kUnlockTransitionDurationMs * m_transitionProgress;
   // Timer: the shader transition runs for its full duration.
   m_transitionAnimation = m_animations.animateTimer(
       m_transitionProgress, 0.0F, durationMs, Easing::EaseInOutCubic,
@@ -1005,9 +1004,11 @@ void LockSurface::startExitTransition() {
       [this] {
         m_transitionAnimation = 0;
         m_transitionProgress = 0.0F;
-        m_transitionPhase = TransitionPhase::ExitEndpoint;
+        // Ends here and not on a last frame's callback: when the frame before already showed progress 0, that frame
+        // changes nothing, is not committed, and its callback never comes.
+        m_transitionPhase = TransitionPhase::ExitComplete;
         syncTransitionCover();
-        requestRedraw();
+        notifyTransitionStateChanged();
       },
       this
   );
@@ -1459,7 +1460,6 @@ void LockSurface::notifyTransitionStateChanged() {
     // An unlock that ends the transition drops the waiting play.
     if (m_locked
         && m_transitionPhase != TransitionPhase::Exiting
-        && m_transitionPhase != TransitionPhase::ExitEndpoint
         && m_transitionPhase != TransitionPhase::ExitComplete) {
       startIntro(intro);
     }
@@ -3120,8 +3120,7 @@ void LockSurface::syncBlurRegion(bool enabled, std::uint32_t width, std::uint32_
 
 void LockSurface::onGpuResourcesInvalidated() {
   invalidateSleepFrame();
-  const bool exitWasActive =
-      m_transitionPhase == TransitionPhase::Exiting || m_transitionPhase == TransitionPhase::ExitEndpoint;
+  const bool exitWasActive = m_transitionPhase == TransitionPhase::Exiting;
   const bool entryWasActive = m_transitionPhase == TransitionPhase::Cover
       || m_transitionPhase == TransitionPhase::FinalPrime
       || m_transitionPhase == TransitionPhase::Ready
@@ -3152,8 +3151,7 @@ void LockSurface::prepareForGraphicsReset() noexcept {
 void LockSurface::forceRepaintAfterResume() {
   invalidateSleepFrame();
   discardPendingFrameCallback();
-  const bool exiting =
-      m_transitionPhase == TransitionPhase::Exiting || m_transitionPhase == TransitionPhase::ExitEndpoint;
+  const bool exiting = m_transitionPhase == TransitionPhase::Exiting;
   cancelTransitionAnimation();
   if (exiting) {
     m_transitionPhase = TransitionPhase::ExitComplete;
@@ -3222,8 +3220,7 @@ void LockSurface::handleSleepFrameDone(void* data, wl_callback* callback, std::u
 }
 
 bool LockSurface::wantsFrameDone() const {
-  return m_transitionPhase == TransitionPhase::Cover || m_transitionPhase == TransitionPhase::FinalPrime
-      || m_transitionPhase == TransitionPhase::ExitEndpoint;
+  return m_transitionPhase == TransitionPhase::Cover || m_transitionPhase == TransitionPhase::FinalPrime;
 }
 
 void LockSurface::onFrameCallbackDone() {
@@ -3237,11 +3234,6 @@ void LockSurface::onFrameCallbackDone() {
     if (m_enterTransitionRequested) {
       beginEnterAnimation();
     }
-    notifyTransitionStateChanged();
-    return;
-  }
-  if (m_transitionPhase == TransitionPhase::ExitEndpoint) {
-    m_transitionPhase = TransitionPhase::ExitComplete;
     notifyTransitionStateChanged();
   }
 }

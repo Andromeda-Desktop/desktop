@@ -452,7 +452,7 @@ void LockScreen::unlock() {
   }
   tryFinishAnimatedUnlock();
   if (unlocking()) {
-    const auto timeoutMs = static_cast<std::int64_t>(std::ceil(kLockTransitionDurationMs)) + 1000;
+    const auto timeoutMs = static_cast<std::int64_t>(std::ceil(kUnlockTransitionDurationMs)) + 300;
     m_unlockTransitionTimer.start(std::chrono::milliseconds(timeoutMs), [this] {
       if (!unlocking()) {
         return;
