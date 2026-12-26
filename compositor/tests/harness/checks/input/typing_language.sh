@@ -69,8 +69,9 @@ exec {lock_fd}<> "$LOCK_FIFO"
 "$ANDROMEDA_LOCK_CLIENT" <&"$lock_fd" > "$LOCK_LOG" 2>&1 &
 lock_pid=$!
 await_events "$LOCK_LOG" locked 1 "the lock"
+expect_layout "English (US)" "the lock screen"
 super_space
-expect_layout "English (US)" "Super+Space on the lock screen"
+expect_layout "Nepali" "Super+Space on the lock screen"
 
 "$DESKTOP" settings-set input.keyboard.layout us
 super_space

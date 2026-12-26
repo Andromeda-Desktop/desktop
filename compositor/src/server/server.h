@@ -551,6 +551,9 @@ namespace andromeda {
     bool cycleKeyboardLayout();
     // Switch to a named layout through a compatible physical keyboard; false when none has it.
     bool setKeyboardLayout(std::string_view layout);
+    // Leaves a layout that types no Latin letters, such as Nepali, for one that does while the session is locked: a
+    // password typed in the wrong script fails with no hint why. The layout can still be changed on the lock screen.
+    void usePasswordLayout();
     // A physical keyboard changed groups through real input. It becomes the
     // canonical source for IPC state and compatible keyboard synchronization.
     void keyboardLayoutChanged(Keyboard* origin);
@@ -569,6 +572,7 @@ namespace andromeda {
     struct KeyboardLayoutState {
       std::vector<std::string> names;
       uint32_t currentIndex = 0;
+      xkb_keymap* keymap = nullptr; // the keyboard's own; not referenced
     };
     // The canonical physical keyboard's layout vocabulary and effective group.
     // Nullopt when no configured physical keyboard exists.
@@ -1273,6 +1277,8 @@ namespace andromeda {
     // unlocking restores focus there instead of wherever the cursor rests.
     // Empty when no window was focused or that output is gone.
     std::string m_lockFocusOutput;
+    // The layout the lock left for one that types Latin letters; unlocking goes back to it. Empty when it stayed.
+    std::string m_layoutBeforeLock;
     struct BindCooldown {
       std::string submap;
       uint32_t modifiers = 0;
