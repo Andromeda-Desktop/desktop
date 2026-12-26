@@ -9,6 +9,7 @@ pub mod font;
 pub mod media;
 pub mod paper;
 pub mod proto;
+pub mod select;
 pub mod turn;
 pub mod system_fonts;
 pub use andromeda_sandbox as sandbox;
