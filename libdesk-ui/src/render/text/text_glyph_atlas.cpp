@@ -16,6 +16,7 @@ namespace {
     return size==256||size==512||size==1024?std::min(size,maximum):maximum;
   }
   thread_local std::uint64_t proofGrowths=0;
+  thread_local std::uint64_t proofFallbacks=0;
   bool preserveGrowth() { static const bool enabled=std::getenv("ANDROMEDA_TEST_ATLAS_PRESERVE")!=nullptr; return enabled; }
 
   constexpr int kPad = 1; // empty texels around each glyph, so linear filtering never reads a neighbour
@@ -29,6 +30,7 @@ std::size_t TextGlyphAtlas::KeyHash::operator()(const Key& k) const noexcept {
 }
 
 std::uint64_t textAtlasProofGrowths() noexcept { return proofGrowths; }
+std::uint64_t textAtlasProofFallbacks() noexcept { return proofFallbacks; }
 
 TextGlyphAtlas::TextGlyphAtlas(TextureDataFormat format,int size):m_format(format),m_size(initialSize(size)),m_maxSize(size) {}
 
@@ -108,8 +110,15 @@ bool TextGlyphAtlas::placePaged(TextureManager& textures,int width,int height,in
     }
   }
   // The old physical pixel budget is a hard cap; a failed admission falls back to the layout raster.
-  const std::size_t cap=static_cast<std::size_t>(m_maxSize/m_size)*(m_maxSize/m_size);
-  if (m_extraPages.size()+1>=cap) return false;
+  std::size_t cap=static_cast<std::size_t>(m_maxSize/m_size)*(m_maxSize/m_size);
+  if (const char* limit=std::getenv("ANDROMEDA_TEST_ATLAS_CAP")) {
+    const int requested=std::atoi(limit);
+    if(requested>0) cap=std::min(cap,static_cast<std::size_t>(requested));
+  }
+  if (m_extraPages.size()+1>=cap) {
+    ++proofFallbacks;
+    return false;
+  }
   const std::vector<std::uint8_t> zeros(static_cast<std::size_t>(m_size)*m_size*bytesPerTexel(),0);
   TextureHandle next=textures.loadFromPixels(zeros.data(),m_size,m_size,m_format,TextureFilter::Linear);
   if (next.id==0) return false;
