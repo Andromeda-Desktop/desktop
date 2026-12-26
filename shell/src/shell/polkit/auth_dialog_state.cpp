@@ -11,6 +11,8 @@ AuthDialogActions AuthDialogState::handle(AuthDialogEvent event) {
   case AuthDialogEvent::PolkitWaiting:
     if (m_polkit == PolkitPhase::None) {
       m_polkit = PolkitPhase::Waiting;
+      // A new request may reuse a dialog that is still open from the last one.
+      actions.clearInput = m_mode == AuthDialogMode::Polkit;
     }
     actions.syncPanel = m_mode == AuthDialogMode::Polkit;
     break;
@@ -24,6 +26,7 @@ AuthDialogActions AuthDialogState::handle(AuthDialogEvent event) {
   case AuthDialogEvent::PolkitEnded:
   case AuthDialogEvent::PolkitAgentRemoved:
     m_polkit = PolkitPhase::None;
+    actions.clearInput = m_mode == AuthDialogMode::Polkit;
     // Deferred close: a chained BeginAuthentication in the same burst reuses the open dialog.
     actions.armIdleTimer = m_mode == AuthDialogMode::Polkit;
     break;
@@ -76,6 +79,6 @@ AuthDialogActions AuthDialogState::handle(AuthDialogEvent event) {
     }
     break;
   }
-  actions.clearInput = m_mode != before;
+  actions.clearInput |= m_mode != before;
   return actions;
 }

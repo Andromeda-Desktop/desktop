@@ -2198,6 +2198,21 @@ if build_tests
       ],
       depends: polkit_owner_exe,
     )
+    polkit_queue_exe = executable('polkit_queue_integration_test',
+      sources: files('tests/polkit_queue_integration_test.cpp'),
+      include_directories: include_directories('.'),
+      dependencies: desk_system_dep,
+      link_args: ['-Wl,--wrap=access,--wrap=connect'],
+      override_options: ['b_ndebug=false'],
+    )
+    test('polkit_queue_integration', dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', polkit_queue_exe.full_path(),
+      ],
+      depends: polkit_queue_exe,
+    )
     name_owner_watch_integration_exe = executable('name_owner_watch_integration_test',
       sources: files('tests/name_owner_watch_integration_test.cpp'),
       dependencies: noctalia_core_dep,

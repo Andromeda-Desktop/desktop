@@ -400,6 +400,7 @@ void PolkitPanel::doUpdate(Renderer& renderer) {
     return;
   }
   const PolkitRequest request = agent->pendingRequest();
+  m_shownCookie = request.cookie;
   if (m_titleLabel != nullptr) {
     m_titleLabel->setText(i18n::tr("auth.polkit.title"));
   }
@@ -608,7 +609,7 @@ void PolkitPanel::submit(std::string_view response) {
     return;
   }
   PolkitAgent* agent = m_agentProvider != nullptr ? m_agentProvider() : nullptr;
-  if (agent == nullptr || m_input == nullptr) {
+  if (agent == nullptr || m_input == nullptr || agent->pendingRequest().cookie != m_shownCookie) {
     return;
   }
   std::string password = response.empty() ? m_input->value() : std::string(response);
