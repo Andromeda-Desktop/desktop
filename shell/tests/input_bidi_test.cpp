@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <glib.h>
 #include <linux/input-event-codes.h>
 #include <string>
 #include <string_view>
@@ -178,6 +179,27 @@ int main() {
     TEST_CHECK(std::abs(label.x()) < 0.5F);
     TEST_CHECK(pressKey(input, XKB_KEY_Left) == 4);
     TEST_CHECK(pressKey(input, XKB_KEY_Right) == 5);
+  }
+
+  // A vowel sign has the place of the letter it belongs to: the drawn text starts and ends with whole letters, also
+  // where a long value is scrolled.
+  {
+    const std::string name = "बिना क्षितिज ";
+    Input input;
+    TEST_CHECK(layOut(renderer, input, name).text() == name);
+    std::string value;
+    for (int i = 0; i < 40; ++i) {
+      value += name;
+    }
+    layOut(renderer, input, value);
+    for (int i = 0; i < 60; ++i) {
+      pressKey(input, XKB_KEY_Left);
+      input.layout(renderer);
+      const std::string shown(findLabel(input)->text());
+      TEST_CHECK(value.contains(shown));
+      TEST_CHECK(!g_unichar_ismark(g_utf8_get_char(shown.c_str())));
+      TEST_CHECK(!shown.starts_with("ष")); // the second half of a joined pair
+    }
   }
 
   // Pango lays Arabic out as an RTL paragraph even in an LTR UI. The label sits flush with the
