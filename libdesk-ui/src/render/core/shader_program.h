@@ -1,6 +1,7 @@
 #pragma once
 
 #include <GLES2/gl2.h>
+#include <EGL/egl.h>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -44,6 +45,10 @@ public:
 
   // Frees the driver's shader compiler state if a program compiled since the last call; true when it did.
   static bool releaseCompiler();
+
+  // Only registered EGL contexts can adopt preloaded programs from a verified share group.
+  static void registerPreloadContext(EGLDisplay display, EGLContext context, EGLContext share);
+  static void unregisterPreloadContext(EGLDisplay display, EGLContext context, bool retireGroup);
 
   // Loads, into the current context, the cached programs that appId created before its last first frame. A later
   // create() of the same sources, in a context that shares with this one, adopts the loaded program. Runs off the
