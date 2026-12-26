@@ -39,9 +39,22 @@ test = "tests/e2e/$(realpath --relative-to="$root/tests/e2e" "$tmp")/skip.sh"
 EOF
 cat > "$tmp/meson-info/intro-tests.json" << EOF
 [{"name": "where-check", "cmd": ["/usr/bin/bash", "$root/tools/where.sh"], "depends": []},
- {"name": "bad", "cmd": ["$tmp/bad"], "depends": []}]
+ {"name": "bad", "cmd": ["$tmp/bad"], "depends": []},
+ {"name": "read_aloud", "cmd": ["$tmp/read_aloud_test"], "depends": ["read_aloud_test@exe"]}]
 EOF
-echo '[]' > "$tmp/meson-info/intro-targets.json"
+cat > "$tmp/meson-info/intro-targets.json" << EOF
+[{"id": "read_aloud_test@exe", "target_sources": [{"sources": ["$root/shell/tests/read_aloud_test.cpp"]}]}]
+EOF
+cat >> "$tmp/map.toml" << 'EOF'
+[[feature]]
+name = "folder a test comes from"
+build = "shell"
+test = "shell/tests"
+[[feature]]
+name = "folder no test comes from"
+build = "shell"
+test = "shell/data"
+EOF
 cat > "$tmp/quiet.sh" << EOF
 #!/usr/bin/env bash
 case \$1 in
@@ -75,4 +88,6 @@ expect "script no test calls" 3 "verify script no test calls: NOT RUN (build she
 expect "folder of another module" 3 "verify folder of another module: NOT RUN (build shell, tools/tests is not part of the shell module)"
 expect "nothing named" 4 "verify nothing named: NO TEST (build shell)"
 expect "cannot run here" 77 "verify cannot run here: SKIPPED (build shell, e2e skip: no test device here)"
+expect "folder a test comes from" 0 "verify folder a test comes from: PASS (build shell, test shell: 1 passed)"
+expect "folder no test comes from" 3 "verify folder no test comes from: NOT RUN (build shell, no test of the shell suite comes from shell/data)"
 exit "$fail"

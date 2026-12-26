@@ -6,8 +6,9 @@
 #   SKIPPED   the test ran and reported that this machine cannot run it                            exit 77
 #   NOT RUN   the map names a test, and no registered test of the module runs it                   exit 3
 #   NO TEST   the map names no test and no scenario                                                exit 4
-# A file or script counts as run only when a registered test of the module compiles or calls it; a directory runs the
-# module's whole suite when it is part of that module. Build and unit suites reuse tools/quiet.sh results; E2E
+# A file or script counts as run only when a registered test of the module compiles or calls it. A folder runs the
+# module's whole suite, and only when a registered test compiles or calls a file in it (meson) or it lies in a crate
+# and holds Rust files (cargo). Build and unit suites reuse tools/quiet.sh results; E2E
 # scripts, harness checks and scenarios always run. $VERIFY_MAP and $VERIFY_QUIET replace the map and quiet.sh in
 # tools/tests/verify_test.sh.
 set -uo pipefail
@@ -72,11 +73,19 @@ if os.path.isdir(subprojects):
     trees += [os.path.realpath(os.path.join(subprojects, d)) for d in os.listdir(subprojects)]
 inside = any(os.path.realpath(path) == t or os.path.realpath(path).startswith(t + os.sep) for t in trees)
 
-if os.path.isdir(path):
-    print("suite" if inside else f"none {test} is not part of the {build} module")
+real = os.path.realpath(path)
+folder = os.path.isdir(path)
+if folder and not inside:
+    print(f"none {test} is not part of the {build} module")
     sys.exit()
 if kind == "cargo":
-    if inside and path.endswith(".rs"):
+    if folder:
+        up, crate = real, False
+        while up.startswith(src) and not crate:
+            crate, up = os.path.isfile(os.path.join(up, "Cargo.toml")), os.path.dirname(up)
+        rust = any(n.endswith(".rs") for _, _, names in os.walk(real) for n in names)
+        print("suite" if crate and rust else f"none cargo runs no test from {test}")
+    elif inside and path.endswith(".rs"):
         print("test " + os.path.splitext(os.path.basename(path))[0])
     else:
         print(f"none cargo does not run {test}")
@@ -90,12 +99,19 @@ try:
 except OSError:
     print(f"none {place} has no record of its tests")
     sys.exit()
+if folder:
+    def below(p):
+        p = os.path.realpath(p)
+        return p == real or p.startswith(real + os.sep)
+    built = {t["id"] for t in targets for s in t["target_sources"] if any(below(p) for p in s.get("sources", []))}
+    ran = any(built & set(t["depends"]) or any(a.startswith("/") and below(a) for a in t["cmd"]) for t in tests)
+    print("suite" if ran else f"none no test of the {build} suite comes from {test}")
+    sys.exit()
 if not os.path.exists(path):
     names = [t["name"] for t in tests if t["name"] == test]
 elif path.endswith((".sh", ".py")):
-    names = [t["name"] for t in tests if any(os.path.realpath(a) == os.path.realpath(path) for a in t["cmd"])]
+    names = [t["name"] for t in tests if any(os.path.realpath(a) == real for a in t["cmd"])]
 else:
-    real = os.path.realpath(path)
     built = {t["id"] for t in targets for s in t["target_sources"]
              if any(os.path.realpath(p) == real for p in s.get("sources", []))}
     names = [t["name"] for t in tests if built & set(t["depends"])]
