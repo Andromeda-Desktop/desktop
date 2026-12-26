@@ -1,0 +1,348 @@
+#include "render/gl_shared_context.h"
+#include "render/render_context.h"
+#include "render/render_target.h"
+#include "render/core/texture_manager.h"
+#include "render/scene/image_node.h"
+#include "render/scene/node.h"
+#include "render/scene/rect_node.h"
+#include "render/scene/text_node.h"
+
+#include <EGL/egl.h>
+#include <GLES2/gl2.h>
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <exception>
+#include <fstream>
+#include <memory>
+#include <random>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <time.h>
+#include <vector>
+
+// Diagnostic-only symbol from the paired ImageProgram build; no production interface.
+std::uint64_t imageStateProofDrawCount() noexcept;
+
+namespace {
+using Clock = std::chrono::steady_clock;
+using Gen = void (*)(GLsizei, GLuint*);
+using Delete = void (*)(GLsizei, const GLuint*);
+using Begin = void (*)(GLenum, GLuint);
+using End = void (*)(GLenum);
+using Result = void (*)(GLuint, GLenum, std::uint64_t*);
+constexpr GLenum kElapsed = 0x88bf;
+constexpr GLenum kResult = 0x8866;
+constexpr GLenum kDisjoint = 0x8fbb;
+
+void require(bool ok, const char* message) {
+  if (!ok) throw std::runtime_error(message);
+}
+double threadMs() {
+  timespec ts{};
+  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+  return static_cast<double>(ts.tv_sec) * 1000.0 + static_cast<double>(ts.tv_nsec) * 1e-6;
+}
+double wallMs() {
+  return std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count();
+}
+double percentile(std::vector<double> values, double p) {
+  require(!values.empty(), "empty measurements");
+  std::sort(values.begin(), values.end());
+  return values[static_cast<std::size_t>(p * static_cast<double>(values.size() - 1))];
+}
+
+struct TimerQuery {
+  Gen gen = reinterpret_cast<Gen>(eglGetProcAddress("glGenQueriesEXT"));
+  Delete del = reinterpret_cast<Delete>(eglGetProcAddress("glDeleteQueriesEXT"));
+  Begin begin = reinterpret_cast<Begin>(eglGetProcAddress("glBeginQueryEXT"));
+  End end = reinterpret_cast<End>(eglGetProcAddress("glEndQueryEXT"));
+  Result result = reinterpret_cast<Result>(eglGetProcAddress("glGetQueryObjectui64vEXT"));
+  GLuint id = 0;
+  TimerQuery() {
+    require(gen && del && begin && end && result, "GPU timer entry points unavailable");
+    gen(1, &id);
+    require(id != 0 && glGetError() == GL_NO_ERROR, "GPU timer creation failed");
+  }
+  ~TimerQuery() { if (id && del) del(1, &id); }
+  void start() {
+    begin(kElapsed, id);
+    require(glGetError() == GL_NO_ERROR, "GPU timer begin failed");
+  }
+  double stop() {
+    end(kElapsed);
+    require(glGetError() == GL_NO_ERROR, "GPU timer end failed");
+    glFinish();
+    std::uint64_t ns = 0;
+    result(id, kResult, &ns);
+    GLint disjoint = 0;
+    glGetIntegerv(kDisjoint, &disjoint);
+    require(glGetError() == GL_NO_ERROR, "GPU timer read failed");
+    return (disjoint || ns == 0) ? -1.0 : static_cast<double>(ns) * 1e-6;
+  }
+};
+
+RectNode* rect(Node& parent, float x, float y, float w, float h, Color col) {
+  auto r = std::make_unique<RectNode>();
+  r->setPosition(x, y);
+  r->setSize(w, h);
+  RoundedRectStyle style;
+  style.fill = col;
+  style.radius = Radii{0.0F};
+  r->setStyle(style);
+  return static_cast<RectNode*>(parent.addChild(std::move(r)));
+}
+
+struct Scene {
+  Node root;
+  Node* viewport = nullptr;
+  Node* content = nullptr;
+  RectNode* marker = nullptr;
+  std::vector<ImageNode*> images;
+  std::vector<TextureHandle> textures;
+  int icon = 64;
+  float scale = 1.0F;
+  int logicalHeight = 1080;
+  int columns = 0;
+  int rows = 0;
+  int totalImages = 0;
+  std::string kind;
+  Scene(RenderContext& context, int icon_, float scale_, int logicalHeight_, std::string_view kind_)
+      : icon(icon_), scale(scale_), logicalHeight(logicalHeight_), kind(kind_) {
+    root.setSize(1920, static_cast<float>(logicalHeight));
+    rect(root, 0, 0, 1920, static_cast<float>(logicalHeight), {0.10F,0.12F,0.15F,1});
+    rect(root, 0, 0, 150, static_cast<float>(logicalHeight), {0.14F,0.17F,0.22F,1});
+    rect(root, 150, 0, 1770, 72, {0.17F,0.19F,0.23F,1});
+
+    auto v = std::make_unique<Node>();
+    v->setPosition(160, 80);
+    v->setSize(1600, static_cast<float>(logicalHeight) - 120.0F);
+    v->setClipChildren(true);
+    viewport = root.addChild(std::move(v));
+
+    auto c = std::make_unique<Node>();
+    c->setSize(1600, static_cast<float>(logicalHeight) * 2.0F);
+    // All children are within the cell (including the caption/shadow allowance).
+    // This is a synthetic retained grid, not Files' actual virtual-grid layout engine.
+    c->setPaintContained(true);
+    content = viewport->addChild(std::move(c));
+
+    const float cellW = static_cast<float>(icon + 32);
+    const float cellH = static_cast<float>(icon + 48);
+    const float gap = 8;
+    columns = static_cast<int>(std::floor((1600.0F + gap) / (cellW + gap)));
+    rows = static_cast<int>(std::ceil((static_cast<float>(logicalHeight) - 120.0F) / (cellH + gap))) + 3;
+    totalImages = columns * rows;
+    std::mt19937 rng(8119 + static_cast<unsigned>(icon));
+    constexpr std::array<float, 6> aspects{1, 4.0F/3, 3.0F/2, 16.0F/9, 3.0F/4, 9.0F/16};
+    // Independent mixed-aspect thumbnail uploads, generated and retained identically in both modes.
+    textures.reserve(static_cast<std::size_t>(totalImages));
+    for (int i = 0; i < totalImages; ++i) {
+      const float aspect = aspects[static_cast<std::size_t>(i) % aspects.size()];
+      const int pixels = static_cast<int>(std::lround(static_cast<float>(icon) * scale));
+      const int w = aspect >= 1 ? pixels : std::max(1, static_cast<int>(std::lround(pixels * aspect)));
+      const int h = aspect <= 1 ? pixels : std::max(1, static_cast<int>(std::lround(pixels / aspect)));
+      std::vector<std::uint8_t> rgba(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
+      for (std::size_t p = 0; p < rgba.size(); p += 4) {
+        rgba[p] = static_cast<std::uint8_t>(rng());
+        rgba[p + 1] = static_cast<std::uint8_t>(rng());
+        rgba[p + 2] = static_cast<std::uint8_t>(rng());
+        rgba[p + 3] = 255;
+      }
+      auto tex = context.textureManager().loadFromRgba(rgba.data(), w, h);
+      require(tex.valid(), "thumbnail upload failed");
+      textures.push_back(tex);
+      auto cell = std::make_unique<Node>();
+      cell->setPosition(static_cast<float>(i % columns) * (cellW + gap), static_cast<float>(i / columns) * (cellH + gap));
+      cell->setSize(cellW, cellH);
+      auto* cellPtr = content->addChild(std::move(cell));
+      auto image = std::make_unique<ImageNode>();
+      float imageW = static_cast<float>(icon);
+      float imageH = std::round(imageW / aspect);
+      const float limitH = 52.0F * static_cast<float>(icon) / 64.0F;
+      if (imageH > limitH) {
+        imageH = limitH;
+        imageW = std::round(imageH * aspect);
+      }
+      image->setPosition(std::round((cellW - imageW) * 0.5F), std::round(static_cast<float>(icon) - imageH));
+      image->setSize(std::round(imageW * scale) / scale, std::round(imageH * scale) / scale);
+      image->setTextureId(tex.id);
+      image->setTextureSize(tex.width, tex.height);
+      image->setFitMode(ImageFitMode::Contain);
+      image->setRadius(4.0F * static_cast<float>(icon) / 64.0F);
+      image->setBorder({0,0,0,0.20F}, 0.5F * static_cast<float>(icon) / 64.0F);
+      images.push_back(static_cast<ImageNode*>(cellPtr->addChild(std::move(image))));
+      auto text = std::make_unique<TextNode>();
+      text->setPosition(6, static_cast<float>(icon) + 7);
+      text->setFontSize(12);
+      text->setColor({0.88F,0.89F,0.90F,1});
+      text->setText("Photo " + std::to_string(i + 1));
+      cellPtr->addChild(std::move(text));
+    }
+    marker = rect(root, 20, 52, 80, 4, {0.45F,0.61F,0.85F,1});
+  }
+
+  void step(int frame) {
+    if (kind == "small") {
+      marker->setPosition(20 + static_cast<float>(frame % 4), 52);
+      return;
+    }
+    content->setTranslation(0, -static_cast<float>(frame % 28) * 2.0F);
+    if (kind == "churn") {
+      for (std::size_t i = 0; i < images.size(); ++i) {
+        const auto index = static_cast<unsigned>(i) + static_cast<unsigned>(frame);
+        const float k = static_cast<float>(index % 113) / 113.0F;
+        auto* image = images[i];
+        image->setOpacity(0.6F + k * 0.4F);
+        image->setRadius(3.0F + k);
+        image->setBorder({k,0.3F,1-k,0.7F},0.5F+k);
+        image->setTint({k,1-k,0.8F,0.9F});
+        image->setMonochromeTint(index % 2 != 0);
+        image->setAlphaMaskTint(index % 3 != 0);
+        ImageScrim scrim;
+        scrim.enabled = index % 2 != 0;
+        scrim.direction = index % 3 != 0 ? GradientDirection::Horizontal : GradientDirection::Vertical;
+        for (int j = 0; j < 4; ++j) {
+          scrim.stops[static_cast<std::size_t>(j)] = {static_cast<float>(j)/3,{k,1-k,0.1F*static_cast<float>(j),0.3F+k*0.5F}};
+        }
+        image->setScrim(scrim);
+        image->setPremultiplied(index % 5 == 0);
+        image->setFitMode(static_cast<ImageFitMode>(index % 3));
+      }
+    }
+  }
+
+  void unload(RenderContext& context) {
+    for (auto& texture : textures) context.textureManager().unload(texture);
+  }
+};
+} // namespace
+
+int main() {
+  try {
+    const bool count = std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_COUNT") != nullptr;
+    const char* onlyScale = std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_SCALE");
+    const char* onlyScene = std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_SCENE");
+    require(!onlyScale || std::string_view(onlyScale) == "1.0" || std::string_view(onlyScale) == "1.5", "unsupported scale selection");
+    require(!onlyScene || std::string_view(onlyScene) == "scroll" || std::string_view(onlyScene) == "churn" || std::string_view(onlyScene) == "small" || std::string_view(onlyScene) == "full", "unsupported scene selection");
+    std::ofstream samples;
+    if (const char* path = std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_SAMPLES"); path != nullptr) {
+      samples.open(path, std::ios::trunc);
+      require(samples.is_open(), "raw samples open failed");
+      samples << "scale,icon,scene,frame,cpu_ms,finish_ms,gpu_elapsed_ms,direct_draws\n";
+    }
+    std::ofstream dump;
+    if (const char* path = std::getenv("ANDROMEDA_IMAGE_STATE_PROOF_DUMP"); path != nullptr) {
+      dump.open(path, std::ios::binary | std::ios::trunc);
+      require(dump.is_open(), "raw diagnostic dump open failed");
+    }
+    GlSharedContext shared;
+    shared.initializeSurfaceless();
+    RenderContext context;
+    context.initialize(shared);
+    for (float scale : {1.0F,1.5F}) {
+      if (onlyScale && std::string_view(onlyScale) != (scale == 1 ? "1.0" : "1.5")) continue;
+      const int height = scale == 1 ? 1080 : 1200;
+      RenderTarget target;
+      target.createOffscreen(context);
+      target.setContentScale(scale);
+      target.setLogicalSize(1920, static_cast<std::uint32_t>(height));
+      target.resize(static_cast<std::uint32_t>(std::lround(1920.0F * scale)),
+                    static_cast<std::uint32_t>(std::lround(static_cast<float>(height) * scale)));
+      require(target.isReady() && context.makeCurrent(target), "offscreen target binding failed");
+      const auto* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+      require(renderer, "no renderer");
+      const std::string_view gpu(renderer);
+      require(gpu.find("Intel") != gpu.npos && (gpu.find("520") != gpu.npos || gpu.find("SKL") != gpu.npos), "HD520 not selected");
+      std::printf("renderer=%s pixels=%ux%u\n", renderer, target.bufferWidth(), target.bufferHeight());
+      const bool timed = !count && !dump.is_open();
+      // Do not let unsupported or disjoint timer queries prevent a separate pixel/count receipt.
+      auto query = timed ? std::make_unique<TimerQuery>() : nullptr;
+      for (int icon : {48,64,128}) {
+        for (std::string_view kind : {"scroll", "churn", "small", "full"}) {
+          if (kind != "scroll" && icon != 64) continue;
+          if (onlyScene && kind != std::string_view(onlyScene)) continue;
+          Scene scene(context, icon, scale, height, kind);
+          target.forgetPixels();
+          scene.root.layout(target.renderer());
+          require(context.renderScene(target, &scene.root), "initial frame failed");
+          scene.root.clearDirty();
+          glFinish();
+          std::vector<double> cpu, finish, gpuTime;
+          unsigned partialCount = 0;
+          std::uint64_t draws = 0;
+          const int frames = (count || dump.is_open()) ? 18 : 42;
+          for (int f = 0; f < frames; ++f) {
+            scene.step(f+1);
+            scene.root.layout(target.renderer());
+            if (kind == "full") target.forgetPixels();
+            require(context.makeCurrent(target), "offscreen binding before timing failed");
+            glFinish();
+            const auto before = imageStateProofDrawCount();
+            if (query) query->start();
+            const double w0 = wallMs();
+            const double c0 = threadMs();
+            const bool drawn = context.renderScene(target, &scene.root);
+            const double dc = threadMs() - c0;
+            const double g = query ? query->stop() : -1.0;
+            if (!query) glFinish();
+            const double end = wallMs() - w0;
+            require(drawn, "scene update did not draw");
+            scene.root.clearDirty();
+            if (kind != "full") {
+              const auto region = target.damageHistory().regionFor(2, DamageRegion{});
+              require(region.has_value(), "missing damage history");
+              float area = 0;
+              for (const auto& r : region->rects()) area += r.area();
+              if (area < static_cast<float>(1920 * height)) ++partialCount;
+            }
+            if (f >= 12) {
+              cpu.push_back(dc);
+              finish.push_back(end);
+              if (g > 0) gpuTime.push_back(g);
+              const auto frameDraws = imageStateProofDrawCount() - before;
+              draws += frameDraws;
+              if (samples.is_open()) {
+                samples << scale << ',' << icon << ',' << kind << ',' << f << ',' << dc << ',' << end << ',' << g << ',' << frameDraws << '\n';
+                require(samples.good(), "raw timing write failed");
+              }
+            }
+            // Untimed raw samples: compare complete buffers against the same binary in the other mode.
+            if (dump.is_open() && (f == 5 || f == frames - 1)) {
+              std::vector<std::uint8_t> rgba(static_cast<std::size_t>(target.bufferWidth()) * target.bufferHeight() * 4);
+              require(context.readPixels(target, rgba), "raw framebuffer readback failed");
+              dump.write(reinterpret_cast<const char*>(rgba.data()), static_cast<std::streamsize>(rgba.size()));
+              require(dump.good(), "raw framebuffer write failed");
+            }
+          }
+          if (kind != "full") require(partialCount > 0, "fixture produced no partial frames");
+          const auto n=cpu.size();
+          if (timed) require(gpuTime.size()==n, "GPU query sample missing or disjoint");
+          if (count && kind != "small") require(draws>0, "no direct ImageProgram draw observed");
+          std::printf("scale=%.1f icon=%d scene=%s images=%d partial=%u n=%zu direct=%llu cpu=%.4f/%.4f finish=%.4f/%.4f gpu_elapsed=%.4f/%.4f\n",
+                      scale,icon,scene.kind.c_str(),scene.totalImages,partialCount,n,static_cast<unsigned long long>(draws),
+                      percentile(cpu,.5),percentile(cpu,.95),percentile(finish,.5),percentile(finish,.95),timed ? percentile(gpuTime,.5) : -1.0,timed ? percentile(gpuTime,.95) : -1.0);
+          require(context.makeCurrent(target), "texture teardown context binding failed");
+          scene.unload(context);
+        }
+      }
+      // Query dies before its owning context; target and context are retained across scene arms.
+    }
+    if (samples.is_open()) {
+      samples.close();
+      require(!samples.fail(), "raw samples close failed");
+    }
+    if (dump.is_open()) {
+      dump.close();
+      require(!dump.fail(), "raw dump close failed");
+    }
+  } catch (const std::exception& e) {
+    std::fprintf(stderr,"FAIL %s\n",e.what());
+    return 1;
+  }
+}

@@ -523,6 +523,8 @@ if is_wayland and not meson.is_subproject()
     dependencies: desk_ui_dep))
   test('occluder_render_parity', executable('occluder_render_parity_test', 'tests/occluder_render_parity_test.cpp',
     dependencies: desk_ui_dep), timeout: 120)
+  # Private proof target, deliberately not an unconditional Meson test: requires native HD520 and a quiet machine.
+  executable('image_grid_renderer_proof', 'tests/image_grid_renderer_proof.cpp', dependencies: desk_ui_dep, build_by_default: false)
   test('text_document', executable('text_document_test', 'tests/text_document_test.cpp', dependencies: desk_ui_dep))
   test('file_name_wrap', executable('file_name_wrap_test', 'tests/file_name_wrap_test.cpp', dependencies: desk_ui_dep))
   test('photo_edit', executable('photo_edit_test', 'tests/photo_edit_test.cpp', dependencies: desk_ui_dep))
@@ -538,3 +540,4 @@ if is_wayland and not meson.is_subproject()
   test('poll_schedule', executable('poll_schedule_test', 'tests/poll_schedule_test.cpp', dependencies: desk_ui_dep))
   test('poll_loop', executable('poll_loop_test', 'tests/poll_loop_test.cpp', dependencies: desk_ui_dep))
 endif
+
