@@ -33,6 +33,7 @@ public:
   const Glyph* glyph(TextureManager& textures, cairo_scaled_font_t* font, std::uint32_t glyphIndex, int phase);
   [[nodiscard]] TextureId texture() const noexcept { return m_texture.id; }
   [[nodiscard]] std::uint64_t generation() const noexcept { return m_generation; }
+  [[nodiscard]] std::uint64_t contentGeneration() const noexcept { return m_contentGeneration; }
   [[nodiscard]] int size() const noexcept { return m_size; }
   // Frees the page (GPU context current). abandon() forgets it after the context was lost.
   void clear(TextureManager* textures);
@@ -62,6 +63,7 @@ private:
   // False when the page is full.
   bool place(int width, int height, int& x, int& y);
   void forgetGlyphs();
+  bool growPreserving(TextureManager& textures);
 
   TextureDataFormat m_format;
   int m_size;
@@ -71,5 +73,7 @@ private:
   std::vector<Shelf> m_shelves;
   int m_nextShelfY = 0;
   std::uint64_t m_generation = 1;
+  std::uint64_t m_contentGeneration = 1;
   std::vector<std::uint8_t> m_scratch;
+  std::vector<std::uint8_t> m_growthPixels; // proof-only small-page CPU mirror, released at growth
 };
