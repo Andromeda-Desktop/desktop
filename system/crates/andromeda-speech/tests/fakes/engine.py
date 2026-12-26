@@ -3,13 +3,14 @@
 speaking its frames.
 
 A voice makes 2000 samples for each word of a sentence, the first half of the words in the first chunk. A listening
-model hears the next of three words in each piece of sound that is not silence.
+model hears the next of three words in each piece of sound that is not silence. It loads while `loading` is there.
 """
 
 import os
 import re
 import struct
 import sys
+import time
 
 WORD = 2000
 HEARD = [" one", " two", " three"]
@@ -37,6 +38,8 @@ def main():
     kind = sys.argv[2]
     with open(os.path.join(os.environ["FAKE_DIR"], "started"), "a") as out:
         print(kind if kind != "plain" else f"plain {sys.argv[3]}", file=out)
+    while os.path.exists(os.path.join(os.environ["FAKE_DIR"], "loading")):
+        time.sleep(0.01)
     send(struct.pack("<BI", 1, 16000 if kind == "listen" else 22050))
     rest = []
     said = {}
