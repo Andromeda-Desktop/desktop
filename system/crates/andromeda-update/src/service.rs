@@ -141,6 +141,11 @@ fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
+/// A time that is still to come was written while the clock was ahead: it counts for nothing.
+fn notified_lately(last: i64, now: i64) -> bool {
+    (0..20 * 3600).contains(&(now - last))
+}
+
 async fn bounded<T>(what: &str, work: impl Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
     tokio::time::timeout(SOURCE_TIMEOUT, work).await.unwrap_or_else(|_| Err(anyhow::anyhow!("{what}: timed out")))
 }
@@ -391,7 +396,7 @@ impl Update {
         // At most one a day: 20 h apart, so the daily timer's random delay never skips a day.
         let file = self.state_dir.join("notified-at");
         let last = read_number(&file).await;
-        if now() - last < 20 * 3600 {
+        if notified_lately(last, now()) {
             return;
         }
         let body =
@@ -567,9 +572,13 @@ async fn read_number(file: &Path) -> i64 {
     }
 }
 
+/// Replaced whole: a file cut short would read as 0 or as another number.
 async fn write_number(dir: &Path, file: &Path, value: i64) -> std::io::Result<()> {
     tokio::fs::create_dir_all(dir).await?;
-    tokio::fs::write(file, value.to_string()).await
+    let part = file.with_extension("part");
+    tokio::fs::write(&part, value.to_string()).await?;
+    tokio::fs::File::open(&part).await?.sync_all().await?;
+    tokio::fs::rename(&part, file).await
 }
 
 #[cfg(test)]
@@ -630,6 +639,24 @@ mod tests {
         };
         assert!(!update.relist(during).await, "that check knows better");
         assert_eq!(update.lock().updates.len(), 2);
+    }
+
+    #[test]
+    fn a_notice_from_the_future_does_not_silence_the_next() {
+        assert!(notified_lately(1_000_000, 1_000_060));
+        assert!(!notified_lately(1_000_000, 1_000_000 + 20 * 3600));
+        assert!(!notified_lately(1_000_060, 1_000_000));
+    }
+
+    #[tokio::test]
+    async fn a_number_is_replaced_and_never_cut_short() -> std::io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("andromeda-number-{}", std::process::id()));
+        let file = dir.join("n");
+        write_number(&dir, &file, 12).await?;
+        tokio::fs::hard_link(&file, dir.join("before")).await?;
+        write_number(&dir, &file, 345).await?;
+        assert_eq!((read_number(&file).await, read_number(&dir.join("before")).await), (345, 12));
+        tokio::fs::remove_dir_all(&dir).await
     }
 
     #[test]
