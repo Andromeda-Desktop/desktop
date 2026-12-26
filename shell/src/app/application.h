@@ -33,6 +33,7 @@
 #include "idle/idle_inhibitor.h"
 #include "idle/idle_manager.h"
 #include "idle/presence_watch.h"
+#include "idle/refused_sleep.h"
 #include "idle/screen_off_lock.h"
 #include "idle/plugin_idle_watches.h"
 #include "shell/polkit/askpass_broker.h"
@@ -448,6 +449,7 @@ private:
   Timer m_pausedInBarEnd;
   AlarmService m_alarmService{m_configService, m_notificationManager};
   std::optional<IdleActionRequest> m_sleepAfterTimers;
+  RefusedSleep m_refusedSleep;
   std::optional<std::chrono::steady_clock::time_point> m_resumedAt;
   Timer m_othersRingEnd; // runs while another person's timer or alarm rings here
   bool m_screenOnForAlarm = false;

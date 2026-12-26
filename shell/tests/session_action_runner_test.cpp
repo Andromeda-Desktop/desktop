@@ -48,7 +48,10 @@ int main() {
   // One power action at a time: a second request while the reboot hook runs is refused.
   runner.invoke(action("reboot"));
   runner.invoke(action("reboot"));
-  runner.requestSuspendWithoutLock();
+  // The idle sleep learns that it was refused, so it can be tried again.
+  int refusedSleeps = 0;
+  runner.requestSuspendWithoutLock([&] { ++refusedSleeps; });
+  TEST_CHECK(runDeferredUntil([&] { return refusedSleeps == 1; }));
   TEST_CHECK(rebootHooks == 1);
   TEST_CHECK(suspendArms == 0);
 

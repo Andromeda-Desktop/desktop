@@ -1701,6 +1701,7 @@ if build_tests
     'lock_lifecycle',
     'lock_before_sleep',
     'screen_off_lock',
+    'refused_sleep',
     'password_requirement',
     'safe_mode',
     'session_action_runner',
