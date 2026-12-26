@@ -2,6 +2,7 @@
 
 #include "cover_art.h"
 #include "render/core/renderer.h"
+#include "solid_text.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -24,9 +25,16 @@ NowPlayingPage::NowPlayingPage(float scale) : m_scale(scale) {
   m_fill = static_cast<Box*>(addChild(ui::box({.fill = colorSpecFromRole(ColorRole::SolidRegular)})));
   m_art = static_cast<CoverArt*>(addChild(std::make_unique<CoverArt>(s)));
   addChild(ui::label({.out = &m_title, .fontSize = Tokens::typeTitle2.size * s, .fontWeight = FontWeight::SemiBold,
-                      .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1, .ellipsize = TextEllipsize::End}));
-  addChild(ui::label({.out = &m_detail, .fontSize = Tokens::typeBody.size * s, .color = colorSpecFromRole(ColorRole::Label2),
                       .maxLines = 1, .ellipsize = TextEllipsize::End}));
+  addChild(ui::label({.out = &m_detail, .fontSize = Tokens::typeBody.size * s,
+                      .maxLines = 1, .ellipsize = TextEllipsize::End}));
+  paint();
+  m_palette = paletteChanged().connect([this] { paint(); });
+}
+
+void NowPlayingPage::paint() {
+  m_title->setColor(solidText(ColorRole::Label1));
+  m_detail->setColor(solidText(ColorRole::Label2));
 }
 
 void NowPlayingPage::show(const NowPlaying& song) {

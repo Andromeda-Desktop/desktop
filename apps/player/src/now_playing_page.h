@@ -3,6 +3,7 @@
 #include "lyrics_view.h"
 #include "now_playing.h"
 #include "render/scene/node.h"
+#include "ui/signal.h"
 
 #include <memory>
 
@@ -27,7 +28,11 @@ protected:
   void doLayout(Renderer& renderer) override;
 
 private:
+  void onPaletteToneChanged() override { paint(); }
+  void paint();
+
   float m_scale;
+  Signal<>::ScopedConnection m_palette;
   NowPlaying m_song;
   Box* m_fill = nullptr;
   CoverArt* m_art = nullptr;

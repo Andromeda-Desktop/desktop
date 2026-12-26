@@ -3,6 +3,7 @@
 #include "core/timer_manager.h"
 #include "lyrics.h"
 #include "render/scene/node.h"
+#include "ui/signal.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -61,6 +62,7 @@ protected:
   void doLayout(Renderer& renderer) override;
 
 private:
+  void onPaletteToneChanged() override { paint(); }
   class Line;
   void buildWords();
   void buildMessage();
@@ -87,6 +89,7 @@ private:
   float m_laidOutWidth = 0.0F;
   float m_laidOutHeight = 0.0F;
   Timer m_back;
+  Signal<>::ScopedConnection m_palette;
   std::vector<Line*> m_lines;
   ScrollView* m_scroll = nullptr;
   Flex* m_message = nullptr;

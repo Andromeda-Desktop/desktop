@@ -7,6 +7,7 @@
 #include "render/core/renderer.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
+#include "solid_text.h"
 #include "ui/builders.h"
 #include "ui/controls/focus_ring.h"
 #include "ui/palette.h"
@@ -74,7 +75,6 @@ public:
                                                       .textAlign = m_fromRight ? TextAlign::End : TextAlign::Start})));
     if (!m_timed) {
       m_label->setFontSize(Tokens::typeReading.size * view.m_scale);
-      m_label->setColor(colorSpecFromRole(ColorRole::Label1));
       m_label->setVisible(!line.text.empty()); // plain words: an empty line stands between two verses
       return;
     }
@@ -89,11 +89,12 @@ public:
 
   void paint() {
     if (!m_timed) {
+      m_label->setColor(solidText(ColorRole::Label1));
       return;
     }
     const bool sung = m_view.m_sung == m_index;
     m_label->setFontSize(fontSize(sung));
-    m_label->setColor(colorSpecFromRole(sung ? ColorRole::Label1 : m_over || m_view.m_free ? ColorRole::Label2 : ColorRole::Label3));
+    m_label->setColor(solidText(sung ? ColorRole::Label1 : m_over || m_view.m_free ? ColorRole::Label2 : ColorRole::Label3));
     accessibleState().selected = sung;
     const bool ring = FocusRing::wanted(m_view.m_focus) && m_view.m_cursor == m_index;
     m_ring.sync(*this, ring, {.x = 0.0F, .y = 0.0F, .width = width(), .height = height(),
@@ -208,6 +209,7 @@ LyricsView::LyricsView(Host host, float scale) : m_host(std::move(host)), m_scal
   m_focus = static_cast<InputArea*>(addChild(std::move(focus)));
   buildMessage();
   syncTiming();
+  m_palette = paletteChanged().connect([this] { paint(); });
 }
 
 void LyricsView::show(Content content) {
