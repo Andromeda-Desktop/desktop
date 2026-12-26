@@ -153,6 +153,11 @@ namespace andromeda {
     self->m_inhibitSlot = sd_bus_slot_unref(self->m_inhibitSlot);
     self->m_budgetSlot = sd_bus_slot_unref(self->m_budgetSlot);
     self->release();
+    // System1 waits for this holder from now on, also in a sleep it announced before: that signal does not come again.
+    if (self->m_hold == Hold::Awake) {
+      self->readPreparing();
+      self->m_bus.sent();
+    }
     return 0;
   }
 
@@ -251,13 +256,9 @@ namespace andromeda {
     }
     if (start != 0) {
       // Only the relay that holds the sleep starts one: System1 relays logind's start once its delay is set up.
-      if (from != m_relay) {
-        return;
+      if (from == m_relay) {
+        startSleep();
       }
-      m_hold = Hold::Waiting;
-      const std::uint64_t lateMs = (m_budgetUs > kLateLeadUs ? m_budgetUs - kLateLeadUs : 0) / 1000;
-      wl_event_source_timer_update(m_deadline, static_cast<int>(std::max<std::uint64_t>(lateMs, 1)));
-      m_sleeping(true);
       return;
     }
     // The session wakes with whichever source says it first; only logind knows that the kernel's resume is done.
@@ -268,8 +269,25 @@ namespace andromeda {
     }
   }
 
+  void SleepWatch::startSleep() {
+    // Already on its way: onPreparingReply() can find the same sleep just before its signal comes.
+    if (m_hold == Hold::Waiting || m_hold == Hold::Darkening || m_hold == Hold::Dark) {
+      return;
+    }
+    m_hold = Hold::Waiting;
+    const std::uint64_t lateMs = (m_budgetUs > kLateLeadUs ? m_budgetUs - kLateLeadUs : 0) / 1000;
+    wl_event_source_timer_update(m_deadline, static_cast<int>(std::max<std::uint64_t>(lateMs, 1)));
+    m_sleeping(true);
+  }
+
   void SleepWatch::checkSleepEnded() {
-    if (m_hold == Hold::Awake || m_bus.get() == nullptr) {
+    if (m_hold != Hold::Awake) {
+      readPreparing();
+    }
+  }
+
+  void SleepWatch::readPreparing() {
+    if (m_bus.get() == nullptr) {
       return;
     }
     m_preparingSlot = sd_bus_slot_unref(m_preparingSlot);
@@ -291,6 +309,9 @@ namespace andromeda {
     }
     if (preparing == 0) {
       self->endSleep("logind's PreparingForSleep");
+    } else if (self->m_hold == Hold::Awake && self->m_relay == Relay::System1) {
+      kLog.info("a sleep was already on its way when this session began to hold sleeps");
+      self->startSleep();
     }
     return 0;
   }

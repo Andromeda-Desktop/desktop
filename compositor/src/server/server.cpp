@@ -2156,6 +2156,10 @@ namespace andromeda {
       m_appsBus->setDriversAwake(false);
     }
     applyActivity(sleeping ? SessionEvent::Sleep : SessionEvent::Resume);
+    if (sleeping && greeterMode() && m_sleepWatch != nullptr) {
+      // The login screen has no session to lock and no lock client that would say so: the sleep must not wait for one.
+      m_sleepWatch->ready();
+    }
     if (!sleeping) {
       darkenForSleep(false);
       for (const auto& output : m_outputs) {

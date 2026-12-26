@@ -196,8 +196,8 @@ try:
     # System1 goes: the own lock comes back.
     bus.release_name(SYSTEM1)
     wait(lambda: seen["inhibit"] == 4, "no own lock after System1 left")
-    if seen["preparing"] != 0:
-        fail("PreparingForSleep read while awake")
+    if seen["preparing"] != 1:
+        fail("PreparingForSleep not read once, when System1 took the hold")
 
     # The 2026-12-17 resume: logind's end arrives while System1 relays, and System1 restarts before relaying its own.
     bus.request_name(SYSTEM1)
@@ -273,6 +273,24 @@ try:
     settle(DARKEN_LIMIT_S * 1.5)
     if seen["ready"] != 6:
         fail("SleepReady after the sleep already ended")
+
+    # System1 takes the hold in a sleep it announced before: the watch joins that sleep, and its signal, should it still
+    # come, does not start it twice.
+    inhibits = seen["inhibit"]
+    bus.release_name(SYSTEM1)
+    wait(lambda: seen["inhibit"] > inhibits, "no own lock after System1 left")
+    preparing[0] = True
+    bus.request_name(SYSTEM1)
+    wait(lambda: said("sleeping 1") == sleeps + 8, "a sleep that was already on its way was not joined")
+    login.PrepareForSleep(True)
+    settle(LATE_S / 4)
+    if said("sleeping 1") != sleeps + 8:
+        fail("one sleep started twice")
+    tell_ready()
+    wait(lambda: seen["ready"] == 7, "no SleepReady for a joined sleep")
+    preparing[0] = False
+    logind.PrepareForSleep(False)
+    wait(lambda: said("sleeping 0") == wakes + 6, "logind's resume dropped after a joined sleep")
 finally:
     child.stdin.close()
     child.wait(timeout=5)
