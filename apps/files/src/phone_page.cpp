@@ -2,7 +2,7 @@
 
 #include "core/blocking_pool.h"
 #include "i18n/i18n.h"
-#include "state_file.h"
+#include "phone_imports.h"
 #include "core/input/cursor_shape.h"
 
 #include "core/deferred_call.h"
@@ -48,8 +48,6 @@ namespace {
     return ui::label({.text = std::move(value), .fontSize = size, .fontWeight = weight, .color = colorSpecFromRole(role),
                       .maxLines = 1, .ellipsize = TextEllipsize::End, .flexGrow = grow});
   }
-
-  fs::path stateFile() { return fs::path(g_get_user_state_dir()) / "andromeda" / "files" / "phone-imports.json"; }
 
   std::string ago(std::int64_t when) {
     if (when <= 0) {
@@ -124,7 +122,9 @@ namespace {
 
 PhonePage::PhonePage(LinkShare& link, std::string deviceId, Actions actions)
     : m_link(link), m_deviceId(std::move(deviceId)), m_actions(std::move(actions)) {
-  loadImported();
+  auto log = phone_imports::load(m_deviceId);
+  m_imported = std::move(log.photos);
+  m_destination = std::move(log.destination);
 }
 
 void PhonePage::later(std::function<void()> fn) {
@@ -133,40 +133,6 @@ void PhonePage::later(std::function<void()> fn) {
       fn();
     }
   });
-}
-
-void PhonePage::loadImported() {
-  std::ifstream in(stateFile());
-  const auto doc = nlohmann::json::parse(in, nullptr, false);
-  if (doc.is_object() && doc.contains("dest:" + m_deviceId) && doc["dest:" + m_deviceId].is_string()) {
-    m_destination = doc["dest:" + m_deviceId].get<std::string>();
-  }
-  if (doc.is_object() && doc.contains(m_deviceId) && doc[m_deviceId].is_array()) {
-    for (const auto& p : doc[m_deviceId]) {
-      if (p.is_string()) {
-        m_imported.insert(p.get<std::string>());
-      }
-    }
-  }
-}
-
-void PhonePage::saveImported() const {
-  const fs::path file = stateFile();
-  std::error_code ec;
-  fs::create_directories(file.parent_path(), ec);
-  nlohmann::json doc = nlohmann::json::object();
-  {
-    std::ifstream in(file);
-    auto old = nlohmann::json::parse(in, nullptr, false);
-    if (old.is_object()) {
-      doc = std::move(old);
-    }
-  }
-  doc[m_deviceId] = m_imported;
-  if (!m_destination.empty()) {
-    doc["dest:" + m_deviceId] = m_destination.string();
-  }
-  writeStateFile(file, doc.dump());
 }
 
 void PhonePage::load() {
@@ -350,7 +316,6 @@ void PhonePage::importNext(std::vector<std::string> paths, fs::path folder, std:
   if (done == paths.size()) {
     m_importing = false;
     m_picked.clear();
-    saveImported();
     kLog.info("phone imported {} photos", done);
     m_actions.toast(i18n::trp("files.phone.imported", static_cast<long>(done), "folder", folder.filename().string()));
     m_actions.rebuild();
@@ -358,15 +323,17 @@ void PhonePage::importNext(std::vector<std::string> paths, fs::path folder, std:
   }
   const std::string path = paths[done];
   m_link.savePhoto(m_deviceId, path, folder,
-                   [weak = weak_from_this(), paths = std::move(paths), folder, done](const fs::path&,
-                                                                                    const std::string& error) mutable {
+                   [weak = weak_from_this(), device = m_deviceId, paths = std::move(paths), folder,
+                    done](const fs::path&, const std::string& error) mutable {
+                     if (error.empty()) {
+                       phone_imports::remember(device, paths[done]); // also when the window closed during the photo
+                     }
                      auto self = weak.lock();
                      if (self == nullptr) {
                        return;
                      }
                      if (!error.empty()) {
                        self->m_importing = false;
-                       self->saveImported();
                        kLog.warn("phone import stopped: {}", error);
                        self->m_actions.toast(error);
                        self->m_actions.rebuild();
@@ -656,7 +623,7 @@ std::unique_ptr<Node> PhonePage::buildImport(float scale) {
                               m_actions.chooseFolder([weak = weak_from_this()](const fs::path& folder) {
                                 if (auto self = weak.lock()) {
                                   self->m_destination = folder;
-                                  self->saveImported();
+                                  phone_imports::setDestination(self->m_deviceId, folder);
                                   kLog.info("phone import folder {}", folder.string());
                                   self->m_actions.rebuild();
                                 }
