@@ -596,6 +596,14 @@ def main():
             ended(number, "cancelled")
             server.slow = False
 
+        server.slow = 4
+        huge, tried = call("Install", "(s)", "org.test.Huge"), call("TryOut", "(s)", "org.test.Paint")
+        check("an install takes the place of a trial in line", call("InstallFrom", "(ss)", "org.test.Paint", "flathub") == tried)
+        stop_download(huge)
+        ended(tried, "done")
+        check("and the app is there for good", day_of("Paint") is None and not trials.exists())
+        ended(call("Remove", "(sb)", "org.test.Paint", True), "done")
+
         huge, removal = behind_a_download()
         check("a trial can be kept while its removal waits", call("KeepTried", "(s)", "org.test.Photos") is True)
         ended(removal, "cancelled")
