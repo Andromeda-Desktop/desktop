@@ -61,7 +61,6 @@ They run on your computer.
 | --- | --- | --- |
 | [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) by PaddlePaddle | Reads the text in pictures | Apache-2.0 |
 | [Depth Anything V2 Small](https://huggingface.co/depth-anything/Depth-Anything-V2-Small) | Finds what stands in front in a wallpaper | Apache-2.0 |
-| [MobileSAM](https://github.com/ChaoningZhang/MobileSAM) by Chaoning Zhang and others, from Meta's [Segment Anything](https://github.com/facebookresearch/segment-anything) and Microsoft's [TinyViT](https://github.com/microsoft/Cream/tree/main/TinyViT) | Finds the thing you press in a photo; downloaded when you ask for it | Apache-2.0, TinyViT MIT |
 | [FastConformer](https://huggingface.co/nvidia/stt_en_fastconformer_hybrid_large_streaming_multi) by NVIDIA | Listens: captions and voice typing | CC BY 4.0 |
 | Piper voice en_US-ljspeech-medium by [Bryce Beattie](https://brycebeattie.com/files/tts/), from the [LJ Speech](https://keithito.com/LJ-Speech-Dataset/) recordings | Reads aloud | Public domain |
 
