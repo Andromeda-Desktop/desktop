@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <utility>
 #include <cstdio>
 #include <cstdlib>
 
@@ -15,6 +16,7 @@ namespace {
     return size==256||size==512||size==1024?std::min(size,maximum):maximum;
   }
   thread_local std::uint64_t proofGrowths=0;
+  bool preserveGrowth() { static const bool enabled=std::getenv("ANDROMEDA_TEST_ATLAS_PRESERVE")!=nullptr; return enabled; }
 
   constexpr int kPad = 1; // empty texels around each glyph, so linear filtering never reads a neighbour
 } // namespace
@@ -40,6 +42,8 @@ void TextGlyphAtlas::forgetGlyphs() {
   m_shelves.clear();
   m_nextShelfY = 0;
   ++m_generation;
+  ++m_contentGeneration;
+  std::vector<std::uint8_t>().swap(m_growthPixels);
 }
 
 void TextGlyphAtlas::clear(TextureManager* textures) {
@@ -81,6 +85,24 @@ bool TextGlyphAtlas::place(int width, int height, int& x, int& y) {
   return true;
 }
 
+bool TextGlyphAtlas::growPreserving(TextureManager& textures) {
+  if(!preserveGrowth()||m_growthPixels.size()!=static_cast<std::size_t>(m_size)*m_size*bytesPerTexel())return false;
+  const int oldSize=m_size;
+  const std::vector<std::uint8_t> zeros(static_cast<std::size_t>(m_maxSize)*m_maxSize*bytesPerTexel(),0);
+  TextureHandle next=textures.loadFromPixels(zeros.data(),m_maxSize,m_maxSize,m_format,TextureFilter::Linear);
+  if(next.id==0)return false;
+  if(!textures.updateSubImage(next,m_growthPixels.data(),0,0,oldSize,oldSize,m_format)){
+    textures.unload(next);return false;
+  }
+  // Keep glyph pixel coordinates and shelf state; only the texture mapping changes.
+  textures.unload(m_texture);
+  m_texture=next;m_size=m_maxSize;++m_generation;
+  std::vector<std::uint8_t>().swap(m_growthPixels);
+  std::fprintf(stderr,"ATLASPROOF preserve old=%d new=%d format=%d glyphs=%zu\n",oldSize,m_size,static_cast<int>(m_format),m_glyphs.size());
+  if(inventory())std::fprintf(stderr,"TEXMEM role gen=%llu id=%u role=text_atlas page=%llu size=%d bpp=%d\n",static_cast<unsigned long long>(m_texture.generation),static_cast<unsigned>(m_texture.id.value()),static_cast<unsigned long long>(m_generation),m_size,bytesPerTexel());
+  return true;
+}
+
 const TextGlyphAtlas::Glyph*
 TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::uint32_t glyphIndex, int phase) {
   const Key key{.font = font, .glyph = glyphIndex, .phase = phase};
@@ -92,11 +114,12 @@ TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::
       forgetGlyphs();
     }
     // Zeroed, not createEmpty(): filtering at a glyph edge reads the texels between glyphs.
-    const std::vector<std::uint8_t> zeros(static_cast<std::size_t>(m_size) * m_size * bytesPerTexel(), 0);
+    std::vector<std::uint8_t> zeros(static_cast<std::size_t>(m_size) * m_size * bytesPerTexel(), 0);
     m_texture = textures.loadFromPixels(zeros.data(), m_size, m_size, m_format, TextureFilter::Linear);
     if (m_texture.id == 0) {
       return nullptr;
     }
+    if(preserveGrowth()&&m_size<m_maxSize)m_growthPixels=std::move(zeros);
     if(inventory()) std::fprintf(stderr,"TEXMEM role gen=%llu id=%u role=text_atlas page=%llu size=%d bpp=%d\n",static_cast<unsigned long long>(m_texture.generation),static_cast<unsigned>(m_texture.id.value()),static_cast<unsigned long long>(m_generation),m_size,static_cast<int>(bytesPerTexel()));
   }
 
@@ -116,7 +139,9 @@ TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::
       // Proof arm grows directly to the original page maximum; existing generation invalidation rebuilds quads.
       if(m_size<m_maxSize){
         std::fprintf(stderr,"ATLASPROOF grow old=%d new=%d format=%d\n",m_size,m_maxSize,static_cast<int>(m_format));
-        m_size=m_maxSize;++proofGrowths;
+        ++proofGrowths;
+        if(growPreserving(textures))return glyph(textures,font,glyphIndex,phase);
+        m_size=m_maxSize;
       }
       // Full: start over. Entries that hold quads of the old page see the new generation and rebuild.
       clear(&textures);
@@ -147,7 +172,14 @@ TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::
       }
     }
     cairo_surface_destroy(surface);
-    textures.updateSubImage(m_texture, m_scratch.data(), x, y, width, height, m_format);
+    const bool uploaded=textures.updateSubImage(m_texture, m_scratch.data(), x, y, width, height, m_format);
+    if(!m_growthPixels.empty()){
+      if(!uploaded)std::vector<std::uint8_t>().swap(m_growthPixels);
+      else for(int row=0;row<height;++row){
+        auto* out=m_growthPixels.data()+(static_cast<std::size_t>(y+row)*m_size+x)*bytesPerTexel();
+        std::copy_n(m_scratch.data()+static_cast<std::size_t>(row)*rowBytes,rowBytes,out);
+      }
+    }
     slot.ink = true;
     slot.glyph = Glyph{
         .x = static_cast<std::uint16_t>(x),
