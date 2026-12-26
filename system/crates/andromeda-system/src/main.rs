@@ -118,7 +118,7 @@ async fn serve(shutdown: andromeda_rt::Shutdown) -> Result<()> {
         Err(e) => log::warn!("{}: {e}", memory::LMM_NAME),
     }
     tokio::spawn(knobs::release_on_exit(conn.clone(), policy.clone()));
-    tokio::spawn(power::run(conn.clone()));
+    tokio::spawn(power::run(conn.clone(), policy.clone()));
     tokio::spawn(battery::run(conn.clone(), policy));
     tokio::spawn(kbd_backlight::run(conn.clone()));
     tokio::spawn(power::sample_rapl(conn.clone()));
