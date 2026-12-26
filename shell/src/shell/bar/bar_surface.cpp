@@ -16,6 +16,7 @@
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "shell/bar/bar_corner_shape.h"
+#include "shell/bar/bar_prepare_profile.h"
 #include "shell/bar/bar_fixed_start.h"
 #include "shell/bar/bar_reserved_zone.h"
 #include "shell/bar/widget.h"
@@ -646,7 +647,7 @@ namespace {
     const float room = (barAreaW - middle) * 0.5F - Tokens::componentIslandGap * scale - padding
         - extent(instance.startWidgets, dock);
     dock->setStripRoom(std::max(1.0F, room - dock->endRoom()));
-    dock->layout(renderer, barAreaW, barAreaH);
+    bar_prepare_profile::measure(bar_prepare_profile::Phase::FitLayout, *dock, [&] { dock->layout(renderer, barAreaW, barAreaH); });
   }
 
   void layoutBarSections(
@@ -664,7 +665,7 @@ namespace {
           tray->setCapsuleCross(capsuleCross);
         }
         if (widget->root() != nullptr) {
-          widget->layout(renderer, barAreaW, barAreaH);
+          bar_prepare_profile::measure(bar_prepare_profile::Phase::SectionLayout, *widget, [&] { widget->layout(renderer, barAreaW, barAreaH); });
         }
       }
     };
@@ -705,7 +706,7 @@ namespace {
             const float full = room() + search->width() - search->searchWidth();
             search->compactSearch(startFixed ? bar_fixed_start::compactSearch(barAreaW, instance.barConfig.scale)
                                              : taskbar->minMenuRoom() > 0.0F && full < taskbar->minMenuRoom());
-            search->layout(renderer, barAreaW, barAreaH);
+            bar_prepare_profile::measure(bar_prepare_profile::Phase::FitLayout, *search, [&] { search->layout(renderer, barAreaW, barAreaH); });
           }
         }
         if (startFixed) {
@@ -717,10 +718,10 @@ namespace {
           for (auto& item : instance.startWidgets) {
             if (auto* live = dynamic_cast<LivePlacesWidget*>(item.get()); live != nullptr) {
               live->setPlaces(fixed.dot ? 1 : fixed.places - (stats ? 1 : 0), fixed.dot);
-              live->layout(renderer, barAreaW, barAreaH);
+              bar_prepare_profile::measure(bar_prepare_profile::Phase::FitLayout, *live, [&] { live->layout(renderer, barAreaW, barAreaH); });
             } else if (auto* numbers = dynamic_cast<StatsWidget*>(item.get()); numbers != nullptr) {
               numbers->takePlace(stats);
-              numbers->layout(renderer, barAreaW, barAreaH);
+              bar_prepare_profile::measure(bar_prepare_profile::Phase::FitLayout, *numbers, [&] { numbers->layout(renderer, barAreaW, barAreaH); });
             }
           }
           taskbar->setStripRoom(std::max(1.0F, barAreaW - instance.fixedStart - heads - gap
@@ -729,7 +730,7 @@ namespace {
         } else {
           taskbar->setStripRoom(std::max(1.0F, room()));
         }
-        taskbar->layout(renderer, barAreaW, barAreaH);
+        bar_prepare_profile::measure(bar_prepare_profile::Phase::FitLayout, *taskbar, [&] { taskbar->layout(renderer, barAreaW, barAreaH); });
       }
       // App menus in the start section fill the bar up to the center section, or up to the end section when the
       // center is empty.
@@ -748,12 +749,12 @@ namespace {
             const float available = barAreaW - 2.0F * padding - sectionWidth(instance.endWidgets, nullptr, gap)
                 - sectionWidth(instance.startWidgets, title, gap);
             title->setWidthLimit(menu->root()->visible() ? std::max(1.0F, available) : 0.0F);
-            title->layout(renderer, barAreaW, barAreaH);
+            bar_prepare_profile::measure(bar_prepare_profile::Phase::FitLayout, *title, [&] { title->layout(renderer, barAreaW, barAreaH); });
           }
           continue;
         }
         menu->setMenuSpace(std::max(1.0F, edge - sectionWidth(instance.startWidgets, menu) - 2.0F * padding));
-        menu->layout(renderer, barAreaW, barAreaH);
+        bar_prepare_profile::measure(bar_prepare_profile::Phase::FitLayout, *menu, [&] { menu->layout(renderer, barAreaW, barAreaH); });
       }
     }
 
@@ -1512,8 +1513,8 @@ void Bar::updateWidgets(BarInstance& instance) {
       if (widget->root() == nullptr || (widget == widgets.front() && menu && menu->holdsAnchor())) {
         continue;
       }
-      widget->update(renderer);
-      widget->layout(renderer, barAreaW, barAreaH);
+      bar_prepare_profile::measure(bar_prepare_profile::Phase::Update, *widget, [&] { widget->update(renderer); });
+      bar_prepare_profile::measure(bar_prepare_profile::Phase::UpdateLayout, *widget, [&] { widget->layout(renderer, barAreaW, barAreaH); });
     }
   };
 
@@ -1557,13 +1558,13 @@ void Bar::prepareFrame(BarInstance& instance, bool needsUpdate, bool needsLayout
   {
     UiPhaseScope layoutPhase(UiPhase::Layout);
     for (auto& widget : instance.startWidgets) {
-      widget->layout(renderer, barAreaW, barAreaH);
+      bar_prepare_profile::measure(bar_prepare_profile::Phase::LayoutOnly, *widget, [&] { widget->layout(renderer, barAreaW, barAreaH); });
     }
     for (auto& widget : instance.centerWidgets) {
-      widget->layout(renderer, barAreaW, barAreaH);
+      bar_prepare_profile::measure(bar_prepare_profile::Phase::LayoutOnly, *widget, [&] { widget->layout(renderer, barAreaW, barAreaH); });
     }
     for (auto& widget : instance.endWidgets) {
-      widget->layout(renderer, barAreaW, barAreaH);
+      bar_prepare_profile::measure(bar_prepare_profile::Phase::LayoutOnly, *widget, [&] { widget->layout(renderer, barAreaW, barAreaH); });
     }
     layoutBarSections(instance, renderer, barAreaW, barAreaH, padding, isVertical);
     notifyCenterIslandSpace(instance);

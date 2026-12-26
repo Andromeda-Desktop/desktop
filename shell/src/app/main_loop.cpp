@@ -9,6 +9,7 @@
 #include "wayland/wayland_connection.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/stall_watch.h"
+#include "shell/bar/bar_prepare_profile.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -204,6 +205,14 @@ namespace {
       );
     }
 
+    auto barProfile = bar_prepare_profile::take();
+    for (const auto& [key, row] : barProfile) {
+      kLog.info(
+          "idle profile bar {} {}: calls={} wall={:.3F}ms cpu={:.3F}ms max={:.3F}ms",
+          bar_prepare_profile::phaseName(key.first), key.second, row.calls, row.wallMs, row.cpuMs, row.maxWallMs
+      );
+    }
+
     auto timerProfile = TimerManager::instance().takeIdleProfile();
     std::ranges::sort(timerProfile.callbacks, [](const auto& lhs, const auto& rhs) {
       if (lhs.calls != rhs.calls) {
@@ -348,6 +357,7 @@ void MainLoop::run() {
         std::chrono::duration_cast<std::chrono::seconds>(kIdleProfileReportInterval).count()
     );
     TimerManager::instance().setIdleProfiling(true);
+    bar_prepare_profile::setEnabled(true);
     resetIdleProfile(idleProfile(), std::chrono::steady_clock::now());
   }
 
