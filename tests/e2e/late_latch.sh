@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # How old a fullscreen game's frame is when the display shows it, with the late latch (compositor/src/output/late_latch.h)
 # off and on, on a simulated display with a real vblank (vkms). Fails when:
-#   - the latch does not make the frames of a game without a frame limit at least 5 ms fresher at 60 Hz,
-#   - it loses frames,
-#   - it holds a game that follows the display.
+#   - the latch does not make the frames of a game at least 5 ms fresher at 60 Hz, without a frame limit or following
+#     the display,
+#   - it loses frames.
 # Needs VKMS_CARD=/dev/dri/cardN (tools/ubuntu-e2e.sh sets it) and /dev/udmabuf; skips without them.
 # Writes result.txt to $OUT (default ./artifacts/late-latch).
 set -euo pipefail
@@ -40,12 +40,10 @@ measure() {
 }
 value() { sed -n "s/.*$1=\([0-9.]*\).*/\1/p" <<< "$line"; }
 
-for fps in 144 300; do
+for fps in 144 300 0; do
   measure 0 "$fps"; off=$(value age_mean); shown_off=$(value shown)
   measure 1 "$fps"; on=$(value age_mean); shown_on=$(value shown)
   python3 -c "import sys; sys.exit(0 if $off - $on >= 5 else 1)" || { echo "FAIL: at $fps fps $off ms became $on ms"; exit 1; }
   ((shown_on * 100 >= shown_off * 98)) || { echo "FAIL: at $fps fps $shown_off shown frames became $shown_on"; exit 1; }
 done
-measure 1 0
-[[ $(jq .late.active <<< "$latch") == false ]] || { echo "FAIL: a game that follows the display was held: $latch"; exit 1; }
 echo "PASS: $OUT/result.txt"
