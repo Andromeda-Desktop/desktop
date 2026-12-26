@@ -3935,7 +3935,7 @@ static bool planes_model_seed(struct fixture* fixture, uint32_t seed, int layout
             );
         wlr_output_state_finish(&state);
         refused = wlr_scene_output_planes_active(copy->scene_output);
-        wlr_scene_output_discard_frame(copy->scene_output);
+        wlr_scene_output_discard_frame(copy->scene_output, true);
       }
       wlr_output_state_init(&state);
       ok = ok
@@ -3985,9 +3985,9 @@ static bool planes_model_seed(struct fixture* fixture, uint32_t seed, int layout
   return ok;
 }
 
-// A playing window with something above it has a plane. Once it is all the output shows, it scans out by itself and
-// leaves no plane state that would wake the output later. `off` turns the output off instead, and the window's buffers
-// go back at once.
+// A playing window with something above it has a plane, also right after a capture had a frame drawn again. Once it is
+// all the output shows, it scans out by itself and leaves no plane state that would wake the output later. `off` turns
+// the output off instead, and the window's buffers go back at once.
 static bool planes_end(struct fixture* fixture, bool off) {
   enum { SIZE = 64 };
   // Beside the controls the window's own buffer is on the plane above the picture, under them it is on the primary one.
@@ -4040,6 +4040,12 @@ static bool planes_end(struct fixture* fixture, bool off) {
     }
     wlr_scene_buffer_set_buffer(video, frames[i % 2]);
     struct wlr_output_state state;
+    if (i == 5) {
+      wlr_output_state_init(&state);
+      ok = ok && check(wlr_scene_output_build_state(scene_output, &state, NULL), "frame to draw again builds");
+      wlr_output_state_finish(&state);
+      wlr_scene_output_discard_frame(scene_output, false);
+    }
     wlr_output_state_init(&state);
     ok = ok
         && check(wlr_scene_output_build_state(scene_output, &state, NULL), "video frame builds")

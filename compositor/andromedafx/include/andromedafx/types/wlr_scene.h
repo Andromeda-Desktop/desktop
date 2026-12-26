@@ -1573,8 +1573,12 @@ void wlr_scene_output_set_overlay_planes_enabled(struct wlr_scene_output* scene_
 /** Whether a window has a plane of its own, which wlr_scene_output_settle_planes ends. */
 bool wlr_scene_output_planes_active(const struct wlr_scene_output* scene_output);
 
-/** The frame last built is not shown: the next one draws everything and tests its planes again. */
-void wlr_scene_output_discard_frame(struct wlr_scene_output* scene_output);
+/**
+ * The frame last built is not shown: the next one draws everything and tests its planes again. `failed`: it could not
+ * be drawn or the display refused it, so a window on a plane is composited for a while; false when only a capture
+ * asks for another picture.
+ */
+void wlr_scene_output_discard_frame(struct wlr_scene_output* scene_output, bool failed);
 
 /** While a window has a plane of its own: the output buffer with the rest of the desktop. Else NULL. */
 struct wlr_buffer* wlr_scene_output_picture(const struct wlr_scene_output* scene_output);

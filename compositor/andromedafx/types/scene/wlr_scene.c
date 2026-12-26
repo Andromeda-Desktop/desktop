@@ -7651,17 +7651,17 @@ bool wlr_scene_output_planes_active(const struct wlr_scene_output* scene_output)
   return scene_output->plane_layout != WLR_SCENE_PLANE_NONE;
 }
 
-void wlr_scene_output_discard_frame(struct wlr_scene_output* scene_output) {
+void wlr_scene_output_discard_frame(struct wlr_scene_output* scene_output, bool failed) {
   wlr_damage_ring_add_whole(&scene_output->damage_ring);
   wlr_damage_ring_add_whole(&scene_output->backdrop_damage_ring);
   scene_output_set_picture(scene_output, NULL);
-  if (scene_output->plane_layout != WLR_SCENE_PLANE_NONE) {
+  if (failed && scene_output->plane_layout != WLR_SCENE_PLANE_NONE) {
     // The display refused a frame that had passed its test: composite for a while, longer each time in a row.
-    const struct wlr_scene_plane_test* refused = &scene_output->plane_tested;
-    if (refused->video != NULL) {
+    const struct wlr_scene_plane_test* tested = &scene_output->plane_tested;
+    if (tested->video != NULL) {
       scene_output_block_video(
-          scene_output, VIDEO_BLOCK_ATTEMPTS << scene_output->plane_refusals, refused->video_format,
-          refused->video_modifier
+          scene_output, VIDEO_BLOCK_ATTEMPTS << scene_output->plane_refusals, tested->video_format,
+          tested->video_modifier
       );
     }
     scene_output->overlay_backoff = 60 << scene_output->plane_refusals;
@@ -10705,7 +10705,7 @@ static bool scene_output_build_state(
     wlr_buffer_unlock(buffer);
 
     // if we failed to render the buffer, it will have undefined contents
-    wlr_scene_output_discard_frame(scene_output);
+    wlr_scene_output_discard_frame(scene_output, true);
 
     TRACY_MARK_FRAME;
     return false;
