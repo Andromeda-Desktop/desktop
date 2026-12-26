@@ -8,9 +8,11 @@
 #include "roots.h"
 
 #include <sqlite3.h>
+#include <sys/resource.h>
 
 #include <algorithm>
 #include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -522,6 +524,41 @@ int main() {
     check(db.contentTasks(-1).empty(), "a file cut off twice is not read a third time");
     db.update(id, 6, 1);
     check(db.needsContent(id, 6), "but it is after a change");
+  }
+
+  // A transaction that fails, behind a lock or on a full disk, says so and leaves nothing.
+  {
+    const fs::path file = root / "state/failing.db";
+    {
+      IndexDb bulk(file, true);
+      const std::int64_t home = bulk.add(0, "/home", 0, 0, EntryType::Folder);
+      bulk.begin();
+      for (int i = 0; i < 5000; ++i) {
+        bulk.insert(home + 1 + i, home, "page-filler-" + std::to_string(i), 1, 1, EntryType::File);
+      }
+      check(bulk.commit() && bulk.finishBulk(), "a full index is built");
+    }
+    {
+      IndexDb db(file);
+      sqlite3* other = nullptr;
+      sqlite3_open(file.c_str(), &other);
+      sqlite3_exec(other, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
+      db.begin();
+      db.update(2, 7, 7);
+      check(!db.commit(), "a write behind a lock says that it failed");
+      sqlite3_close(other);
+      // Past the end of every file, as when the disk is full.
+      std::signal(SIGXFSZ, SIG_IGN);
+      rlimit before{};
+      getrlimit(RLIMIT_FSIZE, &before);
+      const rlimit none{.rlim_cur = 0, .rlim_max = before.rlim_max};
+      setrlimit(RLIMIT_FSIZE, &none);
+      db.begin();
+      db.add(1, "not-kept.txt", 1, 1, EntryType::File);
+      check(!db.commit(), "a write to a full disk says that it failed");
+      setrlimit(RLIMIT_FSIZE, &before);
+      check(!found(db, "not-kept", "not-kept.txt"), "nothing of it is kept");
+    }
   }
 
   // The content worker pauses only for a discharging battery under the limit.

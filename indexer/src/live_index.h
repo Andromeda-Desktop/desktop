@@ -32,11 +32,14 @@ namespace andromeda::index {
     int start();
     // Follows drives that were mounted or unmounted, after start(). A new root is filled by flush(). An opened drive is
     // found by name only: reading its files for their text would keep it busy, and a busy drive cannot be ejected.
-    void setRoots(const SearchRoots& roots);
+    // False when that could not be written: call it again later.
+    bool setRoots(const SearchRoots& roots);
     // Reads pending inotify events (non-blocking) and marks their folders dirty.
     void readEvents();
     // Rescans dirty folders, those on opened drives last, until none is left (true) or the budget is spent.
     bool flush(std::chrono::milliseconds budget = std::chrono::milliseconds::max());
+    // The last flush() could not write to the index: its folders are still dirty, and it is worth a pause.
+    [[nodiscard]] bool writeFailed() const { return m_writeFailed; }
     // What flush() would read next is on an opened drive.
     [[nodiscard]] bool readsOpenedDrive() const { return !m_dirty.empty() && m_dirty.begin()->first.first; }
     // Rescans every indexed folder whose time on disk differs from the index (the fallback for unwatched folders
@@ -85,6 +88,7 @@ namespace andromeda::index {
     SweepState m_sweep = SweepState::Idle;
     std::vector<Folder> m_sweepFolders; // Running: the folders at beginSweep; m_sweepNext is the next to compare
     std::size_t m_sweepNext = 0;
+    bool m_writeFailed = false;
   };
 
 } // namespace andromeda::index

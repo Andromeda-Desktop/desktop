@@ -58,7 +58,11 @@ namespace {
         return false;
       }
       stats = andromeda::index::crawl(bulk, roots);
-      bulk.finishBulk();
+      if (!bulk.finishBulk()) { // most likely a full disk: its space is needed, and a part of an index misleads
+        std::error_code ec;
+        std::filesystem::remove(fresh, ec);
+        return false;
+      }
     }
     // The write-ahead log of the file being replaced must not be replayed into the new one.
     for (const char* suffix : {"-wal", "-shm"}) {
@@ -96,6 +100,7 @@ int main(int argc, char** argv) {
     // An opened drive cannot be ejected in the moment one of its folders is read, so a slice on it is followed by a rest
     // of this many times its length.
     constexpr int kDriveRest = 5;
+    constexpr int kRetryMs = 60 * 1000; // after a write that failed, as on a full disk
     const bool serve = command == "serve";
     // A write to an extract helper that died must fail with EPIPE, not end the daemon.
     std::signal(SIGPIPE, SIG_IGN);
@@ -132,7 +137,7 @@ int main(int argc, char** argv) {
     if (fd < 0) {
       return 1;
     }
-    live.setRoots(roots);
+    bool rootsSet = live.setRoots(roots);
     using Clock = std::chrono::steady_clock;
     // Changes made while no watcher ran are found by a sweep at start; it runs in slices, so queries are answered
     // from the first loop pass (a cold start sweep of 30k folders took 1.2 s).
@@ -165,7 +170,7 @@ int main(int argc, char** argv) {
               std::min(at + std::chrono::milliseconds(kQuietMs), *burstStart + std::chrono::milliseconds(kBurstMs));
         }
         if (fds[1].revents != 0) {
-          live.setRoots(searchRoots(xdg::home()));
+          rootsSet = live.setRoots(searchRoots(xdg::home()));
         }
         if (server) {
           server->handle(std::span(fds).subspan(2));
@@ -196,8 +201,14 @@ int main(int argc, char** argv) {
           const auto end = Clock::now();
           restedAt = end + kDriveRest * (end - now);
         }
+        if (live.writeFailed()) {
+          restedAt = Clock::now() + std::chrono::milliseconds(kRetryMs);
+        }
       } else if (now >= nextSweep) {
         // Folders still waiting for quiet are rescanned when the sweep ends.
+        if (!rootsSet) {
+          rootsSet = live.setRoots(mounts >= 0 ? searchRoots(xdg::home()) : roots);
+        }
         sweepStart = now;
         live.beginSweep();
       }

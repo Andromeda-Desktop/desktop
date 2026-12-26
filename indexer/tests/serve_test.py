@@ -3,7 +3,9 @@
 # written after start within 1 s, and find words inside text, Office, EPUB, HTML and PDF files and in photo and audio
 # metadata within 5 s.
 import os
+import resource
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -185,6 +187,34 @@ try:
 finally:
     daemon.terminate()
     daemon.wait()
+    shutil.rmtree(base)
+
+
+# A crawl on a full disk.
+base = tempfile.mkdtemp(prefix="serve-test-")
+home = os.path.join(base, "home")
+env = dict(os.environ, HOME=home, XDG_STATE_HOME=os.path.join(base, "state"),
+           XDG_RUNTIME_DIR=os.path.join(base, "run"))
+os.makedirs(os.path.join(home, "Documents"))
+os.makedirs(env["XDG_RUNTIME_DIR"])
+for i in range(3000):
+    open(os.path.join(home, "Documents", f"filler-{i}.bin"), "w").close()
+quiet = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+db = os.path.join(base, "state", "andromeda", "index.db")
+try:
+    subprocess.run([exe, "crawl", home], env=env, check=True, **quiet)
+
+    # It leaves the index that is there, and nothing half done.
+    def no_space():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (65536, 65536))
+
+    before = open(db, "rb").read()
+    full = subprocess.run([exe, "crawl", home], env=env, preexec_fn=no_space, restore_signals=False, **quiet)
+    check(full.returncode == 1, "a crawl on a full disk fails")
+    check(open(db, "rb").read() == before and not os.path.exists(db + ".new"), "and leaves the index as it was")
+
+finally:
     shutil.rmtree(base)
 
 print("PASS" if not failures else f"{len(failures)} failures")
