@@ -416,6 +416,7 @@ namespace viewer {
     void follow(const Link& link);
     std::unordered_map<std::uint64_t, Tile> m_tiles; // by tileKey
     std::vector<Job> m_jobs;
+    float m_pixels = 1.0F;    // device px per logical px m_jobs was last made for
     float m_queuedTop = 0.0F; // the scroll offset m_jobs was last made for
     bool m_scrollsUp = false;
     int m_inFlight = 0; // this document's share of m_budget.inFlight

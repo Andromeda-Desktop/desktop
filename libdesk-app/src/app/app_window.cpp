@@ -1788,6 +1788,10 @@ void AppWindow::invalidate() {
   }
 }
 
+float AppWindow::pixelScale() const {
+  return m_surface != nullptr ? m_surface->renderTarget().renderer().renderScale() : 1.0F;
+}
+
 void AppWindow::updateInPlace(const std::function<void(Renderer&)>& change) {
   if (m_surface == nullptr || m_root == nullptr) {
     return;
