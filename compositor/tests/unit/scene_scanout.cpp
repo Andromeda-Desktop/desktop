@@ -26,7 +26,7 @@ ANDROMEDA_TEST(aDestroyedNodeIsNoScanoutBuffer) {
   // A lock surface or window goes as a tree, with its buffer inside.
   wlr_scene_tree* window = wlr_scene_tree_create(&scene->tree);
   wlr_scene_buffer* shown = wlr_scene_buffer_create(window, nullptr);
-  output->direct_scanout_buffer = shown;
+  output->WLR_PRIVATE.direct_scanout_buffer = shown;
 
   wlr_scene_node_destroy(&below->node);
   CHECK(wlr_scene_output_direct_scanout_buffer(output) == shown);
