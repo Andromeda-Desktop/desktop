@@ -64,7 +64,7 @@ public:
   [[nodiscard]] LayerShellKeyboard keyboardMode() const override { return LayerShellKeyboard::OnDemand; }
   // Opened again while it is stepping aside, onOpen must still run: the card is shown once more.
   [[nodiscard]] bool isContextActive(std::string_view context) const override {
-    return context.empty() && m_firstStart != first_start::State::Aside;
+    return context.empty() && m_firstStart != first_start::State::Aside && m_firstStart != first_start::State::Prompted;
   }
 
   static bool isFirstRun(const ConfigService& config);
@@ -78,6 +78,9 @@ public:
   void onSoftwareUpdateChanged();
   // The Settings window closed, or did not open.
   void onSettingsGone();
+  // A password prompt is about to take the wizard's place; the wizard comes back at the same page when it is gone.
+  void onPromptShown();
+  void onPromptGone();
 
   static constexpr int kPageCount = 13;
 
@@ -269,7 +272,6 @@ private:
   Label* m_updateSubLabel = nullptr;
   Button* m_updateRetry = nullptr;
   LoginState m_loginState = LoginState::Hidden;
-  bool m_awaitingAuth = false;
   bool m_linkInstalled = true;
   ShellWaylandConnection* m_wayland = nullptr;
   // Compositor settings (input.keyboard.layout), bound while the wizard is built.
@@ -294,6 +296,6 @@ private:
   Label* m_loginSubLabel = nullptr;
   Button* m_loginSwitch = nullptr;
   Glyph* m_loginOn = nullptr;
-  // The polkit reply can arrive after the panel is gone.
+  // The login switch's reply can arrive after the panel is gone.
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };

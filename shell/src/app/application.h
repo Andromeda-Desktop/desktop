@@ -321,6 +321,9 @@ private:
   // The one way to change what the authentication dialog shows.
   void handleAuthDialog(AuthDialogEvent event);
   void syncAuthPanel();
+  // Opens a password prompt; the setup wizard it replaces comes back when no prompt or other panel is open.
+  void openPromptPanel(const char* panelId);
+  void returnSetupWizard();
   // Shows, refreshes or closes the VPN sign-in to match the network agent's pending request.
   void syncVpnPrompt();
   void openBluetoothPage();
