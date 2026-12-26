@@ -12,7 +12,9 @@ mkdir -p "$OUT"
 rm -rf "$OUT/src"
 CACHE=$OUT/cache
 mkdir -p "$OUT/src" "$CACHE/ccache" "$CACHE/cargo" "$CACHE/target"
-git -C "$ROOT" archive HEAD | tar -x -C "$OUT/src"
+# -m: the files are new now, not as old as the commit. The cargo output is shared by every branch and newer than most
+# commits, so cargo took another branch's build of a changed crate for its own.
+git -C "$ROOT" archive HEAD | tar -xm -C "$OUT/src"
 for f in "$@"; do
   mkdir -p "$OUT/src/$(dirname "$f")"
   cp "$ROOT/$f" "$OUT/src/$f"
