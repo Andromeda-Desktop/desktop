@@ -70,6 +70,12 @@ struct OwnPmu {
     return out;
   }
 
+  std::string cjkPermuted(int row,int count) {
+    std::string out;
+    for(int i=0;i<count;++i) out+=cjk(((row*count+i)*137)%720,1);
+    return out;
+  }
+
   struct Result {
     std::vector<std::vector<std::uint8_t>> frames;
     std::uint64_t growths=0;
@@ -132,7 +138,11 @@ struct OwnPmu {
         if(interaction&&heavy){for(int i=0;i<static_cast<int>(rows.size());++i)rows[static_cast<std::size_t>(i)]->setText(cjk(i*36,36)+(std::getenv("ANDROMEDA_TEST_ATLAS_MIXED")?" العربية 🙂 ✨ café":""));}
         else rows[0]->setText(heavy?cjk(900,36):"Calculator 124 + 457");
       }else if(frame==2){
-        rows.back()->setText(heavy?cjk(1300,36):"File 02 – café – résumé");
+        if(heavy&&std::getenv("ANDROMEDA_TEST_ATLAS_SHUFFLE")){
+          for(int i=0;i<static_cast<int>(rows.size());++i) rows[static_cast<std::size_t>(i)]->setText(cjkPermuted(i,36));
+        }else{
+          rows.back()->setText(heavy?cjk(1300,36):"File 02 – café – résumé");
+        }
         rows[1]->setPosition(21.5F,heavy?53.3F:74.3F);
       }else if(frame==3){
         target.forgetPixels();
@@ -151,6 +161,15 @@ struct OwnPmu {
       root.clearDirty();
     }
     check(result.frames[0]!=result.frames[1],"scene does not change");
+    if(!interaction&&std::getenv("ANDROMEDA_TEST_ATLAS_RESET")){
+      context.invalidateGlyphTexturesNextFrame();
+      target.forgetPixels();
+      check(context.renderScene(target,&root),"glyph reset frame");
+      std::vector<std::uint8_t> recovered(static_cast<std::size_t>(bw)*bh*4);
+      check(context.readPixels(target,recovered),"glyph reset read");
+      check(recovered==result.frames.back(),"glyph reset changed final frame");
+      std::printf("ATLASPROOF reset exact initial=%d scale=%.1f heavy=%d\n",initial,scale,static_cast<int>(heavy));
+    }
     result.growths=textAtlasProofGrowths()-before;
     std::printf("ATLASPROOF summary initial=%d scale=%.1f heavy=%d growths=%llu complete_frames=%zu\n",
         initial,scale,static_cast<int>(heavy),static_cast<unsigned long long>(result.growths),result.frames.size());
