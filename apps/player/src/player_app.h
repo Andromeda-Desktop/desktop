@@ -373,6 +373,16 @@ private:
   [[nodiscard]] std::unique_ptr<Node> buildCapsule(float scale, float width, float height);
   [[nodiscard]] std::unique_ptr<Slider> buildSeek(float scale, bool compact);
   void clearTransport();
+  void letMove(InputArea& area, AppWindow& window, float scale, std::function<void()> twice);
+  void syncVideoWindow();
+  [[nodiscard]] bool videoShown() const; // in the main window
+  struct VideoTop {
+    std::string name;
+    bool back = false;
+    bool operator==(const VideoTop&) const = default;
+  };
+  [[nodiscard]] VideoTop videoTop() const;
+  [[nodiscard]] std::unique_ptr<Node> buildVideoTop(float scale);
   void updateCapsule();
   void syncTimeline();
   void previewAt(std::optional<double> position);
@@ -451,6 +461,9 @@ private:
   bool m_volumeRestored = false;
   void restoreVolume();
   Node* m_controlsBar = nullptr;
+  Node* m_videoTop = nullptr; // floats over a video in place of the header
+  VideoTop m_videoTopShows;
+  float m_shapedFor = 0.0F; // the aspect the window last took
   Node* m_pipControls = nullptr;
   ProgressBar* m_pipProgress = nullptr;
   std::optional<TransportProgress::Key> m_shownPipProgress;

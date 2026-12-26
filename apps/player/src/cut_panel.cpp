@@ -69,8 +69,8 @@ CutPanel::CutPanel(float scale, const CutList& list, CutPictures& pictures, Acti
   const float s = scale;
   const float text = Tokens::typeFootnote.size * s;
   const float side = Tokens::sizeControlL * s;
-  m_fill = static_cast<Box*>(addChild(ui::box({.radius = Style::scaledRadius(Tokens::radiusR16, s),
-                                               .configure = [](Box& box) { box.setGlassFill(glass::Kind::Shape); }})));
+  m_fill = static_cast<Box*>(addChild(ui::box({.radius = Style::scaledRadius(Tokens::radiusR24, s),
+                                               .configure = [](Box& box) { box.setGlassFill(glass::Kind::Tooltip); }})));
   addChild(ui::button({.out = &m_play, .glyph = std::string("player-play-filled"), .glyphSize = Tokens::sizeSymbolL * s,
                        .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("player.commands.player-play-pause"), .padding = 0.0F,
                        .radius = side / 2.0F, .width = side, .height = side, .onClick = [this] { m_actions.playPause(); }}));

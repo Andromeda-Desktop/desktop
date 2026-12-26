@@ -1095,6 +1095,7 @@ void PlayerWindow::togglePip() {
   resetControls();
   previewAt(std::nullopt);
   m_pip = &pip;
+  syncVideoWindow();
   if (!mpv().state().paused) {
     m_controlsVisible = false;
     m_controlsMix = 0.0F;
@@ -1126,11 +1127,8 @@ void PlayerWindow::togglePip() {
   updateInhibit();
 }
 
-std::unique_ptr<Node> PlayerWindow::buildPipContent(float width, float height) {
-  const auto& st = mpv().state();
-  const float s = std::min({m_pip->uiScale(), width / (Tokens::sizeControlL * 3.0F + Tokens::spaceP8 * 4.0F),
-                            height / (Tokens::sizeControlL + Tokens::sizeControlM + Tokens::spaceP8 * 3.0F + Tokens::spaceP12)});
-  auto area = ui::inputArea({.width = width, .height = height});
+// A video is its window: dragging it moves the window, a click plays or pauses, a double click runs `twice`.
+void PlayerWindow::letMove(InputArea& area, AppWindow& window, float scale, std::function<void()> twice) {
   struct Press {
     std::uint32_t serial = 0;
     float x = 0.0F;
@@ -1138,35 +1136,49 @@ std::unique_ptr<Node> PlayerWindow::buildPipContent(float width, float height) {
     bool moved = false;
   };
   auto press = std::make_shared<Press>();
-  area->setOnPress([press](const InputArea::PointerData& data) {
+  area.setOnPress([press](const InputArea::PointerData& data) {
     if (data.button == BTN_LEFT && data.pressed) {
       *press = {.serial = data.serial, .x = data.localX, .y = data.localY};
     }
   });
-  area->setOnCancel([press] { *press = {}; });
-  area->setOnEnter([this](const auto&) { showControls(); });
-  area->setOnMotion([this, press, s, input = area.get()](const InputArea::PointerData& data) {
+  area.setOnCancel([press] { *press = {}; });
+  area.setOnMotion([this, press, scale, input = &area, host = &window](const InputArea::PointerData& data) {
     if (input->pressed() && !press->moved && press->serial != 0
-        && std::hypot(data.localX - press->x, data.localY - press->y) > Tokens::spaceP4 * s) {
+        && std::hypot(data.localX - press->x, data.localY - press->y) > Tokens::spaceP4 * scale) {
       press->moved = true;
-      m_pip->beginMove(press->serial);
+      host->beginMove(press->serial);
       return;
     }
     showControls();
   });
-  area->setOnClick([this, press, last = std::uint32_t{0}](const InputArea::PointerData& data) mutable {
+  area.setOnClick([this, press, twice = std::move(twice), last = std::uint32_t{0}](const InputArea::PointerData& data) mutable {
     if (data.button != BTN_LEFT || press->moved) {
       return;
     }
+    const auto play = [this] {
+      if (m_cut != nullptr) {
+        toggleCutPlay();
+      } else {
+        mpv().togglePause();
+      }
+    };
+    play(); // the second click of two undoes the first
     if (last != 0 && data.time - last < kDoubleClickMs) {
       last = 0;
-      mpv().togglePause();
-      requestPip();
+      twice();
       return;
     }
     last = data.time;
-    mpv().togglePause();
   });
+}
+
+std::unique_ptr<Node> PlayerWindow::buildPipContent(float width, float height) {
+  const auto& st = mpv().state();
+  const float s = std::min({m_pip->uiScale(), width / (Tokens::sizeControlL * 3.0F + Tokens::spaceP8 * 4.0F),
+                            height / (Tokens::sizeControlL + Tokens::sizeControlM + Tokens::spaceP8 * 3.0F + Tokens::spaceP12)});
+  auto area = ui::inputArea({.width = width, .height = height});
+  letMove(*area, *m_pip, s, [this] { requestPip(); });
+  area->setOnEnter([this](const auto&) { showControls(); });
 
   auto controls = ui::node({.out = &m_pipControls, .width = width, .height = height,
                             .opacity = m_controlsMix, .visible = m_controlsVisible || m_controlsMix > 0.0F});
@@ -1404,6 +1416,7 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
   if (m_cut != nullptr) {
     cutBesidePlayer();
   }
+  syncVideoWindow();
   if (!s.idle && !s.path.empty() && s.duration > 0.0) {
     // A file that Stop is taking away reads 0: its place is where it was just before.
     const double position = s.positionKnown || s.path != m_resume.path ? s.position : m_resume.position;
@@ -1689,6 +1702,7 @@ void PlayerWindow::openPlayback() {
   constexpr std::int32_t keepPlaying = -3;
   constexpr std::int32_t repeatAll = -4;
   constexpr std::int32_t playNext = -5;
+  constexpr std::int32_t openFiles = -6;
   using Repeat = MpvPlayer::Repeat;
   const bool queue = st.queueCount > 1;
   const auto all = i18n::tr("player.transport.all");
@@ -1717,6 +1731,10 @@ void PlayerWindow::openPlayback() {
   }
   entries.push_back({.id = keepPlaying, .label = i18n::tr("player.transport.keep-playing"), .checkmark = true,
                      .toggleState = m_keepPlaying ? 1 : 0, .glyph = "player-play"});
+  if (m_window->contentCards()) {
+    entries.push_back({.separator = true});
+    entries.push_back({.id = openFiles, .label = i18n::tr("player.empty.open"), .glyph = "folder-open"}); // no header holds it
+  }
   std::vector<std::string> outputs;
   if (!st.outputs.empty()) {
     entries.push_back({.separator = true});
@@ -1735,6 +1753,8 @@ void PlayerWindow::openPlayback() {
     } else if (id == playNext) {
       m_app.state().set("/player/play-next", !nextFollows);
       mpv().setAutoAdvance(!nextFollows);
+    } else if (id == openFiles) {
+      chooseFiles();
     } else if (id == keepPlaying) {
       m_keepPlaying = !m_keepPlaying;
     } else if (id >= 0) {
@@ -2078,7 +2098,95 @@ void PlayerWindow::forgetControls(AppWindow& window) {
   }
 }
 
+// A video fills its window: the header gives way to the controls that float on it, and a window of a free size takes the
+// shape of the picture, so no black bands show beside it.
+void PlayerWindow::syncVideoWindow() {
+  if (m_window == nullptr) {
+    return;
+  }
+  const bool video = videoShown();
+#if !defined(__APPLE__)
+  m_window->setContentCards(video);
+#endif
+  if (!video) {
+    if (std::exchange(m_shapedFor, 0.0F) > 0.0F) {
+      m_window->returnSize();
+    }
+    return;
+  }
+  // Only for a new shape: a size the user gives the window stays.
+  if (const float aspect = mpv().shape().aspect(); aspect > 0.0F && aspect != m_shapedFor && m_window->isOpen()) {
+    m_shapedFor = aspect;
+    (void)m_window->borrowShape(aspect);
+  }
+  if (m_videoTop != nullptr && videoTop() != m_videoTopShows) {
+    m_window->requestRebuild();
+  }
+}
+
+bool PlayerWindow::videoShown() const {
+  const MpvPlayer::State& st = mpv().state();
+  return !st.idle && st.hasVideo && m_pip == nullptr;
+}
+
+PlayerWindow::VideoTop PlayerWindow::videoTop() const {
+  const MpvPlayer::State& st = mpv().state();
+  return {.name = st.path.starts_with('/') ? std::filesystem::path(st.path).stem().string() : st.title, .back = canGoBack()};
+}
+
+// The name with Back, and the buttons of the window, over a video.
+std::unique_ptr<Node> PlayerWindow::buildVideoTop(float scale) {
+  constexpr float kTop = 14.0F;
+  constexpr float kShade = 0.55F; // white text on it stays readable over a white picture
+  const float side = Tokens::sizeControlM * scale;
+  const auto pill = [&] {
+    auto row = ui::row({.align = FlexAlign::Center, .height = side});
+    row->setPaletteTone(PaletteTone::Dark);
+    row->setFill(fixedColorSpec(rgba(0.0F, 0.0F, 0.0F, Style::reduceTransparency() ? 1.0F : kShade)));
+    row->setRadius(side / 2.0F);
+    return row;
+  };
+  auto top = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .paddingH = Tokens::spaceP16 * scale,
+                      .opacity = m_controlsMix, .visible = m_controlsVisible || m_controlsMix > 0.0F});
+  m_videoTop = top.get();
+  m_videoTopShows = videoTop();
+  top->setPosition(0.0F, kTop * scale);
+  auto buttons = pill();
+  buttons->setPadding(0.0F, Tokens::spaceP4 * scale);
+  buttons->setFlexShrink(0.0F);
+  buttons->addChild(m_window->buildWindowButtons());
+  const bool left = Style::windowButtonsLeft();
+  if (left) {
+    top->addChild(std::move(buttons));
+  }
+  const auto& [title, back] = m_videoTopShows;
+  const float text = Tokens::typeBody.size * scale;
+  const float inset = Tokens::spaceP12 * scale;
+  auto name = pill();
+  name->setFlexShrink(1.0F);
+  name->setClipChildren(true);
+  if (back) {
+    name->addChild(ui::button({.text = title, .glyph = std::string("chevron-left"), .fontSize = text, .glyphSize = Tokens::sizeSymbol * scale,
+                               .controlHeight = side, .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("player.commands.go-back"),
+                               .paddingV = 0.0F, .paddingRight = inset, .paddingLeft = Tokens::spaceP8 * scale, .gap = Tokens::spaceP4 * scale,
+                               .radius = side / 2.0F, .height = side, .onClick = [this] { libraryBack(); }}));
+  } else if (!title.empty()) {
+    name->setPadding(0.0F, inset);
+    name->addChild(ui::label({.text = title, .fontSize = text, .fontWeight = FontWeight::SemiBold, .maxLines = 1,
+                              .ellipsize = TextEllipsize::End}));
+  } else {
+    name->setVisible(false);
+  }
+  top->addChild(std::move(name));
+  top->addChild(ui::node({.flexGrow = 1.0F}));
+  if (!left) {
+    top->addChild(std::move(buttons));
+  }
+  return top;
+}
+
 void PlayerWindow::clearTransport() {
+  m_videoTop = nullptr;
   m_cue = nullptr;
   m_cueImage = nullptr;
   m_cueText = nullptr;
@@ -2126,20 +2234,20 @@ void PlayerWindow::showControls() {
   if (!m_controlsVisible) {
     fadeControls(*host, true);
   }
-  if ((host != m_pip && !host->fullscreen() && !m_immersive) || m_cut != nullptr || mpv().state().paused || mpv().state().idle) {
+  if ((host != m_pip && !host->fullscreen() && !videoShown()) || m_cut != nullptr || mpv().state().paused || mpv().state().idle) {
     m_hideControls.stop();
     return;
   }
   m_hideControls.start(std::chrono::milliseconds(Tokens::componentPlayerControlsHideMs), [this, host] {
-    if (host != videoHost() || mpv().state().paused || mpv().state().idle || (host != m_pip && !host->fullscreen() && !m_immersive)) {
+    if (host != videoHost() || mpv().state().paused || mpv().state().idle || (host != m_pip && !host->fullscreen() && !videoShown())) {
       return;
     }
     if (host == m_window && (m_choosingSubtitle || (m_seek != nullptr && m_seek->dragging()))) {
       return;
     }
-    const auto overControls = [bar = host == m_pip ? m_pipControls : m_controlsBar](const Node* node) {
+    const auto overControls = [bar = host == m_pip ? m_pipControls : m_controlsBar, top = m_videoTop](const Node* node) {
       for (; node != nullptr; node = node->parent()) {
-        if (node == bar) {
+        if (node == bar || node == top) {
           return true;
         }
       }
@@ -2170,6 +2278,10 @@ void PlayerWindow::fadeControls(AppWindow& host, bool in) {
       m_controlsAnim, m_controlsMix, in ? 1.0F : 0.0F, Style::spring(in ? Tokens::springFade : Tokens::springFadeOut),
       [this, target](float v) {
         m_controlsMix = v;
+        if (m_videoTop != nullptr && target == m_window) {
+          m_videoTop->setVisible(m_controlsVisible || v > 0.0F);
+          m_videoTop->setOpacity(v);
+        }
         if (Node* bar = target == m_pip ? m_pipControls : m_controlsBar) {
           bar->setVisible(m_controlsVisible || v > 0.0F);
           bar->setOpacity(v);
@@ -2311,6 +2423,7 @@ void PlayerWindow::libraryChanged() {
   if (m_window == nullptr) {
     return;
   }
+  syncVideoWindow();
   if (m_libraryPage != nullptr) {
     m_libraryPage->savePlace();
   }
@@ -3269,7 +3382,7 @@ void PlayerWindow::requestThumbnail() {
 
 void PlayerWindow::syncCaptionPosition() {
   MpvPlayer& engine = m_cut != nullptr ? m_cut->preview.engine() : mpv();
-  if (m_immersive && m_window != nullptr && m_pip == nullptr && m_controlsBar != nullptr
+  if (videoShown() && m_window != nullptr && m_controlsBar != nullptr
       && (m_controlsVisible || m_controlsMix > 0.0F)) {
     const float height = m_window->contentRect().height;
     if (height > 0.0F) {
@@ -3310,13 +3423,15 @@ void PlayerWindow::syncCapsuleGlass(bool moving) {
   // The same spring drives content and compositor glass. Older compositors keep the in-scene tint instead.
   GlassRect rect{.width = m_controlsBar->width(), .height = m_controlsBar->height()};
   Node::mapToScene(m_controlsBar, 0.0F, 0.0F, rect.x, rect.y);
-  const float radius = Style::scaledRadius(Tokens::radiusR16, m_window->uiScale());
+  const bool cut = m_cut != nullptr;
+  const float radius = Style::scaledRadius(cut ? Tokens::radiusR24 : Tokens::radiusR16, m_window->uiScale());
   if (moving) {
     surface->moveGlassCard(rect, radius, m_controlsMix);
     return;
   }
   const bool tinted = surface->setGlassCard(GlassCard{
-      .rect = rect, .radius = radius, .material = Style::islandGlass(), .opacity = m_controlsMix, .node = m_controlsBar, .role = glass::Role::Bar, .inkRoot = m_controlsBar});
+      .rect = rect, .radius = radius, .material = cut ? Style::glassMaterial(glass::Kind::Tooltip) : Style::islandGlass(), .opacity = m_controlsMix,
+      .node = m_controlsBar, .role = cut ? glass::Role::Tip : glass::Role::Bar, .inkRoot = m_controlsBar});
   m_capsuleFill->setVisible(!tinted);
 }
 
@@ -3464,10 +3579,9 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
   if (m_cut != nullptr) {
     return buildCut(renderer, width, height);
   }
-  m_immersive = !st.idle && st.hasVideo && m_pip == nullptr
-      && width >= (Tokens::componentPlayerCapsuleWidth + Tokens::spaceP24) * s;
+  m_immersive = videoShown() && width >= (Tokens::componentPlayerCapsuleWidth + Tokens::spaceP24) * s;
   if (m_pip == nullptr) {
-    if (!m_window->fullscreen() && !m_immersive) {
+    if (!m_window->fullscreen() && !videoShown()) {
       resetControls();
     } else if (m_controlsVisible && !m_hideControls.active()) {
       showControls();
@@ -3485,25 +3599,27 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
   // The video area: click toggles pause, double-click toggles full screen, pointer entry or motion shows controls.
   auto area = ui::inputArea({});
   area->setSize(width, paneHeight);
-  area->setOnPress([this, last = std::uint32_t{0}](const InputArea::PointerData& data) mutable {
-    if (!data.pressed || data.button != BTN_LEFT) {
-      return;
-    }
-    if (last != 0 && data.time - last < kDoubleClickMs) {
-      last = 0;
-      mpv().togglePause(); // undo the first click's toggle
-      if (m_window != nullptr) {
-        m_window->toggleFullscreen();
-      }
-      return;
-    }
-    last = data.time;
-    mpv().togglePause();
-  });
-  if (!st.idle && st.hasVideo && m_pip == nullptr) {
+  if (videoShown()) {
+    letMove(*area, *m_window, s, [this] { m_window->toggleFullscreen(); });
     area->setOnEnter([this](const InputArea::PointerData&) { showControls(); });
+  } else {
+    area->setOnPress([this, last = std::uint32_t{0}](const InputArea::PointerData& data) mutable {
+      if (!data.pressed || data.button != BTN_LEFT) {
+        return;
+      }
+      if (last != 0 && data.time - last < kDoubleClickMs) {
+        last = 0;
+        mpv().togglePause(); // undo the first click's toggle
+        if (m_window != nullptr) {
+          m_window->toggleFullscreen();
+        }
+        return;
+      }
+      last = data.time;
+      mpv().togglePause();
+    });
+    area->setOnMotion([this](const InputArea::PointerData&) { showControls(); });
   }
-  area->setOnMotion([this](const InputArea::PointerData&) { showControls(); });
   // An InputArea does not stretch its child: the pane takes the area's size, and its child grows into it.
   auto pane = ui::column({.align = FlexAlign::Stretch, .width = width, .height = paneHeight});
   m_pane = pane.get();
@@ -3527,6 +3643,9 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
         controls->setPosition(0.0F, h - barHeight);
         controls->setSize(w, barHeight);
       }
+      if (m_videoTop != nullptr) {
+        m_videoTop->setSize(w, Tokens::sizeControlM * s);
+      }
       if (m_toast.has_value()) {
         m_toast->resize(w, controls != nullptr ? std::min(paneH, controls->y()) : paneH); // above the controls
       }
@@ -3543,6 +3662,9 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
     return content;
   }
 
+  if (m_window->contentCards() && !m_window->fullscreen()) {
+    content->addChild(buildVideoTop(s));
+  }
   if (m_immersive) {
     content->addChild(buildCapsule(s, width, height));
     place(m_controlsBar, true);

@@ -237,7 +237,7 @@ std::unique_ptr<Node> PlayerWindow::buildCut(Renderer& renderer, float width, fl
   content->setFlexGrow(1.0F);
   auto area = ui::inputArea({});
   area->setSize(width, height);
-  area->setOnClick([this](const InputArea::PointerData&) { toggleCutPlay(); });
+  letMove(*area, *m_window, s, [this] { m_window->toggleFullscreen(); });
   auto panel = buildCutPanel(s, width);
   m_cut->panel = panel.get();
   m_controlsBar = panel.get();
@@ -248,6 +248,9 @@ std::unique_ptr<Node> PlayerWindow::buildCut(Renderer& renderer, float width, fl
     area->setSize(w, h);
     panel->setSize(CutPanel::panelWidth(w, s), CutPanel::panelHeight(s));
     panel->setPosition(std::round((w - panel->width()) / 2.0F), h - Tokens::spaceP24 * s - panel->height());
+    if (m_videoTop != nullptr) {
+      m_videoTop->setSize(w, Tokens::sizeControlM * s);
+    }
     if (m_toast.has_value()) {
       m_toast->resize(w, panel->y());
     }
@@ -255,6 +258,9 @@ std::unique_ptr<Node> PlayerWindow::buildCut(Renderer& renderer, float width, fl
   content->addChild(std::move(area));
   if (m_toast.has_value()) {
     m_toast->attach(*content, renderer, s, width, height);
+  }
+  if (m_window->contentCards() && !m_window->fullscreen()) {
+    content->addChild(buildVideoTop(s));
   }
   content->addChild(std::move(panel));
   return content;
