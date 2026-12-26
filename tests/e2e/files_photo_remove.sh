@@ -91,6 +91,7 @@ start() { # HELPER LOG
   m=$(mark); keys tap 18                        # E
   wait_log "$m" "photo edit ready 2400x1600 edited ${3:-0}" 10 || fail "E did not open the editor"
   wait_log "$m" "geometry photo-edit part-add " || fail "the editor offers no parts"
+  wait_log "$m" "geometry photo-edit crop-end " || fail "the photo has no place"
   run "$ANDROMEDA" settle > /dev/null
 }
 stop() { kill "$APP" 2> /dev/null || true; wait "$APP" 2> /dev/null || true; }
