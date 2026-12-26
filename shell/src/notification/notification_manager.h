@@ -313,6 +313,8 @@ private:
       const std::optional<std::string>& desktopEntry, std::string_view summary, std::string_view body, bool transient,
       bool persistInHistory
   ) const;
+  // The Added event and the sound of a live notification: when it comes, or when a replace shows one that was held.
+  void announce(Notification& notification, bool sound);
   uint32_t suppressExternal(std::string_view appName, Urgency urgency, NotificationOwner owner);
 
   int m_historyRetentionHours = 0;
