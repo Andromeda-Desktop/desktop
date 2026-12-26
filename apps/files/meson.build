@@ -179,6 +179,9 @@ test('drop_job_handoff',executable('drop_job_handoff_test', 'tests/drop_job_hand
   include_directories: include_directories('src')))
 test('folder_compare', executable('folder_compare_test', 'tests/folder_compare_test.cpp', 'src/folder_compare.cpp',
   include_directories: include_directories('src'), cpp_args: _warnings))
+test('unattended_jobs', executable('unattended_jobs_test', 'tests/unattended_jobs_test.cpp',
+  dependencies: _desk_app_dep.partial_dependency(compile_args: true, includes: true, sources: true),
+  include_directories: include_directories('src'), cpp_args: _warnings))
 test('job_history', executable('job_history_test', 'tests/job_history_test.cpp',
   dependencies: _desk_app_dep.partial_dependency(compile_args: true, includes: true, sources: true),
   include_directories: include_directories('src'), cpp_args: _warnings))

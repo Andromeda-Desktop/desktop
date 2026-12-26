@@ -1381,7 +1381,8 @@ FilesWindow::~FilesWindow() {
       dnd->clearTarget(m_dropSurface);
     }
   }
-  // No window is left to answer these: a conflict would hang the job in the daemon.
+  // Files quits (a window that closes hands its jobs over): nobody is left to answer a conflict, which would hang the
+  // job in the daemon.
   if (FileOpsClient* ops = m_app.fileOps()) {
     for (const std::string& job : m_jobs) {
       ops->cancel(job);
@@ -4656,31 +4657,12 @@ void FilesWindow::importFiles(const fs::path& dcim, std::vector<fs::path> files)
   fs::create_directories(dest, ec);
   startJob(
       "import", files.size(), [&](FileOpsClient& ops, auto done) { ops.copy(files, dest, done); },
-      [this, files, dest](const std::string& job) {
-        m_renameDone[job] = [this, files, dest](const std::string& error) {
-          if (!error.empty()) {
-            return;
-          }
-          // A conflict the user skipped copied nothing: only a photo that is now in the destination counts as
-          // imported (same name and size), so a skipped one is offered again next time.
-          BlockingPool::instance().run([this, files, dest, alive = std::weak_ptr<bool>(m_alive)] {
-            std::vector<fs::path> done;
-            for (const fs::path& f : files) {
-              std::error_code a;
-              std::error_code b;
-              const auto size = fs::file_size(f, a);
-              if (!a && fs::file_size(dest / f.filename(), b) == size && !b) {
-                done.push_back(f);
-              }
-            }
-            DeferredCall::callLater([this, done = std::move(done), dest, alive] {
-              if (!alive.expired()) {
-                m_app.imports().remember(done);
-                kLog.debug("imported {} files to {}", done.size(), dest.string());
-              }
-            });
-          });
-        };
+      {}, {},
+      // Also after this window closed: the copy goes on without it.
+      [app = &m_app, files, dest](const FileOpsClient::Job* job) {
+        if (job != nullptr && job->state == "done") {
+          app->rememberImport(files, dest);
+        }
       });
 }
 
@@ -5690,7 +5672,10 @@ void FilesWindow::startJob(const char* verb, std::size_t count, std::function<vo
         });
       };
       if (alive.expired()) {
-        if (!settled) return;
+        if (!settled) {
+          (void)app->adoptLateDropJob(job);
+          return;
+        }
         handoffLateDrop(observe, [&] {
           const auto* current = ops->job(job);
           return current != nullptr && current->finished();

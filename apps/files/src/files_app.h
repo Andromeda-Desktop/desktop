@@ -25,6 +25,7 @@
 #include "print_sheet.h"
 #include "system_portals.h"
 #include "tags.h"
+#include "unattended_jobs.h"
 #include "dbus/picture_text/picture_text_client.h"
 #include "dbus/picture_text/picture_text_settings.h"
 
@@ -79,6 +80,8 @@ public:
   void setListLayout(const ListColumnLayout& layout);
   // The FilesWindow of the active AppWindow, or null.
   [[nodiscard]] FilesWindow* activeFilesWindow() const;
+  // Import Photos ended: those of `files` that are in `dest` now are not offered again.
+  void rememberImport(std::vector<std::filesystem::path> files, std::filesystem::path dest);
   [[nodiscard]] bool adoptLateDropJob(const std::string& path);
   void refreshPlaces(); // sidebar drives and Trash count in every window
   // The folders of every tab of every Files window, the one used last first; in the picker, what Files told.
@@ -141,6 +144,8 @@ private:
   void applyKeys();
   void openSettingsFile();
   void onJobChanged(const FileOpsClient::Job& job);
+  // To an open window, else they go on without one. False in the picker service, where no Files window opens.
+  bool handOverJobs(const std::set<std::string>& jobs);
   void openPicker(std::uint64_t id, const PickerPortal::Request& request);
   void closePicker(std::uint64_t id);
   void openChooser(std::uint64_t id, const AppChooserPortal::ChooseRequest& request);
@@ -229,4 +234,5 @@ private:
   GUnixMountMonitor* m_mounts = nullptr; // mounts-changed refreshes the sidebar drives
   std::set<std::string> m_movesApplied; // jobs whose moves the starred and pinned paths already followed
   std::map<std::string, Lease> m_jobLeases; // a running job keeps a hidden Files alive until it ends
+  UnattendedJobs m_unattended;
 };

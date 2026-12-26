@@ -208,6 +208,11 @@ void FilesApp::search(const void* pane, const fs::path& folder, const std::strin
 }
 
 FilesApp::~FilesApp() {
+  if (m_fileOps != nullptr) {
+    for (const std::string& job : m_unattended.take()) {
+      m_fileOps->cancel(job); // as a window does with its jobs when Files quits
+    }
+  }
   if (m_mounts != nullptr) {
     g_signal_handlers_disconnect_by_data(m_mounts, this);
     g_object_unref(m_mounts);
@@ -787,6 +792,14 @@ AppWindow& FilesApp::createWindow() {
   if (plainLaunch) {
     files->restoreTabs(savedTabs);
   }
+  if (!m_picker) {
+    // Once the window is open: the jobs that the last one left behind show in it.
+    DeferredCall::callLaterIfAlive(m_alive, [this] {
+      if (const std::set<std::string> jobs = m_unattended.take(); !jobs.empty()) {
+        handOverJobs(jobs);
+      }
+    });
+  }
   return window;
 }
 
@@ -827,27 +840,56 @@ void FilesApp::windowClosed(AppWindow& window) {
       // Closed from the window frame or Ctrl+W: the request ends as cancelled.
       pickerAnswered(*id, {.response = 1, .uris = {}, .filter = {}});
     }
-    for (auto& [other, files] : m_windows) {
-      if (other != &window && other->isOpen() && !files->isPicker()) {
-        files->adoptJobs(it->second->takeJobs());
-        break;
-      }
-    }
+    // The picker service opens no Files window: its windows cancel their own jobs.
+    const std::set<std::string> jobs = m_picker ? std::set<std::string>() : it->second->takeJobs();
     m_windows.erase(it);
     foldersChanged();
+    handOverJobs(jobs);
   }
 }
 
-bool FilesApp::adoptLateDropJob(const std::string& path) {
-  // Same recipient rule as the ordinary handoff of jobs from a closing window.
+void FilesApp::rememberImport(std::vector<fs::path> files, fs::path dest) {
+  // A conflict the user skipped copied nothing: only a photo that is now in the destination counts as imported (same
+  // name and size), so a skipped one is offered again next time.
+  BlockingPool::instance().run([this, files = std::move(files), dest = std::move(dest),
+                                alive = std::weak_ptr<bool>(m_alive)] {
+    std::vector<fs::path> done;
+    for (const fs::path& f : files) {
+      std::error_code a;
+      std::error_code b;
+      const auto size = fs::file_size(f, a);
+      if (!a && fs::file_size(dest / f.filename(), b) == size && !b) {
+        done.push_back(f);
+      }
+    }
+    DeferredCall::callLaterIfAlive(alive, [this, done = std::move(done), dest] {
+      m_imports.remember(done);
+      kLog.debug("imported {} files to {}", done.size(), dest.string());
+    });
+  });
+}
+
+bool FilesApp::handOverJobs(const std::set<std::string>& jobs) {
   for (auto& [window, files] : m_windows) {
     if (window->isOpen() && !files->isPicker()) {
-      files->adoptJobs({path}); // replay current state, including an already waiting conflict
+      files->adoptJobs(jobs); // replay current state, including an already waiting conflict
       return true;
     }
   }
-  return false;
+  if (m_picker || m_fileOps == nullptr) {
+    return false;
+  }
+  for (const std::string& path : jobs) {
+    const FileOpsClient::Job* job = m_fileOps->job(path);
+    m_unattended.leave(path, job, [this](const std::string& waiting) { m_fileOps->cancel(waiting); });
+    if (job != nullptr && job->finished()) {
+      onJobChanged(FileOpsClient::Job(*job)); // it ended while the window closed: no change follows
+    }
+  }
+  return true;
 }
+
+bool FilesApp::adoptLateDropJob(const std::string& path) { return handOverJobs({path}); }
 
 FilesWindow& FilesApp::openWindow(const fs::path& location) {
   m_nextLocation = location;
@@ -1147,13 +1189,23 @@ void FilesApp::onJobChanged(const FileOpsClient::Job& job) {
     starred().moved(job.moves);
     pins().moved(job.moves);
   }
+  const auto unattended =
+      m_unattended.changed(job, [this](const std::string& path) { m_fileOps->cancel(path); });
+  if (unattended == UnattendedJobs::Change::Ended) {
+    m_history.ended(job);
+  } else if (unattended == UnattendedJobs::Change::Stopped && m_notifier != nullptr) {
+    const std::string name = job.conflict.has_value() ? job.conflict->second.filename().string() : std::string();
+    m_notifier->notify({.body = i18n::tr("files.job.stopped-conflict", "name", name)}, {},
+                       [this](const std::string& token, int /*button*/) { activate(token); });
+  }
   if (!job.finished()) {
     if (!m_jobLeases.contains(job.path)) {
       m_jobLeases.emplace(job.path, lease());
     }
   } else if (const auto held = m_jobLeases.find(job.path); held != m_jobLeases.end()) {
     // With no window open, the toast cannot show: the result goes to a desktop notification.
-    if (windows().empty() && job.state != "cancelled" && m_notifier != nullptr) {
+    if ((windows().empty() || unattended == UnattendedJobs::Change::Ended) && job.state != "cancelled" &&
+        m_notifier != nullptr) {
       m_notifier->notify({.body = jobResultText(job)}, {}, [this](const std::string& token, int /*button*/) { activate(token); });
     }
     m_jobLeases.erase(held);

@@ -433,6 +433,7 @@
   },
   "job": {
     "start-failed": "File operation could not start: {error}",
+    "stopped-conflict": "Stopped at “{name}”: there is one already. Start it again in Files to choose which one to keep.",
     "bytes-progress": "{done} of {total}",
     "done": "Done {items}",
     "done-compress": "Compressed {items}",
