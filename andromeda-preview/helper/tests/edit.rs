@@ -1,13 +1,17 @@
-use andromeda_preview_helper::annotate::{ANNOT_HIGHLIGHT, ANNOT_INK, ANNOT_NOTE, ANNOT_STAMP};
 use andromeda_preview_helper::proto::{
-    self, Msg, OP_ANNOT_ADD, OP_ANNOT_COLOR, OP_ANNOT_REMOVE, OP_ANNOT_REPLY, OP_ANNOT_SHOW, OP_MARKS, OP_MARKS_REPLY,
-    OP_SAVE, OP_SAVED,
+    self, ERR_RANGE, Msg, OP_ANNOT_ADD, OP_ANNOT_COLOR, OP_ANNOT_REMOVE, OP_COPY_CROP, OP_COPY_INFO, OP_COPY_MADE, OP_COPY_MAKE, OP_COPY_OPEN, OP_COPY_PICTURE, OP_COPY_SAVE, OP_EDIT_REPLY, OP_FIELD_SET, OP_FIELDS, OP_MARKS, OP_MARKS_REPLY,
+    OP_REDO, OP_SAVE, OP_SAVED, OP_UNDO,
 };
 use command_fds::{CommandFdExt, FdMapping};
 use rustix::fd::{AsFd, OwnedFd};
 use rustix::net::{AddressFamily, SocketFlags, SocketType};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::process::{Child, Command};
+
+const ANNOT_HIGHLIGHT: u32 = andromeda_pdf::marks::Kind::Highlight as u32;
+const ANNOT_NOTE: u32 = andromeda_pdf::marks::Kind::Note as u32;
+const ANNOT_INK: u32 = andromeda_pdf::marks::Kind::Ink as u32;
+const ANNOT_STAMP: u32 = andromeda_pdf::marks::Kind::Stamp as u32;
 
 struct Helper {
     sock: OwnedFd,
@@ -16,10 +20,14 @@ struct Helper {
 
 impl Helper {
     fn start(path: &std::path::Path) -> Self {
+        Self::of_kind("pdf", path)
+    }
+
+    fn of_kind(kind: &str, path: &std::path::Path) -> Self {
         let (ours, theirs) =
             rustix::net::socketpair(AddressFamily::UNIX, SocketType::SEQPACKET, SocketFlags::CLOEXEC, None).unwrap();
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_andromeda-preview-helper"));
-        cmd.arg("pdf").arg(path).env_clear();
+        cmd.arg(kind).arg(path).env_clear();
         cmd.fd_mappings(vec![FdMapping { parent_fd: theirs, child_fd: 3 }]).unwrap();
         Self { sock: ours, child: cmd.spawn().unwrap() }
     }
@@ -29,8 +37,12 @@ impl Helper {
     }
 
     fn ask_data(&self, msg: Msg, fd: Option<OwnedFd>) -> (Msg, Option<OwnedFd>) {
+        self.ask_with(msg, &[], fd)
+    }
+
+    fn ask_with(&self, msg: Msg, payload: &[u8], fd: Option<OwnedFd>) -> (Msg, Option<OwnedFd>) {
         let fds: Vec<_> = fd.iter().map(AsFd::as_fd).collect();
-        proto::send_with(self.sock.as_fd(), &msg, &[], &fds).unwrap();
+        proto::send_with(self.sock.as_fd(), &msg, payload, &fds).unwrap();
         proto::recv(self.sock.as_fd()).unwrap().expect("helper closed the socket")
     }
 
@@ -52,10 +64,10 @@ impl Helper {
             .collect()
     }
 
-    fn save(&self, forget: u32) -> tempfile::NamedTempFile {
+    fn save(&self) -> tempfile::NamedTempFile {
         let out = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
         let target = std::fs::OpenOptions::new().write(true).open(out.path()).unwrap();
-        assert_eq!(self.ask(Msg::new(OP_SAVE, forget, 0, 0, 0), Some(OwnedFd::from(target))).op, OP_SAVED);
+        assert_eq!(self.ask(Msg::new(OP_SAVE, 0, 0, 0, 0), Some(OwnedFd::from(target))).op, OP_SAVED);
         out
     }
 }
@@ -120,7 +132,7 @@ fn annotations_survive_a_save_and_a_removed_one_does_not() {
     let mut highlight = 1u32.to_le_bytes().to_vec();
     highlight.extend(f32s(&[20.0, 30.0, 120.0, 55.0]));
     let added = helper.ask(Msg::new(OP_ANNOT_ADD, 0, ANNOT_HIGHLIGHT, 0xffd400, 0), Some(body(&highlight)));
-    assert_eq!(added.op, OP_ANNOT_REPLY, "error code {}", added.a);
+    assert_eq!(added.op, OP_EDIT_REPLY, "error code {}", added.a);
 
     let mut note = f32s(&[200.0, 40.0]);
     note.extend_from_slice("Check the date".as_bytes());
@@ -139,15 +151,15 @@ fn annotations_survive_a_save_and_a_removed_one_does_not() {
     let mut ink = 1u32.to_le_bytes().to_vec();
     ink.extend(3u32.to_le_bytes());
     ink.extend(f32s(&[20.0, 150.0, 60.0, 120.0, 100.0, 160.0]));
-    assert_eq!(helper.ask(Msg::new(OP_ANNOT_ADD, 0, ANNOT_INK, 0x0000ff, 0), Some(body(&ink))).op, OP_ANNOT_REPLY);
+    assert_eq!(helper.ask(Msg::new(OP_ANNOT_ADD, 0, ANNOT_INK, 0x0000ff, 0), Some(body(&ink))).op, OP_EDIT_REPLY);
 
     let mut stamp = f32s(&[150.0, 120.0, 270.0, 180.0]);
     stamp.extend(2u32.to_le_bytes());
     stamp.extend(2u32.to_le_bytes());
     stamp.extend([0u8, 0, 0, 255].repeat(4));
-    assert_eq!(helper.ask(Msg::new(OP_ANNOT_ADD, 0, ANNOT_STAMP, 0, 0), Some(body(&stamp))).op, OP_ANNOT_REPLY);
+    assert_eq!(helper.ask(Msg::new(OP_ANNOT_ADD, 0, ANNOT_STAMP, 0, 0), Some(body(&stamp))).op, OP_EDIT_REPLY);
 
-    assert_eq!(helper.ask(Msg::new(OP_ANNOT_REMOVE, 0, note_id, 0, 0), None).op, OP_ANNOT_REPLY);
+    assert_eq!(helper.ask(Msg::new(OP_ANNOT_REMOVE, 0, note_id, 0, 0), None).op, OP_EDIT_REPLY);
 
     let out = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
     let target = std::fs::OpenOptions::new().write(true).open(out.path()).unwrap();
@@ -171,7 +183,7 @@ fn malformed_body_is_refused_and_the_helper_keeps_serving() {
     assert_eq!(reply.op, proto::OP_ERROR);
     let mut good = 1u32.to_le_bytes().to_vec();
     good.extend(f32s(&[0.0, 0.0, 10.0, 10.0]));
-    assert_eq!(helper.ask(Msg::new(OP_ANNOT_ADD, 0, ANNOT_HIGHLIGHT, 0, 0), Some(body(&good))).op, OP_ANNOT_REPLY);
+    assert_eq!(helper.ask(Msg::new(OP_ANNOT_ADD, 0, ANNOT_HIGHLIGHT, 0, 0), Some(body(&good))).op, OP_EDIT_REPLY);
 }
 
 #[test]
@@ -183,9 +195,9 @@ fn a_mark_already_in_the_file_changes_colour_goes_and_comes_back() {
     // Twice over the same words: two marks with the same box.
     for rgb in [0x00ff_d400, 0x0000_ff00] {
         let added = first.ask(Msg::new(OP_ANNOT_ADD, 0, ANNOT_HIGHLIGHT, rgb, 0), Some(body(&highlight)));
-        assert_eq!(added.op, OP_ANNOT_REPLY);
+        assert_eq!(added.op, OP_EDIT_REPLY);
     }
-    let marked = first.save(0);
+    let marked = first.save();
 
     // Another session, which made none of them.
     let helper = Helper::start(marked.path());
@@ -202,15 +214,98 @@ fn a_mark_already_in_the_file_changes_colour_goes_and_comes_back() {
     assert_eq!(helper.ask(Msg::new(OP_ANNOT_COLOR, 0, id, 0x0012_3456, 0), None).b, id);
     assert_eq!(helper.marks()[0].3, 0x0012_3456);
 
-    assert_eq!(helper.ask(Msg::new(OP_ANNOT_SHOW, 0, id, 0, 0), None).op, OP_ANNOT_REPLY);
+    assert_eq!(helper.ask(Msg::new(OP_ANNOT_REMOVE, 0, id, 0, 0), None).op, OP_EDIT_REPLY);
     assert_eq!(helper.marks().iter().map(|m| m.1).collect::<Vec<_>>(), [marks[1].1]);
-    assert_eq!(helper.ask(Msg::new(OP_ANNOT_SHOW, 0, id, 1, 0), None).op, OP_ANNOT_REPLY);
+    assert_eq!(helper.ask(Msg::new(OP_UNDO, 0, 0, 0, 0), None).c, 1);
     assert_eq!(helper.marks().len(), 2);
+    assert_eq!(helper.ask(Msg::new(OP_REDO, 0, 0, 0, 0), None).c, 2);
+    assert_eq!(helper.ask(Msg::new(OP_REDO, 0, 0, 0, 0), None).op, proto::OP_ERROR);
+    assert_eq!(saved_marks(helper.save().path()), [(poppler::AnnotType::Highlight, true)]);
+    // A save ends nothing: the change before it can still go back.
+    assert_eq!(helper.ask(Msg::new(OP_UNDO, 0, 0, 0, 0), None).op, OP_EDIT_REPLY);
+    assert_eq!(helper.marks().len(), 2);
+}
 
-    // A copy for the printer keeps the hidden mark in the document; a save drops it.
-    assert_eq!(helper.ask(Msg::new(OP_ANNOT_SHOW, 0, id, 0, 0), None).op, OP_ANNOT_REPLY);
-    assert_eq!(saved_marks(helper.save(0).path()).len(), 2);
-    assert_eq!(saved_marks(helper.save(1).path()), [(poppler::AnnotType::Highlight, true)]);
-    assert_eq!(helper.ask(Msg::new(OP_ANNOT_SHOW, 0, id, 1, 0), None).op, proto::OP_ERROR);
-    assert_eq!(helper.marks().len(), 1);
+/// One text field, with the letters of every script this computer has.
+#[test]
+fn a_field_fills_in_inside_the_sandbox() {
+    use andromeda_pdf::object::{Dict, Obj, numbers};
+    let file = one_page_pdf();
+    let mut doc = andromeda_pdf::Doc::open(std::fs::read(file.path()).unwrap(), b"").unwrap();
+    let page = doc.pages()[0].id;
+    let field = doc.add(
+        Dict::new().with("Subtype", "Widget").with("FT", "Tx").with("T", Obj::text("name")).with("Rect", numbers(&[20.0, 20.0, 280.0, 60.0])),
+    );
+    doc.change(page, |d| d.set("Annots", vec![Obj::Ref(field)]));
+    let root = doc.root_id();
+    doc.change(root, |d| d.set("AcroForm", Dict::new().with("Fields", vec![Obj::Ref(field)])));
+    doc.commit(vec![0]);
+    std::fs::write(file.path(), doc.current().as_ref()).unwrap();
+
+    let helper = Helper::start(file.path());
+    let fields = || {
+        let (reply, fd) = helper.ask_data(Msg::new(OP_FIELDS, 0, 0, 0, 0), None);
+        assert_eq!((reply.op, reply.b), (proto::OP_FIELDS_REPLY, 1), "{reply:?}");
+        let mut bytes = Vec::new();
+        let mut file = std::fs::File::from(fd.unwrap());
+        file.seek(SeekFrom::Start(0)).unwrap();
+        file.read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let first = fields();
+    let id = u32::from_le_bytes(first[20..24].try_into().unwrap());
+    assert_eq!(id, field.0);
+    for value in ["Asha Rai", "क्षेत्र, काठमाडौं", "عربي 漢字", "Żółć"] {
+        let reply = helper.ask(Msg::new(OP_FIELD_SET, 0, id, 0, 0), Some(body(value.as_bytes())));
+        assert_eq!((reply.op, reply.a), (OP_EDIT_REPLY, 1), "{value}: {reply:?}");
+        assert!(String::from_utf8_lossy(&fields()).contains(value));
+        let (page, _) = helper.ask_data(Msg::new(proto::OP_RENDER, 0, 600, 600, 0), None);
+        assert_eq!(page.op, proto::OP_PAGE);
+    }
+    // Its letters come from a font of this computer, not the boxes that stand for one that did not open: with no path
+    // outside the sandbox allowed, cairo has to find it all the same.
+    let saved = helper.save();
+    let saved = poppler::Document::from_file(&glib::filename_to_uri(saved.path(), None).unwrap(), None).unwrap();
+    let fonts = poppler::FontInfo::new(&saved);
+    let mut names = Vec::new();
+    if let Some(mut font) = fonts.scan(1) {
+        loop {
+            names.push(font.full_name().unwrap_or_default().to_string());
+            if !font.next() {
+                break;
+            }
+        }
+    }
+    assert!(names.len() > 1, "{names:?}");
+    assert_eq!(helper.ask(Msg::new(OP_FIELD_SET, 0, 9999, 0, 0), None).a, proto::ERR_RANGE);
+}
+
+#[test]
+fn a_copy_locks_and_pages_leave_as_pictures() {
+    let file = one_page_pdf();
+    let helper = Helper::of_kind("copy", std::path::Path::new("-"));
+    let source = OwnedFd::from(std::fs::File::open(file.path()).unwrap());
+    let info = helper.ask(Msg::new(OP_COPY_OPEN, 0, 0, 0, 0), Some(source));
+    assert_eq!((info.op, info.c, info.d), (OP_COPY_INFO, 1, 0));
+    assert_eq!(u64::from(info.a), file.as_file().metadata().unwrap().len());
+
+    let make = |payload: &[u8]| helper.ask_with(Msg::new(OP_COPY_MAKE, 0, 0, 0, 0), payload, None).0;
+    let same = make(&[andromeda_preview_helper::copy::KEEP, 0]);
+    assert_eq!((same.op, same.a), (OP_COPY_MADE, info.a));
+    let crop = helper.ask(Msg::new(OP_COPY_CROP, 0, 100, 80, 100), None);
+    assert_eq!((crop.op, crop.a), (proto::OP_ERROR, ERR_RANGE), "there is no picture to compare");
+
+    assert_eq!(make(b"\x28\x01open me").op, OP_COPY_MADE);
+    let out = tempfile::NamedTempFile::new().unwrap();
+    let target = || Some(OwnedFd::from(std::fs::OpenOptions::new().write(true).truncate(true).open(out.path()).unwrap()));
+    assert_eq!(helper.ask(Msg::new(OP_COPY_SAVE, 0, 0, 0, 0), target()).op, OP_SAVED);
+    let uri = glib::filename_to_uri(out.path(), None).unwrap();
+    assert!(poppler::Document::from_file(&uri, None).is_err());
+    assert_eq!(poppler::Document::from_file(&uri, Some("open me")).unwrap().n_pages(), 1);
+
+    assert_eq!(helper.ask(Msg::new(OP_COPY_PICTURE, 0, 600, 0, 0), target()).op, OP_SAVED);
+    let png = cairo::ImageSurface::create_from_png(&mut std::fs::File::open(out.path()).unwrap()).unwrap();
+    assert_eq!((png.width(), png.height()), (600, 400));
+    assert_eq!(helper.ask(Msg::new(OP_COPY_PICTURE, 0, 600, 1, 0), target()).op, OP_SAVED);
+    assert!(std::fs::read(out.path()).unwrap().starts_with(&[0xff, 0xd8]));
 }

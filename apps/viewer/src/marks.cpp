@@ -38,18 +38,4 @@ namespace viewer {
     return found;
   }
 
-  std::size_t forgetRemoved(std::vector<Edit>& edits, std::size_t depth) {
-    const auto end = edits.begin() + static_cast<std::ptrdiff_t>(std::min(depth, edits.size()));
-    std::set<std::uint32_t> gone;
-    for (auto it = edits.begin(); it != end; ++it) {
-      if (it->change == Edit::Change::Remove) {
-        gone.insert(it->id);
-      }
-    }
-    const auto kept = std::remove_if(edits.begin(), end, [&](const Edit& e) { return gone.contains(e.id); });
-    const auto left = static_cast<std::size_t>(kept - edits.begin());
-    edits.erase(kept, end);
-    return left;
-  }
-
 } // namespace viewer

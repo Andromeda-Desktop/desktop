@@ -4,6 +4,7 @@
 #include "annotations.h"
 #include "core/timer_manager.h"
 #include "document_model.h"
+#include "form_fields.h"
 #include "marks.h"
 #include "tab_set.h"
 #include "file_kind.h"
@@ -13,7 +14,9 @@
 #include "render/animation/animation_manager.h"
 #include "render/core/texture_handle.h"
 #include "render/scene/input_area.h"
+#include "ui/controls/multi_click.h"
 #include "ui/controls/zoom_area.h"
+#include "ui/palette.h"
 
 #include <array>
 #include <filesystem>
@@ -43,17 +46,23 @@ class StateStore;
 struct KeyboardEvent;
 struct ContextMenuControlEntry;
 namespace desk {
+  class FileChooser;
   class PrintDialog;
 }
 
 namespace viewer {
 
 
+  class SaveCopy;
+
   // One Viewer window (.agent/DESIGN-viewer.md): a PDF with thumbnails, search and text selection, or an image with
   // its folder neighbours.
   class ViewerWindow {
   public:
-    enum class Tool : std::uint8_t { Select, Highlight, Note, Draw, Sign };
+    // What a press on a page does.
+    enum class Tool : std::uint8_t { Select, Highlight, Note, Draw, Type, Tick, Sign };
+    // The words in the caption: each brings its own tools to the bar at the bottom.
+    enum class Word : std::uint8_t { Read, Mark, Sign };
 
     // Helper jobs in flight across every document of one window; `released` runs when one ends.
     struct RenderBudget {
@@ -109,6 +118,17 @@ namespace viewer {
     // Opens the system print dialog with the pages as they show, unsaved annotations included.
     void print(desk::PrintDialog& dialog);
     void setTool(Tool tool);
+    [[nodiscard]] static constexpr Word wordOf(Tool tool) {
+      return tool == Tool::Select ? Word::Read : tool <= Tool::Draw ? Word::Mark : Word::Sign;
+    }
+    // Takes up the tool that was last in hand under this word.
+    void setWord(Word word);
+    void read() { setWord(Word::Read); }
+    void mark() { setWord(Word::Mark); }
+    void sign() { setWord(Word::Sign); }
+    void clearForm();
+    // Save a copy (smaller, locked, without its details, as pictures) and where to send it, under the share button.
+    void showSaveCopy(desk::FileChooser* chooser, LinkShare* link);
     // TextShared::settings changed.
     void textSettingsChanged();
     // The cache dropped these results.
@@ -116,7 +136,7 @@ namespace viewer {
 
     // ViewerTabs drives these for the tab it shows. The window builds the caption, then the content, then the sidebar.
     [[nodiscard]] std::unique_ptr<Node> build(Renderer& renderer, float width, float height);
-    // The caption's tools: page, zoom, tool picker; a find button while the sidebar is hidden.
+    // The caption's tools: the words, print and share; a find button while the sidebar is hidden.
     [[nodiscard]] std::unique_ptr<Node> buildCaption();
     void fitCaption(Renderer& renderer, Node& caption, float available);
     // The sidebar's search capsule; null when the document cannot be searched.
@@ -131,7 +151,9 @@ namespace viewer {
     // The pane is now `width` px wide: its pages lay out once for it and spring from where they were.
     void resizePane(float width);
     void retainNoteEditor();
-    [[nodiscard]] bool unsaved() const { return m_savedDepth != m_edits.size(); }
+    [[nodiscard]] bool unsaved() const { return m_changing > 0 || m_savedDepth != m_depth || typed(); }
+    // Closing now would lose changes: they are in no file, not even a copy.
+    [[nodiscard]] bool losesWork() const { return unsaved() && (m_changing > 0 || m_copiedDepth != m_depth || typed()); }
     [[nodiscard]] std::string title() const { return m_path.filename().string(); }
     void setTitleChanged(std::function<void()> changed) { m_titleChanged = std::move(changed); }
     // The parts of the window a document draws; a change builds again only the ones it touches.
@@ -141,6 +163,8 @@ namespace viewer {
     // The window's short message, with an optional button.
     using Toast = std::function<void(std::string text, std::string actionLabel, std::function<void()> action)>;
     void setToast(Toast toast) { m_toast = std::move(toast); }
+    // px at the lower edge that the floating bars take.
+    [[nodiscard]] float barSpace() const;
     // The caption shows a find button while the sidebar is hidden.
     void syncFindButton();
     // The pages lay out for the built width; an image only fits the node it shows in.
@@ -196,12 +220,19 @@ namespace viewer {
       Page px;
       Image* node = nullptr;
     };
-    // A finished stroke stays drawn until a page render made after the helper took it shows it.
+    // A finished stroke, or words that were typed, stay drawn until a page render made after the helper took it shows it.
     struct PendingInk {
       std::size_t page = 0;
       annot::Stroke stroke;
-      std::optional<std::uint64_t> shownAfter; // set when the helper took the stroke
+      std::optional<std::uint64_t> shownAfter; // set when the helper took it
+      std::function<void(Node& layer, float zoom)> words = nullptr; // in place of a stroke
+      std::uint64_t id = 0;
     };
+    std::uint64_t m_nextInk = 1;
+    // Keeps it drawn; the id is for inkTaken, or inkDropped when the helper refused it.
+    std::uint64_t keepInk(PendingInk ink);
+    void inkTaken(std::uint64_t id);
+    void inkDropped(std::uint64_t id);
     struct Selection {
       std::size_t page = 0;
       float x0 = 0.0F; // points, page-local
@@ -247,6 +278,14 @@ namespace viewer {
     // `at`: the pointer on `page`, in points; x and y: in the scene.
     void pageMenu(std::size_t page, const annot::Point& at, float x, float y);
     void highlightSelection();
+    // The bars that float over the lower edge of the pages: the tools of the word in hand, and page and zoom.
+    void addBars(Renderer& renderer);
+    void refreshBars(); // after the event that asked
+    [[nodiscard]] std::unique_ptr<Flex> buildToolBar(bool wide);
+    [[nodiscard]] std::unique_ptr<Flex> buildPageBar(bool wide);
+    [[nodiscard]] std::unique_ptr<Node> buildZoom(bool framed);
+    void fillBars(Renderer& renderer);
+    void wordMenu();
     // The colour the next highlight gets: the last one picked.
     [[nodiscard]] const HighlightColor& highlighter() const;
     void setHighlighter(const HighlightColor& color);
@@ -325,10 +364,20 @@ namespace viewer {
     void onPagePress(std::size_t page, float x, float y, bool pressed, std::uint32_t time);
     void goToPage(std::size_t page);
     void onPageMotion(float x, float y);
-    // A new edit by the user: it ends the redo history.
-    void addAnnotation(std::size_t page, std::uint32_t kind, std::uint32_t rgb, std::vector<std::uint8_t> body);
-    // `replaces`: the id of an edit this one takes the place of in the undo history (a moved stamp).
-    void sendAnnotation(Edit edit, std::optional<std::uint32_t> replaces = std::nullopt);
+    // Changes to the document (viewer_window_edit.cpp). The helper makes them, in the order they are sent, and holds
+    // the undo history; its reply says which pages to draw again.
+    struct Change {
+      preview::HelperMsg msg;
+      std::vector<std::uint8_t> body;      // goes along in a memfd when it holds something
+      std::optional<RectF> box = std::nullopt; // AnnotPlace: as the file has it
+    };
+    // `done` gets the id of the mark or field, `refused` the helper's error.
+    void change(const Change& change, std::function<void(std::uint32_t id)> done = {},
+                std::function<void(std::uint32_t error)> refused = {});
+    void addMark(std::size_t page, std::uint32_t kind, std::uint32_t rgb, std::vector<std::uint8_t> body,
+                 std::function<void(std::uint32_t id)> done = {});
+    void removeMark(std::uint32_t id);
+    void history(std::uint32_t op); // Undo or Redo
     // True when the press or release went to the selected stamp.
     bool stampPress(std::size_t page, float x, float y, bool pressed);
     void moveStamp(const RectF& box);
@@ -336,15 +385,56 @@ namespace viewer {
     // Asks for the page's marks again when an edit changed them.
     void requestMarks(std::size_t page);
     [[nodiscard]] const Mark* markAt(std::size_t page, float x, float y) const;
-    // Takes a mark away or gives it another colour, as one step of the undo history.
-    void changeMark(Edit edit);
-    // Tells the helper about a Remove or Color edit, or the way back from it.
-    void sendChange(const Edit& edit, bool forward);
     // The colours and Remove for the mark under the pointer.
     void addMarkEntries(std::vector<ContextMenuControlEntry>& entries, const Mark& mark) const;
     // True when `id` was one of those entries.
-    bool pickMarkEntry(std::int32_t id, std::size_t page, const Mark& mark);
+    bool pickMarkEntry(std::int32_t id, const Mark& mark);
+
+    // Forms, words typed on the page and signatures (viewer_window_sign.cpp).
+    void requestFields();
+    void refreshFilled(); // counts the questions that have an answer
+    void addFieldMarks(Node& layer, std::size_t page); // the boxes to fill in, tinted, and the one in hand
+    [[nodiscard]] const Field* fieldById(std::uint32_t id) const;
+    [[nodiscard]] bool signedAt(const Field& field) const; // a signature or a drawing lies on it
+    void pressField(const Field& field);
+    void setField(const Field& field, const std::string& value);
+    void openChoices(const Field& field);
+    // Tab: the next box takes the keys; false past the last one.
+    void moveField(std::uint32_t from, bool forward);
+    void focusField(const Field& field);
+    void showNextEmpty();
+    void reveal(std::size_t page, const RectF& box); // scrolls when it is out of view
+    [[nodiscard]] bool fieldKey(const KeyboardEvent& event);
+    void signPress(std::size_t page, float x, float y, bool pressed, std::uint32_t time);
+    void hoverPage(std::size_t page, float x, float y);
+    void beginTyping(const Field& field);
+    void beginTyping(std::size_t page, const annot::Point& at);
+    void beginTyping(std::size_t page, const Mark& mark);
+    [[nodiscard]] std::unique_ptr<Node> buildTyping();
+    void showTyping();
+    void restyle(const annot::Look& look);
+    void typeMenu(); // another font, size or colour for the words being typed
+    void layoutTyping(); // typed words take the room they need
+    // What is being typed goes into the document, or is dropped.
+    void finishTyping();
+    void cancelTyping();
+    void removeTyping();
+    [[nodiscard]] bool typed() const { return m_typing && (m_typing->text != m_typing->was || restyled()); }
+    // Words that were there get another look.
+    [[nodiscard]] bool restyled() const { return m_typing && m_typing->mark != 0 && m_typing->look != m_typing->before; }
+    void tick(std::size_t page, float x, float y);
     void placeSignature(std::size_t page, float x, float y);
+    void placeSignature(const Field& field);
+    void addSignature(std::size_t page, const RectF& box, bool grab);
+    void armSignature();
+    void hideGhost();
+    void openSignatures(std::optional<std::uint32_t> field);
+    [[nodiscard]] std::unique_ptr<Node> buildSignatures(float scale);
+    void pickSignature(const std::filesystem::path& path);
+    void dropSignature(const std::filesystem::path& path);
+    void resizeSignatures();
+    [[nodiscard]] std::pair<float, float> signaturesSize() const;
+    [[nodiscard]] LayoutRect signaturesAnchor() const;
     void updateTitle();
     // Forget the scene nodes of one build part: the tree they were in is gone.
     void forgetNodes();
@@ -352,10 +442,9 @@ namespace viewer {
     void forgetSidebar();
     // `then` runs once the file on disk holds every edit.
     void saveThen(std::function<void()> then);
-    // `ready` gets the document with every edit, open for reading, or null when that failed.
+    // `ready` gets the document with every edit and without a lock, open for reading, or null when that failed.
     void openCopy(std::function<void(std::shared_ptr<preview::SharedFd> copy)> ready);
     void tellPrintFailed(const char* reason);
-    [[nodiscard]] std::unique_ptr<Node> buildSignaturePad(Renderer& renderer);
 
     // Per document (key: SHA-1 of the path): page, fit and zoom, for the 50 documents changed last.
     struct ViewState {
@@ -494,9 +583,15 @@ namespace viewer {
     Button* m_zoomOut = nullptr;
     Button* m_zoomIn = nullptr;
     Button* m_findButton = nullptr;
-    Segmented* m_toolSwitch = nullptr; // the tools of a caption with room for all; null in a split pane
-    Button* m_toolButton = nullptr;    // the current tool in a split pane's caption
-    Node* m_highlighters = nullptr;    // the highlighter's colours, in the caption while it is the tool
+    Segmented* m_wordSwitch = nullptr; // the words of a caption with room for them; null in a split pane
+    Button* m_wordButton = nullptr;    // the word in hand in a split pane's caption
+    Node* m_root = nullptr;            // what build() made
+    Node* m_bars = nullptr;            // over the pages
+    bool m_barsDue = false;            // a refresh waits for the end of the event
+    Segmented* m_toolSwitch = nullptr; // the tools of the word in hand
+    Button* m_filledLabel = nullptr;
+    Button* m_saveButton = nullptr;
+    Button* m_undoButton = nullptr;
     std::array<Node*, kHighlightColors.size()> m_highlighterRings{};
     void zoomMenu();
     Label* m_countLabel = nullptr;
@@ -551,13 +646,14 @@ namespace viewer {
     bool m_selectDirty = false;
 
     Tool m_tool = Tool::Select;
-    // Changes in the order they were made (Ctrl+Z takes the last back); m_undone holds what Ctrl+Shift+Z does again.
-    std::vector<Edit> m_edits;
-    std::vector<Edit> m_undone;
-    std::uint32_t m_readding = 0; // the old id of a mark a redo adds again; it gets a new one with the reply
-    // m_edits.size() when the file on disk last matched; empty once undo went below it (a redo adds a new
-    // annotation with a new id, so the file never matches again).
+    Tool m_markTool = Tool::Highlight; // the last one under its word
+    Tool m_signTool = Tool::Type;
+    // How many changes the helper's document holds, and how many when the file on disk, or a copy, last matched; empty
+    // once undo went below that and another change came.
+    std::size_t m_depth = 0;
     std::optional<std::size_t> m_savedDepth = 0;
+    std::optional<std::size_t> m_copiedDepth;
+    int m_changing = 0; // changes on their way to the helper
     bool m_saving = false;
     struct PendingNote {
       std::size_t page;
@@ -588,24 +684,79 @@ namespace viewer {
     std::size_t m_strokePage = 0;
     annot::Stroke m_stroke;
     bool m_drawing = false;
-    std::optional<std::pair<std::size_t, annot::Point>> m_pendingSign;
-    // The placed signature the user can move (drag inside) or resize (drag the corner handle); points.
+    std::vector<Field> m_fields; // empty: no form
+    bool m_fieldsAsked = false;
+    bool m_fieldsStale = false; // a change came after the ask
+    Filled m_filled;
+    std::uint32_t m_fieldFocus = 0; // the box that takes the keys without being typed in
+    // Words being typed: into a box of the form, or anywhere on a page.
+    struct Typing {
+      std::size_t page = 0;
+      RectF box;               // points, as the page shows
+      std::uint32_t field = 0; // or
+      std::uint32_t mark = 0;  // words that were there; both 0: new ones
+      annot::Look look;
+      annot::Look before;    // of words that were there
+      float baseline = 0.0F; // of the first line of typed words, points from the top
+      std::string text;
+      std::string was;
+      Input* input = nullptr; // null until its page is built
+      Node* card = nullptr;
+      Button* other = nullptr;   // opens typeMenu()
+      Node* otherBack = nullptr; // what it stands on, so that it shows on every paper
+      bool focus = true;
+      bool keep = false; // the words stay as they are when it shows again, not selected
+    };
+    std::optional<Typing> m_typing;
+    std::uint64_t m_typeAsk = 0; // the last press that words are to go to
+    // A look a person picked, for the words typed from then on; without it they look like the page.
+    struct Picked {
+      std::optional<std::string> family;
+      std::optional<float> size;
+      std::optional<bool> bold;
+      std::optional<std::uint32_t> rgb;
+      [[nodiscard]] bool any() const { return family || size || bold || rgb; }
+      void apply(annot::Look& look) const;
+    };
+    Picked m_picked;
+    MultiClick m_signClicks;
+    // The signature the next press places, and its picture under the pointer.
+    std::optional<annot::Signature> m_signature;
+    struct Ghost {
+      std::size_t page = 0;
+      Image* node = nullptr;
+    };
+    std::optional<Ghost> m_ghost;
+    // The popover to pick or make a signature.
+    struct Signatures {
+      enum class Page : std::uint8_t { Choose, Draw, Type };
+      Page page = Page::Choose;
+      std::optional<std::uint32_t> field; // the box of the form it is for
+      std::vector<std::filesystem::path> saved;
+      std::vector<annot::Stroke> strokes;
+      bool drawing = false;
+      std::string name;
+      Button* use = nullptr;
+      std::function<void()> repaint;
+    };
+    std::optional<Signatures> m_signatures;
+    std::unique_ptr<SaveCopy> m_saveCopy;
+    // The mark the user can move (drag inside) or resize (drag the corner handle); points.
     struct StampFocus {
       enum class Drag : std::uint8_t { None, Move, Resize };
       std::uint32_t id = 0;
+      std::uint32_t kind = preview::kAnnotStamp;
       std::size_t page = 0;
       RectF at;  // where the helper has it
       RectF box; // where the frame shows it
       Drag drag = Drag::None;
+      bool fresh = false; // taken up by the press under way
       annot::Point grab;
     };
     std::optional<StampFocus> m_stamp;
     std::function<void()> m_titleChanged;
     std::function<void(unsigned)> m_rebuild;
     std::string m_shownTitle;
-    bool m_signing = false;
-    std::vector<annot::Stroke> m_padStrokes;
-    bool m_padDrawing = false;
     // The selection under the Highlight tool turns into a highlight when its last select reply arrives.
     bool m_highlightOnSelect = false;
 
@@ -659,5 +810,13 @@ namespace viewer {
     float m_textButtonWidth = 0.0F;
     std::unique_ptr<PageReader> m_reader; // null without a session bus; after what its hooks use
   };
+
+  // The words in the caption that work today, in ViewerWindow::Word's order.
+  inline constexpr std::array kWords{ViewerWindow::Word::Read, ViewerWindow::Word::Mark, ViewerWindow::Word::Sign};
+  [[nodiscard]] std::string wordName(ViewerWindow::Word word);
+
+  // The colour of a page, and of what is written on it.
+  [[nodiscard]] ColorSpec paperSpec(ViewerWindow::Paper paper);
+  [[nodiscard]] ColorSpec inkSpec(ViewerWindow::Paper paper);
 
 } // namespace viewer
