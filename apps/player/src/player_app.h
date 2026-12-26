@@ -207,6 +207,7 @@ private:
   [[nodiscard]] std::unique_ptr<Node> buildEmpty(float scale);
   void chooseFiles();
   [[nodiscard]] const MusicTrack* playingTrack() const;
+  [[nodiscard]] const MusicTrack* trackOf(const std::string& path) const;
   void syncNowPlaying(Renderer& renderer);
   [[nodiscard]] std::filesystem::path looseArt(const std::string& path);
   // Up, Down, Enter and typed letters belong to the library while no other control has the focus.

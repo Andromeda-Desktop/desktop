@@ -69,6 +69,8 @@ namespace {
   constexpr auto kToastTime = std::chrono::seconds(5);
   constexpr double kResumeMinimum = 10.0; // seconds in before a position is worth keeping
   constexpr double kResumeTail = 15.0;    // seconds before the end that count as finished
+  // Audio up to this long is a song and starts from its beginning; a talk, a book or a mix goes on where it was left.
+  constexpr double kSongLongest = 20.0 * 60.0;
   constexpr std::int64_t kSaveEvery = 5;  // seconds of playback between saves
   constexpr std::size_t kMostClips = 60;  // frames kept for the Up next strip, 230 KB each
   constexpr int kFrameSecond = 5;         // where the strip's frame comes from when a length is unknown
@@ -1179,7 +1181,9 @@ bool PlayerWindow::play(std::span<const std::string> paths, MpvPlayer::LoadMode 
   m_folderRequest.cancel();
   m_folder = {};
   mpv().setAutoAdvance(m_app.state().get<bool>("/player/play-next", true));
-  const double start = m_app.state().get<double>(resumeKey(path) + "/pos", 0.0);
+  const MusicTrack* track = trackOf(path);
+  const bool song = track != nullptr && track->duration > 0.0 && track->duration <= kSongLongest;
+  const double start = song ? 0.0 : m_app.state().get<double>(resumeKey(path) + "/pos", 0.0);
   kLog.info("play {} from {:.1f} s", path, start);
   m_savedAtSecond = -1;
   // vo=libmpv needs the render context before the file opens its video output, or mpv turns video off.
@@ -1284,7 +1288,8 @@ void PlayerWindow::saveResume() {
     return;
   }
   const std::string key = resumeKey(r.path);
-  if (r.eof || r.position < kResumeMinimum || r.position > r.duration - kResumeTail) {
+  const bool song = r.duration <= kSongLongest && MusicLibrary::hasAudioExtension(r.path);
+  if (r.eof || song || r.position < kResumeMinimum || r.position > r.duration - kResumeTail) {
     m_app.state().set(key, nullptr);
   } else {
     m_app.state().set(key, {{"pos", r.position}, {"at", static_cast<std::int64_t>(std::time(nullptr))}});
@@ -2803,12 +2808,14 @@ void PlayerWindow::playSongsAt(std::size_t index) {
   playQueue(paths, false, index);
 }
 
-const MusicTrack* PlayerWindow::playingTrack() const {
+const MusicTrack* PlayerWindow::playingTrack() const { return trackOf(mpv().state().path); }
+
+const MusicTrack* PlayerWindow::trackOf(const std::string& path) const {
   if (m_app.m_library == nullptr) {
     return nullptr;
   }
   const auto& tracks = m_app.m_library->tracks();
-  const auto it = std::ranges::find_if(tracks, [&](const MusicTrack& t) { return t.path.native() == mpv().state().path; });
+  const auto it = std::ranges::find_if(tracks, [&](const MusicTrack& t) { return t.path.native() == path; });
   return it != tracks.end() ? &*it : nullptr;
 }
 
