@@ -749,6 +749,17 @@ namespace {
           state.dskTracker, state.dskSurface, 0, 0, wl_fixed_from_double(min), wl_fixed_from_double(max), 0, 0
       );
       wl_surface_commit(state.surface);
+    } else if (action == "dsk-move") {
+      // dsk-move <label> <position> <curve>: the tracker moves there on that dsk_surface_v1.curve.
+      double position = 0.0;
+      uint32_t curve = 0;
+      command >> position >> curve;
+      if (command.fail() || state.dskTracker == nullptr) {
+        state.failed = state.closed = true;
+        return;
+      }
+      dsk_tracker_v1_move_to(state.dskTracker, wl_fixed_from_double(position), curve);
+      wl_surface_commit(state.surface);
     } else if (action == "child-move") {
       int x = 0;
       int y = 0;

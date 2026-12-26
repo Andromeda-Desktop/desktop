@@ -14,7 +14,8 @@ namespace andromeda {
   namespace {
     constexpr int kVersion = 37;
     constexpr uint32_t kPropertyCount = SurfaceMotion::kPropertyCount;
-    constexpr uint32_t kCurveCount = 17;
+    constexpr uint32_t kCurveCount = SurfaceMotion::kCurveCount;
+    static_assert(static_cast<uint32_t>(SurfaceMotion::Curve::SpringAdapt) == DSK_SURFACE_V1_CURVE_SPRING_ADAPT);
     constexpr uint32_t kElevationCount = 3;
 
     constexpr int kElevationPropertySince = 4;
