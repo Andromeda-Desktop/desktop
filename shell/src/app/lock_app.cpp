@@ -167,6 +167,11 @@ namespace {
       m_lock.setPeople(m_people.get());
       // Nothing tells this process that a depth mask was made.
       m_lock.setFileWatcher(&m_files);
+      m_lock.setNoSurfaceCallback([this] {
+        kLog.error("no lock surface can be made; the lock process starts again");
+        m_failed = true;
+        Application::s_shutdownRequested = true;
+      });
       if (m_notices != nullptr) {
         m_lock.setNoticeProvider([this] { return m_notices->groups(); });
         m_lock.setTimers(m_notices->timers());
@@ -181,7 +186,7 @@ namespace {
       MainLoop loop(m_wayland, [this] { return pollSources(); });
       loop.run();
       kLog.info("lock process stopping");
-      return Application::s_displayLost ? 75 : 0;
+      return Application::s_displayLost ? 75 : m_failed ? 1 : 0;
     }
 
   private:
@@ -535,7 +540,8 @@ namespace {
       }
       // These also reach a held or queued lock: they revoke grace (phone and lockdown: also face and fingerprint).
       const bool upgrade = reason == "phone" || reason == "lockdown" || reason == "sleep" || leaving;
-      if (!upgrade && m_lock.isLockHeldOrQueued()) {
+      // A relock marks a held lock: the compositor had locked already, so nothing that fails here may open the session.
+      if (!upgrade && !relock && m_lock.isLockHeldOrQueued()) {
         return true;
       }
       kLog.info("lock requested ({})", reason);
@@ -675,6 +681,7 @@ namespace {
     LockKeysPollSource m_lockKeysPoll{m_lockKeys};
     AtspiPollSource m_atspiPoll;
 
+    bool m_failed = false;
     bool m_sessionLocked = false;
     bool m_widgetsShown = false;
     LockBeforeSleep m_lockBeforeSleep{{

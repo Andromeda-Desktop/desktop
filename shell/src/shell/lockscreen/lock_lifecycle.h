@@ -166,8 +166,12 @@ public:
       if (event == Event::Finished) {
         return idle(Wire::Destroy);
       }
-      if (event == Event::Unlock || event == Event::Fail) {
+      if (event == Event::Unlock) {
         return go(Cancelling);
+      }
+      if (event == Event::Fail) {
+        // The session was locked before a relock, so a failure to show it opens nothing.
+        return go(m_relockMode ? Pending : Cancelling);
       }
       break;
     case Cancelling:
