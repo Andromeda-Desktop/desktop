@@ -849,6 +849,14 @@ namespace andromeda {
     kLog.info("renderer recreated");
   }
 
+  void Server::clientResponds(const wl_client* client) {
+    for (const auto& view : m_registry.all()) {
+      if (view->toplevel() != nullptr && wl_resource_get_client(view->toplevel()->resource) == client) {
+        view->setNotResponding(false);
+      }
+    }
+  }
+
   void
   Server::onProtocolMessage(void* data, wl_protocol_logger_type direction, const wl_protocol_logger_message* message) {
     if (direction != WL_PROTOCOL_LOGGER_REQUEST
@@ -860,6 +868,14 @@ namespace andromeda {
       return;
     }
     const char* resourceClass = wl_resource_get_class(message->resource);
+    if (resourceClass != nullptr
+        && std::string_view(resourceClass) == "xdg_wm_base"
+        && std::string_view(message->message->name) == "pong") {
+      // wlroots drops a pong that comes after its timeout. It still says that the client answers again, for each of its
+      // windows: one that has nothing to draw never commits.
+      static_cast<Server*>(data)->clientResponds(wl_resource_get_client(message->resource));
+      return;
+    }
     if (resourceClass == nullptr
         || std::string_view(resourceClass) != "xdg_toplevel"
         || std::string_view(message->message->name) != "set_parent") {
