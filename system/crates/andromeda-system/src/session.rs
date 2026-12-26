@@ -1500,13 +1500,9 @@ impl GuardRun {
         self.reads.retain(|(at, _)| at.elapsed() < GUARD_READS);
         let before = self.reads.front().and_then(|(_, reads)| *reads);
         let info = meminfo.clone();
-        let looked = move || {
-            let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
-            let now = jobs::reads(&read("/proc/vmstat"));
-            let packed = jobs::packed(&read("/proc/swaps"), &info, |path| std::fs::read_to_string(path).ok());
-            (jobs::stall(&slice), jobs::reread(&slice, before, now), packed, now)
-        };
-        let (stall, reread, packed, reads) = tokio::task::spawn_blocking(looked).await.unwrap_or_default();
+        let looked = move || jobs::waits(&slice, before, &info);
+        let jobs::Waits { stall, reread, packed, reads } =
+            tokio::task::spawn_blocking(looked).await.unwrap_or_default();
         self.reads.push_back((Instant::now(), reads));
         let pressure = jobs::pressure(&meminfo, critical, stall);
         let Some(pressure) = pressure.map(|p| guard::Pressure { reread, packed, ..p }) else {
@@ -1572,8 +1568,10 @@ impl GuardRun {
             return;
         };
         log::info!("guard: memory is full: ended {} {} in {}", ended.comm, ended.pid, ended.cgroup);
-        if let Some(unit) = closed::unit_in_slice(&ended.cgroup) {
-            let _ = self.hit.send(closed::Hit { unit: unit.to_owned(), whole: false });
+        if let Some(unit) = closed::unit_in_slice(&ended.cgroup)
+            && self.hit.send(closed::Hit { unit: unit.to_owned(), whole: false }).is_err()
+        {
+            log::debug!("guard: nobody follows closed apps");
         }
         self.ended = Some(ended);
     }
@@ -1809,7 +1807,11 @@ async fn compositor_app(session: &Connection, unit: &str) -> Option<closed::Left
     let body = (unit,);
     let call = session.call_method(Some(COMPOSITOR), APPS_PATH, Some(APPS), "App", &body);
     // Not GUARD_WINDOWS_WAIT: nothing waits for this answer, and the compositor may be slow right now.
-    let reply = tokio::time::timeout(Duration::from_secs(10), call).await.ok()?.logged("Compositor1.Apps.App")?;
+    let Ok(reply) = tokio::time::timeout(Duration::from_secs(10), call).await else {
+        log::warn!("closed: the compositor did not say which app {unit} is");
+        return None;
+    };
+    let reply = reply.logged("Compositor1.Apps.App")?;
     let (app_id, runs, windows, windowless_ms) = reply.body().deserialize().ok()?;
     Some(closed::Left { app_id, runs, windows, windowless_ms })
 }

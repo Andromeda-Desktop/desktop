@@ -257,14 +257,14 @@ pub struct Reads {
     kib: u64,
 }
 
-pub fn reads(vmstat: &str) -> Option<Reads> {
+fn reads(vmstat: &str) -> Option<Reads> {
     let value =
         |key: &str| vmstat.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(' ')?.trim().parse::<u64>().ok());
     Some(Reads { again: value("workingset_refault_file")?, kib: value("pgpgin")? })
 }
 
 /// The share of RAM the zram swap devices take (`/proc/swaps`; `mem_used_total`, the third field of `mm_stat`).
-pub fn packed(swaps: &str, meminfo: &str, mm_stat: impl Fn(&str) -> Option<String>) -> f64 {
+fn packed(swaps: &str, meminfo: &str, mm_stat: impl Fn(&str) -> Option<String>) -> f64 {
     let devices = swaps.lines().filter_map(|l| l.split_whitespace().next()?.strip_prefix("/dev/zram"));
     let bytes: u64 = devices
         .filter_map(|n| mm_stat(&format!("/sys/block/zram{n}/mm_stat"))?.split_whitespace().nth(2)?.parse::<u64>().ok())
@@ -282,12 +282,32 @@ fn again_and_again(before: Reads, now: Reads) -> bool {
 }
 
 /// How long the apps wait for files that memory just dropped, as `Pressure::reread` has it.
-pub fn reread(app_slice: &Path, before: Option<Reads>, now: Option<Reads>) -> f64 {
+fn reread(app_slice: &Path, before: Option<Reads>, now: Option<Reads>) -> f64 {
     let (Some(before), Some(now)) = (before, now) else { return 0.0 };
     if !again_and_again(before, now) {
         return 0.0;
     }
     parse_psi(&fs::read_to_string(app_slice.join("io.pressure")).unwrap_or_default()).1
+}
+
+/// What one look at the apps' waiting gives: see `Pressure`. `reads` is `before` of a later look.
+#[derive(Debug, Default)]
+pub struct Waits {
+    pub stall: f64,
+    pub reread: f64,
+    pub packed: f64,
+    pub reads: Option<Reads>,
+}
+
+pub fn waits(app_slice: &Path, before: Option<Reads>, meminfo: &str) -> Waits {
+    let read = |path: &str| fs::read_to_string(path).unwrap_or_default();
+    let reads = reads(&read("/proc/vmstat"));
+    Waits {
+        stall: stall(app_slice),
+        reread: reread(app_slice, before, reads),
+        packed: packed(&read("/proc/swaps"), meminfo, |path| fs::read_to_string(path).ok()),
+        reads,
+    }
 }
 
 /// Freezes the job's processes in `<cgroup>/andromeda-guard`; again on each tick, it moves the ones that started since.
