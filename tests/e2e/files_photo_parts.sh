@@ -113,7 +113,7 @@ m=$(mark); drag $(on 30 20) $(on 30 80)
 wait_log "$m" "photo edit part taken, 1 in all" || fail "a stroke is no part"
 covers 0.02 0.4 "a stroke covers"
 read -r x y <<< "$(at brightness)"
-m=$(mark); drag "$x" "$y" $((x + 40)) "$y"
+m=$(mark); drag "$x" "$y" $((x + 25)) "$y"
 wait_log "$m" "photo edit .* light 0.00 .* parts 1 light 0\.[1-9]" || fail "the part's light is not its own"
 shot 1-brushed
 stop
@@ -129,7 +129,7 @@ m=$(mark); pointer move $(on 75 50) click 272
 wait_log "$m" "photo edit part taken, 1 in all" || fail "a press takes nothing"
 covers 0.48 0.52 "the right half is"
 read -r x y <<< "$(at brightness)"
-m=$(mark); drag "$x" "$y" $((x + 50)) "$y"
+m=$(mark); drag "$x" "$y" $((x + 25)) "$y"
 wait_log "$m" "photo edit .* parts 1 light 0\.[1-9]" || fail "the part does not get lighter"
 shot 3-right-half
 m=$(mark); press part-more
