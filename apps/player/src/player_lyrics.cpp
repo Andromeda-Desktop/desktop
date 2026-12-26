@@ -306,14 +306,10 @@ void PlayerWindow::registerDrops() {
               return;
             }
             std::vector<std::string> files;
-            for (std::size_t at = 0; at < data.size();) {
-              const std::size_t end = std::min(data.find_first_of("\r\n", at), data.size());
-              const std::string line = data.substr(at, end - at);
-              if (gchar* path = line.starts_with('#') ? nullptr : g_filename_from_uri(line.c_str(), nullptr, nullptr)) {
-                files.emplace_back(path);
-                g_free(path);
+            for (const std::string& item : uri::parseUriList(data)) {
+              if (auto path = uri::pathFromFileUri(item)) {
+                files.push_back(std::move(*path));
               }
-              at = end + 1;
             }
             done(!files.empty());
             if (files.size() == 1 && files.front().size() > 4 && g_ascii_strcasecmp(files.front().c_str() + files.front().size() - 4, ".lrc") == 0) {
