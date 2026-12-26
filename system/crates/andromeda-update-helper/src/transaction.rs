@@ -5,10 +5,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use alpm::{Alpm, PackageReason, PrepareData, Progress, Question, TransFlag, Usage};
+use alpm::{Alpm, EventType, PackageReason, PrepareData, Progress, Question, TransFlag, Usage};
 use anyhow::{Context, Result, anyhow, bail};
 
 use crate::apps::{Report, Stop};
+use crate::guard::Journal;
 
 pub enum Event {
     /// (stage, percent 0-100, package)
@@ -164,6 +165,41 @@ fn add_requested(
     Ok(not_found)
 }
 
+/// Adds the targets of an interrupted commit (its journal lines), at the version the databases have now. A dependency
+/// that is not here yet comes in again with the package that needs it.
+fn add_interrupted(alpm: &Alpm, lines: &[String]) -> Result<()> {
+    for line in lines {
+        let name = line.split_once(' ').map_or(line.as_str(), |(name, _)| name);
+        let here = alpm.localdb().pkg(name);
+        if here.is_err() && line.ends_with(DEPENDENCY) {
+            continue;
+        }
+        let Some(pkg) = alpm.syncdbs().iter().find_map(|db| db.pkg(name).ok()) else { continue };
+        // Never a downgrade.
+        if here.is_ok_and(|here| here.version() > pkg.version()) {
+            continue;
+        }
+        alpm.trans_add_pkg(pkg).map_err(|e| anyhow!("add {name}: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Starts the journal at the first event after which the system may be changed: the hooks before the transaction, or
+/// its start. The download and the checks (signatures, file conflicts, free space) all come before these.
+fn start_with_commit(alpm: &Alpm, journal: Journal) {
+    alpm.set_event_cb(Some(journal), |event, journal| {
+        if matches!(event.event_type(), EventType::HookStart | EventType::TransactionStart)
+            && let Some(journal) = journal.take()
+            && let Err(e) = journal.start()
+        {
+            // libalpm cannot be told to stop here, and without the journal a cut-off commit would not be repaired.
+            // Nothing is changed yet; `recover` removes the lock.
+            log::error!("the journal of the update cannot be written: {e:#}");
+            std::process::abort();
+        }
+    });
+}
+
 /// An Andromeda update that also upgrades an installed system package is a partial upgrade: refused.
 fn refuse_system_upgrades(alpm: &Alpm) -> Result<()> {
     let system: Vec<&str> = alpm
@@ -206,21 +242,39 @@ fn open() -> Result<(pacmanconf::Config, Alpm)> {
 
 /// Reinstalls the journalled targets (`name version`; `-name` removals are skipped) from the synced databases, so
 /// every package of a cut-off commit is complete and its hooks run. The packages come from the cache the commit
-/// filled.
+/// filled. An "update-first" error: only a full update can finish them.
 pub fn repair(targets: &[String], journal_time: std::time::SystemTime) -> Result<()> {
     repair_on(open()?.1, targets, journal_time)
 }
 
-fn repair_on(mut alpm: Alpm, targets: &[String], journal_time: std::time::SystemTime) -> Result<()> {
-    let lock = std::path::PathBuf::from(alpm.lockfile());
-    // A lock older than the journal is the cut-off commit's own; a newer one belongs to a live pacman run.
-    if std::fs::metadata(&lock).and_then(|m| m.modified()).is_ok_and(|t| t <= journal_time) {
-        std::fs::remove_file(&lock).context("stale database lock")?;
+/// Removes the lock of a commit that was cut off before its first change.
+pub fn unlock(journal_time: std::time::SystemTime) -> Result<()> {
+    remove_stale_lock(&open()?.1, journal_time)
+}
+
+/// A lock older than the journal is the cut-off commit's own; a newer one belongs to a live pacman run.
+fn remove_stale_lock(alpm: &Alpm, journal_time: std::time::SystemTime) -> Result<()> {
+    let lock = std::path::Path::new(alpm.lockfile());
+    if std::fs::metadata(lock).and_then(|m| m.modified()).is_ok_and(|t| t <= journal_time) {
+        std::fs::remove_file(lock).context("stale database lock")?;
     }
+    Ok(())
+}
+
+fn repair_on(mut alpm: Alpm, targets: &[String], journal_time: std::time::SystemTime) -> Result<()> {
+    remove_stale_lock(&alpm, journal_time)?;
     alpm.trans_init(TransFlag::NONE).context("start transaction")?;
     let result = (|| -> Result<()> {
-        for name in targets.iter().filter(|t| !t.starts_with('-')).filter_map(|t| t.split(' ').next()) {
+        for line in targets.iter().filter(|t| !t.starts_with('-')) {
+            let mut words = line.split(' ');
+            let (name, version) = (words.next().unwrap_or_default(), words.next());
             if let Some(pkg) = alpm.syncdbs().find_satisfier(name) {
+                // Databases synced since then: newer versions of these packages alone would be a partial upgrade.
+                let planned = version == Some(pkg.version().as_str());
+                let here = alpm.localdb().pkg(pkg.name()).is_ok_and(|p| p.version() == pkg.version());
+                if !planned && !here {
+                    bail!("{name} {} is newer than the interrupted update", pkg.version());
+                }
                 alpm.trans_add_pkg(pkg).map_err(|e| anyhow!("{name}: {e}"))?;
             }
         }
@@ -236,12 +290,16 @@ fn repair_on(mut alpm: Alpm, targets: &[String], journal_time: std::time::System
         Ok(())
     })();
     let _ = alpm.trans_release();
-    result
+    result.map_err(|e| Stop::error("update-first", format!("{e:#}")))
 }
 
 /// Installs one package with what it needs, from the databases as they are: a sync without an upgrade would leave a
 /// partial upgrade, and so would a new package that brings newer ones for what is here.
-pub fn install(package: &str, report: &Report, before_commit: &mut dyn FnMut(&[String]) -> Result<()>) -> Result<()> {
+pub fn install(
+    package: &str,
+    report: &Report,
+    before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
+) -> Result<()> {
     let (conf, mut alpm) = open()?;
     let asked = Rc::new(RefCell::new(Vec::new()));
     // Of several packages that do the same the first one, as pacman offers; any other question stops the install.
@@ -273,7 +331,7 @@ pub fn install(package: &str, report: &Report, before_commit: &mut dyn FnMut(&[S
         }
         let targets: Vec<String> = alpm.trans_add().iter().map(|p| format!("{} {}", p.name(), p.version())).collect();
         let total = alpm.trans_add().iter().map(|p| u64::try_from(p.download_size()).unwrap_or(0)).sum::<u64>();
-        before_commit(&targets)?;
+        start_with_commit(&alpm, before_commit(&targets)?);
         report(0, total);
         let report = report.clone();
         let done = RefCell::new(std::collections::HashMap::<String, u64>::new());
@@ -300,7 +358,7 @@ pub fn install(package: &str, report: &Report, before_commit: &mut dyn FnMut(&[S
 }
 
 /// Removes one package and what only it needed (`pacman -Rs`).
-pub fn remove(package: &str, before_commit: &mut dyn FnMut(&[String]) -> Result<()>) -> Result<()> {
+pub fn remove(package: &str, before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>) -> Result<()> {
     let (_, mut alpm) = open()?;
     let asked = Rc::new(RefCell::new(Vec::new()));
     record_questions(&alpm, &asked, &[]);
@@ -317,7 +375,7 @@ pub fn remove(package: &str, before_commit: &mut dyn FnMut(&[String]) -> Result<
         })?;
         refuse_questions(&asked)?;
         let targets: Vec<String> = alpm.trans_remove().iter().map(|p| format!("-{}", p.name())).collect();
-        before_commit(&targets)?;
+        start_with_commit(&alpm, before_commit(&targets)?);
         alpm.trans_commit().map_err(|e| anyhow!("commit: {e}"))
     })();
     let _ = alpm.trans_release();
@@ -360,14 +418,15 @@ fn why_not(e: &anyhow::Error, alpm: &Alpm) -> anyhow::Error {
 /// `accepted`: the questions the user answered "yes". The commit runs only when the user accepted every question the
 /// prepare asked; a commit-time question that is not accepted gets the safe answer, and its failure ends the run with
 /// the questions (nothing committed).
-/// `add`: packages installed by the same transaction, for `Scope::All` only; `before_commit` gets the journal lines.
+/// `add`: packages installed by the same transaction, for `Scope::All` only; the journal lines ("name version") among
+/// them are the targets of an interrupted commit. `before_commit` gets the journal lines of this one.
 pub fn upgrade(
     scope: Scope,
     add: &[String],
     dry_run: bool,
     accepted: &[String],
     events: &tokio::sync::mpsc::UnboundedSender<Event>,
-    before_commit: &mut dyn FnMut(&[String]) -> Result<()>,
+    before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
 ) -> Result<Outcome> {
     upgrade_on(open()?, scope, add, dry_run, accepted, events, before_commit)
 }
@@ -379,7 +438,7 @@ fn upgrade_on(
     dry_run: bool,
     accepted: &[String],
     events: &tokio::sync::mpsc::UnboundedSender<Event>,
-    before_commit: &mut dyn FnMut(&[String]) -> Result<()>,
+    before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
 ) -> Result<Outcome> {
     let asked = Rc::new(RefCell::new(Vec::new()));
     record_questions(&alpm, &asked, accepted);
@@ -406,8 +465,11 @@ fn upgrade_on(
     let result = (|| -> Result<Outcome> {
         match scope {
             Scope::All => {
+                let (interrupted, add): (Vec<String>, Vec<String>) =
+                    add.iter().cloned().partition(|line| line.contains(' '));
+                add_interrupted(&alpm, &interrupted)?;
                 // Named packages first, as pacman does: the system upgrade then leaves them alone.
-                let not_found = add_requested(&alpm, add, accepted, &asked)?;
+                let not_found = add_requested(&alpm, &add, accepted, &asked)?;
                 if !not_found.is_empty() {
                     let _ = events.send(Event::NotFound(not_found));
                 }
@@ -457,7 +519,7 @@ fn upgrade_on(
                 line.push_str(DEPENDENCY);
             }
         }
-        before_commit(&journal)?;
+        start_with_commit(&alpm, before_commit(&journal)?);
         alpm.set_progress_cb(events.clone(), |p: Progress, pkg: &str, percent: i32, _: usize, _: usize, tx| {
             let _ = tx.send(Event::Progress(stage(p).to_owned(), percent, pkg.to_owned()));
         });
@@ -488,10 +550,12 @@ mod tests {
     use std::fmt::Write as _;
     use std::path::{Path, PathBuf};
     use std::process::Command;
+    use std::time::{Duration, SystemTime};
 
     use alpm::SigLevel;
 
     use super::*;
+    use crate::guard;
 
     /// A private root, database and `file://` repository; nothing outside the temporary folder is used.
     struct Machine {
@@ -508,7 +572,7 @@ mod tests {
     impl Machine {
         fn new() -> Self {
             let dir = tempfile::tempdir().unwrap();
-            for sub in ["root", "db/local", "cache", "repo", "hooks", "pkg", "sync"] {
+            for sub in ["root", "db/local", "cache", "repo", "hooks", "pkg", "sync", "state"] {
                 std::fs::create_dir_all(dir.path().join(sub)).unwrap();
             }
             std::fs::write(dir.path().join("db/local/ALPM_DB_VERSION"), "9\n").unwrap();
@@ -555,7 +619,60 @@ mod tests {
             self.published.retain(|e| e.rsplitn(3, '-').nth(2) != Some(name));
             self.published.push(entry);
             let entries: Vec<&str> = self.published.iter().map(String::as_str).collect();
-            tar(&self.path("repo/test.db"), &self.path("sync"), &entries);
+            let db = self.path("repo/test.db");
+            // A sync skips a database that is not newer than its copy, by whole seconds.
+            let time = std::fs::metadata(&db)
+                .and_then(|m| m.modified())
+                .map_or_else(|_| SystemTime::now(), |last| last + Duration::from_secs(60));
+            tar(&db, &self.path("sync"), &entries);
+            std::fs::File::options().write(true).open(&db).unwrap().set_modified(time).unwrap();
+        }
+
+        /// The mirror and the cache no longer have the file of this version.
+        fn drop_file(&self, name: &str, version: &str) {
+            for dir in ["repo", "cache"] {
+                let _ = std::fs::remove_file(self.path(dir).join(format!("{name}-{version}-any.pkg.tar")));
+            }
+        }
+
+        /// A full update as the helper runs it, with its journal.
+        fn update(&self, add: &[String]) -> Result<Outcome> {
+            let (events, _received) = tokio::sync::mpsc::unbounded_channel();
+            let state = self.path("state");
+            let outcome = upgrade_on(
+                (pacmanconf::Config::default(), self.alpm(&[])),
+                Scope::All,
+                add,
+                false,
+                &[],
+                &events,
+                &mut |lines| guard::begin(&state, lines),
+            );
+            guard::settle(&state, outcome.as_ref().is_ok_and(|o| o.committed));
+            outcome
+        }
+
+        /// Files in the journal's folder.
+        fn journals(&self) -> usize {
+            std::fs::read_dir(self.path("state")).unwrap().count()
+        }
+
+        fn version(&self, name: &str) -> Option<String> {
+            self.local(name).map(|(version, _)| version)
+        }
+
+        /// An install of `app` that stops after its dependency `lib` went in: libalpm cannot make the database entry of
+        /// `app` where a file has its name.
+        fn cut_off(&mut self) -> Vec<String> {
+            self.publish("app", "1-1", &[("depend", "DEPENDS", "lib")]);
+            self.publish("lib", "1-1", &[]);
+            let blocker = self.path("db/local/app-1-1");
+            std::fs::write(&blocker, "").unwrap();
+            assert!(self.update(&["app".to_owned()]).is_err());
+            std::fs::remove_file(&blocker).unwrap();
+            assert_eq!(self.version("lib").as_deref(), Some("1-1"));
+            assert_eq!(self.version("app"), None);
+            guard::targets(&self.path("state")).unwrap()
         }
 
         fn alpm(&self, ignored: &[&str]) -> Alpm {
@@ -585,7 +702,7 @@ mod tests {
                 &events,
                 &mut |lines| {
                     journal = lines.to_vec();
-                    if commit { Ok(()) } else { Err(anyhow!("cut off")) }
+                    if commit { guard::begin(&self.path("state"), lines) } else { Err(anyhow!("cut off")) }
                 },
             );
             let outcome = match result {
@@ -690,5 +807,81 @@ mod tests {
         repair_on(machine.alpm(&[]), &run.journal, std::time::SystemTime::now()).unwrap();
         assert_eq!(machine.local("app").map(|p| p.1), Some(PackageReason::Explicit));
         assert_eq!(machine.local("lib").map(|p| p.1), Some(PackageReason::Depend));
+    }
+
+    #[test]
+    fn a_failed_download_does_not_stop_the_next_update() {
+        let mut machine = Machine::new();
+        machine.installed("old", "1-1");
+        machine.publish("old", "2-1", &[]);
+        machine.drop_file("old", "2-1");
+        assert!(machine.update(&[]).is_err());
+        assert_eq!(machine.journals(), 0);
+        assert_eq!(machine.version("old").as_deref(), Some("1-1"));
+        machine.publish("old", "3-1", &[]);
+        assert!(machine.update(&[]).unwrap().committed);
+        assert_eq!(machine.journals(), 0);
+        assert_eq!(machine.version("old").as_deref(), Some("3-1"));
+    }
+
+    #[test]
+    fn a_file_conflict_does_not_stop_the_next_update() {
+        let mut machine = Machine::new();
+        machine.publish("app", "1-1", &[]);
+        let file = machine.path("root/usr/share/app");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "mine").unwrap();
+        assert!(machine.update(&["app".to_owned()]).is_err());
+        assert_eq!(machine.journals(), 0);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
+        std::fs::remove_file(&file).unwrap();
+        assert!(machine.update(&["app".to_owned()]).unwrap().committed);
+    }
+
+    #[test]
+    fn an_install_that_was_cut_off_is_repaired() {
+        let mut machine = Machine::new();
+        let journal = machine.cut_off();
+        assert_eq!(sorted(journal.clone()), ["app 1-1", "lib 1-1 dependency"]);
+        // The packages are in the cache: no network at boot.
+        std::fs::remove_dir_all(machine.path("repo")).unwrap();
+        repair_on(machine.alpm(&[]), &journal, SystemTime::now()).unwrap();
+        assert_eq!(machine.local("app"), Some(("1-1".to_owned(), PackageReason::Explicit)));
+        assert_eq!(machine.local("lib"), Some(("1-1".to_owned(), PackageReason::Depend)));
+    }
+
+    #[test]
+    fn a_full_update_finishes_what_cannot_be_repaired() {
+        let mut machine = Machine::new();
+        let journal = machine.cut_off();
+        machine.drop_file("app", "1-1");
+        let gone = repair_on(machine.alpm(&[]), &journal, SystemTime::now()).unwrap_err();
+        assert_eq!(crate::apps::reason_of(&gone), "update-first");
+        // A full update that fails before its first change keeps the journal of the one to repair.
+        machine.publish("app", "2-1", &[("depend", "DEPENDS", "lib")]);
+        machine.drop_file("app", "2-1");
+        assert!(machine.update(&journal).is_err());
+        assert_eq!(guard::targets(&machine.path("state")).unwrap(), journal);
+        // Its sync does not turn the repair into a partial upgrade.
+        machine.publish("app", "2-1", &[("depend", "DEPENDS", "lib")]);
+        let newer = repair_on(machine.alpm(&[]), &journal, SystemTime::now()).unwrap_err();
+        assert_eq!(crate::apps::reason_of(&newer), "update-first");
+        assert_eq!(machine.version("app"), None);
+        assert!(machine.update(&journal).unwrap().committed);
+        assert_eq!(machine.journals(), 0);
+        assert_eq!(machine.local("app"), Some(("2-1".to_owned(), PackageReason::Explicit)));
+        assert_eq!(machine.local("lib"), Some(("1-1".to_owned(), PackageReason::Depend)));
+    }
+
+    #[test]
+    fn only_a_lock_older_than_the_journal_is_removed() {
+        let machine = Machine::new();
+        let lock = machine.path("db/db.lck");
+        std::fs::write(&lock, "").unwrap();
+        let written = std::fs::metadata(&lock).unwrap().modified().unwrap();
+        remove_stale_lock(&machine.alpm(&[]), written - Duration::from_secs(1)).unwrap();
+        assert!(lock.exists());
+        remove_stale_lock(&machine.alpm(&[]), written).unwrap();
+        assert!(!lock.exists());
     }
 }

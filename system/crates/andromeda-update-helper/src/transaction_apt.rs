@@ -9,6 +9,7 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, bail};
 
 use crate::apps::{Report, Stop};
+use crate::guard::Journal;
 
 pub enum Event {
     /// (stage, percent 0-100, package)
@@ -87,7 +88,7 @@ pub fn upgrade(
     dry_run: bool,
     accepted: &[String],
     events: &tokio::sync::mpsc::UnboundedSender<Event>,
-    before_commit: &mut dyn FnMut(&[String]) -> Result<()>,
+    before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
 ) -> Result<Outcome> {
     if !add.is_empty() {
         bail!("installing apps is not supported with apt");
@@ -120,7 +121,7 @@ pub fn upgrade(
     } else {
         explicit(&targets[..apt_targets], &removed, accepted)?
     };
-    before_commit(&targets)?;
+    before_commit(&targets)?.start()?;
     if apt_installs || !removed.is_empty() {
         apt_run(&command, !removed.is_empty(), &mut |e| drop(events.send(e)))?;
     }
@@ -140,7 +141,7 @@ fn upgrade_andromeda(
     dry_run: bool,
     accepted: &[String],
     events: &tokio::sync::mpsc::UnboundedSender<Event>,
-    before_commit: &mut dyn FnMut(&[String]) -> Result<()>,
+    before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
 ) -> Result<Outcome> {
     if !dry_run {
         let source = format!("Dir::Etc::sourcelist={}", andromeda_update::repo::APT_SOURCE);
@@ -183,7 +184,7 @@ fn upgrade_andromeda(
     } else {
         explicit(&targets[..targets.len() - removed.len()], &removed, accepted)?
     };
-    before_commit(&targets)?;
+    before_commit(&targets)?.start()?;
     apt_run(&command, !removed.is_empty(), &mut |e| drop(events.send(e)))?;
     Ok(Outcome { targets, questions, committed: true })
 }
@@ -281,7 +282,11 @@ pub fn repair(_targets: &[String], _journal_time: std::time::SystemTime) -> Resu
 }
 
 /// Installs one package with what it needs. A plan that removes something stops it: nobody was asked about that.
-pub fn install(package: &str, report: &Report, before_commit: &mut dyn FnMut(&[String]) -> Result<()>) -> Result<()> {
+pub fn install(
+    package: &str,
+    report: &Report,
+    before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
+) -> Result<()> {
     // Old lists name files that the servers no longer have. Without a connection the files may still be here.
     match apt_get().args(["-qq", "update"]).output() {
         Ok(out) if out.status.success() => {}
@@ -297,7 +302,7 @@ pub fn install(package: &str, report: &Report, before_commit: &mut dyn FnMut(&[S
         return Ok(());
     }
     let total = uris(&action)?;
-    before_commit(&targets)?;
+    before_commit(&targets)?.start()?;
     report(0, total);
     // The versions that were planned, and no other.
     targets.retain(|t| t.split_once(' ').is_some_and(|(name, _)| name == package));
@@ -311,7 +316,7 @@ pub fn install(package: &str, report: &Report, before_commit: &mut dyn FnMut(&[S
 }
 
 /// Removes one package. Its settings stay, as `apt remove` leaves them.
-pub fn remove(package: &str, before_commit: &mut dyn FnMut(&[String]) -> Result<()>) -> Result<()> {
+pub fn remove(package: &str, before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>) -> Result<()> {
     let action = ["remove".to_owned(), package.to_owned()];
     let (_, removed) = simulate(&action)?;
     let others: Vec<&str> = removed.iter().map(String::as_str).filter(|name| *name != package).collect();
@@ -321,7 +326,7 @@ pub fn remove(package: &str, before_commit: &mut dyn FnMut(&[String]) -> Result<
     if removed.is_empty() {
         return Ok(());
     }
-    before_commit(&[format!("-{package}")])?;
+    before_commit(&[format!("-{package}")])?.start()?;
     apt_run(&action, true, &mut |_| {}).map_err(|e| why(&e))
 }
 

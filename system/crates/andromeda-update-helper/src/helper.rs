@@ -13,6 +13,7 @@ use zbus::object_server::SignalEmitter;
 use zbus::{Connection, interface};
 use zbus_polkit::policykit1::{AuthorityProxy, CheckAuthorizationFlags, Subject};
 
+use crate::apps::reason_of;
 use crate::snapshot;
 use crate::transaction::{self, Event, Scope};
 use crate::{guard, migrations};
@@ -223,12 +224,26 @@ fn verdict(authorized: bool, details: &HashMap<String, String>, action: &str) ->
     }
 }
 
+/// What a run adds to its transaction: the targets of an interrupted update that cannot be repaired as it was. The full
+/// update installs them again from fresh databases, so nothing stays half upgraded; any other run waits for it.
+fn taken_over(repair: anyhow::Result<()>, scope: Scope, state_dir: &Path) -> anyhow::Result<Vec<String>> {
+    let Err(e) = repair else { return Ok(Vec::new()) };
+    if reason_of(&e) != "update-first" {
+        return Err(e);
+    }
+    if scope == Scope::Andromeda {
+        return Err(e.context(transaction::NEEDS_SYSTEM));
+    }
+    log::warn!("{e:#}: the full update installs its packages again");
+    Ok(guard::targets(state_dir)?.into_iter().filter(|line| !line.starts_with('-')).collect())
+}
+
 impl Helper {
     /// After authorization: the news gate, the inhibitor, then the transaction on its own thread.
     async fn start(
         &self,
         scope: Scope,
-        add: Vec<String>,
+        mut add: Vec<String>,
         dry_run: bool,
         accepted: Vec<String>,
         conn: &Connection,
@@ -259,7 +274,7 @@ impl Helper {
             // The pre snapshot is taken only once the transaction is sure to commit.
             let mut pre = None;
             if !dry_run {
-                guard::recover(&state_dir)?;
+                add.extend(taken_over(guard::recover(&state_dir), scope, &state_dir)?);
             }
             let outcome = transaction::upgrade(scope, &add, dry_run, &accepted, &tx, &mut |targets| {
                 guard::boot_mounted()?;
@@ -269,7 +284,9 @@ impl Helper {
                 guard::begin(&state_dir, targets)
             });
             if !dry_run {
-                guard::settle(&state_dir, &outcome);
+                // With nothing to install and nothing asked, the system is up to date.
+                let done = |o: &transaction::Outcome| o.committed || (o.targets.is_empty() && o.questions.is_empty());
+                guard::settle(&state_dir, outcome.as_ref().is_ok_and(done));
             }
             if let Some(pre) = pre {
                 runtime.block_on(snapshot::post(&snapper_conn, pre));
@@ -611,7 +628,10 @@ mod tests {
 
     use zbus::{DBusError, Message};
 
-    use super::{accepts, consented, package_name, verdict};
+    use super::{accepts, consented, package_name, taken_over, verdict};
+    use crate::apps::Stop;
+    use crate::guard;
+    use crate::transaction::{NEEDS_SYSTEM, Scope};
 
     #[test]
     fn only_plain_package_names_are_taken() {
@@ -666,6 +686,20 @@ mod tests {
         assert!(consented(&strings(&["remove a"]), &seen));
         assert!(consented(&[], &seen));
         assert!(!consented(&seen, &[]));
+    }
+
+    #[test]
+    fn only_a_full_update_takes_over_what_cannot_be_repaired() {
+        let dir = tempfile::tempdir().unwrap();
+        let lines = strings(&["linux 2-1", "-old", "lib 1-1 dependency"]);
+        guard::begin(dir.path(), &lines).unwrap().start().unwrap();
+        let gone = || Err(Stop::error("update-first", "commit: failed to retrieve some files").context("repair"));
+        assert_eq!(taken_over(gone(), Scope::All, dir.path()).unwrap(), ["linux 2-1", "lib 1-1 dependency"]);
+        let other = taken_over(gone(), Scope::Andromeda, dir.path()).unwrap_err();
+        assert!(format!("{other:#}").starts_with(NEEDS_SYSTEM));
+        assert!(taken_over(Err(anyhow::anyhow!("dpkg --configure -a")), Scope::All, dir.path()).is_err());
+        assert!(taken_over(Ok(()), Scope::All, dir.path()).unwrap().is_empty());
+        assert!(dir.path().join(guard::JOURNAL).exists());
     }
 
     #[test]

@@ -1,6 +1,7 @@
 [Unit]
 Description=Andromeda: repair a system update that was cut off
-ConditionPathExists=/var/lib/andromeda-update/interrupted
+ConditionPathExists=|/var/lib/andromeda-update/interrupted
+ConditionPathExists=|/var/lib/andromeda-update/interrupted.new
 After=local-fs.target
 
 [Service]
