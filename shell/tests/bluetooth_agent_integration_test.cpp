@@ -1,4 +1,5 @@
-// The pairing agent against a BlueZ on the test bus: an answer that comes late never reaches the next question.
+// The pairing agent against a BlueZ on the test bus: it registers again with a restarted BlueZ, drops the question of
+// the one that left, and an answer that comes late never reaches the next question.
 #include "dbus/bluetooth/bluetooth_agent.h"
 #include "dbus/system_bus.h"
 #include "tests/test_check.h"
@@ -129,6 +130,20 @@ int main() {
   agent.acceptConfirm(agent.pendingRequest().id);
   pump([&] { return bluez->answers.contains(stranger); });
   TEST_CHECK(bluez->answers.at(stranger) == "accepted" && !agent.hasPendingRequest());
+
+  // BlueZ restarts with a question open: that question ends, and the new BlueZ gets the agent and can ask.
+  bluez->confirm(phone, 654321);
+  pump(asks(phone));
+  bluez.reset();
+  pump([&] { return !agent.hasPendingRequest(); });
+  TEST_CHECK(told.back().kind == BluetoothPairingKind::None);
+  bluez = std::make_unique<Bluez>();
+  pump([&] { return bluez->registrations == 1 && bluez->defaults == 1; });
+  bluez->confirm(phone, 111111);
+  pump(asks(phone));
+  agent.acceptConfirm(agent.pendingRequest().id);
+  pump([&] { return bluez->answers.contains(phone); });
+  TEST_CHECK(bluez->answers.at(phone) == "accepted");
 
   // The agent's destructor calls BlueZ and waits.
   bluez->connection->enterEventLoopAsync();

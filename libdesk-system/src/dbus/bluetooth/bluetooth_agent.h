@@ -29,9 +29,9 @@ struct BluetoothPairingRequest {
   std::string uuid;
 };
 
-// Registers an org.bluez.Agent1 on the system bus and forwards pairing
-// interactions to the UI through a single-slot callback. The callback gets an
-// empty request once a request has ended.
+// Registers an org.bluez.Agent1 on the system bus, again whenever BlueZ
+// restarts, and forwards pairing interactions to the UI through a single-slot
+// callback. The callback gets an empty request once a request has ended.
 //
 // Only one request is in flight at a time. Additional requests while another
 // is pending are rejected with org.bluez.Error.Rejected so BlueZ falls back
