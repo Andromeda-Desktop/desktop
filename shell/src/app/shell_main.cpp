@@ -253,10 +253,11 @@ namespace {
       completeDaemonStartup(1);
       _exit(1);
     }
+    // Before the first thread: it tries the settings in a child process.
+    safe_mode::begin();
     capRsvgThreadPool();
     raiseMainThreadPriority();
     try {
-      safe_mode::begin();
       Application app;
       app.run([] { completeDaemonStartup(0); });
       if (Application::s_displayLost) {
