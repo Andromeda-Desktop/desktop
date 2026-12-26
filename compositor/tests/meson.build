@@ -60,6 +60,11 @@ unit_tests = [
     ],
     [andromeda_core_dep, wayland_client_dep],
   ],
+  [
+    'queued-unmap',
+    ['unit/queued_unmap.cpp', xdg_shell_client_h, xdg_shell_client_c],
+    [andromeda_core_dep, wayland_client_dep],
+  ],
   ['crash-capture', ['unit/crash_capture.cpp'], [], ['-I' + meson.project_source_root()]],
   ['run-record', ['unit/run_record.cpp'], [], ['-I' + meson.project_source_root()]],
   ['stall-watch', ['unit/stall_watch.cpp'], [libsystemd_dep], ['-I' + meson.project_source_root()]],
