@@ -9,12 +9,16 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 namespace {
 
   constexpr Logger kLog("texture");
   std::atomic<std::uint64_t> g_nextTextureGeneration{1};
+
+  bool inventory() { static const bool enabled=std::getenv("ANDROMEDA_RENDER_INVENTORY")!=nullptr; return enabled; }
 
 #ifndef GL_BGRA_EXT
   constexpr GLenum GL_BGRA_EXT = 0x80E1;
@@ -242,6 +246,7 @@ TextureHandle GlesTextureManager::importDmabuf(const DmabufImage& image) {
     return {};
   }
   m_textures.emplace_back(tex);
+  if(inventory()) std::fprintf(stderr,"TEXMEM alloc gen=%llu id=%u kind=import w=%d h=%d pitch=%u fourcc=%u\n",static_cast<unsigned long long>(m_generation),tex,image.width,image.height,static_cast<unsigned>(image.stride),static_cast<unsigned>(image.fourcc));
   return TextureHandle{
       .id = TextureId{tex},
       .width = image.width,
@@ -297,6 +302,7 @@ void GlesTextureManager::unload(TextureHandle& handle) {
       }
       GLuint texture = toGlesTexture(handle.id);
       glDeleteTextures(1, &texture);
+      if(inventory()) std::fprintf(stderr,"TEXMEM free gen=%llu id=%u\n",static_cast<unsigned long long>(m_generation),texture);
       m_textures.erase(it);
     }
     handle = {};
@@ -354,11 +360,13 @@ void GlesTextureManager::cleanup() {
       textures.push_back(toGlesTexture(texture));
     }
     glDeleteTextures(static_cast<GLsizei>(textures.size()), textures.data());
+    if(inventory()) std::fprintf(stderr,"TEXMEM clear gen=%llu count=%zu reason=cleanup\n",static_cast<unsigned long long>(m_generation),m_textures.size());
     m_textures.clear();
   }
 }
 
 void GlesTextureManager::abandonGpuResources() noexcept {
+  if(inventory()) std::fprintf(stderr,"TEXMEM clear gen=%llu count=%zu reason=abandon\n",static_cast<unsigned long long>(m_generation),m_textures.size());
   m_textures.clear();
   m_generation = g_nextTextureGeneration.fetch_add(1);
 }
@@ -395,6 +403,7 @@ TextureHandle GlesTextureManager::uploadBgra(const std::uint8_t* data, int width
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
   m_textures.emplace_back(tex);
+  if(inventory()) std::fprintf(stderr,"TEXMEM alloc gen=%llu id=%u kind=bgra w=%d h=%d bpp=4 mip=%d\n",static_cast<unsigned long long>(m_generation),tex,width,height,static_cast<int>(mipmap));
   return TextureHandle{
       .id = TextureId{tex},
       .width = width,
@@ -438,6 +447,7 @@ TextureHandle GlesTextureManager::uploadPixels(
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, toGlesFilter(filter));
 
   m_textures.emplace_back(tex);
+  if(inventory()) std::fprintf(stderr,"TEXMEM alloc gen=%llu id=%u kind=%s w=%d h=%d bpp=%d mip=%d\n",static_cast<unsigned long long>(m_generation),tex,data?"upload":"empty",width,height,format==TextureDataFormat::Alpha?1:format==TextureDataFormat::LuminanceAlpha?2:4,static_cast<int>(mipmap));
   return TextureHandle{
       .id = TextureId{tex},
       .width = width,
