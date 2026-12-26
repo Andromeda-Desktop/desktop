@@ -1959,7 +1959,22 @@ namespace viewer {
       for (const RectF& r : m_selection->rects) {
         rects.push_back(toFile(m_selection->page, r));
       }
-      addMark(m_selection->page, preview::kAnnotHighlight, highlighter().rgb, annot::highlightBody(rects));
+      const std::size_t page = m_selection->page;
+      const std::uint32_t rgb = highlighter().rgb;
+      // The colour is there at once, in place of the selection's, until the page comes back with it.
+      const std::uint64_t kept = keepInk({.page = page, .words = [boxes = m_selection->rects, rgb](Node& layer, float zoom) {
+        for (const RectF& r : boxes) {
+          auto box = ui::box({.fill = fixedColorSpec(rgbHex(rgb)), .width = (r.x1 - r.x0) * zoom, .height = (r.y1 - r.y0) * zoom, .opacity = 0.5F});
+          box->setParticipatesInLayout(false);
+          box->setPosition(r.x0 * zoom, r.y0 * zoom);
+          layer.addChild(std::move(box));
+        }
+      }});
+      m_selection.reset();
+      fillMarks(page);
+      change({.msg = {.op = preview::op::AnnotAdd, .a = static_cast<std::uint32_t>(page), .b = preview::kAnnotHighlight, .c = rgb},
+              .body = annot::highlightBody(rects)},
+             [this, kept](std::uint32_t) { inkTaken(kept); }, [this, kept](std::uint32_t) { inkDropped(kept); });
     }
     m_selection.reset();
   }

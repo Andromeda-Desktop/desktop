@@ -10,6 +10,7 @@
 #include "protocols/async_file_writer.h"
 #include "share/link_share.h"
 #include "share/share_menu.h"
+#include "protocols/uri.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -86,9 +87,9 @@ namespace viewer {
     void showInFiles(const std::filesystem::path& path) {
       andromeda::runFileOpAsync([path] {
         GDBusConnection* bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
-        char* uri = g_filename_to_uri(path.c_str(), nullptr, nullptr);
-        if (bus != nullptr && uri != nullptr) {
-          const char* uris[] = {uri, nullptr};
+        if (bus != nullptr) {
+          const std::string file = uri::fileUri(path.string());
+          const char* uris[] = {file.c_str(), nullptr};
           GVariant* reply = g_dbus_connection_call_sync(bus, "org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
                                                         "org.freedesktop.FileManager1", "ShowItems", g_variant_new("(^ass)", uris, ""),
                                                         nullptr, G_DBUS_CALL_FLAGS_NONE, 10000, nullptr, nullptr);
@@ -96,7 +97,6 @@ namespace viewer {
             g_variant_unref(reply);
           }
         }
-        g_free(uri);
         g_clear_object(&bus);
         return true;
       });
@@ -469,6 +469,7 @@ namespace viewer {
                                 .enabled = !m_failed && !(m_as == As::Pdf && m_lock && m_password.empty()), .variant = ButtonVariant::Primary,
                                 .radius = Tokens::sizeControlL * s / 2.0F, .width = width, .height = Tokens::sizeControlL * s,
                                 .onClick = [this] { save(); }}));
+    m_save->inputArea()->setTabFocusKey(AppPopover::kFocusKey); // Return saves, unless a password is still to be typed
     auto ways = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .wrap = true, .gap = Tokens::spaceP8 * s, .width = width});
     const auto way = [&](const char* glyph, std::string name, std::string device) {
       ways->addChild(ui::button({.text = std::move(name), .glyph = std::string(glyph), .glyphSize = Tokens::sizeSymbolInline * s,

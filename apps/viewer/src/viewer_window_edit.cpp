@@ -20,7 +20,7 @@ namespace viewer {
       return;
     }
     const std::uint32_t op = change.msg.op;
-    auto answered = [this, op, done = std::move(done), refused = std::move(refused),
+    auto answered = [this, op, page = change.msg.a, kind = change.msg.b, done = std::move(done), refused = std::move(refused),
                      generation = m_generation](const preview::HelperReply& reply) {
       if (generation != m_generation) {
         return;
@@ -57,6 +57,12 @@ namespace viewer {
         }
       }
       kLog.info("change {} on {} pages, {} in the document", op, pages.size(), depth);
+      if (op == preview::op::AnnotAdd) {
+        kLog.info("annotated page {} kind {}", page + 1, kind);
+      }
+      if (op == preview::op::AnnotColor) {
+        kLog.info("mark {} has another colour", kind);
+      }
       if (done) {
         done(reply.msg.b); // before the pages are asked for: what it keeps drawn goes with their next picture
       }
