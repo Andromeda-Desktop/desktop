@@ -160,7 +160,7 @@ pub fn text_reply(file: &mut File) -> Result<(Msg, OwnedFd), u32> {
 }
 
 pub struct Pdf {
-    doc: poppler::Document,
+    pub(crate) doc: poppler::Document,
     /// The file and what opened it, until the first change; then the engine holds the document (`edit.rs`).
     file: File,
     password: Vec<u8>,
@@ -319,7 +319,32 @@ pub(crate) fn letters(page: &poppler::Page, old: &mut Old) -> Option<(Letters, b
     {
         return Some((Letters::new(&shown.text, shown.boxes)?.joined(shown.starts), true));
     }
-    Some((Letters::new(&text, boxes)?, false))
+    let (codes, boxes) = whole_words(codes, boxes);
+    Some((Letters::new(&codes.iter().collect::<String>(), boxes)?, false))
+}
+
+/// The scripts of India and Nepal.
+fn indic(c: char) -> bool {
+    ('\u{900}'..'\u{e00}').contains(&c)
+}
+
+/// Whether it stands on, under or beside a letter of theirs.
+fn sign(c: char) -> bool {
+    indic(c) && matches!(u32::from(c) % 0x80, 0x00..=0x03 | 0x3a..=0x3c | 0x3e..=0x4f | 0x55..=0x57 | 0x62 | 0x63)
+}
+
+/// Takes out the spaces that poppler reads into words: most vowel signs have no width of their own, so the letter after one
+/// seems to begin a new word ("हरे क"). A real space is about twice as wide as the widest of these.
+fn whole_words(codes: Vec<char>, boxes: Vec<Area>) -> (Vec<char>, Vec<Area>) {
+    const NARROW: f64 = 0.105; // of the line's height: up to 0.08 inside words, from 0.13 on between them
+    if codes.len() != boxes.len() || !codes.iter().any(|c| sign(*c)) {
+        return (codes, boxes);
+    }
+    let false_space = |i: usize| {
+        let [x0, y0, x1, y1] = boxes[i];
+        codes[i] == ' ' && i > 0 && codes.get(i + 1).is_some_and(|c| indic(*c)) && indic(codes[i - 1]) && y1 > y0 && x1 - x0 < NARROW * (y1 - y0)
+    };
+    (0..codes.len()).filter(|i| !false_space(*i)).map(|i| (codes[i], boxes[i])).unzip()
 }
 
 /// The font's name for each run of the page's letters, without the mark of one whose unused letters were left out.
@@ -470,8 +495,11 @@ impl Pdf {
         let query = std::str::from_utf8(query).ok().filter(|q| !q.trim().is_empty()).ok_or(ERR_BAD_REQUEST)?;
         let page = self.page(index)?;
         let (_, height) = page.size();
-        // Poppler looks for the codes that an old Nepali font stores, not for what the page shows.
-        if let Some((letters, true)) = letters(&page, &mut self.old.borrow_mut()) {
+        // Poppler looks for the codes that an old Nepali font stores, not for what the page shows, and it reads spaces into
+        // the words of these scripts.
+        if let Some((letters, old)) = letters(&page, &mut self.old.borrow_mut())
+            && (old || query.chars().any(indic))
+        {
             let mut rects = Vec::new();
             for [x0, y0, x1, y1] in letters.find(query).into_iter().take(MAX_RECTS) {
                 push_rect(&mut rects, x0, y0, x1, y1);
@@ -672,5 +700,32 @@ impl Pdf {
             page.render(&cr);
         }
         surface.write_to_png(out).map_err(|_| ERR_DECODE)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::whole_words;
+
+    #[test]
+    fn narrow_spaces_inside_words_go() {
+        // As poppler gives a line of 9 pt: the letters end to end, the spaces with the gap they stand for.
+        let read = |line: &[(&str, f64)]| {
+            let (mut codes, mut boxes, mut x) = (Vec::new(), Vec::new(), 50.0);
+            for (text, space) in line {
+                for c in text.chars() {
+                    boxes.push([x, 100.0, x + 6.0, 118.7]);
+                    codes.push(c);
+                    x += 6.0;
+                }
+                boxes.push([x, 100.0, x + space, 118.7]);
+                codes.push(' ');
+                x += space;
+            }
+            whole_words(codes, boxes).0.into_iter().collect::<String>()
+        };
+        assert_eq!(read(&[("भाडा", 2.5), ("हरे", 1.0), ("क", 2.6), ("कु", 0.5), ("रा", 2.6), ("क्", 0.5), ("ता", 3.0)]).trim_end(), "भाडा हरेक कुरा क्ता");
+        // Nothing changes in other scripts, nor beside them.
+        assert_eq!(read(&[("re", 1.0), ("ad", 3.0), ("के", 1.0), ("ok", 3.0)]).trim_end(), "re ad के ok");
     }
 }
