@@ -241,6 +241,11 @@ impl Store {
         self.fetch(conn).await;
     }
 
+    /// Updates of kept apps that the last run did not see end. Before the name is taken, so before any other job.
+    pub async fn finish_updates(&self) {
+        blocking(|| updates::finish(&updates::Notes::file()?)).await.logged("the updates that were cut off");
+    }
+
     /// Reads the catalogue on disk. Before the name is taken, so the call that started the daemon finds it.
     pub async fn load(&self) {
         let languages = self.0.languages.clone();
@@ -1337,6 +1342,7 @@ impl Store {
             }
         }
         self.emit_jobs(conn).await;
+        Ok(())
     }
 
     /// Forgets the jobs that ended.
