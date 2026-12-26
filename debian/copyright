@@ -118,6 +118,11 @@ Files: libdesk-ui/assets/emoji.json libdesk-ui/assets/unicode.json
 Copyright: 1991-2026 Unicode, Inc.
 License: Unicode-3.0
 
+Files: andromeda-preview/pdf/data/glyphs.txt
+Copyright: 2002-2019 Adobe (http://www.adobe.com/)
+License: BSD-3-Clause
+Comment: The Adobe Glyph List 2.0, from https://github.com/adobe-type-tools/agl-aglfn, with other separators.
+
 Files: libdesk-ui/assets/geo/places.tsv
 Copyright: GeoNames
 License: CC-BY-4.0

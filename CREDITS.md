@@ -50,6 +50,7 @@ and, on Arch, [alpm.rs](https://github.com/archlinux/alpm.rs) (GPL-3.0).
 | [Outfit](https://github.com/Outfitio/Outfit-Fonts) | The wordmark | OFL-1.1 |
 | Amita, Baloo 2, Bebas Neue, Bricolage Grotesque, Cormorant Garamond, Dancing Script, Doto, DSEG7, Fraunces, Great Vibes, Instrument Serif, JetBrains Mono, Kalam, Kaushan Script, Mukta, Nunito, Ranga, Recursive, Sacramento, Space Grotesk, Tillana, Tiro Devanagari Hindi, Unbounded | The clocks of the lock screen and the greetings, by the authors named in [each font's licence](libdesk-ui/assets/fonts/lock) | OFL-1.1 |
 | [Unicode and CLDR](https://home.unicode.org) | Emoji, characters and their names | Unicode License v3 |
+| [Adobe Glyph List](https://github.com/adobe-type-tools/agl-aglfn) by Adobe | Which letter a glyph of a PDF is | BSD-3-Clause |
 | [GeoNames](https://www.geonames.org/) | Cities on the map and in the world clock | CC BY 4.0 |
 | [Natural Earth](https://www.naturalearthdata.com/) | Land and borders on the map | Public domain |
 
@@ -88,9 +89,11 @@ Andromeda uses these from your distribution's own packages, which bring their li
 GPL-2.0), [mpv](https://mpv.io/) (GPL-2.0-or-later) and [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (GPL-3.0).
 
 **Documents, numbers and data:** [Poppler](https://poppler.freedesktop.org/) (GPL-2.0 or GPL-3.0),
-[CUPS](https://openprinting.github.io/cups/) (Apache-2.0), [libqalculate](https://qalculate.github.io/) (GPL-2.0-or-later),
-[SQLite](https://sqlite.org/) (public domain), [libxml2](https://gitlab.gnome.org/GNOME/libxml2) and
-[MD4C](https://github.com/mity/md4c) (MIT), [libical](https://libical.github.io/libical/) (MPL-2.0 or LGPL-2.1),
+[qpdf](https://qpdf.sourceforge.io/) (Apache-2.0), which reads and writes PDFs, [GnuTLS](https://www.gnutls.org/)
+(LGPL-2.1), which seals them, [CUPS](https://openprinting.github.io/cups/) (Apache-2.0),
+[libqalculate](https://qalculate.github.io/) (GPL-2.0-or-later), [SQLite](https://sqlite.org/) (public domain),
+[libxml2](https://gitlab.gnome.org/GNOME/libxml2) and [MD4C](https://github.com/mity/md4c) (MIT),
+[libical](https://libical.github.io/libical/) (MPL-2.0 or LGPL-2.1),
 [libqrencode](https://github.com/fukuchi/libqrencode) (LGPL-2.1) and [ICU](https://icu.unicode.org/) (Unicode License v3).
 
 **System and security:** [GLib](https://gitlab.gnome.org/GNOME/glib) (LGPL-2.1),

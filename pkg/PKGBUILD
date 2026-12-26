@@ -145,7 +145,7 @@ build() {
   _want shell || ! _want greeter || _compile build-shell tools/greeter-apply-appearance/andromeda-greeter-apply-appearance
   [[ -n ${ANDROMEDA_ONLY:-} ]] || _compile build-indexer
   for app in "${_apps[@]}"; do _compile build-$app; _app_crates $app; done
-  _want preview && _crates preview desktop/andromeda-preview/helper/Cargo.toml desktop/andromeda-preview/thumbnailer/Cargo.toml
+  _want preview && _crates preview desktop/andromeda-preview/helper/Cargo.toml desktop/andromeda-preview/pdf/Cargo.toml desktop/andromeda-preview/thumbnailer/Cargo.toml
   [[ -n ${ANDROMEDA_ONLY:-} ]] || _crates index desktop/indexer/extract/Cargo.toml
   [[ -n ${ANDROMEDA_ONLY:-} ]] || echo "$stamp" > meson.stamp
   _want system && CFLAGS="${CFLAGS//-flto=auto/}" CXXFLAGS="${CXXFLAGS//-flto=auto/}" cargo build --frozen --release --manifest-path desktop/system/Cargo.toml --workspace --exclude andromeda-app-updater
@@ -352,7 +352,7 @@ package_andromeda-preview-git() {
   # Quick Look serves org.gnome.NautilusPreviewer, the bus name sushi owns.
   conflicts=(sushi)
   meson install --no-rebuild -C build-preview --destdir "$pkgdir"
-  _notices ui crates-preview
+  _notices ui crates-preview adobe-glyph-list
   _pin_depends
 }
 

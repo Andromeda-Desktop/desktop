@@ -41,6 +41,8 @@ Data and fonts:
 - libdesk-ui/assets/geo/land.txt and borders.txt: Natural Earth (https://www.naturalearthdata.com/), public domain.
 - libdesk-ui/assets/emoji.json and unicode.json: made from the Unicode Character Database and CLDR, Unicode License v3,
   Copyright (c) Unicode, Inc. (licenses/unicode.txt).
+- andromeda-preview/pdf/data/glyphs.txt: the Adobe Glyph List 2.0 (https://github.com/adobe-type-tools/agl-aglfn),
+  BSD-3-Clause, Copyright 2002-2019 Adobe (licenses/adobe-glyph-list.txt). Changed by Andromeda: only the separators.
 - libdesk-ui/assets/fonts: Outfit and the clock fonts in lock/ are under the SIL Open Font License 1.1, each with its text
   beside it. noctalia-tabler.ttf is made from Tabler Icons, MIT, Copyright (c) 2020-2025 Paweł Kuna.
 
