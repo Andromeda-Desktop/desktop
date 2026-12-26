@@ -170,7 +170,8 @@ namespace {
       return false;
     }
     const RoundedRectStyle& style = static_cast<const RectNode*>(node)->style();
-    if (!RectNode::materialMayCoverOpaque(style)) {
+    if (style.fillMode != FillMode::Solid || style.fill.a < 1.0F || style.invertFill || style.outerShadow != OuterShadow::None
+        || style.shadowExclusion || style.logicalInset != RectInsets{} || style.corners != CornerShapes{}) {
       return false;
     }
     const float scale = std::max(world.m[0], world.m[4]);
@@ -828,26 +829,17 @@ void RenderContext::findOccluders(const Node* node, const Mat3& parentTransform,
   if (!node->visible() || node->paintDelegated() || node->type() == NodeType::RenderProxy) {
     return;
   }
-  const bool canCover = node->type() == NodeType::TerminalGrid || node->type() == NodeType::Rect;
-  if (!canCover && !node->subtreeMayCoverOpaque()) {
-    return;
-  }
   const Mat3 world = parentTransform * node->localTransform();
   const float opacity = parentOpacity * node->opacity();
   if (opacity <= 0.0F) {
     return;
   }
   DamageRect bounds;
-  // The current node itself can cover only these node types; rounded child clips also need bounds.
-  if (canCover || node->childClip().has_value()) {
-    Node::transformedBounds(node, world, bounds.x0, bounds.y0, bounds.x1, bounds.y1);
-  }
-  if (canCover) {
-    for (std::size_t i = 0; i < m_passCount; ++i) {
-      const DamageRect& area = m_passes[i].logical;
-      if ((blockedPasses & (1U << i)) == 0 && clip.contains(area) && coversOpaque(node, world, opacity, bounds, area)) {
-        m_passes[i].occluder = node;
-      }
+  Node::transformedBounds(node, world, bounds.x0, bounds.y0, bounds.x1, bounds.y1);
+  for (std::size_t i = 0; i < m_passCount; ++i) {
+    const DamageRect& area = m_passes[i].logical;
+    if ((blockedPasses & (1U << i)) == 0 && clip.contains(area) && coversOpaque(node, world, opacity, bounds, area)) {
+      m_passes[i].occluder = node;
     }
   }
   if (node->clipChildren()) {
