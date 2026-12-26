@@ -1,4 +1,5 @@
 #include "shell/lockscreen/lock_shader.h"
+#include "render/core/shader_program.h"
 
 #include "render/gl_shared_context.h"
 
@@ -83,6 +84,7 @@ LockGlContext::~LockGlContext() {
   if (eglGetCurrentContext() == m_context) {
     eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
   }
+  ShaderProgram::unregisterPreloadContext(m_display, m_context, false);
   eglDestroyContext(m_display, m_context);
 }
 
