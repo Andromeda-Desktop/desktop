@@ -87,9 +87,26 @@ namespace viewer {
                     .enabled = [this] { return active() != nullptr && !active()->path().empty(); },
                     .run = [this] {
                       if (ViewerWindow* w = active(); w != nullptr) {
-                        w->showShareMenu(m_linkShare.get());
+                        w->isPdf() ? w->showSaveCopy(chooser(), m_linkShare.get()) : w->showShareMenu(m_linkShare.get());
                       }
                     }});
+    commands().add({.id = "file.save-copy", .label = i18n::tr("viewer.commands.save-copy"), .group = "File",
+                    .shortcut = KeyChord{XKB_KEY_s, KeyMod::Ctrl | KeyMod::Shift},
+                    .enabled = [this] { return active() != nullptr && active()->isPdf(); },
+                    .run = [this] {
+                      if (ViewerWindow* w = active(); w != nullptr) {
+                        w->showSaveCopy(chooser(), m_linkShare.get());
+                      }
+                    }});
+    add("tool.read", i18n::tr("viewer.words.read"), "Tools", XKB_KEY_1, KeyMod::Alt, &ViewerWindow::read);
+    add("tool.mark", i18n::tr("viewer.words.mark"), "Tools", XKB_KEY_2, KeyMod::Alt, &ViewerWindow::mark);
+    add("tool.sign", i18n::tr("viewer.words.sign"), "Tools", XKB_KEY_3, KeyMod::Alt, &ViewerWindow::sign);
+    add("tool.hide", i18n::tr("viewer.words.hide"), "Tools", XKB_KEY_4, KeyMod::Alt, &ViewerWindow::hide);
+    add("tool.pages", i18n::tr("viewer.words.pages"), "Tools", XKB_KEY_5, KeyMod::Alt, &ViewerWindow::arrange);
+    add("hide.go", i18n::tr("viewer.hide.go"), "Tools", 0, 0, &ViewerWindow::hideForGood);
+    add("pages.add", i18n::tr("viewer.commands.add-pages"), "Tools", 0, 0, &ViewerWindow::addPages);
+    add("pages.split", i18n::tr("viewer.commands.split-pages"), "Tools", 0, 0, &ViewerWindow::splitPages);
+    add("form.clear", i18n::tr("viewer.commands.clear-form"), "Tools", 0, 0, &ViewerWindow::clearForm);
     if (desk::PrintDialog::supported()) {
       m_printDialog = std::make_unique<desk::PrintDialog>(bus());
       commands().add({.id = "file.print", .label = i18n::tr("viewer.commands.print"), .group = "File",
@@ -191,13 +208,17 @@ namespace viewer {
     return tabs != nullptr ? tabs->active() : nullptr;
   }
 
+  desk::FileChooser* ViewerApp::chooser() {
+    if (m_chooser == nullptr && bus() != nullptr) {
+      m_chooser = std::make_unique<desk::FileChooser>(bus());
+    }
+    return m_chooser.get();
+  }
+
   void ViewerApp::chooseFile() {
     AppWindow* window = activeWindow();
-    if (window == nullptr || bus() == nullptr) {
+    if (window == nullptr || chooser() == nullptr) {
       return;
-    }
-    if (m_chooser == nullptr) {
-      m_chooser = std::make_unique<desk::FileChooser>(bus());
     }
     window->exportHandle([this, window](const std::string& parent) {
       m_chooser->openFile(parent, i18n::tr("viewer.commands.open-title"), [this, window](std::optional<std::filesystem::path> path) {
@@ -223,6 +244,7 @@ namespace viewer {
     m_windows.at(&window)->openDropped = [this, target = &window](const auto& paths) {
       return openPaths(target, paths, {});
     };
+    m_windows.at(&window)->chooser = [this] { return chooser(); };
     return window;
   }
 

@@ -77,6 +77,19 @@ namespace viewer {
     clearSearch();
   }
 
+  void DocumentModel::setPages(const std::vector<PageSize>& sizes, PageTurns turns) {
+    m_pageCount = sizes.size();
+    m_turns = std::move(turns);
+    m_sizes = sizes;
+    for (std::size_t page = 0; page < sizes.size(); ++page) {
+      if (m_turns.of(page) % 2 == 1) {
+        std::swap(m_sizes[page].width, m_sizes[page].height);
+      }
+    }
+    m_rowTopsPt.clear();
+    clearSearch();
+  }
+
   bool DocumentModel::setPageSize(std::size_t page, float widthPt, float heightPt) {
     if (page >= m_pageCount || widthPt <= 0.0F || heightPt <= 0.0F) {
       return false;

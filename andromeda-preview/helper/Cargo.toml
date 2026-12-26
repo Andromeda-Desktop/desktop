@@ -8,6 +8,7 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [dependencies]
+andromeda-pdf = { path = "../pdf" }
 andromeda-sandbox = { path = "../../system/crates/andromeda-sandbox" }
 cairo-rs = { version = "0.22", default-features = false, features = ["png", "freetype"] }
 freetype-rs = "0.38"

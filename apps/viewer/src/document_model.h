@@ -64,6 +64,9 @@ namespace viewer {
     void reset(std::size_t pageCount, float firstWidthPt, float firstHeightPt);
     // The size a page has in the file, before its turn. True when the page changed.
     bool setPageSize(std::size_t page, float widthPt, float heightPt);
+    // Pages came, went or moved: their sizes from now on, in the file, and how each is turned to read it. The zoom stays; the
+    // search starts anew.
+    void setPages(const std::vector<PageSize>& sizes, PageTurns turns);
     [[nodiscard]] std::size_t pageCount() const noexcept { return m_pageCount; }
     // In points, as the page shows.
     [[nodiscard]] PageSize pageSize(std::size_t page) const { return size(page); }
