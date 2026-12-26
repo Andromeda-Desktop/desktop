@@ -845,6 +845,12 @@ namespace andromeda {
       }
       m_desktopEnabled = finished.restore->desktopEnabled;
       m_dpmsOff = finished.restore->dpmsOff;
+      // A display that refused to come up, at resume or as the lid opens, must not count as lit: no input would try it
+      // again. It counts as switched off, which the next input ends.
+      if (!m_output->enabled && configuredPowered() && !m_configuredCommit.pending()) {
+        kLog.warn("output '{}': did not light up; the next input tries again", m_output->name);
+        m_dpmsOff = true;
+      }
     }
     // The lock focuses only active outputs: tell it once the commit settled the connector's enabled state.
     if (run.stageGeometry && finished.result != CommitResult::Pending) {
@@ -1395,7 +1401,7 @@ namespace andromeda {
     if (submitted) {
       SceneCommit observation(*this, submit.state);
       errno = 0;
-      committed = wlr_output_commit_state(m_output, &submit.state);
+      committed = !m_server->takeConfiguredCommitFailure() && wlr_output_commit_state(m_output, &submit.state);
       busy = !committed && errno == EBUSY;
     }
     if (submit.secureMask != nullptr) {
@@ -1807,17 +1813,21 @@ namespace andromeda {
 
     const PowerState previous = powerState();
     m_dpmsOff = dpmsOff;
-    return applyPowerChange(previous, m_lidDark);
+    return applyPowerChange(previous);
   }
 
   bool Output::setLidDark(bool dark) {
     if (m_lidDark == dark) {
       return true;
     }
-    const bool before = m_lidDark;
     m_lidDark = dark;
     kLog.info("output '{}': lid {}, panel power {}", m_output->name, dark ? "closed" : "opened", dpmsOff() ? "off" : "on");
-    return applyPowerChange(powerState(), before);
+    if (applyPowerChange(powerState())) {
+      return true;
+    }
+    // The panel did not go dark. One that did not light up is off by DPMS now (finishConfiguredRun).
+    m_lidDark = false;
+    return false;
   }
 
   bool Output::setSleepDark(bool dark) {
@@ -1826,16 +1836,15 @@ namespace andromeda {
     }
     const PowerState previous = powerState();
     m_sleepDark = dark;
-    if (applyPowerChange(previous, m_lidDark)) {
+    if (applyPowerChange(previous)) {
       return true;
     }
-    m_sleepDark = !dark;
+    m_sleepDark = false; // as in setLidDark
     return false;
   }
 
-  bool Output::applyPowerChange(PowerState previous, bool lidDarkBefore) {
+  bool Output::applyPowerChange(PowerState previous) {
     if (applyConfiguredState(previous) == CommitResult::Failed) {
-      m_lidDark = lidDarkBefore;
       return false;
     }
     for (const auto& output : m_server->outputs()) {

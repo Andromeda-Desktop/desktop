@@ -1251,9 +1251,13 @@ namespace andromeda {
     wl_event_source* m_displayLayoutRestoreIdle = nullptr;
     // Test IPC: the next output-management commit fails, and the next GPU submit after it stalls this long (ms).
     int m_failNextOutputCommitStallMs = 0;
+    // Test IPC: the next drawn configured state of an output is refused, as by a display that does not come up.
+    bool m_failNextConfiguredCommit = false;
 
   public:
     void failNextOutputCommit(int stallMs) { m_failNextOutputCommitStallMs = stallMs; }
+    void failNextConfiguredCommit() { m_failNextConfiguredCommit = true; }
+    [[nodiscard]] bool takeConfiguredCommitFailure() { return std::exchange(m_failNextConfiguredCommit, false); }
 
   private:
     wlr_scene_tree* m_shellLayerTrees[kLayerCount]{};
