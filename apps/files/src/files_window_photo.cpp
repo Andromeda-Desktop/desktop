@@ -11,6 +11,8 @@
 #include "render/core/color_profile.h"
 #include "render/core/raw_preview.h"
 #include "render/core/thumbnail_service.h"
+#include "ui/controls/alert.h"
+#include "ui/controls/button.h"
 
 #include <glib.h>
 #include <mutex>
@@ -183,6 +185,60 @@ void FilesWindow::photoEditAsks(FileBrowser& browser, Session session, PhotoEdit
   });
 }
 
+FileBrowser* FilesWindow::unsavedPhoto() const {
+  for (FileBrowser* pane : browsers()) {
+    if (const Session session = pane->photoEdit();
+        session != nullptr && (session->busy || (session->ready && session->changed()))) {
+      return pane;
+    }
+  }
+  return nullptr;
+}
+
+// The message with the way back closes with the window, so here an edit does ask.
+void FilesWindow::closeAfterPhotos() {
+  FileBrowser* pane = unsavedPhoto();
+  if (pane == nullptr) {
+    m_window.finishClose();
+    return;
+  }
+  const Session session = pane->photoEdit();
+  if (session->busy) {
+    m_closeOnceSaved = true;
+    return;
+  }
+  const auto answer = [this, session](bool save) {
+    m_window.dismissSheet();
+    for (FileBrowser* at : browsers()) {
+      if (at->photoEdit() != session) {
+        continue;
+      }
+      if (save) {
+        m_closeOnceSaved = true;
+        savePhoto(*at, session, false);
+        return;
+      }
+      at->endPhotoEdit();
+    }
+    closeAfterPhotos();
+  };
+  kLog.debug("photo edit asks before the window closes"); // tests/e2e/files_photo_edit.sh
+  const auto stay = [this] {
+    kLog.debug("photo edit stays"); // tests/e2e/files_photo_edit.sh
+    m_window.dismissSheet();
+  };
+  m_window.presentAlert(
+      {.title = i18n::tr("files.photo.close-title", "name", session->path.filename().string()),
+       .titleEllipsize = TextEllipsize::Middle,
+       .body = i18n::tr("files.photo.close-body"),
+       .buttons = {{.text = i18n::tr("files.picker.save"), .variant = ButtonVariant::Primary,
+                    .onClick = [answer] { answer(true); }},
+                   {.text = i18n::tr("files.photo.discard"), .variant = ButtonVariant::Destructive,
+                    .onClick = [answer] { answer(false); }},
+                   {.text = i18n::tr("common.actions.cancel"), .onClick = stay}}},
+      stay);
+}
+
 void FilesWindow::savePhoto(FileBrowser& browser, const Session& session, bool copy) {
   session->busy = true;
   browser.syncPhotoEdit();
@@ -191,14 +247,21 @@ void FilesWindow::savePhoto(FileBrowser& browser, const Session& session, bool c
   offThread(m_alive, [opened, recipe, copy] { return photo_save::save(*opened, recipe, copy, picturesFolder(), photoCodec()); },
             [this, session, recipe](const std::expected<photo_save::Saved, photo_save::Problem>& saved) {
     session->busy = false;
+    const bool closes = std::exchange(m_closeOnceSaved, false);
     if (!saved) {
       m_browser->syncPhotoEdit(); // the edit stays open: nothing is lost
       showPhotoProblem(saved.error(), session->path);
       return;
     }
     kLog.debug("photo edit saved {} original {}", Private{saved->path.filename().string()}, saved->original ? 1 : 0); // tests/e2e/files_photo_edit.sh
-    if (m_browser->photoEdit() == session) {
-      m_browser->endPhotoEdit();
+    for (FileBrowser* pane : browsers()) {
+      if (pane->photoEdit() == session) {
+        pane->endPhotoEdit();
+      }
+    }
+    if (closes) {
+      closeAfterPhotos();
+      return;
     }
     if (recipe.grade != photo_edit::Grade{}) {
       m_app.setCopiedEdit({.photo = saved->path, .grade = recipe.grade}); // ready to go on other photos
