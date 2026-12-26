@@ -224,6 +224,28 @@ namespace {
     gFake = nullptr;
   }
 
+  // Text in an old encoding is saved like any other, and so is what is copied after it.
+  void runNotUtf8(const fs::path& root, const fs::path& keyFile) {
+    const fs::path stateHome = root / "not-utf8";
+    ::setenv("ANDROMEDA_STATE_HOME", stateHome.c_str(), 1);
+    FakeCompositor fake;
+    gFake = &fake;
+    int offers[2] = {};
+    security::SecretStore store{std::make_unique<UnavailableSecretBackend>()};
+    security::StorageKeyProvider keys{store};
+    ClipboardService clipboard{keys};
+    keys.setChangeCallback([&clipboard] { clipboard.syncPersistence(); });
+    (void)clipboard.bind(&gManager, &fakeOps(), gSeat);
+    keys.configure(StorageKeySource::File, keyFile.string(), false);
+    int op = 0;
+    for (const std::string text : {"caf\xE9 noir", "tea"}) {
+      simulateCopy(clipboard, &offers[op++], "text/plain", {text.begin(), text.end()});
+      checkInvariants(clipboard, keys, stateHome, 0);
+    }
+    expect(clipboard.history().size() == 2, "a copy is missing", 0);
+    gFake = nullptr;
+  }
+
 } // namespace
 
 int main() {
@@ -240,6 +262,7 @@ int main() {
   for (unsigned seed = 1; seed <= kSeeds; ++seed) {
     runSeed(seed, root, keyFile);
   }
+  runNotUtf8(root, keyFile);
   ::unsetenv("ANDROMEDA_STATE_HOME");
   fs::remove_all(root);
   return gFailures == 0 ? 0 : 1;

@@ -11,6 +11,7 @@
 #include "render/core/image_file_loader.h"
 #include "security/encrypted_file_store.h"
 #include "util/file_utils.h"
+#include "util/json_text.h"
 #include "util/secure_wipe.h"
 #include "wayland/pipe_io.h"
 #include "wayland/primary_selection.h"
@@ -2275,7 +2276,7 @@ bool ClipboardService::persistEntries(std::deque<ClipboardEntry>& entries) {
             {"hash", row.hash},
         });
       }
-      const std::string manifestContent = nlohmann::json{{"entries", manifestEntries}}.dump(2);
+      const std::string manifestContent = jsonText(nlohmann::json{{"entries", manifestEntries}}, 2);
       ensurePrivateDirectory(stateDir);
       ensurePrivateDirectory(entriesDir);
       for (const auto& payload : payloads) {
