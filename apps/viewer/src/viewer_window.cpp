@@ -252,7 +252,8 @@ namespace viewer {
       rebuild(kPages);
       rebuilding = true;
     }
-    if (std::exchange(m_listFilled, false)) {
+    // Another screen: its pixels are smaller or larger than those the pages were drawn for.
+    if (std::exchange(m_listFilled, false) || (m_mode == Mode::Pdf && m_pixels != m_window.pixelScale())) {
       requestVisiblePages();
       m_window.input().syncPointerHover();
     }
@@ -1193,7 +1194,7 @@ namespace viewer {
     // A whole view ahead in the scroll direction and half a view behind it.
     const auto [first, last] = m_model.visiblePages(top - view * (m_scrollsUp ? 1.0F : 0.5F),
                                                     top + view * (m_scrollsUp ? 1.5F : 2.0F));
-    const float scale = m_window.uiScale();
+    const float scale = m_pixels = m_window.pixelScale();
     // Keep a few rendered pages around the view; a long document must not hold every page in memory.
     constexpr std::size_t kKeep = 3;
     for (std::size_t i = 0; i < m_pages.size(); ++i) {
@@ -1252,7 +1253,7 @@ namespace viewer {
     for (std::size_t i = first; i <= last && i < m_pages.size(); ++i) {
       const RectF box = m_model.pageBox(i);
       const float w = box.x1 - box.x0;
-      const auto pageWidth = static_cast<std::uint32_t>(std::lround(w * s));
+      const auto pageWidth = static_cast<std::uint32_t>(std::lround(w * m_window.pixelScale()));
       if (pageWidth <= kBaseWidth || box.y1 < top - viewH || box.y0 > top + 2.0F * viewH) {
         continue;
       }
@@ -1301,7 +1302,7 @@ namespace viewer {
     const float view = m_window.contentRect().height;
     const float top = m_thumbScroll->scrollOffset() - view;
     const float bottom = m_thumbScroll->scrollOffset() + 2.0F * view;
-    const auto width = static_cast<std::uint32_t>(std::lround(kThumbWidth * s));
+    const auto width = static_cast<std::uint32_t>(std::lround(kThumbWidth * s * m_window.pixelScale()));
     float y = Style::spaceMd * s;
     for (std::size_t i = 0; i < m_thumbs.size(); ++i) {
       const RectF box = m_model.pageBox(i);
@@ -3068,7 +3069,7 @@ namespace viewer {
     for (auto it = m_tiles.begin(); it != m_tiles.end();) {
       Tile& tile = it->second;
       const RectF box = m_model.pageBox(tile.page);
-      if (tile.pageWidth != static_cast<std::uint32_t>(std::lround((box.x1 - box.x0) * s))) {
+      if (tile.pageWidth != static_cast<std::uint32_t>(std::lround((box.x1 - box.x0) * m_window.pixelScale()))) {
         dropTile(tile);
         it = m_tiles.erase(it);
         continue;
