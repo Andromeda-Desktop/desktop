@@ -175,13 +175,21 @@ void PhotoPartsBar::show(const Look& look) {
       hint = i18n::tr("desk.photo.parts.offline");
     } else if (look.finder == State::NoSpace) {
       hint = i18n::tr("desk.photo.parts.no-space");
+    } else if (look.finder == State::NoMemory) {
+      hint = i18n::tr("desk.photo.parts.no-memory");
+    } else if (look.finder == State::Failed) {
+      hint = i18n::tr("desk.photo.parts.failed");
+    } else if (look.missed) {
+      hint = i18n::tr("desk.photo.parts.nothing");
     }
   }
   m_hint->setText(hint);
   m_words->setVisible(choosing);
-  const bool gets = choosing && (look.finder == State::Absent || look.finder == State::Offline || look.finder == State::NoSpace || look.finder == State::Failed);
+  const bool gets = choosing && (look.finder == State::Absent || look.finder == State::Offline || look.finder == State::NoSpace || look.finder == State::Failed || look.finder == State::NoMemory);
   m_get->setVisible(gets);
   if (gets) {
+    const bool looksAgain = look.finder == State::Failed || look.finder == State::NoMemory;
+    m_get->setGlyph(looksAgain ? "refresh" : "download");
     m_get->setText(look.finder == State::Absent ? i18n::tr("desk.photo.parts.get", "size", look.size) : i18n::tr("desk.photo.parts.again"));
     setTone(*m_get, Tone::Lit, m_s);
   }

@@ -148,12 +148,12 @@ namespace {
   void whatTheModelSays() {
     constexpr int kSide = 256;
     std::vector<std::int8_t> scores(kSide * kSide, -40);
-    for (int y = 20; y < 100; ++y) {
+    for (int y = 32; y < 160; ++y) {
       for (int x = 60; x < 160; ++x) {
         scores[static_cast<std::size_t>((y * kSide) + x)] = 40;
       }
     }
-    scores[(130 * kSide) + 200] = 40; // a speck
+    scores[(200 * kSide) + 200] = 40; // a speck
     scores[(50 * kSide) + 100] = -40; // a pinhole
     // One grey: the colours say nothing.
     const auto grey = [](int width, int height) {
@@ -162,27 +162,27 @@ namespace {
     Picture photo = grey(1024, 600);
     const Mask m = photo_parts::fromScores(scores, kSide, photo);
     const auto cover = [&](int x, int y) { return m.cover[(static_cast<std::size_t>(y) * 1024) + static_cast<std::size_t>(x)]; };
-    check(cover(400, 240) == 255 && cover(402, 202) == 255 && cover(100, 100) == 0 && cover(802, 522) == 0, "specks and pinholes are left out");
+    check(cover(400, 240) == 255 && cover(402, 118) == 255 && cover(100, 100) == 0 && cover(802, 469) == 0, "specks and pinholes are left out");
     const auto b = photo_parts::boundsOf(m);
-    check(std::abs(b.left - (60.0F / 256.0F)) < 0.004F && std::abs(b.bottom - (400.0F / 600.0F)) < 0.006F, "the grid lies on the photo from its top left");
+    check(std::abs(b.left - (60.0F / 256.0F)) < 0.004F && std::abs(b.bottom - (160.0F / 256.0F)) < 0.006F, "the whole photo fills the grid");
     // Beside the thing the model wavers over a whole surface: just under the edge, with a few cells just over it.
-    for (int y = 20; y < 100; ++y) {
+    for (int y = 32; y < 160; ++y) {
       for (int x = 180; x < 240; ++x) {
         scores[static_cast<std::size_t>((y * kSide) + x)] = y >= 50 && y < 55 && x >= 200 && x < 205 ? 12 : -4;
       }
     }
     const Mask still = photo_parts::fromScores(scores, kSide, photo);
-    check(photo_parts::share(still) == photo_parts::share(m) && still.cover[(static_cast<std::size_t>(210) * 1024) + 810] == 0,
+    check(photo_parts::share(still) == photo_parts::share(m) && still.cover[(static_cast<std::size_t>(123) * 1024) + 810] == 0,
           "what the model wavers over is not half taken");
     // It wavers just over the edge instead, and the surface has a colour of its own, as what is not the thing has.
-    for (int y = 20; y < 100; ++y) {
+    for (int y = 32; y < 160; ++y) {
       for (int x = 160; x < 240; ++x) {
         scores[static_cast<std::size_t>((y * kSide) + x)] = 6;
       }
     }
     for (int y = 0; y < 600; ++y) {
       for (int x = 0; x < 1024; ++x) {
-        const bool thing = x >= 240 && x < 640 && y >= 80 && y < 400;
+        const bool thing = x >= 240 && x < 640 && y >= 75 && y < 375;
         photo.rgba[((static_cast<std::size_t>(y) * 1024) + static_cast<std::size_t>(x)) * 4] = thing ? 230 : 40;
       }
     }

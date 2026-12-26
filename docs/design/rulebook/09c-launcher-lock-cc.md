@@ -279,8 +279,9 @@ Rules:
 - A part's edge follows the photo's own edges: hair, branches and wires stay on their side (`photo_parts::Edges`). Its mask
   belongs to the untouched photo, so it turns, tilts and crops with it, and the next edit can still change it.
 - What finds things is a model that runs on this computer, in a process without files or network. It comes as a download,
-  offered with its size where it is needed, and never by itself. Without it, the brush does all of the above. Until there is
-  one whose makers could give it away with all that it learned from, no download is offered.
+  offered with its size where it is needed, and never by itself. Its makers must have had the right to all that it learned
+  from. Without it, the brush does all of the above. Where a press finds nothing, or too little memory is free to look at the
+  photo, the hint says so and leads to the brush.
 - The photo zooms while it is edited: the wheel and a pinch at the pointer, Ctrl + and Ctrl -, Ctrl 0 back to all of it, a
   double click between all of it and its own pixels. A drag or two fingers move it; while a part is being picked the drag is
   the brush, and two fingers or the middle button move it.

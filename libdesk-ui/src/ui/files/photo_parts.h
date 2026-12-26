@@ -101,8 +101,8 @@ namespace photo_parts {
   // The mask as it lies on the turned photo.
   [[nodiscard]] Mask turned(const Mask& mask, int turns, bool mirror);
 
-  // What the finder's model says about each cell of its grid, above 0 = in the thing, as a mask. The photo fills the
-  // grid from its top left corner, its longer side the whole of it. Where the model hardly knows, the colours of `photo`
+  // What the finder's model says about each cell of its grid, above 0 = in the thing, as a mask. The whole photo fills the
+  // whole grid, `side` cells each way. Where the model hardly knows, the colours of `photo`
   // (guidePicture()) decide; specks and pinholes are left out.
   [[nodiscard]] Mask fromScores(std::span<const std::int8_t> scores, int side, const photo_edit::Picture& photo);
 
@@ -140,6 +140,7 @@ namespace photo_parts {
       Failed,
       Starting, // looking at the photo
       Ready,
+      NoMemory, // too little of it is free to look at the photo
     };
     virtual ~Finder() = default;
 
@@ -148,6 +149,7 @@ namespace photo_parts {
     [[nodiscard]] virtual std::string size() const = 0; // of the download, "48 MB"
     // Looks at the photo, if the download is here. Only the first call that finds it does something.
     virtual void start(std::shared_ptr<const Edges> photo) = 0;
+    // Also has another go where the photo could not be looked at.
     virtual void download() = 0;
     virtual void cancelDownload() = 0;
     // `done` gets the thing at u, v (0 to 1 across the untouched photo), its edges on the photo's; null when there is

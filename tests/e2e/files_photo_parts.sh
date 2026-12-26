@@ -6,6 +6,8 @@
 #   - Add, Take away and Everything else do not change the part, or Ctrl+Z does not step through them,
 #   - the saved photo is lighter where the part is not, or the next edit does not have the part any more,
 #   - the photo does not zoom, or a press lands elsewhere while it is zoomed,
+#   - a stroke made before the photo's edges are worked out is lost,
+#   - a press on nothing, or too little free memory, does not lead to the brush, or the second try does not come,
 #   - a helper that dies takes the app with it.
 # Shots go to $OUT (default ./artifacts/files-photo-parts).
 set -euo pipefail
@@ -44,17 +46,22 @@ elif mode == "download":
     print("done", flush=True)
 elif mode == "serve":
     data, out = sys.stdin.buffer, sys.stdout.buffer
+    if os.path.exists(os.path.join(here, "no-memory")):
+        out.write(b"\2"); out.flush()
+        sys.exit(0)
     assert data.read(4) == b"APP1"
     width, height = struct.unpack("<II", data.read(8))
     assert len(data.read(width * height * 3)) == width * height * 3
     out.write(b"\1"); out.flush()
-    # 256 cells for the longer side of 1024.
-    across = round(256 * width / max(width, height))
     while len(press := data.read(8)) == 8:
         if os.path.exists(os.path.join(here, "die")):
             sys.exit(1)
-        left = struct.unpack("<ff", press)[0] < 0.5
-        row = bytes((90 if (x < across / 2) == left else 166) for x in range(256))  # signed: 90 is in, -90 is out
+        u, v = struct.unpack("<ff", press)
+        if v < 0.2:  # nothing up there
+            out.write(b"\0"); out.flush()
+            continue
+        left = u < 0.5
+        row = bytes((90 if (x < 128) == left else 166) for x in range(256))  # signed: 90 is in, -90 is out
         out.write(b"\1" + row * 256); out.flush()
 PY
 chmod +x "$RUNTIME/parts-helper"
@@ -107,9 +114,10 @@ covers() { python3 -I -c 'import sys; v, a, b = map(float, sys.argv[1:]); sys.ex
 
 # No helper: the brush does it. The edge down the middle holds a stroke that runs along it.
 start /nonexistent brush.log
-m=$(mark); keys tap 25                        # P
+m=$(mark); early=($(on 30 20) $(on 30 80))
+keys tap 25                                   # P
+drag "${early[@]}"
 wait_log "$m" "photo edit picking new" || fail "P does not start a part"
-m=$(mark); drag $(on 30 20) $(on 30 80)
 wait_log "$m" "photo edit part taken, 1 in all" || fail "a stroke is no part"
 covers 0.02 0.4 "a stroke covers"
 read -r x y <<< "$(at brightness)"
@@ -125,6 +133,10 @@ wait_log "$m" "geometry photo-edit part-get " || fail "the download is not offer
 shot 2-offer
 m=$(mark); press part-get
 wait_log "$m" "photo finder 7" 10 || fail "the download does not end in the finder"
+m=$(mark); pointer move $(on 75 10) click 272
+wait_log "$m" "photo edit nothing found" || fail "a press on nothing is not noticed"
+run "$ANDROMEDA" settle > /dev/null
+shot 2-nothing
 m=$(mark); pointer move $(on 75 50) click 272
 wait_log "$m" "photo edit part taken, 1 in all" || fail "a press takes nothing"
 covers 0.48 0.52 "the right half is"
@@ -177,4 +189,18 @@ wait_log "$m" "photo finder 5" 10 || fail "nothing notices that the helper died"
 m=$(mark); drag $(on 20 20) $(on 20 80)
 wait_log "$m" "photo edit part taken, 2 in all" || fail "the brush does not work without the helper"
 kill -0 "$APP" || fail "the app died with its helper"
+
+# Too little free memory: said so, and looked again when asked.
+rm "$RUNTIME/die"; touch "$RUNTIME/no-memory"
+m=$(mark); keys tap 25
+wait_log "$m" "geometry photo-edit part-get " || fail "there is no second try"
+m=$(mark); press part-get
+wait_log "$m" "photo finder 8" 10 || fail "too little free memory is not noticed"
+run "$ANDROMEDA" settle > /dev/null
+shot 6-no-memory
+rm "$RUNTIME/no-memory"
+m=$(mark); press part-get
+wait_log "$m" "photo finder 7" 10 || fail "the second try does not look at the photo"
+m=$(mark); pointer move $(on 25 50) click 272
+wait_log "$m" "photo edit part taken, 3 in all" || fail "a press takes nothing after the second try"
 echo "pass files_photo_parts"

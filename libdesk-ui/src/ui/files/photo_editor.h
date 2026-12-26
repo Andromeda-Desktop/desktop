@@ -258,11 +258,13 @@ private:
   bool m_asking = false;
   bool m_taking = false; // a press or a stroke is being worked out
   bool m_waiting = false; // a press for the finder
+  bool m_missed = false;  // there was no thing under the last press
   float m_pointerX = 0.0F;
   float m_pointerY = 0.0F;
   bool m_pointerIn = false;
   std::shared_ptr<photo_edit::Mask> m_stroke; // under the brush now
   bool m_pressed = false;
+  std::vector<photo_edit::Point> m_early; // of a stroke, before the photo's edges are worked out
   int m_pointed = -1; // the part whose picture the pointer is on
   std::vector<std::function<void()>> m_onEdges;
   bool m_makingEdges = false;

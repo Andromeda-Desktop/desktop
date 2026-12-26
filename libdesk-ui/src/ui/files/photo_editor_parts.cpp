@@ -23,6 +23,7 @@
 #include <iterator>
 #include <numbers>
 #include <ranges>
+#include <tuple>
 #include <utility>
 
 using photo_edit::Mask;
@@ -117,6 +118,9 @@ void PhotoEditor::buildParts() {
     m_session->finder->onChange = [this, alive = std::weak_ptr<bool>(m_alive)] {
       if (alive.expired()) {
         return; // the next editor of this session takes over
+      }
+      if (const auto state = m_session->finder->state(); state != photo_parts::Finder::State::Ready && state != photo_parts::Finder::State::Starting) {
+        m_asking = m_waiting = false; // it answers no more
       }
       if (m_session->finder->state() == photo_parts::Finder::State::Absent || m_session->picking == Picking::None) {
         syncParts();
@@ -381,7 +385,7 @@ void PhotoEditor::pick(Picking picking) {
     m_session->part = -1;
   }
   m_thing = nullptr;
-  m_waiting = false;
+  m_waiting = m_missed = false;
   if (picking != Picking::None) {
     withEdges([this] {
       if (m_session->finder != nullptr) {
@@ -521,10 +525,17 @@ void PhotoEditor::pressPart(float x, float y) {
   m_pressed = true;
   m_pressX = x;
   m_pressY = y;
+  if (std::exchange(m_missed, false)) {
+    syncParts();
+  }
 }
 
 void PhotoEditor::brush(float x, float y) {
-  if (!m_pressed || m_session->edges == nullptr) {
+  if (!m_pressed) {
+    return;
+  }
+  if (m_session->edges == nullptr) {
+    m_early.push_back({.x = x, .y = y});
     return;
   }
   const Picture& guide = m_session->edges->picture;
@@ -562,6 +573,22 @@ void PhotoEditor::endBrush() {
   if (!std::exchange(m_pressed, false)) {
     return;
   }
+  if (m_session->edges == nullptr) {
+    // Quicker than the photo's edges are worked out: it counts once they are.
+    withEdges([this, press = photo_edit::Point{.x = m_pressX, .y = m_pressY}, way = std::exchange(m_early, {}), picking = m_session->picking] {
+      if (m_session->picking != picking) {
+        return;
+      }
+      const auto now = std::make_tuple(m_pressed, m_pressX, m_pressY, std::exchange(m_early, {}));
+      pressPart(press.x, press.y);
+      for (const auto& p : way) {
+        brush(p.x, p.y);
+      }
+      endBrush();
+      std::tie(m_pressed, m_pressX, m_pressY, m_early) = now;
+    });
+    return;
+  }
   if (m_stroke != nullptr) {
     take([stroke = std::exchange(m_stroke, nullptr), edges = m_session->edges] { return edges->snap.snapped(*stroke); });
     return;
@@ -592,6 +619,9 @@ void PhotoEditor::endBrush() {
     m_asking = false;
     if (found != nullptr) {
       take([found] { return *found; });
+    } else {
+      m_missed = true;
+      kLog.debug("photo edit nothing found"); // tests/e2e/files_photo_parts.sh
     }
     syncParts();
   });
@@ -675,6 +705,7 @@ void PhotoEditor::syncParts() {
                     .parts = m_session->now.recipe.parts.size(),
                     .picking = m_session->picking,
                     .waiting = m_waiting,
+                    .missed = m_missed,
                     .finder = state,
                     .percent = finder != nullptr ? static_cast<int>(finder->progress() * 100.0F) : 0,
                     .size = finder != nullptr ? finder->size() : std::string()});

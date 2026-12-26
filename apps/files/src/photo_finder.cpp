@@ -17,6 +17,7 @@
 namespace {
   constexpr Logger kLog("photo-finder");
   constexpr int kGrid = 256; // the side of the helper's answer
+  constexpr std::uint8_t kNoMemory = 2; // the helper's word for it
   using State = photo_parts::Finder::State;
 
   std::string helperPath() {
@@ -29,7 +30,11 @@ namespace {
     const std::array<const char*, 3> argv{helper.c_str(), mode, nullptr};
     GError* error = nullptr;
     const int flags = G_SUBPROCESS_FLAGS_STDOUT_PIPE | (input ? G_SUBPROCESS_FLAGS_STDIN_PIPE : G_SUBPROCESS_FLAGS_NONE);
-    GSubprocess* process = g_subprocess_newv(argv.data(), static_cast<GSubprocessFlags>(flags), &error);
+    GSubprocessLauncher* launcher = g_subprocess_launcher_new(static_cast<GSubprocessFlags>(flags));
+    // What it lets go of goes back to the system at once: looking at a photo takes far more than answering a press.
+    g_subprocess_launcher_setenv(launcher, "MALLOC_MMAP_THRESHOLD_", "1048576", TRUE);
+    GSubprocess* process = g_subprocess_launcher_spawnv(launcher, argv.data(), &error);
+    g_object_unref(launcher);
     if (process == nullptr) {
       kLog.warn("{}: {}", helper, error->message);
       g_error_free(error);
@@ -142,7 +147,7 @@ void PhotoFinder::serve(const std::shared_ptr<Line>& line, const std::shared_ptr
     }
     helper = line->helper = launch("serve", true);
   }
-  const auto finish = [&](bool wanted) {
+  const auto finish = [&](bool wanted, State how = State::Failed) {
     const std::scoped_lock lock(line->mutex);
     line->helper = nullptr;
     if (helper != nullptr) {
@@ -150,7 +155,7 @@ void PhotoFinder::serve(const std::shared_ptr<Line>& line, const std::shared_ptr
       g_object_unref(helper);
     }
     if (wanted && !line->ends) {
-      tell(self, [](PhotoFinder& finder) { finder.set(State::Failed); });
+      tell(self, [how](PhotoFinder& finder) { finder.set(how); });
     }
   };
   const auto& picture = photo->picture;
@@ -165,9 +170,10 @@ void PhotoFinder::serve(const std::shared_ptr<Line>& line, const std::shared_ptr
     message.insert(message.end(), {picture.rgba[i], picture.rgba[i + 1], picture.rgba[i + 2]});
   }
   std::uint8_t ok = 0;
-  if (helper == nullptr || !put(helper, message.data(), message.size()) || !get(helper, &ok, 1) || ok != 1) {
-    kLog.warn("the helper did not look at the photo");
-    finish(true);
+  // It may say that too little memory is free before it takes the photo.
+  if (helper == nullptr || (!put(helper, message.data(), message.size()), !get(helper, &ok, 1)) || ok != 1) {
+    kLog.warn("the helper did not look at the photo{}", ok == kNoMemory ? ": too little memory is free" : "");
+    finish(true, ok == kNoMemory ? State::NoMemory : State::Failed);
     return;
   }
   tell(self, [](PhotoFinder& finder) { finder.set(State::Ready); });
@@ -211,7 +217,16 @@ void PhotoFinder::find(float u, float v, std::function<void(photo_parts::MaskPtr
 }
 
 void PhotoFinder::download() {
-  if (m_here || m_state == State::Loading || m_state == State::None) {
+  if (m_here) {
+    if (m_state == State::Failed || m_state == State::NoMemory) {
+      end(*m_serving, m_server);
+      m_serving = std::make_shared<Line>();
+      m_started = false;
+      set(State::Starting); // the host starts it again
+    }
+    return;
+  }
+  if (m_state == State::Loading || m_state == State::None) {
     return;
   }
   end(*m_fetching, m_fetcher); // the one before, which has ended or was given up

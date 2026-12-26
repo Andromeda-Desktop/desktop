@@ -495,36 +495,34 @@ namespace photo_parts {
     if (side <= 0 || scores.size() != static_cast<std::size_t>(side) * static_cast<std::size_t>(side) || out.cover.empty()) {
       return out;
     }
-    const float cells = static_cast<float>(side) / static_cast<float>(std::max(size.width, size.height)); // per mask pixel
-    const auto part = [&](int v) { return std::clamp(static_cast<int>(std::ceil(static_cast<float>(v) * cells)), 1, side); };
-    const int width = part(size.width);
-    const int height = part(size.height);
-    std::vector<float> grid(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
+    const float across = static_cast<float>(side) / static_cast<float>(size.width); // cells per mask pixel
+    const float down = static_cast<float>(side) / static_cast<float>(size.height);
+    std::vector<float> grid(scores.size());
     std::vector<std::array<float, 3>> colours(grid.size());
-    for (int y = 0; y < height; ++y) {
-      for (int x = 0; x < width; ++x) {
-        const auto middle = [cells](int v, int last) { return std::min(last - 1, static_cast<int>((static_cast<float>(v) + 0.5F) / cells)); };
-        const std::uint8_t* p = photo.rgba.data() + (at(size.width, middle(x, size.width), middle(y, size.height)) * 4);
-        colours[at(width, x, y)] = {static_cast<float>(p[0]) / 255.0F, static_cast<float>(p[1]) / 255.0F, static_cast<float>(p[2]) / 255.0F};
-        grid[at(width, x, y)] = static_cast<float>(scores[at(side, x, y)]) / 8.0F;
+    for (int y = 0; y < side; ++y) {
+      for (int x = 0; x < side; ++x) {
+        const auto middle = [](int v, float cells, int last) { return std::min(last - 1, static_cast<int>((static_cast<float>(v) + 0.5F) / cells)); };
+        const std::uint8_t* p = photo.rgba.data() + (at(size.width, middle(x, across, size.width), middle(y, down, size.height)) * 4);
+        colours[at(side, x, y)] = {static_cast<float>(p[0]) / 255.0F, static_cast<float>(p[1]) / 255.0F, static_cast<float>(p[2]) / 255.0F};
+        grid[at(side, x, y)] = static_cast<float>(scores[at(side, x, y)]) / 8.0F;
       }
     }
-    askColours(grid, colours, width, height);
-    dropSpecks(grid, width, height, true, 1.2F);
-    dropSpecks(grid, width, height, false, 0.5F);
-    settle(grid, width, height);
+    askColours(grid, colours, side, side);
+    dropSpecks(grid, side, side, true, 1.2F);
+    dropSpecks(grid, side, side, false, 0.5F);
+    settle(grid, side, side);
     for (int y = 0; y < size.height; ++y) {
-      const float gy = std::clamp(((static_cast<float>(y) + 0.5F) * cells) - 0.5F, 0.0F, static_cast<float>(height - 1));
+      const float gy = std::clamp(((static_cast<float>(y) + 0.5F) * down) - 0.5F, 0.0F, static_cast<float>(side - 1));
       const int y0 = static_cast<int>(gy);
-      const int y1 = std::min(y0 + 1, height - 1);
+      const int y1 = std::min(y0 + 1, side - 1);
       const float fy = gy - static_cast<float>(y0);
       for (int x = 0; x < size.width; ++x) {
-        const float gx = std::clamp(((static_cast<float>(x) + 0.5F) * cells) - 0.5F, 0.0F, static_cast<float>(width - 1));
+        const float gx = std::clamp(((static_cast<float>(x) + 0.5F) * across) - 0.5F, 0.0F, static_cast<float>(side - 1));
         const int x0 = static_cast<int>(gx);
-        const int x1 = std::min(x0 + 1, width - 1);
+        const int x1 = std::min(x0 + 1, side - 1);
         const float fx = gx - static_cast<float>(x0);
-        const float top = std::lerp(grid[at(width, x0, y0)], grid[at(width, x1, y0)], fx);
-        const float bottom = std::lerp(grid[at(width, x0, y1)], grid[at(width, x1, y1)], fx);
+        const float top = std::lerp(grid[at(side, x0, y0)], grid[at(side, x1, y0)], fx);
+        const float bottom = std::lerp(grid[at(side, x0, y1)], grid[at(side, x1, y1)], fx);
         out.cover[at(size.width, x, y)] = byte(0.5F + (std::lerp(top, bottom, fy) / 4.0F));
       }
     }

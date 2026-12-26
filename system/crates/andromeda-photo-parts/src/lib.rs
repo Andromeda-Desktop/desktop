@@ -16,6 +16,8 @@ const MEAN: [f32; 3] = [123.675, 116.28, 103.53];
 const DEVIATION: [f32; 3] = [58.395, 57.12, 57.375];
 /// A score of the grid in the byte sent for it: eighths, so 0 is the edge and 16 is far inside.
 const EIGHTHS: f32 = 8.0;
+/// From this steadiness on an answer stands, 0 to 1.
+const STEADY: f32 = 0.7;
 
 pub struct Photo {
     pub width: usize,
@@ -42,24 +44,17 @@ impl Photo {
         Ok(Self { width, height, rgb })
     }
 
-    fn scale(&self) -> f32 {
-        INPUT as f32 / self.width.max(self.height) as f32
-    }
-
-    /// Planes R, G, B of `INPUT` x `INPUT`: the photo from the top left with its longer side the whole input, zeros after it.
+    /// Planes R, G, B of `INPUT` x `INPUT`: the photo stretched over the whole of it, as the model learned.
     pub fn planes(&self) -> Vec<f32> {
-        let scale = self.scale();
-        let part = |side: usize| ((side as f32 * scale).round() as usize).clamp(1, INPUT);
-        let (w, h) = (part(self.width), part(self.height));
         let mut planes = vec![0.0; 3 * INPUT * INPUT];
         let position = |i: usize, side: usize| {
-            let at = ((i as f32 + 0.5) / scale - 0.5).clamp(0.0, (side - 1) as f32);
+            let at = ((i as f32 + 0.5) * side as f32 / INPUT as f32 - 0.5).clamp(0.0, (side - 1) as f32);
             let first = at as usize;
             (first, (first + 1).min(side - 1), at - first as f32)
         };
-        for y in 0..h {
+        for y in 0..INPUT {
             let (top, bottom, down) = position(y, self.height);
-            for x in 0..w {
+            for x in 0..INPUT {
                 let (left, right, across) = position(x, self.width);
                 for channel in 0..3 {
                     let at = |row: usize, column: usize| f32::from(self.rgb[(row * self.width + column) * 3 + channel]);
@@ -71,18 +66,19 @@ impl Photo {
         }
         planes
     }
+}
 
-    /// A point of the photo, 0 to 1 each way, in the input.
-    pub fn point(&self, u: f32, v: f32) -> [f32; 2] {
-        let scale = self.scale();
-        [u.clamp(0.0, 1.0) * self.width as f32 * scale, v.clamp(0.0, 1.0) * self.height as f32 * scale]
-    }
+/// A point of the photo, 0 to 1 each way, in the input.
+pub fn point(u: f32, v: f32) -> [f32; 2] {
+    [u, v].map(|along| along.clamp(0.0, 1.0) * INPUT as f32)
+}
 
-    /// The cells of the grid that the photo fills.
-    fn cells(&self) -> (usize, usize) {
-        let long = self.width.max(self.height);
-        ((self.width * GRID).div_ceil(long), (self.height * GRID).div_ceil(long))
-    }
+/// Whether so many kilobytes are free, going by /proc/meminfo; yes when it does not say.
+pub fn enough_free(meminfo: &str, needed: u64) -> bool {
+    meminfo
+        .lines()
+        .find_map(|line| line.strip_prefix("MemAvailable:")?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok())
+        .is_none_or(|free| free >= needed)
 }
 
 /// The next press, two little-endian f32; none at the end of the input.
@@ -98,78 +94,104 @@ pub fn next_press(input: &mut impl Read) -> Result<Option<(f32, f32)>> {
     Ok(Some((u, v)))
 }
 
-/// Which of the model's answers a person means, from how sure the model is of each: the whole of a thing rather than a
-/// piece of it, unless the model is clearly surer of the piece.
-pub fn meant(masks: &[f32], sure: &[f32], photo: &Photo) -> Option<usize> {
-    const WHOLE: f32 = 0.06; // how much less sure of the larger one it may be
-    const LEAST: f32 = 0.5;
-    let (across, down) = photo.cells();
-    let area = |answer: usize| {
-        let mask = &masks[answer * GRID * GRID..][..GRID * GRID];
-        mask.as_chunks::<GRID>()
-            .0
-            .iter()
-            .take(down)
-            .map(|row| row[..across].iter().filter(|&&v| v > 0.0).count())
-            .sum::<usize>()
-    };
-    let best = (1..ANSWERS).map(|i| sure[i]).fold(f32::NEG_INFINITY, f32::max);
-    if best.is_nan() || best < LEAST {
-        return None;
-    }
-    // Everything there is, is not a thing.
-    (1..ANSWERS)
-        .filter(|&i| sure[i] >= best - WHOLE)
-        .map(|i| (area(i), i))
-        .filter(|&(cells, _)| cells > 0 && cells * 20 < across * down * 19)
-        .max()
-        .map(|(_, i)| i)
+/// The model's answers to one question.
+pub struct Said {
+    masks: Vec<f32>,
+    sure: Vec<f32>,
+    /// Per answer: how much of the photo it covers, and how little that changes when its edge is drawn a little further
+    /// in or out. Both 0 to 1.
+    share: [f32; ANSWERS],
+    steady: [f32; ANSWERS],
 }
 
-/// How little an answer changes when its edge is drawn a little further in or out, 0 to 1. A press close to something else
-/// often gets an answer that wavers.
-pub fn steadiness(masks: &[f32], answer: usize, photo: &Photo) -> f32 {
-    let (across, down) = photo.cells();
-    let mask = &masks[answer * GRID * GRID..][..GRID * GRID];
-    let over = |least: f32| {
-        mask.chunks(GRID).take(down).map(|row| row[..across].iter().filter(|&&v| v > least).count()).sum::<usize>()
-    };
-    over(1.0) as f32 / over(-1.0).max(1) as f32
-}
-
-/// From this steadiness on an answer stands; below it the model is asked again, with a second point.
-pub const STEADY: f32 = 0.9;
-
-/// The point of the photo, 0 to 1 each way, that an answer is surest of together with what lies around it.
-pub fn surest(masks: &[f32], answer: usize, photo: &Photo) -> (f32, f32) {
-    const AROUND: usize = 2;
-    let (across, down) = photo.cells();
-    let mask = &masks[answer * GRID * GRID..][..GRID * GRID];
-    let sum = |x: usize, y: usize| {
-        let (left, right) = (x.saturating_sub(AROUND), (x + AROUND).min(across - 1));
-        let (top, bottom) = (y.saturating_sub(AROUND), (y + AROUND).min(down - 1));
-        let cells = ((right - left + 1) * (bottom - top + 1)) as f32;
-        (top..=bottom).map(|row| mask[row * GRID + left..=row * GRID + right].iter().sum::<f32>()).sum::<f32>() / cells
-    };
-    let (mut best, mut at) = (f32::NEG_INFINITY, (0, 0));
-    for y in 0..down {
-        for x in 0..across {
-            let here = sum(x, y);
-            if here > best {
-                (best, at) = (here, (x, y));
+impl Said {
+    pub fn new(mut masks: Vec<f32>, sure: Vec<f32>) -> Result<Self> {
+        ensure!(masks.len() == ANSWERS * GRID * GRID && sure.len() == ANSWERS, "the model answered in another shape");
+        // The model lets go of a thing in its first and last row, also where it goes on past the photo.
+        for mask in masks.chunks_mut(GRID * GRID) {
+            for (row, inner) in [(0, 2), (1, 2), (GRID - 1, GRID - 3), (GRID - 2, GRID - 3)] {
+                mask.copy_within(inner * GRID..(inner + 1) * GRID, row * GRID);
             }
         }
+        let over = |answer: usize, least: f32| {
+            masks[answer * GRID * GRID..][..GRID * GRID].iter().filter(|&&v| v > least).count() as f32
+        };
+        let share = std::array::from_fn(|i| over(i, 0.0) / (GRID * GRID) as f32);
+        let steady = std::array::from_fn(|i| over(i, 1.0) / over(i, -1.0).max(1.0));
+        Ok(Self { masks, sure, share, steady })
     }
-    ((at.0 as f32 + 0.5) / across as f32, (at.1 as f32 + 0.5) / down as f32)
-}
 
-/// The scores of one answer as bytes, above 0 = in the thing.
-pub fn scores(masks: &[f32], answer: usize) -> Vec<u8> {
-    masks[answer * GRID * GRID..][..GRID * GRID]
-        .iter()
-        .map(|&v| (v * EIGHTHS).round().clamp(-127.0, 127.0) as i8)
-        .map(i8::cast_unsigned)
-        .collect()
+    fn mask(&self, answer: usize) -> &[f32] {
+        &self.masks[answer * GRID * GRID..][..GRID * GRID]
+    }
+
+    /// Nothing at all and all there is are no things.
+    fn is_thing(&self, answer: usize) -> bool {
+        self.share[answer] > 0.0 && self.share[answer] < 0.95
+    }
+
+    /// The answer a person means: the largest that holds. The model is seldom sure of a whole thing (a door, a bunch of
+    /// flowers) but draws it steadily, and is sure of any piece; so steadiness counts for more than sureness.
+    pub fn meant(&self) -> Option<usize> {
+        const LESS_STEADY: f32 = 0.25; // than the steadiest, at most
+        let holds = |i: usize| {
+            let (sure, steady) = (self.sure[i], self.steady[i]);
+            self.is_thing(i) && ((sure >= 0.1 && steady >= STEADY) || (sure >= 0.18 && steady >= 0.35))
+        };
+        let steadiest = (1..ANSWERS).filter(|&i| holds(i)).map(|i| self.steady[i]).fold(0.0, f32::max);
+        (1..ANSWERS)
+            .filter(|&i| holds(i) && self.steady[i] >= steadiest - LESS_STEADY)
+            .max_by(|&a, &b| self.share[a].total_cmp(&self.share[b]))
+    }
+
+    /// Whether an answer wavers, so that the model is better asked again with a second point (`surest`).
+    pub fn wavers(&self, answer: usize) -> bool {
+        self.steady[answer] < STEADY
+    }
+
+    /// The point of the photo, 0 to 1 each way, that an answer is surest of together with what lies around it.
+    pub fn surest(&self, answer: usize) -> (f32, f32) {
+        const AROUND: usize = 2;
+        let mask = self.mask(answer);
+        let sum = |x: usize, y: usize| {
+            let (left, right) = (x.saturating_sub(AROUND), (x + AROUND).min(GRID - 1));
+            let (top, bottom) = (y.saturating_sub(AROUND), (y + AROUND).min(GRID - 1));
+            let cells = ((right - left + 1) * (bottom - top + 1)) as f32;
+            (top..=bottom).map(|row| mask[row * GRID + left..=row * GRID + right].iter().sum::<f32>()).sum::<f32>()
+                / cells
+        };
+        let (mut best, mut at) = (f32::NEG_INFINITY, (0, 0));
+        for y in 0..GRID {
+            for x in 0..GRID {
+                let here = sum(x, y);
+                if here > best {
+                    (best, at) = (here, (x, y));
+                }
+            }
+        }
+        ((at.0 as f32 + 0.5) / GRID as f32, (at.1 as f32 + 0.5) / GRID as f32)
+    }
+
+    /// Which answer to the second question does better than `answer` of `first`: steadier, surer and no smaller.
+    pub fn better(&self, first: &Self, answer: usize) -> Option<usize> {
+        (0..ANSWERS)
+            .filter(|&i| {
+                self.is_thing(i)
+                    && self.steady[i] > first.steady[answer]
+                    && self.sure[i] > first.sure[answer]
+                    && self.share[i] >= 0.8 * first.share[answer]
+            })
+            .max_by(|&a, &b| (self.steady[a] + self.sure[a]).total_cmp(&(self.steady[b] + self.sure[b])))
+    }
+
+    /// The scores of one answer as bytes, above 0 = in the thing.
+    pub fn scores(&self, answer: usize) -> Vec<u8> {
+        self.mask(answer)
+            .iter()
+            .map(|&v| (v * EIGHTHS).round().clamp(-127.0, 127.0) as i8)
+            .map(i8::cast_unsigned)
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -200,19 +222,23 @@ mod tests {
     }
 
     #[test]
-    fn a_photo_fills_the_input_along_its_longer_side() {
+    fn a_photo_fills_the_input() {
         for (w, h) in [(1024, 683), (300, 200), (1, 1024), (64, 64)] {
-            let photo = photo(w, h);
-            let planes = photo.planes();
+            let planes = photo(w, h).planes();
             assert_eq!(planes.len(), 3 * INPUT * INPUT);
-            let [right, bottom] = photo.point(1.0, 1.0);
-            assert!((right.max(bottom) - INPUT as f32).abs() < 0.5);
-            let inside = (bottom as usize - 1) * INPUT + right as usize - 1;
-            assert!((planes[inside] - (200.0 - MEAN[0]) / DEVIATION[0]).abs() < 1e-3);
-            if h < w {
-                assert!(planes[(INPUT - 1) * INPUT].abs() < f32::EPSILON);
-            }
+            assert!(planes[..INPUT * INPUT].iter().all(|v| (v - (200.0 - MEAN[0]) / DEVIATION[0]).abs() < 1e-3));
         }
+        let halves = [[0; 3], [255; 3]].concat();
+        let planes = Photo::read(&mut stream(2, 1, &halves).as_slice()).unwrap().planes();
+        assert!(planes[10] < -2.0 && planes[INPUT - 10] > 2.0, "left stays left");
+        assert!((point(0.25, 2.0)[0] - 256.0).abs() < 1e-3 && (point(0.25, 2.0)[1] - 1024.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn little_free_memory_is_seen() {
+        let said = "MemTotal:       3907740 kB\nMemFree:          90000 kB\nMemAvailable:     512000 kB\n";
+        assert!(enough_free(said, 512_000) && !enough_free(said, 512_001));
+        assert!(enough_free("", 1) && enough_free("MemAvailable: much", 1));
     }
 
     #[test]
@@ -224,44 +250,62 @@ mod tests {
         assert!(next_press(&mut [f32::NAN.to_le_bytes(), f32::NAN.to_le_bytes()].concat().as_slice()).is_err());
     }
 
-    #[test]
-    fn an_answer_that_wavers_is_told_from_a_steady_one() {
-        let photo = photo(1024, 512);
+    /// Answers that are the first rows of the photo: how many it takes for certain, how many more it wavers over, and how
+    /// sure it is.
+    fn said(answers: [(usize, usize, f32); ANSWERS]) -> Said {
         let mut masks = vec![-4.0; ANSWERS * GRID * GRID];
-        for (row, cells) in masks[GRID * GRID..][..GRID * GRID].chunks_mut(GRID).enumerate() {
-            cells.fill(if row < 20 {
-                4.0
-            } else if row < 40 {
-                0.5
-            } else {
-                -4.0
-            });
+        for (mask, (certain, wavering, _)) in masks.chunks_mut(GRID * GRID).zip(answers) {
+            mask[..certain * GRID].fill(4.0);
+            mask[certain * GRID..(certain + wavering) * GRID].fill(0.5);
         }
-        masks[2 * GRID * GRID..][..20 * GRID].fill(4.0);
-        // What lies below the photo in the square is no part of it.
-        masks[2 * GRID * GRID + 200 * GRID..][..GRID].fill(0.0);
-        assert!((steadiness(&masks, 1, &photo) - 0.5).abs() < 1e-6);
-        assert!((steadiness(&masks, 2, &photo) - 1.0).abs() < 1e-6);
-        assert!(steadiness(&masks, 3, &photo).abs() < f32::EPSILON);
-        masks[2 * GRID * GRID + 10 * GRID + 100..][..3].fill(20.0);
-        let (u, v) = surest(&masks, 2, &photo);
-        assert!((u - 101.5 / 256.0).abs() < 0.01 && (v - 10.5 / 128.0).abs() < 0.03, "{u} {v}");
+        Said::new(masks, answers.map(|(_, _, sure)| sure).to_vec()).unwrap()
     }
 
     #[test]
-    fn the_whole_thing_wins_over_a_piece_of_it() {
-        let photo = photo(1024, 512);
-        let mut masks = vec![-4.0; ANSWERS * GRID * GRID];
-        let mut fill = |answer: usize, rows: usize| masks[answer * GRID * GRID..][..rows * GRID].fill(4.0);
-        fill(1, 10);
-        fill(2, 40);
-        fill(3, 256);
-        // The third is the whole photo, which nobody means.
-        assert_eq!(meant(&masks, &[0.99, 0.95, 0.92, 0.94], &photo), Some(2));
-        assert_eq!(meant(&masks, &[0.99, 0.95, 0.7, 0.94], &photo), Some(1));
-        assert_eq!(meant(&masks, &[0.99, 0.2, 0.3, 0.1], &photo), None);
-        assert_eq!(meant(&masks, &[f32::NAN; 4], &photo), None);
-        let bytes = scores(&masks, 2);
+    fn the_largest_answer_that_holds_is_meant() {
+        // Steady and hardly sure, over a piece it is sure of: a door and one of its boards.
+        assert_eq!(said([(5, 0, 0.9), (100, 10, 0.2), (10, 0, 0.9), (20, 0, 0.6)]).meant(), Some(1));
+        // Nothing the model believes in.
+        assert_eq!(said([(5, 0, 0.9), (100, 0, 0.05), (10, 0, 0.9), (20, 0, 0.6)]).meant(), Some(3));
+        assert_eq!(said([(5, 0, 0.9), (100, 0, 0.05), (0, 0, 0.9), (20, 0, 0.0)]).meant(), None);
+        // The whole photo is nothing anyone means.
+        assert_eq!(said([(5, 0, 0.9), (256, 0, 0.99), (10, 0, 0.9), (0, 0, 0.6)]).meant(), Some(2));
+        // One that wavers counts only beside others that do.
+        assert_eq!(said([(5, 0, 0.9), (50, 50, 0.4), (10, 10, 0.6), (0, 0, 0.6)]).meant(), Some(1));
+        assert_eq!(said([(5, 0, 0.9), (50, 50, 0.4), (10, 0, 0.6), (0, 0, 0.6)]).meant(), Some(2));
+        assert_eq!(said([(5, 0, f32::NAN); 4]).meant(), None);
+        assert!(Said::new(vec![0.0; 5], vec![0.0; 4]).is_err());
+    }
+
+    #[test]
+    fn a_thing_goes_on_to_the_rim_of_the_photo() {
+        let mut masks = vec![4.0; ANSWERS * GRID * GRID];
+        for mask in masks.chunks_mut(GRID * GRID) {
+            mask[..2 * GRID].fill(-4.0);
+            mask[100 * GRID..].fill(-4.0);
+        }
+        let sky = Said::new(masks, vec![0.9; ANSWERS]).unwrap();
+        assert_eq!((sky.scores(1)[5].cast_signed(), sky.scores(1)[255 * GRID].cast_signed()), (32, -32));
+    }
+
+    #[test]
+    fn a_second_answer_must_be_better_and_no_smaller() {
+        let first = said([(0, 0, 0.0), (50, 50, 0.4), (0, 0, 0.0), (0, 0, 0.0)]);
+        assert!(first.wavers(1));
+        let again = said([(98, 2, 0.8), (10, 0, 0.9), (98, 4, 0.7), (256, 0, 0.99)]);
+        assert_eq!(again.better(&first, 1), Some(0));
+        assert!(!again.wavers(0));
+        assert_eq!(first.better(&again, 0), None);
+    }
+
+    #[test]
+    fn the_surest_point_lies_amid_the_answer() {
+        let mut one = said([(0, 0, 0.0), (0, 0, 0.0), (20, 0, 0.9), (0, 0, 0.0)]);
+        one.masks[2 * GRID * GRID + 10 * GRID + 100..][..3].fill(20.0);
+        let (u, v) = one.surest(2);
+        assert!((u - 101.5 / 256.0).abs() < 0.01 && (v - 10.5 / 256.0).abs() < 0.02, "{u} {v}");
+        let bytes = one.scores(2);
         assert_eq!((bytes[0].cast_signed(), bytes[GRID * 41].cast_signed()), (32, -32));
+        assert_eq!(bytes[10 * GRID + 101].cast_signed(), 127);
     }
 }

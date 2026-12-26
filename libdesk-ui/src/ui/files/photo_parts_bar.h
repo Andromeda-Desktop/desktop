@@ -41,6 +41,7 @@ public:
     std::size_t parts = 0;
     Picking picking = Picking::None;
     bool waiting = false; // for the thing that was pressed
+    bool missed = false;  // there was none
     photo_parts::Finder::State finder = photo_parts::Finder::State::None;
     int percent = 0;
     std::string size;

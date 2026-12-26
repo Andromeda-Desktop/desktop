@@ -305,6 +305,7 @@ void PhotoEditor::buildStage() {
       m_zoom.release();
     }
     m_stroke = nullptr;
+    m_early.clear();
     m_pressed = false;
     m_markedDirty = true;
     if (std::exchange(m_dragging, false)) {
