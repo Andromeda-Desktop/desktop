@@ -337,6 +337,7 @@
   },
   "erase": {
     "body": "Everything on {device} is deleted for good.",
+    "changed": "Not erased: the drive was taken out or is no longer the one you chose.",
     "done": "“{name}” is erased",
     "erase": "Erase",
     "erasing": "Erasing…",
