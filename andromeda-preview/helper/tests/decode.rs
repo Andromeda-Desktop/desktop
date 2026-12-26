@@ -279,6 +279,33 @@ fn broken_pdf_makes_the_helper_exit() {
 }
 
 /// One 300 x 100 pt page with "Hello Quick Look" on a baseline 50 pt from the top.
+/// The file says "Helvetica" and holds no font, as many forms and older files do.
+#[test]
+fn a_font_the_file_only_names_shows_its_words() {
+    let words = b"BT /F1 40 Tf 20 80 Td (Hello) Tj ET";
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R>>".to_owned(),
+        "<</Type/Pages/Kids[3 0 R]/Count 1>>".to_owned(),
+        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 5 0 R/Resources<</Font<</F1 4 0 R>>>>>>".to_owned(),
+        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>".to_owned(),
+        format!("<</Length {}>>\nstream\n{}\nendstream", words.len(), String::from_utf8_lossy(words)),
+    ];
+    let mut pdf = b"%PDF-1.4\n".to_vec();
+    let mut table = String::from("xref\n0 6\n0000000000 65535 f \n");
+    for (i, object) in objects.iter().enumerate() {
+        table += &format!("{:010} 00000 n \n", pdf.len());
+        pdf.extend(format!("{} 0 obj\n{object}\nendobj\n", i + 1).bytes());
+    }
+    let start = pdf.len();
+    pdf.extend(format!("{table}trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n{start}\n%%EOF\n").bytes());
+    let file = temp_with(&pdf);
+    let helper = Helper::start("pdf", file.path());
+    let (page, fd) = helper.ask(Msg::new(OP_RENDER, 0, 200, 200, 0));
+    assert_eq!(page.op, OP_PAGE, "error code {}", page.a);
+    let dark = read_fd(fd.unwrap()).as_chunks::<4>().0.iter().filter(|p| p[0] < 128).count();
+    assert!(dark > 300, "{dark} dark pixels");
+}
+
 fn text_pdf() -> tempfile::NamedTempFile {
     let file = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
     let surface = cairo::PdfSurface::new(300.0, 100.0, file.path()).unwrap();

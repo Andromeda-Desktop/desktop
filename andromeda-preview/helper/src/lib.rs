@@ -9,6 +9,7 @@ pub mod media;
 pub mod paper;
 pub mod proto;
 pub mod turn;
+pub mod system_fonts;
 pub use andromeda_sandbox as sandbox;
 
 use proto::{
