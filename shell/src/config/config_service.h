@@ -388,6 +388,7 @@ private:
   // App-owned UI/runtime state. This is not a config layer and is never
   // deep-merged into Config.
   StateStore m_stateStore;
+  bool m_stateSaveFailing = false; // told once: state is saved often, and by itself
   noctalia::config::ChangeJournal m_journal;
   bool m_journalPaused = false;
   // Marker file (state dir): its existence means onboarding has been completed

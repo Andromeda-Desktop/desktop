@@ -6,9 +6,11 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <print>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
   bool expect(bool condition, const char* message) {
@@ -300,12 +302,37 @@ namespace {
 
     std::filesystem::remove_all(dir);
   }
+
+  void failedWriteIsReported() {
+    const auto dir = uniqueTestDir();
+    const auto stateDir = dir / "shell";
+    std::filesystem::create_directories(dir);
+    writeText(stateDir, "in the way");
+    std::vector<bool> saved;
+    // Runs each result on the writer thread; waitWritesLanded() orders it before the checks.
+    andromeda::setFileWriteDonePoster([](const std::function<void()>& done) { done(); });
+
+    StateStore store(stateDir / "state.toml");
+    store.setSavedCallback([&saved](bool ok) { saved.push_back(ok); });
+    TEST_CHECK(store.setBool("wallpaper_panel", "flatten", true));
+    TEST_CHECK(waitWritesLanded());
+    TEST_CHECK(saved == std::vector<bool>{false});
+
+    std::filesystem::remove(stateDir);
+    TEST_CHECK(store.setBool("wallpaper_panel", "flatten", false));
+    TEST_CHECK(waitWritesLanded());
+    TEST_CHECK((saved == std::vector<bool>{false, true}));
+
+    andromeda::setFileWriteDonePoster({});
+    std::filesystem::remove_all(dir);
+  }
 } // namespace
 
 int main() {
   stringArraysRoundTripAndRejectInvalidState();
   damagedFileIsKeptBesideTheNewOne();
   damagedFileBehindALinkIsKept();
+  failedWriteIsReported();
   bool ok = true;
   ok = boolStateRoundTrips() && ok;
   ok = stateFileIsOwnerOnlyOnCreate() && ok;

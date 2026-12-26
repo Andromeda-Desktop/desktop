@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <format>
+#include <functional>
 #include <sstream>
 #include <utility>
 
@@ -83,6 +84,8 @@ namespace {
 StateStore::StateStore(std::filesystem::path path) : m_path(std::move(path)) {}
 
 void StateStore::setPath(std::filesystem::path path) { m_path = std::move(path); }
+
+void StateStore::setSavedCallback(std::function<void(bool ok)> callback) { m_saved = std::move(callback); }
 
 void StateStore::load() {
   m_state = toml::table{};
@@ -324,6 +327,6 @@ bool StateStore::write() {
     m_parseError.clear();
   }
 
-  writeTextFileAtomicAsync(m_path, formatToml(m_state), FileUtils::privateFileMode());
+  writeTextFileAtomicAsync(m_path, formatToml(m_state), FileUtils::privateFileMode(), m_saved);
   return true;
 }
