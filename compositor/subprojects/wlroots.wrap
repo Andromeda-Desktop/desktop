@@ -29,7 +29,9 @@ depth = 1
 # go lost the request and opened as an ordinary window.
 # Counts every YCbCr format without an alpha channel as opaque (upstream lists YVYU, VYUY, NV12 and P010 only, so a
 # YUYV or UYVY video hid nothing under it and could not be scanned out).
-diff_files =wlroots-cursor-plane-unchanged.patch, wlroots-feedback-unregistered-plane.patch, wlroots-register-planes-without-modeset.patch, wlroots-libliftoff-clear-in-fence.patch, wlroots-libliftoff-test-unshown-layer.patch, wlroots-session-close-removed-device.patch, wlroots-keep-previous-master-mode-blob.patch, wlroots-mode-change-without-modeset.patch, wlroots-dmabuf-feedback-unchanged.patch, wlroots-merge-queued-commits.patch, wlroots-nonblocking-modeset.patch, wlroots-deferred-capture.patch, wlroots-libinput-staged-start.patch, wlroots-dmabuf-reject-details.patch, wlroots-edp-bad-link-keep-output.patch, wlroots-data-control-filter.patch, wlroots-yuv-planes-bt709.patch, wlroots-x11-state-before-map.patch, wlroots-yuv-opaque.patch
+# Merges neighbouring rectangles of a frame with many changes (upstream takes one box around all of them: the whole
+# output as soon as two opposite edges change).
+diff_files =wlroots-cursor-plane-unchanged.patch, wlroots-feedback-unregistered-plane.patch, wlroots-register-planes-without-modeset.patch, wlroots-libliftoff-clear-in-fence.patch, wlroots-libliftoff-test-unshown-layer.patch, wlroots-session-close-removed-device.patch, wlroots-keep-previous-master-mode-blob.patch, wlroots-mode-change-without-modeset.patch, wlroots-dmabuf-feedback-unchanged.patch, wlroots-merge-queued-commits.patch, wlroots-nonblocking-modeset.patch, wlroots-deferred-capture.patch, wlroots-libinput-staged-start.patch, wlroots-dmabuf-reject-details.patch, wlroots-edp-bad-link-keep-output.patch, wlroots-data-control-filter.patch, wlroots-yuv-planes-bt709.patch, wlroots-x11-state-before-map.patch, wlroots-yuv-opaque.patch, wlroots-damage-ring-merge-rects.patch
 
 [provide]
 dependency_names = wlroots-0.20
