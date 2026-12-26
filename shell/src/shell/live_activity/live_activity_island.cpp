@@ -112,8 +112,8 @@ namespace {
     return {.normal = normal, .hover = active, .pressed = active, .disabled = normal};
   }
 
-  constexpr float kMeterHeight = 24.0F;
-  constexpr float kMeterBar = 3.0F;
+  constexpr const float& kMeterHeight = Tokens::componentIslandCenterMeterHeight;
+  constexpr const float& kMeterBar = Tokens::componentIslandCenterMeterBar;
   // The filled states of rulebook 9.5. The mixed fills are plain colours: set it again after a palette change.
   Button::ButtonPalette filledPalette(const Node* node, ColorRole role) {
     constexpr float kStateMix = 0.08F;

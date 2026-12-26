@@ -27,54 +27,13 @@
     }
   },
   "bar": {
-    "annotate": {
-      "capture-new-region": "新しい範囲を撮影（現在の編集内容は破棄されます）",
-      "close": "送信せず閉じる（Esc）",
-      "color-black": "黒",
-      "color-blue": "青",
-      "color-green": "緑",
-      "color-orange": "オレンジ",
-      "color-purple": "紫",
-      "color-red": "赤",
-      "color-white": "白",
-      "color-yellow": "黄色",
-      "copy": "注釈付きの画像をコピーする（Ctrl+C）",
-      "cursor": "ポインターが写っている画面を映す（p）",
-      "cursor-capture-failed": "ポインターの切替を利用できません。コンポジターからポインターの画像を個別に取得できませんでした",
-      "cursor-live": "撮影するポインターを変更するには、先に画面を固定してください（Z）",
-      "cursor-not-captured": "ポインターの切替を利用できません。このコンポジターはポインターの個別撮影に対応していません",
-      "done": "スクリーンショットの設定を適用（Enter）",
-      "fill-off": "図形の塗りつぶし：オフ（f）",
-      "fill-opaque": "図形の塗りつぶし：不透明（f）",
-      "fill-semi": "図形の塗りつぶし：半透明（f）",
-      "freeze": "描画の下にある画面を固定（z）",
-      "move-toolbar": "ドラッグしてツールバーを移動",
-      "redo": "やり直す（Ctrl+Shift+Z）",
-      "save": "注釈付き画像を保存（Ctrl+S）",
-      "size-decrease": "細くする（[）",
-      "size-increase": "太くする（]）",
-      "size-large": "大",
-      "size-medium": "中",
-      "size-small": "小",
-      "tool-arrow": "矢印（a）・Shiftキーを押しながら角度を固定",
-      "tool-blur": "範囲をぼかす（u）",
-      "tool-brush": "ブラシ（b）",
-      "tool-circle": "楕円（o）・Shiftキーを押しながら円を描画",
-      "tool-crop": "書き出し範囲を切り抜く（c）",
-      "tool-eraser": "消しゴム（e）",
-      "tool-highlighter": "蛍光ペン（h）",
-      "tool-line": "直線（l）・Shiftキーを押しながら角度を固定",
-      "tool-move": "注釈を移動（m）",
-      "tool-numbering": "番号付きマーカー（n）",
-      "tool-rectangle": "長方形（s）・Shiftキーを押しながら正方形を描画",
-      "tool-text": "テキスト（t）",
-      "undo": "元に戻す（Ctrl+Z）"
-    },
     "screenshot": {
-      "annotate-export-failed": "注釈付き画像を生成できませんでした",
-      "choose-display": "画面を選択",
-      "confirm-region": "{copy}でコピー・{save}で保存・EnterまたはSpaceで既定の操作・{cancel}でキャンセル・ドラッグで再選択",
       "fullscreen": "全画面",
+      "markup-failed": "マークアップウィンドウを開けませんでした",
+      "markup-failed-body": "スクリーンショットは撮影時のまま渡されました。",
+      "markup-reopen": "もう一度開く",
+      "markup-stopped": "マークアップウィンドウが停止しました",
+      "markup-stopped-body": "描画内容が失われたため、コピーも保存もされませんでした。",
       "overlay-alloc-failed": "スクリーンショットのオーバーレイを表示できませんでした（GPUのビデオメモリ不足？）",
       "region": "範囲を選択"
     },
@@ -181,6 +140,48 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "すべての画面",
+    "area": "範囲",
+    "capture": "撮影",
+    "copy": "すぐコピー",
+    "hidden": "非表示",
+    "name": "スクリーンショット",
+    "options": "オプション",
+    "other-folder": "設定で別のフォルダー…",
+    "photo": "写真",
+    "pointer": "ポインター",
+    "preview": {
+      "close": "閉じる",
+      "copied": "コピーしました",
+      "copy": "コピー",
+      "copying": "コピー中…",
+      "lock": "ロック",
+      "mark-up": "マークアップ",
+      "not-copied": "コピーされていません",
+      "not-saved": "保存されていません: {reason}",
+      "not-saved-short": "未保存",
+      "pin": "画面にピン留め",
+      "pin-title": "ピン留めしたスクリーンショット",
+      "saved-in": "{folder} に保存しました",
+      "saving": "保存中…",
+      "title": "スクリーンショットのプレビュー",
+      "unlock": "ロック解除"
+    },
+    "same-area": "前回と同じ範囲",
+    "save-in": "保存先",
+    "screen": "画面",
+    "seconds": "{seconds} 秒",
+    "selection": {
+      "area": "選択範囲、{size} ピクセル",
+      "screen": "選択した画面 {screen}",
+      "window": "選択したウィンドウ、{size} ピクセル"
+    },
+    "shown": "表示",
+    "stop-timer": "タイマーを停止、残り {seconds} 秒",
+    "timer": "タイマー",
+    "window": "ウィンドウ"
   },
   "clipboard": {
     "actions": {
@@ -984,6 +985,23 @@
       "power-saver": "省電力"
     }
   },
+  "recording": {
+    "disk-full": "ディスクの空き容量がほとんどありません。",
+    "export-failed": "トリミングした部分を保存できませんでした",
+    "failed": "録画に失敗しました",
+    "leave-out-unavailable": "ウィンドウを除外する機能はまだ使えません。",
+    "outside-screen": "範囲が画面内にありません。",
+    "saved": "録画を保存しました",
+    "saved-opus": "{file}\n音声は Opus です。一部のプレーヤーでは MP4 内で再生できません。",
+    "source-gone": "ウィンドウまたは画面が見つかりません。",
+    "stop": "停止",
+    "trim": {
+      "gif": "GIF",
+      "save": "保存",
+      "title": "トリミング",
+      "video": "動画"
+    }
+  },
   "session": {
     "actions": {
       "custom": "カスタム",
@@ -1328,6 +1346,14 @@
         "bottom-left": "左下",
         "center-left": "左中央",
         "top-left": "左上"
+      },
+      "screenshot": {
+        "timer": {
+          "10": "10秒",
+          "3": "3秒",
+          "5": "5秒",
+          "off": "オフ"
+        }
       },
       "shell": {
         "panel-placement": {
@@ -2796,10 +2822,6 @@
           "description": "エディターからの保存に成功したら閉じる。エディターを直接開いた場合も対象",
           "label": "保存後にエディターを閉じる"
         },
-        "screenshot-confirm-region": {
-          "description": "範囲を描画した後、EnterまたはSpaceで確定するまでオーバーレイを開いたままにする",
-          "label": "範囲を確認する"
-        },
         "screenshot-copy-to-clipboard": {
           "description": "撮影したPNGをクリップボードにコピー",
           "label": "クリップボードにコピー"
@@ -2811,9 +2833,6 @@
         "screenshot-filename-pattern": {
           "description": "拡張子を除いたstrftime形式（.pngは自動的に追加されます）。UNIX時刻には%sを使用してください。",
           "label": "ファイル名のパターン"
-        },
-        "screenshot-freeze-screen": {
-          "description": "範囲選択前にデスクトップを撮影し、動いている内容を静止させる"
         },
         "screenshot-pipe-command": {
         },
@@ -2828,6 +2847,14 @@
         "screenshot-show-cursor": {
           "description": "スクリーンショットにマウスポインターを含める",
           "label": "マウスポインターを含める"
+        },
+        "screenshot-show-preview": {
+          "description": "スクリーンショットの撮影後、保存の通知の代わりにプレビューカードを表示します",
+          "label": "プレビューを表示"
+        },
+        "screenshot-timer": {
+          "description": "画面を動かしたまま、スクリーンショットバーが撮影するまで待機する時間",
+          "label": "タイマー"
         },
         "show-location": {
           "description": "天気予報に地名を表示する",
@@ -3222,6 +3249,10 @@
           "power-set": {
             "description": "UPowerの電源プロファイルを設定します（例：パフォーマンス、バランス、省電力）",
             "label": "電源プロファイルを設定"
+          },
+          "screenshot": {
+            "description": "スクリーンショットバーで範囲、ウィンドウ、画面を選択",
+            "label": "スクリーンショットバー"
           },
           "screenshot-annotate": {
             "description": "画面を固定して注釈を付け、コピーまたは保存"

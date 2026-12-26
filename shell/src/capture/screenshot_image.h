@@ -16,6 +16,8 @@ namespace capture {
     std::optional<ScreencopyImage> alternative;
     bool cursorVisible = false;
     CursorToggleStatus cursorStatus = CursorToggleStatus::NotCaptured;
+    // Picture pixels for each logical one.
+    double scale = 1.0;
 
     [[nodiscard]] bool canToggleCursor() const noexcept { return cursorStatus == CursorToggleStatus::Available; }
 
@@ -30,9 +32,6 @@ namespace capture {
   };
 
   struct CapturedCursor;
-
-  [[nodiscard]] std::optional<ScreenshotImage>
-  cropScreenshotImage(const ScreenshotImage& source, int logicalWidth, int logicalHeight, LogicalRect region);
 
   [[nodiscard]] ScreenshotImage composeCapturedCursor(ScreencopyImage background, CapturedCursor cursor);
 

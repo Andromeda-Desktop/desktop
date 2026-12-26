@@ -58,10 +58,12 @@ namespace andromeda {
     void restoreActivatedViewKeyboardFocus();
 
     // Reconcile focus after infrastructure changes. A still-valid keyboard
-    // focus owner stays authoritative; otherwise focus returns to a visible
-    // scratchpad that held it last, or the pointer output supplies a
-    // workspace fallback.
+    // focus owner stays authoritative; otherwise focus returns to the window a
+    // layer surface took it from, or to a visible scratchpad that held it last,
+    // or the pointer output supplies a workspace fallback.
     void refocus();
+    // A layer surface is about to get the keyboard: refocus() gives it back to the window that has it now.
+    void layerTakesSeat();
     // Reconcile focus on `preferred`, keeping a visible scratchpad focused.
     // Workspace transitions use this overload; otherwise it delegates to
     // refocusExplicit.
@@ -100,6 +102,8 @@ namespace andromeda {
     View* sceneViewAt(double lx, double ly, wlr_surface** surface, double* sx, double* sy, LayerSurface** layer);
     [[nodiscard]] bool retainCurrentKeyboardFocus();
     void refocusFallback(Output* preferred);
+    void selectOn(Output* preferred);
+    [[nodiscard]] static bool canTakeBack(View& view);
 
     Server& m_server;
     // The last raise decision focusView made. retainCurrentKeyboardFocus replays it, so a focus kept through a
@@ -108,6 +112,8 @@ namespace andromeda {
     Ref<View> m_unlockFocus;
     Ref<View> m_unpluggedFocus;
     Ref<View> m_unplugStandIn;
+    // The window layer surfaces give the keyboard back to; a focus or a clear meanwhile replaces it.
+    Ref<View> m_layerReturn;
   };
 
   // The pointer output's active workspace: the target of explicit workspace and

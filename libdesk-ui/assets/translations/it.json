@@ -27,54 +27,13 @@
     }
   },
   "bar": {
-    "annotate": {
-      "capture-new-region": "Cattura nuova regione (scarta l'edit corrente)",
-      "close": "Chiudi senza finalizzare (Esc)",
-      "color-black": "Nero",
-      "color-blue": "Blu",
-      "color-green": "Verde",
-      "color-orange": "Arancione",
-      "color-purple": "Viola",
-      "color-red": "Rosso",
-      "color-white": "Bianco",
-      "color-yellow": "Giallo",
-      "copy": "Copia l'immagine annotata (Ctrl+C)",
-      "cursor": "Mostra il puntatore catturato con lo schermo (p)",
-      "cursor-capture-failed": "Attiva/disattiva puntatore non disponibile: il compositor non è riuscito a fornire un puntatore separato",
-      "cursor-live": "Prima di cambiare il puntatore catturato (Z), blocca lo schermo",
-      "cursor-not-captured": "Attiva/disattiva puntatore non disponibile: il compositor non supporta la cattura separata del puntatore",
-      "done": "Applica le impostazioni dello screenshot (Invio)",
-      "fill-off": "Riempimento forma: off (f)",
-      "fill-opaque": "Riempimento forma: opaco (f)",
-      "fill-semi": "Riempimento della forma: semitrasparente (f)",
-      "freeze": "Congela lo schermo sotto l'inchiostro (z)",
-      "move-toolbar": "Trascina per spostare la barra degli strumenti",
-      "redo": "Ripeti (Ctrl+Maiusc+Z)",
-      "save": "Salva l'immagine annotata (Ctrl+S)",
-      "size-decrease": "Più sottile ([)",
-      "size-increase": "Più spesso (])",
-      "size-large": "Grande",
-      "size-medium": "Medio",
-      "size-small": "Piccolo",
-      "tool-arrow": "Freccia (a) · tieni premuto Maiusc per agganciare l'angolo",
-      "tool-blur": "Sfoca una regione (u)",
-      "tool-brush": "Pennello (b)",
-      "tool-circle": "Ellisse (o) · tieni premuto Maiusc per disegnare un cerchio",
-      "tool-crop": "Ritaglia l'esportazione (c)",
-      "tool-eraser": "Gomma (e)",
-      "tool-highlighter": "Evidenziatore (h)",
-      "tool-line": "Linea (l) · tieni premuto Maiusc per allineare l'angolo",
-      "tool-move": "Sposta un'annotazione (m)",
-      "tool-numbering": "Indicatore numerato (n)",
-      "tool-rectangle": "Rettangolo(i) · tieni premuto Maiusc per un quadrato",
-      "tool-text": "Testo (t)",
-      "undo": "Annulla (Ctrl+Z)"
-    },
     "screenshot": {
-      "annotate-export-failed": "Impossibile creare l'immagine annotata",
-      "choose-display": "Scegli monitor",
-      "confirm-region": "{copy} per copiare · {save} per salvare · Invio o Spazio per le impostazioni predefinite · {cancel} per annullare · Trascina per riselezionare",
       "fullscreen": "Schermo intero",
+      "markup-failed": "La finestra di annotazione non si è aperta",
+      "markup-failed-body": "Lo screenshot è stato consegnato così com'è stato scattato.",
+      "markup-reopen": "Riapri",
+      "markup-stopped": "La finestra di annotazione si è arrestata",
+      "markup-stopped-body": "Le tue annotazioni sono andate perse, quindi nulla è stato copiato o salvato.",
       "overlay-alloc-failed": "Impossibile visualizzare l'overlay dello screenshot (memoria GPU esaurita?)",
       "region": "Seleziona area"
     },
@@ -181,6 +140,48 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Tutti gli schermi",
+    "area": "Area",
+    "capture": "Cattura",
+    "copy": "Copia subito",
+    "hidden": "Nascosto",
+    "name": "Cattura schermo",
+    "options": "Opzioni",
+    "other-folder": "Altra in Impostazioni…",
+    "photo": "Foto",
+    "pointer": "Puntatore",
+    "preview": {
+      "close": "Chiudi",
+      "copied": "Copiato",
+      "copy": "Copia",
+      "copying": "Copia in corso…",
+      "lock": "Blocca",
+      "mark-up": "Annota",
+      "not-copied": "Non copiato",
+      "not-saved": "Non salvato: {reason}",
+      "not-saved-short": "Non salvato",
+      "pin": "Fissa sullo schermo",
+      "pin-title": "Screenshot fissato",
+      "saved-in": "Salvato in {folder}",
+      "saving": "Salvataggio…",
+      "title": "Anteprima screenshot",
+      "unlock": "Sblocca"
+    },
+    "same-area": "Stessa area dell'ultima volta",
+    "save-in": "Salva in",
+    "screen": "Schermo",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Area selezionata, {size} pixel",
+      "screen": "Schermo selezionato {screen}",
+      "window": "Finestra selezionata, {size} pixel"
+    },
+    "shown": "Visibile",
+    "stop-timer": "Ferma il timer, {seconds} s rimasti",
+    "timer": "Timer",
+    "window": "Finestra"
   },
   "clipboard": {
     "actions": {
@@ -1026,6 +1027,23 @@
       "power-saver": "Risparmio energetico"
     }
   },
+  "recording": {
+    "disk-full": "Il disco è quasi pieno.",
+    "export-failed": "Impossibile salvare la parte tagliata",
+    "failed": "Registrazione non riuscita",
+    "leave-out-unavailable": "Non è ancora possibile escludere una finestra.",
+    "outside-screen": "L'area non è su uno schermo.",
+    "saved": "Registrazione salvata",
+    "saved-opus": "{file}\nL'audio è in formato Opus. Alcuni lettori non riescono a riprodurlo in un MP4.",
+    "source-gone": "La finestra o lo schermo non ci sono più.",
+    "stop": "Ferma",
+    "trim": {
+      "gif": "GIF",
+      "save": "Salva",
+      "title": "Taglia",
+      "video": "Video"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Personalizzato",
@@ -1584,12 +1602,11 @@
         "top-right": "Alto destra"
       },
       "screenshot": {
-        "region-modifier": {
-          "alt": "Alt",
-          "ctrl": "Ctrl",
-          "none": "Nessuno",
-          "shift": "Shift",
-          "super": "Super"
+        "timer": {
+          "10": "10 secondi",
+          "3": "3 secondi",
+          "5": "5 secondi",
+          "off": "Disattivato"
         }
       },
       "shell": {
@@ -3412,10 +3429,6 @@
           "description": "Chiudi dopo un salvataggio riuscito dall'editor, anche quando aperto direttamente",
           "label": "Chiudi l'editor dopo aver salvato."
         },
-        "screenshot-confirm-region": {
-          "description": "Dopo aver selezionato un'area, mantieni aperta l'overlay finché non confermi con Invio o Spazio",
-          "label": "Conferma area selezionata"
-        },
         "screenshot-copy-to-clipboard": {
           "description": "Copia il PNG catturato negli appunti",
           "label": "Copia negli appunti"
@@ -3429,10 +3442,6 @@
           "description": "Pattern strftime senza estensione (viene aggiunto .png); usa %s per l'epoch unix",
           "label": "Pattern nome file"
         },
-        "screenshot-freeze-screen": {
-          "description": "Prima della cattura congela lo schermo per bloccare il contenuto",
-          "label": "Congela schermo"
-        },
         "screenshot-output": {
           "description": "Azioni applicate dopo la cattura, o quando scegli \"Fine\" nell'editor annotazioni."
         },
@@ -3443,18 +3452,6 @@
         "screenshot-pipe-to-command": {
           "description": "Invia il PNG catturato a un comando su stdin",
           "label": "Invia a comando"
-        },
-        "screenshot-region-border-width": {
-          "description": "Ampiezza del bordo attorno all'area selezionata",
-          "label": "Larghezza del confine dell'area"
-        },
-        "screenshot-region-dim-opacity": {
-          "description": "Larghezza del confine dell'area",
-          "label": "Dim opacità area"
-        },
-        "screenshot-region-modifier": {
-          "description": "Modificatore per muovere o ridimensionare la regione selezionata: trascina-sinistro per muovere, trascina-destro per ridimensionare dai terzi esterni (gli angoli ridimensionano entrambi gli assi). Nessuno (default) mantiene il comportamento trascina-per-aggiustare semplice",
-          "label": "Modificatore Muovi/Ridimensiona"
         },
         "screenshot-remember-last-region": {
           "description": "Preseleziona l'ultima area (anche dopo l'annullamento) nella successiva azione di cattura schermo",
@@ -3468,17 +3465,17 @@
           "description": "Includi il puntatore del mouse negli screenshot",
           "label": "Mostra cursore"
         },
-        "screenshot-show-region-dimensions": {
-          "description": "Mostra l'indicatore di dimensione durante il ridimensionamento o lo spostamento di un'area",
-          "label": "Mostra le dimensioni dell'area"
-        },
-        "screenshot-show-region-hint": {
-          "description": "Mostra il suggerimento di conferma con le scorciatoie da tastiera (Copia, Salva, Annulla) durante la conferma di un'area",
-          "label": "Mostra suggerimento area"
-        },
         "screenshot-skip-annotate-on-copy-save": {
           "description": "Copia e salva nella zona di sovrapposizione, il salvataggio avviene immediatamente; Invio e Spazio aprono comunque l'editor.",
           "label": "Salta l'editor quando copi o salvi"
+        },
+        "screenshot-show-preview": {
+          "description": "Mostra una scheda di anteprima dopo uno screenshot invece di una notifica di salvataggio",
+          "label": "Mostra anteprima"
+        },
+        "screenshot-timer": {
+          "description": "Attendi questo tempo, con gli schermi in movimento, prima che la barra di cattura scatti la foto",
+          "label": "Timer"
         },
         "settings-expand-all-groups": {
           "description": "Espandi tutti i gruppi di impostazioni anziché solo il primo in ogni pagina",
@@ -4025,6 +4022,10 @@
           "power-set": {
             "description": "Imposta il profilo di alimentazione UPower (ad esempio, prestazioni, bilanciato, risparmio energetico)",
             "label": "Imposta il profilo di risparmio energetico"
+          },
+          "screenshot": {
+            "description": "Scegli un'area, una finestra o uno schermo nella barra di cattura",
+            "label": "Barra di cattura"
           },
           "screenshot-annotate": {
             "description": "Ferma lo schermo e annotalo, quindi copialo o salvalo.",

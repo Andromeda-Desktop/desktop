@@ -121,6 +121,7 @@
 #include "shell/phone/phone_panel.h"
 #include "shell/network/vpn_prompt_panel.h"
 #include "shell/polkit/polkit_panel.h"
+#include "shell/quick_capture/quick_capture_panel.h"
 #include "shell/setup/setup_folder.h"
 #include "shell/setup/setup_keep_prompt.h"
 #include "shell/setup/setup_steps.h"
@@ -424,9 +425,11 @@ void Application::initPictureText() {
           .openSettings = [this] { m_panelManager.openSettingsWindow("text-in-pictures", true); },
           .activityChanged = [this] { syncLiveActivity(); },
           .modelsChanged = [this] { m_settingsWindow.onModelsChanged(); },
-          .locked = [this] { return m_lockScreen.isActive(); },
       }
   );
+  m_screenshotService.setTextReader(m_pictureText->client(), [this](PictureTextRead read) {
+    m_pictureText->copyTextResult(std::move(read));
+  });
 }
 
 void Application::initLockScreenAndSession() {
@@ -477,6 +480,10 @@ void Application::initLockScreenAndSession() {
   m_lockScreen.setSessionHooks(
       [this] {
         m_idleGraceOverlay.hide();
+        m_screenshotService.onSessionLocked();
+        if (m_screenRecorder != nullptr) {
+          m_screenRecorder->screenLocked();
+        }
         m_lockscreenWidgetsController.onLockStateChanged();
         m_idleManager.setSessionLocked(true);
         syncBarUnseen();
@@ -637,6 +644,9 @@ void Application::initInputDispatch() {
     if (m_windowSwitcher.onPointerEvent(event)) {
       return;
     }
+    if (m_recordingInterface.onPointerEvent(event)) {
+      return;
+    }
     if (m_toastOverlay.onPointerEvent(event) || (m_shelf && m_shelf->pointer(event))) return;
     if (m_hoverClickPanel && m_hoverClickPanel->pointer(event))
       return;
@@ -761,7 +771,6 @@ void Application::initInputDispatch() {
   });
   m_wayland.setKeyboardModifiersCallback([this](std::uint32_t modifiers) {
     m_windowSwitcher.onKeyboardModifiers(modifiers);
-    m_screenshotService.onModifiersChanged();
   });
   m_wayland.setKeyboardEventCallback([this](const KeyboardEvent& event) {
     if (m_lockScreen.isActive()) {
@@ -943,6 +952,7 @@ void Application::initPanelManagerAndPanels() {
                                                        m_toastOverlay, m_thumbnailService, m_bus.get());
   m_shelf = shelfPanel.get();
   m_panelManager.registerPanel("shelf", std::move(shelfPanel));
+  m_panelManager.registerPanel("quick-capture", std::make_unique<QuickCapturePanel>(m_notes, m_configService));
   // The Spotlight launcher owns clipboard history as a mode (DESIGN.md "Launcher media modes").
   if (m_configService.config().shell.launcher.layout == ShellConfig::LauncherLayout::Full) {
     m_panelManager.setPanelAlias("clipboard", "launcher", "mode:Clipboard");
@@ -1680,6 +1690,10 @@ void Application::initNotificationAndOsd() {
       std::make_unique<HoverClickPanel>(m_compositorPlatform, m_wayland, m_configService, m_renderContext);
   m_configService.addReloadCallback([this] { m_hoverClickPanel->sync(); }, "hover-click-panel");
   m_wayland.setHoverClickCallback([this] { m_hoverClickPanel->sync(); });
+  m_recordingInterface.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
+  if (m_screenRecorder != nullptr) {
+    m_recordingInterface.attach(*m_screenRecorder);
+  }
   m_largeText = std::make_unique<LargeText>(m_wayland, m_configService, m_renderContext, m_accessibilityBus);
   m_wayland.setLargeTextCallbacks(
       [this](const ShellWaylandConnection::LargeTextRequest& request) { m_largeText->show(request); },
@@ -1858,6 +1872,21 @@ void Application::initNotificationAndOsd() {
   m_audioOsd.bindOverlay(m_osdOverlay);
   m_audioOsd.setSoundPlayer(m_soundPlayer.get());
   m_screenshotService.setSoundPlayer(m_soundPlayer.get());
+  m_screenshotService.setLockedProbe([this] { return m_lockScreen.isActive(); });
+  m_screenshotService.setRenderContext(&m_renderContext);
+  // A bottom dock stands on what a bottom bar reserves.
+  m_screenshotService.setBottomTakenProbe([this](wl_output* output) {
+    return m_bar.bottomReserved(output) + m_dock.bottomReach(output);
+  });
+  m_screenshotService.setCornerTakenProbe([this](wl_output* output) {
+    return capture::CornerTaken{
+        .bottom = std::max(
+            m_bar.bottomReserved(output) + m_dock.bottomReach(output),
+            m_recordingInterface.bottomRightTaken(output)
+        ),
+        .right = m_bar.rightReserved(output) + m_dock.rightReach(output),
+    };
+  });
   m_brightnessOsd.bindOverlay(m_osdOverlay);
   if (m_brightnessService != nullptr) {
     m_brightnessOsd.primeFromService(*m_brightnessService);

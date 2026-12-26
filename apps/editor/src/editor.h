@@ -15,15 +15,18 @@
 #include <array>
 #include <optional>
 #include <set>
+#include <span>
 #include <unordered_map>
 
 class MarkdownView;
 class Button;
 class Flex;
-class Label;
 class ScrollView;
 class SelectionList;
 class StatusRow;
+namespace ui {
+  class FindBar;
+}
 
 namespace editor {
   class PrefsWindow;
@@ -123,7 +126,8 @@ namespace editor {
     void fitPanes();
     // The pane shows the page's stored view, or the line a ":line" query names.
     void showView(bool second);
-    void number(bool second); // the pane's line numbers, from the rows it shows
+    // The pane's line numbers and matches, from the rows it shows; `renumber` false: the matches alone.
+    void number(bool second, bool renumber=true);
     void showPreview();
     std::unique_ptr<Node> chip(const std::vector<std::string>& labels);
     [[nodiscard]] float paneWidth() const;
@@ -131,6 +135,8 @@ namespace editor {
     std::unique_ptr<Node> search();
     std::unique_ptr<Node> empty();
     std::unique_ptr<Node> sideSearch();
+    // A row's second line: what needs the user, else the folder where another open file has the same name.
+    [[nodiscard]] std::string rowStatus(const Page& page) const;
     std::unique_ptr<Node> sideList();
     std::unique_ptr<Node> actionButton(std::string text, std::string glyph, std::string command);
 
@@ -180,7 +186,8 @@ namespace editor {
       Flex* group = nullptr;
       Node* spacer = nullptr;
       Node* gutter = nullptr;
-      std::function<void(desk::text::DocumentInput&, const desk::text::Document&, std::span<const Selection>, Renderer&)> number;
+      std::function<void(desk::text::DocumentInput&, const desk::text::Document&, Renderer&,
+                         std::span<const Selection>, bool renumber)> number;
       float gutterWidth = 0.0F, gutterHeight = 0.0F;
       bool spaced = false;
       // What the field was last told to show or last reported: a page whose stored view differs moves the field.
@@ -237,7 +244,7 @@ namespace editor {
     std::unique_ptr<desk::FileChooser> m_chooser;
     AppWindow* m_window = nullptr;
     Input* m_prompt = nullptr; // the find bar's field
-    Label* m_count = nullptr;  // and how many matches it has
+    ui::FindBar* m_findBar = nullptr;
     std::optional<PaletteOpen> m_palette;
     std::shared_ptr<int> m_scene; // lives as long as the content's scene
     float m_room = 0.0F;          // how much wider than its layout a sliding sidebar shows the content

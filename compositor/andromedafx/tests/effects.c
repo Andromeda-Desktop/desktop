@@ -1947,6 +1947,25 @@ static bool test_capture_exclusion(struct fixture* fixture) {
         "a frame that damaged something else still leaves the panel out"
     );
   }
+  // Each buffer of the swapchain first redraws what the frames above changed.
+  for (int frame = 0; ok && frame < 6; frame++) {
+    struct wlr_output_state state;
+    wlr_output_state_init(&state);
+    struct wlr_scene_output_state_options options = {.swapchain = swapchain, .hide_capture_excluded = true};
+    ok = check(wlr_scene_output_build_state(scene_output, &state, &options) && state.buffer != NULL, "renders at rest");
+    if (ok && frame >= 4) {
+      ok = check(pixman_region32_empty(&state.damage), "a frame drawn only for the capture copy reports no change");
+    }
+    if (state.buffer != NULL) {
+      wlr_scene_output_acknowledge_damage_for_test(scene_output, &state);
+    }
+    wlr_output_state_finish(&state);
+  }
+  ok = ok
+      && exclusion_frame(
+          fixture, scene_output, swapchain, WLR_SCENE_CAPTURE_EXCLUSION_HIDDEN, true,
+          "a frame drawn only for the capture copy leaves the panel out"
+      );
 
   fx_renderer_fail_effect_capture_for_test(fixture->renderer, true);
   wlr_scene_output_damage_whole_for_test(scene_output);
@@ -3530,6 +3549,79 @@ static bool test_blur_strength_model(struct fixture* fixture) {
     ok &= blur_strength_model_seed(fixture, seed * 2654435761u, 258);
     ok &= blur_strength_model_seed(fixture, seed * 2654435761u, 259);
   }
+  return ok;
+}
+
+// A cache that re-renders under an opaque node draws what lies there, and those nodes stay covered all the time.
+static bool test_blur_covered_node(struct fixture* fixture) {
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
+  struct wlr_scene_tree* source = wlr_scene_tree_create(&scene->tree);
+  const float base[4] = {0.2f, 0.6f, 0.3f, 1}, cover[4] = {0, 0, 0, 1};
+  struct wlr_scene_rect* covered = wlr_scene_rect_create(source, TEST_WIDTH, TEST_HEIGHT, base);
+  struct wlr_scene_optimized_blur* cache = wlr_scene_optimized_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+  wlr_scene_optimized_blur_add_source(cache, &source->node);
+  wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, cover);
+  struct wlr_scene_blur* glass = wlr_scene_blur_create(&scene->tree, 8, 8);
+  wlr_scene_blur_set_should_only_blur_bottom_layer(glass, true);
+  const struct wlr_box screen = {.width = TEST_WIDTH, .height = TEST_HEIGHT};
+  uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4];
+  bool ok = true;
+  for (int i = 0; ok && i < 3; i++) {
+    const float colour[4] = {i == 0 ? 1 : 0, i == 1 ? 1 : 0, i == 2 ? 1 : 0, 1};
+    wlr_scene_rect_set_color(covered, colour);
+    wlr_scene_optimized_blur_mark_dirty(cache);
+    ok = check(!wlr_scene_node_visible_in_box(&covered->node, &screen), "a covered node stays culled before the frame")
+        && blur_model_render(fixture, output, pixels)
+        && check(!wlr_scene_node_visible_in_box(&covered->node, &screen), "a covered node stays culled after the frame");
+    const uint8_t* middle = &pixels[(4 * TEST_WIDTH + 4) * 4];
+    ok = ok && check(middle[2 - i] > 200 && middle[(3 - i) % 3] < 50, "the glass shows the covered node's new colour");
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
+// Live glass keeps what it samples drawn while some of it shows, however the opaque nodes over it come and go, and no
+// longer than that.
+static bool test_blur_covered_live(struct fixture* fixture) {
+  struct wlr_scene* scene = wlr_scene_create();
+  wlr_scene_output_create(scene, fixture->output);
+  wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
+  const float base[4] = {0.2f, 0.6f, 0.3f, 1}, cover[4] = {0, 0, 0, 1};
+  struct wlr_scene_rect* backdrop = wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, base);
+  struct wlr_scene_blur* glass = wlr_scene_blur_create(&scene->tree, 4, 4);
+  wlr_scene_node_set_position(&glass->node, 2, 2);
+  struct wlr_scene_rect* left = wlr_scene_rect_create(&scene->tree, 4, TEST_HEIGHT, cover);
+  struct wlr_scene_rect* right = wlr_scene_rect_create(&scene->tree, TEST_WIDTH - 4, TEST_HEIGHT, cover);
+  wlr_scene_node_set_position(&right->node, 4, 0);
+  const struct wlr_box screen = {.width = TEST_WIDTH, .height = TEST_HEIGHT};
+  const struct wlr_box under_left = {.x = 3, .y = 3, .width = 1, .height = 1};
+  const struct wlr_box under_right = {.x = 4, .y = 3, .width = 1, .height = 1};
+  bool ok = check(!wlr_scene_node_visible_in_box(&backdrop->node, &screen), "covered glass keeps nothing drawn");
+  for (int i = 0; ok && i < 8; i++) {
+    struct wlr_scene_rect* first = i & 1 ? left : right;
+    struct wlr_scene_rect* second = i & 1 ? right : left;
+    struct wlr_scene_rect* closes_first = i & 2 ? second : first;
+    struct wlr_scene_rect* closes_last = i & 2 ? first : second;
+    if (i & 4) {
+      wlr_scene_update_batch_begin(scene);
+    }
+    wlr_scene_node_set_enabled(&first->node, false);
+    if (i & 4) {
+      wlr_scene_update_batch_end(scene);
+    }
+    ok = check(wlr_scene_node_visible_in_box(&backdrop->node, &under_left)
+                   && wlr_scene_node_visible_in_box(&backdrop->node, &under_right),
+               "glass that shows in part keeps its whole backdrop drawn");
+    wlr_scene_node_set_enabled(&second->node, false);
+    wlr_scene_node_set_enabled(&closes_first->node, true);
+    ok = ok && check(wlr_scene_node_visible_in_box(&backdrop->node, &screen), "half covered glass keeps its backdrop");
+    wlr_scene_node_set_enabled(&closes_last->node, true);
+    ok = ok && check(!wlr_scene_node_visible_in_box(&backdrop->node, &screen), "glass covered in steps lets it go")
+        && check(!wlr_scene_node_visible_in_box(&glass->node, &screen), "covered glass is not visible itself");
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
   return ok;
 }
 
@@ -6469,6 +6561,10 @@ int main(int argc, char* argv[]) {
     ok = test_scene_hit_serial(&fixture);
   } else if (strcmp(argv[1], "blur-strength-model") == 0) {
     ok = test_blur_strength_model(&fixture);
+  } else if (strcmp(argv[1], "blur-covered-node") == 0) {
+    ok = test_blur_covered_node(&fixture);
+  } else if (strcmp(argv[1], "blur-covered-live") == 0) {
+    ok = test_blur_covered_live(&fixture);
   } else if (strcmp(argv[1], "blur-settle") == 0) {
     ok = test_blur_settle(&fixture);
   } else if (strcmp(argv[1], "planes-model") == 0) {

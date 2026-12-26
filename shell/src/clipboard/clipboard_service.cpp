@@ -2,16 +2,16 @@
 
 #include "config/atomic_file.h"
 #include "config/config_limits.h"
-#include "core/log.h"
 #include "core/deferred_call.h"
+#include "core/log.h"
 #include "core/shared_worker.h"
+#include "ext-data-control-v1-client-protocol.h"
 #include "net/uri.h"
 #include "render/core/image_encoder.h"
 #include "render/core/image_file_loader.h"
-#include "ext-data-control-v1-client-protocol.h"
 #include "security/encrypted_file_store.h"
-#include "util/secure_wipe.h"
 #include "util/file_utils.h"
+#include "util/secure_wipe.h"
 #include "wayland/pipe_io.h"
 #include "wayland/primary_selection.h"
 #include "wayland/wayland_connection.h"
@@ -37,6 +37,7 @@
 #include <string_view>
 #include <unistd.h>
 #include <unordered_set>
+#include <utility>
 
 namespace {
 
@@ -646,11 +647,10 @@ void ClipboardService::cleanup() {
   cancelActiveWrites();
   clearOffers();
 
-  if (m_ops != nullptr) {
-    for (auto& outgoing : m_outgoingSources) {
-      if (outgoing.source != nullptr) {
-        m_ops->destroySource(outgoing.source);
-      }
+  for (auto& outgoing : m_outgoingSources) {
+    closeWaiting(outgoing);
+    if (m_ops != nullptr && outgoing.source != nullptr) {
+      m_ops->destroySource(outgoing.source);
     }
   }
   m_outgoingSources.clear();
@@ -1345,21 +1345,31 @@ bool ClipboardService::copyData(std::vector<std::string> mimeTypes, std::vector<
 bool ClipboardService::copyData(
     std::vector<std::string> mimeTypes, std::shared_ptr<const std::vector<std::uint8_t>> data
 ) {
-  if (m_device == nullptr || m_ops == nullptr) {
-    return false;
-  }
   if (mimeTypes.empty() || data == nullptr || data->empty()) {
     return false;
+  }
+  OutgoingSource* outgoing = setSource(std::move(mimeTypes));
+  if (outgoing == nullptr) {
+    return false;
+  }
+  // No paste reaches the source before this dispatch returns.
+  outgoing->data = std::move(data);
+  return true;
+}
+
+ClipboardService::OutgoingSource* ClipboardService::setSource(std::vector<std::string> mimeTypes) {
+  if (m_device == nullptr || m_ops == nullptr) {
+    return nullptr;
   }
 
   void* source = m_ops->createDataSource(m_manager);
   if (source == nullptr) {
-    return false;
+    return nullptr;
   }
 
   if (m_ops->addSourceListener(source, sourceListenerFor(*m_ops), this) != 0) {
     m_ops->destroySource(source);
-    return false;
+    return nullptr;
   }
 
   for (const auto& mimeType : mimeTypes) {
@@ -1369,11 +1379,46 @@ bool ClipboardService::copyData(
       OutgoingSource{
           .source = source,
           .mimeTypes = std::move(mimeTypes),
-          .data = std::move(data),
+          .data = nullptr,
       }
   );
   m_ops->deviceSetSelection(m_device, source);
-  return true;
+  return &m_outgoingSources.back();
+}
+
+std::optional<std::uint64_t> ClipboardService::offerImagePng() {
+  OutgoingSource* outgoing = setSource({"image/png"});
+  if (outgoing == nullptr) {
+    return std::nullopt;
+  }
+  outgoing->imageOffer = ++m_lastImageOffer;
+  return outgoing->imageOffer;
+}
+
+void ClipboardService::fillImageOffer(std::uint64_t offer, std::shared_ptr<const std::vector<std::uint8_t>> png) {
+  const auto it = std::ranges::find(m_outgoingSources, offer, &OutgoingSource::imageOffer);
+  if (offer == 0 || it == m_outgoingSources.end() || png == nullptr || png->empty()) {
+    return;
+  }
+  it->data = std::move(png);
+  for (const int fd : std::exchange(it->waiting, {})) {
+    if (!queueOutgoingWrite(it->source, fd, it->data)) {
+      ::close(fd);
+    }
+  }
+}
+
+void ClipboardService::endImageOffer(std::uint64_t offer) {
+  const auto it = std::ranges::find(m_outgoingSources, offer, &OutgoingSource::imageOffer);
+  if (offer != 0 && it != m_outgoingSources.end()) {
+    handleSourceCancelled(it->source);
+  }
+}
+
+void ClipboardService::closeWaiting(OutgoingSource& outgoing) {
+  for (const int fd : std::exchange(outgoing.waiting, {})) {
+    ::close(fd);
+  }
 }
 
 void ClipboardService::setChangeCallback(ChangeCallback callback) { m_changeCallback = std::move(callback); }
@@ -1621,6 +1666,9 @@ void ClipboardService::handleSourceSend(void* source, const char* mimeType, int 
       if (queueOutgoingWrite(source, fd, derived ? copiedFilesAs(*mimeIt, *it->data) : it->data)) {
         return;
       }
+    } else if (mimeIt != it->mimeTypes.end() && it->imageOffer != 0 && fd >= 0) {
+      it->waiting.push_back(fd);
+      return;
     }
   }
   if (fd >= 0) {
@@ -1642,6 +1690,7 @@ void ClipboardService::handleSourceCancelled(void* source) {
       write.source = nullptr;
     }
   }
+  closeWaiting(*it);
   m_outgoingSources.erase(it);
 }
 

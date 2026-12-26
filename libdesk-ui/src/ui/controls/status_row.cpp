@@ -125,7 +125,9 @@ StatusRow::StatusRow(float scale) : m_scale(scale) {
 
 void StatusRow::setData(const Data& data) {
   m_data = data;
-  m_symbol->setGlyph(data.symbol);
+  if (!data.symbol.empty()) {
+    m_symbol->setGlyph(data.symbol);
+  }
   m_symbol->setVisible(!data.spinning);
   m_symbol->setParticipatesInLayout(!data.spinning);
   m_spinner->setVisible(data.spinning);

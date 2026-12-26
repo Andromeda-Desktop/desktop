@@ -2,6 +2,7 @@
 #include "render/fx_renderer/effect.h"
 #include "render/fx_renderer/fx_render_thread.h"
 #include "render_fixture.h"
+#include "types/format_view.h"
 #include "util/time.h"
 
 #include <andromedafx/render/color_profile.h>
@@ -1720,6 +1721,32 @@ static bool test_scanout_released_buffer(struct fixture* fixture) {
   if (memory != NULL) {
     wlr_buffer_drop(memory);
   }
+  return ok;
+}
+
+// A look at the last frame after the display let it go takes no lock from whoever else holds the client's buffer.
+static bool test_format_view_late_look(struct fixture* fixture) {
+  struct wlr_buffer* source = create_output_buffer(fixture, DRM_FORMAT_XRGB8888, TEST_WIDTH, TEST_HEIGHT);
+  if (!check(source != NULL && fill_red(fixture, source), "draw the client buffer")) {
+    return false;
+  }
+  wlr_buffer_lock(source);
+  struct wlr_buffer* view = format_view_lock(source, true);
+  bool ok = check(view != NULL && view != source && source->n_locks == 2, "a shown view holds its source");
+  if (view != NULL) {
+    wlr_buffer_unlock(view);
+    ok = ok && check(source->n_locks == 1, "a view nobody shows gives its source back");
+    struct wlr_texture* texture = fx_texture_from_buffer_as_shown(fixture->renderer, view);
+    ok = ok && check(texture != NULL, "look at the last frame");
+    if (texture != NULL) {
+      wlr_texture_destroy(texture);
+    }
+    ok = ok && check(source->n_locks == 1, "the look leaves the other holder's lock");
+  }
+  if (source->n_locks > 0) {
+    wlr_buffer_unlock(source);
+  }
+  wlr_buffer_drop(source);
   return ok;
 }
 
@@ -4795,6 +4822,8 @@ int main(int argc, char* argv[]) {
     ok = test_client_import_trim(&fixture);
   } else if (strcmp(argv[1], "scanout-released-buffer") == 0) {
     ok = test_scanout_released_buffer(&fixture);
+  } else if (strcmp(argv[1], "format-view-late-look") == 0) {
+    ok = test_format_view_late_look(&fixture);
   } else if (strcmp(argv[1], "scanout-released-under-video") == 0) {
     ok = test_scanout_released_under_video(&fixture);
   } else if (strcmp(argv[1], "client-import-thread") == 0) {

@@ -16,6 +16,7 @@ with_noctalia '
   msg() { "$NOCTALIA" msg "$@" 2>&1 || true; }
 
   [[ $(msg screen-record-region "100,50 600x400") == ok ]] || fail "region recording did not start"
+  poll_for 20 grep -q "microphone .*computer.s sound" "$OUT/noctalia.log" || fail "no first picture"
   sleep 3 # real time: the recorded length
   [[ $(msg screen-record-region) == ok ]] || fail "region recording did not stop"
   poll_for 5 grep -q "recording saved to" "$OUT/noctalia.log" || true

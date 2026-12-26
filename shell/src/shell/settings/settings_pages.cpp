@@ -397,10 +397,11 @@ namespace settings {
         {"shell.screenshot.filename_pattern", "screenshot-output"},
         {"shell.screenshot.format", "screenshot-output"},
         {"shell.screenshot.annotate", "screenshot-annotation"},
+        {"shell.screenshot.show_preview", "screenshot-annotation"},
         {"shell.screenshot.pipe_to_command", "screenshot-annotation", true},
         {"shell.screenshot.pipe_command", "screenshot-annotation"},
+        {"shell.screenshot.timer", "screenshot-capture"},
         {"shell.screenshot.show_cursor", "screenshot-capture"},
-        {"shell.screenshot.freeze_screen", "screenshot-capture", true},
         {"shell.screenshot.remember_last_region", "screenshot-capture"},
         // Network
         {"shell.offline_mode", "network", true},
@@ -441,7 +442,8 @@ namespace settings {
     // Rows a part draws by hand: the Date and time part's Formats and Calendar cards, the pictures, the pages of
     // pieces.
     constexpr auto kHandDrawnRows = std::to_array<std::string_view>(
-        {"calendar.enabled", "calendar.reminders.enabled", "control_center.calendar.show_week_numbers",
+        {"calendar.enabled", "calendar.reminders.enabled", "notes.reminders",
+         "control_center.calendar.show_week_numbers",
          "shell.time_format", "shell.date_format", "wallpaper.picture",
          // The Dock page's pieces.
          "dock.enabled", "dock.position", "dock.hide", "theme-overrides.dock.icon", "dock.icon_size",
@@ -510,7 +512,7 @@ namespace settings {
          "shell.automount_drives", "shell.screenshot.copy_to_clipboard", "shell.screenshot.save_to_file",
          "shell.screenshot.directory", "shell.screenshot.filename_pattern", "shell.screenshot.format",
          "shell.screenshot.annotate", "shell.screenshot.pipe_to_command", "shell.screenshot.pipe_command",
-         "shell.screenshot.show_cursor", "shell.screenshot.freeze_screen", "shell.screenshot.remember_last_region",
+         "shell.screenshot.show_cursor", "shell.screenshot.remember_last_region",
          // The Users and password page's.
          "shell.avatar_path", "shell.password_style",
          // The Privacy page's.

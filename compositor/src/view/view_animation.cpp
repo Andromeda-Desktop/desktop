@@ -410,8 +410,15 @@ namespace andromeda {
   // remain centered and cropped without distortion.
 
   void View::updateFullscreenPresentation(int width, int height) {
+    // A programmed buffer is scaled to the presented box, so nothing is left to centre: the offset of a buffer that
+    // does not match the box would move the crop off it, and the window would draw only its letterbox.
+    wlr_box geometry = geometryBox();
+    if (programsPresentedBuffers()) {
+      geometry.width = width;
+      geometry.height = height;
+    }
     m_presentation.updateFullscreen(
-        currentFullscreen(), width, height, toplevelSurfaceTreeNode(m_contentTree, rootSurface()), geometryBox(),
+        currentFullscreen(), width, height, toplevelSurfaceTreeNode(m_contentTree, rootSurface()), geometry,
         presentationSettled()
     );
   }
@@ -1734,12 +1741,6 @@ namespace andromeda {
 
   void View::applyPresentation(const wlr_box& target) {
     m_presentedTile = target;
-    if (m_aside) {
-      // Scaled as a whole: a buffer smaller than the output is not centered in the box.
-      updateFullscreenPresentation(geometryBox().width, geometryBox().height);
-    } else {
-      updateFullscreenPresentation(target.width, target.height);
-    }
     // Stay inside the tile while geometry lags configure (Electron often stays wide).
     const wlr_box aside = asideBox(target.width, target.height);
     const wlr_box content{
@@ -1748,10 +1749,11 @@ namespace andromeda {
         .width = m_aside ? aside.width : presentedWidth(target),
         .height = m_aside ? aside.height : presentedHeight(target),
     };
-    if (currentFullscreen()) {
-      // The backdrop is the window's own letterbox, so it follows the presented box rather than the tile: a window
-      // scaling into or out of fullscreen carries its surround instead of sitting in an output-wide one. The output's
-      // clipped root scissors whatever hangs over a shared edge.
+    // A fullscreen window's centring and its black letterbox follow the presented box, not the tile: a window scaling
+    // into or out of fullscreen carries its surround, and its content stays inside the box. The output's clipped root
+    // scissors whatever hangs over a shared edge.
+    updateFullscreenPresentation(content.width, content.height);
+    if (m_aside && currentFullscreen()) {
       m_presentation.setBackdropBox(aside.x, aside.y, content.width, content.height);
     }
     m_presentedBox = content;

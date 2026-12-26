@@ -278,6 +278,11 @@ namespace andromeda {
     updateColors();
   }
 
+  void SsdFrame::setSolid() {
+    m_solid = true;
+    updateColors();
+  }
+
   void SsdFrame::setBlurOptions(const SurfaceBlurOptions& options) {
     m_blurOptions = options;
     updateBlur();
@@ -292,6 +297,7 @@ namespace andromeda {
     const float backgroundAlpha = std::lerp(tones.backgroundUnfocused[3], tones.background[3], m_focusLevel);
     // The title bar has its own transparency, independent of the client's opaque region or alpha mask.
     const bool enabled = m_tree->node.enabled
+        && !m_solid
         && m_blurOptions.enabled.value_or(false)
         && backgroundAlpha * m_alpha < 1.0F
         && backgroundAlpha >= m_blurOptions.ignoreAlpha;
@@ -323,7 +329,11 @@ namespace andromeda {
     const Palette tones = palette();
     const auto& tokens = scheme();
     float color[4];
-    premultiplied(color, mixedColor(tones.backgroundUnfocused, tones.background, m_focusLevel), m_alpha);
+    std::array<float, 4> background = mixedColor(tones.backgroundUnfocused, tones.background, m_focusLevel);
+    if (m_solid) {
+      background[3] = 1.0F;
+    }
+    premultiplied(color, background, m_alpha);
     wlr_scene_rect_set_color(m_background, color);
     premultiplied(color, rgba(tokens.separator), m_alpha);
     wlr_scene_rect_set_color(m_separator, color);

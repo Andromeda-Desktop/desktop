@@ -85,6 +85,8 @@ namespace andromeda {
       // glassMaskFrontSerial changes with every committed front.
       wlr_buffer* glassMaskFront = nullptr;
       uint32_t glassMaskFrontSerial = 0;
+      // dsk_surface_v1.set_glass_mask_opacity (v37), 0 to 1.
+      float glassMaskOpacity = 1.0F;
       bool secure = false; // dsk_surface_v1.set_secure (v14)
       bool captureExcluded = false; // dsk_surface_v1.set_capture_excluded (v36)
     };
@@ -169,7 +171,7 @@ namespace andromeda {
     void sendLuminance(wlr_surface* surface, float luminance) const;
     // dsk_surface_v1.ink (v32) of the shape `identity`, or of the surface's own glass as 0.
     void sendInk(wlr_surface* surface, uint64_t identity, glass::Ink ink, bool animate) const;
-    // dsk_surface_v1.glass_mask_ink (v33).
+    // dsk_surface_v1.glass_mask_ink (v35).
     void sendGlassMaskInk(wlr_surface* surface, glass::Ink ink, bool animate) const;
     // dsk_surface_v1.presence (v20) of one surface; sends only a changed value.
     void sendPresence(wlr_surface* surface, Presence presence) const;
@@ -272,6 +274,7 @@ namespace andromeda {
       GlassMaskShape glassMaskShape{};
       bool glassMaskFrontSet = false;
       wlr_buffer* glassMaskFront = nullptr;
+      std::optional<float> glassMaskOpacity{};
     };
 
     // Lives with its wl_surface while the protocol object exists.
@@ -291,6 +294,7 @@ namespace andromeda {
       GlassMaskShape pendingGlassMaskShape{};
       bool pendingGlassMaskFrontSet = false;
       wlr_buffer* pendingGlassMaskFront = nullptr;
+      std::optional<float> pendingGlassMaskOpacity{};
       std::optional<bool> pendingSecure{};
       std::optional<bool> pendingCaptureExcluded{};
       std::optional<bool> pendingProbe{};
@@ -337,6 +341,7 @@ namespace andromeda {
     );
     static void handleSetGlassMaskShape(wl_client* client, wl_resource* resource, wl_fixed_t spread, wl_fixed_t thickness);
     static void handleSetGlassMaskFront(wl_client* client, wl_resource* resource, wl_resource* buffer);
+    static void handleSetGlassMaskOpacity(wl_client* client, wl_resource* resource, wl_fixed_t opacity);
     static void handleSetSecure(wl_client* client, wl_resource* resource, uint32_t secure);
     static void handleSetCaptureExcluded(wl_client* client, wl_resource* resource, uint32_t excluded);
     static void handleWatchFrame(wl_client*, wl_resource* resource, uint32_t contentCard);

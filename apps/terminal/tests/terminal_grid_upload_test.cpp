@@ -28,6 +28,7 @@ namespace {
       return !refuse;
     }
     TextureHandle importDmabuf(const DmabufImage&) override { return {}; }
+    void setFilter(TextureId, TextureFilter) override {}
     int submittedWorkFence() override { return -1; }
     void unload(TextureHandle& handle) override { handle = {}; }
     void cleanup() override {}

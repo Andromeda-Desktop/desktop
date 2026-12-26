@@ -924,6 +924,32 @@ void GlesRenderBackend::setBlendMode(RenderBlendMode mode) {
   m_blendMode = mode;
 }
 
+std::unique_ptr<RenderPictureRead> GlesRenderBackend::readPicture(
+    const picture::Layout& layout, std::span<const picture::Source> sources, std::span<const TextureId> textures
+) {
+  if (!canReadPictures() || layout.width <= 0 || layout.height <= 0 || layout.width > maxTextureSize()
+      || layout.height > maxTextureSize()) {
+    return nullptr;
+  }
+  // The reader draws whole pictures, and sets the viewport and the blending on its own.
+  applyScissor(std::nullopt);
+  auto read = m_pictureReader.read(layout, sources, textures);
+  m_viewportValid = false;
+  m_blendMode.reset();
+  return read;
+}
+
+bool GlesRenderBackend::canReadPictures() {
+  // Pixel buffers and buffer mapping come with GLES 3.
+  return makeCurrentNoSurface() && glesMajorVersion() >= 3;
+}
+
+void GlesRenderBackend::preparePictureRead() {
+  if (canReadPictures()) {
+    (void)m_pictureReader.prepare();
+  }
+}
+
 int GlesRenderBackend::maxTextureSize() {
   if (m_maxTextureSize <= 0) {
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &m_maxTextureSize);
@@ -1454,6 +1480,8 @@ void GlesRenderBackend::drawWallpaper(const WallpaperDrawParams& params) {
   startDirectDraw();
   gpuMark(GpuSplitTimer::kOtherDraw);
   m_wallpaperProgram.ensureInitialized(params.transition);
+  // A source may be see-through (a fade to a transparent colour); the output is premultiplied.
+  setBlendMode(RenderBlendMode::PremultipliedAlpha);
   m_wallpaperProgram.draw(params);
 }
 
@@ -1568,6 +1596,7 @@ void GlesRenderBackend::destroyGpuObjects() {
   m_blurProgram.destroy();
   m_fullscreenTextureProgram.destroy();
   m_fullscreenTintProgram.destroy();
+  m_pictureReader.destroy();
   m_textureManager.cleanup();
 }
 
@@ -1599,6 +1628,7 @@ void GlesRenderBackend::abandonGpuObjects() noexcept {
   m_blurProgram.abandon();
   m_fullscreenTextureProgram.abandon();
   m_fullscreenTintProgram.abandon();
+  m_pictureReader.abandon();
 }
 
 void GlesRenderBackend::cleanup() {

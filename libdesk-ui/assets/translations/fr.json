@@ -27,44 +27,13 @@
     }
   },
   "bar": {
-    "annotate": {
-      "color-black": "Noir",
-      "color-blue": "Bleu",
-      "color-green": "Vert",
-      "color-orange": "Orange",
-      "color-purple": "Violet",
-      "color-red": "Rouge",
-      "color-white": "Blanc",
-      "color-yellow": "Jaune",
-      "copy": "Copier l'image annotée (Ctrl+C)",
-      "cursor": "Afficher le curseur capturé avec l'écran (p)",
-      "cursor-capture-failed": "Impossible d'afficher le curseur: le compositeur n'a pas fourni d'image séparée pour le curseur",
-      "redo": "Annuler (Ctrl+Shift+Z)",
-      "save": "Enregistrer l’image annotée (Ctrl+S)",
-      "size-decrease": "Plus fin ([)",
-      "size-increase": "Plus épais (])",
-      "size-large": "Grand",
-      "size-medium": "Moyen",
-      "size-small": "Petit",
-      "tool-arrow": "Flèche (a) · maintenir Maj pour fixer l’angle",
-      "tool-blur": "Flouter une région (u)",
-      "tool-brush": "Pinceau (b)",
-      "tool-circle": "Ellipse (o) · maintenir Maj pour un cercle",
-      "tool-crop": "Rogner l’image exportée (c)",
-      "tool-eraser": "Gomme (e)",
-      "tool-highlighter": "Surligneur (h)",
-      "tool-line": "Ligne (l) · maintenir Maj pour fixer l’angle ",
-      "tool-move": "Déplacer une annotation (m)",
-      "tool-numbering": "Marqueur numérique (n)",
-      "tool-rectangle": "Rectangle (s) · maintenir Maj pour un carré ",
-      "tool-text": "Texte (t)",
-      "undo": "Annuler (Ctrl+Z)"
-    },
     "screenshot": {
-      "annotate-export-failed": "Échec de la création de l'image annotée",
-      "choose-display": "Choisir un écran",
-      "confirm-region": "{copy} pour copier · {save} pour sauvegarder · Entrée ou Espace pour les actions par défaut · {cancel} pour annuler · Cliquer et faire glisser pour resélectionner",
       "fullscreen": "Plein écran",
+      "markup-failed": "La fenêtre d'annotation ne s'est pas ouverte",
+      "markup-failed-body": "La capture d'écran a été livrée telle qu'elle a été prise.",
+      "markup-reopen": "Rouvrir",
+      "markup-stopped": "La fenêtre d'annotation s'est arrêtée",
+      "markup-stopped-body": "Vos annotations ont été perdues, rien n'a donc été copié ni enregistré.",
       "overlay-alloc-failed": "Ne peut pas afficher la capture d'écran (le GPU n'as plus de mémoire disponible ?)",
       "region": "Choisir une région"
     },
@@ -171,6 +140,48 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Tous les écrans",
+    "area": "Zone",
+    "capture": "Capturer",
+    "copy": "Copier aussitôt",
+    "hidden": "Masqué",
+    "name": "Capture d'écran",
+    "options": "Options",
+    "other-folder": "Autre dans Paramètres…",
+    "photo": "Photo",
+    "pointer": "Pointeur",
+    "preview": {
+      "close": "Fermer",
+      "copied": "Copiée",
+      "copy": "Copier",
+      "copying": "Copie…",
+      "lock": "Verrouiller",
+      "mark-up": "Annoter",
+      "not-copied": "Non copiée",
+      "not-saved": "Non enregistrée : {reason}",
+      "not-saved-short": "Non enregistrée",
+      "pin": "Épingler à l'écran",
+      "pin-title": "Capture d'écran épinglée",
+      "saved-in": "Enregistrée dans {folder}",
+      "saving": "Enregistrement…",
+      "title": "Aperçu de la capture d'écran",
+      "unlock": "Déverrouiller"
+    },
+    "same-area": "Même zone que la dernière fois",
+    "save-in": "Enregistrer dans",
+    "screen": "Écran",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Zone sélectionnée, {size} pixels",
+      "screen": "Écran sélectionné {screen}",
+      "window": "Fenêtre sélectionnée, {size} pixels"
+    },
+    "shown": "Affiché",
+    "stop-timer": "Arrêter le minuteur, {seconds} s restantes",
+    "timer": "Minuteur",
+    "window": "Fenêtre"
   },
   "clipboard": {
     "actions": {
@@ -958,6 +969,23 @@
       "power-saver": "Économie"
     }
   },
+  "recording": {
+    "disk-full": "Le disque est presque plein.",
+    "export-failed": "Impossible d'enregistrer la partie découpée",
+    "failed": "L'enregistrement a échoué",
+    "leave-out-unavailable": "Impossible d'exclure une fenêtre pour le moment.",
+    "outside-screen": "La zone n'est sur aucun écran.",
+    "saved": "Enregistrement sauvegardé",
+    "saved-opus": "{file}\nSon audio est en Opus. Certains lecteurs ne peuvent pas le lire dans un MP4.",
+    "source-gone": "La fenêtre ou l'écran a disparu.",
+    "stop": "Arrêter",
+    "trim": {
+      "gif": "GIF",
+      "save": "Enregistrer",
+      "title": "Découper",
+      "video": "Vidéo"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Personnalisé",
@@ -1450,12 +1478,11 @@
         "top-right": "Haut droit"
       },
       "screenshot": {
-        "region-modifier": {
-          "alt": "Alt",
-          "ctrl": "Ctrl",
-          "none": "Aucun",
-          "shift": "Maj",
-          "super": "Super"
+        "timer": {
+          "10": "10 secondes",
+          "3": "3 secondes",
+          "5": "5 secondes",
+          "off": "Désactivé"
         }
       },
       "shell": {
@@ -2902,10 +2929,6 @@
           "description": "Ferme l'éditeur après avoir enregistré avec succès, y compris quand il a été ouvert directement",
           "label": "Fermer l'éditeur après avoir enregistré"
         },
-        "screenshot-confirm-region": {
-          "description": "Après avoir dessiné une région, garde l'Overlay ouvert jusqu'à confirmation avec Entrée ou Espace",
-          "label": "Confirmer la région"
-        },
         "screenshot-copy-to-clipboard": {
           "description": "Place l’image PNG capturée dans le presse-papiers",
           "label": "Copier dans le presse-papiers"
@@ -2919,10 +2942,6 @@
           "description": "Modèle strftime sans extension (.png est ajouté automatiquement). Utilisez %s pour l’horodatage Unix",
           "label": "Modèle de nom de fichier"
         },
-        "screenshot-freeze-screen": {
-          "description": "Capture le bureau avant la sélection de la zone afin que les éléments en mouvement restent figés",
-          "label": "Figer l’écran"
-        },
         "screenshot-output": {
           "description": "Actions appliquées après la capture, ou quand « Terminé » est choisi dans l'éditeur d'annotations"
         },
@@ -2933,10 +2952,6 @@
         "screenshot-pipe-to-command": {
           "description": "Transmet l’image PNG capturée à une commande via l’entrée standard",
           "label": "Transmettre à une commande"
-        },
-        "screenshot-region-modifier": {
-          "description": "Touche pour déplacer ou redimensionner une sélection: tirer vers la gauche pour déplacer, vers la droite pour redimensionner depuis les tiers extérieurs des bordures (les coins redimensionnent les deux bordures en même temps). « Aucun » (par défaut) préserve le comportement de base « tirer pour ajuster »",
-          "label": "Modificateur de mouvement et redimensionnement"
         },
         "screenshot-remember-last-region": {
           "description": "Pré-sélectionne la dernière région (dont la dernière après annulation) sur la prochaine capture région",
@@ -2949,6 +2964,14 @@
         "screenshot-show-cursor": {
           "description": "Inclue le curseur dans les captures d'écran",
           "label": "Afficher le curseur"
+        },
+        "screenshot-show-preview": {
+          "description": "Afficher une carte d'aperçu après une capture d'écran au lieu d'une notification d'enregistrement",
+          "label": "Afficher l'aperçu"
+        },
+        "screenshot-timer": {
+          "description": "Attendre cette durée, écrans en mouvement, avant que la barre de capture prenne la photo",
+          "label": "Minuteur"
         },
         "show-location": {
           "description": "Affiche le nom de la localisation dans les widgets météo",
@@ -3134,6 +3157,10 @@
           "osd-enable": {
             "description": "Activer les popups OSD",
             "label": "Activer l'OSD"
+          },
+          "screenshot": {
+            "description": "Choisissez une zone, une fenêtre ou un écran dans la barre de capture",
+            "label": "Barre de capture"
           },
           "templates-apply": {
             "description": "Appliquer les modèles configurés avec la palette actuelle",

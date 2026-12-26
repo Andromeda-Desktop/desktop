@@ -27,26 +27,13 @@
     }
   },
   "bar": {
-    "annotate": {
-      "color-black": "검정",
-      "color-blue": "파랑",
-      "color-green": "초록",
-      "color-orange": "주황",
-      "color-purple": "보라",
-      "color-red": "빨강",
-      "color-white": "하양",
-      "color-yellow": "노랑",
-      "size-large": "큼",
-      "size-medium": "중간",
-      "size-small": "작음",
-      "tool-text": "텍스트 (t)",
-      "undo": "되돌리기 (Ctrl+Z)"
-    },
     "screenshot": {
-      "annotate-export-failed": "주석이 추가된 이미지를 생성하지 못했습니다",
-      "choose-display": "디스플레이 선택",
-      "confirm-region": "{copy}로 복사 · {save}로 저장 · Enter 또는 Space 기본값 · {cancel}로 취소 · 드래그로 재선택",
       "fullscreen": "전체 화면",
+      "markup-failed": "마크업 창이 열리지 않았습니다",
+      "markup-failed-body": "스크린샷은 촬영된 그대로 전달되었습니다.",
+      "markup-reopen": "다시 열기",
+      "markup-stopped": "마크업 창이 중지되었습니다",
+      "markup-stopped-body": "표시한 내용이 사라져 복사하거나 저장하지 않았습니다.",
       "overlay-alloc-failed": "스크린샷 오버레이를 표시할 수 없습니다 (GPU 비디오 메모리 부족)",
       "region": "영역 지정"
     },
@@ -151,6 +138,48 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "모든 화면",
+    "area": "영역",
+    "capture": "캡처",
+    "copy": "바로 복사",
+    "hidden": "숨김",
+    "name": "스크린샷",
+    "options": "옵션",
+    "other-folder": "설정에서 다른 폴더…",
+    "photo": "사진",
+    "pointer": "포인터",
+    "preview": {
+      "close": "닫기",
+      "copied": "복사됨",
+      "copy": "복사",
+      "copying": "복사 중…",
+      "lock": "잠금",
+      "mark-up": "마크업",
+      "not-copied": "복사되지 않음",
+      "not-saved": "저장되지 않음: {reason}",
+      "not-saved-short": "저장되지 않음",
+      "pin": "화면에 고정",
+      "pin-title": "고정된 스크린샷",
+      "saved-in": "{folder}에 저장됨",
+      "saving": "저장 중…",
+      "title": "스크린샷 미리보기",
+      "unlock": "잠금 해제"
+    },
+    "same-area": "지난번과 같은 영역",
+    "save-in": "저장 위치",
+    "screen": "화면",
+    "seconds": "{seconds}초",
+    "selection": {
+      "area": "선택된 영역, {size}픽셀",
+      "screen": "선택된 화면 {screen}",
+      "window": "선택된 창, {size}픽셀"
+    },
+    "shown": "표시",
+    "stop-timer": "타이머 중지, {seconds}초 남음",
+    "timer": "타이머",
+    "window": "창"
   },
   "clipboard": {
     "actions": {
@@ -918,6 +947,23 @@
       "power-saver": "절전"
     }
   },
+  "recording": {
+    "disk-full": "디스크 공간이 거의 부족합니다.",
+    "export-failed": "자른 부분을 저장할 수 없습니다",
+    "failed": "녹화 실패",
+    "leave-out-unavailable": "아직 창을 제외할 수 없습니다.",
+    "outside-screen": "영역이 화면 밖에 있습니다.",
+    "saved": "녹화 저장됨",
+    "saved-opus": "{file}\n오디오가 Opus 형식입니다. 일부 플레이어는 MP4에서 재생하지 못할 수 있습니다.",
+    "source-gone": "창 또는 화면이 사라졌습니다.",
+    "stop": "중지",
+    "trim": {
+      "gif": "GIF",
+      "save": "저장",
+      "title": "자르기",
+      "video": "비디오"
+    }
+  },
   "session": {
     "actions": {
       "custom": "사용자 정의",
@@ -1442,6 +1488,14 @@
         "top-center": "상단 중앙",
         "top-left": "상단 좌측",
         "top-right": "상단 우측"
+      },
+      "screenshot": {
+        "timer": {
+          "10": "10초",
+          "3": "3초",
+          "5": "5초",
+          "off": "꺼짐"
+        }
       },
       "shell": {
         "panel-placement": {
@@ -2997,10 +3051,6 @@
           "description": "저장된 앱별 전경 사용 기록 지우기",
           "label": "화면 사용 시간 데이터 초기화"
         },
-        "screenshot-confirm-region": {
-          "description": "영역을 그린 후 Enter 또는 Space로 확인할 때까지 오버레이를 열어 둡니다",
-          "label": "영역 확인"
-        },
         "screenshot-copy-to-clipboard": {
           "description": "캡처된 PNG를 클립보드 선택 항목에 넣기",
           "label": "클립보드에 복사"
@@ -3013,10 +3063,6 @@
         "screenshot-filename-pattern": {
           "description": "확장자 없는 strftime 패턴 (.png가 추가됨). Unix epoch에는 %s를 사용하세요",
           "label": "파일명 패턴"
-        },
-        "screenshot-freeze-screen": {
-          "description": "영역 선택 전에 데스크톱을 캡처하여 움직이는 콘텐츠가 정지하도록 합니다",
-          "label": "화면 고정"
         },
         "screenshot-pipe-command": {
           "label": "파이프 명령어",
@@ -3037,6 +3083,14 @@
         "screenshot-show-cursor": {
           "description": "스크린샷에 마우스 포인터 포함",
           "label": "커서 표시"
+        },
+        "screenshot-show-preview": {
+          "description": "스크린샷을 찍은 후 저장 알림 대신 미리보기 카드를 표시합니다",
+          "label": "미리보기 표시"
+        },
+        "screenshot-timer": {
+          "description": "스크린샷 막대가 촬영하기 전에 화면이 움직이는 상태로 대기하는 시간",
+          "label": "타이머"
         },
         "settings-window-translucent": {
           "label": "투명 배경 설정"
@@ -3283,6 +3337,10 @@
           },
           "desktop-widgets-hide": {
             "label": "데스크탑 위젯 숨기기"
+          },
+          "screenshot": {
+            "description": "스크린샷 막대에서 영역, 창 또는 화면 선택",
+            "label": "스크린샷 막대"
           },
           "screenshot-fullscreen": {
             "description": "기본적으로 현재 활성화된 모니터를 캡처합니다. pick을 사용하여 캡처할 모니터를 직접 선택하거나, all로 모든 모니터를 캡처할 수 있습니다."

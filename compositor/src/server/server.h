@@ -220,6 +220,7 @@ namespace andromeda {
   class Overview;
   class Seat;
   class SessionLock;
+  class StillCapture;
   class View;
   class Workspace;
   class WorkspaceGroup;
@@ -337,6 +338,9 @@ namespace andromeda {
     [[nodiscard]] wlr_scene_tree* heldFrameTree() const { return m_heldFrameTree; }
     // Above the held frame and the lock: the black screen corners (scene/screen_corners.h).
     [[nodiscard]] wlr_scene_tree* screenCornersTree() const { return m_screenCornersTree; }
+    // Above everything: the held pictures of a capture still and its overlay (output/screen_freeze.h).
+    [[nodiscard]] wlr_scene_tree* stillTree() const { return m_stillTree; }
+    [[nodiscard]] StillCapture* stillCapture() const { return m_stillCapture.get(); }
     // Puts the screen corners back above a tree that was just raised to the top.
     void raiseScreenCorners();
     // Brings the screen corners in line with [screen_corners] and the output layout.
@@ -771,6 +775,7 @@ namespace andromeda {
     void refocusExplicit(Output* preferred) { m_focus.refocusExplicit(preferred); }
     void reconcileDynamicWorkspaces();
     void clearKeyboardFocus() { m_focus.clearKeyboardFocus(); }
+    void layerTakesSeat() { m_focus.layerTakesSeat(); }
     void deactivateViews(View* except = nullptr) { m_focus.deactivateViews(except); }
     [[nodiscard]] LayerSurface* exclusiveKeyboardLayer() const { return m_focus.exclusiveKeyboardLayer(); }
     // Lets a caller other than View's own close animation drive the snapshot with its own duration/curve/style.
@@ -1254,6 +1259,7 @@ namespace andromeda {
     // The greeter's last frame during the login cross (output/held_frame.h), above everything.
     wlr_scene_tree* m_heldFrameTree = nullptr;
     wlr_scene_tree* m_screenCornersTree = nullptr;
+    wlr_scene_tree* m_stillTree = nullptr;
     wlr_scene_rect* m_lockBlank = nullptr;
     wlr_scene_rect* m_backdrop = nullptr;
     // The backdrop the blur caches last saw: an appearance reload that keeps it (a glass change) keeps the caches.
@@ -1783,6 +1789,8 @@ namespace andromeda {
     std::unique_ptr<InputMethodRelay> m_inputMethodRelay;
     std::unique_ptr<KeyboardLift> m_keyboardLift;
     TeardownStep m_stepOutputs{this, &Server::clearOutputs};
+    // Releases its held screens while their outputs live.
+    std::unique_ptr<StillCapture> m_stillCapture;
     TeardownStep m_stepSwitchDevices{this, &Server::unlinkSwitchDevices};
     TeardownStep m_stepTabletDevices{this, &Server::unlinkTabletDevices};
     TeardownStep m_stepTabletPads{this, &Server::unlinkTabletPads};

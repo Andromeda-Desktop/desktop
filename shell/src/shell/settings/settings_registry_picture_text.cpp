@@ -53,6 +53,30 @@ namespace settings::registry_detail {
       return;
     }
     const auto& cfg = ctx.cfg.shell.pictureText;
+    const auto openPage = ctx.env.openPage;
+
+    if (openPage) {
+      ctx.entries.push_back(makeEntry(
+          Screenshot, "~text-in-pictures", tr("settings.pages.text-in-pictures"), {}, {},
+          PageLinkSetting{
+              .id = "screenshot.text_in_pictures_page",
+              .value = {},
+              .open = [openPage] { openPage("text-in-pictures", {}); },
+          },
+          "ocr copy text picture"
+      ));
+    }
+
+    if (ctx.env.compositorSettings != nullptr && openPage) {
+      ctx.entries.push_back(makeEntry(
+          TextInPictures, "picture-text-copy", tr("settings.picture-text.screen-shortcut"), {}, {},
+          KeysSetting{
+              .shown = shortcutFor(*ctx.env.compositorSettings, "shell:copy-text"),
+              .open = [openPage] { openPage("keyboard", {}); },
+          },
+          "ocr shortcut keys screen copy text"
+      ));
+    }
     const auto toggle = [&](const char* labelKey, const char* key, bool value) {
       ctx.entries.push_back(makeEntry(
           TextInPictures, "picture-text-copy", tr(labelKey), {}, {"shell", "picture_text", key}, ToggleSetting{value},

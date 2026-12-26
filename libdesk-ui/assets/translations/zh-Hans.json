@@ -27,54 +27,13 @@
     }
   },
   "bar": {
-    "annotate": {
-      "capture-new-region": "重新框选（放弃当前编辑）",
-      "close": "关闭（Esc）",
-      "color-black": "黑色",
-      "color-blue": "蓝色",
-      "color-green": "绿色",
-      "color-orange": "橙色",
-      "color-purple": "紫色",
-      "color-red": "红色",
-      "color-white": "白色",
-      "color-yellow": "黄色",
-      "copy": "复制（Ctrl+C）",
-      "cursor": "显示鼠标指针（P）",
-      "cursor-capture-failed": "无法切换鼠标指针：合成器未能提供独立的鼠标指针图像",
-      "cursor-live": "请先冻结画面，再切换鼠标指针（Z）",
-      "cursor-not-captured": "无法切换鼠标指针：合成器不支持单独捕获鼠标指针",
-      "done": "完成（Enter）",
-      "fill-off": "填充：关闭（F）",
-      "fill-opaque": "形状填充：不透明（F）",
-      "fill-semi": "形状填充：半透明（F）",
-      "freeze": "冻结画面（Z）",
-      "move-toolbar": "拖动工具栏",
-      "redo": "重做（Ctrl+Shift+Z）",
-      "save": "保存（Ctrl+S）",
-      "size-decrease": "调细（[）",
-      "size-increase": "调粗（]）",
-      "size-large": "大",
-      "size-medium": "中",
-      "size-small": "小",
-      "tool-arrow": "箭头（A）· 按住 Shift 吸附角度",
-      "tool-blur": "模糊（U）",
-      "tool-brush": "画笔（B）",
-      "tool-circle": "椭圆（O）· 按住 Shift 绘制正圆",
-      "tool-crop": "裁剪（C）",
-      "tool-eraser": "橡皮擦（E）",
-      "tool-highlighter": "荧光笔（H）",
-      "tool-line": "直线（L）· 按住 Shift 吸附角度",
-      "tool-move": "移动标注（M）",
-      "tool-numbering": "序号（N）",
-      "tool-rectangle": "矩形（S）· 按住 Shift 绘制正方形",
-      "tool-text": "文本（T）",
-      "undo": "撤销（Ctrl+Z）"
-    },
     "screenshot": {
-      "annotate-export-failed": "无法生成标注后的图像",
-      "choose-display": "选择屏幕",
-      "confirm-region": "{copy} 复制 · {save} 保存 · Enter/Space 执行默认操作 · {cancel} 取消 · 拖动重新框选",
       "fullscreen": "全屏",
+      "markup-failed": "标记窗口未能打开",
+      "markup-failed-body": "截图已按拍摄原样发出。",
+      "markup-reopen": "重新打开",
+      "markup-stopped": "标记窗口已停止",
+      "markup-stopped-body": "您的标记已丢失，因此未复制或保存任何内容。",
       "overlay-alloc-failed": "无法显示截图界面（GPU 显存不足？）",
       "region": "选择区域"
     },
@@ -181,6 +140,48 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "所有屏幕",
+    "area": "区域",
+    "capture": "截取",
+    "copy": "立即复制",
+    "hidden": "隐藏",
+    "name": "截图",
+    "options": "选项",
+    "other-folder": "在设置中选择其他…",
+    "photo": "照片",
+    "pointer": "指针",
+    "preview": {
+      "close": "关闭",
+      "copied": "已复制",
+      "copy": "复制",
+      "copying": "正在复制…",
+      "lock": "锁定",
+      "mark-up": "标记",
+      "not-copied": "未复制",
+      "not-saved": "未保存：{reason}",
+      "not-saved-short": "未保存",
+      "pin": "固定到屏幕",
+      "pin-title": "已固定的截图",
+      "saved-in": "已保存到 {folder}",
+      "saving": "正在保存…",
+      "title": "截图预览",
+      "unlock": "解锁"
+    },
+    "same-area": "上次的区域",
+    "save-in": "保存至",
+    "screen": "屏幕",
+    "seconds": "{seconds} 秒",
+    "selection": {
+      "area": "已选区域，{size} 像素",
+      "screen": "已选屏幕 {screen}",
+      "window": "已选窗口，{size} 像素"
+    },
+    "shown": "显示",
+    "stop-timer": "停止计时，剩余 {seconds} 秒",
+    "timer": "计时器",
+    "window": "窗口"
   },
   "clipboard": {
     "actions": {
@@ -1036,6 +1037,23 @@
       "power-saver": "省电"
     }
   },
+  "recording": {
+    "disk-full": "磁盘空间即将耗尽。",
+    "export-failed": "无法保存剪辑部分",
+    "failed": "录屏失败",
+    "leave-out-unavailable": "暂不支持排除窗口。",
+    "outside-screen": "区域不在屏幕内。",
+    "saved": "录屏已保存",
+    "saved-opus": "{file}\n音频为 Opus 格式，部分播放器无法在 MP4 中播放。",
+    "source-gone": "窗口或屏幕已消失。",
+    "stop": "停止",
+    "trim": {
+      "gif": "GIF",
+      "save": "保存",
+      "title": "剪辑",
+      "video": "视频"
+    }
+  },
   "session": {
     "actions": {
       "custom": "自定义",
@@ -1598,18 +1616,17 @@
         "top-right": "右上角"
       },
       "screenshot": {
+        "timer": {
+          "10": "10 秒",
+          "3": "3 秒",
+          "5": "5 秒",
+          "off": "关闭"
+        },
         "format": {
           "jpeg": "JPEG",
           "jxl": "JPEG XL",
           "png": "PNG",
           "webp": "WebP"
-        },
-        "region-modifier": {
-          "alt": "Alt",
-          "ctrl": "Ctrl",
-          "none": "无",
-          "shift": "Shift",
-          "super": "Super"
         }
       },
       "shell": {
@@ -3452,10 +3469,6 @@
           "description": "从编辑器保存成功后自动关闭；直接打开编辑器时同样适用",
           "label": "保存后关闭编辑器"
         },
-        "screenshot-confirm-region": {
-          "description": "框选区域后保持截图界面打开，直到按下 Enter 或 Space 键确认",
-          "label": "确认选区"
-        },
         "screenshot-copy-to-clipboard": {
           "description": "将截取的 PNG 图片复制到剪贴板",
           "label": "复制到剪贴板"
@@ -3473,10 +3486,6 @@
           "description": "保存截图所使用的文件格式；剪贴板复制和管道命令始终接收 PNG 格式",
           "label": "文件格式"
         },
-        "screenshot-freeze-screen": {
-          "description": "框选区域前冻结画面，使动态内容保持静止",
-          "label": "冻结画面"
-        },
         "screenshot-output": {
           "description": "在截图后或在标注编辑器中点击“完成”时执行的操作"
         },
@@ -3492,18 +3501,6 @@
           "description": "JPEG、WebP 和 JPEG XL 文件的压缩质量；设为 100 时以无损方式保存 WebP 和 JPEG XL",
           "label": "图像质量"
         },
-        "screenshot-region-border-width": {
-          "description": "所选区域周围边框的宽度",
-          "label": "选区边框宽度"
-        },
-        "screenshot-region-dim-opacity": {
-          "description": "所选区域周围暗化区域的不透明度",
-          "label": "选区外暗化不透明度"
-        },
-        "screenshot-region-modifier": {
-          "description": "用于移动或调整选区大小的修饰键：按住该键并用鼠标左键拖动可移动选区，右键拖动选区边缘可调整大小（拖动四角可同时调整宽高）；选择“无”（默认）时保持直接拖动调整选区的方式",
-          "label": "移动/调整大小修饰键"
-        },
         "screenshot-remember-last-region": {
           "description": "下次区域截图时自动选中上次的选区（即使上次已取消）",
           "label": "记住上次选区"
@@ -3516,17 +3513,17 @@
           "description": "在截图中包含鼠标指针",
           "label": "显示鼠标指针"
         },
-        "screenshot-show-region-dimensions": {
-          "description": "在调整或移动选区大小时显示尺寸标签",
-          "label": "显示选区尺寸"
-        },
-        "screenshot-show-region-hint": {
-          "description": "在确认选区时显示带有快捷键（复制、保存、取消）的操作提示",
-          "label": "显示选区提示"
-        },
         "screenshot-skip-annotate-on-copy-save": {
           "description": "在区域选择界面中直接复制或保存；按下 Enter 或 Space 键仍会打开编辑器",
           "label": "复制或保存时跳过编辑器"
+        },
+        "screenshot-show-preview": {
+          "description": "截图后显示预览卡片，而不是已保存通知",
+          "label": "显示预览"
+        },
+        "screenshot-timer": {
+          "description": "在截图栏拍摄前保持画面活动并等待此时长",
+          "label": "计时器"
         },
         "settings-expand-all-groups": {
           "description": "展开所有设置组，而不是每页仅展开第一个",
@@ -4074,6 +4071,10 @@
           "power-set": {
             "description": "设置 UPower 电源配置（如 performance、balanced、power-saver）",
             "label": "设置电源配置"
+          },
+          "screenshot": {
+            "description": "在截图栏中选择区域、窗口或屏幕",
+            "label": "截图栏"
           },
           "screenshot-annotate": {
             "description": "冻结画面并标注，然后复制或保存",

@@ -38,6 +38,7 @@ std::vector<PollSource*> Application::currentPollSources() {
   sources.push_back(&m_poll.process);
   if (m_screenRecorder != nullptr) {
     sources.push_back(m_screenRecorder.get());
+    sources.push_back(&m_recordingInterface.pollSource());
   }
   sources.push_back(&m_poll.time);
   if (m_filesProvider != nullptr) {
@@ -84,10 +85,12 @@ std::vector<PollSource*> Application::currentPollSources() {
   sources.push_back(&m_poll.weather);
   sources.push_back(&m_poll.calendar);
   sources.push_back(&m_poll.calendarReminder);
+  sources.push_back(&m_noteReminders);
   sources.push_back(&m_thumbnailService);
   sources.push_back(&m_asyncTextureCache);
   sources.push_back(&m_sharedTextureCache);
   sources.push_back(&m_pixelStreamService);
+  sources.push_back(&m_screenshotService.pollSource());
   static AtspiPollSource atspiPollSource;
   sources.push_back(&atspiPollSource);
   return sources;

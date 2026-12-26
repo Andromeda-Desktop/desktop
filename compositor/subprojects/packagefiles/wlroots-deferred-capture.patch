@@ -350,7 +350,7 @@ index 2e969b4..99661bb 100644
  #include <wlr/render/wlr_renderer.h>
  #include "ext-image-copy-capture-v1-protocol.h"
  #include "render/pixel_format.h"
-+#include "types/capture_copy.h"
++#include <wlr/types/wlr_capture_copy.h>
  
  #define IMAGE_COPY_CAPTURE_MANAGER_V1_VERSION 1
  
@@ -370,7 +370,7 @@ index 2e969b4..99661bb 100644
  		return;
  	}
 +	if (frame->copy != NULL) {
-+		capture_copy_cancel(&frame->copy->copy);
++		wlr_capture_copy_cancel(&frame->copy->copy);
 +		pixman_region32_fini(&frame->copy->damage);
 +		free(frame->copy);
 +	}
@@ -467,7 +467,7 @@ index 2e969b4..99661bb 100644
 +	copy->transform = transform;
 +	copy->presentation_time = *presentation_time;
 +	frame->copy = copy;
-+	capture_copy_start(&copy->copy, renderer, src, dst, NULL, shm,
++	wlr_capture_copy_start(&copy->copy, renderer, src, dst, NULL, shm,
 +		frame_record_dmabuf, frame_handle_copied, frame);
 +}
 +
@@ -492,7 +492,7 @@ index 9916a60..9ac06e8 100644
  #include "wlr-screencopy-unstable-v1-protocol.h"
  #include "render/pixel_format.h"
  #include "render/wlr_renderer.h"
-+#include "types/capture_copy.h"
++#include <wlr/types/wlr_capture_copy.h>
  
  #define SCREENCOPY_MANAGER_VERSION 3
  
@@ -511,7 +511,7 @@ index 9916a60..9ac06e8 100644
  		return;
  	}
 +	if (frame->copy != NULL) {
-+		capture_copy_cancel(&frame->copy->copy);
++		wlr_capture_copy_cancel(&frame->copy->copy);
 +		pixman_region32_fini(&frame->copy->damage);
 +		free(frame->copy);
 +	}
@@ -659,19 +659,19 @@ index 9916a60..9ac06e8 100644
 +	copy->when = event->when;
 +	frame->copy = copy;
 +	// May destroy the frame before it returns.
-+	capture_copy_start(&copy->copy, output->renderer, src_buffer, frame->buffer, &frame->box,
++	wlr_capture_copy_start(&copy->copy, output->renderer, src_buffer, frame->buffer, &frame->box,
 +		frame->buffer_cap == WLR_BUFFER_CAP_DATA_PTR, frame_dma_copy, frame_handle_copied, frame);
  	return;
  
  err:
-diff --git a/include/types/capture_copy.h b/include/types/capture_copy.h
+diff --git a/include/wlr/types/wlr_capture_copy.h b/include/wlr/types/wlr_capture_copy.h
 new file mode 100644
 index 0000000..f30455f
 --- /dev/null
-+++ b/include/types/capture_copy.h
++++ b/include/wlr/types/wlr_capture_copy.h
 @@ -0,0 +1,46 @@
-+#ifndef TYPES_CAPTURE_COPY_H
-+#define TYPES_CAPTURE_COPY_H
++#ifndef WLR_TYPES_WLR_CAPTURE_COPY_H
++#define WLR_TYPES_WLR_CAPTURE_COPY_H
 +
 +#include <stdbool.h>
 +#include <wlr/util/box.h>
@@ -707,13 +707,13 @@ index 0000000..f30455f
 +};
 +
 +// done runs once, possibly inside this call; the copy is idle again then.
-+void capture_copy_start(struct capture_copy *copy, struct wlr_renderer *renderer,
++void wlr_capture_copy_start(struct capture_copy *copy, struct wlr_renderer *renderer,
 +	struct wlr_buffer *src, struct wlr_buffer *dst, const struct wlr_box *src_box, bool shm,
 +	bool (*record_dmabuf)(void *data, struct wlr_buffer *src),
 +	void (*done)(void *data, bool ok), void *data);
 +
 +// Drops a copy in progress without calling done. No-op when idle.
-+void capture_copy_cancel(struct capture_copy *copy);
++void wlr_capture_copy_cancel(struct capture_copy *copy);
 +
 +#endif
 diff --git a/types/capture_copy.c b/types/capture_copy.c
@@ -726,7 +726,7 @@ index 0000000..34b5bb9
 +#include <wlr/render/wlr_renderer.h>
 +#include <wlr/render/wlr_texture.h>
 +#include <wlr/types/wlr_buffer.h>
-+#include "types/capture_copy.h"
++#include <wlr/types/wlr_capture_copy.h>
 +
 +static void handle_renderer_ready(void *data, bool ok);
 +static void handle_copied(void *data, bool ok);
@@ -811,7 +811,7 @@ index 0000000..34b5bb9
 +	finish(copy, ok && (!copy->shm || read_shm(copy)));
 +}
 +
-+void capture_copy_start(struct capture_copy *copy, struct wlr_renderer *renderer,
++void wlr_capture_copy_start(struct capture_copy *copy, struct wlr_renderer *renderer,
 +		struct wlr_buffer *src, struct wlr_buffer *dst, const struct wlr_box *src_box, bool shm,
 +		bool (*record_dmabuf)(void *data, struct wlr_buffer *src),
 +		void (*done)(void *data, bool ok), void *data) {
@@ -830,7 +830,7 @@ index 0000000..34b5bb9
 +	wlr_renderer_kick(renderer, handle_renderer_ready, copy);
 +}
 +
-+void capture_copy_cancel(struct capture_copy *copy) {
++void wlr_capture_copy_cancel(struct capture_copy *copy) {
 +	switch (copy->state) {
 +	case CAPTURE_COPY_IDLE:
 +		return;

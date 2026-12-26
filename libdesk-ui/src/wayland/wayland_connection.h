@@ -47,11 +47,13 @@ struct zxdg_exporter_v2;
 struct zxdg_importer_v2;
 struct xdg_activation_v1;
 struct xdg_system_bell_v1;
+struct xdg_toplevel_tag_manager_v1;
 struct zxdg_decoration_manager_v1;
 struct zwp_text_input_manager_v3;
 struct hyprland_focus_grab_manager_v1;
 struct wp_fractional_scale_manager_v1;
 struct wp_viewporter;
+struct wp_single_pixel_buffer_manager_v1;
 struct wp_presentation;
 struct wl_data_device_manager;
 struct zwlr_output_manager_v1;
@@ -217,6 +219,7 @@ public:
   [[nodiscard]] FocusGrabService* focusGrabService() const noexcept;
   [[nodiscard]] TextInputService* textInputService() const noexcept override;
   [[nodiscard]] wp_viewporter* viewporter() const noexcept;
+  [[nodiscard]] wp_single_pixel_buffer_manager_v1* singlePixelBuffers() const noexcept { return m_singlePixelBuffers; }
   [[nodiscard]] wp_presentation* presentation() const noexcept { return m_presentation; }
   [[nodiscard]] wl_data_device_manager* dataDeviceManager() const noexcept { return m_dataDeviceManager; }
   // Created on first use; nullptr without a data device manager or seat.
@@ -230,6 +233,7 @@ public:
   // Created on first use; nullptr when the compositor has no primary selection.
   [[nodiscard]] PrimarySelection* primarySelection();
   void setClipboardChangedCallback(std::function<void()> changed) override;
+  [[nodiscard]] std::vector<std::string> clipboardTypes() override;
   void readClipboard(
       const std::vector<std::string>& accepted, std::function<void(const std::string& mime, std::string bytes)> done,
       std::size_t maxBytes
@@ -255,6 +259,7 @@ public:
   [[nodiscard]] zwlr_layer_shell_v1* layerShell() const noexcept;
   [[nodiscard]] xdg_wm_base* xdgWmBase() const noexcept;
   [[nodiscard]] zxdg_decoration_manager_v1* decorationManager() const noexcept { return m_decorationManager; }
+  [[nodiscard]] xdg_toplevel_tag_manager_v1* toplevelTagManager() const noexcept { return m_toplevelTagManager; }
   [[nodiscard]] ext_idle_notifier_v1* idleNotifier() const noexcept;
   /// Inhibitor-aware idle notification (`get_idle_notification`); honors `zwp_idle_inhibitor_v1`.
   [[nodiscard]] ext_idle_notification_v1* createIdleNotification(std::uint32_t timeoutMs) const;
@@ -403,6 +408,7 @@ private:
   mutable wayland::ActivationRequests m_tokenRequests;
   xdg_system_bell_v1* m_systemBell = nullptr;
   zxdg_decoration_manager_v1* m_decorationManager = nullptr;
+  xdg_toplevel_tag_manager_v1* m_toplevelTagManager = nullptr;
   ext_idle_notifier_v1* m_idleNotifier = nullptr;
   zwp_idle_inhibit_manager_v1* m_idleInhibitManager = nullptr;
   zwp_keyboard_shortcuts_inhibit_manager_v1* m_shortcutsInhibitManager = nullptr;
@@ -423,6 +429,7 @@ private:
   std::unique_ptr<PrimarySelection> m_primarySelection;
   zwp_primary_selection_device_manager_v1* m_primarySelectionManager = nullptr;
   wp_viewporter* m_viewporter = nullptr;
+  wp_single_pixel_buffer_manager_v1* m_singlePixelBuffers = nullptr;
   wp_presentation* m_presentation = nullptr;
   wl_data_device_manager* m_dataDeviceManager = nullptr;
   bool m_backgroundEffectBlurSupported = false;

@@ -27,54 +27,13 @@
     }
   },
   "bar": {
-    "annotate": {
-      "capture-new-region": "Captează o regiune nouă (renunță la editarea curentă)",
-      "close": "Închide editorul",
-      "color-black": "Negru",
-      "color-blue": "Albastru",
-      "color-green": "Verde",
-      "color-orange": "Portocaliu",
-      "color-purple": "Violet",
-      "color-red": "Roșu",
-      "color-white": "Alb",
-      "color-yellow": "Galben",
-      "copy": "Copiază imaginea adnotată (Ctrl+C)",
-      "cursor": "Arată cursorul capturat împreună cu ecranul (p)",
-      "cursor-capture-failed": "Comutarea cursorului indisponibilă: compositorul nu a putut furniza o imagine separată a cursorului",
-      "cursor-live": "Îngheață mai întâi ecranul pentru a schimba cursorul capturat (Z)",
-      "cursor-not-captured": "Comutarea cursorului indisponibilă: acest compositor nu acceptă capturarea separată a cursorului",
-      "done": "Aplică setările capturii de ecran (Enter)",
-      "fill-off": "Umplere formă: oprită (f)",
-      "fill-opaque": "Umplere formă: opacă (f)",
-      "fill-semi": "Umplere formă: semitransparentă (f)",
-      "freeze": "Îngheață ecranul sub desen (z)",
-      "move-toolbar": "Trage pentru a muta bara de instrumente",
-      "redo": "Refă (Ctrl+Shift+Z)",
-      "save": "Salvează imaginea adnotată (Ctrl+S)",
-      "size-decrease": "Mai subțire ([)",
-      "size-increase": "Mai gros (])",
-      "size-large": "Mare",
-      "size-medium": "Medie",
-      "size-small": "Mică",
-      "tool-arrow": "Săgeată (a) · ține Shift pentru unghi fix",
-      "tool-blur": "Estompează o regiune (u)",
-      "tool-brush": "Pensulă (b)",
-      "tool-circle": "Elipsă (o) · ține Shift pentru cerc",
-      "tool-crop": "Decupează exportul (c)",
-      "tool-eraser": "Gumă (e)",
-      "tool-highlighter": "Evidențiator (h)",
-      "tool-line": "Linie (l) · ține Shift pentru unghi fix",
-      "tool-move": "Mută o adnotare (m)",
-      "tool-numbering": "Marcaj numerotat (n)",
-      "tool-rectangle": "Dreptunghi (s) · ține Shift pentru pătrat",
-      "tool-text": "Text (t)",
-      "undo": "Anulează (Ctrl+Z)"
-    },
     "screenshot": {
-      "annotate-export-failed": "Crearea imaginii adnotate a eșuat",
-      "choose-display": "Alege ecranul",
-      "confirm-region": "{copy} pentru a copia · {save} pentru a salva · Enter sau Space pentru valorile implicite · {cancel} pentru a anula · Trage pentru a reselecta",
       "fullscreen": "Ecran complet",
+      "markup-failed": "Fereastra de adnotare nu s-a deschis",
+      "markup-failed-body": "Captura de ecran a fost livrată așa cum a fost făcută.",
+      "markup-reopen": "Deschide din nou",
+      "markup-stopped": "Fereastra de adnotare s-a oprit",
+      "markup-stopped-body": "Marcajele tale s-au pierdut, așa că nimic nu a fost copiat sau salvat.",
       "overlay-alloc-failed": "Nu s-a putut afișa suprapunerea pentru captură (memorie video GPU insuficientă?)",
       "region": "Selectează regiunea"
     },
@@ -181,6 +140,48 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Toate ecranele",
+    "area": "Zonă",
+    "capture": "Capturează",
+    "copy": "Copiază imediat",
+    "hidden": "Ascuns",
+    "name": "Captură de ecran",
+    "options": "Opțiuni",
+    "other-folder": "Altul în Setări…",
+    "photo": "Foto",
+    "pointer": "Indicator",
+    "preview": {
+      "close": "Închide",
+      "copied": "Copiată",
+      "copy": "Copiază",
+      "copying": "Se copiază…",
+      "lock": "Blochează",
+      "mark-up": "Adnotează",
+      "not-copied": "Necopiată",
+      "not-saved": "Nesalvată: {reason}",
+      "not-saved-short": "Nesalvată",
+      "pin": "Fixează pe ecran",
+      "pin-title": "Captură de ecran fixată",
+      "saved-in": "Salvată în {folder}",
+      "saving": "Se salvează…",
+      "title": "Previzualizare captură de ecran",
+      "unlock": "Deblochează"
+    },
+    "same-area": "Aceeași zonă ca data trecută",
+    "save-in": "Salvează în",
+    "screen": "Ecran",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Zonă selectată, {size} pixeli",
+      "screen": "Ecran selectat {screen}",
+      "window": "Fereastră selectată, {size} pixeli"
+    },
+    "shown": "Afișat",
+    "stop-timer": "Oprește cronometrul, mai sunt {seconds} s",
+    "timer": "Cronometru",
+    "window": "Fereastră"
   },
   "clipboard": {
     "actions": {
@@ -1040,6 +1041,23 @@
       "power-saver": "Economisire energie"
     }
   },
+  "recording": {
+    "disk-full": "Discul este aproape plin.",
+    "export-failed": "Nu s-a putut salva partea tăiată",
+    "failed": "Înregistrarea a eșuat",
+    "leave-out-unavailable": "O fereastră nu poate fi exclusă încă.",
+    "outside-screen": "Zona nu se află pe un ecran.",
+    "saved": "Înregistrare salvată",
+    "saved-opus": "{file}\nSunetul este Opus. Unele playere nu îl pot reda într-un MP4.",
+    "source-gone": "Fereastra sau ecranul a dispărut.",
+    "stop": "Oprește",
+    "trim": {
+      "gif": "GIF",
+      "save": "Salvează",
+      "title": "Taie",
+      "video": "Video"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Personalizat",
@@ -1602,18 +1620,17 @@
         "top-right": "Sus-dreapta"
       },
       "screenshot": {
+        "timer": {
+          "10": "10 secunde",
+          "3": "3 secunde",
+          "5": "5 secunde",
+          "off": "Oprit"
+        },
         "format": {
           "jpeg": "JPEG",
           "jxl": "JPEG XL",
           "png": "PNG",
           "webp": "WebP"
-        },
-        "region-modifier": {
-          "alt": "Alt",
-          "ctrl": "Ctrl",
-          "none": "Niciunul",
-          "shift": "Shift",
-          "super": "Super"
         }
       },
       "shell": {
@@ -3468,10 +3485,6 @@
           "description": "Închide după o salvare reușită din editor, inclusiv când acesta este deschis direct",
           "label": "Închide editorul după salvare"
         },
-        "screenshot-confirm-region": {
-          "description": "După desenarea unei regiuni, menține suprapunerea deschisă până când confirmi cu Enter sau Space",
-          "label": "Confirmă regiunea"
-        },
         "screenshot-copy-on-close": {
           "description": "Copiază imaginea adnotată în clipboard la închiderea editorului cu tasta de anulare sau butonul de închidere",
           "label": "Copiază la închidere"
@@ -3493,10 +3506,6 @@
           "description": "Formatul fișierului pentru capturile de ecran salvate; copiile în clipboard și comenzile pipe primesc întotdeauna PNG",
           "label": "Formatul fișierului"
         },
-        "screenshot-freeze-screen": {
-          "description": "Capturează desktopul înainte de selectarea regiunii, astfel încât conținutul în mișcare să rămână nemișcat",
-          "label": "Îngheață ecranul"
-        },
         "screenshot-output": {
           "description": "Acțiunile aplicate după captură sau când alegi Gata în editorul de adnotări."
         },
@@ -3512,18 +3521,6 @@
           "description": "Calitatea compresiei pentru fișierele JPEG, WebP și JPEG XL; 100 salvează WebP și JPEG XL fără pierderi",
           "label": "Calitate"
         },
-        "screenshot-region-border-width": {
-          "description": "Lățimea chenarului din jurul regiunii selectate",
-          "label": "Grosimea chenarului regiunii"
-        },
-        "screenshot-region-dim-opacity": {
-          "description": "Opacitatea zonei întunecate din jurul regiunii selectate",
-          "label": "Opacitatea întunecării regiunii"
-        },
-        "screenshot-region-modifier": {
-          "description": "Modificator pentru a muta sau redimensiona o regiune selectată: trage cu butonul stâng pentru a muta, trage cu butonul drept pentru a redimensiona din treimile exterioare (colțurile redimensionează ambele axe). Niciunul (implicit) păstrează comportamentul simplu de tragere pentru ajustare",
-          "label": "Modificator mutare/redimensionare"
-        },
         "screenshot-remember-last-region": {
           "description": "Preselectează ultima regiune (inclusiv după anulare) la următoarea captură de regiune",
           "label": "Reține ultima regiune"
@@ -3536,17 +3533,17 @@
           "description": "Include cursorul mouse-ului în capturile de ecran",
           "label": "Arată cursorul"
         },
-        "screenshot-show-region-dimensions": {
-          "description": "Arată badge-ul cu dimensiunea în timpul redimensionării sau mutării unei regiuni",
-          "label": "Arată dimensiunile regiunii"
-        },
-        "screenshot-show-region-hint": {
-          "description": "Arată indiciul de confirmare cu comenzile rapide (Copiază, Salvează, Anulează) în timpul confirmării unei regiuni",
-          "label": "Arată indiciul regiunii"
-        },
         "screenshot-skip-annotate-on-copy-save": {
           "description": "Copiază și Salvează în suprapunerea regiunii livrează imediat; Enter și Space deschid în continuare editorul",
           "label": "Omite editorul la copiere sau salvare"
+        },
+        "screenshot-show-preview": {
+          "description": "Arată un card de previzualizare după o captură de ecran în locul unei notificări de salvare",
+          "label": "Arată previzualizarea"
+        },
+        "screenshot-timer": {
+          "description": "Așteaptă atât timp, cu ecranele în mișcare, înainte ca bara de captură să facă poza",
+          "label": "Cronometru"
         },
         "settings-expand-all-groups": {
           "description": "Deschide toate grupurile de setări extinse, în loc de doar primul de pe fiecare pagină",
@@ -4094,6 +4091,10 @@
           "power-set": {
             "description": "Setează profilul de energie UPower (de ex. performance, balanced, power-saver)",
             "label": "Setează profilul de energie"
+          },
+          "screenshot": {
+            "description": "Alege o zonă, o fereastră sau un ecran în bara de captură",
+            "label": "Bară de captură"
           },
           "screenshot-annotate": {
             "description": "Îngheață ecranul și adnotează-l, apoi copiază sau salvează",

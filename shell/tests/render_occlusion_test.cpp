@@ -248,6 +248,23 @@ namespace {
     return pixels;
   }
 
+  // How far a channel may be off. A repaint crops a fading node's layer, which can put a vertex on the next 1/256 pixel;
+  // one draw then rounds one step apart, and content that goes through a layer is rounded twice.
+  int tolerance(const Scene& scene, std::size_t px) {
+    const auto x = static_cast<float>(px % kSize) + 0.5F;
+    const auto y = static_cast<float>(px / kSize) + 0.5F;
+    const bool layered = std::ranges::any_of(scene.faded, [&](const Node* node) {
+      float left = 0.0F;
+      float top = 0.0F;
+      for (const Node* at = node; at != nullptr; at = at->parent()) {
+        left += at->x();
+        top += at->y();
+      }
+      return node->fadesChildren() && x >= left && x < left + node->width() && y >= top && y < top + node->height();
+    });
+    return layered ? 2 : 1;
+  }
+
   void prepare(RenderContext& context, RenderTarget& target) {
     target.createOffscreen(context);
     target.setContentScale(1.0F);
@@ -300,7 +317,8 @@ int main() {
       const std::vector<std::uint8_t> want = render(context, full, next->root);
       reference = std::move(next);
       for (std::size_t i = 0; i < got.size(); ++i) {
-        if (std::abs(int{got[i]} - int{want[i]}) > 1) {
+        const int off = std::abs(int{got[i]} - int{want[i]});
+        if (off > 1 && off > tolerance(scene, i / 4)) {
           const std::size_t px = i / 4;
           std::println(stderr, "seed {} edit {}: pixel {},{} channel {}: damage repaint {} vs full {}", seed, step,
                        px % kSize, px / kSize, i % 4, got[i], want[i]);

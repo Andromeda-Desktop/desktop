@@ -27,26 +27,13 @@
     }
   },
   "bar": {
-    "annotate": {
-      "color-black": "Siyah",
-      "color-blue": "Mavi",
-      "color-green": "Yeşil",
-      "color-orange": "Turuncu",
-      "color-purple": "Mor",
-      "color-red": "Kırmızı",
-      "color-white": "Beyaz",
-      "color-yellow": "Sarı",
-      "redo": "İleri al (Ctrl+Shift+Z)",
-      "size-large": "Büyük",
-      "size-medium": "Orta",
-      "size-small": "Küçük",
-      "tool-text": "Metin (t)",
-      "undo": "Geri al (Ctrl+Z)"
-    },
     "screenshot": {
-      "choose-display": "Ekran seçin",
-      "confirm-region": "Kopyalamak için {copy} · Kaydetmek için {save} · Varsayılanlar için Enter veya Space · İptal etmek için {cancel} · Tekrar seçmek için sürükle",
       "fullscreen": "Tam ekran",
+      "markup-failed": "İşaretleme penceresi açılmadı",
+      "markup-failed-body": "Ekran görüntüsü çekildiği gibi teslim edildi.",
+      "markup-reopen": "Yeniden Aç",
+      "markup-stopped": "İşaretleme penceresi durdu",
+      "markup-stopped-body": "İşaretleriniz kayboldu, bu yüzden hiçbir şey kopyalanmadı veya kaydedilmedi.",
       "overlay-alloc-failed": "Ekran görüntüsü menüsü gösterilemedi (Ekran kartınızın belleği dolmuş olabilir)",
       "region": "Bölge seç"
     },
@@ -151,6 +138,48 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Tüm ekranlar",
+    "area": "Alan",
+    "capture": "Yakala",
+    "copy": "Hemen kopyala",
+    "hidden": "Gizli",
+    "name": "Ekran görüntüsü",
+    "options": "Seçenekler",
+    "other-folder": "Ayarlar'da diğeri…",
+    "photo": "Fotoğraf",
+    "pointer": "İmleç",
+    "preview": {
+      "close": "Kapat",
+      "copied": "Kopyalandı",
+      "copy": "Kopyala",
+      "copying": "Kopyalanıyor…",
+      "lock": "Kilitle",
+      "mark-up": "İşaretle",
+      "not-copied": "Kopyalanmadı",
+      "not-saved": "Kaydedilmedi: {reason}",
+      "not-saved-short": "Kaydedilmedi",
+      "pin": "Ekrana sabitle",
+      "pin-title": "Sabitlenmiş ekran görüntüsü",
+      "saved-in": "{folder} konumuna kaydedildi",
+      "saving": "Kaydediliyor…",
+      "title": "Ekran görüntüsü önizlemesi",
+      "unlock": "Kilidi aç"
+    },
+    "same-area": "Son seferki aynı alan",
+    "save-in": "Kaydetme yeri",
+    "screen": "Ekran",
+    "seconds": "{seconds} sn",
+    "selection": {
+      "area": "Seçili alan, {size} piksel",
+      "screen": "Seçili ekran {screen}",
+      "window": "Seçili pencere, {size} piksel"
+    },
+    "shown": "Görünür",
+    "stop-timer": "Zamanlayıcıyı durdur, {seconds} sn kaldı",
+    "timer": "Zamanlayıcı",
+    "window": "Pencere"
   },
   "clipboard": {
     "actions": {
@@ -880,6 +909,23 @@
       "power-saver": "Güç Tasarrufu"
     }
   },
+  "recording": {
+    "disk-full": "Disk neredeyse dolu.",
+    "export-failed": "Kırpılan bölüm kaydedilemedi",
+    "failed": "Kayıt başarısız oldu",
+    "leave-out-unavailable": "Bir pencere henüz hariç tutulamıyor.",
+    "outside-screen": "Alan bir ekran üzerinde değil.",
+    "saved": "Kayıt kaydedildi",
+    "saved-opus": "{file}\nSesi Opus biçiminde. Bazı oynatıcılar bunu MP4 içinde oynatamaz.",
+    "source-gone": "Pencere veya ekran kayboldu.",
+    "stop": "Durdur",
+    "trim": {
+      "gif": "GIF",
+      "save": "Kaydet",
+      "title": "Kırp",
+      "video": "Video"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Özel",
@@ -1397,6 +1443,14 @@
         "top-center": "Üst Orta",
         "top-left": "Üst Sol",
         "top-right": "Üst Sağ"
+      },
+      "screenshot": {
+        "timer": {
+          "10": "10 saniye",
+          "3": "3 saniye",
+          "5": "5 saniye",
+          "off": "Kapalı"
+        }
       },
       "shell": {
         "panel-placement": {
@@ -2947,10 +3001,6 @@
           "description": "Depolanan uygulama başına odaklı kullanım geçmişini sıfırla",
           "label": "Ekran Süresi Verisini Sıfırla"
         },
-        "screenshot-confirm-region": {
-          "description": "Bir alan çizdikten sonra, Enter veya Boşluk tuşu ile onaylayana kadar ekran alıntısı aracını açık tut",
-          "label": "Alanı Onayla"
-        },
         "screenshot-copy-to-clipboard": {
           "description": "Yakalanan PNG görselini panoya kopyala",
           "label": "Panoya Kopyala"
@@ -2963,10 +3013,6 @@
         "screenshot-filename-pattern": {
           "description": "Uzantısız strftime biçim dizgesi (.png otomatik eklenir); Unix zaman damgası için %s kullanın",
           "label": "Dosya Adı Biçimi"
-        },
-        "screenshot-freeze-screen": {
-          "description": "Alan seçiminden önce masaüstünü yakalayarak hareketli içeriğin sabit kalmasını sağla",
-          "label": "Ekranı Dondur"
         },
         "screenshot-pipe-command": {
           "label": "Aktarım Komutu",
@@ -2987,6 +3033,14 @@
         "screenshot-show-cursor": {
           "description": "Ekran alıntılarına fare imlecini dahil et",
           "label": "İmleci Göster"
+        },
+        "screenshot-show-preview": {
+          "description": "Ekran görüntüsü aldıktan sonra kaydedildi bildirimi yerine bir önizleme kartı göster",
+          "label": "Önizlemeyi Göster"
+        },
+        "screenshot-timer": {
+          "description": "Ekran görüntüsü çubuğu çekmeden önce ekranlar hareket halindeyken bu kadar bekle",
+          "label": "Zamanlayıcı"
         },
         "settings-window-translucent": {
           "description": "Görüntü sunucusu efektleri için Ayarlar arka planını yarı saydam yap",
@@ -3187,6 +3241,10 @@
           },
           "log-level-set": {
             "label": "Günlük seviyesini ayarla"
+          },
+          "screenshot": {
+            "description": "Ekran görüntüsü çubuğunda bir alan, pencere veya ekran seç",
+            "label": "Ekran görüntüsü çubuğu"
           },
           "settings-close": {
             "label": "Ayarları kapat"

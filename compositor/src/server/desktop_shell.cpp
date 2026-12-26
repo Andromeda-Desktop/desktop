@@ -14,6 +14,7 @@
 #include "protocols/action_trail.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
+#include "server/still_capture.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/workspace.h"
@@ -33,7 +34,7 @@ namespace andromeda {
   namespace {
 
     constexpr Logger kLog("desktop-shell");
-    constexpr uint32_t kVersion = 17;
+    constexpr uint32_t kVersion = 18;
     constexpr size_t kMaxAppActivity = 256;
     constexpr size_t kMaxDictationBytes = 4000;
 
@@ -708,7 +709,18 @@ namespace andromeda {
       .large_text_answer = DesktopShell::handleLargeTextAnswer,
       .set_text_input_taps = DesktopShell::handleSetTextInputTaps,
       .set_on_screen_keyboard = DesktopShell::handleSetOnScreenKeyboard,
+      .capture_still = DesktopShell::handleCaptureStill,
   };
+
+  void DesktopShell::handleCaptureStill(wl_client* client, wl_resource* resource, uint32_t id, uint32_t options) {
+    DesktopShell* self = shellFrom(resource);
+    if (self != nullptr && self->m_server.stillCapture() != nullptr) {
+      self->m_server.stillCapture()->create(
+          client, id, (options & DSK_SHELL_V1_STILL_OPTION_POINTER) != 0,
+          (options & DSK_SHELL_V1_STILL_OPTION_SHARED_MEMORY) != 0
+      );
+    }
+  }
 
   void DesktopShell::handlePeek(wl_client* /*client*/, wl_resource* resource, const char* identifier) {
     DesktopShell* self = shellFrom(resource);

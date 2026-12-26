@@ -177,6 +177,7 @@ namespace {
     CHECK(bus.service.focuses.front() == std::make_pair(std::uint32_t{41}, std::int32_t{7}));
     CHECK(heard.lines.size() == 2 && heard.lines[0].number == 0 && heard.lines[0].text == "Hi there");
     CHECK(!heard.lines.empty() && heard.lines[0].words.size() == 1 && heard.lines[1].text.empty());
+    CHECK(heard.lines.size() == 2 && heard.lines[0].read && !heard.lines[1].read);
     bus.service.ended(41, "done");
     bus.service.line(41, 1, "late");
     bus.service.ended(41, "failed");
@@ -205,6 +206,28 @@ namespace {
     bus.service.ended(2, "stopped");
     bus.settle(client);
     CHECK(early.updates == 0 && early.ends.empty() && late.updates == 0 && late.ends.empty());
+  }
+
+  void finishesAReadBeforeAndAfterItsReply() {
+    Bus bus;
+    DbusClient client(*bus.connection);
+    Heard early;
+    Heard late;
+    client.finish(client.read(kPicture, {}, early.reading()));
+    const auto second = client.read(kPicture, {}, late.reading());
+    bus.pump([&] { return bus.service.reads.size() == 2; });
+    bus.service.reply(1);
+    bus.service.reply(2);
+    bus.settle(client);
+    client.finish(second);
+    bus.pump([&] { return bus.service.stops.size() == 2; });
+    CHECK((bus.service.stops == std::vector<std::uint32_t>{1, 2}));
+    CHECK(early.ends.empty() && late.ends.empty());
+    bus.service.ended(1, "stopped");
+    bus.service.ended(2, "stopped");
+    bus.pump([&] { return !early.ends.empty() && !late.ends.empty(); });
+    CHECK(early.ends == std::vector<End>{End::Stopped} && late.ends == std::vector<End>{End::Stopped});
+    CHECK(late.missing == std::vector<std::string>{"cyrillic"});
   }
 
   void reportsARefusalOnceAndNotInsideRead() {
@@ -325,6 +348,7 @@ namespace {
 int main() {
   readsAPicture();
   stopsAReadBeforeAndAfterItsReply();
+  finishesAReadBeforeAndAfterItsReply();
   reportsARefusalOnceAndNotInsideRead();
   endsItsReadsWhenTheServiceLeaves();
   leavesNoCallbackBehind();

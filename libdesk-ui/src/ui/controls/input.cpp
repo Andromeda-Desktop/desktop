@@ -232,6 +232,19 @@ Input::Input()
       m_onFocusGain();
     }
   });
+  area->setOnWindowActive([this](bool active) {
+    if (active == m_windowActive) {
+      return;
+    }
+    m_windowActive = active;
+    if (active) {
+      restartCursorBlink();
+      return;
+    }
+    stopCursorBlink();
+    updateCursorVisibility();
+    markPaintDirty();
+  });
   area->setOnFocusLoss([this] {
     const bool removedPreedit = removePreeditText();
     stopCursorBlink();
@@ -444,6 +457,7 @@ void Input::setValue(std::string_view value) {
     util::secureWipe(m_value);
   }
   resetPreedit();
+  showDropCaret(std::nullopt);
   m_value = std::string(value);
   m_cursorPos = m_value.size();
   m_selectionAnchor = m_cursorPos;
@@ -1157,7 +1171,12 @@ void Input::rebuildCursorStopsFull(Renderer& renderer) {
 
   if (m_value.empty()) {
     if (multiline()) {
-      m_stopRect.push_back(TextCursorStop{0.0F, 0.0F, renderer.fontRowExtent(m_fontSize, m_label->font())});
+      float height = renderer.fontRowExtent(m_fontSize, m_label->font());
+      // Spans give an empty text's row its height as they would the first line typed.
+      if (const auto& spans = m_label->font().spans; spans && !spans->empty() && spans->front().lineHeight > 0.0F) {
+        height = spans->front().lineHeight * renderer.textScale();
+      }
+      m_stopRect.push_back(TextCursorStop{0.0F, 0.0F, height});
     }
     return;
   }
@@ -1356,6 +1375,11 @@ void Input::doLayout(Renderer& renderer) {
     clampScrollOffsetY();
     if (m_lines == Lines::NoWrap) {
       clampScrollOffset();
+    }
+    // Waits for a view with a height.
+    if (m_revealAt && textViewportHeight() > 0.0F) {
+      placeScrollY(m_stopRect[stopIndexForByte(m_cursorPos)].y - textViewportHeight() * *std::exchange(m_revealAt, {}));
+      m_followCaret = false;
     }
     if (m_followCaret) {
       ensureCaretVisible();
@@ -2030,7 +2054,7 @@ std::optional<TextCursorStop> Input::visibleStop(std::size_t byte) const {
 }
 
 void Input::refreshDecorations() {
-  if (!multiline() || m_passwordMode) return;
+  if (!multiline() || m_passwordMode || (m_value.empty() && !m_placeholder.empty())) return;
   Decoration look = decorate(m_value);
   if (composing()) {
     look.markup.clear();
@@ -2240,7 +2264,7 @@ void Input::updateInteractiveGeometry() {
 
     TextCursorStop stop{0.0F, 0.0F, currentLineHeight()};
     if (multilineStopsValid()) {
-      stop = m_stopRect[stopIndexForByte(m_cursorPos)];
+      stop = m_stopRect[stopIndexForByte(m_dropCaret.value_or(m_cursorPos))];
     }
     const float caret = stop.caret > 0.0F ? stop.caret : stop.height;
     m_cursor->setPosition(
@@ -2284,7 +2308,7 @@ void Input::updateInteractiveGeometry() {
   const float cursorHeight =
       std::clamp(controlHeight * kCursorHeightRatio, std::min(kCursorMinHeight, maxCursorHeight), maxCursorHeight);
   const float cursorY = std::round((controlHeight - cursorHeight) * 0.5F);
-  const float cursorX = stopXForByte(m_cursorPos) - m_scrollOffset + m_contentLeadSlack;
+  const float cursorX = stopXForByte(m_dropCaret.value_or(m_cursorPos)) - m_scrollOffset + m_contentLeadSlack;
   m_cursor->setPosition(cursorX, cursorY);
   m_cursor->setFrameSize(kCursorWidth, cursorHeight);
 
@@ -2586,9 +2610,28 @@ LayoutSize Input::doMeasure(Renderer& renderer, const LayoutConstraints& constra
 
 void Input::updateCursorVisibility() {
   const bool focused = m_inputArea != nullptr && m_inputArea->focused();
-  m_cursor->setVisible(focused && m_caretShown);
+  m_cursor->setVisible(m_dropCaret || (focused && m_caretShown && m_windowActive));
   // The blink changes opacity only: a visibility change would lay out the whole window on every blink.
-  m_cursor->setOpacity(m_cursorBlinkVisible ? 1.0F : 0.0F);
+  m_cursor->setOpacity(m_dropCaret || m_cursorBlinkVisible ? 1.0F : 0.0F);
+}
+
+void Input::showDropCaret(std::optional<std::size_t> byte) {
+  if (byte) byte = std::min(*byte, m_value.size());
+  if (byte == m_dropCaret) return;
+  m_dropCaret = byte;
+  updateCursorVisibility();
+  updateInteractiveGeometry();
+  markPaintDirty();
+}
+
+TextInputEdit Input::composition() const {
+  const auto start = std::min(m_preeditStart, m_value.size());
+  return TextInputEdit{
+      .preeditText = m_value.substr(start, m_preeditLen),
+      .preeditCursorBegin = byteOffsetToProtocolInt(m_cursorPos - std::min(start, m_cursorPos)),
+      .preeditCursorEnd = byteOffsetToProtocolInt(m_selectionAnchor - std::min(start, m_selectionAnchor)),
+      .hasPreedit = true,
+  };
 }
 
 void Input::revealCursor() {
@@ -2600,7 +2643,7 @@ void Input::restartCursorBlink() {
   m_cursorBlinkVisible = true;
   updateCursorVisibility();
   markPaintDirty();
-  if (m_caretShown && m_inputArea != nullptr && m_inputArea->focused()) {
+  if (m_caretShown && m_windowActive && m_inputArea != nullptr && m_inputArea->focused()) {
     m_cursorBlinkTimer.start(kCursorBlinkResumeDelay, [this] { startCursorBlink(); });
   } else {
     m_cursorBlinkTimer.stop();
@@ -2622,7 +2665,7 @@ void Input::setCaretShown(bool shown) {
 }
 
 void Input::startCursorBlink() {
-  if (!m_caretShown) {
+  if (!m_caretShown || !m_windowActive) {
     return;
   }
   m_cursorBlinkTimer.startRepeating(std::chrono::milliseconds(static_cast<int>(Tokens::motionCaretBlinkMs)), [this] {

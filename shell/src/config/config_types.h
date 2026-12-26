@@ -562,7 +562,7 @@ struct LockscreenConfig {
                                                    LockscreenTransition::Diamond, LockscreenTransition::Golden,
                                                    LockscreenTransition::Melt};
   float blurIntensity = 0.5F;
-  float tintIntensity = 0.3F;
+  float tintIntensity = Tokens::componentLockDim;
   std::string wallpaper;
   // Per display: connector name -> image path; wins over `wallpaper` on that display.
   std::unordered_map<std::string, std::string> wallpaperOutputs;
@@ -786,6 +786,12 @@ struct OsdConfig {
   bool operator==(const OsdConfig&) const = default;
 };
 
+struct NotesConfig {
+  bool reminders = true; // a line with a day and a time notifies then
+
+  bool operator==(const NotesConfig&) const = default;
+};
+
 struct NotificationConfig {
   bool enableDaemon = true;
   bool showAppName = true;
@@ -952,23 +958,19 @@ struct LauncherProviderConfig {
   bool operator==(const LauncherProviderConfig&) const = default;
 };
 
-// Modifier or key that must be held to move/resize an already selected capture region.
-enum class ScreenshotRegionModifier : std::uint8_t {
-  None = 0,
-  Super = 1,
-  Ctrl = 2,
-  Alt = 3,
-  Shift = 4,
-  Space = 5,
+// How long the capture bar waits, with the screens moving, before it takes the picture. The values are seconds.
+enum class ScreenshotTimer : std::uint8_t {
+  Off = 0,
+  Seconds3 = 3,
+  Seconds5 = 5,
+  Seconds10 = 10,
 };
 
-constexpr EnumOption<ScreenshotRegionModifier> kScreenshotRegionModifiers[] = {
-    {ScreenshotRegionModifier::None, "none", "settings.options.screenshot.region-modifier.none"},
-    {ScreenshotRegionModifier::Super, "super", "settings.options.screenshot.region-modifier.super"},
-    {ScreenshotRegionModifier::Ctrl, "ctrl", "settings.options.screenshot.region-modifier.ctrl"},
-    {ScreenshotRegionModifier::Alt, "alt", "settings.options.screenshot.region-modifier.alt"},
-    {ScreenshotRegionModifier::Shift, "shift", "settings.options.screenshot.region-modifier.shift"},
-    {ScreenshotRegionModifier::Space, "space", "settings.options.screenshot.region-modifier.space"},
+constexpr EnumOption<ScreenshotTimer> kScreenshotTimers[] = {
+    {ScreenshotTimer::Off, "off", "settings.options.screenshot.timer.off"},
+    {ScreenshotTimer::Seconds3, "3", "settings.options.screenshot.timer.3"},
+    {ScreenshotTimer::Seconds5, "5", "settings.options.screenshot.timer.5"},
+    {ScreenshotTimer::Seconds10, "10", "settings.options.screenshot.timer.10"},
 };
 
 // File format for saved screenshots; clipboard copies and pipe commands always receive PNG.
@@ -1086,10 +1088,11 @@ struct ShellConfig {
   struct ScreenshotConfig {
     bool saveToFile = true;
     bool copyToClipboard = true;
-    bool freezeScreen = true;
     bool rememberLastRegion = false;
     bool showCursor = false;
+    ScreenshotTimer timer = ScreenshotTimer::Off;
     bool annotate = false;
+    bool showPreview = true;
     bool pipeToCommand = false;
     // Adds the capture mode (region, window, ...) to saved filenames.
     bool appendModeSuffix = true;
@@ -1665,6 +1668,7 @@ struct Config {
   NotificationConfig notification;
   WeatherConfig weather;
   CalendarConfig calendar;
+  NotesConfig notes;
   SystemConfig system;
   AudioConfig audio;
   BrightnessConfig brightness;
@@ -1695,6 +1699,7 @@ struct ConfigChangeSet {
   bool notification = true;
   bool weather = true;
   bool calendar = true;
+  bool notes = true;
   bool system = true;
   bool audio = true;
   bool brightness = true;

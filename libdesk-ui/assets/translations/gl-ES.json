@@ -28,9 +28,12 @@
   },
   "bar": {
     "screenshot": {
-      "choose-display": "Escolle a pantalla",
-      "confirm-region": "Intro ou Espazo para capturar · Esc para cancelar · arrastra para seleccionar de novo",
       "fullscreen": "Pantalla completa",
+      "markup-failed": "A xanela de marcado non se abriu",
+      "markup-failed-body": "A captura de pantalla entregouse tal como se tomou.",
+      "markup-reopen": "Abrir de novo",
+      "markup-stopped": "A xanela de marcado detívose",
+      "markup-stopped-body": "Perdéronse as túas marcas, así que non se copiou nin gardou nada.",
       "overlay-alloc-failed": "Non se puido mostrar a superposición de captura de pantalla (GPU coa memoria de vídeo chea?)",
       "region": "Seleccionar rexión"
     },
@@ -115,6 +118,48 @@
         "off": "Tempo desactivado"
       }
     }
+  },
+  "capture": {
+    "all-screens": "Todas as pantallas",
+    "area": "Área",
+    "capture": "Capturar",
+    "copy": "Copiar ao instante",
+    "hidden": "Oculto",
+    "name": "Captura de pantalla",
+    "options": "Opcións",
+    "other-folder": "Outra en Axustes…",
+    "photo": "Foto",
+    "pointer": "Punteiro",
+    "preview": {
+      "close": "Pechar",
+      "copied": "Copiada",
+      "copy": "Copiar",
+      "copying": "Copiando…",
+      "lock": "Bloquear",
+      "mark-up": "Marcar",
+      "not-copied": "Non copiada",
+      "not-saved": "Non gardada: {reason}",
+      "not-saved-short": "Non gardada",
+      "pin": "Fixar na pantalla",
+      "pin-title": "Captura de pantalla fixada",
+      "saved-in": "Gardada en {folder}",
+      "saving": "Gardando…",
+      "title": "Vista previa da captura",
+      "unlock": "Desbloquear"
+    },
+    "same-area": "Mesma área que a última vez",
+    "save-in": "Gardar en",
+    "screen": "Pantalla",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Área seleccionada, {size} píxeles",
+      "screen": "Pantalla seleccionada {screen}",
+      "window": "Xanela seleccionada, {size} píxeles"
+    },
+    "shown": "Visible",
+    "stop-timer": "Deter o temporizador, quedan {seconds} s",
+    "timer": "Temporizador",
+    "window": "Xanela"
   },
   "clipboard": {
     "actions": {
@@ -798,6 +843,23 @@
       "power-saver": "Aforro de enerxía"
     }
   },
+  "recording": {
+    "disk-full": "O disco está case cheo.",
+    "export-failed": "Non se puido gardar a parte recortada",
+    "failed": "Fallou a gravación",
+    "leave-out-unavailable": "Aínda non se pode excluír unha xanela.",
+    "outside-screen": "A área non está nunha pantalla.",
+    "saved": "Gravación gardada",
+    "saved-opus": "{file}\nO son é Opus. Algúns reprodutores non o reproducen nun MP4.",
+    "source-gone": "A xanela ou a pantalla xa non está.",
+    "stop": "Deter",
+    "trim": {
+      "gif": "GIF",
+      "save": "Gardar",
+      "title": "Recortar",
+      "video": "Vídeo"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Personalizada",
@@ -1268,6 +1330,14 @@
         "top-center": "Arriba no centro",
         "top-left": "Arriba á esquerda",
         "top-right": "Arriba á dereita"
+      },
+      "screenshot": {
+        "timer": {
+          "10": "10 segundos",
+          "3": "3 segundos",
+          "5": "5 segundos",
+          "off": "Desactivado"
+        }
       },
       "shell": {
         "panel-placement": {
@@ -2566,10 +2636,6 @@
           "description": "Borra o historial gardado de uso en primeiro plano por aplicación",
           "label": "Restablecer datos de tempo de pantalla"
         },
-        "screenshot-confirm-region": {
-          "description": "Despois de debuxar unha rexión, mantén o overlay aberto ata que confirmes con Enter ou Espazo",
-          "label": "Confirmar rexión"
-        },
         "screenshot-copy-to-clipboard": {
           "description": "Coloca o PNG capturado na selección do portapapeis",
           "label": "Copiar ao portapapeis"
@@ -2583,10 +2649,6 @@
           "description": "Patrón strftime sen extensión (.png engádese); usa %s para unix epoch",
           "label": "Patrón do nome de ficheiro"
         },
-        "screenshot-freeze-screen": {
-          "description": "Captura o escritorio antes de seleccionar a rexión para que o contido en movemento quede quieto",
-          "label": "Conxelar pantalla"
-        },
         "screenshot-pipe-command": {
           "label": "Comando de canalización",
           "placeholder": "swappy -f -"
@@ -2598,6 +2660,14 @@
         "screenshot-save-to-file": {
           "description": "Garda as capturas de pantalla como ficheiros PNG no directorio de saída",
           "label": "Gardar en ficheiro"
+        },
+        "screenshot-show-preview": {
+          "description": "Mostrar unha tarxeta de vista previa despois de facer unha captura de pantalla en lugar dunha notificación de gardado",
+          "label": "Mostrar vista previa"
+        },
+        "screenshot-timer": {
+          "description": "Agardar este tempo, coas pantallas en movemento, antes de que a barra de captura tome a imaxe",
+          "label": "Temporizador"
         },
         "show-location": {
           "description": "Mostra o nome da localización nos widgets do tempo",
@@ -2753,6 +2823,14 @@
       "variant-label": "Estilo do botón"
     },
     "widgets": {
+      "actions": {
+        "commands": {
+          "screenshot": {
+            "description": "Escolle unha área, unha xanela ou unha pantalla na barra de captura",
+            "label": "Barra de captura"
+          }
+        }
+      },
       "instances": {
         "cpu": "CPU",
         "date": "Data",

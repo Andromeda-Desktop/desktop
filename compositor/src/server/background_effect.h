@@ -34,6 +34,9 @@ namespace andromeda {
       wlr_surface* surface = nullptr;
       wlr_addon addon{};
       pixman_region32_t pending{};
+      // The region that the last commit applied, as the client set it.
+      pixman_region32_t applied{};
+      // `applied` clipped to the surface size, which can come after the region: the first buffer, a resize.
       pixman_region32_t current{};
       bool pendingSet = false;
       wl_listener clientCommit{};

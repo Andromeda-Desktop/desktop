@@ -78,36 +78,6 @@ namespace andromeda {
       return fields;
     }
 
-    // The [keybinds] keys of `document` that are the same chord as `chord` in another spelling.
-    std::vector<std::string> respellings(const toml::table& document, std::string_view chord) {
-      std::vector<std::string> found;
-      const auto* binds = document["keybinds"].as_table();
-      Keybind wanted;
-      if (binds == nullptr || !parseChord(chord, wanted)) {
-        return found;
-      }
-      for (const auto& [key, value] : *binds) {
-        Keybind bind;
-        if (key.str() != chord && parseChord(key.str(), bind) && sameChord(bind, wanted)) {
-          found.emplace_back(key.str());
-        }
-      }
-      return found;
-    }
-
-    // A settings chord replaces the config.toml chord it parses equal to, whatever its spelling ("Mod+t" over "Mod+T").
-    void dropKeybindsRespelledBy(toml::table& merged, const toml::table& settings) {
-      const auto* overrides = settings["keybinds"].as_table();
-      if (overrides == nullptr) {
-        return;
-      }
-      for (const auto& [chord, value] : *overrides) {
-        for (const std::string& key : respellings(merged, chord.str())) {
-          merged["keybinds"].as_table()->erase(key);
-        }
-      }
-    }
-
     // The settings file carries what a settings app changed, so it merges over config.toml and its includes. A missing
     // file is normal; a broken one fails the load like any other config error.
     bool overlayManagedSettings(toml::table& merged, const std::filesystem::path& file) {
@@ -117,7 +87,7 @@ namespace andromeda {
       }
       try {
         toml::table settings = toml::parse(text, file.string());
-        dropKeybindsRespelledBy(merged, settings);
+        configmerge::dropRespelledKeybinds(merged, settings);
         configmerge::deepMerge(merged, std::move(settings));
         return true;
       } catch (const toml::parse_error& parseError) {
@@ -202,11 +172,10 @@ namespace andromeda {
       try {
         toml::table layer = toml::parse_file(file.string());
         std::set<std::string> displays;
+        toml::table droppedChords;
         for (const setup_layer::Path& path : setup_layer::droppedPaths(layer)) {
           if (path.size() == 2 && path[0] == "keybinds") {
-            for (std::string& key : respellings(result.merged, path[1])) {
-              setup_layer::drop(result.merged, {path[0], std::move(key)});
-            }
+            droppedChords.insert_or_assign(path[1], true);
           }
           setup_layer::drop(result.merged, path);
           if (path.size() > 1 && path[0] == "output") {
@@ -225,8 +194,12 @@ namespace andromeda {
         };
         std::erase_if(result.presets, undeclared("preset"));
         std::erase_if(result.pools, undeclared("pool"));
+        const toml::table* own = layer["settings"].as_table();
+        configmerge::dropRespelledKeybinds(
+            result.merged, toml::table{{"keybinds", std::move(droppedChords)}}, own != nullptr ? *own : toml::table{}
+        );
         if (toml::table* settings = layer["settings"].as_table()) {
-          dropKeybindsRespelledBy(result.merged, *settings);
+          configmerge::dropRespelledKeybinds(result.merged, *settings);
           declareOverrideEffects(result, *settings);
           configmerge::deepMerge(result.merged, std::move(*settings));
         }

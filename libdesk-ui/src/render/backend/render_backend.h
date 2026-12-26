@@ -6,6 +6,7 @@
 
 #include "render/core/color.h"
 #include "render/core/mat3.h"
+#include "render/core/picture_compose.h"
 #include "render/core/render_styles.h"
 #include "render/core/texture_handle.h"
 #include "render/core/terminal_grid_draw.h"
@@ -144,9 +145,31 @@ public:
   [[nodiscard]] virtual bool isReady() const noexcept = 0;
 };
 
+// A picture on its way back from the GPU. Destroy it on the render thread, before the backend.
+class RenderPictureRead {
+public:
+  virtual ~RenderPictureRead() = default;
+
+  // A sync_file fd that signals once map() does not block, -1 when it does not now. The caller owns it.
+  [[nodiscard]] virtual int takeFence() = 0;
+  // The pixels as picture::composeCpu() writes them; empty when they cannot be mapped. Any thread may read them while
+  // this object lives.
+  [[nodiscard]] virtual std::span<const std::uint8_t> map() = 0;
+};
+
 class RenderBackend {
 public:
   virtual ~RenderBackend() = default;
+
+  // Draws `layout` from `textures`, which go with `sources` by index, and reads it back without blocking. Null when the
+  // driver cannot: before GLES 3, a picture over the texture size limit, or no memory.
+  [[nodiscard]] virtual std::unique_ptr<RenderPictureRead> readPicture(
+      const picture::Layout& layout, std::span<const picture::Source> sources, std::span<const TextureId> textures
+  ) = 0;
+  // Whether readPicture() can work at all.
+  [[nodiscard]] virtual bool canReadPictures() = 0;
+  // Builds what the first readPicture() would otherwise build, for an idle moment.
+  virtual void preparePictureRead() = 0;
 
   virtual void initialize(GlSharedContext& shared) = 0;
   virtual void cleanup() = 0;

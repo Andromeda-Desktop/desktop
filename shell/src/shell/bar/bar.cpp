@@ -833,6 +833,28 @@ bool Bar::instanceEffectivelyVisible(const BarInstance& instance) const noexcept
   return instance.slideRoot == nullptr || instance.hideOpacity > 0.5F;
 }
 
+float Bar::bottomReserved(wl_output* output) const {
+  std::int32_t reserved = 0;
+  for (const auto& instance : m_instances) {
+    if (instance->output == output && instance->barConfig.position == "bottom" && shouldReserveExclusiveZone(*instance)
+        && instanceEffectivelyVisible(*instance)) {
+      reserved += reservedBarEdgeDistance(instance->barConfig, m_config->config().shell.shadow);
+    }
+  }
+  return static_cast<float>(reserved);
+}
+
+float Bar::rightReserved(wl_output* output) const {
+  std::int32_t reserved = 0;
+  for (const auto& instance : m_instances) {
+    if (instance->output == output && instance->barConfig.position == "right" && shouldReserveExclusiveZone(*instance)
+        && instanceEffectivelyVisible(*instance)) {
+      reserved += reservedBarEdgeDistance(instance->barConfig, m_config->config().shell.shadow);
+    }
+  }
+  return static_cast<float>(reserved);
+}
+
 bool Bar::instanceAcceptsPointerInput(const BarInstance& instance) const noexcept {
   return barSupportsSlideBehavior(instance.barConfig) || !instance.ipcLayoutReleased;
 }

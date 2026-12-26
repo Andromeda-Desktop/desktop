@@ -23,9 +23,6 @@ namespace {
   constexpr std::string_view kFiredKey = "fired";
   constexpr std::string_view kDigestDateKey = "digest_date";
 
-  // poll() timeouts run on CLOCK_MONOTONIC, which does not advance across suspend. Without a ceiling
-  // a long sleep would resume that much wall-clock time late, so cap how long we stay parked.
-  constexpr int kMaxSleepMs = 5 * 60 * 1000;
   // Outstanding clickable reminders tracked at once. Reminders are infrequent, so this only guards
   // against unbounded growth when they are never clicked.
   constexpr std::size_t kMaxTrackedActionUrls = 32;
@@ -147,12 +144,7 @@ void CalendarReminderMonitor::onConfigReload() {
 }
 
 int CalendarReminderMonitor::pollTimeoutMs() const {
-  if (!active() || !m_nextWake.has_value()) {
-    return -1;
-  }
-  const auto remaining =
-      std::chrono::duration_cast<std::chrono::milliseconds>(*m_nextWake - std::chrono::system_clock::now()).count();
-  return static_cast<int>(std::clamp<std::int64_t>(remaining, 0, kMaxSleepMs));
+  return active() ? calendar::reminderPollTimeoutMs(m_nextWake) : -1;
 }
 
 void CalendarReminderMonitor::tick() { evaluate(std::chrono::system_clock::now()); }

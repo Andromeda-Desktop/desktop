@@ -171,6 +171,13 @@ namespace desk::themes {
     return colorForRole(role);
   }
 
+  Color roleColor(const ThemeSpec& spec, ColorRole role) {
+    if (const auto* builtin = std::get_if<Theme>(&spec)) {
+      return themeColor(*builtin, role);
+    }
+    return colorForRole(role, tokenPalette(isResolvedLightTheme()));
+  }
+
   ThemePalette themePalette(const ThemeSpec& spec) {
     if (const auto* package = std::get_if<ThemePackage>(&spec)) {
       const ThemeAnchorSet& a = isResolvedLightTheme() ? package->light : package->dark;

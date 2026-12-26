@@ -27,54 +27,13 @@
     }
   },
   "bar": {
-    "annotate": {
-      "capture-new-region": "Capturar nova região (descarta a edição atual)",
-      "close": "Fechar editor",
-      "color-black": "Preto",
-      "color-blue": "Azul",
-      "color-green": "Verde",
-      "color-orange": "Laranja",
-      "color-purple": "Roxo",
-      "color-red": "Vermelho",
-      "color-white": "Branco",
-      "color-yellow": "Amarelo",
-      "copy": "Copiar a imagem anotada (Ctrl+C)",
-      "cursor": "Mostrar o ponteiro capturado com a tela (p)",
-      "cursor-capture-failed": "Alternação de ponteiro não disponível: o compositor não pôde prover uma imagem de cursor separada.",
-      "cursor-live": "Congelar a tela primeiro para mudar o ponteiro capturado (Z)",
-      "cursor-not-captured": "Alternação de ponteiro não disponível: este compositor não suporta captura separada de cursor.",
-      "done": "Aplicar as configurações da captura de tela (Enter)",
-      "fill-off": "Preenchimento da forma: desligado (f)",
-      "fill-opaque": "Preenchimento de forma: opaco (f)",
-      "fill-semi": "Preenchimento de forma: semi-transparente (f)",
-      "freeze": "Congelar a tela sob a tinta (z)",
-      "move-toolbar": "Arraste para mover a barra de ferramentas",
-      "redo": "Refazer (Ctrl+Shift+Z)",
-      "save": "Salvar a imagem anotada (Ctrl+S)",
-      "size-decrease": "Mais fino ([)",
-      "size-increase": "Mais grosso (])",
-      "size-large": "Grande",
-      "size-medium": "Médio",
-      "size-small": "Pequeno",
-      "tool-arrow": "Seta (a) · segure Shift para ajustar o ângulo",
-      "tool-blur": "Borrar uma região (u)",
-      "tool-brush": "Pincel (b)",
-      "tool-circle": "Elipse (o) · segure Shift para um círculo",
-      "tool-crop": "Cortar a exportação (c)",
-      "tool-eraser": "Borracha (e)",
-      "tool-highlighter": "Marca-texto (h)",
-      "tool-line": "\"Linha (l) · segure Shift para ajustar o ângulo",
-      "tool-move": "Mover uma anotação (m)",
-      "tool-numbering": "Marcador numerado (n)",
-      "tool-rectangle": "Retângulo (s) · segure Shift para um quadrado",
-      "tool-text": "Texto (t)",
-      "undo": "Desfazer (Ctrl+Z)"
-    },
     "screenshot": {
-      "annotate-export-failed": "Falha ao construir a imagem anotada",
-      "choose-display": "Escolha o monitor",
-      "confirm-region": "{copy} para copiar · {save} para salvar · Enter ou Espaço para padrões · {cancel} para cancelar · Arraste para reselecionar",
       "fullscreen": "Tela cheia",
+      "markup-failed": "A janela de marcação não abriu",
+      "markup-failed-body": "A captura de tela foi entregue como foi tirada.",
+      "markup-reopen": "Abrir novamente",
+      "markup-stopped": "A janela de marcação parou",
+      "markup-stopped-body": "Suas marcações foram perdidas, então nada foi copiado ou salvo.",
       "overlay-alloc-failed": "Não foi possível mostrar a camada de captura de tela (GPU sem memória disponível?",
       "region": "Selecione a área"
     },
@@ -181,6 +140,48 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Todas as telas",
+    "area": "Área",
+    "capture": "Capturar",
+    "copy": "Copiar na hora",
+    "hidden": "Oculto",
+    "name": "Captura de tela",
+    "options": "Opções",
+    "other-folder": "Outra nas Configurações…",
+    "photo": "Foto",
+    "pointer": "Ponteiro",
+    "preview": {
+      "close": "Fechar",
+      "copied": "Copiada",
+      "copy": "Copiar",
+      "copying": "Copiando…",
+      "lock": "Bloquear",
+      "mark-up": "Marcar",
+      "not-copied": "Não copiada",
+      "not-saved": "Não salva: {reason}",
+      "not-saved-short": "Não salva",
+      "pin": "Fixar na tela",
+      "pin-title": "Captura de tela fixada",
+      "saved-in": "Salva em {folder}",
+      "saving": "Salvando…",
+      "title": "Prévia da captura de tela",
+      "unlock": "Desbloquear"
+    },
+    "same-area": "Mesma área da última vez",
+    "save-in": "Salvar em",
+    "screen": "Tela",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Área selecionada, {size} pixels",
+      "screen": "Tela selecionada {screen}",
+      "window": "Janela selecionada, {size} pixels"
+    },
+    "shown": "Visível",
+    "stop-timer": "Parar o temporizador, faltam {seconds} s",
+    "timer": "Temporizador",
+    "window": "Janela"
   },
   "clipboard": {
     "actions": {
@@ -1040,6 +1041,23 @@
       "power-saver": "Econômico"
     }
   },
+  "recording": {
+    "disk-full": "O disco está quase cheio.",
+    "export-failed": "Não foi possível salvar a parte cortada",
+    "failed": "A gravação falhou",
+    "leave-out-unavailable": "Ainda não é possível excluir uma janela.",
+    "outside-screen": "A área não está em uma tela.",
+    "saved": "Gravação salva",
+    "saved-opus": "{file}\nO áudio é Opus. Alguns reprodutores não conseguem reproduzir isso em um MP4.",
+    "source-gone": "A janela ou tela desapareceu.",
+    "stop": "Parar",
+    "trim": {
+      "gif": "GIF",
+      "save": "Salvar",
+      "title": "Cortar",
+      "video": "Vídeo"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Personalizado",
@@ -1602,18 +1620,17 @@
         "top-right": "Topo à direita"
       },
       "screenshot": {
+        "timer": {
+          "10": "10 segundos",
+          "3": "3 segundos",
+          "5": "5 segundos",
+          "off": "Desligado"
+        },
         "format": {
           "jpeg": "JPEG",
           "jxl": "JPEG XL",
           "png": "PNG",
           "webp": "WebP"
-        },
-        "region-modifier": {
-          "alt": "Alt",
-          "ctrl": "Ctrl",
-          "none": "Nenhuma",
-          "shift": "Shift",
-          "super": "Super"
         }
       },
       "shell": {
@@ -3468,10 +3485,6 @@
           "description": "Fechar depois de salvar com sucesso à partir do editor, incluindo quando aberto diretamente",
           "label": "Fecha Editor Depois de Salvar"
         },
-        "screenshot-confirm-region": {
-          "description": "Depois de desenhar uma região, manter o overlay aberto até confirmar com Enter ou Espaço",
-          "label": "Confirmar Região"
-        },
         "screenshot-copy-on-close": {
           "description": "Copiar a imagem anotada para a área de transferência ao fechar o editor com a tecla de cancelar ou o botão de fechar",
           "label": "Copiar ao Fechar"
@@ -3493,10 +3506,6 @@
           "description": "Formato de arquivo para salvar capturas de tela; cópias de área de transferência e comandos pipe sempre recebem PNG",
           "label": "Formato de Arquivo"
         },
-        "screenshot-freeze-screen": {
-          "description": "Captura a área de trabalho antes de selecionar a região para que o conteúdo em movimento permaneça estático",
-          "label": "Congelar Tela"
-        },
         "screenshot-output": {
           "description": "Ações aplicadas após a captura ou quando você escolher Feito no editor de anotações."
         },
@@ -3512,18 +3521,6 @@
           "description": "Qualidade de compressão para arquivo JPEG, WebP e JPEG XL; 100 salva WebP e JPEG XL \"losslessly\"",
           "label": "Qualidade"
         },
-        "screenshot-region-border-width": {
-          "description": "Largura da borda ao redor da região selecionada",
-          "label": "Largura de Borda da Região"
-        },
-        "screenshot-region-dim-opacity": {
-          "description": "Opacidade da área escurecida ao redor da região selecionada",
-          "label": "Opacidade do Escurecimento da Região"
-        },
-        "screenshot-region-modifier": {
-          "description": "Modificador para mover ou redimensionar uma região selecionada: arraste com o botão esquerdo para mover, arraste com o botão direito para redimensionar a partir dos terços externos (os cantos redimensionam em ambos os eixos). Nenhuma opção (padrão) mantém o comportamento padrão de arrastar para ajustar",
-          "label": "Modificador de Movimento/Redimensionamento"
-        },
         "screenshot-remember-last-region": {
           "description": "Pré-selecionar a última região(incluindo depois de cancelar) na próxima captura de tela por região",
           "label": "Lembrar Última Região"
@@ -3536,17 +3533,17 @@
           "description": "Incluir o ponteiro do mouse nas capturas de tela",
           "label": "Mostrar Cursor"
         },
-        "screenshot-show-region-dimensions": {
-          "description": "Mostrar o emblema de tamanho enquanto redimensiona ou move uma região",
-          "label": "Mostrar Dimensões da Região"
-        },
-        "screenshot-show-region-hint": {
-          "description": "Mostrar a dica de confirmação com atalhos de teclado (Copiar, Salvar, Cancelar) enquanto confirma uma região",
-          "label": "Mostrar Sugestão de Região "
-        },
         "screenshot-skip-annotate-on-copy-save": {
           "description": "Copia e Salva na região do overlay é entregue imediatamente; Enter ou Espaço continuam abrindo o editor",
           "label": "Ignora o Editor ao Copiar ou Salvar"
+        },
+        "screenshot-show-preview": {
+          "description": "Mostrar um cartão de prévia após uma captura de tela em vez de uma notificação de salvamento",
+          "label": "Mostrar Prévia"
+        },
+        "screenshot-timer": {
+          "description": "Aguardar esse tempo, com as telas em movimento, antes de a barra de captura tirar a imagem",
+          "label": "Temporizador"
         },
         "settings-expand-all-groups": {
           "description": "Abrir cada grupo de configuração expandido ao invés de somente o primeiro em cada página",
@@ -4094,6 +4091,10 @@
           "power-set": {
             "description": "Definir o perfil de energia UPower (ex.: desempenho, equilibrado, economia de energia)",
             "label": "Definir perfil de energia"
+          },
+          "screenshot": {
+            "description": "Escolha uma área, uma janela ou uma tela na barra de captura",
+            "label": "Barra de captura"
           },
           "screenshot-annotate": {
             "description": "Congelar a tela e anotá-la, depois copiar ou salvar",

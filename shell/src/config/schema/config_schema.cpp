@@ -1952,15 +1952,7 @@ namespace noctalia::config::schema {
                   .tags = "screenshot capture clipboard copy",
               }
           ),
-          field(
-              &ShellConfig::ScreenshotConfig::freezeScreen, "freeze_screen",
-              RowSpec{
-                  .section = "screenshot",
-                  .group = "screenshot-capture",
-                  .label = "shell.screenshot-freeze-screen",
-                  .tags = "screenshot capture freeze region selection",
-              }
-          ),
+          retiredField<ShellConfig::ScreenshotConfig>("freeze_screen"),
           field(
               &ShellConfig::ScreenshotConfig::rememberLastRegion, "remember_last_region",
               RowSpec{
@@ -1979,6 +1971,16 @@ namespace noctalia::config::schema {
                   .tags = "screenshot capture show cursor pointer mouse",
               }
           ),
+          enumField(
+              &ShellConfig::ScreenshotConfig::timer, "timer", kScreenshotTimers,
+              RowSpec{
+                  .kind = RowSpec::Kind::Select,
+                  .section = "screenshot",
+                  .group = "screenshot-capture",
+                  .label = "shell.screenshot-timer",
+                  .tags = "screenshot capture timer delay countdown wait",
+              }
+          ),
           field(
               &ShellConfig::ScreenshotConfig::annotate, "annotate",
               RowSpec{
@@ -1986,6 +1988,15 @@ namespace noctalia::config::schema {
                   .group = "screenshot-annotation",
                   .label = "shell.screenshot-annotate",
                   .tags = "screenshot annotate annotation draw edit markup",
+              }
+          ),
+          field(
+              &ShellConfig::ScreenshotConfig::showPreview, "show_preview",
+              RowSpec{
+                  .section = "screenshot",
+                  .group = "screenshot-annotation",
+                  .label = "shell.screenshot-show-preview",
+                  .tags = "screenshot preview card thumbnail drag pin after",
               }
           ),
           field(
@@ -2585,6 +2596,21 @@ namespace noctalia::config::schema {
             &CalendarConfig::accounts, "account", calendarAccountSchema(),
             [](CalendarConfig::Account& a, std::string_view id) { a.id = std::string(id); },
             [](const CalendarConfig::Account& a) { return a.id; }, true
+        ),
+    };
+    return s;
+  }
+
+  const Schema<NotesConfig>& notesSchema() {
+    static const Schema<NotesConfig> s = {
+        field(
+            &NotesConfig::reminders, "reminders",
+            RowSpec{
+                .section = "calendar",
+                .group = "calendar-reminders",
+                .label = "services.note-reminders",
+                .tags = "note reminder notification alarm time",
+            }
         ),
     };
     return s;

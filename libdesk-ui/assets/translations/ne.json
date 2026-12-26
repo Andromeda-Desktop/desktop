@@ -86,75 +86,13 @@
     }
   },
   "bar": {
-    "annotate": {
-      "backdrop": "पृष्ठभूमि",
-      "backdrop-angle": "कोण",
-      "backdrop-enabled": "पृष्ठभूमि",
-      "backdrop-gradient": "ग्रेडियन्ट",
-      "backdrop-padding": "किनाराको खाली ठाउँ",
-      "backdrop-radius": "कुनाहरू",
-      "backdrop-shadow": "छायाँ",
-      "backdrop-shadow-blur": "धमिलोपन",
-      "backdrop-shadow-offset-x": "X दूरी",
-      "backdrop-shadow-offset-y": "Y दूरी",
-      "backdrop-shadow-opacity": "अपारदर्शिता",
-      "capture-new-region": "नयाँ क्षेत्र खिच्नुहोस् (हालको सम्पादन हट्छ)",
-      "close": "सम्पादक बन्द गर्नुहोस्",
-      "color-black": "कालो (8)",
-      "color-blue": "नीलो (4)",
-      "color-green": "हरियो (3)",
-      "color-orange": "सुन्तला (5)",
-      "color-purple": "बैजनी (6)",
-      "color-red": "रातो (1)",
-      "color-white": "सेतो (7)",
-      "color-yellow": "पहेँलो (2)",
-      "copy": "चिन्ह लगाइएको तस्बिर कपी गर्नुहोस् (Ctrl+C)",
-      "cursor": "स्क्रिनसँगै खिचिएको कर्सर देखाउनुहोस् (p)",
-      "cursor-capture-failed": "कर्सर देखाउने/लुकाउने सुविधा उपलब्ध छैन: कम्पोजिटरले कर्सरको छुट्टै तस्बिर दिन सकेन",
-      "cursor-live": "खिचिएको कर्सर बदल्न पहिले स्क्रिन रोक्नुहोस् (Z)",
-      "cursor-not-captured": "कर्सर देखाउने/लुकाउने सुविधा उपलब्ध छैन: यो कम्पोजिटरले कर्सर छुट्टै खिच्न सक्दैन",
-      "done": "स्क्रिनसटका सेटिङ लागू गर्नुहोस् (Enter)",
-      "fill-off": "आकारको भराइ: छैन (f)",
-      "fill-opaque": "आकारको भराइ: अपारदर्शी (f)",
-      "fill-semi": "आकारको भराइ: अर्धपारदर्शी (f)",
-      "freeze": "मसीमुनिको स्क्रिन रोक्नुहोस् (z)",
-      "gradient-graphite": "ग्रेफाइट",
-      "gradient-mint": "पुदिना",
-      "gradient-paper": "कागज",
-      "gradient-sky": "आकाश",
-      "gradient-sunset": "सूर्यास्त",
-      "gradient-theme": "थिम",
-      "gradient-theme-accent": "थिमको मुख्य रङ",
-      "gradient-theme-soft": "थिमको नरम रङ",
-      "gradient-theme-subtle": "थिमको हल्का रङ",
-      "move-toolbar": "टुलबार सार्न तान्नुहोस्",
-      "redo": "फेरि गर्नुहोस् (Ctrl+Shift+Z)",
-      "save": "चिन्ह लगाइएको तस्बिर सेभ गर्नुहोस् (Ctrl+S)",
-      "size-decrease": "पातलो ([)",
-      "size-increase": "मोटो (])",
-      "size-large": "ठूलो",
-      "size-medium": "मध्यम",
-      "size-small": "सानो",
-      "stroke": "रङ र मोटाइ",
-      "tool-arrow": "तीर (a) · कोण मिलाउन Shift थिचिराख्नुहोस्",
-      "tool-blur": "कुनै क्षेत्र धमिलो पार्नुहोस् (u)",
-      "tool-brush": "ब्रस (b)",
-      "tool-circle": "दीर्घवृत्त (o) · वृत्तका लागि Shift थिचिराख्नुहोस्",
-      "tool-crop": "निर्यात हुने भाग काट्नुहोस् (c)",
-      "tool-eraser": "मेटाउने (e)",
-      "tool-highlighter": "हाइलाइटर (h)",
-      "tool-line": "रेखा (l) · कोण मिलाउन Shift थिचिराख्नुहोस्",
-      "tool-move": "चिन्ह सार्नुहोस् (m)",
-      "tool-numbering": "नम्बर चिन्ह (n)",
-      "tool-rectangle": "आयत (s) · वर्गका लागि Shift थिचिराख्नुहोस्",
-      "tool-text": "पाठ (t)",
-      "undo": "पहिलेकै गर्नुहोस् (Ctrl+Z)"
-    },
     "screenshot": {
-      "annotate-export-failed": "चिन्ह लगाइएको तस्बिर बनाउन सकिएन",
-      "choose-display": "डिस्प्ले छान्नुहोस्",
-      "confirm-region": "कपी गर्न {copy} · सेभ गर्न {save} · पूर्वनिर्धारितका लागि Enter वा Space · रद्द गर्न {cancel} · फेरि छान्न तान्नुहोस्",
       "fullscreen": "पूरा स्क्रिन",
+      "markup-failed": "मार्क-अप विन्डो खुलेन",
+      "markup-failed-body": "स्क्रिनसट खिचिएकै अवस्थामा पठाइयो।",
+      "markup-reopen": "फेरि खोल्नुहोस्",
+      "markup-stopped": "मार्क-अप विन्डो रोकियो",
+      "markup-stopped-body": "तपाईंका चिन्हहरू हराए, त्यसैले केही पनि प्रतिलिपि वा बचत भएन।",
       "overlay-alloc-failed": "स्क्रिनसटको ओभरले देखाउन सकिएन (GPU को भिडियो मेमोरी सकियो?)",
       "region": "क्षेत्र छान्नुहोस्"
     },
@@ -297,6 +235,48 @@
       "close": "विन्डो बन्द गर्नुहोस्",
       "quit": "{app} बन्द गर्नुहोस्"
     }
+  },
+  "capture": {
+    "all-screens": "सबै स्क्रिन",
+    "area": "क्षेत्र",
+    "capture": "खिच्नुहोस्",
+    "copy": "तुरुन्तै प्रतिलिपि गर्नुहोस्",
+    "hidden": "लुकेको",
+    "name": "स्क्रिनसट",
+    "options": "विकल्पहरू",
+    "other-folder": "सेटिङमा अर्को…",
+    "photo": "तस्बिर",
+    "pointer": "पोइन्टर",
+    "preview": {
+      "close": "बन्द गर्नुहोस्",
+      "copied": "कपी भयो",
+      "copy": "कपी गर्नुहोस्",
+      "copying": "कपी हुँदै…",
+      "lock": "लक गर्नुहोस्",
+      "mark-up": "मार्क-अप",
+      "not-copied": "कपी भएन",
+      "not-saved": "सेभ भएन: {reason}",
+      "not-saved-short": "सेभ भएन",
+      "pin": "स्क्रिनमा पिन गर्नुहोस्",
+      "pin-title": "पिन गरिएको स्क्रिनसट",
+      "saved-in": "{folder} मा सेभ भयो",
+      "saving": "सेभ हुँदै…",
+      "title": "स्क्रिनसट पूर्वावलोकन",
+      "unlock": "अनलक"
+    },
+    "same-area": "पहिलेकै क्षेत्र",
+    "save-in": "बचत गर्ने ठाउँ",
+    "screen": "स्क्रिन",
+    "seconds": "{seconds} से",
+    "selection": {
+      "area": "छानिएको क्षेत्र, {size} पिक्सेल",
+      "screen": "छानिएको स्क्रिन {screen}",
+      "window": "छानिएको विन्डो, {size} पिक्सेल"
+    },
+    "shown": "देखिने",
+    "stop-timer": "टाइमर रोक्नुहोस्, {seconds} सेकेन्ड बाँकी",
+    "timer": "टाइमर",
+    "window": "विन्डो"
   },
   "calendar": {
     "sync": {
@@ -2022,6 +2002,23 @@
       "power-saver": "पावर बचत"
     }
   },
+  "recording": {
+    "disk-full": "डिस्क लगभग भरिएको छ।",
+    "export-failed": "काटिएको भाग बचत गर्न सकिएन",
+    "failed": "रेकर्डिङ असफल भयो",
+    "leave-out-unavailable": "विन्डोलाई अहिले नै हटाउन मिल्दैन।",
+    "outside-screen": "क्षेत्र स्क्रिनमा छैन।",
+    "saved": "रेकर्डिङ बचत भयो",
+    "saved-opus": "{file}\nयसको आवाज Opus हो। केही प्लेयरले MP4 मा त्यो बजाउन सक्दैनन्।",
+    "source-gone": "विन्डो वा स्क्रिन छैन।",
+    "stop": "रोक्नुहोस्",
+    "trim": {
+      "gif": "GIF",
+      "save": "बचत",
+      "title": "काट्नुहोस्",
+      "video": "भिडियो"
+    }
+  },
   "session": {
     "actions": {
       "custom": "आफ्नै",
@@ -2046,6 +2043,26 @@
     }
   },
   "settings": {
+    "options": {
+      "screenshot": {
+        "timer": {
+          "10": "10 सेकेन्ड",
+          "3": "3 सेकेन्ड",
+          "5": "5 सेकेन्ड",
+          "off": "अफ"
+        }
+      }
+    },
+    "widgets": {
+      "actions": {
+        "commands": {
+          "screenshot": {
+            "description": "स्क्रिनसट बारमा क्षेत्र, विन्डो वा स्क्रिन छान्नुहोस्",
+            "label": "स्क्रिनसट बार"
+          }
+        }
+      }
+    },
     "actions": {
       "reset": "रिसेट गर्नुहोस्",
       "reset-to-default": "पूर्वनिर्धारितमा फर्काउनुहोस्"
@@ -2105,6 +2122,16 @@
       "users": "प्रयोगकर्ता"
     },
     "schema": {
+      "shell": {
+        "screenshot-show-preview": {
+          "description": "स्क्रिनसट लिएपछि सेभ भएको सूचनाको सट्टा पूर्वावलोकन कार्ड देखाउनुहोस्",
+          "label": "पूर्वावलोकन देखाउनुहोस्"
+        },
+        "screenshot-timer": {
+          "description": "स्क्रिनसट बारले तस्बिर खिच्नुअघि स्क्रिन चलिरहँदा यति समय पर्खनुहोस्",
+          "label": "टाइमर"
+        }
+      },
       "appearance": {
         "language": {
           "description": "डेस्कटप र यसका एपका लागि। अनुवाद नभएको पाठ अंग्रेजीमा देखिन्छ।",

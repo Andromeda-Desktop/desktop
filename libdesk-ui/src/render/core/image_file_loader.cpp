@@ -498,37 +498,47 @@ loadImageData(const std::vector<std::uint8_t>& data, int targetSize, bool center
   return loadImageBytes(data, false, targetSize, centerSquareCrop);
 }
 
-float rgbaBrightLuminance(const std::vector<std::uint8_t>& rgba) {
-  const std::size_t pixels = rgba.size() / 4U;
-  if (pixels == 0) {
-    return -1.0F;
-  }
-  const auto linear = [](std::uint8_t value) {
-    const float c = static_cast<float>(value) / 255.0F;
-    return c <= 0.04045F ? c / 12.92F : std::pow((c + 0.055F) / 1.055F, 2.4F);
+LumaGrid colorLumaGrid(const Color& color) {
+  return {
+      .columns = 1,
+      .rows = 1,
+      .cells = {static_cast<std::uint8_t>(std::lround(greyOfLuminance(relativeLuminance(color)) * 255.0F))},
   };
-  std::array<float, 256> table{};
-  for (std::size_t i = 0; i < table.size(); ++i) {
-    table[i] = linear(static_cast<std::uint8_t>(i));
+}
+
+LumaGrid rgbaLumaGrid(const std::vector<std::uint8_t>& rgba, int width, int height, bool bottomRowFirst) {
+  LumaGrid grid;
+  if (width <= 0 || height <= 0 || rgba.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U) {
+    return grid;
   }
-  std::array<std::uint32_t, 256> histogram{};
-  const std::size_t step = std::max<std::size_t>(1, pixels / 65536U);
-  std::uint32_t samples = 0;
-  for (std::size_t i = 0; i < pixels; i += step) {
-    const std::uint8_t* p = rgba.data() + i * 4U;
-    const float y = 0.2126F * table[p[0]] + 0.7152F * table[p[1]] + 0.0722F * table[p[2]];
-    ++histogram[std::min(255, static_cast<int>(y * 255.0F))];
-    ++samples;
+  std::array<float, 256> linear{};
+  for (std::size_t i = 0; i < linear.size(); ++i) {
+    const float channel = static_cast<float>(i) / 255.0F;
+    linear[i] = relativeLuminance(::rgba(channel, channel, channel));
   }
-  const std::uint32_t target = samples - samples / 10U;
-  std::uint32_t seen = 0;
-  for (std::size_t bin = 0; bin < histogram.size(); ++bin) {
-    seen += histogram[bin];
-    if (seen >= target) {
-      return (static_cast<float>(bin) + 0.5F) / 255.0F;
+  const int longSide = std::max(width, height);
+  const int side = std::min(longSide, kLumaGridSide);
+  grid.columns = std::max(1, width * side / longSide);
+  grid.rows = std::max(1, height * side / longSide);
+  const std::size_t cells = static_cast<std::size_t>(grid.columns) * static_cast<std::size_t>(grid.rows);
+  std::vector<float> sums(cells);
+  std::vector<std::uint32_t> counts(cells);
+  for (int y = 0; y < height; ++y) {
+    const int fromTop = bottomRowFirst ? height - 1 - y : y;
+    const int row = fromTop * grid.rows / height;
+    const std::uint8_t* p = rgba.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(width) * 4U;
+    for (int x = 0; x < width; ++x, p += 4) {
+      const auto cell = static_cast<std::size_t>(row * grid.columns + x * grid.columns / width);
+      sums[cell] += 0.2126F * linear[p[0]] + 0.7152F * linear[p[1]] + 0.0722F * linear[p[2]];
+      ++counts[cell];
     }
   }
-  return 1.0F;
+  grid.cells.resize(cells);
+  for (std::size_t i = 0; i < cells; ++i) {
+    const float mean = sums[i] / static_cast<float>(std::max<std::uint32_t>(1, counts[i]));
+    grid.cells[i] = static_cast<std::uint8_t>(std::lround(greyOfLuminance(mean) * 255.0F));
+  }
+  return grid;
 }
 
 TextureHandle loadTextureFile(TextureManager& textures, const std::string& path, int targetSize, bool mipmap) {

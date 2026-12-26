@@ -21,7 +21,8 @@ Labels and fills are black (light) or white (dark) at an opacity, so they work o
 | accent_text | #5147e5 | #8c85ff | accent symbols and text on planes (6.2:1 / 5.8:1) |
 | danger | #d93025 | #d93025 | destructive fills and the dock badge; white text on it (4.8:1) |
 | danger_text | #c5221f | #ff6b5e | error symbols and text, destructive menu items (4.75:1 or more on every light solid / 6.3:1) |
-| warning | #b45309 | #f5a524 | low battery, risky settings |
+| warning | #b45309 | #f5a524 | low battery, risky settings: fills and marks |
+| warning_text | #92400e | #f6ab33 | warning words and small glyphs on planes (5:1 or more on every light solid, also on a 14 % warning tint; 4.6:1 or more on dark glass over a bright wallpaper) |
 | success | #1a7f37 | #3fb950 | done, connected-and-verified |
 
 **Light is not inverted dark.** Light mode does not reuse the dark alpha steps. Light glass over a mid-tone

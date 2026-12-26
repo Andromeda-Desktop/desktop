@@ -6274,6 +6274,51 @@ bool fx_render_pass_save_effect_capture(struct fx_gles_render_pass* pass) {
   return ok;
 }
 
+bool fx_render_pass_copy_out(struct fx_gles_render_pass* pass, struct wlr_buffer* destination) {
+  struct fx_renderer* renderer = pass->buffer->renderer;
+  struct wlr_texture* texture = NULL;
+  struct fx_framebuffer* target = NULL;
+  bool ok = false;
+  if (pass->has_color_transform) {
+    target = fx_framebuffer_get_or_create(renderer, destination);
+    if (target != NULL) {
+      struct fx_framebuffer* output = pass->output_buffer;
+      const GLuint lut = pass->output_lut;
+      pass->output_buffer = target;
+      pass->output_lut = 0;
+      ok = pixman_region32_not_empty(&pass->updated_region) && render_pass_apply_output_transform(pass);
+      pass->output_buffer = output;
+      pass->output_lut = lut;
+    }
+  } else {
+    texture = fx_texture_from_buffer(&renderer->wlr_renderer, pass->buffer->buffer);
+    ok = texture != NULL;
+  }
+  // A buffer pass of its own attaches the fence another process waits on before it reads `destination`.
+  struct wlr_render_pass* copy =
+      ok ? wlr_renderer_begin_buffer_pass(&renderer->wlr_renderer, destination, NULL) : NULL;
+  if (copy != NULL && texture != NULL) {
+    fx_get_render_pass(copy)->sdr_tf = WLR_COLOR_TRANSFER_FUNCTION_SRGB;
+    wlr_render_pass_add_texture(
+        copy,
+        &(struct wlr_render_texture_options){
+            .texture = texture,
+            .dst_box = {.width = destination->width, .height = destination->height},
+            .filter_mode = WLR_SCALE_FILTER_NEAREST,
+            .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+            .transfer_function = WLR_COLOR_TRANSFER_FUNCTION_SRGB,
+        }
+    );
+  }
+  ok = copy != NULL && wlr_render_pass_submit(copy);
+  if (texture != NULL) {
+    wlr_texture_destroy(texture);
+  }
+  fx_framebuffer_bind(pass->buffer);
+  glViewport(0, 0, pass->buffer->buffer->width, pass->buffer->buffer->height);
+  return ok;
+}
+
 bool fx_render_pass_keep_capture_copy(struct wlr_render_pass* pass) {
   return fx_render_pass_save_effect_capture(fx_get_render_pass(pass));
 }

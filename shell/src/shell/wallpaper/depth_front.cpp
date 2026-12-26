@@ -6,7 +6,9 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <tuple>
+#include <utility>
 
 namespace {
 
@@ -21,8 +23,19 @@ namespace {
   constexpr float kSmoothness = 1e-4F;
   // The filtered mask goes from nothing to full over this much, around one half.
   constexpr float kRamp = 0.3F;
-  // A coarse mask at or below this (10 %) is not there.
+  // A mask at or below this (10 %) is not there, from this (90 %) on it is solid.
   constexpr int kAbsent = 25;
+  constexpr int kSolid = 230;
+  // Groups of this many pixels or fewer, per box pixel scale squared, are noise of the fit.
+  constexpr float kSpeck = 4.0F;
+  // An edge's soft rim is this wide, in box pixels per box pixel scale.
+  constexpr float kRim = 2.0F;
+  // At most this share of what stands in front may be see-through away from such a rim.
+  constexpr std::uint64_t kMaxWashPercent = 14;
+  // Coverage and front from here on are ink of a part and hide it.
+  constexpr std::uint8_t kInk = 128;
+  // A scrap of a part that stays in view but is smaller than this share of it is not read as a piece.
+  constexpr std::size_t kPiecePercent = 5;
   // A radius of this many pixels or more per step finds the fit on a coarser grid.
   constexpr int kRadiusPerStep = 7;
   constexpr std::uint32_t kWeightOne = 2048;
@@ -93,6 +106,131 @@ namespace {
         out(x, y, window, count);
       }
     }
+  }
+
+  struct Extent {
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+    [[nodiscard]] std::int64_t area() const { return std::int64_t{right - left} * (bottom - top); }
+  };
+
+  // Calls `out(pixels, extent)` for every connected group of pixels for which `is(index)` holds, in the order of each
+  // group's first pixel; `diagonal`: pixels that touch at a corner are connected.
+  template <typename Is, typename Out>
+  void connectedGroups(int width, int height, bool diagonal, const Is& is, const Out& out) {
+    const auto across = static_cast<std::size_t>(width);
+    const std::size_t size = across * static_cast<std::size_t>(height);
+    std::vector<std::uint8_t> seen(size, 0);
+    std::vector<std::size_t> pixels;
+    for (std::size_t start = 0; start < size; ++start) {
+      if (seen[start] != 0 || !is(start)) {
+        continue;
+      }
+      seen[start] = 1;
+      pixels.assign(1, start);
+      Extent extent{.left = width, .top = height};
+      for (std::size_t head = 0; head < pixels.size(); ++head) {
+        const int x = static_cast<int>(pixels[head] % across);
+        const int y = static_cast<int>(pixels[head] / across);
+        extent = {
+            std::min(extent.left, x), std::min(extent.top, y), std::max(extent.right, x + 1),
+            std::max(extent.bottom, y + 1)
+        };
+        for (int ny = std::max(y - 1, 0); ny <= std::min(y + 1, height - 1); ++ny) {
+          for (int nx = std::max(x - 1, 0); nx <= std::min(x + 1, width - 1); ++nx) {
+            const std::size_t next = static_cast<std::size_t>(ny) * across + static_cast<std::size_t>(nx);
+            if ((diagonal || nx == x || ny == y) && seen[next] == 0 && is(next)) {
+              seen[next] = 1;
+              pixels.push_back(next);
+            }
+          }
+        }
+      }
+      out(std::as_const(pixels), extent);
+    }
+  }
+
+  // Sets every connected group of at most `largest` pixels for which `is` holds to `to`. A group that reaches the
+  // border may go on past it and stays.
+  template <typename Is>
+  void fillSpecks(
+      std::vector<std::uint8_t>& plane, int width, int height, std::size_t largest, const Is& is, std::uint8_t to
+  ) {
+    std::vector<std::size_t> specks;
+    connectedGroups(
+        width, height, true, [&](std::size_t at) { return is(plane[at]); },
+        [&](const std::vector<std::size_t>& pixels, const Extent& extent) {
+          const bool border = extent.left == 0 || extent.top == 0 || extent.right == width || extent.bottom == height;
+          if (!border && pixels.size() <= largest) {
+            specks.insert(specks.end(), pixels.begin(), pixels.end());
+          }
+        }
+    );
+    for (const std::size_t at : specks) {
+      plane[at] = to;
+    }
+  }
+
+  // Whether what stands in front is mostly a wash with no edge to stand behind (flat water or haze the model took for
+  // foreground).
+  bool washedOut(std::span<const std::uint8_t> front, int width, int height, int rim) {
+    const auto valueAt = [&](int x, int y) {
+      return int{front[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)]};
+    };
+    std::uint64_t some = 0;
+    std::uint64_t wash = 0;
+    windowSums<std::int32_t, 2>(
+        width, height, rim,
+        [&](int x, int y) {
+          const int value = valueAt(x, y);
+          return std::array<std::int32_t, 2>{value <= kAbsent ? 1 : 0, value >= kSolid ? 1 : 0};
+        },
+        [&](int x, int y, const std::array<std::int32_t, 2>& near, int /*count*/) {
+          const int value = valueAt(x, y);
+          if (value <= kAbsent) {
+            return;
+          }
+          ++some;
+          // An edge's rim has both nothing and solid beside it.
+          if (value < kSolid && (near[0] == 0 || near[1] == 0)) {
+            ++wash;
+          }
+        }
+    );
+    return wash * 100U > some * kMaxWashPercent;
+  }
+
+  std::int64_t overlap(const Extent& a, const Extent& b) {
+    const int across = std::min(a.right, b.right) - std::max(a.left, b.left);
+    const int down = std::min(a.bottom, b.bottom) - std::max(a.top, b.top);
+    return across > 0 && down > 0 ? std::int64_t{across} * down : 0;
+  }
+
+  // How many pieces of `part` (indices in a plane `width` wide) stay in view in front of `front`.
+  int visiblePieces(
+      std::span<const std::size_t> part, const Extent& extent, int width, std::span<const std::uint8_t> front
+  ) {
+    const auto across = static_cast<std::size_t>(width);
+    const int wide = extent.right - extent.left;
+    const int high = extent.bottom - extent.top;
+    std::vector<std::uint8_t> shown(static_cast<std::size_t>(wide) * static_cast<std::size_t>(high), 0);
+    for (const std::size_t at : part) {
+      if (front[at] < kInk) {
+        const std::size_t x = at % across - static_cast<std::size_t>(extent.left);
+        const std::size_t y = at / across - static_cast<std::size_t>(extent.top);
+        shown[y * static_cast<std::size_t>(wide) + x] = 1;
+      }
+    }
+    int pieces = 0;
+    connectedGroups(
+        wide, high, false, [&](std::size_t at) { return shown[at] != 0; },
+        [&](const std::vector<std::size_t>& piece, const Extent&) {
+          pieces += piece.size() * 100U >= part.size() * kPiecePercent ? 1 : 0;
+        }
+    );
+    return pieces;
   }
 
 } // namespace
@@ -323,8 +461,11 @@ std::vector<std::uint8_t> cropDepthFront(const DepthMask& mask, const DepthView&
   if (std::ranges::none_of(sample.mask, [](std::uint8_t value) { return value > kAbsent; })) {
     return {};
   }
-  const std::vector<std::uint8_t> refined =
-      refineDepthFront(sample.mask, sample.rgb, sample.width, sample.height, radius);
+  std::vector<std::uint8_t> refined = refineDepthFront(sample.mask, sample.rgb, sample.width, sample.height, radius);
+  const auto speck = static_cast<std::size_t>(kSpeck * boxScale * boxScale);
+  // Light pinholes in what stands in front, then dark dots away from it.
+  fillSpecks(refined, sample.width, sample.height, speck, [](std::uint8_t value) { return value < kSolid; }, 255);
+  fillSpecks(refined, sample.width, sample.height, speck, [](std::uint8_t value) { return value > kAbsent; }, 0);
   std::vector<std::uint8_t> front(
       static_cast<std::size_t>(box.pixelWidth) * static_cast<std::size_t>(box.pixelHeight), 0
   );
@@ -344,34 +485,76 @@ std::vector<std::uint8_t> cropDepthFront(const DepthMask& mask, const DepthView&
   return front;
 }
 
-bool depthFrontReadable(const GlassCoverage& coverage, std::span<const std::uint8_t> front) {
-  if (front.size() != coverage.alpha.size()) {
+bool depthFrontReadable(std::span<const GlassCoverage> every, std::span<const std::uint8_t> front) {
+  if (every.empty() || std::ranges::any_of(every, [&](const GlassCoverage& face) {
+        return face.alpha.size() != front.size();
+      })) {
     return false;
   }
-  struct Share {
-    std::uint64_t covered = 0;
-    std::uint64_t hidden = 0;
+  const GlassCoverage& first = every.front();
+  const float pixelScale =
+      first.width > 0 ? static_cast<float>(first.pixelWidth) / static_cast<float>(first.width) : 1.0F;
+  const int rim = std::max(1, static_cast<int>(std::lround(kRim * pixelScale)));
+  if (washedOut(front, first.pixelWidth, first.pixelHeight, rim)) {
+    return false;
+  }
+
+  // What one face shows at a place.
+  struct Shown {
+    bool any = false;
+    int split = 0;           // its parts left in two pieces
+    std::int64_t excess = 0; // ink hidden past 35 % of its ink, in hundredths
   };
-  const auto share = [&](const GlassGlyph& box) {
-    Share out;
-    const int right = std::min(box.right, coverage.pixelWidth);
-    const int bottom = std::min(box.bottom, coverage.pixelHeight);
-    for (int y = std::max(box.top, 0); y < bottom; ++y) {
-      for (int x = std::max(box.left, 0); x < right; ++x) {
-        const std::size_t at = static_cast<std::size_t>(y) * static_cast<std::size_t>(coverage.pixelWidth)
-            + static_cast<std::size_t>(x);
-        out.covered += std::uint64_t{coverage.alpha[at]} * 255U;
-        out.hidden += std::uint64_t{coverage.alpha[at]} * front[at];
+  // A digit's or a mark's place in the time, with the worst any face shows there: a time takes one digit per place.
+  struct Place {
+    Extent extent;
+    int split = 0;
+    std::int64_t excess = std::numeric_limits<std::int64_t>::lowest();
+  };
+  std::vector<Place> places;
+  for (const GlassCoverage& face : every) {
+    bool readable = true;
+    std::vector<Shown> shown(places.size());
+    connectedGroups(
+        face.pixelWidth, face.pixelHeight, true, [&](std::size_t at) { return face.alpha[at] >= kInk; },
+        [&](const std::vector<std::size_t>& part, const Extent& extent) {
+          std::uint64_t all = 0;
+          std::uint64_t behind = 0;
+          for (const std::size_t at : part) {
+            all += std::uint64_t{face.alpha[at]} * 255U;
+            behind += std::uint64_t{face.alpha[at]} * front[at];
+          }
+          const int pieces = visiblePieces(part, extent, face.pixelWidth, front);
+          readable = readable && behind * 2U <= all && pieces <= 2;
+          auto place = std::ranges::find_if(places, [&](const Place& known) {
+            return overlap(known.extent, extent) * 2 >= std::min(known.extent.area(), extent.area());
+          });
+          if (place == places.end()) {
+            place = places.insert(places.end(), Place{.extent = extent});
+            shown.push_back({});
+          }
+          Shown& here = shown[static_cast<std::size_t>(place - places.begin())];
+          here.any = true;
+          here.split += pieces == 2 ? 1 : 0;
+          here.excess += static_cast<std::int64_t>(behind * 100U) - static_cast<std::int64_t>(all * 35U);
+        }
+    );
+    if (!readable) {
+      return false;
+    }
+    for (std::size_t i = 0; i < places.size(); ++i) {
+      if (shown[i].any) {
+        places[i].split = std::max(places[i].split, shown[i].split);
+        places[i].excess = std::max(places[i].excess, shown[i].excess);
       }
     }
-    return out;
-  };
-  const Share all = share({.left = 0, .top = 0, .right = coverage.pixelWidth, .bottom = coverage.pixelHeight});
-  if (all.hidden * 100U > all.covered * 35U) {
-    return false;
   }
-  return std::ranges::all_of(coverage.glyphs, [&](const GlassGlyph& glyph) {
-    const Share one = share(glyph);
-    return one.hidden * 2U <= one.covered;
-  });
+  // Over the whole time at most 35 % is hidden, and one part cut in two is depth; more read as damage.
+  int split = 0;
+  std::int64_t excess = 0;
+  for (const Place& place : places) {
+    split += place.split;
+    excess += place.excess;
+  }
+  return split <= 1 && excess <= 0;
 }

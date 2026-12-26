@@ -44,6 +44,9 @@ class Input;
 class Renderer;
 class SelectionList;
 class Surface;
+namespace ui {
+  class FindBar;
+}
 class AppNotifier;
 class ThumbnailService;
 
@@ -337,6 +340,9 @@ namespace term {
     [[nodiscard]] std::vector<std::uint64_t> sidebarOrder() const;
     ShownTimer m_agentTick;        // 1 Hz while the shown agent session runs a turn
     Label* m_bandStatus = nullptr; // the shown agent's status pill label
+    // The one name of a session, for its row, pane, header and window: the user's, else the title its program set
+    // (an agent without one: its conversation's), else its folder or host, else the program's name, else "Terminal".
+    [[nodiscard]] std::string sessionName(const SessionInfo& session) const;
     [[nodiscard]] StatusRow::Data rowData(const SessionInfo& session) const;
     void refreshRows();
     [[nodiscard]] std::unique_ptr<StatusRow> makeRow(std::uint64_t id);
@@ -351,16 +357,17 @@ namespace term {
     // Find bar in the title band (Ctrl+Shift+F): it searches the shown session.
     void openFind();
     void closeFind();
-    void setFindCount(std::size_t total, std::optional<std::size_t> current, FindError error);
-    void toggleFindOption(bool regex);
+    void showFindCount(const TerminalView::FindStatus& status);
+    void findAgain();
+    // The pane captions take the find bar's room, or give it its own line.
+    void fitFindBar();
+    // The keyboard goes to the shown content, unless the find bar holds it.
+    void focusContent();
     FindOptions m_findOptions;
-    std::array<Button*, 2> m_findToggles{}; // match case, regex
     bool m_findOpen = false;
+    std::uint64_t m_findSession = 0; // the session the open find bar searches
     std::string m_findQuery;
-    Node* m_findBar = nullptr;
-    Input* m_findInput = nullptr;
-    Label* m_findCount = nullptr;
-    std::array<Button*, 2> m_findSteps{}; // prev, next
+    ui::FindBar* m_findBar = nullptr;
     std::vector<Session> m_views;
     // Closed sessions whose nodes are still in the scene, with their retire number: a fill frees only the ones retired
     // before it; one retired later keeps its nodes in the scene until the next fill.

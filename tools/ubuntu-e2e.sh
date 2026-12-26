@@ -92,7 +92,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
     setup indexer build & setups+=($!)
     setup andromeda-preview build-debug --buildtype=debug & setups+=($!)
     # files_layout and files_actions time frames, so Files is optimized, as in a release.
-    for dir in apps/files:debugoptimized apps/terminal:debug apps/viewer:debug apps/player:debug apps/editor:debug apps/time:debug apps/store:debug libdesk-app:debug; do
+    for dir in apps/files:debugoptimized apps/terminal:debug apps/viewer:debug apps/markup:debug apps/player:debug apps/editor:debug apps/time:debug apps/store:debug libdesk-app:debug; do
       setup "${dir%:*}" build --buildtype="${dir#*:}" & setups+=($!)
     done
     for pid in "${setups[@]}"; do wait "$pid" || exit 10; done
@@ -103,7 +103,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
       meson compile -C shell/build-debug --ninja-args=-k0 &&
       ninja -C shell/build-debug meson-test-prereq && step shell >&3 && # what only a test needs, such as the fake NVIDIA library
       meson compile -C indexer/build &&
-      for dir in apps/files apps/terminal apps/viewer apps/player apps/editor apps/time apps/store libdesk-app; do meson compile -C $dir/build --ninja-args=-k0 || exit 10; done &&
+      for dir in apps/files apps/terminal apps/viewer apps/markup apps/player apps/editor apps/time apps/store libdesk-app; do meson compile -C $dir/build --ninja-args=-k0 || exit 10; done &&
       meson compile -C andromeda-preview/build-debug && step apps >&3 && wait "$cargo" && step system >&3
   } 3>&1 > /src/build.log 2>&1 || exit 10
   # Only the first shard: the suites do not depend on the scripts.

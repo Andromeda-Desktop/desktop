@@ -24,6 +24,7 @@
 
 struct wlr_layer_surface_v1;
 struct wlr_scene_layer_surface_v1;
+struct wlr_scene_node;
 struct wlr_scene_tree;
 struct wlr_scene_rect;
 struct wlr_scene_border;
@@ -70,8 +71,14 @@ namespace andromeda {
     enum class Stacking : std::uint8_t { Normal, Status, Cover };
     [[nodiscard]] Stacking stacking() const;
     [[nodiscard]] bool statusSurface() const { return stacking() == Stacking::Status; }
-    // Raises this surface to the top of its layer.
-    void raise();
+    // The lowest node raised so far in each tree.
+    using RaisedStack = std::unordered_map<const wlr_scene_tree*, wlr_scene_node*>;
+    // Raises this surface to the top of its layer, under the ones raised before it. In place already, it draws nothing.
+    void raiseUnder(RaisedStack& raised);
+    // A capture still draws its overlay over the held picture: the surface and its popups stay in `tree`, a tree at
+    // the origin of `output`, until lower(), also while the output is being removed.
+    void lift(Output& output, wlr_scene_tree* tree);
+    void lower();
     [[nodiscard]] SurfaceBlurOptions blurOptions() const;
     [[nodiscard]] bool blurActive() const { return m_blur.active(); }
     // Reads a finished backdrop sample of the liquid blur and moves the density toward it. Returns the ms until it needs
@@ -125,7 +132,7 @@ namespace andromeda {
     void handleCommit();
     void handleDestroy();
     void handleNewPopup(void* data);
-    void reparentToLayer(uint32_t layer);
+    void reparentToLayer(Output* out, uint32_t layer);
     void syncPopupTree();
     // Tell an open overview to re-resolve this output's mirrored background stack.
     void notifyDesktopStack();
@@ -154,6 +161,8 @@ namespace andromeda {
     wlr_layer_surface_v1* m_layerSurface = nullptr;
     wlr_scene_layer_surface_v1* m_scene = nullptr;
     wlr_scene_tree* m_popupTree = nullptr;
+    // Where lower() puts it back; null while it is in its own layer.
+    Output* m_liftedOn = nullptr;
     SurfaceBlur m_blur;
     GlassMask m_glassMask;
     // Blur nodes for the 2nd and later shapes of a client blur region (bar islands in one surface).

@@ -27,32 +27,13 @@
     }
   },
   "bar": {
-    "annotate": {
-      "capture-new-region": "Fang nytt område (forkastar nåverande endringar)",
-      "close": "Lukk uten å sende (Esc)",
-      "color-black": "Svart",
-      "color-blue": "Blå",
-      "color-green": "Grønn",
-      "color-orange": "Oransje",
-      "color-purple": "Lilla",
-      "color-red": "Raud",
-      "color-white": "Kvit",
-      "color-yellow": "Gul",
-      "copy": "Kopier biletet med merknad (Ctrl+C)",
-      "cursor": "Vis peikaren fanga med skjermen",
-      "fill-off": "Formfyll: av",
-      "size-decrease": "Tynnare ([)",
-      "size-increase": "Tjukkare (])",
-      "size-large": "Stor",
-      "size-medium": "MIddels",
-      "size-small": "Liten",
-      "tool-arrow": "Pil (a) · hold Shift for å klikke til vinkel",
-      "tool-brush": "Børste (b)"
-    },
     "screenshot": {
-      "choose-display": "Vel skjerm",
-      "confirm-region": "{copy} for å avrita · {save} for å lagra · Retur eller Mellomrom for standardval · {cancel} for å bryta av · Drag for å velja å nyo",
       "fullscreen": "Fullskjerm",
+      "markup-failed": "Merkevindauget vart ikkje opna",
+      "markup-failed-body": "Skjermbiletet vart levert slik det vart teke.",
+      "markup-reopen": "Opna på nytt",
+      "markup-stopped": "Merkevindauget stoppa",
+      "markup-stopped-body": "Merkingane dine gjekk tapt, så ingenting vart kopiert eller lagra.",
       "overlay-alloc-failed": "Kunne ikkje syna skjermbileteoverlaget (Skjermkort tomt for videominne?)",
       "region": "Vel område"
     },
@@ -156,6 +137,48 @@
         }
       }
     }
+  },
+  "capture": {
+    "all-screens": "Alle skjermar",
+    "area": "Område",
+    "capture": "Ta bilete",
+    "copy": "Kopier straks",
+    "hidden": "Gøymd",
+    "name": "Skjermbilete",
+    "options": "Val",
+    "other-folder": "Anna i Innstillingar…",
+    "photo": "Foto",
+    "pointer": "Peikar",
+    "preview": {
+      "close": "Lat att",
+      "copied": "Kopiert",
+      "copy": "Kopier",
+      "copying": "Kopierer…",
+      "lock": "Lås",
+      "mark-up": "Merk",
+      "not-copied": "Ikkje kopiert",
+      "not-saved": "Ikkje lagra: {reason}",
+      "not-saved-short": "Ikkje lagra",
+      "pin": "Fest til skjermen",
+      "pin-title": "Festa skjermbilete",
+      "saved-in": "Lagra i {folder}",
+      "saving": "Lagrar…",
+      "title": "Førehandsvising av skjermbilete",
+      "unlock": "Lås opp"
+    },
+    "same-area": "Same område som sist",
+    "save-in": "Lagra i",
+    "screen": "Skjerm",
+    "seconds": "{seconds} s",
+    "selection": {
+      "area": "Valt område, {size} pikslar",
+      "screen": "Vald skjerm {screen}",
+      "window": "Vald rute, {size} pikslar"
+    },
+    "shown": "Synleg",
+    "stop-timer": "Stopp nedteljaren, {seconds} s att",
+    "timer": "Nedteljar",
+    "window": "Rute"
   },
   "clipboard": {
     "actions": {
@@ -883,6 +906,23 @@
       "power-saver": "Straumsparing"
     }
   },
+  "recording": {
+    "disk-full": "Disken er snart full.",
+    "export-failed": "Kunne ikkje lagra den klipte delen",
+    "failed": "Opptaket mislukkast",
+    "leave-out-unavailable": "Kan ikkje halda ei rute ute enno.",
+    "outside-screen": "Området er ikkje på ein skjerm.",
+    "saved": "Opptak lagra",
+    "saved-opus": "{file}\nLyden er Opus. Nokre spelarar kan ikkje spela det i ei MP4-fil.",
+    "source-gone": "Ruta eller skjermen er borte.",
+    "stop": "Stopp",
+    "trim": {
+      "gif": "GIF",
+      "save": "Lagra",
+      "title": "Klipp",
+      "video": "Video"
+    }
+  },
   "session": {
     "actions": {
       "custom": "Sjølvvald",
@@ -1392,6 +1432,14 @@
         "top-center": "Topp i midten",
         "top-left": "Topp venstre",
         "top-right": "Topp høgre"
+      },
+      "screenshot": {
+        "timer": {
+          "10": "10 sekund",
+          "3": "3 sekund",
+          "5": "5 sekund",
+          "off": "Avslegen"
+        }
       },
       "shell": {
         "panel-placement": {
@@ -2930,10 +2978,6 @@
           "description": "Nullstill historikken på lagra appbruk i framgrunnen",
           "label": "Nullstill skjermtidsdata"
         },
-        "screenshot-confirm-region": {
-          "description": "Etter at du har teikna eit område, haldt overlaget ope fram til du stadfester med Retur eller Mellomrom",
-          "label": "Stadfest område"
-        },
         "screenshot-copy-to-clipboard": {
           "description": "Set den opptekne PNG-fila på utklippstavlevalet",
           "label": "Rita av til utklippstavla"
@@ -2946,10 +2990,6 @@
         "screenshot-filename-pattern": {
           "description": "strftime-mønster utan filtype (.png er lagt til); bruk %s for unix-epok",
           "label": "Mønster for filnamn"
-        },
-        "screenshot-freeze-screen": {
-          "description": "Tak opp skrivebordet før områdeval slik at innhald som rører på seg sit stille",
-          "label": "Frys skjermen"
         },
         "screenshot-pipe-command": {
           "label": "Røyra kommando",
@@ -2970,6 +3010,14 @@
         "screenshot-show-cursor": {
           "description": "Ha med peikaren i skjermbilete",
           "label": "Vis peikaren"
+        },
+        "screenshot-show-preview": {
+          "description": "Vis eit førehandsvisingskort etter eit skjermbilete i staden for eit varsel om lagring",
+          "label": "Vis førehandsvising"
+        },
+        "screenshot-timer": {
+          "description": "Vent så lenge, medan skjermane rører seg, før skjermbiletelinja tek biletet",
+          "label": "Nedteljar"
         },
         "settings-window-translucent": {
           "description": "Gjer bakgrunnen i Innstillingar gjennomsynleg til kompositorverknader",
@@ -3158,6 +3206,12 @@
     "widgets": {
       "actions": {
         "command-placeholder": "Skalkommando",
+        "commands": {
+          "screenshot": {
+            "description": "Vel eit område, ei rute eller ein skjerm i skjermbiletelinja",
+            "label": "Skjermbiletelinje"
+          }
+        },
         "default": "Standard",
         "disabled": "Avslegne",
         "run-command": "Køyr kommando ...",

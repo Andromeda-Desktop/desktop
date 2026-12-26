@@ -191,6 +191,42 @@ if ((window_blue != 0 || window_black < 10000)); then
   echo "a window capture shows an excluded window: $window_blue blue, $window_black black pixels"
   exit 1
 fi
+
+# still_pixels: prints "<blue> <red> <white>" of the picture a fresh still of HEADLESS-1 hands out.
+still_pixels() {
+  local dir="$ANDROMEDA_RUNTIME_DIR/dsk-excluded-still" client
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  mkfifo "$dir/control"
+  exec {still_fd}<> "$dir/control"
+  STILL_DIR="$dir" "$ANDROMEDA_STILL_CLIENT" <&"$still_fd" > "$dir/log" 2>&1 &
+  client=$!
+  pids+=("$client")
+  await_lines "$dir/log" ready 1 > /dev/null
+  printf 'still\n' >&"$still_fd"
+  await_lines "$dir/log" 'still 1 done' 1 > /dev/null
+  "$ANDROMEDA_PIXEL_PROBE" "$dir/frame-HEADLESS-1.png" count "$BLUE" 'r > 0.5 && g < 0.3 && b < 0.3' "$WHITE" \
+    "$OUTPUT_REGION"
+  # The compositor holds one still at a time: this one has to be gone before the next.
+  printf 'destroy\n' >&"$still_fd"
+  await_lines "$dir/log" released 1 > /dev/null
+  kill "$client"
+  wait "$client" 2> /dev/null || true
+  exec {still_fd}>&-
+}
+
+# A still leaves the excluded bar and window out as well, and has the bar once it is no longer excluded.
+read -r still_blue still_red still_white < <(still_pixels)
+if ((still_blue != 0 || still_red != 0 || still_white < 100000)); then
+  echo "a still shows excluded surfaces: $still_blue blue, $still_red red, $still_white white pixels"
+  exit 1
+fi
+layer "dsk-exclude still-back 0"
+read -r still_shown _ < <(still_pixels)
+if ((still_shown < 20000)); then
+  echo "a still misses the bar after set_capture_excluded 0: $still_shown blue pixels"
+  exit 1
+fi
 echo "other $other_blue blue; excluded $hidden_blue/$hidden_white; cleared $shown_blue; zoomed" \
   "$zoomed_blue/$zoomed_white; popup $popup_blue/$popup_white; screen $screen_blue/$screen_red;" \
   "window capture $window_blue/$window_black"

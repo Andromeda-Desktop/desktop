@@ -1,0 +1,119 @@
+{
+  "commands": {
+    "delete": "Delete",
+    "delete-forever": "Delete Forever",
+    "find": "Search",
+    "move": "Move to",
+    "new-note": "New Note",
+    "new-notebook": "New Notebook",
+    "new-notebook-more": "New Notebook…",
+    "restore": "Restore",
+    "share": "Share",
+    "toggle-sidebar": "Show Sidebar"
+  },
+  "delete": {
+    "body": "This cannot be undone.",
+    "title": "Delete “{title}” forever?"
+  },
+  "empty": {
+    "first": "Write your first note.",
+    "unreadable": "Can’t open your notes"
+  },
+  "failed": {
+    "change": "Couldn’t change the note",
+    "copy": "Couldn’t save the copy",
+    "create": "Couldn’t create the note",
+    "delete": "Couldn’t delete the note",
+    "move": "Couldn’t move the note",
+    "notebook": "Couldn’t create the notebook",
+    "open": "Couldn’t open the link",
+    "read": "Couldn’t read the note",
+    "restore": "Couldn’t restore the note",
+    "share": "Couldn’t share the note"
+  },
+  "list": {
+    "empty": "No notes here",
+    "no-results": "No results"
+  },
+  "move": {
+    "none": "No Notebook"
+  },
+  "notebook": {
+    "create": "Create",
+    "name": "Name"
+  },
+  "page": {
+    "back": "Back",
+    "copy-failed": "A file could not be copied. Nothing was added.",
+    "edited": "Edited {time}",
+    "full": "A note holds 4 MB at most. That text was not added.",
+    "full-files": "A note holds 4 MB at most. Nothing was added.",
+    "make-key": "Make it a key point",
+    "more": "More",
+    "next-month": "Next month",
+    "not-saved": "Not saved, trying again",
+    "pasted-name": "Picture",
+    "pictures-title": "Add Pictures",
+    "pictures-type": "Pictures",
+    "placeholder": "Write, or drop a file here",
+    "previous-month": "Previous month",
+    "reminds-at": "Reminds you at {time}",
+    "remove-time": "Remove",
+    "saved-beside": "Saved as a new note beside it",
+    "time": "Time",
+    "time-none": "None",
+    "title-placeholder": "Title",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "tool-check": "Check list",
+    "tool-highlight": "Highlight",
+    "tool-key": "Key point",
+    "tool-list": "List",
+    "tool-picture": "Picture",
+    "tool-time": "Time"
+  },
+  "pin": {
+    "button": "Keep on top",
+    "close": "Close",
+    "saved": "Saved in {notebook}",
+    "title": "On top"
+  },
+  "places": {
+    "all": "All Notes",
+    "deleted": "Recently Deleted",
+    "key-points": "Key Points",
+    "notebooks": "Notebooks",
+    "on-desktop": "On Desktop",
+    "today": "Today"
+  },
+  "points": {
+    "add": "Add a key point",
+    "choose": "Choose the note",
+    "done": "Done",
+    "due": "Due",
+    "none-done": "Nothing ticked yet",
+    "none-due": "Nothing has a day",
+    "none-due-hint": "Type @{date} after a key point to give it one.",
+    "none-open": "No open key points",
+    "none-open-hint": "Mark a line of a note, or add one here.",
+    "none-today": "Nothing is due today",
+    "open": "Open",
+    "search-notes": "Find a note",
+    "show-all": "Show Key Points"
+  },
+  "search": {
+    "placeholder": "Search notes"
+  },
+  "time": {
+    "yesterday": "Yesterday"
+  },
+  "unsaved": {
+    "choose": "Save a Copy",
+    "copy": "Save a Copy…",
+    "discard": "Close Without Saving",
+    "folder": "The Notes folder cannot be written.",
+    "keep": "Keep Open",
+    "title": "This note isn’t saved",
+    "too-large": "The note is too large."
+  }
+}

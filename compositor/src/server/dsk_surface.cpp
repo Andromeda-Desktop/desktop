@@ -12,7 +12,7 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 36;
+    constexpr int kVersion = 37;
     constexpr uint32_t kPropertyCount = SurfaceMotion::kPropertyCount;
     constexpr uint32_t kCurveCount = 17;
     constexpr uint32_t kElevationCount = 3;
@@ -86,6 +86,7 @@ namespace andromeda {
       .set_glass_mask_shape = handleSetGlassMaskShape,
       .set_glass_mask_front = handleSetGlassMaskFront,
       .set_capture_excluded = handleSetCaptureExcluded,
+      .set_glass_mask_opacity = handleSetGlassMaskOpacity,
   };
 
   const struct dsk_shape_v1_interface DskSurfaceManager::kShapeImplementation = {
@@ -806,6 +807,12 @@ namespace andromeda {
     state->pendingGlassMaskFront = locked;
   }
 
+  void DskSurfaceManager::handleSetGlassMaskOpacity(wl_client* /*client*/, wl_resource* resource, wl_fixed_t opacity) {
+    if (Surface* state = fromResource(resource)) {
+      state->pendingGlassMaskOpacity = std::clamp(static_cast<float>(wl_fixed_to_double(opacity)), 0.0F, 1.0F);
+    }
+  }
+
   void DskSurfaceManager::handleSetSecure(wl_client* /*client*/, wl_resource* resource, uint32_t secure) {
     Surface* state = fromResource(resource);
     if (state == nullptr) {
@@ -1070,7 +1077,8 @@ namespace andromeda {
          .glassMaskBox = state->pendingGlassMaskBox,
          .glassMaskShape = std::exchange(state->pendingGlassMaskShape, {}),
          .glassMaskFrontSet = std::exchange(state->pendingGlassMaskFrontSet, false),
-         .glassMaskFront = std::exchange(state->pendingGlassMaskFront, nullptr)}
+         .glassMaskFront = std::exchange(state->pendingGlassMaskFront, nullptr),
+         .glassMaskOpacity = std::exchange(state->pendingGlassMaskOpacity, std::nullopt)}
     );
     for (Shape* shape : state->shapes) {
       if (!shape->pending.empty()) {
@@ -1134,6 +1142,9 @@ namespace andromeda {
       state->current.glassMaskBox = batch.glassMaskBox;
       state->current.glassMaskShape = batch.glassMaskShape;
       ++state->current.glassMaskSerial;
+    }
+    if (batch.glassMaskOpacity) {
+      state->current.glassMaskOpacity = *batch.glassMaskOpacity;
     }
     // A front lives no longer than the mask it stands before.
     const bool masked = state->current.glassMask != nullptr;

@@ -97,7 +97,8 @@ public:
   void repaintFocus();
   // A card's caption text; true when it changed (call fitCaptions).
   bool setCaption(std::uint64_t id, const std::string& name, const std::string& state, ColorSpec stateInk);
-  // The name ellipsizes in the room the state, accessory, lead and trail leave.
+  // The name ellipsizes in the room the state, accessory, lead and trail leave. An accessory with a line width
+  // (HeaderAccessoryWidths) that the caption cannot hold beside the whole name takes a line under it.
   void fitCaptions(Renderer& renderer);
   // The card nearest in direction (dx, dy) from the focused one.
   [[nodiscard]] std::optional<std::uint64_t> paneInDirection(float dx, float dy) const;
@@ -153,6 +154,8 @@ private:
     Label* name = nullptr;
     Label* state = nullptr;
     Flex* accessory = nullptr; // the window's header accessory while the card has focus
+    Flex* line = nullptr;      // holds it instead, under the caption, where the caption has no room for it
+    float lineHeight = 0.0F;   // 0: no line
   };
   struct Divider {
     bool vertical = true; // between columns
@@ -179,6 +182,9 @@ private:
   // Cards follow the tree in place; settle: the contents take their new sizes.
   void relayout(bool settle);
   void paintFocus(bool animate);
+  // Moves the header accessory into the card's line or back into its caption; the content takes the height left.
+  void placeAccessory(Renderer& renderer, Card& card, bool lined);
+  static void setLine(Card& card, float height);
   // Runs `start` with the slot's animation manager: now, or once this fill is in the scene.
   // Leaving the cards: `content` grows from `start` (its old card) to the whole slot; the other cards fade out.
   void revealFrom(Renderer& renderer, std::unique_ptr<Node> content, const PaneRect& start,
@@ -210,6 +216,8 @@ private:
   std::optional<ClosedCard> m_closedCard;
   std::optional<std::pair<std::uint64_t, PaneRect>> m_dropFrom;
   std::uint64_t m_ringPane = 0;
+  std::uint64_t m_linedPane = 0; // the item whose card has a line, and the line's height; 0: none
+  float m_linedHeight = 0.0F;
   std::uint32_t m_layoutAnim = 0;
   std::uint64_t m_fills = 0;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
