@@ -22,5 +22,13 @@ int main() {
     std::println(stderr, "ambient_brightness_test: the target must never turn the screen off");
     ok = false;
   }
+  // The brightness schedule drives a display unless the sensor really does.
+  if (!ambientSetsBrightness("eDP-1", true, true)
+      || ambientSetsBrightness("DP-1", true, true)
+      || ambientSetsBrightness("eDP-1", true, false)
+      || ambientSetsBrightness("eDP-1", false, true)) {
+    std::println(stderr, "ambient_brightness_test: only automatic brightness with a sensor holds a built-in panel");
+    ok = false;
+  }
   return ok ? 0 : 1;
 }
