@@ -106,7 +106,8 @@ struct OwnPmu {
       text->setFontSize(heavy?23.0F+(i%3)*2:16.0F+i*2);
       text->setColor(Color{0.95F,0.92F,0.89F,1});
       text->setMaxWidth(static_cast<float>(w-40));
-      text->setText(heavy?(interaction?"Warm label "+std::to_string(i):cjk(i*36,36)):std::string(labels[i]));
+      const bool mixed=std::getenv("ANDROMEDA_TEST_ATLAS_MIXED")!=nullptr;
+      text->setText(heavy?(interaction?"Warm label "+std::to_string(i):cjk(i*36,36)+(mixed?" العربية 🙂 ✨ café":"")):std::string(labels[i]));
       rows.push_back(static_cast<Label*>(root.addChild(std::move(text))));
     }
     Result result;
@@ -126,7 +127,7 @@ struct OwnPmu {
       const auto w0=wallMs(),c0=cpuMs();
       if(interaction&&frame==0)rows[0]->setText("Warm label ready");
       if(frame==1){
-        if(interaction&&heavy){for(int i=0;i<static_cast<int>(rows.size());++i)rows[static_cast<std::size_t>(i)]->setText(cjk(i*36,36));}
+        if(interaction&&heavy){for(int i=0;i<static_cast<int>(rows.size());++i)rows[static_cast<std::size_t>(i)]->setText(cjk(i*36,36)+(std::getenv("ANDROMEDA_TEST_ATLAS_MIXED")?" العربية 🙂 ✨ café":""));}
         else rows[0]->setText(heavy?cjk(900,36):"Calculator 124 + 457");
       }else if(frame==2){
         rows.back()->setText(heavy?cjk(1300,36):"File 02 – café – résumé");
