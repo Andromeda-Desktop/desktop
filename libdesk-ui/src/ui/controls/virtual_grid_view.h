@@ -292,6 +292,7 @@ private:
   [[nodiscard]] float sectionTop(std::size_t section) const noexcept;
   [[nodiscard]] float rowTop(std::size_t row) const noexcept;
   [[nodiscard]] std::size_t rowAtY(float y) const noexcept;
+  [[nodiscard]] std::pair<std::size_t, std::size_t> visibleScrollRows(float offset, float viewportH) const noexcept;
   [[nodiscard]] std::pair<std::size_t, std::size_t> rowColOf(std::size_t index) const noexcept;
   [[nodiscard]] std::optional<std::size_t> indexAtRowCol(std::size_t row, std::size_t col) const noexcept;
   void updateTooltipAnchor(std::size_t slot, std::size_t index, bool overlayHovered);
@@ -352,6 +353,10 @@ private:
   float m_virtualWidth = 0.0F;
   float m_virtualHeight = 0.0F;
   std::size_t m_visibleStartIndex = 0;
+  // The last completed flat-grid layout remains valid until its visible row range changes.
+  bool m_scrollRangeValid = false;
+  std::size_t m_scrollFirstRow = 0, m_scrollLastRow = 0;
+  float m_scrollViewportW = 0.0F, m_scrollViewportH = 0.0F;
   std::size_t m_itemCount = 0;
   bool m_pendingScrollToIndex = false;
   std::size_t m_pendingScrollIndex = 0;
