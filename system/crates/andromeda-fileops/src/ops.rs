@@ -14,6 +14,7 @@ use rustix::fs::{
 use rustix::io::Errno;
 
 use crate::drive;
+use crate::renames;
 use crate::trash::{self, Trashed};
 
 const CHUNK: usize = 8 << 20;
@@ -884,10 +885,24 @@ pub fn rename(path: &Path, name: &str, ctl: &dyn Control) -> (Vec<UndoStep>, OpR
 /// Renames many items as one step (batch rename). Each item first takes a hidden temporary name, so swaps and
 /// chains (a -> b, b -> c) work; a failure puts every item back and writes nothing.
 pub fn rename_many(items: &[(PathBuf, String)], ctl: &dyn Control) -> (Vec<UndoStep>, OpResult<()>) {
+    rename_planned(items, ctl, renames::folder().as_deref())
+}
+
+fn rename_planned(
+    items: &[(PathBuf, String)],
+    ctl: &dyn Control,
+    plans: Option<&Path>,
+) -> (Vec<UndoStep>, OpResult<()>) {
     let mut run = Run::new(ctl);
     let temp_of = |i: usize, path: &Path| {
-        path.parent().unwrap_or(Path::new("/")).join(format!(".andromeda-rename-{}-{i}", std::process::id()))
+        let name = format!("{}{}-{i}", renames::TEMP_PREFIX, std::process::id());
+        path.parent().unwrap_or(Path::new("/")).join(name)
     };
+    let pairs = items.iter().enumerate().map(|(i, (path, _))| (temp_of(i, path), path.as_path()));
+    // Without a plan the rename goes on: it only helps after a crash.
+    let plan = plans
+        .and_then(|folder| renames::write(folder, pairs).inspect_err(|e| log::warn!("no plan for a rename: {e}")).ok());
+    let drop_plan = || plan.as_ref().map(fs::remove_file);
     let mut parked: Vec<usize> = Vec::new();
     let mut result = Ok(());
     for (i, (path, _)) in items.iter().enumerate() {
@@ -917,11 +932,16 @@ pub fn rename_many(items: &[(PathBuf, String)], ctl: &dyn Control) -> (Vec<UndoS
             let target = path.parent().unwrap_or(Path::new("/")).join(name);
             let _ = renameat_with(CWD, &target, CWD, temp_of(i, path), RenameFlags::NOREPLACE);
         }
+        let mut back = true;
         for &i in parked.iter().rev() {
-            let _ = renameat_with(CWD, temp_of(i, &items[i].0), CWD, &items[i].0, RenameFlags::NOREPLACE);
+            back &= renameat_with(CWD, temp_of(i, &items[i].0), CWD, &items[i].0, RenameFlags::NOREPLACE).is_ok();
+        }
+        if back {
+            drop_plan();
         }
         return (Vec::new(), result);
     }
+    drop_plan();
     for (path, name) in items {
         let target = path.parent().unwrap_or(Path::new("/")).join(name);
         run.undo.push(UndoStep::Moved { from: path.clone(), to: target.clone() });
@@ -1533,6 +1553,22 @@ mod tests {
         assert_eq!(read(&p("a.txt")), "b");
         assert_eq!(read(&p("b.txt")), "a");
         assert!(!p("x.txt").exists());
+    }
+
+    #[test]
+    fn a_batch_rename_has_a_plan_only_while_it_runs() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (plans, p) = (dir.path().join("plans"), |name: &str| dir.path().join(name));
+        write(&p("a"), "a");
+        write(&p("taken"), "t");
+        let ctl = Answers::new(&[]);
+        assert!(rename_planned(&[(p("a"), "taken".into())], &ctl, Some(&plans)).1.is_err());
+        assert!(rename_planned(&[(p("a"), "b".into())], &ctl, Some(&plans)).1.is_ok());
+        assert_eq!(read(&p("b")), "a");
+        assert_eq!(fs::read_dir(&plans).expect("plans").count(), 0);
+        // A place for plans that does not work does not stop the rename.
+        assert!(rename_planned(&[(p("b"), "c".into())], &ctl, Some(&p("taken"))).1.is_ok());
+        assert_eq!(read(&p("c")), "a");
     }
 
     #[test]
