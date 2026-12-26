@@ -2365,14 +2365,17 @@ bool CairoTextRenderer::buildAtlasQuads(
     const std::uint64_t coverageGeneration = m_atlas.generation();
     const std::uint64_t colorGeneration = m_colorAtlas.generation();
     // One run of quads per atlas and ink: the text's own, or with `perGlyph` each glyph's.
+    // Keep the original ink group order, splitting a group only along page transitions.
     std::vector<QuadRun> runs;
-    const auto runFor = [&runs](bool color, std::uint32_t ink) -> QuadRun& {
-      for (QuadRun& run : runs) {
-        if (run.color == color && run.ink == ink) {
-          return run;
-        }
+    const auto runFor = [&runs](bool color, std::uint32_t ink, std::uint16_t page) -> QuadRun& {
+      for (auto it=runs.begin();it!=runs.end();++it) {
+        if (it->color!=color || it->ink!=ink) continue;
+        auto last=it;
+        for (auto next=it+1;next!=runs.end()&&next->color==color&&next->ink==ink;++next) last=next;
+        if (last->page==page) return *last;
+        return *runs.insert(last+1,QuadRun{.color=color,.ink=ink,.page=page});
       }
-      return runs.emplace_back(QuadRun{.color = color, .ink = ink});
+      return runs.emplace_back(QuadRun{.color=color,.ink=ink,.page=page});
     };
     bool ok = true;
     forEachLine(shaped, [&](PangoLayoutLine* line, const PangoRectangle& logical, int lineBaseline) {
@@ -2423,12 +2426,14 @@ bool CairoTextRenderer::buildAtlasQuads(
               static_cast<long>(std::floor(static_cast<double>(quarter) / TextGlyphAtlas::kSubpixelSteps));
           const auto phase = static_cast<int>(quarter - whole * TextGlyphAtlas::kSubpixelSteps);
           TextGlyphAtlas& from = !perGlyph ? atlas : info.attr.is_color != 0 ? m_colorAtlas : m_atlas;
-          const TextGlyphAtlas::Glyph* glyph = from.glyph(*m_textureManager, scaled, info.glyph, phase);
+          bool failed=false;
+          const TextGlyphAtlas::Glyph* glyph = from.glyph(*m_textureManager, scaled, info.glyph, phase, &failed);
+          if (failed) { ok=false; break; }
           if (glyph == nullptr) {
             continue;
           }
           const bool color = &from == &m_colorAtlas;
-          QuadRun& quads = runFor(color, color ? 0U : ink);
+          QuadRun& quads = runFor(color, color ? 0U : ink, glyph->page);
           const auto page = static_cast<float>(from.size());
           const auto x0 = static_cast<float>(lineX + whole + glyph->left);
           const auto y0 = static_cast<float>(
@@ -2447,12 +2452,13 @@ bool CairoTextRenderer::buildAtlasQuads(
       return ok;
     });
     const bool textures = std::ranges::all_of(runs, [this](const QuadRun& run) {
-      return (run.color ? m_colorAtlas : m_atlas).texture() != 0;
+      return (run.color ? m_colorAtlas : m_atlas).texture(run.page) != 0;
     });
     if (!ok || !textures || (!perGlyph && atlas.texture() == 0)) {
       return false;
     }
-    if (perGlyph) {
+    const bool multiplePages=std::ranges::any_of(runs,[](const QuadRun& run){return run.page!=0;});
+    if (perGlyph || multiplePages) {
       if (m_atlas.generation() != coverageGeneration || m_colorAtlas.generation() != colorGeneration) {
         continue;
       }
@@ -2769,7 +2775,7 @@ void CairoTextRenderer::draw(
 
   if (atlasInk) {
     const auto drawRun = [&](const std::vector<float>& positions, const std::vector<float>& texcoords, bool colored,
-                             const Color& tint) {
+                             const Color& tint, std::uint16_t page = 0) {
       m_runPositions.resize(positions.size());
       for (std::size_t i = 0; i + 1 < m_runPositions.size(); i += 2) {
         const Vec2 p = baseWorld.transformPoint(positions[i] * invScale, positions[i + 1] * invScale);
@@ -2778,7 +2784,7 @@ void CairoTextRenderer::draw(
       }
       m_backend->drawGlyphRun(
           RenderGlyphRun{
-              .texture = (colored ? m_colorAtlas : m_atlas).texture(),
+              .texture = (colored ? m_colorAtlas : m_atlas).texture(page),
               .surfaceWidth = surfaceWidth,
               .surfaceHeight = surfaceHeight,
               .positions = m_runPositions,
@@ -2796,7 +2802,7 @@ void CairoTextRenderer::draw(
           tint = rgbaHex(run.ink);
           tint.a *= color.a;
         }
-        drawRun(run.positions, run.texcoords, run.color, tint);
+        drawRun(run.positions, run.texcoords, run.color, tint, run.page);
       }
     } else {
       drawRun(entry->quadPositions, entry->quadTexcoords, entry->ink == CacheEntry::Ink::ColorAtlas, color);
