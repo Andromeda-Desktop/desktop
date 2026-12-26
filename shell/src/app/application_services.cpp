@@ -2377,7 +2377,7 @@ void Application::applyBrightnessStep() {
       continue;
     }
     const auto idle = m_idleDimmed.find(d.id);
-    const float current = idle != m_idleDimmed.end() ? idle->second.from : d.brightness;
+    const float current = idle != m_idleDimmed.end() ? idle->second.from : m_brightnessService->settledBrightness(d);
     float target = current;
     if (dim) {
       if (!d.controllable || current <= kStep) {
@@ -2708,7 +2708,8 @@ void Application::syncAmbientLight() {
   }
 }
 
-// While the idle dim holds, the levels stay; the low-power step stays 0.1 below the ambient level.
+// While the idle dim holds, the levels stay; the low-power step stays 0.1 below the ambient level. The first reading
+// after the dim comes while the display still fades back: the level it fades to counts, not the one on the way.
 void Application::applyAmbientLight(double lux) {
   if (m_brightnessService == nullptr || idleDimHeld()) {
     return;
@@ -2721,7 +2722,8 @@ void Application::applyAmbientLight(double lux) {
       continue;
     }
     const bool stepped = m_dimmedFrom.contains(d.id);
-    const float level = stepped ? d.brightness + kStep : d.brightness;
+    const float settled = m_brightnessService->settledBrightness(d);
+    const float level = stepped ? settled + kStep : settled;
     const auto set = m_ambientSet.find(d.id);
     if (set != m_ambientSet.end() && m_ambientLux >= 0.0 && std::abs(level - set->second) >= 0.02F) {
       m_ambientModel.learn(m_ambientLux, level);
@@ -2850,9 +2852,10 @@ void Application::applyIdleDim(IdleDimSource source, bool dim) {
   m_brightnessOsd.suppressFor(std::chrono::seconds(2));
   for (const auto& d : m_brightnessService->displays()) {
     if (previous == idle_dim::Level::None) {
-      if (d.controllable && d.brightness > idle_dim::kFloor) {
-        const float to = idle_dim::target(next, d.brightness);
-        m_idleDimmed[d.id] = {.from = d.brightness, .to = to};
+      const float from = m_brightnessService->settledBrightness(d);
+      if (d.controllable && from > idle_dim::kFloor) {
+        const float to = idle_dim::target(next, from);
+        m_idleDimmed[d.id] = {.from = from, .to = to};
         m_brightnessService->fadeBrightness(d.id, to, kDimFade);
       }
       continue;

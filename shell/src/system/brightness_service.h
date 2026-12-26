@@ -56,6 +56,8 @@ public:
   // on the display replaces it.
   void fadeBrightness(const std::string& displayId, float value, std::chrono::milliseconds duration);
   [[nodiscard]] bool fading(const std::string& displayId) const;
+  // The level the display has once its fade ends; its level now without one.
+  [[nodiscard]] float settledBrightness(const BrightnessDisplay& display) const;
   void requestDdcRefresh();
   void requestDdcRescan();
   void reload(const BrightnessConfig& config);
