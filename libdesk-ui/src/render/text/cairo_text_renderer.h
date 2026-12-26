@@ -256,6 +256,10 @@ private:
     std::vector<QuadRun> runs;
     std::uint64_t atlasGeneration = 0; // atlasOf(entry).generation() the quads were built against
     std::uint64_t colorGeneration = 0; // Runs: the colour atlas's
+    std::uint64_t atlasContentGeneration = 0;
+    std::uint64_t colorContentGeneration = 0;
+    int atlasPageSize = 0;
+    int colorPageSize = 0;
   };
 
   using Shaped = ShapedText;
