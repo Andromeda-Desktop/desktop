@@ -28,6 +28,8 @@ namespace viewer {
 
   // A name nothing has yet: "Trail guide", "Trail guide 2".
   [[nodiscard]] std::filesystem::path freeName(const std::filesystem::path& wanted);
+  // A place for a new file beside others: their folder, or Documents where nobody may write in that.
+  [[nodiscard]] std::filesystem::path writableFolder(const std::filesystem::path& folder);
   // Opens the folder of a file with the file picked out.
   void showInFiles(const std::filesystem::path& path);
 

@@ -244,6 +244,20 @@ namespace viewer {
         compare(tabFor(older), id);
       }
     });
+    tab->setGoTo([this, id](const std::filesystem::path& there) {
+      const auto file = FileId::read(there);
+      const auto other = file ? m_set.findFile(*file, [this](std::uint64_t one) { return m_docs.at(one)->identity(); }) : std::nullopt;
+      if (!other || *other == id) {
+        return false;
+      }
+      DeferredCall::callLaterIfAlive(m_alive, [this, id, there = *other] {
+        if (m_docs.contains(there)) {
+          select(there);
+          closeRows({id});
+        }
+      });
+      return true;
+    });
     tab->setMakePdf([this](const DocumentGroup& pictures) { newFromScans(pictures, false); });
     tab->setOpened([this, id] {
       if (m_comparison && (&m_comparison->side(0) == m_docs.at(id).get() || &m_comparison->side(1) == m_docs.at(id).get())) {

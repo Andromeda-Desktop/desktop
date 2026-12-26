@@ -195,6 +195,8 @@ namespace viewer {
     void setOpenBeside(std::function<void(const std::filesystem::path&)> open) { m_openBeside = std::move(open); }
     // Opens an older version of this document beside it and shows where they differ.
     void setCompareWith(std::function<void(const std::filesystem::path& older)> compare) { m_compareWith = std::move(compare); }
+    // Another tab has this file: that one comes forward, and this one goes. False: no other has it.
+    void setGoTo(std::function<bool(const std::filesystem::path&)> go) { m_goTo = std::move(go); }
     // The document's pages are there.
     void setMakePdf(std::function<void(const DocumentGroup&)> make) { m_makePdf = std::move(make); }
     void setOpened(std::function<void()> opened) { m_opened = std::move(opened); }
@@ -332,6 +334,9 @@ namespace viewer {
     [[nodiscard]] std::optional<std::size_t> currentEntry() const;
     [[nodiscard]] std::unique_ptr<Node> buildMessage(const std::string& title, const std::string& caption);
 
+    void openOffice(const std::string& password = {}); // makes a PDF of it, beside it, and opens that
+    void getOffice();
+    [[nodiscard]] std::unique_ptr<Node> buildMaking();
     void openPdf(const std::string& password = {});
     void unlock();
     void openImage();
@@ -461,8 +466,13 @@ namespace viewer {
     std::unique_ptr<PagesView> m_pagesView;
     std::unique_ptr<ScanPages> m_scans; // while they are cleaned
     bool m_cleanNew = false;
+    bool m_making = false;   // a PDF of the Office file at m_path
+    bool m_noOffice = false; // what makes one is not here
+    bool m_makeAgain = false; // though there is one
+    bool m_lockedOffice = false; // the password is for the Office file
     Button* m_makePdfButton = nullptr;
     std::function<void(const DocumentGroup&)> m_makePdf;
+    std::function<bool(const std::filesystem::path&)> m_goTo;
     // Hide (viewer_window_hide.cpp).
     [[nodiscard]] bool hiding() const { return m_mode == Mode::Pdf && m_tool == Tool::Hide && m_hideView; }
     void enterHide();

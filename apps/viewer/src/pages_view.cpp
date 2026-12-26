@@ -1,11 +1,13 @@
 #include "pages_view.h"
 
 #include "new_scans.h"
+#include "office_file.h"
 
 #include "app/app_loop.h"
 #include "app/app_window.h"
 #include "app/file_chooser.h"
 #include "core/deferred_call.h"
+#include "core/blocking_pool.h"
 #include "core/files/directory_scanner.h"
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
@@ -469,6 +471,25 @@ namespace viewer {
     }
     const std::filesystem::path path = m_files.back();
     m_files.pop_back();
+    if (!preview::isOfficeFile(path)) {
+      putFile(path);
+      return;
+    }
+    // A Word or Excel file goes in as the PDF of it.
+    const std::string name = path.filename().string();
+    m_host.toast(i18n::tr("viewer.office.making", "name", name), {}, {});
+    BlockingPool::instance().run<preview::OfficePdf>(m_alive, [path] { return preview::officePdf(path); }, [this, name](const preview::OfficePdf& made) {
+      if (!made.path.empty()) {
+        m_host.toast({}, {}, {});
+        putFile(made.path);
+        return;
+      }
+      m_host.toast(i18n::tr(made.missing ? "viewer.office.needs" : "viewer.pages.not-added", "name", name), {}, {});
+      putNext();
+    });
+  }
+
+  void PagesView::putFile(const std::filesystem::path& path) {
     const bool picture = DirectoryScanner::isImagePath(path);
     const auto done = [this](std::uint32_t count) {
       m_filesIn += count;
@@ -640,7 +661,7 @@ namespace viewer {
           return;
         }
         // One PDF shows its pages to pick from; several files, or pictures, go in whole.
-        if (paths.size() == 1 && !DirectoryScanner::isImagePath(paths.front())) {
+        if (paths.size() == 1 && !DirectoryScanner::isImagePath(paths.front()) && !preview::isOfficeFile(paths.front())) {
           openSource(paths.front().filename().string(), paths.front(), nullptr);
         } else {
           addFiles(paths, afterChosen());

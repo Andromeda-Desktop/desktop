@@ -52,6 +52,14 @@ namespace viewer {
     return path;
   }
 
+  std::filesystem::path writableFolder(const std::filesystem::path& folder) {
+    if (access(folder.c_str(), W_OK | X_OK) == 0) {
+      return folder;
+    }
+    const char* documents = g_get_user_special_dir(G_USER_DIRECTORY_DOCUMENTS);
+    return documents != nullptr ? documents : g_get_home_dir();
+  }
+
   // Opens the folder of a file with the file picked out.
   void showInFiles(const std::filesystem::path& path) {
     andromeda::runFileOpAsync([path] {

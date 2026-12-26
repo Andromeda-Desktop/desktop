@@ -397,6 +397,9 @@ namespace viewer {
     m_hOffset = 0.0F;
     resetColumn();
     m_error.clear();
+    m_making = false;
+    m_noOffice = false;
+    m_lockedOffice = false;
     updateTitle();
     std::string failure;
     const auto kind = preview::kindForContentType(contentTypeOf(path, failure));
@@ -407,6 +410,8 @@ namespace viewer {
     } else if (kind == preview::FileKind::Image) {
       setPhotoSet(group);
       openImage();
+    } else if (kind == preview::FileKind::Office) {
+      openOffice();
     } else {
       fail(i18n::tr("viewer.errors.unsupported"));
     }
@@ -431,7 +436,12 @@ namespace viewer {
     } else {
       ++m_generation;
       dropHelper();
-      openPdf(value);
+      if (m_lockedOffice) {
+        openOffice(value);
+        rebuild();
+      } else {
+        openPdf(value);
+      }
     }
     m_password->setValue("");
   }
@@ -2677,7 +2687,7 @@ namespace viewer {
       root->addChild(buildMessage(i18n::tr("viewer.empty.title"), i18n::tr("viewer.empty.caption")));
       break;
     case Mode::Loading:
-      root->addChild(ui::node({.flexGrow = 1.0F}));
+      root->addChild(m_making ? buildMaking() : ui::node({.flexGrow = 1.0F}));
       break;
     case Mode::Locked:
       m_unlockPane = root.get();
@@ -2685,7 +2695,7 @@ namespace viewer {
                                   i18n::tr("viewer.locked.caption", "name", m_path.filename().string())));
       break;
     case Mode::Error:
-      root->addChild(buildMessage(i18n::tr("viewer.errors.file-open"), m_error));
+      root->addChild(buildMessage(m_noOffice ? i18n::tr("viewer.office.needs", "name", m_path.filename().string()) : i18n::tr("viewer.errors.file-open"), m_error));
       break;
     case Mode::Image:
       root->addChild(buildPhoto(renderer));
@@ -4244,6 +4254,8 @@ namespace viewer {
                                   .textAlign = TextAlign::Center}));
       }
       action = std::move(form);
+    } else if (m_noOffice) {
+      action = ui::button({.text = i18n::tr("viewer.office.get"), .variant = ButtonVariant::Primary, .onClick = [this] { getOffice(); }});
     } else {
       action = ui::button({.text = i18n::tr("viewer.commands.open"),
                            .variant = m_mode == Mode::Empty ? ButtonVariant::Primary : ButtonVariant::Default,

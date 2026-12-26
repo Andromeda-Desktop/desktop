@@ -65,11 +65,7 @@ namespace viewer {
     }
     const std::filesystem::path folder = pictures.front().parent_path();
     const std::string name = pictures.size() == 1 && !wholeFolder ? pictures.front().stem().string() : folder.filename().string();
-    std::filesystem::path in = wholeFolder && folder.has_parent_path() ? folder.parent_path() : folder;
-    if (access(in.c_str(), W_OK | X_OK) != 0) {
-      const char* documents = g_get_user_special_dir(G_USER_DIRECTORY_DOCUMENTS);
-      in = documents != nullptr ? documents : g_get_home_dir();
-    }
+    const std::filesystem::path in = writableFolder(wholeFolder && folder.has_parent_path() ? folder.parent_path() : folder);
     return freeName(in / ((name.empty() ? "Scans" : name) + ".pdf"));
   }
 

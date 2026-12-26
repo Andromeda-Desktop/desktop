@@ -123,6 +123,7 @@ namespace viewer {
     void put(std::shared_ptr<preview::SharedFd> pdf, std::size_t gap, std::function<void()> refused);
     void addFiles(const std::vector<std::filesystem::path>& paths, std::size_t gap);
     void putNext();
+    void putFile(const std::filesystem::path& path);
     void putPicture(const std::filesystem::path& path, std::function<void(std::uint32_t)> done, std::function<void()> refused);
     preview::ImageDecoder m_pictures;
 
