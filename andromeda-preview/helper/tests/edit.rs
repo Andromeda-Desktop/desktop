@@ -820,3 +820,44 @@ fn a_pdf_gets_the_chapters_its_headings_say_and_loses_them_again() {
     assert_eq!(helper.ask(Msg::new(proto::OP_UNDO, 0, 0, 0, 0), None).op, proto::OP_EDIT_REPLY);
     assert_eq!(now().len(), 3);
 }
+
+#[test]
+fn links_are_made_changed_and_taken_away() {
+    let file = pages_pdf(&["Opening hours", "Lending books"]);
+    let helper = Helper::start(file.path());
+    let set = |id: u32, kind: u32, page: u32, down: f32, areas: &[[f32; 4]], address: &str| {
+        let mut out = down.to_le_bytes().to_vec();
+        out.extend(u32::try_from(areas.len()).unwrap().to_le_bytes());
+        out.extend(areas.iter().flatten().flat_map(|v| v.to_le_bytes()));
+        out.extend(address.bytes());
+        helper.ask(Msg::new(proto::OP_LINK_SET, 0, id, kind, page), Some(body(&out)))
+    };
+    // Each one's kind, where it goes and its id.
+    let now = || {
+        let (reply, fd) = helper.ask_data(Msg::new(proto::OP_LINKS, 0, 0, 0, 0), None);
+        assert_eq!(reply.op, proto::OP_LINKS_REPLY);
+        let bytes = fd.map(|fd| data(Some(fd))).unwrap_or_default();
+        let u = |i: usize| u32::from_le_bytes(bytes[i * 4..][..4].try_into().unwrap());
+        (0..reply.b as usize).map(|r| (u(r * 8 + 4), u(r * 8 + 5), u(r * 8 + 6))).collect::<Vec<_>>()
+    };
+    let lines = [[20.0, 30.0, 200.0, 44.0], [20.0, 46.0, 90.0, 60.0]];
+    let made = set(0, proto::LINK_URI, 0, -1.0, &lines, "https://example.org/");
+    assert_eq!(made.op, proto::OP_EDIT_REPLY);
+    assert_eq!(now().iter().map(|l| (l.0, l.1)).collect::<Vec<_>>(), [(proto::LINK_URI, 20); 2]);
+    assert_eq!(now()[0].2, made.b);
+    // Its other line goes with it.
+    assert_eq!(set(now()[1].2, proto::LINK_PAGE, 1, 100.0, &[], "").op, proto::OP_EDIT_REPLY);
+    assert_eq!(now().iter().map(|l| (l.0, l.1)).collect::<Vec<_>>(), [(proto::LINK_PAGE, 1); 2]);
+    // A page and a link that are not there, no kind, and a body that is cut off.
+    for (id, kind, page) in [(0, proto::LINK_PAGE, 9), (9999, proto::LINK_PAGE, 1), (0, 7, 0)] {
+        assert_eq!(set(id, kind, page, -1.0, &lines, "").op, proto::OP_ERROR);
+    }
+    let cut = [&(-1.0_f32).to_le_bytes()[..], &9_u32.to_le_bytes()].concat();
+    assert_eq!(helper.ask(Msg::new(proto::OP_LINK_SET, 0, 0, proto::LINK_PAGE, 1), Some(body(&cut))).op, proto::OP_ERROR);
+    assert_eq!(helper.ask(Msg::new(proto::OP_LINK_REMOVE, 0, 9999, 0, 0), None).op, proto::OP_ERROR);
+    assert_eq!(now().len(), 2);
+    assert_eq!(helper.ask(Msg::new(proto::OP_LINK_REMOVE, 0, now()[0].2, 0, 0), None).op, proto::OP_EDIT_REPLY);
+    assert!(now().is_empty());
+    assert_eq!(helper.ask(Msg::new(proto::OP_UNDO, 0, 0, 0, 0), None).op, proto::OP_EDIT_REPLY);
+    assert_eq!(now().len(), 2);
+}

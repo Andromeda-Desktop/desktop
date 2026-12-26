@@ -6,6 +6,7 @@
 #include "compare_list.h"
 #include "chapters.h"
 #include "document_model.h"
+#include "links.h"
 #include "form_fields.h"
 #include "form_maker.h"
 #include "hide_view.h"
@@ -72,7 +73,7 @@ namespace viewer {
   class ViewerWindow {
   public:
     // What a press on a page does.
-    enum class Tool : std::uint8_t { Select, Edit, Highlight, Underline, Strike, Note, Draw, Arrow, Line, Square, Circle, Type, Tick, Sign, Form, Hide, Arrange };
+    enum class Tool : std::uint8_t { Select, Edit, Highlight, Underline, Strike, Note, Draw, Arrow, Line, Square, Circle, Link, Type, Tick, Sign, Form, Hide, Arrange };
     // The words in the caption: each brings its own tools to the bar at the bottom.
     enum class Word : std::uint8_t { Read, Edit, Mark, Sign, Hide, Pages };
 
@@ -132,8 +133,12 @@ namespace viewer {
     void print(desk::PrintDialog& dialog);
     void setTool(Tool tool);
     [[nodiscard]] static constexpr Word wordOf(Tool tool) {
-      return tool == Tool::Select ? Word::Read : tool == Tool::Edit ? Word::Edit : tool <= Tool::Circle ? Word::Mark : tool <= Tool::Form ? Word::Sign : tool == Tool::Hide ? Word::Hide : Word::Pages;
+      return tool == Tool::Select ? Word::Read : tool == Tool::Edit ? Word::Edit : tool <= Tool::Link ? Word::Mark : tool <= Tool::Form ? Word::Sign : tool == Tool::Hide ? Word::Hide : Word::Pages;
     }
+    // A link on the words that are selected; with none, the tool for it.
+    void addLink();
+    // To where a link in the document was followed from.
+    void back();
     // Takes up the tool that was last in hand under this word.
     void setWord(Word word);
     void read() { setWord(Word::Read); }
@@ -506,6 +511,42 @@ namespace viewer {
       bool over = false; // the button is up
       [[nodiscard]] bool still() const;
     };
+    // The areas of the words that are selected, a scan's too, in points of the page as it shows.
+    [[nodiscard]] std::vector<RectF> selectedAreas() const;
+    // Links (viewer_window_links.cpp). The Link tool takes words or a part of a page as Hide does.
+    void askLinks(std::size_t page); // again: they changed
+    void drawLinks(Node& layer, std::size_t page);
+    void linkPart(std::size_t page, std::vector<RectF> areas, std::string text); // as it shows
+    bool changeLink(std::size_t page, float x, float y);
+    void removeLink(std::uint32_t id);
+    void addLinkEntries(std::vector<ContextMenuControlEntry>& entries, const PageLink& link) const;
+    bool pickLinkEntry(std::int32_t id, std::size_t page, const PageLink& link);
+    void lookUpLink();
+    void openLinkPanel();
+    [[nodiscard]] float linkPanelHeight() const;
+    [[nodiscard]] std::unique_ptr<Node> buildLinkPanel(float s);
+    void linkTyped(const std::string& text);
+    void linkTo(const links::Offer& offer);
+    [[nodiscard]] std::string offerName(const links::Offer& offer) const;
+    [[nodiscard]] std::string goalName(const LinkGoal& goal) const;
+    // What the open panel is about: a new link on `areas`, or the one that is there.
+    struct Linking {
+      std::size_t page = 0;
+      std::uint32_t id = 0;
+      std::vector<RectF> areas;
+      std::string text; // the words it is on
+      std::string typed;
+      std::vector<links::Offer> offers;
+      std::size_t chosen = 0;
+      Input* field = nullptr;
+      std::optional<std::size_t> caret; // none: all of it is selected
+      struct {
+        LayoutRect at;
+        float height = 0.0F;
+      } shown;
+    };
+    std::optional<Linking> m_linking;
+    std::vector<std::pair<std::size_t, float>> m_cameFrom; // places links were followed from, the last one last
     std::unique_ptr<HideView> m_hideView;
     std::optional<HideDrag> m_hideDrag;
     Flex* m_hideSide = nullptr; // holds its list in the sidebar
@@ -657,15 +698,10 @@ namespace viewer {
     DocumentModel m_model;
     std::vector<Page> m_pages;
     std::vector<Page> m_thumbs;
-    // A link area in points and where it goes: a page index or a URI.
-    struct Link {
-      RectF area;
-      std::variant<std::size_t, std::string> target;
-    };
     struct PageLinks {
       enum class State : std::uint8_t { Unasked, Asked, Known };
       State state = State::Unasked;
-      std::vector<Link> links;
+      std::vector<PageLink> links;
     };
     std::vector<PageLinks> m_links;
     struct PageMarks {
@@ -706,8 +742,8 @@ namespace viewer {
     std::unordered_map<std::uint64_t, std::string> m_snippets; // by page << 32 | index, for m_search
     bool m_snippetPending = false;
     void requestLinks(std::size_t page);
-    [[nodiscard]] const Link* linkAt(std::size_t page, float x, float y) const;
-    void follow(const Link& link);
+    [[nodiscard]] const PageLink* linkAt(std::size_t page, float x, float y) const;
+    void follow(const PageLink& link);
     std::unordered_map<std::uint64_t, Tile> m_tiles; // by tileKey
     std::vector<Job> m_jobs;
     float m_pixels = 1.0F;    // device px per logical px m_jobs was last made for

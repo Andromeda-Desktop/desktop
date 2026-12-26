@@ -109,6 +109,7 @@ namespace viewer {
       } else {
         for (const std::size_t page : pages) {
           rerenderPage(page);
+          askLinks(page);
         }
         if (arranging()) {
           m_pagesView->moved({}, pages, {});

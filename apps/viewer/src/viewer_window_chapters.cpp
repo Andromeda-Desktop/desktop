@@ -66,7 +66,7 @@ namespace viewer {
     }
     const RectF at = fromFile(page, {0.0F, chapter.down, 0.0F, chapter.down});
     const bool lies = m_model.turns().of(page) % 2 == 1; // down the page is across the view
-    m_scroll->glideTo(std::max(0.0F, m_model.pageBox(page).y0 + (lies ? 0.0F : at.y0 * m_model.zoom()) - kUnderTop * m_window.uiScale()));
+    m_scroll->glideTo(std::max(m_model.pageBox(page).y0, m_model.pageBox(page).y0 + (lies ? 0.0F : at.y0 * m_model.zoom()) - kUnderTop * m_window.uiScale()));
     onScroll();
   }
 

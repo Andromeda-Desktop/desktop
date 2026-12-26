@@ -530,12 +530,12 @@ fn pdf_links_give_their_area_and_target() {
     let bytes = read_fd(fd.unwrap());
     let f = |i: usize| f32::from_le_bytes(bytes[i * 4..][..4].try_into().unwrap()).round();
     let u = |i: usize| u32::from_le_bytes(bytes[i * 4..][..4].try_into().unwrap());
-    let mut links: Vec<_> = (0..3).map(|r| ([f(r * 6), f(r * 6 + 1), f(r * 6 + 2), f(r * 6 + 3)], u(r * 6 + 4), u(r * 6 + 5))).collect();
+    let mut links: Vec<_> = (0..3).map(|r| ([f(r * 8), f(r * 8 + 1), f(r * 8 + 2), f(r * 8 + 3)], u(r * 8 + 4), u(r * 8 + 5))).collect();
     links.sort_by(|a, b| (a.1, a.0[1]).partial_cmp(&(b.1, b.0[1])).unwrap());
     assert_eq!(links[0], ([10.0, 10.0, 60.0, 30.0], proto::LINK_PAGE, 1));
     assert_eq!(links[1], ([10.0, 50.0, 60.0, 70.0], proto::LINK_PAGE, 1));
     assert_eq!(links[2], ([100.0, 50.0, 180.0, 70.0], proto::LINK_URI, 21));
-    assert_eq!(&bytes[72..], b"https://example.org/a");
+    assert_eq!(&bytes[96..], b"https://example.org/a");
     let (none, fd) = helper.ask(Msg::new(proto::OP_LINKS, 1, 0, 0, 0));
     assert_eq!((none.op, none.b), (proto::OP_LINKS_REPLY, 0));
     assert!(fd.is_none());

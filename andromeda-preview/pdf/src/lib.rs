@@ -20,6 +20,7 @@ pub mod finds;
 pub mod hide;
 pub mod indic;
 pub mod legacy;
+pub mod links;
 pub mod letters;
 pub mod marks;
 pub mod near;

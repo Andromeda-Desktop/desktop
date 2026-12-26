@@ -307,6 +307,7 @@ namespace viewer {
       }
     }
     m_links.assign(was.size(), {}); // they lead to pages by number
+    m_cameFrom.clear();
     m_marks.assign(was.size(), {});
     if (m_reader) {
       for (std::size_t page = 0; page < before; ++page) {

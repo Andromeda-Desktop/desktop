@@ -516,6 +516,7 @@ namespace viewer {
       m_pages.assign(m_model.pageCount(), {});
       m_thumbs.assign(m_model.pageCount(), {});
       m_links.assign(m_model.pageCount(), {});
+      m_cameFrom.clear();
       m_marks.assign(m_model.pageCount(), {});
       m_pageText.assign(m_model.pageCount(), PageText::Unasked);
       if (m_model.pageCount() > 1) {
@@ -1020,7 +1021,7 @@ namespace viewer {
       if (step(i) == 0) {
         continue;
       }
-      for (Link& link : m_links[i].links) {
+      for (PageLink& link : m_links[i].links) {
         turn(i, link.area);
       }
       for (Mark& mark : m_marks[i].marks) {
@@ -1236,45 +1237,31 @@ namespace viewer {
                         }
                         PageLinks& out = m_links[page];
                         out.state = PageLinks::State::Known;
+                        out.links.clear();
                         if (reply.msg.op != preview::op::LinksReply || reply.data == nullptr) {
                           return;
                         }
-                        const auto bytes = reply.data->bytes();
-                        constexpr std::size_t kRecord = sizeof(RectF) + 2 * sizeof(std::uint32_t);
-                        const std::size_t count = reply.msg.b;
-                        std::size_t text = count * kRecord;
-                        if (text > bytes.size()) {
-                          return;
-                        }
-                        for (std::size_t r = 0; r < count; ++r) {
-                          const std::uint8_t* at = bytes.data() + r * kRecord;
-                          Link link;
-                          std::uint32_t kind = 0;
-                          std::uint32_t value = 0;
-                          std::memcpy(&link.area, at, sizeof(RectF));
+                        out.links = links::read(reply.data->bytes(), reply.msg.b);
+                        for (PageLink& link : out.links) {
                           link.area = fromFile(page, link.area);
-                          std::memcpy(&kind, at + sizeof(RectF), sizeof(kind));
-                          std::memcpy(&value, at + sizeof(RectF) + sizeof(kind), sizeof(value));
-                          if (kind == preview::kLinkPage) {
-                            link.target = static_cast<std::size_t>(value);
-                          } else if (kind == preview::kLinkUri && value <= bytes.size() - text) {
-                            link.target = std::string(reinterpret_cast<const char*>(bytes.data()) + text, value);
-                            text += value;
-                          } else {
-                            continue;
-                          }
-                          out.links.push_back(std::move(link));
+                        }
+                        if (m_tool == Tool::Link) {
+                          fillMarks(page);
+                          m_window.invalidate();
                         }
                       });
   }
 
-  const ViewerWindow::Link* ViewerWindow::linkAt(std::size_t page, float x, float y) const {
+  const PageLink* ViewerWindow::linkAt(std::size_t page, float x, float y) const {
     if (page >= m_links.size()) {
       return nullptr;
     }
-    for (const Link& link : m_links[page].links) {
-      if (x >= link.area.x0 && x <= link.area.x1 && y >= link.area.y0 && y <= link.area.y1) {
-        return &link;
+    // Between the lines of one as well: a press there is on the words beside it.
+    for (const float slip : {0.0F, 2.0F}) {
+      for (const PageLink& link : m_links[page].links) {
+        if (x >= link.area.x0 - slip && x <= link.area.x1 + slip && y >= link.area.y0 - slip && y <= link.area.y1 + slip) {
+          return &link;
+        }
       }
     }
     return nullptr;
@@ -1310,14 +1297,15 @@ namespace viewer {
     return page < m_marks.size() ? viewer::markAt(m_marks[page].marks, x, y) : nullptr;
   }
 
-  void ViewerWindow::follow(const Link& link) {
-    if (const auto* page = std::get_if<std::size_t>(&link.target)) {
-      goToPage(*page);
+  void ViewerWindow::follow(const PageLink& link) {
+    if (const auto* place = std::get_if<LinkGoal::Place>(&link.goal.to)) {
+      kLog.debug("link to page {}", place->page + 1);
+      m_cameFrom.push_back(readingAt());
+      goTo(Chapter{.page = place->page, .down = place->down});
       return;
     }
-    // The URI comes from the file: open only web and mail links, never a local file or a program.
-    const std::string& uri = std::get<std::string>(link.target);
-    if (!uri.starts_with("https://") && !uri.starts_with("http://") && !uri.starts_with("mailto:")) {
+    const std::string& uri = std::get<std::string>(link.goal.to);
+    if (!links::opens(uri)) {
       kLog.info("link not opened: {}", Private{uri});
       return;
     }
@@ -1715,7 +1703,7 @@ namespace viewer {
       }
     }
     markReadPage(*layer, i);
-    if (hiding()) {
+    if (hiding() || m_tool == Tool::Link || m_linking) {
       drawHide(*layer, i);
     }
     addFieldMarks(*layer, i);
@@ -2077,10 +2065,13 @@ namespace viewer {
   }
 
   void ViewerWindow::pageMenu(std::size_t page, const annot::Point& at, float x, float y) {
-    if (selectionMenu(page, x, y)) {
+    std::optional<PageLink> link;
+    if (const PageLink* found = linkAt(page, at.x, at.y)) {
+      link = *found;
+    } else if (selectionMenu(page, x, y)) {
       return;
     }
-    enum : std::int32_t { kSelectAll = 1, kCopy, kHighlight, kUnderline, kStrike, kFind, kPrint, kTurnLeft, kTurnRight, kColors = 100 };
+    enum : std::int32_t { kSelectAll = 1, kCopy, kLink, kBack, kHighlight, kUnderline, kStrike, kFind, kPrint, kTurnLeft, kTurnRight, kColors = 100 };
     std::vector<ContextMenuControlEntry> entries;
     const auto add = [&](std::int32_t id, const char* command, std::string label = {}) {
       if (const auto* c = m_window.commands().find(command)) {
@@ -2093,6 +2084,10 @@ namespace viewer {
     if (const Mark* found = markAt(page, at.x, at.y)) {
       mark = *found;
       addMarkEntries(entries, *mark);
+      entries.push_back({.separator = true});
+    }
+    if (link) {
+      addLinkEntries(entries, *link);
       entries.push_back({.separator = true});
     }
     if (m_selection && !m_selection->text.empty()) {
@@ -2109,8 +2104,15 @@ namespace viewer {
       }
       entries.push_back({.id = kUnderline, .label = i18n::tr("viewer.tools.underline"), .enabled = !m_selection->rects.empty()});
       entries.push_back({.id = kStrike, .label = i18n::tr("viewer.tools.strike"), .enabled = !m_selection->rects.empty()});
+      if (!link) {
+        add(kLink, "links.add");
+      }
       add(kFind, "edit.find", i18n::tr("viewer.commands.search-for", "text", label));
     } else {
+      if (!m_cameFrom.empty()) {
+        entries.push_back({.id = kBack, .label = i18n::tr("viewer.links.back", "page", m_cameFrom.back().first + 1),
+                           .shortcut = keyChordDisplayLabel(KeyChord{XKB_KEY_Left, KeyMod::Alt})});
+      }
       add(kSelectAll, "edit.select-all");
       if (desk::PrintDialog::supported()) {
         add(kPrint, "file.print");
@@ -2119,9 +2121,10 @@ namespace viewer {
       add(kTurnLeft, "view.turn-left");
       add(kTurnRight, "view.turn-right");
     }
-    m_window.openContextMenu(std::move(entries), x, y, [this, alive = std::weak_ptr<bool>(m_alive), query, page, mark,
+    m_window.openContextMenu(std::move(entries), x, y, [this, alive = std::weak_ptr<bool>(m_alive), query, page, mark, link,
                                                 generation = m_generation](std::int32_t id) {
-      if (alive.expired() || generation != m_generation || (mark && pickMarkEntry(id, page, *mark))) {
+      if (alive.expired() || generation != m_generation || (mark && pickMarkEntry(id, page, *mark))
+          || (link && pickLinkEntry(id, page, *link))) {
         return;
       }
       if (const HighlightColor* color = pickedColor(id, kColors, preview::kAnnotHighlight)) {
@@ -2132,6 +2135,8 @@ namespace viewer {
       switch (id) {
       case kSelectAll: m_window.commands().run("edit.select-all"); break;
       case kCopy: m_window.commands().run("edit.copy"); break;
+      case kLink: addLink(); break;
+      case kBack: back(); break;
       case kPrint: m_window.commands().run("file.print"); break;
       case kHighlight: markSelection(preview::kAnnotHighlight); break;
       case kUnderline: markSelection(preview::kAnnotUnderline); break;
@@ -2547,6 +2552,10 @@ namespace viewer {
       return true;
     }
     if (m_tool != Tool::Form && fieldKey(event)) {
+      return true;
+    }
+    if (event.sym == XKB_KEY_Left && (event.modifiers & KeyMod::Alt) != 0 && !m_cameFrom.empty()) {
+      back();
       return true;
     }
     switch (event.sym) {
@@ -3271,7 +3280,7 @@ namespace viewer {
           m_scroll->setScrollOffset(m_pan->top - (d.sceneY - m_pan->y));
           return;
         }
-        const bool onLink = m_tool == Tool::Select && !m_selecting && linkAt(i, d.localX / zoom, d.localY / zoom) != nullptr;
+        const bool onLink = (m_tool == Tool::Select || m_tool == Tool::Link) && !m_selecting && linkAt(i, d.localX / zoom, d.localY / zoom) != nullptr;
         const Mark* mark = m_tool == Tool::Select && !m_selecting ? markAt(i, d.localX / zoom, d.localY / zoom) : nullptr;
         const bool onNote = mark != nullptr && mark->kind == preview::kAnnotNote;
         if (m_tool == Tool::Form && m_formMaker) {
@@ -3697,7 +3706,6 @@ namespace viewer {
         enterHide();
       }
     } else if (before == Word::Hide && word != before && m_hideView) {
-      m_hideDrag.reset();
       m_hideView->stop();
     }
     if (before == Word::Edit && word != before && m_edit) {
@@ -3716,6 +3724,10 @@ namespace viewer {
     }
     if (m_wordButton != nullptr) {
       m_wordButton->setText(wordName(word));
+    }
+    m_hideDrag.reset();
+    if (tool != last && (tool == Tool::Link || last == Tool::Link)) {
+      refreshMarks();
     }
     finishTyping();
     hideGhost();
@@ -3812,6 +3824,7 @@ namespace viewer {
         hidePress(page, x, y, pressed);
       }
       break;
+    case Tool::Link: hidePress(page, x, y, pressed); break;
     case Tool::Select:
     case Tool::Highlight:
     case Tool::Underline:
@@ -3839,7 +3852,7 @@ namespace viewer {
           showSealAt(page, seal->box);
           return;
         }
-        const Link* link = m_tool == Tool::Select && clicked ? linkAt(page, m_selection->x0, m_selection->y0) : nullptr;
+        const PageLink* link = m_tool == Tool::Select && clicked ? linkAt(page, m_selection->x0, m_selection->y0) : nullptr;
         if (link != nullptr) {
           m_selection.reset();
           fillMarks(page);
@@ -3934,7 +3947,7 @@ namespace viewer {
         }
         m_window.invalidate();
       }
-    } else if (m_tool == Tool::Hide) {
+    } else if (m_tool == Tool::Hide || m_tool == Tool::Link) {
       hideMotion(x, y);
     } else if (m_selecting) {
       updateSelect(x, y);

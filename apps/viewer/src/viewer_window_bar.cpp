@@ -36,7 +36,7 @@ namespace viewer {
     using enum ViewerWindow::Tool;
     constexpr std::array kMarkTools{ToolLook{Highlight, "highlight", "viewer.tools.highlight"}, ToolLook{Underline, "underline", "viewer.tools.underline"},
                                     ToolLook{Strike, "strikethrough", "viewer.tools.strike"}, ToolLook{Note, "note", "viewer.tools.note"},
-                                    ToolLook{Draw, "pencil", "viewer.tools.draw"}};
+                                    ToolLook{Draw, "pencil", "viewer.tools.draw"}, ToolLook{Link, "link", "viewer.tools.link"}};
     constexpr std::array kShapeTools{ToolLook{Arrow, "arrow-up-right", "viewer.tools.arrow"}, ToolLook{Line, "line", "viewer.tools.line"},
                                      ToolLook{Square, "square", "viewer.tools.square"}, ToolLook{Circle, "circle", "viewer.tools.circle"}};
     constexpr std::array kSignTools{ToolLook{Type, "typography", "viewer.tools.type"}, ToolLook{Tick, "check", "viewer.tools.tick"},
@@ -276,7 +276,7 @@ namespace viewer {
       if (isShape(kind)) {
         bar->addChild(choice(kShapeTools, nullptr));
       }
-      if (!markColors(kind).empty()) {
+      if (m_tool != Tool::Link && !markColors(kind).empty()) {
         bar->addChild(buildMarkColors(kind));
       }
       if (isShape(kind) || m_tool == Tool::Draw) {

@@ -8,6 +8,7 @@ pub mod decode;
 mod edit;
 pub mod font;
 mod hide;
+mod links;
 mod making;
 pub mod media;
 mod old;
@@ -150,6 +151,8 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
             (Source::Pdf(pdf), OP_FIND) => pdf.find(req.a, &payload),
             (Source::Pdf(pdf), proto::OP_HIDE_FIND) => pdf.finds(req.a, &payload),
             (Source::Pdf(pdf), OP_LINKS) => pdf.links(req.a),
+            (Source::Pdf(pdf), proto::OP_LINK_SET) => pdf.set_link(req.a, req.b, req.c, req.d, req_fd),
+            (Source::Pdf(pdf), proto::OP_LINK_REMOVE) => pdf.drop_link(req.b),
             (Source::Pdf(pdf), OP_OUTLINE) => pdf.outline(),
             (Source::Pdf(pdf), proto::OP_OUTLINE_SET) => pdf.set_outline(req_fd),
             (Source::Pdf(pdf), proto::OP_HEADINGS) => pdf.headings(req.a),

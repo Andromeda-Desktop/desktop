@@ -58,6 +58,11 @@ namespace preview {
     inline constexpr std::uint32_t Peaks = 14;
     // a = page -> LinksReply.
     inline constexpr std::uint32_t Links = 16;
+    // a = page, b = a link's id or 0 for a new one, c = kLink*, d = target page; fd = links::bytes()
+    // (apps/viewer/src/links.h) -> EditReply, b the id.
+    inline constexpr std::uint32_t LinkSet = 77;
+    // b = a link's id -> EditReply.
+    inline constexpr std::uint32_t LinkRemove = 78;
     // -> OutlineReply.
     inline constexpr std::uint32_t Outline = 17;
     // fd = chapters::bytes() (apps/viewer/src/chapters.h): the document has these from then on -> EditReply.
@@ -209,8 +214,7 @@ namespace preview {
     inline constexpr std::uint32_t AudioReply = 0x8a;
     inline constexpr std::uint32_t CoverReply = 0x8b;
     inline constexpr std::uint32_t PeaksReply = 0x8c;
-    // a = page, b = links; data (b > 0) = b records of 4 f32 in points, u32 kLink*, u32 target page or URI bytes;
-    // then the URIs in order.
+    // a = page, b = links; data (b > 0) = what links::read() in apps/viewer/src/links.h reads.
     inline constexpr std::uint32_t LinksReply = 0x8d;
     // b = entries; data (b > 0) = what chapters::read() in apps/viewer/src/chapters.h reads.
     inline constexpr std::uint32_t OutlineReply = 0x8e;

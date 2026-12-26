@@ -37,6 +37,9 @@ test('remarks', executable('remarks_test', 'tests/remarks_test.cpp', link_with: 
 test('chapters', executable('chapters_test', 'tests/chapters_test.cpp', 'src/chapters.cpp',
   include_directories: include_directories('src'), cpp_args: _warnings))
 
+test('links', executable('links_test', 'tests/links_test.cpp', 'src/links.cpp',
+  include_directories: include_directories('src'), dependencies: dependency('glib-2.0'), cpp_args: _warnings))
+
 test('page_order', executable('page_order_test', 'tests/page_order_test.cpp', link_with: _model,
   include_directories: include_directories('src'), cpp_args: _warnings))
 
@@ -91,6 +94,7 @@ _viewer_app = shared_library('andromeda-viewer',
   'src/form_maker.cpp',
   'src/hide_view.cpp',
   'src/keep_reading.cpp',
+  'src/links.cpp',
   'src/new_file.cpp',
   'src/many_copies.cpp',
   'src/new_scans.cpp',
@@ -114,6 +118,7 @@ _viewer_app = shared_library('andromeda-viewer',
   'src/viewer_window.cpp',
   'src/viewer_window_bar.cpp',
   'src/viewer_window_chapters.cpp',
+  'src/viewer_window_links.cpp',
   'src/viewer_window_marks.cpp',
   'src/viewer_window_office.cpp',
   'src/viewer_window_edit.cpp',

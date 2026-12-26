@@ -102,7 +102,7 @@ namespace viewer {
     m_hideDrag->y1 = y;
     m_hideDrag->over = true;
     const annot::Point at = toFile(page, annot::Point{m_hideDrag->x0, m_hideDrag->y0});
-    if (m_hideDrag->still() && m_hideView->press(page, at.x, at.y)) {
+    if (m_hideDrag->still() && (m_tool == Tool::Link ? changeLink(page, x, y) : m_hideView->press(page, at.x, at.y))) {
       m_hideDrag.reset();
       clearSelection();
       return;
@@ -128,12 +128,7 @@ namespace viewer {
     }
   }
 
-  // The first answer tells whether the press was on words; what the last one says goes once the button is up.
-  void ViewerWindow::hideSettle() {
-    if (!m_hideDrag || m_selectPending) {
-      return;
-    }
-    HideDrag& drag = *m_hideDrag;
+  std::vector<RectF> ViewerWindow::selectedAreas() const {
     std::vector<RectF> rects;
     if (m_selection) {
       rects = m_selection->rects;
@@ -147,6 +142,16 @@ namespace viewer {
         }
       }
     }
+    return rects;
+  }
+
+  // The first answer tells whether the press was on words; what the last one says goes once the button is up.
+  void ViewerWindow::hideSettle() {
+    if (!m_hideDrag || m_selectPending) {
+      return;
+    }
+    HideDrag& drag = *m_hideDrag;
+    std::vector<RectF> rects = selectedAreas();
     if (drag.kind == HideDrag::Kind::Unknown) {
       const bool on = std::ranges::any_of(rects, [&](const RectF& r) { return holds(r, drag.x0, drag.y0); });
       drag.kind = on ? HideDrag::Kind::Words : HideDrag::Kind::Part;
@@ -161,7 +166,11 @@ namespace viewer {
     if (done.kind == HideDrag::Kind::Part) {
       const RectF part{std::min(done.x0, done.x1), std::min(done.y0, done.y1), std::max(done.x0, done.x1), std::max(done.y0, done.y1)};
       if (part.x1 - part.x0 > kLeastPart && part.y1 - part.y0 > kLeastPart) {
-        m_hideView->addPart(done.page, toFile(done.page, part));
+        if (m_tool == Tool::Link) {
+          linkPart(done.page, {part}, {});
+        } else {
+          m_hideView->addPart(done.page, toFile(done.page, part));
+        }
       } else {
         fillMarks(done.page);
       }
@@ -169,6 +178,10 @@ namespace viewer {
       const std::string text = m_selection->text;
       const bool scanned = m_selection->words.has_value();
       clearSelection();
+      if (m_tool == Tool::Link) {
+        linkPart(done.page, std::move(rects), text);
+        return;
+      }
       for (RectF& r : rects) {
         r = toFile(done.page, r);
       }
@@ -184,13 +197,18 @@ namespace viewer {
 
   void ViewerWindow::drawHide(Node& layer, std::size_t page) {
     const float zoom = m_model.zoom();
-    m_hideView->draw(layer, page, zoom, inkSpec(m_paper));
+    const bool links = !hiding();
+    if (links) {
+      drawLinks(layer, page);
+    } else {
+      m_hideView->draw(layer, page, zoom, inkSpec(m_paper));
+    }
     if (m_hideDrag && m_hideDrag->page == page && m_hideDrag->kind == HideDrag::Kind::Part) {
       const float s = m_window.uiScale();
       const float x = std::min(m_hideDrag->x0, m_hideDrag->x1) * zoom;
       const float y = std::min(m_hideDrag->y0, m_hideDrag->y1) * zoom;
-      auto box = ui::box({.fill = inkSpec(m_paper), .radius = 2.0F * s, .width = std::abs(m_hideDrag->x1 - m_hideDrag->x0) * zoom,
-                          .height = std::abs(m_hideDrag->y1 - m_hideDrag->y0) * zoom, .opacity = 0.6F, .participatesInLayout = false});
+      auto box = ui::box({.fill = links ? colorSpecFromRole(ColorRole::Accent) : inkSpec(m_paper), .radius = 2.0F * s, .width = std::abs(m_hideDrag->x1 - m_hideDrag->x0) * zoom,
+                          .height = std::abs(m_hideDrag->y1 - m_hideDrag->y0) * zoom, .opacity = links ? 0.25F : 0.6F, .participatesInLayout = false});
       box->setPosition(x, y);
       layer.addChild(std::move(box));
     }

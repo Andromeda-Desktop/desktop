@@ -51,7 +51,7 @@ pub fn read(doc: &Doc) -> Vec<Chapter> {
 }
 
 /// How far down its page a chapter goes, when it says so.
-fn from_top(doc: &Doc, dict: &Dict, page: &Page) -> Option<f64> {
+pub(crate) fn from_top(doc: &Doc, dict: &Dict, page: &Page) -> Option<f64> {
     let place = match doc.at(dict, "Dest") {
         Obj::Null => doc.at(&doc.dict_at(dict, "A"), "D"),
         place => place,
@@ -169,7 +169,7 @@ pub fn write(doc: &mut Doc, chapters: &[Chapter]) -> bool {
 }
 
 /// The page with this place at the top of the window, as large as it was.
-fn place(pages: &[Page], (page, down): (usize, Option<f64>)) -> Obj {
+pub(crate) fn place(pages: &[Page], (page, down): (usize, Option<f64>)) -> Obj {
     let page = &pages[page];
     let (x, y) = page.to_page(0.0, down.unwrap_or(0.0));
     let round = |v: f64| Obj::Real((v * 100.0).round() / 100.0);

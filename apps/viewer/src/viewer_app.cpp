@@ -122,6 +122,7 @@ namespace viewer {
     add("pages.numbers", i18n::tr("viewer.commands.page-numbers"), "Tools", 0, 0, &ViewerWindow::numberPages);
     add("chapters.add", i18n::tr("viewer.chapters.add"), "Tools", 0, 0, &ViewerWindow::addChapter);
     add("chapters.find", i18n::tr("viewer.commands.find-chapters"), "Tools", 0, 0, &ViewerWindow::findChapters);
+    add("links.add", i18n::tr("viewer.links.add"), "Tools", XKB_KEY_k, KeyMod::Ctrl, &ViewerWindow::addLink);
     add("pages.watermark", i18n::tr("viewer.commands.watermark"), "Tools", 0, 0, &ViewerWindow::watermarkPages);
     add("sign.seal", i18n::tr("viewer.seal.title"), "Tools", 0, 0, &ViewerWindow::sealDocument);
     using Tool = ViewerWindow::Tool;
@@ -130,7 +131,8 @@ namespace viewer {
                                           std::tuple{"mark.strike", "viewer.tools.strike", Tool::Strike}, std::tuple{"mark.note", "viewer.tools.note", Tool::Note},
                                           std::tuple{"mark.draw", "viewer.tools.draw", Tool::Draw}, std::tuple{"mark.arrow", "viewer.tools.arrow", Tool::Arrow},
                                           std::tuple{"mark.line", "viewer.tools.line", Tool::Line}, std::tuple{"mark.box", "viewer.tools.square", Tool::Square},
-                                          std::tuple{"mark.circle", "viewer.tools.circle", Tool::Circle}}) {
+                                          std::tuple{"mark.circle", "viewer.tools.circle", Tool::Circle},
+                                          std::tuple{"mark.link", "viewer.tools.link", Tool::Link}}) {
       commands().add({.id = id, .label = i18n::tr(label), .group = "Tools", .enabled = [this] { return active() != nullptr && active()->isPdf(); },
                       .run = [this, tool] {
                         if (ViewerWindow* w = active(); w != nullptr) {
@@ -157,6 +159,7 @@ namespace viewer {
     add("view.zoom-fit", i18n::tr("viewer.commands.zoom-fit"), "View", XKB_KEY_0, KeyMod::Ctrl, &ViewerWindow::zoomFit);
     add("view.zoom-actual", i18n::tr("viewer.commands.zoom-actual"), "View", XKB_KEY_1, KeyMod::Ctrl, &ViewerWindow::zoomActual);
     add("view.zoom-page", i18n::tr("viewer.commands.zoom-page"), "View", XKB_KEY_2, KeyMod::Ctrl, &ViewerWindow::zoomFitPage);
+    add("view.back", i18n::tr("viewer.commands.back"), "View", 0, 0, &ViewerWindow::back); // Alt+Left, where no list has it
     add("view.page-view", i18n::tr("viewer.commands.page-view"), "View", 0, 0, &ViewerWindow::openPageView);
     add("view.two-pages", i18n::tr("viewer.commands.two-pages"), "View", XKB_KEY_3, KeyMod::Ctrl, &ViewerWindow::toggleSpreads);
     add("view.dark-paper", i18n::tr("viewer.commands.dark-paper"), "View", XKB_KEY_d, KeyMod::Ctrl, &ViewerWindow::toggleDarkPaper);
