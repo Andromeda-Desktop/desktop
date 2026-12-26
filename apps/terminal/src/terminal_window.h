@@ -108,12 +108,12 @@ namespace term {
   class TerminalWindow {
   public:
     // origins: one session each, in order; the last one is shown. close: closes this window later, outside the
-    // current callback (DeskApp::closeWindow). newWindow: opens another window (Ctrl+Shift+N) with this
+    // current callback (DeskApp::closeWindow); Unsaved: its last shell was killed. newWindow: opens another window (Ctrl+Shift+N) with this
     // activation token. joinWorkspace: puts each held shell this window shows (held id, folder) in its workspace.
     TerminalWindow(AppLoop& loop, AppWindow& window, AppNotifier& notifier, AgentHosts agents, ThumbnailService& thumbnails,
                    SettingsStore& settings,
                    const std::vector<WindowOrigin>& origins,
-                   std::function<void()> close, std::function<void(LayoutSave)> sessionsChanged,
+                   std::function<void(LayoutSave)> close, std::function<void(LayoutSave)> sessionsChanged,
                    std::function<void(const std::string& token, std::vector<WindowOrigin> origins)> newWindow,
                    std::function<void(const std::string& token)> preferences, ChooseSaveFile chooseSaveFile,
                    std::function<void(std::uint64_t heldId, const std::string& dir)> joinWorkspace);
@@ -288,7 +288,7 @@ namespace term {
     int m_zoom = 0; // text size steps (px at ui_scale 1) added to the setting, the same in every window
     std::function<void(int)> m_saveZoom;
     Signal<>::ScopedConnection m_settingsChanged;
-    std::function<void()> m_close;
+    std::function<void(LayoutSave)> m_close;
     // A session opened, closed, was shown, renamed, joined or left a split, or changed folder or kind.
     std::function<void(LayoutSave)> m_sessionsChanged;
     std::function<void(const std::string& token, std::vector<WindowOrigin> origins)> m_newWindow;

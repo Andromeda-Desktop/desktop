@@ -136,7 +136,7 @@ namespace term {
 
   TerminalWindow::TerminalWindow(AppLoop& loop, AppWindow& window, AppNotifier& notifier, AgentHosts agents,
                                  ThumbnailService& thumbnails, SettingsStore& settings,
-                                 const std::vector<WindowOrigin>& origins, std::function<void()> close,
+                                 const std::vector<WindowOrigin>& origins, std::function<void(LayoutSave)> close,
                                  std::function<void(LayoutSave)> sessionsChanged,
                                  std::function<void(const std::string& token, std::vector<WindowOrigin> origins)> newWindow,
                                  std::function<void(const std::string& token)> preferences, ChooseSaveFile chooseSaveFile,
@@ -1066,7 +1066,7 @@ namespace term {
       m_sessionsChanged(save);
     }
     if (result == ApplyResult::LastClosed) {
-      m_close();
+      m_close(save);
       return;
     }
     if (regroup) {
