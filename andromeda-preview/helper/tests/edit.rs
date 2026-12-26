@@ -56,10 +56,10 @@ impl Helper {
             file.seek(SeekFrom::Start(0)).unwrap();
             file.read_to_end(&mut bytes).unwrap();
         }
-        assert_eq!(bytes.len(), reply.b as usize * 28);
+        assert_eq!(bytes.len(), reply.b as usize * 48);
         let word = |r: &[u8], i: usize| u32::from_le_bytes(r[i * 4..i * 4 + 4].try_into().unwrap());
         bytes
-            .chunks_exact(28)
+            .chunks_exact(48)
             .map(|r| ([0, 1, 2, 3].map(|i| f32::from_bits(word(r, i))), word(r, 4), word(r, 5), word(r, 6)))
             .collect()
     }
@@ -135,6 +135,8 @@ fn annotations_survive_a_save_and_a_removed_one_does_not() {
     assert_eq!(added.op, OP_EDIT_REPLY, "error code {}", added.a);
 
     let mut note = f32s(&[200.0, 40.0]);
+    note.extend(4u32.to_le_bytes());
+    note.extend(b"Asha");
     note.extend_from_slice("Check the date".as_bytes());
     let note_id = helper.ask(Msg::new(OP_ANNOT_ADD, 0, ANNOT_NOTE, 0xffd400, 0), Some(body(&note))).b;
     let (reply, fd) = helper.ask_data(Msg::new(proto::OP_ANNOT_TEXT, 0, note_id, 0, 0), None);
@@ -148,7 +150,8 @@ fn annotations_survive_a_save_and_a_removed_one_does_not() {
     assert_eq!((reply.op, reply.a), (proto::OP_ANNOT_TEXT_REPLY, 0), "a highlight says nothing by itself");
     assert_eq!(helper.ask(Msg::new(proto::OP_ANNOT_TEXT, 0, 99, 0, 0), None).op, proto::OP_ERROR);
 
-    let mut ink = 1u32.to_le_bytes().to_vec();
+    let mut ink = f32s(&[2.0]);
+    ink.extend(1u32.to_le_bytes());
     ink.extend(3u32.to_le_bytes());
     ink.extend(f32s(&[20.0, 150.0, 60.0, 120.0, 100.0, 160.0]));
     assert_eq!(helper.ask(Msg::new(OP_ANNOT_ADD, 0, ANNOT_INK, 0x0000ff, 0), Some(body(&ink))).op, OP_EDIT_REPLY);
@@ -612,4 +615,70 @@ fn the_words_of_a_page_are_changed_key_by_key_and_undone_in_one_step() {
     let blocks = data(fd);
     let at = [0, 1, 2, 3].map(|i| f32::from_bits(word(&blocks, 48 + i * 4)));
     assert!(at.iter().zip([20.0, 210.0, 60.0, 230.0]).all(|(a, b)| (a - b).abs() < 0.1), "{at:?}");
+}
+
+/// The strings and numbers of a reply that follows no fixed grid.
+struct Parts(Vec<u8>, usize);
+
+impl Parts {
+    fn take<const N: usize>(&mut self) -> [u8; N] {
+        self.1 += N;
+        self.0[self.1 - N..self.1].try_into().unwrap()
+    }
+
+    fn u32(&mut self) -> u32 {
+        u32::from_le_bytes(self.take())
+    }
+
+    fn text(&mut self) -> String {
+        let long = self.u32() as usize;
+        self.1 += long;
+        String::from_utf8(self.0[self.1 - long..self.1].to_vec()).unwrap()
+    }
+}
+
+#[test]
+fn marks_on_words_and_shapes_are_listed_with_what_was_said() {
+    let file = one_page_pdf();
+    let helper = Helper::start(file.path());
+    let words = {
+        let (reply, fd) = helper.ask_with(Msg::new(proto::OP_SELECT, 0, proto::SELECT_LINE, 0, 0), &f32s(&[30.0, 45.0, 31.0, 45.0]), None);
+        assert!(reply.b > 0, "the page has words");
+        let mut bytes = Vec::new();
+        let mut file = std::fs::File::from(fd.unwrap());
+        file.seek(SeekFrom::Start(0)).unwrap();
+        file.read_to_end(&mut bytes).unwrap();
+        (bytes[..16].to_vec(), String::from_utf8(bytes[16 * reply.b as usize..].to_vec()).unwrap())
+    };
+    let mut line = 1u32.to_le_bytes().to_vec();
+    line.extend(&words.0);
+    let under = helper.ask(Msg::new(OP_ANNOT_ADD, 0, 7, 0xe5484d, 0), Some(body(&line))).b;
+    let arrow = helper.ask(Msg::new(OP_ANNOT_ADD, 0, 9, 0xe5484d, 0), Some(body(&f32s(&[150.0, 150.0, 200.0, 120.0, 2.0])))).b;
+    assert_eq!(helper.ask(Msg::new(OP_ANNOT_ADD, 0, 5, 0, 0), Some(body(&line))).op, proto::OP_ERROR, "nobody makes the marks of others");
+    assert_eq!(helper.ask_with(Msg::new(proto::OP_ANNOT_SHAPE, 0, arrow, 0, 0), &f32s(&[150.0, 150.0, 220.0, 100.0]), None).0.op, OP_EDIT_REPLY);
+    assert_eq!(helper.ask_with(Msg::new(proto::OP_ANNOT_SHAPE, 0, under, 0, 0), &f32s(&[150.0, 150.0, 220.0, 100.0]), None).0.op, proto::OP_ERROR);
+    assert_eq!(helper.marks().iter().map(|m| m.2).collect::<Vec<_>>(), [7, 9]);
+
+    assert_eq!(helper.ask(Msg::new(proto::OP_ANNOT_REWRITE, 0, under, 0, 0), Some(body("Right?".as_bytes()))).op, OP_EDIT_REPLY);
+    let mut said = "आशा".len().to_le_bytes()[..4].to_vec();
+    said.extend("आशाYes, it is".as_bytes());
+    let answer = helper.ask(Msg::new(proto::OP_REMARK_ANSWER, 0, under, 0, 0), Some(body(&said)));
+    assert_eq!(answer.op, OP_EDIT_REPLY, "error code {}", answer.a);
+    assert_eq!(helper.ask_with(Msg::new(proto::OP_REMARK_DONE, 0, under, 1, 0), "Asha".as_bytes(), None).0.op, OP_EDIT_REPLY);
+
+    let (reply, fd) = helper.ask_data(Msg::new(proto::OP_REMARKS, 0, 0, 0, 0), None);
+    assert_eq!((reply.op, reply.b), (proto::OP_REMARKS_REPLY, 2));
+    let mut bytes = Vec::new();
+    let mut file = std::fs::File::from(fd.unwrap());
+    file.seek(SeekFrom::Start(0)).unwrap();
+    file.read_to_end(&mut bytes).unwrap();
+    let mut r = Parts(bytes, 0);
+    assert_eq!([r.u32(), r.u32(), r.u32(), r.u32(), r.u32()], [under, 0, 7, 0xe5484d, 1]);
+    let _: [u8; 16] = r.take();
+    assert!(i64::from_le_bytes(r.take()) > 1_700_000_000);
+    assert_eq!((r.text(), r.text(), r.text()), (String::new(), "Right?".into(), words.1.trim().to_owned()));
+    assert_eq!((r.u32(), r.u32()), (1, answer.b));
+    let _: [u8; 8] = r.take();
+    assert_eq!((r.text(), r.text()), ("आशा".into(), "Yes, it is".into()));
+    assert_eq!([r.u32(), r.u32(), r.u32()], [arrow, 0, 9]);
 }

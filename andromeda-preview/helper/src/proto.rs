@@ -58,6 +58,17 @@ pub const OP_ANNOT_PLACE: u32 = 21;
 pub const OP_ANNOT_COLOR: u32 = 22;
 /// b = annotation id. Reply `OP_ANNOT_TEXT_REPLY`.
 pub const OP_ANNOT_TEXT: u32 = 23;
+/// b = the id of a line, an arrow, a box or a circle; payload = its new ends, 4 f32 in points,
+/// and how wide its pen is when that changes. Reply `OP_EDIT_REPLY`.
+pub const OP_ANNOT_SHAPE: u32 = 75;
+/// What people say to each other on the document; a = 1: only when a look at its first pages finds a mark. Reply
+/// `OP_REMARKS_REPLY`.
+pub const OP_REMARKS: u32 = 72;
+/// b = the mark's id; fd = u32 bytes of a name, the name, the words of the answer, UTF-8. Reply `OP_EDIT_REPLY`, its b
+/// the answer's id. The first words on a mark that is nobody else's become its own, and b is that mark.
+pub const OP_REMARK_ANSWER: u32 = 73;
+/// b = the mark's id, c = 1 when it is done; payload = the name of who says so. Reply `OP_EDIT_REPLY`.
+pub const OP_REMARK_DONE: u32 = 74;
 /// a = page index: the sizes of that page and the ones after it. Reply `OP_SIZES_REPLY`.
 pub const OP_SIZES: u32 = 24;
 /// What can be filled in on every page. Reply `OP_FIELDS_REPLY`.
@@ -212,8 +223,14 @@ pub const OP_LINKS_REPLY: u32 = 0x8d;
 /// (`u32::MAX` for none), u32 title byte length; then the UTF-8 titles in order.
 pub const OP_OUTLINE_REPLY: u32 = 0x8e;
 /// a = page, b = marks; the fd (b > 0) holds b records, bottom mark first: 4 f32 in points (origin top left), then
-/// u32 id, u32 kind (`andromeda_pdf::marks::Kind`) and u32 0xRRGGBB.
+/// u32 id, u32 kind (`andromeda_pdf::marks::Kind`), u32 0xRRGGBB, and 4 f32 from where to where a shape goes and f32 how
+/// wide its pen is, zeros for the rest.
 pub const OP_MARKS_REPLY: u32 = 0x90;
+/// b = marks; the fd (b > 0) holds for each, page by page and from top to bottom: u32 id, u32 page, u32 kind, u32
+/// 0xRRGGBB, u32 1 when it is done, 4 f32 its box, i64 seconds since 1970 (the least one: not known), then u32 bytes and
+/// UTF-8 of who made it, of what it says and of the words it stands on; then u32 answers, for each u32 id, i64 time, and
+/// who and what as before.
+pub const OP_REMARKS_REPLY: u32 = 0xa6;
 /// a = byte length of what the mark says, b = byte length of who made it, c = the bytes of how typed words
 /// look; fd (when any > 0) = the first two, UTF-8, then f32 the baseline of the first line and a type as in `OP_TYPE_REPLY`.
 pub const OP_ANNOT_TEXT_REPLY: u32 = 0x91;

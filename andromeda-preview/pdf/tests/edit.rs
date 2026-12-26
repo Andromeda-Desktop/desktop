@@ -92,6 +92,11 @@ fn looks(doc: &Doc, label: &str) -> String {
 
 /// The box of the ink on the page as shown, at 1 pixel per point.
 fn ink(bytes: &[u8]) -> [i32; 4] {
+    ink_of(bytes, 90)
+}
+
+/// `pale`: a thin line covers no pixel whole.
+fn ink_of(bytes: &[u8], pale: u8) -> [i32; 4] {
     let page = poppler(bytes).page(0).unwrap();
     let (w, h) = page.size();
     let (w, h) = (w as i32, h as i32);
@@ -109,7 +114,7 @@ fn ink(bytes: &[u8]) -> [i32; 4] {
         for x in 0..w {
             let at = (y * stride + x * 4) as usize;
             // Red strokes only: the words of the page are black.
-            if data[at + 2] > 180 && data[at] < 90 {
+            if data[at + 2] > 180 && data[at] < pale && data[at + 2] - data[at] > 50 {
                 out = [out[0].min(x), out[1].min(y), out[2].max(x), out[3].max(y)];
             }
         }
@@ -206,7 +211,7 @@ fn marks_land_where_they_are_put_on_a_turned_page() {
 fn marks_change_and_go() {
     let mut doc = Doc::open(page(0), b"").unwrap();
     let line = [[20.0, 30.0, 80.0, 55.0]];
-    let id = marks::add(&mut doc, 0, &New::Highlight(&line), 0x00ff_d400).unwrap();
+    let id = marks::add(&mut doc, 0, &New::Words(marks::Kind::Highlight, &line), 0x00ff_d400).unwrap();
     marks::recolor(&mut doc, id, 0x0012_3456).unwrap();
     assert_eq!(marks::list(&mut doc, 0)[0].rgb, 0x0012_3456);
     let note = marks::add(&mut doc, 0, &New::Note((200.0, 40.0), "मिति हेर"), 0x00ff_d400).unwrap();
@@ -286,4 +291,90 @@ fn broken_files_do_not_take_the_program_down() {
         }
     }
     assert!(Doc::open(b"not a file".to_vec(), b"").is_err());
+}
+
+#[test]
+fn lines_and_shapes_show_where_they_are_put() {
+    for turns in 0..4 {
+        let mut doc = Doc::open(page(turns), b"").unwrap();
+        let (w, h) = doc.pages()[0].size();
+        // Under the blank half: only the mark's own ink counts.
+        let line = [[20.0, h - 40.0, 100.0, h - 20.0]];
+        for (kind, high) in [(marks::Kind::Underline, h - 22.0), (marks::Kind::Strike, h - 28.0)] {
+            let id = marks::add(&mut doc, 0, &New::Words(kind, &line), 0x00ff_0000).unwrap();
+            let [x0, y0, x1, y1] = ink_of(&doc.save(&Write::default()).unwrap(), 200);
+            assert!(x0 <= 20 && x1 >= 99 && f64::from(y0) < high && f64::from(y1) > high - 1.0 && y1 - y0 < 4, "{turns} {kind:?} {x0} {y0} {x1} {y1}");
+            let mark = &marks::list(&mut doc, 0)[0];
+            assert_eq!((mark.kind, mark.rgb, mark.ends), (kind, 0x00ff_0000, None));
+            marks::recolor(&mut doc, id, 0x00ee_0000).unwrap();
+            assert_eq!(ink_of(&doc.save(&Write::default()).unwrap(), 200), [x0, y0, x1, y1]);
+            marks::remove(&mut doc, id).unwrap();
+        }
+        for kind in [marks::Kind::Arrow, marks::Kind::Line, marks::Kind::Square, marks::Kind::Circle] {
+            let ends = [w - 80.0, h - 20.0, w - 20.0, h - 50.0];
+            let id = marks::add(&mut doc, 0, &New::Shape(kind, ends, 2.0), 0x00ff_0000).unwrap();
+            let seen = ink_of(&doc.save(&Write::default()).unwrap(), 200);
+            for (seen, there) in seen.iter().zip([w - 80.0, h - 50.0, w - 20.0, h - 20.0]) {
+                assert!((f64::from(*seen) - there).abs() < 8.0, "{turns} {kind:?} {seen} {there}");
+            }
+            let mark = marks::list(&mut doc, 0)[0].clone();
+            assert_eq!(mark.kind, kind);
+            let has = mark.ends.unwrap();
+            if matches!(kind, marks::Kind::Arrow | marks::Kind::Line) {
+                assert!(has.iter().zip(ends).all(|(a, b)| (a - b).abs() < 0.01), "{has:?}");
+            }
+            let back = [has[0] - 100.0, has[1] - 50.0, has[2] - 100.0, has[3] - 50.0];
+            marks::reshape(&mut doc, id, back, None).unwrap();
+            let moved = marks::list(&mut doc, 0)[0].clone();
+            assert!(moved.ends.unwrap().iter().zip(back).all(|(a, b)| (a - b).abs() < 0.01), "{turns} {kind:?}");
+            assert!((moved.area[0] - mark.area[0] + 100.0).abs() < 0.01 && (moved.area[3] - mark.area[3] + 50.0).abs() < 0.01);
+            assert_eq!(moved.rgb, 0x00ff_0000);
+            marks::remove(&mut doc, id).unwrap();
+        }
+    }
+}
+
+#[test]
+fn remarks_are_answered_and_done() {
+    use andromeda_pdf::remarks::{finish, remarks, reply};
+    let mut doc = Doc::open(page(0), b"").unwrap();
+    let light = marks::add(&mut doc, 0, &New::Words(marks::Kind::Highlight, &[[20.0, 35.0, 70.0, 55.0]]), 0x00ff_d400).unwrap();
+    let plain = ink(&doc.save(&Write::default()).unwrap());
+    let note = marks::add_by(&mut doc, 0, &New::Note((200.0, 10.0), "यो रकम मिलेन"), 0x00ff_d400, "Asha").unwrap();
+    // The first words are the mark's own.
+    assert_eq!(reply(&mut doc, light, "Bikash", "Is this right?").unwrap().1, light);
+    let (_, first) = reply(&mut doc, light, "आशा राई", "हो").unwrap();
+    // An answer to an answer belongs to the same mark.
+    reply(&mut doc, first, "Bikash", "Thanks").unwrap();
+    finish(&mut doc, light, "Bikash", true).unwrap();
+    let doc2 = Doc::open(doc.save(&Write::default()).unwrap(), b"").unwrap();
+    for doc in [&mut doc, &mut { doc2 }] {
+        let all = remarks(doc);
+        assert_eq!(all.iter().map(|r| (r.kind, r.done, r.answers.len())).collect::<Vec<_>>(), [(marks::Kind::Note, false, 0), (marks::Kind::Highlight, true, 2)]);
+        assert_eq!((all[0].author.as_str(), all[0].text.as_str()), ("Asha", "यो रकम मिलेन"));
+        assert_eq!((all[1].author.as_str(), all[1].text.as_str()), ("Bikash", "Is this right?"));
+        assert_eq!(all[1].lines.len(), 1);
+        assert_eq!((all[1].answers[0].author.as_str(), all[1].answers[0].text.as_str(), all[1].answers[1].text.as_str()), ("आशा राई", "हो", "Thanks"));
+        assert!(all[1].answers[0].time.is_some());
+        // Neither an answer nor "done" is a mark on the page.
+        assert_eq!(marks::list(doc, 0).len(), 2);
+    }
+    finish(&mut doc, light, "Bikash", false).unwrap();
+    assert!(!remarks(&mut doc)[1].done);
+    finish(&mut doc, light, "Bikash", true).unwrap();
+    finish(&mut doc, light, "Asha", false).unwrap();
+    assert!(!remarks(&mut doc)[1].done, "the last word counts");
+    // The page shows no icon for them, and they go with their mark.
+    marks::remove(&mut doc, note).unwrap();
+    assert_eq!(ink(&doc.save(&Write::default()).unwrap()), plain);
+    marks::remove(&mut doc, light).unwrap();
+    assert!(remarks(&mut doc).is_empty());
+    let page = doc.pages()[0].id;
+    let annots = doc.get(page).dict().map(|d| doc.at(d, "Annots").array().map_or(0, <[Obj]>::len));
+    assert_eq!(annots, Some(0));
+    // Nobody speaks in someone else's name: their mark without words gets an answer.
+    let theirs = marks::add_by(&mut doc, 0, &New::Words(marks::Kind::Underline, &[[20.0, 35.0, 70.0, 55.0]]), 0x00d9_2d20, "Asha").unwrap();
+    assert_ne!(reply(&mut doc, theirs, "Bikash", "Why this?").unwrap().1, theirs);
+    let all = remarks(&mut doc);
+    assert_eq!((all[0].author.as_str(), all[0].text.as_str(), all[0].answers.len()), ("Asha", "", 1));
 }

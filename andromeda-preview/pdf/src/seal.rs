@@ -462,7 +462,7 @@ fn head(part: &[u8]) -> Option<usize> {
 }
 
 /// "D:20261226140500+05'45'" in seconds since 1970.
-fn date(text: &str) -> Option<i64> {
+pub(crate) fn date(text: &str) -> Option<i64> {
     let digits = text.trim_start_matches("D:");
     let main: String = digits.chars().take_while(char::is_ascii_digit).collect();
     let rest = &digits[main.len()..];

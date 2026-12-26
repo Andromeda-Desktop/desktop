@@ -19,9 +19,13 @@ namespace viewer::annot {
   };
   using Stroke = std::vector<Point>;
 
-  [[nodiscard]] std::vector<std::uint8_t> highlightBody(const std::vector<RectF>& rects);
-  [[nodiscard]] std::vector<std::uint8_t> noteBody(Point at, const std::string& text);
-  [[nodiscard]] std::vector<std::uint8_t> inkBody(const std::vector<Stroke>& strokes);
+  // For a mark on words, a box for each of their lines.
+  [[nodiscard]] std::vector<std::uint8_t> wordsBody(const std::vector<RectF>& rects);
+  [[nodiscard]] std::vector<std::uint8_t> noteBody(Point at, const std::string& author, const std::string& text);
+  // `pen`: how wide, in points.
+  [[nodiscard]] std::vector<std::uint8_t> inkBody(const std::vector<Stroke>& strokes, float pen);
+  [[nodiscard]] std::vector<std::uint8_t> shapeBody(const RectF& ends, float pen);
+  [[nodiscard]] std::vector<std::uint8_t> answerBody(const std::string& author, const std::string& text);
   // pixels: premultiplied BGRA (cairo ARGB32), stride width * 4.
   [[nodiscard]] std::vector<std::uint8_t> stampBody(RectF box, std::uint32_t width, std::uint32_t height,
                                                     const std::vector<std::uint8_t>& pixels);

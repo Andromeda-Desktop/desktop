@@ -18,6 +18,7 @@
 #include "wayland/wayland_connection.h"
 
 #include <gio/gio.h>
+#include <tuple>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 namespace viewer {
@@ -113,6 +114,20 @@ namespace viewer {
                     .enabled = [this] { return activeTabs() != nullptr; }, .run = [this] { chooseScans(); }});
     add("pages.split", i18n::tr("viewer.commands.split-pages"), "Tools", 0, 0, &ViewerWindow::splitPages);
     add("sign.seal", i18n::tr("viewer.seal.title"), "Tools", 0, 0, &ViewerWindow::sealDocument);
+    using Tool = ViewerWindow::Tool;
+    for (const auto& [id, label, tool] : {std::tuple{"mark.highlight", "viewer.tools.highlight", Tool::Highlight},
+                                          std::tuple{"mark.underline", "viewer.tools.underline", Tool::Underline},
+                                          std::tuple{"mark.strike", "viewer.tools.strike", Tool::Strike}, std::tuple{"mark.note", "viewer.tools.note", Tool::Note},
+                                          std::tuple{"mark.draw", "viewer.tools.draw", Tool::Draw}, std::tuple{"mark.arrow", "viewer.tools.arrow", Tool::Arrow},
+                                          std::tuple{"mark.line", "viewer.tools.line", Tool::Line}, std::tuple{"mark.box", "viewer.tools.square", Tool::Square},
+                                          std::tuple{"mark.circle", "viewer.tools.circle", Tool::Circle}}) {
+      commands().add({.id = id, .label = i18n::tr(label), .group = "Tools", .enabled = [this] { return active() != nullptr && active()->isPdf(); },
+                      .run = [this, tool] {
+                        if (ViewerWindow* w = active(); w != nullptr) {
+                          w->setTool(tool);
+                        }
+                      }});
+    }
     add("form.clear", i18n::tr("viewer.commands.clear-form"), "Tools", 0, 0, &ViewerWindow::clearForm);
     if (desk::PrintDialog::supported()) {
       m_printDialog = std::make_unique<desk::PrintDialog>(bus());

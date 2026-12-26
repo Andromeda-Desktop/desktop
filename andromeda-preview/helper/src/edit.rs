@@ -3,6 +3,7 @@
 //! points from the top left of the page (the window's system).
 
 use crate::decode::{Pdf, push_rect, sealed};
+use crate::remarks::kind as kind_of;
 use crate::proto::{
     ERR_BAD_REQUEST, ERR_DECODE, ERR_RANGE, ERR_READ_ONLY, ERR_TOO_LARGE, ERR_VALUE, Msg, OP_ANNOT_TEXT_REPLY,
     OP_EDIT_REPLY, OP_FIELDS_REPLY, OP_MARKS_REPLY, OP_SAVED, OP_TYPE_REPLY,
@@ -16,8 +17,8 @@ use andromeda_pdf::text::Align;
 use rustix::fd::OwnedFd;
 use std::io::Write;
 
-/// Ink stroke width in points; the viewer draws its live stroke (kInkWidth) at the same width.
-const INK_WIDTH: f64 = 2.0;
+/// The widest pen, in points.
+const MAX_PEN: f64 = 40.0;
 /// Body size cap: a signature image of 2048 x 1024 BGRA plus headers.
 const MAX_BODY: u64 = 9 << 20;
 const MAX_RECTS: usize = 4096;
@@ -72,7 +73,21 @@ impl Reader<'_> {
         Ok(Type { font, family, bold: flags & 1 != 0, italic: flags & 2 != 0, size, rgb })
     }
 
-    fn text(&self) -> Result<&str, u32> {
+    /// u32 bytes of a name, and the name.
+    pub(crate) fn name(&mut self) -> Result<String, u32> {
+        let long = self.u32()? as usize;
+        if long > MAX_AUTHOR {
+            return Err(ERR_BAD_REQUEST);
+        }
+        std::str::from_utf8(self.take(long)?).map(str::to_owned).map_err(|_| ERR_BAD_REQUEST)
+    }
+
+    /// From where to where, in that order.
+    pub(crate) fn ends(&mut self) -> Result<[f64; 4], u32> {
+        Ok([self.f64()?, self.f64()?, self.f64()?, self.f64()?])
+    }
+
+    pub(crate) fn text(&self) -> Result<&str, u32> {
         std::str::from_utf8(self.bytes).map_err(|_| ERR_BAD_REQUEST)
     }
 }
@@ -160,18 +175,25 @@ impl Pdf {
         let body = read_body(fd)?;
         let mut r = Reader { bytes: &body };
         let (lines, strokes, stamp, look);
+        let mut author = String::new();
+        let kind = kind_of(kind).ok_or(ERR_BAD_REQUEST)?;
         // The whole body is read before the document changes.
-        let new = if kind == Kind::Highlight as u32 {
+        let new = if kind.on_words() {
             let n = r.u32()? as usize;
             if n == 0 || n > MAX_RECTS {
                 return Err(ERR_BAD_REQUEST);
             }
             lines = (0..n).map(|_| r.area()).collect::<Result<Vec<_>, _>>()?;
-            New::Highlight(&lines)
-        } else if kind == Kind::Note as u32 {
+            New::Words(kind, &lines)
+        } else if kind.shape() {
+            let ends = r.ends()?;
+            New::Shape(kind, ends, pen(&mut r)?)
+        } else if kind == Kind::Note {
             let at = (r.f64()?, r.f64()?);
+            author = r.name()?;
             New::Note(at, r.text()?)
-        } else if kind == Kind::Ink as u32 {
+        } else if kind == Kind::Ink {
+            let wide = pen(&mut r)?;
             let n = r.u32()? as usize;
             if n == 0 || n > MAX_STROKES {
                 return Err(ERR_BAD_REQUEST);
@@ -185,8 +207,8 @@ impl Pdf {
                 all.push((0..n).map(|_| Ok((r.f64()?, r.f64()?))).collect::<Result<Vec<_>, u32>>()?);
             }
             strokes = all;
-            New::Ink(&strokes, INK_WIDTH)
-        } else if kind == Kind::Stamp as u32 {
+            New::Ink(&strokes, wide)
+        } else if kind == Kind::Stamp {
             let area = r.area()?;
             let (w, h) = (r.u32()?, r.u32()?);
             if w == 0 || h == 0 || w > MAX_STAMP_SIDE || h > MAX_STAMP_SIDE {
@@ -194,7 +216,7 @@ impl Pdf {
             }
             stamp = picture(w, h, r.take(w as usize * h as usize * 4)?);
             New::Stamp(area, &stamp)
-        } else if kind == Kind::Text as u32 {
+        } else if kind == Kind::Text {
             let at = (r.f64()?, r.f64()?);
             look = r.look()?;
             let text = r.text()?;
@@ -205,7 +227,7 @@ impl Pdf {
         } else {
             return Err(ERR_BAD_REQUEST);
         };
-        let id = marks::add(self.engine()?, index, &new, rgb).map_err(|_| ERR_DECODE)?;
+        let id = marks::add_by(self.engine()?, index, &new, rgb, &author).map_err(|_| ERR_DECODE)?;
         self.edited(&[index], id)
     }
 
@@ -243,15 +265,16 @@ impl Pdf {
         Ok((Msg::new(OP_TYPE_REPLY, index, 0, 0, 0), Some(sealed("preview-type", &out)?)))
     }
 
-    /// Gives a note or typed words the UTF-8 text of the body, after another look when it has one (`typed`); the reply's b is the mark's id from then on.
+    /// Gives a mark the UTF-8 text of the body, typed words after another look when it has one (`typed`); the reply's b is
+    /// the mark's id from then on. Without a text a mark that is no note says nothing any more.
     ///
     /// # Errors
-    /// `ERR_BAD_REQUEST` without words, `ERR_RANGE` for a mark that has none.
+    /// `ERR_BAD_REQUEST` when typed words have no letters, `ERR_RANGE` for an unknown mark or a note without words.
     pub fn rewrite_annot(&mut self, id: u32, typed: bool, fd: Option<OwnedFd>) -> Result<(Msg, Option<OwnedFd>), u32> {
         let body = read_body(fd)?;
         let mut r = Reader { bytes: &body };
         let look = if typed { Some(r.look()?) } else { None };
-        let text = r.text().ok().filter(|t| !t.trim().is_empty()).ok_or(ERR_BAD_REQUEST)?;
+        let text = r.text().ok().filter(|t| !typed || !t.trim().is_empty()).ok_or(ERR_BAD_REQUEST)?;
         let (page, id) = marks::rewrite(self.engine()?, id, text, look.as_ref()).map_err(|_| ERR_RANGE)?;
         self.edited(&[page], id)
     }
@@ -264,6 +287,11 @@ impl Pdf {
         let area = Reader { bytes: area }.area()?;
         let page = marks::place(self.engine()?, id, area).ok_or(ERR_RANGE)?;
         self.edited(&[page], id)
+    }
+
+    pub(crate) fn any_marks(&self) -> bool {
+        const LOOK: u32 = 1000;
+        (0..u32::try_from(self.doc.n_pages()).unwrap_or(0).min(LOOK)).any(|i| self.page(i).is_ok_and(|p| p.annot_mapping().iter().any(marked)))
     }
 
     /// The marks a person made on page `index`, bottom first, each with the id the other calls take. Hidden and locked
@@ -284,6 +312,10 @@ impl Pdf {
             for v in [mark.id, mark.kind as u32, mark.rgb] {
                 out.extend_from_slice(&v.to_le_bytes());
             }
+            let [x0, y0, x1, y1] = mark.ends.unwrap_or_default();
+            push_rect(&mut out, x0, y0, x1, y1);
+            #[allow(clippy::cast_possible_truncation)]
+            out.extend_from_slice(&(mark.pen as f32).to_le_bytes());
             count += 1;
         }
         let fd = if count > 0 { Some(sealed("preview-marks", &out)?) } else { None };
@@ -410,6 +442,11 @@ fn marked(mapping: &poppler::AnnotMapping) -> bool {
     // SAFETY: `mapping` owns a valid PopplerAnnotMapping with a live annotation; the call only reads it.
     let kind = unsafe { ffi::poppler_annot_get_annot_type((*raw).annot) };
     !matches!(kind, ffi::POPPLER_ANNOT_LINK | ffi::POPPLER_ANNOT_WIDGET | ffi::POPPLER_ANNOT_POPUP)
+}
+
+pub(crate) fn pen(r: &mut Reader<'_>) -> Result<f64, u32> {
+    let wide = r.f64()?;
+    if (0.1..=MAX_PEN).contains(&wide) { Ok(wide) } else { Err(ERR_BAD_REQUEST) }
 }
 
 fn refused(e: &Refused) -> u32 {

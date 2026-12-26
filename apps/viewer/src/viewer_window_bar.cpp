@@ -15,6 +15,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 
+#include <span>
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -33,8 +34,11 @@ namespace viewer {
       const char* name;
     };
     using enum ViewerWindow::Tool;
-    constexpr std::array kMarkTools{ToolLook{Highlight, "highlight", "viewer.tools.highlight"}, ToolLook{Note, "note", "viewer.tools.note"},
+    constexpr std::array kMarkTools{ToolLook{Highlight, "highlight", "viewer.tools.highlight"}, ToolLook{Underline, "underline", "viewer.tools.underline"},
+                                    ToolLook{Strike, "strikethrough", "viewer.tools.strike"}, ToolLook{Note, "note", "viewer.tools.note"},
                                     ToolLook{Draw, "pencil", "viewer.tools.draw"}};
+    constexpr std::array kShapeTools{ToolLook{Arrow, "arrow-up-right", "viewer.tools.arrow"}, ToolLook{Line, "line", "viewer.tools.line"},
+                                     ToolLook{Square, "square", "viewer.tools.square"}, ToolLook{Circle, "circle", "viewer.tools.circle"}};
     constexpr std::array kSignTools{ToolLook{Type, "typography", "viewer.tools.type"}, ToolLook{Tick, "check", "viewer.tools.tick"},
                                     ToolLook{Sign, "signature", "viewer.tools.signature"}};
 
@@ -136,7 +140,7 @@ namespace viewer {
     m_toolSwitch = nullptr;
     m_filledLabel = nullptr;
     m_saveButton = nullptr;
-    m_highlighterRings = {};
+    m_colorRings.clear();
   }
 
   void ViewerWindow::fillBars(Renderer& renderer) {
@@ -174,7 +178,14 @@ namespace viewer {
         m_zoomLabel = m_zoomOut = m_zoomIn = nullptr;
       }
       if (width <= room || fit == 2) {
+        // In the middle; those of Mark stay where they began, so that no tool moves away when the shapes open beside it.
         float x = std::round((m_areaWidth - width) / 2.0F);
+        if (wordOf(m_tool) == Word::Mark) {
+          if (m_markBar.area == m_areaWidth) {
+            x = std::clamp(m_markBar.x, std::min(x, Tokens::spaceP12 * s), std::max(x, std::floor(m_areaWidth - Tokens::spaceP12 * s - width)));
+          }
+          m_markBar = {.area = m_areaWidth, .x = x};
+        }
         const float y = std::round(m_areaHeight - barSpace());
         for (std::unique_ptr<Node>& bar : bars) {
           bar->setPosition(x, y);
@@ -230,17 +241,51 @@ namespace viewer {
       m_edit->addTools(*bar, wide);
       return bar;
     }
-    const auto& tools = sign ? kSignTools : kMarkTools;
-    std::vector<ui::SegmentedOption> options;
-    std::size_t now = 0;
-    for (std::size_t i = 0; i < tools.size(); ++i) {
-      options.push_back({.glyph = tools[i].glyph, .tooltip = i18n::tr(tools[i].name)});
-      now = tools[i].tool == m_tool ? i : now;
-    }
-    bar->addChild(ui::segmented({.out = &m_toolSwitch, .options = std::move(options), .selectedIndex = now, .scale = s, .compact = true,
-                                 .onChange = [this, &tools](std::size_t i) { setTool(tools[i].tool); }}));
-    if (m_tool == Tool::Highlight) {
-      bar->addChild(buildHighlighters());
+    const std::span<const ToolLook> tools = sign ? std::span<const ToolLook>(kSignTools) : kMarkTools;
+    const auto choice = [&](std::span<const ToolLook> looks, Segmented** out) {
+      std::vector<ui::SegmentedOption> options;
+      std::size_t now = 0;
+      for (std::size_t i = 0; i < looks.size(); ++i) {
+        options.push_back({.glyph = looks[i].glyph, .tooltip = i18n::tr(looks[i].name)});
+        now = looks[i].tool == m_tool ? i : now;
+      }
+      return ui::segmented({.out = out, .options = std::move(options), .selectedIndex = now, .scale = s, .compact = true,
+                            .onChange = [this, looks](std::size_t i) { setTool(looks[i].tool); }});
+    };
+    const std::uint32_t kind = markKind(m_tool);
+    if (sign) {
+      bar->addChild(choice(tools, &m_toolSwitch));
+    } else {
+      // The shapes stand behind one symbol, and open beside it with the last one used.
+      std::vector<ui::SegmentedOption> options;
+      std::size_t now = tools.size();
+      for (std::size_t i = 0; i < tools.size(); ++i) {
+        options.push_back({.glyph = tools[i].glyph, .tooltip = i18n::tr(tools[i].name)});
+        now = tools[i].tool == m_tool ? i : now;
+      }
+      options.push_back({.glyph = "triangle-square-circle", .tooltip = i18n::tr("viewer.tools.shape")});
+      bar->addChild(ui::segmented({.out = &m_toolSwitch, .options = std::move(options), .selectedIndex = now, .scale = s, .compact = true,
+                                   .onChange = [this, tools](std::size_t i) { setTool(i < tools.size() ? tools[i].tool : m_shapeTool); }}));
+      if (isShape(kind)) {
+        bar->addChild(choice(kShapeTools, nullptr));
+      }
+      if (!markColors(kind).empty()) {
+        bar->addChild(buildMarkColors(kind));
+      }
+      if (isShape(kind) || m_tool == Tool::Draw) {
+        Button* pen = nullptr;
+        auto button = ui::button({.out = &pen, .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.marks.pen"), .radius = Tokens::sizeControlM * s / 2.0F,
+                                  .width = Tokens::sizeControlM * s, .height = Tokens::sizeControlM * s});
+        pen->setOnClick([this, pen] { penMenu(pen); });
+        // A line as wide as it draws.
+        const float long1 = 14.0F * s;
+        const float wide1 = std::clamp(penWidth(), 1.0F, 6.0F) * s;
+        auto line = ui::box({.fill = colorSpecFromRole(ColorRole::Label1), .radius = wide1 / 2.0F, .width = long1, .height = wide1});
+        line->setParticipatesInLayout(false);
+        line->setPosition((Tokens::sizeControlM * s - long1) / 2.0F, (Tokens::sizeControlM * s - wide1) / 2.0F);
+        button->addChild(std::move(line));
+        bar->addChild(std::move(button));
+      }
     }
     if (!sign) {
       return bar;
@@ -349,25 +394,32 @@ namespace viewer {
     return bar;
   }
 
-  std::unique_ptr<Node> ViewerWindow::buildHighlighters() {
+  std::unique_ptr<Node> ViewerWindow::buildMarkColors(std::uint32_t kind) {
     const float s = m_window.uiScale();
     const float cell = Tokens::sizeControlS * s;
     const float side = 14.0F * s;
     const float ringSide = side + 6.0F * s;
     auto row = ui::row({.align = FlexAlign::Center});
-    for (std::size_t i = 0; i < kHighlightColors.size(); ++i) {
-      const HighlightColor& color = kHighlightColors[i];
+    m_colorRings.clear();
+    for (const HighlightColor& color : markColors(kind)) {
       auto button = ui::button({.variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.marks." + std::string(color.name)),
                                 .radius = cell / 2.0F, .width = cell, .height = cell,
-                                .onClick = [this, i] { setHighlighter(kHighlightColors[i]); }});
+                                .onClick = [this, kind, color] {
+                                  setMarkColor(kind, color);
+                                  if (m_shapeFocus && m_shapeFocus->id != 0) { // the one in hand gets it too
+                                    change({.msg = {.op = preview::op::AnnotColor, .b = m_shapeFocus->id, .c = m_shapeFocus->rgb = color.rgb}});
+                                  }
+                                }});
       const auto place = [&](std::unique_ptr<Node> node, float size) {
         node->setParticipatesInLayout(false);
         node->setPosition((cell - size) / 2.0F, (cell - size) / 2.0F);
         return button->addChild(std::move(node));
       };
-      m_highlighterRings[i] = place(ui::box({.border = colorSpecFromRole(ColorRole::Label1), .borderWidth = 1.5F * s,
-                                             .radius = ringSide / 2.0F, .width = ringSide, .height = ringSide}), ringSide);
-      place(ui::box({.fill = fixedColorSpec(rgbHex(color.rgb)), .radius = side / 2.0F, .width = side, .height = side}), side);
+      m_colorRings.push_back(place(ui::box({.border = colorSpecFromRole(ColorRole::Label1), .borderWidth = 1.5F * s,
+                                             .radius = ringSide / 2.0F, .width = ringSide, .height = ringSide}), ringSide));
+      // A hairline, so that black shows on a dark bar.
+      place(ui::box({.fill = fixedColorSpec(rgbHex(color.rgb)), .border = colorSpecFromRole(ColorRole::Label1, 0.25F), .borderWidth = 1.0F * s,
+                     .radius = side / 2.0F, .width = side, .height = side}), side);
       row->addChild(std::move(button));
     }
     syncHighlighters();
@@ -375,11 +427,11 @@ namespace viewer {
   }
 
   void ViewerWindow::syncHighlighters() {
-    const HighlightColor& now = highlighter();
-    for (std::size_t i = 0; i < m_highlighterRings.size(); ++i) {
-      if (m_highlighterRings[i] != nullptr) {
-        m_highlighterRings[i]->setVisible(kHighlightColors[i].name == now.name);
-      }
+    const std::uint32_t kind = markKind(m_tool);
+    const auto colors = markColors(kind);
+    const HighlightColor& now = markColor(kind);
+    for (std::size_t i = 0; i < std::min(m_colorRings.size(), colors.size()); ++i) {
+      m_colorRings[i]->setVisible(colors[i].name == now.name);
     }
     m_window.invalidate();
   }

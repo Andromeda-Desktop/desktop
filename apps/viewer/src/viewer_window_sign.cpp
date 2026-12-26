@@ -401,6 +401,10 @@ namespace viewer {
       removeMark(m_stamp->id);
       return true;
     }
+    if (m_shapeFocus && m_shapeFocus->id != 0 && (event.sym == XKB_KEY_Delete || event.sym == XKB_KEY_BackSpace)) {
+      removeMark(m_shapeFocus->id);
+      return true;
+    }
     const Field* field = fieldById(m_fieldFocus);
     const bool tab = event.sym == XKB_KEY_Tab || event.sym == XKB_KEY_ISO_Left_Tab;
     if (field == nullptr) {

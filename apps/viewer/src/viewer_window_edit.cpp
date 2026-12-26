@@ -3,6 +3,7 @@
 #include "app/app_window.h"
 #include "comparison.h"
 #include "core/log.h"
+#include "notes_view.h"
 #include "ui/controls/button.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/style.h"
@@ -87,6 +88,9 @@ namespace viewer {
       if (done) {
         done(reply.msg.b); // before the pages are asked for: what it keeps drawn goes with their next picture
       }
+      if (m_notes) {
+        m_notes->changed();
+      }
       if (m_hideView) {
         m_hideView->changed();
         if (hiding()) {
@@ -139,6 +143,10 @@ namespace viewer {
       m_helper->request(change.msg, change.fd->get(), std::move(answered));
       return;
     }
+    if (!change.payload.empty()) {
+      m_helper->request(change.msg, {change.payload.begin(), change.payload.end()}, std::move(answered));
+      return;
+    }
     if (change.body.empty()) {
       m_helper->request(change.msg, std::move(answered));
       return;
@@ -162,6 +170,9 @@ namespace viewer {
       m_stamp.reset();
       fillMarks(page);
     }
+    if (m_shapeFocus && m_shapeFocus->id == id) {
+      dropShape();
+    }
     change({.msg = {.op = preview::op::AnnotRemove, .b = id}});
   }
 
@@ -176,6 +187,7 @@ namespace viewer {
       m_stamp.reset(); // its mark may go or move
       fillMarks(page);
     }
+    dropShape();
     cancelTyping();
     if (m_edit) {
       m_edit->finish();

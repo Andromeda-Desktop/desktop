@@ -14,6 +14,7 @@ mod page_edit;
 mod pages;
 pub mod paper;
 pub mod proto;
+mod remarks;
 pub mod scans;
 mod seal;
 pub mod select;
@@ -163,6 +164,10 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
             (Source::Pdf(pdf), proto::OP_PICTURE_ADD) => pdf.add_picture(req.a, req.c, req_fd),
             (Source::Pdf(pdf), proto::OP_ANNOT_TEXT) => pdf.annot_text(req.b),
             (Source::Pdf(pdf), proto::OP_ANNOT_COLOR) => pdf.color_annot(req.b, req.c),
+            (Source::Pdf(pdf), proto::OP_ANNOT_SHAPE) => pdf.reshape(req.b, &payload),
+            (Source::Pdf(pdf), proto::OP_REMARKS) => pdf.remarks(req.a == 1),
+            (Source::Pdf(pdf), proto::OP_REMARK_ANSWER) => pdf.answer(req.b, req_fd),
+            (Source::Pdf(pdf), proto::OP_REMARK_DONE) => pdf.finish(req.b, req.c == 1, &payload),
             (Source::Pdf(pdf), proto::OP_FIELDS) => pdf.fields(),
             (Source::Pdf(pdf), proto::OP_FIELD_SET) => pdf.fill(req.b, req_fd),
             (Source::Pdf(pdf), proto::OP_FORM_CLEAR) => pdf.clear_form(),

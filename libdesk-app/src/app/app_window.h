@@ -312,6 +312,8 @@ public:
   void beginMove(std::uint32_t serial);
   // The edit menu of a text field in this window; false when the field is not in it.
   bool openTextMenu(class Input& input, float sceneX, float sceneY);
+  // The keys held right now (KeyMod), for a drag that Shift keeps even.
+  [[nodiscard]] std::uint32_t keyboardModifiers() const noexcept;
   // A click on the header title (Files: type a location, as Dolphin's editable path). Applies from the next rebuild.
   void setTitleClick(std::function<void()> click) { m_titleClick = std::move(click); }
   // Search mode (Files): the header hides back / forward, the title and More; the accessory takes the row.

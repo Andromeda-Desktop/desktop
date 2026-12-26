@@ -68,6 +68,16 @@ namespace preview {
     inline constexpr std::uint32_t AnnotPlace = 21;
     // b = the mark's id, c = 0xRRGGBB -> EditReply.
     inline constexpr std::uint32_t AnnotColor = 22;
+    // b = a line, an arrow, a box or a circle, payload = 4 f32, from where to where it goes, and a fifth
+    // for another pen -> EditReply.
+    inline constexpr std::uint32_t AnnotShape = 75;
+    // -> RemarksReply. a = 1: only when a look at the pages finds a mark, for a document nobody has marked yet.
+    inline constexpr std::uint32_t Remarks = 72;
+    // b = a mark or an answer; fd = u32 bytes of a name, the name, the words -> EditReply, its b the new answer. The
+    // first words on a mark that is nobody else's become its own, and b is that mark.
+    inline constexpr std::uint32_t RemarkAnswer = 73;
+    // b = a mark, c = 1 when it is done, payload = the name of who says so -> EditReply.
+    inline constexpr std::uint32_t RemarkDone = 74;
     // b = annotation id -> AnnotTextReply.
     inline constexpr std::uint32_t AnnotText = 23;
     // a = page -> SizesReply: the sizes of that page and the ones after it.
@@ -192,9 +202,11 @@ namespace preview {
     inline constexpr std::uint32_t LinksReply = 0x8d;
     // b = entries; data (b > 0) = per entry u32 depth, u32 page (0xffffffff: none), u32 title bytes; then the titles.
     inline constexpr std::uint32_t OutlineReply = 0x8e;
-    // a = page, b = marks; data (b > 0) = b records of 4 f32 in points, u32 annotation id, u32 kAnnot*, u32 0xRRGGBB;
-    // the bottom mark first.
+    // a = page, b = marks; data (b > 0) = b records of 4 f32 in points, u32 annotation id, u32 kAnnot*, u32 0xRRGGBB and 4
+    // f32 from where to where a shape goes, f32 how wide its pen is, zeros for the rest; the bottom mark first.
     inline constexpr std::uint32_t MarksReply = 0x90;
+    // b = marks; data (b > 0) = what readRemarks in apps/viewer/src/remarks.h reads.
+    inline constexpr std::uint32_t RemarksReply = 0xa6;
     // a = bytes of what the mark says, b = bytes of who made it, c = bytes of how typed words look; data (any > 0)
     // = the first two, then that as in TypeReply.
     inline constexpr std::uint32_t AnnotTextReply = 0x91;
@@ -276,8 +288,14 @@ namespace preview {
   inline constexpr std::uint32_t kAnnotNote = 2;
   inline constexpr std::uint32_t kAnnotInk = 3;
   inline constexpr std::uint32_t kAnnotStamp = 4;
-  inline constexpr std::uint32_t kAnnotOther = 5; // made in another app: a line, a shape, text under a line
+  inline constexpr std::uint32_t kAnnotOther = 5; // made in another app: a shape of many corners, a sign for missing words
   inline constexpr std::uint32_t kAnnotText = 6;  // words typed on the page
+  inline constexpr std::uint32_t kAnnotUnderline = 7;
+  inline constexpr std::uint32_t kAnnotStrike = 8;
+  inline constexpr std::uint32_t kAnnotArrow = 9;
+  inline constexpr std::uint32_t kAnnotLine = 10;
+  inline constexpr std::uint32_t kAnnotSquare = 11;
+  inline constexpr std::uint32_t kAnnotCircle = 12;
   inline constexpr std::uint8_t kCopyKeep = 255;
   inline constexpr std::uint8_t kCopyClean = 1;
   // What a document says beside its pages.

@@ -243,9 +243,9 @@ namespace viewer {
       }
     }
     refreshSelection(page);
-    if (m_highlightOnSelect && !m_selecting) {
-      m_highlightOnSelect = false;
-      highlightSelection();
+    if (m_markOnSelect && !m_selecting) {
+      m_markOnSelect = false;
+      markSelection(markKind(m_tool));
     }
   }
 

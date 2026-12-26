@@ -124,6 +124,11 @@ fn form_dict(doc: &Doc) -> Option<Dict> {
     doc.at(&doc.root(), "AcroForm").dict().cloned()
 }
 
+/// Whether the file says that it holds a signature.
+pub(crate) fn sealed(doc: &Doc) -> bool {
+    form_dict(doc).is_some_and(|f| doc.at(&f, "SigFlags").int().unwrap_or(0) & 1 != 0)
+}
+
 fn nodes(doc: &Doc) -> Vec<Node> {
     let mut out = Vec::new();
     let Some(form) = form_dict(doc) else { return out };

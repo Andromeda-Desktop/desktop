@@ -28,9 +28,15 @@ namespace viewer::annot {
         putF32(out, v);
       }
     }
+    void putName(std::vector<std::uint8_t>& out, const std::string& name) {
+      constexpr std::size_t kLongest = 256; // as the helper takes it
+      const std::string_view cut(name.data(), name.size() <= kLongest ? name.size() : 0);
+      putU32(out, static_cast<std::uint32_t>(cut.size()));
+      out.insert(out.end(), cut.begin(), cut.end());
+    }
   } // namespace
 
-  std::vector<std::uint8_t> highlightBody(const std::vector<RectF>& rects) {
+  std::vector<std::uint8_t> wordsBody(const std::vector<RectF>& rects) {
     std::vector<std::uint8_t> out;
     putU32(out, static_cast<std::uint32_t>(rects.size()));
     for (const RectF& r : rects) {
@@ -39,16 +45,32 @@ namespace viewer::annot {
     return out;
   }
 
-  std::vector<std::uint8_t> noteBody(Point at, const std::string& text) {
+  std::vector<std::uint8_t> noteBody(Point at, const std::string& author, const std::string& text) {
     std::vector<std::uint8_t> out;
     putF32(out, at.x);
     putF32(out, at.y);
+    putName(out, author);
     out.insert(out.end(), text.begin(), text.end());
     return out;
   }
 
-  std::vector<std::uint8_t> inkBody(const std::vector<Stroke>& strokes) {
+  std::vector<std::uint8_t> shapeBody(const RectF& ends, float pen) {
     std::vector<std::uint8_t> out;
+    putRect(out, ends);
+    putF32(out, pen);
+    return out;
+  }
+
+  std::vector<std::uint8_t> answerBody(const std::string& author, const std::string& text) {
+    std::vector<std::uint8_t> out;
+    putName(out, author);
+    out.insert(out.end(), text.begin(), text.end());
+    return out;
+  }
+
+  std::vector<std::uint8_t> inkBody(const std::vector<Stroke>& strokes, float pen) {
+    std::vector<std::uint8_t> out;
+    putF32(out, pen);
     putU32(out, static_cast<std::uint32_t>(strokes.size()));
     for (const Stroke& s : strokes) {
       putU32(out, static_cast<std::uint32_t>(s.size()));

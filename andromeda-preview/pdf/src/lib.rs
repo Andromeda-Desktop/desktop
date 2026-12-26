@@ -24,6 +24,7 @@ pub mod pages;
 pub mod photo;
 pub mod placed;
 pub mod qpdf;
+pub mod remarks;
 pub mod scan;
 pub mod scanned;
 pub mod seal;

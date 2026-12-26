@@ -60,6 +60,7 @@ namespace desk {
 namespace viewer {
 
 
+  class NotesView;
   class SaveCopy;
   class Comparison;
 
@@ -68,7 +69,7 @@ namespace viewer {
   class ViewerWindow {
   public:
     // What a press on a page does.
-    enum class Tool : std::uint8_t { Select, Edit, Highlight, Note, Draw, Type, Tick, Sign, Hide, Arrange };
+    enum class Tool : std::uint8_t { Select, Edit, Highlight, Underline, Strike, Note, Draw, Arrow, Line, Square, Circle, Type, Tick, Sign, Hide, Arrange };
     // The words in the caption: each brings its own tools to the bar at the bottom.
     enum class Word : std::uint8_t { Read, Edit, Mark, Sign, Hide, Pages };
 
@@ -128,7 +129,7 @@ namespace viewer {
     void print(desk::PrintDialog& dialog);
     void setTool(Tool tool);
     [[nodiscard]] static constexpr Word wordOf(Tool tool) {
-      return tool == Tool::Select ? Word::Read : tool == Tool::Edit ? Word::Edit : tool <= Tool::Draw ? Word::Mark : tool <= Tool::Sign ? Word::Sign : tool == Tool::Hide ? Word::Hide : Word::Pages;
+      return tool == Tool::Select ? Word::Read : tool == Tool::Edit ? Word::Edit : tool <= Tool::Circle ? Word::Mark : tool <= Tool::Sign ? Word::Sign : tool == Tool::Hide ? Word::Hide : Word::Pages;
     }
     // Takes up the tool that was last in hand under this word.
     void setWord(Word word);
@@ -285,6 +286,8 @@ namespace viewer {
       std::optional<std::uint64_t> shownAfter; // set when the helper took it
       std::function<void(Node& layer, float zoom)> words = nullptr; // in place of a stroke
       std::uint64_t id = 0;
+      std::uint32_t rgb = 0; // of the stroke, and its pen in points
+      float pen = 2.0F;
     };
     std::uint64_t m_nextInk = 1;
     // Keeps it drawn; the id is for inkTaken, or inkDropped when the helper refused it.
@@ -335,7 +338,9 @@ namespace viewer {
     void loadFolder();
     // `at`: the pointer on `page`, in points; x and y: in the scene.
     void pageMenu(std::size_t page, const annot::Point& at, float x, float y);
-    void highlightSelection();
+    // What a tool of Mark puts on the page: preview::kAnnot*.
+    [[nodiscard]] static std::uint32_t markKind(Tool tool);
+    void markSelection(std::uint32_t kind); // the selected words get a mark
     // The bars that float over the lower edge of the pages: the tools of the word in hand, and page and zoom.
     void addBars(Renderer& renderer);
     void refreshBars(); // after the event that asked
@@ -344,10 +349,15 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> buildZoom(bool framed);
     void fillBars(Renderer& renderer);
     void wordMenu();
-    // The colour the next highlight gets: the last one picked.
-    [[nodiscard]] const HighlightColor& highlighter() const;
-    void setHighlighter(const HighlightColor& color);
-    [[nodiscard]] std::unique_ptr<Node> buildHighlighters();
+    // The colour the next mark of a kind gets: the last one picked. Lines and shapes share one, and the pen's width.
+    [[nodiscard]] const HighlightColor& markColor(std::uint32_t kind) const;
+    void setMarkColor(std::uint32_t kind, const HighlightColor& color);
+    [[nodiscard]] float penWidth() const;
+    void penMenu(Node* button);
+    [[nodiscard]] static ContextMenuControlEntry colorRow(std::int32_t first, std::uint32_t kind, std::uint32_t current);
+    // The colour a row's dot stands for; null for another id.
+    [[nodiscard]] static const HighlightColor* pickedColor(std::int32_t id, std::int32_t first, std::uint32_t kind);
+    [[nodiscard]] std::unique_ptr<Node> buildMarkColors(std::uint32_t kind);
     void syncHighlighters();
 
     // Text read from pixels (viewer_window_text.cpp). A scanned page is one the helper finds no text on.
@@ -401,7 +411,7 @@ namespace viewer {
     void dropPage(Page& page);
     void showRender(std::vector<Page>& cache, std::size_t page);
     void fillMarks(std::size_t page);
-    void addInkSegment(Node* layer, const annot::Point& a, const annot::Point& b);
+    void addInkSegment(Node* layer, const annot::Point& a, const annot::Point& b, float pen, std::uint32_t rgb);
     // Search hits, the selection, the stroke and the toolbar counts change in place, without a rebuild.
     void refreshMarks();
     void refreshLabels();
@@ -421,7 +431,8 @@ namespace viewer {
     [[nodiscard]] std::size_t targetPage() const;
     void onPagePress(std::size_t page, float x, float y, bool pressed, std::uint32_t time);
     void goToPage(std::size_t page);
-    void onPageMotion(float x, float y);
+    [[nodiscard]] float pageTop(std::size_t page) const;
+    void onPageMotion(float x, float y, bool even);
     // Changes to the document (viewer_window_edit.cpp). The helper makes them, in the order they are sent, and holds
     // the undo history; its reply says which pages to draw again.
     struct Change {
@@ -429,6 +440,7 @@ namespace viewer {
       std::vector<std::uint8_t> body;      // goes along in a memfd when it holds something
       std::optional<RectF> box = std::nullopt; // AnnotPlace: as the file has it
       std::shared_ptr<preview::SharedFd> fd = nullptr; // in place of a body: another document
+      std::string payload = {};
       // Gets what the reply says behind the pages, and draws them; without it they are drawn again here.
       std::function<void(std::span<const std::uint8_t> rest)> made = nullptr;
     };
@@ -500,7 +512,8 @@ namespace viewer {
     // The colours and Remove for the mark under the pointer.
     void addMarkEntries(std::vector<ContextMenuControlEntry>& entries, const Mark& mark) const;
     // True when `id` was one of those entries.
-    bool pickMarkEntry(std::int32_t id, const Mark& mark);
+    bool pickMarkEntry(std::int32_t id, std::size_t page, const Mark& mark);
+    void markMenu(std::size_t page, const Mark& mark, float x, float y); // at a point of the page
 
     // Forms, words typed on the page and signatures (viewer_window_sign.cpp).
     void requestFields();
@@ -634,7 +647,7 @@ namespace viewer {
     };
     std::vector<OutlineEntry> m_outline;
     // Results exists only while a search is open (m_searchText non-empty); closing it returns to m_viewBeforeSearch.
-    enum class SidebarView : std::uint8_t { Pages, Outline, Results };
+    enum class SidebarView : std::uint8_t { Pages, Outline, Notes, Results };
     SidebarView m_sidebarView = SidebarView::Pages;
     SidebarView m_viewBeforeSearch = SidebarView::Pages;
     void setSidebarView(SidebarView view);
@@ -706,13 +719,17 @@ namespace viewer {
     Node* m_root = nullptr;            // what build() made
     Node* m_bars = nullptr;            // over the pages
     bool m_barsCovered = false;
+    struct BarPlace {
+      float area = 0.0F; // the width they stand in
+      float x = 0.0F;
+    } m_markBar; // where the bars stand under Mark
     bool m_barsDue = false;            // a refresh waits for the end of the event
     Segmented* m_toolSwitch = nullptr; // the tools of the word in hand
     Button* m_filledLabel = nullptr;
     Button* m_saveButton = nullptr;
     Button* m_undoButton = nullptr;
     void forgetTools(); // the bar that held them is going
-    std::array<Node*, kHighlightColors.size()> m_highlighterRings{};
+    std::vector<Node*> m_colorRings; // of the mark tool's colours
     void zoomMenu();
     Label* m_countLabel = nullptr;
     std::size_t m_shownPage = 0;
@@ -767,6 +784,7 @@ namespace viewer {
 
     Tool m_tool = Tool::Select;
     Tool m_markTool = Tool::Highlight; // the last one under its word
+    Tool m_shapeTool = Tool::Arrow;    // and the last shape
     Tool m_signTool = Tool::Type;
     // How many changes the helper's document holds, and how many when the file on disk, or a copy, last matched; empty
     // once undo went below that and another change came.
@@ -787,18 +805,20 @@ namespace viewer {
     // The note's pin and field join its page, or leave it, in place.
     void showNote();
     void endNote();
-    // What a mark on a page says (a note, or a comment another app put on a highlight), beside it until the next press.
+    // The card with what a mark on a page says and the answers, beside it until the next press.
     struct Comment {
       std::uint32_t id = 0;
       std::size_t page = 0;
-      RectF area; // of the mark
-      std::string text;
-      std::string author;
     };
+    std::unique_ptr<NotesView> m_notes;
+    void enterNotes();
     std::optional<Comment> m_comment;
     Node* m_commentCard = nullptr;
     std::uint32_t m_closedComment = 0; // the mark whose text the press under way put away
-    void readComment(std::size_t page, const Mark& mark);
+    void readComment(std::size_t page, const Mark& mark); // when it says something
+    void openRemark(std::size_t page, std::uint32_t id, bool focus);
+    void refreshCard(); // the marks were read again, or its words are being changed
+    bool m_cardDue = false;
     [[nodiscard]] std::unique_ptr<Node> buildComment(Renderer& renderer, float pageWidth, float pageHeight);
     void closeComment();
     std::size_t m_strokePage = 0;
@@ -890,11 +910,35 @@ namespace viewer {
       annot::Point grab;
     };
     std::optional<StampFocus> m_stamp;
+    // A line, an arrow, a box or a circle that is being drawn, or that was taken up to be moved. Points, as the page shows.
+    struct ShapeFocus {
+      enum class Drag : std::uint8_t { None, Move, Start, End };
+      std::uint32_t id = 0; // 0: not in the document yet
+      std::uint32_t kind = preview::kAnnotArrow;
+      std::size_t page = 0;
+      RectF at;   // where the helper has it
+      RectF ends; // where it shows
+      std::uint32_t rgb = 0;
+      float pen = 2.0F;
+      Drag drag = Drag::None;
+      annot::Point grab;
+      bool moved = false; // since the helper heard of it
+    };
+    std::optional<ShapeFocus> m_shapeFocus;
+    LatestRequest m_shapeRequest; // for the id that the helper gives it
+    [[nodiscard]] RectF endsFromFile(std::size_t page, const RectF& ends) const;
+    [[nodiscard]] RectF endsToFile(std::size_t page, const RectF& ends) const;
+    void shapePress(std::size_t page, float x, float y, bool pressed);
+    void shapeMotion(float x, float y, bool even);
+    void sendShape(bool pen); // its new ends, and the pen when that changed
+    [[nodiscard]] std::uint64_t keepShape(const ShapeFocus& shape);
+    void drawFocusedShape(Node& layer, std::size_t page) const;
+    void dropShape();
     std::function<void()> m_titleChanged;
     std::function<void(unsigned)> m_rebuild;
     std::string m_shownTitle;
-    // The selection under the Highlight tool turns into a highlight when its last select reply arrives.
-    bool m_highlightOnSelect = false;
+    // The selection under a tool that marks words turns into its mark when its last select reply arrives.
+    bool m_markOnSelect = false;
 
     struct Photo {
       std::filesystem::path path;

@@ -16,6 +16,7 @@
 #include "share/share_menu.h"
 #include "core/text_clipboard.h"
 #include "core/input/cursor_shape.h"
+#include "notes_view.h"
 #include "ui/controls/alert.h"
 #include "core/deferred_call.h"
 #include "core/files/directory_scanner.h"
@@ -74,12 +75,10 @@ namespace viewer {
     // Device px: a whole page renders at most this wide; past it, kTile x kTile tiles show the part in view.
     constexpr std::uint32_t kBaseWidth = 2048;
     constexpr std::uint32_t kTile = 512;
-    constexpr std::uint32_t kInkRgb = 0x1f5fd6;
     constexpr std::uint32_t kNoteRgb = 0xffd400;
     constexpr float kNoteIcon = 20.0F; // points: the side of the icon the helper gives a note
     constexpr float kStampHandle = 12.0F; // logical px: the resize handle's side, and its grab reach
     constexpr float kStampMinWidth = 24.0F; // points
-    constexpr float kInkWidth = 2.0F; // points: the helper's INK_WIDTH
     constexpr std::uint32_t kMaxPageHeight = 16384;
     constexpr std::uint32_t kImageBox = 8192;
     constexpr std::uint32_t kTextBox = 8000; // a picture for the text reader: at most picture_text::kMaxPixels
@@ -270,7 +269,7 @@ namespace viewer {
     }
     // The remembered page: its box is final once no rebuild for a new fit is pending.
     if (m_restorePage && m_scroll != nullptr && !rebuilding) {
-      m_scrollOffset = m_model.pageBox(*m_restorePage).y0;
+      m_scrollOffset = pageTop(*m_restorePage);
       m_restorePage.reset();
       m_restoreScroll = true;
     }
@@ -343,6 +342,14 @@ namespace viewer {
     m_changing = 0;
     m_stamp.reset();
     m_pendingNote.reset();
+    m_shapeFocus.reset();
+    m_shapeRequest.cancel();
+    m_commentCard = nullptr;
+    if (m_notes) {
+      m_notes->forgetCard();
+      m_notes->forgetList();
+      m_notes.reset();
+    }
     m_typing.reset();
     m_fields.clear();
     m_filled = {};
@@ -524,6 +531,8 @@ namespace viewer {
     requestOutline();
     requestFields();
     requestSeals();
+    enterNotes();
+    m_notes->ask(true);
     kLog.info("opened pdf {} pages", m_model.pageCount());
     rebuild();
     if (m_opened) {
@@ -965,6 +974,7 @@ namespace viewer {
     m_stroke.clear();
     m_lastClick = {};
     closeComment();
+    dropShape();
     for (std::size_t i = 0; i < m_pages.size(); ++i) {
       if (step(i) == 0) {
         continue;
@@ -974,6 +984,13 @@ namespace viewer {
       }
       for (Mark& mark : m_marks[i].marks) {
         turn(i, mark.area);
+        annot::Point from{mark.ends.x0, mark.ends.y0};
+        annot::Point to{mark.ends.x1, mark.ends.y1};
+        if (mark.hasEnds()) {
+          turnPoint(i, from);
+          turnPoint(i, to);
+          mark.ends = {from.x, from.y, to.x, to.y};
+        }
       }
       forget(m_pages[i], m_pageImages, i);
       forget(m_thumbs[i], m_thumbImages, i);
@@ -1129,11 +1146,14 @@ namespace viewer {
     return panel;
   }
 
+  // The first page starts with the room above it.
+  float ViewerWindow::pageTop(std::size_t page) const { return page == 0 ? 0.0F : m_model.pageBox(page).y0; }
+
   void ViewerWindow::goToPage(std::size_t page) {
     if (m_mode != Mode::Pdf || m_scroll == nullptr || m_model.pageCount() == 0) {
       return;
     }
-    m_scroll->glideTo(m_model.pageBox(std::min(page, m_model.pageCount() - 1)).y0);
+    m_scroll->glideTo(pageTop(std::min(page, m_model.pageCount() - 1)));
     onScroll();
   }
 
@@ -1236,6 +1256,7 @@ namespace viewer {
                             : std::vector<Mark>{};
                         for (Mark& mark : out.marks) {
                           mark.area = fromFile(page, mark.area);
+                          mark.ends = endsFromFile(page, mark.ends);
                         }
                         kLog.debug("page {} has {} marks", page + 1, out.marks.size());
                         refreshFilled(); // a signature may lie on a box of the form
@@ -1662,15 +1683,16 @@ namespace viewer {
         ink.words(*layer, zoom);
       } else if (ink.page == i) {
         for (std::size_t k = 1; k < ink.stroke.size(); ++k) {
-          addInkSegment(layer, ink.stroke[k - 1], ink.stroke[k]);
+          addInkSegment(layer, ink.stroke[k - 1], ink.stroke[k], ink.pen, ink.rgb);
         }
       }
     }
     if (m_drawing && m_strokePage == i) {
       for (std::size_t k = 1; k < m_stroke.size(); ++k) {
-        addInkSegment(layer, m_stroke[k - 1], m_stroke[k]);
+        addInkSegment(layer, m_stroke[k - 1], m_stroke[k], penWidth(), markColor(preview::kAnnotInk).rgb);
       }
     }
+    drawFocusedShape(*layer, i);
     if (m_stamp && m_stamp->page == i) {
       const float s = m_window.uiScale();
       const RectF& b = m_stamp->box;
@@ -1696,15 +1718,15 @@ namespace viewer {
     }
   }
 
-  void ViewerWindow::addInkSegment(Node* layer, const annot::Point& a, const annot::Point& b) {
+  void ViewerWindow::addInkSegment(Node* layer, const annot::Point& a, const annot::Point& b, float wide, std::uint32_t rgb) {
     // Round dots half a pen width apart read as one line; the page render replaces them.
     const float zoom = m_model.zoom();
-    const float pen = kInkWidth * zoom;
+    const float pen = wide * zoom;
     const float length = std::hypot(b.x - a.x, b.y - a.y) * zoom;
     const int steps = std::max(1, static_cast<int>(std::ceil(length / (pen * 0.5F))));
     for (int k = 1; k <= steps; ++k) {
       const float t = static_cast<float>(k) / static_cast<float>(steps);
-      auto dot = ui::box({.fill = fixedColorSpec(rgbHex(kInkRgb)), .radius = pen / 2.0F, .width = pen, .height = pen});
+      auto dot = ui::box({.fill = fixedColorSpec(rgbHex(rgb)), .radius = pen / 2.0F, .width = pen, .height = pen});
       dot->setParticipatesInLayout(false);
       dot->setPosition((a.x + (b.x - a.x) * t) * zoom - pen / 2.0F, (a.y + (b.y - a.y) * t) * zoom - pen / 2.0F);
       layer->addChild(std::move(dot));
@@ -2006,109 +2028,19 @@ namespace viewer {
             requestSelect();
           } else if (m_hideDrag) {
             hideSettle();
-          } else if (m_highlightOnSelect && !m_selecting && m_selection) {
-            m_highlightOnSelect = false;
-            highlightSelection();
+          } else if (m_markOnSelect && !m_selecting && m_selection) {
+            m_markOnSelect = false;
+            markSelection(markKind(m_tool));
           }
         }
     );
-  }
-
-  void ViewerWindow::highlightSelection() {
-    if (m_selection && !m_selection->rects.empty()) {
-      std::vector<RectF> rects;
-      for (const RectF& r : m_selection->rects) {
-        rects.push_back(toFile(m_selection->page, r));
-      }
-      const std::size_t page = m_selection->page;
-      const std::uint32_t rgb = highlighter().rgb;
-      // The colour is there at once, in place of the selection's, until the page comes back with it.
-      const std::uint64_t kept = keepInk({.page = page, .words = [boxes = m_selection->rects, rgb](Node& layer, float zoom) {
-        for (const RectF& r : boxes) {
-          auto box = ui::box({.fill = fixedColorSpec(rgbHex(rgb)), .width = (r.x1 - r.x0) * zoom, .height = (r.y1 - r.y0) * zoom, .opacity = 0.5F});
-          box->setParticipatesInLayout(false);
-          box->setPosition(r.x0 * zoom, r.y0 * zoom);
-          layer.addChild(std::move(box));
-        }
-      }});
-      m_selection.reset();
-      fillMarks(page);
-      change({.msg = {.op = preview::op::AnnotAdd, .a = static_cast<std::uint32_t>(page), .b = preview::kAnnotHighlight, .c = rgb},
-              .body = annot::highlightBody(rects)},
-             [this, kept](std::uint32_t) { inkTaken(kept); }, [this, kept](std::uint32_t) { inkDropped(kept); });
-    }
-    m_selection.reset();
-  }
-
-  const HighlightColor& ViewerWindow::highlighter() const {
-    return highlightColor(m_state.get<std::string>("/viewer/highlighter", std::string(kHighlightColors.front().name)));
-  }
-
-  void ViewerWindow::setHighlighter(const HighlightColor& color) {
-    m_state.set("/viewer/highlighter", std::string(color.name));
-    syncHighlighters();
-  }
-
-  namespace {
-    // Menu ids past the menus' own rows.
-    constexpr std::int32_t kHighlightEntries = 100; // a colour for the selection
-    constexpr std::int32_t kMarkEntries = 200;      // a colour for the mark
-    constexpr std::int32_t kRemoveMark = 300;
-
-    ContextMenuControlEntry colorRow(std::int32_t first, std::uint32_t current) {
-      ContextMenuControlEntry row{.label = i18n::tr("viewer.marks.color")};
-      for (std::size_t i = 0; i < kHighlightColors.size(); ++i) {
-        const std::uint32_t rgb = kHighlightColors[i].rgb;
-        row.dots.push_back({.id = first + static_cast<std::int32_t>(i), .color = fixedColorSpec(rgbHex(rgb)),
-                            .selected = rgb == current});
-      }
-      return row;
-    }
-
-    // The colour a row's dot stands for; null for another id.
-    const HighlightColor* pickedColor(std::int32_t id, std::int32_t first) {
-      const auto at = static_cast<std::size_t>(id - first);
-      return id >= first && at < kHighlightColors.size() ? &kHighlightColors[at] : nullptr;
-    }
-  } // namespace
-
-  void ViewerWindow::addMarkEntries(std::vector<ContextMenuControlEntry>& entries, const Mark& mark) const {
-    const char* remove = "viewer.marks.remove";
-    switch (mark.kind) {
-    case preview::kAnnotHighlight:
-      entries.push_back(colorRow(kMarkEntries, mark.rgb));
-      remove = "viewer.marks.remove-highlight";
-      break;
-    case preview::kAnnotNote: remove = "viewer.marks.remove-note"; break;
-    case preview::kAnnotInk: remove = "viewer.marks.remove-drawing"; break;
-    case preview::kAnnotText: remove = "viewer.marks.remove-text"; break;
-    case preview::kAnnotStamp: remove = "viewer.marks.remove-signature"; break;
-    default: break;
-    }
-    entries.push_back({.id = kRemoveMark, .label = i18n::tr(remove)});
-  }
-
-  bool ViewerWindow::pickMarkEntry(std::int32_t id, const Mark& mark) {
-    if (id == kRemoveMark) {
-      removeMark(mark.id);
-      return true;
-    }
-    const HighlightColor* color = pickedColor(id, kMarkEntries);
-    if (color == nullptr) {
-      return false;
-    }
-    setHighlighter(*color);
-    if (color->rgb != mark.rgb) {
-      change({.msg = {.op = preview::op::AnnotColor, .b = mark.id, .c = color->rgb}});
-    }
-    return true;
   }
 
   void ViewerWindow::pageMenu(std::size_t page, const annot::Point& at, float x, float y) {
     if (selectionMenu(page, x, y)) {
       return;
     }
-    enum : std::int32_t { kSelectAll = 1, kCopy, kHighlight, kFind, kPrint, kTurnLeft, kTurnRight };
+    enum : std::int32_t { kSelectAll = 1, kCopy, kHighlight, kUnderline, kStrike, kFind, kPrint, kTurnLeft, kTurnRight, kColors = 100 };
     std::vector<ContextMenuControlEntry> entries;
     const auto add = [&](std::int32_t id, const char* command, std::string label = {}) {
       if (const auto* c = m_window.commands().find(command)) {
@@ -2133,8 +2065,10 @@ namespace viewer {
       add(kCopy, "edit.copy");
       entries.push_back({.id = kHighlight, .label = i18n::tr("viewer.tools.highlight"), .enabled = !m_selection->rects.empty()});
       if (!mark && !m_selection->rects.empty()) {
-        entries.push_back(colorRow(kHighlightEntries, highlighter().rgb));
+        entries.push_back(colorRow(kColors, preview::kAnnotHighlight, markColor(preview::kAnnotHighlight).rgb));
       }
+      entries.push_back({.id = kUnderline, .label = i18n::tr("viewer.tools.underline"), .enabled = !m_selection->rects.empty()});
+      entries.push_back({.id = kStrike, .label = i18n::tr("viewer.tools.strike"), .enabled = !m_selection->rects.empty()});
       add(kFind, "edit.find", i18n::tr("viewer.commands.search-for", "text", label));
     } else {
       add(kSelectAll, "edit.select-all");
@@ -2147,19 +2081,21 @@ namespace viewer {
     }
     m_window.openContextMenu(std::move(entries), x, y, [this, alive = std::weak_ptr<bool>(m_alive), query, page, mark,
                                                 generation = m_generation](std::int32_t id) {
-      if (alive.expired() || generation != m_generation || (mark && pickMarkEntry(id, *mark))) {
+      if (alive.expired() || generation != m_generation || (mark && pickMarkEntry(id, page, *mark))) {
         return;
       }
-      if (const HighlightColor* color = pickedColor(id, kHighlightEntries)) {
-        setHighlighter(*color);
-        highlightSelection();
+      if (const HighlightColor* color = pickedColor(id, kColors, preview::kAnnotHighlight)) {
+        setMarkColor(preview::kAnnotHighlight, *color);
+        markSelection(preview::kAnnotHighlight);
         return;
       }
       switch (id) {
       case kSelectAll: m_window.commands().run("edit.select-all"); break;
       case kCopy: m_window.commands().run("edit.copy"); break;
       case kPrint: m_window.commands().run("file.print"); break;
-      case kHighlight: highlightSelection(); break;
+      case kHighlight: markSelection(preview::kAnnotHighlight); break;
+      case kUnderline: markSelection(preview::kAnnotUnderline); break;
+      case kStrike: markSelection(preview::kAnnotStrike); break;
       // The page under the pointer, not the one at the top of the view.
       case kTurnLeft: turnPage(page, -1); break;
       case kTurnRight: turnPage(page, 1); break;
@@ -2368,7 +2304,7 @@ namespace viewer {
     if (m_model.zoom() == before) {
       goToPage(page);
     } else {
-      const float top = m_model.pageBox(page).y0;
+      const float top = pageTop(page);
       m_columnY.shift += top - m_scrollOffset;
       m_scrollOffset = top;
     }
@@ -2427,6 +2363,10 @@ namespace viewer {
                          m_columnScale, m_columnScaleSpeed);
       m_columnY.relayout(box0.y0, box1.y0, f, ay, std::max(0.0F, m_model.contentHeight() - (m_scroll->height() - pad)),
                          m_columnScale, m_columnScaleSpeed);
+      if (m_scrollOffset == 0.0F && anchorY < 0.0F) { // who reads at the very top stays there
+        m_columnY.shift -= m_columnY.scroll;
+        m_columnY.scroll = 0.0F;
+      }
       m_columnScale /= f;
       m_columnScaleSpeed /= f;
       m_hOffset = m_columnX.scroll;
@@ -2584,8 +2524,15 @@ namespace viewer {
       }
       return false;
     case XKB_KEY_Escape:
+      if (m_notes && m_notes->cancel()) {
+        return true;
+      }
       if (m_comment) {
         closeComment();
+        return true;
+      }
+      if (m_shapeFocus) {
+        dropShape();
         return true;
       }
       if (m_stamp) {
@@ -2697,6 +2644,9 @@ namespace viewer {
   }
 
   void ViewerWindow::forgetLists() {
+    if (m_notes) {
+      m_notes->forgetList();
+    }
     m_thumbScroll = nullptr;
     m_outlineList = nullptr;
     m_outlineRows.clear();
@@ -3126,7 +3076,7 @@ namespace viewer {
                 // The place of the note's icon, by its top left corner in the file.
                 const annot::Point at = m_pendingNote->at;
                 const RectF icon = toFile(page, {at.x, at.y, at.x + kNoteIcon, at.y + kNoteIcon});
-                addMark(page, preview::kAnnotNote, kNoteRgb, annot::noteBody({icon.x0, icon.y0}, text));
+                addMark(page, preview::kAnnotNote, kNoteRgb, annot::noteBody({icon.x0, icon.y0}, m_notes->author(), text));
               }
               endNote();
             },
@@ -3170,86 +3120,6 @@ namespace viewer {
     }
     fillMarks(page);
     m_window.invalidate();
-  }
-
-  void ViewerWindow::readComment(std::size_t page, const Mark& mark) {
-    if (!m_helper) {
-      return;
-    }
-    m_helper->request({.op = preview::op::AnnotText, .b = mark.id},
-                      [this, page, mark, generation = m_generation](const preview::HelperReply& reply) {
-                        if (generation != m_generation || reply.msg.op != preview::op::AnnotTextReply || reply.data == nullptr) {
-                          return;
-                        }
-                        const std::span<const std::uint8_t> bytes = reply.data->bytes();
-                        const std::size_t length = reply.msg.a;
-                        const auto now = std::ranges::find(m_marks[page].marks, mark.id, &Mark::id);
-                        if (length == 0 || length + reply.msg.b > bytes.size() || now == m_marks[page].marks.end()) {
-                          return;
-                        }
-                        const std::string all(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(length + reply.msg.b));
-                        closeComment();
-                        m_comment = Comment{.id = mark.id, .page = page, .area = now->area, .text = all.substr(0, length),
-                                            .author = all.substr(length)};
-                        kLog.info("page {}: mark {} says {} bytes", page + 1, mark.id, length);
-                        if (page < m_markLayers.size() && m_markLayers[page] != nullptr) {
-                          Node* sheet = m_markLayers[page]->parent();
-                          m_window.updateInPlace([&](Renderer& renderer) {
-                            sheet->addChild(buildComment(renderer, sheet->width(), sheet->height()));
-                          });
-                        }
-                      });
-  }
-
-  std::unique_ptr<Node> ViewerWindow::buildComment(Renderer& renderer, float pageWidth, float pageHeight) {
-    constexpr int kMostLines = 24;
-    const float s = m_window.uiScale();
-    const float zoom = m_model.zoom();
-    const float pad = Tokens::spaceP12 * s;
-    const float w = std::min(280.0F * s, pageWidth);
-    auto card = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP4 * s, .padding = pad,
-                            .fill = colorSpecFromRole(ColorRole::Popover),
-                            .radius = Style::scaledRadius(Tokens::radiusR12, s), .width = w});
-    card->setBorder(colorSpecFromRole(ColorRole::Stroke), 0.5F * s);
-    if (!m_comment->author.empty()) {
-      card->addChild(ui::label({.text = m_comment->author, .fontSize = Tokens::typeFootnote.size * s,
-                                .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label2),
-                                .maxWidth = w - 2.0F * pad, .maxLines = 1}));
-    }
-    card->addChild(ui::label({.text = m_comment->text, .fontSize = Tokens::typeBody.size * s,
-                              .color = colorSpecFromRole(ColorRole::Label1), .maxWidth = w - 2.0F * pad, .maxLines = kMostLines}));
-    card->setParticipatesInLayout(false);
-    // Beside a small mark, under a wide one.
-    const RectF& area = m_comment->area;
-    const float gap = Tokens::spaceP8 * s;
-    const bool beside = (area.x1 - area.x0) * zoom < w;
-    float x = beside ? area.x1 * zoom + gap : area.x0 * zoom;
-    if (beside && x + w > pageWidth) {
-      x = area.x0 * zoom - gap - w;
-    }
-    card->layout(renderer); // its text sets its height, and the page clips it
-    // Inside the part of the page in view: a mark at the lower edge gets its comment above it.
-    const float top = m_scroll != nullptr ? std::max(0.0F, m_scroll->scrollOffset() - m_model.pageBox(m_comment->page).y0) : 0.0F;
-    const float bottom = m_scroll != nullptr
-        ? std::min(pageHeight, m_scroll->scrollOffset() + m_scroll->height() - m_model.pageBox(m_comment->page).y0 - gap)
-        : pageHeight;
-    float y = beside ? std::min(area.y0 * zoom, bottom - card->height()) : area.y1 * zoom + gap;
-    if (const float above = area.y0 * zoom - gap - card->height();
-        !beside && y + card->height() > bottom && (above >= top || y + card->height() > pageHeight)) {
-      y = above;
-    }
-    card->setPosition(std::clamp(x, 0.0F, std::max(0.0F, pageWidth - w)),
-                      std::clamp(y, 0.0F, std::max(0.0F, pageHeight - card->height())));
-    m_commentCard = card.get();
-    return card;
-  }
-
-  void ViewerWindow::closeComment() {
-    m_comment.reset();
-    if (m_commentCard != nullptr) {
-      (void)m_commentCard->parent()->removeChild(std::exchange(m_commentCard, nullptr));
-      m_window.invalidate();
-    }
   }
 
   float ViewerWindow::pageAreaWidth() const { return m_areaWidth; }
@@ -3322,7 +3192,9 @@ namespace viewer {
         sheet->addChild(buildNoteField(i, m_pendingNote->at, w));
       }
       if (m_comment && m_comment->page == i) {
-        sheet->addChild(buildComment(renderer, w, h));
+        if (auto card = buildComment(renderer, w, h)) {
+          sheet->addChild(std::move(card));
+        }
       }
       if (m_typing && m_typing->page == i) {
         sheet->addChild(buildTyping());
@@ -3363,7 +3235,7 @@ namespace viewer {
           m_edit->motion(i, {d.localX / zoom, d.localY / zoom});
           return;
         }
-        onPageMotion(d.localX / zoom, d.localY / zoom);
+        onPageMotion(d.localX / zoom, d.localY / zoom, (m_window.keyboardModifiers() & KeyMod::Shift) != 0);
       });
       (spread != nullptr ? spread : column)->addChild(std::move(sheet));
     }
@@ -3489,13 +3361,14 @@ namespace viewer {
   }
 
   void ViewerWindow::fillSidebarList(Renderer& renderer) {
-    if (m_sidebarView == SidebarView::Outline && m_outline.empty()) {
+    if ((m_sidebarView == SidebarView::Outline && m_outline.empty()) || (m_sidebarView == SidebarView::Notes && !m_notes)) {
       m_sidebarView = SidebarView::Pages;
     }
     std::vector<SidebarView> views{SidebarView::Pages};
     if (!m_outline.empty()) {
       views.push_back(SidebarView::Outline);
     }
+    views.push_back(SidebarView::Notes); // from the start: nothing moves when the first mark is made
     if (!m_searchText.empty()) {
       views.push_back(SidebarView::Results);
     }
@@ -3509,8 +3382,19 @@ namespace viewer {
       }
       if (views.size() > 1) {
         std::vector<ui::SegmentedOption> options;
+        // Four words do not fit beside each other, and in a narrow window neither do two.
+        const bool symbols = views.size() > 3 || m_sidebarWidth < std::max(160.0F, 58.0F * static_cast<float>(views.size())) * m_window.uiScale();
         for (const SidebarView v : views) {
-          options.push_back({.label = i18n::tr(v == SidebarView::Pages ? "viewer.sidebar.pages" : v == SidebarView::Outline ? "viewer.sidebar.outline" : "viewer.sidebar.results")});
+          struct Face {
+            const char* name;
+            const char* glyph;
+          };
+          const Face face = v == SidebarView::Pages     ? Face{"viewer.sidebar.pages", "files"}
+                            : v == SidebarView::Outline ? Face{"viewer.sidebar.outline", "list"}
+                            : v == SidebarView::Notes   ? Face{"viewer.sidebar.notes", "message"}
+                                                        : Face{"viewer.sidebar.results", "search"};
+          options.push_back(symbols ? ui::SegmentedOption{.glyph = face.glyph, .tooltip = i18n::tr(face.name)}
+                                    : ui::SegmentedOption{.label = i18n::tr(face.name)});
         }
         m_sidebarColumn->insertChildAt(0, ui::segmented({.out = &m_viewSwitch,
                                                          .options = std::move(options),
@@ -3528,6 +3412,7 @@ namespace viewer {
       }
       forgetLists();
       auto list = m_sidebarView == SidebarView::Outline ? buildOutline(m_sidebarWidth)
+                  : m_sidebarView == SidebarView::Notes ? m_notes->buildList(m_sidebarWidth)
                   : m_sidebarView == SidebarView::Results ? buildResults(m_sidebarWidth)
                                                            : buildThumbs(renderer, m_sidebarWidth);
       list->setFlexGrow(1.0F);
@@ -3844,6 +3729,9 @@ namespace viewer {
     }
     if (word == Word::Mark) {
       m_markTool = tool;
+      if (isShape(markKind(tool))) {
+        m_shapeTool = tool;
+      }
     } else if (word == Word::Sign) {
       m_signTool = tool;
     }
@@ -3855,6 +3743,7 @@ namespace viewer {
     }
     finishTyping();
     hideGhost();
+    dropShape();
     clearSelection();
     endNote();
     closeComment();
@@ -3934,6 +3823,8 @@ namespace viewer {
       break;
     case Tool::Select:
     case Tool::Highlight:
+    case Tool::Underline:
+    case Tool::Strike:
       if (pressed) {
         pressSelect(page, x, y, time);
       } else if (m_selecting) {
@@ -3969,26 +3860,15 @@ namespace viewer {
             mark != nullptr && std::exchange(m_closedComment, 0) != mark->id) {
           readComment(page, *mark);
         }
-        // A click with the highlighter on a highlight offers its colours and its removal.
-        if (const Mark* mark = m_tool == Tool::Highlight && clicked ? markAt(page, x, y) : nullptr;
-            mark != nullptr && mark->kind == preview::kAnnotHighlight && page < m_markLayers.size() && m_markLayers[page] != nullptr) {
+        // A click on a mark with a tool that marks words offers its colours and its removal.
+        if (const Mark* mark = m_tool != Tool::Select && clicked ? markAt(page, x, y) : nullptr;
+            mark != nullptr && !markColors(mark->kind).empty()) {
           m_selection.reset();
           fillMarks(page);
-          std::vector<ContextMenuControlEntry> entries;
-          addMarkEntries(entries, *mark);
-          float menuX = 0.0F;
-          float menuY = 0.0F;
-          Node::mapToScene(m_markLayers[page], x * m_model.zoom(), y * m_model.zoom(), menuX, menuY);
-          m_window.openContextMenu(std::move(entries), menuX, menuY,
-                                   [this, alive = std::weak_ptr<bool>(m_alive), page, mark = *mark,
-                                    generation = m_generation](std::int32_t id) {
-                                     if (!alive.expired() && generation == m_generation) {
-                                       pickMarkEntry(id, mark);
-                                     }
-                                   });
+          markMenu(page, Mark(*mark), x, y);
           return;
         }
-        m_highlightOnSelect = m_tool == Tool::Highlight;
+        m_markOnSelect = m_tool != Tool::Select;
         updateSelect(x, y);
       }
       break;
@@ -4007,14 +3887,14 @@ namespace viewer {
       } else if (m_drawing) {
         m_drawing = false;
         if (m_stroke.size() > 1) {
-          const std::uint64_t ink = keepInk({.page = m_strokePage, .stroke = m_stroke});
+          const std::uint64_t ink = keepInk({.page = m_strokePage, .stroke = m_stroke, .rgb = markColor(preview::kAnnotInk).rgb, .pen = penWidth()});
           annot::Stroke stroke = m_stroke;
           for (annot::Point& p : stroke) {
             p = toFile(m_strokePage, p);
           }
           change({.msg = {.op = preview::op::AnnotAdd, .a = static_cast<std::uint32_t>(m_strokePage), .b = preview::kAnnotInk,
-                          .c = kInkRgb},
-                  .body = annot::inkBody({std::move(stroke)})},
+                          .c = markColor(preview::kAnnotInk).rgb},
+                  .body = annot::inkBody({std::move(stroke)}, penWidth())},
                  [this, ink](std::uint32_t) { inkTaken(ink); }, [this, ink](std::uint32_t) { inkDropped(ink); });
         }
         m_stroke.clear();
@@ -4022,6 +3902,10 @@ namespace viewer {
         m_window.invalidate();
       }
       break;
+    case Tool::Arrow:
+    case Tool::Line:
+    case Tool::Square:
+    case Tool::Circle: shapePress(page, x, y, pressed); break;
     case Tool::Type:
     case Tool::Tick:
     case Tool::Sign:
@@ -4030,7 +3914,7 @@ namespace viewer {
     }
   }
 
-  void ViewerWindow::onPageMotion(float x, float y) {
+  void ViewerWindow::onPageMotion(float x, float y, bool even) {
     if (m_stamp && m_stamp->drag != StampFocus::Drag::None) {
       StampFocus& st = *m_stamp;
       const float dx = x - st.grab.x;
@@ -4046,12 +3930,16 @@ namespace viewer {
       m_window.invalidate();
       return;
     }
+    if (m_shapeFocus && m_shapeFocus->drag != ShapeFocus::Drag::None) {
+      shapeMotion(x, y, even);
+      return;
+    }
     if (m_tool == Tool::Draw && m_drawing) {
       // Points closer than half a point add nothing to the stroke.
       if (const auto& last = m_stroke.back(); std::hypot(x - last.x, y - last.y) >= 0.5F && m_stroke.size() < 8192) {
         m_stroke.push_back({x, y});
         if (m_strokePage < m_markLayers.size() && m_markLayers[m_strokePage] != nullptr) {
-          addInkSegment(m_markLayers[m_strokePage], m_stroke[m_stroke.size() - 2], m_stroke.back());
+          addInkSegment(m_markLayers[m_strokePage], m_stroke[m_stroke.size() - 2], m_stroke.back(), penWidth(), markColor(preview::kAnnotInk).rgb);
         }
         m_window.invalidate();
       }
@@ -4095,9 +3983,6 @@ namespace viewer {
   }
 
   void ViewerWindow::rerenderPage(std::size_t page) {
-    if (m_comment && m_comment->page == page) {
-      closeComment(); // its mark may be gone
-    }
     if (page < m_marks.size()) {
       m_marks[page].stale = true;
     }
