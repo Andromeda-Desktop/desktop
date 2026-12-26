@@ -237,6 +237,10 @@ namespace andromeda {
     if (from->keymap == nullptr) {
       return;
     }
+    const bool keymapChanged = m_keyboard->keymap != from->keymap;
+    const auto previousGroup = m_keyboard->xkb_state == nullptr
+        ? XKB_LAYOUT_INVALID
+        : xkb_state_serialize_layout(m_keyboard->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE);
     m_syncingLayout = true;
     const bool applied = setKeyboardKeymapPreservingState(m_keyboard, from->keymap);
     m_syncingLayout = false;
@@ -246,6 +250,13 @@ namespace andromeda {
     }
     wlr_keyboard_set_repeat_info(m_keyboard, from->repeat_info.rate, from->repeat_info.delay);
     syncLayoutFrom(source);
+    const auto currentGroup = m_keyboard->xkb_state == nullptr
+        ? XKB_LAYOUT_INVALID
+        : xkb_state_serialize_layout(m_keyboard->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE);
+    // A synthetic keyboard may be the selected layout source or fallback.
+    if (!m_virtual && (keymapChanged || previousGroup != currentGroup)) {
+      m_server->notifyKeyboardLayoutIpc();
+    }
   }
 
   wlr_input_method_keyboard_grab_v2* Keyboard::activeInputMethodGrab() const {

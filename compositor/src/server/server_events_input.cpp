@@ -1719,6 +1719,7 @@ namespace andromeda {
     const auto source = reinterpret_cast<uintptr_t>(keyboard);
     const bool seatKeyboardRemoved = wlr_seat_get_keyboard(seat) == keyboard->wlr();
     const bool sourceRemoved = m_keyboardLayoutSource == keyboard;
+    const bool layoutKeyboardRemoved = !keyboard->virtualDevice();
     if (m_keyboardInputSource == keyboard) {
       m_keyboardInputSource = nullptr;
     }
@@ -1750,6 +1751,9 @@ namespace andromeda {
           break;
         }
       }
+    }
+    // A fallback keyboard can provide the layout even when the canonical source is unusable.
+    if (sourceRemoved || layoutKeyboardRemoved) {
       notifyKeyboardLayoutIpc();
     }
     updateSeatCapabilities();

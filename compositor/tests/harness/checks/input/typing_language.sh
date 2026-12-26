@@ -13,7 +13,20 @@ readonly SHELL_LOG="$ANDROMEDA_RUNTIME_DIR/typing-language-shell.log"
 readonly SHELL_FIFO="$ANDROMEDA_RUNTIME_DIR/typing-language-shell-control"
 readonly LOCK_LOG="$ANDROMEDA_RUNTIME_DIR/typing-language-lock.log"
 readonly LOCK_FIFO="$ANDROMEDA_RUNTIME_DIR/typing-language-lock-control"
-trap 'rm -f "$SAVED"; "$ANDROMEDA" msg config-reload > /dev/null' EXIT
+readonly LAYOUT_LOG="$ANDROMEDA_RUNTIME_DIR/typing-language-events.log"
+layout_sub_pid=
+trap 'if [[ -n "$layout_sub_pid" ]]; then kill "$layout_sub_pid" 2>/dev/null || true; wait "$layout_sub_pid" 2>/dev/null || true; fi; rm -f "$SAVED"; "$ANDROMEDA" msg config-reload > /dev/null' EXIT
+
+expect_layout_event() {
+  local predicate=$1
+  for _ in $(seq 40); do
+    jq -e -s "any(.[]; .event == \"keyboard_layout\" and (.data | $predicate))" "$LAYOUT_LOG" >/dev/null 2>&1 && return 0
+    sleep 0.05
+  done
+  echo "missing keyboard layout event: $predicate"
+  cat "$LAYOUT_LOG"
+  exit 1
+}
 
 super_space() {
   "$ANDROMEDA" seat-key-test press "$KEY_LEFTMETA" > /dev/null
@@ -50,9 +63,14 @@ exec {shell_fd}<> "$SHELL_FIFO"
 "$DESKTOP" shell-events <&"$shell_fd" > "$SHELL_LOG" 2>&1 &
 await_events "$SHELL_LOG" ready 1 "the shell stand-in"
 
+"$ANDROMEDA" subscribe keyboard_layout > "$LAYOUT_LOG" &
+layout_sub_pid=$!
+expect_layout_event '.available == false and .names == [] and .current_index == -1'
+
 "$DESKTOP" settings-set input.keyboard.layout us,np
 super_space
 expect_layout "Nepali" "the first Super+Space"
+expect_layout_event '.available == true and .names[.current_index] == "Nepali"'
 super_space
 expect_layout "English (US)" "the second Super+Space"
 
@@ -73,6 +91,7 @@ super_space
 expect_layout "English (US)" "Super+Space on the lock screen"
 
 "$DESKTOP" settings-set input.keyboard.layout us
+expect_layout_event '.available == true and .names == ["English (US)"] and .current_index == 0'
 super_space
 echo unlock >&"$lock_fd"
 wait "$lock_pid"

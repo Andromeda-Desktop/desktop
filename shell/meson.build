@@ -1738,6 +1738,7 @@ if build_tests
     'andromeda_audio_provider',
     'andromeda_physical_displays',
     'andromeda_workspace_slide',
+    'andromeda_keyboard_backend',
     'privacy_capture_classification',
     'plugin_bindings',
     'plugin_catalog',
