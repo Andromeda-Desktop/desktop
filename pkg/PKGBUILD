@@ -374,7 +374,7 @@ package_andromeda-files-git() {
 package_andromeda-player-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Player: media player and library'
-  depends=("${_app_libs[@]}" "andromeda-libdesk-abi=$_libdesk_abi" mpv ffmpeg icu)
+  depends=("${_app_libs[@]}" "andromeda-libdesk-abi=$_libdesk_abi" mpv ffmpeg icu curl)
   python3 desktop/tools/stage-app.py player build-player "$pkgdir" "$_libdesk_abi" "$pkgname" || return 1
   _pin_depends
 }

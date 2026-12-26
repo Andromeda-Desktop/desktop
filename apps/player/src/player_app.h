@@ -7,6 +7,8 @@
 #include "folder_queue.h"
 #include "guarded_map_order.h"
 #include "library_pane.h"
+#include "lyrics_source.h"
+#include "lyrics_view.h"
 #include "music_library.h"
 #include "now_playing.h"
 #include "play_queue.h"
@@ -36,6 +38,8 @@ class Renderer;
 class Image;
 class Input;
 class Label;
+class NowPlayingPage;
+class Toplevel;
 class LibrarySidebar;
 class MediaSessionMacos;
 class MprisServer;
@@ -226,6 +230,23 @@ private:
   void toggleQueue();
   [[nodiscard]] bool queueShown() const;
   void showSong();
+  // Up next stands in the page's place: the window has no room for both.
+  [[nodiscard]] bool queueCoversPage() const;
+  // The words of the playing song (player_lyrics.cpp).
+  [[nodiscard]] bool lyricsShown() const;
+  void toggleLyrics();
+  void syncLyrics(); // after a change of the player
+  void showLyrics();
+  void setLyrics(LyricsView::Phase phase, Lyrics lyrics = {}, std::string source = {});
+  void loadLyrics();
+  void lookUpLyrics();
+  void shiftLyrics(double shift);
+  void lyricsMenu(float sceneX, float sceneY);
+  void chooseLyricsFile();
+  void useLyricsFile(const std::filesystem::path& file);
+  [[nodiscard]] std::string lyricsKey() const;
+  void registerDrops();
+  void toast(std::string text);
   [[nodiscard]] NowPlaying songAt(const std::string& path) const;
   [[nodiscard]] PlayingBar::State barState() const;
   [[nodiscard]] std::unique_ptr<PlayingBar> buildPlayingBar(float scale);
@@ -235,16 +256,16 @@ private:
   // The queue of the last start, paused where it was.
   void restoreQueue();
   // Puts the page of the current state into the pane; the window's other parts keep their nodes.
-  void fillPane(Renderer& renderer);
+  void fillPane();
   void swapPage();
   void syncPlayingRow();
   [[nodiscard]] std::unique_ptr<Node> buildLibrary(float scale);
-  [[nodiscard]] std::unique_ptr<Node> buildNowPlaying(Renderer& renderer, float scale);
+  [[nodiscard]] std::unique_ptr<Node> buildNowPlaying(float scale);
   [[nodiscard]] std::unique_ptr<Node> buildEmpty(float scale);
   void chooseFiles();
   [[nodiscard]] const MusicTrack* playingTrack() const;
   [[nodiscard]] const MusicTrack* trackOf(const std::string& path) const;
-  void syncNowPlaying(Renderer& renderer);
+  void syncNowPlaying();
   // What is known about the playing file: from the library, else from its own tags once a worker has read them.
   [[nodiscard]] const NowPlaying& nowPlaying();
   void nowPlayingChanged();
@@ -335,10 +356,14 @@ private:
   Node* m_page = nullptr; // the pane's one child
   bool m_swapQueued = false;
   bool m_syncHover = false;
-  CoverArt* m_nowArt = nullptr;
-  Label* m_nowTitle = nullptr;
-  Label* m_nowDetail = nullptr;
-  NowPlaying m_shownNow; // what the Now Playing page shows
+  NowPlayingPage* m_nowPage = nullptr;
+  struct {
+    lyrics_source::Song song;
+    lyrics_source::Where where = lyrics_source::Where::File;
+    LyricsView::Content content;
+  } m_lyrics; // of the last song whose words were on screen
+  bool m_lyricsOpenedPage = false; // closing them goes back to the page before
+  Toplevel* m_dropSurface = nullptr;
   std::vector<LibraryLevel> m_levels = std::vector<LibraryLevel>(1); // a section and what was opened from it; never empty
   std::vector<LibraryLevel> m_forward; // levels Back left, newest last
   LibraryLevel m_idleLevel;
@@ -415,6 +440,7 @@ private:
   void syncToast();
   std::optional<WindowToast> m_toast; // lives as long as m_window
   Timer m_toastTimer;
+  bool m_soundToast = false;
   std::uint64_t m_soundFails = 0;
 #if !defined(__APPLE__)
   int m_inhibitInputs = -1;

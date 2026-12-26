@@ -30,8 +30,9 @@ _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic'
 
 # Headers only: libmpv is opened at run time.
 _mpv_headers = dependency('mpv').partial_dependency(compile_args: true, includes: true)
-_common_sources = files('src/app_main.cpp', 'src/cover_art.cpp', 'src/folder_queue.cpp', 'src/library_pane.cpp', 'src/library_search.cpp', 'src/library_sidebar.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp', 'src/player_session.cpp', 'src/player_settings.cpp', 'src/play_queue.cpp', 'src/player_music.cpp', 'src/playing_bar.cpp', 'src/playlist_file.cpp', 'src/queue_pane.cpp', 'src/track_names.cpp', 'src/track_panel.cpp', 'src/up_next_panel.cpp')
+_common_sources = files('src/app_main.cpp', 'src/cover_art.cpp', 'src/folder_queue.cpp', 'src/library_pane.cpp', 'src/library_search.cpp', 'src/library_sidebar.cpp', 'src/lyrics.cpp', 'src/lyrics_source.cpp', 'src/lyrics_view.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp', 'src/player_session.cpp', 'src/player_settings.cpp', 'src/now_playing_page.cpp', 'src/play_queue.cpp', 'src/player_lyrics.cpp', 'src/player_music.cpp', 'src/playing_bar.cpp', 'src/playlist_file.cpp', 'src/queue_pane.cpp', 'src/track_names.cpp', 'src/track_panel.cpp', 'src/up_next_panel.cpp')
 # Language names come from the system's locale data: ICU here, CoreFoundation on macOS.
+_curl = dependency('libcurl') # the words of songs, from lrclib.net when the person says so
 _language_names = is_macos ? dependency('appleframeworks', modules: ['CoreFoundation']) : dependency('icu-uc')
 _app_args = _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"']
 
@@ -50,6 +51,9 @@ test('playlist_file', executable('playlist_file_test', 'tests/playlist_file_test
 
 test('play_queue', executable('play_queue_test', 'tests/play_queue_test.cpp', 'src/play_queue.cpp',
   include_directories: include_directories('src'), cpp_args: _warnings, dependencies: dependency('nlohmann_json')))
+
+test('lyrics', executable('lyrics_test', 'tests/lyrics_test.cpp', 'src/lyrics.cpp',
+  include_directories: include_directories('src'), cpp_args: _warnings))
 
 test('folder_queue', executable('folder_queue_test', 'tests/folder_queue_test.cpp', 'src/folder_queue.cpp',
   include_directories: include_directories('src'), cpp_args: _warnings, dependencies: dependency('glib-2.0')))
@@ -75,7 +79,7 @@ if is_macos
   executable('andromeda-player',
     _common_sources + files('src/main.cpp', 'src/media_session_macos.mm', 'src/video_surface_macos.cpp'),
     dependencies: [_desk_app_sp.get_variable('desk_app_dep'), _mpv_headers, dependency('libavformat'),
-      dependency('libavutil'), dependency('egl'), dependency('appleframeworks', modules: ['Foundation', 'MediaPlayer']), _language_names],
+      dependency('libavutil'), dependency('egl'), dependency('appleframeworks', modules: ['Foundation', 'MediaPlayer']), _curl, _language_names],
     cpp_args: _app_args,
     objcpp_args: ['-std=c++23', '-fobjc-arc'] + _warnings,
     link_args: ['-Wl,-rpath,@executable_path/../Frameworks'],
@@ -96,7 +100,7 @@ else
   _player_app = shared_library('andromeda-player',
     _inhibit,
     sources: _common_sources + files('src/mpris_server.cpp', 'src/video_surface.cpp'),
-    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _mpv_headers, dependency('libavformat'), dependency('libavutil'), dependency('wayland-egl'), dependency('egl'), dependency('dl'), _language_names],
+    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _mpv_headers, dependency('libavformat'), dependency('libavutil'), dependency('wayland-egl'), dependency('egl'), dependency('dl'), _curl, _language_names],
     cpp_args: _app_args,
     install: true,
     install_dir: _app_dir,
@@ -127,6 +131,10 @@ else
     _track_test = executable('track_selection_test', 'tests/track_selection_test.cpp',
       include_directories: include_directories('src'), link_with: _player_app,
       dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
+    _lyrics_test = executable('lyrics_source_test', 'tests/lyrics_source_test.cpp',
+      include_directories: include_directories('src'), link_with: _player_app,
+      dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
+    test('lyrics_source', find_program('tests/lyrics_source.sh'), args: [_lyrics_test])
     test('track_selection', find_program('tests/track_selection.sh'), args: [_track_test])
     executable('player_window_fixture', 'tests/player_window_fixture.cpp',
       include_directories: include_directories('src'), link_with: _player_app, build_by_default: false,

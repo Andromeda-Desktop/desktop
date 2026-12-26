@@ -87,6 +87,7 @@ PlayingBar::State PlayerWindow::barState() const {
           .hasNext = st.queuePos + 1 < st.queueCount || (st.repeat == MpvPlayer::Repeat::All && st.queueCount > 1),
           .shuffled = st.shuffled,
           .repeat = st.repeat,
+          .lyricsOpen = lyricsShown(),
           .upNextOpen = m_app.state().get<bool>(kQueueOpen, false),
           .muted = st.muted,
           .volume = st.volume};
@@ -99,6 +100,7 @@ std::unique_ptr<PlayingBar> PlayerWindow::buildPlayingBar(float scale) {
       .playPause = [this] { mpv().togglePause(); },
       .next = [this] { mpv().next(); },
       .repeat = [this] { cycleRepeat(); },
+      .lyrics = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { toggleLyrics(); }); },
       .upNext = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { toggleQueue(); }); },
       .mute = [this] { mpv().toggleMute(); },
       .volume = [this](double volume) {

@@ -274,6 +274,8 @@ bool MpvPlayer::initialize() {
       {"video-timing-offset", "0"}, // frames arrive at their display time: rendering never waits on the UI loop
       {"keep-open", "yes"}, // the last frame stays at the end; eof-reached reports it
       {"sub-auto", "fuzzy"}, // external subtitles next to the file whose name starts like it
+      // mpv's own list without lrc: those are the words of a song, and the Player shows them itself.
+      {"sub-auto-exts", "ass,idx,mks,pgs,rt,sbv,scc,smi,srt,ssa,sub,sup,utf,utf-8,utf8,vtt"},
       {"gapless-audio", "yes"},
       {"audio-display", "no"}, // the Now Playing panel draws the cover; mpv would show it as video over the panel
       {"prefetch-playlist", "yes"}, // opens the next file before the current one ends: gapless albums

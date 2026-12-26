@@ -25,6 +25,7 @@
 #include "wayland/wayland_connection.h"
 #endif
 #include "music_library.h"
+#include "now_playing_page.h"
 #include "render/backend/render_backend.h"
 #include "render/core/texture_manager.h"
 #include "render/scene/input_area.h"
@@ -64,7 +65,6 @@
 
 namespace {
   constexpr Logger kLog("player");
-  constexpr float kNowPlayingArt = 280.0F;
   constexpr std::uint32_t kDoubleClickMs = 400;
   constexpr auto kToastTime = std::chrono::seconds(5);
   constexpr double kResumeMinimum = 10.0; // seconds in before a position is worth keeping
@@ -381,6 +381,11 @@ void PlayerApp::startup() {
                   .enabled = [this] { return !focused().m_pendingOpen && (focused().queued() || focused().mpv().state().queueCount > 1); },
                   .run = [this] { focused().toggleUpNext(); },
                   .alternate = KeyChord{.sym = XKB_KEY_u, .modifiers = KeyMod::Ctrl}});
+  commands().add({.id = "view.lyrics", .label = i18n::tr("player.lyrics.title"), .group = "View",
+                  .shortcut = KeyChord{.sym = XKB_KEY_l, .modifiers = 0},
+                  .enabled = [this] { return !focused().m_pendingOpen && !focused().mpv().state().idle && !focused().mpv().state().hasVideo; },
+                  .run = [this] { focused().toggleLyrics(); },
+                  .alternate = KeyChord{.sym = XKB_KEY_l, .modifiers = KeyMod::Ctrl}});
   commands().add({.id = "player.shuffle", .label = i18n::tr("player.commands.player-shuffle"), .group = "Playback",
                   .shortcut = KeyChord{.sym = XKB_KEY_s, .modifiers = 0},
                   .enabled = [this] { return !focused().m_pendingOpen && focused().mpv().state().queueCount > 1; },
@@ -989,6 +994,7 @@ AppWindow& PlayerWindow::createWindow() {
   }
   window.setContentBuilder([this](Renderer& renderer, float width, float height) { return buildContent(renderer, width, height); });
   window.setLayoutCallback([this] {
+    registerDrops();
     placeVideo();
     syncCapsuleGlass();
     syncCaptionPosition();
@@ -998,6 +1004,15 @@ AppWindow& PlayerWindow::createWindow() {
   });
   window.setFirstKeyHandler([this](const KeyboardEvent& event) { return m_window != nullptr && libraryKey(event); });
   return window;
+}
+
+void PlayerWindow::toast(std::string text) {
+  if (m_toast.has_value()) {
+    m_soundToast = false;
+    m_toast->show(std::move(text), {}, {});
+    m_toastTimer.start(kToastTime, [this] { m_toast->hide(); });
+    syncToast();
+  }
 }
 
 // Out of the current event: the button of the message it replaces may be what runs.
@@ -1424,11 +1439,12 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
     m_shownProgress.reset();
   }
   // The title, the tags and the cover can arrive after the path.
-  if (m_nowTitle != nullptr && !s.idle && nowPlaying() != m_shownNow) {
-    m_window->updateInPlace([this](Renderer& renderer) { syncNowPlaying(renderer); });
+  if (m_nowPage != nullptr && !s.idle && nowPlaying() != m_nowPage->song()) {
+    m_window->updateInPlace([this](Renderer&) { syncNowPlaying(); });
   }
   syncPlayingRow();
   syncQueue();
+  syncLyrics();
   joinFolder();
   syncUpNext();
 #if defined(__APPLE__)
@@ -1465,8 +1481,9 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
   if (m_toast.has_value() && std::exchange(m_soundFails, s.soundFails) != s.soundFails && s.soundless) {
     m_toast->show(i18n::tr("player.sound.none"), i18n::tr("player.sound.retry"), [this] { mpv().setPaused(false); });
     m_toastTimer.start(kToastTime, [this] { m_toast->hide(); });
+    m_soundToast = true;
     syncToast();
-  } else if (m_toastTimer.active() && !s.soundless) {
+  } else if (m_soundToast && m_toastTimer.active() && !s.soundless) {
     m_toastTimer.stop();
     m_toast->hide();
   }
@@ -1759,6 +1776,10 @@ LayoutRect PlayerWindow::controlsRect() const {
   return rect;
 }
 
+bool PlayerWindow::queueCoversPage() const {
+  return queueShown() && m_stage != nullptr && m_window != nullptr && m_stage->width() < kQueueBeside * m_window->uiScale();
+}
+
 void PlayerWindow::toggleUpNext() {
   if (m_playingBar != nullptr) {
     toggleQueue();
@@ -2048,6 +2069,9 @@ void PlayerWindow::forgetControls(AppWindow& window) {
     m_pipProgress = nullptr;
     m_pipPlayButton = nullptr;
   } else if (&window == m_window) {
+    if (std::exchange(m_dropSurface, nullptr) != nullptr && window.surface() != nullptr) {
+      m_app.loop().display().clearDropTarget(*window.surface());
+    }
     clearTransport();
     m_sidebar = nullptr;
     mpv().setSubtitleCeiling();
@@ -2076,8 +2100,7 @@ void PlayerWindow::clearTransport() {
   m_stage = m_page = nullptr;
   m_pane = nullptr;
   m_libraryPane = nullptr;
-  m_nowArt = nullptr;
-  m_nowTitle = m_nowDetail = nullptr;
+  m_nowPage = nullptr;
   m_playButton = m_nextButton = m_tracksButton = nullptr;
   m_chaptersButton = m_moreButton = m_volumeButton = m_upNextButton = nullptr;
   m_shownProgress.reset();
@@ -2263,7 +2286,7 @@ void PlayerWindow::libraryChanged() {
     m_window->requestRebuild();
   } else if (m_pane != nullptr) {
     // At once: the page on screen still counts in the old library.
-    m_window->updateInPlace([this](Renderer& renderer) { fillPane(renderer); });
+    m_window->updateInPlace([this](Renderer&) { fillPane(); });
     m_window->refreshNavigation();
   }
 }
@@ -2698,7 +2721,7 @@ void PlayerWindow::swapPage() {
   DeferredCall::callLaterIfAlive(m_alive, [this] {
     m_swapQueued = false;
     if (m_window != nullptr && m_pane != nullptr) {
-      m_window->updateInPlace([this](Renderer& renderer) { fillPane(renderer); });
+      m_window->updateInPlace([this](Renderer&) { fillPane(); });
       m_window->refreshNavigation();
     }
   });
@@ -2716,6 +2739,13 @@ bool PlayerWindow::libraryKey(const KeyboardEvent& event) {
     if (command != nullptr && !std::ranges::contains(kGoesOn, std::string_view(command->id))) {
       return true;
     }
+  }
+  if (LyricsView* lyrics = m_nowPage != nullptr ? m_nowPage->lyrics() : nullptr; lyrics != nullptr && focus == lyrics->focusArea()) {
+    taken = lyrics->onKey(event);
+    if (taken) {
+      m_window->invalidate();
+    }
+    return taken;
   }
   if (m_queuePane != nullptr && focus == m_queuePane->focusArea()) {
     taken = m_queuePane->onKey(event);
@@ -2795,13 +2825,12 @@ void PlayerWindow::playQueue(std::vector<std::string> paths, bool albumGain, std
   }
 }
 
-void PlayerWindow::fillPane(Renderer& renderer) {
+void PlayerWindow::fillPane() {
   const float s = m_window->uiScale();
   const MpvPlayer::State& st = mpv().state();
   const bool focused = m_libraryPane != nullptr && m_libraryPane->focusArea()->focused();
   m_libraryPane = nullptr;
-  m_nowArt = nullptr;
-  m_nowTitle = m_nowDetail = nullptr;
+  m_nowPage = nullptr;
   if (m_page != nullptr) {
     const auto old = m_pane->removeChild(std::exchange(m_page, nullptr));
     m_window->input().forgetDetached(); // while the page still lives
@@ -2820,7 +2849,7 @@ void PlayerWindow::fillPane(Renderer& renderer) {
   } else if (libraryShown() && shownLevel().page.has_value()) {
     page = buildLibrary(s);
   } else if (!st.idle && !st.hasVideo) {
-    page = buildNowPlaying(renderer, s);
+    page = buildNowPlaying(s);
   } else if (st.idle) {
     page = buildEmpty(s);
   }
@@ -2980,8 +3009,8 @@ void PlayerWindow::readLoose(const std::string& path) {
 // Tags or a cover arrived after the file started, or the library was read again.
 void PlayerWindow::nowPlayingChanged() {
   m_nowStale = true;
-  if (m_nowArt != nullptr) {
-    m_window->updateInPlace([this](Renderer& renderer) { syncNowPlaying(renderer); });
+  if (m_nowPage != nullptr) {
+    m_window->updateInPlace([this](Renderer&) { syncNowPlaying(); });
   }
 #if !defined(__APPLE__)
   if (m_app.m_selected == this && m_app.m_mpris != nullptr) {
@@ -3022,30 +3051,6 @@ const NowPlaying& PlayerWindow::nowPlaying() {
     }
   }
   return m_now;
-}
-
-std::unique_ptr<Node> PlayerWindow::buildNowPlaying(Renderer& renderer, float s) {
-  auto panel = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Style::spaceSm * s,
-                           .flexGrow = 1.0F});
-  panel->setFill(colorSpecFromRole(ColorRole::SolidRegular));
-  m_nowArt = static_cast<CoverArt*>(panel->addChild(std::make_unique<CoverArt>(s)));
-  panel->addChild(ui::label({.out = &m_nowTitle, .fontSize = Tokens::typeTitle2.size * s, .fontWeight = FontWeight::SemiBold,
-                             .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1, .ellipsize = TextEllipsize::End}));
-  panel->addChild(ui::label({.out = &m_nowDetail, .fontSize = Style::fontSizeBody * s,
-                             .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1, .ellipsize = TextEllipsize::End}));
-  syncNowPlaying(renderer);
-  return panel;
-}
-
-void PlayerWindow::syncNowPlaying(Renderer& renderer) {
-  const NowPlaying& now = nowPlaying();
-  m_shownNow = now;
-  const std::string detail = now.artist + (now.artist.empty() || now.album.empty() ? "" : " — ") + now.album;
-  m_nowArt->show(renderer, now.art, kNowPlayingArt * m_window->uiScale());
-  m_nowTitle->setText(now.title);
-  m_nowDetail->setText(detail);
-  m_nowDetail->setVisible(!detail.empty());
-  m_nowDetail->setParticipatesInLayout(!detail.empty());
 }
 
 std::unique_ptr<Slider> PlayerWindow::buildSeek(float scale, bool compact) {
@@ -3419,7 +3424,7 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
   // An InputArea does not stretch its child: the pane takes the area's size, and its child grows into it.
   auto pane = ui::column({.align = FlexAlign::Stretch, .width = width, .height = paneHeight});
   m_pane = pane.get();
-  fillPane(renderer);
+  fillPane();
   const auto place = [this, &content, area = area.get(), pane = pane.get(), barHeight, s,
                       edge = Tokens::spaceP24 * s](Node* controls, bool capsule) {
     content->setPlace([=, this](float w, float h) {

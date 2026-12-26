@@ -24,6 +24,7 @@ namespace {
   constexpr float kVolumeWidth = 84.0F;
   constexpr float kTimeWidth = 48.0F;  // "-1:02:03"
   constexpr float kSongText = 140.0F; // room beside the art for a name of usual length
+  constexpr float kWithLyrics = 340.0F;
   constexpr float kNarrow = 560.0F;    // below: the song and three buttons under the seek line
   constexpr float kWithVolume = 720.0F; // from here on the volume has its slider
 
@@ -109,6 +110,8 @@ PlayingBar::PlayingBar(float scale, std::unique_ptr<Slider> seek, Actions action
   m_seek = static_cast<Slider*>(addChild(std::move(seek)));
   m_remaining = addTime();
 
+  m_lyrics = add("message", Tokens::sizeSymbolL, side, i18n::tr("player.lyrics.title"), [this] { m_actions.lyrics(); });
+  m_lyrics->setCustomPalette(togglePalette(false));
   m_upNext = add("playlist", Tokens::sizeSymbolL, side, i18n::tr("player.up-next.title"), [this] { m_actions.upNext(); });
   m_upNext->setCustomPalette(togglePalette(false));
   m_mute = add("volume", Tokens::sizeSymbolL, side, i18n::tr("player.commands.player-mute"), [this] { m_actions.mute(); });
@@ -138,6 +141,8 @@ bool PlayingBar::setState(const State& state) {
   mode(*m_repeat, *m_repeatDot, state.repeat != MpvPlayer::Repeat::Off);
   m_repeat->setGlyph(state.repeat == MpvPlayer::Repeat::One ? "repeat-once" : "repeat");
   m_repeat->setTooltip(i18n::tr(repeatName(state.repeat)));
+  m_lyrics->setCustomPalette(togglePalette(state.lyricsOpen));
+  m_lyrics->accessibleState().checked = state.lyricsOpen;
   m_upNext->setCustomPalette(togglePalette(state.upNextOpen));
   m_upNext->accessibleState().checked = state.upNextOpen;
   m_mute->setGlyph(state.muted || state.volume <= 0.0 ? "volume-off" : state.volume < 50.0 ? "volume-2" : "volume");
@@ -187,6 +192,7 @@ void PlayingBar::doLayout(Renderer& renderer) {
     show(*button, !narrow);
   }
   show(*m_volume, withVolume);
+  show(*m_lyrics, w >= kWithLyrics * s);
   show(*m_elapsed, !narrow);
   show(*m_remaining, !narrow);
 
@@ -196,7 +202,7 @@ void PlayingBar::doLayout(Renderer& renderer) {
   const float times = kTimeWidth * s + Tokens::spaceP8 * s;
   // The controls sit in the middle, and move right in a small window where the song's name needs the room.
   const float half = seekWidth / 2.0F + times + gap;
-  const float buttons = edge + 2.0F * side + gap + (withVolume ? (kVolumeWidth + Tokens::spaceP4) * s + gap : 0.0F);
+  const float buttons = edge + 3.0F * side + 2.0F * gap + (withVolume ? (kVolumeWidth + Tokens::spaceP4) * s + gap : 0.0F);
   const float middle = std::round(std::clamp(edge + art + kSongText * s + half, w / 2.0F, std::max(w / 2.0F, w - buttons - half)));
   float songEnd = 0.0F;
   m_seek->setSize(seekWidth, trackLine);
@@ -205,6 +211,10 @@ void PlayingBar::doLayout(Renderer& renderer) {
     const float y = (height() + trackLine) / 2.0F;
     float x = w - edge - side;
     place(*m_upNext, x, y - side / 2.0F);
+    if (m_lyrics->visible()) {
+      x -= side + gap;
+      place(*m_lyrics, x, y - side / 2.0F);
+    }
     x -= side + gap;
     place(*m_next, x, y - side / 2.0F);
     x -= play + gap;
@@ -244,6 +254,8 @@ void PlayingBar::doLayout(Renderer& renderer) {
     place(*m_mute, x, center - side / 2.0F);
     x -= side + gap;
     place(*m_upNext, x, center - side / 2.0F);
+    x -= side + gap;
+    place(*m_lyrics, x, center - side / 2.0F);
   }
 
   const float inset = Tokens::spaceP4 * s;

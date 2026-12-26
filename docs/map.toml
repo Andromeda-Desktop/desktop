@@ -1783,12 +1783,12 @@ build = "shell"
 
 [[feature]]
 name = "apps: Player"
-keywords = ["player", "video", "music", "media player", "player library", "up next", "video queue", "search music", "playlist", "playing bar", "queue", "play next", "play last", "shuffle", "repeat"]
+keywords = ["player", "video", "music", "media player", "player library", "up next", "video queue", "search music", "playlist", "playing bar", "queue", "play next", "play last", "shuffle", "repeat", "lyrics", "lrc", "karaoke"]
 module = "shell"
 entry = ["apps/player/src", "apps/player/meson.build"]
 test = "tests/e2e/player_library.sh"
 build = "shell"
-notes = "Entry is a directory. Own meson tree (apps/player/meson.build). Without a sound server: tests/e2e/player_no_sound_server.sh. Up next and the playing bar: tests/e2e/player_queue.sh."
+notes = "Entry is a directory. Own meson tree (apps/player/meson.build). Without a sound server: tests/e2e/player_no_sound_server.sh. Up next and the playing bar: tests/e2e/player_queue.sh. Lyrics: tests/e2e/player_lyrics.sh."
 
 [[feature]]
 name = "apps: Viewer"

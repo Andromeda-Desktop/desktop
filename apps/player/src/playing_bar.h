@@ -24,6 +24,7 @@ public:
     std::function<void()> playPause;
     std::function<void()> next;
     std::function<void()> repeat;
+    std::function<void()> lyrics;
     std::function<void()> upNext;
     std::function<void()> mute;
     std::function<void(double)> volume; // percent
@@ -34,6 +35,7 @@ public:
     bool hasNext = false;
     bool shuffled = false;
     MpvPlayer::Repeat repeat = MpvPlayer::Repeat::Off;
+    bool lyricsOpen = false;
     bool upNextOpen = false;
     bool muted = false;
     double volume = 100.0;
@@ -79,6 +81,7 @@ private:
   Label* m_elapsed = nullptr;
   Label* m_remaining = nullptr;
   Slider* m_seek = nullptr;
+  Button* m_lyrics = nullptr;
   Button* m_upNext = nullptr;
   Button* m_mute = nullptr;
   Slider* m_volume = nullptr;
