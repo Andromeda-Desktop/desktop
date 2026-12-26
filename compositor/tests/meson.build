@@ -50,6 +50,18 @@ unit_tests = [
   ['scene-batch', ['unit/scene_batch.cpp'], [wayland_server_dep]],
   ['scene-scanout', ['unit/scene_scanout.cpp'], [wayland_server_dep]],
   [
+    'syncobj-unmap-release',
+    ['unit/syncobj_unmap_release.cpp'],
+    [andromeda_core_dep],
+    [],
+    [
+      '-Wl,--wrap=andromedafx_linux_drm_syncobj_release_point',
+      '-Wl,--wrap=wlr_drm_syncobj_timeline_ref',
+      '-Wl,--wrap=wlr_drm_syncobj_timeline_unref',
+      '-Wl,--wrap=wlr_drm_syncobj_timeline_signal',
+    ],
+  ],
+  [
     'queued-unmap',
     ['unit/queued_unmap.cpp', xdg_shell_client_h, xdg_shell_client_c],
     [andromeda_core_dep, wayland_client_dep],
