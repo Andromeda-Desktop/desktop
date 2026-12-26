@@ -68,14 +68,11 @@ namespace {
   constexpr std::uint32_t kDoubleClickMs = 400;
   constexpr auto kToastTime = std::chrono::seconds(5);
   constexpr double kResumeMinimum = 10.0; // seconds in before a position is worth keeping
-  constexpr double kResumeTail = 15.0;    // seconds before the end that count as finished
   // Audio up to this long is a song and starts from its beginning; a talk, a book or a mix goes on where it was left.
   constexpr double kSongLongest = 20.0 * 60.0;
   constexpr std::int64_t kSaveEvery = 5;  // seconds of playback between saves
   constexpr std::size_t kMostClips = 60;  // frames kept for the Up next strip, 230 KB each
   constexpr int kFrameSecond = 5;         // where the strip's frame comes from when a length is unknown
-  constexpr std::chrono::milliseconds kRescanQuiet{1000};  // without a change in the music folders before they are read
-  constexpr std::chrono::milliseconds kRescanLatest{8000}; // while songs keep coming
   constexpr float kQueueWidth = 288.0F;
   constexpr float kQueueBeside = 620.0F; // the least width that holds a page and Up next
   constexpr auto kLoadHold = std::chrono::milliseconds(300);
@@ -218,6 +215,7 @@ void PlayerApp::shutdown() {
     view->saveResume();
     view->saveQueue(true);
   }
+  m_watchedStore->flush();
 }
 
 void PlayerApp::activate(const std::string& activationToken) {
@@ -335,8 +333,9 @@ void PlayerApp::startup() {
   const char* music = g_get_user_special_dir(G_USER_DIRECTORY_MUSIC);
   const std::filesystem::path root = music != nullptr ? music : std::filesystem::path(g_get_home_dir()) / "Music";
   m_library = std::make_unique<MusicLibrary>(root, std::filesystem::path(g_get_user_cache_dir()) / "andromeda/player/library.json");
-  m_watcher.watch(root, [this](DirectoryWatcher::Event event, const std::string&, const std::string&) { musicEvent(event); },
-                  DirectoryWatcher::Follow::Path);
+  m_musicWatch.emplace(m_watcher, [this] { scanLibrary(); }, [this] { return m_library->scanning(); });
+  m_musicWatch->start(root);
+  startVideos();
   scanLibrary();
   const auto available = [this] { return !focused().m_pendingOpen; };
   // The plain arrows and letters belong to a library page while it is shown; the alternates work there too.
@@ -367,6 +366,10 @@ void PlayerApp::startup() {
   commands().add({.id = "go.forward", .label = i18n::tr("player.commands.go-forward"), .group = "Go",
                   .shortcut = KeyChord{.sym = XKB_KEY_Right, .modifiers = KeyMod::Alt},
                   .enabled = [this] { return focused().canGoForward(); }, .run = [this] { focused().libraryForward(); }});
+  commands().add({.id = "file.open", .label = i18n::tr("player.commands.file-open"), .group = "File",
+                  .shortcut = KeyChord{.sym = XKB_KEY_o, .modifiers = KeyMod::Ctrl},
+                  .enabled = [this] { return focused().m_window != nullptr && !focused().m_pendingOpen; },
+                  .run = [this] { focused().chooseFiles(); }});
   commands().add({.id = "edit.find", .label = i18n::tr("player.commands.edit-find"), .group = "Edit",
                   .shortcut = KeyChord{.sym = XKB_KEY_f, .modifiers = KeyMod::Ctrl},
                   .enabled = [this] { return focused().m_searchInput != nullptr; }, .run = [this] { focused().focusSearch(); }});
@@ -426,57 +429,7 @@ void PlayerApp::scanLibrary() {
         }
       }
     }
-  }, [this] { watchFolders(); });
-}
-
-void PlayerApp::watchFolders() {
-#if !defined(__APPLE__) // kqueue holds a file open for each folder, and an app there may open 256: the root alone is watched
-  std::erase_if(m_musicWatches, [this](const auto& watch) {
-    const bool gone = !std::ranges::contains(m_library->folders(), watch.first);
-    if (gone) {
-      m_watcher.unwatch(watch.second);
-    }
-    return gone;
-  });
-  for (const auto& folder : m_library->folders()) {
-    if (m_musicWatches.contains(folder)) {
-      continue;
-    }
-    const auto id = m_watcher.watch(folder, [this, folder](DirectoryWatcher::Event event, const std::string&, const std::string&) {
-      if (event == DirectoryWatcher::Event::Gone) {
-        m_musicWatches.erase(folder); // one with the same name may come back
-      }
-      musicEvent(event);
-    });
-    if (id < 0) {
-      kLog.warn("{} music folders are not watched", m_library->folders().size() - m_musicWatches.size());
-      break;
-    }
-    m_musicWatches.emplace(folder, id);
-    // What went into a new folder before its watch.
-    musicEvent(DirectoryWatcher::Event::Overflow);
-  }
-#endif
-}
-
-void PlayerApp::musicEvent(DirectoryWatcher::Event event) {
-  const bool waiting = m_rescan.active();
-  // The end of a write follows; until then it only puts a scan off, so that a song is not read half copied.
-  if (event == DirectoryWatcher::Event::Changed && !waiting) {
-    return;
-  }
-  const auto now = std::chrono::steady_clock::now();
-  if (!waiting) {
-    m_rescanBy = now + kRescanLatest;
-  }
-  const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(m_rescanBy - now);
-  m_rescan.start(std::clamp(left, std::chrono::milliseconds(0), kRescanQuiet), [this] {
-    if (m_library->scanning()) {
-      musicEvent(DirectoryWatcher::Event::Overflow);
-    } else {
-      scanLibrary();
-    }
-  });
+  }, [this] { m_musicWatch->follow(m_library->folders()); });
 }
 
 void PlayerApp::playlistsChanged(std::function<void()> then) {
@@ -952,6 +905,10 @@ void PlayerApp::action(const std::string& name, const std::vector<std::string>& 
     }
     return;
   }
+  if (name == "library.show-section" && !parameter.empty() && view.libraryShown()) {
+    view.showSection(parameter.front());
+    return;
+  }
   if (name == "library.search" && !parameter.empty() && view.libraryShown()) {
     view.searchLibrary(parameter.front());
     view.syncSearch();
@@ -1002,6 +959,21 @@ AppWindow& PlayerWindow::createWindow() {
       m_window->input().syncPointerHover(); // the new page came under a still pointer
     }
   });
+  window.setHeaderAccessoryBuilder([this] {
+    const float s = m_window->uiScale();
+    const float side = Tokens::sizeControlM * s;
+    auto tools = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .minWidth = side});
+    tools->addChild(ui::button({.glyph = std::string("folder-open"), .glyphSize = Tokens::sizeSymbol * s, .variant = ButtonVariant::Ghost,
+                                .tooltip = i18n::tr("player.empty.open"), .radius = side / 2.0F, .width = side, .height = side,
+                                .onClick = [this] { chooseFiles(); }}));
+    return tools;
+  });
+  window.setActiveCallback([this](bool active) {
+    if (active && !mpv().state().hasVideo) {
+      m_app.refreshWatching(); // a file may have gone while another window had the keyboard
+    }
+  });
+  m_pictureWake = m_app.m_pictures->subscribePendingUpload([this] { picturesChanged(); });
   window.setFirstKeyHandler([this](const KeyboardEvent& event) { return m_window != nullptr && libraryKey(event); });
   return window;
 }
@@ -1279,7 +1251,8 @@ bool PlayerWindow::play(std::span<const std::string> paths, MpvPlayer::LoadMode 
   mpv().setAutoAdvance(m_app.state().get<bool>("/player/play-next", true));
   const MusicTrack* track = trackOf(path);
   const bool song = track != nullptr && track->duration > 0.0 && track->duration <= kSongLongest;
-  const double start = song ? 0.0 : m_app.state().get<double>(resumeKey(path) + "/pos", 0.0);
+  const WatchHistory::Entry* seen = m_app.m_watched.find(path);
+  const double start = song ? 0.0 : m_app.state().get<double>(resumeKey(path) + "/pos", seen != nullptr && !seen->done ? seen->position : 0.0);
   kLog.info("play {} from {:.1f} s", path, start);
   m_savedAtSecond = -1;
   // vo=libmpv needs the render context before the file opens its video output, or mpv turns video off.
@@ -1403,7 +1376,16 @@ void PlayerWindow::saveResume() {
   }
   const std::string key = resumeKey(r.path);
   const bool song = r.duration <= kSongLongest && MusicLibrary::hasAudioExtension(r.path);
-  if (r.eof || song || r.position < kResumeMinimum || r.position > r.duration - kResumeTail) {
+  const bool done = r.eof || r.position > r.duration - WatchHistory::tail(r.duration);
+  if (r.video && !song && r.path.starts_with('/')) {
+    const WatchHistory::Entry* known = m_app.m_watched.find(r.path);
+    if (done || r.position >= kResumeMinimum) {
+      m_app.noteWatched({.path = r.path, .position = r.position, .length = r.duration, .at = std::time(nullptr), .done = done});
+    } else if (known != nullptr && !known->done) {
+      m_app.forgetWatched(r.path); // begun again from its start
+    }
+  }
+  if (done || song || r.position < kResumeMinimum) {
     m_app.state().set(key, nullptr);
   } else {
     m_app.state().set(key, {{"pos", r.position}, {"at", static_cast<std::int64_t>(std::time(nullptr))}});
@@ -1420,7 +1402,9 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
   }
   const MpvPlayer::State& s = mpv().state();
   if (!s.idle && !s.path.empty() && s.duration > 0.0) {
-    m_resume = {.path = s.path, .position = s.position, .duration = s.duration, .eof = s.eof};
+    // A file that Stop is taking away reads 0: its place is where it was just before.
+    const double position = s.positionKnown || s.path != m_resume.path ? s.position : m_resume.position;
+    m_resume = {.path = s.path, .position = position, .duration = s.duration, .eof = s.eof, .video = s.hasVideo};
   }
   if (m_app.m_selected == this && m_volumeRestored && std::abs(m_app.state().get<double>("/player/volume", 100.0) - s.volume) > 0.5) {
     m_app.state().set("/player/volume", s.volume);
@@ -1465,6 +1449,9 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
   updateInhibit();
   if (s.hasVideo != m_lastHasVideo) {
     m_lastHasVideo = s.hasVideo;
+    if (!s.hasVideo) {
+      m_app.refreshWatching();
+    }
     updateSidebar();
     if (m_window != nullptr) {
       m_window->requestRebuild();
@@ -2099,6 +2086,7 @@ void PlayerWindow::clearTransport() {
   m_queuePane = nullptr;
   m_stage = m_page = nullptr;
   m_pane = nullptr;
+  m_libraryPage = nullptr;
   m_libraryPane = nullptr;
   m_nowPage = nullptr;
   m_playButton = m_nextButton = m_tracksButton = nullptr;
@@ -2214,11 +2202,13 @@ namespace {
   };
 } // namespace
 
-bool PlayerWindow::libraryShown() const {
-  const MpvPlayer::State& st = mpv().state();
-  return m_app.m_library != nullptr && !st.hasVideo
-      && (!m_app.m_library->tracks().empty() || !m_app.m_library->playlists().empty());
+bool PlayerWindow::hasLibrary() const {
+  return m_app.m_library != nullptr
+      && (!m_app.m_library->tracks().empty() || !m_app.m_library->playlists().empty() || m_app.m_videos->count() > 0
+          || !m_app.m_watching.empty());
 }
+
+bool PlayerWindow::libraryShown() const { return hasLibrary() && !mpv().state().hasVideo; }
 
 bool PlayerWindow::nowPlayingEmpty() const { return !m_levels.back().page.has_value() && mpv().state().idle; }
 
@@ -2239,6 +2229,10 @@ PlayerWindow::LibraryView PlayerWindow::shownView() const {
     return LibraryView::Search;
   }
   switch (m_levels.front().page.value_or(*shown.page).kind) {
+  case LibraryPage::Kind::Home:
+  case LibraryPage::Kind::Watching:
+  case LibraryPage::Kind::Lately: return LibraryView::Home;
+  case LibraryPage::Kind::Videos: return LibraryView::Videos;
   case LibraryPage::Kind::Albums:
   case LibraryPage::Kind::Album: return LibraryView::Albums;
   case LibraryPage::Kind::Artists:
@@ -2251,7 +2245,12 @@ PlayerWindow::LibraryView PlayerWindow::shownView() const {
   return LibraryView::Albums;
 }
 
-bool PlayerWindow::canGoBack() const { return libraryShown() && m_levels.size() > (nowPlayingEmpty() ? 2U : 1U); }
+bool PlayerWindow::canGoBack() const {
+  if (mpv().state().hasVideo) {
+    return m_pip == nullptr && hasLibrary();
+  }
+  return libraryShown() && m_levels.size() > (nowPlayingEmpty() ? 2U : 1U);
+}
 
 bool PlayerWindow::canGoForward() const {
   return libraryShown() && !m_forward.empty() && (m_forward.back().page.has_value() || !mpv().state().idle);
@@ -2274,17 +2273,39 @@ void PlayerWindow::libraryChanged() {
   };
   std::erase_if(m_levels, lost);
   std::erase_if(m_forward, lost);
+  const LibraryPage start = startPage();
+  if (m_levels.empty()) {
+    m_levels.push_back({.page = start});
+  }
+  if (!m_sectionPicked && m_levels.size() == 1 && m_levels.front().page.has_value()) {
+    m_levels.front().page = start;
+  }
+  for (auto* levels : {&m_levels, &m_forward}) {
+    for (LibraryLevel& level : *levels) {
+      if (level.page.has_value() && level.page->kind == LibraryPage::Kind::Home && !HomePage::any(m_app.media())) {
+        level.page = start;
+      }
+    }
+  }
+  if (m_idleLevel.page.has_value()) {
+    m_idleLevel.page = start;
+  }
   nowPlayingChanged();
   if (m_window == nullptr) {
     return;
   }
-  if (m_libraryPane != nullptr) {
-    m_libraryPane->savePlace();
+  if (m_libraryPage != nullptr) {
+    m_libraryPage->savePlace();
   }
   if (libraryShown() != (m_sidebar != nullptr)) {
     updateSidebar();
     m_window->requestRebuild();
-  } else if (m_pane != nullptr) {
+    return;
+  }
+  if (m_sidebar != nullptr && sections() != m_sections) {
+    m_window->rebuildSidebar();
+  }
+  if (m_pane != nullptr) {
     // At once: the page on screen still counts in the old library.
     m_window->updateInPlace([this](Renderer&) { fillPane(); });
     m_window->refreshNavigation();
@@ -2307,15 +2328,27 @@ void PlayerWindow::updateSidebar() {
     const auto section = [&](LibraryView view, const char* symbol, const char* name) {
       entries.push_back({.id = static_cast<int>(view), .symbol = symbol, .name = i18n::tr(name)});
     };
-    section(LibraryView::Albums, "disc", "player.library.albums");
-    section(LibraryView::Artists, "microphone-2", "player.library.artists");
-    section(LibraryView::Songs, "music", "player.library.songs");
     const float s = m_window->uiScale();
     m_rail = LibrarySidebar::isRail(s, width);
-    if (m_rail) {
-      section(LibraryView::Playlists, "playlist", "player.library.playlists");
+    m_sections = sections();
+    const bool music = std::ranges::contains(m_sections, LibraryView::Playlists);
+    for (const LibraryView view : m_sections) {
+      switch (view) {
+      case LibraryView::Home: section(view, "home", "player.home.title"); break;
+      case LibraryView::Albums: section(view, "disc", "player.library.albums"); break;
+      case LibraryView::Artists: section(view, "microphone-2", "player.library.artists"); break;
+      case LibraryView::Songs: section(view, "music", "player.library.songs"); break;
+      case LibraryView::Videos: section(view, "movie", "player.library.videos"); break;
+      case LibraryView::Playlists:
+        if (m_rail) { // else they have their own list
+          section(view, "playlist", "player.library.playlists");
+        }
+        break;
+      case LibraryView::NowPlaying:
+      case LibraryView::Search: break;
+      }
     }
-    LibrarySidebar::Playlists lists{.create = [this] { newPlaylist({}); },
+    LibrarySidebar::Playlists lists{.shown = music, .create = [this] { newPlaylist({}); },
                                     .menu = [this](int id, float x, float y) { playlistMenu(static_cast<std::size_t>(id - kFirstPlaylist), x, y); }};
     for (const MusicPlaylist& list : m_app.m_library->playlists()) {
       lists.entries.push_back({.id = kFirstPlaylist + static_cast<int>(lists.entries.size()), .symbol = "playlist", .name = list.name,
@@ -2325,7 +2358,9 @@ void PlayerWindow::updateSidebar() {
       if (id >= kFirstPlaylist) {
         showPlaylist(static_cast<std::size_t>(id - kFirstPlaylist));
       } else {
-        showView(static_cast<LibraryView>(id));
+        const auto view = static_cast<LibraryView>(id);
+        rememberSection(view);
+        showView(view);
       }
     });
     m_sidebar = sidebar.get();
@@ -2349,12 +2384,15 @@ void PlayerWindow::showView(LibraryView view) {
   LibraryLevel level;
   switch (view) {
   case LibraryView::NowPlaying: level.page.reset(); break;
+  case LibraryView::Home: level.page = {.kind = LibraryPage::Kind::Home}; break;
+  case LibraryView::Videos: level.page = {.kind = LibraryPage::Kind::Videos}; break;
   case LibraryView::Albums: level.page = {.kind = LibraryPage::Kind::Albums}; break;
   case LibraryView::Artists: level.page = {.kind = LibraryPage::Kind::Artists}; break;
   case LibraryView::Songs: level.page = {.kind = LibraryPage::Kind::Songs}; break;
   case LibraryView::Playlists: level.page = {.kind = LibraryPage::Kind::Playlists}; break;
   case LibraryView::Search: return; // no section to pick
   }
+  m_sectionPicked = true;
   m_levels.clear();
   m_levels.push_back(std::move(level));
   m_forward.clear();
@@ -2605,9 +2643,9 @@ std::unique_ptr<Node> PlayerWindow::buildSearch(float scale) {
           searchLibrary("");
           return true;
         }
-        if (KeySymbol::isDown(sym) && m_libraryPane != nullptr) {
-          m_window->input().setKeyboardFocus(m_libraryPane->focusArea());
-          m_libraryPane->syncFocus();
+        if (KeySymbol::isDown(sym) && m_libraryPage != nullptr) {
+          m_window->input().setKeyboardFocus(m_libraryPage->focusArea());
+          m_libraryPage->syncFocus();
           return true;
         }
         return false;
@@ -2632,7 +2670,7 @@ void PlayerWindow::searchLibrary(const std::string& text) {
     std::erase_if(m_levels, isSearch);
     std::erase_if(m_forward, isSearch);
     if (m_levels.empty()) {
-      m_levels.emplace_back();
+      m_levels.push_back({.page = startPage()});
     }
     if (shown) {
       swapPage();
@@ -2668,12 +2706,22 @@ void PlayerWindow::playFound(const std::string& query, std::size_t index) {
   for (const std::size_t i : m_app.m_library->search(query).songs) {
     paths.push_back(m_app.m_library->tracks()[i].path.string());
   }
+  if (paths.empty()) {
+    if (const auto videos = m_app.m_videos->search(query); !videos.empty()) {
+      watch(videos.front()->path);
+    }
+    return;
+  }
   playQueue(std::move(paths), false, index, i18n::tr("player.up-next.search", "query", query));
 }
 
 bool PlayerWindow::libraryBack() {
   if (!canGoBack()) {
     return false;
+  }
+  if (mpv().state().hasVideo) {
+    leaveVideo();
+    return true;
   }
   dropEmptyNowPlaying();
   m_forward.push_back(std::move(m_levels.back()));
@@ -2703,8 +2751,8 @@ void PlayerWindow::openLevel(LibraryPage page) {
 }
 
 void PlayerWindow::swapPage() {
-  if (m_libraryPane != nullptr) {
-    m_libraryPane->savePlace();
+  if (m_libraryPage != nullptr) {
+    m_libraryPage->savePlace();
   }
   if (m_window == nullptr) {
     return;
@@ -2758,11 +2806,11 @@ bool PlayerWindow::libraryKey(const KeyboardEvent& event) {
   }
   if (m_sidebar != nullptr && focus == m_sidebar->focusArea()) {
     taken = m_sidebar->onKey(event);
-  } else if (m_libraryPane != nullptr && (focus == nullptr || focus == m_libraryPane->focusArea())) {
-    taken = m_libraryPane->onKey(event);
+  } else if (m_libraryPage != nullptr && (focus == nullptr || m_libraryPage->holdsFocus(focus))) {
+    taken = m_libraryPage->onKey(event);
     if (taken) {
-      m_window->input().setKeyboardFocus(m_libraryPane->focusArea());
-      m_libraryPane->syncFocus();
+      m_window->input().setKeyboardFocus(m_libraryPage->focusArea());
+      m_libraryPage->syncFocus();
     }
   }
   if (taken) {
@@ -2820,15 +2868,16 @@ void PlayerWindow::playQueue(std::vector<std::string> paths, bool albumGain, std
   }
   queueChanged();
   // The first track of an idle player brings the bar: the idle change rebuilds the window.
-  if (m_libraryPane != nullptr) {
-    m_libraryPane->savePlace();
+  if (m_libraryPage != nullptr) {
+    m_libraryPage->savePlace();
   }
 }
 
 void PlayerWindow::fillPane() {
   const float s = m_window->uiScale();
   const MpvPlayer::State& st = mpv().state();
-  const bool focused = m_libraryPane != nullptr && m_libraryPane->focusArea()->focused();
+  const bool focused = m_libraryPage != nullptr && m_libraryPage->holdsFocus(m_window->input().focusedArea());
+  m_libraryPage = nullptr;
   m_libraryPane = nullptr;
   m_nowPage = nullptr;
   if (m_page != nullptr) {
@@ -2847,7 +2896,7 @@ void PlayerWindow::fillPane() {
                               .color = colorSpecFromRole(ColorRole::Label2)}));
     page = std::move(away);
   } else if (libraryShown() && shownLevel().page.has_value()) {
-    page = buildLibrary(s);
+    page = shownLevel().page->kind == LibraryPage::Kind::Home ? buildHome(s) : buildLibrary(s);
   } else if (!st.idle && !st.hasVideo) {
     page = buildNowPlaying(s);
   } else if (st.idle) {
@@ -2857,8 +2906,8 @@ void PlayerWindow::fillPane() {
     return;
   }
   m_page = m_pane->addChild(std::move(page));
-  if (m_libraryPane != nullptr && (std::exchange(shownLevel().place->focused, false) || focused)) {
-    m_window->input().setFocus(m_libraryPane->focusArea());
+  if (m_libraryPage != nullptr && (std::exchange(shownLevel().place->focused, false) || focused)) {
+    m_window->input().setFocus(m_libraryPage->focusArea());
   }
 }
 
@@ -2886,8 +2935,11 @@ std::unique_ptr<Node> PlayerWindow::buildLibrary(float s) {
           playAlbumShuffled(item);
         }
       },
+      .watch = [this](const std::filesystem::path& video) { watch(video); },
       .menu = [this](std::size_t index, float x, float y) {
-        if (const auto playlist = m_libraryPane->playlistAt(index)) {
+        if (const std::filesystem::path* video = m_libraryPane->videoAt(index)) {
+          videoMenu(*video, x, y);
+        } else if (const auto playlist = m_libraryPane->playlistAt(index)) {
           playlistMenu(*playlist, x, y);
         } else {
           songMenu(index, x, y);
@@ -2904,9 +2956,9 @@ std::unique_ptr<Node> PlayerWindow::buildLibrary(float s) {
       .remove = [this](std::size_t index) { removeFromPlaylist(index); },
       .move = [this](std::size_t from, std::size_t to) { moveInPlaylist(from, to); },
   };
-  auto pane = std::make_unique<LibraryPane>(*m_app.m_library, page, level.place, std::move(host), s);
+  auto pane = std::make_unique<LibraryPane>(m_app.media(), page, level.place, std::move(host), s);
   pane->setFlexGrow(1.0F);
-  m_libraryPane = pane.get();
+  m_libraryPage = m_libraryPane = pane.get();
   syncPlayingRow();
   return pane;
 }

@@ -167,8 +167,8 @@ void PlayerWindow::toggleQueue() {
   const bool open = !m_app.state().get<bool>(kQueueOpen, false);
   m_app.state().set(kQueueOpen, open);
   m_focusQueue = open && InputDispatcher::focusVisible();
-  if (m_libraryPane != nullptr) {
-    m_libraryPane->savePlace();
+  if (m_libraryPage != nullptr) {
+    m_libraryPage->savePlace();
   }
   m_window->requestRebuild();
 }

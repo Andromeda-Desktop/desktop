@@ -5,7 +5,9 @@
 #include "core/files/directory_watcher.h"
 #include "core/timer_manager.h"
 #include "folder_queue.h"
+#include "folder_watch.h"
 #include "guarded_map_order.h"
+#include "home_page.h"
 #include "library_pane.h"
 #include "lyrics_source.h"
 #include "lyrics_view.h"
@@ -18,6 +20,8 @@
 #include "queue_pane.h"
 #include "transport_progress.h"
 #include "up_next_panel.h"
+#include "video_library.h"
+#include "watch_history.h"
 
 #include <filesystem>
 #include <functional>
@@ -77,6 +81,7 @@ protected:
   void startup() override;
   document_open_bus::Callbacks documentOpenCallbacks() override;
   void open(const std::vector<std::string>& uris, const std::string& activationToken) override;
+  void gpuLost() override;
   void action(const std::string& name, const std::vector<std::string>& parameter, const std::string& activationToken) override;
   AppWindow& createWindow() override;
   void windowClosed(AppWindow& window) override;
@@ -130,13 +135,24 @@ private:
   std::unique_ptr<MusicLibrary> m_library;
   std::unique_ptr<StateStore> m_queueStore; // the music queue, too long to be written with each change of the state
   void scanLibrary();
-  // Songs, covers and playlists that come, go or change while the Player runs: a while after the last event the music
-  // folders are scanned again.
-  void watchFolders();
-  void musicEvent(DirectoryWatcher::Event event);
-  std::map<std::filesystem::path, DirectoryWatcher::WatchId> m_musicWatches;
-  Timer m_rescan;
-  std::chrono::steady_clock::time_point m_rescanBy; // while m_rescan runs: it is not put off beyond this
+  std::optional<FolderWatch> m_musicWatch;
+  // Films and clips (player_home.cpp).
+  void startVideos();
+  void scanVideos();
+  [[nodiscard]] LibraryMedia media() const;
+  void noteWatched(WatchHistory::Entry entry);
+  void forgetWatched(const std::string& path);
+  void hideWatched(const std::string& path);
+  // Looks again at which videos to go on with are on disk, after the history, the disk or the time changed.
+  void refreshWatching();
+  std::unique_ptr<VideoLibrary> m_videos;
+  std::optional<FolderWatch> m_videoWatch;
+  std::unique_ptr<ThumbnailService> m_pictures;
+  std::unique_ptr<StateStore> m_watchedStore;
+  WatchHistory m_watched;
+  std::vector<WatchCard> m_watching;
+  bool m_watchingBusy = false;
+  bool m_watchingStale = false;
   std::vector<std::unique_ptr<PlayerWindow>> m_sessions;
   PlayerWindow* m_selected = nullptr;
   // A window that started playing while an open was pending; it becomes selected if that open fails.
@@ -169,8 +185,22 @@ private:
   void togglePip();
   void playAlbum(const std::string& title, const std::string& artist);
   void playPlaylist(const std::string& name, std::size_t start);
-  enum class LibraryView : std::uint8_t { NowPlaying, Albums, Artists, Songs, Playlists, Search };
+  enum class LibraryView : std::uint8_t { NowPlaying, Home, Albums, Artists, Songs, Videos, Playlists, Search };
+  // Something to show beside the playing file, and that it has room: a video takes the whole window.
+  [[nodiscard]] bool hasLibrary() const;
   [[nodiscard]] bool libraryShown() const;
+  // The section to begin with: the last one that was picked in the sidebar, else Home.
+  [[nodiscard]] LibraryPage startPage() const;
+  // The sections with something in them, in the sidebar's order.
+  [[nodiscard]] std::vector<LibraryView> sections() const;
+  void rememberSection(LibraryView view);
+  void showSection(const std::string& name);
+  void watch(const std::filesystem::path& video);
+  void videoMenu(const std::filesystem::path& video, float sceneX, float sceneY);
+  // From a playing video to the page it was opened from.
+  void leaveVideo();
+  [[nodiscard]] std::unique_ptr<Node> buildHome(float scale);
+  void picturesChanged();
   // A page of the history and the user's place on it.
   struct LibraryLevel {
     std::optional<LibraryPage> page = LibraryPage{}; // none: Now Playing
@@ -346,7 +376,11 @@ private:
   NowPlaying m_now;
   bool m_nowStale = true;
   AppWindow* m_window = nullptr;
+  LibraryPageNode* m_libraryPage = nullptr; // the page on screen: Home or m_libraryPane
   LibraryPane* m_libraryPane = nullptr;
+  std::vector<LibraryView> m_sections; // of the sidebar as built
+  bool m_sectionPicked = false;        // until then the page follows what the scans find
+  ThumbnailService::Subscription m_pictureWake;
   LibrarySidebar* m_sidebar = nullptr;
   Input* m_searchInput = nullptr; // over the sections; null while the sidebar is a rail
   std::string m_query;
@@ -450,6 +484,7 @@ private:
     double position = 0.0;
     double duration = 0.0;
     bool eof = false;
+    bool video = false;
   };
   Resume m_resume; // the last loaded file's position, kept past Stop
   Label* m_time = nullptr;

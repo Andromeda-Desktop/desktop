@@ -515,7 +515,10 @@ void MpvPlayer::onProperty(std::uint64_t id, const mpv_event_property& p) {
   case kPath: m_state.path = str(); break;
   case kTitle: m_state.title = str(); break;
   case kDuration: m_state.duration = std::isfinite(dbl()) ? dbl() : 0.0; break;
-  case kPosition: m_state.position = dbl(); break;
+  case kPosition:
+    m_state.position = dbl();
+    m_state.positionKnown = has;
+    break;
   case kCache:
     readCache(m_state, has && p.format == MPV_FORMAT_NODE ? static_cast<mpv_node*>(p.data) : nullptr);
     break;

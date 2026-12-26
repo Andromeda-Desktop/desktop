@@ -79,6 +79,7 @@ public:
     std::string title;
     double duration = 0.0; // seconds; 0 until known
     double position = 0.0;
+    bool positionKnown = false; // false while a file loads or leaves: its position reads 0 then
     double cachedUntil = 0.0;
     bool seekable = false;
     bool partiallySeekable = false;

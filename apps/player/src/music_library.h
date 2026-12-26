@@ -24,6 +24,7 @@ struct MusicTrack {
   std::string year;
   double duration = 0.0; // seconds
   std::int64_t mtimeNs = 0;
+  std::int64_t addedNs = 0; // when the file came to this disk, as the first scan that saw it found
   bool hasArt = false; // an embedded cover picture
 };
 
@@ -32,6 +33,7 @@ struct MusicAlbum {
   std::string artist; // album artist, else the first track's artist
   std::string year;
   std::vector<std::size_t> tracks; // indices into MusicLibrary::tracks(), in disc/track order
+  std::int64_t addedNs = 0;         // of its newest track
   std::filesystem::path art;        // cover image file; empty when the album has none
 };
 

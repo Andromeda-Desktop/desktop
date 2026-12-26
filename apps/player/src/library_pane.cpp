@@ -30,12 +30,12 @@
 #include <cmath>
 #include <format>
 #include <glib.h>
+#include <numeric>
 #include <ranges>
 #include <unordered_map>
 #include <utility>
 
 namespace {
-  constexpr float kTileArt = 160.0F;
   constexpr float kAlbumArt = 200.0F;
   constexpr float kAlbumArtShare = 0.4F; // of a narrow page
   constexpr float kSongArt = 40.0F;      // of a found song
@@ -80,18 +80,6 @@ namespace {
     return font;
   }
 
-  struct CellState {
-    bool hovered = false;
-    bool selected = false;
-    bool ring = false;
-  };
-
-  void paintCell(Flex& cell, const CellState& state, float scale) {
-    cell.setFill(state.selected ? selectionTint() : state.hovered ? colorSpecFromRole(ColorRole::Fill1) : clearColorSpec());
-    cell.setBorder(state.ring ? focusRingColorSpec() : clearColorSpec(), state.ring ? Style::focusRingWidth * scale : 0.0F);
-    cell.accessibleState().selected = state.selected;
-  }
-
   // One line of a list: number or playing marker, title, artist, album, and the time or a count at the end. A column of
   // width 0 is not shown.
   class LibraryRow final : public Flex, public HoverTracker {
@@ -105,6 +93,8 @@ namespace {
     };
     struct Data {
       std::string number;
+      const VideoCard* video = nullptr; // its picture in place of the number
+      ThumbnailService* pictures = nullptr;
       const char* marker = nullptr; // a symbol in place of the number
       std::string markerName;
       std::string_view title;
@@ -183,7 +173,7 @@ namespace {
       m_onGrab = data.grab;
       m_onDrag = data.drag;
       m_onDrop = data.drop;
-      m_hasNumber = data.art == nullptr && data.marker == nullptr;
+      m_hasNumber = data.art == nullptr && data.video == nullptr && data.marker == nullptr;
       show(*m_addPlace, columns.add > 0.0F);
       m_addPlace->setMinWidth(columns.add);
       m_addPlace->setMaxWidth(columns.add);
@@ -201,6 +191,15 @@ namespace {
         show(*m_art, art);
         if (art) {
           m_art->show(renderer, *data.art, kSongArt * m_scale);
+        }
+      }
+      if (data.video != nullptr && m_picture == nullptr) {
+        m_picture = static_cast<VideoPicture*>(m_lead->addChild(std::make_unique<VideoPicture>(*data.pictures, m_scale)));
+      }
+      if (m_picture != nullptr) {
+        show(*m_picture, data.video != nullptr);
+        if (data.video != nullptr) {
+          m_picture->show(renderer, {.path = data.video->path}, columns.number, columns.number); // as square as the covers beside it
         }
       }
       show(*m_marker, !art && data.marker != nullptr);
@@ -325,6 +324,7 @@ namespace {
     std::array<Match, 3> m_matches;
     Flex* m_lead = nullptr;
     CoverArt* m_art = nullptr;
+    VideoPicture* m_picture = nullptr;
     Label* m_number = nullptr;
     Glyph* m_marker = nullptr;
     Label* m_title = nullptr;
@@ -344,50 +344,6 @@ namespace {
     bool m_inside = false;
   };
 
-  class AlbumTile final : public Flex {
-  public:
-    explicit AlbumTile(float scale) : m_scale(scale) {
-      setDirection(FlexDirection::Vertical);
-      setAlign(FlexAlign::Start);
-      setGap(kTextGap * scale);
-      setPadding(kTilePadding * scale);
-      setRadius(Style::scaledRadius(Tokens::radiusR8 + kTilePadding, scale));
-      m_art = static_cast<CoverArt*>(addChild(std::make_unique<CoverArt>(scale)));
-      m_title = static_cast<Label*>(addChild(bodyLabel(scale, ColorRole::Label1, FontWeight::SemiBold)));
-      m_title->setLineHeight(Tokens::typeBody.line * scale);
-      m_artist = static_cast<Label*>(addChild(bodyLabel(scale, ColorRole::Label2)));
-      m_artist->setFontSize(Tokens::typeFootnote.size * scale);
-      m_artist->setLineHeight(Tokens::typeFootnote.line * scale);
-      for (Label* label : {m_title, m_artist}) {
-        label->setMinWidth(kTileArt * scale);
-        label->setMaxWidth(kTileArt * scale);
-      }
-      accessibleState().role = AccessibleRole::ListItem;
-    }
-
-    [[nodiscard]] static float cellWidth(float scale) { return (kTileArt + 2.0F * kTilePadding) * scale; }
-    [[nodiscard]] static float cellHeight(const Renderer& renderer, float scale) {
-      const auto line = [&](float height) { return std::round(height * scale * renderer.textScale()); };
-      return std::ceil((kTileArt + 2.0F * (kTilePadding + kTextGap)) * scale + line(Tokens::typeBody.line) + line(Tokens::typeFootnote.line));
-    }
-
-    void bind(Renderer& renderer, const MusicAlbum& album, const CellState& state, float pressScale) {
-      paintCell(*this, state, m_scale);
-      accessibleState().name = album.title;
-      accessibleState().description = album.artist;
-      setTransformOrigin(width() / 2.0F, height() / 2.0F);
-      setScale(pressScale);
-      m_art->show(renderer, album.art, kTileArt * m_scale);
-      m_title->setText(album.title);
-      m_artist->setText(album.artist);
-    }
-
-  private:
-    float m_scale;
-    CoverArt* m_art = nullptr;
-    Label* m_title = nullptr;
-    Label* m_artist = nullptr;
-  };
 // The first cover among a playlist's first songs stands for the list.
 std::filesystem::path coverOf(const MusicLibrary& library, const MusicPlaylist& playlist) {
   constexpr std::size_t kSongs = 12;
@@ -425,8 +381,10 @@ class LibraryPane::HeadingNode final : public Flex {
 public:
   HeadingNode(const LibraryPane& pane, float paddingH) : m_heading(*pane.m_heading), m_scale(pane.m_scale) {
     const float s = m_scale;
-    setPadding(0.0F, paddingH, Tokens::spaceP12 * s, paddingH);
-    auto title = ui::label({.text = m_heading.title, .fontSize = Tokens::typeTitle2.size * s,
+    // Between two folders of videos the heading is nearer to its own.
+    const bool sections = pane.m_sections.size() > 1;
+    setPadding(sections ? Tokens::spaceP16 * s : 0.0F, paddingH, (sections ? Tokens::spaceP4 : Tokens::spaceP12) * s, paddingH);
+    auto title = ui::label({.out = &m_title, .text = m_heading.title, .fontSize = Tokens::typeTitle2.size * s,
                             .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label1),
                             .maxLines = m_heading.album ? 2 : 1, .ellipsize = TextEllipsize::End});
     auto detail = bodyLabel(s, ColorRole::Label2);
@@ -441,7 +399,7 @@ public:
         cards->addChild(buildCard(card, pane.m_host.open));
       }
       addChild(std::move(cards));
-      if (!pane.m_rows.empty()) {
+      if (!pane.m_rows.empty() && !pane.m_rows.front().video.has_value()) {
         auto songs = bodyLabel(s, ColorRole::Label2, FontWeight::SemiBold);
         songs->setFontSize(Tokens::typeFootnote.size * s);
         songs->setText(i18n::tr("player.library.songs"));
@@ -489,6 +447,8 @@ public:
     info->addChild(std::move(actions));
     addChild(std::move(info));
   }
+
+  void setTitle(const std::string& title) { m_title->setText(title); }
 
   // The size of the cover follows the page's width; `renderer` null keeps the picture unloaded.
   void fitArt(Renderer* renderer, float width) {
@@ -561,6 +521,7 @@ private:
 
   const Heading& m_heading;
   float m_scale;
+  Label* m_title = nullptr;
   CoverArt* m_art = nullptr;
   std::vector<CardNodes> m_cards;
 };
@@ -611,7 +572,8 @@ public:
     }
     const bool cursor = m_pane.m_place->cursor == index - 1;
     const bool playing = m_pane.m_rows[index - 1].playing;
-    return static_cast<std::uint64_t>(playing) | static_cast<std::uint64_t>(playing && m_pane.m_paused) << 1U
+    const std::uint64_t made = m_pane.m_rows[index - 1].video.has_value() ? m_pane.m_videoRevision << 4U : 0U;
+    return made | static_cast<std::uint64_t>(playing) | static_cast<std::uint64_t>(playing && m_pane.m_paused) << 1U
         | static_cast<std::uint64_t>(cursor) << 2U | static_cast<std::uint64_t>(cursor && m_pane.m_ring) << 3U;
   }
   [[nodiscard]] bool itemInteractive(std::size_t index) const override { return index > 0; }
@@ -679,6 +641,8 @@ void LibraryPane::Rows::bindItem(Renderer& renderer, Node& item, std::size_t ind
   }
   const Row& row = m_pane.m_rows[index - 1];
   LibraryRow::Data data{.title = m_pane.nameOf(row)};
+  VideoCard video;
+  std::string kind;
   if (row.number > 0) {
     data.number = std::to_string(row.number);
   }
@@ -699,7 +663,17 @@ void LibraryPane::Rows::bindItem(Renderer& renderer, Node& item, std::size_t ind
   } else if (m_pane.m_page.kind == LibraryPage::Kind::Playlists && row.target < m_pane.m_library.playlists().size()) {
     data.trailing = songCount(m_pane.m_library.playlists()[row.target].entries.size());
   }
-  if (m_pane.listsSongs()) {
+  if (row.video.has_value()) {
+    const Video& found = m_pane.m_videos[*row.video];
+    video = m_pane.cardOf(found);
+    kind = i18n::tr("player.library.video");
+    data.video = &video;
+    data.pictures = &m_pane.m_media.pictures;
+    data.artist = found.folder;
+    data.album = kind;
+    data.trailing = video.length;
+    data.match = m_pane.m_page.key;
+  } else if (m_pane.listsSongs()) {
     data.add = [this, index](const Node& button) { m_pane.m_host.collect(index - 1, button); };
   }
   if (m_pane.m_page.kind == LibraryPage::Kind::Playlist && m_pane.m_rows.size() > 1) {
@@ -718,6 +692,44 @@ void LibraryPane::Rows::bindItem(Renderer& renderer, Node& item, std::size_t ind
       .bind(renderer, data, columns(renderer, width), {.hovered = hovered, .selected = cursor, .ring = cursor && m_pane.m_ring});
 }
 
+VideoCard videoCard(const WatchCard& card) {
+  VideoCard out{.path = card.path, .name = std::filesystem::path(card.path).stem().string()};
+  if (card.next) {
+    out.detail = i18n::tr("player.home.next", "folder", card.folder);
+    out.length = card.length > 0.0 ? clock(card.length) : std::string();
+    return out;
+  }
+  out.progress = card.length > 0.0 ? static_cast<float>(std::clamp(card.position / card.length, 0.0, 1.0)) : 0.0F;
+  if (card.length > 0.0) {
+    out.detail = timeLeft(card.length - card.position);
+    if (!card.folder.empty()) {
+      out.detail = i18n::tr("player.home.from", "left", out.detail, "folder", card.folder);
+    }
+  } else if (!card.folder.empty()) {
+    out.detail = card.folder;
+  }
+  return out;
+}
+
+VideoCard videoCard(const VideoFile& video, const LibraryMedia& media) {
+  VideoCard out{.path = video.path, .name = video.name};
+  const double length = media.videos.length(video).value_or(0.0);
+  if (length > 0.0) {
+    out.length = clock(length);
+  }
+  if (const WatchHistory::Entry* seen = media.history.find(video.path.native()); seen != nullptr && !seen->done && seen->length > 0.0) {
+    out.progress = static_cast<float>(std::clamp(seen->position / seen->length, 0.0, 1.0));
+  }
+  return out;
+}
+
+std::vector<std::size_t> latelyAdded(const MusicLibrary& library) {
+  std::vector<std::size_t> out(library.albums().size());
+  std::iota(out.begin(), out.end(), std::size_t{0});
+  std::ranges::stable_sort(out, std::ranges::greater{}, [&](std::size_t album) { return library.albums()[album].addedNs; });
+  return out;
+}
+
 LibraryPage albumPage(const MusicLibrary& library, const MusicAlbum& album) {
   return {.kind = LibraryPage::Kind::Album, .key = library.tracks()[album.tracks.front()].path.native()};
 }
@@ -734,11 +746,15 @@ std::optional<std::size_t> pageIndex(const MusicLibrary& library, const LibraryP
     return indexIn(library.albums(), [&](const MusicAlbum& album) { return album.artist == page.key; });
   case LibraryPage::Kind::Playlist:
     return indexIn(library.playlists(), [&](const MusicPlaylist& list) { return list.file.native() == page.key; });
+  case LibraryPage::Kind::Home:
   case LibraryPage::Kind::Albums:
   case LibraryPage::Kind::Artists:
   case LibraryPage::Kind::Songs:
+  case LibraryPage::Kind::Videos:
   case LibraryPage::Kind::Playlists:
-  case LibraryPage::Kind::Search: break;
+  case LibraryPage::Kind::Search:
+  case LibraryPage::Kind::Watching:
+  case LibraryPage::Kind::Lately: break;
   }
   return 0;
 }
@@ -748,20 +764,34 @@ public:
   explicit Tiles(LibraryPane& pane) : m_pane(pane) {}
 
   [[nodiscard]] std::size_t itemCount() const override { return m_pane.m_rows.size(); }
-  [[nodiscard]] std::unique_ptr<Node> createTile() override { return std::make_unique<AlbumTile>(m_pane.m_scale); }
+  [[nodiscard]] std::unique_ptr<Node> createTile() override {
+    if (m_pane.showsVideos()) {
+      return std::make_unique<VideoTile>(m_pane.m_media.pictures, m_pane.m_scale);
+    }
+    return std::make_unique<AlbumTile>(m_pane.m_scale);
+  }
   void bindTile(Node& tile, std::size_t index, bool /*selected*/, bool hovered) override {
-    const MusicAlbum* album = m_pane.albumOf(m_pane.m_rows[index]);
-    if (album == nullptr || m_pane.m_renderer == nullptr) {
+    if (m_pane.m_renderer == nullptr) {
       return;
     }
+    const Row& row = m_pane.m_rows[index];
     const bool cursor = m_pane.m_place->cursor == index;
-    static_cast<AlbumTile&>(tile).bind(*m_pane.m_renderer, *album,
-                                       {.hovered = hovered, .selected = cursor, .ring = cursor && m_pane.m_ring},
-                                       m_pane.m_pressed == index ? m_pane.m_pressScale : 1.0F);
+    const CellState state{.hovered = hovered, .selected = cursor, .ring = cursor && m_pane.m_ring};
+    const float pressScale = m_pane.m_pressed == index ? m_pane.m_pressScale : 1.0F;
+    if (row.video.has_value()) {
+      static_cast<VideoTile&>(tile).bind(*m_pane.m_renderer, m_pane.cardOf(m_pane.m_videos[*row.video]), m_pane.m_cellWidth, state, pressScale);
+    } else if (const MusicAlbum* album = m_pane.albumOf(row)) {
+      static_cast<AlbumTile&>(tile).bind(*m_pane.m_renderer, *album, state, pressScale);
+    }
   }
   [[nodiscard]] std::string itemTooltip(std::size_t index) const override {
-    const MusicAlbum* album = index < m_pane.m_rows.size() ? m_pane.albumOf(m_pane.m_rows[index]) : nullptr;
-    return album != nullptr ? album->title : std::string();
+    return index < m_pane.m_rows.size() ? std::string(m_pane.nameOf(m_pane.m_rows[index])) : std::string();
+  }
+  void onSecondaryActivate(std::size_t index, float x, float y) override {
+    if (m_pane.videoAt(index) != nullptr) {
+      m_pane.setCursor(index, false);
+      m_pane.m_host.menu(index, x, y);
+    }
   }
   bool onPointerPress(std::size_t index, float, float, float, float) override {
     m_press = index;
@@ -788,6 +818,11 @@ public:
   [[nodiscard]] std::unique_ptr<Node> createSectionHeader() override {
     return std::make_unique<HeadingNode>(m_pane, kTilePadding * m_pane.m_scale);
   }
+  void bindSectionHeader(Node& header, std::size_t section, float /*width*/, float /*height*/) override {
+    if (section < m_pane.m_sections.size()) {
+      static_cast<HeadingNode&>(header).setTitle(m_pane.m_sections[section].title);
+    }
+  }
 
 private:
   LibraryPane& m_pane;
@@ -795,23 +830,21 @@ private:
 };
 
 LibraryPane::LibraryPane(
-    const MusicLibrary& library, LibraryPage page, std::shared_ptr<LibraryPlace> place, Host host, float scale
+    const LibraryMedia& media, LibraryPage page, std::shared_ptr<LibraryPlace> place, Host host, float scale
 )
-    : m_library(library), m_page(std::move(page)), m_index(pageIndex(library, m_page)), m_place(std::move(place)),
+    : m_media(media), m_library(media.music), m_page(std::move(page)), m_index(pageIndex(m_library, m_page)), m_place(std::move(place)),
       m_host(std::move(host)), m_scale(scale), m_heading(std::make_unique<Heading>()) {
   buildRows();
   restoreCursor();
-  m_headingProbe = std::make_unique<HeadingNode>(
-      *this, m_page.kind != LibraryPage::Kind::Albums && m_page.kind != LibraryPage::Kind::Artist ? textLine(scale) : kTilePadding * scale
-  );
-  const bool albums = m_page.kind == LibraryPage::Kind::Albums || m_page.kind == LibraryPage::Kind::Artist;
-  if (albums && !m_rows.empty()) {
+  const bool grid = showsAlbums() || showsVideos();
+  m_headingProbe = std::make_unique<HeadingNode>(*this, grid ? kTilePadding * scale : textLine(scale));
+  if (grid && !m_rows.empty()) {
     buildGrid();
   } else {
     buildList();
   }
   // A running scan replaces the page when it ends: until then nothing is known to be missing.
-  if (m_rows.empty() && m_heading->cards.empty() && !m_library.scanning()) {
+  if (m_rows.empty() && m_heading->cards.empty() && !(showsVideos() ? m_media.videos.scanning() : m_library.scanning())) {
     buildEmpty();
   }
 }
@@ -827,7 +860,11 @@ void LibraryPane::buildEmpty() {
                                        .body = i18n::tr("player.search.nothing-hint", "query", m_page.key), .scale = m_scale}));
     return;
   }
-  if (m_page.kind == LibraryPage::Kind::Playlists) {
+  if (showsVideos()) {
+    glyph = "movie";
+    title = "player.library.empty.videos";
+    hint = m_page.kind == LibraryPage::Kind::Videos ? "player.library.empty.videos-hint" : "player.library.empty.watching-hint";
+  } else if (m_page.kind == LibraryPage::Kind::Playlists) {
     glyph = "playlist";
     title = "player.library.empty.playlists";
     hint = "player.library.empty.playlists-hint";
@@ -857,6 +894,27 @@ void LibraryPane::buildRows() {
     }
   };
   switch (m_page.kind) {
+  case LibraryPage::Kind::Home: break; // HomePage
+  case LibraryPage::Kind::Videos:
+    m_heading->title = i18n::tr("player.library.videos");
+    for (const VideoGroup& group : m_media.videos.groups()) {
+      m_sections.push_back({.first = m_rows.size(), .title = !group.title.empty() ? group.title : m_heading->title});
+      addVideos(group.videos, group.title);
+    }
+    break;
+  case LibraryPage::Kind::Watching:
+    m_heading->title = i18n::tr("player.home.watching");
+    for (const WatchCard& card : m_media.watching) {
+      m_rows.push_back({.video = m_videos.size()});
+      m_videos.push_back({.file = {.path = card.path, .name = std::filesystem::path(card.path).stem().string()}, .card = card, .folder = card.folder});
+    }
+    break;
+  case LibraryPage::Kind::Lately:
+    m_heading->title = i18n::tr("player.home.lately");
+    for (const std::size_t album : latelyAdded(m_library)) {
+      m_rows.push_back({.target = album});
+    }
+    break;
   case LibraryPage::Kind::Albums:
   case LibraryPage::Kind::Artist:
     m_heading->title = m_page.kind == LibraryPage::Kind::Albums ? i18n::tr("player.library.albums") : m_page.key;
@@ -878,8 +936,10 @@ void LibraryPane::buildRows() {
   }
   case LibraryPage::Kind::Search: {
     const LibraryHits hits = m_library.search(m_page.key);
-    m_heading->title = hits.count() == 0 ? i18n::tr("player.search.title")
-                                         : i18n::trp("player.search.found", static_cast<long>(hits.count()), "query", m_page.key);
+    const std::vector<const VideoFile*> videos = m_media.videos.search(m_page.key);
+    const std::size_t count = hits.count() + videos.size();
+    m_heading->title = count == 0 ? i18n::tr("player.search.title")
+                                  : i18n::trp("player.search.found", static_cast<long>(count), "query", m_page.key);
     m_artists = true;
     auto& cards = m_heading->cards;
     // The artists first: there are few, and all of an artist's albums match with them.
@@ -908,10 +968,15 @@ void LibraryPane::buildRows() {
         albumOfTrack[track] = a;
       }
     }
-    m_rows.reserve(hits.songs.size());
+    m_rows.reserve(hits.songs.size() + videos.size());
     for (const std::size_t track : hits.songs) {
       addTrack(track, 0);
       m_rows.back().target = albumOfTrack[track];
+    }
+    for (const VideoFile* video : videos) {
+      const std::filesystem::path folder = video->path.parent_path();
+      addVideos({*video}, folder != m_media.videos.root() ? folder.filename().string() : std::string());
+      m_longest = std::max(m_longest, m_media.videos.length(*video).value_or(0.0));
     }
     break;
   }
@@ -972,6 +1037,17 @@ void LibraryPane::buildRows() {
   }
 }
 
+void LibraryPane::addVideos(const std::vector<VideoFile>& videos, const std::string& folder) {
+  for (const VideoFile& video : videos) {
+    m_rows.push_back({.video = m_videos.size()});
+    m_videos.push_back({.file = video, .card = std::nullopt, .folder = folder});
+  }
+}
+
+VideoCard LibraryPane::cardOf(const Video& video) const {
+  return video.card.has_value() ? videoCard(*video.card) : videoCard(video.file, m_media);
+}
+
 void LibraryPane::buildList() {
   const float s = m_scale;
   m_rowAdapter = std::make_unique<Rows>(*this);
@@ -994,13 +1070,15 @@ void LibraryPane::buildGrid() {
   m_tileAdapter = std::make_unique<Tiles>(*this);
   auto grid = std::make_unique<VirtualGridView>();
   grid->setScale(s);
-  grid->setMinCellWidth(AlbumTile::cellWidth(s));
-  grid->setFixedCellWidth(true);
+  if (showsAlbums()) {
+    grid->setMinCellWidth(AlbumTile::cellWidth(s));
+    grid->setFixedCellWidth(true);
+  }
   grid->setSquareCells(false);
   grid->setColumnGap(0.0F);
   grid->setRowGap(0.0F);
   grid->scrollView().setViewportPaddingH(textLine(s) - kTilePadding * s);
-  grid->scrollView().setViewportPaddingV(Tokens::spaceP12 * s);
+  grid->scrollView().setViewportPaddingV(m_sections.size() > 1 ? 0.0F : Tokens::spaceP12 * s);
   grid->scrollView().setFill(colorSpecFromRole(ColorRole::SolidRegular));
   grid->scrollView().setRadius(0.0F);
   grid->bindScrollState(&m_place->scroll);
@@ -1032,6 +1110,19 @@ void LibraryPane::doLayout(Renderer& renderer) {
     return;
   }
   const bool first = std::exchange(m_renderer, &renderer) == nullptr;
+  if (!m_videos.empty()) {
+    (void)m_media.pictures.uploadPending(renderer.textureManager());
+    if (const auto made = m_media.pictures.uploadRevision(); std::exchange(m_picturesShown, made) != made) {
+      ++m_videoRevision;
+      if (m_grid != nullptr) {
+        for (Node* tile : m_grid->tiles()) {
+          static_cast<VideoTile*>(tile)->refresh(renderer);
+        }
+      } else {
+        m_list->markLayoutDirty();
+      }
+    }
+  }
   if (m_grid != nullptr) {
     prepareGrid(renderer);
   } else {
@@ -1058,11 +1149,25 @@ void LibraryPane::arrangeView(Renderer& renderer) {
 }
 
 void LibraryPane::prepareGrid(Renderer& renderer) {
-  m_tileHeight = AlbumTile::cellHeight(renderer, m_scale);
-  m_grid->setCellHeight(m_tileHeight);
   const float inner = width() - 2.0F * m_grid->scrollView().viewportPaddingLeft();
+  if (showsVideos()) {
+    const std::size_t columns = VideoTile::columns(inner, m_scale);
+    m_grid->setColumns(columns);
+    const float cell = inner / static_cast<float>(columns);
+    if (std::exchange(m_cellWidth, cell) != cell) {
+      m_grid->notifyDataChanged();
+    }
+    m_tileHeight = VideoTile::cellHeight(renderer, m_scale, cell, m_page.kind == LibraryPage::Kind::Watching);
+  } else {
+    m_tileHeight = AlbumTile::cellHeight(renderer, m_scale);
+  }
+  m_grid->setCellHeight(m_tileHeight);
   m_headingHeight = headingHeight(renderer, inner);
-  m_grid->setSections({0}, m_headingHeight);
+  std::vector<std::size_t> starts{0};
+  for (const Section& section : m_sections | std::views::drop(1)) {
+    starts.push_back(section.first);
+  }
+  m_grid->setSections(std::move(starts), m_headingHeight);
 }
 
 float LibraryPane::headingHeight(Renderer& renderer, float width) {
@@ -1077,13 +1182,15 @@ const MusicTrack* LibraryPane::trackOf(const Row& row) const {
 }
 
 const MusicAlbum* LibraryPane::albumOf(const Row& row) const {
-  const bool albums = m_page.kind == LibraryPage::Kind::Albums || m_page.kind == LibraryPage::Kind::Artist;
-  return albums && row.target < m_library.albums().size() ? &m_library.albums()[row.target] : nullptr;
+  return showsAlbums() && row.target < m_library.albums().size() ? &m_library.albums()[row.target] : nullptr;
 }
 
 std::string_view LibraryPane::nameOf(const Row& row) const {
   if (const MusicTrack* track = trackOf(row)) {
     return track->title;
+  }
+  if (row.video.has_value()) {
+    return m_videos[*row.video].file.name;
   }
   const MusicAlbum* album = albumOf(row);
   return album != nullptr ? std::string_view(album->title) : std::string_view(row.name);
@@ -1092,6 +1199,9 @@ std::string_view LibraryPane::nameOf(const Row& row) const {
 std::string LibraryPane::keyOf(const Row& row) const {
   if (const MusicTrack* track = trackOf(row)) {
     return track->path.native();
+  }
+  if (row.video.has_value()) {
+    return m_videos[*row.video].file.path.native();
   }
   if (const MusicAlbum* album = albumOf(row)) {
     return albumPage(m_library, *album).key;
@@ -1110,6 +1220,40 @@ bool LibraryPane::hasKey(const Row& row, std::string_view key) const {
 bool LibraryPane::listsSongs() const {
   using enum LibraryPage::Kind;
   return m_page.kind == Songs || m_page.kind == Album || m_page.kind == Playlist || m_page.kind == Search;
+}
+
+bool LibraryPane::showsAlbums() const {
+  using enum LibraryPage::Kind;
+  return m_page.kind == Albums || m_page.kind == Artist || m_page.kind == Lately;
+}
+
+bool LibraryPane::showsVideos() const {
+  return m_page.kind == LibraryPage::Kind::Videos || m_page.kind == LibraryPage::Kind::Watching;
+}
+
+const std::filesystem::path* LibraryPane::videoAt(std::size_t index) const {
+  return index < m_rows.size() && m_rows[index].video.has_value() ? &m_videos[*m_rows[index].video].file.path : nullptr;
+}
+
+void LibraryPane::picturesChanged() {
+  if (!m_videos.empty()) {
+    markLayoutDirty();
+  }
+}
+
+void LibraryPane::lengthsChanged() {
+  if (m_videos.empty()) {
+    return;
+  }
+  ++m_videoRevision;
+  if (m_grid != nullptr) {
+    m_grid->notifyDataChanged();
+    return;
+  }
+  for (const Video& video : m_videos) {
+    m_longest = std::max(m_longest, m_media.videos.length(video.file).value_or(0.0));
+  }
+  m_list->markLayoutDirty();
 }
 
 const std::filesystem::path* LibraryPane::songAt(std::size_t index) const {
@@ -1186,8 +1330,20 @@ float LibraryPane::rowHeight() const {
 }
 
 float LibraryPane::itemTop(std::size_t index) const {
-  const std::size_t row = m_grid != nullptr ? index / m_grid->layoutColumns() : index;
-  return m_headingHeight + static_cast<float>(row) * itemHeight();
+  if (m_grid == nullptr) {
+    return m_headingHeight + static_cast<float>(index) * itemHeight();
+  }
+  const std::size_t columns = std::max<std::size_t>(1, m_grid->layoutColumns());
+  float top = m_headingHeight;
+  std::size_t first = 0; // of the item's section
+  for (const Section& section : m_sections | std::views::drop(1)) {
+    if (section.first > index) {
+      break;
+    }
+    top += m_headingHeight + static_cast<float>((section.first - first + columns - 1) / columns) * itemHeight();
+    first = section.first;
+  }
+  return top + static_cast<float>((index - first) / columns) * itemHeight();
 }
 
 void LibraryPane::savePlace() {
@@ -1325,6 +1481,14 @@ bool LibraryPane::onKey(const KeyboardEvent& event) {
     return step(page());
   }
   // The keyboard's way to the row's menu.
+  if (event.sym == XKB_KEY_Menu && cursor.has_value() && m_grid != nullptr && videoAt(*cursor) != nullptr) {
+    float x = 0.0F;
+    float y = 0.0F;
+    if (m_grid->absoluteAnchorForIndex(*cursor, x, y)) {
+      m_host.menu(*cursor, x, y);
+    }
+    return true;
+  }
   if (event.sym == XKB_KEY_Menu && cursor.has_value() && m_rowAdapter != nullptr && m_rowAdapter->hasItemMenu()) {
     float x = 0.0F;
     float y = 0.0F;
@@ -1376,7 +1540,7 @@ void LibraryPane::press(std::optional<std::size_t> index) {
     }
     m_pressed = index;
   }
-  const float to = index.has_value() ? Style::pressScale(AlbumTile::cellWidth(1.0F)) : 1.0F;
+  const float to = index.has_value() ? Style::pressScale((showsVideos() ? m_cellWidth / m_scale : AlbumTile::cellWidth(1.0F))) : 1.0F;
   m_pressAnim = animations->drive(
       m_pressAnim, m_pressScale, to, Style::spring(index.has_value() ? Tokens::springPress : Tokens::springRelease),
       [this](float scale) {
@@ -1465,8 +1629,16 @@ void LibraryPane::activate(std::size_t index) {
     return;
   }
   const Row& row = m_rows[index];
+  if (row.video.has_value()) {
+    m_host.watch(m_videos[*row.video].file.path);
+    return;
+  }
   switch (m_page.kind) {
+  case LibraryPage::Kind::Home:
+  case LibraryPage::Kind::Videos:
+  case LibraryPage::Kind::Watching: break;
   case LibraryPage::Kind::Albums:
+  case LibraryPage::Kind::Lately:
   case LibraryPage::Kind::Artist: m_host.open({.kind = LibraryPage::Kind::Album, .key = keyOf(row)}); break;
   case LibraryPage::Kind::Artists: m_host.open({.kind = LibraryPage::Kind::Artist, .key = keyOf(row)}); break;
   case LibraryPage::Kind::Playlists: m_host.open({.kind = LibraryPage::Kind::Playlist, .key = keyOf(row)}); break;

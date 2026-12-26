@@ -16,7 +16,8 @@
     "view-leave-fullscreen": "Leave Full Screen",
     "player-mute": "Mute",
     "player-shuffle": "Shuffle",
-    "player-repeat": "Repeat"
+    "player-repeat": "Repeat",
+    "file-open": "Open…"
   },
   "menu": {
     "playback": "Playback"
@@ -31,7 +32,7 @@
     "playlist": "Playlist, {count} song",
     "playlist-plural": "Playlist, {count} songs",
     "nothing": "Nothing found",
-    "nothing-hint": "No song, album, artist or playlist matches “{query}”"
+    "nothing-hint": "No song, album, artist, playlist or video matches “{query}”"
   },
   "playlist": {
     "new": "New Playlist",
@@ -72,8 +73,13 @@
       "untagged-hint": "Songs without album details are in Songs",
       "songs": "No songs",
       "playlists": "No playlists",
-      "playlists-hint": "Press + on a song to start one"
-    }
+      "playlists-hint": "Press + on a song to start one",
+      "videos": "No videos",
+      "videos-hint": "Videos in your Videos folder appear here",
+      "watching-hint": "A video that you stop before its end appears here"
+    },
+    "videos": "Videos",
+    "video": "Video"
   },
   "pip": {
     "title": "Picture in Picture",
@@ -193,5 +199,21 @@
     "look-up-now": "Look Up on LRCLIB",
     "always-menu": "Always Look Up on LRCLIB",
     "bad-file": "No lyrics in “{name}”"
+  },
+  "home": {
+    "title": "Home",
+    "watching": "Keep watching",
+    "lately": "Added lately",
+    "all": "See all",
+    "left": "{hours} h {minutes} min left",
+    "left-hours": "{hours} h left",
+    "left-minutes": "{minutes} min left",
+    "left-moment": "Less than a minute left",
+    "from": "{left}, from {folder}",
+    "next": "Next in {folder}",
+    "from-start": "Play from the Beginning",
+    "show": "Show in Files",
+    "remove": "Remove from Keep Watching",
+    "gone": "This video is no longer there"
   }
 }

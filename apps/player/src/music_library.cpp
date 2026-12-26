@@ -10,6 +10,7 @@
 #include "core/sys/sys.h"
 
 #include <algorithm>
+#include <fcntl.h>
 #include <fstream>
 #include <unistd.h>
 #include <thread>
@@ -43,6 +44,22 @@ namespace {
     return ::stat(path.c_str(), &st) == 0 ? sys::mtimeNs(st) : 0;
   }
 
+  // A copied song often keeps the date of the original: the day the file was made here tells more, where the disk notes it.
+  std::int64_t addedOf(const fs::path& path) {
+#if defined(__APPLE__)
+    struct stat st {};
+    if (::stat(path.c_str(), &st) == 0) {
+      return static_cast<std::int64_t>(st.st_birthtimespec.tv_sec) * 1'000'000'000 + st.st_birthtimespec.tv_nsec;
+    }
+#elif defined(STATX_BTIME)
+    struct statx stx {};
+    if (::statx(AT_FDCWD, path.c_str(), 0, STATX_BTIME, &stx) == 0 && (stx.stx_mask & STATX_BTIME) != 0 && stx.stx_btime.tv_sec > 0) {
+      return static_cast<std::int64_t>(stx.stx_btime.tv_sec) * 1'000'000'000 + stx.stx_btime.tv_nsec;
+    }
+#endif
+    return mtimeOf(path);
+  }
+
   std::optional<std::string> readWhole(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
     std::string text{std::istreambuf_iterator<char>(in), {}};
@@ -55,7 +72,7 @@ namespace {
   nlohmann::json toJson(const MusicTrack& t) {
     return {{"path", t.path.string()}, {"title", t.title}, {"artist", t.artist}, {"albumArtist", t.albumArtist},
             {"album", t.album}, {"track", t.track}, {"disc", t.disc}, {"year", t.year}, {"duration", t.duration},
-            {"mtime", t.mtimeNs}, {"art", t.hasArt}};
+            {"mtime", t.mtimeNs}, {"added", t.addedNs}, {"art", t.hasArt}};
   }
 
   MusicTrack fromJson(const nlohmann::json& j) {
@@ -70,6 +87,7 @@ namespace {
     t.year = j.value("year", "");
     t.duration = j.value("duration", 0.0);
     t.mtimeNs = j.value("mtime", std::int64_t{0});
+    t.addedNs = j.value("added", std::int64_t{0});
     t.hasArt = j.value("art", false);
     return t;
   }
@@ -211,6 +229,7 @@ std::vector<MusicAlbum> MusicLibrary::groupAlbums(const std::vector<MusicTrack>&
       mixedArtists[key] = true;
     }
     album.tracks.push_back(i);
+    album.addedNs = std::max(album.addedNs, t.addedNs);
   }
   for (const auto& [key, mixed] : mixedArtists) {
     byKey[key].artist = "Various Artists";
@@ -597,6 +616,7 @@ void MusicLibrary::scan(std::function<void()> done, std::function<void()> finish
     auto result = std::make_shared<Result>();
     std::size_t opened = 0;
     std::size_t kept = 0;
+    bool dated = false; // a cache from before songs had the day they came
     std::error_code ec;
     // Own walk: a folder that fails to read (EIO on a network mount) is skipped, not the rest of the library.
     std::vector<fs::path> pending{m_root};
@@ -616,14 +636,20 @@ void MusicLibrary::scan(std::function<void()> done, std::function<void()> finish
           continue;
         }
         const std::int64_t mtime = mtimeOf(path);
-        if (const auto k = known.find(path.string()); k != known.end() && k->second.mtimeNs == mtime) {
+        const auto k = known.find(path.string());
+        // A song with other tags is the one it was: only a new file is new.
+        const std::int64_t added = k != known.end() && k->second.addedNs != 0 ? k->second.addedNs : addedOf(path);
+        if (k != known.end() && k->second.mtimeNs == mtime) {
+          dated = dated || k->second.addedNs != added;
           result->tracks.push_back(k->second);
+          result->tracks.back().addedNs = added;
           ++kept;
           continue;
         }
         MusicTrack track;
         ++opened;
         if (readTags(path, track, &stop)) {
+          track.addedNs = added;
           result->tracks.push_back(std::move(track));
         }
       }
@@ -650,7 +676,7 @@ void MusicLibrary::scan(std::function<void()> done, std::function<void()> finish
     result->playlists = readPlaylists(m_root / "Playlists");
     result->search = std::make_unique<LibrarySearch>(result->tracks, result->albums, result->songs, result->playlists);
 
-    if (!result->sameTracks) {
+    if (!result->sameTracks || dated) {
       writeCache(result->tracks);
     }
     kLog.debug("scan read {} files", opened);
