@@ -34,6 +34,7 @@ struct BluetoothAgent::Impl {
   std::unique_ptr<sdbus::IProxy> agentManager;
   BluetoothAgent::RequestCallback requestCallback;
 
+  std::uint64_t lastId = 0;
   BluetoothPairingRequest pending;
   std::optional<sdbus::Result<std::string>> pendingString;
   std::optional<sdbus::Result<std::uint32_t>> pendingUint;
@@ -57,6 +58,21 @@ struct BluetoothAgent::Impl {
     pendingVoid.reset();
   }
 
+  // Replaces a display that holds no reply; every other request was refused before.
+  void begin(BluetoothPairingKind kind, std::string device) {
+    clearPending();
+    pending.id = ++lastId;
+    pending.kind = kind;
+    pending.devicePath = std::move(device);
+  }
+
+  void end() {
+    clearPending();
+    if (requestCallback) {
+      requestCallback(pending);
+    }
+  }
+
   void fireCallback() {
     if (requestCallback) {
       requestCallback(pending);
@@ -76,7 +92,7 @@ struct BluetoothAgent::Impl {
     if (pendingVoid) {
       pendingVoid->returnError(sdbus::Error{kErrRejected, "user canceled"});
     }
-    clearPending();
+    end();
   }
 
   void onRequestPinCode(sdbus::Result<std::string>&& result, sdbus::ObjectPath device) {
@@ -84,9 +100,7 @@ struct BluetoothAgent::Impl {
       rejectIfBusy(result, "RequestPinCode");
       return;
     }
-    clearPending();
-    pending.kind = BluetoothPairingKind::PinCode;
-    pending.devicePath = std::move(device);
+    begin(BluetoothPairingKind::PinCode, std::move(device));
     pendingString = std::move(result);
     fireCallback();
   }
@@ -96,9 +110,7 @@ struct BluetoothAgent::Impl {
       rejectIfBusy(result, "DisplayPinCode");
       return;
     }
-    clearPending();
-    pending.kind = BluetoothPairingKind::DisplayPinCode;
-    pending.devicePath = std::move(device);
+    begin(BluetoothPairingKind::DisplayPinCode, std::move(device));
     pending.pin = std::move(pincode);
     pendingVoid = std::move(result);
     fireCallback();
@@ -109,9 +121,7 @@ struct BluetoothAgent::Impl {
       rejectIfBusy(result, "RequestPasskey");
       return;
     }
-    clearPending();
-    pending.kind = BluetoothPairingKind::Passkey;
-    pending.devicePath = std::move(device);
+    begin(BluetoothPairingKind::Passkey, std::move(device));
     pendingUint = std::move(result);
     fireCallback();
   }
@@ -130,9 +140,7 @@ struct BluetoothAgent::Impl {
     if (blocking()) {
       return;
     }
-    clearPending();
-    pending.kind = BluetoothPairingKind::DisplayPasskey;
-    pending.devicePath = device;
+    begin(BluetoothPairingKind::DisplayPasskey, device);
     pending.passkey = passkey;
     pending.entered = entered;
     if (requestCallback) {
@@ -145,9 +153,7 @@ struct BluetoothAgent::Impl {
       rejectIfBusy(result, "RequestConfirmation");
       return;
     }
-    clearPending();
-    pending.kind = BluetoothPairingKind::Confirm;
-    pending.devicePath = std::move(device);
+    begin(BluetoothPairingKind::Confirm, std::move(device));
     pending.passkey = passkey;
     pendingVoid = std::move(result);
     fireCallback();
@@ -158,9 +164,7 @@ struct BluetoothAgent::Impl {
       rejectIfBusy(result, "RequestAuthorization");
       return;
     }
-    clearPending();
-    pending.kind = BluetoothPairingKind::Authorize;
-    pending.devicePath = std::move(device);
+    begin(BluetoothPairingKind::Authorize, std::move(device));
     pendingVoid = std::move(result);
     fireCallback();
   }
@@ -170,9 +174,7 @@ struct BluetoothAgent::Impl {
       rejectIfBusy(result, "AuthorizeService");
       return;
     }
-    clearPending();
-    pending.kind = BluetoothPairingKind::AuthorizeService;
-    pending.devicePath = std::move(device);
+    begin(BluetoothPairingKind::AuthorizeService, std::move(device));
     pending.uuid = std::move(uuid);
     pendingVoid = std::move(result);
     fireCallback();
@@ -265,6 +267,7 @@ BluetoothAgent::~BluetoothAgent() {
   if (m_impl == nullptr) {
     return;
   }
+  m_impl->requestCallback = {};
   m_impl->cancelPending();
   try {
     auto agentManager = sdbus::createProxy(m_impl->bus.connection(), kBluezBusName, kBluezRoot);
@@ -280,40 +283,34 @@ void BluetoothAgent::setRequestCallback(RequestCallback callback) {
   }
 }
 
-void BluetoothAgent::acceptConfirm() {
-  if (m_impl == nullptr || !m_impl->pendingVoid) {
-    m_impl->clearPending();
+void BluetoothAgent::acceptConfirm(std::uint64_t id) {
+  if (m_impl->pending.id != id || !m_impl->hasPending()) {
     return;
   }
-  m_impl->pendingVoid->returnResults();
-  m_impl->clearPending();
-}
-
-void BluetoothAgent::rejectConfirm() {
-  if (m_impl == nullptr) {
-    return;
+  if (m_impl->pendingVoid) {
+    m_impl->pendingVoid->returnResults();
   }
-  m_impl->cancelPending();
+  m_impl->end();
 }
 
-void BluetoothAgent::submitPin(const std::string& pin) {
-  if (m_impl == nullptr || !m_impl->pendingString) {
+void BluetoothAgent::submitPin(std::uint64_t id, const std::string& pin) {
+  if (m_impl->pending.id != id || !m_impl->pendingString) {
     return;
   }
   m_impl->pendingString->returnResults(pin);
-  m_impl->clearPending();
+  m_impl->end();
 }
 
-void BluetoothAgent::submitPasskey(std::uint32_t passkey) {
-  if (m_impl == nullptr || !m_impl->pendingUint) {
+void BluetoothAgent::submitPasskey(std::uint64_t id, std::uint32_t passkey) {
+  if (m_impl->pending.id != id || !m_impl->pendingUint) {
     return;
   }
   m_impl->pendingUint->returnResults(passkey);
-  m_impl->clearPending();
+  m_impl->end();
 }
 
-void BluetoothAgent::cancelPending() {
-  if (m_impl != nullptr) {
+void BluetoothAgent::cancel(std::uint64_t id) {
+  if (m_impl->pending.id == id && m_impl->hasPending()) {
     m_impl->cancelPending();
   }
 }
