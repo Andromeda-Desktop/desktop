@@ -284,6 +284,16 @@ void PersistentPanelHost::closeAll() {
   }
 }
 
+void PersistentPanelHost::onOutputRemoved(wl_output* output) {
+  for (;;) {
+    const auto it = std::ranges::find(m_instances, output, [](const auto& instance) { return instance->output; });
+    if (it == m_instances.end()) {
+      return;
+    }
+    destroyInstance(it);
+  }
+}
+
 void PersistentPanelHost::destroyInstance(std::vector<std::unique_ptr<Instance>>::iterator it) {
   auto instance = std::move(*it);
   m_instances.erase(it);
