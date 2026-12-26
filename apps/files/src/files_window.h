@@ -436,12 +436,13 @@ private:
   std::shared_ptr<class SmartFolderSheet> m_smartSheet;
   std::string m_smartShown;
   void presentSmartSheet(struct SmartFolder folder, std::string original);
-  folder_compare::Result m_compare; // the last compare that landed
+  folder_compare::Result m_compare; // empty while a compare runs
   std::uint64_t m_compareRun = 0;   // a newer run drops older answers
   std::deque<std::pair<std::filesystem::path, std::vector<std::filesystem::path>>> m_syncQueue; // into, sources
+  bool m_syncing = false; // from the press until the last of m_syncQueue has ended
   void runSyncQueue();
   void refreshCompare();
-  std::pair<std::filesystem::path, std::filesystem::path> m_comparedDirs; // the panes' folders at the last compare
+  std::pair<std::filesystem::path, std::filesystem::path> m_comparedDirs; // the panes' folders at the last compare's start
   void runTagOps();
   AppWindow& m_window;
   // Split view (F3, FILES-UI-SPEC §13): pane 1 exists only while split. m_browser is the active pane: it takes the
