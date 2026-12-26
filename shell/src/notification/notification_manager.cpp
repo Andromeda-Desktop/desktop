@@ -839,7 +839,9 @@ bool NotificationManager::close(uint32_t id, CloseReason reason) {
     cb(closed, NotificationEvent::Closed);
   }
 
-  const bool deferDBusClose = reason == CloseReason::Expired && notificationHasInvokableActions(closed);
+  // Only the history entry can still invoke an action; with none, nothing would send a deferred signal.
+  const bool deferDBusClose =
+      reason == CloseReason::Expired && notificationHasInvokableActions(closed) && m_historyIndex.contains(id);
   if (deferDBusClose) {
     m_pendingDBusClose.emplace(id, PendingClose{.owner = closed.owner, .sender = closed.sender});
   } else {

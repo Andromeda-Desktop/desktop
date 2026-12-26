@@ -150,6 +150,31 @@ int main() {
   TEST_CHECK(!withdrawManager.hasUnreadNotificationHistory());
   TEST_CHECK(withdrawStateChanges == 4);
 
+  // An expired one with actions waits for its history entry; without an entry it reports at once, and once.
+  NotificationManager expiryManager;
+  std::vector<std::pair<uint32_t, CloseReason>> expiryCloses;
+  expiryManager.setCloseCallback([&expiryCloses](uint32_t id, CloseReason reason, const std::string&) {
+    expiryCloses.emplace_back(id, reason);
+  });
+  const auto addWithAction = [&expiryManager](std::string summary, bool transient) {
+    return expiryManager.addOrReplace(
+        NotificationRequest{
+            .appName = "history-test",
+            .summary = std::move(summary),
+            .transient = transient,
+            .actions = {"default", "Open"},
+        }
+    );
+  };
+  const uint32_t keptId = addWithAction("kept", false);
+  const uint32_t transientId = addWithAction("transient", true);
+  TEST_CHECK(expiryManager.close(keptId, CloseReason::Expired) && expiryCloses.empty());
+  TEST_CHECK(expiryManager.close(transientId, CloseReason::Expired));
+  TEST_CHECK(!expiryManager.hasPendingDBusClose(transientId));
+  TEST_CHECK(expiryCloses.size() == 1 && expiryCloses.front() == std::pair(transientId, CloseReason::Expired));
+  expiryManager.flushPersistedHistory();
+  TEST_CHECK(expiryCloses.size() == 2 && expiryCloses.back().first == keptId);
+
   // The dock counts what is unread for an app by its id, also for one that ends in ".desktop" by itself.
   NotificationManager dockManager;
   for (const char* entry : {"org.telegram.desktop", "org.telegram.desktop.desktop", "krita.desktop"}) {
