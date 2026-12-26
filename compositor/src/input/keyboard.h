@@ -127,6 +127,9 @@ namespace andromeda {
     wl_event_source* m_repeatTimer = nullptr; // made in the constructor, removed in the destructor; null: no repeat
     // Keycodes whose press a keybind consumed, so the release is withheld from the focused client too.
     std::unordered_set<uint32_t> m_consumedKeycodes;
+    // Keycodes whose press reached the focused client, so an input method that takes the keyboard before the release
+    // does not get it instead.
+    std::unordered_set<uint32_t> m_clientKeycodes;
     // Release actions of binds whose key is still down, by keycode.
     std::unordered_map<uint32_t, Keybind> m_releaseBinds;
     void runReleaseBind(uint32_t keycode);

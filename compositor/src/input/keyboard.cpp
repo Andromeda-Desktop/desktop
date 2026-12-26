@@ -908,6 +908,10 @@ namespace andromeda {
     if (grab == nullptr) {
       return KeyResult::Pass;
     }
+    // The client saw this key go down before the grab began: the release is its own, or the key repeats there.
+    if (m_clientKeycodes.erase(event.keycode) > 0 && event.state == WL_KEYBOARD_KEY_STATE_RELEASED) {
+      return KeyResult::Pass;
+    }
     wlr_input_method_keyboard_grab_v2_set_keyboard(grab, m_keyboard);
     wlr_input_method_keyboard_grab_v2_send_key(
         grab, event.time_msec, event.keycode, static_cast<wl_keyboard_key_state>(event.state)
@@ -923,7 +927,13 @@ namespace andromeda {
     const Overview* overview = m_server->overview();
     const bool overviewOwnsKeyboard =
         overview != nullptr && overview->active() && seat->keyboard_state.focused_surface == nullptr;
+    if (event.state == WL_KEYBOARD_KEY_STATE_RELEASED) {
+      m_clientKeycodes.erase(event.keycode);
+    }
     if (!overviewOwnsKeyboard) {
+      if (event.state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+        m_clientKeycodes.insert(event.keycode);
+      }
       wlr_seat_set_keyboard(seat, m_keyboard);
       wlr_seat_keyboard_notify_key(
           seat, event.time_msec, event.keycode, static_cast<wl_keyboard_key_state>(event.state)
