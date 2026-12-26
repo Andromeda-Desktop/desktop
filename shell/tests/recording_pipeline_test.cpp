@@ -303,9 +303,10 @@ namespace {
 
   void gateClassInit(gpointer klass, gpointer /*data*/) {
     auto* objectClass = G_OBJECT_CLASS(klass);
-    auto* elementClass = GST_ELEMENT_CLASS(klass);
+    // The checking macros call into a library the tests load on first use only.
+    auto* elementClass = static_cast<GstElementClass*>(klass);
     g_gateParentObjectClass = G_OBJECT_CLASS(g_type_class_peek_parent(klass));
-    g_gateParentElementClass = GST_ELEMENT_CLASS(g_type_class_peek_parent(klass));
+    g_gateParentElementClass = static_cast<GstElementClass*>(g_type_class_peek_parent(klass));
     objectClass->dispose = gateDispose;
     elementClass->change_state = gateChangeState;
     gstreamer().gst_element_class_set_static_metadata(
