@@ -711,6 +711,7 @@ private:
   std::vector<OutputHeadConfig> m_displayEdits;
   // The server state m_displayEdits was last reconciled with.
   std::vector<OutputHeadConfig> m_displayBaseline;
+  // Without mode handles: a display can change its mode or reconnect before the revert.
   std::vector<OutputHeadConfig> m_displayRevertTo;
   std::vector<OutputHeadConfig> m_displayTried;
   // Heads a closed lid held off when the revert was taken: their "off" was the hold, so a revert leaves them as they are.

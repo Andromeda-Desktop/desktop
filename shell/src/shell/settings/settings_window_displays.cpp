@@ -255,7 +255,7 @@ void SettingsWindow::applyDisplays(std::vector<OutputHeadConfig> config, bool co
     if (headConfig.scale <= 0.0) {
       headConfig.scale = 1.0;
     }
-    if (headConfig.mode == nullptr) {
+    if (headConfig.mode == nullptr && !headConfig.savedMode.has_value()) {
       const auto& heads = m_outputManagement->heads();
       if (const auto headIt = std::ranges::find(heads, headConfig.name, &OutputHead::name);
           headIt != heads.end() && !headIt->modes.empty()) {
@@ -264,9 +264,10 @@ void SettingsWindow::applyDisplays(std::vector<OutputHeadConfig> config, bool co
       }
     }
   }
-  std::vector<OutputHeadConfig> previous = currentDisplayConfigs(*m_outputManagement);
+  std::vector<OutputHeadConfig> previous;
   std::vector<std::string> held;
-  for (const OutputHeadConfig& head : previous) {
+  for (const OutputHead& head : m_outputManagement->heads()) {
+    previous.push_back(OutputManagement::savedConfig(head));
     if (m_mirrorControl != nullptr && m_mirrorControl->property(head.name, "lid_hold") == "1") {
       held.push_back(head.name);
     }
