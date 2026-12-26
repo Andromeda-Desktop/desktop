@@ -334,8 +334,7 @@ void ImageProgram::draw(
     glUniformMatrix3fv(m_transformLocation, 1, GL_FALSE, transform.m.data());
   }
   uniform1i(Uniform::Premultiplied, m_premultipliedLocation, premultiplied ? 1 : 0);
-  // The fragment shader returns before any straight-alpha material uniforms in this mode.
-  // A skipped uniform keeps its last uploaded cache value; a later active branch still compares and uploads it.
+  // The premultiplied shader branch reads no straight-alpha material uniforms.
   if (!premultiplied) {
     uniform4f(Uniform::Tint, m_tintLocation, tint.r, tint.g, tint.b, tint.a);
     uniform1i(Uniform::Monochrome, m_monochromeLocation, monochromeTint ? 1 : 0);
