@@ -297,9 +297,17 @@ Rules:
 
 ### 9.20 Photo library
 
-- Photos opens on the library: every photo and video below Pictures, by the day it was taken, the newest first. The day
-  is the file's own date, then the date in its name, then the file's time. A file that comes, goes or changes shows by
-  itself, and the photo at the top of the view stays where it is.
+- Photos opens on the library: every photo and video on this computer and the drives in it, by the day it was taken, the
+  newest first. There is no folder to add and nothing to set up. The day is the file's own date, then the date in its
+  name, then the file's time. A file that comes, goes or changes shows by itself, and the photo at the top of the view
+  stays where it is.
+- Everything in Pictures shows. From everywhere else come the photos and videos that a camera or a phone took, and a picture
+  saved from a chat (`photo_rule.cpp`): the file names its camera or place, lies in a camera's folder (DCIM) or has a name
+  that cameras give. Not there: screenshots, wallpapers, small pictures, picture shops' photos, all that a chat app
+  received, films, and what belongs to a program, a game or a project. A copy of a photo shows once.
+- Where they are comes from the file index that search uses, so nothing reads the disks twice. Hidden and private folders and
+  network drives are not in it. A drive's photos go when it is pulled out and are back when it is. Without the index,
+  Pictures shows.
 - The header is one row: the title, the tabs All, Starred, Videos and Places in the middle of the window, and the search
   at the end, 212 wide and not under 120. The title gives way first. Under it there are only photos: no sidebar, no
   toolbar.

@@ -7,6 +7,7 @@
 #include "core/log.h"
 #include "i18n/i18n.h"
 #include "offline_map.h"
+#include "photo_rule.h"
 #include "protocols/xdg_dirs.h"
 #include "state_file.h"
 
@@ -24,6 +25,7 @@
 #include <sys/stat.h>
 #include <system_error>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace fs = std::filesystem;
@@ -31,7 +33,9 @@ namespace fs = std::filesystem;
 namespace {
   constexpr Logger kLog("photo-library");
   constexpr std::int64_t kSecondNs = 1'000'000'000;
-  constexpr std::string_view kCacheHead = "andromeda photo library 1";
+  constexpr std::string_view kCacheHead = "andromeda photo library 2";
+  constexpr auto kStep = std::chrono::seconds(2); // a long first look shows what it has this often
+  constexpr std::size_t kMostKnown = 500'000; // files the cache holds
   constexpr std::size_t kPlacePreview = 5; // photos a place shows on the Places page
 
   struct Known {
@@ -114,12 +118,6 @@ namespace {
 
   std::string stem(const fs::path& path) { return (path.parent_path() / fold(path.stem().string())).string(); }
 
-  bool isRaw(std::string_view type) {
-    static constexpr std::array<std::string_view, 14> kKinds{"dcraw", "adobe-dng", "canon-cr", "nikon-n", "sony-a", "sony-s", "fuji-raf",
-                                                             "olympus-orf", "panasonic-r", "pentax-pef", "samsung-srw", "kodak-", "minolta-mrw", "sigma-x3f"};
-    return type.starts_with("image/x-") && std::ranges::any_of(kKinds, [&](std::string_view kind) { return type.substr(8).starts_with(kind); });
-  }
-
   std::string dateText(const std::tm& day, const char* format) {
     std::array<char, 96> out{};
     std::string text(out.data(), std::strftime(out.data(), out.size(), format, &day));
@@ -183,16 +181,135 @@ namespace {
 
 namespace photo_library {
 
-  Answer read(const fs::path& folder, const fs::path& cacheFile, const PlaceOf& placeOf, const std::weak_ptr<bool>& alive) {
+  namespace {
+    class Reader {
+    public:
+      Reader(const fs::path& cacheFile, const PlaceOf& placeOf, const Done& soFar)
+          : m_cacheFile(cacheFile), m_placeOf(placeOf), m_soFar(soFar), m_cache(readCache(cacheFile)) {
+        m_next.reserve(m_cache.size());
+      }
+
+      std::vector<fs::path> folders;
+      [[nodiscard]] std::size_t opened() const { return m_opened; }
+
+      // `below` set: the file counts only if it is a photo.
+      void add(const fs::path& file, const fs::path& folder, const fs::path* below) {
+        auto info = statFile(file);
+        if (!info) {
+          return;
+        }
+        const std::string type = info->contentType;
+        const bool video = type.starts_with("video/");
+        if (below != nullptr ? !photo_rule::possible(file, *below, type) : !video && !type.starts_with("image/")) {
+          return;
+        }
+        std::string path = file.string();
+        const auto known = m_cache.find(path);
+        Known now{.mtimeNs = info->mtimeNs, .size = info->size, .facts = {}};
+        if (known != m_cache.end() && known->second.mtimeNs == now.mtimeNs && known->second.size == now.size) {
+          now.facts = std::move(known->second.facts);
+        } else {
+          showSoFar();
+          now.facts = readMediaFacts(file, type, info->mtimeNs);
+          ++m_opened;
+        }
+        const MediaFacts& facts = m_next.insert_or_assign(path, std::move(now)).first->second.facts;
+        // A copy on a second drive is the same photo: the first one met stands for both.
+        const std::string same = std::format("{}/{}/{}", facts.taken, info->size, fold(file.filename().string()));
+        if (below != nullptr) {
+          if (!photo_rule::isPhoto(file, *below, type, facts) || m_seen.contains(same)) {
+            return;
+          }
+        }
+        m_seen.insert(same);
+        LibraryPhoto photo{.taken = facts.taken, .seconds = facts.seconds, .video = video, .raw = photo_rule::isRaw(type)};
+        photo.aspect = facts.width > 0 && facts.height > 0 ? static_cast<float>(facts.width) / static_cast<float>(facts.height)
+                                                           : video ? 16.0F / 9.0F : 1.5F;
+        if (facts.gps && m_placeOf) {
+          const auto [latitude, longitude] = *facts.gps;
+          const auto [place, fresh] = m_places.try_emplace({static_cast<int>(std::lround(latitude * 100.0)), static_cast<int>(std::lround(longitude * 100.0))});
+          if (fresh) {
+            place->second = m_placeOf(latitude, longitude);
+          }
+          photo.place = place->second;
+        }
+        photo.day = localDay(photo.taken);
+        // Paths are searched from the library's folder on: a word in every path would find everything.
+        photo.words = searchWords(photo, facts.camera, path.substr(std::min(path.size(), folder.native().size())));
+        info->addedNs = photo.taken * kSecondNs;
+        info->setNameKeepLabel(path);
+        photo.row = std::make_shared<const FileInfo>(std::move(*info));
+        m_photos.push_back(std::move(photo));
+      }
+
+      [[nodiscard]] std::shared_ptr<const Photos> photos() const {
+        auto photos = std::make_shared<Photos>(m_photos);
+        // The order the Gallery steps through: FileSortKey::Added, descending.
+        std::ranges::sort(*photos, [](const LibraryPhoto& a, const LibraryPhoto& b) {
+          return FileModelView::before(*a.row, *b.row, {.key = FileSortKey::Added, .descending = true, .foldersFirst = false});
+        });
+        std::unordered_map<std::string, std::ptrdiff_t> stills;
+        for (std::size_t i = 0; i < photos->size(); ++i) {
+          if (!(*photos)[i].video) {
+            stills.emplace(stem((*photos)[i].row->name), static_cast<std::ptrdiff_t>(i));
+          }
+        }
+        for (LibraryPhoto& photo : *photos) {
+          if (photo.video) {
+            const auto still = stills.find(stem(photo.row->name));
+            photo.still = still != stills.end() ? still->second : -1;
+          }
+        }
+        return photos;
+      }
+
+      // What was read of a file that is not in `places` now is still true when its drive is back, or the index.
+      void keep(const std::vector<fs::path>& places) {
+        if (m_cacheFile.empty()) {
+          return;
+        }
+        bool gone = false;
+        for (auto& [path, known] : m_cache) {
+          if (m_next.contains(path)) {
+            continue;
+          }
+          if (std::ranges::any_of(places, [&path](const fs::path& place) { return path.starts_with(place.native() + "/"); }) || m_next.size() >= kMostKnown) {
+            gone = true;
+          } else {
+            m_next.emplace(path, std::move(known));
+          }
+        }
+        if (m_opened > 0 || gone) {
+          writeCache(m_cacheFile, m_next);
+        }
+      }
+
+    private:
+      void showSoFar() {
+        if (m_soFar && std::chrono::steady_clock::now() - m_shown > kStep) {
+          m_soFar({.photos = photos(), .folders = folders, .more = true});
+          m_shown = std::chrono::steady_clock::now();
+        }
+      }
+
+      const fs::path& m_cacheFile;
+      const PlaceOf& m_placeOf;
+      const Done& m_soFar;
+      Cache m_cache;
+      Cache m_next;
+      Photos m_photos;
+      std::unordered_set<std::string> m_seen;
+      std::map<std::pair<int, int>, std::string> m_places; // by hundredths of a degree, about 1 km
+      std::size_t m_opened = 0;
+      std::chrono::steady_clock::time_point m_shown = std::chrono::steady_clock::now();
+    };
+  } // namespace
+
+  Answer read(const Sources& sources, const fs::path& cacheFile, const PlaceOf& placeOf, const std::weak_ptr<bool>& alive, const Done& soFar) {
     const auto start = std::chrono::steady_clock::now();
-    Cache cache = readCache(cacheFile);
-    Cache next;
-    next.reserve(cache.size());
-    std::size_t opened = 0;
-    std::map<std::pair<int, int>, std::string> places; // by hundredths of a degree, about 1 km
-    auto photos = std::make_shared<Photos>();
-    Answer out;
-    out.folders.push_back(folder);
+    const fs::path& folder = sources.folder;
+    Reader reader(cacheFile, placeOf, soFar);
+    reader.folders.push_back(folder);
     std::error_code ec;
     fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec);
     for (const fs::recursive_directory_iterator end; !ec && it != end; it.increment(ec)) {
@@ -205,87 +322,48 @@ namespace photo_library {
         if (dir) {
           it.disable_recursion_pending();
         }
-        continue;
-      }
-      if (dir) {
-        out.folders.push_back(it->path());
-        continue;
-      }
-      auto info = statFile(it->path());
-      if (!info) {
-        continue;
-      }
-      const std::string type = info->contentType;
-      const bool video = type.starts_with("video/");
-      if (!video && !type.starts_with("image/")) {
-        continue;
-      }
-      std::string path = it->path().string();
-      const auto known = cache.find(path);
-      Known now{.mtimeNs = info->mtimeNs, .size = info->size, .facts = {}};
-      if (known != cache.end() && known->second.mtimeNs == now.mtimeNs && known->second.size == now.size) {
-        now.facts = std::move(known->second.facts);
+      } else if (dir) {
+        reader.folders.push_back(it->path());
       } else {
-        now.facts = readMediaFacts(it->path(), type, info->mtimeNs);
-        ++opened;
-      }
-      LibraryPhoto photo{.taken = now.facts.taken, .seconds = now.facts.seconds, .video = video, .raw = isRaw(type)};
-      photo.aspect = now.facts.width > 0 && now.facts.height > 0 ? static_cast<float>(now.facts.width) / static_cast<float>(now.facts.height)
-                                                                 : video ? 16.0F / 9.0F : 1.5F;
-      if (now.facts.gps && placeOf) {
-        const auto [latitude, longitude] = *now.facts.gps;
-        const auto [place, fresh] = places.try_emplace({static_cast<int>(std::lround(latitude * 100.0)), static_cast<int>(std::lround(longitude * 100.0))});
-        if (fresh) {
-          place->second = placeOf(latitude, longitude);
-        }
-        photo.place = place->second;
-      }
-      photo.day = localDay(photo.taken);
-      // Paths are searched from the library's folder on: a word in every path would find everything.
-      photo.words = searchWords(photo, now.facts.camera, path.substr(std::min(path.size(), folder.native().size())));
-      info->addedNs = photo.taken * kSecondNs;
-      info->setNameKeepLabel(path);
-      photo.row = std::make_shared<const FileInfo>(std::move(*info));
-      photos->push_back(std::move(photo));
-      next.emplace(std::move(path), std::move(now));
-    }
-    // The order the Gallery steps through: FileSortKey::Added, descending.
-    std::ranges::sort(*photos, [](const LibraryPhoto& a, const LibraryPhoto& b) {
-      return FileModelView::before(*a.row, *b.row, {.key = FileSortKey::Added, .descending = true, .foldersFirst = false});
-    });
-    std::unordered_map<std::string, std::ptrdiff_t> stills;
-    for (std::size_t i = 0; i < photos->size(); ++i) {
-      if (!(*photos)[i].video) {
-        stills.emplace(stem((*photos)[i].row->name), static_cast<std::ptrdiff_t>(i));
+        reader.add(it->path(), folder, nullptr);
       }
     }
-    for (LibraryPhoto& photo : *photos) {
-      if (photo.video) {
-        const auto still = stills.find(stem(photo.row->name));
-        photo.still = still != stills.end() ? still->second : -1;
+    // The folder can be a link to another drive: its photos are not found a second time there.
+    std::string own = fs::weakly_canonical(folder, ec).string();
+    own = (ec || own.empty() ? folder.string() : own) + "/";
+    const std::string named = folder.string() + "/";
+    for (const Found& found : sources.found) {
+      if (alive.expired()) {
+        return {};
+      }
+      if (!found.file.native().starts_with(own) && !found.file.native().starts_with(named)) {
+        reader.add(found.file, found.below, &found.below);
       }
     }
-    if (!cacheFile.empty() && (opened > 0 || next.size() != cache.size())) {
-      writeCache(cacheFile, next);
-    }
-    kLog.info("{} photos and videos in {} folders, {} opened, {} ms", photos->size(), out.folders.size(), opened,
+    std::vector<fs::path> places = sources.roots;
+    places.push_back(folder);
+    reader.keep(places);
+    Answer out{.photos = reader.photos(), .folders = std::move(reader.folders)};
+    kLog.info("{} photos and videos in {} folders and {} files elsewhere, {} opened, {} ms", out.photos->size(), out.folders.size(),
+              sources.found.size(), reader.opened(),
               std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
-    out.photos = std::move(photos);
     return out;
   }
 
-  void load(const fs::path& folder, std::weak_ptr<bool> alive, std::function<void(Answer)> done) {
-    BlockingPool::instance().run([folder, alive = std::move(alive), done = std::move(done)] {
+  void load(Sources sources, std::weak_ptr<bool> alive, Done done) {
+    BlockingPool::instance().run([sources = std::move(sources), alive = std::move(alive), done = std::move(done)] {
       const fs::path cache = fs::path(xdg::cacheHome()) / "andromeda" / "photos" /
-                             std::format("library-{:016x}.tsv", static_cast<std::uint64_t>(std::hash<std::string>{}(folder.string())));
-      Answer answer = read(folder, cache, [](double latitude, double longitude) {
+                             std::format("library-{:016x}.tsv", static_cast<std::uint64_t>(std::hash<std::string>{}(sources.folder.string())));
+      const Done answer = [&](Answer now) {
+        DeferredCall::callLater([alive, done, now = std::move(now)]() mutable {
+          if (!alive.expired()) {
+            done(std::move(now));
+          }
+        });
+      };
+      answer(read(sources, cache, [](double latitude, double longitude) {
         return offline_map::nearestPlace(latitude, longitude).value_or(std::string());
-      }, alive);
-      DeferredCall::callLater([alive, done, answer = std::move(answer)]() mutable {
-        if (!alive.expired()) {
-          done(std::move(answer));
-        }
-      });
+      }, alive, answer));
     });
   }
 

@@ -1734,20 +1734,21 @@ test = "tests/e2e/files_search.sh"
 build = "shell"
 
 [[feature]]
-name = "apps: Photos, photo library"
-keywords = ["all photos", "photos by day", "timeline", "photo places", "starred photos", "videos", "search photos", "photo grid", "years", "pick photos", "live photo", "date taken"]
-module = "shell"
-entry = ["apps/files/src/photos_page.cpp", "apps/files/src/photo_library.cpp", "apps/files/src/media_facts.cpp", "libdesk-ui/src/ui/files/photo_grid.cpp", "libdesk-ui/src/ui/files/photo_rows.cpp"]
-test = "tests/e2e/photos_library.sh"
-build = "shell"
-
-[[feature]]
 name = "apps: Photos, photo edits"
 keywords = ["edit photo", "crop", "straighten", "brightness", "contrast", "highlights", "shadows", "black and white", "warmth", "original photo", "back to original", "draw on photo", "arrow", "text on photo", "marker", "blur a face", "hide", "redact"]
 module = "shell"
 entry = ["libdesk-ui/src/ui/files/photo_editor.cpp", "libdesk-ui/src/ui/files/photo_dial.cpp", "libdesk-ui/src/ui/files/photo_edit.cpp", "libdesk-ui/src/ui/files/photo_shader.cpp", "libdesk-ui/src/ui/files/photo_ink.cpp", "libdesk-ui/src/ui/files/photo_marks.cpp", "apps/files/src/files_window_photo.cpp", "apps/files/src/photo_save.cpp", "apps/files/src/photo_meta.cpp"]
 test = "tests/e2e/files_photo_edit.sh"
 build = "shell"
+
+[[feature]]
+name = "apps: Photos, photo library"
+keywords = ["all photos", "photos by day", "timeline", "photo places", "starred photos", "videos", "search photos", "photo grid", "years", "pick photos", "live photo", "date taken", "find photos", "photos in downloads", "what is a photo"]
+module = "shell"
+entry = ["apps/files/src/photos_page.cpp", "apps/files/src/photo_library.cpp", "apps/files/src/photo_rule.cpp", "apps/files/src/media_facts.cpp", "libdesk-ui/src/ui/files/photo_grid.cpp", "libdesk-ui/src/ui/files/photo_rows.cpp"]
+test = "tests/e2e/photos_library.sh"
+build = "shell"
+notes = "Photos outside Pictures come from the file index (libdesk-system/src/system/index_files.h) and count when photo_rule.cpp says so: tests/e2e/photos_finds.sh."
 
 [[feature]]
 name = "apps: Files tabs and Open In"

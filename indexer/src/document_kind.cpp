@@ -42,6 +42,8 @@ namespace andromeda::index {
         {"svg", FileKind::Image},     {"ico", FileKind::Image},    {"psd", FileKind::Image},   {"xcf", FileKind::Image},
         {"dng", FileKind::Image},     {"cr2", FileKind::Image},    {"cr3", FileKind::Image},   {"nef", FileKind::Image},
         {"arw", FileKind::Image},     {"raf", FileKind::Image},    {"orf", FileKind::Image},
+        {"rw2", FileKind::Image},     {"pef", FileKind::Image},    {"srw", FileKind::Image},   {"nrw", FileKind::Image},
+        {"mts", FileKind::Video},
         {"mp4", FileKind::Video},     {"mkv", FileKind::Video},    {"webm", FileKind::Video},  {"mov", FileKind::Video},
         {"avi", FileKind::Video},     {"m4v", FileKind::Video},    {"wmv", FileKind::Video},   {"flv", FileKind::Video},
         {"mpg", FileKind::Video},     {"mpeg", FileKind::Video},   {"3gp", FileKind::Video},   {"ogv", FileKind::Video},

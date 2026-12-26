@@ -26,6 +26,7 @@
 #include <glib.h>
 #include <set>
 #include <sstream>
+#include <system_error>
 #include <utility>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
@@ -36,6 +37,7 @@ namespace {
   constexpr Logger kLog("photos-page");
   constexpr float kSearchWidth = 212.0F;
   constexpr float kSearchMin = 120.0F;
+  constexpr auto kPatience = 250ms;
   constexpr std::size_t kMaxWatches = 4096; // the kernel gives each user a limited number
 
   fs::path picturesFolder() {
@@ -95,9 +97,19 @@ namespace {
 } // namespace
 
 PhotosPage::PhotosPage(FilesApp& app, AppWindow& window, FileBrowser& browser, Host host)
-    : m_app(app), m_window(window), m_browser(browser), m_host(std::move(host)) {}
+    : m_app(app), m_window(window), m_browser(browser), m_host(std::move(host)),
+      m_images("image", [this](IndexFiles::Found found) {
+        m_foundImages = std::move(found);
+        lookEverywhere();
+      }),
+      m_videos("video", [this](IndexFiles::Found found) {
+        m_foundVideos = std::move(found);
+        lookEverywhere();
+      }) {}
 
 PhotosPage::~PhotosPage() {
+  m_app.loop().removeSource(&m_images);
+  m_app.loop().removeSource(&m_videos);
   for (const DirectoryWatcher::WatchId id : m_watches) {
     m_app.watcher().unwatch(id);
   }
@@ -105,7 +117,25 @@ PhotosPage::~PhotosPage() {
 
 void PhotosPage::show() {
   apply();
-  load();
+  if (std::exchange(m_looking, true)) {
+    load();
+    return;
+  }
+  // The index answers in a moment. When it does not, the Pictures folder does not wait for it.
+  m_firstLoad.start(kPatience, [this] { load(); });
+  for (IndexFiles* files : {&m_images, &m_videos}) {
+    m_app.loop().addSource(files);
+    files->start();
+  }
+}
+
+// The images and the videos answer one after the other: one reading for both.
+void PhotosPage::lookEverywhere() {
+  if (m_photos == nullptr && !m_loading) {
+    m_firstLoad.start(m_foundImages.roots.empty() || m_foundVideos.roots.empty() ? kPatience : 0ms, [this] { load(); });
+  } else {
+    changedOnDisk();
+  }
 }
 
 void PhotosPage::load() {
@@ -113,14 +143,27 @@ void PhotosPage::load() {
     m_again = true;
     return;
   }
-  photo_library::load(picturesFolder(), m_alive, [this](photo_library::Answer answer) {
-    m_loading = false;
+  photo_library::Sources sources{.folder = picturesFolder(), .found = {}, .roots = m_foundImages.roots};
+  sources.found.reserve(m_foundImages.files.size() + m_foundVideos.files.size());
+  for (const IndexFiles::Found* found : {&m_foundImages, &m_foundVideos}) {
+    for (const IndexFiles::File& file : found->files) {
+      // The deepest of the drives it is on: one can be mounted inside the home folder.
+      const fs::path* below = nullptr;
+      for (const fs::path& root : found->roots) {
+        const bool holds = file.path.native().starts_with(root.native()) && (below == nullptr || root.native().size() > below->native().size());
+        below = holds ? &root : below;
+      }
+      sources.found.push_back({.file = file.path, .below = below != nullptr ? *below : fs::path()});
+    }
+  }
+  photo_library::load(std::move(sources), m_alive, [this](photo_library::Answer answer) {
+    m_loading = answer.more;
     m_photos = std::move(answer.photos);
     watch(answer.folders);
     const auto videos = std::ranges::count_if(*m_photos, &LibraryPhoto::video);
     kLog.info("photos: {} images, {} videos", std::ssize(*m_photos) - videos, videos); // tests/e2e/files_gallery.sh
     apply();
-    if (std::exchange(m_again, false)) {
+    if (!m_loading && std::exchange(m_again, false)) {
       changedOnDisk();
     }
   });
@@ -133,12 +176,18 @@ void PhotosPage::watch(const std::vector<fs::path>& folders) {
   for (const DirectoryWatcher::WatchId id : std::exchange(m_watches, {})) {
     m_app.watcher().unwatch(id);
   }
+  // What was put into a new folder before it was watched has told nobody.
+  m_again = m_again || (!m_folders.empty() && std::ranges::any_of(folders, [&](const fs::path& folder) { return !std::ranges::contains(m_folders, folder); }));
   m_folders = folders;
   for (std::size_t i = 0; i < std::min(folders.size(), kMaxWatches); ++i) {
-    const auto id = m_app.watcher().watch(folders[i], [this](DirectoryWatcher::Event event, const std::string& name, const std::string&) {
-      if (!name.starts_with('.') && event != DirectoryWatcher::Event::Created) { // a new file is complete when it is Written
-        changedOnDisk();
+    const auto id = m_app.watcher().watch(folders[i], [this, folder = folders[i]](DirectoryWatcher::Event event, const std::string& name, const std::string&) {
+      using Event = DirectoryWatcher::Event;
+      std::error_code ec;
+      // A new file is complete when it is Written, a new folder brings no such word.
+      if (name.starts_with('.') || event == Event::Changed || (event == Event::Created && !fs::is_directory(folder / name, ec))) {
+        return;
       }
+      changedOnDisk();
     });
     if (id >= 0) {
       m_watches.push_back(id);

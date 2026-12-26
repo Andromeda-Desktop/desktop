@@ -5,12 +5,14 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <chrono>
 #include <cstddef>
 #include <ctime>
 #include <fcntl.h>
 #include <string>
+#include <system_error>
 #include <unistd.h>
 #include <utility>
 
@@ -104,6 +106,102 @@ namespace {
     return std::nullopt;
   }
 
+  // "+27.7172+085.3240+1400/" (ISO 6709 in degrees): latitude, then longitude, each with its sign.
+  std::optional<std::pair<double, double>> position(std::string_view text) {
+    std::array<double, 2> out{};
+    for (double& value : out) {
+      if (text.empty() || (text[0] != '+' && text[0] != '-')) {
+        return std::nullopt;
+      }
+      const bool negative = text[0] == '-';
+      text.remove_prefix(1);
+      const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value, std::chars_format::fixed);
+      if (error != std::errc{}) {
+        return std::nullopt;
+      }
+      value = negative ? -value : value;
+      text.remove_prefix(static_cast<std::size_t>(end - text.data()));
+    }
+    return std::abs(out[0]) <= 90.0 && std::abs(out[1]) <= 180.0 ? std::optional(std::pair{out[0], out[1]}) : std::nullopt;
+  }
+
+  // The text of a tag, without control characters: it goes into a cache with one line per file.
+  std::string tidy(std::string_view text) {
+    std::string out;
+    for (const char c : text.substr(0, 128)) {
+      if (static_cast<unsigned char>(c) >= 0x20 && c != 0x7f) {
+        out += c;
+      }
+    }
+    return out;
+  }
+
+  // Who took a video, and where: the old QuickTime tags (udta: Android and most cameras) and the newer named ones
+  // (meta: iPhones, newer Androids).
+  void readMovieTags(const File& file, const Box& moov, MediaFacts& out) {
+    std::string make;
+    std::string model;
+    std::string where;
+    const auto udta = findBox(file, "udta", moov);
+    if (udta) {
+      const auto tag = [&](std::string_view type) -> std::string {
+        const auto found = findBox(file, type, *udta);
+        const std::string body = found ? file.read(found->body, static_cast<std::size_t>(std::min<std::uint64_t>(found->size, 256))) : std::string();
+        return body.size() > 4 ? body.substr(4, big(body, 0, 2).value_or(0)) : std::string();
+      };
+      make = tag("\xa9mak");
+      model = tag("\xa9mod");
+      where = tag("\xa9xyz");
+    }
+    auto meta = findBox(file, "meta", moov);
+    if (!meta && udta) {
+      meta = findBox(file, "meta", *udta); // where ffmpeg puts them
+    }
+    if (meta && meta->size >= 8 && meta->size <= kMaxMeta) {
+      if (file.read(meta->body + 4, 4) != "hdlr") { // MP4 has a version and flags first, QuickTime has not
+        meta->body += 4;
+        meta->size -= 4;
+      }
+      const auto names = findBox(file, "keys", *meta);
+      const auto list = findBox(file, "ilst", *meta);
+      if (names && list && names->size <= kMaxMeta) {
+        const std::string keys = file.read(names->body, static_cast<std::size_t>(names->size));
+        const std::uint64_t count = std::min<std::uint64_t>(big(keys, 4, 4).value_or(0), 256);
+        std::size_t at = 8;
+        for (std::uint64_t i = 1; i <= count; ++i) {
+          const auto size = big(keys, at, 4);
+          if (!size || *size < 8 || *size > keys.size() - at) {
+            break;
+          }
+          const std::string_view name = std::string_view(keys).substr(at + 8, *size - 8);
+          at += *size;
+          std::string* to = name == "com.apple.quicktime.make" || name == "com.android.manufacturer"  ? &make
+                            : name == "com.apple.quicktime.model" || name == "com.android.model"      ? &model
+                            : name == "com.apple.quicktime.location.ISO6709"                          ? &where
+                                                                                                      : nullptr;
+          if (to == nullptr) {
+            continue;
+          }
+          std::string index; // an item's type is the number of its name
+          for (int shift = 24; shift >= 0; shift -= 8) {
+            index += static_cast<char>((i >> shift) & 0xff);
+          }
+          const auto item = findBox(file, index, *list);
+          const auto data = item ? findBox(file, "data", *item) : std::nullopt;
+          if (data && data->size > 8 && data->size <= 256) {
+            *to = file.read(data->body + 8, static_cast<std::size_t>(data->size - 8));
+          }
+        }
+      }
+    }
+    make = tidy(make);
+    model = tidy(model);
+    out.camera = make.empty() || model.starts_with(make) ? model : model.empty() ? make : make + " " + model;
+    if (const auto place = position(where); place && (std::abs(place->first) > 0.001 || std::abs(place->second) > 0.001)) {
+      out.gps = place;
+    }
+  }
+
   // MP4 and MOV: the movie header (creation time in UTC, length) and the first track with a picture. Cameras without a
   // clock write 0 for the time.
   void readMovie(const File& file, MediaFacts& out, bool& dated) {
@@ -125,6 +223,7 @@ namespace {
     if (units && length && *units > 0 && *length / *units < 1'000'000) {
       out.seconds = static_cast<int>((*length + *units / 2) / *units);
     }
+    readMovieTags(file, *moov, out);
     // Tracks one after another; a sound track has no width.
     std::uint64_t at = moov->body;
     for (int i = 0; i < 16; ++i) {

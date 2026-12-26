@@ -3,6 +3,7 @@
 #include "core/files/directory_watcher.h"
 #include "core/timer_manager.h"
 #include "photo_library.h"
+#include "system/index_files.h"
 #include "ui/files/file_browser.h"
 #include "ui/files/photo_grid.h"
 
@@ -57,6 +58,7 @@ private:
   void open(std::size_t item);
   void setRows(std::vector<std::shared_ptr<const FileInfo>> rows);
   void selectionChanged();
+  void lookEverywhere();
   void watch(const std::vector<std::filesystem::path>& folders);
   void changedOnDisk();
   [[nodiscard]] std::unique_ptr<Node> buildGrid(float scale);
@@ -77,6 +79,12 @@ private:
   bool m_one = false; // the Gallery shows
   bool m_loading = false;
   bool m_again = false; // something changed during the read
+  IndexFiles m_images; // outside the Pictures folder too, from the file index
+  IndexFiles m_videos;
+  IndexFiles::Found m_foundImages;
+  IndexFiles::Found m_foundVideos;
+  Timer m_firstLoad;
+  bool m_looking = false; // the index is asked
   std::vector<std::filesystem::path> m_folders;
   std::vector<DirectoryWatcher::WatchId> m_watches;
   Timer m_reload;

@@ -158,6 +158,41 @@ int main() {
   };
   expect(size("g.mp4", clip(false), "video/mp4") == "1920x1080 12", "a video's size and length");
   expect(size("h.mp4", clip(true), "video/mp4") == "1080x1920 12", "a video held upright");
+
+  // Who took a video and where, as Android and as iPhones write it.
+  const auto told = [&](const std::string& bytes) {
+    put(dir / "tags.mp4", bytes);
+    const MediaFacts facts = readMediaFacts(dir / "tags.mp4", "video/mp4", 0);
+    return facts.camera + (facts.gps ? std::format(" {:.4f} {:.4f}", facts.gps->first, facts.gps->second) : "");
+  };
+  const std::string start = box("mvhd", big(0, 4) + big(0, 4) + big(0, 4) + big(1000, 4) + big(12'400, 4));
+  const auto old = [](std::string_view type, std::string_view value) { return box(type, big(value.size(), 2) + big(0x15c7, 2) + std::string(value)); };
+  const auto android = [&](std::string_view where) { return box("ftyp", "isom") + box("moov", start + box("udta", old("\xa9mod", "Pixel 9") + old("\xa9xyz", where))); };
+  expect(told(android("+27.7172+085.3240/")) == "Pixel 9 27.7172 85.3240", "Android: " + told(android("+27.7172+085.3240/")));
+  expect(told(android("-33.8568-070.6000/")) == "Pixel 9 -33.8568 -70.6000", "south and west");
+  expect(told(android("+00.0000+000.0000/")) == "Pixel 9" && told(android("+99+1/")) == "Pixel 9" && told(android("+27.7")) == "Pixel 9", "no place");
+  const auto iphone = [&](bool versioned, bool inside = false) {
+    const auto name = [](std::string_view key) { return big(key.size() + 8, 4) + "mdta" + std::string(key); };
+    const auto item = [](int number, std::string_view value) {
+      return box(big(static_cast<std::uint64_t>(number), 4), box("data", big(1, 4) + big(0, 4) + std::string(value)));
+    };
+    const std::string meta = box("meta", (versioned ? big(0, 4) : std::string()) + box("hdlr", std::string(24, '\0')) +
+                                             box("keys", big(0, 4) + big(4, 4) + name("com.apple.quicktime.location.ISO6709") + name("com.apple.quicktime.make") +
+                                                             name("com.apple.quicktime.software") + name("com.apple.quicktime.model")) +
+                                             box("ilst", item(1, "+27.7172+085.3240+1400.000/") + item(2, "Apple") + item(3, "17.4") + item(4, "iPhone 15\n")));
+    return box("ftyp", "qt  ") + box("moov", start + (inside ? box("udta", meta) : meta));
+  };
+  expect(told(iphone(false)) == "Apple iPhone 15 27.7172 85.3240", "an iPhone: " + told(iphone(false)));
+  expect(told(iphone(true)) == "Apple iPhone 15 27.7172 85.3240", "the same tags in an MP4");
+  expect(told(iphone(true, true)) == "Apple iPhone 15 27.7172 85.3240", "and as ffmpeg writes them");
+  for (const std::string& whole : {iphone(false), android("+27.7172+085.3240/")}) {
+    for (std::size_t i = 0; i < whole.size(); ++i) {
+      (void)told(whole.substr(0, i));
+      std::string bent = whole;
+      bent[i] = static_cast<char>(0xff);
+      (void)told(bent);
+    }
+  }
   fs::remove_all(dir);
   if (g_failures == 0) {
     std::println("media_facts_test: ok");

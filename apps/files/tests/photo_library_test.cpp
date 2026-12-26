@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <print>
 #include <string>
@@ -113,7 +114,7 @@ int main() {
     return std::string(latitude > 20.0 ? "Pokhara, Nepal" : "New Town, Sea");
   };
   const auto alive = std::make_shared<bool>(true);
-  const auto library = photo_library::read(pictures, cache, placeOf, alive);
+  const auto library = photo_library::read({.folder = pictures, .found = {}, .roots = {}}, cache, placeOf, alive);
   expect(library.photos->size() == 7, std::format("photos and videos of every folder, nothing hidden: {}", library.photos->size()));
   expect(library.folders.size() == 3, "every folder is there to watch");
   expect(lookups == 2, "a place is looked up once");
@@ -150,16 +151,57 @@ int main() {
   expect(::stat(cache.c_str(), &info) == 0 && (info.st_mode & 0777) == 0600, "only the person can read what the library keeps");
   put(pictures / "Camera" / "b.jpg", jpeg("2023:01:01 08:00:00") + "longer");
   fs::remove(pictures / "d.jpg");
-  const auto again = photo_library::read(pictures, cache, placeOf, alive);
+  const auto again = photo_library::read({.folder = pictures, .found = {}, .roots = {}}, cache, placeOf, alive);
   ask = {.now = ask.now};
   const std::string later = shows(Tab::All, ""); // the first library is as it was
   expect(later == all, "a library does not change under the page");
   const std::string changed = text(*photo_library::page(*again.photos, ask).data);
   expect(changed == "Today|Pokhara: a; Yesterday|Pokhara: c; Sunday, 12 May 2024: 20240512_101112; "
                     "Thursday, 29 February 2024: live; Sunday, 1 January 2023: b", "after a change: " + changed);
-  std::ofstream(cache, std::ios::binary) << "andromeda photo library 1\nbroken\tline\n" << (pictures / "Camera" / "a.jpg").string() << "\t1\t2\t3\n";
-  expect(photo_library::read(pictures, cache, placeOf, alive).photos->size() == 6, "a broken cache is read again");
-  expect(photo_library::read(pictures, {}, placeOf, std::weak_ptr<bool>()).photos == nullptr, "a closed window stops the read");
+  std::ofstream(cache, std::ios::binary) << "andromeda photo library 2\nbroken\tline\n" << (pictures / "Camera" / "a.jpg").string() << "\t1\t2\t3\n";
+  expect(photo_library::read({.folder = pictures, .found = {}, .roots = {}}, cache, placeOf, alive).photos->size() == 6, "a broken cache is read again");
+  expect(photo_library::read({.folder = pictures, .found = {}, .roots = {}}, {}, placeOf, std::weak_ptr<bool>()).photos == nullptr, "a closed window stops the read");
+
+
+  // Found elsewhere: only what is a photo, no second copy, and nothing of the library's own folder again.
+  const fs::path home = dir;
+  put(home / "Downloads" / "trek.jpg", jpeg("2026:06:08 09:00:00", 28));
+  put(home / "Downloads" / "meme.jpg", "\xff\xd8\xff\xd9");
+  put(home / "Downloads" / "a.jpg", jpeg("2026:06:10 09:00:00", 28)); // a copy of Pictures/Camera/a.jpg
+  put(home / "Backup" / "trek.jpg", jpeg("2026:06:08 09:00:00", 28));
+  put(home / "Backup" / "b.jpg", jpeg("2023:01:02 08:00:00"));
+  fs::create_directory_symlink(pictures, home / "Photos link");
+  photo_library::Sources sources{.folder = pictures, .found = {}, .roots = {}};
+  for (const char* file : {"Downloads/trek.jpg", "Downloads/meme.jpg", "Downloads/a.jpg", "Downloads/gone.jpg", "Backup/trek.jpg", "Backup/b.jpg", "Pictures/Camera/c.jpg"}) {
+    sources.found.push_back({.file = home / file, .below = home});
+  }
+  const auto count = [](const photo_library::Answer& answer, std::string_view part) {
+    return std::ranges::count_if(*answer.photos, [&](const LibraryPhoto& p) { return p.row->name.contains(part); });
+  };
+  const auto wide = photo_library::read(sources, cache, placeOf, alive);
+  expect(wide.photos->size() == 8 && count(wide, "Downloads/trek.jpg") == 1 && count(wide, "Backup/b.jpg") == 1, std::format("photos from elsewhere: {}", wide.photos->size()));
+  expect(count(wide, "trek.jpg") == 1 && count(wide, "/a.jpg") == 1 && count(wide, "Camera/a.jpg") == 1, "a copy shows once, the one in Pictures first");
+  ask.text = "downloads";
+  expect(text(*photo_library::page(*wide.photos, ask).data) == "Monday, 8 June|Pokhara: trek", "its folder is a word to search for");
+  ask.text = home.filename().string();
+  expect(text(*photo_library::page(*wide.photos, ask).data).empty(), "the folders above it are not");
+  // A drive that is away, or the index: what was read of its files is kept for when it is back.
+  const std::string before = [&] { std::ifstream in(cache); return std::string(std::istreambuf_iterator<char>(in), {}); }();
+  (void)photo_library::read({.folder = pictures, .found = {}, .roots = {}}, cache, placeOf, alive);
+  const auto lines = [&] {
+    std::ifstream in(cache);
+    std::string line;
+    int elsewhere = 0;
+    while (std::getline(in, line)) {
+      elsewhere += line.contains("/Downloads/") || line.contains("/Backup/") ? 1 : 0;
+    }
+    return elsewhere;
+  };
+  expect(before.contains("/Downloads/meme.jpg") && lines() == 5, std::format("the cache forgot files that were not looked for: {}", lines()));
+  (void)photo_library::read({.folder = pictures, .found = {}, .roots = {home / "Backup"}}, cache, placeOf, alive);
+  expect(lines() == 3, std::format("the cache keeps files that are gone: {}", lines()));
+  sources.folder = home / "Photos link";
+  expect(photo_library::read(sources, {}, placeOf, alive).photos->size() == 8, "a library that is a link is not read twice");
 
   fs::remove_all(dir);
   if (g_failures == 0) {

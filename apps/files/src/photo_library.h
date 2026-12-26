@@ -15,8 +15,8 @@
 
 struct FileInfo;
 
-// The Photos library: every photo and video below one folder, the one taken last first, and what the library page makes
-// of them. Everything stays on this computer: a place is a photo's own position looked up in the bundled list.
+// The Photos library: every photo and video below one folder and the photos found elsewhere, the one taken last first,
+// and what the library page makes of them. Everything stays on this computer: a place is a photo's own position looked up in the bundled list.
 struct LibraryPhoto {
   std::shared_ptr<const FileInfo> row; // its name is the whole path; its addedNs is when the photo was taken
   std::int64_t taken = 0;              // seconds since the epoch
@@ -36,18 +36,33 @@ namespace photo_library {
   // The place name of a position; a parameter so that the tests need no map.
   using PlaceOf = std::function<std::string(double latitude, double longitude)>;
 
-  // Reads the folder on a worker thread and answers on the main loop; `alive` expired = the caller is gone and `done`
-  // does not run. `folders` holds every folder read, for watching.
+  // A picture or video outside the folder, which counts if photo_rule says that it is a photo. `below` is the home folder
+  // or the drive it is on.
+  struct Found {
+    std::filesystem::path file;
+    std::filesystem::path below;
+  };
+  struct Sources {
+    std::filesystem::path folder; // everything in it counts, whatever it is
+    std::vector<Found> found;
+    std::vector<std::filesystem::path> roots; // where `found` was looked for: the home folder and the drives that are here
+  };
+
+  // Reads on a worker thread and answers on the main loop; `alive` expired = the caller is gone and `done` does not run.
+  // `folders` holds every folder read, for watching. A long first look answers more than once: with `more` set there are
+  // photos still to come.
   struct Answer {
     std::shared_ptr<const Photos> photos;
     std::vector<std::filesystem::path> folders;
+    bool more = false;
   };
-  void load(const std::filesystem::path& folder, std::weak_ptr<bool> alive, std::function<void(Answer)> done);
+  using Done = std::function<void(Answer)>;
+  void load(Sources sources, std::weak_ptr<bool> alive, Done done);
 
   // The work itself, on the calling thread. `cache` keeps what was read from each file, so that the next time only new
-  // and changed files are opened; empty = no cache.
-  [[nodiscard]] Answer read(const std::filesystem::path& folder, const std::filesystem::path& cache, const PlaceOf& placeOf,
-                            const std::weak_ptr<bool>& alive);
+  // and changed files are opened; empty = no cache. `soFar` gets the answers before the last.
+  [[nodiscard]] Answer read(const Sources& sources, const std::filesystem::path& cache, const PlaceOf& placeOf,
+                            const std::weak_ptr<bool>& alive, const Done& soFar = {});
 
   enum class Tab : std::uint8_t { All, Starred, Videos, Places };
   struct Ask {
