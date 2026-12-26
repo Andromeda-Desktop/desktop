@@ -4,6 +4,9 @@
 #include "render/render_target.h"
 #include "render/core/texture_manager.h"
 #include <GLES2/gl2.h>
+#include <EGL/egl.h>
+#include <chrono>
+#include <time.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -19,7 +22,20 @@
 namespace {
 constexpr float sw=320.0F, sh=240.0F;
 void require(bool ok,const char* what){if(!ok)throw std::runtime_error(what);}
-struct Sample { std::vector<std::uint8_t> pixels; RenderBackend::BatchStats stats; };
+double threadMs(){timespec t{};clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t);return static_cast<double>(t.tv_sec)*1e3+static_cast<double>(t.tv_nsec)*1e-6;}
+double wallMs(){return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();}
+double q(std::vector<double> v,double p){require(!v.empty(),"empty samples");std::sort(v.begin(),v.end());return v[static_cast<std::size_t>((v.size()-1)*p)];}
+struct TimerQuery{
+ using Gen=void(*)(GLsizei,GLuint*);using Del=void(*)(GLsizei,const GLuint*);using Begin=void(*)(GLenum,GLuint);using End=void(*)(GLenum);using Result=void(*)(GLuint,GLenum,std::uint64_t*);
+ Gen gen=reinterpret_cast<Gen>(eglGetProcAddress("glGenQueriesEXT"));Del del=reinterpret_cast<Del>(eglGetProcAddress("glDeleteQueriesEXT"));
+ Begin begin=reinterpret_cast<Begin>(eglGetProcAddress("glBeginQueryEXT"));End end=reinterpret_cast<End>(eglGetProcAddress("glEndQueryEXT"));Result result=reinterpret_cast<Result>(eglGetProcAddress("glGetQueryObjectui64vEXT"));
+ GLuint id=0;
+ explicit TimerQuery(bool enabled){if(enabled){require(gen&&del&&begin&&end&&result,"GPU timer entry unavailable");gen(1,&id);require(id&&glGetError()==GL_NO_ERROR,"GPU timer creation");}}
+ ~TimerQuery(){if(id)del(1,&id);}
+ void start(){if(id){begin(0x88bf,id);require(glGetError()==GL_NO_ERROR,"GPU timer begin");}}
+ double stop(){if(id){end(0x88bf);require(glGetError()==GL_NO_ERROR,"GPU timer end");}glFinish();if(!id)return -1;std::uint64_t ns=0;result(id,0x8866,&ns);GLint disjoint=0;glGetIntegerv(0x8fbb,&disjoint);require(glGetError()==GL_NO_ERROR&&ns>0&&!disjoint,"GPU timer invalid");return static_cast<double>(ns)*1e-6;}
+};
+struct Sample { std::vector<std::uint8_t> pixels; RenderBackend::BatchStats stats; double cpu=0,finish=0,gpu=0; };
 RenderScissor clip(float scale,float x,float y,float w,float h) {
   const auto bw=static_cast<int>(std::lround(sw*scale)),bh=static_cast<int>(std::lround(sh*scale));
   auto x0=std::clamp(static_cast<int>(std::floor(x*scale)),0,bw);
@@ -48,10 +64,10 @@ void image(RenderBackend& b,TextureId texture,float x,float y,bool direct){
   d.transform=Mat3::translation(x,y);d.radius=direct?5.0F:0.0F;d.opacity=0.73F;
   b.drawImage(d);
 }
-Sample draw(RenderContext& context,RenderTarget& target,TextureId texture,float scale,int scene,int seed,bool grouped){
+Sample draw(RenderContext& context,RenderTarget& target,TextureId texture,float scale,int scene,int seed,int mode,bool readback,TimerQuery& query){
   unsetenv("ANDROMEDA_TEST_UNCROPPED_RECT_BATCH");unsetenv("ANDROMEDA_TEST_SCISSOR_BATCH_RECTS");
-  require(setenv(grouped?"ANDROMEDA_TEST_SCISSOR_BATCH_RECTS":"ANDROMEDA_TEST_UNCROPPED_RECT_BATCH","1",1)==0,"mode");
-  auto& b=context.backend();
+  if(mode)require(setenv(mode==2?"ANDROMEDA_TEST_SCISSOR_BATCH_RECTS":"ANDROMEDA_TEST_UNCROPPED_RECT_BATCH","1",1)==0,"mode");
+  auto& b=context.backend();glFinish();query.start();const auto w0=wallMs(),c0=threadMs();
   require(b.beginFrame(target),"begin offscreen frame");
   b.disableScissor();b.setRoundedClips(sw,sh,{});b.setBlendMode(RenderBlendMode::PremultipliedAlpha);
   (void)b.takeBatchStats();b.clear(rgba(0.07F,0.13F,0.21F,1.0F));
@@ -110,14 +126,15 @@ Sample draw(RenderContext& context,RenderTarget& target,TextureId texture,float 
   }
   b.disableScissor();b.setRoundedClips(sw,sh,{});
   require(b.endFrame(target),"end offscreen frame");
-  auto stats=b.takeBatchStats();glFinish();
-  std::vector<std::uint8_t> out(static_cast<std::size_t>(target.bufferWidth())*target.bufferHeight()*4);
-  require(context.readPixels(target,out),"read full frame");
-  return {std::move(out),stats};
+  const auto cpu=threadMs()-c0;auto stats=b.takeBatchStats();const auto gpu=query.stop(),finish=wallMs()-w0;
+  std::vector<std::uint8_t> out;
+  if(readback){out.resize(static_cast<std::size_t>(target.bufferWidth())*target.bufferHeight()*4);require(context.readPixels(target,out),"read full frame");}
+  return {std::move(out),stats,cpu,finish,gpu};
 }
 }
 int main(){
  try{
+  const bool timing=std::getenv("ANDROMEDA_SCISSOR_TIMING")!=nullptr;
   GlSharedContext shared;shared.initializeSurfaceless();RenderContext context;context.initialize(shared);
   for(float scale:{1.0F,1.25F,1.5F}){
    RenderTarget target;target.createOffscreen(context);target.setContentScale(scale);
@@ -128,12 +145,28 @@ int main(){
    const std::string_view renderer(name);require(renderer.find("Intel")!=renderer.npos&&(renderer.find("520")!=renderer.npos||renderer.find("SKL")!=renderer.npos),"native HD520 required");
    std::vector<std::uint8_t> rgba(16*16*4);std::mt19937 rng(1872);for(auto&v:rgba)v=static_cast<std::uint8_t>(rng());
    auto texture=context.textureManager().loadFromRgba(rgba.data(),16,16);require(texture.valid(),"texture");
+   TimerQuery query(timing);
    for(int scene=0;scene<4;scene++){
-    std::uint64_t baseDraws=0,groupDraws=0,baseItems=0,groupItems=0;
+    if(timing){
+     std::array<std::vector<double>,2> cpu,finish,gpu;std::vector<double> ratio;std::array<std::uint64_t,2> draws{};
+     for(int i=0;i<28;i++){
+      std::array<double,2> c{};
+      for(int j=0;j<2;j++){
+       int arm=(i+j)%2;auto v=draw(context,target,texture.id,scale,scene,i,arm?2:0,false,query);
+       c[static_cast<std::size_t>(arm)]=v.cpu;
+       if(i>=6){auto k=static_cast<std::size_t>(arm);cpu[k].push_back(v.cpu);finish[k].push_back(v.finish);gpu[k].push_back(v.gpu);draws[k]+=v.stats.draws;}
+      }
+      if(i>=6&&c[0]>0)ratio.push_back(c[1]/c[0]);
+     }
+     std::printf("scale=%.2f scene=%d paired=%zu old_draws=%llu grouped_draws=%llu cpu=%.4f/%.4f->%.4f/%.4f paired_ratio=%.3f/%.3f finish=%.4f/%.4f->%.4f/%.4f gpu=%.4f/%.4f->%.4f/%.4f\n",scale,scene,ratio.size(),static_cast<unsigned long long>(draws[0]),static_cast<unsigned long long>(draws[1]),q(cpu[0],.5),q(cpu[0],.95),q(cpu[1],.5),q(cpu[1],.95),q(ratio,.5),q(ratio,.95),q(finish[0],.5),q(finish[0],.95),q(finish[1],.5),q(finish[1],.95),q(gpu[0],.5),q(gpu[0],.95),q(gpu[1],.5),q(gpu[1],.95));std::fflush(stdout);continue;
+    }
+    std::uint64_t baseDraws=0,groupDraws=0,baseItems=0,groupItems=0,oldDraws=0,oldDiff=0;unsigned oldMax=0,oldChanged=0;
     for(int i=0;i<12;i++){
      Sample a,b;
-     if(i%2==0){a=draw(context,target,texture.id,scale,scene,i,false);b=draw(context,target,texture.id,scale,scene,i,true);}
-     else{b=draw(context,target,texture.id,scale,scene,i,true);a=draw(context,target,texture.id,scale,scene,i,false);}
+     if(i%2==0){a=draw(context,target,texture.id,scale,scene,i,1,true,query);b=draw(context,target,texture.id,scale,scene,i,2,true,query);}
+     else{b=draw(context,target,texture.id,scale,scene,i,2,true,query);a=draw(context,target,texture.id,scale,scene,i,1,true,query);}
+     auto old=draw(context,target,texture.id,scale,scene,i,0,true,query);
+     oldDraws+=old.stats.draws;if(old.pixels!=b.pixels){++oldChanged;for(std::size_t j=0;j<old.pixels.size();j++)if(old.pixels[j]!=b.pixels[j]){++oldDiff;oldMax=std::max(oldMax,static_cast<unsigned>(std::abs(static_cast<int>(old.pixels[j])-static_cast<int>(b.pixels[j]))));}}
      if(a.pixels!=b.pixels){
       std::size_t different=0;unsigned max=0;for(std::size_t j=0;j<a.pixels.size();j++)if(a.pixels[j]!=b.pixels[j]){++different;max=std::max(max,static_cast<unsigned>(std::abs(static_cast<int>(a.pixels[j])-static_cast<int>(b.pixels[j]))));}
       std::fprintf(stderr,"FAIL scale=%.2f scene=%d seed=%d differing=%zu max=%u\n",scale,scene,i,different,max);return 1;
@@ -142,10 +175,10 @@ int main(){
     }
     require(baseItems==groupItems,"changed queued draw membership");
     if(scene==0)require(groupDraws<baseDraws,"same-scissor did not reduce draws");
-    std::printf("scale=%.2f scene=%d exact=12 items=%llu base_draws=%llu grouped_draws=%llu\n",scale,scene,static_cast<unsigned long long>(baseItems),static_cast<unsigned long long>(baseDraws),static_cast<unsigned long long>(groupDraws));
+    std::printf("scale=%.2f scene=%d exact=12 items=%llu isolated_draws=%llu grouped_draws=%llu old_draws=%llu old_changed=%u old_channels=%llu old_max=%u\n",scale,scene,static_cast<unsigned long long>(baseItems),static_cast<unsigned long long>(baseDraws),static_cast<unsigned long long>(groupDraws),static_cast<unsigned long long>(oldDraws),oldChanged,static_cast<unsigned long long>(oldDiff),oldMax);
    }
    require(context.makeCurrent(target),"bind before unload");context.textureManager().unload(texture);
   }
-  std::puts("PASS 144 complete framebuffer comparisons; actual backend batch counts, not timing");return 0;
+  std::puts(timing?"PASS same-process paired timing (witness required)":"PASS 144 complete canonical framebuffer comparisons; actual backend batch counts, not timing");return 0;
  }catch(const std::exception&e){std::fprintf(stderr,"FAIL %s\n",e.what());return 1;}
 }
