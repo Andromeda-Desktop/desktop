@@ -641,6 +641,15 @@ ConfigService::ConfigService(DirectoryWatcher* dirs) : m_dirs(dirs) {
     m_overridesPath = resolveOverridesPath(dir);
     // Written by the shell alone: with the histories, which safe mode sets aside.
     m_stateStore.setPath((scratch.empty() ? FileUtils::stateDir() : dir) + "/state.toml");
+    m_stateStore.setSavedCallback([this, alive = std::weak_ptr<int>(m_alive), path = m_stateStore.path()](bool ok) {
+      if (alive.expired()) {
+        return;
+      }
+      if (!ok && !m_stateSaveFailing) {
+        notifySaveFailed(path);
+      }
+      m_stateSaveFailing = !ok;
+    });
     m_setupMarkerPath = dir + "/.setup-complete";
   }
 
