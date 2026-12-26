@@ -3,6 +3,7 @@
 #include "core/timer_manager.h"
 #include "helper_client.h"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -63,10 +64,16 @@ namespace viewer {
       std::uint32_t hidden = 0;
       std::string author;
     };
+    struct Crop {
+      std::vector<std::uint8_t> pixels;
+      std::uint32_t width = 0;
+      std::uint32_t height = 0;
+    };
     using Written = std::function<void(bool ok)>;
 
     void load();
     void dropHelper();
+    void forgetPassword(); // no longer than the copy needs it
     [[nodiscard]] float height() const;
     [[nodiscard]] std::unique_ptr<Node> build(float s);
     void rebuild(); // after the event that asked, at the size the content now has
@@ -104,6 +111,7 @@ namespace viewer {
 
     // Of the content that shows; null while it is closed.
     Label* m_size = nullptr;
+    std::array<Crop, 2> m_crops; // now and then, for the next time it is built
     PictureNode* m_now = nullptr;
     PictureNode* m_then = nullptr;
     Button* m_save = nullptr;

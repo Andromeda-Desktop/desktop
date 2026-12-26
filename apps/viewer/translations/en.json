@@ -138,9 +138,9 @@
     "clean": "Take out hidden details",
     "hidden": {
       "author": "Made by {name}",
-      "dates": "when and with what it was made",
+      "dates": "dates",
       "versions": "older versions",
-      "places": "where photos were taken",
+      "places": "places of photos",
       "files": "files inside",
       "scripts": "scripts"
     },
@@ -152,6 +152,7 @@
     "page-name": "Page {number}",
     "where": "Save a copy",
     "where-folder": "Save the pictures in a new folder",
+    "saving": "Saving {name}",
     "saving-pictures": "Saving {count} pictures",
     "saved": "Saved {name}",
     "show": "Show in Files",

@@ -25,6 +25,7 @@
 #include "util/secure_wipe.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <cmath>
 #include <cstring>
@@ -101,6 +102,16 @@ namespace viewer {
       });
     }
 
+    // Clear over the tile's own fill; what is picked shows in the ring round it.
+    Button::ButtonPalette tilePalette() {
+      const ColorSpec clear = clearColorSpec();
+      const Button::ButtonStateColors rest{.bg = clear, .border = clear, .label = colorSpecFromRole(ColorRole::Label1)};
+      Button::ButtonPalette p{.normal = rest, .hover = rest, .pressed = rest, .disabled = rest, .selected = rest};
+      p.hover.bg = colorSpecFromRole(ColorRole::Fill1);
+      p.pressed.bg = colorSpecFromRole(ColorRole::Fill2);
+      return p;
+    }
+
     // A name nothing has yet: "Trail guide", "Trail guide 2".
     std::filesystem::path freeName(const std::filesystem::path& wanted) {
       std::error_code ec;
@@ -116,9 +127,12 @@ namespace viewer {
 
   SaveCopy::~SaveCopy() {
     dropHelper();
-    if (!m_password.empty()) {
-      util::secureWipe(m_password.data(), m_password.size());
-    }
+    forgetPassword();
+  }
+
+  void SaveCopy::forgetPassword() {
+    util::secureWipe(m_password);
+    m_lock = false;
   }
 
   void SaveCopy::dropHelper() {
@@ -137,7 +151,14 @@ namespace viewer {
       return;
     }
     dropHelper();
+    forgetPassword();
+    if (m_host.path != host.path) {
+      // What one document was asked to lose is nothing to do to the next.
+      m_sharp = 100;
+      m_clean = false;
+    }
     m_host = std::move(host);
+    m_crops = {};
     m_info.reset();
     m_made.reset();
     m_failed = m_making = m_again = false;
@@ -243,6 +264,7 @@ namespace viewer {
                           const auto row = reply.data->bytes().subspan(static_cast<std::size_t>(y) * m.d, static_cast<std::size_t>(m.b) * 4);
                           pixels.insert(pixels.end(), row.begin(), row.end());
                         }
+                        m_crops[then ? 1 : 0] = {.pixels = pixels, .width = m.b, .height = m.c};
                         node->show(std::move(pixels), m.b, m.c);
                         m_host.window->invalidatePopover();
                       });
@@ -298,20 +320,29 @@ namespace viewer {
     auto tiles = ui::row({.align = FlexAlign::Start, .gap = Tokens::spaceP8 * s, .width = width});
     const auto tile = [&](As as, const char* name, std::uint32_t rgb) {
       const float w = (kInner - Tokens::spaceP8) / 2.0F * s;
-      auto button = ui::button({.selected = m_as == as, .variant = ButtonVariant::Tonal, .radius = Style::scaledRadius(Tokens::radiusR12, s),
+      const bool on = m_as == as;
+      const float radius = Style::scaledRadius(Tokens::radiusR12, s);
+      auto both = ui::node({.width = w, .height = kTile * s});
+      auto back = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1), .border = colorSpecFromRole(ColorRole::Accent),
+                           .borderWidth = on ? 2.0F * s : 0.0F, .radius = radius, .width = w, .height = kTile * s});
+      back->setParticipatesInLayout(false);
+      both->addChild(std::move(back));
+      auto button = ui::button({.selected = on, .variant = ButtonVariant::Ghost, .customPalette = tilePalette(), .padding = 0.0F, .radius = radius,
                                 .width = w, .height = kTile * s, .onClick = [this, as] {
                                   m_as = as;
                                   rebuild();
                                 }});
-      auto inner = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Tokens::spaceP8 * s, .width = w, .height = kTile * s,
-                               .participatesInLayout = false});
+      auto inner = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Tokens::spaceP8 * s, .width = w, .height = kTile * s});
       inner->addChild(sheet(s, rgb, as == As::Pictures));
       inner->addChild(ui::label({.text = i18n::tr(name), .fontSize = Tokens::typeFootnote.size * s,
-                                 .fontWeight = m_as == as ? FontWeight::SemiBold : FontWeight::Normal,
-                                 .color = colorSpecFromRole(m_as == as ? ColorRole::Label1 : ColorRole::Label2), .maxLines = 1}));
+                                 .fontWeight = on ? FontWeight::SemiBold : FontWeight::Normal,
+                                 .color = colorSpecFromRole(on ? ColorRole::Label1 : ColorRole::Label2), .maxLines = 1}));
       inner->setHitTestVisible(false);
       button->addChild(std::move(inner));
-      tiles->addChild(std::move(button));
+      button->setParticipatesInLayout(false);
+      button->setSize(w, kTile * s);
+      both->addChild(std::move(button));
+      tiles->addChild(std::move(both));
     };
     tile(As::Pdf, "viewer.copy.pdf", 0xd4342c);
     tile(As::Pictures, "viewer.copy.pictures", 0x8a4bd0);
@@ -337,6 +368,9 @@ namespace viewer {
           holder->addChild(std::move(back));
           auto picture = std::make_unique<PictureNode>(w, kCropHeight * s, ImageFit::Cover, radius);
           picture->setParticipatesInLayout(false);
+          if (const Crop& last = m_crops[then ? 1 : 0]; !last.pixels.empty()) {
+            picture->show(last.pixels, last.width, last.height);
+          }
           (then ? m_then : m_now) = picture.get();
           holder->addChild(std::move(picture));
           auto tag = ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP8 * s, .fill = fixedColorSpec(rgbHex(0x26262b)),
@@ -407,6 +441,9 @@ namespace viewer {
         part(preview::kHiddenFiles, i18n::tr("viewer.copy.hidden.files"));
         part(preview::kHiddenScripts, i18n::tr("viewer.copy.hidden.scripts"));
         part(preview::kHiddenDetails, i18n::tr("viewer.copy.hidden.dates"));
+        if (!about.empty()) {
+          about.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(about.front())));
+        }
         choice("eraser", i18n::tr("viewer.copy.clean"), std::move(about), m_clean, [this](bool on) {
           m_clean = on;
           remake();
@@ -484,6 +521,7 @@ namespace viewer {
                                    if (g_ascii_strcasecmp(path->extension().c_str(), ".pdf") != 0) {
                                      *path += ".pdf";
                                    }
+                                   m_host.toast(i18n::tr("viewer.copy.saving", "name", path->filename().string()), {}, {});
                                    writePdf(*path, [this, path = *path](bool ok) {
                                      ended(ok, path);
                                      if (ok) {
@@ -536,6 +574,7 @@ namespace viewer {
             });
       });
     });
+    forgetPassword();
   }
 
   void SaveCopy::writePictures(const std::filesystem::path& target) {

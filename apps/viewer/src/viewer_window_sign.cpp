@@ -906,8 +906,12 @@ namespace viewer {
         away->setParticipatesInLayout(false);
         away->setPosition(kTileWidth * s - side - Tokens::spaceP2 * s, Tokens::spaceP2 * s);
         away->setSize(side, side);
-        tile->addChild(std::move(away));
-        line->addChild(std::move(tile));
+        auto both = ui::node({.width = kTileWidth * s, .height = kTileHeight * s});
+        tile->setParticipatesInLayout(false);
+        tile->setSize(kTileWidth * s, kTileHeight * s);
+        both->addChild(std::move(tile));
+        both->addChild(std::move(away));
+        line->addChild(std::move(both));
       }
       auto rows = ui::column({.align = FlexAlign::Stretch, .fillWidth = true});
       const auto action = [&](const char* glyph, const char* name, Signatures::Page page) {
