@@ -277,6 +277,7 @@ share() {
     exit 1
   }
 }
+sleep 2.2 # real time: switching the target just now gave the first app a two-second grant
 share later org.andromeda.TransformTest 1 2
 printf '{"selections":[{"kind":"window","identifier":"%s"}]}\n' "${WINDOW_IDS[0]}" >"$RUNTIME/choice"
 share other org.andromeda.OtherTest 2 3
