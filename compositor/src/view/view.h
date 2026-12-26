@@ -659,8 +659,9 @@ namespace andromeda {
     friend class Output;
     friend class Server;
     friend class Popup;
-    // Ends a move drag of this window where it is: one that fills the screen no longer follows the pointer.
-    void leaveDrag();
+    // Ends a move or resize by the pointer of this window where it is: one that fills the screen or takes a slot in the
+    // layout no longer follows the pointer.
+    void leaveGrab();
     // Size and place a maximized float in `box`, sliding there when `animate`, and remember it as its maximized box.
     void placeFloatingMaximized(const wlr_box& box, bool animate);
     friend class Overview;
