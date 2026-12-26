@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <string>
 
 namespace {
+  thread_local std::uint64_t multiProofDraws=0;
 
   constexpr char kTexturedVertexSource[] = R"(
 precision highp float;
@@ -31,6 +33,60 @@ varying vec4 v_color;
 
 void main() {
     vec4 t = texture2D(u_texture, v_texcoord);
+    if (u_source < 0.5) {
+        gl_FragColor = v_color * t.a;
+    } else if (u_source < 1.5) {
+        gl_FragColor = t * v_color.a;
+    } else {
+        gl_FragColor = vec4(t.rgb * t.a, t.a) * v_color;
+    }
+}
+)";
+
+  constexpr char kMultiVertexSource[] = R"(
+precision highp float;
+
+attribute vec2 a_position;
+attribute vec2 a_texcoord;
+attribute vec4 a_color;
+attribute float a_slot;
+varying float v_slot;
+varying vec2 v_texcoord;
+varying vec4 v_color;
+
+void main() {
+    v_texcoord = a_texcoord;
+    v_slot = a_slot;
+    v_color = a_color;
+    gl_Position = vec4(a_position, 0.0, 1.0);
+}
+)";
+  constexpr char kMultiFragmentSource[] = R"(
+precision highp float;
+
+varying float v_slot;
+uniform sampler2D u_texture0;
+uniform sampler2D u_texture1;
+uniform sampler2D u_texture2;
+uniform sampler2D u_texture3;
+uniform sampler2D u_texture4;
+uniform sampler2D u_texture5;
+uniform sampler2D u_texture6;
+uniform sampler2D u_texture7;
+uniform float u_source; // QuadProgram::Source
+varying vec2 v_texcoord;
+varying vec4 v_color;
+
+void main() {
+    vec4 t;
+    if (v_slot < 0.5) { t = texture2D(u_texture0, v_texcoord); }
+    else if (v_slot < 1.5) { t = texture2D(u_texture1, v_texcoord); }
+    else if (v_slot < 2.5) { t = texture2D(u_texture2, v_texcoord); }
+    else if (v_slot < 3.5) { t = texture2D(u_texture3, v_texcoord); }
+    else if (v_slot < 4.5) { t = texture2D(u_texture4, v_texcoord); }
+    else if (v_slot < 5.5) { t = texture2D(u_texture5, v_texcoord); }
+    else if (v_slot < 6.5) { t = texture2D(u_texture6, v_texcoord); }
+    else { t = texture2D(u_texture7, v_texcoord); }
     if (u_source < 0.5) {
         gl_FragColor = v_color * t.a;
     } else if (u_source < 1.5) {
@@ -141,13 +197,91 @@ void QuadProgram::draw(TextureId texture, const std::vector<float>& vertices, So
   }
 }
 
+std::uint64_t textAtlasMultiProofDraws() noexcept { return multiProofDraws; }
+
+bool QuadProgram::drawMulti(std::span<const TextureId> textures, const std::vector<float>& vertices, Source source) {
+  if (m_multiFailed || ShaderProgram::hasClips() || textures.size() < 2 || textures.size() > 8
+      || vertices.empty() || vertices.size() % 9 != 0 || source == Source::Color) {
+    return false;
+  }
+  if (!m_multi.program.isValid()) {
+    GLint units = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &units);
+    if (units < 8) {
+      m_multiFailed = true;
+      return false;
+    }
+    try {
+      m_multi.program.create(kMultiVertexSource, kMultiFragmentSource, ShaderProgram::Clips::Ignore);
+      const GLuint id = m_multi.program.id();
+      m_multi.position = glGetAttribLocation(id, "a_position");
+      m_multi.texCoord = glGetAttribLocation(id, "a_texcoord");
+      m_multi.color = glGetAttribLocation(id, "a_color");
+      m_multiSlot = glGetAttribLocation(id, "a_slot");
+      m_multi.source = glGetUniformLocation(id, "u_source");
+      for (std::size_t i = 0; i < m_multiSamplers.size(); ++i) {
+        const std::string name = "u_texture" + std::to_string(i);
+        m_multiSamplers[i] = glGetUniformLocation(id, name.c_str());
+      }
+      if (m_multi.position < 0 || m_multi.texCoord < 0 || m_multi.color < 0 || m_multiSlot < 0
+          || m_multi.source < 0 || std::ranges::any_of(m_multiSamplers, [](GLint l) { return l < 0; })) {
+        m_multi.program.destroy();
+        m_multiFailed = true;
+        return false;
+      }
+    } catch (const std::runtime_error&) {
+      m_multi.program.destroy();
+      m_multiFailed = true;
+      return false;
+    }
+  }
+  m_multi.program.use();
+  glUniform1f(m_multi.source, static_cast<float>(source));
+  // Experimental correctness-first state restoration. Count this cost on the target GPU.
+  std::array<GLint, 8> previous{};
+  for (std::size_t i = 0; i < 8; ++i) {
+    glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
+    if (i > 0) {
+      glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous[i]);
+    }
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(textures[i < textures.size() ? i : 0].value()));
+    glUniform1i(m_multiSamplers[i], static_cast<GLint>(i));
+  }
+  constexpr GLsizei stride = 9 * sizeof(float);
+  const auto attr = [&](GLint index, GLint size, std::size_t offset) {
+    glVertexAttribPointer(static_cast<GLuint>(index), size, GL_FLOAT, GL_FALSE, stride, vertices.data() + offset);
+    glEnableVertexAttribArray(static_cast<GLuint>(index));
+  };
+  attr(m_multi.position, 2, 0);
+  attr(m_multi.texCoord, 2, 2);
+  attr(m_multi.color, 4, 4);
+  attr(m_multiSlot, 1, 8);
+  glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size() / 9));
+  ++multiProofDraws;
+  for (GLint i : {m_multi.position, m_multi.texCoord, m_multi.color, m_multiSlot}) {
+    glDisableVertexAttribArray(static_cast<GLuint>(i));
+  }
+  for (std::size_t i = 1; i < 8; ++i) {
+    glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previous[i]));
+  }
+  // Existing quad draws leave active unit zero. Leave its binding to the last original batch.
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(textures[static_cast<std::size_t>(vertices.back())].value()));
+  return true;
+}
+
 void QuadProgram::destroy() {
+  m_multi = {};
+  m_multiFailed = false;
   for (Variant& variant : m_variants) {
     variant = {};
   }
 }
 
 void QuadProgram::abandon() noexcept {
+  m_multi.program.abandon();
+  m_multiFailed = false;
   for (Variant& variant : m_variants) {
     variant.program.abandon();
   }
