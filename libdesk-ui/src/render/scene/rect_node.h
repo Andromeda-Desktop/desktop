@@ -5,7 +5,7 @@
 
 class RectNode : public Node {
 public:
-  RectNode() : Node(NodeType::Rect) {}
+  RectNode() : Node(NodeType::Rect) { setSelfMayCoverOpaque(materialMayCoverOpaque()); }
 
   [[nodiscard]] const RoundedRectStyle& style() const noexcept { return m_style; }
   // Keep this predicate identical to the static material conditions in coversOpaque.
@@ -24,7 +24,7 @@ public:
     const bool eligibilityChanged = materialMayCoverOpaque() != materialMayCoverOpaque(style);
     m_style = style;
     if (eligibilityChanged) {
-      invalidateOccluderSummary();
+      setSelfMayCoverOpaque(materialMayCoverOpaque());
     }
     markPaintDirty();
   }

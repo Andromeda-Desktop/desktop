@@ -313,7 +313,7 @@ protected:
   [[nodiscard]] virtual bool containsLocalPoint(float localX, float localY, bool includeHitOutset) const;
   // The effective palette tone changed: re-resolve colour roles.
   virtual void onPaletteToneChanged() {}
-  void invalidateOccluderSummary() noexcept;
+  void setSelfMayCoverOpaque(bool value) noexcept;
 
 private:
   static bool
@@ -386,8 +386,10 @@ private:
   std::vector<std::unique_ptr<Node>> m_children;
   mutable std::vector<Node*> m_paintOrder;
   mutable bool m_paintOrderValid = false;
-  mutable bool m_occluderSummaryDirty = true;
-  mutable bool m_occluderSummary = false;
+  bool m_selfMayCoverOpaque = false;
+  // Direct children whose subtree may contain an opaque material. Propagate only zero/nonzero transitions.
+  std::uint32_t m_opaqueChildCount = 0;
+  void childOpaquePotentialChanged(bool added) noexcept;
   std::unique_ptr<Accessible> m_accessible;
   std::optional<PaletteTone> m_paletteTone;
   std::optional<PaletteToneFade> m_paletteToneFade;

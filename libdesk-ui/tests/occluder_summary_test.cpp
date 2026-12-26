@@ -19,6 +19,13 @@ namespace {
     rect.setStyle(style);
   }
 
+  // Attaching a detached node can resolve a different inherited tone and set its material synchronously.
+  struct ToneSensitiveRect : RectNode {
+    void onPaletteToneChanged() override {
+      alpha(*this, paletteTone() == PaletteTone::Dark ? 1.0F : 0.2F);
+    }
+  };
+
   RectNode* addTransparent(Node& parent) {
     auto rect = std::make_unique<RectNode>();
     alpha(*rect, 0.2F);
@@ -106,6 +113,24 @@ int main() {
   alpha(*one, 0.0F);
   require(!first.subtreeMayCoverOpaque(), "reparented leaf deactivates correct root");
   require(!second.subtreeMayCoverOpaque(), "old root remains false");
+
+  Node dark;
+  Node light;
+  dark.setPaletteTone(PaletteTone::Dark);
+  light.setPaletteTone(PaletteTone::Light);
+  auto tonal = std::make_unique<ToneSensitiveRect>();
+  auto* tonalPtr = tonal.get();
+  alpha(*tonal, 0.2F);
+  dark.addChild(std::move(tonal));
+  require(dark.subtreeMayCoverOpaque(), "new parent receives activation during tone resolution");
+  auto tonalDetached = dark.removeChild(tonalPtr);
+  require(!dark.subtreeMayCoverOpaque(), "attachment activation counted exactly once");
+  light.addChild(std::move(tonalDetached));
+  require(!light.subtreeMayCoverOpaque(), "reattachment tone deactivates material");
+  tonalDetached = light.removeChild(tonalPtr);
+  dark.insertChildAt(0, std::move(tonalDetached));
+  require(dark.subtreeMayCoverOpaque(), "reattachment via insert activates again");
+  require(!light.subtreeMayCoverOpaque(), "old tone parent remains inactive");
 
   std::puts("PASS: conservative subtree membership across material and ownership changes");
 }

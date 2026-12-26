@@ -1,13 +1,14 @@
 #include "render/scene/node.h"
 
 #include "render/scene/accessible.h"
-#include "render/scene/rect_node.h"
 
 #include "core/ui_phase.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/mat3.h"
 
 #include <algorithm>
+#include <cassert>
+#include <limits>
 #include <ranges>
 #include <utility>
 
@@ -84,7 +85,7 @@ LayoutSize LayoutConstraints::constrain(LayoutSize size) const noexcept {
   return LayoutSize{.width = constrainWidth(size.width), .height = constrainHeight(size.height)};
 }
 
-Node::Node(NodeType type) : m_type(type) {}
+Node::Node(NodeType type) : m_type(type), m_selfMayCoverOpaque(type == NodeType::TerminalGrid || type == NodeType::Rect) {}
 
 namespace {
   std::uint64_t nextAccessibleSerial() {
@@ -504,18 +505,39 @@ const std::vector<Node*>& Node::childrenInPaintOrder() const {
 }
 
 bool Node::subtreeMayCoverOpaque() const {
-  if (m_occluderSummaryDirty) {
-    m_occluderSummary = m_type == NodeType::TerminalGrid
-        || (m_type == NodeType::Rect && static_cast<const RectNode*>(this)->materialMayCoverOpaque())
-        || std::ranges::any_of(m_children, [](const auto& child) { return child->subtreeMayCoverOpaque(); });
-    m_occluderSummaryDirty = false;
-  }
-  return m_occluderSummary;
+  return m_selfMayCoverOpaque || m_opaqueChildCount != 0;
 }
 
-void Node::invalidateOccluderSummary() noexcept {
-  for (Node* n = this; n != nullptr && !n->m_occluderSummaryDirty; n = n->m_parent) {
-    n->m_occluderSummaryDirty = true;
+void Node::setSelfMayCoverOpaque(bool value) noexcept {
+  const bool was = subtreeMayCoverOpaque();
+  m_selfMayCoverOpaque = value;
+  const bool now = subtreeMayCoverOpaque();
+  if (was != now && m_parent != nullptr) {
+    m_parent->childOpaquePotentialChanged(now);
+  }
+}
+
+void Node::childOpaquePotentialChanged(bool added) noexcept {
+  // Saturation is permanently conservative: too many children may cause traversal, never an incorrect skip.
+  constexpr auto saturated = std::numeric_limits<std::uint32_t>::max();
+  if (m_opaqueChildCount == saturated) {
+    return;
+  }
+  const bool was = subtreeMayCoverOpaque();
+  if (added) {
+    ++m_opaqueChildCount;
+  } else {
+    assert(m_opaqueChildCount != 0);
+    if (m_opaqueChildCount == 0) {
+      // A broken membership invariant must not cause a false-negative prune in release builds.
+      m_opaqueChildCount = saturated;
+    } else {
+      --m_opaqueChildCount;
+    }
+  }
+  const bool now = subtreeMayCoverOpaque();
+  if (was != now && m_parent != nullptr) {
+    m_parent->childOpaquePotentialChanged(now);
   }
 }
 
@@ -541,6 +563,10 @@ void Node::setInvalidationCallback(std::function<void(NodeInvalidation)> callbac
 
 void Node::attachChild(Node* child) {
   child->m_parent = this;
+  // Count the child's present membership before palette-tone callbacks may change its material.
+  if (child->subtreeMayCoverOpaque()) {
+    childOpaquePotentialChanged(true);
+  }
   // A measure can read the parent (Separator follows the parent's direction).
   child->dropMeasures();
   // A local layout marked while the subtree was detached must still reach the root's local pass.
@@ -694,7 +720,6 @@ Node* Node::addChild(std::unique_ptr<Node> child) {
   attachChild(raw);
   m_children.push_back(std::move(child));
   m_paintOrderValid = false;
-  invalidateOccluderSummary();
   markLayoutDirty();
   raw->markPaintDirty();
   return raw;
@@ -711,7 +736,6 @@ Node* Node::insertChildAt(std::size_t index, std::unique_ptr<Node> child) {
     m_children.insert(m_children.begin() + static_cast<std::ptrdiff_t>(index), std::move(child));
   }
   m_paintOrderValid = false;
-  invalidateOccluderSummary();
   markLayoutDirty();
   raw->markPaintDirty();
   return raw;
@@ -737,8 +761,10 @@ std::unique_ptr<Node> Node::removeChild(Node* child) {
   takePaintedBounds(removed.get(), *root->m_pendingDamage);
   m_children.erase(it);
   m_paintOrderValid = false;
-  invalidateOccluderSummary();
   removed->m_detachedTone = removed->paletteTone();
+  if (removed->subtreeMayCoverOpaque()) {
+    childOpaquePotentialChanged(false);
+  }
   removed->m_parent = nullptr;
   markLayoutDirty();
   return removed;
