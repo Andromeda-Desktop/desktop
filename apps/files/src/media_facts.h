@@ -23,6 +23,9 @@ struct MediaFacts {
 // Blocks: call off the UI thread.
 [[nodiscard]] MediaFacts readMediaFacts(const std::filesystem::path& file, std::string_view contentType, std::int64_t mtimeNs);
 
+// Blanks the place in an MP4 or MOV file, whose length stays the same. False: it may hold one in a way that is not known here.
+[[nodiscard]] bool blankMoviePlace(const std::filesystem::path& file);
+
 // The local day and time a file name carries: 20240512, 2024-05-12 or 2024_05_12, with an optional time after it.
 // Seconds since the epoch of that wall time in this computer's zone.
 [[nodiscard]] std::optional<std::int64_t> dateInName(std::string_view name);

@@ -2667,6 +2667,8 @@
     "count-plural": "{count} selected",
     "delete": "Delete",
     "done": "Clear selection",
+    "paste": "Paste Edit",
+    "paste-tip": "Light, color and look of this photo (Ctrl+Shift+V)",
     "send": "Send",
     "star": "Star",
     "video": "Video"

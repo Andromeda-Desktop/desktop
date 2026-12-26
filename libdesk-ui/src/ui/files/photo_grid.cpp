@@ -26,6 +26,7 @@
 namespace {
   constexpr Logger kLog("photo-grid");
   constexpr float kRowHeight = 144.0F;
+  constexpr int kPastePx = 96; // the filmstrip's size: already in the cache
   constexpr float kRailWidth = 72.0F;
   constexpr float kDragStart = 6.0F;
   constexpr float kTickStep = 11.0F;    // between two months, where there is room
@@ -288,7 +289,7 @@ PhotoGrid::PhotoGrid(float scale, ThumbnailService* thumbnails, AnimationManager
   bar->addChild(line());
   const auto button = [&](std::size_t slot, const char* glyph, std::optional<std::string> text, std::optional<std::string> tooltip,
                           std::function<void()> onClick) {
-    auto b = ui::button({.out = &m_barButtons[slot], .text = std::move(text), .glyph = std::string(glyph),
+    auto b = ui::button({.out = &m_barButtons[slot], .text = std::move(text), .glyph = *glyph != '\0' ? std::optional(std::string(glyph)) : std::nullopt,
                          .fontSize = Style::fontSizeBody * s, .glyphSize = Tokens::sizeSymbol * s, .variant = ButtonVariant::Ghost,
                          .customPalette = plainButton(ColorRole::Label1), .tooltip = std::move(tooltip),
                          .paddingV = 0.0F, .paddingH = Tokens::spaceP12 * s, .gap = Tokens::spaceP8 * s,
@@ -306,9 +307,15 @@ PhotoGrid::PhotoGrid(float scale, ThumbnailService* thumbnails, AnimationManager
   };
   button(0, "share", i18n::tr("photo-grid.send"), std::nullopt, act(0, "share"));
   button(1, "star", i18n::tr("photo-grid.star"), std::nullopt, act(1, "favourite"));
-  button(2, "trash", i18n::tr("photo-grid.delete"), std::nullopt, act(2, "trash"));
+  button(2, "", i18n::tr("photo-grid.paste"), i18n::tr("photo-grid.paste-tip"), act(2, "paste"));
+  button(3, "trash", i18n::tr("photo-grid.delete"), std::nullopt, act(3, "trash"));
   bar->addChild(line());
-  button(3, "x", std::nullopt, i18n::tr("photo-grid.done"), [this] { clearSelection(); });
+  button(4, "x", std::nullopt, i18n::tr("photo-grid.done"), [this] { clearSelection(); });
+  auto picture = std::make_unique<Image>();
+  picture->setFit(ImageFit::Cover);
+  picture->setRadius(Tokens::spaceP4 * s);
+  picture->setSize(Tokens::spaceP32 * s, Tokens::spaceP24 * s);
+  m_pastePicture = static_cast<Image*>(m_barButtons[2]->insertChildAt(0, std::move(picture)));
   m_barShadow = static_cast<Box*>(addChild(ui::box({.fill = colorSpecFromRole(ColorRole::Shadow, isResolvedLightTheme() ? 0.24F : 0.5F),
                                                     .radius = Tokens::spaceP48 * s / 2.0F, .visible = false})));
   m_barShadow->setShadow(Tokens::spaceP24 * s, Tokens::spaceP8 * s);
@@ -326,6 +333,9 @@ PhotoGrid::~PhotoGrid() {
   }
   for (Tile* tile : m_tiles) {
     tile->letGo(m_thumbs);
+  }
+  if (m_thumbs != nullptr && !m_pastePath.empty()) {
+    m_thumbs->release(m_pastePath, kPastePx);
   }
 }
 
@@ -740,9 +750,24 @@ void PhotoGrid::layoutBar(Renderer& renderer) {
   }
   m_count->setText(i18n::trp("photo-grid.count", static_cast<long>(count)));
   const bool narrow = width() < 480.0F * m_scale;
-  for (std::size_t i = 0; i < 3; ++i) { // symbols alone where the words don't fit
-    static constexpr std::array kWords{"photo-grid.send", "photo-grid.star", "photo-grid.delete"};
+  for (std::size_t i = 0; i < 4; ++i) { // symbols alone where the words don't fit
+    static constexpr std::array kWords{"photo-grid.send", "photo-grid.star", "photo-grid.paste", "photo-grid.delete"};
     m_barButtons[i]->setText(narrow ? std::string() : i18n::tr(kWords[i]));
+  }
+  const std::string from = m_host.pasteFrom ? m_host.pasteFrom() : std::string();
+  m_barButtons[2]->setVisible(!from.empty());
+  if (m_thumbs != nullptr && from != m_pastePath) {
+    const std::string old = std::exchange(m_pastePath, from);
+    if (!from.empty()) {
+      (void)m_thumbs->acquire(from, kPastePx);
+    }
+    if (!old.empty()) {
+      m_thumbs->release(old, kPastePx);
+    }
+  }
+  if (const TextureHandle picture = m_thumbs != nullptr && !from.empty() ? m_thumbs->peek(from, kPastePx) : TextureHandle{}; picture.id != 0) {
+    m_pastePicture->setExternalTexture(renderer, picture);
+    m_pastePicture->setSize(Tokens::spaceP32 * m_scale, Tokens::spaceP24 * m_scale);
   }
   const LayoutSize size = m_bar->measure(renderer, LayoutConstraints::available(width(), Tokens::spaceP48 * m_scale));
   m_bar->arrange(renderer, LayoutRect{.x = std::round((width() - size.width) / 2.0F), .y = height() - Tokens::spaceP20 * m_scale - size.height,
@@ -981,8 +1006,11 @@ void PhotoGrid::appendGeometry(std::string& out) const {
     }
   }
   if (m_bar->visible()) {
-    static constexpr std::array kNames{"share", "favourite", "trash", "done"};
+    static constexpr std::array kNames{"share", "favourite", "paste", "trash", "done"};
     for (std::size_t i = 0; i < m_barButtons.size(); ++i) {
+      if (!m_barButtons[i]->visible()) {
+        continue;
+      }
       float x = 0.0F;
       float y = 0.0F;
       Node::mapToScene(m_barButtons[i], m_barButtons[i]->width() / 2.0F, m_barButtons[i]->height() / 2.0F, x, y);

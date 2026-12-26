@@ -550,3 +550,74 @@ MediaFacts readMediaFacts(const std::filesystem::path& file, std::string_view co
   }
   return out;
 }
+
+bool blankMoviePlace(const std::filesystem::path& file) {
+  constexpr std::uint64_t kMostIndex = 256 * 1024 * 1024;
+  std::optional<Box> moov;
+  std::string index;
+  {
+    const File in(file);
+    moov = findBox(in, "moov");
+    if (!moov || moov->size > kMostIndex) {
+      return false;
+    }
+    index = in.read(moov->body, static_cast<std::size_t>(moov->size));
+  }
+  // Cameras that note the way they went while they film, frame by frame, and XMP.
+  if (index.size() != moov->size || index.contains("gpmd") || index.contains("camm") || index.contains("GPSLatitude")) {
+    return false;
+  }
+  const std::string before = index;
+  // "+27.7172+085.3240+1400/", wherever it stands.
+  const auto digits = [&](std::size_t at) {
+    std::size_t end = at;
+    bool point = false;
+    while (end < index.size() && (std::isdigit(static_cast<unsigned char>(index[end])) != 0 || (index[end] == '.' && !std::exchange(point, true)))) {
+      ++end;
+    }
+    return point && end > at + 2 ? end : at;
+  };
+  for (std::size_t at = 0; at + 8 < index.size(); ++at) {
+    if (index[at] != '+' && index[at] != '-') {
+      continue;
+    }
+    std::size_t end = digits(at + 1);
+    if (end == at + 1 || end >= index.size() || (index[end] != '+' && index[end] != '-')) {
+      continue;
+    }
+    const std::size_t second = digits(end + 1);
+    if (second == end + 1) {
+      continue;
+    }
+    end = second;
+    if (end < index.size() && (index[end] == '+' || index[end] == '-')) { // the height
+      ++end;
+      while (end < index.size() && (std::isdigit(static_cast<unsigned char>(index[end])) != 0 || index[end] == '.')) {
+        ++end;
+      }
+    }
+    std::fill(index.begin() + static_cast<std::ptrdiff_t>(at), index.begin() + static_cast<std::ptrdiff_t>(end), ' ');
+    at = end;
+  }
+  // 3GP keeps it as numbers, with the name of the place.
+  for (std::size_t at = index.find("loci"); at != std::string::npos; at = index.find("loci", at + 4)) {
+    const auto size = at >= 4 ? big(index, at - 4, 4) : std::nullopt;
+    if (size && *size >= 12 && *size <= 4096 && *size <= index.size() - (at - 4)) {
+      index.replace(at, 4, "free");
+      std::fill(index.begin() + static_cast<std::ptrdiff_t>(at + 4), index.begin() + static_cast<std::ptrdiff_t>(at - 4 + *size), '\0');
+    }
+  }
+  if (index == before) {
+    return true;
+  }
+  const int fd = ::open(file.c_str(), O_WRONLY | O_CLOEXEC);
+  std::size_t put = 0;
+  while (fd >= 0 && put < index.size()) {
+    const ssize_t n = ::pwrite(fd, index.data() + put, index.size() - put, static_cast<off_t>(moov->body + put));
+    if (n <= 0) {
+      break;
+    }
+    put += static_cast<std::size_t>(n);
+  }
+  return fd >= 0 && ::close(fd) == 0 && put == index.size();
+}

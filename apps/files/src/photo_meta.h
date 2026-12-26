@@ -32,6 +32,13 @@ namespace photo_meta {
   // A JPEG with this EXIF block, cleaned as in carriedOver. The JPEG as it came when the block is empty or too large.
   [[nodiscard]] std::string jpegWithExif(std::string_view jpeg, std::string exif, photo_edit::Size size);
 
+  // An EXIF block cleaned as in carriedOver, without the place it was taken.
+  [[nodiscard]] std::string exifWithoutPlace(std::string exif);
+  // The JPEG with its pixels as they are stored and nothing that tells where it was taken: its GPS data is out of the EXIF
+  // block, and what can hold the place in words or a second time is gone: XMP, captions, and whatever follows the picture (a
+  // phone's short film, a second picture). None when the file cannot be read.
+  [[nodiscard]] std::optional<std::string> jpegWithoutPlace(std::string_view jpeg);
+
   // The JPEG turned and mirrored by its Orientation tag alone, so its pixels are not stored again; none when the file
   // has EXIF without that tag.
   [[nodiscard]] std::optional<std::string> turnedJpeg(std::string_view jpeg, int turns, bool mirror);

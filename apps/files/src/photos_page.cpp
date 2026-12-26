@@ -271,6 +271,13 @@ std::unique_ptr<Node> PhotosPage::buildGrid(float scale) {
             return started;
           },
           .action = [this](std::string_view action, float x, float y) { m_host.action(action, x, y); },
+          .pasteFrom = [this]() -> std::string {
+            const auto& copied = m_app.copiedEdit();
+            const bool some = copied && std::ranges::any_of(m_state->selected, [&](const std::string& p) {
+              return p != copied->photo.native() && photo_save::editable(p);
+            });
+            return some ? copied->photo.string() : std::string();
+          },
           .starred = [this](const std::string& path) { return m_app.starred().contains(path); },
           .modifiers = [this] { return m_app.loop().wayland().keyboardModifiers(); },
           .focus = [this](InputArea* area) { m_window.input().setFocus(area); },
@@ -382,6 +389,12 @@ void PhotosPage::selectAll() {
 void PhotosPage::focusSearch() {
   if (m_search != nullptr) {
     m_window.input().setFocus(m_search->inputArea());
+  }
+}
+
+void PhotosPage::copiedEditChanged() {
+  if (m_grid != nullptr) {
+    m_grid->refresh();
   }
 }
 

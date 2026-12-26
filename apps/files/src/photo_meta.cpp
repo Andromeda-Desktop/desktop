@@ -161,7 +161,8 @@ namespace photo_meta {
 
     // The block written anew with what is known to be about the photo and not a picture of it: see carriedOver. Bytes that no
     // kept tag points to are gone with the old block.
-    void cleanExif(std::string& block, photo_edit::Size size) {
+    // `size` none: the pixels are the same ones, so their size and turn stay.
+    void cleanExif(std::string& block, std::optional<photo_edit::Size> size, bool withPlace = true) {
       const auto tiff = openTiff(block);
       const auto ifd0 = tiff ? tiff->read(4, 4) : std::nullopt;
       if (!ifd0) {
@@ -181,21 +182,27 @@ namespace photo_meta {
         }
       };
       Directory image = directoryOf(*tiff, 0, *ifd0);
-      set(image, 0x0100, size.width);
-      set(image, 0x0101, size.height);
-      image[0x0112] = {.type = 3, .count = 1, .bytes = number(2, 1)}; // Orientation
+      if (size) {
+        set(image, 0x0100, size->width);
+        set(image, 0x0101, size->height);
+        image[0x0112] = {.type = 3, .count = 1, .bytes = number(2, 1)}; // Orientation
+      } else if (const auto turn = tiff->number(*ifd0, 0x0112)) {
+        image[0x0112] = {.type = 3, .count = 1, .bytes = number(2, *turn)};
+      }
       Directory exif;
       Directory interop;
       if (const auto at = tiff->number(*ifd0, kExifIfd)) {
         exif = directoryOf(*tiff, kExifIfd, *at);
-        set(exif, 0xa002, size.width);
-        set(exif, 0xa003, size.height);
+        if (size) {
+          set(exif, 0xa002, size->width);
+          set(exif, 0xa003, size->height);
+        }
         if (const auto inner = tiff->number(*at, kInteropIfd)) {
           interop = directoryOf(*tiff, kInteropIfd, *inner);
         }
       }
       Directory gps;
-      if (const auto at = tiff->number(*ifd0, kGpsIfd)) {
+      if (const auto at = withPlace ? tiff->number(*ifd0, kGpsIfd) : std::nullopt) {
         gps = directoryOf(*tiff, kGpsIfd, *at);
       }
       // Each directory's size is known before the first is written, so the ones it points to can follow it.
@@ -843,6 +850,45 @@ namespace photo_meta {
     }
     const std::uint8_t value = u8(jpeg, littleExif(jpeg) ? *at : *at + 1);
     return kTurns[value < kTurns.size() ? value : 1];
+  }
+
+  std::string exifWithoutPlace(std::string exif) {
+    cleanExif(exif, std::nullopt, false);
+    return exif;
+  }
+
+  std::optional<std::string> jpegWithoutPlace(std::string_view jpeg) {
+    std::size_t rest = 0;
+    const auto segments = formatOf(jpeg) == Format::Jpeg ? segmentsOf(jpeg, rest) : std::vector<Segment>{};
+    if (segments.empty()) {
+      return std::nullopt;
+    }
+    // Where the picture ends. In its data 0xff stands before a zero or a restart mark, anything else begins the next part.
+    std::size_t at = rest;
+    while (at + 2 <= jpeg.size() && !(u8(jpeg, at) == 0xff && u8(jpeg, at + 1) == 0xd9)) {
+      if (u8(jpeg, at) != 0xff || u8(jpeg, at + 1) == 0xff || u8(jpeg, at + 1) == 0 || (u8(jpeg, at + 1) >= 0xd0 && u8(jpeg, at + 1) <= 0xd7)) {
+        ++at;
+      } else if (at + 4 > jpeg.size()) {
+        return std::nullopt;
+      } else {
+        at += 2 + std::max<std::size_t>(2, be16(jpeg, at + 2));
+      }
+    }
+    if (at + 2 > jpeg.size()) {
+      return std::nullopt;
+    }
+    std::string out(jpeg.substr(0, 2));
+    for (const Segment& s : segments) {
+      if (s.marker == 0xe1 && s.body.starts_with(kExifHead)) {
+        if (const std::string block = exifWithoutPlace(std::string(s.body.substr(kExifHead.size()))); !block.empty()) {
+          putSegment(out, 0xe1, std::string(kExifHead) + block);
+        }
+      } else if (s.marker < 0xe1 || s.marker == 0xee || (s.marker == 0xe2 && s.body.starts_with(kIccHead))) {
+        out += jpeg.substr(s.at, 4 + s.body.size()); // tables, sizes, the JFIF and Adobe heads, the colour profile
+      }
+    }
+    out += jpeg.substr(rest, at + 2 - rest);
+    return out;
   }
 
   std::optional<std::string> turnedJpeg(std::string_view jpeg, int turns, bool mirror) {

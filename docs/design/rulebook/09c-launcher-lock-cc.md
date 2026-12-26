@@ -350,8 +350,18 @@ Rules:
   A press or a drag there goes to that month, and a chip beside the pointer names it.
 - A click opens a photo; Escape or its back button comes back to it. A video plays where it is.
 - The round mark in a photo's corner picks it, and a drag from there picks a run. Once one is picked every mark shows, a
-  click picks more, and a bar 48 high stands 20 above the bottom: the count, Send, Star, Delete, and X to let go. Its
-  menu opens above it, and a message stands over it, never on it.
+  click picks more, and a bar 48 high stands 20 above the bottom: the count, Send, Star, Paste Edit, Delete, and X to let
+  go. Its menu opens above it, and a message stands over it, never on it.
+- Paste Edit is there once a photo was edited, with a small picture of that photo in the symbol's place, so it is plain
+  what comes. It puts the light, the color and the look of the photo saved last, or of the one whose edit was copied
+  (Ctrl+Shift+C, Ctrl+Shift+V), on every photo that is picked. Each keeps its own crop, parts, marks and what was removed;
+  a raw file gets a photo beside it. One Undo takes all of it back, until files are changed in another way.
+- Send works with the photos as they are. Two marks in its menu change that and stay as they were left: Smaller (at most
+  2048 pixels on the longer side) and Without the Place. The menu stays open while they are set. They hold for mail, phones
+  and Save Copies…, which puts copies in a folder. The photos themselves never change. Without the Place takes the
+  position out of photos and films, with every text that could name it; where that can't be done for sure, nothing is sent
+  and the message names the file.
+- Work on many photos runs beside everything else. After 400 ms a message counts and offers Stop, which keeps what is done.
 - Places shows the five newest photos of each place with their count; its heading opens the place. A place is the photo's
   own position looked up in the bundled list: nothing leaves the computer.
 - The search looks for every word in the month, the year, the place, the camera, the folder and the name. Typing starts

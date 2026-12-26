@@ -185,6 +185,16 @@ int main() {
   expect(told(iphone(false)) == "Apple iPhone 15 27.7172 85.3240", "an iPhone: " + told(iphone(false)));
   expect(told(iphone(true)) == "Apple iPhone 15 27.7172 85.3240", "the same tags in an MP4");
   expect(told(iphone(true, true)) == "Apple iPhone 15 27.7172 85.3240", "and as ffmpeg writes them");
+  for (const std::string& whole : {iphone(false), iphone(true), iphone(true, true), android("+27.7172+085.3240/")}) {
+    const std::string was = told(whole);
+    expect(blankMoviePlace(dir / "tags.mp4"), "the place of a film can be taken out");
+    const MediaFacts facts = readMediaFacts(dir / "tags.mp4", "video/mp4", 0);
+    expect(!facts.gps && was.starts_with(facts.camera) && !facts.camera.empty() && fs::file_size(dir / "tags.mp4") == whole.size(), "only the place goes");
+  }
+  put(dir / "tags.mp4", box("ftyp", "isom") + box("moov", start + box("trak", "gpmd")));
+  expect(!blankMoviePlace(dir / "tags.mp4"), "a film with a track of places is refused");
+  put(dir / "tags.mp4", "no film");
+  expect(!blankMoviePlace(dir / "tags.mp4"), "no film");
   for (const std::string& whole : {iphone(false), android("+27.7172+085.3240/")}) {
     for (std::size_t i = 0; i < whole.size(); ++i) {
       (void)told(whole.substr(0, i));

@@ -1,10 +1,10 @@
 #include "files_window.h"
 
-#include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "files_app.h"
 #include "i18n/i18n.h"
+#include "off_thread.h"
 #include "photo_codec.h"
 #include "photo_finder.h"
 #include "photo_save.h"
@@ -24,11 +24,6 @@ namespace {
   constexpr Logger kLog("files-photo");
 
   using Session = std::shared_ptr<PhotoEditor::Session>;
-
-  fs::path picturesFolder() {
-    const char* pictures = g_get_user_special_dir(G_USER_DIRECTORY_PICTURES);
-    return pictures != nullptr ? fs::path(pictures) : fs::path(g_get_home_dir()) / "Pictures";
-  }
 
   // A photo as it was read, with what the editor shows of it.
   struct Read {
@@ -62,19 +57,12 @@ namespace {
     session.edges = nullptr;
     session.source = from;
   }
-
-  // Runs `work` off the UI thread and hands its result to `done` on it, unless the window is gone by then.
-  template <typename Work, typename Done> void offThread(const std::shared_ptr<bool>& window, Work work, Done done) {
-    BlockingPool::instance().run([alive = std::weak_ptr<bool>(window), work = std::move(work), done = std::move(done)]() mutable {
-      auto result = std::make_shared<decltype(work())>(work());
-      DeferredCall::callLater([alive = std::move(alive), done = std::move(done), result = std::move(result)]() mutable {
-        if (!alive.expired()) {
-          done(*result);
-        }
-      });
-    });
-  }
 } // namespace
+
+fs::path FilesWindow::picturesFolder() {
+  const char* pictures = g_get_user_special_dir(G_USER_DIRECTORY_PICTURES);
+  return pictures != nullptr ? fs::path(pictures) : fs::path(g_get_home_dir()) / "Pictures";
+}
 
 void FilesWindow::showPhotoProblem(photo_save::Problem problem, const fs::path& photo) {
   const char* key = "files.photo.failed";
@@ -201,7 +189,7 @@ void FilesWindow::savePhoto(FileBrowser& browser, const Session& session, bool c
   const auto opened = std::static_pointer_cast<const photo_save::Opened>(session->source);
   const photo_edit::Recipe recipe = session->now.recipe;
   offThread(m_alive, [opened, recipe, copy] { return photo_save::save(*opened, recipe, copy, picturesFolder(), photoCodec()); },
-            [this, session](const std::expected<photo_save::Saved, photo_save::Problem>& saved) {
+            [this, session, recipe](const std::expected<photo_save::Saved, photo_save::Problem>& saved) {
     session->busy = false;
     if (!saved) {
       m_browser->syncPhotoEdit(); // the edit stays open: nothing is lost
@@ -211,6 +199,9 @@ void FilesWindow::savePhoto(FileBrowser& browser, const Session& session, bool c
     kLog.debug("photo edit saved {} original {}", Private{saved->path.filename().string()}, saved->original ? 1 : 0); // tests/e2e/files_photo_edit.sh
     if (m_browser->photoEdit() == session) {
       m_browser->endPhotoEdit();
+    }
+    if (recipe.grade != photo_edit::Grade{}) {
+      m_app.setCopiedEdit({.photo = saved->path, .grade = recipe.grade}); // ready to go on other photos
     }
     const std::string name = saved->path.filename().string();
     if (saved->place != photo_save::Place::Here) {

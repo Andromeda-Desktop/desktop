@@ -672,6 +672,22 @@ void FilesApp::tagWhenWritten(const fs::path& file, std::vector<std::string> tag
   });
 }
 
+void FilesApp::setCopiedEdit(CopiedEdit edit) {
+  m_copiedEdit = std::move(edit);
+  for (const auto& [surface, window] : m_windows) {
+    window->copiedEditChanged();
+  }
+}
+
+photo_copy::Want FilesApp::sendAs() {
+  return {.smaller = state().get<bool>("/photos/send_smaller", false), .place = state().get<bool>("/photos/send_place", true)};
+}
+
+void FilesApp::setSendAs(photo_copy::Want want) {
+  state().set("/photos/send_smaller", want.smaller);
+  state().set("/photos/send_place", want.place);
+}
+
 void FilesApp::refreshPlaces() {
   for (auto& [window, files] : m_windows) {
     files->refreshPlaces();
@@ -1199,6 +1215,10 @@ void FilesApp::addCommands() {
        [](FilesWindow& w) { w.duplicateSelection(); }},
       {"file.copy-text", i18n::tr("files.commands.file-copy-text"), "File", std::nullopt,
        [](const FilesWindow& w) { return w.canCopyText(); }, [](FilesWindow& w) { w.copyText(); }},
+      {"photo.copy-edit", i18n::tr("files.commands.photo-copy-edit"), "Edit", chord(XKB_KEY_C, KeyMod::Ctrl | KeyMod::Shift),
+       [](const FilesWindow& w) { return w.canCopyEdit(); }, [](FilesWindow& w) { w.copyEdit(); }},
+      {"photo.paste-edit", i18n::tr("files.commands.photo-paste-edit"), "Edit", chord(XKB_KEY_V, KeyMod::Ctrl | KeyMod::Shift),
+       [](const FilesWindow& w) { return w.canPasteEdit(); }, [](FilesWindow& w) { w.pasteEdit(); }},
       {"file.copy-to", i18n::tr("files.commands.file-copy-to"), "File", std::nullopt, canSend, [](FilesWindow& w) { w.sendToFolder(false); }},
       {"file.move-to", i18n::tr("files.commands.file-move-to"), "File", std::nullopt, canSend, [](FilesWindow& w) { w.sendToFolder(true); }},
       {"edit.find", i18n::tr("files.commands.edit-find"), "Edit", chord(XKB_KEY_f, KeyMod::Ctrl), [](const FilesWindow&) { return true; },

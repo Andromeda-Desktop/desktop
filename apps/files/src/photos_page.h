@@ -48,6 +48,7 @@ public:
   void selectAll();
   void focusSearch();
   void starsChanged();
+  void copiedEditChanged();
   [[nodiscard]] float bottomRoom() const; // px a message leaves free over the bar
   void logGeometry(); // tests/e2e/photos_library.sh (DESK_FILES_GEOMETRY)
 

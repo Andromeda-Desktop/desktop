@@ -2677,6 +2677,7 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY, Ap
   if (index >= m_browser->rows().size()) {
     return;
   }
+  m_shareAt = {.x = sceneX, .y = sceneY, .origin = origin};
   // A right click on an item outside the selection selects that item alone (Finder).
   const FileInfo& row = *m_browser->rows()[index];
   const fs::path clicked = m_browser->pathOf(row);
@@ -2745,6 +2746,9 @@ void FilesWindow::showItemMenu(std::size_t index, float sceneX, float sceneY, Ap
     add("file.copy-to", {}, "folder-plus");
     entries.push_back(shareEntry(ids));
     add("file.star", i18n::tr(selectionStarred() ? "files.menu.unstar" : "files.menu.star"), "star");
+    separator();
+    add("photo.copy-edit", {}, "copy-plus");
+    add("photo.paste-edit", {}, "wand");
     separator();
     add("file.info", {}, "info-circle");
     ids.emplace_back(kShowInFilesCommand);
@@ -2878,6 +2882,10 @@ void FilesWindow::runMenuCommand(const std::string& command, const std::vector<f
     shareTo(command.substr(std::string_view("share.device:").size()));
   } else if (command == "share.email") {
     shareByEmail();
+  } else if (command == "share.save-copies") {
+    saveCopies();
+  } else if (command == "share.smaller" || command == "share.no-place") {
+    toggleSendAs(command == "share.smaller");
   } else if (command == kShowInFilesCommand) {
     std::vector<std::string> items;
     std::ranges::transform(paths, std::back_inserter(items), [](const fs::path& path) { return path.string(); });
@@ -3024,6 +3032,10 @@ void FilesWindow::showGit(FileBrowser& pane, const git_status::Status* status) {
 
 ContextMenuControlEntry FilesWindow::shareEntry(std::vector<std::string>& ids) {
   ContextMenuControlEntry share = share::menuEntry(m_app.linkShare(), ids);
+  if (sharesPhotos()) {
+    addCopyRows(share, ids);
+    share.children.push_back({.separator = true});
+  }
   if (const AppCommand* c = m_app.commands().find("edit.copy-location"); c != nullptr && (!c->enabled || c->enabled())) {
     ids.push_back("edit.copy-location");
     share.children.push_back({.id = static_cast<std::int32_t>(ids.size()), .label = c->label});
@@ -3106,8 +3118,10 @@ void FilesWindow::showShareMenu(float sceneX, float sceneY, AppWindow::ContextMe
   if (paths.empty()) {
     return;
   }
+  m_shareAt = {.x = sceneX, .y = sceneY, .origin = origin};
   std::vector<std::string> ids;
-  m_window.openContextMenu(shareEntry(ids).children, sceneX, sceneY,
+  auto rows = shareEntry(ids).children; // fills ids: before the callback below copies them
+  m_window.openContextMenu(std::move(rows), sceneX, sceneY,
                            [this, ids, paths, alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
                              if (!alive.expired() && id > 0 && static_cast<std::size_t>(id) <= ids.size()) {
                                runMenuCommand(ids[static_cast<std::size_t>(id) - 1], paths);
@@ -4096,6 +4110,8 @@ void FilesWindow::photosAction(std::string_view action, float sceneX, float scen
     toggleStar();
   } else if (action == "share") {
     showShareMenu(sceneX, sceneY, AppWindow::ContextMenuOrigin::Above);
+  } else if (action == "paste") {
+    pasteEdit();
   } else if (action == "trash") {
     (void)m_app.commands().run("edit.trash");
   }
@@ -4147,7 +4163,14 @@ std::vector<LinkShare::Device> FilesWindow::shareDevices() const {
   return link != nullptr ? link->devices() : std::vector<LinkShare::Device>{};
 }
 
-void FilesWindow::shareTo(const std::string& deviceId) { sendToPhone(deviceId, m_browser->selectedPaths()); }
+void FilesWindow::shareTo(const std::string& deviceId) {
+  withCopies(m_browser->selectedPaths(), [this, deviceId](std::vector<fs::path> files, const fs::path& folder) {
+    sendToPhone(deviceId, std::move(files), folder.empty() ? std::function<void(bool)>() : [folder](bool) {
+      std::error_code ec;
+      fs::remove_all(folder, ec);
+    });
+  });
+}
 
 void FilesWindow::sendToPhone(const std::string& deviceId, std::vector<fs::path> paths,
                               std::function<void(bool)> done) {
@@ -4292,9 +4315,11 @@ void FilesWindow::phoneImport(bool all) {
 }
 
 void FilesWindow::shareByEmail() {
-  if (const std::string error = share::sendByEmail(m_browser->selectedPaths()); !error.empty()) {
-    showToast(error, false);
-  }
+  withCopies(m_browser->selectedPaths(), [this](const std::vector<fs::path>& files, const fs::path&) {
+    if (const std::string error = share::sendByEmail(files); !error.empty()) {
+      showToast(error, false);
+    }
+  });
 }
 
 void FilesWindow::askNewVault(const std::string& name) { presentVaultSheet(VaultSheet::Mode::Create, name); }
@@ -5637,7 +5662,7 @@ void FilesWindow::restoreSelection() {
   startJob("restore", items.size(), [&](FileOpsClient& ops, auto done) { ops.restore(items, done); });
 }
 
-void FilesWindow::undo() { runHistory(HistoryStep::Undo); }
+void FilesWindow::undo() { pasteIsLast() ? undoPaste() : runHistory(HistoryStep::Undo); }
 void FilesWindow::redo() { runHistory(HistoryStep::Redo); }
 
 void FilesWindow::runHistory(HistoryStep step) {
@@ -5660,7 +5685,7 @@ void FilesWindow::runHistory(HistoryStep step) {
 }
 
 // An admin tab hides Undo: its changes have no undo, and undoing another tab's change from here confuses.
-bool FilesWindow::canUndo() const noexcept { return adminHere() == nullptr && !m_app.undoStack().empty(); }
+bool FilesWindow::canUndo() const noexcept { return adminHere() == nullptr && (pasteIsLast() || !m_app.undoStack().empty()); }
 bool FilesWindow::canRedo() const noexcept { return adminHere() == nullptr && !m_app.redoStack().empty(); }
 
 void FilesWindow::showConflict(const FileOpsClient::Job& job) {
@@ -6144,18 +6169,24 @@ void FilesWindow::showToast(std::string text, bool undo, std::function<void()> r
   }
 }
 
-void FilesWindow::showActionToast(std::string text, std::string label, std::function<void()> action) {
+void FilesWindow::placeToast() {
   m_toast.setBottom(m_photosPage != nullptr ? std::max(m_photosPage->bottomRoom(), m_browser->galleryBottom()) : m_browser->galleryBottom());
+}
+
+void FilesWindow::showActionToast(std::string text, std::string label, std::function<void()> action) {
+  placeToast();
   m_toast.show(std::move(text), std::move(label), std::move(action));
   startToastTimer();
   syncToast();
 }
 
-// A running Copy Text takes the notice back once the one over it is gone.
+// A running job takes the notice back once the one over it is gone.
 void FilesWindow::startToastTimer() {
   m_toastTimer.start(kToastTime, [this] {
     if (m_copyText) {
       showCopyTextProgress();
+    } else if (m_photoJob != nullptr) {
+      showPhotoJob();
     } else {
       m_toast.hide();
     }

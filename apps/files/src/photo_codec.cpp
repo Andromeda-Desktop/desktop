@@ -16,6 +16,7 @@ namespace fs = std::filesystem;
 namespace {
   constexpr Logger kLog("photo-codec");
   constexpr int kJpegQuality = 95; // above it files grow a lot and look the same
+  constexpr int kSmallQuality = 85;
   constexpr int kWebpQuality = 95;
 
   // Loaded when the first such photo is edited; the package that Files depends on brings it.
@@ -139,6 +140,15 @@ namespace {
 } // namespace
 
 const photo_save::Codec& photoCodec() {
-  static const photo_save::Codec codec{.decode = decode, .encode = encode, .develop = photo_raw::developed};
+  static const photo_save::Codec codec{.decode = decode, .encode = encode,
+                                       .encodeSmall = [](const photo_edit::Picture& p) {
+                                         std::string error;
+                                         const auto out = encodeJpeg(p.rgba.data(), p.width, p.height, kSmallQuality, &error);
+                                         return std::string(out.begin(), out.end());
+                                       },
+                                       .toSrgb = [](std::string_view file, photo_edit::Picture& p) {
+                                         convertToSrgb(reinterpret_cast<const std::uint8_t*>(file.data()), file.size(), p.rgba, 4);
+                                       },
+                                       .develop = photo_raw::developed};
   return codec;
 }

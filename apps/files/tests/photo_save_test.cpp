@@ -435,6 +435,48 @@ int main() {
     fs::permissions(card, fs::perms::owner_all);
   }
 
+  // The light of one photo on others: each keeps its own crop and turns, and all of it can be taken back.
+  {
+    const fs::path many = home / "many";
+    fs::create_directories(many);
+    const photo_edit::Grade light{.brightness = 0.4F, .contrast = -0.2F, .look = 2, .strength = 0.5F};
+    const std::string plain = jpeg(picture(40, 32));
+    write(many / "plain.jpg", plain);
+    date(many / "plain.jpg", kTaken);
+    auto put = photo_save::paste(many / "plain.jpg", light, pictures, kCodec);
+    CHECK(put && *put && (*put)->path == many / "plain.jpg" && photo_save::edited(many / "plain.jpg") && read(many / "plain.jpg") != plain);
+    CHECK(photo_save::keptOf(many / "plain.jpg")->recipe == Recipe{.grade = light});
+    const auto same = photo_save::paste(many / "plain.jpg", light, pictures, kCodec);
+    CHECK(same && !*same); // it has it already
+    CHECK(put && photo_save::takeBack(**put, kCodec) && read(many / "plain.jpg") == plain && !photo_save::edited(many / "plain.jpg"));
+    CHECK(seconds(many / "plain.jpg") == kTaken && filesIn(many) == 1);
+
+    write(many / "cropped.jpg", plain);
+    opened = photo_save::open(many / "cropped.jpg", kCodec);
+    const auto own = opened ? photo_save::save(*opened, crop, false, pictures, kCodec) : std::unexpected(Problem::Failed);
+    const std::string edited = read(many / "cropped.jpg");
+    put = photo_save::paste(many / "cropped.jpg", light, pictures, kCodec);
+    Recipe both = photo_edit::cleaned(crop, {.width = 40, .height = 32});
+    both.grade = light;
+    CHECK(own && put && *put && photo_save::keptOf(many / "cropped.jpg")->recipe == both);
+    CHECK(put && photo_save::takeBack(**put, kCodec) && read(many / "cropped.jpg") == edited);
+
+    // A raw file gets a photo beside it, which goes with Undo, unless it was changed since.
+    photo_save::Codec raws = kCodec;
+    raws.decode = [](const fs::path&, std::string_view) { return std::optional(picture(16, 12)); };
+    write(many / "Night.NEF", "II*" + std::string(200, '\0') + "raw data");
+    for (const bool changed : {false, true}) {
+      put = photo_save::paste(many / "Night.NEF", light, pictures, raws);
+      CHECK(put && *put && (*put)->path == many / "Night.jpg" && fs::exists(many / "Night.jpg"));
+      if (changed) {
+        write(many / "Night.jpg", "something else");
+      }
+      CHECK(put && photo_save::takeBack(**put, raws).has_value() == !changed && fs::exists(many / "Night.jpg") == changed);
+    }
+    write(many / "Broken.jpg", "hello");
+    CHECK(!photo_save::paste(many / "Broken.jpg", light, pictures, kCodec) && read(many / "Broken.jpg") == "hello");
+  }
+
   // Not a photo, and a photo that is gone.
   write(photos / "Text.jpg", "hello");
   CHECK(!photo_save::open(photos / "Text.jpg", kCodec));

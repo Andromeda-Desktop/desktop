@@ -42,7 +42,7 @@ _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic'
 _files_lib = static_library('files_core',
   sources: files('src/trash.cpp', 'src/archive_listing.cpp', 'src/permission_access.cpp', 'src/server_url.cpp',
     'src/tags.cpp', 'src/exif_date.cpp', 'src/media_facts.cpp', 'src/photo_rule.cpp', 'src/state_file.cpp', 'src/admin_session.cpp', 'src/pdf_save.cpp',
-    'src/files_settings.cpp', 'src/photo_meta.cpp', 'src/photo_save.cpp'),
+    'src/files_settings.cpp', 'src/photo_meta.cpp', 'src/photo_save.cpp', 'src/photo_copy.cpp'),
   dependencies: _desk_app_dep.partial_dependency(compile_args: true, includes: true, sources: true),
   cpp_args: _warnings,
 )
@@ -84,7 +84,7 @@ _files_app = shared_library('andromeda-files',
     'src/files_window_photo.cpp',
     'src/pane_stack.cpp',
     'src/photo_codec.cpp',
-    'src/photo_finder.cpp', 'src/photo_raw.cpp',
+    'src/photo_finder.cpp', 'src/photo_raw.cpp', 'src/files_window_photos.cpp',
     'src/view_store.cpp',
     'src/service_menus.cpp',
     'src/files_window_picker.cpp',
@@ -142,6 +142,8 @@ test('pdf_save', executable('pdf_save_test', 'tests/pdf_save_test.cpp', link_wit
 test('photo_save', executable('photo_save_test', 'tests/photo_save_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('photo_meta', executable('photo_meta_test', 'tests/photo_meta_test.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('photo_copy', executable('photo_copy_test', 'tests/photo_copy_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('print_settings', executable('print_settings_test', 'tests/print_settings_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))

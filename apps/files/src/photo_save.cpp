@@ -502,6 +502,12 @@ namespace photo_save {
       return note && note->check == check && note->kept.base == check ? note->kept.recipe : photo_edit::Recipe{};
     }
 
+    void keepRawRecipe(const std::string& check, const std::string& extension, const photo_edit::Recipe& recipe) {
+      std::error_code ec;
+      fs::create_directories(noteFor(check).parent_path(), ec);
+      (void)writeStateFile(noteFor(check), toJson({.original = check, .base = check, .extension = extension, .recipe = recipe}, check));
+    }
+
     // Copies the untouched file away and makes sure it is on the disk.
     std::expected<std::string, Problem> keep(std::string_view bytes, const std::string& extension) {
       const std::string sum = sha256(bytes);
@@ -714,11 +720,11 @@ namespace photo_save {
           kLog.info("photo copy saved, {} bytes", file.size());
           if (photo.raw) {
             // The next edit of the raw file goes on from here.
-            const Kept kept{.original = photo.check, .base = photo.check, .extension = lowerExtension(photo.path), .recipe = recipe};
-            fs::create_directories(noteFor(photo.check).parent_path(), ec);
-            (void)writeStateFile(noteFor(photo.check), toJson(kept, photo.check));
+            keepRawRecipe(photo.check, lowerExtension(photo.path), recipe);
+            undo.kept = Kept{.original = photo.check, .base = photo.check, .extension = lowerExtension(photo.path), .recipe = photo.recipe};
           }
-          return Saved{.path = target, .place = place};
+          undo.check = checkOf(file);
+          return Saved{.path = target, .place = place, .undo = std::move(undo)};
         }
         if (!fs::exists(target, ec)) {
           return std::unexpected(written.error());
@@ -765,6 +771,44 @@ namespace photo_save {
     undo.check = check;
     return Saved{.path = photo.path, .original = true, .undo = std::move(undo)};
   }
+
+  std::expected<std::optional<Saved>, Problem> paste(const fs::path& file, const photo_edit::Grade& grade, const fs::path& pictures, const Codec& codec) {
+    auto photo = open(file, codec);
+    if (!photo) {
+      return std::unexpected(photo.error());
+    }
+    if (photo->recipe.grade == grade) {
+      return std::nullopt;
+    }
+    if (photo->developing) {
+      if (auto made = developed(*photo, codec)) {
+        *photo = std::move(*made);
+      }
+    }
+    photo_edit::Recipe recipe = photo->recipe;
+    recipe.grade = grade;
+    return save(*photo, recipe, false, pictures, codec);
+  }
+
+  std::expected<void, Problem> takeBack(const Saved& saved, const Codec& codec) {
+    if (saved.place == Place::Here) {
+      return undo(saved.path, saved.undo, codec);
+    }
+    const auto bytes = readAll(saved.path);
+    if (!bytes || checkOf(*bytes) != saved.undo.check) {
+      return std::unexpected(Problem::Changed);
+    }
+    std::error_code ec;
+    if (!fs::remove(saved.path, ec)) {
+      return std::unexpected(Problem::Failed);
+    }
+    if (const auto& raw = saved.undo.kept) {
+      keepRawRecipe(raw->original, raw->extension, raw->recipe);
+    }
+    return {};
+  }
+
+  bool edited(const fs::path& file) { return ::getxattr(file.c_str(), kAttribute, nullptr, 0) > 0; }
 
   std::optional<Kept> keptOf(const fs::path& file) {
     std::error_code ec;

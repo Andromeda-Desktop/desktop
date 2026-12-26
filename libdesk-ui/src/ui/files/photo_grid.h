@@ -22,6 +22,7 @@ class Box;
 class Button;
 class Flex;
 class Glyph;
+class Image;
 class InputArea;
 class Label;
 struct KeyboardEvent;
@@ -63,7 +64,8 @@ public:
     std::function<void()> selectionChanged; // State::acting() too
     std::function<void(std::size_t index, float sceneX, float sceneY)> menu; // the selection holds the item
     std::function<bool(const std::string& path)> drag; // starts a drag of the picked photos, or of this one alone
-    std::function<void(std::string_view action, float sceneX, float sceneY)> action; // "share", "favourite", "trash"
+    std::function<void(std::string_view action, float sceneX, float sceneY)> action; // "share", "favourite", "paste", "trash"
+    std::function<std::string()> pasteFrom; // the photo whose edit can go on the picked ones; empty: none
     std::function<bool(const std::string& path)> starred;
     std::function<std::uint32_t()> modifiers;
     std::function<void(InputArea*)> focus;
@@ -175,7 +177,9 @@ private:
   Flex* m_bar = nullptr;
   Label* m_count = nullptr;
   Button* m_starButton = nullptr;
-  std::array<Button*, 4> m_barButtons{};
+  std::array<Button*, 5> m_barButtons{};
+  Image* m_pastePicture = nullptr; // of the photo whose edit it is
+  std::string m_pastePath;         // the thumbnail held for it
 
   Node* m_empty = nullptr;
   std::string m_emptyKey;
