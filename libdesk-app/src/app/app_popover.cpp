@@ -254,6 +254,7 @@ void AppPopover::morphTo(float width, float height, Content content) {
   } else {
     crossFaces();
   }
+  focusContent(); // while the face still fades in: the next letter is for it
 
   // The surface holds the larger of both sizes until the card settles, so the card never clips.
   resizePopup(popupConfig(std::max(width, m_cardWidth), std::max(height, m_cardHeight)));
@@ -424,10 +425,14 @@ void AppPopover::refresh() {
     m_body->setOpacity(0.0F);
     m_body->setScale(kFaceScale);
   }
+  focusContent();
+  requestLayout();
+}
+
+void AppPopover::focusContent() {
   if (InputArea* area = initialFocusArea()) {
     m_inputDispatcher.setFocus(area);
   }
-  requestLayout();
 }
 
 bool AppPopover::preDispatchKeyboard(const KeyboardEvent& event) {

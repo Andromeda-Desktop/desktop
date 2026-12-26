@@ -115,7 +115,7 @@
     "filled": "{done} of {all} filled in",
     "all-filled": "All {all} filled in",
     "next-empty": "Go to the next empty box",
-    "change": "Change",
+    "change": "Your signatures",
     "other": "Something else…",
     "none": "Leave it empty",
     "wrong-value": "The form wants something else in this box",
@@ -211,7 +211,10 @@
     "type-new": "Type your name",
     "name": "Your name",
     "use": "Use",
+    "draw-instead": "Draw it instead",
+    "type-instead": "Type it instead",
     "remove": "Remove this signature",
+    "removed": "Signature removed",
     "clear": "Clear"
   }
 }

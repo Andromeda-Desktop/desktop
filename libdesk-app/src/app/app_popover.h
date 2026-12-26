@@ -90,6 +90,7 @@ private:
   // one coming in from half the travel.
   void morphTo(float width, float height, Content content);
   void crossFaces();
+  void focusContent();
   void onMorphStep();
   void settleMorph();
   void startIncoming();

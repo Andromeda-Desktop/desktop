@@ -427,6 +427,7 @@ namespace viewer {
     void openSignatures(std::optional<std::uint32_t> field);
     [[nodiscard]] std::unique_ptr<Node> buildSignatures(float scale);
     void pickSignature(const std::filesystem::path& path);
+    void dropSignature(const std::filesystem::path& path);
     void resizeSignatures();
     [[nodiscard]] std::pair<float, float> signaturesSize() const;
     [[nodiscard]] LayoutRect signaturesAnchor() const;

@@ -19,6 +19,7 @@
 #include "ui/controls/segmented.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/string_utils.h"
 #include "wayland/wayland_seat.h"
 
 #include <algorithm>
@@ -37,6 +38,15 @@ namespace viewer {
     constexpr const char* kTick = "✓";
     constexpr float kSignWidth = 150.0F; // points: a signature fits in this box
     constexpr float kSignHeight = 52.0F;
+
+    // The field keeps room of its own round its words; this puts them where the page will show them.
+    void placeInput(Input& input, bool lines, float w, float h, float zoom) {
+      constexpr float kBeside = 3.0F;
+      const float above = lines ? Style::spaceSm - kTypedPad * zoom : 0.0F;
+      input.setPosition(-kBeside, -above);
+      input.setControlHeight(h + 2.0F * above);
+      input.setSize(w + 2.0F * kBeside, h + 2.0F * above);
+    }
     constexpr const char* kSignFamily = "Z003, URW Chancery L, Dancing Script, cursive, serif";
 
     // Fontconfig has metric twins for these: the same letters the helper draws with.
@@ -530,7 +540,7 @@ namespace viewer {
                                 std::nullopt);
     input->inputArea()->setCapturesTab(true); // Tab goes on in the form, not to the window's buttons
     input->setParticipatesInLayout(false);
-    input->setSize(w, h);
+    placeInput(*input, lines, w, h, zoom);
     t.input = input.get();
     card->addChild(std::move(input));
     t.card = card.get();
@@ -581,8 +591,7 @@ namespace viewer {
       t.box.y1 = t.box.y0 + h / zoom;
       t.card->setFrameSize(w, h);
       t.card->children().front()->setSize(w + 2.0F * ring, h + 2.0F * ring);
-      t.input->setControlHeight(h);
-      t.input->setSize(w, h);
+      placeInput(*t.input, true, w, h, zoom);
       t.card->layout(renderer);
     });
   }
@@ -771,7 +780,9 @@ namespace viewer {
         field != nullptr && field->page < m_markLayers.size() && m_markLayers[field->page] != nullptr) {
       const float zoom = m_model.zoom();
       Node::absolutePosition(m_markLayers[field->page], x, y);
-      return {.x = x + field->box.x0 * zoom, .y = y + field->box.y0 * zoom, .width = (field->box.x1 - field->box.x0) * zoom,
+      // The popover lines its right edge up with this; from the box's left edge it hides less of the form.
+      return {.x = x + field->box.x0 * zoom, .y = y + field->box.y0 * zoom,
+              .width = std::max((field->box.x1 - field->box.x0) * zoom, signaturesSize().first * m_window.uiScale()),
               .height = (field->box.y1 - field->box.y0) * zoom};
     }
     if (const Node* anchor = m_toolSwitch != nullptr ? static_cast<const Node*>(m_toolSwitch) : m_root) {
@@ -837,6 +848,28 @@ namespace viewer {
     });
   }
 
+  void ViewerWindow::dropSignature(const std::filesystem::path& path) {
+    DeferredCall::callLaterIfAlive(m_alive, [this, path] {
+      const auto image = annot::loadSignature(path);
+      annot::removeSignature(path);
+      m_signature.reset();
+      const auto show = [this] {
+        if (m_signatures) {
+          m_signatures->saved = annot::signatures();
+          m_signatures->page = m_signatures->saved.empty() ? Signatures::Page::Draw : Signatures::Page::Choose;
+          resizeSignatures();
+        }
+      };
+      show();
+      if (m_toast && image) {
+        m_toast(i18n::tr("viewer.signature.removed"), i18n::tr("viewer.commands.undo"), [image = *image, show] {
+          (void)annot::saveSignature(image);
+          show();
+        });
+      }
+    });
+  }
+
   std::unique_ptr<Node> ViewerWindow::buildSignatures(float s) {
     auto panel = ui::column({.align = FlexAlign::Start, .gap = gap() * s, .padding = pad() * s, .fillWidth = true, .fillHeight = true});
     if (!m_signatures) {
@@ -857,16 +890,7 @@ namespace viewer {
         }
         auto tile = ui::button({.variant = ButtonVariant::Tonal, .tooltip = i18n::tr("viewer.signature.use"),
                                 .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = kTileWidth * s, .height = kTileHeight * s,
-                                .onClick = [this, path = now.saved[i]] { pickSignature(path); },
-                                .onRightClick = [this, path = now.saved[i]] {
-                                  annot::removeSignature(path);
-                                  if (m_signatures) {
-                                    m_signatures->saved = annot::signatures();
-                                    m_signature.reset();
-                                    m_signatures->page = m_signatures->saved.empty() ? Signatures::Page::Draw : Signatures::Page::Choose;
-                                    resizeSignatures();
-                                  }
-                                }});
+                                .onClick = [this, path = now.saved[i]] { pickSignature(path); }});
         if (const auto image = annot::loadSignature(now.saved[i])) {
           const float edge = Tokens::spaceP12 * s;
           auto picture = std::make_unique<PictureNode>(kTileWidth * s - 2.0F * edge, kTileHeight * s - 2.0F * edge, ImageFit::Contain);
@@ -875,6 +899,14 @@ namespace viewer {
           picture->setPosition(edge, edge);
           tile->addChild(std::move(picture));
         }
+        const float side = Tokens::sizeControlS * s;
+        auto away = ui::button({.glyph = std::string("x"), .glyphSize = Tokens::sizeSymbolInline * s, .variant = ButtonVariant::Ghost,
+                                .tooltip = i18n::tr("viewer.signature.remove"), .radius = side / 2.0F, .width = side, .height = side,
+                                .onClick = [this, path = now.saved[i]] { dropSignature(path); }});
+        away->setParticipatesInLayout(false);
+        away->setPosition(kTileWidth * s - side - Tokens::spaceP2 * s, Tokens::spaceP2 * s);
+        away->setSize(side, side);
+        tile->addChild(std::move(away));
         line->addChild(std::move(tile));
       }
       auto rows = ui::column({.align = FlexAlign::Stretch, .fillWidth = true});
@@ -934,8 +966,24 @@ namespace viewer {
       shown->addChild(std::move(image));
       panel->addChild(std::move(shown));
     } else {
-      auto area = ui::inputArea({.cursorShape = ::CursorShape::Crosshair, .width = kPadWidth * s, .height = kPadHeight * s, .clipChildren = true});
+      auto area = ui::inputArea({.cursorShape = ::CursorShape::Crosshair, .focusable = true, .width = kPadWidth * s, .height = kPadHeight * s, .clipChildren = true});
       area->addChild(paper(kPadHeight));
+      // Someone who starts to type means to type the name.
+      area->setTabFocusKey(AppPopover::kFocusKey);
+      area->setOnKeyDown([this, useIt](const InputArea::KeyData& key) {
+        if (m_signatures && !m_signatures->strokes.empty() && (key.sym == XKB_KEY_Return || key.sym == XKB_KEY_KP_Enter)) {
+          useIt();
+          return;
+        }
+        if (!m_signatures || !m_signatures->strokes.empty() || key.preedit || key.utf32 <= ' ' || key.utf32 == 0x7f
+            || (key.modifiers & (KeyMod::Ctrl | KeyMod::Alt)) != 0) {
+          return;
+        }
+        m_signatures->name += StringUtils::utf32ToUtf8(key.utf32);
+        if (std::exchange(m_signatures->page, Signatures::Page::Type) != Signatures::Page::Type) {
+          resizeSignatures();
+        }
+      });
       auto image = std::make_unique<PictureNode>(kPadWidth * s, kPadHeight * s, ImageFit::Stretch);
       image->setParticipatesInLayout(false);
       picture = image.get();
@@ -986,7 +1034,7 @@ namespace viewer {
     }
     if (now.saved.empty()) {
       // The first one can be typed too.
-      buttons->addChild(ui::button({.text = i18n::tr(typing ? "viewer.signature.draw-new" : "viewer.signature.type-new"), .variant = ButtonVariant::Ghost,
+      buttons->addChild(ui::button({.text = i18n::tr(typing ? "viewer.signature.draw-instead" : "viewer.signature.type-instead"), .variant = ButtonVariant::Ghost,
                                     .height = row() * s, .onClick = [this, typing] {
                                       m_signatures->page = typing ? Signatures::Page::Draw : Signatures::Page::Type;
                                       resizeSignatures();

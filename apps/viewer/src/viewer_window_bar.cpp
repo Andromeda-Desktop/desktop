@@ -185,14 +185,14 @@ namespace viewer {
     if (m_tool == Tool::Highlight) {
       bar->addChild(buildHighlighters());
     }
-    if (m_tool == Tool::Sign) {
-      bar->addChild(ui::button({.text = i18n::tr("viewer.sign.change"), .variant = ButtonVariant::Ghost,
-                                .radius = Tokens::sizeControlM * s / 2.0F, .height = Tokens::sizeControlM * s,
-                                .onClick = [this] { openSignatures(std::nullopt); }}));
-    }
     if (!sign) {
       return bar;
     }
+    // Here with every tool, so none of them moves when another is taken up.
+    bar->addChild(ui::button({.glyph = std::string("chevron-down"), .glyphSize = Tokens::sizeSymbolInline * s, .variant = ButtonVariant::Ghost,
+                              .tooltip = i18n::tr("viewer.sign.change"), .radius = Tokens::sizeControlM * s / 2.0F,
+                              .width = Tokens::sizeControlS * s, .height = Tokens::sizeControlM * s,
+                              .onClick = [this] { openSignatures(std::nullopt); }}));
     if (m_filled.all > 0 && wide) {
       const bool all = m_filled.done == m_filled.all;
       bar->addChild(ui::button({.out = &m_filledLabel,
