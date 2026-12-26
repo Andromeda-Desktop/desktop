@@ -143,6 +143,10 @@ e2e-run +scripts:
 modules:
     @tools/module-check.py
 
+# Shell layers: fails on a new include against the layers of docs/modules.toml or a new include loop; --update tightens tools/shell-layers-allow.txt.
+shell-layers *flags:
+    @tools/shell-layers.py {{flags}}
+
 # Core owners: fails when code bypasses an owner (.agent/TASK-core.md); --update tightens tools/core-check-allow.txt.
 core-check *flags:
     @tools/core-check.py {{flags}}
@@ -188,12 +192,12 @@ win-check:
 macos-terminal:
     tools/macos/terminal.sh
 
-# The gate a session runs: module boundaries, core owners, and the unit tests of each module that differs from its green record (refs/green/<module>).
-check: modules core-check
+# The gate a session runs: shell layers, module boundaries, core owners, and the unit tests of each module that differs from its green record (refs/green/<module>).
+check: shell-layers modules core-check
     @tools/quiet.sh check
 
 # Every suite, with the compositor checks and the E2E scripts. Too long for a session: GitHub runs these.
-check-all: modules core-check test link system
+check-all: shell-layers modules core-check test link system
     cd compositor && just check
     just e2e
 

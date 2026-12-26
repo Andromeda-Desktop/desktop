@@ -40,6 +40,17 @@ Guarded entry points: override the hook, not the public wrapper.
 
 Inside a hook, call the parent hook (for example `Flex::doLayout()`), not the public wrapper.
 
+## Component Layers
+
+Each folder of `src/` (and of `src/shell/`) is a component in one layer. A component includes its own layer and the ones below it:
+
+1. **Services**: config, system, notifications, audio, network and the like. No UI.
+2. **Chrome**: UI and small models that several features share (panel, tooltip, auth look).
+3. **Features**: bar, dock, launcher, lock screen, shelf. A feature never includes another feature: move what both need into chrome, or let the app pass it in.
+4. **App**: Settings, setup and `Application`, which join the features.
+
+Services and chrome hold no include loops. The list is the `[shell]` table of `docs/modules.toml`; `just shell-layers` fails on a new violation and holds today's ones in `tools/shell-layers-allow.txt`, where a count only falls.
+
 ## Layer Boundaries
 
 **Shell and widget code** (`src/shell/`) uses only controls from `src/ui/controls/` (`Label`, `Button`, `Glyph`, `Box`, `Separator`, ...). It never creates raw scene nodes such as `TextNode`, `RectNode`, or `IconNode`. `InputArea` is the only exception. Use `Box` for backgrounds, `Separator` for dividers, and `Label` for text.
