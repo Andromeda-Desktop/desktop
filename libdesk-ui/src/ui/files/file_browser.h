@@ -704,6 +704,7 @@ private:
   std::optional<DropTarget> m_lastDrop;
 
   struct Rename {
+    std::uint64_t id = 0;     // a reply that comes late belongs to the field that asked
     std::string name; // FileInfo::name of the row
     std::string error;
     std::string text;    // the field text, kept across content rebuilds
@@ -712,6 +713,7 @@ private:
     bool busy = false;
   };
   std::optional<Rename> m_rename;
+  std::uint64_t m_renames = 0;
   std::string m_renamePending;
   std::string m_geometry; // last DESK_FILES_GEOMETRY dump
   int m_peekListener = 0;
