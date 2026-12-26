@@ -13,6 +13,8 @@
 #include "image_loader.h"
 #include "page_text.h"
 #include "pages_view.h"
+#include "seal_view.h"
+#include "seals.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/texture_handle.h"
 #include "render/scene/input_area.h"
@@ -135,6 +137,7 @@ namespace viewer {
     void splitPages(); // into several files
     void hideForGood();
     void clearForm();
+    void sealDocument(); // with a certificate
     // Save a copy (smaller, locked, without its details, as pictures) and where to send it, under the share button.
     void showSaveCopy(desk::FileChooser* chooser, LinkShare* link);
     // TextShared::settings changed.
@@ -497,7 +500,7 @@ namespace viewer {
     void addSignature(std::size_t page, const RectF& box, bool grab);
     void armSignature();
     void hideGhost();
-    void openSignatures(std::optional<std::uint32_t> field);
+    void openSignatures(std::optional<std::uint32_t> field, bool sealing = false);
     [[nodiscard]] std::unique_ptr<Node> buildSignatures(float scale);
     void pickSignature(const std::filesystem::path& path);
     void dropSignature(const std::filesystem::path& path);
@@ -801,7 +804,7 @@ namespace viewer {
     std::optional<Ghost> m_ghost;
     // The popover to pick or make a signature.
     struct Signatures {
-      enum class Page : std::uint8_t { Choose, Draw, Type };
+      enum class Page : std::uint8_t { Choose, Draw, Type, Seal };
       Page page = Page::Choose;
       std::optional<std::uint32_t> field; // the box of the form it is for
       std::vector<std::filesystem::path> saved;
@@ -813,6 +816,22 @@ namespace viewer {
     };
     std::optional<Signatures> m_signatures;
     std::unique_ptr<SaveCopy> m_saveCopy;
+    // Seals (viewer_window_seal.cpp): what the document has, and the steps to a new one, in the signatures' popover.
+    std::vector<Seal> m_seals; // the newest last
+    bool m_sealsAsked = false;
+    bool m_sealsStale = false;
+    std::unique_ptr<SealView> m_sealView;
+    std::optional<std::uint32_t> m_sealField; // the box of the form it goes in
+    Button* m_sealButton = nullptr;
+    void requestSeals();
+    void beginSeal(std::optional<std::uint32_t> field);
+    [[nodiscard]] SealLook sealLook();
+    [[nodiscard]] const Seal* sealAt(std::size_t page, float x, float y) const;
+    void openSeals(const Node* anchor, std::optional<LayoutRect> at = {});
+    void showSealAt(std::size_t page, const RectF& box);
+    [[nodiscard]] std::unique_ptr<Node> buildSeals(float s);
+    [[nodiscard]] float sealsHeight() const;
+    void openAsSealed(std::size_t index);
     // The mark the user can move (drag inside) or resize (drag the corner handle); points.
     struct StampFocus {
       enum class Drag : std::uint8_t { None, Move, Resize };

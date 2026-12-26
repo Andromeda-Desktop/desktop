@@ -106,6 +106,7 @@ namespace viewer {
     add("hide.go", i18n::tr("viewer.hide.go"), "Tools", 0, 0, &ViewerWindow::hideForGood);
     add("pages.add", i18n::tr("viewer.commands.add-pages"), "Tools", 0, 0, &ViewerWindow::addPages);
     add("pages.split", i18n::tr("viewer.commands.split-pages"), "Tools", 0, 0, &ViewerWindow::splitPages);
+    add("sign.seal", i18n::tr("viewer.seal.title"), "Tools", 0, 0, &ViewerWindow::sealDocument);
     add("form.clear", i18n::tr("viewer.commands.clear-form"), "Tools", 0, 0, &ViewerWindow::clearForm);
     if (desk::PrintDialog::supported()) {
       m_printDialog = std::make_unique<desk::PrintDialog>(bus());

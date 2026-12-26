@@ -119,6 +119,17 @@ pub const OP_COPY_HIDE: u32 = 48;
 /// What a page says that people hide: a = page; payload = words to look for, one to a line, or none for phone numbers, mail
 /// addresses and the like (`andromeda_pdf::finds::Kind`). Reply `OP_HIDE_FOUND`.
 pub const OP_HIDE_FIND: u32 = 47;
+/// Who sealed the document and what changed since. fd = the certificates, PEM, of those who vouch for others, or none.
+/// Reply `OP_SEALS_REPLY`.
+pub const OP_SEALS: u32 = 60;
+/// fd = sealed memfd with what the next seal shows: u32 the field it goes in or 0, u32 page or `u32::MAX` and 4 f32 in
+/// points (its place without a field), u32 width and height of a picture or 0, u32 1 for the line alone, then u32 bytes and UTF-8 of the name, the
+/// line under it and the reason; then the picture, cairo's ARGB32. Reply `OP_SAVED`.
+pub const OP_SEAL_LOOK: u32 = 61;
+/// fd = a file open for writing: the document with a place for that seal's signature goes there. Reply `OP_SEAL_OPEN`.
+pub const OP_SEAL_OUT: u32 = 62;
+/// a = a seal of the last `OP_SEALS`; fd = a file open for writing: the document as it was sealed. Reply `OP_SAVED`.
+pub const OP_SEAL_BEFORE: u32 = 63;
 pub const PAPER_WHITE: u32 = 0;
 pub const PAPER_CREAM: u32 = 1;
 pub const PAPER_DARK: u32 = 2;
@@ -197,6 +208,16 @@ pub const OP_TYPE_REPLY: u32 = 0x96;
 /// byte length of the pattern and the pattern ("{n} / {all}"). Watermark: u32 0xRRGGBB, f32 strength, u32 1 for slanted,
 /// u32 byte length of the words and the words.
 pub const OP_STAMPS_REPLY: u32 = 0x97;
+/// b = seals, the newest last; fd (b > 0) = per seal u32 state and trust (`andromeda_pdf::cms`), u32 flags (1 the
+/// certificate was in force, 2 a time service vouches for the time, 4 altered since, 8 only a time service's), u32 page or
+/// `u32::MAX`, 4 f32 its box there in points, i64 when it was made and i64 when the certificate ends in seconds, 32 bytes
+/// SHA-256 of the certificate, u32 changes; u32 bytes and UTF-8 of the name, the company, who vouches and the reason; then
+/// per change u32 kind (1 a page, 2 the pages, 3 taken off a page, 4 something else, 5 a field, 6 a mark, 7 another seal), u32 page or
+/// `u32::MAX`, u32 bytes and UTF-8 of the field's name.
+pub const OP_SEALS_REPLY: u32 = 0xa0;
+/// a, b = where the hex digits of the signature go in the file, low half first; c = how many fit. It is one of every byte
+/// of the file but those and the bracket on each side.
+pub const OP_SEAL_OPEN: u32 = 0xa1;
 pub const MAX_SIZES: u32 = 4096;
 /// a = ERR_*.
 pub const OP_ERROR: u32 = 0xff;

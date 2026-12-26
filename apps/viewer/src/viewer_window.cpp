@@ -345,6 +345,9 @@ namespace viewer {
     m_filled = {};
     m_fieldFocus = 0;
     m_signatures.reset();
+    m_sealView.reset();
+    m_seals.clear();
+    m_sealsAsked = m_sealsStale = false;
     m_saveCopy.reset();
     m_pagesView.reset();
     m_hideView.reset();
@@ -514,6 +517,7 @@ namespace viewer {
     restoreViewState();
     requestOutline();
     requestFields();
+    requestSeals();
     kLog.info("opened pdf {} pages", m_model.pageCount());
     rebuild();
   }
@@ -2230,6 +2234,7 @@ namespace viewer {
     }
     SaveCopy::Host host{
         .loop = &m_loop, .window = &m_window, .chooser = chooser, .link = link, .path = m_path, .page = currentPage(), .widths = std::move(widths),
+        .sealed = !m_seals.empty(),
         .document = [this](std::function<void(std::shared_ptr<preview::SharedFd>)> ready) { openCopy(std::move(ready)); },
         .anchor = [this]() -> const Node* {
           return m_shareButton != nullptr && m_shareButton->visible() ? static_cast<const Node*>(m_shareButton) : m_root;
@@ -2636,6 +2641,7 @@ namespace viewer {
     if (m_mode == Mode::Image) {
       m_zoomLabel = m_zoomOut = m_zoomIn = nullptr;
     }
+    m_sealButton = nullptr;
     m_shareButton = nullptr;
     m_printButton = nullptr;
     m_findButton = nullptr;
@@ -2948,6 +2954,18 @@ namespace viewer {
     }
   }
 
+  namespace {
+    // A quiet button whose sign has the colour of something wrong.
+    Button::ButtonPalette warningPalette() {
+      const ColorSpec clear = clearColorSpec();
+      const Button::ButtonStateColors rest{.bg = clear, .border = clear, .label = colorSpecFromRole(ColorRole::Danger)};
+      Button::ButtonPalette p{.normal = rest, .hover = rest, .pressed = rest, .disabled = rest, .selected = rest};
+      p.hover.bg = colorSpecFromRole(ColorRole::Fill1);
+      p.pressed.bg = colorSpecFromRole(ColorRole::Fill2);
+      return p;
+    }
+  } // namespace
+
   std::unique_ptr<Node> ViewerWindow::buildCaption() {
     forgetCaption();
     const float s = m_window.uiScale();
@@ -2990,6 +3008,15 @@ namespace viewer {
       bar->addChild(ui::segmented({.out = &m_wordSwitch, .options = std::move(words),
                                    .selectedIndex = static_cast<std::size_t>(wordOf(m_tool)), .scale = s,
                                    .onChange = [this](std::size_t i) { setWord(static_cast<Word>(i)); }}));
+    }
+    if (const Sealed how = standing(m_seals); how != Sealed::None) {
+      const bool bad = how >= Sealed::Altered;
+      const Seal& last = m_seals.back();
+      bar->addChild(ui::button({.out = &m_sealButton, .glyph = std::string(bad ? "alert-triangle" : "certificate"), .glyphSize = Tokens::sizeSymbol * s,
+                                .variant = ButtonVariant::Ghost, .customPalette = bad ? std::optional(warningPalette()) : std::nullopt,
+                                .tooltip = bad ? i18n::tr("viewer.seals.altered") : i18n::tr("viewer.seals.by", "name", last.name.empty() ? i18n::tr("viewer.seals.someone") : last.name),
+                                .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = Tokens::sizeControlM * s,
+                                .height = Tokens::sizeControlM * s, .onClick = [this] { openSeals(m_sealButton); }}));
     }
     if (desk::PrintDialog::supported()) {
       bar->addChild(ui::button({.out = &m_printButton, .glyph = std::string("printer"), .glyphSize = Tokens::sizeSymbol * s,
@@ -3828,12 +3855,19 @@ namespace viewer {
         const bool clicked = m_selection && m_lastClick.count == 1 && std::abs(x - m_selection->x0) <= 2.0F &&
                              std::abs(y - m_selection->y0) <= 2.0F;
         // A press on a box of a form fills it in, whatever word is in hand.
-        if (const Field* field = m_tool == Tool::Select && clicked ? fieldAt(m_fields, page, m_selection->x0, m_selection->y0) : nullptr) {
+        if (const Field* field = m_tool == Tool::Select && clicked ? fieldAt(m_fields, page, m_selection->x0, m_selection->y0) : nullptr;
+            field != nullptr && !(field->kind == Field::Kind::Signature && !field->value.empty())) {
           m_selection.reset();
           fillMarks(page);
           const std::uint32_t id = field->id;
           setTool(Tool::Type);
           pressField(*fieldById(id));
+          return;
+        }
+        if (const Seal* seal = m_tool == Tool::Select && clicked ? sealAt(page, m_selection->x0, m_selection->y0) : nullptr) {
+          m_selection.reset();
+          fillMarks(page);
+          showSealAt(page, seal->box);
           return;
         }
         const Link* link = m_tool == Tool::Select && clicked ? linkAt(page, m_selection->x0, m_selection->y0) : nullptr;

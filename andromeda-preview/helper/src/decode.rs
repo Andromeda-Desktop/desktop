@@ -169,6 +169,9 @@ pub struct Pdf {
     pub(crate) known: Vec<andromeda_pdf::doc::Page>,
     /// For `OP_PAGES_OUT`.
     pub(crate) picked: Vec<usize>,
+    pub(crate) seals: Vec<andromeda_pdf::seal::Seal>,
+    /// For `OP_SEAL_OUT`.
+    pub(crate) look: Option<crate::seal::Look>,
     paper: Paper,
     /// The photos of the pages drawn on another paper than white, by page.
     pub(crate) photos: HashMap<u32, Vec<[f64; 4]>>,
@@ -571,7 +574,7 @@ impl Pdf {
             };
             (code, safe)
         })?;
-        Ok(Self { doc, file: kept, password: bytes.to_vec(), engine: None, known: Vec::new(), picked: Vec::new(), paper: Paper::White, photos: HashMap::new(), letters: RefCell::default(), old: RefCell::default() })
+        Ok(Self { doc, file: kept, password: bytes.to_vec(), engine: None, known: Vec::new(), picked: Vec::new(), seals: Vec::new(), look: None, paper: Paper::White, photos: HashMap::new(), letters: RefCell::default(), old: RefCell::default() })
     }
 
     #[must_use]

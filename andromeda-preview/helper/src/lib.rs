@@ -12,6 +12,7 @@ mod old;
 mod pages;
 pub mod paper;
 pub mod proto;
+mod seal;
 pub mod select;
 pub mod turn;
 pub mod system_fonts;
@@ -151,6 +152,10 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
             (Source::Pdf(pdf), proto::OP_PAGES_NUMBER) => pdf.number_pages(req.a == 1, req_fd),
             (Source::Pdf(pdf), proto::OP_PAGES_WATERMARK) => pdf.watermark_pages(req.a == 1, req_fd),
             (Source::Pdf(pdf), proto::OP_STAMPS) => pdf.stamps(),
+            (Source::Pdf(pdf), proto::OP_SEALS) => pdf.seals(req_fd),
+            (Source::Pdf(pdf), proto::OP_SEAL_LOOK) => pdf.seal_look(req_fd).map(|m| (m, None)),
+            (Source::Pdf(pdf), proto::OP_SEAL_OUT) => pdf.seal_open(req_fd).map(|m| (m, None)),
+            (Source::Pdf(pdf), proto::OP_SEAL_BEFORE) => pdf.as_sealed(req.a, req_fd).map(|m| (m, None)),
             (Source::Font(font), OP_RENDER) => font.specimen(req.b, req.c, req.d, req.e).map(|(m, fd)| (m, Some(fd))),
             (Source::Pdf(pdf), proto::OP_SAVE) => pdf.save(req.a == 1, req_fd).map(|m| (m, None)),
             _ => Err(ERR_BAD_REQUEST),

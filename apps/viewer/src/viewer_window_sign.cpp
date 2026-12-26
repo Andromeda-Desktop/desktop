@@ -167,6 +167,9 @@ namespace viewer {
   }
 
   bool ViewerWindow::signedAt(const Field& field) const {
+    if (field.kind == Field::Kind::Signature && !field.value.empty()) {
+      return true; // sealed
+    }
     if (field.page >= m_marks.size()) {
       return false;
     }
@@ -185,8 +188,8 @@ namespace viewer {
     const float s = m_window.uiScale();
     const float zoom = m_model.zoom();
     for (const Field& f : m_fields) {
-      if (f.page != page || !f.open()) {
-        continue;
+      if (f.page != page || !f.open() || (f.kind == Field::Kind::Signature && !f.value.empty())) {
+        continue; // a sealed one takes nothing more
       }
       const float w = (f.box.x1 - f.box.x0) * zoom;
       const float h = (f.box.y1 - f.box.y0) * zoom;
@@ -262,7 +265,13 @@ namespace viewer {
     case Field::Kind::Radio: setField(field, field.value.empty() ? "x" : ""); break;
     case Field::Kind::Choice:
     case Field::Kind::List: openChoices(field); break;
-    case Field::Kind::Signature: openSignatures(field.id); break;
+    case Field::Kind::Signature:
+      if (field.value.empty()) {
+        openSignatures(field.id);
+      } else {
+        showSealAt(field.page, field.box);
+      }
+      break;
     case Field::Kind::Button: break;
     }
   }
@@ -991,9 +1000,9 @@ namespace viewer {
     setTool(Tool::Type); // one press, one signature
   }
 
-  void ViewerWindow::openSignatures(std::optional<std::uint32_t> field) {
+  void ViewerWindow::openSignatures(std::optional<std::uint32_t> field, bool sealing) {
     m_signatures = Signatures{.field = field, .saved = annot::signatures()};
-    m_signatures->page = m_signatures->saved.empty() ? Signatures::Page::Draw : Signatures::Page::Choose;
+    m_signatures->page = sealing ? Signatures::Page::Seal : m_signatures->saved.empty() ? Signatures::Page::Draw : Signatures::Page::Choose;
     const auto [width, height] = signaturesSize();
     m_window.openPopover(signaturesAnchor(), width, height, [this](float scale) { return buildSignatures(scale); },
                          field ? AppPopover::Side::Below : AppPopover::Side::Above,
@@ -1002,6 +1011,9 @@ namespace viewer {
                              DeferredCall::callLaterIfAlive(m_alive, [this] {
                                if (!m_window.popoverOpen()) {
                                  m_signatures.reset();
+                                 if (m_sealView && !m_sealView->busy()) {
+                                   m_sealView.reset(); // and the password with it
+                                 }
                                }
                                // Closed with none picked: the tool has nothing to put down.
                                if (m_tool == Tool::Sign && !m_signature) {
@@ -1038,6 +1050,7 @@ namespace viewer {
     constexpr float kPadWidth = 380.0F;
     constexpr float kPadHeight = 150.0F;
     constexpr std::size_t kMostTiles = 6;
+    constexpr float kSealRow = 52.0F;
     const float& pad() { return Tokens::spaceP16; }
     const float& gap() { return Tokens::spaceP12; }
     const float& row() { return Tokens::sizeControlM; }
@@ -1045,15 +1058,19 @@ namespace viewer {
   } // namespace
 
   std::pair<float, float> ViewerWindow::signaturesSize() const {
+    if (m_signatures->page == Signatures::Page::Seal && m_sealView) {
+      return m_sealView->size();
+    }
     const float head = pad() + headLine() + gap();
     if (m_signatures->page != Signatures::Page::Choose) {
       const float field = m_signatures->page == Signatures::Page::Type ? row() + gap() : 0.0F;
       const float tall = m_signatures->page == Signatures::Page::Type ? kTileHeight + Tokens::spaceP16 : kPadHeight;
-      return {kPadWidth + 2.0F * pad(), head + field + tall + gap() + row() + pad()};
+      const float seal = m_signatures->saved.empty() ? 2.0F * gap() + 1.0F + kSealRow - Tokens::spaceP8 : 0.0F;
+      return {kPadWidth + 2.0F * pad(), head + field + tall + gap() + row() + seal + pad()};
     }
     const std::size_t tiles = std::min(m_signatures->saved.size(), kMostTiles);
     const auto rows = static_cast<float>((tiles + 1) / 2);
-    return {2.0F * pad() + 2.0F * kTileWidth + gap(), head + rows * (kTileHeight + gap()) + 2.0F * row() + pad() - Tokens::spaceP8};
+    return {2.0F * pad() + 2.0F * kTileWidth + gap(), head + rows * (kTileHeight + gap()) + 2.0F * row() + gap() + 1.0F + kSealRow + pad() - Tokens::spaceP8};
   }
 
   void ViewerWindow::resizeSignatures() {
@@ -1115,9 +1132,34 @@ namespace viewer {
       return panel;
     }
     Signatures& now = *m_signatures;
+    if (now.page == Signatures::Page::Seal && m_sealView) {
+      return m_sealView->build(s);
+    }
     const auto heading = [&](const char* name) {
       panel->addChild(ui::label({.text = i18n::tr(name), .fontSize = Tokens::typeBody.size * s, .fontWeight = FontWeight::SemiBold,
                                  .color = colorSpecFromRole(ColorRole::Label1), .height = headLine() * s, .maxLines = 1}));
+    };
+    // Under every way to a signature: the way to a certificate.
+    const auto sealRow = [&](float across) {
+      const float wide = across * s;
+      panel->addChild(ui::box({.fill = colorSpecFromRole(ColorRole::Separator), .width = wide, .height = std::max(1.0F, 0.5F * s)}));
+      auto seal = ui::button({.variant = ButtonVariant::Ghost, .padding = 0.0F, .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = wide,
+                              .height = kSealRow * s, .onClick = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] {
+                                if (m_signatures) {
+                                  beginSeal(m_signatures->field);
+                                }
+                              }); }});
+      auto inner = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .paddingH = gap() * s, .width = wide, .height = kSealRow * s});
+      inner->addChild(ui::glyph({.glyph = std::string("certificate"), .glyphSize = Tokens::sizeSymbolInline * s, .color = colorSpecFromRole(ColorRole::Label1)}));
+      const auto say = [&](const char* text, float size, ColorRole color) {
+        return ui::label({.text = i18n::tr(text), .fontSize = size * s, .color = colorSpecFromRole(color),
+                          .maxWidth = wide - (2.0F * gap() + Tokens::sizeSymbolInline + Tokens::spaceP8) * s, .maxLines = 1, .ellipsize = TextEllipsize::End});
+      };
+      inner->addChild(ui::column({.align = FlexAlign::Start}, say("viewer.seal.title", Tokens::typeBody.size, ColorRole::Label1),
+                                 say("viewer.seal.about", Tokens::typeFootnote.size, ColorRole::Label2)));
+      inner->setHitTestVisible(false);
+      seal->addChild(std::move(inner));
+      panel->addChild(std::move(seal));
     };
     const ColorSpec ink = colorSpecFromRole(ColorRole::Label1);
     if (now.page == Signatures::Page::Choose) {
@@ -1164,6 +1206,7 @@ namespace viewer {
       action("pencil", "viewer.signature.draw-new", Signatures::Page::Draw);
       action("keyboard", "viewer.signature.type-new", Signatures::Page::Type);
       panel->addChild(std::move(rows));
+      sealRow(2.0F * kTileWidth + gap());
       return panel;
     }
 
@@ -1294,6 +1337,9 @@ namespace viewer {
     buttons->addChild(ui::button({.out = &now.use, .text = i18n::tr("viewer.signature.use"), .enabled = ready, .variant = ButtonVariant::Primary,
                                   .height = row() * s, .onClick = useIt}));
     panel->addChild(std::move(buttons));
+    if (now.saved.empty()) {
+      sealRow(kPadWidth);
+    }
     if (ready) {
       now.repaint();
     }

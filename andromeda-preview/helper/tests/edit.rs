@@ -1,6 +1,6 @@
 use andromeda_preview_helper::proto::{
     self, ERR_RANGE, Msg, OP_ANNOT_ADD, OP_ANNOT_COLOR, OP_ANNOT_REMOVE, OP_COPY_CROP, OP_COPY_HIDDEN, OP_COPY_HIDE, OP_COPY_INFO, OP_COPY_MADE, OP_COPY_MAKE, OP_COPY_OPEN, OP_COPY_PICTURE, OP_COPY_SAVE, OP_EDIT_REPLY, OP_FIELD_SET, OP_FIELDS, OP_HIDE_FIND, OP_HIDE_FOUND, OP_MARKS, OP_MARKS_REPLY,
-    OP_REDO, OP_SAVE, OP_SAVED, OP_UNDO,
+    OP_REDO, OP_SAVE, OP_SAVED, OP_SEAL_BEFORE, OP_SEAL_LOOK, OP_SEAL_OPEN, OP_SEAL_OUT, OP_SEALS, OP_SEALS_REPLY, OP_UNDO,
 };
 use command_fds::{CommandFdExt, FdMapping};
 use rustix::fd::{AsFd, OwnedFd};
@@ -454,4 +454,53 @@ fn words_are_found_and_hidden_in_a_copy() {
     let said = said(out.path());
     assert!(said[0].contains("9841234567") && said[1].starts_with("Dear") && said[2] == "nobody", "{said:?}");
     assert!(said.iter().all(|page| !page.contains("Asha")), "{said:?}");
+}
+
+#[test]
+fn a_document_is_sealed_and_says_who_did_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    let openssl = |args: &str| {
+        let args: Vec<&str> = args.split('|').collect();
+        assert!(Command::new("openssl").args(args).current_dir(dir.path()).output().unwrap().status.success());
+    };
+    let write = |name: &str| Some(OwnedFd::from(std::fs::File::create(at(name)).unwrap()));
+    openssl("req|-x509|-newkey|ec|-pkeyopt|ec_paramgen_curve:prime256v1|-nodes|-keyout|key|-out|own.pem|-days|9|-subj|/CN=Asha Rai");
+
+    let file = pages_pdf(&["The rent", "Second page"]);
+    let helper = Helper::start(file.path());
+    assert_eq!(helper.ask(Msg::new(OP_SEALS, 0, 0, 0, 0), None).b, 0);
+    assert_eq!(helper.ask(Msg::new(OP_SEAL_OUT, 0, 0, 0, 0), write("early")).a, ERR_RANGE, "nothing to show yet");
+    let mut look = u32s(&[0, 1, 20.0_f32.to_bits(), 40.0_f32.to_bits(), 200.0_f32.to_bits(), 90.0_f32.to_bits(), 0, 0, 0]);
+    for text in ["Asha Rai", "Sealed today", ""] {
+        look.extend(u32s(&[u32::try_from(text.len()).unwrap()]));
+        look.extend_from_slice(text.as_bytes());
+    }
+    let mut body = tempfile::tempfile().unwrap();
+    body.write_all(&look).unwrap();
+    body.seek(SeekFrom::Start(0)).unwrap();
+    assert_eq!(helper.ask(Msg::new(OP_SEAL_LOOK, 0, 0, 0, 0), Some(body.into())).op, OP_SAVED);
+    let open = helper.ask(Msg::new(OP_SEAL_OUT, 0, 0, 0, 0), write("open.pdf"));
+    assert_eq!(open.op, OP_SEAL_OPEN, "error code {}", open.a);
+
+    let mut bytes = std::fs::read(at("open.pdf")).unwrap();
+    let (start, room) = (open.a as usize, open.c as usize);
+    std::fs::write(at("told"), [&bytes[..start - 1], &bytes[start + room + 1..]].concat()).unwrap();
+    openssl("cms|-sign|-binary|-cades|-in|told|-signer|own.pem|-inkey|key|-outform|DER|-out|made");
+    let hex: String = std::fs::read(at("made")).unwrap().iter().map(|b| format!("{b:02X}")).collect();
+    bytes[start..start + hex.len()].copy_from_slice(hex.as_bytes());
+    std::fs::write(at("sealed.pdf"), &bytes).unwrap();
+
+    let helper = Helper::start(&at("sealed.pdf"));
+    let (reply, fd) = helper.ask_data(Msg::new(OP_SEALS, 0, 0, 0, 0), None);
+    assert_eq!((reply.op, reply.b), (OP_SEALS_REPLY, 1));
+    let mut told = Vec::new();
+    let mut fd = std::fs::File::from(fd.unwrap());
+    fd.seek(SeekFrom::Start(0)).unwrap();
+    fd.read_to_end(&mut told).unwrap();
+    assert_eq!(told[12..16], 1_u32.to_le_bytes(), "on the second page");
+    assert!(String::from_utf8_lossy(&told).contains("Asha Rai"));
+    assert_eq!(helper.ask(Msg::new(OP_SEAL_BEFORE, 0, 0, 0, 0), write("before.pdf")).op, OP_SAVED);
+    assert_eq!(std::fs::read(at("before.pdf")).unwrap(), bytes);
+    assert_eq!(helper.ask(Msg::new(OP_SEAL_BEFORE, 1, 0, 0, 0), write("none")).a, ERR_RANGE);
 }

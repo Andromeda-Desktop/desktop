@@ -125,6 +125,14 @@ namespace preview {
     // What a page says that people hide: a = page, payload = words to look for, one to a line, or none for the kinds it
     // knows (the Viewer's hide_list.h) -> HideFound.
     inline constexpr std::uint32_t HideFind = 47;
+    // Who sealed the document and what changed since: fd = the PEM certificates of those who vouch for others -> SealsReply.
+    inline constexpr std::uint32_t Seals = 60;
+    // fd = memfd with what the next seal shows (the Viewer's seals.h) -> Saved.
+    inline constexpr std::uint32_t SealLook = 61;
+    // fd = a file open for reading and writing: the document with a place for that seal's signature -> SealOpen.
+    inline constexpr std::uint32_t SealOut = 62;
+    // a = a seal of the last Seals; fd = a file open for writing: the document as it was sealed -> Saved.
+    inline constexpr std::uint32_t SealBefore = 63;
     inline constexpr std::uint32_t InfoReply = 0x81;
     inline constexpr std::uint32_t Page = 0x82;
     inline constexpr std::uint32_t TextReply = 0x83;
@@ -178,6 +186,11 @@ namespace preview {
     // a = page, b = finds, c = 1 for a page that is a picture, whose words are not found; data = per find u32 kind, u32 areas, u32 bytes of its text; then the areas, 4 f32 each; then
     // the texts, UTF-8.
     inline constexpr std::uint32_t HideFound = 0x99;
+    // b = seals; data (b > 0) = what readSeals in apps/viewer/src/seals.h reads.
+    inline constexpr std::uint32_t SealsReply = 0xa0;
+    // a, b = where the hex digits of the signature go in the file, low half first; c = how many fit. It is one of every
+    // byte of the file but those and the bracket on each side.
+    inline constexpr std::uint32_t SealOpen = 0xa1;
     inline constexpr std::uint32_t Error = 0xff;
   } // namespace op
 

@@ -62,7 +62,7 @@ fn unit(rgb: u32) -> [f64; 3] {
     [16, 8, 0].map(|s| f64::from((rgb >> s) & 0xff) / 255.0)
 }
 
-fn put(out: &mut Vec<u8>, values: &[f64], op: &str) {
+pub(crate) fn put(out: &mut Vec<u8>, values: &[f64], op: &str) {
     for v in values {
         write_real(*v, out);
         out.push(b' ');
@@ -80,7 +80,7 @@ fn around(points: impl Iterator<Item = (f64, f64)>) -> [f64; 4] {
 }
 
 /// Now, as a PDF date.
-fn now() -> Obj {
+pub(crate) fn now() -> Obj {
     let text = glib::DateTime::now_utc().and_then(|t| t.format("D:%Y%m%d%H%M%SZ")).map(|t| t.to_string()).unwrap_or_default();
     Obj::text(&text)
 }
@@ -130,7 +130,7 @@ fn ink_look(doc: &mut Doc, area: [f64; 4], strokes: &[Vec<(f64, f64)>], width: f
 }
 
 /// A form `w` x `h` as the reader sees it, that stays upright on a turned page.
-fn upright(page: &Page, w: f64, h: f64, resources: Dict) -> Dict {
+pub(crate) fn upright(page: &Page, w: f64, h: f64, resources: Dict) -> Dict {
     look([0.0, 0.0, w, h], resources).with("Matrix", numbers(&page.upright(w, h)))
 }
 
@@ -200,6 +200,21 @@ pub fn typed(doc: &Doc, id: u32) -> Option<(Type, f64)> {
     Some((kind, area[1] + PAD * size / text_size(doc, dict).max(1.0) + first_baseline(&text, size)))
 }
 
+/// The picture as an object of the file.
+pub(crate) fn picture_of(doc: &mut Doc, picture: &Picture) -> Id {
+    let image = |bits: &str| {
+        Dict::new()
+            .with("Type", "XObject")
+            .with("Subtype", "Image")
+            .with("Width", picture.width)
+            .with("Height", picture.height)
+            .with("ColorSpace", bits)
+            .with("BitsPerComponent", 8)
+    };
+    let cover = doc.add_stream(image("DeviceGray"), picture.alpha.clone());
+    doc.add_stream(image("DeviceRGB").with("SMask", cover), picture.rgb.clone())
+}
+
 /// Puts a mark on page `index`, as an edit of its own. Returns its id.
 ///
 /// # Errors
@@ -263,17 +278,7 @@ fn put_mark(doc: &mut Doc, index: u32, new: &New<'_>, rgb: u32) -> Result<Id, St
         }
         New::Stamp(area, picture) => {
             let (w, h) = (area[2] - area[0], area[3] - area[1]);
-            let image = |bits: &str| {
-                Dict::new()
-                    .with("Type", "XObject")
-                    .with("Subtype", "Image")
-                    .with("Width", picture.width)
-                    .with("Height", picture.height)
-                    .with("ColorSpace", bits)
-                    .with("BitsPerComponent", 8)
-            };
-            let cover = doc.add_stream(image("DeviceGray"), picture.alpha.clone());
-            let image = doc.add_stream(image("DeviceRGB").with("SMask", cover), picture.rgb.clone());
+            let image = picture_of(doc, picture);
             let resources = Dict::new().with("XObject", Dict::new().with("Picture", image));
             let mut out = Vec::new();
             put(&mut out, &[w, 0.0, 0.0, h, 0.0, 0.0], "cm /Picture Do");
@@ -302,7 +307,7 @@ fn put_mark(doc: &mut Doc, index: u32, new: &New<'_>, rgb: u32) -> Result<Id, St
 }
 
 /// Changes a page's list of marks, wherever the file keeps it.
-fn change_list(doc: &mut Doc, page: Id, f: impl FnOnce(&mut Vec<Obj>)) {
+pub(crate) fn change_list(doc: &mut Doc, page: Id, f: impl FnOnce(&mut Vec<Obj>)) {
     let object = doc.get(page);
     let Some(dict) = object.dict() else { return };
     let mut list = doc.at(dict, "Annots").array().unwrap_or_default().to_vec();

@@ -110,6 +110,8 @@ pub struct Doc {
     rewritten: bool,
     /// The file as it came, when a password opened it: a save gives the new one the same lock.
     locked: Option<Qpdf>,
+    /// The bytes as they came when `base` has others, and what opened them.
+    came: Option<(Snapshot, Vec<u8>)>,
     trailer: Dict,
     /// The offset the last cross-reference part starts at, and whether it is a stream.
     xref: (usize, bool),
@@ -146,9 +148,11 @@ impl Doc {
         let mut base = Snapshot::from(bytes);
         let mut file = Qpdf::open(base.clone(), password)?;
         let mut locked = None;
+        let mut came = None;
         let mut xref = last_xref(base.as_ref());
         let rewritten = file.encrypted() || file.repaired() || xref.is_none() || !base.as_ref().starts_with(b"%PDF-");
         if rewritten {
+            came = Some((base.clone(), password.to_vec()));
             base = Snapshot::from(file.write(&Write { pack: false, protect: Protect::Open }, None)?);
             let sound = Qpdf::open(base.clone(), b"")?;
             let first = std::mem::replace(&mut file, sound);
@@ -162,6 +166,7 @@ impl Doc {
             base,
             rewritten,
             locked,
+            came,
             trailer,
             xref: xref.ok_or_else(|| Error::Broken("no cross-reference".into()))?,
             done: Vec::new(),
@@ -519,20 +524,53 @@ impl Doc {
 
     // ---- writing ----
 
+    /// The file as it came with its password, or with every edit after its bytes when it needs none.
+    #[must_use]
+    pub fn as_came(&self) -> (Snapshot, &[u8]) {
+        self.came.as_ref().map_or_else(|| (self.current(), &b""[..]), |(bytes, password)| (bytes.clone(), password.as_slice()))
+    }
+
+    /// Someone signed the file as it came, whether that still holds or not.
+    #[must_use]
+    pub fn signed_once(&self) -> bool {
+        self.at(&self.dict_at(&self.root(), "AcroForm"), "SigFlags").int().unwrap_or(0) & 1 != 0
+    }
+
+    /// Does something to the document and takes it back: what could be done again still can.
+    ///
+    /// # Errors
+    /// What `f` says.
+    pub fn apart<T, E>(&mut self, f: impl FnOnce(&mut Self) -> Result<T, E>) -> Result<T, E> {
+        self.rollback();
+        let undone = std::mem::take(&mut self.undone);
+        let edits = self.done.len();
+        let result = f(self);
+        self.commit(Vec::new());
+        self.done.truncate(edits);
+        self.undone = undone;
+        self.rollback();
+        result
+    }
+
     /// Someone signed the file with a certificate: only an update after the signed bytes keeps that sound.
     #[must_use]
     pub fn signed(&self) -> bool {
-        let form = self.dict_at(&self.root(), "AcroForm");
-        !self.rewritten && self.at(&form, "SigFlags").int().unwrap_or(0) & 1 != 0
+        !self.rewritten && self.signed_once()
     }
 
     /// The document with every edit as one update after the file's own bytes: what the page reader draws from.
     #[must_use]
     pub fn current(&self) -> Snapshot {
+        self.with(&BTreeMap::new())
+    }
+
+    /// `current` with a few objects more.
+    fn with(&self, last: &BTreeMap<u32, (u16, Option<Obj>)>) -> Snapshot {
         let mut objects: BTreeMap<u32, &(u16, Option<Obj>)> = BTreeMap::new();
         for r in &self.done {
             objects.extend(r.objects.iter().map(|(n, o)| (*n, o)));
         }
+        objects.extend(last.iter().map(|(n, o)| (*n, o)));
         if objects.is_empty() {
             return self.base.clone();
         }
@@ -630,9 +668,8 @@ impl Doc {
     /// # Errors
     /// What libqpdf says.
     pub fn save(&self, how: &Write<'_>) -> Result<Vec<u8>, Error> {
-        let now = self.current();
-        if self.signed() && how.protect == Protect::Keep && !self.done.iter().any(|r| r.whole) {
-            return Ok(now.as_ref().to_vec());
+        if self.signed() && how.protect == Protect::Keep && self.updates() {
+            return Ok(self.current().as_ref().to_vec());
         }
         self.save_whole(how)
     }
@@ -642,7 +679,18 @@ impl Doc {
     /// # Errors
     /// What libqpdf says.
     pub fn save_whole(&self, how: &Write<'_>) -> Result<Vec<u8>, Error> {
-        Qpdf::open(self.current(), b"")?.write(how, self.locked.as_ref())
+        // A seal of older bytes would only show as broken.
+        let gone = if self.signed_once() { crate::seal::emptied(self) } else { BTreeMap::new() };
+        self.anew(how, &gone)
+    }
+
+    /// Nothing was taken out for good, so the older bytes may stay.
+    pub(crate) fn updates(&self) -> bool {
+        !self.done.iter().any(|r| r.whole)
+    }
+
+    pub(crate) fn anew(&self, how: &Write<'_>, last: &BTreeMap<u32, (u16, Option<Obj>)>) -> Result<Vec<u8>, Error> {
+        Qpdf::open(self.with(last), b"")?.write(how, self.locked.as_ref())
     }
 }
 

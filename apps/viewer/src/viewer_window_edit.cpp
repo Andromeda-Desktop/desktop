@@ -99,6 +99,9 @@ namespace viewer {
       if (!m_fields.empty()) {
         requestFields();
       }
+      if (!m_seals.empty()) {
+        requestSeals();
+      }
       if (m_undoButton != nullptr) {
         m_undoButton->setEnabled(m_depth > 0);
       }

@@ -46,7 +46,7 @@ impl Reader<'_> {
     }
 
     /// Two corners, in any order.
-    fn area(&mut self) -> Result<[f64; 4], u32> {
+    pub(crate) fn area(&mut self) -> Result<[f64; 4], u32> {
         let (x0, y0, x1, y1) = (self.f64()?, self.f64()?, self.f64()?, self.f64()?);
         Ok([x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)])
     }

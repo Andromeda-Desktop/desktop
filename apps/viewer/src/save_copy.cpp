@@ -269,6 +269,7 @@ namespace viewer {
       }
       h += 1.0F + gap() + kRow + gap() + (m_lock ? Tokens::sizeControlM + gap() : 0.0F);
       h += m_info && m_info->hidden != 0 ? kRow + gap() : 0.0F;
+      h += m_host.sealed ? Tokens::typeFootnote.line + gap() : 0.0F;
     } else {
       h += (Tokens::sizeControlM + gap()) * (m_host.widths.size() > 1 ? 2.0F : 1.0F);
     }
@@ -420,6 +421,10 @@ namespace viewer {
           m_clean = on;
           remake();
         });
+      }
+      if (m_host.sealed) {
+        panel->addChild(ui::label({.text = i18n::tr("viewer.copy.sealed"), .fontSize = Tokens::typeFootnote.size * s,
+                                   .color = colorSpecFromRole(ColorRole::Label2), .height = Tokens::typeFootnote.line * s, .maxLines = 1}));
       }
     } else {
       const auto pick = [&](std::vector<std::string> names, bool second, std::function<void(std::size_t)> picked) {
