@@ -16,7 +16,7 @@ namespace lock_recovery {
 
   enum class Look : std::uint8_t {
     Full,
-    Plain, // no pictures, widgets, media, cards, face or finger; the user's language, sizes and keyboard stay
+    Plain, // loads no pictures, widgets, media, cards, face or finger; the user's language, sizes and keyboard stay
     Bare,  // also the built-in language and sizes, drawn without the graphics driver
   };
 
