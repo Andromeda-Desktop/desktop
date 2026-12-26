@@ -94,13 +94,13 @@ namespace {
       scrim.stops[static_cast<std::size_t>(i)] = {
           static_cast<float>(i) / 3.0F, {0.2F, static_cast<float>(key % 5) / 5.0F, 0.3F, 0.5F}};
     }
-    const ImageFade fade{{2, 5, 15, 22}, key % 2 == 1};
+    const ImageFade fade{key % 3 == 0 ? std::array<float, 4>{} : std::array{2.0F, 5.0F, 15.0F, 22.0F}, key % 2 == 1};
     image.ensureInitialized();
     image.draw(
         TextureId(texture), kWidth, kHeight, 40.0F - static_cast<float>(key % 4), 32.0F,
-        {0.9F, 0.7F, 0.4F, 0.8F}, key % 4 == 0, key % 4 == 0, 0.9F - static_cast<float>(key % 3) * 0.1F,
-        static_cast<float>(key % 6), {0.1F, 0.2F, 0.9F, 0.7F}, static_cast<float>(key % 3), key % 3,
-        kTextureSize, kTextureSize, Mat3::translation(3.25F + static_cast<float>(key % 3), 4.5F), scrim,
+        {0.9F, 0.7F, 0.4F, 0.8F}, key % 4 == 0, key % 3 == 1, 0.9F - static_cast<float>(key % 3) * 0.1F,
+        static_cast<float>(key % 6), {0.1F, static_cast<float>(key % 7) / 7.0F, 0.9F, 0.7F},
+        static_cast<float>(key % 3), key % 3, kTextureSize + key % 3, kTextureSize, Mat3::translation(3.25F + static_cast<float>(key % 3), 4.5F), scrim,
         {0.02F, 0.01F, 0.97F, 0.95F}, key % 5 == 0, fade);
     glFinish();
     require(glGetError() == GL_NO_ERROR, "image draw failed");
@@ -154,11 +154,13 @@ int main(int argc, char** argv) {
       glEnable(GL_BLEND);
       glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
       const std::array textures{makeTexture(0), makeTexture(1)};
-      for (int key : {0, 0, 1, 2, 2, 3, 6, 13, 13, 0, 7, 7, 1, 0}) {
+      std::size_t round = 0;
+      for (int key : {1, 5, 6, 7, 0, 6, 3, 4, 4, 2, 9, 9, 13, 13, 0, 8, 7, 1, 0, 5}) {
         if (key == 13) {
           retained[0].destroy();
         }
-        auto& active = retained[key % 2];
+        // Alternate ownership independently of key parity, so each program crosses feature on/off boundaries.
+        auto& active = retained[(round++) % 2];
         const auto got = draw(active, textures[static_cast<std::size_t>(key % 2)], key);
         // Fresh program forces every owned uniform to be sent; the retained one must match it exactly.
         ImageProgram fresh;

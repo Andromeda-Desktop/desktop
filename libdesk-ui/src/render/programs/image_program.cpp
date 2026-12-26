@@ -323,37 +323,51 @@ void ImageProgram::draw(
   };
   uniform2f(Uniform::SurfaceSize, m_surfaceSizeLocation, surfaceWidth, surfaceHeight);
   uniform2f(Uniform::Rect, m_rectLocation, width, height);
-  uniform4f(Uniform::Tint, m_tintLocation, tint.r, tint.g, tint.b, tint.a);
-  uniform1i(Uniform::Monochrome, m_monochromeLocation, monochromeTint ? 1 : 0);
-  uniform1i(Uniform::AlphaMask, m_alphaMaskLocation, alphaMaskTint ? 1 : 0);
   uniform1f(Uniform::Opacity, m_opacityLocation, opacity);
   uniform1f(Uniform::Radius, m_radiusLocation, std::max(0.0F, radius));
-  uniform4f(Uniform::BorderColor, m_borderColorLocation, borderColor.r, borderColor.g, borderColor.b, borderColor.a);
-  uniform1f(Uniform::BorderWidth, m_borderWidthLocation, std::max(0.0F, borderWidth));
-  uniform2f(Uniform::TexSize, m_texSizeLocation, textureWidth, textureHeight);
   uniform1i(Uniform::FitMode, m_fitModeLocation, fitMode);
+  if (fitMode != 0) {
+    uniform2f(Uniform::TexSize, m_texSizeLocation, textureWidth, textureHeight);
+  }
   uniform4f(Uniform::UvRect, m_uvRectLocation, uvRect[0], uvRect[1], uvRect[2], uvRect[3]);
   if (m_uniforms.changed(Uniform::Transform, transform.m)) {
     glUniformMatrix3fv(m_transformLocation, 1, GL_FALSE, transform.m.data());
   }
-  uniform1i(Uniform::ScrimEnabled, m_scrimEnabledLocation, scrim.enabled ? 1 : 0);
-  uniform2f(
-      Uniform::ScrimDirection, m_scrimDirectionLocation,
-      scrim.direction == GradientDirection::Horizontal ? 1.0F : 0.0F,
-      scrim.direction == GradientDirection::Vertical ? 1.0F : 0.0F
-  );
-  const auto& scrim0 = scrim.stops[0];
-  const auto& scrim1 = scrim.stops[1];
-  const auto& scrim2 = scrim.stops[2];
-  const auto& scrim3 = scrim.stops[3];
-  uniform4f(Uniform::ScrimStops, m_scrimStopsLocation, scrim0.position, scrim1.position, scrim2.position, scrim3.position);
-  uniform4f(Uniform::ScrimColor0, m_scrimColor0Location, scrim0.color.r, scrim0.color.g, scrim0.color.b, scrim0.color.a);
-  uniform4f(Uniform::ScrimColor1, m_scrimColor1Location, scrim1.color.r, scrim1.color.g, scrim1.color.b, scrim1.color.a);
-  uniform4f(Uniform::ScrimColor2, m_scrimColor2Location, scrim2.color.r, scrim2.color.g, scrim2.color.b, scrim2.color.a);
-  uniform4f(Uniform::ScrimColor3, m_scrimColor3Location, scrim3.color.r, scrim3.color.g, scrim3.color.b, scrim3.color.a);
   uniform1i(Uniform::Premultiplied, m_premultipliedLocation, premultiplied ? 1 : 0);
+  // The fragment shader returns before any straight-alpha material uniforms in this mode.
+  // A skipped uniform keeps its last uploaded cache value; a later active branch still compares and uploads it.
+  if (!premultiplied) {
+    uniform4f(Uniform::Tint, m_tintLocation, tint.r, tint.g, tint.b, tint.a);
+    uniform1i(Uniform::Monochrome, m_monochromeLocation, monochromeTint ? 1 : 0);
+    if (monochromeTint) {
+      uniform1i(Uniform::AlphaMask, m_alphaMaskLocation, alphaMaskTint ? 1 : 0);
+    }
+    uniform1f(Uniform::BorderWidth, m_borderWidthLocation, std::max(0.0F, borderWidth));
+    if (borderWidth > 0.0F) {
+      uniform4f(Uniform::BorderColor, m_borderColorLocation, borderColor.r, borderColor.g, borderColor.b, borderColor.a);
+    }
+    uniform1i(Uniform::ScrimEnabled, m_scrimEnabledLocation, scrim.enabled ? 1 : 0);
+    if (scrim.enabled) {
+      uniform2f(
+          Uniform::ScrimDirection, m_scrimDirectionLocation,
+          scrim.direction == GradientDirection::Horizontal ? 1.0F : 0.0F,
+          scrim.direction == GradientDirection::Vertical ? 1.0F : 0.0F
+      );
+      const auto& scrim0 = scrim.stops[0];
+      const auto& scrim1 = scrim.stops[1];
+      const auto& scrim2 = scrim.stops[2];
+      const auto& scrim3 = scrim.stops[3];
+      uniform4f(Uniform::ScrimStops, m_scrimStopsLocation, scrim0.position, scrim1.position, scrim2.position, scrim3.position);
+      uniform4f(Uniform::ScrimColor0, m_scrimColor0Location, scrim0.color.r, scrim0.color.g, scrim0.color.b, scrim0.color.a);
+      uniform4f(Uniform::ScrimColor1, m_scrimColor1Location, scrim1.color.r, scrim1.color.g, scrim1.color.b, scrim1.color.a);
+      uniform4f(Uniform::ScrimColor2, m_scrimColor2Location, scrim2.color.r, scrim2.color.g, scrim2.color.b, scrim2.color.a);
+      uniform4f(Uniform::ScrimColor3, m_scrimColor3Location, scrim3.color.r, scrim3.color.g, scrim3.color.b, scrim3.color.a);
+    }
+  }
   uniform4f(Uniform::Fade, m_fadeLocation, fade.stops[0], fade.stops[1], fade.stops[2], fade.stops[3]);
-  uniform2f(Uniform::FadeAxis, m_fadeAxisLocation, fade.horizontal ? 1.0F : 0.0F, fade.horizontal ? 0.0F : 1.0F);
+  if (!(fade.stops[1] <= fade.stops[0] && fade.stops[3] <= fade.stops[2])) {
+    uniform2f(Uniform::FadeAxis, m_fadeAxisLocation, fade.horizontal ? 1.0F : 0.0F, fade.horizontal ? 0.0F : 1.0F);
+  }
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture.value()));
   uniform1i(Uniform::Sampler, m_samplerLocation, 0);
