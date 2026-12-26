@@ -217,6 +217,11 @@ test('single_instance', _dbus_run_session,
   args: ['--', _single_instance_test],
   timeout: 30,
 )
+test('a11y_bus_restart', _dbus_run_session,
+  args: ['--', executable('a11y_bus_restart_test', 'tests/a11y_bus_restart_test.cpp', dependencies: desk_app_dep,
+    cpp_args: _warnings)],
+  timeout: 30,
+)
 test('document_open_bus', find_program('bash'), args: [files('tests/document_open_bus.sh'), _single_instance_test],
   timeout: 30,
 )
