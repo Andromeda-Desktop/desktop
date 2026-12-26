@@ -61,6 +61,7 @@ They run on your computer.
 | --- | --- | --- |
 | [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) by PaddlePaddle | Reads the text in pictures | Apache-2.0 |
 | [Depth Anything V2 Small](https://huggingface.co/depth-anything/Depth-Anything-V2-Small) | Finds what stands in front in a wallpaper | Apache-2.0 |
+| [MobileSAM](https://github.com/ChaoningZhang/MobileSAM) by Chaoning Zhang and others, from Meta's [Segment Anything](https://github.com/facebookresearch/segment-anything) and Microsoft's [TinyViT](https://github.com/microsoft/Cream/tree/main/TinyViT) | Finds the thing you press in a photo; downloaded when you ask for it | Apache-2.0, TinyViT MIT |
 | [FastConformer](https://huggingface.co/nvidia/stt_en_fastconformer_hybrid_large_streaming_multi) by NVIDIA | Listens: captions and voice typing | CC BY 4.0 |
 | Piper voice en_US-ljspeech-medium by [Bryce Beattie](https://brycebeattie.com/files/tts/), from the [LJ Speech](https://keithito.com/LJ-Speech-Dataset/) recordings | Reads aloud | Public domain |
 
@@ -81,11 +82,13 @@ Andromeda uses these from your distribution's own packages, which bring their li
 [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) (MPL-2.0), which runs X11 apps.
 
 **Pictures, sound and video:** [libwebp](https://developers.google.com/speed/webp) and
-[libjxl](https://github.com/libjxl/libjxl) (BSD-3-Clause), [libheif](https://github.com/strukturag/libheif) (LGPL-3.0),
-[Glycin](https://gitlab.gnome.org/GNOME/glycin) (MPL-2.0 or LGPL-2.1), [PipeWire](https://pipewire.org/) and
-[WirePlumber](https://pipewire.pages.freedesktop.org/wireplumber/) (MIT), [libsndfile](https://libsndfile.github.io/libsndfile/)
-(LGPL-2.1), [GStreamer](https://gstreamer.freedesktop.org/) (LGPL-2.1), [FFmpeg](https://ffmpeg.org/) (LGPL-2.1 or
-GPL-2.0), [mpv](https://mpv.io/) (GPL-2.0-or-later) and [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (GPL-3.0).
+[libjxl](https://github.com/libjxl/libjxl) (BSD-3-Clause), [libheif](https://github.com/strukturag/libheif)
+(LGPL-3.0), [Glycin](https://gitlab.gnome.org/GNOME/glycin) (MPL-2.0 or LGPL-2.1), [PipeWire](https://pipewire.org/)
+and [WirePlumber](https://pipewire.pages.freedesktop.org/wireplumber/) (MIT),
+[libsndfile](https://libsndfile.github.io/libsndfile/) (LGPL-2.1), [GStreamer](https://gstreamer.freedesktop.org/)
+(LGPL-2.1), [FFmpeg](https://ffmpeg.org/) (GPL-2.0 or GPL-3.0 as distributions build it, LGPL-2.1 in the Mac app),
+which reads, cuts and joins videos, [mpv](https://mpv.io/) (GPL-2.0-or-later) and [eSpeak
+NG](https://github.com/espeak-ng/espeak-ng) (GPL-3.0).
 
 **Documents, numbers and data:** [Poppler](https://poppler.freedesktop.org/) (GPL-2.0 or GPL-3.0),
 [CUPS](https://openprinting.github.io/cups/) (Apache-2.0), [libqalculate](https://qalculate.github.io/) (GPL-2.0-or-later),
@@ -107,8 +110,8 @@ GPL-2.0), [mpv](https://mpv.io/) (GPL-2.0-or-later) and [eSpeak NG](https://gith
 Andromeda asks these for data when you use what needs them: [Open-Meteo](https://open-meteo.com/) (weather and places,
 CC BY 4.0), [Flathub](https://flathub.org/) and [ODRS](https://odrs.gnome.org/) (apps and reviews),
 [exchange-api](https://github.com/fawazahmed0/exchange-api) and [FloatRates](https://www.floatrates.com/) (exchange
-rates), [KLIPY](https://klipy.com/) (GIFs) and [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) by Microsoft
-(stickers, MIT).
+rates), [KLIPY](https://klipy.com/) (GIFs) and [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) by
+Microsoft (stickers, MIT). Player asks [LRCLIB](https://lrclib.net/) for the words of a song, after you say it may.
 
 ## Special thanks
 
