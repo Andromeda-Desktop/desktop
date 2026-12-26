@@ -738,6 +738,12 @@ void Application::syncVpnPrompt() {
   }
 }
 
+// The control center page that answers a pairing question.
+void Application::openBluetoothPage() {
+  wl_output* output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
+  m_panelManager.openPanel("control-center", PanelOpenRequest{.output = output, .context = "detail-bluetooth"});
+}
+
 void Application::dropPolkitAgent() {
   m_poll.polkit.reset();
   m_polkitAgent.reset();
@@ -2075,10 +2081,16 @@ void Application::initSystemBusServices() {
                 [refreshBluetoothUi](const std::vector<BluetoothDeviceInfo>& /*devices*/) { refreshBluetoothUi(); },
             .pairingRequest =
                 [this, shouldRefreshControlCenter](const BluetoothPairingRequest& request) {
-                  const auto show = [this, shouldRefreshControlCenter]() {
+                  const auto show = [this, shouldRefreshControlCenter, request] {
                     if (shouldRefreshControlCenter()) {
                       m_panelManager.refresh();
                     }
+                    std::string device = request.devicePath;
+                    if (const auto it = std::ranges::find(bluetooth()->devices(), device, &BluetoothDeviceInfo::path);
+                        it != bluetooth()->devices().end() && !it->alias.empty()) {
+                      device = it->alias;
+                    }
+                    m_bluetoothPairingNotice.show(request, device, bluetooth()->isPairing(request.devicePath));
                   };
                   if (request.kind == BluetoothPairingKind::None) {
                     show();

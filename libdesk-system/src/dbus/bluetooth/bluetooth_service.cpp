@@ -823,6 +823,7 @@ bool BluetoothService::pair(const std::string& devicePath) {
     emitDevices();
   }
   m_localDeviceRequests[devicePath] = true;
+  m_pairing.insert(devicePath);
   try {
     proxy->callMethodAsync("Pair")
         .onInterface(kDeviceInterface)
@@ -830,6 +831,7 @@ bool BluetoothService::pair(const std::string& devicePath) {
           // Pairing normally brings the link up before Pair() replies, so that flip has already
           // consumed the entry; a device that pairs without connecting would otherwise leave it stale.
           m_localDeviceRequests.erase(devicePath);
+          m_pairing.erase(devicePath);
           if (!err.has_value()) {
             setTrusted(devicePath, true);
             return;
@@ -843,6 +845,7 @@ bool BluetoothService::pair(const std::string& devicePath) {
     return true;
   } catch (const sdbus::Error& e) {
     m_localDeviceRequests.erase(devicePath);
+    m_pairing.erase(devicePath);
     kLog.warn("Device.Pair dispatch failed {}: {}", devicePath, e.what());
     if (auto* dev = findDevice(devicePath)) {
       dev->connecting = false;
