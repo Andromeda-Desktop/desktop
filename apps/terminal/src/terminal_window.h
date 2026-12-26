@@ -267,10 +267,11 @@ namespace term {
     // Tells the app when windowName() changed.
     void syncName();
     void duplicateSession(std::uint64_t id);
-    // Closes `ids`; asks once first when a command runs in any of them.
+    // Closes `ids`; asks once first when a command or an agent's turn runs in any of them.
     void askClipboardRead(std::function<void(bool)> decide);
     void askClose(std::vector<std::uint64_t> ids, bool window = false); // window: ids are all the window's sessions
-    // A command runs: OSC 133 says so, or a shell without its marks has a job in the foreground.
+    // A command runs: OSC 133 says so, or a shell without its marks has a job in the foreground. An agent's turn
+    // counts too.
     [[nodiscard]] bool runsCommand(const SessionInfo& session) const;
     void askPaste(const std::string& text, std::function<void(bool)> answer);
     // The window title: the session's own name, else the agent's title or the cwd.
