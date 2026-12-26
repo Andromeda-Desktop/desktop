@@ -276,6 +276,41 @@ struct Run<'a> {
     across: Option<Across>,
     /// Folders a merging move went through, inner ones first: removed when nothing is left in them.
     merged: Vec<PathBuf>,
+    /// What `copy_to` copied so far, inner ones first, while it copies for a move to another drive.
+    originals: Option<Vec<Original>>,
+    /// The first original that stayed because it changed after it was copied.
+    stayed: Option<PathBuf>,
+}
+
+/// An original of a move to another drive, as it was when it was copied.
+struct Original {
+    path: PathBuf,
+    /// `None` for a folder.
+    stamp: Option<Stamp>,
+}
+
+/// No inode number: a phone's file system gives a file a new one from time to time.
+struct Stamp {
+    len: u64,
+    modified: (i64, i64),
+    /// `None` with more than one hard link: removing one of them changes this time of the others.
+    changed: Option<(i64, i64)>,
+}
+
+impl Stamp {
+    fn of(meta: &fs::Metadata) -> Self {
+        Self {
+            len: meta.len(),
+            modified: (meta.mtime(), meta.mtime_nsec()),
+            changed: (meta.nlink() < 2).then(|| (meta.ctime(), meta.ctime_nsec())),
+        }
+    }
+
+    fn fits(&self, now: &fs::Metadata) -> bool {
+        self.len == now.len()
+            && self.modified == (now.mtime(), now.mtime_nsec())
+            && self.changed.is_none_or(|changed| changed == (now.ctime(), now.ctime_nsec()))
+    }
 }
 
 /// Writes to a drive that the job waits for: a move to another drive, whose originals stay until the drive holds the
@@ -299,11 +334,22 @@ struct Copied {
     target: PathBuf,
     /// Its `Created` step in `Run::undo`, which becomes `Moved` once the original is gone.
     step: usize,
+    originals: Vec<Original>,
 }
 
 impl<'a> Run<'a> {
     fn new(ctl: &'a dyn Control) -> Self {
-        Self { ctl, files: 0, bytes: 0, apply_all: None, undo: Vec::new(), across: None, merged: Vec::new() }
+        Self {
+            ctl,
+            files: 0,
+            bytes: 0,
+            apply_all: None,
+            undo: Vec::new(),
+            across: None,
+            merged: Vec::new(),
+            originals: None,
+            stayed: None,
+        }
     }
 
     fn check(&self) -> OpResult<()> {
@@ -403,22 +449,32 @@ impl<'a> Run<'a> {
             if !merge {
                 set_times(target, &meta);
             }
+            self.copied(source, None);
         } else if meta.is_symlink() {
             symlink(fs::read_link(source).map_err(io_at(source))?, target).map_err(io_at(target))?;
             if record {
                 self.undo.push(UndoStep::Created(target.to_path_buf()));
             }
+            self.copied(source, Some(&meta));
             self.tick(1, 0, source);
         } else if meta.is_file() {
             self.copy_file(source, target, &meta)?;
             if record {
                 self.undo.push(UndoStep::Created(target.to_path_buf()));
             }
+            self.copied(source, Some(&meta));
             self.tick(1, 0, source);
         } else {
             return Err(OpError::Io(source.into(), io::Error::other("not a regular file, folder or link")));
         }
         Ok(())
+    }
+
+    /// `meta` was read before the contents, so a change while they were copied shows.
+    fn copied(&mut self, source: &Path, meta: Option<&fs::Metadata>) {
+        if let Some(originals) = &mut self.originals {
+            originals.push(Original { path: source.to_path_buf(), stamp: meta.map(Stamp::of) });
+        }
     }
 
     fn copy_file(&mut self, source: &Path, target: &Path, meta: &fs::Metadata) -> OpResult<()> {
@@ -520,8 +576,9 @@ impl<'a> Run<'a> {
         Ok(())
     }
 
-    /// Copies `source` to `target` on another drive. The original goes in `settle`.
-    fn move_across(&mut self, source: &Path, target: &Path) -> OpResult<()> {
+    /// Copies `source` to `target` on another drive. The original goes in `settle`. `undoing`: a copy that stops half
+    /// way is taken away again, so the next try finds the old place free.
+    fn move_across(&mut self, source: &Path, target: &Path, undoing: bool) -> OpResult<()> {
         let folder = target.parent().unwrap_or(Path::new("/"));
         let dev = fs::metadata(folder).map_err(io_at(folder))?.dev();
         if self.across.as_ref().is_some_and(|across| across.dev != dev) {
@@ -531,9 +588,17 @@ impl<'a> Run<'a> {
             self.across = Some(Across::open(folder, dev).map_err(io_at(folder))?);
         }
         let step = self.undo.len();
-        self.copy_to(source, target, false, true)?;
+        self.originals = Some(Vec::new());
+        let copied = self.copy_to(source, target, false, true);
+        let originals = self.originals.take().unwrap_or_default();
+        if let Err(e) = copied {
+            if undoing && self.undo.len() > step && drop_partial(source, target, &originals) {
+                self.undo.truncate(step);
+            }
+            return Err(e);
+        }
         if let Some(across) = &mut self.across {
-            across.copied.push(Copied { source: source.to_path_buf(), target: target.to_path_buf(), step });
+            across.copied.push(Copied { source: source.to_path_buf(), target: target.to_path_buf(), step, originals });
             if across.unsettled >= DRIVE_STEP {
                 return self.settle();
             }
@@ -542,7 +607,7 @@ impl<'a> Run<'a> {
     }
 
     /// Waits until the drive holds the copies made so far, then removes their originals. When it does not hold them,
-    /// the originals stay and undo removes the copies.
+    /// the originals stay and undo removes the copies. An original that changed since it was copied stays as well.
     fn settle(&mut self) -> OpResult<()> {
         let mut result = Ok(());
         if let Some(mut across) = self.across.take_if(|across| !across.failed) {
@@ -554,16 +619,17 @@ impl<'a> Run<'a> {
                 return Err(OpError::Io(at, e));
             }
             let mut kept = Vec::new();
-            for Copied { source, target, step } in across.copied {
-                match remove_all(&source).map_err(io_at(&source)) {
+            for Copied { source, target, step, originals } in across.copied {
+                let gone = remove_originals(&originals);
+                if gone.stayed.is_none() && gone.result.is_ok() {
                     // Undo of a cross-device move is a move back, not removal of what the copy created.
-                    Ok(()) => self.undo[step] = UndoStep::Moved { from: source, to: target },
-                    // When the source is only partly removed, the target is the one whole copy: nothing to undo.
-                    Err(e) => {
-                        kept.push(step);
-                        result = result.and(Err(e));
-                    }
+                    self.undo[step] = UndoStep::Moved { from: source, to: target };
+                } else if gone.any || gone.result.is_err() {
+                    // The source may be only partly removed, so the target is the one whole copy: nothing to undo.
+                    kept.push(step);
                 }
+                self.stayed = self.stayed.take().or(gone.stayed);
+                result = result.and(gone.result);
             }
             for step in kept.into_iter().rev() {
                 self.undo.remove(step);
@@ -573,6 +639,13 @@ impl<'a> Run<'a> {
             let _ = fs::remove_dir(folder);
         }
         result
+    }
+
+    /// The end of a move: an error when an original stayed because it had changed.
+    fn whole(&mut self) -> OpResult<()> {
+        self.stayed.take().map_or(Ok(()), |path| {
+            Err(OpError::Io(path, io::Error::other("changed while it was being moved, so it was also kept here")))
+        })
     }
 
     fn move_into(&mut self, source: &Path, dir: &Path) -> OpResult<()> {
@@ -596,7 +669,7 @@ impl<'a> Run<'a> {
                 self.tick(files, bytes, source);
                 Ok(())
             }
-            Err(Errno::XDEV) => self.move_across(source, &target),
+            Err(Errno::XDEV) => self.move_across(source, &target, false),
             Err(e) => Err(OpError::Io(source.into(), e.into())),
         }
     }
@@ -665,6 +738,73 @@ fn remove_all(path: &Path) -> io::Result<()> {
     if fs::symlink_metadata(path)?.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) }
 }
 
+struct Gone {
+    /// Something was removed.
+    any: bool,
+    /// The first original that is not as it was copied, or the first folder that has got something new.
+    stayed: Option<PathBuf>,
+    result: OpResult<()>,
+}
+
+/// Removes the originals of a move to another drive: only what was copied, and only when it is still what was copied.
+fn remove_originals(originals: &[Original]) -> Gone {
+    let mut gone = Gone { any: false, stayed: None, result: Ok(()) };
+    for Original { path, stamp } in originals {
+        let removed = match (stamp, fs::symlink_metadata(path)) {
+            (Some(stamp), Ok(now)) if !now.is_dir() && stamp.fits(&now) => fs::remove_file(path).map(|()| true),
+            // Never with its contents: what is left in it is not on the other drive.
+            (None, Ok(now)) if now.is_dir() => match fs::remove_dir(path) {
+                Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => Ok(false),
+                other => other.map(|()| true),
+            },
+            (_, Ok(_)) => Ok(false),
+            (_, Err(e)) => Err(e),
+        };
+        match removed {
+            Ok(true) => gone.any = true,
+            Ok(false) => {
+                gone.stayed.get_or_insert_with(|| path.clone());
+            }
+            // Another program moved or deleted it.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => {
+                gone.result = Err(OpError::Io(path.clone(), e));
+                break;
+            }
+        }
+    }
+    gone
+}
+
+/// Takes the unfinished copy of `source` at `target` away again: the files as they were copied, then the folders that
+/// are empty. True when nothing is left; what another program put there stays.
+fn drop_partial(source: &Path, target: &Path, copied: &[Original]) -> bool {
+    fn drop_empty(dir: &Path) -> io::Result<()> {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                let _ = drop_empty(&entry.path());
+            }
+        }
+        fs::remove_dir(dir)
+    }
+    for Original { path, stamp } in copied {
+        let (Some(stamp), Ok(inner)) = (stamp, path.strip_prefix(source)) else { continue };
+        let copy = target.join(inner);
+        let same = fs::symlink_metadata(&copy).is_ok_and(|now| {
+            if now.is_symlink() {
+                fs::read_link(&copy).ok() == fs::read_link(path).ok()
+            } else {
+                now.is_file() && now.len() == stamp.len && (now.mtime(), now.mtime_nsec()) == stamp.modified
+            }
+        });
+        if same {
+            let _ = fs::remove_file(&copy);
+        }
+    }
+    drop_empty(target).is_ok()
+}
+
 /// Copies `sources` into the folder `dir`. On error or cancel, the undo steps so far are returned with it. On a drive
 /// that can be pulled out, it is done when the drive holds the copies.
 pub fn copy(sources: &[PathBuf], dir: &Path, ctl: &dyn Control) -> (Vec<UndoStep>, OpResult<()>) {
@@ -692,7 +832,8 @@ pub fn move_to(sources: &[PathBuf], dir: &Path, ctl: &dyn Control) -> (Vec<UndoS
     let result = sources.iter().try_for_each(|source| run.move_into(source, dir));
     // Also after an error or a cancel: what was copied whole by then is moved.
     let settled = run.settle();
-    (run.undo, result.and(settled))
+    let whole = run.whole();
+    (run.undo, result.and(settled).and(whole))
 }
 
 pub fn trash_all(paths: &[PathBuf], ctl: &dyn Control) -> (Vec<UndoStep>, OpResult<()>) {
@@ -902,7 +1043,8 @@ pub fn undo(steps: &[UndoStep], ctl: &dyn Control) -> (Vec<UndoStep>, OpResult<(
         Ok(())
     });
     let settled = run.settle();
-    (run.undo, result.and(settled), steps[..left].to_vec())
+    let whole = run.whole();
+    (run.undo, result.and(settled).and(whole), steps[..left].to_vec())
 }
 
 impl Run<'_> {
@@ -914,7 +1056,7 @@ impl Run<'_> {
                 self.undo.push(UndoStep::Moved { from: source.to_path_buf(), to: target });
                 Ok(())
             }
-            Err(Errno::XDEV) => self.move_across(source, &target),
+            Err(Errno::XDEV) => self.move_across(source, &target, true),
             Err(e) => Err(OpError::Io(source.into(), e.into())),
         }
     }
@@ -1088,6 +1230,108 @@ mod tests {
         );
         assert_eq!(read(&dst.join("d/in/clash")), "theirs");
         assert!(!dst.join("e").exists() && !dst.join("d/new").exists());
+    }
+
+    /// Calls back at each progress report, as another program that works in the same folders.
+    struct Meanwhile<F: Fn(&Path)>(F);
+
+    impl<F: Fn(&Path)> Meanwhile<F> {
+        fn new(act: F) -> Self {
+            LazyLock::force(&TRASH);
+            Self(act)
+        }
+    }
+
+    impl<F: Fn(&Path)> Control for Meanwhile<F> {
+        fn cancelled(&self) -> bool {
+            false
+        }
+        fn progress(&self, _: u64, _: u64, current: &Path) {
+            (self.0)(current);
+        }
+        fn conflict(&self, _: &Path, _: &Path) -> Option<(Resolution, bool)> {
+            Some((Resolution::Replace, false))
+        }
+    }
+
+    #[test]
+    fn a_move_to_another_drive_keeps_what_was_written_meanwhile() {
+        let root = tempfile::tempdir().expect("tmp");
+        let other = tempfile::tempdir_in("/dev/shm").expect("shm");
+        let work = root.path().join("work");
+        write(&work.join("a/quiet"), "quiet");
+        write(&work.join("a/saved"), "old");
+        write(&work.join("b/quiet"), "quiet");
+        write(&work.join("c"), "c");
+        fs::hard_link(work.join("c"), work.join("d")).expect("link");
+        // Saves in a folder once both of its files are copied.
+        let seen = std::cell::Cell::new(0);
+        let ctl = Meanwhile::new(|current: &Path| {
+            if current.starts_with(work.join("a")) && current != work.join("a") {
+                seen.set(seen.get() + 1);
+            }
+            if other.path().join("work/a/quiet").exists()
+                && other.path().join("work/a/saved").exists()
+                && seen.get() > 3
+            {
+                write(&work.join("a/saved"), "newer");
+                write(&work.join("a/new"), "new");
+            }
+        });
+        let (steps, result) = move_to(std::slice::from_ref(&work), other.path(), &ctl);
+        assert_eq!([read(&work.join("a/saved")), read(&work.join("a/new"))], ["newer", "new"]);
+        assert!(result.is_err_and(|e| e.to_string().contains("changed while")), "the job tells that something stayed");
+        assert!(!work.join("a/quiet").exists() && !work.join("b").exists());
+        assert!(!work.join("c").exists() && !work.join("d").exists(), "hard links go as well");
+        assert_eq!([read(&other.path().join("work/a/saved")), read(&other.path().join("work/d"))], ["old", "c"]);
+        assert!(steps.is_empty(), "the copy is the only whole one, so undo leaves it");
+    }
+
+    #[test]
+    fn a_file_that_changes_while_it_moves_stays_and_undo_takes_the_copy_away() {
+        let root = tempfile::tempdir().expect("tmp");
+        let other = tempfile::tempdir_in("/dev/shm").expect("shm");
+        let file = root.path().join("f");
+        write(&file, "old");
+        let ctl = Meanwhile::new(|_: &Path| write(&file, "newer"));
+        let (steps, result) = move_to(std::slice::from_ref(&file), other.path(), &ctl);
+        assert!(result.is_err());
+        assert_eq!(read(&file), "newer");
+        assert!(undo(&steps, &Answers::new(&[])).1.is_ok());
+        assert!(file.exists() && !other.path().join("f").exists());
+    }
+
+    /// Cancels once a folder has two entries.
+    struct StopAtTwo<'a>(std::cell::Cell<bool>, &'a Path);
+
+    impl Control for StopAtTwo<'_> {
+        fn cancelled(&self) -> bool {
+            self.0.get()
+        }
+        fn progress(&self, _: u64, _: u64, _: &Path) {
+            self.0.set(fs::read_dir(self.1).is_ok_and(|dir| dir.count() > 1));
+        }
+        fn conflict(&self, _: &Path, _: &Path) -> Option<(Resolution, bool)> {
+            None
+        }
+    }
+
+    #[test]
+    fn an_undo_that_is_cancelled_half_way_ends_in_the_old_place() {
+        let root = tempfile::tempdir().expect("tmp");
+        let other = tempfile::tempdir_in("/dev/shm").expect("shm");
+        let dir = root.path().join("m");
+        write(&dir.join("in/a"), "a");
+        write(&dir.join("in/b"), "b");
+        std::os::unix::fs::symlink("a", dir.join("in/l")).expect("link");
+        let (steps, result) = move_to(std::slice::from_ref(&dir), other.path(), &Answers::new(&[]));
+        assert!(result.is_ok());
+        let (redo, result, left) = undo(&steps, &StopAtTwo(std::cell::Cell::new(false), &dir.join("in")));
+        assert!(matches!(result, Err(OpError::Cancelled)));
+        assert!(!dir.exists() && redo.is_empty(), "the half that was copied back is gone again");
+        assert!(undo(&left, &Answers::new(&[])).1.is_ok());
+        assert_eq!([read(&dir.join("in/a")), read(&dir.join("in/b"))], ["a", "b"]);
+        assert!(!root.path().join("m (copy)").exists() && !other.path().join("m").exists());
     }
 
     #[test]

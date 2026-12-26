@@ -7,6 +7,7 @@
 //! {sources,dest}, delete {paths}, chmod {paths,mode,mask,recursive}, chown {paths,uid?,gid?,recursive}.
 //! Reply: `{"id":1,"ok":true,"entries":[...]}` (list), `{"id":1,"ok":true,"count":n}`, or `{"id":1,"ok":false,"error":"..."}`.
 
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, BufRead, Write};
@@ -129,8 +130,31 @@ fn valid_name(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\0')
 }
 
+/// What a move to another drive copied, as it was then: `shown` path and `stamp`.
+type Copied = HashMap<PathBuf, Stamp>;
+
+/// Size, time of the last write, and time of the last change of any kind; the latter only with one hard link, since
+/// removing one of several changes it for the others.
+#[derive(PartialEq)]
+struct Stamp(i64, (i64, i64), Option<(i64, i64)>);
+
+impl Stamp {
+    fn of(st: &Stat, one_link: bool) -> Self {
+        let changed = (st.st_ctime, st.st_ctime_nsec.cast_signed());
+        Self(st.st_size, (st.st_mtime, st.st_mtime_nsec.cast_signed()), one_link.then_some(changed))
+    }
+}
+
 /// Copies `name` in `from` to `to_name` in `to`: folders (recursively), regular files and links; it never replaces.
-fn copy_at(from: &OwnedFd, name: &OsStr, to: &OwnedFd, to_name: &OsStr, shown: &Path) -> Result<u64, String> {
+/// `copied_items` gets the files and links.
+fn copy_at(
+    from: &OwnedFd,
+    name: &OsStr,
+    to: &OwnedFd,
+    to_name: &OsStr,
+    shown: &Path,
+    copied_items: &mut Copied,
+) -> Result<u64, String> {
     let err = err_at(shown);
     let st = statat(from, name, AtFlags::SYMLINK_NOFOLLOW).map_err(&err)?;
     let mode = Mode::from_raw_mode(st.st_mode & 0o7777);
@@ -142,7 +166,7 @@ fn copy_at(from: &OwnedFd, name: &OsStr, to: &OwnedFd, to_name: &OsStr, shown: &
                 let dst = openat(to, to_name, DIR_FLAGS, Mode::empty()).map_err(&err)?;
                 let mut count = 1;
                 for child in names(&src, shown)? {
-                    count += copy_at(&src, &child, &dst, &child, &shown.join(&child))?;
+                    count += copy_at(&src, &child, &dst, &child, &shown.join(&child), copied_items)?;
                 }
                 fchmod(&dst, mode).map_err(&err)?;
                 Ok(count)
@@ -162,11 +186,14 @@ fn copy_at(from: &OwnedFd, name: &OsStr, to: &OwnedFd, to_name: &OsStr, shown: &
             let copied = io::copy(&mut src, &mut dst)
                 .map_err(|e| format!("{}: {e}", shown.display()))
                 .and_then(|_| fchmod(&dst, mode).map_err(&err));
-            copied.map(|()| 1).map_err(|e| undo(to, to_name, shown, e))
+            copied.map_err(|e| undo(to, to_name, shown, e))?;
+            copied_items.insert(shown.to_path_buf(), Stamp::of(&st, st.st_nlink < 2));
+            Ok(1)
         }
         FileType::Symlink => {
             let target = readlinkat(from, name, Vec::new()).map_err(&err)?;
             symlinkat(target.as_c_str(), to, to_name).map_err(&err)?;
+            copied_items.insert(shown.to_path_buf(), Stamp::of(&st, st.st_nlink < 2));
             Ok(1)
         }
         _ => Err(format!("{}: a device, pipe or socket is not copied", shown.display())),
@@ -196,6 +223,32 @@ fn delete_at(dir: &OwnedFd, name: &OsStr, shown: &Path) -> Result<u64, String> {
     Ok(count)
 }
 
+/// Removes `name` as far as `copied` has it unchanged: what was written after it was copied is nowhere else. True when
+/// nothing stayed.
+fn delete_copied(dir: &OwnedFd, name: &OsStr, shown: &Path, copied: &Copied) -> Result<bool, String> {
+    let st = match statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+        // Another program moved or deleted it.
+        Err(rustix::io::Errno::NOENT) => return Ok(true),
+        other => other.map_err(err_at(shown))?,
+    };
+    if kind_of(&st) != FileType::Directory {
+        let same = copied.get(shown).is_some_and(|then| *then == Stamp::of(&st, then.2.is_some()));
+        if same {
+            unlinkat(dir, name, AtFlags::empty()).map_err(err_at(shown))?;
+        }
+        return Ok(same);
+    }
+    let child = enter(dir, name, &st, shown)?;
+    for part in names(&child, shown)? {
+        delete_copied(&child, &part, &shown.join(&part), copied)?;
+    }
+    match unlinkat(dir, name, AtFlags::REMOVEDIR) {
+        Ok(()) => Ok(true),
+        Err(rustix::io::Errno::NOTEMPTY | rustix::io::Errno::EXIST) => Ok(false),
+        Err(e) => Err(err_at(shown)(e)),
+    }
+}
+
 fn checked_all(paths: &[String]) -> Result<Vec<PathBuf>, String> {
     if paths.is_empty() {
         return Err("no paths".to_owned());
@@ -208,6 +261,7 @@ fn transfer(sources: &[String], dest: &str, keep_source: bool) -> Result<u64, St
     let dest = if dest == "/" { PathBuf::from("/") } else { checked(dest)? };
     let to = open_dir(&dest)?;
     let mut count = 0;
+    let mut stayed = None;
     for source in &sources {
         let (from, name) = open_parent(source)?;
         if !keep_source {
@@ -220,14 +274,22 @@ fn transfer(sources: &[String], dest: &str, keep_source: bool) -> Result<u64, St
                 Err(e) => return Err(format!("{}: {e}", source.display())),
             }
         }
-        count += copy_at(&from, &name, &to, &name, source)?;
+        let mut copied = Copied::new();
+        count += copy_at(&from, &name, &to, &name, source, &mut copied)?;
         if !keep_source {
             // The original goes only once the other drive holds the copy.
             syncfs(&to).map_err(err_at(&dest))?;
-            delete_at(&from, &name, source)?;
+            if !delete_copied(&from, &name, source, &copied)? {
+                stayed.get_or_insert(source);
+            }
         }
     }
-    Ok(count)
+    match stayed {
+        Some(source) => {
+            Err(format!("{}: changed while it was being moved, so it was also kept here", source.display()))
+        }
+        None => Ok(count),
+    }
 }
 
 fn run(op: Op) -> Result<Value, String> {
@@ -388,7 +450,10 @@ mod tests {
         let to = open_dir(root.path()).expect("dest");
         let proc_dir = open_dir(&Path::new("/proc").join(std::process::id().to_string())).expect("proc");
         let shown = Path::new("/proc/self/mem");
-        assert!(copy_at(&proc_dir, OsStr::new("mem"), &to, OsStr::new("f"), shown).is_err(), "mem at 0 reads EIO");
+        assert!(
+            copy_at(&proc_dir, OsStr::new("mem"), &to, OsStr::new("f"), shown, &mut Copied::new()).is_err(),
+            "mem at 0 reads EIO"
+        );
         assert!(!root.path().join("f").exists(), "a failed file copy is removed");
 
         fs::create_dir(root.path().join("d")).expect("mkdir");
@@ -399,8 +464,36 @@ mod tests {
             return;
         }
         let from = open_dir(root.path()).expect("from");
-        assert!(copy_at(&from, OsStr::new("d"), &to, OsStr::new("e"), Path::new("d")).is_err(), "b is unreadable");
+        assert!(
+            copy_at(&from, OsStr::new("d"), &to, OsStr::new("e"), Path::new("d"), &mut Copied::new()).is_err(),
+            "b is unreadable"
+        );
         assert!(!root.path().join("e").exists(), "a failed folder copy is removed with what it copied");
+    }
+
+    #[test]
+    fn a_move_to_another_drive_removes_only_what_it_copied() {
+        let root = tempfile::tempdir().expect("tmp");
+        let other = tempfile::tempdir_in("/dev/shm").expect("shm");
+        let work = root.path().join("work");
+        fs::create_dir_all(work.join("a")).expect("mkdir");
+        for name in ["a/quiet", "a/saved", "top"] {
+            fs::write(work.join(name), "old").expect("write");
+        }
+        fs::hard_link(work.join("top"), work.join("same")).expect("link");
+        let (from, to) = (open_dir(root.path()).expect("from"), open_dir(other.path()).expect("to"));
+        let (name, mut copied) = (OsStr::new("work"), Copied::new());
+        assert_eq!(copy_at(&from, name, &to, name, &work, &mut copied), Ok(6));
+        fs::write(work.join("a/saved"), "newer").expect("write");
+        fs::write(work.join("a/new"), "new").expect("write");
+        assert_eq!(delete_copied(&from, name, &work, &copied), Ok(false));
+        let left = |dir: &Path| names(&open_dir(dir).expect("dir"), dir).expect("names");
+        assert_eq!(left(&work), ["a"]);
+        assert_eq!(left(&work.join("a")).len(), 2);
+        assert_eq!(fs::read_to_string(work.join("a/saved")).expect("read"), "newer");
+        fs::remove_dir_all(work.join("a")).expect("clear");
+        assert_eq!(delete_copied(&from, name, &work, &copied), Ok(true));
+        assert!(!work.exists());
     }
 
     #[test]
