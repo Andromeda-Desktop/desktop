@@ -353,7 +353,8 @@ namespace {
   [[nodiscard]] bool openNearClickEnabledForPanel(const ConfigService* configService, std::string_view panelId) {
     // They hang under (or, at a bottom bar, above) their bar button (user, 2026-11-19: the NC opens where the bell
     // is; 2026-11-26: the calendar opens at the clock).
-    if (panelId == "tray-drawer" || panelId == "notification-center" || panelId == "calendar") {
+    if (panelId == "tray-drawer" || panelId == "notification-center" || panelId == "calendar" || panelId == "live" || panelId == "timer"
+        || panelId == "stats") {
       return true;
     }
     if (configService == nullptr) {
@@ -579,6 +580,10 @@ void PanelManager::setPanelClosedCallback(std::function<void()> callback) {
 
 void PanelManager::setPanelOpenedCallback(std::function<void()> callback) {
   m_panelOpenedCallback = std::move(callback);
+}
+
+void PanelManager::setPanelResizedCallback(std::function<void()> callback) {
+  m_panelResizedCallback = std::move(callback);
 }
 
 void PanelManager::setAttachedPanelAvailabilityCallback(std::function<bool(wl_output*, std::string_view)> callback) {
@@ -3243,7 +3248,9 @@ void PanelManager::syncGlassPieces(bool material) {
       const float w = node.width() * node.scaleX();
       // Content is laid out at the height the sheet will have; a piece that is the sheet has the height it has now.
       const bool sheet = m_activePanel->pieceIsSheet() && m_contentNode != nullptr;
-      const float h = (sheet ? m_contentNode->height() : node.height()) * node.scaleY();
+      const float height = sheet ? m_contentNode->height() : node.height();
+      const float h = height * node.scaleY();
+      const float corner = sheet ? m_activePanel->sheetPieceRadius(height) : *radius;
       const float scale = std::min(node.scaleX(), node.scaleY());
       const float l = std::max(x, x0);
       const float t = std::max(y, y0);
@@ -3262,7 +3269,7 @@ void PanelManager::syncGlassPieces(bool material) {
         const bool moving = last != m_pieceRects.end() && last->second != rect;
         offGrid = offGrid || (moving && rect != whole);
         rects.emplace(&node, rect);
-        pieces.push_back({moving ? rect : whole, std::min(*radius * scale, std::min(shown, h) * 0.5F), alpha});
+        pieces.push_back({moving ? rect : whole, std::min(corner * scale, std::min(shown, h) * 0.5F), alpha});
       }
       return;
     }
@@ -3628,10 +3635,8 @@ bool PanelManager::startPiecesClose() {
   }
   m_closeMotion = CloseMotion::Pieces;
   pourPieces(false);
-  // The surface goes when the close spring settles; it runs beside the pieces so a rebuilt piece cannot hold it open.
-  m_closeEnd = m_animations->animateSpring(
-      1.0F, 0.0F, Style::spring(Tokens::springClose), [](float) {}, closeEnd(), m_sceneRoot.get()
-  );
+  // The surface goes once its pieces have faded; the spring runs beside them so a rebuilt piece cannot hold it open.
+  m_closeEnd = m_animations->animateSpring(1.0F, 0.0F, fadeSpring(false), [](float) {}, closeEnd(), m_sceneRoot.get());
   return true;
 }
 
@@ -3908,18 +3913,19 @@ bool PanelManager::startScaleOpen(ScaleFrom from, ScaleOpenFade fade) {
 bool PanelManager::startDetachedScaleClose() {
   using Property = DskSurfaceClient::Property;
   using Curve = DskSurfaceClient::Curve;
+  using EndReason = DskSurfaceClient::EndReason;
   if (m_dsk == nullptr) {
     return false;
   }
   m_closeMotion = CloseMotion::Scale;
   // A sheet whose pieces are gone (a detail page) has no shape to return to: it shrinks in place (rulebook 7.5).
   const ScaleFrom to = m_scaleFrom.value_or(ScaleFrom{kScaleOpenFrom, detachedScaleShift(kScaleOpenFrom)});
-  m_dsk->animate(Property::Opacity, Curve::SpringEffectsFast, {0.0, 0.0, 0.0, 0.0});
   m_dsk->animate(Property::Translate, Curve::SpringClose, to.shift);
   m_dsk->animate(Property::Scale, Curve::SpringClose, {to.scale, 0.0, 0.0, 0.0});
-  m_closeEnd = m_animations->animateSpring(
-      1.0F, 0.0F, Style::spring(Tokens::springClose), [](float) {}, closeEnd(), m_sceneRoot.get()
-  );
+  // The surface goes once it has faded: the rest of the way back shows nothing.
+  m_dsk->animate(Property::Opacity, Curve::SpringEffectsFast, {0.0, 0.0, 0.0, 0.0}, [end = closeEnd()](EndReason) {
+    end();
+  });
   return true;
 }
 
@@ -5116,6 +5122,9 @@ bool PanelManager::setCardHeight(std::uint32_t height) {
     m_panelOutputInputRect->height = static_cast<int>(height);
     if (m_output != nullptr) {
       m_clickShield.setPanelInputRect(m_output, *m_panelOutputInputRect);
+    }
+    if (m_panelResizedCallback) {
+      m_panelResizedCallback();
     }
   }
   if (m_contentFit.attachedSlotGeometry.has_value()) {

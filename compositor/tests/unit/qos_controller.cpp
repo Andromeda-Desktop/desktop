@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
@@ -101,13 +102,25 @@ namespace {
       wl_event_loop_destroy(loop);
       std::filesystem::remove_all(root);
     }
-    // Runs the loop for `ms`: idle evaluations and policy timers.
+    // Runs the loop for `ms`, one turn at least: idle evaluations and policy timers.
     void run(int ms) const {
       const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
-      while (std::chrono::steady_clock::now() < end) {
+      do {
         wl_event_loop_dispatch_idle(loop);
         wl_event_loop_dispatch(loop, 5);
+      } while (std::chrono::steady_clock::now() < end);
+    }
+    // Runs the loop until `done` or 3 s pass. For a state that comes after the policy delays: on a busy machine a turn
+    // can take longer than the delays, so a fixed wait can end before the evaluation that reaches the state.
+    bool runUntil(const std::function<bool()>& done) const {
+      const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+      while (!done()) {
+        if (std::chrono::steady_clock::now() >= end) {
+          return false;
+        }
+        run(5);
       }
+      return true;
     }
     std::filesystem::path root;
     wl_event_loop* loop = nullptr;
@@ -191,6 +204,20 @@ namespace {
     std::thread m_thread;
   };
 
+  bool reaches(const Fixture& fixture, const std::string& unit, Tier tier) {
+    return fixture.runUntil([&unit, tier] {
+      const auto app = registry().apps.find(unit);
+      return app != registry().apps.end() && app->second.tier == tier;
+    });
+  }
+
+  bool freezes(const Fixture& fixture, const std::string& unit) {
+    return fixture.runUntil([&unit] {
+      const auto app = registry().apps.find(unit);
+      return app != registry().apps.end() && app->second.frozen;
+    });
+  }
+
   // Runs until the log holds exactly `text` or 3 s pass.
   bool waitForLog(const Fixture& fixture, const PassLog& log, const std::string& text) {
     const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(3);
@@ -236,13 +263,12 @@ ANDROMEDA_TEST(aHiddenTerminalAndItsShellJobsAreNeverThrottled) {
   snapshot.windows = {window(100, true, Rule::NeverThrottle), window(300, true)};
   Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
   controller.schedule();
-  fixture.run(150);
+  // Balanced on battery: the hidden editor drops to one core after both delays.
+  CHECK(reaches(fixture, kEditor, Tier::HiddenLong));
   CHECK(registry().apps.at(kTerminal).tier <= Tier::Visible);
   CHECK(!registry().apps.at(kTerminal).frozen);
   CHECK(!registry().apps.contains(kShellScope));
   CHECK(!std::ranges::contains(units.touched, std::string(kShellScope)));
-  // Balanced on battery: the hidden editor drops to one core after both delays.
-  CHECK(registry().apps.at(kEditor).tier == Tier::HiddenLong);
 }
 
 ANDROMEDA_TEST(aWindowedAppStartedFromATerminalShellGetsItsOwnScope) {
@@ -265,8 +291,7 @@ ANDROMEDA_TEST(aHiddenNestedSessionInItsDevScopeIsThrottled) {
   snapshot.windows = {window(700, true)};
   Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
   controller.schedule();
-  fixture.run(150);
-  CHECK(registry().apps.at(kNested).tier == Tier::HiddenLong);
+  CHECK(reaches(fixture, kNested, Tier::HiddenLong));
   CHECK(!units.started.contains(700));
 }
 
@@ -277,8 +302,7 @@ ANDROMEDA_TEST(focusRaisesAThrottledAppAtOnce) {
   snapshot.windows = {window(300, true)};
   Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
   controller.schedule();
-  fixture.run(150);
-  CHECK(registry().apps.at(kEditor).tier == Tier::HiddenLong);
+  CHECK(reaches(fixture, kEditor, Tier::HiddenLong));
   snapshot.windows = {window(300, false)};
   controller.focus(300);
   wl_event_loop_dispatch_idle(fixture.loop);
@@ -292,8 +316,7 @@ ANDROMEDA_TEST(aShellInsideAnAppUnitTakesThatUnitOutOfQos) {
   snapshot.windows = {window(300, true)};
   Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
   controller.schedule();
-  fixture.run(150);
-  CHECK(registry().apps.at(kEditor).tier == Tier::HiddenLong);
+  CHECK(reaches(fixture, kEditor, Tier::HiddenLong));
   // The shell starts inside the editor's unit: the unit goes back to the defaults and stays out while the shell runs.
   snapshot.shellPids = {500};
   units.touched.clear();
@@ -321,9 +344,8 @@ ANDROMEDA_TEST(aHiddenSplitAppThatPlaysAudioFreezesInNoScope) {
   CHECK(!registry().apps.at(kLaunch).frozen);
   snapshot.activity.clear();
   controller.schedule();
-  fixture.run(150);
-  CHECK(registry().apps.at(kBrowser).frozen);
-  CHECK(registry().apps.at(kLaunch).frozen);
+  CHECK(freezes(fixture, kBrowser));
+  CHECK(freezes(fixture, kLaunch));
   registry().freezeHidden = false;
 }
 
@@ -375,7 +397,8 @@ ANDROMEDA_TEST(aRefaultingAppIsGivenASmallerPassNextTimeWhateverMemoryCurrentDid
   FakeUnits units;
   Snapshot snapshot;
   snapshot.windows = {window(300, false), window(600, true)};
-  const EnvOverride interval("ANDROMEDA_QOS_TEST_RECLAIM_MS", "50");
+  // Long enough to see the first pass and write the refaults before the second one, on a busy machine too.
+  const EnvOverride interval("ANDROMEDA_QOS_TEST_RECLAIM_MS", "500");
   const std::filesystem::path editor = reclaimable(fixture, kEditor);
   const PassLog browser(reclaimable(fixture, kBrowser));
   Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
@@ -417,10 +440,9 @@ ANDROMEDA_TEST(anOpenThatNamesAFrozenAppThawsItUntilTheOpenEnds) {
   registry().freezeHidden = true;
   Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
   controller.schedule();
-  fixture.run(150);
-  CHECK(registry().apps.at(kBrowser).frozen);
-  CHECK(registry().apps.at(kLaunch).frozen);
-  CHECK(registry().apps.at(kEditor).frozen);
+  CHECK(freezes(fixture, kBrowser));
+  CHECK(freezes(fixture, kLaunch));
+  CHECK(freezes(fixture, kEditor));
   snapshot.openTargets = {"org.example.browser"};
   controller.schedule();
   fixture.run(10);

@@ -369,9 +369,7 @@ void GalaxyProgram::renderLayers(Layers& layers, const GalaxyDraw& d) {
   glGetIntegerv(GL_VIEWPORT, viewport.data());
   glGetFloatv(GL_COLOR_CLEAR_VALUE, clearColor.data());
   const bool scissor = glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE;
-  const bool stencil = glIsEnabled(GL_STENCIL_TEST) == GL_TRUE;
   glDisable(GL_SCISSOR_TEST);
-  glDisable(GL_STENCIL_TEST);
   glEnable(GL_BLEND);
   glClearColor(0, 0, 0, 0);
 
@@ -388,6 +386,7 @@ void GalaxyProgram::renderLayers(Layers& layers, const GalaxyDraw& d) {
   glViewport(0, 0, layers.width, layers.height);
   glClear(GL_COLOR_BUFFER_BIT);
   glBlendFunc(GL_ONE, GL_ONE);
+  // Not use(), here and below: the clips of the scene do not apply to the layers.
   glUseProgram(m_field.id());
   glUniformMatrix4fv(m_fu.m, 1, GL_FALSE, m.data());
   const auto eye = galaxyEye(d.camera);
@@ -435,7 +434,6 @@ void GalaxyProgram::renderLayers(Layers& layers, const GalaxyDraw& d) {
   glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
   glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
   if (scissor) glEnable(GL_SCISSOR_TEST);
-  if (stencil) glEnable(GL_STENCIL_TEST);
   glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
   layers.pointsId = d.points->id;
@@ -467,7 +465,7 @@ void GalaxyProgram::draw(const GalaxyDraw& d) {
   const std::array<GLfloat, 4> inverse = {spin.m[3] / det, -spin.m[1] / det, -spin.m[2] / det, spin.m[0] / det};
   static constexpr std::array<GLfloat, 12> kQuad = {0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1};
 
-  glUseProgram(m_composite.id());
+  m_composite.use();
   glUniform2f(m_cu.surfaceSize, d.surfaceWidth, d.surfaceHeight);
   glUniform2f(m_cu.quadSize, d.quadWidth, d.quadHeight);
   glUniform2f(m_cu.quadPx, d.quadWidth, d.quadHeight);

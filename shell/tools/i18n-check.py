@@ -49,14 +49,16 @@ from typing import Iterable
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parent
 DEFAULT_TRANSLATIONS = REPO / "libdesk-ui" / "assets" / "translations" / "en.json"
-# Sources that use the shell catalog: the shell and the libdesk toolkit it shares with the apps.
-DEFAULT_SRCS = (ROOT / "src", REPO / "libdesk-ui" / "src", REPO / "libdesk-app" / "src")
+# Sources that use the shell catalog: the shell and the libdesk parts it shares with the apps.
+DEFAULT_SRCS = (ROOT / "src", REPO / "libdesk-ui" / "src", REPO / "libdesk-app" / "src", REPO / "libdesk-system" / "src")
 # Module catalogs (i18n::Service::addDomain): domain -> (source root, English catalog); keys are "<domain>.<key>".
 MODULES = {
     "files": (REPO / "apps" / "files" / "src", REPO / "apps" / "files" / "translations" / "en.json"),
     "viewer": (REPO / "apps" / "viewer" / "src", REPO / "apps" / "viewer" / "translations" / "en.json"),
     "player": (REPO / "apps" / "player" / "src", REPO / "apps" / "player" / "translations" / "en.json"),
     "editor": (REPO / "apps" / "editor" / "src", REPO / "apps" / "editor" / "translations" / "en.json"),
+    "time": (REPO / "apps" / "time" / "src", REPO / "apps" / "time" / "translations" / "en.json"),
+    "store": (REPO / "apps" / "store" / "src", REPO / "apps" / "store" / "translations" / "en.json"),
     "calculator": (REPO / "apps" / "calculator" / "src", REPO / "apps" / "calculator" / "translations" / "en.json"),
     "notes": (REPO / "apps" / "notes" / "src", REPO / "apps" / "notes" / "translations" / "en.json"),
     "link": (REPO / "link" / "window" / "src", REPO / "link" / "window" / "translations" / "en.json"),
@@ -70,7 +72,7 @@ DEFAULT_RAW_ROOTS = ("src/ui", "src/shell")
 # i18n::tr("a.b.c", ...) or i18n::tr("a.b.c")
 TR_RE = re.compile(r'(?:i18n|strings)::tr\s*\(\s*"([^"]+)"')
 # i18n::trp("a.b.c", count, ...) → also requires "a.b.c-plural" when plural branch exists
-TRP_RE = re.compile(r'i18n::trp\s*\(\s*"([^"]+)"')
+TRP_RE = re.compile(r'i18n::trp\s*\(\s*"([^"]+)"\s*,')
 
 # Any string literal that looks like a dotted i18n key (for indirect-usage scan)
 KEY_LITERAL_RE = re.compile(r'"([a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+(?:-plural)?)"')

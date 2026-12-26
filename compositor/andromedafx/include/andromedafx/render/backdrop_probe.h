@@ -30,14 +30,17 @@ void fx_backdrop_probe_destroy(struct fx_backdrop_probe* probe);
 /** The renderer the probe samples with; NULL after that renderer was destroyed. */
 struct wlr_renderer* fx_backdrop_probe_renderer(const struct fx_backdrop_probe* probe);
 
-/** True while a pass redrew the backdrop that the last sample did not see. */
-bool fx_backdrop_probe_stale(const struct fx_backdrop_probe* probe);
+/**
+ * Milliseconds after which the caller polls again: a captured sample waits for its fence, or the backdrop changed and
+ * the probe asks for a redraw then. 0 when it waits for neither.
+ */
+int fx_backdrop_probe_poll_ms(const struct fx_backdrop_probe* probe);
 
 /**
- * True once a stale probe may capture again; clears the mark, so the caller damages the probed region once and an
- * undrawn node never keeps redrawing.
+ * True when the probe needs a redraw to measure a backdrop that changed; clears the mark, so the caller damages the
+ * probed region once and an undrawn node never keeps redrawing.
  */
-bool fx_backdrop_probe_take_stale(struct fx_backdrop_probe* probe);
+bool fx_backdrop_probe_take_redraw(struct fx_backdrop_probe* probe);
 
 /**
  * Samples box (texture px, top-left origin, clipped to the texture) of a finished frame, outside any render pass; each

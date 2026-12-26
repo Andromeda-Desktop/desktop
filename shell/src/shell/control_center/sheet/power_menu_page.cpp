@@ -10,6 +10,7 @@
 #include "shell/control_center/control_center_services.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/profile/avatar_path.h"
+#include "shell/session/people_tile.h"
 #include "shell/session/session_action_meta.h"
 #include "shell/session/session_guard.h"
 #include "system/distro_info.h"
@@ -24,6 +25,7 @@
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <format>
@@ -40,6 +42,8 @@ namespace {
 } // namespace
 
 PowerMenuPage::PowerMenuPage(const ControlCenterServices& services) : m_services(services) {}
+
+PowerMenuPage::~PowerMenuPage() = default;
 
 std::unique_ptr<Flex> PowerMenuPage::create() {
   const float s = contentScale();
@@ -88,6 +92,7 @@ std::unique_ptr<Flex> PowerMenuPage::create() {
     row->addChild(std::move(b));
     return row;
   };
+  tab->addChild(ui::column({.out = &m_peopleHost, .align = FlexAlign::Stretch, .visible = false}));
   tab->addChild(makeUpdateTile());
   tab->addChild(makeBlockerRow());
   tab->addChild(pair(
@@ -100,15 +105,54 @@ std::unique_ptr<Flex> PowerMenuPage::create() {
       makeTile(session_action::defaultGlyph("shutdown"), i18n::tr("control-center.power-menu.shut-down"), "shutdown",
                kTile, true, &m_shutdownLabel)
   ));
-  // Switch User joins this row once greetd can start a second session; until then Log Out spans it.
   tab->addChild(makeTile(session_action::defaultGlyph("logout"), i18n::tr("control-center.power-menu.log-out"),
                          "logout", kRowTile, false));
   if (m_services.sessionGuard != nullptr && !m_watching) {
     m_services.sessionGuard->watch(true);
     m_watching = true;
   }
+  if (m_services.people != nullptr) {
+    m_services.people->refresh();
+  }
+  syncPeople();
   syncState();
   return tab;
+}
+
+void PowerMenuPage::syncPeople() {
+  if (m_peopleHost == nullptr || m_services.people == nullptr || m_services.people->others() == m_peopleShown) {
+    return;
+  }
+  const bool open = m_people != nullptr && m_people->open();
+  if (m_people != nullptr) {
+    m_people->removeFrom(*m_rootLayout, *m_peopleHost);
+    m_people.reset();
+  }
+  m_peopleShown = m_services.people->others();
+  m_peopleHost->setVisible(!m_peopleShown.empty());
+  if (m_peopleShown.empty()) {
+    return;
+  }
+  m_people = std::make_unique<PeopleTile>(
+      authPeople(m_services.people), PeopleTile::Look{.scale = contentScale(), .cardOpacity = panelCardOpacity()},
+      [switchUser = m_services.switchUser](const AuthPerson& person) {
+        // Asked first: the panel's close frees this tile and what it holds.
+        switchUser(person.login, person.name);
+        PanelManager::instance().closePanel();
+      },
+      [] { PanelManager::instance().refresh(); }
+  );
+  m_peopleHost->addChild(m_people->createTile());
+  m_people->createList(*m_rootLayout);
+  m_people->setOpen(open);
+}
+
+bool PowerMenuPage::dismissTransientUi() {
+  if (m_people == nullptr || !m_people->open()) {
+    return false;
+  }
+  m_people->setOpen(false);
+  return true;
 }
 
 bool PowerMenuPage::updateOffered() const {
@@ -228,6 +272,9 @@ void PowerMenuPage::syncState() {
 }
 
 bool PowerMenuPage::handleKey(std::uint32_t sym, std::uint32_t /*modifiers*/, bool pressed, bool /*preedit*/) {
+  if (sym == XKB_KEY_Escape && pressed && dismissTransientUi()) {
+    return true;
+  }
   if (sym != XKB_KEY_Alt_L && sym != XKB_KEY_Alt_R) {
     return false;
   }
@@ -365,6 +412,9 @@ void PowerMenuPage::onClose() {
   m_leftAlt = false;
   m_rightAlt = false;
   m_restartToFirmware = false;
+  m_people.reset();
+  m_peopleHost = nullptr;
+  m_peopleShown.clear();
   m_updateRow = nullptr;
   m_updateLabel = nullptr;
   m_blockerRow = nullptr;
@@ -386,10 +436,14 @@ void PowerMenuPage::doLayout(Renderer& renderer, float contentWidth, float bodyH
   syncWho(renderer);
   m_rootLayout->setSize(contentWidth, bodyHeight);
   m_rootLayout->layout(renderer);
+  if (m_people != nullptr) {
+    m_people->layout(renderer, *m_peopleHost, *m_rootLayout);
+  }
 }
 
 void PowerMenuPage::doUpdate(Renderer& renderer) {
   syncWho(renderer);
+  syncPeople();
   syncState();
 }
 
@@ -398,9 +452,17 @@ float PowerMenuPage::measureHeight(Renderer& renderer, float width) {
     return 0.0F;
   }
   syncWho(renderer);
+  syncPeople();
   syncState();
   m_rootLayout->setSize(width, 0.0F);
   LayoutConstraints constraints;
   constraints.setExactWidth(width);
-  return m_rootLayout->measure(renderer, constraints).height;
+  const float height = m_rootLayout->measure(renderer, constraints).height;
+  if (m_people == nullptr || !m_people->open()) {
+    return height;
+  }
+  // A long list reaches further down than the tiles it covers.
+  m_rootLayout->setSize(width, height);
+  m_rootLayout->layout(renderer);
+  return std::max(height, m_people->listBottom(*m_peopleHost));
 }

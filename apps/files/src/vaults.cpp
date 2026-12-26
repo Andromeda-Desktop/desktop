@@ -210,13 +210,13 @@ void Vaults::create(const std::string& name, const std::string& password, Done d
   run({"gocryptfs", "-init", "-q", vault.cipher.string()}, password + "\n",
       [this, vault, password, done = std::move(done)](int status, const std::string& err) {
         if (status != 0) {
-          kLog.warn("vault init {} failed: {}", vault.name, err);
+          kLog.warn("vault init {} failed: {}", Private{vault.name}, err);
           std::error_code e;
           fs::remove_all(vault.cipher, e);
           done(err.empty() ? i18n::tr("files.vaults.create-failed") : firstLine(err));
           return;
         }
-        kLog.debug("vault created {}", vault.name);
+        kLog.debug("vault created {}", Private{vault.name});
         m_vaults.push_back(vault);
         if (!save()) {
           // An unlisted vault folder would block a new vault of the same name; the folder holds no files yet.
@@ -247,13 +247,14 @@ void Vaults::unlock(const Vault& vault, const std::string& password, Done done) 
       [this, vault](int status, const std::string& err) {
         std::string error;
         if (status == 0) {
-          kLog.debug("vault unlocked {}", vault.name);
+          kLog.debug("vault unlocked {}", Private{vault.name});
           startGuard(vault.mount);
         } else if (status == kWrongPassword) {
-          kLog.debug("vault wrong password {}", vault.name);
+          kLog.debug("vault wrong password {}", Private{vault.name});
           error = i18n::tr("files.vaults.wrong-password");
         } else {
-          kLog.warn("vault unlock {} failed ({}): {}", vault.name, status, err);
+          kLog.warn("vault unlock {} failed ({}): {}", Private{vault.name},
+                    status, err);
           error = err.empty() ? i18n::tr("files.vaults.open-failed") : firstLine(err);
         }
         auto waiters = m_unlocking.extract(vault.mount.string());
@@ -266,10 +267,10 @@ void Vaults::unlock(const Vault& vault, const std::string& password, Done done) 
 void Vaults::lock(const Vault& vault, Done done) {
   run({"fusermount3", "-u", vault.mount.string()}, {}, [vault, done = std::move(done)](int status, const std::string& err) {
     if (status == 0) {
-      kLog.debug("vault locked {}", vault.name);
+      kLog.debug("vault locked {}", Private{vault.name});
       done({});
     } else {
-      kLog.warn("vault lock {} failed: {}", vault.name, err);
+      kLog.warn("vault lock {} failed: {}", Private{vault.name}, err);
       done(err.find("busy") != std::string::npos ? i18n::tr("files.vaults.busy")
                                                  : firstLine(err));
     }

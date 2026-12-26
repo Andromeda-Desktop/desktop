@@ -61,6 +61,18 @@ namespace andromeda {
       return (before != nullptr ? *before : defaults).lidClose == (after != nullptr ? *after : defaults).lidClose;
     }
 
+    bool sameOutputColorProfile(const OutputRule* before, const OutputRule* after) {
+      static const OutputRule defaults;
+      return (before != nullptr ? *before : defaults).colorProfile == (after != nullptr ? *after : defaults).colorProfile;
+    }
+
+    bool sameOutputAutoRotate(const OutputRule* before, const OutputRule* after) {
+      static const OutputRule defaults;
+      const OutputRule& lhs = before != nullptr ? *before : defaults;
+      const OutputRule& rhs = after != nullptr ? *after : defaults;
+      return lhs.autoRotate == rhs.autoRotate && lhs.rotationLock == rhs.rotationLock;
+    }
+
     bool sameOutputTearingPolicy(const OutputRule* before, const OutputRule* after) {
       static const OutputRule defaults;
       const OutputRule& lhs = before != nullptr ? *before : defaults;
@@ -197,6 +209,7 @@ namespace andromeda {
       look.glassBlur = after.glassBlur;
       look.glassLens = after.glassLens;
       look.edgeReflection = after.edgeReflection;
+      look.edgeReflectionStrength = after.edgeReflectionStrength;
       look.windowGlassTint = after.windowGlassTint;
       look.windowGlassBlur = after.windowGlassBlur;
       look.reduceTransparency = after.reduceTransparency;
@@ -231,6 +244,18 @@ namespace andromeda {
         add(*corner.action);
       }
     }
+    for (const Config::Gesture* gesture :
+         {&config.gestures.threeHorizontal, &config.gestures.threeVertical, &config.gestures.fourHorizontal,
+          &config.gestures.fourVertical, &config.gestures.fourPinch}) {
+      if (gesture->use != GestureUse::Actions) {
+        continue;
+      }
+      for (const auto& action : gesture->actions) {
+        if (action) {
+          add(*action);
+        }
+      }
+    }
     std::ranges::sort(roots);
     roots.erase(std::ranges::unique(roots).begin(), roots.end());
     return roots;
@@ -256,7 +281,7 @@ namespace andromeda {
         before.appearance.blur != after.appearance.blur || before.optimizedBlurNeeded() != after.optimizedBlurNeeded();
     // What role glass looks like (configRoleSettings) and the ink of the roles that follow the scheme.
     const auto roleGlass = [](const Config::Appearance& a) {
-      return std::tie(a.scheme, a.glassTint, a.glassBlur, a.glassLens, a.edgeReflection, a.reduceTransparency,
+      return std::tie(a.scheme, a.glassTint, a.glassBlur, a.glassLens, a.edgeReflection, a.edgeReflectionStrength, a.reduceTransparency,
                       a.increaseContrast);
     };
     const bool focusDim = before.animation.enabled != after.animation.enabled
@@ -283,6 +308,8 @@ namespace andromeda {
     return {
         .outputState = outputState,
         .lidHold = outputNamesChanged || outputProjectionChanged(before, after, sameOutputLidClose),
+        .colorProfile = outputNamesChanged || outputProjectionChanged(before, after, sameOutputColorProfile),
+        .autoRotate = outputNamesChanged || outputProjectionChanged(before, after, sameOutputAutoRotate),
         .tearingPolicy = tearingPolicy,
         .directScanoutPolicy = directScanoutPolicy,
         .workspaceInventory = workspaceInventory,
@@ -302,7 +329,7 @@ namespace andromeda {
         .layerEffects = sceneBlur || roleGlass(before.appearance) != roleGlass(after.appearance)
             || before.layerRules != after.layerRules,
         .animation = before.animation != after.animation,
-        .input = before.input != inputButZoom || before.hotCorners != after.hotCorners,
+        .input = before.input != inputButZoom || before.hotCorners != after.hotCorners || before.gestures != after.gestures,
         .zoom = before.input.accessibility.zoom != after.input.accessibility.zoom,
         .overview = overview,
         .effects = effectsChanged,
@@ -317,6 +344,8 @@ namespace andromeda {
     return {
         .outputState = true,
         .lidHold = true,
+        .colorProfile = true,
+        .autoRotate = true,
         .tearingPolicy = true,
         .directScanoutPolicy = true,
         .workspaceInventory = true,
@@ -341,6 +370,7 @@ namespace andromeda {
         .animation = true,
         .overview = true,
         .hotCorners = true,
+        .gestures = true,
         .screenCorners = true,
         .layout = true,
         .workspaces = true,
@@ -368,6 +398,7 @@ namespace andromeda {
         .animation = before.animation != after.animation,
         .overview = before.overview != after.overview,
         .hotCorners = before.hotCorners != after.hotCorners,
+        .gestures = before.gestures != after.gestures,
         .screenCorners = before.screenCorners != after.screenCorners,
         .layout = before.layout != after.layout,
         .workspaces = before.workspaces != after.workspaces,
@@ -404,6 +435,7 @@ namespace andromeda {
     add(animation, "animation");
     add(overview, "overview");
     add(hotCorners, "hot corners");
+    add(gestures, "gestures");
     add(screenCorners, "screen corners");
     add(layout, "layout");
     add(workspaces, "workspaces");
@@ -437,6 +469,8 @@ namespace andromeda {
     };
     add(outputState, "output state");
     add(lidHold, "lid hold");
+    add(colorProfile, "color profile");
+    add(autoRotate, "auto rotation");
     add(tearingPolicy, "tearing policy");
     add(directScanoutPolicy, "direct scanout policy");
     add(workspaceInventory, "workspace inventory");

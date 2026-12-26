@@ -29,6 +29,9 @@ void main() {
   }
 
   float shadow_alpha;
+#ifdef SHADOW_BAKED
+  shadow_alpha = v_color.a * baked_shadow(gl_FragCoord.xy - position - inset, size - 2.0 * inset);
+#else
   if (blur_sigma <= 0.0) {
     shadow_alpha = v_color.a;
   } else {
@@ -38,6 +41,7 @@ void main() {
             position + inset, position + size - inset, gl_FragCoord.xy, blur_sigma * 0.5, corner_radius
         );
   }
+#endif
 
   gl_FragColor = vec4(v_color.rgb, shadow_alpha) * clip_corner_alpha;
 }

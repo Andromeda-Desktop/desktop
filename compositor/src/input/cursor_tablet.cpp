@@ -40,6 +40,7 @@ namespace andromeda {
   }
 
   void Cursor::handleTabletToolAxis(void* data) {
+    flushMotion();
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr) {
       capture->suspend();
     }
@@ -86,6 +87,7 @@ namespace andromeda {
   }
 
   void Cursor::handleTabletToolProximity(void* data) {
+    flushMotion();
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr) {
       capture->suspend();
     }
@@ -139,6 +141,7 @@ namespace andromeda {
   }
 
   void Cursor::handleTabletToolTip(void* data) {
+    flushMotion();
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr) {
       capture->suspend();
     }
@@ -204,6 +207,7 @@ namespace andromeda {
   }
 
   void Cursor::handleTabletToolButton(void* data) {
+    flushMotion();
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr) {
       capture->suspend();
     }

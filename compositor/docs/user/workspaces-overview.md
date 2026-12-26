@@ -52,7 +52,7 @@ Press `Mod+O` by default, or use an [overview action](actions.md#overview). Open
 - Middle-click a window to close it.
 - Drag a window to move it to another workspace.
 - Use the wheel to navigate vertically and Shift+wheel horizontally.
-- Use a four-finger swipe to open or close the overview.
+- Use a four-finger swipe or pinch to open or close the overview. [Gestures](input.md#gestures) can move this to three fingers.
 
 Two-finger scrolling and three-finger swipes navigate continuously. Movement along the output's [workspace axis](workspaces.md#workspace-axis) moves between workspaces. Movement across it pans a scrolling workspace preview. Dwindle and Master layouts have no strip to pan.
 

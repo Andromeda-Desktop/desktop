@@ -27,8 +27,9 @@ namespace preview {
 
   namespace op {
     inline constexpr std::uint32_t Info = 1;
+    // a = page, its two top bits the quarter turns clockwise (kTurnShift), b = width px, c = max height px.
     inline constexpr std::uint32_t Render = 2;
-    // a = page, b = whole page width px, c = x, d = y, e = w << 16 | h. Reply Page with the tile.
+    // a = page and turn as for Render, b = whole page width px, c = x, d = y, e = w << 16 | h. Reply Page with the tile.
     inline constexpr std::uint32_t RenderTile = 15;
     inline constexpr std::uint32_t Text = 3;
     inline constexpr std::uint32_t Card = 18;
@@ -44,7 +45,7 @@ namespace preview {
     inline constexpr std::uint32_t AnnotAdd = 8;
     // b = annotation id.
     inline constexpr std::uint32_t AnnotRemove = 9;
-    // fd = a file open for writing.
+    // fd = a file open for writing; a = 1: hidden annotations leave the document for good first.
     inline constexpr std::uint32_t Save = 10;
     // fd = the write end of a pipe; the helper writes F32LE 48 kHz stereo PCM until the pipe closes.
     inline constexpr std::uint32_t Audio = 11;
@@ -58,6 +59,18 @@ namespace preview {
     inline constexpr std::uint32_t Links = 16;
     // -> OutlineReply.
     inline constexpr std::uint32_t Outline = 17;
+    // a = kPaper*: pages and tiles asked for after it show on that paper. No reply.
+    inline constexpr std::uint32_t Paper = 19;
+    // a = page -> MarksReply: the marks a person made there, the ones already in the file included.
+    inline constexpr std::uint32_t Marks = 20;
+    // b = annotation id, c = 1 shown or 0 hidden -> AnnotReply. A hidden one leaves the file with the next Save, a = 1.
+    inline constexpr std::uint32_t AnnotShow = 21;
+    // b = annotation id, c = 0xRRGGBB -> AnnotReply.
+    inline constexpr std::uint32_t AnnotColor = 22;
+    // b = annotation id -> AnnotTextReply.
+    inline constexpr std::uint32_t AnnotText = 23;
+    // a = page -> SizesReply: the sizes of that page and the ones after it.
+    inline constexpr std::uint32_t Sizes = 24;
     inline constexpr std::uint32_t InfoReply = 0x81;
     inline constexpr std::uint32_t Page = 0x82;
     inline constexpr std::uint32_t TextReply = 0x83;
@@ -81,6 +94,13 @@ namespace preview {
     inline constexpr std::uint32_t LinksReply = 0x8d;
     // b = entries; data (b > 0) = per entry u32 depth, u32 page (0xffffffff: none), u32 title bytes; then the titles.
     inline constexpr std::uint32_t OutlineReply = 0x8e;
+    // a = page, b = marks; data (b > 0) = b records of 4 f32 in points, u32 annotation id, u32 kAnnot*, u32 0xRRGGBB;
+    // the bottom mark first.
+    inline constexpr std::uint32_t MarksReply = 0x90;
+    // a = bytes of what the mark says, b = bytes of who made it; data (a or b > 0) = both.
+    inline constexpr std::uint32_t AnnotTextReply = 0x91;
+    // a = page, b = pages (at most 4096, the next ask goes on from there); data = b records of 2 f32 in points.
+    inline constexpr std::uint32_t SizesReply = 0x92;
     inline constexpr std::uint32_t Error = 0xff;
   } // namespace op
 
@@ -94,12 +114,17 @@ namespace preview {
   inline constexpr std::uint32_t kSelectGlyph = 0;
   inline constexpr std::uint32_t kSelectWord = 1;
   inline constexpr std::uint32_t kSelectLine = 2;
+  inline constexpr std::uint32_t kTurnShift = 30;
+  inline constexpr std::uint32_t kPaperWhite = 0;
+  inline constexpr std::uint32_t kPaperCream = 1;
+  inline constexpr std::uint32_t kPaperDark = 2;
   inline constexpr std::uint32_t kLinkPage = 0;
   inline constexpr std::uint32_t kLinkUri = 1;
   inline constexpr std::uint32_t kAnnotHighlight = 1;
   inline constexpr std::uint32_t kAnnotNote = 2;
   inline constexpr std::uint32_t kAnnotInk = 3;
   inline constexpr std::uint32_t kAnnotStamp = 4;
+  inline constexpr std::uint32_t kAnnotOther = 5; // made in another app: a line, a shape, text under a line
 
   enum class HelperKind : std::uint8_t { Text, Pdf, Media, MediaSoftware, Font };
 

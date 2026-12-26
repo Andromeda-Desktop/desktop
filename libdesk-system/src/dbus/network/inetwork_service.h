@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+class VpnSetup;
+
 // Abstract interface shared by the NetworkManager, wpa_supplicant, and iwd
 // backends. UI code should use this type so it works with any backend.
 
@@ -58,6 +60,8 @@ public:
   }
   virtual bool activateVpnConnection(const VpnConnectionInfo& vpn) = 0;
   virtual bool deactivateVpnConnection(const VpnConnectionInfo& vpn) = 0;
+  // Null for backends that keep no VPN profiles, and while NetworkManager is off the bus: ask again at each use.
+  [[nodiscard]] virtual VpnSetup* vpnSetup() noexcept { return nullptr; }
   [[nodiscard]] virtual bool canActivateWiredConnection() const noexcept { return false; }
   virtual bool activateWiredConnection() { return false; }
   // Disconnects the wired device only; false when no wired connection is up or the request cannot be sent.

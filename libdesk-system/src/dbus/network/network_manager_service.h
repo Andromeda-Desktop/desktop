@@ -3,7 +3,10 @@
 #include "core/latest_request.h"
 #include "core/timer_manager.h"
 #include "dbus/network/inetwork_service.h"
+#include "dbus/network/nm_vpn_activation.h"
+#include "dbus/network/nm_vpn_setup.h"
 #include "dbus/name_owner_watch.h"
+#include "dbus/network/vpn_keeper.h"
 
 #include <chrono>
 #include <cstdint>
@@ -74,6 +77,7 @@ public:
   // aborts a connection that is stuck activating.
   bool activateVpnConnection(const VpnConnectionInfo& vpn) override;
   bool deactivateVpnConnection(const VpnConnectionInfo& vpn) override;
+  [[nodiscard]] VpnSetup* vpnSetup() noexcept override { return m_vpnSetup.get(); }
   [[nodiscard]] bool canActivateWiredConnection() const noexcept override;
   bool activateWiredConnection() override;
   bool deactivateWiredConnection() override;
@@ -111,6 +115,11 @@ private:
   // connections, the derived flags those profiles share with cellular
   // (m_anyVpnConnected, m_anyCellularActive).
   void refreshVpnAndActiveConnections(const std::function<void()>& onComplete);
+  // Notifies why the VPN did not connect.
+  void onVpnFailed(const std::string& profilePath, VpnFailureKind kind);
+  void onVpnDropped(const std::string& profilePath);
+  void tellVpnFailed(const std::string& profilePath, VpnFailureKind kind);
+  [[nodiscard]] VpnKeeper::Link vpnLink() const;
   void reconcileVpnActiveWatchers(const std::set<std::string>& activePaths);
   void finishSavedConnections(
       std::vector<std::string>& ssids, std::vector<std::string>& wiredConnectionPaths,
@@ -198,6 +207,8 @@ private:
   SystemBus& m_bus;
   NameOwnerWatch m_nmOwner;
   std::unique_ptr<sdbus::IProxy> m_nm;
+  std::unique_ptr<NmVpnActivation> m_vpnActivation; // Set while m_nm is.
+  std::unique_ptr<NmVpnSetup> m_vpnSetup; // Set while m_vpnActivation is.
   std::unique_ptr<sdbus::IProxy> m_system1Network; // NetworkManager writes go through org.andromeda.System1.
   std::unique_ptr<sdbus::IProxy> m_activeConnection;
   std::unique_ptr<sdbus::IProxy> m_activeDevice;
@@ -213,6 +224,8 @@ private:
   RequestEpoch m_joinFailureEpoch;
   std::vector<AccessPointInfo> m_accessPoints;
   std::vector<VpnConnectionInfo> m_vpnConnections;
+  std::map<std::string, VpnFailureKind> m_vpnFailures; // by profile path
+  VpnKeeper m_vpnKeeper;
   std::vector<std::string> m_savedSsids;
   std::vector<std::string> m_savedWiredConnectionPaths;
   std::vector<std::string> m_savedCellularConnectionPaths;

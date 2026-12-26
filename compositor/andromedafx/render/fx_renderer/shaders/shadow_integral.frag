@@ -57,3 +57,20 @@ float roundedBoxShadow(vec2 lower, vec2 upper, vec2 point, float sigma, float co
 
   return value;
 }
+
+// A shadow drawn once at a few texels per sigma. It holds the shadow of a caster shrunk to 2 * slice_half px per axis,
+// mask_reach texels around it, mask_scale texels per px, in the first mask_extent texels of a mask_buffer texture.
+uniform sampler2D shadow_mask;
+uniform float mask_scale;
+uniform vec2 slice_half;
+uniform float mask_reach;
+uniform vec2 mask_extent;
+uniform vec2 mask_buffer;
+
+// The shadow of a caster of `size` px at `point` px from its corner: past slice_half from a side it no longer changes
+// along that axis, so the middle of the caster folds onto the mask's centre.
+float baked_shadow(vec2 point, vec2 size) {
+  vec2 folded = min(point, slice_half) + max(point - (size - slice_half), 0.0);
+  vec2 texel = clamp(folded * mask_scale + mask_reach, vec2(0.5), mask_extent - 0.5);
+  return texture2D(shadow_mask, texel / mask_buffer).a;
+}

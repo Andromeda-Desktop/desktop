@@ -331,6 +331,7 @@ std::optional<LiveActivity> SpeechFeatures::readingActivity() {
       .subtitle = std::move(sentence),
       .actionGlyph = "close",
       .action = [this] { m_reader.stop(); },
+      .ownText = true,
       .transport = std::move(transport),
   };
 }

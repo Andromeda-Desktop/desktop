@@ -24,6 +24,7 @@
 #include "service_menus.h"
 #include "system/launch_context.h"
 #include "phone_page.h"
+#include "photo_save.h"
 #include "storage_page.h"
 #include "app/window_toast.h"
 #include "ui/files/file_browser.h"
@@ -261,6 +262,16 @@ public:
   // The Open With sheet; `alwaysUse` presets its "Always use" switch.
   void presentOpenWith(std::vector<std::filesystem::path> paths, bool alwaysUse);
   void galleryAction(std::string_view action, float sceneX, float sceneY); // the Gallery actions capsule
+  // Photo edits in the Gallery (files_window_photo.cpp).
+  // `left`: an edit people left unsaved, to go on with.
+  [[nodiscard]] bool canEditPhoto(const std::filesystem::path& photo) const;
+  void editPhoto(const std::filesystem::path& photo, std::shared_ptr<const PhotoEditor::Session> left = nullptr);
+  void photoEditAsks(FileBrowser& browser, std::shared_ptr<PhotoEditor::Session> session, PhotoEditor::Ask ask);
+  void savePhoto(FileBrowser& browser, const std::shared_ptr<PhotoEditor::Session>& session, bool copy);
+  void photoToOriginal(const std::filesystem::path& photo);
+  void undoPhotoSave(const std::filesystem::path& photo, const photo_save::Undo& undo);
+  void photoChanged(const std::filesystem::path& photo);
+  void showPhotoProblem(photo_save::Problem problem, const std::filesystem::path& photo);
   // Send to <phone> in the Gallery: the connected paired phone, else the first paired one.
   [[nodiscard]] std::optional<LinkShare::Device> galleryPhone() const;
   // View Options (FILES-UI-SPEC §16) under `anchor`, or under the header sort button (Ctrl+J, menus).
@@ -345,6 +356,7 @@ private:
   void cancelCopyText();
   void showCopyTextProgress();
   void finishCopyText(CopyTextJob::Result result);
+  void showActionToast(std::string text, std::string label, std::function<void()> action);
   void onBrowserChanged();
   void syncAdmin(); // the helper serves the admin folder shown; it ends when no tab shows one
   void openAdmin(const std::filesystem::path& dir);

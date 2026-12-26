@@ -29,6 +29,24 @@ int main() {
   TEST_CHECK(records[0].exe == "/usr/lib/firefox/firefox");
   TEST_CHECK(records[0].timeUs == 3000);
 
+  auto all = records;
+  settings::addReportRecords(all, R"([
+    {"component":"andromeda-shell","pid":14,"epoch":0,"signal":"SIGSEGV","file":"/c/a.txt"},
+    {"component":"andromeda","pid":20,"epoch":3,"signal":"freeze","file":"/c/b.txt"},
+    {"component":"andromeda","pid":20,"epoch":2,"signal":"power-off","file":"/c/c.txt"},
+    {"component":"andromeda-files","pid":21,"epoch":1,"signal":"SIGABRT","file":""}])");
+  // The shell's crash is known from its core dump; a dump without a report is the journal's to judge.
+  TEST_CHECK(all.size() == 5);
+  TEST_CHECK(all[0].pid == 20 && all[0].kind == settings::ProblemKind::Froze);
+  TEST_CHECK(all[1].pid == 20 && all[1].kind == settings::ProblemKind::PowerOff);
+  auto system = records;
+  settings::addReportRecords(system, R"([
+    {"component":"devcoredump","pid":0,"epoch":9,"signal":"devcoredump","file":"/c/d.txt"},
+    {"component":"kernel","pid":0,"epoch":8,"signal":"kernel-crash","file":"/c/e.txt"}])");
+  TEST_CHECK(system[0].kind == settings::ProblemKind::Froze && system[1].kind == settings::ProblemKind::PowerOff);
+  settings::addReportRecords(all, "not json");
+  TEST_CHECK(all.size() == 5);
+
   TEST_CHECK(settings::parseCrashRecords("").empty());
   TEST_CHECK(settings::parseCrashRecords("not json\n").empty());
   return 0;

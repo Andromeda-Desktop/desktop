@@ -4,6 +4,7 @@
 #include "annotations.h"
 #include "core/timer_manager.h"
 #include "document_model.h"
+#include "marks.h"
 #include "tab_set.h"
 #include "file_kind.h"
 #include "helper_client.h"
@@ -40,6 +41,10 @@ class Segmented;
 class SelectionList;
 class StateStore;
 struct KeyboardEvent;
+struct ContextMenuControlEntry;
+namespace desk {
+  class PrintDialog;
+}
 
 namespace viewer {
 
@@ -84,6 +89,25 @@ namespace viewer {
     void undo();
     void redo();
     void save() { saveThen({}); }
+    // The colour the pages show on. One choice for every document; the file and its print stay as they are.
+    enum class Paper : std::uint8_t { White, Cream, Dark };
+    void setPaper(Paper paper);
+    void toggleDarkPaper() { setPaper(m_paper == Paper::Dark ? Paper::White : Paper::Dark); }
+    // Two pages side by side, or one; kept for the document.
+    void setSpreads(bool spreads);
+    void toggleSpreads() { setSpreads(!m_model.spreads()); }
+    // Turns a page, or all of them, by quarters clockwise to read them; kept for the document, not in the file.
+    void turnPage(std::size_t page, int quarters);
+    void turnPageLeft() { turnPage(currentPage(), -1); }
+    void turnPageRight() { turnPage(currentPage(), 1); }
+    void turnAll(int quarters);
+    void turnAllLeft() { turnAll(-1); }
+    void turnAllRight() { turnAll(1); }
+    // One page or two, the paper and the turns, as pictures under the toolbar button.
+    void openPageView();
+    [[nodiscard]] bool canPrint() const noexcept { return m_mode == Mode::Pdf; }
+    // Opens the system print dialog with the pages as they show, unsaved annotations included.
+    void print(desk::PrintDialog& dialog);
     void setTool(Tool tool);
     // TextShared::settings changed.
     void textSettingsChanged();
@@ -209,6 +233,9 @@ namespace viewer {
     // "3 of 17", "No results" or "" (nothing searched yet, or still scanning with no hits).
     [[nodiscard]] std::string countText() const;
     void requestOutline();
+    // Asks for the sizes of the pages from `first` on; the document shows once the first ones are known.
+    void requestSizes(std::size_t first);
+    void showPdf();
     // The outline entry the current page belongs to: the last one that starts at or before it.
     [[nodiscard]] std::optional<std::size_t> currentEntry() const;
     [[nodiscard]] std::unique_ptr<Node> buildMessage(const std::string& title, const std::string& caption);
@@ -217,8 +244,14 @@ namespace viewer {
     void unlock();
     void openImage();
     void loadFolder();
-    void pageMenu(std::size_t page, float x, float y);
+    // `at`: the pointer on `page`, in points; x and y: in the scene.
+    void pageMenu(std::size_t page, const annot::Point& at, float x, float y);
     void highlightSelection();
+    // The colour the next highlight gets: the last one picked.
+    [[nodiscard]] const HighlightColor& highlighter() const;
+    void setHighlighter(const HighlightColor& color);
+    [[nodiscard]] std::unique_ptr<Node> buildHighlighters();
+    void syncHighlighters();
 
     // Text read from pixels (viewer_window_text.cpp). A scanned page is one the helper finds no text on.
     enum class PageText : std::uint8_t { Unasked, Asked, Text, Scanned };
@@ -292,13 +325,6 @@ namespace viewer {
     void onPagePress(std::size_t page, float x, float y, bool pressed, std::uint32_t time);
     void goToPage(std::size_t page);
     void onPageMotion(float x, float y);
-    struct Edit {
-      std::uint32_t id = 0; // the helper's annotation id
-      std::size_t page = 0;
-      std::uint32_t kind = 0;
-      std::uint32_t rgb = 0;
-      std::vector<std::uint8_t> body;
-    };
     // A new edit by the user: it ends the redo history.
     void addAnnotation(std::size_t page, std::uint32_t kind, std::uint32_t rgb, std::vector<std::uint8_t> body);
     // `replaces`: the id of an edit this one takes the place of in the undo history (a moved stamp).
@@ -307,6 +333,17 @@ namespace viewer {
     bool stampPress(std::size_t page, float x, float y, bool pressed);
     void moveStamp(const RectF& box);
     void rerenderPage(std::size_t page);
+    // Asks for the page's marks again when an edit changed them.
+    void requestMarks(std::size_t page);
+    [[nodiscard]] const Mark* markAt(std::size_t page, float x, float y) const;
+    // Takes a mark away or gives it another colour, as one step of the undo history.
+    void changeMark(Edit edit);
+    // Tells the helper about a Remove or Color edit, or the way back from it.
+    void sendChange(const Edit& edit, bool forward);
+    // The colours and Remove for the mark under the pointer.
+    void addMarkEntries(std::vector<ContextMenuControlEntry>& entries, const Mark& mark) const;
+    // True when `id` was one of those entries.
+    bool pickMarkEntry(std::int32_t id, std::size_t page, const Mark& mark);
     void placeSignature(std::size_t page, float x, float y);
     void updateTitle();
     // Forget the scene nodes of one build part: the tree they were in is gone.
@@ -315,6 +352,9 @@ namespace viewer {
     void forgetSidebar();
     // `then` runs once the file on disk holds every edit.
     void saveThen(std::function<void()> then);
+    // `ready` gets the document with every edit, open for reading, or null when that failed.
+    void openCopy(std::function<void(std::shared_ptr<preview::SharedFd> copy)> ready);
+    void tellPrintFailed(const char* reason);
     [[nodiscard]] std::unique_ptr<Node> buildSignaturePad(Renderer& renderer);
 
     // Per document (key: SHA-1 of the path): page, fit and zoom, for the 50 documents changed last.
@@ -322,14 +362,29 @@ namespace viewer {
       std::size_t page = 0;
       DocumentModel::Fit fit = DocumentModel::Fit::Width;
       float zoom = 1.0F;
+      bool spreads = false;
+      PageTurns turns;
       bool operator==(const ViewState&) const = default;
     };
     void restoreViewState();
     void saveViewState();
+    [[nodiscard]] std::unique_ptr<Node> buildPageView(float scale);
+    void setTurns(PageTurns turns);
+    // The helper knows the pages as the file has them. An area of a page there and as the page shows, in points.
+    [[nodiscard]] RectF fromFile(std::size_t page, const RectF& area) const;
+    [[nodiscard]] RectF toFile(std::size_t page, const RectF& area) const;
+    [[nodiscard]] annot::Point toFile(std::size_t page, annot::Point at) const;
+    // A page and its turn, for a render.
+    [[nodiscard]] std::uint32_t renderPage(std::size_t page) const;
+    // Every page renders again on the paper the state holds, when it is not the one they are on.
+    void followPaper();
+    Paper m_paper = Paper::White; // what the helper draws on
 
     AppLoop& m_loop;
     AppWindow& m_window;
     Button* m_shareButton = nullptr;
+    Button* m_printButton = nullptr; // a PDF's; these two hide with the share button
+    Button* m_viewButton = nullptr;
     StateStore& m_state;
     std::optional<std::size_t> m_restorePage; // applied at the first layout that keeps the scene
     std::optional<ViewState> m_savedView;
@@ -341,6 +396,7 @@ namespace viewer {
     Node* m_unlockPane = nullptr;
     Input* m_password = nullptr;
     bool m_focusPassword = false;
+    bool m_encrypted = false; // it opened with a password
     std::uint64_t m_generation = 0;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // a tab closed in the same loop pass frees this before its deferred calls run
     RequestEpoch m_search;
@@ -360,6 +416,12 @@ namespace viewer {
       std::vector<Link> links;
     };
     std::vector<PageLinks> m_links;
+    struct PageMarks {
+      bool stale = true; // not asked since the last edit on the page
+      bool asked = false;
+      std::vector<Mark> marks;
+    };
+    std::vector<PageMarks> m_marks;
     struct OutlineEntry {
       std::uint32_t depth = 0;
       std::optional<std::size_t> page;
@@ -434,6 +496,8 @@ namespace viewer {
     Button* m_findButton = nullptr;
     Segmented* m_toolSwitch = nullptr; // the tools of a caption with room for all; null in a split pane
     Button* m_toolButton = nullptr;    // the current tool in a split pane's caption
+    Node* m_highlighters = nullptr;    // the highlighter's colours, in the caption while it is the tool
+    std::array<Node*, kHighlightColors.size()> m_highlighterRings{};
     void zoomMenu();
     Label* m_countLabel = nullptr;
     std::size_t m_shownPage = 0;
@@ -487,9 +551,10 @@ namespace viewer {
     bool m_selectDirty = false;
 
     Tool m_tool = Tool::Select;
-    // Annotations in the order they were made (Ctrl+Z removes the last); m_undone holds what Ctrl+Shift+Z adds again.
+    // Changes in the order they were made (Ctrl+Z takes the last back); m_undone holds what Ctrl+Shift+Z does again.
     std::vector<Edit> m_edits;
     std::vector<Edit> m_undone;
+    std::uint32_t m_readding = 0; // the old id of a mark a redo adds again; it gets a new one with the reply
     // m_edits.size() when the file on disk last matched; empty once undo went below it (a redo adds a new
     // annotation with a new id, so the file never matches again).
     std::optional<std::size_t> m_savedDepth = 0;
@@ -506,6 +571,20 @@ namespace viewer {
     // The note's pin and field join its page, or leave it, in place.
     void showNote();
     void endNote();
+    // What a mark on a page says (a note, or a comment another app put on a highlight), beside it until the next press.
+    struct Comment {
+      std::uint32_t id = 0;
+      std::size_t page = 0;
+      RectF area; // of the mark
+      std::string text;
+      std::string author;
+    };
+    std::optional<Comment> m_comment;
+    Node* m_commentCard = nullptr;
+    std::uint32_t m_closedComment = 0; // the mark whose text the press under way put away
+    void readComment(std::size_t page, const Mark& mark);
+    [[nodiscard]] std::unique_ptr<Node> buildComment(Renderer& renderer, float pageWidth, float pageHeight);
+    void closeComment();
     std::size_t m_strokePage = 0;
     annot::Stroke m_stroke;
     bool m_drawing = false;

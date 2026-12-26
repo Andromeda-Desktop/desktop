@@ -5,6 +5,7 @@
 #include "app/desk_app.h"
 #include "app/file_chooser.h"
 #include "core/files/directory_watcher.h"
+#include "lines.h"
 #include "search.h"
 #include "session.h"
 #include "text_style.h"
@@ -95,11 +96,20 @@ namespace editor {
     void show(Panel panel, std::string query = {});
     std::optional<std::size_t> lineTarget(const Tab& t) const;
     void find(bool reverse, bool replace = false, bool all = false);
-    [[nodiscard]] Pattern findPattern() const;
-    // Scans the shown document when the query, its options or the text changed, and shows count and marks.
-    void syncFind();
-    void showFindCount();
-    void changeLine(int direction);
+    // The find bar's text and switches as a pattern; nullopt when it is empty or no valid expression.
+    [[nodiscard]] std::optional<Pattern> pattern() const;
+    // Every match of the bar's text, marked in the panes and counted in the bar, a moment after the last change.
+    // `select`: also shows the first one from where the search began.
+    void markMatches(bool select);
+    void clearMarks();
+    // The buffer changed once: the marks move along until the new search is done.
+    void moveMarks();
+    void showCount();
+    void showScrollMarks();
+    // The find bar for `panel`, looking for the selected text when it is short and on one line.
+    void openFind(Panel panel);
+    [[nodiscard]] bool finding() const { return m_panel==Panel::Find || m_panel==Panel::Replace; }
+    void changeLines(LineEdit edit);
     void layoutChip();
     // Places the chip at the focused pane's end; returns how much of that pane it covers from the right.
     float placeChip();
@@ -112,6 +122,7 @@ namespace editor {
     std::unique_ptr<Node> pane(Tab page, bool secondary);
     // The document's look, then every pane at the area's size.
     void stylePanes();
+    [[nodiscard]] std::size_t lineDigits() const; // of the last line's number
     void fitPanes();
     // The pane shows the page's stored view, or the line a ":line" query names.
     void showView(bool second);
@@ -234,23 +245,6 @@ namespace editor {
     AppWindow* m_window = nullptr;
     Input* m_prompt = nullptr; // the find bar's field
     ui::FindBar* m_findBar = nullptr;
-    // What a scan of the document's matches is for.
-    struct FindKey {
-      Tab page;
-      std::uint64_t revision = 0;
-      std::string query;
-      bool matchCase = false, word = false, regex = false;
-      bool operator==(const FindKey&) const = default;
-    };
-    // Every match in order, up to one past the count the bar shows.
-    struct FindMatches {
-      FindKey key;
-      std::vector<Selection> ranges;
-      bool invalid = false, tooComplex = false;
-    };
-    std::optional<FindKey> m_findKey;   // of the newest scan
-    std::optional<FindMatches> m_found; // of the newest finished one
-    std::shared_ptr<int> m_scan;        // lives while a scan runs
     std::optional<PaletteOpen> m_palette;
     std::shared_ptr<int> m_scene; // lives as long as the content's scene
     float m_room = 0.0F;          // how much wider than its layout a sliding sidebar shows the content
@@ -284,6 +278,8 @@ namespace editor {
     std::optional<Look> m_look;
     std::optional<TextStyle> m_style;
     float m_advance = 0.0F;
+    float m_numberAdvance = 0.0F; // of a digit beside the lines
+    std::size_t m_digits = 0;     // of the last line's number, which the room beside the lines holds
     std::vector<std::string> m_chipLabels;
     Tab m_shownPage;
     bool m_syncing = false;    // a sync runs after this event
@@ -304,6 +300,19 @@ namespace editor {
     float m_sideWidth = 0.0F;
     Tab m_built;
     std::shared_ptr<int> m_search;
+    struct Marks {
+      std::shared_ptr<desk::text::Document> buffer;
+      std::uint64_t revision = 0;
+      std::vector<Selection> ranges;
+      std::vector<float> marks;  // of the ranges, on the scrollbar
+      bool more = false; // the document holds more than were collected
+      Found state = Found::None;
+    };
+    std::optional<Marks> m_marks;
+    std::shared_ptr<int> m_marking; // the search under way
+    Timer m_markDelay;
+    std::string m_findText;       // what the find bar looked for last
+    std::size_t m_findOrigin = 0; // typing in it starts from here
     std::optional<std::size_t> m_linePreview;
     Panel m_panel = Panel::None;
     std::string m_query, m_replacement, m_filter, m_lastStatus;

@@ -1,19 +1,27 @@
 // SearchWeb and ReadText of org.andromeda.Shell1, on a private session bus: who may call and what is taken.
+#include "alarm/alarm_service.h"
 #include "calculator/calculator_service.h"
+#include "config/config_service.h"
 #include "core/deferred_call.h"
+#include "countdown/countdown_service.h"
 #include "dbus/andromeda/shell_service.h"
 #include "dbus/session_bus.h"
 #include "dbus/shell1/shell_text_client.h"
 #include "notification/notification_manager.h"
+#include "async_file_wait.h"
 #include "test_check.h"
 
 #include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <format>
 #include <functional>
 #include <optional>
 #include <sdbus-c++/sdbus-c++.h>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -56,14 +64,23 @@ namespace {
 } // namespace
 
 int main() {
+  // The user's own settings and timers stay out of it.
+  const auto root = std::filesystem::temp_directory_path() / std::format("andromeda-shell-service-test-{}", ::getpid());
+  ::setenv("ANDROMEDA_CONFIG_HOME", (root / "config").c_str(), 1);
+  ::setenv("ANDROMEDA_STATE_HOME", (root / "state").c_str(), 1);
+  ::setenv("XDG_CACHE_HOME", (root / "cache").c_str(), 1);
   SessionBus shell;
   NotificationManager notifications;
   CalculatorService calculator(nullptr, nullptr, nullptr);
+  ConfigService config;
+  CountdownService timers(config, notifications);
+  AlarmService alarms(config, notifications);
   std::vector<std::pair<std::string, std::string>> searched; // text, activation token
   std::vector<std::string> read;
   bool speech = true;
   AndromedaShellService service(
-      shell, notifications, calculator, [](bool) { return true; }, [] { return false; }, [] { return true; },
+      shell, notifications, calculator, timers, alarms, [](bool) { return true; }, [] { return false; },
+      [] { return true; },
       {
           .searchWeb =
               [&](const std::string& text, const std::string& token) {
@@ -129,4 +146,5 @@ int main() {
 
   speech = false;
   TEST_CHECK(ask("ReadText", "winter menu") == "org.andromeda.Shell1.Error.Failed");
+  removeTree(root);
 }

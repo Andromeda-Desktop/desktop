@@ -2147,7 +2147,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       .horizontalPadding = Tokens::spaceP4 * s,
       .onChange =
           [this](const std::string& value) {
-            kLog.debug("rename field {}", value);
+            kLog.debug("rename field {}", Private{value});
             if (m_rename.has_value()) {
               m_rename->text = value;
               m_rename->edited = true;
@@ -2207,7 +2207,11 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
                                                                  .placeVideo = m_host.galleryPlaceVideo,
                                                                  .toggleVideo = m_host.galleryToggleVideo,
                                                                  .stopVideo = m_host.galleryStopVideo,
-                                                                 .motionVideo = m_host.galleryMotionVideo},
+                                                                 .motionVideo = m_host.galleryMotionVideo,
+                                                                 .editable = m_host.galleryEditable,
+                                                                 .photoEdit = m_host.galleryEdit,
+                                                                 .menu = m_host.buttonMenu,
+                                                                 .focus = m_host.focus},
                                                m_galleryState);
   gallery->setVisible(m_options.view == View::Gallery);
   gallery->setZIndex(2);
@@ -2767,7 +2771,7 @@ void FileBrowser::moveTabToWindow(std::size_t index) {
   if (tab.folder.empty()) {
     return; // Recents, the Trash: a window opens on a folder
   }
-  kLog.debug("tab to window {}", tab.folder.string());
+  kLog.debug("tab to window {}", Private{tab.folder.string()});
   closeTabAt(index);
   m_closedTabs.pop_back(); // it lives on in its window
   m_host.tabToWindow(tab);
@@ -3191,7 +3195,7 @@ void FileBrowser::navigate(HistoryEntry target, Motion motion, std::vector<std::
   m_typeAhead.reset();
   m_pendingMotion = motion;
   m_skeletonTimer.stop();
-  kLog.debug("location {}", m_listing.has_value() ? m_listingId : m_location.string());
+  kLog.debug("location {}", Private{m_listing.has_value() ? m_listingId : m_location.string()});
   attachModel();
   refreshSidebar();
   if (m_tabs.size() > 1 || m_tabsAlways) {
@@ -3634,7 +3638,7 @@ void FileBrowser::refreshRows() {
     m_selected = std::move(kept);
   }
   if (!m_filter.empty()) {
-    kLog.debug("filter \"{}\" shows {}", m_filter, m_rows.size());
+    kLog.debug("filter \"{}\" shows {}", Private{m_filter}, m_rows.size());
   }
   groupRows();
 
@@ -3801,7 +3805,7 @@ void FileBrowser::groupRows() {
       rows.push_back(m_rows[i]);
     }
     m_rows = std::move(rows);
-    kLog.debug("groups {}", log);
+    kLog.debug("groups {}", Private{log});
   }
   page.groups = std::move(groups);
 }
@@ -4471,8 +4475,43 @@ void FileBrowser::galleryVideoEnded() {
   }
 }
 
-void FileBrowser::refreshGallery() {
+bool FileBrowser::editPhoto(std::shared_ptr<PhotoEditor::Session> session) {
+  if (m_options.view != View::Gallery || m_ui == nullptr || m_ui->gallery == nullptr) {
+    return false;
+  }
+  m_ui->gallery->beginEdit(session);
+  return m_ui->gallery->editing() == session;
+}
+
+std::shared_ptr<PhotoEditor::Session> FileBrowser::photoEdit() const {
+  return m_ui != nullptr && m_ui->gallery != nullptr ? m_ui->gallery->editing() : nullptr;
+}
+
+void FileBrowser::syncPhotoEdit() {
   if (m_ui != nullptr && m_ui->gallery != nullptr) {
+    m_ui->gallery->syncEdit();
+  }
+}
+
+void FileBrowser::endPhotoEdit() {
+  if (m_ui != nullptr && m_ui->gallery != nullptr) {
+    m_ui->gallery->endEdit();
+  }
+}
+
+bool FileBrowser::photoEditKey(const KeyboardEvent& event) {
+  return m_ui != nullptr && m_ui->gallery != nullptr && m_ui->gallery->editKey(event);
+}
+
+float FileBrowser::galleryBottom() const {
+  return m_options.view == View::Gallery && m_ui != nullptr && m_ui->gallery != nullptr ? m_ui->gallery->bottomControl() : 0.0F;
+}
+
+void FileBrowser::refreshGallery(bool info) {
+  if (m_ui != nullptr && m_ui->gallery != nullptr) {
+    if (info) {
+      m_ui->gallery->reloadInfo();
+    }
     m_ui->gallery->refresh();
   }
 }
@@ -4526,7 +4565,10 @@ void FileBrowser::setView(View view) {
   const auto own = [](View v) { return v == View::Columns || v == View::Gallery; };
   const bool fromOwn = own(m_options.view);
   if (m_options.view == View::Gallery) {
-    // Leaving the Gallery ends its video and forgets its zoom, card and slideshow.
+    // Leaving the Gallery ends its video and an unsaved edit, and forgets its zoom, card and slideshow.
+    if (m_ui != nullptr && m_ui->gallery != nullptr) {
+      m_ui->gallery->dropEdit();
+    }
     if (m_host.galleryStopVideo) {
       m_host.galleryStopVideo();
     }
@@ -4943,7 +4985,7 @@ void FileBrowser::startMediaWorker() {
         m_media.clear();
       }
       for (auto& [path, text] : out) {
-        kLog.debug("media {} {}", fs::path(path).filename().string(), text.dimensions);
+        kLog.debug("media {} {}", Private{fs::path(path).filename().string()}, text.dimensions);
         m_mediaPending.erase(path);
         m_media.insert_or_assign(std::move(path), std::move(text));
       }
@@ -5113,7 +5155,7 @@ void FileBrowser::select(std::size_t index, std::uint32_t modifiers) {
     m_anchor = name;
   }
   setCursor(index, true);
-  kLog.debug("cursor {} selected {}", name, m_selected.size());
+  kLog.debug("cursor {} selected {}", Private{name}, m_selected.size());
   refreshChrome();
   notifyChanged();
 }
@@ -5172,7 +5214,8 @@ void FileBrowser::selectMatching(const std::vector<std::string>& names, bool exa
   if (first.has_value()) {
     setCursor(*first, true);
   }
-  kLog.debug("selected {} of {} in {}", m_selected.size(), names.size(), m_listing.has_value() ? m_listingId : m_location.string());
+  kLog.debug("selected {} of {} in {}", m_selected.size(), names.size(),
+             Private{m_listing.has_value() ? m_listingId : m_location.string()});
   refreshChrome();
   notifyChanged();
 }
@@ -5384,7 +5427,7 @@ void FileBrowser::setExpanded(std::size_t index, bool expanded) {
   if (expanded == m_expanded.contains(name)) {
     return;
   }
-  kLog.debug("{} {}", expanded ? "expand" : "collapse", name);
+  kLog.debug("{} {}", expanded ? "expand" : "collapse", Private{name});
   if (expanded) {
     Expansion e;
     e.model = FileModel::open(m_location / name, m_watcher);
@@ -5627,6 +5670,10 @@ bool FileBrowser::onKey(const KeyboardEvent& event) {
     }
     if (event.sym == XKB_KEY_i && m_ui->gallery != nullptr) {
       m_ui->gallery->toggleInfo();
+      return true;
+    }
+    if (event.sym == XKB_KEY_e && m_host.galleryAction) {
+      galleryAction("edit", 0.0F, 0.0F);
       return true;
     }
     if (event.sym == XKB_KEY_r && m_host.galleryAction) {
@@ -6245,7 +6292,7 @@ found:
     m_lastDrop = target;
     kLog.debug("drop target {}", !target.has_value() ? std::string("none")
                                  : target->kind == DropTarget::Kind::Trash ? std::string("trash")
-                                 : target->kind == DropTarget::Kind::Place ? target->place
+                                 : target->kind == DropTarget::Kind::Place ? std::format("{}", Private{target->place})
                                  : target->kind == DropTarget::Kind::Pin
                                      ? std::format("pin {} {}", target->after ? "after" : "before", target->folder.string())
                                                          : target->folder.string());
@@ -6426,7 +6473,7 @@ void FileBrowser::startRename(std::size_t index, bool all) {
     m_host.focus(field.inputArea());
   }
   ui.stage->markLayoutDirty();
-  kLog.debug("rename {}", info.displayName());
+  kLog.debug("rename {}", Private{info.displayName()});
   if (m_host.invalidate) {
     m_host.invalidate();
   }

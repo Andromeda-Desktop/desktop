@@ -46,6 +46,7 @@ namespace andromeda::qos {
       bool trayItem = false;
     };
     std::vector<Window> windows; // mapped toplevels
+    bool game = false;           // a game fills a screen of the unlocked session
     std::vector<pid_t> idleInhibitorPids;
     std::vector<pid_t> shellPids; // dsk_shell_v1 clients and the screen reader: their units are never tracked
     std::vector<Activity> activity; // dsk_shell_v1 app_activity

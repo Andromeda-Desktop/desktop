@@ -9,6 +9,9 @@ fi
 DESKTOP_CLIENT=${DESKTOP_CLIENT:-$ROOT/compositor/build-debug/tests/desktop-client}
 # Files' own preview helper, never the installed one, so a test runs the helper its Files build speaks to.
 export ANDROMEDA_PREVIEW_HELPER=${ANDROMEDA_PREVIEW_HELPER:-$ROOT/apps/files/build/subprojects/andromeda-preview/andromeda-preview-helper}
+# tesseract's threads wait for each other in busy loops: on a loaded machine with four CPUs a screenshot took it over
+# 100 seconds, and half a second with one thread.
+export OMP_THREAD_LIMIT=1
 RUNTIME=$(mktemp -d /tmp/dsk.XXXX)
 source "$ROOT/tests/headless.sh"
 trap rm_runtime EXIT

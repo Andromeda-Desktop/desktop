@@ -1,0 +1,17 @@
+---
+title: shelf
+description: Opens the Files Shelf from the bar and takes files dropped on it.
+sidebar:
+  order: 24
+---
+
+Shows the Files Shelf with the number of files it holds. A click opens or closes the Shelf; files dropped on the symbol are held, as when they are dropped on the dock's Shelf or at the edge of the screen.
+
+| Setting                 | Type   | Default     | Description                                                                 |
+| ----------------------- | ------ | ----------- | --------------------------------------------------------------------------- |
+| `glyph`                 | string | `"stack-2"` | Bar glyph name: Andromeda alias, Tabler icon name, or `U+` / `0x` codepoint |
+
+```toml
+[bar.default]
+end = ["tray", "shelf", "clipboard", "screenshot"]
+```

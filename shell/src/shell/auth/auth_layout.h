@@ -121,8 +121,6 @@ struct AuthDimSlots {
   float callCard = 0.0F;
   // The status island.
   bool status = false;
-  // Greeter: two or more accounts show as a row of names.
-  std::size_t accounts = 1;
   // Text may stand anywhere (the Free layout's widgets): the whole screen counts.
   bool anywhere = false;
 };

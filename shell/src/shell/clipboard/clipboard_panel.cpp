@@ -1802,7 +1802,7 @@ void ClipboardPanel::runImageAction() {
         }
         const std::string command = buildImageActionCommand(configuredCommand, *exportedPath);
         if (!process::runShell(command)) {
-          kLog.warn("clipboard image action failed to launch: {}", configuredCommand);
+          kLog.warn("clipboard image action failed to launch: {}", Private{configuredCommand});
           return;
         }
         PanelManager::instance().close();

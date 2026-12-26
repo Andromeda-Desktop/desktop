@@ -1,4 +1,4 @@
-// The Text in Pictures page (docs/copy-text.md) and its row on the Screenshots and Recording page.
+// Text in pictures (docs/copy-text.md), under the screenshots of the Apps and tools page.
 #include "models/model_text.h"
 #include "picture_text/picture_text_models.h"
 #include "shell/settings/settings_content_common.h"

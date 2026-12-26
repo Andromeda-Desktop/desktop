@@ -4,6 +4,7 @@
 #include "compositors/settings_control.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
+#include "config/widget_config.h"
 #include "core/deferred_call.h"
 #include "core/files/directory_scanner.h"
 #include "core/files/resource_paths.h"
@@ -1205,7 +1206,7 @@ std::unique_ptr<Flex> SetupWizardPanel::buildDone(float scale) {
     tips->addChild(std::move(row));
   }
   const char* chips[][3] = {
-      {"layout-grid", "setup-wizard.tip-control-center", "setup-wizard.tip-control-center-how"},
+      {noctalia::config::kControlCenterGlyph, "setup-wizard.tip-control-center", "setup-wizard.tip-control-center-how"},
       {"arrow-bar-to-right", "setup-wizard.tip-workspaces", "setup-wizard.tip-workspaces-how"},
   };
   for (const auto& tip : chips) {

@@ -71,8 +71,35 @@ namespace andromeda {
 
   bool View::fadeComposited() const { return effectDraw(fadeFacts()) == EffectDraw::Composited; }
 
-  // The built-in fade of one fully opaque surface with no subsurface, popup, title bar or chrome: no node covers
-  // another and the blur stays hidden, so each node drawn at the fade alpha gives the composited pixels without the
+  bool View::joinsGlass(wlr_surface* surface) const {
+    struct Found {
+      wlr_surface* surface;
+      wlr_scene_buffer* buffer = nullptr;
+    } found{surface};
+    wlr_scene_node_for_each_buffer(
+        &m_contentTree->node,
+        [](wlr_scene_buffer* buffer, int /*sx*/, int /*sy*/, void* data) {
+          auto* found = static_cast<Found*>(data);
+          const wlr_scene_surface* sceneSurface = wlr_scene_surface_try_from_buffer(buffer);
+          if (sceneSurface != nullptr && sceneSurface->surface == found->surface) {
+            found->buffer = buffer;
+          }
+        },
+        &found
+    );
+    const ClientSize size = currentSize();
+    const wlr_box box{.x = layoutX(), .y = layoutY(), .width = size.width, .height = size.height};
+    return found.buffer != nullptr && std::ranges::all_of(m_server->outputs(), [&](const auto& output) {
+             const wlr_box screen = output->layoutBox();
+             wlr_box shared{};
+             return output->sceneOutput() == nullptr
+                 || !wlr_box_intersection(&shared, &box, &screen)
+                 || wlr_scene_buffer_joins_glass(found.buffer, output->sceneOutput());
+           });
+  }
+
+  // The built-in fade of one surface with no subsurface, popup, title bar or chrome, and no glass or glass that is
+  // drawn with it: no node covers another, so each node drawn at the fade alpha gives the composited pixels without the
   // offscreen pass.
   bool View::fadeInPlace() const {
     wlr_surface* surface = rootSurface();
@@ -93,9 +120,13 @@ namespace andromeda {
         return false;
       }
     }
-    return titleBarHeight() == 0 && m_chromeAttachment == nullptr
-        && (m_toplevel == nullptr || wl_list_empty(&m_toplevel->base->popups)) && opacityWithoutFade() >= 1.0F
-        && shapeCoversSurface() && contentOpaque();
+    return titleBarHeight() == 0
+        && m_chromeAttachment == nullptr
+        && (m_toplevel == nullptr || wl_list_empty(&m_toplevel->base->popups))
+        && opacityWithoutFade() >= 1.0F
+        && shapeCoversSurface()
+        && shapeGlassState() == nullptr
+        && !m_decoration.glassApartFromContent(surface, geometryBox(), clientBlurRegion(surface), joinsGlass(surface));
   }
 
   float View::opacityWithoutFade() const {
@@ -393,7 +424,7 @@ namespace andromeda {
   }
 
   bool View::presentationSettled() const {
-    return !sizeAnimating() && (workspace() == nullptr || !workspace()->switchTransitionActive());
+    return !sizeAnimating() && !m_aside && (workspace() == nullptr || !workspace()->switchTransitionActive());
   }
 
   void View::syncOverBlack() {
@@ -413,7 +444,10 @@ namespace andromeda {
           anchor.right ? content.width - geometry.width : 0, anchor.bottom ? content.height - geometry.height : 0, true
       );
     } else {
-      m_presentation.applyCrop(m_contentTree, rootSurface(), geometry, content, surfaceClip);
+      m_presentation.applyCrop(
+          m_contentTree, rootSurface(), geometry, content, surfaceClip, m_aside ? surfaceClip.x - geometry.x : 0,
+          m_aside ? surfaceClip.y - geometry.y : 0
+      );
     }
     syncXwaylandShape();
   }
@@ -1226,6 +1260,7 @@ namespace andromeda {
       active = m_posX.animating() || m_posY.animating();
     }
 
+    active = tickAside(nowMsec) || active;
     if (m_lift.tick(nowMsec)) {
       static_cast<void>(m_lift.finishSpringTail(1.0));
       applyLift();
@@ -1370,6 +1405,7 @@ namespace andromeda {
         || m_lift.animating()
         || sizeAnimating()
         || m_fade.animating()
+        || m_asideProgress.animating()
         || m_borderColorAnim.animating()
         || m_focusDim.animating()
         || m_focusLevel.animating()
@@ -1665,6 +1701,7 @@ namespace andromeda {
 
   bool View::programsPresentedBuffers() const {
     return layoutPresentationOwned()
+        || m_aside
         || sizeGrabActive()
         || m_floating.pendingSize()
         || (openingAnimationActive() && m_openingFloatingSize);
@@ -1687,9 +1724,10 @@ namespace andromeda {
   wlr_box View::presentedSurfaceClip(const wlr_box& content) const {
     // The fullscreen offsets center a buffer that does not match the tile.
     const wlr_box& geometry = geometryBox();
+    const wlr_box aside = m_aside ? asideBox(m_presentedTile.width, m_presentedTile.height) : wlr_box{};
     return {
-        .x = geometry.x - m_presentation.offsetX(),
-        .y = geometry.y - m_presentation.offsetY(),
+        .x = geometry.x - m_presentation.offsetX() + aside.x,
+        .y = geometry.y - m_presentation.offsetY() + aside.y,
         .width = content.width,
         .height = content.height,
     };
@@ -1702,17 +1740,22 @@ namespace andromeda {
   }
 
   void View::applyPresentation(const wlr_box& target) {
+    m_presentedTile = target;
     // Stay inside the tile while geometry lags configure (Electron often stays wide).
+    const wlr_box aside = asideBox(target.width, target.height);
     const wlr_box content{
-        .x = target.x,
-        .y = target.y,
-        .width = presentedWidth(target),
-        .height = presentedHeight(target),
+        .x = target.x + aside.x,
+        .y = target.y + aside.y,
+        .width = m_aside ? aside.width : presentedWidth(target),
+        .height = m_aside ? aside.height : presentedHeight(target),
     };
     // A fullscreen window's centring and its black letterbox follow the presented box, not the tile: a window scaling
     // into or out of fullscreen carries its surround, and its content stays inside the box. The output's clipped root
     // scissors whatever hangs over a shared edge.
     updateFullscreenPresentation(content.width, content.height);
+    if (m_aside && currentFullscreen()) {
+      m_presentation.setBackdropBox(aside.x, aside.y, content.width, content.height);
+    }
     m_presentedBox = content;
     trackPresentedSize(content.width, content.height);
 

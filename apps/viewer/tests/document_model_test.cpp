@@ -20,6 +20,10 @@ namespace {
 
 int main() {
   using viewer::DocumentModel;
+  using viewer::PageSize;
+  using viewer::PageTurns;
+  using viewer::RectF;
+  using viewer::turned;
 
   // A zoom keeps the picture on screen, also in the middle of the one before it and at the end of the document.
   {
@@ -118,6 +122,98 @@ int main() {
     model.setHits(1, {});
     expect(model.searchDone() && model.hitCount() == 0, "no hits ends the search");
     expect(!model.nextHit(0), "no hit to move to");
+  }
+
+  // Two pages side by side: the first alone, then pairs; a fit holds the pair, and a page of another size is centred.
+  {
+    DocumentModel model;
+    model.reset(6, 500.0F, 1000.0F);
+    model.setViewportWidth(1002.0F);
+    model.setSpreads(true);
+    using Row = std::pair<std::size_t, std::size_t>;
+    expect(model.rowCount() == 4 && model.rowPages(0) == Row{0, 0} && model.rowPages(1) == Row{1, 2} && model.rowPages(3) == Row{5, 5},
+           "the first page stands alone, the last one too when no partner is left");
+    expect(model.zoom() == 1.0F && model.contentWidth() == 1002.0F, "fit width fits the pair and its gap");
+    const auto left = model.pageBox(1);
+    const auto right = model.pageBox(2);
+    expect(left.x0 == 0.0F && right.x0 == 500.0F + DocumentModel::kSpreadGap && right.x1 == 1002.0F, "the pair stands side by side");
+    expect(left.y0 == right.y0 && left.y0 == 1000.0F + DocumentModel::kPageGap, "in one row");
+    expect(model.pageBox(0).x0 == 251.0F && model.pageBox(0).x1 == 751.0F, "a page alone stands in the middle");
+    expect(model.pageAt(right.y0 + 5.0F) == 1 && model.visiblePages(left.y0, left.y0 + 10.0F) == Row{1, 2}, "a row shows both its pages");
+    expect(model.stepRow(2, 1) == 3 && model.stepRow(2, -1) == 0 && model.stepRow(0, -1) == 0 && model.stepRow(5, 1) == 5,
+           "a step goes one row on and stops at the ends");
+    expect(model.contentHeight() == 4.0F * 1000.0F + 3.0F * DocumentModel::kPageGap, "four rows high");
+    model.setPageSize(2, 400.0F, 600.0F);
+    const auto small = model.pageBox(2);
+    expect(small.y0 == left.y0 + 200.0F && small.y1 == left.y1 - 200.0F && small.x0 == model.pageBox(1).x1 + DocumentModel::kSpreadGap,
+           "a smaller page stands beside the middle of the other");
+    expect(model.contentHeight() == 4.0F * 1000.0F + 3.0F * DocumentModel::kPageGap, "the higher page sets the row");
+    model.setSpreads(false);
+    expect(model.rowCount() == 6 && model.pageBox(2).y0 == 2.0F * (1000.0F * model.zoom() + DocumentModel::kPageGap), "back to one page a row");
+    model.reset(2, 500.0F, 1000.0F);
+    model.setSpreads(true);
+    expect(model.rowCount() == 1 && model.rowPages(0) == Row{0, 1}, "two pages share the only row");
+    model.reset(1, 500.0F, 1000.0F);
+    expect(model.rowCount() == 1 && model.zoom() == 1002.0F / 500.0F && model.widestRow() == 1002.0F, "one page has no partner to make room for");
+    model.reset(0, 500.0F, 1000.0F);
+    expect(model.rowCount() == 0 && model.contentHeight() == 0.0F && model.pageAt(10.0F) == 0, "no pages");
+  }
+
+  // Turned pages change sides, take their search hits along and are fitted whole.
+  {
+    const PageSize page{500.0F, 1000.0F};
+    const RectF corner{10.0F, 20.0F, 60.0F, 40.0F};
+    const auto same = [](const RectF& a, const RectF& b) { return a.x0 == b.x0 && a.y0 == b.y0 && a.x1 == b.x1 && a.y1 == b.y1; };
+    expect(same(turned(corner, 1, page), {960.0F, 10.0F, 980.0F, 60.0F}), "the top left goes to the top right");
+    expect(same(turned(turned(corner, 1, page), -1, {1000.0F, 500.0F}), corner), "a turn back undoes it");
+    expect(same(turned(turned(corner, 1, page), 1, {1000.0F, 500.0F}), turned(corner, 2, page)), "two quarters are a half");
+    expect(same(turned(turned(corner, 2, page), 1, page), turned(corner, 3, page)), "and three go on from there");
+
+    PageTurns turns;
+    turns.turnPage(1, -1);
+    turns.turnAll(1);
+    expect(turns.of(0) == 1 && turns.of(1) == 0 && turns.pages.size() == 1, "all pages turn from where each one is");
+    turns.turnPage(1, 1);
+    expect(turns.of(1) == 1 && turns.pages.empty(), "a page turned like the rest is not one of its own");
+
+    DocumentModel model;
+    model.reset(3, 500.0F, 1000.0F);
+    model.setViewportWidth(1000.0F);
+    model.startSearch("word");
+    for (std::size_t i = 0; i < 3; ++i) {
+      model.setHits(i, {corner});
+    }
+    model.setTurns({.all = 1, .pages = {}});
+    expect(model.pageSize(2).width == 1000.0F && model.pageSize(2).height == 500.0F && model.zoom() == 1.0F, "every page lies on its side");
+    expect(same(model.hits(2)[0], turned(corner, 1, page)), "the hits turned with it");
+    model.setTurns({.all = 0, .pages = {{1, 1}}});
+    expect(model.pageSize(0).width == 500.0F && model.pageSize(1).width == 1000.0F && model.zoom() == 1.0F, "one wide page sets fit width");
+    expect(same(model.hits(0)[0], corner) && same(model.hits(1)[0], turned(corner, 1, page)), "each page has its own turn");
+    expect(model.pageBox(1).y1 - model.pageBox(1).y0 == 500.0F && model.pageBox(2).y0 == 1500.0F + 2.0F * DocumentModel::kPageGap,
+           "the next page follows it");
+    model.setViewportHeight(500.0F);
+    model.fitPage();
+    expect(model.zoom() == 0.5F, "fit page fits the highest one");
+    model.setTurns({.all = 2, .pages = {}});
+    expect(model.pageSize(1).width == 500.0F, "a page upside down keeps its sides");
+    model.reset(3, 500.0F, 1000.0F);
+    expect(model.turns() == PageTurns{}, "another document starts unturned");
+  }
+
+  // Pages of other sizes: known in the file's own orientation, also after a turn; the first page's rounding is no change.
+  {
+    DocumentModel model;
+    model.reset(3, 595.28F, 841.89F);
+    model.setViewportWidth(1000.0F);
+    expect(!model.setPageSize(0, 595.276F, 841.89F) && !model.setPageSize(1, 595.276F, 841.89F), "the same size to a hundredth");
+    model.setTurns({.all = 1, .pages = {}});
+    expect(!model.setPageSize(1, 595.276F, 841.89F), "nor is it once turned");
+    expect(model.setPageSize(2, 1000.0F, 500.0F) && model.pageSize(2).width == 500.0F && model.pageSize(2).height == 1000.0F,
+           "a page of another size turns like the rest");
+    expect(!model.setPageSize(2, 1000.0F, 500.0F) && !model.setPageSize(3, 1.0F, 1.0F) && !model.setPageSize(1, 0.0F, 9.0F),
+           "no change, no such page, no size");
+    model.setTurns({});
+    expect(model.pageSize(2).width == 1000.0F && model.pageSize(0).width == 595.28F && model.zoom() == 1.0F, "the wide page fits the width");
   }
 
   // Fit-width zoom follows the viewport; pages stack with the gap; pageAt finds the page under a y.

@@ -19,6 +19,8 @@ public:
   // A message while one shows replaces its text; one that is leaving turns around. sync() puts it in the scene.
   void show(std::string text, std::string actionLabel, std::function<void()> action);
   void hide();
+  // px that a control at the bottom edge takes: the next message stands above it. 0: 44 above the edge, as usual.
+  void setBottom(float px) { m_bottom = px; }
   // Adds the capsule to a newly built content of width x height.
   void attach(Node& content, Renderer& renderer, float scale, float width, float height);
   void detach();
@@ -51,4 +53,5 @@ private:
   float m_scale = 1.0F;
   float m_width = 0.0F;
   float m_height = 0.0F;
+  float m_bottom = 0.0F;
 };

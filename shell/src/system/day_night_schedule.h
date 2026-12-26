@@ -25,6 +25,15 @@ namespace day_night_schedule {
   // cannot drive a schedule and the request is a misconfiguration to surface, not to absorb.
   [[nodiscard]] bool hasUsableCustomTimes(const LocationConfig& config);
   [[nodiscard]] bool isManualMode(const LocationConfig& config);
+  // Today's sunrise and sunset in minutes after midnight: the fixed times, or the sun's at these coordinates. Nothing
+  // without either, and on a day the sun does not rise or set.
+  struct SunTimes {
+    int sunrise = 0;
+    int sunset = 0;
+  };
+  [[nodiscard]] std::optional<SunTimes> sunTimes(
+      const LocationConfig& config, std::optional<double> resolvedLatitude, std::optional<double> resolvedLongitude
+  );
   [[nodiscard]] Evaluation evaluate(
       const LocationConfig& config, std::optional<double> resolvedLatitude, std::optional<double> resolvedLongitude
   );

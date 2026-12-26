@@ -2,6 +2,7 @@
 #define RENDER_EGL_H
 
 #include <pthread.h>
+#include <wlr/render/color.h>
 #include <wlr/render/egl.h>
 
 enum wlr_egl_drm_fd_strategy {
@@ -103,6 +104,16 @@ void wlr_egl_destroy(struct wlr_egl* egl);
  */
 EGLImageKHR
 wlr_egl_create_image_from_dmabuf(struct wlr_egl* egl, struct wlr_dmabuf_attributes* attributes, bool* external_only);
+
+/**
+ * As wlr_egl_create_image_from_dmabuf, with how the texels of a YUV buffer
+ * become RGB. NONE leaves that to the driver. wlroots' own renderer calls the
+ * function above by its upstream signature.
+ */
+EGLImageKHR fx_egl_import_dmabuf(
+    struct wlr_egl* egl, struct wlr_dmabuf_attributes* attributes, enum wlr_color_encoding yuv_encoding,
+    enum wlr_color_range yuv_range, bool* external_only
+);
 
 /**
  * Get DMA-BUF formats suitable for sampling usage.

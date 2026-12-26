@@ -273,6 +273,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/platform/surface.cpp',
   'src/render/animation/animation_manager.cpp',
   'src/render/animation/motion_service.cpp',
+  'src/render/backend/draw_batches.cpp',
   'src/render/backend/gles_framebuffer.cpp',
   'src/render/backend/gles_picture_reader.cpp',
   'src/render/backend/gles_render_backend.cpp',
@@ -303,10 +304,10 @@ _desk_ui_sources = _loop_sources + files(
   'src/render/programs/effect_program.cpp',
   'src/render/programs/fancy_audio_visualizer_program.cpp',
   'src/render/programs/fingerprint_program.cpp',
-  'src/render/programs/glyph_program.cpp',
   'src/render/programs/graph_program.cpp',
   'src/render/programs/image_program.cpp',
   'src/render/programs/linear_gradient_program.cpp',
+  'src/render/programs/quad_program.cpp',
   'src/render/programs/rect_program.cpp',
   'src/render/programs/screen_corner_program.cpp',
   'src/render/programs/spinner_program.cpp',
@@ -412,6 +413,12 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/files/batch_rename.cpp',
   'src/ui/files/file_columns.cpp',
   'src/ui/files/file_gallery.cpp',
+  'src/ui/files/photo_edit.cpp',
+  'src/ui/files/photo_dial.cpp',
+  'src/ui/files/photo_editor.cpp',
+  'src/ui/files/photo_ink.cpp',
+  'src/ui/files/photo_marks.cpp',
+  'src/ui/files/photo_shader.cpp',
   'src/ui/files/tab_strip.cpp',
   'src/ui/files/this_pc.cpp',
   'src/ui/files/file_icon.cpp',
@@ -448,6 +455,9 @@ if host_machine.system() == 'darwin'
   _sys_sources = files('src/core/sys/sys_macos.cpp', 'src/core/files/directory_watcher_macos.cpp',
       'src/core/freedesktop_thumbnails_none.cpp', 'src/a11y/a11y_roots_none.cpp')
 elif host_machine.system() == 'linux'
+  # The release a crash report names; the packages set ANDROMEDA_VERSION. Only sys_linux.cpp includes it.
+  _release = run_command('sh', '-c', 'printf %s "${ANDROMEDA_VERSION:-dev}"', check: true).stdout()
+  configure_file(output: 'release_version.h', configuration: {'ANDROMEDA_RELEASE': '"' + _release + '"'})
   _sys_sources = files('src/core/sys/sys_linux.cpp', 'src/core/files/directory_watcher.cpp',
       'src/core/freedesktop_thumbnails.cpp', 'src/a11y/atspi_bridge.cpp', 'src/ui/app_icon.cpp',
       'src/system/icon_resolver.cpp', 'src/system/dconf_read.cpp', 'src/system/icon_theme_poll_source.cpp')
@@ -513,8 +523,11 @@ endif
 if is_wayland and not meson.is_subproject()
   test('freedesktop_thumbnails', executable('freedesktop_thumbnails_test', 'tests/freedesktop_thumbnails_test.cpp',
     dependencies: desk_ui_dep))
+  test('draw_batches', executable('draw_batches_test', 'tests/draw_batches_test.cpp', dependencies: desk_ui_dep))
   test('text_document', executable('text_document_test', 'tests/text_document_test.cpp', dependencies: desk_ui_dep))
   test('file_name_wrap', executable('file_name_wrap_test', 'tests/file_name_wrap_test.cpp', dependencies: desk_ui_dep))
+  test('photo_edit', executable('photo_edit_test', 'tests/photo_edit_test.cpp', dependencies: desk_ui_dep))
+  test('photo_marks', executable('photo_marks_test', 'tests/photo_marks_test.cpp', dependencies: desk_ui_dep))
   test('path_fold', executable('path_fold_test', 'tests/path_fold_test.cpp', dependencies: desk_ui_dep))
   test('tooltip_rebuild', executable('tooltip_rebuild_test', 'tests/tooltip_rebuild_test.cpp', dependencies: desk_ui_dep))
   test('virtual_grid_reflow', executable('virtual_grid_reflow_test', 'tests/virtual_grid_reflow_test.cpp',

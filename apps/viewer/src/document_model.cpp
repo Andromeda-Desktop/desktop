@@ -1,7 +1,9 @@
 #include "document_model.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
+#include <utility>
 
 namespace viewer {
 
@@ -28,29 +30,95 @@ namespace viewer {
     origin = scrolled + view;
   }
 
+  RectF turned(const RectF& area, int quarters, PageSize page) {
+    switch (quarters & 3) {
+    case 1:
+      return {page.height - area.y1, area.x0, page.height - area.y0, area.x1};
+    case 2:
+      return {page.width - area.x1, page.height - area.y1, page.width - area.x0, page.height - area.y0};
+    case 3:
+      return {area.y0, page.width - area.x1, area.y1, page.width - area.x0};
+    default:
+      return area;
+    }
+  }
+
+  int PageTurns::of(std::size_t page) const {
+    const auto it = pages.find(page);
+    return it != pages.end() ? it->second : all;
+  }
+
+  void PageTurns::turnPage(std::size_t page, int quarters) {
+    const int now = (of(page) + quarters) & 3;
+    if (now == all) {
+      pages.erase(page);
+    } else {
+      pages[page] = now;
+    }
+  }
+
+  void PageTurns::turnAll(int quarters) {
+    all = (all + quarters) & 3;
+    for (auto& [page, own] : pages) {
+      own = (own + quarters) & 3;
+    }
+  }
+
   void DocumentModel::reset(std::size_t pageCount, float firstWidthPt, float firstHeightPt) {
     if (firstWidthPt > 0.0F && firstHeightPt > 0.0F) {
       m_defaultWidth = firstWidthPt;
       m_defaultHeight = firstHeightPt;
     }
     m_pageCount = pageCount;
+    m_turns = {};
     m_sizes.clear();
-    m_heightsPt.clear();
+    m_rowTopsPt.clear();
     m_fit = Fit::Width;
     clearSearch();
   }
 
-  void DocumentModel::setPageSize(std::size_t page, float widthPt, float heightPt) {
-    if (page < m_pageCount && widthPt > 0.0F && heightPt > 0.0F) {
-      if (m_sizes.empty()) {
-        if (widthPt == m_defaultWidth && heightPt == m_defaultHeight) {
-          return;
-        }
-        m_sizes.assign(m_pageCount, Size{m_defaultWidth, m_defaultHeight});
-      }
-      m_sizes[page] = {widthPt, heightPt};
-      m_heightsPt.clear();
+  bool DocumentModel::setPageSize(std::size_t page, float widthPt, float heightPt) {
+    if (page >= m_pageCount || widthPt <= 0.0F || heightPt <= 0.0F) {
+      return false;
     }
+    if (m_turns.of(page) % 2 == 1) {
+      std::swap(widthPt, heightPt);
+    }
+    // The first page's size is known to a hundredth of a point.
+    const PageSize now = size(page);
+    if (std::abs(now.width - widthPt) < 0.02F && std::abs(now.height - heightPt) < 0.02F) {
+      return false;
+    }
+    if (m_sizes.empty()) {
+      m_sizes.assign(m_pageCount, PageSize{m_defaultWidth, m_defaultHeight});
+    }
+    m_sizes[page] = {widthPt, heightPt};
+    m_rowTopsPt.clear();
+    return true;
+  }
+
+  void DocumentModel::setTurns(PageTurns turns) {
+    const auto step = [&](std::size_t page) { return (turns.of(page) - m_turns.of(page)) & 3; };
+    for (std::size_t page = 0; page < m_hits.size(); ++page) {
+      for (RectF& hit : m_hits[page]) {
+        hit = turned(hit, step(page), size(page));
+      }
+    }
+    const bool defaults = ((turns.all - m_turns.all) & 1) != 0;
+    const auto unlike = [&](const auto& entry) { return ((step(entry.first) & 1) != 0) != defaults; };
+    if (m_sizes.empty() && (std::ranges::any_of(turns.pages, unlike) || std::ranges::any_of(m_turns.pages, unlike))) {
+      m_sizes.assign(m_pageCount, PageSize{m_defaultWidth, m_defaultHeight});
+    }
+    for (std::size_t page = 0; page < m_sizes.size(); ++page) {
+      if ((step(page) & 1) != 0) {
+        std::swap(m_sizes[page].width, m_sizes[page].height);
+      }
+    }
+    if (defaults) {
+      std::swap(m_defaultWidth, m_defaultHeight);
+    }
+    m_turns = std::move(turns);
+    m_rowTopsPt.clear();
   }
 
   void DocumentModel::setViewportWidth(float width) { m_viewportWidth = std::max(0.0F, width); }
@@ -61,13 +129,23 @@ namespace viewer {
     return zoom() != before;
   }
 
-  float DocumentModel::zoom() const noexcept {
+  float DocumentModel::zoom() const {
     if (m_fit == Fit::None || m_viewportWidth <= 0.0F) {
       return m_zoom;
     }
-    float fit = m_viewportWidth / m_defaultWidth;
+    const bool pair = m_spreads && m_pageCount > 1;
+    float width = pair ? 2.0F * m_defaultWidth : m_defaultWidth;
+    float height = m_defaultHeight;
+    float gap = pair ? kSpreadGap : 0.0F;
+    if (!m_sizes.empty()) {
+      indexPages();
+      width = m_widestPt;
+      height = m_highestPt;
+      gap = m_widestIsSpread ? kSpreadGap : 0.0F;
+    }
+    float fit = (m_viewportWidth - gap) / width;
     if (m_fit == Fit::Page && m_viewportHeight > 0.0F) {
-      fit = std::min(fit, m_viewportHeight / m_defaultHeight);
+      fit = std::min(fit, m_viewportHeight / height);
     }
     return std::clamp(fit, kMinZoom, kMaxZoom);
   }
@@ -83,67 +161,129 @@ namespace viewer {
 
   void DocumentModel::fitPage() { m_fit = Fit::Page; }
 
+  void DocumentModel::setSpreads(bool spreads) {
+    m_spreads = spreads;
+    m_rowTopsPt.clear();
+  }
+
+  std::size_t DocumentModel::rowCount() const { return m_pageCount == 0 ? 0 : rowOf(m_pageCount - 1) + 1; }
+
+  std::size_t DocumentModel::rowOf(std::size_t page) const {
+    if (!m_spreads) {
+      return page;
+    }
+    return m_pageCount > 2 ? (page + 1) / 2 : page / 2;
+  }
+
+  std::pair<std::size_t, std::size_t> DocumentModel::rowPages(std::size_t row) const {
+    if (!m_spreads) {
+      return {row, row};
+    }
+    const std::size_t last = m_pageCount - 1;
+    if (m_pageCount <= 2) {
+      return {2 * row, std::min(2 * row + 1, last)};
+    }
+    return row == 0 ? std::pair<std::size_t, std::size_t>{0, 0} : std::pair{2 * row - 1, std::min(2 * row, last)};
+  }
+
+  std::size_t DocumentModel::stepRow(std::size_t page, int direction) const {
+    const std::size_t row = rowOf(page);
+    if (direction < 0) {
+      return row == 0 ? 0 : rowPages(row - 1).first;
+    }
+    return rowPages(std::min(row + 1, rowCount() - 1)).first;
+  }
+
   void DocumentModel::indexPages() const {
-    if (!m_heightsPt.empty()) {
+    if (!m_rowTopsPt.empty()) {
       return;
     }
-    m_heightsPt.reserve(m_sizes.size() + 1);
-    m_heightsPt.push_back(0.0);
+    const std::size_t rows = rowCount();
+    m_rowTopsPt.reserve(rows + 1);
+    m_rowTopsPt.push_back(0.0);
     m_widestPt = 0.0F;
-    for (const Size& size : m_sizes) {
-      m_heightsPt.push_back(m_heightsPt.back() + size.height);
-      m_widestPt = std::max(m_widestPt, size.width);
+    m_widestIsSpread = false;
+    m_highestPt = 0.0F;
+    for (std::size_t row = 0; row < rows; ++row) {
+      const auto [first, last] = rowPages(row);
+      PageSize whole = size(first);
+      if (last != first) {
+        whole.width += size(last).width;
+        whole.height = std::max(whole.height, size(last).height);
+      }
+      m_rowTopsPt.push_back(m_rowTopsPt.back() + whole.height);
+      m_highestPt = std::max(m_highestPt, whole.height);
+      if (whole.width > m_widestPt) {
+        m_widestPt = whole.width;
+        m_widestIsSpread = last != first;
+      }
     }
   }
 
-  float DocumentModel::pageTop(std::size_t page) const {
+  float DocumentModel::rowTop(std::size_t row) const {
     if (m_sizes.empty()) {
-      return static_cast<float>(static_cast<double>(page) * (static_cast<double>(m_defaultHeight) * zoom() + kPageGap));
+      return static_cast<float>(static_cast<double>(row) * (static_cast<double>(m_defaultHeight) * zoom() + kPageGap));
     }
     indexPages();
-    return static_cast<float>(m_heightsPt[page] * zoom() + static_cast<double>(page) * kPageGap);
+    return static_cast<float>(m_rowTopsPt[row] * zoom() + static_cast<double>(row) * kPageGap);
   }
 
-  float DocumentModel::widestPage() const {
+  float DocumentModel::widestRow() const {
+    if (m_pageCount == 0) {
+      return 0.0F;
+    }
     if (m_sizes.empty()) {
-      return m_pageCount == 0 ? 0.0F : m_defaultWidth * zoom();
+      return m_spreads && m_pageCount > 1 ? 2.0F * m_defaultWidth * zoom() + kSpreadGap : m_defaultWidth * zoom();
     }
     indexPages();
-    return m_widestPt * zoom();
+    return m_widestPt * zoom() + (m_widestIsSpread ? kSpreadGap : 0.0F);
   }
 
-  float DocumentModel::contentWidth() const { return std::max(m_viewportWidth, widestPage()); }
+  float DocumentModel::contentWidth() const { return std::max(m_viewportWidth, widestRow()); }
 
   RectF DocumentModel::pageBox(std::size_t page) const {
-    const float y = pageTop(std::min(page, m_pageCount));
     if (page >= m_pageCount) {
+      const float y = rowTop(rowCount());
       return {0.0F, y, 0.0F, y};
     }
-    const float width = (m_sizes.empty() ? m_defaultWidth : m_sizes[page].width) * zoom();
-    const float x = (contentWidth() - width) / 2.0F;
-    return {x, y, x + width, pageTop(page + 1) - kPageGap};
+    const std::size_t row = rowOf(page);
+    const auto [first, last] = rowPages(row);
+    const PageSize own = size(page);
+    const float width = own.width * zoom();
+    float rowWidth = width;
+    float x = 0.0F;
+    if (first != last) {
+      rowWidth = (size(first).width + size(last).width) * zoom() + kSpreadGap;
+      x = page == last ? rowWidth - width : 0.0F;
+    }
+    x += (contentWidth() - rowWidth) / 2.0F;
+    const float top = rowTop(row);
+    const float bottom = rowTop(row + 1) - kPageGap;
+    // The lower of the two pages stands in the middle of the higher one.
+    const float inset = first == last ? 0.0F : std::max(0.0F, (bottom - top - own.height * zoom()) / 2.0F);
+    return {x, top + inset, x + width, bottom - inset};
   }
 
   float DocumentModel::contentHeight() const {
-    return m_pageCount == 0 ? 0.0F : pageTop(m_pageCount) - kPageGap;
+    return m_pageCount == 0 ? 0.0F : rowTop(rowCount()) - kPageGap;
   }
 
   std::size_t DocumentModel::pageAt(float y) const {
     std::size_t first = 0;
-    std::size_t end = m_pageCount;
+    std::size_t end = rowCount();
     while (first + 1 < end) {
       const auto mid = first + (end - first) / 2;
-      if (pageTop(mid) <= y) {
+      if (rowTop(mid) <= y) {
         first = mid;
       } else {
         end = mid;
       }
     }
-    return first;
+    return m_pageCount == 0 ? 0 : rowPages(first).first;
   }
 
   std::pair<std::size_t, std::size_t> DocumentModel::visiblePages(float top, float bottom) const {
-    return {pageAt(top), pageAt(bottom)};
+    return {pageAt(top), m_pageCount == 0 ? 0 : rowPages(rowOf(pageAt(bottom))).second};
   }
 
   void DocumentModel::startSearch(std::string query, std::size_t page, float topPt) {

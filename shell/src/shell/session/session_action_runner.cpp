@@ -46,7 +46,7 @@ namespace {
     const compositors::CompositorKind compositor = compositors::detect();
     kLog.info(
         "{} requested: compositor={} env_hint=\"{}\" xdg_session_id={} user={}", action, compositors::name(compositor),
-        compositors::envHint(), valueOrUnset(std::getenv("XDG_SESSION_ID")), valueOrUnset(std::getenv("USER"))
+        compositors::envHint(), valueOrUnset(std::getenv("XDG_SESSION_ID")), Private{valueOrUnset(std::getenv("USER"))}
     );
   }
 
@@ -300,6 +300,9 @@ void SessionActionRunner::invoke(
     const SessionPanelActionConfig& cfg, std::function<void()> failed, PowerInteraction interaction
 ) const {
   if (cfg.command.has_value() && !StringUtils::trim(*cfg.command).empty()) {
+    if (held(cfg.action, failed)) {
+      return;
+    }
     runShellCommand(m_aliveGuard, hookFor(cfg.action), StringUtils::trim(*cfg.command), cfg.action, failed);
     return;
   }
@@ -326,6 +329,9 @@ void SessionActionRunner::invoke(
       : cfg.action == "shutdown"                                     ? m_shutdownCommandOverride
                                                                      : std::nullopt;
   if (failed && endOverride.has_value() && !StringUtils::trim(*endOverride).empty()) {
+    if (held(cfg.action, failed)) {
+      return;
+    }
     runShellCommand(m_aliveGuard, hookFor(cfg.action), StringUtils::trim(*endOverride), cfg.action, failed);
     return;
   }
@@ -359,6 +365,17 @@ void SessionActionRunner::invoke(
   }
 }
 
+bool SessionActionRunner::held(std::string_view action, const std::function<void()>& failed) const {
+  const bool ends = action == "reboot" || action == "reboot_uefi" || action == "shutdown";
+  if (!ends || !m_hooks.onHold || !m_hooks.onHold(action)) {
+    return false;
+  }
+  if (failed) {
+    DeferredCall::callLaterIfAlive(m_aliveGuard, failed);
+  }
+  return true;
+}
+
 SessionActionHooks::AsyncHook SessionActionRunner::hookFor(std::string_view action) const {
   if (action == "logout") {
     return m_hooks.onLogout;
@@ -385,7 +402,7 @@ SessionActionRunner::PowerCall SessionActionRunner::powerCall(
     };
   };
   if (action == "suspend") {
-    return {resolved(m_suspendCommandOverride, "suspend"), true};
+    return {resolved(m_suspendCommandOverride, "suspend")};
   }
   if (action == "reboot") {
     PowerCall call{resolved(m_rebootCommandOverride, "reboot")};
@@ -405,9 +422,7 @@ SessionActionRunner::PowerCall SessionActionRunner::powerCall(
     return {resolved(m_hibernateCommandOverride, "hibernate", true)};
   }
   if (action == "suspend_then_hibernate") {
-    // An interactive prompt can outlast this request. Do not arm the shared next-sleep skip while it waits.
-    return {resolved(m_suspendThenHibernateCommandOverride, "suspend-then-hibernate", true),
-            interaction == PowerInteraction::Unattended};
+    return {resolved(m_suspendThenHibernateCommandOverride, "suspend-then-hibernate", true)};
   }
   return {[] { return false; }};
 }
@@ -415,6 +430,9 @@ SessionActionRunner::PowerCall SessionActionRunner::powerCall(
 void SessionActionRunner::runQueued(
     SessionActionHooks::AsyncHook hook, PowerCall power, std::string_view action, std::function<void()> failed
 ) const {
+  if (held(action, failed)) {
+    return;
+  }
   if (m_powerRun == PowerRun::Running) {
     kLog.info("{}: another power action runs, ignored", action);
     // The caller waits on the outcome; a request that never runs has failed (deferred, like a failed run).
@@ -427,21 +445,21 @@ void SessionActionRunner::runQueued(
   const std::weak_ptr<void> guard = m_aliveGuard;
   auto authorize = std::move(power.authorize);
   auto start = [this, guard, power = std::move(power), action = std::string(action), failed] {
-    if (power.plainSuspend && m_hooks.onBeforePlainSuspend) {
-      m_hooks.onBeforePlainSuspend();
+    if (power.skipsLock && m_hooks.onBeforeUnlockedSuspend) {
+      m_hooks.onBeforeUnlockedSuspend();
     }
     // The call may block on D-Bus or a command; its result returns to the main loop.
-    BlockingPool::instance().run([this, guard, call = power.call, plainSuspend = power.plainSuspend, action, failed] {
+    BlockingPool::instance().run([this, guard, call = power.call, skipsLock = power.skipsLock, action, failed] {
       nameThisThread("dsk-action");
       const bool ok = call();
-      DeferredCall::callLaterIfAlive(guard, [this, ok, plainSuspend, action, failed] {
+      DeferredCall::callLaterIfAlive(guard, [this, ok, skipsLock, action, failed] {
         m_powerRun = PowerRun::Idle;
         if (ok) {
           return;
         }
         kLog.warn("{} failed after hooks completed", action);
-        if (plainSuspend && m_hooks.onPlainSuspendAborted) {
-          m_hooks.onPlainSuspendAborted();
+        if (skipsLock && m_hooks.onUnlockedSuspendAborted) {
+          m_hooks.onUnlockedSuspendAborted();
         }
         if (failed) {
           failed();
@@ -487,8 +505,29 @@ void SessionActionRunner::runQueued(
   );
 }
 
+void SessionActionRunner::authorizeEnd(std::string_view action, std::function<void()> granted) const {
+  auto authorize = powerCall(action).authorize;
+  if (!authorize) {
+    DeferredCall::callLaterIfAlive(m_aliveGuard, std::move(granted));
+    return;
+  }
+  BlockingPool::instance().run([guard = std::weak_ptr<void>(m_aliveGuard), authorize = std::move(authorize),
+                                granted = std::move(granted)] {
+    nameThisThread("dsk-action");
+    if (authorize()) {
+      DeferredCall::callLaterIfAlive(guard, granted);
+    }
+  });
+}
+
 void SessionActionRunner::requestSuspend(std::function<void()> failed) const {
   runQueued({}, powerCall("suspend"), "suspend", std::move(failed));
+}
+
+void SessionActionRunner::requestSuspendWithoutLock() const {
+  PowerCall power = powerCall("suspend");
+  power.skipsLock = true;
+  runQueued({}, std::move(power), "suspend", {});
 }
 
 void SessionActionRunner::requestReboot(std::function<void()> failed) const {
@@ -550,11 +589,6 @@ void SessionActionRunner::requestPowerSkippingInhibitors(std::string_view action
 }
 
 void SessionActionRunner::lockThenSuspend() const {
-  // Behind a lock the skip stays off: if the lock ended before PrepareForSleep, the session would sleep unlocked.
-  m_lockScreen.runAfterSessionLocked([this] {
-    PowerCall power = powerCall("suspend");
-    power.plainSuspend = false;
-    runQueued({}, std::move(power), "suspend", {});
-  });
+  m_lockScreen.runAfterSessionLocked([this] { requestSuspend(); });
   m_lockScreen.prepareForSleep();
 }

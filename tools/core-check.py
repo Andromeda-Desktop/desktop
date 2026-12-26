@@ -48,10 +48,10 @@ RULES = {
                 "through MainLoopWorker (core/main_loop_worker.h); a binary without either through protocol/event_fd.h "
                 "(AR3)", CPP_DIRS, CPP, r"\beventfd\s*\(", ()),
     "event-loop": ("a process without its own loop runs on libdesk-ui PollLoop: GLib work through GlibSource, an fd "
-                   "through FdWatch, a timer through Timer; no GMainLoop, epoll or timerfd loop of its own (AR3)",
-                   CPP_DIRS, CPP,
+                   "through FdWatch, a timer through Timer; no GMainLoop, epoll or timerfd loop of its own (AR3); "
+                   "hang_watch is the thread that looks at a loop that stands still", CPP_DIRS, CPP,
                    r"\bg_main_loop_(?:new|run)\s*\(|\bg_main_context_iteration\s*\(|\bepoll_create1?\s*\(|"
-                   r"\btimerfd_create\s*\(", ()),
+                   r"\btimerfd_create\s*\(", ("compositor/src/server/hang_watch.cpp",)),
     "clipboard-wait": ("clipboard file I/O runs as SharedWorker jobs; only the destructor drain waits (AR3 C9)",
                        ("shell/src/clipboard/",), CPP, r"\.wait(_for|_until)?\(", ()),
     "schedule-frame": ("redraws go through the Output frame owner (C8)", ("compositor/src/",), CPP,
@@ -88,10 +88,12 @@ RULES = {
                      ("libdesk-ui/src/core/sys/sys_posix.cpp", "compositor/src/core/process.cpp",
                       "portal/src/dbus/request.cpp")),
     "raw-spawn": ("child processes via libdesk-system process; owners in binaries without it: compositor core/process "
-                  "(forkChild, spawnProgram), portable libdesk-ui code core/sys, portal AsyncProcess, indexer Extractor "
-                  "(C12)", CPP_DIRS, CPP, r"\b(v?fork|posix_spawnp?)\s*\(",
+                  "(forkChild, spawnProgram), portable libdesk-ui code core/sys, portal AsyncProcess, indexer Extractor; "
+                  "stall_probe's test vfork is a wait in the kernel, not a program (C12)", CPP_DIRS, CPP,
+                  r"\b(v?fork|posix_spawnp?)\s*\(",
                   ("libdesk-system/src/core/process/", "compositor/src/core/process.cpp", "libdesk-ui/src/core/sys/",
-                   "portal/src/dbus/request.cpp", "indexer/src/extractor.cpp")),
+                   "portal/src/dbus/request.cpp", "indexer/src/extractor.cpp",
+                   "compositor/src/output/stall_probe.cpp")),
     "exit-poll": ("child exit by pidfd in libdesk-system process; the compositor reaps in core/process (C12)", CPP_DIRS,
                   CPP, r"\bWNOHANG\b", ("libdesk-system/src/core/process/", "compositor/src/core/process.cpp")),
     "toml-include": ("toml++ through protocol/toml.h (its warning pragmas)", ("compositor/src/", "shell/src/", "libdesk-",
@@ -202,7 +204,7 @@ RULES = {
                 CPP, r"\bstd::ofstream\b|\b(fsync|fdatasync)\s*\(|\bfopen\s*\([^;]*\"[wa]\+?b?x?\"",
                 ("compositor/src/config/generated_file.", "compositor/src/util/private_state_file.",
                  "shell/src/config/atomic_file.", "shell/src/security/encrypted_file_store.", "apps/files/src/state_file.",
-                 "libdesk-app/src/app/state_store.", "apps/files/src/exif_date.", "apps/files/src/pdf_save.cpp",
+                 "libdesk-app/src/app/state_store.", "apps/files/src/exif_date.", "apps/files/src/pdf_save.cpp", "apps/files/src/photo_save.cpp",
                  "apps/player/src/music_library.")),
     "final-path-write": ("a write to the final path leaves a truncated file after a full disk or a crash: replace the file "
                          "whole (writeFileReplacing / writeFileAsync in protocol/async_file_writer.h, writeTextFileAtomic, "
@@ -223,6 +225,9 @@ RULES = {
                     "LatestRequest (libdesk-ui core/latest_request.h: begin, cancel, current)",
                     CPP_DIRS, CPP, r"\+\+m_\w*(?:Generation|Serial|Seq|Request|Ticket|Epoch)\w*\b",
                     ("libdesk-ui/src/core/latest_request.",)),
+    "log-names": ("every log line reaches the log file, and a report holds that file: a user's own words go in as "
+                  "Private{...} (protocol/log.h); paths and addresses are hidden without it", CPP_DIRS + ("protocol/",), CPP,
+                  r"\b(?:k?[Ll]og(?:ger)?\s*\.\s*(?:debug|info|warn|error)|log(?:Debug|Info|Warn|Error))\s*\(", ()),
     "settings-file": ("a settings or data file that [file] in protocol/settings-scopes.toml does not list: say there which "
                       "part of an exported setup carries it, or that it is never exported (docs/setup-file.md)",
                       CPP_DIRS + ("protocol/",), CPP + (".rs",),
@@ -300,6 +305,25 @@ def whole_seconds(text, name):
     return bool(name) and re.search(rf"\b{re.escape(name)}\s*=\s*std::chrono::(?:seconds|minutes|hours)\(", text) is not None
 
 
+# What holds a user's own words by its name: file names, titles, typed text, networks, workspaces, events, the login name.
+USER_WORDS = re.compile(r"(?<!configRootPath\(\)\.)\bfilename\(\)|\bdisplayName\(\)|\b\w*(?:[Tt]itle|[Ss]sid|[Pp]assage|[Pp]laylist)\b(?!\s*\()|"
+                        r"\bm_(?:filter|\w*[Qq]uery|searchText|plainText)\b|\b(?:query(?!->)|typed|keysym|codepoint|calendarName|user)\b|"
+                        r"\b\w*[Ww]orkspace\w*(?:\(\))?(?:->|\.)name\b|getenv\(\"USER\"\)")
+
+
+def log_names(text, rx):
+    """Log calls with an argument that names a user's own words outside Private{...}. `x.empty()` and `x.size()` say none."""
+    hits = []
+    for m in rx.finditer(text):
+        call = re.sub(r'"(?:\\.|[^"\\\n])*"', lambda s: s[0] if s[0] == '"USER"' else '""', text[m.end() - 1:m.end() + 3000])
+        call = call[:_span_end(call, 0, "(", ")")]
+        for hidden in iter(lambda: re.search(r"\bPrivate(?:Quotes)?\{", call), None):
+            call = call[:hidden.start()] + call[_span_end(call, hidden.end() - 1, "{", "}") + 1:]
+        if USER_WORDS.search(re.sub(r"[\w.>-]+(?:\.|->)(?:empty|size|length|has_value)\(\)", "", call)):
+            hits.append(m.group(0))
+    return hits
+
+
 def claimed_files():
     """The file names that [file] in the scopes data lists."""
     listed = tomllib.loads(read(SCOPES)).get("file", {})
@@ -331,6 +355,8 @@ def scan():
                 hits = async_hits(text, rx)
             elif rule == "main-io":
                 hits = outside_workers(text, rx)
+            elif rule == "log-names":
+                hits = log_names(text, rx)
             elif rule == "clipboard-wait":
                 hits = outside_function(text, rx, "ClipboardService::drainPendingWrites")
             elif rule == "shell-timer":

@@ -1,0 +1,21 @@
+--- a/xwayland/xwm.c
++++ b/xwayland/xwm.c
+@@ -1410,6 +1410,18 @@
+ 		return;
+ 	}
+ 
++	// A client that creates and maps its window in one go sets its state before
++	// property changes are selected on it, so no PropertyNotify tells of it, and
++	// xsurface_set_net_wm_state() overwrites it once the window is mapped.
++	xcb_get_property_cookie_t cookie =
++		get_property(xwm, ev->window, xwm->atoms[NET_WM_STATE]);
++	xcb_get_property_reply_t *reply =
++		xcb_get_property_reply(xwm->xcb_conn, cookie, NULL);
++	if (reply != NULL) {
++		read_surface_net_wm_state(xwm, xsurface, reply);
++		free(reply);
++	}
++
+ 	wl_signal_emit_mutable(&xsurface->events.map_request, NULL);
+ 	xcb_map_window(xwm->xcb_conn, ev->window);
+ }

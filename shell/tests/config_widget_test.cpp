@@ -196,5 +196,25 @@ int main() {
   const WidgetBarCapsuleSpec groupSpec = capsuleSpecFromGroup(bar, group);
   ok = expect(groupSpec.borderWidth == 2.5F, "capsule group border width reaches the resolved spec") && ok;
 
+  // The Windows taskbar starts with the dock's apps and keeps a list of its own, an empty one included.
+  const auto taskbarPins = [](const char* own, std::vector<std::string> dock) {
+    Config config;
+    noctalia::config::seedBuiltinWidgets(config);
+    if (!dock.empty()) {
+      config.dock.pinned = std::move(dock);
+    }
+    if (own != nullptr) {
+      const auto table = toml::parse(own);
+      config.widgets["windows_taskbar"] = noctalia::config::readBarWidgetConfig("windows_taskbar", table, config);
+    }
+    noctalia::config::seedTaskbarPins(config);
+    return config.widgets["windows_taskbar"].getStringList("pinned", {"no list"});
+  };
+  using Apps = std::vector<std::string>;
+  ok = expect(taskbarPins(nullptr, {}) == Config{}.dock.pinned, "the first Windows taskbar has the dock's apps") && ok;
+  ok = expect(taskbarPins("icon_scale = 1.0", {"org.example.Mail"}) == Apps{"org.example.Mail"}, "it follows the dock") && ok;
+  ok = expect(taskbarPins("pinned = [\"a\"]", {}) == Apps{"a"}, "a list of its own stays") && ok;
+  ok = expect(taskbarPins("pinned = []", {}).empty(), "a taskbar the user emptied stays empty") && ok;
+
   return ok ? 0 : 1;
 }

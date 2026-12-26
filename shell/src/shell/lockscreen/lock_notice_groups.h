@@ -20,7 +20,7 @@ struct LockNoticeGroup {
   bool operator==(const LockNoticeGroup&) const = default;
 };
 
-// Unseen history entries grouped by app (desktop entry, else app name), the newest group first.
+// Unseen history entries grouped by app (desktop entry, else app name), the newest group first; no ended timers.
 [[nodiscard]] std::vector<LockNoticeGroup> groupUnseenNotices(const std::deque<NotificationHistoryEntry>& history);
 
 // The lock cards' only source of notice groups: the shell groups its own history, `noctalia lock` reads Shell1.

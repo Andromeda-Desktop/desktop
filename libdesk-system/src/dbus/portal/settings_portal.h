@@ -46,8 +46,8 @@ public:
   void setNoteReminders(bool on);
   // org.andromeda.appearance language: the shell's language tag; empty means each app reads its locale environment.
   void setLanguage(const std::string& language);
-  // org.andromeda.appearance glass-tint, glass-blur, glass-lens, window-glass-tint and window-glass-blur (0..1),
-  // edge-reflection, reduce-transparency and compositor-blur (1 = on): apps take the same glass material as the shell.
+  // org.andromeda.appearance glass-tint, glass-blur, glass-lens, window-glass-tint, window-glass-blur and
+  // edge-reflection-strength (0..1), edge-reflection, reduce-transparency and compositor-blur (1 = on): apps take the same glass material as the shell.
   // Installed older apps read glass, frost, liquid, glass-style, liquid-tint and liquid-blur, set from the same sliders.
   void setGlass(const glass::Settings& settings, bool compositorBlur);
   // org.gnome.desktop.wm.preferences button-layout: GTK and Chromium title bars show minimize, maximize and close
@@ -83,6 +83,7 @@ public:
     std::uint32_t reduceTransparency = 0;
     std::uint32_t compositorBlur = 0;
     std::uint32_t edgeReflection = 1;
+    double edgeReflectionStrength = 0.5;
     double glass = 0.5;
     double frost = 0.4;
     double liquid = 0.5;

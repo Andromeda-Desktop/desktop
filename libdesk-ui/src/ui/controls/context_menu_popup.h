@@ -108,6 +108,9 @@ public:
   void setOnDismissed(std::function<void()> callback);
   // Left (-1) / Right (+1) while open, for menu bars that move to the next menu; runs after the key handler returns.
   void setOnNavigate(std::function<void(int)> callback);
+  // The row that a key press picks while the menu is open, for rows that show a shortcut; none: the menu's own keys.
+  using RowForKey = std::function<std::optional<std::size_t>(std::uint32_t sym, std::uint32_t modifiers)>;
+  void setRowForKey(RowForKey row);
   using SubmenuReady = std::function<void(std::vector<ContextMenuControlEntry>)>;
   using SubmenuLoader = std::function<void(std::int32_t, SubmenuReady)>;
   void setSubmenuLoader(SubmenuLoader load, std::function<void(std::int32_t)> closed);
@@ -207,6 +210,7 @@ private:
   std::function<void(const ContextMenuControlEntry&)> m_onActivate;
   std::function<void()> m_onDismissed;
   std::function<void(int)> m_onNavigate;
+  RowForKey m_rowForKey;
   ShadowStyle m_shadowConfig;
   // Deferred popup callbacks must not dereference this after an owner (for
   // example, a plugin panel being unregistered) destroys the popup.

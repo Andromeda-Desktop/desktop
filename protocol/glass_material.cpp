@@ -141,7 +141,8 @@ namespace glass {
     // No sharp lens layer: the bezel bends the blurred backdrop, so the blur reaches the edge with no hard band.
     return {
         .tint = tint, .level = std::lerp(0.1F, 1.0F, std::clamp(settings.lens, 0.0F, 1.0F)),
-        .rim = settings.edgeReflection ? at(settings.lens, 0.4F, 1.0F, 1.0F) : 0.0F, .lens = 0.0F, .clarity = clarity,
+        .rim = settings.edgeReflection ? at(settings.lens, 0.4F, 1.0F, 1.0F) * std::clamp(settings.edgeReflectionStrength, 0.0F, 1.0F) : 0.0F,
+        .lens = 0.0F, .clarity = clarity,
         .blurStrength = blurStrength(clarity), .dense = kind == Kind::Tooltip ? 0.5F * kDenseOverlay : kDenseOverlay
     };
   }

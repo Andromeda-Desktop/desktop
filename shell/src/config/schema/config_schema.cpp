@@ -1386,7 +1386,7 @@ namespace noctalia::config::schema {
               }
           ),
           field(&WallpaperAutomationConfig::intervalSeconds, "interval_seconds", kWallpaperAutomationIntervalRange),
-          // order accepts case-insensitive random|alphabetical.
+          // order accepts case-insensitive random|alphabetical|time-of-day.
           custom<WallpaperAutomationConfig>(
               "order",
               [](const toml::table& tbl, WallpaperAutomationConfig& out, std::string_view parentPath,
@@ -1396,7 +1396,9 @@ namespace noctalia::config::schema {
                   if (auto parsed = enumFromKey(kWallpaperAutomationOrders, lowered)) {
                     out.order = *parsed;
                   } else {
-                    diag.warn(joinPath(parentPath, "order"), "expected random|alphabetical, got \"" + *v + "\"");
+                    diag.warn(
+                        joinPath(parentPath, "order"), "expected random|alphabetical|time-of-day, got \"" + *v + "\""
+                    );
                   }
                 } else {
                   warnWrongType(
@@ -1418,6 +1420,10 @@ namespace noctalia::config::schema {
                   .choices = enumChoices(kWallpaperAutomationOrders),
               }
           ),
+          pathStringField(&WallpaperAutomationConfig::morning, "morning"),
+          pathStringField(&WallpaperAutomationConfig::day, "day"),
+          pathStringField(&WallpaperAutomationConfig::evening, "evening"),
+          pathStringField(&WallpaperAutomationConfig::night, "night"),
       };
       return s;
     }
@@ -3035,6 +3041,7 @@ namespace noctalia::config::schema {
       static const Schema<DockMonitorOverride> s = {
           field(&DockMonitorOverride::match, "match"),
           optionalBoolField(&DockMonitorOverride::enabled, "enabled"),
+          optionalEnumField(&DockMonitorOverride::place, "place", kDockPlaces),
           optionalEnumField(&DockMonitorOverride::position, "position", kDockEdges),
           optionalBoolField(&DockMonitorOverride::activeMonitorOnly, "active_monitor_only"),
           optionalIntField(&DockMonitorOverride::iconSize, "icon_size", kDockIconSizeRange),
@@ -3096,6 +3103,7 @@ namespace noctalia::config::schema {
             &DockConfig::enabled, "enabled",
             RowSpec{.section = "dock", .group = "general", .tags = "launcher apps"}
         ),
+        enumField(&DockConfig::place, "place", kDockPlaces),
         enumField(
             &DockConfig::position, "position", kDockEdges,
             RowSpec{

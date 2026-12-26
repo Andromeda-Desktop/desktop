@@ -80,6 +80,8 @@ RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-
 COPY control /tmp/control
 RUN apt-get -o Acquire::Retries=5 update && mk-build-deps -i -r -t "apt-get -y -qq --no-install-recommends" /tmp/control
 RUN apt-get install -y -qq --no-install-recommends ccache
+# The Rust of debian/rules, for the cargo fetch before the build.
+ENV PATH=/usr/lib/rust-1.97/bin:\$PATH
 DOCKER
 
 # Packages from our apt repo that the distro lacks (tools/deb-xwayland-satellite.sh).
@@ -114,20 +116,18 @@ docker run --rm --network host --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" -v 
   ccache --show-stats --verbose | tee /o/ccache-stats.log
   [ "$built" = 0 ] || exit 11
   # A unit release: the other debs are empty.
-  if [ -n "$ONLY_DEBS" ]; then
-    for deb in /o/*.deb; do name=$(basename "$deb"); case " $ONLY_DEBS " in *" ${name%%_*} "*) ;; *) rm "$deb" ;; esac; done
-  fi
+  [ -z "$ONLY_DEBS" ] || tools/deb-only.sh /o $ONLY_DEBS || exit 11
   # andromeda-link comes from the Link release, not this source; install every other package. An app build installs
-  # only its release unit: the other debs are empty. What the unit needs from the core (andromeda-preview) comes from
-  # the published apt repo of this base.
-  [ -z "$ANDROMEDA_APP" ] || echo "deb [signed-by=/o/src/andromeda-release.asc] $LINK_REPO ./" > /etc/apt/sources.list.d/andromeda.list
+  # only its release unit: the other debs are empty. What an app needs from the core (andromeda-preview) and a unit from
+  # another one (the greeter needs andromeda-greetd) comes from the published apt repo of this base.
+  [ -z "$ANDROMEDA_APP$ONLY_DEBS" ] || echo "deb [signed-by=/o/src/andromeda-release.asc] $LINK_REPO ./" > /etc/apt/sources.list.d/andromeda.list
   apt-get -o Acquire::Retries=5 update
   if [ -n "$ANDROMEDA_APP" ]; then
     debs=$(ls /o/andromeda-"$ANDROMEDA_APP"_*.deb 2> /dev/null)
-    [ "$ANDROMEDA_APP" != libdesk ] || debs="$debs $(ls /o/andromeda-files_*.deb /o/andromeda-terminal_*.deb /o/andromeda-player_*.deb /o/andromeda-viewer_*.deb /o/andromeda-calculator_*.deb /o/andromeda-editor_*.deb /o/andromeda-notes_*.deb /o/andromeda-markup_*.deb)"
+    [ "$ANDROMEDA_APP" != libdesk ] || debs="$debs $(ls /o/andromeda-files_*.deb /o/andromeda-terminal_*.deb /o/andromeda-player_*.deb /o/andromeda-viewer_*.deb /o/andromeda-calculator_*.deb /o/andromeda-time_*.deb /o/andromeda-store_*.deb /o/andromeda-editor_*.deb /o/andromeda-notes_*.deb /o/andromeda-markup_*.deb)"
   else
     debs=$(ls /o/*.deb /o/extra/*.deb 2> /dev/null | grep -v "/andromeda_\|/andromeda-dbgsym_")
-    [ -z "$ANDROMEDA_CORE" ] || debs=$(echo "$debs" | grep -v "/andromeda-\(files\|player\|viewer\|calculator\|editor\|notes\|markup\|terminal\|libdesk\)_")
+    [ -z "$ANDROMEDA_CORE" ] || debs=$(echo "$debs" | grep -v "/andromeda-\(files\|player\|viewer\|calculator\|editor\|time\|store\|notes\|markup\|terminal\|libdesk\)_")
   fi
   apt-get install -y -qq $debs 2>&1 | tee /o/install.log || exit 12
 ' || status=$?

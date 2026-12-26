@@ -26,6 +26,9 @@ class TextureManager;
 // Decode steps beyond scaling; part of the cache key, so one file can be resident with different options.
 struct TextureDecodeOptions {
   bool centerSquareCrop = false;
+  // For a large file shown small: reads a copy kept on disk, 512, 1024 or 2048 px on its long edge. Every request that
+  // one of these serves shares its texture, so a page that shows the file in several sizes decodes it once.
+  bool smallCopy = false;
   int blurRadius = 0;
   std::uint64_t sourceStamp = 0; // file size and mtime: a rewritten file is a new key; 0 = not stamped
   [[nodiscard]] bool operator==(const TextureDecodeOptions&) const = default;

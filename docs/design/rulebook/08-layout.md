@@ -1,19 +1,102 @@
 ## 8. Layout and composition
 
 - **Bar:** islands 32 high at the chrome gap (8) from the screen edge. Windows start at 8 + 32 + 8 = 48 from that edge.
-- **Islands:** left (app + workspaces), center (rest pill, morphs), right (status + clock). Each island is its own
-  glass capsule; no full-width bar.
+- **Islands:** left two (launcher + workspaces, then the app), center (rest pill, morphs), right two (tools, then status).
+  Each island is its own glass capsule; no full-width bar. The app's island alone changes with the app and ends at 200; a longer
+  name is cut and its tooltip gives it whole (user, 2026-12-23).
+- **Tools (every layout):** what the user reaches for sits apart from the state of the system: tray apps, Shelf,
+  clipboard, capture (user, 2026-12-23). The tray is first, so an app coming or going moves none of the others. The
+  Shelf says how many files it holds and takes files dropped on it; the clipboard shows a check for 1.5 s after a copy,
+  and its tooltip gives the last text, not while the screen is shared. A bar whose user rearranged any lane gets no
+  tools: it stays as it is (user, 2026-12-24).
+- **Taskbar (Windows layout):** nothing on it moves or resizes because of what is open or running (user, 2026-12-23).
+  Start keeps one place, set by the bar's width alone; apps are added after it. Left of Start are fixed places of
+  160, 8 apart, 12 from the edge and 16 from Start: none below 1112, one from there, two from 1280, three from 1448,
+  four from 1616.
+  Search is a pill from 1800 up, a cell below that. Live content appears only inside those places.
+  A bar whose user put something else left of Start keeps its icons centred, as before (user, 2026-12-24).
+- **Live places:** at rest they say, in this order, what the user left (as beside the clock), the weather with its next
+  change, the next event, and a Focus one press away; with fewer places the Focus stays out first, then a distant event,
+  then the weather, while an event at hand or a running Focus goes before all (`live_rest_plan.h`). Each is a soft plate
+  (fill_1, r 12), so a button belongs to its words. A running thing (call, recording, timer, paused job, file job, transfer,
+  planned shutdown) takes an empty place, then the last one that rests, and keeps it until it ends; the next one waits as
+  "+1". A call, a recording or a timer never waits: the least important job that shows makes room. Faces cross in place on fade / fade_out,
+  the ring is accent, and the place under the pointer never changes. A bar with places shows no activity card, except
+  for a ringing call.
+  While the screen is shared or recorded a place names nothing: "Phone call", "Paused job", "Event", and no tooltip
+  (user, 2026-12-24).
+- **Stats (every layout):** the computer's numbers, always in the bar: up to three plain values without names, in the
+  user's order, by default processor load, memory in use and processor temperature ("12%", "24G", "54°"). Before each stands
+  its symbol, 14 high on whole pixels: a chip, a memory bar, a graphics card or a thermometer that fills up to the real
+  level, and at least 2, so a low level still shows; the network's arrows do not fill, for its speed has no top. The sign
+  behind the digits is small, in label_2. A temperature turns to the warning colour from 95° and back under 90°; nothing
+  else changes colour. Their names are in the tooltip. The first symbol stands 9 from the start and the last value 9 from
+  the end, whatever they say, 8 apart at their usual width; that width comes from the widest usual value of each, so the pill never moves while they change. A value
+  this computer cannot read is left out; one that stops for a while (a graphics card asleep) says "–". A press opens the
+  card with the processor, the graphics and the memory over the last three minutes, the busiest app and the way to
+  Activity; a right-click picks the values, three at most, and a fourth waits until one is off (user, 2026-12-25). While a
+  game is open the pill shows a set of its own, by default the frame rate after a gamepad and the graphics temperature
+  (the processor's where the graphics have no sensor); the values fade out and the others in, and back when it closes. They
+  are read every 4 s, every 10 s on battery, and not at all under a fullscreen window. They stand before the clock in
+  the islands bar, in the first place left of Start on the taskbar from two places up, and before the live capsules of
+  the macOS bar, which have one capsule less beside them below 1920.
+- **A game in the stats card:** while a game is open its card starts with the game: how fast it draws, its 1% low and the
+  slowest frame of each tenth of a second as a line, where an orange dot is a stutter. Then a frame limit (whole parts
+  of the display's rate, kept for each game), the volume of the game and of the voice chat when they play something,
+  a screenshot, a recording, the microphone, and Close Game, which asks for a second press. Nothing in it moves when a
+  value changes. It reads the frame rate once a second, and only while it is open.
+- **Around the game:** Super+G over a fullscreen game makes its picture 65.5% of the display in both directions, 13.2% from
+  the top, and puts the same tools around it: its name, Back to Game and Close Game above, what it does and the
+  computer's readings on the left, the volumes on the right, the frame limit, the screenshot, the recording and the
+  microphone below. Everywhere else the desktop is blurred under `card` at 60%. The game keeps its size, is told nothing
+  and draws on; Escape, Super+G or a press on it goes back, and a crashed shell gives it the display back too. With a
+  game in a window, or none, Super+G opens the stats card (user, 2026-12-25).
+- **Beside the clock (islands bar):** the stats before it, a live pill as wide as the clock (160) after it, 8 from it; the
+  clock stays in the middle of the screen. The live pill says the most urgent of everything (user, 2026-12-25): what the
+  user started (a timer, a copy, a transfer, an install, a paused job), a login code (2 min), an event from 60 min before
+  to 10 min in or a Focus with an end, a finished download (5 min), the song, rain within two hours, a meeting that goes
+  on, the last file. Only without a file it says how long it stays free or dry, or offers a Focus. While something runs, a
+  code or a download waits as "+1" and is in the card. A user can put a second live pill (`live_left`) before the clock:
+  then that one holds what they left, and the one after the clock what is ahead: what
+  the user started, an event from 60 min before to 10 min in, rain within two hours,
+  a running Focus, how long a meeting lasts, then how long it stays free or dry, with a Focus of 25 min one press away
+  (user, 2026-12-23). The offer never replaces a Focus or Do Not Disturb that is on: the pill names that one. A pill
+  is never empty for show: with nothing true to say it is not drawn, and its room stays, so the clock never moves. The
+  words change under the pointer to what a press does; only a running thing has a button. Names are left out while the
+  screen is shared or recorded, and a login code is not shown at all; it leaves the pill as soon as it is copied, wherever
+  that was (user, 2026-12-24). The clock keeps a call and a recording,
+  and its cards open under it (§9.2).
+  A bar whose user rearranged any lane gets neither the pills nor the tools: it stays as it is (user, 2026-12-24).
+- **Timers (every layout):** all timers share one pill, place or capsule, which says the next to end and, from two on,
+  how many in its ring: "Tea 6:12", "1h 04" from an hour on, without a name the time alone; in a place "Tea" over
+  "6:12 left". Its button pauses; paused, the ring and the name are label_2,
+  and it stays 4 s before the next to end takes over, so a second press goes on with the same one. Ended, it says "Done" beside a bell on an
+  accent round, and its button (a check) stops it. In Andromeda it keeps the pill after the clock until the last timer is
+  stopped, before an event and before other running things, which wait as "+1" (user, 2026-12-23). It never shows in the
+  clock's island while it counts; when it ends, its notice opens there. A press opens the timer card at it (§9.2).
+- **Live capsules (macOS layout):** the same things in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
+  one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first says what
+  the user left, the second what is ahead; one alone says what is about to happen, else what the user left.
+- **Narrow bars:** a pill, place or capsule without room for its words becomes its symbol alone, as wide as high, with the
+  ring while something counts. A press opens the card of everything live. Pills from 968 to 1224, places from 992 to 1112,
+  the capsule below 1280. Nothing live floats over windows in its stead, except a ringing call, and that not while the
+  card is open. A side bar has no pills: its clock shows what runs.
 - **Sheets under islands:** 8 below the island, aligned to the island's outer edge (right sheet: right edges equal).
-- **Dock:** 8 from the bottom edge, centred. Windows end 8 above it when it is not set to hide.
+- **Dock:** 8 from the bottom edge, centred, or a pill of the panel (§9.4). Windows end 8 above it when it is not set to hide.
 - **Tiling:** 8 between windows and between a window and the screen, bar or dock. Maximize keeps the 8 gaps and the
   radius; fullscreen removes both.
-- **Window content:** page padding 24; content column max 640 for forms; beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.
-- **Settings pages** (user, 2026-12-23): one column of cards, max 720 (960 for a page of pictures or charts), until the
-  window gives two columns at least 480 each; then two columns, 24 apart, each max 720, read left then right. A picture
-  or display card leads across both. The sidebar beside two columns is 280 wide, with rows of 36 in a window at least
-  1240 high. The page never leaves its sidebar: side margins stop at 72, and the sidebar and the page centre as one
-  block in a wider window. The window title stands over the middle of the page. A card does not change column when a
-  row in it appears or folds.
+- **File jobs in a bar:** a copy or move shows from whichever app started it. When it waits for an answer, its place names
+  the file and says "Asks you": the shell never answers for that app. While the screen is shared or recorded no file is
+  named (user, 2026-12-24).
+- **Window content:** page padding 24; content column max 640 for forms (a Settings page of pieces is not one); beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.
+- **Settings** (user, 2026-12-24: "the same design our all app uses", "not everything needs to be list"): the first
+  screen shows every page at once in five columns under a picture each; a taller window gives its rows and gaps more
+  air, never an empty foot. A page stands in one card r 16 inset 8 on the glass, beside a sidebar (w 240) that names
+  every page and never moves; the first screen leads to it with a plain fade. The page is at most 960 wide and starts one page
+  padding right of its card's edge. Its settings are pieces, not one list: a choice is a row of pictures (80 x 50), an
+  amount a slider, an on or off thing one small piece, two to four side by side, 16 apart; lists are for devices and
+  other things people add. The common settings come first, the rare ones further down the same page under More. Pages
+  still made of rows keep their cards: one column up to 720, two once the window gives each at least 480.
 - **App windows** follow §9.17: flush columns for places, items and page.
 - **Document apps** (Viewer, Terminal, Files), until their redesign to §9.17, share one chrome: glass window, sidebar (w 240) on the glass, content
   in a card r 16 inset 8 under one 40 caption. The chrome above the content is one band; no title bar repeats the
@@ -29,6 +112,10 @@
   a window's commands (Files), the palette covers the content and lists all of them; one that cannot run now is dimmed and says so.
 - **The More menu ("…") is short:** up to six commands people open it for, then one submenu per group with something
   to run now. A menu past ten rows is a list to search: the palette, and the shortcut sheet on F1, hold the rest.
+- **Settings, Games:** three pictures say how games feel on every display: Smooth (whole pictures), Fast (each frame at
+  once, which can tear) and Cool (60 frames a second at most). Under them the key of the game tools, the games that were
+  played with a frame limit each, and what the stats pill shows while a game is open, in the rows of the Bar page. The
+  page says only what is so: a game shows once it was played, because its limit goes by the id its window has.
 - **Settings More options:** rare rows sit in named clusters with an in-page index (Changed filter, changed dot,
   scroll tracking). Opening More shows only that view. At window width >= 1400: main sidebar + More; below it the
   main sidebar hides and the More index takes its place, with a back link on top.

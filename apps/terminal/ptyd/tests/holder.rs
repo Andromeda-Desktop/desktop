@@ -430,6 +430,44 @@ fn snapshot_replaces_the_tail_it_covers() {
     );
 }
 
+/// A resting session holds a packed snapshot and no output; a window that attaches gets the same bytes back.
+#[test]
+fn a_resting_session_trades_its_output_for_a_snapshot() {
+    let (_dir, path) = start(Config {
+        rest: Duration::ZERO,
+        ..Config::default()
+    });
+    let mut first = TestClient::connect(&path);
+    let (id, _fd) = first.spawn(&["sh", "-c", "head -c 300000 /dev/zero | tr '\\0' a; exec cat"]);
+    let state: Vec<u8> = (0..700_000u32).flat_map(|i| (i / 7).to_le_bytes()).collect();
+    let mut end = 0;
+    let mut answered = 0;
+    while answered < 300_000 {
+        match first.recv().0 {
+            HolderMsg::Output { offset, bytes, .. } => end = offset + bytes.len() as u64,
+            HolderMsg::WantSnapshot { .. } => {
+                first.send(ClientMsg::Snapshot { id, offset: end, blob: state.clone() });
+                answered = end;
+                // The rest of the output may stay under the size a snapshot is asked for.
+                if end >= 256 << 10 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    drop(first);
+
+    let mut second = TestClient::connect(&path);
+    wait_for_orphans(&mut second);
+    second.send(ClientMsg::Attach { id });
+    let (HolderMsg::Attached { offset, snapshot, .. }, _) = second.recv() else {
+        panic!("not attached")
+    };
+    assert_eq!(offset, answered);
+    assert!(snapshot == state, "the snapshot changed while it was packed");
+}
+
 #[test]
 fn attached_output_flows_past_the_tail_cap_without_a_snapshot() {
     let cap = 4096;

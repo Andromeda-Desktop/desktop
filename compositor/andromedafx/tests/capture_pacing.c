@@ -49,6 +49,14 @@ static void request_frame(struct wlr_surface* surface, struct wl_client* client)
   wl_list_insert(&surface->current.frame_callback_list, wl_resource_get_link(callback));
 }
 
+static int input_regions;
+static void* input_region_surface;
+static void note_input_region(struct wl_listener* listener, void* data) {
+  (void)listener;
+  input_regions++;
+  input_region_surface = data;
+}
+
 static void frame(struct wlr_scene_surface* surface, struct wlr_scene_output* output) {
   struct wlr_scene_frame_done_event event = {.output = output, .when = {1, 0}};
   wl_signal_emit_mutable(&surface->buffer->events.frame_done, &event);
@@ -137,6 +145,18 @@ int main(void) {
   extents = pixman_region32_extents(&capture_output->pending_commit_damage);
   CHECK((extents->x2 - extents->x1) * (extents->y2 - extents->y1) == 24 * 24);
   capture->transform = WL_OUTPUT_TRANSFORM_NORMAL;
+
+  // A commit that only brings a new input region draws no frame: the scene reports it, and no other commit.
+  struct wl_listener input_region = {.notify = note_input_region};
+  wl_signal_add(&desktop->events.input_region, &input_region);
+  const uint64_t hit = wlr_scene_hit_serial(desktop);
+  wl_signal_emit_mutable(&surface.events.commit, &surface);
+  CHECK(input_regions == 0 && wlr_scene_hit_serial(desktop) == hit);
+  surface.current.committed = WLR_SURFACE_STATE_INPUT_REGION;
+  wl_signal_emit_mutable(&surface.events.commit, &surface);
+  CHECK(input_regions == 1 && input_region_surface == &surface && wlr_scene_hit_serial(desktop) != hit);
+  surface.current.committed = 0;
+  wl_list_remove(&input_region.link);
 
   wl_signal_emit_mutable(&surface.events.destroy, &surface);
   wlr_scene_node_destroy(&desktop->tree.node);

@@ -36,6 +36,8 @@ public:
   // A menu opens or closes: an app may fill it in first (dbusmenu AboutToShow).
   using Ready = std::function<void(const DbusMenuNode&)>;
   virtual void prepare(const DbusMenuNode& menu, Ready ready) { ready(menu); }
+  // The menus' rows come with prepare() and not before.
+  [[nodiscard]] virtual bool fillsOnOpen() const noexcept { return false; }
   virtual void retryLoad() {}
   virtual void closed(std::int32_t /*id*/) {}
   virtual void activate(std::int32_t id) = 0;
@@ -57,6 +59,7 @@ public:
   [[nodiscard]] const std::string& service() const noexcept { return m_service; }
   [[nodiscard]] const std::string& path() const noexcept { return m_path; }
   void prepare(const DbusMenuNode& menu, Ready ready) override;
+  [[nodiscard]] bool fillsOnOpen() const noexcept override { return true; }
   void retryLoad() override;
   void closed(std::int32_t id) override;
   void activate(std::int32_t id) override;

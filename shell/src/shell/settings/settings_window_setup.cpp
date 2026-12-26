@@ -1296,10 +1296,13 @@ void SettingsWindow::onSetupAnswered(bool kept) {
 }
 
 void SettingsWindow::addSetupContent(float scale) {
-  if (m_selectedSection != "your-setup") {
+  if (!settings::settingsPageHasPart(m_selectedSection, "your-setup")) {
     if (m_setup != nullptr) {
       m_setup->pageHidden();
     }
+    return;
+  }
+  if (m_buildPart != "your-setup") {
     return;
   }
   if (m_config == nullptr) {

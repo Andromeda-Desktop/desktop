@@ -72,7 +72,7 @@ Snapshots are intentionally frozen for each switcher session rather than streame
 | ---------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | Lock session     | <IpcCommand command="session lock" />             | Lock the current session. `loginctl lock-session` uses the same path when Andromeda is running. |
 | Lock down        | <IpcCommand command="session lock-down" />        | Lock with face and fingerprint unlock off until you type your password.                         |
-| Suspend system   | <IpcCommand command="session suspend" />          | Suspend without locking first.                                                                  |
+| Suspend system   | <IpcCommand command="session suspend" />          | Suspend; **Lock Before Sleep** (on by default) decides whether the session locks first.         |
 | Lock and suspend | <IpcCommand command="session lock-and-suspend" /> | Lock the session, then suspend once the lock is active.                                         |
 | Log out          | <IpcCommand command="session logout" />           | End the graphical session through UWSM when active, otherwise compositor-native when available. |
 | Reboot           | <IpcCommand command="session reboot" />           | Reboot the system.                                                                              |

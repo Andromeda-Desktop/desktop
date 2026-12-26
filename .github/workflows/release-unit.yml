@@ -40,7 +40,7 @@ jobs:
       ANDROMEDA_VERSION: ${{ needs.version.outputs.version }}
     steps:
       - name: Tools
-        run: pacman -Syu --noconfirm --needed git ccache zstd github-cli
+        run: pacman -Syu --noconfirm --needed git ccache zstd github-cli python
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -105,6 +105,14 @@ jobs:
           restore-keys: ccache-deb-${{ matrix.base }}-
       - name: Packages
         run: ANDROMEDA_CORE=1 tools/ubuntu-deb.sh --clean ${{ matrix.base }}
+      - name: Symbols
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISTRO: ${{ matrix.base == 'testing' && 'debian' || 'ubuntu' }}
+        run: |
+          shopt -s nullglob
+          tools/symbols-pack.sh "$TAG" "$HOME/.cache/andromeda-ubuntu/deb-${{ matrix.base }}" symbols "$DISTRO"
+          tools/release-publish.sh "$TAG" - "$DEB_VERSION" symbols/*
       - name: Repository
         env:
           GH_TOKEN: ${{ github.token }}

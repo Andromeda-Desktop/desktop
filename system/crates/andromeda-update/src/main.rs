@@ -28,7 +28,7 @@ fn xdg(var: &str, fallback: &str) -> Result<PathBuf> {
 }
 
 fn main() -> Result<()> {
-    andromeda_rt::init_log();
+    andromeda_rt::crash::init("andromeda-update");
     andromeda_rt::run(andromeda_rt::BLOCKING_THREADS, serve)
 }
 

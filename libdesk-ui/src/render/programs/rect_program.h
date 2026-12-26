@@ -1,10 +1,13 @@
 #pragma once
 
+#include "render/core/damage_region.h"
 #include "render/core/mat3.h"
 #include "render/core/shader_program.h"
+#include "render/programs/clip_space.h"
 
 #include <GLES2/gl2.h>
 #include <array>
+#include <optional>
 #include <vector>
 
 struct RoundedRectStyle;
@@ -30,18 +33,31 @@ public:
 
   // Simple rects (solid fill, convex corners, no dash or shadow) can merge into one draw.
   [[nodiscard]] static bool batchable(const RoundedRectStyle& style) noexcept;
-  // Appends the six vertices of one batchable rect; drawBatched() draws them all with the current GL state.
+  // Whether anything of the rect shows, and how far a batchable one reaches past its box.
+  [[nodiscard]] static bool paints(float width, float height, const RoundedRectStyle& style) noexcept;
+  [[nodiscard]] static float batchPadding(const RoundedRectStyle& style) noexcept;
+  // Whether a batchable rect is its fill and nothing else (no corners, border or soft edge), and the part of any other
+  // that is, where it is worth drawing apart (in the rect's own units).
+  [[nodiscard]] static bool isBare(const RoundedRectStyle& style) noexcept;
+  [[nodiscard]] static std::optional<DamageRect>
+  interior(float width, float height, const RoundedRectStyle& style) noexcept;
+  // Appends the vertices of one batchable rect, leaving `without` out and only as far as it lies `inside` (both in the
+  // rect's own units); drawBatched() draws them all with the current GL state.
   static void appendBatched(
-      std::vector<float>& out, float surfaceWidth, float surfaceHeight, float width, float height,
-      const RoundedRectStyle& style, const Mat3& transform
+      std::vector<float>& out, const ClipSpace& space, float width, float height, const RoundedRectStyle& style,
+      const Mat3& transform, const std::optional<DamageRect>& without = std::nullopt,
+      const std::optional<DamageRect>& inside = std::nullopt
   );
   void drawBatched(const std::vector<float>& vertices) const;
 
 private:
-
   ShaderProgram m_program;
-  ShaderProgram m_batchProgram;
-  std::array<GLint, 6> m_batchAttributes{};
+  struct BatchProgram {
+    ShaderProgram program;
+    std::array<GLint, 6> attributes{};
+  };
+  // Without clips and with them: most frames have no rounded clip open.
+  std::array<BatchProgram, 2> m_batchPrograms;
   GLint m_positionLocation = -1;
   GLint m_surfaceSizeLocation = -1;
   GLint m_quadSizeLocation = -1;

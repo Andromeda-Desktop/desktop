@@ -2,6 +2,7 @@
 // to a lane and then folding it into one of the lane's groups must both keep the lane reporting as
 // overridden, otherwise the lane loses its [Override] badge while overrides.toml still changes it.
 
+#include "async_file_wait.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "tests/async_file_wait.h"
@@ -90,6 +91,8 @@ start = [ "clock", "group:g1" ]
 id = "g1"
 members = [ "network", "bluetooth" ]
 )");
+    // The last ConfigService's own save must not bring the file back.
+    expect(waitWritesLanded(), "saves landed");
     std::filesystem::remove(root / "state" / "andromeda" / "shell" / "overrides.toml");
     ConfigService config;
 
@@ -134,6 +137,8 @@ members = [ "network", "bluetooth" ]
 id = "g2"
 members = [ "battery", "clock" ]
 )");
+    // The last ConfigService's own save must not bring the file back.
+    expect(waitWritesLanded(), "saves landed");
     std::filesystem::remove(root / "state" / "andromeda" / "shell" / "overrides.toml");
     ConfigService config;
 

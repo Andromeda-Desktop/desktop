@@ -26,7 +26,10 @@ core = static_library('index-core',
 )
 core_dep = declare_dependency(link_with: core, include_directories: include_directories('src', '.'), dependencies: [sqlite_dep, dependency('threads')])
 
-index_exe = executable('andromeda-index', 'src/main.cpp', dependencies: core_dep, install: true)
+# The release a crash report names; the packages set ANDROMEDA_VERSION.
+_release = run_command('sh', '-c', 'printf %s "${ANDROMEDA_VERSION:-dev}"', check: true).stdout()
+index_exe = executable('andromeda-index', 'src/main.cpp', dependencies: core_dep,
+  cpp_args: '-DANDROMEDA_RELEASE="' + _release + '"', install: true)
 # The Rust extractor (indexer/extract) builds with cargo into this build dir, next to andromeda-index, which starts
 # it from its own directory.
 cargo = find_program('cargo')

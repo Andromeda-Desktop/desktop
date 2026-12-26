@@ -1,9 +1,14 @@
 # Static kernel power policy for the desktop; see docs/power.md, program step 6.
 
 # Runtime PM for every PCI device, so idle devices (the SOF audio DSP among them) suspend. The drivers on TLP's
-# deny list stay powered.
+# deny list stay powered, and so does an NVIDIA chip without a driver below an Intel port it can fail to wake behind.
+# So does the graphics chip the firmware started while no driver runs it: it may still show the firmware's picture.
+ACTION=="add", SUBSYSTEM=="pci", DRIVER!="?*", ATTR{class}=="0x03*", ATTR{boot_vga}=="1", GOTO="andromeda_power_pci_end"
+ACTION=="add", SUBSYSTEM=="pci", DRIVER!="?*", ATTR{class}=="0x03*", ATTR{vendor}=="0x10de", \
+  ATTRS{vendor}=="0x8086", ATTRS{device}=="0x1901", GOTO="andromeda_power_pci_end"
 ACTION=="add|bind", SUBSYSTEM=="pci", TEST=="power/control", ATTR{power/control}="auto"
-ACTION=="bind", SUBSYSTEM=="pci", DRIVER=="nouveau|radeon|mei_me", ATTR{power/control}="on"
+ACTION=="add|bind", SUBSYSTEM=="pci", DRIVER=="nouveau|radeon|mei_me", ATTR{power/control}="on"
+LABEL="andromeda_power_pci_end"
 
 # USB autosuspend, except devices with a HID interface: a keyboard or mouse that sleeps drops or delays its first
 # input. A device is added before its interfaces, so the HID rule runs second and wins.

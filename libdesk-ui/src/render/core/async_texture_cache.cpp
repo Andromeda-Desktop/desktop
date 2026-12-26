@@ -6,12 +6,16 @@
 #include "render/core/image_file_loader.h"
 #include "render/core/image_source_log.h"
 #include "render/core/texture_manager.h"
+#include "render/core/thumbnail_pipeline.h"
 #include "render/gl_shared_context.h"
 
 #include <algorithm>
+#include <array>
 #include <tuple>
 #include <cerrno>
 #include <cstdint>
+#include <filesystem>
+#include <optional>
 #include <unistd.h>
 #include <utility>
 
@@ -22,6 +26,28 @@ namespace {
   constexpr std::size_t kMaxWorkers = 4;
   constexpr std::size_t kMaxUnusedEntries = 128;
   constexpr std::size_t kMaxUnusedBytes = 64 * 1024 * 1024;
+  constexpr std::array kSmallCopySizes = {512, 1024, 2048};
+
+  // The kept copy that serves a request, or the size asked for.
+  int smallCopySize(int targetSize, const TextureDecodeOptions& options) {
+    if (!options.smallCopy || targetSize <= 0) {
+      return targetSize;
+    }
+    const auto size = std::ranges::lower_bound(kSmallCopySizes, targetSize);
+    return size != kSmallCopySizes.end() ? *size : targetSize;
+  }
+
+  // The kept copy that a decode reads or writes; none when it takes the file itself.
+  std::optional<std::filesystem::path>
+  smallCopyPath(const std::string& path, int targetSize, const TextureDecodeOptions& options) {
+    if (!options.smallCopy
+        || options.centerSquareCrop
+        || options.blurRadius != 0
+        || !std::ranges::contains(kSmallCopySizes, targetSize)) {
+      return std::nullopt;
+    }
+    return thumbnail_pipeline::copyPath(path, targetSize);
+  }
 
 } // namespace
 
@@ -114,7 +140,19 @@ AsyncTextureCache::~AsyncTextureCache() {
 
 namespace {
   std::expected<LoadedImageFile, std::string>
-  decodeImage(const std::string& path, int targetSize, AsyncTextureCache::DecodeOptions options) {
+  decodeImage(
+      const std::string& path, int targetSize, AsyncTextureCache::DecodeOptions options,
+      const std::optional<std::filesystem::path>& smallCopy
+  ) {
+    if (auto copy = smallCopy ? thumbnail_pipeline::readCopy(*smallCopy) : std::nullopt) {
+      return LoadedImageFile{
+          .rgba = std::move(copy->rgba),
+          .width = copy->width,
+          .height = copy->height,
+          .sourceWidth = copy->width,
+          .sourceHeight = copy->height,
+      };
+    }
     auto loaded = loadImageFile(path, targetSize, options.centerSquareCrop);
     if (loaded && options.blurRadius > 0) {
       blurRgba(loaded->rgba, loaded->width, loaded->height, options.blurRadius);
@@ -342,7 +380,9 @@ void AsyncTextureCache::reloadResidentTextures() {
     entry.handle = {};
     entry.failed = false;
 
-    auto loaded = decodeImage(key.path, key.targetSize, key.options);
+    auto loaded = decodeImage(
+        key.path, key.targetSize, key.options, smallCopyPath(key.path, key.targetSize, key.options)
+    );
     if (!loaded) {
       entry.failed = true;
       kLog.warn("failed to reload image after GPU reset: {} ({})", ImageSourceLog::describe(key.path), loaded.error());
@@ -390,19 +430,30 @@ void AsyncTextureCache::workerLoop(std::size_t slot) {
 
     DecodedJob result;
     result.key = key;
+    std::vector<std::uint8_t> unsavedCopy;
+    const auto smallCopy = smallCopyPath(key.path, key.targetSize, key.options); // before the file is read
 
-    if (auto loaded = decodeImage(key.path, key.targetSize, key.options)) {
+    if (auto loaded = decodeImage(key.path, key.targetSize, key.options, smallCopy)) {
       result.rgba = std::move(loaded->rgba);
       result.width = loaded->width;
       result.height = loaded->height;
       result.sourceWidth = loaded->sourceWidth;
       result.sourceHeight = loaded->sourceHeight;
+      if (smallCopy && std::max(result.sourceWidth, result.sourceHeight) > key.targetSize) {
+        unsavedCopy = result.rgba;
+      }
     } else {
       result.failed = true;
       kLog.warn("failed to decode image: {} ({})", ImageSourceLog::describe(key.path), loaded.error());
     }
 
+    const int width = result.width;
+    const int height = result.height;
     pushResult(std::move(result));
+    if (!unsavedCopy.empty()) {
+      // After the picture is handed over: the encoder is slower than the decode.
+      thumbnail_pipeline::writeCopy(*smallCopy, unsavedCopy, width, height);
+    }
   }
 }
 
@@ -459,5 +510,10 @@ void AsyncTextureCache::notifyReady(const RequestKey& key, TextureHandle handle)
 
 AsyncTextureCache::RequestKey
 AsyncTextureCache::makeKey(const std::string& path, int targetSize, bool mipmap, DecodeOptions options) {
-  return RequestKey{.path = path, .targetSize = std::max(0, targetSize), .mipmap = mipmap, .options = options};
+  return RequestKey{
+      .path = path,
+      .targetSize = smallCopySize(std::max(0, targetSize), options),
+      .mipmap = mipmap,
+      .options = options,
+  };
 }

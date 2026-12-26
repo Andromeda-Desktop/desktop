@@ -12,7 +12,8 @@ WatchdogSec=30s
 # CAP_SYS_RESOURCE. CAP_NET_ADMIN creates the hotspot AP interface (nl80211 add interface).
 # CAP_SYS_ADMIN, CAP_SYS_PTRACE and CAP_DAC_READ_SEARCH (stack files are 0400, owned by the task's user): /proc/<pid>/stack
 # for Diagnostics.KernelStacks. CAP_CHOWN gives a new pam_faillock tally file to its user (Login.CreateFaillockTally).
-CapabilityBoundingSet=CAP_SYS_RESOURCE CAP_NET_ADMIN CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_CHOWN
+# CAP_WAKE_ALARM wakes the computer for an alarm (Login.WakeAt).
+CapabilityBoundingSet=CAP_SYS_RESOURCE CAP_NET_ADMIN CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_CHOWN CAP_WAKE_ALARM
 AmbientCapabilities=
 NoNewPrivileges=yes
 ProtectSystem=strict
@@ -29,7 +30,8 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
-ProtectClock=yes
+# Not ProtectClock=: it takes CAP_WAKE_ALARM away. The rest of it holds here: no CAP_SYS_TIME sets the clock, no system
+# call of @clock is allowed, and PrivateDevices= hides /dev/rtc.
 ProtectHostname=yes
 RestrictAddressFamilies=AF_UNIX AF_NETLINK
 RestrictNamespaces=yes

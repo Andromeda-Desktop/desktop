@@ -1,6 +1,7 @@
 #include "check.h"
 #include "output/frame_schedule.h"
 
+using andromeda::frameLacksWindow;
 using andromeda::OutputFrameFollowup;
 using andromeda::outputFrameFollowup;
 using andromeda::TearingCommitRecovery;
@@ -25,6 +26,13 @@ ANDROMEDA_TEST(stoppingCompositorCannotScheduleFrames) {
   wlr_session session{};
   session.active = true;
   CHECK_EQ(outputFrameFollowup(true, &session, false, true), OutputFrameFollowup::None);
+}
+
+ANDROMEDA_TEST(aCaptureNeverGetsAFrameWithoutAWindow) {
+  CHECK(!frameLacksWindow(true, 0, false));
+  CHECK(frameLacksWindow(true, 1, false)); // a screenshot asked while the frame was drawn
+  CHECK(frameLacksWindow(true, 0, true));  // zoom, a mirror or a theme switch began then
+  CHECK(!frameLacksWindow(false, 1, true)); // everything is in the buffer already
 }
 
 ANDROMEDA_TEST(failedCommitUsesDelayedRetry) {
@@ -108,6 +116,18 @@ ANDROMEDA_TEST(theFirstFrameOfAMotionMovesByOneRefresh) {
   // Variable refresh reports no cadence of its own: the mode's rate stands in.
   CHECK_EQ(andromeda::firstFrameStepMs(0, 125'000), 8.0);
   CHECK_EQ(andromeda::firstFrameStepMs(0, 0), 0.0);
+}
+
+ANDROMEDA_TEST(anOutputThatDrewNothingGetsOneFrameEventPerRefresh) {
+  constexpr uint64_t kRefresh = 16'000'000;
+  constexpr uint64_t kPresent = 1'000'000'000;
+  // A rest longer than a refresh: the motion starts at once.
+  CHECK_EQ(andromeda::tickDelayNs(kPresent + 5 * kRefresh, kPresent, kPresent, kRefresh), uint64_t{0});
+  // The frame event 1 ms after a vblank drew nothing: the next one is due at the next vblank.
+  const uint64_t frame = kPresent + 3 * kRefresh + 1'000'000;
+  CHECK_EQ(andromeda::tickDelayNs(frame + 1'000'000, frame, kPresent, kRefresh), kRefresh - 2'000'000);
+  // No known vblank: a refresh after the last frame event.
+  CHECK_EQ(andromeda::tickDelayNs(frame + 1'000'000, frame, 0, kRefresh), kRefresh - 1'000'000);
 }
 
 int main() { return RUN_TESTS(); }

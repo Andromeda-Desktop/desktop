@@ -13,8 +13,14 @@ class Flex;
 
 namespace settings {
 
+  class SettingsControlFactory;
+  struct SettingEntry;
+
   struct SettingsLanguageContext {
     float scale = 1.0F;
+    // The part's rows, those that show now.
+    std::vector<const SettingEntry*> rows;
+    SettingsControlFactory* factory = nullptr;
     const LocaleService* locale = nullptr;
     const xkb::Catalog* catalog = nullptr;
     // (locale id, display name) from loadLocaleNames(); empty while it loads.
@@ -27,8 +33,7 @@ namespace settings {
     std::function<void()> openKeyboard;
   };
 
-  // Language and Region page (.agent/mockups/settings-d6.html §6): Language and Region with a format preview,
-  // then Keyboard.
+  // The system's language and region with a preview of its formats, Andromeda's own language, and the keyboard.
   void addSettingsLanguage(Flex& content, const SettingsLanguageContext& ctx);
 
   // Every supported locale with its glibc display name; blocking (one newlocale each): run it off the main thread.

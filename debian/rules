@@ -10,6 +10,10 @@ else
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 endif
 
+# rten, which runs the speech and picture text models, needs Rust 1.94. Ubuntu 26.04's own is 1.93; its rustc-1.97 and
+# cargo-1.97 stand here, outside PATH. Debian has no such directory.
+export PATH := /usr/lib/rust-1.97/bin:$(PATH)
+
 %:
 	dh $@ --with installsysusers
 
@@ -35,6 +39,10 @@ override_dh_installsystemd:
 	  dh_installsystemd -pandromeda-system andromeda-system.service andromeda-update-tonight.timer && \
 	  dh_installsystemd -pandromeda-system --no-start --no-stop-on-upgrade andromeda-update-helper.service andromeda-update-recover.service andromeda-update-tonight.service; \
 	fi
+
+# dwz moves debug info that programs share into a file of its own, which a debug file found by its build ID lacks
+# (tools/trace-report.py).
+override_dh_dwz:
 
 # libandromeda-desk.so and the app modules sit in the private dir /usr/lib/andromeda.
 override_dh_shlibdeps:

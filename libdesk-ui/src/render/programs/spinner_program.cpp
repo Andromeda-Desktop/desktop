@@ -141,7 +141,7 @@ void SpinnerProgram::draw(
   const float quadHeight = height + padding * 2.0F;
   const Mat3 quadTransform = transform * Mat3::translation(-padding, -padding);
 
-  glUseProgram(m_program.id());
+  m_program.use();
   glUniform2f(m_surfaceSizeLocation, surfaceWidth, surfaceHeight);
   glUniform2f(m_quadSizeLocation, quadWidth, quadHeight);
   glUniform2f(m_rectOriginLocation, padding, padding);

@@ -44,6 +44,18 @@ int main() {
   expectStr("Empty make", shortDisplayName("", "G2722P", "DP-2"), "G2722P");
   expectStr("Fallback connector", shortDisplayName("", "", "DP-2"), "DP-2");
 
+  // A computer that turns while a display is changed: the turn is its own, and neither Apply nor Revert saves it.
+  const OutputHeadConfig upright{.name = "eDP-1", .transform = 0, .scale = 1.0};
+  const OutputHeadConfig turned{.name = "eDP-1", .transform = 1, .scale = 1.0};
+  const OutputHeadConfig larger{.name = "eDP-1", .transform = 1, .scale = 2.0};
+  const OutputHeadConfig byHand{.name = "eDP-1", .transform = 2, .scale = 1.0};
+  expectTrue("an untouched display follows", editAfterChange(turned, turned, upright) == upright);
+  expectTrue(
+      "a picked size turns with the computer",
+      editAfterChange(larger, turned, upright) == OutputHeadConfig{.name = "eDP-1", .transform = 0, .scale = 2.0}
+  );
+  expectTrue("a turn picked by hand stays", editAfterChange(byHand, turned, upright) == byHand);
+
   // effectiveDisplayLogicalSize falls back when mode is nullptr or scale <= 0 (e.g. freshly enabled display).
   OutputHead monitor{
       .name = "DP-2",
@@ -109,6 +121,36 @@ int main() {
       const bool overlaps = nx < o.x + o.w && o.x < nx + twoDisplays[0].w && ny < o.y + o.h && o.y < ny + twoDisplays[0].h;
       expectTrue("Resolved position never overlaps neighbour", !overlaps);
     }
+  }
+
+  // A revert takes back what was tried and nothing the computer did since: a panel that turned with it stays turned.
+  {
+    const std::vector<OutputHeadConfig> before{
+        {.name = "eDP-1", .mode = fakeMode(1), .scale = 1.0},
+        {.name = "DP-1", .mode = fakeMode(2), .x = 1920, .scale = 1.0},
+    };
+    std::vector<OutputHeadConfig> tried = before;
+    tried[0].scale = 2.0;
+    tried[1].x = 960;
+    expectTrue("Revert with no turn", revertedDisplays(before, tried, tried, {}) == before);
+
+    std::vector<OutputHeadConfig> now = tried;
+    now[0].transform = 1;
+    now[1].x = 540; // the turn moved the display beside it
+    std::vector<OutputHeadConfig> expected = before;
+    expected[0].transform = 1;
+    expected[1].x = 1500;
+    expectTrue("Revert keeps a turn", revertedDisplays(before, tried, now, {}) == expected);
+
+    std::vector<OutputHeadConfig> triedTurn = before;
+    triedTurn[0].transform = 2;
+    expectTrue("Revert takes back a tried turn", revertedDisplays(before, triedTurn, triedTurn, {}) == before);
+
+    now = tried;
+    now[0].enabled = false;
+    expected = before;
+    expected[0] = now[0];
+    expectTrue("Revert leaves a panel the lid holds", revertedDisplays(before, tried, now, {"eDP-1"}) == expected);
   }
 
   if (g_failures != 0) {

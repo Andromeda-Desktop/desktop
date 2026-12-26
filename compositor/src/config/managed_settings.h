@@ -45,6 +45,9 @@ namespace andromeda {
   // is a system default. It is loaded after config.toml and its includes.
   [[nodiscard]] std::filesystem::path managedSettingsFile(const std::filesystem::path& configRoot);
 
+  // True for a file in a config dir Andromeda or the system ships, which holds no choice of the user's.
+  [[nodiscard]] bool shippedConfigFile(const std::filesystem::path& file);
+
   // Sets or removes `key` in the generated settings `file`. `running` is the config in effect: a write of a glass slider
   // saves what it shows for the sliders that replace the file's old glass keys.
   void saveManagedSetting(
@@ -86,6 +89,12 @@ namespace andromeda {
   );
   // The app rules saveManagedAppQos wrote in a settings document: app id to qos text.
   [[nodiscard]] std::vector<std::pair<std::string, std::string>> documentAppQos(std::string_view document);
+
+  // One app's window rule from Settings: `settings` (windowRuleToml) replaces the [[window_rule]] this wrote for the app
+  // before; an empty table removes it. Every other rule in `file` stays.
+  void saveManagedWindowRule(
+      const std::filesystem::path& file, std::string_view appId, const toml::table& settings, WriteDone done = {}
+  );
 
   // Volatile keys ("power.on_battery"): settable like any managed setting, kept in memory only, absent from
   // managedSettingKeys() and the settings file. An empty value (monostate) restores the default.

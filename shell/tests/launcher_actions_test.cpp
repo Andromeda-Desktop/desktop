@@ -38,6 +38,12 @@ namespace {
     TEST_CHECK(keyFor(XKB_KEY_Y, KeyMod::Ctrl | KeyMod::Shift, {}) == LauncherActionKey::QuickLook);
     TEST_CHECK(keyFor(XKB_KEY_period, KeyMod::Ctrl, {}) == LauncherActionKey::Pin);
     TEST_CHECK(keyFor(XKB_KEY_Delete, KeyMod::Ctrl, {}) == LauncherActionKey::Delete);
+    // In a menu of the same actions each key picks the row that shows it; Enter alone takes the selected row.
+    TEST_CHECK(rowForKey(actions, XKB_KEY_Return, KeyMod::Ctrl) == 1U);
+    TEST_CHECK(rowForKey(actions, XKB_KEY_y, KeyMod::Ctrl) == 2U);
+    TEST_CHECK(rowForKey(actions, XKB_KEY_Delete, KeyMod::Ctrl) == 5U);
+    TEST_CHECK(!rowForKey(actions, XKB_KEY_Return, 0).has_value());
+    TEST_CHECK(!rowForKey({actions.front()}, XKB_KEY_Return, KeyMod::Ctrl).has_value());
     // The search text keeps its own Ctrl+C and Ctrl+Delete.
     TEST_CHECK(keyFor(XKB_KEY_c, KeyMod::Ctrl, {.selection = true}) == LauncherActionKey::None);
     TEST_CHECK(keyFor(XKB_KEY_Delete, KeyMod::Ctrl, {.selection = true}) == LauncherActionKey::None);

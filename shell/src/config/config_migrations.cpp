@@ -11,6 +11,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace noctalia::config {
   namespace {
@@ -55,6 +56,22 @@ namespace noctalia::config {
         diag.warn("on_screen_keyboard.open_on_touch", std::string(kKeyboardOpenMessage));
       });
     }
+
+    // 30 to 33 stay unused: `next` had these steps there (kNextNumbers).
+    constexpr int kLivePlacesMigrationVersion = 34;
+    constexpr int kToolsGroupMigrationVersion = 35;
+    constexpr int kLiveCapsulesMigrationVersion = 36;
+    constexpr int kDockPlaceMigrationVersion = 37;
+    constexpr int kStatsMigrationVersion = 38;
+    // Step 29 again: files written on `next` have a higher number and never ran it.
+    constexpr int kKeyboardOpenAgainMigrationVersion = 39;
+
+    // Files written on `next` before these steps moved carry the old numbers: every step up to that one has run.
+    constexpr std::array<std::pair<int, int>, 3> kNextNumbers{{
+        {30, kToolsGroupMigrationVersion},
+        {31, kLiveCapsulesMigrationVersion},
+        {32, kDockPlaceMigrationVersion},
+    }};
 
     // lockscreen.style (ryoku | classic) became lockscreen.theme (ryoku | andromeda). keepRyokuWhenUnset writes ryoku
     // when neither key is set, for installs from before the theme key.
@@ -261,6 +278,180 @@ namespace noctalia::config {
           rule->insert("locked_timeout", kLockedSeconds);
         }
       }
+    }
+
+    // The lanes the Windows and macOS layouts have saved so far. A bar the user rearranged in any lane is theirs and
+    // stays exactly as it is (user, 2026-12-24).
+    using Lane = std::vector<std::string_view>;
+    const std::array<Lane, 3> kWindowsCenters{{
+        {"start", "search_pill", "task_view", "windows_taskbar"},
+        {"start", "task_view", "windows_taskbar"},
+        {"start", "windows_taskbar"},
+    }};
+    const std::array<Lane, 2> kWindowsEnds{{
+        {"tray", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock", "notifications",
+         "show_desktop"},
+        {"tray", "island_divider", "group:status", "island_divider", "windows_clock", "notifications", "show_desktop"},
+    }};
+
+    const Lane kStatusMembers{"status_network", "status_volume", "status_battery"};
+    const Lane kMacosStart{"brand", "macos_app"};
+    const Lane kMacosEnd{"tray", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"};
+
+    Lane savedLane(const toml::table& bar, std::string_view key) {
+      Lane lane;
+      if (const auto* list = bar[key].as_array(); list != nullptr) {
+        for (const toml::node& entry : *list) {
+          lane.push_back(entry.value<std::string_view>().value_or(""));
+        }
+      }
+      return lane;
+    }
+
+    // The Windows layout's live places took over from its weather, which they show at rest.
+    void migrateLivePlaces(toml::table& root, const toml::table&, schema::Diagnostics&) {
+      auto* bars = root["bar"].as_table();
+      if (bars == nullptr) {
+        return;
+      }
+      for (auto&& [name, node] : *bars) {
+        auto* bar = node.as_table();
+        if (bar != nullptr && savedLane(*bar, "start") == Lane{"weather"}
+            && std::ranges::contains(kWindowsCenters, savedLane(*bar, "center"))
+            && std::ranges::contains(kWindowsEnds, savedLane(*bar, "end"))) {
+          bar->insert_or_assign("start", toml::array{"live_places"});
+        }
+      }
+    }
+
+    // The Windows and macOS layouts gained a tools group (Shelf, clipboard, capture) after the tray.
+    void migrateToolsGroup(toml::table& root, const toml::table&, schema::Diagnostics&) {
+      auto* bars = root["bar"].as_table();
+      if (bars == nullptr) {
+        return;
+      }
+      for (auto&& [name, node] : *bars) {
+        auto* bar = node.as_table();
+        auto* end = bar != nullptr ? (*bar)["end"].as_array() : nullptr;
+        auto* groups = bar != nullptr ? (*bar)["capsule_group"].as_array() : nullptr;
+        if (end == nullptr || groups == nullptr) {
+          continue;
+        }
+        const Lane start = savedLane(*bar, "start");
+        const Lane center = savedLane(*bar, "center");
+        const Lane saved = savedLane(*bar, "end");
+        const bool windows = start == Lane{"live_places"} && std::ranges::contains(kWindowsCenters, center)
+            && std::ranges::contains(kWindowsEnds, saved);
+        const bool macos = start == kMacosStart && center.empty() && saved == kMacosEnd;
+        if (!windows && !macos) {
+          continue;
+        }
+        const auto isStatus = [](const toml::node& group) {
+          const auto* table = group.as_table();
+          return table != nullptr && (*table)["id"].value<std::string_view>() == "status";
+        };
+        const auto status = std::ranges::find_if(*groups, isStatus);
+        if (status == groups->end() || savedLane(*status->as_table(), "members") != kStatusMembers) {
+          continue;
+        }
+        // The status group's own look, so the two read as one row.
+        toml::table tools = *status->as_table();
+        tools.insert_or_assign("id", "tools");
+        tools.insert_or_assign("members", toml::array{"shelf", "clipboard", "screenshot"});
+        tools.insert_or_assign("padding", 0);
+        groups->push_back(std::move(tools));
+        end->insert(end->begin() + 1, "group:tools");
+      }
+    }
+
+    // The macOS layout gained its live capsules before the tray.
+    void migrateLiveCapsules(toml::table& root, const toml::table&, schema::Diagnostics&) {
+      auto* bars = root["bar"].as_table();
+      if (bars == nullptr) {
+        return;
+      }
+      static const Lane kSaved{
+          "tray", "group:tools", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications",
+      };
+      for (auto&& [name, node] : *bars) {
+        auto* bar = node.as_table();
+        if (bar != nullptr && savedLane(*bar, "start") == kMacosStart && savedLane(*bar, "center").empty()
+            && savedLane(*bar, "end") == kSaved) {
+          auto* end = (*bar)["end"].as_array();
+          end->insert(end->begin(), "live_capsules");
+        }
+      }
+    }
+
+    // The Windows and macOS layouts gained the computer's numbers before their live things.
+    void migrateStats(toml::table& root, const toml::table&, schema::Diagnostics&) {
+      auto* bars = root["bar"].as_table();
+      if (bars == nullptr) {
+        return;
+      }
+      const Lane windowsEnd{
+          "tray", "group:tools", "island_divider", "group:status", "control_center_button", "island_divider", "windows_clock",
+          "notifications", "show_desktop",
+      };
+      const Lane macosEnd{
+          "live_capsules", "tray", "group:tools", "group:status", "launcher_button", "control_center_button", "macos_clock",
+          "notifications",
+      };
+      for (auto&& [name, node] : *bars) {
+        auto* bar = node.as_table();
+        if (bar == nullptr) {
+          continue;
+        }
+        const Lane start = savedLane(*bar, "start");
+        const Lane center = savedLane(*bar, "center");
+        const Lane end = savedLane(*bar, "end");
+        std::string_view lane;
+        if (start == Lane{"live_places"} && std::ranges::contains(kWindowsCenters, center)
+            && (end == windowsEnd || std::ranges::contains(kWindowsEnds, end))) {
+          lane = "start";
+        } else if (start == kMacosStart && center.empty() && end == macosEnd) {
+          lane = "end";
+        }
+        if (!lane.empty()) {
+          auto* widgets = (*bar)[lane].as_array();
+          widgets->insert(widgets->begin(), "stats");
+        }
+      }
+    }
+
+    // A dock takes the panel's place at the bottom only in a setup made since: one that stands beside such a panel now was
+    // left there, and stays (user, 2026-12-24).
+    void migrateDockPlace(toml::table& root, const toml::table& base, schema::Diagnostics&) {
+      if (!root.contains(kConfigVersionKey) || root["dock"]["place"] || base["dock"]["place"]) {
+        return;
+      }
+      const auto atBottom = [](const toml::table* bars) {
+        if (bars == nullptr) {
+          return false;
+        }
+        return std::ranges::any_of(*bars, [](const auto& entry) {
+          const auto* bar = entry.second.as_table();
+          if (bar == nullptr) {
+            return false;
+          }
+          if ((*bar)["position"].template value<std::string_view>() == "bottom") {
+            return true;
+          }
+          const auto* monitors = (*bar)["monitor"].as_table();
+          return monitors != nullptr && std::ranges::any_of(*monitors, [](const auto& monitor) {
+                   const auto* table = monitor.second.as_table();
+                   return table != nullptr && (*table)["position"].template value<std::string_view>() == "bottom";
+                 });
+        });
+      };
+      if (!atBottom(root["bar"].as_table()) && !atBottom(base["bar"].as_table())) {
+        return;
+      }
+      auto* dock = root["dock"].as_table();
+      if (dock == nullptr) {
+        dock = root.insert_or_assign("dock", toml::table{}).first->second.as_table();
+      }
+      dock->insert_or_assign("place", "edge");
     }
 
     constexpr std::array<std::string_view, 5> kOldChromeHideKeys = {
@@ -866,6 +1057,36 @@ namespace noctalia::config {
             .summary = "on_screen_keyboard: open_on_touch (true | false) is now open (never | touch | click)",
             .apply = migrateKeyboardOpenSidecar,
         },
+        {
+            .toVersion = kLivePlacesMigrationVersion,
+            .summary = "bar: the Windows layout shows live places where its weather was",
+            .apply = migrateLivePlaces,
+        },
+        {
+            .toVersion = kToolsGroupMigrationVersion,
+            .summary = "bar: the Windows and macOS layouts gain the Shelf, clipboard and capture symbols",
+            .apply = migrateToolsGroup,
+        },
+        {
+            .toVersion = kLiveCapsulesMigrationVersion,
+            .summary = "bar: the macOS layout says what you left and what is ahead",
+            .apply = migrateLiveCapsules,
+        },
+        {
+            .toVersion = kDockPlaceMigrationVersion,
+            .summary = "dock: a dock beside a panel at the bottom keeps its place",
+            .apply = migrateDockPlace,
+        },
+        {
+            .toVersion = kStatsMigrationVersion,
+            .summary = "bar: the Windows and macOS layouts show the computer's numbers",
+            .apply = migrateStats,
+        },
+        {
+            .toVersion = kKeyboardOpenAgainMigrationVersion,
+            .summary = "on_screen_keyboard: open_on_touch is now open, for files that skipped step 29",
+            .apply = migrateKeyboardOpenSidecar,
+        },
     };
     return migrations;
   }
@@ -892,6 +1113,9 @@ namespace noctalia::config {
     }
 
     const int version = static_cast<int>(*value);
+    if (const auto moved = std::ranges::find(kNextNumbers, version, &std::pair<int, int>::first); moved != kNextNumbers.end()) {
+      return moved->second;
+    }
     if (version > currentConfigVersion()) {
       diag.fatal(
           std::string(kConfigVersionKey),

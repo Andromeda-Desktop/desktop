@@ -10,7 +10,12 @@ class Node;
 
 namespace settings {
 
+  class SettingsControlFactory;
+  struct SettingEntry;
+
   struct SettingsServicesContext {
+    std::vector<const SettingEntry*> rows; // the part's, those that show now
+    SettingsControlFactory* factory = nullptr;
     float scale = 1.0F;
     struct Player {
       std::string label;

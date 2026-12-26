@@ -175,6 +175,14 @@ void IdleManager::setSessionLocked(bool locked) {
   }
 }
 
+void IdleManager::setAway(bool away) {
+  if (m_away == away) {
+    return;
+  }
+  m_away = away;
+  recreateBehaviorNotifications();
+}
+
 void IdleManager::setOnBattery(bool onBattery) {
   if (m_onBattery == onBattery) {
     return;
@@ -193,7 +201,7 @@ double IdleManager::effectiveTimeoutSeconds(const IdleBehaviorConfig& config) co
 std::uint32_t IdleManager::effectiveTimeoutMilliseconds(const IdleBehaviorConfig& config) const {
   const double timeout = effectiveTimeoutSeconds(config);
   const bool sourceMatches = config.power == "any" || (config.power == "battery") == m_onBattery;
-  if (!config.enabled || !sourceMatches || !std::isfinite(timeout) || timeout <= 0.0) {
+  if (m_away || !config.enabled || !sourceMatches || !std::isfinite(timeout) || timeout <= 0.0) {
     return 0;
   }
   return timeoutSecondsToMilliseconds(timeout);

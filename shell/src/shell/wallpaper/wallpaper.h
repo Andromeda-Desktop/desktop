@@ -3,7 +3,9 @@
 #include "config/config_types.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/core/wallpaper_types.h"
+#include "shell/wallpaper/wallpaper_day.h"
 #include "shell/wallpaper/wallpaper_shuffle_state.h"
+#include "system/day_night_schedule.h"
 #include "ui/signal.h"
 
 #include <chrono>
@@ -72,6 +74,9 @@ public:
   // outputs plus the default. Returns false if the path does not exist or the
   // connector is unknown. Shared by the wallpaper-set IPC handler and plugin scripts.
   bool applyWallpaperImage(const std::optional<std::string>& connector, const std::string& path);
+  // Today's sunrise and sunset, for pictures that follow the time of day; nothing while they are not known.
+  using SunTimes = std::function<std::optional<day_night_schedule::SunTimes>()>;
+  void setSunTimes(SunTimes times) { m_sunTimes = std::move(times); }
   void setAutomationGate(std::function<bool()> gate);
   [[nodiscard]] bool ownsSurface(wl_surface* surface) const noexcept;
   bool onPointerEvent(const PointerEvent& event);
@@ -109,6 +114,15 @@ private:
   void resetAutomationState();
   void runAutomation(std::int64_t secondStamp);
   [[nodiscard]] bool automationAllowed() const noexcept;
+  // The part of the day it is now, and the minutes until the next.
+  [[nodiscard]] wallpaper::DayTime dayTime() const;
+  // The picture for `part` that is there.
+  [[nodiscard]] std::string dayPicture(wallpaper::DayPart part) const;
+  // Shows the picture of this part of the day when the part or the choice of pictures changed. A wallpaper picked by
+  // hand stays until the next part.
+  void followDay();
+  // The same over a login: the picture of this part was shown before it.
+  void restoreShownPart();
   [[nodiscard]] SwitchOutcome
   switchWallpaperTo(PickWallpaper action, std::optional<std::string_view> connector = std::nullopt);
   [[nodiscard]] ThemeMode directoryThemeMode() const noexcept;
@@ -159,6 +173,8 @@ private:
   std::int64_t m_lastAutomationSecondStamp = -1;
   std::int64_t m_lastAutomationSwitchSecond = -1;
   std::function<bool()> m_automationGate;
+  SunTimes m_sunTimes;
+  std::optional<wallpaper::DayPart> m_shownPart; // nullopt: followDay has not run with these pictures
   wallpaper::ShuffleState m_shuffleState;
   Signal<>::ScopedConnection m_paletteConn;
   Signal<> m_changed;

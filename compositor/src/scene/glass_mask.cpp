@@ -12,8 +12,6 @@ namespace andromeda {
   namespace {
     // A coverage mask reads as a distance map that holds half a px each way: its own antialiasing is the outline.
     constexpr float kCoverageSpread = 0.5F;
-    constexpr int kBackdropRecheckMs = 16;
-
     // Reduced motion switches the front at once, as it does the client's blur behind the clock.
     bool frontFades() { return config().animation.enabled && !config().appearance.reduceMotion; }
   } // namespace
@@ -35,7 +33,7 @@ namespace andromeda {
       }
       m_glass = next;
     }
-    return m_blur.backdropPending() ? kBackdropRecheckMs : 0;
+    return m_blur.backdropPollMs();
   }
 
   bool GlassMask::tick(double nowMsec) {

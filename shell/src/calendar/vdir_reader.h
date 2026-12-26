@@ -25,7 +25,8 @@ namespace calendar {
   // Resolves the default XDG calendar path: $XDG_DATA_HOME/calendars or ~/.local/share/calendars.
   [[nodiscard]] std::filesystem::path defaultVdirPath();
 
-  // Recursively discovers leaf directories containing *.ics files starting from rootPath up to maxDepth.
+  // Recursively discovers leaf directories that hold *.ics files or a displayname file, starting from rootPath up to
+  // maxDepth.
   [[nodiscard]] std::vector<VdirCollection>
   discoverVdirCollections(const std::filesystem::path& rootPath, int maxDepth = 5);
 

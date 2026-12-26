@@ -1197,6 +1197,8 @@ void Surface::render() {
     return;
   }
   if (holdFirstFrame()) {
+    // Only a clean tree reports the image that arrives; the first frame paints all of it anyway.
+    m_sceneRoot->clearDirty();
     return;
   }
 
@@ -1220,6 +1222,11 @@ void Surface::render() {
   });
   if (!presented && stats != nullptr) {
     stats->dropFrame();
+  }
+  const bool refused = !presented && m_renderTarget.pixelsForgotten();
+  if (refused && !callbackInFlight) {
+    // The retry timer draws the next frame: a surface that was never shown gets no done event.
+    cancelFrameCallback();
   }
   // Taken after the scene drew: drawing can send protocol state (glass shapes) that this commit must carry.
   const bool mustCommit = takeUncommittedState() || subsurfaceWaits;
@@ -1250,11 +1257,18 @@ void Surface::render() {
     stats->endFrame();
   }
   if (presented) {
+    m_retryDelay = kFirstRetryDelay;
+    m_retryTimer.stop();
     m_lastPresentAt = now;
     m_parked = false;
     if (m_suspended) {
       setSuspended(true);
     }
+  } else if (refused) {
+    // The driver refused the frame, as it does when memory is short; nothing else asks for this one again.
+    constexpr std::chrono::milliseconds kLongestRetryDelay{5000};
+    m_retryTimer.start(m_retryDelay, [this] { requestRedraw(); });
+    m_retryDelay = std::min(m_retryDelay * 2, kLongestRetryDelay);
   }
   if (presented && !m_presentedOnce) {
     m_presentedOnce = true;
@@ -1599,8 +1613,6 @@ void Surface::releaseSuspendedBuffers() {
     });
   }
 }
-
-bool Surface::restoreSuspendedTarget() { return m_parked && ensureRenderTargetReady(); }
 
 bool Surface::ensureRenderTargetReady() {
   if (m_renderContext == nullptr) {

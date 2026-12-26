@@ -141,7 +141,7 @@ void ShaderSceneProgram::draw(const ShaderSceneDraw& s) {
       m_fallbackTransform = glGetUniformLocation(m_fallback.id(), "u_transform");
       m_fallbackColor = glGetUniformLocation(m_fallback.id(), "u_color");
     }
-    glUseProgram(m_fallback.id());
+    m_fallback.use();
     glUniform2f(m_fallbackSurfaceSize, s.surfaceWidth, s.surfaceHeight);
     glUniformMatrix3fv(m_fallbackTransform, 1, GL_FALSE, s.transform.m.data());
     glUniform4f(m_fallbackColor, s.surface[0] * s.opacity, s.surface[1] * s.opacity, s.surface[2] * s.opacity,
@@ -149,7 +149,7 @@ void ShaderSceneProgram::draw(const ShaderSceneDraw& s) {
     drawQuad(m_fallbackPosition, s.width, s.height);
     return;
   }
-  glUseProgram(e.program.id());
+  e.program.use();
   glUniform2f(e.surfaceSize, s.surfaceWidth, s.surfaceHeight);
   glUniformMatrix3fv(e.transform, 1, GL_FALSE, s.transform.m.data());
   glUniform2f(e.size, s.width, s.height);

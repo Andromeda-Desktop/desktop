@@ -11,6 +11,9 @@ cat >> "$ANDROMEDA_CONFIG" <<'CONFIG'
 
 [animation]
 enabled = false
+[appearance]
+# At full strength the light on the edge rounds alike however much of the glass a frame redraws.
+edge_reflection_strength = 1.0
 [appearance.blur]
 enabled = true
 CONFIG

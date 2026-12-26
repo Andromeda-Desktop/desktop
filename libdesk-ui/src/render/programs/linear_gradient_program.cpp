@@ -87,7 +87,7 @@ void LinearGradientProgram::draw(
       0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, 1.0F, 0.0F, 1.0F, 1.0F,
   };
 
-  glUseProgram(m_program.id());
+  m_program.use();
   glUniform2f(m_surfaceSizeLocation, surfaceWidth, surfaceHeight);
   glUniform4f(m_rectLocation, x, y, width, height);
   glUniform4f(m_startColorLocation, style.start.r, style.start.g, style.start.b, style.start.a);

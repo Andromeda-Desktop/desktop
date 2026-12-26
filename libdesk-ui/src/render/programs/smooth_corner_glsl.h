@@ -2,7 +2,10 @@
 
 #include "design_tokens.h"
 
+#include <algorithm>
+#include <cmath>
 #include <format>
+#include <limits>
 #include <string>
 #include <string_view>
 
@@ -27,6 +30,22 @@ float smooth_rounded_box(vec2 centered, vec2 half_size, float r) {
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - e;
 }
 )";
+
+  // kGlsl's distance for the corner of radius r of a box with the smaller half size maxR, at x, y > 0 from the tip of
+  // the box corner. Minus infinity past the ends of the arc, where a straight side bounds the box.
+  inline float cornerDistance(float x, float y, float r, float maxR) {
+    r = std::min(r, maxR);
+    if (r <= 0.0F) {
+      return -std::numeric_limits<float>::infinity();
+    }
+    const float s = std::clamp((maxR / r - 1.0F) / 0.88F, 0.0F, static_cast<float>(Tokens::radiusSmoothing));
+    const float e = std::min(r * (1.0F + 0.88F * s), maxR);
+    if (x >= e || y >= e) {
+      return -std::numeric_limits<float>::infinity();
+    }
+    const float n = 2.0F + 5.0F * s;
+    return (std::pow(std::pow(1.0F - x / e, n) + std::pow(1.0F - y / e, n), 1.0F / n) - 1.0F) * e;
+  }
 
   // fragmentSource with CORNER_SMOOTHING defined and smooth_rounded_box() in place of the "// @smooth_corner" line.
   inline std::string fragment(std::string_view fragmentSource) {

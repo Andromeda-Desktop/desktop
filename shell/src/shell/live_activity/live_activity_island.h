@@ -14,6 +14,7 @@
 #include "shell/live_activity/island_privacy_rows.h"
 #include "notification/app_mutes.h"
 #include "shell/live_activity/island_queue.h"
+#include "shell/live_activity/live_activity.h"
 #include "system/icon_resolver.h"
 #include "shell/osd/osd_overlay.h"
 #include "wayland/glass_surface.h"
@@ -61,57 +62,6 @@ struct PointerEvent;
 struct wl_output;
 struct wl_surface;
 
-// One running task shown in the top-center island: a file transfer, a call, a recording, or media.
-struct LiveActivity {
-  std::string glyph;
-  std::string title;
-  std::string subtitle;
-  // 0..1; no bar when empty.
-  std::optional<float> progress;
-  std::string actionGlyph;
-  std::function<void()> action;
-  bool actionDestructive = false; // danger fill, for example decline
-  // Shown before the main action, for example mute before decline.
-  std::string secondaryGlyph;
-  std::function<void()> secondaryAction;
-  // A click on the island body; unset ignores it.
-  std::function<void(wl_output*)> open;
-  // Set for an answered call or a running recording: the island rests with the glyph and the elapsed time; hover shows
-  // the card.
-  std::optional<std::chrono::steady_clock::time_point> since;
-  // The rest face of a timed activity: Call rests in every bar; Recording rests only in a bar lane, a row keeps its card.
-  // Status (untimed, a paused job) rests in every bar as its glyph beside the clock; hover shows the card.
-  enum class Compact : std::uint8_t { Call, Recording, Status };
-  Compact compact = Compact::Call;
-  // Shows over a fullscreen window: a ringing call.
-  bool overFullscreen = false;
-  // Read aloud: a second row with the speed and the sentence controls.
-  struct Transport {
-    std::string speed;
-    std::vector<std::string> speeds;
-    std::size_t chosen = 0;
-    std::function<void(std::size_t)> pick;
-    bool paused = false;
-    std::function<void()> back;
-    std::function<void()> toggle;
-    std::function<void()> forward;
-  };
-  std::optional<Transport> transport;
-  // Voice typing: the last loudness values from 0 to 1, oldest first.
-  std::optional<std::array<float, 6>> levels;
-  // A button with words at the card's end, such as Read Aloud; a primary one takes the accent fill.
-  struct TextAction {
-    std::string label;
-    std::function<void()> run;
-    bool primary = false;
-  };
-  std::optional<TextAction> textAction;
-  // The symbol rests without the accent: nothing came of what the card answers.
-  bool quiet = false;
-  // Runs with true while the pointer or the keyboard is on the card, with false when it leaves.
-  std::function<void(bool)> held;
-};
-
 // The center island of the top or bottom islands bar. At rest it is a pill in the bar row with the clock and the privacy
 // dots. A live activity grows it away from the bar edge, over windows, with a shadow and tint.
 class LiveActivityIsland : public ShellFocusSurfaces {
@@ -129,6 +79,8 @@ public:
   // Runs per output with true when its island shows and false when it is gone, so the bar can hide that center section.
   void setVisibilityCallback(VisibilityCallback callback);
   void setSpaceProvider(SpaceProvider provider);
+  // Runs when the island of an output opens over the bar row beside it, and when it is back at rest.
+  void setCoverCallback(std::function<void(wl_output*, bool covered)> callback) { m_cover = std::move(callback); }
   // True while a look change is moving the bars on this output: an island surface created or dropped then fades
   // and scales instead of appearing or vanishing. Unset, every island surface appears and vanishes at once.
   using TransitionPredicate = std::function<bool(wl_output*)>;
@@ -178,6 +130,10 @@ public:
   void hideDndSuppressed();
   // Drops the banner and the queued banners; they stay in the notification history.
   void clearBanners();
+  // A panel opened, closed or moved: a banner it would lie on waits, with its whole time, until the panel closes.
+  void syncOpenCard();
+  // A banner shows, or waits under a card.
+  [[nodiscard]] bool showsBanner() const noexcept { return m_banner.has_value(); }
   void setActivity(std::optional<LiveActivity> activity);
   // New loudness for the activity that shows a level: moves its bars without another layout.
   void setLevels(const std::array<float, 6>& levels);
@@ -195,7 +151,7 @@ public:
   [[nodiscard]] std::string clockTime() const; // the time of day in the user's 12/24 h format
   // The clock calendar shows Bikram Sambat (control_center.calendar.nepali_calendar): the dates follow it.
   [[nodiscard]] bool nepaliCalendar() const;
-  bool pressActivityButton(bool secondary);
+  bool pressActivityButton(std::string_view button); // primary, secondary or third
   // The bar layout, the config, or the privacy state changed.
   void refresh();
   // A callable that refreshes while this island lives and does nothing after.
@@ -234,7 +190,7 @@ private:
     float fromOpacity = 0.0F;
     float fromScale = 1.0F;
   };
-  static constexpr std::size_t kRestParts = 9;
+  static constexpr std::size_t kRestParts = 10;
 
   struct Instance {
     wl_output* output = nullptr;
@@ -264,6 +220,7 @@ private:
     std::unique_ptr<DskShapeClient> pillShape;
     std::unique_ptr<DskShapeClient> cardShape;
     std::optional<DskSurfaceClient::Value> pillClip; // last clip sent to pillShape; nullopt = none yet
+    bool cardWanted = false; // the shown face has a card beside the pill
     bool cardOpen = false;                           // cardShape has a clip, so it draws glass
     // The cards of the waiting banners, nearest first; created before cardShape, so they draw under it.
     struct PeekGlass {
@@ -307,13 +264,16 @@ private:
     Glyph* callGlyph = nullptr;
     Box* recordDot = nullptr; // lane pill: the red dot of a compact recording
     Box* divider = nullptr;
+    Box* between = nullptr; // in a row with live pills: the hairline of "04:12 | 14:20"
+    Flex* iconCircle = nullptr;
     Glyph* icon = nullptr;
-    Flex* iconTile = nullptr; // the circle under `icon`
+    Label* iconLetter = nullptr; // a caller stands for the call: a phone in a coloured circle reads as Answer
     Label* title = nullptr;
     Label* subtitle = nullptr;
     ProgressBar* progress = nullptr;
     Button* textAction = nullptr;
     Button* action = nullptr;
+    Button* third = nullptr;
     Button* secondary = nullptr;
     Flex* transport = nullptr;
     Button* speed = nullptr;
@@ -376,7 +336,7 @@ private:
     std::string artUrl;
     std::string hoverArtUrl;
     MorphDriver morph{Face::Rest};
-    // mediaGroup, callGlyph, recordDot, date, time, divider, micDot, cameraDot, screenDot.
+    // mediaGroup, callGlyph, recordDot, date, between, time, divider, micDot, cameraDot, screenDot.
     std::array<RestPart, kRestParts> restParts{};
     AnimationManager::Id restChangeId = 0; // the running rest change; 0 = none
     float restChange = 1.0F;               // its spring value, 0..1 with overshoot
@@ -397,6 +357,7 @@ private:
     };
     std::array<PrivacySlot, island_privacy::kMaxRows> privacySlots{};
     Timer collapse;
+    Timer point; // a pointer that only brushes past the pill opens nothing
     float reveal = 1.0F; // 0..1 from `from` to `to`
     FacePresence<kFaceCount> presence{static_cast<std::size_t>(Face::Rest)};
     std::array<Rect, kFaceCount> leftRect{}; // each face's card when it last began to leave
@@ -458,8 +419,9 @@ private:
     std::vector<std::pair<std::string, std::string>> actions;
     // The notification's own timeout, run while the banner shows; 0: it stays until acted on, closed or swiped away.
     std::int32_t timeoutMs = 0;
-    // Stays in front of normal banners, shows over a fullscreen window, draws the danger tile and its close button.
+    // Stays in front of normal banners, shows over a fullscreen window and always has its close button.
     bool critical = false;
+    bool danger = false; // draws the danger tile: a critical notification, not an alarm
     bool respectsDnd = true;
   };
 
@@ -556,7 +518,11 @@ private:
   [[nodiscard]] Face desiredFace(const Instance& inst) const;
   [[nodiscard]] bool hidesBanner(const Instance& inst) const;
   // The activity hides the banner on every island, so the banner timer pauses.
+  // False where the bar shows running things in its own live places; a ringing call still comes as a card.
+  [[nodiscard]] bool showsActivity(const Instance& inst) const;
   [[nodiscard]] bool bannerCovered() const;
+  // An open panel lies where this island shows a normal banner.
+  [[nodiscard]] bool underOpenCard(const Instance& inst) const;
   // True when the clip moved (animated or jumped); `continueMirror`: a mirrored morph was running before this change.
   bool syncDsk(Instance& inst, bool animate, bool continueMirror);
   // The glass tint of `face`: the pill material at rest, the sheet tint expanded; alpha 0 when the shell paints it.
@@ -580,6 +546,12 @@ private:
   // The morph just settled: the layer, elevation and swipe offset of the shown face.
   void finishReveal(Instance& inst);
   [[nodiscard]] static bool inLane(const Instance& inst);
+  // The clock pill of a bar row with live pills beside it: it stays, and its cards open under it (over it on a bottom
+  // bar) as a shape of their own. Needs glass shapes; without them the pill itself grows and the live pills step back.
+  [[nodiscard]] static bool wantsDrop(const CenterIslandSpace& space);
+  [[nodiscard]] static bool dropsDown(const Instance& inst);
+  // A level shows inside the clock pill, in the clock's place, for its moment.
+  [[nodiscard]] static bool insidePill(const Instance& inst, Face face);
   [[nodiscard]] static float surfaceWidth(const Instance& inst);
   [[nodiscard]] static float surfaceHeight(const Instance& inst);
   // The bars' box height: the art beside them in the row, the level group in the lane.
@@ -597,6 +569,8 @@ private:
   void hoverLeave(Instance& inst);
   // Closes the hover card now, without the collapse delay.
   void endHover(Instance& inst);
+  // The hover face, when there is one to show.
+  void openHover(Instance& inst);
   // The rest pill's divider and privacy dots, as a tap target at least a control wide, in scene coordinates.
   [[nodiscard]] std::vector<island_privacy::Row> privacyRowsNow();
   [[nodiscard]] bool hitsPrivacyDots(const Instance& inst, float sceneX, float sceneY) const;
@@ -651,6 +625,7 @@ private:
   RenderContext* m_renderContext = nullptr;
   VisibilityCallback m_visibilityCallback;
   SpaceProvider m_spaceProvider;
+  std::function<void(wl_output*, bool)> m_cover;
   std::function<PipeWireService*()> m_pipewire;
   PrivacyActions m_privacyActions;
   std::function<MprisService*()> m_mpris;

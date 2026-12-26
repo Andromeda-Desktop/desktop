@@ -14,4 +14,9 @@ namespace andromeda {
   // timestamp from.
   inline uint32_t monotonicMsec() { return static_cast<uint32_t>(monotonicNowMsec()); }
 
+  inline uint64_t monotonicNsec() {
+    const auto now = std::chrono::steady_clock::now().time_since_epoch();
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(now).count());
+  }
+
 } // namespace andromeda

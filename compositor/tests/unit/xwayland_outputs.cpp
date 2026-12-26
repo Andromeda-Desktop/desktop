@@ -157,4 +157,30 @@ ANDROMEDA_TEST(wholeOutputMapsExactlyAtFractionalScale) {
   CHECK_EQ(region.toLayoutHeight(1440), region.layout.height);
 }
 
+ANDROMEDA_TEST(ordinaryWindowsKeepLayoutSizeOnANativeScreen) {
+  // While only games are drawn at physical size, every other window keeps one X pixel per layout unit.
+  Fixture fixture;
+  CHECK(fixture.setUp(kMixedScales));
+  andromeda::XwaylandOutputs outputs(fixture.display, fixture.layout, false);
+  CHECK_EQ(outputs.region(fixture.outputs[0], 0, 0).x.width, 3072);
+
+  // The first game: the X screen grows to physical size while Xwayland runs.
+  outputs.setNativeResolution(true);
+  CHECK(outputs.update());
+  const andromeda::XwaylandRegion native = outputs.region(fixture.outputs[0], 0, 0);
+  CHECK_EQ(native.x.width, 3840);
+  CHECK_EQ(native.x.height, 2160);
+
+  const andromeda::XwaylandRegion ordinary = native.atLayoutSize();
+  CHECK_EQ(ordinary.scale, 1.0);
+  CHECK_EQ(ordinary.toXWidth(ordinary.layout.width), 3072);
+  CHECK_EQ(ordinary.toXWidth(640), 640);
+  CHECK_EQ(ordinary.toX(100), native.x.x + 100);
+  CHECK_EQ(ordinary.toLayoutX(ordinary.toX(1234)), 1234);
+  // Its far corner still lies on the same output's part of the X screen, so the output is found from an X point.
+  const int farX = ordinary.toX(3071);
+  const int farY = ordinary.toY(1727);
+  CHECK(outputs.regionAtX(farX, farY) == native);
+}
+
 int main() { return RUN_TESTS(); }

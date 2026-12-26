@@ -16,6 +16,7 @@ namespace andromeda {
   namespace {
 
     std::function<bool(wlr_surface*)> g_scannedOut;
+    std::function<bool(wlr_surface*)> g_lateLatched;
 
     struct SurfaceWatch;
 
@@ -142,7 +143,7 @@ namespace andromeda {
         holdForImplicitFence(watch, surface->pending.buffer);
         return;
       }
-      if (g_scannedOut && g_scannedOut(surface)) {
+      if (g_scannedOut && g_scannedOut(surface) && !g_lateLatched(surface)) {
         return;
       }
       // WAIT_FOR_SUBMIT reports a point that has not materialized yet as unsignalled instead of failing.
@@ -180,8 +181,12 @@ namespace andromeda {
 
   } // namespace
 
-  SyncobjAcquireBarrier::SyncobjAcquireBarrier(wlr_compositor* compositor, std::function<bool(wlr_surface*)> scannedOut) {
+  SyncobjAcquireBarrier::SyncobjAcquireBarrier(
+      wlr_compositor* compositor, std::function<bool(wlr_surface*)> scannedOut,
+      std::function<bool(wlr_surface*)> lateLatched
+  ) {
     g_scannedOut = std::move(scannedOut);
+    g_lateLatched = std::move(lateLatched);
     m_newSurface.notify = onNewSurface;
     wl_signal_add(&compositor->events.new_surface, &m_newSurface);
   }
@@ -189,6 +194,7 @@ namespace andromeda {
   SyncobjAcquireBarrier::~SyncobjAcquireBarrier() {
     wl_list_remove(&m_newSurface.link);
     g_scannedOut = {};
+    g_lateLatched = {};
   }
 
   void SyncobjAcquireBarrier::onNewSurface(wl_listener* /*listener*/, void* data) {

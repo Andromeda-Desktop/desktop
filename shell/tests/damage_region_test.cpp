@@ -100,12 +100,11 @@ int main() {
   text.clearDirty();
   text.setText("2");
   TEST_CHECK(text.selfPaintDirty());
-
-  // The same for a symbol swapped for another one of its size (a bell for a moon).
+  // And so must another symbol of the same size (the bell in Do Not Disturb).
   GlyphNode glyph;
-  glyph.setCodepoint(U'a');
+  glyph.setCodepoint(U'\uE000');
   glyph.clearDirty();
-  glyph.setCodepoint(U'b');
+  glyph.setCodepoint(U'\uE001');
   TEST_CHECK(glyph.selfPaintDirty());
   glyph.clearDirty();
   glyph.setFontSize(glyph.fontSize() + 1.0F);

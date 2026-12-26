@@ -2,6 +2,7 @@
 
 #include "desktop-unstable-v1-client-protocol.h"
 
+#include <algorithm>
 #include <utility>
 #include <wayland-client.h>
 
@@ -114,6 +115,16 @@ SettingsControl::~SettingsControl() {
   if (m_manager != nullptr) {
     dsk_settings_manager_v1_destroy(m_manager);
   }
+}
+
+bool SettingsControl::has(InputDeviceKind kind) const {
+  return std::ranges::contains(m_devices, kind, &InputDevice::kind);
+}
+
+bool SettingsControl::canTurnTouchOff() const {
+  return has(InputDeviceKind::Touch)
+      && (has(InputDeviceKind::Mouse)
+          || (has(InputDeviceKind::Touchpad) && value("input.touchpad.enabled") != "false"));
 }
 
 std::string SettingsControl::value(std::string_view key) const {

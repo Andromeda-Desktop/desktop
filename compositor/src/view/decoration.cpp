@@ -207,6 +207,23 @@ namespace andromeda {
   }
 
   // Blur
+  SurfaceBlurOptions ViewDecoration::contentBlurOptions(const pixman_region32_t* clientRegion) const {
+    SurfaceBlurOptions options = m_blurOptions;
+    if (clientRegion != nullptr && pixman_region32_not_empty(clientRegion) && m_ruleBlur.value_or(true)) {
+      // The region is the exact shape, so the alpha test must not cut a clear tint out of it.
+      options.enabled = true;
+      options.ignoreAlpha = 0.0F;
+    }
+    return options;
+  }
+
+  bool ViewDecoration::glassApartFromContent(
+      wlr_surface* surface, const wlr_box& geometry, const pixman_region32_t* clientRegion, bool joins
+  ) const {
+    const SurfaceBlurOptions options = contentBlurOptions(clientRegion);
+    return m_blur.wanted(options, 1.0F, surface, geometry) && (!joins || !m_blur.joinsContent(options));
+  }
+
   void ViewDecoration::updateBlur(
       wlr_scene_tree* tree, wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& geometry,
       fx_corner_radii corners, const wlr_box* clip, float surfaceOpacity, float blurAlpha,
@@ -215,12 +232,7 @@ namespace andromeda {
     m_blur.setAlpha(blurAlpha);
     m_blur.setMaterial(configWindowGlass());
     const bool regionSet = clientRegion != nullptr && pixman_region32_not_empty(clientRegion);
-    SurfaceBlurOptions options = m_blurOptions;
-    if (regionSet && m_ruleBlur.value_or(true)) {
-      // The region is the exact shape, so the alpha test must not cut a clear tint out of it.
-      options.enabled = true;
-      options.ignoreAlpha = 0.0F;
-    }
+    const SurfaceBlurOptions options = contentBlurOptions(clientRegion);
     // A watched client asks for the complete frame. Let the same smooth clip shape the backdrop and the
     // content, rather than inferring another radius from integer strips. Keep any partial region intact.
     const pixman_box32_t bounds{0, 0, nodeBox.width, nodeBox.height};
@@ -348,7 +360,6 @@ namespace andromeda {
   }
 
   int ViewDecoration::pollDensity(wlr_surface* surface, const DskSurfaceManager& dsk) {
-    constexpr int kBackdropRecheckMs = 16;
     fx_backdrop_luminance sample{};
     if (m_shapeShown && m_shapeRole) {
       if (!m_shapeInks.followsBackdrop()) {
@@ -366,7 +377,7 @@ namespace andromeda {
       m_shapeInks.measure(m_shapeMoving, std::chrono::steady_clock::now(), dueMs);
       applyShapeInk();
       sendShapeInks(surface, dsk);
-      const int pendingMs = m_shapeGlass.backdropPending() ? kBackdropRecheckMs : 0;
+      const int pendingMs = m_shapeGlass.backdropPollMs();
       return dueMs > 0 && pendingMs > 0 ? std::min(dueMs, pendingMs) : std::max(dueMs, pendingMs);
     }
     if (m_shapeShown) {
@@ -377,7 +388,7 @@ namespace andromeda {
       if (m_shapeDensity.measured()) {
         dsk.sendDensity(surface, m_shapeDensity.target());
       }
-      return m_shapeGlass.backdropPending() ? kBackdropRecheckMs : 0;
+      return m_shapeGlass.backdropPollMs();
     }
     if (!m_densityProbe) {
       return 0;
@@ -391,7 +402,7 @@ namespace andromeda {
     if (m_density.measured()) {
       dsk.sendDensity(surface, m_density.target());
     }
-    return m_blur.backdropPending() ? kBackdropRecheckMs : 0;
+    return m_blur.backdropPollMs();
   }
 
   // Shadow

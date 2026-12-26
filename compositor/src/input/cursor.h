@@ -1,6 +1,8 @@
 #pragma once
 #include "config/keybind_parse.h"
 #include "core/animation.h"
+#include "input/large_pointer.h"
+#include "input/pointer_shake.h"
 #include "layout/drop_target.h"
 #include "scene/ssd_frame_geometry.h"
 #include "util/listener.h"
@@ -189,8 +191,9 @@ namespace andromeda {
     [[nodiscard]] bool isDraggingView(const View* view) const;
     // Presents the dragged window after its size on screen changed, with the pointer's grip on it unchanged.
     void followGrabbedSize();
-    // Moves or resizes the grabbed window to the pointer's newest position: call it before a frame or any use of the grab.
-    void flushGrabMotion();
+    // Lets the pointer's newest position take effect, on what it holds or on what lies under it: call it before a frame
+    // and before any other input.
+    void flushMotion();
     // True while an interactive move will drop its window back into the tiled
     // layout, so layout-directed input (wheel scrolling, insert hints) applies
     // to the drag.
@@ -204,6 +207,8 @@ namespace andromeda {
     void resumeTiledResize(const Workspace* workspace);
 
     void attachInputDevice(wlr_input_device* device);
+    // wlr_cursor detaches a destroyed device itself; no release comes for the buttons it held.
+    void inputDeviceGone(const wlr_input_device* device);
     // Absolute motion from the device then spans only the output.
     void mapInputToOutput(wlr_input_device* device, wlr_output* output);
     void applyConfig();
@@ -249,6 +254,9 @@ namespace andromeda {
     // floating resize keep running.
     void cancelLayoutInteraction();
     void handleNewConstraint(wlr_pointer_constraint_v1* constraint);
+    // A fullscreen game that has the focus and asked for the mouse gets it, also when the pointer rests on another
+    // display: focus that came from the keyboard brings the pointer along. Any other window leaves the pointer alone.
+    void bringPointerToGame(View& view);
     void clearConstraint();
     // Recompute compositor cursor (mod-held resize/move affordance, or active grab).
     void refreshInteractiveCursor();
@@ -256,6 +264,9 @@ namespace andromeda {
     // sees the pointer where it is drawn.
     // False while content under the pointer still moves: the caller asks again on a later frame.
     bool refreshPointerContents(const Output* output);
+    // What lies at a point changed and no frame follows from it (a new input region): the output under the pointer
+    // re-resolves it once, at the next idle.
+    void refreshAfterHitChange();
     // Hide immediately after a non-modifier key press when configured.
     void noteTyping();
     // A logical focus change can leave the pointer over a different window without crossing a scene boundary. Let the
@@ -298,6 +309,7 @@ namespace andromeda {
       return m_activeXcursorName.empty() ? std::string{} : std::string(effectiveXcursor(m_activeXcursorName.c_str()));
     }
     [[nodiscard]] std::optional<RenderedCursorStateForTest> renderedCursorStateForTest() const;
+    [[nodiscard]] double magnificationForTest() const { return m_largePointer.magnification(); }
 #endif
 
     // The only ways compositor code may change pointer focus. While a client holds an implicit grab (any button down,
@@ -383,7 +395,15 @@ namespace andromeda {
     void setSceneRefocus(SceneRefocus next);
     static void onSceneRefocusIdle(void* data);
     void applySceneRefocus();
+    static void onHitRefreshIdle(void* data);
+    // The pointer moved. Focus, hover and the client under it follow at once, then once per frame: a mouse reports up
+    // to 8000 moves a second, and a frame shows only the newest one.
+    void queueMotion(uint32_t timeMsec, double oldX, double oldY);
+    // False where a client gets every move: a held button (strokes), a constraint, a relative pointer, a game or a
+    // window that fills the screen.
+    [[nodiscard]] bool motionWaits() const;
     void deferGrabMotion();
+    void flushGrabMotion();
     void processMove();
     void presentGrabbedViewSpanning();
     // The pointer's offset in the window at the size on screen.
@@ -463,6 +483,14 @@ namespace andromeda {
     static void onClientCursorClientCommit(Cursor* self, void* data);
     static void onClientCursorCommit(Cursor* self, void* data);
     void updateHideTimer();
+    // Whether the cursor image stays off the outputs for now: it is hidden, or the large arrow stands in for it.
+    [[nodiscard]] bool imageWithheld() const { return m_cursorHidden || m_largePointer.shown(); }
+    // Puts back the image the compositor or the client last chose.
+    void showImage();
+    // Shows the pointer large while the mouse is shaken (input.cursor.shake_to_find). Called for every real motion.
+    void followShake(uint32_t timeMsec);
+    // Ends a shake at once, for input that needs the pointer as it is.
+    void endShake();
     // Sends the pointer and its visibility to the cursor effect, only while one is active.
     void forwardEffectPointer();
     static int onHideTimer(void* data);
@@ -552,6 +580,13 @@ namespace andromeda {
     bool m_toplevelDrag = false;
     GrabState m_grab;
     bool m_grabMotionPending = false;
+    struct WaitingMotion {
+      uint32_t timeMsec;
+      double oldX;
+      double oldY;
+    };
+    std::optional<WaitingMotion> m_waitingMotion;
+    uint64_t m_motionShownNs = 0;
     // Physical button that owns the current interactive pointer operation.
     uint32_t m_grabButton = 0;
     // Origin of the client-delivered press, tied to the implicit grab's serial so delayed move requests share its slop.
@@ -618,6 +653,13 @@ namespace andromeda {
     // Presses consumed by config binds or ignored during an interactive move;
     // their release is swallowed too, even if the grab ended first.
     std::vector<uint32_t> m_swallowedButtons;
+    // Whoever took the press: a client, a grab or the overview. Two mice can hold the same button.
+    struct HeldButton {
+      const wlr_input_device* device;
+      uint32_t button;
+      bool operator==(const HeldButton&) const = default;
+    };
+    std::vector<HeldButton> m_heldButtons;
     // Release actions of mouse binds whose button is still down, by button code.
     std::unordered_map<uint32_t, Keybind> m_releaseBinds;
     void endReleaseBinds();
@@ -647,6 +689,7 @@ namespace andromeda {
     Ref<View> m_hoverView;
     SceneRefocus m_sceneRefocus = SceneRefocus::Idle;
     wl_event_source* m_sceneRefocusIdle = nullptr;
+    wl_event_source* m_hitRefreshIdle = nullptr;
     bool m_compositorOwnsCursor = false;
     bool m_cursorHidden = false;
     // Set while processButton handles a button from a touchpad.
@@ -713,6 +756,8 @@ namespace andromeda {
     Listener m_clientCursorClientCommit;
     Listener m_clientCursorCommit;
     GlassGlint m_glassGlint{*this};
+    PointerShake m_shake;
+    LargePointer m_largePointer;
     EdgeScroll m_edgeScroll{*this};
   };
 

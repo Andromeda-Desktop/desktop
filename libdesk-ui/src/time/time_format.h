@@ -20,6 +20,8 @@ std::string formatTimeAgo(std::chrono::system_clock::time_point tp);
 
 // Formats the current local date using the locale's preferred format.
 [[nodiscard]] std::string formatCurrentDate();
+// The same without the weekday ("25/12/2026").
+[[nodiscard]] std::string formatLocaleDate();
 
 // First day of the week from the active LC_TIME locale (struct tm::tm_wday encoding: Sun=0 .. Sat=6).
 [[nodiscard]] int localeFirstDayOfWeek();

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # org.andromeda.Compositor1.Apps holds (docs/system-health.md §5) on the real systemd user manager: List shows an app
 # scope; a freeze hold does not touch the focused app, freezes it once hidden, and ends on Release and when its owner
-# leaves the bus; a hold on an unknown unit fails; Presenting follows a screen recorder. Writes result.txt to $OUT (default ./artifacts/qos-holds).
+# leaves the bus; a hold on an unknown unit fails; Presenting follows a screen recorder; Game follows a fullscreen game. Writes result.txt to $OUT (default ./artifacts/qos-holds).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/qos-holds}
 source "$(dirname "$0")/lib.sh"
@@ -146,4 +146,18 @@ await "Presenting on capture" "b true" 5000 presenting
 kill "$RECORDER_PID" 2> /dev/null || true
 wait "$RECORDER_PID" 2> /dev/null || true
 await "Presenting after capture" "b false" 5000 presenting
+# Game: the app id of a game that fills the screen. Meanwhile an app hidden for 5 s steps back, on mains too.
+game() { busctl --user get-property "${APPS[@]}" Game; }
+tier() { busctl --user call "${APPS[@]}" List | grep -o "\"$UNIT\" [a-z]* [a-z]* \"[A-Za-z0-9]*\"" | awk '{print $4}'; }
+[[ $(game) == 's ""' ]] || fail "Game with none running: $(game)"
+run "$ANDROMEDA" msg workspace-switch:2 > /dev/null
+before=$(tier)
+APP_ID=steam_app_620 REQUEST_FULLSCREEN=1 env WAYLAND_DISPLAY="$RUNTIME/wayland-0" XDG_RUNTIME_DIR="$RUNTIME" \
+  "$ROOT/compositor/build-debug/tests/unmap-client" game > "$OUT/game.log" 2>&1 &
+GAME_PID=$!
+await "Game on fullscreen" 's "steam_app_620"' 5000 game
+echo "hidden app tier: $before, after 6 s of a game: $(sleep 6; tier)" | tee -a "$OUT/result.txt"
+kill "$GAME_PID" 2> /dev/null || true
+wait "$GAME_PID" 2> /dev/null || true
+await "Game after it quit" 's ""' 5000 game
 echo "PASS: $OUT/result.txt"

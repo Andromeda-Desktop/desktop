@@ -45,6 +45,14 @@ int main() {
   const auto vivaldi = launcher::windowResults(rows, "vivaldi");
   TEST_CHECK(ids(vivaldi) == (Ids{"meeting", "pull"}));
   TEST_CHECK(vivaldi.front().score < launcher::windowResults(rows, "request").front().score);
+  // The app row "Settings" brings the open Settings window up, so the main search does not list the window beside it.
+  // Its own search does, and so does any other app's window.
+  const std::vector<launcher::WindowRow> own{
+      {.id = "settings", .title = "Settings", .app = "Settings", .appId = "dev.andromeda.Settings", .workspace = "Work"},
+      {.id = "other", .title = "Settings", .app = "Vivaldi", .appId = "vivaldi-stable", .workspace = "Work"},
+  };
+  TEST_CHECK(ids(launcher::windowResults(own, "settings", true)) == Ids{"other"});
+  TEST_CHECK(launcher::windowResults(own, "settings").size() == 2);
   // Letters scattered over a title are not a match.
   TEST_CHECK(launcher::windowResults(rows, "rlse").empty());
 

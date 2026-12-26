@@ -1,5 +1,6 @@
 // Quicklinks and typed addresses as launcher results, over a real config: which rows a text gets, what each opens, and
 // removing a built-in name.
+#include "async_file_wait.h"
 #include "config/config_service.h"
 #include "i18n/i18n_service.h"
 #include "launcher/quicklink_provider.h"

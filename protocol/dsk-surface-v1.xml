@@ -579,7 +579,6 @@
       <arg name="ink" type="uint" enum="glass_ink"/>
       <arg name="animate" type="uint"/>
     </event>
-
     <request name="set_capture_excluded" since="36">
       <description summary="leave the surface out of captures">
         While excluded is 1, screenshots, screen casts, recordings and window
@@ -598,7 +597,6 @@
       </description>
       <arg name="excluded" type="uint" summary="1 left out of captures, 0 not"/>
     </request>
-
     <request name="set_glass_mask_opacity" since="37">
       <description summary="how much of the glass mask shows">
         Scales the glass of set_glass_mask, for a client that fades what it

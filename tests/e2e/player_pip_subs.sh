@@ -52,13 +52,15 @@ run env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_STATE_HOME="$HOME_D
 wait_for "the player window did not map" mapped "$APP"
 wait_for "MPRIS did not report Playing" playing
 
-# Subtitles: whatever the start state, two switches must show both an off and an on state.
+# Subtitles: clip.srt shows by itself, one switch takes it off and the next brings it back. Each waits for the one before:
+# mpv tells only the last of two quick changes, and before the tracks are known there is nothing to switch.
+wait_for "clip.srt was not offered" count_above "subtitles [0-9]" 0
 offs=$(log_count "subtitles off")
-ons=$(log_count "subtitles [^o]")
-action player.subtitles
 action player.subtitles
 wait_for "the subtitle switch never reached off" count_above "subtitles off" "$offs"
-wait_for "the subtitle switch never showed clip.srt" count_above "subtitles [^o]" "$ons"
+ons=$(log_count "subtitles [0-9]")
+action player.subtitles
+wait_for "the subtitle switch never showed clip.srt" count_above "subtitles [0-9]" "$ons"
 echo "PASS subtitles off and on"
 
 action view.pip

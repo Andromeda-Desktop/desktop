@@ -730,6 +730,10 @@ namespace andromeda {
       return true;
     }
 
+    bool actionRotationLockToggle(Server& server, const Keybind& /*bind*/, std::string* error) {
+      return server.toggleRotationLock(error);
+    }
+
     bool actionKeyboardLayoutNext(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
       return server.cycleKeyboardLayout();
     }
@@ -1524,6 +1528,39 @@ namespace andromeda {
       if (View* view = placementTarget(server, {}, FocusSource::Layout).value_or(nullptr)) {
         view->unsnap();
       }
+      return true;
+    }
+
+    bool actionWindowFrameLimit(Server& server, const Keybind& bind, std::string* error) {
+      const auto* arg = payloadIf<FrameLimitArg>(bind);
+      const std::expected<View*, std::string> view = placementTarget(server, arg != nullptr ? arg->id : std::string());
+      if (!view) {
+        return reject(error, view.error());
+      }
+      if (*view == nullptr || arg == nullptr) {
+        return reject(error, "window-frame-limit: no window has the focus");
+      }
+      (*view)->setFrameLimit(arg->framesPerSecond);
+      return true;
+    }
+
+    bool actionWindowSetAside(Server& server, const Keybind& bind, std::string* error) {
+      const auto* arg = payloadIf<WindowAsideArg>(bind);
+      const std::expected<View*, std::string> view = placementTarget(server, arg != nullptr ? arg->id : std::string());
+      if (!view) {
+        return reject(error, view.error());
+      }
+      if (*view == nullptr || arg == nullptr) {
+        return reject(error, "window-set-aside: no window has the focus");
+      }
+      if (arg->width == 0) {
+        (*view)->setAside(std::nullopt);
+        return true;
+      }
+      if (!(*view)->layoutFullscreen()) {
+        return reject(error, "window-set-aside: the window is not fullscreen");
+      }
+      (*view)->setAside(wlr_box{.x = arg->x, .y = arg->y, .width = arg->width, .height = arg->height});
       return true;
     }
 
@@ -2619,6 +2656,8 @@ namespace andromeda {
         &actionWindowSnap,
         &actionWindowUnsnap,
         &actionWindowSnapLayouts,
+        &actionWindowFrameLimit,
+        &actionWindowSetAside,
         &actionShell,
         &actionZoom<1>,
         &actionZoom<-1>,
@@ -2626,6 +2665,7 @@ namespace andromeda {
         &actionZoomToggle,
         &actionScreenReaderToggle,
         &actionFocusOrSpawn,
+        &actionRotationLockToggle,
     };
 
     consteval bool everyActionHasHandler() {

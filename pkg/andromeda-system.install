@@ -3,6 +3,9 @@
 post_install() {
   /usr/lib/andromeda/andromeda-update-helper --seed-migrations
   systemctl start andromeda-update-tonight.timer 2> /dev/null || true
+  # An unused GPU sleeps from now on, not from the next boot.
+  udevadm control --reload 2> /dev/null || true
+  udevadm trigger --action=add --subsystem-match=pci --attr-match='class=0x03*' 2> /dev/null || true
 }
 
 # The running daemon keeps the old binary until a restart: new D-Bus objects (Display) and rules stay absent.

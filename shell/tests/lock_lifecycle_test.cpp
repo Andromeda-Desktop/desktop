@@ -36,7 +36,7 @@ namespace {
         const auto pick = std::uniform_int_distribution<int>(0, 9)(rng);
         LockLifecycle::Step result;
         if (pick == 8) {
-          const auto kind = static_cast<Relock>(std::uniform_int_distribution<int>(1, 3)(rng));
+          const auto kind = static_cast<Relock>(std::uniform_int_distribution<int>(1, 4)(rng));
           const auto before = machine.queuedRelock();
           (void)machine.queueRelock({.reason = kind});
           // A queued relock never loses strength: a phone or sleep request keeps its no-grace promise.
@@ -123,8 +123,8 @@ namespace {
     TEST_CHECK(machine.queuedRelock() == Relock::None && !machine.lockAhead());
   }
 
-  // logind Lock during the unlock animation queues Plain; a later phone lock (password only) or sleep lock (no
-  // grace) must replace it, and a later Plain must not weaken them.
+  // logind Lock during the unlock animation queues Plain; a later phone lock (password only) or a sleep or
+  // switch lock (no grace) must replace it, and a later Plain must not weaken them.
   void testStrongerRelockReplacesQueuedPlain() {
     LockLifecycle machine;
     (void)machine.on(Event::Start);
@@ -132,6 +132,8 @@ namespace {
     (void)machine.on(Event::Locked);
     (void)machine.on(Event::Unlock);
     TEST_CHECK(machine.queueRelock({.reason = Relock::Plain}));
+    TEST_CHECK(machine.queueRelock({.reason = Relock::Switch}));
+    TEST_CHECK(machine.queuedRelock() == Relock::Switch);
     TEST_CHECK(machine.queueRelock({.reason = Relock::Sleep}));
     TEST_CHECK(machine.queuedRelock() == Relock::Sleep);
     TEST_CHECK(machine.queueRelock({.reason = Relock::Phone}));

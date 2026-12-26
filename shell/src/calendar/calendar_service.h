@@ -5,7 +5,9 @@
 #include "calendar/calendar_types.h"
 #include "calendar/google_client.h"
 #include "calendar/google_oauth.h"
+#include "calendar/local_events.h"
 #include "calendar/sync_failure.h"
+#include "calendar/vdir_reader.h"
 #include "config/config_types.h"
 #include "core/files/directory_watcher.h"
 #include "security/storage_key_provider.h"
@@ -32,7 +34,8 @@ namespace security {
 }
 
 // Background service that syncs configured online calendars (CalDAV directly, Google via the
-// api.noctalia.dev OAuth broker) and exposes a merged, read-only event snapshot. Modeled on
+// api.noctalia.dev OAuth broker) and exposes a merged event snapshot. Events in calendars on this
+// computer (folders of .ics files) can be added, changed and removed. Modeled on
 // WeatherService: timer-driven via pollTimeoutMs()/tick(), durable credentials come from the
 // account's explicit source, and an encrypted disk cache provides last-known-good data across
 // restarts and network failures.
@@ -83,6 +86,26 @@ public:
   [[nodiscard]] bool enabled() const noexcept { return m_activeConfig.enabled; }
   [[nodiscard]] bool hasData() const noexcept { return m_snapshot.valid; }
   [[nodiscard]] const CalendarSnapshot& snapshot() const noexcept { return m_snapshot; }
+
+  using EditCallback = std::function<void(const calendar::EventEditResult& result)>;
+  // The calendars on this computer that take events, in their order.
+  [[nodiscard]] std::vector<calendar::VdirCollection> localCalendars() const;
+  // The event with this id in a calendar on this computer; nullptr when there is none.
+  [[nodiscard]] const CalendarEvent*
+  localEvent(const std::string& id, std::optional<std::chrono::system_clock::time_point> occurrence) const;
+  // Adds the event to `folder` (VdirCollection::path). An empty folder means the first calendar on this computer,
+  // which is made when there is none. `done` runs on the main loop, after the snapshot shows the change.
+  void addEvent(calendar::EventDraft draft, const std::filesystem::path& folder, EditCallback done);
+  // The event as a form shows it, read from its file; nullopt when it is gone.
+  void
+  readLocalEvent(const calendar::EventEdit& edit, std::function<void(std::optional<calendar::EventDraft> draft)> done);
+  // Changes or removes localEvent(), as `edit` says.
+  void editEvent(calendar::EventEdit edit, EditCallback done);
+  // Take back the last edit, or make it again. Refused when another program wrote the file since.
+  void undoEdit(EditCallback done);
+  void redoEdit(EditCallback done);
+  [[nodiscard]] bool canUndoEdit() const noexcept { return !m_undo.empty(); }
+  [[nodiscard]] bool canRedoEdit() const noexcept { return !m_redo.empty(); }
 
   // Start the Google OAuth Connect flow for a configured google account (opens a browser).
   void connectGoogleAccount(const std::string& accountId, const std::string& activationToken = {});
@@ -159,6 +182,24 @@ private:
   );
   void fetchIcs(const CalendarConfig::Account& account);
   void fetchVdir(const CalendarConfig::Account& account);
+  // What one read of a folder account found: the calendars its events come from, and the folders to watch.
+  struct FolderRead {
+    calendar::SyncFailure failure = calendar::SyncFailure::None;
+    std::vector<CalendarSource> sources;
+    std::vector<calendar::VdirCollection> calendars;
+    std::vector<std::filesystem::path> watchedPaths;
+    std::vector<CalendarEvent> events;
+  };
+  // Reads the account's folder on the worker. `done` is not called when the service goes away first.
+  bool readFolder(const CalendarConfig::Account& account, std::function<void(FolderRead read)> done);
+  void keepFolder(const std::string& accountId, FolderRead& read);
+  // Reads the calendars on this computer again without asking any server, then calls `done`.
+  void refreshFolders(std::function<void()> done = {});
+  // Applies `changes` and moves them from one history to the other.
+  void replayEdit(
+      std::vector<std::vector<calendar::FileChange>>& from, std::vector<std::vector<calendar::FileChange>>& to,
+      EditCallback done
+  );
   void updateVdirWatches();
   void onVdirEvent(const std::filesystem::path& path, DirectoryWatcher::Event event);
   void fetchGoogle(const CalendarConfig::Account& account);
@@ -252,4 +293,7 @@ private:
   struct VdirWorker;
   std::shared_ptr<VdirWorker> m_vdirWorker;
   std::map<std::string, std::vector<std::filesystem::path>> m_discoveredVdirPathsByAccount;
+  std::map<std::string, std::vector<calendar::VdirCollection>> m_localCalendars;
+  std::vector<std::vector<calendar::FileChange>> m_undo;
+  std::vector<std::vector<calendar::FileChange>> m_redo;
 };

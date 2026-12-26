@@ -5,6 +5,7 @@
 #include "core/log.h"
 #include "protocols/shell_socket.h"
 #include "protocols/xdg_dirs.h"
+#include "util/string_utils.h"
 
 #include <algorithm>
 #include <chrono>
@@ -203,6 +204,26 @@ void IpcService::dispatch() {
   }
 }
 
+std::string IpcService::trailText(std::string_view commandLine) const {
+  const bool known = hasHandler(commandLine.substr(0, commandLine.find(' ')));
+  std::string text = known ? andromeda::trail::commandName(commandLine) : std::string("an unknown command");
+  const bool socket = m_socketReply.has_value();
+  if (socket) {
+    text += " (a program)";
+  } else if (m_invocationContext.has_value() && !m_invocationContext->widgetName.empty()) {
+    text += std::format(" (widget {})", m_invocationContext->widgetName);
+  }
+  // A script may poll the socket every second.
+  if (!m_repeats.pass(text, socket ? std::chrono::minutes(1) : andromeda::trail::kHeldKey)) {
+    return {};
+  }
+  // The compositor logs the same id with the shortcut that sent the command.
+  if (m_invocationContext.has_value() && m_invocationContext->actionGrant != 0) {
+    text += std::format(" id={}", m_invocationContext->actionGrant);
+  }
+  return text;
+}
+
 std::string IpcService::execute(const std::string& line) const {
   auto* self = const_cast<IpcService*>(this);
   self->m_callerCwd.reset();
@@ -232,9 +253,18 @@ std::string IpcService::execute(const std::string& line) const {
   }
   // A handler may re-enter execute(); each level keeps its own reply data.
   std::unique_ptr<nlohmann::json> outer = std::move(m_replyData);
+  const std::string trailLine = trailText(commandLine);
+  if (!trailLine.empty()) {
+    kLog.info("{}", trailLine);
+  }
   ++m_executeDepth;
   std::string text = executeParsed(command, args);
   --m_executeDepth;
+  if (!trailLine.empty() && text.starts_with("error")) {
+    // An error can repeat what the command was given.
+    const bool shown = andromeda::trail::commandName(commandLine) == commandLine;
+    kLog.info("{} failed{}{}", trailLine, shown ? ": " : "", shown ? StringUtils::trim(text) : "");
+  }
   std::unique_ptr<nlohmann::json> data = std::exchange(m_replyData, std::move(outer));
   return formatReply(std::move(text), json, std::move(data));
 }
