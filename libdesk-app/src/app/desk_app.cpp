@@ -446,7 +446,7 @@ bool DeskApp::reconnect() {
   Input::setTextClipboard(nullptr);
   m_clipboard.reset();
   gpuLost();
-  if (!m_loop.reconnect(std::chrono::seconds(10))) {
+  if (!m_loop.reconnect(std::chrono::seconds(10), g_signalPipe[0])) {
     return false;
   }
   m_clipboard = std::make_unique<AppClipboard>(m_loop.display());

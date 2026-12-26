@@ -50,8 +50,9 @@ public:
   // Runs on a compositor hangup inside run(): true when the app reconnected, false to end run() with 0.
   void setDisconnectHandler(std::function<bool()> handler) { m_onDisconnect = std::move(handler); }
   // Drops GL and the dead connection, connects to the compositor that took over the socket and restarts GL.
-  // False when none answers within the timeout. Windows must be closed first.
-  bool reconnect(std::chrono::milliseconds timeout);
+  // False when none answers within the timeout, or once stopFd is readable (the app was asked to quit; the fd stays
+  // unread). Windows must be closed first.
+  bool reconnect(std::chrono::milliseconds timeout, int stopFd = -1);
   // After a GL context reset: abandons the dead objects and makes a new context. Throws when that fails.
   void recoverGraphics();
 

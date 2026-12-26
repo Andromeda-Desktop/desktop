@@ -5,3 +5,5 @@ PartOf=andromeda-session.target
 
 [Socket]
 ListenStream=%t/wayland-0
+# The session ended: apps look for this file to tell that from a compositor restart, which keeps the socket.
+RemoveOnStop=yes
