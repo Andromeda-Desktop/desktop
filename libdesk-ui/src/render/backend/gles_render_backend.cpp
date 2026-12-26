@@ -729,6 +729,7 @@ void GlesRenderBackend::abandonAfterGraphicsReset() noexcept {
     eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
   }
   if (m_context != EGL_NO_CONTEXT && m_display != EGL_NO_DISPLAY) {
+    ShaderProgram::unregisterPreloadContext(m_display, m_context, false);
     eglDestroyContext(m_display, m_context);
   }
 
@@ -1651,6 +1652,7 @@ void GlesRenderBackend::cleanup() {
   }
 
   if (m_context != EGL_NO_CONTEXT && m_display != EGL_NO_DISPLAY) {
+    ShaderProgram::unregisterPreloadContext(m_display, m_context, false);
     eglDestroyContext(m_display, m_context);
   }
 

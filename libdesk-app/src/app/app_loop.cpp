@@ -11,6 +11,7 @@
 #include <clocale>
 #include <exception>
 #include <optional>
+#include <stdexcept>
 #include <thread>
 #include <poll.h>
 
@@ -95,6 +96,10 @@ void AppLoop::quit(int code) {
 }
 
 void AppLoop::recoverGraphics() {
+  // Retry through GraphicsRecovery instead of tearing down a root still current on the startup worker.
+  if (m_egl.valid() && m_egl.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+    throw std::runtime_error("GL startup worker is still active");
+  }
   m_textures.abandonGpuResources();
   m_render.prepareForGraphicsReset();
   m_gl.recreateRootContext();
