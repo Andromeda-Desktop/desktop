@@ -163,7 +163,7 @@ bool Vaults::save() const {
   for (const Vault& v : m_vaults) {
     list.push_back({{"name", v.name}, {"cipher", v.cipher.string()}, {"mount", v.mount.string()}});
   }
-  return writeStateFile(storePath(), list.dump(2));
+  return writeStateJson(storePath(), list, 2);
 }
 
 const Vaults::Vault* Vaults::find(const std::string& name) const {

@@ -574,7 +574,7 @@ void PhotoImport::remember(const std::vector<fs::path>& files) {
 
 void PhotoImport::save() const {
   const fs::path file = fs::path(g_get_user_data_dir()) / "andromeda" / "files" / m_file;
-  writeStateFile(file, nlohmann::json(m_done).dump());
+  writeStateJson(file, nlohmann::json(m_done));
 }
 
 fs::path PhotoImport::destination() {
