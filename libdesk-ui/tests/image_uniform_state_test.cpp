@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -130,7 +131,8 @@ namespace {
   }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  const bool requireHd520 = argc == 2 && std::string_view(argv[1]) == "--require-hd520";
   Context context;
   if (!context.open()) {
     std::fprintf(stderr, "SKIP: surfaceless OpenGL ES context unavailable\n");
@@ -139,6 +141,15 @@ int main() {
   try {
     ImageProgram retained[2];
     for (int session = 0; session < 2; ++session) {
+      const auto* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+      require(renderer != nullptr, "no GL renderer information");
+      const std::string_view name(renderer);
+      std::printf("GL renderer: %s\n", renderer);
+      if (requireHd520) {
+        require(name.find("Intel") != std::string_view::npos
+                    && (name.find("520") != std::string_view::npos || name.find("SKL") != std::string_view::npos),
+                "native HD520 was not selected");
+      }
       glViewport(0, 0, kWidth, kHeight);
       glEnable(GL_BLEND);
       glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
