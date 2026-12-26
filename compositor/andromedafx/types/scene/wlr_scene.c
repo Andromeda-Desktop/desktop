@@ -1754,21 +1754,27 @@ static int scene_blur_lens_reach_logical(struct wlr_scene* scene, struct wlr_sce
 
 // Adds the part of the optimized cache that every enabled blur node samples (pending is grown by the blur's reach when
 // marked): its visible part, and what a bent edge reads from there, for role glass only inside the node. A node hidden
-// under an opaque window (a bar island under fullscreen video) needs no cache until it shows again.
+// under an opaque window (a bar island under fullscreen video) needs no cache until it shows again. `above` turns true
+// at the cache node: adaptive glass below it (a desktop widget) blurs what is under it live and never samples the cache.
 static void scene_blur_cache_consumers(
-    struct wlr_scene* scene, struct wlr_scene_node* node, int x, int y, pixman_region32_t* out
+    struct wlr_scene* scene, const struct wlr_scene_optimized_blur* cache, struct wlr_scene_node* node, int x, int y,
+    bool* above, pixman_region32_t* out
 ) {
+  if (node == &cache->node) {
+    *above = true;
+    return;
+  }
   if (!node->enabled) {
     return;
   }
   if (node->type == WLR_SCENE_NODE_TREE) {
     struct wlr_scene_node* child;
     wl_list_for_each(child, &wlr_scene_tree_from_node(node)->children, link) {
-      scene_blur_cache_consumers(scene, child, x + child->x, y + child->y, out);
+      scene_blur_cache_consumers(scene, cache, child, x + child->x, y + child->y, above, out);
     }
   } else if (node->type == WLR_SCENE_NODE_BLUR) {
     struct wlr_scene_blur* blur = wlr_scene_blur_from_node(node);
-    if (!blur->should_only_blur_bottom_layer && !blur->adaptive) {
+    if (!blur->should_only_blur_bottom_layer && !(blur->adaptive && *above)) {
       return;
     }
     pixman_region32_t reads;
@@ -1875,7 +1881,8 @@ static const pixman_region32_t* optimized_blur_consumers(struct wlr_scene_optimi
   struct wlr_scene* scene = scene_node_get_root(&blur->node);
   if (!blur->consumers_valid || blur->consumers_serial != scene->update_serial) {
     pixman_region32_clear(&blur->consumers);
-    scene_blur_cache_consumers(scene, &scene->tree.node, 0, 0, &blur->consumers);
+    bool above = false;
+    scene_blur_cache_consumers(scene, blur, &scene->tree.node, 0, 0, &above, &blur->consumers);
     blur->consumers_serial = scene->update_serial;
     blur->consumers_valid = true;
   }
