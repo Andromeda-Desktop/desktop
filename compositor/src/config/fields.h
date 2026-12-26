@@ -62,7 +62,7 @@ namespace andromeda {
 
   // Vocabularies outputs and window rules share.
   [[nodiscard]] const registry::Choices<VrrMode>& vrrModes();
-  // Outputs only: vrrModes() plus "fullscreen_any", which looks at every workspace of the output.
+  // Outputs only: vrrModes() plus "fullscreen_any", which looks at every workspace of the output, and "games".
   [[nodiscard]] const registry::Choices<VrrMode>& outputVrrModes();
   [[nodiscard]] const registry::Choices<HdrMode>& hdrModes();
   [[nodiscard]] const registry::Choices<LayoutMode>& layoutModes();
@@ -136,6 +136,7 @@ namespace andromeda {
   [[nodiscard]] registry::Field<Config> appearanceTable();
   [[nodiscard]] registry::Field<Config> overviewTable();
   [[nodiscard]] registry::Field<Config> hotCornersTable();
+  [[nodiscard]] registry::Field<Config> gesturesTable();
   [[nodiscard]] registry::Field<Config> screenCornersTable();
   [[nodiscard]] registry::Field<Config> generalTable();
   [[nodiscard]] registry::Field<Config> environmentTable();

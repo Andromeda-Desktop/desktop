@@ -1,6 +1,7 @@
 //! andromeda-update-helper: root actions for Software Update (docs/system.md §1, U2). System bus,
 //! `org.andromeda.UpdateHelper1`, D-Bus activated through systemd; exits after 5 idle minutes.
 
+mod apps;
 mod guard;
 mod helper;
 mod migrations;
@@ -21,7 +22,7 @@ const NAME: &str = "org.andromeda.UpdateHelper1";
 const IDLE_EXIT: Duration = Duration::from_secs(300);
 
 fn main() -> Result<()> {
-    andromeda_rt::init_log();
+    andromeda_rt::crash::init("andromeda-update-helper");
     // systemd sets STATE_DIRECTORY from StateDirectory=.
     let state_dir: std::path::PathBuf =
         std::env::var_os("STATE_DIRECTORY").map_or_else(|| "/var/lib/andromeda-update".into(), Into::into);
@@ -46,8 +47,19 @@ async fn serve(shutdown: andromeda_rt::Shutdown, state_dir: std::path::PathBuf) 
     let running = Arc::new(AtomicBool::new(false));
     let last_call = Arc::new(AtomicU64::new(0));
     let started = Instant::now();
-    let helper = helper::Helper { state_dir, running: running.clone(), last_call: last_call.clone(), started };
-    let _conn = zbus::connection::Builder::system().serve_at(helper::PATH, helper).name(NAME).build().await?;
+    let helper = helper::Helper {
+        state_dir,
+        running: running.clone(),
+        app: Arc::default(),
+        last_call: last_call.clone(),
+        started,
+    };
+    let _conn = zbus::connection::Builder::system()
+        .serve_at(helper::PATH, helper.clone())
+        .serve_at(apps::PATH, apps::Apps(helper))
+        .name(NAME)
+        .build()
+        .await?;
     log::info!("serving {NAME}");
     // A stop (shutdown, package upgrade) waits for a running commit: KillMode=mixed leaves its children alone and
     // TimeoutStopSec covers the longest commit.

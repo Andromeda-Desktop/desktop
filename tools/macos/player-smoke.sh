@@ -35,7 +35,8 @@ for tone in 440 880; do
 done
 
 : > "$log"
-open -a "$app" --env ANDROMEDA_LOG_LEVEL=debug \
+# The log hides file names; the checks below look for the clips' names.
+open -a "$app" --env ANDROMEDA_LOG_LEVEL=debug --env ANDROMEDA_LOG_PRIVATE=1 \
   --env "ANDROMEDA_PLAYER_MPV_OPTIONS=ao=pcm,ao-pcm-file=$out/audio.wav" \
   --stdout "$log" --stderr "$log" "$clips/clip 440.mp4"
 wait_for 30 logged "clip 440.mp4" || fail "the cold open did not play the clip"

@@ -12,7 +12,6 @@
 
 #include <charconv>
 #include <fstream>
-#include <sstream>
 #include <string>
 #include <string_view>
 #endif
@@ -51,29 +50,6 @@ std::optional<std::uint64_t> sessionMemory(pid_t session) {
 #else
 
 namespace {
-
-  // The session field of /proc/<pid>/stat; the name in parentheses may hold spaces and ')', so parse after the last.
-  std::optional<pid_t> statSession(const std::string& dir) {
-    std::ifstream file(dir + "/stat");
-    std::string line;
-    if (!std::getline(file, line)) {
-      return std::nullopt;
-    }
-    const auto close = line.rfind(')');
-    if (close == std::string::npos) {
-      return std::nullopt;
-    }
-    // After the name: state ppid pgrp session.
-    std::istringstream rest(line.substr(close + 1));
-    std::string state;
-    long ppid = 0;
-    long pgrp = 0;
-    long sid = 0;
-    if (!(rest >> state >> ppid >> pgrp >> sid)) {
-      return std::nullopt;
-    }
-    return static_cast<pid_t>(sid);
-  }
 
   std::optional<std::uint64_t> kilobytesAfter(std::string_view line, std::string_view key) {
     if (!line.starts_with(key)) {
@@ -125,12 +101,13 @@ std::optional<std::uint64_t> sessionMemory(pid_t session) {
     if (name.empty() || name.find_first_not_of("0123456789") != std::string_view::npos) {
       continue;
     }
-    const std::string dir = "/proc/" + std::string(name);
-    if (statSession(dir) != session) {
+    pid_t pid = 0;
+    std::from_chars(name.data(), name.data() + name.size(), pid);
+    if (::getsid(pid) != session) {
       continue;
     }
-    // A process that exits between the two reads drops out.
-    if (const auto bytes = processMemory(dir)) {
+    // A process that exits between the two calls drops out.
+    if (const auto bytes = processMemory("/proc/" + std::string(name))) {
       total += *bytes;
       found = true;
     }

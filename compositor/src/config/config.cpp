@@ -41,6 +41,7 @@ namespace andromeda {
           overviewTable(),
           scratchpadTable(),
           hotCornersTable(),
+          gesturesTable(),
           screenCornersTable(),
           layoutTable(),
           generalTable(),

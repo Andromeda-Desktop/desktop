@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <format>
 #include <fstream>
+#include <initializer_list>
 #include <memory>
 #include <set>
 #include <string_view>
@@ -420,21 +421,23 @@ namespace andromeda::configmerge {
     }
   }
 
+  std::uint32_t modOf(std::initializer_list<const toml::table*> tables) {
+    for (const toml::table* table : tables) {
+      const auto named = (*table)["general"]["mod_key"].value<std::string_view>();
+      if (Keybind key; named && parseChord(*named, key) && key.modifierOnly && !key.useMod) {
+        return key.modifiers;
+      }
+    }
+    return modMask(std::nullopt);
+  }
+
   void dropRespelledKeybinds(toml::table& base, const toml::table& overlay, const toml::table& including) {
     auto* baseBinds = base["keybinds"].as_table();
     const auto* overlayBinds = overlay["keybinds"].as_table();
     if (baseBinds == nullptr || overlayBinds == nullptr) {
       return;
     }
-    // The keybinds are not read yet, so `general.mod_key` comes from the tables, the winning one first.
-    std::uint32_t mod = modMask(std::nullopt);
-    for (const toml::table* table : {&including, &overlay, static_cast<const toml::table*>(&base)}) {
-      const auto named = (*table)["general"]["mod_key"].value<std::string_view>();
-      if (Keybind key; named && parseChord(*named, key) && key.modifierOnly && !key.useMod) {
-        mod = key.modifiers;
-        break;
-      }
-    }
+    const std::uint32_t mod = modOf({&including, &overlay, &base});
     std::vector<std::string> respelled;
     for (const auto& [baseKey, baseValue] : *baseBinds) {
       Keybind under;

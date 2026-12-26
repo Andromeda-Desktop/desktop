@@ -678,7 +678,14 @@ void LauncherPanel::applyDefaultView() {
     return;
   }
 
-  auto slot = std::ranges::find(m_categoryFilterSlots, All, &CategoryFilterSlot::type);
+  // The chosen one while it has anything to show; the bare field and its suggestions know no views.
+  auto slot = m_categoryFilterSlots.end();
+  if (appsView()) {
+    slot = std::ranges::find(m_categoryFilterSlots, defaultCategoryType(), &CategoryFilterSlot::type);
+  }
+  if (slot == m_categoryFilterSlots.end()) {
+    slot = std::ranges::find(m_categoryFilterSlots, All, &CategoryFilterSlot::type);
+  }
   if (slot == m_categoryFilterSlots.end()) {
     return;
   }
@@ -686,7 +693,8 @@ void LauncherPanel::applyDefaultView() {
   m_activeCategorySlotIndex = static_cast<std::size_t>(slot - m_categoryFilterSlots.begin());
   m_activeCategoryType = slot->type;
   if (m_activeCategoryType == Category && !m_currentCategories.empty()) {
-    m_activeCategory = m_currentCategories.front().label;
+    // The first of the list beside the apps, which goes from A to Z.
+    m_activeCategory = std::ranges::min(m_currentCategories, {}, &LauncherCategory::label).label;
   } else {
     m_activeCategory.clear();
   }
@@ -778,6 +786,7 @@ bool LauncherPanel::showAppsCategoryList() const {
 }
 
 // Rows: All, Pinned, the categories A to Z, Other; each with its app count. Empty rows other than All are left out.
+// Recent has a row for who opens the list with it.
 void LauncherPanel::rebuildAppsCategoryList() {
   if (m_ui.appsCategoryList == nullptr) {
     return;
@@ -788,9 +797,11 @@ void LauncherPanel::rebuildAppsCategoryList() {
   m_ui.appsCategoryRows.clear();
 
   std::unordered_map<std::string, std::size_t> counts;
+  std::size_t recent = 0;
   std::size_t pinned = 0;
   std::size_t other = 0;
   for (const auto& result : m_allResults) {
+    recent += result.recentlyUsedIndex > 0 ? 1 : 0;
     pinned += result.pinned ? 1 : 0;
     if (result.category.empty()) {
       ++other;
@@ -832,6 +843,9 @@ void LauncherPanel::rebuildAppsCategoryList() {
   };
 
   addRow(All, {}, i18n::tr("launcher.categories.all"), "layout-grid", m_allResults.size());
+  if (recent > 0 && defaultCategoryType() == RecentlyUsed) {
+    addRow(RecentlyUsed, {}, i18n::tr("launcher.browser.navigation.recent"), "history", recent);
+  }
   if (pinned > 0) {
     addRow(Pinned, {}, i18n::tr("launcher.browser.navigation.pinned"), "pin", pinned);
   }

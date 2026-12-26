@@ -41,5 +41,10 @@ int main() {
     std::fprintf(stderr, "FAIL: Plain text is not first\n");
     ++failures;
   }
+  if (languageNamed("Shell").commentOpen != "# " || languageNamed("Lua").commentOpen != "-- " ||
+      !languageNamed("JSON").commentOpen.empty()) {
+    std::fprintf(stderr, "FAIL: each language comments its own way\n");
+    ++failures;
+  }
   return failures == 0 ? 0 : 1;
 }

@@ -173,6 +173,45 @@ scroll_factor = { horizontal = 2.0, vertical = 1.5 }
 
 This factor changes continuous two-finger application scrolling. Overview navigation uses the factors documented in [Workspaces Overview](workspaces-overview.md#settings-and-behavior).
 
+#### Gestures
+
+Swipes of three and four fingers and a four-finger pinch each have a use, which `[gestures]` can change, as can Settings under Keyboard and mouse:
+
+| Section                       | Fingers               | Built-in use                                                                                                                                        |
+| ----------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[gestures.three_vertical]`   | Three, up or down     | Along the output's [workspace axis](workspaces.md#workspace-axis) it switches workspaces. Across it, it moves through the windows of the workspace. |
+| `[gestures.three_horizontal]` | Three, left or right  | The same rule, so with the default vertical axis it moves through windows.                                                                          |
+| `[gestures.four_vertical]`    | Four, up or down      | Opens and closes the overview.                                                                                                                      |
+| `[gestures.four_horizontal]`  | Four, left or right   | Nothing.                                                                                                                                            |
+| `[gestures.four_pinch]`       | Four, closing or open | Opens and closes the overview.                                                                                                                      |
+
+`use` picks one of these:
+
+| Value          | Description                                                                                                           |
+| -------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `"auto"`       | The built-in use above.                                                                                               |
+| `"workspaces"` | Switch workspaces, following the fingers. Not for the pinch.                                                          |
+| `"windows"`    | Scroll the strip of windows, or step through the window switcher where the layout has no strip. Not for the pinch.    |
+| `"overview"`   | Open and close the overview, following the fingers. Not for sideways swipes, which can run `overview-toggle` instead. |
+| `"actions"`    | Run an action for each way.                                                                                           |
+| `"none"`       | Nothing.                                                                                                              |
+
+With `"actions"`, `left` and `right`, `up` and `down`, or `in` and `out` name the action for each way. Any action accepted by a keybind works. It runs once per gesture, as soon as the fingers have clearly moved. With `repeat = true` it runs again for each further step the fingers go, either way, which suits volume and brightness:
+
+```toml
+[gestures.four_horizontal]
+use = "actions"
+left = "shell:volume-down"
+right = "shell:volume-up"
+repeat = true
+
+[gestures.four_pinch]
+use = "actions"
+in = "workspace-toggle-show-desktop"
+```
+
+Applications get a swipe when neither way of moving that many fingers has a use, and they always get pinches of two or three fingers and swipes of five.
+
 ### Mouse
 
 ```toml
@@ -264,8 +303,10 @@ map_to_output = "eDP-1"
 
 | Key             | Description                                         |
 | --------------- | --------------------------------------------------- |
-| `enabled`       | Enable or disable touch input.                      |
+| `enabled`       | Turn the touchscreen on or off.                     |
 | `map_to_output` | Confine touch input to a connector or monitor name. |
+
+With `enabled = false` the screen ignores fingers, while mice, touchpads, and pens keep working. The touchscreen stays on while no mouse or touchpad is connected and switched on, and while a 2-in-1 is folded into a tablet, so touch always works where it is the only way in.
 
 Without `map_to_output`, a touchscreen maps to the output its device reports, or else to the built-in panel (`eDP-`, `LVDS-`, or `DSI-`) when exactly one is enabled. Otherwise it spans the whole output layout.
 
@@ -291,6 +332,7 @@ hardware_cursor = true
 follows_focus = false
 hide_when_typing = false
 hide_timeout_ms = 0
+shake_to_find = true
 ```
 
 | Key                | Range or values | Description                                        |
@@ -302,8 +344,11 @@ hide_timeout_ms = 0
 | `follows_focus_floating` | bool      | Whether `follows_focus` also acts on workspaces in the `floating` layout (default `false`). |
 | `hide_when_typing` | bool            | Hide after a non-modifier key press.               |
 | `hide_timeout_ms`  | 0 to 3600000    | Hide after inactivity; `0` disables the timeout.   |
+| `shake_to_find`    | bool            | Shaking the mouse shows the pointer large until it rests (default `true`). |
 
 Set `hardware_cursor = false` to work around hardware cursor flicker or disappearance. Set `hide_timeout_ms` to a value from 1 to 3600000 to hide an inactive cursor; `0` disables the timeout.
+
+With `shake_to_find = true`, moving the mouse or a finger on the touchpad quickly back and forth shows the arrow about four times as large, so a pointer lost on a big or busy screen is easy to spot. It returns to its size when the motion ends, and at once when a button is pressed. Nothing happens while a button is held, in a game that locks the pointer, or in an app that hides it.
 
 `follows_focus = true` moves the cursor to a newly focused window after keyboard-driven focus and transfer actions. Moving the focused window with a keybind, such as a move, swap, consume, or `window-move-by`, moves the cursor to the window's center. New windows, activation requests, and the replacement focus after a close do not move the cursor, so it stays on a dock, bar, or tray icon. Pointer-driven focus and gestures do not move it either. `window-focus-warp:<id>` always moves the cursor regardless of this setting. Active-workspace output swaps keep the cursor and seat focus on the invoking output when this setting is false; when it is true, both follow the previously focused window to its new output.
 
@@ -361,6 +406,8 @@ When a dialog has focus, motion within the parent window beneath the pointer kee
 While a client holds a pointer or keyboard grab, such as an open tray menu, hovering a window or crossing outputs preserves that grab and its keyboard focus. An outside click or explicit focus action can still dismiss the menu.
 
 X11 windows that declare `Input=False` without `WM_TAKE_FOCUS`, including Steam's on-screen keyboard, receive pointer input without taking keyboard focus. Hovering or clicking the keyboard leaves typing directed at the previously focused window. These windows are also skipped when Andromeda chooses replacement focus after a window closes.
+
+A fullscreen game that asks for the mouse gets it as soon as it has the focus, also when the pointer rests on another display, so switching back with the keyboard needs no click. Other windows leave the pointer where it is, unless `[input.cursor] follows_focus = true`.
 
 `follows_mouse_max_scroll` limits how far Andromeda may scroll a layout to reveal that window, measured in viewport widths. `0.0` allows only fully visible windows. Omit the key for no limit.
 

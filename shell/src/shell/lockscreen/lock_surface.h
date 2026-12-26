@@ -23,6 +23,8 @@
 #include "shell/lockscreen/lock_cards.h"
 #include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_phone_row.h"
+#include "shell/lockscreen/lock_timer_card.h"
+#include "shell/lockscreen/lock_timers.h"
 #include "shell/lockscreen/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_transition.h"
 #include "shell/lockscreen/password_requirement.h"
@@ -55,6 +57,7 @@ class Input;
 class Label;
 class LinkPhoneState;
 class MprisService;
+class PeopleService;
 class Renderer;
 class SessionActionRunner;
 class WallpaperNode;
@@ -99,12 +102,12 @@ public:
   void setLockedState(bool locked);
   void setPromptState(std::string user, std::string_view password, std::string status, bool error, bool authenticating);
   void setKeyboardIndicators(bool capsLock, bool hasMultipleLayouts, bool layoutSwitchable, std::string layoutLabel);
+  // Told where the password hint is; empty for none.
+  void setKeyNotice(std::string notice);
   // Escape: the layouts that always show the column drop the blur at once; Glance keeps its sheet until it is idle.
   void endUnlocking();
   // A depth mask that is not there yet is waited for on `files`.
   void setFileWatcher(FileWatcher* files) { m_clockDepth.setFileWatcher(files); }
-  // Told where the password hint is; empty for none.
-  void setKeyNotice(std::string notice);
   // Auth facts the Andromeda column shows beyond the status line.
   struct AuthExtras {
     PasswordRequirement::Reason passwordReason = PasswordRequirement::Reason::None;
@@ -168,7 +171,12 @@ public:
       SessionActionRunner* sessionActions, MprisService* mpris, const WeatherService* weather, HttpClient* httpClient
   );
   void setPhoneServices(const LinkPhoneState* link);
+  // Switch user in the bottom left corner; again when the service's list changes.
+  void setPeople(PeopleService* people);
+  // Restart and Shut Down wait for an unlock while somebody else is logged in: true shows why nothing happens.
+  bool refuseForOthers(std::string_view action);
   void setNoticeProvider(LockNoticeProvider notices);
+  void setTimers(LockTimers timers);
   void setOpenPlayer(LockOpenPlayer openPlayer) { m_openPlayer = std::move(openPlayer); }
   void selectAllPassword();
   void clearPasswordSelection();
@@ -307,6 +315,7 @@ private:
   [[nodiscard]] bool keyboardPress(OskModel::Contact contact, float x, float y);
   // Runs power menu item `index`, or first asks with the inhibitor alert when another app blocks it.
   void requestPower(int index);
+  void invokeSessionAction(const SessionPanelActionConfig& cfg);
   void runPower(int index, bool skipInhibitors);
   void startAndromedaClock();
   void startRyokuSweep();
@@ -337,7 +346,8 @@ private:
   // Andromeda theme: media card, chips, Glance cards, Split widgets (rulebook 9.15).
   LockCards m_cards;
   LockCallCard m_callCard;
-  // Session button + power menu (rulebook 9.15): Sleep, Restart, Shut down.
+  LockTimerCard m_timerCard;
+  // Session button + power menu (rulebook 9.15): Sleep, Restart, Shut down; switch user.
   AuthChrome m_chrome;
   LockAlert m_alert;
   // Drawn inside the lock surface: nothing of another surface shows over a lock.
@@ -360,6 +370,13 @@ private:
   // The only writer of m_power. Any state returns to Idle; otherwise Idle -> Menu -> (Menu | Checking) -> Alert.
   // Returns false and changes nothing for any other move.
   bool setPower(PowerState next);
+  PeopleService* m_people = nullptr;
+  std::vector<AuthPerson> m_others;
+  // The list of the others is open; the person under the pointer, -1 = none.
+  bool m_peopleOpen = false;
+  int m_peopleHover = -1;
+  void closePeople();
+  void switchTo(int person);
   // Shown as an error hint when logind refused to override the inhibitors; cleared on the next key.
   std::string m_powerError;
   std::function<void(const std::string&)> m_onDeclineCall;
@@ -367,6 +384,7 @@ private:
   std::string m_declinePending;
   const LinkPhoneState* m_link = nullptr;
   LockNoticeProvider m_notices;
+  LockTimers m_timers;
   LockOpenPlayer m_openPlayer;
   Flex* m_infoRow = nullptr;
   Flex* m_mediaBlock = nullptr;
@@ -413,6 +431,8 @@ private:
   Timer m_andromedaClock;
   // Runs only while the user unlocks.
   Timer m_unlockIdle;
+  // The next second of the timer card.
+  Timer m_timerSecond;
   // Clock style font file -> the family fontconfig registered it under.
   std::uint32_t m_configuredWidth = 0;
   std::uint32_t m_configuredHeight = 0;

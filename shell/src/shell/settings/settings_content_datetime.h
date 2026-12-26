@@ -12,9 +12,12 @@ class Flex;
 namespace settings {
 
   class SettingsControlFactory;
+  struct SettingEntry;
 
   struct SettingsDateTimeContext {
     float scale = 1.0F;
+    // The part's rows, those that show now.
+    std::vector<const SettingEntry*> rows;
     SettingsControlFactory* factory = nullptr;
     const TimeDateService* timedate = nullptr;
     const Config* config = nullptr;
@@ -22,8 +25,6 @@ namespace settings {
     std::function<void(bool)> setNtp;
     std::function<void(std::string)> setTimeText; // "YYYY-MM-DD HH:MM:SS" UTC
     std::function<void(std::vector<std::string>, ConfigOverrideValue)> setOverride;
-    std::function<bool(const std::vector<std::string>&)> isOverridden;
-    std::function<void(std::vector<std::string>)> clearOverride;
     struct Account {
       std::string name;
       // Sync state ("Synced 5 min ago").
@@ -31,12 +32,14 @@ namespace settings {
       std::function<void()> open;
     };
     std::vector<Account> accounts;
+    // The running clock shows another minute.
+    std::function<void()> relayout;
     std::function<void()> addAccount;
     // Language and Region: the region sets the first day of the week.
     std::function<void()> openRegion;
   };
 
-  // Date and Time page (.agent/mockups/settings-d6.html §5): Date and Time, Formats, Calendar.
+  // The time and how it is set, how it is written, the calendar and its events, and the weather.
   void addSettingsDateTime(Flex& content, const SettingsDateTimeContext& ctx);
 
 } // namespace settings

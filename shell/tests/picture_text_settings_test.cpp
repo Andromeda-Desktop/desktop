@@ -32,9 +32,9 @@ namespace {
     }
   };
 
-  const SettingEntry* rowOn(const std::vector<SettingEntry>& rows, std::string_view page, std::string_view title) {
+  const SettingEntry* rowOn(const std::vector<SettingEntry>& rows, std::string_view section, std::string_view title) {
     for (const auto& row : rows) {
-      if (row.title == title && settingsPageForEntry(row).id == page) {
+      if (row.title == title && settingsSectionId(row.section) == section) {
         return &row;
       }
     }
@@ -50,9 +50,9 @@ namespace {
   void thePageHoldsTheSwitchesAndTheScripts() {
     Harness h;
     h.models.setWatched(true);
-    TEST_CHECK(rowOn(h.registry(false), "screenshot", "!!settings.pages.text-in-pictures!!") == nullptr);
+    TEST_CHECK(rowOn(h.registry(false), "text-in-pictures", "Latin") == nullptr);
     const auto rows = h.registry();
-    TEST_CHECK(rowOn(rows, "screenshot", "!!settings.pages.text-in-pictures!!") != nullptr);
+    TEST_CHECK(settingsPartForEntry(*rowOn(rows, "text-in-pictures", "Latin")).id == "screenshot");
     for (const char* key : {"keep-line-breaks", "select-in-viewer"}) {
       const auto* row = rowOn(rows, "text-in-pictures", "!!settings.picture-text." + std::string(key) + "!!");
       TEST_CHECK(row != nullptr && std::get<ToggleSetting>(row->control).checked);

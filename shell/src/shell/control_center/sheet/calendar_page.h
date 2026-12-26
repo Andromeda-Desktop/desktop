@@ -2,6 +2,7 @@
 
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
+#include "shell/calendar_panel/timer_card.h"
 #include "shell/control_center/page_strip.h"
 #include "shell/control_center/sheet/sheet_page.h"
 #include "calendar/calendar_view.h"
@@ -17,6 +18,7 @@ class Button;
 class CalendarService;
 class CompositorPlatform;
 class ConfigService;
+class CountdownService;
 class Glyph;
 class InputArea;
 class Label;
@@ -30,7 +32,7 @@ public:
   enum class Layout : std::uint8_t { Sheet, Pieces };
   explicit CalendarPage(
       ConfigService* config = nullptr, CalendarService* calendar = nullptr, WeatherService* weather = nullptr,
-      CompositorPlatform* platform = nullptr, Layout layout = Layout::Sheet
+      CompositorPlatform* platform = nullptr, Layout layout = Layout::Sheet, CountdownService* timers = nullptr
   );
 
   // Height of the one-column clock sheet at this width (the panel fits the sheet to it).
@@ -118,6 +120,7 @@ private:
   int m_monthOffset = 0;
   std::optional<float> m_restoreEventScrollOffset;
   std::shared_ptr<int> m_activeScene;
+  std::unique_ptr<TimerCard> m_timerCard; // Pieces: the third card
   float m_lastInnerWidth = -1.0F;
   float m_lastInnerHeight = -1.0F;
   int m_lastDisplayYear = std::numeric_limits<int>::min();

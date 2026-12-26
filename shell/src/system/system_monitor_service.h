@@ -24,6 +24,7 @@ struct SystemStats {
   std::chrono::steady_clock::time_point sampledAt;
   std::chrono::system_clock::time_point sampledAtWall;
   double cpuUsagePercent{0.0};
+  bool cpuUsageAvailable{false}; // two samples were taken
   double cpuUserPercent{0.0};   // user + nice share of cpuUsagePercent
   double cpuSystemPercent{0.0}; // system + irq + softirq share
   // Per-core usage in /proc/stat order. Empty unless a consumer holds a retainCpuCores()
@@ -83,6 +84,15 @@ public:
   // The sampling thread runs only while a reference or a touchSampling() lease is held.
   void retainSampling();
   void releaseSampling();
+  // For a reader that is always on screen. With only these references every reading is at least restingInterval()
+  // apart, so the numbers in the bar cost next to nothing; a full reference brings back the usual pace at once.
+  void retainResting();
+  void releaseResting();
+  // 4 s on mains and 10 s on battery.
+  [[nodiscard]] static constexpr std::chrono::seconds restingInterval(bool onBattery) noexcept {
+    return std::chrono::seconds(onBattery ? 10 : 4);
+  }
+  void setOnBattery(bool onBattery);
   // Keeps sampling for 10 s, for readers with no lifetime to tie a reference to.
   void touchSampling();
   // From false to true no GPU driver session is open: a query blocks in a driver that suspends or resumes.
@@ -184,6 +194,8 @@ private:
 
   std::atomic<bool> m_running{false};
   int m_samplingRefs = 0;                                   // guarded by m_wakeMutex
+  int m_restingRefs = 0;                                    // guarded by m_wakeMutex
+  bool m_onBattery = false;                                 // guarded by m_wakeMutex
   std::chrono::steady_clock::time_point m_samplingLeaseEnd; // guarded by m_wakeMutex
   std::atomic<bool> m_driversAwake{true};
   std::atomic<int> m_cpuTempRefs{0};

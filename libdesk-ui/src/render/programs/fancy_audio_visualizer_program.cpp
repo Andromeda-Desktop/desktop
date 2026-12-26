@@ -466,7 +466,7 @@ void FancyAudioVisualizerProgram::draw(
       0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, 1.0F, 0.0F, 1.0F, 1.0F,
   };
 
-  glUseProgram(m_program.id());
+  m_program.use();
   glUniform2f(m_surfaceSizeLoc, surfaceWidth, surfaceHeight);
   glUniform2f(m_quadSizeLoc, width, height);
   glUniformMatrix3fv(m_transformLoc, 1, GL_FALSE, transform.m.data());

@@ -26,8 +26,8 @@ files = []
 [general]
 # autostart = ["andromeda-shell", "kitty"]
 # xwayland = false
-# Sharp X11 apps and games on scaled outputs; they see physical resolutions.
-# xwayland_native_resolution = true
+# Sharp X11 apps, not only games, on scaled outputs; apps that do not scale themselves look smaller.
+# xwayland_native_resolution = "on"
 # Andromeda announces the X11 interface scale and cursor theme through XSETTINGS.
 # Turn this off to run your own manager, such as xsettingsd.
 # xwayland_xsettings = false
@@ -168,11 +168,15 @@ numlock_toggle = true
 "Mod+F10" = { action = "shell:app-menu", repeat = false }
 "Mod+Period" = { action = "shell:panel-toggle shelf", repeat = false }
 "Mod+Alt+Period" = { action = "shell:panel-toggle launcher /emo", repeat = false }
+# Something just went wrong: saves what the logs hold about the last minutes in one file and opens it.
+"Mod+Alt+B" = { action = "shell:report-save", repeat = false }
 # Quick capture: a note line from anywhere. Mod+Down moves the focus down.
 "Mod+J" = { action = "shell:panel-toggle quick-capture", repeat = false }
 "Mod+V" = { action = "shell:panel-toggle clipboard", repeat = false }
 "Mod+A" = { action = "shell:panel-toggle control-center", repeat = false }
 "Mod+N" = { action = "shell:panel-toggle notification-center", repeat = false }
+"Mod+B" = { action = "shell:panel-toggle live", repeat = false }
+"Mod+G" = { action = "shell:game-tools", repeat = false }
 "Mod+I" = { action = "shell:settings-open", repeat = false }
 # Presses Undo on an on-screen message, such as after a Shift gesture turned Sticky Keys on.
 "Mod+Alt+Z" = { action = "shell:osd-undo", repeat = false }
@@ -219,6 +223,9 @@ numlock_toggle = true
 "XF86KbdBrightnessUp" = { action = "spawn:andromeda-shell msg keyboard-backlight-up", allow_when_locked = true }
 "XF86KbdBrightnessDown" = { action = "spawn:andromeda-shell msg keyboard-backlight-down", allow_when_locked = true }
 "XF86KbdLightOnOff" = { action = "spawn:andromeda-shell msg keyboard-backlight-toggle", allow_when_locked = true, repeat = false }
+
+# The rotation lock key of 2-in-1 computers.
+"XF86RotationLockToggle" = { action = "rotation-lock-toggle", allow_when_locked = true, repeat = false }
 
 # Launch keys on multimedia keyboards open the apps set in Settings > Default Apps.
 "XF86WWW" = { action = "spawn:andromeda-shell msg default-app-open browser", repeat = false }

@@ -4,14 +4,17 @@
 #include "app/window_toast.h"
 #include "core/files/directory_watcher.h"
 #include "core/timer_manager.h"
+#include "folder_queue.h"
 #include "guarded_map_order.h"
 #include "library_pane.h"
 #include "player_session.h"
 #include "player_settings.h"
 #include "transport_progress.h"
+#include "up_next_panel.h"
 
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <vector>
 #include <memory>
 #include <optional>
@@ -25,6 +28,7 @@ class CoverArt;
 class Flex;
 class Renderer;
 class Image;
+class Input;
 class Label;
 class LibrarySidebar;
 class MediaSessionMacos;
@@ -70,6 +74,9 @@ protected:
   void shutdown() override;
 
 private:
+  // After a change to the playlist files: every window shows them as they are now, then `then` runs.
+  void playlistsChanged(std::function<void()> then = {});
+  void playlistMoved(const std::filesystem::path& from, const std::filesystem::path& to);
   bool openSelection(const std::vector<std::string>& uris, const std::string& activationToken);
   friend class PlayerWindow;
   PlayerWindow& addSession();
@@ -142,7 +149,7 @@ private:
   void togglePip();
   void playAlbum(const std::string& title, const std::string& artist);
   void playPlaylist(const std::string& name, std::size_t start);
-  enum class LibraryView : std::uint8_t { NowPlaying, Albums, Artists, Songs, Playlists };
+  enum class LibraryView : std::uint8_t { NowPlaying, Albums, Artists, Songs, Playlists, Search };
   [[nodiscard]] bool libraryShown() const;
   // A page of the history and the user's place on it.
   struct LibraryLevel {
@@ -159,6 +166,30 @@ private:
   void libraryChanged();
   void updateSidebar();
   void showView(LibraryView view);
+  [[nodiscard]] std::unique_ptr<Node> buildSearch(float scale);
+  void focusSearch();
+  // Shows what `text` finds, as one page of the history that follows the typing; a blank text leaves it.
+  void searchLibrary(const std::string& text);
+  // The field says what the newest search page in the history looks for.
+  void syncSearch();
+  void playFound(const std::string& query, std::size_t index);
+  // The sidebar's row for the page on screen: a section's LibraryView or a playlist's id.
+  [[nodiscard]] int shownRow() const;
+  void showPlaylist(std::size_t index);
+  void playPlaylistAt(std::size_t index, std::size_t start, bool shuffled = false);
+  using Songs = std::vector<std::filesystem::path>;
+  // The file of the row at `index` of the page on screen, all of an album's without one.
+  [[nodiscard]] Songs songsOf(std::optional<std::size_t> index) const;
+  void songMenu(std::size_t index, float sceneX, float sceneY);
+  void playlistMenu(std::size_t index, float sceneX, float sceneY);
+  // One row per playlist, ticked when it holds all the songs, and one that makes a new playlist of them.
+  [[nodiscard]] std::vector<ContextMenuControlEntry> playlistEntries(const Songs& songs) const;
+  // True when `id` was one of those rows. A ticked one takes a single song out again.
+  bool pickPlaylist(std::int32_t id, const Songs& songs);
+  void newPlaylist(const Songs& songs);
+  void renamePlaylist(std::size_t index);
+  void removeFromPlaylist(std::size_t index);
+  void moveInPlaylist(std::size_t from, std::size_t to);
   bool libraryBack();
   void libraryForward();
   // Opens an album, a playlist or an artist from the page on screen.
@@ -188,6 +219,14 @@ private:
   void updateInhibit();
   bool placeVideo();
   void openTracks();
+  // The controls a popover stands on: the capsule, or the bar inside its padding.
+  [[nodiscard]] LayoutRect controlsRect() const;
+  // An opened video brings the other videos of its folder.
+  void findFolder(const std::string& path);
+  void joinFolder();
+  void toggleUpNext();
+  void syncUpNext();
+  void loadClips();
   // Once, before the first file plays.
   void restoreSubtitleStyle();
   void applySubtitleStyle();
@@ -228,6 +267,9 @@ private:
   AppWindow* m_window = nullptr;
   LibraryPane* m_libraryPane = nullptr;
   LibrarySidebar* m_sidebar = nullptr;
+  Input* m_searchInput = nullptr; // over the sections; null while the sidebar is a rail
+  std::string m_query;
+  bool m_rail = false; // the sidebar is icons only
   Node* m_stage = nullptr;
   Flex* m_pane = nullptr;
   Node* m_page = nullptr; // the pane's one child
@@ -273,6 +315,14 @@ private:
   Button* m_chaptersButton = nullptr;
   Button* m_moreButton = nullptr;
   Button* m_tracksButton = nullptr;
+  Button* m_upNextButton = nullptr;
+  UpNextPanel* m_upNext = nullptr; // while its popover is open
+  std::vector<std::string> m_upNextQueue; // what it shows
+  std::map<std::string, UpNextPanel::Clip> m_clips; // the frames read since the video was opened, by path
+  bool m_clipBusy = false;
+  LatestRequest m_folderRequest;
+  std::string m_folderOf;
+  FolderQueue m_folder; // waits until m_folderOf plays
   Button* m_nextButton = nullptr;
   Button* m_playButton = nullptr;
   Button* m_pipPlayButton = nullptr;

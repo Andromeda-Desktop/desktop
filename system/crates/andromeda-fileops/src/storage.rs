@@ -777,7 +777,7 @@ fn save(summary: &Summary) {
         && fs::write(&tmp, json).is_ok()
         && fs::rename(&tmp, &path).is_ok();
     if !written {
-        log::warn!("storage: cannot keep the scan of {} in {}", summary.root.display(), path.display());
+        log::warn!("storage: cannot keep a scan in {}", path.display());
     }
 }
 

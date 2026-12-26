@@ -376,6 +376,7 @@ void LockEditor::layoutScene(float width, float height) {
   const bool ryoku = m_draft.theme == 1;
   AuthColumn::State state;
   state.user = PamAuthenticator::currentUsername();
+  state.login = state.user;
   state.avatarPath = accountPicturePath(state.user, std::getenv("HOME") != nullptr ? std::getenv("HOME") : "");
   state.placeholder = i18n::tr("lockscreen.password-placeholder");
   state.ownerMessage = config.lockscreen.ownerMessage;

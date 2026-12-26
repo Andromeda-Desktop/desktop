@@ -41,19 +41,10 @@ namespace {
     }
   };
 
-  const SettingEntry* rowOn(const std::vector<SettingEntry>& rows, std::string_view page, std::string_view title) {
+  const SettingEntry* rowOn(const std::vector<SettingEntry>& rows, std::string_view section, std::string_view title) {
     for (const auto& row : rows) {
-      if (row.title == title && settingsPageForEntry(row).id == page) {
+      if (row.title == title && settingsSectionId(row.section) == section) {
         return &row;
-      }
-    }
-    return nullptr;
-  }
-
-  const PageLinkSetting* link(const std::vector<SettingEntry>& rows, std::string_view id) {
-    for (const auto& row : rows) {
-      if (const auto* found = std::get_if<PageLinkSetting>(&row.control); found != nullptr && found->id == id) {
-        return found;
       }
     }
     return nullptr;
@@ -68,31 +59,20 @@ namespace {
     Harness h;
     h.models.setWatched(true);
     const auto without = h.registry(false);
-    TEST_CHECK(link(without, "accessibility.read_aloud_page") == nullptr);
+    TEST_CHECK(rowOn(without, "read-aloud", "!!settings.accessibility.voice!!") == nullptr);
     TEST_CHECK(rowOn(without, "live-captions", "English") == nullptr);
 
     const auto rows = h.registry();
-    const auto* reading = link(rows, "accessibility.read_aloud_page");
-    TEST_CHECK(reading != nullptr && reading->value == "Emma");
-    TEST_CHECK(link(rows, "accessibility.live_captions_page") != nullptr);
-    TEST_CHECK(link(rows, "accessibility.voice_typing_page") != nullptr);
     TEST_CHECK(rowOn(rows, "read-aloud", "Emma") != nullptr && rowOn(rows, "live-captions", "Emma") == nullptr);
-    TEST_CHECK(rowOn(rows, "live-captions", "English") != nullptr && rowOn(rows, "voice-typing", "English") != nullptr);
-  }
-
-  void withSeveralVoicesTheLinkNamesOnlyAChosenOne() {
-    Harness h;
-    h.client.listed->push_back(model("amy", "voice", "Amy", ModelState::Ready));
-    h.models.setWatched(true);
-    const auto rows = h.registry();
-    const auto* reading = link(rows, "accessibility.read_aloud_page");
-    TEST_CHECK(reading != nullptr && reading->value != "Emma" && reading->value != "Amy" && !reading->value.empty());
-
-    Config chosen;
-    chosen.accessibility.readVoice = "amy";
-    const auto picked = h.registry(true, chosen);
-    reading = link(picked, "accessibility.read_aloud_page");
-    TEST_CHECK(reading != nullptr && reading->value == "Amy");
+    // Captions and typing share their languages, which show once.
+    TEST_CHECK(rowOn(rows, "live-captions", "English") != nullptr && rowOn(rows, "voice-typing", "English") == nullptr);
+    TEST_CHECK(rowOn(rows, "voice-typing", "!!settings.accessibility.language!!") != nullptr);
+    for (const auto& row : rows) {
+      const auto section = settingsSectionId(row.section);
+      if (section == "read-aloud" || section == "live-captions" || section == "voice-typing") {
+        TEST_CHECK(settingsPageForEntry(row).id == "accessibility");
+      }
+    }
   }
 
   void aLanguageRowDownloadsOrRemoves() {
@@ -100,7 +80,7 @@ namespace {
     h.models.setWatched(true);
     const auto rows = h.registry();
     press(rowOn(rows, "live-captions", "More languages"));
-    press(rowOn(rows, "voice-typing", "English"));
+    press(rowOn(rows, "live-captions", "English"));
     TEST_CHECK(h.client.count("download more") == 1 && h.client.count("remove en") == 1);
     const auto* offered = rowOn(rows, "read-aloud", "Emma");
     TEST_CHECK(offered != nullptr && offered->subtitle.ends_with("\nCC BY 4.0 · NVIDIA"));
@@ -133,7 +113,8 @@ namespace {
     const auto rows = h.registry();
     TEST_CHECK(rowOn(rows, "live-captions", "English") == nullptr);
     const std::size_t asked = h.client.asked;
-    press(rowOn(rows, "live-captions", "!!speech.unavailable!!"));
+    press(rowOn(rows, "read-aloud", "!!speech.unavailable!!"));
+    TEST_CHECK(rowOn(rows, "live-captions", "!!speech.unavailable!!") == nullptr); // said once
     TEST_CHECK(h.client.asked == asked + 1);
   }
 
@@ -141,7 +122,6 @@ namespace {
 
 int main() {
   theRowsFollowTheSpeechFeatures();
-  withSeveralVoicesTheLinkNamesOnlyAChosenOne();
   aLanguageRowDownloadsOrRemoves();
   voiceTypingOffersEveryLanguageOfTheReadyModelsOnce();
   aMissingServiceCanBeAskedAgain();

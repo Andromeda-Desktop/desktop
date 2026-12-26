@@ -10,10 +10,12 @@
 #include "i18n/i18n.h"
 #include "ui/builders.h"
 #include "render/render_target.h"
+#include "render/scene/input_area.h"
 #include "ui/controls/button.h"
 #include "ui/controls/find_bar.h"
 #include "ui/controls/markdown_view.h"
 #include "ui/controls/flex.h"
+#include "ui/controls/label.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/selection_list.h"
 #include "ui/controls/status_row.h"
@@ -21,6 +23,7 @@
 
 #include <charconv>
 #include <format>
+#include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
 
 namespace editor {
@@ -630,7 +633,7 @@ namespace editor {
         .fill=colorSpecFromRole(ColorRole::Fill3), .radius=Style::scaledRadiusLg(s), .width=findWidth()});
     const auto option = [this](std::string glyph, std::string title, bool& setting) {
       return ui::FindOption{.glyph=std::move(glyph), .tooltip=std::move(title), .on=setting,
-                            .toggled=[this,&setting]{ setting=!setting; syncFind(); }};
+                            .toggled=[this,&setting]{ setting=!setting; markMatches(true); focusText(); }};
     };
     auto bar = std::make_unique<ui::FindBar>(ui::FindBarProps{
         .keys="editor.find", .query=m_query,
@@ -638,7 +641,7 @@ namespace editor {
                   option("abc",i18n::tr("editor.find.whole-word"),m_word),
                   option("regex",i18n::tr("editor.find.regex"),m_regex)},
         .scale=s,
-        .changed=[this](const std::string& q){ m_query=q; syncFind(); },
+        .changed=[this](const std::string& q){ m_query=m_findText=q; markMatches(true); },
         .next=[this]{ find(false); },
         .previous=[this]{ find(true); },
         .close=[this]{ commands().run("view.dismiss"); }});
@@ -655,6 +658,7 @@ namespace editor {
                                  .onClick=[this]{ find(false,true,true); }}));
     m_replaceRow=second.get();
     box->addChild(std::move(second));
+    showCount();
     return box;
   }
 
@@ -951,10 +955,10 @@ namespace editor {
     ScaledRenderer renderer(loop().renderContext(),surface ? surface->renderTarget().contentScale() : 1.0F);
     // The matches on screen: they are in order and do not overlap.
     std::span<const Selection> matches;
-    if (m_found && m_found->key.page==m_built && m_found->key.revision==m_built->buffer->revision()) {
+    if (m_marks && m_marks->buffer==m_built->buffer && m_marks->revision==m_built->buffer->revision()) {
       if (const auto shown=pane.field->visibleBytes()) {
-        const auto first=std::ranges::lower_bound(m_found->ranges,shown->first,{},&Selection::end);
-        const auto last=std::ranges::upper_bound(first,m_found->ranges.end(),shown->second,{},&Selection::start);
+        const auto first=std::ranges::lower_bound(m_marks->ranges,shown->first,{},&Selection::end);
+        const auto last=std::ranges::upper_bound(first,m_marks->ranges.end(),shown->second,{},&Selection::start);
         matches={first,last};
       }
     }
@@ -967,6 +971,9 @@ namespace editor {
     auto* surface=m_window->surface();
     ScaledRenderer measure(loop().renderContext(),surface ? surface->renderTarget().contentScale() : 1.0F);
     m_advance=characterAdvance(*m_style,measure);
+    auto numbers=*m_style; // the numbers keep the code font beside prose
+    numbers.family=monoFamily(m_settings);
+    m_numberAdvance=characterAdvance(numbers,measure);
     for (auto* field : {m_primary,m_second,m_disk}) {
       if (!field) continue;
       styleField(*field,*m_style,m_settings,t,[this]{
@@ -982,10 +989,15 @@ namespace editor {
     }
   }
 
+  std::size_t Editor::lineDigits() const {
+    return m_built ? std::to_string(m_built->buffer->text().lines()).size() : 0;
+  }
+
   void Editor::fitPanes() {
     if (!m_primary || !m_style) return;
     const auto width=paneWidth();
-    const auto gutterWidth=m_settings.lineNumbers ? std::min(width/5,Tokens::sizeControlM*m_window->uiScale()) : 0.0F;
+    m_digits=lineDigits();
+    const auto gutterWidth=m_settings.lineNumbers ? std::min(width/5,std::max(Tokens::sizeControlM*m_window->uiScale(),static_cast<float>(m_digits)*m_numberAdvance)) : 0.0F;
     const auto layout=fieldLayout(*m_style,m_settings,m_advance,width,gutterWidth);
     for (auto& pane : m_panes) {
       if (!pane.field) continue;
@@ -1029,18 +1041,21 @@ namespace editor {
       rememberPane(t,input,secondary);
       const auto& text=t->buffer->text();
       number(secondary);
-      if (m_built==t) syncFind(); // the text or the selection moved
       const auto view=input->selection();
       if (m_position && m_built==t && secondary==m_secondary && !input->composing() && text.boundary(view.caret))
         m_position->setText(position(text,view,m_terseChip));
-      if (m_built==t && secondary==m_secondary) refreshChip();
+      if (m_built==t && secondary==m_secondary) {
+        refreshChip();
+        if (finding() && input->inputArea()->focused()) m_findOrigin=view.start();
+        showCount();
+      }
     });
     m_panes[secondary ? 1 : 0].spacer=group->addChild(ui::node({}));
     field->onCommand([this,t,input](auto k,auto mods){
-      if (k==XKB_KEY_Tab && !mods && !t->readOnly && !input->composing()) {
-        const auto indent=t->indent.style==IndentStyle::Tabs ? std::string("\t")
-                                                             : std::string(static_cast<std::size_t>(t->indent.width),' ');
-        input->textInputApplyEdit({.commitText=indent,.hasCommitText=true});
+      if (KeySymbol::isTab(k) && (!mods || mods==KeyMod::Shift) && !t->readOnly && !input->composing()) {
+        if (mods) changeLines(LineEdit::Outdent);
+        else if (severalLines(t->buffer->text(),input->selection())) changeLines(LineEdit::Indent);
+        else input->textInputApplyEdit({.commitText=indentText(t->indent),.hasCommitText=true});
         return true;
       }
       return commands().handleKey(k,mods);
@@ -1064,7 +1079,8 @@ namespace editor {
         showView(!secondary);
       }
       m_session->edit(t);
-      syncFind();
+      if (lineDigits()!=m_digits) fitPanes();
+      moveMarks();
       if (m_chip) m_chip->setVisible(false);
       m_chipDelay.start(std::chrono::milliseconds(750),[this,t]{
         m_chipDelay.stop();
@@ -1200,14 +1216,19 @@ namespace editor {
       if (find) m_focus=true;
     }
     const bool asked=!std::exchange(m_queryShown,true);
-    if (asked && m_prompt && m_prompt->value()!=m_query) m_prompt->setValue(m_query);
+    if (asked && m_prompt) {
+      if (m_prompt->value()!=m_query) m_prompt->setValue(m_query);
+      m_prompt->selectAll(); // typing starts a new search
+    }
     syncNotice(t);
     syncBar(t);
     syncArea(t,previewed);
     syncChip(t);
+    // Another document, or a change that came from no pane.
+    if (finding() && t && !m_findText.empty() && !m_marking && !m_markDelay.active() &&
+        (!m_marks || m_marks->buffer!=t->buffer || m_marks->revision!=t->buffer->revision())) markMatches(false);
     syncPalette(asked);
     refreshChip();
-    syncFind();
   }
 
   void Editor::syncNotice(const Tab& t) {
@@ -1299,7 +1320,7 @@ namespace editor {
       m_look=look;
       stylePanes();
       fitPanes();
-    }
+    } else if (lineDigits()!=m_digits) fitPanes();
     for (const bool second : {false,true}) {
       const auto& pane=m_panes[second ? 1 : 0];
       if (!pane.field) continue;

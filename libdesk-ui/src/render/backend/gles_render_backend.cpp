@@ -180,8 +180,8 @@ void main() {
 
   class GlesSurfaceTarget final : public RenderSurfaceTarget {
   public:
-    GlesSurfaceTarget(EGLDisplay display, EGLConfig config, bool stencil, std::unique_ptr<NativeEglWindow> window)
-        : m_display(display), m_config(config), m_stencil(stencil), m_window(std::move(window)) {}
+    GlesSurfaceTarget(EGLDisplay display, EGLConfig config, std::unique_ptr<NativeEglWindow> window)
+        : m_display(display), m_config(config), m_window(std::move(window)) {}
     ~GlesSurfaceTarget() override { destroy(); }
 
     GlesSurfaceTarget(const GlesSurfaceTarget&) = delete;
@@ -248,12 +248,10 @@ void main() {
 
     [[nodiscard]] bool isReady() const noexcept override { return m_surface != EGL_NO_SURFACE; }
     [[nodiscard]] EGLSurface eglSurface() const noexcept { return m_surface; }
-    [[nodiscard]] bool hasStencil() const noexcept { return m_stencil; }
 
   private:
     EGLDisplay m_display = EGL_NO_DISPLAY;
     EGLConfig m_config = nullptr;
-    bool m_stencil = true;
     std::unique_ptr<NativeEglWindow> m_window;
     EGLSurface m_surface = EGL_NO_SURFACE;
     bool m_createFailureLogged = false;
@@ -282,7 +280,7 @@ void main() {
     bool bind() {
       if (!m_framebuffer.valid() || m_framebuffer.width() != m_width || m_framebuffer.height() != m_height) {
         m_hasFrame = false;
-        if (!m_framebuffer.create(m_textures, m_width, m_height, true)) {
+        if (!m_framebuffer.create(m_textures, m_width, m_height)) {
           return false;
         }
       }
@@ -332,7 +330,6 @@ void main() {
 void GlesRenderBackend::initialize(GlSharedContext& shared) {
   m_display = shared.display();
   m_config = shared.config();
-  m_configWithoutStencil = shared.configWithoutStencil();
 
   m_context = shared.createContext(shared.rootContext(), "render");
   if (m_context == EGL_NO_CONTEXT) {
@@ -383,8 +380,9 @@ void GlesRenderBackend::initialize(GlSharedContext& shared) {
 
   m_viewportValid = false;
   m_blendMode.reset();
-  m_scissorEnabled = false;
-  m_scissorValid = false;
+  m_scissor.reset();
+  glDisable(GL_SCISSOR_TEST);
+  m_glScissor.reset();
 }
 
 bool GlesRenderBackend::makeCurrentNoSurface() {
@@ -413,7 +411,6 @@ bool GlesRenderBackend::makeCurrentNoSurface() {
 bool GlesRenderBackend::makeCurrent(RenderTarget& target) {
   flushBatches();
   if (auto* offscreen = glesOffscreenTarget(target); offscreen != nullptr) {
-    m_windowHasStencil = true;
     return offscreen->isReady() && makeCurrentNoSurface() && offscreen->bind();
   }
   // Before the first frame or after teardown the window has no EGL surface: nothing to bind, like a failed make-current.
@@ -421,7 +418,6 @@ bool GlesRenderBackend::makeCurrent(RenderTarget& target) {
     return false;
   }
   auto& surface = glesSurfaceTarget(target);
-  m_windowHasStencil = surface.hasStencil();
   if (eglGetCurrentContext() == m_context
       && eglGetCurrentSurface(EGL_DRAW) == surface.eglSurface()
       && eglGetCurrentSurface(EGL_READ) == surface.eglSurface()) {
@@ -457,13 +453,28 @@ namespace {
 // interval of one kind of GPU work that lasts until the next mark.
 struct GpuSplitTimer {
   enum Kind : std::uint8_t {
-    kSetup, kGridFill, kGridBackgrounds, kGridText, kGridAll, kClear, kRects, kImage, kGlyph, kSpinner, kEffect,
-    kScene, kFullscreen, kBlur, kStencil, kOtherDraw, kKinds
+    kSetup,
+    kGridFill,
+    kGridBackgrounds,
+    kGridText,
+    kGridAll,
+    kClear,
+    kFills,
+    kRects,
+    kImage,
+    kGlyph,
+    kSpinner,
+    kEffect,
+    kScene,
+    kFullscreen,
+    kBlur,
+    kOtherDraw,
+    kKinds
   };
-  static constexpr std::array<std::string_view, kKinds> kNames{
-      "setup", "grid-fill", "grid-bg", "grid-text", "grid-all", "clear", "rects", "image", "glyph", "spinner",
-      "effect", "scene", "fullscreen", "blur", "stencil", "other"
-  };
+  static constexpr std::array<std::string_view, kKinds> kNames{"setup",    "grid-fill",  "grid-bg", "grid-text",
+                                                               "grid-all", "clear",      "fills",   "rects",
+                                                               "image",    "glyph",      "spinner", "effect",
+                                                               "scene",    "fullscreen", "blur",    "other"};
   static constexpr std::size_t kSlots = 4;
   struct Mark {
     GLuint query;
@@ -564,7 +575,13 @@ struct GpuSplitTimer {
 
 GlesRenderBackend::~GlesRenderBackend() { cleanup(); }
 
-GlesRenderBackend::GlesRenderBackend() = default;
+GlesRenderBackend::GlesRenderBackend() {
+  m_textureManager.setBeforeChange([this](TextureId texture) {
+    if (m_batches.uses(texture)) {
+      flushBatches();
+    }
+  });
+}
 
 void GlesRenderBackend::gpuMark(std::uint8_t kind) {
   if (m_gpuTimer) {
@@ -582,7 +599,8 @@ bool GlesRenderBackend::beginFrame(RenderTarget& target) {
   setViewport(target.bufferWidth(), target.bufferHeight());
   setBlendMode(RenderBlendMode::PremultipliedAlpha);
   disableScissor();
-  glDisable(GL_STENCIL_TEST);
+  m_roundedClips.clear();
+  ShaderProgram::setClips({});
   if (noctalia::profiling::enabled() && glesOffscreenTarget(target) == nullptr) {
     if (!m_gpuTimer && hasGlExtension("GL_EXT_disjoint_timer_query")) {
       auto timer = std::make_unique<GpuSplitTimer>();
@@ -614,13 +632,13 @@ int GlesRenderBackend::bufferAge(RenderTarget& target) {
   return age;
 }
 
-void GlesRenderBackend::endFrame(RenderTarget& target, std::span<const DamageRect> damage) {
+bool GlesRenderBackend::endFrame(RenderTarget& target, std::span<const DamageRect> damage) {
   flushBatches();
   if (auto* offscreen = glesOffscreenTarget(target); offscreen != nullptr) {
     offscreen->markFrame();
     // A window surface's makeCurrent keeps the binding when its EGL surface is already current.
     GlesFramebuffer::bindDefault();
-    return;
+    return true;
   }
   if (m_gpuTimer) {
     m_gpuTimer->end();
@@ -664,7 +682,7 @@ void GlesRenderBackend::endFrame(RenderTarget& target, std::span<const DamageRec
     // context loss is detected separately via graphicsResetStatus(). Skip this
     // frame instead of killing the shell.
     kLog.warn("eglSwapBuffers failed ({}); skipping frame", eglErrorDetail(eglGetError()));
-    return;
+    return false;
   }
   if (std::cmp_not_equal(swapWidth, target.bufferWidth()) || std::cmp_not_equal(swapHeight, target.bufferHeight())) {
     target.markStaleSizeSwap();
@@ -674,6 +692,7 @@ void GlesRenderBackend::endFrame(RenderTarget& target, std::span<const DamageRec
       ms, "eglSwapBuffers took {:.1F}ms ({}x{} logical, {}x{} buffer)", ms, target.logicalWidth(),
       target.logicalHeight(), target.bufferWidth(), target.bufferHeight()
   );
+  return true;
 }
 
 RenderGraphicsResetStatus GlesRenderBackend::graphicsResetStatus() { return currentGlContextResetStatus(); }
@@ -692,8 +711,7 @@ void GlesRenderBackend::invalidateGpuResources() {
 }
 
 void GlesRenderBackend::abandonAfterGraphicsReset() noexcept {
-  m_rectBatch.clear();
-  m_glyphBatch.clear();
+  m_batches.clear();
   // Every object in the dead share group is already invalid, and by the time the second
   // backend gets here the first one has left no context current. Forget the GL names
   // instead of issuing deletes that would run with no context bound.
@@ -713,12 +731,8 @@ void GlesRenderBackend::abandonAfterGraphicsReset() noexcept {
   m_maxTextureSize = 0;
 }
 
-std::unique_ptr<RenderSurfaceTarget>
-GlesRenderBackend::createSurfaceTarget(std::unique_ptr<NativeEglWindow> window, bool stencil) {
-  const bool withStencil = stencil || m_configWithoutStencil == nullptr;
-  return std::make_unique<GlesSurfaceTarget>(
-      m_display, withStencil ? m_config : m_configWithoutStencil, withStencil, std::move(window)
-  );
+std::unique_ptr<RenderSurfaceTarget> GlesRenderBackend::createSurfaceTarget(std::unique_ptr<NativeEglWindow> window) {
+  return std::make_unique<GlesSurfaceTarget>(m_display, m_config, std::move(window));
 }
 
 std::unique_ptr<RenderSurfaceTarget> GlesRenderBackend::createOffscreenTarget() {
@@ -794,7 +808,7 @@ std::optional<RenderLayer> GlesRenderBackend::beginLayer(std::uint32_t width, st
     GLint bound = 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &bound);
     auto layer = std::make_unique<GlesFramebuffer>();
-    const bool made = layer->create(m_textureManager, w, h, true);
+    const bool made = layer->create(m_textureManager, w, h);
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(bound));
     if (!made) {
       m_layer.reset();
@@ -806,17 +820,15 @@ std::optional<RenderLayer> GlesRenderBackend::beginLayer(std::uint32_t width, st
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &back.framebuffer);
   back.viewportWidth = m_viewportWidth;
   back.viewportHeight = m_viewportHeight;
-  back.scissorEnabled = m_scissorEnabled;
   back.scissor = m_scissor;
-  back.stencilTest = glIsEnabled(GL_STENCIL_TEST) == GL_TRUE;
-  glGetIntegerv(GL_STENCIL_REF, &back.stencilRef);
-  m_layerReturn = back;
+  m_layerReturn = std::move(back);
+  setRoundedClips(0.0F, 0.0F, {});
 
   m_layer->bind();
   m_viewportValid = false;
   setViewport(width, height);
   disableScissor();
-  glDisable(GL_STENCIL_TEST);
+  applyScissor(m_scissor);
   glClearColor(0.0F, 0.0F, 0.0F, 0.0F);
   glClear(GL_COLOR_BUFFER_BIT);
   return RenderLayer{.texture = m_layer->colorTexture(), .textureWidth = m_layer->width(),
@@ -828,21 +840,12 @@ void GlesRenderBackend::endLayer() {
   if (!m_layerReturn) {
     return;
   }
-  const LayerReturn back = *std::exchange(m_layerReturn, std::nullopt);
+  LayerReturn back = *std::exchange(m_layerReturn, std::nullopt);
   glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(back.framebuffer));
   m_viewportValid = false;
   setViewport(back.viewportWidth, back.viewportHeight);
-  if (back.scissorEnabled) {
-    setScissor(back.scissor);
-  } else {
-    disableScissor();
-  }
-  if (back.stencilTest) {
-    glEnable(GL_STENCIL_TEST);
-    glStencilFunc(GL_EQUAL, back.stencilRef, 0xFF);
-  } else {
-    glDisable(GL_STENCIL_TEST);
-  }
+  m_scissor = back.scissor;
+  setRoundedClips(0.0F, 0.0F, {});
 }
 
 void GlesRenderBackend::forgetLastTarget() {
@@ -874,8 +877,23 @@ void GlesRenderBackend::setViewport(std::uint32_t width, std::uint32_t height) {
   m_viewportValid = true;
 }
 
+void GlesRenderBackend::erase(float surfaceWidth, float surfaceHeight) {
+  const std::optional<DamageRect> area = cut(surfaceWidth, surfaceHeight);
+  if (!area || !m_roundedClips.empty() || m_blendMode != RenderBlendMode::PremultipliedAlpha) {
+    clear(rgba(0.0F, 0.0F, 0.0F, 0.0F));
+    return;
+  }
+  static constexpr std::array<float, 12> kNoTexcoords{};
+  const DamageRect& q = *area;
+  const std::array<float, 12> positions{q.x0, q.y0, q.x1, q.y0, q.x0, q.y1, q.x0, q.y1, q.x1, q.y0, q.x1, q.y1};
+  queueQuads(
+      DrawBatches::Kind::Opaque, {}, surfaceWidth, surfaceHeight, positions, kNoTexcoords, 1.0F,
+      rgba(0.0F, 0.0F, 0.0F, 0.0F)
+  );
+}
+
 void GlesRenderBackend::clear(Color color) {
-  flushBatches();
+  startDirectDraw();
   gpuMark(GpuSplitTimer::kClear);
   glClearColor(color.r, color.g, color.b, color.a);
   glClear(GL_COLOR_BUFFER_BIT);
@@ -913,12 +931,11 @@ std::unique_ptr<RenderPictureRead> GlesRenderBackend::readPicture(
       || layout.height > maxTextureSize()) {
     return nullptr;
   }
+  // The reader draws whole pictures, and sets the viewport and the blending on its own.
+  applyScissor(std::nullopt);
   auto read = m_pictureReader.read(layout, sources, textures);
-  // The reader sets the viewport, the blending and the scissor test on its own.
   m_viewportValid = false;
   m_blendMode.reset();
-  m_scissorEnabled = false;
-  m_scissorValid = false;
   return read;
 }
 
@@ -958,120 +975,244 @@ void GlesRenderBackend::drawFullscreenQuad(const ShaderProgram& program) {
   glDisableVertexAttribArray(static_cast<GLuint>(posAttr));
 }
 
-void GlesRenderBackend::setScissor(RenderScissor scissor) {
-  if (!m_scissorEnabled) {
-    flushBatches();
-    glEnable(GL_SCISSOR_TEST);
-    m_scissorEnabled = true;
+void GlesRenderBackend::setScissor(RenderScissor scissor) { m_scissor = scissor; }
+
+void GlesRenderBackend::disableScissor() { m_scissor.reset(); }
+
+void GlesRenderBackend::applyScissor(const std::optional<RenderScissor>& scissor) {
+  if (scissor == m_glScissor) {
+    return;
   }
-  if (!m_scissorValid
-      || m_scissor.x != scissor.x
-      || m_scissor.y != scissor.y
-      || m_scissor.width != scissor.width
-      || m_scissor.height != scissor.height) {
-    flushBatches();
-    glScissor(
-        static_cast<GLint>(scissor.x), static_cast<GLint>(scissor.y), static_cast<GLsizei>(scissor.width),
-        static_cast<GLsizei>(scissor.height)
-    );
-    m_scissor = scissor;
-    m_scissorValid = true;
+  if (!scissor) {
+    glDisable(GL_SCISSOR_TEST);
+  } else {
+    if (!m_glScissor) {
+      glEnable(GL_SCISSOR_TEST);
+    }
+    glScissor(scissor->x, scissor->y, scissor->width, scissor->height);
   }
+  m_glScissor = scissor;
 }
 
-void GlesRenderBackend::disableScissor() {
-  if (!m_scissorEnabled) {
+void GlesRenderBackend::startDirectDraw() {
+  flushBatches();
+  applyScissor(m_scissor);
+}
+
+ClipSpace GlesRenderBackend::clipSpace(float surfaceWidth, float surfaceHeight) const {
+  return {surfaceWidth, surfaceHeight, static_cast<float>(m_viewportWidth), static_cast<float>(m_viewportHeight)};
+}
+
+std::optional<DamageRect> GlesRenderBackend::cut(float surfaceWidth, float surfaceHeight) const {
+  if (!m_scissor) {
+    return std::nullopt;
+  }
+  const float sx = surfaceWidth / static_cast<float>(m_viewportWidth);
+  const float sy = surfaceHeight / static_cast<float>(m_viewportHeight);
+  const auto bottom = static_cast<float>(m_viewportHeight) - static_cast<float>(m_scissor->y); // GL rows start there
+  return DamageRect{
+      static_cast<float>(m_scissor->x) * sx, (bottom - static_cast<float>(m_scissor->height)) * sy,
+      static_cast<float>(m_scissor->x + m_scissor->width) * sx, bottom * sy
+  };
+}
+
+void GlesRenderBackend::setRoundedClips(
+    float surfaceWidth, float surfaceHeight, std::span<const RenderRoundedClip> clips
+) {
+  if (clips.empty() && m_roundedClips.empty()) {
+    return;
+  }
+  if (clips.size() > ShaderProgram::kMaxClips) {
+    if (!std::exchange(m_deepClipsLogged, true)) {
+      kLog.error("{} nested rounded clips: only the innermost {} apply", clips.size(), ShaderProgram::kMaxClips);
+    }
+    clips = clips.last(ShaderProgram::kMaxClips);
+  }
+  std::array<ShaderClip, ShaderProgram::kMaxClips> next;
+  for (std::size_t i = 0; i < clips.size(); ++i) {
+    const RenderRoundedClip& clip = clips[i];
+    const Mat3 local = clip.transform.inverse();
+    const float sx = surfaceWidth / static_cast<float>(m_viewportWidth);
+    const float sy = -surfaceHeight / static_cast<float>(m_viewportHeight); // GL rows start at the bottom
+    const Vec2 origin = local.transformPoint(0.0F, surfaceHeight);
+    next[i] = {
+        .axes = {local.m[0] * sx, local.m[1] * sx, local.m[3] * sy, local.m[4] * sy},
+        .box = {origin.x, origin.y, clip.width, clip.height},
+        .radii = {clip.radii.tl, clip.radii.tr, clip.radii.br, clip.radii.bl},
+    };
+  }
+  const std::span<const ShaderClip> wanted{next.data(), clips.size()};
+  if (std::ranges::equal(wanted, m_roundedClips)) {
     return;
   }
   flushBatches();
-  glDisable(GL_SCISSOR_TEST);
-  m_scissorEnabled = false;
+  m_roundedClips.assign(wanted.begin(), wanted.end());
+  ShaderProgram::setClips(m_roundedClips);
 }
 
-void GlesRenderBackend::writeClipStencil(
-    float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
-    RenderScissor area, unsigned op, int ref
-) {
-  setScissor(area); // flushes rects queued under the previous clip state
-  flushBatches();
-  gpuMark(GpuSplitTimer::kStencil);
-  if (ref == 0 && op == GL_INCR) {
-    // An outermost clip starts from a clear stencil; it holds garbage after a swap. Draws stay inside area.
-    glClearStencil(0);
-    glClear(GL_STENCIL_BUFFER_BIT);
+namespace {
+  // Around the box from (x0, y0) to (x1, y1) placed by `transform`.
+  DamageRect placed(const Mat3& transform, float x0, float y0, float x1, float y1) {
+    const Vec2 a = transform.transformPoint(x0, y0);
+    const Vec2 b = transform.transformPoint(x1, y0);
+    const Vec2 c = transform.transformPoint(x0, y1);
+    const Vec2 d = transform.transformPoint(x1, y1);
+    return {
+        std::min({a.x, b.x, c.x, d.x}), std::min({a.y, b.y, c.y, d.y}), std::max({a.x, b.x, c.x, d.x}),
+        std::max({a.y, b.y, c.y, d.y})
+    };
   }
-  glEnable(GL_STENCIL_TEST);
-  glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-  glStencilFunc(GL_EQUAL, ref, 0xFF);
-  glStencilOp(GL_KEEP, GL_KEEP, static_cast<GLenum>(op));
-  RoundedRectStyle shape;
-  shape.fill = Color{1.0F, 1.0F, 1.0F, 1.0F};
-  shape.radius = radii;
-  // The rect shader discards uncovered fragments, so only the rounded shape writes the stencil.
-  drawRect(surfaceWidth, surfaceHeight, width, height, shape, transform);
-  flushBatches();
-  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-  glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
-}
 
-void GlesRenderBackend::pushRoundedClip(
-    float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
-    std::span<const RenderScissor> areas, int depth
-) {
-  if (!m_windowHasStencil && !m_layerReturn && !std::exchange(m_missingStencilLogged, true)) {
-    kLog.error("a window set to draw no rounded clips draws one: its corners stay square");
+  DamageRect intersection(const DamageRect& a, const DamageRect& b) {
+    return {std::max(a.x0, b.x0), std::max(a.y0, b.y0), std::min(a.x1, b.x1), std::min(a.y1, b.y1)};
   }
-  for (const auto& area : areas) {
-    writeClipStencil(surfaceWidth, surfaceHeight, width, height, radii, transform, area, GL_INCR, depth - 1);
-  }
-  glStencilFunc(GL_EQUAL, depth, 0xFF);
-}
 
-void GlesRenderBackend::popRoundedClip(
-    float surfaceWidth, float surfaceHeight, float width, float height, const Radii& radii, const Mat3& transform,
-    std::span<const RenderScissor> areas, int depth
-) {
-  if (depth <= 1) {
-    // The next outer clip clears its area. Submit children while this clip still applies.
-    flushBatches();
-    glDisable(GL_STENCIL_TEST);
-    return;
+  // Whether the sides of `r` lie between pixels, of which a unit holds sx by sy.
+  bool wholePixels(const DamageRect& r, float sx, float sy) {
+    const auto whole = [](float px) { return std::abs(px - std::round(px)) < 0.01F; };
+    return whole(r.x0 * sx) && whole(r.y0 * sy) && whole(r.x1 * sx) && whole(r.y1 * sy);
   }
-  for (const auto& area : areas) {
-    writeClipStencil(surfaceWidth, surfaceHeight, width, height, radii, transform, area, GL_DECR, depth);
-  }
-  glStencilFunc(GL_EQUAL, depth - 1, 0xFF);
-}
+} // namespace
 
 void GlesRenderBackend::drawRect(
     float surfaceWidth, float surfaceHeight, float width, float height, const RoundedRectStyle& style,
     const Mat3& transform
 ) {
   if (RectProgram::batchable(style)) {
-    flushGlyphBatch();
-    m_rectProgram.ensureBatchInitialized();
-    RectProgram::appendBatched(m_rectBatch, surfaceWidth, surfaceHeight, width, height, style, transform);
-    ++m_batchStats.rects;
+    if (RectProgram::paints(width, height, style)) {
+      queueRect(surfaceWidth, surfaceHeight, width, height, style, transform);
+    }
     return;
   }
-  flushBatches();
+  startDirectDraw();
   gpuMark(GpuSplitTimer::kRects);
   m_rectProgram.ensureInitialized();
   m_rectProgram.draw(surfaceWidth, surfaceHeight, width, height, style, transform);
 }
 
-void GlesRenderBackend::flushRectBatch() {
-  if (m_rectBatch.empty()) {
+void GlesRenderBackend::queueRect(
+    float surfaceWidth, float surfaceHeight, float width, float height, const RoundedRectStyle& style,
+    const Mat3& transform
+) {
+  const float pad = RectProgram::batchPadding(style);
+  DrawBatches::Area area{.box = placed(transform, -pad, -pad, width + pad, height + pad), .hole = {}};
+  const std::optional<DamageRect> edge = cut(surfaceWidth, surfaceHeight);
+  if (edge && !edge->overlaps(area.box)) {
     return;
   }
-  gpuMark(GpuSplitTimer::kRects);
-  m_rectProgram.drawBatched(m_rectBatch);
-  m_rectBatch.clear();
-  ++m_batchStats.draws;
+  m_rectProgram.ensureBatchInitialized();
+  const auto& m = transform.m;
+  if (m[1] != 0.0F || m[3] != 0.0F || m[0] <= 0.0F || m[4] <= 0.0F) {
+    const bool alone = edge && !edge->contains(area.box);
+    if (alone) {
+      flushBatches();
+    }
+    RectProgram::appendBatched(
+        queue(DrawBatches::Kind::Rects, {}, area), clipSpace(surfaceWidth, surfaceHeight), width, height, style,
+        transform
+    );
+    if (alone) {
+      flushFirst(1, m_scissor);
+    }
+    return;
+  }
+
+  // The part that is nothing but the fill needs no rect shader. Its sides lie between pixels, so no pixel is drawn
+  // twice or missed along them.
+  const float sx = static_cast<float>(m_viewportWidth) / surfaceWidth;
+  const float sy = static_cast<float>(m_viewportHeight) / surfaceHeight;
+  const DamageRect box = placed(transform, 0.0F, 0.0F, width, height);
+  const bool bare = RectProgram::isBare(style) && wholePixels(box, sx, sy);
+  std::optional<DamageRect> flat;
+  if (bare) {
+    flat = box;
+  } else if (const std::optional<DamageRect> inner = RectProgram::interior(width, height, style)) {
+    const DamageRect p = placed(transform, inner->x0, inner->y0, inner->x1, inner->y1);
+    flat = DamageRect{
+        std::ceil(p.x0 * sx) / sx, std::ceil(p.y0 * sy) / sy, std::floor(p.x1 * sx) / sx, std::floor(p.y1 * sy) / sy
+    };
+    if (flat->empty()) {
+      flat.reset(); // under a pixel, as while a card grows from nothing: its sides would change places
+    }
+  }
+  if (flat && style.fill.a > 0.0F) {
+    static constexpr std::array<float, 12> kNoTexcoords{};
+    const DamageRect& q = *flat;
+    const std::array<float, 12> positions{q.x0, q.y0, q.x1, q.y0, q.x0, q.y1, q.x0, q.y1, q.x1, q.y0, q.x1, q.y1};
+    const bool opaque =
+        style.fill.a >= 1.0F && m_roundedClips.empty() && m_blendMode == RenderBlendMode::PremultipliedAlpha;
+    queueQuads(
+        opaque ? DrawBatches::Kind::Opaque : DrawBatches::Kind::Color, {}, surfaceWidth, surfaceHeight, positions,
+        kNoTexcoords, 1.0F, style.fill
+    );
+  }
+  if (bare) {
+    return;
+  }
+
+  const auto toLocal = [&](const DamageRect& r) {
+    return DamageRect{(r.x0 - m[6]) / m[0], (r.y0 - m[7]) / m[4], (r.x1 - m[6]) / m[0], (r.y1 - m[7]) / m[4]};
+  };
+  std::optional<DamageRect> inside;
+  std::optional<DamageRect> without;
+  if (edge && !edge->contains(area.box)) {
+    inside = toLocal(*edge);
+    area.box = intersection(area.box, *edge);
+  }
+  if (flat) {
+    without = toLocal(*flat);
+    area.hole = *flat;
+    if (area.hole.contains(area.box)) {
+      return;
+    }
+  }
+  RectProgram::appendBatched(
+      queue(DrawBatches::Kind::Rects, {}, area), clipSpace(surfaceWidth, surfaceHeight), width, height, style,
+      transform, without, inside
+  );
+}
+
+bool GlesRenderBackend::isPlainCopy(const RenderImageDraw& draw, const DamageRect& area) const {
+  const float sx = static_cast<float>(m_viewportWidth) / draw.surfaceWidth;
+  const float sy = static_cast<float>(m_viewportHeight) / draw.surfaceHeight;
+  const auto& m = draw.transform.m;
+  const auto& uv = draw.uvRect;
+  const auto& fade = draw.fade.stops;
+  const bool fills = draw.fitMode == RenderImageFitMode::Stretch
+      || std::abs(draw.textureWidth * draw.height - draw.textureHeight * draw.width) < 0.01F;
+  return fills
+      && !draw.monochromeTint
+      && draw.radius <= 0.0F
+      && (draw.borderWidth <= 0.0F || draw.borderColor.a <= 0.0F)
+      && !draw.scrim.enabled
+      && fade[1] <= fade[0]
+      && fade[3] <= fade[2]
+      && uv[0] >= 0.0F
+      && uv[1] >= 0.0F
+      && uv[0] + uv[2] <= 1.0F
+      && uv[1] + uv[3] <= 1.0F
+      && m[1] == 0.0F
+      && m[3] == 0.0F
+      && m[0] > 0.0F
+      && m[4] > 0.0F
+      && wholePixels(area, sx, sy);
 }
 
 void GlesRenderBackend::drawImage(const RenderImageDraw& draw) {
-  flushBatches();
+  if (draw.texture == 0 || draw.width <= 0.0F || draw.height <= 0.0F) {
+    return;
+  }
+  const DamageRect area = placed(draw.transform, 0.0F, 0.0F, draw.width, draw.height);
+  if (isPlainCopy(draw, area)) {
+    queueQuad(
+        draw.premultiplied ? DrawBatches::Kind::Premultiplied : DrawBatches::Kind::Straight, draw.texture,
+        draw.surfaceWidth, draw.surfaceHeight, draw.width, draw.height, draw.uvRect, draw.opacity,
+        draw.premultiplied ? rgba(1.0F, 1.0F, 1.0F, 1.0F) : draw.tint, draw.transform
+    );
+    return;
+  }
+  flushFirst(m_batches.countUnder(area));
+  applyScissor(m_scissor);
   gpuMark(GpuSplitTimer::kImage);
   m_imageProgram.ensureInitialized();
   m_imageProgram.draw(
@@ -1082,62 +1223,169 @@ void GlesRenderBackend::drawImage(const RenderImageDraw& draw) {
 }
 
 void GlesRenderBackend::drawGlyph(const RenderGlyphDraw& draw) {
-  flushBatches();
-  gpuMark(GpuSplitTimer::kGlyph);
-  if (draw.texture == 0) {
+  if (draw.texture == 0 || draw.width <= 0.0F || draw.height <= 0.0F) {
     return;
   }
-
-  m_glyphProgram.ensureInitialized();
-  if (draw.tinted) {
-    m_glyphProgram.drawTinted(
-        draw.texture, draw.surfaceWidth, draw.surfaceHeight, draw.width, draw.height, draw.u0, draw.v0, draw.u1,
-        draw.v1, draw.opacity, draw.tint, draw.transform
-    );
-    return;
-  }
-
-  m_glyphProgram.draw(
-      draw.texture, draw.surfaceWidth, draw.surfaceHeight, draw.width, draw.height, draw.u0, draw.v0, draw.u1, draw.v1,
-      draw.opacity, draw.transform
+  queueQuad(
+      draw.tinted ? DrawBatches::Kind::Coverage : DrawBatches::Kind::Premultiplied, draw.texture, draw.surfaceWidth,
+      draw.surfaceHeight, draw.width, draw.height, {draw.u0, draw.v0, draw.u1 - draw.u0, draw.v1 - draw.v0},
+      draw.opacity, draw.tinted ? draw.tint : rgba(1.0F, 1.0F, 1.0F, 1.0F), draw.transform
   );
 }
 
 void GlesRenderBackend::drawGlyphRun(const RenderGlyphRun& run) {
-  flushRectBatch();
-  if (run.texture == 0 || run.positions.empty()) {
+  if (run.texture == 0) {
     return;
   }
-  if (run.texture != m_glyphBatchTexture) {
-    flushGlyphBatch();
-    m_glyphBatchTexture = run.texture;
-    m_glyphBatchColor = run.color;
-  }
-  m_glyphProgram.ensureBatchInitialized();
-  GlyphProgram::appendTintedRun(
-      m_glyphBatch, run.surfaceWidth, run.surfaceHeight, run.positions, run.texcoords, run.opacity, run.tint
+  queueQuads(
+      run.color ? DrawBatches::Kind::Premultiplied : DrawBatches::Kind::Coverage, run.texture, run.surfaceWidth,
+      run.surfaceHeight, run.positions, run.texcoords, run.opacity, run.tint
   );
 }
 
-void GlesRenderBackend::flushGlyphBatch() {
-  if (m_glyphBatch.empty()) {
-    return;
+void GlesRenderBackend::queueQuad(
+    DrawBatches::Kind kind, TextureId texture, float surfaceWidth, float surfaceHeight, float width, float height,
+    const std::array<float, 4>& uvRect, float opacity, const Color& tint, const Mat3& transform
+) {
+  static constexpr std::array<float, 12> kCorners{0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1};
+  std::array<float, 12> positions;
+  std::array<float, 12> texcoords;
+  for (std::size_t i = 0; i < kCorners.size(); i += 2) {
+    const Vec2 p = transform.transformPoint(kCorners[i] * width, kCorners[i + 1] * height);
+    positions[i] = p.x;
+    positions[i + 1] = p.y;
+    texcoords[i] = uvRect[0] + kCorners[i] * uvRect[2];
+    texcoords[i + 1] = uvRect[1] + kCorners[i + 1] * uvRect[3];
   }
-  gpuMark(GpuSplitTimer::kGlyph);
-  m_glyphProgram.drawTintedBatch(m_glyphBatchTexture, m_glyphBatch, m_glyphBatchColor);
-  m_glyphBatch.clear();
-  ++m_batchStats.draws;
+  queueQuads(kind, texture, surfaceWidth, surfaceHeight, positions, texcoords, opacity, tint);
 }
 
-void GlesRenderBackend::flushBatches() {
-  flushRectBatch();
-  flushGlyphBatch();
+void GlesRenderBackend::queueQuads(
+    DrawBatches::Kind kind, TextureId texture, float surfaceWidth, float surfaceHeight,
+    std::span<const float> positions, std::span<const float> texcoords, float opacity, const Color& tint
+) {
+  constexpr std::size_t kQuad = 12;
+  if (positions.size() < kQuad || texcoords.size() < positions.size()) {
+    return;
+  }
+  DamageRect area{positions[0], positions[1], positions[0], positions[1]};
+  for (std::size_t i = 2; i + 1 < positions.size(); i += 2) {
+    area.x0 = std::min(area.x0, positions[i]);
+    area.x1 = std::max(area.x1, positions[i]);
+    area.y0 = std::min(area.y0, positions[i + 1]);
+    area.y1 = std::max(area.y1, positions[i + 1]);
+  }
+  const std::optional<DamageRect> edge = cut(surfaceWidth, surfaceHeight);
+  if (edge && !edge->overlaps(area)) {
+    return;
+  }
+  if (edge && !edge->contains(area)) {
+    // Upright quads hold their corners as x0 y0, x1 y0, x0 y1, x0 y1, x1 y0, x1 y1.
+    if (positions[1] != positions[3]
+        || positions[0] != positions[4]
+        || positions[2] <= positions[0]
+        || positions[5] <= positions[1]) {
+      flushBatches();
+      QuadProgram::append(
+          queue(kind, texture, {.box = area, .hole = {}}), clipSpace(surfaceWidth, surfaceHeight), positions, texcoords,
+          opacity, tint
+      );
+      flushFirst(1, m_scissor);
+      return;
+    }
+    m_cutPositions.clear();
+    m_cutTexcoords.clear();
+    for (std::size_t i = 0; i + kQuad <= positions.size(); i += kQuad) {
+      const DamageRect box{positions[i], positions[i + 1], positions[i + 10], positions[i + 11]};
+      const DamageRect kept = intersection(box, *edge);
+      if (kept.empty()) {
+        continue;
+      }
+      const DamageRect uv{texcoords[i], texcoords[i + 1], texcoords[i + 10], texcoords[i + 11]};
+      const float du = (uv.x1 - uv.x0) / (box.x1 - box.x0);
+      const float dv = (uv.y1 - uv.y0) / (box.y1 - box.y0);
+      const DamageRect keptUv{
+          uv.x0 + (kept.x0 - box.x0) * du, uv.y0 + (kept.y0 - box.y0) * dv, uv.x1 - (box.x1 - kept.x1) * du,
+          uv.y1 - (box.y1 - kept.y1) * dv
+      };
+      const auto append = [](std::vector<float>& out, const DamageRect& q) {
+        out.insert(out.end(), {q.x0, q.y0, q.x1, q.y0, q.x0, q.y1, q.x0, q.y1, q.x1, q.y0, q.x1, q.y1});
+      };
+      append(m_cutPositions, kept);
+      append(m_cutTexcoords, keptUv);
+    }
+    if (m_cutPositions.empty()) {
+      return;
+    }
+    area = intersection(area, *edge);
+    positions = m_cutPositions;
+    texcoords = m_cutTexcoords;
+  }
+  QuadProgram::append(
+      queue(kind, texture, {.box = area, .hole = {}}), clipSpace(surfaceWidth, surfaceHeight), positions, texcoords,
+      opacity, tint
+  );
 }
+
+std::vector<float>& GlesRenderBackend::queue(DrawBatches::Kind kind, TextureId texture, const DrawBatches::Area& area) {
+  if (m_batches.full()) {
+    flushBatches();
+  }
+  ++m_batchStats.items;
+  return m_batches.add(kind, texture, area);
+}
+
+void GlesRenderBackend::flushFirst(std::size_t count, const std::optional<RenderScissor>& scissor) {
+  if (count == 0) {
+    return;
+  }
+  applyScissor(scissor);
+  count = m_batches.cutHidden(count);
+  using Kind = DrawBatches::Kind;
+  using Source = QuadProgram::Source;
+  for (const DrawBatches::Batch& batch : m_batches.batches().first(count)) {
+    ++m_batchStats.draws;
+    for (const DrawBatches::Area& area : batch.areas) {
+      m_batchStats.painted += area.box.area() - area.hole.area();
+    }
+    switch (batch.kind) {
+    case Kind::Rects:
+      gpuMark(GpuSplitTimer::kRects);
+      m_rectProgram.drawBatched(batch.vertices);
+      break;
+    case Kind::Coverage:
+      gpuMark(GpuSplitTimer::kGlyph);
+      m_quadProgram.draw(batch.texture, batch.vertices, Source::Coverage);
+      break;
+    case Kind::Premultiplied:
+      gpuMark(GpuSplitTimer::kGlyph);
+      m_quadProgram.draw(batch.texture, batch.vertices, Source::Premultiplied);
+      break;
+    case Kind::Straight:
+      gpuMark(GpuSplitTimer::kImage);
+      m_quadProgram.draw(batch.texture, batch.vertices, Source::Straight);
+      break;
+    case Kind::Color:
+      gpuMark(GpuSplitTimer::kFills);
+      m_quadProgram.draw({}, batch.vertices, Source::Color);
+      break;
+    case Kind::Opaque:
+      gpuMark(GpuSplitTimer::kFills);
+      glDisable(GL_BLEND);
+      m_quadProgram.draw({}, batch.vertices, Source::Color);
+      glEnable(GL_BLEND);
+      break;
+    }
+  }
+  m_batches.drop(count);
+}
+
+void GlesRenderBackend::flushBatches() { flushFirst(m_batches.batches().size()); }
 
 void GlesRenderBackend::drawSpinner(
     float surfaceWidth, float surfaceHeight, float width, float height, const SpinnerStyle& style, const Mat3& transform
 ) {
-  flushBatches();
+  startDirectDraw();
   gpuMark(GpuSplitTimer::kSpinner);
   m_spinnerProgram.ensureInitialized();
   m_spinnerProgram.draw(surfaceWidth, surfaceHeight, width, height, style, transform);
@@ -1147,7 +1395,7 @@ void GlesRenderBackend::drawCountdownRing(
     float surfaceWidth, float surfaceHeight, float width, float height, const CountdownRingStyle& style,
     const Mat3& transform
 ) {
-  flushBatches();
+  startDirectDraw();
   gpuMark(GpuSplitTimer::kOtherDraw);
   m_countdownRingProgram.ensureInitialized();
   m_countdownRingProgram.draw(surfaceWidth, surfaceHeight, width, height, style, transform);
@@ -1157,7 +1405,7 @@ void GlesRenderBackend::drawFingerprint(
     float surfaceWidth, float surfaceHeight, float width, float height, const FingerprintStyle& style,
     const Mat3& transform
 ) {
-  flushBatches();
+  startDirectDraw();
   gpuMark(GpuSplitTimer::kOtherDraw);
   m_fingerprintProgram.ensureInitialized();
   m_fingerprintProgram.draw(surfaceWidth, surfaceHeight, width, height, style, transform);
@@ -1167,7 +1415,7 @@ void GlesRenderBackend::drawScreenCorner(
     float surfaceWidth, float surfaceHeight, float width, float height, const ScreenCornerStyle& style,
     const Mat3& transform
 ) {
-  flushBatches();
+  startDirectDraw();
   gpuMark(GpuSplitTimer::kOtherDraw);
   m_screenCornerProgram.ensureInitialized();
   m_screenCornerProgram.draw(surfaceWidth, surfaceHeight, width, height, style, transform);
@@ -1177,7 +1425,7 @@ void GlesRenderBackend::drawAudioSpectrum(
     float surfaceWidth, float surfaceHeight, float pixelScaleX, float pixelScaleY, float width, float height,
     const AudioSpectrumStyle& style, std::span<const float> values, const Mat3& transform
 ) {
-  flushBatches();
+  startDirectDraw();
   gpuMark(GpuSplitTimer::kOtherDraw);
   m_audioSpectrumProgram.ensureInitialized();
   m_audioSpectrumProgram.draw(
@@ -1189,7 +1437,7 @@ void GlesRenderBackend::drawFancyAudioVisualizer(
     TextureId audioTexture, int textureWidth, float surfaceWidth, float surfaceHeight, float width, float height,
     const FancyAudioVisualizerStyle& style, const Mat3& transform
 ) {
-  flushBatches();
+  startDirectDraw();
   gpuMark(GpuSplitTimer::kOtherDraw);
   (void)textureWidth;
   m_fancyAudioVisualizerProgram.ensureInitialized();
@@ -1199,7 +1447,7 @@ void GlesRenderBackend::drawFancyAudioVisualizer(
 void GlesRenderBackend::drawEffect(
     float surfaceWidth, float surfaceHeight, float width, float height, const EffectStyle& style, const Mat3& transform
 ) {
-  flushBatches();
+  startDirectDraw();
   gpuMark(GpuSplitTimer::kEffect);
   m_effectProgram.ensureInitialized();
   m_effectProgram.draw(surfaceWidth, surfaceHeight, width, height, style, transform);
@@ -1209,27 +1457,27 @@ void GlesRenderBackend::drawGraph(
     TextureId dataTexture, int textureWidth, float surfaceWidth, float surfaceHeight, float width, float height,
     const GraphStyle& style, const Mat3& transform
 ) {
-  flushBatches();
+  startDirectDraw();
   gpuMark(GpuSplitTimer::kOtherDraw);
   m_graphProgram.ensureInitialized();
   m_graphProgram.draw(dataTexture, textureWidth, surfaceWidth, surfaceHeight, width, height, style, transform);
 }
 
 void GlesRenderBackend::drawShaderScene(const ShaderSceneDraw& scene) {
-  flushBatches();
+  startDirectDraw();
   gpuMark(GpuSplitTimer::kScene);
   m_shaderSceneProgram.draw(scene);
 }
 
 void GlesRenderBackend::drawTerminalGrid(const TerminalGridDraw& grid) {
-  flushBatches();
+  startDirectDraw();
   m_terminalGridProgram.ensureInitialized();
   gpuMark(GpuSplitTimer::gridKind(grid.phases));
   m_terminalGridProgram.draw(grid);
 }
 
 void GlesRenderBackend::drawWallpaper(const WallpaperDrawParams& params) {
-  flushBatches();
+  startDirectDraw();
   gpuMark(GpuSplitTimer::kOtherDraw);
   m_wallpaperProgram.ensureInitialized(params.transition);
   // A source may be see-through (a fade to a transparent colour); the output is premultiplied.
@@ -1238,20 +1486,20 @@ void GlesRenderBackend::drawWallpaper(const WallpaperDrawParams& params) {
 }
 
 void GlesRenderBackend::drawWallpaperMask(const WallpaperMaskDrawParams& params) {
-  flushBatches();
+  startDirectDraw();
   gpuMark(GpuSplitTimer::kOtherDraw);
   m_wallpaperMaskProgram.ensureInitialized();
   m_wallpaperMaskProgram.draw(params);
 }
 
 void GlesRenderBackend::drawTextureShader(const TextureShaderDraw& draw) {
-  flushBatches();
+  startDirectDraw();
   gpuMark(GpuSplitTimer::kOtherDraw);
   m_textureShaderProgram.draw(draw);
 }
 
 void GlesRenderBackend::drawGalaxy(const GalaxyDraw& draw) {
-  flushBatches();
+  startDirectDraw();
   gpuMark(GpuSplitTimer::kOtherDraw);
   if (!m_galaxyProgram.hasFormats()) {
     m_galaxyProgram.setFormats({
@@ -1267,14 +1515,14 @@ void GlesRenderBackend::drawGalaxy(const GalaxyDraw& draw) {
 }
 
 void GlesRenderBackend::drawFullscreenTexture(TextureId texture, bool flipY) {
-  flushBatches();
+  startDirectDraw();
   gpuMark(GpuSplitTimer::kFullscreen);
   if (texture == 0) {
     return;
   }
 
   ensureFullscreenTextureProgram();
-  glUseProgram(m_fullscreenTextureProgram.id());
+  m_fullscreenTextureProgram.use();
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture.value()));
 
@@ -1286,10 +1534,10 @@ void GlesRenderBackend::drawFullscreenTexture(TextureId texture, bool flipY) {
 }
 
 void GlesRenderBackend::drawFullscreenTint(Color color) {
-  flushBatches();
+  startDirectDraw();
   gpuMark(GpuSplitTimer::kFullscreen);
   ensureFullscreenTintProgram();
-  glUseProgram(m_fullscreenTintProgram.id());
+  m_fullscreenTintProgram.use();
   const GLint colorLoc = glGetUniformLocation(m_fullscreenTintProgram.id(), "u_color");
   glUniform4f(colorLoc, color.r, color.g, color.b, color.a);
   drawFullscreenQuad(m_fullscreenTintProgram);
@@ -1298,7 +1546,7 @@ void GlesRenderBackend::drawFullscreenTint(Color color) {
 void GlesRenderBackend::drawFramebufferBlur(
     TextureId sourceTexture, std::uint32_t width, std::uint32_t height, float directionX, float directionY, float radius
 ) {
-  flushBatches();
+  startDirectDraw();
   gpuMark(GpuSplitTimer::kBlur);
   if (sourceTexture == 0) {
     return;
@@ -1321,7 +1569,7 @@ void GlesRenderBackend::ensureFullscreenTintProgram() {
 }
 
 void GlesRenderBackend::destroyGpuObjects() {
-  m_rectBatch.clear();
+  m_batches.clear();
   m_layerReturn.reset();
   m_layer.reset();
   if (m_gpuTimer) {
@@ -1330,7 +1578,7 @@ void GlesRenderBackend::destroyGpuObjects() {
   }
   m_rectProgram.destroy();
   m_imageProgram.destroy();
-  m_glyphProgram.destroy();
+  m_quadProgram.destroy();
   m_spinnerProgram.destroy();
   m_countdownRingProgram.destroy();
   m_fingerprintProgram.destroy();
@@ -1353,7 +1601,7 @@ void GlesRenderBackend::destroyGpuObjects() {
 }
 
 void GlesRenderBackend::abandonGpuObjects() noexcept {
-  m_rectBatch.clear();
+  m_batches.clear();
   m_layerReturn.reset();
   if (m_layer) {
     m_layer->abandon();
@@ -1362,7 +1610,7 @@ void GlesRenderBackend::abandonGpuObjects() noexcept {
   m_gpuTimer.reset();
   m_rectProgram.abandon();
   m_imageProgram.abandon();
-  m_glyphProgram.abandon();
+  m_quadProgram.abandon();
   m_spinnerProgram.abandon();
   m_countdownRingProgram.abandon();
   m_fingerprintProgram.abandon();
@@ -1384,7 +1632,7 @@ void GlesRenderBackend::abandonGpuObjects() noexcept {
 }
 
 void GlesRenderBackend::cleanup() {
-  m_rectBatch.clear();
+  m_batches.clear();
   if (m_display != EGL_NO_DISPLAY && m_context != EGL_NO_CONTEXT) {
     eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, m_context);
   }

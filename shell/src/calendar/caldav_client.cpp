@@ -175,10 +175,10 @@ namespace calendar {
           // One unusable resource must not hide the whole collection: skip it and say why.
           ++skipped;
           const std::string uid = icsProperty(ics, "UID");
-          kLog.warn("caldav calendar '{}': skipping invalid resource uid={}", request.calendarName, uid);
+          kLog.warn("caldav calendar '{}': skipping invalid resource uid={}", Private{request.calendarName}, Private{uid});
           kLog.debug(
               "caldav calendar '{}': skipped resource uid={} summary='{}' dtstart={} rrule={} status={} ({} bytes)",
-              request.calendarName, uid, icsProperty(ics, "SUMMARY"), icsProperty(ics, "DTSTART"),
+              Private{request.calendarName}, Private{uid}, Private{icsProperty(ics, "SUMMARY")}, icsProperty(ics, "DTSTART"),
               icsProperty(ics, "RRULE"), icsProperty(ics, "STATUS"), ics.size()
           );
           continue;
@@ -186,8 +186,8 @@ namespace calendar {
         if (result.status != ICalParseStatus::Complete) {
           if (result.status == ICalParseStatus::WorkBudgetExceeded) {
             kLog.warn(
-                "caldav calendar '{}': recurrence work budget exceeded at event uid={}", request.calendarName,
-                icsProperty(ics, "UID")
+                "caldav calendar '{}': recurrence work budget exceeded at event uid={}", Private{request.calendarName},
+                Private{icsProperty(ics, "UID")}
             );
           }
           return {SyncFailure::InvalidResponse, {}};
@@ -205,12 +205,12 @@ namespace calendar {
         // InvalidCalendar contract of parseICalEvents().
         kLog.warn(
             "caldav calendar '{}': all {} resource(s) were invalid; reporting the calendar as failed",
-            request.calendarName, calendarDataBlocks.size()
+            Private{request.calendarName}, calendarDataBlocks.size()
         );
         return {SyncFailure::InvalidResponse, {}};
       }
       kLog.debug(
-          "caldav calendar '{}': {} resource(s), {} event(s), {} skipped", request.calendarName,
+          "caldav calendar '{}': {} resource(s), {} event(s), {} skipped", Private{request.calendarName},
           calendarDataBlocks.size(), events.size(), skipped
       );
       return {SyncFailure::None, std::move(events)};
@@ -290,7 +290,7 @@ namespace calendar {
         return;
       }
       if (!resp.transportOk || (resp.status != 207 && resp.status != 200)) {
-        kLog.warn("caldav REPORT for calendar '{}' failed http={}", calendarName, resp.status);
+        kLog.warn("caldav REPORT for calendar '{}' failed http={}", Private{calendarName}, resp.status);
         state->deliver(std::move(cb), syncFailureFromResponse(resp), {});
         return;
       }

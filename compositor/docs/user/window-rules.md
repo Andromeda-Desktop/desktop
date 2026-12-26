@@ -10,6 +10,10 @@ match.app_id = "^firefox$"
 default_workspace = 2
 ```
 
+## Rules from Settings
+
+Settings and a window's own menu write rules for one app at a time, so its windows open on a workspace or a display, at a size and place, floating, maximized, full screen, on top, or see-through. These rules go in `settings.toml`, which loads after `config.toml` and its includes, so where both set the same thing for an app, Settings wins. Settings lists them under Windows, along with the rules in your own files and where those stand. It never changes yours.
+
 ## Matching
 
 | Selector                      | Description                                                                     |
@@ -188,6 +192,8 @@ Add `default_column_display = "tabbed"` to keep such a column as [tabs](layout.m
 | `focus_on_activate`       | Override activation focus for this window.                                                                                                                                                                                                                             |
 | `vrr`                     | Override the focused output's VRR policy.                                                                                                                                                                                                                              |
 | `tearing`                 | Request or veto asynchronous presentation.                                                                                                                                                                                                                             |
+| `game`                    | Say whether this window is a game. Left out, Andromeda decides. See [Games](#games).                                                                                                                                                                                   |
+| `frame_limit`             | Frames a second this window may draw at most, from 10 to 1000. 0: no limit. See [Frame limit](#frame-limit).                                                                                                                                                           |
 | `hdr`                     | Override the focused output's HDR policy.                                                                                                                                                                                                                              |
 | `border_color_focused`    | Override `colors.border.focused`.                                                                                                                                                                                                                                      |
 | `border_color_unfocused`  | Override `colors.border.unfocused`.                                                                                                                                                                                                                                    |
@@ -202,6 +208,42 @@ Add `default_column_display = "tabbed"` to keep such a column as [tabs](layout.m
 | `window_effect`           | Replace `effects.window` with a window preset or pool, or `"off"` to disable it.                                                                                                                                                                                       |
 
 These values refresh when matching identity or state changes. Fullscreen bypasses rule opacity unless [`appearance.opaque_fullscreen`](appearance.md#window-appearance) is `false`.
+
+### Games
+
+While a game fills a screen, apps you can't see make room for it on any power profile: after 5 seconds hidden they get
+less processor time and, on processors that have them, only the efficiency cores. Apps that play sound, are in a call,
+copy files or hold the screen awake are left alone, and nothing is stopped. It ends when you leave the game. To leave an
+app out, give it a rule with `qos = "never_throttle"`.
+
+A window counts as a game when it says so itself (the `game` content type), when Steam, Lutris, Heroic or umu started
+it, when its window class is `steam_app_…` or `gamescope`, or when its app is in the Game category. Stores and
+launchers do not count. A rule has the last word:
+
+```toml
+[[window_rule]]
+match.app_id = "^my-game$"
+game = true
+```
+
+### Frame limit
+
+A limit keeps a game cooler and quieter, and a steady 60 looks better than a rate that swings between 70 and 110:
+
+```toml
+[[window_rule]]
+match.app_id = "^my-game$"
+frame_limit = 60
+```
+
+It needs no help from the game. Andromeda answers the game's frame callback and gives its buffers back only when the
+next frame may start, and shows each frame as soon as it is drawn. On a display with a fixed refresh rate choose the
+whole rate or a half or third of it (60, 30 or 20 on a 60 Hz display): every frame then stays on the display equally
+long. With variable refresh any limit is smooth; a little under the display's highest rate keeps a game inside its range.
+
+`andromeda msg window-frame-limit:60` limits the focused window until it closes, `off` lifts the limit and `rule` goes
+back to the rule. `andromeda frame-rates` shows how fast every game draws, and the rate of its slowest frames. An X11 game that copies its frames instead of handing them over may not follow a
+limit while its V-Sync is off.
 
 ### Border colors
 

@@ -630,6 +630,7 @@ namespace ui {
     std::string placeholder;
     std::string keycap; // empty: none
     std::optional<float> height = std::nullopt; // logical px before scale; default size control_m
+    std::optional<float> radius = std::nullopt; // logical px before scale; default half the height
     float scale = 1.0F;
     std::optional<std::string> value = std::nullopt;
     std::optional<float> flexGrow = std::nullopt;

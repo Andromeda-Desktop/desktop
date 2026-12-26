@@ -328,6 +328,7 @@ namespace andromeda {
     if (m_appsBus != nullptr) {
       m_appsBus->setActivity(activityName(next));
     }
+    updateGame();
     if (m_inputCapture != nullptr) {
       m_inputCapture->refreshBlocked();
     }

@@ -580,7 +580,7 @@ void EffectProgram::draw(
       0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, 1.0F, 0.0F, 1.0F, 1.0F,
   };
 
-  glUseProgram(pd.program.id());
+  pd.program.use();
 
   glUniform2f(pd.surfaceSizeLoc, surfaceWidth, surfaceHeight);
   glUniform2f(pd.quadSizeLoc, width, height);

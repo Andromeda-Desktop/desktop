@@ -14,17 +14,17 @@
 #include <variant>
 
 void SettingsWindow::addPrintersContent(float scale) {
-  if (m_selectedSection != "printers") {
+  if (m_buildPart != "printers") {
     return;
   }
   if (m_printers == nullptr) {
     m_printers = std::make_unique<PrintersModel>(
         [this] {
-          if (isOpen() && m_selectedSection == "printers") {
+          if (isOpen() && pageHasPart("printers")) {
             requestContentRebuild();
           }
         },
-        [this] { return isOpen() && m_selectedSection == "printers"; }
+        [this] { return isOpen() && pageHasPart("printers"); }
     );
   }
   settings::addSettingsPrinters(

@@ -434,12 +434,7 @@ float authBackdropDim(
     const Color under = sheet ? lock_ink::glassThick() : Color{.a = 0.0F};
     const float cx = place.columnCx;
     const float top = place.capsule.y;
-    if (place.account && slots.accounts > 1) {
-      const float width = static_cast<float>(slots.accounts) * 136.0F - 16.0F;
-      const Color selected = rgba(1.0F, 1.0F, 1.0F, Tokens::componentLockRowSelected);
-      add({cx - width * s * 0.5F, top - (16.0F + 8.0F + kNameLine) * s, width * s, kNameLine * s}, lock_ink::ink1(),
-          sheet ? under : selected);
-    } else if (place.account) {
+    if (place.account) {
       add({cx - 100.0F * s, top - (16.0F + kNameLine) * s, 200.0F * s, kNameLine * s}, lock_ink::ink1(), under);
     }
     add(place.capsule, lock_ink::ink1(), sheet ? under : lock_ink::glass());

@@ -14,13 +14,13 @@ namespace crash_report {
     return std::filesystem::path(xdg::stateHome()) / "andromeda/crash-reports";
   }
 
-  void save(int pid) {
-    const std::string match = pid > 0 ? std::to_string(pid) : "-1 andromeda";
+  void save(std::int64_t unixSeconds) {
+    // Exit 1 of `debug report` says that it found a failure: the file is there either way.
     (void)process::runAsync(process::shellArgv(
-        "mkdir -p \"$1\"; f=\"$1/$(date +%Y%m%d-%H%M%S).txt\"; "
-        "{ echo \"Andromeda crash report $(date -Is)\"; coredumpctl info --no-pager $2 2>&1; echo; "
-        "journalctl --user -u andromeda.service -n 300 --no-pager 2>&1; } > \"$f\"; xdg-open \"$f\"",
-        {directory().string(), match}
+        "f=\"$1/$(date +%Y%m%d-%H%M%S).txt\"; "
+        "if [ \"$2\" -gt 0 ]; then set -- --at \"$2\"; else set -- --since 1h; fi; "
+        "andromeda debug report \"$@\" --file \"$f\" > /dev/null; [ -s \"$f\" ] && xdg-open \"$f\"",
+        {directory().string(), std::to_string(unixSeconds)}
     ));
   }
 

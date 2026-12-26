@@ -49,7 +49,8 @@ vec2 rounded_rect_normal_at(
   if (q.x > 0.0 && q.y > 0.0) {
     g = s > 0.001 ? pow(q / e, vec2(1.0 + 5.0 * s)) : q;
   } else {
-    g = q.x > q.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+    // A px as far from one side as from the other goes with the horizontal side, whatever the rounding.
+    g = q.x > q.y + 1.0 / 128.0 ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
   }
   return normalize(g) * sign(centered_pos + 1e-6);
 }

@@ -1,6 +1,7 @@
 #include "ui/controls/find_bar.h"
 
 #include "core/input/key_modifiers.h"
+#include "core/input/key_symbols.h"
 #include "i18n/i18n.h"
 #include "render/scene/input_area.h"
 #include "ui/builders.h"
@@ -16,7 +17,6 @@
 namespace ui {
   namespace {
     constexpr std::uint32_t kEscape = 0xff1b;
-    constexpr std::uint32_t kReturn = 0xff0d;
     constexpr std::size_t kCountSample = 999;
   } // namespace
 
@@ -63,7 +63,7 @@ namespace ui {
                 close();
                 return true;
               }
-              if (sym == kReturn && (mods & KeyMod::Shift) != 0) {
+              if (KeySymbol::isEnter(sym) && (mods & KeyMod::Shift) != 0) {
                 previous();
                 return true;
               }

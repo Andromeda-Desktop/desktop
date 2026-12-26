@@ -441,6 +441,34 @@ void setGrayscaleFontOptions(PangoContext* context) {
     return plain ? LayoutInk::Mixed : LayoutInk::ColorGlyphs;
   }
 
+  // Whether the letters are all there is to paint: no lines, shapes, see-through parts or raised runs.
+  bool paintsOnlyGlyphs(const ShapedText& shaped) {
+    for (const auto& block : shaped.blocks) {
+      for (GSList* line = pango_layout_get_lines_readonly(block.layout); line != nullptr; line = line->next) {
+        for (GSList* l = static_cast<PangoLayoutLine*>(line->data)->runs; l != nullptr; l = l->next) {
+          const auto* run = static_cast<const PangoGlyphItem*>(l->data);
+          if (run->y_offset != 0 || run->start_x_offset != 0) {
+            return false;
+          }
+          for (GSList* attr = run->item->analysis.extra_attrs; attr != nullptr; attr = attr->next) {
+            switch (static_cast<PangoAttribute*>(attr->data)->klass->type) {
+            case PANGO_ATTR_UNDERLINE:
+            case PANGO_ATTR_OVERLINE:
+            case PANGO_ATTR_STRIKETHROUGH:
+            case PANGO_ATTR_SHAPE:
+            case PANGO_ATTR_FOREGROUND_ALPHA:
+            case PANGO_ATTR_BACKGROUND_ALPHA:
+              return false;
+            default:
+              break;
+            }
+          }
+        }
+      }
+    }
+    return true;
+  }
+
   struct VerticalExtents {
     float top = 0.0F;
     float bottom = 0.0F;
@@ -2285,8 +2313,6 @@ TextAlphaRaster CairoTextRenderer::rasterizeWhitespaceMarks(
 bool CairoTextRenderer::buildAtlasQuads(
     TextGlyphAtlas& atlas, const Shaped& shaped, int originXPx, int extraTopPx, CacheEntry& entry, bool perGlyph
 ) {
-  // Queued runs read the atlas page, which the walk below can add to or reset.
-  m_backend->flushBatches();
   // A full page clears the atlas mid-walk and voids the quads made before it, so walk again once on the new page.
   for (int attempt = 0; attempt < 2; ++attempt) {
     const std::uint64_t generation = atlas.generation();
@@ -2321,6 +2347,15 @@ bool CairoTextRenderer::buildAtlasQuads(
         if (scaled == nullptr && !blank) {
           ok = false;
           break;
+        }
+        // Markup can set a size of its own.
+        if (scaled != nullptr) {
+          cairo_matrix_t size;
+          cairo_scaled_font_get_font_matrix(scaled, &size);
+          if (size.yy > kAtlasMaxPx) {
+            ok = false;
+            break;
+          }
         }
         const std::uint32_t ink = perGlyph ? runInk(*run) : 0U;
         for (int i = 0; i < run->glyphs->num_glyphs; ++i) {
@@ -2539,10 +2574,13 @@ CairoTextRenderer::CacheEntry* CairoTextRenderer::lookupOrRasterize(
   }
   CacheEntry entry{};
   // Large text gains little from the atlas, and its glyphs would crowd the page.
-  const bool drawable = blurPx == 0 && font.stroke == 0.0F && !useMarkup && m_textureManager != nullptr
-                        && fontSize * contentScale <= kAtlasMaxPx;
+  const bool drawable = blurPx == 0
+      && font.stroke == 0.0F
+      && m_textureManager != nullptr
+      && fontSize * contentScale <= kAtlasMaxPx
+      && (!useMarkup || paintsOnlyGlyphs(shaped));
   // A spanned text has several inks and may hold emoji: the atlases still take it, a run per ink.
-  const bool perGlyph = drawable && font.spans && font.gradientFrom == 0 && font.gradientTo == 0;
+  const bool perGlyph = drawable && !useMarkup && font.spans && font.gradientFrom == 0 && font.gradientTo == 0;
   const bool atlas = perGlyph || (drawable && ink != LayoutInk::Mixed);
   rasterizeLayout(
       contentScale, shaped, rasterColor, tinted, font.stroke * fontSize * contentScale, font, entry, atlas, blurPx,

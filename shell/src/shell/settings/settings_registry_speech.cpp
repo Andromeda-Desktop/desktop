@@ -1,5 +1,6 @@
-// The Read Aloud, Live Captions and Voice Typing pages, and their rows on the Accessibility page.
+// Reading aloud, live captions and voice typing, on the Accessibility page.
 #include "models/model_text.h"
+#include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_model_rows.h"
 #include "shell/settings/settings_registry_internal.h"
 #include "speech/language_name.h"
@@ -29,14 +30,7 @@ namespace settings::registry_detail {
 
     // One row per model of the kind, with the one thing that can be done with it now.
     void addModels(RegistryContext& ctx, SettingsSection section, const std::string& group, std::string_view kind) {
-      using i18n::tr;
       SpeechModels* speech = ctx.env.speech;
-      if (speech->state() == SpeechModels::State::Unavailable) {
-        ctx.entries.push_back(makeEntry(
-            section, group, tr("speech.unavailable"), {}, {}, modelRetryButton(*speech), "speech download"
-        ));
-        return;
-      }
       for (const SpeechClient::Model& model : speech->models()) {
         if (model.kind != kind) {
           continue;
@@ -48,6 +42,16 @@ namespace settings::registry_detail {
             std::move(button), "speech download " + StringUtils::join(model.languages, " ")
         ));
       }
+    }
+
+    // What a feature does with its shortcut as it is bound now, or `unbound` without one.
+    std::string withKey(const RegistryContext& ctx, const char* action, const char* bound, const char* unbound) {
+      const SettingsControl* compositor = ctx.env.compositorSettings;
+      const std::string key = compositor != nullptr ? shortcutFor(*compositor, action) : std::string();
+      if (!key.empty()) {
+        return i18n::tr(bound, "key", key);
+      }
+      return unbound != nullptr ? i18n::tr(unbound) : std::string();
     }
 
   } // namespace
@@ -62,42 +66,6 @@ namespace settings::registry_detail {
     const AccessibilityConfig& cfg = ctx.cfg.accessibility;
     const auto path = [](const char* key) { return std::vector<std::string>{"accessibility", key}; };
 
-    if (ctx.env.openPage) {
-      const auto link = [&](const char* id, const std::string& title, std::string value, const char* page,
-                            const char* tags) {
-        ctx.entries.push_back(makeEntry(
-            Accessibility, {}, title, {}, {},
-            PageLinkSetting{
-                .id = id,
-                .value = std::move(value),
-                .open = [openPage = ctx.env.openPage, page = std::string(page)] { openPage(page, {}); },
-            },
-            tags
-        ));
-      };
-      // The chosen voice or the only ready one; with several and none chosen, the service picks by language.
-      std::string voice;
-      int ready = 0;
-      for (const SpeechClient::Model& model : speech.models()) {
-        if (model.kind != "voice") {
-          continue;
-        }
-        if (model.name == cfg.readVoice) {
-          voice = model.title;
-        } else if (cfg.readVoice.empty() && model.state == ModelState::Ready) {
-          voice = ++ready == 1 ? model.title : tr("settings.accessibility.voice-default");
-        }
-      }
-      link("accessibility.read_aloud_page", tr("settings.accessibility.read-aloud"), std::move(voice), "read-aloud",
-           "accessibility assistive speak text to speech voice");
-      link("accessibility.live_captions_page", tr("settings.accessibility.live-captions"),
-           tr(cfg.liveCaptions ? "settings.accessibility.on" : "settings.accessibility.off"), "live-captions",
-           "accessibility assistive subtitles deaf hearing transcribe");
-      link("accessibility.voice_typing_page", tr("settings.accessibility.voice-typing"),
-           speechLanguageName(cfg.dictationLanguage), "voice-typing",
-           "accessibility assistive dictation speech to text microphone");
-    }
-
     // Read Aloud
     {
       std::vector<SelectOption> voices{{"", tr("settings.accessibility.voice-default")}};
@@ -110,7 +78,8 @@ namespace settings::registry_detail {
         voices.push_back({cfg.readVoice, cfg.readVoice});
       }
       ctx.entries.push_back(makeEntry(
-          ReadAloud, "read-aloud", tr("settings.accessibility.voice"), {}, path("read_voice"),
+          ReadAloud, "read-aloud", tr("settings.accessibility.voice"),
+          withKey(ctx, "shell:read-aloud", "settings.accessibility.read-footnote", nullptr), path("read_voice"),
           SelectSetting{std::move(voices), cfg.readVoice}, "read aloud voice"
       ));
       SliderSetting speed(cfg.readRate, 0.5, 3.0, 0.25, false);
@@ -119,13 +88,25 @@ namespace settings::registry_detail {
           ReadAloud, "read-aloud", tr("settings.accessibility.speed"), {}, path("read_rate"), std::move(speed),
           "read aloud speed rate"
       ));
-      addModels(ctx, ReadAloud, "speech-voices", "voice");
+      if (ctx.env.speech->state() == SpeechModels::State::Unavailable) {
+        ctx.entries.push_back(makeEntry(
+            ReadAloud, "speech-voices", tr("speech.unavailable"), {}, {}, modelRetryButton(*ctx.env.speech),
+            "speech download"
+        ));
+      } else {
+        addModels(ctx, ReadAloud, "speech-voices", "voice");
+      }
     }
 
     // Live Captions
     {
       ctx.entries.push_back(makeEntry(
-          LiveCaptions, "captions", tr("settings.accessibility.use-captions"), {}, path("live_captions"),
+          LiveCaptions, "captions", tr("settings.accessibility.use-captions"),
+          withKey(
+              ctx, "shell:captions-toggle", "settings.accessibility.captions-footnote",
+              "settings.accessibility.captions-private-footnote"
+          ),
+          path("live_captions"),
           ToggleSetting{cfg.liveCaptions}, "live captions subtitles"
       ));
       std::vector<SelectOption> sources;
@@ -170,10 +151,14 @@ namespace settings::registry_detail {
       }
       offer(cfg.dictationLanguage);
       ctx.entries.push_back(makeEntry(
-          VoiceTyping, "voice-typing", tr("settings.accessibility.language"), {}, path("dictation_language"),
+          VoiceTyping, "voice-typing", tr("settings.accessibility.language"),
+          withKey(
+              ctx, "shell:dictate-toggle", "settings.accessibility.typing-footnote",
+              "settings.accessibility.typing-private-footnote"
+          ),
+          path("dictation_language"),
           SelectSetting{std::move(languages), cfg.dictationLanguage}, "voice typing dictation language"
       ));
-      addModels(ctx, VoiceTyping, "typing-languages", "listen");
     }
   }
 

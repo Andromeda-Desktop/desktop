@@ -11,6 +11,7 @@ class LinkShare;
 
 namespace desk {
   class FileChooser;
+  class PrintDialog;
 }
 
 namespace viewer {
@@ -41,6 +42,7 @@ namespace viewer {
     bool openPaths(AppWindow* target, const std::vector<std::filesystem::path>& paths, const std::string& token);
 
     std::unique_ptr<desk::FileChooser> m_chooser;
+    std::unique_ptr<desk::PrintDialog> m_printDialog; // outlives the windows: their print calls point at it
     std::unique_ptr<LinkShare> m_linkShare; // null without a session bus
     // Text in pictures, shared by every document; before the windows, whose readers use it.
     std::unique_ptr<picture_text::Client> m_textClient;

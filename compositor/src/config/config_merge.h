@@ -3,7 +3,9 @@
 #include "config/config_diag.h"
 #include "protocols/toml.h"
 
+#include <cstdint>
 #include <filesystem>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -28,6 +30,8 @@ namespace andromeda::configmerge {
 
   [[nodiscard]] MergeResult mergeWithIncludes(const std::filesystem::path& rootFile);
   void deepMerge(toml::table& base, toml::table&& overlay);
+  // The modifier `Mod` stands for: `general.mod_key` of the first table that names one. For tables read before the config.
+  [[nodiscard]] std::uint32_t modOf(std::initializer_list<const toml::table*> tables);
   // Removes from `base` the [keybinds] chords `overlay` spells another way ("Super+t" over "Mod+T"), before a merge.
   // `general.mod_key` of `including`, the file that pulls both in, decides over theirs.
   void dropRespelledKeybinds(toml::table& base, const toml::table& overlay, const toml::table& including = {});

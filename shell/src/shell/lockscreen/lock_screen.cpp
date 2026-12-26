@@ -265,11 +265,29 @@ void LockScreen::setNoticeProvider(LockNoticeProvider notices) {
   }
 }
 
+void LockScreen::setTimers(LockTimers timers) {
+  m_timers = std::move(timers);
+  for (auto& instance : m_instances) {
+    if (instance.surface != nullptr) {
+      instance.surface->setTimers(m_timers);
+    }
+  }
+}
+
 void LockScreen::setPhoneServices(LinkPhoneState* link) {
   m_link = link;
   for (auto& instance : m_instances) {
     if (instance.surface != nullptr) {
       instance.surface->setPhoneServices(m_link);
+    }
+  }
+}
+
+void LockScreen::setPeople(PeopleService* people) {
+  m_people = people;
+  for (auto& instance : m_instances) {
+    if (instance.surface != nullptr) {
+      instance.surface->setPeople(m_people);
     }
   }
 }
@@ -294,8 +312,9 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
     notifyLockAborted();
     return false;
   }
-  // A held lock still takes a stronger reason (phone, sleep) after the lock screen was switched off.
-  if (!relock && !isLockHeldOrQueued() && m_configService != nullptr && !m_configService->isLockScreenEnabled()) {
+  // A held lock still takes a stronger reason (phone, sleep) after the lock screen was switched off. A switch to another
+  // user always locks: this session stays open behind theirs.
+  if (!relock && reason != LockLifecycle::Relock::Switch && !isLockHeldOrQueued() && m_configService != nullptr && !m_configService->isLockScreenEnabled()) {
     invalidateDesktopCaptures();
     kLog.debug("lock screen disabled");
     notifyLockAborted();
@@ -498,6 +517,7 @@ void LockScreen::endLock(LockLifecycle::Event event) {
   }
   const bool relocked = queued.reason == LockLifecycle::Relock::Phone ? lockFromPhone(queued.relock)
       : queued.reason == LockLifecycle::Relock::Sleep                 ? lockForSleep(queued.relock)
+      : queued.reason == LockLifecycle::Relock::Switch                ? lockForSwitch()
                                                                       : lock(queued.relock);
   if (!relocked) {
     cancelPendingAfterLocked();
@@ -622,22 +642,27 @@ void LockScreen::onConfigChanged() {
   }
   applyOutputRestriction();
   applyWallpaperStyleToSurfaces();
-  if (m_lifecycle.locked() && !unlocking()) {
-    if (!faceEnabled() || (m_face != nullptr && m_face->onRequest() != faceOnRequest())) {
-      stopFace();
-    }
-    startFace();
-    if (fingerprintEnabled()) {
-      if (!m_authenticating) {
-        startFingerprint();
-      }
-    } else {
-      stopFingerprint();
-    }
-    updatePromptOnSurfaces();
-  }
+  syncBiometrics();
   requestUpdate();
   requestLayout();
+}
+
+void LockScreen::syncBiometrics() {
+  if (!m_lifecycle.locked() || unlocking()) {
+    return;
+  }
+  if (!faceEnabled() || (m_face != nullptr && m_face->onRequest() != faceOnRequest())) {
+    stopFace();
+  }
+  startFace();
+  if (fingerprintEnabled()) {
+    if (!m_authenticating) {
+      startFingerprint();
+    }
+  } else {
+    stopFingerprint();
+  }
+  updatePromptOnSurfaces();
 }
 
 void LockScreen::onWallpaperChanged() {
@@ -825,7 +850,13 @@ bool LockScreen::tryActionShortcut(std::uint32_t sym, std::uint32_t modifiers) {
     return true;
   }
   kLog.info("lock-screen shortcut invoking \"{}\"", match->action);
-  m_sessionActions->invoke(*match);
+  bool refused = false;
+  for (auto& instance : m_instances) {
+    refused = instance.surface->refuseForOthers(match->action) || refused;
+  }
+  if (!refused) {
+    m_sessionActions->invoke(*match);
+  }
   return true;
 }
 
@@ -1064,6 +1095,42 @@ bool LockScreen::lockForSleep(bool relock) {
     return true;
   }
   return startLock(LockLifecycle::Relock::Sleep, relock);
+}
+
+bool LockScreen::lockForSwitch() {
+  if (remote()) {
+    m_remote->lock("switch");
+    return true;
+  }
+  // System1 waits 5 s for each of two locks and 15 s for the login service.
+  m_leavingTimer.start(std::chrono::seconds(26), [this] {
+    m_leavingTimer.stop(); // a timer still counts as active in its own callback
+    syncBiometrics();
+  });
+  dropAuthentication();
+  syncBiometrics();
+  if (m_lifecycle.queueRelock({.reason = LockLifecycle::Relock::Switch})) {
+    return true;
+  }
+  return startLock(LockLifecycle::Relock::Switch, false);
+}
+
+void LockScreen::setAway(bool away) {
+  m_leavingTimer.stop();
+  m_away = away;
+  if (away) {
+    dropAuthentication();
+  }
+  syncBiometrics();
+}
+
+// A check that ends after its user has left would open the session behind somebody else's back.
+void LockScreen::dropAuthentication() {
+  if (!m_lifecycle.locked() || unlocking()) {
+    return;
+  }
+  invalidatePendingAuthentication();
+  m_password.clear();
 }
 
 bool LockScreen::isSessionLocked() const noexcept { return remote() ? m_remote->locked() : m_lifecycle.locked(); }
@@ -1857,7 +1924,9 @@ void LockScreen::createInstance(const WaylandOutput& output) {
   surface->setOnPasswordChanged([this](const std::string& value) { handlePasswordEdited(value); });
   surface->setLoginBoxServices(m_sessionActions, m_mpris, m_weather, m_httpClient);
   surface->setPhoneServices(m_link);
+  surface->setPeople(m_people);
   surface->setNoticeProvider(m_notices);
+  surface->setTimers(m_timers);
   surface->setFileWatcher(m_files);
   surface->setOpenPlayer(m_openPlayer);
   surface->setPromptState(m_user, m_password.text(), m_status, m_statusKind != StatusKind::Info, m_authenticating);
@@ -1922,11 +1991,11 @@ void LockScreen::updatePromptOnSurfaces() {
       .prompt = m_pamPrompt.has_value() ? m_pamPrompt->text : std::string{},
       // The shake belongs to the password error that set it, not to a later status or the next lock.
       .rejected = m_statusKind == StatusKind::PasswordError && m_lastRejected,
-      .face = faceSetUp && !m_pamPrompt.has_value() && biometricsAllowed() && !m_face->exhausted()
+      .face = faceSetUp && here() && !m_pamPrompt.has_value() && biometricsAllowed() && !m_face->exhausted()
           && !m_face->unavailable(),
       .faceOnRequest = faceOnRequest(),
       .fingerprint =
-          fingerprintSetUp && !m_pamPrompt.has_value() && biometricsAllowed() && m_fingerprint->available(),
+          fingerprintSetUp && here() && !m_pamPrompt.has_value() && biometricsAllowed() && m_fingerprint->available(),
       // Off for the rest of this lock: the line under the field says so until the next lock, not only once.
       .faceExhausted = faceSetUp && m_face->exhausted(),
       .faceUnavailable = faceSetUp && m_face->unavailable(),
@@ -2002,7 +2071,7 @@ void LockScreen::onKeyboardLayoutChanged() {
 void LockScreen::acceptBiometric() {
   // The same gate as a password result: a match queued before a password check, or one for a lock that is not
   // (or no longer) up, unlocks nothing.
-  if (!biometricsAllowed() || m_authenticating || m_pamPrompt.has_value() || !m_lifecycle.locked() || unlocking()) {
+  if (!here() || !biometricsAllowed() || m_authenticating || m_pamPrompt.has_value() || !m_lifecycle.locked() || unlocking()) {
     return;
   }
   m_status = i18n::tr("lockscreen.unlocked");
@@ -2216,11 +2285,11 @@ void LockScreen::stopFingerprint() {
 }
 
 bool LockScreen::fingerprintEnabled() const {
-  return biometricsAllowed() && (m_configService == nullptr || m_configService->config().lockscreen.fingerprint);
+  return here() && biometricsAllowed() && (m_configService == nullptr || m_configService->config().lockscreen.fingerprint);
 }
 
 bool LockScreen::faceEnabled() const {
-  return biometricsAllowed() && (m_configService == nullptr || m_configService->config().lockscreen.face);
+  return here() && biometricsAllowed() && (m_configService == nullptr || m_configService->config().lockscreen.face);
 }
 
 bool LockScreen::faceOnRequest() const {

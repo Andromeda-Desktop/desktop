@@ -7,7 +7,7 @@
 
 namespace andromeda {
 
-  // Sorted, unique names reached by retained keybinds and enabled hot corners.
+  // Sorted, unique names reached by retained keybinds, enabled hot corners, and gestures that run actions.
   [[nodiscard]] std::vector<std::string> configuredEffectActionRoots(const Config& config);
 
   // Which source sections a reload altered. Runtime effects are derived
@@ -18,6 +18,7 @@ namespace andromeda {
     bool animation = false;
     bool overview = false;
     bool hotCorners = false;
+    bool gestures = false;
     bool screenCorners = false;
     bool layout = false;
     bool workspaces = false;
@@ -42,6 +43,7 @@ namespace andromeda {
           || animation
           || overview
           || hotCorners
+          || gestures
           || screenCorners
           || layout
           || workspaces
@@ -75,6 +77,9 @@ namespace andromeda {
     bool outputState = false;
     // lid_close: only the lid hold decides again; enable choices and output state stay.
     bool lidHold = false;
+    // Loads a profile and redraws; the output state stays.
+    bool colorProfile = false;
+    bool autoRotate = false;
     // Per-frame async presentation policy. This is separate from outputState
     // so a policy reload does not reapply modes, HDR, VRR, focus, or scale.
     bool tearingPolicy = false;
@@ -99,6 +104,8 @@ namespace andromeda {
     [[nodiscard]] bool any() const {
       return outputState
           || lidHold
+          || colorProfile
+          || autoRotate
           || tearingPolicy
           || directScanoutPolicy
           || workspaceInventory

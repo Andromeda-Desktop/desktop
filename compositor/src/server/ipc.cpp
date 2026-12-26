@@ -1,6 +1,7 @@
 #include "server/ipc.h"
 
 #include "config/config.h"
+#include "core/json_text.h"
 #include "core/log.h"
 #include "input/cursor.h"
 #include "output/output.h"
@@ -444,7 +445,7 @@ namespace andromeda {
                                                           : "no frame drawn";
       const int timeoutMs = waitTimeoutMs(wait);
       connection->owner->finishFrameWait(
-          *connection, nlohmann::json{{"err", what + " within " + std::to_string(timeoutMs / 1000) + "s"}}.dump()
+          *connection, jsonText({{"err", what + " within " + std::to_string(timeoutMs / 1000) + "s"}})
       );
       return 0;
     }
@@ -698,7 +699,7 @@ namespace andromeda {
       return R"({"ok":true})";
     }
     if (Cursor* cursor = m_server->cursor(); cursor != nullptr) {
-      cursor->flushGrabMotion();
+      cursor->flushMotion();
     }
     if (req.is_discarded() || !req.is_object() || !req.contains("cmd") || !req["cmd"].is_string()) {
       return R"({"err":"malformed request"})";
@@ -732,7 +733,7 @@ namespace andromeda {
           }
         }
         if (!matched) {
-          return nlohmann::json{{"err", "unknown subscription event: " + name}}.dump();
+          return jsonText({{"err", "unknown subscription event: " + name}});
         }
       }
       connection.subscribedEvents |= requested;
@@ -748,7 +749,7 @@ namespace andromeda {
         if (!response.empty()) {
           response += '\n';
         }
-        response += event.dump();
+        response += jsonText(event);
       };
       if ((requested & Ipc::kEventTheme) != 0) {
         append(themeEvent());
@@ -783,7 +784,7 @@ namespace andromeda {
     }
 #ifdef ANDROMEDA_TEST_IPC
     if (cmd == "settle") {
-      beginFrameWait(connection, FrameWait::Settled, IpcCommands::settle(*m_server, {}).dump());
+      beginFrameWait(connection, FrameWait::Settled, jsonText(IpcCommands::settle(*m_server, {})));
       return std::nullopt;
     }
     if (cmd == "clock-advance") {
@@ -794,13 +795,12 @@ namespace andromeda {
       uint64_t ms = 0;
       const auto [end, error] = std::from_chars(arg.data(), arg.data() + arg.size(), ms);
       if (error != std::errc{} || end != arg.data() + arg.size() || ms == 0) {
-        return nlohmann::json{{"err", "clock-advance needs a positive number of milliseconds, got '" + arg + "'"}}
-            .dump();
+        return jsonText({{"err", "clock-advance needs a positive number of milliseconds, got '" + arg + "'"}});
       }
       if (!m_server->advanceAnimationClock(ms)) {
         return R"({"err":"the animation clock is not frozen"})";
       }
-      beginFrameWait(connection, FrameWait::Drawn, IpcCommands::clockAdvance(*m_server, arg).dump());
+      beginFrameWait(connection, FrameWait::Drawn, jsonText(IpcCommands::clockAdvance(*m_server, arg)));
       return std::nullopt;
     }
     if (cmd == "blur-composite-split") {
@@ -809,16 +809,16 @@ namespace andromeda {
       }
       nlohmann::json reply = IpcCommands::blurCompositeSplit(*m_server, req["arg"].get_ref<const std::string&>());
       if (reply.contains("err")) {
-        return reply.dump();
+        return jsonText(reply);
       }
       // A frozen animation still holds its frame, so a check can compare both composites at one instant.
-      beginFrameWait(connection, FrameWait::Drawn, reply.dump());
+      beginFrameWait(connection, FrameWait::Drawn, jsonText(reply));
       return std::nullopt;
     }
 #endif
     const IpcCommandSpec* spec = findIpcCommand(cmd);
     if (spec == nullptr) {
-      return nlohmann::json{{"err", "unknown command: " + cmd}}.dump();
+      return jsonText({{"err", "unknown command: " + cmd}});
     }
     std::string arg;
     if (spec->takesArg) {
@@ -841,17 +841,17 @@ namespace andromeda {
               return candidate.get() == target && candidate->frameWait == FrameWait::Job && candidate->jobSeq == seq;
             });
             if (entry != m_connections.end()) {
-              finishFrameWait(**entry, reply.dump());
+              finishFrameWait(**entry, jsonText(reply));
             }
           }
       );
       return std::nullopt;
     }
-    return std::get<IpcHandler>(spec->handle)(*m_server, arg).dump();
+    return jsonText(std::get<IpcHandler>(spec->handle)(*m_server, arg));
   }
 
   void Ipc::broadcastEvent(uint16_t event, const nlohmann::json& payload) {
-    std::string update = payload.dump() + '\n';
+    std::string update = jsonText(payload) + '\n';
     // Coalescing bounds how often a family is rebuilt; this bounds what leaves the compositor. An arrange that ends
     // where it started, or a window field the payload does not carry, produces the same bytes as last time and is
     // dropped here instead of waking every subscriber's JSON parser.

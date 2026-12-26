@@ -4,11 +4,19 @@
     "search-for": "Search for “{text}”",
     "copy-path": "Copy Path",
     "share": "Share…",
+    "print": "Print…",
     "zoom-in": "Zoom In",
     "zoom-out": "Zoom Out",
     "zoom-fit": "Fit Width",
     "zoom-actual": "Actual Size",
     "zoom-page": "Fit Page",
+    "page-view": "Pages and Paper",
+    "two-pages": "Two Pages",
+    "dark-paper": "Dark Paper",
+    "turn-left": "Turn Page Left",
+    "turn-right": "Turn Page Right",
+    "turn-all-left": "Turn All Pages Left",
+    "turn-all-right": "Turn All Pages Right",
     "undo": "Undo",
     "redo": "Redo",
     "save": "Save",
@@ -57,6 +65,14 @@
     "wrong": "Wrong password",
     "invalid": "Enter a password of up to {limit} bytes without null characters."
   },
+  "keep-reading": {
+    "title": "Keep reading",
+    "page": "Page {page} of {count}",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "remove": "Remove from List",
+    "clear": "Clear List"
+  },
   "empty": {
     "title": "Open a document or image",
     "caption": "or drop a file here"
@@ -72,6 +88,18 @@
     "note": "Note",
     "draw": "Draw",
     "sign": "Sign"
+  },
+  "marks": {
+    "color": "Color",
+    "yellow": "Yellow",
+    "green": "Green",
+    "blue": "Blue",
+    "pink": "Pink",
+    "orange": "Orange",
+    "remove": "Remove Mark",
+    "remove-highlight": "Remove Highlight",
+    "remove-note": "Remove Note",
+    "remove-drawing": "Remove Drawing"
   },
   "text": {
     "show": "Show Text",
@@ -98,6 +126,24 @@
     "title": "Save changes to “{name}”?",
     "body": "Your annotations are lost if you close without saving.",
     "discard": "Don’t Save"
+  },
+  "page-view": {
+    "pages": "Pages",
+    "one": "One",
+    "two": "Two",
+    "paper": "Paper",
+    "white": "White",
+    "cream": "Cream",
+    "dark": "Dark",
+    "turn": "Turn",
+    "this-page": "This page",
+    "all-pages": "All pages"
+  },
+  "print": {
+    "failed": "“{name}” was not printed",
+    "locked": "Printing a document that needs a password is not possible yet.",
+    "unreadable": "The document could not be read.",
+    "unavailable": "The print window did not open."
   },
   "signature": {
     "title": "Draw your signature",

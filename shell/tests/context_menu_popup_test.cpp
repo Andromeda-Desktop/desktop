@@ -9,7 +9,9 @@
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -129,6 +131,20 @@ int main() {
     // The replacement still accepts a selection, exactly once after closing. No animation frame runs in this test:
     // the pick must not wait for the way out.
     press(XKB_KEY_Return);
+    drainDeferredCalls();
+    TEST_CHECK(!popup.isOpen() && picked == std::vector<int>{2});
+    picked.clear();
+  }
+
+  // A row's own key picks it, whichever row is selected.
+  {
+    ContextMenuPopup popup(display, context);
+    popup.setOnActivate([&](const auto& entry) { picked.push_back(entry.id); });
+    popup.setRowForKey([](std::uint32_t sym, std::uint32_t) {
+      return sym == XKB_KEY_period ? std::optional<std::size_t>(1) : std::nullopt;
+    });
+    openMenu(popup, context, {{.id = 1, .label = "Look on Flathub"}, {.id = 2, .label = "Don't Ask Again"}});
+    press(XKB_KEY_period);
     drainDeferredCalls();
     TEST_CHECK(!popup.isOpen() && picked == std::vector<int>{2});
     picked.clear();

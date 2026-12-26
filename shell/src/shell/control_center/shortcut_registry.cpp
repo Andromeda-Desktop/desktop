@@ -4,6 +4,7 @@
 
 #include "capture/screen_recorder.h"
 #include "compositors/compositor_platform.h"
+#include "compositors/rotation_lock.h"
 #include "config/config_service.h"
 #include "dbus/bluetooth/bluetooth_service.h"
 #include "dbus/mpris/mpris_service.h"
@@ -364,6 +365,26 @@ namespace {
     IdleInhibitor* m_svc;
   };
 
+  class RotationLockShortcut final : public Shortcut {
+  public:
+    explicit RotationLockShortcut(RotationLock* lock) : m_lock(lock) {}
+    std::string_view id() const override { return "rotation_lock"; }
+    std::string defaultLabel() const override { return i18n::tr("control-center.shortcuts.rotation-lock"); }
+    std::string_view iconOn() const override { return "andromeda-rotation-lock"; }
+    std::string_view iconOff() const override { return "andromeda-rotation-lock"; }
+    bool isToggle() const override { return true; }
+    bool active() const override { return m_lock != nullptr && m_lock->locked(); }
+    bool enabled() const override { return m_lock != nullptr && m_lock->available(); }
+    void onClick() override {
+      if (enabled()) {
+        m_lock->toggle();
+      }
+    }
+
+  private:
+    RotationLock* m_lock;
+  };
+
   class AudioShortcut final : public Shortcut {
   public:
     explicit AudioShortcut(PipeWireService* svc) : m_svc(svc) {}
@@ -612,6 +633,9 @@ namespace {
       if (m_svc->state().vpn == VpnState::Activating) {
         return i18n::tr("control-center.detail.vpn.connecting");
       }
+      if (m_svc->state().vpn == VpnState::Dropped) {
+        return i18n::tr("control-center.detail.vpn.dropped");
+      }
       std::string first;
       int more = 0;
       for (const VpnConnectionInfo& vpn : m_svc->vpnConnections()) {
@@ -627,7 +651,9 @@ namespace {
     bool enabled() const override { return m_svc != nullptr && !m_svc->vpnConnections().empty(); }
     bool active() const override {
       return m_svc != nullptr
-          && (m_svc->state().vpn != VpnState::Off || std::ranges::any_of(m_svc->vpnConnections(), &VpnConnectionInfo::active));
+          && (m_svc->state().vpn == VpnState::Up
+              || m_svc->state().vpn == VpnState::Activating
+              || std::ranges::any_of(m_svc->vpnConnections(), &VpnConnectionInfo::active));
     }
     void onClick() override {
       if (!enabled()) {
@@ -724,6 +750,10 @@ namespace {
       builtinShortcut<LidKeepAwakeShortcut, &ShortcutServices::idleInhibitor>({
           .type = "lid_keep_awake",
           .labelKey = "control-center.shortcuts.lid-keep-awake",
+      }),
+      builtinShortcut<RotationLockShortcut, &ShortcutServices::rotationLock>({
+          .type = "rotation_lock",
+          .labelKey = "control-center.shortcuts.rotation-lock",
       }),
       builtinShortcut<AudioShortcut, &ShortcutServices::audio>({
           .type = "audio",

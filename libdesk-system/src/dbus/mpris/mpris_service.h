@@ -65,9 +65,14 @@ struct MprisPlayerInfo {
   bool operator==(const MprisPlayerInfo&) const = default;
 };
 
-// The shell.mpris.blacklist match: a token (trimmed, any case) equals the bus name, identity or desktop entry, or is
-// part of the bus name.
+// The shell.mpris.blacklist match: a token (trimmed, any case) equals the bus
+// name, identity or desktop entry, or is part of the bus name after
+// "org.mpris.MediaPlayer2.".
 [[nodiscard]] bool mprisPlayerBlacklisted(const std::vector<std::string>& blacklist, const MprisPlayerInfo& player);
+// The token that hides this player and no other app's: its desktop entry when
+// it says one.
+[[nodiscard]] std::string
+mprisPlayerBlacklistToken(const MprisPlayerInfo &player);
 
 // Joins artist names with ", ".
 [[nodiscard]] std::string joinedArtists(const std::vector<std::string>& artists);

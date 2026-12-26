@@ -241,13 +241,15 @@ struct Session {
     /// Open episodes whose alert comes again: episode -> (its start entry, the whole unit the field must fall below).
     again: HashMap<u64, (Entry, f64)>,
     state: Snapshot,
+    /// The state of the last rule step.
+    stepped: Snapshot,
     /// The last Compositor1.Apps sample, for per-app rules.
     apps: Vec<AppRow>,
     /// Open per-app episodes: episode -> the compositor hold ids.
     app_held: HashMap<u64, Vec<String>>,
     /// The last rows of each kind in `KINDS`.
     instances: HashMap<&'static str, Vec<InstanceRow>>,
-    /// Wakes the step loop when a new app sample lands.
+    /// Wakes the step loop when rows, rules or fields changed outside it.
     wake: Arc<Notify>,
 }
 
@@ -507,14 +509,18 @@ impl Session {
         }
     }
 
-    /// Steps the rules on the current state, then the per-app rules on the last app sample.
-    async fn step_all(&mut self, system: &Connection, session: &Connection) {
+    /// Steps the rules on the current state, then the per-app rules on the last app sample. `due`: rows or rules
+    /// changed, or a deadline passed; else only a changed field asks for a step.
+    async fn step_all(&mut self, system: &Connection, session: &Connection, due: bool) {
         let by_rule = self
             .held
             .values()
             .any(|(rule, _)| self.specs.get(rule).is_some_and(|s| s.holds.iter().any(|h| h.knob == "power.profile")));
         self.state.set_flag(PROFILE_BY_RULE, by_rule);
         self.state.set_clock(now_ms() / 1000);
+        if !due && self.state == self.stepped {
+            return;
+        }
         let state = self.state.clone();
         let changes = self.engine.step(&state, Instant::now(), now_ms());
         self.commit(system, session, changes).await;
@@ -538,6 +544,7 @@ impl Session {
             };
             self.commit(system, session, changes).await;
         }
+        self.stepped = state;
     }
 
     /// Sends an open episode's alert again once its `again` field is below the next whole unit.
@@ -820,6 +827,7 @@ impl RulesObject {
         }
         save_setting(id, entry).map_err(|e| zbus::fdo::Error::Failed(format!("{e:#}")))?;
         inner.commit(&self.system, session, changes).await;
+        inner.wake.notify_one();
         Ok(())
     }
 }
@@ -854,6 +862,7 @@ pub async fn run(shutdown: andromeda_rt::Shutdown) -> Result<()> {
         alerts: HashMap::new(),
         again: HashMap::new(),
         state: Snapshot::default(),
+        stepped: Snapshot::default(),
         apps: Vec::new(),
         app_held: HashMap::new(),
         instances: HashMap::new(),
@@ -968,14 +977,19 @@ async fn follow(system: &Connection, session: &Connection, shared: &Shared) -> R
         inner.resume(system).await;
     }
     tokio::pin!(gone);
+    let mut woken = true;
+    let mut deadline: Option<Instant> = None;
     loop {
-        shared.lock().await.step_all(system, session).await;
-        let (deadline, wake) = {
-            let inner = shared.lock().await;
+        // A change can win the race against a deadline that passed: past a dwell the engine names no new one.
+        let due = std::mem::take(&mut woken) || deadline.is_some_and(|at| at <= Instant::now());
+        let wake;
+        {
+            let mut inner = shared.lock().await;
+            inner.step_all(system, session, due).await;
             let clock = inner.state.clock_runs().then(|| Instant::now() + CLOCK_STEP);
-            let deadline = [inner.engine.deadline(Instant::now()), clock].into_iter().flatten().min();
-            (deadline, inner.wake.clone())
-        };
+            deadline = [inner.engine.deadline(Instant::now()), clock].into_iter().flatten().min();
+            wake = inner.wake.clone();
+        }
         let sleep = async {
             match deadline {
                 Some(at) => tokio::time::sleep_until(at.into()).await,
@@ -1028,7 +1042,7 @@ async fn follow(system: &Connection, session: &Connection, shared: &Shared) -> R
                 shared.lock().await.action(system, session, note, &action).await;
             }
             () = sleep => {}
-            () = wake.notified() => {}
+            () = wake.notified() => woken = true,
         }
     }
 }
@@ -1270,7 +1284,7 @@ async fn guard_notify(session: &Connection, notice: &GuardNotice, replaces: u32,
         (
             format!("{} is paused", notice.label),
             format!(
-                "Memory is almost full, so it was paused ({}). Resume it when you have closed something, or stop it. \
+                "Memory is almost full, so it was paused ({}). It continues by itself when enough memory is free. \
                  If memory keeps filling, it is stopped.",
                 human_bytes(notice.bytes)
             ),
@@ -1303,7 +1317,7 @@ async fn guard_notify(session: &Connection, notice: &GuardNotice, replaces: u32,
 
 /// The memory job guard (docs/system-health.md §4.4): before systemd-oomd kills a whole terminal tab
 /// or app, the largest job that is not a tab's shell or the focused window is frozen, then killed if memory keeps
-/// filling. One guard per user manager: it holds a lock on `app.slice`. Every way out resumes a paused job.
+/// filling or resumed once memory is calm. One guard per user manager: it holds a lock on `app.slice`. Every way out resumes a paused job.
 async fn follow_guard(
     session: Connection,
     shared: Shared,
@@ -1475,10 +1489,16 @@ impl GuardRun {
             || critical
             || pressure.above(guard::WATCH_LINE)
             || pressure.stall >= guard::STALL_WATCH_LINE;
-        let found = if near || self.tidy { self.scan().await } else { Vec::new() };
+        let now = self.ms();
+        let look = if self.tidy { guard::Look::All } else { self.guard.look(now, pressure) };
+        let found = match look {
+            guard::Look::Nothing => Vec::new(),
+            guard::Look::Paused(cgroup) => self.scan(Some(cgroup)).await,
+            guard::Look::All => self.scan(None).await,
+        };
         let units: Vec<guard::Unit> = found.iter().map(|j| j.unit.clone()).collect();
         let held = self.guard.paused().is_some();
-        let actions = self.guard.tick(self.ms(), pressure, &units);
+        let actions = self.guard.tick(now, pressure, &units);
         if actions.is_empty() && held && self.guard.paused().is_none() {
             self.end("exited", false).await;
         }
@@ -1510,15 +1530,16 @@ impl GuardRun {
         true
     }
 
-    /// The jobs of `app.slice`; resumes each frozen cgroup the guard does not hold.
-    async fn scan(&mut self) -> Vec<jobs::Job> {
+    /// The jobs of `app.slice`, or of its one cgroup `within`; resumes each frozen cgroup the guard does not hold.
+    async fn scan(&mut self, within: Option<String>) -> Vec<jobs::Job> {
         if let Some(windows) = compositor_windows(&self.session).await {
             self.windows = Some((Instant::now(), windows));
         }
         let dir = self.slice.clone();
         let windows =
             self.windows.as_ref().filter(|(at, _)| at.elapsed() < GUARD_WINDOWS_FRESH).map(|(_, w)| w.clone());
-        let Ok((found, frozen)) = tokio::task::spawn_blocking(move || jobs::scan(&dir, windows.as_ref())).await else {
+        let scan = move || jobs::scan(&dir, within.as_deref(), windows.as_ref());
+        let Ok((found, frozen)) = tokio::task::spawn_blocking(scan).await else {
             return Vec::new();
         };
         let held = self.guard.paused().map(|u| u.key.cgroup.clone());

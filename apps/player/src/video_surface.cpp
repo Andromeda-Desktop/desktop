@@ -253,6 +253,7 @@ void VideoSurface::setGeometry(std::int32_t x, std::int32_t y, std::int32_t widt
       wl_surface_set_buffer_scale(m_surface, whole);
     }
     wl_egl_window_resize(m_window, m_bufferWidth, m_bufferHeight, 0, 0);
+    m_player.setViewSize(m_bufferWidth, m_bufferHeight);
     wl_region* opaque = wl_compositor_create_region(m_wayland.compositor());
     wl_region_add(opaque, 0, 0, width, height);
     wl_surface_set_opaque_region(m_surface, opaque);

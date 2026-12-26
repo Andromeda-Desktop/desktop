@@ -269,15 +269,12 @@ public:
   // describes the wallpaper, does not apply and the lift is 0.
   enum class GlassBackdrop : std::uint8_t { Compositor, Own };
   void setGlassBackdrop(GlassBackdrop backdrop);
-  // Before setRenderContext(): false when no node of this window ever uses setClipRadii; it then has no stencil buffer.
-  void setRoundedClips(bool used) noexcept { m_renderTarget.setRoundedClips(used); }
   void setRenderContext(RenderContext* ctx);
   void setWallpaperMask(std::optional<WallpaperMaskDrawParams> mask);
   [[nodiscard]] RenderContext* renderContext() const noexcept { return m_renderContext; }
   [[nodiscard]] RenderTarget& renderTarget() noexcept { return m_renderTarget; }
-  // Makes the target a parked surface gave up, for work outside a frame; false on any other surface. It has no
-  // graphics buffers before the next frame.
-  bool restoreSuspendedTarget();
+  // Gave up its render target and has drawn nothing since; the next frame that draws makes a new one.
+  [[nodiscard]] bool parked() const noexcept { return m_parked; }
   // Draws now what waited for the end of a workspace slide; input calls it.
   void land();
   [[nodiscard]] Node* sceneRoot() const noexcept { return m_sceneRoot; }
@@ -407,8 +404,11 @@ private:
   FirstFrameHold m_firstFrameHold = FirstFrameHold::Waiting;
   std::chrono::steady_clock::time_point m_firstFrameDeadline;
   Timer m_firstFrameTimer;
+  static constexpr std::chrono::milliseconds kFirstRetryDelay{100};
+  std::chrono::milliseconds m_retryDelay = kFirstRetryDelay; // doubles with each failed frame on end
+  Timer m_retryTimer;
   bool m_suspended = false;
-  bool m_parked = false; // gave up its render target while suspended and has drawn nothing since
+  bool m_parked = false;
   // A parked surface that moves in with its workspace: a full repaint of new buffers would cost the slide its frames.
   bool m_awaitsLanding = false;
   Timer m_suspendedBuffersTimer;

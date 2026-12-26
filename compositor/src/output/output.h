@@ -7,13 +7,16 @@
 
 #include "config/value_parse.h"
 #include "core/dirty.h"
+#include "core/precise_timer.h"
 #include "layer/role_inks.h"
+#include "output/color_profile.h"
 #include "output/configured_commit.h"
 #include "output/cursor_plane_pace.h"
 #include "output/direct_scanout.h"
 #include "output/frame_schedule.h"
 #include "output/hdr_metadata.h"
 #include "output/hdr_transition.h"
+#include "output/late_latch.h"
 #include "output/stall_probe.h"
 #include "output/zoom.h"
 #include "scene/effect_audio.h"
@@ -21,6 +24,7 @@
 #include "server/still_capture.h"
 #include "util/listener.h"
 #include "util/tracked.h"
+#include "view/frame_pace.h"
 
 #include <array>
 #include <cstdint>
@@ -78,8 +82,9 @@ namespace andromeda {
     // The inks the role glass on this output shares across surfaces.
     [[nodiscard]] InkGroups& inkGroups() { return m_inkGroups; }
     enum class FrameSample : std::uint8_t { Started, Busy, None };
-    // Measures the layout `box` in the last committed frame with `probe`, which fx_backdrop_probe_poll then reads. Busy:
-    // the render thread holds the GL context, ask again. None: no frame that reads as brightness.
+    // Measures the layout `box` in the last committed frame with `probe`, which fx_backdrop_probe_poll then reads.
+    // Busy: the render thread holds the GL context or the frame's buffer lacks a window there, ask again. None: no
+    // frame that reads as brightness.
     [[nodiscard]] FrameSample sampleLastFrame(fx_backdrop_probe* probe, const wlr_box& box) const;
     // Polls every backdrop sample of this output again in `ms`, or sooner when something asked for that.
     void pollBackdropsIn(int ms);
@@ -121,7 +126,16 @@ namespace andromeda {
     // The app id of the active workspace's fullscreen window (empty when it has none), as last published to
     // dsk_output_manager_v1 clients; nullopt: no fullscreen window.
     [[nodiscard]] const std::optional<std::string>& fullscreenApp() const { return m_fullscreenApp; }
+    // What a frame limit lines up with.
+    [[nodiscard]] FramePace::Display paceDisplay() const { return {.refreshNs = m_refreshNs, .vblankNs = m_lastPresentNs}; }
+    // The client surface whose buffer the display reads directly, or null.
+    [[nodiscard]] wlr_surface* scannedOutSurface() const;
+    [[nodiscard]] const LateLatch& lateLatch() const { return m_lateLatch; }
+    // Frames held until just before their vblank.
+    [[nodiscard]] uint64_t lateLatchFrames() const { return m_lateLatchFrames; }
     [[nodiscard]] bool fullscreenShown() const { return m_fullscreenApp.has_value(); }
+    // The game that fills this output's active workspace, or null.
+    [[nodiscard]] View* fullscreenGame() const;
 
     void arrangeLayers();
     // Runs a layer arrange a mode change recorded for the next frame now, so the usable area matches the mode.
@@ -132,6 +146,9 @@ namespace andromeda {
     // The one frame request from outside Output. Skips the idle wakeup when no frame can follow: wlroots drops frame
     // events of a disabled or powered-off output, handleFrame those of an inactive session or a stopping server.
     void requestFrame();
+    // A frame event at the next refresh, for motion and frame callbacks. Unlike requestFrame it commits nothing when
+    // nothing on screen changed, so the display can stay in self refresh.
+    void requestTick();
     // requestFrame for the Output behind a wlr_output; a wlr_output no Output owns (a card bake's) is scheduled
     // directly.
     static void requestFrameOn(wlr_output* output);
@@ -177,6 +194,17 @@ namespace andromeda {
     // Powered off now, by DPMS, the lid or sleep.
     [[nodiscard]] bool dpmsOff() const { return m_dpmsOff || m_lidDark || m_sleepDark; }
     [[nodiscard]] bool lidDark() const { return m_lidDark; }
+    // The transform the display's user set. While the panel is turned with the computer (output/auto_rotate.h) the
+    // output shows another one, which is never saved.
+    [[nodiscard]] wl_output_transform chosenTransform() const {
+      return m_turn ? m_chosenTransform : m_output->transform;
+    }
+    [[nodiscard]] bool turned() const { return m_turn.has_value(); }
+    // Records a committed turn away from `chosen`, or its end (nullopt).
+    void setTurn(std::optional<wl_output_transform> turn, wl_output_transform chosen);
+    // How far a turned panel beside it moved this output from the place its user gave it.
+    [[nodiscard]] std::array<int, 2> turnShift() const { return m_turnShift; }
+    void setTurnShift(std::array<int, 2> shift) { m_turnShift = shift; }
     [[nodiscard]] bool configuredEnabled() const;
     [[nodiscard]] bool desktopEnabled() const { return m_desktopEnabled; }
     // A configured-state run is queued or waits for its render-thread submit.
@@ -204,6 +232,9 @@ namespace andromeda {
     [[nodiscard]] HdrMode hdrMode() const;
     [[nodiscard]] bool hdrRequested() const;
     [[nodiscard]] bool hdrActive() const;
+    // The transform from desktop content to this display's colors, or null. An HDR display takes standard colors and
+    // corrects them itself.
+    [[nodiscard]] wlr_color_transform* displayTransform(bool hdr) const;
     [[nodiscard]] bool automaticHdrAvailable() const;
     [[nodiscard]] bool bitDepthActive() const;
     [[nodiscard]] const std::string& hdrFallbackReason() const { return m_hdrFallbackReason; }
@@ -277,6 +308,15 @@ namespace andromeda {
     [[nodiscard]] View* tearingCandidate() const;
     void resetTearingState();
     void applyDirectScanoutConfig();
+    // Zoom, a mirror and the theme fade read the frame back, so everything on screen has to be composited into it.
+    [[nodiscard]] bool frameRead() const;
+    // Loads the configured color profile when the setting or the file changed, and says whether it did.
+    bool applyColorProfileConfig();
+    [[nodiscard]] const ColorProfile& colorProfile() const { return m_colorProfile; }
+    // A pixel (R G B) of the last frame as the display gets it, in buffer coordinates; nullopt without one.
+    [[nodiscard]] std::optional<std::array<uint8_t, 3>> displayPixelForTest(int x, int y) const;
+    // Whether the display describes its own colors, for color_profile = "display".
+    [[nodiscard]] bool describesColors() const;
     void applyCursorConfig();
     // Compare the live hardware cursor against the snapshot and, when it
     // changed and a cursor-metadata consumer wants it, damage the box it left
@@ -328,20 +368,33 @@ namespace andromeda {
     Dirty m_dirty = Dirty::None;
 
     static void onFrame(Output* self, void* data);
+    // Runs handleFrame and reports a stall.
+    void runFrame();
+    // Holds this frame event until just before the next vblank, for a game that draws faster than the display
+    // (late_latch.h). False: draw now.
+    bool holdForLateLatch();
+    static void onLateLatch(void* data);
+    // Sets the timer to an absolute CLOCK_MONOTONIC instant, 0 to disarm.
+    void armLateLatch(uint64_t untilNs);
     static void onRequestState(Output* self, void* data);
     static void onPresent(Output* self, void* data);
     // An output that turns off shows nothing: its last frame goes.
     static void onCommitted(Output* self, void* data);
     static void onDestroy(Output* self, void* data);
     static int onFrameRetryTimer(void* data);
+    // After a submit: the frame that something asked for while it was in flight.
+    void submitEnded(bool dirty);
+    [[nodiscard]] bool tickDue() const;
+    static int onTickTimer(void* data);
+    static void onTickIdle(void* data);
     static int onBackdropTimer(void* data);
     // Reads finished backdrop samples of liquid layers on this output; re-checks in 16 ms while one is in flight.
     void pollBackdrops();
     static int onEffectFrameTimer(void* data);
     static int onDirectScanoutTimer(void* data);
-    static int onFadeBufferTimer(void* data);
-    // Allocates the buffers of a glass fade one by one while nothing commits: in an opening each would cost a frame.
-    void armFadeBuffers();
+    // Once this output has shown no new frame for kSettleQuiet: finishes the stored backdrop, and takes a window that
+    // stopped changing off its own plane.
+    static int onSettleTimer(void* data);
 
     void handleFrame();
     // Commits the frame handleFrame built, once the render thread ran its GPU submits (`submitted` false when one
@@ -410,6 +463,10 @@ namespace andromeda {
     [[nodiscard]] bool autoHdrEligible(const View* view) const;
     [[nodiscard]] View* findAutoHdrCandidate() const;
     [[nodiscard]] bool configuredVrrEnabled() const;
+    // The window with the keyboard, when it is on this output.
+    [[nodiscard]] View* focusedView() const;
+    [[nodiscard]] bool vrrMayBlank(bool enabled) const;
+    [[nodiscard]] bool vrrRejected(bool enabled) const;
     void setHdrFallbackReason(std::string_view reason);
     void setBitDepthFallbackReason(std::string_view reason);
     void updateSceneSdrWhite();
@@ -515,6 +572,8 @@ namespace andromeda {
     StallProbe m_stallProbe;
     ConfiguredCommit m_configuredCommit;
     bool m_gammaDirty = false;
+    ColorProfile m_colorProfile;
+    bool m_colorProfileWaits = false; // HDR was on at the last commit
     bool m_softwareCursorLocked = false;
     bool m_hadCursorPlane = false;
     std::optional<int> m_cursorPlaneFrames;
@@ -543,8 +602,9 @@ namespace andromeda {
     // Retain an activation rejection until an explicit output reconfiguration
     // probes support again. Ordinary SDR frames must not re-advertise it.
     bool m_hdrAvailable = false;
-    // VRR value the backend refused even with a modeset; not retried until the wanted value changes.
+    // VRR value the backend refused; not retried until the wanted value changes, or until a modeset may help.
     std::optional<bool> m_vrrRejected;
+    bool m_vrrRejectedWithMode = false;
     bool m_vrrPending = false; // a VRR change waiting for the next frame commit
     std::optional<std::string> m_fullscreenApp;
     bool m_lastCommitTearing = false;
@@ -556,8 +616,18 @@ namespace andromeda {
     uint64_t m_lastPresentSeq = 0;
     uint64_t m_lastPresentHandledNs = 0;
     bool m_appliedConfiguredScale = false;
+    std::optional<wl_output_transform> m_turn;
+    wl_output_transform m_chosenTransform = WL_OUTPUT_TRANSFORM_NORMAL;
+    std::array<int, 2> m_turnShift{};
     wl_event_source* m_frameRetryTimer = nullptr;
+    LateLatch m_lateLatch;
+    PreciseTimer m_lateLatchTimer{onLateLatch, this};
+    uint64_t m_lateLatchFrames = 0;
     bool m_frameRetryArmed = false;
+    wl_event_source* m_tickTimer = nullptr;
+    bool m_tickArmed = false;
+    bool m_tickWanted = false;  // asked for while a submit was in flight
+    uint64_t m_lastFrameNs = 0; // the last frame event handled
     wl_event_source* m_backdropTimer = nullptr;
     // When m_backdropTimer fires; unset while it is idle.
     std::optional<std::chrono::steady_clock::time_point> m_backdropDue;
@@ -585,8 +655,9 @@ namespace andromeda {
     wlr_buffer* m_blackFrame = nullptr;
     wl_event_source* m_effectFrameTimer = nullptr;
     wl_event_source* m_directScanoutTimer = nullptr;
-    static constexpr std::chrono::milliseconds kFadeBufferQuiet{100};
-    wl_event_source* m_fadeBufferTimer = nullptr;
+    static constexpr std::chrono::milliseconds kSettleQuiet{2000};
+    wl_event_source* m_settleTimer = nullptr;
+    bool m_settleArmed = false;
     std::chrono::steady_clock::time_point m_lastCommit{};
     // Login cross (output/held_frame.h): the greeter's frame until the shell's wallpaper commits (+300 ms for the bar)
     // or 3 s pass.

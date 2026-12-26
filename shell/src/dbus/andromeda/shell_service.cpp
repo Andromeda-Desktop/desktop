@@ -1,12 +1,16 @@
 #include "dbus/andromeda/shell_service.h"
 
+#include "alarm/alarm_service.h"
 #include "calculator/calculator_service.h"
+#include "countdown/countdown_service.h"
 #include "dbus/caller.h"
 #include "dbus/session_bus.h"
 #include "core/deferred_call.h"
 #include "notification/notification_manager.h"
 #include "protocols/bus_names.h"
+#include "shell/lockscreen/lock_alarm_wire.h"
 #include "shell/lockscreen/lock_notice_wire.h"
+#include "shell/lockscreen/lock_timer_wire.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -32,8 +36,17 @@ namespace {
 
 } // namespace
 
+std::vector<LockAlarm> lockAlarms(const AlarmService& alarms) {
+  std::vector<LockAlarm> out;
+  for (const alarms::Alarm& alarm : alarms.ringing()) {
+    out.push_back({.id = alarm.id, .name = alarm.name, .time = alarm.rings, .snooze = alarm.snooze});
+  }
+  return out;
+}
+
 AndromedaShellService::AndromedaShellService(
-    SessionBus& bus, NotificationManager& notifications, CalculatorService& calculator, std::function<bool(bool on)> setScreenPower,
+    SessionBus& bus, NotificationManager& notifications, CalculatorService& calculator,
+    CountdownService& timers, AlarmService& alarms, std::function<bool(bool on)> setScreenPower,
     std::function<bool()> screenIsOff, std::function<bool()> lockFromPhone, TextActions textActions
 )
     : m_bus(bus), m_textActions(std::move(textActions)), m_notifications(notifications), m_calculator(calculator),
@@ -77,6 +90,25 @@ AndromedaShellService::AndromedaShellService(
           sdbus::registerProperty(lock_notice_wire::kProperty).withGetter([this] {
             return lock_notice_wire::encode(m_lockNotices);
           }),
+          sdbus::registerProperty(lock_timer_wire::kProperty).withGetter([&timers] {
+            return lock_timer_wire::encode(timers.timers().sorted());
+          }),
+          sdbus::registerMethod(lock_timer_wire::kStop).implementedAs([&timers](std::uint32_t id) { (void)timers.stop(id); }),
+          sdbus::registerMethod(lock_timer_wire::kAddMinute).implementedAs([&timers](std::uint32_t id) {
+            (void)timers.add(id, std::chrono::minutes(1));
+          }),
+          sdbus::registerMethod(lock_timer_wire::kPause).implementedAs([&timers](std::uint32_t id) { (void)timers.pause(id); }),
+          sdbus::registerMethod(lock_timer_wire::kResume).implementedAs([&timers](std::uint32_t id) { (void)timers.resume(id); }),
+          sdbus::registerMethod(lock_timer_wire::kStart).implementedAs([&timers](std::int64_t ms, const std::string& name) {
+            return timers.start(std::chrono::milliseconds(ms), name).value_or(0U);
+          }),
+          sdbus::registerProperty(lock_alarm_wire::kProperty).withGetter([&alarms] {
+            return lock_alarm_wire::encode(lockAlarms(alarms));
+          }),
+          sdbus::registerMethod(lock_alarm_wire::kStop).implementedAs([&alarms](std::uint32_t id) { (void)alarms.stop(id); }),
+          sdbus::registerMethod(lock_alarm_wire::kSnooze).implementedAs([&alarms](std::uint32_t id) {
+            (void)alarms.snooze(id);
+          }),
           sdbus::registerMethod(desk_calc::wire::kEvaluate).implementedAs(
               [this](sdbus::Result<desk_calc::wire::Output>&& reply, const desk_calc::wire::Input& input) {
                 evaluateCalculation(std::move(reply), input);
@@ -104,6 +136,17 @@ AndromedaShellService::AndromedaShellService(
     scheduleLockNotices();
   });
   m_unreadToken = m_notifications.addUnreadCountCallback([this] { scheduleLockNotices(); });
+  const auto changed = [this](const char* property) {
+    return [this, property, alive = std::weak_ptr<bool>(m_alive)] {
+      if (!alive.expired()) {
+        m_object->emitPropertiesChangedSignal(
+            kInterface, std::vector<sdbus::PropertyName>{sdbus::PropertyName{property}}
+        );
+      }
+    };
+  };
+  timers.addChangeCallback(changed(lock_timer_wire::kProperty));
+  alarms.addChangeCallback(changed(lock_alarm_wire::kProperty));
 }
 
 AndromedaShellService::~AndromedaShellService() {
@@ -228,7 +271,7 @@ void AndromedaShellService::runCalculation(
     return;
   }
   const auto now = std::chrono::steady_clock::now();
-  // A commit holds off previews until its reply, its Cancel, or its deadline: the app may have given up on it.
+  // A commit holds off previews until its reply, its Cancel, or the end of the app's wait for it.
   const bool commitOpen = m_calculatorCommit && now < m_calculatorCommitUntil;
   if (request.sequence <= m_calculatorSequence || (commitOpen && !request.commit)) {
     pending->returnResults(wire::encode(Result{.status = Status::Superseded}));
@@ -236,7 +279,7 @@ void AndromedaShellService::runCalculation(
   }
   m_calculatorSequence = request.sequence;
   m_calculatorCommit = request.commit;
-  m_calculatorCommitUntil = now + kDeadline;
+  m_calculatorCommitUntil = now + kReplyWait;
   m_calculator.syncDefinitions();
   m_calculator.submit(Consumer::App, request,
       [this, pending, alive = std::weak_ptr<bool>(m_alive), sequence = request.sequence, owner = m_calculatorOwner](Result result) {

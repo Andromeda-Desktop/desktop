@@ -3,7 +3,8 @@
 # subsurface that commits on its own mid-animation (a themed backdrop that animates, a video) must keep that scale: its
 # commit reset the buffer to its natural size, so a window shrinking from maximized showed its parent, or the wallpaper
 # behind a translucent one, past the child's new width until the window's own next commit. The client's parent is red
-# under a blue child that covers it, so any red on screen is the parent showing past the child.
+# under a blue child that covers it, so any red on screen is the parent showing past the child. When the animation ends
+# the child, which last committed the size it rests at, has to lose that scale too.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
 
@@ -60,6 +61,11 @@ read -r red_x _ red_w _ < <("$ANDROMEDA_PIXEL_PROBE" "$ANDROMEDA_RUNTIME_DIR/dur
 "$ANDROMEDA" settle > /dev/null
 read -r _ _ resting_w _ < <(bbox resting "$BLUE")
 
+read -r window_w < <("$ANDROMEDA" windows --json | jq -r '.[] | select(.title == "subsurface-size-animation") | .w')
+if ((resting_w != window_w)); then
+  echo "the child kept its animated crop after the resize: $resting_w px wide in a window of $window_w"
+  exit 1
+fi
 if ((resting_w == 0 || maximized_w - resting_w < 300)); then
   echo "setup: unmaximize did not shrink the window: maximized=$maximized_w resting=$resting_w"
   exit 1

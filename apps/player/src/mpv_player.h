@@ -4,7 +4,9 @@
 #include "core/poll_source.h"
 #include "core/sys/sys.h"
 #include "transport_progress.h"
+#include "video_scaling.h"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <span>
@@ -64,6 +66,9 @@ public:
   static constexpr double kMinRate = 0.5;
   static constexpr double kMaxRate = 2.0;
 
+  // What plays again at its end: nothing, the file, or the whole queue.
+  enum class Repeat : std::uint8_t { Off, One, All };
+
   struct SeekRange {
     double start;
     double end;
@@ -94,6 +99,8 @@ public:
     bool eof = false;
     std::int64_t queuePos = -1; // index in mpv's playlist
     std::int64_t queueCount = 0;
+    std::vector<std::string> queue; // the paths in mpv's playlist, in playing order
+    bool shuffled = false;
     RequestEpoch media;
     std::vector<Track> tracks;
     std::vector<Chapter> chapters;
@@ -101,7 +108,7 @@ public:
     std::vector<Output> outputs;
     std::string output;
     double speed = 1.0;
-    bool repeat = false;
+    Repeat repeat = Repeat::Off;
     bool soundless = false;       // no sound output opened: a song waits, a video runs without sound
     std::uint64_t soundFails = 0; // counts the tries to open one that failed
   };
@@ -128,6 +135,18 @@ public:
   [[nodiscard]] bool finishHandoffFrom(MpvPlayer& previous);
   [[nodiscard]] bool parkedForHandoff() const;
   bool load(const std::string& path, double startSeconds, LoadMode mode = LoadMode::ReplaceAndPlay);
+  bool append(const std::string& path, double startSeconds = 0.0);
+  // Puts files around the one playing, which goes on undisturbed. Until the next load every file of the queue starts at
+  // its `start(path)`, asked each time it opens: the place it was left at may have moved since.
+  void surround(const std::vector<std::string>& before, const std::vector<std::string>& after,
+                std::function<double(const std::string&)> start);
+  void playAt(std::size_t index);
+  // Puts files behind the playing one, before the rest of the queue.
+  void playNext(const std::vector<std::string>& paths);
+  // The playing file first, then the others in a random order; off brings the old order back.
+  void setShuffled(bool shuffled);
+  // Off: each file of the queue stops on its last frame, as the last one always does.
+  void setAutoAdvance(bool advance);
   bool append(std::span<const std::string> paths);
   // A queue (album, playlist) as mpv's playlist: gapless joins, ReplayGain per album or per track.
   void loadList(const std::vector<std::string>& paths, bool albumGain, std::size_t start = 0);
@@ -145,10 +164,12 @@ public:
   void addSubtitle(const std::string& path);
   void toggleMute();
   void setSpeed(double speed);
-  void setRepeat(bool repeat);
+  void setRepeat(Repeat repeat);
   void setOutput(const std::string& id);
   // The lowest the bottom of a subtitle may sit, in percent of the video area's height from its top.
   void setSubtitleCeiling(int percent = 150);
+  // The pixels the video is drawn into: mpv resizes the picture with the cheapest filter that keeps its detail there.
+  void setViewSize(int width, int height);
   // A paused, local-only software frame on a worker, independent of the playing handle.
   [[nodiscard]] static std::vector<std::uint8_t> preview(const std::string& path, int second, int width, int height);
 
@@ -167,6 +188,8 @@ private:
   void clearSeekState();
   void onProperty(std::uint64_t id, const mpv_event_property& property);
   bool command(std::initializer_list<const char*> args, std::uint64_t request = 0);
+  bool loadFile(const std::string& path, const char* mode, double startSeconds, std::uint64_t request = 0);
+  void leaveEnd();
 
   const MpvLib* m_lib = nullptr;
   mpv_handle* m_mpv = nullptr;
@@ -179,6 +202,9 @@ private:
   bool m_albumArt = false;
   bool m_hasCaptions = false;
   int m_subtitleCeiling = 150;
+  bool m_autoAdvance = true;
+  bool m_repeatOne = false;
+  bool m_repeatAll = false;
   SubtitleStyle m_style;
   std::string m_defaultFont;
   std::string m_defaultBorder;
@@ -191,10 +217,20 @@ private:
   double m_captionBase = -1.0;
   double m_captionMargin = 0.0; // sub-margin-y: mpv's gap under a text subtitle, in 1/720 of the window height
   double m_captionRequested = -1.0;
+  void updateScaling();
+  bool m_ownScaling = true; // false when ANDROMEDA_PLAYER_MPV_OPTIONS names a filter or places the picture
+  VideoShape m_shape;
+  VideoScaling m_scaling = VideoScaling::Standard;
+  int m_viewWidth = 0;
+  int m_viewHeight = 0;
+  std::array<std::string, 6> m_standardScaling; // mpv's own values, in the order of kScalingOptions
   void checkSound();
   bool m_soundRetry = false; // Play waits for the output it asked for
   LatestRequest m_seekRequest;
   SeekPhase m_seekPhase = SeekPhase::Idle;
   State m_state;
   std::function<void(bool)> m_onChanged;
+  std::function<double(const std::string&)> m_startOf;
+  bool m_startHook = false;
+  void startWhereLeft();
 };

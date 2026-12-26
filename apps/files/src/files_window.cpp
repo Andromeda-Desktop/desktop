@@ -5,6 +5,7 @@
 #include "core/blocking_pool.h"
 #include "i18n/i18n.h"
 #include "image_loader.h" // the destructor of the text decoder
+#include "photo_save.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 #include "server_url.h"
@@ -230,6 +231,7 @@ namespace {
     } else {
       where = folder.string();
     }
+    info.original = photo_save::originalOf(path).value_or(fs::path());
     info.rows.emplace_back(i18n::tr("files.info.folder"), where.empty() ? i18n::tr("files.info.home") : where);
     if (!tags.empty()) {
       std::string joined;
@@ -677,6 +679,10 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
   // The focused terminal pane takes the keys before the window's shortcuts, except F-keys and Alt chords that are
   // commands here: F4 has to hide the pane it opened.
   m_window.setFirstKeyHandler([this](const KeyboardEvent& event) {
+    if (const auto* at = m_window.input().focusedArea(); (at == nullptr || (at->textInputClient() == nullptr && !at->capturesAllKeys())) &&
+        m_browser->photoEditKey(event)) {
+      return true; // before the commands: Ctrl+Z takes back a step of the edit, and Delete deletes nothing
+    }
     if (event.pressed && event.repeat && event.sym == XKB_KEY_F3) {
       return true; // a held key must not open and close the second pane over and over
     }
@@ -865,7 +871,8 @@ std::vector<fs::path> FilesWindow::dragOutOfArchive(const std::vector<fs::path>&
   fs::create_directories(dir, ec);
   m_dragExtract = DragExtract{.dir = dir, .phase = DragExtract::Phase::Extracting, .waiting = {}};
   const fs::path archive = m_archive->archive();
-  kLog.debug("drag out {} items from {} via {}", inner.size(), archive.filename().string(), dir.string());
+  kLog.debug("drag out {} items from {} via {}", inner.size(),
+             Private{archive.filename().string()}, dir.string());
   startJob(
       "extract", inner.size(),
       [&](FileOpsClient& ops, auto done) { ops.extract(archive, inner, dir, m_archivePassword, done); },
@@ -1158,7 +1165,7 @@ void FilesWindow::newFromTemplate(const fs::path& file) {
     showToast(i18n::tr("files.window.create-failed", "name", name, "error", ec.message()), false);
     return;
   }
-  kLog.debug("new from template {}", name);
+  kLog.debug("new from template {}", Private{name});
   m_browser->renameWhenListed(name);
 }
 
@@ -1178,7 +1185,7 @@ void FilesWindow::newEmptyFile() {
     return;
   }
   (void)std::fclose(out);
-  kLog.debug("new file {}", name);
+  kLog.debug("new file {}", Private{name});
   m_browser->renameWhenListed(name);
 }
 
@@ -1801,9 +1808,19 @@ void FilesWindow::makePane(std::size_t index) {
       DeferredCall::callLater([done = std::move(done), info = std::move(info)]() mutable { done(std::move(info)); });
     });
   };
+  host.galleryEditable = [this](const fs::path& photo) { return canEditPhoto(photo); };
+  host.galleryEdit = [this, self](const std::shared_ptr<PhotoEditor::Session>& session, PhotoEditor::Ask ask) {
+    if (*self != nullptr) {
+      photoEditAsks(**self, session, ask);
+    }
+  };
   host.contextMenu = [this](std::vector<ContextMenuControlEntry> entries, float x, float y,
                             std::function<void(std::int32_t)> activated) {
     m_window.openContextMenu(std::move(entries), x, y, std::move(activated));
+  };
+  host.buttonMenu = [this](std::vector<ContextMenuControlEntry> entries, float x, float y,
+                           std::function<void(std::int32_t)> activated) {
+    m_window.openContextMenu(std::move(entries), x, y, std::move(activated), AppWindow::ContextMenuOrigin::PopupButton);
   };
   host.searchMode = [this, self](bool on) {
     if (*self == m_browser) {
@@ -2312,14 +2329,14 @@ void FilesWindow::buildPlaces() {
     places.push_back({.label = smart.name, .glyph = "folder-search", .onClick = [this, name = smart.name] { goSmart(name); },
                       .id = "smart:" + smart.name, .group = FileBrowser::Place::Group::Favourites});
   }
-  kLog.debug("sidebar smart [{}]", smartNames);
+  kLog.debug("sidebar smart [{}]", Private{smartNames});
   std::string tagNames;
   for (const SidebarTag& tag : m_app.tags().sidebar()) {
     tagNames += (tagNames.empty() ? std::string() : std::string(",")) + tag.name;
     places.push_back({.label = tag.name, .glyph = "tag", .onClick = [this, name = tag.name] { goTag(name); },
                       .id = "tag:" + tag.name, .group = FileBrowser::Place::Group::Tags, .dot = rgbHex(tag.rgb)});
   }
-  kLog.debug("sidebar tags [{}]", tagNames);
+  kLog.debug("sidebar tags [{}]", Private{tagNames});
   places.push_back({.label = i18n::tr("files.listing.trash"), .glyph = !m_trash.empty() ? "trash-x" : "trash", .path = {},
                     .caption = !m_trash.empty() ? std::to_string(m_trash.size()) : std::string(), .onClick = [this] { goTrash(); },
                     .id = "trash", .dropTrash = true, .art = "trash", .group = FileBrowser::Place::Group::Last});
@@ -2399,7 +2416,7 @@ void FilesWindow::runTagOps() {
       return;
     }
     const auto paths = m_app.tags().paths(op.tag);
-    kLog.debug("tag {} {} on {} files", op.mode, op.tag, paths.size());
+    kLog.debug("tag {} {} on {} files", op.mode, Private{op.tag}, paths.size());
     if (paths.empty() || m_app.fileOps() == nullptr) {
       next();
       return;
@@ -2448,7 +2465,7 @@ void FilesWindow::eject(const fs::path& mount) {
     std::string message;
     if (!ok) {
       message = error != nullptr ? error->message : i18n::tr("files.drive.unknown-error");
-      kLog.warn("eject {}: {}", c->mount.string(), message);
+      kLog.warn("eject {}: {}", Private{c->mount.string()}, message);
       g_clear_error(&error);
     }
     c->app->unmounted(c->mount, message);
@@ -2849,13 +2866,17 @@ void FilesWindow::runScript(std::size_t index, const std::vector<fs::path>& path
   const service_menus::Script& script = m_scripts[index];
   // A list such as Recents is no folder: the script runs where the first item is.
   const fs::path folder = inFolder() ? location() : paths.front().parent_path();
-  const bool ok = service_menus::runScript(script, paths, folder, [this, name = script.name, alive = std::weak_ptr<bool>(m_alive)](int code) {
-    kLog.info("script {} ended with {}", name, code);
-    if (!alive.expired() && code != 0) {
-      showToast(i18n::tr("files.toast.script-failed", "name", name), false);
-    }
-  });
-  kLog.info("script {} on {} items{}", script.name, paths.size(), ok ? "" : " did not start");
+  const bool ok = service_menus::runScript(
+      script, paths, folder,
+      [this, name = script.name,
+       alive = std::weak_ptr<bool>(m_alive)](int code) {
+        kLog.info("script {} ended with {}", Private{name}, code);
+        if (!alive.expired() && code != 0) {
+          showToast(i18n::tr("files.toast.script-failed", "name", name), false);
+        }
+      });
+  kLog.info("script {} on {} items{}", Private{script.name}, paths.size(),
+            ok ? "" : " did not start");
   if (!ok) {
     showToast(i18n::tr("files.toast.script-not-started", "name", script.name), false);
   }
@@ -3083,7 +3104,8 @@ void FilesWindow::showPlaceMenu(const FileBrowser::Place& place, float sceneX, f
     entries.push_back({.separator = true});
     entries.push_back({.id = Hide, .label = i18n::tr(row == "tags" ? "files.menu.hide-tags" : "files.menu.hide-place"), .glyph = "eye-off"});
   }
-  kLog.debug("menu place {}", place.id.empty() ? place.path.string() : place.id);
+  kLog.debug("menu place {}",
+             Private{place.id.empty() ? place.path.string() : place.id});
   m_window.openContextMenu(std::move(entries), sceneX, sceneY,
                            [this, place, alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
                              if (alive.expired()) {
@@ -3136,7 +3158,7 @@ void FilesWindow::hidePlace(const FileBrowser::Place& place) {
     });
   };
   show(false);
-  kLog.debug("sidebar hides {}", row);
+  kLog.debug("sidebar hides {}", Private{row});
   m_toast.show(i18n::tr("files.toast.place-hidden", "name", row == "tags" ? i18n::tr("files.menu.tags") : place.label),
                i18n::tr("files.window.undo"), [show] { show(true); });
   startToastTimer();
@@ -3580,7 +3602,8 @@ void FilesWindow::presentSmartSheet(SmartFolder folder, std::string original) {
           all.push_back(saved);
         }
         smart_folders::save(all);
-        kLog.info("smart folder saved {}: {}", saved.name, saved.sentence());
+        kLog.info("smart folder saved {}: {}", Private{saved.name},
+                  Private{saved.sentence()});
         m_app.tags().configChanged(); // every window's sidebar
         goSmart(saved.name);
       },
@@ -3623,7 +3646,7 @@ void FilesWindow::removeSmartFolder() {
   auto all = smart_folders::load();
   std::erase_if(all, [&](const SmartFolder& f) { return f.name == m_smartShown; });
   smart_folders::save(all);
-  kLog.info("smart folder removed {}", m_smartShown);
+  kLog.info("smart folder removed {}", Private{m_smartShown});
   m_smartShown.clear();
   m_app.tags().configChanged();
   go(fs::path(g_get_home_dir()));
@@ -3656,12 +3679,16 @@ void FilesWindow::goSmart(const std::string& name) {
   if (m_browser->listingId() != id) {
     m_browser->showListing({.id = id, .title = name, .rows = {}, .activatable = true});
   }
-  smart_folders::run(*it, &m_app.index(), m_alive, [this, id, name](smart_folders::Rows rows) {
-    kLog.info("smart folder {}: {} results", name, rows.size());
-    if (m_browser->listingId() == id) {
-      m_browser->showListing({.id = id, .title = name, .rows = std::move(rows), .activatable = true});
-    }
-  });
+  smart_folders::run(
+      *it, &m_app.index(), m_alive, [this, id, name](smart_folders::Rows rows) {
+        kLog.info("smart folder {}: {} results", Private{name}, rows.size());
+        if (m_browser->listingId() == id) {
+          m_browser->showListing({.id = id,
+                                  .title = name,
+                                  .rows = std::move(rows),
+                                  .activatable = true});
+        }
+      });
 }
 
 SelectPatternSheet* FilesWindow::patternSheet() const { return m_window.hasSheet() ? m_patternSheet.get() : nullptr; }
@@ -3782,7 +3809,8 @@ void FilesWindow::openArchive(const fs::path& archive) {
       return;
     }
     m_archive = std::make_unique<ArchiveListing>(archive, entries);
-    kLog.debug("archive {} {} items", archive.filename().string(), m_archive->itemCount());
+    kLog.debug("archive {} {} items", Private{archive.filename().string()},
+               m_archive->itemCount());
     showArchive({});
   });
 }
@@ -4023,8 +4051,10 @@ void FilesWindow::galleryAction(std::string_view action, float sceneX, float sce
                                 }
                                 m_app.thumbnails().reload(photo.string());
                               });
-  } else if (action == "markup") {
-    openWith();
+  } else if (action == "edit") {
+    editPhoto(photo);
+  } else if (action == "original") {
+    photoToOriginal(photo);
   } else if (action == "phone") {
     if (const auto device = galleryPhone()) {
       sendToPhone(device->id, paths);
@@ -4267,7 +4297,7 @@ void FilesWindow::mountDrive(const std::string& id) {
   const auto drive = std::ranges::find(list, id, &Drives::Drive::id);
   if (drive != list.end() && drive->encrypted && !drive->device.empty()) {
     // The passphrase first, then udisks unlocks and mounts; a wrong one stays in the sheet with its error.
-    kLog.debug("drive asks password for {}", drive->name);
+    kLog.debug("drive asks password for {}", Private{drive->name});
     auto self = std::make_shared<std::weak_ptr<VaultSheet>>();
     const auto close = [this] {
       m_window.dismissSheet();
@@ -4757,7 +4787,7 @@ void FilesWindow::showPathField(bool selectAll) {
   m_window.input().setFocus(nullptr); // the search gives the header back when it loses the keys
   m_pathEditing = true;
   m_pathSelectAll = selectAll;
-  kLog.debug("path field open {}", m_pathText);
+  kLog.debug("path field open {}", Private{m_pathText});
   m_window.refreshTitleSlot();
   focusPathField();
 }
@@ -5355,7 +5385,7 @@ void FilesWindow::copyPaths(const std::vector<fs::path>& paths) {
     dnd->setSelection(m_app.loop().wayland().lastInputSerial(),
                       {.mimeTypes = {"text/plain;charset=utf-8", "text/plain", "UTF8_STRING"},
                        .data = [text](const std::string&) { return text; }});
-    kLog.debug("location copied {}", text);
+    kLog.debug("location copied {}", Private{text});
     showToast(i18n::tr("files.toast.copied-location"), false);
   }
 }
@@ -5596,7 +5626,7 @@ void FilesWindow::showConflict(const FileOpsClient::Job& job) {
         }
       },
       [this] { m_window.requestRebuild(); });
-  kLog.debug("job conflict sheet {}", target.filename().string());
+  kLog.debug("job conflict sheet {}", Private{target.filename().string()});
   auto build = [sheet = m_conflict](float scale) { return sheet->build(scale); };
   auto skip = [sheet = std::weak_ptr<ConflictSheet>(m_conflict)] {
     if (const auto live = sheet.lock()) {
@@ -6030,12 +6060,17 @@ void FilesWindow::showOperationError(const std::string& reason, std::function<vo
 
 void FilesWindow::showToast(std::string text, bool undo, std::function<void()> retry, std::string actionLabel) {
   if (undo) {
-    m_toast.show(std::move(text), i18n::tr("files.window.undo"), [this] { this->undo(); });
+    showActionToast(std::move(text), i18n::tr("files.window.undo"), [this] { this->undo(); });
   } else {
-    m_toast.show(
+    showActionToast(
         std::move(text), actionLabel.empty() ? i18n::tr("files.getinfo.retry") : std::move(actionLabel), std::move(retry)
     );
   }
+}
+
+void FilesWindow::showActionToast(std::string text, std::string label, std::function<void()> action) {
+  m_toast.setBottom(m_browser->galleryBottom());
+  m_toast.show(std::move(text), std::move(label), std::move(action));
   startToastTimer();
   syncToast();
 }

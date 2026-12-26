@@ -47,6 +47,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -528,6 +529,7 @@ namespace term {
                                        m_clicks.reset();
                                        updateFocus();
                                        clearLink(); // Ctrl may come up in another window
+                                       closeLinkLetters();
                                      });
                                      a.setOnLeave([this] { clearLink(); });
                                      a.setTooltipProvider([this] -> TooltipContent {
@@ -616,6 +618,7 @@ namespace term {
       return;
     }
     m_cellPx = cellPx;
+    closeLinkLetters(); // the text wraps anew
     m_grid->setGridSize(cols, rows + 1);
     m_session.resize(static_cast<std::uint16_t>(cols), static_cast<std::uint16_t>(rows), cellPx[0], cellPx[1]);
     refresh(true);
@@ -754,6 +757,11 @@ namespace term {
     if (!woke && redraw == Redraw::None) {
       return;
     }
+    if (woke && m_linkLetters && !m_linkLetters->links.empty()
+        && !std::ranges::equal(linksOnScreen() | std::views::take(m_linkLetters->links.size()), m_linkLetters->links, {}, {},
+                               &LinkLetter::link)) {
+      closeLinkLetters(); // output moved the links from under their letters
+    }
     refresh(redraw == Redraw::All);
   }
 
@@ -787,6 +795,7 @@ namespace term {
       updatePointerShape();
     }
     if (!updated || ghostty_render_state_end_update(m_state) != GHOSTTY_SUCCESS) {
+      m_shown.clear(); // "moved" is relative to this update, whose rows do not reach the grid
       return;
     }
     if (find != nullptr) {
@@ -876,22 +885,6 @@ namespace term {
     // Every ink but joinsCells keeps 4.5:1 (faint 3:1) over what its cell shows, so 24-bit colours made for another tone stay legible.
     // A scene is not known here: its own palette is derived for its plane.
     const std::uint32_t backdrop = gridAlpha <= 0.0F ? defaultBg : worstBackdrop(defaultBg, gridAlpha);
-    struct Ink {
-      std::uint32_t fg, bg;
-      bool faint;
-      std::uint32_t out;
-    };
-    std::optional<Ink> lastInk; // runs of cells share colours
-    auto legible = [&](std::uint32_t fg, std::uint32_t bg, bool faint) {
-      if (fg == bg) { // hidden on purpose
-        return fg;
-      }
-      if (!lastInk || lastInk->fg != fg || lastInk->bg != bg || lastInk->faint != faint) {
-        lastInk = Ink{fg, bg, faint, over(ensureContrast(rgbHex(fg), rgbHex(bg), faint ? 3.0 : 4.5), 0)};
-      }
-      return lastInk->out;
-    };
-
     bool visible = false;
     bool inViewport = false;
     std::uint16_t cx = 0;
@@ -906,10 +899,7 @@ namespace term {
     all = all || !m_preedit.empty();
     int preeditWidth = 0;
 
-    // Command lines (133;B to 133;C) in view, in screen cells; a line still being typed runs to the end of the screen.
-    struct CommandSpan {
-      std::uint64_t y0, x0, y1, x1;
-    };
+    // The command lines in view; a line still being typed runs to the end of the screen.
     const std::uint64_t top = m_viewRow;
     const auto spans = m_session.withCommands([&](GhosttyTerminal t, const CommandIndex& commands) {
       std::vector<CommandSpan> out;
@@ -938,8 +928,11 @@ namespace term {
       return out;
     });
 
+    if (const auto rows = static_cast<std::size_t>(m_grid->rows()); all || m_shown.size() != rows) {
+      m_shown.assign(rows, {});
+    }
+    const bool moves = !all && find == nullptr && !m_link && moveShownRows(spans);
     ghostty_render_state_get(m_state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &m_rows);
-    m_blinkRows.resize(static_cast<std::size_t>(viewRows()) + 1);
     std::uint16_t index = 0;
     std::uint16_t y = 0;
     auto nextRow = [&] {
@@ -955,131 +948,182 @@ namespace term {
     const bool clean = false;
     while (nextRow()) {
       contextStale = contextStale || std::ranges::contains(m_contextRows, y);
+      if (moves && y < m_from.size() && m_from[y] >= 0) {
+        ghostty_render_state_row_set(m_rows, GHOSTTY_RENDER_STATE_ROW_OPT_DIRTY, &clean);
+        continue;
+      }
+      ShownRow shown;
+      ghostty_render_state_row_get(m_rows, GHOSTTY_RENDER_STATE_ROW_DATA_ID, &shown.id);
       ghostty_render_state_row_get(m_rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &m_cells);
+      GhosttyCellsView raws{};
+      ghostty_render_state_row_get(m_rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW, &raws);
       auto selected = GHOSTTY_INIT_SIZED(GhosttyRenderStateRowSelection);
       const bool rowSelected =
           ghostty_render_state_row_get(m_rows, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, &selected) == GHOSTTY_SUCCESS;
+      const bool plain = find == nullptr && !rowSelected;
+      shown.movable = plain;
       m_rowBuffer.clear();
       bool linked = false;
-      bool blinks = false;
-      while (ghostty_render_state_row_cells_next(m_cells)) {
-        TerminalCell cell{};
-        std::uint32_t codepoints[4];
-        GhosttyCodepointBuffer graphemes{.ptr = codepoints, .cap = 4, .len = 0};
-        ghostty_render_state_row_cells_get(m_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &graphemes);
-        cell.codepoint = graphemes.len > 0 ? codepoints[0] : 0;
-
+      // What a style comes to; a run of cells shares one.
+      struct Look {
+        GhosttyStyleId id = 0;
+        std::uint32_t fg = 0;
+        std::uint32_t bg = 0;
+        bool hasBg = false;
+        TerminalCell cell; // its flags, underline and decoration
+        GhosttyStyleFlags flags = 0;
+      };
+      std::optional<Look> look; // a style id counts within one page only, so no longer than a row
+      const auto lookAt = [&](std::uint16_t x, GhosttyStyleId id) {
+        Look out{.id = id, .fg = defaultFg, .bg = defaultBg};
+        ghostty_render_state_row_cells_select(m_cells, x);
         GhosttyStyle style{};
         ghostty_render_state_row_cells_get(m_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style);
+        out.flags = style.flags;
         GhosttyColorRgb rgb{};
-        std::uint32_t fg = defaultFg;
-        std::uint32_t bg = defaultBg;
-        bool hasBg = false;
         if (ghostty_render_state_row_cells_get(m_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &rgb)
             == GHOSTTY_SUCCESS) {
-          fg = pack(rgb);
+          out.fg = pack(rgb);
         }
-        if (m_settings.boldIsBright && (style.flags & GHOSTTY_STYLE_FLAG_BOLD) != 0
+        if (m_settings.boldIsBright && (out.flags & GHOSTTY_STYLE_FLAG_BOLD) != 0
             && style.fg_color.tag == GHOSTTY_STYLE_COLOR_PALETTE && style.fg_color.value.palette < 8) {
-          fg = pack(colors.palette[style.fg_color.value.palette + 8]);
+          out.fg = pack(colors.palette[style.fg_color.value.palette + 8]);
         }
         if (ghostty_render_state_row_cells_get(m_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &rgb)
             == GHOSTTY_SUCCESS) {
-          bg = pack(rgb);
-          hasBg = true;
+          out.bg = pack(rgb);
+          out.hasBg = true;
         }
-        const GhosttyStyleFlags flags = style.flags;
-        if ((flags & GHOSTTY_STYLE_FLAG_INVERSE) != 0) {
-          std::swap(fg, bg);
-          hasBg = true;
+        if ((out.flags & GHOSTTY_STYLE_FLAG_INVERSE) != 0) {
+          std::swap(out.fg, out.bg);
+          out.hasBg = true;
         }
-        if ((flags & GHOSTTY_STYLE_FLAG_FAINT) != 0) {
-          fg = fg == defaultFg ? m_faint : mix(fg, bg, 0.4F);
+        if ((out.flags & GHOSTTY_STYLE_FLAG_FAINT) != 0) {
+          out.fg = out.fg == defaultFg ? m_faint : mix(out.fg, out.bg, 0.4F);
         }
-        if ((flags & GHOSTTY_STYLE_FLAG_INVISIBLE) != 0) {
-          cell.codepoint = 0;
-        }
-        if ((flags & GHOSTTY_STYLE_FLAG_BLINK) != 0) {
-          blinks = true;
-          cell.codepoint = m_textBlink == TextBlink::Hidden ? 0 : cell.codepoint;
-        }
-        if (bool current = false; find != nullptr && find->hitAt(y, static_cast<std::uint16_t>(m_rowBuffer.size()), current)) {
-          bg = over(current ? m_findHitCurrent : m_findHit, bg);
-          hasBg = true;
-        }
-        if (rowSelected && m_rowBuffer.size() >= selected.start_x && m_rowBuffer.size() <= selected.end_x) {
-          bg = m_selection;
-          hasBg = true;
-        }
-        cell.fg = joinsCells(cell.codepoint) ? fg : legible(fg, hasBg ? bg : backdrop, (flags & GHOSTTY_STYLE_FLAG_FAINT) != 0);
-        cell.bg = bg;
-        cell.flags = static_cast<std::uint16_t>(
-            (hasBg ? TerminalCell::Background : 0) | ((flags & GHOSTTY_STYLE_FLAG_BOLD) != 0 ? TerminalCell::Bold : 0)
-            | ((flags & GHOSTTY_STYLE_FLAG_ITALIC) != 0 ? TerminalCell::Italic : 0)
+        out.cell.flags = static_cast<std::uint16_t>(
+            ((out.flags & GHOSTTY_STYLE_FLAG_BOLD) != 0 ? TerminalCell::Bold : 0)
+            | ((out.flags & GHOSTTY_STYLE_FLAG_ITALIC) != 0 ? TerminalCell::Italic : 0)
             | (GHOSTTY_STYLE_UNDERLINE(style) != 0 ? TerminalCell::Underline : 0)
-            | ((flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH) != 0 ? TerminalCell::Strikethrough : 0)
-            | ((flags & GHOSTTY_STYLE_FLAG_OVERLINE) != 0 ? TerminalCell::Overline : 0));
+            | ((out.flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH) != 0 ? TerminalCell::Strikethrough : 0)
+            | ((out.flags & GHOSTTY_STYLE_FLAG_OVERLINE) != 0 ? TerminalCell::Overline : 0));
         switch (GHOSTTY_STYLE_UNDERLINE(style)) {
-          case GHOSTTY_SGR_UNDERLINE_DOUBLE: cell.underline = TerminalCell::UnderlineStyle::Double; break;
-          case GHOSTTY_SGR_UNDERLINE_CURLY: cell.underline = TerminalCell::UnderlineStyle::Curly; break;
-          case GHOSTTY_SGR_UNDERLINE_DOTTED: cell.underline = TerminalCell::UnderlineStyle::Dotted; break;
-          case GHOSTTY_SGR_UNDERLINE_DASHED: cell.underline = TerminalCell::UnderlineStyle::Dashed; break;
+          case GHOSTTY_SGR_UNDERLINE_DOUBLE: out.cell.underline = TerminalCell::UnderlineStyle::Double; break;
+          case GHOSTTY_SGR_UNDERLINE_CURLY: out.cell.underline = TerminalCell::UnderlineStyle::Curly; break;
+          case GHOSTTY_SGR_UNDERLINE_DOTTED: out.cell.underline = TerminalCell::UnderlineStyle::Dotted; break;
+          case GHOSTTY_SGR_UNDERLINE_DASHED: out.cell.underline = TerminalCell::UnderlineStyle::Dashed; break;
           default: break;
         }
         if (style.underline_color.tag != GHOSTTY_STYLE_COLOR_NONE) {
-          cell.decoration = pack(style.underline_color.tag == GHOSTTY_STYLE_COLOR_RGB
-                                     ? style.underline_color.value.rgb
-                                     : colors.palette[style.underline_color.value.palette]);
-          cell.flags |= TerminalCell::DecorationColor;
+          out.cell.decoration = pack(style.underline_color.tag == GHOSTTY_STYLE_COLOR_RGB
+                                         ? style.underline_color.value.rgb
+                                         : colors.palette[style.underline_color.value.palette]);
+          out.cell.flags |= TerminalCell::DecorationColor;
         }
-
-        GhosttyCell raw = 0;
+        return out;
+      };
+      for (std::size_t x = 0; x < raws.len; ++x) {
+        const GhosttyCell raw = raws.ptr[x];
+        if (plain && x > 0 && raw == raws.ptr[x - 1]) {
+          m_rowBuffer.push_back(m_rowBuffer.back());
+          continue;
+        }
+        GhosttyCellContentTag content = GHOSTTY_CELL_CONTENT_CODEPOINT;
+        GhosttyStyleId id = 0;
+        ghostty_cell_get(raw, GHOSTTY_CELL_DATA_CONTENT_TAG, &content);
+        ghostty_cell_get(raw, GHOSTTY_CELL_DATA_STYLE_ID, &id);
+        // A cell without text can carry its background itself.
+        const bool styled = content == GHOSTTY_CELL_CONTENT_CODEPOINT || content == GHOSTTY_CELL_CONTENT_CODEPOINT_GRAPHEME;
+        if (!look || !styled || look->id != id) {
+          look = lookAt(static_cast<std::uint16_t>(x), id);
+        }
+        TerminalCell cell = look->cell;
+        std::uint32_t codepoint = 0;
+        ghostty_cell_get(raw, GHOSTTY_CELL_DATA_CODEPOINT, &codepoint);
+        const std::uint32_t fg = look->fg;
+        std::uint32_t bg = look->bg;
+        bool hasBg = look->hasBg;
+        const bool faint = (look->flags & GHOSTTY_STYLE_FLAG_FAINT) != 0;
+        if ((look->flags & GHOSTTY_STYLE_FLAG_INVISIBLE) != 0) {
+          codepoint = 0;
+        }
+        if ((look->flags & GHOSTTY_STYLE_FLAG_BLINK) != 0) {
+          shown.blinks = true;
+          codepoint = m_textBlink == TextBlink::Hidden ? 0 : codepoint;
+        }
+        if (!styled) {
+          look.reset();
+        }
+        if (bool current = false; find != nullptr && find->hitAt(y, static_cast<std::uint16_t>(x), current)) {
+          bg = over(current ? m_findHitCurrent : m_findHit, bg);
+          hasBg = true;
+        }
+        if (rowSelected && x >= selected.start_x && x <= selected.end_x) {
+          bg = m_selection;
+          hasBg = true;
+        }
+        cell.fg = joinsCells(codepoint) ? fg : legible(fg, hasBg ? bg : backdrop, faint);
+        cell.bg = bg;
+        cell.flags |= hasBg ? TerminalCell::Background : 0;
         GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
-        if (ghostty_render_state_row_cells_get(m_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw) == GHOSTTY_SUCCESS
-            && ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide) == GHOSTTY_SUCCESS) {
-          if (wide == GHOSTTY_CELL_WIDE_WIDE) {
-            cell.flags |= TerminalCell::Wide;
-          } else if (wide != GHOSTTY_CELL_WIDE_NARROW) {
-            cell.codepoint = 0;
-          }
-          bool link = false;
-          if (ghostty_cell_get(raw, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &link) == GHOSTTY_SUCCESS && link) {
-            cell.flags |= TerminalCell::Sized; // a candidate; markSizedRuns keeps it only for an OSC 66 link
-            linked = true;
-          }
+        ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide);
+        if (wide == GHOSTTY_CELL_WIDE_WIDE) {
+          cell.flags |= TerminalCell::Wide;
+        } else if (wide != GHOSTTY_CELL_WIDE_NARROW) {
+          codepoint = 0;
         }
+        bool link = false;
+        ghostty_cell_get(raw, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &link);
+        if (link) {
+          cell.flags |= TerminalCell::Sized; // a candidate; markSizedRuns keeps it only for an OSC 66 link
+          linked = true;
+        }
+        cell.codepoint = codepoint;
         m_rowBuffer.push_back(cell);
       }
       if (linked) {
         markSizedRuns(y);
-      }
-      if (y < m_blinkRows.size()) {
-        m_blinkRows[y] = blinks ? 1 : 0;
+        shown.movable = false; // the terminal may be ahead of the render state: read again
       }
       for (const CommandSpan& span : spans) {
-        const std::uint64_t row = top + y;
-        if (row < span.y0 || row > span.y1) {
+        const auto [from, to] = span.columns(top + y);
+        if (from == to) {
           continue;
         }
-        const std::size_t end = row == span.y1 ? std::min<std::size_t>(span.x1, m_rowBuffer.size()) : m_rowBuffer.size();
-        for (std::size_t x = row == span.y0 ? span.x0 : 0; x < end; ++x) {
+        shown.movable = shown.movable && shown.commandFrom == shown.commandTo;
+        shown.commandFrom = from;
+        shown.commandTo = to;
+        for (std::size_t x = from; x < std::min<std::size_t>(to, m_rowBuffer.size()); ++x) {
           m_rowBuffer[x].flags |= TerminalCell::Command;
         }
       }
-      if (m_link) {
-        for (const RowSpan& span : m_link->spans) {
+      const auto underline = [&](const HoverLink& link) {
+        for (const RowSpan& span : link.spans) {
           if (span.row != static_cast<int>(y)) {
             continue;
           }
+          shown.movable = false;
           for (int x = span.start; x < std::min<int>(span.end, static_cast<int>(m_rowBuffer.size())); ++x) {
             m_rowBuffer[static_cast<std::size_t>(x)].flags |= TerminalCell::Underline;
           }
         }
+      };
+      if (m_link) {
+        underline(*m_link);
+      }
+      if (m_linkLetters) {
+        for (const LinkLetter& letter : m_linkLetters->links) {
+          underline(letter.link);
+        }
       }
       if (inViewport && y == cy && !m_preedit.empty()) {
         preeditWidth = overlayPreedit(cx, defaultFg, defaultBg);
+        shown.movable = false;
       }
       m_grid->setRow(y, m_rowBuffer);
+      if (y < m_shown.size()) {
+        m_shown[y] = shown;
+      }
       ghostty_render_state_row_set(m_rows, GHOSTTY_RENDER_STATE_ROW_OPT_DIRTY, &clean);
     }
     const GhosttyRenderStateDirty none = GHOSTTY_RENDER_STATE_DIRTY_FALSE;
@@ -1091,6 +1135,7 @@ namespace term {
     ghostty_render_state_get(m_state, GHOSTTY_RENDER_STATE_DATA_OVERSCAN, &captured);
     if (captured.below == 0) {
       m_grid->setRow(viewRows(), {});
+      m_shown.back() = {};
     }
 
     if (inViewport && (cx != m_cursorCell.x || cy != m_cursorCell.y)) {
@@ -1131,8 +1176,80 @@ namespace term {
     commitAtlas();
   }
 
+  std::pair<std::uint32_t, std::uint32_t> TerminalView::CommandSpan::columns(std::uint64_t row) const {
+    if (row < y0 || row > y1) {
+      return {0, 0};
+    }
+    const auto from = static_cast<std::uint32_t>(row == y0 ? x0 : 0);
+    const auto to = row == y1 ? static_cast<std::uint32_t>(x1) : std::numeric_limits<std::uint32_t>::max();
+    return from < to ? std::pair(from, to) : std::pair(0U, 0U);
+  }
+
+  bool TerminalView::moveShownRows(std::span<const CommandSpan> commands) {
+    m_from.resize(m_shown.size());
+    std::iota(m_from.begin(), m_from.end(), 0);
+    bool any = false;
+    std::size_t next = 0; // rows move together: the one after the last found row comes first
+    std::uint16_t y = 0;
+    ghostty_render_state_get(m_state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &m_rows);
+    while (ghostty_render_state_row_iterator_next_dirty(m_rows, &y) && y < m_shown.size()) {
+      m_from[y] = -1;
+      bool moved = false;
+      GhosttyRenderStateRowId id{};
+      auto selected = GHOSTTY_INIT_SIZED(GhosttyRenderStateRowSelection);
+      ghostty_render_state_row_get(m_rows, GHOSTTY_RENDER_STATE_ROW_DATA_MOVED, &moved);
+      ghostty_render_state_row_get(m_rows, GHOSTTY_RENDER_STATE_ROW_DATA_ID, &id);
+      if (!moved
+          || ghostty_render_state_row_get(m_rows, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, &selected) == GHOSTTY_SUCCESS) {
+        continue;
+      }
+      std::pair<std::uint32_t, std::uint32_t> command;
+      for (const CommandSpan& span : commands) {
+        if (const auto columns = span.columns(m_viewRow + y); columns.first != columns.second) {
+          command = columns;
+        }
+      }
+      for (std::size_t n = 0; n < m_shown.size(); ++n) {
+        const std::size_t old = (next + n) % m_shown.size();
+        const ShownRow& row = m_shown[old];
+        if (row.id.bits[0] != id.bits[0] || row.id.bits[1] != id.bits[1]) {
+          continue;
+        }
+        if (row.movable && std::pair(row.commandFrom, row.commandTo) == command) {
+          m_from[y] = static_cast<int>(old);
+          any = true;
+        }
+        next = old + 1;
+        break;
+      }
+    }
+    if (!any) {
+      return false;
+    }
+    m_grid->moveRows(m_from);
+    std::vector<ShownRow> shown(m_shown.size());
+    for (std::size_t row = 0; row < shown.size(); ++row) {
+      if (m_from[row] >= 0) {
+        shown[row] = m_shown[static_cast<std::size_t>(m_from[row])];
+      }
+    }
+    m_shown = std::move(shown);
+    return true;
+  }
+
+  std::uint32_t TerminalView::legible(std::uint32_t fg, std::uint32_t bg, bool faint) {
+    if (fg == bg) { // hidden on purpose
+      return fg;
+    }
+    Ink& ink = m_inks[((fg * 0x9E3779B1U) ^ (bg * 0x85EBCA77U) ^ (faint ? 0x5BD1E995U : 0U)) >> 24];
+    if (ink.fg != fg || ink.bg != bg || ink.faint != faint) {
+      ink = Ink{fg, bg, faint, over(ensureContrast(rgbHex(fg), rgbHex(bg), faint ? 3.0 : 4.5), 0)};
+    }
+    return ink.out;
+  }
+
   void TerminalView::updateTextBlink() {
-    if (!std::ranges::contains(m_blinkRows, std::uint8_t{1})) {
+    if (std::ranges::none_of(m_shown, &ShownRow::blinks)) {
       m_textBlinkTimer.stop();
       m_textBlink = TextBlink::Off;
       return;
@@ -1171,6 +1288,7 @@ namespace term {
       case Action::SelectAll: selectAll(); return true;
       case Action::ClearScrollback: clearScrollback(); return true;
       case Action::ResetTerminal: resetTerminal(); return true;
+      case Action::OpenLinks: toggleLinkLetters(); return true;
       default: return false;
     }
   }
@@ -1181,6 +1299,9 @@ namespace term {
     }
     if (event.pressed) {
       restartBlink();
+      if (m_linkLetters && linkLetterKey(event)) {
+        return true;
+      }
     }
     if (event.key == KEY_LEFTCTRL || event.key == KEY_RIGHTCTRL) {
       updateLink(event.pressed);
@@ -1443,6 +1564,58 @@ namespace term {
         return Remote{.kind = Remote::Kind::Container};
       }
       return std::nullopt;
+    }
+    // The schemes a link a program marked (OSC 8) may open.
+    bool opens(std::string_view uri) {
+      constexpr std::string_view kSchemes[] = {"http://", "https://", "mailto:", "file://"};
+      return std::ranges::any_of(kSchemes, [&](std::string_view scheme) { return uri.starts_with(scheme); });
+    }
+
+    bool viewportRef(GhosttyTerminal t, int x, int row, GhosttyGridRef& ref) {
+      const GhosttyPointCoordinate at{.x = static_cast<std::uint16_t>(x), .y = static_cast<std::uint32_t>(row)};
+      return ghostty_terminal_grid_ref(t, {.tag = GHOSTTY_POINT_TAG_VIEWPORT, .value = {.coordinate = at}}, &ref)
+             == GHOSTTY_SUCCESS;
+    }
+
+    // One codepoint per column of a viewport row, 0 for the spacer of a wide character.
+    std::u32string rowText(GhosttyTerminal t, int row, int columns) {
+      std::u32string text(static_cast<std::size_t>(columns), U' ');
+      for (int x = 0; x < columns; ++x) {
+        GhosttyGridRef ref{};
+        GhosttyCell raw = 0;
+        if (!viewportRef(t, x, row, ref) || ghostty_grid_ref_cell(&ref, &raw) != GHOSTTY_SUCCESS) {
+          continue;
+        }
+        GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+        if (ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide) == GHOSTTY_SUCCESS
+            && (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL || wide == GHOSTTY_CELL_WIDE_SPACER_HEAD)) {
+          text[static_cast<std::size_t>(x)] = 0;
+          continue;
+        }
+        std::uint32_t codepoints[4];
+        std::size_t count = 0;
+        if (ghostty_grid_ref_graphemes(&ref, codepoints, 4, &count) == GHOSTTY_SUCCESS && count > 0) {
+          text[static_cast<std::size_t>(x)] = codepoints[0];
+        }
+      }
+      return text;
+    }
+
+    // The letter of a key press, 0 for any other key. On a layout without Latin letters it is the letter that a US
+    // keyboard has there.
+    char letterOf(const KeyboardEvent& event) {
+      for (const std::uint32_t c : {event.unshifted, event.utf32}) {
+        if (c < 0x80 && std::isalpha(static_cast<int>(c)) != 0) {
+          return static_cast<char>(std::toupper(static_cast<int>(c)));
+        }
+      }
+      static constexpr std::pair<std::uint32_t, char> kKeys[] = {
+          {KEY_A, 'A'}, {KEY_B, 'B'}, {KEY_C, 'C'}, {KEY_D, 'D'}, {KEY_E, 'E'}, {KEY_F, 'F'}, {KEY_G, 'G'},
+          {KEY_H, 'H'}, {KEY_I, 'I'}, {KEY_J, 'J'}, {KEY_K, 'K'}, {KEY_L, 'L'}, {KEY_M, 'M'}, {KEY_N, 'N'},
+          {KEY_O, 'O'}, {KEY_P, 'P'}, {KEY_Q, 'Q'}, {KEY_R, 'R'}, {KEY_S, 'S'}, {KEY_T, 'T'}, {KEY_U, 'U'},
+          {KEY_V, 'V'}, {KEY_W, 'W'}, {KEY_X, 'X'}, {KEY_Y, 'Y'}, {KEY_Z, 'Z'}};
+      const auto it = std::ranges::find(kKeys, event.key, &std::pair<std::uint32_t, char>::first);
+      return it != std::end(kKeys) ? it->second : '\0';
     }
   } // namespace
 
@@ -1773,6 +1946,12 @@ namespace term {
       m_preedit = edit.preeditText;
       scheduleRedraw(Redraw::All);
     }
+    if (m_linkLetters && edit.hasCommitText && edit.commitText.size() == 1
+        && std::isalpha(static_cast<unsigned char>(edit.commitText.front())) != 0) {
+      const auto letter = static_cast<unsigned char>(edit.commitText.front());
+      typeLinkLetter(static_cast<char>(std::toupper(letter)), std::isupper(letter) != 0);
+      return;
+    }
     if (edit.hasCommitText && !edit.commitText.empty()) {
       scrollToBottom();
       m_session.write({reinterpret_cast<const std::uint8_t*>(edit.commitText.data()), edit.commitText.size()});
@@ -1851,11 +2030,6 @@ namespace term {
       if (t == nullptr) {
         return;
       }
-      const auto refAt = [&](int x, int row, GhosttyGridRef& ref) {
-        const GhosttyPointCoordinate at{.x = static_cast<std::uint16_t>(x), .y = static_cast<std::uint32_t>(row)};
-        return ghostty_terminal_grid_ref(t, {.tag = GHOSTTY_POINT_TAG_VIEWPORT, .value = {.coordinate = at}}, &ref)
-               == GHOSTTY_SUCCESS;
-      };
       std::vector<std::int8_t> wrapOf(static_cast<std::size_t>(std::max(viewportRows, 0)), -1);
       const auto wraps = [&](int row) {
         if (row < 0 || row >= viewportRows) {
@@ -1866,7 +2040,7 @@ namespace term {
           GhosttyGridRef ref{};
           GhosttyRow raw{};
           bool wrap = false;
-          known = refAt(0, row, ref) && ghostty_grid_ref_row(&ref, &raw) == GHOSTTY_SUCCESS
+          known = viewportRef(t, 0, row, ref) && ghostty_grid_ref_row(&ref, &raw) == GHOSTTY_SUCCESS
                           && ghostty_row_get(raw, GHOSTTY_ROW_DATA_WRAP, &wrap) == GHOSTTY_SUCCESS && wrap
                       ? 1
                       : 0;
@@ -1931,43 +2105,17 @@ namespace term {
         bottom = lineEnd(bottom + 1);
       }
       for (int row = top; row <= bottom; ++row) {
-        std::u32string& text = texts.emplace_back(static_cast<std::size_t>(columns), U' ');
+        texts.push_back(rowText(t, row, columns));
         wrapped.push_back(wraps(row));
-        for (int x = 0; x < columns; ++x) {
-          GhosttyGridRef ref{};
-          GhosttyCell raw = 0;
-          if (!refAt(x, row, ref) || ghostty_grid_ref_cell(&ref, &raw) != GHOSTTY_SUCCESS) {
-            continue;
-          }
-          GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
-          if (ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide) == GHOSTTY_SUCCESS
-              && (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL || wide == GHOSTTY_CELL_WIDE_SPACER_HEAD)) {
-            text[static_cast<std::size_t>(x)] = 0;
-            continue;
-          }
-          std::uint32_t codepoints[4];
-          std::size_t count = 0;
-          if (ghostty_grid_ref_graphemes(&ref, codepoints, 4, &count) == GHOSTTY_SUCCESS && count > 0) {
-            text[static_cast<std::size_t>(x)] = codepoints[0];
-          }
-        }
       }
     });
     if (!osc8.empty()) {
-      constexpr std::string_view kSchemes[] = {"http://", "https://", "mailto:", "file://"};
-      if (!std::ranges::any_of(kSchemes, [&](std::string_view s) { return osc8.starts_with(s); })) {
+      if (!opens(osc8)) {
         return std::nullopt;
       }
       return HoverLink{.spans = std::move(osc8Spans), .uri = std::move(osc8)};
     }
-    // Relative paths resolve where the program that printed them runs: a foreground job's directory (an agent's
-    // project), else the directory the shell reported, else the shell's own.
-    std::string cwd = m_cwd;
-    if (!m_remote && (cwd.empty() || m_session.foregroundJob())) {
-      if (std::string job = m_session.foregroundCwd(); !job.empty()) {
-        cwd = std::move(job);
-      }
-    }
+    std::string cwd = programCwd();
     // A redraw rescans a shown link; unchanged text keeps its answer without checking paths on disk again.
     if (!m_linkScan || m_linkScan->texts != texts || m_linkScan->wrapped != wrapped || m_linkScan->top != top
         || m_linkScan->y != y || m_linkScan->x != cell.x || m_linkScan->cwd != cwd) {
@@ -1987,6 +2135,224 @@ namespace term {
       span.row += top;
     }
     return link;
+  }
+
+  // Relative paths resolve where the program that printed them runs: a foreground job's directory (an agent's project),
+  // else the directory the shell reported, else the shell's own.
+  std::string TerminalView::programCwd() {
+    if (!m_remote && (m_cwd.empty() || m_session.foregroundJob())) {
+      if (std::string job = m_session.foregroundCwd(); !job.empty()) {
+        return job;
+      }
+    }
+    return m_cwd;
+  }
+
+  std::vector<TerminalView::HoverLink> TerminalView::linksOnScreen() {
+    const int columns = m_grid->columns();
+    const int rows = viewRows();
+    std::vector<std::u32string> texts;
+    std::vector<bool> wrapped;
+    std::vector<HoverLink> links;
+    std::vector<std::u32string> marked; // the text of each marked link
+    m_session.withTerminal([&](GhosttyTerminal t) {
+      if (t == nullptr) {
+        return;
+      }
+      std::string previous; // the link of the cell before, across rows the terminal wrapped
+      for (int row = 0; row < rows; ++row) {
+        GhosttyGridRef ref{};
+        GhosttyRow raw{};
+        bool wrap = false;
+        wrapped.push_back(viewportRef(t, 0, row, ref) && ghostty_grid_ref_row(&ref, &raw) == GHOSTTY_SUCCESS
+                          && ghostty_row_get(raw, GHOSTTY_ROW_DATA_WRAP, &wrap) == GHOSTTY_SUCCESS && wrap);
+        std::u32string& text = texts.emplace_back(rowText(t, row, columns));
+        if (row > 0 && !wrapped[static_cast<std::size_t>(row - 1)]) {
+          previous.clear();
+        }
+        for (int x = 0; x < columns; ++x) {
+          std::string uri = hyperlinkUri(t, x, static_cast<std::uint32_t>(row));
+          if (!uri.empty() && !textSizeOfUri(uri)) {
+            // The text of a marked link is no second link.
+            const char32_t cell = std::exchange(text[static_cast<std::size_t>(x)], U' ');
+            if (!opens(uri)) {
+              uri.clear();
+            } else if (uri != previous) {
+              links.push_back({.spans = {{.row = row, .start = x, .end = x + 1}}, .uri = uri});
+              marked.emplace_back();
+            } else if (RowSpan& last = links.back().spans.back(); last.row == row) {
+              last.end = x + 1;
+            } else {
+              links.back().spans.push_back({.row = row, .start = x, .end = x + 1});
+            }
+            if (!uri.empty()) {
+              marked.back() += cell;
+            }
+          } else {
+            uri.clear();
+          }
+          previous = std::move(uri);
+        }
+      }
+    });
+    for (std::size_t i = 0; i < links.size(); ++i) {
+      const std::string& uri = links[i].uri;
+      links[i].hint = linkHint(uri, uri.starts_with("file://") ? pathFromFileUri(uri) : std::string(), marked[i]);
+    }
+    std::vector<LinkRow> read;
+    for (std::size_t i = 0; i < texts.size(); ++i) {
+      read.push_back({.cells = texts[i], .wraps = wrapped[i]});
+    }
+    for (RowLink& link : findLinks(read, programCwd())) {
+      links.push_back({.spans = std::move(link.spans), .uri = std::move(link.uri)});
+    }
+    std::ranges::stable_sort(links, {}, [](const HoverLink& link) {
+      return std::pair(link.spans.front().row, link.spans.front().start);
+    });
+    return links;
+  }
+
+  void TerminalView::toggleLinkLetters() {
+    if (m_linkLetters) {
+      closeLinkLetters();
+      return;
+    }
+    if (m_grid == nullptr || m_renderer == nullptr || m_grid->columns() <= 0) {
+      return;
+    }
+    clearLink();
+    LinkLetters open;
+    std::vector<HoverLink> links = linksOnScreen();
+    const std::vector<std::string> letters = linkLetters(links.size());
+    links.resize(letters.size());
+    const float s = m_uiScale;
+    const float cw = m_grid->cellWidth();
+    const float ch = m_grid->cellHeight();
+    auto layer = std::make_unique<Node>();
+    layer->setZIndex(0); // above the text
+    const float pad = Tokens::spaceP4 * s;
+    for (std::size_t i = 0; i < links.size(); ++i) {
+      const RowSpan& first = links[i].spans.front();
+      auto chip = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center, .paddingV = 0.0F, .paddingH = pad,
+                           .fill = colorSpecFromRole(ColorRole::Accent), .radius = Style::scaledRadius(Tokens::radiusR4, s),
+                           .minWidth = ch, .height = ch});
+      chip->addChild(ui::label({.text = letters[i], .fontSize = Tokens::typeFootnote.size * s, .fontWeight = FontWeight::Bold,
+                                .color = colorSpecFromRole(ColorRole::OnAccent), .maxLines = 1}));
+      if (!links[i].hint.empty()) {
+        // The end of a host says whose it is: a long one loses its start.
+        chip->setGap(Tokens::spaceP8 * s);
+        chip->addChild(ui::label({.text = links[i].hint, .fontSize = Tokens::typeFootnote.size * s,
+                                  .color = colorSpecFromRole(ColorRole::OnAccent), .maxWidth = 240.0F * s, .maxLines = 1,
+                                  .ellipsize = TextEllipsize::Start}));
+      }
+      chip->layout(*m_renderer);
+      const float x = static_cast<float>(m_grid->visualColumn(first.row, first.start)) * cw;
+      // A link further right on the same row keeps its letter clear of the edge.
+      const float right = static_cast<float>(m_grid->columns()) * cw - chip->width();
+      chip->setPosition(std::round(std::max(-pad, std::min(x - pad, right))),
+                        std::round(static_cast<float>(first.row) * ch));
+      open.links.push_back({.link = std::move(links[i]), .letters = letters[i], .chip = layer->addChild(std::move(chip))});
+    }
+    const float h = Tokens::sizeControlM * s;
+    auto legend = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP16 * s, .paddingH = Tokens::spaceP16 * s,
+                           .fill = colorSpecFromRole(ColorRole::SolidRegular), .radius = h / 2.0F,
+                           .border = colorSpecFromRole(ColorRole::Stroke), .borderWidth = 0.5F * s, .height = h});
+    const auto say = [&](const char* key, ColorRole color) {
+      legend->addChild(ui::label({.text = i18n::tr(key), .fontSize = Tokens::typeFootnote.size * s,
+                                  .color = colorSpecFromRole(color), .maxLines = 1}));
+    };
+    if (open.links.empty()) {
+      say("terminal.view.links-none", ColorRole::Label1);
+    } else {
+      say("terminal.view.links-open", ColorRole::Label1);
+      say("terminal.view.links-copy", ColorRole::Label2);
+    }
+    legend->layout(*m_renderer);
+    const float inset = Tokens::spaceP16 * s;
+    legend->setPosition(std::round((m_width - legend->width()) / 2.0F - m_grid->x()),
+                        std::round(m_height - legend->height() - inset - m_grid->y()));
+    layer->addChild(std::move(legend));
+    open.layer = m_grid->addChild(std::move(layer));
+    kLog.debug("link letters on {} links, {} with their address", open.links.size(),
+               std::ranges::count_if(open.links, [](const LinkLetter& link) { return !link.link.hint.empty(); }));
+    if (open.links.empty()) {
+      m_linkLettersTimer.start(std::chrono::milliseconds(1600), [this] { closeLinkLetters(); });
+    }
+    m_linkLetters = std::move(open);
+    scheduleRedraw(Redraw::All);
+  }
+
+  void TerminalView::closeLinkLetters() {
+    if (!m_linkLetters) {
+      return;
+    }
+    m_linkLettersTimer.stop();
+    if (m_grid != nullptr) {
+      m_grid->removeChild(m_linkLetters->layer);
+    }
+    m_linkLetters.reset();
+    scheduleRedraw(Redraw::All);
+  }
+
+  void TerminalView::typeLinkLetter(char letter, bool copy) {
+    const std::string typed = m_linkLetters->typed + letter;
+    bool any = false;
+    for (const LinkLetter& link : m_linkLetters->links) {
+      if (link.letters == typed) {
+        const std::string uri = link.link.uri;
+        closeLinkLetters();
+        if (copy) {
+          const std::string path = uri.starts_with("file://") ? pathFromFileUri(uri) : std::string();
+          if (TextClipboard* clipboard = Input::textClipboard(); clipboard != nullptr) {
+            clipboard->setClipboardText(path.empty() ? uri : path);
+          }
+        } else if (m_host.openUri) {
+          m_host.openUri(uri);
+        }
+        return;
+      }
+      any = any || link.letters.starts_with(typed);
+    }
+    if (!any) {
+      closeLinkLetters();
+      return;
+    }
+    m_linkLetters->typed = typed;
+    for (const LinkLetter& link : m_linkLetters->links) {
+      link.chip->setVisible(link.letters.starts_with(typed));
+    }
+    scheduleRedraw(Redraw::All);
+  }
+
+  bool TerminalView::linkLetterKey(const KeyboardEvent& event) {
+    switch (event.key) {
+      case KEY_LEFTSHIFT:
+      case KEY_RIGHTSHIFT:
+      case KEY_LEFTCTRL:
+      case KEY_RIGHTCTRL:
+      case KEY_LEFTALT:
+      case KEY_RIGHTALT:
+      case KEY_CAPSLOCK: return true;
+      default: break;
+    }
+    if (m_linkLetters->links.empty()) {
+      closeLinkLetters();
+      return false; // there is nothing to pick: the key is for the program
+    }
+    if (m_settings.keys.match(event.sym, event.unshifted, event.modifiers) == Action::OpenLinks) {
+      closeLinkLetters();
+      return true;
+    }
+    if ((event.modifiers & (KeyMod::Ctrl | KeyMod::Alt | KeyMod::Super)) != 0) {
+      closeLinkLetters();
+      return false;
+    }
+    if (const char letter = letterOf(event); letter != '\0') {
+      typeLinkLetter(letter, (event.modifiers & KeyMod::Shift) != 0);
+    } else {
+      closeLinkLetters();
+    }
+    return true;
   }
 
   void TerminalView::setFindQuery(const std::string& query, FindOptions options) {
@@ -2024,6 +2390,7 @@ namespace term {
       return;
     }
     m_session.withTerminal([&](GhosttyTerminal) { m_find = FindClosed{}; });
+    m_session.historyRead();
     m_marksDirty = true;
     if (m_findRing != nullptr) {
       m_findRing->setVisible(false);
@@ -2173,6 +2540,7 @@ namespace term {
       return;
     }
     if (pressed) m_session.reclaimSize();
+    if (pressed) closeLinkLetters();
     const GhosttyMouseButton mouse = button == BTN_LEFT     ? GHOSTTY_MOUSE_BUTTON_LEFT
                                      : button == BTN_MIDDLE ? GHOSTTY_MOUSE_BUTTON_MIDDLE
                                                             : GHOSTTY_MOUSE_BUTTON_RIGHT;
@@ -2474,6 +2842,7 @@ namespace term {
     if (d.axis != PointerAxis::Vertical || m_grid == nullptr) {
       return false;
     }
+    closeLinkLetters();
     m_wheelRemainder += d.axisSteps;
     const int notches = static_cast<int>(m_wheelRemainder);
     m_wheelRemainder -= static_cast<float>(notches);
@@ -2769,16 +3138,21 @@ namespace term {
   }
 
   std::string TerminalView::selectionText() {
-    return m_session.withTerminal([&](GhosttyTerminal t) {
+    std::string text = m_session.withTerminal([&](GhosttyTerminal t) {
       GhosttySelection selection{};
       return t != nullptr && ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS
                  ? formatText(t, &selection)
                  : std::string{};
     });
+    m_session.historyRead();
+    return text;
   }
 
   std::string TerminalView::scrollbackText() {
-    return m_session.withTerminal([](GhosttyTerminal t) { return t != nullptr ? formatText(t, nullptr) : std::string(); });
+    std::string text =
+        m_session.withTerminal([](GhosttyTerminal t) { return t != nullptr ? formatText(t, nullptr) : std::string(); });
+    m_session.historyRead();
+    return text;
   }
 
   std::string TerminalView::formatText(GhosttyTerminal t, const GhosttySelection* selection) {
@@ -2835,7 +3209,7 @@ namespace term {
   std::string TerminalView::lastOutputText() {
     const auto columns = static_cast<std::uint16_t>(std::max(1, m_grid->columns()));
     const auto total = static_cast<std::uint32_t>(m_scrollState.total);
-    return m_session.withCommands([&](GhosttyTerminal t, const CommandIndex& index) -> std::string {
+    std::string text = m_session.withCommands([&](GhosttyTerminal t, const CommandIndex& index) -> std::string {
       const auto& entries = index.entries();
       for (std::size_t i = entries.size(); i-- > 0;) {
         const CommandEntry& entry = entries[i];
@@ -2858,6 +3232,8 @@ namespace term {
       }
       return {};
     });
+    m_session.historyRead();
+    return text;
   }
 
   std::string TerminalView::text(TextExtent extent) {

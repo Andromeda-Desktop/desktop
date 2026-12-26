@@ -6,8 +6,11 @@
 #include <vector>
 
 namespace desk_calc {
-  // How long one calculation may run, from the shell's receipt of the request; the app waits as long for the reply.
+  // How long one calculation may run, from the shell's receipt of the request. Loading the engine for the first request
+  // doesn't use it up.
   inline constexpr auto kDeadline = std::chrono::seconds(2);
+  // How long the app waits for a reply: the engine may load first, slowly on a busy computer.
+  inline constexpr auto kReplyWait = kDeadline + std::chrono::seconds(8);
 
   enum class Angle : std::uint8_t { LibraryDefault, Degrees, Radians };
   // Incomplete: the expression ends where more input must follow (an operator, an open call, " to"); not an error.

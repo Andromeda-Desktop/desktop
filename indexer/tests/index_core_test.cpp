@@ -10,12 +10,20 @@
 #include <sqlite3.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <map>
+#include <memory>
+#include <optional>
+#include <random>
 #include <string>
+#include <thread>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -43,6 +51,110 @@ namespace {
       }
     }
     return false;
+  }
+
+  // The files to read, against a model: whatever order files come, change, go and are read in, and however often the
+  // index is opened again, the list holds the readable files whose text is not stored for their present time.
+  void contentTasksFollowTheFiles(const fs::path& file) {
+    struct Known {
+      bool readable;
+      std::int64_t mtime;
+      std::int64_t size;
+      std::int64_t readAt = -1; // the file's time when its text was stored
+      bool nameOnly = false;
+    };
+    std::map<std::int64_t, Known> files;
+    std::mt19937 random(20261225);
+    const auto below = [&](std::uint32_t n) { return static_cast<std::int64_t>(random() % n); };
+    const auto size = [&] { return IndexDb::kMaxContentFile + below(4) - 2; };
+    auto db = std::make_unique<IndexDb>(file);
+    const std::int64_t folder = db->add(0, "/home", 0, 0, EntryType::Folder);
+    const auto listed = [&] {
+      std::vector<std::pair<std::int64_t, std::int64_t>> all;
+      for (auto tasks = db->contentTasks(7); !tasks.empty(); tasks = db->contentTasks(7, 0, &tasks.back())) {
+        for (const ContentTask& task : tasks) {
+          all.emplace_back(task.mtime, task.id);
+        }
+      }
+      return all;
+    };
+    const auto expected = [&] {
+      std::vector<std::pair<std::int64_t, std::int64_t>> all;
+      for (const auto& [id, known] : files) {
+        if (known.readable && known.size <= IndexDb::kMaxContentFile && known.readAt != known.mtime && !known.nameOnly) {
+          all.emplace_back(known.mtime, id);
+        }
+      }
+      std::ranges::sort(all, std::ranges::greater{});
+      return all;
+    };
+    const auto change = [&](int step) {
+      const std::int64_t event = files.empty() ? 0 : below(75);
+      auto at = files.begin();
+      std::advance(at, files.empty() ? 0 : below(static_cast<std::uint32_t>(files.size())));
+      if (event < 25) {
+        const bool readable = below(3) != 0;
+        const Known known{.readable = readable, .mtime = 1 + below(30), .size = size()};
+        const std::string name = std::to_string(step) + (readable ? (below(2) == 0 ? ".txt" : ".pdf") : ".bin");
+        files.insert_or_assign(db->add(folder, name, known.mtime, known.size, EntryType::File), known);
+      } else if (event < 45) {
+        at->second.mtime = 1 + below(30);
+        at->second.size = size();
+        db->update(at->first, at->second.mtime, at->second.size);
+      } else if (event < 55) {
+        db->removeTree(at->first);
+        files.erase(at);
+      } else if (event < 58) {
+        db->keepNameOnly(at->first);
+        at->second.nameOnly = true;
+      } else {
+        at->second.nameOnly = false;
+        // Read at its present time, or changed while it was read.
+        at->second.readAt = below(4) == 0 ? 0 : at->second.mtime;
+        if (below(2) == 0) {
+          db->markExtracting(at->first, at->second.readAt);
+        }
+        db->storeContent(at->first, at->second.readAt, below(3) == 0 ? std::nullopt : std::optional<std::string>("text"));
+      }
+    };
+    const auto raw = [&](const char* sql) {
+      sqlite3* other = nullptr;
+      sqlite3_open(file.c_str(), &other);
+      check(sqlite3_exec(other, sql, nullptr, nullptr, nullptr) == SQLITE_OK, sql);
+      sqlite3_close(other);
+    };
+    for (int step = 0; step < 3000; ++step) {
+      if (const std::int64_t event = below(80); event < 75) {
+        change(step);
+      } else {
+        db.reset();
+        if (event == 79) {
+          // An index from before the list existed.
+          raw("DROP TRIGGER file_added; DROP TRIGGER file_changed; DROP TRIGGER file_removed; DROP TRIGGER text_read;"
+              "DROP TABLE pending; DROP TABLE listing; DROP INDEX folders; PRAGMA user_version = 4;");
+          check(indexIsCurrent(file, "/home"), "an index without the list is completed, not built again");
+        } else if (event == 78) {
+          // An index whose text was read by a version that could read other files.
+          raw("DELETE FROM pending; UPDATE listing SET rules = rules + 1;");
+        }
+        db = std::make_unique<IndexDb>(file);
+        // The list is completed while files change, and by the next start when this one ends early.
+        while (db->completeContentTasks(16)) {
+          change(step);
+          if (below(20) == 0) {
+            db = std::make_unique<IndexDb>(file);
+          }
+          ++step;
+        }
+        check(indexIsCurrent(file, "/home"), "an index opened again is current");
+      }
+      if (listed() != expected()) {
+        std::fprintf(stderr, "step %d\n", step);
+        check(false, "the files to read are those whose text is missing or old");
+        return;
+      }
+    }
+    check(expected().size() > 20, "the model had files to read");
   }
 } // namespace
 
@@ -232,10 +344,91 @@ int main() {
     check(found(db, "letter", "letter-usb.txt") && !found(db, "letter", "letter-data.txt"), "a new drive replaces the old");
     check(homeFile && db.idOf((home / "letter-home.txt").string()) == homeFile, "the home folder's rows stay");
     fs::create_symlink(root / "Documents", root / "top/link");
-    const auto roots = searchRoots(home, root / "top");
+    const auto roots = searchRoots(home, root / "top").kept;
     check(roots.front() == home && std::ranges::count(roots, home) == 1, "home is the first root, once");
     check(std::ranges::none_of(roots, [](const fs::path& p) { return p.filename() == "link"; }), "a link is no root");
   }
+
+  // The drives of a mount table: which are searched, and which come and go.
+  {
+    const fs::path top = root / "pc";
+    std::ofstream table(root / "mounts");
+    const auto mounted = [&](const char* source, const char* folder, const char* type) {
+      fs::create_directories(top / folder);
+      std::string field = (top / folder).string();
+      for (std::size_t at = 0; (at = field.find(' ', at)) != std::string::npos;) {
+        field.replace(at, 1, "\\040");
+      }
+      table << source << ' ' << field << ' ' << type << " rw 0 0\n";
+    };
+    mounted("/dev/sda2", "", "ext4");
+    mounted("/dev/sdb1", "run/media/ann/My Stick", "vfat");
+    mounted("/dev/sda3", "media/ann/Windows", "fuseblk");
+    mounted("/dev/sdc1", "mnt/data", "ext4");
+    mounted("/dev/sdd1", "media/backup", "ext4");
+    mounted("/dev/sda2", "mnt/snapshots", "btrfs"); // the drive of "/" again
+    mounted("/dev/sda1", "boot", "vfat");
+    mounted("server:/share", "mnt/share", "nfs4");
+    mounted("vault", "run/media/ann/vault", "fuse.gocryptfs");
+    mounted("/dev/loop0", "run/media/ann/image", "iso9660");
+    mounted("/dev/mapper/luks-1c", "run/media/ann/secret", "ext4");
+    table.close();
+    const SearchRoots drives = mountedDrives(top, root / "mounts");
+    const std::vector<fs::path> opened{top / "media/ann/Windows", top / "run/media/ann/My Stick"};
+    const std::vector<fs::path> kept{top / "media/backup", top / "mnt/data"};
+    check(drives.opened == opened, "drives opened from Files, and no vault, disk image or encrypted drive");
+    check(drives.kept == kept, "drives mounted for everyone, and no network share or second mount of a drive");
+  }
+
+  // A second system's partition: its users' files, not its programs.
+  {
+    const fs::path windows = root / "windows";
+    touch(windows / "Windows/System32/driver-win.txt");
+    touch(windows / "Program Files/app/readme-win.txt");
+    touch(windows / "Users/Ann/NTUSER.DAT");
+    touch(windows / "Users/Ann/AppData/Local/cache-win.txt");
+    touch(windows / "Users/Ann/Documents/letter-win.txt");
+    touch(windows / "$RECYCLE.BIN/S-1/deleted-win.txt");
+    const fs::path other = root / "other";
+    touch(other / "etc/fstab");
+    touch(other / "usr/bin/tool-win.txt");
+    touch(other / "home/ann/usr/notes-win.txt");
+    {
+      IndexDb bulk(root / "state/systems.db", true);
+      crawl(bulk, {windows, other});
+      bulk.finishBulk();
+    }
+    const IndexDb db(root / "state/systems.db");
+    check(found(db, "win", "letter-win.txt") && found(db, "win", "notes-win.txt"), "the files of its users are found");
+    check(!found(db, "win", "driver-win.txt") && !found(db, "win", "readme-win.txt") && !found(db, "win", "tool-win.txt"),
+          "its programs are not");
+    check(!found(db, "win", "cache-win.txt") && !found(db, "win", "deleted-win.txt"), "nor program data and deleted files");
+  }
+
+  // The content worker writes while a transaction that began with a read is open: the write in it is not lost.
+  {
+    touch(root / "both/one.txt");
+    {
+      IndexDb bulk(root / "state/both.db", true);
+      crawl(bulk, {root / "both"});
+      bulk.finishBulk();
+    }
+    IndexDb db(root / "state/both.db");
+    const auto folder = db.idOf((root / "both").string());
+    const auto file = db.idOf((root / "both/one.txt").string());
+    check(folder && file, "both rows are there");
+    db.begin();
+    check(db.children(*folder).size() == 1, "the transaction reads");
+    std::thread worker([&] { IndexDb(root / "state/both.db").storeContent(*file, 1, "text"); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    db.add(*folder, "two.txt", 1, 0, EntryType::File);
+    db.commit();
+    worker.join();
+    check(db.idOf((root / "both/two.txt").string()).has_value(), "a write after another connection's is kept");
+    check(db.hasContent((root / "both/one.txt").string()), "and so is the other's");
+  }
+
+  contentTasksFollowTheFiles(root / "state/tasks.db");
 
   // The content worker pauses only for a discharging battery under the limit.
   const fs::path supplies = root / "power_supply";

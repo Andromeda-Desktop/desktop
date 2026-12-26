@@ -117,7 +117,7 @@ Overrides live in memory only. They are never written to a file and last until t
 autostart = ["andromeda-shell", "kitty"]
 mod_key = "Super"
 xwayland = true
-xwayland_native_resolution = false
+xwayland_native_resolution = "games"
 xwayland_xsettings = true
 focus_on_activate = false
 developer_diagnostics = false
@@ -130,7 +130,7 @@ honor_restored_maximize = false
 | `autostart`                  | string array | `[]`                      | Commands started once with the session. Changes require a restart.                                                                                                                   |
 | `mod_key`                    | string       | Super, or Alt when nested | Modifier represented by `Mod` in keybinds.                                                                                                                                           |
 | `xwayland`                   | bool         | `true`                    | Start Xwayland lazily for X11 applications. Changes require a restart.                                                                                                               |
-| `xwayland_native_resolution` | bool         | `false`                   | Show outputs to X11 applications at their physical resolution, so they render sharp on scaled outputs. Changes require a restart.                                                    |
+| `xwayland_native_resolution` | string       | `"games"`                 | Which X11 applications draw at the physical resolution of a scaled output: `"games"`, `"on"` for all, or `"off"` for none. `true` and `false` still work. Changes require a restart. |
 | `xwayland_xsettings`         | bool         | `true`                    | Announce the interface scale and cursor theme to X11 applications through XSETTINGS. Turn it off to run your own XSETTINGS manager, such as `xsettingsd`. Changes require a restart. |
 | `focus_on_activate`          | bool         | `false`                   | Let application activation requests focus and reveal their target.                                                                                                                   |
 | `developer_diagnostics`      | bool         | `false`                   | When a frame or a shell main-loop pass blocks 250 ms or more, write a report to `~/.local/state/andromeda/stalls/`: thread samples, the main thread's stack, and the kernel stacks of GPU tasks. At most 6 reports per hour. |
@@ -141,9 +141,13 @@ honor_restored_maximize = false
 
 X11 bounding shapes clip windows to their visible regions, including holes and separate rectangles. Shape changes apply while the window is open and are preserved in overview previews, window captures, and close animations. Input shapes remain independent, so a click-through overlay can keep drawing its visible widgets.
 
-X11 applications have no per-output scale. By default they see every output at its logical size, and Andromeda upscales their windows on outputs with a scale above 1, which looks soft. With `xwayland_native_resolution = true` they see each output at its physical size instead: a `3840x2160` output at scale `1.25` appears to them as `3840x2160` rather than `3072x1728`. Their windows render at one pixel per screen pixel and stay sharp, but X11 applications that do not scale their own interface look smaller on scaled outputs. Games benefit most.
+X11 applications have no per-output scale. They see every output at its logical size, and Andromeda upscales their windows on outputs with a scale above 1, which looks soft.
 
-With `xwayland_xsettings = true`, Andromeda tells X11 applications that read XSETTINGS, such as GTK, Chromium, Electron, and Steam, the scale to draw their interface at: the largest output scale with `xwayland_native_resolution = true`, and `1` without it. It also announces `[input.cursor]` `theme` and `size`, the size scaled the same way. At native resolution X11 has one scale for every output, so on outputs with a smaller scale these applications look larger than native ones.
+With the default `xwayland_native_resolution = "games"`, a game gets every pixel of the display. From the moment a game or a game launcher such as Steam opens a window, X11 applications see each output at its physical size, and a [game](window-rules.md#games) that covers its output is drawn at one pixel per screen pixel. Every other X11 window, a launcher and a game in a window included, keeps the size it had. A game that was already running when the first launcher opened may need a restart to offer the new resolutions.
+
+With `xwayland_native_resolution = "on"` all X11 applications see each output at its physical size: a `3840x2160` output at scale `1.25` appears to them as `3840x2160` rather than `3072x1728`. Their windows render at one pixel per screen pixel and stay sharp, but X11 applications that do not scale their own interface look smaller on scaled outputs.
+
+With `xwayland_xsettings = true`, Andromeda tells X11 applications that read XSETTINGS, such as GTK, Chromium, Electron, and Steam, the scale to draw their interface at: the largest output scale with `xwayland_native_resolution = "on"`, and `1` without it. It also announces `[input.cursor]` `theme` and `size`, the size scaled the same way. At native resolution X11 has one scale for every output, so on outputs with a smaller scale these applications look larger than native ones.
 
 ## DRM devices
 

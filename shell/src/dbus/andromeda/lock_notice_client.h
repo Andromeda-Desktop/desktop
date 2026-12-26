@@ -1,6 +1,7 @@
 #pragma once
 
 #include "shell/lockscreen/lock_notice_groups.h"
+#include "shell/lockscreen/lock_timers.h"
 #include "dbus/name_owner_watch.h"
 
 #include <functional>
@@ -14,7 +15,8 @@ namespace sdbus {
   class IProxy;
 } // namespace sdbus
 
-// Read-only client of org.andromeda.Shell1.LockNotices for `noctalia lock`. Empty while the shell is off the bus.
+// Client of org.andromeda.Shell1 for `noctalia lock`: LockNotices, and LockTimers and LockAlarms with their answers. Empty
+// while the shell is off the bus.
 class LockNoticeClient {
 public:
   explicit LockNoticeClient(SessionBus& bus);
@@ -22,13 +24,22 @@ public:
 
   void setChangeCallback(std::function<void()> callback);
   [[nodiscard]] const std::vector<LockNoticeGroup>& groups() const noexcept { return m_groups; }
+  // For LockScreen::setTimers(); it must not outlive this client.
+  [[nodiscard]] LockTimers timers();
 
 private:
   void refresh();
+  void get(const char* property);
+  void take(const std::string& property, const sdbus::Variant& value);
   void store(std::vector<LockNoticeGroup> groups);
+  void storeTimers(std::vector<countdown::Item> timers);
+  void storeAlarms(std::vector<LockAlarm> alarms);
+  void answer(const char* method, std::uint32_t id);
 
   NameOwnerWatch m_ownerMatch;
   std::unique_ptr<sdbus::IProxy> m_shell;
   std::vector<LockNoticeGroup> m_groups;
+  std::vector<countdown::Item> m_timers;
+  std::vector<LockAlarm> m_alarms;
   std::function<void()> m_changeCallback;
 };
