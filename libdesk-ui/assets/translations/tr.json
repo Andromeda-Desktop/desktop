@@ -148,6 +148,7 @@
     "name": "Ekran görüntüsü",
     "options": "Seçenekler",
     "other-folder": "Ayarlar'da diğeri…",
+    "page": "Sayfa",
     "photo": "Fotoğraf",
     "pointer": "İmleç",
     "preview": {
@@ -179,6 +180,18 @@
     "shown": "Görünür",
     "stop-timer": "Zamanlayıcıyı durdur, {seconds} sn kaldı",
     "timer": "Zamanlayıcı",
+    "whole-page": {
+      "close": "Kapat",
+      "done": "Tamamlandı",
+      "full": "Sayfa maksimum uzunluğa ulaştı",
+      "lost": "Biraz geri kaydırın",
+      "page-end": "Sayfanın sonu",
+      "scroll": "Sayfayı kaydırın",
+      "scroll-itself": "Otomatik kaydır",
+      "scrolling": "Kaydırılıyor…",
+      "stop": "Durdur",
+      "title": "Tüm sayfa"
+    },
     "window": "Pencere"
   },
   "clipboard": {

@@ -12,6 +12,7 @@
 #include "output/output.h"
 #include "overview/overview.h"
 #include "protocols/action_trail.h"
+#include "server/area_scroller.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
 #include "server/still_capture.h"
@@ -34,7 +35,7 @@ namespace andromeda {
   namespace {
 
     constexpr Logger kLog("desktop-shell");
-    constexpr uint32_t kVersion = 18;
+    constexpr uint32_t kVersion = 19;
     constexpr size_t kMaxAppActivity = 256;
     constexpr size_t kMaxDictationBytes = 4000;
 
@@ -74,7 +75,8 @@ namespace andromeda {
 
   } // namespace
 
-  DesktopShell::DesktopShell(Server& server) : m_server(server) {
+  DesktopShell::DesktopShell(Server& server)
+      : m_server(server), m_areaScroller(std::make_unique<AreaScroller>(server)) {
     m_global = wl_global_create(server.display(), &dsk_shell_v1_interface, kVersion, this, bind);
   }
 
@@ -710,7 +712,17 @@ namespace andromeda {
       .set_text_input_taps = DesktopShell::handleSetTextInputTaps,
       .set_on_screen_keyboard = DesktopShell::handleSetOnScreenKeyboard,
       .capture_still = DesktopShell::handleCaptureStill,
+      .get_area_scroller = DesktopShell::handleGetAreaScroller,
   };
+
+  void DesktopShell::handleGetAreaScroller(
+      wl_client* client, wl_resource* resource, uint32_t id, wl_resource* output, int32_t x, int32_t y
+  ) {
+    DesktopShell* self = shellFrom(resource);
+    if (self != nullptr) {
+      self->m_areaScroller->create(client, id, output, x, y, self->m_server.isSessionShell(client));
+    }
+  }
 
   void DesktopShell::handleCaptureStill(wl_client* client, wl_resource* resource, uint32_t id, uint32_t options) {
     DesktopShell* self = shellFrom(resource);
@@ -818,6 +830,7 @@ namespace andromeda {
   }
 
   void DesktopShell::viewHidden(const View* view) {
+    m_areaScroller->viewHidden(view);
     if (m_peekOwner == nullptr) {
       return;
     }

@@ -128,6 +128,7 @@
     "name": "Captura de pantalla",
     "options": "Opcións",
     "other-folder": "Outra en Axustes…",
+    "page": "Páxina",
     "photo": "Foto",
     "pointer": "Punteiro",
     "preview": {
@@ -159,6 +160,18 @@
     "shown": "Visible",
     "stop-timer": "Deter o temporizador, quedan {seconds} s",
     "timer": "Temporizador",
+    "whole-page": {
+      "close": "Pechar",
+      "done": "Feito",
+      "full": "A páxina acadou a súa lonxitude máxima",
+      "lost": "Despraza un pouco atrás",
+      "page-end": "Fin da páxina",
+      "scroll": "Despraza a páxina",
+      "scroll-itself": "Autodesprazar",
+      "scrolling": "Desprazando…",
+      "stop": "Deter",
+      "title": "Páxina enteira"
+    },
     "window": "Xanela"
   },
   "clipboard": {

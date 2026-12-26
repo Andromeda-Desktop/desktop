@@ -150,6 +150,7 @@
     "name": "截图",
     "options": "选项",
     "other-folder": "在设置中选择其他…",
+    "page": "页面",
     "photo": "照片",
     "pointer": "指针",
     "preview": {
@@ -181,6 +182,18 @@
     "shown": "显示",
     "stop-timer": "停止计时，剩余 {seconds} 秒",
     "timer": "计时器",
+    "whole-page": {
+      "close": "关闭",
+      "done": "完成",
+      "full": "页面已达最大长度",
+      "lost": "请稍向回滚动",
+      "page-end": "页面末尾",
+      "scroll": "请滚动页面",
+      "scroll-itself": "自动滚动",
+      "scrolling": "正在滚动…",
+      "stop": "停止",
+      "title": "整页"
+    },
     "window": "窗口"
   },
   "clipboard": {

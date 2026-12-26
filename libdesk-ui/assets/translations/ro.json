@@ -150,6 +150,7 @@
     "name": "Captură de ecran",
     "options": "Opțiuni",
     "other-folder": "Altul în Setări…",
+    "page": "Pagină",
     "photo": "Foto",
     "pointer": "Indicator",
     "preview": {
@@ -181,6 +182,18 @@
     "shown": "Afișat",
     "stop-timer": "Oprește cronometrul, mai sunt {seconds} s",
     "timer": "Cronometru",
+    "whole-page": {
+      "close": "Închide",
+      "done": "Gata",
+      "full": "Pagina a atins lungimea maximă",
+      "lost": "Derulează puțin înapoi",
+      "page-end": "Sfârșitul paginii",
+      "scroll": "Derulează pagina",
+      "scroll-itself": "Derulare automată",
+      "scrolling": "Se derulează…",
+      "stop": "Oprește",
+      "title": "Toată pagina"
+    },
     "window": "Fereastră"
   },
   "clipboard": {

@@ -62,6 +62,7 @@ namespace {
             [](const Selecting&) { return "Selecting"; },
             [](const Counting&) { return "Counting"; },
             [](const Reading&) { return "Reading"; },
+            [](const Growing&) { return "Growing"; },
             [](const Delivering&) { return "Delivering"; },
         },
         phase
@@ -82,6 +83,8 @@ namespace {
             [](const CountdownDone&) { return "CountdownDone"; },
             [](const ReadBackDone&) { return "ReadBackDone"; },
             [](const ReadBackFailed&) { return "ReadBackFailed"; },
+            [](const PageDone&) { return "PageDone"; },
+            [](const PageFailed&) { return "PageFailed"; },
             [](const ClipboardOffered&) { return "ClipboardOffered"; },
             [](const ClipboardFailed&) { return "ClipboardFailed"; },
             [](const EncodeDone&) { return "EncodeDone"; },
@@ -105,6 +108,9 @@ namespace {
             [](const StartCountdown&) { return "StartCountdown"; },
             [](const StopCountdown&) { return "StopCountdown"; },
             [](const ReadBack&) { return "ReadBack"; },
+            [](const StartPage&) { return "StartPage"; },
+            [](const FinishPage&) { return "FinishPage"; },
+            [](const StopPage&) { return "StopPage"; },
             [](const OfferClipboard&) { return "OfferClipboard"; },
             [](const EndOffer&) { return "EndOffer"; },
             [](const StartEncode&) { return "StartEncode"; },
@@ -160,7 +166,7 @@ namespace {
 
   // ---- table -----------------------------------------------------------------------------------------------------
 
-  constexpr std::size_t kPhases = 6;
+  constexpr std::size_t kPhases = 7;
   static_assert(std::variant_size_v<Phase> == kPhases, "a new state needs a column in the table");
 
   constexpr SessionId kHeld = 5;
@@ -178,6 +184,8 @@ namespace {
       return Counting{.session = kHeld, .target = AllScreensTarget{}, .outputs = kBoth};
     case 4:
       return Reading{.session = kHeld, .outputs = kBoth};
+    case 5:
+      return Growing{.session = kHeld, .outputs = kBoth};
     default:
       return Delivering{.delivery = {.session = kHeld, .copy = Offering{}, .file = Encoding{.toFile = true}}};
     }
@@ -194,6 +202,8 @@ namespace {
   Event sample(std::type_identity<CountdownDone>) { return CountdownDone{kHeld}; }
   Event sample(std::type_identity<ReadBackDone>) { return ReadBackDone{kHeld}; }
   Event sample(std::type_identity<ReadBackFailed>) { return ReadBackFailed{kHeld, "no pixels"}; }
+  Event sample(std::type_identity<PageDone>) { return PageDone{kHeld}; }
+  Event sample(std::type_identity<PageFailed>) { return PageFailed{kHeld, "no page"}; }
   Event sample(std::type_identity<ClipboardOffered>) { return ClipboardOffered{kHeld}; }
   Event sample(std::type_identity<ClipboardFailed>) { return ClipboardFailed{kHeld, "no clipboard"}; }
   Event sample(std::type_identity<EncodeDone>) { return EncodeDone{kHeld}; }
@@ -215,35 +225,42 @@ namespace {
     std::array<const char*, kPhases> cells;
   };
 
-  // Columns: Idle, Stilling, Selecting, Counting, Reading, Delivering.
+  // Columns: Idle, Stilling, Selecting, Counting, Reading, Growing, Delivering.
   constexpr auto kTable = std::to_array<Row>({
       {"Print",
-       {"Stilling|AskStill,PrepareOverlay", "-", "Selecting|FocusOverlay", "-", "-",
+       {"Stilling|AskStill,PrepareOverlay", "-", "Selecting|FocusOverlay", "-", "-", "Growing|FinishPage",
         "Stilling|AskStill,PrepareOverlay"}},
       {"ScreenRemoved",
-       {"-", "Idle|CloseOverlay,ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-", "-"}},
+       {"-", "Idle|CloseOverlay,ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-",
+        "Idle|StopPage,TellUser", "-"}},
       {"ScreenLocked",
-       {"-", "Idle|CloseOverlay,ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "Idle|StopCountdown", "-", "-"}},
+       {"-", "Idle|CloseOverlay,ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "Idle|StopCountdown", "-",
+        "Idle|StopPage", "-"}},
       {"Deliver",
        {"Delivering|OfferClipboard,StartEncode", "Stilling|OfferClipboard,StartEncode",
         "Selecting|OfferClipboard,StartEncode", "Counting|OfferClipboard,StartEncode",
-        "Reading|OfferClipboard,StartEncode", "Delivering|OfferClipboard,StartEncode"}},
+        "Reading|OfferClipboard,StartEncode", "Growing|OfferClipboard,StartEncode",
+        "Delivering|OfferClipboard,StartEncode"}},
       {"StillReady",
-       {"Idle|ReleaseStill", "Selecting|ShowOverlay", "-", "Counting|ReleaseStill", "-", "Delivering|ReleaseStill"}},
+       {"Idle|ReleaseStill", "Selecting|ShowOverlay", "-", "Counting|ReleaseStill", "-", "Growing|ReleaseStill",
+        "Delivering|ReleaseStill"}},
       {"StillFailed",
-       {"-", "Idle|CloseOverlay,ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-", "-"}},
-      {"SelectionMade", {"-", "-", "Reading|CloseOverlay,ReadBack", "-", "-", "-"}},
+       {"-", "Idle|CloseOverlay,ReleaseStill,TellUser", "Idle|CloseOverlay,ReleaseStill,TellUser", "-", "-", "-", "-"}},
+      {"SelectionMade", {"-", "-", "Reading|CloseOverlay,ReadBack", "-", "-", "-", "-"}},
       {"Cancelled",
-       {"-", "Idle|CloseOverlay,ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "Idle|StopCountdown", "-", "-"}},
-      {"CountdownDone", {"-", "-", "-", "Stilling|AskStill", "-", "-"}},
-      {"ReadBackDone", {"-", "-", "-", "-", "Delivering|ReleaseStill,OfferClipboard,StartEncode", "-"}},
-      {"ReadBackFailed", {"-", "-", "-", "-", "Idle|ReleaseStill,TellUser", "-"}},
-      {"ClipboardOffered", {"-", "-", "-", "-", "-", "Delivering|"}},
-      {"ClipboardFailed", {"-", "-", "-", "-", "-", "Delivering|"}},
-      {"EncodeDone", {"-", "-", "-", "-", "-", "Delivering|Publish,WriteFile"}},
-      {"EncodeFailed", {"-", "-", "-", "-", "-", "Idle|EndOffer,TellUser"}},
-      {"FileWritten", {"-", "-", "-", "-", "-", "-"}},
-      {"FileFailed", {"-", "-", "-", "-", "-", "-"}},
+       {"-", "Idle|CloseOverlay,ReleaseStill", "Idle|CloseOverlay,ReleaseStill", "Idle|StopCountdown", "-",
+        "Idle|StopPage", "-"}},
+      {"CountdownDone", {"-", "-", "-", "Stilling|AskStill", "-", "-", "-"}},
+      {"ReadBackDone", {"-", "-", "-", "-", "Delivering|ReleaseStill,OfferClipboard,StartEncode", "-", "-"}},
+      {"ReadBackFailed", {"-", "-", "-", "-", "Idle|ReleaseStill,TellUser", "-", "-"}},
+      {"PageDone", {"-", "-", "-", "-", "-", "Delivering|StopPage,OfferClipboard,StartEncode", "-"}},
+      {"PageFailed", {"-", "-", "-", "-", "-", "Idle|StopPage,TellUser", "-"}},
+      {"ClipboardOffered", {"-", "-", "-", "-", "-", "-", "Delivering|"}},
+      {"ClipboardFailed", {"-", "-", "-", "-", "-", "-", "Delivering|"}},
+      {"EncodeDone", {"-", "-", "-", "-", "-", "-", "Delivering|Publish,WriteFile"}},
+      {"EncodeFailed", {"-", "-", "-", "-", "-", "-", "Idle|EndOffer,TellUser"}},
+      {"FileWritten", {"-", "-", "-", "-", "-", "-", "-"}},
+      {"FileFailed", {"-", "-", "-", "-", "-", "-", "-"}},
   });
   static_assert(kTable.size() == std::variant_size_v<Event>, "a new event needs a row in the table");
 
@@ -464,6 +481,46 @@ namespace {
     );
   }
 
+  // What the table's rows do not tell apart: a selection that is a page, and what a growing page is given.
+  void testPage() {
+    const PageTarget page{.output = "DP-1", .rect = {.x = 1, .y = 2, .width = 30, .height = 40}};
+    constexpr Outputs kFile{.clipboard = false, .file = true};
+    for (std::size_t p = 0; p < kPhases; ++p) {
+      const State before{.phase = samplePhase(p), .earlier = {}, .lastSession = kHeld};
+      g_where = std::string("page pick in ") + name(before.phase);
+      const Transition after =
+          transition(before, SelectionMade{.session = kHeld, .target = page, .outputs = kFile, .delay = 5});
+      if (!std::holds_alternative<Selecting>(before.phase)) {
+        check(after.state == before && after.effects.empty(), "must change nothing: " + names(after.effects));
+        continue;
+      }
+      const auto* start = only<StartPage>(after.effects);
+      check(
+          std::holds_alternative<Growing>(after.state.phase)
+              && names(after.effects) == "CloseOverlay,ReleaseStill,StartPage"
+              && start != nullptr
+              && start->session == kHeld
+              && start->target == page
+              && start->outputs == kFile,
+          "the page does not start at once: " + names(after.effects)
+      );
+    }
+
+    const State growing{.phase = Growing{.session = kHeld, .outputs = kBoth}, .earlier = {}, .lastSession = kHeld};
+    g_where = "print with a target over a growing page";
+    Transition step = transition(growing, Print{.kind = Target{AllScreensTarget{}}, .outputs = kBoth});
+    check(step.state == growing && names(step.effects) == "FinishPage", "not Done: " + names(step.effects));
+
+    g_where = "page for the editor";
+    State editor = growing;
+    editor.phase = Growing{.session = kHeld, .outputs = {.clipboard = true, .file = true, .editor = true}};
+    step = transition(editor, PageDone{kHeld});
+    check(
+        std::holds_alternative<Idle>(step.state.phase) && names(step.effects) == "StopPage,OpenEditor",
+        "the editor does not get the page alone: " + names(step.effects)
+    );
+  }
+
   // A Print and an editor's delivery, finishing in every order: the clipboard is offered to the newer picture only, or
   // to the older one first.
   void testClipboardOrder() {
@@ -528,6 +585,12 @@ namespace {
       }
     }
 
+    // What the overlay can answer with: a page is only ever picked there.
+    Target randomPick() {
+      return chance(20) ? Target{PageTarget{.output = "DP-1", .rect = {.x = 0, .y = 0, .width = 8, .height = 8}}}
+                        : randomTarget();
+    }
+
     PrintKind randomKind() {
       return chance(60) ? PrintKind{static_cast<PickMode>(pick(4))} : PrintKind{randomTarget()};
     }
@@ -538,7 +601,7 @@ namespace {
     std::mt19937 m_rng;
   };
 
-  enum class Request { Still, Overlay, Countdown, ReadBack, Clipboard, Encode, File };
+  enum class Request { Still, Overlay, Countdown, ReadBack, Page, Clipboard, Encode, File };
 
   struct Session {
     Outputs outputs{.clipboard = false, .file = false};
@@ -566,7 +629,7 @@ namespace {
     int delivered = 0;
   };
 
-  using Data = std::variant<Stilling, Selecting, Counting, Reading, Delivery>;
+  using Data = std::variant<Stilling, Selecting, Counting, Reading, Growing, Delivery>;
   using Sessions = std::map<SessionId, std::vector<Data>>;
 
   Sessions sessionsIn(const State& state) {
@@ -578,6 +641,7 @@ namespace {
             [&](const Selecting& s) { out[s.session].push_back(s); },
             [&](const Counting& s) { out[s.session].push_back(s); },
             [&](const Reading& s) { out[s.session].push_back(s); },
+            [&](const Growing& s) { out[s.session].push_back(s); },
             [&](const Delivering& s) { out[s.delivery.session].push_back(s.delivery); },
         },
         state.phase
@@ -597,6 +661,7 @@ namespace {
             [](const Reading& s) -> std::optional<SessionId> { return s.session; },
             [](const Idle&) -> std::optional<SessionId> { return std::nullopt; },
             [](const Counting&) -> std::optional<SessionId> { return std::nullopt; },
+            [](const Growing&) -> std::optional<SessionId> { return std::nullopt; },
             [](const Delivering&) -> std::optional<SessionId> { return std::nullopt; },
         },
         phase
@@ -613,6 +678,9 @@ namespace {
     }
     if (const auto* counting = std::get_if<Counting>(&phase)) {
       return counting->session;
+    }
+    if (const auto* growing = std::get_if<Growing>(&phase)) {
+      return growing->session;
     }
     return std::nullopt;
   }
@@ -675,7 +743,7 @@ namespace {
       const auto waits = [&](Request request) {
         return std::ranges::find(m_pending, std::pair{request, id}) != m_pending.end();
       };
-      switch (m_dice.pick(9)) {
+      switch (m_dice.pick(10)) {
       case 0:
         if (!waits(Request::Still)) {
           feed(StillReady{id}, true);
@@ -683,7 +751,7 @@ namespace {
         break;
       case 1:
         if (!waits(Request::Overlay)) {
-          feed(SelectionMade{id, m_dice.randomTarget()}, true);
+          feed(SelectionMade{id, m_dice.randomPick()}, true);
         }
         break;
       case 2:
@@ -716,6 +784,11 @@ namespace {
           feed(CountdownDone{id}, true);
         }
         break;
+      case 8:
+        if (!waits(Request::Page)) {
+          feed(m_dice.chance(50) ? Event{PageDone{id}} : Event{PageFailed{id, "x"}}, true);
+        }
+        break;
       default:
         if (stillHolder(m_state.phase) != id && unpicked(m_state.phase) != id) {
           feed(Cancelled{id}, true);
@@ -739,7 +812,7 @@ namespace {
         if (ok) {
           reply = SelectionMade{
               .session = id,
-              .target = m_dice.randomTarget(),
+              .target = m_dice.randomPick(),
               .outputs = m_dice.chance(30) ? std::optional(m_dice.randomOutputs()) : std::nullopt,
               .delay = static_cast<std::uint8_t>(m_dice.chance(30) ? 3 : 0),
           };
@@ -752,6 +825,10 @@ namespace {
         break;
       case Request::ReadBack:
         reply = ok ? Event{ReadBackDone{id}} : Event{ReadBackFailed{id, "read"}};
+        break;
+      case Request::Page:
+        // The user's own Done ends a page too, with no FinishPage before it.
+        reply = ok ? Event{PageDone{id}} : Event{PageFailed{id, "page"}};
         break;
       case Request::Clipboard:
         (ok ? session.copied : session.copyFailed) = true;
@@ -898,6 +975,20 @@ namespace {
                 m_sessions[e.session].outputs = e.outputs;
                 m_pending.emplace_back(Request::ReadBack, e.session);
               },
+              [&](const StartPage& e) {
+                once("StartPage", e.session, what);
+                check(!m_stills.contains(e.session), "a page starts while its still is held: " + what);
+                m_sessions[e.session].outputs = e.outputs;
+                m_pages.insert(e.session);
+                m_pending.emplace_back(Request::Page, e.session);
+              },
+              [&](const FinishPage& e) {
+                check(m_pages.contains(e.session), "finished a page that does not grow: " + what);
+              },
+              [&](const StopPage& e) {
+                check(m_pages.erase(e.session) == 1, "stopped a page that does not grow: " + what);
+                std::erase(m_pending, std::pair{Request::Page, e.session});
+              },
               [&](const OfferClipboard& e) {
                 once("OfferClipboard", e.session, what);
                 check(m_sessions[e.session].outputs.clipboard, "offered without being asked to: " + what);
@@ -964,6 +1055,12 @@ namespace {
       }
       check(m_countdowns == countdown, "the countdown does not follow the state: " + what);
 
+      std::set<SessionId> page;
+      if (const auto* growing = std::get_if<Growing>(&m_state.phase)) {
+        page.insert(growing->session);
+      }
+      check(m_pages == page, "the page does not follow the state: " + what);
+
       std::set<SessionId> still;
       if (const auto holder = stillHolder(m_state.phase)) {
         still.insert(*holder);
@@ -992,7 +1089,7 @@ namespace {
       const std::string what = std::string("at the end, in ") + name(m_state.phase);
       check(std::holds_alternative<Idle>(m_state.phase), "not at rest " + what);
       check(m_state.earlier.empty(), "deliveries left " + what);
-      check(m_stills.empty() && m_overlays.empty(), "a still or an overlay left " + what);
+      check(m_stills.empty() && m_overlays.empty() && m_pages.empty(), "a still, an overlay or a page left " + what);
       for (const auto& [id, s] : m_sessions) {
         const std::string which = " (session " + std::to_string(id) + ")";
         check(s.messages <= 1, "more than one message" + which);
@@ -1044,6 +1141,7 @@ namespace {
     std::set<SessionId> m_stills;
     std::set<SessionId> m_overlays;
     std::set<SessionId> m_countdowns;
+    std::set<SessionId> m_pages;
     std::set<SessionId> m_offers;
     SessionId m_newestOffer = 0;
     std::set<std::pair<std::string, SessionId>> m_done;
@@ -1090,6 +1188,7 @@ namespace {
   };
 
   class OwnerWorld : private capture::StillPort,
+                     private capture::PagePort,
                      private capture::OverlayPort,
                      private capture::ClipboardPort,
                      private capture::EncodePort,
@@ -1098,7 +1197,13 @@ namespace {
   public:
     explicit OwnerWorld(unsigned seed) : m_dice(seed) {
       m_owner = std::make_unique<capture::CaptureSession>(capture::CapturePorts{
-          .still = *this, .overlay = *this, .clipboard = *this, .encoder = *this, .files = *this, .shell = *this
+          .still = *this,
+          .page = *this,
+          .overlay = *this,
+          .clipboard = *this,
+          .encoder = *this,
+          .files = *this,
+          .shell = *this,
       });
     }
 
@@ -1152,8 +1257,19 @@ namespace {
       Request request;
       int serial;
       std::function<void()> answer;
-      // The still that the request belongs to, for the two that end with it.
+      // The still or the page that the request belongs to, for those that end with it.
       int take = 0;
+    };
+
+    class FakePage final : public capture::GrowingPage {
+    public:
+      FakePage(OwnerWorld& world, int grown) : m_world(world), m_grown(grown) {}
+      ~FakePage() override { m_world.stopped(m_grown); }
+      void finish() override {}
+
+    private:
+      OwnerWorld& m_world;
+      int m_grown;
     };
 
     static capture::Picture pictureOf(int serial, std::string output) {
@@ -1267,15 +1383,19 @@ namespace {
     void abandon() {
       std::vector<std::function<void()>> late = m_answered;
       for (const Pending& pending : m_pending) {
-        // A still's own callbacks end with it.
-        if (pending.request != Request::Still && pending.request != Request::ReadBack) {
+        // A still's own callbacks end with it, and a page's with the page.
+        if (pending.request != Request::Still
+            && pending.request != Request::ReadBack
+            && pending.request != Request::Page) {
           late.push_back(pending.answer);
         }
       }
       m_abandoned += late.empty() ? 0 : 1;
       m_owner.reset();
-      check(m_stills.empty() && m_overlays.empty() && m_countdowns.empty(),
-            "a still, an overlay or a countdown outlived the owner");
+      check(
+          m_stills.empty() && m_overlays.empty() && m_countdowns.empty() && m_pages.empty(),
+          "a still, an overlay, a countdown or a page outlived the owner"
+      );
       m_gone = true;
       for (const auto& answer : late) {
         answer();
@@ -1325,6 +1445,45 @@ namespace {
                              done(std::move(pictures));
                            },
                            take});
+    }
+
+    // capture::PagePort
+    std::unique_ptr<capture::GrowingPage>
+    grow(const PageTarget& /*target*/, std::function<void(capture::PageResult)> done) override {
+      alive("grow");
+      check(m_clearedForStill, "a page grows before the screens are cleared for it");
+      const SessionId session = std::get<Growing>(m_owner->state().phase).session;
+      const int serial = m_owner->job(session)->settings->serial;
+      m_jobs[serial].session = session;
+      const int grown = ++m_takes;
+      m_pages.insert(grown);
+      m_pending.push_back(
+          {Request::Page, serial,
+           [this, serial, grown, done] {
+             capture::PageResult page = std::unexpected(capture::PageFailure{.reason = "page"});
+             if (m_dice.chance(75)) {
+               page = pictureOf(serial, {});
+             } else if (m_dice.chance(30)) {
+               page = std::unexpected(capture::PageFailure{.screenRemoved = true});
+             } else if (m_dice.chance(30)) {
+               page = std::unexpected(capture::PageFailure{.cancelled = true});
+             }
+             const auto answer = [this, grown, done, page] {
+               if (m_pages.contains(grown)) {
+                 done(page);
+               }
+             };
+             answer();
+             m_answered.push_back(answer);
+           },
+           grown}
+      );
+      return std::make_unique<FakePage>(*this, grown);
+    }
+
+    void stopped(int grown) {
+      m_pages.erase(grown);
+      std::erase_if(m_pending, [grown](const Pending& p) { return p.take == grown && p.request == Request::Page; });
     }
 
     void countDown(SessionId session, std::uint8_t /*seconds*/) override {
@@ -1502,7 +1661,7 @@ namespace {
     }
     void stillOver() override {
       alive("stillOver");
-      check(m_stills.empty(), "the screens are given back while a still is held");
+      check(m_stills.empty() && m_pages.empty(), "the screens are given back while a still or a page is held");
       m_clearedForStill = false;
     }
     void failed(SessionId session, Failure /*failure*/, const std::string& /*reason*/) override {
@@ -1539,7 +1698,14 @@ namespace {
       }
       check(m_countdowns == countdown, "the countdown does not follow the state");
       check(m_stills.size() == (stillHolder(state.phase) ? 1U : 0U), "live stills differ from the one that is needed");
-      check(m_clearedForStill == !m_stills.empty(), "the screens stay cleared without a still, or one has them uncleared");
+      check(
+          m_pages.size() == (std::holds_alternative<Growing>(state.phase) ? 1U : 0U),
+          "live pages differ from the one that grows"
+      );
+      check(
+          m_clearedForStill == (!m_stills.empty() || !m_pages.empty()),
+          "the screens stay cleared without a still or a page, or one has them uncleared"
+      );
       for (const auto& [serial, job] : m_jobs) {
         check(job.reports <= 1, "a job is reported twice");
       }
@@ -1561,7 +1727,7 @@ namespace {
         }
       }
       check(std::holds_alternative<Idle>(m_owner->state().phase), "not at rest at the end");
-      check(m_stills.empty() && m_overlays.empty(), "a still or an overlay left");
+      check(m_stills.empty() && m_overlays.empty() && m_pages.empty(), "a still, an overlay or a page left");
       check(m_selection == 0 || m_content != 0, "the clipboard is offered and never filled");
       for (const auto& [serial, job] : m_jobs) {
         const std::string which = " (job " + std::to_string(serial) + ")";
@@ -1588,6 +1754,8 @@ namespace {
     bool m_clearedForStill = false;
     std::set<SessionId> m_overlays;
     std::set<SessionId> m_countdowns;
+    // The live pages, by the number of the call that made each.
+    std::set<int> m_pages;
     std::set<std::filesystem::path> m_paths;
     std::vector<Pending> m_pending;
     std::vector<std::function<void()>> m_answered;
@@ -1629,6 +1797,7 @@ int main() {
   testDeliveryMessages();
   testReadBack();
   testTimer();
+  testPage();
   testClipboardOrder();
   testOwner();
   if (g_failures != 0) {

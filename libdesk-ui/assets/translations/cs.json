@@ -127,6 +127,7 @@
     "name": "Snímek obrazovky",
     "options": "Možnosti",
     "other-folder": "Jiná v Nastavení…",
+    "page": "Stránka",
     "photo": "Foto",
     "pointer": "Kurzor",
     "preview": {
@@ -158,6 +159,18 @@
     "shown": "Viditelný",
     "stop-timer": "Zastavit časovač, zbývá {seconds} s",
     "timer": "Časovač",
+    "whole-page": {
+      "close": "Zavřít",
+      "done": "Hotovo",
+      "full": "Stránka dosáhla maximální délky",
+      "lost": "Posuňte se trochu zpět",
+      "page-end": "Konec stránky",
+      "scroll": "Posouvejte stránku",
+      "scroll-itself": "Automaticky posouvat",
+      "scrolling": "Posouvání…",
+      "stop": "Zastavit",
+      "title": "Celá stránka"
+    },
     "window": "Okno"
   },
   "clipboard": {

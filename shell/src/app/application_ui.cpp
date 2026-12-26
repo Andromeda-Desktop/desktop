@@ -1880,6 +1880,7 @@ void Application::initNotificationAndOsd() {
   m_audioOsd.setSoundPlayer(m_soundPlayer.get());
   m_screenshotService.setSoundPlayer(m_soundPlayer.get());
   m_screenshotService.setLockedProbe([this] { return m_lockScreen.isActive(); });
+  m_screenshotService.setPageScrollingChanged([this] { syncAppIdleInhibit(); });
   m_screenshotService.setRenderContext(&m_renderContext);
   // A bottom dock stands on what a bottom bar reserves.
   m_screenshotService.setBottomTakenProbe([this](wl_output* output) {
@@ -2562,12 +2563,13 @@ SoftwareUpdateService* Application::softwareUpdateService() {
   return m_softwareUpdateService.get();
 }
 
-// One app idle inhibit: D-Bus ScreenSaver locks and portal idle requests. The idle behaviors, plugin watches and the
-// compositor (through a Wayland inhibitor) all follow it. While the session is locked it does not count, as the
-// compositor ignores the apps' own Wayland inhibitors then; Caffeine still does.
+// One app idle inhibit: D-Bus ScreenSaver locks, portal idle requests and a page that scrolls by itself. The idle
+// behaviors, plugin watches and the compositor (through a Wayland inhibitor) all follow it. While the session is locked
+// it does not count, as the compositor ignores the apps' own Wayland inhibitors then; Caffeine still does.
 void Application::syncAppIdleInhibit() {
   const std::int64_t locks = (screenSaver() != nullptr ? screenSaver()->inhibitLocks() : 0)
-      + (m_inhibitPortal != nullptr ? m_inhibitPortal->idleInhibitorCount() : 0);
+      + (m_inhibitPortal != nullptr ? m_inhibitPortal->idleInhibitorCount() : 0)
+      + (m_screenshotService.pageScrolling() ? 1 : 0);
   m_idleManager.setScreenSaverInhibitLocks(locks);
   const bool inhibited = locks > 0 && !m_idleManager.sessionLocked();
   m_pluginIdleWatches.setScreenSaverInhibited(inhibited || m_idleInhibitor.enabled());

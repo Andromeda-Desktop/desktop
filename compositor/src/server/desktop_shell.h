@@ -9,6 +9,7 @@
 #include "util/tracked.h"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -25,6 +26,7 @@ struct wl_resource;
 
 namespace andromeda {
 
+  class AreaScroller;
   class Output;
   class Seat;
   class Server;
@@ -105,6 +107,7 @@ namespace andromeda {
     // A window stopped showing (unmapped, minimized, on a hidden workspace). A peeked one leaves the peek set, and once
     // the set is empty the other windows fade back in.
     void viewHidden(const View* view);
+    [[nodiscard]] AreaScroller& areaScroller() const { return *m_areaScroller; }
 
   private:
     // The scanner also declares a wl_interface variable of this name, so the struct needs its elaborated form.
@@ -145,6 +148,9 @@ namespace andromeda {
         wl_client* client, wl_resource* resource, wl_resource* surface, int32_t x, int32_t y, int32_t width,
         int32_t height
     );
+    static void handleGetAreaScroller(
+        wl_client* client, wl_resource* resource, uint32_t id, wl_resource* output, int32_t x, int32_t y
+    );
     static void handleResourceDestroyed(wl_resource* resource);
     struct UtilityRegistration {
       wl_resource* owner = nullptr;
@@ -166,6 +172,7 @@ namespace andromeda {
     void applyPeek();
 
     Server& m_server;
+    std::unique_ptr<AreaScroller> m_areaScroller;
     wl_global* m_global = nullptr;
     std::vector<wl_resource*> m_resources;
     bool m_capsLock = false;
