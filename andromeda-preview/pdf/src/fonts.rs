@@ -110,6 +110,8 @@ pub struct Font {
     says: HashMap<u32, String>,
     /// The code for each letter it has a shape for.
     codes: HashMap<char, u32>,
+    /// The same for signs that are drawn over the letter before them and take no room.
+    signs: HashMap<char, u32>,
     /// In thousandths of the size.
     widths: HashMap<u32, f64>,
     other: f64,
@@ -205,19 +207,19 @@ impl Font {
             widths.extend((first..).zip(listed.iter().map(|w| w * scale)));
         }
         let inside = ["FontFile", "FontFile2", "FontFile3"].iter().any(|k| descriptor.has(k));
-        let mut codes = HashMap::new();
+        let (mut codes, mut signs) = (HashMap::new(), HashMap::new());
         if !drawn && !symbols && (program.is_some() || !inside) {
-            let can: HashMap<u32, String> = says
-                .iter()
-                .filter(|(c, t)| {
-                    widths.get(c).is_some_and(|w| *w > 0.0)
-                        && program.as_ref().is_none_or(|p| p.has(kind == b"TrueType", **c, names.get(c).map(String::as_str), t))
-                })
-                .map(|(c, t)| (*c, t.clone()))
-                .collect();
-            codes = by_letter(&can);
+            let there = says.iter().filter(|(c, t)| {
+                widths.contains_key(c) && program.as_ref().is_none_or(|p| p.has(kind == b"TrueType", **c, names.get(c).map(String::as_str), t))
+            });
+            let (wide, still): (HashMap<u32, String>, HashMap<u32, String>) =
+                there.map(|(c, t)| (*c, t.clone())).partition(|(c, _)| widths.get(c).is_some_and(|w| *w > 0.0));
+            codes = by_letter(&wide);
+            if program.is_some() {
+                signs = by_letter(&still);
+            }
         }
-        Self { face, coding: None, down: false, says, codes, widths, other: doc.at(&descriptor, "MissingWidth").number().unwrap_or(0.0) }
+        Self { face, coding: None, down: false, says, codes, signs, widths, other: doc.at(&descriptor, "MissingWidth").number().unwrap_or(0.0) }
     }
 
     fn composite(doc: &Doc, dict: &Dict, base: &str) -> Self {
@@ -253,7 +255,7 @@ impl Font {
             says = (0x20..0xd800).filter_map(|c| Some((c, char::from_u32(c)?.to_string()))).collect();
             widths.clear(); // they are by glyph, which this encoding does not tell
         }
-        let mut codes = HashMap::new();
+        let (mut codes, mut signs) = (HashMap::new(), HashMap::new());
         let program = Program::open(doc, &descriptor);
         let map = kid.get("CIDToGIDMap").and_then(Obj::id).and_then(|id| doc.data(id, Decode::General));
         let glyph = |number: u32| {
@@ -271,18 +273,13 @@ impl Font {
             && let Some(p) = &program
         {
             let other = doc.at(&kid, "DW").number().unwrap_or(1000.0);
-            let can: HashMap<u32, String> = says
-                .iter()
-                .filter(|(c, _)| widths.get(c).copied().unwrap_or(other) > 0.0)
-                .filter(|(c, t)| {
-                    // The glyphs of such a font are not in the order of its codes: what the file says is there, is.
-                    p.face.is_cid_keyed() || glyph(**c).is_some_and(|g| p.drawn(g, t))
-                })
-                .map(|(c, t)| (*c, t.clone()))
-                .collect();
-            codes = by_letter(&can);
+            // The glyphs of a font by number are not in the order of its codes: what the file says is there, is.
+            let there = says.iter().filter(|(c, t)| p.face.is_cid_keyed() || glyph(**c).is_some_and(|g| p.drawn(g, t)));
+            let (wide, still): (HashMap<u32, String>, HashMap<u32, String>) =
+                there.map(|(c, t)| (*c, t.clone())).partition(|(c, _)| widths.get(c).copied().unwrap_or(other) > 0.0);
+            (codes, signs) = (by_letter(&wide), by_letter(&still));
         }
-        Self { face, coding: Some(coding), down: encoding.ends_with("-V") || encoding == "V", says, codes, widths, other: doc.at(&kid, "DW").number().unwrap_or(1000.0) }
+        Self { face, coding: Some(coding), down: encoding.ends_with("-V") || encoding == "V", says, codes, signs, widths, other: doc.at(&kid, "DW").number().unwrap_or(1000.0) }
     }
 
     /// The codes of a string.
@@ -317,6 +314,16 @@ impl Font {
             other => other,
         };
         self.codes.get(&c).or_else(|| self.codes.get(&plain)).copied()
+    }
+
+    /// It writes its signs without room as well. Their place is right only behind the letters its maker drew them for, so
+    /// this is for a font whose codes the caller knows.
+    #[must_use]
+    pub fn with_signs(mut self) -> Self {
+        for (c, code) in &self.signs {
+            self.codes.entry(*c).or_insert(*code);
+        }
+        self
     }
 
     #[must_use]

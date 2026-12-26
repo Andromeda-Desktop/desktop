@@ -154,7 +154,8 @@ fn style_of(doc: &Doc, kind: &Type) -> Style {
         },
         |d| (Font::read(doc, d), Obj::Ref(id)),
     );
-    Style { font, name: "Typed".into(), resource, nepali: nepali.to_owned(), size: kind.size, ink, rgb, align: Align::Left }
+    let old = if kind.font == 0 { None } else { doc.old_font(id) };
+    Style { font, name: "Typed".into(), resource, nepali: nepali.to_owned(), old, size: kind.size, ink, rgb, align: Align::Left }
 }
 
 fn text_look(doc: &mut Doc, page: &Page, text: &str, kind: &Type) -> Result<(Id, f64, f64), String> {

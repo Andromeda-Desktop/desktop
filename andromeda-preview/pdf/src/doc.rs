@@ -1,6 +1,7 @@
 //! An open document. The file's own bytes never change: each edit is a revision after them, as PDF's own incremental
 //! updates are, so taking one back is cutting it off, and a file that others signed keeps their signatures.
 
+use crate::legacy::{self, Keys};
 use crate::object::{Dict, Id, Obj, Stream, decode_text};
 use crate::qpdf::{Decode, Error, Protect, Qpdf, Write};
 use std::cell::RefCell;
@@ -115,6 +116,8 @@ pub struct Doc {
     now: Revision,
     cache: RefCell<HashMap<Id, Rc<(Obj, bool)>>>,
     pages: RefCell<Option<Rc<Vec<Page>>>>,
+    /// How the fonts asked for so far store Nepali.
+    old: RefCell<HashMap<Id, Option<Keys>>>,
 }
 
 const MAX_PAGES: usize = 200_000;
@@ -164,7 +167,19 @@ impl Doc {
             now: Revision { next_id, ..Revision::default() },
             cache: RefCell::default(),
             pages: RefCell::default(),
+            old: RefCell::default(),
         })
+    }
+
+    /// How the font `id` stores Nepali, when it is one from before Unicode.
+    #[must_use]
+    pub fn old_font(&self, id: Id) -> Option<Keys> {
+        if let Some(known) = self.old.borrow().get(&id) {
+            return *known;
+        }
+        let found = legacy::of(self, id);
+        self.old.borrow_mut().insert(id, found);
+        found
     }
 
     #[must_use]

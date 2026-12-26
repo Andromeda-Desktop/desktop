@@ -6,6 +6,7 @@ use crate::doc::{Doc, packed};
 use crate::encoding::{Face, Kind};
 use crate::faces::{StandIn, stand_in};
 use crate::fonts::Font;
+use crate::legacy::{self, Keys};
 use crate::object::{Dict, Id, Obj, write_real};
 use crate::qpdf::Decode;
 use pango::prelude::*;
@@ -28,6 +29,8 @@ pub struct Style {
     pub resource: Obj,
     /// The family for letters of Nepal and India that the font lacks; empty for the usual one.
     pub nepali: String,
+    /// The font stores Nepali as Latin letters, and this is how.
+    pub old: Option<Keys>,
     /// Points; 0 picks one that fits the box.
     pub size: f64,
     /// The operators that set the colour, such as "0 g".
@@ -100,6 +103,7 @@ struct Pen {
 /// Part of a line that is written in one way.
 #[derive(Clone, Debug)]
 struct Piece {
+    /// As the pen's font stores it, or as Pango reads it.
     text: String,
     shaped: bool,
     /// At 1 point.
@@ -109,6 +113,8 @@ struct Piece {
 /// Sets lines of one style.
 struct Setter {
     pen: Option<Pen>,
+    /// How the pen stores Nepali when it is one of the old fonts: it has no Latin letters then.
+    old: Option<Keys>,
     face: Face,
     /// For what the pen lacks: a list, the first that has a letter writes it.
     family: String,
@@ -124,7 +130,12 @@ impl Setter {
         let writes = |font: &Font| text.chars().filter(|c| plain(*c)).all(|c| font.has(c));
         let mut pen = Some(Pen { font: style.font.clone(), name: style.name.clone(), resource: style.resource.clone() });
         let mut family = style.font.face.family.clone();
-        if !writes(&style.font) {
+        if style.old.is_some() {
+            pen = Some(Pen { font: style.font.clone().with_signs(), name: style.name.clone(), resource: style.resource.clone() });
+            if let StandIn::Installed(name) = stand_in(&style.font) {
+                family = name;
+            }
+        } else if !writes(&style.font) {
             let found = stand_in(&style.font);
             let standard = Font::standard(&style.font.face);
             pen = (found == StandIn::Standard && writes(&standard)).then(|| Pen {
@@ -139,12 +150,15 @@ impl Setter {
         }
         let family = with_nepali(&family, &style.nepali, style.font.face.kind());
         let context = pangocairo::FontMap::default().create_context();
-        let setter = Self { pen, face: style.font.face.clone(), family, layout: pango::Layout::new(&context), known: RefCell::default() };
+        let setter = Self { pen, old: style.old, face: style.font.face.clone(), family, layout: pango::Layout::new(&context), known: RefCell::default() };
         setter.dress(&setter.layout, MEASURED, false);
         setter
     }
 
     fn dress(&self, layout: &pango::Layout, size: f64, hangs: bool) {
+        /// The old fonts draw their letters this much smaller than others of the same size.
+        const OLD: f64 = 0.85;
+        let size = if self.old.is_some() { size * OLD } else { size };
         let size = if hangs { size * self.hanging() } else { size };
         layout.set_font_description(Some(&description(&self.face, &self.family, size)));
     }
@@ -177,10 +191,21 @@ impl Setter {
             Pango,
             Either,
         }
-        let parts = clusters(line);
+        let mut parts: Vec<String> = clusters(line).into_iter().map(str::to_owned).collect();
+        let mut coded = vec![false; parts.len()];
+        if let (Some(keys), Some(pen)) = (self.old, &self.pen) {
+            for (part, coded) in parts.iter_mut().zip(&mut coded) {
+                if let Some(codes) = legacy::write(part, keys, |c| pen.font.has(c)) {
+                    (*part, *coded) = (codes, true);
+                }
+            }
+        }
         let mut by: Vec<By> = parts
             .iter()
-            .map(|part| match &self.pen {
+            .zip(&coded)
+            .map(|(part, coded)| match &self.pen {
+                Some(_) if *coded => if part.trim().is_empty() { By::Either } else { By::Pen },
+                _ if self.old.is_some() => By::Pango,
                 Some(pen) if part.chars().all(|c| pen.font.has(c)) => {
                     if part.chars().any(char::is_alphanumeric) { By::Pen } else { By::Either }
                 }
@@ -206,7 +231,7 @@ impl Setter {
             let shaped = by == By::Pango;
             match out.last_mut() {
                 Some(last) if last.shaped == shaped => last.text.push_str(part),
-                _ => out.push(Piece { text: (*part).to_owned(), shaped, wide: 0.0 }),
+                _ => out.push(Piece { text: part.clone(), shaped, wide: 0.0 }),
             }
         }
         for piece in &mut out {

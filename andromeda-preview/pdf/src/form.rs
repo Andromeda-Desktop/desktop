@@ -297,12 +297,12 @@ fn style(doc: &Doc, form: &Dict, dict: &Dict) -> Style {
         .find_map(|r| doc.dict_at(r, "Font").get(&name).cloned());
     let given = found.as_ref().map(|f| doc.resolve(f)).and_then(|f| f.dict().cloned());
     if let (Some(resource), Some(given)) = (&found, &given) {
-        return Style { font: Font::read(doc, given), name, resource: resource.clone(), nepali: String::new(), size, ink, rgb, align: Align::Left };
+        return Style { font: Font::read(doc, given), name, resource: resource.clone(), nepali: String::new(), old: None, size, ink, rgb, align: Align::Left };
     }
     // A standard font of the same kind, under a name no other font in the file has.
     let face = Face::from_name(&name);
     let resource = face.standard_dict().into();
-    Style { font: Font::standard(&face), name: "AndromedaText".into(), resource, nepali: String::new(), size, ink, rgb, align: Align::Left }
+    Style { font: Font::standard(&face), name: "AndromedaText".into(), resource, nepali: String::new(), old: None, size, ink, rgb, align: Align::Left }
 }
 
 fn align_of(doc: &Doc, form: &Dict, dict: &Dict) -> Align {

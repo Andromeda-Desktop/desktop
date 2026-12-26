@@ -5,7 +5,10 @@
 //! stands before its letter, the r over a letter after it, and a letter with no stem of its own is a half one with the
 //! sign aa: so a syllable is gathered piece by piece and written in Unicode's order.
 
-use std::collections::HashSet;
+use crate::doc::Doc;
+use crate::letters::letters;
+use crate::object::{Id, Obj};
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 /// How the fonts differ.
@@ -284,6 +287,114 @@ pub fn syllables(text: impl Iterator<Item = char>, keys: Keys, mut take: impl Fn
     close(&mut now, end, true);
 }
 
+/// What the arm makes of a letter, and how the row under a stem is written: groups of two codes and more.
+const GROUPS: [(&str, &str); 8] = [
+    ("क्र", "qm"), ("क्त", "Qm"), ("फ्र", "k|m"), ("फ्", "Km"), ("फ", "km"), ("ऊ", "pm"), ("झ्", "Em"), ("झ", "em"),
+];
+const CODES: &str = "qwertyuiop[]\\asdfghjkl;'zxcvbnm,./QWERTYUIOP{}|ASDFGHJKL:\"ZXCVBNM<>?`~1234567890!@#$%^&*()-_=+\
+                     «Ø¥÷æÆ±Ö×ÛÜÙ…ÚçåßÙ¢›£¤‰´§¶•ÝªÍÎË‹°Ì¡¿„ˆÅ©øŒœÔéñí";
+
+/// The codes that show as `text`, one syllable or sign, with the font that has those that `has` says; none when it
+/// can't be written with them.
+#[must_use]
+pub fn write(text: &str, keys: Keys, has: impl Fn(char) -> bool) -> Option<String> {
+    if text == ":" {
+        return has('M').then(|| "M".to_owned());
+    }
+    if text.chars().all(char::is_whitespace) {
+        return text.chars().all(&has).then(|| text.to_owned());
+    }
+    let mut letters: Vec<(String, String)> = GROUPS.iter().map(|(shown, codes)| ((*shown).to_owned(), (*codes).to_owned())).collect();
+    let mut signs: Vec<(char, char)> = Vec::new();
+    for code in CODES.chars() {
+        match piece(code, keys) {
+            Some(Piece::Letter(shown)) => {
+                letters.push((shown.to_owned(), code.to_string()));
+                // Under a round letter the r has two legs.
+                if matches!(shown, "ट" | "ठ" | "ड" | "ढ") {
+                    letters.push((format!("{shown}्र"), format!("{code}«")));
+                }
+                if let Some(whole) = shown.strip_suffix(HALANT) {
+                    letters.push((whole.to_owned(), format!("{code}f")));
+                }
+            }
+            Some(Piece::Alone(shown)) if shown == text && has(code) => return Some(code.to_string()),
+            Some(Piece::Joined(shown)) if shown != "्" => letters.push((shown.to_owned(), code.to_string())),
+            Some(Piece::Sign(sign)) => signs.push((sign, code)),
+            _ => {}
+        }
+    }
+    letters.retain(|(_, codes)| codes.chars().all(&has));
+    // The longest group that is one shape first, and of two ways the shorter.
+    letters.sort_by_key(|(shown, codes)| (std::cmp::Reverse(shown.chars().count()), codes.chars().count()));
+
+    let sign = |c: char| signs.iter().find(|(shown, code)| *shown == c && has(*code)).map(|(_, code)| *code);
+    let (reph, rest) = match text.strip_prefix("र्") {
+        Some(rest) if rest.starts_with(|c| matches!(c, 'क'..='ह')) => (true, rest),
+        _ => (false, text),
+    };
+    let end = rest.find(|c| matches!(c, 'ा'..='ौ' | 'ं' | 'ँ' | 'ः')).unwrap_or(rest.len());
+    let (body, over) = rest.split_at(end);
+    let (body, mut tail) = match body {
+        "आ" => ("अ", "f".to_owned()),
+        "ओ" => ("अ", format!("f{}", sign('े')?)),
+        "औ" => ("अ", format!("f{}", sign('ै')?)),
+        "ऐ" => ("ए", sign('े')?.to_string()),
+        "ई" => ("इ", "{".to_owned()),
+        other => (other, String::new()),
+    };
+    let mut before = String::new();
+    let mut over = over.chars().peekable();
+    // A letter that is drawn with its u or ri.
+    let joined = over.peek().and_then(|c| letters.iter().find(|(shown, _)| *shown == format!("{body}{c}")));
+    let codes = if let Some((_, codes)) = joined {
+        over.next();
+        codes.clone()
+    } else {
+        spell(body, &letters, &has)?
+    };
+    let mut marks = String::new();
+    for c in over {
+        match c {
+            'ि' => before.push('l'),
+            'ा' => tail.push('f'),
+            'ो' => tail.extend(['f', sign('े')?]),
+            'ौ' => tail.extend(['f', sign('ै')?]),
+            'ं' | 'ँ' | 'ः' => marks.push(sign(c)?),
+            c => tail.push(sign(c)?),
+        }
+    }
+    let out = format!("{before}{codes}{tail}{}{marks}", if reph { "{" } else { "" });
+    // Only what reads back as it was typed goes on a page; one sign serves as a colon too.
+    let same = |text: &str| text.replace('ः', ":");
+    (out.chars().all(&has) && same(&read(&out, keys)) == same(text)).then_some(out)
+}
+
+/// The codes for a group of letters, whole or half.
+fn spell(text: &str, letters: &[(String, String)], has: &impl Fn(char) -> bool) -> Option<String> {
+    if text.is_empty() {
+        return Some(String::new());
+    }
+    for (shown, codes) in letters {
+        let Some(rest) = text.strip_prefix(shown.as_str()) else { continue };
+        // Behind a whole letter comes what joins it or nothing, behind a half one a letter.
+        // An r behind a letter hangs under it, and never stands beside its half.
+        if (shown.ends_with(HALANT) && (rest.is_empty() || rest.starts_with('र'))) || (!rest.is_empty() && !shown.ends_with(HALANT) && !rest.starts_with(HALANT)) {
+            continue;
+        }
+        if let Some(rest) = spell(rest, letters, has) {
+            return Some(format!("{codes}{rest}"));
+        }
+        // A letter with no half of its own has the sign under it.
+        if let Some(rest) = text[shown.len()..].strip_prefix(HALANT)
+            && !rest.starts_with('र') && has('\\') && let Some(rest) = spell(rest, letters, has)
+        {
+            return Some(format!("{codes}\\{rest}"));
+        }
+    }
+    None
+}
+
 /// Common words, by which the right keys show.
 const WORDS: &str = "र छ हो यो को मा ले लाई बाट पनि गर्ने गरेको भएको हुने तथा वा अनुसार हुन नेपाल सरकार कार्यालय विभाग मन्त्रालय \
     कर्मचारी समिति विवरण सम्बन्धी आवश्यक व्यवस्था कार्य विकास सेवा सुविधा शिक्षा प्रयोग आर्थिक वर्ष सदस्य अध्यक्ष काठमाडौं \
@@ -347,6 +458,40 @@ pub fn odd(text: &str) -> usize {
     text.split_whitespace().filter(odd).count()
 }
 
+/// The keys of the font `id` of a document, by what is written with it on the pages at its start.
+pub(crate) fn of(doc: &Doc, id: Id) -> Option<Keys> {
+    /// Pages looked at, and words that are enough to tell.
+    const PAGES: usize = 12;
+    const ENOUGH: usize = 200;
+    let object = doc.get(id);
+    let name = object.dict()?.get("BaseFont").and_then(Obj::name).map(|n| String::from_utf8_lossy(n).into_owned()).unwrap_or_default();
+    let named = named(&name);
+    let mut texts: HashMap<Option<Id>, String> = HashMap::new();
+    for page in doc.pages().iter().take(PAGES) {
+        let all = letters(doc, page);
+        let mut line = f64::MIN;
+        let mut end = 0.0;
+        for letter in &all.all {
+            let text = texts.entry(all.fonts[letter.font].resource.id()).or_default();
+            if (letter.y - line).abs() > 1.0 || letter.x > end + 0.12 * letter.size {
+                text.push(' ');
+            }
+            text.push_str(all.says(letter));
+            (line, end) = (letter.y, letter.x + letter.dx);
+        }
+        if texts.get(&Some(id)).is_some_and(|text| text.split_whitespace().take(ENOUGH).count() == ENOUGH) {
+            break;
+        }
+    }
+    let own = texts.get(&Some(id)).map_or("", String::as_str);
+    let found = keys(own, named);
+    if found.sure() {
+        return Some(found.keys);
+    }
+    let beside = || texts.values().any(|text| keys(text, None).sure());
+    named.or_else(|| (odd(own) * 3 >= found.words.max(1) && beside()).then_some(found.keys))
+}
+
 /// The keys of a font by its name. The six letters and the plus of one whose unused letters were left out don't count.
 #[must_use]
 pub fn named(name: &str) -> Option<Keys> {
@@ -388,6 +533,27 @@ mod tests {
         for (stored, shown) in [("2083", "२०८३"), ("sf&df*f}+", "काठमाडौं"), ("ljj/)f", "विवरण"), ("hgfp¤%", "जनाउँछ")] {
             assert_eq!(read(stored, HIMALI), shown, "{stored}");
         }
+    }
+
+    #[test]
+    fn what_is_typed_is_written_as_the_font_does() {
+        let line = |text: &str, keys: Keys| {
+            let parts = unicode_segmentation::UnicodeSegmentation::graphemes(text, true);
+            parts.map(|part| write(part, keys, |_| true).ok_or_else(|| part.to_owned())).collect::<Result<String, _>>()
+        };
+        for word in WORDS.split_whitespace().chain(["राष्ट्र", "विद्यालय", "क्रान्ति", "झ्याल", "ईश्वर", "ऐन", "औषधि", "अन्तःशुल्क", "रुपैयाँ", "हृदय",
+            "ट्रक", "छ्", "उद्घाटन", "श्रीमान्", "ज्ञान", "२०८३", "।", "वार्षिक", "नियुक्ति", "द्वारा", "ऋण"])
+        {
+            for keys in [PREETI, HIMALI] {
+                let codes = line(word, keys);
+                assert_eq!(codes.map(|codes| read(&codes, keys)).as_deref(), Ok(word));
+            }
+        }
+        assert_eq!(line("नेपाल सरकार", PREETI).as_deref(), Ok("g]kfn ;/sf/"));
+        assert_eq!(line("प्रक्रिया राष्ट्र", PREETI).as_deref(), Ok("k|lqmof /fi6«"));
+        assert_eq!(write("A", PREETI, |_| true), None);
+        assert_eq!(write("क", PREETI, |c| c != 's'), Some("Sf".into()), "the half letter and its stem");
+        assert_eq!(write("ट", PREETI, |c| c != '6'), None);
     }
 
     #[test]

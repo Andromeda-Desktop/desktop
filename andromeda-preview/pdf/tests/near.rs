@@ -93,3 +93,16 @@ fn a_font_that_lost_letters_writes_only_what_it_has() {
     assert_eq!(font.encode("cab"), Some(b"cab".to_vec()));
     assert_eq!(font.encode("cabd"), None);
 }
+
+#[test]
+fn nepali_beside_an_old_font_is_written_in_that_font() {
+    let mut doc = page("BT /F3 12 Tf 20 200 Td (g]kfn ;/sf/ ljefu ljj/0f) Tj ET");
+    let at = doc.pages()[0];
+    let (kind, line) = near(&doc, &at, 160.0, 98.0);
+    assert_eq!((kind.font, line), (7, Some(100.0)));
+    let before = letters::letters(&doc, &at).all.len();
+    marks::add(&mut doc, 0, &New::Text((160.0, 100.0), "प्रतिवेदन २०८३ A", &kind), 0).unwrap();
+    let all = letters::letters(&doc, &doc.pages()[0]);
+    let codes: String = all.all[before..].iter().map(|l| all.says(l)).collect();
+    assert_eq!(codes, "k|ltj]bg @)*# A", "the letter A comes from another font");
+}
