@@ -58,6 +58,7 @@ ScreenSaverService::ScreenSaverService(SystemBus* systemBus) {
 }
 
 ScreenSaverService::~ScreenSaverService() {
+  m_system1Watch = {};
   m_logindProxy.reset();
   m_ownerWatch = {};
   m_objects.clear();
@@ -178,10 +179,21 @@ void ScreenSaverService::registerLogindIdleMonitor(SystemBus* systemBus) {
           readLogindBlockInhibited();
         });
 
+    // A restarted System1 tells only later changes, so what changed while it was away is read here.
+    m_system1Watch = NameOwnerWatch::changes(
+        systemBus->connection(), busname::kSystem1,
+        [this](const std::string& /*name*/, const std::string& /*oldOwner*/, const std::string& newOwner) {
+          if (!newOwner.empty()) {
+            readLogindBlockInhibited();
+          }
+        }
+    );
+
     readLogindBlockInhibited();
     kLog.info("logind idle inhibit monitor active");
   } catch (const std::exception& e) {
     kLog.warn("logind idle inhibit monitor disabled: {}", e.what());
+    m_system1Watch = {};
     m_logindProxy.reset();
   }
 }
