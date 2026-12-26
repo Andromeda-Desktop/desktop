@@ -16,6 +16,10 @@ public:
   // the anchor, right edges lined up; it grows upward, so a resize keeps its bottom (§9.9 popover offset).
   enum class Side : std::uint8_t { Below, Beside, Above };
 
+  // The content's area with this tab focus key takes the keyboard when the popover opens and when its content is built
+  // again.
+  static constexpr const char* kFocusKey = "popover";
+
   struct KeyHandler {
     virtual ~KeyHandler() = default;
     virtual bool handlePopoverKey(const KeyboardEvent& event) = 0;
@@ -60,7 +64,7 @@ protected:
   void populateContent(Node* contentParent, std::uint32_t width, std::uint32_t height) override;
   void layoutSheet(float contentWidth, float contentHeight) override;
   void cancelToFacade() override {}
-  [[nodiscard]] InputArea* initialFocusArea() override { return nullptr; }
+  [[nodiscard]] InputArea* initialFocusArea() override;
   [[nodiscard]] float computePadding(float /*scale*/) const override { return 0.0F; }
   void onSheetClose() override;
   void onClosed() override;
@@ -86,6 +90,7 @@ private:
   // one coming in from half the travel.
   void morphTo(float width, float height, Content content);
   void crossFaces();
+  void focusContent();
   void onMorphStep();
   void settleMorph();
   void startIncoming();

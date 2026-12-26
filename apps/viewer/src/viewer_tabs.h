@@ -47,6 +47,7 @@ namespace viewer {
     [[nodiscard]] std::optional<std::uint64_t> reuse(const std::filesystem::path& path, FileId file,
                                                      const DocumentGroup& group);
     std::function<bool(const std::vector<std::filesystem::path>&)> openDropped;
+    std::function<desk::FileChooser*()> chooser;
     [[nodiscard]] ViewerWindow* active() const;
     void select(std::uint64_t id);
     void next() { step(1); }
@@ -94,7 +95,8 @@ namespace viewer {
     void rowDrag(std::uint64_t id, bool drop, float sceneX, float sceneY);
     void openRowMenu(std::uint64_t id, float sceneX, float sceneY);
     [[nodiscard]] SplitView::Callbacks splitCallbacks();
-    // Files dropped on the window open as tabs.
+    [[nodiscard]] std::vector<OpenPdf> pdfsBeside(std::uint64_t id) const;
+    // Files dropped on the window open as tabs, or go into the document whose pages are being arranged.
     void registerDropTarget();
 
     AppLoop& m_loop;
