@@ -300,12 +300,12 @@ namespace andromeda {
 
   void warmTextRendering(std::vector<double> scales) {
     // Warms the text thread's font sets with the overview chrome's sizes and weights (overview/chrome.cpp), one idle job
-    // per font set. The symbols (·, ▾, ▏) load the fallback font.
+    // per font set. Every glyph of the chrome is in the UI font, so no fallback font loads.
     std::ranges::sort(scales);
     scales.erase(std::ranges::unique(scales).begin(), scales.end());
     std::string markup;
     for (const char* weight : {"normal", "500", "600", "bold"}) {
-      markup += std::string("<span weight='") + weight + "'>Desktop 1 · ▾ ▏ +</span>";
+      markup += std::string("<span weight='") + weight + "'>Desktop 1 · ▼ ✓ +</span>";
     }
     const auto start = std::chrono::steady_clock::now();
     const Tokens::Type* const types[] = {
