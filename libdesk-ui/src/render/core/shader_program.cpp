@@ -371,6 +371,13 @@ void ShaderProgram::preloadCached(const std::string& appId, const std::function<
   glFlush();
 }
 
+std::vector<GLuint> shaderProofPendingPrograms() {
+  const std::lock_guard lock(g_preloadMutex);
+  std::vector<GLuint> ids;
+  for(const auto& [name,id]:g_preloaded) ids.push_back(id);
+  return ids;
+}
+
 void ShaderProgram::saveUsedForPreload() {
   const std::lock_guard lock(g_preloadMutex);
   // Checked before binaryCache(): its first call needs a current context, which a process that never preloads may
