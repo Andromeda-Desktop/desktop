@@ -190,8 +190,10 @@ share() {
     if pw-link -i | grep -q 'andromeda-screencast-test:input_1'; then break; fi
     sleep 0.025
   done
-  pw-link 'andromeda-screen-capture:capture_1' 'andromeda-screencast-test:input_1'
+  # Before the link: nothing on the screen changes, so the first frame can be the only one.
   printf 'expect %s 640 360 ff0000 ff0000 ff0000 ff0000\n' "$name" >&"$fd"
+  wait_log "$log" "expecting label=$name "
+  pw-link 'andromeda-screen-capture:capture_1' 'andromeda-screencast-test:input_1'
   wait_log "$log" "matched label=$name node=$node "
 }
 # Closes a share whose PipeWire daemon has since been replaced.
