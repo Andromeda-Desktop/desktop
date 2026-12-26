@@ -119,6 +119,8 @@ public:
   // Photos (dev.andromeda.Photos.desktop): every image under Pictures, subfolders included, newest first, in the
   // Gallery view; a search kept as a listing (not saved as a sidebar place).
   void showPhotos();
+  void loadPhotos(); // the walk behind showPhotos(), again after a change
+  [[nodiscard]] bool inPhotos() const;
   [[nodiscard]] bool inSmartFolder() const;
   [[nodiscard]] bool canSaveSearch() const;
   [[nodiscard]] class SmartFolderSheet* smartSheet() const;

@@ -4332,6 +4332,14 @@ std::optional<std::size_t> FileBrowser::indexOf(const std::string& name) const {
   return std::nullopt;
 }
 
+// A listing's rows are named by their whole path, a folder's by their file name: the path finds either.
+std::optional<std::size_t> FileBrowser::indexOfPath(const fs::path& path) const {
+  const auto it = std::ranges::find_if(m_rows, [&](const auto& row) {
+    return std::string_view(row->name).ends_with(path.filename().native()) && pathOf(*row) == path;
+  });
+  return it != m_rows.end() ? std::optional(static_cast<std::size_t>(it - m_rows.begin())) : std::nullopt;
+}
+
 std::optional<std::size_t> FileBrowser::cursorIndex() const {
   return m_cursor.has_value() ? indexOf(*m_cursor) : std::nullopt;
 }
@@ -4411,6 +4419,24 @@ void FileBrowser::syncGallery() {
     items.push_back(p);
     info.push_back(std::move(item));
   }
+  if (!cursor.has_value() && !m_galleryItems.empty() && !items.empty()) {
+    // The photo in view went away (deleted, renamed): the next one takes its place, or the one before at the end.
+    const std::map<fs::path, std::size_t> left = [&] {
+      std::map<fs::path, std::size_t> out;
+      for (std::size_t i = 0; i < items.size(); ++i) {
+        out.emplace(items[i], i);
+      }
+      return out;
+    }();
+    const auto here = m_galleryItems.begin() + static_cast<std::ptrdiff_t>(std::min(m_galleryCurrent, m_galleryItems.size() - 1));
+    const auto stays = [&](const fs::path& p) { return left.contains(p); };
+    if (const auto next = std::find_if(here, m_galleryItems.end(), stays); next != m_galleryItems.end()) {
+      current = left.at(*next);
+    } else if (const auto before = std::find_if(std::reverse_iterator(here), m_galleryItems.rend(), stays);
+               before != m_galleryItems.rend()) {
+      current = left.at(*before);
+    }
+  }
   if (items == m_galleryItems && current == m_galleryCurrent) {
     return;
   }
@@ -4445,10 +4471,10 @@ void FileBrowser::showInGallery(const std::string& name) {
 }
 
 bool FileBrowser::openInGallery(const fs::path& file) {
-  if (m_options.view == View::Gallery || m_listing.has_value() || file.parent_path() != m_location) {
+  if (m_options.view == View::Gallery || (m_listing.has_value() && !m_listing->activatable)) {
     return false;
   }
-  const auto index = indexOf(file.filename().string());
+  const auto index = indexOfPath(file);
   if (!index.has_value()) {
     return false;
   }
@@ -4521,8 +4547,7 @@ void FileBrowser::galleryStep(int delta) {
   if (next < 0 || next >= static_cast<std::ptrdiff_t>(m_galleryItems.size())) {
     return;
   }
-  const std::string name = m_galleryItems[static_cast<std::size_t>(next)].filename().string();
-  if (const auto index = indexOf(name)) {
+  if (const auto index = indexOfPath(m_galleryItems[static_cast<std::size_t>(next)])) {
     m_selected = {m_rows[*index]->name};
     m_anchor = m_rows[*index]->name;
     setCursor(*index, false);

@@ -503,6 +503,7 @@ private:
   [[nodiscard]] std::vector<std::size_t> walkSelection() const;
   [[nodiscard]] std::optional<std::size_t> cursorIndex() const;
   [[nodiscard]] std::optional<std::size_t> indexOf(const std::string& name) const;
+  [[nodiscard]] std::optional<std::size_t> indexOfPath(const std::filesystem::path& path) const;
   [[nodiscard]] bool rowEnabled(const FileInfo& info) const;
   [[nodiscard]] HistoryEntry current() const;
   [[nodiscard]] std::size_t columns() const;

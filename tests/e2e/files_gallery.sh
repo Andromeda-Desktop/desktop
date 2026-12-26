@@ -3,6 +3,8 @@
 # a move brings them back, F hides and shows them; the photo grows into the freed space. Fails when:
 #   - opening a photo or video in Files ignores the default app or changes the browser into Gallery,
 #   - a Photos launch (--action=gallery) does not open the photo in the Gallery of a new window,
+#   - Right does not step through the photos of the library, or R does not turn the one in view,
+#   - a photo that is gone sends the Gallery back to the first photo,
 #   - Ctrl+4 does not open the Gallery,
 #   - the chrome does not hide 2 s after the pointer stops, or a move or F does not bring it back,
 #   - a hide or show reports missed frames (DESK_FRAME_STATS),
@@ -279,6 +281,28 @@ WAIT_S=5 wait_for "the Photos window does not have its own app id" photos_app_id
 place_after=$(jq -r '.files.last_place // ""' "$state" 2> /dev/null || true)
 [[ $place_after == "$place_before" ]] || fail "Photos changed the place Files reopens: $place_before -> $place_after"
 echo "PASS Photos library in its own window"
+
+# The library lists files of several folders: the keys step through it, and the tools act on the photo in view.
+cp "$SRC/A_kathmandu.jpg" "$HOME_DIR/Pictures/Screenshots/Z_last.jpg"
+m=$(mark)
+run env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_STATE_HOME="$HOME_DIR/.local/state" \
+  XDG_CONFIG_HOME="$HOME_DIR/.config" XDG_CACHE_HOME="$HOME_DIR/.cache" LC_ALL=C.UTF-8 \
+  "$FILES" --action=gallery > /dev/null 2>&1 || fail "the second Photos launch did not forward"
+wait_log "$m" "photos: 4 images" 10 || fail "Photos did not show the 4 images"
+keys pause 600 tap 106 pause 300 tap 106 pause 300 tap 106
+wait_log "$m" "gallery 4 of 4" 5 || fail "Right does not step through the library"
+m=$(mark)
+keys tap 19
+wait_log "$m" "gallery photo aspect 0\.67" 5 || fail "R does not turn the library's photo in view"
+m=$(mark)
+keys tap 105 pause 300 tap 105
+wait_log "$m" "gallery 2 of 4" 5 || fail "Left does not step back through the library"
+rm "$HOME_DIR/Pictures/Camera/IMG_02.png"
+m=$(mark)
+keys tap 63 # F5
+wait_log "$m" "photos: 3 images" 5 || fail "a reload does not read the library again"
+wait_log "$m" "gallery 2 of 3" 5 || fail "the next photo does not take the place of one that is gone"
+echo "PASS the library steps, its tools act on the photo in view, and a photo that is gone gives way to the next"
 
 echo "hide missed frames ${hide_missed:-0}, show missed frames ${show_missed:-0}"
 [[ ${hide_missed:-0} -eq 0 && ${show_missed:-0} -eq 0 ]] || fail "the chrome motion missed frames"

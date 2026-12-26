@@ -249,6 +249,7 @@ namespace {
   constexpr std::string_view kScriptCommand = "script:";   // + index in m_scripts
   constexpr std::size_t kTagEntryBase = 1000; // menu entry ids of the Tags submenu rows
 
+  constexpr const char* kPhotosListing = "photos:";
   constexpr const char* kSplitShare = "/files/split_share";
   constexpr float kPaneMin = 200.0F; // logical px of the narrowest pane a drag of the divider leaves
 
@@ -3653,19 +3654,24 @@ void FilesWindow::removeSmartFolder() {
 }
 
 void FilesWindow::showPhotos() {
+  m_browser->showListing({.id = kPhotosListing, .title = i18n::tr("files.listing.photos"), .rows = {}, .activatable = true});
+  m_browser->setView(FileBrowser::View::Gallery);
+  loadPhotos();
+}
+
+void FilesWindow::loadPhotos() {
   const char* pictures = g_get_user_special_dir(G_USER_DIRECTORY_PICTURES);
   const SmartFolder photos{.name = "Photos", .text = {}, .kind = "image", .days = 0,
                            .folder = pictures != nullptr ? fs::path(pictures) : fs::path(g_get_home_dir()) / "Pictures"};
-  const std::string id = "photos:";
-  m_browser->showListing({.id = id, .title = photos.name, .rows = {}, .activatable = true});
-  m_browser->setView(FileBrowser::View::Gallery);
-  smart_folders::run(photos, &m_app.index(), m_alive, [this, id](smart_folders::Rows rows) {
+  smart_folders::run(photos, &m_app.index(), m_alive, [this](smart_folders::Rows rows) {
     kLog.info("photos: {} images", rows.size());
-    if (m_browser->listingId() == id) {
-      m_browser->showListing({.id = id, .title = i18n::tr("files.listing.photos"), .rows = std::move(rows), .activatable = true});
+    if (inPhotos()) {
+      m_browser->showListing({.id = kPhotosListing, .title = i18n::tr("files.listing.photos"), .rows = std::move(rows), .activatable = true});
     }
   });
 }
+
+bool FilesWindow::inPhotos() const { return m_browser->listingId() == kPhotosListing; }
 
 void FilesWindow::goSmart(const std::string& name) {
   const auto all = smart_folders::load();
@@ -5172,6 +5178,8 @@ void FilesWindow::reload() {
     loadTrash();
   } else if (inSmartFolder()) {
     goSmart(m_smartShown);
+  } else if (inPhotos()) {
+    loadPhotos();
   } else {
     m_browser->reload();
   }
@@ -5983,6 +5991,9 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
     // The first answer drops files that are gone; the second has the new names, once the index has read them.
     refreshSearches();
     m_searchTimer.start(kIndexCatchUp, [this] { refreshSearches(); });
+    if (inPhotos()) {
+      loadPhotos(); // a photo deleted, put back or renamed
+    }
   }
   // A finished operation can change the Trash and Storage in every window, not just where it started.
   const bool touchesStorage = job.kind == "trash" || job.kind == "trash_old_downloads" || job.kind == "restore" ||
