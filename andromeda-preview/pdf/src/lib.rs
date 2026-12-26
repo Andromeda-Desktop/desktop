@@ -35,6 +35,7 @@ pub mod scan;
 pub mod scanned;
 pub mod seal;
 pub mod spell;
+pub mod sized;
 pub mod stamp;
 mod tables;
 mod tags;

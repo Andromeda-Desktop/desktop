@@ -124,6 +124,7 @@ namespace viewer {
     add("chapters.find", i18n::tr("viewer.commands.find-chapters"), "Tools", 0, 0, &ViewerWindow::findChapters);
     add("links.add", i18n::tr("viewer.links.add"), "Tools", XKB_KEY_k, KeyMod::Ctrl, &ViewerWindow::addLink);
     add("pages.watermark", i18n::tr("viewer.commands.watermark"), "Tools", 0, 0, &ViewerWindow::watermarkPages);
+    add("pages.size", i18n::tr("viewer.commands.page-size"), "Tools", 0, 0, &ViewerWindow::sizePages);
     add("sign.seal", i18n::tr("viewer.seal.title"), "Tools", 0, 0, &ViewerWindow::sealDocument);
     using Tool = ViewerWindow::Tool;
     for (const auto& [id, label, tool] : {std::tuple{"mark.highlight", "viewer.tools.highlight", Tool::Highlight},

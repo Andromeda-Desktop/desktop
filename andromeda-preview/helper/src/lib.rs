@@ -190,6 +190,7 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
             (Source::Pdf(pdf), proto::OP_PAGES_OUT) => pdf.pages_out(req_fd).map(|m| (m, None)),
             (Source::Pdf(pdf), proto::OP_PAGES_IN) => pdf.pages_in(req.a, (req.b, req.c), req.d, req_fd),
             (Source::Pdf(pdf), proto::OP_PAGES_CROP) => pdf.crop_pages(req.a == 1, req_fd),
+            (Source::Pdf(pdf), proto::OP_PAGES_SIZE) => pdf.size_pages(req.a == 1, req_fd),
             (Source::Pdf(pdf), proto::OP_PAGES_NUMBER) => pdf.number_pages(req.a == 1, req_fd),
             (Source::Pdf(pdf), proto::OP_PAGES_WATERMARK) => pdf.watermark_pages(req.a == 1, req_fd),
             (Source::Pdf(pdf), proto::OP_SCAN_MAKE) => pdf.scan_make(req.a),

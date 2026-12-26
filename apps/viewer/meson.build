@@ -40,6 +40,9 @@ test('chapters', executable('chapters_test', 'tests/chapters_test.cpp', 'src/cha
 test('links', executable('links_test', 'tests/links_test.cpp', 'src/links.cpp',
   include_directories: include_directories('src'), dependencies: dependency('glib-2.0'), cpp_args: _warnings))
 
+test('page_sheet', executable('page_sheet_test', 'tests/page_sheet_test.cpp', 'src/page_sheet.cpp',
+  include_directories: include_directories('src'), cpp_args: _warnings))
+
 test('page_order', executable('page_order_test', 'tests/page_order_test.cpp', link_with: _model,
   include_directories: include_directories('src'), cpp_args: _warnings))
 
@@ -104,6 +107,7 @@ _viewer_app = shared_library('andromeda-viewer',
   'src/page_lines.cpp',
   'src/page_grid.cpp',
   'src/page_pictures.cpp',
+  'src/page_sheet.cpp',
   'src/page_split.cpp',
   'src/page_text.cpp',
   'src/page_words.cpp',

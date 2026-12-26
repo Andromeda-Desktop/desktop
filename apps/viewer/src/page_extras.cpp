@@ -105,7 +105,10 @@ namespace viewer {
     m_what = what;
     m_anchor = anchor;
     const std::size_t chosen = m_host.chosen().size();
-    m_all = what != What::Crop || chosen == 0; // numbers and a watermark are for the whole document
+    m_all = what != What::Crop || chosen == 0; // the others are for the whole document
+    if (!m_sheetKind) {
+      m_sheetKind = usualSheet();
+    }
     m_crop = {0.0F, 0.0F, 1.0F, 1.0F};
     m_hold.reset();
     m_shown.reset();
@@ -122,7 +125,7 @@ namespace viewer {
                                  }
                                });
     askPicture();
-    if (what != What::Crop) {
+    if (what == What::Numbers || what == What::Watermark) {
       readStamps();
     }
   }
@@ -175,18 +178,38 @@ namespace viewer {
 
   std::size_t PageExtras::shownPage() const {
     const std::vector<std::size_t> all = pages();
+    if (m_what == What::Size) { // one that changes, when there is one
+      const auto other = std::ranges::find_if(all, [this](std::size_t page) { return differs(m_host.size(page), sheet()); });
+      return other != all.end() ? *other : all.empty() ? 0 : all.front();
+    }
     return all.empty() ? 0 : all.front();
   }
 
+  PageSize PageExtras::sheet() const {
+    const std::size_t kind = m_sheetKind.value_or(0);
+    if (kind < kSheets.size()) {
+      return sizeOf(kSheets[kind]);
+    }
+    const PageSize first = m_host.size(0);
+    return {std::min(first.width, first.height), std::max(first.width, first.height)};
+  }
+
+  std::size_t PageExtras::changing() const {
+    return static_cast<std::size_t>(std::ranges::count_if(pages(), [this](std::size_t page) { return differs(m_host.size(page), sheet()); }));
+  }
+
+  // Of what shows: the page, or the sheet it goes on.
   float PageExtras::previewWidth() const {
-    const PageSize size = m_host.size(shownPage());
+    const PageSize page = m_host.size(shownPage());
+    const PageSize size = m_what == What::Size ? turnedFor(page, sheet()) : page;
     const float w = m_what == What::Crop ? kCropPicture : m_what == What::Numbers ? kLinesPicture : kPicture;
     const float h = m_what == What::Crop ? kCropTall : m_what == What::Numbers ? kLinesTall : kTall;
     return std::min(w, h * size.width / std::max(1.0F, size.height));
   }
 
   float PageExtras::previewHeight() const {
-    const PageSize size = m_host.size(shownPage());
+    const PageSize page = m_host.size(shownPage());
+    const PageSize size = m_what == What::Size ? turnedFor(page, sheet()) : page;
     return previewWidth() * size.height / std::max(1.0F, size.width);
   }
 
@@ -247,6 +270,7 @@ namespace viewer {
     auto panel = ui::column({.align = FlexAlign::Start, .gap = gap() * s, .padding = pad() * s, .fillWidth = true, .fillHeight = true});
     panel->addChild(words(i18n::tr(m_what == What::Numbers       ? "viewer.pages.lines"
                                    : m_what == What::Watermark ? "viewer.pages.watermark"
+                                   : m_what == What::Size      ? "viewer.pages.size"
                                                                : "viewer.pages.crop"),
                           ColorRole::Label1, s, FontWeight::SemiBold));
     if (m_what == What::Crop) {
@@ -265,6 +289,8 @@ namespace viewer {
     auto side = ui::column({.align = FlexAlign::Start, .gap = gap() * s, .width = wide});
     if (lines) {
       addNumbers(*side, s, wide);
+    } else if (m_what == What::Size) {
+      addSize(*side, s, wide);
     } else {
       addWatermark(*side, s, wide);
     }
@@ -280,12 +306,20 @@ namespace viewer {
     const float h = previewHeight() * s;
     auto sheet = ui::inputArea({.width = w, .height = h});
     place(*sheet, ui::box({.fill = fixedColorSpec(rgbHex(0xffffff)), .width = w, .height = h}), 0.0F, 0.0F);
-    auto view = std::make_unique<PictureNode>(w, h, ImageFit::Stretch);
+    RectF on{0.0F, 0.0F, w, h};
+    if (m_what == What::Size) {
+      const PageSize page = m_host.size(shownPage());
+      const PageSize whole = this->sheet();
+      const float scale = w / std::max(1.0F, turnedFor(page, whole).width);
+      on = placeOn(page, whole, m_grow);
+      on = {on.x0 * scale, on.y0 * scale, on.x1 * scale, on.y1 * scale};
+    }
+    auto view = std::make_unique<PictureNode>(on.x1 - on.x0, on.y1 - on.y0, ImageFit::Stretch);
     if (!m_picture.pixels.empty()) {
       view->show(m_picture.pixels, m_picture.width, m_picture.height);
     }
     m_view = view.get();
-    place(*sheet, std::move(view), 0.0F, 0.0F);
+    place(*sheet, std::move(view), on.x0, on.y0);
     place(*sheet, ui::box({.border = colorSpecFromRole(ColorRole::Separator), .borderWidth = std::max(1.0F, 0.5F * s), .width = w, .height = h}), 0.0F, 0.0F);
     m_layer = place(*sheet, ui::node({.width = w, .height = h, .hitTestVisible = false, .clipChildren = true}), 0.0F, 0.0F);
     m_sheet = sheet.get();
@@ -365,6 +399,9 @@ namespace viewer {
   bool PageExtras::ready() const {
     if (m_what == What::Watermark) {
       return !m_words.empty();
+    }
+    if (m_what == What::Size) {
+      return changing() > 0;
     }
     return m_what == What::Crop || std::ranges::any_of(m_numbers.lines, [](const PageLine& line) {
              return line.kind != LineKind::Words || line.text.find_first_not_of(' ') != std::string::npos;
@@ -805,6 +842,42 @@ namespace viewer {
     addButtons(column, s, width);
   }
 
+  void PageExtras::addSize(Node& column, float s, float width) {
+    const float g = Tokens::spaceP8 * s;
+    constexpr std::size_t kInRow = 3;
+    for (std::size_t first = 0; first <= kSheets.size(); first += kInRow) {
+      auto row = ui::row({.align = FlexAlign::Center, .gap = g, .width = width});
+      for (std::size_t i = first; i < first + kInRow; ++i) {
+        row->addChild(ui::button({.text = i < kSheets.size() ? std::string(kSheets[i].name) : i18n::tr("viewer.pages.size-first"), .selected = m_sheetKind == i,
+                                  .variant = ButtonVariant::Tonal, .paddingH = Tokens::spaceP4 * s, .radius = Style::scaledRadius(Tokens::radiusR8, s),
+                                  .width = (width - 2.0F * g) / 3.0F, .height = control() * s, .onClick = [this, i] {
+                                    m_sheetKind = i;
+                                    askPicture();
+                                    rebuild();
+                                  }}));
+      }
+      column.addChild(std::move(row));
+    }
+    const std::size_t all = pages().size();
+    const std::size_t other = changing();
+    const PageSize size = sheet();
+    const auto mm = [](float points) { return std::lround(points * 25.4F / 72.0F); };
+    auto line = ui::row({.align = FlexAlign::Center, .width = width, .height = control() * s});
+    line->addChild(ui::label({.text = i18n::tr("viewer.pages.size-mm", "width", mm(size.width), "height", mm(size.height)), .fontSize = Tokens::typeFootnote.size * s,
+                              .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1}));
+    line->addChild(ui::node({.flexGrow = 1.0F}));
+    line->addChild(ui::label({.text = other == 0 ? i18n::tr("viewer.pages.size-same") : i18n::tr("viewer.pages.size-other", "count", other, "all", all),
+                              .fontSize = Tokens::typeFootnote.size * s, .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1}));
+    column.addChild(std::move(line));
+    auto grow = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::SpaceBetween, .width = width, .height = control() * s});
+    grow->addChild(words(i18n::tr("viewer.pages.size-grow"), ColorRole::Label1, s));
+    grow->addChild(ui::toggle({.checkedImmediate = m_grow, .scale = s, .onChange = [this](bool on) {
+                                 m_grow = on;
+                                 rebuild();
+                               }}));
+    column.addChild(std::move(grow));
+  }
+
   void PageExtras::addPages(Node& column, float s, float width) {
     const std::size_t chosen = m_host.chosen().size();
     if (chosen == 0 || chosen == m_host.count()) {
@@ -831,7 +904,7 @@ namespace viewer {
     if (has) {
       add(nullptr, "viewer.pages.take-off", ButtonVariant::Tonal, [this] { takeOff(); });
     }
-    add(&m_do, m_what == What::Crop ? "viewer.pages.crop" : has ? "viewer.pages.change" : "viewer.pages.add", ButtonVariant::Primary, [this] { apply(); });
+    add(&m_do, m_what == What::Crop ? "viewer.pages.crop" : m_what == What::Size ? "viewer.pages.size-do" : has ? "viewer.pages.change" : "viewer.pages.add", ButtonVariant::Primary, [this] { apply(); });
     m_do->setEnabled(ready());
     keepFocus(m_do->inputArea(), "do");
     column.addChild(std::move(row));
@@ -857,6 +930,13 @@ namespace viewer {
       for (const float v : {m_crop.x0, m_crop.y0, m_crop.x1, m_crop.y1}) {
         put(body, v);
       }
+      putPages(body, pages());
+      break;
+    case What::Size:
+      msg.op = preview::op::PagesSize;
+      msg.a = m_grow ? 1 : 0;
+      put(body, sheet().width);
+      put(body, sheet().height);
       putPages(body, pages());
       break;
     }

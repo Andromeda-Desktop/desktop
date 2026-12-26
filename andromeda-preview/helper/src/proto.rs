@@ -130,6 +130,9 @@ pub const OP_PAGES_IN: u32 = 42;
 /// fd = 4 f32, the part of the page to keep as fractions of its sides, then the pages; a = 1: all of the page again.
 /// Reply `OP_EDIT_REPLY`.
 pub const OP_PAGES_CROP: u32 = 43;
+/// fd = 2 f32, the sides of a sheet in points in any order, then the pages that go on it, wide ones across it; a = 1:
+/// smaller ones grow. Reply `OP_EDIT_REPLY`.
+pub const OP_PAGES_SIZE: u32 = 79;
 /// fd = page numbers as `OP_STAMPS_REPLY` has them, then the pages that get them, in place of any there; a = 1: none.
 /// Reply `OP_EDIT_REPLY`.
 pub const OP_PAGES_NUMBER: u32 = 44;

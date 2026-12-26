@@ -142,6 +142,8 @@ namespace preview {
     inline constexpr std::uint32_t PagesIn = 42;
     // fd = 4 f32, the part to keep as fractions of a page's sides, then the pages; a = 1: all of them again -> EditReply.
     inline constexpr std::uint32_t PagesCrop = 43;
+    // fd = 2 f32, the sides of a sheet in points, then the pages; a = 1: smaller ones grow -> EditReply.
+    inline constexpr std::uint32_t PagesSize = 79;
     // fd = page numbers or a watermark as StampsReply has them, then the pages; a = 1: none -> EditReply.
     inline constexpr std::uint32_t PagesNumber = 44;
     inline constexpr std::uint32_t PagesWatermark = 45;

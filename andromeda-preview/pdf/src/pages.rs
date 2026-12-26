@@ -577,6 +577,13 @@ fn tidy(doc: &mut Doc, copied: &HashMap<Id, Id>, nothing: Id) {
     }
 }
 
+/// Goes over the bytes of a picture inside the contents of a page, whose ID was just read.
+pub(crate) fn past_picture(parser: &mut Parser, data: &[u8]) {
+    let from = parser.at().min(data.len());
+    let end = data[from..].windows(4).position(|w| w[0].is_ascii_whitespace() && &w[1..3] == b"EI" && !w[3].is_ascii_alphanumeric());
+    parser.seek(end.map_or(data.len(), |e| from + e + 3));
+}
+
 /// Pages often share one list of all the fonts and pictures of the file: each keeps those it names itself.
 fn slim(doc: &mut Doc) {
     let pages = doc.pages();
@@ -596,11 +603,7 @@ fn slim(doc: &mut Doc) {
             match token {
                 Token::Value(Obj::Name(name)) => _ = named.insert(name),
                 // Over the bytes of a picture inside the contents.
-                Token::Op(op) if op == b"ID" => {
-                    let from = parser.at().min(data.len());
-                    let end = data[from..].windows(4).position(|w| w[0].is_ascii_whitespace() && &w[1..3] == b"EI" && !w[3].is_ascii_alphanumeric());
-                    parser.seek(end.map_or(data.len(), |e| from + e + 3));
-                }
+                Token::Op(op) if op == b"ID" => past_picture(&mut parser, &data),
                 _ => {}
             }
         }

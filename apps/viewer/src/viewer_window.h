@@ -157,6 +157,7 @@ namespace viewer {
     void addChapter();
     void findChapters();
     void watermarkPages();
+    void sizePages();
     void hideForGood();
     void clearForm();
     void makeForm(); // draws and changes its boxes

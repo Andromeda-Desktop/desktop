@@ -212,6 +212,15 @@ namespace viewer {
     }
   }
 
+  void ViewerWindow::sizePages() {
+    if (m_mode == Mode::Pdf) {
+      arrange();
+      if (arranging()) {
+        m_pagesView->sizes();
+      }
+    }
+  }
+
   void ViewerWindow::turnPageLeft() {
     if (arranging()) {
       m_pagesView->turn(-1);

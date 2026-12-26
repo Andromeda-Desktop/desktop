@@ -3,6 +3,7 @@
 #include "document_model.h"
 #include "helper_client.h"
 #include "page_lines.h"
+#include "page_sheet.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -35,7 +36,7 @@ namespace viewer {
   [[nodiscard]] std::vector<std::uint8_t> body(const PageNumbers& numbers, std::string_view name, const std::vector<std::size_t>& pages);
   [[nodiscard]] std::vector<std::uint8_t> body(const PageWatermark& mark, const std::vector<std::size_t>& pages);
 
-  // The popovers for what goes on every page (numbers with a header and footer, a watermark) and for cropping. Each shows a page of the document as
+  // The popovers for what goes on every page (numbers with a header and footer, a watermark), for cropping and for the size of the pages. Each shows a page of the document as
   // it will be; the document changes with the button at the end.
   class PageExtras {
   public:
@@ -51,7 +52,7 @@ namespace viewer {
     };
     explicit PageExtras(Host host);
 
-    enum class What : std::uint8_t { Numbers, Watermark, Crop };
+    enum class What : std::uint8_t { Numbers, Watermark, Crop, Size };
     void open(What what, const Node* anchor);
 
   private:
@@ -73,6 +74,9 @@ namespace viewer {
     [[nodiscard]] PageLine* picked();
     void addWatermark(Node& column, float s, float width);
     void addCrop(Node& column, float s, float width);
+    void addSize(Node& column, float s, float width);
+    [[nodiscard]] PageSize sheet() const;
+    [[nodiscard]] std::size_t changing() const; // how many of the pages have another size
     void addPages(Node& column, float s, float width);
     void addButtons(Node& column, float s, float width);
     void rebuild();
@@ -111,6 +115,9 @@ namespace viewer {
     bool m_slanted = true;
 
     RectF m_crop{0.0F, 0.0F, 1.0F, 1.0F}; // of the page's sides
+
+    std::optional<std::size_t> m_sheetKind; // of kSheets; past them: as the first page
+    bool m_grow = true;
 
     // Of the content that shows; null while it is closed.
     Node* m_sheet = nullptr;

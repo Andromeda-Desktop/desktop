@@ -861,3 +861,24 @@ fn links_are_made_changed_and_taken_away() {
     assert_eq!(helper.ask(Msg::new(proto::OP_UNDO, 0, 0, 0, 0), None).op, proto::OP_EDIT_REPLY);
     assert_eq!(now().len(), 2);
 }
+
+#[test]
+fn pages_go_on_sheets_of_one_size() {
+    let file = pages_pdf(&["One", "Two"]);
+    let helper = Helper::start(file.path());
+    let ask = |grow: u32, sheet: [f32; 2], pages: &[u32]| {
+        let mut out: Vec<u8> = sheet.iter().flat_map(|v| v.to_le_bytes()).collect();
+        out.extend(u32s(pages));
+        helper.ask_data(Msg::new(proto::OP_PAGES_SIZE, grow, 0, 0, 0), Some(body(&out)))
+    };
+    let (pages, _, depth) = edited(&ask(1, [595.0, 842.0], &[1]));
+    assert_eq!((pages, depth), (vec![1], 1));
+    let saved = helper.save();
+    let doc = poppler::Document::from_file(&glib::filename_to_uri(saved.path(), None).unwrap(), None).unwrap();
+    assert_eq!((0..2).map(|i| doc.page(i).unwrap().size()).collect::<Vec<_>>(), [(300.0, 200.0), (842.0, 595.0)]);
+    assert_eq!(said(saved.path()), ["One", "Two"]);
+    // It has that size now, there is no third page, and no such sheet.
+    for (sheet, page) in [([842.0, 595.0], 1), ([595.0, 842.0], 2), ([1.0, 842.0], 0)] {
+        assert_eq!(ask(1, sheet, &[page]).0.op, proto::OP_ERROR);
+    }
+}

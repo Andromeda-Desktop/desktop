@@ -125,6 +125,7 @@ namespace viewer {
       m_numbersButton = add("hash", "viewer.pages.numbers", [this](const Button* b) { m_extras.open(PageExtras::What::Numbers, b); });
       m_watermarkButton = add("rubber-stamp", "viewer.pages.watermark", [this](const Button* b) { m_extras.open(PageExtras::What::Watermark, b); });
       add("crop", "viewer.pages.crop", [this](const Button* b) { m_extras.open(PageExtras::What::Crop, b); });
+      m_sizeButton = add("dimensions", "viewer.pages.size", [this](const Button* b) { m_extras.open(PageExtras::What::Size, b); });
       add("file-plus", "viewer.pages.blank", [this](const Button*) { blank(); });
       m_splitButton = add("arrows-split-2", "viewer.pages.split", [this](const Button* b) { m_split.open(b); });
       row->layout(renderer);
@@ -143,7 +144,7 @@ namespace viewer {
 
   void PagesView::forget() {
     m_grid.forget();
-    m_splitButton = m_numbersButton = m_watermarkButton = nullptr;
+    m_splitButton = m_numbersButton = m_watermarkButton = m_sizeButton = nullptr;
   }
 
   void PagesView::split() {
@@ -167,6 +168,14 @@ namespace viewer {
     m_openTimer.start(kFrame, [this] {
       if (m_watermarkButton != nullptr) {
         m_extras.open(PageExtras::What::Watermark, m_watermarkButton);
+      }
+    });
+  }
+
+  void PagesView::sizes() {
+    m_openTimer.start(kFrame, [this] {
+      if (m_sizeButton != nullptr) {
+        m_extras.open(PageExtras::What::Size, m_sizeButton);
       }
     });
   }

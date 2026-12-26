@@ -8,6 +8,7 @@ use crate::proto::{ERR_BAD_REQUEST, ERR_DECODE, ERR_RANGE, Msg, OP_EDIT_REPLY, O
 use andromeda_pdf::doc::Doc;
 use andromeda_pdf::pages;
 use andromeda_pdf::photo::{self, Photo};
+use andromeda_pdf::sized;
 use andromeda_pdf::stamp::{self, Line, Numbers, Watermark};
 use rustix::fd::OwnedFd;
 use std::io::Write;
@@ -143,6 +144,19 @@ impl Pdf {
         let which = list(&r)?;
         let doc = self.engine()?;
         let taken = if whole { pages::uncrop(doc, &which) } else { pages::crop(doc, &which, area) };
+        self.paged(taken, 0)
+    }
+
+    /// Pages on sheets of one size, as `OP_PAGES_SIZE` says.
+    ///
+    /// # Errors
+    /// `ERR_RANGE` when nothing had to change or a page is not there, `ERR_BAD_REQUEST` for a malformed body.
+    pub fn size_pages(&mut self, grow: bool, fd: Option<OwnedFd>) -> Reply {
+        let body = read_body(fd)?;
+        let mut r = Reader { bytes: &body };
+        let sheet = (r.f64()?, r.f64()?);
+        let which = list(&r)?;
+        let taken = sized::resize(self.engine()?, &which, sheet, grow);
         self.paged(taken, 0)
     }
 
