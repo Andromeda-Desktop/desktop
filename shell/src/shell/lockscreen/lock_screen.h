@@ -233,7 +233,6 @@ private:
   void releaseLockObject(LockLifecycle::Wire wire);
   [[nodiscard]] bool unlocking() const noexcept { return m_lifecycle.phase() == LockLifecycle::Phase::Unlocking; }
   [[nodiscard]] bool starting() const noexcept { return m_lifecycle.phase() == LockLifecycle::Phase::Starting; }
-  [[nodiscard]] bool deferred() const noexcept { return m_lifecycle.phase() == LockLifecycle::Phase::Deferred; }
   void clearInstances();
   void updatePromptOnSurfaces();
   void updateIndicatorsOnSurfaces();

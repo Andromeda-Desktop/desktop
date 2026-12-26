@@ -11,7 +11,6 @@ class LockLifecycle {
 public:
   enum class Phase : std::uint8_t {
     Idle,
-    Deferred,   // lock wanted, no usable output yet
     Starting,   // inside lock(), before the lock object exists
     Pending,    // lock object sent, compositor has not answered
     Cancelling, // unlock wanted while Pending: tear down on the answer
@@ -19,7 +18,6 @@ public:
     Unlocking,  // exit transition running
   };
   enum class Event : std::uint8_t {
-    Defer,
     Start,
     Requested,
     Locked,   // compositor `locked`
@@ -39,13 +37,9 @@ public:
   // resume, an unlock attempt) closes it for the rest of that lock, and only the lock's end clears it.
   enum class Grace : std::uint8_t { None, Open, Revoked };
 
-  // What one lock request carries through a deferral: a lock that waited for an output resumes with its reason,
-  // its relock mode (the compositor already holds a secure blank) and its grace, instead of starting over.
   struct Request {
     Relock reason = Relock::None;
-    bool relock = false;
-    Grace grace = Grace::None;
-    std::int64_t graceFrom = 0; // CLOCK_BOOTTIME millis the grace opened at
+    bool relock = false; // the compositor already holds a secure blank
   };
 
   struct Step {
@@ -55,10 +49,10 @@ public:
 
   [[nodiscard]] Phase phase() const noexcept { return m_phase; }
   [[nodiscard]] Relock queuedRelock() const noexcept { return m_queued.reason; }
-  // The reason of the lock that runs or waits for an output; None while Idle.
+  // The reason of the lock that runs; None while Idle.
   [[nodiscard]] Relock reason() const noexcept { return m_reason; }
 
-  // Start or Defer with a reason; a lock that already runs or waits keeps the stronger one.
+  // Start with a reason; a lock that already runs keeps the stronger one.
   Step on(Event event, Relock reason) noexcept {
     const Step step = on(event);
     if (step.accepted) {
@@ -66,7 +60,7 @@ public:
     }
     return step;
   }
-  // Start or Defer with a request. A relock starts with its grace revoked: the compositor already held the session
+  // Start with a request. A relock starts with its grace revoked: the compositor already held the session
   // locked, so no passwordless window follows it. Any other request opens its grace now.
   Step begin(Event event, const Request& request, std::int64_t nowMillis) noexcept {
     const Step step = on(event, request.reason);
@@ -76,22 +70,16 @@ public:
     }
     return step;
   }
-  [[nodiscard]] Request request() const noexcept {
-    return {.reason = m_reason, .relock = m_relockMode, .grace = m_grace, .graceFrom = m_graceFrom};
-  }
-  // Carries an earlier request's facts into the lock that now starts or waits; Idle ignores it. The reason only
-  // strengthens, a relock stays a relock, and a revoked grace stays revoked.
+  // A request that joins the lock that starts or runs; Idle ignores it. The reason only strengthens, and a relock stays
+  // a relock without a grace.
   void resume(const Request& request) noexcept {
     if (m_phase == Phase::Idle) {
       return;
     }
     require(request.reason);
     m_relockMode = m_relockMode || request.relock;
-    if (request.grace == Grace::Revoked || request.relock) {
+    if (request.relock) {
       m_grace = Grace::Revoked;
-    } else if (request.grace == Grace::Open && m_grace == Grace::None) {
-      m_grace = Grace::Open;
-      m_graceFrom = request.graceFrom;
     }
   }
   [[nodiscard]] bool relockMode() const noexcept { return m_relockMode; }
@@ -126,7 +114,7 @@ public:
   // The compositor has confirmed the lock (locked event received).
   [[nodiscard]] bool locked() const noexcept { return m_phase == Phase::Locked || m_phase == Phase::Unlocking; }
   // The session is locked or a lock is on its way, including a relock queued behind a teardown. When false, a
-  // lock request starts a lock (Idle, Deferred) or queues one (Unlocking, Cancelling).
+  // lock request starts a lock (Idle) or queues one (Unlocking, Cancelling).
   [[nodiscard]] bool lockAhead() const noexcept {
     return m_phase == Phase::Starting || m_phase == Phase::Pending || m_phase == Phase::Locked
         || m_queued.reason != Relock::None;
@@ -159,28 +147,11 @@ public:
     }
     switch (m_phase) {
     case Idle:
-      if (event == Event::Defer) {
-        return go(Deferred);
-      }
       if (event == Event::Start) {
         return go(Starting);
-      }
-      break;
-    case Deferred:
-      if (event == Event::Defer) {
-        return go(Deferred);
-      }
-      if (event == Event::Start) {
-        return go(Starting);
-      }
-      if (event == Event::Unlock || event == Event::Fail) {
-        return idle(Wire::None);
       }
       break;
     case Starting:
-      if (event == Event::Defer) {
-        return go(Deferred);
-      }
       if (event == Event::Requested) {
         return go(Pending);
       }
