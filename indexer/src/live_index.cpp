@@ -49,7 +49,7 @@ namespace andromeda::index {
     m_roots.push_back({.path = path.string(), .device = read ? st.st_dev : 0, .opened = opened});
   }
 
-  void LiveIndex::setRoots(const SearchRoots& roots) {
+  bool LiveIndex::setRoots(const SearchRoots& roots) {
     // The kernel drops the watches of an unmounted drive: an opened drive whose root lost its watch was taken out, and
     // the one there now may be another.
     readEvents();
@@ -73,10 +73,10 @@ namespace andromeda::index {
       });
       m_db.removeTree(root.path);
     }
-    m_db.commit();
+    bool written = m_db.commit();
     std::vector<std::filesystem::path> all = roots.kept;
     all.insert(all.end(), roots.opened.begin(), roots.opened.end());
-    m_db.setRoots(all);
+    written = m_db.setRoots(all) && written;
     m_roots.clear();
     for (const std::filesystem::path& root : roots.kept) {
       addRoot(root, false);
@@ -90,6 +90,7 @@ namespace andromeda::index {
         markDirty(*id, root.path);
       }
     }
+    return written;
   }
 
   const LiveIndex::Root* LiveIndex::rootOf(const std::string& path) const {
@@ -203,12 +204,18 @@ namespace andromeda::index {
       return true;
     }
     const auto until = deadline(budget);
+    std::vector<decltype(m_dirty)::node_type> read;
     m_db.begin();
     do {
-      const auto next = m_dirty.extract(m_dirty.begin());
-      rescan(next.key().second, next.mapped());
-    } while (!m_dirty.empty() && std::chrono::steady_clock::now() < until);
-    m_db.commit();
+      read.push_back(m_dirty.extract(m_dirty.begin()));
+      rescan(read.back().key().second, read.back().mapped());
+    } while (!m_dirty.empty() && !m_db.failed() && std::chrono::steady_clock::now() < until);
+    m_writeFailed = !m_db.commit();
+    if (m_writeFailed) {
+      for (auto& folder : read) {
+        m_dirty.insert(std::move(folder));
+      }
+    }
     return m_dirty.empty();
   }
 

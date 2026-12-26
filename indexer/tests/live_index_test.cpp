@@ -7,12 +7,14 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/inotify.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -138,6 +140,19 @@ int main() {
   close(reads);
   live.sweep();
   check(found(db, "raced", "raced.txt"), "a file added while its folder is read is found by the next sweep");
+
+  // The disk is full while a folder is rescanned.
+  write(root / "Documents/while-full.txt");
+  std::signal(SIGXFSZ, SIG_IGN);
+  rlimit before{};
+  getrlimit(RLIMIT_FSIZE, &before);
+  const rlimit none{.rlim_cur = 0, .rlim_max = before.rlim_max};
+  setrlimit(RLIMIT_FSIZE, &none);
+  settle(live, fd);
+  check(live.writeFailed() && live.dirty(), "a folder that could not be written stays dirty");
+  setrlimit(RLIMIT_FSIZE, &before);
+  live.flush();
+  check(!live.writeFailed() && !live.dirty() && found(db, "while-full", "while-full.txt"), "and is written later");
 
   fs::create_directories(root / "Documents/repo");
   write(root / "Documents/repo/code-file.c");

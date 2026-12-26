@@ -16,6 +16,7 @@
 #include <cstring>
 #include <format>
 #include <limits>
+#include <utility>
 
 namespace andromeda::index {
 
@@ -311,9 +312,7 @@ namespace andromeda::index {
     const bool stamped = version == 0 || version == kUpgradedVersion;
     const std::string stamp = stamped ? std::format("PRAGMA user_version = {}", kSchemaVersion) : std::string();
     m_changes.fill(static_cast<std::uint64_t>(std::chrono::system_clock::now().time_since_epoch().count()));
-    if (!opened || sqlite3_exec(m_db, pragmas, nullptr, nullptr, nullptr) != SQLITE_OK
-        || sqlite3_exec(m_db, kSchema, nullptr, nullptr, nullptr) != SQLITE_OK
-        || sqlite3_exec(m_db, stamp.c_str(), nullptr, nullptr, nullptr) != SQLITE_OK) {
+    if (!opened || !write(pragmas) || !write(kSchema) || !write(stamp.c_str())) {
       std::fprintf(stderr, "andromeda-index: %s: %s\n", file.c_str(), m_db != nullptr ? sqlite3_errmsg(m_db) : "open failed");
       sqlite3_close(m_db);
       m_db = nullptr;
@@ -342,10 +341,9 @@ namespace andromeda::index {
   }
 
   bool IndexDb::run(const std::string& sql) {
-    if (sqlite3_exec(m_db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK) {
+    if (write(sql.c_str())) {
       return true;
     }
-    std::fprintf(stderr, "andromeda-index: %s\n", sqlite3_errmsg(m_db));
     if (sqlite3_get_autocommit(m_db) == 0) {
       sqlite3_exec(m_db, "ROLLBACK", nullptr, nullptr, nullptr);
     }
@@ -355,14 +353,55 @@ namespace andromeda::index {
   std::int64_t IndexDb::number(const char* sql) const {
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr);
-    const std::int64_t value = sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 0;
+    const std::int64_t value = step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 0;
     sqlite3_finalize(stmt);
     return value;
   }
 
+  int IndexDb::checked(int result) const {
+    const int kind = result & 0xff;
+    // A row that is there already is left as it is.
+    if (kind == SQLITE_OK || kind == SQLITE_ROW || kind == SQLITE_DONE || kind == SQLITE_CONSTRAINT) {
+      return result;
+    }
+    std::fprintf(stderr, "andromeda-index: %s\n", sqlite3_errmsg(m_db));
+    m_lost = true;
+    m_failed = m_writing;
+    return result;
+  }
+
+  int IndexDb::step(sqlite3_stmt* stmt) const { return checked(stmt != nullptr ? sqlite3_step(stmt) : sqlite3_errcode(m_db)); }
+
+  void IndexDb::write(sqlite3_stmt* stmt) {
+    if (!m_failed) {
+      step(stmt);
+    }
+  }
+
+  bool IndexDb::write(const char* sql) {
+    return !m_failed && checked(sqlite3_exec(m_db, sql, nullptr, nullptr, nullptr)) == SQLITE_OK;
+  }
+
   // IMMEDIATE: a transaction that reads first and writes later fails at once when the content worker wrote in between.
-  void IndexDb::begin() { sqlite3_exec(m_db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr); }
-  void IndexDb::commit() { sqlite3_exec(m_db, "COMMIT", nullptr, nullptr, nullptr); }
+  void IndexDb::begin() {
+    m_writing = true;
+    write("BEGIN IMMEDIATE");
+  }
+
+  bool IndexDb::commit() {
+    write("COMMIT");
+    m_writing = false;
+    if (!std::exchange(m_failed, false)) {
+      return true;
+    }
+    if (sqlite3_get_autocommit(m_db) == 0) {
+      sqlite3_exec(m_db, "ROLLBACK", nullptr, nullptr, nullptr);
+    }
+    // The names in memory are ahead of the rows: the next query reads them again, and so does an app that keeps them.
+    m_loaded = false;
+    std::ranges::for_each(m_changes, [](std::uint64_t& number) { ++number; });
+    return false;
+  }
 
   void IndexDb::insert(std::int64_t id, std::int64_t parent, std::string_view name, std::int64_t mtime, std::int64_t size,
                        EntryType type) {
@@ -372,17 +411,20 @@ namespace andromeda::index {
     sqlite3_bind_int64(m_insert, 4, mtime);
     sqlite3_bind_int64(m_insert, 5, size);
     sqlite3_bind_int(m_insert, 6, static_cast<int>(type));
-    sqlite3_step(m_insert);
+    write(m_insert);
     sqlite3_reset(m_insert);
   }
 
-  void IndexDb::finishBulk() { sqlite3_exec(m_db, "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;", nullptr, nullptr, nullptr); }
+  bool IndexDb::finishBulk() {
+    write("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+    return !m_lost;
+  }
 
   std::string IndexDb::pathOf(std::int64_t id) const {
     std::vector<std::string> parts;
     while (id != 0) {
       sqlite3_bind_int64(m_parentOf, 1, id);
-      if (sqlite3_step(m_parentOf) != SQLITE_ROW) {
+      if (step(m_parentOf) != SQLITE_ROW) {
         sqlite3_reset(m_parentOf);
         return {};
       }
@@ -403,7 +445,7 @@ namespace andromeda::index {
     sqlite3_prepare_v2(m_db, "SELECT id, name FROM files WHERE parent = 0", -1, &stmt, nullptr);
     std::optional<std::int64_t> id;
     std::size_t rootLength = 0;
-    while (sqlite3_step(stmt) == SQLITE_ROW) {
+    while (step(stmt) == SQLITE_ROW) {
       const std::string_view name = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1));
       const bool prefix = path == name || (path.starts_with(name) && (name.ends_with('/') || path[name.size()] == '/'));
       if (prefix && name.size() >= rootLength) {
@@ -425,7 +467,7 @@ namespace andromeda::index {
       }
       sqlite3_bind_int64(m_child, 1, *id);
       sqlite3_bind_text(m_child, 2, part.data(), static_cast<int>(part.size()), SQLITE_STATIC);
-      const bool found = sqlite3_step(m_child) == SQLITE_ROW;
+      const bool found = step(m_child) == SQLITE_ROW;
       id = found ? std::optional(sqlite3_column_int64(m_child, 0)) : std::nullopt;
       sqlite3_reset(m_child);
       if (!found) {
@@ -438,7 +480,7 @@ namespace andromeda::index {
   std::int64_t IndexDb::add(std::int64_t parent, std::string_view name, std::int64_t mtime, std::int64_t size, EntryType type) {
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(m_db, "SELECT coalesce(max(id), 0) + 1 FROM files", -1, &stmt, nullptr);
-    std::int64_t id = sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 1;
+    std::int64_t id = step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 1;
     sqlite3_finalize(stmt);
     // A removed newest entry still sits in memory; its id must not be given out again.
     if (m_loaded && !m_entries.empty()) {
@@ -458,7 +500,7 @@ namespace andromeda::index {
     sqlite3_bind_int64(stmt, 1, id);
     sqlite3_bind_int64(stmt, 2, mtime);
     sqlite3_bind_int64(stmt, 3, size);
-    sqlite3_step(stmt);
+    write(stmt);
     sqlite3_finalize(stmt);
     if (NameEntry* entry = entryOf(id)) {
       entry->mtime = seconds(mtime);
@@ -471,7 +513,7 @@ namespace andromeda::index {
     sqlite3_prepare_v2(m_db, "UPDATE files SET is_dir = ?2 WHERE id = ?1 AND is_dir != ?2", -1, &stmt, nullptr);
     sqlite3_bind_int64(stmt, 1, id);
     sqlite3_bind_int(stmt, 2, static_cast<int>(type));
-    sqlite3_step(stmt);
+    write(stmt);
     sqlite3_finalize(stmt);
     NameEntry* entry = entryOf(id);
     const FileKind kind = fileKind({}, type);
@@ -503,7 +545,7 @@ namespace andromeda::index {
     return (version == kSchemaVersion || version == kUpgradedVersion) && first == home.string();
   }
 
-  void IndexDb::setRoots(const std::vector<std::filesystem::path>& roots) {
+  bool IndexDb::setRoots(const std::vector<std::filesystem::path>& roots) {
     begin();
     std::vector<std::string> held;
     for (const Child& root : children(0)) {
@@ -518,14 +560,14 @@ namespace andromeda::index {
         add(0, root.string(), 0, 0, EntryType::Folder);
       }
     }
-    commit();
+    return commit();
   }
 
   bool IndexDb::hasChildren(std::int64_t id) const {
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(m_db, "SELECT 1 FROM files WHERE parent = ?1 LIMIT 1", -1, &stmt, nullptr);
     sqlite3_bind_int64(stmt, 1, id);
-    const bool found = sqlite3_step(stmt) == SQLITE_ROW;
+    const bool found = step(stmt) == SQLITE_ROW;
     sqlite3_finalize(stmt);
     return found;
   }
@@ -541,7 +583,7 @@ namespace andromeda::index {
       return rows;
     sqlite3_bind_int64(stmt, 1, *parent);
     sqlite3_bind_int(stmt, 2, limit);
-    while (sqlite3_step(stmt) == SQLITE_ROW) {
+    while (step(stmt) == SQLITE_ROW) {
       const auto* name = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0));
       rows.push_back({.path = (std::filesystem::path(folder) / name).string(), .name = name,
                       .mtime = sqlite3_column_int64(stmt, 1), .size = sqlite3_column_int64(stmt, 2)});
@@ -555,7 +597,7 @@ namespace andromeda::index {
     sqlite3_prepare_v2(m_db, "SELECT id, name, mtime, size, is_dir FROM files WHERE parent = ?1", -1, &stmt, nullptr);
     sqlite3_bind_int64(stmt, 1, parent);
     std::vector<Child> out;
-    while (sqlite3_step(stmt) == SQLITE_ROW) {
+    while (step(stmt) == SQLITE_ROW) {
       out.push_back({
           .id = sqlite3_column_int64(stmt, 0),
           .name = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1)),
@@ -578,7 +620,7 @@ namespace andromeda::index {
         -1, &stmt, nullptr
     );
     std::vector<Folder> out;
-    while (sqlite3_step(stmt) == SQLITE_ROW) {
+    while (step(stmt) == SQLITE_ROW) {
       out.push_back({
           .id = sqlite3_column_int64(stmt, 0),
           .path = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1)),
@@ -597,7 +639,7 @@ namespace andromeda::index {
 
   void IndexDb::removeTree(std::int64_t id) {
     // External-content FTS5 needs the old value to delete a row from the index.
-    sqlite3_exec(m_db, "CREATE TEMP TABLE IF NOT EXISTS doomed(id INTEGER PRIMARY KEY); DELETE FROM doomed;", nullptr, nullptr, nullptr);
+    write("CREATE TEMP TABLE IF NOT EXISTS doomed(id INTEGER PRIMARY KEY); DELETE FROM doomed;");
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(
         m_db,
@@ -606,11 +648,11 @@ namespace andromeda::index {
         -1, &stmt, nullptr
     );
     sqlite3_bind_int64(stmt, 1, id);
-    sqlite3_step(stmt);
+    write(stmt);
     sqlite3_finalize(stmt);
     if (m_loaded) {
       sqlite3_prepare_v2(m_db, "SELECT id FROM doomed", -1, &stmt, nullptr);
-      while (sqlite3_step(stmt) == SQLITE_ROW) {
+      while (step(stmt) == SQLITE_ROW) {
         if (NameEntry* entry = entryOf(sqlite3_column_int64(stmt, 0)); entry != nullptr && !entry->removed) {
           changed(static_cast<std::size_t>(entry - m_entries.data()));
           entry->removed = true;
@@ -619,11 +661,9 @@ namespace andromeda::index {
       }
       sqlite3_finalize(stmt);
     }
-    sqlite3_exec(m_db,
-                 "DELETE FROM content WHERE rowid IN (SELECT id FROM doomed);"
-                 "DELETE FROM extracted WHERE id IN (SELECT id FROM doomed);"
-                 "DELETE FROM files WHERE id IN (SELECT id FROM doomed);",
-                 nullptr, nullptr, nullptr);
+    write("DELETE FROM content WHERE rowid IN (SELECT id FROM doomed);"
+          "DELETE FROM extracted WHERE id IN (SELECT id FROM doomed);"
+          "DELETE FROM files WHERE id IN (SELECT id FROM doomed);");
     // Removed names stay in m_folded as dead space until it is half dead.
     if (m_removed * 2 > m_entries.size()) {
       m_loaded = false;
@@ -644,7 +684,7 @@ namespace andromeda::index {
     sqlite3_stmt* stmt = nullptr;
     // Exact sizes up front: growth by doubling would leave up to twice the memory in the heap.
     sqlite3_prepare_v2(m_db, "SELECT count(*), coalesce(sum(length(CAST(name AS BLOB))), 0) FROM files", -1, &stmt, nullptr);
-    if (sqlite3_step(stmt) == SQLITE_ROW) {
+    if (step(stmt) == SQLITE_ROW) {
       const auto names = static_cast<std::size_t>(sqlite3_column_int64(stmt, 0)) + 64;
       m_entries.reserve(names);
       m_offsets.reserve(names);
@@ -653,7 +693,7 @@ namespace andromeda::index {
     }
     sqlite3_finalize(stmt);
     sqlite3_prepare_v2(m_db, "SELECT id, name, mtime, is_dir, parent FROM files ORDER BY id", -1, &stmt, nullptr);
-    while (sqlite3_step(stmt) == SQLITE_ROW) {
+    while (step(stmt) == SQLITE_ROW) {
       const auto* name = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1));
       appendName(sqlite3_column_int64(stmt, 0), sqlite3_column_int64(stmt, 4),
                  {name, static_cast<std::size_t>(sqlite3_column_bytes(stmt, 1))}, sqlite3_column_int64(stmt, 2),
@@ -765,7 +805,7 @@ namespace andromeda::index {
         continue;
       }
       sqlite3_bind_int64(m_row, 1, entry.id);
-      if (sqlite3_step(m_row) == SQLITE_ROW && sqlite3_column_int64(m_row, 2) > 0) {
+      if (step(m_row) == SQLITE_ROW && sqlite3_column_int64(m_row, 2) > 0) {
         page.rows.push_back({
             .path = pathOf(entry.id),
             .name = reinterpret_cast<const char*>(sqlite3_column_text(m_row, 0)),
@@ -948,7 +988,7 @@ namespace andromeda::index {
     std::vector<FileRow> rows;
     for (std::size_t i = 0; i < hits.size(); ++i) {
       sqlite3_bind_int64(m_row, 1, hits[i].id);
-      if (sqlite3_step(m_row) == SQLITE_ROW) {
+      if (step(m_row) == SQLITE_ROW) {
         rows.push_back({
             .path = pathOf(hits[i].id),
             .name = reinterpret_cast<const char*>(sqlite3_column_text(m_row, 0)),
@@ -988,7 +1028,7 @@ namespace andromeda::index {
     sqlite3_bind_int64(stmt, 3, after != nullptr ? after->mtime : kNewest);
     sqlite3_bind_int64(stmt, 4, after != nullptr ? after->id : kNewest);
     std::vector<ContentTask> tasks;
-    while (sqlite3_step(stmt) == SQLITE_ROW) {
+    while (step(stmt) == SQLITE_ROW) {
       tasks.push_back({.id = sqlite3_column_int64(stmt, 0), .mtime = sqlite3_column_int64(stmt, 1), .path = {}});
     }
     sqlite3_finalize(stmt);
@@ -1003,7 +1043,7 @@ namespace andromeda::index {
     sqlite3_prepare_v2(m_db, "SELECT 1 FROM pending WHERE id = ?1 AND mtime = ?2", -1, &stmt, nullptr);
     sqlite3_bind_int64(stmt, 1, id);
     sqlite3_bind_int64(stmt, 2, mtime);
-    const bool needed = sqlite3_step(stmt) == SQLITE_ROW;
+    const bool needed = step(stmt) == SQLITE_ROW;
     sqlite3_finalize(stmt);
     return needed;
   }
@@ -1012,7 +1052,7 @@ namespace andromeda::index {
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(m_db, "INSERT OR REPLACE INTO extracted(id, mtime, state) VALUES (?1, 0, 3)", -1, &stmt, nullptr);
     sqlite3_bind_int64(stmt, 1, id);
-    sqlite3_step(stmt);
+    write(stmt);
     sqlite3_finalize(stmt);
   }
 
@@ -1024,40 +1064,44 @@ namespace andromeda::index {
                        -1, &stmt, nullptr);
     sqlite3_bind_int64(stmt, 1, id);
     sqlite3_bind_int64(stmt, 2, mtime);
-    sqlite3_step(stmt);
+    write(stmt);
     sqlite3_finalize(stmt);
   }
 
-  void IndexDb::storeContent(std::int64_t id, std::int64_t mtime, const std::optional<std::string>& text) {
+  bool IndexDb::storeContent(std::int64_t id, std::int64_t mtime, const std::optional<std::string>& text) {
     // IMMEDIATE: the write lock from the start, so the live index cannot remove the file between check and write.
-    sqlite3_exec(m_db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
+    begin();
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(m_db, "SELECT 1 FROM files WHERE id = ?1", -1, &stmt, nullptr);
     sqlite3_bind_int64(stmt, 1, id);
-    const bool exists = sqlite3_step(stmt) == SQLITE_ROW;
+    const bool exists = step(stmt) == SQLITE_ROW;
     sqlite3_finalize(stmt);
     if (!exists) {
-      commit();
-      return;
+      return commit();
     }
     sqlite3_prepare_v2(m_db, "DELETE FROM content WHERE rowid = ?1", -1, &stmt, nullptr);
     sqlite3_bind_int64(stmt, 1, id);
-    sqlite3_step(stmt);
+    write(stmt);
     sqlite3_finalize(stmt);
     if (text && !text->empty()) {
       sqlite3_prepare_v2(m_db, "INSERT INTO content(rowid, body) VALUES (?1, ?2)", -1, &stmt, nullptr);
       sqlite3_bind_int64(stmt, 1, id);
       sqlite3_bind_text(stmt, 2, text->data(), static_cast<int>(text->size()), SQLITE_STATIC);
-      sqlite3_step(stmt);
+      write(stmt);
       sqlite3_finalize(stmt);
     }
     sqlite3_prepare_v2(m_db, "INSERT OR REPLACE INTO extracted(id, mtime, state) VALUES (?1, ?2, ?3)", -1, &stmt, nullptr);
     sqlite3_bind_int64(stmt, 1, id);
     sqlite3_bind_int64(stmt, 2, mtime);
     sqlite3_bind_int(stmt, 3, text ? 1 : 2);
-    sqlite3_step(stmt);
+    write(stmt);
     sqlite3_finalize(stmt);
-    commit();
+    if (commit()) {
+      return true;
+    }
+    // markExtracting() took the file off the list.
+    run(std::format("INSERT OR REPLACE INTO extracted SELECT id, -1, 4 FROM extracted WHERE id = {} AND state IN (0, 5)", id));
+    return false;
   }
 
   void IndexDb::releaseMemory() { sqlite3_db_release_memory(m_db); }
@@ -1097,7 +1141,7 @@ namespace andromeda::index {
     const auto most = static_cast<std::size_t>(limit);
     std::vector<FileRow> rows;
     std::vector<FileRow> inProjects;
-    while (rows.size() < most && sqlite3_step(stmt) == SQLITE_ROW) {
+    while (rows.size() < most && step(stmt) == SQLITE_ROW) {
       const std::int64_t id = sqlite3_column_int64(stmt, 0);
       const NameEntry* entry = entryOf(id);
       std::vector<FileRow>& list = entry != nullptr && entry->project ? inProjects : rows;
@@ -1130,7 +1174,7 @@ namespace andromeda::index {
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(m_db, "SELECT 1 FROM extracted WHERE id = ?1 AND state = 1", -1, &stmt, nullptr);
     sqlite3_bind_int64(stmt, 1, *id);
-    const bool has = sqlite3_step(stmt) == SQLITE_ROW;
+    const bool has = step(stmt) == SQLITE_ROW;
     sqlite3_finalize(stmt);
     return has;
   }
@@ -1138,7 +1182,7 @@ namespace andromeda::index {
   std::int64_t IndexDb::count() const {
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(m_db, "SELECT count(*) FROM files", -1, &stmt, nullptr);
-    const std::int64_t n = sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 0;
+    const std::int64_t n = step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 0;
     sqlite3_finalize(stmt);
     return n;
   }
