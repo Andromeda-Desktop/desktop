@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,30 @@ namespace photo_edit {
   };
   inline constexpr std::array<const char*, 7> kMarkNames{"pen", "marker", "arrow", "box", "text", "blur", "solid"};
 
+  struct Picture {
+    std::vector<std::uint8_t> rgba;
+    int width = 0;
+    int height = 0;
+    bool operator==(const Picture&) const = default;
+  };
+  // A place that something was taken out of, and the pixels that stand there now. photo_fill.h works them out once, so a
+  // saved edit gives the same picture again.
+  struct Patch {
+    int x = 0; // its top left corner on the untouched photo, in pixels
+    int y = 0;
+    int attempt = 0; // how often another filling was asked for
+    Picture picture; // alpha 255 = it stands here, 0 = the photo's own pixel does
+    bool operator==(const Patch&) const = default;
+  };
+  using PatchPtr = std::shared_ptr<const Patch>; // never null in a recipe
+  struct Size {
+    int width = 0;
+    int height = 0;
+  };
+  // Lays the patches on the rgba of a rectangle of the photo that begins at left, top.
+  void mend(std::uint8_t* rgba, Size size, int left, int top, std::span<const PatchPtr> patches);
+  inline constexpr std::size_t kMostPatches = 100;
+
   // Which pixels of the untouched photo belong to a part of it, 255 = all of the pixel.
   struct Mask {
     int width = 0;
@@ -93,9 +118,10 @@ namespace photo_edit {
   };
   inline constexpr std::size_t kMostParts = 8;
 
-  // What people changed, always counted from the untouched photo. Applied in this order: quarter turns, mirror,
-  // straighten, crop, light, the parts' light.
+  // What people changed, always counted from the untouched photo. Applied in this order: what was taken out, quarter turns,
+  // mirror, straighten, crop, light, the parts' light.
   struct Recipe {
+    std::vector<PatchPtr> patches{}; // the later ones on top; the same ones are equal
     int turns = 0;       // quarter turns clockwise, 0 to 3
     bool mirror = false; // left and right swapped, after the turns
     float degrees = 0.0F; // straighten, clockwise, -kMaxDegrees to kMaxDegrees
@@ -119,10 +145,6 @@ namespace photo_edit {
 
   inline constexpr float kMaxDegrees = 45.0F;
 
-  struct Size {
-    int width = 0;
-    int height = 0;
-  };
   // The photo's size after its quarter turns.
   [[nodiscard]] Size turnedSize(Size photo, int turns);
   // The size of the finished picture in pixels, at least 1 x 1.
@@ -181,11 +203,6 @@ namespace photo_edit {
   // Brightness and contrast that suit the photo, read from a sample of its pixels. The rest of the recipe is kept.
   [[nodiscard]] Recipe automatic(Recipe recipe, const std::uint8_t* rgba, Size size);
 
-  struct Picture {
-    std::vector<std::uint8_t> rgba;
-    int width = 0;
-    int height = 0;
-  };
   // Where the pixel x, y of the turned photo stands in the untouched one, counted in pixels.
   [[nodiscard]] std::size_t pixelAt(Size photo, const Recipe& recipe, int x, int y);
 
@@ -197,5 +214,7 @@ namespace photo_edit {
   [[nodiscard]] Picture shrunk(const std::uint8_t* rgba, Size size, int width, int height);
   // At most `longest` pixels on its longer side; a smaller picture stays as it is.
   [[nodiscard]] Picture preview(const std::uint8_t* rgba, Size size, int longest);
+  // That preview of a photo with the patches on it.
+  [[nodiscard]] Picture mended(Picture preview, const std::uint8_t* rgba, Size size, std::span<const PatchPtr> patches);
 
 } // namespace photo_edit

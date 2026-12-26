@@ -192,6 +192,12 @@ namespace photo_edit {
     for (Part& part : r.parts) {
       part.grade = cleanedGrade(part.grade);
     }
+    std::erase_if(r.patches, [&photo](const PatchPtr& patch) {
+      return !patch || patch->x < 0 || patch->y < 0 || patch->picture.width < 1 || patch->picture.height < 1 || patch->picture.width > photo.width - patch->x ||
+          patch->picture.height > photo.height - patch->y ||
+          patch->picture.rgba.size() != static_cast<std::size_t>(patch->picture.width) * static_cast<std::size_t>(patch->picture.height) * 4;
+    });
+    r.patches.resize(std::min(r.patches.size(), kMostPatches));
     r.marks = cleanedMarks(std::move(r.marks));
     r.cw = within(r.cw, 1e-3F, 1.0F, 1.0F);
     r.ch = within(r.ch, 1e-3F, 1.0F, 1.0F);
@@ -470,10 +476,60 @@ namespace photo_edit {
     return recipe;
   }
 
+  void mend(std::uint8_t* rgba, Size size, int left, int top, std::span<const PatchPtr> patches) {
+    for (const PatchPtr& patch : patches) {
+      const Picture& p = patch->picture;
+      const int from = std::max(0, left - patch->x);
+      const int to = std::min(p.width, left + size.width - patch->x);
+      for (int y = std::max(0, top - patch->y); y < std::min(p.height, top + size.height - patch->y); ++y) {
+        const std::uint8_t* source = p.rgba.data() + (((static_cast<std::size_t>(y) * static_cast<std::size_t>(p.width)) + static_cast<std::size_t>(from)) * 4);
+        std::uint8_t* out = rgba +
+            (((static_cast<std::size_t>(patch->y + y - top) * static_cast<std::size_t>(size.width)) + static_cast<std::size_t>(patch->x + from - left)) * 4);
+        for (int x = from; x < to; ++x, source += 4, out += 4) {
+          if (source[3] != 0) {
+            std::memcpy(out, source, 4);
+          }
+        }
+      }
+    }
+  }
+
   Picture render(const std::uint8_t* rgba, Size photo, const Recipe& recipe, unsigned threads) {
     Picture out;
     if (rgba == nullptr || photo.width <= 0 || photo.height <= 0) {
       return out;
+    }
+    if (!recipe.patches.empty() && recipe.degrees == 0.0F && recipe.parts.empty()) {
+      // Only the pixels that will show: a zoom asks for a small part of a large photo.
+      const Size whole = turnedSize(photo, recipe.turns);
+      const Size wanted = resultSize(photo, recipe);
+      const Frame f = frameOf(recipe, whole);
+      const int left = std::clamp(static_cast<int>(std::lround(f.left + (static_cast<float>(whole.width) / 2.0F))), 0, whole.width - wanted.width);
+      const int top = std::clamp(static_cast<int>(std::lround(f.top + (static_cast<float>(whole.height) / 2.0F))), 0, whole.height - wanted.height);
+      const auto a = pixelAt(photo, recipe, left, top);
+      const auto b = pixelAt(photo, recipe, left + wanted.width - 1, top + wanted.height - 1);
+      const auto across = static_cast<std::size_t>(photo.width);
+      const auto [x0, x1] = std::minmax({a % across, b % across});
+      const auto [y0, y1] = std::minmax({a / across, b / across});
+      const Size part{.width = static_cast<int>(x1 - x0) + 1, .height = static_cast<int>(y1 - y0) + 1};
+      std::vector<std::uint8_t> pixels(static_cast<std::size_t>(part.width) * static_cast<std::size_t>(part.height) * 4);
+      const std::size_t row = static_cast<std::size_t>(part.width) * 4;
+      for (std::size_t y = y0; y <= y1; ++y) {
+        std::memcpy(pixels.data() + ((y - y0) * row), rgba + (((y * across) + x0) * 4), row);
+      }
+      mend(pixels.data(), part, static_cast<int>(x0), static_cast<int>(y0), recipe.patches);
+      Recipe rest;
+      rest.turns = recipe.turns;
+      rest.mirror = recipe.mirror;
+      rest.grade = recipe.grade;
+      return render(pixels.data(), part, rest, threads);
+    }
+    if (!recipe.patches.empty()) {
+      std::vector<std::uint8_t> pixels(rgba, rgba + (static_cast<std::size_t>(photo.width) * static_cast<std::size_t>(photo.height) * 4));
+      mend(pixels.data(), photo, 0, 0, recipe.patches);
+      Recipe rest = recipe;
+      rest.patches.clear();
+      return render(pixels.data(), photo, rest, threads);
     }
     const Size turned = turnedSize(photo, recipe.turns);
     const Size size = resultSize(photo, recipe);
@@ -677,6 +733,55 @@ namespace photo_edit {
     }
     const auto part = [&](int v) { return std::max(1, static_cast<int>(static_cast<std::int64_t>(v) * longest / side)); };
     return shrunk(rgba, size, part(size.width), part(size.height));
+  }
+
+  Picture mended(Picture preview, const std::uint8_t* rgba, Size size, std::span<const PatchPtr> patches) {
+    if (rgba == nullptr || preview.width <= 0 || preview.height <= 0) {
+      return preview;
+    }
+    // As shrunk() counts: preview pixel i begins at photo pixel i * side / parts.
+    const auto edge = [](int i, int parts, int side) { return static_cast<int>(static_cast<std::int64_t>(i) * side / parts); };
+    for (const PatchPtr& patch : patches) {
+      const auto first = [](int at, int parts, int side) { return static_cast<int>(static_cast<std::int64_t>(at) * parts / side); };
+      const int left = first(patch->x, preview.width, size.width);
+      const int top = first(patch->y, preview.height, size.height);
+      const int right = std::min(preview.width, first(patch->x + patch->picture.width - 1, preview.width, size.width) + 2);
+      const int bottom = std::min(preview.height, first(patch->y + patch->picture.height - 1, preview.height, size.height) + 2);
+      const int x = edge(left, preview.width, size.width);
+      const int y = edge(top, preview.height, size.height);
+      const Size part{.width = edge(right, preview.width, size.width) - x, .height = edge(bottom, preview.height, size.height) - y};
+      std::vector<std::uint8_t> pixels(static_cast<std::size_t>(part.width) * static_cast<std::size_t>(part.height) * 4);
+      const auto row = static_cast<std::size_t>(part.width) * 4;
+      for (int i = 0; i < part.height; ++i) {
+        std::memcpy(pixels.data() + (static_cast<std::size_t>(i) * row),
+                    rgba + (((static_cast<std::size_t>(y + i) * static_cast<std::size_t>(size.width)) + static_cast<std::size_t>(x)) * 4), row);
+      }
+      mend(pixels.data(), part, x, y, patches);
+      for (int v = top; v < bottom; ++v) {
+        for (int u = left; u < right; ++u) {
+          std::array<std::uint64_t, 4> sum{};
+          std::uint64_t count = 0;
+          for (int sy = edge(v, preview.height, size.height) - y; sy < edge(v + 1, preview.height, size.height) - y; ++sy) {
+            for (int sx = edge(u, preview.width, size.width) - x; sx < edge(u + 1, preview.width, size.width) - x; ++sx, ++count) {
+              const std::uint8_t* p = pixels.data() + (static_cast<std::size_t>(sy) * row) + (static_cast<std::size_t>(sx) * 4);
+              for (std::size_t c = 0; c < 3; ++c) {
+                sum[c] += static_cast<std::uint64_t>(p[c]) * p[3];
+              }
+              sum[3] += p[3];
+            }
+          }
+          if (count == 0 || sum[3] == 0) {
+            continue;
+          }
+          std::uint8_t* o = preview.rgba.data() + (((static_cast<std::size_t>(v) * static_cast<std::size_t>(preview.width)) + static_cast<std::size_t>(u)) * 4);
+          for (std::size_t c = 0; c < 3; ++c) {
+            o[c] = static_cast<std::uint8_t>((sum[c] + (sum[3] / 2)) / sum[3]);
+          }
+          o[3] = static_cast<std::uint8_t>((sum[3] + (count / 2)) / count);
+        }
+      }
+    }
+    return preview;
   }
 
 } // namespace photo_edit

@@ -147,7 +147,9 @@ void PhotoPartsBar::buildMiddle() {
   m_middle = static_cast<Flex*>(addChild(std::move(middle)));
 }
 
-bool PhotoPartsBar::middle() const { return m_look.picking != Picking::None || m_look.chosen >= 0; }
+bool PhotoPartsBar::middle() const {
+  return m_look.picking == Picking::Remove ? m_get->visible() || m_words->visible() : m_look.picking != Picking::None || m_look.chosen >= 0;
+}
 
 void PhotoPartsBar::show(const Look& look) {
   if (look == m_look) {
@@ -156,6 +158,7 @@ void PhotoPartsBar::show(const Look& look) {
   m_look = look;
   const bool brushOnly = look.finder != State::Ready && look.finder != State::Starting;
   const bool choosing = look.picking != Picking::None;
+  const bool removing = look.picking == Picking::Remove;
   const bool chosen = look.chosen >= 0 && look.picking != Picking::New;
   m_whole->setEnabled(look.enabled);
   m_add->setEnabled(look.enabled && look.parts < photo_edit::kMostParts);
@@ -165,8 +168,9 @@ void PhotoPartsBar::show(const Look& look) {
 
   std::string hint;
   if (choosing) {
+    // What to do stands in the bar below when something is to go.
     const char* word = look.picking == Picking::New ? "new" : look.picking == Picking::Add ? "more" : "less";
-    hint = i18n::tr(std::format("desk.photo.parts.{}-{}", brushOnly ? "brush" : "press", word));
+    hint = removing ? std::string() : i18n::tr(std::format("desk.photo.parts.{}-{}", brushOnly ? "brush" : "press", word));
     if (look.waiting) {
       hint = i18n::tr("desk.photo.parts.looking");
     } else if (look.finder == State::Loading) {
@@ -181,10 +185,13 @@ void PhotoPartsBar::show(const Look& look) {
       hint = i18n::tr("desk.photo.parts.failed");
     } else if (look.missed) {
       hint = i18n::tr("desk.photo.parts.nothing");
+    } else if (look.unfilled) {
+      hint = i18n::tr("desk.photo.take-out.unfilled");
     }
   }
   m_hint->setText(hint);
-  m_words->setVisible(choosing);
+  m_words->setVisible(!hint.empty());
+  m_left->setVisible(!removing);
   const bool gets = choosing && (look.finder == State::Absent || look.finder == State::Offline || look.finder == State::NoSpace || look.finder == State::Failed || look.finder == State::NoMemory);
   m_get->setVisible(gets);
   if (gets) {
@@ -199,7 +206,7 @@ void PhotoPartsBar::show(const Look& look) {
     b->setEnabled(look.enabled);
     setTone(*b, Tone::Quiet, m_s);
   }
-  m_done->setVisible(chosen && choosing);
+  m_done->setVisible(chosen && choosing && !removing);
   setTone(*m_done, Tone::Chosen, m_s);
   m_middle->setVisible(middle());
   syncChips();
@@ -229,9 +236,9 @@ void PhotoPartsBar::setPicture(std::size_t part, TextureHandle picture) {
 
 float PhotoPartsBar::layoutRow(Renderer& renderer, float width) {
   const float h = kH * m_s;
-  const float gap = Tokens::spaceP12 * m_s;
+  const float gap = m_left->visible() ? Tokens::spaceP12 * m_s : 0.0F;
   setSize(width, h);
-  const auto widthOf = [&](Node* n) { return n->measure(renderer, LayoutConstraints::available(width * 2.0F, h)).width; };
+  const auto widthOf = [&](Node* n) { return !n->visible() ? 0.0F : n->measure(renderer, LayoutConstraints::available(width * 2.0F, h)).width; };
   const auto words = [](Button* b, bool shown) { b->label()->setVisible(shown); };
   const auto shortLeft = [&](bool on) {
     words(m_whole, !on);
@@ -291,7 +298,9 @@ float PhotoPartsBar::layoutRow(Renderer& renderer, float width) {
       middle = widthOf(m_middle);
     }
   }
-  m_left->arrange(renderer, {.x = 0.0F, .y = 0.0F, .width = left, .height = h});
+  if (m_left->visible()) {
+    m_left->arrange(renderer, {.x = 0.0F, .y = 0.0F, .width = left, .height = h});
+  }
   if (m_middle->visible()) {
     const float room = std::max(1.0F, std::min(middle, width - left - gap));
     const float x = std::clamp(std::round((width - room) / 2.0F), std::min(left + gap, width - room), width - room);
@@ -339,7 +348,7 @@ void PhotoPartsBar::appendGeometry(std::string& out) const {
       {"part-less", m_less}, {"part-rest", m_rest}, {"part-remove", m_remove}, {"part-done", m_done}};
   const Button* const always[] = {m_whole, m_add};
   for (const auto& [id, button] : buttons) {
-    if (button->visible() && (m_middle->visible() || std::ranges::find(always, button) != std::end(always))) {
+    if (button->visible() && (std::ranges::find(always, button) != std::end(always) ? m_left->visible() : m_middle->visible())) {
       add(id, button);
     }
   }

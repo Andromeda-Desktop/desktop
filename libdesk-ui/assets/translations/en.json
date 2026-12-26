@@ -9286,7 +9286,8 @@
         "draw": "Draw",
         "hide": "Hide",
         "light": "Light",
-        "looks": "Looks"
+        "looks": "Looks",
+        "remove": "Remove"
       },
       "groups": "What to change",
       "hide-how": "Drag over what others shouldn’t see",
@@ -9368,6 +9369,17 @@
       },
       "straighten": "Straighten",
       "strength": "Strength",
+      "take-out": {
+        "again": "Try again",
+        "again-tip": "Fill the place in another way",
+        "back": "Bring back",
+        "back-tip": "Put back what was there (Delete)",
+        "brush": "Brush",
+        "brush-over": "Brush over what should go",
+        "note": "Filled in from the rest of the photo, on this computer",
+        "press": "Press what should go, or brush over it",
+        "unfilled": "Too little of the photo is left to fill that from"
+      },
       "text": "Text on the photo",
       "text-size": "Size",
       "thickness": "Thickness",

@@ -276,6 +276,57 @@ namespace photo_save {
       return out;
     }
 
+    // What stands in place of something that was taken out: where it covers the photo, then its colours, each as its
+    // difference from the pixel before it, which deflates to about half.
+    nlohmann::json toJson(const photo_edit::Patch& patch) {
+      const auto& rgba = patch.picture.rgba;
+      std::vector<std::uint8_t> covers;
+      std::vector<std::uint8_t> colours;
+      std::array<std::uint8_t, 3> last{};
+      for (std::size_t i = 0; i + 3 < rgba.size(); i += 4) {
+        covers.push_back(rgba[i + 3]);
+        if (rgba[i + 3] != 0) {
+          for (std::size_t c = 0; c < 3; ++c) {
+            colours.push_back(static_cast<std::uint8_t>(rgba[i + c] - last[c]));
+            last[c] = rgba[i + c];
+          }
+        }
+      }
+      return {{"x", patch.x}, {"y", patch.y}, {"width", patch.picture.width}, {"height", patch.picture.height}, {"attempt", patch.attempt},
+              {"covers", packed(covers)}, {"colors", packed(colours)}};
+    }
+    photo_edit::PatchPtr patchOf(const nlohmann::json& j) {
+      const auto number = [&j](const char* key) { return j.is_object() && j.contains(key) && j[key].is_number_unsigned() ? j[key].get<std::uint64_t>() : 0; };
+      const auto word = [&j](const char* key) { return j.is_object() && j.contains(key) && j[key].is_string() ? j[key].get<std::string>() : std::string(); };
+      constexpr std::uint64_t kMostSide = 65536;
+      constexpr std::uint64_t kMostPixels = 1ULL << 28;
+      if (number("width") < 1 || number("height") < 1 || number("width") > kMostSide || number("height") > kMostSide || number("x") > kMostSide ||
+          number("y") > kMostSide || number("width") * number("height") > kMostPixels) {
+        return nullptr;
+      }
+      const auto covers = unpacked(word("covers"), number("width") * number("height"));
+      const auto count = static_cast<std::size_t>(std::ranges::count_if(covers, [](std::uint8_t v) { return v != 0; }));
+      const auto colours = count == 0 ? std::vector<std::uint8_t>{} : unpacked(word("colors"), count * 3);
+      if (colours.empty()) {
+        return nullptr;
+      }
+      auto out = std::make_shared<photo_edit::Patch>(photo_edit::Patch{.x = static_cast<int>(number("x")), .y = static_cast<int>(number("y")),
+          .attempt = static_cast<int>(std::min<std::uint64_t>(number("attempt"), 1000)),
+          .picture = {.rgba = std::vector<std::uint8_t>(covers.size() * 4), .width = static_cast<int>(number("width")), .height = static_cast<int>(number("height"))}});
+      std::array<std::uint8_t, 3> last{};
+      std::size_t from = 0;
+      for (std::size_t i = 0; i < covers.size(); ++i) {
+        if (covers[i] != 0) {
+          for (std::size_t c = 0; c < 3; ++c) {
+            last[c] = static_cast<std::uint8_t>(last[c] + colours[from++]);
+            out->picture.rgba[(i * 4) + c] = last[c];
+          }
+          out->picture.rgba[(i * 4) + 3] = 255;
+        }
+      }
+      return out;
+    }
+
     void addGrade(nlohmann::json& j, const photo_edit::Grade& grade) {
       for (const auto& v : photo_edit::kGradeValues) {
         j[v.name] = grade.*v.at;
@@ -305,6 +356,9 @@ namespace photo_save {
                        {"mtime", k.mtimeNs}, {"turns", r.turns}, {"mirror", r.mirror}, {"degrees", r.degrees},
                        {"crop", {r.cx, r.cy, r.cw, r.ch}}};
       addGrade(j, r.grade);
+      for (const photo_edit::PatchPtr& patch : r.patches) {
+        j["removed"].push_back(toJson(*patch));
+      }
       for (const photo_edit::Part& part : r.parts) {
         nlohmann::json p{{"width", part.mask->width}, {"height", part.mask->height}, {"mask", packed(part.mask->cover)}};
         addGrade(p, part.grade);
@@ -321,16 +375,17 @@ namespace photo_save {
       }
       return j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     }
-    // What fits in the photo's own attribute. Drawings can be long and parts always are: then it names the original alone, for no photo in
+    // What fits in the photo's own attribute. Drawings can be long, and parts and what was taken out always are: then it names the original alone, for no photo in
     // particular, and the recipe comes from the note.
     std::string attributeOf(Kept k, const std::string& check) {
-      if (k.recipe.parts.empty()) {
+      if (k.recipe.parts.empty() && k.recipe.patches.empty()) {
         if (std::string all = toJson(k, check); all.size() <= kAttributeMost) {
           return all;
         }
       }
       k.recipe.marks.clear();
       k.recipe.parts.clear();
+      k.recipe.patches.clear();
       return toJson(k, {});
     }
 
@@ -365,6 +420,13 @@ namespace photo_save {
       r.mirror = j.contains("mirror") && j["mirror"].is_boolean() && j["mirror"].get<bool>();
       r.degrees = number("degrees");
       r.grade = gradeOf(j);
+      if (j.contains("removed") && j["removed"].is_array()) {
+        for (const auto& p : j["removed"]) {
+          if (auto patch = patchOf(p); patch != nullptr && r.patches.size() < photo_edit::kMostPatches) {
+            r.patches.push_back(std::move(patch));
+          }
+        }
+      }
       if (j.contains("parts") && j["parts"].is_array()) {
         for (const auto& p : j["parts"]) {
           const auto side = [&p](const char* key) { return p.contains(key) && p[key].is_number_unsigned() ? p[key].template get<std::uint64_t>() : 0; };

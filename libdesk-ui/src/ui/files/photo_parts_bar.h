@@ -24,7 +24,8 @@ class TextureShaderNode;
 class PhotoPartsBar final : public Node {
 public:
   // What a press on the photo does to the parts.
-  enum class Picking : std::uint8_t { None, New, Add, Take };
+  // Remove: it goes from the photo. Then the row has only its middle, and only while there is something to say.
+  enum class Picking : std::uint8_t { None, New, Add, Take, Remove };
 
   struct Host {
     std::function<void(int)> choose; // -1 = the whole photo
@@ -42,6 +43,7 @@ public:
     Picking picking = Picking::None;
     bool waiting = false; // for the thing that was pressed
     bool missed = false;  // there was none
+    bool unfilled = false; // too little of the photo was left to fill a place from
     photo_parts::Finder::State finder = photo_parts::Finder::State::None;
     int percent = 0;
     std::string size;

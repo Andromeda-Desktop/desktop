@@ -65,7 +65,6 @@ namespace {
   constexpr int kSmallPx = 720;      // the photo in the strips and tiles
   constexpr float kZoomLeast = 4.0F; // a small photo still zooms this far past its fit
   constexpr float kZoomMost = 4.0F;  // screen pixels per photo pixel
-  constexpr float kBrush = PhotoEditor::kBrush;
   constexpr auto kSameStep = std::chrono::milliseconds(1200); // key presses this close together undo as one
 
   // One control of the bottom bar: its least and its usual width. A strip also takes what is left.
@@ -94,7 +93,12 @@ namespace {
                                   kSpareColour, kColour, kSpareColour, Cell{.least = 88.0F, .strip = true, .line = true}};
   constexpr Cell kCover{.least = 72.0F, .wide = 96.0F};
   constexpr std::array kHideCells{kCover, kCover};
-  constexpr std::array<std::span<const Cell>, PhotoEditor::kGroups> kCells{kCropCells, kLightCells, kColorCells, kLookCells, kDrawCells, kHideCells};
+  // The words, the brush, then what can be done with a place.
+  constexpr std::array kRemoveCells{Cell{.least = 240.0F, .wide = 336.0F, .spare = true}, Cell{.least = 152.0F, .strip = true, .line = true},
+                                    Cell{.least = 56.0F, .wide = 72.0F, .line = true}, kPhotoTile};
+  constexpr std::array<std::span<const Cell>, PhotoEditor::kGroups> kCells{kCropCells, kLightCells, kColorCells, kLookCells, kRemoveCells, kDrawCells, kHideCells};
+  constexpr float kEraserLeast = PhotoEditor::kEraserLeast;
+  constexpr float kEraserMost = PhotoEditor::kEraserMost;
   constexpr float kNoteW = 360.0F; // the words beside the two covers
 
   struct Ink {
@@ -442,7 +446,7 @@ namespace {
   };
   constexpr std::array<GroupLook, PhotoEditor::kGroups> kGroupLooks{{
       {"crop", "crop", "desk.photo.group.crop"}, {"light", "sun", "desk.photo.group.light"}, {"color", "droplet", "desk.photo.group.color"},
-      {"looks", "color-filter", "desk.photo.group.looks"},
+      {"looks", "color-filter", "desk.photo.group.looks"}, {"remove", "eraser", "desk.photo.group.remove"},
       {"draw", "pencil", "desk.photo.group.draw"}, {"hide", "eye-off", "desk.photo.group.hide"}}};
 } // namespace
 
@@ -589,6 +593,8 @@ void PhotoEditor::buildControls() {
                                             }));
   looks.push_back(m_strength);
 
+  buildRemove();
+
   using Kind = PhotoInk::Kind;
   auto& draw = m_cells[static_cast<std::size_t>(Group::Draw)];
   auto& hide = m_cells[static_cast<std::size_t>(Group::Hide)];
@@ -674,8 +680,14 @@ void PhotoEditor::show(Group group) {
       cell->setVisible(on);
     }
   }
-  if (!grading()) {
+  if (removing() && live()) {
+    if (m_session->picking != Picking::Remove) {
+      pick(Picking::Remove); // the brush is ready at once
+    }
+  } else if (!grading() || m_session->picking == Picking::Remove) {
     m_session->picking = Picking::None;
+    m_thing = nullptr;
+    m_area->setCursorShape(CursorShape::Default);
   }
   if (group == Group::Crop) {
     m_zoom.fit();
@@ -699,11 +711,13 @@ bool PhotoEditor::changedIn(Group group, const Recipe& r) {
     frame.marks.clear();
     frame.grade = {};
     frame.parts.clear();
+    frame.patches.clear();
     return !frame.untouched();
   }
   case Group::Light: return !r.grade.lightUntouched() || std::ranges::any_of(r.parts, [](const auto& part) { return !part.grade.lightUntouched(); });
   case Group::Color: return !r.grade.colorUntouched() || std::ranges::any_of(r.parts, [](const auto& part) { return !part.grade.colorUntouched(); });
   case Group::Looks: return r.grade.look != 0 || std::ranges::any_of(r.parts, [](const auto& part) { return part.grade.look != 0; });
+  case Group::Remove: return !r.patches.empty();
   case Group::Draw: return std::ranges::any_of(r.marks, [](const auto& mark) { return !mark.hides(); });
   case Group::Hide: return std::ranges::any_of(r.marks, &photo_edit::Mark::hides);
   }
@@ -756,14 +770,18 @@ void PhotoEditor::end() {
     m_session->redo.clear();
     const Recipe& r = m_session->now.recipe;
     const auto& g = r.grade;
-    kLog.debug("photo edit turns {} mirror {} degrees {:.1f} crop {:.3f} {:.3f} {:.3f} {:.3f} light {:.2f} {:.2f} {:.2f} {:.2f} color {:.2f} {:.2f} {:.2f} look {} {:.2f} marks {}{}",
+    kLog.debug("photo edit turns {} mirror {} degrees {:.1f} crop {:.3f} {:.3f} {:.3f} {:.3f} light {:.2f} {:.2f} {:.2f} {:.2f} color {:.2f} {:.2f} {:.2f} look {} {:.2f} marks {}{}{}",
                r.turns, r.mirror ? 1 : 0, r.degrees, r.cx, r.cy, r.cw, r.ch, g.brightness, g.contrast, g.highlights, g.shadows, g.color,
                g.warmth, g.tint, photo_edit::kLooks[static_cast<std::size_t>(g.look)].name, g.strength,
                r.marks.size(), (r.marks.empty() ? std::string() : std::format(" last {}", photo_edit::kMarkNames[static_cast<std::size_t>(r.marks.back().kind)])) +
                    (r.parts.empty() ? std::string() : std::format(" parts {} light {:.2f} color {:.2f} covers {:.3f}", r.parts.size(), r.parts.back().grade.brightness, r.parts.back().grade.color,
-                                                                     photo_parts::share(*r.parts.back().mask)))); // tests/e2e/files_photo_edit.sh
+                                                                     photo_parts::share(*r.parts.back().mask))),
+               r.patches.empty() ? std::string() : std::format(" removed {}", r.patches.size())); // tests/e2e/files_photo_edit.sh
   }
   syncControls();
+  for (const auto& [patch, instead] : std::exchange(m_filled, {})) {
+    setFilled(patch, instead);
+  }
 }
 
 void PhotoEditor::change(Step next) {
@@ -773,8 +791,9 @@ void PhotoEditor::change(Step next) {
   m_session->now = std::move(next);
   if (m_session->part >= static_cast<int>(m_session->now.recipe.parts.size())) {
     m_session->part = -1;
-    m_session->picking = m_session->picking == Picking::New ? Picking::New : Picking::None;
+    m_session->picking = m_session->picking == Picking::New || m_session->picking == Picking::Remove ? m_session->picking : Picking::None;
   }
+  patchesChanged();
   showValues();
   refresh();
 }
@@ -790,6 +809,11 @@ void PhotoEditor::once(const std::function<Step(Step)>& edit) {
 
 void PhotoEditor::undo() {
   m_ink->finishText();
+  if (live() && !m_going.empty()) {
+    m_going.pop_back(); // it had not gone yet
+    syncControls();
+    return;
+  }
   if (!live() || m_changing || m_session->undo.empty()) {
     return;
   }
@@ -839,7 +863,7 @@ photo_edit::Grade PhotoEditor::autoGrade() {
   const std::pair on{part != nullptr ? part->mask : MaskPtr{}, part != nullptr ? m_session->now.recipe.grade : photo_edit::Grade{}};
   if (!m_autoLight || m_autoFor != on) {
     m_autoFor = on;
-    const auto& preview = m_session->preview;
+    const auto& preview = picture();
     if (part == nullptr || m_session->edges == nullptr) {
       m_autoLight = photo_edit::automatic({}, preview.rgba.data(), {.width = preview.width, .height = preview.height}).grade;
     } else {
@@ -1055,7 +1079,7 @@ bool PhotoEditor::onKey(const KeyboardEvent& event) {
     if (event.repeat) {
       return true;
     }
-    if (m_session->picking != Picking::None) {
+    if (m_session->picking != Picking::None && !removing()) {
       pick(Picking::None);
     } else {
       ask(Ask::Cancel);
@@ -1070,13 +1094,19 @@ bool PhotoEditor::onKey(const KeyboardEvent& event) {
       return true;
     }
   }
-  if (m_size->focused() && m_size->key(event.sym)) {
-    return true;
+  for (PhotoDial* dial : {m_size, m_eraser}) {
+    if (dial->focused() && dial->key(event.sym)) {
+      return true;
+    }
   }
   const float dx = KeySymbol::isLeft(event.sym) ? -1.0F : KeySymbol::isRight(event.sym) ? 1.0F : 0.0F;
   const float dy = KeySymbol::isUp(event.sym) ? -1.0F : KeySymbol::isDown(event.sym) ? 1.0F : 0.0F;
   if ((dx != 0.0F || dy != 0.0F) && marking()) {
     // Nothing chosen to move, and the crop is out of reach here.
+  } else if ((event.sym == XKB_KEY_bracketleft || event.sym == XKB_KEY_bracketright) && removing() && live()) {
+    m_eraser->onStep(nullptr, std::clamp(m_session->eraser + (event.sym == XKB_KEY_bracketleft ? -4.0F : 4.0F), kEraserLeast, kEraserMost));
+  } else if (KeySymbol::isBackspaceOrDelete(event.sym) && !event.repeat && removing()) {
+    bringBack();
   } else if ((dx != 0.0F || dy != 0.0F) && zoomed()) {
     const float step = Tokens::spaceP64 * m_scale;
     m_zoom.grab();
@@ -1104,6 +1134,10 @@ bool PhotoEditor::onKey(const KeyboardEvent& event) {
 
 void PhotoEditor::ask(Ask what) {
   m_ink->finishText(); // a text being typed belongs to what is saved
+  if (what != Ask::Cancel && !m_going.empty()) {
+    m_askLater = what; // and so does what is just going
+    return;
+  }
   m_host.ask(what);
 }
 
@@ -1115,7 +1149,11 @@ void PhotoEditor::sync() {
     m_dragging = false;
     m_changing = false;
     m_before = false;
+    m_going.clear();
+    m_filled.clear();
+    m_askLater.reset();
   }
+  patchesChanged();
   show(m_session->group); // the pointer draws only on a photo that is here
   syncControls();
 }
@@ -1133,8 +1171,9 @@ void PhotoEditor::syncControls() {
     tile->setEnabled(on);
   }
   m_size->setEnabled(on);
+  syncRemove();
   m_beforeButton->setEnabled(on);
-  m_undo->setEnabled(on && !at.undo.empty());
+  m_undo->setEnabled(on && (!at.undo.empty() || !m_going.empty()));
   m_redo->setEnabled(on && !at.redo.empty());
   // Each shape as it stands on this photo, no larger than its tile.
   const auto photo = photo_edit::turnedSize(at.size, r.turns);
@@ -1259,14 +1298,19 @@ void PhotoEditor::paint(Renderer& renderer) {
   const std::pair turned{r.turns, r.mirror};
   TextureManager& textures = renderer.textureManager();
   const bool alive = m_texture.id != 0 && m_texture.generation == textures.generation();
-  if (m_painted && alive && m_turnedFor == turned) {
+  // Held, "before" shows what was taken out, too.
+  const std::vector<PatchPtr> with = m_before ? std::vector<PatchPtr>{} : r.patches;
+  if (m_painted && alive && m_turnedFor == turned && m_turnedWith == with) {
     paintParts(renderer, false);
     return;
   }
-  if (m_turnedFor != turned) {
+  if (m_turnedFor != turned || m_turnedWith != with) {
     const Recipe only{.turns = r.turns, .mirror = r.mirror};
-    m_turned = photo_edit::render(at.preview.rgba.data(), {.width = at.preview.width, .height = at.preview.height}, only);
+    const photo_edit::Picture& photo = with.empty() ? at.preview : picture();
+    m_turned = photo_edit::render(photo.rgba.data(), {.width = photo.width, .height = photo.height}, only);
     m_turnedFor = turned;
+    m_turnedWith = with;
+    m_thumbsFor.clear();
     m_ink->setPhoto(&m_turned, ++m_turnedCount);
   }
   if (!alive) {
@@ -1283,6 +1327,7 @@ void PhotoEditor::paint(Renderer& renderer) {
   m_outside->setTexture(m_texture.id);
   m_inside->setTexture(m_texture.id);
   m_size->setPicture(m_small);
+  m_eraser->setPicture(m_small);
   const auto hazy = photo_marks::softened(m_turned);
   if (textures.replace(m_hazy, hazy.rgba.data(), hazy.width, hazy.height, TextureDataFormat::Rgba, TextureFilter::Linear, false)) {
     std::ranges::find(m_drawTools, PhotoInk::Kind::Blur, &ToolTile::kind)->tile->setPicture(m_hazy);
@@ -1354,7 +1399,7 @@ void PhotoEditor::layoutStage(Renderer& renderer) {
   m_brushRing->setVisible(brushes);
   m_brushDark->setVisible(brushes);
   if (brushes) {
-    const float round = kBrush * s;
+    const float round = brushNow() * s;
     const float dark = round + (0.75F * s);
     place(m_brushRing, m_pointerX - round, m_pointerY - round, 2.0F * round, 2.0F * round);
     m_brushRing->setRadius(round);
@@ -1425,7 +1470,7 @@ void PhotoEditor::layoutBars(Renderer& renderer) {
   layoutCells(renderer, group, top);
   const float levelY = top - ((Tokens::spaceP12 + kLevelH) * s);
   const float zoomW = zoomed() ? widthOf(m_zoomBar) : 0.0F;
-  const bool parted = grading();
+  const bool parted = grading() || removing();
   float from = edge;
   if (parted) {
     m_partsBar->setPosition(edge, levelY);
@@ -1434,7 +1479,7 @@ void PhotoEditor::layoutBars(Renderer& renderer) {
   // In the middle, or as far to the right of the parts as it must.
   const float to = w - edge - (zoomW > 0.0F ? zoomW + gap : 0.0F);
   const float levelW = std::min(kLevelW * s, to - from);
-  const bool levels = !marking() && (!parted || !m_partsBar->middle()) && levelW > kLevelLeast * s;
+  const bool levels = !marking() && !removing() && (!parted || !m_partsBar->middle()) && levelW > kLevelLeast * s;
   const LayoutRect level{.x = std::round(std::clamp((w - levelW) / 2.0F, from, std::max(from, to - levelW))), .y = levelY, .width = std::max(1.0F, levelW), .height = kLevelH * s};
   m_level->setVisible(levels);
   m_straighten->setVisible(levels);
@@ -1608,8 +1653,10 @@ void PhotoEditor::appendGeometry(std::string& out) const {
   if (m_straighten->visible()) {
     m_straighten->appendGeometry(out);
   }
-  if (m_size->visible()) {
-    m_size->appendGeometry(out);
+  for (const PhotoDial* dial : {m_size, m_eraser}) {
+    if (dial->visible()) {
+      dial->appendGeometry(out);
+    }
   }
   m_ink->appendGeometry(out);
   if (m_partsBar->visible()) {

@@ -529,6 +529,18 @@ namespace photo_parts {
     return out;
   }
 
+  void round(Mask& mask, float x, float y, float radius) {
+    const int from = std::max(0, static_cast<int>(y - radius - 1.0F));
+    const int to = std::min(mask.height, static_cast<int>(y + radius + 2.0F));
+    for (int py = from; py < to; ++py) {
+      for (int px = std::max(0, static_cast<int>(x - radius - 1.0F)); px < std::min(mask.width, static_cast<int>(x + radius + 2.0F)); ++px) {
+        const float in = radius + 0.5F - std::hypot(static_cast<float>(px) + 0.5F - x, static_cast<float>(py) + 0.5F - y);
+        std::uint8_t& cover = mask.cover[at(mask.width, px, py)];
+        cover = std::max(cover, byte(std::clamp(in, 0.0F, 1.0F)));
+      }
+    }
+  }
+
   void dab(Mask& mask, const Picture& guide, float x, float y, float radius) {
     if (mask.width != guide.width || mask.height != guide.height || mask.cover.empty() || radius <= 0.0F) {
       return;

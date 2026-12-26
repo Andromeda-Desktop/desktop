@@ -412,8 +412,10 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/files/photo_dial.cpp',
   'src/ui/files/photo_editor.cpp',
   'src/ui/files/photo_editor_parts.cpp',
+  'src/ui/files/photo_editor_remove.cpp',
   'src/ui/files/photo_ink.cpp',
   'src/ui/files/photo_marks.cpp',
+  'src/ui/files/photo_fill.cpp',
   'src/ui/files/photo_parts.cpp',
   'src/ui/files/photo_parts_bar.cpp',
   'src/ui/files/photo_shader.cpp',
@@ -527,6 +529,7 @@ if is_wayland and not meson.is_subproject()
   test('photo_edit', executable('photo_edit_test', 'tests/photo_edit_test.cpp', dependencies: desk_ui_dep))
   test('photo_marks', executable('photo_marks_test', 'tests/photo_marks_test.cpp', dependencies: desk_ui_dep))
   test('photo_parts', executable('photo_parts_test', 'tests/photo_parts_test.cpp', dependencies: desk_ui_dep))
+  test('photo_fill', executable('photo_fill_test', 'tests/photo_fill_test.cpp', dependencies: desk_ui_dep))
   test('path_fold', executable('path_fold_test', 'tests/path_fold_test.cpp', dependencies: desk_ui_dep))
   test('tooltip_rebuild', executable('tooltip_rebuild_test', 'tests/tooltip_rebuild_test.cpp', dependencies: desk_ui_dep))
   test('virtual_grid_reflow', executable('virtual_grid_reflow_test', 'tests/virtual_grid_reflow_test.cpp',

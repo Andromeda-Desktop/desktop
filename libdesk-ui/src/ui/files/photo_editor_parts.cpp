@@ -279,12 +279,12 @@ void PhotoEditor::sharpen(Renderer& renderer) {
   }
   const auto holds = [&](const Sharp& s) {
     return s.turns == r.turns && s.mirror == r.mirror && s.region.left <= view.left && s.region.top <= view.top && s.region.right >= view.right &&
-        s.region.bottom >= view.bottom && s.scale >= std::min(1.0F, scale) * 0.9F && s.scale <= std::max(have, std::min(1.0F, scale)) * 2.5F;
+        s.patches == r.patches && s.region.bottom >= view.bottom && s.scale >= std::min(1.0F, scale) * 0.9F && s.scale <= std::max(have, std::min(1.0F, scale)) * 2.5F;
   };
   const bool fresh = m_sharp != nullptr && holds(*m_sharp);
   if (!fresh && !m_sharpening) {
     m_sharpening = true;
-    auto next = std::make_shared<Sharp>(Sharp{.region = grown(view, 0.2F), .turns = r.turns, .mirror = r.mirror, .scale = std::min(1.0F, scale), .picture = {}});
+    auto next = std::make_shared<Sharp>(Sharp{.region = grown(view, 0.2F), .turns = r.turns, .mirror = r.mirror, .scale = std::min(1.0F, scale), .patches = r.patches, .picture = {}});
     BlockingPool::instance().run<std::shared_ptr<Sharp>>(
         m_alive,
         [next, source = at.source, pixels = at.pixels, size = at.size, photo] {
@@ -293,7 +293,7 @@ void PhotoEditor::sharpen(Renderer& renderer) {
           const auto w = static_cast<float>(photo.width);
           const auto h = static_cast<float>(photo.height);
           b = {.left = std::floor(b.left * w) / w, .top = std::floor(b.top * h) / h, .right = std::ceil(b.right * w) / w, .bottom = std::ceil(b.bottom * h) / h};
-          const Recipe part{.turns = next->turns, .mirror = next->mirror, .cx = ((b.left + b.right) / 2.0F) - 0.5F, .cy = ((b.top + b.bottom) / 2.0F) - 0.5F,
+          const Recipe part{.patches = next->patches, .turns = next->turns, .mirror = next->mirror, .cx = ((b.left + b.right) / 2.0F) - 0.5F, .cy = ((b.top + b.bottom) / 2.0F) - 0.5F,
                             .cw = b.right - b.left, .ch = b.bottom - b.top, .grade = {}, .parts = {}, .marks = {}};
           Picture whole = photo_edit::render(pixels, size, part);
           if (next->scale < 0.8F) {
@@ -312,7 +312,7 @@ void PhotoEditor::sharpen(Renderer& renderer) {
           refresh();
         });
   }
-  if (m_sharp == nullptr || m_sharp->turns != r.turns || m_sharp->mirror != r.mirror || m_sharp->picture.rgba.empty()) {
+  if (m_sharp == nullptr || m_sharp->turns != r.turns || m_sharp->mirror != r.mirror || m_sharp->patches != r.patches || m_sharp->picture.rgba.empty()) {
     m_sharpNode->setVisible(false);
     return;
   }
@@ -385,7 +385,7 @@ void PhotoEditor::pick(Picking picking) {
     m_session->part = -1;
   }
   m_thing = nullptr;
-  m_waiting = m_missed = false;
+  m_waiting = m_missed = m_unfilled = false;
   if (picking != Picking::None) {
     withEdges([this] {
       if (m_session->finder != nullptr) {
@@ -394,7 +394,7 @@ void PhotoEditor::pick(Picking picking) {
       askThing();
     });
   }
-  static constexpr std::array<std::string_view, 4> kNames{"none", "new", "more", "less"};
+  static constexpr std::array<std::string_view, 5> kNames{"none", "new", "more", "less", "remove"};
   kLog.debug("photo edit picking {}", kNames[static_cast<std::size_t>(picking)]); // tests/e2e/files_photo_parts.sh
   m_area->setCursorShape(picking == Picking::None ? CursorShape::Default : CursorShape::Crosshair);
   syncControls();
@@ -417,11 +417,16 @@ void PhotoEditor::withEdges(std::function<void()> then) {
   // The session outlives the editor, and so do the pixels it holds.
   BlockingPool::instance().run<Edges>(
       m_alive,
-      [session = m_session] {
-        return std::make_shared<const photo_parts::Edges>(photo_parts::guidePicture(session->preview.rgba.data(), sizeOf(session->preview)));
+      [session = m_session, mended = m_session->mended] {
+        const Picture& photo = mended != nullptr ? *mended : session->preview;
+        return std::make_shared<const photo_parts::Edges>(photo_parts::guidePicture(photo.rgba.data(), sizeOf(photo)));
       },
-      [this](Edges made) {
+      [this, mended = m_session->mended](Edges made) {
         m_makingEdges = false;
+        if (mended != m_session->mended) {
+          withEdges({}); // the photo has changed since
+          return;
+        }
         m_session->edges = std::move(made);
         m_autoLight.reset();
         for (const auto& waiting : std::exchange(m_onEdges, {})) {
@@ -488,7 +493,7 @@ void PhotoEditor::hoverPart(float x, float y) {
 
 void PhotoEditor::askThing() {
   const auto& finder = m_session->finder;
-  if (finder == nullptr || m_asking || m_pressed || m_taking || m_waiting || m_session->picking == Picking::None || m_session->edges == nullptr ||
+  if (finder == nullptr || m_asking || m_pressed || m_taking || m_waiting || m_session->picking == Picking::None || (m_session->edges == nullptr && !removing()) ||
       finder->state() != photo_parts::Finder::State::Ready || !m_pointerIn || !onPhoto(m_pointerX, m_pointerY)) {
     return;
   }
@@ -508,7 +513,8 @@ void PhotoEditor::askThing() {
       return; // a press took over
     }
     if (m_session->picking != Picking::None && m_pointerIn && !m_pressed) {
-      m_thing = found;
+      // The finder looked at the photo before anything went.
+      m_thing = found != nullptr && goneAlready(*found) ? nullptr : found;
       m_thingX = x;
       m_thingY = y;
       m_markedDirty = true;
@@ -525,6 +531,7 @@ void PhotoEditor::pressPart(float x, float y) {
   m_pressed = true;
   m_pressX = x;
   m_pressY = y;
+  m_unfilled = false;
   if (std::exchange(m_missed, false)) {
     syncParts();
   }
@@ -534,15 +541,18 @@ void PhotoEditor::brush(float x, float y) {
   if (!m_pressed) {
     return;
   }
-  if (m_session->edges == nullptr) {
+  if (m_session->edges == nullptr && !removing()) {
     m_early.push_back({.x = x, .y = y});
     return;
   }
-  const Picture& guide = m_session->edges->picture;
-  const float radius = kBrush * m_scale / std::max(m_photoRect.width, m_photoRect.height) * static_cast<float>(std::max(guide.width, guide.height));
+  const Size size = photo_parts::maskSize(m_session->size);
+  const float radius = brushNow() * m_scale / std::max(m_photoRect.width, m_photoRect.height) * static_cast<float>(std::max(size.width, size.height));
   const auto touch = [&](float px, float py) {
     const auto at = toUntouched(px, py);
-    photo_parts::dab(*m_stroke, guide, at.x * static_cast<float>(guide.width), at.y * static_cast<float>(guide.height), radius);
+    const float mx = at.x * static_cast<float>(size.width);
+    const float my = at.y * static_cast<float>(size.height);
+    // What is to go goes with its rim; a part ends at an edge.
+    removing() ? photo_parts::round(*m_stroke, mx, my, radius) : photo_parts::dab(*m_stroke, m_session->edges->picture, mx, my, radius);
   };
   float fromX = m_panX;
   float fromY = m_panY;
@@ -550,15 +560,15 @@ void PhotoEditor::brush(float x, float y) {
     if (std::hypot(x - m_pressX, y - m_pressY) < kStill * m_scale) {
       return;
     }
-    m_stroke = std::make_shared<Mask>(Mask{.width = guide.width, .height = guide.height,
-                                           .cover = std::vector<std::uint8_t>(static_cast<std::size_t>(guide.width) * static_cast<std::size_t>(guide.height))});
+    m_stroke = std::make_shared<Mask>(Mask{.width = size.width, .height = size.height,
+                                           .cover = std::vector<std::uint8_t>(static_cast<std::size_t>(size.width) * static_cast<std::size_t>(size.height))});
     m_thing = nullptr;
     fromX = m_pressX;
     fromY = m_pressY;
     touch(fromX, fromY);
   }
   const float way = std::hypot(x - fromX, y - fromY);
-  const int touches = std::max(1, static_cast<int>(std::ceil(way / (kBrush * m_scale / 3.0F))));
+  const int touches = std::max(1, static_cast<int>(std::ceil(way / (brushNow() * m_scale / 3.0F))));
   for (int i = 1; i <= touches; ++i) {
     const float t = static_cast<float>(i) / static_cast<float>(touches);
     touch(std::lerp(fromX, x, t), std::lerp(fromY, y, t));
@@ -573,7 +583,7 @@ void PhotoEditor::endBrush() {
   if (!std::exchange(m_pressed, false)) {
     return;
   }
-  if (m_session->edges == nullptr) {
+  if (m_session->edges == nullptr && !removing()) {
     // Quicker than the photo's edges are worked out: it counts once they are.
     withEdges([this, press = photo_edit::Point{.x = m_pressX, .y = m_pressY}, way = std::exchange(m_early, {}), picking = m_session->picking] {
       if (m_session->picking != picking) {
@@ -589,9 +599,22 @@ void PhotoEditor::endBrush() {
     });
     return;
   }
+  if (m_stroke != nullptr && removing()) {
+    takeOut(*std::exchange(m_stroke, nullptr));
+    return;
+  }
   if (m_stroke != nullptr) {
     take([stroke = std::exchange(m_stroke, nullptr), edges = m_session->edges] { return edges->snap.snapped(*stroke); });
     return;
+  }
+  if (removing()) {
+    // On a place where something went: Try again and Bring back are for this one now.
+    if (const int patch = patchAt(toUntouched(m_pressX, m_pressY)); patch >= 0 && m_thing == nullptr) {
+      m_session->patch = patch;
+      kLog.debug("photo edit place {}", patch + 1); // tests/e2e/files_photo_remove.sh
+      syncControls();
+      return;
+    }
   }
   // One press: the thing under it.
   if (m_thing != nullptr && std::hypot(m_pressX - m_thingX, m_pressY - m_thingY) < kStill * m_scale) {
@@ -602,7 +625,7 @@ void PhotoEditor::endBrush() {
   using State = photo_parts::Finder::State;
   if (finder == nullptr || (finder->state() != State::Ready && finder->state() != State::Starting)) {
     // Without the finder a press is one touch of the brush.
-    if (m_session->edges != nullptr) {
+    if (m_session->edges != nullptr || removing()) {
       m_pressed = true;
       m_pressX -= 2.0F * kStill * m_scale;
       brush(m_pressX + (2.0F * kStill * m_scale), m_pressY);
@@ -617,7 +640,7 @@ void PhotoEditor::endBrush() {
       return;
     }
     m_asking = false;
-    if (found != nullptr) {
+    if (found != nullptr && !goneAlready(*found)) {
       take([found] { return *found; });
     } else {
       m_missed = true;
@@ -629,6 +652,11 @@ void PhotoEditor::endBrush() {
 }
 
 void PhotoEditor::take(std::function<Mask()> found) {
+  if (removing()) {
+    m_thing = nullptr;
+    takeOut(found());
+    return;
+  }
   if (m_session->edges == nullptr || m_taking) {
     return;
   }
@@ -688,7 +716,7 @@ std::shared_ptr<const Cover> PhotoEditor::coverOf(const MaskPtr& mask) {
     return it->second;
   }
   if (m_session->edges == nullptr) { // an edit opened again with its parts
-    m_session->edges = std::make_shared<const photo_parts::Edges>(photo_parts::guidePicture(m_session->preview.rgba.data(), sizeOf(m_session->preview)));
+    m_session->edges = std::make_shared<const photo_parts::Edges>(photo_parts::guidePicture(picture().rgba.data(), sizeOf(picture())));
   }
   return m_known.emplace_back(mask, std::make_shared<const Cover>(m_session->edges->enlarge, *mask)).second;
 }
@@ -699,13 +727,14 @@ void PhotoEditor::syncParts() {
   }
   const auto& finder = m_session->finder;
   const auto state = finder != nullptr ? finder->state() : photo_parts::Finder::State::None;
-  m_partsBar->setVisible(grading());
+  m_partsBar->setVisible(grading() || removing());
   m_partsBar->show({.enabled = live(),
                     .chosen = partNow() != nullptr ? m_session->part : -1,
                     .parts = m_session->now.recipe.parts.size(),
                     .picking = m_session->picking,
                     .waiting = m_waiting,
                     .missed = m_missed,
+                    .unfilled = m_unfilled,
                     .finder = state,
                     .percent = finder != nullptr ? static_cast<int>(finder->progress() * 100.0F) : 0,
                     .size = finder != nullptr ? finder->size() : std::string()});
@@ -760,6 +789,11 @@ void PhotoEditor::syncMarked() {
   std::optional<Mask> shown;
   if (m_before) {
     // The photo as it was.
+  } else if (picking == Picking::Remove) {
+    shown = goingMask();
+    if (adds != nullptr) {
+      shown = shown ? photo_parts::together(*shown, *adds) : *adds;
+    }
   } else if (picking == Picking::New && adds != nullptr) {
     shown = *adds;
   } else if ((picking == Picking::Add || picking == Picking::Take) && partNow() != nullptr) {

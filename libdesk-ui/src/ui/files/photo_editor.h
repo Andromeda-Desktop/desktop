@@ -7,6 +7,7 @@
 #include "ui/controls/zoom_pan.h"
 #include "ui/files/photo_dial.h"
 #include "ui/files/photo_edit.h"
+#include "ui/files/photo_fill.h"
 #include "ui/files/photo_ink.h"
 #include "ui/files/photo_parts.h"
 #include "ui/files/photo_parts_bar.h"
@@ -47,8 +48,8 @@ public:
   enum class Shape : std::uint8_t { Free, Original, Square, R4x3, R3x2, R16x9, R5x4 };
 
   // What the bottom bar shows.
-  enum class Group : std::uint8_t { Crop, Light, Color, Looks, Draw, Hide };
-  static constexpr std::size_t kGroups = 6;
+  enum class Group : std::uint8_t { Crop, Light, Color, Looks, Remove, Draw, Hide };
+  static constexpr std::size_t kGroups = 7;
 
   struct Step {
     photo_edit::Recipe recipe;
@@ -58,6 +59,11 @@ public:
     bool upright = false;
     bool operator==(const Step&) const = default;
   };
+
+  static constexpr int kPreviewPx = 2048;
+  static constexpr float kEraser = 24.0F;
+  static constexpr float kEraserLeast = 4.0F;
+  static constexpr float kEraserMost = 80.0F;
 
   // One photo being edited. It outlives the node, which the window builds again on every theme or scale change.
   struct Session {
@@ -81,12 +87,16 @@ public:
     PhotoPartsBar::Picking picking = PhotoPartsBar::Picking::None;
     std::shared_ptr<const photo_parts::Edges> edges; // made when a part is first wanted
     std::shared_ptr<photo_parts::Finder> finder;     // the host's; none = parts are brushed
+    // What was taken out of the photo.
+    float eraser = kEraser; // half the brush, on screen
+    int patch = -1;         // the place that Try again and Bring back are for, -1 = the last one
+    std::shared_ptr<const photo_edit::Picture> mended; // the preview with the patches below on it
+    std::vector<photo_edit::PatchPtr> mendedWith;
     ZoomPan::Place zoom{.fits = true};
 
     [[nodiscard]] bool changed() const { return photo_edit::worn(now.recipe) != photo_edit::worn(opened); }
   };
 
-  static constexpr int kPreviewPx = 2048;
   static constexpr float kBrush = 22.0F; // half the brush for a part, on screen: a zoom makes it finer
 
   struct Host {
@@ -152,7 +162,7 @@ private:
   // The parts.
   using Picking = PhotoPartsBar::Picking;
   using MaskPtr = photo_parts::MaskPtr;
-  [[nodiscard]] bool grading() const { return !marking() && m_session->group != Group::Crop; } // Light, Color or Looks
+  [[nodiscard]] bool grading() const { return !marking() && !removing() && m_session->group != Group::Crop; } // Light, Color or Looks
   [[nodiscard]] photo_edit::Grade& gradeOf(photo_edit::Recipe& recipe) const; // the light that the sliders act on
   [[nodiscard]] photo_edit::Grade gradeNow() const { return gradeOf(m_session->now.recipe); }
   [[nodiscard]] const photo_edit::Part* partNow() const;
@@ -175,6 +185,24 @@ private:
   [[nodiscard]] std::shared_ptr<const photo_parts::Cover> coverOf(const MaskPtr& mask);
   [[nodiscard]] photo_edit::Point toUntouched(float x, float y) const; // 0 to 1 each way; from this node
   [[nodiscard]] bool onPhoto(float x, float y) const;
+
+  // Taking things out (photo_editor_remove.cpp).
+  using PatchPtr = photo_edit::PatchPtr;
+  [[nodiscard]] bool removing() const { return m_session->group == Group::Remove; }
+  [[nodiscard]] const photo_edit::Picture& picture(); // the preview as it is now, with what stands in place of what went
+  [[nodiscard]] float brushNow() const { return removing() ? m_session->eraser : kBrush; }
+  [[nodiscard]] int patchAt(photo_edit::Point at) const; // 0 to 1 each way; -1 = none there
+  [[nodiscard]] int patchNow() const;                    // what Try again and Bring back are for; -1 = nothing went
+  [[nodiscard]] bool goneAlready(const photo_edit::Mask& mask) const;
+  void takeOut(photo_edit::Mask what);
+  void tryAgain();
+  void bringBack();
+  void fillNext();
+  void setFilled(const PatchPtr& patch, const PatchPtr& instead);
+  void patchesChanged();
+  void buildRemove();
+  void syncRemove();
+  [[nodiscard]] std::optional<photo_edit::Mask> goingMask() const;
 
   // The zoom.
   void wireZoom(InputArea& area);
@@ -216,6 +244,7 @@ private:
   // a step of a control sends no pixels.
   photo_edit::Picture m_turned; // the preview after its turns and mirror
   std::optional<std::pair<int, bool>> m_turnedFor;
+  std::vector<PatchPtr> m_turnedWith;
   TextureHandle m_small{}; // the same photo for the strips and tiles
   TextureHandle m_hazy{};  // and blurred, for Blur
   TextureHandle m_ofPart{}; // the chosen part under the whole photo's light, for the strips and tiles
@@ -240,6 +269,7 @@ private:
     int turns = 0;
     bool mirror = false;
     float scale = 0.0F; // screen pixels per photo pixel it was made for
+    std::vector<PatchPtr> patches;
     photo_edit::Picture picture;
   };
   std::shared_ptr<Sharp> m_sharp;
@@ -267,6 +297,20 @@ private:
   std::vector<photo_edit::Point> m_early; // of a stroke, before the photo's edges are worked out
   int m_pointed = -1; // the part whose picture the pointer is on
   std::vector<std::function<void()>> m_onEdges;
+
+  // What is to go, in turn; the first is being filled.
+  struct Going {
+    std::uint64_t id = 0;
+    MaskPtr mask;
+    PatchPtr again; // another filling for this place
+  };
+  std::vector<Going> m_going;
+  std::uint64_t m_goingId = 0;
+  bool m_filling = false;
+  bool m_unfilled = false; // the last place had too little around it
+  std::vector<std::pair<PatchPtr, PatchPtr>> m_filled; // done while something else was being changed
+  std::optional<Ask> m_askLater;                       // Save was pressed before the last place was done
+  std::vector<PatchPtr> m_patchesFor;
   bool m_makingEdges = false;
   bool m_markedDirty = true;
   std::vector<std::pair<MaskPtr, photo_edit::Grade>> m_thumbsFor; // the strips' part first, then every part
@@ -334,6 +378,11 @@ private:
   std::vector<ToolTile> m_drawTools; // of Draw and of Hide
   std::vector<PhotoTile*> m_inks;
   PhotoDial* m_size = nullptr;
+  PhotoDial* m_eraser = nullptr;
+  PhotoTile* m_tryAgain = nullptr;
+  PhotoTile* m_bringBack = nullptr;
+  Flex* m_removeWords = nullptr;
+  Label* m_removeHow = nullptr;
   Label* m_hideNote = nullptr;
   Label* m_hideMore = nullptr;
   PhotoInk* m_ink = nullptr;

@@ -109,6 +109,9 @@ namespace photo_parts {
   // What one touch of the brush takes: from its middle outwards, up to an edge in the photo. x, y and radius in mask pixels.
   void dab(Mask& mask, const photo_edit::Picture& guide, float x, float y, float radius);
 
+  // All of a round, whatever is in it.
+  void round(Mask& mask, float x, float y, float radius);
+
   [[nodiscard]] Mask together(const Mask& a, const Mask& b);
   [[nodiscard]] Mask without(const Mask& a, const Mask& b);
   [[nodiscard]] Mask everythingBut(const Mask& a);

@@ -245,7 +245,7 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
 | crop | in every group but Draw and Hide, where the photo stands alone, cropped: a 1 px white line, corner arms 24 x 4 and side bars 24 x 4 outside it, each with a dark edge; a side is caught within 16. Thirds and a size chip (24 high, r 12) only while a drag runs |
 | straighten | in the same groups, while the whole photo is chosen: a capsule 320 x 32, 12 above the bar, with its name, a ruler and the angle. The ruler slides under a fixed 3 px accent mark: a tick a degree, 9 px apart, taller at 5; stops at 0 |
 | top left | capsule 40: X, the file name (body, semibold), where a save goes (caption): "The original is kept", "Saves as a new photo", "Saves to Pictures" |
-| top middle | capsule 40, the groups: Crop, Light, Color, Looks, Draw, Hide, each a symbol and its name; the open one has the lens, a 6 px accent dot marks one that changed the photo. Light is open first |
+| top middle | capsule 40, the groups: Crop, Light, Color, Looks, Remove, Draw, Hide, each a symbol and its name; the open one has the lens, a 6 px accent dot marks one that changed the photo. Light is open first |
 | top right | capsule 40: undo, redo, hold to see it before; then an accent capsule 40: Save, a 1 x 16 line, a menu with Save a Copy and the way back to the original; "Save a Copy" alone where the photo cannot be written |
 | bar | capsule r 20, inset 16, padding 12 / 16 / 16; each control 16 name row + 8 + 48 |
 | strip | the photo itself, r 8, in every setting of the value from left to right, with the rest of its light as it is now; a 36 x 52 white ring on the one in use, a 4 px dot over the middle ("as taken"). 24 apart, at least 88 wide |
@@ -254,6 +254,7 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
 | size | a strip whose track is the line itself, thin to thick; for a text the track runs from a small A to a large one |
 | parts | in Light, Color and Looks, a capsule 40, 12 above the bar, at the start: Whole photo, a 28 round picture of each part, and "+ Part". The one the sliders change has the lens |
 | part in hand | in the ruler's place, a capsule 40: what a press does now, then Add, Take away, Everything else, Remove and Done, each a symbol with its name in the tip |
+| remove | in the bar, 24 apart with lines between: what to do and where the filling comes from (240 to 336 wide), the brush as a strip thin to thick (at least 152), then two tiles, Try again and Bring back. What goes has the wash and the white line of a part until its place is filled |
 | chosen mark | a 1 px white frame with a dark edge, 10 round handles on its corners (an arrow: on its two ends), and a 24 round X outside its upper right |
 
 | Group | Controls |
@@ -262,6 +263,7 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
 | Light | Auto, Brightness, Contrast, Highlights, Shadows |
 | Color | No color, Color, Warmth, Tint |
 | Looks | None, Clear, Gold, Dusk, Film, Soft, Mono, Ink, then a line and Strength |
+| Remove | Brush (4 to 80, 24), Try again, Bring back |
 | Draw | Pen, Marker, Arrow, Text, Box, a line, seven inks (white, black, red, orange, green, blue, purple), a line, Thickness (1 to 20; for a text Size, 15 to 150) in thousandths of the photo's longer side |
 | Hide | Blur (its tile shows the photo blurred), Solid, and beside them what it does: "Drag over what others shouldn't see", "It's gone for good in the saved photo. Your original keeps it." |
 
@@ -282,6 +284,12 @@ Rules:
   offered with its size where it is needed, and never by itself. Its makers must have had the right to all that it learned
   from. Without it, the brush does all of the above. Where a press finds nothing, or too little memory is free to look at the
   photo, the hint says so and leads to the brush.
+- Remove takes out what is pressed or brushed as soon as the finger lifts, and fills the place from the rest of the photo
+  (`photo_fill`): pieces of it are matched from coarse to fine, then the seams are evened out. No model draws anything, so
+  nothing appears that the photo doesn't hold, and it works without a download. Strokes line up while a place is being
+  filled, and Save waits for them. Try again shows the next best filling, Bring back returns that place alone; a press on
+  a place chooses it, otherwise both mean the last one. Light, looks, parts, marks and the crop all see the photo without
+  the thing. Up to 100 places. Where hardly anything is left to fill from, the hint says so.
 - The photo zooms while it is edited: the wheel and a pinch at the pointer, Ctrl + and Ctrl -, Ctrl 0 back to all of it, a
   double click between all of it and its own pixels. A drag or two fingers move it; while a part is being picked the drag is
   the brush, and two fingers or the middle button move it.
@@ -301,11 +309,12 @@ Rules:
   "are you sure".
 - Date, place, camera and captions stay in the file, and the photo keeps its place among the others.
 - Keys: Escape leaves, Enter or Ctrl+S saves, Ctrl+Shift+S saves a copy, Ctrl+Z / Ctrl+Shift+Z step,
-  Ctrl+Backspace goes back to the original, 1 to 6 open the groups, P starts a part, R and Shift+R turn, M mirrors, A is Auto. Tab
+  Ctrl+Backspace goes back to the original, 1 to 7 open the groups, P starts a part, R and Shift+R turn, M mirrors, A is Auto. Tab
   reaches each control: arrows move it one step, Page Up / Down ten, Delete brings it back to rest. On the crop, arrows
-  move it and Shift + arrows change its size. On a chosen mark, arrows move it, Delete removes it and Escape lets go of it.
+  move it and Shift + arrows change its size. On a chosen mark, arrows move it, Delete removes it and Escape lets go of it. In Remove, [ and ] change the brush and
+  Delete brings back.
 - A message stands 12 above the filmstrip or the ruler, never on them. The menu hangs from its button and slides when
   there is no room.
-- Under 760 the groups take a row of their own below the title. A bar without the room first leaves out Turn left, then
+- Under 760 the groups take a row of their own below the title. A bar without the room first leaves out Turn left, or Remove's words, then
   makes its tiles 44 wide, then stands in two rows, broken where another kind of control begins. A group with fewer rows
   stands in the middle of the bar. The title keeps only its X when its words don't fit.
