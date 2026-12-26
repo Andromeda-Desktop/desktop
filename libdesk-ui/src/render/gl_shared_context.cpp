@@ -233,7 +233,9 @@ void GlSharedContext::initialize(EGLNativeDisplayType display, bool createShared
   );
 }
 
-void GlSharedContext::initializeSurfaceless() {
+void GlSharedContext::initializeSurfaceless() { initializeSurfaceless(true); }
+
+void GlSharedContext::initializeSurfaceless(bool createSharedContext) {
   const auto getPlatformDisplay =
       reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC>(eglGetProcAddress("eglGetPlatformDisplayEXT"));
   if (getPlatformDisplay == nullptr) {
@@ -243,7 +245,7 @@ void GlSharedContext::initializeSurfaceless() {
   if (m_display == EGL_NO_DISPLAY) {
     throw std::runtime_error(std::format("no surfaceless EGL display (EGL error 0x{:04x})", eglGetError()));
   }
-  initializeDisplay(0, true);
+  initializeDisplay(0, createSharedContext);
 }
 
 void GlSharedContext::initializeDisplay(EGLint surfaceType, bool createSharedContext) {
@@ -381,6 +383,27 @@ void GlSharedContext::usePlainContextAttributes() noexcept {
 }
 
 void GlSharedContext::preloadPrograms(const std::string& appId, const std::function<void()>& started) const {
+  preloadPrograms(appId, started, false);
+}
+
+void GlSharedContext::preloadPrograms(
+    const std::string& appId, const std::function<void()>& started, bool preloadSpare
+) const {
+  if (!appId.empty() && preloadSpare && !hasSharedContext() && m_spareContext != EGL_NO_CONTEXT) {
+    // The renderer takes this very context; it must not take it while the worker owns it.
+    if (eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, m_spareContext) == EGL_TRUE) {
+      try {
+        ShaderProgram::preloadCached(appId, [] {});
+      } catch (...) {
+        kLog.warn("optional spare-context shader preload failed");
+      }
+      if (eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE) {
+        kLog.warn("failed to release the spare context after shader preload");
+      }
+    }
+    started();
+    return;
+  }
   if (appId.empty() || !hasSharedContext() || !makeCurrentSurfaceless()) {
     started();
     return;

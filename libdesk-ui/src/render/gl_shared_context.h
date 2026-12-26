@@ -32,11 +32,14 @@ public:
   void initialize(const Display& display, bool createSharedContext = true);
   // For processes without a compositor connection; render with offscreen targets only.
   void initializeSurfaceless();
+  void initializeSurfaceless(bool createSharedContext);
   void cleanup();
   void recreateRootContext();
   // On the init thread after initialize(): loads the programs appId used at its last start into the root context.
   // Calls started() once a ShaderProgram::create() would wait for the loads, or at once when nothing loads.
   void preloadPrograms(const std::string& appId, const std::function<void()>& started) const;
+  // Opt-in: preload in the unshared spare context, then release it before announcing readiness.
+  void preloadPrograms(const std::string& appId, const std::function<void()>& started, bool preloadSpare) const;
 
   [[nodiscard]] EGLDisplay display() const noexcept { return m_display; }
   [[nodiscard]] EGLConfig config() const noexcept { return m_config; }

@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <exception>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -129,6 +130,57 @@ int main(){
     ShaderProgram::saveUsedForPreload();
     shared.cleanup();
     check(!unusedAlive&&staleCount==0&&valid,"fixed group lifetime");
+    if (std::getenv("ANDROMEDA_SPARE_PRELOAD_PROOF")) {
+      for (const bool enabled : {false, true}) {
+        GlSharedContext spare;
+        const std::string app = enabled ? "dot-spare-on" : "dot-spare-off";
+        list(dir, app, files);
+        std::exception_ptr failure;
+        int readyCount = 0;
+        const auto start = std::chrono::steady_clock::now();
+        std::thread init([&] {
+          try {
+            spare.initializeSurfaceless(false);
+            check(!spare.hasSharedContext(), "spare setup creates no shared root");
+            spare.preloadPrograms(app, [&] { ++readyCount; }, enabled);
+            check(eglGetCurrentContext() == EGL_NO_CONTEXT, "startup worker unbound");
+          } catch (...) {
+            failure = std::current_exception();
+          }
+        });
+        init.join();
+        if (failure) std::rethrow_exception(failure);
+        const auto workerMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        check(readyCount == 1 && !spare.hasSharedContext(), "ready once without a shared root");
+        check(eglBindAPI(EGL_OPENGL_ES_API), "main EGL API");
+        const EGLContext render = spare.createContext(EGL_NO_CONTEXT, "unshared spare handoff");
+        check(eglMakeCurrent(spare.display(), EGL_NO_SURFACE, EGL_NO_SURFACE, render), "spare handed to render thread");
+        const auto readyPrograms = shaderProofPendingPrograms();
+        check(readyPrograms.size() == (enabled ? 2U : 0U), "spare mode controls cached programs");
+        const auto shaderStart = std::chrono::steady_clock::now();
+        ShaderProgram program;
+        program.create(kVertex, kRed, ShaderProgram::Clips::Ignore);
+        const auto createMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - shaderStart).count();
+        GLint linked = 0;
+        glGetProgramiv(program.id(), GL_LINK_STATUS, &linked);
+        check(linked, "spare program linked");
+        if (enabled) {
+          check(std::ranges::find(readyPrograms, program.id()) != readyPrograms.end(), "adopt from the handed-off exact context");
+          const GLuint other = readyPrograms[0] == program.id() ? readyPrograms[1] : readyPrograms[0];
+          ShaderProgram::saveUsedForPreload();
+          check(!glIsProgram(other) && glIsProgram(program.id()) && shaderProofPendingPrograms().empty(),
+                "unused spare program freed, adopted stays live");
+        }
+        program.destroy();
+        check(eglMakeCurrent(spare.display(), EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT), "render unbind");
+        ShaderProgram::unregisterPreloadContext(spare.display(), render, true);
+        check(eglDestroyContext(spare.display(), render), "render context destroy");
+        spare.cleanup();
+        std::cout << "SPARE_PRELOAD enabled=" << enabled << " shared_root=0 pending=" << readyPrograms.size()
+                  << " worker_ms=" << workerMs << " create_ms=" << createMs << '\n';
+      }
+      std::cout << "SPARE_PRELOAD_CONTEXT_HANDOFF_PASS\n";
+    }
     std::cout<<"SHADERPROOF fixed live-group lifetime and collision controls\n";
     return 0;
   }catch(const std::exception& e){std::cerr<<"shader proof: "<<e.what()<<'\n';return 1;}
