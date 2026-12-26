@@ -5,8 +5,9 @@
 #   - a page that was taken out does not come back with undo,
 #   - the pages of a file that is chosen do not come in, in their order,
 #   - a turned page is not the same page any more,
-#   - the saved file has other pages than the window showed.
-# Writes viewer.log and the picture 1-pages.png to $OUT (default ./artifacts/viewer-pages).
+#   - the saved file has other pages than the window showed,
+#   - splitting it does not write a file for each part, or changes the document.
+# Writes viewer.log and the pictures 1-pages.png and 2-split.png to $OUT (default ./artifacts/viewer-pages).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/viewer-pages}
 source "$(dirname "$0")/lib.sh"
@@ -103,4 +104,12 @@ run grim "$OUT/1-pages.png"
 action file.save
 saved() { [[ $(widths "$FILE") == "410 420 400 500* 510* 520*" ]]; }
 wait_for "the saved pages are $(widths "$FILE")" saved
-echo "PASS pages are ordered, taken out, joined, turned and saved"
+# A file from each page that is still chosen, and one of those before them: the document stays as it is.
+action pages.split
+sleep 1
+run grim "$OUT/2-split.png"
+run wtype -k Return
+split() { [[ $(for f in "${FILE%.pdf}"/*.pdf; do widths "$f"; done | sort | tr '\n' ' ') == "410 420 400 500* 510* 520* " ]]; }
+wait_for "the files it was to be split into are not there" split
+saved || fail "the document changed with the split"
+echo "PASS pages are ordered, taken out, joined, turned, saved and split into files"

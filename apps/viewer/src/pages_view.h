@@ -1,10 +1,12 @@
 #pragma once
 
+#include "core/timer_manager.h"
 #include "document_model.h"
 #include "helper_client.h"
 #include "image_loader.h"
 #include "page_extras.h"
 #include "page_grid.h"
+#include "page_split.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -56,6 +58,7 @@ namespace viewer {
       std::function<void(std::string text, std::string action, std::function<void()> run)> toast;
       std::function<std::vector<OpenPdf>()> others;
       std::function<desk::FileChooser*()> chooser;
+      std::function<std::vector<PageSplit::Chapter>()> chapters;
       std::filesystem::path path;
     };
     explicit PagesView(Host host);
@@ -84,6 +87,7 @@ namespace viewer {
     void blank();
     void ownFile();
     void pickSource();
+    void split(); // opens the popover for that
     // Files from another app over the pages, or dropped there: the whole of each goes in. False: not over them.
     bool aimFiles(float sceneX, float sceneY);
     bool dropFiles(const std::vector<std::filesystem::path>& paths, float sceneX, float sceneY);
@@ -127,6 +131,7 @@ namespace viewer {
     PageGrid m_grid;
     PageGrid m_other;
     PageExtras m_extras;
+    PageSplit m_split;
     Source m_source;
     std::optional<Coming> m_coming;
     int m_offered = 0; // changes until the message that offers to undo one is out of date
@@ -134,6 +139,8 @@ namespace viewer {
     std::size_t m_filesAt = 0;
     std::size_t m_filesIn = 0;     // pages of them that are in
     std::size_t m_filesBefore = 0; // pages of the document without them
+    Button* m_splitButton = nullptr;
+    Timer m_splitTimer;
     Button* m_sourceButton = nullptr;
     Button* m_addButton = nullptr;
     Input* m_password = nullptr;

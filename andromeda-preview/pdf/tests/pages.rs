@@ -172,6 +172,40 @@ fn a_part_is_a_file_of_its_own() {
     assert_eq!(words(&read(&saved(&doc))), ["one", "two", "three", ""]);
 }
 
+/// As Word writes them: one list of fonts for all pages, and tags that say the words again.
+#[test]
+fn a_part_leaves_what_it_does_not_use() {
+    let mut doc = book(&["one", "two"]);
+    let pages = doc.pages();
+    let big = doc.add_stream(Dict::new(), (0..40_000u32).flat_map(|i| i.wrapping_mul(2_654_435_761).to_le_bytes()).collect());
+    let tree = doc.add(Dict::new());
+    let mut parts = Vec::new();
+    for (i, page) in pages.iter().enumerate() {
+        let part = Dict::new().with("S", "Figure").with("P", Obj::Ref(tree)).with("Pg", Obj::Ref(page.id)).with("K", 0);
+        parts.push(Obj::Ref(doc.add(part.with("Alt", Obj::text(["a hill", "a secret lake"][i])))));
+        let mut dict = doc.get(page.id).dict().cloned().unwrap();
+        let mut resources = doc.dict_at(&dict, "Resources");
+        resources.set("Pattern", Dict::new().with("Unused", Obj::Ref(big)));
+        dict.set("Resources", resources);
+        dict.set("StructParents", i64::try_from(i).unwrap());
+        doc.set(page.id, dict);
+    }
+    let numbers = parts.iter().enumerate().flat_map(|(i, p)| [Obj::Int(i64::try_from(i).unwrap()), Obj::Array(vec![p.clone()])]).collect::<Vec<_>>();
+    doc.set(tree, Dict::new().with("Type", "StructTreeRoot").with("K", parts).with("ParentTree", Dict::new().with("Nums", numbers)));
+    let root = doc.root_id();
+    doc.change(root, |d| d.set("StructTreeRoot", Obj::Ref(tree)));
+    doc.commit(vec![]);
+    let bytes = pages::own_file(&doc, &[0]).unwrap();
+    assert!(bytes.len() < 40_000, "{}", bytes.len());
+    assert_eq!(words(&read(&bytes)), ["one"]);
+    let part = Doc::open(bytes, b"").unwrap();
+    let said: Vec<String> = part.ids().filter_map(|id| part.text_at(part.get(id).dict()?, "Alt")).collect();
+    assert_eq!(said, ["a hill"]);
+    assert!(pages::arrange(&mut doc, &[0]));
+    let left = Doc::open(saved(&doc), b"").unwrap();
+    assert_eq!(left.ids().filter_map(|id| left.text_at(left.get(id).dict()?, "Alt")).collect::<Vec<_>>(), ["a hill"]);
+}
+
 #[test]
 fn a_cut_page_is_smaller_and_whole_again() {
     let mut doc = book(&["one"]);

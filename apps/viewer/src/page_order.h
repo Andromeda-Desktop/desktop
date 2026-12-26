@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace viewer {
@@ -40,5 +41,12 @@ namespace viewer {
   [[nodiscard]] Order without(std::size_t count, const std::vector<std::size_t>& chosen);
   // Each chosen page twice, the second one after the last of them.
   [[nodiscard]] Order doubled(std::size_t count, const std::vector<std::size_t>& chosen);
+
+  // The pages of one of the files a document is split into: the first, and the one after the last.
+  using PageRange = std::pair<std::size_t, std::size_t>;
+  // A file for every `each` pages; the last one has what is left.
+  [[nodiscard]] std::vector<PageRange> splitEvery(std::size_t count, std::size_t each);
+  // A new file starts at each of these pages, in any order. What is before the first of them is a file too.
+  [[nodiscard]] std::vector<PageRange> splitAt(std::size_t count, std::vector<std::size_t> starts);
 
 } // namespace viewer

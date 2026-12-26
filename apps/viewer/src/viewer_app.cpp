@@ -103,6 +103,7 @@ namespace viewer {
     add("tool.sign", i18n::tr("viewer.words.sign"), "Tools", XKB_KEY_3, KeyMod::Alt, &ViewerWindow::sign);
     add("tool.pages", i18n::tr("viewer.words.pages"), "Tools", XKB_KEY_4, KeyMod::Alt, &ViewerWindow::arrange);
     add("pages.add", i18n::tr("viewer.commands.add-pages"), "Tools", 0, 0, &ViewerWindow::addPages);
+    add("pages.split", i18n::tr("viewer.commands.split-pages"), "Tools", 0, 0, &ViewerWindow::splitPages);
     add("form.clear", i18n::tr("viewer.commands.clear-form"), "Tools", 0, 0, &ViewerWindow::clearForm);
     if (desk::PrintDialog::supported()) {
       m_printDialog = std::make_unique<desk::PrintDialog>(bus());

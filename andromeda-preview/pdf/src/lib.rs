@@ -20,6 +20,7 @@ pub mod placed;
 pub mod qpdf;
 pub mod stamp;
 mod tables;
+mod tags;
 pub mod text;
 
 pub use doc::{Doc, Page, Snapshot};

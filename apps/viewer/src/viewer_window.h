@@ -130,6 +130,7 @@ namespace viewer {
     void sign() { setWord(Word::Sign); }
     void arrange() { setWord(Word::Pages); }
     void addPages(); // from other files, which the system's dialog asks for
+    void splitPages(); // into several files
     void clearForm();
     // Save a copy (smaller, locked, without its details, as pictures) and where to send it, under the share button.
     void showSaveCopy(desk::FileChooser* chooser, LinkShare* link);
@@ -403,6 +404,7 @@ namespace viewer {
     void pagesMoved(const std::vector<std::uint32_t>& was, const std::vector<std::size_t>& changed);
     void applyMoved(const std::vector<std::uint32_t>& was, const std::vector<std::size_t>& changed, const std::vector<PageSize>& sizes);
     [[nodiscard]] PageSize fileSize(std::size_t page) const; // before the turn it is read with
+    [[nodiscard]] std::vector<PageSplit::Chapter> chapters() const;
     std::unique_ptr<PagesView> m_pagesView;
     std::function<std::vector<OpenPdf>()> m_otherPdfs;
     std::function<desk::FileChooser*()> m_chooser;

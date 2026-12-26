@@ -49,7 +49,21 @@ namespace viewer {
               }
             },
         .others = [this] { return m_otherPdfs ? m_otherPdfs() : std::vector<OpenPdf>{}; },
-        .chooser = [this] { return m_chooser ? m_chooser() : nullptr; }, .path = m_path});
+        .chooser = [this] { return m_chooser ? m_chooser() : nullptr; }, .chapters = [this] { return chapters(); }, .path = m_path});
+  }
+
+  // The outline's first level that has more than one entry: a book often stands under its own title.
+  std::vector<PageSplit::Chapter> ViewerWindow::chapters() const {
+    std::vector<PageSplit::Chapter> out;
+    for (std::uint32_t depth = 0; depth < 3 && out.size() < 2; ++depth) {
+      out.clear();
+      for (const OutlineEntry& entry : m_outline) {
+        if (entry.depth == depth && entry.page) {
+          out.push_back({.title = entry.title, .page = *entry.page});
+        }
+      }
+    }
+    return out;
   }
 
   OpenPdf ViewerWindow::asOpenPdf() {
@@ -66,6 +80,15 @@ namespace viewer {
       arrange();
       if (arranging()) {
         m_pagesView->pickSource();
+      }
+    }
+  }
+
+  void ViewerWindow::splitPages() {
+    if (m_mode == Mode::Pdf) {
+      arrange();
+      if (arranging()) {
+        m_pagesView->split();
       }
     }
   }

@@ -23,6 +23,12 @@ int main() {
   check(without(4, {1, 3}) == Order{0, 2}, "taken out");
   check(without(2, {0, 1}).empty(), "all of them");
   check(doubled(4, {0, 2}) == Order{0, 1, 2, 0, 2, 3}, "twice, after the last of them");
+  using Ranges = std::vector<viewer::PageRange>;
+  check(viewer::splitEvery(5, 2) == Ranges{{0, 2}, {2, 4}, {4, 5}} && viewer::splitEvery(3, 9) == Ranges{{0, 3}} && viewer::splitEvery(3, 0).empty(),
+        "every few pages");
+  check(viewer::splitAt(6, {4, 2, 4}) == Ranges{{0, 2}, {2, 4}, {4, 6}} && viewer::splitAt(6, {0, 9, 5}) == Ranges{{0, 5}, {5, 6}} &&
+            viewer::splitAt(2, {}) == Ranges{{0, 2}},
+        "a file from each of these pages");
 
   // Three cells of 100 with 20 between them in 400: 30 are left at each side.
   const GridPlan plan = GridPlan::of(7, 400.0F, 100.0F, 140.0F, 20.0F, 30.0F);

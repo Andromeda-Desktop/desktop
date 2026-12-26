@@ -1,7 +1,8 @@
 //! Whole pages: their order, their turns, taking them out, and putting in those of another document.
 
 use crate::doc::Doc;
-use crate::object::{Dict, Id, Obj, numbers};
+use crate::object::{Dict, Id, Obj, Parser, Token, numbers};
+use crate::placed::contents;
 use crate::qpdf::{Error, Write};
 use std::collections::{HashMap, HashSet};
 
@@ -83,6 +84,7 @@ pub fn arrange(doc: &mut Doc, order: &[usize]) -> bool {
     }
     let gone: HashSet<Id> = old.iter().map(|p| p.id).filter(|id| !used.contains(id)).collect();
     if !gone.is_empty() {
+        crate::tags::trim(doc, &pages);
         forget(doc, &gone);
     }
     plant(doc, &pages);
@@ -133,7 +135,6 @@ fn forget(doc: &mut Doc, gone: &HashSet<Id>) {
     }
     prune_fields(doc, &lost);
     prune_outline(doc, gone);
-    prune_structure(doc, gone);
     for id in doc.ids() {
         if gone.contains(&id) {
             doc.free(id);
@@ -308,57 +309,6 @@ fn prune_outline(doc: &mut Doc, gone: &HashSet<Id>) {
     }
     if let Some(outline) = doc.root().get("Outlines").and_then(Obj::id) {
         level(doc, outline, gone, &mut HashSet::new());
-    }
-}
-
-/// What the file says for screen readers about pages that are gone holds their words too.
-fn prune_structure(doc: &mut Doc, gone: &HashSet<Id>) {
-    /// Whether anything on a page that stays is under it. `page`: the one it is on unless it says another.
-    fn stays(doc: &mut Doc, object: &Obj, page: Option<Id>, gone: &HashSet<Id>, seen: &mut HashSet<Id>, depth: usize) -> bool {
-        if let Some(id) = object.id()
-            && !seen.insert(id)
-        {
-            return true;
-        }
-        if depth > 200 {
-            return true;
-        }
-        let value = doc.resolve(object);
-        let Some(dict) = value.dict() else {
-            // A number: a part of the page's own text.
-            return page.is_none_or(|p| !gone.contains(&p));
-        };
-        let page = dict.get("Pg").and_then(Obj::id).or(page);
-        let kids = match dict.get("K") {
-            None => return page.is_none_or(|p| !gone.contains(&p)),
-            Some(k) => match doc.resolve(k) {
-                Obj::Array(all) => all,
-                _ => vec![k.clone()],
-            },
-        };
-        let left: Vec<Obj> = kids.iter().filter(|k| stays(doc, k, page, gone, seen, depth + 1)).cloned().collect();
-        if left.is_empty() && !kids.is_empty() {
-            return false;
-        }
-        if left.len() != kids.len()
-            && let Some(id) = object.id()
-        {
-            doc.change(id, |d| d.set("K", left));
-        }
-        true
-    }
-    let Some(tree) = doc.root().get("StructTreeRoot").cloned() else { return };
-    if !stays(doc, &tree, None, gone, &mut HashSet::new(), 0) {
-        let root = doc.root_id();
-        doc.change(root, |d| {
-            d.remove("StructTreeRoot");
-            d.remove("MarkInfo");
-        });
-    } else if let Some(id) = tree.id() {
-        // The lists that lead from a page's text back to its parts: other parts are found without them.
-        doc.change(id, |d| {
-            d.remove("IDTree");
-        });
     }
 }
 
@@ -622,6 +572,47 @@ fn tidy(doc: &mut Doc, copied: &HashMap<Id, Id>, nothing: Id) {
     }
 }
 
+/// Pages often share one list of all the fonts and pictures of the file: each keeps those it names itself.
+fn slim(doc: &mut Doc) {
+    let pages = doc.pages();
+    for page in pages.iter() {
+        let mut dict = on_its_own(doc, page.id);
+        let mut resources = doc.dict_at(&dict, "Resources");
+        let objects = doc.dict_at(&resources, "XObject");
+        // A form without a list of its own takes from the page's.
+        let shares = |o: &Obj| doc.resolve(o).dict().is_some_and(|d| d.is("Subtype", "Form") && !d.has("Resources"));
+        if objects.0.iter().any(|(_, o)| shares(o)) {
+            continue;
+        }
+        let data = contents(doc, &dict);
+        let mut named: HashSet<Vec<u8>> = HashSet::new();
+        let mut parser = Parser::new(&data);
+        while let Some(token) = parser.token() {
+            match token {
+                Token::Value(Obj::Name(name)) => _ = named.insert(name),
+                // Over the bytes of a picture inside the contents.
+                Token::Op(op) if op == b"ID" => {
+                    let from = parser.at().min(data.len());
+                    let end = data[from..].windows(4).position(|w| w[0].is_ascii_whitespace() && &w[1..3] == b"EI" && !w[3].is_ascii_alphanumeric());
+                    parser.seek(end.map_or(data.len(), |e| from + e + 3));
+                }
+                _ => {}
+            }
+        }
+        for kind in ["Font", "XObject", "ExtGState", "ColorSpace", "Pattern", "Shading", "Properties"] {
+            if resources.has(kind) {
+                let mut list = doc.dict_at(&resources, kind);
+                // A colour space can stand in for one that is not named: those stay.
+                list.0.retain(|(name, _)| named.contains(name) || name.starts_with(b"Default"));
+                resources.set(kind, list);
+            }
+        }
+        dict.set("Resources", resources);
+        doc.set(page.id, dict);
+    }
+    doc.commit(Vec::new());
+}
+
 /// These pages as a file of their own; the document stays as it is.
 ///
 /// # Errors
@@ -629,6 +620,7 @@ fn tidy(doc: &mut Doc, copied: &HashMap<Id, Id>, nothing: Id) {
 pub fn own_file(doc: &Doc, which: &[usize]) -> Result<Vec<u8>, Error> {
     let mut part = Doc::open(doc.current().as_ref().to_vec(), b"")?;
     arrange(&mut part, which);
+    slim(&mut part);
     part.save_whole(&Write::default())
 }
 

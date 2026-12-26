@@ -33,7 +33,9 @@ namespace viewer {
   namespace {
     constexpr Logger kLog("viewer");
     constexpr std::array kCells{88.0F, 112.0F, 144.0F, 192.0F, 256.0F, 344.0F};
+    constexpr float kRail = 120.0F;      // the sidebar of a narrow window has less
     constexpr float kOtherCell = 104.0F; // as the pages in the sidebar of the other words
+    constexpr std::chrono::milliseconds kFrame{50};
     constexpr std::chrono::seconds kPatience{60}; // a long document takes its time to give pages
 
     std::vector<std::uint8_t> bytesOf(const Order& pages) {
@@ -78,7 +80,9 @@ namespace viewer {
                  .drag = [this](PageGrid::Drag phase, float x, float y) { drag(phase, x, y, false); }}),
         m_extras({.loop = m_host.loop, .window = m_host.window, .helper = m_host.helper, .size = m_host.size, .count = [this] { return m_grid.count(); },
                   .chosen = [this] { return m_grid.chosen(); },
-                  .change = [this](preview::HelperMsg msg, std::vector<std::uint8_t> body) { m_host.change(msg, std::move(body), nullptr, {}, {}); }}) {
+                  .change = [this](preview::HelperMsg msg, std::vector<std::uint8_t> body) { m_host.change(msg, std::move(body), nullptr, {}, {}); }}),
+        m_split({.window = m_host.window, .helper = m_host.helper, .count = [this] { return m_grid.count(); }, .chosen = [this] { return m_grid.chosen(); },
+                 .chapters = m_host.chapters, .chooser = m_host.chooser, .toast = m_host.toast, .path = m_host.path}) {
     m_other.setCell(kOtherCell);
   }
 
@@ -102,11 +106,13 @@ namespace viewer {
                                 .variant = ButtonVariant::Tonal, .radius = high / 2.0F, .height = high});
       made->setOnClick([made, run = std::move(run)] { run(made); });
       row->addChild(std::move(button));
+      return made;
     };
     add("hash", "viewer.pages.numbers", [this](const Button* b) { m_extras.open(PageExtras::What::Numbers, b); });
     add("rubber-stamp", "viewer.pages.watermark", [this](const Button* b) { m_extras.open(PageExtras::What::Watermark, b); });
     add("crop", "viewer.pages.crop", [this](const Button* b) { m_extras.open(PageExtras::What::Crop, b); });
     add("file-plus", "viewer.pages.blank", [this](const Button*) { blank(); });
+    m_splitButton = add("arrows-split-2", "viewer.pages.split", [this](const Button* b) { m_split.open(b); });
     root->addChild(std::move(row));
     auto grid = m_grid.build(width, height - high - 2.0F * top, below);
     grid->setFlexGrow(1.0F);
@@ -114,7 +120,19 @@ namespace viewer {
     return root;
   }
 
-  void PagesView::forget() { m_grid.forget(); }
+  void PagesView::forget() {
+    m_grid.forget();
+    m_splitButton = nullptr;
+  }
+
+  void PagesView::split() {
+    // The view may have been asked for just now: its button is there after the next frame.
+    m_splitTimer.start(kFrame, [this] {
+      if (m_splitButton != nullptr) {
+        m_split.open(m_splitButton);
+      }
+    });
+  }
 
   void PagesView::forgetSidebar() {
     m_other.forget();
@@ -455,6 +473,19 @@ namespace viewer {
     forgetSidebar();
     const float s = m_host.window->uiScale();
     auto side = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .width = width, .flexGrow = 1.0F});
+    if (width < kRail * s) { // the window is narrow: the two buttons, without words
+      const auto add = [&](Button** out, const char* glyph, std::string tip, std::function<void()> run) {
+        side->addChild(ui::button({.out = out, .glyph = std::string(glyph), .glyphSize = Tokens::sizeSymbol * s, .variant = ButtonVariant::Tonal, .tooltip = std::move(tip),
+                                   .radius = Style::scaledRadius(Tokens::componentSidebarRowRadius, s), .width = width, .height = Tokens::sizeControlL * s,
+                                   .onClick = std::move(run)}));
+      };
+      const bool ready = m_source.state == Source::State::Ready;
+      add(&m_sourceButton, "folder-open", ready ? m_source.name : i18n::tr("viewer.pages.add-from"), [this] { chooseSource(); });
+      if (ready) {
+        add(nullptr, "plus", i18n::tr("viewer.pages.add-all", "count", m_other.count()), [this] { addFromSource(afterChosen()); });
+      }
+      return side;
+    }
     side->addChild(ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP8 * s},
                            ui::label({.text = i18n::tr("viewer.pages.add-from"), .fontSize = Tokens::typeFootnote.size * s,
                                       .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1})));

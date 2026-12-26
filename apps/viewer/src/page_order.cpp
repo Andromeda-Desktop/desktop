@@ -107,4 +107,28 @@ namespace viewer {
     return order;
   }
 
+  std::vector<PageRange> splitEvery(std::size_t count, std::size_t each) {
+    std::vector<PageRange> out;
+    for (std::size_t page = 0; page < count && each > 0; page = out.back().second) {
+      out.emplace_back(page, page + std::min(each, count - page));
+    }
+    return out;
+  }
+
+  std::vector<PageRange> splitAt(std::size_t count, std::vector<std::size_t> starts) {
+    starts.push_back(0);
+    std::ranges::sort(starts);
+    std::vector<PageRange> out;
+    for (const std::size_t page : starts) {
+      if (page >= count || (!out.empty() && out.back().first == page)) {
+        continue;
+      }
+      if (!out.empty()) {
+        out.back().second = page;
+      }
+      out.emplace_back(page, count);
+    }
+    return out;
+  }
+
 } // namespace viewer
