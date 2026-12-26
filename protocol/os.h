@@ -33,11 +33,16 @@ namespace andromeda::os {
   void syncToDisk(std::FILE* file);
   // One directory; true when it exists afterwards. Windows ignores mode: the parent's ACL applies.
   [[nodiscard]] bool makeDirectory(const std::filesystem::path& dir, unsigned mode);
+  // Forces an existing file, or on POSIX a directory's new names, onto the disk. True where the file system cannot
+  // do that (some FUSE mounts): it promises nothing more. False when the disk did not take it.
+  [[nodiscard]] bool syncPath(const std::filesystem::path& path);
   // Writes parts to temporary, held exclusively while open, then replaces path with it; removes it on failure.
+  // synced: the bytes are on the disk before they take path's place, and a new name before this returns.
   // POSIX: rename(2) is atomic. Windows: MoveFileExW, for which Microsoft states no atomicity; it fails while another
   // handle holds path open without FILE_SHARE_DELETE, so readers of these files open with it.
   [[nodiscard]] bool writeAndReplace(const std::filesystem::path& temporary, const std::filesystem::path& path,
-                                     std::initializer_list<std::string_view> parts, unsigned fileMode);
+                                     std::initializer_list<std::string_view> parts, unsigned fileMode,
+                                     bool synced = false);
   // Atomically exchange two existing entries, retaining both. Never emulate with a series of renames.
   [[nodiscard]] bool exchangeExisting(const std::filesystem::path& a, const std::filesystem::path& b);
   // Removes a temporary that no writer holds.
