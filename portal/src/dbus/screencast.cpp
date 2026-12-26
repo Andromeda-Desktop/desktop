@@ -688,6 +688,7 @@ namespace xdpu {
         if (response != 0 && session) {
           session->clearStreams();
         }
+        portal.reportActive();
         reply(response, std::move(results));
         deferRequestDestroy();
         process.reset();
@@ -965,9 +966,22 @@ namespace xdpu {
           }
         }
 
-        // Process pending PipeWire events so stream node IDs are resolved.
-        portal.pipewire.processPending();
-        portal.reportActive();
+        std::weak_ptr<StartOperation> weakSelf = shared_from_this();
+        timeoutTimer.start(std::chrono::seconds(5), [weakSelf]() {
+          if (const auto self = weakSelf.lock(); self && !self->done) {
+            std::fprintf(stderr, "screencast: timed out waiting for PipeWire\n");
+            self->finish(2, {});
+          }
+        });
+        session->whenNodesKnown([weakSelf]() {
+          if (const auto self = weakSelf.lock(); self && !self->done) {
+            self->share();
+          }
+        });
+      }
+
+      // The streams exist in PipeWire: the app may have them.
+      void share() {
         if (session->shareSound()) {
           session->setSound([&sound = portal.shareSound, appId = session->appId()]() { return sound.hold(appId); });
         }

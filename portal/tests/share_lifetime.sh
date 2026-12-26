@@ -180,5 +180,22 @@ portal_runs
 client shot2 screenshot
 eventually 'the next screenshot works' seen shot2 'response=0'
 
+# --- PipeWire is busy -----------------------------------------------------------
+
+choose win-b
+kill -STOP "$PIPEWIRE_PID"
+captures=$(count compositor 'capture of win-b started')
+client slow
+eventually 'the slow share captures' seen compositor 'capture of win-b started' $((captures + 1))
+sleep 0.5 # real time: PipeWire answers late
+kill -CONT "$PIPEWIRE_PID"
+eventually 'a share waits for PipeWire' seen slow 'ready node='
+seen slow 'ready node=0' && fail 'a share started without a node'
+kill -STOP "$PIPEWIRE_PID"
+client never
+eventually 'a share without PipeWire fails' seen never 'Start failed'
+kill -CONT "$PIPEWIRE_PID"
+eventually 'only the working share has a node' nodes 1
+
 SUCCESS=1
-echo 'shares end with their frontend, and their sound with their window; screenshots leave them alone'
+echo 'shares end with their frontend, their sound with their window, and wait for PipeWire'

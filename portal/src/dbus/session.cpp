@@ -46,6 +46,7 @@ namespace xdpu {
       Selection selection;
       ClosedHandler backendClosedHandler;
       std::function<void()> sourceChanged;
+      std::function<void()> nodeKnown;
       uint32_t maxFps = 0;
       CaptureCursorMode cursorMode = CaptureCursorMode::Hidden;
       Timer fpsTimer; // active while a frame is scheduled
@@ -90,6 +91,7 @@ namespace xdpu {
         }
         stopped = true;
         sourceChanged = nullptr;
+        nodeKnown = nullptr;
         fpsTimer.stop();
         // Destroy the pending frame first because its proxy must be gone before
         // the capture session or stream buffers it references.
@@ -99,6 +101,7 @@ namespace xdpu {
           stream->onAddBuffer = nullptr;
           stream->onRemoveBuffer = nullptr;
           stream->onLost = nullptr;
+          stream->onNode = nullptr;
           stream->disconnect();
         }
         frameInFlight = false;
@@ -418,6 +421,7 @@ namespace xdpu {
     bool shareSound = false;
     std::function<std::shared_ptr<void>()> holdSound;
     std::shared_ptr<void> soundHold;
+    std::function<void()> nodesKnown;
     std::vector<Selection> currentSelections;
     std::vector<std::shared_ptr<StreamState>> streams;
 
@@ -472,7 +476,15 @@ namespace xdpu {
       }
     }
 
+    void checkNodes() {
+      const auto known = [](const auto& stream) { return stream->stream->nodeId() != 0; };
+      if (nodesKnown && std::ranges::all_of(streams, known)) {
+        std::exchange(nodesKnown, nullptr)();
+      }
+    }
+
     void clearStreams() {
+      nodesKnown = nullptr;
       holdSound = nullptr;
       soundHold.reset();
       for (auto& stream : streams) {
@@ -579,6 +591,7 @@ namespace xdpu {
     state->dynamicMode = dynamicMode;
     state->backendClosedHandler = std::move(backendClosedHandler);
     state->sourceChanged = [impl = m_impl.get()]() { impl->updateSound(); };
+    state->nodeKnown = [impl = m_impl.get()]() { impl->checkNodes(); };
 
     std::weak_ptr<Impl::StreamState> weak = state;
     state->attachCaptureCallbacks();
@@ -604,12 +617,24 @@ namespace xdpu {
         }
       });
     };
+    state->stream->onNode = [weak]() {
+      DeferredCall::callLater([weak]() {
+        if (auto streamState = weak.lock(); streamState && streamState->nodeKnown) {
+          streamState->nodeKnown();
+        }
+      });
+    };
     // createStream() may reach STREAMING before these callbacks are installed.
     // Start capture directly so the first buffer exists before graph scheduling.
     state->processRequest();
 
     m_impl->streams.push_back(std::move(state));
     return true;
+  }
+
+  void Session::whenNodesKnown(std::function<void()> ready) {
+    m_impl->nodesKnown = std::move(ready);
+    m_impl->checkNodes();
   }
 
   std::vector<Session::StreamResult> Session::streamResults() const {
