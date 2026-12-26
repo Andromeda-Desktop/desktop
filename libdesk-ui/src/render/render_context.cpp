@@ -408,10 +408,22 @@ void RenderContext::expireIdleCaches() {
   if (m_lastLayerUse < now - kGpuCacheIdleExpiry) {
     m_backend->releaseLayer();
   }
+  for (RenderTarget* target : m_idleTargets) {
+    target->releaseIdleBuffers(now - kGpuCacheIdleExpiry);
+  }
   // Entries the last frame used expire later: one more wake-up, then the timer stays off until the next frame.
   const auto next = m_lastSceneDraw + kGpuCacheIdleExpiry + kCacheExpirySlack;
   if (next > now) {
     m_cacheExpiryTimer.start(std::chrono::ceil<std::chrono::milliseconds>(next - now), [this] { expireIdleCaches(); });
+  }
+}
+
+void RenderContext::scheduleIdleSweep() {
+  if (!m_cacheExpiryTimer.active()) {
+    m_cacheExpiryTimer.start(
+        std::chrono::duration_cast<std::chrono::milliseconds>(kGpuCacheIdleExpiry + kCacheExpirySlack),
+        [this] { expireIdleCaches(); }
+    );
   }
 }
 
@@ -701,14 +713,10 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
   }
   // GPU caches drop what no frame drew for this long, not only what the LRU caps push out (GTK GSK).
   m_lastSceneDraw = std::chrono::steady_clock::now();
+  target.noteDrawn(*this, m_lastSceneDraw);
   m_textRenderer.evictUnusedBefore(m_lastSceneDraw - kGpuCacheIdleExpiry);
   m_glyphRenderer.evictUnusedBefore(m_lastSceneDraw - kGpuCacheIdleExpiry);
-  if (!m_cacheExpiryTimer.active()) {
-    m_cacheExpiryTimer.start(
-        std::chrono::duration_cast<std::chrono::milliseconds>(kGpuCacheIdleExpiry + kCacheExpirySlack),
-        [this] { expireIdleCaches(); }
-    );
-  }
+  scheduleIdleSweep();
   const bool presented = m_backend->endFrame(target, bufferDamage);
   if (!presented) {
     target.forgetPixels();
@@ -1619,6 +1627,10 @@ void RenderContext::drawNodeSelf(
 }
 
 void RenderContext::cleanup() {
+  for (RenderTarget* target : m_idleTargets) {
+    target->forgetIdleOwner();
+  }
+  m_idleTargets.clear();
   if (m_backend != nullptr) {
     // Need a current context to destroy GL resources, but we may not have a surface.
     m_backend->makeCurrentNoSurface();

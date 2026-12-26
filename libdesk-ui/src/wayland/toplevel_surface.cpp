@@ -293,6 +293,7 @@ void ToplevelSurface::handleXdgSurfaceConfigure(void* data, xdg_surface* surface
     self->setSuspended(next.suspended);
   }
   self->m_state = next;
+  self->renderTarget().setKeepsBuffers(next.activated);
   self->m_margin = floating ? self->m_resizeMargin : 0;
   self->m_windowWidth = width;
   self->m_windowHeight = height;

@@ -215,7 +215,15 @@ void main() {
     }
 
     void destroy() override {
-      if (m_surface != EGL_NO_SURFACE) {
+      releaseBuffers();
+      m_window.reset();
+    }
+
+    bool releaseBuffers() override {
+      if (m_surface == EGL_NO_SURFACE) {
+        return false;
+      }
+      {
         if (isCurrentEglSurface(m_display, m_surface)) {
           const EGLContext currentContext = eglGetCurrentContext();
           if (currentContext != EGL_NO_CONTEXT
@@ -242,8 +250,7 @@ void main() {
           }
         }
       }
-
-      m_window.reset();
+      return true;
     }
 
     [[nodiscard]] bool isReady() const noexcept override { return m_surface != EGL_NO_SURFACE; }
