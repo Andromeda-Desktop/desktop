@@ -70,6 +70,7 @@ namespace {
     std::unique_ptr<sdbus::IObject> system;
     std::map<std::string, std::unique_ptr<Active>> actives;
     std::vector<sdbus::Result<sdbus::ObjectPath>> activations; // held until the test answers
+    std::vector<std::string> deactivated;
     std::vector<std::string> deleted;
 
     FakeBus() {
@@ -102,6 +103,9 @@ namespace {
       system = sdbus::createObject(*connection, sdbus::ObjectPath{"/org/andromeda/System1/Network"});
       system
           ->addVTable(
+              sdbus::registerMethod("DeactivateConnection").implementedAs([this](const sdbus::ObjectPath& path) {
+                deactivated.push_back(path);
+              }),
               sdbus::registerMethod("DeleteConnection").implementedAs([this](const sdbus::ObjectPath& path) {
                 deleted.push_back(path);
               })
@@ -135,14 +139,16 @@ namespace {
                  .failed = [&](const std::string& path, VpnFailureKind) { log.push_back("failed " + path); },
                  .answered = [] {},
                  .cameUp = [&](const std::string& path) { log.push_back("up " + path); },
+                 .unwanted = [&](const std::string& path) { log.push_back("unwanted " + path); },
                  .ended =
                      [&](const std::string& path, std::optional<VpnFailureKind> kind) {
                        log.push_back((kind.has_value() ? "lost " : "off ") + path);
                      },
              }
     );
+    const auto asked = [&](std::size_t count) { return [&, count] { return fake.activations.size() == count; }; };
     CHECK(vpn.activate("/vpn/1"));
-    run(bus, fake, [&] { return fake.activations.size() == 1; });
+    run(bus, fake, asked(1));
     Active& first = fake.start("/active/1", "/vpn/1");
     fake.activations[0].returnResults(sdbus::ObjectPath{"/active/1"});
     run(bus, fake, [] { return false; }, 50ms);
@@ -150,8 +156,37 @@ namespace {
     run(bus, fake, [&] { return !log.empty(); }, 1s);
     CHECK(log == std::vector<std::string>{"off /vpn/1"});
 
+    // Turned off before the answer; then on again: only the first request is unwanted.
+    log.clear();
+    CHECK(vpn.activate("/vpn/2"));
+    vpn.turnOff("/vpn/2");
+    CHECK(vpn.activate("/vpn/2"));
+    run(bus, fake, asked(3));
+    fake.activations[1].returnResults(sdbus::ObjectPath{"/active/2"});
+    fake.activations[2].returnResults(sdbus::ObjectPath{"/active/3"});
+    run(bus, fake, [] { return false; }, 50ms);
+    CHECK(log == std::vector<std::string>{"unwanted /vpn/2"});
+    log.clear();
+    CHECK(vpn.activate("/vpn/2"));
+    run(bus, fake, asked(4));
+    fake.activations[3].returnResults(sdbus::ObjectPath{"/active/4"});
+    run(bus, fake, [] { return false; }, 50ms);
+    CHECK(log.empty());
     fake.activations.clear();
     fake.actives.clear();
+  }
+
+  void vpnTurnedOffEarly(SystemBus& bus, FakeBus& fake, NetworkManagerService& service) {
+    const VpnConnectionInfo vpn{.path = "/vpn/late", .name = "late"};
+    CHECK(service.activateVpnConnection(vpn));
+    run(bus, fake, [&] { return fake.activations.size() == 1; });
+    CHECK(service.deactivateVpnConnection(vpn));
+    run(bus, fake, [] { return false; }, 100ms);
+    CHECK(fake.deactivated.empty());
+    fake.start("/active/late", "/vpn/late");
+    fake.activations[0].returnResults(sdbus::ObjectPath{"/active/late"});
+    run(bus, fake, [&] { return !fake.deactivated.empty(); }, 2s);
+    CHECK(fake.deactivated == std::vector<std::string>{"/active/late"});
   }
 
   void joinThatEndsAtOnce(SystemBus& bus, FakeBus& fake, NetworkManagerService& service) {
@@ -177,5 +212,6 @@ int main() {
   run(bus, fake, [&] { return service.available() && service.hasStateSnapshot(); });
   CHECK(service.available());
   joinThatEndsAtOnce(bus, fake, service);
+  vpnTurnedOffEarly(bus, fake, service);
   return gFailed == 0 ? 0 : 1;
 }

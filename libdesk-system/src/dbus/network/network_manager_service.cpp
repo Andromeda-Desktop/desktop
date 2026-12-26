@@ -368,6 +368,7 @@ void NetworkManagerService::attach() {
                        m_vpnFailures.erase(path);
                        m_vpnKeeper.cameUp(path);
                      },
+                 .unwanted = [this](const std::string& path) { deactivateConnectionsByProfilePaths({path}, "vpn"); },
                  .ended =
                      [this](const std::string& path, std::optional<VpnFailureKind> kind) {
                        if (kind.has_value()) {
@@ -1232,6 +1233,9 @@ bool NetworkManagerService::deactivateVpnConnection(const VpnConnectionInfo& vpn
     return false;
   }
   m_vpnKeeper.userOff(vpn.path);
+  if (m_vpnActivation != nullptr) {
+    m_vpnActivation->turnOff(vpn.path);
+  }
   return deactivateConnectionsByProfilePaths({vpn.path}, "vpn");
 }
 
