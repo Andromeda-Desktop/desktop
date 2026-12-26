@@ -40,6 +40,7 @@ void TextGlyphAtlas::forgetGlyphs() {
   }
   m_glyphs.clear();
   m_shelves.clear();
+  m_extraPages.clear();
   m_nextShelfY = 0;
   ++m_generation;
   ++m_contentGeneration;
@@ -50,6 +51,7 @@ void TextGlyphAtlas::clear(TextureManager* textures) {
   if (textures != nullptr && m_texture.id != 0) {
     textures->unload(m_texture);
   }
+  if (textures != nullptr) for (auto& p : m_extraPages) textures->unload(p.texture);
   m_texture = {};
   forgetGlyphs();
 }
@@ -59,30 +61,64 @@ void TextGlyphAtlas::abandon() noexcept {
   forgetGlyphs();
 }
 
-bool TextGlyphAtlas::place(int width, int height, int& x, int& y) {
+bool TextGlyphAtlas::placeIn(std::vector<Shelf>& shelves, int& nextY, int width, int height, int& x, int& y) {
   if (width > m_size || height > m_size) {
     return false;
   }
   // The lowest shelf that fits, wasting at most a quarter of its height.
   Shelf* best = nullptr;
-  for (Shelf& shelf : m_shelves) {
+  for (Shelf& shelf : shelves) {
     if (shelf.height >= height && shelf.height <= height + height / 4 + 2 && shelf.x + width <= m_size
         && (best == nullptr || shelf.height < best->height)) {
       best = &shelf;
     }
   }
   if (best == nullptr) {
-    if (m_nextShelfY + height > m_size) {
+    if (nextY + height > m_size) {
       return false;
     }
-    best = &m_shelves.emplace_back(Shelf{.y = m_nextShelfY, .height = height, .x = 0});
-    m_nextShelfY += height;
+    best = &shelves.emplace_back(Shelf{.y = nextY, .height = height, .x = 0});
+    nextY += height;
   }
   x = best->x;
   y = best->y;
   best->x += width;
+  return true;
+}
+
+bool TextGlyphAtlas::place(int width, int height, int& x, int& y) {
+  if (!placeIn(m_shelves, m_nextShelfY, width, height, x, y)) return false;
   if(inventory()) std::fprintf(stderr,"TEXMEM atlas_place gen=%llu id=%u page=%llu x=%d y=%d w=%d h=%d\n",static_cast<unsigned long long>(m_texture.generation),static_cast<unsigned>(m_texture.id.value()),static_cast<unsigned long long>(m_generation),x,y,width,height);
   return true;
+}
+
+bool TextGlyphAtlas::paged() const noexcept {
+  static const bool enabled = std::getenv("ANDROMEDA_TEST_ATLAS_PAGES") != nullptr;
+  return enabled && m_size < m_maxSize;
+}
+
+bool TextGlyphAtlas::placePaged(TextureManager& textures,int width,int height,int& x,int& y,std::uint16_t& page) {
+  if (width > m_size || height > m_size) return false;
+  if (place(width,height,x,y)) return true;
+  for (std::size_t i=0;i<m_extraPages.size();++i) {
+    auto& p=m_extraPages[i];
+    if (placeIn(p.shelves,p.nextShelfY,width,height,x,y)) {
+      page=static_cast<std::uint16_t>(i+1);
+      return true;
+    }
+  }
+  // The old physical pixel budget is a hard cap; a failed admission falls back to the layout raster.
+  const std::size_t cap=static_cast<std::size_t>(m_maxSize/m_size)*(m_maxSize/m_size);
+  if (m_extraPages.size()+1>=cap) return false;
+  const std::vector<std::uint8_t> zeros(static_cast<std::size_t>(m_size)*m_size*bytesPerTexel(),0);
+  TextureHandle next=textures.loadFromPixels(zeros.data(),m_size,m_size,m_format,TextureFilter::Linear);
+  if (next.id==0) return false;
+  m_extraPages.push_back({.texture=next});
+  auto& p=m_extraPages.back();
+  page=static_cast<std::uint16_t>(m_extraPages.size());
+  ++proofGrowths;
+  std::fprintf(stderr,"ATLASPROOF page added size=%d index=%u format=%d\n",m_size,static_cast<unsigned>(page),static_cast<int>(m_format));
+  return placeIn(p.shelves,p.nextShelfY,width,height,x,y);
 }
 
 bool TextGlyphAtlas::growPreserving(TextureManager& textures) {
@@ -104,7 +140,8 @@ bool TextGlyphAtlas::growPreserving(TextureManager& textures) {
 }
 
 const TextGlyphAtlas::Glyph*
-TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::uint32_t glyphIndex, int phase) {
+TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::uint32_t glyphIndex, int phase, bool* failed) {
+  if (failed) *failed=false;
   const Key key{.font = font, .glyph = glyphIndex, .phase = phase};
   if (auto it = m_glyphs.find(key); it != m_glyphs.end()) {
     return it->second.ink ? &it->second.glyph : nullptr;
@@ -117,9 +154,10 @@ TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::
     std::vector<std::uint8_t> zeros(static_cast<std::size_t>(m_size) * m_size * bytesPerTexel(), 0);
     m_texture = textures.loadFromPixels(zeros.data(), m_size, m_size, m_format, TextureFilter::Linear);
     if (m_texture.id == 0) {
+      if (failed) *failed=true;
       return nullptr;
     }
-    if(preserveGrowth()&&m_size<m_maxSize)m_growthPixels=std::move(zeros);
+    if(preserveGrowth()&&!paged()&&m_size<m_maxSize)m_growthPixels=std::move(zeros);
     if(inventory()) std::fprintf(stderr,"TEXMEM role gen=%llu id=%u role=text_atlas page=%llu size=%d bpp=%d\n",static_cast<unsigned long long>(m_texture.generation),static_cast<unsigned>(m_texture.id.value()),static_cast<unsigned long long>(m_generation),m_size,static_cast<int>(bytesPerTexel()));
   }
 
@@ -135,17 +173,22 @@ TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::
     const int height = static_cast<int>(std::ceil(ext.y_bearing + ext.height)) + kPad - top;
     int x = 0;
     int y = 0;
-    if (!place(width + kPad, height + kPad, x, y)) {
+    std::uint16_t page=0;
+    if (!(paged() ? placePaged(textures,width+kPad,height+kPad,x,y,page) : place(width + kPad, height + kPad, x, y))) {
+      if (paged() || width+kPad>m_maxSize || height+kPad>m_maxSize) {
+        if (failed) *failed=true;
+        return nullptr;
+      }
       // Proof arm grows directly to the original page maximum; existing generation invalidation rebuilds quads.
       if(m_size<m_maxSize){
         std::fprintf(stderr,"ATLASPROOF grow old=%d new=%d format=%d\n",m_size,m_maxSize,static_cast<int>(m_format));
         ++proofGrowths;
-        if(growPreserving(textures))return glyph(textures,font,glyphIndex,phase);
+        if(growPreserving(textures))return glyph(textures,font,glyphIndex,phase,failed);
         m_size=m_maxSize;
       }
       // Full: start over. Entries that hold quads of the old page see the new generation and rebuild.
       clear(&textures);
-      return glyph(textures, font, glyphIndex, phase);
+      return glyph(textures, font, glyphIndex, phase, failed);
     }
     const bool rgba = m_format == TextureDataFormat::Rgba;
     cairo_surface_t* surface = cairo_image_surface_create(rgba ? CAIRO_FORMAT_ARGB32 : CAIRO_FORMAT_A8, width, height);
@@ -172,7 +215,12 @@ TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::
       }
     }
     cairo_surface_destroy(surface);
-    const bool uploaded=textures.updateSubImage(m_texture, m_scratch.data(), x, y, width, height, m_format);
+    TextureHandle& target=page==0?m_texture:m_extraPages[page-1].texture;
+    const bool uploaded=textures.updateSubImage(target, m_scratch.data(), x, y, width, height, m_format);
+    if (paged()&&!uploaded) {
+      if (failed) *failed=true;
+      return nullptr;
+    }
     if(!m_growthPixels.empty()){
       if(!uploaded)std::vector<std::uint8_t>().swap(m_growthPixels);
       else for(int row=0;row<height;++row){
@@ -188,6 +236,7 @@ TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::
         .height = static_cast<std::uint16_t>(height),
         .left = static_cast<std::int16_t>(left),
         .top = static_cast<std::int16_t>(top),
+      .page = page,
     };
   }
   auto [it, inserted] = m_glyphs.emplace(Key{.font = cairo_scaled_font_reference(font), .glyph = glyphIndex, .phase = phase}, slot);
