@@ -1,6 +1,7 @@
 #include "dbus/bluetooth/bluetooth_agent.h"
 
 #include "core/log.h"
+#include "dbus/name_owner_watch.h"
 #include "dbus/system_bus.h"
 
 #include <optional>
@@ -32,6 +33,7 @@ struct BluetoothAgent::Impl {
   std::unique_ptr<sdbus::IObject> object;
   // Owns the pending registration calls: destroying it cancels their replies.
   std::unique_ptr<sdbus::IProxy> agentManager;
+  NameOwnerWatch ownerWatch;
   BluetoothAgent::RequestCallback requestCallback;
 
   std::uint64_t lastId = 0;
@@ -187,6 +189,43 @@ struct BluetoothAgent::Impl {
     kLog.debug("BlueZ canceled pending pairing");
     cancelPending();
   }
+
+  void registerWithBluez() {
+    agentManager->callMethodAsync("RegisterAgent")
+        .onInterface(kAgentManagerInterface)
+        .withArguments(kAgentObjectPath, std::string(kCapability))
+        .uponReplyInvoke([this](std::optional<sdbus::Error> error) {
+          if (error.has_value()) {
+            kLog.warn("BlueZ agent registration failed: {}", error->getMessage());
+            return;
+          }
+          agentManager->callMethodAsync("RequestDefaultAgent")
+              .onInterface(kAgentManagerInterface)
+              .withArguments(kAgentObjectPath)
+              .uponReplyInvoke([](std::optional<sdbus::Error> defaultError) {
+                if (defaultError.has_value()) {
+                  kLog.warn("BlueZ default agent request failed: {}", defaultError->getMessage());
+                  return;
+                }
+                kLog.info("registered BlueZ agent at {}", std::string(kAgentObjectPath));
+              });
+        });
+  }
+
+  // BlueZ keeps its agents in memory: a restarted one knows none and waits for no answer.
+  void onOwnerChanged(const std::string& oldOwner, const std::string& newOwner) {
+    if (!oldOwner.empty() && hasPending()) {
+      cancelPending();
+    }
+    if (newOwner.empty()) {
+      return;
+    }
+    try {
+      registerWithBluez();
+    } catch (const sdbus::Error& e) {
+      kLog.warn("BlueZ agent registration failed: {}", e.what());
+    }
+  }
 };
 
 BluetoothAgent::BluetoothAgent(SystemBus& bus) : m_impl(std::make_unique<Impl>(bus)) {
@@ -238,26 +277,12 @@ BluetoothAgent::BluetoothAgent(SystemBus& bus) : m_impl(std::make_unique<Impl>(b
 
   try {
     m_impl->agentManager = sdbus::createProxy(bus.connection(), kBluezBusName, kBluezRoot);
-    sdbus::IProxy* agentManager = m_impl->agentManager.get();
-    agentManager->callMethodAsync("RegisterAgent")
-        .onInterface(kAgentManagerInterface)
-        .withArguments(kAgentObjectPath, std::string(kCapability))
-        .uponReplyInvoke([agentManager](std::optional<sdbus::Error> error) {
-          if (error.has_value()) {
-            kLog.warn("BlueZ agent registration failed: {}", error->getMessage());
-            return;
-          }
-          agentManager->callMethodAsync("RequestDefaultAgent")
-              .onInterface(kAgentManagerInterface)
-              .withArguments(kAgentObjectPath)
-              .uponReplyInvoke([](std::optional<sdbus::Error> defaultError) {
-                if (defaultError.has_value()) {
-                  kLog.warn("BlueZ default agent request failed: {}", defaultError->getMessage());
-                  return;
-                }
-                kLog.info("registered BlueZ agent at {}", std::string(kAgentObjectPath));
-              });
-        });
+    m_impl->ownerWatch = NameOwnerWatch::name(
+        bus.connection(), kBluezBusName,
+        [impl = m_impl.get()](const std::string& /*name*/, const std::string& oldOwner, const std::string& newOwner) {
+          impl->onOwnerChanged(oldOwner, newOwner);
+        }
+    );
   } catch (const sdbus::Error& e) {
     kLog.warn("BlueZ agent registration failed: {}", e.what());
   }
