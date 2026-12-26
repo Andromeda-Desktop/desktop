@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <charconv>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -95,9 +96,11 @@ namespace calendar {
 
     struct FetchContext {
       std::size_t pending = 0;
-      bool unauthorized = false;
+      bool anyOk = false;
+      SyncFailure failure = SyncFailure::None; // the first one, or Authentication
       std::vector<CalendarEvent> events;
-      std::function<void(SyncFailure, std::vector<CalendarEvent>)> cb;
+      std::vector<std::string> failedCalendars;
+      GoogleClient::EventCallback cb;
     };
 
     void parseEventsInto(const nlohmann::json& j, const CalendarMeta& meta, std::vector<CalendarEvent>& out) {
@@ -121,6 +124,7 @@ namespace calendar {
           event.url = resolveEventLink({}, item.value("description", std::string{}), {});
         }
         event.webUrl = resolveEventLink({}, {}, item.value("htmlLink", std::string{}));
+        event.calendarId = meta.id;
         event.calendarName = meta.name;
         const std::string colorId = item.value("colorId", std::string{});
         if (!colorId.empty()) {
@@ -180,7 +184,7 @@ namespace calendar {
 
   void GoogleClient::fetchEvents(
       const std::string& accessToken, std::chrono::system_clock::time_point start,
-      std::chrono::system_clock::time_point end, std::function<void(SyncFailure, std::vector<CalendarEvent>)> cb
+      std::chrono::system_clock::time_point end, EventCallback cb
   ) {
     const std::string bearer = "Authorization: Bearer " + accessToken;
 
@@ -196,7 +200,7 @@ namespace calendar {
           // 401 is not logged, because that's the normal case of a cached token expiring
           kLog.warn("calendarList failed http={}", resp.status);
         }
-        cb(syncFailureFromResponse(resp), {});
+        cb(syncFailureFromResponse(resp), {}, {});
         return;
       }
 
@@ -219,12 +223,12 @@ namespace calendar {
         }
       } catch (const std::exception& e) {
         kLog.warn("calendarList parse error: {}", e.what());
-        cb(SyncFailure::InvalidResponse, {});
+        cb(SyncFailure::InvalidResponse, {}, {});
         return;
       }
 
       if (calendars.empty()) {
-        cb(SyncFailure::None, {});
+        cb(SyncFailure::None, {}, {});
         return;
       }
 
@@ -246,21 +250,40 @@ namespace calendar {
             + uri::encodeComponent(timeMax);
         req.headers = {bearer};
         m_http.request(std::move(req), [ctx, meta](HttpResponse evResp) {
-          if (evResp.transportOk && evResp.status == 401) {
-            ctx->unauthorized = true;
-          } else if (evResp.transportOk && evResp.status == 200) {
+          SyncFailure failure = SyncFailure::None;
+          std::vector<CalendarEvent> events;
+          if (evResp.transportOk && evResp.status == 200) {
             try {
               const auto j = nlohmann::json::parse(evResp.body);
-              parseEventsInto(j, meta, ctx->events);
+              parseEventsInto(j, meta, events);
             } catch (const std::exception& e) {
               kLog.warn("events parse error for calendar {}: {}", Private{meta.name}, e.what());
+              failure = SyncFailure::InvalidResponse;
             }
           } else {
-            kLog.warn("events fetch failed http={}", evResp.status);
+            failure = syncFailureFromResponse(evResp);
+            if (failure != SyncFailure::Authentication) {
+              kLog.warn("events fetch failed http={}", evResp.status);
+            }
+          }
+
+          if (failure == SyncFailure::None) {
+            ctx->anyOk = true;
+            ctx->events.insert(
+                ctx->events.end(), std::make_move_iterator(events.begin()), std::make_move_iterator(events.end())
+            );
+          } else {
+            ctx->failedCalendars.push_back(meta.id);
+            if (ctx->failure == SyncFailure::None || failure == SyncFailure::Authentication) {
+              ctx->failure = failure;
+            }
           }
 
           if (--ctx->pending == 0) {
-            ctx->cb(ctx->unauthorized ? SyncFailure::Authentication : SyncFailure::None, std::move(ctx->events));
+            if (!ctx->anyOk) {
+              ctx->failedCalendars.clear();
+            }
+            ctx->cb(ctx->failure, std::move(ctx->events), std::move(ctx->failedCalendars));
           }
         });
       }

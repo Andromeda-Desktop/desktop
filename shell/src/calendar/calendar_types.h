@@ -11,6 +11,7 @@
 struct CalendarEvent {
   std::string id;           // iCal UID / provider event id
   std::string title;        // SUMMARY
+  std::string calendarId;   // owning calendar's CalendarSource::id, when its account syncs several one by one
   std::string calendarName; // owning calendar's display name
   std::string colorHex;     // owning calendar's color (e.g. "#3367d6"), empty when unknown
   std::string location;     // LOCATION, optional

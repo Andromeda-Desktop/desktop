@@ -635,7 +635,8 @@ void CalendarService::startRefresh() {
 }
 
 void CalendarService::accountDone(
-    const std::string& accountId, calendar::SyncFailure failure, std::vector<CalendarEvent> events
+    const std::string& accountId, calendar::SyncFailure failure, std::vector<CalendarEvent> events,
+    const std::vector<std::string>& failedCalendars
 ) {
   if (m_refreshState == RefreshState::Superseded) {
     if (m_pendingAccounts > 0) {
@@ -650,6 +651,13 @@ void CalendarService::accountDone(
   if (failure == calendar::SyncFailure::None) {
     kLog.debug("calendar account {} refreshed: {} event(s)", accountId, events.size());
     m_eventsByAccount[accountId] = std::move(events);
+  } else if (!failedCalendars.empty()) {
+    kLog.warn(
+        "calendar account {}: {} calendar(s) failed; keeping their previously loaded events", accountId,
+        failedCalendars.size()
+    );
+    auto& known = m_eventsByAccount[accountId];
+    known = calendar::keepFailedCalendars(std::move(events), std::move(known), failedCalendars);
   } else {
     const auto it = m_eventsByAccount.find(accountId);
     const auto* status = failure == calendar::SyncFailure::Cancelled ? "was cancelled" : "failed";
@@ -859,6 +867,7 @@ void CalendarService::fetchCalDav(const CalendarConfig::Account& account) {
                 std::size_t pending = 0;
                 bool anyOk = false;
                 calendar::SyncFailure firstFailure = calendar::SyncFailure::None;
+                std::vector<std::string> failedCalendars;
                 std::vector<CalendarEvent> events;
               };
               auto ctx = std::make_shared<FetchContext>();
@@ -877,16 +886,20 @@ void CalendarService::fetchCalDav(const CalendarConfig::Account& account) {
 
                 m_caldav.fetchEvents(
                     caldav, now - kWindowBefore, now + kWindowAfter, allowRedirectAuth,
-                    [ctx,
+                    [ctx, calendarId = collection.id,
                      calendarName = collection.name](calendar::SyncFailure failure, std::vector<CalendarEvent> events) {
                       if (failure == calendar::SyncFailure::None) {
                         ctx->anyOk = true;
+                        for (CalendarEvent& event : events) {
+                          event.calendarId = calendarId;
+                        }
                         ctx->events.insert(
                             ctx->events.end(), std::make_move_iterator(events.begin()),
                             std::make_move_iterator(events.end())
                         );
                       } else {
                         kLog.warn("caldav account {}: calendar '{}' failed to load", ctx->accountId, Private{calendarName});
+                        ctx->failedCalendars.push_back(calendarId);
                         if (ctx->firstFailure == calendar::SyncFailure::None) {
                           ctx->firstFailure = failure;
                         }
@@ -895,10 +908,11 @@ void CalendarService::fetchCalDav(const CalendarConfig::Account& account) {
                         --ctx->pending;
                       }
                       if (ctx->pending == 0) {
-                        // Calendars that synced are kept when others failed.
+                        if (!ctx->anyOk) {
+                          ctx->failedCalendars.clear();
+                        }
                         ctx->service->accountDone(
-                            ctx->accountId, ctx->anyOk ? calendar::SyncFailure::None : ctx->firstFailure,
-                            std::move(ctx->events)
+                            ctx->accountId, ctx->firstFailure, std::move(ctx->events), ctx->failedCalendars
                         );
                       }
                     }
@@ -1366,7 +1380,10 @@ void CalendarService::googleFetchWithToken(
   const auto now = std::chrono::system_clock::now();
   m_google.fetchEvents(
       accessToken, now - kWindowBefore, now + kWindowAfter,
-      [this, accountId, allowRefreshRetry](calendar::SyncFailure failure, std::vector<CalendarEvent> events) {
+      [this, accountId, allowRefreshRetry](
+          calendar::SyncFailure failure, std::vector<CalendarEvent> events,
+          const std::vector<std::string>& failedCalendars
+      ) {
         if (failure == calendar::SyncFailure::Authentication && allowRefreshRetry) {
           refreshGoogleToken(
               accountId, [this, accountId](calendar::SyncFailure refreshFailure, const std::string& newToken) {
@@ -1379,7 +1396,7 @@ void CalendarService::googleFetchWithToken(
           );
           return;
         }
-        accountDone(accountId, failure, std::move(events));
+        accountDone(accountId, failure, std::move(events), failedCalendars);
       }
   );
 }
@@ -1808,6 +1825,7 @@ std::optional<CalendarService::EventsByAccount> CalendarService::decodeCache(std
       CalendarEvent event;
       event.id = item.value("id", std::string{});
       event.title = item.value("title", std::string{});
+      event.calendarId = item.value("calendar_id", std::string{});
       event.calendarName = item.value("calendar", std::string{});
       event.colorHex = item.value("color", std::string{});
       event.location = item.value("location", std::string{});
@@ -1850,6 +1868,7 @@ void CalendarService::saveCache() {
           {"account", accountId},
           {"id", event.id},
           {"title", event.title},
+          {"calendar_id", event.calendarId},
           {"calendar", event.calendarName},
           {"color", event.colorHex},
           {"location", event.location},

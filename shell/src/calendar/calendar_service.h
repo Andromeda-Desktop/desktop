@@ -168,7 +168,11 @@ private:
   void onConfigReload();
   void notifyChanged();
   void startRefresh();
-  void accountDone(const std::string& accountId, calendar::SyncFailure failure, std::vector<CalendarEvent> events);
+  // A failure keeps the events the account had: all of them, or those of `failedCalendars` when the others synced.
+  void accountDone(
+      const std::string& accountId, calendar::SyncFailure failure, std::vector<CalendarEvent> events,
+      const std::vector<std::string>& failedCalendars = {}
+  );
   // Records the account's latest failure, or its last successful sync.
   void recordSyncResult(const std::string& accountId, calendar::SyncFailure failure);
   void loadLastSynced();
